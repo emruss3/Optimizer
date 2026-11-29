@@ -119,7 +119,7 @@ import { createRequestGeneration } from './api/requestGeneration';
 import { loadSchemeDrawing } from './api/schemeDrawing';
 import { useSitePlans } from '../../hooks/useSitePlans';
 import type { SavedSitePlan } from '../../lib/sitePlanStorage';
-import { buildDrawingScene, sceneEvidence, sceneRevision, selectionFor, type SelectionCache } from './scene/buildScene';
+import { buildDrawingScene, sceneEvidence, planRevision, selectionFor, type SelectionCache } from './scene/buildScene';
 import { ExhibitSheets } from './ui/ExhibitSheets';
 import { useArchStyle } from './ui/archStyle';
 import { DOCK_KEY, INSPECTOR_KEY } from './ui/workspaceLayout';
@@ -339,6 +339,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   const [sfV1Summary, setSfV1Summary] = useState<SfV1Summary | null>(null);
   const [sfV1Override, setSfV1Override] = useState<SfV1Options>({});
   const sfV1OverrideRef = useRef<SfV1Options>({});
+  /** The elements the engine last put on the sheet (renderSfV1Answer), and whether the user has saved, exported or sent
+   *  feedback on the plan since: together they say when a late search result must be offered, not swapped in. */
+  const engineElementsRef = useRef<Element[] | null>(null);
+  const planCommittedRef = useRef(false);
+  const deepOfferRef = useRef<{ plan: SfV1Response; opt: SfV1Options } | null>(null);
   // The ground-at-BFE contour of the earthwork view (EPSG:2274 lines from the DEM).
   const [bfeContour, setBfeContour] = useState<{ bfeFt: number; lines: number[][][] } | null>(null);
   // The site the generator worked on (what the flood hold took out) for the shown answer.
@@ -589,6 +594,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     setFavorite: togglePlanFavorite,
   } = useSitePlans(parcelIdStr);
 
+  const markPlanCommitted = () => { planCommittedRef.current = true; };
   const handleSavePlan = useCallback(
     (name: string) => {
       // Draft plans (default assumptions) are never persisted — saving one
@@ -602,6 +608,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         }]);
         return;
       }
+      markPlanCommitted();
       savePlanToDb({
         parcel_id: parcelIdStr,
         name,
@@ -634,10 +641,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     const option = (activeCandidateId && schemeNames(mfCandidates).get(activeCandidateId)) || 'Plan';
     const name = given?.trim() || `${option}, ${new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
     saveVersionAskedRef.current = true;
+    planCommittedRef.current = true;
     savePlanToDb({ parcel_id: parcelIdStr, name, config, elements, metrics, violations, investment: investmentAnalysis })
       .then(saved => {
         setVersionSaved({ name, ok: !!saved });
-        if (saved) setSavedRenderPlan({ id: saved.id, parcel: saved.parcel_id, revision: sceneRevision(saved.elements ?? []) });
+        if (saved) setSavedRenderPlan({ id: saved.id, parcel: saved.parcel_id, revision: planRevision(saved.elements ?? []) });
         // only a save that happened is a save in the feedback stream
         if (saved) void recordPlannerFeedback(plannerCtxRef.current?.context_id, 'candidate_saved', activeCandidateId, { name, kind: 'saved_version' });
       })
@@ -646,7 +654,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
 
   const handleLoadPlan = useCallback(
     (plan: SavedSitePlan) => {
-      setSavedRenderPlan({ id: plan.id, parcel: plan.parcel_id, revision: sceneRevision(plan.elements ?? []) });
+      setSavedRenderPlan({ id: plan.id, parcel: plan.parcel_id, revision: planRevision(plan.elements ?? []) });
       setPlanOutput(plan.elements ?? [], plan.metrics ?? null);
       setViolations(plan.violations ?? []);
       setInvestmentAnalysis(plan.investment ?? null);
@@ -1920,6 +1928,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     planElements = starters.elements;
     setStarterReport({ parcel: parcelIdStr, report: starters.report, skipped: starters.skipped, pending: starters.deferred ? planElements : undefined });
     setPlanOutput(planElements, answerMetrics);
+    engineElementsRef.current = planElements;
     setSubdivisionSummary(null);
     setSfV1Summary(answer);
     setViolations([]);
@@ -1996,7 +2005,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       const auto = chooseAutoBest(r.data, sfV1DefaultRespRef.current);
       const seedDrawn = elementsRef.current.some(e => e.id.startsWith('sfseed-'));
       let sheetLots = sfV1DefaultRespRef.current?.lots ?? 0;
-      if (auto && r.data.best && sfV1ShownRef.current === 'loop' && !seedDrawn && renderSfV1Ref.current) {
+      if (auto && r.data.best && sfV1ShownRef.current === 'loop' && !seedDrawn && !userOwnsPlan() && renderSfV1Ref.current) {
         setSfV1AutoBest(auto);
         void renderSfV1Ref.current(r.data.best, opt, auto.requested);
         sheetLots = Math.max(sheetLots, r.data.best.lots ?? 0);
@@ -2012,6 +2021,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
    *  settings) a few seconds per call. A plan with more lots and no code
    *  failure replaces the one on the sheet, unless the user has since chosen
    *  a plan themselves. A newer ask (competitionSeqRef) ends the loop. */
+  /** The plan as the engine last drew it, and whether the user has made the one on the sheet their own since (an edit,
+   *  homes placed, a save, an export, feedback): a later, larger plan from the search is then offered, not swapped in. */
+  const userOwnsPlan = (): boolean => planCommittedRef.current || (engineElementsRef.current != null && elementsRef.current !== engineElementsRef.current);
   const runDeepSearch = async (fid: number, opt: SfV1Options, seq: number, sheetLots0: number): Promise<void> => {
     const live = () => seq === competitionSeqRef.current;
     const shownAtStart = sfV1ShownRef.current;
@@ -2040,7 +2052,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       searchId = d.search_id ?? searchId;
       const userChose = sfV1ShownRef.current !== shownAtStart && sfV1ShownRef.current !== 'deep search';
       const seedDrawn = elementsRef.current.some(e => e.id.startsWith('sfseed-'));
-      if (d.plan && (d.best_try ?? 0) > 0 && (d.best_lots ?? 0) > sheetLots && !userChose && !seedDrawn && renderSfV1Ref.current) {
+      if (d.plan && (d.best_try ?? 0) > 0 && (d.best_lots ?? 0) > sheetLots && !userChose && !seedDrawn && userOwnsPlan()) {
+        // the user has worked on the plan on the sheet: hold the larger plan and offer it
+        deepOfferRef.current = { plan: d.plan, opt };
+        last = { ...last, offered: { lots: d.best_lots ?? 0 } };
+      } else if (d.plan && (d.best_try ?? 0) > 0 && (d.best_lots ?? 0) > sheetLots && !userChose && !seedDrawn && renderSfV1Ref.current) {
         await renderSfV1Ref.current(d.plan, opt, 'deep search');
         if (!live()) return;
         // the comparison's sentence described the plan it put on the sheet (0 Delk Ave: "draws 4 lots"
@@ -2053,6 +2069,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       last = {
         done: !!d.done, triesDone: d.tries_done ?? last.triesDone, triesTotal: d.tries_total ?? last.triesTotal,
         baselineLots: sheetLots0, bestLots: onSheet ? sheetLots : (d.best_lots ?? null), onSheet, precedentFrom, stopped: false,
+        offered: deepOfferRef.current ? last.offered ?? null : null,
       };
       setSfV1Deep(last);
       if (d.done) return;
@@ -2234,6 +2251,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
    *  comes back labelled an override. An empty option set is by right again. */
   const handleSfV1Override = useCallback((opt: SfV1Options) => {
     sfV1OverrideRef.current = opt;
+    deepOfferRef.current = null;
     setSfV1Override(opt);
     handleGenerateLots().catch(() => undefined);
   }, [handleGenerateLots]);
@@ -2955,6 +2973,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     setSfV1Override({});
     sfV1OverrideRef.current = {};
     thParamsRef.current = {};
+    planCommittedRef.current = false;
+    engineElementsRef.current = null;
+    deepOfferRef.current = null;
     setBfeContour(null);
     setSfV1Site(null);
     competitionSeqRef.current += 1;
@@ -3632,7 +3653,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       elements,
       metrics: metrics ?? null,
       assignments: homeAssignmentsRef.current.parcel === parcelIdStr ? homeAssignmentsRef.current.list : [],
-      revision: scene?.identity.revision ?? null,
+      revision: scene?.identity.planRevision ?? null,
       release: currentEntry(),
     });
     if (!kept && !window.confirm('A copy of this plan could not be kept in this browser. Open the new release anyway? Unsaved changes on this tab will be lost.')) return;
@@ -3664,7 +3685,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     if (homeHeightLimitFt == null || homeHistory) return;
     const starters = placeStarterHomesWithReport(elements, starterBoundary(parcel?.geometry as Polygon | MultiPolygon | undefined), homeHeightLimitFt);
     setStarterReport({ parcel: parcelIdStr, report: starters.report, skipped: starters.skipped, pending: starters.deferred ? elements : undefined });
-    if (starters.elements !== elements) setPlanOutput(starters.elements, metrics);
+    if (starters.elements !== elements) { setPlanOutput(starters.elements, metrics); engineElementsRef.current = starters.elements; }
   }, [homeHeightLimitFt, starterReport, parcelIdStr, homeHistory, elements, metrics, parcel?.geometry, setPlanOutput]);
   // A plan over 24 lots: the same screening in slices, so the page stays responsive ("houses on all
   // plans"). It applies only to the plan it started on: any edit, home change or new solve drops it.
@@ -3685,7 +3706,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         return;
       }
       setStarterReport({ parcel: parcelAt, report: r.report, skipped: r.skipped });
-      if (r.elements !== base) setPlanOutput(r.elements, starterMetricsRef.current);
+      if (r.elements !== base) { setPlanOutput(r.elements, starterMetricsRef.current); engineElementsRef.current = r.elements; }
     });
     return () => { live = false; };
     // runs once per pending plan
@@ -3735,7 +3756,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   }, [sceneSelectedIds, scene]);
   const feedbackPlan = useCallback(() => planForFeedback({
     address: parcel.address ?? null, zoning: feedbackZoning, generator: planLineage?.generatorVersion ?? null,
-    revision: scene?.identity.revision ?? null, view: viewMode, summary: sfV1Summary, options: sfV1OverrideRef.current,
+    revision: scene?.identity.planRevision ?? null, view: viewMode, summary: sfV1Summary, options: sfV1OverrideRef.current,
     buildings: (scene?.buildings ?? []).map(b => ({ use: String(b.use), label: b.label ?? null, floors: b.floors?.value ?? null })),
     selected: feedbackSelection,
     cameraBasis: viewMode === '3d' ? (() => { try { return JSON.parse(document.querySelector('[data-testid="massing-3d"]')?.getAttribute('data-shot') ?? 'null')?.basis ?? null; } catch { return null; } })() : null,
@@ -4172,14 +4193,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       homes: detachedSfOnSheet ? homesScheduleRows(displayElements) : undefined,
       conditional: conditionalInput,
       contextUnverified: contextState === 'unavailable',
-      revision: scene?.identity.revision ?? null,
+      revision: scene?.identity.planRevision ?? null,
     });
     return layoutDecisionFacts({
       product,
       builtGsf: metrics?.totalBuiltSF ?? null,
       maxGsf: maxBuildout?.max_gsf ?? null,
     });
-  }, [displayElements, metrics, maxBuildout, contextState, seedViewOn, activeHome, detachedSfOnSheet, thV3OnSheet, thV3Summary, routeBreak, scene?.identity.revision, stallsUsable]);
+  }, [displayElements, metrics, maxBuildout, contextState, seedViewOn, activeHome, detachedSfOnSheet, thV3OnSheet, thV3Summary, routeBreak, scene?.identity.planRevision, stallsUsable]);
   const sheetsTitleWithAccess = useMemo(() => {
     const schedule = layoutDecision.rows;
     // the one "Parking" row gives way to the decision figures, which name each count
@@ -4218,7 +4239,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     guestBasis: layoutDecision.guestBasis,
   }), [layoutDecision]);
   // revision of the plan on the sheet: facts stay bound to it when the comparison retains them
-  const layoutFactsRevision = layoutDecision.revision ?? scene?.identity.revision ?? null;
+  const layoutFactsRevision = layoutDecision.revision ?? scene?.identity.planRevision ?? null;
   const canvasAnnotations = useMemo(() => {
     const line = access?.frontageLine;
     const marked = garageEntries.length
@@ -4705,7 +4726,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           zoning={typeof parcel.zoning === 'string' ? parcel.zoning : null}
           product={feedbackProduct}
           generator={planLineage?.generatorVersion ?? null}
-          revision={scene?.identity.revision ?? null}
+          revision={scene?.identity.planRevision ?? null}
           view={viewMode}
           selection={feedbackSelection}
           plan={feedbackPlan}
@@ -4717,7 +4738,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         <ExportMenu
           address={parcel.address ?? parcelIdStr}
           schemeName={exportSchemeName}
-          revision={scene?.identity.revision ?? null}
+          revision={scene?.identity.planRevision ?? null}
           blocked={
             !metrics
               ? 'Generate a plan first'
@@ -4728,21 +4749,21 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           choices={[
             ...(!classicDrawing
               ? [
-                  { key: 'site-plan' as const, blocked: scene ? null : 'Nothing is drawn on the sheet yet', run: () => { setSheetsAsk({ initial: 'plan', printSet: false }); setSheetsOpen(true); } },
+                  { key: 'site-plan' as const, blocked: scene ? null : 'Nothing is drawn on the sheet yet', run: () => { markPlanCommitted(); setSheetsAsk({ initial: 'plan', printSet: false }); setSheetsOpen(true); } },
                   {
                     key: '3d-image' as const,
                     blocked: scene ? null : 'Nothing is drawn on the sheet yet',
                     run: () => {
                       // in the 3D view: the view as it is turned now. Otherwise the aerial sheet.
                       if (viewMode === '3d') {
-                        window.dispatchEvent(new CustomEvent('pp:save-3d-image', { detail: { fileName: `3d-view_${parcelIdStr}_rev-${scene?.identity.revision ?? 'draft'}.png` } }));
+                        window.dispatchEvent(new CustomEvent('pp:save-3d-image', { detail: { fileName: `3d-view_${parcelIdStr}_rev-${scene?.identity.planRevision ?? 'draft'}.png` } }));
                       } else {
                         setSheetsAsk({ initial: 'view', printSet: false });
                         setSheetsOpen(true);
                       }
                     },
                   },
-                  { key: 'set' as const, blocked: scene ? null : 'Nothing is drawn on the sheet yet', run: () => { setSheetsAsk({ initial: 'plan', printSet: true }); setSheetsOpen(true); } },
+                  { key: 'set' as const, blocked: scene ? null : 'Nothing is drawn on the sheet yet', run: () => { markPlanCommitted(); setSheetsAsk({ initial: 'plan', printSet: true }); setSheetsOpen(true); } },
                 ]
               : []),
             { key: 'report' as const, run: openExport },
@@ -4951,6 +4972,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
               } : null}
               site={sfV1Site || mappedAcres != null ? { heldAcres: sfV1Site?.heldAcres ?? null, siteAcres: sfV1Site?.siteAcres ?? null, parcelAcres: mappedAcres } : null}
               autoBest={sfV1AutoBest}
+              onShowOffered={() => {
+                const o = deepOfferRef.current;
+                if (!o || !renderSfV1Ref.current) return;
+                deepOfferRef.current = null;
+                setSfV1Deep(d => (d ? { ...d, offered: null, onSheet: true, bestLots: o.plan.lots ?? d.bestLots } : d));
+                void renderSfV1Ref.current(o.plan, o.opt, 'deep search');
+              }}
               holeOverlap={sfV1HoleOverlap}
               frontageLandlocked={noStreetAccess}
               housing={stockRows.length > 0
@@ -5116,7 +5144,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
                 accessBreak={routeBreak}
                 homeCompare={!!activeHome}
                 grossSf={seedViewOn || activeHome ? null : metrics?.totalBuiltSF}
-                savedPlanId={scene && savedRenderPlan?.parcel === scene.identity.parcelId && savedRenderPlan.revision === scene.identity.revision
+                savedPlanId={scene && savedRenderPlan?.parcel === scene.identity.parcelId && savedRenderPlan.revision === scene.identity.planRevision
                   ? savedRenderPlan.id : undefined}
               />
               </React.Suspense>
@@ -5291,7 +5319,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
                 investmentAnalysis={investmentAnalysis}
                 isGenerating={isGenerating}
                 violations={violations}
-                schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.revision}` : ''}`}
+                schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
               />
             )}
             {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} />}

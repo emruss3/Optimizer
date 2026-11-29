@@ -22,8 +22,14 @@ export interface SceneIdentity {
   parcelId: string;
   /** The scheme on the sheet: a saved candidate id, or the generator and pattern. */
   schemeId: string;
-  /** A hash of the scheme's geometry and stories: changes when the plan does. */
+  /** A hash of the scheme's geometry and stories: the cheap key for the drawing and the camera (selection, view memory). */
   revision: string;
+  /**
+   * The plan's revision as a deal (audit 51faeab): the geometry key and every element's quantities (units, stalls, areas,
+   * stories, use, the home chosen for a lot). What sheets, exports, labels and saved-plan matches are keyed by, so a
+   * change of units or stalls on the same geometry is a new revision there.
+   */
+  planRevision: string;
   /** `parcel|scheme`: what a selection or a camera position is remembered for. */
   key: string;
   /**

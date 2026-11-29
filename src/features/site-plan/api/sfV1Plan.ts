@@ -327,6 +327,13 @@ export function isRemainderNote(note: string): boolean {
 
 /** The engine's steep-ground caveat ("ground averages 36% slope with 325 ft of fall …"):
  *  the engine measures terrain but does not lay out by it yet, so the panel leads with it. */
+/** The engine's "N of M lots carry a house plan from the catalogue" note, restated as catalogue matches. */
+export function catalogueMatchNote(note: string): string {
+  const m = /^(\d+) of (\d+) lots? carr(?:y|ies) a house plan from the catalogue/i.exec(note);
+  if (!m) return note;
+  return `${m[1]} of ${m[2]} lots have a matching catalogue plan (the engine's match by size and bedrooms). A match is not a placed home: the lots are drawn as provisional pads until a home is placed in Buildable plans.`;
+}
+
 export function steepGroundNote(notes: string[]): string | null {
   return notes.find(n => /\bslope\b/i.test(n) && /\bfall\b/i.test(n)) ?? null;
 }
@@ -712,7 +719,10 @@ export function sfV1ToElements(
   for (const t of tests) {
     if (t.pass === false && (SFV1_FIGURE_TESTS.has(t.id) || (failsListed && !fails.includes(t.id)))) t.figure = true;
   }
-  const notes = strings(resp.notes);
+  // The engine's catalogue note ("3 of 3 lots carry a house plan from the catalogue … placed between the setbacks") reads
+  // as placed homes, while the plan draws provisional pads: the engine records a matching plan number per lot, not a
+  // placement the plan can draw (audit 51faeab, Delk). Said as what it is: a match, not a placed home design.
+  const notes = strings(resp.notes).map(catalogueMatchNote);
   const earthwork = resp.earthwork && typeof resp.earthwork === 'object' ? resp.earthwork : null;
   const hasFlood = earthworkHasFlood(earthwork);
   const perPadFill = opts.padFillFt ?? padFillByLot(earthwork);
@@ -1894,6 +1904,8 @@ export interface SfV1DeepProgress {
   precedentFrom: string | null;
   /** the search stopped early (service unreachable or repeated time-outs) */
   stopped: boolean;
+  /** a plan with more lots found after the user made the plan on the sheet their own: offered, not swapped in (audit 51faeab) */
+  offered?: { lots: number } | null;
 }
 
 /** One deep-search call. `timedOut` tells the caller to send `skip_try` next. */

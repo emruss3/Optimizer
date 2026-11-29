@@ -867,3 +867,13 @@ describe('a generator failure is worded as a failure', () => {
     expect(searchLine(done as never, false)).toBe('Checked 15 layouts. The plan on the sheet was the best.');
   });
 });
+
+describe('the engine\'s catalogue note (audit 51faeab, Delk)', () => {
+  it('says catalogue matches, not placed homes', async () => {
+    const { catalogueMatchNote } = await import('./sfV1Plan');
+    const out = catalogueMatchNote('3 of 3 lots carry a house plan from the catalogue (sized to the lot, three bedrooms preferred, placed between the setbacks with the garage to the street; the rest keep a generic pad)');
+    expect(out).toMatch(/^3 of 3 lots have a matching catalogue plan/);
+    expect(out).toMatch(/not a placed home/);
+    expect(catalogueMatchNote('Something else')).toBe('Something else');
+  });
+});

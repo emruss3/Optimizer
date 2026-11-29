@@ -4,7 +4,7 @@ const { from, or, rpc, abortSignal, legacyAbortSignal } = vi.hoisted(() => ({
   from: vi.fn(), or: vi.fn(), rpc: vi.fn(), abortSignal: vi.fn(), legacyAbortSignal: vi.fn(),
 }));
 vi.mock('./supabase', () => ({ supabase: { from, rpc } }));
-import { searchParcels, SEARCH_TIMEOUT_MS } from './parcelSearch';
+import { nearestOnStreet, searchParcels, SEARCH_TIMEOUT_MS } from './parcelSearch';
 
 describe('searchParcels', () => {
   beforeEach(() => {
@@ -100,5 +100,26 @@ describe('searchParcels: app parcel ID and assessor-style street words (audit 93
     abortSignal.mockResolvedValueOnce({ data: [{ ogc_fid: 2, address: '2100 WEST END AVE', parcelnumb: 'y', zoning: 'MUI' }], error: null });
     await searchParcels('2100 West End Avenue');
     expect(rpc).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('nearestOnStreet (audit 51faeab: "2500 W Heiman" is not a parcel number)', () => {
+  it('lists the nearest numbers on the same street, closest first', async () => {
+    rpc.mockReset().mockReturnValue({ abortSignal });
+    abortSignal.mockReset().mockResolvedValue({ data: [
+      { ogc_fid: 1, address: '2415 W HEIMAN ST', parcelnumb: null, zoning: 'R6' },
+      { ogc_fid: 2, address: '2501 W HEIMAN ST', parcelnumb: null, zoning: 'R6' },
+      { ogc_fid: 3, address: '2518 W HEIMAN ST', parcelnumb: null, zoning: 'SP' },
+      { ogc_fid: 4, address: '2600 W HEIMAN ST', parcelnumb: null, zoning: 'RM40' },
+      { ogc_fid: 5, address: '2501 HEIMAN CT', parcelnumb: null, zoning: 'R6' },
+    ], error: null });
+    const near = await nearestOnStreet('2500 West Heiman Street', 3);
+    expect(rpc).toHaveBeenCalledWith('find_planner_parcels', { p_query: 'W HEIMAN ST', p_limit: 50 });
+    expect(near.map(h => h.address)).toEqual(['2501 W HEIMAN ST', '2518 W HEIMAN ST', '2415 W HEIMAN ST']);
+  });
+  it('asks nothing for a query without a street number', async () => {
+    rpc.mockClear();
+    expect(await nearestOnStreet('Heiman')).toEqual([]);
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

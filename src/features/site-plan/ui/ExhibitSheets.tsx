@@ -56,7 +56,7 @@ export const ExhibitSheets: React.FC<{
   const [painting, setPainting] = useState(false);
   const [paintError, setPaintError] = useState<string | null>(null);
   const [showPainted, setShowPainted] = useState(true);
-  const key = `${scene.identity.key}|${scene.identity.revision}|${size}|${look ?? ''}`;
+  const key = `${scene.identity.key}|${scene.identity.planRevision}|${size}|${look ?? ''}`;
   const [ground, setGround] = useState<{ read: NonNullable<typeof readSectionGround>; profile: SectionGround | null } | null>(null);
   const sectionGround = ground?.read === readSectionGround ? ground?.profile ?? null : null;
   const sectionReady = !readSectionGround || ground?.read === readSectionGround;
@@ -128,7 +128,7 @@ export const ExhibitSheets: React.FC<{
   const sheet = which === 'plan' ? planSheet : which === 'view' ? viewSheet : sectionSheet;
   const number = which === 'plan' ? 'A-01' : which === 'view' ? 'A-02' : 'A-03';
   const name = which === 'plan' ? 'site-plan' : which === 'view' ? 'aerial-view' : 'section';
-  const fileName = `${number}_${name}_${scene.identity.parcelId}_rev-${scene.identity.revision}_${size}.svg`;
+  const fileName = `${number}_${name}_${scene.identity.parcelId}_rev-${scene.identity.planRevision}_${size}.svg`;
 
   const download = useCallback(() => {
     const url = URL.createObjectURL(new Blob([sheet.svg], { type: 'image/svg+xml' }));
@@ -208,7 +208,7 @@ export const ExhibitSheets: React.FC<{
       if (aerial) svgs.push(renderViewSheet(scene, title, size, aerial).svg);
       if (scene.buildings.length > 0) svgs.push(sectionSheet.svg);
       if (renderView && !aerial) setSetNote('The aerial view could not be rendered. The set was sent without sheet A-02.');
-      printSheets(svgs, `Exhibit set ${scene.identity.parcelId} rev ${scene.identity.revision}`);
+      printSheets(svgs, `Exhibit set ${scene.identity.parcelId} rev ${scene.identity.planRevision}`);
     } finally {
       setSetBusy(false);
     }
@@ -247,7 +247,7 @@ export const ExhibitSheets: React.FC<{
           {scene.buildings.length > 0 && <button type="button" aria-pressed={which === 'section'} onClick={() => setWhich('section')} data-testid="sheet-tab-section" className={seg(which === 'section', false)}>A-03 Section</button>}
         </div>
         <span className="text-gray-700 text-xs" data-testid="sheet-identity">
-          {schemeName ? `${schemeName} · ` : ''}rev <span className="font-mono">{scene.identity.revision}</span>
+          {schemeName ? `${schemeName} · ` : ''}rev <span className="font-mono">{scene.identity.planRevision}</span>
         </span>
         <span className="text-gray-500 text-xs" data-testid="sheet-scale">{scaleNote}</span>
         {setBusy && <span className="text-xs text-blue-700">Preparing the set…</span>}

@@ -137,6 +137,28 @@ export function letterTag(i: number): string {
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /** FNV-1a over the scheme's ids, types, stories and geometry to the centimetre. */
+const QUANTITY_KEYS = ['units', 'parkingSpaces', 'stalls', 'areaSqFt', 'gsf', 'grossSqFt', 'floors', 'stories', 'use', 'unitMix',
+  'housingDesignId', 'housingAssignmentSource', 'homeMirror', 'mirrored', 'housePlan', 'pinned'] as const;
+
+/** A hash of every element's quantities, in element order: what sceneRevision leaves out. */
+export function sceneQuantityRevision(elements: Element[]): string {
+  let h = 0x811c9dc5;
+  for (const el of elements) {
+    const p = (el.properties ?? {}) as Record<string, unknown>;
+    const s = `${el.id}|${JSON.stringify(QUANTITY_KEYS.map(k => p[k] ?? null))};`;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/** The plan's revision as a deal: geometry and quantities together (SceneIdentity.planRevision). */
+export function planRevision(elements: Element[]): string {
+  const s = `${sceneRevision(elements)}:${sceneQuantityRevision(elements)}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
 export function sceneRevision(elements: Element[]): string {
   let h = 0x811c9dc5;
   const eat = (s: string) => {
@@ -359,6 +381,7 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
     parcelId,
     schemeId: input.schemeId,
     revision: sceneRevision(elements),
+    planRevision: planRevision(elements),
     key: `${parcelId}|${input.schemeId}`,
     housingDesignId: input.housingDesignId ?? housingDesignFromElements(elements),
   };

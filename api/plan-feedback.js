@@ -13,7 +13,7 @@
 //   account on PLAN_FEEDBACK_ALLOWED_EMAILS (or, when that is unset, PHOTOREAL_ALLOWED_EMAILS). `*` allows every
 //   signed-in user. With no list nobody may: each call costs money.
 // - Claude is reached through the Vercel AI Gateway with the project's own identity (OIDC) or AI_GATEWAY_API_KEY;
-//   with ANTHROPIC_API_KEY set, directly. No key reaches the browser.
+//   with ANTHROPIC_API_KEY (or CLAUDE_API_KEY) set, directly. No key reaches the browser.
 import Anthropic from '@anthropic-ai/sdk';
 
 export const MODEL = 'claude-opus-5-5';
@@ -144,7 +144,9 @@ export function allowedAccounts(env) {
 
 /** The Anthropic client: direct with ANTHROPIC_API_KEY, else through the AI Gateway. Null when neither is set up. */
 export function clientFor(request, env) {
-  if (env.ANTHROPIC_API_KEY) return { client: new Anthropic({ apiKey: env.ANTHROPIC_API_KEY }), model: env.PLAN_FEEDBACK_MODEL || MODEL, direct: true };
+  // the project's Anthropic key under its usual name, or CLAUDE_API_KEY
+  const key = env.ANTHROPIC_API_KEY || env.CLAUDE_API_KEY;
+  if (key) return { client: new Anthropic({ apiKey: key }), model: env.PLAN_FEEDBACK_MODEL || MODEL, direct: true };
   const token = env.AI_GATEWAY_API_KEY || request.headers.get('x-vercel-oidc-token') || env.VERCEL_OIDC_TOKEN;
   if (!token) return null;
   return { client: new Anthropic({ apiKey: token, baseURL: GATEWAY }), model: env.PLAN_FEEDBACK_MODEL || `anthropic/${MODEL}`, direct: false };

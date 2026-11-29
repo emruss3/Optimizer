@@ -42,7 +42,8 @@ export interface RenderJob {
   units: 'ft';
   frame: string;
   origin: { lat_deg: number; lon_deg: number };
-  site: { parcel_id: string; scheme_id: string; revision: string };
+  /** revision: the plan revision (geometry and quantities); geometry_revision: the drawing key alone */
+  site: { parcel_id: string; scheme_id: string; revision: string; geometry_revision?: string };
   scheme_sha256: string;
   appearance: { preset: string; style: string; kit: string; assets_sha256: string; build: string; sha256: string };
   /** The scheme's own figures, as the drawing scene carries them. */
@@ -139,7 +140,7 @@ export async function buildRenderJob(
       groups.set(id, g);
     }
     const out = new THREE.Scene();
-    out.name = `parcel-${scene.identity.parcelId}-rev-${scene.identity.revision}`;
+    out.name = `parcel-${scene.identity.parcelId}-rev-${scene.identity.planRevision}`;
     const materials = new Map<string, THREE.MeshStandardMaterial>();
     const toYUp = new THREE.Matrix4().makeRotationX(-Math.PI / 2);   // the model's z up to glTF's y up
     const mesh_groups: RenderJob['mesh_groups'] = [];
@@ -271,7 +272,7 @@ export async function buildRenderJob(
       units: 'ft',
       frame: 'local east, north, up; origin at the centre of the plan',
       origin: { lat_deg: data.origin.latDeg, lon_deg: data.origin.lonDeg },
-      site: { parcel_id: scene.identity.parcelId, scheme_id: scene.identity.schemeId, revision: scene.identity.revision },
+      site: { parcel_id: scene.identity.parcelId, scheme_id: scene.identity.schemeId, revision: scene.identity.planRevision, geometry_revision: scene.identity.revision },
       scheme_sha256: await digest({
         identity: scene.identity, parcel: scene.parcel, features: scene.features, quantities,
         heights: scene.buildings.map(b => ({ id: b.id, height: b.height })),

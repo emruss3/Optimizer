@@ -66,7 +66,7 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const life = useRef<AbortController>();
-  const fileName = `parcel-${scene.identity.parcelId}-${scene.identity.revision}`.replace(/[^a-z0-9_-]/gi, '-');
+  const fileName = `parcel-${scene.identity.parcelId}-${scene.identity.planRevision}`.replace(/[^a-z0-9_-]/gi, '-');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -150,7 +150,7 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
       const contents = {
         'scene.glb': new Uint8Array(bundle.glb),
         'render-job.json': strToU8(JSON.stringify(bundle.job, null, 2)),
-        'render.txt': strToU8(`Parcel ${scene.identity.parcelId} · Revision ${scene.identity.revision}\n` +
+        'render.txt': strToU8(`Parcel ${scene.identity.parcelId} · Revision ${scene.identity.planRevision}\n` +
           `Open this package in Parcel Proforma's scripts/render4k renderer.\n\n` +
           `blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python scripts/render4k/render_job.py -- render-job.json --cameras ${choice}\n`),
       };
@@ -167,7 +167,7 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
         <h2 className="text-sm font-semibold">{service ? '4K render' : '4K scene pack (offline)'}</h2>
         <button type="button" aria-label="Close 4K render" className="px-2 py-1 text-lg leading-none text-slate-500 hover:text-slate-900" onClick={onClose}>×</button>
       </div>
-      <p className="mt-1 text-slate-600">3840 × 2160 · revision {scene.identity.revision}</p>
+      <p className="mt-1 text-slate-600">3840 × 2160 · revision {scene.identity.planRevision}</p>
       {!bundle && !error && <p className="mt-3" role="status">Preparing the scene and its cameras…</p>}
       {bundle && <>
         <label className="mt-3 flex items-center justify-between gap-3">

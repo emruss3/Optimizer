@@ -8,6 +8,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import type { RenderDiagnostics } from './renderDiagnostics';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import siteAssets from './siteAssets.json';
 
@@ -41,6 +42,12 @@ export interface Stage {
   invalidateShadows(): void;
   setSize(width: number, height: number): void;
   render(camera: THREE.Camera, moving?: boolean): void;
+  /** What is being drawn and how (renderDiagnostics): sizes, attachments, passes, color path, the last mode. */
+  diagnostics(): Omit<RenderDiagnostics, 'frames'>;
+  /** The moving pass: straight to the canvas, or through the settled pass's output chain without occlusion. */
+  setMovingPath(path: 'direct' | 'composer'): void;
+  /** True while the contact shadows are still fading in after the camera stopped: draw another frame. */
+  settling(): boolean;
   dispose(): void;
 }
 
@@ -197,6 +204,18 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
   let composer: EffectComposer | null = null;
   let renderPass: RenderPass | null = null;
   let ao: GTAOPass | null = null;
+  // the moving pass's own chain (no occlusion), built with the settled one when the moving path is 'composer'
+  let motion: EffectComposer | null = null;
+  let motionPass: RenderPass | null = null;
+  // measured 11-29 (1710 Meharry, same pose): straight to the canvas the moving frame was 2.5 luma brighter than the settled
+  // one (mean difference 3.42/255, 8.2% of pixels); through the same output and grade it is 1.99. The rest is the occlusion,
+  // which now fades in over a few frames instead of snapping on.
+  let movingPath: 'direct' | 'composer' = 'composer';
+  let settledFrames = 0;
+  const AO_FADE_FRAMES = 4;
+  let lastMode: 'moving' | 'settled' | null = null;
+  let gradeShown: { amount: number; vignette: number } | null = null;
+  const passNames = (c: EffectComposer | null) => (c ? c.passes.map(p => p.constructor.name) : []);
   const sized = () => renderer.getDrawingBufferSize(new THREE.Vector2());
   const build = (camera: THREE.Camera) => {
     if (opts.occlusion === false || opts.light) return;
@@ -219,6 +238,17 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
       (grade.uniforms.vignette as { value: number }).value = opts.studio ? 0 : 0.035;
       (grade.uniforms.amount as { value: number }).value = opts.studio ? 0.7 : 0.21;
       composer.addPass(grade);
+      gradeShown = { amount: (grade.uniforms.amount as { value: number }).value, vignette: (grade.uniforms.vignette as { value: number }).value };
+      // the same output chain for the moving pass, without the occlusion: a stop changes only the contact shadows
+      const mt = new THREE.WebGLRenderTarget(px.x, px.y, { samples: 4, type: THREE.HalfFloatType });
+      motion = new EffectComposer(renderer, mt);
+      motionPass = new RenderPass(scene, camera);
+      motion.addPass(motionPass);
+      motion.addPass(new OutputPass());
+      const mgrade = new ShaderPass(GRADE);
+      (mgrade.uniforms.vignette as { value: number }).value = gradeShown.vignette;
+      (mgrade.uniforms.amount as { value: number }).value = gradeShown.amount;
+      motion.addPass(mgrade);
     } catch (err) {
       console.warn('[render] ambient occlusion is not available here; rendering without it.', err);
       composer = null;
@@ -235,23 +265,55 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
       renderer.setSize(width, height, false);
       const px = sized();
       composer?.setSize(px.x / renderer.getPixelRatio(), px.y / renderer.getPixelRatio());
+      motion?.setSize(px.x / renderer.getPixelRatio(), px.y / renderer.getPixelRatio());
     },
     render(camera, moving = false) {
       if (!moving && !composer && opts.occlusion !== false && !opts.light && !renderPass) build(camera);
+      lastMode = moving ? 'moving' : 'settled';
+      settledFrames = moving ? 0 : settledFrames + 1;
       if (!moving && composer && renderPass && ao) {
         renderPass.camera = camera;
         ao.camera = camera;
+        // the contact shadows come in over a few frames after a stop (the moving pass draws none)
+        ao.blendIntensity = movingPath === 'composer' ? Math.min(1, settledFrames / AO_FADE_FRAMES) : 1;
         composer.render();
+      } else if (moving && movingPath === 'composer' && motion && motionPass) {
+        motionPass.camera = camera;
+        motion.render();
       } else {
         renderer.render(scene, camera);
       }
     },
+    diagnostics() {
+      const buf = sized();
+      const canvasEl = renderer.domElement;
+      const rt = composer?.renderTarget1;
+      return {
+        css: { width: canvasEl.clientWidth, height: canvasEl.clientHeight },
+        devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+        rendererPixelRatio: renderer.getPixelRatio(),
+        drawingBuffer: { width: buf.x, height: buf.y },
+        composer: composer && rt ? { width: rt.width, height: rt.height, samples: rt.samples, type: rt.texture.type === THREE.HalfFloatType ? 'half-float' : String(rt.texture.type), passes: passNames(composer) } : null,
+        movingPath: movingPath === 'composer' && motion ? 'composer' : 'direct',
+        lastMode,
+        color: {
+          toneMapping: ({ [THREE.NeutralToneMapping]: 'neutral', [THREE.ACESFilmicToneMapping]: 'aces', [THREE.NoToneMapping]: 'none' } as Record<number, string>)[renderer.toneMapping] ?? String(renderer.toneMapping),
+          exposure: renderer.toneMappingExposure,
+          outputColorSpace: renderer.outputColorSpace,
+          gradeAmount: gradeShown?.amount ?? null,
+          vignette: gradeShown?.vignette ?? null,
+        },
+      };
+    },
+    setMovingPath(path) { movingPath = path; },
+    settling() { return !!composer && movingPath === 'composer' && settledFrames > 0 && settledFrames < AO_FADE_FRAMES; },
     dispose() {
       disposed = true;
       env?.dispose();
       daylight?.dispose();
       pmrem.dispose();
       composer?.dispose();
+      motion?.dispose();
       dome.geometry.dispose();
       (dome.material as THREE.Material).dispose();
       sky.geometry.dispose();

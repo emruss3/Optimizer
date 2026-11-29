@@ -158,7 +158,7 @@ describe('scene from the saved multifamily plan (488278, 1710 Meharry Blvd)', ()
     // a section states no horizontal distance: only the graphic scale carries feet across
     expect(sheet.svg).toContain('data-role="scale-bar"');
     expect(sheet.svg).toContain('Heights are estimated from story counts');
-    expect(sheet.svg).toContain(`rev ${scene.identity.revision}`);
+    expect(sheet.svg).toContain(`rev ${scene.identity.planRevision}`);
   });
 
   it('draws the zoning height control on the section and says when the building is above it', () => {
@@ -520,5 +520,24 @@ describe('garage entries on the site plan sheet', () => {
     const marks = some.querySelectorAll('[data-role="garage-entry"]');
     expect(marks.length).toBe(2);
     expect(marks[0]?.textContent).toBe('Garage entry');
+  });
+});
+
+describe('plan revision: geometry and quantities (audit 51faeab)', () => {
+  it('keeps the geometry key for a quantity change, and changes the plan revision', async () => {
+    const { sceneRevision, planRevision } = await import('./buildScene');
+    const el = (props: Record<string, unknown>, x = 0) => ({ id: 'b1', type: 'building', name: 'B', properties: props, geometry: { type: 'Polygon', coordinates: [[[x, 0], [x + 10, 0], [x + 10, 10], [x, 10], [x, 0]]] } }) as never;
+    const base = [el({ units: 30, parkingSpaces: 40, floors: 4 })];
+    const moreUnits = [el({ units: 32, parkingSpaces: 40, floors: 4 })];
+    const fewerStalls = [el({ units: 30, parkingSpaces: 35, floors: 4 })];
+    const homeChosen = [el({ units: 30, parkingSpaces: 40, floors: 4, housingDesignId: 'abhp:1754-00010' })];
+    const moved = [el({ units: 30, parkingSpaces: 40, floors: 4 }, 5)];
+    for (const changed of [moreUnits, fewerStalls, homeChosen]) {
+      expect(sceneRevision(changed)).toBe(sceneRevision(base));
+      expect(planRevision(changed)).not.toBe(planRevision(base));
+    }
+    expect(sceneRevision(moved)).not.toBe(sceneRevision(base));
+    expect(planRevision(moved)).not.toBe(planRevision(base));
+    expect(planRevision([el({ units: 30, parkingSpaces: 40, floors: 4 })])).toBe(planRevision(base));
   });
 });
