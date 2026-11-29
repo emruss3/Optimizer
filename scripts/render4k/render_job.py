@@ -736,6 +736,34 @@ def kit_plants(job, lock, root):
     return count
 
 
+def _occluder_tree(meshes, lo, hi):
+    """A BVH of the world-space triangles of every model mesh (lawns excepted) whose bounds reach the box lo..hi
+    (metres, x and y), or None when nothing does."""
+    import numpy as np
+    from mathutils.bvhtree import BVHTree
+    verts, tris, base = [], [], 0
+    for name, obj in meshes.items():
+        if name.endswith("__grass") or obj.type != "MESH":
+            continue
+        mw = obj.matrix_world
+        corners = [mw @ Vector(c) for c in obj.bound_box]
+        if max(c.x for c in corners) < lo[0] or min(c.x for c in corners) > hi[0] or max(c.y for c in corners) < lo[1] or min(c.y for c in corners) > hi[1]:
+            continue
+        me = obj.data
+        me.calc_loop_triangles()
+        if not len(me.loop_triangles):
+            continue
+        co = np.empty(len(me.vertices) * 3, dtype=np.float64); me.vertices.foreach_get("co", co); co = co.reshape(-1, 3)
+        world = co @ np.array(mw.to_3x3()).T + np.array(mw.translation)
+        tri = np.empty(len(me.loop_triangles) * 3, dtype=np.int64); me.loop_triangles.foreach_get("vertices", tri)
+        verts.append(world)
+        tris.append(tri.reshape(-1, 3) + base)
+        base += len(world)
+    if not tris:
+        return None
+    return BVHTree.FromPolygons(np.concatenate(verts).tolist(), np.concatenate(tris).tolist(), all_triangles=True)
+
+
 def kit_lawn(job, lock, root, meshes, reach_m=27.0, per_m2=300.0):
     """Blades of grass on the lawns near a camera that stands on the ground.
 
@@ -783,12 +811,17 @@ def kit_lawn(job, lock, root, meshes, reach_m=27.0, per_m2=300.0):
     if not pts:
         return 0
     pts = np.concatenate(pts)
-    # a lawn runs on under roads, walks and buildings in the model: grass grows only where nothing lies over it
+    # a lawn runs on under roads, walks and buildings in the model: grass grows only where nothing lies over it.
+    # One triangle tree of the model's meshes near the points, built once: a scene ray cast per point walked every
+    # object in the scene for each of hundreds of thousands of points (781 of 841 s on 1710 Meharry, 2026-11-29).
     bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
+    tree = _occluder_tree(meshes, pts.min(axis=0), pts.max(axis=0))
     up = Vector((0, 0, 1))
-    cast = bpy.context.scene.ray_cast
-    open_sky = np.fromiter((not cast(dg, Vector((float(p[0]), float(p[1]), float(p[2]) + 0.002)), up, distance=60.0)[0] for p in pts), dtype=bool, count=len(pts))
+    if tree is None:
+        open_sky = np.ones(len(pts), dtype=bool)
+    else:
+        cast = tree.ray_cast
+        open_sky = np.fromiter((cast(Vector((float(p[0]), float(p[1]), float(p[2]) + 0.002)), up, 60.0)[0] is None for p in pts), dtype=bool, count=len(pts))
     pts = pts[open_sky]
     if not len(pts):
         return 0
