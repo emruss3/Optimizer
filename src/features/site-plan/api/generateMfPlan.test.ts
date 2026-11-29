@@ -984,3 +984,18 @@ describe('story counts are read under either field name', () => {
     expect(flags).toContain('stories_assumed_no_count_in_plan');
   });
 });
+
+describe('realizeMfFeedback (an apartment design adjusted from plan feedback)', () => {
+  it('sends the changes and returns the design with its checks and the checks of the design it started from', async () => {
+    const { realizeMfFeedback } = await import('./generateMfPlan');
+    rpcMock.mockResolvedValueOnce({ data: { plan: { regime: 'l_scheme:exact' }, checks: { units: 35, fails: ['usable_green'] }, base_checks: { units: 35, fails: ['usable_green'] }, applied_settings: { parti: 'L_scheme_bar_on_frontage_wing_deep' } }, error: null });
+    const r = await realizeMfFeedback(488278, 'ctx-1', { pattern: 'L_scheme_bar_on_frontage_wing_deep', params: {} });
+    expect(rpcMock).toHaveBeenCalledWith('fn_mf_plan_feedback_realize', { p_ogc_fid: 488278, p_context_id: 'ctx-1', p_changes: { pattern: 'L_scheme_bar_on_frontage_wing_deep', params: {} } });
+    expect(r).toMatchObject({ checks: { units: 35 }, baseChecks: { units: 35 }, error: null });
+  });
+  it('reports the engine\'s reason when no design comes back', async () => {
+    const { realizeMfFeedback } = await import('./generateMfPlan');
+    rpcMock.mockResolvedValueOnce({ data: { error: 'no apartment design to adjust on this parcel yet' }, error: null });
+    expect((await realizeMfFeedback(1, 'c', { pattern: null, params: {} })).error).toBe('no apartment design to adjust on this parcel yet');
+  });
+});

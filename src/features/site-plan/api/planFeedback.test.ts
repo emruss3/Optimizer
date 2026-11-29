@@ -136,6 +136,12 @@ describe('the app side of plan feedback', () => {
     expect(keptChanges([])).toBeNull();
   });
 
+  it('names apartment layouts and settings in a developer\'s words', () => {
+    const mf: FeedbackLevers = { product: 'multifamily', patterns: ['street_bar_parking_behind'], settings: [] };
+    expect(describeChanges({ pattern: 'L_scheme_bar_on_frontage_wing_deep', params: { bar_count: 3, bar_length_ft: 100 } }, mf))
+      .toEqual(['Layout: an L, with a wing deep into the site', 'Number of buildings: 3', 'Building length: 100 ft']);
+  });
+
   it('names townhome settings in a developer\'s words too', () => {
     const th: FeedbackLevers = { product: 'townhome', patterns: [], settings: [{ key: 'unit_w_ft', kind: 'num', min: 18, max: 28, step: 2, current: 20 }] };
     expect(describeChanges({ pattern: null, params: { unit_w_ft: 24, max_row_homes: 6 } }, th)).toEqual(['Home width: 24 ft (was 20 ft)', 'Most homes in a row: 6']);

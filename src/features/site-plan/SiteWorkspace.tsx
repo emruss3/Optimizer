@@ -68,7 +68,7 @@ import { chooseLayout, isFloodSkip, type LayoutKind } from './api/layoutChoice';
 import { LayoutChoicePanel } from './ui/LayoutChoicePanel';
 import { line2274To3857 } from './api/parcelTopo';
 import { engineLong } from './api/engineLong';
-import { generateMfSitePlan, generateMfSitePlanV2, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
+import { generateMfSitePlan, generateMfSitePlanV2, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
 import { fetchSfSeed } from './api/sfSeed';
 import { validatePlanElements } from '../../engine/validatePlan';
 import TabulationPanel from './ui/TabulationPanel';
@@ -772,6 +772,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     product?: 'apartments' | 'townhomes';
     /** A live-drag frame: not a step in the history, not a change to report. */
     preview?: boolean;
+    /** Plan feedback: build the parcel's design with these changes (fn_mf_plan_feedback_realize) instead of the default. */
+    feedback?: { pattern: string | null; params: Record<string, number | boolean> } | null;
     /** Whether this replaces the sheet as an undoable step. Defaults to: it was saved. */
     undoStep?: boolean;
     /** A replay from undo or redo: the stacks are already updated. */
@@ -815,7 +817,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       serverFailCauseRef.current = `Use mismatch — the compiled context is '${snapshot.context.typology}', not multifamily. Pick the multifamily use and retry.`;
       return false;
     }
-    let resp = effectiveContextId
+    let resp = effectiveContextId && opts.feedback && effectiveProduct !== 'townhomes'
+      ? await (async () => {
+          const r = await realizeMfFeedback(contextOgcFid, effectiveContextId, opts.feedback!);
+          if (!r.plan) serverFailCauseRef.current = `The adjusted design could not be built: ${r.error ?? 'no design'}.`;
+          return r.plan;
+        })()
+      : effectiveContextId
       ? effectiveProduct === 'townhomes'
         ? await generateThSitePlan(contextOgcFid, effectiveContextId, {
             seed: opts.seed,
@@ -3713,10 +3721,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   // ── Plan feedback (owner, 11-27): a note to Claude, its reading stored with its scope, its settings tried or kept
   const feedbackZoning = typeof parcel.zoning === 'string' ? parcel.zoning : null;
   // which engine on screen takes settings from feedback: the by-right subdivision, or the townhome engine
-  const feedbackEngine: 'sf' | 'th' | null = sfV1Summary && sfV1Route(feedbackZoning) === 'sf_v1' ? 'sf' : !sfV1Summary && thV3Summary ? 'th' : null;
+  const mfOnSheet = !sfV1Summary && !thV3Summary && productOf(planLineage?.generatorVersion ?? null) === 'multifamily' && !!plannerCtx?.context_id;
+  const feedbackEngine: 'sf' | 'th' | 'mf' | null = sfV1Summary && sfV1Route(feedbackZoning) === 'sf_v1' ? 'sf' : !sfV1Summary && thV3Summary ? 'th' : mfOnSheet ? 'mf' : null;
   const feedbackEngineRef = useRef(feedbackEngine);
   feedbackEngineRef.current = feedbackEngine;
-  const feedbackProduct = feedbackEngine === 'sf' ? 'single_family' : feedbackEngine === 'th' ? 'townhome' : productOf(planLineage?.generatorVersion ?? null);
+  const feedbackProduct = feedbackEngine === 'sf' ? 'single_family' : feedbackEngine === 'th' ? 'townhome' : feedbackEngine === 'mf' ? 'multifamily' : productOf(planLineage?.generatorVersion ?? null);
   const feedbackCanApply = feedbackEngine !== null;
   const feedbackSelection = useMemo(() => {
     const id = sceneSelectedIds.length === 1 ? sceneSelectedIds[0]! : null;
@@ -3743,8 +3752,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     }
   }, [viewMode]);
   /** Claude's changes take effect at once (owner, 11-27): the plan is redrawn with them; returns what Undo goes back to. */
-  type FeedbackBefore = { engine: 'sf'; opt: SfV1Options } | { engine: 'th'; params: Record<string, number | boolean> };
-  const applySettings = useCallback((engine: 'sf' | 'th', changes: FeedbackChanges): FeedbackBefore => {
+  type FeedbackBefore = { engine: 'sf'; opt: SfV1Options } | { engine: 'th'; params: Record<string, number | boolean> } | { engine: 'mf'; changes: FeedbackChanges | null };
+  /** Apartment design changes from feedback on this parcel (owner, 11-27); null: the engine's own design. */
+  const mfFeedbackRef = useRef<FeedbackChanges | null>(null);
+  const applySettings = useCallback((engine: 'sf' | 'th' | 'mf', changes: FeedbackChanges): FeedbackBefore => {
+    if (engine === 'mf') {
+      const before: FeedbackBefore = { engine: 'mf', changes: mfFeedbackRef.current };
+      const merged = { pattern: changes.pattern ?? mfFeedbackRef.current?.pattern ?? null, params: { ...(mfFeedbackRef.current?.params ?? {}), ...changes.params } };
+      mfFeedbackRef.current = merged;
+      void runServerMfPlan({ seed: 1, feedback: merged, persist: false, undoStep: true, action: 'changed from plan feedback' });
+      return before;
+    }
     if (engine === 'th') {
       const before: FeedbackBefore = { engine: 'th', params: thParamsRef.current };
       thParamsRef.current = { ...thParamsRef.current, ...changes.params };
@@ -3754,18 +3772,23 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     const before: FeedbackBefore = { engine: 'sf', opt: sfV1OverrideRef.current };
     handleSfV1Override(mergeChanges(before.opt, changes));
     return before;
-  }, [handleSfV1Override, renderThV3Plan]);
+  }, [handleSfV1Override, renderThV3Plan, runServerMfPlan]);
   const restoreSettings = useCallback((before: FeedbackBefore | null | undefined) => {
+    if (before?.engine === 'mf') {
+      mfFeedbackRef.current = before.changes;
+      void runServerMfPlan({ seed: 1, feedback: before.changes, persist: false, undoStep: true, action: 'plan feedback undone' });
+      return;
+    }
     if (before?.engine === 'th') { thParamsRef.current = before.params; void renderThV3Plan(); return; }
     handleSfV1Override(before?.engine === 'sf' ? before.opt : {});
-  }, [handleSfV1Override, renderThV3Plan]);
-  const applyFeedbackChanges = useCallback((changes: FeedbackChanges) => applySettings(feedbackEngineRef.current === 'th' ? 'th' : 'sf', changes), [applySettings]);
+  }, [handleSfV1Override, renderThV3Plan, runServerMfPlan]);
+  const applyFeedbackChanges = useCallback((changes: FeedbackChanges) => applySettings(feedbackEngineRef.current ?? 'sf', changes), [applySettings]);
   const revertFeedbackChanges = useCallback((before: unknown) => restoreSettings(before as FeedbackBefore | null), [restoreSettings]);
   // The generative loop (owner, 11-27: "use that guidance on future sites"): a site's first plan (by-right subdivision
   // or townhomes) is redrawn from the settings accepted on earlier sites whose note reaches it (its district, its
   // product, every site) and from its own kept settings. The guided plan stays only when it keeps every home and fails
   // no more checks (maximize units, by right); otherwise the site goes back to its default plan and says why.
-  const guideSummary = feedbackEngine === 'sf' ? sfV1Summary : feedbackEngine === 'th' ? thV3Summary : null;
+  const guideSummary = feedbackEngine === 'sf' ? sfV1Summary : feedbackEngine === 'th' ? thV3Summary : feedbackEngine === 'mf' ? (planLineage ?? null) : null;
   const guideKey = `${parcelIdStr}|${feedbackEngine ?? ''}`;
   const guidedForRef = useRef<string | null>(null);
   const guidedCheckRef = useRef<{ key: string; engine: 'sf' | 'th'; base: { lots: number; fails: string[] }; baseSummary: unknown; before: FeedbackBefore; asked: unknown; count: number; lines: string[]; lessons: string[] } | null>(null);
@@ -3777,6 +3800,29 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     // a plan the user asked for (an override, a pattern, settings) is theirs: guidance starts only the default plan
     if (engine === 'sf' && (isOverride(sfV1OverrideRef.current) || sfV1OverrideRef.current.pattern)) return;
     if (engine === 'th' && Object.keys(thParamsRef.current).length) return;
+    if (engine === 'mf') {
+      // apartments: the engine builds the guided design and checks it against the design it starts from, before the sheet
+      // changes; only a design that keeps every home and fails no more checks is drawn
+      const contextId = plannerCtx?.context_id;
+      if (!contextId || mfFeedbackRef.current) return;
+      const at = guideKey;
+      void (async () => {
+        if (!(await feedbackSession())) return;
+        const ctx = await fetchFeedbackContext(contextOgcFid, feedbackZoning, 'multifamily');
+        const start = startingChanges(ctx);
+        if (!start.changes || (!start.changes.pattern && !Object.keys(start.changes.params).length) || guidedForRef.current !== at) return;
+        const r = await realizeMfFeedback(contextOgcFid, contextId, start.changes);
+        if (guidedForRef.current !== at) return;
+        const verdict = guidedVerdict(
+          { lots: r.baseChecks?.units ?? Number(metrics?.totalUnits ?? 0), fails: r.baseChecks?.fails ?? [] },
+          { lots: r.checks?.units ?? 0, fails: r.checks?.fails ?? [], status: r.plan ? 'done' : 'error' },
+        );
+        const before: FeedbackBefore = verdict.keep ? applySettings('mf', start.changes) : { engine: 'mf', changes: null };
+        setGuided({ key: at, state: verdict.keep ? 'on' : 'skipped', why: verdict.why, count: start.ids.length, lessons: start.lessons, before,
+          lines: describeChanges(start.changes, { product: 'multifamily', patterns: [], settings: [] }) });
+      })();
+      return;
+    }
     const at = guideKey, baseSummary = guideSummary;
     const base = engine === 'sf' && sfV1Summary ? { lots: sfV1Summary.lots, fails: sfV1Summary.fails } : thV3Summary ? { lots: thV3Summary.homes, fails: thV3Summary.requiredFails } : null;
     if (!base) return;
@@ -3794,7 +3840,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         count: start.ids.length, lessons: start.lessons, lines: describeChanges(changes, { product, patterns: [], settings: [] }),
       };
     })();
-  }, [feedbackEngine, contextOgcFid, guideSummary, guideKey, sfV1Summary, thV3Summary, feedbackZoning, applySettings]);
+  }, [feedbackEngine, contextOgcFid, guideSummary, guideKey, sfV1Summary, thV3Summary, feedbackZoning, applySettings, plannerCtx, metrics]);
   useEffect(() => {
     const c = guidedCheckRef.current;
     if (!c) return;
