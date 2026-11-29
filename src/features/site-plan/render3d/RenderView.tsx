@@ -14,6 +14,7 @@ import { useArchStyle } from '../ui/archStyle';
 import { recall3D, remember3D } from '../../../lib/viewMemory';
 import { isProvisionalPad } from '../housing/starterHomes';
 import { aerialShot, aimedSubject, approachShots, prominentSubject, shotUnavailableReason, sightReport, streetShots, AERIAL_FOV, DEFAULT_RENDER_SUN, FT, type Shot as Place } from './shots';
+import { FrameLog, pixelDiff, pixelMeans } from './renderDiagnostics';
 import { choosePlace, CLOSE_BARS, measureSeen, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
 import { renderQuality } from './quality';
 import { ArchStylePicker } from '../ui/ArchStylePicker';
@@ -494,6 +495,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     let frames = 0;
     let moving = false;
     let settle: ReturnType<typeof setTimeout> | undefined;
+    // frame times for diagnosis (?debug=render): moving = rAF to rAF while the camera moves; settled = the settled pass's own time
+    const movingLog = new FrameLog(), settledLog = new FrameLog();
+    let lastFrameAt = 0;
     const draw = () => {
       raf = 0;
       // a frame before the sun is placed would be drawn in the dark and thrown away
@@ -501,7 +505,12 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       controls.update();
       try {
         const t = performance.now();
+        if (moving && lastFrameAt) movingLog.add(t - lastFrameAt);
+        lastFrameAt = moving ? t : 0;
         stage.render(camera, moving);
+        if (!moving) settledLog.add(performance.now() - t);
+        // the contact shadows fade in over a few frames after a stop
+        if (!moving && stage.settling()) request();
         // the first frame actually painted, not the moment the model was handed over (audit cf4f0e8)
         if (frames === 0) setPainted(true);
         if (frames === 0) markOnce(`3d|${scene.identity.revision}`, '3d-interactive', { revision: scene.identity.revision, buildings: scene.buildings.length, look: reviewLook ? 'review' : 'rendering' });
@@ -516,6 +525,35 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       clearTimeout(settle);
       settle = setTimeout(() => { moving = false; request(); }, 160);
     };
+    // ?debug=render: what is drawn, frame times, and the same pose through the moving and the settled pass (rendering brief 11-29)
+    const debugRender = typeof window !== 'undefined' && (new URLSearchParams(window.location.search).get('debug') === 'render' || !!(window as unknown as { __renderDebug?: boolean }).__renderDebug);
+    if (debugRender) {
+      const grab = (mode: 'moving' | 'settled', w = 480) => {
+        stage.render(camera, mode === 'moving');
+        const src = stage.renderer.domElement;
+        const c = document.createElement('canvas');
+        c.width = w; c.height = Math.max(1, Math.round((src.height / Math.max(1, src.width)) * w));
+        const ctx = c.getContext('2d')!;
+        ctx.drawImage(src, 0, 0, c.width, c.height);
+        return { pixels: ctx.getImageData(0, 0, c.width, c.height).data, url: c.toDataURL('image/png') };
+      };
+      (window as unknown as { __ppRender?: unknown }).__ppRender = {
+        info: () => ({ ...stage.diagnostics(), frames: { moving: movingLog.stats(), settled: settledLog.stats() } }),
+        resetFrames: () => { movingLog.clear(); settledLog.clear(); },
+        setMovingPath: (p: 'direct' | 'composer') => stage.setMovingPath(p),
+        compare: () => {
+          // the same pose: a moving frame, then each settled frame until the contact shadows are fully in
+          const m = grab('moving');
+          const steps = [grab('settled')];
+          while (stage.settling() && steps.length < 8) steps.push(grab('settled'));
+          const st = steps[steps.length - 1]!;
+          request();
+          let prev = m.pixels;
+          const largestStep = steps.reduce((worst, f) => { const d = pixelDiff(prev, f.pixels); prev = f.pixels; return d.mean > worst.mean ? d : worst; }, { mean: 0, changedShare: 0 });
+          return { moving: pixelMeans(m.pixels), settled: pixelMeans(st.pixels), diff: pixelDiff(m.pixels, st.pixels), largestStep, settleFrames: steps.length, movingUrl: m.url, settledUrl: st.url };
+        },
+      };
+    }
     controls.addEventListener('change', request);
     controls.addEventListener('start', startMoving);
     controls.addEventListener('end', stopMoving);
