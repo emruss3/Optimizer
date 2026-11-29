@@ -1052,6 +1052,34 @@ export function isContextContractError(err: string | null | undefined): boolean 
   return err != null && (CONTEXT_CONTRACT_ERRORS.has(err) || err.startsWith('planner_'));
 }
 
+/** An apartment design adjusted from plan feedback (owner, 11-27): the parcel's design-model massing with a new parti,
+ *  building count, depth or length, built by the engine (fn_mf_plan_feedback_realize) with its design checks and the
+ *  checks of the design it started from. Nothing is saved. */
+export interface MfFeedbackRealized {
+  plan: MfPlanResponse | null;
+  checks: { units?: number | null; fails?: string[] } | null;
+  baseChecks: { units?: number | null; fails?: string[] } | null;
+  applied: Record<string, unknown> | null;
+  error: string | null;
+}
+
+export async function realizeMfFeedback(
+  ogcFid: number,
+  contextId: string,
+  changes: { pattern: string | null; params: Record<string, number | boolean> },
+): Promise<MfFeedbackRealized> {
+  const empty = { plan: null, checks: null, baseChecks: null, applied: null };
+  try {
+    if (!supabase) return { ...empty, error: 'the plan service is not configured' };
+    const { data, error } = await supabase.rpc('fn_mf_plan_feedback_realize', { p_ogc_fid: ogcFid, p_context_id: contextId, p_changes: changes });
+    if (error) return { ...empty, error: String(error.message ?? error) };
+    const d = (data ?? {}) as { plan?: MfPlanResponse; checks?: MfFeedbackRealized['checks']; base_checks?: MfFeedbackRealized['baseChecks']; applied_settings?: Record<string, unknown>; error?: string };
+    return { plan: d.plan ?? null, checks: d.checks ?? null, baseChecks: d.base_checks ?? null, applied: d.applied_settings ?? null, error: d.error ?? (d.plan ? null : 'the engine returned no design') };
+  } catch (err) {
+    return { ...empty, error: String(err) };
+  }
+}
+
 /**
  * Context-driven generation (mf_context_v2): all planning values come from
  * the verified solver brief behind p_context_id. Contract errors surface in

@@ -181,8 +181,19 @@ const SETTING_WORDS: Record<string, string> = {
   green_sf_per_home: 'Green space per home (sf)',
   guest_stalls_per_home_target: 'Guest parking per home',
   amenity_pad_sf: 'Amenity area (sf)',
+  // apartments
+  bar_count: 'Number of buildings',
+  bar_depth_ft: 'Building depth',
+  bar_length_ft: 'Building length',
 };
-const PATTERN_WORDS: Record<string, string> = { loop: 'loop streets', single: 'a single street', grid: 'a street grid' };
+const PATTERN_WORDS: Record<string, string> = {
+  loop: 'loop streets', single: 'a single street', grid: 'a street grid',
+  // apartments: the parti
+  street_bar_parking_behind: 'a building along the street, parking behind',
+  L_scheme_bar_on_frontage_wing_deep: 'an L, with a wing deep into the site',
+  perpendicular_bars_court_to_street: 'bars perpendicular to the street around a court',
+  surface: 'buildings with surface parking around them',
+};
 
 function valueWords(key: string, v: unknown): string {
   if (typeof v === 'boolean') return v ? 'on' : 'off';
@@ -196,7 +207,7 @@ function valueWords(key: string, v: unknown): string {
 export function describeChanges(changes: FeedbackChanges | null | undefined, levers: FeedbackLevers): string[] {
   if (!changes) return [];
   const lines: string[] = [];
-  if (changes.pattern) lines.push(`Street pattern: ${PATTERN_WORDS[changes.pattern] ?? changes.pattern}`);
+  if (changes.pattern) lines.push(`${levers.product === 'multifamily' ? 'Layout' : 'Street pattern'}: ${PATTERN_WORDS[changes.pattern] ?? changes.pattern}`);
   for (const [key, v] of Object.entries(changes.params)) {
     const s = levers.settings.find(x => x.key === key);
     const was = s?.current != null ? ` (was ${valueWords(key, s.current)})` : '';
