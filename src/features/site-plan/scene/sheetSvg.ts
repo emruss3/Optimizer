@@ -736,7 +736,7 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
   out.push(`<text x="${tx}" y="${r2(sy + 11)}" font-size="6.2" fill="#4b5158" data-role="numeric-scale">${esc(scaleLine)}</text>`);
   out.push(`<line x1="${tx}" y1="${r2(blockTop + 58)}" x2="${tx + tw}" y2="${r2(blockTop + 58)}" stroke="#d5d7da" stroke-width="0.6"/>`);
   out.push(`<text x="${tx}" y="${r2(by - 44)}" font-size="6.2" font-weight="700" letter-spacing="1.1" fill="#7a8087">CONCEPT · NOT FOR CONSTRUCTION</text>`);
-  out.push(`<text x="${tx}" y="${r2(by - 33)}" font-size="5.6" fill="#7a8087">${esc(`Parcel ${scene.identity.parcelId} · ${scene.identity.schemeId} · rev ${scene.identity.revision} · ${title.date}`)}</text>`);
+  out.push(`<text x="${tx}" y="${r2(by - 33)}" font-size="5.6" fill="#7a8087">${esc(`Parcel ${scene.identity.parcelId} · ${scene.identity.schemeId} · rev ${scene.identity.planRevision} · ${title.date}`)}</text>`);
   out.push(`<text x="${tx}" y="${r2(by - 13)}" font-size="11" font-weight="700" fill="${INK}">Site Plan</text>`);
   out.push(`<text x="${tx + tw}" y="${r2(by - 12)}" font-size="20" font-weight="700" text-anchor="end" fill="${INK}" data-role="sheet-number">A-01</text>`);
   out.push('</svg>');
@@ -806,7 +806,7 @@ export function renderViewSheet(scene: DrawingScene, title: SheetTitle, size: Sh
     out.push(`<g data-figure="${esc(r.label)}"><text x="${r2(x)}" y="${r2(by + 38)}" font-size="${r.value.length > 14 ? 10 : 14}" font-weight="700" fill="${INK}">${esc(r.value)}</text><text x="${r2(x)}" y="${r2(by + 50)}" font-size="6" font-weight="600" letter-spacing="0.9" fill="#7a8087">${esc(r.label.toUpperCase())}</text></g>`);
   });
   out.push(`<text x="${r2(W - M - 14)}" y="${r2(by + 44)}" font-size="20" font-weight="700" text-anchor="end" fill="${INK}" data-role="sheet-number">A-02</text>`);
-  out.push(`<text x="${r2(W - M - 14)}" y="${r2(by + 57)}" font-size="5.6" text-anchor="end" fill="#7a8087">${esc(`Parcel ${scene.identity.parcelId} · rev ${scene.identity.revision} · ${title.date}`)}</text>`);
+  out.push(`<text x="${r2(W - M - 14)}" y="${r2(by + 57)}" font-size="5.6" text-anchor="end" fill="#7a8087">${esc(`Parcel ${scene.identity.parcelId} · rev ${scene.identity.planRevision} · ${title.date}`)}</text>`);
   // what the picture is, in as many lines as it needs: the note must never run off the sheet
   const note = picture?.ai
     ? "An AI impression painted over a render of the plan. The layout is the plan's. Materials, planting, sky and surroundings are invented, and a detail may differ from the plan. Not a design."
@@ -906,7 +906,7 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
   const { widthPt: W, heightPt: H, image } = viewSheetLayout(size);
   const M = image.x;
   const out: string[] = [];
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${wIn}in" height="${hIn}in" viewBox="0 0 ${W} ${H}" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" data-sheet="A-03" data-scene-key="${esc(scene.identity.key)}" data-revision="${esc(scene.identity.revision)}">`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${wIn}in" height="${hIn}in" viewBox="0 0 ${W} ${H}" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" data-sheet="A-03" data-scene-key="${esc(scene.identity.key)}" data-revision="${esc(scene.identity.planRevision)}">`);
   out.push(`<rect width="${W}" height="${H}" fill="#ffffff"/>`);
   out.push(`<rect x="${M}" y="${M}" width="${r2(W - 2 * M)}" height="${r2(H - 2 * M)}" fill="none" stroke="${INK}" stroke-width="1"/>`);
   const by = image.y + image.h;
@@ -1072,7 +1072,7 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
   out.push(`<text x="${tx}" y="${r2(by + 42)}" font-size="16" font-weight="700" fill="${INK}">${esc(title.project)}</text>`);
   if (title.subtitle) out.push(`<text x="${tx}" y="${r2(by + 54)}" font-size="7.5" fill="#4b5158">${esc(title.subtitle.length > 110 ? title.subtitle.slice(0, 108) + '…' : title.subtitle)}</text>`);
   out.push(`<text x="${r2(W - M - 14)}" y="${r2(by + 44)}" font-size="20" font-weight="700" text-anchor="end" fill="${INK}" data-role="sheet-number">A-03</text>`);
-  out.push(`<text x="${r2(W - M - 14)}" y="${r2(by + 57)}" font-size="5.6" text-anchor="end" fill="#7a8087">${esc(`Parcel ${scene.identity.parcelId} · rev ${scene.identity.revision} · ${title.date}`)}</text>`);
+  out.push(`<text x="${r2(W - M - 14)}" y="${r2(by + 57)}" font-size="5.6" text-anchor="end" fill="#7a8087">${esc(`Parcel ${scene.identity.parcelId} · rev ${scene.identity.planRevision} · ${title.date}`)}</text>`);
   const groundNote = profile?.grading ? 'Existing elevations and illustrative grading share the 3D model datum.'
     : profile ? 'Existing elevations share the 3D model datum.' : 'Schematic level ground. Terrain is unavailable for this section.';
   const heightNote = subject?.height.basis === 'reported' ? '' : ' Heights are estimated from story counts.';

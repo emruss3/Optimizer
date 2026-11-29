@@ -119,6 +119,7 @@ describe('the plan feedback function', () => {
     const r = post({});
     expect(fn.clientFor(r, { ANTHROPIC_API_KEY: 'k' })).toMatchObject({ model: 'claude-opus-5-5', direct: true });
     expect(fn.clientFor(r, { AI_GATEWAY_API_KEY: 'g' })).toMatchObject({ model: 'anthropic/claude-opus-5-5', direct: false });
+    expect(fn.clientFor(r, { CLAUDE_API_KEY: 'k' })).toMatchObject({ direct: true });
     expect(fn.clientFor(r, {})).toBeNull();
   });
 });

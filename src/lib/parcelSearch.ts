@@ -45,6 +45,24 @@ export async function searchParcels(query: string, limit = 10, signal?: AbortSig
   return byId ? [byId, ...rows.filter(r => r.ogcFid !== byId.ogcFid)].slice(0, limit) : rows;
 }
 
+/**
+ * When a street number has no parcel ("2500 W Heiman St": the assessor's record runs 2415, 2501, …), the parcels on the
+ * same street with the nearest numbers, closest first (audit 51faeab: a project's marketing address is often not a
+ * parcel's). Empty when the query is not a number and a street, or the street has no parcels.
+ */
+export async function nearestOnStreet(query: string, limit = 4, signal?: AbortSignal): Promise<ParcelHit[]> {
+  const m = /^(\d{1,6})\s+(.{2,})$/.exec(query.replace(/[,()"\\*%_]/g, ' ').replace(/\s+/g, ' ').trim());
+  if (!m) return [];
+  const wanted = Number(m[1]);
+  const street = assessorStyle(m[2]!);
+  const rows = await searchTerm(street, 50, signal);
+  const onStreet = rows.flatMap(r => {
+    const a = /^(\d+)\s+(.*)$/.exec(r.address.toUpperCase());
+    return a && a[2]!.startsWith(street) ? [{ hit: r, n: Number(a[1]) }] : [];
+  });
+  return onStreet.sort((x, y) => Math.abs(x.n - wanted) - Math.abs(y.n - wanted) || x.n - y.n).slice(0, limit).map(x => x.hit);
+}
+
 /** The parcel with this app ID (ogc_fid), or null. */
 async function parcelById(id: number, signal?: AbortSignal): Promise<ParcelHit | null> {
   if (!supabase || !Number.isFinite(id)) return null;

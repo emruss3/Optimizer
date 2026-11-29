@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Search, MapPin, ArrowRight } from 'lucide-react';
-import { searchParcels, type ParcelHit } from '../lib/parcelSearch';
+import { nearestOnStreet, searchParcels, type ParcelHit } from '../lib/parcelSearch';
 
 /**
  * The one parcel search: a field, and under it the parcels that match by
@@ -19,6 +19,7 @@ const ParcelSearchBox: React.FC<{
 }> = ({ onPick, idPrefix, autoFocus, floating, placeholder = 'Street address or parcel ID' }) => {
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<ParcelHit[] | null>(null);
+  const [nearest, setNearest] = useState<ParcelHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -32,7 +33,11 @@ const ParcelSearchBox: React.FC<{
     setSearching(true);
     const timer = window.setTimeout(() => {
       searchParcels(term, 10, controller.signal)
-        .then(found => { if (!controller.signal.aborted) { setHits(found); setError(null); } })
+        .then(async found => {
+          // no parcel at that number: the nearest numbers on the same street, said as such
+          const near = found.length ? [] : await nearestOnStreet(term, 4, controller.signal).catch(() => []);
+          if (!controller.signal.aborted) { setHits(found); setNearest(near); setError(null); }
+        })
         .catch(e => { if (!controller.signal.aborted) { setHits(null); setError(e instanceof Error ? e.message : String(e)); } })
         .finally(() => { if (!controller.signal.aborted) setSearching(false); });
     }, 250);
@@ -71,8 +76,23 @@ const ParcelSearchBox: React.FC<{
               <button type="button" onClick={() => setAttempt(a => a + 1)} data-testid={`${idPrefix}-retry`} className="px-2 py-0.5 rounded border border-red-300 text-red-800 hover:bg-red-50">Try again</button>
             </p>
           )}
-          {hits && hits.length === 0 && !searching && (
+          {hits && hits.length === 0 && !searching && nearest.length === 0 && (
             <p className="text-xs text-gray-600">No parcel matches "{query.trim()}". Try the street number and name, or the parcel ID without spaces.</p>
+          )}
+          {hits && hits.length === 0 && !searching && nearest.length > 0 && (
+            <div data-testid={`${idPrefix}-nearest`}>
+              <p className="text-xs text-gray-600 mb-1">No parcel has that street number. The nearest numbers on the same street (a project&rsquo;s address is often not a parcel&rsquo;s):</p>
+              <ul className={`divide-y divide-gray-100 bg-white ${floating ? '' : 'border border-gray-200 rounded-lg'}`}>
+                {nearest.map(h => (
+                  <li key={h.ogcFid}>
+                    <button onClick={() => pick(h)} className="w-full text-left px-3 py-1.5 flex items-center gap-3 hover:bg-gray-50">
+                      <MapPin className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                      <span className="min-w-0 flex-1 text-sm text-gray-900 truncate">{h.address}<span className="text-xs text-gray-500">{h.zoning ? ` · ${h.zoning}` : ''}</span></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {hits && hits.length > 0 && (
             <ul className={`divide-y divide-gray-100 bg-white ${floating ? '' : 'border border-gray-200 rounded-lg'}`} data-testid={`${idPrefix}-results`}>

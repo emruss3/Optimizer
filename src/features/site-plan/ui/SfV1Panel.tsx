@@ -128,12 +128,14 @@ function TestRow({ t }: { t: SfV1Test }) {
 export function SfV1Panel({
   summary, override, onOverride, busy, onDrawHouse, houseDrawn, houseError,
   competition, shownRequested, onViewCandidate, onRetryCompetition, terrain, site,
-  autoBest, holeOverlap, frontageLandlocked, deepSearch,
+  autoBest, holeOverlap, frontageLandlocked, deepSearch, onShowOffered,
   housing,
   imperviousNow = null,
 }: {
   /** the deep search that keeps looking after the quick plan is drawn (fn_sf_v1_deep_search) */
   deepSearch?: SfV1DeepProgress | null;
+  /** Put the search's held plan on the sheet (offered after the user made the plan their own). */
+  onShowOffered?: () => void;
   summary: SfV1Summary;
   override: SfV1Options;
   /** absent on multifamily land (the layout choice): the overrides re-run the by-right lot fit, which routes there to the townhome engine */
@@ -399,6 +401,11 @@ export function SfV1Panel({
                   <dd data-testid="sfv1-houses">
                     {withPlan} of {rows.length} lot{rows.length === 1 ? '' : 's'} carr{withPlan === 1 ? 'ies' : 'y'} a home plan
                     {withPlan < rows.length ? ` · ${rows.length - withPlan} provisional pad${rows.length - withPlan === 1 ? '' : 's'} (engine footprint, no home plan)` : ''}
+                    {summary.housesPlaced != null && summary.housesPlaced > 0 && (
+                      <span className="block text-slate-500" data-testid="sfv1-catalogue-matches">
+                        {summary.housesPlaced} catalogue match{summary.housesPlaced === 1 ? '' : 'es'} · {withPlan} placed as home designs
+                      </span>
+                    )}
                     {housing?.starters?.pending && <span className="block text-slate-500" data-testid="sfv1-starters-pending">Screening each lot for a suggested home…</span>}
                     {housing?.starters?.skipped && <span className="block text-slate-500" data-testid="sfv1-starters-skipped">No home was suggested: {housing.starters.skipped}.</span>}
                     {unplaced.length > 0 && (
@@ -516,6 +523,12 @@ export function SfV1Panel({
       {deepSearch && (
         <p className="mt-2 text-xs text-slate-600" data-testid="sfv1-deep-search" aria-live="polite">
           {deepSearchLine(deepSearch, summary.status === 'error')}
+        </p>
+      )}
+      {deepSearch?.offered && onShowOffered && (
+        <p className="mt-1 text-xs text-sky-900" data-testid="sfv1-deep-offer">
+          The search found a plan with {deepSearch.offered.lots} lots. It is kept aside because you have worked on this plan.{' '}
+          <button type="button" className="underline font-medium" onClick={onShowOffered}>Show it</button>
         </p>
       )}
 

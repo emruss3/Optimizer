@@ -860,7 +860,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       )}
       {selected && photo.status !== 'done' && <SceneInspector building={selected} onClose={onSelect ? () => onSelect(null) : undefined} className="absolute right-2 bottom-2" />}
       {showy && renderCamera !== null && (
-        <Render4kPanel key={JSON.stringify([scene.identity.key, scene.identity.revision, archStyle, sunKey, sunHour, savedPlanId])}
+        <Render4kPanel key={JSON.stringify([scene.identity.key, scene.identity.planRevision, archStyle, sunKey, sunHour, savedPlanId])}
           data={data} scene={scene} style={archStyle} sunKey={sunKey} sunHour={sunHour} camera={renderCamera}
           grossSf={grossSf} savedPlanId={savedPlanId} alleyPavers={usePavers} onClose={() => setRenderCamera(null)} />
       )}
