@@ -741,7 +741,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   }, []);
   // The Export menu asks for the view as it is turned now.
   useEffect(() => {
-    const save = (e: Event) => snapshot((e as CustomEvent<{ fileName?: string }>).detail?.fileName);
+    const save = (e: Event) => { window.dispatchEvent(new Event('pp:plan-exported')); snapshot((e as CustomEvent<{ fileName?: string }>).detail?.fileName); };
     window.addEventListener('pp:save-3d-image', save);
     return () => window.removeEventListener('pp:save-3d-image', save);
   }, [snapshot]);
@@ -758,6 +758,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const off = r.camera.position.clone().sub(r.controls.target);
     const view = Math.asin(Math.max(-1, Math.min(1, off.y / Math.max(1e-6, off.length())))) < (10 * Math.PI) / 180 ? 'street' : 'aerial';
     setPhoto({ status: 'working' });
+    window.dispatchEvent(new Event('pp:plan-exported'));
     try {
       const out = await requestPhotoreal({ image, view, style: archStyle, ...describeScene(scene) });
       setPhoto({ status: 'done', image: out.image, model: out.model });
@@ -898,7 +899,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       )}
       {selected && photo.status !== 'done' && <SceneInspector building={selected} onClose={onSelect ? () => onSelect(null) : undefined} className="absolute right-2 bottom-2" />}
       {showy && renderCamera !== null && (
-        <Render4kPanel key={JSON.stringify([scene.identity.key, scene.identity.planRevision, archStyle, sunKey, sunHour, savedPlanId])}
+        <Render4kPanel key={JSON.stringify([scene.identity.key, scene.identity.planRevision, scene.identity.appearanceRevision, archStyle, sunKey, sunHour, savedPlanId])}
           data={data} scene={scene} style={archStyle} sunKey={sunKey} sunHour={sunHour} camera={renderCamera}
           grossSf={grossSf} savedPlanId={savedPlanId} alleyPavers={usePavers} onClose={() => setRenderCamera(null)} />
       )}

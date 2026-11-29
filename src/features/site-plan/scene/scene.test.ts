@@ -541,3 +541,39 @@ describe('plan revision: geometry and quantities (audit 51faeab)', () => {
     expect(planRevision([el({ units: 30, parkingSpaces: 40, floors: 4 })])).toBe(planRevision(base));
   });
 });
+
+describe('plan and appearance identity (audit 22f25e7)', () => {
+  const el = (props: Record<string, unknown>) => ({ id: 'h1', type: 'building', name: 'H', properties: props, geometry: { type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]] } }) as never;
+  it('a schedule-only change is a new plan revision on the same geometry', async () => {
+    const { sceneRevision, planRevision } = await import('./buildScene');
+    const els = [el({ floors: 4 })];
+    const a = planRevision(els, { units: 30, stalls: 47 });
+    const b = planRevision(els, { units: 35, stalls: 65 });
+    expect(b).not.toBe(a);
+    expect(planRevision(els, { units: 30, stalls: 47, status: 'needs_verification' })).not.toBe(planRevision(els, { units: 30, stalls: 47, status: 'verified' }));
+    expect(planRevision(els, { units: 30, stalls: 47 })).toBe(a);
+    expect(sceneRevision(els)).toBe(sceneRevision([el({ floors: 4 })]));
+  });
+  it('an asset-version or mirror change is a new appearance revision, and the geometry key holds', async () => {
+    const { sceneRevision, planRevision, appearanceRevision } = await import('./buildScene');
+    const v1 = [el({ floors: 2, housingDesignId: 'abhp:1754-00010', housingAssetVersion: '1' })];
+    const v2 = [el({ floors: 2, housingDesignId: 'abhp:1754-00010', housingAssetVersion: '2' })];
+    const mirrored = [el({ floors: 2, housingDesignId: 'abhp:1754-00010', housingAssetVersion: '1', homeMirror: 'x' })];
+    expect(appearanceRevision(v2)).not.toBe(appearanceRevision(v1));
+    expect(appearanceRevision(mirrored)).not.toBe(appearanceRevision(v1));
+    expect(sceneRevision(v2)).toBe(sceneRevision(v1));
+    expect(appearanceRevision(v1, 'abhp:a')).not.toBe(appearanceRevision(v1, 'abhp:b'));
+    expect(appearanceRevision([el({ floors: 2, housingDesignId: 'abhp:1754-00010', housingAssetVersion: '1' })])).toBe(appearanceRevision(v1));
+    void planRevision;
+  });
+  it('a saved plan reopened with the same elements and schedule matches the scene', async () => {
+    const { buildDrawingScene, planRevision } = await import('./buildScene');
+    const elements = [el({ floors: 4, units: 30 })];
+    const schedule = { units: 30, stalls: 52, status: 'verified' };
+    const scene = buildDrawingScene({ parcelId: '488278', schemeId: 'plan', elements, schedule });
+    const saved = JSON.parse(JSON.stringify({ elements, metrics: { totalUnits: 30, stallsDrawn: 52, parkingStatus: 'verified' } }));
+    const reopened = planRevision(saved.elements, { units: saved.metrics.totalUnits, stalls: saved.metrics.stallsDrawn, status: saved.metrics.parkingStatus });
+    expect(reopened).toBe(scene!.identity.planRevision);
+    expect(planRevision(saved.elements, { units: 30, stalls: 61, status: 'verified' })).not.toBe(scene!.identity.planRevision);
+  });
+});

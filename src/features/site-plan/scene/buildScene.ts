@@ -28,7 +28,7 @@ export interface SceneInput {
     roads?: Array<{ line: { coordinates: number[][] }; name?: string | null }>;
   } | null;
   /** Units and stalls of the accepted scheme's schedule. */
-  schedule?: { units?: number | null; stalls?: number | null } | null;
+  schedule?: { units?: number | null; stalls?: number | null; status?: string | null } | null;
   /** Front property edges, EPSG:3857. Not used for planting: trees follow the
    *  plan's streets and the property line (scene/landscape). */
   frontEdges?: Segment[] | null;
@@ -151,11 +151,30 @@ export function sceneQuantityRevision(elements: Element[]): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
-/** The plan's revision as a deal: geometry and quantities together (SceneIdentity.planRevision). */
-export function planRevision(elements: Element[]): string {
-  const s = `${sceneRevision(elements)}:${sceneQuantityRevision(elements)}`;
+/** The schedule the scheme reports, normalized for an identity: units and stalls, or null. */
+export type ScheduleKey = { units?: number | null; stalls?: number | null; status?: string | null } | null | undefined;
+const scheduleKey = (s: ScheduleKey) => (s ? `${s.units ?? '-'}|${s.stalls ?? '-'}|${s.status ?? '-'}` : '-');
+
+/** The plan's revision as a deal: geometry, every element's quantities and the reported schedule (SceneIdentity.planRevision).
+ *  Audit 22f25e7: a schedule-only change (30 units / 47 stalls → 35 / 65 on the same elements) kept the same revision. */
+export function planRevision(elements: Element[], schedule?: ScheduleKey): string {
+  const s = `${sceneRevision(elements)}:${sceneQuantityRevision(elements)}:${scheduleKey(schedule)}`;
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+/** What the scheme looks like, apart from what it is (SceneIdentity.appearanceRevision): each home's design and asset
+ *  version and the scheme's chosen design. A finish or asset change is a new appearance, not a new plan. */
+export function appearanceRevision(elements: Element[], housingDesignId?: string | null): string {
+  let h = 0x811c9dc5;
+  const eat = (s: string) => { for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } };
+  eat(`design:${housingDesignId ?? '-'};`);
+  for (const el of elements) {
+    const p = (el.properties ?? {}) as Record<string, unknown>;
+    if (p.housingDesignId == null && p.housingAssetVersion == null) continue;
+    eat(`${el.id}|${String(p.housingDesignId ?? '-')}|${String(p.housingAssetVersion ?? '-')}|${String(p.homeMirror ?? p.mirrored ?? '-')};`);
+  }
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
@@ -381,7 +400,8 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
     parcelId,
     schemeId: input.schemeId,
     revision: sceneRevision(elements),
-    planRevision: planRevision(elements),
+    planRevision: planRevision(elements, input.schedule),
+    appearanceRevision: appearanceRevision(elements, input.housingDesignId ?? housingDesignFromElements(elements)),
     key: `${parcelId}|${input.schemeId}`,
     housingDesignId: input.housingDesignId ?? housingDesignFromElements(elements),
   };

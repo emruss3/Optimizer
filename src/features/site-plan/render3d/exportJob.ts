@@ -43,7 +43,7 @@ export interface RenderJob {
   frame: string;
   origin: { lat_deg: number; lon_deg: number };
   /** revision: the plan revision (geometry and quantities); geometry_revision: the drawing key alone */
-  site: { parcel_id: string; scheme_id: string; revision: string; geometry_revision?: string };
+  site: { parcel_id: string; scheme_id: string; revision: string; geometry_revision?: string; appearance_revision?: string };
   scheme_sha256: string;
   appearance: { preset: string; style: string; kit: string; assets_sha256: string; build: string; sha256: string };
   /** The scheme's own figures, as the drawing scene carries them. */
@@ -272,7 +272,7 @@ export async function buildRenderJob(
       units: 'ft',
       frame: 'local east, north, up; origin at the centre of the plan',
       origin: { lat_deg: data.origin.latDeg, lon_deg: data.origin.lonDeg },
-      site: { parcel_id: scene.identity.parcelId, scheme_id: scene.identity.schemeId, revision: scene.identity.planRevision, geometry_revision: scene.identity.revision },
+      site: { parcel_id: scene.identity.parcelId, scheme_id: scene.identity.schemeId, revision: scene.identity.planRevision, geometry_revision: scene.identity.revision, appearance_revision: scene.identity.appearanceRevision },
       scheme_sha256: await digest({
         identity: scene.identity, parcel: scene.parcel, features: scene.features, quantities,
         heights: scene.buildings.map(b => ({ id: b.id, height: b.height })),

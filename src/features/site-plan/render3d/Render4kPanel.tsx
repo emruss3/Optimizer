@@ -110,6 +110,8 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
   }, [jobId, jobStatus, error]);
 
   async function run(task: (signal: AbortSignal) => Promise<void>) {
+    // an export makes the plan on the sheet the user's: a later, larger search result is offered, not swapped in
+    window.dispatchEvent(new Event('pp:plan-exported'));
     const signal = life.current?.signal;
     if (!signal || signal.aborted) return;
     setBusy(true);

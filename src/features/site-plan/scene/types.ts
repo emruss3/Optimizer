@@ -30,6 +30,8 @@ export interface SceneIdentity {
    * change of units or stalls on the same geometry is a new revision there.
    */
   planRevision: string;
+  /** Each home's design and asset version and the scheme's chosen design: what an image looks like, apart from the plan. */
+  appearanceRevision: string;
   /** `parcel|scheme`: what a selection or a camera position is remembered for. */
   key: string;
   /**
