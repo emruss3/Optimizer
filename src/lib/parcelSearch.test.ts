@@ -4,7 +4,7 @@ const { from, or, rpc, abortSignal, legacyAbortSignal } = vi.hoisted(() => ({
   from: vi.fn(), or: vi.fn(), rpc: vi.fn(), abortSignal: vi.fn(), legacyAbortSignal: vi.fn(),
 }));
 vi.mock('./supabase', () => ({ supabase: { from, rpc } }));
-import { nearestOnStreet, searchParcels, SEARCH_TIMEOUT_MS } from './parcelSearch';
+import { nearestOnStreet, sameStreet, searchParcels, SEARCH_TIMEOUT_MS } from './parcelSearch';
 
 describe('searchParcels', () => {
   beforeEach(() => {
@@ -121,5 +121,31 @@ describe('nearestOnStreet (audit 51faeab: "2500 W Heiman" is not a parcel number
     rpc.mockClear();
     expect(await nearestOnStreet('Heiman')).toEqual([]);
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('street-token boundaries (audit 22f25e7, P2: nearby search is not canonical resolution)', () => {
+  it('matches whole street words only', () => {
+    expect(sameStreet('W HEIMAN ST', 'W HEIMAN ST')).toBe(true);
+    expect(sameStreet('W HEIMAN ST #A', 'W HEIMAN ST')).toBe(true);
+    expect(sameStreet('W HEIMAN ST', 'W HEIMAN')).toBe(true);
+    expect(sameStreet('W HEIMANN ST', 'W HEIMAN')).toBe(false);
+    expect(sameStreet('W HEIMANSVILLE RD', 'W HEIMAN')).toBe(false);
+    expect(sameStreet('HEIMAN ST', 'W HEIMAN ST')).toBe(false);
+    expect(sameStreet('w  heiman st', 'W HEIMAN ST')).toBe(true);
+  });
+  it('leaves a look-alike street out of the nearby list', async () => {
+    rpc.mockReset().mockReturnValue({ abortSignal });
+    abortSignal.mockReset().mockResolvedValue({ data: [
+      { ogc_fid: 1, address: '2502 W HEIMANN ST', parcelnumb: null, zoning: 'R6' },
+      { ogc_fid: 2, address: '2518 W HEIMAN ST', parcelnumb: null, zoning: 'SP' },
+    ], error: null });
+    const near = await nearestOnStreet('2500 W Heiman', 4);
+    expect(near.map(h => h.address)).toEqual(['2518 W HEIMAN ST']);
+  });
+  it('fails out loud when the lookup fails, so the box can say so', async () => {
+    rpc.mockReset().mockReturnValue({ abortSignal });
+    abortSignal.mockReset().mockResolvedValue({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    await expect(nearestOnStreet('2500 W Heiman St', 4)).rejects.toBeTruthy();
   });
 });

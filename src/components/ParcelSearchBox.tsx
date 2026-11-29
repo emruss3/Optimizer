@@ -20,6 +20,8 @@ const ParcelSearchBox: React.FC<{
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<ParcelHit[] | null>(null);
   const [nearest, setNearest] = useState<ParcelHit[]>([]);
+  /** The nearby-number lookup failed: said as such, never as "no parcel matches". */
+  const [nearFailed, setNearFailed] = useState(false);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -35,8 +37,9 @@ const ParcelSearchBox: React.FC<{
       searchParcels(term, 10, controller.signal)
         .then(async found => {
           // no parcel at that number: the nearest numbers on the same street, said as such
-          const near = found.length ? [] : await nearestOnStreet(term, 4, controller.signal).catch(() => []);
-          if (!controller.signal.aborted) { setHits(found); setNearest(near); setError(null); }
+          let failed = false;
+          const near = found.length ? [] : await nearestOnStreet(term, 4, controller.signal).catch(() => { failed = true; return [] as ParcelHit[]; });
+          if (!controller.signal.aborted) { setHits(found); setNearest(near); setNearFailed(failed); setError(null); }
         })
         .catch(e => { if (!controller.signal.aborted) { setHits(null); setError(e instanceof Error ? e.message : String(e)); } })
         .finally(() => { if (!controller.signal.aborted) setSearching(false); });
@@ -79,9 +82,15 @@ const ParcelSearchBox: React.FC<{
           {hits && hits.length === 0 && !searching && nearest.length === 0 && (
             <p className="text-xs text-gray-600">No parcel matches "{query.trim()}". Try the street number and name, or the parcel ID without spaces.</p>
           )}
+          {hits && hits.length === 0 && !searching && nearFailed && (
+            <p className="text-xs text-amber-700 flex items-center gap-2" data-testid={`${idPrefix}-nearest-failed`}>
+              <span>The lookup of nearby numbers on this street did not go through, so none are listed.</span>
+              <button type="button" onClick={() => setAttempt(a => a + 1)} className="px-2 py-0.5 rounded border border-amber-300 text-amber-800 hover:bg-amber-50">Try again</button>
+            </p>
+          )}
           {hits && hits.length === 0 && !searching && nearest.length > 0 && (
             <div data-testid={`${idPrefix}-nearest`}>
-              <p className="text-xs text-gray-600 mb-1">No parcel has that street number. The nearest numbers on the same street (a project&rsquo;s address is often not a parcel&rsquo;s):</p>
+              <p className="text-xs text-gray-600 mb-1">No parcel has that street number. Nearby numbers on the same street, for you to check (not a match; a project&rsquo;s address is often not a parcel&rsquo;s):</p>
               <ul className={`divide-y divide-gray-100 bg-white ${floating ? '' : 'border border-gray-200 rounded-lg'}`}>
                 {nearest.map(h => (
                   <li key={h.ogcFid}>

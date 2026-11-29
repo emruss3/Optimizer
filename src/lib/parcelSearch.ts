@@ -58,9 +58,16 @@ export async function nearestOnStreet(query: string, limit = 4, signal?: AbortSi
   const rows = await searchTerm(street, 50, signal);
   const onStreet = rows.flatMap(r => {
     const a = /^(\d+)\s+(.*)$/.exec(r.address.toUpperCase());
-    return a && a[2]!.startsWith(street) ? [{ hit: r, n: Number(a[1]) }] : [];
+    // whole street words only: "W HEIMAN" is not "W HEIMANN ST" or "W HEIMANSVILLE RD" (audit 22f25e7, P2)
+    return a && sameStreet(a[2]!, street) ? [{ hit: r, n: Number(a[1]) }] : [];
   });
   return onStreet.sort((x, y) => Math.abs(x.n - wanted) - Math.abs(y.n - wanted) || x.n - y.n).slice(0, limit).map(x => x.hit);
+}
+
+/** True when an assessor address's street part is the wanted street, matched on whole words (suffix and unit may follow). */
+export function sameStreet(addressStreet: string, street: string): boolean {
+  const a = addressStreet.toUpperCase().replace(/\s+/g, ' ').trim();
+  return a === street || a.startsWith(`${street} `);
 }
 
 /** The parcel with this app ID (ogc_fid), or null. */
