@@ -541,11 +541,13 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         info: () => ({ ...stage.diagnostics(), frames: { moving: movingLog.stats(), settled: settledLog.stats() } }),
         resetFrames: () => { movingLog.clear(); settledLog.clear(); },
         setMovingPath: (p: 'direct' | 'composer') => stage.setMovingPath(p),
-        compare: () => {
+        compare: (width?: number) => {
           // the same pose: a moving frame, then each settled frame until the contact shadows are fully in
-          const m = grab('moving');
-          const steps = [grab('settled')];
-          while (stage.settling() && steps.length < 8) steps.push(grab('settled'));
+          // (width: read back at that many pixels across, e.g. the drawing buffer's, for a 100% crop)
+          const w = width && width > 0 ? Math.round(width) : 480;
+          const m = grab('moving', w);
+          const steps = [grab('settled', w)];
+          while (stage.settling() && steps.length < 8) steps.push(grab('settled', w));
           const st = steps[steps.length - 1]!;
           request();
           let prev = m.pixels;
