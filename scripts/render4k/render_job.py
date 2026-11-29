@@ -937,16 +937,23 @@ def main():
     if not failures and not args.check_only:
         preset = args.preset or job["renderer"]["preset"]
         report["preset"] = preset
+        steps = report["timing"].setdefault("steps", {})
+        mark = time.monotonic()
+        def lap(name):
+            nonlocal_mark[0], took = time.monotonic(), time.monotonic() - nonlocal_mark[0]
+            steps[name] = round(took, 2)
+        nonlocal_mark = [mark]
         kit = args.assets or ("out/assets" if os.path.exists("out/assets/assets.lock.json") else "")
         if preset == "daylight" and kit:
-            kit_pass(job, meshes, os.path.abspath(kit), report)
+            kit_pass(job, meshes, os.path.abspath(kit), report); lap("kit_pass")
         elif preset == "daylight":
-            report["material_slots"] = daylight_pass(job, meshes, shared_catalog(job, report))
-            report["trees_grown"] = grow_trees(job)
+            catalog = shared_catalog(job, report); lap("shared_catalog")
+            report["material_slots"] = daylight_pass(job, meshes, catalog); lap("daylight_materials")
+            report["trees_grown"] = grow_trees(job); lap("grow_trees")
             report["shared_plants"] = len(job.get("planting", {}).get("shared", []))
         else:
-            gray_pass(job, meshes)
-        report["device"] = setup_cycles(job, args)
+            gray_pass(job, meshes); lap("gray_pass")
+        report["device"] = setup_cycles(job, args); lap("setup_cycles")
         report["timing"]["pre_render_seconds"] = round(time.monotonic() - started, 2)
         render(job, cams, job_dir, args, report)
 
