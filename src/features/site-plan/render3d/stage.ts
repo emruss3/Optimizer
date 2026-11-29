@@ -7,6 +7,7 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { buildOrRelease, disposeChain } from './composerLifecycle';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { RenderDiagnostics } from './renderDiagnostics';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -211,6 +212,8 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
   // one (mean difference 3.42/255, 8.2% of pixels); through the same output and grade it is 1.99. The rest is the occlusion,
   // which now fades in over a few frames instead of snapping on.
   let movingPath: 'direct' | 'composer' = 'composer';
+  // one try per stage: a device that cannot build the chain is not asked again every frame
+  let buildFailed = false;
   let settledFrames = 0;
   const AO_FADE_FRAMES = 4;
   let lastMode: 'moving' | 'settled' | null = null;
@@ -219,40 +222,42 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
   const sized = () => renderer.getDrawingBufferSize(new THREE.Vector2());
   const build = (camera: THREE.Camera) => {
     if (opts.occlusion === false || opts.light) return;
-    try {
+    // built into locals and assigned only when both chains exist: a failure part way frees what it made and leaves the
+    // stage drawing straight to the canvas, never one chain without the other
+    const built = buildOrRelease(own => {
       const px = sized();
-      const target = new THREE.WebGLRenderTarget(px.x, px.y, { samples: 4, type: THREE.HalfFloatType });
-      composer = new EffectComposer(renderer, target);
-      renderPass = new RenderPass(scene, camera);
-      ao = new GTAOPass(scene, camera, px.x, px.y);
-      ao.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 1.6, scale: 1.5, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
-      ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
-      ao.blendIntensity = 1;
+      const target = own(new THREE.WebGLRenderTarget(px.x, px.y, { samples: 4, type: THREE.HalfFloatType }));
+      const c = own(new EffectComposer(renderer, target));
+      const rp = own(new RenderPass(scene, camera));
+      const a = own(new GTAOPass(scene, camera, px.x, px.y));
+      a.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 1.6, scale: 1.5, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
+      a.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+      a.blendIntensity = 1;
       // the pass draws everything as a solid to find where things meet; what is marked as mostly air is left out of that
-      const hide = ao.overrideVisibility.bind(ao);
-      ao.overrideVisibility = () => { hide(); scene.traverse(o => { if (o.userData.noOcclusion) o.visible = false; }); };
-      composer.addPass(renderPass);
-      composer.addPass(ao);
-      composer.addPass(new OutputPass());
-      const grade = new ShaderPass(GRADE);
+      const hide = a.overrideVisibility.bind(a);
+      a.overrideVisibility = () => { hide(); scene.traverse(o => { if (o.userData.noOcclusion) o.visible = false; }); };
+      c.addPass(rp);
+      c.addPass(a);
+      c.addPass(own(new OutputPass()));
+      const grade = own(new ShaderPass(GRADE));
       (grade.uniforms.vignette as { value: number }).value = opts.studio ? 0 : 0.035;
       (grade.uniforms.amount as { value: number }).value = opts.studio ? 0.7 : 0.21;
-      composer.addPass(grade);
-      gradeShown = { amount: (grade.uniforms.amount as { value: number }).value, vignette: (grade.uniforms.vignette as { value: number }).value };
+      c.addPass(grade);
+      const shown = { amount: (grade.uniforms.amount as { value: number }).value, vignette: (grade.uniforms.vignette as { value: number }).value };
       // the same output chain for the moving pass, without the occlusion: a stop changes only the contact shadows
-      const mt = new THREE.WebGLRenderTarget(px.x, px.y, { samples: 4, type: THREE.HalfFloatType });
-      motion = new EffectComposer(renderer, mt);
-      motionPass = new RenderPass(scene, camera);
-      motion.addPass(motionPass);
-      motion.addPass(new OutputPass());
-      const mgrade = new ShaderPass(GRADE);
-      (mgrade.uniforms.vignette as { value: number }).value = gradeShown.vignette;
-      (mgrade.uniforms.amount as { value: number }).value = gradeShown.amount;
-      motion.addPass(mgrade);
-    } catch (err) {
-      console.warn('[render] ambient occlusion is not available here; rendering without it.', err);
-      composer = null;
-    }
+      const mt = own(new THREE.WebGLRenderTarget(px.x, px.y, { samples: 4, type: THREE.HalfFloatType }));
+      const m = own(new EffectComposer(renderer, mt));
+      const mp = own(new RenderPass(scene, camera));
+      m.addPass(mp);
+      m.addPass(own(new OutputPass()));
+      const mgrade = own(new ShaderPass(GRADE));
+      (mgrade.uniforms.vignette as { value: number }).value = shown.vignette;
+      (mgrade.uniforms.amount as { value: number }).value = shown.amount;
+      m.addPass(mgrade);
+      return { c, rp, a, m, mp, shown };
+    }, err => console.warn('[render] ambient occlusion is not available here; rendering without it.', err));
+    if (!built) { buildFailed = true; return; }
+    ({ c: composer, rp: renderPass, a: ao, m: motion, mp: motionPass, shown: gradeShown } = built);
   };
 
   return {
@@ -268,7 +273,7 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
       motion?.setSize(px.x / renderer.getPixelRatio(), px.y / renderer.getPixelRatio());
     },
     render(camera, moving = false) {
-      if (!moving && !composer && opts.occlusion !== false && !opts.light && !renderPass) build(camera);
+      if (!moving && !composer && !buildFailed && opts.occlusion !== false && !opts.light) build(camera);
       lastMode = moving ? 'moving' : 'settled';
       settledFrames = moving ? 0 : settledFrames + 1;
       if (!moving && composer && renderPass && ao) {
@@ -312,8 +317,9 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
       env?.dispose();
       daylight?.dispose();
       pmrem.dispose();
-      composer?.dispose();
-      motion?.dispose();
+      disposeChain(composer);
+      disposeChain(motion);
+      composer = null; motion = null; renderPass = null; motionPass = null; ao = null;
       dome.geometry.dispose();
       (dome.material as THREE.Material).dispose();
       sky.geometry.dispose();
