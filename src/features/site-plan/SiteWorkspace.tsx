@@ -49,6 +49,7 @@ import {
   accessBanner, isNoStreetAccess, checkCounts,
   type HoleOverlap, type SfV1AutoBest, type SfV1DeepProgress,
   type SfV1Options, type SfV1Summary, type SfV1Response, type SfV1Site, type SfV1CandidatesResponse, bestRequestedOf } from './api/sfV1Plan';
+import { offerIsCurrent, ownsPlan } from './planOwnership';
 import { SfV1Panel } from './ui/SfV1Panel';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
 import { assignmentFor, assignmentsFromElements, carryAssignments, commitConcept, type HomeAssignment } from './housing/carry';
@@ -161,6 +162,11 @@ function starterBoundary(geometry: Polygon | MultiPolygon | undefined): Polygon 
   const xy = poly?.coordinates[0]?.[0];
   if (!poly || !xy) return null;
   return Math.abs(xy[0] ?? 0) > 1000 || Math.abs(xy[1] ?? 0) > 1000 ? poly : feature4326To3857(poly) as Polygon;
+}
+
+/** A saved plan's schedule as the scene's plan revision reads it (the same units and stalls the sheet is built from). */
+function savedSchedule(m: { totalUnits?: number | null; stallsDrawn?: number | null; stallsProvided?: number | null; parkingStatus?: string | null } | null | undefined) {
+  return m ? { units: m.totalUnits ?? null, stalls: m.stallsDrawn ?? m.stallsProvided ?? null, status: m.parkingStatus ?? null } : null;
 }
 
 const HomeStudio = React.lazy(() => loadChunk('home studio', () => import('./housing/HomeStudio')));
@@ -343,7 +349,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
    *  feedback on the plan since: together they say when a late search result must be offered, not swapped in. */
   const engineElementsRef = useRef<Element[] | null>(null);
   const planCommittedRef = useRef(false);
-  const deepOfferRef = useRef<{ plan: SfV1Response; opt: SfV1Options } | null>(null);
+  const deepOfferRef = useRef<{ plan: SfV1Response; opt: SfV1Options; parcel: string; seq: number } | null>(null);
+  const parcelIdRef = useRef(String(parcel.ogc_fid));
+  parcelIdRef.current = String(parcel.ogc_fid);
+  // every export (sheets, set, 3D image, photoreal, the 4K panel) makes the plan on the sheet the user's
+  useEffect(() => {
+    const own = () => { planCommittedRef.current = true; };
+    window.addEventListener('pp:plan-exported', own);
+    return () => window.removeEventListener('pp:plan-exported', own);
+  }, []);
   // The ground-at-BFE contour of the earthwork view (EPSG:2274 lines from the DEM).
   const [bfeContour, setBfeContour] = useState<{ bfeFt: number; lines: number[][][] } | null>(null);
   // The site the generator worked on (what the flood hold took out) for the shown answer.
@@ -584,7 +598,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   const lastParcelIdRef = useRef<string | number | null>(null);
 
   // Plan persistence
-  const parcelIdStr = String(parcel.ogc_fid ?? parcel.id ?? 'unknown');
+  const parcelIdStr = String(parcel.ogc_fid);
   const {
     plans: savedPlans,
     isLoading: savedPlansLoading,
@@ -645,7 +659,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     savePlanToDb({ parcel_id: parcelIdStr, name, config, elements, metrics, violations, investment: investmentAnalysis })
       .then(saved => {
         setVersionSaved({ name, ok: !!saved });
-        if (saved) setSavedRenderPlan({ id: saved.id, parcel: saved.parcel_id, revision: planRevision(saved.elements ?? []) });
+        if (saved) setSavedRenderPlan({ id: saved.id, parcel: saved.parcel_id, revision: planRevision(saved.elements ?? [], savedSchedule(saved.metrics)) });
         // only a save that happened is a save in the feedback stream
         if (saved) void recordPlannerFeedback(plannerCtxRef.current?.context_id, 'candidate_saved', activeCandidateId, { name, kind: 'saved_version' });
       })
@@ -654,7 +668,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
 
   const handleLoadPlan = useCallback(
     (plan: SavedSitePlan) => {
-      setSavedRenderPlan({ id: plan.id, parcel: plan.parcel_id, revision: planRevision(plan.elements ?? []) });
+      setSavedRenderPlan({ id: plan.id, parcel: plan.parcel_id, revision: planRevision(plan.elements ?? [], savedSchedule(plan.metrics)) });
       setPlanOutput(plan.elements ?? [], plan.metrics ?? null);
       setViolations(plan.violations ?? []);
       setInvestmentAnalysis(plan.investment ?? null);
@@ -1977,6 +1991,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
 
   const runCompetition = useCallback((fid: number, opt: SfV1Options) => {
     const seq = ++competitionSeqRef.current;
+    deepOfferRef.current = null;
     setSfV1AutoBest(null);
     sfV1CandidatesRef.current = null;
     setSfV1Competition({ state: 'loading', data: null, error: null });
@@ -2023,7 +2038,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
    *  a plan themselves. A newer ask (competitionSeqRef) ends the loop. */
   /** The plan as the engine last drew it, and whether the user has made the one on the sheet their own since (an edit,
    *  homes placed, a save, an export, feedback): a later, larger plan from the search is then offered, not swapped in. */
-  const userOwnsPlan = (): boolean => planCommittedRef.current || (engineElementsRef.current != null && elementsRef.current !== engineElementsRef.current);
+  const userOwnsPlan = (): boolean => ownsPlan(planCommittedRef.current, engineElementsRef.current, elementsRef.current);
   const runDeepSearch = async (fid: number, opt: SfV1Options, seq: number, sheetLots0: number): Promise<void> => {
     const live = () => seq === competitionSeqRef.current;
     const shownAtStart = sfV1ShownRef.current;
@@ -2054,7 +2069,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       const seedDrawn = elementsRef.current.some(e => e.id.startsWith('sfseed-'));
       if (d.plan && (d.best_try ?? 0) > 0 && (d.best_lots ?? 0) > sheetLots && !userChose && !seedDrawn && userOwnsPlan()) {
         // the user has worked on the plan on the sheet: hold the larger plan and offer it
-        deepOfferRef.current = { plan: d.plan, opt };
+        deepOfferRef.current = { plan: d.plan, opt, parcel: parcelIdRef.current, seq };
         last = { ...last, offered: { lots: d.best_lots ?? 0 } };
       } else if (d.plan && (d.best_try ?? 0) > 0 && (d.best_lots ?? 0) > sheetLots && !userChose && !seedDrawn && renderSfV1Ref.current) {
         await renderSfV1Ref.current(d.plan, opt, 'deep search');
@@ -3627,12 +3642,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           parcelGeometry: (parcel.geometry as import('geojson').Polygon | import('geojson').MultiPolygon | undefined) ?? null,
           envelope: envelopeMeters ?? null,
           context: neighbors,
-          schedule: seedViewOn || activeHome ? null : { units: metrics?.totalUnits ?? null, stalls: metrics?.stallsDrawn ?? metrics?.stallsProvided ?? null },
+          schedule: seedViewOn || activeHome ? null : { units: metrics?.totalUnits ?? null, stalls: metrics?.stallsDrawn ?? metrics?.stallsProvided ?? null, status: metrics?.parkingStatus ?? null },
           generator: planLineage?.generatorVersion ?? null,
           // the scheme names one design only when every house carries it; a mix is read per building (PR 221 audit)
           housingDesignId: undefined,
         })),
-    [classicDrawing, displayElements, parcel.ogc_fid, parcel.geometry, sceneSchemeId, envelopeMeters, neighbors, seedViewOn, activeHome, metrics?.totalUnits, metrics?.stallsDrawn, metrics?.stallsProvided, planLineage?.generatorVersion, housingDesignId],
+    [classicDrawing, displayElements, parcel.ogc_fid, parcel.geometry, sceneSchemeId, envelopeMeters, neighbors, seedViewOn, activeHome, metrics?.totalUnits, metrics?.stallsDrawn, metrics?.stallsProvided, metrics?.parkingStatus, planLineage?.generatorVersion, housingDesignId],
   );
   // Home designs: SF / townhomes / neighborhood only, and only designs that fit a house lot.
   // Must sit after `scene` — the studio boundary is read from the drawing scene frame.
@@ -4974,10 +4989,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
               autoBest={sfV1AutoBest}
               onShowOffered={() => {
                 const o = deepOfferRef.current;
-                if (!o || !renderSfV1Ref.current) return;
+                // only the offer made for this parcel by the search still running: a stale one is dropped
+                if (!o || !renderSfV1Ref.current || !offerIsCurrent(o, parcelIdStr, competitionSeqRef.current)) {
+                  deepOfferRef.current = null;
+                  setSfV1Deep(d => (d ? { ...d, offered: null } : d));
+                  return;
+                }
                 deepOfferRef.current = null;
-                setSfV1Deep(d => (d ? { ...d, offered: null, onSheet: true, bestLots: o.plan.lots ?? d.bestLots } : d));
-                void renderSfV1Ref.current(o.plan, o.opt, 'deep search');
+                void renderSfV1Ref.current(o.plan, o.opt, 'deep search').then(() => {
+                  // marked as on the sheet once the render has taken it
+                  if (engineElementsRef.current && sfV1ShownRef.current === 'deep search') setSfV1Deep(d => (d ? { ...d, offered: null, onSheet: true, bestLots: o.plan.lots ?? d.bestLots } : d));
+                  else setSfV1Deep(d => (d ? { ...d, offered: null } : d));
+                });
               }}
               holeOverlap={sfV1HoleOverlap}
               frontageLandlocked={noStreetAccess}
