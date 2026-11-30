@@ -105,7 +105,7 @@ export function buildLanesBlock(data: LanesBlockData): LanesBlock {
 
   const elements: Element[] = [
     el('lanes-edith-circle', 'Edith Circle', 'road', edith, { evidence: 'inferred: inside the 60 ft common-element band and its east turning circle' }),
-    el('lanes-alley', 'Private alley', 'road', alley, { kind: 'alley', evidence: 'recorded: the 24.4 ft between the rows; joins the turning circle' }),
+    el('lanes-alley', 'Private alley', 'road', alley, { kind: 'alley', surface: 'pervious pavers', evidence: 'recorded: the 24.4 ft between the rows (A1.01 legend: pervious paver / private alley); joins the turning circle' }),
     el('lanes-hudson-way', 'Hudson Way', 'road', hudson, { evidence: 'inferred: in the master parcel north of the 10 ft yard (not yet recorded)' }),
     el('lanes-sidewalk-edith', 'Sidewalk (Edith Circle)', 'circulation', rectUN(west - 30, east + 6, sFront - S.yardFt - S.sidewalkFt, sFront - S.yardFt), { evidence: 'inferred' }),
     el('lanes-sidewalk-hudson', 'Sidewalk (Hudson Way)', 'circulation', rectUN(west - 30, east + 30, nFront + S.yardFt, nFront + S.yardFt + S.sidewalkFt), { evidence: 'inferred' }),

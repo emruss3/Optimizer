@@ -119,8 +119,11 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     [elements, parcelRing, envelopeRing, accessBreak, neighbors, edgeClassifications, scene, archStyle, topo, referenceStudy],
   );
 
-  const [alleyPavers, setAlleyPavers] = useState(false);
   const hasMappedAlley = data.polygons.some(p => p.mappedAlley);
+  // a plan that records its alley as pavers opens with them; elsewhere they are a try-on finish
+  const recordedPavers = data.polygons.some(p => p.mappedAlley && p.alleyPavers);
+  const [alleyPavers, setAlleyPavers] = useState(recordedPavers);
+  useEffect(() => { setAlleyPavers(recordedPavers); }, [recordedPavers]);
   const usePavers = alleyPavers && hasMappedAlley;
 
   const host = useRef<HTMLDivElement>(null);
@@ -867,18 +870,18 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         <span className="tabular-nums w-20">{String(Math.floor(sunHour)).padStart(2, '0')}:{sunHour % 1 ? '30' : '00'} · {Math.round(sun.altitudeDeg)}°</span>
         <span className="w-px h-4 bg-gray-200" aria-hidden="true" />
         <ArchStylePicker />
+        {hasMappedAlley && (
+          <label className="inline-flex items-center gap-1.5" title={recordedPavers ? 'The plan records pavers on its alley.' : 'Try herringbone pavers on mapped alleys. This illustrative finish does not change the plan.'}>
+            <input type="checkbox" checked={alleyPavers} onChange={e => setAlleyPavers(e.target.checked)} data-testid="render-alley-pavers" />
+            Alley pavers
+          </label>
+        )}
       </div>
       )}
       {!!referenceStudy?.views.length && (
         <div className="absolute top-11 left-2 flex flex-wrap gap-1 rounded-md bg-white/90 p-1 text-xs shadow-sm" aria-label="Reference camera presets">
           {referenceStudy.views.map(view => <button key={view.label} className="rounded border px-2 py-1 disabled:opacity-50" type="button" disabled={!painted} onClick={() => frameStudy(view)}>{view.label}</button>)}
         </div>
-      )}
-      {showy && hasMappedAlley && (
-        <label className="absolute top-11 left-2 inline-flex items-center gap-1.5 rounded-md bg-white/90 px-2 py-1 text-[11px] text-gray-700 shadow-sm" title="Try herringbone pavers on mapped alleys. This illustrative finish does not change the plan.">
-          <input type="checkbox" checked={alleyPavers} onChange={e => setAlleyPavers(e.target.checked)} data-testid="render-alley-pavers" />
-          Alley pavers
-        </label>
       )}
       <div className="absolute top-2 right-2 flex items-center gap-1 bg-white/90 rounded-lg px-1.5 py-1 text-[11px] shadow-sm">
         <button type="button" aria-pressed={planLines} onClick={() => setPlanLines(!planLines)} data-testid="plan-lines"
