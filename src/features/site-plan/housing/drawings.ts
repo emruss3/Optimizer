@@ -121,6 +121,14 @@ export function wallsFor(h: HomeDesign, index: number, exposedEnds: Face[] = [])
           w.cuts.push({ kind: 'window', at: cut.at, width: cut.width, sill: cut.sill, head: cut.head });
       continue;
     }
+    // a face whose windows the design's pictures fix: exactly those, in place of the generated ones
+    const fixed = h.facadeWindows?.filter(c => c.level === index && c.face === w.face);
+    if (fixed?.length) {
+      for (const cut of fixed)
+        if (cut.at - cut.width / 2 >= w.lo && cut.at + cut.width / 2 <= w.hi)
+          w.cuts.push({ kind: 'window', at: cut.at, width: cut.width, sill: cut.sill, head: cut.head });
+      continue;
+    }
     if (/Garage|Closet|Pantry|Dressing|Storage|Linen|Coats/.test(w.room)) continue;
     const privacy = /Bath|bath|Powder|Laundry/.test(w.room),
       stair = /Stair|hall|Landing|Foyer|Entry|Gallery/i.test(w.room);

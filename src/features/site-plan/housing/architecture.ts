@@ -19,8 +19,34 @@ function color(hex: string, material: Surface = 'plain'): Mat {
   return mat(n >> 16, (n >> 8) & 255, n & 255, material);
 }
 const ROOF = mat(79, 76, 71, 'shingle'),
+  DARK_METAL = mat(54, 57, 60, 'metal'),
   METAL = mat(80, 83, 79, 'metal'),
   FRAME = mat(52, 58, 54, 'metalwork');
+/**
+ * A hip roof over the box [x0, x1] by [y0, y1] (local metres), eaves at z, sloping at `pitch` on all four sides
+ * with `over` of overhang; the ridge runs along the longer side. A dark fascia finishes the eaves.
+ */
+function hipRoof(kit: Kit, f: Frame, x0: number, x1: number, y0: number, y1: number, z: number, pitch: number, over: number, roof: Mat): void {
+  const ze = z - over * pitch;
+  x0 -= over; x1 += over; y0 -= over; y1 += over;
+  const run = Math.min(x1 - x0, y1 - y0) / 2, top = ze + run * pitch;
+  const P = (x: number, y: number, h: number) => { const q = f.p(x, y); return [q[0], q[1], h]; };
+  if (y1 - y0 >= x1 - x0) {
+    const cx = (x0 + x1) / 2, a = y0 + run, b = y1 - run;
+    kit.flat([P(x0, y0, ze), P(x1, y0, ze), P(cx, a, top)], roof);
+    kit.flat([P(x1, y1, ze), P(x0, y1, ze), P(cx, b, top)], roof);
+    kit.flat([P(x0, y1, ze), P(x0, y0, ze), P(cx, a, top), P(cx, b, top)], roof);
+    kit.flat([P(x1, y0, ze), P(x1, y1, ze), P(cx, b, top), P(cx, a, top)], roof);
+  } else {
+    const cy = (y0 + y1) / 2, a = x0 + run, b = x1 - run;
+    kit.flat([P(x0, y1, ze), P(x0, y0, ze), P(a, cy, top)], roof);
+    kit.flat([P(x1, y0, ze), P(x1, y1, ze), P(b, cy, top)], roof);
+    kit.flat([P(x0, y0, ze), P(x1, y0, ze), P(b, cy, top), P(a, cy, top)], roof);
+    kit.flat([P(x1, y1, ze), P(x0, y1, ze), P(a, cy, top), P(b, cy, top)], roof);
+  }
+  const fascia = tone(roof, 0.8);
+  for (const edge of Object.values(f.faces(x0, x1, y0, y1))) kit.box(edge, 0, edge.len, -0.02, 0.04, ze - 0.16, 0.16, fascia);
+}
 const inside = (p: Point, r: Rect) => p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3];
 function face(frame: Frame, w: WallRun): Wall {
   const p = pointOn(w, w.lo),
@@ -37,6 +63,11 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
     [body, trimColor, accentColor] = home.palette;
   const trim = color(trimColor),
     accent = color(accentColor, 'wood');
+  // what the design's own pictures fix: the roof, the window frames, the entry door
+  const roofMat = home.roof === 'metal' ? DARK_METAL : ROOF,
+    porchMetal = home.roof === 'metal' ? DARK_METAL : METAL,
+    frame = home.windowFrame ? color(home.windowFrame, 'metalwork') : FRAME,
+    entryLeaf = home.entryDoor ? color(home.entryDoor, 'wood') : accent;
   const wallMat = (finish: Finish) =>
     finish === 'brick'
       ? color(home.attached ? body : '#976f59', 'brick')
@@ -112,7 +143,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
             : null;
           if (view) { drawWindowRoom(kit, wall, view); dressed.add(key); roomViews++; }
           kit.window(wall, s, width, sill, head, {
-            frame: FRAME,
+            frame,
             sill: trim,
             grid: c.width >= 4 ? [2, 2] : [1, 2],
             glazed: true,
@@ -129,9 +160,9 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
           kit.lamp(wall, s + width / 2 + 0.22, head - 0.3);
         } else if (c.kind === 'garden' && deck && (w.room === deck.name || w.other === deck.name)) {
           const side = w.room === deck.name ? { ...wall, n: [-wall.n[0], -wall.n[1]] as V2 } : wall;
-          kit.window(side, s, width, z + 0.025, head, { frame: FRAME, grid: [2, 1], glazed: true });
+          kit.window(side, s, width, z + 0.025, head, { frame, grid: [2, 1], glazed: true });
         } else {
-          kit.door(wall, s, width, z, head - z, { frame: trim, leaf: accent, lite: true });
+          kit.door(wall, s, width, z, head - z, { frame: trim, leaf: c.kind === 'entry' ? entryLeaf : accent, lite: true });
           if (c.kind === 'entry') kit.lamp(wall, s + width / 2 + 0.18, head - 0.22);
         }
       }
@@ -180,7 +211,12 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       continue;
     }
     if (wing.ridge === 'shed') {
-      kit.shed(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, z, z + (d * FT * wing.pitch) / 12, METAL, trim);
+      kit.shed(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, z, z + (d * FT * wing.pitch) / 12, porchMetal, trim);
+      continue;
+    }
+    if (wing.ridge === 'hip') {
+      hipRoof(kit, f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, z, wing.pitch / 12, 0.33, roofMat);
+      if (!home.attached) kit.downspout(f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT).left, 0.24, 0.12, z - 0.15, trim);
       continue;
     }
     kit.gable(
@@ -192,12 +228,17 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       z,
       wing.pitch / 12,
       wing.ridge === 'depth' ? 'd' : 's',
-      { over: 0.33, roof: ROOF, wall: material, fascia: trim,
+      { over: 0.33, roof: roofMat, wall: material, fascia: trim,
         ...(home.balconyScreen?.level === end - 1 ? { ends: [false, true] } : {}) },
     );
     const faces = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT);
     const gutterWall = wing.ridge === 'depth' ? faces.left : faces.front;
     if (!home.attached) kit.downspout(gutterWall, 0.24, 0.12, z - 0.15, trim);
+  }
+  // a gable rising out of the main roof over part of a face, its end wall in the face's own cladding
+  for (const g of home.gables ?? []) {
+    const [x, y, w, d] = g.rect, z = floorBase(home, home.levels.length) * FT;
+    kit.gable(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, z, g.pitch / 12, 'd', { over: 0.25, roof: roofMat, wall: wallMat('lap'), fascia: trim });
   }
   if (home.roofBulkhead) {
     const base = floorBase(home, home.levels.length) * FT, rise = home.roofBulkhead.heightFt * FT;
@@ -222,7 +263,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       (Math.max(edge, wallY) + 0.4) * FT,
       rear ? ridge : eave,
       rear ? eave : ridge,
-      porch.finish === 'metal' ? METAL : ROOF,
+      porch.finish === 'metal' ? porchMetal : roofMat,
       trim,
     );
     const support = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT)[rear ? 'back' : 'front'];
@@ -233,6 +274,13 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       kit.post(support, s, -0.16, z + 0.43, eave - z - 0.43, 0.15, trim);
     }
     kit.box(support, 0, w * FT, -0.26, -0.06, eave - 0.25, 0.24, trim);
+  }
+  // a canopy over a door: a shed roof on brackets, no posts and no stoop
+  for (const [x, y, w, d] of home.canopies ?? []) {
+    const top = 8.6 * FT;
+    kit.shed(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, top - 0.14, top + 0.12, porchMetal, trim);
+    const support = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT).back;
+    for (const s of [0.25, w * FT - 0.25]) kit.box(support, s - 0.04, s + 0.04, 0, d * FT * 0.8, top - 0.42, 0.3, trim);
   }
   // Exact threshold anchors also drive the street/entry cameras and grade the first step to the walk.
   for (const w of wallsFor(home, 0))

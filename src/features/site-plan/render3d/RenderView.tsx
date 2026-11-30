@@ -15,6 +15,7 @@ import { recall3D, remember3D } from '../../../lib/viewMemory';
 import { isProvisionalPad } from '../housing/starterHomes';
 import { aerialShot, aimedSubject, approachShots, prominentSubject, shotUnavailableReason, sightReport, streetShots, AERIAL_FOV, DEFAULT_RENDER_SUN, FT, type Shot as Place } from './shots';
 import { FrameLog, pixelDiff, pixelMeans } from './renderDiagnostics';
+import { customFrom } from './cameraLabel';
 import { choosePlace, CLOSE_BARS, measureSeen, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
 import { renderQuality } from './quality';
 import { ArchStylePicker } from '../ui/ArchStylePicker';
@@ -167,14 +168,15 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const aerial = useRef(-38);
   aerial.current = data.aerialAzimuth;
   // the last preset the camera was put on, so a capture can be regenerated from it
-  const lastShot = useRef<{ shot: string; basis: string; position: number[]; target: number[]; fovDeg: number; lift?: number; subject?: string; seen?: Seen & { tried: number; quality: string } } | null>(null);
+  const lastShot = useRef<{ shot: string; basis: string; position: number[]; target: number[]; fovDeg: number; lift?: number; subject?: string; seen?: Seen & { tried: number; quality: string }; leftPreset?: string } | null>(null);
   // the label follows the camera: once it is moved by hand it is a custom view, named from the preset it left
   const adjusted = useCallback((how: string) => {
     const r = rig.current, was = lastShot.current;
     if (!r || !was) return;
-    const from = was.shot === MANUAL ? was.basis.replace(/^Custom view · /, '').replace(/ · .*$/, '') : was.basis.split(/[,;(]/)[0]!.trim();
+    // the preset this view left, kept by name: parsing it back out of the label added a "from" on every move
+    const from = customFrom(was, was.shot === MANUAL);
     lastShot.current = {
-      ...was, shot: MANUAL,
+      ...was, shot: MANUAL, leftPreset: from,
       position: [r.camera.position.x, -r.camera.position.z, r.camera.position.y],
       target: [r.controls.target.x, -r.controls.target.z, r.controls.target.y],
       fovDeg: r.camera.fov,
