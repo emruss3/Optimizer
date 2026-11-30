@@ -176,7 +176,6 @@ describe('gradeSite retaining walls at steep paved-to-adjacent drops', () => {
       const y = 8.5 + i * 0.6;
       return g.terrain.heightAt(5, y);
     });
-    const span = Math.max(...samples) - Math.min(...samples);
     // Either a sharp grade break (small span while ends differ a lot) or a slope steeper than 4%.
     const endDz = Math.abs(zPad - zPark);
     expect(endDz / Math.max(gap, 0.1)).toBeGreaterThan(GRADE_MAX + 0.05);
@@ -188,7 +187,23 @@ describe('gradeSite retaining walls at steep paved-to-adjacent drops', () => {
       if (Math.abs(samples[i]! - lerp(t)) < 0.15) onGentleRamp++;
     }
     expect(onGentleRamp).toBeLessThan(samples.length);
-    expect(span / gap === 0 || span / gap > GRADE_MAX || g.walls!.length > 0).toBe(true);
+    expect(g.walls!.length).toBeGreaterThan(0);
+  });
+
+  it('puts the grade break on the paved edge with the wall (not halfway to the pad)', () => {
+    const slope = 0.35;
+    const g = gradeSite(survey(slope), [{ id: 'b1', ring: rect(0, 14, 20, 28) }], [rect(0, 0, 20, 10)]);
+    expect(g.walls?.length).toBeGreaterThan(0);
+    const wall = g.walls!.reduce((a, w) => (w.height_ft > a.height_ft ? w : a));
+    // Just inside the paved edge stays on the paved plane.
+    const zIn = g.terrain.heightAt(10, 9.7);
+    const zPark = g.terrain.heightAt(10, 5);
+    expect(Math.abs(zIn - zPark)).toBeLessThan(0.2);
+    // Just outside the paved edge is at the wall top (pad side), not paved level.
+    const zOut = g.terrain.heightAt(10, 10.3);
+    expect(Math.abs(zOut - wall.topM)).toBeLessThan(0.35);
+    expect(Math.abs(zOut - zPark)).toBeGreaterThan(wall.height_ft * FT * 0.4);
+    expect(Math.abs(zOut - zIn)).toBeGreaterThan(0.8);
   });
 
   it('skips walls when a 3:1 tie-in fits the paved-to-pad drop', () => {

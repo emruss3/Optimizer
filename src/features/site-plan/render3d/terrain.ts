@@ -247,12 +247,6 @@ export function drape(g: THREE.BufferGeometry, terrain: Terrain, d = LATTICE_M):
   return out;
 }
 
-/** How far round the graded work the ground is eased back to the existing ground, metres.
- *  Kept for callers that still ease; gradeSite itself now ties in at TIE_IN_RUN:1. */
-export const GRADE_RUN_M = 12;
-/** How far round a building the graded surface is eased to its level pad, metres.
- *  Kept for callers; gradeSite uses a 3:1 tie-in (and a wall where it will not fit). */
-export const PAD_RUN_M = 5;
 /** The steepest the graded paved area may be. */
 export const GRADE_MAX = 0.04;
 /** Cut and fill slopes between paved work, pads and existing ground: 3 horizontal to 1 vertical
@@ -567,11 +561,12 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
       const bb = bBoxes[i]!;
       if (x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, buildings[i]!.ring)) return level[i]!;
     }
-    // 3:1 tie-ins from every finished edge. Where two disagree a wall stands:
-    // the nearer finished surface wins, so the picture keeps a grade break
-    // instead of easing the drop into a continuous ≤4% grass slope.
+    // 3:1 tie-ins from every finished edge. Where paved and pad disagree the
+    // break sits on the paved edge (same line as the retaining wall): outside
+    // paved, take only the pad-side band (zPad ∓ d/run), not the nearer of the
+    // two surfaces (which jumped halfway and left the wall standing alone).
     let lo = -Infinity, hi = Infinity;
-    let nearZ = e, nearD = Infinity;
+    let padLo = -Infinity, padHi = Infinity, hasPad = false;
     if (hasPlane) {
       for (let i = 0; i < pavedRings.length; i++) {
         const bb = pBoxes[i]!;
@@ -580,7 +575,6 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
         if (d > reach) continue;
         const z = plane(x, y);
         lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run);
-        if (d < nearD) { nearD = d; nearZ = z; }
       }
     }
     for (let i = 0; i < buildings.length; i++) {
@@ -590,9 +584,9 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
       if (d > reach) continue;
       const z = level[i]!;
       lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run);
-      if (d < nearD) { nearD = d; nearZ = z; }
+      padLo = Math.max(padLo, z - d / run); padHi = Math.min(padHi, z + d / run); hasPad = true;
     }
-    if (lo > hi) return nearZ;
+    if (lo > hi) return hasPad ? Math.min(padHi, Math.max(padLo, e)) : e;
     if (!(lo > -Infinity) && !(hi < Infinity)) return e;
     return Math.min(hi, Math.max(lo, e));
   };
@@ -605,9 +599,14 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     cut = Math.max(cut, eg - h); fill = Math.max(fill, h - eg);
   }
 
-  // Retaining walls along paved edges that face a pad the 3:1 slope cannot reach.
+  // Retaining walls on paved edges that face a pad the 3:1 slope cannot reach.
+  // Top/bottom are the finished ground on each side of the edge (same break
+  // shaped() puts there), not the raw pad-minus-paved difference. Chains split
+  // when the step height changes so one long face does not borrow the tallest
+  // step along its whole length.
   const walls: GradeWall[] = [];
   const minWallM = 0.25;
+  const edgeEps = 0.25;
   if (hasPlane && buildings.length) {
     const edgeStep = 2;
     for (const ring of pavedRings) {
@@ -624,17 +623,24 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
         }
         chain = null;
       };
+      // Signed area: positive → CCW, outward normal is (dy, -dx) / len for CCW rings.
+      let area = 0;
       for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
         const a = ring[j]!, b = ring[i]!;
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        area += a[0] * b[1] - b[0] * a[1];
+      }
+      const outSign = area >= 0 ? 1 : -1;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[j]!, b = ring[i]!;
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
         if (!(len > 0)) continue;
+        const nx = outSign * dy / len, ny = outSign * -dx / len;
         const n = Math.max(1, Math.ceil(len / edgeStep));
         for (let k = 0; k < n; k++) {
           const t0 = k / n, t1 = (k + 1) / n;
-          const x0 = a[0] + (b[0] - a[0]) * t0, y0 = a[1] + (b[1] - a[1]) * t0;
-          const x1 = a[0] + (b[0] - a[0]) * t1, y1 = a[1] + (b[1] - a[1]) * t1;
+          const x0 = a[0] + dx * t0, y0 = a[1] + dy * t0;
+          const x1 = a[0] + dx * t1, y1 = a[1] + dy * t1;
           const xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
-          const zPave = plane(xm, ym);
           let bestI = -1, bestD = Infinity;
           for (let bi = 0; bi < buildings.length; bi++) {
             const bb = bBoxes[bi]!;
@@ -643,17 +649,21 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
             if (d < bestD) { bestD = d; bestI = bi; }
           }
           if (bestI < 0 || !(bestD < reach)) { flush(); continue; }
+          const zPave = plane(xm, ym);
           const zPad = level[bestI]!;
           const dz = Math.abs(zPad - zPave);
           if (dz < minWallM || dz <= bestD / run + 0.05) { flush(); continue; }
-          const lo = Math.min(zPave, zPad), hi = Math.max(zPave, zPad);
+          // Finished ground each side of the edge (step lives here with the wall).
+          const zIn = shaped(xm - nx * edgeEps, ym - ny * edgeEps);
+          const zOut = shaped(xm + nx * edgeEps, ym + ny * edgeEps);
+          const lo = Math.min(zIn, zOut), hi = Math.max(zIn, zOut);
+          if (hi - lo < minWallM) { flush(); continue; }
           if (!chain) {
             chain = [[x0, y0], [x1, y1]];
             bottom = lo; top = hi;
-          } else if (Math.abs(lo - bottom) < 0.35 && Math.abs(hi - top) < 0.35) {
+          } else if (Math.abs(lo - bottom) < 0.15 && Math.abs(hi - top) < 0.15) {
             chain.push([x1, y1]);
-            bottom = Math.min(bottom, lo);
-            top = Math.max(top, hi);
+            bottom = (bottom + lo) / 2; top = (top + hi) / 2;
           } else {
             flush();
             chain = [[x0, y0], [x1, y1]];
