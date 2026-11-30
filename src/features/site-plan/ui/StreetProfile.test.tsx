@@ -58,3 +58,29 @@ describe('<StreetProfilePanel>', () => {
     expect(screen.getByTestId('street-profile-empty').textContent).toContain('not available');
   });
 });
+
+describe('the designed profile in the Profile tab (audit 99ebcc9)', async () => {
+  const { gradeDesigned } = await import('../render3d/terrain');
+  const { designedStreetReports } = await import('../render3d/streetProfileReport');
+  const hills = {
+    heightAt: (x: number) => 0.06 * x + Math.sin(x / 20), outside: () => 0, zeroFt: 440,
+    elevationFt: () => 440, source: 'test', samples: 1, rangeFt: [430, 470] as [number, number],
+  };
+  const reports = designedStreetReports(gradeDesigned(hills, [], [], [], [{ id: 'subdiv-street-1:cl0', line: [[0, 0], [200, 0]] }]).profiles!, 440, () => 'Street A');
+  it('draws existing and designed grade together, with its checks, stations and assumptions', () => {
+    render(<StreetProfilePanel profiles={buildStreetProfiles([street], new TopoGrid(TOPO))} topo={TOPO} designed={{ revision: 'abcdef1234', reports }} />);
+    expect(screen.getByTestId('street-profile').getAttribute('data-designed')).toBe('true');
+    expect(screen.getByText(/Street A · existing and designed/)).toBeTruthy();
+    expect(screen.getByText(/plan revision abcdef12/)).toBeTruthy();
+    expect(screen.getByTestId('designed-profile-chart-subdiv-street-1:cl0')).toBeTruthy();
+    const checks = screen.getByTestId('designed-profile-checks-subdiv-street-1:cl0');
+    expect(checks.querySelectorAll('li')).toHaveLength(6);
+    expect(checks.querySelector('[data-check="grade"]')!.getAttribute('data-ok')).toBe('true');
+    expect(screen.getByTestId('designed-profile-stations-subdiv-street-1:cl0').querySelectorAll('tbody tr').length).toBeGreaterThan(10);
+    expect(screen.getByTestId('designed-profile-assumptions').textContent).toMatch(/not a construction drawing/);
+  });
+  it('keeps the existing-grade view where no design is available', () => {
+    render(<StreetProfilePanel profiles={buildStreetProfiles([street], new TopoGrid(TOPO))} topo={TOPO} designed={{ revision: null, reports: [] }} />);
+    expect(screen.getAllByTestId('street-profile').some(el => el.getAttribute('data-designed') !== 'true')).toBe(true);
+  });
+});

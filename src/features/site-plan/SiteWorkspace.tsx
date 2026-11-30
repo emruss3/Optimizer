@@ -3924,6 +3924,30 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       ...(topo ? { topo } : {}),
     });
   }, [scene, displayElements, neighbors, archStyle, topo]);
+  // The Profile tab's designed streets (audit 99ebcc9, item 3): the same grading the 3D view and the section stand on
+  // (terrain gradeMassingSite on this model), listed station by station with its checks, for this plan revision.
+  const [designedStreets, setDesignedStreets] = useState<{ revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[] } | null>(null);
+  useEffect(() => {
+    if (dockTab !== 'profile' || !scene || !topo) return;
+    let live = true;
+    void (async () => {
+      try {
+        const [{ gradeMassingSite }, { designedStreetReports }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/streetProfileReport'), sheetModelData()]);
+        const grade = gradeMassingSite(data);
+        if (!live) return;
+        const lanes = new Set((data.streetLines ?? []).filter(l => l.privateLane).map(l => l.id));
+        const names = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? 'Street');
+        setDesignedStreets({
+          revision: scene.identity.planRevision ?? null,
+          reports: grade?.profiles?.length && data.terrain ? designedStreetReports(grade.profiles, data.terrain.zeroFt, names, lanes) : [],
+        });
+      } catch (err) {
+        console.warn('[profile] the designed streets could not be read', err);
+        if (live) setDesignedStreets(null);
+      }
+    })();
+    return () => { live = false; };
+  }, [dockTab, scene, topo, sheetModelData, displayElements]);
   const readSectionGround = useCallback(async (): Promise<import('./scene/sheetSvg').SectionGround | null> => {
     if (!scene) return null;
     const [{ gradeMassingSite, latticeHeight }, data] = await Promise.all([import('./render3d/terrain'), sheetModelData()]);
@@ -5316,7 +5340,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
                 schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
               />
             )}
-            {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} />}
+            {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
           </div>
         </div>
         </div>

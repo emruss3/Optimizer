@@ -56,3 +56,46 @@ The engine's own grading (`fn_plan_grading`) records its vertical-curve smoothin
 - The crown is 4 in.
 - Pads are set from the street, or on their own ground when far below it.
 - Tie-ins hold 3:1.
+
+## Profile tab and a solver that holds every limit (audit 99ebcc9, item 3)
+
+The audit found that Bowfield's Profile tab showed existing grade only, while 3D drew a designed street. Its order: "show existing and proposed station lines together, revisions and design assumptions, tie-in/junction checks and cut/fill limits. Match 3D and civil profile on the same accepted geometry."
+
+**One design, read three ways.** The Profile tab now reads the grading the 3D view and the section stand on: `terrain.gradeMassingSite` on the same model data the section uses, via `render3d/streetProfileReport.ts`. For each centre line, the tab shows:
+- **Chart:** existing grade (dashed) and finished grade together, with cut and fill shaded between them, and junction marks.
+- **Checks:**
+  - grade ≤ 10% public or 15% lane;
+  - crest K ≥ 19 and sag K ≥ 37;
+  - drainage: 1% beyond a vertical curve's level point;
+  - junctions: the side street holds the through street's elevation (Δ in ft);
+  - cut and fill: the deepest of each, against what a 3:1 tie-in reaches in 60 ft.
+- **Station table:** 50-ft stations plus the deepest cut and fill, giving EG, FG, cut or fill, and the grade to the next station.
+- **Context:** the plan revision and the assumptions the design is drawn to, labelled "not a construction drawing".
+- **Download:** "Download stations (CSV)" gives the same table and checks for the civil.
+
+**The checks found a real defect, now cured.** On Bowfield, the longest street (970 ft) came out at sag K 21.3 against 37.
+- The alternating projections had not converged, and the exact grade pass run after them put kinks back.
+- A stress test of 40 rolling, stepped profiles broke the curve limits on 26.
+- **Fix:** the profile is now the closest design to the ground's trend that holds every limit at once, solved as a small quadratic programme (`solveProfile`, ADMM over a five-band system). It covers the pins, the grade limit, and the crest and sag K. The stress test now passes all 40 and is a permanent test.
+- **Drainage, cured too.** Where the ground leaves a level run longer than a vertical curve's level point (2·K·1%, about 74–90 ft), the run is aimed at a 1.2% fall toward its lower end and solved again within the same limits. Bowfield's level runs of 121–195 ft are now at most 82 ft.
+
+**Bowfield after the fix,** all six centre lines:
+
+| Check | Result |
+| --- | --- |
+| Grade ≤ 10% | yes |
+| Crest K ≥ 19, sag K ≥ 37 | yes |
+| Drainage beyond the level point | yes |
+| Junctions | hold, Δ 0.00 ft |
+| Deepest cut | 0.6 to 4.0 ft |
+| Deepest fill | 0.1 to 5.4 ft |
+| Tie-in reach | far inside |
+
+The 3D view draws the same, corrected profiles.
+
+![Bowfield, the longest street: existing and designed, checks and stations](evidence/bowfield-designed-profile.jpg)
+
+**Still open:**
+- Earthwork quantities (cut and fill volumes).
+- The profiles on the exported sheet set; only the CSV leaves the app today.
+- Confirming the standards against the current Metro documents, still blocked by the network.
