@@ -3943,28 +3943,35 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   }, [scene, displayElements, neighbors, archStyle, topo]);
   // The Profile tab's designed streets (audit 99ebcc9, item 3): the same grading the 3D view and the section stand on
   // (terrain gradeMassingSite on this model), listed station by station with its checks, for this plan revision.
-  const [designedStreets, setDesignedStreets] = useState<{ revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[] } | null>(null);
+  const [designedStreets, setDesignedStreets] = useState<{ revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[]; earthwork?: import('./render3d/streetProfileReport').Earthwork | null } | null>(null);
+  // one reader for the Profile tab and sheet A-04: the designed streets and the earthwork of the 3D view's grading
+  type DesignedStreets = { revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[]; earthwork?: import('./render3d/streetProfileReport').Earthwork | null };
+  const readDesignedStreets = useCallback(async (): Promise<DesignedStreets | null> => {
+    if (!scene || !topo) return null;
+    const [{ gradeMassingSite }, { designedStreetReports, earthworkTakeoff }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/streetProfileReport'), sheetModelData()]);
+    const grade = gradeMassingSite(data);
+    const lanes = new Set((data.streetLines ?? []).filter(l => l.privateLane).map(l => l.id));
+    const names = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? 'Street');
+    // the earthwork of the same grading: finished minus existing, over the plan and its tie-in reach
+    const ring = (q: { polygon: number[][][] }) => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
+    const earthwork = grade && data.terrain ? earthworkTakeoff(data.terrain, grade.terrain,
+      data.polygons.map(ring).filter(r => r.length >= 3),
+      data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3)) : null;
+    return {
+      revision: scene.identity.planRevision ?? null,
+      reports: grade?.profiles?.length && data.terrain ? designedStreetReports(grade.profiles, data.terrain.zeroFt, names, lanes) : [],
+      earthwork,
+    };
+  }, [scene, topo, sheetModelData, displayElements]);
   useEffect(() => {
     if (dockTab !== 'profile' || !scene || !topo) return;
     let live = true;
-    void (async () => {
-      try {
-        const [{ gradeMassingSite }, { designedStreetReports }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/streetProfileReport'), sheetModelData()]);
-        const grade = gradeMassingSite(data);
-        if (!live) return;
-        const lanes = new Set((data.streetLines ?? []).filter(l => l.privateLane).map(l => l.id));
-        const names = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? 'Street');
-        setDesignedStreets({
-          revision: scene.identity.planRevision ?? null,
-          reports: grade?.profiles?.length && data.terrain ? designedStreetReports(grade.profiles, data.terrain.zeroFt, names, lanes) : [],
-        });
-      } catch (err) {
-        console.warn('[profile] the designed streets could not be read', err);
-        if (live) setDesignedStreets(null);
-      }
-    })();
+    readDesignedStreets().then(d => { if (live) setDesignedStreets(d); }).catch(err => {
+      console.warn('[profile] the designed streets could not be read', err);
+      if (live) setDesignedStreets(null);
+    });
     return () => { live = false; };
-  }, [dockTab, scene, topo, sheetModelData, displayElements]);
+  }, [dockTab, scene, topo, readDesignedStreets]);
   const readSectionGround = useCallback(async (): Promise<import('./scene/sheetSvg').SectionGround | null> => {
     if (!scene) return null;
     const [{ gradeMassingSite, latticeHeight }, data] = await Promise.all([import('./render3d/terrain'), sheetModelData()]);
@@ -5406,7 +5413,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         />
       )}
       {sheetsOpen && scene && (
-        <ExhibitSheets scene={scene} title={sheetsTitleWithAccess} onClose={() => setSheetsOpen(false)} renderUnderlay={renderSheetUnderlay} renderView={renderSheetView} groundGraded={sheetGraded} photoreal={paintSheetView} look={archStyle} initial={sheetsAsk.initial} printSetOnOpen={sheetsAsk.printSet} schemeName={exportSchemeName} heightControl={sectionHeightControl} readSectionGround={topo && scene.buildings.length > 0 ? readSectionGround : undefined} />
+        <ExhibitSheets scene={scene} title={sheetsTitleWithAccess} onClose={() => setSheetsOpen(false)} renderUnderlay={renderSheetUnderlay} renderView={renderSheetView} groundGraded={sheetGraded} photoreal={paintSheetView} look={archStyle} initial={sheetsAsk.initial} printSetOnOpen={sheetsAsk.printSet} schemeName={exportSchemeName} heightControl={sectionHeightControl} readSectionGround={topo && scene.buildings.length > 0 ? readSectionGround : undefined} readStreetProfiles={topo ? readDesignedStreets : undefined} />
       )}
       {exportOpen && (
         <ExportReport

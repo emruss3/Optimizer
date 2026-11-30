@@ -10,7 +10,7 @@
  * It is an assumed design for feasibility, labelled so; the construction profile remains the civil's.
  */
 import React from 'react';
-import { designAssumptions, designedStreetsCsv, stationText, type DesignedStreetReport } from '../render3d/streetProfileReport';
+import { designAssumptions, designedStreetsCsv, stationText, type DesignedStreetReport, type Earthwork } from '../render3d/streetProfileReport';
 import type { Position } from 'geojson';
 import type { Element } from '../../../engine/types';
 import { TopoGrid, profileAlong, stationLabel, type ParcelTopo, type ProfilePoint } from '../api/parcelTopo';
@@ -200,8 +200,17 @@ const DesignedStreet: React.FC<{ d: DesignedStreetReport }> = ({ d }) => (
 export const StreetProfilePanel: React.FC<{
   profiles: StreetProfileData[]; topo: ParcelTopo | null;
   /** the designed streets the 3D view stands on, for this plan revision (null: not read yet) */
-  designed?: { revision: string | null; reports: DesignedStreetReport[] } | null;
+  designed?: { revision: string | null; reports: DesignedStreetReport[]; earthwork?: Earthwork | null } | null;
 }> = ({ profiles, topo, designed }) => {
+  const ew = designed?.earthwork && (designed.earthwork.cutCy || designed.earthwork.fillCy) ? designed.earthwork : null;
+  const earthworkLine = ew && (
+    <div data-testid="earthwork" className="rounded border border-gray-200 bg-gray-50 px-2 py-1 text-[11px] text-gray-700">
+      <span className="font-medium text-gray-800">Earthwork (same grading as the 3D view):</span>{' '}
+      cut {ew.cutCy.toLocaleString()} cy · fill {ew.fillCy.toLocaleString()} cy · net {ew.netCy > 0 ? `${ew.netCy.toLocaleString()} cy import` : ew.netCy < 0 ? `${(-ew.netCy).toLocaleString()} cy export` : 'balanced'}
+      {' '}· in the streets: cut {ew.streetCutCy.toLocaleString()} / fill {ew.streetFillCy.toLocaleString()} cy · {ew.disturbedAcres} ac regraded
+      <span className="text-gray-500"> · {ew.cellFt}-ft lattice; no topsoil strip, swell or shrink; feasibility quantity</span>
+    </div>
+  );
   if (topo && designed?.reports.length) {
     return (
       <div data-testid="street-profile" data-designed="true" className="p-3 space-y-4">
@@ -211,13 +220,14 @@ export const StreetProfilePanel: React.FC<{
             type="button" data-testid="designed-profile-csv"
             className="rounded border border-gray-300 bg-white px-2 py-0.5 text-[11px] text-gray-700 hover:bg-gray-50"
             onClick={() => {
-              const url = URL.createObjectURL(new Blob([designedStreetsCsv(designed.reports, designed.revision)], { type: 'text/csv' }));
+              const url = URL.createObjectURL(new Blob([designedStreetsCsv(designed.reports, designed.revision, designed.earthwork ?? null)], { type: 'text/csv' }));
               const a = document.createElement('a');
               a.href = url; a.download = `street-profiles${designed.revision ? `-${designed.revision.slice(0, 8)}` : ''}.csv`; a.click();
               setTimeout(() => URL.revokeObjectURL(url), 1000);
             }}
           >Download stations (CSV)</button>
         </div>
+        {earthworkLine}
         {designed.reports.map(d => <DesignedStreet key={d.id} d={d} />)}
         <div className="text-[10px] text-gray-500" data-testid="designed-profile-assumptions">
           <div className="font-medium text-gray-600">Drawn to</div>
@@ -236,13 +246,15 @@ export const StreetProfilePanel: React.FC<{
   }
   if (profiles.length === 0) {
     return (
-      <div data-testid="street-profile-empty" className="p-4 text-xs text-gray-500">
-        No through-street on this plan to profile. Topography: {topo.z_min_ft}–{topo.z_max_ft} ft, mean slope {topo.mean_slope_pct}%, steepest {topo.max_slope_pct}%.
+      <div data-testid="street-profile-empty" className="p-4 space-y-2 text-xs text-gray-500">
+        <div>No through-street on this plan to profile. Topography: {topo.z_min_ft}–{topo.z_max_ft} ft, mean slope {topo.mean_slope_pct}%, steepest {topo.max_slope_pct}%.</div>
+        {earthworkLine}
       </div>
     );
   }
   return (
     <div data-testid="street-profile" className="p-3 space-y-4">
+      {earthworkLine}
       {profiles.map(d => (
         <div key={d.id} data-testid={`street-profile-${d.id}`}>
           <div className="flex flex-wrap items-baseline gap-x-3 text-xs">
