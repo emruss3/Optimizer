@@ -15,6 +15,7 @@
 
 - Architect site plan A1.01, Revision 3 set, 04/22/2025: the unit index (address, type, phase) and plan tags (mirror R/S, "alt").
   - Units 021–024 are type A in the index but tagged "AA" on the plan. Both are kept (`planTagType`).
+- The architect's Phase 2 street elevations ("PH2_mapping", 08/08/2025): newer than the April plan. Where a unit's type or hand changed, the change is kept as `revised20250808` (for example 005 C→E, 026 B→C, 032 H→A).
 - The purchase and sale agreement: location, declaration instrument 20250121-0004613 (recorded 2025-01-21), and the residence count.
   - Only project facts were taken. No buyer, price or contract details are recorded here.
 - The Davidson County parcels layer as loaded in Supabase, queried 2026-11-30.

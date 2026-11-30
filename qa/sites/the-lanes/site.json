@@ -27,7 +27,8 @@
  "sources": [
   "Architect site plan A1.01, WEST HEIMAN Revision 3 set (04/22/2025): unit index, address, type, phase; plan tags give mirror (R/S) and alt.",
   "The Lanes purchase and sale agreement (seller 2500 W. Heiman, LP): project location, declaration instrument, residence count.",
-  "Davidson County parcels layer as loaded in Supabase (queried 2026-11-30): ogc_fid and parcel numbers."
+  "Davidson County parcels layer as loaded in Supabase (queried 2026-11-30): ogc_fid and parcel numbers.",
+  "Architect Phase 2 street elevations \"PH2_mapping\" (08/08/2025): newer unit types and hands for units 001-013, 023-036, 127-132, kept per unit as revised20250808 where they differ from the April site plan."
  ],
  "units": [
   {
@@ -68,7 +69,12 @@
    "type": "C",
    "phase": 2,
    "alt": true,
-   "hand": "standard"
+   "hand": "standard",
+   "revised20250808": {
+    "type": "E",
+    "alt": true,
+    "hand": "standard"
+   }
   },
   {
    "index": 6,
@@ -76,7 +82,12 @@
    "type": "A",
    "phase": 2,
    "alt": true,
-   "hand": "standard"
+   "hand": "standard",
+   "revised20250808": {
+    "type": "B",
+    "alt": true,
+    "hand": "standard"
+   }
   },
   {
    "index": 7,
@@ -124,7 +135,12 @@
    "type": "C",
    "phase": 2,
    "alt": true,
-   "hand": "standard"
+   "hand": "standard",
+   "revised20250808": {
+    "type": "E",
+    "alt": true,
+    "hand": "standard"
+   }
   },
   {
    "index": 13,
@@ -215,7 +231,10 @@
    "phase": 2,
    "planTagType": "AA",
    "alt": false,
-   "hand": "standard"
+   "hand": "standard",
+   "revised20250808": {
+    "type": "F"
+   }
   },
   {
    "index": 24,
@@ -240,7 +259,12 @@
    "type": "B",
    "phase": 2,
    "alt": false,
-   "hand": "reversed"
+   "hand": "reversed",
+   "revised20250808": {
+    "type": "C",
+    "alt": false,
+    "hand": "reversed"
+   }
   },
   {
    "index": 27,
@@ -264,7 +288,12 @@
    "type": "E",
    "phase": 2,
    "alt": false,
-   "hand": "standard"
+   "hand": "standard",
+   "revised20250808": {
+    "type": "C",
+    "alt": false,
+    "hand": "standard"
+   }
   },
   {
    "index": 30,
@@ -288,7 +317,12 @@
    "type": "H",
    "phase": 2,
    "alt": false,
-   "hand": "standard"
+   "hand": "standard",
+   "revised20250808": {
+    "type": "A",
+    "alt": false,
+    "hand": "standard"
+   }
   },
   {
    "index": 33,
@@ -1112,7 +1146,12 @@
    "type": "C",
    "phase": 4,
    "alt": true,
-   "hand": "reversed"
+   "hand": "reversed",
+   "revised20250808": {
+    "type": "G",
+    "alt": true,
+    "hand": "standard"
+   }
   },
   {
    "index": 131,
