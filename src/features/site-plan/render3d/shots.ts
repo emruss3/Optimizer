@@ -13,7 +13,12 @@ export interface Subject {
   base?: number;
   /** For a fitted detached house, the elevation served by its driveway and front walk. */
   facing?: [number, number];
+  /** A provisional pad or an outdoor deck: it can be picked, but it is not a building design for a camera to frame. */
+  siteSurface?: boolean;
 }
+
+/** A building a camera can frame: a real outline, and not a provisional pad or an outdoor deck. */
+export const isArchitecturalSubject = (s: Subject) => !s.siteSurface && s.points.length >= 3;
 
 export interface Shot {
   /** Where the camera is: ground position and height above the ground. */
@@ -54,7 +59,7 @@ export function aerialShot(focus: { x: number; y: number; radius: number }, azim
 }
 
 export function prominentSubject(subjects: Subject[]): Subject | undefined {
-  return [...subjects].filter(s => s.points.length >= 3).sort((a, b) => extent(b.points) - extent(a.points))[0];
+  return [...subjects].filter(isArchitecturalSubject).sort((a, b) => extent(b.points) - extent(a.points))[0];
 }
 
 const centre = (pts: Array<[number, number]>): [number, number] => {
@@ -209,7 +214,7 @@ export function streetShots(
   trees: Array<[number, number, number]> = [], groundAt: (x: number, y: number) => number = () => 0,
   foreground: readonly ForegroundObstacle[] = [], preferredHouse?: string, limit = 8,
 ): Shot[] {
-  const ordered = subjects.filter(s => s.points.length >= 3 && (!preferredHouse || s.id === preferredHouse)).map(subject => ({
+  const ordered = subjects.filter(s => isArchitecturalSubject(s) && (!preferredHouse || s.id === preferredHouse)).map(subject => ({
     subject, size: extent(subject.points), road: nearestRoad(centre(subject.points), roads),
   })).sort((a, b) => b.size - a.size);
   if (ordered.length && ordered.every(x => x.subject.facing)) {
@@ -330,7 +335,9 @@ export function shotUnavailableReason(
   shot: 'street' | 'approach' | 'garage',
   subjects: Subject[], roads: number[][][], approaches: ApproachAnchor[],
 ): string {
-  if (!subjects.some(s => s.points.length >= 3)) return 'no building is drawn to frame';
+  if (!subjects.some(isArchitecturalSubject)) return subjects.some(s => s.siteSurface)
+    ? 'this scheme shows site surfaces or provisional pads, not a building design to frame'
+    : 'no building is drawn to frame';
   if (shot === 'garage') {
     if (!approaches.some(a => a.kind === 'apron')) return 'no drive is drawn to a garage on this plan, so there is no garage approach to stand on';
     return 'every point along the drive has its view of the garage blocked (buildings, trees or ground)';
