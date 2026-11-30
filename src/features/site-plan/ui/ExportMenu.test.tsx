@@ -31,6 +31,19 @@ describe('ExportMenu', () => {
     expect(screen.queryByText('Full exhibit set')).toBeNull();
   });
 
+  it('carries the 3D view\'s outputs, the 4K entry naming what you get (owner, 11-30: not also on the 3D toolbar)', () => {
+    const impression = vi.fn();
+    render(<ExportMenu address="x" schemeName="Option 1" revision="r1" choices={[
+      { key: 'impression', run: impression },
+      { key: 'render-4k', label: 'Render 4K', detail: 'A finished image', run: () => undefined },
+    ]} />);
+    fireEvent.click(screen.getByTestId('export-menu'));
+    expect(screen.getByTestId('render-4k').textContent).toContain('Render 4K');
+    expect(screen.getByTestId('render-4k').textContent).toContain('A finished image');
+    fireEvent.click(screen.getByTestId('render-photoreal'));
+    expect(impression).toHaveBeenCalledTimes(1);
+  });
+
   it('gives the reason when nothing can be exported', () => {
     render(<ExportMenu address="x" schemeName="Current plan" revision={null} blocked="Generate a plan first" choices={[]} />);
     const button = screen.getByTestId('export-menu') as HTMLButtonElement;

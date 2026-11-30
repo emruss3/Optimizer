@@ -9,9 +9,13 @@
 // Claude never draws: the engine draws the plan from those settings and checks it. Every setting is checked here
 // against the engine's limits before it goes back to the app.
 //
-// - Only a signed-in user of the app may call it (the Supabase session is checked on every call), and only an
-//   account on PLAN_FEEDBACK_ALLOWED_EMAILS (or, when that is unset, PHOTOREAL_ALLOWED_EMAILS). `*` allows every
-//   signed-in user. With no list nobody may: each call costs money.
+// - Only a session of the app may call it (the Supabase session is checked on every call), and only an account on
+//   PLAN_FEEDBACK_ALLOWED_EMAILS (or, when that is unset, PHOTOREAL_ALLOWED_EMAILS). `*` allows every session,
+//   guests included; `guests` in the list allows guest sessions beside the named accounts. With no list nobody may:
+//   each call costs money.
+// - Guests (owner, 11-30: "I shouldn't have to sign in to be able to provide feedback"): the app starts an anonymous
+//   Supabase session when no one is signed in, so a note never asks for an account. The session is still checked
+//   here, and the auth service rate-limits anonymous sign-ins, so the model call is not open to the world.
 // - Claude is reached through the Vercel AI Gateway with the project's own identity (OIDC) or AI_GATEWAY_API_KEY;
 //   with ANTHROPIC_API_KEY (or CLAUDE_API_KEY) set, directly. No key reaches the browser.
 import Anthropic from '@anthropic-ai/sdk';
@@ -132,7 +136,7 @@ async function userOf(request, env, fetchImpl) {
     const r = await fetchImpl(`${url.replace(/\/$/, '')}/auth/v1/user`, { headers: { authorization: auth, apikey: anon } });
     if (!r.ok) return null;
     const u = await r.json();
-    return typeof u?.id === 'string' ? { id: u.id, email: typeof u.email === 'string' ? u.email : '' } : null;
+    return typeof u?.id === 'string' ? { id: u.id, email: typeof u.email === 'string' ? u.email : '', guest: u.is_anonymous === true } : null;
   } catch {
     return null;
   }
@@ -208,7 +212,8 @@ export async function handle(request, env = process.env, fetchImpl = fetch, ask 
   if (!user) return json(401, { error: 'Sign in to send feedback.' });
   const allowed = allowedAccounts(env);
   if (!allowed.length) return json(503, { error: 'Plan feedback is not turned on for this deployment.' });
-  if (!allowed.includes('*') && !allowed.includes(user.email.toLowerCase())) return json(403, { error: 'Plan feedback is not turned on for this account.' });
+  const admitted = allowed.includes('*') || (user.guest ? allowed.includes('guests') : allowed.includes(user.email.toLowerCase()));
+  if (!admitted) return json(403, { error: user.guest ? 'Feedback without an account is not turned on for this deployment.' : 'Plan feedback is not turned on for this account.' });
   const conn = clientFor(request, env);
   if (!conn) return json(503, { error: 'The model service is not set up for this deployment.' });
   let body;

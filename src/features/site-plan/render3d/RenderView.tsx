@@ -22,8 +22,7 @@ import { ArchStylePicker } from '../ui/ArchStylePicker';
 import { Render4kPanel } from './Render4kPanel';
 import type { RenderCameraId } from './exportJob';
 import { mark, markOnce } from '../../../lib/timeline';
-
-const RENDER_SERVICE = Boolean((import.meta.env.VITE_RENDER_SERVICE_URL as string | undefined)?.trim());
+import { RENDER_ACTION_EVENT, type RenderAction } from './renderActions';
 
 export interface RenderReferenceView {
   label: string;
@@ -836,6 +835,17 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const btn = 'px-1.5 py-0.5 rounded hover:bg-gray-100 text-gray-700 disabled:opacity-40 disabled:cursor-not-allowed';
   // light, style and photoreal are for showing the plan, not for reading it
   const showy = look === 'rendering' || present;
+  // Export asks for the 3D outputs (owner, 11-30: they were duplicated on this toolbar)
+  useEffect(() => {
+    const act = (e: Event) => {
+      const what = (e as CustomEvent<RenderAction>).detail;
+      if (referenceStudy || !ready || scene.buildings.length === 0) return;
+      if (what === 'impression' && photo.status !== 'working') void makePhotoreal();
+      if (what === '4k') setRenderCamera(lastShot.current?.shot === 'street' ? 'street' : lastShot.current?.shot === 'approach' ? 'approach' : 'drone');
+    };
+    window.addEventListener(RENDER_ACTION_EVENT, act);
+    return () => window.removeEventListener(RENDER_ACTION_EVENT, act);
+  }, [referenceStudy, ready, scene.buildings.length, photo.status, makePhotoreal]);
   const hazards = new Set(data.polygons.map(p => p.hazard));
 
   return (
@@ -884,26 +894,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         {showy && data.slabs.some(s => s.approach?.kind === 'apron') && <button className={btn} onClick={() => frame('garage')} data-testid="camera-garage" title="Eye level on the drive, at the garage">Garage</button>}
         <button className={btn} onClick={() => frame('fit')} data-testid="camera-fit" title="The whole parcel and what is built on it, from above, facing the way you face now">Fit site</button>
         <button className={btn} onClick={focusSelected} disabled={!selectedId} data-testid="camera-focus" title={selectedId ? 'Frame the selected building and orbit around it' : 'Select a building to focus on it'}>Focus</button>
-        <button className={btn} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶ View</button>
+        <button className={btn} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶</button>
         <button className={btn} onClick={() => turn(-45)} data-testid="camera-turn-left" aria-label="Turn left 45 degrees" title="Turn left 45°">⟲</button>
         <button className={btn} onClick={() => turn(45)} data-testid="camera-turn-right" aria-label="Turn right 45 degrees" title="Turn right 45°">⟳</button>
-        {showy && !referenceStudy && <button
-          className="px-1.5 py-0.5 rounded bg-gray-900 text-white hover:bg-gray-700 disabled:opacity-50"
-          onClick={makePhotoreal}
-          disabled={photo.status === 'working'}
-          data-testid="render-photoreal"
-          title="Repaint this view as a photograph. Sends this picture, and only this picture, to an image model."
-        >
-          {photo.status === 'working' ? 'Painting…' : 'AI impression'}
-        </button>}
-        {showy && !referenceStudy && ready && scene.buildings.length > 0 && (
-          <button type="button" className={btn} data-testid="render-4k" aria-expanded={renderCamera !== null}
-            onClick={() => setRenderCamera(previous => previous ? null : lastShot.current?.shot === 'street' ? 'street' : lastShot.current?.shot === 'approach' ? 'approach' : 'drone')}
-            // without a render service there is no finished image to give: the label says what you get (PR 221 audit)
-            title={RENDER_SERVICE ? 'Render a 3840 × 2160 image of this revision' : 'Export this revision\'s scene and cameras for an offline 4K render in Blender — no finished image is produced here'}>
-            {RENDER_SERVICE ? 'Render 4K' : '4K scene pack'}
-          </button>
-        )}
         <button className={btn} onClick={() => setPresent(p => !p)} data-testid="render-present" aria-pressed={present} title={present ? 'Back to the workspace (Esc)' : 'Fill the window with the rendering'}>{present ? 'Exit' : 'Present'}</button>
       </div>
       {scene.buildings.length === 0 && (
@@ -950,7 +943,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       <div className="absolute bottom-2 left-2 text-[11px] text-gray-600 bg-white/85 rounded px-2 py-1 pointer-events-none">
-        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''} · facades, planting and cars are illustrative{graded ? ' · ground graded to 4% or less: assumed, not a grading plan' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
+        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{graded ? ' · ground graded to 4% or less: assumed, not a grading plan' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
       </div>
       {planLines && !present && (
         <div className="absolute bottom-9 left-2 flex items-center gap-3 text-[11px] text-gray-700 bg-white/90 rounded px-2 py-1 pointer-events-none" data-testid="review-legend">

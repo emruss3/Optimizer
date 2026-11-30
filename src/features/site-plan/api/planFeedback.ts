@@ -85,13 +85,33 @@ export async function feedbackSession(): Promise<string | null> {
   }
 }
 
+/**
+ * A session to send feedback with, without asking anyone to sign in (owner, 11-30): the signed-in session when there is
+ * one, else a guest (anonymous) session started now. The server still checks a real session, so the model call is never
+ * open to the world, and the auth service rate-limits guest sessions. Null when guest sessions are off.
+ */
+export async function startFeedbackSession(): Promise<string | null> {
+  const token = await feedbackSession();
+  if (token) return token;
+  try {
+    const { data, error } = await supabase.auth.signInAnonymously();
+    if (error) return null;
+    return data?.session?.access_token ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Said when no session can be had: guest sessions are switched off for this deployment. */
+export const FEEDBACK_UNAVAILABLE = 'Feedback is not available on this deployment right now.';
+
 /** Ask Claude to read the note. Rejects with a sentence fit to show the user. */
 export async function requestPlanFeedback(
   req: { note: string; plan: Record<string, unknown>; levers: FeedbackLevers; prior: Partial<FeedbackContext>; image?: string | null },
   fetchImpl: typeof fetch = fetch,
 ): Promise<FeedbackReading> {
-  const token = await feedbackSession();
-  if (!token) throw new Error('Sign in to send feedback.');
+  const token = await startFeedbackSession();
+  if (!token) throw new Error(FEEDBACK_UNAVAILABLE);
   let r: Response;
   try {
     r = await fetchImpl('/api/plan-feedback', {
