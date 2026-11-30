@@ -117,3 +117,43 @@ export const usd = (v: number | null | undefined, compact = false) => {
   return `${s}$${Math.round(a).toLocaleString()}`;
 };
 export const pct = (v: number | null | undefined, digits = 1) => (v == null || !Number.isFinite(v) ? '—' : `${v < 0 ? '−' : ''}${Math.abs(v * 100).toFixed(digits)}%`);
+
+/** One generated alternative and its proforma (fn_plan_optimize, plan_optimize_v2). */
+export interface PlanAlternative {
+  alt: string; product?: string; generator?: string; units?: number; units_drawn?: number; gsf?: number; stories?: number; stalls?: number;
+  binding?: string; available: boolean; reason?: string; total_cost?: number; cost_per_unit?: number; stabilized_noi?: number;
+  yield_on_cost?: number; profit?: number; margin_on_cost?: number; irr?: number; equity_multiple?: number; ms?: number; basis_flags?: string[];
+}
+export interface PlanFrontier {
+  available: boolean; reason?: string; run_id?: string; objective?: string; version?: string;
+  alternatives_tried?: number; alternatives_priced?: number;
+  most_homes?: PlanAlternative; best_return?: PlanAlternative; same_plan?: boolean;
+  frontier?: PlanAlternative[]; trade_offs?: Array<{ from: string; to: string; homes_given_up: number; [gained: string]: number | string }>;
+  alternatives?: PlanAlternative[]; for_sale?: PlanAlternative[]; for_sale_note?: string; basis?: string;
+}
+
+/** What each alternative is, in words. */
+export const ALTERNATIVE_LABEL: Record<string, string> = {
+  mf_garden: 'Garden apartments',
+  mf_garden_fewer_stories: 'Garden apartments, one story fewer',
+  mf_seed: 'Apartments (seed engine)',
+  mf_podium: 'Podium apartments (structured parking)',
+  mf_wrap: 'Wrap apartments (garage inside)',
+  townhomes: 'Townhomes for sale',
+  single_family: 'Single-family homes for sale',
+};
+
+/**
+ * The plan types the parcel allows, each generated fresh and priced, and the frontier between most homes and best
+ * yield on cost (joint optimization, 2026-11-30). It takes about half a minute, so it runs through engine-long; it
+ * returns financials, so it needs a session, as the proforma does.
+ */
+export async function fetchPlanFrontier(ogcFid: number, opt: { hold_years?: number } = {}): Promise<PlanFrontier> {
+  if (!supabase) return { available: false, reason: 'the plan service is not configured' };
+  const token = await startFeedbackSession();
+  if (!token) return { available: false, reason: FINANCIALS_NO_SESSION };
+  const { engineLong } = await import('./engineLong');
+  const r = await engineLong<PlanFrontier>('fn_plan_optimize', { p_ogc_fid: ogcFid, p_opt: { objective: 'yield_on_cost', ...(opt.hold_years ? { hold_years: opt.hold_years } : {}) } });
+  if (r.error) return { available: false, reason: r.error.message === 'sign_in_required' ? FINANCIALS_NO_SESSION : r.error.message };
+  return r.data ?? { available: false, reason: 'the engine returned nothing' };
+}
