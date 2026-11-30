@@ -2032,18 +2032,24 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       // lots; the default stays only when it draws strictly more.
       const auto = chooseAutoBest(r.data, sfV1DefaultRespRef.current);
       const seedDrawn = elementsRef.current.some(e => e.id.startsWith('sfseed-'));
-      let sheetLots = sfV1DefaultRespRef.current?.lots ?? 0;
+      const sheetLots = sfV1DefaultRespRef.current?.lots ?? 0;
+      const next = (lots: number) => {
+        autoDrawLotOfRecordHouse(lots);
+        // under the fill scenario every run is the heavy one, so the search waits to be asked (as the comparison does)
+        if (!opt.flood) void runDeepSearch(fid, opt, seq, lots);
+      };
       if (auto && r.data.best && sfV1ShownRef.current === 'loop' && !seedDrawn && !userOwnsPlan() && renderSfV1Ref.current) {
         const best = r.data.best;
+        // The deep search starts once the sheet has settled on the best (or refused it): it reads the label on the
+        // sheet to tell the user's own choice from this one, and counts the best's lots only if the sheet took it.
         void renderSfV1Ref.current(best, opt, auto.requested, () => seq === competitionSeqRef.current).then(applied => {
-          // the banner says the best is on the sheet only once the sheet has taken it
-          if (applied.accepted && seq === competitionSeqRef.current) setSfV1AutoBest(auto);
+          if (seq !== competitionSeqRef.current) return;
+          if (applied.accepted) setSfV1AutoBest(auto);
+          next(applied.accepted ? Math.max(sheetLots, best.lots ?? 0) : sheetLots);
         });
-        sheetLots = Math.max(sheetLots, best.lots ?? 0);
+      } else {
+        next(sheetLots);
       }
-      autoDrawLotOfRecordHouse(sheetLots);
-      // under the fill scenario every run is the heavy one, so the search waits to be asked (as the comparison does)
-      if (!opt.flood) void runDeepSearch(fid, opt, seq, sheetLots);
     });
   }, []);
 
