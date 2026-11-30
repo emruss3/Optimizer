@@ -6,7 +6,11 @@ import {
   type SheetLayout, type SheetSize, type SheetTitle, type HeightControl, type SectionGround,
 } from '../scene/sheetSvg';
 
-type Which = 'plan' | 'view' | 'section';
+import { renderProfileSheet } from '../scene/profileSheet';
+import type { DesignedStreetReport, Earthwork } from '../render3d/streetProfileReport';
+
+type Which = 'plan' | 'view' | 'section' | 'profile';
+type StreetProfiles = { revision: string | null; reports: DesignedStreetReport[]; earthwork?: Earthwork | null };
 
 /** Resolves after the browser has painted what was just put on screen: a
  *  render holds the page for a few seconds and must not start before that. */
@@ -44,7 +48,9 @@ export const ExhibitSheets: React.FC<{
   /** The zoning height limit and plane, for the section. */
   heightControl?: HeightControl | null | undefined;
   readSectionGround?: (() => Promise<SectionGround | null>) | undefined;
-}> = ({ scene, title, onClose, renderUnderlay, renderView, groundGraded, photoreal, look, initial, schemeName, printSetOnOpen, heightControl, readSectionGround }) => {
+  /** The designed streets and earthwork of the 3D view's grading, for A-04 (the same as the Profile tab). */
+  readStreetProfiles?: (() => Promise<StreetProfiles | null>) | undefined;
+}> = ({ scene, title, onClose, renderUnderlay, renderView, groundGraded, photoreal, look, initial, schemeName, printSetOnOpen, heightControl, readSectionGround, readStreetProfiles }) => {
   const [which, setWhich] = useState<Which>(initial ?? 'plan');
   const [size, setSize] = useState<SheetSize>('slide');
   const [style, setStyle] = useState<'rendered' | 'drawn'>(renderUnderlay ? 'rendered' : 'drawn');
@@ -60,7 +66,18 @@ export const ExhibitSheets: React.FC<{
   const [ground, setGround] = useState<{ read: NonNullable<typeof readSectionGround>; profile: SectionGround | null } | null>(null);
   const sectionGround = ground?.read === readSectionGround ? ground?.profile ?? null : null;
   const sectionReady = !readSectionGround || ground?.read === readSectionGround;
-  const sheetReady = which !== 'section' || sectionReady;
+  const [streets, setStreets] = useState<{ read: NonNullable<typeof readStreetProfiles>; data: StreetProfiles | null } | null>(null);
+  const streetData = streets?.read === readStreetProfiles ? streets?.data ?? null : null;
+  const profilesReady = !readStreetProfiles || streets?.read === readStreetProfiles;
+  const hasProfiles = !!streetData && streetData.reports.length > 0;
+  const sheetReady = (which !== 'section' || sectionReady) && (which !== 'profile' || profilesReady);
+  useEffect(() => {
+    if (!readStreetProfiles) return;
+    let active = true;
+    readStreetProfiles().then(data => { if (active) setStreets({ read: readStreetProfiles, data }); })
+      .catch(err => { if (active) { console.warn('[sheet] the street profiles could not be read.', err); setStreets({ read: readStreetProfiles, data: null }); } });
+    return () => { active = false; };
+  }, [readStreetProfiles]);
 
   useEffect(() => {
     if (!readSectionGround) return;
@@ -125,9 +142,10 @@ export const ExhibitSheets: React.FC<{
   }, [photoreal, rendering2, key]);
   const viewSheet = useMemo(() => renderViewSheet(scene, title, size, viewPicture), [scene, title, size, viewPicture]);
   const sectionSheet = useMemo(() => renderSectionSheet(scene, title, size, heightControl, sectionGround), [scene, title, size, heightControl, sectionGround]);
-  const sheet = which === 'plan' ? planSheet : which === 'view' ? viewSheet : sectionSheet;
-  const number = which === 'plan' ? 'A-01' : which === 'view' ? 'A-02' : 'A-03';
-  const name = which === 'plan' ? 'site-plan' : which === 'view' ? 'aerial-view' : 'section';
+  const profileSheet = useMemo(() => streetData && streetData.reports.length ? renderProfileSheet(scene, title, size, streetData.reports, streetData.earthwork ?? null, streetData.revision) : null, [scene, title, size, streetData]);
+  const sheet = which === 'plan' ? planSheet : which === 'view' ? viewSheet : which === 'profile' && profileSheet ? profileSheet : sectionSheet;
+  const number = which === 'plan' ? 'A-01' : which === 'view' ? 'A-02' : which === 'profile' ? 'A-04' : 'A-03';
+  const name = which === 'plan' ? 'site-plan' : which === 'view' ? 'aerial-view' : which === 'profile' ? 'street-profiles' : 'section';
   const fileName = `${number}_${name}_${scene.identity.parcelId}_rev-${scene.identity.planRevision}_${size}.svg`;
 
   const download = useCallback(() => {
@@ -207,20 +225,21 @@ export const ExhibitSheets: React.FC<{
       const svgs = [planSheet.svg];
       if (aerial) svgs.push(renderViewSheet(scene, title, size, aerial).svg);
       if (scene.buildings.length > 0) svgs.push(sectionSheet.svg);
+      if (profileSheet) svgs.push(profileSheet.svg);
       if (renderView && !aerial) setSetNote('The aerial view could not be rendered. The set was sent without sheet A-02.');
       printSheets(svgs, `Exhibit set ${scene.identity.parcelId} rev ${scene.identity.planRevision}`);
     } finally {
       setSetBusy(false);
     }
-  }, [viewPicture, renderView, viewFailed, size, key, planSheet.svg, scene, title, sectionSheet.svg, printSheets]);
+  }, [viewPicture, renderView, viewFailed, size, key, planSheet.svg, scene, title, sectionSheet.svg, profileSheet, printSheets]);
   const setAsked = useRef(false);
   useEffect(() => {
-    if (!printSetOnOpen || setAsked.current || !sectionReady) return;
+    if (!printSetOnOpen || setAsked.current || !sectionReady || !profilesReady) return;
     // wait for the rendered plan so the set carries the same sheet the screen shows
     if (style === 'rendered' && renderUnderlay && !picture) return;
     setAsked.current = true;
     void printSet();
-  }, [printSetOnOpen, style, renderUnderlay, picture, printSet, sectionReady]);
+  }, [printSetOnOpen, style, renderUnderlay, picture, printSet, sectionReady, profilesReady]);
 
   // what a full set will contain, and why a sheet is missing from it
   const sheetList = [
@@ -231,6 +250,8 @@ export const ExhibitSheets: React.FC<{
     scene.buildings.length > 0
       ? { number: 'A-03', included: true, state: sectionReady ? 'ready' : 'loading terrain' }
       : { number: 'A-03', included: false, state: 'left out: no building to cut' },
+    ...(readStreetProfiles ? [!profilesReady ? { number: 'A-04', included: false, state: 'reading the street design' }
+      : hasProfiles ? { number: 'A-04', included: true, state: 'ready' } : { number: 'A-04', included: false, state: 'left out: no designed street on this plan' }] : []),
   ];
 
   const seg = (on: boolean, first: boolean) => `px-2.5 py-1 ${on ? 'bg-gray-900 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'} ${first ? '' : 'border-l border-gray-200'}`;
@@ -245,6 +266,7 @@ export const ExhibitSheets: React.FC<{
           <button type="button" aria-pressed={which === 'plan'} onClick={() => setWhich('plan')} data-testid="sheet-tab-plan" className={seg(which === 'plan', true)}>A-01 Site Plan</button>
           {renderView && <button type="button" aria-pressed={which === 'view'} onClick={() => setWhich('view')} data-testid="sheet-tab-view" className={seg(which === 'view', false)}>A-02 Aerial View</button>}
           {scene.buildings.length > 0 && <button type="button" aria-pressed={which === 'section'} onClick={() => setWhich('section')} data-testid="sheet-tab-section" className={seg(which === 'section', false)}>A-03 Section</button>}
+          {hasProfiles && <button type="button" aria-pressed={which === 'profile'} onClick={() => setWhich('profile')} data-testid="sheet-tab-profile" className={seg(which === 'profile', false)}>A-04 Profiles</button>}
         </div>
         <span className="text-gray-700 text-xs" data-testid="sheet-identity">
           {schemeName ? `${schemeName} · ` : ''}rev <span className="font-mono">{scene.identity.planRevision}</span>
@@ -294,7 +316,7 @@ export const ExhibitSheets: React.FC<{
               <button type="button" onClick={download} disabled={!sheetReady} data-testid="sheet-download" title="The sheet as a vector drawing" className="text-left px-3 py-1.5 rounded text-gray-700 hover:bg-gray-50 disabled:opacity-50">SVG drawing of this sheet</button>
             </div>
           </details>
-          <button type="button" onClick={() => { void printSet(); }} disabled={setBusy || !sectionReady} data-testid="sheet-print-set" title="Opens the print dialog with every sheet. Choose Save as PDF there." className="px-3 py-1 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50">{sheetList.some(x => x.state === 'renders on export') ? 'Save PDF · all sheets' : (n => `Save PDF · ${n} sheet${n === 1 ? '' : 's'}`)(sheetList.filter(x => x.included).length)}</button>
+          <button type="button" onClick={() => { void printSet(); }} disabled={setBusy || !sectionReady || !profilesReady} data-testid="sheet-print-set" title="Opens the print dialog with every sheet. Choose Save as PDF there." className="px-3 py-1 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50">{sheetList.some(x => x.state === 'renders on export') ? 'Save PDF · all sheets' : (n => `Save PDF · ${n} sheet${n === 1 ? '' : 's'}`)(sheetList.filter(x => x.included).length)}</button>
           <button type="button" onClick={print} disabled={!sheetReady} data-testid="sheet-print" title="Opens the print dialog with this sheet. Choose Save as PDF there." className="px-3 py-1 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">Save PDF · {number}</button>
           <button type="button" onClick={onClose} aria-label="Close sheets" className="px-2 py-1 text-gray-500 hover:text-gray-900">Close</button>
         </div>
@@ -303,7 +325,7 @@ export const ExhibitSheets: React.FC<{
         <div
           data-testid={which === 'plan' ? 'sheet-a01' : 'sheet-a02'}
           data-sheet-size={size}
-          data-sheet-style={which === 'section' ? 'drawn' : which === 'plan' ? (picture ? 'rendered' : 'drawn') : viewPicture ? (viewPicture.ai ? 'photoreal' : 'rendered') : 'pending'}
+          data-sheet-style={which === 'section' || which === 'profile' ? 'drawn' : which === 'plan' ? (picture ? 'rendered' : 'drawn') : viewPicture ? (viewPicture.ai ? 'photoreal' : 'rendered') : 'pending'}
           className="bg-white shadow-xl w-full [&>svg]:block [&>svg]:w-full [&>svg]:h-auto"
           style={{ maxWidth: `min(100%, calc((100vh - 110px) * ${SHEET_SIZES[size].wIn / SHEET_SIZES[size].hIn}))` }}
           // the sheet is generated here from the scene, with every text escaped
