@@ -289,4 +289,14 @@ describe('what the engine applied from feedback (release feedback-steer-sf-1)', 
     expect(lost.state).toBe('skipped');
     expect(lost.text).toMatch(/tried and not used/);
   });
+  it('apartments (feedback-steer-mf-1): says why a lesson lost, and when the parcel\'s own note could not be built', () => {
+    // the live answer at fid 561936 in a rolled-back test: the note built 99 homes with 6 failed checks, the lesson 193 with 7
+    const live = engineFeedbackLine({ own: 'applied', own_ids: ['a'], own_pattern: 'street_bar_parking_behind', guidance_ids: ['b'], guidance: 'lost',
+      units: { notes: 99, lessons: 193 }, fails: { notes: 6, lessons: 7 } })!;
+    expect(live).toEqual({ state: 'on', text: "In the engine's plan: your 1 note on this parcel (the street bar parking behind pattern is on the sheet); 1 lesson from other parcels tried and not used (7 failed checks against 6)" });
+    expect(engineFeedbackLine({ guidance_ids: ['b'], guidance: 'lost', units: { notes: 99, lessons: 96 }, fails: { notes: 6, lessons: 6 } })!.text).toMatch(/96 homes against 99/);
+    const failed = engineFeedbackLine({ own: 'failed', own_ids: ['a'] })!;
+    expect(failed.state).toBe('skipped');
+    expect(failed.text).toMatch(/could not be built/);
+  });
 });
