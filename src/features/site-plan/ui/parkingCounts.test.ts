@@ -47,3 +47,14 @@ describe('stalls nobody traced a route to (audit 9379472: Main 252 against 240)'
     expect(parkingStallsUntraced([garage], { stallsDrawn: 0 } as unknown as SiteMetrics)).toBeNull();
   });
 });
+
+describe('the stall takeoff beside the other counts (audit 99ebcc9, C3)', () => {
+  it('names the takeoff where it differs from the reachable supply', async () => {
+    const { parkingCounts, parkingCountsLine } = await import('./parkingCounts');
+    const c = parkingCounts({ stallsDrawn: 211, stallsReported: 126, stallsReachable: 211, stallsFitted: 190, stallsRequired: 202 } as never);
+    expect(c.fitted).toBe(190);
+    expect(parkingCountsLine(c)).toBe('211 drawn · 126 in the engine summary · 190 usable at 9 × 18 ft on an aisle · 202 required');
+    const same = parkingCounts({ stallsDrawn: 263, stallsReachable: 263, stallsFitted: 263, stallsRequired: 263 } as never);
+    expect(parkingCountsLine(same)).toBe('263 drawn · 263 required');
+  });
+});
