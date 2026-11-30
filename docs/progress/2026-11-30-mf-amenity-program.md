@@ -34,3 +34,22 @@ drafter plan has no room left for it (it reports `amenity_program` as failed).
 - The clubhouse sits behind the rear parking row. A developer puts it at the entry on the street as the leasing office.
 - The podium drafter does not yet set aside floor area for the in-building amenity.
 - Three of the five settings are provisional.
+
+## Update, same day (g66c, g66d, g67)
+
+- **Threshold (g66c).** Owner: "a full program above 175 for garden style." `garden.min_homes` 101 (provisional) -> 176.
+  No surface-parked first plan in the 68-parcel set reaches it, so that set does not measure this rule.
+- **Signed-out failure fixed (g66d).** Apartment plans failed for anon with `permission denied for table _pcomps`
+  whenever the planner context was compiled in the same request: `fn_local_pricing` created its temp table under the
+  definer context compile and reused it under the caller's role. It now runs as its owner. Found on 5500 Centennial
+  Blvd during anon verification; three anon calls pass after the fix.
+- **Clubhouse at the entry (g67).** Owner: "The clubhouse is also the leasing office, so needs to be one of the
+  welcoming buildings." It now takes the end of the street-front row beside the driveway; the first apartment bar
+  gives up that width plus one bar gap, and homes follow the footprint if it can no longer carry them.
+
+![clubhouse at the entry](img/2026-11-30-centennial-g67.png)
+
+5500 Centennial Blvd (anon): 205 homes and 263 stalls unchanged; clubhouse on the street at the driveway.
+
+Still not done: the pool area is across the parking from the clubhouse, not beside it; the clubhouse is not counted
+as a building by the street-frontage check (it reads 77% there); pool and dog park sizes are still provisional.
