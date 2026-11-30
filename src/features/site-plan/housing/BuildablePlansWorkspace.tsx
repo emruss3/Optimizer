@@ -8,7 +8,12 @@ import type { Element } from '../../../engine/types';
 import type { HomeDesign } from './originalDesigns';
 import { HOME_DESIGNS } from './originalDesigns';
 import { WEST_HEIMAN_DESIGNS } from './westHeimanDesigns';
-import { PROJECT_PLAN_LINKS, projectPlansFor } from './projectPlans';
+import {
+  LANES_PARCEL_TABLE_INCOMPLETE,
+  MY_PLANS_UNAVAILABLE_INCOMPLETE,
+  PROJECT_PLAN_LINKS,
+  projectPlansFor,
+} from './projectPlans';
 import {
   BUILDABLE_PLANS_DEFAULT,
   BUILDABLE_PLANS_EVENT,
@@ -138,6 +143,11 @@ export default function BuildablePlansWorkspace({
           ))}
         </div>
         <div className="home-body" style={{ display: 'block', padding: '16px 24px', overflow: 'auto' }}>
+          {lanesContext && LANES_PARCEL_TABLE_INCOMPLETE && (
+            <p role="status" data-testid="plans-my-plans-unavailable" className="home-fit-hint">
+              {MY_PLANS_UNAVAILABLE_INCOMPLETE}
+            </p>
+          )}
           {mode === 'library' && (
             <div data-testid="plans-library">
               <p>
@@ -149,7 +159,7 @@ export default function BuildablePlansWorkspace({
                   </>
                 )}
               </p>
-              {project?.missing && (
+              {project?.missing && project.missing !== MY_PLANS_UNAVAILABLE_INCOMPLETE && (
                 <p role="status" data-testid="plans-missing" className="home-fit-hint">
                   Still missing: {project.missing}
                 </p>

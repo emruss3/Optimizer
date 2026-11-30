@@ -7,10 +7,16 @@ import {
   LANES_G2_MISSING,
   isLanesParcel,
   lanesProjectParcelIds,
+  lanesProjectParcelsComplete,
   lanesUnitByFid,
   lanesUnitByIndex,
 } from './lanesParcels';
-import { assertProjectPlanParcelsPopulated, projectPlansFor, PROJECT_PLAN_LINKS } from './projectPlans';
+import {
+  assertProjectPlanParcelsPopulated,
+  LANES_PARCEL_TABLE_INCOMPLETE,
+  projectPlansFor,
+  PROJECT_PLAN_LINKS,
+} from './projectPlans';
 
 const sitePath = resolve(__dirname, '../../../../qa/sites/the-lanes/site.json');
 const envPath = resolve(__dirname, '../../../../qa/sites/the-lanes/phase1-envelopes.json');
@@ -44,6 +50,8 @@ describe('single-source The Lanes fids (Eric #282: re-plat must not empty My Pla
   it('keeps My Plans populated for parent and every child unit', () => {
     const ids = lanesProjectParcelIds();
     expect(ids).toHaveLength(22);
+    expect(lanesProjectParcelsComplete(ids)).toBe(true);
+    expect(LANES_PARCEL_TABLE_INCOMPLETE).toBe(false);
     expect(projectPlansFor(LANES_IDS.masterFid)?.designIds).toHaveLength(3);
     expect(projectPlansFor(LANES_IDS.commonFid)?.designIds).toHaveLength(3);
     for (const u of LANES_PHASE1_UNITS) {
@@ -55,8 +63,11 @@ describe('single-source The Lanes fids (Eric #282: re-plat must not empty My Pla
     expect(lanesUnitByFid(701235)?.unitIndex).toBe(41);
   });
 
-  it('refuses an empty or partial Lanes project link', () => {
+  it('refuses an empty or partial Lanes project link in vitest (no module-load throw)', () => {
+    // Runtime path must stay import-safe for SiteWorkspace; hard failure is here.
     expect(() => assertProjectPlanParcelsPopulated()).not.toThrow();
+    expect(lanesProjectParcelsComplete([])).toBe(false);
+    expect(lanesProjectParcelsComplete(['1', '2'])).toBe(false);
     expect(() =>
       assertProjectPlanParcelsPopulated([
         {
@@ -70,6 +81,13 @@ describe('single-source The Lanes fids (Eric #282: re-plat must not empty My Pla
       ]),
     ).toThrow(/expected ≥22/);
     expect(PROJECT_PLAN_LINKS[0]!.parcels.length).toBeGreaterThanOrEqual(22);
+  });
+
+  it('imports projectPlans without throwing (SiteWorkspace module-load safety)', async () => {
+    await expect(import('./projectPlans')).resolves.toMatchObject({
+      LANES_PARCEL_TABLE_INCOMPLETE: false,
+      assertProjectPlanParcelsPopulated: expect.any(Function),
+    });
   });
 
   it('names exact G2 sheet/SP gaps (no silent SP compliance)', () => {

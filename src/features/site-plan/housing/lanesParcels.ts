@@ -62,20 +62,29 @@ export const LANES_PHASE1_UNITS: readonly LanesPhase1Unit[] = siteRecord.units
 const UNIT_FIDS = new Set(LANES_PHASE1_UNITS.map((u) => u.ogcFid));
 const UNIT_PARCELS = new Set(LANES_PHASE1_UNITS.map((u) => u.parcelNumber.replace(/[\s-]/g, '').toUpperCase()));
 
-/** ogc_fid strings for every Lanes parcel the project plan link must cover. */
+/** Minimum master + common + Phase 1 unit fids the My Plans link must cover. */
+export const LANES_PROJECT_PARCEL_MIN = 22;
+
+/** Exact runtime copy when site.json drifts below the locked Phase 1 table. */
+export const MY_PLANS_UNAVAILABLE_INCOMPLETE =
+  'My Plans unavailable — parcel table incomplete' as const;
+
+/** ogc_fid strings for every Lanes parcel the project plan link should cover. */
 export function lanesProjectParcelIds(): string[] {
-  const ids = [
+  // Never throw here — SiteWorkspace imports projectPlans at module load for every
+  // parcel. Incomplete tables degrade at runtime (see projectPlans); vitest asserts.
+  return [
     String(LANES_IDS.masterFid),
     String(LANES_IDS.commonFid),
     ...LANES_PHASE1_UNITS.map((u) => String(u.ogcFid)),
   ];
-  // Hard guard: empty/partial tables would silently empty My Plans again (Eric #282).
-  if (ids.length < 22 || new Set(ids).size !== ids.length) {
-    throw new Error(
-      `The Lanes parcel table is incomplete (${ids.length} ids) — refuse to publish an empty My Plans link`,
-    );
-  }
-  return ids;
+}
+
+/** True when the single-source table has ≥22 unique fids (master+common+20 units). */
+export function lanesProjectParcelsComplete(
+  ids: readonly string[] = lanesProjectParcelIds(),
+): boolean {
+  return ids.length >= LANES_PROJECT_PARCEL_MIN && new Set(ids).size === ids.length;
 }
 
 /** Stable lot key for a Phase 1 unit (never array index). */

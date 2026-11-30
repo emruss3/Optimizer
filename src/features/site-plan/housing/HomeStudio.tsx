@@ -15,6 +15,7 @@ import { DEFAULT_HOME_SETBACKS, detachedHouses, houseEligibility, stockEligibili
 import type { HousingDesignRecord } from './types';
 import { PLACEMENT_LABEL, placementStateFromHouse } from './planStates';
 import { openBuildablePlans } from './buildablePlansRoute';
+import { MY_PLANS_UNAVAILABLE_INCOMPLETE } from './projectPlans';
 import './homeStudio.css';
 
 // My plans (linked to the project) · the authored catalogue · stock listings (handoff 11-27)
@@ -622,14 +623,16 @@ export default function HomeStudio({
               <main>
                 {emptyEligible ? (
                   <div role="status" className="home-mine-none">
-                    <p>
+                    <p data-testid={mode === 'mine' && projectMissing === MY_PLANS_UNAVAILABLE_INCOMPLETE ? 'home-my-plans-unavailable' : undefined}>
                       {mode === 'mine'
-                        ? (projectName
-                          ? `${projectName} is linked, but none of its ${projectDesignIds.length || 'project'} designs are in this session's catalogue.`
-                          : 'This parcel has no project plans linked. A project\'s own designs appear here once its parent and phase parcels are mapped to it.')
+                        ? (projectMissing === MY_PLANS_UNAVAILABLE_INCOMPLETE
+                          ? MY_PLANS_UNAVAILABLE_INCOMPLETE
+                          : projectName
+                            ? `${projectName} is linked, but none of its ${projectDesignIds.length || 'project'} designs are in this session's catalogue.`
+                            : 'This parcel has no project plans linked. A project\'s own designs appear here once its parent and phase parcels are mapped to it.')
                         : 'The authored catalogue is empty.'}
                     </p>
-                    {mode === 'mine' && projectMissing && (
+                    {mode === 'mine' && projectMissing && projectMissing !== MY_PLANS_UNAVAILABLE_INCOMPLETE && (
                       <p className="home-fit-hint" data-testid="home-project-missing">Still missing: {projectMissing}</p>
                     )}
                     {mode === 'mine' && (
