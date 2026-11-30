@@ -9,7 +9,7 @@
  * the parcel outline uses, so alignment is guaranteed by construction.
  */
 import type { Element, SiteMetrics } from '../../../engine/types';
-import type { LineString, Point, Polygon, Position } from 'geojson';
+import type { LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import { generateUnitMixForCount, UNIT_TYPE_DEFS, PARKING_RATIO_DEFAULTS, type UnitMixEntry } from '../../../engine/model';
 import { lineToRect } from '../../../engine/seedToElements';
 import { clipPolysToObstacles, unionPolys } from '../../../engine/validatePlan';
@@ -19,6 +19,12 @@ import { supabase } from '../../../lib/supabase';
 import { toCanvasPolygon } from './generateSfPlan';
 import polygonClipping from 'polygon-clipping';
 import { isOutdoorAmenityName } from '../scene/outdoorAmenity';
+import {
+  attachParkingFacilityToElements,
+  metricsFromParkingFacility,
+  parkingFacilityFromElements,
+  type ParkingFacility,
+} from './parkingFacility';
 
 /** Planar area of a polygon's rings (outer minus holes), in the units of its coordinates. */
 function planarArea(rings: Position[][]): number {
@@ -730,10 +736,61 @@ export function storyCount(
   return { stories: 3, basis: 'assumed', conflict: false };
 }
 
+/**
+ * Parcel outer ring in canvas metres (EPSG:3857), for curb reachability.
+ * Accepts 4326 or already-projected geometry. Callers pass this into
+ * `seedFamilyPlanToElements` so a padded element envelope is never mistaken
+ * for street frontage (Eric #285).
+ */
+export function parcelRingInCanvasMeters(
+  geom: Polygon | MultiPolygon | null | undefined,
+): number[][] | null {
+  if (!geom) return null;
+  try {
+    const coords = geom.type === 'Polygon' ? geom.coordinates[0] : geom.coordinates[0]?.[0];
+    const is3857 = Math.abs(coords?.[0]?.[0] ?? 0) > 1000 || Math.abs(coords?.[0]?.[1] ?? 0) > 1000;
+    const reprojected = is3857 ? geom : (feature4326To3857(geom) as Polygon | MultiPolygon);
+    const ring = (reprojected.type === 'Polygon'
+      ? reprojected.coordinates[0]
+      : reprojected.coordinates[0]?.[0]) as number[][] | undefined;
+    return ring && ring.length >= 4 ? ring : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Loose site envelope from drawn elements — used only as a curb edge when the
+ *  adapter has no real parcel ring. Padded so a drive that reaches past the
+ *  buildings can still touch an edge (wrap_v1 side drive). */
+function envelopeRingFromElements(elements: Element[], padM = 8): number[][] | null {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let n = 0;
+  for (const e of elements) {
+    const ring = e.geometry?.coordinates?.[0] as number[][] | undefined;
+    if (!ring) continue;
+    for (const p of ring) {
+      if (!Number.isFinite(p?.[0]) || !Number.isFinite(p?.[1])) continue;
+      if (p[0]! < minX) minX = p[0]!;
+      if (p[1]! < minY) minY = p[1]!;
+      if (p[0]! > maxX) maxX = p[0]!;
+      if (p[1]! > maxY) maxY = p[1]!;
+      n++;
+    }
+  }
+  if (!n || !(maxX > minX) || !(maxY > minY)) return null;
+  return [
+    [minX - padM, minY - padM],
+    [maxX + padM, minY - padM],
+    [maxX + padM, maxY + padM],
+    [minX - padM, maxY + padM],
+    [minX - padM, minY - padM],
+  ];
+}
+
 export function seedFamilyPlanToElements(
   resp: SeedFamilyResponse,
-  opts: { idPrefix?: string; house?: boolean } = {}
-): { elements: Element[]; metrics: SiteMetrics | null; basis: string | null; flags: string[] } {
+  opts: { idPrefix?: string; house?: boolean; parcelRing?: number[][] | null; planRevision?: string | null } = {}
+): { elements: Element[]; metrics: SiteMetrics | null; basis: string | null; flags: string[]; parkingFacility: ParkingFacility | null } {
   const prefix = opts.idPrefix ?? 'mfgen';
   const now = new Date().toISOString();
   const meta = { createdAt: now, updatedAt: now, source: 'ai-generated' as const };
@@ -1222,7 +1279,43 @@ export function seedFamilyPlanToElements(
     ]),
   ];
 
-  return { elements, metrics, basis: resp.plan_basis ?? null, flags };
+  // One ParkingFacility shared across 2D / schedule / 3D / section. Schematic
+  // podium plates stay candidate-only; authoritative wrap gets curb→portal→
+  // aisle→stall + ramps with landings (P0→G3, 2026-11-30).
+  // Synthesized element envelopes are NOT street frontage — pass source so
+  // reachable stays null (Eric review #285).
+  const callerRing = opts.parcelRing ?? null;
+  const synthesizedRing = callerRing ? null : envelopeRingFromElements(elements);
+  const parcelRing = callerRing ?? synthesizedRing;
+  const parcelRingSource = callerRing ? 'real' as const
+    : (synthesizedRing ? 'synthesized' as const : 'none' as const);
+  const planRevision = opts.planRevision
+    ?? `${resp.generator_version ?? 'mf'}:${resp.parcel_ogc_fid ?? ''}:${resp.seed ?? ''}`;
+  const parkingFacility = parkingFacilityFromElements(elements, {
+    metrics,
+    parcelRing,
+    parcelRingSource,
+    planRevision,
+    siteFrame: 'canvas_meters',
+  });
+  const outElements = attachParkingFacilityToElements(elements, parkingFacility);
+  const outMetrics = metricsFromParkingFacility(metrics, parkingFacility);
+  if (parkingFacility?.schematic) {
+    flags.push('parking_facility_schematic');
+  } else if (parkingFacility && parkingFacility.counts.placed != null && parkingFacility.counts.placed > 0) {
+    flags.push('parking_facility_operable');
+  }
+  if (parcelRingSource === 'synthesized') {
+    flags.push('parking_facility_curb_assumed');
+  }
+
+  return {
+    elements: outElements,
+    metrics: outMetrics,
+    basis: resp.plan_basis ?? null,
+    flags,
+    parkingFacility,
+  };
 }
 
 export interface MfGenerateOptions {

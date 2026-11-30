@@ -76,7 +76,7 @@ import { chooseLayout, isFloodSkip, type LayoutKind } from './api/layoutChoice';
 import { LayoutChoicePanel } from './ui/LayoutChoicePanel';
 import { line2274To3857 } from './api/parcelTopo';
 import { engineLong } from './api/engineLong';
-import { generateMfSitePlan, generateMfSitePlanV2, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
+import { generateMfSitePlan, generateMfSitePlanV2, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
 import { fetchSfSeed } from './api/sfSeed';
 import { validatePlanElements } from '../../engine/validatePlan';
 import TabulationPanel from './ui/TabulationPanel';
@@ -972,7 +972,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     // EPSG:2274 structures[], dual parking ratios) and the legacy search
     // core at *_search (4326 geoms, full metrics). Family-aware mapping.
     const mapped = isSeedFamilyResponse(resp)
-      ? seedFamilyPlanToElements(resp)
+      ? seedFamilyPlanToElements(resp, {
+          parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
+        })
       : mfPlanToElements(resp);
 
     // Zero-overlap invariant: server plans are validated before they can
@@ -1177,7 +1179,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       });
     }
     return true;
-  }, [contextOgcFid, elements, metrics, setPlanOutput, refreshCandidates, loadMoney, markCompileBlocked]);
+  }, [contextOgcFid, elements, metrics, setPlanOutput, refreshCandidates, loadMoney, markCompileBlocked, parcel.geometry]);
 
   /** Drain the live-drag queue: exactly one solve in flight, latest wins.
    *  Preview solves render silently; the final (release) solve persists the
@@ -2707,7 +2709,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         }]);
         return;
       }
-      const mapped = seedFamilyPlanToElements(seed, { idPrefix: 'sfseed', house: true });
+      const mapped = seedFamilyPlanToElements(seed, {
+        idPrefix: 'sfseed',
+        house: true,
+        parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
+      });
       if (mapped.elements.length === 0) {
         // 1023 Wellmoor Ct (2026-11-03), 1083 B Lakewalk Dr (2026-11-04): the
         // seed answered "1 house" with no house geometry and no size — a click
@@ -3440,8 +3446,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
 
   const [comparing, setComparing] = useState<MfCandidate[] | null>(null);
   const loadCompareDrawing = useCallback(
-    (c: MfCandidate) => (contextOgcFid == null ? Promise.resolve(null) : loadSchemeDrawing(contextOgcFid, c)),
-    [contextOgcFid],
+    (c: MfCandidate) => (contextOgcFid == null
+      ? Promise.resolve(null)
+      : loadSchemeDrawing(contextOgcFid, c, {
+          parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
+        })),
+    [contextOgcFid, parcel.geometry],
   );
 
   /** Explicit "Regenerate with current context": a NEW candidate descended
@@ -4061,19 +4071,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     : 'warn';
 
   // The parcel line in the canvas frame, for the access check (does a drive
-  // reach the curb?).
-  const parcelRing3857 = useMemo((): number[][] | null => {
-    try {
-      if (!parcel?.geometry) return null;
-      const geom = parcel.geometry as Polygon | MultiPolygon;
-      const coords = geom.type === 'Polygon' ? geom.coordinates[0] : geom.coordinates[0][0];
-      const is3857 = Math.abs(coords?.[0]?.[0] ?? 0) > 1000 || Math.abs(coords?.[0]?.[1] ?? 0) > 1000;
-      const reprojected = is3857 ? geom : (feature4326To3857(geom) as Polygon | MultiPolygon);
-      return normalizeToPolygon(reprojected)?.coordinates?.[0] ?? null;
-    } catch {
-      return null;
-    }
-  }, [parcel?.geometry]);
+  // reach the curb?). Same helper seeds ParkingFacility curb honesty (#285).
+  const parcelRing3857 = useMemo(
+    () => parcelRingInCanvasMeters(parcel?.geometry as Polygon | MultiPolygon | undefined),
+    [parcel?.geometry],
+  );
   // 2026-09-04 (Eric: "random parking, with no road to get to it") + field audit
   // 32a264a: curb requires a street-edge-connected drive network; a bay counts
   // as served only with a traversable trip on that network.

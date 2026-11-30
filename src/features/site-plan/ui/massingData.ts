@@ -348,11 +348,22 @@ export function buildMassingData(
       const levels = Math.max(1, Math.round(Number(el.properties?.levels) || 1));
       const deckM = (buildingHeight('apartments', levels).aboveGradeFt) * METERS_PER_FOOT;
       const entries = (Array.isArray(el.properties?.garageEntries) ? el.properties.garageEntries as number[][] : []).map(p => m(p));
+      // Shared ParkingFacility ramps (both landings) when the adapter attached them —
+      // schematic plates never carry facilityRamps (P0→G3).
+      const facilityRamps = Array.isArray(el.properties?.facilityRamps)
+        ? (el.properties!.facilityRamps as Array<{
+            id: string; gradePct: number | null;
+            lower: { x: number; y: number; zFt?: number | null } | null;
+            upper: { x: number; y: number; zFt?: number | null } | null;
+          }>).filter(r => r.lower && r.upper)
+        : [];
+      const schematic = el.properties?.schematic === true || el.properties?.synthesized === true
+        || el.properties?.parkingFacilitySchematic === true;
       // the buildings of this structure: the bars the engine says stand over it, and any that touch it
       const bars = buildings.filter(b => b.properties?.overGarage === true || b.properties?.wrapBar != null).map(b => b.id);
       // what stands on the deck: a building wholly inside the garage's footprint that is not one of its bars
       const onDeck = buildings.filter(b => !bars.includes(b.id) && inside(middleOf((b.geometry.coordinates[0] ?? []).map(m)), ring)).map(b => b.id);
-      return { id: el.id, label: el.name ?? 'Garage', ring, levels, deckM, entries, bars, onDeck };
+      return { id: el.id, label: el.name ?? 'Garage', ring, levels, deckM, entries, bars, onDeck, facilityRamps, schematic };
     })
     .filter(g => g.ring.length >= 4);
   const garageOf = (el: Element) => garages.find(g => g.bars.includes(el.id)) ?? null;
@@ -420,9 +431,37 @@ export function buildMassingData(
         if (ring.length < 4 || !inside(middleOf(ring), g.ring)) continue;
         slabs.push({ id: g.id, building: true, polygon: [ring.map(q => [q[0] ?? 0, q[1] ?? 0, g.deckM])], elevation: 0.12, color: [118, 142, 92, 255], surface: 'grass', part: 'detail', label: el.name ?? 'Court' });
       }
+      // Prefer ParkingFacility ramps (both landings) when the adapter attached them.
+      for (const fr of g.facilityRamps) {
+        const lo = fr.lower!, up = fr.upper!;
+        const lx = lo.x, ly = lo.y, ux = up.x, uy = up.y;
+        const dx = ux - lx, dy = uy - ly, len = Math.hypot(dx, dy) || 1;
+        const ix = dx / len, iy = dy / len, tx = -iy, ty = ix;
+        const rise = Math.max(0.5, ((up.zFt ?? 0) - (lo.zFt ?? 0)) * METERS_PER_FOOT || g.deckM);
+        const rampHalf = 2.0;
+        const steps = Math.max(5, Math.min(24, Math.ceil(rise / 0.4)));
+        const part = (ring: number[][], z0: number, elev: number, color: number[], surface: 'concrete', label: string) => {
+          slabs.push({
+            id: g.id, building: true,
+            polygon: [ring.map(q => [q[0] ?? 0, q[1] ?? 0, z0])],
+            elevation: elev, color: color as [number, number, number, number], surface, part: 'detail', label,
+          });
+        };
+        for (let i = 0; i < steps; i++) {
+          const a0 = (i / steps) * len, a1 = ((i + 1) / steps) * len;
+          const z0 = (i / steps) * rise, z1 = ((i + 1) / steps) * rise;
+          part([
+            [lx + ix * a0 + tx * -rampHalf, ly + iy * a0 + ty * -rampHalf],
+            [lx + ix * a0 + tx * rampHalf, ly + iy * a0 + ty * rampHalf],
+            [lx + ix * a1 + tx * rampHalf, ly + iy * a1 + ty * rampHalf],
+            [lx + ix * a1 + tx * -rampHalf, ly + iy * a1 + ty * -rampHalf],
+          ], z0, Math.max(0.12, z1 - z0 + 0.05), [92, 90, 86, 255], 'concrete', `Garage ramp · ${fr.gradePct ?? 12}%`);
+        }
+      }
       // each entry: a dark portal in a concrete frame, standing where the engine puts the way in,
       // then a car ramp into the plate so vertical circulation between levels is visible and sized
-      for (const e of g.entries) {
+      // (skipped when facility already supplied ramps with landings).
+      for (const e of g.facilityRamps.length ? [] : g.entries) {
         let best: { a: number[]; b: number[]; d: number } | null = null;
         for (let i = 1; i < g.ring.length; i++) {
           const a = g.ring[i - 1]!, b = g.ring[i]!;
@@ -482,9 +521,10 @@ export function buildMassingData(
           part(wall, 0, Math.min(1.1, rise * 0.35), [150, 148, 142, 255], 'concrete', 'Garage ramp');
         }
       }
-      // No authored entry: still reserve a ramp bay on the longest edge so multi-level
-      // parking is not a sealed box (podium plates that only reported a drive role).
-      if (!g.entries.length && g.levels >= 1 && g.deckM > 2) {
+      // No authored entry / facility ramp: still reserve a ramp bay on the longest edge so
+      // multi-level parking is not a sealed box — but never invent one for a schematic plate
+      // that the facility marked as non-deliverable (535 Main P0).
+      if (!g.facilityRamps.length && !g.entries.length && !g.schematic && g.levels >= 1 && g.deckM > 2) {
         let edge: { a: number[]; b: number[]; len: number } | null = null;
         for (let i = 1; i < g.ring.length; i++) {
           const a = g.ring[i - 1]!, b = g.ring[i]!;
