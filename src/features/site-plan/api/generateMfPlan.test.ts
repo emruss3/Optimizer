@@ -266,7 +266,7 @@ describe('generateMfSitePlanV2 (context-driven generation)', () => {
   it('sends the context id on the wire — the contract, not a vibe', async () => {
     rpcMock.mockResolvedValue({ data: { parcel_ogc_fid: 1, context_id: 'ctx-1' }, error: null });
     await generateMfSitePlanV2(669046, 'ctx-1', { seed: 3, persist: false });
-    expect(rpcMock).toHaveBeenCalledWith('fn_generate_mf_site_plan_v2', expect.objectContaining({
+    expect(rpcMock).toHaveBeenCalledWith('fn_generate_mf_site_plan_v2_app', expect.objectContaining({
       p_ogc_fid: 669046,
       p_context_id: 'ctx-1',
       p_seed: 3,
@@ -373,8 +373,14 @@ describe('KpiStrip clamp-flag badge (work order item 2)', () => {
 // (2026-07-28): native EPSG:2274 single-polygon structures, skeleton drives,
 // ONE parking object with structured dual ratios. Coordinates simplified but
 // in the real TN State Plane range so the 2274→4326→3857 path is exercised.
-import { seedFamilyPlanToElements, isSeedFamilyResponse, type SeedFamilyResponse } from './generateMfPlan';
+import {
+  seedFamilyPlanToElements,
+  isSeedFamilyResponse,
+  reconcileMixToPlanUnits,
+  type SeedFamilyResponse,
+} from './generateMfPlan';
 import { validatePlanElements } from '../../../engine/validatePlan';
+import { reconcileUnitMix } from '../ui/unitMixReconcile';
 
 const rect2274 = (x: number, y: number, w: number, h: number) => ({
   type: 'Polygon',
@@ -441,19 +447,17 @@ describe('seed_v2 payload family (order-6)', () => {
     expect(buildings).toHaveLength(1); // ONE connected structure = ONE outline
     const b = buildings[0];
     expect(b.id).toBe('mfgen-bldg-1');
-    // Named by what it is (stories, the ENGINE's unit count — 75, not the
-    // mix rows' 74), not by the composition token, which still travels for
-    // the headline and the receipts.
+    // Named by what it is (stories + units), not by the composition token,
+    // which still travels for the headline and the receipts.
     expect(b.name).toBe('Apartments · 4 stories · 75 units');
     expect(b.properties?.compositionNote).toBe('bars_connected_S_form');
     expect(b.properties?.areaSqFt).toBe(33284); // EPSG:2274 truth, never re-measured
     expect(b.properties?.floors).toBe(4);
-    // The SERVER's mix travels verbatim, not a client guess. Note the live
-    // mix rows sum to 74 while metrics.units says 75 (server-side rounding);
-    // we render the rows as given and never reconcile them client-side.
+    // Live seed mix floors to 74 under metrics.units=75; the mapper tops it
+    // up with largest remainder so the sheet matches the headline.
     const mix = b.properties?.unitMix as Array<{ type: string; count: number }>;
-    expect(mix.reduce((s, e) => s + e.count, 0)).toBe(74);
-    expect(mix.find(e => e.type === 'studio')?.count).toBe(7);
+    expect(mix.reduce((s, e) => s + e.count, 0)).toBe(75);
+    expect(mix.find(e => e.type === 'studio')?.count).toBe(8);
     expect(mix.find(e => e.type === '3br')?.count).toBe(11);
 
     const bays = elements.filter(e => e.type === 'parking');
@@ -546,7 +550,7 @@ describe('seed_v2 payload family (order-6)', () => {
     const total = buildings
       .flatMap(b => b.properties?.unitMix as Array<{ count: number }>)
       .reduce((s, e) => s + e.count, 0);
-    expect(total).toBe(74); // the mix rows' own total — nothing lost to apportioning
+    expect(total).toBe(75); // floored mix (74) topped up to metrics.units (75), then shared exactly
   });
 
   it('renders the SF seed as a house + driveway under the sfseed- prefix', () => {
@@ -696,6 +700,32 @@ const WRAP_RESP: SeedFamilyResponse = {
   flags: ['wrap_v1_deterministic', 'pattern_wrap_garage_courtyard', 'garage_top_level_partial_44_of_194_stalls'],
 };
 
+describe('reconcileMixToPlanUnits (OVE-7: Main St 131 vs 129)', () => {
+  const flooredMain = [
+    { pct: 10, type: 'studio', units: 13 },
+    { pct: 40, type: '1br', units: 52 },
+    { pct: 35, type: '2br', units: 45 },
+    { pct: 15, type: '3br', units: 19 },
+  ];
+
+  it('tops up the engine\'s floored mix to the plan unit count with largest remainder', () => {
+    const got = reconcileMixToPlanUnits(flooredMain, 131);
+    expect(got.map(r => r.units)).toEqual([13, 52, 46, 20]);
+    expect(got.reduce((s, r) => s + (r.units ?? 0), 0)).toBe(131);
+  });
+
+  it('leaves an exact mix alone and never drops typed homes when the mix is long', () => {
+    expect(reconcileMixToPlanUnits(flooredMain, 129)).toEqual(flooredMain);
+    const long = [
+      { pct: 10, type: 'studio', units: 14 },
+      { pct: 40, type: '1br', units: 52 },
+      { pct: 35, type: '2br', units: 46 },
+      { pct: 15, type: '3br', units: 20 },
+    ];
+    expect(reconcileMixToPlanUnits(long, 131)).toEqual(long);
+  });
+});
+
 describe('the wrap payload (wrap_v1) rides the seed family', () => {
   it('is the seed family — native 2274 structures', () => {
     expect(isSeedFamilyResponse(WRAP_RESP)).toBe(true);
@@ -712,9 +742,11 @@ describe('the wrap payload (wrap_v1) rides the seed family', () => {
       expect.stringMatching(/^Side bar · 5 stories · \d+ units$/),
       expect.stringMatching(/^Side bar · 5 stories · \d+ units$/),
     ]);
-    // the server's mix is shared across the bars by GSF — the plan's units, exactly
+    // the server's floored mix (129) is reconciled to the 131-unit headline, then shared by GSF
     const unitsOnSheet = bars.reduce((s, b) => s + (b.properties?.unitMix as Array<{ count: number }>).reduce((t, u) => t + u.count, 0), 0);
-    expect(unitsOnSheet).toBe(129); // the mix rows sum to 129 (server rounding), never re-reconciled
+    expect(unitsOnSheet).toBe(131);
+    expect(bars.map(b => Number(/(\d+) units/.exec(b.name ?? '')?.[1]))).toEqual([60, 36, 18, 17]);
+    expect(reconcileUnitMix(bars, metrics?.totalUnits).residual).toBe(0);
     expect(bars[0].properties?.overGarage).toBe(false);
     expect(bars[1].properties?.overGarage).toBe(true);
     expect(bars[1].properties?.residentialLevels).toBe(3);
@@ -768,6 +800,91 @@ describe('the wrap payload (wrap_v1) rides the seed family', () => {
 
   it('names the pattern in deal language', () => {
     expect(patternLabel('wrap_garage_courtyard')).toBe('Texas wrap: units wrapping a garage, courtyard on the deck');
+  });
+});
+
+// podium_v1 (2026-11-27): structured stalls, over_garage buildings, garage_entry apron —
+// but no parking.garage outline. Live audit: program shows podium garage parking while
+// 3D and Section had no volume or entrance (OVE-9).
+const PODIUM_RESP: SeedFamilyResponse = {
+  parcel_ogc_fid: 410000,
+  typology: 'multifamily',
+  seed: 1,
+  generator_version: 'podium_v1',
+  plan_basis:
+    '180000 GSF podium plan @ 6 st (5 over 1 podium) · 116 units @ ~1550 GSF · 162/162 stalls (market target 162; 0 below-grade levels) · coverage 55% · FAR 2.1 · generator: podium_v1',
+  buildings: [{
+    structure_id: 1,
+    role: 'residential_over_podium',
+    geom_2274: rect2274(1727000, 670000, 200, 120),
+    footprint_sqft: 24000,
+    gsf: 144000,
+    stories: 6,
+    residential_levels: 5,
+    podium_levels: 1,
+    over_garage: true,
+    is_single_polygon: true,
+  }],
+  drives: [{
+    role: 'garage_entry',
+    geom_2274: rect2274(1727200, 669970, 40, 30),
+    area_sqft: 1200,
+  }],
+  parking: {
+    bays: [],
+    structured: true,
+    stalls: 162,
+    stalls_required: 162,
+    ground_level_stalls: 162,
+    levels_below_grade: 0,
+    stalls_per_level: 162,
+    strategy: 'podium_garage',
+  },
+  greens: [{ name: 'Podium deck courtyard', geom_2274: rect2274(1727050, 670030, 80, 50), area_sqft: 4000 }],
+  metrics: {
+    gsf: 180000, units: 116, stalls: 162, stories: 6, parking_limited: false, far: 2.1, coverage_pct: 55,
+  },
+  flags: ['podium_v1'],
+};
+
+describe('podium_v1 structured parking without a garage outline', () => {
+  it('synthesizes a garage plate for 3D/Section but does not count the schematic hull as supply (535 Main P0)', () => {
+    const { elements, metrics } = seedFamilyPlanToElements(PODIUM_RESP);
+    const garage = elements.find(e => e.id === 'mfgen-garage');
+    expect(garage?.type).toBe('parking');
+    expect(garage?.properties?.structured).toBe(true);
+    expect(garage?.properties?.synthesized).toBe(true);
+    expect(garage?.properties?.schematic).toBe(true);
+    expect(garage?.properties?.note).toMatch(/schematic garage outline/i);
+    expect(garage?.properties?.areaSqFt).toBeUndefined(); // never as engine area
+    expect(garage?.name).toMatch(/^Schematic garage outline/);
+    expect(garage?.properties?.levels).toBe(1);
+    expect(garage?.properties?.stalls).toBe(162);
+    expect(garage?.properties?.garageEntries?.length).toBeGreaterThan(0);
+    expect(elements.find(e => e.type === 'building')?.properties?.overGarage).toBe(true);
+    expect(elements.find(e => e.type === 'building')?.properties?.podiumLevels).toBe(1);
+    expect(elements.find(e => e.name === 'Garage entry')).toBeTruthy();
+    // schematic claim is modeled, not provided / structured supply
+    expect(metrics?.stallsStructured).toBeUndefined();
+    expect(metrics?.stallsSchematic).toBe(162);
+    expect(metrics?.stallsModeled).toBe(162);
+    expect(metrics?.stallsProvided).toBeUndefined();
+    expect(metrics?.parkingStatus).toBe('needs_verification');
+    expect(metrics?.parkingStatusReason).toMatch(/schematic garage outline/i);
+    expect(metrics?.parkingStrategy).toBe('podium_garage');
+    expect(metrics?.stallsRequired).toBe(162);
+    expect(validatePlanElements(elements).ok).toBe(true);
+  });
+
+  it('does not invent a second garage when wrap already shipped parking.garage', () => {
+    const { elements } = seedFamilyPlanToElements(WRAP_RESP);
+    const garages = elements.filter(e => e.type === 'parking' && e.properties?.structured === true);
+    expect(garages).toHaveLength(1);
+    expect(garages[0]?.id).toBe('mfgen-garage');
+    expect(garages[0]?.properties?.synthesized).toBeUndefined();
+    expect(garages[0]?.properties?.schematic).toBeUndefined();
+    expect(garages[0]?.name).toBe('Garage · 2 levels · 238 stalls');
+    expect(garages[0]?.properties?.areaSqFt).toBe(68799); // engine area preserved
   });
 });
 
@@ -998,4 +1115,107 @@ describe('realizeMfFeedback (an apartment design adjusted from plan feedback)', 
     rpcMock.mockResolvedValueOnce({ data: { error: 'no apartment design to adjust on this parcel yet' }, error: null });
     expect((await realizeMfFeedback(1, 'c', { pattern: null, params: {} })).error).toBe('no apartment design to adjust on this parcel yet');
   });
+});
+
+describe('the market unit program on the drawing (owner 2026-11-30: the planner uses the market unit mix)', () => {
+  it('draws each building with the homes and mix the market program puts there, at the comps\' sizes and rents', () => {
+    const resp = {
+      ...SEED_RESP,
+      buildings: [
+        { ...SEED_RESP.buildings![0]!, structure_id: 1, gsf: 24000, units: 26, unit_mix: { studio: 4, '1br': 15, '2br': 6, '3br': 1 } },
+        { ...SEED_RESP.buildings![0]!, structure_id: 2, geom_2274: rect2274(1727300, 670000, 80, 60), gsf: 8375, units: 9, unit_mix: { studio: 1, '1br': 6, '2br': 2 } },
+      ],
+      metrics: { ...SEED_RESP.metrics, units: 35, gsf: 32375, mix: undefined },
+      unit_program_feedback: { units: 35, unit_mix: { studio: 5, '1br': 21, '2br': 8, '3br': 1 }, by_type: { studio: { net_sf: 524, rent_month: 1602 }, '1br': { net_sf: 695, rent_month: 2032 }, '2br': { net_sf: 1097, rent_month: 3107 }, '3br': { net_sf: 1501, rent_month: 4905 } } },
+    } as unknown as SeedFamilyResponse;
+    const blds = seedFamilyPlanToElements(resp).elements.filter(e => e.type === 'building');
+    const mixOf = (i: number) => Object.fromEntries((blds[i]!.properties.unitMix as Array<{ type: string; count: number }>).map(m => [m.type, m.count]));
+    expect(mixOf(0)).toEqual({ studio: 4, '1br': 15, '2br': 6, '3br': 1 });
+    expect(mixOf(1)).toEqual({ studio: 1, '1br': 6, '2br': 2 });
+    expect(blds[0]!.properties.planUnits).toBe(26);
+    expect(blds[1]!.properties.planUnits).toBe(9);
+    const oneBed = (blds[0]!.properties.unitMix as Array<{ type: string; avgSqft: number; rentPerMonth: number }>).find(m => m.type === '1br')!;
+    expect(oneBed.avgSqft).toBe(695);
+    expect(oneBed.rentPerMonth).toBe(2032);
+  });
+  it('keeps the standard mix when the plan carries no program', () => {
+    const blds = seedFamilyPlanToElements({ ...SEED_RESP, metrics: { ...SEED_RESP.metrics, mix: undefined } } as unknown as SeedFamilyResponse).elements.filter(e => e.type === 'building');
+    expect((blds[0]!.properties.unitMix as Array<{ count: number }>).reduce((s, m) => s + m.count, 0)).toBe(75);
+  });
+});
+
+// Live audit P0: Ocala / Gallatin designated entry was mid-frontage while the
+// driveway approached elsewhere. With mapped frontage in hand, the adapter
+// re-anchors and spurs the last few feet to the curb.
+describe('seedFamilyPlanToElements — Ocala/Gallatin entry re-anchor', () => {
+  const cases = [
+    { name: '441 Ocala Dr', file: './__fixtures__/ocala-664749-entry.json' },
+    { name: '2600 Gallatin Pike', file: './__fixtures__/gallatin-624220-entry.json' },
+  ] as const;
+
+  for (const { name, file } of cases) {
+    it(`${name}: re-anchors site entry and adds a curb spur`, async () => {
+      const fix = (await import(file)).default as {
+        parcel_ogc_fid: number;
+        access: { side: string };
+        entry_2274: { type: string; coordinates: number[] };
+        drive_geom_2274: { type: string; coordinates: number[][][] };
+        primary_frontage_2274: { type: string; coordinates: number[][] };
+      };
+      const { feature4326To3857 } = await import('../../../utils/reproject');
+      const { geom2274To4326 } = await import('../../../utils/tnStatePlane');
+      const frontageLine = (feature4326To3857(geom2274To4326(fix.primary_frontage_2274 as never) as never) as { coordinates: number[][] }).coordinates;
+
+      const resp: SeedFamilyResponse = {
+        parcel_ogc_fid: fix.parcel_ogc_fid,
+        typology: 'multifamily',
+        generator_version: 'seed_v2',
+        buildings: [{
+          structure_id: 1,
+          geom_2274: rect2274(fix.entry_2274.coordinates[0]! - 80, fix.entry_2274.coordinates[1]! - 200, 120, 80),
+          footprint_sqft: 9600,
+          gsf: 28800,
+          stories: 3,
+          is_single_polygon: true,
+        }],
+        drives: [{
+          kind: 'access',
+          geom_2274: fix.drive_geom_2274 as never,
+          entry_2274: fix.entry_2274 as never,
+        }],
+        access: { side: fix.access.side },
+        parking: { bays: [], stalls: 40, strategy: 'aisle_first', stalls_required: 40 },
+        metrics: { gsf: 28800, units: 20, stalls: 40, stories: 3 },
+        flags: ['seed_v2_deterministic'],
+      };
+
+      const { elements, flags } = seedFamilyPlanToElements(resp, { frontageLines: [frontageLine] });
+      expect(flags).toContain('entry_reanchored_to_frontage_contact');
+      expect(flags).not.toContain('none'); // access.side "none" must not become a lane claim
+
+      const accessDrive = elements.find(e => e.type === 'circulation' && e.properties?.siteEntry);
+      expect(accessDrive).toBeTruthy();
+      expect(accessDrive!.properties?.entryReanchored).toBe(true);
+      expect(accessDrive!.properties?.accessSide).toBeUndefined();
+
+      const spur = elements.find(e => e.properties?.curbSpur === true);
+      expect(spur).toBeTruthy();
+
+      const entry = accessDrive!.properties!.siteEntry as number[];
+      // Anchored entry lands on the primary frontage (within ~2 canvas metres).
+      let best = Infinity;
+      for (let i = 1; i < frontageLine.length; i++) {
+        const ax = frontageLine[i - 1]![0]!, ay = frontageLine[i - 1]![1]!;
+        const bx = frontageLine[i]![0]!, by = frontageLine[i]![1]!;
+        const ex = bx - ax, ey = by - ay, len2 = ex * ex + ey * ey;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, ((entry[0]! - ax) * ex + (entry[1]! - ay) * ey) / len2)) : 0;
+        best = Math.min(best, Math.hypot(entry[0]! - (ax + t * ex), entry[1]! - (ay + t * ey)));
+      }
+      expect(best).toBeLessThan(2);
+
+      // With the spur, the drawn network reaches the mapped frontage.
+      const access = mfAccessSummary(elements, null, 3, frontageLine);
+      expect(access.curb).toBe(true);
+    });
+  }
 });

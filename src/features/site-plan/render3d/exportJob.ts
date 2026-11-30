@@ -17,10 +17,13 @@ import { buildSiteModel, loadTreeKit, plantId } from './siteScene';
 import { aerialShot, approachShot, prominentSubject, streetShot, DEFAULT_RENDER_SUN, FT, type Shot } from './shots';
 import { BUILD_SHA } from '../../../lib/buildInfo';
 import siteAssets from './siteAssets.json';
+/** Exact on-disk catalog bytes — must match scripts/render4k/render_job.py shared_catalog. */
+import siteAssetsSource from './siteAssets.json?raw';
 
 export const RENDER_JOB_SCHEMA = 1;
 const SENSOR_MM = 36;
-export type RenderCameraId = 'street' | 'drone' | 'approach';
+/** Street, aerial, front entry, and garage/lot approach (apron) when the plan draws one. */
+export type RenderCameraId = 'street' | 'drone' | 'approach' | 'garage';
 
 export interface JobCamera {
   id: RenderCameraId | 'live-view';
@@ -89,6 +92,9 @@ export interface RenderJob {
 const ft = (m: number) => Math.round((m / FT) * 1000) / 1000;
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 const digest = async (value: unknown) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value))));
+const digestText = async (text: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+/** SHA-256 of siteAssets.json file bytes — stable across JS and Blender's Python. */
+export const siteAssetsFileSha256 = () => digestText(siteAssetsSource);
 
 /** Reconstruct a job camera in the browser for projection parity checks. */
 export function browserCamera(c: JobCamera, width = 1920, height = 1080): THREE.PerspectiveCamera {
@@ -248,7 +254,7 @@ export async function buildRenderJob(
     const focal = (vfovDeg: number) => SENSOR_MM / (2 * Math.tan(Math.atan(Math.tan((vfovDeg * Math.PI) / 360) * aspect)));
     const far = ft(Math.max(2000, data.extent * 40));
     const groundAt = model.groundAt;
-    const { subjects, obstacles, roads, trees, approaches, foreground } = model.ground;
+    const { subjects, obstacles, roads, trees, approaches, foreground, garagePavementAt } = model.ground;
     const main = prominentSubject(subjects);
     const padZ = main?.base ?? groundAt(model.built.x, model.built.y);
     const add = (id: RenderCameraId, shot: Shot | null) => {
@@ -263,9 +269,12 @@ export async function buildRenderJob(
         clip_ft: [id === 'drone' ? 5 : 1, far], aspect, resolution,
       });
     };
-    add('street', streetShot(subjects, obstacles, roads, aspect, trees, groundAt, foreground));
+    const street = streetShot(subjects, obstacles, roads, aspect, trees, groundAt, foreground);
+    add('street', street && model.ground.roadKind === 'drive' ? { ...street, basis: `No public street is mapped beside the buildings: from the site's own drive. ${street.basis}` } : street);
     add('drone', aerialShot(model.built, data.aerialAzimuth, aspect, padZ));
     add('approach', approachShot(approaches, subjects, obstacles, trees, groundAt, foreground, aspect));
+    // Garage / lot approach recipe: same scene hash as street and aerial; only the camera differs.
+    add('garage', approachShot(approaches, subjects, obstacles, trees, groundAt, foreground, aspect, 'apron', garagePavementAt));
 
     // anchors: the corners of the main building, at the ground and at its top
     const anchors: RenderJob['anchors'] = [];
@@ -288,7 +297,7 @@ export async function buildRenderJob(
 
     const sunKey = opts.sunKey ?? DEFAULT_RENDER_SUN.key, solarHour = opts.sunHour ?? DEFAULT_RENDER_SUN.hour;
     const sun = sunPosition(SUN_DATES.find(d => d.key === sunKey)?.dayOfYear ?? 80, solarHour, data.origin.latDeg);
-    const appearance = { preset: opts.preset ?? 'daylight', style: opts.style, kit: siteAssets.version, assets_sha256: await digest(siteAssets), build: BUILD_SHA };
+    const appearance = { preset: opts.preset ?? 'daylight', style: opts.style, kit: siteAssets.version, assets_sha256: await siteAssetsFileSha256(), build: BUILD_SHA };
     const quantities = {
       buildings: scene.buildings.length,
       stories: scene.buildings.map(x => x.height.levelsFt.length),

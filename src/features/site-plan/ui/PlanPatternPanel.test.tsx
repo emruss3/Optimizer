@@ -89,3 +89,40 @@ describe('PlanPatternPanel over a by-right plan', () => {
     expect(screen.getByTestId('plan-pattern-alignment').textContent).toBe('drawn as an override');
   });
 });
+
+describe('PlanPatternPanel over multifamily (535 Main wrap-vs-podium)', () => {
+  const MAIN_WRAP_PATTERN: PlanPattern = {
+    version: 'plan_pattern_v1',
+    parcel_ogc_fid: 469303,
+    pattern: 'wrap_garage_courtyard',
+    principles: ['units wrap a structured garage', 'courtyard on the deck'],
+    generator_alignment: {
+      generator: 'wrap_v1', aligned: true,
+      note: 'wrap_v1 draws the block',
+    },
+  };
+
+  it('must not show Texas wrap "generator follows this" when the sheet is podium', () => {
+    // Without `drawn`, the panel would claim the pattern (the live bug).
+    render(
+      <PlanPatternPanel
+        plan={MAIN_WRAP_PATTERN}
+        drawn={{
+          label: '5-over-1 podium · 182 apartments',
+          source: 'the multifamily generator (podium_v1)',
+          chip: 'drawn · differs from pattern',
+        }}
+      />,
+    );
+    expect(screen.getByTestId('plan-pattern-name').textContent).toBe('5-over-1 podium · 182 apartments');
+    expect(screen.getByTestId('plan-pattern-alignment').textContent).toBe('drawn · differs from pattern');
+    expect(screen.getByTestId('plan-pattern-alignment').textContent).not.toBe('generator follows this');
+    expect(screen.getByTestId('plan-pattern-suggested').textContent).toMatch(/texas wrap/i);
+  });
+
+  it('without drawn, the panel still shows the pattern layer (regression guard for callers)', () => {
+    render(<PlanPatternPanel plan={MAIN_WRAP_PATTERN} />);
+    expect(screen.getByTestId('plan-pattern-name').textContent).toMatch(/Texas wrap/i);
+    expect(screen.getByTestId('plan-pattern-alignment').textContent).toBe('generator follows this');
+  });
+});

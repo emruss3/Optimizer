@@ -212,8 +212,9 @@ def file_digest(path):
 
 def shared_catalog(job, report):
     catalog = json.loads(ASSET_CATALOG.read_text())
-    lock = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode()
-    checksum = hashlib.sha256(lock).hexdigest()
+    # Hash the on-disk catalog bytes. Re-serializing via json.dumps disagrees with
+    # JavaScript JSON.stringify on whole floats (2.0 vs 2) and blocks every daylight job.
+    checksum = hashlib.sha256(ASSET_CATALOG.read_bytes()).hexdigest()
     appearance = job.get("appearance", {})
     if appearance and (appearance["kit"] != catalog["version"] or appearance.get("assets_sha256") != checksum):
         raise ValueError("The worker and render job have different asset catalogs")
@@ -904,6 +905,16 @@ def kit_lawn(job, lock, root, meshes, reach_m=27.0, per_m2=40.0, band_m=0.3, tuf
 def kit_pass(job, meshes, root, report):
     with open(os.path.join(root, "assets.lock.json")) as f:
         lock = json.load(f)
+    # a surface the render kit does not carry but the shared catalogue does (the live view's photographed finishes,
+    # hashes locked in siteAssets.json): the same photograph the browser shows, not a plain colour (audit 99ebcc9: the
+    # Lanes mulch beds rendered white)
+    shared = {}
+    try:
+        for slot, entry in json.loads(ASSET_CATALOG.read_text())["textures"].items():
+            if all(file_digest(SITE_TEXTURES / entry[k]) == entry[f"{k}_sha256"] for k in ("color", "normal")):
+                shared[slot] = entry
+    except (OSError, KeyError, ValueError):
+        shared = {}
     made = {}
     for obj in meshes.values():
         slot = obj.get("slot") or obj.name.rsplit("__", 1)[-1]
@@ -911,12 +922,13 @@ def kit_pass(job, meshes, root, report):
             continue
         if slot not in made:
             entry = lock["materials"].get(slot)
-            made[slot] = kit_material(slot, entry, root) if entry else slot_material(slot)
+            made[slot] = kit_material(slot, entry, root) if entry else shared_texture_material(slot, shared[slot]) if slot in shared else slot_material(slot)
         obj.data.materials.clear()
         obj.data.materials.append(made[slot])
     report["kit"] = {"version": lock["version"], "source": lock["source"],
                      "photographed_slots": sorted(s for s in made if s in lock["materials"]),
-                     "other_slots": sorted(s for s in made if s not in lock["materials"])}
+                     "shared_catalogue_slots": sorted(s for s in made if s not in lock["materials"] and s in shared),
+                     "other_slots": sorted(s for s in made if s not in lock["materials"] and s not in shared)}
     report["sky"] = kit_sky(job, lock, root)
     # the lawn first: it looks up for anything lying over the grass, and a tree's crown is not a road
     clumps = kit_lawn(job, lock, root, meshes)

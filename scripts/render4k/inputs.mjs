@@ -12,7 +12,7 @@ const name = z.string().min(1).max(256);
 const coord = z.number().min(-1_000_000).max(1_000_000);
 const point = z.tuple([coord, coord, coord]);
 const pair = z.tuple([coord, coord]);
-const id = z.enum(['street', 'drone', 'approach']);
+const id = z.enum(['street', 'drone', 'approach', 'garage']);
 const camera = z.object({
   id, position_ft: point, target_ft: point,
   focal_length_mm: z.number().min(10).max(150), sensor_width_mm: z.literal(36),
@@ -31,7 +31,7 @@ const manifest = z.object({
   mesh_groups: z.array(z.object({ id: name, owner: name, slot: name, triangles: bounded })).min(1).max(20_000),
   bounds_ft: z.object({ min: point, max: point, size: point }),
   known: z.object({ id: name, mesh_prefix: name, top_ft: coord, span_ft: pair }).nullable(),
-  cameras: z.array(camera).min(1).max(3),
+  cameras: z.array(camera).min(1).max(4),
   planting: z.object({
     trees: z.array(z.object({ id: name, position_ft: point, crown_radius_ft: z.number().positive().max(150) })).max(20_000),
     shrubs: z.array(z.object({ id: name, position_ft: point, radius_ft: z.number().positive().max(50) })).max(5_000),
@@ -44,7 +44,7 @@ const manifest = z.object({
     exposure_ev: z.number().min(-4).max(4), seed: bounded, sky: name, sky_rotation_deg: z.number().min(-360).max(360),
   }),
 });
-const selection = z.array(id).min(1).max(3);
+const selection = z.array(id).min(1).max(4);
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -124,7 +124,12 @@ function validateGlb(glb, job) {
   if (triangles > 4_000_000) throw new HttpError(413, 'The scene exceeds the render geometry limit.');
 }
 
-export async function readRenderInput(req, catalog) {
+/**
+ * @param {import('node:http').IncomingMessage} req
+ * @param {object} catalog parsed siteAssets.json
+ * @param {string} catalogSha256 SHA-256 of the on-disk siteAssets.json bytes (not JSON.stringify)
+ */
+export async function readRenderInput(req, catalog, catalogSha256) {
   const contentType = req.headers['content-type'];
   if (!contentType?.startsWith('multipart/form-data;')) throw invalid('Upload the scene as form data.');
   if (Number(req.headers['content-length']) > MAX_UPLOAD) throw new HttpError(413, 'The scene exceeds the upload limit.');
@@ -153,8 +158,9 @@ export async function readRenderInput(req, catalog) {
   const parsed = manifest.safeParse(job);
   if (!parsed.success) throw invalid('The scene manifest is unsupported. Reopen 3D and export the active scheme again.');
   const { appearance, cameras, renderer, lighting } = parsed.data;
+  const assetsSha = catalogSha256 ?? sha256(JSON.stringify(catalog));
   if (appearance.kit !== catalog.version || renderer.asset_version !== catalog.version ||
-    appearance.assets_sha256 !== sha256(JSON.stringify(catalog)) || lighting.sky !== catalog.sky.file ||
+    appearance.assets_sha256 !== assetsSha || lighting.sky !== catalog.sky.file ||
     appearance.style !== renderer.style ||
     appearance.sha256 !== sha256(JSON.stringify({
       preset: appearance.preset, style: appearance.style, kit: appearance.kit,

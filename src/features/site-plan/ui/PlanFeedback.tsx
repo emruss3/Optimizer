@@ -5,9 +5,11 @@
 // settings the engine takes, and answers with what to change; the plan is redrawn with it at once (Undo returns to the
 // plan before). The note is stored with how widely it applies: this parcel, plans in its zoning district, this kind
 // of housing, or every plan. Each new site's first plan starts from the guidance that reaches it (SiteWorkspace).
+import { SignInForm } from '../../../components/SignInForm';
 import { useCallback, useEffect, useState } from 'react';
+import { clearSfV1CandidatesCache } from '../api/sfV1Plan';
 import {
-  describeChanges, fetchFeedbackContext, fetchFeedbackLevers, feedbackSession, requestPlanFeedback, saveFeedback, setFeedbackScope, setFeedbackStatus,
+  describeChanges, fetchFeedbackContext, fetchFeedbackLevers, FEEDBACK_NEEDS_SIGN_IN, requestPlanFeedback, startFeedbackSession, saveFeedback, setFeedbackScope, setFeedbackStatus,
   type FeedbackChanges, type FeedbackContext, type FeedbackLevers, type FeedbackReading,
 } from '../api/planFeedback';
 
@@ -57,12 +59,15 @@ export function PlanFeedback(props: PlanFeedbackProps) {
     all: 'every site',
   };
 
-  // on opening: who is signed in, what the engine accepts, and what has been said before
+  // on opening: a session (signed in, or a guest one started now: no sign-in is asked for), what the engine accepts,
+  // and what has been said before
+  // set after a sign-in from the panel itself: the session is read again
+  const [authTick, setAuthTick] = useState(0);
   useEffect(() => {
     if (!open) return;
     let live = true;
     void (async () => {
-      const token = await feedbackSession();
+      const token = await startFeedbackSession();
       if (!live) return;
       setSignedIn(!!token);
       if (!token || ogcFid == null) return;
@@ -72,7 +77,7 @@ export function PlanFeedback(props: PlanFeedbackProps) {
       setContext(c);
     })();
     return () => { live = false; };
-  }, [open, ogcFid, zoning, product, canApply]);
+  }, [open, ogcFid, zoning, product, canApply, authTick]);
 
   useEffect(() => {
     if (!open) return;
@@ -88,6 +93,8 @@ export function PlanFeedback(props: PlanFeedbackProps) {
     const lv = levers ?? { product, patterns: [], settings: [] };
     try {
       const reading = await requestPlanFeedback({ note: text, plan: plan(), levers: canApply ? lv : { ...lv, patterns: [], settings: [] }, prior: context ?? {}, image: capture() });
+      // a saved note changes what the engine draws for this parcel (and maybe others): the next competition asks afresh
+      clearSfV1CandidatesCache();
       const id = await saveFeedback({
         note: text, ogc_fid: ogcFid, zoning, product, generator, plan_revision: revision, view, selection,
         reading: { reading: reading.reading, reply: reading.reply, why_not: reading.whyNot, engine_can_change: reading.engineCanChange },
@@ -148,7 +155,11 @@ export function PlanFeedback(props: PlanFeedbackProps) {
             <button type="button" className="text-gray-500 hover:text-gray-800" aria-label="Close" onClick={() => setOpen(false)}>×</button>
           </div>
           {signedIn === false ? (
-            <p className="text-gray-600" data-testid="plan-feedback-signin">Sign in to send feedback. Notes are kept with your account so they carry into later plans.</p>
+            // guest sessions are off on this deployment: an account works instead (owner, 2026-11-30)
+            <div data-testid="plan-feedback-unavailable">
+              <p className="text-gray-600 mb-2">{FEEDBACK_NEEDS_SIGN_IN}</p>
+              <SignInForm intro="Sign in, or create an account, to send feedback." onSignedIn={() => setAuthTick(t => t + 1)} testid="plan-feedback-signin" />
+            </div>
           ) : (
             <>
               <p className="text-[11.5px] text-gray-500 mb-1.5">

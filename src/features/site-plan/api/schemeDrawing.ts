@@ -14,14 +14,23 @@ import {
 
 export const isTownhomeScheme = (c: MfCandidate): boolean => c.metrics.unit_w_ft != null;
 
-export async function loadSchemeDrawing(ogcFid: number, c: MfCandidate): Promise<Element[] | null> {
-  const opts = { seed: c.seed, pins: c.pins, parentId: c.parentId, persist: false };
+export async function loadSchemeDrawing(
+  ogcFid: number,
+  c: MfCandidate,
+  opts?: { parcelRing?: number[][] | null; frontageLines?: number[][][] | null },
+): Promise<Element[] | null> {
+  const genOpts = { seed: c.seed, pins: c.pins, parentId: c.parentId, persist: false };
   const resp = c.contextId
     ? isTownhomeScheme(c)
-      ? await generateThSitePlan(ogcFid, c.contextId, opts)
-      : await generateMfSitePlanV2(ogcFid, c.contextId, opts)
-    : await generateMfSitePlan(ogcFid, opts);
+      ? await generateThSitePlan(ogcFid, c.contextId, genOpts)
+      : await generateMfSitePlanV2(ogcFid, c.contextId, genOpts)
+    : await generateMfSitePlan(ogcFid, genOpts);
   if (!resp || resp.error || !resp.buildings || resp.buildings.length === 0) return null;
-  const mapped = isSeedFamilyResponse(resp) ? seedFamilyPlanToElements(resp) : mfPlanToElements(resp);
+  const mapped = isSeedFamilyResponse(resp)
+    ? seedFamilyPlanToElements(resp, {
+        parcelRing: opts?.parcelRing ?? null,
+        frontageLines: opts?.frontageLines ?? null,
+      })
+    : mfPlanToElements(resp);
   return mapped.elements.length > 0 ? mapped.elements : null;
 }

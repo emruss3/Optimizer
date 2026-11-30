@@ -31,6 +31,9 @@ export type SeenBar = { visible: number; framed: number; coverage: number };
  *  of it, so only what is in the picture is judged, and it must fill a fair part of it. */
 export const CLOSE_BARS: { good: SeenBar; floor: SeenBar } = { good: { visible: 0.6, framed: 0, coverage: 0.05 }, floor: { visible: 0.3, framed: 0, coverage: 0.02 } };
 export const WHOLE_BARS: { good: SeenBar; floor: SeenBar } = { good: SEEN_GOOD, floor: SEEN_FLOOR };
+/** A street view that holds part of a building too long for one picture (render3d/shots, framedShare): judged by
+ *  what it shows clearly, not by the whole building being in frame. */
+export const PARTIAL_FRAME_BARS: { good: SeenBar; floor: SeenBar } = { good: { visible: 0.6, framed: 0.3, coverage: 0.03 }, floor: { visible: 0.3, framed: 0.2, coverage: 0.015 } };
 
 export function seenOk(s: Seen, bar: SeenBar = SEEN_GOOD): boolean {
   return s.visible >= bar.visible && s.framed >= bar.framed && s.coverage >= bar.coverage;

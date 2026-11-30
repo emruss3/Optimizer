@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 import type { SiteMetrics } from '../../../engine/types';
 import type { InvestmentAnalysis } from '../../../types/parcel';
 import type { MfMoney } from '../api/generateMfPlan';
-import { parkingCounts, parkingCountsDisagree, parkingCountsLine } from './parkingCounts';
+import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingSupplyParts } from './parkingCounts';
 
 /** Financial UI parked by directive — computation dormant, not deleted. */
 const SHOW_YIELD_CHIP = false;
@@ -42,6 +42,9 @@ const KpiStrip: React.FC<{
   investment: InvestmentAnalysis | null;
   /** A3: local-sales valuation of the current scheme (server-computed) */
   money?: MfMoney | null;
+  /** The plan's proforma, once priced (Financials tab): its yield on cost takes the place of the for-sale margin,
+   *  because yield on cost decides the best-return plan (owner, 11-30) and the two models would otherwise disagree. */
+  proforma?: { yieldOnCost: number | null; model: string | null } | null;
   /** Generator flags for the active plan — the badge consumes hard clamps */
   planFlags?: string[];
   /** Achieved GSF / max-buildout GSF, 0–100+ (SF-first objective) */
@@ -73,7 +76,7 @@ const KpiStrip: React.FC<{
    * empty state, so a failed solve left the header generating forever (1360
    * Brick Church Pike, 2026-11-09: "Server plan failed" under "Generating plan…").
    */
-  empty?: { state: 'generating' | 'failed' | 'blocked' | 'none'; reason?: string | null };
+  empty?: { state: 'generating' | 'failed' | 'blocked' | 'reference' | 'none'; reason?: string | null };
   /**
    * What the plan's basis has not established, in a few words ("context not
    * verified"), or null when it stands. A plan whose own checks pass still
@@ -87,7 +90,7 @@ const KpiStrip: React.FC<{
   openItems?: string[];
   /** Opens the checks behind the status: the status is a door, not a verdict to take on trust. */
   onOpenChecks?: () => void;
-}> = ({ metrics, investment, money, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks }) => {
+}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks }) => {
   if (!metrics) {
     const state = empty?.state ?? 'generating';
     const text = state === 'generating'
@@ -96,9 +99,11 @@ const KpiStrip: React.FC<{
         ? `No plan: the solve failed${empty?.reason ? ` — ${empty.reason}` : ''}`
         : state === 'blocked'
           ? `No plan: generation is blocked${empty?.reason ? ` — ${empty.reason}` : ''}`
-          : 'No plan on the sheet';
+          : state === 'reference'
+            ? (empty?.reason ?? 'A reference plan from the record is on the sheet (not generated)')
+            : 'No plan on the sheet';
     return (
-      <div data-testid="kpi-empty" data-state={state} className={`text-sm ${state === 'generating' ? 'text-gray-500' : state === 'none' ? 'text-gray-500' : 'text-red-700'}`}>{text}</div>
+      <div data-testid="kpi-empty" data-state={state} className={`text-sm ${state === 'generating' || state === 'none' ? 'text-gray-500' : state === 'reference' ? 'text-sky-900' : 'text-red-700'}`}>{text}</div>
     );
   }
 
@@ -148,9 +153,17 @@ const KpiStrip: React.FC<{
     );
   }
 
-  const stallsProvided = metrics.stallsProvided ?? 0;
+  const counts = parkingCounts(metrics);
+  // Unknown provided is not zero: schematic/modeled claims must not read as 0/N.
+  const stallsProvided = metrics.stallsProvided
+    ?? (counts.structured != null ? counts.structured + (counts.drawn ?? 0) : null)
+    ?? counts.drawn
+    ?? 0;
   const stallsRequired = metrics.stallsRequired ?? 0;
-  const parkingShort = stallsRequired > 0 && stallsProvided < stallsRequired;
+  const hasAuthoritativeSupply = metrics.stallsProvided != null
+    || counts.structured != null
+    || counts.drawn != null;
+  const parkingShort = hasAuthoritativeSupply && stallsRequired > 0 && stallsProvided < stallsRequired;
   const parkingUnverified = metrics.parkingStatus === 'needs_verification';
   const parkingNotEvaluated = metrics.parkingStatus === 'not_evaluated';
   // Metrics arrive from more than one engine (client solver, server
@@ -198,11 +211,17 @@ const KpiStrip: React.FC<{
         <Stat
           label="Stalls"
           value={
-            parkingCountsDisagree(parkingCounts(metrics))
-              ? parkingCountsLine(parkingCounts(metrics)) ?? `${stallsProvided} / ${stallsRequired}`
+            parkingCountsDisagree(counts)
+              ? parkingCountsLine(counts) ?? `${hasAuthoritativeSupply ? stallsProvided : '—'} / ${stallsRequired}`
               : parkingNotEvaluated
-                ? `${stallsProvided} / not evaluated`
-                : `${stallsProvided} / ${stallsRequired}`
+                ? `${hasAuthoritativeSupply ? stallsProvided : '—'} / not evaluated`
+                // Modeled/schematic-only (or unknown) supply must not coerce to "0 / N"
+                // when parking is evaluated (535 Main P0 follow-up).
+                : hasAuthoritativeSupply
+                  ? `${stallsProvided} / ${stallsRequired}`
+                  : (parkingSupplyParts(counts).length > 0
+                      ? (parkingCountsLine(counts) ?? `— / ${stallsRequired}`)
+                      : `— / ${stallsRequired}`)
           }
           alert={parkingShort || parkingUnverified}
         />
@@ -231,10 +250,15 @@ const KpiStrip: React.FC<{
       {SHOW_YIELD_CHIP && investment && (
         <Stat label="Yield on Cost" value={`${(investment.yieldOnCost * 100).toFixed(2)}%`} />
       )}
-      {money?.available && typeof money.margin_on_cost === 'number' && (
-        <span title={money.basis ?? 'Local-sales valuation'} className="flex items-center">
+      {proforma && proforma.yieldOnCost != null && (
+        <span title={`Stabilized yield on cost from the ${proforma.model ?? 'proforma'} (Financials tab)`} className="flex items-center" data-testid="kpi-proforma-yoc">
+          <Stat label="Yield on cost · proforma" value={`${(proforma.yieldOnCost * 100).toFixed(2)}%`} />
+        </span>
+      )}
+      {!(proforma && proforma.yieldOnCost != null) && money?.available && typeof money.margin_on_cost === 'number' && (
+        <span title={`${money.basis ?? 'Local-sales valuation'}. A for-sale estimate, not the proforma: the Financials tab prices the plan.`} className="flex items-center">
           <Stat
-            label={`Sale margin${money.n_sales != null ? ` · ${money.n_sales} local sales` : ''}`}
+            label={`For-sale margin${money.n_sales != null ? ` · ${money.n_sales} local sales` : ''}`}
             value={`${(money.margin_on_cost * 100).toFixed(1)}%`}
             alert={money.margin_on_cost < 0}
           />
@@ -269,7 +293,7 @@ const KpiStrip: React.FC<{
           className="flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full bg-amber-50 text-amber-800 whitespace-nowrap min-w-0 max-w-[26rem]"
         >
           <XCircle className="w-3.5 h-3.5" />
-          <span className="truncate">Parking needs verification · {parkingCountsLine(parkingCounts(metrics)) ?? `${stallsProvided} provided · ${stallsRequired} required`}</span>
+          <span className="truncate">Parking needs verification · {parkingCountsLine(counts) ?? `${stallsProvided} provided · ${stallsRequired} required`}</span>
         </div>
       ) : metrics.conditional ? (
         // A sketch that depends on an assumed easement or a flood scenario is

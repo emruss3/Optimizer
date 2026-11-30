@@ -1,19 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, FileText, Image as ImageIcon, Layers, ClipboardList, ChevronDown } from 'lucide-react';
+import { Download, FileText, Image as ImageIcon, Layers, ClipboardList, ChevronDown, Sparkles, Box } from 'lucide-react';
 import { mark } from '../../../lib/timeline';
 
 export interface ExportChoice {
-  key: 'site-plan' | '3d-image' | 'set' | 'report';
+  key: 'site-plan' | '3d-image' | 'set' | 'report' | 'impression' | 'render-4k';
   /** Why this choice cannot be made right now; absent when it can. */
   blocked?: string | null;
+  /** Replaces the standard label or detail (the 4K entry says what you get). */
+  label?: string;
+  detail?: string;
   run: () => void;
 }
 
 const COPY: Record<ExportChoice['key'], { label: string; detail: string; icon: React.ReactNode; testid: string }> = {
   'site-plan': { label: 'Site plan PDF', detail: 'Sheet A-01 at page size. Print it to save a PDF.', icon: <FileText className="w-4 h-4" />, testid: 'open-sheets' },
   '3d-image': { label: '3D image', detail: 'A picture of the scheme in three dimensions, as a PNG.', icon: <ImageIcon className="w-4 h-4" />, testid: 'export-3d-image' },
-  set: { label: 'Full exhibit set', detail: 'Site plan, aerial view and section in one PDF.', icon: <Layers className="w-4 h-4" />, testid: 'export-set' },
+  set: { label: 'Full exhibit set', detail: 'Site plan, aerial view, section and street profiles in one PDF.', icon: <Layers className="w-4 h-4" />, testid: 'export-set' },
   report: { label: 'Scheme report', detail: 'Plan, tabulation and the solver receipts, print-ready.', icon: <ClipboardList className="w-4 h-4" />, testid: 'export-report' },
+  impression: { label: 'AI impression', detail: 'This 3D view repainted as a photograph by an image model. Illustration, not design.', icon: <Sparkles className="w-4 h-4" />, testid: 'render-photoreal' },
+  'render-4k': { label: '4K scene pack', detail: 'This revision\'s scene and cameras for an offline 3840 × 2160 render.', icon: <Box className="w-4 h-4" />, testid: 'render-4k' },
 };
 
 /**
@@ -78,8 +83,8 @@ const ExportMenu: React.FC<{
               >
                 <span className="mt-0.5 text-gray-500">{copy.icon}</span>
                 <span className="min-w-0">
-                  <span className="block text-sm text-gray-900">{copy.label}</span>
-                  <span className="block text-xs text-gray-500">{c.blocked ?? copy.detail}</span>
+                  <span className="block text-sm text-gray-900">{c.label ?? copy.label}</span>
+                  <span className="block text-xs text-gray-500">{c.blocked ?? c.detail ?? copy.detail}</span>
                 </span>
               </button>
             );

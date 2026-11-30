@@ -53,7 +53,7 @@ export interface SiteModel {
   /** The built part of the plan, where it is much smaller than the parcel; otherwise the parcel. */
   built: Focus;
   /** What a street camera needs (render3d/shots): the scheme's buildings, the neighbours that can stand in the way, and the street lines. */
-  ground: { subjects: Subject[]; obstacles: number[][][]; roads: number[][][]; trees: Array<[number, number, number]>; foreground: ForegroundObstacle[]; approaches: ApproachAnchor[]; garagePavementAt: (x: number, y: number) => boolean };
+  ground: { roadKind: 'street' | 'drive'; subjects: Subject[]; obstacles: number[][][]; roads: number[][][]; trees: Array<[number, number, number]>; foreground: ForegroundObstacle[]; approaches: ApproachAnchor[]; garagePavementAt: (x: number, y: number) => boolean };
   plants: ModelPlant[];
   /** The height of the ground the model is drawn on at a point, metres: 0 everywhere on flat ground. */
   groundAt(x: number, y: number): number;
@@ -468,6 +468,44 @@ function turfSheet(ring: number[][], z: number): THREE.BufferGeometry | null {
   return sheet;
 }
 
+/** The lawn's level on a lot, metres above the ground it drapes on (the lot turf sheets). */
+const LOT_LAWN_Z = 0.19;
+
+/**
+ * A planting bed as it is laid: an irregular outline about `w` across that meets the lawn (5 mm above it), rising to a
+ * mound of mulch 6 cm higher at the plant. UVs are metres, so the photographed mulch tiles at its real size.
+ */
+export function mulchMound(x: number, y: number, w: number, seed: number): THREE.BufferGeometry {
+  const n = 24;
+  const wobble = (i: number) => {
+    const a = Math.sin(seed * 0.013 + i * 1.7) * 0.5 + Math.sin(seed * 0.007 + i * 0.9) * 0.5;
+    return 1 + a * 0.16;
+  };
+  const edge = Array.from({ length: n }, (_, i) => {
+    const t = (i / n) * Math.PI * 2, r = w * wobble(i);
+    return [x + Math.cos(t) * r, y + Math.sin(t) * r * 0.86] as [number, number];
+  });
+  const rings: Array<{ k: number; z: number }> = [{ k: 1, z: LOT_LAWN_Z + 0.005 }, { k: 0.82, z: LOT_LAWN_Z + 0.03 }, { k: 0.45, z: LOT_LAWN_Z + 0.055 }];
+  const at = (i: number, k: number): [number, number] => [x + (edge[i]![0] - x) * k, y + (edge[i]![1] - y) * k];
+  const pos: number[] = [], uv: number[] = [];
+  const v = (p: [number, number], z: number) => { pos.push(p[0], p[1], z); uv.push(p[0], p[1]); };
+  for (let r = 0; r + 1 < rings.length; r++) {
+    const a = rings[r]!, b = rings[r + 1]!;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      v(at(i, a.k), a.z); v(at(j, a.k), a.z); v(at(j, b.k), b.z);
+      v(at(i, a.k), a.z); v(at(j, b.k), b.z); v(at(i, b.k), b.z);
+    }
+  }
+  const top = rings[rings.length - 1]!, peak = LOT_LAWN_Z + 0.065;
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; v(at(i, top.k), top.z); v(at(j, top.k), top.z); v([x, y], peak); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
 /** A line drawn `width` wide on the ground at height `z`, joints rounded. */
 function ribbon(path: number[][], width: number, z: number): THREE.BufferGeometry | null {
   const pos: number[] = [], uv: number[] = [];
@@ -623,7 +661,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       painted.dispose();
       painted = placed;
     }
-    if (cuts.length && (owner === 'ground' || key === 'grass|flat' || owner.startsWith('driveway:'))) {
+    // under an approach slab nothing else is drawn: the lawn, a driveway, or the plan's own walk at the same height
+    // (two coincident surfaces shadow each other black in Cycles: The Lanes front entry, 11-30)
+    if (cuts.length && (owner === 'ground' || key === 'grass|flat' || owner.startsWith('driveway:') || /^pavement:.*(path|walk)/i.test(owner))) {
       const clipped = cutGround(painted, owner.startsWith('driveway:') ? apronCuts : cuts);
       if (clipped !== painted) painted.dispose();
       painted = clipped;
@@ -881,14 +921,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     [...data.walks, ...data.roads.map(r => ({ path: r.path, widthM: 7.3 })),
       ...data.slabs.flatMap(s => s.approach ? [{ path: [s.approach.start, s.approach.end], widthM: s.approach.width }] : [])],
   ) : [];
+  // Audit 99ebcc9 (The Lanes 4K doorstep: "a planting-bed edge that looks like a flat card"): the bed was a flat
+  // decagon of plain brown floating above the lawn. It is now a low mound of photographed mulch (render kit `mulch`)
+  // with an irregular edge that meets the lawn, rising a few centimetres to the shrub.
   for (const [x, y, radius] of garden) {
     owner = plantId(x, y, 'entry-bed');
-    const w = radius * 2;
-    const ring = Array.from({ length: 10 }, (_, i) => {
-      const t = i * Math.PI / 5;
-      return [x + Math.cos(t) * w, y + Math.sin(t) * w];
-    });
-    put('plain|flat', turfSheet(ring, 0.22), [87, 67, 49, 255]);
+    put('mulch|flat', mulchMound(x, y, radius * 2, hashId(owner)), [236, 228, 218, 255]);
   }
   const plantedShrubs = [...data.shrubs, ...garden];
   const foreground: ForegroundObstacle[] = opts.review ? [] : plantedShrubs.map(([x, y, r]) => [x, y, r * 1.7]);
@@ -1183,18 +1221,48 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const siteSurfaces = new Set(data.polygons.filter(p => p.siteSurface).map(p => p.id));
   const detached = new Set(data.polygons.filter(p => p.detached).map(p => p.id));
   const arrivals = new Map(approaches.filter(a => a.kind === 'walk' && a.facing).map(a => [a.building, a.facing]));
+  // Audit 99ebcc9 (1710 Meharry Blvd): the street camera measured "the nearest street" to the site's own parking
+  // aisle and stood in the lot. A street camera stands on a public street: the mapped streets and the plan's own
+  // streets. The site's drives and aisles count only where no street is mapped at all.
+  const publicStreets = [
+    ...data.roads.map(r => r.path),
+    ...data.polygons.flatMap(p => p.kind === 'street' ? p.polygon.slice(0, 1) : []),
+  ];
+  const siteDrives = data.polygons.flatMap(p => p.kind && ['drive', 'circulation', 'parking-aisle'].includes(p.kind) ? p.polygon.slice(0, 1) : []);
+  // the side a building presents to its street: a detached house's front walk; any other building, the direction
+  // to the nearest public street within 90 m (an apartment bar on its frontage, a townhome row on its street)
+  const toStreet = (pts: Array<[number, number]>): [number, number] | null => {
+    if (!publicStreets.length || pts.length < 3) return null;
+    const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    let best = Infinity, at: [number, number] | null = null;
+    for (const path of publicStreets) for (let i = 0; i + 1 < path.length; i++) {
+      const ax = path[i]![0] ?? 0, ay = path[i]![1] ?? 0, dx = (path[i + 1]![0] ?? 0) - ax, dy = (path[i + 1]![1] ?? 0) - ay;
+      const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / (dx * dx + dy * dy || 1)));
+      const qx = ax + dx * t, qy = ay + dy * t, d = Math.hypot(cx - qx, cy - qy);
+      if (d < best) { best = d; at = [qx, qy]; }
+    }
+    if (!at || best > 90 || best < 1e-6) return null;
+    return [(at[0] - cx) / best, (at[1] - cy) / best];
+  };
+  // no public street mapped within 90 m of any building (the record's streets stop short of the site): the camera
+  // stands on the site's own drive, and its receipt says so (roadKind)
+  const streetBeside = [...byBuilding.entries()].some(([id, pts]) => !siteSurfaces.has(id) && toStreet(convexHull(pts)) != null);
+  const roadKind: 'street' | 'drive' = streetBeside || !siteDrives.length ? 'street' : 'drive';
+  const cameraRoads = roadKind === 'drive' ? siteDrives : publicStreets.length ? publicStreets : siteDrives;
   const ground = {
-    subjects: [...byBuilding.entries()].map(([id, pts]) => ({
-      id: String(id), points: convexHull(pts), height: tops.get(id) ?? 3,
-      ...(siteSurfaces.has(id) ? { siteSurface: true } : {}),
-      roofHeight: roofs.get(id) ?? 3, base: grade?.pads.get(String(id)) ?? 0,
-      ...(detached.has(id) && arrivals.get(id) ? { facing: arrivals.get(id)! } : {}),
-    })),
+    roadKind,
+    subjects: [...byBuilding.entries()].map(([id, pts]) => {
+      const hull = convexHull(pts);
+      const facing = detached.has(id) ? arrivals.get(id) : siteSurfaces.has(id) ? undefined : toStreet(hull) ?? undefined;
+      return {
+        id: String(id), points: hull, height: tops.get(id) ?? 3,
+        ...(siteSurfaces.has(id) ? { siteSurface: true } : {}),
+        roofHeight: roofs.get(id) ?? 3, base: grade?.pads.get(String(id)) ?? 0,
+        ...(facing ? { facing } : {}),
+      };
+    }),
     obstacles: [...neighbours.map(n => n.ring), ...fences],
-    roads: [
-      ...data.roads.map(r => r.path),
-      ...data.polygons.flatMap(p => p.kind && ['street', 'drive', 'circulation', 'parking-aisle'].includes(p.kind) ? p.polygon.slice(0, 1) : []),
-    ],
+    roads: cameraRoads,
     // each crown as large as it is drawn: a camera's line of sight is judged against what it will see
     trees: opts.review ? [] : standing.map(([x, y, r]) => [x, y, r * CROWN_DRAWN] as [number, number, number]),
     foreground,

@@ -1,0 +1,172 @@
+/**
+ * Design maturity ≠ fit ≠ placement (P1 Buildable Plans audit, Nov 30 2026).
+ *
+ * Never sell "0 fit" under missing rules as a verified rejection. Recorded /
+ * illustrative placements stay distinct from verified geometric fit.
+ */
+
+/** How complete the design asset itself is (independent of any lot). */
+export type DesignMaturity =
+  | 'listing' // publisher listing facts only
+  | 'schematic' // authored room zones / volumes for site study
+  | 'dimensioned' // checked against dimensioned sheets
+  | 'project-reviewed'; // project / SP reviewed
+
+/** Outcome of a fit check against a specific lot. */
+export type FitState =
+  | 'not-run'
+  | 'insufficient-data'
+  | 'failed' // named constraints with required/actual
+  | 'provisional' // geometry cleared; governing rules (e.g. SP) not loaded
+  | 'checked'; // geometry + governing rules cleared
+
+/** How a design sits on a lot in the plan. */
+export type PlacementState =
+  | 'pad' // engine provisional pad; no home selected
+  | 'suggested' // starter / auto suggestion
+  | 'preview' // studio preview, not committed
+  | 'recorded' // as-recorded / reference-block illustrative placement
+  | 'applied-locked' // user-committed placement
+  | 'needs-recheck'; // sheet or lot changed since last fit
+
+export const MATURITY_LABEL: Record<DesignMaturity, string> = {
+  listing: 'Listing facts',
+  schematic: 'Schematic concept',
+  dimensioned: 'Dimensioned project plan',
+  'project-reviewed': 'Project-reviewed plan',
+};
+
+export const FIT_LABEL: Record<FitState, string> = {
+  'not-run': 'Fit not run',
+  'insufficient-data': 'Insufficient data to check fit',
+  failed: 'Fit failed',
+  provisional: 'Provisional fit · governing rules not loaded',
+  checked: 'Fit checked',
+};
+
+export const PLACEMENT_LABEL: Record<PlacementState, string> = {
+  pad: 'Provisional pad · no home plan selected',
+  suggested: 'Suggested placement',
+  preview: 'Preview placement',
+  recorded: 'As-recorded / illustrative placement',
+  'applied-locked': 'Applied · locked',
+  'needs-recheck': 'Needs recheck',
+};
+
+/** Machine-readable fit failure with required vs actual when known. */
+export interface FitConstraintFailure {
+  category:
+    | 'typology'
+    | 'envelope'
+    | 'setback'
+    | 'access'
+    | 'height'
+    | 'alley'
+    | 'frontage'
+    | 'missing-boundary'
+    | 'geometry'
+    | 'unknown';
+  message: string;
+  required?: string | number | null;
+  actual?: string | number | null;
+}
+
+const CATEGORY_PATTERNS: Array<{ category: FitConstraintFailure['category']; re: RegExp }> = [
+  { category: 'typology', re: /attached|detached|row home|house lot/i },
+  { category: 'height', re: /roof height|height exceeds|ft limit/i },
+  { category: 'alley', re: /alley|rear garage|rear-load/i },
+  { category: 'frontage', re: /front street|vehicle approach|driveway/i },
+  { category: 'access', re: /approach|access|walk/i },
+  { category: 'setback', re: /setback/i },
+  { category: 'missing-boundary', re: /parcel or lot boundary|no placed footprint/i },
+  { category: 'envelope', re: /footprint|envelope|cleared the available/i },
+  { category: 'geometry', re: /geometry could not be checked/i },
+];
+
+/** Classify a free-text placeHome reason into a named constraint failure. */
+export function classifyFitFailure(reason: string | undefined | null): FitConstraintFailure {
+  if (!reason?.trim()) {
+    return { category: 'unknown', message: 'does not fit', required: null, actual: null };
+  }
+  for (const { category, re } of CATEGORY_PATTERNS) {
+    if (re.test(reason)) return { category, message: reason, required: null, actual: null };
+  }
+  return { category: 'unknown', message: reason, required: null, actual: null };
+}
+
+/**
+ * When governing ordinance / SP is not loaded, a geometric clear is provisional —
+ * never "checked" / verified rejection of the project standards.
+ */
+export function fitStateForResult(opts: {
+  ran: boolean;
+  placed: boolean;
+  reason?: string | null;
+  /** e.g. SP 2022SP-062-001 not in the engine */
+  governingRulesLoaded: boolean;
+  insufficientData?: boolean;
+}): FitState {
+  if (!opts.ran) return 'not-run';
+  if (opts.insufficientData) return 'insufficient-data';
+  if (!opts.placed) return 'failed';
+  return opts.governingRulesLoaded ? 'checked' : 'provisional';
+}
+
+/** Placement state from house element properties (stable lotId preferred over index). */
+export function placementStateFromHouse(
+  properties: Record<string, unknown> | null | undefined,
+  opts?: { preview?: boolean },
+): PlacementState {
+  if (opts?.preview) return 'preview';
+  if (!properties) return 'pad';
+  if (properties.housingNeedsRecheck === true) return 'needs-recheck';
+  const id = typeof properties.housingDesignId === 'string' ? properties.housingDesignId : null;
+  if (!id) return 'pad';
+  if (properties.housingAssignmentSource === 'starter') return 'suggested';
+  if (properties.housingAssignmentSource === 'recorded' || properties.housingPlacementKind === 'recorded') {
+    return 'recorded';
+  }
+  if (properties.housingPlacementStatus === 'placed' || properties.housingPlacementStatus === 'schematic') {
+    return 'applied-locked';
+  }
+  return 'pad';
+}
+
+export function maturityForAuthoredDesign(opts: {
+  designId: string;
+  dimensionedIds?: ReadonlySet<string>;
+  projectReviewedIds?: ReadonlySet<string>;
+}): DesignMaturity {
+  if (opts.projectReviewedIds?.has(opts.designId)) return 'project-reviewed';
+  if (opts.dimensionedIds?.has(opts.designId)) return 'dimensioned';
+  return 'schematic';
+}
+
+export function maturityForStock(verification: string | null | undefined): DesignMaturity {
+  if (verification === 'verified' || verification === 'trial-cleared') return 'listing';
+  return 'listing';
+}
+
+/** Short badge that never claims verified rejection when rules are missing. */
+export function fitBadge(state: FitState, failure?: FitConstraintFailure | null): string {
+  switch (state) {
+    case 'not-run':
+      return 'choose a lot to check';
+    case 'insufficient-data':
+      return 'insufficient data';
+    case 'provisional':
+      return 'provisional fit · rules not loaded';
+    case 'checked':
+      return 'fits · checked';
+    case 'failed':
+      return failure ? shortFailureBadge(failure) : 'does not fit';
+    default:
+      return 'fit unknown';
+  }
+}
+
+function shortFailureBadge(f: FitConstraintFailure): string {
+  const first = f.message.split(/[;:.]/)[0]!.trim();
+  const base = first.length > 40 ? `${first.slice(0, 38)}…` : first;
+  return `${f.category}: ${base}`;
+}

@@ -138,8 +138,18 @@ export interface SiteMetrics {
   stallsReported?: number;
   /** Stalls on bays a car can reach from the street through the drawn drives (mfAccess); absent when not checked. */
   stallsReachable?: number;
+  /** Stalls a stall-by-stall takeoff fits at 9 × 18 ft in rows opening onto an aisle, inside the parcel, off the
+   *  buildings, on bays whose drive reaches the street (site-plan api/stallTakeoff). */
+  stallsFitted?: number;
   /** Stalls inside a parking structure (a podium or wrap garage) that the plan reports but does not draw as bays. */
   stallsStructured?: number;
+  /**
+   * Engine/program stall claim when the garage is only a schematic outline
+   * (podium_v1 client plate). Never treated as provided supply (535 Main P0).
+   */
+  stallsModeled?: number;
+  /** Stall count carried on a schematic/synthesized outline — not supply. */
+  stallsSchematic?: number;
   /**
    * Whether the parking figures can be stood on (the cohort retest, 2026-11-09):
    * `verified` when the drawn bays and the engine's summary agree (or only one

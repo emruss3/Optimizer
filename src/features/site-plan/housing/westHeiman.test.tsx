@@ -183,11 +183,14 @@ describe('Buildable plans: the whole catalogue, fit per lot, one target (handoff
 });
 
 describe('project plan links', () => {
-  it('links no parcel to The Lanes until its parent and phase parcels are mapped', async () => {
+  it('links The Lanes parent and Phase 1 parcels; still reports missing SP/sheets', async () => {
     const { projectPlansFor, PROJECT_PLAN_LINKS } = await import('./projectPlans');
-    expect(PROJECT_PLAN_LINKS.find(l => l.projectId === 'the-lanes-2500-w-heiman')?.missing).toBeTruthy();
+    const lanes = PROJECT_PLAN_LINKS.find(l => l.projectId === 'the-lanes-2500-w-heiman');
+    expect(lanes?.missing).toMatch(/2022SP-062-001/);
+    expect(lanes?.parcels.length).toBeGreaterThanOrEqual(22);
+    expect(projectPlansFor('661807')?.designIds).toHaveLength(3);
     expect(projectPlansFor('675423')).toBeNull();
-    expect(projectPlansFor('1', [{ projectId: 'p', name: 'P', parcels: ['1'], designIds: ['x'], missing: null }])?.designIds).toEqual(['x']);
+    expect(projectPlansFor('1', [{ projectId: 'p', name: 'P', parcels: ['1'], designIds: ['x'], missing: null, provenance: 'test' }])?.designIds).toEqual(['x']);
   });
 });
 

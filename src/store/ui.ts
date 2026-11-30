@@ -33,6 +33,11 @@ interface UIState {
   filterMode: FilterMode;
   colorMode: ColorMode;
   zoningFilters: ZoningFilters;
+  /** Legend classes hidden on the map, per colour mode (the side legend filters the parcels) */
+  legendHidden: Record<ColorMode, string[]>;
+  toggleLegendClass: (mode: ColorMode, id: string) => void;
+  showOnlyLegendClass: (mode: ColorMode, id: string, all: string[]) => void;
+  showAllLegendClasses: (mode: ColorMode) => void;
   selectionMode: SelectionMode;
   selectedParcelIds: string[];
   setFilterMode: (mode: FilterMode) => void;
@@ -78,6 +83,13 @@ export const useUIStore = create<UIState>((set, get) => ({
   filterMode: 'all',
   colorMode: 'zoning',
   zoningFilters: { activeZones: [] },
+  legendHidden: { size: [], zoning: [] },
+  toggleLegendClass: (mode, id) => set((state) => {
+    const cur = state.legendHidden[mode];
+    return { legendHidden: { ...state.legendHidden, [mode]: cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id] } };
+  }),
+  showOnlyLegendClass: (mode, id, all) => set((state) => ({ legendHidden: { ...state.legendHidden, [mode]: all.filter(x => x !== id) } })),
+  showAllLegendClasses: (mode) => set((state) => ({ legendHidden: { ...state.legendHidden, [mode]: [] } })),
   selectionMode: 'single',
   selectedParcelIds: [],
   setFilterMode: (mode) => set({ filterMode: mode }),

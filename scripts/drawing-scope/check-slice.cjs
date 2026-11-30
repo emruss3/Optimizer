@@ -167,7 +167,8 @@ const colours = page => page.evaluate(() => {
   await page.keyboard.press('Escape');
   await page.waitForTimeout(1500);
   check((await view.count()) === 1 && (await view.getAttribute('data-present').catch(() => null)) === 'false', 'Escape returns from Present, and the workspace stays open');
-  // the photoreal pass from the 3D view
+  // the photoreal pass from the 3D view, asked for through Export (the one place outputs live)
+  await page.locator('[data-testid="export-menu"]').click();
   await page.locator('[data-testid="render-photoreal"]').click();
   await page.waitForSelector('[data-testid="photoreal-image"]', { timeout: 60000 });
   check((await page.locator('[data-testid="photoreal-image"]').getAttribute('src')) === PAINTED, 'Photoreal shows the picture the image service returns');

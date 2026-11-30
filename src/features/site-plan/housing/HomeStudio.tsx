@@ -13,6 +13,9 @@ import { stepHomeDesignIndex } from './homeDesignsGate';
 import { authoredSource, catalogFitRows, compatibleLots, SOURCE_LABEL } from './catalogFit';
 import { DEFAULT_HOME_SETBACKS, detachedHouses, houseEligibility, stockEligibility, type HouseLotEligibility } from './eligibility';
 import type { HousingDesignRecord } from './types';
+import { PLACEMENT_LABEL, placementStateFromHouse } from './planStates';
+import { openBuildablePlans } from './buildablePlansRoute';
+import { MY_PLANS_UNAVAILABLE_INCOMPLETE } from './projectPlans';
 import './homeStudio.css';
 
 // My plans (linked to the project) · the authored catalogue · stock listings (handoff 11-27)
@@ -28,6 +31,10 @@ interface Props {
   /** Designs linked to this parcel's project ("My plans"), and the project's name. */
   projectDesignIds?: readonly string[];
   projectName?: string | null;
+  /** When false, geometric clears are provisional (e.g. SP not loaded on The Lanes). */
+  governingRulesLoaded?: boolean;
+  /** Optional project missing-assets line shown under My plans. */
+  projectMissing?: string | null;
   /** Buildable publisher stock plans (defaults to the ABHP citation catalogue). */
   stockPlans?: readonly HousingDesignRecord[];
   /** The workspace's eligibility rows for these elements (computed once there); recomputed when absent. */
@@ -107,6 +114,8 @@ export default function HomeStudio({
   onApplyConcept,
   projectDesignIds = [],
   projectName = null,
+  governingRulesLoaded = true,
+  projectMissing = null,
 }: Props) {
   // Explicit empty list means “no SF stock for this session” (MF/CS) — do not
   // fall back to the full catalogue and offer Apply on apartment land.
@@ -118,7 +127,11 @@ export default function HomeStudio({
   // a project with its own plans opens on them; otherwise the authored catalogue
   const [mode, setMode] = useState<StudioMode>(() => (projectDesignIds.length ? 'mine' : 'catalog'));
   const [stockIndex, setStockIndex] = useState(0);
-  const [choiceId, setChoiceId] = useState<string | null>(null),
+  const [choiceId, setChoiceId] = useState<string | null>(() => {
+    const h = houses.find((e) => e.id === selected) ?? houses[0];
+    const id = h?.properties?.housingDesignId;
+    return typeof id === 'string' ? id : null;
+  }),
     [level, setLevel] = useState(0),
     [view, setView] = useState<'Exterior' | 'Plans' | 'Elevations' | 'Interiors'>('Exterior');
   const [side, setSide] = useState<Face>('front'),
@@ -148,9 +161,13 @@ export default function HomeStudio({
   const selectedHouse = houses.find((e) => e.id === houseId);
   const currentDesignId = selectedHouse?.properties.housingDesignId;
   const currentAuthored = typeof currentDesignId === 'string' ? designs.find(d => d.id === currentDesignId) : undefined;
+  const currentPlacement = placementStateFromHouse(selectedHouse?.properties);
   const targetLabel = (selectedHouse && parentLotOf(selectedHouse, elements)?.name) ?? selectedHouse?.name;
 
-
+  // When the lot changes, keep browse focused on that lot's current design if any.
+  useEffect(() => {
+    if (typeof currentDesignId === 'string') setChoiceId(currentDesignId);
+  }, [houseId, currentDesignId]);
 
   // Every design in the list, fitted to the target lot: fits first, the others with their reason.
   // This one result drives the list, the reason, Preview and Apply (handoff 11-27).
@@ -159,8 +176,8 @@ export default function HomeStudio({
     [mode, designs, projectDesignIds],
   );
   const rows = useMemo(
-    () => catalogFitRows(listDesigns, selectedHouse, elements, siteBoundary, maxHeightFt),
-    [listDesigns, selectedHouse, elements, siteBoundary, maxHeightFt],
+    () => catalogFitRows(listDesigns, selectedHouse, elements, siteBoundary, maxHeightFt, { governingRulesLoaded }),
+    [listDesigns, selectedHouse, elements, siteBoundary, maxHeightFt, governingRulesLoaded],
   );
   const catalogue = useMemo(() => rows.map((r) => r.design), [rows]);
   const fitsHere = rows.filter((r) => r.status === 'fits').length;
@@ -354,21 +371,35 @@ export default function HomeStudio({
             )}
             {mode !== 'stock' && selectedHouse && (
               <span className="home-target-count" data-testid="home-target-fits">
-                {fitsHere} of {rows.length} {mode === 'mine' ? 'project plans' : 'authored designs'} fit this lot
+                {fitsHere} of {rows.length} {mode === 'mine' ? 'project plans' : 'authored designs'}{' '}
+                {governingRulesLoaded ? 'fit this lot' : 'clear geometry on this lot (provisional · governing rules not loaded)'}
               </span>
             )}
           </div>
         )}
         {selectedHouse && (
-          <div className="home-current" aria-label="Current home">
+          <div className="home-current" aria-label="Current home" data-testid="home-current" data-placement={currentPlacement}>
             <strong>Current home</strong>{' '}
             {typeof selectedHouse.properties.housingDesignId === 'string'
               ? <>
                   {HOME_DESIGNS.find(d => d.id === selectedHouse.properties.housingDesignId)?.name ?? selectedHouse.properties.housePlan ?? selectedHouse.name}
-                  {' · '}{selectedHouse.properties.housingAssignmentSource === 'starter' ? 'suggested concept' :
-                    HOME_DESIGNS.some(d => d.id === selectedHouse.properties.housingDesignId) ? 'concept study' : 'stock reference'}
+                  {' · '}{PLACEMENT_LABEL[currentPlacement]}
+                  {selectedHouse.properties.housingStandIn === true && (
+                    <> · <span data-testid="home-stand-in">stand-in for recorded type {String(selectedHouse.properties.recordedType ?? '?')} (no catalogue sheet)</span></>
+                  )}
+                  {typeof selectedHouse.properties.recordedType === 'string' && selectedHouse.properties.housingStandIn !== true && currentPlacement === 'recorded' && (
+                    <> · recorded type {String(selectedHouse.properties.recordedType)}</>
+                  )}
                 </>
-              : <>{PROVISIONAL_PAD} · no home plan selected</>}
+              : <>{PROVISIONAL_PAD} · {PLACEMENT_LABEL.pad}</>}
+            {typeof selectedHouse.properties.housingFitReason === 'string' && currentPlacement === 'recorded' && (
+              <p className="home-exterior-note" data-testid="home-recorded-why">
+                {selectedHouse.properties.housingFitReason}
+                {rows.length > 0 && fitsHere === 0 && !governingRulesLoaded
+                  ? ' New-screen fit below is a geometric check only — zeros are not a verified SP rejection.'
+                  : ''}
+              </p>
+            )}
             {currentAuthored && (
               <button type="button" className="home-link" onClick={() => {
                 onCancelPreview?.();
@@ -378,6 +409,18 @@ export default function HomeStudio({
                 setLevel(0);
               }}>See current floor plans</button>
             )}
+            <button
+              type="button"
+              className="home-link"
+              data-testid="home-open-workspace"
+              onClick={() => openBuildablePlans({
+                mode: 'designer',
+                lotKey: typeof selectedHouse.properties.lotId === 'string' ? selectedHouse.properties.lotId : selectedHouse.id,
+                designId: typeof currentDesignId === 'string' ? currentDesignId : null,
+              })}
+            >
+              Open workspace…
+            </button>
           </div>
         )}
         <div className="home-body">
@@ -580,11 +623,18 @@ export default function HomeStudio({
               <main>
                 {emptyEligible ? (
                   <div role="status" className="home-mine-none">
-                    <p>
+                    <p data-testid={mode === 'mine' && projectMissing === MY_PLANS_UNAVAILABLE_INCOMPLETE ? 'home-my-plans-unavailable' : undefined}>
                       {mode === 'mine'
-                        ? 'This parcel has no project plans linked. A project\'s own designs appear here once its parent and phase parcels are mapped to it.'
+                        ? (projectMissing === MY_PLANS_UNAVAILABLE_INCOMPLETE
+                          ? MY_PLANS_UNAVAILABLE_INCOMPLETE
+                          : projectName
+                            ? `${projectName} is linked, but none of its ${projectDesignIds.length || 'project'} designs are in this session's catalogue.`
+                            : 'This parcel has no project plans linked. A project\'s own designs appear here once its parent and phase parcels are mapped to it.')
                         : 'The authored catalogue is empty.'}
                     </p>
+                    {mode === 'mine' && projectMissing && projectMissing !== MY_PLANS_UNAVAILABLE_INCOMPLETE && (
+                      <p className="home-fit-hint" data-testid="home-project-missing">Still missing: {projectMissing}</p>
+                    )}
                     {mode === 'mine' && (
                       <p>
                         <button type="button" className="home-primary" onClick={() => { setMode('catalog'); setChoiceId(null); onCancelPreview?.(); }}>Browse the authored catalog</button>{' '}

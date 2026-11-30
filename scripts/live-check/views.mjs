@@ -95,7 +95,10 @@ for (const p of PARCELS) {
     // what the street camera actually shows of its building, measured on the drawn picture (audit eb378b1)
     { const st = await shotOf(); row.streetSeen = st?.seen ? { subject: st.seen.subject, visible: st.seen.visible, framed: st.seen.framed, hiddenBy: st.seen.hiddenBy, tried: st.seen.tried, quality: st.seen.quality } : null; row.streetBasis = st?.basis ?? null; }
     row.cameraChecks = await page.evaluate(() => (window.__ppTimeline ?? []).filter(m => m.name === 'camera-check').map(m => m.detail)).catch(() => null);
+    // the 4K entry is in Export (owner, 11-30): open the menu, read it, close it
+    await page.locator('[data-testid="export-menu"]').click().catch(() => null);
     row.fourK = await page.locator('[data-testid="render-4k"]').innerText().catch(() => null);
+    await page.keyboard.press('Escape').catch(() => null);
     await page.screenshot({ path: path.join(out, `${p.id}-street.png`) });
     // Fit site is the rescue (navigation audit 11-27): from the street it rises to the whole parcel, and says so
     await page.locator('[data-testid="camera-fit"]').first().click({ timeout: 15000 }).catch(() => page.locator('[data-testid="camera-fit"]').first().click({ force: true }));

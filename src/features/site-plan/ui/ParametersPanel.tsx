@@ -47,6 +47,18 @@ type ParametersPanelProps = {
   product?: 'apartments' | 'townhomes';
   /** Present only when the compiled context supports a product choice */
   onProductChange?: (product: 'apartments' | 'townhomes') => void;
+  /**
+   * Garage product on the MF server path (Podium / Texas Wrap / recommended).
+   * When `overrideAllowed` is false the buttons show the blocked reason —
+   * they must not look like a working control (535 Main P0).
+   */
+  garageProduct?: {
+    drawn: 'podium' | 'wrap' | 'surface' | 'unknown' | null;
+    recommended: 'podium' | 'wrap' | 'surface' | 'unknown' | null;
+    overrideAllowed: boolean;
+    blockedReason: string | null;
+  } | null;
+  onGarageProductChange?: (product: 'recommended' | 'podium' | 'wrap') => void;
   /** Zero-overlap gate rejections (collapsed disclosure in the solve table) */
   rejectedSolves?: { count: number; reasons: string[] } | null;
 
@@ -113,6 +125,8 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
   resolvedTypology,
   product = 'apartments',
   onProductChange,
+  garageProduct = null,
+  onGarageProductChange,
   rejectedSolves = null,
 }) => {
   const [saveName, setSaveName] = useState('');
@@ -223,10 +237,19 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
             }
           />
 
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Typology</label>
+          <div data-testid="legacy-typology">
+            <label className="block text-xs font-medium text-gray-600 mb-1">
+              Typology <span className="font-normal text-gray-400">(legacy · local engine only)</span>
+            </label>
             <select
               value={config.designParameters.buildingTypology}
+              disabled={staticPlan || resolvedTypology === 'multifamily'}
+              aria-disabled={staticPlan || resolvedTypology === 'multifamily'}
+              title={
+                staticPlan || resolvedTypology === 'multifamily'
+                  ? 'Legacy typology is not a supported control for server multifamily plans. Use Garage product below when available.'
+                  : undefined
+              }
               onChange={(e) =>
                 onConfigChange({
                   designParameters: {
@@ -235,7 +258,7 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
                   }
                 })
               }
-              className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed"
             >
               <option value="bar">Bar Building</option>
               <option value="L-shape">L-Shaped</option>
@@ -244,7 +267,60 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
               <option value="courtyard-wrap">Courtyard Wrap</option>
               <option value="custom">Custom</option>
             </select>
+            {(staticPlan || resolvedTypology === 'multifamily') && (
+              <p data-testid="legacy-typology-note" className="mt-1 text-[10px] leading-snug text-amber-800">
+                Not supported on the server plan — changing this does not redraw the garage or bars.
+              </p>
+            )}
           </div>
+
+          {garageProduct && (
+            <div data-testid="garage-product">
+              <label className="block text-xs font-medium text-gray-600 mb-1">Garage product</label>
+              <div className="grid grid-cols-3 gap-1" role="group" aria-label="Garage product">
+                {([
+                  ['recommended', 'Recommended'],
+                  ['podium', 'Podium'],
+                  ['wrap', 'Texas Wrap'],
+                ] as const).map(([key, label]) => {
+                  const drawn = garageProduct.drawn;
+                  const recommended = garageProduct.recommended;
+                  const active = key === 'recommended'
+                    ? drawn != null && recommended != null && drawn === recommended
+                    : drawn === key;
+                  const enabled = garageProduct.overrideAllowed && !!onGarageProductChange;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      data-testid={`garage-product-${key}`}
+                      disabled={!enabled}
+                      title={enabled ? label : (garageProduct.blockedReason ?? 'Garage product override unavailable')}
+                      onClick={() => enabled && onGarageProductChange?.(key)}
+                      className={`px-1 py-1.5 text-[11px] rounded border tabular-nums ${
+                        active
+                          ? 'bg-sky-600 border-sky-600 text-white font-semibold'
+                          : enabled
+                            ? 'bg-white border-gray-300 text-gray-700 hover:border-gray-400'
+                            : 'bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p data-testid="garage-product-drawn" className="mt-1 text-[10px] leading-snug text-gray-600">
+                Drawn: {garageProduct.drawn ?? 'unknown'}
+                {garageProduct.recommended ? ` · pattern recommends ${garageProduct.recommended}` : ''}
+              </p>
+              {garageProduct.blockedReason && (
+                <p data-testid="garage-product-blocked" className="mt-0.5 text-[10px] leading-snug text-amber-800">
+                  {garageProduct.blockedReason}
+                </p>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Buildings</label>

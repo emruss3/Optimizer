@@ -19,12 +19,15 @@ try { store = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8')); } catch { store =
 console.log(`mock store: ${STORE_PATH} (${Object.keys(store).length} keys)`);
 
 const seqAt = new Map();
+const ALIAS = { fn_generate_mf_site_plan_v2_app: 'fn_generate_mf_site_plan_v2' };
 
 const keyFor = (path, body) => {
   // RPC calls key on fn name + the discriminating args; table reads key on path.
   const m = path.match(/\/rest\/v1\/rpc\/(\w+)/);
   if (!m) return `GET ${path.split('?')[0]}`;
-  const fn = m[1];
+  // fn_generate_mf_site_plan_v2_app (release feedback-steer-mf-1) answers exactly as fn_generate_mf_site_plan_v2 while no
+  // notes are stored, which is what the recorded answers are: it reads them.
+  const fn = ALIAS[m[1]] ?? m[1];
   let args = {};
   try { args = JSON.parse(body || '{}'); } catch { /* noop */ }
   const fid = args.p_ogc_fid ?? args.ogc_fid ?? '';
@@ -47,6 +50,14 @@ http.createServer((req, res) => {
     // supabase-js auth endpoints: no session, cleanly.
     if (req.url.startsWith('/auth/')) {
       res.writeHead(200, { 'content-type': 'application/json' });
+      // MOCK_SESSION=1: a guest session for the signed-in-only calls (financials, feedback). The token is a
+      // placeholder; the recorded answers were taken live through the signed-in wrapper.
+      if (process.env.MOCK_SESSION && req.method === 'POST' && req.url.startsWith('/auth/v1/signup')) {
+        const now = Math.floor(Date.now() / 1000);
+        const user = { id: '00000000-0000-0000-0000-000000000001', aud: 'authenticated', role: 'authenticated', is_anonymous: true, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
+        res.end(JSON.stringify({ access_token: 'mock-guest', refresh_token: 'mock-guest', token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, user }));
+        return;
+      }
       res.end(JSON.stringify({ session: null, user: null }));
       return;
     }

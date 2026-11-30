@@ -16,14 +16,13 @@ import { isProvisionalPad } from '../housing/starterHomes';
 import { aerialShot, aimedSubject, approachShots, prominentSubject, shotUnavailableReason, sightReport, streetShots, AERIAL_FOV, DEFAULT_RENDER_SUN, FT, type Shot as Place } from './shots';
 import { FrameLog, pixelDiff, pixelMeans } from './renderDiagnostics';
 import { customFrom } from './cameraLabel';
-import { choosePlace, CLOSE_BARS, measureSeen, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
+import { choosePlace, CLOSE_BARS, measureSeen, PARTIAL_FRAME_BARS, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
 import { renderQuality } from './quality';
 import { ArchStylePicker } from '../ui/ArchStylePicker';
 import { Render4kPanel } from './Render4kPanel';
 import type { RenderCameraId } from './exportJob';
 import { mark, markOnce } from '../../../lib/timeline';
-
-const RENDER_SERVICE = Boolean((import.meta.env.VITE_RENDER_SERVICE_URL as string | undefined)?.trim());
+import { RENDER_ACTION_EVENT, type RenderAction } from './renderActions';
 
 export interface RenderReferenceView {
   label: string;
@@ -84,6 +83,14 @@ interface Rig {
  * and ids are the drawing scene's; the facades, the planting and the cars are
  * illustration, and the view says so.
  */
+/** Every other home's approach anchors, the homes nearest the one asked for first (so the view stays close by). */
+function placePool<T extends { building: string; threshold: number[] }>(anchors: T[], house: string): T[] {
+  const mine = anchors.filter(a => a.building === house)[0]?.threshold;
+  const rest = anchors.filter(a => a.building !== house);
+  if (!mine) return rest;
+  return rest.sort((a, b) => Math.hypot((a.threshold[0] ?? 0) - (mine[0] ?? 0), (a.threshold[1] ?? 0) - (mine[1] ?? 0)) - Math.hypot((b.threshold[0] ?? 0) - (mine[0] ?? 0), (b.threshold[1] ?? 0) - (mine[1] ?? 0)));
+}
+
 export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, scene, selectedId, onSelect, topo, grossSf, savedPlanId, accessBreak, focusHomeId, focusHomeToken, homeCompare, referenceStudy, onFail }) => {
   // Two ways to see the plan. Review, the default, is for reading it: the proposal stands out, the
   // parcel, the envelope and the access are marked. Rendering is for showing it, and Present uses it.
@@ -120,8 +127,11 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     [elements, parcelRing, envelopeRing, accessBreak, neighbors, edgeClassifications, scene, archStyle, topo, referenceStudy],
   );
 
-  const [alleyPavers, setAlleyPavers] = useState(false);
   const hasMappedAlley = data.polygons.some(p => p.mappedAlley);
+  // a plan that records its alley as pavers opens with them; elsewhere they are a try-on finish
+  const recordedPavers = data.polygons.some(p => p.mappedAlley && p.alleyPavers);
+  const [alleyPavers, setAlleyPavers] = useState(recordedPavers);
+  useEffect(() => { setAlleyPavers(recordedPavers); }, [recordedPavers]);
   const usePavers = alleyPavers && hasMappedAlley;
 
   const host = useRef<HTMLDivElement>(null);
@@ -132,7 +142,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   // first frame actually drawn (navigation audit 11-27: an empty canvas read as ready on 211 N 7th)
   const [painted, setPainted] = useState(false);
   // true when the model stands on surveyed ground that was graded for the picture: the view says so
-  const [graded, setGraded] = useState(false);
+  const [graded, setGraded] = useState<false | 'site' | 'streets'>(false);
   const [ground, setGround] = useState<Record<string, unknown>>({ kind: 'flat' });
   // counts the models built: a new one needs its sun and its selection set again
   const [built, setBuilt] = useState(0);
@@ -271,7 +281,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         r.camera.updateMatrixWorld(true);
         const seen = measureSeen(r.stage.renderer, r.model.root, r.camera, { id: subject.id!, outline: subject.points, base: subject.base ?? 0 });
         tried.push({ shot: place, seen });
-        if (seen && seenOk(seen, bars.good)) break;
+        if (seen && seenOk(seen, (place.framedShare != null && !close ? PARTIAL_FRAME_BARS : bars).good)) break;
         // a device that draws slowly checks fewer places rather than freezing the page
         if (performance.now() - t0 > 2500) break;
       }
@@ -286,7 +296,13 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       lift.current = keep.lift;
       if (cv) lens(r.camera, cv.clientWidth, cv.clientHeight);
     }
-    const chosen = choosePlace(tried, bars);
+    // a place that holds the whole building first; then one that holds part of a building too long for one picture
+    // (audit 99ebcc9), judged by its own bar; then the best partly hidden place of either kind
+    const wholeTried = tried.filter(t => t.shot.framedShare == null), partTried = tried.filter(t => t.shot.framedShare != null);
+    const whole = choosePlace(wholeTried, bars), part = close ? null : choosePlace(partTried, PARTIAL_FRAME_BARS);
+    const chosen = whole.quality === 'good' ? whole : part?.quality === 'good' ? part
+      : whole.quality === 'partial' ? whole : part?.quality === 'partial' ? part
+      : { pick: null, quality: 'none' as const, best: whole.best ?? part?.best ?? null };
     mark('camera-check', {
       tried: tried.map(t => ({ subject: t.shot.subject ?? null, ...(t.seen ? { visible: +t.seen.visible.toFixed(3), framed: +t.seen.framed.toFixed(3), coverage: +t.seen.coverage.toFixed(4), hiddenBy: t.seen.hiddenBy } : { seen: null }) })),
       quality: chosen.quality, ms: Math.round(performance.now() - t0), programs: r.stage.renderer.info.programs?.length ?? null,
@@ -308,9 +324,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const name = buildingLabel(arrival.subject);
     const seenLine = checked?.seen ? `; ${seenWords(checked.seen, name)} (${checked.tried} place${checked.tried === 1 ? '' : 's'} checked)`
       : checked?.unchecked ? '; not checked against the drawn picture' : `; checking what the picture shows of ${name}`;
+    const onDrive = shot === 'street' && r.model.ground.roadKind === 'drive' ? 'No public street is mapped beside the buildings: from the site\'s own drive. ' : '';
     lastShot.current = {
       shot, ...arrival,
-      basis: `${padOnly.current ? 'Site context at eye level: the houses here are provisional pads (engine footprints), not home designs. ' : ''}${arrival.subject ? arrival.basis.replace(arrival.subject, name) : arrival.basis}${seenLine}`,
+      basis: `${onDrive}${padOnly.current ? 'Site context at eye level: the houses here are provisional pads (engine footprints), not home designs. ' : ''}${arrival.subject ? arrival.basis.replace(arrival.subject, name) : arrival.basis}${seenLine}`,
       ...(checked?.seen ? { seen: { ...checked.seen, tried: checked.tried, quality: checked.quality } } : {}),
     };
   };
@@ -392,10 +409,20 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       const { subjects, obstacles, roads, trees, approaches, foreground, garagePavementAt } = r.model.ground;
       const chosen = selectedRef.current;
       const house = chosen && subjects.some(s => s.id === chosen) ? chosen : previewHouse.current;
-      const entranceWalks = house ? approaches.filter(a => a.building === house) : approaches;
-      const candidates = shot === 'approach' ? approachShots(entranceWalks, subjects, obstacles, trees, r.model.groundAt, foreground, picture)
-        : shot === 'garage' ? approachShots(entranceWalks, subjects, obstacles, trees, r.model.groundAt, foreground, picture, 'apron', garagePavementAt)
+      let entranceWalks = house ? approaches.filter(a => a.building === house) : approaches;
+      const placesFor = (walks: typeof approaches) => shot === 'approach' ? approachShots(walks, subjects, obstacles, trees, r.model.groundAt, foreground, picture)
+        : shot === 'garage' ? approachShots(walks, subjects, obstacles, trees, r.model.groundAt, foreground, picture, 'apron', garagePavementAt)
         : shot === 'street' ? streetShots(subjects, obstacles, roads, picture, trees, r.model.groundAt, foreground, house) : [];
+      let candidates = placesFor(entranceWalks);
+      // The Lanes on its master parcel (audit 99ebcc9): the house in view had its entry hidden from every point on its
+      // walk, and the view fell back to the aerial although twelve other homes had a clear entry. The view now shows
+      // another home's entry and says whose it is.
+      let widenedFrom: string | null = null;
+      if (!candidates.length && house && (shot === 'approach' || shot === 'garage')) {
+        const others = placePool(approaches, house);
+        const found = placesFor(others);
+        if (found.length) { candidates = found; entranceWalks = others; widenedFrom = house; }
+      }
       // The camera goes to the best place found on the plan at once; then each place is checked against
       // the picture it actually draws (audit eb378b1): how much of the building is in frame and in view,
       // and what hides the rest. That check runs after this frame, so the page answers the click first.
@@ -419,9 +446,14 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           const checked = checkPlaces(rr, candidates, canvas.current, close);
           if (checked.shot) {
             placeArrival(rr, shot, checked.shot, checked);
-            setShotNote(checked.quality === 'partial' && checked.seen
+            const widened = widenedFrom && checked.shot.subject !== widenedFrom
+              ? `${asked}: ${buildingLabel(widenedFrom)}'s ${shot === 'garage' ? 'garage' : 'entry'} is hidden from every point on its ${shot === 'garage' ? 'drive' : 'walk'} (neighbouring buildings, trees or ground); this is ${buildingLabel(checked.shot.subject)}'s.`
+              : null;
+            setShotNote(widened ?? (checked.shot.framedShare != null && checked.shot.framedShare < 0.98 && checked.seen
+              ? `${asked}: ${buildingLabel(checked.shot.subject)} is longer than one eye-level picture from the street holds; this place shows about ${Math.round(checked.seen.framed * 100)}% of it${checked.quality === 'partial' ? `, ${Math.round(checked.seen.visible * 100)}% of that unobstructed` : ''}. The aerial shows it whole.`
+              : checked.quality === 'partial' && checked.seen
               ? `${asked}: the best eye-level place found still has ${buildingLabel(checked.shot.subject)} partly hidden (${Math.round(checked.seen.visible * 100)}% visible).`
-              : null);
+              : null));
           } else {
             placeAerial(rr, 'iso');
             rr.controls.minDistance = 8;
@@ -587,6 +619,11 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         info: () => ({ ...stage.diagnostics(), frames: { moving: movingLog.stats(), settled: settledLog.stats() } }),
         resetFrames: () => { movingLog.clear(); settledLog.clear(); },
         setMovingPath: (p: 'direct' | 'composer') => stage.setMovingPath(p),
+        // the camera searches' inputs, in metres east and north of the site origin (a reproducible fixture for a shot)
+        cameraInputs: () => {
+          const g = rig.current?.model.ground;
+          return g ? { subjects: g.subjects, obstacles: g.obstacles, roads: g.roads, trees: g.trees, foreground: g.foreground, approaches: g.approaches } : null;
+        },
         compare: (width?: number) => {
           // the same pose: a moving frame, then each settled frame until the contact shadows are fully in
           // (width: read back at that many pixels across, e.g. the drawing buffer's, for a 100% crop)
@@ -649,7 +686,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     cv.addEventListener('pointerdown', onDown);
     cv.addEventListener('pointerup', onUp);
     rig.current = { lit: false, review: look === 'review' && !present, stage, model, camera, controls, request, highlight: null };
-    setGraded(!!model.grade?.grading);
+    setGraded(model.grade?.grading ? (model.grade.grading.streets?.length ? 'streets' : 'site') : false);
     // what ground this model stands on, for a reader of the page and for the regression runner
     setGround(model.grade ? { kind: model.grade.grading ? 'graded' : 'survey', ...(model.grade.grading ?? {}), pads: model.grade.padList.length } : { kind: 'flat' });
     const modelRevision = revision.current;
@@ -836,6 +873,20 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const btn = 'px-1.5 py-0.5 rounded hover:bg-gray-100 text-gray-700 disabled:opacity-40 disabled:cursor-not-allowed';
   // light, style and photoreal are for showing the plan, not for reading it
   const showy = look === 'rendering' || present;
+  // Export asks for the 3D outputs (owner, 11-30: they were duplicated on this toolbar)
+  useEffect(() => {
+    const act = (e: Event) => {
+      const what = (e as CustomEvent<RenderAction>).detail;
+      if (referenceStudy || !ready || scene.buildings.length === 0) return;
+      if (what === 'impression' && photo.status !== 'working') void makePhotoreal();
+      if (what === '4k') {
+        const shot = lastShot.current?.shot;
+        setRenderCamera(shot === 'street' ? 'street' : shot === 'approach' ? 'approach' : shot === 'garage' ? 'garage' : 'drone');
+      }
+    };
+    window.addEventListener(RENDER_ACTION_EVENT, act);
+    return () => window.removeEventListener(RENDER_ACTION_EVENT, act);
+  }, [referenceStudy, ready, scene.buildings.length, photo.status, makePhotoreal]);
   const hazards = new Set(data.polygons.map(p => p.hazard));
 
   return (
@@ -857,18 +908,18 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         <span className="tabular-nums w-20">{String(Math.floor(sunHour)).padStart(2, '0')}:{sunHour % 1 ? '30' : '00'} · {Math.round(sun.altitudeDeg)}°</span>
         <span className="w-px h-4 bg-gray-200" aria-hidden="true" />
         <ArchStylePicker />
+        {hasMappedAlley && (
+          <label className="inline-flex items-center gap-1.5" title={recordedPavers ? 'The plan records pavers on its alley.' : 'Try herringbone pavers on mapped alleys. This illustrative finish does not change the plan.'}>
+            <input type="checkbox" checked={alleyPavers} onChange={e => setAlleyPavers(e.target.checked)} data-testid="render-alley-pavers" />
+            Alley pavers
+          </label>
+        )}
       </div>
       )}
       {!!referenceStudy?.views.length && (
         <div className="absolute top-11 left-2 flex flex-wrap gap-1 rounded-md bg-white/90 p-1 text-xs shadow-sm" aria-label="Reference camera presets">
           {referenceStudy.views.map(view => <button key={view.label} className="rounded border px-2 py-1 disabled:opacity-50" type="button" disabled={!painted} onClick={() => frameStudy(view)}>{view.label}</button>)}
         </div>
-      )}
-      {showy && hasMappedAlley && (
-        <label className="absolute top-11 left-2 inline-flex items-center gap-1.5 rounded-md bg-white/90 px-2 py-1 text-[11px] text-gray-700 shadow-sm" title="Try herringbone pavers on mapped alleys. This illustrative finish does not change the plan.">
-          <input type="checkbox" checked={alleyPavers} onChange={e => setAlleyPavers(e.target.checked)} data-testid="render-alley-pavers" />
-          Alley pavers
-        </label>
       )}
       <div className="absolute top-2 right-2 flex items-center gap-1 bg-white/90 rounded-lg px-1.5 py-1 text-[11px] shadow-sm">
         <button type="button" aria-pressed={planLines} onClick={() => setPlanLines(!planLines)} data-testid="plan-lines"
@@ -884,26 +935,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         {showy && data.slabs.some(s => s.approach?.kind === 'apron') && <button className={btn} onClick={() => frame('garage')} data-testid="camera-garage" title="Eye level on the drive, at the garage">Garage</button>}
         <button className={btn} onClick={() => frame('fit')} data-testid="camera-fit" title="The whole parcel and what is built on it, from above, facing the way you face now">Fit site</button>
         <button className={btn} onClick={focusSelected} disabled={!selectedId} data-testid="camera-focus" title={selectedId ? 'Frame the selected building and orbit around it' : 'Select a building to focus on it'}>Focus</button>
-        <button className={btn} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶ View</button>
+        <button className={btn} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶</button>
         <button className={btn} onClick={() => turn(-45)} data-testid="camera-turn-left" aria-label="Turn left 45 degrees" title="Turn left 45°">⟲</button>
         <button className={btn} onClick={() => turn(45)} data-testid="camera-turn-right" aria-label="Turn right 45 degrees" title="Turn right 45°">⟳</button>
-        {showy && !referenceStudy && <button
-          className="px-1.5 py-0.5 rounded bg-gray-900 text-white hover:bg-gray-700 disabled:opacity-50"
-          onClick={makePhotoreal}
-          disabled={photo.status === 'working'}
-          data-testid="render-photoreal"
-          title="Repaint this view as a photograph. Sends this picture, and only this picture, to an image model."
-        >
-          {photo.status === 'working' ? 'Painting…' : 'AI impression'}
-        </button>}
-        {showy && !referenceStudy && ready && scene.buildings.length > 0 && (
-          <button type="button" className={btn} data-testid="render-4k" aria-expanded={renderCamera !== null}
-            onClick={() => setRenderCamera(previous => previous ? null : lastShot.current?.shot === 'street' ? 'street' : lastShot.current?.shot === 'approach' ? 'approach' : 'drone')}
-            // without a render service there is no finished image to give: the label says what you get (PR 221 audit)
-            title={RENDER_SERVICE ? 'Render a 3840 × 2160 image of this revision' : 'Export this revision\'s scene and cameras for an offline 4K render in Blender — no finished image is produced here'}>
-            {RENDER_SERVICE ? 'Render 4K' : '4K scene pack'}
-          </button>
-        )}
         <button className={btn} onClick={() => setPresent(p => !p)} data-testid="render-present" aria-pressed={present} title={present ? 'Back to the workspace (Esc)' : 'Fill the window with the rendering'}>{present ? 'Exit' : 'Present'}</button>
       </div>
       {scene.buildings.length === 0 && (
@@ -950,7 +984,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       <div className="absolute bottom-2 left-2 text-[11px] text-gray-600 bg-white/85 rounded px-2 py-1 pointer-events-none">
-        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''} · facades, planting and cars are illustrative{graded ? ' · ground graded to 4% or less: assumed, not a grading plan' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
+        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{graded === 'streets' ? ' · streets profiled to code (10% max, AASHTO vertical curves), pads set from the street: assumed, not a construction drawing' : graded ? ' · ground graded to 4% or less: assumed, not a grading plan' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
       </div>
       {planLines && !present && (
         <div className="absolute bottom-9 left-2 flex items-center gap-3 text-[11px] text-gray-700 bg-white/90 rounded px-2 py-1 pointer-events-none" data-testid="review-legend">

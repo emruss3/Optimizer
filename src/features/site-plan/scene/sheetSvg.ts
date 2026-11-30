@@ -419,7 +419,10 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
     const c = centre(f.polygons);
     if (!c) continue;
     const [x, y] = P(c);
-    const s = f.styleRole === 'garage' ? `Garage · ${f.stalls} stalls` : `${f.stalls} stalls`;
+    const schematic = /schematic/i.test(f.name ?? '') || /schematic/i.test(f.label ?? '');
+    const s = f.styleRole === 'garage'
+      ? `${schematic ? 'Schematic garage' : 'Garage'} · ${f.stalls} stalls`
+      : `${f.stalls} stalls`;
     cands.push({ id: `park:${f.id}`, priority: LABEL_PRIORITY.parkingCount, x, y, w: s.length * 3.4 + 8, h: 11 });
     text.set(`park:${f.id}`, { lines: [s], kind: 'parking', size: 6.5 });
   }
@@ -995,6 +998,16 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
         out.push(`<g data-role="section-garage" data-feature-id="${esc(g.id)}"><rect x="${x(ga)}" y="${y(seat + deckFt)}" width="${r2((gz - ga) * k)}" height="${r2(deckFt * k)}" fill="#e2e2df" stroke="${INK}" stroke-width="0.8"/>`
           + Array.from({ length: Math.max(0, deckLevels - 1) }, (_, i) => { const lv = over[0]!.height.levelsFt[i] ?? 0; return `<line x1="${x(ga)}" y1="${y(seat + lv)}" x2="${x(gz)}" y2="${y(seat + lv)}" stroke="${INK}" stroke-width="0.5"/>`; }).join('')
           + `<line x1="${x(ga)}" y1="${y(seat + deckFt)}" x2="${x(gz)}" y2="${y(seat + deckFt)}" stroke="#146b5e" stroke-width="1.6"/></g>`);
+        // Car ramp in section: a ~12% run from grade to the deck so vertical circulation
+        // reads on A-03 (audit 2026-11-23: engine gave entries, never a ramp).
+        const runFt = Math.min(gz - ga, Math.max(40, deckFt / 0.12));
+        if (runFt * k > 28 && deckFt > 4) {
+          const r0 = ga + Math.min(8, (gz - ga) * 0.04);
+          const r1 = r0 + runFt;
+          out.push(`<g data-role="section-ramp" data-feature-id="${esc(g.id)}"><polyline points="${x(r0)},${y(seat)} ${x(r1)},${y(seat + deckFt)}" fill="none" stroke="#5a4f8f" stroke-width="1.4"/>`
+            + `<polyline points="${x(r0)},${y(seat)} ${x(r0 + 4)},${y(seat)} ${x(r0)},${y(seat + 3)}" fill="#5a4f8f" stroke="none"/>`
+            + `<text x="${x((r0 + r1) / 2)}" y="${r2(y(seat + deckFt * 0.35) - 3)}" font-size="5.8" font-weight="600" text-anchor="middle" fill="#5a4f8f">${esc('Ramp · ~12%')}</text></g>`);
+        }
         // the stretch of deck no building stands on is the court: it is named there, with its height
         const covered = cuts.map(c => [c.hits[0] as number, c.hits[c.hits.length - 1] as number] as const).sort((p, q) => p[0] - q[0]);
         let open: [number, number] = [ga, gz], widest = 0, cursor = ga;

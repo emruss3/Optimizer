@@ -47,6 +47,8 @@ export interface MassingPolygon {
   source?: ConstraintSource;
   privateDrive?: boolean;
   mappedAlley?: boolean;
+  /** A mapped alley recorded as paved with pavers (a plan's own surface note, e.g. The Lanes A1.01 legend). */
+  alleyPavers?: boolean;
   /** Polygon rings in local metres, centred on the plan's bbox centre */
   polygon: number[][][];
   /** Extrusion height in metres */
@@ -137,6 +139,9 @@ export function buildMassingData(
   curbs: Array<{ id?: string; path: number[][]; guideOnly?: boolean }>;
   /** The block's streets, centre lines in local metres. */
   roads: Array<{ id?: string; path: number[][] }>;
+  /** The plan's own streets, centre lines in local metres (from the engine's street lines): what the grading profiles
+   *  each street along (render3d/streetDesign). */
+  streetLines?: Array<{ id: string; path: number[][]; privateLane?: boolean }>;
   /** Stall stripes, where a bay's reported count divides into whole stalls. */
   stripes: Array<{ path: number[][] }>;
   /** Parked cars in some of those stalls. Illustration. */
@@ -224,7 +229,7 @@ export function buildMassingData(
       ...(isProvisionalPad(el) || (el.type === 'building' && buildingUse(el) === 'amenity' && propertiesOutdoor(el)) ? { siteSurface: true } : {}),
       ...(el.type === 'building' && buildingUse(el) === 'house' ? { detached: true } : {}),
       kind: el.type === 'circulation' && el.name === 'Walk' ? 'walk' : el.properties?.kind === 'pond' ? 'pond' : pavementKind(el) ?? el.type,
-      ...(isMappedAlley(el) ? { mappedAlley: true } : {}),
+      ...(isMappedAlley(el) ? { mappedAlley: true, ...(/paver/i.test(String((el.properties as { surface?: unknown }).surface ?? '')) ? { alleyPavers: true } : {}) } : {}),
       ...(hazard === 'wetland' || hazard === 'floodplain' || hazard === 'floodway' || hazard === 'slope' ? { hazard } : {}),
       ...(isConstraintSource(el.properties?.constraintSource) ? { source: el.properties.constraintSource } : {}),
       ...(el.properties?.privateDrive === true || /private drive/i.test(el.name ?? '') ? { privateDrive: true } : {}),
@@ -343,11 +348,22 @@ export function buildMassingData(
       const levels = Math.max(1, Math.round(Number(el.properties?.levels) || 1));
       const deckM = (buildingHeight('apartments', levels).aboveGradeFt) * METERS_PER_FOOT;
       const entries = (Array.isArray(el.properties?.garageEntries) ? el.properties.garageEntries as number[][] : []).map(p => m(p));
+      // Shared ParkingFacility ramps (both landings) when the adapter attached them —
+      // schematic plates never carry facilityRamps (P0→G3).
+      const facilityRamps = Array.isArray(el.properties?.facilityRamps)
+        ? (el.properties!.facilityRamps as Array<{
+            id: string; gradePct: number | null;
+            lower: { x: number; y: number; zFt?: number | null } | null;
+            upper: { x: number; y: number; zFt?: number | null } | null;
+          }>).filter(r => r.lower && r.upper)
+        : [];
+      const schematic = el.properties?.schematic === true || el.properties?.synthesized === true
+        || el.properties?.parkingFacilitySchematic === true;
       // the buildings of this structure: the bars the engine says stand over it, and any that touch it
       const bars = buildings.filter(b => b.properties?.overGarage === true || b.properties?.wrapBar != null).map(b => b.id);
       // what stands on the deck: a building wholly inside the garage's footprint that is not one of its bars
       const onDeck = buildings.filter(b => !bars.includes(b.id) && inside(middleOf((b.geometry.coordinates[0] ?? []).map(m)), ring)).map(b => b.id);
-      return { id: el.id, label: el.name ?? 'Garage', ring, levels, deckM, entries, bars, onDeck };
+      return { id: el.id, label: el.name ?? 'Garage', ring, levels, deckM, entries, bars, onDeck, facilityRamps, schematic };
     })
     .filter(g => g.ring.length >= 4);
   const garageOf = (el: Element) => garages.find(g => g.bars.includes(el.id)) ?? null;
@@ -415,8 +431,37 @@ export function buildMassingData(
         if (ring.length < 4 || !inside(middleOf(ring), g.ring)) continue;
         slabs.push({ id: g.id, building: true, polygon: [ring.map(q => [q[0] ?? 0, q[1] ?? 0, g.deckM])], elevation: 0.12, color: [118, 142, 92, 255], surface: 'grass', part: 'detail', label: el.name ?? 'Court' });
       }
-      // each entry: a dark portal in a concrete frame, standing where the engine puts the way in
-      for (const e of g.entries) {
+      // Prefer ParkingFacility ramps (both landings) when the adapter attached them.
+      for (const fr of g.facilityRamps) {
+        const lo = fr.lower!, up = fr.upper!;
+        const lx = lo.x, ly = lo.y, ux = up.x, uy = up.y;
+        const dx = ux - lx, dy = uy - ly, len = Math.hypot(dx, dy) || 1;
+        const ix = dx / len, iy = dy / len, tx = -iy, ty = ix;
+        const rise = Math.max(0.5, ((up.zFt ?? 0) - (lo.zFt ?? 0)) * METERS_PER_FOOT || g.deckM);
+        const rampHalf = 2.0;
+        const steps = Math.max(5, Math.min(24, Math.ceil(rise / 0.4)));
+        const part = (ring: number[][], z0: number, elev: number, color: number[], surface: 'concrete', label: string) => {
+          slabs.push({
+            id: g.id, building: true,
+            polygon: [ring.map(q => [q[0] ?? 0, q[1] ?? 0, z0])],
+            elevation: elev, color: color as [number, number, number, number], surface, part: 'detail', label,
+          });
+        };
+        for (let i = 0; i < steps; i++) {
+          const a0 = (i / steps) * len, a1 = ((i + 1) / steps) * len;
+          const z0 = (i / steps) * rise, z1 = ((i + 1) / steps) * rise;
+          part([
+            [lx + ix * a0 + tx * -rampHalf, ly + iy * a0 + ty * -rampHalf],
+            [lx + ix * a0 + tx * rampHalf, ly + iy * a0 + ty * rampHalf],
+            [lx + ix * a1 + tx * rampHalf, ly + iy * a1 + ty * rampHalf],
+            [lx + ix * a1 + tx * -rampHalf, ly + iy * a1 + ty * -rampHalf],
+          ], z0, Math.max(0.12, z1 - z0 + 0.05), [92, 90, 86, 255], 'concrete', `Garage ramp · ${fr.gradePct ?? 12}%`);
+        }
+      }
+      // each entry: a dark portal in a concrete frame, standing where the engine puts the way in,
+      // then a car ramp into the plate so vertical circulation between levels is visible and sized
+      // (skipped when facility already supplied ramps with landings).
+      for (const e of g.facilityRamps.length ? [] : g.entries) {
         let best: { a: number[]; b: number[]; d: number } | null = null;
         for (let i = 1; i < g.ring.length; i++) {
           const a = g.ring[i - 1]!, b = g.ring[i]!;
@@ -427,17 +472,98 @@ export function buildMassingData(
         }
         if (!best) continue;
         const [px, py] = best.a as [number, number], [tx, ty] = best.b as [number, number];
-        // outward is the side of the wall the entry point lies on
+        // outward is the side of the wall the entry point lies on; inward runs into the garage
         const side = ((e[0] ?? 0) - px) * -ty + ((e[1] ?? 0) - py) * tx >= 0 ? 1 : -1;
         const nx = -ty * side, ny = tx * side;
-        const half = 3.6, high = Math.min(3.2, g.deckM - 0.6);
+        const ix = -nx, iy = -ny;
+        const half = 3.6, high = Math.min(3.2, Math.max(2.4, g.deckM - 0.6));
         const quad = (s0: number, s1: number, d0: number, d1: number) => [[px + tx * s0 + nx * d0, py + ty * s0 + ny * d0], [px + tx * s1 + nx * d0, py + ty * s1 + ny * d0], [px + tx * s1 + nx * d1, py + ty * s1 + ny * d1], [px + tx * s0 + nx * d1, py + ty * s0 + ny * d1]];
-        const part = (ring: number[][], z: number, h: number, color: [number, number, number, number], surface: NonNullable<RenderSlab['surface']>) =>
-          slabs.push({ id: g.id, building: true, polygon: [ring.map(q => [q[0] ?? 0, q[1] ?? 0, z])], elevation: h, color, surface, part: 'detail', label: 'Garage entry' });
-        part(quad(-half, half, -0.05, 0.12), 0, high, [30, 32, 36, 255], 'plain');
-        part(quad(-half - 0.45, -half, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete');
-        part(quad(half, half + 0.45, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete');
-        part(quad(-half - 0.45, half + 0.45, -0.05, 0.4), high, 0.45, [150, 148, 142, 255], 'concrete');
+        const part = (ring: number[][], z: number, h: number, color: [number, number, number, number], surface: NonNullable<RenderSlab['surface']>, label: string) =>
+          slabs.push({ id: g.id, building: true, polygon: [ring.map(q => [q[0] ?? 0, q[1] ?? 0, z])], elevation: h, color, surface, part: 'detail', label });
+        part(quad(-half, half, -0.05, 0.12), 0, high, [30, 32, 36, 255], 'plain', 'Garage entry');
+        part(quad(-half - 0.45, -half, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
+        part(quad(half, half + 0.45, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
+        part(quad(-half - 0.45, half + 0.45, -0.05, 0.4), high, 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
+        // Ramp well: ~12% grade, one-way aisle (~13 ft). Length reaches the deck (and any
+        // below-grade rise carried on the levels count) without leaving the plate.
+        const rise = Math.max(g.deckM, 2.8);
+        const wantLen = Math.max(14, rise / 0.12);
+        let rampLen = 0;
+        for (let step = 1; step <= 80; step++) {
+          const t = step * 0.5;
+          if (!inside([px + ix * t, py + iy * t], g.ring)) break;
+          rampLen = t;
+          if (t >= wantLen) break;
+        }
+        if (rampLen < 6) continue;
+        const rampHalf = 2.0;
+        const steps = Math.max(5, Math.min(24, Math.ceil(rise / 0.4)));
+        for (let i = 0; i < steps; i++) {
+          const a0 = (i / steps) * rampLen, a1 = ((i + 1) / steps) * rampLen;
+          const z0 = (i / steps) * rise * (rampLen / wantLen);
+          const z1 = ((i + 1) / steps) * rise * (rampLen / wantLen);
+          const ring = [
+            [px + ix * a0 + tx * -rampHalf, py + iy * a0 + ty * -rampHalf],
+            [px + ix * a0 + tx * rampHalf, py + iy * a0 + ty * rampHalf],
+            [px + ix * a1 + tx * rampHalf, py + iy * a1 + ty * rampHalf],
+            [px + ix * a1 + tx * -rampHalf, py + iy * a1 + ty * -rampHalf],
+          ];
+          part(ring, z0, Math.max(0.12, z1 - z0 + 0.05), [92, 90, 86, 255], 'concrete', 'Garage ramp');
+        }
+        // low walls along the ramp so the circulation bay reads in the model
+        for (const s of [-rampHalf - 0.2, rampHalf + 0.2] as const) {
+          const wall = [
+            [px + ix * 0.4 + tx * s, py + iy * 0.4 + ty * s],
+            [px + ix * rampLen + tx * s, py + iy * rampLen + ty * s],
+            [px + ix * rampLen + tx * (s + Math.sign(s) * 0.25), py + iy * rampLen + ty * (s + Math.sign(s) * 0.25)],
+            [px + ix * 0.4 + tx * (s + Math.sign(s) * 0.25), py + iy * 0.4 + ty * (s + Math.sign(s) * 0.25)],
+          ];
+          part(wall, 0, Math.min(1.1, rise * 0.35), [150, 148, 142, 255], 'concrete', 'Garage ramp');
+        }
+      }
+      // No authored entry / facility ramp: still reserve a ramp bay on the longest edge so
+      // multi-level parking is not a sealed box — but never invent one for a schematic plate
+      // that the facility marked as non-deliverable (535 Main P0).
+      if (!g.facilityRamps.length && !g.entries.length && !g.schematic && g.levels >= 1 && g.deckM > 2) {
+        let edge: { a: number[]; b: number[]; len: number } | null = null;
+        for (let i = 1; i < g.ring.length; i++) {
+          const a = g.ring[i - 1]!, b = g.ring[i]!;
+          const len = Math.hypot((b[0] ?? 0) - (a[0] ?? 0), (b[1] ?? 0) - (a[1] ?? 0));
+          if (!edge || len > edge.len) edge = { a, b, len };
+        }
+        if (edge && edge.len > 8) {
+          const mx = ((edge.a[0] ?? 0) + (edge.b[0] ?? 0)) / 2, my = ((edge.a[1] ?? 0) + (edge.b[1] ?? 0)) / 2;
+          const ex = (edge.b[0] ?? 0) - (edge.a[0] ?? 0), ey = (edge.b[1] ?? 0) - (edge.a[1] ?? 0);
+          const el = Math.hypot(ex, ey) || 1, tx = ex / el, ty = ey / el;
+          const mid = middleOf(g.ring);
+          const toMidX = (mid[0] ?? 0) - mx, toMidY = (mid[1] ?? 0) - my;
+          const inward = toMidX * -ty + toMidY * tx >= 0 ? 1 : -1;
+          const ix = -ty * inward, iy = tx * inward;
+          const rise = g.deckM, wantLen = Math.max(14, rise / 0.12);
+          let rampLen = 0;
+          for (let step = 1; step <= 80; step++) {
+            const t = step * 0.5;
+            if (!inside([mx + ix * t, my + iy * t], g.ring)) break;
+            rampLen = t;
+            if (t >= wantLen) break;
+          }
+          const rampHalf = 2.0, steps = Math.max(5, Math.min(24, Math.ceil(rise / 0.4)));
+          for (let i = 0; i < steps && rampLen >= 6; i++) {
+            const a0 = (i / steps) * rampLen, a1 = ((i + 1) / steps) * rampLen;
+            const z0 = (i / steps) * rise * (rampLen / wantLen);
+            const z1 = ((i + 1) / steps) * rise * (rampLen / wantLen);
+            slabs.push({
+              id: g.id, building: true,
+              polygon: [[
+                [mx + ix * a0 + tx * -rampHalf, my + iy * a0 + ty * -rampHalf, z0],
+                [mx + ix * a0 + tx * rampHalf, my + iy * a0 + ty * rampHalf, z0],
+                [mx + ix * a1 + tx * rampHalf, my + iy * a1 + ty * rampHalf, z0],
+                [mx + ix * a1 + tx * -rampHalf, my + iy * a1 + ty * -rampHalf, z0],
+              ]],
+              elevation: Math.max(0.12, z1 - z0 + 0.05), color: [92, 90, 86, 255], surface: 'concrete', part: 'detail', label: 'Garage ramp',
+            });
+          }
+        }
       }
     }
     return { slabs, windows, roofs, shrubs, authoredHomes };
@@ -550,7 +676,19 @@ export function buildMassingData(
 
   const extent = Math.max((maxX - minX) * frame.kx, (maxY - minY) * frame.ky, 10);
   const terrain = ground?.topo ? makeTerrain(ground.topo, q => { const v = m(point2274To3857(q)); return [v[0] ?? 0, v[1] ?? 0]; }) : null;
-  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, walks, curbs, roads, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain,
+  // the plan's street centre lines (EPSG:2274 on the street elements) in local metres, for the street profiles
+  const streetLines: Array<{ id: string; path: number[][]; privateLane?: boolean }> = [];
+  for (const el of drawable) {
+    const p = el.properties as { centerline2274?: unknown; extraCenterlines2274?: unknown } | undefined;
+    const lines = [p?.centerline2274, ...(Array.isArray(p?.extraCenterlines2274) ? p!.extraCenterlines2274 as unknown[] : [])];
+    lines.forEach((line, k) => {
+      if (!Array.isArray(line) || line.length < 2 || !line.every(q => Array.isArray(q) && typeof q[0] === 'number')) return;
+      // a private lane or shared drive is held to its own grade limit, not a public street's
+      const privateLane = el.properties?.privateDrive === true || /private (drive|lane)|shared drive/i.test(el.name ?? '');
+      streetLines.push({ id: `${el.id}:cl${k}`, path: (line as number[][]).map(q => m(point2274To3857(q))), ...(privateLane ? { privateLane: true } : {}) });
+    });
+  }
+  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain,
     aerialAzimuth: clearestAzimuth(
       contextPolygons.filter(c => c.elevation > 1).map(c => {
         const r = c.polygon[0] ?? [];

@@ -178,6 +178,48 @@ describe('KpiStrip — parking the evidence cannot settle (the cohort retest, 20
     expect(screen.queryByText('0 / 0')).toBeNull();
   });
 
+  it('modeled-only supply with an evaluated requirement does not print "0 / N" (535 Main P0 follow-up)', () => {
+    // stallsProvided omitted → hasAuthoritativeSupply false; stallsModeled + stallsRequired
+    // with no drawn/structured/reported must not coerce the Stalls KPI to "0 / 162".
+    const modeledOnly = {
+      ...base,
+      stallsProvided: undefined,
+      stallsDrawn: undefined,
+      stallsStructured: undefined,
+      stallsReported: undefined,
+      stallsModeled: 162,
+      stallsRequired: 162,
+      parkingStatus: undefined,
+    } as unknown as SiteMetrics;
+    render(<KpiStrip metrics={modeledOnly} investment={null} />);
+    expect(screen.queryByText('0 / 162')).toBeNull();
+    const stallsStat = screen.getByText('Stalls').parentElement;
+    expect(stallsStat?.textContent).toMatch(/162/);
+    expect(
+      stallsStat?.textContent?.includes('modeled')
+      || stallsStat?.textContent?.includes('— / 162'),
+    ).toBe(true);
+  });
+
+  it('unknown supply with an evaluated requirement prints "— / N", not "0 / N"', () => {
+    render(
+      <KpiStrip
+        metrics={{
+          ...base,
+          stallsProvided: undefined,
+          stallsDrawn: undefined,
+          stallsStructured: undefined,
+          stallsReported: undefined,
+          stallsRequired: 90,
+          parkingStatus: undefined,
+        } as unknown as SiteMetrics}
+        investment={null}
+      />,
+    );
+    expect(screen.getByText('— / 90')).toBeTruthy();
+    expect(screen.queryByText('0 / 90')).toBeNull();
+  });
+
   it('a conditional sketch stays Conditional even when parking is unverified', () => {
     render(<KpiStrip metrics={{ ...base, conditional: 'assumes an access easement', parkingStatus: 'needs_verification', stallsDrawn: 4, stallsReported: 2 } as SiteMetrics} investment={null} />);
     expect(screen.getByTestId('kpi-conditional')).toBeTruthy();
@@ -269,5 +311,19 @@ describe('KpiStrip — a pass on the plan checks does not cover what they do not
     expect(v.textContent).toBe('Plan checks pass · open: 381 GSF over the 65,100 GSF upper bound');
     expect(v.className).toMatch(/amber/);
     expect(screen.queryByText('Checks passed')).toBeNull();
+  });
+});
+
+describe('KpiStrip — the proforma and the for-sale estimate (platform financials, 11-30)', () => {
+  const money = { available: true, margin_on_cost: 0.1218, n_sales: 48, basis: 'for-sale margin on cost · 85% sellable · $327/SF from 48 local sales (medium)' } as never;
+  it('labels the local-sales figure as a for-sale estimate until the plan is priced', () => {
+    render(<KpiStrip metrics={base} investment={null} money={money} />);
+    expect(screen.getByText('For-sale margin · 48 local sales')).toBeTruthy();
+    expect(screen.queryByTestId('kpi-proforma-yoc')).toBeNull();
+  });
+  it('shows the proforma yield on cost in its place once priced, so the two models never sit side by side', () => {
+    render(<KpiStrip metrics={base} investment={null} money={money} proforma={{ yieldOnCost: 0.0437, model: 'multifamily rental development' }} />);
+    expect(screen.getByTestId('kpi-proforma-yoc').textContent).toMatch(/Yield on cost · proforma4\.37%/);
+    expect(screen.queryByText(/For-sale margin/)).toBeNull();
   });
 });

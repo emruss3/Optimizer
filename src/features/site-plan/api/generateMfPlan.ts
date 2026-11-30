@@ -9,7 +9,7 @@
  * the parcel outline uses, so alignment is guaranteed by construction.
  */
 import type { Element, SiteMetrics } from '../../../engine/types';
-import type { LineString, Point, Polygon, Position } from 'geojson';
+import type { LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import { generateUnitMixForCount, UNIT_TYPE_DEFS, PARKING_RATIO_DEFAULTS, type UnitMixEntry } from '../../../engine/model';
 import { lineToRect } from '../../../engine/seedToElements';
 import { clipPolysToObstacles, unionPolys } from '../../../engine/validatePlan';
@@ -19,6 +19,13 @@ import { supabase } from '../../../lib/supabase';
 import { toCanvasPolygon } from './generateSfPlan';
 import polygonClipping from 'polygon-clipping';
 import { isOutdoorAmenityName } from '../scene/outdoorAmenity';
+import {
+  attachParkingFacilityToElements,
+  metricsFromParkingFacility,
+  parkingFacilityFromElements,
+  type ParkingFacility,
+} from './parkingFacility';
+import { anchorSiteEntry, hasAccessLaneSide } from './entryAnchor';
 
 /** Planar area of a polygon's rings (outer minus holes), in the units of its coordinates. */
 function planarArea(rings: Position[][]): number {
@@ -74,8 +81,10 @@ interface MfBuilding extends MfGeom {
   i: number;
   footprint_sqft?: number;
   floors?: number;
-  /** Townhome rows: unit count the server placed (th_context_v1) */
+  /** Townhome rows: unit count the server placed (th_context_v1). Apartment bars: the homes the market program puts here */
   units?: number;
+  /** Apartment bars: the market program's homes by type in this building (fn_mf_unit_program_feedback, owner 2026-11-30) */
+  unit_mix?: Record<string, number> | null;
   /** User-pinned bar (edit-as-regeneration): kept verbatim by the generator */
   pinned?: boolean;
   pin_index?: number;
@@ -101,7 +110,18 @@ export interface MfPlanResponse {
   /** The design-model pick (fn_mf_ai_design): which plan won between the engine's own plan and the model's
    *  plans, by the rule in training.ai_config 'mf_ai_default'. Absent when no pick has run for this parcel yet. */
   ai_pick?: MfAiPick;
+  /** What the engine applied from plan feedback (fn_mf_feedback_steer_plan, release feedback-steer-mf-1). Absent: no note reaches this parcel. */
+  feedback?: {
+    own_ids?: string[]; own_params?: Record<string, unknown>; own_pattern?: string; own?: 'applied' | 'failed';
+    guidance_ids?: string[]; lessons?: string[]; guidance?: 'won' | 'lost';
+    units?: { notes?: number; lessons?: number }; fails?: { notes?: number; lessons?: number };
+  } | null;
   design_source?: string;
+  /** The market's unit program on the plan (fn_mf_unit_program_feedback): sizes and rents by type from the rent comps */
+  unit_program_feedback?: {
+    units?: number | null; units_generator?: number | null; binding?: string | null;
+    unit_mix?: Record<string, number> | null; by_type?: Record<string, { net_sf?: number | null; rent_month?: number | null }> | null;
+  } | null;
   parcel_ogc_fid?: number;
   typology?: string;
   seed?: number;
@@ -141,6 +161,28 @@ export function isMfPlanElement(el: Pick<Element, 'id'>): boolean {
 
 const mNum = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+
+/**
+ * A bar's homes as the market program places them (owner 2026-11-30: the planner uses the market unit mix): counts by
+ * type from the engine, sizes and rents from the program's rent comps. Null when the plan carries no program, and the
+ * standard mix stands in.
+ */
+export function marketMixForBar(
+  mix: Record<string, number> | null | undefined,
+  byType: Record<string, { net_sf?: number | null; rent_month?: number | null }> | null | undefined,
+): UnitMixEntry[] | null {
+  if (!mix || typeof mix !== 'object') return null;
+  const rows = UNIT_TYPE_DEFS
+    .filter(d => Number(mix[d.type]) > 0)
+    .map(d => ({
+      type: d.type,
+      count: Math.round(Number(mix[d.type])),
+      avgSqft: Number(byType?.[d.type]?.net_sf) > 0 ? Number(byType?.[d.type]?.net_sf) : d.avgSqft,
+      rentPerMonth: Number(byType?.[d.type]?.rent_month) > 0 ? Number(byType?.[d.type]?.rent_month) : d.rentPerMonth,
+      parkingRatio: PARKING_RATIO_DEFAULTS[d.type],
+    }));
+  return rows.length ? rows : null;
+}
 
 /**
  * Map the generator response onto canvas elements + planner metrics.
@@ -204,7 +246,7 @@ export function mfPlanToElements(resp: MfPlanResponse): {
                 parkingRatio: 2.0, // garage + apron: each unit parks itself
               }],
             }
-          : { unitMix: generateUnitMixForCount(unitsForBar) }),
+          : { unitMix: marketMixForBar(b.unit_mix, resp.unit_program_feedback?.by_type) ?? generateUnitMixForCount(unitsForBar) }),
         use: 'residential',
         color: b.pinned ? '#2563EB' : '#3B82F6',
         pinned: b.pinned ?? false,
@@ -357,6 +399,9 @@ export interface SeedFamilyStructure {
   geom_2274?: SeedFamilyGeom | null;
   footprint_sqft?: number | null;
   gsf?: number | null;
+  /** the market program's homes in this building and their mix (fn_mf_unit_program_feedback, owner 2026-11-30) */
+  units?: number | null;
+  unit_mix?: Record<string, number> | null;
   stories?: number | null;
   composition_note?: string | null;
   is_single_polygon?: boolean | null;
@@ -369,6 +414,9 @@ export interface SeedFamilyStructure {
   kind?: string | null;
   residential_levels?: number | null;
   over_garage?: boolean | null;
+  /** 2026-11-27 podium_v1: parking levels in the plate under the homes. */
+  podium_levels?: number | null;
+  role?: string | null;
 }
 export interface SeedFamilyParking {
   /** 2026-09-09 aisle-first seed: a bay is a stall band beside an aisle and
@@ -376,6 +424,13 @@ export interface SeedFamilyParking {
   bays?: Array<{ geom_2274?: SeedFamilyGeom | null; area_sqft?: number | null; stalls?: number | null; rows?: number | null }> | null;
   stalls?: number | null;
   strategy?: string | null;
+  /** True when stalls live in a structure (podium_v1), even with no garage outline yet. */
+  structured?: boolean | null;
+  /** Podium: stalls on the ground / podium level of the plate. */
+  ground_level_stalls?: number | null;
+  /** Podium: parking levels below grade (ramps must reach them). */
+  levels_below_grade?: number | null;
+  stalls_per_level?: number | null;
   stalls_required?: number | null;
   /** Adequacy — stalls as % of the PLACED program's need (the honest number). */
   pct_of_placed_need?: number | null;
@@ -412,10 +467,124 @@ export interface SeedFamilyDrive {
   /** 'access' = the seed's drive network (2026-09-04): lane from the curb,
    *  aisle strip along the building, connectors to every bay head */
   kind?: string | null;
+  /** podium_v1: 'garage_entry' is the apron from the street to the plate. */
+  role?: string | null;
   /** the drive's name on the sheet when the generator gives one ('Rear drive') */
   name?: string | null;
   area_sqft?: number | null;
   lane_ft?: number | null;
+}
+
+/** Midpoint of a polygon ring (Mercator or 2274 — any planar frame). */
+function ringMid(ring: number[][]): number[] | null {
+  if (!ring.length) return null;
+  let sx = 0, sy = 0, n = 0;
+  for (const p of ring) {
+    if (!Number.isFinite(p?.[0]) || !Number.isFinite(p?.[1])) continue;
+    sx += p[0]!; sy += p[1]!; n++;
+  }
+  return n ? [sx / n, sy / n] : null;
+}
+
+/**
+ * Where a car enters structured parking when the engine gave an apron or curb
+ * point but no garage.entry_*. Prefer a garage_entry drive, then any access entry.
+ */
+function garageEntriesFromDrives(drives: SeedFamilyDrive[] | null | undefined): number[][] {
+  const out: number[][] = [];
+  for (const dr of drives ?? []) {
+    if (dr.role !== 'garage_entry' && dr.kind !== 'garage_entry') continue;
+    try {
+      if (dr.entry_2274 && (dr.entry_2274 as { type?: string }).type === 'Point') {
+        const c = (seedTo3857(dr.entry_2274) as unknown as { coordinates: number[] }).coordinates;
+        if (Number.isFinite(c?.[0]) && Number.isFinite(c?.[1])) out.push([c[0]!, c[1]!]);
+        continue;
+      }
+      if (dr.geom_2274) {
+        const poly = seedTo3857(dr.geom_2274 as Polygon);
+        const mid = ringMid((poly.coordinates[0] ?? []) as number[][]);
+        if (mid) out.push(mid);
+      }
+    } catch { /* one bad apron must not sink the plan */ }
+  }
+  if (out.length) return out;
+  for (const dr of drives ?? []) {
+    if (!dr.entry_2274 || (dr.entry_2274 as { type?: string }).type !== 'Point') continue;
+    try {
+      const c = (seedTo3857(dr.entry_2274) as unknown as { coordinates: number[] }).coordinates;
+      if (Number.isFinite(c?.[0]) && Number.isFinite(c?.[1])) out.push([c[0]!, c[1]!]);
+    } catch { /* skip */ }
+  }
+  return out;
+}
+
+/** Deck/court pads only — not perimeter landscape strips that would inflate a schematic plate. */
+function isDeckCourtGreen(g: Element): boolean {
+  if (g.type !== 'greenspace') return false;
+  const name = `${g.name ?? ''} ${String((g.properties as { label?: string } | undefined)?.label ?? '')}`.toLowerCase();
+  return /court|deck|podium|garage/.test(name);
+}
+
+/**
+ * Podium_v1 (and any structured plan) may count stalls with no garage outline.
+ * Build the plate from the buildings that stand over the garage plus any court
+ * on the deck, so 3D and Section have a volume to draw.
+ * When pieces do not touch, take a convex hull of all vertices so the plate
+ * keeps every bar/court (union's MultiPolygon would otherwise drop all but
+ * the first piece — PR #276 review).
+ */
+function synthesizeGaragePlate(buildings: Element[], greens: Element[]): Polygon | null {
+  const over = buildings.filter(b => b.type === 'building' && b.properties?.overGarage === true);
+  // Prefer over-garage buildings. If none are tagged, fall back to residential
+  // footprints but only court/deck greens — never perimeter landscape (PR #276).
+  const base = over.length ? over : buildings.filter(b => b.type === 'building' && b.properties?.use === 'residential');
+  const courtGreens = greens.filter(isDeckCourtGreen);
+  const rings: number[][][][] = [];
+  for (const el of [...base, ...courtGreens]) {
+    const coords = el.geometry?.coordinates as number[][][] | number[][][][] | undefined;
+    if (!coords?.length) continue;
+    const polys = Array.isArray(coords[0]?.[0]?.[0]) ? coords as number[][][][] : [coords as number[][][]];
+    for (const poly of polys) {
+      const ring = poly[0];
+      if (ring && ring.length >= 4) rings.push([ring as number[][]]);
+    }
+  }
+  if (!rings.length) return null;
+  const close = (outer: number[][]) => (
+    outer[0]![0] === outer[outer.length - 1]![0] && outer[0]![1] === outer[outer.length - 1]![1]
+      ? outer
+      : [...outer, outer[0]!]
+  );
+  const hullOf = (pts: number[][]): number[][] => {
+    const uniq = pts.filter((p, i, a) => Number.isFinite(p[0]) && Number.isFinite(p[1])
+      && a.findIndex(q => q[0] === p[0] && q[1] === p[1]) === i) as Array<[number, number]>;
+    if (uniq.length < 3) return close(uniq);
+    const sorted = [...uniq].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cross = (o: [number, number], a: [number, number], b: [number, number]) =>
+      (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const half = (list: Array<[number, number]>) => {
+      const h: Array<[number, number]> = [];
+      for (const p of list) {
+        while (h.length >= 2 && cross(h[h.length - 2]!, h[h.length - 1]!, p) <= 0) h.pop();
+        h.push(p);
+      }
+      h.pop();
+      return h;
+    };
+    return close([...half(sorted), ...half([...sorted].reverse())]);
+  };
+  try {
+    const u = rings.length === 1
+      ? rings
+      : (polygonClipping.union(rings[0] as never, ...rings.slice(1).map(r => r as never)) as number[][][][]);
+    const pieces = u.map(poly => close(poly[0]!)).filter(r => r.length >= 4);
+    if (!pieces.length) return null;
+    if (pieces.length === 1) return { type: 'Polygon', coordinates: [pieces[0]!] };
+    return { type: 'Polygon', coordinates: [hullOf(pieces.flat())] };
+  } catch {
+    const ring = base[0]?.geometry?.coordinates?.[0];
+    return ring && ring.length >= 4 ? { type: 'Polygon', coordinates: [ring as number[][]] } : null;
+  }
 }
 /** 2026-09-04: where the seed reserved the access lane. */
 export interface SeedFamilyAccess {
@@ -471,6 +640,46 @@ export function isSeedFamilyResponse(resp: MfPlanResponse | SeedFamilyResponse |
 
 const seedTo3857 = <T extends SeedFamilyGeom>(g: T): T =>
   feature4326To3857(geom2274To4326(g as never) as never) as T;
+
+/**
+ * The engine builds mix counts with floor(units × pct / 100) and never returns
+ * the remainder (535 Main St wrap: 131 headline, mix 13+52+45+19 = 129; seed
+ * 75 → 74). Rebuild the integer counts from the row percentages with largest
+ * remainder so the mix sums to the plan's unit count before it is shared
+ * across buildings. Only tops up a short mix; never drops typed homes.
+ */
+export function reconcileMixToPlanUnits(
+  mix: NonNullable<NonNullable<SeedFamilyResponse['metrics']>['mix']>,
+  planUnits: number | null | undefined,
+): NonNullable<NonNullable<SeedFamilyResponse['metrics']>['mix']> {
+  if (!mix.length) return mix;
+  const target = planUnits != null && Number.isFinite(planUnits) && planUnits > 0
+    ? Math.round(planUnits)
+    : 0;
+  if (target <= 0) return mix;
+  const current = mix.reduce((s, r) => s + Math.max(0, Math.round(r.units ?? 0)), 0);
+  if (current <= 0 || current >= target) return mix;
+
+  const pcts = mix.map(r => {
+    const p = Number(r.pct);
+    return Number.isFinite(p) && p > 0 ? p : 0;
+  });
+  const pctSum = pcts.reduce((a, b) => a + b, 0);
+  if (!(pctSum > 0)) return mix;
+
+  const raw = pcts.map(p => target * (p / pctSum));
+  const counts = raw.map(Math.floor);
+  let left = target - counts.reduce((a, b) => a + b, 0);
+  const order = raw
+    .map((r, i) => ({ i, frac: r - Math.floor(r) }))
+    .sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    counts[i] += 1;
+    left -= 1;
+  }
+  return mix.map((r, i) => ({ ...r, units: counts[i] }));
+}
 
 /** Distribute the server's plan-level unit mix across structures by GSF share
  *  (largest remainder per type, so totals stay exact). */
@@ -600,10 +809,68 @@ export function storyCount(
   return { stories: 3, basis: 'assumed', conflict: false };
 }
 
+/**
+ * Parcel outer ring in canvas metres (EPSG:3857), for curb reachability.
+ * Accepts 4326 or already-projected geometry. Callers pass this into
+ * `seedFamilyPlanToElements` so a padded element envelope is never mistaken
+ * for street frontage (Eric #285).
+ */
+export function parcelRingInCanvasMeters(
+  geom: Polygon | MultiPolygon | null | undefined,
+): number[][] | null {
+  if (!geom) return null;
+  try {
+    const coords = geom.type === 'Polygon' ? geom.coordinates[0] : geom.coordinates[0]?.[0];
+    const is3857 = Math.abs(coords?.[0]?.[0] ?? 0) > 1000 || Math.abs(coords?.[0]?.[1] ?? 0) > 1000;
+    const reprojected = is3857 ? geom : (feature4326To3857(geom) as Polygon | MultiPolygon);
+    const ring = (reprojected.type === 'Polygon'
+      ? reprojected.coordinates[0]
+      : reprojected.coordinates[0]?.[0]) as number[][] | undefined;
+    return ring && ring.length >= 4 ? ring : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Loose site envelope from drawn elements — used only as a curb edge when the
+ *  adapter has no real parcel ring. Padded so a drive that reaches past the
+ *  buildings can still touch an edge (wrap_v1 side drive). */
+function envelopeRingFromElements(elements: Element[], padM = 8): number[][] | null {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let n = 0;
+  for (const e of elements) {
+    const ring = e.geometry?.coordinates?.[0] as number[][] | undefined;
+    if (!ring) continue;
+    for (const p of ring) {
+      if (!Number.isFinite(p?.[0]) || !Number.isFinite(p?.[1])) continue;
+      if (p[0]! < minX) minX = p[0]!;
+      if (p[1]! < minY) minY = p[1]!;
+      if (p[0]! > maxX) maxX = p[0]!;
+      if (p[1]! > maxY) maxY = p[1]!;
+      n++;
+    }
+  }
+  if (!n || !(maxX > minX) || !(maxY > minY)) return null;
+  return [
+    [minX - padM, minY - padM],
+    [maxX + padM, minY - padM],
+    [maxX + padM, maxY + padM],
+    [minX - padM, maxY + padM],
+    [minX - padM, minY - padM],
+  ];
+}
+
 export function seedFamilyPlanToElements(
   resp: SeedFamilyResponse,
-  opts: { idPrefix?: string; house?: boolean } = {}
-): { elements: Element[]; metrics: SiteMetrics | null; basis: string | null; flags: string[] } {
+  opts: {
+    idPrefix?: string;
+    house?: boolean;
+    parcelRing?: number[][] | null;
+    planRevision?: string | null;
+    /** Mapped street-frontage polylines in the plan frame (EPSG:3857). */
+    frontageLines?: number[][][] | null;
+  } = {}
+): { elements: Element[]; metrics: SiteMetrics | null; basis: string | null; flags: string[]; parkingFacility: ParkingFacility | null } {
   const prefix = opts.idPrefix ?? 'mfgen';
   const now = new Date().toISOString();
   const meta = { createdAt: now, updatedAt: now, source: 'ai-generated' as const };
@@ -619,12 +886,15 @@ export function seedFamilyPlanToElements(
     const total = gsfs.reduce((a, b) => a + b, 0);
     return total > 0 ? gsfs.map(g => g / total) : structures.map(() => 1 / Math.max(1, structures.length));
   })();
-  const mixes = m.mix?.length ? apportionMix(m.mix, gsfShares) : null;
   // The plan's own unit count (the seed's `units`, the max-GSF generator's
   // `units_est`): with no mix to share, it is shared across the structures by
   // GSF (largest remainder), so the sheet's labels add up to the headline
   // (0 Smith Springs Rd: "37 units" on the bar under "42 apartments").
   const planUnits = num(m.units) ?? num((m as unknown as { units_est?: unknown }).units_est);
+  // Top up a server mix that floor() left short of the plan count (Main St
+  // 131 vs 129) before sharing it across bars, so header / sheet / 3D agree.
+  const planMix = m.mix?.length ? reconcileMixToPlanUnits(m.mix, planUnits) : null;
+  const mixes = planMix ? apportionMix(planMix, gsfShares) : null;
   const sharedUnits = !mixes && planUnits != null && structures.length > 0
     ? (() => {
         const raw = gsfShares.map(s => s * planUnits);
@@ -656,11 +926,14 @@ export function seedFamilyPlanToElements(
     // noise on the sheet; Eric, 2026-09-03). The token still travels in
     // properties.compositionNote for the headline and the receipts.
     // One structure carries the engine's own unit count (the headline reads
-    // the same number); several share the server's mix by GSF. The mix rows
-    // can sum one short of the engine's count (server-side rounding) — the
-    // sheet must not show 69 under a headline that says 70.
-    const mixUnits = mixes ? mixes[i].reduce((s, e) => s + e.count, 0) : null;
-    const unitsHere = structures.length === 1
+    // the same number); several share the server's mix by GSF. The mix was
+    // reconciled to the plan count above, so bar labels add up to the headline.
+    // the market program's mix on this building, when the plan carries it: its counts and the program's sizes and rents
+    const market = opts.house ? null : marketMixForBar(b.unit_mix, (resp as { unit_program_feedback?: MfPlanResponse['unit_program_feedback'] }).unit_program_feedback?.by_type);
+    const mixUnits = market ? market.reduce((s, e) => s + e.count, 0) : mixes ? mixes[i].reduce((s, e) => s + e.count, 0) : null;
+    const unitsHere = market
+      ? (num(b.units) ?? mixUnits ?? unitsEst)
+      : structures.length === 1
       ? (planUnits ?? mixUnits ?? unitsEst)
       : (mixUnits ?? (sharedUnits ? Math.max(1, sharedUnits[i] ?? unitsEst) : unitsEst));
     // A wrap bar is named by its place in the ring (2026-10-07): the frontage
@@ -697,7 +970,7 @@ export function seedFamilyPlanToElements(
         // while the tabulation, reconciled to 53, read "1 Bed 1".
         unitMix: opts.house
           ? [{ type: 'townhome' as const, count: 1, avgSqft: gsf ?? footprint ?? 0, rentPerMonth: 0, parkingRatio: 2.0 }]
-          : (mixes ? mixes[i] : generateUnitMixForCount(unitsHere)),
+          : (market ?? (mixes ? mixes[i] : generateUnitMixForCount(unitsHere))),
         use: 'residential',
         color: '#3B82F6',
         // a detached house for the tabulation; not `house` (that also drops the canvas caption)
@@ -708,6 +981,7 @@ export function seedFamilyPlanToElements(
         // a podium building stands over its own garage (podium_v1): the scene draws the lower levels as parking
         ...(!isWrapBar && b.over_garage === true ? { overGarage: true } : {}),
         ...(typeof b.residential_levels === 'number' ? { residentialLevels: b.residential_levels } : {}),
+        ...(typeof b.podium_levels === 'number' ? { podiumLevels: b.podium_levels } : {}),
       },
       metadata: meta,
     } as Element);
@@ -850,6 +1124,32 @@ export function seedFamilyPlanToElements(
     .map(p => ({ type: 'Polygon' as const, coordinates: p.coordinates as number[][][] }));
 
   const skeletonPolys: Array<{ type: 'Polygon'; coordinates: number[][][] }> = [];
+  const accessSide = hasAccessLaneSide(resp.access?.side) ? resp.access!.side! : null;
+  // Live audit Ocala/Gallatin: when the engine entry sits on the fabric midpoint
+  // but the drawn network approaches the street elsewhere, re-anchor to the
+  // drive↔frontage contact and spur the last few feet to the curb.
+  const frontageLines = (opts.frontageLines ?? []).filter(l => l && l.length >= 2);
+  let entryAnchor: ReturnType<typeof anchorSiteEntry> = null;
+  if (frontageLines.length) {
+    const driveRings = (resp.drives ?? [])
+      .map(dr => {
+        if (!dr?.geom_2274) return null;
+        try {
+          const poly = seedTo3857(dr.geom_2274 as Polygon);
+          const ring = poly.coordinates?.[0];
+          return ring && ring.length >= 4 ? (ring as number[][]) : null;
+        } catch { return null; }
+      })
+      .filter((r): r is number[][] => !!r);
+    const entry2274 = (resp.drives ?? []).find(d => d?.entry_2274)?.entry_2274 as Point | undefined
+      ?? (resp.access as { entry_2274?: Point } | null | undefined)?.entry_2274
+      ?? null;
+    entryAnchor = anchorSiteEntry({
+      entry2274,
+      driveRings3857: driveRings,
+      frontageLines3857: frontageLines,
+    });
+  }
   (resp.drives ?? []).forEach((dr, i) => {
     // 2026-09-04: a drive that carries its REAL polygon (the seed's access
     // network — lane from the curb, aisle strip along the building,
@@ -865,7 +1165,9 @@ export function seedFamilyPlanToElements(
     }
     if (dr?.entry_2274 && !hasPolygon) {
       try {
-        const [ex, ey] = seedTo3857(dr.entry_2274 as unknown as Point).coordinates as Position;
+        const anchored = entryAnchor?.reanchored ? entryAnchor.entry : null;
+        const [ex, ey] = anchored
+          ?? (seedTo3857(dr.entry_2274 as unknown as Point).coordinates as Position);
         const w = 3.7, d = 3.0; // 12×10 ft apron marker at the curb
         skeletonPolys.push({
           type: 'Polygon',
@@ -882,10 +1184,13 @@ export function seedFamilyPlanToElements(
           2
         );
         clipped.forEach((piece, pi) => {
+          const garageEntry = dr.role === 'garage_entry' || dr.kind === 'garage_entry';
           elements.push({
             id: `${prefix}-drive-${i + 1}${pi > 0 ? `-${pi + 1}` : ''}`,
             type: 'circulation',
-            name: dr.kind === 'driveway'
+            name: garageEntry
+              ? (pi === 0 ? 'Garage entry' : `Garage entry ${pi + 1}`)
+              : dr.kind === 'driveway'
               ? 'Driveway'
               : dr.kind === 'access'
                 ? (i === 0 && pi === 0 ? 'Access drive' : `Access drive ${i + 1}${pi > 0 ? `-${pi + 1}` : ''}`)
@@ -896,12 +1201,19 @@ export function seedFamilyPlanToElements(
             properties: {
               // pavement, a shade darker than the striped bays so the road reads as a road
               styleOverride: true,
-              color: dr.kind === 'access' ? '#9AA8B8' : '#94A3B8',
+              color: dr.kind === 'access' || garageEntry ? '#9AA8B8' : '#94A3B8',
               opacity: 0.9,
               strokeColor: '#7B8794',
-              kind: dr.kind ?? 'drive',
+              kind: garageEntry ? 'garage_entry' : (dr.kind ?? 'drive'),
+              ...(garageEntry ? { garageEntry: true, label: 'Garage entry' } : {}),
               ...(typeof dr.lane_ft === 'number' ? { widthFt: dr.lane_ft } : {}),
-              ...(resp.access?.side ? { accessSide: resp.access.side } : {}),
+              ...(accessSide ? { accessSide } : {}),
+              ...(i === 0 && pi === 0 && entryAnchor
+                ? {
+                    siteEntry: entryAnchor.entry,
+                    ...(entryAnchor.reanchored ? { entryReanchored: true } : {}),
+                  }
+                : {}),
             },
             metadata: meta,
           } as Element);
@@ -909,16 +1221,123 @@ export function seedFamilyPlanToElements(
       } catch { /* skip malformed drive */ }
     }
   });
+  if (entryAnchor?.spur) {
+    try {
+      const clipped = clipPolysToObstacles(
+        [{ type: 'Polygon' as const, coordinates: entryAnchor.spur.coordinates as number[][][] }],
+        obstacles,
+        2,
+      );
+      clipped.forEach((piece, pi) => {
+        elements.push({
+          id: `${prefix}-drive-curb-${pi + 1}`,
+          type: 'circulation',
+          name: pi === 0 ? 'Curb connection' : `Curb connection ${pi + 1}`,
+          geometry: piece as unknown as Polygon,
+          properties: {
+            styleOverride: true,
+            color: '#9AA8B8',
+            opacity: 0.9,
+            strokeColor: '#7B8794',
+            kind: 'access',
+            curbSpur: true,
+            ...(accessSide ? { accessSide } : {}),
+            siteEntry: entryAnchor!.entry,
+            entryReanchored: !!entryAnchor!.reanchored,
+          },
+          metadata: meta,
+        } as Element);
+      });
+    } catch { /* spur is decorative connectivity; skip if clip fails */ }
+  }
   clipPolysToObstacles(unionPolys(skeletonPolys), obstacles, 2).forEach((piece, i) => {
     elements.push({
       id: `${prefix}-drive-skel-${i + 1}`,
       type: 'circulation',
       name: i === 0 ? 'Access drive' : `Access drive ${i + 1}`,
       geometry: piece as unknown as Polygon,
-      properties: { color: '#94A3B8' },
+      properties: {
+        color: '#94A3B8',
+        ...(entryAnchor ? { siteEntry: entryAnchor.entry, ...(entryAnchor.reanchored ? { entryReanchored: true } : {}) } : {}),
+      },
       metadata: meta,
     } as Element);
   });
+
+  // Structured parking with no garage outline (podium_v1 live 2026-11-30): the
+  // program reports stalls and "podium garage" strategy, but 3D and Section had
+  // nothing to draw. Build the plate from the over-garage buildings and the
+  // court on the deck; take the entry from the garage_entry apron when present.
+  // A wrap that already ships parking.garage is left alone.
+  {
+    const park = resp.parking;
+    const wantsStructure = park?.structured === true
+      || park?.strategy === 'podium_garage'
+      || park?.strategy === 'wrap_garage'
+      || structures.some(b => b.over_garage === true);
+    let garageEl = elements.find(e => e.type === 'parking' && e.properties?.structured === true);
+    if (!garageEl && wantsStructure) {
+      const plate = synthesizeGaragePlate(
+        elements.filter(e => e.type === 'building'),
+        elements.filter(e => e.type === 'greenspace'),
+      );
+      if (plate) {
+        const aboveFromBldg = structures.reduce((mx, b) => {
+          if (typeof b.podium_levels === 'number' && b.podium_levels > 0) return Math.max(mx, Math.round(b.podium_levels));
+          const storiesN = num(b.stories);
+          const resN = num(b.residential_levels);
+          if (b.over_garage === true && storiesN != null && resN != null && storiesN > resN) {
+            return Math.max(mx, Math.round(storiesN - resN));
+          }
+          return mx;
+        }, 0);
+        const below = Math.max(0, Math.round(num(park?.levels_below_grade) ?? 0));
+        const levels = Math.max(1, aboveFromBldg || 1);
+        const garageStalls = Math.max(0, Math.round(num(park?.stalls) ?? num(m.stalls) ?? 0));
+        const entries = garageEntriesFromDrives(resp.drives);
+        // Schematic plate only — never report areaSqFt so KPIs / impervious / scene
+        // quantities cannot treat the client outline as engine geometry (Eric review #276).
+        const schematicSf = Math.round(planarArea(plate.coordinates as Position[][]) / (0.3048 * 0.3048));
+        const sfPerStall = levels > 0 && garageStalls > 0 && schematicSf > 0
+          ? Math.round(schematicSf / (garageStalls / levels)) : undefined;
+        const levelBit = `${levels} level${levels === 1 ? '' : 's'}${below ? ` + ${below} below grade` : ''}`;
+        elements.push({
+          id: `${prefix}-garage`,
+          type: 'parking',
+          name: `Schematic garage outline · ${levelBit} · ${garageStalls} stalls`,
+          geometry: plate,
+          properties: {
+            stalls: garageStalls,
+            parkingSpaces: garageStalls,
+            structured: true,
+            levels,
+            ...(below ? { belowGradeLevels: below } : {}),
+            ...(entries.length ? { garageEntries: entries } : {}),
+            ...(sfPerStall ? { sfPerStall } : {}),
+            synthesized: true,
+            schematic: true,
+            // picture assumption — not measured engine area
+            note: 'schematic garage outline (client picture; podium_v1 did not emit parking.garage)',
+            label: `Schematic garage · ${levels} lvl · ${garageStalls} stalls`,
+            styleOverride: true,
+            color: '#E2E8F0',
+            opacity: 0.35,
+            strokeColor: '#475569',
+            dashed: true,
+          },
+          metadata: meta,
+        } as Element);
+        garageEl = elements[elements.length - 1];
+      }
+    } else if (garageEl) {
+      // Wrap (and peers) may ship a garage without entry points; attach the apron/curb when present.
+      const have = Array.isArray(garageEl.properties?.garageEntries) ? garageEl.properties!.garageEntries as number[][] : [];
+      if (!have.length) {
+        const entries = garageEntriesFromDrives(resp.drives);
+        if (entries.length) garageEl.properties = { ...garageEl.properties, garageEntries: entries };
+      }
+    }
+  }
 
   // The max-GSF generator (mf_max_gsf_v1, the one that answers where density
   // binds) draws native EPSG:2274 structures like the seed but reports its
@@ -933,11 +1352,40 @@ export function seedFamilyPlanToElements(
   const stallsReported = num(m.stalls) ?? num(resp.parking?.stalls);
   // A podium or wrap garage holds its stalls inside the building: nothing is drawn as bays, so the count is the
   // garage's own, labelled as such, and never compared with drawn surface stalls.
-  const structured = (resp.parking as { structured?: unknown } | undefined)?.structured === true;
-  const stallsStructured = structured ? stallsReported : null;
-  const stalls = stallsDrawn ?? stallsReported;
+  // Schematic client plates (podium_v1 without parking.garage) are a picture only —
+  // never authoritative structured supply (535 Main P0, 2026-11-30).
+  const schematicGarage = elements.some(e =>
+    e.type === 'parking'
+    && e.properties?.structured === true
+    && (e.properties?.schematic === true || e.properties?.synthesized === true),
+  );
+  const authoritativeGarage = elements.some(e =>
+    e.type === 'parking'
+    && e.properties?.structured === true
+    && e.properties?.schematic !== true
+    && e.properties?.synthesized !== true,
+  );
+  const structured = authoritativeGarage
+    || (!schematicGarage && (
+      resp.parking?.structured === true
+      || resp.parking?.strategy === 'podium_garage'
+      || resp.parking?.strategy === 'wrap_garage'
+    ));
+  const stallsStructured = structured && !schematicGarage ? stallsReported : null;
+  const stallsSchematic = schematicGarage && !authoritativeGarage ? stallsReported : null;
+  const stallsModeled = schematicGarage && !authoritativeGarage ? stallsReported : null;
+  // Provided supply never includes a schematic outline claim.
+  const stalls = stallsDrawn ?? (schematicGarage && !authoritativeGarage ? null : stallsReported);
   const summaryDisagrees = stallsDrawn != null && stallsReported != null && stallsDrawn !== stallsReported;
   const stallsRequired = num(resp.parking?.stalls_required_at_placed) ?? num(resp.parking?.stalls_required) ?? num(legacy.stalls_required);
+  const parkingStatus = opts.house
+    ? { parkingStatus: 'not_evaluated' as const, parkingStatusReason: 'the house sketch draws no parking and the district\'s requirement for one house was not evaluated' }
+    : schematicGarage && !authoritativeGarage
+      ? {
+          parkingStatus: 'needs_verification' as const,
+          parkingStatusReason: 'schematic garage outline only — engine stall claim is modeled, not drawn supply; routes and stalls not verified',
+        }
+      : parkingStatusOf(stallsDrawn, stallsReported, explainStallCounts(bays, stallsReported, units, num((m as { parking_ratio_provided?: unknown }).parking_ratio_provided)));
   const metrics: SiteMetrics | null = gsf
     ? ({
         totalBuiltSF: gsf,
@@ -957,11 +1405,11 @@ export function seedFamilyPlanToElements(
         // "0 / 0" in the strip under a table that said 2, 2026-11-09).
         stallsRequired: opts.house ? undefined : (stallsRequired ?? undefined),
         stallsDrawn: stallsDrawn ?? undefined,
-        stallsReported: structured ? undefined : (stallsReported ?? undefined),
+        stallsReported: (structured || (schematicGarage && !authoritativeGarage)) ? undefined : (stallsReported ?? undefined),
         stallsStructured: stallsStructured ?? undefined,
-        ...(opts.house
-          ? { parkingStatus: 'not_evaluated' as const, parkingStatusReason: 'the house sketch draws no parking and the district\'s requirement for one house was not evaluated' }
-          : parkingStatusOf(stallsDrawn, stallsReported, explainStallCounts(bays, stallsReported, units, num((m as { parking_ratio_provided?: unknown }).parking_ratio_provided)))),
+        stallsModeled: stallsModeled ?? undefined,
+        stallsSchematic: stallsSchematic ?? undefined,
+        ...parkingStatus,
         violations: [],
         warnings: [],
         zoningCompliant: true,
@@ -979,11 +1427,48 @@ export function seedFamilyPlanToElements(
       ...(Array.isArray(resp.flags) ? (resp.flags as unknown[]).filter((f): f is string => typeof f === 'string') : []),
       ...(m.parking_limited === true ? ['parking_limited'] : []),
       ...(summaryDisagrees ? ['parking_summary_disagrees'] : []),
+      ...(entryAnchor?.reanchored ? ['entry_reanchored_to_frontage_contact'] : []),
       ...storyFlags,
     ]),
   ];
 
-  return { elements, metrics, basis: resp.plan_basis ?? null, flags };
+  // One ParkingFacility shared across 2D / schedule / 3D / section. Schematic
+  // podium plates stay candidate-only; authoritative wrap gets curb→portal→
+  // aisle→stall + ramps with landings (P0→G3, 2026-11-30).
+  // Synthesized element envelopes are NOT street frontage — pass source so
+  // reachable stays null (Eric review #285).
+  const callerRing = opts.parcelRing ?? null;
+  const synthesizedRing = callerRing ? null : envelopeRingFromElements(elements);
+  const parcelRing = callerRing ?? synthesizedRing;
+  const parcelRingSource = callerRing ? 'real' as const
+    : (synthesizedRing ? 'synthesized' as const : 'none' as const);
+  const planRevision = opts.planRevision
+    ?? `${resp.generator_version ?? 'mf'}:${resp.parcel_ogc_fid ?? ''}:${resp.seed ?? ''}`;
+  const parkingFacility = parkingFacilityFromElements(elements, {
+    metrics,
+    parcelRing,
+    parcelRingSource,
+    planRevision,
+    siteFrame: 'canvas_meters',
+  });
+  const outElements = attachParkingFacilityToElements(elements, parkingFacility);
+  const outMetrics = metricsFromParkingFacility(metrics, parkingFacility);
+  if (parkingFacility?.schematic) {
+    flags.push('parking_facility_schematic');
+  } else if (parkingFacility && parkingFacility.counts.placed != null && parkingFacility.counts.placed > 0) {
+    flags.push('parking_facility_operable');
+  }
+  if (parcelRingSource === 'synthesized') {
+    flags.push('parking_facility_curb_assumed');
+  }
+
+  return {
+    elements: outElements,
+    metrics: outMetrics,
+    basis: resp.plan_basis ?? null,
+    flags,
+    parkingFacility,
+  };
 }
 
 export interface MfGenerateOptions {
@@ -1093,7 +1578,9 @@ export async function generateMfSitePlanV2(
 ): Promise<MfPlanResponse | null> {
   try {
     if (!supabase) return null;
-    const { data, error } = await supabase.rpc('fn_generate_mf_site_plan_v2', {
+    // the app's call (release feedback-steer-mf-1): the engine's plan, with the parcel's stored notes and the lessons
+    // that reach it applied to its default plan; fn_generate_mf_site_plan_v2 itself stays the engine without notes
+    const { data, error } = await supabase.rpc('fn_generate_mf_site_plan_v2_app', {
       p_ogc_fid: ogcFid,
       p_typology: opts.typology ?? 'multifamily',
       p_seed: opts.seed ?? 1,

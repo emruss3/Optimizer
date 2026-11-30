@@ -18,6 +18,10 @@ const PAVED_KINDS = new Set(['driveway', 'walk', 'street', 'lane', 'alley', 'pad
 
 function isImpervious(e: Element): boolean {
   if (e.type === 'building') return true;
+  // A client-synthesized garage plate is a picture assumption (podium with no
+  // parking.garage outline). Buildings already cover the plate; counting it
+  // would invent area and turn deck courts into paving in the KPI.
+  if (e.type === 'parking' && (e.properties?.synthesized === true || e.properties?.schematic === true)) return false;
   if (e.type === 'circulation' || e.type === 'parking' || e.type === 'road') return true;
   const k = String(e.properties?.kind ?? '');
   if (PAVED_KINDS.has(k)) return true;

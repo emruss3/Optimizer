@@ -85,13 +85,35 @@ export async function feedbackSession(): Promise<string | null> {
   }
 }
 
+/**
+ * A session to send feedback with, without asking anyone to sign in (owner, 11-30): the signed-in session when there is
+ * one, else a guest (anonymous) session started now. The server still checks a real session, so the model call is never
+ * open to the world, and the auth service rate-limits guest sessions. Null when guest sessions are off.
+ */
+export async function startFeedbackSession(): Promise<string | null> {
+  const token = await feedbackSession();
+  if (token) return token;
+  try {
+    const { data, error } = await supabase.auth.signInAnonymously();
+    if (error) return null;
+    return data?.session?.access_token ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Said when no session can be had: guest sessions are switched off for this deployment. */
+export const FEEDBACK_UNAVAILABLE = 'Feedback needs a session: sign in to send it.';
+/** Said in the panel, above the sign-in form, when guest sessions are off. */
+export const FEEDBACK_NEEDS_SIGN_IN = 'Guest feedback is off on this deployment, so feedback goes with an account.';
+
 /** Ask Claude to read the note. Rejects with a sentence fit to show the user. */
 export async function requestPlanFeedback(
   req: { note: string; plan: Record<string, unknown>; levers: FeedbackLevers; prior: Partial<FeedbackContext>; image?: string | null },
   fetchImpl: typeof fetch = fetch,
 ): Promise<FeedbackReading> {
-  const token = await feedbackSession();
-  if (!token) throw new Error('Sign in to send feedback.');
+  const token = await startFeedbackSession();
+  if (!token) throw new Error(FEEDBACK_UNAVAILABLE);
   let r: Response;
   try {
     r = await fetchImpl('/api/plan-feedback', {
@@ -241,4 +263,29 @@ export function planForFeedback(input: {
       },
     } : {}),
   };
+}
+
+/** What the engine applied from feedback, in a line for the workspace (release feedback-steer-sf-1). */
+export function engineFeedbackLine(fb: {
+  own_ids?: string[]; own_pattern?: string; pinned?: boolean; guidance_ids?: string[]; guidance?: 'won' | 'lost';
+  /** apartments (release feedback-steer-mf-1): whether the parcel's own notes could be built, and the counts the lessons were judged on */
+  own?: 'applied' | 'failed'; units?: { notes?: number; lessons?: number }; fails?: { notes?: number; lessons?: number };
+} | null | undefined): { state: 'on' | 'skipped'; text: string } | null {
+  if (!fb) return null;
+  const own = fb.own_ids?.length ?? 0, others = fb.guidance_ids?.length ?? 0;
+  const parts: string[] = [];
+  const notes = `your ${own} note${own === 1 ? '' : 's'} on this parcel`;
+  const pattern = fb.own_pattern?.replace(/_/g, ' ');
+  if (own && fb.own === 'failed') parts.push(`${notes} could not be built, so the engine's own plan is shown`);
+  else if (own) parts.push(`${notes}${pattern ? (fb.pinned || fb.own === 'applied' ? ` (the ${pattern} pattern is on the sheet)` : ` (the ${pattern} pattern placed no homes, so the competition's best is shown)`) : ''}`);
+  const u = fb.units, f = fb.fails;
+  const why = u?.lessons != null && u?.notes != null && f?.lessons != null && f?.notes != null
+    ? u.lessons < u.notes ? `${u.lessons} homes against ${u.notes}` : `${f.lessons} failed checks against ${f.notes}`
+    : 'fewer homes or a failed check';
+  if (others) parts.push(fb.guidance === 'won'
+    ? `${others} lesson${others === 1 ? '' : 's'} from other parcels (they drew the best plan here)`
+    : `${others} lesson${others === 1 ? '' : 's'} from other parcels tried and not used (${why})`);
+  if (!parts.length) return null;
+  const used = (own > 0 && fb.own !== 'failed') || fb.guidance === 'won';
+  return { state: used ? 'on' : 'skipped', text: `In the engine's plan: ${parts.join('; ')}` };
 }

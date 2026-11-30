@@ -1,12 +1,21 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 
-const session = vi.hoisted(() => ({ token: 'user-token' as string | null }));
+const session = vi.hoisted(() => ({ token: 'user-token' as string | null, guests: true, guestStarts: 0 }));
 vi.mock('../../../lib/supabase', () => ({
-  supabase: { auth: { getSession: async () => ({ data: { session: session.token ? { access_token: session.token } : null } }) }, rpc: async () => ({ data: null, error: null }) },
+  supabase: {
+    auth: {
+      getSession: async () => ({ data: { session: session.token ? { access_token: session.token } : null } }),
+      signInAnonymously: async () => {
+        session.guestStarts++;
+        return session.guests ? { data: { session: { access_token: 'guest-token' } }, error: null } : { data: { session: null }, error: { message: 'Anonymous sign-ins are disabled' } };
+      },
+    },
+    rpc: async () => ({ data: null, error: null }),
+  },
 }));
 
-import { describeChanges, guidedVerdict, keptChanges, mergeChanges, planForFeedback, productOf, requestPlanFeedback, startingChanges, type FeedbackLevers } from './planFeedback';
+import { describeChanges, engineFeedbackLine, guidedVerdict, keptChanges, mergeChanges, planForFeedback, productOf, requestPlanFeedback, startingChanges, type FeedbackLevers } from './planFeedback';
 
 // the server function is plain JavaScript outside the app's sources
 interface Fn {
@@ -34,8 +43,8 @@ const LEVERS: FeedbackLevers = {
 const ENV = { VITE_SUPABASE_URL: 'https://db.example', VITE_SUPABASE_ANON_KEY: 'anon', AI_GATEWAY_API_KEY: 'gateway-key', PLAN_FEEDBACK_ALLOWED_EMAILS: 'owner@example.com' };
 const post = (body: unknown, headers: Record<string, string> = { authorization: 'Bearer user-token' }) =>
   new Request('https://app.example/api/plan-feedback', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
-const supabaseUser = (email = 'Owner@Example.com', ok = true) => (async (input: RequestInfo | URL) =>
-  String(input).includes('/auth/v1/user') ? (ok ? Response.json({ id: 'u1', email }) : new Response('{}', { status: 401 })) : new Response('{}', { status: 404 })) as typeof fetch;
+const supabaseUser = (email = 'Owner@Example.com', ok = true, guest = false) => (async (input: RequestInfo | URL) =>
+  String(input).includes('/auth/v1/user') ? (ok ? Response.json({ id: 'u1', email: guest ? '' : email, is_anonymous: guest }) : new Response('{}', { status: 401 })) : new Response('{}', { status: 404 })) as typeof fetch;
 const ANSWER = {
   reading: 'The street serves too few lots.', category: 'street_layout', scope: 'district', lesson: 'Put lots on both sides of every street.',
   engine_can_change: true, why_not: '', reply: 'Try a grid with shorter blocks.',
@@ -54,6 +63,16 @@ describe('the plan feedback function', () => {
     expect((await fn.handle(post({ note: 'too few lots' }), { ...ENV, AI_GATEWAY_API_KEY: undefined }, supabaseUser(), ask)).status).toBe(503);
     expect((await fn.handle(post({ note: 'no' }), ENV, supabaseUser(), ask)).status).toBe(400);
     expect(ask).not.toHaveBeenCalled();
+    // guests: admitted by `*` or by `guests` beside the named accounts, refused with their own sentence otherwise
+    const guest = await fn.handle(post({ note: 'too few lots' }), ENV, supabaseUser('', true, true), ask);
+    expect(guest.status).toBe(403);
+    expect((await guest.json()).error).toBe('Feedback without an account is not turned on for this deployment.');
+    expect(ask).not.toHaveBeenCalled();
+    expect((await fn.handle(post({ note: 'too few lots' }), { ...ENV, PLAN_FEEDBACK_ALLOWED_EMAILS: 'owner@example.com, guests' }, supabaseUser('', true, true), ask)).status).toBe(200);
+    expect((await fn.handle(post({ note: 'too few lots' }), { ...ENV, PLAN_FEEDBACK_ALLOWED_EMAILS: '*' }, supabaseUser('', true, true), ask)).status).toBe(200);
+    // `guests` admits guests only, not every account
+    expect((await fn.handle(post({ note: 'too few lots' }), { ...ENV, PLAN_FEEDBACK_ALLOWED_EMAILS: 'guests' }, supabaseUser('someone@elsewhere.example'), ask)).status).toBe(403);
+    ask.mockClear();
     // the photoreal list stands in when the feedback list is unset
     expect(fn.allowedAccounts({ PHOTOREAL_ALLOWED_EMAILS: 'A@b.c, *' })).toEqual(['a@b.c', '*']);
   });
@@ -162,10 +181,21 @@ describe('the app side of plan feedback', () => {
     expect(JSON.stringify(plan)).not.toMatch(/POLYGON|coordinates/);
   });
 
-  it('asks only with a session, and passes the server\'s sentence on', async () => {
-    session.token = null;
-    await expect(requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} })).rejects.toThrow('Sign in to send feedback.');
-    session.token = 'user-token';
+  it('never asks anyone to sign in: a guest session is started when no one is, and the server\'s sentence is passed on', async () => {
+    // no account: a guest session carries the note (owner, 11-30)
+    session.token = null; session.guests = true; session.guestStarts = 0;
+    const sent: string[] = [];
+    const ok = vi.fn(async (_u: RequestInfo | URL, init?: RequestInit) => { sent.push(String((init?.headers as Record<string, string>).authorization)); return Response.json({ reading: 'r', category: 'other', scope: 'parcel', lesson: '', engineCanChange: false, whyNot: null, reply: 'ok', changes: { pattern: null, params: {} } }); }) as unknown as typeof fetch;
+    await requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok);
+    expect(sent).toEqual(['Bearer guest-token']);
+    expect(session.guestStarts).toBe(1);
+    // guest sessions switched off for the deployment: said plainly, never "sign in"
+    session.guests = false;
+    await expect(requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok)).rejects.toThrow('Feedback needs a session: sign in to send it.');
+    // a signed-in user keeps their own session; no guest is started
+    session.token = 'user-token'; session.guestStarts = 0;
+    await requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok);
+    expect(session.guestStarts).toBe(0);
     const fetchImpl = vi.fn(async () => Response.json({ error: 'Plan feedback is not turned on for this account.' }, { status: 403 })) as unknown as typeof fetch;
     await expect(requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, fetchImpl)).rejects.toThrow('not turned on for this account');
   });
@@ -247,5 +277,26 @@ describe('guidance on later sites', () => {
     expect(guidedVerdict({ lots: 10, fails: [] }, { lots: 8, fails: [] })).toEqual({ keep: false, why: 'the guided plan has 2 fewer homes (8 against 10)' });
     expect(guidedVerdict({ lots: 10, fails: [] }, { lots: 12, fails: ['dead end'] }).keep).toBe(false);
     expect(guidedVerdict({ lots: 10, fails: [] }, { lots: 12, fails: [], status: 'skip' }).keep).toBe(false);
+  });
+});
+
+describe('what the engine applied from feedback (release feedback-steer-sf-1)', () => {
+  it('names the parcel\'s own notes and whether the lessons from elsewhere drew the plan', () => {
+    expect(engineFeedbackLine(null)).toBeNull();
+    expect(engineFeedbackLine({ own_ids: ['a'], own_pattern: 'grid', pinned: true })).toEqual({ state: 'on', text: "In the engine's plan: your 1 note on this parcel (the grid pattern is on the sheet)" });
+    expect(engineFeedbackLine({ guidance_ids: ['b', 'c'], guidance: 'won' })?.state).toBe('on');
+    const lost = engineFeedbackLine({ guidance_ids: ['b'], guidance: 'lost' })!;
+    expect(lost.state).toBe('skipped');
+    expect(lost.text).toMatch(/tried and not used/);
+  });
+  it('apartments (feedback-steer-mf-1): says why a lesson lost, and when the parcel\'s own note could not be built', () => {
+    // the live answer at fid 561936 in a rolled-back test: the note built 99 homes with 6 failed checks, the lesson 193 with 7
+    const live = engineFeedbackLine({ own: 'applied', own_ids: ['a'], own_pattern: 'street_bar_parking_behind', guidance_ids: ['b'], guidance: 'lost',
+      units: { notes: 99, lessons: 193 }, fails: { notes: 6, lessons: 7 } })!;
+    expect(live).toEqual({ state: 'on', text: "In the engine's plan: your 1 note on this parcel (the street bar parking behind pattern is on the sheet); 1 lesson from other parcels tried and not used (7 failed checks against 6)" });
+    expect(engineFeedbackLine({ guidance_ids: ['b'], guidance: 'lost', units: { notes: 99, lessons: 96 }, fails: { notes: 6, lessons: 6 } })!.text).toMatch(/96 homes against 99/);
+    const failed = engineFeedbackLine({ own: 'failed', own_ids: ['a'] })!;
+    expect(failed.state).toBe('skipped');
+    expect(failed.text).toMatch(/could not be built/);
   });
 });

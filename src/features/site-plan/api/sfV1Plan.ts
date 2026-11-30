@@ -1285,7 +1285,23 @@ export interface SfV1Candidate {
   notes?: string[] | null;
 }
 
+/** What the engine applied from feedback (fn_sf_v1_candidates_app, release feedback-steer-sf-1): the parcel's own notes,
+ *  and the lessons from other parcels that competed as one more candidate. */
+export interface SfV1FeedbackApplied {
+  own_ids?: string[];
+  own_params?: Record<string, unknown>;
+  own_pattern?: string;
+  /** the parcel's own pattern took the sheet */
+  pinned?: boolean;
+  guidance_ids?: string[];
+  lessons?: string[];
+  /** the guided candidate won the competition, or lost it (fewer homes or more code fails) */
+  guidance?: 'won' | 'lost';
+}
+
 export interface SfV1CandidatesResponse {
+  /** feedback the engine applied; absent when the parcel has no notes and no lesson reaches it */
+  feedback?: SfV1FeedbackApplied | null;
   status?: string | null;
   reason?: string | null;
   error?: string | null;
