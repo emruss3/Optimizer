@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { RenderSlab, RGBA } from '../ui/renderModel';
+import { GROUND } from './groundLayers';
 
 type XYZ = [number, number, number];
 type HeightAt = (x: number, y: number) => number;
@@ -134,7 +135,7 @@ export function approachGeometry(
   const nx = -y / length, ny = x / length, half = width / 2;
   const top = (s: number, d: number, z: number): XYZ => [start[0] + x * s + nx * d, start[1] + y * s + ny * d, z];
   const below = (p: XYZ): XYZ => [p[0], p[1], Math.min(p[2] - 0.14, heightAt(p[0], p[1]) + 0.06)];
-  const shoulder = (p: XYZ): XYZ => [p[0], p[1], Math.max(p[2], heightAt(p[0], p[1]) + 0.19)];
+  const shoulder = (p: XYZ): XYZ => [p[0], p[1], Math.max(p[2], heightAt(p[0], p[1]) + GROUND.lotLawn)];
   const concrete = new Faces(), joints = new Faces();
   for (let i = 0; i < steps; i++) {
     const a = i / steps, b = (i + 1) / steps;
@@ -195,10 +196,12 @@ export function streetDetails(path: number[][], covered: Covered): Array<{ geome
         strip(gutter, l, r, 3.79, 3.83, 0.142, h0, 0.142, h1);
         strip(gutter, l, r, 3.83, 3.99, h0, h0 - 0.006, h1, h1 - 0.006);
         strip(gutter, l, r, 3.99, 4.01, h0 - 0.006, 0.092, h1 - 0.006, 0.092);
-        strip(walks, l, r, 5.25, 6.6, 0.182, 0.197);
-        strip(walks, l, r, 5.22, 5.25, 0.054, 0.182);
-        strip(walks, l, r, 6.6, 6.63, 0.197, 0.054);
-        if (j > 0) strip(joints, l - 0.005 / length, l + 0.005 / length, 5.25, 6.6, 0.183, 0.198);
+        // Sidewalk sits above lot/parcel lawn (GROUND.lotLawn) so topo draping cannot bury it under grass.
+        const wn = GROUND.streetWalkNear, wf = GROUND.streetWalkFar;
+        strip(walks, l, r, 5.25, 6.6, wn, wf);
+        strip(walks, l, r, 5.22, 5.25, GROUND.roadVergeOuter, wn);
+        strip(walks, l, r, 6.6, 6.63, wf, GROUND.roadVergeOuter);
+        if (j > 0) strip(joints, l - 0.005 / length, l + 0.005 / length, 5.25, 6.6, wn + 0.001, wf + 0.001);
       }
     }
   }
