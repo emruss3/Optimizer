@@ -822,6 +822,10 @@ describe('podium_v1 structured parking without a garage outline', () => {
     expect(garage?.type).toBe('parking');
     expect(garage?.properties?.structured).toBe(true);
     expect(garage?.properties?.synthesized).toBe(true);
+    expect(garage?.properties?.schematic).toBe(true);
+    expect(garage?.properties?.note).toMatch(/schematic garage outline/i);
+    expect(garage?.properties?.areaSqFt).toBeUndefined(); // never as engine area
+    expect(garage?.name).toMatch(/^Schematic garage outline/);
     expect(garage?.properties?.levels).toBe(1);
     expect(garage?.properties?.stalls).toBe(162);
     expect(garage?.properties?.garageEntries?.length).toBeGreaterThan(0);
@@ -835,8 +839,13 @@ describe('podium_v1 structured parking without a garage outline', () => {
 
   it('does not invent a second garage when wrap already shipped parking.garage', () => {
     const { elements } = seedFamilyPlanToElements(WRAP_RESP);
-    expect(elements.filter(e => e.type === 'parking' && e.properties?.structured === true)).toHaveLength(1);
-    expect(elements.find(e => e.id === 'mfgen-garage')?.properties?.synthesized).toBeUndefined();
+    const garages = elements.filter(e => e.type === 'parking' && e.properties?.structured === true);
+    expect(garages).toHaveLength(1);
+    expect(garages[0]?.id).toBe('mfgen-garage');
+    expect(garages[0]?.properties?.synthesized).toBeUndefined();
+    expect(garages[0]?.properties?.schematic).toBeUndefined();
+    expect(garages[0]?.name).toBe('Garage · 2 levels · 238 stalls');
+    expect(garages[0]?.properties?.areaSqFt).toBe(68799); // engine area preserved
   });
 });
 

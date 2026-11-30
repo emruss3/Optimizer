@@ -479,30 +479,69 @@ function garageEntriesFromDrives(drives: SeedFamilyDrive[] | null | undefined): 
   return out;
 }
 
+/** Deck/court pads only — not perimeter landscape strips that would inflate a schematic plate. */
+function isDeckCourtGreen(g: Element): boolean {
+  if (g.type !== 'greenspace') return false;
+  const name = `${g.name ?? ''} ${String((g.properties as { label?: string } | undefined)?.label ?? '')}`.toLowerCase();
+  return /court|deck|podium|garage/.test(name);
+}
+
 /**
  * Podium_v1 (and any structured plan) may count stalls with no garage outline.
  * Build the plate from the buildings that stand over the garage plus any court
  * on the deck, so 3D and Section have a volume to draw.
+ * When pieces do not touch, take a convex hull of all vertices so the plate
+ * keeps every bar/court (union's MultiPolygon would otherwise drop all but
+ * the first piece — PR #276 review).
  */
 function synthesizeGaragePlate(buildings: Element[], greens: Element[]): Polygon | null {
   const over = buildings.filter(b => b.type === 'building' && b.properties?.overGarage === true);
+  // Prefer over-garage buildings. If none are tagged, fall back to residential
+  // footprints but only court/deck greens — never perimeter landscape (PR #276).
   const base = over.length ? over : buildings.filter(b => b.type === 'building' && b.properties?.use === 'residential');
+  const courtGreens = greens.filter(isDeckCourtGreen);
   const rings: number[][][][] = [];
-  for (const el of [...base, ...greens.filter(g => g.type === 'greenspace')]) {
-    const ring = el.geometry?.coordinates?.[0];
-    if (ring && ring.length >= 4) rings.push([ring as number[][]]);
+  for (const el of [...base, ...courtGreens]) {
+    const coords = el.geometry?.coordinates as number[][][] | number[][][][] | undefined;
+    if (!coords?.length) continue;
+    const polys = Array.isArray(coords[0]?.[0]?.[0]) ? coords as number[][][][] : [coords as number[][][]];
+    for (const poly of polys) {
+      const ring = poly[0];
+      if (ring && ring.length >= 4) rings.push([ring as number[][]]);
+    }
   }
   if (!rings.length) return null;
+  const close = (outer: number[][]) => (
+    outer[0]![0] === outer[outer.length - 1]![0] && outer[0]![1] === outer[outer.length - 1]![1]
+      ? outer
+      : [...outer, outer[0]!]
+  );
+  const hullOf = (pts: number[][]): number[][] => {
+    const uniq = pts.filter((p, i, a) => Number.isFinite(p[0]) && Number.isFinite(p[1])
+      && a.findIndex(q => q[0] === p[0] && q[1] === p[1]) === i) as Array<[number, number]>;
+    if (uniq.length < 3) return close(uniq);
+    const sorted = [...uniq].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cross = (o: [number, number], a: [number, number], b: [number, number]) =>
+      (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const half = (list: Array<[number, number]>) => {
+      const h: Array<[number, number]> = [];
+      for (const p of list) {
+        while (h.length >= 2 && cross(h[h.length - 2]!, h[h.length - 1]!, p) <= 0) h.pop();
+        h.push(p);
+      }
+      h.pop();
+      return h;
+    };
+    return close([...half(sorted), ...half([...sorted].reverse())]);
+  };
   try {
     const u = rings.length === 1
       ? rings
       : (polygonClipping.union(rings[0] as never, ...rings.slice(1).map(r => r as never)) as number[][][][]);
-    const outer = u[0]?.[0];
-    if (!outer || outer.length < 4) return null;
-    const closed = outer[0]![0] === outer[outer.length - 1]![0] && outer[0]![1] === outer[outer.length - 1]![1]
-      ? outer
-      : [...outer, outer[0]!];
-    return { type: 'Polygon', coordinates: [closed] };
+    const pieces = u.map(poly => close(poly[0]!)).filter(r => r.length >= 4);
+    if (!pieces.length) return null;
+    if (pieces.length === 1) return { type: 'Polygon', coordinates: [pieces[0]!] };
+    return { type: 'Polygon', coordinates: [hullOf(pieces.flat())] };
   } catch {
     const ring = base[0]?.geometry?.coordinates?.[0];
     return ring && ring.length >= 4 ? { type: 'Polygon', coordinates: [ring as number[][]] } : null;
@@ -1047,14 +1086,16 @@ export function seedFamilyPlanToElements(
         const levels = Math.max(1, aboveFromBldg || 1);
         const garageStalls = Math.max(0, Math.round(num(park?.stalls) ?? num(m.stalls) ?? 0));
         const entries = garageEntriesFromDrives(resp.drives);
-        const areaSqFt = Math.round(planarArea(plate.coordinates as Position[][]) / (0.3048 * 0.3048));
-        // ~350–400 sf/stall/level is geometrically plausible for structured parking;
-        // record the plate so massing can size a ramp well without inventing stalls.
-        const sfPerStall = levels > 0 && garageStalls > 0 ? Math.round(areaSqFt / (garageStalls / levels)) : undefined;
+        // Schematic plate only — never report areaSqFt so KPIs / impervious / scene
+        // quantities cannot treat the client outline as engine geometry (Eric review #276).
+        const schematicSf = Math.round(planarArea(plate.coordinates as Position[][]) / (0.3048 * 0.3048));
+        const sfPerStall = levels > 0 && garageStalls > 0 && schematicSf > 0
+          ? Math.round(schematicSf / (garageStalls / levels)) : undefined;
+        const levelBit = `${levels} level${levels === 1 ? '' : 's'}${below ? ` + ${below} below grade` : ''}`;
         elements.push({
           id: `${prefix}-garage`,
           type: 'parking',
-          name: `Garage · ${levels} level${levels === 1 ? '' : 's'}${below ? ` + ${below} below grade` : ''} · ${garageStalls} stalls`,
+          name: `Schematic garage outline · ${levelBit} · ${garageStalls} stalls`,
           geometry: plate,
           properties: {
             stalls: garageStalls,
@@ -1065,8 +1106,10 @@ export function seedFamilyPlanToElements(
             ...(entries.length ? { garageEntries: entries } : {}),
             ...(sfPerStall ? { sfPerStall } : {}),
             synthesized: true,
-            label: `Garage · ${levels} lvl · ${garageStalls} stalls`,
-            areaSqFt,
+            schematic: true,
+            // picture assumption — not measured engine area
+            note: 'schematic garage outline (client picture; podium_v1 did not emit parking.garage)',
+            label: `Schematic garage · ${levels} lvl · ${garageStalls} stalls`,
             styleOverride: true,
             color: '#E2E8F0',
             opacity: 0.35,

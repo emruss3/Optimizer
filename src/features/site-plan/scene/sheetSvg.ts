@@ -419,7 +419,10 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
     const c = centre(f.polygons);
     if (!c) continue;
     const [x, y] = P(c);
-    const s = f.styleRole === 'garage' ? `Garage · ${f.stalls} stalls` : `${f.stalls} stalls`;
+    const schematic = /schematic/i.test(f.name ?? '') || /schematic/i.test(f.label ?? '');
+    const s = f.styleRole === 'garage'
+      ? `${schematic ? 'Schematic garage' : 'Garage'} · ${f.stalls} stalls`
+      : `${f.stalls} stalls`;
     cands.push({ id: `park:${f.id}`, priority: LABEL_PRIORITY.parkingCount, x, y, w: s.length * 3.4 + 8, h: 11 });
     text.set(`park:${f.id}`, { lines: [s], kind: 'parking', size: 6.5 });
   }
