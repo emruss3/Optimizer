@@ -247,12 +247,25 @@ export function drape(g: THREE.BufferGeometry, terrain: Terrain, d = LATTICE_M):
   return out;
 }
 
-/** How far round the graded work the ground is eased back to the existing ground, metres. */
-export const GRADE_RUN_M = 12;
-/** How far round a building the graded surface is eased to its level pad, metres. */
-export const PAD_RUN_M = 5;
 /** The steepest the graded paved area may be. */
 export const GRADE_MAX = 0.04;
+/** Cut and fill slopes between paved work, pads and existing ground: 3 horizontal to 1 vertical
+ *  (same as STREET_STANDARDS.tieInRun / engine grading_tie_in_slope_run). */
+export const TIE_IN_RUN = 3;
+/** How far a tie-in is searched before the ground is left as it is, metres
+ *  (same as STREET_STANDARDS.tieInReachM / engine grading_tie_in_reach_max_ft). */
+export const TIE_IN_REACH_M = 60 * 0.3048;
+
+export interface GradeWall {
+  /** Polyline along the face of the wall, metres in the model. */
+  path: Array<[number, number]>;
+  /** Bottom of the wall (lower finished grade), metres above the model's zero. */
+  bottomM: number;
+  /** Top of the wall (higher finished grade), metres above the model's zero. */
+  topM: number;
+  /** Exposed height, feet. */
+  height_ft: number;
+}
 
 export interface Grade {
   /** The ground the scene stands on: the survey, graded where the work is. */
@@ -268,6 +281,8 @@ export interface Grade {
   } | null;
   /** the designed street profiles, when the plan carries its street centrelines */
   profiles?: StreetProfile[];
+  /** Retaining walls / grade breaks where a 3:1 tie-in between paved work and a pad will not fit. */
+  walls?: GradeWall[];
 }
 
 /** The surfaces the grading carries: every paved surface the plan draws, its own streets, lanes and alleys included
@@ -458,11 +473,15 @@ export function awayFrom(x: number, y: number, ring: Array<[number, number]>): n
 }
 
 /**
- * What a developer does with the ground, assumed for a picture and not a
- * grading plan: the paved area and the buildings stand on one even surface
- * fitted to the existing ground, no steeper than GRADE_MAX; each building's pad
- * is level on it; and the graded ground is eased back to the existing ground
- * over a short run round the work.
+ * What a developer does with the ground on a site without designed street
+ * centrelines (apartment drive aisles and parking), assumed for a picture and
+ * not a grading plan: the paved area stands on one even surface fitted to the
+ * existing ground, no steeper than GRADE_MAX; each building's pad is level on
+ * the existing ground under it; and between them the ground ties in at
+ * TIE_IN_RUN:1. Where that slope will not fit — a steep paved-to-adjacent drop
+ * that the old even-surface pass eased into a continuous ≤4% grass incline —
+ * the nearer finished surface wins, so the picture shows a retaining wall /
+ * grade break instead of inventing a lawn ramp.
  */
 export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]> }>, paved: Array<Array<[number, number]>>, structures: string[][] = []): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
@@ -472,36 +491,47 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     const hs: number[] = [];
     for (let x = Math.min(...xs); x <= Math.max(...xs); x += 2) for (let y = Math.min(...ys); y <= Math.max(...ys); y += 2) if (within(x, y, b.ring)) hs.push(survey.heightAt(x, y));
     if (!hs.length) hs.push(survey.heightAt(xs.reduce((a, v) => a + v, 0) / xs.length, ys.reduce((a, v) => a + v, 0) / ys.length));
-    return { low: Math.min(...hs), high: Math.max(...hs) };
+    return { low: Math.min(...hs), high: Math.max(...hs), mean: hs.reduce((a, v) => a + v, 0) / hs.length };
   });
-  const work = [...paved, ...buildings.map(b => b.ring)].filter(r => r.length >= 3);
   const pads = new Map<string, number>();
+  const pavedRings = paved.filter(r => r.length >= 3);
+  const buildingRings = buildings.map(b => b.ring).filter(r => r.length >= 3);
+  const work = [...pavedRings, ...buildingRings];
   if (!work.length) return { terrain: survey, pads, padList: [], grading: null };
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const r of work) for (const q of r) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
-  const pts: Array<[number, number, number]> = [];
-  for (let x = x0; x <= x1; x += 2) for (let y = y0; y <= y1; y += 2) if (work.some(r => within(x, y, r))) pts.push([x, y, survey.heightAt(x, y)]);
-  if (pts.length < 3) return { terrain: survey, pads, padList: [], grading: null };
-  const n = pts.length;
-  const mx = pts.reduce((a, q) => a + q[0], 0) / n, my = pts.reduce((a, q) => a + q[1], 0) / n, mz = pts.reduce((a, q) => a + q[2], 0) / n;
-  let sxx = 0, sxy = 0, syy = 0, sxz = 0, syz = 0;
-  for (const q of pts) { const dx = q[0] - mx, dy = q[1] - my, dz = q[2] - mz; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; sxz += dx * dz; syz += dy * dz; }
-  const det = sxx * syy - sxy * sxy;
-  let a = Math.abs(det) > 1e-6 ? (sxz * syy - syz * sxy) / det : 0, b = Math.abs(det) > 1e-6 ? (syz * sxx - sxz * sxy) / det : 0;
-  const natural = Math.hypot(a, b);
-  if (natural > GRADE_MAX) { a *= GRADE_MAX / natural; b *= GRADE_MAX / natural; }
-  const plane = (x: number, y: number) => mz + a * (x - mx) + b * (y - my);
-  let cut = 0, fill = 0;
-  for (const q of pts) { const dz = q[2] - plane(q[0], q[1]); cut = Math.max(cut, dz); fill = Math.max(fill, -dz); }
-  const level = buildings.map(bd => plane(bd.ring.reduce((t, q) => t + q[0], 0) / bd.ring.length, bd.ring.reduce((t, q) => t + q[1], 0) / bd.ring.length));
-  // The parts of one structure stand on one floor level: the bars of a wrap and the garage they
-  // stand round. Each group takes the level of the fitted surface at its middle, so one building
-  // does not step with the ground from bar to bar.
+
+  // Fit the ≤4% plane to the paved area alone. Buildings are not pulled onto it:
+  // their pads follow the ground under them, and a wall stands where the two
+  // cannot meet at TIE_IN_RUN:1.
+  let a = 0, b = 0, mx = 0, my = 0, mz = 0, natural = 0;
+  let plane = (_x: number, _y: number) => 0;
+  let hasPlane = false;
+  if (pavedRings.length) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const r of pavedRings) for (const q of r) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+    const pts: Array<[number, number, number]> = [];
+    for (let x = x0; x <= x1; x += 2) for (let y = y0; y <= y1; y += 2) if (pavedRings.some(r => within(x, y, r))) pts.push([x, y, survey.heightAt(x, y)]);
+    if (pts.length >= 3) {
+      const n = pts.length;
+      mx = pts.reduce((s, q) => s + q[0], 0) / n; my = pts.reduce((s, q) => s + q[1], 0) / n; mz = pts.reduce((s, q) => s + q[2], 0) / n;
+      let sxx = 0, sxy = 0, syy = 0, sxz = 0, syz = 0;
+      for (const q of pts) { const dx = q[0] - mx, dy = q[1] - my, dz = q[2] - mz; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; sxz += dx * dz; syz += dy * dz; }
+      const det = sxx * syy - sxy * sxy;
+      a = Math.abs(det) > 1e-6 ? (sxz * syy - syz * sxy) / det : 0;
+      b = Math.abs(det) > 1e-6 ? (syz * sxx - sxz * sxy) / det : 0;
+      natural = Math.hypot(a, b);
+      if (natural > GRADE_MAX) { a *= GRADE_MAX / natural; b *= GRADE_MAX / natural; }
+      plane = (x, y) => mz + a * (x - mx) + b * (y - my);
+      hasPlane = true;
+    }
+  }
+
+  // Pads follow the existing ground under each footprint (mean), not the paved
+  // plane. One structure stays on one floor.
+  const level = buildings.map((_, i) => under[i]!.mean);
   for (const ids of structures) {
     const list = buildings.map((bd, i) => (ids.includes(bd.id) ? i : -1)).filter(i => i >= 0);
     if (list.length < 2) continue;
-    const all = list.flatMap(i => buildings[i]!.ring);
-    const shared = plane(all.reduce((t, q) => t + q[0], 0) / all.length, all.reduce((t, q) => t + q[1], 0) / all.length);
+    const shared = list.reduce((s, i) => s + under[i]!.mean, 0) / list.length;
     for (const i of list) level[i] = shared;
   }
   buildings.forEach((bd, i) => pads.set(bd.id, level[i]!));
@@ -509,25 +539,142 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     building: bd.id, pad_elevation_ft: el(level[i]!), lowest_ground_ft: el(under[i]!.low), highest_ground_ft: el(under[i]!.high),
     deepest_cut_ft: tenth(Math.max(0, under[i]!.high - level[i]!)), deepest_fill_ft: tenth(Math.max(0, level[i]! - under[i]!.low)),
   }));
-  const bx0 = x0 - GRADE_RUN_M, bx1 = x1 + GRADE_RUN_M, by0 = y0 - GRADE_RUN_M, by1 = y1 + GRADE_RUN_M;
-  const ease = (t: number) => t * t * (3 - 2 * t);
-  const boxes = work.map(r => [Math.min(...r.map(q => q[0])), Math.max(...r.map(q => q[0])), Math.min(...r.map(q => q[1])), Math.max(...r.map(q => q[1]))] as const);
+
+  const run = TIE_IN_RUN, reach = TIE_IN_REACH_M;
+  const pBoxes = pavedRings.map(r => [Math.min(...r.map(q => q[0])), Math.max(...r.map(q => q[0])), Math.min(...r.map(q => q[1])), Math.max(...r.map(q => q[1]))] as const);
+  const bBoxes = buildings.map(bd => [Math.min(...bd.ring.map(q => q[0])), Math.max(...bd.ring.map(q => q[0])), Math.min(...bd.ring.map(q => q[1])), Math.max(...bd.ring.map(q => q[1]))] as const);
+  let gx0 = Infinity, gx1 = -Infinity, gy0 = Infinity, gy1 = -Infinity;
+  for (const r of work) for (const q of r) { gx0 = Math.min(gx0, q[0]); gx1 = Math.max(gx1, q[0]); gy0 = Math.min(gy0, q[1]); gy1 = Math.max(gy1, q[1]); }
+  gx0 -= reach; gx1 += reach; gy0 -= reach; gy1 += reach;
+
   const shaped = (x: number, y: number): number => {
-    let h = survey.heightAt(x, y);
-    if (x < bx0 || x > bx1 || y < by0 || y > by1) return h;
-    let d = GRADE_RUN_M;
-    for (let i = 0; i < work.length && d > 0; i++) {
-      const bb = boxes[i]!;
-      if (x < bb[0] - d || x > bb[1] + d || y < bb[2] - d || y > bb[3] + d) continue;
-      d = Math.min(d, awayFrom(x, y, work[i]!));
+    const e = survey.heightAt(x, y);
+    if (x < gx0 || x > gx1 || y < gy0 || y > gy1) return e;
+    // Finished surfaces first: paved plane and level pads.
+    if (hasPlane) {
+      for (let i = 0; i < pavedRings.length; i++) {
+        const bb = pBoxes[i]!;
+        if (x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, pavedRings[i]!)) return plane(x, y);
+      }
     }
-    if (d < GRADE_RUN_M) { const k = ease(d / GRADE_RUN_M); h = plane(x, y) * (1 - k) + h * k; }
-    buildings.forEach((bd, i) => {
-      const db = awayFrom(x, y, bd.ring);
-      if (db < PAD_RUN_M) { const k = ease(db / PAD_RUN_M); h = level[i]! * (1 - k) + h * k; }
-    });
-    return h;
+    for (let i = 0; i < buildings.length; i++) {
+      const bb = bBoxes[i]!;
+      if (x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, buildings[i]!.ring)) return level[i]!;
+    }
+    // 3:1 tie-ins from every finished edge. Where paved and pad disagree the
+    // break sits on the paved edge (same line as the retaining wall): outside
+    // paved, take only the pad-side band (zPad ∓ d/run), not the nearer of the
+    // two surfaces (which jumped halfway and left the wall standing alone).
+    let lo = -Infinity, hi = Infinity;
+    let padLo = -Infinity, padHi = Infinity, hasPad = false;
+    if (hasPlane) {
+      for (let i = 0; i < pavedRings.length; i++) {
+        const bb = pBoxes[i]!;
+        if (x < bb[0] - reach || x > bb[1] + reach || y < bb[2] - reach || y > bb[3] + reach) continue;
+        const d = awayFrom(x, y, pavedRings[i]!);
+        if (d > reach) continue;
+        const z = plane(x, y);
+        lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run);
+      }
+    }
+    for (let i = 0; i < buildings.length; i++) {
+      const bb = bBoxes[i]!;
+      if (x < bb[0] - reach || x > bb[1] + reach || y < bb[2] - reach || y > bb[3] + reach) continue;
+      const d = awayFrom(x, y, buildings[i]!.ring);
+      if (d > reach) continue;
+      const z = level[i]!;
+      lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run);
+      padLo = Math.max(padLo, z - d / run); padHi = Math.min(padHi, z + d / run); hasPad = true;
+    }
+    if (lo > hi) return hasPad ? Math.min(padHi, Math.max(padLo, e)) : e;
+    if (!(lo > -Infinity) && !(hi < Infinity)) return e;
+    return Math.min(hi, Math.max(lo, e));
   };
+
+  let cut = 0, fill = 0;
+  const step = 4;
+  const nx = Math.ceil((gx1 - gx0) / step) + 1, ny = Math.ceil((gy1 - gy0) / step) + 1;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const x = gx0 + i * step, y = gy0 + j * step, h = shaped(x, y), eg = survey.heightAt(x, y);
+    cut = Math.max(cut, eg - h); fill = Math.max(fill, h - eg);
+  }
+
+  // Retaining walls on paved edges that face a pad the 3:1 slope cannot reach.
+  // Top/bottom are the finished ground on each side of the edge (same break
+  // shaped() puts there), not the raw pad-minus-paved difference. Chains split
+  // when the step height changes so one long face does not borrow the tallest
+  // step along its whole length.
+  const walls: GradeWall[] = [];
+  const minWallM = 0.25;
+  const edgeEps = 0.25;
+  if (hasPlane && buildings.length) {
+    const edgeStep = 2;
+    for (const ring of pavedRings) {
+      let chain: Array<[number, number]> | null = null;
+      let bottom = 0, top = 0;
+      const flush = () => {
+        if (chain && chain.length >= 2 && top - bottom >= minWallM) {
+          walls.push({
+            path: chain,
+            bottomM: bottom,
+            topM: top,
+            height_ft: tenth(top - bottom),
+          });
+        }
+        chain = null;
+      };
+      // Signed area: positive → CCW, outward normal is (dy, -dx) / len for CCW rings.
+      let area = 0;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[j]!, b = ring[i]!;
+        area += a[0] * b[1] - b[0] * a[1];
+      }
+      const outSign = area >= 0 ? 1 : -1;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[j]!, b = ring[i]!;
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+        if (!(len > 0)) continue;
+        const nx = outSign * dy / len, ny = outSign * -dx / len;
+        const n = Math.max(1, Math.ceil(len / edgeStep));
+        for (let k = 0; k < n; k++) {
+          const t0 = k / n, t1 = (k + 1) / n;
+          const x0 = a[0] + dx * t0, y0 = a[1] + dy * t0;
+          const x1 = a[0] + dx * t1, y1 = a[1] + dy * t1;
+          const xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+          let bestI = -1, bestD = Infinity;
+          for (let bi = 0; bi < buildings.length; bi++) {
+            const bb = bBoxes[bi]!;
+            if (xm < bb[0] - reach || xm > bb[1] + reach || ym < bb[2] - reach || ym > bb[3] + reach) continue;
+            const d = awayFrom(xm, ym, buildings[bi]!.ring);
+            if (d < bestD) { bestD = d; bestI = bi; }
+          }
+          if (bestI < 0 || !(bestD < reach)) { flush(); continue; }
+          const zPave = plane(xm, ym);
+          const zPad = level[bestI]!;
+          const dz = Math.abs(zPad - zPave);
+          if (dz < minWallM || dz <= bestD / run + 0.05) { flush(); continue; }
+          // Finished ground each side of the edge (step lives here with the wall).
+          const zIn = shaped(xm - nx * edgeEps, ym - ny * edgeEps);
+          const zOut = shaped(xm + nx * edgeEps, ym + ny * edgeEps);
+          const lo = Math.min(zIn, zOut), hi = Math.max(zIn, zOut);
+          if (hi - lo < minWallM) { flush(); continue; }
+          if (!chain) {
+            chain = [[x0, y0], [x1, y1]];
+            bottom = lo; top = hi;
+          } else if (Math.abs(lo - bottom) < 0.15 && Math.abs(hi - top) < 0.15) {
+            chain.push([x1, y1]);
+            bottom = (bottom + lo) / 2; top = (top + hi) / 2;
+          } else {
+            flush();
+            chain = [[x0, y0], [x1, y1]];
+            bottom = lo; top = hi;
+          }
+        }
+      }
+      flush();
+    }
+  }
+
   const memo = new Map<number, number>();
   const terrain: Terrain = {
     ...survey,
@@ -541,8 +688,9 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   };
   return {
     terrain, pads, padList,
+    ...(walls.length ? { walls } : {}),
     grading: {
-      rule: `Assumed for the picture, not a grading plan: the streets, the paved area and the buildings stand on one even surface fitted to the existing ground, no steeper than ${Math.round(GRADE_MAX * 100)}%; each building's pad is level on it; the graded ground meets the existing ground over ${Math.round(GRADE_RUN_M / FT)} ft round the work.`,
+      rule: `Assumed for the picture, not a grading plan: paved areas stand on one even surface fitted to the existing ground, no steeper than ${Math.round(GRADE_MAX * 100)}%; each building's pad is level on the ground under it; the ground ties back at ${TIE_IN_RUN}:1, and where that will not fit a retaining wall / grade break stands at the paved edge.`,
       existing_slope_pct: Math.round(natural * 1000) / 10,
       graded_slope_pct: Math.round(Math.hypot(a, b) * 1000) / 10,
       deepest_cut_ft: tenth(cut), deepest_fill_ft: tenth(fill),
