@@ -10,8 +10,15 @@ import { residentialHomes } from './housing/placement';
 import { HOME_DESIGNS } from './housing/originalDesigns';
 import { projectPlansFor } from './housing/projectPlans';
 import {
+  isApartmentMassingPlan,
   schemeAllowsHomeDesigns,
 } from './housing/homeDesignsGate';
+import { isLanesParcel } from './housing/theLanesRoute';
+import {
+  BUILDABLE_PLANS_EVENT,
+  openBuildablePlansForParcel,
+  type BuildablePlansState,
+} from './housing/buildablePlansRoute';
 import { useSitePlanState } from './state/useSitePlanState';
 import { workerManager } from '../../workers/workerManager';
 import type { Element, FeasibilityViolation } from '../../engine/types';
@@ -175,6 +182,7 @@ function savedSchedule(m: { totalUnits?: number | null; stallsDrawn?: number | n
 }
 
 const HomeStudio = React.lazy(() => loadChunk('home studio', () => import('./housing/HomeStudio')));
+const BuildablePlansWorkspace = React.lazy(() => loadChunk('buildable plans workspace', () => import('./housing/BuildablePlansWorkspace')));
 
 const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   const {
@@ -248,9 +256,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   }, []);
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [homesOpen, setHomesOpen] = useState(false);
+  const [plansWorkspaceOpen, setPlansWorkspaceOpen] = useState(false);
   const [houseStudy, setHouseStudy] = useState<{ parcel: string; base: Element[]; study: HomePlacement } | null>(null);
   /** Bumped when a home-design preview lands so 3D massing reframes on that house. */
   const closeHomes = useCallback(() => { setHomesOpen(false); setHouseStudy(null); }, []);
+  useEffect(() => {
+    const onPlans = (e: Event) => {
+      const detail = (e as CustomEvent<BuildablePlansState>).detail;
+      setPlansWorkspaceOpen(Boolean(detail?.open));
+    };
+    document.addEventListener(BUILDABLE_PLANS_EVENT, onPlans);
+    return () => document.removeEventListener(BUILDABLE_PLANS_EVENT, onPlans);
+  }, []);
   // which sheet the Export menu opened, and whether it asked for the whole set
   const [sheetsAsk, setSheetsAsk] = useState<{ initial: 'plan' | 'view' | 'section'; printSet: boolean }>({ initial: 'plan', printSet: false });
   const [sceneSelection, setSceneSelection] = useState<SelectionCache | null>(null);
@@ -3788,7 +3805,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     [sfStockDesigns, baseElements, homeSetbacks],
   );
   const homesAvailable = schemeAllowsHomeDesigns({ layoutShown, product, houseCount: residentialHomes(baseElements).length });
+  const apartmentMassing = isApartmentMassingPlan({ layoutShown, product });
   const projectPlans = useMemo(() => projectPlansFor(parcelIdStr), [parcelIdStr]);
+  const lanesGoverningLoaded = false; // SP 2022SP-062-001 is not in the engine (theLanesRoute)
+  const governingRulesLoaded = !(isLanesParcel({ ogc_fid: parcelIdStr }) || projectPlans?.project.projectId === 'the-lanes-2500-w-heiman') || lanesGoverningLoaded;
   // Session milestones (lib/timeline): the planner shell, the compiled context, each settled plan revision.
   useEffect(() => { mark('planner-shell', { ogcFid: parcelIdStr }); }, [parcelIdStr]);
   useEffect(() => {
@@ -4711,15 +4731,44 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
             3D Massing
           </button>
           {homesAvailable && (
+            <>
+              <button
+                type="button"
+                data-testid="home-designs"
+                onClick={() => (homesOpen ? closeHomes() : setHomesOpen(true))}
+                aria-expanded={homesOpen}
+                title="Inspect homes and browse designs for the selected lot"
+                className="px-3 py-1.5 border-l border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
+              >
+                Buildable plans
+              </button>
+              <button
+                type="button"
+                data-testid="buildable-plans-workspace"
+                onClick={() => {
+                  if (plansWorkspaceOpen) setPlansWorkspaceOpen(false);
+                  else openBuildablePlansForParcel(parcelIdStr, 'designer');
+                }}
+                aria-expanded={plansWorkspaceOpen}
+                title="Buildable plans workspace: library, project designer, review"
+                className="px-3 py-1.5 border-l border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
+              >
+                Plans workspace
+              </button>
+            </>
+          )}
+          {apartmentMassing && (
             <button
               type="button"
-              data-testid="home-designs"
-              onClick={() => homesOpen ? closeHomes() : setHomesOpen(true)}
-              aria-expanded={homesOpen}
-              title="Inspect homes and browse designs for the selected lot"
-              className="px-3 py-1.5 border-l border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
+              data-testid="buildings-parking-stub"
+              title="Multifamily apartments use Buildings & Parking — not the detached-home Buildable plans portal"
+              className="px-3 py-1.5 border-l border-gray-200 bg-white text-gray-500"
+              onClick={() => {
+                setDockTab('schemes');
+                setDockOpen(true);
+              }}
             >
-              Buildable plans
+              Buildings &amp; Parking
             </button>
           )}
           {!classicDrawing && scene && scene.buildings.length > 0 && (
@@ -4840,6 +4889,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           designs={HOME_DESIGNS}
           projectDesignIds={projectPlans?.designIds ?? []}
           projectName={projectPlans?.project.name ?? null}
+          projectMissing={projectPlans?.project.missing ?? null}
+          governingRulesLoaded={governingRulesLoaded}
           stockPlans={sfStockDesigns}
           stockSetbacks={homeSetbacks}
           stockEligibilityRows={stockRows}
@@ -4856,6 +4907,29 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           onPreview={study => {
             setHouseStudy({ parcel: parcelIdStr, base: baseElements, study });
             handleSceneSelection([study.house]);
+          }}
+        />
+      </React.Suspense></ErrorBoundary>}
+      {plansWorkspaceOpen && !apartmentMassing && <ErrorBoundary fallback={null}><React.Suspense fallback={null}>
+        <BuildablePlansWorkspace
+          elements={baseElements}
+          parcelId={parcelIdStr}
+          open={plansWorkspaceOpen}
+          onClose={() => setPlansWorkspaceOpen(false)}
+          onOpenLotDesigner={({ lotKey }) => {
+            setPlansWorkspaceOpen(false);
+            setHomesOpen(true);
+            if (!lotKey) return;
+            const houses = residentialHomes(baseElements);
+            const house =
+              houses.find((e) => e.id === lotKey) ||
+              houses.find((e) => e.properties?.lotId === lotKey) ||
+              houses.find((e) => e.id === `lanes-house-${String(lotKey).replace(/^lanes-lot-/, '')}`);
+            if (house) handleSceneSelection([house.id]);
+          }}
+          onApplyProposal={(designId, houseId) => {
+            handleConceptApply(designId, houseId);
+            handleSceneSelection([houseId]);
           }}
         />
       </React.Suspense></ErrorBoundary>}

@@ -18,6 +18,73 @@ export const LANES_IDS = {
   unitParcel: /^081140E0(0[1-9]|1[0-9]|20)00CO$/,
 } as const;
 
+/**
+ * Phase 1 unit parcels with stable lot IDs (unit index 037–056), not array order.
+ * Source: qa/sites/the-lanes/phase1-envelopes.json (queried 2026-11-30).
+ * Catalogue types B/E/F bind to West Heiman studies; A/C/D/G/H are stand-ins.
+ */
+export interface LanesPhase1Unit {
+  /** Recorded unit index (037–056) — the stable lot key on the reference block. */
+  unitIndex: number;
+  ogcFid: number;
+  parcelNumber: string;
+  address: string;
+  /** Architect type letter from A1.01. */
+  recordedType: string;
+}
+
+export const LANES_PHASE1_UNITS: readonly LanesPhase1Unit[] = [
+  { unitIndex: 37, ogcFid: 670578, parcelNumber: '081140E00100CO', address: '301 Edith Circle', recordedType: 'D' },
+  { unitIndex: 38, ogcFid: 701062, parcelNumber: '081140E00200CO', address: '303 Edith Circle', recordedType: 'G' },
+  { unitIndex: 39, ogcFid: 701270, parcelNumber: '081140E00300CO', address: '305 Edith Circle', recordedType: 'F' },
+  { unitIndex: 40, ogcFid: 701224, parcelNumber: '081140E00400CO', address: '307 Edith Circle', recordedType: 'E' },
+  { unitIndex: 41, ogcFid: 701235, parcelNumber: '081140E00500CO', address: '309 Edith Circle', recordedType: 'B' },
+  { unitIndex: 42, ogcFid: 701191, parcelNumber: '081140E00600CO', address: '311 Edith Circle', recordedType: 'H' },
+  { unitIndex: 43, ogcFid: 550308, parcelNumber: '081140E00700CO', address: '313 Edith Circle', recordedType: 'F' },
+  { unitIndex: 44, ogcFid: 691932, parcelNumber: '081140E00800CO', address: '315 Edith Circle', recordedType: 'C' },
+  { unitIndex: 45, ogcFid: 701272, parcelNumber: '081140E00900CO', address: '317 Edith Circle', recordedType: 'E' },
+  { unitIndex: 46, ogcFid: 550846, parcelNumber: '081140E01000CO', address: '319 Edith Circle', recordedType: 'G' },
+  { unitIndex: 47, ogcFid: 701293, parcelNumber: '081140E01100CO', address: '321 Edith Circle', recordedType: 'H' },
+  { unitIndex: 48, ogcFid: 550494, parcelNumber: '081140E01200CO', address: '323 Edith Circle', recordedType: 'D' },
+  { unitIndex: 49, ogcFid: 552204, parcelNumber: '081140E01300CO', address: '414 Hudson Way', recordedType: 'A' },
+  { unitIndex: 50, ogcFid: 701181, parcelNumber: '081140E01400CO', address: '412 Hudson Way', recordedType: 'F' },
+  { unitIndex: 51, ogcFid: 691629, parcelNumber: '081140E01500CO', address: '410 Hudson Way', recordedType: 'C' },
+  { unitIndex: 52, ogcFid: 551659, parcelNumber: '081140E01600CO', address: '408 Hudson Way', recordedType: 'H' },
+  { unitIndex: 53, ogcFid: 701168, parcelNumber: '081140E01700CO', address: '406 Hudson Way', recordedType: 'B' },
+  { unitIndex: 54, ogcFid: 701229, parcelNumber: '081140E01800CO', address: '404 Hudson Way', recordedType: 'F' },
+  { unitIndex: 55, ogcFid: 681768, parcelNumber: '081140E01900CO', address: '402 Hudson Way', recordedType: 'G' },
+  { unitIndex: 56, ogcFid: 550822, parcelNumber: '081140E02000CO', address: '400 Hudson Way', recordedType: 'A' },
+] as const;
+
+/** ogc_fid strings for every Lanes parcel the project plan link must cover. */
+export function lanesProjectParcelIds(): string[] {
+  return [
+    String(LANES_IDS.masterFid),
+    String(LANES_IDS.commonFid),
+    ...LANES_PHASE1_UNITS.map((u) => String(u.ogcFid)),
+  ];
+}
+
+/** Stable lot key for a Phase 1 unit (never array index). */
+export function lanesLotId(unitIndex: number): string {
+  return `lanes-lot-${unitIndex}`;
+}
+
+export function lanesHouseId(unitIndex: number): string {
+  return `lanes-house-${unitIndex}`;
+}
+
+export function lanesUnitByFid(ogcFid: string | number | null | undefined): LanesPhase1Unit | null {
+  if (ogcFid == null) return null;
+  const n = Number(ogcFid);
+  return LANES_PHASE1_UNITS.find((u) => u.ogcFid === n) ?? null;
+}
+
+export function lanesUnitByIndex(unitIndex: number): LanesPhase1Unit | null {
+  return LANES_PHASE1_UNITS.find((u) => u.unitIndex === unitIndex) ?? null;
+}
+
+
 /** What governs the project, and the record the block is drawn from. */
 export const LANES_GOVERNING = {
   sp: '2022SP-062-001', ordinance: 'BL2023-1712',

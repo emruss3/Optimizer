@@ -15,6 +15,7 @@ import { geom2274To4326 } from '../../../utils/tnStatePlane';
 import { feature4326To3857 } from '../../../utils/reproject';
 import { commitConcept } from './carry';
 import { WEST_HEIMAN_IDS } from './westHeimanDesigns';
+import { LANES_GOVERNING } from './theLanesRoute';
 
 type P = [number, number];
 export interface LanesUnit { index: number; address: string; type: string; hand: string; parcelNumber: string; ring2274: P[] }
@@ -134,8 +135,30 @@ export function buildLanesBlock(data: LanesBlockData): LanesBlock {
   const homes: LanesBlock['homes'] = [];
   for (const u of units) {
     const designId = BY_TYPE[u.type] ?? STAND_IN, standIn = !BY_TYPE[u.type];
-    const r = commitConcept(designId, `lanes-house-${u.index}`, plan, site);
-    if (r.ok) plan = r.elements;
+    const houseId = `lanes-house-${u.index}`;
+    const r = commitConcept(designId, houseId, plan, site);
+    if (r.ok) {
+      // Mark as-recorded / illustrative placement (not a verified SP fit). Stable lotId already on the pad.
+      plan = r.elements.map((el) => {
+        if (el.id !== houseId) return el;
+        return {
+          ...el,
+          properties: {
+            ...el.properties,
+            housingAssignmentSource: 'recorded',
+            housingPlacementKind: 'recorded',
+            housingPlacementStatus: 'schematic',
+            housingStandIn: standIn,
+            recordedType: u.type,
+            unitIndex: u.index,
+            parcelNumber: u.parcelNumber,
+            housingFitReason: standIn
+              ? `As-recorded type ${u.type}: no catalogue sheet — stand-in ${designId} (illustrative; SP ${LANES_GOVERNING.sp} not loaded)`
+              : `As-recorded type ${u.type} → catalogue study ${designId} (illustrative placement; SP ${LANES_GOVERNING.sp} not loaded)`,
+          },
+        };
+      });
+    }
     homes.push({ index: u.index, address: u.address, type: u.type, designId, standIn, placed: r.ok, ...(r.ok ? {} : { reason: r.reason }) });
   }
   return { elements: plan, site, homes };

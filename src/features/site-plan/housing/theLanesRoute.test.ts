@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING } from './theLanesRoute';
+import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, LANES_PHASE1_UNITS } from './theLanesRoute';
+import { placementStateFromHouse } from './planStates';
+import { projectPlansFor } from './projectPlans';
 
 describe('The Lanes in the product (audit 99ebcc9: a real route, sourced, with what is missing labelled)', () => {
   it('knows the project\'s parcels by their verified IDs, and not its numbered neighbours', () => {
@@ -23,5 +25,16 @@ describe('The Lanes in the product (audit 99ebcc9: a real route, sourced, with w
     expect(by.inferred!.detail).toMatch(/curb lines are not surveyed/);
     expect(by['not loaded']!.layer).toContain(LANES_GOVERNING.sp);
     expect(r.basis).toMatch(/not checked against SP 2022SP-062-001 \(BL2023-1712\), which is not loaded/);
+  });
+  it('marks as-recorded placements and keeps My Plans linked for Lot 37', async () => {
+    const r = await lanesReferenceBlock();
+    const lot37 = r.elements.find(e => e.id === 'lanes-house-37');
+    expect(lot37).toBeTruthy();
+    expect(placementStateFromHouse(lot37!.properties)).toBe('recorded');
+    expect(lot37!.properties.housingStandIn).toBe(true);
+    expect(lot37!.properties.recordedType).toBe('D');
+    expect(lot37!.properties.lotId).toBe('lanes-lot-37');
+    const unit = LANES_PHASE1_UNITS.find(u => u.unitIndex === 37)!;
+    expect(projectPlansFor(unit.ogcFid)?.designIds.length).toBe(3);
   });
 });
