@@ -83,6 +83,7 @@ import { fetchPlannerNeighbors, type PlannerNeighbors } from './api/neighbors';
 import { fetchParcelTopo, topoView, TopoGrid, type ParcelTopo } from './api/parcelTopo';
 import { buildSheetAnnotations, buildSheetTitleBlock } from './api/sheetAnnotations';
 import { StreetProfilePanel, buildStreetProfiles } from './ui/StreetProfile';
+import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, type LanesReference } from './housing/theLanesRoute';
 import {
   compilePlannerContext,
   plannerContextToDesignContext,
@@ -669,6 +670,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       })
       .catch(() => setVersionSaved({ name, ok: false }));
   }, [savePlanToDb, parcelIdStr, config, elements, metrics, violations, investmentAnalysis, activeCandidateId, mfCandidates]);
+
+  // The Lanes (audit 99ebcc9): the SP is not loaded, so the engine draws nothing here; the planner offers the Phase 1
+  // reference block from the recorded envelopes, labelled by what each part rests on (housing/theLanesRoute)
+  const lanesParcel = isLanesParcel(parcel as never);
+  const [lanesRef, setLanesRef] = useState<{ fid: number | null; state: 'loading' | 'shown' | 'error'; ref?: LanesReference; error?: string } | null>(null);
+  const openLanesReference = useCallback(() => {
+    const fid = contextOgcFid ?? null;
+    setLanesRef({ fid, state: 'loading' });
+    void lanesReferenceBlock().then(r => {
+      setPlanOutput(r.elements, null);
+      setPlanBasis(r.basis);
+      setLanesRef({ fid, state: 'shown', ref: r });
+    }).catch(err => setLanesRef({ fid, state: 'error', error: String(err) }));
+  }, [contextOgcFid, setPlanOutput]);
 
   const handleLoadPlan = useCallback(
     (plan: SavedSitePlan) => {
@@ -3512,6 +3527,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   // a preview calculated on an older draft (even if its first vertices match).
   const activeHome = houseStudy?.parcel === parcelIdStr && houseStudy.base === baseElements ? houseStudy.study : null;
   const displayElements = activeHome?.elements ?? baseElements;
+  // The Lanes reference block is on the sheet: its own elements, as built (their ids), not a flag that could outlive them
+  const lanesOnSheet = lanesParcel && displayElements.some(e => typeof e.id === 'string' && /^lanes-house-\d+$/.test(e.id));
   const displayBasis = activeHome ? activeHome.name + ' · original home design study. ' + activeHome.basis : seedViewOn && seedRender
     ? seedRender.basis + (seedRender.inFamily ? ` · in-family: ${seedRender.inFamily}` : '')
     : planBasis;
@@ -4520,6 +4537,29 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           </div>
         </div>
       )}
+      {lanesParcel && (
+        <div data-testid="lanes-reference" data-state={lanesRef?.fid === contextOgcFid ? lanesRef?.state ?? 'offered' : 'offered'} className="mx-4 mt-3 rounded-lg border border-sky-300 bg-sky-50 px-4 py-3 text-sm text-sky-950">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">The Lanes · Phase 1 recorded reference block</span>
+            <span className="text-xs text-sky-800">SP {LANES_GOVERNING.sp} ({LANES_GOVERNING.ordinance}) governs; it is not loaded, so the block is drawn from the record, not generated or checked against the SP.</span>
+            <button type="button" data-testid="lanes-reference-open" onClick={openLanesReference} disabled={lanesRef?.state === 'loading' && lanesRef.fid === contextOgcFid}
+              className="ml-auto rounded border border-sky-400 bg-white px-2 py-0.5 text-xs font-medium text-sky-900 hover:bg-sky-100 disabled:opacity-60">
+              {lanesRef?.state === 'loading' && lanesRef.fid === contextOgcFid ? 'Placing the 20 homes…' : lanesRef?.state === 'shown' && lanesRef.fid === contextOgcFid ? 'Draw it again' : 'Open the reference block'}
+            </button>
+          </div>
+          {lanesRef?.fid === contextOgcFid && lanesRef.state === 'error' && <div className="mt-1 text-xs text-red-700">The block could not be built: {lanesRef.error}</div>}
+          {lanesRef?.fid === contextOgcFid && lanesRef.state === 'shown' && lanesRef.ref && (
+            <ul className="mt-2 grid grid-cols-1 gap-x-4 gap-y-0.5 text-xs sm:grid-cols-2" data-testid="lanes-reference-evidence">
+              {lanesRef.ref.evidence.map(e => (
+                <li key={e.layer} data-basis={e.basis}>
+                  <span className={`mr-1 rounded px-1 py-px text-[10px] font-medium ${e.basis === 'recorded' || e.basis === 'catalogue' ? 'bg-emerald-100 text-emerald-900' : e.basis === 'not loaded' ? 'bg-red-100 text-red-900' : 'bg-amber-100 text-amber-900'}`}>{e.basis}</span>
+                  {e.layer}: <span className="text-sky-800">{e.detail}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {unsupportedUse && !nonResidentialOnly && (() => {
         // the ordinance caps the parcel row carries (the compiler is not asked for a use it cannot type)
         const row = parcel as unknown as Record<string, unknown>;
@@ -4610,6 +4650,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           empty={
             isGenerating || isGeneratingLots
               ? { state: 'generating' }
+              : lanesOnSheet
+                ? { state: 'reference', reason: `Reference block on the sheet: ${displayElements.filter(e => typeof e.id === 'string' && /^lanes-house-\d+$/.test(e.id)).length} homes on The Lanes' recorded Phase 1 envelopes (not generated; no figures are computed without the SP)` }
               : spOrdinance
                 ? { state: 'blocked', reason: `Specific Plan ordinance ${spOrdinance.ordinance ?? ''}${spOrdinance.caseNo ? ` (${spOrdinance.caseNo})` : ''} is not loaded; no as-of-right use resolves from the district alone`.replace('  ', ' ') }
               : unsupportedUse
@@ -5215,7 +5257,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
               blocked outright. Whatever numbers a context-free solve would
               show cannot be traced to an ordinance, so nothing is shown.
               (Covers the 3D view too — same container.) */}
-          {compileBlocked && sfPlanOnSheet && (
+          {compileBlocked && lanesOnSheet && (
+            // The Lanes reference block is drawn from the record, not generated: like a finished by-right result it stays
+            // readable, and the canvas says why no context stands behind it (audit 99ebcc9)
+            <div data-testid="compile-blocked-banner" className="absolute right-3 bottom-16 z-30 max-w-[38%] rounded-md border border-slate-300 bg-slate-900/90 px-3 py-2 text-xs text-slate-100">
+              No compiled context: SP {LANES_GOVERNING.sp} ({LANES_GOVERNING.ordinance}) is not loaded. The plan below is The Lanes Phase 1 reference block, drawn from the recorded envelopes, not generated and not checked against the SP.
+            </div>
+          )}
+          {compileBlocked && sfPlanOnSheet && !lanesOnSheet && (
             // A finished lot-fit result stays readable when the massing
             // context fails: the block is a banner, not a curtain (0 W
             // Trinity Ln, the cohort retest: the overlay dimmed the zero-lot
@@ -5231,7 +5280,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
               </button>
             </div>
           )}
-          {compileBlocked && !sfPlanOnSheet && (
+          {compileBlocked && !sfPlanOnSheet && !lanesOnSheet && (
             <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-900/85 text-center px-8 rounded-lg">
               <div className="text-white text-base font-semibold">
                 Massing blocked — zoning context unavailable
