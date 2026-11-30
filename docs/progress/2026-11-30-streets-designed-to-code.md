@@ -112,6 +112,14 @@ The 3D view draws the same, corrected profiles.
 
 7.09 ac are regraded. A civil would rebalance the import, by lowering pads or streets where the limits allow.
 
+**Sheet A-04, Street profiles,** in the exhibit set (Export → Full exhibit set, or the sheets dialog). It shows:
+- the four longest designed streets: existing and designed grade, cut and fill shaded, junctions, and each street's check summary;
+- the earthwork of the same grading;
+- the assumptions, and "not a construction drawing".
+
+Shorter streets are counted on the sheet and listed in full in the Profile tab and the CSV. A-04 reads the same data the Profile tab does (`readDesignedStreets` in the workspace), so the tab, the sheet and the 3D view are one design.
+
+![Bowfield, sheet A-04](evidence/bowfield-sheet-a04.jpg)
+
 **Still open:**
-- The profiles on the exported sheet set; only the CSV leaves the app today.
 - Confirming the standards against the current Metro documents, still blocked by the network.

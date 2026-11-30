@@ -147,6 +147,26 @@ describe('scene from the saved multifamily plan (488278, 1710 Meharry Blvd)', ()
     schedule: { units: meharry.metrics?.units as number, stalls: meharry.metrics?.stalls as number },
   })!;
 
+  it('A-04: the designed street profiles and the earthwork of the 3D grading, on the set\'s own page', async () => {
+    const { renderProfileSheet, PROFILES_PER_SHEET } = await import('./profileSheet');
+    const { gradeDesigned } = await import('../render3d/terrain');
+    const { designedStreetReports } = await import('../render3d/streetProfileReport');
+    const hills = { heightAt: (x: number) => 0.06 * x + Math.sin(x / 20), outside: () => 0, zeroFt: 440, elevationFt: () => 440, source: 'test', samples: 1, rangeFt: [430, 470] as [number, number] };
+    const lines = Array.from({ length: 6 }, (_, i) => ({ id: `st:cl${i}`, line: [[0, i * 60], [120 + i * 30, i * 60]] as Array<[number, number]> }));
+    const reports = designedStreetReports(gradeDesigned(hills, [], [], [], lines).profiles!, 440, () => 'Street');
+    const ew = { cutCy: 1200, fillCy: 1500, netCy: 300, streetCutCy: 700, streetFillCy: 900, disturbedAcres: 2.1, cellFt: 7 };
+    const sheet = renderProfileSheet(scene, { project: '1710 MEHARRY BLVD', subtitle: 'RM20', date: '2026-11-30', notes: [] }, 'slide', reports, ew, 'abc12345');
+    expect(sheet.svg).toContain('data-sheet="A-04"');
+    expect(sheet.drawn).toBe(PROFILES_PER_SHEET);
+    expect(sheet.omitted).toBe(6 - PROFILES_PER_SHEET);
+    expect((sheet.svg.match(/data-role="street-profile"/g) ?? []).length).toBe(PROFILES_PER_SHEET);
+    expect((sheet.svg.match(/data-role="designed"/g) ?? []).length).toBe(PROFILES_PER_SHEET);
+    expect(sheet.svg).toMatch(/cut 1,200 cy · fill 1,500 cy · net 300 cy import/);
+    expect(sheet.svg).toMatch(/2 shorter streets in the app&#39;s Profile tab|2 shorter streets in the app's Profile tab/);
+    expect(sheet.svg).toMatch(/not a construction drawing/);
+    expect(sheet.svg).toMatch(/rev abc12345/);
+  });
+
   it('cuts a section through the building: its stories at the scene heights, between the property lines', () => {
     const sheet = renderSectionSheet(scene, { project: '1710 MEHARRY BLVD', subtitle: 'RM20', date: '2026-11-12', notes: [] }, 'slide');
     expect(sheet.drawn).toBe(1);
