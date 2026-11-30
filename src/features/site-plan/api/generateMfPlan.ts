@@ -1143,14 +1143,40 @@ export function seedFamilyPlanToElements(
   const stallsReported = num(m.stalls) ?? num(resp.parking?.stalls);
   // A podium or wrap garage holds its stalls inside the building: nothing is drawn as bays, so the count is the
   // garage's own, labelled as such, and never compared with drawn surface stalls.
-  const structured = resp.parking?.structured === true
-    || resp.parking?.strategy === 'podium_garage'
-    || resp.parking?.strategy === 'wrap_garage'
-    || elements.some(e => e.type === 'parking' && e.properties?.structured === true);
-  const stallsStructured = structured ? stallsReported : null;
-  const stalls = stallsDrawn ?? stallsReported;
+  // Schematic client plates (podium_v1 without parking.garage) are a picture only —
+  // never authoritative structured supply (535 Main P0, 2026-11-30).
+  const schematicGarage = elements.some(e =>
+    e.type === 'parking'
+    && e.properties?.structured === true
+    && (e.properties?.schematic === true || e.properties?.synthesized === true),
+  );
+  const authoritativeGarage = elements.some(e =>
+    e.type === 'parking'
+    && e.properties?.structured === true
+    && e.properties?.schematic !== true
+    && e.properties?.synthesized !== true,
+  );
+  const structured = authoritativeGarage
+    || (!schematicGarage && (
+      resp.parking?.structured === true
+      || resp.parking?.strategy === 'podium_garage'
+      || resp.parking?.strategy === 'wrap_garage'
+    ));
+  const stallsStructured = structured && !schematicGarage ? stallsReported : null;
+  const stallsSchematic = schematicGarage && !authoritativeGarage ? stallsReported : null;
+  const stallsModeled = schematicGarage && !authoritativeGarage ? stallsReported : null;
+  // Provided supply never includes a schematic outline claim.
+  const stalls = stallsDrawn ?? (schematicGarage && !authoritativeGarage ? null : stallsReported);
   const summaryDisagrees = stallsDrawn != null && stallsReported != null && stallsDrawn !== stallsReported;
   const stallsRequired = num(resp.parking?.stalls_required_at_placed) ?? num(resp.parking?.stalls_required) ?? num(legacy.stalls_required);
+  const parkingStatus = opts.house
+    ? { parkingStatus: 'not_evaluated' as const, parkingStatusReason: 'the house sketch draws no parking and the district\'s requirement for one house was not evaluated' }
+    : schematicGarage && !authoritativeGarage
+      ? {
+          parkingStatus: 'needs_verification' as const,
+          parkingStatusReason: 'schematic garage outline only — engine stall claim is modeled, not drawn supply; routes and stalls not verified',
+        }
+      : parkingStatusOf(stallsDrawn, stallsReported, explainStallCounts(bays, stallsReported, units, num((m as { parking_ratio_provided?: unknown }).parking_ratio_provided)));
   const metrics: SiteMetrics | null = gsf
     ? ({
         totalBuiltSF: gsf,
@@ -1170,11 +1196,11 @@ export function seedFamilyPlanToElements(
         // "0 / 0" in the strip under a table that said 2, 2026-11-09).
         stallsRequired: opts.house ? undefined : (stallsRequired ?? undefined),
         stallsDrawn: stallsDrawn ?? undefined,
-        stallsReported: structured ? undefined : (stallsReported ?? undefined),
+        stallsReported: (structured || (schematicGarage && !authoritativeGarage)) ? undefined : (stallsReported ?? undefined),
         stallsStructured: stallsStructured ?? undefined,
-        ...(opts.house
-          ? { parkingStatus: 'not_evaluated' as const, parkingStatusReason: 'the house sketch draws no parking and the district\'s requirement for one house was not evaluated' }
-          : parkingStatusOf(stallsDrawn, stallsReported, explainStallCounts(bays, stallsReported, units, num((m as { parking_ratio_provided?: unknown }).parking_ratio_provided)))),
+        stallsModeled: stallsModeled ?? undefined,
+        stallsSchematic: stallsSchematic ?? undefined,
+        ...parkingStatus,
         violations: [],
         warnings: [],
         zoningCompliant: true,
