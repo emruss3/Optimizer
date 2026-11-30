@@ -15,7 +15,7 @@ vi.mock('../../../lib/supabase', () => ({
   },
 }));
 
-import { describeChanges, guidedVerdict, keptChanges, mergeChanges, planForFeedback, productOf, requestPlanFeedback, startingChanges, type FeedbackLevers } from './planFeedback';
+import { describeChanges, engineFeedbackLine, guidedVerdict, keptChanges, mergeChanges, planForFeedback, productOf, requestPlanFeedback, startingChanges, type FeedbackLevers } from './planFeedback';
 
 // the server function is plain JavaScript outside the app's sources
 interface Fn {
@@ -277,5 +277,16 @@ describe('guidance on later sites', () => {
     expect(guidedVerdict({ lots: 10, fails: [] }, { lots: 8, fails: [] })).toEqual({ keep: false, why: 'the guided plan has 2 fewer homes (8 against 10)' });
     expect(guidedVerdict({ lots: 10, fails: [] }, { lots: 12, fails: ['dead end'] }).keep).toBe(false);
     expect(guidedVerdict({ lots: 10, fails: [] }, { lots: 12, fails: [], status: 'skip' }).keep).toBe(false);
+  });
+});
+
+describe('what the engine applied from feedback (release feedback-steer-sf-1)', () => {
+  it('names the parcel\'s own notes and whether the lessons from elsewhere drew the plan', () => {
+    expect(engineFeedbackLine(null)).toBeNull();
+    expect(engineFeedbackLine({ own_ids: ['a'], own_pattern: 'grid', pinned: true })).toEqual({ state: 'on', text: "In the engine's plan: your 1 note on this parcel (the grid pattern is on the sheet)" });
+    expect(engineFeedbackLine({ guidance_ids: ['b', 'c'], guidance: 'won' })?.state).toBe('on');
+    const lost = engineFeedbackLine({ guidance_ids: ['b'], guidance: 'lost' })!;
+    expect(lost.state).toBe('skipped');
+    expect(lost.text).toMatch(/tried and not used/);
   });
 });
