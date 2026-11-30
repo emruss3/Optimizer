@@ -608,6 +608,46 @@ export function isSeedFamilyResponse(resp: MfPlanResponse | SeedFamilyResponse |
 const seedTo3857 = <T extends SeedFamilyGeom>(g: T): T =>
   feature4326To3857(geom2274To4326(g as never) as never) as T;
 
+/**
+ * The engine builds mix counts with floor(units × pct / 100) and never returns
+ * the remainder (535 Main St wrap: 131 headline, mix 13+52+45+19 = 129; seed
+ * 75 → 74). Rebuild the integer counts from the row percentages with largest
+ * remainder so the mix sums to the plan's unit count before it is shared
+ * across buildings. Only tops up a short mix; never drops typed homes.
+ */
+export function reconcileMixToPlanUnits(
+  mix: NonNullable<NonNullable<SeedFamilyResponse['metrics']>['mix']>,
+  planUnits: number | null | undefined,
+): NonNullable<NonNullable<SeedFamilyResponse['metrics']>['mix']> {
+  if (!mix.length) return mix;
+  const target = planUnits != null && Number.isFinite(planUnits) && planUnits > 0
+    ? Math.round(planUnits)
+    : 0;
+  if (target <= 0) return mix;
+  const current = mix.reduce((s, r) => s + Math.max(0, Math.round(r.units ?? 0)), 0);
+  if (current <= 0 || current >= target) return mix;
+
+  const pcts = mix.map(r => {
+    const p = Number(r.pct);
+    return Number.isFinite(p) && p > 0 ? p : 0;
+  });
+  const pctSum = pcts.reduce((a, b) => a + b, 0);
+  if (!(pctSum > 0)) return mix;
+
+  const raw = pcts.map(p => target * (p / pctSum));
+  const counts = raw.map(Math.floor);
+  let left = target - counts.reduce((a, b) => a + b, 0);
+  const order = raw
+    .map((r, i) => ({ i, frac: r - Math.floor(r) }))
+    .sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    counts[i] += 1;
+    left -= 1;
+  }
+  return mix.map((r, i) => ({ ...r, units: counts[i] }));
+}
+
 /** Distribute the server's plan-level unit mix across structures by GSF share
  *  (largest remainder per type, so totals stay exact). */
 function apportionMix(
@@ -806,12 +846,15 @@ export function seedFamilyPlanToElements(
     const total = gsfs.reduce((a, b) => a + b, 0);
     return total > 0 ? gsfs.map(g => g / total) : structures.map(() => 1 / Math.max(1, structures.length));
   })();
-  const mixes = m.mix?.length ? apportionMix(m.mix, gsfShares) : null;
   // The plan's own unit count (the seed's `units`, the max-GSF generator's
   // `units_est`): with no mix to share, it is shared across the structures by
   // GSF (largest remainder), so the sheet's labels add up to the headline
   // (0 Smith Springs Rd: "37 units" on the bar under "42 apartments").
   const planUnits = num(m.units) ?? num((m as unknown as { units_est?: unknown }).units_est);
+  // Top up a server mix that floor() left short of the plan count (Main St
+  // 131 vs 129) before sharing it across bars, so header / sheet / 3D agree.
+  const planMix = m.mix?.length ? reconcileMixToPlanUnits(m.mix, planUnits) : null;
+  const mixes = planMix ? apportionMix(planMix, gsfShares) : null;
   const sharedUnits = !mixes && planUnits != null && structures.length > 0
     ? (() => {
         const raw = gsfShares.map(s => s * planUnits);
@@ -843,9 +886,8 @@ export function seedFamilyPlanToElements(
     // noise on the sheet; Eric, 2026-09-03). The token still travels in
     // properties.compositionNote for the headline and the receipts.
     // One structure carries the engine's own unit count (the headline reads
-    // the same number); several share the server's mix by GSF. The mix rows
-    // can sum one short of the engine's count (server-side rounding) — the
-    // sheet must not show 69 under a headline that says 70.
+    // the same number); several share the server's mix by GSF. The mix was
+    // reconciled to the plan count above, so bar labels add up to the headline.
     const mixUnits = mixes ? mixes[i].reduce((s, e) => s + e.count, 0) : null;
     const unitsHere = structures.length === 1
       ? (planUnits ?? mixUnits ?? unitsEst)
