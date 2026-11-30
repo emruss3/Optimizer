@@ -17,6 +17,8 @@ import { buildSiteModel, loadTreeKit, plantId } from './siteScene';
 import { aerialShot, approachShot, prominentSubject, streetShot, DEFAULT_RENDER_SUN, FT, type Shot } from './shots';
 import { BUILD_SHA } from '../../../lib/buildInfo';
 import siteAssets from './siteAssets.json';
+/** Exact on-disk catalog bytes — must match scripts/render4k/render_job.py shared_catalog. */
+import siteAssetsSource from './siteAssets.json?raw';
 
 export const RENDER_JOB_SCHEMA = 1;
 const SENSOR_MM = 36;
@@ -90,6 +92,9 @@ export interface RenderJob {
 const ft = (m: number) => Math.round((m / FT) * 1000) / 1000;
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 const digest = async (value: unknown) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value))));
+const digestText = async (text: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+/** SHA-256 of siteAssets.json file bytes — stable across JS and Blender's Python. */
+export const siteAssetsFileSha256 = () => digestText(siteAssetsSource);
 
 /** Reconstruct a job camera in the browser for projection parity checks. */
 export function browserCamera(c: JobCamera, width = 1920, height = 1080): THREE.PerspectiveCamera {
@@ -293,7 +298,7 @@ export async function buildRenderJob(
 
     const sunKey = opts.sunKey ?? DEFAULT_RENDER_SUN.key, solarHour = opts.sunHour ?? DEFAULT_RENDER_SUN.hour;
     const sun = sunPosition(SUN_DATES.find(d => d.key === sunKey)?.dayOfYear ?? 80, solarHour, data.origin.latDeg);
-    const appearance = { preset: opts.preset ?? 'daylight', style: opts.style, kit: siteAssets.version, assets_sha256: await digest(siteAssets), build: BUILD_SHA };
+    const appearance = { preset: opts.preset ?? 'daylight', style: opts.style, kit: siteAssets.version, assets_sha256: await siteAssetsFileSha256(), build: BUILD_SHA };
     const quantities = {
       buildings: scene.buildings.length,
       stories: scene.buildings.map(x => x.height.levelsFt.length),

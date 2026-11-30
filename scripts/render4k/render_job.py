@@ -212,8 +212,9 @@ def file_digest(path):
 
 def shared_catalog(job, report):
     catalog = json.loads(ASSET_CATALOG.read_text())
-    lock = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode()
-    checksum = hashlib.sha256(lock).hexdigest()
+    # Hash the on-disk catalog bytes. Re-serializing via json.dumps disagrees with
+    # JavaScript JSON.stringify on whole floats (2.0 vs 2) and blocks every daylight job.
+    checksum = hashlib.sha256(ASSET_CATALOG.read_bytes()).hexdigest()
     appearance = job.get("appearance", {})
     if appearance and (appearance["kit"] != catalog["version"] or appearance.get("assets_sha256") != checksum):
         raise ValueError("The worker and render job have different asset catalogs")
