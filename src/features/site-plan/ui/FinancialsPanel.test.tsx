@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { FinancialsPanel } from './FinancialsPanel';
-import { financialsPlan, readFlag, type Financials } from '../api/planFinancials';
+import { FINANCIALS_NO_SESSION, financialsPlan, readFlag, type Financials } from '../api/planFinancials';
 
 // the engine's answer on the handoff's test plan (parcel 487850, podium, 123 units financed, 116 drawn), 11-30
 const sample: Financials = {
@@ -42,6 +42,10 @@ describe('the Financials tab (platform financials, 11-30)', () => {
     expect(screen.getByTestId('financials-mix-differ').textContent).toMatch(/drawn 4 studio · 14 1br · 12 2br · 5 3br; financed 4 studio · 20 1br · 10 2br · 1 3br/);
     expect(screen.getByTestId('financials-program').textContent).toMatch(/Drawn/);
     expect(screen.getByTestId('financials-uses').textContent).toMatch(/Interest paid from operations \(outside the total\)\$2,311,722/);
+  });
+  it('offers sign-in, not a dead end, when guest sessions are off (owner 2026-11-30: the feedback portal did not work)', () => {
+    render(<FinancialsPanel state={{ status: 'done', data: { available: false, reason: FINANCIALS_NO_SESSION } }} drawnUnits={35} options={{}} onOptions={() => {}} onRun={() => {}} />);
+    expect(screen.getByTestId('financials-signin').textContent).toMatch(/goes with an account/);
   });
   it('names every flag for what it is: chosen values, caveats, market figures, gaps', () => {
     render(<FinancialsPanel state={{ status: 'done', data: sample }} drawnUnits={123} options={{}} onOptions={() => {}} onRun={() => {}} />);

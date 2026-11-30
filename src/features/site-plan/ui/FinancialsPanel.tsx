@@ -5,7 +5,8 @@
  * financed unit count stands beside the drawn one when they differ (owner ruling, 11-30). Yield on cost leads.
  */
 import React from 'react';
-import { financialsReasonText, pct, readFlag, usd, type Financials, type FinancialsOptions, type FinancialsResult } from '../api/planFinancials';
+import { FINANCIALS_NO_SESSION, financialsReasonText, pct, readFlag, usd, type Financials, type FinancialsOptions, type FinancialsResult } from '../api/planFinancials';
+import { SignInForm } from '../../../components/SignInForm';
 
 const Row: React.FC<{ label: string; value: string; strong?: boolean; testid?: string }> = ({ label, value, strong, testid }) => (
   <div className={`flex justify-between gap-3 py-0.5 ${strong ? 'font-semibold text-gray-900 border-t border-gray-200 mt-0.5 pt-1' : 'text-gray-700'}`} data-testid={testid}>
@@ -59,7 +60,15 @@ export const FinancialsPanel: React.FC<{
     return (
       <div className="p-3 space-y-2" data-testid="financials" data-state="unavailable">
         {controls}
-        <div className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">No proforma for this plan: {financialsReasonText(state.data.reason)}</div>
+        {state.data.reason === FINANCIALS_NO_SESSION || state.data.reason === 'sign_in_required' ? (
+          // guest sessions are off: an account works instead (owner, 2026-11-30)
+          <div className="max-w-xs" data-testid="financials-signin">
+            <p className="text-[11px] text-gray-600 mb-1.5">{FINANCIALS_NO_SESSION}</p>
+            <SignInForm intro="Sign in, or create an account, to see the proforma." onSignedIn={onRun} testid="financials-signin-form" />
+          </div>
+        ) : (
+          <div className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">No proforma for this plan: {financialsReasonText(state.data.reason)}</div>
+        )}
       </div>
     );
   }

@@ -1,5 +1,58 @@
 # Joint optimization, step 1: the unit program fed back into the plan. Cohort before and after (2026-11-30)
 
+## Released (owner, 2026-11-30)
+
+The owner's answers:
+1. "Go ahead and fix it": use the market mix now, and size the building to fit.
+2. "You don't want to build 5k SF homes when the neighborhood is all 2.5k SF. So we need sales context to know what the size should be."
+3. "No one builds single family homes that are 925 SF. That's not market. Make sure you differentiate single family sizes and multifamily."
+
+What is live:
+
+- **Apartments: homes sized to the rent comps.** `fn_mf_market_home_size` gives the unit-weighted net size of the rent comps around the parcel, over the product's efficiency. Examples: 786 net / 925 gross at Meharry (8 comps within 3 miles); 768 / 904 on suburban parcels (whole-market comps, flagged).
+  - Where the legal unit cap binds, the frontage drafter targets the capped homes at that size. It no longer fills the envelope at 1,550 GSF per home.
+  - The size never goes below the brief's band or its location floor.
+  - The drafter flags `homes_sized_to_market_v1` and records `home_size` with its basis.
+  - Session setting `mf.size_to_program = off` restores the old behaviour, for comparison.
+- **Apartments: the market mix on every plan.** `fn_generate_mf_site_plan_v2_app` applies `fn_mf_unit_program_feedback`.
+  - The plan carries the market's units and mix, with the generator's own count kept as `units_engine`.
+  - Each building carries its share of the homes and the mix, interleaved by type so the totals stay exact.
+  - The app draws each building's mix at the comps' sizes and rents (`marketMixForBar`).
+- **For-sale homes: sized from homes, never from apartments.** `fn_res_market_home_size` gives the median finished area of homes built recently near the parcel, by product, from the public assessor building records. Detached means single-family on its own lot or acreage. Attached means horizontal regimes and townhouse condominiums, not stacked flats. The radius widens from 1 to 5 miles until there are 15 homes.
+  - `fn_plan_proforma` uses it when a plan states no home size, flagged `home_size_from_local_homes`. Before, it used a fixed assumption.
+  - The two readers share nothing: apartments read rent comps, houses read built homes.
+
+| Parcel | Detached single-family (median, middle half) | Apartment home (gross) |
+|---|---|---|
+| 293105 | 2,236 SF (2,037–2,458), 57 homes within 1 mile | 904 SF |
+| 488278 Meharry | 2,191 SF (1,597–2,561), 128 homes within 1 mile | 925 SF |
+| 661807 The Lanes | 2,186 SF (1,788–2,524), 143 homes within 1 mile | 988 SF |
+| 680364 (suburban) | 2,764 SF (1,887–3,478), 95 homes within 5 miles | 904 SF |
+
+### The drawn cohort, envelope-filled (run `up2`) against market-sized (run `up3`), 36 plans
+
+| | Envelope-filled, as drawn | Market-sized, as drawn |
+|---|---|---|
+| Homes drawn | 2,861 | 2,886 |
+| Homes after the market program | | 2,844 |
+| Building area | 3,892,222 GSF | 2,842,212 GSF |
+| Parking stalls | 4,609 | 4,064 |
+| Total cost | $946.4M | $724.2M |
+| Profit (5-year hold) | $142.3M | $398.5M |
+| Median yield on cost | 4.86% | 8.26% |
+| Plans at or above 6% | 7 | 23 |
+
+**Still to do.** Six plans still fill the envelope: 314022, 479422, 670072, 672424, 673974 and 679195. All six are drawn by the older `seed_v2` engine, which wins where the frontage drafter draws no plan. It still sizes homes from `public.unit_spec`.
+
+The house and townhome generators place catalogue designs. Their drawn floor areas are not yet checked against `fn_res_market_home_size`, though the proforma now prices the local size.
+
+The absolute levels still rest on:
+- urban-core rent comps for suburban parcels;
+- one hard-cost basis;
+- assessed land values.
+
+The rest of this note is the comparison shown to the owner before the release.
+
 Platform financials handoff, "do next" item 1: feed the unit program back into the generator, behind an option. Run the cohort before and after, and do not release without the owner seeing the comparison. **This is that comparison. The option is off.**
 
 ## What was built (live, off)

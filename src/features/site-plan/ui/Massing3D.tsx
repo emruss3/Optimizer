@@ -13,6 +13,7 @@ import { normalizeToPolygon } from '../../../engine/geometry';
 import type { DrawingScene } from '../scene/types';
 import { SceneInspector } from './SceneInspector';
 import { RenderView } from '../render3d/RenderView';
+import { DEFAULT_RENDER_SUN } from '../render3d/shots';
 import { useArchStyle } from './archStyle';
 
 const ORBIT_VIEW = new OrbitView({ orbitAxis: 'Z' });
@@ -118,10 +119,9 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
   );
 
   const [viewState, setViewState] = useState<Record<string, unknown> | null>(null);
-  // The rendered view opens on an equinox afternoon: a raking light that
-  // models the walls and casts a shadow. The original view keeps its noon.
-  const [sunKey, setSunKey] = useState(scene ? 'mar21' : 'jun21');
-  const [sunHour, setSunHour] = useState(scene ? 15 : 12);
+  // Both views open at peak sun (owner, 2026-11-30): the summer solstice at solar noon.
+  const [sunKey, setSunKey] = useState<string>(DEFAULT_RENDER_SUN.key);
+  const [sunHour, setSunHour] = useState<number>(DEFAULT_RENDER_SUN.hour);
   const [shadows, setShadows] = useState(true);
   // A renderer failure deck reports asynchronously (device lost, WebGL
   // unavailable) is re-thrown on the next render so the planner's boundary

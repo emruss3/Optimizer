@@ -1,6 +1,7 @@
 import React from 'react';
 import { ChevronDown, ChevronRight, RotateCcw, MousePointer, MousePointer2 } from 'lucide-react';
 import { useUIStore } from '../store/ui';
+import { legendClasses } from '../map/parcelLegend';
 
 interface MapControlsProps {
   /** Reloads the map's parcels. The button shows only when a reload is wired. */
@@ -22,8 +23,14 @@ export default function MapControls({ onReload, parcelStats }: MapControlsProps)
     setFilterMode, 
     setColorMode, 
     setSelectionMode,
-    clearSelectedParcels 
+    clearSelectedParcels,
+    legendHidden,
+    toggleLegendClass,
+    showOnlyLegendClass,
+    showAllLegendClasses,
   } = useUIStore();
+  const classes = legendClasses(colorMode);
+  const hidden = legendHidden[colorMode];
   const [isExpanded, setIsExpanded] = React.useState(true);
 
   const changeFilterMode = (mode: 'all' | 'large' | 'huge') => {
@@ -174,68 +181,47 @@ export default function MapControls({ onReload, parcelStats }: MapControlsProps)
             </div>
           )}
 
-          {/* Color Legend */}
-          <div>
-            <h4 className="font-bold text-sm text-gray-800 mb-2">🎨 Color Legend</h4>
-            {colorMode === 'size' ? (
-              <div className="space-y-1 text-xs">
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-red-400 rounded"></div>
-                  <span>{'Tiny (<1k sqft)'}</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-orange-400 rounded"></div>
-                  <span>{'Small (1-2k sqft)'}</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-blue-400 rounded"></div>
-                  <span>{'Medium (2-5k sqft)'}</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-blue-700 rounded"></div>
-                  <span>{'Large (5-20k sqft)'}</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-blue-900 rounded"></div>
-                  <span>{'Huge (20k+ sqft)'}</span>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-1 text-xs">
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-green-500 rounded"></div>
-                  <span>Single-Family (RS)</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-blue-500 rounded"></div>
-                  <span>Multi-Family (R)</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-indigo-500 rounded"></div>
-                  <span>Residential Mixed (RM)</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-amber-500 rounded"></div>
-                  <span>Commercial (C)</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-red-500 rounded"></div>
-                  <span>Mixed-Use (MU)</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-gray-500 rounded"></div>
-                  <span>Industrial (I)</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-purple-500 rounded"></div>
-                  <span>Special Purpose (SP)</span>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-3 h-3 bg-emerald-500 rounded"></div>
-                  <span>Agricultural/Open (AG/OS)</span>
-                </div>
-              </div>
-            )}
+          {/* Colour legend: each entry filters the map (owner, 2026-11-30) */}
+          <div data-testid="map-legend" data-mode={colorMode}>
+            <div className="flex items-baseline justify-between mb-1">
+              <h4 className="font-bold text-sm text-gray-800">Color legend</h4>
+              {hidden.length > 0 && (
+                <button type="button" onClick={() => showAllLegendClasses(colorMode)} className="text-[11px] text-blue-600 hover:underline" data-testid="legend-show-all">
+                  Show all
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-gray-500 mb-1.5">Click a class to hide or show it on the map.</p>
+            <ul className="space-y-0.5 text-xs">
+              {classes.map(c => {
+                const off = hidden.includes(c.id);
+                return (
+                  <li key={c.id} className="group flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => toggleLegendClass(colorMode, c.id)}
+                      aria-pressed={!off}
+                      title={off ? `Show ${c.label}` : `Hide ${c.label}`}
+                      className={`flex-1 flex items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-gray-100 ${off ? 'text-gray-400' : 'text-gray-800'}`}
+                      data-testid={`legend-${c.id}`}
+                      data-shown={off ? 'false' : 'true'}
+                    >
+                      <span className="w-3 h-3 rounded flex-shrink-0 border" style={{ backgroundColor: off ? 'transparent' : c.color, borderColor: c.color }} />
+                      <span className={off ? 'line-through' : ''}>{c.label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => showOnlyLegendClass(colorMode, c.id, classes.map(x => x.id))}
+                      className="text-[10px] text-blue-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:underline px-1"
+                      title={`Show only ${c.label}`}
+                      data-testid={`legend-only-${c.id}`}
+                    >
+                      only
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
 
 {onReload && (
