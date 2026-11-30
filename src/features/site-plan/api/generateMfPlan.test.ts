@@ -1111,3 +1111,79 @@ describe('the market unit program on the drawing (owner 2026-11-30: the planner 
     expect((blds[0]!.properties.unitMix as Array<{ count: number }>).reduce((s, m) => s + m.count, 0)).toBe(75);
   });
 });
+
+// Live audit P0: Ocala / Gallatin designated entry was mid-frontage while the
+// driveway approached elsewhere. With mapped frontage in hand, the adapter
+// re-anchors and spurs the last few feet to the curb.
+describe('seedFamilyPlanToElements — Ocala/Gallatin entry re-anchor', () => {
+  const cases = [
+    { name: '441 Ocala Dr', file: './__fixtures__/ocala-664749-entry.json' },
+    { name: '2600 Gallatin Pike', file: './__fixtures__/gallatin-624220-entry.json' },
+  ] as const;
+
+  for (const { name, file } of cases) {
+    it(`${name}: re-anchors site entry and adds a curb spur`, async () => {
+      const fix = (await import(file)).default as {
+        parcel_ogc_fid: number;
+        access: { side: string };
+        entry_2274: { type: string; coordinates: number[] };
+        drive_geom_2274: { type: string; coordinates: number[][][] };
+        primary_frontage_2274: { type: string; coordinates: number[][] };
+      };
+      const { feature4326To3857 } = await import('../../../utils/reproject');
+      const { geom2274To4326 } = await import('../../../utils/tnStatePlane');
+      const frontageLine = (feature4326To3857(geom2274To4326(fix.primary_frontage_2274 as never) as never) as { coordinates: number[][] }).coordinates;
+
+      const resp: SeedFamilyResponse = {
+        parcel_ogc_fid: fix.parcel_ogc_fid,
+        typology: 'multifamily',
+        generator_version: 'seed_v2',
+        buildings: [{
+          structure_id: 1,
+          geom_2274: rect2274(fix.entry_2274.coordinates[0]! - 80, fix.entry_2274.coordinates[1]! - 200, 120, 80),
+          footprint_sqft: 9600,
+          gsf: 28800,
+          stories: 3,
+          is_single_polygon: true,
+        }],
+        drives: [{
+          kind: 'access',
+          geom_2274: fix.drive_geom_2274 as never,
+          entry_2274: fix.entry_2274 as never,
+        }],
+        access: { side: fix.access.side },
+        parking: { bays: [], stalls: 40, strategy: 'aisle_first', stalls_required: 40 },
+        metrics: { gsf: 28800, units: 20, stalls: 40, stories: 3 },
+        flags: ['seed_v2_deterministic'],
+      };
+
+      const { elements, flags } = seedFamilyPlanToElements(resp, { frontageLines: [frontageLine] });
+      expect(flags).toContain('entry_reanchored_to_frontage_contact');
+      expect(flags).not.toContain('none'); // access.side "none" must not become a lane claim
+
+      const accessDrive = elements.find(e => e.type === 'circulation' && e.properties?.siteEntry);
+      expect(accessDrive).toBeTruthy();
+      expect(accessDrive!.properties?.entryReanchored).toBe(true);
+      expect(accessDrive!.properties?.accessSide).toBeUndefined();
+
+      const spur = elements.find(e => e.properties?.curbSpur === true);
+      expect(spur).toBeTruthy();
+
+      const entry = accessDrive!.properties!.siteEntry as number[];
+      // Anchored entry lands on the primary frontage (within ~2 canvas metres).
+      let best = Infinity;
+      for (let i = 1; i < frontageLine.length; i++) {
+        const ax = frontageLine[i - 1]![0]!, ay = frontageLine[i - 1]![1]!;
+        const bx = frontageLine[i]![0]!, by = frontageLine[i]![1]!;
+        const ex = bx - ax, ey = by - ay, len2 = ex * ex + ey * ey;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, ((entry[0]! - ax) * ex + (entry[1]! - ay) * ey) / len2)) : 0;
+        best = Math.min(best, Math.hypot(entry[0]! - (ax + t * ex), entry[1]! - (ay + t * ey)));
+      }
+      expect(best).toBeLessThan(2);
+
+      // With the spur, the drawn network reaches the mapped frontage.
+      const access = mfAccessSummary(elements, null, 3, frontageLine);
+      expect(access.curb).toBe(true);
+    });
+  }
+});
