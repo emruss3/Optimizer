@@ -1,4 +1,4 @@
-import { WEST_HEIMAN_DESIGNS } from './westHeimanDesigns';
+import { WEST_HEIMAN_DESIGNS, WEST_HEIMAN_TYPE_DESIGNS } from './westHeimanDesigns';
 import { MIDDLE_TENNESSEE_DESIGNS } from './middleTennesseeDesigns';
 
 // Original Middle Tennessee feasibility designs. Coordinates are outside-to-outside feet.
@@ -616,6 +616,7 @@ export const HOME_DESIGNS: HomeDesign[] = [
   },
   ...MIDDLE_TENNESSEE_DESIGNS,
   ...WEST_HEIMAN_DESIGNS,
+  ...WEST_HEIMAN_TYPE_DESIGNS,
 ];
 
 export const findHome = (id: unknown) => HOME_DESIGNS.find((h) => h.id === id);
