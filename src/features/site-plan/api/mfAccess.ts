@@ -83,7 +83,7 @@ export function ringDistance(a: number[][], b: number[][]): number {
   return best;
 }
 
-const ringOf = (el: Element): number[][] | null => {
+export const ringOf = (el: Element): number[][] | null => {
   const r = el.geometry?.coordinates?.[0] as number[][] | undefined;
   return r && r.length >= 4 ? r : null;
 };
@@ -184,7 +184,7 @@ function driveComponents(drives: number[][][], tolM: number): number[] {
   return drives.map((_, i) => find(i));
 }
 
-function collectDrives(elements: Element[]): number[][][] {
+export function collectDrives(elements: Element[]): number[][][] {
   return elements.filter(e => e.type === 'circulation').map(ringOf).filter((r): r is number[][] => r != null);
 }
 

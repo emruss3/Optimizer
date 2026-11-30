@@ -17,6 +17,8 @@ export interface ParkingCounts {
   drawn: number | null;
   reported: number | null;
   reachable: number | null;
+  /** usable in a stall-by-stall takeoff at 9 x 18 ft (api/stallTakeoff) */
+  fitted: number | null;
   /** stalls inside a parking structure (podium or wrap garage), not drawn as bays */
   structured: number | null;
   required: number | null;
@@ -33,6 +35,7 @@ export function parkingCounts(m: SiteMetrics | null | undefined): ParkingCounts 
     drawn: drawn ?? (reported == null && m?.stallsStructured == null ? num(m?.stallsProvided) : null),
     reported,
     reachable: num(m?.stallsReachable),
+    fitted: num(m?.stallsFitted),
     structured: num(m?.stallsStructured),
     required: num(m?.stallsRequired) && (m?.stallsRequired as number) > 0 ? num(m?.stallsRequired) : null,
     requiredEvaluated: m?.parkingStatus !== 'not_evaluated',
@@ -52,6 +55,7 @@ export function parkingSupplyParts(c: ParkingCounts): string[] {
   if (c.drawn != null) parts.push(`${c.drawn.toLocaleString()} drawn`);
   if (c.reported != null && c.reported !== c.drawn) parts.push(`${c.reported.toLocaleString()} in the engine summary`);
   if (c.reachable != null && c.reachable !== c.drawn) parts.push(`${c.reachable.toLocaleString()} reachable from the street`);
+  if (c.fitted != null && c.fitted !== (c.reachable ?? c.drawn)) parts.push(`${c.fitted.toLocaleString()} usable at 9 × 18 ft on an aisle`);
   if (!parts.length && c.reported != null) parts.push(`${c.reported.toLocaleString()} in the engine summary`);
   return parts;
 }
