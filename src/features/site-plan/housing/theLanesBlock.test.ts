@@ -7,9 +7,14 @@ const data = JSON.parse(readFileSync(resolve(__dirname, '../../../../qa/sites/th
 
 describe('The Lanes Phase 1 reference block, placed through the product (commitConcept)', () => {
   const block = buildLanesBlock(data);
-  it('places all 20 homes on their recorded envelopes, catalogue types as themselves, the rest marked stand-in', () => {
+  it('places all 20 homes on their recorded envelopes, each type as its own architect design (11-30: no stand-ins)', () => {
     expect(block.homes.filter(h => !h.placed)).toEqual([]);
-    expect(block.homes.filter(h => !h.standIn).map(h => h.type).sort()).toEqual(['B', 'B', 'E', 'E', 'F', 'F', 'F', 'F']);
+    expect(block.homes.filter(h => h.standIn)).toEqual([]);
+    expect(block.homes.filter(h => !h.schematicPlan).map(h => h.type).sort()).toEqual(['B', 'B', 'E', 'E', 'F', 'F', 'F', 'F']);
+    expect([...new Set(block.homes.filter(h => h.schematicPlan).map(h => h.type))].sort()).toEqual(['A', 'C', 'D', 'G', 'H']);
+    // each type its own design: no two types share a design
+    const byType = new Map(block.homes.map(h => [h.type, h.designId]));
+    expect(new Set(byType.values()).size).toBe(byType.size);
   });
 
   it('turns every garage to the alley and every front walk to the home\'s own street (rear-load, as recorded)', () => {

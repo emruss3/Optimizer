@@ -30,10 +30,11 @@ function plan() {
 }
 
 describe('complete authored housing catalog', () => {
-  it('registers fifteen distinct authored concepts', () => {
-    // Pocket Cottage (tn-pocket-cottage-v1) is an extra catalogue concept on this branch.
-    expect(HOME_DESIGNS).toHaveLength(15);
-    expect(new Set(HOME_DESIGNS.map(h => h.id)).size).toBe(15);
+  it('registers twenty distinct authored concepts', () => {
+    // Pocket Cottage (tn-pocket-cottage-v1) is an extra catalogue concept on this branch; West Heiman types A, C, D, G
+    // and H (the 06/17/2025 presentation set, 11-30) complete The Lanes' eight types.
+    expect(HOME_DESIGNS).toHaveLength(20);
+    expect(new Set(HOME_DESIGNS.map(h => h.id)).size).toBe(20);
     expect(HOME_DESIGNS.some(h => h.id === 'tn-pocket-cottage-v1')).toBe(true);
   });
 

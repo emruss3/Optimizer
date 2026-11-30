@@ -141,8 +141,8 @@ export const LANES_G2_MISSING: readonly { id: string; item: string; blocks: stri
   },
   {
     id: 'sheets-acdgh',
-    item: 'Catalogue sheets for unit types A, C, D, G, H',
-    blocks: 'Stand-in replacements; ≥1 real option per eligible Phase 1 lot without stand-in',
+    item: 'Dimensioned architectural sheets for unit types A, C, D, G, H (beyond 06/17/2025 presentation schematics)',
+    blocks: 'DIMENSIONED_PROJECT_PLANS; non-schematic room positions; permit-ready badges',
   },
   {
     id: 'sheet-rights',
@@ -151,20 +151,31 @@ export const LANES_G2_MISSING: readonly { id: string; item: string; blocks: stri
   },
 ] as const;
 
-/** Catalogue design id for a recorded type letter; null → stand-in required. */
+/**
+ * Catalogue / presentation design id for a recorded type letter; null → stand-in.
+ * B/E/F: West Heiman Revision 14 studies. A/C/D/G/H: 06/17/2025 presentation schematics
+ * (program + street face; room positions after nearest B/E/F plan).
+ */
 export const LANES_CATALOGUE_BY_TYPE: Readonly<Record<string, string | null>> = {
-  A: null,
+  A: 'tn-west-heiman-a-presentation-v1',
   B: 'tn-west-heiman-b2-study-v1',
-  C: null,
-  D: null,
+  C: 'tn-west-heiman-c-presentation-v1',
+  D: 'tn-west-heiman-d-presentation-v1',
   E: 'tn-west-heiman-e2-study-v1',
   F: 'tn-west-heiman-f2-study-v1',
-  G: null,
-  H: null,
+  G: 'tn-west-heiman-g-presentation-v1',
+  H: 'tn-west-heiman-h-presentation-v1',
 };
+
+/** Types whose room positions remain schematic (presentation set, not Revision 14 sheets). */
+export const LANES_SCHEMATIC_TYPES = new Set(['A', 'C', 'D', 'G', 'H']);
 
 export function lanesDesignForType(recordedType: string): { designId: string; standIn: boolean } {
   const id = LANES_CATALOGUE_BY_TYPE[recordedType];
   if (id) return { designId: id, standIn: false };
   return { designId: 'tn-west-heiman-b2-study-v1', standIn: true };
+}
+
+export function lanesIsSchematicPlan(recordedType: string): boolean {
+  return LANES_SCHEMATIC_TYPES.has(recordedType);
 }

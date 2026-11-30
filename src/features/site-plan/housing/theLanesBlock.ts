@@ -4,8 +4,8 @@
 //
 // Evidence, by layer (kept on each element as `evidence`):
 //  - recorded: the envelopes (house pads), the common element and the alley between the rows (parcel layer).
-//  - catalogue: West Heiman B2, E2 and F2 from the architect's unit sheets. Types A, C, D, G and H are not in the
-//    catalogue, so those homes carry a stand-in and say so.
+//  - catalogue: West Heiman B2, E2 and F2 from the architect's unit sheets; types A, C, D, G and H from the architect's
+//    06/17/2025 presentation plans and elevations (program and street face; room positions schematic).
 //  - inferred: the street sections (yard, sidewalk, strip, pavement). The parcel layer bounds them, the curb lines
 //    are not surveyed: Edith Circle inside the 60 ft common-element band and the east turning circle, Hudson Way in
 //    the master parcel north of the 10 ft yard.
@@ -15,7 +15,7 @@ import { geom2274To4326 } from '../../../utils/tnStatePlane';
 import { feature4326To3857 } from '../../../utils/reproject';
 import { commitConcept } from './carry';
 import { LANES_GOVERNING } from './theLanesRoute';
-import { lanesDesignForType } from './lanesParcels';
+import { lanesDesignForType, lanesIsSchematicPlan } from './lanesParcels';
 
 type P = [number, number];
 export interface LanesUnit { index: number; address: string; type: string; hand: string; parcelNumber: string; ring2274: P[] }
@@ -28,7 +28,7 @@ export interface LanesBlock {
   elements: Element[];
   /** The site boundary placement checks against, EPSG:3857: the project, the common element and the master parcel. */
   site: Element['geometry'];
-  homes: Array<{ index: number; address: string; type: string; designId: string; standIn: boolean; placed: boolean; reason?: string }>;
+  homes: Array<{ index: number; address: string; type: string; designId: string; standIn: boolean; schematicPlan: boolean; placed: boolean; reason?: string }>;
 }
 
 const sub = (a: P, b: P): P => [a[0] - b[0], a[1] - b[1]];
@@ -156,7 +156,16 @@ export function buildLanesBlock(data: LanesBlockData): LanesBlock {
         };
       });
     }
-    homes.push({ index: u.index, address: u.address, type: u.type, designId, standIn, placed: r.ok, ...(r.ok ? {} : { reason: r.reason }) });
+    homes.push({
+      index: u.index,
+      address: u.address,
+      type: u.type,
+      designId,
+      standIn,
+      schematicPlan: lanesIsSchematicPlan(u.type),
+      placed: r.ok,
+      ...(r.ok ? {} : { reason: r.reason }),
+    });
   }
   return { elements: plan, site, homes };
 }

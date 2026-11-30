@@ -20,10 +20,13 @@ describe('The Lanes in the product (audit 99ebcc9: a real route, sourced, with w
     expect(r.elements.filter(e => e.type === 'building').length).toBeGreaterThanOrEqual(20);
     const by = Object.fromEntries(r.evidence.map(e => [e.basis, e]));
     expect(r.evidence.find(e => e.layer.startsWith('Unit envelopes'))).toMatchObject({ basis: 'recorded', detail: expect.stringMatching(/20 Phase 1 units/) });
-    expect(by['stand-in']!.layer).toMatch(/A, C, D, G, H/);
-    expect(by['stand-in']!.detail).toMatch(/^12 homes/);
+    expect(by['stand-in']).toBeUndefined();
+    const schematic = r.evidence.find(e => /A, C, D, G, H/.test(e.layer))!;
+    expect(schematic.basis).toBe('catalogue');
+    expect(schematic.detail).toMatch(/^12 homes: program and street face from the architect's 06\/17\/2025 presentation plans and elevations; room positions schematic/);
     expect(by.inferred!.detail).toMatch(/curb lines are not surveyed/);
     expect(by['not loaded']!.layer).toContain(LANES_GOVERNING.sp);
+    expect(r.basis).toMatch(/20 architect designs, 12 with schematic room positions/);
     expect(r.basis).toMatch(/not checked against SP 2022SP-062-001 \(BL2023-1712\), which is not loaded/);
   });
   it('marks as-recorded placements and keeps My Plans linked for Lot 37', async () => {
@@ -31,9 +34,13 @@ describe('The Lanes in the product (audit 99ebcc9: a real route, sourced, with w
     const lot37 = r.elements.find(e => e.id === 'lanes-house-37');
     expect(lot37).toBeTruthy();
     expect(placementStateFromHouse(lot37!.properties)).toBe('recorded');
-    expect(lot37!.properties.housingStandIn).toBe(true);
+    // Type D is a 06/17/2025 presentation schematic (catalogue), not a stand-in.
+    expect(lot37!.properties.housingStandIn).toBe(false);
     expect(lot37!.properties.recordedType).toBe('D');
     expect(lot37!.properties.lotId).toBe('lanes-lot-37');
+    const home37 = r.homes.find(h => h.index === 37)!;
+    expect(home37.schematicPlan).toBe(true);
+    expect(home37.standIn).toBe(false);
     const unit = LANES_PHASE1_UNITS.find(u => u.unitIndex === 37)!;
     expect(projectPlansFor(unit.ogcFid)?.designIds.length).toBe(3);
   });
