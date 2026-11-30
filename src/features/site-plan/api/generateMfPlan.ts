@@ -9,7 +9,7 @@
  * the parcel outline uses, so alignment is guaranteed by construction.
  */
 import type { Element, SiteMetrics } from '../../../engine/types';
-import type { LineString, Point, Polygon, Position } from 'geojson';
+import type { LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import { generateUnitMixForCount, UNIT_TYPE_DEFS, PARKING_RATIO_DEFAULTS, type UnitMixEntry } from '../../../engine/model';
 import { lineToRect } from '../../../engine/seedToElements';
 import { clipPolysToObstacles, unionPolys } from '../../../engine/validatePlan';
@@ -734,6 +734,29 @@ export function storyCount(
   if (scheme.length) return { stories: Math.max(...scheme), basis: 'scheme', conflict: scheme.length === 2 && scheme[0] !== scheme[1] };
   if (footprintSqft && gsf && footprintSqft > 0 && gsf >= footprintSqft * 0.75) return { stories: Math.max(1, Math.round(gsf / footprintSqft)), basis: 'floor_area', conflict: false };
   return { stories: 3, basis: 'assumed', conflict: false };
+}
+
+/**
+ * Parcel outer ring in canvas metres (EPSG:3857), for curb reachability.
+ * Accepts 4326 or already-projected geometry. Callers pass this into
+ * `seedFamilyPlanToElements` so a padded element envelope is never mistaken
+ * for street frontage (Eric #285).
+ */
+export function parcelRingInCanvasMeters(
+  geom: Polygon | MultiPolygon | null | undefined,
+): number[][] | null {
+  if (!geom) return null;
+  try {
+    const coords = geom.type === 'Polygon' ? geom.coordinates[0] : geom.coordinates[0]?.[0];
+    const is3857 = Math.abs(coords?.[0]?.[0] ?? 0) > 1000 || Math.abs(coords?.[0]?.[1] ?? 0) > 1000;
+    const reprojected = is3857 ? geom : (feature4326To3857(geom) as Polygon | MultiPolygon);
+    const ring = (reprojected.type === 'Polygon'
+      ? reprojected.coordinates[0]
+      : reprojected.coordinates[0]?.[0]) as number[][] | undefined;
+    return ring && ring.length >= 4 ? ring : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Loose site envelope from drawn elements — used only as a curb edge when the
