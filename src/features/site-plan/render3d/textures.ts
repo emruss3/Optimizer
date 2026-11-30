@@ -9,7 +9,7 @@ import { groundPhotoFinish } from './photoSurfaces';
 import type { Surface } from '../ui/renderModel';
 
 export type { Surface };
-type Drawn = 'siding' | 'batten' | 'brick' | 'shingle' | 'metal' | 'membrane' | 'wood' | 'plaster' | 'panel' | 'concrete' | 'asphalt' | 'grass';
+type Drawn = 'siding' | 'batten' | 'brick' | 'shingle' | 'metal' | 'membrane' | 'wood' | 'plaster' | 'panel' | 'concrete' | 'asphalt' | 'grass' | 'mulch';
 
 interface Tile { map: THREE.Texture; bump: THREE.Texture; bumpScale: number; roughness: number; metalness?: number }
 
@@ -243,6 +243,23 @@ const DRAW: Record<Drawn, () => Tile> = {
     speckle(x, S, 16000, 205, 255, r, 0.16);
     speckle(y, S, 16000, 100, 160, r, 0.4);
     return { map: finish(c, 23, 23, true), bump: finish(b, 23, 23, false), bumpScale: 0.12, roughness: 1 };
+  },
+  // shredded bark until the photographed mulch arrives: brown flakes on dark soil, about 2 m to a tile
+  mulch: () => {
+    const S = 256, r = rng(53);
+    const [c, x] = canvas(S), [b, y] = canvas(S);
+    x.fillStyle = '#4a3324'; x.fillRect(0, 0, S, S);
+    y.fillStyle = '#606060'; y.fillRect(0, 0, S, S);
+    for (let i = 0; i < 2600; i++) {
+      const px = r() * S, py = r() * S, w = 2 + r() * 6, h = 1 + r() * 2, a = r() * Math.PI;
+      const tone = 70 + Math.round(r() * 70);
+      for (const ctx of [x, y]) {
+        ctx.save(); ctx.translate(px, py); ctx.rotate(a);
+        ctx.fillStyle = ctx === x ? `rgb(${tone + 30},${Math.round(tone * 0.72) + 10},${Math.round(tone * 0.5)})` : `rgb(${tone + 60},${tone + 60},${tone + 60})`;
+        ctx.fillRect(-w / 2, -h / 2, w, h); ctx.restore();
+      }
+    }
+    return { map: finish(c, 2, 2, true), bump: finish(b, 2, 2, false), bumpScale: 0.6, roughness: 1 };
   },
 };
 

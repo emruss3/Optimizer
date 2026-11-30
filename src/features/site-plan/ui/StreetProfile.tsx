@@ -2,10 +2,15 @@
  * Street profiles (2026-09-04): existing grade along each through-street's
  * centreline from the parcel topography — the plan-and-profile view a civil
  * sheet carries. Stations in feet, elevations in NAVD88 feet, the vertical
- * exaggeration stated. Existing grade only: the design profile is the civil's
- * decision, not something to invent here.
+ * exaggeration stated.
+ *
+ * Audit 99ebcc9 (item 3): where the plan carries its street centre lines, the tab shows the designed profile the 3D view
+ * and the section stand on (render3d/streetProfileReport over terrain gradeMassingSite): existing and finished grade
+ * together, station by station, with the grade, curve, junction and tie-in checks and the assumptions it is drawn to.
+ * It is an assumed design for feasibility, labelled so; the construction profile remains the civil's.
  */
 import React from 'react';
+import { designAssumptions, designedStreetsCsv, stationText, type DesignedStreetReport } from '../render3d/streetProfileReport';
 import type { Position } from 'geojson';
 import type { Element } from '../../../engine/types';
 import { TopoGrid, profileAlong, stationLabel, type ParcelTopo, type ProfilePoint } from '../api/parcelTopo';
@@ -105,7 +110,123 @@ const ProfileChart: React.FC<{ d: StreetProfileData }> = ({ d }) => {
   );
 };
 
-export const StreetProfilePanel: React.FC<{ profiles: StreetProfileData[]; topo: ParcelTopo | null }> = ({ profiles, topo }) => {
+/** Existing and finished grade on one chart, cut and fill shaded between them. */
+const DesignedChart: React.FC<{ d: DesignedStreetReport }> = ({ d }) => {
+  const plotW = W - ML - MR, plotH = H - MT - MB;
+  const L = Math.max(1, d.lengthFt);
+  const zs = d.stations.flatMap(st => [st.egFt, st.fgFt]);
+  const lo = Math.min(...zs), hi = Math.max(...zs);
+  const range = Math.max(4, hi - lo), pad = range * 0.15;
+  const zLo = lo - pad, zHi = hi + pad;
+  const sx = (s: number) => ML + (s / L) * plotW;
+  const sy = (z: number) => MT + plotH - ((z - zLo) / (zHi - zLo)) * plotH;
+  const exag = (plotH / (zHi - zLo)) / (plotW / L);
+  const line = (key: 'egFt' | 'fgFt') => d.stations.map((st, i) => `${i === 0 ? 'M' : 'L'}${sx(st.stationFt).toFixed(1)},${sy(st[key]).toFixed(1)}`).join(' ');
+  const band = `${line('egFt')} ${[...d.stations].reverse().map(st => `L${sx(st.stationFt).toFixed(1)},${sy(st.fgFt).toFixed(1)}`).join(' ')} Z`;
+  const stationStep = L > 1500 ? 200 : 100;
+  const ticks: number[] = [];
+  for (let s = 0; s <= L; s += stationStep) ticks.push(s);
+  const zStep = zHi - zLo > 30 ? 10 : zHi - zLo > 12 ? 5 : zHi - zLo > 4 ? 2 : 1;
+  const zTicks: number[] = [];
+  for (let z = Math.ceil(zLo / zStep) * zStep; z <= zHi; z += zStep) zTicks.push(z);
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label={`${d.name} existing and designed profile`} data-testid={`designed-profile-chart-${d.id}`}>
+      <rect x={ML} y={MT} width={plotW} height={plotH} fill="#FAFAF9" stroke="#E7E5E4" />
+      {zTicks.map(z => (
+        <g key={`z${z}`}>
+          <line x1={ML} x2={ML + plotW} y1={sy(z)} y2={sy(z)} stroke="#E7E5E4" strokeWidth={0.6} />
+          <text x={ML - 4} y={sy(z) + 3} fontSize={9} textAnchor="end" fill="#78716C">{z}</text>
+        </g>
+      ))}
+      {ticks.map(s => (
+        <g key={`s${s}`}>
+          <line x1={sx(s)} x2={sx(s)} y1={MT} y2={MT + plotH} stroke="#E7E5E4" strokeWidth={0.6} />
+          <text x={sx(s)} y={MT + plotH + 12} fontSize={9} textAnchor="middle" fill="#78716C">{stationText(s)}</text>
+        </g>
+      ))}
+      <path d={band} fill="#A8A29E" fillOpacity={0.22} stroke="none" />
+      <path d={line('egFt')} fill="none" stroke="#92400E" strokeWidth={1.4} strokeDasharray="4 3" />
+      <path d={line('fgFt')} fill="none" stroke="#1D4ED8" strokeWidth={1.8} />
+      {d.junctions.map(j => (
+        <g key={`j${j.with}${j.stationFt}`}>
+          <line x1={sx(j.stationFt)} x2={sx(j.stationFt)} y1={MT} y2={MT + plotH} stroke="#1D4ED8" strokeWidth={0.8} strokeDasharray="2 2" />
+          <text x={sx(j.stationFt) + 3} y={MT + 9} fontSize={8.5} fill="#1D4ED8">{j.withName}</text>
+        </g>
+      ))}
+      <text x={ML + 4} y={MT + plotH - 6} fontSize={8.5} fill="#57534E">— — existing (EG)   —— designed (FG)   shaded: cut / fill</text>
+      <text x={ML + plotW} y={MT + plotH + 24} fontSize={8.5} textAnchor="end" fill="#A8A29E">
+        station (ft) · elevation NAVD88 (ft) · vertical exaggeration {exag >= 10 ? Math.round(exag) : exag.toFixed(1)}×
+      </text>
+    </svg>
+  );
+};
+
+const DesignedStreet: React.FC<{ d: DesignedStreetReport }> = ({ d }) => (
+  <div data-testid={`designed-profile-${d.id}`} data-ok={d.checks.every(c => c.ok) ? 'true' : 'false'}>
+    <div className="flex flex-wrap items-baseline gap-x-3 text-xs">
+      <span className="font-semibold text-gray-800">{d.name}{d.privateLane ? ' (private lane)' : ''} · existing and designed</span>
+      <span className="text-gray-600">
+        {d.lengthFt.toLocaleString()} ft · steepest {d.maxGradePct}% of {d.limitPct}% · K crest {d.minKCrest ?? '—'} / sag {d.minKSag ?? '—'} · deepest cut {d.deepestCutFt} ft · deepest fill {d.deepestFillFt} ft
+      </span>
+    </div>
+    <DesignedChart d={d} />
+    <ul className="mt-1 grid grid-cols-1 gap-x-4 gap-y-0.5 text-[11px] sm:grid-cols-2" data-testid={`designed-profile-checks-${d.id}`}>
+      {d.checks.map(c => (
+        <li key={c.id} data-check={c.id} data-ok={c.ok ? 'true' : 'false'} className={c.ok ? 'text-gray-700' : 'text-amber-800'}>
+          <span aria-hidden>{c.ok ? '✓' : '⚠'}</span> {c.label}: <span className="text-gray-500">{c.detail}</span>
+        </li>
+      ))}
+    </ul>
+    <details className="mt-1 text-[11px]">
+      <summary className="cursor-pointer text-gray-600">Stations ({d.stations.length})</summary>
+      <table className="mt-1 w-full text-right tabular-nums" data-testid={`designed-profile-stations-${d.id}`}>
+        <thead className="text-gray-500"><tr><th className="text-left font-normal">Station</th><th className="font-normal">EG (ft)</th><th className="font-normal">FG (ft)</th><th className="font-normal">Cut (−) / fill (+)</th><th className="font-normal">Grade to next</th></tr></thead>
+        <tbody>
+          {d.stations.map(st => (
+            <tr key={st.stationFt} className="border-t border-gray-100">
+              <td className="text-left">{stationText(st.stationFt)}</td>
+              <td>{st.egFt.toFixed(2)}</td>
+              <td>{st.fgFt.toFixed(2)}</td>
+              <td>{st.cutFillFt > 0 ? '+' : ''}{st.cutFillFt.toFixed(2)}</td>
+              <td>{st.gradePct == null ? '—' : `${st.gradePct > 0 ? '+' : ''}${st.gradePct.toFixed(2)}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  </div>
+);
+
+export const StreetProfilePanel: React.FC<{
+  profiles: StreetProfileData[]; topo: ParcelTopo | null;
+  /** the designed streets the 3D view stands on, for this plan revision (null: not read yet) */
+  designed?: { revision: string | null; reports: DesignedStreetReport[] } | null;
+}> = ({ profiles, topo, designed }) => {
+  if (topo && designed?.reports.length) {
+    return (
+      <div data-testid="street-profile" data-designed="true" className="p-3 space-y-4">
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-600">
+          <span>Designed street profiles: the same grading the 3D view and the section show{designed.revision ? `, plan revision ${designed.revision.slice(0, 8)}` : ''}. Assumed, for feasibility: not a construction drawing.</span>
+          <button
+            type="button" data-testid="designed-profile-csv"
+            className="rounded border border-gray-300 bg-white px-2 py-0.5 text-[11px] text-gray-700 hover:bg-gray-50"
+            onClick={() => {
+              const url = URL.createObjectURL(new Blob([designedStreetsCsv(designed.reports, designed.revision)], { type: 'text/csv' }));
+              const a = document.createElement('a');
+              a.href = url; a.download = `street-profiles${designed.revision ? `-${designed.revision.slice(0, 8)}` : ''}.csv`; a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}
+          >Download stations (CSV)</button>
+        </div>
+        {designed.reports.map(d => <DesignedStreet key={d.id} d={d} />)}
+        <div className="text-[10px] text-gray-500" data-testid="designed-profile-assumptions">
+          <div className="font-medium text-gray-600">Drawn to</div>
+          <ul className="list-disc pl-4">{designAssumptions().map(a => <li key={a}>{a}</li>)}</ul>
+          <div className="mt-1 text-gray-400">{topo.source ?? 'USGS 3DEP 1 m DEM'} · {topo.spacing_ft}-ft sample grid · parcel {topo.z_min_ft}–{topo.z_max_ft} ft, mean slope {topo.mean_slope_pct}%, steepest {topo.max_slope_pct}%.</div>
+        </div>
+      </div>
+    );
+  }
   if (!topo) {
     return (
       <div data-testid="street-profile-empty" className="p-4 text-xs text-gray-500">

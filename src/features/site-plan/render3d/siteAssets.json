@@ -1,5 +1,5 @@
 {
-  "version": "site-daylight-v4",
+  "version": "site-daylight-v5",
   "sky": {
     "file": "daylight.hdr",
     "sha256": "cf7ff4bab60967a61e6fc8c0384072705dd2f24e90037d1a508f8ee3f3be93b3",
@@ -139,6 +139,20 @@
       "normal_sha256": "a07ea96abb20620846bdb17f3d5d3cd8ba06bf2bbe048e92c98662adde820e20",
       "roughness_map": "alley-pavers-roughness.jpg",
       "roughness_map_sha256": "dbcb11f43b2199b9a49d790693c7c4821419a53f1a303314a948683cbc3c5257"
+    },
+    "mulch": {
+      "source": "https://polyhaven.com/a/dry_decay_leaves",
+      "license": "CC0",
+      "tile_m": [
+        2.0,
+        2.0
+      ],
+      "roughness": 0.95,
+      "normal_strength": 0.9,
+      "color": "mulch.jpg",
+      "normal": "mulch_n.jpg",
+      "color_sha256": "747b3583d9bcc947d68334845654f9778895b080955d50cf067d8cc7ae8ac445",
+      "normal_sha256": "21cdf5967da61e0d7b8d7c67aed6e5acbe4caade430694ec954440c05fe12ec4"
     }
   },
   "review_textures": {
