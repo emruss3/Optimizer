@@ -8,8 +8,31 @@ const data = JSON.parse(readFileSync(resolve(__dirname, '../../../../qa/sites/th
 describe('The Lanes Phase 1 reference block, placed through the product (commitConcept)', () => {
   const block = buildLanesBlock(data);
   it('places all 20 homes on their recorded envelopes, catalogue types as themselves, the rest marked stand-in', () => {
-    // open: 400 Hudson Way (56), the east-end home beside the turning circle, is still refused (under investigation)
-    expect(block.homes.filter(h => !h.placed).map(h => h.index)).toEqual([56]);
+    expect(block.homes.filter(h => !h.placed)).toEqual([]);
     expect(block.homes.filter(h => !h.standIn).map(h => h.type).sort()).toEqual(['B', 'B', 'E', 'E', 'F', 'F', 'F', 'F']);
+  });
+
+  it('turns every garage to the alley and every front walk to the home\'s own street (rear-load, as recorded)', () => {
+    type G = { coordinates: number[][][] };
+    const centre = (e: { geometry: unknown }) => {
+      const r = (e.geometry as G).coordinates[0]!.slice(0, -1);
+      return [r.reduce((a, p) => a + p[0]!, 0) / r.length, r.reduce((a, p) => a + p[1]!, 0) / r.length] as const;
+    };
+    const near = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
+    const houses = block.elements.filter(e => e.type === 'building' && (e.properties as { house?: boolean }).house);
+    const drives = block.elements.filter(e => (e.properties as { kind?: string }).kind === 'driveway');
+    const walks = block.elements.filter(e => (e.properties as { kind?: string }).kind === 'walk');
+    expect(houses).toHaveLength(20);
+    expect(drives).toHaveLength(20);
+    for (const h of houses) {
+      const c = centre(h), south = ((h.properties as { unitIndex: number }).unitIndex) <= 48;
+      const drive = drives.reduce((a, d) => (near(centre(d), c) < near(centre(a), c) ? d : a));
+      // the alley is between the rows: north of the Edith Circle row, south of the Hudson Way row
+      expect(south ? centre(drive)[1] > c[1] : centre(drive)[1] < c[1]).toBe(true);
+      // its own walks: within about 15 m (EPSG:3857 units here run about 1.24 to the metre), short of the other row
+      const mine = walks.filter(w => near(centre(w), c) < 18);
+      expect(mine.length).toBeGreaterThan(0);
+      expect(mine.every(w => (south ? centre(w)[1] < c[1] : centre(w)[1] > c[1]))).toBe(true);
+    }
   });
 });

@@ -18,7 +18,7 @@ import { WEST_HEIMAN_IDS } from './westHeimanDesigns';
 
 type P = [number, number];
 export interface LanesUnit { index: number; address: string; type: string; hand: string; parcelNumber: string; ring2274: P[] }
-export interface LanesBlockData { commonElement: { outer2274: P[] }; units: LanesUnit[] }
+export interface LanesBlockData { commonElement: { outer2274: P[] }; masterParcel?: { outer2274: P[] }; units: LanesUnit[] }
 
 /** The inferred street section, feet out from the row's front line. */
 export const STREET_SECTION = { yardFt: 10, sidewalkFt: 5, stripFt: 5, pavementFt: 24 };
@@ -28,7 +28,7 @@ const STAND_IN = WEST_HEIMAN_IDS[0];
 
 export interface LanesBlock {
   elements: Element[];
-  /** The site boundary placement checks against: the common element's outer ring, EPSG:3857. */
+  /** The site boundary placement checks against, EPSG:3857: the project, the common element and the master parcel. */
   site: Element['geometry'];
   homes: Array<{ index: number; address: string; type: string; designId: string; standIn: boolean; placed: boolean; reason?: string }>;
 }
@@ -127,7 +127,9 @@ export function buildLanesBlock(data: LanesBlockData): LanesBlock {
     });
   }
 
-  const site: Element['geometry'] = { type: 'Polygon', coordinates: [to3857(data.commonElement.outer2274)] } as Element['geometry'];
+  // the project boundary: the common element alone stops 10 ft past the north row, where Hudson Way's land begins
+  const boundary = data.masterParcel ? union(data.commonElement.outer2274, data.masterParcel.outer2274) : data.commonElement.outer2274;
+  const site: Element['geometry'] = { type: 'Polygon', coordinates: [to3857(boundary)] } as Element['geometry'];
   let plan = elements;
   const homes: LanesBlock['homes'] = [];
   for (const u of units) {
