@@ -69,6 +69,18 @@ const sfV1SiteMock = vi.fn(async (_fid?: number, _flood?: string | null): Promis
 // The plan-pattern layer is a network call; with a local stand-in running it
 // answers for the real parcel 669046 (RM40), whose zoning would outrank the
 // test parcel's. No pattern here: the parcel's own zoning decides the route.
+// the geometry gate: real unless a test makes it refuse (audit 664146b: a refused answer must not be reported on the sheet)
+const gateRefuses = { on: false };
+vi.mock('../../engine/validatePlan', async importOriginal => {
+  const real = await importOriginal<typeof import('../../engine/validatePlan')>();
+  return {
+    ...real,
+    validatePlanElements: (els: Parameters<typeof real.validatePlanElements>[0]) =>
+      gateRefuses.on && els.some(e => String(e.id).startsWith('sfv1-lot-'))
+        ? { ok: false, reason: 'a lot overlaps the street (test)', overlaps: [] }
+        : real.validatePlanElements(els),
+  };
+});
 vi.mock('./api/planPattern', async importOriginal => ({
   ...(await importOriginal<typeof import('./api/planPattern')>()),
   fetchPlanPattern: async () => null,
@@ -468,6 +480,31 @@ describe('SiteWorkspace: the competition\'s best goes on the sheet when the defa
     await waitFor(() => expect(screen.getByTestId('sfv1-auto-best').textContent).toContain('the neighborhood grammar'));
     expect(screen.getByTestId('sfv1-lots').textContent).toBe('2 lots');
     expect(screen.getByTestId('sfv1-basis').textContent).toBe('By right');
+  });
+
+  it('audit 664146b: the geometry gate refuses the best — the sheet keeps the default and nothing claims the best is on it', async () => {
+    const sq = (x: number, y: number) => `((${x} ${y},${x + 25} ${y},${x + 25} ${y + 40},${x} ${y + 40},${x} ${y}))`;
+    setup({
+      status: 'done', best_requested: 'neighborhood', best_lots: 2, structured_lots: 2, lots_forgone_for_structure: 0,
+      best_buildable: true, verdict: 'buildable as drawn', best_code_fails: [],
+      candidates: [
+        { requested: 'neighborhood', pattern: 'neighborhood', status: 'done', lots: 2, fails: [] },
+        { requested: 'loop', pattern: null, status: 'done', lots: 0, fails: [] },
+      ],
+      best: { status: 'done', lots: 2, pattern: 'neighborhood', basis: 'by_right', fails: [], lots_wkt: `MULTIPOLYGON(${sq(1000000, 4300000)},${sq(1000030, 4300000)})` },
+    });
+    gateRefuses.on = true;
+    try {
+      render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
+      await waitFor(() => expect(sfV1CandMock).toHaveBeenCalled());
+      await waitFor(() => expect(screen.getByTestId('sfv1-lots').textContent).toBe('0 lots'));
+      // let the refused render settle, then check nothing reports the best as drawn
+      await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+      expect(screen.queryByTestId('sfv1-auto-best')).toBeNull();
+      expect(screen.getByTestId('sfv1-lots').textContent).toBe('0 lots');
+    } finally {
+      gateRefuses.on = false;
+    }
   });
 
   it('1019 Hitt Ln: the best fails a code test — the sheet keeps the default, the verdict is shown', async () => {
