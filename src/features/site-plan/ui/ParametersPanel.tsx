@@ -11,11 +11,6 @@ type ParametersPanelProps = {
   parcel: SelectedParcel;
   config: PlannerConfig;
   onConfigChange: (updates: Partial<PlannerConfig>) => void;
-  rpcMetrics: {
-    areaSqft?: number;
-    setbacks?: { front?: number; side?: number; rear?: number };
-    hasZoning?: boolean;
-  } | null;
   status: 'loading' | 'ready' | 'invalid';
   isGenerating: boolean;
   onGenerate: () => void;
@@ -39,28 +34,28 @@ type ParametersPanelProps = {
   onDeletePlan: (id: string) => void;
   onToggleFavorite: (id: string, isFavorite: boolean) => void;
 
-  /** Server/SF-generated plan: parameters come from the compiled context */
+  /** Server/SF-generated plan: local-engine sliders do not apply */
   staticPlan?: boolean;
-  /** Compiled-context typology — gates which generator buttons make sense */
-  resolvedTypology?: string | null;
   /** Product within the multifamily basis (apartments vs attached townhomes) */
   product?: 'apartments' | 'townhomes';
   /** Present only when the compiled context supports a product choice */
   onProductChange?: (product: 'apartments' | 'townhomes') => void;
   /**
-   * Garage product on the MF server path (Podium / Texas Wrap / recommended).
-   * When `overrideAllowed` is false the buttons show the blocked reason —
-   * they must not look like a working control (535 Main P0).
+   * Garage product readout on the MF server path (drawn vs pattern recommend).
+   * Override buttons are not shown — the server does not accept a product override yet.
    */
   garageProduct?: {
     drawn: 'podium' | 'wrap' | 'surface' | 'unknown' | null;
     recommended: 'podium' | 'wrap' | 'surface' | 'unknown' | null;
-    overrideAllowed: boolean;
     blockedReason: string | null;
   } | null;
-  onGarageProductChange?: (product: 'recommended' | 'podium' | 'wrap') => void;
   /** Zero-overlap gate rejections (collapsed disclosure in the solve table) */
   rejectedSolves?: { count: number; reasons: string[] } | null;
+  /**
+   * When the canvas PlanActions bar already offers Recalculate / Another option,
+   * omit the duplicate Generate / Alternatives pair from this rail.
+   */
+  omitCanvasDuplicateActions?: boolean;
 
   // Current plan data for snapshot (used by save)
   currentElements: Element[];
@@ -102,7 +97,6 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
   parcel,
   config,
   onConfigChange,
-  rpcMetrics,
   status,
   isGenerating,
   onGenerate,
@@ -122,12 +116,11 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
   onDeletePlan,
   onToggleFavorite,
   staticPlan = false,
-  resolvedTypology,
   product = 'apartments',
   onProductChange,
   garageProduct = null,
-  onGarageProductChange,
   rejectedSolves = null,
+  omitCanvasDuplicateActions = false,
 }) => {
   const [saveName, setSaveName] = useState('');
   const [showSaveInput, setShowSaveInput] = useState(false);
@@ -189,184 +182,98 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
         <p className="mb-3 text-[11px] leading-snug text-gray-500 bg-gray-50 border border-gray-200 rounded px-2 py-1.5">
           This plan is generated from the compiled context — setbacks, FAR,
           height, density and parking come from ordinance + precedent. Use
-          Generate for a new variation; sliders apply to the local engine only.
+          Generate for a new variation.
         </p>
       )}
-      <div className="space-y-4">
-        <fieldset disabled={staticPlan} className={`m-0 p-0 border-0 space-y-3 ${staticPlan ? 'opacity-50' : ''}`}>
-          <SliderRow
-            label="Target FAR"
-            value={config.designParameters.targetFAR}
-            display={config.designParameters.targetFAR.toFixed(1)}
-            min={0.5}
-            max={3}
-            step={0.1}
-            onChange={v =>
-              onConfigChange({
-                designParameters: { ...config.designParameters, targetFAR: v }
-              })
-            }
-          />
-          <SliderRow
-            label="Coverage"
-            value={config.designParameters.targetCoveragePct ?? 50}
-            display={`${config.designParameters.targetCoveragePct ?? 50}%`}
-            min={20}
-            max={80}
-            step={5}
-            onChange={v =>
-              onConfigChange({
-                designParameters: { ...config.designParameters, targetCoveragePct: v }
-              })
-            }
-          />
-          <SliderRow
-            label="Parking ratio"
-            value={config.designParameters.parking.targetRatio}
-            display={`${config.designParameters.parking.targetRatio.toFixed(1)} /unit`}
-            min={0.5}
-            max={3}
-            step={0.1}
-            onChange={v =>
-              onConfigChange({
-                designParameters: {
-                  ...config.designParameters,
-                  parking: { ...config.designParameters.parking, targetRatio: v }
-                }
-              })
-            }
-          />
 
-          <div data-testid="legacy-typology">
-            <label className="block text-xs font-medium text-gray-600 mb-1">
-              Typology <span className="font-normal text-gray-400">(legacy · local engine only)</span>
-            </label>
-            <select
-              value={config.designParameters.buildingTypology}
-              disabled={staticPlan || resolvedTypology === 'multifamily'}
-              aria-disabled={staticPlan || resolvedTypology === 'multifamily'}
-              title={
-                staticPlan || resolvedTypology === 'multifamily'
-                  ? 'Legacy typology is not a supported control for server multifamily plans. Use Garage product below when available.'
-                  : undefined
+      {garageProduct && (
+        <div data-testid="garage-product" className="mb-3">
+          <div className="text-[11px] font-medium text-gray-500 mb-0.5">Garage product</div>
+          <p data-testid="garage-product-drawn" className="text-[10px] leading-snug text-gray-600">
+            Drawn: {garageProduct.drawn ?? 'unknown'}
+            {garageProduct.recommended ? ` · pattern recommends ${garageProduct.recommended}` : ''}
+          </p>
+          {garageProduct.blockedReason && (
+            <p data-testid="garage-product-blocked" className="mt-0.5 text-[10px] leading-snug text-amber-800">
+              {garageProduct.blockedReason}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="space-y-4">
+        {/* Local-engine targets only — live SF / MF-server plans use compiled context. */}
+        {!staticPlan && (
+          <div className="space-y-3">
+            <SliderRow
+              label="Target FAR"
+              value={config.designParameters.targetFAR}
+              display={config.designParameters.targetFAR.toFixed(1)}
+              min={0.5}
+              max={3}
+              step={0.1}
+              onChange={v =>
+                onConfigChange({
+                  designParameters: { ...config.designParameters, targetFAR: v }
+                })
               }
-              onChange={(e) =>
+            />
+            <SliderRow
+              label="Coverage"
+              value={config.designParameters.targetCoveragePct ?? 50}
+              display={`${config.designParameters.targetCoveragePct ?? 50}%`}
+              min={20}
+              max={80}
+              step={5}
+              onChange={v =>
+                onConfigChange({
+                  designParameters: { ...config.designParameters, targetCoveragePct: v }
+                })
+              }
+            />
+            <SliderRow
+              label="Parking ratio"
+              value={config.designParameters.parking.targetRatio}
+              display={`${config.designParameters.parking.targetRatio.toFixed(1)} /unit`}
+              min={0.5}
+              max={3}
+              step={0.1}
+              onChange={v =>
                 onConfigChange({
                   designParameters: {
                     ...config.designParameters,
-                    buildingTypology: e.target.value
+                    parking: { ...config.designParameters.parking, targetRatio: v }
                   }
                 })
               }
-              className="w-full px-2 py-1.5 text-sm border border-gray-300 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed"
-            >
-              <option value="bar">Bar Building</option>
-              <option value="L-shape">L-Shaped</option>
-              <option value="podium">Podium</option>
-              <option value="u-shape">U-Shape</option>
-              <option value="courtyard-wrap">Courtyard Wrap</option>
-              <option value="custom">Custom</option>
-            </select>
-            {(staticPlan || resolvedTypology === 'multifamily') && (
-              <p data-testid="legacy-typology-note" className="mt-1 text-[10px] leading-snug text-amber-800">
-                Not supported on the server plan — changing this does not redraw the garage or bars.
-              </p>
-            )}
-          </div>
+            />
 
-          {garageProduct && (
-            <div data-testid="garage-product">
-              <label className="block text-xs font-medium text-gray-600 mb-1">Garage product</label>
-              <div className="grid grid-cols-3 gap-1" role="group" aria-label="Garage product">
-                {([
-                  ['recommended', 'Recommended'],
-                  ['podium', 'Podium'],
-                  ['wrap', 'Texas Wrap'],
-                ] as const).map(([key, label]) => {
-                  const drawn = garageProduct.drawn;
-                  const recommended = garageProduct.recommended;
-                  const active = key === 'recommended'
-                    ? drawn != null && recommended != null && drawn === recommended
-                    : drawn === key;
-                  const enabled = garageProduct.overrideAllowed && !!onGarageProductChange;
+            <div>
+              <label className="block text-xs font-medium text-gray-600 mb-1">Buildings</label>
+              <div className="grid grid-cols-6 gap-1" role="group" aria-label="Number of buildings">
+                {/* Auto = coverage/precedent-driven count (numBuildings unset) */}
+                {[undefined, 1, 2, 3, 4, 5].map(n => {
+                  const active = config.designParameters.numBuildings === n;
                   return (
                     <button
-                      key={key}
-                      type="button"
-                      data-testid={`garage-product-${key}`}
-                      disabled={!enabled}
-                      title={enabled ? label : (garageProduct.blockedReason ?? 'Garage product override unavailable')}
-                      onClick={() => enabled && onGarageProductChange?.(key)}
-                      className={`px-1 py-1.5 text-[11px] rounded border tabular-nums ${
+                      key={n ?? 'auto'}
+                      onClick={() =>
+                        onConfigChange({
+                          designParameters: { ...config.designParameters, numBuildings: n }
+                        })
+                      }
+                      title={n == null ? 'Let coverage and local precedent decide the count' : `${n} building${n === 1 ? '' : 's'}`}
+                      className={`px-0 py-1.5 text-xs rounded border tabular-nums ${
                         active
-                          ? 'bg-sky-600 border-sky-600 text-white font-semibold'
-                          : enabled
-                            ? 'bg-white border-gray-300 text-gray-700 hover:border-gray-400'
-                            : 'bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed'
+                          ? 'bg-blue-600 border-blue-600 text-white font-semibold'
+                          : 'bg-white border-gray-300 text-gray-700 hover:border-gray-400'
                       }`}
                     >
-                      {label}
+                      {n ?? 'Auto'}
                     </button>
                   );
                 })}
               </div>
-              <p data-testid="garage-product-drawn" className="mt-1 text-[10px] leading-snug text-gray-600">
-                Drawn: {garageProduct.drawn ?? 'unknown'}
-                {garageProduct.recommended ? ` · pattern recommends ${garageProduct.recommended}` : ''}
-              </p>
-              {garageProduct.blockedReason && (
-                <p data-testid="garage-product-blocked" className="mt-0.5 text-[10px] leading-snug text-amber-800">
-                  {garageProduct.blockedReason}
-                </p>
-              )}
-            </div>
-          )}
-
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Buildings</label>
-            <div className="grid grid-cols-6 gap-1" role="group" aria-label="Number of buildings">
-              {/* Auto = coverage/precedent-driven count (numBuildings unset) */}
-              {[undefined, 1, 2, 3, 4, 5].map(n => {
-                const active = config.designParameters.numBuildings === n;
-                return (
-                  <button
-                    key={n ?? 'auto'}
-                    onClick={() =>
-                      onConfigChange({
-                        designParameters: { ...config.designParameters, numBuildings: n }
-                      })
-                    }
-                    title={n == null ? 'Let coverage and local precedent decide the count' : `${n} building${n === 1 ? '' : 's'}`}
-                    className={`px-0 py-1.5 text-xs rounded border tabular-nums ${
-                      active
-                        ? 'bg-blue-600 border-blue-600 text-white font-semibold'
-                        : 'bg-white border-gray-300 text-gray-700 hover:border-gray-400'
-                    }`}
-                  >
-                    {n ?? 'Auto'}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </fieldset>
-
-        {rpcMetrics && (
-          <div className="p-3 bg-gray-50 rounded-lg">
-            <div className="text-sm font-medium text-gray-700 mb-2">Zoning Information</div>
-            <div className="space-y-1 text-xs text-gray-600">
-              <div>Area: {rpcMetrics.areaSqft?.toLocaleString()} sq ft</div>
-              {rpcMetrics.setbacks && (
-                <div>
-                  Setbacks: Front {rpcMetrics.setbacks.front || 20}', Side {rpcMetrics.setbacks.side || 5}',
-                  Rear {rpcMetrics.setbacks.rear || 20}'
-                </div>
-              )}
-              {!rpcMetrics.hasZoning && (
-                <div className="text-yellow-600 bg-yellow-50 px-2 py-1 rounded text-xs">
-                  Source: Default (no zoning record)
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -379,6 +286,7 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
           onGenerateLots={onGenerateLots}
           isGeneratingLots={isGeneratingLots}
           lotFitSummary={lotFitSummary}
+          omitPrimaryActions={omitCanvasDuplicateActions}
         />
 
         {/* ── Save Plan ───────────────────────────────────────────────── */}
