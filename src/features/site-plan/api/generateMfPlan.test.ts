@@ -1084,3 +1084,30 @@ describe('realizeMfFeedback (an apartment design adjusted from plan feedback)', 
     expect((await realizeMfFeedback(1, 'c', { pattern: null, params: {} })).error).toBe('no apartment design to adjust on this parcel yet');
   });
 });
+
+describe('the market unit program on the drawing (owner 2026-11-30: the planner uses the market unit mix)', () => {
+  it('draws each building with the homes and mix the market program puts there, at the comps\' sizes and rents', () => {
+    const resp = {
+      ...SEED_RESP,
+      buildings: [
+        { ...SEED_RESP.buildings![0]!, structure_id: 1, gsf: 24000, units: 26, unit_mix: { studio: 4, '1br': 15, '2br': 6, '3br': 1 } },
+        { ...SEED_RESP.buildings![0]!, structure_id: 2, geom_2274: rect2274(1727300, 670000, 80, 60), gsf: 8375, units: 9, unit_mix: { studio: 1, '1br': 6, '2br': 2 } },
+      ],
+      metrics: { ...SEED_RESP.metrics, units: 35, gsf: 32375, mix: undefined },
+      unit_program_feedback: { units: 35, unit_mix: { studio: 5, '1br': 21, '2br': 8, '3br': 1 }, by_type: { studio: { net_sf: 524, rent_month: 1602 }, '1br': { net_sf: 695, rent_month: 2032 }, '2br': { net_sf: 1097, rent_month: 3107 }, '3br': { net_sf: 1501, rent_month: 4905 } } },
+    } as unknown as SeedFamilyResponse;
+    const blds = seedFamilyPlanToElements(resp).elements.filter(e => e.type === 'building');
+    const mixOf = (i: number) => Object.fromEntries((blds[i]!.properties.unitMix as Array<{ type: string; count: number }>).map(m => [m.type, m.count]));
+    expect(mixOf(0)).toEqual({ studio: 4, '1br': 15, '2br': 6, '3br': 1 });
+    expect(mixOf(1)).toEqual({ studio: 1, '1br': 6, '2br': 2 });
+    expect(blds[0]!.properties.planUnits).toBe(26);
+    expect(blds[1]!.properties.planUnits).toBe(9);
+    const oneBed = (blds[0]!.properties.unitMix as Array<{ type: string; avgSqft: number; rentPerMonth: number }>).find(m => m.type === '1br')!;
+    expect(oneBed.avgSqft).toBe(695);
+    expect(oneBed.rentPerMonth).toBe(2032);
+  });
+  it('keeps the standard mix when the plan carries no program', () => {
+    const blds = seedFamilyPlanToElements({ ...SEED_RESP, metrics: { ...SEED_RESP.metrics, mix: undefined } } as unknown as SeedFamilyResponse).elements.filter(e => e.type === 'building');
+    expect((blds[0]!.properties.unitMix as Array<{ count: number }>).reduce((s, m) => s + m.count, 0)).toBe(75);
+  });
+});
