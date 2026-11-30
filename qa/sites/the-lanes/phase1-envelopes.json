@@ -5,8 +5,9 @@
  "layout": [
   "Two rows of 20 x 40 ft envelopes, long axis about 8.5 degrees off north-south.",
   "South row: 301-323 Edith Circle (E001-E012), west to east. North row: 414-400 Hudson Way (E013-E020), west to east.",
-  "The rows are about 20 ft apart back to back. The common element runs about 10 ft past the north row and about 60 ft past the south row.",
-  "Which face is the front (street, lane or court) is not in this layer: read it from site plan A1.01 before placing doors and drives."
+  "Rear-load: the rows stand back to back 24.4 ft apart, the private alley (A1.01 legend: \"PERVIOUS PAVER / PRIVATE ALLEY\"). The architect's unit sheets put the 16 ft garage door on the back face, serving the alley (housing/westHeimanDesigns.ts, \"Narrow detached rear-load\").",
+  "So Edith Circle homes front south and Hudson Way homes front north; garages face each other across the alley. The common element runs about 60 ft past the south row (Edith Circle side) and about 10 ft past the north row.",
+  "Reference route (work order step 1): Edith Circle -> front walk -> a south-row home -> the alley -> a north-row garage."
  ],
  "commonElement": {
   "ogcFid": 550729,
@@ -841,5 +842,10 @@
     ]
    ]
   }
- ]
+ ],
+ "alley": {
+  "clearFt": 24.4,
+  "between": "the north face of the south row and the south face of the north row",
+  "surface": "pervious paver (A1.01 legend)"
+ }
 }

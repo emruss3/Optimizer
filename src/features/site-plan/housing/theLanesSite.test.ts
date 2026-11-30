@@ -61,3 +61,18 @@ describe('The Lanes Phase 1 reference block (recorded unit envelopes)', () => {
       if (i !== j) expect(inside(centres[i]![0], centres[i]![1], block.units[j]!.ring2274)).toBe(false);
   });
 });
+
+describe('The Lanes Phase 1: rear-load across a private alley', () => {
+  it('stands the two rows back to back across a 24 ft alley', () => {
+    const block = JSON.parse(readFileSync(resolve(__dirname, '../../../../qa/sites/the-lanes/phase1-envelopes.json'), 'utf8')) as {
+      units: Array<{ index: number; ring2274: Array<[number, number]> }>; alley: { clearFt: number };
+    };
+    const at = (i: number) => block.units.find(u => u.index === i)!.ring2274;
+    // the south row's back (north) edge, and the nearest corner of the north row facing it
+    const [a, b] = [at(43)[0]!, at(43)[1]!], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const gap = Math.min(...at(52).map(p => Math.abs(((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / len)));
+    expect(gap).toBeCloseTo(block.alley.clearFt, 0);
+    expect(gap).toBeGreaterThan(20);
+    expect(gap).toBeLessThan(30);
+  });
+});
