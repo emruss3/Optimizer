@@ -101,6 +101,11 @@ describe('the sheet', () => {
   })!;
   const title = { project: 'P', date: 'd', data: [{ label: 'Zoning', value: 'RM20' }, { label: 'Density', value: '11.2 per acre' }] };
 
+  it('records the environment kit that planted it, for the 4K manifest', () => {
+    expect(scene.landscape.kit?.version).toMatch(/^env-kit-/);
+    expect(scene.landscape.kit?.hash).toMatch(/^[0-9a-f]{8}$/);
+  });
+
   it('keeps an unresolved route on the download, and draws none when the route is whole', () => {
     const whole = new DOMParser().parseFromString(renderSitePlanSheet(scene, title, 'tabloid').svg, 'image/svg+xml');
     expect(whole.querySelector('[data-role="route-break"]')).toBeNull();

@@ -8,6 +8,9 @@
 - **Phase 1 unit parcels (recorded):** 20 parcels, `081140E00100CO`–`081140E02000CO`.
   - Addresses: 301–323 Edith Cir (odd) and 400–414 Hudson Way (even).
   - Each is about 75 m², the recorded unit envelope, which makes it as-built footprint ground truth.
+- **Reference block geometry:** `phase1-envelopes.json` holds the 20 envelopes and the common element (EPSG:2274), keyed to the unit records.
+  - Layout: two back-to-back rows of 20 × 40 ft envelopes, about 8.5° off north–south. Edith Cir is the south row and Hudson Way the north row.
+  - The front face (street, lane or court) is not in the parcel layer. Take it from A1.01 before placing doors and drives.
 - **Phases 2–4:** 134 units, still inside the master parcel in the county layer. Their addresses, types and mirror come from the architect's site plan.
 - **Not The Lanes:** 2501–2517 and 2521–2531 W Heiman St (R6, other owners). Never associate them with the project because their numbers are nearby.
 

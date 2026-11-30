@@ -169,8 +169,8 @@ export interface DrawingScene {
   buildings: SceneBuilding[];
   context: SceneContext;
   /** Illustration only (scene/landscape): the trees the sheet and the model
-   *  both draw. Never counted, never scheduled. */
-  landscape: { trees: import('./landscape').SceneTree[] };
+   *  both draw. Never counted, never scheduled. `kit`: the environment kit version and placement hash. */
+  landscape: { trees: import('./landscape').SceneTree[]; kit?: { version: string; hash: string } };
   schedule: SceneSchedule;
   /** Bounding box of the parcel and the plan, in local feet. */
   extentFt: { minX: number; minY: number; maxX: number; maxY: number };
