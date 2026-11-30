@@ -42,6 +42,9 @@ const KpiStrip: React.FC<{
   investment: InvestmentAnalysis | null;
   /** A3: local-sales valuation of the current scheme (server-computed) */
   money?: MfMoney | null;
+  /** The plan's proforma, once priced (Financials tab): its yield on cost takes the place of the for-sale margin,
+   *  because yield on cost decides the best-return plan (owner, 11-30) and the two models would otherwise disagree. */
+  proforma?: { yieldOnCost: number | null; model: string | null } | null;
   /** Generator flags for the active plan — the badge consumes hard clamps */
   planFlags?: string[];
   /** Achieved GSF / max-buildout GSF, 0–100+ (SF-first objective) */
@@ -87,7 +90,7 @@ const KpiStrip: React.FC<{
   openItems?: string[];
   /** Opens the checks behind the status: the status is a door, not a verdict to take on trust. */
   onOpenChecks?: () => void;
-}> = ({ metrics, investment, money, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks }) => {
+}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks }) => {
   if (!metrics) {
     const state = empty?.state ?? 'generating';
     const text = state === 'generating'
@@ -247,10 +250,15 @@ const KpiStrip: React.FC<{
       {SHOW_YIELD_CHIP && investment && (
         <Stat label="Yield on Cost" value={`${(investment.yieldOnCost * 100).toFixed(2)}%`} />
       )}
-      {money?.available && typeof money.margin_on_cost === 'number' && (
-        <span title={money.basis ?? 'Local-sales valuation'} className="flex items-center">
+      {proforma && proforma.yieldOnCost != null && (
+        <span title={`Stabilized yield on cost from the ${proforma.model ?? 'proforma'} (Financials tab)`} className="flex items-center" data-testid="kpi-proforma-yoc">
+          <Stat label="Yield on cost · proforma" value={`${(proforma.yieldOnCost * 100).toFixed(2)}%`} />
+        </span>
+      )}
+      {!(proforma && proforma.yieldOnCost != null) && money?.available && typeof money.margin_on_cost === 'number' && (
+        <span title={`${money.basis ?? 'Local-sales valuation'}. A for-sale estimate, not the proforma: the Financials tab prices the plan.`} className="flex items-center">
           <Stat
-            label={`Sale margin${money.n_sales != null ? ` · ${money.n_sales} local sales` : ''}`}
+            label={`For-sale margin${money.n_sales != null ? ` · ${money.n_sales} local sales` : ''}`}
             value={`${(money.margin_on_cost * 100).toFixed(1)}%`}
             alert={money.margin_on_cost < 0}
           />
