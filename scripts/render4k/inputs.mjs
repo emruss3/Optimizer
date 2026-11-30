@@ -124,7 +124,12 @@ function validateGlb(glb, job) {
   if (triangles > 4_000_000) throw new HttpError(413, 'The scene exceeds the render geometry limit.');
 }
 
-export async function readRenderInput(req, catalog) {
+/**
+ * @param {import('node:http').IncomingMessage} req
+ * @param {object} catalog parsed siteAssets.json
+ * @param {string} catalogSha256 SHA-256 of the on-disk siteAssets.json bytes (not JSON.stringify)
+ */
+export async function readRenderInput(req, catalog, catalogSha256) {
   const contentType = req.headers['content-type'];
   if (!contentType?.startsWith('multipart/form-data;')) throw invalid('Upload the scene as form data.');
   if (Number(req.headers['content-length']) > MAX_UPLOAD) throw new HttpError(413, 'The scene exceeds the upload limit.');
@@ -153,8 +158,9 @@ export async function readRenderInput(req, catalog) {
   const parsed = manifest.safeParse(job);
   if (!parsed.success) throw invalid('The scene manifest is unsupported. Reopen 3D and export the active scheme again.');
   const { appearance, cameras, renderer, lighting } = parsed.data;
+  const assetsSha = catalogSha256 ?? sha256(JSON.stringify(catalog));
   if (appearance.kit !== catalog.version || renderer.asset_version !== catalog.version ||
-    appearance.assets_sha256 !== sha256(JSON.stringify(catalog)) || lighting.sky !== catalog.sky.file ||
+    appearance.assets_sha256 !== assetsSha || lighting.sky !== catalog.sky.file ||
     appearance.style !== renderer.style ||
     appearance.sha256 !== sha256(JSON.stringify({
       preset: appearance.preset, style: appearance.style, kit: appearance.kit,
