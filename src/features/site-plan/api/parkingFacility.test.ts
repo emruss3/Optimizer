@@ -184,6 +184,59 @@ describe('parkingFacilityFromElements — operable wrap (curb→portal→aisle�
     expect(facility!.counts.unknown.some(u => /curb|drive does not reach/i.test(u))).toBe(true);
   });
 
+  it('false-green: portal on the plate with no nearby drive → 0 reachable through it (Eric #294)', () => {
+    // Curb-connected drive on the west; only portal is on the east — no drive near it.
+    const garage = el('mfgen-garage', 'parking', rect(10, 10, 90, 70), {
+      structured: true, stalls: 20, levels: 1,
+      garageEntries: [[88, 40]],
+    });
+    const westDrive = el('drive', 'circulation', rect(-2, -4, 12, 40));
+    const facility = parkingFacilityFromElements([garage, westDrive], {
+      metrics: { ...baseMetrics, stallsStructured: 20, stallsRequired: 20, parkingStatus: 'verified' },
+      parcelRing: parcel,
+      parcelRingSource: 'real',
+    });
+    expect(facility!.counts.placed).toBeGreaterThan(0);
+    const curb = facility!.accessPoints.find(a => a.kind === 'curb')!;
+    const portal = facility!.accessPoints.find(a => a.kind === 'portal')!;
+    expect(facility!.drivingGraph.edges.some(([a, b]) =>
+      (a === curb.id && b === portal.id) || (b === curb.id && a === portal.id))).toBe(false);
+    expect(facility!.counts.reachable).toBe(0);
+    expect(facility!.counts.unknown.some(u => /no drive\/curb|not curb-linked/i.test(u))).toBe(true);
+  });
+
+  it('535-style rear portal reached via a real rear drive → reachable > 0 (Eric #294)', () => {
+    // Diamond (skewed) plate: rear portal only; rear drive reaches parcel + portal.
+    const diamond = {
+      type: 'Polygon' as const,
+      coordinates: [[[20, 40], [60, 10], [100, 40], [60, 70], [20, 40]]],
+    };
+    const garage = el('mfgen-garage', 'parking', diamond, {
+      structured: true, stalls: 40, levels: 2,
+      garageEntries: [[60, 68]],
+    });
+    // Rear drive along the north edge, south to the parcel line.
+    const rearDrive = el('rear', 'circulation', {
+      type: 'Polygon' as const,
+      coordinates: [[[50, -4], [70, -4], [70, 72], [50, 72], [50, -4]]],
+    });
+    const facility = parkingFacilityFromElements([garage, rearDrive], {
+      metrics: { ...baseMetrics, stallsStructured: 40, stallsRequired: 40, parkingStatus: 'verified' },
+      parcelRing: parcel,
+      parcelRingSource: 'real',
+    });
+    const curb = facility!.accessPoints.find(a => a.kind === 'curb')!;
+    const portal = facility!.accessPoints.find(a => a.kind === 'portal')!;
+    expect(facility!.drivingGraph.edges.some(([a, b]) =>
+      (a === curb.id && b === portal.id) || (b === curb.id && a === portal.id))).toBe(true);
+    const groundAisle = facility!.aisles.find(a => a.levelId === facility!.levels[0]?.id)!;
+    expect(facility!.drivingGraph.edges.some(([a, b]) =>
+      (a === portal.id && b === groundAisle.id) || (b === portal.id && a === groundAisle.id))).toBe(true);
+    expect(facility!.counts.reachable).not.toBeNull();
+    expect(facility!.counts.reachable!).toBeGreaterThan(0);
+    expect(facility!.counts.reachable!).toBeLessThanOrEqual(facility!.counts.placed!);
+  });
+
   it('returns null when there is no parking element (empty plan)', () => {
     expect(parkingFacilityFromElements([])).toBeNull();
     expect(parkingFacilityFromElements([
