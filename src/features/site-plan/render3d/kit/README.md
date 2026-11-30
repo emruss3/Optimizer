@@ -27,7 +27,7 @@ Authored assemblies placed by rule on top of the accepted plan. This is the Elec
    - Entry walks: the `approach` slabs (kind `walk`), the door end first.
    - Curbs: `data.curbs`.
    - Masks: pavement polygons and driveway aprons (garage sweeps), plus a door-clearance disc at each threshold.
-2. **Migrate, don't duplicate.** The scene already places decoration three ad-hoc ways:
+2. **Migrate, don't duplicate.** The scene placed decoration three ad-hoc ways; the first is migrated (`frontGarden` now runs on the `entry-shrubs` recipe):
    - `Kit.bed` along apartment walls;
    - the entry planting around authored homes (`housing/architecture.ts`);
    - the trees of `scene/landscape.ts`.

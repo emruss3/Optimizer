@@ -34,4 +34,28 @@ export const STREET_TREE: AssemblyRecipe = {
   renderVariants: { near: 'street-tree:cards+trunk', mid: 'street-tree:instanced', far: 'street-tree:billboard', offline: 'street-tree:mesh' },
 };
 
-export const ENV_KIT: AssemblyRecipe[] = [ENTRY_BED, STREET_TREE];
+/**
+ * Low plants on clear ground either side of an authored home's front entry (formerly render3d/frontGarden.ts, PR
+ * #243): four spots in the door's frame (x out from the door, y to the side), each kept inside its own lot, clear of
+ * buildings, hazards, paving, walks, roads and approaches, and of each other.
+ */
+export const ENTRY_SHRUBS: AssemblyRecipe = {
+  id: 'entry-shrubs', version: '1',
+  source: 'authored in-repo (frontGarden, PR #243), shrubs from the Poly Haven render kit', license: 'CC0 assets; in-repo authoring',
+  requiredFeatureRoles: ['building-front'],
+  anchorNames: ['threshold'],
+  localTransforms: [
+    { part: 'shrub', at: [0.78, -1.38], size: [0.64, 0.64] },
+    { part: 'shrub', at: [1.08, 1.48], size: [0.58, 0.58] },
+    { part: 'shrub', at: [0.80, -2.34], size: [0.46, 0.46] },
+    { part: 'shrub', at: [0.93, 2.42], size: [0.44, 0.44] },
+  ],
+  constraints: {
+    footprint: [0.5, -2.7, 1.4, 2.7], supportSamples: 2, maxRiseM: 0.4,
+    exclusionMasks: ['building', 'hazard', 'paving'], clearanceM: 0.14, partwise: true, within: 'container',
+  },
+  materialSlots: {},
+  renderVariants: { near: 'shrub:cards', mid: 'shrub:instanced', far: 'shrub:omit', offline: 'shrub:mesh' },
+};
+
+export const ENV_KIT: AssemblyRecipe[] = [ENTRY_BED, STREET_TREE, ENTRY_SHRUBS];

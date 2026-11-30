@@ -17,9 +17,16 @@ export interface KitFeature {
 /** Where a placement may not go: actual paving, garage sweeps, door clearances, drainage and protected land. */
 export interface ExclusionMask {
   id: string;
-  kind: 'paving' | 'garage-sweep' | 'door-clearance' | 'drainage' | 'protected';
-  ring: Array<[number, number]>;
+  kind: 'paving' | 'garage-sweep' | 'door-clearance' | 'drainage' | 'protected' | 'building' | 'hazard';
+  /** An area (outer ring, then holes), or a line with a width. */
+  ring?: Array<[number, number]>;
+  holes?: Array<Array<[number, number]>>;
+  path?: Array<[number, number]>;
+  widthM?: number;
 }
+
+/** An area a placement must stay inside, clear of its edge (a lot). */
+export interface Container { id: string; ring: Array<[number, number]> }
 
 export interface MaterialSlot {
   /** Size of one repeat of the material on the ground or wall, metres: real scale, never a guess per parcel. */
@@ -50,6 +57,11 @@ export interface AssemblyRecipe {
     exclusionMasks: ExclusionMask['kind'][];
     /** Clear distance kept from those masks, metres. */
     clearanceM: number;
+    /** Each part is placed or declined on its own (planting), its clearance growing with its size; otherwise the
+     *  whole footprint is placed or declined together. */
+    partwise?: boolean;
+    /** Must stand inside the container (a lot) that holds the anchor, clear of its edge. */
+    within?: 'container';
   };
   materialSlots: Record<string, MaterialSlot>;
   /** Which representation each distance uses: built derivatives, never hand-edited per parcel. */

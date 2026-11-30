@@ -42,3 +42,23 @@ describe('environment kit compiler (photoreal environment order, step 2)', () =>
     for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeCloseTo(9, 3);
   });
 });
+
+describe('entry-shrubs: the authored-entry planting as a recipe (formerly frontGarden)', () => {
+  const front: KitFeature = { id: 'walk:1', role: 'building-front', points: [[4, 4]], facing: [0, -1] };
+  const lot = [[0, 0], [8, 0], [8, 13], [0, 13]] as Array<[number, number]>;
+  it('places each plant on its own and records why the others were declined', async () => {
+    const { ENTRY_SHRUBS } = await import('./recipes');
+    const walkLine: ExclusionMask = { id: 'walk', kind: 'paving', path: [[4, 0], [4, 4]], widthM: 1.1 };
+    const out = compile([ENTRY_SHRUBS], [front], flat, [walkLine], KIT_VERSION, 0, [{ id: 'lot-1', ring: lot }]);
+    expect(out.placements).toHaveLength(2);
+    expect(out.placements.every(p => p.part === 'shrub' && p.featureId === 'walk:1')).toBe(true);
+    expect(out.rejects.length).toBe(2);
+    expect(out.rejects.every(r => /entry-shrubs/.test(r.recipe) && r.reason.length > 0)).toBe(true);
+  });
+  it('plants nothing for an entry that no lot holds', async () => {
+    const { ENTRY_SHRUBS } = await import('./recipes');
+    const out = compile([ENTRY_SHRUBS], [front], flat, [], KIT_VERSION, 0, []);
+    expect(out.placements).toEqual([]);
+    expect(out.rejects[0]!.reason).toMatch(/no container/);
+  });
+});
