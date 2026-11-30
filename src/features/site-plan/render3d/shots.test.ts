@@ -190,3 +190,45 @@ describe('approachShots: a covered entry (The Lanes reference block)', () => {
     expect(approachShots([walk], [house], [shed], [], () => 0).every(s => s.position[1] > -3.5)).toBe(true);
   });
 });
+
+describe('the street view on a long apartment bar behind street trees (audit 99ebcc9, 1710 Meharry Blvd)', async () => {
+  const d = (await import('./__fixtures__/meharry-2bldg-camera.json')).default as unknown as {
+    subjects: Array<{ id: string; points: Array<[number, number]>; height: number; facing?: [number, number] }>;
+    obstacles: number[][][]; roads: number[][][]; trees: Array<[number, number, number]>; foreground: Array<[number, number, number]>;
+  };
+  // the distance to the nearest public street line (Meharry Blvd runs from (60, -36) to (4, 72), the buildings face
+  // it, the parking lies behind them); the site's own aisles are no longer in the list
+  const offStreet = (p: number[]) => Math.min(...d.roads.flatMap(path => path.slice(1).map((b, i) => {
+    const a = path[i]!, dx = b[0]! - a[0]!, dy = b[1]! - a[1]!;
+    const t = Math.max(0, Math.min(1, ((p[0]! - a[0]!) * dx + (p[1]! - a[1]!) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(p[0]! - a[0]! - dx * t, p[1]! - a[1]! - dy * t);
+  })));
+  it('no longer stands in the parking lot: the site\'s aisles are not streets', () => {
+    // the parking aisle behind the long bar, from the plan
+    expect(offStreet([-26, 10])).toBeGreaterThan(20);
+  });
+  it.each([16 / 9, 1.6, 4 / 3])('finds eye-level places on the Meharry sidewalk at a %f picture, the long bar first', aspect => {
+    const all = streetShots(d.subjects, d.obstacles, d.roads, aspect, d.trees, () => 0, d.foreground);
+    expect(all.length).toBeGreaterThan(0);
+    expect(all[0]!.subject).toBe('mfgen-bldg-1');
+    for (const s of all) {
+      // on the street, a sidewalk's distance off its centre line, not in the parking lot behind the buildings
+      expect(offStreet(s.position)).toBeLessThan(9);
+      const b = d.subjects.find(x => x.id === s.subject)!;
+      const c = b.points.reduce((a, p) => [a[0] + p[0] / b.points.length, a[1] + p[1] / b.points.length], [0, 0]);
+      expect((s.position[0] - c[0]!) * b.facing![0] + (s.position[1] - c[1]!) * b.facing![1]).toBeGreaterThan(0);
+      expect(s.framedShare).toBeGreaterThanOrEqual(0.4);
+      expect(s.basis).toMatch(/sidewalk/);
+    }
+  });
+  it('says so when only part of a building fits: a 60 m bar from a sidewalk 17 m off its face', () => {
+    const bar = { id: 'bar', points: rect(-30, -9, 60, 18), height: 13, facing: [0, -1] as [number, number] };
+    // walled in close on the street side and at both ends, so no place far enough back to hold it whole exists;
+    // the street runs 10 m off its face
+    const box = [[[-33, -30], [33, -30], [33, 40], [34, 40], [34, -31], [-34, -31], [-34, 40], [-33, 40]]];
+    const all = streetShots([bar], box, [[[-33, -19], [33, -19]]], 16 / 9);
+    expect(all.length).toBeGreaterThan(0);
+    expect(all[0]!.framedShare!).toBeLessThan(0.98);
+    expect(all[0]!.basis).toMatch(/part of the building: it is longer than one picture from the street holds, about \d+% of it in frame/);
+  });
+});

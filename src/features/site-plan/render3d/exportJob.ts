@@ -263,7 +263,8 @@ export async function buildRenderJob(
         clip_ft: [id === 'drone' ? 5 : 1, far], aspect, resolution,
       });
     };
-    add('street', streetShot(subjects, obstacles, roads, aspect, trees, groundAt, foreground));
+    const street = streetShot(subjects, obstacles, roads, aspect, trees, groundAt, foreground);
+    add('street', street && model.ground.roadKind === 'drive' ? { ...street, basis: `No public street is mapped beside the buildings: from the site's own drive. ${street.basis}` } : street);
     add('drone', aerialShot(model.built, data.aerialAzimuth, aspect, padZ));
     add('approach', approachShot(approaches, subjects, obstacles, trees, groundAt, foreground, aspect));
 

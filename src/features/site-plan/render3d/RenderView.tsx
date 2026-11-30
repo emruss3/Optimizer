@@ -16,7 +16,7 @@ import { isProvisionalPad } from '../housing/starterHomes';
 import { aerialShot, aimedSubject, approachShots, prominentSubject, shotUnavailableReason, sightReport, streetShots, AERIAL_FOV, DEFAULT_RENDER_SUN, FT, type Shot as Place } from './shots';
 import { FrameLog, pixelDiff, pixelMeans } from './renderDiagnostics';
 import { customFrom } from './cameraLabel';
-import { choosePlace, CLOSE_BARS, measureSeen, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
+import { choosePlace, CLOSE_BARS, measureSeen, PARTIAL_FRAME_BARS, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
 import { renderQuality } from './quality';
 import { ArchStylePicker } from '../ui/ArchStylePicker';
 import { Render4kPanel } from './Render4kPanel';
@@ -273,7 +273,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         r.camera.updateMatrixWorld(true);
         const seen = measureSeen(r.stage.renderer, r.model.root, r.camera, { id: subject.id!, outline: subject.points, base: subject.base ?? 0 });
         tried.push({ shot: place, seen });
-        if (seen && seenOk(seen, bars.good)) break;
+        if (seen && seenOk(seen, (place.framedShare != null && !close ? PARTIAL_FRAME_BARS : bars).good)) break;
         // a device that draws slowly checks fewer places rather than freezing the page
         if (performance.now() - t0 > 2500) break;
       }
@@ -288,7 +288,13 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       lift.current = keep.lift;
       if (cv) lens(r.camera, cv.clientWidth, cv.clientHeight);
     }
-    const chosen = choosePlace(tried, bars);
+    // a place that holds the whole building first; then one that holds part of a building too long for one picture
+    // (audit 99ebcc9), judged by its own bar; then the best partly hidden place of either kind
+    const wholeTried = tried.filter(t => t.shot.framedShare == null), partTried = tried.filter(t => t.shot.framedShare != null);
+    const whole = choosePlace(wholeTried, bars), part = close ? null : choosePlace(partTried, PARTIAL_FRAME_BARS);
+    const chosen = whole.quality === 'good' ? whole : part?.quality === 'good' ? part
+      : whole.quality === 'partial' ? whole : part?.quality === 'partial' ? part
+      : { pick: null, quality: 'none' as const, best: whole.best ?? part?.best ?? null };
     mark('camera-check', {
       tried: tried.map(t => ({ subject: t.shot.subject ?? null, ...(t.seen ? { visible: +t.seen.visible.toFixed(3), framed: +t.seen.framed.toFixed(3), coverage: +t.seen.coverage.toFixed(4), hiddenBy: t.seen.hiddenBy } : { seen: null }) })),
       quality: chosen.quality, ms: Math.round(performance.now() - t0), programs: r.stage.renderer.info.programs?.length ?? null,
@@ -310,9 +316,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const name = buildingLabel(arrival.subject);
     const seenLine = checked?.seen ? `; ${seenWords(checked.seen, name)} (${checked.tried} place${checked.tried === 1 ? '' : 's'} checked)`
       : checked?.unchecked ? '; not checked against the drawn picture' : `; checking what the picture shows of ${name}`;
+    const onDrive = shot === 'street' && r.model.ground.roadKind === 'drive' ? 'No public street is mapped beside the buildings: from the site\'s own drive. ' : '';
     lastShot.current = {
       shot, ...arrival,
-      basis: `${padOnly.current ? 'Site context at eye level: the houses here are provisional pads (engine footprints), not home designs. ' : ''}${arrival.subject ? arrival.basis.replace(arrival.subject, name) : arrival.basis}${seenLine}`,
+      basis: `${onDrive}${padOnly.current ? 'Site context at eye level: the houses here are provisional pads (engine footprints), not home designs. ' : ''}${arrival.subject ? arrival.basis.replace(arrival.subject, name) : arrival.basis}${seenLine}`,
       ...(checked?.seen ? { seen: { ...checked.seen, tried: checked.tried, quality: checked.quality } } : {}),
     };
   };
@@ -421,7 +428,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           const checked = checkPlaces(rr, candidates, canvas.current, close);
           if (checked.shot) {
             placeArrival(rr, shot, checked.shot, checked);
-            setShotNote(checked.quality === 'partial' && checked.seen
+            setShotNote(checked.shot.framedShare != null && checked.shot.framedShare < 0.98 && checked.seen
+              ? `${asked}: ${buildingLabel(checked.shot.subject)} is longer than one eye-level picture from the street holds; this place shows about ${Math.round(checked.seen.framed * 100)}% of it${checked.quality === 'partial' ? `, ${Math.round(checked.seen.visible * 100)}% of that unobstructed` : ''}. The aerial shows it whole.`
+              : checked.quality === 'partial' && checked.seen
               ? `${asked}: the best eye-level place found still has ${buildingLabel(checked.shot.subject)} partly hidden (${Math.round(checked.seen.visible * 100)}% visible).`
               : null);
           } else {
@@ -589,6 +598,11 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         info: () => ({ ...stage.diagnostics(), frames: { moving: movingLog.stats(), settled: settledLog.stats() } }),
         resetFrames: () => { movingLog.clear(); settledLog.clear(); },
         setMovingPath: (p: 'direct' | 'composer') => stage.setMovingPath(p),
+        // the camera searches' inputs, in metres east and north of the site origin (a reproducible fixture for a shot)
+        cameraInputs: () => {
+          const g = rig.current?.model.ground;
+          return g ? { subjects: g.subjects, obstacles: g.obstacles, roads: g.roads, trees: g.trees, foreground: g.foreground, approaches: g.approaches } : null;
+        },
         compare: (width?: number) => {
           // the same pose: a moving frame, then each settled frame until the contact shadows are fully in
           // (width: read back at that many pixels across, e.g. the drawing buffer's, for a 100% crop)
