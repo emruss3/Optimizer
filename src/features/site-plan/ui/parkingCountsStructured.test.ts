@@ -16,4 +16,20 @@ describe('structured parking (podium_v1, 2026-11-27)', () => {
     const c = parkingCounts({ ...base, stallsDrawn: 112, stallsReported: 28, stallsRequired: 113 });
     expect(parkingCountsLine(c)).toBe('112 drawn · 28 in the engine summary · 113 required');
   });
+  it('schematic outline claim is named and never counts as adequacy supply (535 Main P0)', () => {
+    const c = parkingCounts({
+      ...base,
+      stallsSchematic: 162,
+      stallsModeled: 162,
+      stallsRequired: 162,
+      parkingStatus: 'needs_verification',
+    } as SiteMetrics);
+    expect(c.schematicClaim).toBe(162);
+    expect(c.structured).toBeNull();
+    expect(c.drawn).toBeNull();
+    expect(parkingSupplyForAdequacy(c)).toBeNull();
+    expect(parkingCountsLine(c)).toMatch(/162 on a schematic outline \(not counted\)/);
+    expect(parkingCountsLine(c)).toMatch(/162 required/);
+    expect(parkingCountsDisagree(c)).toBe(true);
+  });
 });

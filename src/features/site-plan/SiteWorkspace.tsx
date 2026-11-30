@@ -33,6 +33,7 @@ import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
 import { CommercialCapacityCard } from './ui/CommercialCapacityCard';
 import { fetchPlanPattern, type PlanPattern } from './api/planPattern';
+import { mfPlanDrawn, mfGarageProductOverride, mfGarageProductOf } from './api/mfPlanDrawn';
 import { PlanPatternPanel } from './ui/PlanPatternPanel';
 import { generateSfSitePlan, sfPlanToElements, isSfPlanElement, isDetachedSfPlanElement } from './api/generateSfPlan';
 import {
@@ -4128,18 +4129,27 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     if (mfAccess.served >= mfAccess.bays) return null;
     return mfAccess.stallsServed;
   }, [displayElements, mfAccess]);
-  // Display metrics: stallsProvided stands on curb-reachable supply when known.
+  // Display metrics: reachable is its own figure. Do not overwrite provided with
+  // 0 when a schematic garage or incomplete drive graph fails curb reach —
+  // that produced the live 535 Main "0/0" header over a modeled claim (P0).
   const accessAwareMetrics = useMemo(() => {
     if (!metrics) return metrics;
+    const structuredOrSchematic = displayElements.some(e =>
+      e.type === 'parking'
+      && (e.properties?.structured === true || e.properties?.schematic === true || e.properties?.synthesized === true),
+    );
     if (stallsUsable == null) {
       // every drawn bay traced to the street: the reachable count is verified, not merely unknown. A
       // structured garage is not: touching the frontage says nothing of its ramps and aisles (audit
       // 9379472: Main's 252 stalls cannot read verified until routes prove them)
-      const structured = displayElements.some(e => e.type === 'parking' && e.properties?.structured === true);
-      const traced = !structured && displayElements.some(e => e.id.startsWith('mfgen-')) && mfAccess.evaluated && mfAccess.stallsServed != null && mfAccess.served >= mfAccess.bays;
+      const traced = !structuredOrSchematic && displayElements.some(e => e.id.startsWith('mfgen-')) && mfAccess.evaluated && mfAccess.stallsServed != null && mfAccess.served >= mfAccess.bays;
       return traced ? { ...metrics, stallsReachable: mfAccess.stallsServed as number } : metrics;
     }
-    // adequacy stands on the reachable supply; the count keeps its own name
+    if (structuredOrSchematic) {
+      // keep provided/modeled/schematic distinct; only attach reachable
+      return { ...metrics, stallsReachable: stallsUsable };
+    }
+    // surface plans: adequacy stands on the reachable supply; the count keeps its own name
     return { ...metrics, stallsProvided: stallsUsable, stallsReachable: stallsUsable };
   }, [metrics, stallsUsable, displayElements, mfAccess]);
   // What the plan's own checks do not cover, stated beside their pass (audit 11-26: Ocala read
@@ -4996,7 +5006,26 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
                     source: 'the by-right subdivision generator (sf_v1), from the district\'s own standards',
                     chip: `${sfV1Summary.basis === 'override' ? 'drawn as an override' : 'drawn by right'}${sfV1Summary.fails.length ? ` · ${sfV1Summary.fails.length} check${sfV1Summary.fails.length === 1 ? '' : 's'} fail` : ''}`,
                   }
-                : null}
+                : (() => {
+                    // 535 Main: pattern said Texas wrap "generator follows this" while
+                    // the sheet was podium — name what was drawn (P0 2026-11-30).
+                    const podiumBldg = displayElements.find(e =>
+                      e.type === 'building' && (e.properties?.overGarage === true || (e.properties?.podiumLevels as number | undefined) != null),
+                    );
+                    return mfPlanDrawn({
+                      generatorVersion: planLineage?.generatorVersion,
+                      parkingStrategy: metrics?.parkingStrategy,
+                      patternKey: planPattern.pattern,
+                      units: metrics?.totalUnits,
+                      stories: planLineage?.floors,
+                      residentialLevels: typeof podiumBldg?.properties?.residentialLevels === 'number'
+                        ? podiumBldg.properties.residentialLevels
+                        : null,
+                      podiumLevels: typeof podiumBldg?.properties?.podiumLevels === 'number'
+                        ? podiumBldg.properties.podiumLevels
+                        : null,
+                    });
+                  })()}
             />
           )}
           {subdivisionSummary && (
@@ -5095,6 +5124,24 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
             resolvedTypology={plannerCtx?.context.typology ?? null}
             product={productShown}
             onProductChange={plannerCtx?.context.typology === 'multifamily' ? handleProductRail : undefined}
+            garageProduct={plannerCtx?.context.typology === 'multifamily' ? (() => {
+              const drawn = mfGarageProductOf(planLineage?.generatorVersion, metrics?.parkingStrategy);
+              const pk = (planPattern?.pattern ?? '').toLowerCase();
+              const recommended = pk.includes('wrap') ? 'wrap' as const
+                : pk.includes('podium') ? 'podium' as const
+                : pk.includes('bar_on_frontage') || pk.includes('court_scheme') ? 'surface' as const
+                : null;
+              const override = mfGarageProductOverride({
+                hasContext: !!plannerCtx?.context_id,
+                serverAcceptsOverride: false,
+              });
+              return {
+                drawn: drawn === 'unknown' ? null : drawn,
+                recommended,
+                overrideAllowed: override.allowed,
+                blockedReason: override.reason,
+              };
+            })() : null}
             alternatives={alternatives}
             alternativeScores={solveScores}
             rejectedSolves={solveRejected}

@@ -816,7 +816,7 @@ const PODIUM_RESP: SeedFamilyResponse = {
 };
 
 describe('podium_v1 structured parking without a garage outline', () => {
-  it('synthesizes a garage plate, entry, and structured stall counts for 3D and Section', () => {
+  it('synthesizes a garage plate for 3D/Section but does not count the schematic hull as supply (535 Main P0)', () => {
     const { elements, metrics } = seedFamilyPlanToElements(PODIUM_RESP);
     const garage = elements.find(e => e.id === 'mfgen-garage');
     expect(garage?.type).toBe('parking');
@@ -832,8 +832,15 @@ describe('podium_v1 structured parking without a garage outline', () => {
     expect(elements.find(e => e.type === 'building')?.properties?.overGarage).toBe(true);
     expect(elements.find(e => e.type === 'building')?.properties?.podiumLevels).toBe(1);
     expect(elements.find(e => e.name === 'Garage entry')).toBeTruthy();
-    expect(metrics?.stallsStructured).toBe(162);
+    // schematic claim is modeled, not provided / structured supply
+    expect(metrics?.stallsStructured).toBeUndefined();
+    expect(metrics?.stallsSchematic).toBe(162);
+    expect(metrics?.stallsModeled).toBe(162);
+    expect(metrics?.stallsProvided).toBeUndefined();
+    expect(metrics?.parkingStatus).toBe('needs_verification');
+    expect(metrics?.parkingStatusReason).toMatch(/schematic garage outline/i);
     expect(metrics?.parkingStrategy).toBe('podium_garage');
+    expect(metrics?.stallsRequired).toBe(162);
     expect(validatePlanElements(elements).ok).toBe(true);
   });
 
