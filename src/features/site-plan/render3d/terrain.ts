@@ -265,6 +265,42 @@ export interface GradeWall {
   topM: number;
   /** Exposed height, feet. */
   height_ft: number;
+  /** Length along the face, feet (same path the 3D mesh follows). */
+  length_ft: number;
+  /** Exposed face area, square feet (= length_ft × height_ft) for construction takeoff. */
+  face_sf: number;
+}
+
+/** Polyline length in metres. */
+export function wallPathLengthM(path: Array<[number, number]>): number {
+  let len = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!, b = path[i]!;
+    len += Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+  return len;
+}
+
+/** Aggregate retaining-wall construction takeoff from gradeSite wall meshes. */
+export function retainingWallTakeoff(walls: GradeWall[] | null | undefined): {
+  count: number;
+  length_ft: number;
+  face_sf: number;
+  max_height_ft: number;
+} {
+  if (!walls?.length) return { count: 0, length_ft: 0, face_sf: 0, max_height_ft: 0 };
+  let length_ft = 0, face_sf = 0, max_height_ft = 0;
+  for (const w of walls) {
+    length_ft += w.length_ft;
+    face_sf += w.face_sf;
+    max_height_ft = Math.max(max_height_ft, w.height_ft);
+  }
+  return {
+    count: walls.length,
+    length_ft: Math.round(length_ft * 10) / 10,
+    face_sf: Math.round(face_sf * 10) / 10,
+    max_height_ft: Math.round(max_height_ft * 10) / 10,
+  };
 }
 
 export interface Grade {
@@ -614,12 +650,18 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
       let bottom = 0, top = 0;
       const flush = () => {
         if (chain && chain.length >= 2 && top - bottom >= minWallM) {
-          walls.push({
-            path: chain,
-            bottomM: bottom,
-            topM: top,
-            height_ft: tenth(top - bottom),
-          });
+          const height_ft = tenth(top - bottom);
+          const length_ft = tenth(wallPathLengthM(chain));
+          if (length_ft > 0 && height_ft > 0) {
+            walls.push({
+              path: chain,
+              bottomM: bottom,
+              topM: top,
+              height_ft,
+              length_ft,
+              face_sf: Math.round(length_ft * height_ft * 10) / 10,
+            });
+          }
         }
         chain = null;
       };

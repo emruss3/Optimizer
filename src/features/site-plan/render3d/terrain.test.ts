@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, GRADE_MAX, TIE_IN_RUN, type Terrain } from './terrain';
+import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, GRADE_MAX, TIE_IN_RUN, retainingWallTakeoff, type Terrain } from './terrain';
 import type { MassingData } from '../ui/massingData';
 import { FT } from './shots';
 import type { ParcelTopo } from '../api/parcelTopo';
@@ -162,6 +162,15 @@ describe('gradeSite retaining walls at steep paved-to-adjacent drops', () => {
     // A retaining wall is reported where 3:1 cannot absorb the drop.
     expect(g.walls?.length).toBeGreaterThan(0);
     expect(Math.max(...(g.walls ?? []).map(w => w.height_ft))).toBeGreaterThan(2);
+    // Construction takeoff: length × height face area for the sitework cost line.
+    for (const w of g.walls!) {
+      expect(w.length_ft).toBeGreaterThan(0);
+      // face_sf is length × height rounded to 0.1 SF (same as gradeSite)
+      expect(w.face_sf).toBeCloseTo(Math.round(w.length_ft * w.height_ft * 10) / 10, 5);
+    }
+    const takeoff = retainingWallTakeoff(g.walls);
+    expect(takeoff.face_sf).toBeGreaterThan(0);
+    expect(takeoff.length_ft).toBeGreaterThan(0);
   });
 
   it('does not invent a continuous ≤4% grass slope across a short steep gap', () => {
