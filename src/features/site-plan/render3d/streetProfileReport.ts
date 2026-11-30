@@ -3,6 +3,7 @@
 // profile on the same accepted geometry"). Read from the Grade the 3D view stands on (terrain gradeMassingSite), so the
 // Profile tab, the section and the 3D view are one design. Feet and NAVD88 feet; stations along each centre line.
 import { STREET_STANDARDS, type StreetProfile } from './streetDesign';
+import type { Terrain } from './terrain';
 
 const FT = 0.3048;
 
@@ -162,7 +163,7 @@ export function designAssumptions(std = STREET_STANDARDS): string[] {
 }
 
 /** The designed stations and checks as CSV, for a civil to open beside the plan: one row per listed station. */
-export function designedStreetsCsv(reports: DesignedStreetReport[], revision: string | null): string {
+export function designedStreetsCsv(reports: DesignedStreetReport[], revision: string | null, earthwork: Earthwork | null = null): string {
   const q = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
   const rows = [['street', 'line_id', 'station', 'station_ft', 'eg_ft', 'fg_ft', 'cut_fill_ft', 'grade_to_next_pct'].join(',')];
   for (const r of reports) for (const st of r.stations) {
@@ -170,7 +171,64 @@ export function designedStreetsCsv(reports: DesignedStreetReport[], revision: st
   }
   rows.push('', ['street', 'check', 'ok', 'detail'].join(','));
   for (const r of reports) for (const c of r.checks) rows.push([q(r.name), q(c.label), c.ok ? 'yes' : 'no', q(c.detail)].join(','));
+  if (earthwork) {
+    rows.push('', ['earthwork', 'cut_cy', 'fill_cy', 'net_cy', 'street_cut_cy', 'street_fill_cy', 'regraded_acres', 'lattice_ft'].join(','));
+    rows.push(['site', earthwork.cutCy, earthwork.fillCy, earthwork.netCy, earthwork.streetCutCy, earthwork.streetFillCy, earthwork.disturbedAcres, earthwork.cellFt].join(','));
+  }
   rows.push('', `# plan revision ${revision ?? 'unknown'}; assumed design for feasibility from the parcel DEM, not a construction drawing`);
   for (const a of designAssumptions()) rows.push(`# ${q(a)}`);
   return rows.join('\n') + '\n';
+}
+
+export interface Earthwork {
+  /** cut and fill, cubic yards, over the graded area; net positive is import (more fill than cut) */
+  cutCy: number;
+  fillCy: number;
+  netCy: number;
+  /** the part inside the plan's streets */
+  streetCutCy: number;
+  streetFillCy: number;
+  /** ground changed by more than the threshold, acres */
+  disturbedAcres: number;
+  cellFt: number;
+}
+
+const CY = 0.764554857984; // m³ per cubic yard
+
+/**
+ * Earthwork from the grading itself (audit 99ebcc9, item 3: "prove matching sections/export and quantities"): the
+ * finished surface the 3D view and the section stand on, minus the existing ground, summed on a square lattice over
+ * the plan's extent and the tie-in reach beyond it. Cells changed by less than `minM` (2 cm, the lattice's own noise)
+ * are left out. A feasibility quantity: no topsoil strip, swell or shrink, and pads at their finished level.
+ */
+export function earthworkTakeoff(
+  existing: Pick<Terrain, 'heightAt'>, graded: Pick<Terrain, 'heightAt'>,
+  rings: Array<Array<[number, number]>>, streets: Array<Array<[number, number]>> = [],
+  reachM = STREET_STANDARDS.tieInReachM, cellM = 2, minM = 0.02,
+): Earthwork {
+  const pts = rings.flat();
+  if (!pts.length) return { cutCy: 0, fillCy: 0, netCy: 0, streetCutCy: 0, streetFillCy: 0, disturbedAcres: 0, cellFt: Math.round(cellM / FT) };
+  const x0 = Math.min(...pts.map(p => p[0])) - reachM, x1 = Math.max(...pts.map(p => p[0])) + reachM;
+  const y0 = Math.min(...pts.map(p => p[1])) - reachM, y1 = Math.max(...pts.map(p => p[1])) + reachM;
+  const inside = (x: number, y: number, r: Array<[number, number]>) => {
+    let c = false;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xi, yi] = r[i]!, [xj, yj] = r[j]!;
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  const sbox = streets.map(r => [Math.min(...r.map(p => p[0])), Math.max(...r.map(p => p[0])), Math.min(...r.map(p => p[1])), Math.max(...r.map(p => p[1]))] as const);
+  let cut = 0, fill = 0, sCut = 0, sFill = 0, changed = 0;
+  const a = cellM * cellM;
+  for (let x = x0 + cellM / 2; x < x1; x += cellM) for (let y = y0 + cellM / 2; y < y1; y += cellM) {
+    const d = graded.heightAt(x, y) - existing.heightAt(x, y);
+    if (Math.abs(d) < minM) continue;
+    changed++;
+    const inStreet = streets.some((r, i) => { const b = sbox[i]!; return x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && inside(x, y, r); });
+    if (d > 0) { fill += d * a; if (inStreet) sFill += d * a; } else { cut -= d * a; if (inStreet) sCut -= d * a; }
+  }
+  const cy = (m3: number) => Math.round(m3 / CY);
+  return { cutCy: cy(cut), fillCy: cy(fill), netCy: cy(fill) - cy(cut), streetCutCy: cy(sCut), streetFillCy: cy(sFill),
+    disturbedAcres: Math.round(((changed * a) / 4046.8564224) * 100) / 100, cellFt: Math.round(cellM / FT) };
 }
