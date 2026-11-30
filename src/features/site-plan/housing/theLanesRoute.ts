@@ -10,27 +10,30 @@
 import type { Element } from '../../../engine/types';
 import type { LanesBlock, LanesBlockData } from './theLanesBlock';
 
-/** The project's verified parcel IDs (qa/sites/the-lanes/site.json, Davidson County parcels layer, 2026-11-30). */
-export const LANES_IDS = {
-  masterFid: 661807, masterParcel: '08100003300', masterAddress: '2518 W Heiman St',
-  commonFid: 550729, commonParcel: '081140E90000CO', commonAddress: '301B Edith Cir',
-  /** the recorded Phase 1 unit parcels, units 037 to 056 */
-  unitParcel: /^081140E0(0[1-9]|1[0-9]|20)00CO$/,
-} as const;
+/** Re-export canonical parcel IDs (single source: housing/lanesParcels.ts ← site.json). */
+export {
+  LANES_IDS,
+  LANES_PHASE1_UNITS,
+  LANES_G2_MISSING,
+  LANES_CATALOGUE_BY_TYPE,
+  LANES_SCHEMATIC_TYPES,
+  lanesProjectParcelIds,
+  lanesLotId,
+  lanesHouseId,
+  lanesUnitByFid,
+  lanesUnitByIndex,
+  lanesDesignForType,
+  lanesIsSchematicPlan,
+  isLanesParcel,
+  type LanesPhase1Unit,
+} from './lanesParcels';
+import { LANES_IDS } from './lanesParcels';
 
 /** What governs the project, and the record the block is drawn from. */
 export const LANES_GOVERNING = {
   sp: '2022SP-062-001', ordinance: 'BL2023-1712',
   declaration: 'Horizontal property regime declaration, Davidson County Register of Deeds instrument 20250121-0004613 (recorded 2025-01-21)',
 } as const;
-
-/** Whether a parcel is part of The Lanes as recorded. Neighbours numbered nearby on W Heiman St are not. */
-export function isLanesParcel(p: { ogc_fid?: number | string | null; parcelnumb?: string | null; parcelnumb_no_formatting?: string | null }): boolean {
-  const fid = Number(p.ogc_fid);
-  if (fid === LANES_IDS.masterFid || fid === LANES_IDS.commonFid) return true;
-  const num = String(p.parcelnumb_no_formatting ?? p.parcelnumb ?? '').replace(/[\s-]/g, '').toUpperCase();
-  return num === LANES_IDS.masterParcel || num === LANES_IDS.commonParcel || LANES_IDS.unitParcel.test(num);
-}
 
 export interface LanesReference {
   elements: Element[];

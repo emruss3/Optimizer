@@ -14,7 +14,8 @@ import type { Element } from '../../../engine/types';
 import { geom2274To4326 } from '../../../utils/tnStatePlane';
 import { feature4326To3857 } from '../../../utils/reproject';
 import { commitConcept } from './carry';
-import { WEST_HEIMAN_IDS, WEST_HEIMAN_TYPE_IDS } from './westHeimanDesigns';
+import { LANES_GOVERNING } from './theLanesRoute';
+import { lanesDesignForType, lanesIsSchematicPlan } from './lanesParcels';
 
 type P = [number, number];
 export interface LanesUnit { index: number; address: string; type: string; hand: string; parcelNumber: string; ring2274: P[] }
@@ -22,12 +23,6 @@ export interface LanesBlockData { commonElement: { outer2274: P[] }; masterParce
 
 /** The inferred street section, feet out from the row's front line. */
 export const STREET_SECTION = { yardFt: 10, sidewalkFt: 5, stripFt: 5, pavementFt: 24 };
-/** Catalogue design for each recorded type; the rest are stand-ins. */
-const BY_TYPE: Record<string, string> = { B: WEST_HEIMAN_IDS[0], E: WEST_HEIMAN_IDS[1], F: WEST_HEIMAN_IDS[2], ...WEST_HEIMAN_TYPE_IDS };
-/** Types whose design carries its own program and street face from the 06/17/2025 presentation set, with room positions
- *  after the nearest catalogue plan (housing/westHeimanDesigns): schematic plans, not stand-ins. */
-const SCHEMATIC_PLAN = new Set(Object.keys(WEST_HEIMAN_TYPE_IDS));
-const STAND_IN = WEST_HEIMAN_IDS[0];
 
 export interface LanesBlock {
   elements: Element[];
@@ -136,10 +131,41 @@ export function buildLanesBlock(data: LanesBlockData): LanesBlock {
   let plan = elements;
   const homes: LanesBlock['homes'] = [];
   for (const u of units) {
-    const designId = BY_TYPE[u.type] ?? STAND_IN, standIn = !BY_TYPE[u.type];
-    const r = commitConcept(designId, `lanes-house-${u.index}`, plan, site);
-    if (r.ok) plan = r.elements;
-    homes.push({ index: u.index, address: u.address, type: u.type, designId, standIn, schematicPlan: SCHEMATIC_PLAN.has(u.type), placed: r.ok, ...(r.ok ? {} : { reason: r.reason }) });
+    const { designId, standIn } = lanesDesignForType(u.type);
+    const houseId = `lanes-house-${u.index}`;
+    const r = commitConcept(designId, houseId, plan, site);
+    if (r.ok) {
+      // Mark as-recorded / illustrative placement (not a verified SP fit). Stable lotId already on the pad.
+      plan = r.elements.map((el) => {
+        if (el.id !== houseId) return el;
+        return {
+          ...el,
+          properties: {
+            ...el.properties,
+            housingAssignmentSource: 'recorded',
+            housingPlacementKind: 'recorded',
+            housingPlacementStatus: 'schematic',
+            housingStandIn: standIn,
+            recordedType: u.type,
+            unitIndex: u.index,
+            parcelNumber: u.parcelNumber,
+            housingFitReason: standIn
+              ? `As-recorded type ${u.type}: no catalogue sheet — stand-in ${designId} (illustrative; SP ${LANES_GOVERNING.sp} not loaded)`
+              : `As-recorded type ${u.type} → catalogue study ${designId} (illustrative placement; SP ${LANES_GOVERNING.sp} not loaded)`,
+          },
+        };
+      });
+    }
+    homes.push({
+      index: u.index,
+      address: u.address,
+      type: u.type,
+      designId,
+      standIn,
+      schematicPlan: lanesIsSchematicPlan(u.type),
+      placed: r.ok,
+      ...(r.ok ? {} : { reason: r.reason }),
+    });
   }
   return { elements: plan, site, homes };
 }

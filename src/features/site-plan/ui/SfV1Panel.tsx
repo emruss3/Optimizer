@@ -403,8 +403,21 @@ export function SfV1Panel({
                     {withPlan < rows.length ? ` · ${rows.length - withPlan} provisional pad${rows.length - withPlan === 1 ? '' : 's'} (engine footprint, no home plan)` : ''}
                     {summary.housesPlaced != null && summary.housesPlaced > 0 && (
                       <span className="block text-slate-500" data-testid="sfv1-catalogue-matches">
-                        {summary.housesPlaced} catalogue match{summary.housesPlaced === 1 ? '' : 'es'} · {withPlan} placed as home designs
+                        {summary.housesPlaced} catalogue match{summary.housesPlaced === 1 ? '' : 'es'} (size/bedrooms) · {withPlan} selected placement{withPlan === 1 ? '' : 's'}
+                        {summary.housesPlaced > withPlan
+                          ? ` — ${summary.housesPlaced - withPlan} match${summary.housesPlaced - withPlan === 1 ? '' : 'es'} still need Choose/replace in Buildable plans`
+                          : ''}
                       </span>
+                    )}
+                    {summary.housesPlaced != null && summary.housesPlaced > withPlan && housing?.onOpen && (
+                      <button
+                        type="button"
+                        data-testid="sfv1-propose-matches"
+                        className="mt-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-800 hover:border-slate-500"
+                        onClick={housing.onOpen}
+                      >
+                        Review matches in Buildable plans…
+                      </button>
                     )}
                     {housing?.starters?.pending && <span className="block text-slate-500" data-testid="sfv1-starters-pending">Screening each lot for a suggested home…</span>}
                     {housing?.starters?.skipped && <span className="block text-slate-500" data-testid="sfv1-starters-skipped">No home was suggested: {housing.starters.skipped}.</span>}

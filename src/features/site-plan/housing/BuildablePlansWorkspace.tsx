@@ -1,0 +1,349 @@
+/**
+ * Durable Buildable Plans workspace shell (P1).
+ * Modes: library · project designer · review/compare.
+ * Detached/SF + Lanes only — multifamily apartments stay on Buildings & Parking.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import type { Element } from '../../../engine/types';
+import type { HomeDesign } from './originalDesigns';
+import { HOME_DESIGNS } from './originalDesigns';
+import { WEST_HEIMAN_DESIGNS } from './westHeimanDesigns';
+import {
+  LANES_PARCEL_TABLE_INCOMPLETE,
+  MY_PLANS_UNAVAILABLE_INCOMPLETE,
+  PROJECT_PLAN_LINKS,
+  projectPlansFor,
+} from './projectPlans';
+import {
+  BUILDABLE_PLANS_DEFAULT,
+  BUILDABLE_PLANS_EVENT,
+  closeBuildablePlans,
+  parseBuildablePlansState,
+  pushBuildablePlansState,
+  type BuildablePlansMode,
+  type BuildablePlansState,
+} from './buildablePlansRoute';
+import { matchPlacementSummary, proposeBatchFromMatches, schemePlanStatus } from './schemePlanStatus';
+import { authoredMaturityLabel, SOURCE_LABEL, authoredSource } from './catalogFit';
+import { LANES_GOVERNING, LANES_PHASE1_UNITS, isLanesParcel } from './theLanesRoute';
+import { LANES_CATALOGUE_BY_TYPE, LANES_G2_MISSING, lanesDesignForType } from './lanesParcels';
+import { PLACEMENT_LABEL, placementStateFromHouse } from './planStates';
+import './homeStudio.css';
+
+interface Props {
+  elements?: Element[];
+  parcelId?: string | null;
+  onOpenLotDesigner?: (opts: { lotKey?: string | null; designId?: string | null }) => void;
+  onApplyProposal?: (designId: string, houseId: string) => void;
+  open?: boolean;
+  onClose?: () => void;
+}
+
+const MODE_LABEL: Record<BuildablePlansMode, string> = {
+  library: 'Library',
+  designer: 'Project designer',
+  review: 'Review / compare',
+};
+
+export default function BuildablePlansWorkspace({
+  elements = [],
+  parcelId = null,
+  onOpenLotDesigner,
+  onApplyProposal,
+  open: openProp,
+  onClose,
+}: Props) {
+  const [state, setState] = useState<BuildablePlansState>(() => parseBuildablePlansState());
+
+  useEffect(() => {
+    const onEvt = (e: Event) => {
+      const detail = (e as CustomEvent<BuildablePlansState>).detail;
+      if (detail) setState(detail);
+    };
+    document.addEventListener(BUILDABLE_PLANS_EVENT, onEvt);
+    return () => document.removeEventListener(BUILDABLE_PLANS_EVENT, onEvt);
+  }, []);
+
+  const open = openProp ?? state.open;
+  const mode = state.mode;
+  const project = useMemo(() => {
+    const fromParcel = projectPlansFor(parcelId ?? state.parcelId);
+    if (fromParcel) return fromParcel.project;
+    return PROJECT_PLAN_LINKS.find((p) => p.projectId === state.projectId) ?? null;
+  }, [parcelId, state.parcelId, state.projectId]);
+
+  const counts = useMemo(() => (elements.length ? schemePlanStatus(elements) : null), [elements]);
+  const proposals = useMemo(() => {
+    if (!elements.length) return [];
+    const recordedTypeDesigns: Record<string, string> = {};
+    for (const letter of Object.keys(LANES_CATALOGUE_BY_TYPE)) {
+      recordedTypeDesigns[letter] = lanesDesignForType(letter).designId;
+    }
+    return proposeBatchFromMatches(elements, { recordedTypeDesigns });
+  }, [elements]);
+
+  const libraryDesigns: HomeDesign[] = useMemo(() => {
+    if (project) {
+      const ids = new Set(project.designIds);
+      const linked = HOME_DESIGNS.filter((d) => ids.has(d.id));
+      return linked.length ? linked : [...WEST_HEIMAN_DESIGNS];
+    }
+    return [...HOME_DESIGNS];
+  }, [project]);
+
+  const lanesContext = isLanesParcel({ ogc_fid: parcelId ?? state.parcelId });
+
+  if (!open) return null;
+
+  const setMode = (m: BuildablePlansMode) => {
+    const next = {
+      ...state,
+      open: true,
+      mode: m,
+      parcelId: parcelId ?? state.parcelId,
+      projectId: project?.projectId ?? state.projectId,
+    };
+    setState(next);
+    pushBuildablePlansState(next);
+  };
+
+  const close = () => {
+    closeBuildablePlans();
+    setState({ ...BUILDABLE_PLANS_DEFAULT });
+    onClose?.();
+  };
+
+  return (
+    <div className="home-studio-scrim" role="presentation" data-testid="buildable-plans-workspace">
+      <section className="home-studio" role="dialog" aria-label="Buildable plans workspace" style={{ width: 'min(1100px, 100%)' }}>
+        <header>
+          <div>
+            <small>Buildable plans</small>
+            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+              {project?.name ?? 'Plan library'}
+              {parcelId ? ` · parcel ${parcelId}` : ''}
+            </h2>
+          </div>
+          <button type="button" onClick={close} aria-label="Close buildable plans">
+            Close
+          </button>
+        </header>
+        <div className="home-mode-tabs" role="tablist" aria-label="Workspace mode">
+          {(Object.keys(MODE_LABEL) as BuildablePlansMode[]).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              data-testid={`plans-mode-${m}`}
+              onClick={() => setMode(m)}
+            >
+              {MODE_LABEL[m]}
+            </button>
+          ))}
+        </div>
+        <div className="home-body" style={{ display: 'block', padding: '16px 24px', overflow: 'auto' }}>
+          {lanesContext && LANES_PARCEL_TABLE_INCOMPLETE && (
+            <p role="status" data-testid="plans-my-plans-unavailable" className="home-fit-hint">
+              {MY_PLANS_UNAVAILABLE_INCOMPLETE}
+            </p>
+          )}
+          {mode === 'library' && (
+            <div data-testid="plans-library">
+              <p>
+                Browse designs without placing on a site. Maturity is schematic until dimensioned sheets are
+                verified.{' '}
+                {lanesContext && (
+                  <>
+                    SP {LANES_GOVERNING.sp} is <strong>not loaded</strong> — no design claims SP compliance.
+                  </>
+                )}
+              </p>
+              {project?.missing && project.missing !== MY_PLANS_UNAVAILABLE_INCOMPLETE && (
+                <p role="status" data-testid="plans-missing" className="home-fit-hint">
+                  Still missing: {project.missing}
+                </p>
+              )}
+              {lanesContext && (
+                <ul data-testid="plans-g2-gaps" style={{ fontSize: 12, margin: '8px 0', paddingLeft: 18 }}>
+                  {LANES_G2_MISSING.map((g) => (
+                    <li key={g.id}>
+                      <strong>{g.item}</strong> — blocks: {g.blocks}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {project?.provenance && (
+                <p className="home-exterior-note">Provenance: {project.provenance}</p>
+              )}
+              <ul data-testid="plans-library-list" style={{ listStyle: 'none', padding: 0, margin: '12px 0' }}>
+                {libraryDesigns.map((d) => (
+                  <li
+                    key={d.id}
+                    data-testid={`plans-lib-${d.id}`}
+                    style={{ borderBottom: '1px solid #e5e7eb', padding: '10px 0' }}
+                  >
+                    <strong>{d.name}</strong>
+                    <span style={{ display: 'block', fontSize: 12, color: '#4a5c50' }}>
+                      {d.setting} · {SOURCE_LABEL[authoredSource(d.id)]} · {authoredMaturityLabel(d.id)}
+                    </span>
+                    <button
+                      type="button"
+                      className="home-link"
+                      onClick={() => {
+                        const next = { ...state, open: true, mode: 'designer' as const, designId: d.id };
+                        setState(next);
+                        pushBuildablePlansState(next);
+                        onOpenLotDesigner?.({ designId: d.id });
+                      }}
+                    >
+                      Choose for a lot…
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {lanesContext && (
+                <details data-testid="plans-lanes-seed">
+                  <summary>The Lanes Phase 1 seed ({LANES_PHASE1_UNITS.length} units)</summary>
+                  <ul style={{ fontSize: 12 }}>
+                    {LANES_PHASE1_UNITS.map((u) => {
+                      const { designId, standIn } = lanesDesignForType(u.recordedType);
+                      return (
+                        <li key={u.unitIndex}>
+                          Lot {u.unitIndex} · {u.address} · type {u.recordedType}
+                          {standIn
+                            ? ` · stand-in ${HOME_DESIGNS.find((d) => d.id === designId)?.name ?? designId} (no catalogue sheet for type ${u.recordedType})`
+                            : ` → ${HOME_DESIGNS.find((d) => d.id === designId)?.name ?? designId}`}
+                          {' · '}fid {u.ogcFid}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
+
+          {mode === 'designer' && (
+            <div data-testid="plans-designer">
+              {!elements.length ? (
+                <p>
+                  Open a project parcel (or Phase 1 unit) in Site Planner, then use{' '}
+                  <strong>Buildable plans</strong> on the sheet — or stay in Library to browse without a site.
+                </p>
+              ) : (
+                <>
+                  {counts && (
+                    <p data-testid="plans-match-placement">{matchPlacementSummary(counts)}</p>
+                  )}
+                  <p>
+                    Select a lot on the site sheet and open the lot designer to Choose / replace a home.
+                    Recorded Lanes placements are illustrative until SP {LANES_GOVERNING.sp} loads.
+                  </p>
+                  <button
+                    type="button"
+                    className="home-primary"
+                    data-testid="plans-open-lot-designer"
+                    onClick={() => onOpenLotDesigner?.({ lotKey: state.lotKey, designId: state.designId })}
+                  >
+                    Open lot designer…
+                  </button>
+                  {counts && counts.rows.length > 0 && (
+                    <ul data-testid="plans-lot-list" style={{ fontSize: 12, marginTop: 12 }}>
+                      {counts.rows.slice(0, 24).map((r) => (
+                        <li key={r.lotKey}>
+                          <button
+                            type="button"
+                            className="home-link"
+                            onClick={() => onOpenLotDesigner?.({ lotKey: r.lotKey, designId: r.selectedDesignId })}
+                          >
+                            {r.lotLabel}
+                          </button>
+                          {' · '}
+                          {PLACEMENT_LABEL[r.placement]}
+                          {r.selectedDesignName ? ` · ${r.selectedDesignName}` : ''}
+                          {r.catalogueMatch && !r.selectedDesignId ? ` · match ${r.matchPlan}` : ''}
+                        </li>
+                      ))}
+                      {counts.rows.length > 24 && <li>…and {counts.rows.length - 24} more</li>}
+                    </ul>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {mode === 'review' && (
+            <div data-testid="plans-review">
+              <p>
+                Review / compare: catalogue matches become a batch proposal. Nothing is applied until you
+                confirm a row. Matches ≠ placements.
+              </p>
+              {counts && <p data-testid="plans-review-counts">{matchPlacementSummary(counts)}</p>}
+              {!proposals.length ? (
+                <p data-testid="plans-review-empty">
+                  {elements.length
+                    ? 'No unmatched lots to propose — every lot already has a selected placement, or no match/seed is available.'
+                    : 'Open a scheme with lots to build a proposal.'}
+                </p>
+              ) : (
+                <table data-testid="plans-batch-proposal" style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr>
+                      <th align="left">Lot</th>
+                      <th align="left">Proposed</th>
+                      <th align="left">Source</th>
+                      <th align="left">Note</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {proposals.map((p) => (
+                      <tr key={p.lotKey} data-lot={p.lotKey}>
+                        <td>{p.lotLabel}</td>
+                        <td>{p.proposedLabel}</td>
+                        <td>{p.source}</td>
+                        <td>{p.note}</td>
+                        <td>
+                          {onApplyProposal ? (
+                            <button
+                              type="button"
+                              className="home-link"
+                              data-testid={`plans-propose-apply-${p.houseId}`}
+                              onClick={() => onApplyProposal(p.proposedDesignId, p.houseId)}
+                            >
+                              Apply…
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="home-link"
+                              onClick={() => onOpenLotDesigner?.({ lotKey: p.lotKey, designId: p.proposedDesignId })}
+                            >
+                              Review…
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {(() => {
+                const house = elements.find((e) => e.properties?.house);
+                if (!house) return null;
+                const id = typeof house.properties?.housingDesignId === 'string' ? house.properties.housingDesignId : null;
+                return (
+                  <p className="home-exterior-note" style={{ marginTop: 12 }} data-testid="plans-review-sample">
+                    Sample lot placement: {PLACEMENT_LABEL[placementStateFromHouse(house.properties)]}
+                    {id ? ` · ${authoredMaturityLabel(id)}` : ''}
+                  </p>
+                );
+              })()}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

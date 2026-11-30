@@ -10,8 +10,14 @@ import { residentialHomes } from './housing/placement';
 import { HOME_DESIGNS } from './housing/originalDesigns';
 import { projectPlansFor } from './housing/projectPlans';
 import {
+  isApartmentMassingPlan,
   schemeAllowsHomeDesigns,
 } from './housing/homeDesignsGate';
+import {
+  BUILDABLE_PLANS_EVENT,
+  openBuildablePlansForParcel,
+  type BuildablePlansState,
+} from './housing/buildablePlansRoute';
 import { useSitePlanState } from './state/useSitePlanState';
 import { workerManager } from '../../workers/workerManager';
 import type { Element, FeasibilityViolation } from '../../engine/types';
@@ -84,6 +90,9 @@ import { fetchPlannerNeighbors, type PlannerNeighbors } from './api/neighbors';
 import { fetchParcelTopo, topoView, TopoGrid, type ParcelTopo } from './api/parcelTopo';
 import { buildSheetAnnotations, buildSheetTitleBlock } from './api/sheetAnnotations';
 import { StreetProfilePanel, buildStreetProfiles } from './ui/StreetProfile';
+import { reconcileUnitMix } from './ui/unitMixReconcile';
+import { FinancialsPanel } from './ui/FinancialsPanel';
+import { fetchPlanFinancials, financialsPlan, type Financials, type FinancialsOptions } from './api/planFinancials';
 import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, type LanesReference } from './housing/theLanesRoute';
 import {
   compilePlannerContext,
@@ -177,6 +186,7 @@ function savedSchedule(m: { totalUnits?: number | null; stallsDrawn?: number | n
 }
 
 const HomeStudio = React.lazy(() => loadChunk('home studio', () => import('./housing/HomeStudio')));
+const BuildablePlansWorkspace = React.lazy(() => loadChunk('buildable plans workspace', () => import('./housing/BuildablePlansWorkspace')));
 
 const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   const {
@@ -224,7 +234,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   }, []);
   const [dockOpen, setDockOpenState] = useState(() => remembered(DOCK_KEY) ?? false);
   const setDockOpen = useCallback((open: boolean) => { remember(DOCK_KEY, open); setDockOpenState(open); }, []);
-  const [dockTab, setDockTab] = useState<'tabulation' | 'schemes' | 'flags' | 'results' | 'profile'>('tabulation');
+  const [dockTab, setDockTab] = useState<'tabulation' | 'schemes' | 'flags' | 'results' | 'profile' | 'financials'>('tabulation');
   // On a laptop-height screen the 3D view gets the room: an open schedule dock folds while 3D is
   // shown and comes back in 2D (PR 221 audit: Main's 3D was a shallow strip under the tables).
   const dockFoldedFor3dRef = useRef(false);
@@ -250,9 +260,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   }, []);
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [homesOpen, setHomesOpen] = useState(false);
+  const [plansWorkspaceOpen, setPlansWorkspaceOpen] = useState(false);
   const [houseStudy, setHouseStudy] = useState<{ parcel: string; base: Element[]; study: HomePlacement } | null>(null);
   /** Bumped when a home-design preview lands so 3D massing reframes on that house. */
   const closeHomes = useCallback(() => { setHomesOpen(false); setHouseStudy(null); }, []);
+  useEffect(() => {
+    const onPlans = (e: Event) => {
+      const detail = (e as CustomEvent<BuildablePlansState>).detail;
+      setPlansWorkspaceOpen(Boolean(detail?.open));
+    };
+    document.addEventListener(BUILDABLE_PLANS_EVENT, onPlans);
+    return () => document.removeEventListener(BUILDABLE_PLANS_EVENT, onPlans);
+  }, []);
   // which sheet the Export menu opened, and whether it asked for the whole set
   const [sheetsAsk, setSheetsAsk] = useState<{ initial: 'plan' | 'view' | 'section'; printSet: boolean }>({ initial: 'plan', printSet: false });
   const [sceneSelection, setSceneSelection] = useState<SelectionCache | null>(null);
@@ -3800,7 +3819,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     [sfStockDesigns, baseElements, homeSetbacks],
   );
   const homesAvailable = schemeAllowsHomeDesigns({ layoutShown, product, houseCount: residentialHomes(baseElements).length });
+  const apartmentMassing = isApartmentMassingPlan({ layoutShown, product });
   const projectPlans = useMemo(() => projectPlansFor(parcelIdStr), [parcelIdStr]);
+  const lanesGoverningLoaded = false; // SP 2022SP-062-001 is not in the engine (theLanesRoute)
+  const governingRulesLoaded = !(isLanesParcel({ ogc_fid: parcelIdStr }) || projectPlans?.project.projectId === 'the-lanes-2500-w-heiman') || lanesGoverningLoaded;
   // Session milestones (lib/timeline): the planner shell, the compiled context, each settled plan revision.
   useEffect(() => { mark('planner-shell', { ogcFid: parcelIdStr }); }, [parcelIdStr]);
   useEffect(() => {
@@ -3984,6 +4006,38 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     });
     return () => { live = false; };
   }, [dockTab, scene, topo, readDesignedStreets]);
+  // The proforma of the plan on the sheet (platform financials, 11-30): priced by the engine on request, again when the
+  // options change; the plan's own count is the drawn one, the panel shows the financed count beside it
+  const financialsSheet = useMemo(() => {
+    if (sfV1OnSheet && sfV1Summary) return { kind: 'sf' as const, units: sfV1Summary.lots, siteAcres: sfV1Summary.siteAcres, streetFt: sfV1Summary.streetFt };
+    if (thV3OnSheet && thV3Summary) return { kind: 'th' as const, units: thV3Summary.homes, siteAcres: thV3Summary.siteAcres, streetFt: thV3Summary.streetFt, unitWidthFt: thV3Summary.unitWFt };
+    if (metrics?.totalUnits && metrics.totalBuiltSF) return { kind: 'mf' as const, units: metrics.totalUnits, gsf: metrics.totalBuiltSF, stories: planLineage?.floors ?? null, stalls: metrics.stallsProvided ?? null, generatorVersion: planLineage?.generatorVersion ?? null };
+    return null;
+  }, [sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, metrics, planLineage]);
+  // the mix the buildings carry, as the headline reads it, beside the mix the proforma finances
+  const financialsDrawnMix = useMemo(() => {
+    if (financialsSheet?.kind !== 'mf') return null;
+    const rows = reconcileUnitMix(elements.filter(el => el.type === 'building'), metrics?.totalUnits).rows.filter(r => r.units > 0);
+    return rows.length ? Object.fromEntries(rows.map(r => [r.type, r.units])) as Record<string, number> : null;
+  }, [financialsSheet, elements, metrics]);
+  const [financials, setFinancials] = useState<{ status: 'idle' | 'loading' | 'done' | 'error'; data: Financials | null; error?: string | null; key?: string }>({ status: 'idle', data: null });
+  const [financialsOpt, setFinancialsOpt] = useState<FinancialsOptions>({ hold_years: 5, refinance: true, use_market_stats: true });
+  const financialsKey = `${contextOgcFid}|${JSON.stringify(financialsSheet)}|${JSON.stringify(financialsOpt)}`;
+  const financialsSeq = useRef(0);
+  const runFinancials = useCallback(() => {
+    const plan = financialsSheet ? financialsPlan(financialsSheet) : null;
+    if (contextOgcFid == null || !plan) { setFinancials({ status: 'done', data: { available: false, reason: 'plan_required' } }); return; }
+    const seq = ++financialsSeq.current, key = financialsKey;
+    setFinancials(f => ({ ...f, status: 'loading' }));
+    fetchPlanFinancials(contextOgcFid, plan, financialsOpt)
+      .then(data => { if (seq === financialsSeq.current) setFinancials({ status: 'done', data, key }); })
+      .catch(err => { if (seq === financialsSeq.current) setFinancials({ status: 'error', data: null, error: String(err) }); });
+  }, [contextOgcFid, financialsSheet, financialsOpt, financialsKey]);
+  // priced when the tab opens, and again when the plan or the options change while it is open
+  useEffect(() => {
+    if (dockTab !== 'financials' || financials.status === 'loading' || financials.key === financialsKey) return;
+    runFinancials();
+  }, [dockTab, financialsKey, financials.key, financials.status, runFinancials]);
   const readSectionGround = useCallback(async (): Promise<import('./scene/sheetSvg').SectionGround | null> => {
     if (!scene) return null;
     const [{ gradeMassingSite, latticeHeight }, data] = await Promise.all([import('./render3d/terrain'), sheetModelData()]);
@@ -4673,6 +4727,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           openItems={planOpenItems}
           investment={investmentAnalysis}
           money={serverMoney}
+          proforma={financials.key === financialsKey && financials.data?.available ? { yieldOnCost: financials.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: financials.data.model ?? null } : null}
           planFlags={planLineage?.flags ?? []}
           onOpenChecks={() => { setDockTab('flags'); setDockOpen(true); if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review')); }}
           unverified={contextState === 'unavailable' || contextState === 'stale' ? contextStateLabel(contextState) : contextState === 'compiling' ? 'context still compiling' : null}
@@ -4740,15 +4795,46 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
             3D Massing
           </button>
           {homesAvailable && (
+            <>
+              <button
+                type="button"
+                data-testid="home-designs"
+                onClick={() => (homesOpen ? closeHomes() : setHomesOpen(true))}
+                aria-expanded={homesOpen}
+                title="Inspect homes and browse designs for the selected lot"
+                className="px-3 py-1.5 border-l border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
+              >
+                Buildable plans
+              </button>
+              <button
+                type="button"
+                data-testid="buildable-plans-workspace"
+                onClick={() => {
+                  if (plansWorkspaceOpen) setPlansWorkspaceOpen(false);
+                  else openBuildablePlansForParcel(parcelIdStr, 'designer');
+                }}
+                aria-expanded={plansWorkspaceOpen}
+                title="Buildable plans workspace: library, project designer, review"
+                className="px-3 py-1.5 border-l border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
+              >
+                Plans workspace
+              </button>
+            </>
+          )}
+          {apartmentMassing && (
             <button
               type="button"
-              data-testid="home-designs"
-              onClick={() => homesOpen ? closeHomes() : setHomesOpen(true)}
-              aria-expanded={homesOpen}
-              title="Inspect homes and browse designs for the selected lot"
-              className="px-3 py-1.5 border-l border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
+              data-testid="buildings-parking-stub"
+              data-stub="true"
+              aria-label="Buildings and Parking stub — not a garage or parking result"
+              title="Stub: multifamily Buildings & Parking program (not a garage/parking result; not the detached-home Buildable plans portal)"
+              className="px-3 py-1.5 border-l border-gray-200 bg-white text-gray-500"
+              onClick={() => {
+                setDockTab('schemes');
+                setDockOpen(true);
+              }}
             >
-              Buildable plans
+              Buildings &amp; Parking · stub
             </button>
           )}
           {!classicDrawing && scene && scene.buildings.length > 0 && (
@@ -4869,6 +4955,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           designs={HOME_DESIGNS}
           projectDesignIds={projectPlans?.designIds ?? []}
           projectName={projectPlans?.project.name ?? null}
+          projectMissing={projectPlans?.project.missing ?? null}
+          governingRulesLoaded={governingRulesLoaded}
           stockPlans={sfStockDesigns}
           stockSetbacks={homeSetbacks}
           stockEligibilityRows={stockRows}
@@ -4885,6 +4973,29 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           onPreview={study => {
             setHouseStudy({ parcel: parcelIdStr, base: baseElements, study });
             handleSceneSelection([study.house]);
+          }}
+        />
+      </React.Suspense></ErrorBoundary>}
+      {plansWorkspaceOpen && !apartmentMassing && <ErrorBoundary fallback={null}><React.Suspense fallback={null}>
+        <BuildablePlansWorkspace
+          elements={baseElements}
+          parcelId={parcelIdStr}
+          open={plansWorkspaceOpen}
+          onClose={() => setPlansWorkspaceOpen(false)}
+          onOpenLotDesigner={({ lotKey }) => {
+            setPlansWorkspaceOpen(false);
+            setHomesOpen(true);
+            if (!lotKey) return;
+            const houses = residentialHomes(baseElements);
+            const house =
+              houses.find((e) => e.id === lotKey) ||
+              houses.find((e) => e.properties?.lotId === lotKey) ||
+              houses.find((e) => e.id === `lanes-house-${String(lotKey).replace(/^lanes-lot-/, '')}`);
+            if (house) handleSceneSelection([house.id]);
+          }}
+          onApplyProposal={(designId, houseId) => {
+            handleConceptApply(designId, houseId);
+            handleSceneSelection([houseId]);
           }}
         />
       </React.Suspense></ErrorBoundary>}
@@ -5093,7 +5204,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
                 ? {
                     parcelId: parcelIdStr,
                     rows: stockRows,
-                    onOpen: homesAvailable ? () => setHomesOpen(true) : null,
+                    onOpen: homesAvailable
+                      ? () => {
+                          openBuildablePlansForParcel(parcelIdStr, 'review');
+                          setHomesOpen(true);
+                        }
+                      : null,
                     schedule: homesSchedule(baseElements),
                     starters: starterReport?.parcel === parcelIdStr ? { report: starterReport.report, skipped: starterReport.skipped, pending: !!starterReport.pending } : null,
                   }
@@ -5387,6 +5503,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
               },
               { key: 'results', label: 'Results', badge: null, alert: false },
               { key: 'profile', label: 'Profile', badge: streetProfiles.length || null, alert: false },
+              { key: 'financials', label: 'Financials', badge: null, alert: false },
             ] as const).map(t => (
               <button
                 key={t.key}
@@ -5455,6 +5572,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
                 schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
               />
             )}
+            {dockTab === 'financials' && <FinancialsPanel state={financials} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} />}
             {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
           </div>
         </div>

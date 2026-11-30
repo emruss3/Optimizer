@@ -50,6 +50,14 @@ http.createServer((req, res) => {
     // supabase-js auth endpoints: no session, cleanly.
     if (req.url.startsWith('/auth/')) {
       res.writeHead(200, { 'content-type': 'application/json' });
+      // MOCK_SESSION=1: a guest session for the signed-in-only calls (financials, feedback). The token is a
+      // placeholder; the recorded answers were taken live through the signed-in wrapper.
+      if (process.env.MOCK_SESSION && req.method === 'POST' && req.url.startsWith('/auth/v1/signup')) {
+        const now = Math.floor(Date.now() / 1000);
+        const user = { id: '00000000-0000-0000-0000-000000000001', aud: 'authenticated', role: 'authenticated', is_anonymous: true, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() };
+        res.end(JSON.stringify({ access_token: 'mock-guest', refresh_token: 'mock-guest', token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, user }));
+        return;
+      }
       res.end(JSON.stringify({ session: null, user: null }));
       return;
     }
