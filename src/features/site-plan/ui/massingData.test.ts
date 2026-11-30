@@ -273,6 +273,27 @@ describe('a parking structure in the model', () => {
     expect(data.slabs.filter(s => s.label === 'Garage entry').length).toBe(4);
   });
 
+  it('draws a car ramp into the garage for vertical circulation', () => {
+    const ramp = data.slabs.filter(s => s.label === 'Garage ramp');
+    expect(ramp.length).toBeGreaterThan(4);
+    const zs = ramp.flatMap(s => s.polygon[0]!.map(q => q[2] ?? 0));
+    expect(Math.max(...zs) + Math.max(...ramp.map(s => s.elevation))).toBeGreaterThan(deck * 0.4);
+  });
+
+  it('draws a synthesized podium garage plate with an entry portal and ramp', () => {
+    // podium_v1 ships no parking.garage; the client builds the plate. Same rules as a wrap.
+    const podiumPlan: Element[] = [
+      el('b1', 'building', rect(10, 10, 100, 70), { floors: 6, stories: 6, use: 'residential', overGarage: true, residentialLevels: 5, podiumLevels: 1 }),
+      el('garage', 'parking', rect(10, 10, 100, 70), { structured: true, levels: 1, stalls: 162, synthesized: true, garageEntries: [[X + 115, Y + 45]] }),
+      el('court', 'greenspace', rect(35, 30, 40, 30)),
+      el('apron', 'circulation', rect(112, 35, 12, 20), { garageEntry: true }),
+    ];
+    const pod = buildMassingData(podiumPlan, { style: 'infill' as ArchStyle });
+    expect(pod.slabs.filter(s => s.id === 'garage' && s.part === 'base')).toHaveLength(1);
+    expect(pod.slabs.filter(s => s.label === 'Garage entry').length).toBeGreaterThan(0);
+    expect(pod.slabs.filter(s => s.label === 'Garage ramp').length).toBeGreaterThan(0);
+  });
+
   it('puts no apartment windows on the parking levels of a bar that stands over the garage', () => {
     expect(lowest('rear')).toBeGreaterThanOrEqual(deck - 0.5);
     expect(lowest('east')).toBeGreaterThanOrEqual(deck - 0.5);

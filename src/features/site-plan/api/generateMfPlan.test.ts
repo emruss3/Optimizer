@@ -771,6 +771,75 @@ describe('the wrap payload (wrap_v1) rides the seed family', () => {
   });
 });
 
+// podium_v1 (2026-11-27): structured stalls, over_garage buildings, garage_entry apron —
+// but no parking.garage outline. Live audit: program shows podium garage parking while
+// 3D and Section had no volume or entrance (OVE-9).
+const PODIUM_RESP: SeedFamilyResponse = {
+  parcel_ogc_fid: 410000,
+  typology: 'multifamily',
+  seed: 1,
+  generator_version: 'podium_v1',
+  plan_basis:
+    '180000 GSF podium plan @ 6 st (5 over 1 podium) · 116 units @ ~1550 GSF · 162/162 stalls (market target 162; 0 below-grade levels) · coverage 55% · FAR 2.1 · generator: podium_v1',
+  buildings: [{
+    structure_id: 1,
+    role: 'residential_over_podium',
+    geom_2274: rect2274(1727000, 670000, 200, 120),
+    footprint_sqft: 24000,
+    gsf: 144000,
+    stories: 6,
+    residential_levels: 5,
+    podium_levels: 1,
+    over_garage: true,
+    is_single_polygon: true,
+  }],
+  drives: [{
+    role: 'garage_entry',
+    geom_2274: rect2274(1727200, 669970, 40, 30),
+    area_sqft: 1200,
+  }],
+  parking: {
+    bays: [],
+    structured: true,
+    stalls: 162,
+    stalls_required: 162,
+    ground_level_stalls: 162,
+    levels_below_grade: 0,
+    stalls_per_level: 162,
+    strategy: 'podium_garage',
+  },
+  greens: [{ name: 'Podium deck courtyard', geom_2274: rect2274(1727050, 670030, 80, 50), area_sqft: 4000 }],
+  metrics: {
+    gsf: 180000, units: 116, stalls: 162, stories: 6, parking_limited: false, far: 2.1, coverage_pct: 55,
+  },
+  flags: ['podium_v1'],
+};
+
+describe('podium_v1 structured parking without a garage outline', () => {
+  it('synthesizes a garage plate, entry, and structured stall counts for 3D and Section', () => {
+    const { elements, metrics } = seedFamilyPlanToElements(PODIUM_RESP);
+    const garage = elements.find(e => e.id === 'mfgen-garage');
+    expect(garage?.type).toBe('parking');
+    expect(garage?.properties?.structured).toBe(true);
+    expect(garage?.properties?.synthesized).toBe(true);
+    expect(garage?.properties?.levels).toBe(1);
+    expect(garage?.properties?.stalls).toBe(162);
+    expect(garage?.properties?.garageEntries?.length).toBeGreaterThan(0);
+    expect(elements.find(e => e.type === 'building')?.properties?.overGarage).toBe(true);
+    expect(elements.find(e => e.type === 'building')?.properties?.podiumLevels).toBe(1);
+    expect(elements.find(e => e.name === 'Garage entry')).toBeTruthy();
+    expect(metrics?.stallsStructured).toBe(162);
+    expect(metrics?.parkingStrategy).toBe('podium_garage');
+    expect(validatePlanElements(elements).ok).toBe(true);
+  });
+
+  it('does not invent a second garage when wrap already shipped parking.garage', () => {
+    const { elements } = seedFamilyPlanToElements(WRAP_RESP);
+    expect(elements.filter(e => e.type === 'parking' && e.properties?.structured === true)).toHaveLength(1);
+    expect(elements.find(e => e.id === 'mfgen-garage')?.properties?.synthesized).toBeUndefined();
+  });
+});
+
 // 0 Whites Creek Pike (RM9, 5.9 ac), live 2026-11-09, the scope's first
 // reproduction: the max-GSF generator drew two bars of 20,190 and 7,134 sf
 // (3 floors) under a 53-unit plan, six bays holding 32+85+10+108+8+49 stalls

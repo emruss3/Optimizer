@@ -375,6 +375,9 @@ export interface SeedFamilyStructure {
   kind?: string | null;
   residential_levels?: number | null;
   over_garage?: boolean | null;
+  /** 2026-11-27 podium_v1: parking levels in the plate under the homes. */
+  podium_levels?: number | null;
+  role?: string | null;
 }
 export interface SeedFamilyParking {
   /** 2026-09-09 aisle-first seed: a bay is a stall band beside an aisle and
@@ -382,6 +385,13 @@ export interface SeedFamilyParking {
   bays?: Array<{ geom_2274?: SeedFamilyGeom | null; area_sqft?: number | null; stalls?: number | null; rows?: number | null }> | null;
   stalls?: number | null;
   strategy?: string | null;
+  /** True when stalls live in a structure (podium_v1), even with no garage outline yet. */
+  structured?: boolean | null;
+  /** Podium: stalls on the ground / podium level of the plate. */
+  ground_level_stalls?: number | null;
+  /** Podium: parking levels below grade (ramps must reach them). */
+  levels_below_grade?: number | null;
+  stalls_per_level?: number | null;
   stalls_required?: number | null;
   /** Adequacy — stalls as % of the PLACED program's need (the honest number). */
   pct_of_placed_need?: number | null;
@@ -418,10 +428,85 @@ export interface SeedFamilyDrive {
   /** 'access' = the seed's drive network (2026-09-04): lane from the curb,
    *  aisle strip along the building, connectors to every bay head */
   kind?: string | null;
+  /** podium_v1: 'garage_entry' is the apron from the street to the plate. */
+  role?: string | null;
   /** the drive's name on the sheet when the generator gives one ('Rear drive') */
   name?: string | null;
   area_sqft?: number | null;
   lane_ft?: number | null;
+}
+
+/** Midpoint of a polygon ring (Mercator or 2274 — any planar frame). */
+function ringMid(ring: number[][]): number[] | null {
+  if (!ring.length) return null;
+  let sx = 0, sy = 0, n = 0;
+  for (const p of ring) {
+    if (!Number.isFinite(p?.[0]) || !Number.isFinite(p?.[1])) continue;
+    sx += p[0]!; sy += p[1]!; n++;
+  }
+  return n ? [sx / n, sy / n] : null;
+}
+
+/**
+ * Where a car enters structured parking when the engine gave an apron or curb
+ * point but no garage.entry_*. Prefer a garage_entry drive, then any access entry.
+ */
+function garageEntriesFromDrives(drives: SeedFamilyDrive[] | null | undefined): number[][] {
+  const out: number[][] = [];
+  for (const dr of drives ?? []) {
+    if (dr.role !== 'garage_entry' && dr.kind !== 'garage_entry') continue;
+    try {
+      if (dr.entry_2274 && (dr.entry_2274 as { type?: string }).type === 'Point') {
+        const c = (seedTo3857(dr.entry_2274) as unknown as { coordinates: number[] }).coordinates;
+        if (Number.isFinite(c?.[0]) && Number.isFinite(c?.[1])) out.push([c[0]!, c[1]!]);
+        continue;
+      }
+      if (dr.geom_2274) {
+        const poly = seedTo3857(dr.geom_2274 as Polygon);
+        const mid = ringMid((poly.coordinates[0] ?? []) as number[][]);
+        if (mid) out.push(mid);
+      }
+    } catch { /* one bad apron must not sink the plan */ }
+  }
+  if (out.length) return out;
+  for (const dr of drives ?? []) {
+    if (!dr.entry_2274 || (dr.entry_2274 as { type?: string }).type !== 'Point') continue;
+    try {
+      const c = (seedTo3857(dr.entry_2274) as unknown as { coordinates: number[] }).coordinates;
+      if (Number.isFinite(c?.[0]) && Number.isFinite(c?.[1])) out.push([c[0]!, c[1]!]);
+    } catch { /* skip */ }
+  }
+  return out;
+}
+
+/**
+ * Podium_v1 (and any structured plan) may count stalls with no garage outline.
+ * Build the plate from the buildings that stand over the garage plus any court
+ * on the deck, so 3D and Section have a volume to draw.
+ */
+function synthesizeGaragePlate(buildings: Element[], greens: Element[]): Polygon | null {
+  const over = buildings.filter(b => b.type === 'building' && b.properties?.overGarage === true);
+  const base = over.length ? over : buildings.filter(b => b.type === 'building' && b.properties?.use === 'residential');
+  const rings: number[][][][] = [];
+  for (const el of [...base, ...greens.filter(g => g.type === 'greenspace')]) {
+    const ring = el.geometry?.coordinates?.[0];
+    if (ring && ring.length >= 4) rings.push([ring as number[][]]);
+  }
+  if (!rings.length) return null;
+  try {
+    const u = rings.length === 1
+      ? rings
+      : (polygonClipping.union(rings[0] as never, ...rings.slice(1).map(r => r as never)) as number[][][][]);
+    const outer = u[0]?.[0];
+    if (!outer || outer.length < 4) return null;
+    const closed = outer[0]![0] === outer[outer.length - 1]![0] && outer[0]![1] === outer[outer.length - 1]![1]
+      ? outer
+      : [...outer, outer[0]!];
+    return { type: 'Polygon', coordinates: [closed] };
+  } catch {
+    const ring = base[0]?.geometry?.coordinates?.[0];
+    return ring && ring.length >= 4 ? { type: 'Polygon', coordinates: [ring as number[][]] } : null;
+  }
 }
 /** 2026-09-04: where the seed reserved the access lane. */
 export interface SeedFamilyAccess {
@@ -714,6 +799,7 @@ export function seedFamilyPlanToElements(
         // a podium building stands over its own garage (podium_v1): the scene draws the lower levels as parking
         ...(!isWrapBar && b.over_garage === true ? { overGarage: true } : {}),
         ...(typeof b.residential_levels === 'number' ? { residentialLevels: b.residential_levels } : {}),
+        ...(typeof b.podium_levels === 'number' ? { podiumLevels: b.podium_levels } : {}),
       },
       metadata: meta,
     } as Element);
@@ -888,10 +974,13 @@ export function seedFamilyPlanToElements(
           2
         );
         clipped.forEach((piece, pi) => {
+          const garageEntry = dr.role === 'garage_entry' || dr.kind === 'garage_entry';
           elements.push({
             id: `${prefix}-drive-${i + 1}${pi > 0 ? `-${pi + 1}` : ''}`,
             type: 'circulation',
-            name: dr.kind === 'driveway'
+            name: garageEntry
+              ? (pi === 0 ? 'Garage entry' : `Garage entry ${pi + 1}`)
+              : dr.kind === 'driveway'
               ? 'Driveway'
               : dr.kind === 'access'
                 ? (i === 0 && pi === 0 ? 'Access drive' : `Access drive ${i + 1}${pi > 0 ? `-${pi + 1}` : ''}`)
@@ -902,10 +991,11 @@ export function seedFamilyPlanToElements(
             properties: {
               // pavement, a shade darker than the striped bays so the road reads as a road
               styleOverride: true,
-              color: dr.kind === 'access' ? '#9AA8B8' : '#94A3B8',
+              color: dr.kind === 'access' || garageEntry ? '#9AA8B8' : '#94A3B8',
               opacity: 0.9,
               strokeColor: '#7B8794',
-              kind: dr.kind ?? 'drive',
+              kind: garageEntry ? 'garage_entry' : (dr.kind ?? 'drive'),
+              ...(garageEntry ? { garageEntry: true, label: 'Garage entry' } : {}),
               ...(typeof dr.lane_ft === 'number' ? { widthFt: dr.lane_ft } : {}),
               ...(resp.access?.side ? { accessSide: resp.access.side } : {}),
             },
@@ -926,6 +1016,77 @@ export function seedFamilyPlanToElements(
     } as Element);
   });
 
+  // Structured parking with no garage outline (podium_v1 live 2026-11-30): the
+  // program reports stalls and "podium garage" strategy, but 3D and Section had
+  // nothing to draw. Build the plate from the over-garage buildings and the
+  // court on the deck; take the entry from the garage_entry apron when present.
+  // A wrap that already ships parking.garage is left alone.
+  {
+    const park = resp.parking;
+    const wantsStructure = park?.structured === true
+      || park?.strategy === 'podium_garage'
+      || park?.strategy === 'wrap_garage'
+      || structures.some(b => b.over_garage === true);
+    let garageEl = elements.find(e => e.type === 'parking' && e.properties?.structured === true);
+    if (!garageEl && wantsStructure) {
+      const plate = synthesizeGaragePlate(
+        elements.filter(e => e.type === 'building'),
+        elements.filter(e => e.type === 'greenspace'),
+      );
+      if (plate) {
+        const aboveFromBldg = structures.reduce((mx, b) => {
+          if (typeof b.podium_levels === 'number' && b.podium_levels > 0) return Math.max(mx, Math.round(b.podium_levels));
+          const storiesN = num(b.stories);
+          const resN = num(b.residential_levels);
+          if (b.over_garage === true && storiesN != null && resN != null && storiesN > resN) {
+            return Math.max(mx, Math.round(storiesN - resN));
+          }
+          return mx;
+        }, 0);
+        const below = Math.max(0, Math.round(num(park?.levels_below_grade) ?? 0));
+        const levels = Math.max(1, aboveFromBldg || 1);
+        const garageStalls = Math.max(0, Math.round(num(park?.stalls) ?? num(m.stalls) ?? 0));
+        const entries = garageEntriesFromDrives(resp.drives);
+        const areaSqFt = Math.round(planarArea(plate.coordinates as Position[][]) / (0.3048 * 0.3048));
+        // ~350–400 sf/stall/level is geometrically plausible for structured parking;
+        // record the plate so massing can size a ramp well without inventing stalls.
+        const sfPerStall = levels > 0 && garageStalls > 0 ? Math.round(areaSqFt / (garageStalls / levels)) : undefined;
+        elements.push({
+          id: `${prefix}-garage`,
+          type: 'parking',
+          name: `Garage · ${levels} level${levels === 1 ? '' : 's'}${below ? ` + ${below} below grade` : ''} · ${garageStalls} stalls`,
+          geometry: plate,
+          properties: {
+            stalls: garageStalls,
+            parkingSpaces: garageStalls,
+            structured: true,
+            levels,
+            ...(below ? { belowGradeLevels: below } : {}),
+            ...(entries.length ? { garageEntries: entries } : {}),
+            ...(sfPerStall ? { sfPerStall } : {}),
+            synthesized: true,
+            label: `Garage · ${levels} lvl · ${garageStalls} stalls`,
+            areaSqFt,
+            styleOverride: true,
+            color: '#E2E8F0',
+            opacity: 0.35,
+            strokeColor: '#475569',
+            dashed: true,
+          },
+          metadata: meta,
+        } as Element);
+        garageEl = elements[elements.length - 1];
+      }
+    } else if (garageEl) {
+      // Wrap (and peers) may ship a garage without entry points; attach the apron/curb when present.
+      const have = Array.isArray(garageEl.properties?.garageEntries) ? garageEl.properties!.garageEntries as number[][] : [];
+      if (!have.length) {
+        const entries = garageEntriesFromDrives(resp.drives);
+        if (entries.length) garageEl.properties = { ...garageEl.properties, garageEntries: entries };
+      }
+    }
+  }
+
   // The max-GSF generator (mf_max_gsf_v1, the one that answers where density
   // binds) draws native EPSG:2274 structures like the seed but reports its
   // figures under the legacy names (gfa_sqft, units_est, stalls_required).
@@ -939,7 +1100,10 @@ export function seedFamilyPlanToElements(
   const stallsReported = num(m.stalls) ?? num(resp.parking?.stalls);
   // A podium or wrap garage holds its stalls inside the building: nothing is drawn as bays, so the count is the
   // garage's own, labelled as such, and never compared with drawn surface stalls.
-  const structured = (resp.parking as { structured?: unknown } | undefined)?.structured === true;
+  const structured = resp.parking?.structured === true
+    || resp.parking?.strategy === 'podium_garage'
+    || resp.parking?.strategy === 'wrap_garage'
+    || elements.some(e => e.type === 'parking' && e.properties?.structured === true);
   const stallsStructured = structured ? stallsReported : null;
   const stalls = stallsDrawn ?? stallsReported;
   const summaryDisagrees = stallsDrawn != null && stallsReported != null && stallsDrawn !== stallsReported;

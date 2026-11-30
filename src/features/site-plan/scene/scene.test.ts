@@ -485,6 +485,8 @@ describe('section through a wrap (469303, 535 Main St)', () => {
     // the liner bar on the street is homes from the ground up
     expect(text).toMatch(/Level 1 · Residential · 14 ft/);
     expect(doc.querySelector('[data-role="section-garage"]')).not.toBeNull();
+    expect(doc.querySelector('[data-role="section-ramp"]')).not.toBeNull();
+    expect(doc.querySelector('[data-role="section-ramp"]')?.textContent).toMatch(/Ramp/);
     expect(doc.querySelector('[data-role="section-court"]')?.textContent).toBe('Court on the garage deck · est. 24 ft above grade');
     expect(doc.querySelector('[data-role="section-garage-label"]')?.textContent).toBe('Garage · 2 parking levels · 238 stalls');
   });

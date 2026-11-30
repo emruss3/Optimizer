@@ -420,7 +420,8 @@ export function buildMassingData(
         if (ring.length < 4 || !inside(middleOf(ring), g.ring)) continue;
         slabs.push({ id: g.id, building: true, polygon: [ring.map(q => [q[0] ?? 0, q[1] ?? 0, g.deckM])], elevation: 0.12, color: [118, 142, 92, 255], surface: 'grass', part: 'detail', label: el.name ?? 'Court' });
       }
-      // each entry: a dark portal in a concrete frame, standing where the engine puts the way in
+      // each entry: a dark portal in a concrete frame, standing where the engine puts the way in,
+      // then a car ramp into the plate so vertical circulation between levels is visible and sized
       for (const e of g.entries) {
         let best: { a: number[]; b: number[]; d: number } | null = null;
         for (let i = 1; i < g.ring.length; i++) {
@@ -432,17 +433,97 @@ export function buildMassingData(
         }
         if (!best) continue;
         const [px, py] = best.a as [number, number], [tx, ty] = best.b as [number, number];
-        // outward is the side of the wall the entry point lies on
+        // outward is the side of the wall the entry point lies on; inward runs into the garage
         const side = ((e[0] ?? 0) - px) * -ty + ((e[1] ?? 0) - py) * tx >= 0 ? 1 : -1;
         const nx = -ty * side, ny = tx * side;
-        const half = 3.6, high = Math.min(3.2, g.deckM - 0.6);
+        const ix = -nx, iy = -ny;
+        const half = 3.6, high = Math.min(3.2, Math.max(2.4, g.deckM - 0.6));
         const quad = (s0: number, s1: number, d0: number, d1: number) => [[px + tx * s0 + nx * d0, py + ty * s0 + ny * d0], [px + tx * s1 + nx * d0, py + ty * s1 + ny * d0], [px + tx * s1 + nx * d1, py + ty * s1 + ny * d1], [px + tx * s0 + nx * d1, py + ty * s0 + ny * d1]];
-        const part = (ring: number[][], z: number, h: number, color: [number, number, number, number], surface: NonNullable<RenderSlab['surface']>) =>
-          slabs.push({ id: g.id, building: true, polygon: [ring.map(q => [q[0] ?? 0, q[1] ?? 0, z])], elevation: h, color, surface, part: 'detail', label: 'Garage entry' });
-        part(quad(-half, half, -0.05, 0.12), 0, high, [30, 32, 36, 255], 'plain');
-        part(quad(-half - 0.45, -half, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete');
-        part(quad(half, half + 0.45, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete');
-        part(quad(-half - 0.45, half + 0.45, -0.05, 0.4), high, 0.45, [150, 148, 142, 255], 'concrete');
+        const part = (ring: number[][], z: number, h: number, color: [number, number, number, number], surface: NonNullable<RenderSlab['surface']>, label: string) =>
+          slabs.push({ id: g.id, building: true, polygon: [ring.map(q => [q[0] ?? 0, q[1] ?? 0, z])], elevation: h, color, surface, part: 'detail', label });
+        part(quad(-half, half, -0.05, 0.12), 0, high, [30, 32, 36, 255], 'plain', 'Garage entry');
+        part(quad(-half - 0.45, -half, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
+        part(quad(half, half + 0.45, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
+        part(quad(-half - 0.45, half + 0.45, -0.05, 0.4), high, 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
+        // Ramp well: ~12% grade, one-way aisle (~13 ft). Length reaches the deck (and any
+        // below-grade rise carried on the levels count) without leaving the plate.
+        const rise = Math.max(g.deckM, 2.8);
+        const wantLen = Math.max(14, rise / 0.12);
+        let rampLen = 0;
+        for (let step = 1; step <= 80; step++) {
+          const t = step * 0.5;
+          if (!inside([px + ix * t, py + iy * t], g.ring)) break;
+          rampLen = t;
+          if (t >= wantLen) break;
+        }
+        if (rampLen < 6) continue;
+        const rampHalf = 2.0;
+        const steps = Math.max(5, Math.min(24, Math.ceil(rise / 0.4)));
+        for (let i = 0; i < steps; i++) {
+          const a0 = (i / steps) * rampLen, a1 = ((i + 1) / steps) * rampLen;
+          const z0 = (i / steps) * rise * (rampLen / wantLen);
+          const z1 = ((i + 1) / steps) * rise * (rampLen / wantLen);
+          const ring = [
+            [px + ix * a0 + tx * -rampHalf, py + iy * a0 + ty * -rampHalf],
+            [px + ix * a0 + tx * rampHalf, py + iy * a0 + ty * rampHalf],
+            [px + ix * a1 + tx * rampHalf, py + iy * a1 + ty * rampHalf],
+            [px + ix * a1 + tx * -rampHalf, py + iy * a1 + ty * -rampHalf],
+          ];
+          part(ring, z0, Math.max(0.12, z1 - z0 + 0.05), [92, 90, 86, 255], 'concrete', 'Garage ramp');
+        }
+        // low walls along the ramp so the circulation bay reads in the model
+        for (const s of [-rampHalf - 0.2, rampHalf + 0.2] as const) {
+          const wall = [
+            [px + ix * 0.4 + tx * s, py + iy * 0.4 + ty * s],
+            [px + ix * rampLen + tx * s, py + iy * rampLen + ty * s],
+            [px + ix * rampLen + tx * (s + Math.sign(s) * 0.25), py + iy * rampLen + ty * (s + Math.sign(s) * 0.25)],
+            [px + ix * 0.4 + tx * (s + Math.sign(s) * 0.25), py + iy * 0.4 + ty * (s + Math.sign(s) * 0.25)],
+          ];
+          part(wall, 0, Math.min(1.1, rise * 0.35), [150, 148, 142, 255], 'concrete', 'Garage ramp');
+        }
+      }
+      // No authored entry: still reserve a ramp bay on the longest edge so multi-level
+      // parking is not a sealed box (podium plates that only reported a drive role).
+      if (!g.entries.length && g.levels >= 1 && g.deckM > 2) {
+        let edge: { a: number[]; b: number[]; len: number } | null = null;
+        for (let i = 1; i < g.ring.length; i++) {
+          const a = g.ring[i - 1]!, b = g.ring[i]!;
+          const len = Math.hypot((b[0] ?? 0) - (a[0] ?? 0), (b[1] ?? 0) - (a[1] ?? 0));
+          if (!edge || len > edge.len) edge = { a, b, len };
+        }
+        if (edge && edge.len > 8) {
+          const mx = ((edge.a[0] ?? 0) + (edge.b[0] ?? 0)) / 2, my = ((edge.a[1] ?? 0) + (edge.b[1] ?? 0)) / 2;
+          const ex = (edge.b[0] ?? 0) - (edge.a[0] ?? 0), ey = (edge.b[1] ?? 0) - (edge.a[1] ?? 0);
+          const el = Math.hypot(ex, ey) || 1, tx = ex / el, ty = ey / el;
+          const mid = middleOf(g.ring);
+          const toMidX = (mid[0] ?? 0) - mx, toMidY = (mid[1] ?? 0) - my;
+          const inward = toMidX * -ty + toMidY * tx >= 0 ? 1 : -1;
+          const ix = -ty * inward, iy = tx * inward;
+          const rise = g.deckM, wantLen = Math.max(14, rise / 0.12);
+          let rampLen = 0;
+          for (let step = 1; step <= 80; step++) {
+            const t = step * 0.5;
+            if (!inside([mx + ix * t, my + iy * t], g.ring)) break;
+            rampLen = t;
+            if (t >= wantLen) break;
+          }
+          const rampHalf = 2.0, steps = Math.max(5, Math.min(24, Math.ceil(rise / 0.4)));
+          for (let i = 0; i < steps && rampLen >= 6; i++) {
+            const a0 = (i / steps) * rampLen, a1 = ((i + 1) / steps) * rampLen;
+            const z0 = (i / steps) * rise * (rampLen / wantLen);
+            const z1 = ((i + 1) / steps) * rise * (rampLen / wantLen);
+            slabs.push({
+              id: g.id, building: true,
+              polygon: [[
+                [mx + ix * a0 + tx * -rampHalf, my + iy * a0 + ty * -rampHalf, z0],
+                [mx + ix * a0 + tx * rampHalf, my + iy * a0 + ty * rampHalf, z0],
+                [mx + ix * a1 + tx * rampHalf, my + iy * a1 + ty * rampHalf, z0],
+                [mx + ix * a1 + tx * -rampHalf, my + iy * a1 + ty * -rampHalf, z0],
+              ]],
+              elevation: Math.max(0.12, z1 - z0 + 0.05), color: [92, 90, 86, 255], surface: 'concrete', part: 'detail', label: 'Garage ramp',
+            });
+          }
+        }
       }
     }
     return { slabs, windows, roofs, shrubs, authoredHomes };
