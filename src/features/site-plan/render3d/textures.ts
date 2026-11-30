@@ -270,6 +270,65 @@ const REVIEW_PHOTOS: Partial<Record<string, Photo>> = {
   ...siteAssets.textures, ...siteAssets.review_textures, siding: undefined, pavers: undefined,
 };
 
+type PhotoGlassKind = 'clear' | 'backed' | 'vehicle';
+
+/** Angle-dependent env reflection (and opacity for clear panes) used by building and vehicle glass. */
+export function attachPhotoGlass(m: THREE.MeshPhysicalMaterial, kind: PhotoGlassKind): void {
+  const clear = kind !== 'backed';
+  m.roughness = kind === 'backed' ? 0.105 : 0.08;
+  m.clearcoat = 0.85;
+  m.clearcoatRoughness = 0.065;
+  const refl = kind === 'vehicle' ? '0.10, 0.44' : kind === 'clear' ? '0.11, 0.39' : '0.12, 0.46';
+  const alpha = kind === 'vehicle' ? 'mix(0.48, 0.86, ppAngle)' : kind === 'clear' ? 'mix(0.30, 0.72, ppAngle)' : '';
+  m.customProgramCacheKey = () => `pp-${kind}-photo-glass`;
+  m.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float ppAngle = pow(1.0 - saturate(dot(normal, geometryViewDir)), 4.0);
+      #ifdef USE_ENVMAP
+        vec3 ppSceneReflection = getIBLRadiance(geometryViewDir, normal, 0.09) * vec3(0.83, 0.92, 1.0);
+        outgoingLight = mix(outgoingLight, ppSceneReflection, mix(${refl}, ppAngle));
+      #endif
+      ${clear ? `diffuseColor.a = ${alpha};` : ''}
+      #include <opaque_fragment>
+    `);
+  };
+}
+
+function attachFresnelOpacity(m: THREE.MeshPhysicalMaterial, headOn: number, grazing: number): void {
+  m.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float edgeReflection = pow(1.0 - saturate(dot(normal, geometryViewDir)), 4.0);
+      diffuseColor.a = mix(${headOn.toFixed(2)}, ${grazing.toFixed(2)}, edgeReflection);
+      #include <opaque_fragment>
+    `);
+  };
+}
+
+let fleetGlass: THREE.MeshPhysicalMaterial | null = null;
+
+/**
+ * Automotive cabin glass for the parked fleet: the same Fresnel / HDR reflection
+ * treatment as clear building glazing (Surfaces.glass(true)), with a darker tint so
+ * interiors read through without the pane looking like opaque dark paint.
+ */
+export function vehicleGlass(): THREE.MeshPhysicalMaterial {
+  if (fleetGlass) return fleetGlass;
+  const m = new THREE.MeshPhysicalMaterial({
+    color: 0x34414e,
+    roughness: 0.08,
+    metalness: 0,
+    ior: 1.5,
+    transparent: true,
+    opacity: 0.52,
+    depthWrite: false,
+    envMapIntensity: 1.55,
+    side: THREE.DoubleSide,
+  });
+  attachPhotoGlass(m, 'vehicle');
+  fleetGlass = m;
+  return m;
+}
+
 /** The materials of one render. Made once, shared by every mesh, disposed together. */
 export class Surfaces {
   constructor(private readonly photographic = false) {}
@@ -384,31 +443,8 @@ export class Surfaces {
     const m = new THREE.MeshPhysicalMaterial(clear
       ? { color: 0x6e7a79, roughness: 0.12, metalness: 0, ior: 1.5, transparent: true, opacity: 0.28, depthWrite: false, envMapIntensity: 1.6 }
       : { vertexColors: true, color: 0xffffff, roughness: 0.07, metalness: 0.82, envMapIntensity: 1.5, clearcoat: 1, clearcoatRoughness: 0.05 });
-    if (this.photographic) {
-      // The HDR environment is reflected at the angle of each real window.
-      // Keep existing backed/opaque windows backed; never expose an empty shell.
-      m.roughness = clear ? 0.08 : 0.105;
-      m.clearcoat = 0.85;
-      m.clearcoatRoughness = 0.065;
-      m.customProgramCacheKey = () => clear ? 'pp-clear-photo-glass' : 'pp-backed-photo-glass';
-      m.onBeforeCompile = shader => {
-        shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-          float ppAngle = pow(1.0 - saturate(dot(normal, geometryViewDir)), 4.0);
-          #ifdef USE_ENVMAP
-            vec3 ppSceneReflection = getIBLRadiance(geometryViewDir, normal, 0.09) * vec3(0.83, 0.92, 1.0);
-            outgoingLight = mix(outgoingLight, ppSceneReflection, mix(${clear ? '0.11, 0.39' : '0.12, 0.46'}, ppAngle));
-          #endif
-          ${clear ? 'diffuseColor.a = mix(0.30, 0.72, ppAngle);' : ''}
-          #include <opaque_fragment>
-        `);
-      };
-    } else if (clear) m.onBeforeCompile = shader => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-        float edgeReflection = pow(1.0 - saturate(dot(normal, geometryViewDir)), 4.0);
-        diffuseColor.a = mix(0.26, 0.8, edgeReflection);
-        #include <opaque_fragment>
-      `);
-    };
+    if (this.photographic) attachPhotoGlass(m, clear ? 'clear' : 'backed');
+    else if (clear) attachFresnelOpacity(m, 0.26, 0.8);
     this.made.set(slot, m);
     return m;
   }

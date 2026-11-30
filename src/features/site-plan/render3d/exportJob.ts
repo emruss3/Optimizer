@@ -211,6 +211,7 @@ export async function buildRenderJob(
     const matrices = new THREE.Matrix4();
     const tint = new THREE.Color();
     for (const bin of vehicles?.children ?? []) {
+      // MeshPhysicalMaterial (cabin glass) extends MeshStandardMaterial; keep both.
       if (!(bin instanceof THREE.InstancedMesh) || !(bin.material instanceof THREE.MeshStandardMaterial)) continue;
       const geometry = mergeVertices(bin.geometry, 1e-5);
       const slot = `vehicle-${bin.userData.partId}`;
