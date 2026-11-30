@@ -313,3 +313,17 @@ describe('KpiStrip — a pass on the plan checks does not cover what they do not
     expect(screen.queryByText('Checks passed')).toBeNull();
   });
 });
+
+describe('KpiStrip — the proforma and the for-sale estimate (platform financials, 11-30)', () => {
+  const money = { available: true, margin_on_cost: 0.1218, n_sales: 48, basis: 'for-sale margin on cost · 85% sellable · $327/SF from 48 local sales (medium)' } as never;
+  it('labels the local-sales figure as a for-sale estimate until the plan is priced', () => {
+    render(<KpiStrip metrics={base} investment={null} money={money} />);
+    expect(screen.getByText('For-sale margin · 48 local sales')).toBeTruthy();
+    expect(screen.queryByTestId('kpi-proforma-yoc')).toBeNull();
+  });
+  it('shows the proforma yield on cost in its place once priced, so the two models never sit side by side', () => {
+    render(<KpiStrip metrics={base} investment={null} money={money} proforma={{ yieldOnCost: 0.0437, model: 'multifamily rental development' }} />);
+    expect(screen.getByTestId('kpi-proforma-yoc').textContent).toMatch(/Yield on cost · proforma4\.37%/);
+    expect(screen.queryByText(/For-sale margin/)).toBeNull();
+  });
+});
