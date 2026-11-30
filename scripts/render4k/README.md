@@ -37,7 +37,7 @@ Options after the job path: `--scale` (fraction of the job's resolution),
 | `glb` | file name, SHA-256 and size of the scene |
 | `mesh_groups` | one entry per mesh: a stable id `owner__slot`, for example `building:mfgen-bldg-1__brick` |
 | `bounds_ft`, `known` | the model's extent on three axes and the main building's top and spans |
-| `cameras` | Street, aerial and entry when available. Position, target, focal length on a 36 mm wide sensor, lens shift, clipping, aspect and resolution. |
+| `cameras` | Street, aerial, entry, and garage/lot approach when an apron exists. Position, target, focal length on a 36 mm wide sensor, lens shift, clipping, aspect and resolution. Launch recipes share one scene hash; only the camera id changes. |
 | `lighting` | sun azimuth and altitude for the date and hour, exposure, seed |
 | `planting` | Tree and shrub IDs, positions, crown radii and the foreground assets included in the GLB. |
 | `terrain` | the ground: survey source, zero elevation, grading assumed, each building's pad |

@@ -12,7 +12,7 @@ const name = z.string().min(1).max(256);
 const coord = z.number().min(-1_000_000).max(1_000_000);
 const point = z.tuple([coord, coord, coord]);
 const pair = z.tuple([coord, coord]);
-const id = z.enum(['street', 'drone', 'approach']);
+const id = z.enum(['street', 'drone', 'approach', 'garage']);
 const camera = z.object({
   id, position_ft: point, target_ft: point,
   focal_length_mm: z.number().min(10).max(150), sensor_width_mm: z.literal(36),
@@ -31,7 +31,7 @@ const manifest = z.object({
   mesh_groups: z.array(z.object({ id: name, owner: name, slot: name, triangles: bounded })).min(1).max(20_000),
   bounds_ft: z.object({ min: point, max: point, size: point }),
   known: z.object({ id: name, mesh_prefix: name, top_ft: coord, span_ft: pair }).nullable(),
-  cameras: z.array(camera).min(1).max(3),
+  cameras: z.array(camera).min(1).max(4),
   planting: z.object({
     trees: z.array(z.object({ id: name, position_ft: point, crown_radius_ft: z.number().positive().max(150) })).max(20_000),
     shrubs: z.array(z.object({ id: name, position_ft: point, radius_ft: z.number().positive().max(50) })).max(5_000),
@@ -44,7 +44,7 @@ const manifest = z.object({
     exposure_ev: z.number().min(-4).max(4), seed: bounded, sky: name, sky_rotation_deg: z.number().min(-360).max(360),
   }),
 });
-const selection = z.array(id).min(1).max(3);
+const selection = z.array(id).min(1).max(4);
 
 export class HttpError extends Error {
   constructor(status, message) {

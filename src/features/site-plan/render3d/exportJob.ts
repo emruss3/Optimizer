@@ -20,7 +20,8 @@ import siteAssets from './siteAssets.json';
 
 export const RENDER_JOB_SCHEMA = 1;
 const SENSOR_MM = 36;
-export type RenderCameraId = 'street' | 'drone' | 'approach';
+/** Street, aerial, front entry, and garage/lot approach (apron) when the plan draws one. */
+export type RenderCameraId = 'street' | 'drone' | 'approach' | 'garage';
 
 export interface JobCamera {
   id: RenderCameraId | 'live-view';
@@ -248,7 +249,7 @@ export async function buildRenderJob(
     const focal = (vfovDeg: number) => SENSOR_MM / (2 * Math.tan(Math.atan(Math.tan((vfovDeg * Math.PI) / 360) * aspect)));
     const far = ft(Math.max(2000, data.extent * 40));
     const groundAt = model.groundAt;
-    const { subjects, obstacles, roads, trees, approaches, foreground } = model.ground;
+    const { subjects, obstacles, roads, trees, approaches, foreground, garagePavementAt } = model.ground;
     const main = prominentSubject(subjects);
     const padZ = main?.base ?? groundAt(model.built.x, model.built.y);
     const add = (id: RenderCameraId, shot: Shot | null) => {
@@ -267,6 +268,8 @@ export async function buildRenderJob(
     add('street', street && model.ground.roadKind === 'drive' ? { ...street, basis: `No public street is mapped beside the buildings: from the site's own drive. ${street.basis}` } : street);
     add('drone', aerialShot(model.built, data.aerialAzimuth, aspect, padZ));
     add('approach', approachShot(approaches, subjects, obstacles, trees, groundAt, foreground, aspect));
+    // Garage / lot approach recipe: same scene hash as street and aerial; only the camera differs.
+    add('garage', approachShot(approaches, subjects, obstacles, trees, groundAt, foreground, aspect, 'apron', garagePavementAt));
 
     // anchors: the corners of the main building, at the ground and at its top
     const anchors: RenderJob['anchors'] = [];

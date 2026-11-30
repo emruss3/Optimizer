@@ -879,7 +879,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       const what = (e as CustomEvent<RenderAction>).detail;
       if (referenceStudy || !ready || scene.buildings.length === 0) return;
       if (what === 'impression' && photo.status !== 'working') void makePhotoreal();
-      if (what === '4k') setRenderCamera(lastShot.current?.shot === 'street' ? 'street' : lastShot.current?.shot === 'approach' ? 'approach' : 'drone');
+      if (what === '4k') {
+        const shot = lastShot.current?.shot;
+        setRenderCamera(shot === 'street' ? 'street' : shot === 'approach' ? 'approach' : shot === 'garage' ? 'garage' : 'drone');
+      }
     };
     window.addEventListener(RENDER_ACTION_EVENT, act);
     return () => window.removeEventListener(RENDER_ACTION_EVENT, act);
