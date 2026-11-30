@@ -3943,20 +3943,26 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   }, [scene, displayElements, neighbors, archStyle, topo]);
   // The Profile tab's designed streets (audit 99ebcc9, item 3): the same grading the 3D view and the section stand on
   // (terrain gradeMassingSite on this model), listed station by station with its checks, for this plan revision.
-  const [designedStreets, setDesignedStreets] = useState<{ revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[] } | null>(null);
+  const [designedStreets, setDesignedStreets] = useState<{ revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[]; earthwork?: import('./render3d/streetProfileReport').Earthwork | null } | null>(null);
   useEffect(() => {
     if (dockTab !== 'profile' || !scene || !topo) return;
     let live = true;
     void (async () => {
       try {
-        const [{ gradeMassingSite }, { designedStreetReports }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/streetProfileReport'), sheetModelData()]);
+        const [{ gradeMassingSite }, { designedStreetReports, earthworkTakeoff }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/streetProfileReport'), sheetModelData()]);
         const grade = gradeMassingSite(data);
         if (!live) return;
         const lanes = new Set((data.streetLines ?? []).filter(l => l.privateLane).map(l => l.id));
         const names = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? 'Street');
+        // the earthwork of the same grading: finished minus existing, over the plan and its tie-in reach
+        const ring = (q: { polygon: number[][][] }) => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
+        const earthwork = grade && data.terrain ? earthworkTakeoff(data.terrain, grade.terrain,
+          data.polygons.map(ring).filter(r => r.length >= 3),
+          data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3)) : null;
         setDesignedStreets({
           revision: scene.identity.planRevision ?? null,
           reports: grade?.profiles?.length && data.terrain ? designedStreetReports(grade.profiles, data.terrain.zeroFt, names, lanes) : [],
+          earthwork,
         });
       } catch (err) {
         console.warn('[profile] the designed streets could not be read', err);

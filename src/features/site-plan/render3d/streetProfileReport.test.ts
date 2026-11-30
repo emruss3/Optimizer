@@ -73,5 +73,34 @@ describe('the designed street profiles, as the Profile tab lists them (audit 99e
     expect(lines.filter(l => l.startsWith('Main Street,st1:cl0,')).length).toBe(reports[0]!.stations.length);
     expect(csv).toMatch(/Side Street,Junctions hold the through street,yes/);
     expect(csv).toMatch(/# plan revision abc123; assumed design/);
+    const withEw = designedStreetsCsv(reports, 'abc123', { cutCy: 120, fillCy: 80, netCy: -40, streetCutCy: 60, streetFillCy: 10, disturbedAcres: 0.4, cellFt: 7 });
+    expect(withEw).toMatch(/earthwork,cut_cy,fill_cy,net_cy,street_cut_cy,street_fill_cy,regraded_acres,lattice_ft\nsite,120,80,-40,60,10,0.4,7/);
+  });
+});
+
+describe('earthwork from the grading itself (audit 99ebcc9: quantities)', async () => {
+  const { earthworkTakeoff } = await import('./streetProfileReport');
+  const flat = { heightAt: () => 0 };
+  it('sums cut and fill in cubic yards, and the part inside the streets', () => {
+    // a 20 x 10 m box raised 1 m (fill 200 m³) and a 10 x 10 m box lowered 0.5 m (cut 50 m³), the box being a street
+    const graded = { heightAt: (x: number, y: number) => (x >= 0 && x < 20 && y >= 0 && y < 10 ? 1 : x >= 30 && x < 40 && y >= 0 && y < 10 ? -0.5 : 0) };
+    const street: Array<[number, number]> = [[30, 0], [40, 0], [40, 10], [30, 10]];
+    const e = earthworkTakeoff(flat, graded, [[[0, 0], [40, 0], [40, 10], [0, 10]]], [street], 5, 1);
+    expect(e.fillCy).toBe(Math.round(200 / 0.764554857984));
+    expect(e.cutCy).toBe(Math.round(50 / 0.764554857984));
+    expect(e.netCy).toBe(e.fillCy - e.cutCy);
+    expect(e.streetCutCy).toBe(e.cutCy);
+    expect(e.streetFillCy).toBe(0);
+    expect(e.disturbedAcres).toBeCloseTo(300 / 4046.86, 2);
+  });
+  it('reads the designed streets of the test site as the 3D grading carries them', () => {
+    // the through street's pavement, 30 ft wide, graded to its design
+    const pave: Array<[number, number]> = [[0, -4.6], [300, -4.6], [300, 4.6], [0, 4.6]];
+    const gs = gradeDesigned(hills, [], [pave], [], [lines[0]!]);
+    const e = earthworkTakeoff(hills, gs.terrain, [pave], [pave]);
+    expect(e.cutCy + e.fillCy).toBeGreaterThan(0);
+    expect(e.streetCutCy + e.streetFillCy).toBeGreaterThan(0);
+    expect(e.streetCutCy).toBeLessThanOrEqual(e.cutCy);
+    expect(e.cellFt).toBe(7);
   });
 });
