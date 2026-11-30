@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite } from './terrain';
+import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, GRADE_MAX, TIE_IN_RUN, type Terrain } from './terrain';
 import type { MassingData } from '../ui/massingData';
 import { FT } from './shots';
 import type { ParcelTopo } from '../api/parcelTopo';
@@ -129,5 +129,87 @@ describe('grading carries the streets (owner, 11-30: roads at grade, through the
     expect(g.grading!.deepest_cut_ft + g.grading!.deepest_fill_ft).toBeGreaterThan(1);
     // away from the work the ground is the survey again
     expect(g.terrain.heightAt(60, 60)).toBeCloseTo(rolling.heightAt(60, 60), 6);
+  });
+});
+
+describe('gradeSite retaining walls at steep paved-to-adjacent drops', () => {
+  const survey = (slope: number): Terrain => ({
+    heightAt: (_x, y) => slope * y,
+    outside: () => 0,
+    zeroFt: 500,
+    elevationFt: (_x, y) => 500 + (slope * y) / FT,
+    source: 'test',
+    samples: 100,
+    rangeFt: [480, 520],
+  });
+  const rect = (x0: number, y0: number, x1: number, y1: number): Array<[number, number]> =>
+    [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+
+  it('keeps paved work at ≤4% and pads on existing ground, not one shared lawn plane', () => {
+    // Steep site: parking on the low side, building a short gap uphill. Old gradeSite
+    // pulled both onto one ≤4% plane and eased a continuous grass ramp between them.
+    const slope = 0.35;
+    const g = gradeSite(survey(slope), [{ id: 'b1', ring: rect(0, 14, 20, 28) }], [rect(0, 0, 20, 10)]);
+    const pad = g.pads.get('b1')!;
+    const midPark = g.terrain.heightAt(10, 5);
+    const midBldg = g.terrain.heightAt(10, 21);
+    // Pad follows existing ground under the footprint (mean), not the paved plane.
+    expect(midBldg).toBe(pad);
+    expect(pad).toBeGreaterThan(survey(slope).heightAt(10, 5) + 1.5);
+    expect(Math.abs(midBldg - midPark)).toBeGreaterThan(1.5);
+    // Parking itself stays within the paved grade cap end to end.
+    expect(Math.abs(g.terrain.heightAt(18, 5) - g.terrain.heightAt(2, 5)) / 16).toBeLessThanOrEqual(GRADE_MAX + 1e-6);
+    // A retaining wall is reported where 3:1 cannot absorb the drop.
+    expect(g.walls?.length).toBeGreaterThan(0);
+    expect(Math.max(...(g.walls ?? []).map(w => w.height_ft))).toBeGreaterThan(2);
+  });
+
+  it('does not invent a continuous ≤4% grass slope across a short steep gap', () => {
+    const slope = 0.4;
+    const g = gradeSite(survey(slope), [{ id: 'b1', ring: rect(-5, 12, 15, 24) }], [rect(-5, 0, 15, 8)]);
+    // Sample the strip between parking and building: the finished surface must not
+    // lie on one gentle plane joining the two (the old bug).
+    const zPark = g.terrain.heightAt(5, 7.5);
+    const zPad = g.pads.get('b1')!;
+    const gap = 12 - 8; // metres of clear strip
+    const samples = Array.from({ length: 5 }, (_, i) => {
+      const y = 8.5 + i * 0.6;
+      return g.terrain.heightAt(5, y);
+    });
+    const span = Math.max(...samples) - Math.min(...samples);
+    // Either a sharp grade break (small span while ends differ a lot) or a slope steeper than 4%.
+    const endDz = Math.abs(zPad - zPark);
+    expect(endDz / Math.max(gap, 0.1)).toBeGreaterThan(GRADE_MAX + 0.05);
+    // And the mid-strip is not a smooth ≤4% lerp from parking to pad.
+    const lerp = (t: number) => zPark + (zPad - zPark) * t;
+    let onGentleRamp = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const t = (0.5 + i * 0.6) / gap;
+      if (Math.abs(samples[i]! - lerp(t)) < 0.15) onGentleRamp++;
+    }
+    expect(onGentleRamp).toBeLessThan(samples.length);
+    expect(span / gap === 0 || span / gap > GRADE_MAX || g.walls!.length > 0).toBe(true);
+  });
+
+  it('skips walls when a 3:1 tie-in fits the paved-to-pad drop', () => {
+    // Mild slope and a wide gap: 3:1 absorbs the difference, no wall.
+    const slope = 0.05;
+    const g = gradeSite(survey(slope), [{ id: 'b1', ring: rect(0, 40, 20, 55) }], [rect(0, 0, 20, 10)]);
+    const pad = g.pads.get('b1')!;
+    const zPark = g.terrain.heightAt(10, 5);
+    const gapM = 30; // parking ends at y=10, building starts at y=40
+    expect(Math.abs(pad - zPark)).toBeLessThanOrEqual(gapM / TIE_IN_RUN + 0.5);
+    expect(g.walls ?? []).toHaveLength(0);
+  });
+
+  it('holds one floor across the bars of a shared structure', () => {
+    const slope = 0.2;
+    const g = gradeSite(
+      survey(slope),
+      [{ id: 'a', ring: rect(0, 20, 10, 30) }, { id: 'b', ring: rect(12, 22, 22, 32) }],
+      [rect(0, 0, 22, 8)],
+      [['a', 'b']],
+    );
+    expect(g.pads.get('a')).toBe(g.pads.get('b'));
   });
 });
