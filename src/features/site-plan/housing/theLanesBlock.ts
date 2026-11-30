@@ -14,8 +14,8 @@ import type { Element } from '../../../engine/types';
 import { geom2274To4326 } from '../../../utils/tnStatePlane';
 import { feature4326To3857 } from '../../../utils/reproject';
 import { commitConcept } from './carry';
-import { WEST_HEIMAN_IDS } from './westHeimanDesigns';
 import { LANES_GOVERNING } from './theLanesRoute';
+import { lanesDesignForType } from './lanesParcels';
 
 type P = [number, number];
 export interface LanesUnit { index: number; address: string; type: string; hand: string; parcelNumber: string; ring2274: P[] }
@@ -23,9 +23,6 @@ export interface LanesBlockData { commonElement: { outer2274: P[] }; masterParce
 
 /** The inferred street section, feet out from the row's front line. */
 export const STREET_SECTION = { yardFt: 10, sidewalkFt: 5, stripFt: 5, pavementFt: 24 };
-/** Catalogue design for each recorded type; the rest are stand-ins. */
-const BY_TYPE: Record<string, string> = { B: WEST_HEIMAN_IDS[0], E: WEST_HEIMAN_IDS[1], F: WEST_HEIMAN_IDS[2] };
-const STAND_IN = WEST_HEIMAN_IDS[0];
 
 export interface LanesBlock {
   elements: Element[];
@@ -134,7 +131,7 @@ export function buildLanesBlock(data: LanesBlockData): LanesBlock {
   let plan = elements;
   const homes: LanesBlock['homes'] = [];
   for (const u of units) {
-    const designId = BY_TYPE[u.type] ?? STAND_IN, standIn = !BY_TYPE[u.type];
+    const { designId, standIn } = lanesDesignForType(u.type);
     const houseId = `lanes-house-${u.index}`;
     const r = commitConcept(designId, houseId, plan, site);
     if (r.ok) {

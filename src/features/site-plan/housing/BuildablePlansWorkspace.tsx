@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Element } from '../../../engine/types';
 import type { HomeDesign } from './originalDesigns';
 import { HOME_DESIGNS } from './originalDesigns';
-import { WEST_HEIMAN_DESIGNS, WEST_HEIMAN_IDS } from './westHeimanDesigns';
+import { WEST_HEIMAN_DESIGNS } from './westHeimanDesigns';
 import { PROJECT_PLAN_LINKS, projectPlansFor } from './projectPlans';
 import {
   BUILDABLE_PLANS_DEFAULT,
@@ -21,14 +21,9 @@ import {
 import { matchPlacementSummary, proposeBatchFromMatches, schemePlanStatus } from './schemePlanStatus';
 import { authoredMaturityLabel, SOURCE_LABEL, authoredSource } from './catalogFit';
 import { LANES_GOVERNING, LANES_PHASE1_UNITS, isLanesParcel } from './theLanesRoute';
+import { LANES_CATALOGUE_BY_TYPE, LANES_G2_MISSING, lanesDesignForType } from './lanesParcels';
 import { PLACEMENT_LABEL, placementStateFromHouse } from './planStates';
 import './homeStudio.css';
-
-const BY_TYPE: Record<string, string> = {
-  B: WEST_HEIMAN_IDS[0],
-  E: WEST_HEIMAN_IDS[1],
-  F: WEST_HEIMAN_IDS[2],
-};
 
 interface Props {
   elements?: Element[];
@@ -75,16 +70,11 @@ export default function BuildablePlansWorkspace({
   const counts = useMemo(() => (elements.length ? schemePlanStatus(elements) : null), [elements]);
   const proposals = useMemo(() => {
     if (!elements.length) return [];
-    return proposeBatchFromMatches(elements, {
-      recordedTypeDesigns: {
-        ...BY_TYPE,
-        A: WEST_HEIMAN_IDS[0],
-        C: WEST_HEIMAN_IDS[0],
-        D: WEST_HEIMAN_IDS[0],
-        G: WEST_HEIMAN_IDS[0],
-        H: WEST_HEIMAN_IDS[0],
-      },
-    });
+    const recordedTypeDesigns: Record<string, string> = {};
+    for (const letter of Object.keys(LANES_CATALOGUE_BY_TYPE)) {
+      recordedTypeDesigns[letter] = lanesDesignForType(letter).designId;
+    }
+    return proposeBatchFromMatches(elements, { recordedTypeDesigns });
   }, [elements]);
 
   const libraryDesigns: HomeDesign[] = useMemo(() => {
@@ -164,6 +154,15 @@ export default function BuildablePlansWorkspace({
                   Still missing: {project.missing}
                 </p>
               )}
+              {lanesContext && (
+                <ul data-testid="plans-g2-gaps" style={{ fontSize: 12, margin: '8px 0', paddingLeft: 18 }}>
+                  {LANES_G2_MISSING.map((g) => (
+                    <li key={g.id}>
+                      <strong>{g.item}</strong> — blocks: {g.blocks}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {project?.provenance && (
                 <p className="home-exterior-note">Provenance: {project.provenance}</p>
               )}
@@ -198,13 +197,13 @@ export default function BuildablePlansWorkspace({
                   <summary>The Lanes Phase 1 seed ({LANES_PHASE1_UNITS.length} units)</summary>
                   <ul style={{ fontSize: 12 }}>
                     {LANES_PHASE1_UNITS.map((u) => {
-                      const catalogued = BY_TYPE[u.recordedType];
+                      const { designId, standIn } = lanesDesignForType(u.recordedType);
                       return (
                         <li key={u.unitIndex}>
                           Lot {u.unitIndex} · {u.address} · type {u.recordedType}
-                          {catalogued
-                            ? ` → ${HOME_DESIGNS.find((d) => d.id === catalogued)?.name ?? catalogued}`
-                            : ' · stand-in (no catalogue sheet for this type)'}
+                          {standIn
+                            ? ` · stand-in ${HOME_DESIGNS.find((d) => d.id === designId)?.name ?? designId} (no catalogue sheet for type ${u.recordedType})`
+                            : ` → ${HOME_DESIGNS.find((d) => d.id === designId)?.name ?? designId}`}
                           {' · '}fid {u.ogcFid}
                         </li>
                       );

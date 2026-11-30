@@ -4768,14 +4768,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
             <button
               type="button"
               data-testid="buildings-parking-stub"
-              title="Multifamily apartments use Buildings & Parking — not the detached-home Buildable plans portal"
+              data-stub="true"
+              aria-label="Buildings and Parking stub — not a garage or parking result"
+              title="Stub: multifamily Buildings & Parking program (not a garage/parking result; not the detached-home Buildable plans portal)"
               className="px-3 py-1.5 border-l border-gray-200 bg-white text-gray-500"
               onClick={() => {
                 setDockTab('schemes');
                 setDockOpen(true);
               }}
             >
-              Buildings &amp; Parking
+              Buildings &amp; Parking · stub
             </button>
           )}
           {!classicDrawing && scene && scene.buildings.length > 0 && (
@@ -5126,7 +5128,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
                 ? {
                     parcelId: parcelIdStr,
                     rows: stockRows,
-                    onOpen: homesAvailable ? () => setHomesOpen(true) : null,
+                    onOpen: homesAvailable
+                      ? () => {
+                          openBuildablePlansForParcel(parcelIdStr, 'review');
+                          setHomesOpen(true);
+                        }
+                      : null,
                     schedule: homesSchedule(baseElements),
                     starters: starterReport?.parcel === parcelIdStr ? { report: starterReport.report, skipped: starterReport.skipped, pending: !!starterReport.pending } : null,
                   }

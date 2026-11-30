@@ -50,8 +50,9 @@ describe('canonical The Lanes project ↔ parcel linkage (P1)', () => {
 
   it('keeps provenance and names missing sheets/SP — not missing parcels', () => {
     expect(link.missing).toMatch(/2022SP-062-001/);
-    expect(link.missing).toMatch(/dimensioned/);
+    expect(link.missing).toMatch(/[Dd]imensioned/);
     expect(link.missing).not.toMatch(/parent and phase parcel numbers/);
+    expect(link.provenance).toMatch(/site\.json/);
     expect(link.provenance).toMatch(/phase1-envelopes/);
   });
 
