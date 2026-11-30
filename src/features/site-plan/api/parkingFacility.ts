@@ -16,13 +16,21 @@ import { ringDistance } from './mfAccess';
 
 export const PARKING_FACILITY_VERSION = 'parking_facility_v1' as const;
 
-/** Typical clear height and stall module (feet, site). Canvas frame uses metres. */
+/**
+ * Module sizes and graph tolerances are in the facility siteFrame:
+ * metres when `siteFrame === 'canvas_meters'` (MF seed path). Field names
+ * like `atFt` / `centerlineFt` are historical — coordinates match siteFrame,
+ * not necessarily survey feet.
+ */
 const STALL_W_M = 2.7;       // 9 ft
 const STALL_D_M = 5.5;       // 18 ft
 const AISLE_W_M = 7.3;       // 24 ft two-way
 const LEVEL_H_FT = 10;
 const RAMP_GRADE = 0.12;
-const PORTAL_TOL_M = 4;
+/** Portal↔drive link tolerance (siteFrame units). */
+const PORTAL_DRIVE_TOL_M = 12; // ~40 ft — portal must touch the drive/curb, not merely the plate
+/** Extra slack past half plate-across for portal↔aisle (siteFrame units). */
+const PORTAL_AISLE_SLACK_M = 8;
 const CURB_TOL_M = 3;
 
 export type ParkingStallClass = 'standard' | 'ada' | 'ev' | 'compact' | 'visitor' | 'unknown';
@@ -220,6 +228,95 @@ function dist(a: ParkingPoint, b: ParkingPoint): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+/** Distance from a point to a polyline (vertices and intervening segments). */
+function distToPolyline(p: ParkingPoint, line: ParkingPoint[]): number {
+  if (!line.length) return Infinity;
+  let best = Infinity;
+  for (const q of line) best = Math.min(best, dist(p, q));
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1]!, b = line[i]!;
+    const ex = b.x - a.x, ey = b.y - a.y;
+    const len2 = ex * ex + ey * ey;
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.y - a.y) * ey) / len2)) : 0;
+    best = Math.min(best, Math.hypot(p.x - (a.x + t * ex), p.y - (a.y + t * ey)));
+  }
+  return best;
+}
+
+/** Distance from a point to a closed ring's boundary (siteFrame units). */
+function distToRingBoundary(p: ParkingPoint, ring: number[][]): number {
+  if (ring.length < 2) return Infinity;
+  const line: ParkingPoint[] = ring.map(r => ({ x: r[0] ?? 0, y: r[1] ?? 0 }));
+  return distToPolyline(p, line);
+}
+
+/**
+ * Long-axis frame for a (possibly skewed) garage plate: along = longest edge
+ * direction, across = perpendicular. Used so aisle centerlines follow the
+ * plate instead of an axis-aligned bbox mid-line (Eric #294).
+ */
+function ringLongAxisFrame(ring: number[][]): {
+  cx: number; cy: number;
+  ux: number; uy: number;
+  vx: number; vy: number;
+  alongMin: number; alongMax: number;
+  acrossMin: number; acrossMax: number;
+} | null {
+  const pts = ring.filter((p, i) => {
+    if (!Number.isFinite(p?.[0]) || !Number.isFinite(p?.[1])) return false;
+    if (i > 0 && p[0] === ring[0]?.[0] && p[1] === ring[0]?.[1] && i === ring.length - 1) return false;
+    return true;
+  });
+  if (pts.length < 3) return null;
+  let bestLen = 0, ux = 1, uy = 0;
+  for (let i = 1; i < ring.length; i++) {
+    const dx = (ring[i]![0] ?? 0) - (ring[i - 1]![0] ?? 0);
+    const dy = (ring[i]![1] ?? 0) - (ring[i - 1]![1] ?? 0);
+    const len = Math.hypot(dx, dy);
+    if (len > bestLen) {
+      bestLen = len;
+      const inv = len > 0 ? 1 / len : 1;
+      ux = dx * inv;
+      uy = dy * inv;
+    }
+  }
+  if (!(bestLen > 0)) return null;
+  const vx = -uy, vy = ux;
+  let cx = 0, cy = 0;
+  for (const p of pts) { cx += p[0]!; cy += p[1]!; }
+  cx /= pts.length;
+  cy /= pts.length;
+  let alongMin = Infinity, alongMax = -Infinity, acrossMin = Infinity, acrossMax = -Infinity;
+  for (const p of pts) {
+    const dx = p[0]! - cx, dy = p[1]! - cy;
+    const along = dx * ux + dy * uy;
+    const across = dx * vx + dy * vy;
+    if (along < alongMin) alongMin = along;
+    if (along > alongMax) alongMax = along;
+    if (across < acrossMin) acrossMin = across;
+    if (across > acrossMax) acrossMax = across;
+  }
+  return { cx, cy, ux, uy, vx, vy, alongMin, alongMax, acrossMin, acrossMax };
+}
+
+/**
+ * Portal is on the curb→drive network when it sits within link tolerance of a
+ * drive boundary or the curb access point. Do not use the full parcel ring —
+ * a portal near a rear lot line is not street-reachable (Eric #294).
+ */
+function portalOnDriveNetwork(
+  portal: ParkingPoint,
+  driveRings: number[][][],
+  curbAt: ParkingPoint | null,
+  tolM: number,
+): boolean {
+  for (const dr of driveRings) {
+    if (distToRingBoundary(portal, dr) <= tolM) return true;
+  }
+  if (curbAt && dist(portal, curbAt) <= tolM) return true;
+  return false;
+}
+
 /**
  * Read supply truth off plan elements + metrics. Schematic hulls never enter
  * `provided` or `structuredAuthoritative`.
@@ -331,8 +428,8 @@ function reachableFrom(seeds: string[], edges: Array<[string, string]>): Set<str
 }
 
 /**
- * Double-loaded stall modules along the long axis of a rectangular plate.
- * Returns stall centroids + a centerline aisle. Caps at `want` stalls.
+ * Double-loaded stall modules along the plate's long edge axis (skew-aware).
+ * Returns stall centroids + a centerline aisle in siteFrame units.
  */
 function layoutStallModules(
   ring: number[][],
@@ -342,14 +439,12 @@ function layoutStallModules(
   zFt: number,
 ): { stalls: ParkingStall[]; aisle: ParkingAisle | null } {
   if (want <= 0) return { stalls: [], aisle: null };
-  const b = bboxOf(ring);
-  const w = b.maxX - b.minX;
-  const h = b.maxY - b.minY;
-  if (!(w > 0 && h > 0)) return { stalls: [], aisle: null };
+  const frame = ringLongAxisFrame(ring);
+  if (!frame) return { stalls: [], aisle: null };
+  const along = frame.alongMax - frame.alongMin;
+  const across = frame.acrossMax - frame.acrossMin;
+  if (!(along > 0 && across > 0)) return { stalls: [], aisle: null };
 
-  const longX = w >= h;
-  const along = longX ? w : h;
-  const across = longX ? h : w;
   // Need aisle + two stall depths; if plate is too shallow, single-load one side.
   const double = across >= AISLE_W_M + 2 * STALL_D_M * 0.85;
   const usableAlong = Math.max(0, along - 2);
@@ -359,35 +454,34 @@ function layoutStallModules(
   const n = Math.min(want, capacity);
 
   const stalls: ParkingStall[] = [];
-  const midAcross = (longX ? (b.minY + b.maxY) : (b.minX + b.maxX)) / 2;
+  const midAcross = (frame.acrossMin + frame.acrossMax) / 2;
   const aisleHalf = AISLE_W_M / 2;
   const stallCenterOffset = aisleHalf + STALL_D_M / 2;
+  const toXy = (alongPos: number, acrossPos: number): ParkingPoint => ({
+    x: frame.cx + frame.ux * alongPos + frame.vx * acrossPos,
+    y: frame.cy + frame.uy * alongPos + frame.vy * acrossPos,
+    zFt,
+  });
 
   for (let i = 0; i < n; i++) {
     const row = double ? (i % 2) : 0;
     const col = double ? Math.floor(i / 2) : i;
     const t = (col + 0.5) / stallsPerRow;
-    const alongPos = (longX ? b.minX : b.minY) + t * usableAlong + 1;
+    const alongPos = frame.alongMin + 1 + t * usableAlong;
     const side = row === 0 ? -1 : 1;
     const acrossPos = midAcross + side * stallCenterOffset;
-    const x = longX ? alongPos : acrossPos;
-    const y = longX ? acrossPos : alongPos;
     const id = `${idPrefix}-stall-${i + 1}`;
     stalls.push({
       id,
       class: 'standard',
       levelId,
-      centroidFt: { x, y, zFt },
+      centroidFt: toXy(alongPos, acrossPos),
       reachable: null,
     });
   }
 
-  const a0: ParkingPoint = longX
-    ? { x: b.minX + 1, y: midAcross, zFt }
-    : { x: midAcross, y: b.minY + 1, zFt };
-  const a1: ParkingPoint = longX
-    ? { x: b.maxX - 1, y: midAcross, zFt }
-    : { x: midAcross, y: b.maxY - 1, zFt };
+  const a0 = toXy(frame.alongMin + 1, midAcross);
+  const a1 = toXy(frame.alongMax - 1, midAcross);
 
   return {
     stalls,
@@ -735,13 +829,24 @@ export function parkingFacilityFromElements(
     unknown.push('no garage portal — engine did not emit an entry');
   }
 
-  // Link portal → ground-level aisle when close enough.
+  // Link portal → ground-level aisle only when within tolerance of the real
+  // (skew-aware) aisle centerline — never by "on the garage plate" fiat (Eric #294).
+  // Tol = half plate-across + slack so an entry on the plate edge can reach the mid aisle.
   const groundAisle = aisles.find(a => a.levelId === levels[0]?.id);
+  const plateFrame = ring ? ringLongAxisFrame(ring) : null;
+  const portalAisleTol = plateFrame
+    ? ((plateFrame.acrossMax - plateFrame.acrossMin) / 2) + PORTAL_AISLE_SLACK_M
+    : PORTAL_AISLE_SLACK_M + AISLE_W_M;
+  const portalsOnAisle = new Set<string>();
   for (const portal of portals) {
     if (!portal.atFt || !groundAisle?.centerlineFt.length) continue;
-    const near = groundAisle.centerlineFt.some(p => dist(portal.atFt!, p) <= PORTAL_TOL_M * 8)
-      || dist(portal.atFt, groundAisle.centerlineFt[0]!) <= Math.max(PORTAL_TOL_M * 8, 40);
-    if (near) edges.push([portal.id, groundAisle.id]);
+    const dAisle = distToPolyline(portal.atFt, groundAisle.centerlineFt);
+    if (dAisle <= portalAisleTol) {
+      edges.push([portal.id, groundAisle.id]);
+      portalsOnAisle.add(portal.id);
+    } else {
+      unknown.push(`${portal.id} ${dAisle.toFixed(1)} site-frame units from ground aisle (tol ${portalAisleTol.toFixed(1)})`);
+    }
   }
 
   // Curb from drives + parcel ring. Synthesized envelopes never count as connected.
@@ -755,26 +860,36 @@ export function parkingFacilityFromElements(
     opts.frontageLines ?? null,
   );
   unknown.push(...curbUnknown);
+  const driveRings = elements
+    .filter(e => e.type === 'circulation')
+    .map(ringOf)
+    .filter((r): r is number[][] => r != null);
+  const portalsOnCurb = new Set<string>();
   if (curb) {
     accessPoints.push(curb);
     nodes.push(curb.id);
-    // Connect curb → nearest portal only when the curb is a real street edge.
-    if (curbConnected && !curbAssumed && portals.length && curb.atFt) {
-      let bestPortal: ParkingAccessPoint | null = null;
-      let bestD = Infinity;
+    // Link curb→portal only when that portal touches the drive / curb / frontage
+    // network. curbConnected ≠ every portal is served (Eric #294).
+    if (curbConnected && !curbAssumed) {
       for (const p of portals) {
         if (!p.atFt) continue;
-        const d = dist(curb.atFt, p.atFt);
-        if (d < bestD) { bestD = d; bestPortal = p; }
+        if (portalOnDriveNetwork(p.atFt, driveRings, curb.atFt, PORTAL_DRIVE_TOL_M)) {
+          edges.push([curb.id, p.id]);
+          portalsOnCurb.add(p.id);
+        } else {
+          unknown.push(`${p.id} has no drive/curb within ${PORTAL_DRIVE_TOL_M} site-frame units — not curb-linked`);
+        }
       }
-      if (bestPortal) edges.push([curb.id, bestPortal.id]);
     }
   }
 
   // Multi-level ramps with both landings.
-  if (levels.length >= 2 && portals[0]?.atFt && ring) {
+  const rampSeed = portals.find(p => portalsOnAisle.has(p.id) && portalsOnCurb.has(p.id) && p.atFt)
+    ?? portals.find(p => portalsOnAisle.has(p.id) && p.atFt)
+    ?? portals[0];
+  if (levels.length >= 2 && rampSeed?.atFt && ring) {
     const b = bboxOf(ring);
-    const portal = portals[0].atFt;
+    const portal = rampSeed.atFt;
     // Ramp runs inward from the portal toward plate center.
     const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
     const into = { dx: cx - portal.x, dy: cy - portal.y };
@@ -797,7 +912,8 @@ export function parkingFacilityFromElements(
       const toAisle = aisles.find(a => a.levelId === to.id);
       if (fromAisle) edges.push([fromAisle.id, ramp.id]);
       if (toAisle) edges.push([ramp.id, toAisle.id]);
-      if (i === 0 && portals[0]) edges.push([portals[0].id, ramp.id]);
+      // Direct portal→ramp only when that portal is already on the aisle graph.
+      if (i === 0 && portalsOnAisle.has(rampSeed.id)) edges.push([rampSeed.id, ramp.id]);
     }
   } else if (levels.length >= 2) {
     unknown.push('multi-level garage without portal — ramp not placed');
