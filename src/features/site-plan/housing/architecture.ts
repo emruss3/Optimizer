@@ -47,6 +47,46 @@ function hipRoof(kit: Kit, f: Frame, x0: number, x1: number, y0: number, y1: num
   const fascia = tone(roof, 0.8);
   for (const edge of Object.values(f.faces(x0, x1, y0, y1))) kit.box(edge, 0, edge.len, -0.02, 0.04, ze - 0.16, 0.16, fascia);
 }
+/**
+ * A canted bay on the street face over its room's rectangle: the front corners cut back `cant` feet at 45 degrees,
+ * a window in each face, a closed underside and a low roof back to the wall.
+ */
+function drawBay(kit: Kit, f: Frame, home: HomeDesign, frame: Mat, trim: Mat, wall: Mat, roof: Mat): void {
+  const bay = home.bay!, room = home.levels[bay.level]?.rooms.find(r => r.name === bay.room);
+  if (!room) return;
+  const [x, y, w, d] = room.rect, c = Math.min(bay.cant, d, w / 3);
+  const z0 = floorBase(home, bay.level) * FT, z1 = z0 + home.heights[bay.level]! * FT;
+  const yw = y + d; // the wall line the bay stands out from
+  const pts: Point[] = [[x, yw], [x + c, y], [x + w - c, y], [x + w, yw]];
+  const centre = f.p((x + w / 2) * FT, (yw + 10) * FT);
+  const run = (p: Point, q: Point): Wall => {
+    const a = f.p(p[0] * FT, p[1] * FT), b = f.p(q[0] * FT, q[1] * FT);
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), t: V2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    let n: V2 = [t[1], -t[0]];
+    if (n[0] * (a[0] - centre[0]) + n[1] * (a[1] - centre[1]) < 0) n = [-n[0], -n[1]];
+    return { a, len, t, n };
+  };
+  const sill = z0 + bay.sill * FT, head = z0 + bay.head * FT;
+  pts.slice(0, 3).forEach((p, i) => {
+    const face = run(p, pts[i + 1]!), width = (i === 1 ? bay.front : bay.side) * FT, s = face.len / 2;
+    const a = Math.max(0.05, s - width / 2), b = Math.min(face.len - 0.05, s + width / 2);
+    kit.box(face, 0, a, -0.15, 0, z0, z1 - z0, wall, 'body');
+    kit.box(face, b, face.len, -0.15, 0, z0, z1 - z0, wall, 'body');
+    kit.box(face, a, b, -0.15, 0, z0, sill - z0, wall, 'body');
+    kit.box(face, a, b, -0.15, 0, head, z1 - head, wall, 'body');
+    kit.window(face, s, b - a, sill, head, { frame, sill: trim, casing: trim, grid: i === 1 ? [2, 2] : [1, 2], glazed: true, interiorDepth: 0.31 });
+    // a band of trim at the foot and the head of the bay
+    kit.box(face, 0, face.len, -0.02, 0.04, z0 - 0.02, 0.16, trim);
+    kit.box(face, 0, face.len, -0.02, 0.05, z1 - 0.18, 0.18, trim);
+  });
+  // the closed underside, and a low roof from the bay's eaves back to the wall
+  kit.flat(pts.map(p => f.p3(p[0] * FT, p[1] * FT, z0 - 0.02)), trim);
+  const o = 0.42, rise = 0.75, zr = z1 + 0.02;
+  const P = (px: number, py: number, h: number) => f.p3(px * FT, py * FT, h);
+  kit.flat([P(x - o, yw, zr), P(x + c - o * 0.4, y - o, zr), P(x + c, yw, zr + rise)], roof);
+  kit.flat([P(x + c - o * 0.4, y - o, zr), P(x + w - c + o * 0.4, y - o, zr), P(x + w - c, yw, zr + rise), P(x + c, yw, zr + rise)], roof);
+  kit.flat([P(x + w - c + o * 0.4, y - o, zr), P(x + w + o, yw, zr), P(x + w - c, yw, zr + rise)], roof);
+}
 const inside = (p: Point, r: Rect) => p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3];
 function face(frame: Frame, w: WallRun): Wall {
   const p = pointOn(w, w.lo),
@@ -80,8 +120,9 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   let roomViews = 0;
   const dressed = new Set<string>();
   for (let floor = 0; floor < home.levels.length; floor++) {
+    const capped = home.volumes.find(v => v.eave != null && floor === v.first + v.count - 1);
     const base = floorBase(home, floor) * FT,
-      top = base + home.heights[floor]! * FT;
+      top = base + (capped ? capped.eave! : home.heights[floor]!) * FT;
     for (const room of home.levels[floor]!.rooms) {
       const garage = room.name === 'Garage',
         z = garage ? 0.1 : base;
@@ -102,8 +143,10 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
     }
     const deck = home.balconyScreen?.level === floor
       ? home.levels[floor]!.rooms.find(r => r.name === 'Covered balcony') : undefined;
+    const bayHere = home.bay?.level === floor ? home.bay : undefined;
     for (const w of wallsFor(home, floor, exposedEnds).filter(e =>
-      deck ? (e.other === deck.name || (e.room === deck.name ? !!e.other : !e.other)) : !e.other,
+      !(bayHere && e.room === bayHere.room) &&
+      (deck ? (e.other === deck.name || (e.room === deck.name ? !!e.other : !e.other)) : !e.other),
     )) {
       const wall = face(f, w),
         mid = pointOn(w, (w.lo + w.hi) / 2);
@@ -144,6 +187,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
           if (view) { drawWindowRoom(kit, wall, view); dressed.add(key); roomViews++; }
           kit.window(wall, s, width, sill, head, {
             frame,
+            ...(home.windowFrame ? { casing: trim } : {}),
             sill: trim,
             grid: c.width >= 4 ? [2, 2] : [1, 2],
             glazed: true,
@@ -162,7 +206,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
           const side = w.room === deck.name ? { ...wall, n: [-wall.n[0], -wall.n[1]] as V2 } : wall;
           kit.window(side, s, width, z + 0.025, head, { frame, grid: [2, 1], glazed: true });
         } else {
-          kit.door(wall, s, width, z, head - z, { frame: trim, leaf: c.kind === 'entry' ? entryLeaf : accent, lite: true });
+          kit.door(wall, s, width, z, head - z, { frame: trim, leaf: c.kind === 'entry' || (c.kind === 'garden' && home.entryDoor) ? entryLeaf : accent, lite: !(c.kind === 'entry' && home.entryDoor) });
           if (c.kind === 'entry') kit.lamp(wall, s + width / 2 + 0.18, head - 0.22);
         }
       }
@@ -191,10 +235,11 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
         { over: [0.08, 0.09], roof: ROOF, fascia: trim, wall: batten, ends: [true, false] });
     }
   }
+  if (home.bay) drawBay(kit, f, home, frame, trim, wallMat('lap'), roofMat);
   for (const wing of home.volumes) {
     const [x, y, w, d] = wing.rect,
       end = wing.first + wing.count,
-      z = floorBase(home, end) * FT;
+      z = (wing.eave != null ? floorBase(home, end - 1) + wing.eave : floorBase(home, end)) * FT;
     if (
       home.volumes.some(
         (other) => other.first === end && inside([x, y], other.rect) && inside([x + w, y + d], other.rect),
@@ -237,8 +282,26 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   }
   // a gable rising out of the main roof over part of a face, its end wall in the face's own cladding
   for (const g of home.gables ?? []) {
-    const [x, y, w, d] = g.rect, z = floorBase(home, home.levels.length) * FT;
-    kit.gable(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, z, g.pitch / 12, 'd', { over: 0.25, roof: roofMat, wall: wallMat('lap'), fascia: trim });
+    const top = home.volumes.find(v => v.eave != null && v.first + v.count === home.levels.length);
+    const [x, y, w, d] = g.rect, knee = (g.knee ?? 0) * FT,
+      eave = (top ? floorBase(home, home.levels.length - 1) + top.eave! : floorBase(home, home.levels.length)) * FT;
+    const lap = wallMat('lap');
+    if (knee > 0) {
+      // a wall dormer: its front wall and cheeks rise past the eave, the window in the front wall
+      const faces = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT), front = g.face === 'back' ? faces.back : faces.front;
+      const win = g.window, len = front.len;
+      if (win) {
+        const s = len / 2, a = s - (win.width * FT) / 2, b = s + (win.width * FT) / 2;
+        const sill = eave + win.sill * FT, head = eave + win.head * FT;
+        kit.box(front, 0, a, -0.15, 0, eave, knee, lap, 'body');
+        kit.box(front, b, len, -0.15, 0, eave, knee, lap, 'body');
+        if (sill > eave) kit.box(front, a, b, -0.15, 0, eave, sill - eave, lap, 'body');
+        if (head < eave + knee) kit.box(front, a, b, -0.15, 0, head, eave + knee - head, lap, 'body');
+        kit.window(front, s, win.width * FT, sill, head, { frame, sill: trim, casing: trim, grid: [1, 2], glazed: true, interiorDepth: 0.31 });
+      } else kit.box(front, 0, len, -0.15, 0, eave, knee, lap, 'body');
+      for (const cheek of [faces.left, faces.right]) kit.box(cheek, 0, cheek.len, -0.15, 0, eave, knee, lap, 'body');
+    }
+    kit.gable(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, eave + knee, g.pitch / 12, 'd', { over: 0.32, roof: roofMat, wall: lap, fascia: tone(roofMat, 0.8) });
   }
   if (home.roofBulkhead) {
     const base = floorBase(home, home.levels.length) * FT, rise = home.roofBulkhead.heightFt * FT;
@@ -277,9 +340,12 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   }
   // a canopy over a door: a shed roof on brackets, no posts and no stoop
   for (const [x, y, w, d] of home.canopies ?? []) {
-    const top = 8.6 * FT;
-    kit.shed(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, top - 0.14, top + 0.12, porchMetal, trim);
-    const support = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT).back;
+    // just under the floor above, where the design has one
+    const top = home.levels.length > 1 ? floorBase(home, 1) * FT - 0.1 : 8.6 * FT;
+    // in front of the house it slopes down toward the street; behind it, down toward the yard
+    const rear = y >= home.volumes[0]!.rect[1] + home.volumes[0]!.rect[3] - 1e-6;
+    kit.shed(f, x * FT, (x + w) * FT, (rear ? y + d : y) * FT, (rear ? y : y + d) * FT, top - 0.5, top, porchMetal, tone(porchMetal, 0.8));
+    const support = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT)[rear ? 'front' : 'back'];
     for (const s of [0.25, w * FT - 0.25]) kit.box(support, s - 0.04, s + 0.04, 0, d * FT * 0.8, top - 0.42, 0.3, trim);
   }
   // Exact threshold anchors also drive the street/entry cameras and grade the first step to the walk.

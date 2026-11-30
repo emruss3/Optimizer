@@ -121,6 +121,7 @@ export function wallsFor(h: HomeDesign, index: number, exposedEnds: Face[] = [])
           w.cuts.push({ kind: 'window', at: cut.at, width: cut.width, sill: cut.sill, head: cut.head });
       continue;
     }
+    if (h.blankFaces?.some(c => c.level === index && c.face === w.face)) continue;
     // a face whose windows the design's pictures fix: exactly those, in place of the generated ones
     const fixed = h.facadeWindows?.filter(c => c.level === index && c.face === w.face);
     if (fixed?.length) {
