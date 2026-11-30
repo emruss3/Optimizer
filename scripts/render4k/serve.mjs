@@ -9,12 +9,20 @@ import { fileURLToPath } from 'node:url';
 import { HttpError, UUID, readRenderInput, sha256 } from './inputs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const catalog = JSON.parse(readFileSync(join(here, '../../src/features/site-plan/render3d/siteAssets.json'), 'utf8'));
+const catalogPath = join(here, '../../src/features/site-plan/render3d/siteAssets.json');
+const catalogBytes = readFileSync(catalogPath);
+const catalog = JSON.parse(catalogBytes.toString('utf8'));
+const catalogSha256 = sha256(catalogBytes);
 const renderScript = join(here, 'render_job.py');
 const dir = resolve(process.env.RENDER_DATA_DIR ?? 'out/render-service');
 const host = process.env.RENDER_HOST ?? '127.0.0.1';
 const test = process.env.RENDER_TEST_MODE === '1';
-if (test && host !== '127.0.0.1') throw new Error('Test mode requires a loopback listener.');
+/** Loopback-only bring-up: full 3840×2160 through serve.mjs without production HTTPS auth. Not product G4. */
+const localProof = process.env.RENDER_LOCAL_PROOF === '1';
+if ((test || localProof) && host !== '127.0.0.1') {
+  throw new Error(`${test ? 'Test mode' : 'Local proof'} requires a loopback listener.`);
+}
+if (test && localProof) throw new Error('Set only one of RENDER_TEST_MODE or RENDER_LOCAL_PROOF.');
 
 function integer(name, fallback, min, max) {
   const value = Number(process.env[name] ?? fallback);
@@ -26,17 +34,21 @@ const port = integer('RENDER_PORT', 8787, 1, 65_535);
 const origins = new Set((process.env.RENDER_APP_ORIGINS ?? '').split(',').map(x => x.trim()).filter(Boolean));
 const supabase = new URL(process.env.SUPABASE_URL ?? '');
 const apiKey = process.env.SUPABASE_ANON_KEY;
-if (!apiKey || !origins.size || (!test && supabase.protocol !== 'https:')) {
+const loopbackAuth = test || localProof;
+if (!apiKey || !origins.size || (!loopbackAuth && supabase.protocol !== 'https:')) {
   throw new Error('Configure SUPABASE_URL, SUPABASE_ANON_KEY and RENDER_APP_ORIGINS.');
 }
 const executable = process.env.BLENDER_BIN ?? 'blender';
 const version = process.env.BLENDER_VERSION;
-const driver = process.env.RENDER_DRIVER_VERSION ?? (test ? 'local-test' : '');
+const driver = process.env.RENDER_DRIVER_VERSION ?? (loopbackAuth ? 'local-test' : '');
 const device = process.env.RENDER_DEVICE ?? 'OPTIX';
 if (!version || !(test ? /^4\.\d+\.\d+$/ : /^4\.5\.\d+$/).test(version) ||
     !driver || !['CPU', 'OPTIX', 'CUDA', 'HIP', 'ONEAPI', 'METAL'].includes(device)) {
   throw new Error('Set BLENDER_VERSION to the deployed 4.5 LTS patch, RENDER_DEVICE, and RENDER_DRIVER_VERSION.');
 }
+/** Documented loopback bearer for RENDER_TEST_MODE / RENDER_LOCAL_PROOF (never accepted off loopback). */
+const LOCAL_AUTH_TOKEN = localProof ? 'local-proof' : 'local-test';
+const LOCAL_AUTH_USER = '00000000-0000-4000-8000-000000000001';
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) =>
   ['PATH', 'HOME', 'TMPDIR', 'LD_LIBRARY_PATH', 'CUDA_VISIBLE_DEVICES', 'HIP_VISIBLE_DEVICES', 'ONEAPI_DEVICE_SELECTOR'].includes(k)));
 const foundVersion = /Blender (\d+\.\d+\.\d+)/.exec(execFileSync(executable, ['--version'], { env, encoding: 'utf8', timeout: 10_000 }))?.[1];
@@ -142,6 +154,9 @@ async function supabaseRead(path, token) {
 async function authenticate(req) {
   const token = /^Bearer ([A-Za-z0-9._-]{1,8192})$/.exec(req.headers.authorization ?? '')?.[1];
   if (!token) throw signIn();
+  if (loopbackAuth && token === LOCAL_AUTH_TOKEN) {
+    return { id: LOCAL_AUTH_USER, token };
+  }
   const user = await supabaseRead('/auth/v1/user', token);
   if (!UUID.test(user?.id ?? '') || user.is_anonymous || user.role !== 'authenticated') throw signIn();
   return { id: user.id, token };
@@ -166,7 +181,7 @@ function reply(row, reuse = false) {
 }
 
 async function submit(req, viewer) {
-  const { job, glb, savedPlanId, cameras } = await readRenderInput(req, catalog);
+  const { job, glb, savedPlanId, cameras } = await readRenderInput(req, catalog, catalogSha256);
   await verifyPlan(viewer, savedPlanId, job.site.parcel_id);
   const key = sha256(JSON.stringify({ job, savedPlanId, cameras, settings }));
   return transaction(() => {
@@ -316,7 +331,17 @@ const server = createServer({ requestTimeout: 180_000, headersTimeout: 10_000, k
     }
     if (req.method === 'OPTIONS') return res.writeHead(204).end();
     const path = new URL(req.url, 'http://worker.local').pathname;
-    if (path === '/health' && req.method === 'GET') return json(res, 200, { ok: true });
+    if (path === '/health' && req.method === 'GET') {
+      return json(res, 200, {
+        ok: true,
+        blender_version: version,
+        device,
+        resolution_scale: outputScale,
+        mode: test ? 'test' : localProof ? 'local-proof' : 'production',
+        // local-proof produces competitive-resolution stills on loopback; product G4 still needs HTTPS + VITE_RENDER_SERVICE_URL.
+        product_g4: false,
+      });
+    }
     const match = /^\/v1\/jobs\/([a-f0-9-]{36})(?:\/(retry|files\/([a-z0-9.-]+)))?$/.exec(path);
     const requestJob = path === '/v1/jobs' && req.method === 'POST';
     if (!requestJob && (!match || !UUID.test(match[1]))) throw unavailable();
