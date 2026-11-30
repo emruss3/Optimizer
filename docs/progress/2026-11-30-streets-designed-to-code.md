@@ -1,0 +1,58 @@
+# Streets designed the way they are built
+
+2026-11-30 · owner requests:
+- "The streets can be on a slope, they just have to be graded so there aren't hills/bumps on the roads."
+- "Think about how a street is built/designed. There are probably codes for this."
+
+## What the 3D view, section and 4K export now do
+
+Every plan that carries its street centrelines (the engine's `street_lines_wkt`) gets designed streets. The code is `render3d/streetDesign.ts` and `render3d/terrain.ts` `gradeDesigned`. It works in four steps.
+
+1. **Profile.**
+   - Stations every 5 m along each centreline read the existing ground.
+   - The design follows the ground's trend (a 60 m running mean), not its bumps, so a street may slope with the land.
+   - It is held to the grade limit (10% public, 15% private lane), and each grade change is rounded by a vertical curve no sharper than AASHTO's K for the design speed.
+   - Where the land is too steep for both ends to meet the ground within that limit, the street holds its grade and its free end meets the ground in cut or fill. A junction end always holds.
+   - The longest street is designed first. A street that meets it takes its elevation at the junction. Any other end meets the existing ground.
+2. **Section.**
+   - The pavement is crowned 4 in at the centreline.
+   - A 6 in curb sits behind the gutter.
+   - The walk and strip behind the curb slope 2% toward it.
+3. **Pads.**
+   - Each pad is set from the street at its frontage, 12 in plus 2% above it.
+   - Where the ground already stands above that, the pad follows the ground, no steeper than a 12% driveway from the street.
+   - A pad more than 3 ft below the rule is set to its own ground.
+4. **Tie-in.** Every other point is the existing ground, held within 3:1 of what was built beside it: cut where the street is below the ground, fill where it is above. Where two tie-ins disagree a wall would stand, and the picture takes the middle.
+
+Plans without street centrelines, such as apartment sites with drive aisles, keep the even-surface grading (4% max).
+
+## Standards and sources
+
+| Rule | Value | Source |
+| --- | --- | --- |
+| Steepest street grade | 10%, residential local street (minor local up to 12%) | Metro Public Works Subdivision Street Design Specifications; engine `street_grade_max_pct` |
+| Steepest private lane or shared drive | 15% (17% allowed for 100 ft, not drawn) | engine `private_drive_grade_max_pct`; confirmed by the owner 2026-11-30: lanes 15%, public streets 10% |
+| Flattest grade | 1%, reported where the design is flatter, not forced | Metro Stormwater Management Manual (curb-and-gutter grades) |
+| Vertical curves | parabolic; K 19 at crests, 37 at sags (30 mph) | Subdivision Regulations require K and design speed on the plans to AASHTO; AASHTO Green Book stopping-sight-distance K |
+| Design speed | 30 mph local street | Metro Public Works specifications |
+| Crown | 4 in at the centreline above the edge of pavement | Metro Stormwater Manual; standard sections E-300 to E-302 |
+| Tie-in slopes | 3:1 | engine `grading_tie_in_slope_run` |
+| Pad above the street | 12 in + 2% | IRC R403.1.7.3, as the engine applies it (edition to confirm against Metro's adoption) |
+| Driveway | 12% max | engine `grading_drive_max_pct`, confirmed by the owner |
+
+**To confirm against the current documents.** This session's network blocks nashville.gov, so the values above come from the documents' search excerpts and the engine's recorded parameters, not from reading the PDFs. Check them against:
+- the current Public Works Subdivision Street Design Specifications;
+- the adopted Subdivision Regulations, Chapter 3;
+- the E-300 series standard drawings.
+
+The engine's own grading (`fn_plan_grading`) records its vertical-curve smoothing as an assumption to confirm. The view now uses AASHTO K values instead.
+
+![Before and after, same camera, 4701 Bowfield Dr](evidence/streets-designed-before-after.jpg)
+
+**Tests** (`render3d/streetDesign.test.ts`):
+- On a 6% fall with 1.5 m humps, the street keeps the fall and loses the humps, holds 10%, and meets K 19 / 37.
+- A street on 16% land is held to 10%.
+- A side street meets the through street at its elevation.
+- The crown is 4 in.
+- Pads are set from the street, or on their own ground when far below it.
+- Tie-ins hold 3:1.
