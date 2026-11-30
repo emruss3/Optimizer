@@ -1,0 +1,69 @@
+// The Lanes in the product (audit 99ebcc9, item 1: "Connect verified parcel/phase IDs and the governing SP to a real
+// product route, with missing variants and non-authoritative sections clearly labeled. If ordinance ingestion or
+// owner-only data remains blocked, ship a sourced alternate route and keep the Lanes requirement open.")
+//
+// The engine blocks generation on the SP parcel until its ordinance is loaded. The sourced alternate route: on the
+// master parcel, the common element and the 20 recorded Phase 1 unit parcels, the planner offers the Phase 1
+// reference block, built from the recorded unit envelopes (qa/sites/the-lanes) through the product's own placement
+// (housing/theLanesBlock), and says what each part rests on. Nothing is generated from the base code, and nothing is
+// checked against the SP, because the SP is not loaded.
+import type { Element } from '../../../engine/types';
+import type { LanesBlock, LanesBlockData } from './theLanesBlock';
+
+/** The project's verified parcel IDs (qa/sites/the-lanes/site.json, Davidson County parcels layer, 2026-11-30). */
+export const LANES_IDS = {
+  masterFid: 661807, masterParcel: '08100003300', masterAddress: '2518 W Heiman St',
+  commonFid: 550729, commonParcel: '081140E90000CO', commonAddress: '301B Edith Cir',
+  /** the recorded Phase 1 unit parcels, units 037 to 056 */
+  unitParcel: /^081140E0(0[1-9]|1[0-9]|20)00CO$/,
+} as const;
+
+/** What governs the project, and the record the block is drawn from. */
+export const LANES_GOVERNING = {
+  sp: '2022SP-062-001', ordinance: 'BL2023-1712',
+  declaration: 'Horizontal property regime declaration, Davidson County Register of Deeds instrument 20250121-0004613 (recorded 2025-01-21)',
+} as const;
+
+/** Whether a parcel is part of The Lanes as recorded. Neighbours numbered nearby on W Heiman St are not. */
+export function isLanesParcel(p: { ogc_fid?: number | string | null; parcelnumb?: string | null; parcelnumb_no_formatting?: string | null }): boolean {
+  const fid = Number(p.ogc_fid);
+  if (fid === LANES_IDS.masterFid || fid === LANES_IDS.commonFid) return true;
+  const num = String(p.parcelnumb_no_formatting ?? p.parcelnumb ?? '').replace(/[\s-]/g, '').toUpperCase();
+  return num === LANES_IDS.masterParcel || num === LANES_IDS.commonParcel || LANES_IDS.unitParcel.test(num);
+}
+
+export interface LanesReference {
+  elements: Element[];
+  homes: LanesBlock['homes'];
+  /** each layer of the block and what it rests on, for the sheet and the card */
+  evidence: Array<{ layer: string; basis: 'recorded' | 'catalogue' | 'stand-in' | 'inferred' | 'not loaded'; detail: string }>;
+  basis: string;
+}
+
+/** The Phase 1 reference block, built through the product's placement from the recorded envelopes. */
+export async function lanesReferenceBlock(): Promise<LanesReference> {
+  const [{ buildLanesBlock }, data] = await Promise.all([
+    import('./theLanesBlock'),
+    import('../../../../qa/sites/the-lanes/phase1-envelopes.json').then(m => (m.default ?? m) as unknown as LanesBlockData),
+  ]);
+  const block = buildLanesBlock(data);
+  return { elements: block.elements, homes: block.homes, evidence: lanesEvidence(block.homes), basis: lanesBasis(block.homes) };
+}
+
+export function lanesEvidence(homes: LanesBlock['homes']): LanesReference['evidence'] {
+  const standIns = homes.filter(h => h.standIn);
+  const types = [...new Set(standIns.map(h => h.type))].sort();
+  return [
+    { layer: 'Unit envelopes (house pads)', basis: 'recorded', detail: `${homes.length} Phase 1 units (037–056) on their recorded unit parcels` },
+    { layer: 'Common element and alley', basis: 'recorded', detail: `parcel ${LANES_IDS.commonParcel}; alley between the rows as recorded` },
+    { layer: 'Home designs B, E, F', basis: 'catalogue', detail: `${homes.length - standIns.length} homes from the architect's West Heiman unit sheets` },
+    { layer: `Home designs ${types.join(', ')}`, basis: 'stand-in', detail: `${standIns.length} homes: these types are not in the catalogue, so each carries a stand-in design and says so` },
+    { layer: 'Street sections (yard, walk, strip, pavement)', basis: 'inferred', detail: 'bounded by the parcel layer; curb lines are not surveyed' },
+    { layer: `SP ${LANES_GOVERNING.sp} (${LANES_GOVERNING.ordinance})`, basis: 'not loaded', detail: 'the governing standards are not in the engine: the block is not checked against them' },
+  ];
+}
+
+export function lanesBasis(homes: LanesBlock['homes']): string {
+  const stand = homes.filter(h => h.standIn).length;
+  return `The Lanes Phase 1 reference block: ${homes.length} recorded unit envelopes, homes placed through the product (${homes.length - stand} catalogue designs, ${stand} stand-ins); street sections inferred; not checked against SP ${LANES_GOVERNING.sp} (${LANES_GOVERNING.ordinance}), which is not loaded`;
+}

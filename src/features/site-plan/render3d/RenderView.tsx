@@ -83,6 +83,14 @@ interface Rig {
  * and ids are the drawing scene's; the facades, the planting and the cars are
  * illustration, and the view says so.
  */
+/** Every other home's approach anchors, the homes nearest the one asked for first (so the view stays close by). */
+function placePool<T extends { building: string; threshold: number[] }>(anchors: T[], house: string): T[] {
+  const mine = anchors.filter(a => a.building === house)[0]?.threshold;
+  const rest = anchors.filter(a => a.building !== house);
+  if (!mine) return rest;
+  return rest.sort((a, b) => Math.hypot((a.threshold[0] ?? 0) - (mine[0] ?? 0), (a.threshold[1] ?? 0) - (mine[1] ?? 0)) - Math.hypot((b.threshold[0] ?? 0) - (mine[0] ?? 0), (b.threshold[1] ?? 0) - (mine[1] ?? 0)));
+}
+
 export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, scene, selectedId, onSelect, topo, grossSf, savedPlanId, accessBreak, focusHomeId, focusHomeToken, homeCompare, referenceStudy, onFail }) => {
   // Two ways to see the plan. Review, the default, is for reading it: the proposal stands out, the
   // parcel, the envelope and the access are marked. Rendering is for showing it, and Present uses it.
@@ -401,10 +409,20 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       const { subjects, obstacles, roads, trees, approaches, foreground, garagePavementAt } = r.model.ground;
       const chosen = selectedRef.current;
       const house = chosen && subjects.some(s => s.id === chosen) ? chosen : previewHouse.current;
-      const entranceWalks = house ? approaches.filter(a => a.building === house) : approaches;
-      const candidates = shot === 'approach' ? approachShots(entranceWalks, subjects, obstacles, trees, r.model.groundAt, foreground, picture)
-        : shot === 'garage' ? approachShots(entranceWalks, subjects, obstacles, trees, r.model.groundAt, foreground, picture, 'apron', garagePavementAt)
+      let entranceWalks = house ? approaches.filter(a => a.building === house) : approaches;
+      const placesFor = (walks: typeof approaches) => shot === 'approach' ? approachShots(walks, subjects, obstacles, trees, r.model.groundAt, foreground, picture)
+        : shot === 'garage' ? approachShots(walks, subjects, obstacles, trees, r.model.groundAt, foreground, picture, 'apron', garagePavementAt)
         : shot === 'street' ? streetShots(subjects, obstacles, roads, picture, trees, r.model.groundAt, foreground, house) : [];
+      let candidates = placesFor(entranceWalks);
+      // The Lanes on its master parcel (audit 99ebcc9): the house in view had its entry hidden from every point on its
+      // walk, and the view fell back to the aerial although twelve other homes had a clear entry. The view now shows
+      // another home's entry and says whose it is.
+      let widenedFrom: string | null = null;
+      if (!candidates.length && house && (shot === 'approach' || shot === 'garage')) {
+        const others = placePool(approaches, house);
+        const found = placesFor(others);
+        if (found.length) { candidates = found; entranceWalks = others; widenedFrom = house; }
+      }
       // The camera goes to the best place found on the plan at once; then each place is checked against
       // the picture it actually draws (audit eb378b1): how much of the building is in frame and in view,
       // and what hides the rest. That check runs after this frame, so the page answers the click first.
@@ -428,11 +446,14 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           const checked = checkPlaces(rr, candidates, canvas.current, close);
           if (checked.shot) {
             placeArrival(rr, shot, checked.shot, checked);
-            setShotNote(checked.shot.framedShare != null && checked.shot.framedShare < 0.98 && checked.seen
+            const widened = widenedFrom && checked.shot.subject !== widenedFrom
+              ? `${asked}: ${buildingLabel(widenedFrom)}'s ${shot === 'garage' ? 'garage' : 'entry'} is hidden from every point on its ${shot === 'garage' ? 'drive' : 'walk'} (neighbouring buildings, trees or ground); this is ${buildingLabel(checked.shot.subject)}'s.`
+              : null;
+            setShotNote(widened ?? (checked.shot.framedShare != null && checked.shot.framedShare < 0.98 && checked.seen
               ? `${asked}: ${buildingLabel(checked.shot.subject)} is longer than one eye-level picture from the street holds; this place shows about ${Math.round(checked.seen.framed * 100)}% of it${checked.quality === 'partial' ? `, ${Math.round(checked.seen.visible * 100)}% of that unobstructed` : ''}. The aerial shows it whole.`
               : checked.quality === 'partial' && checked.seen
               ? `${asked}: the best eye-level place found still has ${buildingLabel(checked.shot.subject)} partly hidden (${Math.round(checked.seen.visible * 100)}% visible).`
-              : null);
+              : null));
           } else {
             placeAerial(rr, 'iso');
             rr.controls.minDistance = 8;
