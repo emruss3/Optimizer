@@ -166,6 +166,12 @@ export function PlanFeedback(props: PlanFeedbackProps) {
                 Claude reads your note with {selection ? `${selection.label ?? selection.type} selected on ` : ''}this plan and a picture of the {view === '3d' ? '3D view' : 'plan view'},
                 then updates the plan. The engine redraws and checks everything it changes.{canApply && guidanceHere > 0 ? ` ${guidanceHere} earlier note${guidanceHere === 1 ? '' : 's'} already guide${guidanceHere === 1 ? 's' : ''} sites like this one.` : ''}
               </p>
+              {context?.author_steers === false && (
+                // only trusted accounts' notes steer the engine (owner, 2026-11-30): this one changes what this user sees
+                <p className="text-[11px] text-amber-800 mb-1.5" data-testid="plan-feedback-not-steering">
+                  Your note changes the plan you see here. It is saved, but it does not steer the engine's default plans: only the owner's notes do.
+                </p>
+              )}
               <textarea
                 data-testid="plan-feedback-note"
                 value={note}

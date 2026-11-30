@@ -22,6 +22,8 @@ export interface KeptAdjustment { id: string; note: string; changes: FeedbackCha
 /** Settings accepted from a note whose scope reaches this site: its district, its product, or every plan. */
 export interface Guidance { id: string; scope: string; lesson: string | null; changes: FeedbackChanges; from_parcel: number | null; created_at: string }
 export interface FeedbackContext {
+  /** Whether this account's stored notes steer the engine's default plans (owner, 2026-11-30: only trusted accounts' do). */
+  author_steers?: boolean;
   kept: KeptAdjustment[];
   guidance: Guidance[];
   parcel_notes: Array<{ note: string; lesson: string | null; category: string | null; status: string; created_at: string }>;
