@@ -360,6 +360,34 @@ const signed = (pts: THREE.Vector2[]): number => {
   return a;
 };
 
+/** A thin vertical retaining-wall face along `path`, from `bottom` to `top` (metres, absolute z). */
+function retainingWallFace(path: Array<[number, number]>, bottom: number, top: number, thickness = 0.18): THREE.BufferGeometry | null {
+  if (path.length < 2 || !(top > bottom)) return null;
+  const positions: number[] = [];
+  const pushQuad = (ax: number, ay: number, bx: number, by: number, nx: number, ny: number) => {
+    const t = thickness / 2;
+    const x0 = ax + nx * t, y0 = ay + ny * t, x1 = bx + nx * t, y1 = by + ny * t;
+    const x2 = bx - nx * t, y2 = by - ny * t, x3 = ax - nx * t, y3 = ay - ny * t;
+    // outer face
+    positions.push(x0, y0, bottom, x1, y1, bottom, x1, y1, top, x0, y0, bottom, x1, y1, top, x0, y0, top);
+    // inner face
+    positions.push(x2, y2, bottom, x3, y3, bottom, x3, y3, top, x2, y2, bottom, x3, y3, top, x2, y2, top);
+    // top cap
+    positions.push(x0, y0, top, x1, y1, top, x2, y2, top, x0, y0, top, x2, y2, top, x3, y3, top);
+  };
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!, b = path[i]!;
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    if (!(len > 1e-6)) continue;
+    pushQuad(a[0], a[1], b[0], b[1], -dy / len, dx / len);
+  }
+  if (!positions.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
 /** A footprint (rings of [x, y, z], courts kept) raised by `h` from its own z. */
 function prism(rings: number[][][], h: number): THREE.BufferGeometry | null {
   const ring = (r: number[][]) => {
@@ -913,6 +941,14 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       owner = `plinth:${sl.id}`;
       seat.set(owner, pad - 0.6);
       put('concrete|solid', prism([ring.map(q => [q[0] ?? 0, q[1] ?? 0, 0])], 0.6), [150, 148, 142, 255]);
+    }
+    // Retaining walls where gradeSite could not tie paved work to a pad at 3:1:
+    // a concrete face from the lower finished grade to the higher, not a lawn ramp.
+    for (let wi = 0; wi < (grade.walls?.length ?? 0); wi++) {
+      const wall = grade.walls![wi]!;
+      if (wall.path.length < 2 || wall.topM - wall.bottomM < 0.2) continue;
+      owner = `retaining:${wi}`;
+      put('concrete|solid', retainingWallFace(wall.path, wall.bottomM, wall.topM), [148, 146, 140, 255], true);
     }
   }
   const garden = real && !opts.review && data.authoredHomes?.length ? frontGarden(
