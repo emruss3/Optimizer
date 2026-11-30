@@ -125,3 +125,33 @@ The numbered neighbours on W Heiman St are excluded.
 - Designs for types A, C, D, G and H.
 - Surveyed curb lines.
 - Terrain and neighbours for this block.
+
+## Types A, C, D, G and H from the architecture folder (owner, 11-30: "Check our architecture folder for this")
+
+**Source:** `The Lanes/Architecture/RENDERINGS/20250617_WEST HEIMAN - Presentation Plans and Elevations.pdf` (The Bradley Projects, 06/17/2025), sheets 001a–002h. For every type, A through H, it holds the floor plans and elevations, with each type's materials schedule.
+
+**What changed.** Types A, C, D, G and H are now architect designs instead of stand-ins (`WEST_HEIMAN_TYPE_DESIGNS` in `housing/westHeimanDesigns.ts`). Each carries from its own sheets:
+- **Room programme:** entry and garage; the living floor (with a flex room, porch, powder room or balcony as drawn); the top-floor bedrooms and baths. Types G and H have four bedrooms.
+- **Street face:**
+
+| Type | Base | Siding | Front door | Other |
+| --- | --- | --- | --- | --- |
+| A | Horizon stone (Sedona) | Boothbay Blue | Foothills | |
+| C | Hermitage stone | Rich Espresso | Adaptive Shade | Evergreen Fog panel-and-batten front |
+| D | White Nolin River brick | Cobblestone | Garden Oasis | Standing-seam roof |
+| G | (none listed) | Aged Pewter | Anchors Aweigh | Dark Night V-groove front |
+| H | Pin Oak brick | Timber Bark | Artichoke | DaVinci shake mansard |
+
+All types have black front window frames.
+
+**What is still schematic.** Every type stands on the same recorded envelope and shell as B2, E2 and F2: 19'-9" wide, three levels, a 16 ft rear garage. Room positions follow the nearest catalogue plan (A after E2; C and H after B2; D and G after F2). Each design says so, and the Lanes card labels these 12 homes "program and street face from the presentation set; room positions schematic". Digitising each type's own plan geometry would remove that label.
+
+**The block now:** 20 of 20 homes are architect designs, with no stand-ins, and no two types share a design. The street view shows each type's own facade:
+
+![The Lanes on its master parcel, types side by side](evidence/lanes-types-street.jpg)
+
+**The SP.** No ordinance file is in the Lanes folders. The only SharePoint document that mentions BL2023-1712 is "University Village – Master Plan Resubmittal Set" (03/21/2024, in Downloads). Its PDF cannot be read through the connector (text extraction fails). Loading the SP's standards into the engine therefore needs either:
+- the ordinance text, from Metro Legistar, which this session's network blocks; or
+- that set opened and its standards table transcribed.
+
+The requirement stays open.

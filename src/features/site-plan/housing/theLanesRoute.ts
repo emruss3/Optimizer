@@ -21,7 +21,7 @@ export const LANES_IDS = {
 /**
  * Phase 1 unit parcels with stable lot IDs (unit index 037–056), not array order.
  * Source: qa/sites/the-lanes/phase1-envelopes.json (queried 2026-11-30).
- * Catalogue types B/E/F bind to West Heiman studies; A/C/D/G/H are stand-ins.
+ * Catalogue types B/E/F bind to West Heiman studies; A/C/D/G/H use 06/17/2025 presentation schematics.
  */
 export interface LanesPhase1Unit {
   /** Recorded unit index (037–056) — the stable lot key on the reference block. */
@@ -119,18 +119,21 @@ export async function lanesReferenceBlock(): Promise<LanesReference> {
 
 export function lanesEvidence(homes: LanesBlock['homes']): LanesReference['evidence'] {
   const standIns = homes.filter(h => h.standIn);
-  const types = [...new Set(standIns.map(h => h.type))].sort();
+  const schematic = homes.filter(h => !h.standIn && h.schematicPlan);
+  const full = homes.filter(h => !h.standIn && !h.schematicPlan);
+  const typesOf = (hs: typeof homes) => [...new Set(hs.map(h => h.type))].sort().join(', ');
   return [
     { layer: 'Unit envelopes (house pads)', basis: 'recorded', detail: `${homes.length} Phase 1 units (037–056) on their recorded unit parcels` },
     { layer: 'Common element and alley', basis: 'recorded', detail: `parcel ${LANES_IDS.commonParcel}; alley between the rows as recorded` },
-    { layer: 'Home designs B, E, F', basis: 'catalogue', detail: `${homes.length - standIns.length} homes from the architect's West Heiman unit sheets` },
-    { layer: `Home designs ${types.join(', ')}`, basis: 'stand-in', detail: `${standIns.length} homes: these types are not in the catalogue, so each carries a stand-in design and says so` },
+    ...(full.length ? [{ layer: `Home designs ${typesOf(full)}`, basis: 'catalogue' as const, detail: `${full.length} homes from the architect's West Heiman unit plans (Revision 14)` }] : []),
+    ...(schematic.length ? [{ layer: `Home designs ${typesOf(schematic)}`, basis: 'catalogue' as const, detail: `${schematic.length} homes: program and street face from the architect's 06/17/2025 presentation plans and elevations; room positions schematic` }] : []),
+    ...(standIns.length ? [{ layer: `Home designs ${typesOf(standIns)}`, basis: 'stand-in' as const, detail: `${standIns.length} homes: these types are not in the catalogue, so each carries a stand-in design and says so` }] : []),
     { layer: 'Street sections (yard, walk, strip, pavement)', basis: 'inferred', detail: 'bounded by the parcel layer; curb lines are not surveyed' },
     { layer: `SP ${LANES_GOVERNING.sp} (${LANES_GOVERNING.ordinance})`, basis: 'not loaded', detail: 'the governing standards are not in the engine: the block is not checked against them' },
   ];
 }
 
 export function lanesBasis(homes: LanesBlock['homes']): string {
-  const stand = homes.filter(h => h.standIn).length;
-  return `The Lanes Phase 1 reference block: ${homes.length} recorded unit envelopes, homes placed through the product (${homes.length - stand} catalogue designs, ${stand} stand-ins); street sections inferred; not checked against SP ${LANES_GOVERNING.sp} (${LANES_GOVERNING.ordinance}), which is not loaded`;
+  const stand = homes.filter(h => h.standIn).length, schematic = homes.filter(h => !h.standIn && h.schematicPlan).length;
+  return `The Lanes Phase 1 reference block: ${homes.length} recorded unit envelopes, homes placed through the product (${homes.length - stand} architect designs${schematic ? `, ${schematic} with schematic room positions` : ''}${stand ? `, ${stand} stand-ins` : ''}); street sections inferred; not checked against SP ${LANES_GOVERNING.sp} (${LANES_GOVERNING.ordinance}), which is not loaded`;
 }
