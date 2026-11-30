@@ -468,6 +468,44 @@ function turfSheet(ring: number[][], z: number): THREE.BufferGeometry | null {
   return sheet;
 }
 
+/** The lawn's level on a lot, metres above the ground it drapes on (the lot turf sheets). */
+const LOT_LAWN_Z = 0.19;
+
+/**
+ * A planting bed as it is laid: an irregular outline about `w` across that meets the lawn (5 mm above it), rising to a
+ * mound of mulch 6 cm higher at the plant. UVs are metres, so the photographed mulch tiles at its real size.
+ */
+export function mulchMound(x: number, y: number, w: number, seed: number): THREE.BufferGeometry {
+  const n = 24;
+  const wobble = (i: number) => {
+    const a = Math.sin(seed * 0.013 + i * 1.7) * 0.5 + Math.sin(seed * 0.007 + i * 0.9) * 0.5;
+    return 1 + a * 0.16;
+  };
+  const edge = Array.from({ length: n }, (_, i) => {
+    const t = (i / n) * Math.PI * 2, r = w * wobble(i);
+    return [x + Math.cos(t) * r, y + Math.sin(t) * r * 0.86] as [number, number];
+  });
+  const rings: Array<{ k: number; z: number }> = [{ k: 1, z: LOT_LAWN_Z + 0.005 }, { k: 0.82, z: LOT_LAWN_Z + 0.03 }, { k: 0.45, z: LOT_LAWN_Z + 0.055 }];
+  const at = (i: number, k: number): [number, number] => [x + (edge[i]![0] - x) * k, y + (edge[i]![1] - y) * k];
+  const pos: number[] = [], uv: number[] = [];
+  const v = (p: [number, number], z: number) => { pos.push(p[0], p[1], z); uv.push(p[0], p[1]); };
+  for (let r = 0; r + 1 < rings.length; r++) {
+    const a = rings[r]!, b = rings[r + 1]!;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      v(at(i, a.k), a.z); v(at(j, a.k), a.z); v(at(j, b.k), b.z);
+      v(at(i, a.k), a.z); v(at(j, b.k), b.z); v(at(i, b.k), b.z);
+    }
+  }
+  const top = rings[rings.length - 1]!, peak = LOT_LAWN_Z + 0.065;
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; v(at(i, top.k), top.z); v(at(j, top.k), top.z); v([x, y], peak); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
 /** A line drawn `width` wide on the ground at height `z`, joints rounded. */
 function ribbon(path: number[][], width: number, z: number): THREE.BufferGeometry | null {
   const pos: number[] = [], uv: number[] = [];
@@ -883,14 +921,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     [...data.walks, ...data.roads.map(r => ({ path: r.path, widthM: 7.3 })),
       ...data.slabs.flatMap(s => s.approach ? [{ path: [s.approach.start, s.approach.end], widthM: s.approach.width }] : [])],
   ) : [];
+  // Audit 99ebcc9 (The Lanes 4K doorstep: "a planting-bed edge that looks like a flat card"): the bed was a flat
+  // decagon of plain brown floating above the lawn. It is now a low mound of photographed mulch (render kit `mulch`)
+  // with an irregular edge that meets the lawn, rising a few centimetres to the shrub.
   for (const [x, y, radius] of garden) {
     owner = plantId(x, y, 'entry-bed');
-    const w = radius * 2;
-    const ring = Array.from({ length: 10 }, (_, i) => {
-      const t = i * Math.PI / 5;
-      return [x + Math.cos(t) * w, y + Math.sin(t) * w];
-    });
-    put('plain|flat', turfSheet(ring, 0.22), [87, 67, 49, 255]);
+    put('mulch|flat', mulchMound(x, y, radius * 2, hashId(owner)), [236, 228, 218, 255]);
   }
   const plantedShrubs = [...data.shrubs, ...garden];
   const foreground: ForegroundObstacle[] = opts.review ? [] : plantedShrubs.map(([x, y, r]) => [x, y, r * 1.7]);
