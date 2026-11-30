@@ -19,12 +19,15 @@ try { store = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8')); } catch { store =
 console.log(`mock store: ${STORE_PATH} (${Object.keys(store).length} keys)`);
 
 const seqAt = new Map();
+const ALIAS = { fn_generate_mf_site_plan_v2_app: 'fn_generate_mf_site_plan_v2' };
 
 const keyFor = (path, body) => {
   // RPC calls key on fn name + the discriminating args; table reads key on path.
   const m = path.match(/\/rest\/v1\/rpc\/(\w+)/);
   if (!m) return `GET ${path.split('?')[0]}`;
-  const fn = m[1];
+  // fn_generate_mf_site_plan_v2_app (release feedback-steer-mf-1) answers exactly as fn_generate_mf_site_plan_v2 while no
+  // notes are stored, which is what the recorded answers are: it reads them.
+  const fn = ALIAS[m[1]] ?? m[1];
   let args = {};
   try { args = JSON.parse(body || '{}'); } catch { /* noop */ }
   const fid = args.p_ogc_fid ?? args.ogc_fid ?? '';

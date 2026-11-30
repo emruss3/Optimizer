@@ -266,7 +266,7 @@ describe('generateMfSitePlanV2 (context-driven generation)', () => {
   it('sends the context id on the wire — the contract, not a vibe', async () => {
     rpcMock.mockResolvedValue({ data: { parcel_ogc_fid: 1, context_id: 'ctx-1' }, error: null });
     await generateMfSitePlanV2(669046, 'ctx-1', { seed: 3, persist: false });
-    expect(rpcMock).toHaveBeenCalledWith('fn_generate_mf_site_plan_v2', expect.objectContaining({
+    expect(rpcMock).toHaveBeenCalledWith('fn_generate_mf_site_plan_v2_app', expect.objectContaining({
       p_ogc_fid: 669046,
       p_context_id: 'ctx-1',
       p_seed: 3,

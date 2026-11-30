@@ -110,7 +110,7 @@ import ExportMenu from './ui/ExportMenu';
 import PlanFeedback from './ui/PlanFeedback';
 import { RENDER_ACTION_EVENT, RENDER_SERVICE_CONFIGURED } from './render3d/renderActions';
 import { canvasToJpeg } from './render3d/photoreal';
-import { engineFeedbackLine, fetchFeedbackContext, feedbackSession, guidedVerdict, mergeChanges, planForFeedback, productOf, describeChanges, startingChanges, type FeedbackChanges } from './api/planFeedback';
+import { engineFeedbackLine, mergeChanges, planForFeedback, productOf, type FeedbackChanges } from './api/planFeedback';
 import AuthChip from '../../components/AuthChip';
 import { SIGN_IN_REQUIRED_MSG } from '../../lib/sitePlanStorage';
 import PlanActions, { type PlanChange, type PlanSummary } from './ui/PlanActions';
@@ -870,6 +870,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     // 1710 Meharry Blvd, 2026-11-27: the redraw came back with the engine's own plan and the sheet said "the design
     // model found a better layout". A redraw that does not carry the saved pick changes nothing and says nothing.
     if (opts.expectAiPick && !resp?.ai_pick) return false;
+    // what the engine applied from plan feedback to this parcel's apartment plan (release feedback-steer-mf-1); a plan
+    // shaped by hand (pins, another option) or by the sheet's own changes carries none, and the line says nothing
+    if (!opts.preview && !opts.feedback && effectiveProduct !== 'townhomes') {
+      setSfEngineFeedback({ fid: contextOgcFid, line: engineFeedbackLine(resp?.feedback) });
+    }
     // Townhomes have no legacy fallback: silently rendering apartments in
     // their place would misrepresent the selected product.
     if (!resp && effectiveProduct === 'townhomes') {
@@ -1122,7 +1127,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     // wins, the default is drawn again: the server then returns the saved pick, as an undoable step.
     const freshDefault = !opts.preview && !opts.fromHistory && opts.contextId === undefined && !degraded
       && effectiveProduct !== 'townhomes' && opts.seed === 1 && !(opts.pins?.length) && !opts.parentId
-      && opts.persist !== false && !resp.ai_pick && !!effectiveContextId;
+      && opts.persist !== false && !resp.ai_pick && !!effectiveContextId
+      // the plan is built from notes: the design model's pick would not carry them, so it is not run
+      && !(resp.feedback && (resp.feedback.own === 'applied' || resp.feedback.guidance === 'won'));
     if (freshDefault) {
       void engineLong<{ ai_pick?: MfAiPick }>('fn_mf_ai_design', { p_ogc_fid: contextOgcFid, p_context_id: effectiveContextId }).then(r => {
         if (stale()) return;
@@ -2457,6 +2464,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       return false;
     }
     const { elements: drawn, summary } = thV3ToElements(r.data);
+    setSfEngineFeedback({ fid: contextOgcFid, line: engineFeedbackLine(r.data.feedback) });
     if (summary.status !== 'done' || summary.homes === 0 || drawn.length === 0) {
       setThV3Error(summary.status === 'searching' ? 'its search has not finished yet — try again' : summary.reason ?? 'it placed no homes');
       return false;
@@ -3849,86 +3857,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   }, [handleSfV1Override, renderThV3Plan, runServerMfPlan]);
   const applyFeedbackChanges = useCallback((changes: FeedbackChanges) => applySettings(feedbackEngineRef.current ?? 'sf', changes), [applySettings]);
   const revertFeedbackChanges = useCallback((before: unknown) => restoreSettings(before as FeedbackBefore | null), [restoreSettings]);
-  // The generative loop (owner, 11-27: "use that guidance on future sites"): a site's first plan (by-right subdivision
-  // or townhomes) is redrawn from the settings accepted on earlier sites whose note reaches it (its district, its
-  // product, every site) and from its own kept settings. The guided plan stays only when it keeps every home and fails
-  // no more checks (maximize units, by right); otherwise the site goes back to its default plan and says why.
-  const guideSummary = feedbackEngine === 'sf' ? sfV1Summary : feedbackEngine === 'th' ? thV3Summary : feedbackEngine === 'mf' ? (planLineage ?? null) : null;
-  const guideKey = `${parcelIdStr}|${feedbackEngine ?? ''}`;
-  const guidedForRef = useRef<string | null>(null);
-  const guidedCheckRef = useRef<{ key: string; engine: 'sf' | 'th'; base: { lots: number; fails: string[] }; baseSummary: unknown; before: FeedbackBefore; asked: unknown; count: number; lines: string[]; lessons: string[] } | null>(null);
-  const [guided, setGuided] = useState<{ key: string; state: 'on' | 'skipped'; why: string; count: number; lines: string[]; lessons: string[]; before: FeedbackBefore } | null>(null);
-  useEffect(() => {
-    const engine = feedbackEngine;
-    if (!engine || contextOgcFid == null || !guideSummary || guidedForRef.current === guideKey) return;
-    guidedForRef.current = guideKey;
-    // a plan the user asked for (an override, a pattern, settings) is theirs: guidance starts only the default plan
-    if (engine === 'sf' && (isOverride(sfV1OverrideRef.current) || sfV1OverrideRef.current.pattern)) return;
-    if (engine === 'th' && Object.keys(thParamsRef.current).length) return;
-    if (engine === 'mf') {
-      // apartments: the engine builds the guided design and checks it against the design it starts from, before the sheet
-      // changes; only a design that keeps every home and fails no more checks is drawn
-      const contextId = plannerCtx?.context_id;
-      if (!contextId || mfFeedbackRef.current) return;
-      const at = guideKey;
-      void (async () => {
-        if (!(await feedbackSession())) return;
-        const ctx = await fetchFeedbackContext(contextOgcFid, feedbackZoning, 'multifamily');
-        const start = startingChanges(ctx);
-        if (!start.changes || (!start.changes.pattern && !Object.keys(start.changes.params).length) || guidedForRef.current !== at) return;
-        const r = await realizeMfFeedback(contextOgcFid, contextId, start.changes);
-        if (guidedForRef.current !== at) return;
-        const verdict = guidedVerdict(
-          { lots: r.baseChecks?.units ?? Number(metrics?.totalUnits ?? 0), fails: r.baseChecks?.fails ?? [] },
-          { lots: r.checks?.units ?? 0, fails: r.checks?.fails ?? [], status: r.plan ? 'done' : 'error' },
-        );
-        const before: FeedbackBefore = verdict.keep ? applySettings('mf', start.changes) : { engine: 'mf', changes: null };
-        setGuided({ key: at, state: verdict.keep ? 'on' : 'skipped', why: verdict.why, count: start.ids.length, lessons: start.lessons, before,
-          lines: describeChanges(start.changes, { product: 'multifamily', patterns: [], settings: [] }) });
-      })();
-      return;
-    }
-    // single-family: the engine applies the notes itself (fn_sf_v1_candidates_app, release feedback-steer-sf-1) and reports
-    // what it applied with the competition; the app shows that report and does not replay the notes a second time
-    if (engine === 'sf') return;
-    const at = guideKey, baseSummary = guideSummary;
-    const base = thV3Summary ? { lots: thV3Summary.homes, fails: thV3Summary.requiredFails } : null;
-    if (!base) return;
-    const product = 'townhome';
-    void (async () => {
-      if (!(await feedbackSession())) return;
-      const ctx = await fetchFeedbackContext(contextOgcFid, feedbackZoning, product);
-      const start = startingChanges(ctx);
-      // the townhome engine chooses its own layout: only its settings carry over, not a street pattern
-      const changes = start.changes ? { pattern: null, params: start.changes.params } : null;
-      if (!changes || (!changes.pattern && !Object.keys(changes.params).length) || guidedForRef.current !== at) return;
-      const before = applySettings(engine, changes);
-      guidedCheckRef.current = {
-        key: at, engine, base, baseSummary, before, asked: thParamsRef.current,
-        count: start.ids.length, lessons: start.lessons, lines: describeChanges(changes, { product, patterns: [], settings: [] }),
-      };
-    })();
-  }, [feedbackEngine, contextOgcFid, guideSummary, guideKey, sfV1Summary, thV3Summary, feedbackZoning, applySettings, plannerCtx, metrics]);
-  useEffect(() => {
-    const c = guidedCheckRef.current;
-    if (!c) return;
-    const now = c.engine === 'sf' ? sfV1Summary : thV3Summary;
-    if (!now || now === c.baseSummary) return;
-    // only the answer to the guided request counts: another parcel, or another request since, drops the check
-    const current = c.engine === 'sf' ? sfV1OverrideRef.current : thParamsRef.current;
-    if (c.key !== guideKey || current !== c.asked) { guidedCheckRef.current = null; return; }
-    guidedCheckRef.current = null;
-    const guidedPlan = c.engine === 'sf' && sfV1Summary ? { lots: sfV1Summary.lots, fails: sfV1Summary.fails, status: sfV1Summary.status }
-      : thV3Summary ? { lots: thV3Summary.homes, fails: thV3Summary.requiredFails, status: thV3Summary.status } : null;
-    const verdict = guidedVerdict(c.base, guidedPlan);
-    setGuided({ key: c.key, state: verdict.keep ? 'on' : 'skipped', why: verdict.why, count: c.count, lines: c.lines, lessons: c.lessons, before: c.before });
-    if (!verdict.keep) restoreSettings(c.before);
-  }, [sfV1Summary, thV3Summary, guideKey, restoreSettings]);
-  const dropGuidance = useCallback(() => {
-    const g = guided;
-    setGuided(null);
-    if (g?.state === 'on') restoreSettings(g.before);
-  }, [guided, restoreSettings]);
+  // The generative loop (owner, 11-27: "use that guidance on future sites"; 11-30: "reach the engine and drive change for
+  // other parcels"): every engine applies the parcel's own notes and the lessons that reach it itself (releases
+  // feedback-steer-sf-1, -th-1 and -mf-1) and reports what it applied; the 'feedback-engine' line shows that report.
   const sceneKey = scene?.identity.key ?? null;
   const handleSceneSelection = useCallback((ids: string[]) => {
     if (!sceneKey) return;
@@ -4764,16 +4695,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
             data-testid="feedback-engine" data-state={sfEngineFeedback.line.state}
           >
             {sfEngineFeedback.line.text}
-          </span>
-        )}
-        {guided?.key === guideKey && (
-          <span
-            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] ${guided.state === 'on' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}
-            data-testid="feedback-guidance" data-state={guided.state}
-            title={[`From ${guided.count} earlier note${guided.count === 1 ? '' : 's'}: ${guided.lines.join('; ')}`, ...guided.lessons.map(l => `• ${l}`)].join('\n')}
-          >
-            {guided.state === 'on' ? `Guided by ${guided.count} earlier note${guided.count === 1 ? '' : 's'} · ${guided.why}` : `Earlier guidance not used here: ${guided.why}`}
-            <button type="button" className="underline" onClick={dropGuidance}>{guided.state === 'on' ? 'Use the default plan' : 'OK'}</button>
           </span>
         )}
         <PlanFeedback

@@ -101,6 +101,12 @@ export interface MfPlanResponse {
   /** The design-model pick (fn_mf_ai_design): which plan won between the engine's own plan and the model's
    *  plans, by the rule in training.ai_config 'mf_ai_default'. Absent when no pick has run for this parcel yet. */
   ai_pick?: MfAiPick;
+  /** What the engine applied from plan feedback (fn_mf_feedback_steer_plan, release feedback-steer-mf-1). Absent: no note reaches this parcel. */
+  feedback?: {
+    own_ids?: string[]; own_params?: Record<string, unknown>; own_pattern?: string; own?: 'applied' | 'failed';
+    guidance_ids?: string[]; lessons?: string[]; guidance?: 'won' | 'lost';
+    units?: { notes?: number; lessons?: number }; fails?: { notes?: number; lessons?: number };
+  } | null;
   design_source?: string;
   parcel_ogc_fid?: number;
   typology?: string;
@@ -1093,7 +1099,9 @@ export async function generateMfSitePlanV2(
 ): Promise<MfPlanResponse | null> {
   try {
     if (!supabase) return null;
-    const { data, error } = await supabase.rpc('fn_generate_mf_site_plan_v2', {
+    // the app's call (release feedback-steer-mf-1): the engine's plan, with the parcel's stored notes and the lessons
+    // that reach it applied to its default plan; fn_generate_mf_site_plan_v2 itself stays the engine without notes
+    const { data, error } = await supabase.rpc('fn_generate_mf_site_plan_v2_app', {
       p_ogc_fid: ogcFid,
       p_typology: opts.typology ?? 'multifamily',
       p_seed: opts.seed ?? 1,

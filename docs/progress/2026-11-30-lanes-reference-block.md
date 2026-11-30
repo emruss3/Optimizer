@@ -56,13 +56,17 @@ Each element records the evidence it rests on:
 Read at 100%:
 - The glazing reflects the trees.
 - Brick, walk, curb and turf hold at scale.
-- Defect: a black strip at the door threshold. It needs a stoop material in the export.
+- Defect, fixed: a black strip at the door threshold.
+  - Cause: a ray cast from the render camera in Blender found two coincident concrete surfaces at the door, the plan's own walk and the approach slab laid on it, which shadow each other black in Cycles.
+  - Fix: the scene now cuts the plan's walk out from under an approach, as it already did for the lawn and driveways.
+
+![Threshold before and after, 100% crops](evidence/lanes-threshold-before-after.jpg)
 
 ## Still to do on this block
 
 - **Load terrain and neighbouring buildings for the block.**
   - Their responses are large (23 KB and 58 KB), so they were left out of this pass.
   - They go into a committed fixture once the block joins the fixture gate.
-- **Same-scene comparison:** the first pair is above. Still to do: matched camera and exposure crops of the live view beside each 4K crop, and the threshold defect.
+- **Same-scene comparison:** the first pair is above. Still to do: matched camera and exposure crops of the live view beside each 4K crop.
 - **Transfer:** run the same kit unchanged on Meharry and on one untuned site.
 - **Design types A, C, D, G and H:** they need the architect's sheets before they stop being stand-ins.
