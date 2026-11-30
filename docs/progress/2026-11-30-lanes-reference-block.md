@@ -70,3 +70,22 @@ Read at 100%:
 - **Same-scene comparison:** the first pair is above. Still to do: matched camera and exposure crops of the live view beside each 4K crop.
 - **Transfer:** run the same kit unchanged on Meharry and on one untuned site.
 - **Design types A, C, D, G and H:** they need the architect's sheets before they stop being stand-ins.
+
+## The planting bed at the door (audit 99ebcc9: "a planting-bed edge that looks like a flat card")
+
+The entry bed was a flat decagon of plain brown, floating 3 cm above the lot lawn. Its outline was regular, its colour uniform, and its edge read as a card.
+
+- **The bed is now laid as a bed** (`mulchMound` in `render3d/siteScene.ts`):
+  - an irregular 24-point outline;
+  - its edge 5 mm above the lawn, rising 6 cm to the shrub;
+  - UVs in metres.
+- **New shared surface `mulch`:**
+  - Poly Haven *Dry Decay Leaves*, CC0, 2 m tile, hashes locked in `siteAssets.json`;
+  - catalogue now `site-daylight-v5`;
+  - a drawn shredded-bark fallback in the live view.
+- **The Cycles worker** (`render_job.py` kit path) takes a surface its render kit lacks from the shared catalogue, with the hash checked, instead of plain colour. That covers the mulch and also the wood, which the worker had no recipe for; the front door now shows the same photographed wood the live view uses.
+  - The report lists `shared_catalogue_slots`.
+
+Same camera, same 100% region (1500,1250 to 2400,1670), 96 samples:
+
+![Before and after: the bed and the door](evidence/lanes-mulch-bed-before-after.jpg)

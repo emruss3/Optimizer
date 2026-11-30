@@ -62,6 +62,9 @@ export interface StreetProfile {
   minK: number | null;
   /** runs flatter than the drainage minimum, metres of street */
   flatM: number;
+  /** where this street takes another street's elevation: its station index, the other street, and the difference
+   *  between the two designs there (metres; 0 when the junction holds) */
+  junctions: Array<{ at: number; with: string; dz: number }>;
 }
 
 const dist = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -103,28 +106,33 @@ export function designProfile(ground: number[], ds: number, pins: Map<number, nu
   const g = std.maxGrade * ds;
   // the largest change of grade between stations a vertical curve allows: L(ft) = K * A(%), so A per foot is 1/K
   const crest = (ds / 0.3048) / std.kCrestFt / 100, sag = (ds / 0.3048) / std.kSagFt / 100;
-  // The design: the trend, then projected onto every limit at once (alternating projections onto convex sets): each pin,
-  // each pair of stations within the grade limit, each triple within the vertical curve limit (crest or sag). The pull
-  // toward the trend is eased off so the last passes only enforce the limits.
-  const z = trend.slice();
-  const project = () => {
-    for (let i = 0; i < n - 1; i++) {
-      const d = z[i + 1]! - z[i]!;
-      if (d > g) { const e = (d - g) / 2; z[i] = z[i]! + e; z[i + 1] = z[i + 1]! - e; }
-      else if (d < -g) { const e = (-g - d) / 2; z[i] = z[i]! - e; z[i + 1] = z[i + 1]! + e; }
+  // Audit 99ebcc9 (4701 Bowfield Dr: the longest street's sag curve at K 21 against 37): alternating projections did not
+  // converge, and the grade clamp after them put kinks back. The design is now the closest profile to the trend that
+  // holds every limit at once: the pins, each grade within the limit, each change of grade within the crest and sag K.
+  let z = solveProfile(trend, pins, g, -crest * ds, sag * ds);
+  // Drainage: a curbed street keeps 1% beyond a vertical curve's level point (2·K·1%, about 74 ft at K 37). Where the
+  // ground leaves a longer level run, the run is aimed at a 1.2% fall toward its lower end and the profile solved
+  // again within every limit (audit 99ebcc9, Bowfield: runs of 121 to 195 ft were reported, not cured).
+  const minGrade = (std as { minGrade?: number }).minGrade ?? STREET_STANDARDS.minGrade;
+  const levelRun = Math.ceil((2 * std.kSagFt * minGrade * 100 * 0.3048) / ds) + 1;
+  const target = trend.slice();
+  for (let round = 0; round < 3; round++) {
+    let changed = false;
+    for (let i = 0; i < n - 1;) {
+      if (Math.abs(z[i + 1]! - z[i]!) / ds >= minGrade) { i++; continue; }
+      let j = i;
+      while (j < n - 1 && Math.abs(z[j + 1]! - z[j]!) / ds < minGrade) j++;
+      if (j - i > levelRun) {
+        // fall toward the lower end of the run (or along the street's overall fall where it is level)
+        const dir = Math.sign((z[j]! - z[i]!) || (trend[n - 1]! - trend[0]!) || 1);
+        const mid = (i + j) / 2, zm = (z[i]! + z[j]!) / 2, fall = 1.2 * minGrade * ds;
+        for (let k = i; k <= j; k++) target[k] = zm + dir * fall * (k - mid);
+        changed = true;
+      }
+      i = j + 1;
     }
-    for (let i = 1; i < n - 1; i++) {
-      const a = (z[i + 1]! - z[i]!) - (z[i]! - z[i - 1]!);
-      const lim = a < 0 ? -crest * ds : sag * ds;
-      const over = a < 0 ? Math.min(0, a - lim) : Math.max(0, a - lim);
-      if (over !== 0) { const e = over / 6; z[i - 1] = z[i - 1]! - e; z[i] = z[i]! + 2 * e; z[i + 1] = z[i + 1]! - e; }
-    }
-    for (const [i, v] of pins) z[i] = v;
-  };
-  for (let pass = 0; pass < 3000; pass++) {
-    const pull = pass < 2000 ? 0.05 * (1 - pass / 2000) : 0;
-    if (pull > 0) for (let i = 0; i < n; i++) z[i] = z[i]! + pull * (trend[i]! - z[i]!);
-    project();
+    if (!changed) break;
+    z = solveProfile(target, pins, g, -crest * ds, sag * ds);
   }
   // the grade limit, exactly: outward from the pins, no station further than the limit from its neighbour
   const order = [...pins.keys()].sort((a, b) => a - b);
@@ -134,16 +142,73 @@ export function designProfile(ground: number[], ds: number, pins: Map<number, nu
   return z;
 }
 
+/**
+ * The closest profile to `target` (least squares) with each pin held, every step within ±g and every second difference
+ * within [lo2, hi2]: a small quadratic programme, solved by ADMM over a five-band system (the constraints scaled to one,
+ * the pins held by a heavy weight). A few thousand cheap iterations; the residual is far below a millimetre.
+ */
+export function solveProfile(target: number[], pins: Map<number, number>, g: number, lo2: number, hi2: number, iters = 2500, rho = 4): number[] {
+  const n = target.length;
+  if (n < 3) return target.map((v, i) => pins.get(i) ?? v);
+  const s1 = 1 / g, s2 = 1 / Math.max(Math.abs(lo2), Math.abs(hi2), 1e-9);
+  const W = 1e7;
+  // A = I + rho (s1² DᵀD + s2² D2ᵀD2) + W on the pins: diagonal and two upper bands
+  const d0 = new Float64Array(n).fill(1), d1 = new Float64Array(n), d2 = new Float64Array(n);
+  const k1 = rho * s1 * s1, k2 = rho * s2 * s2;
+  for (let i = 0; i + 1 < n; i++) { d0[i]! += k1; d0[i + 1]! += k1; d1[i]! -= k1; }
+  for (let i = 1; i + 1 < n; i++) {
+    const c = [1, -2, 1], idx = [i - 1, i, i + 1];
+    for (let a = 0; a < 3; a++) for (let b = a; b < 3; b++) {
+      const v = k2 * c[a]! * c[b]!, r = idx[a]!, off = idx[b]! - r;
+      if (off === 0) d0[r]! += v; else if (off === 1) d1[r]! += v; else d2[r]! += v;
+    }
+  }
+  for (const i of pins.keys()) if (i >= 0 && i < n) d0[i]! += W;
+  // LDLᵀ of the five-band matrix
+  const D = new Float64Array(n), L1 = new Float64Array(n), L2 = new Float64Array(n);
+  // L1[k] = L(k+1, k), L2[k] = L(k+2, k)
+  for (let i = 0; i < n; i++) {
+    const l2 = i >= 2 ? d2[i - 2]! / D[i - 2]! : 0;
+    const l1 = i >= 1 ? (d1[i - 1]! - (i >= 2 ? l2 * L1[i - 2]! * D[i - 2]! : 0)) / D[i - 1]! : 0;
+    D[i] = d0[i]! - (i >= 1 ? l1 * l1 * D[i - 1]! : 0) - (i >= 2 ? l2 * l2 * D[i - 2]! : 0);
+    if (i >= 1) L1[i - 1] = l1;
+    if (i >= 2) L2[i - 2] = l2;
+  }
+  const solve = (b: Float64Array): Float64Array => {
+    const y = new Float64Array(n);
+    for (let i = 0; i < n; i++) y[i] = b[i]! - (i >= 1 ? L1[i - 1]! * y[i - 1]! : 0) - (i >= 2 ? L2[i - 2]! * y[i - 2]! : 0);
+    for (let i = 0; i < n; i++) y[i] = y[i]! / D[i]!;
+    for (let i = n - 1; i >= 0; i--) y[i] = y[i]! - (i + 1 < n ? L1[i]! * y[i + 1]! : 0) - (i + 2 < n ? L2[i]! * y[i + 2]! : 0);
+    return y;
+  };
+  const u1 = new Float64Array(n - 1), w1 = new Float64Array(n - 1), u2 = new Float64Array(n - 2), w2 = new Float64Array(n - 2);
+  const lo = lo2 * s2, hi = hi2 * s2;
+  let z = Float64Array.from(target);
+  const rhs = new Float64Array(n);
+  for (let it = 0; it < iters; it++) {
+    for (let i = 0; i < n; i++) rhs[i] = target[i]!;
+    for (const [i, v] of pins) if (i >= 0 && i < n) rhs[i]! += W * v;
+    // + rho s1 Dᵀ(u1 - w1) + rho s2 D2ᵀ(u2 - w2)
+    for (let i = 0; i + 1 < n; i++) { const q = rho * s1 * (u1[i]! - w1[i]!); rhs[i]! -= q; rhs[i + 1]! += q; }
+    for (let i = 1; i + 1 < n; i++) { const q = rho * s2 * (u2[i - 1]! - w2[i - 1]!); rhs[i - 1]! += q; rhs[i]! -= 2 * q; rhs[i + 1]! += q; }
+    z = solve(rhs);
+    for (let i = 0; i + 1 < n; i++) { const v = s1 * (z[i + 1]! - z[i]!); const u = Math.max(-1, Math.min(1, v + w1[i]!)); w1[i]! += v - u; u1[i] = u; }
+    for (let i = 1; i + 1 < n; i++) { const v = s2 * (z[i + 1]! - 2 * z[i]! + z[i - 1]!); const u = Math.max(lo, Math.min(hi, v + w2[i - 1]!)); w2[i - 1]! += v - u; u2[i - 1] = u; }
+  }
+  return Array.from(z, (v, i) => pins.get(i) ?? v);
+}
+
 /** Design every street: the longest first, so a through street governs and a street meeting it takes its elevation. */
 export function designStreets(survey: Pick<Terrain, 'heightAt'>, lines: Array<{ id: string; line: Line; privateLane?: boolean }>, std = STREET_STANDARDS): StreetProfile[] {
   const ordered = lines.filter(l => l.line.length >= 2)
     .map(l => ({ ...l, len: l.line.slice(1).reduce((t, p, i) => t + dist(l.line[i]!, p), 0) }))
     .sort((a, b) => b.len - a.len);
   const done: StreetProfile[] = [];
-  const nearestDesign = (p: [number, number], within: number): number | null => {
-    let best = within, z: number | null = null;
-    for (const pr of done) pr.pts.forEach((q, i) => { const d = dist(p, q); if (d < best) { best = d; z = pr.design[i]!; } });
-    return z;
+  const nearestDesign = (p: [number, number], within: number): number | null => nearestOf(p, within)?.z ?? null;
+  const nearestOf = (p: [number, number], within: number): { z: number; id: string } | null => {
+    let best = within, hit: { z: number; id: string } | null = null;
+    for (const pr of done) pr.pts.forEach((q, i) => { const d = dist(p, q); if (d < best) { best = d; hit = { z: pr.design[i]!, id: pr.id }; } });
+    return hit;
   };
   for (const l of ordered) {
     const { pts, s } = stationsAlong(l.line, std.stationM);
@@ -174,7 +239,14 @@ export function designStreets(survey: Pick<Terrain, 'heightAt'>, lines: Array<{ 
         if (a > 0.05) { const k = (ds / 0.3048) / a; minK = minK == null ? k : Math.min(minK, k); }
       }
     }
-    done.push({ id: l.id, pts, s, ground, design, maxGrade, minK, flatM });
+    // the junctions this street was pinned to, and whether its design holds the other street's elevation there
+    const junctions: StreetProfile['junctions'] = [];
+    pts.forEach((p, i) => {
+      const within = i === 0 || i === pts.length - 1 ? std.stationM * 2.5 : std.stationM * 0.6;
+      const hit = nearestOf(p, within);
+      if (hit && pins.has(i)) junctions.push({ at: i, with: hit.id, dz: design[i]! - hit.z });
+    });
+    done.push({ id: l.id, pts, s, ground, design, maxGrade, minK, flatM, junctions });
   }
   return done;
 }

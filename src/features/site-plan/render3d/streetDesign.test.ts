@@ -99,3 +99,25 @@ describe('the site graded to the designed streets', () => {
     expect(g.grading!.rule).toMatch(/K 19 at crests and 37 at sags/);
   });
 });
+
+describe('every limit at once, on hard ground (audit 99ebcc9: Bowfield\'s longest street left a sag at K 21)', async () => {
+  const { curveK } = await import('./streetProfileReport');
+  it('holds the grade and both curve limits on 40 rolling, stepped profiles, both ends at the ground', () => {
+    const ds = S.stationM;
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let t = 0; t < 40; t++) {
+      const n = 40 + Math.floor(rnd() * 40);
+      const base = (rnd() - 0.5) * 0.16, amp = rnd() * 4, wl = 20 + rnd() * 80, steep = rnd() * 0.12;
+      const ground = Array.from({ length: n }, (_, i) => base * i * ds + amp * Math.sin((i * ds) / wl * 6.28) + (i > n / 2 ? steep * (i - n / 2) * ds : 0));
+      const pins = new Map([[0, ground[0]!], [n - 1, ground[n - 1]!]]);
+      if (Math.abs(ground[n - 1]! - ground[0]!) > S.maxGrade * (n - 1) * ds) pins.delete(n - 1);
+      const z = designProfile(ground, ds, pins);
+      const k = curveK(z, ds);
+      expect(measure(z, ds).maxGrade).toBeLessThanOrEqual(S.maxGrade + 1e-6);
+      if (k.crest != null) expect(k.crest).toBeGreaterThanOrEqual(S.kCrestFt - 0.5);
+      if (k.sag != null) expect(k.sag).toBeGreaterThanOrEqual(S.kSagFt - 0.5);
+      for (const [i, v] of pins) expect(z[i]!).toBeCloseTo(v, 6);
+    }
+  });
+});
