@@ -28,12 +28,13 @@ import {
 import {
   anchorSiteEntry,
   curbSpurPolygon,
+  DRIVE_NEAR_FRONTAGE_FT,
   hasAccessLaneSide,
   nearestDriveFrontageContact,
   type Pt,
 } from './entryAnchor';
 
-/** ~200 ft — podium garage_entry aprons that stop mid-block still get a curb connector. */
+/** Draw a connector for mid-block apron misses; gaps beyond entryAnchor tolerance are assumed. */
 const GARAGE_CURB_CONNECT_FT = 200;
 const FT_PER_M = 1 / 0.3048;
 
@@ -1275,57 +1276,62 @@ export function seedFamilyPlanToElements(
   });
 
   // Podium garage_entry often stops short of the mapped street (535 Main live
-  // audit: ~144 ft). entryAnchor only bridges ~10 ft near-frontage misses; when
-  // the gap is larger, draw an explicit curb connector from the apron.
+  // audit: ~144 ft). Only mapped frontage is a curb target (Eric #301) — never
+  // spur to a parcel side/rear as real curb. Gaps beyond entryAnchor ~10 ft are
+  // drawn as assumed connectors (reachable stays null).
   {
     const alreadySpurred = elements.some(e => e.properties?.curbSpur === true);
     const wantsGarageAccess = resp.parking?.structured === true
       || resp.parking?.strategy === 'podium_garage'
       || resp.parking?.strategy === 'wrap_garage'
       || structures.some(b => b.over_garage === true);
-    const edgeLines: number[][][] = [
-      ...frontageLines,
-      ...(opts.parcelRing && opts.parcelRing.length >= 4 ? [opts.parcelRing] : []),
-    ];
-    if (!alreadySpurred && wantsGarageAccess && edgeLines.length) {
+    if (!alreadySpurred && wantsGarageAccess && frontageLines.length) {
       const driveRings = elements
         .filter(e => e.type === 'circulation')
         .map(e => (e.geometry?.coordinates?.[0] as number[][] | undefined))
         .filter((r): r is number[][] => !!r && r.length >= 4);
       if (driveRings.length) {
-        const contact = nearestDriveFrontageContact(driveRings, edgeLines);
+        const contact = nearestDriveFrontageContact(driveRings, frontageLines);
         const maxGapM = GARAGE_CURB_CONNECT_FT / FT_PER_M;
         const minGapM = 1 / FT_PER_M; // ~1 ft
+        const nearFrontageM = DRIVE_NEAR_FRONTAGE_FT / FT_PER_M;
         if (contact && contact.gapM >= minGapM && contact.gapM <= maxGapM) {
-          const spur = curbSpurPolygon(contact.drivePt as Pt, contact.frontagePt as Pt);
-          if (spur) {
-            try {
-              const clipped = clipPolysToObstacles(
-                [{ type: 'Polygon' as const, coordinates: spur.coordinates as number[][][] }],
-                obstacles,
-                2,
-              );
-              clipped.forEach((piece, pi) => {
-                elements.push({
-                  id: `${prefix}-drive-garage-curb-${pi + 1}`,
-                  type: 'circulation',
-                  name: pi === 0 ? 'Garage curb access' : `Garage curb access ${pi + 1}`,
-                  geometry: piece as unknown as Polygon,
-                  properties: {
-                    styleOverride: true,
-                    color: '#9AA8B8',
-                    opacity: 0.9,
-                    strokeColor: '#7B8794',
-                    kind: 'access',
-                    curbSpur: true,
-                    garageCurbAccess: true,
-                    ...(accessSide ? { accessSide } : {}),
-                    siteEntry: contact.frontagePt,
-                  },
-                  metadata: meta,
-                } as Element);
-              });
-            } catch { /* connector is for reachability; skip if clip fails */ }
+          // Within ~10 ft: entryAnchor already owns real curb spurs. Longer → assumed.
+          const curbAssumed = contact.gapM > nearFrontageM;
+          if (curbAssumed) {
+            const spur = curbSpurPolygon(contact.drivePt as Pt, contact.frontagePt as Pt);
+            if (spur) {
+              try {
+                const clipped = clipPolysToObstacles(
+                  [{ type: 'Polygon' as const, coordinates: spur.coordinates as number[][][] }],
+                  obstacles,
+                  2,
+                );
+                clipped.forEach((piece, pi) => {
+                  elements.push({
+                    id: `${prefix}-drive-garage-curb-${pi + 1}`,
+                    type: 'circulation',
+                    name: pi === 0 ? 'Assumed curb access' : `Assumed curb access ${pi + 1}`,
+                    geometry: piece as unknown as Polygon,
+                    properties: {
+                      styleOverride: true,
+                      color: '#CBD5E1',
+                      opacity: 0.9,
+                      strokeColor: '#94A3B8',
+                      kind: 'access',
+                      curbSpur: true,
+                      garageCurbAccess: true,
+                      curbAssumed: true,
+                      dashed: true,
+                      label: 'Assumed curb access',
+                      ...(accessSide ? { accessSide } : {}),
+                      siteEntry: contact.frontagePt,
+                    },
+                    metadata: meta,
+                  } as Element);
+                });
+              } catch { /* assumed connector is for sheet continuity; skip if clip fails */ }
+            }
           }
         }
       }
@@ -1417,8 +1423,8 @@ export function seedFamilyPlanToElements(
   const stallsReported = num(m.stalls) ?? num(resp.parking?.stalls);
   // A podium or wrap garage holds its stalls inside the building: nothing is drawn as bays, so the count is the
   // garage's own, labelled as such, and never compared with drawn surface stalls.
-  // Dashed schematic plates are picture-only. Operable client plates (podium_v1)
-  // and engine wrap garages are structured supply.
+  // Dashed schematic = picture-only. Operable client plates (podium_v1) are
+  // modeled, not provided (Eric #301). Engine wrap parking.garage is structured supply.
   const schematicGarage = elements.some(e =>
     e.type === 'parking'
     && e.properties?.structured === true
@@ -1435,24 +1441,35 @@ export function seedFamilyPlanToElements(
     e.type === 'parking'
     && e.properties?.structured === true
     && e.properties?.schematic !== true
-    && e.properties?.synthesized !== true,
-  ) || operableClientGarage;
+    && e.properties?.synthesized !== true
+    && e.properties?.operable !== true,
+  );
   const structured = authoritativeGarage
-    || (!schematicGarage && (
+    || (!schematicGarage && !operableClientGarage && (
       resp.parking?.structured === true
       || resp.parking?.strategy === 'podium_garage'
       || resp.parking?.strategy === 'wrap_garage'
     ));
-  const stallsStructured = structured && !schematicGarage ? stallsReported : null;
+  const stallsStructured = structured && !schematicGarage && !operableClientGarage ? stallsReported : null;
   const stallsSchematic = schematicGarage && !authoritativeGarage ? stallsReported : null;
-  const stallsModeled = schematicGarage && !authoritativeGarage ? stallsReported : null;
-  // Provided supply never includes a schematic outline claim.
-  const stalls = stallsDrawn ?? (schematicGarage && !authoritativeGarage ? null : stallsReported);
+  // Client operable + schematic: engine claim is modeled, never provided.
+  const stallsModeled = (operableClientGarage || (schematicGarage && !authoritativeGarage))
+    ? stallsReported
+    : null;
+  // Provided supply never includes a schematic or client-modeled claim.
+  const stalls = stallsDrawn ?? (
+    (schematicGarage || operableClientGarage) && !authoritativeGarage ? null : stallsReported
+  );
   const summaryDisagrees = stallsDrawn != null && stallsReported != null && stallsDrawn !== stallsReported;
   const stallsRequired = num(resp.parking?.stalls_required_at_placed) ?? num(resp.parking?.stalls_required) ?? num(legacy.stalls_required);
   const parkingStatus = opts.house
     ? { parkingStatus: 'not_evaluated' as const, parkingStatusReason: 'the house sketch draws no parking and the district\'s requirement for one house was not evaluated' }
-    : schematicGarage && !authoritativeGarage
+    : operableClientGarage && !authoritativeGarage
+      ? {
+          parkingStatus: 'needs_verification' as const,
+          parkingStatusReason: 'client garage plate — engine stall claim is modeled, not authoritative provided supply',
+        }
+      : schematicGarage && !authoritativeGarage
       ? {
           parkingStatus: 'needs_verification' as const,
           parkingStatusReason: 'schematic garage outline only — engine stall claim is modeled, not drawn supply; routes and stalls not verified',
@@ -1477,7 +1494,9 @@ export function seedFamilyPlanToElements(
         // "0 / 0" in the strip under a table that said 2, 2026-11-09).
         stallsRequired: opts.house ? undefined : (stallsRequired ?? undefined),
         stallsDrawn: stallsDrawn ?? undefined,
-        stallsReported: (structured || (schematicGarage && !authoritativeGarage)) ? undefined : (stallsReported ?? undefined),
+        stallsReported: (structured || operableClientGarage || (schematicGarage && !authoritativeGarage))
+          ? undefined
+          : (stallsReported ?? undefined),
         stallsStructured: stallsStructured ?? undefined,
         stallsModeled: stallsModeled ?? undefined,
         stallsSchematic: stallsSchematic ?? undefined,
@@ -1521,6 +1540,7 @@ export function seedFamilyPlanToElements(
     parcelRingSource,
     planRevision,
     siteFrame: 'canvas_meters',
+    frontageLines: frontageLines.length ? frontageLines : null,
   });
   const outElements = attachParkingFacilityToElements(elements, parkingFacility);
   const outMetrics = metricsFromParkingFacility(metrics, parkingFacility);
@@ -1529,7 +1549,9 @@ export function seedFamilyPlanToElements(
   } else if (parkingFacility && parkingFacility.counts.placed != null && parkingFacility.counts.placed > 0) {
     flags.push('parking_facility_operable');
   }
-  if (parcelRingSource === 'synthesized') {
+  if (parcelRingSource === 'synthesized'
+    || parkingFacility?.accessPoints.some(a => a.kind === 'curb' && a.assumed)
+    || elements.some(e => e.properties?.curbAssumed === true)) {
     flags.push('parking_facility_curb_assumed');
   }
 

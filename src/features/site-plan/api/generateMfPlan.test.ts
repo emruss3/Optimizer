@@ -848,7 +848,7 @@ const PODIUM_RESP: SeedFamilyResponse = {
 };
 
 describe('podium_v1 structured parking without a garage outline', () => {
-  it('synthesizes an operable garage plate (not a dashed schematic) with portals for 3D/Section (535 Main)', () => {
+  it('synthesizes an operable garage plate that is modeled, not provided (Eric #301)', () => {
     const { elements, metrics, parkingFacility, flags } = seedFamilyPlanToElements(PODIUM_RESP);
     const garage = elements.find(e => e.id === 'mfgen-garage');
     expect(garage?.type).toBe('parking');
@@ -866,11 +866,13 @@ describe('podium_v1 structured parking without a garage outline', () => {
     expect(elements.find(e => e.type === 'building')?.properties?.overGarage).toBe(true);
     expect(elements.find(e => e.type === 'building')?.properties?.podiumLevels).toBe(1);
     expect(elements.find(e => e.name === 'Garage entry')).toBeTruthy();
-    // operable client plate is structured supply (modules may be ≤ engine claim)
+    // Client plate: modeled claim only — never stallsProvided / structured supply
     expect(metrics?.stallsSchematic).toBeUndefined();
-    expect(metrics?.stallsModeled).toBeUndefined();
-    expect(metrics?.stallsStructured).toBeGreaterThan(0);
-    expect(metrics?.stallsProvided).toBeGreaterThan(0);
+    expect(metrics?.stallsModeled).toBe(162);
+    expect(metrics?.stallsStructured).toBeUndefined();
+    expect(metrics?.stallsProvided).toBeUndefined();
+    expect(metrics?.parkingStatus).toBe('needs_verification');
+    expect(metrics?.parkingStatusReason).toMatch(/modeled/i);
     expect(metrics?.parkingStrategy).toBe('podium_garage');
     expect(metrics?.stallsRequired).toBe(162);
     expect(parkingFacility?.schematic).toBe(false);
