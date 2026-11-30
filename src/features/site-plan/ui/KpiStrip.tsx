@@ -73,7 +73,7 @@ const KpiStrip: React.FC<{
    * empty state, so a failed solve left the header generating forever (1360
    * Brick Church Pike, 2026-11-09: "Server plan failed" under "Generating plan…").
    */
-  empty?: { state: 'generating' | 'failed' | 'blocked' | 'none'; reason?: string | null };
+  empty?: { state: 'generating' | 'failed' | 'blocked' | 'reference' | 'none'; reason?: string | null };
   /**
    * What the plan's basis has not established, in a few words ("context not
    * verified"), or null when it stands. A plan whose own checks pass still
@@ -96,9 +96,11 @@ const KpiStrip: React.FC<{
         ? `No plan: the solve failed${empty?.reason ? ` — ${empty.reason}` : ''}`
         : state === 'blocked'
           ? `No plan: generation is blocked${empty?.reason ? ` — ${empty.reason}` : ''}`
-          : 'No plan on the sheet';
+          : state === 'reference'
+            ? (empty?.reason ?? 'A reference plan from the record is on the sheet (not generated)')
+            : 'No plan on the sheet';
     return (
-      <div data-testid="kpi-empty" data-state={state} className={`text-sm ${state === 'generating' ? 'text-gray-500' : state === 'none' ? 'text-gray-500' : 'text-red-700'}`}>{text}</div>
+      <div data-testid="kpi-empty" data-state={state} className={`text-sm ${state === 'generating' || state === 'none' ? 'text-gray-500' : state === 'reference' ? 'text-sky-900' : 'text-red-700'}`}>{text}</div>
     );
   }
 

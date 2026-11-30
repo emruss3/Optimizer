@@ -89,3 +89,39 @@ The entry bed was a flat decagon of plain brown, floating 3 cm above the lot law
 Same camera, same 100% region (1500,1250 to 2400,1670), 96 samples:
 
 ![Before and after: the bed and the door](evidence/lanes-mulch-bed-before-after.jpg)
+
+## A product route to the block (audit 99ebcc9, item 1)
+
+The audit found exact ID 661807 (2518 W Heiman St, parcel 08100003300) blocked in production: SP 2022SP-062-001 (BL2023-1712) is not loaded. It showed 0 saved plans, and the project link had an empty parcel list. The block was reachable only through a saved plan in a local mock.
+
+**Route.** `housing/theLanesRoute.ts` knows the project by its verified IDs:
+- the master parcel, 661807 / 08100003300;
+- the common element, 550729 / 081140E90000CO;
+- the 20 recorded Phase 1 unit parcels, 081140E00100CO to 081140E02000CO.
+
+The numbered neighbours on W Heiman St are excluded.
+
+**What opening one of those parcels shows:**
+1. **The SP notice,** as before, stating that the ordinance is not loaded.
+2. **A card, "The Lanes · Phase 1 recorded reference block",** naming the governing SP. "Open the reference block" builds the block from the recorded envelopes through the product's placement (`buildLanesBlock`, `commitConcept`) and puts it on the sheet. The card then lists each layer with what it rests on:
+
+   | Layer | Basis |
+   | --- | --- |
+   | Unit envelopes, common element and alley | recorded |
+   | Designs B, E, F (8 homes) | catalogue |
+   | Designs A, C, D, G, H (12 homes) | stand-in |
+   | Street sections | inferred, curb lines not surveyed |
+   | SP 2022SP-062-001 (BL2023-1712) | not loaded: the block is not checked against it |
+3. **The canvas,** with a banner in place of the blocked-context curtain: "No compiled context: SP … is not loaded. The plan below is The Lanes Phase 1 reference block, drawn from the recorded envelopes, not generated and not checked against the SP."
+4. **The figures strip,** which says what is on the sheet rather than "No plan": "Reference block on the sheet: 20 homes on The Lanes' recorded Phase 1 envelopes (not generated; no figures are computed without the SP)".
+
+**Front entry on the master parcel.** The house in view had its entry hidden from every point on its walk; houses 37 and 52–56 do. The camera fell back to the aerial although 12 other homes had a clear entry. When the asked-for home has no clear entry, the view now shows the nearest home that has one, and says whose it is. On 661807 it shows West Heiman E2: 100% visible, 63% in frame.
+
+![The Lanes on its master parcel: the card, the banner and an eye-level entry](evidence/lanes-route-master-parcel.jpg)
+
+**Still open on The Lanes:**
+- Loading the SP ordinance into the engine (engine side; the requirement stays open).
+- The project link's parcel list.
+- Designs for types A, C, D, G and H.
+- Surveyed curb lines.
+- Terrain and neighbours for this block.
