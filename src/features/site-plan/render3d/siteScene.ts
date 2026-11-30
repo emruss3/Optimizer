@@ -623,7 +623,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       painted.dispose();
       painted = placed;
     }
-    if (cuts.length && (owner === 'ground' || key === 'grass|flat' || owner.startsWith('driveway:'))) {
+    // under an approach slab nothing else is drawn: the lawn, a driveway, or the plan's own walk at the same height
+    // (two coincident surfaces shadow each other black in Cycles: The Lanes front entry, 11-30)
+    if (cuts.length && (owner === 'ground' || key === 'grass|flat' || owner.startsWith('driveway:') || /^pavement:.*(path|walk)/i.test(owner))) {
       const clipped = cutGround(painted, owner.startsWith('driveway:') ? apronCuts : cuts);
       if (clipped !== painted) painted.dispose();
       painted = clipped;
