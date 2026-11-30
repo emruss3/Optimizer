@@ -2457,6 +2457,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       return false;
     }
     const { elements: drawn, summary } = thV3ToElements(r.data);
+    setSfEngineFeedback({ fid: contextOgcFid, line: engineFeedbackLine(r.data.feedback) });
     if (summary.status !== 'done' || summary.homes === 0 || drawn.length === 0) {
       setThV3Error(summary.status === 'searching' ? 'its search has not finished yet — try again' : summary.reason ?? 'it placed no homes');
       return false;
@@ -3890,24 +3891,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     }
     // single-family: the engine applies the notes itself (fn_sf_v1_candidates_app, release feedback-steer-sf-1) and reports
     // what it applied with the competition; the app shows that report and does not replay the notes a second time
-    if (engine === 'sf') return;
-    const at = guideKey, baseSummary = guideSummary;
-    const base = thV3Summary ? { lots: thV3Summary.homes, fails: thV3Summary.requiredFails } : null;
-    if (!base) return;
-    const product = 'townhome';
-    void (async () => {
-      if (!(await feedbackSession())) return;
-      const ctx = await fetchFeedbackContext(contextOgcFid, feedbackZoning, product);
-      const start = startingChanges(ctx);
-      // the townhome engine chooses its own layout: only its settings carry over, not a street pattern
-      const changes = start.changes ? { pattern: null, params: start.changes.params } : null;
-      if (!changes || (!changes.pattern && !Object.keys(changes.params).length) || guidedForRef.current !== at) return;
-      const before = applySettings(engine, changes);
-      guidedCheckRef.current = {
-        key: at, engine, base, baseSummary, before, asked: thParamsRef.current,
-        count: start.ids.length, lessons: start.lessons, lines: describeChanges(changes, { product, patterns: [], settings: [] }),
-      };
-    })();
+    // single-family and townhomes: the engine applies the notes itself (releases feedback-steer-sf-1 and -th-1) and
+    // reports what it applied with its answer; the app shows that report and does not replay the notes a second time
+    return;
   }, [feedbackEngine, contextOgcFid, guideSummary, guideKey, sfV1Summary, thV3Summary, feedbackZoning, applySettings, plannerCtx, metrics]);
   useEffect(() => {
     const c = guidedCheckRef.current;

@@ -44,6 +44,8 @@ export interface ThV3Test {
 }
 
 export interface ThV3Response {
+  /** feedback the engine applied (fn_generate_th_site_plan_v3_app, release feedback-steer-th-1) */
+  feedback?: { own_ids?: string[]; own_params?: Record<string, unknown>; guidance_ids?: string[]; lessons?: string[]; guidance?: 'won' | 'lost' } | null;
   generator_version?: string;
   parcel_ogc_fid?: number;
   /** present only when the search has not finished, or the parcel was skipped */
