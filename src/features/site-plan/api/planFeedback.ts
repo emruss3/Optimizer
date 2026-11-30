@@ -103,7 +103,9 @@ export async function startFeedbackSession(): Promise<string | null> {
 }
 
 /** Said when no session can be had: guest sessions are switched off for this deployment. */
-export const FEEDBACK_UNAVAILABLE = 'Feedback is not available on this deployment right now.';
+export const FEEDBACK_UNAVAILABLE = 'Feedback needs a session: sign in to send it.';
+/** Said in the panel, above the sign-in form, when guest sessions are off. */
+export const FEEDBACK_NEEDS_SIGN_IN = 'Guest feedback is off on this deployment, so feedback goes with an account.';
 
 /** Ask Claude to read the note. Rejects with a sentence fit to show the user. */
 export async function requestPlanFeedback(

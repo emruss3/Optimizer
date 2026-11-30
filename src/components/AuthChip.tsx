@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LogIn, LogOut, UserCircle2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { SignInForm } from './SignInForm';
 
 /**
  * Sign-in chip (P1-7): the only thing standing between a user and the live
@@ -10,14 +11,8 @@ import { supabase } from '../lib/supabase';
  * requires confirmation) — no swallowed errors, no fake success states.
  */
 const AuthChip: React.FC = () => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [sessionEmail, setSessionEmail] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'sign_in' | 'sign_up'>('sign_in');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -47,40 +42,6 @@ const AuthChip: React.FC = () => {
   }, [open]);
 
   if (!supabase) return null;
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      if (mode === 'sign_in') {
-        const { error: err } = await supabase.auth.signInWithPassword({ email, password });
-        if (err) {
-          setError(err.message);
-        } else {
-          setOpen(false);
-          setPassword('');
-        }
-      } else {
-        const { data, error: err } = await supabase.auth.signUp({ email, password });
-        if (err) {
-          setError(err.message);
-        } else if (data?.user && !data?.session) {
-          // Email confirmation is on for this project — say so honestly.
-          setNotice('Account created — confirm via the email we sent, then sign in.');
-          setMode('sign_in');
-        } else {
-          setOpen(false);
-          setPassword('');
-        }
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   if (sessionEmail) {
     return (
@@ -116,64 +77,11 @@ const AuthChip: React.FC = () => {
         <span className="text-sm hidden md:inline">Sign in</span>
       </button>
       {open && (
-        <form
-          onSubmit={submit}
+        <SignInForm
+          onSignedIn={() => setOpen(false)}
           className="absolute right-0 top-full mt-2 w-72 bg-white border border-gray-200 rounded-lg shadow-lg p-3 z-50 space-y-2"
-          data-testid="auth-popover"
-        >
-          <div className="text-xs text-gray-500">
-            {mode === 'sign_in' ? 'Sign in to save and revisit schemes.' : 'Create an account — plans stay private to it.'}
-          </div>
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={e => setEmail(e.target.value)}
-            placeholder="Email"
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-sm"
-            data-testid="auth-email"
-          />
-          <input
-            type="password"
-            required
-            minLength={6}
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            placeholder="Password"
-            className="w-full border border-gray-300 rounded px-2.5 py-1.5 text-sm"
-            data-testid="auth-password"
-          />
-          {error && (
-            <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1" data-testid="auth-error">
-              {error}
-            </div>
-          )}
-          {notice && (
-            <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-1" data-testid="auth-notice">
-              {notice}
-            </div>
-          )}
-          <button
-            type="submit"
-            disabled={busy}
-            className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded px-3 py-1.5 text-sm font-medium"
-            data-testid="auth-submit"
-          >
-            {busy ? 'Working…' : mode === 'sign_in' ? 'Sign in' : 'Create account'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode(m => (m === 'sign_in' ? 'sign_up' : 'sign_in'));
-              setError(null);
-              setNotice(null);
-            }}
-            className="w-full text-xs text-gray-500 hover:text-gray-700"
-            data-testid="auth-mode-toggle"
-          >
-            {mode === 'sign_in' ? 'No account? Create one' : 'Have an account? Sign in'}
-          </button>
-        </form>
+          testid="auth-popover"
+        />
       )}
     </div>
   );

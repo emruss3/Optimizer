@@ -191,7 +191,7 @@ describe('the app side of plan feedback', () => {
     expect(session.guestStarts).toBe(1);
     // guest sessions switched off for the deployment: said plainly, never "sign in"
     session.guests = false;
-    await expect(requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok)).rejects.toThrow('Feedback is not available on this deployment right now.');
+    await expect(requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok)).rejects.toThrow('Feedback needs a session: sign in to send it.');
     // a signed-in user keeps their own session; no guest is started
     session.token = 'user-token'; session.guestStarts = 0;
     await requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok);

@@ -80,8 +80,10 @@ interface MfBuilding extends MfGeom {
   i: number;
   footprint_sqft?: number;
   floors?: number;
-  /** Townhome rows: unit count the server placed (th_context_v1) */
+  /** Townhome rows: unit count the server placed (th_context_v1). Apartment bars: the homes the market program puts here */
   units?: number;
+  /** Apartment bars: the market program's homes by type in this building (fn_mf_unit_program_feedback, owner 2026-11-30) */
+  unit_mix?: Record<string, number> | null;
   /** User-pinned bar (edit-as-regeneration): kept verbatim by the generator */
   pinned?: boolean;
   pin_index?: number;
@@ -114,6 +116,11 @@ export interface MfPlanResponse {
     units?: { notes?: number; lessons?: number }; fails?: { notes?: number; lessons?: number };
   } | null;
   design_source?: string;
+  /** The market's unit program on the plan (fn_mf_unit_program_feedback): sizes and rents by type from the rent comps */
+  unit_program_feedback?: {
+    units?: number | null; units_generator?: number | null; binding?: string | null;
+    unit_mix?: Record<string, number> | null; by_type?: Record<string, { net_sf?: number | null; rent_month?: number | null }> | null;
+  } | null;
   parcel_ogc_fid?: number;
   typology?: string;
   seed?: number;
@@ -153,6 +160,28 @@ export function isMfPlanElement(el: Pick<Element, 'id'>): boolean {
 
 const mNum = (v: unknown): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+
+/**
+ * A bar's homes as the market program places them (owner 2026-11-30: the planner uses the market unit mix): counts by
+ * type from the engine, sizes and rents from the program's rent comps. Null when the plan carries no program, and the
+ * standard mix stands in.
+ */
+export function marketMixForBar(
+  mix: Record<string, number> | null | undefined,
+  byType: Record<string, { net_sf?: number | null; rent_month?: number | null }> | null | undefined,
+): UnitMixEntry[] | null {
+  if (!mix || typeof mix !== 'object') return null;
+  const rows = UNIT_TYPE_DEFS
+    .filter(d => Number(mix[d.type]) > 0)
+    .map(d => ({
+      type: d.type,
+      count: Math.round(Number(mix[d.type])),
+      avgSqft: Number(byType?.[d.type]?.net_sf) > 0 ? Number(byType?.[d.type]?.net_sf) : d.avgSqft,
+      rentPerMonth: Number(byType?.[d.type]?.rent_month) > 0 ? Number(byType?.[d.type]?.rent_month) : d.rentPerMonth,
+      parkingRatio: PARKING_RATIO_DEFAULTS[d.type],
+    }));
+  return rows.length ? rows : null;
+}
 
 /**
  * Map the generator response onto canvas elements + planner metrics.
@@ -216,7 +245,7 @@ export function mfPlanToElements(resp: MfPlanResponse): {
                 parkingRatio: 2.0, // garage + apron: each unit parks itself
               }],
             }
-          : { unitMix: generateUnitMixForCount(unitsForBar) }),
+          : { unitMix: marketMixForBar(b.unit_mix, resp.unit_program_feedback?.by_type) ?? generateUnitMixForCount(unitsForBar) }),
         use: 'residential',
         color: b.pinned ? '#2563EB' : '#3B82F6',
         pinned: b.pinned ?? false,
@@ -369,6 +398,9 @@ export interface SeedFamilyStructure {
   geom_2274?: SeedFamilyGeom | null;
   footprint_sqft?: number | null;
   gsf?: number | null;
+  /** the market program's homes in this building and their mix (fn_mf_unit_program_feedback, owner 2026-11-30) */
+  units?: number | null;
+  unit_mix?: Record<string, number> | null;
   stories?: number | null;
   composition_note?: string | null;
   is_single_polygon?: boolean | null;
@@ -888,8 +920,12 @@ export function seedFamilyPlanToElements(
     // One structure carries the engine's own unit count (the headline reads
     // the same number); several share the server's mix by GSF. The mix was
     // reconciled to the plan count above, so bar labels add up to the headline.
-    const mixUnits = mixes ? mixes[i].reduce((s, e) => s + e.count, 0) : null;
-    const unitsHere = structures.length === 1
+    // the market program's mix on this building, when the plan carries it: its counts and the program's sizes and rents
+    const market = opts.house ? null : marketMixForBar(b.unit_mix, (resp as { unit_program_feedback?: MfPlanResponse['unit_program_feedback'] }).unit_program_feedback?.by_type);
+    const mixUnits = market ? market.reduce((s, e) => s + e.count, 0) : mixes ? mixes[i].reduce((s, e) => s + e.count, 0) : null;
+    const unitsHere = market
+      ? (num(b.units) ?? mixUnits ?? unitsEst)
+      : structures.length === 1
       ? (planUnits ?? mixUnits ?? unitsEst)
       : (mixUnits ?? (sharedUnits ? Math.max(1, sharedUnits[i] ?? unitsEst) : unitsEst));
     // A wrap bar is named by its place in the ring (2026-10-07): the frontage
@@ -926,7 +962,7 @@ export function seedFamilyPlanToElements(
         // while the tabulation, reconciled to 53, read "1 Bed 1".
         unitMix: opts.house
           ? [{ type: 'townhome' as const, count: 1, avgSqft: gsf ?? footprint ?? 0, rentPerMonth: 0, parkingRatio: 2.0 }]
-          : (mixes ? mixes[i] : generateUnitMixForCount(unitsHere)),
+          : (market ?? (mixes ? mixes[i] : generateUnitMixForCount(unitsHere))),
         use: 'residential',
         color: '#3B82F6',
         // a detached house for the tabulation; not `house` (that also drops the canvas caption)
