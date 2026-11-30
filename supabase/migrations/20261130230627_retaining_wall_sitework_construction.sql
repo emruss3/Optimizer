@@ -269,30 +269,3 @@ begin
     'flags', flags));
 end
 $function$;
-
--- MF cashflow previously ignored the catch-all `site` bucket (SF/TH sitework
--- lines and now retaining-wall construction). Fold site into MF hard spend so
--- wall construction reaches total cost / yield on cost / uses.sitework.
-do $$
-declare
-  src text;
-begin
-  src := pg_get_functiondef('public.fn_plan_financials(integer, jsonb, jsonb)'::regprocedure);
-  if position('hardmf + coalesce(site, 0) + devfee + soft + feeamt) / cm' in src) > 0 then
-    raise notice 'fn_plan_financials already includes site in MF construction';
-    return;
-  end if;
-  if position('hardmf + devfee + soft + feeamt) / cm' in src) = 0 then
-    raise exception 'fn_plan_financials: missing MF construction cost anchor';
-  end if;
-  src := replace(src,
-    'cost[m + 1] := cost[m + 1] + (hardmf + devfee + soft + feeamt) / cm;',
-    'cost[m + 1] := cost[m + 1] + (hardmf + coalesce(site, 0) + devfee + soft + feeamt) / cm;');
-  -- operating-deficit basis (one occurrence)
-  if position('land + hardmf + coalesce(site, 0) + devfee + soft + feeamt' in src) = 0 then
-    src := replace(src,
-      'land + hardmf + devfee + soft + feeamt',
-      'land + hardmf + coalesce(site, 0) + devfee + soft + feeamt');
-  end if;
-  execute src;
-end $$;
