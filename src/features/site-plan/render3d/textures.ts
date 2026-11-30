@@ -350,6 +350,13 @@ export class Surfaces {
       this.tiles.set(kind, t);
       const bump = this.photographic && (kind === 'siding' || kind === 'batten' || kind === 'panel') ? t.bumpScale * 0.46 : t.bumpScale;
       const drawn = new THREE.MeshStandardMaterial({ vertexColors: true, map: t.map, bumpMap: t.bump, bumpScale: bump, roughness: t.roughness, metalness: t.metalness ?? 0 });
+      // Lawn sheets share elevations with paved walks on topo; bias grass into the depth buffer
+      // so sidewalks stay readable when draping leaves them nearly coplanar.
+      if (kind === 'grass') {
+        drawn.polygonOffset = true;
+        drawn.polygonOffsetFactor = 1;
+        drawn.polygonOffsetUnits = 1;
+      }
       if (this.photographic && (kind === 'grass' || kind === 'asphalt' || kind === 'concrete')) groundPhotoFinish(drawn, kind);
       else if (kind === 'grass') drawn.onBeforeCompile = shader => {
         shader.fragmentShader = shader.fragmentShader
