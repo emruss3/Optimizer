@@ -17,7 +17,7 @@ export const isTownhomeScheme = (c: MfCandidate): boolean => c.metrics.unit_w_ft
 export async function loadSchemeDrawing(
   ogcFid: number,
   c: MfCandidate,
-  opts?: { parcelRing?: number[][] | null },
+  opts?: { parcelRing?: number[][] | null; frontageLines?: number[][][] | null },
 ): Promise<Element[] | null> {
   const genOpts = { seed: c.seed, pins: c.pins, parentId: c.parentId, persist: false };
   const resp = c.contextId
@@ -27,7 +27,10 @@ export async function loadSchemeDrawing(
     : await generateMfSitePlan(ogcFid, genOpts);
   if (!resp || resp.error || !resp.buildings || resp.buildings.length === 0) return null;
   const mapped = isSeedFamilyResponse(resp)
-    ? seedFamilyPlanToElements(resp, { parcelRing: opts?.parcelRing ?? null })
+    ? seedFamilyPlanToElements(resp, {
+        parcelRing: opts?.parcelRing ?? null,
+        frontageLines: opts?.frontageLines ?? null,
+      })
     : mfPlanToElements(resp);
   return mapped.elements.length > 0 ? mapped.elements : null;
 }

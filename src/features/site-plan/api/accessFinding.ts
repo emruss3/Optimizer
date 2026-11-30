@@ -38,6 +38,12 @@ function frontageInPlanFrame(frontage: ParcelFrontage | null | undefined): numbe
   }
 }
 
+/** Primary fabric frontage in the plan frame — used to re-anchor site entry. */
+export function frontageLinesInPlanFrame(frontage: ParcelFrontage | null | undefined): number[][][] {
+  const primary = frontageInPlanFrame(frontage);
+  return primary ? [primary] : [];
+}
+
 export function accessFinding(input: {
   frontage: ParcelFrontage | null | undefined;
   /** The engine's own access reading, when a plan answer carries one. */

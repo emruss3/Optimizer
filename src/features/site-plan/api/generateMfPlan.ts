@@ -25,6 +25,7 @@ import {
   parkingFacilityFromElements,
   type ParkingFacility,
 } from './parkingFacility';
+import { anchorSiteEntry, hasAccessLaneSide } from './entryAnchor';
 
 /** Planar area of a polygon's rings (outer minus holes), in the units of its coordinates. */
 function planarArea(rings: Position[][]): number {
@@ -861,7 +862,14 @@ function envelopeRingFromElements(elements: Element[], padM = 8): number[][] | n
 
 export function seedFamilyPlanToElements(
   resp: SeedFamilyResponse,
-  opts: { idPrefix?: string; house?: boolean; parcelRing?: number[][] | null; planRevision?: string | null } = {}
+  opts: {
+    idPrefix?: string;
+    house?: boolean;
+    parcelRing?: number[][] | null;
+    planRevision?: string | null;
+    /** Mapped street-frontage polylines in the plan frame (EPSG:3857). */
+    frontageLines?: number[][][] | null;
+  } = {}
 ): { elements: Element[]; metrics: SiteMetrics | null; basis: string | null; flags: string[]; parkingFacility: ParkingFacility | null } {
   const prefix = opts.idPrefix ?? 'mfgen';
   const now = new Date().toISOString();
@@ -1116,6 +1124,32 @@ export function seedFamilyPlanToElements(
     .map(p => ({ type: 'Polygon' as const, coordinates: p.coordinates as number[][][] }));
 
   const skeletonPolys: Array<{ type: 'Polygon'; coordinates: number[][][] }> = [];
+  const accessSide = hasAccessLaneSide(resp.access?.side) ? resp.access!.side! : null;
+  // Live audit Ocala/Gallatin: when the engine entry sits on the fabric midpoint
+  // but the drawn network approaches the street elsewhere, re-anchor to the
+  // drive↔frontage contact and spur the last few feet to the curb.
+  const frontageLines = (opts.frontageLines ?? []).filter(l => l && l.length >= 2);
+  let entryAnchor: ReturnType<typeof anchorSiteEntry> = null;
+  if (frontageLines.length) {
+    const driveRings = (resp.drives ?? [])
+      .map(dr => {
+        if (!dr?.geom_2274) return null;
+        try {
+          const poly = seedTo3857(dr.geom_2274 as Polygon);
+          const ring = poly.coordinates?.[0];
+          return ring && ring.length >= 4 ? (ring as number[][]) : null;
+        } catch { return null; }
+      })
+      .filter((r): r is number[][] => !!r);
+    const entry2274 = (resp.drives ?? []).find(d => d?.entry_2274)?.entry_2274 as Point | undefined
+      ?? (resp.access as { entry_2274?: Point } | null | undefined)?.entry_2274
+      ?? null;
+    entryAnchor = anchorSiteEntry({
+      entry2274,
+      driveRings3857: driveRings,
+      frontageLines3857: frontageLines,
+    });
+  }
   (resp.drives ?? []).forEach((dr, i) => {
     // 2026-09-04: a drive that carries its REAL polygon (the seed's access
     // network — lane from the curb, aisle strip along the building,
@@ -1131,7 +1165,9 @@ export function seedFamilyPlanToElements(
     }
     if (dr?.entry_2274 && !hasPolygon) {
       try {
-        const [ex, ey] = seedTo3857(dr.entry_2274 as unknown as Point).coordinates as Position;
+        const anchored = entryAnchor?.reanchored ? entryAnchor.entry : null;
+        const [ex, ey] = anchored
+          ?? (seedTo3857(dr.entry_2274 as unknown as Point).coordinates as Position);
         const w = 3.7, d = 3.0; // 12×10 ft apron marker at the curb
         skeletonPolys.push({
           type: 'Polygon',
@@ -1171,7 +1207,13 @@ export function seedFamilyPlanToElements(
               kind: garageEntry ? 'garage_entry' : (dr.kind ?? 'drive'),
               ...(garageEntry ? { garageEntry: true, label: 'Garage entry' } : {}),
               ...(typeof dr.lane_ft === 'number' ? { widthFt: dr.lane_ft } : {}),
-              ...(resp.access?.side ? { accessSide: resp.access.side } : {}),
+              ...(accessSide ? { accessSide } : {}),
+              ...(i === 0 && pi === 0 && entryAnchor
+                ? {
+                    siteEntry: entryAnchor.entry,
+                    ...(entryAnchor.reanchored ? { entryReanchored: true } : {}),
+                  }
+                : {}),
             },
             metadata: meta,
           } as Element);
@@ -1179,13 +1221,45 @@ export function seedFamilyPlanToElements(
       } catch { /* skip malformed drive */ }
     }
   });
+  if (entryAnchor?.spur) {
+    try {
+      const clipped = clipPolysToObstacles(
+        [{ type: 'Polygon' as const, coordinates: entryAnchor.spur.coordinates as number[][][] }],
+        obstacles,
+        2,
+      );
+      clipped.forEach((piece, pi) => {
+        elements.push({
+          id: `${prefix}-drive-curb-${pi + 1}`,
+          type: 'circulation',
+          name: pi === 0 ? 'Curb connection' : `Curb connection ${pi + 1}`,
+          geometry: piece as unknown as Polygon,
+          properties: {
+            styleOverride: true,
+            color: '#9AA8B8',
+            opacity: 0.9,
+            strokeColor: '#7B8794',
+            kind: 'access',
+            curbSpur: true,
+            ...(accessSide ? { accessSide } : {}),
+            siteEntry: entryAnchor!.entry,
+            entryReanchored: !!entryAnchor!.reanchored,
+          },
+          metadata: meta,
+        } as Element);
+      });
+    } catch { /* spur is decorative connectivity; skip if clip fails */ }
+  }
   clipPolysToObstacles(unionPolys(skeletonPolys), obstacles, 2).forEach((piece, i) => {
     elements.push({
       id: `${prefix}-drive-skel-${i + 1}`,
       type: 'circulation',
       name: i === 0 ? 'Access drive' : `Access drive ${i + 1}`,
       geometry: piece as unknown as Polygon,
-      properties: { color: '#94A3B8' },
+      properties: {
+        color: '#94A3B8',
+        ...(entryAnchor ? { siteEntry: entryAnchor.entry, ...(entryAnchor.reanchored ? { entryReanchored: true } : {}) } : {}),
+      },
       metadata: meta,
     } as Element);
   });
@@ -1353,6 +1427,7 @@ export function seedFamilyPlanToElements(
       ...(Array.isArray(resp.flags) ? (resp.flags as unknown[]).filter((f): f is string => typeof f === 'string') : []),
       ...(m.parking_limited === true ? ['parking_limited'] : []),
       ...(summaryDisagrees ? ['parking_summary_disagrees'] : []),
+      ...(entryAnchor?.reanchored ? ['entry_reanchored_to_frontage_contact'] : []),
       ...storyFlags,
     ]),
   ];

@@ -127,7 +127,7 @@ import AuthChip from '../../components/AuthChip';
 import { SIGN_IN_REQUIRED_MSG } from '../../lib/sitePlanStorage';
 import PlanActions, { type PlanChange, type PlanSummary } from './ui/PlanActions';
 import AccessCard from './ui/AccessCard';
-import { accessFinding, NO_DRIVE_TO_STREET, PARKING_NOT_REACHABLE, reconcileBasisAccess } from './api/accessFinding';
+import { accessFinding, frontageLinesInPlanFrame, NO_DRIVE_TO_STREET, PARKING_NOT_REACHABLE, reconcileBasisAccess } from './api/accessFinding';
 import { layoutDecisionFacts, resolveExhibitProduct } from './api/exhibitSchedule';
 import { createRequestGeneration } from './api/requestGeneration';
 import { loadSchemeDrawing } from './api/schemeDrawing';
@@ -978,6 +978,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     const mapped = isSeedFamilyResponse(resp)
       ? seedFamilyPlanToElements(resp, {
           parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
+          frontageLines: frontageLinesInPlanFrame(frontageRef.current),
         })
       : mfPlanToElements(resp);
 
@@ -2717,6 +2718,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         idPrefix: 'sfseed',
         house: true,
         parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
+        frontageLines: frontageLinesInPlanFrame(frontageRef.current),
       });
       if (mapped.elements.length === 0) {
         // 1023 Wellmoor Ct (2026-11-03), 1083 B Lakewalk Dr (2026-11-04): the
@@ -4344,8 +4346,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   const layoutFactsRevision = layoutDecision.revision ?? scene?.identity.planRevision ?? null;
   const canvasAnnotations = useMemo(() => {
     const line = access?.frontageLine;
-    const marked = garageEntries.length
-      ? [...sheetAnnotations, ...garageEntries.map(p => ({ kind: 'entry' as const, x: p[0] as number, y: p[1] as number, text: 'Garage entry' }))]
+    // Site curb entry (re-anchored to mapped frontage when the engine midpoint missed).
+    const siteEntry = displayElements
+      .map(e => e.properties?.siteEntry as number[] | undefined)
+      .find(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    const siteEntryMarks = siteEntry
+      ? [{ kind: 'entry' as const, x: siteEntry[0] as number, y: siteEntry[1] as number, text: 'Site entry' }]
+      : [];
+    const marked = garageEntries.length || siteEntryMarks.length
+      ? [
+          ...sheetAnnotations,
+          ...siteEntryMarks,
+          ...garageEntries.map(p => ({ kind: 'entry' as const, x: p[0] as number, y: p[1] as number, text: 'Garage entry' })),
+        ]
       : sheetAnnotations;
     const withBreak = routeBreak && routeBreakLabel
       ? [...marked, { kind: 'gap' as const, line: [routeBreak.from, routeBreak.to], x: routeBreak.from[0] ?? 0, y: routeBreak.from[1] ?? 0, text: routeBreakLabel }]
@@ -4366,6 +4379,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     const prev = line[Math.floor(line.length / 2) - 1] ?? line[0]!;
     return [...withBays, { kind: 'highlight' as const, line, x: ((mid[0] ?? 0) + (prev[0] ?? 0)) / 2, y: ((mid[1] ?? 0) + (prev[1] ?? 0)) / 2, text: access?.frontageLabel ?? 'Street frontage' }];
   }, [sheetAnnotations, access, showFrontage, routeBreak, routeBreakLabel, garageEntries, displayElements, mfAccess]);
+
 
   // Test evidence hook (dev builds only): the headless battery gate reads
   // what ACTUALLY rendered — who solved it, the basis line, the violation
