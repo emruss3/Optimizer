@@ -32,3 +32,32 @@ describe('The Lanes canonical record (audit 22f25e7: canonical IDs, not nearby n
     expect(site.units.some(u => /^25(0[1-9]|1[0-7]|2[1-9]|3[01]) W/i.test(u.address))).toBe(false);
   });
 });
+
+describe('The Lanes Phase 1 reference block (recorded unit envelopes)', () => {
+  type Ring = Array<[number, number]>;
+  const block = JSON.parse(readFileSync(resolve(__dirname, '../../../../qa/sites/the-lanes/phase1-envelopes.json'), 'utf8')) as {
+    commonElement: { outer2274: Ring }; units: Array<Unit & { sqft: number; ring2274: Ring }>;
+  };
+  const area = (r: Ring) => Math.abs(r.reduce((a, p, i) => { const q = r[(i + 1) % r.length]!; return a + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
+  const inside = (x: number, y: number, r: Ring) => {
+    let hit = false;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xi, yi] = r[i]!, [xj, yj] = r[j]!;
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+    }
+    return hit;
+  };
+  it('holds the 20 Phase 1 units, each a house-sized envelope inside the common element, none overlapping', () => {
+    expect(block.units.map(u => u.parcelNumber)).toEqual(site.units.filter(u => u.ogcFid).map(u => u.parcelNumber));
+    const centres = block.units.map(u => {
+      expect(area(u.ring2274)).toBeCloseTo(u.sqft, -1);
+      expect(u.sqft).toBeGreaterThan(700);
+      expect(u.sqft).toBeLessThan(950);
+      const n = u.ring2274.length - 1;
+      return [u.ring2274.slice(0, n).reduce((s, p) => s + p[0], 0) / n, u.ring2274.slice(0, n).reduce((s, p) => s + p[1], 0) / n] as [number, number];
+    });
+    for (const c of centres) expect(inside(c[0], c[1], block.commonElement.outer2274)).toBe(true);
+    for (let i = 0; i < block.units.length; i++) for (let j = 0; j < block.units.length; j++)
+      if (i !== j) expect(inside(centres[i]![0], centres[i]![1], block.units[j]!.ring2274)).toBe(false);
+  });
+});

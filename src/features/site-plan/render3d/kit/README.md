@@ -33,8 +33,11 @@ Authored assemblies placed by rule on top of the accepted plan. This is the Elec
      - Same counts, kinds and positions as before: within 0.002 ft, the millimetre rounding of the compiler.
      - About 7× faster on a plan that reaches the 420-tree cap.
      - The scene records `landscape.kit` (version, placement hash). The 4K manifest carries it as `planting.kit`, and the worker's report echoes it as `planting.environment_kit`.
-   - **Open:** `Kit.bed` along apartment walls (`ui/architecture/kit.ts`). It is built in wall coordinates inside the building generator, so it needs a `building-front` feature per wall run first.
+   - **Kept with the building, by decision:** `Kit.bed` (`ui/architecture/kit.ts`).
+     - Each design calls it with wall-local spans chosen around its own doors (15 call sites in house, town, block and infill).
+     - It is part of the building's authored assembly, like a porch, not site decoration placed by rule.
+     - Site decoration placed later must treat the building, and so its beds, as a mask.
 
    Each becomes a recipe, so there is one source of decoration with one set of masks.
 3. **Derivatives.** Near (mesh), mid (instanced, compressed mips) and far (billboard, or omitted), with screen-space hysteresis on a continuous route. Cycles reads the same placements with the `offline` variant from the render job manifest, which carries the kit hash.
-4. **Reference block and transfer.** A 100–150 ft street-to-alley route on The Lanes (`qa/sites/the-lanes/`), then the same kit unchanged on Meharry and on one untuned site.
+4. **Reference block and transfer.** Geometry is in: `qa/sites/the-lanes/phase1-envelopes.json` (20 recorded envelopes and the common element). Still to do: A 100–150 ft street-to-alley route on The Lanes (`qa/sites/the-lanes/`), then the same kit unchanged on Meharry and on one untuned site.
