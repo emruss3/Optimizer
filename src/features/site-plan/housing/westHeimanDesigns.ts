@@ -138,3 +138,74 @@ function westHeiman(variant: 'B2' | 'E2' | 'F2'): HomeDesign {
 }
 
 export const WEST_HEIMAN_DESIGNS = [westHeiman('B2'), westHeiman('E2'), westHeiman('F2')];
+
+// The Lanes types A, C, D, G and H (owner, 11-30: "check our architecture folder"). Source: The Bradley Projects,
+// "WEST HEIMAN · Presentation Plans and Elevations", 06/17/2025 (The Lanes/Architecture/RENDERINGS), sheets 001a–002h:
+// each type's floor plans (room program) and elevations with their material schedule. Every type stands on the same
+// recorded envelope and shell as B2/E2/F2: 19'-9" wide, three levels, a 16 ft rear garage on the alley. What each type
+// carries from its own sheets: its room program (named below) and its street face (base, siding, trim, front door,
+// window frames, roof). Room positions follow the nearest catalogue plan (B2, E2 or F2) and are schematic until the
+// type's own plan is digitised; the design says so.
+export const WEST_HEIMAN_TYPE_IDS = {
+  A: 'tn-west-heiman-a-presentation-v1', C: 'tn-west-heiman-c-presentation-v1', D: 'tn-west-heiman-d-presentation-v1',
+  G: 'tn-west-heiman-g-presentation-v1', H: 'tn-west-heiman-h-presentation-v1',
+} as const;
+type LanesType = keyof typeof WEST_HEIMAN_TYPE_IDS;
+
+const TYPE_SHEETS: Record<LanesType, {
+  base: 'B2' | 'E2' | 'F2'; sheet: string; program: string; rename?: Record<string, string>;
+  palette: [string, string, string]; baseFinish: Volume['finish']; entryDoor: string; windowFrame: string; roof?: 'metal' | 'shingle';
+  materials: string;
+}> = {
+  A: {
+    base: 'E2', sheet: '001a/002a',
+    program: 'Entry and garage; living floor with living, dining, kitchen, powder, furnace room and a balcony; three bedrooms and two baths on the top floor',
+    palette: ['#7e8e96', '#e6e0d4', '#5d4a3b'], baseFinish: 'stone', entryDoor: '#a99c84', windowFrame: '#1d1f21',
+    materials: 'Horizon stone veneer (Sedona) base; Hardie plank Boothbay Blue; Timber Bark fascia; black front windows; front door Foothills SW7514',
+  },
+  C: {
+    base: 'B2', sheet: '001c/002c', rename: { 'Bedroom 3': 'Flex', 'Closet 3': 'Flex storage' },
+    program: 'Entry, flex room and garage; living, dining and kitchen with bath 3 and bedroom 3; two bedrooms, laundry and furnace room on the top floor',
+    palette: ['#4b3c32', '#ddd8cc', '#95978a'], baseFinish: 'stone', entryDoor: '#8f8a80', windowFrame: '#1d1f21',
+    materials: 'Horizon stone veneer (Hermitage) base; front Hardie panel and batten Evergreen Fog SW9130; Hardie plank Rich Espresso; Iron Gray fascia; front door Adaptive Shade SW7053',
+  },
+  D: {
+    base: 'F2', sheet: '001d/002d', rename: { Study: 'Bedroom 3', 'Entry to study': 'Hallway' },
+    program: 'Entry with a front porch, furnace room and garage; living, dining, kitchen, bedroom 3 and bath 3; two bedrooms, two baths and laundry on the top floor',
+    palette: ['#a69d8a', '#ece7dc', '#6a5848'], baseFinish: 'limewash', entryDoor: '#7b8d68', windowFrame: '#1d1f21', roof: 'metal',
+    materials: 'Common bond brick, Nolin River (white) base; Hardie plank Cobblestone with board and batten Timber Bark; dark gray standing-seam roof; front door Garden Oasis BM699',
+  },
+  G: {
+    base: 'F2', sheet: '001g/002g', rename: { Study: 'Bedroom 3', 'Entry to study': 'Hallway' },
+    program: 'Entry, bedroom 4, bath 3 and garage; living, kitchen, powder, furnace room and a balcony; three bedrooms, two baths and laundry on the top floor',
+    palette: ['#76776f', '#e3e1da', '#243a42'], baseFinish: 'lap', entryDoor: '#3c4c5b', windowFrame: '#1d1f21',
+    materials: 'Hardie plank Aged Pewter; front vertical V-groove Dark Night SW6237; DaVinci shake (Black Oak) window awning; front door Anchors Aweigh SW9179',
+  },
+  H: {
+    base: 'B2', sheet: '001h/002h', rename: { 'Bedroom 3': 'Bedroom 4', 'Closet 3': 'Closet 4', 'Bath 3': 'Bath 4' },
+    program: 'Entry, bedroom 4, bath 4 and garage; living, kitchen, bedroom 3 and bath 3 with a balcony; two bedrooms, two baths and laundry on the top floor, open to below',
+    palette: ['#6a5848', '#e6e1d6', '#2e3236'], baseFinish: 'brick', entryDoor: '#8a8a5e', windowFrame: '#1d1f21',
+    materials: 'Common queen brick, Pin Oak base; Hardie plank Timber Bark; DaVinci shake (Black Oak) straight mansard; Iron Gray fascia; front door Artichoke SW6179',
+  },
+};
+
+function westHeimanType(t: LanesType): HomeDesign {
+  const s = TYPE_SHEETS[t];
+  const shell = westHeiman(s.base);
+  const rename = (name: string) => s.rename?.[name] ?? name;
+  return {
+    ...shell,
+    id: WEST_HEIMAN_TYPE_IDS[t],
+    name: `West Heiman ${t}`,
+    description: `${s.program}. Street face from the type's elevation sheet: ${s.materials}. Room positions follow the ${s.base} plan (schematic until sheet ${s.sheet.split('/')[0]} is digitised).`,
+    palette: s.palette,
+    entryDoor: s.entryDoor,
+    windowFrame: s.windowFrame,
+    ...(s.roof ? { roof: s.roof } : {}),
+    levels: shell.levels.map(l => ({ ...l, rooms: l.rooms.map(r => ({ ...r, name: rename(r.name) })), links: l.links.map(k => k.split(/([~|])/).map(part => (part === '~' || part === '|' ? part : rename(part))).join('')) })),
+    volumes: shell.volumes.map((v, i) => (i === 0 ? { ...v, finish: s.baseFinish } : v)),
+    rearLoadPrecedent: { source: `The Bradley Projects · West Heiman · Presentation Plans and Elevations ${s.sheet} · 06/17/2025 (room positions after ${s.base})` },
+  };
+}
+
+export const WEST_HEIMAN_TYPE_DESIGNS = (Object.keys(WEST_HEIMAN_TYPE_IDS) as LanesType[]).map(westHeimanType);
