@@ -129,6 +129,16 @@ const MULCH = mat(98, 76, 58);
 const LAMP_DARK = mat(36, 36, 40);
 const LAMP_GLOW = mat(255, 232, 176);
 const WINDOW_INTERIORS = [mat(96, 91, 82), mat(81, 86, 87), mat(112, 105, 94)];
+/**
+ * The room behind a window with depth (audit 664146b: upper glass read as painted). Seen from outside in
+ * daylight a room reads mid-toned: walls a little lighter than the original backing, the ceiling lighter, the floor
+ * darker. A Cycles A/B on 1710 Meharry: paler rooms (about sRGB 215) read as empty lit boxes; the original backing
+ * (about 96) reads as a dark hole. The flat backing above stays dark, so a pane with no room behind it
+ * never reads as a drawn white blind.
+ */
+const ROOM_WALLS = [mat(156, 150, 140), mat(144, 148, 147), mat(162, 154, 142)];
+const ROOM_CEILING = mat(176, 174, 168);
+const ROOM_FLOORS = [mat(124, 98, 74), mat(146, 128, 104), mat(98, 92, 86)];
 const ROLLER_SHADE = mat(168, 162, 148);
 const GARAGE_VOID = mat(34, 36, 40);
 const GARAGE_CONCRETE = mat(172, 170, 164, 'concrete');
@@ -197,11 +207,12 @@ export class Kit {
     this.flats.push({ id: this.id, polygon: [[p0[0], p0[1], z0], [p1[0], p1[1], z0], [p1[0], p1[1], z1], [p0[0], p0[1], z1]], color: m.color, surface: m.surface });
   }
   /** A shallow room behind an opening, with a ceiling, floor and side returns. */
-  recess(w: Wall, a: number, b: number, z0: number, z1: number, front: number, back: number, wall: Mat, floor: Mat): void {
+  recess(w: Wall, a: number, b: number, z0: number, z1: number, front: number, back: number, wall: Mat, floor: Mat, ceiling: Mat = floor): void {
     const point = (s: number, d: number, z: number) => [...on(w, s, d), z];
     this.panel(w, a, b, z0, z1, back, wall);
     for (const s of [a, b]) this.flat([point(s, front, z0), point(s, back, z0), point(s, back, z1), point(s, front, z1)], wall);
-    for (const z of [z0, z1]) this.flat([point(a, front, z), point(b, front, z), point(b, back, z), point(a, back, z)], floor);
+    this.flat([point(a, front, z0), point(b, front, z0), point(b, back, z0), point(a, back, z0)], floor);
+    this.flat([point(a, front, z1), point(b, front, z1), point(b, back, z1), point(a, back, z1)], ceiling);
   }
   /** A pane of glass on a wall. */
   pane(w: Wall, s0: number, s1: number, z0: number, z1: number, d: number, clear = false): void {
@@ -252,7 +263,7 @@ export class Kit {
       // The glass, shade and interior sit at three different depths in the jamb.
       const seed = hashId(`${this.seed}|${w.a}|${s.toFixed(2)}|${z0.toFixed(2)}`);
       const backing = pick(WINDOW_INTERIORS, seed);
-      if (o.interiorDepth) this.recess(w, a + f, b - f, z0 + f, z1 - f, d + 0.008, d - o.interiorDepth, backing, tone(backing, 0.9));
+      if (o.interiorDepth) this.recess(w, a + f, b - f, z0 + f, z1 - f, d + 0.008, d - o.interiorDepth, pick(ROOM_WALLS, seed), pick(ROOM_FLOORS, seed >>> 2), ROOM_CEILING);
       else this.panel(w, a + f, b - f, z0 + f, z1 - f, d + 0.008, backing);
       if (seed % 4 === 0) {
         const shadeBottom = z1 - f - (z1 - z0 - 2 * f) * (0.35 + (seed % 7) * 0.075);

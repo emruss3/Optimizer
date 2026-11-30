@@ -154,6 +154,10 @@ export function block(k: Kit, rings: number[][][], use: BuildingUse, height: Sce
   const win: WindowSpec = { frame: p.frame, grid: lite ? undefined : p.grid, glazed: use === 'apartments' };
   const door: WindowSpec = { ...win, grid: lite ? undefined : [2, 1] };
   const BAY = (style === 'heritage' ? 4.0 : 3.6) * bayScale;
+  /** How far an upper story's cladding stands proud of its windows, metres (about 5 1/2 in): the reveal. */
+  const REVEAL = 0.14;
+  /** A window is drawn here: the wall is not kept shut (a blank party wall, a garage level). */
+  const opened = (w: Wall, s: number, z: number) => { const r = k.shut?.(w, s, z) ?? null; return r !== 'blank' && r !== 'garage'; };
   walls.forEach((w, wi) => {
     if (w.len < 2.6) return;
     const nb = Math.max(1, Math.floor((w.len - 0.6) / BAY)), step = w.len / nb;
@@ -186,6 +190,8 @@ export function block(k: Kit, rings: number[][][], use: BuildingUse, height: Sce
     const skinned = style !== 'heritage' && !lite && n >= 2 && first < zB && use !== 'amenity';
     // a facade detail, like the proud cladding above it: the building's solid, which the plan fixes, is unchanged
     const SKIN = 0.18;
+    // the upper stories of an apartment block: the same construction, a thinner cladding skin
+    const revealed = use === 'apartments' && style !== 'heritage' && !lite && n >= 2;
     const holes: Array<[number, number, number, number]> = [];
     if (style !== 'heritage' && !lite && n >= 2 && first < zB) k.box(w, -0.04 - (skinned ? SKIN : 0), w.len + 0.04 + (skinned ? SKIN : 0), 0, (skinned ? SKIN : 0) + 0.07, first - 0.1, 0.2, p.trim);
     if (style === 'heritage' && !lite) {
@@ -230,6 +236,8 @@ export function block(k: Kit, rings: number[][][], use: BuildingUse, height: Sce
           holes.push([s - each - 0.05 - 0.06, s + each + 0.05 + 0.06, 0.82, gTop + 0.04]);
         }
       }
+      // the upper stories' openings, recorded where a window is actually drawn, for the reveal below
+      const upper: Array<[number, number, number, number, number]> = [];
       for (let st = 1; st < n; st++) {
         const z0 = lv[st - 1] ?? first, z1 = lv[st] ?? top, head = Math.min(z1 - 0.35, z0 + 2.3);
         const crown = crowned && st === n - 1;
@@ -252,7 +260,39 @@ export function block(k: Kit, rings: number[][][], use: BuildingUse, height: Sce
           k.window(w, s, Math.min(step - 1.5, 2.3), z0 + 0.75, head, win, proud);
         } else {
           const each = Math.min(0.95, (step - 1.4) / 2);
-          if (each > 0.45) k.windows(w, s, 2, each, z0 + 0.9, head, win, proud);
+          if (each > 0.45) {
+            k.windows(w, s, 2, each, z0 + 0.9, head, win, proud);
+            if (revealed) {
+              const total = 2 * each + 0.1;
+              for (let i = 0; i < 2; i++) {
+                const c = s - total / 2 + each / 2 + i * (each + 0.1);
+                if (opened(w, c, z0 + 0.9)) upper.push([st, c - each / 2 - 0.06, c + each / 2 + 0.06, z0 + 0.87, head + 0.04]);
+              }
+            }
+          }
+        }
+      }
+      // Audit 664146b: upper windows read as glass painted on the wall. The upper stories' cladding is a
+      // skin standing REVEAL proud of the windows, as the ground story's masonry is, so every opening is a
+      // true recess with jambs, a head and a sill in the wall's own material that catch their own shadow.
+      // A facade detail: the building's solid, which the plan fixes, is unchanged.
+      if (revealed && !balcony) {
+        const x0 = b * step - (b === 0 ? REVEAL : 0), x1 = (b + 1) * step + (b === nb - 1 ? REVEAL : 0);
+        const mat = alt ? p.body2 : p.body;
+        for (let st = 1; st < n; st++) {
+          if (crowned && st === n - 1) continue;
+          const z0 = lv[st - 1] ?? first, z1 = lv[st] ?? top;
+          const skin = (s0: number, s1: number, za: number, zb: number) => {
+            if (s1 - s0 > 0.02 && zb - za > 0.02) k.box(w, s0, s1, proud, proud + REVEAL, za, zb - za, mat);
+          };
+          let at = x0;
+          for (const [, s0, s1, h0, h1] of upper.filter(h => h[0] === st).sort((u, v) => u[1] - v[1])) {
+            skin(at, s0, z0, z1);
+            skin(s0, s1, z0, h0);
+            skin(s0, s1, h1, z1);
+            at = Math.max(at, s1);
+          }
+          skin(at, x1, z0, z1);
         }
       }
     }

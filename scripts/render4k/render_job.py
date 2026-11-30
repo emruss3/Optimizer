@@ -55,6 +55,8 @@ def parse_args():
     p.add_argument("--assets", default="", help="the render kit's cache (fetch_assets.py); default: out/assets when it exists")
     p.add_argument("--check-only", action="store_true", help="run the checks, render nothing")
     p.add_argument("--exr", action="store_true", help="also write a half-float linear EXR master")
+    p.add_argument("--region", default="", help="render only this part of the frame, x0,y0,x1,y1 in pixels of the full "
+                   "resolution from the top left (a 100%% crop for an A/B without a full still); the file is named <camera>-region.png")
     p.add_argument("--allow-version", action="store_true", help="run on a Blender other than the pinned 4.5 LTS")
     return p.parse_args(argv)
 
@@ -337,7 +339,16 @@ def slot_material(slot):
         # The model exports a single surface for each pane. A smooth dielectric
         # reflection and straight-through transmission represent thin glazing.
         fresnel = nt.nodes.new("ShaderNodeFresnel")
-        fresnel.inputs["IOR"].default_value = 1.5
+        # Thin glass reflects the same from either side. The node takes a back face for the inside of a solid and
+        # inverts the IOR there, which past about 42 degrees is total internal reflection: a pure mirror. The model's
+        # panes face into the building, so from the street every upper pane mirrored the sky and hid the room behind
+        # it (audit 664146b: "upper-floor glass looks painted"). On a back face the IOR is given pre-inverted.
+        back = nt.nodes.new("ShaderNodeNewGeometry")
+        ior = nt.nodes.new("ShaderNodeMix"); ior.data_type = "FLOAT"
+        ior.inputs["A"].default_value = 1.5
+        ior.inputs["B"].default_value = 1 / 1.5
+        link(back.outputs["Backfacing"], ior.inputs["Factor"])
+        link(ior.outputs["Result"], fresnel.inputs["IOR"])
         transmission = nt.nodes.new("ShaderNodeBsdfTransparent")
         transmission.inputs["Color"].default_value = (0.96, 0.98, 0.99, 1)
         reflection = nt.nodes.new("ShaderNodeBsdfGlossy")
@@ -913,6 +924,18 @@ def setup_cycles(job, args):
     return {"backend": args.device, "devices": names, "threads": scene.render.threads, "adaptive_threshold": args.adaptive_threshold}
 
 
+def _region(text, w, h):
+    """A crop of the frame, x0,y0,x1,y1 in pixels from the top left, clamped to it; None when not asked for."""
+    if not text:
+        return None
+    x0, y0, x1, y1 = (int(float(v)) for v in text.split(","))
+    x0, x1 = sorted((max(0, min(w, x0)), max(0, min(w, x1))))
+    y0, y1 = sorted((max(0, min(h, y0)), max(0, min(h, y1))))
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        raise SystemExit(f"render4k: the region {text} is empty at {w}x{h}")
+    return x0, y0, x1, y1
+
+
 def render(job, cams, job_dir, args, report):
     scene = bpy.context.scene
     images = {}
@@ -924,11 +947,21 @@ def render(job, cams, job_dir, args, report):
         scene.render.image_settings.file_format = "PNG"
         scene.render.image_settings.color_mode = "RGB"
         scene.render.image_settings.color_depth = "16"
-        scene.render.filepath = os.path.join(job_dir, f"{cid}.png")
+        region = _region(args.region, w, h)
+        scene.render.use_border = scene.render.use_crop_to_border = region is not None
+        if region:
+            x0, y0, x1, y1 = region
+            # Blender's border runs from the bottom left, as fractions of the frame
+            scene.render.border_min_x, scene.render.border_max_x = x0 / w, x1 / w
+            scene.render.border_min_y, scene.render.border_max_y = 1 - y1 / h, 1 - y0 / h
+        name = f"{cid}-region.png" if region else f"{cid}.png"
+        scene.render.filepath = os.path.join(job_dir, name)
         started = time.monotonic()
         bpy.ops.render.render(write_still=True)
-        images[cid] = {"file": f"{cid}.png", "width": w, "height": h, "samples": args.samples,
+        images[cid] = {"file": name, "width": w, "height": h, "samples": args.samples,
                        "seconds": round(time.monotonic() - started, 2)}
+        if region:
+            images[cid]["region"] = list(region)
         if args.exr:
             scene.render.image_settings.file_format = "OPEN_EXR"
             scene.render.image_settings.color_depth = "16"
