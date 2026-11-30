@@ -17,6 +17,9 @@ export const STREET_STANDARDS = {
   /** Steepest grade of a residential local street: 10% (Metro Public Works subdivision street specifications; the
    *  engine's street_grade_max_pct). Minor local streets may reach 12%; this keeps the residential limit. */
   maxGrade: 0.10,
+  /** Steepest grade of a private lane or shared drive: 15% (the engine's private_drive_grade_max_pct, the standard its
+   *  test rows state since 11-10; 17% is allowed for 100 ft, not drawn here). */
+  laneMaxGrade: 0.15,
   /** Flattest grade a curbed street keeps for drainage: 1% (Metro Stormwater Management Manual: curb-and-gutter grades
    *  not below 1% without approval). Reported where the ground leaves the profile flatter; not forced. */
   minGrade: 0.01,
@@ -86,7 +89,7 @@ export function stationsAlong(line: Line, step: number): { pts: Array<[number, n
  * ground, or at another street). The design follows the ground's trend inside the grade limit, and each grade change is
  * spread over a vertical curve no sharper than K allows. Returns the design elevations.
  */
-export function designProfile(ground: number[], ds: number, pins: Map<number, number>, std = STREET_STANDARDS): number[] {
+export function designProfile(ground: number[], ds: number, pins: Map<number, number>, std: { maxGrade: number; kCrestFt: number; kSagFt: number; trendM: number } = STREET_STANDARDS): number[] {
   const n = ground.length;
   if (n === 0) return [];
   if (n === 1) return [pins.get(0) ?? ground[0]!];
@@ -132,7 +135,7 @@ export function designProfile(ground: number[], ds: number, pins: Map<number, nu
 }
 
 /** Design every street: the longest first, so a through street governs and a street meeting it takes its elevation. */
-export function designStreets(survey: Pick<Terrain, 'heightAt'>, lines: Array<{ id: string; line: Line }>, std = STREET_STANDARDS): StreetProfile[] {
+export function designStreets(survey: Pick<Terrain, 'heightAt'>, lines: Array<{ id: string; line: Line; privateLane?: boolean }>, std = STREET_STANDARDS): StreetProfile[] {
   const ordered = lines.filter(l => l.line.length >= 2)
     .map(l => ({ ...l, len: l.line.slice(1).reduce((t, p, i) => t + dist(l.line[i]!, p), 0) }))
     .sort((a, b) => b.len - a.len);
@@ -148,10 +151,19 @@ export function designStreets(survey: Pick<Terrain, 'heightAt'>, lines: Array<{ 
     const ds = s[1]! - s[0]!;
     const ground = pts.map(p => survey.heightAt(p[0], p[1]));
     const pins = new Map<number, number>();
-    for (const end of [0, pts.length - 1]) pins.set(end, nearestDesign(pts[end]!, std.stationM * 2.5) ?? ground[end]!);
+    const limit = l.privateLane ? std.laneMaxGrade : std.maxGrade;
+    const ends = [0, pts.length - 1].map(end => ({ end, junction: nearestDesign(pts[end]!, std.stationM * 2.5) }));
+    for (const e of ends) pins.set(e.end, e.junction ?? ground[e.end]!);
+    // both ends cannot be met within the grade limit (steep land): the street holds its grade and its free end meets the
+    // ground in cut or fill; a junction end always holds
+    const span = s[s.length - 1]! - s[0]!;
+    if (Math.abs(pins.get(0)! - pins.get(pts.length - 1)!) > limit * span) {
+      const free = ends.find(e => e.junction == null && e.end !== 0) ?? ends.find(e => e.junction == null);
+      if (free) pins.delete(free.end);
+    }
     // a junction along this street's length, where an earlier street's end or station meets it
     pts.forEach((p, i) => { if (i > 0 && i < pts.length - 1) { const zj = nearestDesign(p, std.stationM * 0.6); if (zj != null) pins.set(i, zj); } });
-    const design = designProfile(ground, ds, pins, std);
+    const design = designProfile(ground, ds, pins, l.privateLane ? { ...std, maxGrade: std.laneMaxGrade } : std);
     let maxGrade = 0, minK: number | null = null, flatM = 0;
     for (let i = 1; i < design.length; i++) {
       const gr = Math.abs(design[i]! - design[i - 1]!) / ds;

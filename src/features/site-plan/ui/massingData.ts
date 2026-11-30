@@ -141,7 +141,7 @@ export function buildMassingData(
   roads: Array<{ id?: string; path: number[][] }>;
   /** The plan's own streets, centre lines in local metres (from the engine's street lines): what the grading profiles
    *  each street along (render3d/streetDesign). */
-  streetLines?: Array<{ id: string; path: number[][] }>;
+  streetLines?: Array<{ id: string; path: number[][]; privateLane?: boolean }>;
   /** Stall stripes, where a bay's reported count divides into whole stalls. */
   stripes: Array<{ path: number[][] }>;
   /** Parked cars in some of those stalls. Illustration. */
@@ -556,13 +556,15 @@ export function buildMassingData(
   const extent = Math.max((maxX - minX) * frame.kx, (maxY - minY) * frame.ky, 10);
   const terrain = ground?.topo ? makeTerrain(ground.topo, q => { const v = m(point2274To3857(q)); return [v[0] ?? 0, v[1] ?? 0]; }) : null;
   // the plan's street centre lines (EPSG:2274 on the street elements) in local metres, for the street profiles
-  const streetLines: Array<{ id: string; path: number[][] }> = [];
+  const streetLines: Array<{ id: string; path: number[][]; privateLane?: boolean }> = [];
   for (const el of drawable) {
     const p = el.properties as { centerline2274?: unknown; extraCenterlines2274?: unknown } | undefined;
     const lines = [p?.centerline2274, ...(Array.isArray(p?.extraCenterlines2274) ? p!.extraCenterlines2274 as unknown[] : [])];
     lines.forEach((line, k) => {
       if (!Array.isArray(line) || line.length < 2 || !line.every(q => Array.isArray(q) && typeof q[0] === 'number')) return;
-      streetLines.push({ id: `${el.id}:cl${k}`, path: (line as number[][]).map(q => m(point2274To3857(q))) });
+      // a private lane or shared drive is held to its own grade limit, not a public street's
+      const privateLane = el.properties?.privateDrive === true || /private (drive|lane)|shared drive/i.test(el.name ?? '');
+      streetLines.push({ id: `${el.id}:cl${k}`, path: (line as number[][]).map(q => m(point2274To3857(q))), ...(privateLane ? { privateLane: true } : {}) });
     });
   }
   return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain,

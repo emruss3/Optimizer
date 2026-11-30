@@ -42,6 +42,13 @@ describe('street profile, designed to code (owner, 11-30)', () => {
     expect(measure(zz, ds).maxGrade).toBeLessThanOrEqual(S.maxGrade + 1e-6);
     expect(zz[40]!).toBeCloseTo(-0.10 * 40 * ds, 1);
   });
+  it('holds a private lane to 15%, a public street to 10%', () => {
+    const steep = { heightAt: (x: number) => -0.2 * x };
+    const [lane, street] = [designStreets(steep, [{ id: 'l', line: [[0, 0], [200, 0]], privateLane: true }])[0]!, designStreets(steep, [{ id: 's', line: [[0, 50], [200, 50]] }])[0]!];
+    expect(lane.maxGrade).toBeLessThanOrEqual(S.laneMaxGrade + 1e-6);
+    expect(lane.maxGrade).toBeGreaterThan(S.maxGrade + 0.02);
+    expect(street.maxGrade).toBeLessThanOrEqual(S.maxGrade + 1e-6);
+  });
   it('a street meeting another takes its elevation at the junction', () => {
     const tilted = { heightAt: (x: number, y: number) => 0.04 * x + 0.02 * y + 0.8 * Math.sin(x / 15) };
     const profiles = designStreets(tilted, [

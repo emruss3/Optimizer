@@ -11,7 +11,8 @@ Every plan that carries its street centrelines (the engine's `street_lines_wkt`)
 1. **Profile.**
    - Stations every 5 m along each centreline read the existing ground.
    - The design follows the ground's trend (a 60 m running mean), not its bumps, so a street may slope with the land.
-   - It is held to the grade limit, and each grade change is rounded by a vertical curve no sharper than AASHTO's K for the design speed.
+   - It is held to the grade limit (10% public, 15% private lane), and each grade change is rounded by a vertical curve no sharper than AASHTO's K for the design speed.
+   - Where the land is too steep for both ends to meet the ground within that limit, the street holds its grade and its free end meets the ground in cut or fill. A junction end always holds.
    - The longest street is designed first. A street that meets it takes its elevation at the junction. Any other end meets the existing ground.
 2. **Section.**
    - The pavement is crowned 4 in at the centreline.
@@ -30,6 +31,7 @@ Plans without street centrelines, such as apartment sites with drive aisles, kee
 | Rule | Value | Source |
 | --- | --- | --- |
 | Steepest street grade | 10%, residential local street (minor local up to 12%) | Metro Public Works Subdivision Street Design Specifications; engine `street_grade_max_pct` |
+| Steepest private lane or shared drive | 15% (17% allowed for 100 ft, not drawn) | engine `private_drive_grade_max_pct`; confirmed by the owner 2026-11-30: lanes 15%, public streets 10% |
 | Flattest grade | 1%, reported where the design is flatter, not forced | Metro Stormwater Management Manual (curb-and-gutter grades) |
 | Vertical curves | parabolic; K 19 at crests, 37 at sags (30 mph) | Subdivision Regulations require K and design speed on the plans to AASHTO; AASHTO Green Book stopping-sight-distance K |
 | Design speed | 30 mph local street | Metro Public Works specifications |

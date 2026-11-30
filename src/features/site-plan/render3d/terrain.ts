@@ -295,7 +295,7 @@ export function gradeMassingSite(data: MassingData): Grade | null {
     .filter(r => r.length >= 3);
   // a plan that carries its street centrelines gets designed streets (render3d/streetDesign): a profile along each, the
   // crowned section swept along it, pads set from the street, and 3:1 tie-ins to the existing ground
-  const lines = (data.streetLines ?? []).filter(l => l.path.length >= 2).map(l => ({ id: l.id, line: l.path.map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]) }));
+  const lines = (data.streetLines ?? []).filter(l => l.path.length >= 2).map(l => ({ id: l.id, line: l.path.map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]), ...(l.privateLane ? { privateLane: true } : {}) }));
   if (lines.length) {
     const streets = data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3);
     const others = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? '') && !['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3);
@@ -312,7 +312,7 @@ export function gradeMassingSite(data: MassingData): Grade | null {
  */
 export function gradeDesigned(
   survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]> }>,
-  streets: Array<Array<[number, number]>>, others: Array<Array<[number, number]>>, lines: Array<{ id: string; line: Array<[number, number]> }>,
+  streets: Array<Array<[number, number]>>, others: Array<Array<[number, number]>>, lines: Array<{ id: string; line: Array<[number, number]>; privateLane?: boolean }>,
   std = STREET_STANDARDS,
 ): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
