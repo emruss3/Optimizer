@@ -110,6 +110,8 @@ export interface WindowSpec {
   interiorDepth?: number;
   /** An authored room pocket already provides the opaque surfaces behind the glass. */
   roomBehindGlass?: boolean;
+  /** Window in a cut masonry/cladding opening. The outer wall face is still d. */
+  insetJoinery?: boolean;
 }
 
 export interface Architecture {
@@ -129,6 +131,16 @@ const MULCH = mat(98, 76, 58);
 const LAMP_DARK = mat(36, 36, 40);
 const LAMP_GLOW = mat(255, 232, 176);
 const WINDOW_INTERIORS = [mat(96, 91, 82), mat(81, 86, 87), mat(112, 105, 94)];
+/**
+ * The room behind a window with depth (audit 664146b: upper glass read as painted). Seen from outside in
+ * daylight a room reads mid-toned: walls a little lighter than the original backing, the ceiling lighter, the floor
+ * darker. A Cycles A/B on 1710 Meharry: paler rooms (about sRGB 215) read as empty lit boxes; the original backing
+ * (about 96) reads as a dark hole. The flat backing above stays dark, so a pane with no room behind it
+ * never reads as a drawn white blind.
+ */
+const ROOM_WALLS = [mat(156, 150, 140), mat(144, 148, 147), mat(162, 154, 142)];
+const ROOM_CEILING = mat(176, 174, 168);
+const ROOM_FLOORS = [mat(124, 98, 74), mat(146, 128, 104), mat(98, 92, 86)];
 const ROLLER_SHADE = mat(168, 162, 148);
 const GARAGE_VOID = mat(34, 36, 40);
 const GARAGE_CONCRETE = mat(172, 170, 164, 'concrete');
@@ -197,11 +209,12 @@ export class Kit {
     this.flats.push({ id: this.id, polygon: [[p0[0], p0[1], z0], [p1[0], p1[1], z0], [p1[0], p1[1], z1], [p0[0], p0[1], z1]], color: m.color, surface: m.surface });
   }
   /** A shallow room behind an opening, with a ceiling, floor and side returns. */
-  recess(w: Wall, a: number, b: number, z0: number, z1: number, front: number, back: number, wall: Mat, floor: Mat): void {
+  recess(w: Wall, a: number, b: number, z0: number, z1: number, front: number, back: number, wall: Mat, floor: Mat, ceiling: Mat = floor): void {
     const point = (s: number, d: number, z: number) => [...on(w, s, d), z];
     this.panel(w, a, b, z0, z1, back, wall);
     for (const s of [a, b]) this.flat([point(s, front, z0), point(s, back, z0), point(s, back, z1), point(s, front, z1)], wall);
-    for (const z of [z0, z1]) this.flat([point(a, front, z), point(b, front, z), point(b, back, z), point(a, back, z)], floor);
+    this.flat([point(a, front, z0), point(b, front, z0), point(b, back, z0), point(a, back, z0)], floor);
+    this.flat([point(a, front, z1), point(b, front, z1), point(b, back, z1), point(a, back, z1)], ceiling);
   }
   /** A pane of glass on a wall. */
   pane(w: Wall, s0: number, s1: number, z0: number, z1: number, d: number, clear = false): void {
@@ -237,6 +250,49 @@ export class Kit {
       this.pane(w, a, b, z0, z1, d + 0.04);
       return;
     }
+    if (o.insetJoinery) {
+      // A layered opening, not a dark decal on the house: interior stop, deep-lined
+      // jambs, face flashing and a sloping sill. The opening itself is unchanged.
+      const frame = 0.047, setBack = d - 0.105;
+      const insideA = a + frame, insideB = b - frame;
+      const low = z0 + frame, high = z1 - frame;
+      const along = (s: number, depth: number, z: number) => [...on(w, s, depth), z];
+      const reveal = o.sill ?? o.frame;
+      const casing = o.casing ?? o.frame;
+      const ledge = 0.105;
+      // Returns run to the actual opening edges, leaving the room pocket unobstructed.
+      this.box(w, a, insideA, setBack, d + 0.028, z0, z1 - z0, reveal);
+      this.box(w, insideB, b, setBack, d + 0.028, z0, z1 - z0, reveal);
+      this.box(w, insideA, insideB, setBack, d + 0.029, high, frame, reveal);
+      this.box(w, insideA, insideB, setBack, d + 0.026, z0, frame, reveal);
+      const trimA = Math.max(0, a - 0.055), trimB = Math.min(w.len, b + 0.055);
+      this.box(w, trimA, trimB, d - 0.01, d + ledge, z0 - 0.043, 0.018, casing);
+      this.flat([along(trimA, d, z0 - 0.002), along(trimB, d, z0 - 0.002),
+        along(trimB, d + ledge, z0 - 0.024), along(trimA, d + ledge, z0 - 0.024)], casing);
+      for (const edge of [trimA, trimB]) this.flat([
+        along(edge, d, z0 - 0.025), along(edge, d, z0 - 0.002), along(edge, d + ledge, z0 - 0.025),
+      ], casing);
+      this.box(w, trimA, trimB, d, d + 0.068, z1 + 0.009, 0.022, casing);
+      const sash = 0.022, paneDepth = setBack + 0.009, barDepth = paneDepth + 0.017;
+      this.box(w, insideA, insideA + sash, setBack, barDepth, low, high - low, o.frame);
+      this.box(w, insideB - sash, insideB, setBack, barDepth, low, high - low, o.frame);
+      for (const z of [low, high - sash]) this.box(w, insideA, insideB, setBack, barDepth, z, sash, o.frame);
+      if (!o.roomBehindGlass) {
+        const backing = pick(WINDOW_INTERIORS, hashId(`${this.seed}|${w.a}|${s.toFixed(2)}|${z0.toFixed(2)}`));
+        this.recess(w, insideA, insideB, low, high, setBack, d - Math.max(0.22, o.interiorDepth ?? 0.31), backing, tone(backing, 0.9));
+      }
+      this.pane(w, insideA, insideB, low, high, paneDepth, o.glazed);
+      const [cols, rows] = o.grid ?? [1, 1];
+      for (let i = 1; i < cols; i++) {
+        const x = insideA + (insideB - insideA) * i / cols;
+        this.box(w, x - 0.012, x + 0.012, paneDepth, barDepth, low, high - low, o.frame);
+      }
+      for (let i = 1; i < rows; i++) {
+        const z = low + (high - low) * i / rows;
+        this.box(w, insideA, insideB, paneDepth, barDepth, z - 0.012, 0.024, o.frame);
+      }
+      return;
+    }
     // The frame stands 4 inches proud of the glass, so the opening has a reveal and casts its own
     // shadow. Its head is a drip cap a little wider and deeper than the jambs, and its foot is a
     // sill that sheds water past the wall: the two lines a real window draws on a facade.
@@ -252,7 +308,7 @@ export class Kit {
       // The glass, shade and interior sit at three different depths in the jamb.
       const seed = hashId(`${this.seed}|${w.a}|${s.toFixed(2)}|${z0.toFixed(2)}`);
       const backing = pick(WINDOW_INTERIORS, seed);
-      if (o.interiorDepth) this.recess(w, a + f, b - f, z0 + f, z1 - f, d + 0.008, d - o.interiorDepth, backing, tone(backing, 0.9));
+      if (o.interiorDepth) this.recess(w, a + f, b - f, z0 + f, z1 - f, d + 0.008, d - o.interiorDepth, pick(ROOM_WALLS, seed), pick(ROOM_FLOORS, seed >>> 2), ROOM_CEILING);
       else this.panel(w, a + f, b - f, z0 + f, z1 - f, d + 0.008, backing);
       if (seed % 4 === 0) {
         const shadeBottom = z1 - f - (z1 - z0 - 2 * f) * (0.35 + (seed % 7) * 0.075);

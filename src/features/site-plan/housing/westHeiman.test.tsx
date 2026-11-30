@@ -202,3 +202,21 @@ describe('feet in the studio read to two decimals at most (owner, 11-27)', () =>
     expect(text.match(/.{0,60}\d\.\d{3,}.{0,20}/g) ?? []).toEqual([]);
   });
 });
+
+it('applies photo-informed frontage detail without changing glazing, door anchors or roof height', async () => {
+  const { drawHome } = await import('./architecture');
+  const { Kit } = await import('../ui/architecture/kit');
+  for (const design of WEST_HEIMAN_DESIGNS) {
+    const before = { ...design };
+    delete before.frontFinishStudy;
+    const prior = drawHome(new Kit('same', 'before'), before);
+    const updated = drawHome(new Kit('same', 'before'), design);
+    expect(updated.glass).toEqual(prior.glass);
+    expect(updated.slabs.filter(s => s.approach)).toEqual(prior.slabs.filter(s => s.approach));
+    expect(updated.slabs.length).toBeGreaterThan(prior.slabs.length);
+    // the cantilever soffit is drawn for every design (not only a street finish), so it is in both counts
+    expect(updated.flats.length).toBeGreaterThanOrEqual(prior.flats.length);
+    expect(roofHeight(design)).toBe(roofHeight(before));
+    expect(designBounds(design)).toEqual(designBounds(before));
+  }
+});

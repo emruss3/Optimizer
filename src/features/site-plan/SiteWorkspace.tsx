@@ -165,6 +165,9 @@ function starterBoundary(geometry: Polygon | MultiPolygon | undefined): Polygon 
 }
 
 /** A saved plan's schedule as the scene's plan revision reads it (the same units and stalls the sheet is built from). */
+/** What putting a by-right answer on the sheet did: accepted, and the plan revision it accepted (null for an empty answer). */
+export interface SfV1Applied { accepted: boolean; revision: string | null }
+
 function savedSchedule(m: { totalUnits?: number | null; stallsDrawn?: number | null; stallsProvided?: number | null; parkingStatus?: string | null } | null | undefined) {
   return m ? { units: m.totalUnits ?? null, stalls: m.stallsDrawn ?? m.stallsProvided ?? null, status: m.parkingStatus ?? null } : null;
 }
@@ -423,7 +426,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   // (the default drew no lots, the same lots on a worse plan, or fewer lots).
   const [sfV1AutoBest, setSfV1AutoBest] = useState<SfV1AutoBest | null>(null);
   const sfV1ShownRef = useRef<string>('loop');
-  const renderSfV1Ref = useRef<((resp: SfV1Response, opt: SfV1Options, shown: string) => Promise<void>) | null>(null);
+  const renderSfV1Ref = useRef<((resp: SfV1Response, opt: SfV1Options, shown: string, stillWanted?: () => boolean) => Promise<SfV1Applied>) | null>(null);
   const elementsRef = useRef<Element[]>([]);
   const metricsRef = useRef<typeof metrics>(metrics);
   // The layout choice on multifamily land (the owner, 2026-11-04): the
@@ -1823,8 +1826,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
    * stay on the sheet as context (1083 B Lakewalk Dr once titled its 0-lot
    * sheet "CONCEPT LAYOUT PLAN · 0 lots" because the hatch counted as a plan).
    */
-  const renderSfV1Answer = useCallback(async (resp: SfV1Response, opt: SfV1Options, shown: string): Promise<void> => {
-    if (contextOgcFid == null) return;
+  const renderSfV1Answer = useCallback(async (resp: SfV1Response, opt: SfV1Options, shown: string, stillWanted?: () => boolean): Promise<SfV1Applied> => {
+    // Audit 664146b: the answer is on the sheet only when this says so. The label is set with the geometry it
+    // describes, never before the gate, and the request is re-checked after every wait (parcel, sequence, caller's own).
+    const callParcel = parcelIdStr;
+    const live = () => parcelIdRef.current === callParcel && (stillWanted?.() ?? true);
+    const REJECTED: SfV1Applied = { accepted: false, revision: null };
+    if (contextOgcFid == null) return REJECTED;
+    const commitLabel = () => { setSfV1Shown(shown); sfV1ShownRef.current = shown; };
     const settleEmpty = (s: SfV1Summary, warnings: string[], context: Element[] = []) => {
       const base0 = elements.filter(el => !isSfPlanElement(el) && !isMfPlanElement(el));
       setPlanOutput([...base0, ...context], {
@@ -1845,8 +1854,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       setPlanBasis(s.basisLine);
       setLotFitSummary(s.basisLine);
     };
-    setSfV1Shown(shown);
-    sfV1ShownRef.current = shown;
     if (resp.status === 'skipped' || resp.error) {
       setSfV1HoleOverlap(null);
       setBfeContour(null);
@@ -1854,14 +1861,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       // flood hold that is the reason goes on the sheet (0 Hickory Bend Dr:
       // all 5.24 ac in the SFHA; the sheet used to be blank beside "skipped").
       const site = resp.status === 'skipped' ? await fetchSfV1Site(contextOgcFid, opt.flood ?? null) : null;
+      if (!live()) return REJECTED;
       setSfV1Site(site);
       const { elements: context, summary: skipped } = sfV1ToElements(resp, {
         holdWkt: site?.holdWkt ?? null,
         nobuildWkt: site?.nobuildWkt ?? null,
         overrideRequested: isOverride(opt),
       });
+      commitLabel();
       settleEmpty(skipped, skipped.reason ? [skipped.reason] : [], context.filter(e => e.type === 'greenspace'));
-      return;
+      return { accepted: true, revision: null };
     }
     // The earthwork view. The ground-at-BFE line is context wherever the parcel
     // has a BFE (it shows why the flood land is held out); the pads are coloured
@@ -1874,6 +1883,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       padTarget != null ? fetchPadFill(contextOgcFid, resp.pads_wkt as string, padTarget) : Promise.resolve(null),
       bfeFt != null ? fetchBfeContour(contextOgcFid, bfeFt) : Promise.resolve(null),
     ]);
+    if (!live()) return REJECTED;
     setSfV1Site(site);
     setBfeContour(bfeFt != null && bfeLines ? { bfeFt, lines: bfeLines.map(l => l.coordinates as number[][]) } : null);
     const { elements: drawn, summary: answer } = sfV1ToElements(resp, {
@@ -1895,10 +1905,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       setSfV1HoleOverlap(null);
     }
     if (answer.lots === 0 || drawn.length === 0) {
+      commitLabel();
       settleEmpty(answer, answer.notes, drawn.filter(e => e.type === 'greenspace'));
-      return;
+      return { accepted: true, revision: null };
     }
-    if (!gateNonGesturePlan(drawn, 'By-right subdivision')) return;
+    if (!gateNonGesturePlan(drawn, 'By-right subdivision')) return REJECTED;
+    commitLabel();
     const base = elements.filter(el => !isSfPlanElement(el) && !isMfPlanElement(el));
     // KPI strip: lots and land, the server's counts verbatim; the plan's
     // own failed tests and notes are its warnings.
@@ -1961,6 +1973,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     setServerPlanError(null);
     setPlanBasis(answer.basisLine);
     setLotFitSummary(answer.basisLine);
+    return { accepted: true, revision: planRevision(planElements) };
   }, [contextOgcFid, elements, setPlanOutput, gateNonGesturePlan, parcel?.geometry, parcelIdStr]);
   renderSfV1Ref.current = renderSfV1Answer;
   elementsRef.current = elements;
@@ -2019,15 +2032,24 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       // lots; the default stays only when it draws strictly more.
       const auto = chooseAutoBest(r.data, sfV1DefaultRespRef.current);
       const seedDrawn = elementsRef.current.some(e => e.id.startsWith('sfseed-'));
-      let sheetLots = sfV1DefaultRespRef.current?.lots ?? 0;
+      const sheetLots = sfV1DefaultRespRef.current?.lots ?? 0;
+      const next = (lots: number) => {
+        autoDrawLotOfRecordHouse(lots);
+        // under the fill scenario every run is the heavy one, so the search waits to be asked (as the comparison does)
+        if (!opt.flood) void runDeepSearch(fid, opt, seq, lots);
+      };
       if (auto && r.data.best && sfV1ShownRef.current === 'loop' && !seedDrawn && !userOwnsPlan() && renderSfV1Ref.current) {
-        setSfV1AutoBest(auto);
-        void renderSfV1Ref.current(r.data.best, opt, auto.requested);
-        sheetLots = Math.max(sheetLots, r.data.best.lots ?? 0);
+        const best = r.data.best;
+        // The deep search starts once the sheet has settled on the best (or refused it): it reads the label on the
+        // sheet to tell the user's own choice from this one, and counts the best's lots only if the sheet took it.
+        void renderSfV1Ref.current(best, opt, auto.requested, () => seq === competitionSeqRef.current).then(applied => {
+          if (seq !== competitionSeqRef.current) return;
+          if (applied.accepted) setSfV1AutoBest(auto);
+          next(applied.accepted ? Math.max(sheetLots, best.lots ?? 0) : sheetLots);
+        });
+      } else {
+        next(sheetLots);
       }
-      autoDrawLotOfRecordHouse(sheetLots);
-      // under the fill scenario every run is the heavy one, so the search waits to be asked (as the comparison does)
-      if (!opt.flood) void runDeepSearch(fid, opt, seq, sheetLots);
     });
   }, []);
 
@@ -2072,14 +2094,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         deepOfferRef.current = { plan: d.plan, opt, parcel: parcelIdRef.current, seq };
         last = { ...last, offered: { lots: d.best_lots ?? 0 } };
       } else if (d.plan && (d.best_try ?? 0) > 0 && (d.best_lots ?? 0) > sheetLots && !userChose && !seedDrawn && renderSfV1Ref.current) {
-        await renderSfV1Ref.current(d.plan, opt, 'deep search');
+        const applied = await renderSfV1Ref.current(d.plan, opt, 'deep search', live);
         if (!live()) return;
-        // the comparison's sentence described the plan it put on the sheet (0 Delk Ave: "draws 4 lots"
-        // over a 5-lot plan). The search line now carries the history: found N, up from M.
-        setSfV1AutoBest(null);
-        sheetLots = d.best_lots ?? sheetLots;
-        onSheet = true;
-        precedentFrom = deepWinnerPrecedent(d);
+        // a plan the gate refused is not on the sheet: the search carries on and the line does not claim it
+        if (applied.accepted) {
+          // the comparison's sentence described the plan it put on the sheet (0 Delk Ave: "draws 4 lots"
+          // over a 5-lot plan). The search line now carries the history: found N, up from M.
+          setSfV1AutoBest(null);
+          sheetLots = d.best_lots ?? sheetLots;
+          onSheet = true;
+          precedentFrom = deepWinnerPrecedent(d);
+        }
       }
       last = {
         done: !!d.done, triesDone: d.tries_done ?? last.triesDone, triesTotal: d.tries_total ?? last.triesTotal,
@@ -4996,9 +5021,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
                   return;
                 }
                 deepOfferRef.current = null;
-                void renderSfV1Ref.current(o.plan, o.opt, 'deep search').then(() => {
-                  // marked as on the sheet once the render has taken it
-                  if (engineElementsRef.current && sfV1ShownRef.current === 'deep search') setSfV1Deep(d => (d ? { ...d, offered: null, onSheet: true, bestLots: o.plan.lots ?? d.bestLots } : d));
+                const stillCurrent = () => offerIsCurrent(o, parcelIdRef.current, competitionSeqRef.current);
+                void renderSfV1Ref.current(o.plan, o.opt, 'deep search', stillCurrent).then(applied => {
+                  // on the sheet only when the render accepted it for this request (the gate can refuse it)
+                  if (applied.accepted && stillCurrent()) setSfV1Deep(d => (d ? { ...d, offered: null, onSheet: true, bestLots: o.plan.lots ?? d.bestLots } : d));
                   else setSfV1Deep(d => (d ? { ...d, offered: null } : d));
                 });
               }}

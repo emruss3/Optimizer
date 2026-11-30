@@ -55,6 +55,8 @@ def parse_args():
     p.add_argument("--assets", default="", help="the render kit's cache (fetch_assets.py); default: out/assets when it exists")
     p.add_argument("--check-only", action="store_true", help="run the checks, render nothing")
     p.add_argument("--exr", action="store_true", help="also write a half-float linear EXR master")
+    p.add_argument("--region", default="", help="render only this part of the frame, x0,y0,x1,y1 in pixels of the full "
+                   "resolution from the top left (a 100%% crop for an A/B without a full still); the file is named <camera>-region.png")
     p.add_argument("--allow-version", action="store_true", help="run on a Blender other than the pinned 4.5 LTS")
     return p.parse_args(argv)
 
@@ -133,21 +135,29 @@ def check_anchors(job, cams, report, failures):
     scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1920, 1080, 100
     bpy.context.view_layer.update()
     out = {}
+    live = {}
     for cid, cam in cams.items():
+        spec = next(c for c in job["cameras"] if c["id"] == cid)
+        w, h = spec["resolution"] if cid == "live-view" else (1920, 1080)
+        scene.render.resolution_x, scene.render.resolution_y = w, h
+        bpy.context.view_layer.update()
         worst, rows = 0.0, []
         for a in job["anchors"]:
             exp = a["expected_px"].get(cid)
             if exp is None:
                 continue
             ndc = world_to_camera_view(scene, cam, m(a["position_ft"]))
-            px = [ndc.x * 1920, (1 - ndc.y) * 1080]
+            px = [ndc.x * w, (1 - ndc.y) * h]
             err = math.hypot(px[0] - exp[0], px[1] - exp[1])
             worst = max(worst, err)
             rows.append({"id": a["id"], "browser_px": exp, "blender_px": [round(px[0], 2), round(px[1], 2)], "error_px": round(err, 3)})
-        out[cid] = {"points": len(rows), "worst_error_px": round(worst, 3), "tolerance_px": PIXEL_TOL, "rows": rows}
+        result = live if cid == "live-view" else out
+        result[cid] = {"resolution": [w, h], "points": len(rows), "worst_error_px": round(worst, 3), "tolerance_px": PIXEL_TOL, "rows": rows}
         if worst > PIXEL_TOL:
             failures.append(f"camera {cid}: an anchor lands {worst:.2f} px from where the browser puts it")
     report["camera_parity_at_1920x1080"] = out
+    if live:
+        report["live_view_camera_parity"] = live
 
 
 def gray_pass(job, meshes):
@@ -337,7 +347,16 @@ def slot_material(slot):
         # The model exports a single surface for each pane. A smooth dielectric
         # reflection and straight-through transmission represent thin glazing.
         fresnel = nt.nodes.new("ShaderNodeFresnel")
-        fresnel.inputs["IOR"].default_value = 1.5
+        # Thin glass reflects the same from either side. The node takes a back face for the inside of a solid and
+        # inverts the IOR there, which past about 42 degrees is total internal reflection: a pure mirror. The model's
+        # panes face into the building, so from the street every upper pane mirrored the sky and hid the room behind
+        # it (audit 664146b: "upper-floor glass looks painted"). On a back face the IOR is given pre-inverted.
+        back = nt.nodes.new("ShaderNodeNewGeometry")
+        ior = nt.nodes.new("ShaderNodeMix"); ior.data_type = "FLOAT"
+        ior.inputs["A"].default_value = 1.5
+        ior.inputs["B"].default_value = 1 / 1.5
+        link(back.outputs["Backfacing"], ior.inputs["Factor"])
+        link(ior.outputs["Result"], fresnel.inputs["IOR"])
         transmission = nt.nodes.new("ShaderNodeBsdfTransparent")
         transmission.inputs["Color"].default_value = (0.96, 0.98, 0.99, 1)
         reflection = nt.nodes.new("ShaderNodeBsdfGlossy")
@@ -559,6 +578,13 @@ def _mean_colour(path):
     return img, [float(max(1e-3, v)) for v in lin.mean(axis=0)]
 
 
+TURF_SRGB = (104, 130, 60)
+
+
+def _srgb_to_linear(v):
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
 def kit_material(slot, entry, root):
     """A photographed surface at its true size, taking the colour the model painted."""
     mat, nt, bsdf = _nodes(f"kit:{slot}")
@@ -604,7 +630,13 @@ def kit_material(slot, entry, root):
     rel.inputs["B"].default_value = (*mean, 1)
     painted = nt.nodes.new("ShaderNodeMix"); painted.data_type = "RGBA"; painted.blend_type = "MULTIPLY"; painted.inputs["Factor"].default_value = 1.0
     link(rel.outputs["Result"], painted.inputs["A"])
-    link(_tint(nt), painted.inputs["B"])
+    if slot == "grass":
+        # The model paints its lawns a pale plan colour (sRGB 146,154,111), which reads well on a sheet. Sunlit turf
+        # is darker and greener: about 0.19 albedo against 0.35-0.40 for the concrete beside it (audit 664146b
+        # asked for a daylight colour check). The photograph's own light and dark still carry the texture.
+        painted.inputs["B"].default_value = (*(_srgb_to_linear(v / 255) for v in TURF_SRGB), 1)
+    else:
+        link(_tint(nt), painted.inputs["B"])
     blend = nt.nodes.new("ShaderNodeMix"); blend.data_type = "RGBA"; blend.inputs["Factor"].default_value = float(entry.get("tint", 1.0))
     link(diff.outputs["Color"], blend.inputs["A"])
     link(painted.outputs["Result"], blend.inputs["B"])
@@ -764,18 +796,24 @@ def _occluder_tree(meshes, lo, hi):
     return BVHTree.FromPolygons(np.concatenate(verts).tolist(), np.concatenate(tris).tolist(), all_triangles=True)
 
 
-def kit_lawn(job, lock, root, meshes, reach_m=27.0, per_m2=300.0):
-    """Blades of grass on the lawns near a camera that stands on the ground.
+def kit_lawn(job, lock, root, meshes, reach_m=27.0, per_m2=40.0, band_m=0.3, tuft=3):
+    """Blades of grass along the visible edges of the lawns near a camera that stands on the ground.
 
-    Past the reach the photographed lawn surface carries on alone. Seeded by the job.
+    The photographed turf, at its true size and with its normal map, carries the lawn. Blades only break its
+    edge where it meets a curb, a walk or a drive. Audit 664146b: a whole lawn of overlapping blade clumps (300
+    a square metre) rendered at linear luminance 0.048 against 0.40 for the sunlit walk beside it, about five
+    times too dark, where the bare photographed turf read 0.256. A lawn runs on under roads and walks in the
+    model, so an edge is found where the grass is covered, not where its polygon ends: a sample is an edge when a
+    probe band_m away is under pavement or off the lawn. Seeded by the job, so the edge is the same in every render.
     """
     import numpy as np
+    from mathutils.bvhtree import BVHTree
     eyes = [m(c["position_ft"]) for c in job["cameras"] if c["position_ft"][2] < 30]
     entries = lock.get("grass", [])
     if not eyes or not entries:
         return 0
     rng = np.random.default_rng(int(job["lighting"].get("seed", 1)))
-    pts = []
+    pts, lawn_v, lawn_t, base = [], [], [], 0
     for name, obj in meshes.items():
         if not name.endswith("__grass"):
             continue
@@ -788,15 +826,14 @@ def kit_lawn(job, lock, root, meshes, reach_m=27.0, per_m2=300.0):
         tri = np.empty(n * 3, dtype=np.int32); me.loop_triangles.foreach_get("vertices", tri); tri = tri.reshape(-1, 3)
         nor = np.empty(n * 3, dtype=np.float32); me.loop_triangles.foreach_get("normal", nor); nor = nor.reshape(-1, 3)
         area = np.empty(n, dtype=np.float32); me.loop_triangles.foreach_get("area", area)
+        lawn_v.append(co.astype(np.float64)); lawn_t.append(tri + base); base += len(co)
         a, b, c = co[tri[:, 0]], co[tri[:, 1]], co[tri[:, 2]]
         for eye in eyes:
             e = np.array([eye.x, eye.y], dtype=np.float32)
-            # a large lawn is a few large triangles: sample it whole and keep what is in reach
             near = (nor[:, 2] > 0.9)
             lo = np.minimum(np.minimum(a[:, :2], b[:, :2]), c[:, :2]); hi = np.maximum(np.maximum(a[:, :2], b[:, :2]), c[:, :2])
             near &= np.all(lo - reach_m < e, axis=1) & np.all(hi + reach_m > e, axis=1)
             for i in np.nonzero(near)[0]:
-                # only the part of the triangle inside the reach is worth sampling
                 count = int(min(area[i], math.pi * reach_m ** 2) * per_m2 * 1.3)
                 if count < 1:
                     continue
@@ -805,24 +842,39 @@ def kit_lawn(job, lock, root, meshes, reach_m=27.0, per_m2=300.0):
                 u[flip], v[flip] = 1 - u[flip], 1 - v[flip]
                 p = a[i] + (b[i] - a[i]) * u[:, None] + (c[i] - a[i]) * v[:, None]
                 d = np.hypot(p[:, 0] - e[0], p[:, 1] - e[1])
-                # full near the eye, thinning out to the reach
                 keep = rng.random(count) < np.clip((reach_m - d) / (reach_m * 0.25), 0, 1) * (area[i] * per_m2 / max(count, 1))
                 pts.append(p[keep & (d < reach_m)])
     if not pts:
         return 0
     pts = np.concatenate(pts)
-    # a lawn runs on under roads, walks and buildings in the model: grass grows only where nothing lies over it.
-    # One triangle tree of the model's meshes near the points, built once: a scene ray cast per point walked every
-    # object in the scene for each of hundreds of thousands of points (781 of 841 s on 1710 Meharry, 2026-11-29).
     bpy.context.view_layer.update()
-    tree = _occluder_tree(meshes, pts.min(axis=0), pts.max(axis=0))
-    up = Vector((0, 0, 1))
-    if tree is None:
-        open_sky = np.ones(len(pts), dtype=bool)
-    else:
-        cast = tree.ray_cast
-        open_sky = np.fromiter((cast(Vector((float(p[0]), float(p[1]), float(p[2]) + 0.002)), up, 60.0)[0] is None for p in pts), dtype=bool, count=len(pts))
-    pts = pts[open_sky]
+    tree = _occluder_tree(meshes, pts.min(axis=0) - band_m, pts.max(axis=0) + band_m)
+    lawn = BVHTree.FromPolygons(np.concatenate(lawn_v).tolist(), np.concatenate(lawn_t).tolist(), all_triangles=True)
+    up, down = Vector((0, 0, 1)), Vector((0, 0, -1))
+
+    def open_at(x, y, z):
+        """On the lawn and under open sky at this point."""
+        if lawn.ray_cast(Vector((x, y, z + 0.5)), down, 1.5)[0] is None:
+            return False
+        return tree is None or tree.ray_cast(Vector((x, y, z + 0.002)), up, 60.0)[0] is None
+
+    probes = [(math.cos(k * math.pi / 3) * band_m, math.sin(k * math.pi / 3) * band_m) for k in range(6)]
+    edge = []
+    for p in pts:
+        x, y, z = float(p[0]), float(p[1]), float(p[2])
+        if not open_at(x, y, z):
+            continue
+        if any(not open_at(x + dx, y + dy, z) for dx, dy in probes):
+            edge.append((x, y, z))
+    if not edge:
+        return 0
+    # a tuft at each edge sample, kept where it is itself on open lawn
+    edge = np.array(edge)
+    jitter = rng.normal(0.0, 0.035, (len(edge), tuft, 2))
+    dense = np.repeat(edge[:, None, :], tuft, axis=1)
+    dense[:, :, :2] += jitter
+    dense = dense.reshape(-1, 3)
+    pts = np.array([q for q in dense if open_at(float(q[0]), float(q[1]), float(q[2]))], dtype=np.float32)
     if not len(pts):
         return 0
     clumps = [s for s in _import_plants(entries, root, True) if 0.1 < s["height"] < 0.45 and s["radius"] > 0.06]
@@ -913,6 +965,18 @@ def setup_cycles(job, args):
     return {"backend": args.device, "devices": names, "threads": scene.render.threads, "adaptive_threshold": args.adaptive_threshold}
 
 
+def _region(text, w, h):
+    """A crop of the frame, x0,y0,x1,y1 in pixels from the top left, clamped to it; None when not asked for."""
+    if not text:
+        return None
+    x0, y0, x1, y1 = (int(float(v)) for v in text.split(","))
+    x0, x1 = sorted((max(0, min(w, x0)), max(0, min(w, x1))))
+    y0, y1 = sorted((max(0, min(h, y0)), max(0, min(h, y1))))
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        raise SystemExit(f"render4k: the region {text} is empty at {w}x{h}")
+    return x0, y0, x1, y1
+
+
 def render(job, cams, job_dir, args, report):
     scene = bpy.context.scene
     images = {}
@@ -924,11 +988,21 @@ def render(job, cams, job_dir, args, report):
         scene.render.image_settings.file_format = "PNG"
         scene.render.image_settings.color_mode = "RGB"
         scene.render.image_settings.color_depth = "16"
-        scene.render.filepath = os.path.join(job_dir, f"{cid}.png")
+        region = _region(args.region, w, h)
+        scene.render.use_border = scene.render.use_crop_to_border = region is not None
+        if region:
+            x0, y0, x1, y1 = region
+            # Blender's border runs from the bottom left, as fractions of the frame
+            scene.render.border_min_x, scene.render.border_max_x = x0 / w, x1 / w
+            scene.render.border_min_y, scene.render.border_max_y = 1 - y1 / h, 1 - y0 / h
+        name = f"{cid}-region.png" if region else f"{cid}.png"
+        scene.render.filepath = os.path.join(job_dir, name)
         started = time.monotonic()
         bpy.ops.render.render(write_still=True)
-        images[cid] = {"file": f"{cid}.png", "width": w, "height": h, "samples": args.samples,
+        images[cid] = {"file": name, "width": w, "height": h, "samples": args.samples,
                        "seconds": round(time.monotonic() - started, 2)}
+        if region:
+            images[cid]["region"] = list(region)
         if args.exr:
             scene.render.image_settings.file_format = "OPEN_EXR"
             scene.render.image_settings.color_depth = "16"

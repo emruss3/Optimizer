@@ -228,6 +228,9 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
       const px = sized();
       const target = own(new THREE.WebGLRenderTarget(px.x, px.y, { samples: 4, type: THREE.HalfFloatType }));
       const c = own(new EffectComposer(renderer, target));
+      // The custom target and all subsequent sizes are already in physical pixels.
+      c.setPixelRatio(1);
+      c.setSize(px.x, px.y);
       const rp = own(new RenderPass(scene, camera));
       const a = own(new GTAOPass(scene, camera, px.x, px.y));
       a.updateGtaoMaterial({ radius: 2.2, distanceExponent: 1.4, thickness: 1.6, scale: 1.5, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
@@ -247,6 +250,8 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
       // the same output chain for the moving pass, without the occlusion: a stop changes only the contact shadows
       const mt = own(new THREE.WebGLRenderTarget(px.x, px.y, { samples: 4, type: THREE.HalfFloatType }));
       const m = own(new EffectComposer(renderer, mt));
+      m.setPixelRatio(1);
+      m.setSize(px.x, px.y);
       const mp = own(new RenderPass(scene, camera));
       m.addPass(mp);
       m.addPass(own(new OutputPass()));
@@ -269,8 +274,8 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
     setSize(width, height) {
       renderer.setSize(width, height, false);
       const px = sized();
-      composer?.setSize(px.x / renderer.getPixelRatio(), px.y / renderer.getPixelRatio());
-      motion?.setSize(px.x / renderer.getPixelRatio(), px.y / renderer.getPixelRatio());
+      composer?.setSize(px.x, px.y);
+      motion?.setSize(px.x, px.y);
     },
     render(camera, moving = false) {
       if (!moving && !composer && !buildFailed && opts.occlusion !== false && !opts.light) build(camera);

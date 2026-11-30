@@ -20,9 +20,12 @@ export interface Volume {
   rect: Rect;
   first: number;
   count: number;
-  ridge: 'depth' | 'width' | 'shed' | 'flat';
+  ridge: 'depth' | 'width' | 'shed' | 'flat' | 'hip';
   pitch: number;
   finish: Finish;
+  /** The roof springs this many feet above the base of the volume's top floor (a knee wall: a half-story under the
+   *  roof) instead of from the top of that floor. */
+  eave?: number;
 }
 export interface Door {
   room: string;
@@ -63,9 +66,32 @@ export interface HomeDesign {
   rearLoadPrecedent?: { source: string };
   /** Exterior garage treatment when verified by the model's elevation. */
   garageDoor?: 'solid-sectional';
+  /** Photo-informed finish study for the known front wall. Does not assign an
+   * as-built elevation or change the source roof, openings, or plan. */
+  frontFinishStudy?: 'recessed-balcony' | 'contrasting-trim' | 'quiet-trim';
   sideWindows?: SideWindow[];
   balconyScreen?: { level: number; width: number; openingAt: number; openingWidth: number };
   roofBulkhead?: { rect: Rect; heightFt: number };
+  /** The roof as the design's own pictures show it; asphalt shingle when not given. */
+  roof?: 'shingle' | 'metal';
+  /** Window frames and the entry door, where the design's pictures fix them (hex). */
+  windowFrame?: string;
+  entryDoor?: string;
+  /** Shed roofs on brackets over a door, without posts or a stoop (a garage canopy). */
+  canopies?: Rect[];
+  /**
+   * A gable that rises out of the main roof over part of the street face, with no floor area of its own: rect, pitch
+   * per foot. With `knee`, its front wall stands that many feet above the eave (a wall dormer), and `window` puts a
+   * window in that wall, sill and head in feet above the eave.
+   */
+  gables?: Array<{ rect: Rect; pitch: number; knee?: number; face?: 'front' | 'back'; window?: { width: number; sill: number; head: number } }>;
+  /** A canted bay over a room on the street face: its front corners cut back `cant` feet at 45 degrees, a window in
+   *  each of its three faces (widths in feet), its own roof and a closed underside. */
+  bay?: { level: number; room: string; cant: number; front: number; side: number; sill: number; head: number };
+  /** Faces of a level that carry no windows of their own (the bay or the dormer carries them). */
+  blankFaces?: Array<{ level: number; face: Face }>;
+  /** The windows of a face on a level, where the design's pictures fix them: they replace the generated ones. */
+  facadeWindows?: Array<{ level: number; face: Face; at: number; width: number; sill: number; head: number }>;
 }
 const room = (name: string, x: number, y: number, w: number, d: number): Room => ({ name, rect: [x, y, w, d] });
 const level = (name: string, rooms: Room[], links: string): Level => ({ name, rooms, links: links.split(';') });
@@ -163,14 +189,44 @@ export const HOME_DESIGNS: HomeDesign[] = [
       'A brick garage and a sheltered front door share the narrow street face. The stair stacks against the same side on all three floors. A projecting upper bay brings daylight into the living room.',
     access:
       'A 9 ft single garage door and separate entry stoop face the street. A ground-floor guest room has a garden door.',
-    palette: ['#b6afa0', '#f1ece1', '#4b5953'],
+    // The design's own pictures (catalogue image and four elevations, public/home-designs/tn-lantern-narrow-v1*):
+    // warm tan lap siding and trim over a full brick ground story, black window frames, a wood entry door and a
+    // black garage door, a dark standing-seam hip roof with a gable over the middle of the street face, a bay on the
+    // living floor, and shed roofs over the garage and the entry (the owner, 11-30: "they look nothing alike").
+    palette: ['#d3bd95', '#c4ac83', '#2c3034'],
+    roof: 'metal',
+    windowFrame: '#26292c',
+    entryDoor: '#9b6b40',
     heights: [10, 10, 9.5],
-    volumes: [vol([0, 0, 21, 40], 0, 1, 'flat', 0, 'brick'), vol([0, -2, 21, 42], 1, 2, 'depth', 8, 'lap')],
-    porches: [{ rect: [13, -4, 8, 4], finish: 'metal' }],
+    volumes: [
+      // brick round the garage; the entry beside it is clad like the floors above
+      vol([0, 0, 13, 40], 0, 1, 'flat', 0, 'brick'),
+      vol([13, 0, 8, 8], 0, 1, 'flat', 0, 'lap'),
+      vol([13, 8, 8, 32], 0, 1, 'flat', 0, 'brick'),
+      // a low hip whose eaves sit 4 1/2 ft up the top floor: the bedrooms are a half-story lit by the two wall dormers
+      { ...vol([0, 0, 21, 40], 1, 2, 'hip', 4, 'lap'), eave: 4.5 },
+      vol([5, -2, 11, 2], 1, 1, 'flat', 0, 'lap'),
+    ],
+    // the gable on the street face is a wall dormer: its wall rises past the eave and carries the top window
+    gables: [
+      { rect: [6.5, 0, 8, 8], pitch: 12, knee: 4.4, window: { width: 2.8, sill: 0.5, head: 4.0 } },
+      { rect: [7, 32, 7, 8], pitch: 12, knee: 4.4, face: 'back', window: { width: 2.6, sill: 0.5, head: 4.0 } },
+    ],
+    bay: { level: 1, room: 'Bay', cant: 2, front: 4.6, side: 1.5, sill: 2.4, head: 8 },
+    blankFaces: [{ level: 1, face: 'front' }, { level: 2, face: 'front' }, { level: 2, face: 'back' }, { level: 2, face: 'left' }, { level: 2, face: 'right' }],
+    porches: [],
+    canopies: [[0.5, -2.5, 12, 2.5], [13.3, -2.5, 7.4, 2.5], [0, 40, 21, 2.5]],
+    facadeWindows: [
+      // the back: a window either side of the garden door, and one above it under the rear dormer
+      { level: 0, face: 'back', at: 4.5, width: 2.8, sill: 2.6, head: 8 },
+      { level: 0, face: 'back', at: 16.5, width: 2.8, sill: 2.6, head: 8 },
+      { level: 1, face: 'back', at: 10.5, width: 2.8, sill: 2.6, head: 8 },
+    ],
+    garageDoor: 'solid-sectional',
     doors: [
       opening('Garage', 'front', 6.5, 9, 'garage'),
       opening('Entry', 'front', 17, 3, 'entry'),
-      opening('Guest room', 'back', 6, 3, 'garden'),
+      opening('Guest room', 'back', 10.5, 3, 'garden'),
     ],
     levels: [
       level(
@@ -191,20 +247,21 @@ export const HOME_DESIGNS: HomeDesign[] = [
       level(
         'Living',
         [
-          room('Living room', 0, -2, 21, 10),
+          room('Bay', 5, -2, 11, 2),
+          room('Living room', 0, 0, 21, 8),
           room('Dining', 0, 8, 13, 14),
           room('Stair hall', 13, 8, 8, 14),
           room('Kitchen', 0, 22, 14, 18),
           room('Pantry', 14, 22, 7, 9),
           room('Powder', 14, 31, 7, 9),
         ],
-        'Living room~Dining;Living room~Stair hall;Dining~Kitchen;Kitchen|Pantry;Kitchen|Powder',
+        'Bay~Living room;Living room~Dining;Living room~Stair hall;Dining~Kitchen;Kitchen|Pantry;Kitchen|Powder',
       ),
       level(
         'Bedroom',
         [
-          room('Bedroom 2', 0, -2, 13, 16),
-          room('Bath', 13, -2, 8, 10),
+          room('Bedroom 2', 0, 0, 13, 14),
+          room('Bath', 13, 0, 8, 8),
           room('Stair hall', 13, 8, 8, 14),
           room('Upper hall', 0, 14, 13, 8),
           room('Primary bedroom', 0, 22, 13, 18),
