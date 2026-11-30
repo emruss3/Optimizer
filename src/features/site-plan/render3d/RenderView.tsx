@@ -134,7 +134,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   // first frame actually drawn (navigation audit 11-27: an empty canvas read as ready on 211 N 7th)
   const [painted, setPainted] = useState(false);
   // true when the model stands on surveyed ground that was graded for the picture: the view says so
-  const [graded, setGraded] = useState(false);
+  const [graded, setGraded] = useState<false | 'site' | 'streets'>(false);
   const [ground, setGround] = useState<Record<string, unknown>>({ kind: 'flat' });
   // counts the models built: a new one needs its sun and its selection set again
   const [built, setBuilt] = useState(0);
@@ -651,7 +651,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     cv.addEventListener('pointerdown', onDown);
     cv.addEventListener('pointerup', onUp);
     rig.current = { lit: false, review: look === 'review' && !present, stage, model, camera, controls, request, highlight: null };
-    setGraded(!!model.grade?.grading);
+    setGraded(model.grade?.grading ? (model.grade.grading.streets?.length ? 'streets' : 'site') : false);
     // what ground this model stands on, for a reader of the page and for the regression runner
     setGround(model.grade ? { kind: model.grade.grading ? 'graded' : 'survey', ...(model.grade.grading ?? {}), pads: model.grade.padList.length } : { kind: 'flat' });
     const modelRevision = revision.current;
@@ -946,7 +946,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       <div className="absolute bottom-2 left-2 text-[11px] text-gray-600 bg-white/85 rounded px-2 py-1 pointer-events-none">
-        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{graded ? ' · ground graded to 4% or less: assumed, not a grading plan' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
+        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{graded === 'streets' ? ' · streets profiled to code (10% max, AASHTO vertical curves), pads set from the street: assumed, not a construction drawing' : graded ? ' · ground graded to 4% or less: assumed, not a grading plan' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
       </div>
       {planLines && !present && (
         <div className="absolute bottom-9 left-2 flex items-center gap-3 text-[11px] text-gray-700 bg-white/90 rounded px-2 py-1 pointer-events-none" data-testid="review-legend">
