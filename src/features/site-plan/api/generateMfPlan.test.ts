@@ -373,8 +373,14 @@ describe('KpiStrip clamp-flag badge (work order item 2)', () => {
 // (2026-07-28): native EPSG:2274 single-polygon structures, skeleton drives,
 // ONE parking object with structured dual ratios. Coordinates simplified but
 // in the real TN State Plane range so the 2274→4326→3857 path is exercised.
-import { seedFamilyPlanToElements, isSeedFamilyResponse, type SeedFamilyResponse } from './generateMfPlan';
+import {
+  seedFamilyPlanToElements,
+  isSeedFamilyResponse,
+  reconcileMixToPlanUnits,
+  type SeedFamilyResponse,
+} from './generateMfPlan';
 import { validatePlanElements } from '../../../engine/validatePlan';
+import { reconcileUnitMix } from '../ui/unitMixReconcile';
 
 const rect2274 = (x: number, y: number, w: number, h: number) => ({
   type: 'Polygon',
@@ -441,19 +447,17 @@ describe('seed_v2 payload family (order-6)', () => {
     expect(buildings).toHaveLength(1); // ONE connected structure = ONE outline
     const b = buildings[0];
     expect(b.id).toBe('mfgen-bldg-1');
-    // Named by what it is (stories, the ENGINE's unit count — 75, not the
-    // mix rows' 74), not by the composition token, which still travels for
-    // the headline and the receipts.
+    // Named by what it is (stories + units), not by the composition token,
+    // which still travels for the headline and the receipts.
     expect(b.name).toBe('Apartments · 4 stories · 75 units');
     expect(b.properties?.compositionNote).toBe('bars_connected_S_form');
     expect(b.properties?.areaSqFt).toBe(33284); // EPSG:2274 truth, never re-measured
     expect(b.properties?.floors).toBe(4);
-    // The SERVER's mix travels verbatim, not a client guess. Note the live
-    // mix rows sum to 74 while metrics.units says 75 (server-side rounding);
-    // we render the rows as given and never reconcile them client-side.
+    // Live seed mix floors to 74 under metrics.units=75; the mapper tops it
+    // up with largest remainder so the sheet matches the headline.
     const mix = b.properties?.unitMix as Array<{ type: string; count: number }>;
-    expect(mix.reduce((s, e) => s + e.count, 0)).toBe(74);
-    expect(mix.find(e => e.type === 'studio')?.count).toBe(7);
+    expect(mix.reduce((s, e) => s + e.count, 0)).toBe(75);
+    expect(mix.find(e => e.type === 'studio')?.count).toBe(8);
     expect(mix.find(e => e.type === '3br')?.count).toBe(11);
 
     const bays = elements.filter(e => e.type === 'parking');
@@ -546,7 +550,7 @@ describe('seed_v2 payload family (order-6)', () => {
     const total = buildings
       .flatMap(b => b.properties?.unitMix as Array<{ count: number }>)
       .reduce((s, e) => s + e.count, 0);
-    expect(total).toBe(74); // the mix rows' own total — nothing lost to apportioning
+    expect(total).toBe(75); // floored mix (74) topped up to metrics.units (75), then shared exactly
   });
 
   it('renders the SF seed as a house + driveway under the sfseed- prefix', () => {
@@ -696,6 +700,32 @@ const WRAP_RESP: SeedFamilyResponse = {
   flags: ['wrap_v1_deterministic', 'pattern_wrap_garage_courtyard', 'garage_top_level_partial_44_of_194_stalls'],
 };
 
+describe('reconcileMixToPlanUnits (OVE-7: Main St 131 vs 129)', () => {
+  const flooredMain = [
+    { pct: 10, type: 'studio', units: 13 },
+    { pct: 40, type: '1br', units: 52 },
+    { pct: 35, type: '2br', units: 45 },
+    { pct: 15, type: '3br', units: 19 },
+  ];
+
+  it('tops up the engine\'s floored mix to the plan unit count with largest remainder', () => {
+    const got = reconcileMixToPlanUnits(flooredMain, 131);
+    expect(got.map(r => r.units)).toEqual([13, 52, 46, 20]);
+    expect(got.reduce((s, r) => s + (r.units ?? 0), 0)).toBe(131);
+  });
+
+  it('leaves an exact mix alone and never drops typed homes when the mix is long', () => {
+    expect(reconcileMixToPlanUnits(flooredMain, 129)).toEqual(flooredMain);
+    const long = [
+      { pct: 10, type: 'studio', units: 14 },
+      { pct: 40, type: '1br', units: 52 },
+      { pct: 35, type: '2br', units: 46 },
+      { pct: 15, type: '3br', units: 20 },
+    ];
+    expect(reconcileMixToPlanUnits(long, 131)).toEqual(long);
+  });
+});
+
 describe('the wrap payload (wrap_v1) rides the seed family', () => {
   it('is the seed family — native 2274 structures', () => {
     expect(isSeedFamilyResponse(WRAP_RESP)).toBe(true);
@@ -712,9 +742,11 @@ describe('the wrap payload (wrap_v1) rides the seed family', () => {
       expect.stringMatching(/^Side bar · 5 stories · \d+ units$/),
       expect.stringMatching(/^Side bar · 5 stories · \d+ units$/),
     ]);
-    // the server's mix is shared across the bars by GSF — the plan's units, exactly
+    // the server's floored mix (129) is reconciled to the 131-unit headline, then shared by GSF
     const unitsOnSheet = bars.reduce((s, b) => s + (b.properties?.unitMix as Array<{ count: number }>).reduce((t, u) => t + u.count, 0), 0);
-    expect(unitsOnSheet).toBe(129); // the mix rows sum to 129 (server rounding), never re-reconciled
+    expect(unitsOnSheet).toBe(131);
+    expect(bars.map(b => Number(/(\d+) units/.exec(b.name ?? '')?.[1]))).toEqual([60, 36, 18, 17]);
+    expect(reconcileUnitMix(bars, metrics?.totalUnits).residual).toBe(0);
     expect(bars[0].properties?.overGarage).toBe(false);
     expect(bars[1].properties?.overGarage).toBe(true);
     expect(bars[1].properties?.residentialLevels).toBe(3);
