@@ -59,7 +59,7 @@ export function PlanFeedback(props: PlanFeedbackProps) {
     all: 'every site',
   };
 
-  // on opening: a session (signed in, or a guest one started now: no sign-in is asked for), what the engine accepts,
+  // on opening: the signed-in session (no guest session is ever started: anonymous sign-in stays off), what the engine accepts,
   // and what has been said before
   // set after a sign-in from the panel itself: the session is read again
   const [authTick, setAuthTick] = useState(0);
@@ -155,7 +155,7 @@ export function PlanFeedback(props: PlanFeedbackProps) {
             <button type="button" className="text-gray-500 hover:text-gray-800" aria-label="Close" onClick={() => setOpen(false)}>×</button>
           </div>
           {signedIn === false ? (
-            // guest sessions are off on this deployment: an account works instead (owner, 2026-11-30)
+            // no one is signed in: feedback goes with an account (owner, 2026-11-30: anonymous sign-in stays off)
             <div data-testid="plan-feedback-unavailable">
               <p className="text-gray-600 mb-2">{FEEDBACK_NEEDS_SIGN_IN}</p>
               <SignInForm intro="Sign in, or create an account, to send feedback." onSignedIn={() => setAuthTick(t => t + 1)} testid="plan-feedback-signin" />

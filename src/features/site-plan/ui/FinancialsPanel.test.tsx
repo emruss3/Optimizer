@@ -45,7 +45,7 @@ describe('the Financials tab (platform financials, 11-30)', () => {
   });
   it('offers sign-in, not a dead end, when guest sessions are off (owner 2026-11-30: the feedback portal did not work)', () => {
     render(<FinancialsPanel state={{ status: 'done', data: { available: false, reason: FINANCIALS_NO_SESSION } }} drawnUnits={35} options={{}} onOptions={() => {}} onRun={() => {}} />);
-    expect(screen.getByTestId('financials-signin').textContent).toMatch(/goes with an account/);
+    expect(screen.getByTestId('financials-signin').textContent).toMatch(/goes with your account/);
   });
   it('names every flag for what it is: chosen values, caveats, market figures, gaps', () => {
     render(<FinancialsPanel state={{ status: 'done', data: sample }} drawnUnits={123} options={{}} onOptions={() => {}} onRun={() => {}} />);

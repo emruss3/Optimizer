@@ -181,20 +181,18 @@ describe('the app side of plan feedback', () => {
     expect(JSON.stringify(plan)).not.toMatch(/POLYGON|coordinates/);
   });
 
-  it('never asks anyone to sign in: a guest session is started when no one is, and the server\'s sentence is passed on', async () => {
-    // no account: a guest session carries the note (owner, 11-30)
-    session.token = null; session.guests = true; session.guestStarts = 0;
+  it('goes with the signed-in account and never starts a guest session (owner, 11-30: anonymous sign-in stays off)', async () => {
     const sent: string[] = [];
     const ok = vi.fn(async (_u: RequestInfo | URL, init?: RequestInit) => { sent.push(String((init?.headers as Record<string, string>).authorization)); return Response.json({ reading: 'r', category: 'other', scope: 'parcel', lesson: '', engineCanChange: false, whyNot: null, reply: 'ok', changes: { pattern: null, params: {} } }); }) as unknown as typeof fetch;
+    // no one signed in: no guest session is tried, and the note asks for sign-in
+    session.token = null; session.guests = true; session.guestStarts = 0;
+    await expect(requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok)).rejects.toThrow('Sign in to send feedback.');
+    expect(session.guestStarts).toBe(0);
+    expect(sent).toEqual([]);
+    // signed in: the account's own session carries the note
+    session.token = 'user-token';
     await requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok);
-    expect(sent).toEqual(['Bearer guest-token']);
-    expect(session.guestStarts).toBe(1);
-    // guest sessions switched off for the deployment: said plainly, never "sign in"
-    session.guests = false;
-    await expect(requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok)).rejects.toThrow('Feedback needs a session: sign in to send it.');
-    // a signed-in user keeps their own session; no guest is started
-    session.token = 'user-token'; session.guestStarts = 0;
-    await requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok);
+    expect(sent).toEqual(['Bearer user-token']);
     expect(session.guestStarts).toBe(0);
     const fetchImpl = vi.fn(async () => Response.json({ error: 'Plan feedback is not turned on for this account.' }, { status: 403 })) as unknown as typeof fetch;
     await expect(requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, fetchImpl)).rejects.toThrow('not turned on for this account');
