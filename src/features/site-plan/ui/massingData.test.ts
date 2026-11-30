@@ -284,7 +284,7 @@ describe('a parking structure in the model', () => {
     // podium_v1 ships no parking.garage; the client builds the plate. Same rules as a wrap.
     const podiumPlan: Element[] = [
       el('b1', 'building', rect(10, 10, 100, 70), { floors: 6, stories: 6, use: 'residential', overGarage: true, residentialLevels: 5, podiumLevels: 1 }),
-      el('garage', 'parking', rect(10, 10, 100, 70), { structured: true, levels: 1, stalls: 162, synthesized: true, garageEntries: [[X + 115, Y + 45]] }),
+      el('garage', 'parking', rect(10, 10, 100, 70), { structured: true, levels: 1, stalls: 162, synthesized: true, operable: true, schematic: false, garageEntries: [[X + 115, Y + 45]] }),
       el('court', 'greenspace', rect(35, 30, 40, 30)),
       el('apron', 'circulation', rect(112, 35, 12, 20), { garageEntry: true }),
     ];

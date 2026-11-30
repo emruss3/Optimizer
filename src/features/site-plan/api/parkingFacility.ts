@@ -1,14 +1,14 @@
 /**
  * Versioned ParkingFacility — the operable garage model (P0→G3, 2026-11-30).
  *
- * Schematic outlines (client-synthesized convex hulls / dashed plates) are a
- * picture fallback only. They must never fill missing base geometry as
- * authoritative supply, fabricate a usable entry, or count as placed /
- * reachable stalls.
+ * Schematic outlines (dashed client pictures with `schematic: true`) are a
+ * fallback only. They must never fill missing base geometry as supply,
+ * fabricate a usable entry, or count as placed / reachable stalls.
  *
- * Authoritative engine garages (wrap_v1 parking.garage) get a curb→portal→
- * aisle→stall driving graph, stall modules, and ramps with both landings so
- * 2D / schedule / 3D / section can share one revisioned object.
+ * Operable garages — engine wrap `parking.garage` or a client-built podium
+ * plate marked `operable` — get a curb→portal→aisle→stall driving graph,
+ * stall modules, and ramps with both landings so 2D / schedule / 3D /
+ * section can share one revisioned object.
  */
 import type { Element, SiteMetrics } from '../../../engine/types';
 import type { Polygon } from 'geojson';
@@ -29,6 +29,7 @@ export type ParkingStallClass = 'standard' | 'ada' | 'ev' | 'compact' | 'visitor
 export type ParkingProvenance =
   | 'engine_garage'
   | 'engine_surface_bay'
+  | 'client_garage'
   | 'client_schematic'
   | 'unknown';
 
@@ -168,8 +169,12 @@ function num(v: unknown): number | null {
 }
 
 export function isSchematicParking(e: Element): boolean {
-  return e.type === 'parking'
-    && (e.properties?.schematic === true || e.properties?.synthesized === true);
+  // Operable client plates (podium_v1) keep `synthesized` for provenance but
+  // are not schematic — `schematic: true` is the dashed picture-only flag.
+  if (e.type !== 'parking') return false;
+  if (e.properties?.schematic === true) return true;
+  if (e.properties?.operable === true) return false;
+  return e.properties?.synthesized === true;
 }
 
 function isAuthoritativeStructured(e: Element): boolean {
@@ -721,12 +726,16 @@ export function parkingFacilityFromElements(
     : (curbConnected ? reachableStallIds.length : (unknown.some(u => /drive does not reach|not reachable from curb/i.test(u)) ? 0 : null));
 
   const deck = elements.find(e => e.type === 'greenspace');
+  const clientOperable = primary.properties?.operable === true
+    || (primary.properties?.synthesized === true && primary.properties?.schematic !== true);
 
   return {
     version: PARKING_FACILITY_VERSION,
     id: `facility:${primary.id}`,
     planRevision: opts.planRevision ?? null,
-    provenance: structured.length ? 'engine_garage' : 'engine_surface_bay',
+    provenance: structured.length
+      ? (clientOperable ? 'client_garage' : 'engine_garage')
+      : 'engine_surface_bay',
     schematic: false,
     siteFrame: opts.siteFrame ?? 'canvas_meters',
     verticalDatum: 'grade',
@@ -830,7 +839,14 @@ export function metricsFromParkingFacility(
       stallsReachable: undefined,
     };
   }
-  if (facility.provenance !== 'engine_garage') return metrics;
-  if (facility.counts.reachable == null) return metrics;
-  return { ...metrics, stallsReachable: facility.counts.reachable };
+  if (facility.provenance !== 'engine_garage' && facility.provenance !== 'client_garage') return metrics;
+  // Client-built operable plates: module `placed` is the drawn structured supply
+  // when the engine never emitted parking.garage (podium_v1).
+  const next: SiteMetrics = { ...metrics };
+  if (facility.provenance === 'client_garage' && facility.counts.placed != null && facility.counts.placed > 0) {
+    if (next.stallsStructured == null) next.stallsStructured = facility.counts.placed;
+    if (next.stallsProvided == null) next.stallsProvided = facility.counts.placed;
+  }
+  if (facility.counts.reachable == null) return next;
+  return { ...next, stallsReachable: facility.counts.reachable };
 }

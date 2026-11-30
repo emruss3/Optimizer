@@ -190,8 +190,9 @@ export function collectDrives(elements: Element[]): number[][][] {
 
 function collectBays(elements: Element[]): Bay[] {
   return elements
-    // Schematic / synthesized garage plates are a picture fallback — never
-    // striped supply to sum or zero-out into stallsProvided (535 Main P0).
+    // Schematic / synthesized plates (including operable client podium) are
+    // not striped surface bays — supply rides ParkingFacility. Engine wrap
+    // parking.garage stays a bay so requireAccess can see drive↔deck contact.
     .filter(e => {
       if (e.type !== 'parking' && e.type !== 'parking-bay') return false;
       const p = e.properties as { apron?: boolean; schematic?: boolean; synthesized?: boolean } | undefined;
