@@ -25,6 +25,9 @@ THR = dict(
     orphan_share=0.15,       # more than 15% of the pavement serving nothing fails
     green_share=0.02,        # programmed green/amenity at least 2% of the site (apartments/townhomes)
     fire_reach_ft=150,       # IFC 503.1.1: every point of the building within 150 ft of fire access
+    attach_gap_ft=32,        # a parking lot within one aisle (24 ft) plus a walk of a building, or of a lot that is, is attached (mf_design_check_thresholds)
+    front_pavement_share=0.25,   # at most a quarter of the ground between a building and its street paved (a driveway crossing)
+    pavement_per_stall_factor=1.25,  # drives + parking per stall at most 1.25 x the planning figure (fn_max_buildout assumptions.stall_land_sf)
 )
 S = {s['fid']: s for s in json.load(open('review_set.json'))}
 SITE = {int(k): v for k, v in json.load(open('sites.json')).items()}
@@ -186,6 +189,40 @@ def score(fid, eng, r):
         worst = max(max(Point(c).distance(acc) for c in b.exterior.coords) if hasattr(b, 'exterior') else 0 for b in L['bld'])
         put('fire_reach', worst <= THR['fire_reach_ft'], f"{worst:.0f} ft")
     else: put('fire_reach', None, 'n/a')
+    # 10-12 layout rules (apartments), same tests as public.fn_mf_design_checks
+    if eng == 'mf':
+        B = unary_union(L['bld']) if L['bld'] else None
+        bays = [(g, (b or {}).get('stalls') or (b or {}).get('n_stalls')) for g, b in zip(L['park'], (r.get('parking') or {}).get('bays') or [])] if L['park'] else []
+        # 10 every parking lot within one aisle of a building, or of a lot that is
+        if B is not None and bays:
+            att = B; todo = list(bays); grew = True
+            while grew:
+                grew = False
+                for it in list(todo):
+                    if it[0].distance(att) <= THR['attach_gap_ft']:
+                        att = att.union(it[0]); todo.remove(it); grew = True
+            n_of = lambda it: float(it[1]) if it[1] else it[0].area / 170.0
+            det = sum(n_of(it) for it in todo); allst = sum(n_of(it) for it in bays)
+            put('parking_attached', det == 0, 'every lot is beside a building or a lot that is' if det == 0 else
+                f"{det:.0f} of {allst:.0f} stalls in a lot {min(it[0].distance(B) for it in todo):.0f} ft from any building and not beside an attached lot")
+        else: put('parking_attached', None, 'n/a')
+        # 11 no pavement between a building and its street beyond a driveway crossing
+        blds = [g for b in L['bld'] for g in (b.geoms if hasattr(b, 'geoms') else [b])]
+        if blds and sts is not None and net is not None:
+            dfront = min(b.distance(sts) for b in blds)
+            if 3 < dfront <= front + THR['front_zone_ft']:
+                sh_parts = [b.buffer(b.distance(sts) + 1).intersection(sts.buffer(b.distance(sts) + 1, cap_style=2)) for b in blds if b.distance(sts) <= front + THR['front_zone_ft']]
+                shadow = unary_union(sh_parts).intersection(parcel).difference(B)
+                sh = net.intersection(shadow).area / shadow.area if shadow.area > 0 else 0
+                put('no_pavement_in_front', sh <= THR['front_pavement_share'], f"{100*sh:.0f}% of the ground between the building and the street is paved")
+            else: put('no_pavement_in_front', None, 'n/a')
+        else: put('no_pavement_in_front', None, 'n/a')
+        # 12 pavement per stall (surface parking only)
+        st = L.get('stalls_drawn', L['stalls']); land = ((MB.get(fid) or {}).get('assumptions') or {}).get('stall_land_sf')
+        structured = bool((r.get('parking') or {}).get('structured'))
+        if not structured and net is not None and st and land:
+            put('pavement_per_stall', net.area / st <= land * THR['pavement_per_stall_factor'], f"{net.area/st:.0f} sf of drives and parking per stall (planning figure {land:.0f})")
+        else: put('pavement_per_stall', None, 'n/a')
     return res
 
 
@@ -198,7 +235,7 @@ if __name__ == '__main__':
         except Exception as e: res = dict(scorer_error=dict(ok=None, val=repr(e)[:200]))
         rows.append(dict(fid=fid, eng=eng, group=S[fid]['group'], flagged=S[fid]['flagged'], why=S[fid]['why'], zoning=S[fid]['zoning'], res=res))
     json.dump(dict(thresholds=THR, rows=rows), open('scores.json', 'w'))
-    CHECKS = ['plan_produced', 'units_vs_by_right', 'drive_reaches_street', 'buildings_face_streets', 'parking_not_in_front', 'no_empty_land', 'no_orphan_pavement', 'parking_meets_need', 'usable_green', 'front_setback', 'fire_reach']
+    CHECKS = ['plan_produced', 'units_vs_by_right', 'drive_reaches_street', 'buildings_face_streets', 'parking_not_in_front', 'no_empty_land', 'no_orphan_pavement', 'parking_meets_need', 'usable_green', 'front_setback', 'fire_reach', 'parking_attached', 'no_pavement_in_front', 'pavement_per_stall']
     for row in rows:
         r = row['res']; fails = [k for k in CHECKS if r.get(k, {}).get('ok') is False]
         print(row['fid'], row['eng'], row['zoning'], 'FLAG' if row['flagged'] else '    ', 'fails:', ', '.join(f"{k}({r[k]['val']})" for k in fails) or '-', ' | scorer_error' if 'scorer_error' in r else '')
