@@ -144,6 +144,13 @@ export interface SiteMetrics {
   /** Stalls inside a parking structure (a podium or wrap garage) that the plan reports but does not draw as bays. */
   stallsStructured?: number;
   /**
+   * Engine/program stall claim when the garage is only a schematic outline
+   * (podium_v1 client plate). Never treated as provided supply (535 Main P0).
+   */
+  stallsModeled?: number;
+  /** Stall count carried on a schematic/synthesized outline — not supply. */
+  stallsSchematic?: number;
+  /**
    * Whether the parking figures can be stood on (the cohort retest, 2026-11-09):
    * `verified` when the drawn bays and the engine's summary agree (or only one
    * exists); `needs_verification` when they disagree (0 Whites Creek Pike:

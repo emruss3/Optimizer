@@ -178,6 +178,48 @@ describe('KpiStrip — parking the evidence cannot settle (the cohort retest, 20
     expect(screen.queryByText('0 / 0')).toBeNull();
   });
 
+  it('modeled-only supply with an evaluated requirement does not print "0 / N" (535 Main P0 follow-up)', () => {
+    // stallsProvided omitted → hasAuthoritativeSupply false; stallsModeled + stallsRequired
+    // with no drawn/structured/reported must not coerce the Stalls KPI to "0 / 162".
+    const modeledOnly = {
+      ...base,
+      stallsProvided: undefined,
+      stallsDrawn: undefined,
+      stallsStructured: undefined,
+      stallsReported: undefined,
+      stallsModeled: 162,
+      stallsRequired: 162,
+      parkingStatus: undefined,
+    } as unknown as SiteMetrics;
+    render(<KpiStrip metrics={modeledOnly} investment={null} />);
+    expect(screen.queryByText('0 / 162')).toBeNull();
+    const stallsStat = screen.getByText('Stalls').parentElement;
+    expect(stallsStat?.textContent).toMatch(/162/);
+    expect(
+      stallsStat?.textContent?.includes('modeled')
+      || stallsStat?.textContent?.includes('— / 162'),
+    ).toBe(true);
+  });
+
+  it('unknown supply with an evaluated requirement prints "— / N", not "0 / N"', () => {
+    render(
+      <KpiStrip
+        metrics={{
+          ...base,
+          stallsProvided: undefined,
+          stallsDrawn: undefined,
+          stallsStructured: undefined,
+          stallsReported: undefined,
+          stallsRequired: 90,
+          parkingStatus: undefined,
+        } as unknown as SiteMetrics}
+        investment={null}
+      />,
+    );
+    expect(screen.getByText('— / 90')).toBeTruthy();
+    expect(screen.queryByText('0 / 90')).toBeNull();
+  });
+
   it('a conditional sketch stays Conditional even when parking is unverified', () => {
     render(<KpiStrip metrics={{ ...base, conditional: 'assumes an access easement', parkingStatus: 'needs_verification', stallsDrawn: 4, stallsReported: 2 } as SiteMetrics} investment={null} />);
     expect(screen.getByTestId('kpi-conditional')).toBeTruthy();

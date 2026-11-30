@@ -190,7 +190,15 @@ export function collectDrives(elements: Element[]): number[][][] {
 
 function collectBays(elements: Element[]): Bay[] {
   return elements
-    .filter(e => (e.type === 'parking' || e.type === 'parking-bay') && !(e.properties as { apron?: boolean } | undefined)?.apron)
+    // Schematic / synthesized garage plates are a picture fallback — never
+    // striped supply to sum or zero-out into stallsProvided (535 Main P0).
+    .filter(e => {
+      if (e.type !== 'parking' && e.type !== 'parking-bay') return false;
+      const p = e.properties as { apron?: boolean; schematic?: boolean; synthesized?: boolean } | undefined;
+      if (p?.apron) return false;
+      if (p?.schematic === true || p?.synthesized === true) return false;
+      return true;
+    })
     .map(e => {
       const ring = ringOf(e);
       return ring ? { id: e.id, ring, stalls: bayStalls(e) } : null;
