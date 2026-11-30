@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 import type { SiteMetrics } from '../../../engine/types';
 import type { InvestmentAnalysis } from '../../../types/parcel';
 import type { MfMoney } from '../api/generateMfPlan';
-import { parkingCounts, parkingCountsDisagree, parkingCountsLine } from './parkingCounts';
+import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingSupplyParts } from './parkingCounts';
 
 /** Financial UI parked by directive — computation dormant, not deleted. */
 const SHOW_YIELD_CHIP = false;
@@ -209,10 +209,16 @@ const KpiStrip: React.FC<{
           label="Stalls"
           value={
             parkingCountsDisagree(counts)
-              ? parkingCountsLine(counts) ?? `${stallsProvided} / ${stallsRequired}`
+              ? parkingCountsLine(counts) ?? `${hasAuthoritativeSupply ? stallsProvided : '—'} / ${stallsRequired}`
               : parkingNotEvaluated
                 ? `${hasAuthoritativeSupply ? stallsProvided : '—'} / not evaluated`
-                : `${stallsProvided} / ${stallsRequired}`
+                // Modeled/schematic-only (or unknown) supply must not coerce to "0 / N"
+                // when parking is evaluated (535 Main P0 follow-up).
+                : hasAuthoritativeSupply
+                  ? `${stallsProvided} / ${stallsRequired}`
+                  : (parkingSupplyParts(counts).length > 0
+                      ? (parkingCountsLine(counts) ?? `— / ${stallsRequired}`)
+                      : `— / ${stallsRequired}`)
           }
           alert={parkingShort || parkingUnverified}
         />
