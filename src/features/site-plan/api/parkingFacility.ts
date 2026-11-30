@@ -1,17 +1,29 @@
 /**
- * Versioned ParkingFacility — the operable garage model (P0, 2026-11-30).
+ * Versioned ParkingFacility — the operable garage model (P0→G3, 2026-11-30).
  *
  * Schematic outlines (client-synthesized convex hulls / dashed plates) are a
  * picture fallback only. They must never fill missing base geometry as
  * authoritative supply, fabricate a usable entry, or count as placed /
- * reachable stalls. A full G3 driving graph may arrive in later iterations;
- * this scaffold stops counting schematic hulls as supply and gives every
- * view one typed object with stable IDs.
+ * reachable stalls.
+ *
+ * Authoritative engine garages (wrap_v1 parking.garage) get a curb→portal→
+ * aisle→stall driving graph, stall modules, and ramps with both landings so
+ * 2D / schedule / 3D / section can share one revisioned object.
  */
 import type { Element, SiteMetrics } from '../../../engine/types';
 import type { Polygon } from 'geojson';
+import { ringDistance } from './mfAccess';
 
 export const PARKING_FACILITY_VERSION = 'parking_facility_v1' as const;
+
+/** Typical clear height and stall module (feet, site). Canvas frame uses metres. */
+const STALL_W_M = 2.7;       // 9 ft
+const STALL_D_M = 5.5;       // 18 ft
+const AISLE_W_M = 7.3;       // 24 ft two-way
+const LEVEL_H_FT = 10;
+const RAMP_GRADE = 0.12;
+const PORTAL_TOL_M = 4;
+const CURB_TOL_M = 3;
 
 export type ParkingStallClass = 'standard' | 'ada' | 'ev' | 'compact' | 'visitor' | 'unknown';
 export type ParkingProvenance =
@@ -26,12 +38,19 @@ export interface ParkingPointFt {
   zFt?: number | null;
 }
 
+/** Raw canvas/site XY (metres when siteFrame is canvas_meters). */
+export interface ParkingPoint {
+  x: number;
+  y: number;
+  zFt?: number | null;
+}
+
 export interface ParkingStall {
   id: string;
   class: ParkingStallClass;
   levelId: string;
-  /** Site feet when placed; null when the stall is only a count claim. */
-  centroidFt: ParkingPointFt | null;
+  /** Site/canvas coords when placed; null when the stall is only a count claim. */
+  centroidFt: ParkingPoint | null;
   reachable: boolean | null;
 }
 
@@ -49,14 +68,14 @@ export interface ParkingLevel {
 export interface ParkingAccessPoint {
   id: string;
   kind: 'curb' | 'portal' | 'elevator' | 'stair' | 'unknown';
-  atFt: ParkingPointFt | null;
+  atFt: ParkingPoint | null;
   connectsLevelIds: string[];
 }
 
 export interface ParkingAisle {
   id: string;
   levelId: string;
-  centerlineFt: ParkingPointFt[];
+  centerlineFt: ParkingPoint[];
   widthFt: number | null;
 }
 
@@ -65,16 +84,16 @@ export interface ParkingRamp {
   fromLevelId: string;
   toLevelId: string;
   /** Both landings required for a counted ramp. */
-  lowerLandingFt: ParkingPointFt | null;
-  upperLandingFt: ParkingPointFt | null;
+  lowerLandingFt: ParkingPoint | null;
+  upperLandingFt: ParkingPoint | null;
   gradePct: number | null;
-  centerlineFt: ParkingPointFt[];
+  centerlineFt: ParkingPoint[];
 }
 
 export interface ParkingDrivingGraph {
   /** Node ids (access / aisle junctions / stall entries). */
   nodes: string[];
-  /** Undirected edges: [fromId, toId]. Empty until a solver fills them. */
+  /** Undirected edges: [fromId, toId]. */
   edges: Array<[string, string]>;
   /** Stall ids with a path from a curb access point. */
   reachableStallIds: string[];
@@ -103,6 +122,7 @@ export interface ParkingFacility {
   /**
    * Counts with provenance. `placed` is only stalls with geometry or an
    * authoritative engine garage. Schematic claims sit in `candidate` only.
+   * `reachable` ≤ `placed` when the graph is evaluated.
    */
   counts: {
     candidate: number | null;
@@ -138,7 +158,7 @@ function num(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null;
 }
 
-function isSchematicParking(e: Element): boolean {
+export function isSchematicParking(e: Element): boolean {
   return e.type === 'parking'
     && (e.properties?.schematic === true || e.properties?.synthesized === true);
 }
@@ -152,6 +172,27 @@ function isAuthoritativeStructured(e: Element): boolean {
 function stallCountOf(e: Element): number | null {
   const p = e.properties;
   return num(p?.stalls) ?? num(p?.parkingSpaces);
+}
+
+function ringOf(el: Element): number[][] | null {
+  const r = el.geometry?.coordinates?.[0] as number[][] | undefined;
+  return r && r.length >= 4 ? r : null;
+}
+
+function bboxOf(ring: number[][]): { minX: number; minY: number; maxX: number; maxY: number } {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of ring) {
+    const x = p[0] ?? 0, y = p[1] ?? 0;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function dist(a: ParkingPoint, b: ParkingPoint): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
 /**
@@ -231,10 +272,176 @@ export function parkingSupplyTruth(
   };
 }
 
+/** BFS reachable node set from seeds over undirected edges. */
+function reachableFrom(seeds: string[], edges: Array<[string, string]>): Set<string> {
+  const adj = new Map<string, string[]>();
+  for (const [a, b] of edges) {
+    if (!adj.has(a)) adj.set(a, []);
+    if (!adj.has(b)) adj.set(b, []);
+    adj.get(a)!.push(b);
+    adj.get(b)!.push(a);
+  }
+  const seen = new Set<string>();
+  const q = [...seeds];
+  for (const s of seeds) seen.add(s);
+  while (q.length) {
+    const n = q.shift()!;
+    for (const nxt of adj.get(n) ?? []) {
+      if (seen.has(nxt)) continue;
+      seen.add(nxt);
+      q.push(nxt);
+    }
+  }
+  return seen;
+}
+
+/**
+ * Double-loaded stall modules along the long axis of a rectangular plate.
+ * Returns stall centroids + a centerline aisle. Caps at `want` stalls.
+ */
+function layoutStallModules(
+  ring: number[][],
+  want: number,
+  levelId: string,
+  idPrefix: string,
+  zFt: number,
+): { stalls: ParkingStall[]; aisle: ParkingAisle | null } {
+  if (want <= 0) return { stalls: [], aisle: null };
+  const b = bboxOf(ring);
+  const w = b.maxX - b.minX;
+  const h = b.maxY - b.minY;
+  if (!(w > 0 && h > 0)) return { stalls: [], aisle: null };
+
+  const longX = w >= h;
+  const along = longX ? w : h;
+  const across = longX ? h : w;
+  // Need aisle + two stall depths; if plate is too shallow, single-load one side.
+  const double = across >= AISLE_W_M + 2 * STALL_D_M * 0.85;
+  const usableAlong = Math.max(0, along - 2);
+  const stallsPerRow = Math.max(1, Math.floor(usableAlong / STALL_W_M));
+  const rows = double ? 2 : 1;
+  const capacity = stallsPerRow * rows;
+  const n = Math.min(want, capacity);
+
+  const stalls: ParkingStall[] = [];
+  const midAcross = (longX ? (b.minY + b.maxY) : (b.minX + b.maxX)) / 2;
+  const aisleHalf = AISLE_W_M / 2;
+  const stallCenterOffset = aisleHalf + STALL_D_M / 2;
+
+  for (let i = 0; i < n; i++) {
+    const row = double ? (i % 2) : 0;
+    const col = double ? Math.floor(i / 2) : i;
+    const t = (col + 0.5) / stallsPerRow;
+    const alongPos = (longX ? b.minX : b.minY) + t * usableAlong + 1;
+    const side = row === 0 ? -1 : 1;
+    const acrossPos = midAcross + side * stallCenterOffset;
+    const x = longX ? alongPos : acrossPos;
+    const y = longX ? acrossPos : alongPos;
+    const id = `${idPrefix}-stall-${i + 1}`;
+    stalls.push({
+      id,
+      class: 'standard',
+      levelId,
+      centroidFt: { x, y, zFt },
+      reachable: null,
+    });
+  }
+
+  const a0: ParkingPoint = longX
+    ? { x: b.minX + 1, y: midAcross, zFt }
+    : { x: midAcross, y: b.minY + 1, zFt };
+  const a1: ParkingPoint = longX
+    ? { x: b.maxX - 1, y: midAcross, zFt }
+    : { x: midAcross, y: b.maxY - 1, zFt };
+
+  return {
+    stalls,
+    aisle: {
+      id: `${idPrefix}-aisle-1`,
+      levelId,
+      centerlineFt: [a0, a1],
+      widthFt: Math.round(AISLE_W_M / 0.3048),
+    },
+  };
+}
+
+/** Ramp between two levels with both landings; null if rise cannot be spanned. */
+function buildRamp(
+  id: string,
+  fromLevelId: string,
+  toLevelId: string,
+  portal: ParkingPoint,
+  into: { dx: number; dy: number },
+  riseFt: number,
+): ParkingRamp | null {
+  if (!(riseFt > 0)) return null;
+  const runM = (riseFt * 0.3048) / RAMP_GRADE;
+  if (!(runM >= 4)) return null;
+  const len = Math.hypot(into.dx, into.dy) || 1;
+  const ux = into.dx / len, uy = into.dy / len;
+  const lower: ParkingPoint = { x: portal.x, y: portal.y, zFt: portal.zFt ?? 0 };
+  const upper: ParkingPoint = {
+    x: portal.x + ux * runM,
+    y: portal.y + uy * runM,
+    zFt: (portal.zFt ?? 0) + riseFt,
+  };
+  return {
+    id,
+    fromLevelId,
+    toLevelId,
+    lowerLandingFt: lower,
+    upperLandingFt: upper,
+    gradePct: Math.round(RAMP_GRADE * 1000) / 10,
+    centerlineFt: [lower, upper],
+  };
+}
+
+function curbAccessFromDrives(
+  elements: Element[],
+  parcelRing: number[][] | null,
+  idPrefix: string,
+): { curb: ParkingAccessPoint | null; curbConnected: boolean; unknown: string[] } {
+  const unknown: string[] = [];
+  const drives = elements.filter(e => e.type === 'circulation').map(ringOf).filter((r): r is number[][] => r != null);
+  if (!parcelRing || parcelRing.length < 4) {
+    unknown.push('curb not evaluated — no parcel ring');
+    return { curb: null, curbConnected: false, unknown };
+  }
+  if (!drives.length) {
+    unknown.push('no drive network to curb');
+    return { curb: null, curbConnected: false, unknown };
+  }
+  let best: { ring: number[][]; d: number; pt: ParkingPoint } | null = null;
+  for (const dr of drives) {
+    const d = ringDistance(dr, parcelRing);
+    // midpoint of drive ring as a stand-in access node
+    const bb = bboxOf(dr);
+    const pt = { x: (bb.minX + bb.maxX) / 2, y: (bb.minY + bb.maxY) / 2, zFt: 0 };
+    if (!best || d < best.d) best = { ring: dr, d, pt };
+  }
+  if (!best || best.d > CURB_TOL_M) {
+    unknown.push('drive does not reach the street / parcel edge');
+    return { curb: null, curbConnected: false, unknown };
+  }
+  return {
+    curb: {
+      id: `${idPrefix}-curb-1`,
+      kind: 'curb',
+      atFt: best.pt,
+      connectsLevelIds: [],
+    },
+    curbConnected: true,
+    unknown,
+  };
+}
+
 /**
  * Build a ParkingFacility from rendered elements. Schematic plates keep
  * provenance `client_schematic` and `schematic: true` with candidate counts
  * only — never invent access, ramps, or reachable stalls.
+ *
+ * Authoritative garages get stall modules, aisle, portals, optional curb link,
+ * multi-level ramps with both landings, and a driving graph.
  */
 export function parkingFacilityFromElements(
   elements: Element[],
@@ -242,6 +449,8 @@ export function parkingFacilityFromElements(
     planRevision?: string | null;
     metrics?: SiteMetrics | null;
     siteFrame?: ParkingFacility['siteFrame'];
+    /** Parcel ring in the same frame as element geometry (canvas metres). */
+    parcelRing?: number[][] | null;
   } = {},
 ): ParkingFacility | null {
   const structured = elements.filter(e => e.type === 'parking' && e.properties?.structured === true);
@@ -254,21 +463,23 @@ export function parkingFacilityFromElements(
   if (!structured.length && !surface.length) return null;
 
   const primary = structured[0] ?? surface[0]!;
-  const schematic = isSchematicParking(primary) || structured.every(isSchematicParking);
+  const schematic = isSchematicParking(primary) || (structured.length > 0 && structured.every(isSchematicParking));
   const truth = parkingSupplyTruth(elements, opts.metrics);
   const levelsN = Math.max(1, num(primary.properties?.levels) ?? 1);
   const below = Math.max(0, num(primary.properties?.belowGradeLevels) ?? 0);
+  const ring = ringOf(primary);
+  const unknown: string[] = [...truth.unknown];
 
   const levels: ParkingLevel[] = [];
-  const stalls: ParkingStall[] = [];
   for (let i = 0; i < levelsN + below; i++) {
     const belowGrade = i < below;
-    const id = `${primary.id}-L${belowGrade ? `B${below - i}` : i - below + 1}`;
+    const idx = belowGrade ? -(below - i) : i - below + 1;
+    const id = `${primary.id}-L${belowGrade ? `B${below - i}` : idx}`;
     levels.push({
       id,
-      index: belowGrade ? -(below - i) : i - below + 1,
-      elevationFt: null,
-      clearHeightFt: null,
+      index: idx,
+      elevationFt: belowGrade ? idx * LEVEL_H_FT : (idx - 1) * LEVEL_H_FT,
+      clearHeightFt: LEVEL_H_FT,
       // Schematic: do not promote the hull as an authoritative slab.
       slab: schematic ? null : ((primary.geometry as Polygon | undefined) ?? null),
       openings: [],
@@ -276,73 +487,236 @@ export function parkingFacilityFromElements(
     });
   }
 
-  // Authoritative garage may carry a stall count without per-stall geometry —
-  // record count-only stalls with null centroids so IDs are stable later.
-  const placedCount = schematic ? 0 : (truth.structuredAuthoritative ?? truth.drawnSurface ?? 0);
-  if (!schematic && placedCount > 0 && levels[0]) {
-    for (let i = 0; i < placedCount; i++) {
-      const level = levels[i % levels.length]!;
-      const id = `${primary.id}-stall-${i + 1}`;
-      stalls.push({
-        id,
-        class: 'unknown',
-        levelId: level.id,
-        centroidFt: null,
+  const stalls: ParkingStall[] = [];
+  const aisles: ParkingAisle[] = [];
+  const ramps: ParkingRamp[] = [];
+  const accessPoints: ParkingAccessPoint[] = [];
+  const edges: Array<[string, string]> = [];
+  const nodes: string[] = [];
+
+  if (schematic) {
+    // Picture only — candidate claim, no placed geometry, no fabricated entry.
+    const candidate = truth.schematicClaim ?? truth.modeled;
+    return {
+      version: PARKING_FACILITY_VERSION,
+      id: `facility:${primary.id}`,
+      planRevision: opts.planRevision ?? null,
+      provenance: 'client_schematic',
+      schematic: true,
+      siteFrame: opts.siteFrame ?? 'canvas_meters',
+      verticalDatum: 'unknown',
+      levels,
+      stalls: [],
+      accessPoints: [],
+      aisles: [],
+      ramps: [],
+      columns: [],
+      walls: [],
+      cores: [],
+      deckCourtyard: null,
+      drivingGraph: { nodes: [], edges: [], reachableStallIds: [] },
+      counts: {
+        candidate: candidate ?? null,
+        placed: 0,
         reachable: null,
-      });
-      level.stallIds.push(id);
-    }
+        codeRequired: truth.codeRequired,
+        underwritingTarget: truth.underwritingTarget,
+        unknown: [...unknown, 'schematic facility — not a counted deliverable'],
+      },
+    };
   }
 
+  // ── Authoritative garage / surface ─────────────────────────────────────
+  const claim = truth.structuredAuthoritative ?? truth.drawnSurface ?? 0;
+  const perLevel = levelsN > 0 ? Math.ceil(claim / levelsN) : claim;
+
+  if (ring && structured.length) {
+    for (let li = 0; li < levels.length; li++) {
+      const level = levels[li]!;
+      const z = level.elevationFt ?? 0;
+      const layout = layoutStallModules(ring, perLevel, level.id, `${primary.id}-L${level.index}`, z);
+      for (const s of layout.stalls) {
+        stalls.push(s);
+        level.stallIds.push(s.id);
+        nodes.push(s.id);
+      }
+      if (layout.aisle) {
+        aisles.push(layout.aisle);
+        nodes.push(layout.aisle.id);
+        // aisle ↔ every stall on this level
+        for (const s of layout.stalls) edges.push([layout.aisle.id, s.id]);
+      }
+    }
+  } else if (!structured.length && surface.length) {
+    // Surface bays: one stall-count node per bay, no fabricated centroids.
+    for (const bay of surface) {
+      const n = stallCountOf(bay) ?? 0;
+      const level = levels[0]!;
+      for (let i = 0; i < n; i++) {
+        const id = `${bay.id}-stall-${i + 1}`;
+        stalls.push({ id, class: 'standard', levelId: level.id, centroidFt: null, reachable: null });
+        level.stallIds.push(id);
+        nodes.push(id);
+      }
+    }
+  } else if (!ring) {
+    unknown.push('malformed garage geometry — no ring for stall modules');
+  }
+
+  // Portals from engine garageEntries (never invented when missing).
   const entries = Array.isArray(primary.properties?.garageEntries)
     ? (primary.properties!.garageEntries as number[][])
     : [];
-  const accessPoints: ParkingAccessPoint[] = schematic
-    ? [] // never fabricate a usable entry from a schematic plate
-    : entries.map((pt, i) => ({
-      id: `${primary.id}-access-${i + 1}`,
-      kind: 'portal' as const,
-      atFt: Number.isFinite(pt?.[0]) && Number.isFinite(pt?.[1])
-        ? { x: pt[0]!, y: pt[1]!, zFt: null }
-        : null,
+  const portals: ParkingAccessPoint[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const pt = entries[i]!;
+    if (!Number.isFinite(pt?.[0]) || !Number.isFinite(pt?.[1])) continue;
+    const portal: ParkingAccessPoint = {
+      id: `${primary.id}-portal-${i + 1}`,
+      kind: 'portal',
+      atFt: { x: pt[0]!, y: pt[1]!, zFt: levels[0]?.elevationFt ?? 0 },
       connectsLevelIds: levels[0] ? [levels[0].id] : [],
-    }));
+    };
+    portals.push(portal);
+    accessPoints.push(portal);
+    nodes.push(portal.id);
+  }
+  if (!portals.length && structured.length) {
+    unknown.push('no garage portal — engine did not emit an entry');
+  }
+
+  // Link portal → ground-level aisle when close enough.
+  const groundAisle = aisles.find(a => a.levelId === levels[0]?.id);
+  for (const portal of portals) {
+    if (!portal.atFt || !groundAisle?.centerlineFt.length) continue;
+    const near = groundAisle.centerlineFt.some(p => dist(portal.atFt!, p) <= PORTAL_TOL_M * 8)
+      || dist(portal.atFt, groundAisle.centerlineFt[0]!) <= Math.max(PORTAL_TOL_M * 8, 40);
+    if (near) edges.push([portal.id, groundAisle.id]);
+  }
+
+  // Curb from drives + parcel ring.
+  const { curb, curbConnected, unknown: curbUnknown } = curbAccessFromDrives(
+    elements,
+    opts.parcelRing ?? null,
+    primary.id,
+  );
+  unknown.push(...curbUnknown);
+  if (curb) {
+    accessPoints.push(curb);
+    nodes.push(curb.id);
+    // Connect curb → nearest portal if a drive network exists (portal on curb-connected graph).
+    if (curbConnected && portals.length && curb.atFt) {
+      let bestPortal: ParkingAccessPoint | null = null;
+      let bestD = Infinity;
+      for (const p of portals) {
+        if (!p.atFt) continue;
+        const d = dist(curb.atFt, p.atFt);
+        if (d < bestD) { bestD = d; bestPortal = p; }
+      }
+      if (bestPortal) edges.push([curb.id, bestPortal.id]);
+    }
+  }
+
+  // Multi-level ramps with both landings.
+  if (levels.length >= 2 && portals[0]?.atFt && ring) {
+    const b = bboxOf(ring);
+    const portal = portals[0].atFt;
+    // Ramp runs inward from the portal toward plate center.
+    const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
+    const into = { dx: cx - portal.x, dy: cy - portal.y };
+    for (let i = 0; i < levels.length - 1; i++) {
+      const from = levels[i]!;
+      const to = levels[i + 1]!;
+      const rise = Math.abs((to.elevationFt ?? 0) - (from.elevationFt ?? 0)) || LEVEL_H_FT;
+      const ramp = buildRamp(`${primary.id}-ramp-${i + 1}`, from.id, to.id, {
+        ...portal,
+        zFt: from.elevationFt ?? 0,
+      }, into, rise);
+      if (!ramp || !ramp.lowerLandingFt || !ramp.upperLandingFt) {
+        unknown.push(`ramp ${from.id}→${to.id} missing a landing`);
+        continue;
+      }
+      ramps.push(ramp);
+      nodes.push(ramp.id);
+      // Connect ground aisle → ramp → upper aisle
+      const fromAisle = aisles.find(a => a.levelId === from.id);
+      const toAisle = aisles.find(a => a.levelId === to.id);
+      if (fromAisle) edges.push([fromAisle.id, ramp.id]);
+      if (toAisle) edges.push([ramp.id, toAisle.id]);
+      if (i === 0 && portals[0]) edges.push([portals[0].id, ramp.id]);
+    }
+  } else if (levels.length >= 2) {
+    unknown.push('multi-level garage without portal — ramp not placed');
+  }
+
+  // Driving graph reachability from curb (or portal-only if curb unknown).
+  const seeds = curb
+    ? [curb.id]
+    : portals.map(p => p.id);
+  const graphEvaluated = seeds.length > 0 && (curb != null || portals.length > 0);
+  let reachableStallIds: string[] = [];
+  if (graphEvaluated && curbConnected && curb) {
+    const seen = reachableFrom([curb.id], edges);
+    reachableStallIds = stalls.filter(s => seen.has(s.id)).map(s => s.id);
+    for (const s of stalls) s.reachable = seen.has(s.id);
+  } else if (graphEvaluated && !curbConnected) {
+    // Portal/aisle may exist but no curb path — reachable = 0 (evaluated).
+    for (const s of stalls) s.reachable = false;
+    reachableStallIds = [];
+    unknown.push('portal/aisles not reachable from curb');
+  } else if (stalls.length) {
+    unknown.push('reachable graph not evaluated');
+  }
+
+  // Deduplicate nodes
+  const nodeSet = [...new Set([...nodes, ...accessPoints.map(a => a.id), ...aisles.map(a => a.id), ...ramps.map(r => r.id), ...stalls.map(s => s.id)])];
+
+  const placed = stalls.length;
+  const candidate = Math.max(claim, placed);
+  // When curb is missing entirely (not evaluated), reachable stays null.
+  // When curb evaluated and not connected → 0.
+  const reachableFinal = curb === null && unknown.some(u => /curb not evaluated|no parcel ring/i.test(u))
+    ? null
+    : (curbConnected ? reachableStallIds.length : (curb !== null || unknown.some(u => /drive does not reach/i.test(u)) ? 0 : null));
+  if (!graphEvaluated && stalls.length) {
+    // already noted via unknown when seeds empty
+  }
 
   const deck = elements.find(e => e.type === 'greenspace');
-  const candidate = schematic
-    ? (truth.schematicClaim ?? truth.modeled)
-    : (truth.structuredAuthoritative ?? truth.drawnSurface ?? truth.modeled);
 
   return {
     version: PARKING_FACILITY_VERSION,
     id: `facility:${primary.id}`,
     planRevision: opts.planRevision ?? null,
-    provenance: schematic
-      ? 'client_schematic'
-      : (structured.length ? 'engine_garage' : 'engine_surface_bay'),
-    schematic,
-    siteFrame: opts.siteFrame ?? 'unknown',
-    verticalDatum: 'unknown',
+    provenance: structured.length ? 'engine_garage' : 'engine_surface_bay',
+    schematic: false,
+    siteFrame: opts.siteFrame ?? 'canvas_meters',
+    verticalDatum: 'grade',
     levels,
     stalls,
     accessPoints,
-    aisles: [],
-    ramps: [],
+    aisles,
+    ramps,
     columns: [],
     walls: [],
     cores: [],
-    deckCourtyard: schematic ? null : ((deck?.geometry as Polygon | undefined) ?? null),
-    drivingGraph: { nodes: [], edges: [], reachableStallIds: [] },
+    deckCourtyard: (deck?.geometry as Polygon | undefined) ?? null,
+    drivingGraph: {
+      nodes: nodeSet,
+      edges,
+      reachableStallIds,
+    },
     counts: {
-      candidate: candidate ?? null,
-      placed: schematic ? 0 : (truth.provided ?? 0),
-      reachable: schematic ? null : truth.reachable,
+      candidate,
+      placed,
+      reachable: reachableFinal,
       codeRequired: truth.codeRequired,
       underwritingTarget: truth.underwritingTarget,
       unknown: [
-        ...truth.unknown,
-        ...(schematic ? ['schematic facility — not a counted deliverable'] : []),
-        ...(!schematic && truth.reachable == null ? ['reachable graph not evaluated'] : []),
+        ...unknown,
+        ...(reachableFinal != null && placed > 0 && reachableFinal > placed
+          ? ['invariant broken: reachable > placed']
+          : []),
       ],
     },
   };
@@ -351,4 +725,74 @@ export function parkingFacilityFromElements(
 /** Serialize with the plan revision for shared 2D / schedule / 3D / export. */
 export function serializeParkingFacility(facility: ParkingFacility): string {
   return JSON.stringify(facility);
+}
+
+/** Attach facility snapshot onto the primary garage element for downstream views. */
+export function attachParkingFacilityToElements(
+  elements: Element[],
+  facility: ParkingFacility | null,
+): Element[] {
+  if (!facility) return elements;
+  const id = facility.id.replace(/^facility:/, '');
+  return elements.map(e => {
+    if (e.id !== id) return e;
+    return {
+      ...e,
+      properties: {
+        ...e.properties,
+        parkingFacilityId: facility.id,
+        parkingFacilityVersion: facility.version,
+        parkingFacilitySchematic: facility.schematic,
+        parkingFacilityPlaced: facility.counts.placed,
+        parkingFacilityReachable: facility.counts.reachable,
+        parkingFacilityCandidate: facility.counts.candidate,
+        // Ramps with landings for section/3D consumers
+        ...(facility.ramps.length ? {
+          facilityRamps: facility.ramps.map(r => ({
+            id: r.id,
+            fromLevelId: r.fromLevelId,
+            toLevelId: r.toLevelId,
+            gradePct: r.gradePct,
+            lower: r.lowerLandingFt,
+            upper: r.upperLandingFt,
+          })),
+        } : {}),
+        ...(facility.aisles.length ? {
+          facilityAisles: facility.aisles.map(a => ({
+            id: a.id,
+            levelId: a.levelId,
+            centerline: a.centerlineFt,
+            widthFt: a.widthFt,
+          })),
+        } : {}),
+        ...(facility.stalls.some(s => s.centroidFt) ? {
+          facilityStallCount: facility.stalls.length,
+          facilityReachableStallCount: facility.drivingGraph.reachableStallIds.length,
+        } : {}),
+      },
+    };
+  });
+}
+
+/**
+ * Apply facility counts onto SiteMetrics: attach graph-reachable when evaluated
+ * for an authoritative structured garage. Surface bays keep reachability to
+ * mfAccess (SiteWorkspace) — a facility envelope curb miss must not rewrite
+ * seed_v2 surface plans to "0 reachable" (KPI regression). Never promote
+ * schematic. Never overwrite engine structured/provided with module `placed`.
+ */
+export function metricsFromParkingFacility(
+  metrics: SiteMetrics | null,
+  facility: ParkingFacility | null,
+): SiteMetrics | null {
+  if (!metrics || !facility) return metrics;
+  if (facility.schematic) {
+    return {
+      ...metrics,
+      stallsReachable: undefined,
+    };
+  }
+  if (facility.provenance !== 'engine_garage') return metrics;
+  if (facility.counts.reachable == null) return metrics;
+  return { ...metrics, stallsReachable: facility.counts.reachable };
 }
