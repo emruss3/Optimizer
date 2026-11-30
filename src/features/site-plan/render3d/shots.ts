@@ -48,7 +48,9 @@ const EYE = 5.5 * FT;     // a person on the sidewalk
 const STREET_FOV = 38;    // close to a 32 mm lens on a 16:9 frame
 const LIFT = 1.32;        // the horizon about two thirds of the way down the picture
 export const AERIAL_FOV = 30;
-export const DEFAULT_RENDER_SUN = { key: 'jun21', hour: 9 } as const;
+/** Peak sun (owner, 2026-11-30): the summer solstice at solar noon, the highest the sun stands all year and the
+ *  shortest shadows. Every 3D view, the 4K job and the exported scene open on it; the sun study moves it from there. */
+export const DEFAULT_RENDER_SUN = { key: 'jun21', hour: 12 } as const;
 
 /** Camera geometry shared by the browser, printed aerial and the exported job. */
 export function aerialShot(focus: { x: number; y: number; radius: number }, azimuth: number, aspect: number, base: number, down = 28): Shot {

@@ -6,7 +6,7 @@ import { currentParcelTilesMode, defaultManifestUrl, isMissingParcelTile, isRetr
 import mapboxgl from 'mapbox-gl';
 import { useActiveProject } from '../store/project';
 import { useUIStore } from '../store/ui';
-import { sizeColorExpr, zoningColorExpr } from '../map/styleExpressions';
+import { legendColorExpr, legendFilterExpr } from '../map/parcelLegend';
 import { SelectedParcel } from '../types/parcel';
 
 
@@ -30,6 +30,8 @@ const MapView = React.memo(function MapView({
   
   // Memoized filter calculations
   const { filterMode, zoningFilters } = useUIStore();
+  const colorMode = useUIStore(s => s.colorMode);
+  const legendHidden = useUIStore(s => s.legendHidden);
   const sizeFilter = useMemo(() => 
     filterMode === "large" ? [">=", ["to-number", ["get", "sqft"]], 5000] :
     filterMode === "huge"  ? [">=", ["to-number", ["get", "sqft"]], 20000] :
@@ -44,9 +46,11 @@ const MapView = React.memo(function MapView({
       : true;
   }, [zoningFilters?.activeZones]);
   
+  // the side legend's filter: only the classes of the colour mode on screen
+  const legendFilter = useMemo(() => legendFilterExpr(colorMode, legendHidden[colorMode]), [colorMode, legendHidden]);
   const combinedFilter = useMemo(() => 
-    ["all", sizeFilter, zoningFilter],
-    [sizeFilter, zoningFilter]
+    ["all", sizeFilter, zoningFilter, legendFilter],
+    [sizeFilter, zoningFilter, legendFilter]
   );
   // the parcel layers can be added after the filters were last applied (the
   // source waits for its manifest): they take the current filter when they arrive
@@ -387,7 +391,7 @@ const MapView = React.memo(function MapView({
       map.setPaintProperty(
         "parcels-fill",
         "fill-color",
-        mode === "zoning" ? zoningColorExpr() : sizeColorExpr()
+        legendColorExpr(mode) as unknown as mapboxgl.Expression
       );
     };
 
@@ -406,7 +410,7 @@ const MapView = React.memo(function MapView({
           map.setPaintProperty(
             "parcels-fill",
             "fill-color",
-            next === "zoning" ? zoningColorExpr() : sizeColorExpr()
+            legendColorExpr(next) as unknown as mapboxgl.Expression
           );
         }
       }
