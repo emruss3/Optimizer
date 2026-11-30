@@ -204,6 +204,50 @@ function dist(a: ParkingPoint, b: ParkingPoint): number {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+/** Distance from a point to a polyline (vertices and intervening segments). */
+function distToPolyline(p: ParkingPoint, line: ParkingPoint[]): number {
+  if (!line.length) return Infinity;
+  let best = Infinity;
+  for (const q of line) best = Math.min(best, dist(p, q));
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1]!, b = line[i]!;
+    const ex = b.x - a.x, ey = b.y - a.y;
+    const len2 = ex * ex + ey * ey;
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * ex + (p.y - a.y) * ey) / len2)) : 0;
+    best = Math.min(best, Math.hypot(p.x - (a.x + t * ex), p.y - (a.y + t * ey)));
+  }
+  return best;
+}
+
+/**
+ * Engine garage portals sit on a (often skewed) plate. Axis-aligned aisle
+ * stubs can leave a live wrap entry ~50–70 m from the bbox mid-line while
+ * still on the garage ring — treat on-plate / near-ring as aisle-reachable
+ * (535 Main G3: curb→nearest portal with no aisle edge → 0 reachable).
+ */
+function portalOnGaragePlate(p: ParkingPoint, ring: number[][], tolM: number): boolean {
+  if (ring.length < 4) return false;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i]![0] ?? 0, yi = ring[i]![1] ?? 0;
+    const xj = ring[j]![0] ?? 0, yj = ring[j]![1] ?? 0;
+    const hit = ((yi > p.y) !== (yj > p.y))
+      && (p.x < ((xj - xi) * (p.y - yi)) / ((yj - yi) || Number.EPSILON) + xi);
+    if (hit) inside = !inside;
+  }
+  if (inside) return true;
+  let best = Infinity;
+  for (let i = 1; i < ring.length; i++) {
+    const a = ring[i - 1]!, b = ring[i]!;
+    const ax = a[0] ?? 0, ay = a[1] ?? 0, bx = b[0] ?? 0, by = b[1] ?? 0;
+    const ex = bx - ax, ey = by - ay;
+    const len2 = ex * ex + ey * ey;
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((p.x - ax) * ex + (p.y - ay) * ey) / len2)) : 0;
+    best = Math.min(best, Math.hypot(p.x - (ax + t * ex), p.y - (ay + t * ey)));
+  }
+  return best <= tolM;
+}
+
 /**
  * Read supply truth off plan elements + metrics. Schematic hulls never enter
  * `provided` or `structuredAuthoritative`.
@@ -624,13 +668,19 @@ export function parkingFacilityFromElements(
     unknown.push('no garage portal — engine did not emit an entry');
   }
 
-  // Link portal → ground-level aisle when close enough.
+  // Link portal → ground-level aisle when the portal reaches the aisle stub OR
+  // sits on the garage plate (skewed wrap plates fail the axis-aligned stub check).
   const groundAisle = aisles.find(a => a.levelId === levels[0]?.id);
+  const portalAisleTol = Math.max(PORTAL_TOL_M * 8, 40);
+  const portalsOnAisle = new Set<string>();
   for (const portal of portals) {
     if (!portal.atFt || !groundAisle?.centerlineFt.length) continue;
-    const near = groundAisle.centerlineFt.some(p => dist(portal.atFt!, p) <= PORTAL_TOL_M * 8)
-      || dist(portal.atFt, groundAisle.centerlineFt[0]!) <= Math.max(PORTAL_TOL_M * 8, 40);
-    if (near) edges.push([portal.id, groundAisle.id]);
+    const nearAisle = distToPolyline(portal.atFt, groundAisle.centerlineFt) <= portalAisleTol;
+    const nearPlate = ring ? portalOnGaragePlate(portal.atFt, ring, portalAisleTol) : false;
+    if (nearAisle || nearPlate) {
+      edges.push([portal.id, groundAisle.id]);
+      portalsOnAisle.add(portal.id);
+    }
   }
 
   // Curb from drives + parcel ring. Synthesized envelopes never count as connected.
@@ -646,23 +696,23 @@ export function parkingFacilityFromElements(
   if (curb) {
     accessPoints.push(curb);
     nodes.push(curb.id);
-    // Connect curb → nearest portal only when the curb is a real street edge.
-    if (curbConnected && !curbAssumed && portals.length && curb.atFt) {
-      let bestPortal: ParkingAccessPoint | null = null;
-      let bestD = Infinity;
+    // Once the site drive reaches the street, every engine portal on this
+    // garage is on that network (wrap side + rear entries). Linking only the
+    // nearest portal left the curb stuck on a portal with no aisle/ramp edge
+    // when that portal was the rear entry on a skewed plate (535 Main).
+    if (curbConnected && !curbAssumed) {
       for (const p of portals) {
-        if (!p.atFt) continue;
-        const d = dist(curb.atFt, p.atFt);
-        if (d < bestD) { bestD = d; bestPortal = p; }
+        if (p.atFt) edges.push([curb.id, p.id]);
       }
-      if (bestPortal) edges.push([curb.id, bestPortal.id]);
     }
   }
 
   // Multi-level ramps with both landings.
   if (levels.length >= 2 && portals[0]?.atFt && ring) {
     const b = bboxOf(ring);
-    const portal = portals[0].atFt;
+    // Prefer a portal already on the aisle graph; else the first engine entry.
+    const rampPortal = portals.find(p => portalsOnAisle.has(p.id) && p.atFt) ?? portals[0];
+    const portal = rampPortal.atFt!;
     // Ramp runs inward from the portal toward plate center.
     const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
     const into = { dx: cx - portal.x, dy: cy - portal.y };
@@ -685,7 +735,9 @@ export function parkingFacilityFromElements(
       const toAisle = aisles.find(a => a.levelId === to.id);
       if (fromAisle) edges.push([fromAisle.id, ramp.id]);
       if (toAisle) edges.push([ramp.id, toAisle.id]);
-      if (i === 0 && portals[0]) edges.push([portals[0].id, ramp.id]);
+      // Every portal already on the ground aisle reaches the ramp through it;
+      // also pin a direct portal→ramp edge for the ramp's landing portal.
+      if (i === 0) edges.push([rampPortal.id, ramp.id]);
     }
   } else if (levels.length >= 2) {
     unknown.push('multi-level garage without portal — ramp not placed');

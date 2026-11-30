@@ -184,6 +184,36 @@ describe('parkingFacilityFromElements — operable wrap (curb→portal→aisle�
     expect(facility!.counts.unknown.some(u => /curb|drive does not reach/i.test(u))).toBe(true);
   });
 
+  it('skewed plate: rear portal far from axis aisle still reaches stalls via plate-aware link', () => {
+    // Diamond garage (live wrap-shaped): bbox mid-aisle leaves a corner entry far from the stub.
+    const diamond = {
+      type: 'Polygon' as const,
+      coordinates: [[[20, 40], [60, 10], [100, 40], [60, 70], [20, 40]]],
+    };
+    const garage = el('mfgen-garage', 'parking', diamond, {
+      structured: true, stalls: 40, levels: 2,
+      // Corner/rear entry — nearest to curb but far from axis aisle mid-line.
+      garageEntries: [[22, 40], [60, 68]],
+    });
+    // Drive reaches the parcel south edge (y=-5) and the west portal.
+    const drive = el('drive', 'circulation', rect(-2, -4, 25, 50));
+    const facility = parkingFacilityFromElements([garage, drive], {
+      metrics: { ...baseMetrics, stallsStructured: 40, stallsRequired: 40, parkingStatus: 'verified' },
+      parcelRing: parcel,
+      parcelRingSource: 'real',
+    });
+    expect(facility!.counts.reachable).not.toBeNull();
+    expect(facility!.counts.reachable!).toBeGreaterThan(0);
+    expect(facility!.counts.reachable!).toBeLessThanOrEqual(facility!.counts.placed!);
+    const curb = facility!.accessPoints.find(a => a.kind === 'curb')!;
+    const portals = facility!.accessPoints.filter(a => a.kind === 'portal');
+    expect(portals.length).toBe(2);
+    for (const p of portals) {
+      expect(facility!.drivingGraph.edges.some(([a, b]) =>
+        (a === curb.id && b === p.id) || (b === curb.id && a === p.id))).toBe(true);
+    }
+  });
+
   it('returns null when there is no parking element (empty plan)', () => {
     expect(parkingFacilityFromElements([])).toBeNull();
     expect(parkingFacilityFromElements([

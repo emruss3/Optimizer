@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+import { seedFamilyPlanToElements, parcelRingInCanvasMeters, type SeedFamilyResponse } from './generateMfPlan';
+import { mfAccessSummary } from './mfAccess';
+import { parkingCounts, parkingSupplyParts } from '../ui/parkingCounts';
+import type { Polygon, MultiPolygon } from 'geojson';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const LIVE = JSON.parse(readFileSync(join(here, 'fixtures/main-535-wrap-seed2.json'), 'utf8')) as SeedFamilyResponse;
+const PARCEL = JSON.parse(readFileSync(join(here, 'fixtures/main-535-parcel-3857.json'), 'utf8')) as Polygon | MultiPolygon;
+
+describe('535 Main live wrap — curb→portal→ramp→stall (G3 gap)', () => {
+  it('skewed wrap plate: stalls reachable from the street, not 0 beside 252 structured', () => {
+    const parcelRing = parcelRingInCanvasMeters(PARCEL);
+    expect(parcelRing?.length).toBeGreaterThanOrEqual(4);
+
+    const { elements, metrics, parkingFacility, flags } = seedFamilyPlanToElements(LIVE, { parcelRing });
+    expect(flags).toContain('parking_facility_operable');
+    expect(flags).not.toContain('parking_facility_curb_assumed');
+
+    expect(parkingFacility).not.toBeNull();
+    expect(parkingFacility!.schematic).toBe(false);
+    expect(parkingFacility!.accessPoints.some(a => a.kind === 'portal')).toBe(true);
+    expect(parkingFacility!.accessPoints.some(a => a.kind === 'curb' && !a.assumed)).toBe(true);
+    expect(parkingFacility!.ramps.every(r => r.lowerLandingFt && r.upperLandingFt)).toBe(true);
+    expect(parkingFacility!.counts.placed).toBeGreaterThan(0);
+    expect(parkingFacility!.counts.reachable).not.toBeNull();
+    expect(parkingFacility!.counts.reachable!).toBeGreaterThan(0);
+    expect(parkingFacility!.counts.reachable!).toBeLessThanOrEqual(parkingFacility!.counts.placed!);
+    expect(parkingFacility!.drivingGraph.reachableStallIds.length).toBe(parkingFacility!.counts.reachable);
+
+    // Curb reaches every portal; every portal reaches the ground aisle (plate-aware).
+    const curb = parkingFacility!.accessPoints.find(a => a.kind === 'curb')!;
+    const portals = parkingFacility!.accessPoints.filter(a => a.kind === 'portal');
+    const groundAisle = parkingFacility!.aisles.find(a => a.levelId === parkingFacility!.levels[0]?.id);
+    expect(groundAisle).toBeTruthy();
+    for (const p of portals) {
+      expect(parkingFacility!.drivingGraph.edges.some(([a, b]) =>
+        (a === curb.id && b === p.id) || (b === curb.id && a === p.id))).toBe(true);
+      expect(parkingFacility!.drivingGraph.edges.some(([a, b]) =>
+        (a === p.id && b === groundAisle!.id) || (b === p.id && a === groundAisle!.id))).toBe(true);
+    }
+
+    const mf = mfAccessSummary(elements, parcelRing);
+    expect(mf.curb).toBe(true);
+    expect(mf.served).toBe(mf.bays);
+
+    expect(metrics?.stallsStructured).toBe(252);
+    expect(metrics?.stallsReachable).toBe(parkingFacility!.counts.reachable);
+    expect(metrics?.stallsReachable).toBeGreaterThan(0);
+
+    const parts = parkingSupplyParts(parkingCounts(metrics));
+    expect(parts.some(p => /in a garage/.test(p))).toBe(true);
+    expect(parts.some(p => /^0 reachable from the street$/.test(p))).toBe(false);
+    expect(parts.some(p => /\d+ reachable from the street/.test(p))).toBe(true);
+  });
+});
