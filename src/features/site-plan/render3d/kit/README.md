@@ -1,0 +1,37 @@
+# Environment kit (photoreal environment order, 11-29)
+
+Authored assemblies placed by rule on top of the accepted plan. This is the Electric Dreams pattern, not a renderer.
+
+- `recipe.ts`: the `AssemblyRecipe` contract.
+  - Source and licence.
+  - Required plan feature roles and anchors.
+  - Local layout.
+  - Footprint, support samples, maximum rise, exclusion masks and clearance.
+  - Real-scale material slots.
+  - Near, mid, far and offline variants.
+- `compile.ts`: `compile(recipes, features, groundAt, masks, kitVersion, seed)`.
+  - Returns placements linked to plan feature ids, rejects with reasons, and a hash.
+  - Deterministic.
+  - Variation comes from the feature id, never the frame or the camera.
+- `recipes.ts`: kit `env-kit-1` holds `entry-bed` and `street-tree`.
+
+## Rules
+
+- A recipe reads features the plan already has. It never adds a road, moves a threshold or changes a quantity.
+- An assembly that would float (rise across its footprint over the limit) or touch a mask (paving, garage sweep, door clearance, drainage, protected land) is rejected and logged with its reason.
+- Authoritative geometry and decorative instances stay separate outputs.
+
+## Next (not done in this change)
+
+1. **Feed it from the scene.**
+   - Entry walks: the `approach` slabs (kind `walk`), the door end first.
+   - Curbs: `data.curbs`.
+   - Masks: pavement polygons and driveway aprons (garage sweeps), plus a door-clearance disc at each threshold.
+2. **Migrate, don't duplicate.** The scene already places decoration three ad-hoc ways:
+   - `Kit.bed` along apartment walls;
+   - the entry planting around authored homes (`housing/architecture.ts`);
+   - the trees of `scene/landscape.ts`.
+
+   Each becomes a recipe, so there is one source of decoration with one set of masks.
+3. **Derivatives.** Near (mesh), mid (instanced, compressed mips) and far (billboard, or omitted), with screen-space hysteresis on a continuous route. Cycles reads the same placements with the `offline` variant from the render job manifest, which carries the kit hash.
+4. **Reference block and transfer.** A 100–150 ft street-to-alley route on The Lanes (`qa/sites/the-lanes/`), then the same kit unchanged on Meharry and on one untuned site.

@@ -1,0 +1,57 @@
+// Environment kit (photoreal environment work order, 11-29): authored assemblies placed through rules on top of the
+// accepted plan. A recipe never invents a road, moves a threshold or changes a quantity: it reads features the plan
+// already has, adds decoration that respects them, and records why it declined when it cannot.
+
+/** Plan features a recipe can attach to. Ids are the plan's own element ids, unchanged. */
+export type FeatureRole = 'entry-walk' | 'driveway' | 'curb' | 'lawn' | 'street-edge' | 'building-front';
+
+export interface KitFeature {
+  id: string;
+  role: FeatureRole;
+  /** Local metres. A path for linear roles (walk, curb, street edge), a ring for areas (lawn, driveway). */
+  points: Array<[number, number]>;
+  /** For a building front or an entry walk: the outward direction from the door. */
+  facing?: [number, number];
+}
+
+/** Where a placement may not go: actual paving, garage sweeps, door clearances, drainage and protected land. */
+export interface ExclusionMask {
+  id: string;
+  kind: 'paving' | 'garage-sweep' | 'door-clearance' | 'drainage' | 'protected';
+  ring: Array<[number, number]>;
+}
+
+export interface MaterialSlot {
+  /** Size of one repeat of the material on the ground or wall, metres: real scale, never a guess per parcel. */
+  realScaleM: [number, number];
+  maps: string[];
+  colorSpace: 'srgb' | 'linear';
+  roughness?: number;
+}
+
+export interface AssemblyRecipe {
+  id: string;
+  version: string;
+  /** Where the authored assembly comes from and under what licence (an owned or approved open source). */
+  source: string;
+  license: string;
+  /** The plan feature this recipe anchors to. */
+  requiredFeatureRoles: FeatureRole[];
+  anchorNames: string[];
+  /** Parts of the assembly in its own frame: x along the anchor, y away from it (metres), with a size. */
+  localTransforms: Array<{ part: string; at: [number, number]; size: [number, number]; rotationDeg?: number }>;
+  constraints: {
+    /** The ground the assembly occupies in its own frame, a rectangle [x0, y0, x1, y1] in metres. */
+    footprint: [number, number, number, number];
+    /** How many points per side are checked for support, and the largest rise across them, metres. */
+    supportSamples: number;
+    maxRiseM: number;
+    /** Masks the footprint may not touch. */
+    exclusionMasks: ExclusionMask['kind'][];
+    /** Clear distance kept from those masks, metres. */
+    clearanceM: number;
+  };
+  materialSlots: Record<string, MaterialSlot>;
+  /** Which representation each distance uses: built derivatives, never hand-edited per parcel. */
+  renderVariants: { near: string; mid: string; far: string; offline: string };
+}
