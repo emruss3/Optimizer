@@ -984,7 +984,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       <div className="absolute bottom-2 left-2 text-[11px] text-gray-600 bg-white/85 rounded px-2 py-1 pointer-events-none">
-        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{graded === 'streets' ? ' · streets profiled to code (10% max, AASHTO vertical curves), pads set from the street: assumed, not a construction drawing' : graded ? ' · ground graded to 4% or less: assumed, not a grading plan' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
+        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{graded === 'streets' ? ' · streets profiled to code (10% max, AASHTO vertical curves), pads set from the street: assumed, not a construction drawing' : graded ? ' · paved graded to 4% or less, pads on existing grade with 3:1 tie-ins (walls where they do not meet): assumed, not a grading plan' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
       </div>
       {planLines && !present && (
         <div className="absolute bottom-9 left-2 flex items-center gap-3 text-[11px] text-gray-700 bg-white/90 rounded px-2 py-1 pointer-events-none" data-testid="review-legend">
