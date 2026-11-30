@@ -91,6 +91,20 @@ describe('mfAccessSummary — does the parking have a road?', () => {
     // a ring wholly inside another reads as the gap between the boundaries
     expect(ringDistance(rect(0, 0, 10, 10), rect(5, 5, 6, 6))).toBe(4);
   });
+
+  // 535 Main P0: a schematic podium plate must not enter striped/reachable
+  // supply (and must not zero-out stallsProvided via stallsUsable=0).
+  it('excludes schematic / synthesized garage plates from bay and stall totals', () => {
+    const stub = el('drive', 'circulation', rect(40, 20, 48, 50));
+    const schematic = el('garage', 'parking', rect(10, 10, 90, 70), {
+      structured: true, schematic: true, synthesized: true, stalls: 162,
+    });
+    const s = mfAccessSummary([stub, schematic], parcel);
+    expect(s.bays).toBe(0);
+    expect(s.stallsStriped).toBe(0);
+    expect(s.stallsServed).toBe(0);
+    expect(s.served).toBe(0);
+  });
 });
 
 describe('accessBreak — where the route to the street stops', () => {

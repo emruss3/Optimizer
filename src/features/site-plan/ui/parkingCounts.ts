@@ -8,6 +8,8 @@
  *   engine summary           the count the engine's own summary gives
  *   reachable from the street  stalls on bays a car reaches through the drawn drives
  *   required                 the requirement the plan is held to
+ *   modeled                  engine/program claim (may include undrawn garage)
+ *   schematicClaim           dashed client outline — never supply (535 Main P0)
  *
  * Unknown is not zero: a count nobody checked is left out, never printed as 0.
  */
@@ -22,6 +24,13 @@ export interface ParkingCounts {
   required: number | null;
   /** false when the requirement was not evaluated for this sketch */
   requiredEvaluated: boolean;
+  /**
+   * Engine/program claim when distinct from drawn/structured supply — e.g. a
+   * podium that reports stalls but only ships a schematic plate.
+   */
+  modeled: number | null;
+  /** Schematic / synthesized outline claim — never treated as provided supply. */
+  schematicClaim: number | null;
 }
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
@@ -29,19 +38,31 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 export function parkingCounts(m: SiteMetrics | null | undefined): ParkingCounts {
   const drawn = num(m?.stallsDrawn);
   const reported = num(m?.stallsReported);
+  const structured = num(m?.stallsStructured);
+  const schematicClaim = num((m as { stallsSchematic?: unknown } | null | undefined)?.stallsSchematic);
+  const modeled = num((m as { stallsModeled?: unknown } | null | undefined)?.stallsModeled)
+    ?? (schematicClaim != null && structured == null ? (reported ?? schematicClaim) : null)
+    ?? (reported != null && drawn == null && structured == null ? reported : null);
   return {
-    drawn: drawn ?? (reported == null && m?.stallsStructured == null ? num(m?.stallsProvided) : null),
+    drawn: drawn ?? (reported == null && structured == null && schematicClaim == null ? num(m?.stallsProvided) : null),
     reported,
     reachable: num(m?.stallsReachable),
-    structured: num(m?.stallsStructured),
+    structured,
     required: num(m?.stallsRequired) && (m?.stallsRequired as number) > 0 ? num(m?.stallsRequired) : null,
     requiredEvaluated: m?.parkingStatus !== 'not_evaluated',
+    modeled,
+    schematicClaim,
   };
 }
 
 /** True when the counts do not all say the same supply. */
 export function parkingCountsDisagree(c: ParkingCounts): boolean {
-  const supply = [c.drawn, c.reported, c.reachable].filter((v): v is number => v != null);
+  // A schematic/modeled claim with no authoritative supply is itself a split:
+  // the sheet must not collapse it into "0 / required" (535 Main P0).
+  if (c.schematicClaim != null && c.structured == null && c.drawn == null) return true;
+  if (c.modeled != null && c.structured == null && c.drawn == null && c.reported == null) return true;
+  const supply = [c.drawn, c.reported, c.reachable, c.structured, c.modeled, c.schematicClaim]
+    .filter((v): v is number => v != null);
   return new Set(supply).size > 1;
 }
 
@@ -50,8 +71,18 @@ export function parkingSupplyParts(c: ParkingCounts): string[] {
   const parts: string[] = [];
   if (c.structured != null) parts.push(`${c.structured.toLocaleString()} in a garage (structured parking)`);
   if (c.drawn != null) parts.push(`${c.drawn.toLocaleString()} drawn`);
-  if (c.reported != null && c.reported !== c.drawn) parts.push(`${c.reported.toLocaleString()} in the engine summary`);
-  if (c.reachable != null && c.reachable !== c.drawn) parts.push(`${c.reachable.toLocaleString()} reachable from the street`);
+  if (c.reported != null && c.reported !== c.drawn && c.reported !== c.structured) {
+    parts.push(`${c.reported.toLocaleString()} in the engine summary`);
+  }
+  if (c.modeled != null && c.modeled !== c.structured && c.modeled !== c.reported && c.modeled !== c.drawn) {
+    parts.push(`${c.modeled.toLocaleString()} modeled (not drawn as supply)`);
+  }
+  if (c.schematicClaim != null) {
+    parts.push(`${c.schematicClaim.toLocaleString()} on a schematic outline (not counted)`);
+  }
+  if (c.reachable != null && c.reachable !== c.drawn && c.reachable !== c.structured) {
+    parts.push(`${c.reachable.toLocaleString()} reachable from the street`);
+  }
   if (!parts.length && c.reported != null) parts.push(`${c.reported.toLocaleString()} in the engine summary`);
   return parts;
 }
@@ -64,21 +95,32 @@ export function parkingCountsLine(c: ParkingCounts): string | null {
   return parts.length ? parts.join(' · ') : null;
 }
 
-/** The supply that meets the requirement: reachable when checked, else drawn, else the engine's. */
+/**
+ * The supply that meets the requirement: reachable when checked, else
+ * authoritative structured + drawn. Schematic claims never count.
+ */
 export function parkingSupplyForAdequacy(c: ParkingCounts): number | null {
-  return c.reachable ?? (c.structured != null ? c.structured + (c.drawn ?? 0) : null) ?? c.drawn ?? c.reported;
+  if (c.reachable != null) return c.reachable;
+  if (c.structured != null) return c.structured + (c.drawn ?? 0);
+  if (c.drawn != null) return c.drawn;
+  if (c.reported != null && c.schematicClaim == null) return c.reported;
+  return null;
 }
 
 /**
  * The stalls a plan counts on parking bays or garages that no route was traced to, or null when
  * there are none or the reachable count is known. Houses' own drives are not counted: a lot fronts
- * its street by construction.
+ * its street by construction. Schematic outlines are excluded — they are not supply to trace.
  */
 export function parkingStallsUntraced(elements: Element[], m: SiteMetrics | null | undefined): number | null {
   if (!m || num(m.stallsReachable) != null) return null;
-  const bays = elements.filter(e => e.type === 'parking');
+  const bays = elements.filter(e =>
+    e.type === 'parking'
+    && e.properties?.schematic !== true
+    && e.properties?.synthesized !== true,
+  );
   if (!bays.length) return null;
   const c = parkingCounts(m);
-  const supply = c.drawn ?? c.reported;
+  const supply = c.structured ?? c.drawn ?? c.reported;
   return supply != null && supply > 0 ? supply : null;
 }

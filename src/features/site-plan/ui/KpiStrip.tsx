@@ -150,9 +150,17 @@ const KpiStrip: React.FC<{
     );
   }
 
-  const stallsProvided = metrics.stallsProvided ?? 0;
+  const counts = parkingCounts(metrics);
+  // Unknown provided is not zero: schematic/modeled claims must not read as 0/N.
+  const stallsProvided = metrics.stallsProvided
+    ?? (counts.structured != null ? counts.structured + (counts.drawn ?? 0) : null)
+    ?? counts.drawn
+    ?? 0;
   const stallsRequired = metrics.stallsRequired ?? 0;
-  const parkingShort = stallsRequired > 0 && stallsProvided < stallsRequired;
+  const hasAuthoritativeSupply = metrics.stallsProvided != null
+    || counts.structured != null
+    || counts.drawn != null;
+  const parkingShort = hasAuthoritativeSupply && stallsRequired > 0 && stallsProvided < stallsRequired;
   const parkingUnverified = metrics.parkingStatus === 'needs_verification';
   const parkingNotEvaluated = metrics.parkingStatus === 'not_evaluated';
   // Metrics arrive from more than one engine (client solver, server
@@ -200,10 +208,10 @@ const KpiStrip: React.FC<{
         <Stat
           label="Stalls"
           value={
-            parkingCountsDisagree(parkingCounts(metrics))
-              ? parkingCountsLine(parkingCounts(metrics)) ?? `${stallsProvided} / ${stallsRequired}`
+            parkingCountsDisagree(counts)
+              ? parkingCountsLine(counts) ?? `${stallsProvided} / ${stallsRequired}`
               : parkingNotEvaluated
-                ? `${stallsProvided} / not evaluated`
+                ? `${hasAuthoritativeSupply ? stallsProvided : '—'} / not evaluated`
                 : `${stallsProvided} / ${stallsRequired}`
           }
           alert={parkingShort || parkingUnverified}
@@ -271,7 +279,7 @@ const KpiStrip: React.FC<{
           className="flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full bg-amber-50 text-amber-800 whitespace-nowrap min-w-0 max-w-[26rem]"
         >
           <XCircle className="w-3.5 h-3.5" />
-          <span className="truncate">Parking needs verification · {parkingCountsLine(parkingCounts(metrics)) ?? `${stallsProvided} provided · ${stallsRequired} required`}</span>
+          <span className="truncate">Parking needs verification · {parkingCountsLine(counts) ?? `${stallsProvided} provided · ${stallsRequired} required`}</span>
         </div>
       ) : metrics.conditional ? (
         // A sketch that depends on an assumed easement or a flood scenario is
