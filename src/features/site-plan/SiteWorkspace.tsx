@@ -13,7 +13,6 @@ import {
   isApartmentMassingPlan,
   schemeAllowsHomeDesigns,
 } from './housing/homeDesignsGate';
-import { isLanesParcel } from './housing/theLanesRoute';
 import {
   BUILDABLE_PLANS_EVENT,
   openBuildablePlansForParcel,
