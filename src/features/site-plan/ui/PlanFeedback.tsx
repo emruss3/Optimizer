@@ -7,7 +7,7 @@
 // of housing, or every plan. Each new site's first plan starts from the guidance that reaches it (SiteWorkspace).
 import { useCallback, useEffect, useState } from 'react';
 import {
-  describeChanges, fetchFeedbackContext, fetchFeedbackLevers, feedbackSession, requestPlanFeedback, saveFeedback, setFeedbackScope, setFeedbackStatus,
+  describeChanges, fetchFeedbackContext, fetchFeedbackLevers, FEEDBACK_UNAVAILABLE, requestPlanFeedback, startFeedbackSession, saveFeedback, setFeedbackScope, setFeedbackStatus,
   type FeedbackChanges, type FeedbackContext, type FeedbackLevers, type FeedbackReading,
 } from '../api/planFeedback';
 
@@ -57,12 +57,13 @@ export function PlanFeedback(props: PlanFeedbackProps) {
     all: 'every site',
   };
 
-  // on opening: who is signed in, what the engine accepts, and what has been said before
+  // on opening: a session (signed in, or a guest one started now: no sign-in is asked for), what the engine accepts,
+  // and what has been said before
   useEffect(() => {
     if (!open) return;
     let live = true;
     void (async () => {
-      const token = await feedbackSession();
+      const token = await startFeedbackSession();
       if (!live) return;
       setSignedIn(!!token);
       if (!token || ogcFid == null) return;
@@ -148,7 +149,7 @@ export function PlanFeedback(props: PlanFeedbackProps) {
             <button type="button" className="text-gray-500 hover:text-gray-800" aria-label="Close" onClick={() => setOpen(false)}>×</button>
           </div>
           {signedIn === false ? (
-            <p className="text-gray-600" data-testid="plan-feedback-signin">Sign in to send feedback. Notes are kept with your account so they carry into later plans.</p>
+            <p className="text-gray-600" data-testid="plan-feedback-unavailable">{FEEDBACK_UNAVAILABLE}</p>
           ) : (
             <>
               <p className="text-[11.5px] text-gray-500 mb-1.5">

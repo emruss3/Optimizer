@@ -96,15 +96,16 @@ const PlanActions: React.FC<{
           <span>Save<span className="hidden xl:inline"> version</span></span>
         </button>
         <span className="px-1.5 text-[11px] text-gray-500" data-testid="plan-saved-state">
-          {saveFailed ? <span className="inline-flex items-center gap-2 text-red-700" role="alert"><span>Not saved. {saveFailed}</span>{signIn && <span className="text-gray-700" data-testid="plan-sign-in">{signIn}</span>}</span> : justSaved ? <span className="inline-flex items-center gap-1 text-green-700"><Check className="w-3 h-3" />Saved as {justSaved}</span> : savedAs ? <span><span className="hidden xl:inline">On the sheet: </span>{savedAs}</span> : <span className="hidden xl:inline">Not a saved option</span>}
+          {saveFailed ? <span className="inline-flex items-center gap-2 text-red-700" role="alert"><span>Not saved. {saveFailed}</span>{signIn && <span className="text-gray-700" data-testid="plan-sign-in">{signIn}</span>}</span> : justSaved ? <span className="inline-flex items-center gap-1 text-green-700"><Check className="w-3 h-3" />Saved as {justSaved}</span> : savedAs ? <span><span className="hidden xl:inline">On the sheet: </span>{savedAs}</span> : null}
         </span>
-        <button
+        {/* the lock control only unlocks: with nothing locked it has nothing to do (owner, 11-30: toolbar duplication) */}
+        {locked > 0 && <button
           type="button" onClick={() => setLocksOpen(o => !o)} aria-expanded={locksOpen} data-testid="plan-locks"
           className={`${btn} ${locked > 0 ? 'border-blue-200 bg-blue-50 text-blue-800' : 'border-gray-200 bg-white text-gray-600'} hover:bg-blue-100`}
         >
           <Lock className="w-3.5 h-3.5" />
           {locked} locked · {free} free
-        </button>
+        </button>}
       </div>
       {naming != null && (
         <form
@@ -123,7 +124,7 @@ const PlanActions: React.FC<{
           <button type="button" onClick={() => setNaming(null)} className={`${btn} border-gray-200 bg-white text-gray-700 hover:bg-gray-50`}>Cancel</button>
         </form>
       )}
-      {locksOpen && (
+      {locksOpen && locked > 0 && (
         <div className="bg-white border border-gray-200 rounded-lg shadow-lg p-3 text-xs text-gray-700 max-w-sm space-y-1.5" data-testid="plan-locks-detail">
           <p>
             <span className="font-semibold">Locked: {locked} building{locked === 1 ? '' : 's'}.</span>{' '}

@@ -162,13 +162,18 @@ export function approachShots(
     const dx = a.connection[0] - x, dy = a.connection[1] - y;
     const distance = Math.hypot(dx, dy);
     if (distance < 0.18) continue;
-    const tx = dx / distance, ty = dy / distance;
+    // the step's own direction, or for a stoop-only entry anchor the home's facing when it has one
+    const stoop = distance < 1.2 && kind === 'walk' && a.facing;
+    const tx = stoop ? a.facing![0] : dx / distance, ty = stoop ? a.facing![1] : dy / distance;
     // An authored garage's anchor may only describe its threshold ramp. Find room for an
     // eye-level shot along the connected, drawn driveway or alley without lengthening that ramp.
     let reaches = [Math.min(10, distance + 2.2), Math.min(8, distance + 0.8), Math.max(2.5, distance)];
-    const shortApron = distance < 1.2;
+    const shortApron = distance < 1.2 && kind === 'apron';
+    // An entry anchor may describe only the step at the door (an authored home's stoop). The drawn walk carries on out
+    // along the home's facing, so stand out along it, as the garage search stands out along the drive.
+    if (distance < 1.2 && kind === 'walk') reaches = [7, 5.5, 4, 3];
     if (shortApron) {
-      if (kind !== 'apron' || !garagePavementAt) continue;
+      if (!garagePavementAt) continue;
       let pavedReach = distance;
       for (let step = distance + 0.1; step <= 10; step += 0.2) {
         if (!garagePavementAt(x + tx * step, y + ty * step)) break;
@@ -176,10 +181,14 @@ export function approachShots(
       }
       reaches = [pavedReach, pavedReach * 0.8, pavedReach * 0.6].filter(reach => reach >= 2.5);
     }
+    // A covered entry (an upper floor cantilevered over the door, The Lanes' West Heiman): the door stands inside its
+    // own building's outline, and the eye-level line to it passes under the overhang, so that outline does not block it.
+    const own = subjects.find(sj => sj.id === a.building)?.points;
+    const covered = !!own && pointInPolygon(x, y, [own]);
     for (const reach of reaches) for (const offset of [1.2, -1.2, 0]) {
       const point: [number, number] = [x + tx * reach - ty * offset, y + ty * reach + tx * offset];
       if (shortApron && !garagePavementAt?.(...point)) continue;
-      if (blockers.some(r => pointInPolygon(point[0], point[1], [r]) || crosses(point, [x, y], r))) continue;
+      if (blockers.some(r => pointInPolygon(point[0], point[1], [r]) || (!(covered && r === own) && crosses(point, [x, y], r)))) continue;
       if (trees.some(tree => nearCanopy(point, [x, y], tree, 1.55))) continue;
       const eye = groundAt(...point) + EYE, targetHeight = z + 0.95;
       if (terrainBlocks(point, eye, [x, y], targetHeight, groundAt)) continue;

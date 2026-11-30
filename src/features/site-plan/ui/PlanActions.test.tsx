@@ -34,6 +34,13 @@ describe('describeChange', () => {
 });
 
 describe('PlanActions', () => {
+  it('shows no status that repeats a button: no lock control with nothing locked, no "not saved" note (owner, 11-30)', () => {
+    render(<PlanActions {...base} />);
+    expect(screen.queryByTestId('plan-locks')).toBeNull();
+    expect(screen.getByTestId('plan-saved-state').textContent).toBe('');
+    expect(screen.queryByText(/Not a saved option/)).toBeNull();
+  });
+
   it('keeps recalculating, a new option and saving apart', () => {
     const onRecalculate = vi.fn(), onAnotherOption = vi.fn(), onSaveVersion = vi.fn();
     render(<PlanActions {...base} onRecalculate={onRecalculate} onAnotherOption={onAnotherOption} onSaveVersion={onSaveVersion} savedAs="Option 3" />);

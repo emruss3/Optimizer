@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { streetShot, streetShots } from './shots';
+import { approachShots, streetShot, streetShots } from './shots';
 
 const rect = (x: number, y: number, w: number, h: number): Array<[number, number]> => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
 // a 60 by 18 m building, a street running east to west 30 m south of it
@@ -164,5 +164,29 @@ describe('streetShots', () => {
   });
   it('no longer calls a line of sight clear before the picture is checked', () => {
     expect(streetShot([building], [], street)!.basis).not.toMatch(/clear line of sight/);
+  });
+});
+
+describe('approachShots: a covered entry (The Lanes reference block)', () => {
+  // a 6 m wide house whose upper floors run 1.5 m out over the door: the outline the camera knows includes the overhang
+  const house = { id: 'h1', points: rect(0, -1.5, 6, 13.5), height: 11, facing: [0, -1] as [number, number] };
+  const walk = { id: 'w1', building: 'h1', kind: 'walk' as const, threshold: [2, 0, 0] as [number, number, number], connection: [2, -6, 0] as [number, number, number] };
+  it('stands on the walk and looks under the overhang at the door', () => {
+    const shots = approachShots([walk], [house], [], [], () => 0);
+    expect(shots.length).toBeGreaterThan(0);
+    for (const s of shots) {
+      expect(s.position[1]).toBeLessThan(-1.5); // out on the walk, past the overhang, never inside the house
+      expect(s.basis).toMatch(/entrance walk of h1/);
+    }
+  });
+  it('stands out along the walk when the entry anchor is only the step at the door (0.7 m)', () => {
+    const stoop = { ...walk, connection: [2, -0.7, 0] as [number, number, number], facing: [0, -1] as [number, number] };
+    const shots = approachShots([stoop], [house], [], [], () => 0);
+    expect(shots.length).toBeGreaterThan(0);
+    expect(Math.min(...shots.map(s => -s.position[1]))).toBeGreaterThanOrEqual(3 - 1e-9);
+  });
+  it('still refuses a view another building stands in front of', () => {
+    const shed = rect(0, -4.5, 6, 1);
+    expect(approachShots([walk], [house], [shed], [], () => 0).every(s => s.position[1] > -3.5)).toBe(true);
   });
 });

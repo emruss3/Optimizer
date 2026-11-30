@@ -108,6 +108,7 @@ import SchemesRail, { schemeNames } from './ui/SchemesRail';
 import SchemeCompare from './ui/SchemeCompare';
 import ExportMenu from './ui/ExportMenu';
 import PlanFeedback from './ui/PlanFeedback';
+import { RENDER_ACTION_EVENT, RENDER_SERVICE_CONFIGURED } from './render3d/renderActions';
 import { canvasToJpeg } from './render3d/photoreal';
 import { fetchFeedbackContext, feedbackSession, guidedVerdict, mergeChanges, planForFeedback, productOf, describeChanges, startingChanges, type FeedbackChanges } from './api/planFeedback';
 import AuthChip from '../../components/AuthChip';
@@ -4804,6 +4805,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
                     },
                   },
                   { key: 'set' as const, blocked: scene ? null : 'Nothing is drawn on the sheet yet', run: () => { markPlanCommitted(); setSheetsAsk({ initial: 'plan', printSet: true }); setSheetsOpen(true); } },
+                  // the 3D view's own outputs live here too, not on its toolbar (owner, 11-30: one place for exports)
+                  ...(viewMode === '3d' ? [
+                    { key: 'impression' as const, blocked: scene?.buildings.length ? null : 'No building is drawn yet', run: () => { window.dispatchEvent(new CustomEvent(RENDER_ACTION_EVENT, { detail: 'impression' })); } },
+                    {
+                      key: 'render-4k' as const, blocked: scene?.buildings.length ? null : 'No building is drawn yet',
+                      ...(RENDER_SERVICE_CONFIGURED ? { label: 'Render 4K', detail: 'A finished 3840 × 2160 image of this revision from the render service.' } : {}),
+                      run: () => { window.dispatchEvent(new CustomEvent(RENDER_ACTION_EVENT, { detail: '4k' })); },
+                    },
+                  ] : []),
                 ]
               : []),
             { key: 'report' as const, run: openExport },
