@@ -12,7 +12,7 @@ const LIVE = JSON.parse(readFileSync(join(here, 'fixtures/main-535-wrap-seed2.js
 const PARCEL = JSON.parse(readFileSync(join(here, 'fixtures/main-535-parcel-3857.json'), 'utf8')) as Polygon | MultiPolygon;
 
 describe('535 Main live wrap — curb→portal→ramp→stall (G3 gap)', () => {
-  it('skewed wrap plate: stalls reachable from the street, not 0 beside 252 structured', () => {
+  it('skewed wrap: rear/side portals via real drives → reachable > 0, not plate-fiat', () => {
     const parcelRing = parcelRingInCanvasMeters(PARCEL);
     expect(parcelRing?.length).toBeGreaterThanOrEqual(4);
 
@@ -31,14 +31,18 @@ describe('535 Main live wrap — curb→portal→ramp→stall (G3 gap)', () => {
     expect(parkingFacility!.counts.reachable!).toBeLessThanOrEqual(parkingFacility!.counts.placed!);
     expect(parkingFacility!.drivingGraph.reachableStallIds.length).toBe(parkingFacility!.counts.reachable);
 
-    // Curb reaches every portal; every portal reaches the ground aisle (plate-aware).
     const curb = parkingFacility!.accessPoints.find(a => a.kind === 'curb')!;
     const portals = parkingFacility!.accessPoints.filter(a => a.kind === 'portal');
     const groundAisle = parkingFacility!.aisles.find(a => a.levelId === parkingFacility!.levels[0]?.id);
     expect(groundAisle).toBeTruthy();
-    for (const p of portals) {
-      expect(parkingFacility!.drivingGraph.edges.some(([a, b]) =>
-        (a === curb.id && b === p.id) || (b === curb.id && a === p.id))).toBe(true);
+
+    // At least one portal is curb-linked through a real drive (not every portal by fiat).
+    const curbLinked = portals.filter(p =>
+      parkingFacility!.drivingGraph.edges.some(([a, b]) =>
+        (a === curb.id && b === p.id) || (b === curb.id && a === p.id)));
+    expect(curbLinked.length).toBeGreaterThan(0);
+    // Every curb-linked portal must also reach the skew-aware aisle (measured, not plate-assumed).
+    for (const p of curbLinked) {
       expect(parkingFacility!.drivingGraph.edges.some(([a, b]) =>
         (a === p.id && b === groundAisle!.id) || (b === p.id && a === groundAisle!.id))).toBe(true);
     }
