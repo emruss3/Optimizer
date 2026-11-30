@@ -262,3 +262,19 @@ export function planForFeedback(input: {
     } : {}),
   };
 }
+
+/** What the engine applied from feedback, in a line for the workspace (release feedback-steer-sf-1). */
+export function engineFeedbackLine(fb: {
+  own_ids?: string[]; own_pattern?: string; pinned?: boolean; guidance_ids?: string[]; guidance?: 'won' | 'lost';
+} | null | undefined): { state: 'on' | 'skipped'; text: string } | null {
+  if (!fb) return null;
+  const own = fb.own_ids?.length ?? 0, others = fb.guidance_ids?.length ?? 0;
+  const parts: string[] = [];
+  if (own) parts.push(`your ${own} note${own === 1 ? '' : 's'} on this parcel${fb.own_pattern ? (fb.pinned ? ` (the ${fb.own_pattern} pattern is on the sheet)` : ` (the ${fb.own_pattern} pattern placed no homes, so the competition's best is shown)`) : ''}`);
+  if (others) parts.push(fb.guidance === 'won'
+    ? `${others} lesson${others === 1 ? '' : 's'} from other parcels (they drew the best plan here)`
+    : `${others} lesson${others === 1 ? '' : 's'} from other parcels tried and not used (fewer homes or a failed check)`);
+  if (!parts.length) return null;
+  const used = own > 0 || fb.guidance === 'won';
+  return { state: used ? 'on' : 'skipped', text: `In the engine's plan: ${parts.join('; ')}` };
+}

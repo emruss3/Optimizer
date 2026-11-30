@@ -6,6 +6,7 @@
 // plan before). The note is stored with how widely it applies: this parcel, plans in its zoning district, this kind
 // of housing, or every plan. Each new site's first plan starts from the guidance that reaches it (SiteWorkspace).
 import { useCallback, useEffect, useState } from 'react';
+import { clearSfV1CandidatesCache } from '../api/sfV1Plan';
 import {
   describeChanges, fetchFeedbackContext, fetchFeedbackLevers, FEEDBACK_UNAVAILABLE, requestPlanFeedback, startFeedbackSession, saveFeedback, setFeedbackScope, setFeedbackStatus,
   type FeedbackChanges, type FeedbackContext, type FeedbackLevers, type FeedbackReading,
@@ -89,6 +90,8 @@ export function PlanFeedback(props: PlanFeedbackProps) {
     const lv = levers ?? { product, patterns: [], settings: [] };
     try {
       const reading = await requestPlanFeedback({ note: text, plan: plan(), levers: canApply ? lv : { ...lv, patterns: [], settings: [] }, prior: context ?? {}, image: capture() });
+      // a saved note changes what the engine draws for this parcel (and maybe others): the next competition asks afresh
+      clearSfV1CandidatesCache();
       const id = await saveFeedback({
         note: text, ogc_fid: ogcFid, zoning, product, generator, plan_revision: revision, view, selection,
         reading: { reading: reading.reading, reply: reading.reply, why_not: reading.whyNot, engine_can_change: reading.engineCanChange },

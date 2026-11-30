@@ -110,7 +110,7 @@ import ExportMenu from './ui/ExportMenu';
 import PlanFeedback from './ui/PlanFeedback';
 import { RENDER_ACTION_EVENT, RENDER_SERVICE_CONFIGURED } from './render3d/renderActions';
 import { canvasToJpeg } from './render3d/photoreal';
-import { fetchFeedbackContext, feedbackSession, guidedVerdict, mergeChanges, planForFeedback, productOf, describeChanges, startingChanges, type FeedbackChanges } from './api/planFeedback';
+import { engineFeedbackLine, fetchFeedbackContext, feedbackSession, guidedVerdict, mergeChanges, planForFeedback, productOf, describeChanges, startingChanges, type FeedbackChanges } from './api/planFeedback';
 import AuthChip from '../../components/AuthChip';
 import { SIGN_IN_REQUIRED_MSG } from '../../lib/sitePlanStorage';
 import PlanActions, { type PlanChange, type PlanSummary } from './ui/PlanActions';
@@ -2003,6 +2003,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     void drawSfSeedRef.current?.();
   };
 
+  // what the engine applied from feedback on this parcel's competition (release feedback-steer-sf-1)
+  const [sfEngineFeedback, setSfEngineFeedback] = useState<{ fid: number; line: ReturnType<typeof engineFeedbackLine> } | null>(null);
   const runCompetition = useCallback((fid: number, opt: SfV1Options) => {
     const seq = ++competitionSeqRef.current;
     deepOfferRef.current = null;
@@ -2017,6 +2019,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         return;
       }
       sfV1CandidatesRef.current = r.data;
+      setSfEngineFeedback({ fid, line: engineFeedbackLine(r.data.feedback) });
       setSfV1Competition({ state: 'done', data: summarizeCandidates(r.data), error: null });
       // 2026-11-04 (1019 Hitt Ln: 0 lots by the default grammar, 19 by the
       // grid; five of ten parcels like it): when the default answer draws no
@@ -3885,20 +3888,23 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       })();
       return;
     }
+    // single-family: the engine applies the notes itself (fn_sf_v1_candidates_app, release feedback-steer-sf-1) and reports
+    // what it applied with the competition; the app shows that report and does not replay the notes a second time
+    if (engine === 'sf') return;
     const at = guideKey, baseSummary = guideSummary;
-    const base = engine === 'sf' && sfV1Summary ? { lots: sfV1Summary.lots, fails: sfV1Summary.fails } : thV3Summary ? { lots: thV3Summary.homes, fails: thV3Summary.requiredFails } : null;
+    const base = thV3Summary ? { lots: thV3Summary.homes, fails: thV3Summary.requiredFails } : null;
     if (!base) return;
-    const product = engine === 'sf' ? 'single_family' : 'townhome';
+    const product = 'townhome';
     void (async () => {
       if (!(await feedbackSession())) return;
       const ctx = await fetchFeedbackContext(contextOgcFid, feedbackZoning, product);
       const start = startingChanges(ctx);
       // the townhome engine chooses its own layout: only its settings carry over, not a street pattern
-      const changes = start.changes && engine === 'th' ? { pattern: null, params: start.changes.params } : start.changes;
+      const changes = start.changes ? { pattern: null, params: start.changes.params } : null;
       if (!changes || (!changes.pattern && !Object.keys(changes.params).length) || guidedForRef.current !== at) return;
       const before = applySettings(engine, changes);
       guidedCheckRef.current = {
-        key: at, engine, base, baseSummary, before, asked: engine === 'sf' ? sfV1OverrideRef.current : thParamsRef.current,
+        key: at, engine, base, baseSummary, before, asked: thParamsRef.current,
         count: start.ids.length, lessons: start.lessons, lines: describeChanges(changes, { product, patterns: [], settings: [] }),
       };
     })();
@@ -4752,6 +4758,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
             </button>
           )}
         </div>
+        {sfEngineFeedback?.line && sfEngineFeedback.fid === contextOgcFid && (
+          <span
+            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] ${sfEngineFeedback.line.state === 'on' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}
+            data-testid="feedback-engine" data-state={sfEngineFeedback.line.state}
+          >
+            {sfEngineFeedback.line.text}
+          </span>
+        )}
         {guided?.key === guideKey && (
           <span
             className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] ${guided.state === 'on' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}

@@ -44,11 +44,25 @@ Each element records the evidence it rests on:
 3. **The alley drew as asphalt.** A mapped alley recorded with pavers now opens with pavers.
 4. **The Alley pavers checkbox sat under the panel toggle.** It now lives in the look toolbar.
 
+## Same scene in Cycles at native 4K
+
+- The render job was exported from the live view of the block (plan revision a297ae3d) and rendered by the Cycles worker: 3840 × 2160, 96 samples, CPU, 34 min on 4 cores.
+- The worker's report carries the same environment kit as the live view (`env-kit-2`, placement hash 61021abe), so the two draw the same planting.
+- The full frame is below (downsized), then a 100% crop at the door, glazing, walk and turf.
+
+![Front entry, Cycles 4K (downsized)](evidence/lanes-block-front-entry-cycles-4k.jpg)
+![100% crop](evidence/lanes-block-front-entry-cycles-crop100.jpg)
+
+Read at 100%:
+- The glazing reflects the trees.
+- Brick, walk, curb and turf hold at scale.
+- Defect: a black strip at the door threshold. It needs a stoop material in the export.
+
 ## Still to do on this block
 
 - **Load terrain and neighbouring buildings for the block.**
   - Their responses are large (23 KB and 58 KB), so they were left out of this pass.
   - They go into a committed fixture once the block joins the fixture gate.
-- **Same-scene comparison:** export the render job from this view (Export → 4K scene pack) and render it in Cycles at native 4K. Hold the camera and exposure fixed and compare 100% crops at the window, pavement, curb and turf.
+- **Same-scene comparison:** the first pair is above. Still to do: matched camera and exposure crops of the live view beside each 4K crop, and the threshold defect.
 - **Transfer:** run the same kit unchanged on Meharry and on one untuned site.
 - **Design types A, C, D, G and H:** they need the architect's sheets before they stop being stand-ins.

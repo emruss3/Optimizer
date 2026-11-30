@@ -263,6 +263,11 @@ export interface Grade {
   grading: { rule: string; existing_slope_pct: number; graded_slope_pct: number; deepest_cut_ft: number; deepest_fill_ft: number } | null;
 }
 
+/** The surfaces the grading carries: every paved surface the plan draws, its own streets, lanes and alleys included
+ *  (owner, 11-30: "The roads should be flat. The developer will need to make these at grade, and they need to render
+ *  and flow through the cut/fill"). A street left out drapes the raw survey beside graded lots and drives. */
+export const GRADED_KINDS = ['drive', 'parking-aisle', 'circulation', 'parking', 'parking-bay', 'driveway', 'street', 'alley', 'road'];
+
 /** Shared grading inputs for the section, interactive model and render export. */
 export function gradeMassingSite(data: MassingData): Grade | null {
   if (!data.terrain) return null;
@@ -277,7 +282,7 @@ export function gradeMassingSite(data: MassingData): Grade | null {
     .map(([id, points]) => ({ id: String(id), ring: convexHull(points) }))
     .filter(b => b.ring.length >= 3);
   const paved = data.polygons
-    .filter(q => !q.building && ['drive', 'parking-aisle', 'circulation', 'parking', 'parking-bay', 'driveway'].includes(q.kind ?? ''))
+    .filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? ''))
     .map(q => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]))
     .filter(r => r.length >= 3);
   return gradeSite(data.terrain, buildings, paved, data.structures ?? []);
@@ -391,7 +396,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   return {
     terrain, pads, padList,
     grading: {
-      rule: `Assumed for the picture, not a grading plan: the paved area and the buildings stand on one even surface fitted to the existing ground, no steeper than ${Math.round(GRADE_MAX * 100)}%; each building's pad is level on it; the graded ground meets the existing ground over ${Math.round(GRADE_RUN_M / FT)} ft round the work.`,
+      rule: `Assumed for the picture, not a grading plan: the streets, the paved area and the buildings stand on one even surface fitted to the existing ground, no steeper than ${Math.round(GRADE_MAX * 100)}%; each building's pad is level on it; the graded ground meets the existing ground over ${Math.round(GRADE_RUN_M / FT)} ft round the work.`,
       existing_slope_pct: Math.round(natural * 1000) / 10,
       graded_slope_pct: Math.round(Math.hypot(a, b) * 1000) / 10,
       deepest_cut_ft: tenth(cut), deepest_fill_ft: tenth(fill),
