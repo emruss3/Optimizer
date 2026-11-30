@@ -2,7 +2,7 @@
 // real scale and come from the render kit already in use (Poly Haven, CC0): no new paid dependency.
 import type { AssemblyRecipe } from './recipe';
 
-export const KIT_VERSION = 'env-kit-1';
+export const KIT_VERSION = 'env-kit-2';
 
 /** A planting bed either side of a front entry walk, at the door: mulch, edging and low shrubs. */
 export const ENTRY_BED: AssemblyRecipe = {
@@ -22,16 +22,64 @@ export const ENTRY_BED: AssemblyRecipe = {
   renderVariants: { near: 'entry-bed:mesh', mid: 'entry-bed:instanced', far: 'entry-bed:omit', offline: 'entry-bed:mesh-rich' },
 };
 
-/** A street tree in a lawn strip along the curb: tree pit, root flare and a canopy. */
+const ft = (n: number) => n * 0.3048;
+/** The model draws a crown this many times the canopy radius (render3d/siteScene). */
+export const CROWN_DRAWN = 1.4;
+/** At most this many trees on one plan. */
+export const TREE_CAP = 420;
+const TREE_RULES = {
+  // a point footprint: a tree stands on its trunk, its crown is kept off roofs by `fit`
+  footprint: [0, 0, 0, 0] as [number, number, number, number], supportSamples: 2, maxRiseM: 0.3,
+  fit: { mask: 'building' as const, drawn: CROWN_DRAWN, min: ft(6) },
+  group: 'tree', groupCap: TREE_CAP,
+};
+const TREE_PARTS = [{ part: 'tree', at: [0, 0] as [number, number], size: [ft(24), ft(24)] as [number, number] }];
+const TREE_VARIANTS = { near: 'tree:cards+trunk', mid: 'tree:instanced', far: 'tree:billboard', offline: 'tree:mesh' };
+const TREE_SOURCE = { source: 'authored in-repo (scene/landscape), trees from the Poly Haven render kit', license: 'CC0 assets; in-repo authoring' };
+
+/**
+ * Street trees in the planting strip outside a plan's own street, every 42 ft, both sides (formerly
+ * scene/landscape.ts). Inside the parcel, clear of buildings and paving, 24 ft from other trees.
+ */
 export const STREET_TREE: AssemblyRecipe = {
-  id: 'street-tree', version: '1',
-  source: 'authored in-repo, trees from the Poly Haven render kit', license: 'CC0 assets; in-repo authoring',
-  requiredFeatureRoles: ['curb'],
+  id: 'street-tree', version: '2', ...TREE_SOURCE,
+  requiredFeatureRoles: ['street-edge', 'curb'],
   anchorNames: ['along'],
-  localTransforms: [{ part: 'tree', at: [0, 1.3], size: [3, 3] }, { part: 'pit', at: [0, 1.3], size: [1.2, 1.2] }],
-  constraints: { footprint: [-0.6, 0.7, 0.6, 1.9], supportSamples: 3, maxRiseM: 0.3, exclusionMasks: ['paving', 'garage-sweep', 'door-clearance', 'drainage', 'protected'], clearanceM: 0.3 },
-  materialSlots: { pit: { realScaleM: [1, 1], maps: ['kit:mulch'], colorSpace: 'srgb', roughness: 0.95 } },
-  renderVariants: { near: 'street-tree:cards+trunk', mid: 'street-tree:instanced', far: 'street-tree:billboard', offline: 'street-tree:mesh' },
+  localTransforms: TREE_PARTS,
+  constraints: {
+    ...TREE_RULES, exclusionMasks: ['building', 'paving', 'garage-sweep', 'door-clearance', 'drainage', 'protected'], clearanceM: ft(2.5),
+    spacing: ft(42), offset: ft(4), within: 'container', size: { base: ft(9), range: ft(3) }, apart: ft(24),
+  },
+  materialSlots: {},
+  renderVariants: TREE_VARIANTS,
+};
+
+/** One or two yard trees on each lot, 9 ft in from its line, 11 ft clear of the house and the pavement. */
+export const YARD_TREE: AssemblyRecipe = {
+  id: 'yard-tree', version: '1', ...TREE_SOURCE,
+  requiredFeatureRoles: ['lot'],
+  anchorNames: ['scatter'],
+  localTransforms: TREE_PARTS,
+  constraints: {
+    ...TREE_RULES, exclusionMasks: ['building', 'paving', 'garage-sweep', 'door-clearance', 'drainage', 'protected'], clearanceM: ft(11),
+    scatter: { want: 1, extraChance: 0.6, tries: 28, edgeClear: ft(9) }, size: { base: ft(10), range: ft(5) }, apart: ft(22),
+  },
+  materialSlots: {},
+  renderVariants: TREE_VARIANTS,
+};
+
+/** On a site with no lots: a planted edge 9 ft inside the property line, every 36 ft. */
+export const EDGE_TREE: AssemblyRecipe = {
+  id: 'edge-tree', version: '1', ...TREE_SOURCE,
+  requiredFeatureRoles: ['property-line'],
+  anchorNames: ['along'],
+  localTransforms: TREE_PARTS,
+  constraints: {
+    ...TREE_RULES, exclusionMasks: ['building', 'paving', 'garage-sweep', 'door-clearance', 'drainage', 'protected'], clearanceM: ft(5),
+    spacing: ft(36), offset: -ft(9), within: 'container', size: { base: ft(9), range: ft(4) }, apart: ft(22),
+  },
+  materialSlots: {},
+  renderVariants: TREE_VARIANTS,
 };
 
 /**
@@ -58,4 +106,4 @@ export const ENTRY_SHRUBS: AssemblyRecipe = {
   renderVariants: { near: 'shrub:cards', mid: 'shrub:instanced', far: 'shrub:omit', offline: 'shrub:mesh' },
 };
 
-export const ENV_KIT: AssemblyRecipe[] = [ENTRY_BED, STREET_TREE, ENTRY_SHRUBS];
+export const ENV_KIT: AssemblyRecipe[] = [ENTRY_BED, STREET_TREE, YARD_TREE, EDGE_TREE, ENTRY_SHRUBS];

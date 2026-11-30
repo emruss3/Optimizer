@@ -62,6 +62,8 @@ export interface RenderJob {
     trees: Array<{ id: string; position_ft: [number, number, number]; crown_radius_ft: number }>;
     shrubs: Array<{ id: string; position_ft: [number, number, number]; radius_ft: number }>;
     shared: string[];
+    /** The environment kit that placed the trees (render3d/kit): its version and the hash of its placements. */
+    kit?: { version: string; placement_hash: string; covers: 'trees' } | null;
   };
   omitted: string[];
   /**
@@ -318,6 +320,7 @@ export async function buildRenderJob(
       planting: { trees: model.ground.trees.map(t => ({ id: plantId(t[0], t[1]), position_ft: [ft(t[0]), ft(t[1]), ft(groundAt(t[0], t[1]))] as [number, number, number], crown_radius_ft: ft(t[2]) })),
         shrubs: data.shrubs.map(b => ({ id: plantId(b[0], b[1], 'shrub'), position_ft: [ft(b[0]), ft(b[1]), ft(groundAt(b[0], b[1]))] as [number, number, number], radius_ft: ft(b[2] * 1.7) })),
         shared: [...shared],
+        kit: scene.landscape.kit ? { version: scene.landscape.kit.version, placement_hash: scene.landscape.kit.hash, covers: 'trees' as const } : null,
       },
       omitted: ['Distant crowns use simplified counterparts.', ...(!vehicles && data.cars.length ? ['Decorative vehicles omitted.'] : [])],
       terrain: terrain ? {

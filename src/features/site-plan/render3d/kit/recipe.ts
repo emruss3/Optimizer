@@ -3,7 +3,7 @@
 // already has, adds decoration that respects them, and records why it declined when it cannot.
 
 /** Plan features a recipe can attach to. Ids are the plan's own element ids, unchanged. */
-export type FeatureRole = 'entry-walk' | 'driveway' | 'curb' | 'lawn' | 'street-edge' | 'building-front';
+export type FeatureRole = 'entry-walk' | 'driveway' | 'curb' | 'lawn' | 'street-edge' | 'building-front' | 'lot' | 'property-line';
 
 export interface KitFeature {
   id: string;
@@ -26,7 +26,7 @@ export interface ExclusionMask {
 }
 
 /** An area a placement must stay inside, clear of its edge (a lot). */
-export interface Container { id: string; ring: Array<[number, number]> }
+export interface Container { id: string; ring: Array<[number, number]>; holes?: Array<Array<[number, number]>> }
 
 export interface MaterialSlot {
   /** Size of one repeat of the material on the ground or wall, metres: real scale, never a guess per parcel. */
@@ -60,8 +60,25 @@ export interface AssemblyRecipe {
     /** Each part is placed or declined on its own (planting), its clearance growing with its size; otherwise the
      *  whole footprint is placed or declined together. */
     partwise?: boolean;
-    /** Must stand inside the container (a lot) that holds the anchor, clear of its edge. */
+    /** Partwise: inside the container (a lot) that holds the anchor, clear of its edge. Whole: inside some
+     *  container, when any are given (the parcel). */
     within?: 'container';
+    /** Linear anchors: metres between them along the path, and off it (right of travel; on a closed ring, + is
+     *  outside). Without a spacing, three times the first part's size, at least 4 m. */
+    spacing?: number;
+    offset?: number;
+    /** Scatter in an area feature (a lot) instead of anchoring on it: `want` placements, one more with chance
+     *  `extraChance`, from at most `tries` seeded candidates, each at least `edgeClear` from the area's edge. */
+    scatter?: { want: number; extraChance: number; tries: number; edgeClear: number };
+    /** A radius per placement: base + a seeded share of range (the stream follows the feature id). */
+    size?: { base: number; range: number };
+    /** Shrink the radius so that `drawn` × radius stays clear of a mask kind (a crown off a roof); smaller than
+     *  `min` and the placement is declined. */
+    fit?: { mask: ExclusionMask['kind']; drawn: number; min: number };
+    /** Placements sharing a group keep `apart` metres from each other, and stop at `groupCap`. */
+    group?: string;
+    apart?: number;
+    groupCap?: number;
   };
   materialSlots: Record<string, MaterialSlot>;
   /** Which representation each distance uses: built derivatives, never hand-edited per parcel. */

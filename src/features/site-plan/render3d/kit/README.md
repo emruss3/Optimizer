@@ -27,10 +27,13 @@ Authored assemblies placed by rule on top of the accepted plan. This is the Elec
    - Entry walks: the `approach` slabs (kind `walk`), the door end first.
    - Curbs: `data.curbs`.
    - Masks: pavement polygons and driveway aprons (garage sweeps), plus a door-clearance disc at each threshold.
-2. **Migrate, don't duplicate.** The scene placed decoration three ad-hoc ways; the first is migrated (`frontGarden` now runs on the `entry-shrubs` recipe):
-   - `Kit.bed` along apartment walls;
-   - the entry planting around authored homes (`housing/architecture.ts`);
-   - the trees of `scene/landscape.ts`.
+2. **Migrate, don't duplicate.** The scene placed decoration three ad-hoc ways, and two now run on the kit:
+   - **Done:** the entry planting around authored homes (`render3d/frontGarden.ts`) is the `entry-shrubs` recipe.
+   - **Done:** the trees of `scene/landscape.ts` are the `street-tree`, `yard-tree` and `edge-tree` recipes. `plantTrees` is a thin wrapper.
+     - Same counts, kinds and positions as before: within 0.002 ft, the millimetre rounding of the compiler.
+     - About 7× faster on a plan that reaches the 420-tree cap.
+     - The scene records `landscape.kit` (version, placement hash). The 4K manifest carries it as `planting.kit`, and the worker's report echoes it as `planting.environment_kit`.
+   - **Open:** `Kit.bed` along apartment walls (`ui/architecture/kit.ts`). It is built in wall coordinates inside the building generator, so it needs a `building-front` feature per wall run first.
 
    Each becomes a recipe, so there is one source of decoration with one set of masks.
 3. **Derivatives.** Near (mesh), mid (instanced, compressed mips) and far (billboard, or omitted), with screen-space hysteresis on a continuous route. Cycles reads the same placements with the `offline` variant from the render job manifest, which carries the kit hash.

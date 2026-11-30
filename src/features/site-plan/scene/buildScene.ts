@@ -4,7 +4,7 @@ import type { Polygon, MultiPolygon } from 'geojson';
 import type { Element } from '../../../engine/types';
 import { feature4326To3857 } from '../../../utils/reproject';
 import type { Segment } from '../../../components/site-planner/planRendering';
-import { plantTrees } from './landscape';
+import { plantLandscape } from './landscape';
 import { frameForRings, interiorPoint, polygonArea, type GroundFrame, type Pt } from './frame';
 import { buildingHeight, cleanFloors, type BuildingUse } from './heights';
 import { isOutdoorAmenityName, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
@@ -393,7 +393,7 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
     (scheduleUnits == null || buildingUnits == null || scheduleUnits === buildingUnits) &&
     (scheduleStalls == null || featureStalls == null || scheduleStalls === featureStalls);
 
-  const landscape = { trees: plantTrees(features, parcel?.polygons ?? null) };
+  const landscape = plantLandscape(features, parcel?.polygons ?? null);
 
   const parcelId = String(input.parcelId);
   const identity: SceneIdentity = {

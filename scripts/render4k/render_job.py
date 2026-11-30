@@ -922,6 +922,8 @@ def kit_pass(job, meshes, root, report):
     clumps = kit_lawn(job, lock, root, meshes)
     report["planting"] = kit_plants(job, lock, root)
     report["planting"]["grass_clumps"] = clumps
+    # the environment kit that placed these trees in the app: the render says which planting it drew
+    report["planting"]["environment_kit"] = job.get("planting", {}).get("kit")
 
 
 def setup_cycles(job, args):
