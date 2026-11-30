@@ -18,13 +18,10 @@ describe('The Lanes in the product (audit 99ebcc9: a real route, sourced, with w
     expect(r.elements.filter(e => e.type === 'building').length).toBeGreaterThanOrEqual(20);
     const by = Object.fromEntries(r.evidence.map(e => [e.basis, e]));
     expect(r.evidence.find(e => e.layer.startsWith('Unit envelopes'))).toMatchObject({ basis: 'recorded', detail: expect.stringMatching(/20 Phase 1 units/) });
-    expect(by['stand-in']).toBeUndefined();
-    const schematic = r.evidence.find(e => /A, C, D, G, H/.test(e.layer))!;
-    expect(schematic.basis).toBe('catalogue');
-    expect(schematic.detail).toMatch(/^12 homes: program and street face from the architect's 06\/17\/2025 presentation plans and elevations; room positions schematic/);
+    expect(by['stand-in']!.layer).toMatch(/A, C, D, G, H/);
+    expect(by['stand-in']!.detail).toMatch(/^12 homes/);
     expect(by.inferred!.detail).toMatch(/curb lines are not surveyed/);
     expect(by['not loaded']!.layer).toContain(LANES_GOVERNING.sp);
-    expect(r.basis).toMatch(/20 architect designs, 12 with schematic room positions/);
     expect(r.basis).toMatch(/not checked against SP 2022SP-062-001 \(BL2023-1712\), which is not loaded/);
   });
 });

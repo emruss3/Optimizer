@@ -1259,21 +1259,31 @@ export function seedFamilyPlanToElements(
   // One ParkingFacility shared across 2D / schedule / 3D / section. Schematic
   // podium plates stay candidate-only; authoritative wrap gets curb→portal→
   // aisle→stall + ramps with landings (P0→G3, 2026-11-30).
-  const parcelRing = opts.parcelRing ?? envelopeRingFromElements(elements);
+  // Synthesized element envelopes are NOT street frontage — pass source so
+  // reachable stays null (Eric review #285).
+  const callerRing = opts.parcelRing ?? null;
+  const synthesizedRing = callerRing ? null : envelopeRingFromElements(elements);
+  const parcelRing = callerRing ?? synthesizedRing;
+  const parcelRingSource = callerRing ? 'real' as const
+    : (synthesizedRing ? 'synthesized' as const : 'none' as const);
   const planRevision = opts.planRevision
     ?? `${resp.generator_version ?? 'mf'}:${resp.parcel_ogc_fid ?? ''}:${resp.seed ?? ''}`;
-  let parkingFacility = parkingFacilityFromElements(elements, {
+  const parkingFacility = parkingFacilityFromElements(elements, {
     metrics,
     parcelRing,
+    parcelRingSource,
     planRevision,
     siteFrame: 'canvas_meters',
   });
-  let outElements = attachParkingFacilityToElements(elements, parkingFacility);
-  let outMetrics = metricsFromParkingFacility(metrics, parkingFacility);
+  const outElements = attachParkingFacilityToElements(elements, parkingFacility);
+  const outMetrics = metricsFromParkingFacility(metrics, parkingFacility);
   if (parkingFacility?.schematic) {
     flags.push('parking_facility_schematic');
   } else if (parkingFacility && parkingFacility.counts.placed != null && parkingFacility.counts.placed > 0) {
     flags.push('parking_facility_operable');
+  }
+  if (parcelRingSource === 'synthesized') {
+    flags.push('parking_facility_curb_assumed');
   }
 
   return {

@@ -120,12 +120,13 @@ describe('parkingFacilityFromElements — operable wrap (curb→portal→aisle�
     const facility = parkingFacilityFromElements([garage, drive], {
       metrics: { ...baseMetrics, stallsStructured: 40, stallsRequired: 40, parkingStatus: 'verified' },
       parcelRing: parcel,
+      parcelRingSource: 'real',
       planRevision: 'wrap-operable',
     });
     expect(facility!.schematic).toBe(false);
     expect(facility!.provenance).toBe('engine_garage');
     expect(facility!.accessPoints.some(a => a.kind === 'portal')).toBe(true);
-    expect(facility!.accessPoints.some(a => a.kind === 'curb')).toBe(true);
+    expect(facility!.accessPoints.some(a => a.kind === 'curb' && !a.assumed)).toBe(true);
     expect(facility!.aisles.length).toBeGreaterThan(0);
     expect(facility!.stalls.length).toBeGreaterThan(0);
     expect(facility!.stalls.every(s => s.centroidFt != null)).toBe(true);
@@ -144,6 +145,28 @@ describe('parkingFacilityFromElements — operable wrap (curb→portal→aisle�
     expect(facility!.drivingGraph.reachableStallIds.length).toBe(facility!.counts.reachable);
   });
 
+  it('synthesized element envelope must not count as curb — reachable stays null (Eric #285)', () => {
+    // Same geometry that would false-green if a padded bbox were treated as street.
+    const garage = el('mfgen-garage', 'parking', rect(10, 10, 90, 70), {
+      structured: true, stalls: 40, levels: 2,
+      garageEntries: [[95, 40]],
+    });
+    const drive = el('drive', 'circulation', rect(90, -4, 100, 50));
+    // Padded element envelope — the false-green path before the fix.
+    const envelope = [[2, -12], [108, -12], [108, 78], [2, 78], [2, -12]];
+    const facility = parkingFacilityFromElements([garage, drive], {
+      metrics: { ...baseMetrics, stallsStructured: 40, stallsRequired: 40, parkingStatus: 'verified' },
+      parcelRing: envelope,
+      parcelRingSource: 'synthesized',
+    });
+    expect(facility!.counts.placed).toBeGreaterThan(0);
+    expect(facility!.accessPoints.some(a => a.kind === 'curb' && a.assumed === true)).toBe(true);
+    expect(facility!.counts.reachable).toBeNull();
+    expect(facility!.drivingGraph.reachableStallIds).toHaveLength(0);
+    expect(facility!.stalls.every(s => s.reachable === null)).toBe(true);
+    expect(facility!.counts.unknown.some(u => /curb assumed|synthesized element envelope/i.test(u))).toBe(true);
+  });
+
   it('negative: portal without curb reach → reachable 0, not unknown-as-zero confusion', () => {
     const garage = el('mfgen-garage', 'parking', rect(10, 10, 90, 70), {
       structured: true, stalls: 20, levels: 1,
@@ -154,6 +177,7 @@ describe('parkingFacilityFromElements — operable wrap (curb→portal→aisle�
     const facility = parkingFacilityFromElements([garage, island], {
       metrics: { ...baseMetrics, stallsStructured: 20, stallsRequired: 20, parkingStatus: 'verified' },
       parcelRing: parcel,
+      parcelRingSource: 'real',
     });
     expect(facility!.counts.placed).toBeGreaterThan(0);
     expect(facility!.counts.reachable).toBe(0);
@@ -177,6 +201,7 @@ describe('attach + metricsFromParkingFacility', () => {
     const facility = parkingFacilityFromElements([garage, drive], {
       metrics: { ...baseMetrics, stallsStructured: 16, stallsRequired: 16, parkingStatus: 'verified' },
       parcelRing: parcel,
+      parcelRingSource: 'real',
     })!;
     const attached = attachParkingFacilityToElements([garage, drive], facility);
     const g = attached.find(e => e.id === 'mfgen-garage')!;
@@ -264,7 +289,8 @@ const MAIN_PODIUM: SeedFamilyResponse = {
 };
 
 describe('535 Main–shaped fixtures (wrap operable vs podium schematic)', () => {
-  it('wrap_v1 builds an operable facility with curb→portal graph and reachable ≤ placed', () => {
+  it('wrap_v1 without a real parcel ring: operable modules, but curb assumed → reachable null', () => {
+    // Default adapter path uses a synthesized envelope — must not false-green reachable.
     const { elements, metrics, parkingFacility, flags } = seedFamilyPlanToElements(MAIN_WRAP);
     expect(parkingFacility).not.toBeNull();
     expect(parkingFacility!.schematic).toBe(false);
@@ -272,13 +298,37 @@ describe('535 Main–shaped fixtures (wrap operable vs podium schematic)', () =>
     expect(parkingFacility!.aisles.length).toBeGreaterThan(0);
     expect(parkingFacility!.accessPoints.some(a => a.kind === 'portal')).toBe(true);
     expect(parkingFacility!.ramps.every(r => r.lowerLandingFt && r.upperLandingFt)).toBe(true);
-    expect(parkingFacility!.counts.reachable).not.toBeNull();
-    expect(parkingFacility!.counts.reachable!).toBeLessThanOrEqual(parkingFacility!.counts.placed!);
     expect(flags).toContain('parking_facility_operable');
-    expect(metrics?.stallsReachable).toBe(parkingFacility!.counts.reachable);
+    expect(flags).toContain('parking_facility_curb_assumed');
+    expect(parkingFacility!.accessPoints.some(a => a.kind === 'curb' && a.assumed)).toBe(true);
+    expect(parkingFacility!.counts.reachable).toBeNull();
+    expect(metrics?.stallsReachable).toBeUndefined();
     const garage = elements.find(e => e.id === 'mfgen-garage')!;
     expect(garage.properties?.parkingFacilityId).toBe(parkingFacility!.id);
     expect(garage.properties?.parkingFacilitySchematic).toBe(false);
+  });
+
+  it('wrap_v1 with a real parcel ring: reachable ≤ placed from curb graph', () => {
+    const draft = seedFamilyPlanToElements(MAIN_WRAP);
+    // Real frontage: south of the side drive entry (669980 TN feet → canvas after adapter).
+    // Rebuild with the drive's own south edge as the parcel line in canvas frame.
+    const drive = draft.elements.find(e => e.type === 'circulation')!;
+    const ring = drive.geometry.coordinates[0] as number[][];
+    const xs = ring.map(p => p[0]!), ys = ring.map(p => p[1]!);
+    const realParcel = [
+      [Math.min(...xs) - 5, Math.min(...ys) - 0.5],
+      [Math.max(...xs) + 5, Math.min(...ys) - 0.5],
+      [Math.max(...xs) + 5, Math.max(...ys) + 50],
+      [Math.min(...xs) - 5, Math.max(...ys) + 50],
+      [Math.min(...xs) - 5, Math.min(...ys) - 0.5],
+    ];
+    const { parkingFacility, metrics, flags } = seedFamilyPlanToElements(MAIN_WRAP, { parcelRing: realParcel });
+    expect(flags).toContain('parking_facility_operable');
+    expect(flags).not.toContain('parking_facility_curb_assumed');
+    expect(parkingFacility!.accessPoints.some(a => a.kind === 'curb' && !a.assumed)).toBe(true);
+    expect(parkingFacility!.counts.reachable).not.toBeNull();
+    expect(parkingFacility!.counts.reachable!).toBeLessThanOrEqual(parkingFacility!.counts.placed!);
+    expect(metrics?.stallsReachable).toBe(parkingFacility!.counts.reachable);
   });
 
   it('podium_v1 stays schematic — candidate only, no placed/reachable supply', () => {

@@ -70,7 +70,16 @@ export interface ParkingAccessPoint {
   kind: 'curb' | 'portal' | 'elevator' | 'stair' | 'unknown';
   atFt: ParkingPoint | null;
   connectsLevelIds: string[];
+  /**
+   * True when the curb was inferred from a synthesized element envelope
+   * (padded bbox), not a real parcel/street ring. Assumed curbs must not
+   * seed reachability (Eric review #285).
+   */
+  assumed?: boolean;
 }
+
+/** How the parcel ring passed into the facility builder was obtained. */
+export type ParcelRingSource = 'real' | 'synthesized' | 'none';
 
 export interface ParkingAisle {
   id: string;
@@ -400,16 +409,39 @@ function curbAccessFromDrives(
   elements: Element[],
   parcelRing: number[][] | null,
   idPrefix: string,
-): { curb: ParkingAccessPoint | null; curbConnected: boolean; unknown: string[] } {
+  ringSource: ParcelRingSource,
+): { curb: ParkingAccessPoint | null; curbConnected: boolean; curbAssumed: boolean; unknown: string[] } {
   const unknown: string[] = [];
   const drives = elements.filter(e => e.type === 'circulation').map(ringOf).filter((r): r is number[][] => r != null);
-  if (!parcelRing || parcelRing.length < 4) {
+  if (ringSource === 'synthesized') {
+    // Element bbox (+ pad) is not street frontage — never count as curb-connected
+    // or seed reachable stalls (Eric review #285 / false-green).
+    unknown.push('curb assumed — parcel ring is a synthesized element envelope, not street frontage');
+    let pt: ParkingPoint | null = null;
+    if (drives.length) {
+      const bb = bboxOf(drives[0]!);
+      pt = { x: (bb.minX + bb.maxX) / 2, y: (bb.minY + bb.maxY) / 2, zFt: 0 };
+    }
+    return {
+      curb: {
+        id: `${idPrefix}-curb-1`,
+        kind: 'curb',
+        atFt: pt,
+        connectsLevelIds: [],
+        assumed: true,
+      },
+      curbConnected: false,
+      curbAssumed: true,
+      unknown,
+    };
+  }
+  if (ringSource === 'none' || !parcelRing || parcelRing.length < 4) {
     unknown.push('curb not evaluated — no parcel ring');
-    return { curb: null, curbConnected: false, unknown };
+    return { curb: null, curbConnected: false, curbAssumed: false, unknown };
   }
   if (!drives.length) {
     unknown.push('no drive network to curb');
-    return { curb: null, curbConnected: false, unknown };
+    return { curb: null, curbConnected: false, curbAssumed: false, unknown };
   }
   let best: { ring: number[][]; d: number; pt: ParkingPoint } | null = null;
   for (const dr of drives) {
@@ -421,7 +453,7 @@ function curbAccessFromDrives(
   }
   if (!best || best.d > CURB_TOL_M) {
     unknown.push('drive does not reach the street / parcel edge');
-    return { curb: null, curbConnected: false, unknown };
+    return { curb: null, curbConnected: false, curbAssumed: false, unknown };
   }
   return {
     curb: {
@@ -431,6 +463,7 @@ function curbAccessFromDrives(
       connectsLevelIds: [],
     },
     curbConnected: true,
+    curbAssumed: false,
     unknown,
   };
 }
@@ -451,6 +484,12 @@ export function parkingFacilityFromElements(
     siteFrame?: ParkingFacility['siteFrame'];
     /** Parcel ring in the same frame as element geometry (canvas metres). */
     parcelRing?: number[][] | null;
+    /**
+     * `real` — caller passed the parcel / street frontage ring.
+     * `synthesized` — element bbox envelope; curb is assumed, reachable stays null.
+     * `none` — no ring.
+     */
+    parcelRingSource?: ParcelRingSource;
   } = {},
 ): ParkingFacility | null {
   const structured = elements.filter(e => e.type === 'parking' && e.properties?.structured === true);
@@ -594,18 +633,21 @@ export function parkingFacilityFromElements(
     if (near) edges.push([portal.id, groundAisle.id]);
   }
 
-  // Curb from drives + parcel ring.
-  const { curb, curbConnected, unknown: curbUnknown } = curbAccessFromDrives(
+  // Curb from drives + parcel ring. Synthesized envelopes never count as connected.
+  const ringSource: ParcelRingSource = opts.parcelRingSource
+    ?? (opts.parcelRing ? 'real' : 'none');
+  const { curb, curbConnected, curbAssumed, unknown: curbUnknown } = curbAccessFromDrives(
     elements,
     opts.parcelRing ?? null,
     primary.id,
+    ringSource,
   );
   unknown.push(...curbUnknown);
   if (curb) {
     accessPoints.push(curb);
     nodes.push(curb.id);
-    // Connect curb → nearest portal if a drive network exists (portal on curb-connected graph).
-    if (curbConnected && portals.length && curb.atFt) {
+    // Connect curb → nearest portal only when the curb is a real street edge.
+    if (curbConnected && !curbAssumed && portals.length && curb.atFt) {
       let bestPortal: ParkingAccessPoint | null = null;
       let bestD = Infinity;
       for (const p of portals) {
@@ -649,18 +691,17 @@ export function parkingFacilityFromElements(
     unknown.push('multi-level garage without portal — ramp not placed');
   }
 
-  // Driving graph reachability from curb (or portal-only if curb unknown).
-  const seeds = curb
-    ? [curb.id]
-    : portals.map(p => p.id);
-  const graphEvaluated = seeds.length > 0 && (curb != null || portals.length > 0);
+  // Driving graph reachability — only from a real (non-assumed) curb.
   let reachableStallIds: string[] = [];
-  if (graphEvaluated && curbConnected && curb) {
+  if (curbAssumed) {
+    // Synthesized envelope: leave stall.reachable null; counts.reachable null.
+    for (const s of stalls) s.reachable = null;
+  } else if (curbConnected && curb) {
     const seen = reachableFrom([curb.id], edges);
     reachableStallIds = stalls.filter(s => seen.has(s.id)).map(s => s.id);
     for (const s of stalls) s.reachable = seen.has(s.id);
-  } else if (graphEvaluated && !curbConnected) {
-    // Portal/aisle may exist but no curb path — reachable = 0 (evaluated).
+  } else if (curb === null && unknown.some(u => /drive does not reach/i.test(u))) {
+    // Real ring evaluated; drive misses curb → reachable 0.
     for (const s of stalls) s.reachable = false;
     reachableStallIds = [];
     unknown.push('portal/aisles not reachable from curb');
@@ -673,14 +714,11 @@ export function parkingFacilityFromElements(
 
   const placed = stalls.length;
   const candidate = Math.max(claim, placed);
-  // When curb is missing entirely (not evaluated), reachable stays null.
-  // When curb evaluated and not connected → 0.
-  const reachableFinal = curb === null && unknown.some(u => /curb not evaluated|no parcel ring/i.test(u))
+  // Assumed / unevaluated curb → reachable null (never a counted 0 from a made-up edge).
+  // Real ring + drive miss → 0. Real ring + connected → graph count.
+  const reachableFinal = curbAssumed || (curb === null && unknown.some(u => /curb not evaluated|no parcel ring/i.test(u)))
     ? null
-    : (curbConnected ? reachableStallIds.length : (curb !== null || unknown.some(u => /drive does not reach/i.test(u)) ? 0 : null));
-  if (!graphEvaluated && stalls.length) {
-    // already noted via unknown when seeds empty
-  }
+    : (curbConnected ? reachableStallIds.length : (unknown.some(u => /drive does not reach|not reachable from curb/i.test(u)) ? 0 : null));
 
   const deck = elements.find(e => e.type === 'greenspace');
 
