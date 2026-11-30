@@ -1,0 +1,54 @@
+# The Lanes Phase 1: reference block, rendered through the product
+
+2026-11-30 · photoreal environment order, step 1 (reference block)
+
+## What it is
+
+The 20 recorded Phase 1 homes (301–323 Edith Circle and 400–414 Hudson Way), built by `housing/theLanesBlock.ts` from `qa/sites/the-lanes/phase1-envelopes.json`. Each home is placed by `commitConcept`, the same call the Home Studio makes.
+
+Each element records the evidence it rests on:
+
+| Layer | Source | Status |
+| --- | --- | --- |
+| House pads | The 20 recorded unit envelopes (parcel layer, 778–892 sf each) | Recorded |
+| Private alley, 24.4 ft, pervious pavers | Gap between the rows (parcel layer). Surface from the A1.01 legend. | Recorded |
+| East turning circle | Fitted to the common element's arc | Recorded outline |
+| Project boundary | Common element 550729 ∪ master parcel 661807 | Recorded |
+| Home designs | West Heiman B2, E2 and F2 (architect's sheets) for types B, E and F | Catalogue |
+| Types A, C, D, G, H | Not in the catalogue: B2 stand-ins, marked as such | Stand-in |
+| Edith Circle and Hudson Way sections: 10 ft yard, 5 ft walk, 5 ft strip, 24 ft pavement | Bounded by the parcel layer; curb lines not surveyed | Inferred |
+
+## How it was rendered
+
+1. A scratch fixture store served three things:
+   - the block as a saved plan;
+   - the common element's real parcel record, frontage, permitted uses and buildability;
+   - the parcel outline, without its 20 unit holes.
+2. The app opened 301B Edith Cir. Generation is correctly blocked there, because the Specific Plan ordinance is not loaded.
+3. The saved plan was loaded from the rail and viewed in 3D.
+4. Terrain and neighbouring buildings were not loaded for this pass, so the ground is flat and the surroundings empty.
+
+![Aerial](evidence/lanes-block-aerial.jpg)
+![Front entry](evidence/lanes-block-front-entry.jpg)
+![Garage on the alley, pavers](evidence/lanes-block-garage-pavers.jpg)
+
+## What the block found, and the fixes
+
+1. **400 Hudson Way was refused.**
+   - Cause: the site boundary was the common element alone, which stops at that home's corner, so the design's 5 ft front cantilever crossed it.
+   - Fix: the boundary is now the project's (common element plus master parcel). All 20 homes place, with garages to the alley and front walks to their own street (test).
+2. **Front entry fell back to the aerial on every home.** Two causes:
+   - Each home's entry marker covered only the 0.7 m door step, and the camera treated it like a garage ramp and skipped it. Fix: the camera now stands out along the home's facing, on the drawn walk.
+   - The cantilever put the door inside the home's own outline, so every sight line "crossed" the house. Fix: a covered entry's own outline no longer blocks its door.
+   - Tests cover both causes, and the first fails on the old code.
+3. **The alley drew as asphalt.** A mapped alley recorded with pavers now opens with pavers.
+4. **The Alley pavers checkbox sat under the panel toggle.** It now lives in the look toolbar.
+
+## Still to do on this block
+
+- **Load terrain and neighbouring buildings for the block.**
+  - Their responses are large (23 KB and 58 KB), so they were left out of this pass.
+  - They go into a committed fixture once the block joins the fixture gate.
+- **Same-scene comparison:** export the render job from this view (Export → 4K scene pack) and render it in Cycles at native 4K. Hold the camera and exposure fixed and compare 100% crops at the window, pavement, curb and turf.
+- **Transfer:** run the same kit unchanged on Meharry and on one untuned site.
+- **Design types A, C, D, G and H:** they need the architect's sheets before they stop being stand-ins.
