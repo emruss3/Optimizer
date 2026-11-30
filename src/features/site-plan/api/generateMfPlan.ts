@@ -25,6 +25,7 @@ import {
   parkingFacilityFromElements,
   type ParkingFacility,
 } from './parkingFacility';
+import { anchorSiteEntry, hasAccessLaneSide } from './entryAnchor';
 
 /** Planar area of a polygon's rings (outer minus holes), in the units of its coordinates. */
 function planarArea(rings: Position[][]): number {
@@ -640,6 +641,46 @@ export function isSeedFamilyResponse(resp: MfPlanResponse | SeedFamilyResponse |
 const seedTo3857 = <T extends SeedFamilyGeom>(g: T): T =>
   feature4326To3857(geom2274To4326(g as never) as never) as T;
 
+/**
+ * The engine builds mix counts with floor(units × pct / 100) and never returns
+ * the remainder (535 Main St wrap: 131 headline, mix 13+52+45+19 = 129; seed
+ * 75 → 74). Rebuild the integer counts from the row percentages with largest
+ * remainder so the mix sums to the plan's unit count before it is shared
+ * across buildings. Only tops up a short mix; never drops typed homes.
+ */
+export function reconcileMixToPlanUnits(
+  mix: NonNullable<NonNullable<SeedFamilyResponse['metrics']>['mix']>,
+  planUnits: number | null | undefined,
+): NonNullable<NonNullable<SeedFamilyResponse['metrics']>['mix']> {
+  if (!mix.length) return mix;
+  const target = planUnits != null && Number.isFinite(planUnits) && planUnits > 0
+    ? Math.round(planUnits)
+    : 0;
+  if (target <= 0) return mix;
+  const current = mix.reduce((s, r) => s + Math.max(0, Math.round(r.units ?? 0)), 0);
+  if (current <= 0 || current >= target) return mix;
+
+  const pcts = mix.map(r => {
+    const p = Number(r.pct);
+    return Number.isFinite(p) && p > 0 ? p : 0;
+  });
+  const pctSum = pcts.reduce((a, b) => a + b, 0);
+  if (!(pctSum > 0)) return mix;
+
+  const raw = pcts.map(p => target * (p / pctSum));
+  const counts = raw.map(Math.floor);
+  let left = target - counts.reduce((a, b) => a + b, 0);
+  const order = raw
+    .map((r, i) => ({ i, frac: r - Math.floor(r) }))
+    .sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    counts[i] += 1;
+    left -= 1;
+  }
+  return mix.map((r, i) => ({ ...r, units: counts[i] }));
+}
+
 /** Distribute the server's plan-level unit mix across structures by GSF share
  *  (largest remainder per type, so totals stay exact). */
 function apportionMix(
@@ -821,7 +862,14 @@ function envelopeRingFromElements(elements: Element[], padM = 8): number[][] | n
 
 export function seedFamilyPlanToElements(
   resp: SeedFamilyResponse,
-  opts: { idPrefix?: string; house?: boolean; parcelRing?: number[][] | null; planRevision?: string | null } = {}
+  opts: {
+    idPrefix?: string;
+    house?: boolean;
+    parcelRing?: number[][] | null;
+    planRevision?: string | null;
+    /** Mapped street-frontage polylines in the plan frame (EPSG:3857). */
+    frontageLines?: number[][][] | null;
+  } = {}
 ): { elements: Element[]; metrics: SiteMetrics | null; basis: string | null; flags: string[]; parkingFacility: ParkingFacility | null } {
   const prefix = opts.idPrefix ?? 'mfgen';
   const now = new Date().toISOString();
@@ -838,12 +886,15 @@ export function seedFamilyPlanToElements(
     const total = gsfs.reduce((a, b) => a + b, 0);
     return total > 0 ? gsfs.map(g => g / total) : structures.map(() => 1 / Math.max(1, structures.length));
   })();
-  const mixes = m.mix?.length ? apportionMix(m.mix, gsfShares) : null;
   // The plan's own unit count (the seed's `units`, the max-GSF generator's
   // `units_est`): with no mix to share, it is shared across the structures by
   // GSF (largest remainder), so the sheet's labels add up to the headline
   // (0 Smith Springs Rd: "37 units" on the bar under "42 apartments").
   const planUnits = num(m.units) ?? num((m as unknown as { units_est?: unknown }).units_est);
+  // Top up a server mix that floor() left short of the plan count (Main St
+  // 131 vs 129) before sharing it across bars, so header / sheet / 3D agree.
+  const planMix = m.mix?.length ? reconcileMixToPlanUnits(m.mix, planUnits) : null;
+  const mixes = planMix ? apportionMix(planMix, gsfShares) : null;
   const sharedUnits = !mixes && planUnits != null && structures.length > 0
     ? (() => {
         const raw = gsfShares.map(s => s * planUnits);
@@ -875,9 +926,8 @@ export function seedFamilyPlanToElements(
     // noise on the sheet; Eric, 2026-09-03). The token still travels in
     // properties.compositionNote for the headline and the receipts.
     // One structure carries the engine's own unit count (the headline reads
-    // the same number); several share the server's mix by GSF. The mix rows
-    // can sum one short of the engine's count (server-side rounding) — the
-    // sheet must not show 69 under a headline that says 70.
+    // the same number); several share the server's mix by GSF. The mix was
+    // reconciled to the plan count above, so bar labels add up to the headline.
     // the market program's mix on this building, when the plan carries it: its counts and the program's sizes and rents
     const market = opts.house ? null : marketMixForBar(b.unit_mix, (resp as { unit_program_feedback?: MfPlanResponse['unit_program_feedback'] }).unit_program_feedback?.by_type);
     const mixUnits = market ? market.reduce((s, e) => s + e.count, 0) : mixes ? mixes[i].reduce((s, e) => s + e.count, 0) : null;
@@ -1074,6 +1124,32 @@ export function seedFamilyPlanToElements(
     .map(p => ({ type: 'Polygon' as const, coordinates: p.coordinates as number[][][] }));
 
   const skeletonPolys: Array<{ type: 'Polygon'; coordinates: number[][][] }> = [];
+  const accessSide = hasAccessLaneSide(resp.access?.side) ? resp.access!.side! : null;
+  // Live audit Ocala/Gallatin: when the engine entry sits on the fabric midpoint
+  // but the drawn network approaches the street elsewhere, re-anchor to the
+  // drive↔frontage contact and spur the last few feet to the curb.
+  const frontageLines = (opts.frontageLines ?? []).filter(l => l && l.length >= 2);
+  let entryAnchor: ReturnType<typeof anchorSiteEntry> = null;
+  if (frontageLines.length) {
+    const driveRings = (resp.drives ?? [])
+      .map(dr => {
+        if (!dr?.geom_2274) return null;
+        try {
+          const poly = seedTo3857(dr.geom_2274 as Polygon);
+          const ring = poly.coordinates?.[0];
+          return ring && ring.length >= 4 ? (ring as number[][]) : null;
+        } catch { return null; }
+      })
+      .filter((r): r is number[][] => !!r);
+    const entry2274 = (resp.drives ?? []).find(d => d?.entry_2274)?.entry_2274 as Point | undefined
+      ?? (resp.access as { entry_2274?: Point } | null | undefined)?.entry_2274
+      ?? null;
+    entryAnchor = anchorSiteEntry({
+      entry2274,
+      driveRings3857: driveRings,
+      frontageLines3857: frontageLines,
+    });
+  }
   (resp.drives ?? []).forEach((dr, i) => {
     // 2026-09-04: a drive that carries its REAL polygon (the seed's access
     // network — lane from the curb, aisle strip along the building,
@@ -1089,7 +1165,9 @@ export function seedFamilyPlanToElements(
     }
     if (dr?.entry_2274 && !hasPolygon) {
       try {
-        const [ex, ey] = seedTo3857(dr.entry_2274 as unknown as Point).coordinates as Position;
+        const anchored = entryAnchor?.reanchored ? entryAnchor.entry : null;
+        const [ex, ey] = anchored
+          ?? (seedTo3857(dr.entry_2274 as unknown as Point).coordinates as Position);
         const w = 3.7, d = 3.0; // 12×10 ft apron marker at the curb
         skeletonPolys.push({
           type: 'Polygon',
@@ -1129,7 +1207,13 @@ export function seedFamilyPlanToElements(
               kind: garageEntry ? 'garage_entry' : (dr.kind ?? 'drive'),
               ...(garageEntry ? { garageEntry: true, label: 'Garage entry' } : {}),
               ...(typeof dr.lane_ft === 'number' ? { widthFt: dr.lane_ft } : {}),
-              ...(resp.access?.side ? { accessSide: resp.access.side } : {}),
+              ...(accessSide ? { accessSide } : {}),
+              ...(i === 0 && pi === 0 && entryAnchor
+                ? {
+                    siteEntry: entryAnchor.entry,
+                    ...(entryAnchor.reanchored ? { entryReanchored: true } : {}),
+                  }
+                : {}),
             },
             metadata: meta,
           } as Element);
@@ -1137,13 +1221,45 @@ export function seedFamilyPlanToElements(
       } catch { /* skip malformed drive */ }
     }
   });
+  if (entryAnchor?.spur) {
+    try {
+      const clipped = clipPolysToObstacles(
+        [{ type: 'Polygon' as const, coordinates: entryAnchor.spur.coordinates as number[][][] }],
+        obstacles,
+        2,
+      );
+      clipped.forEach((piece, pi) => {
+        elements.push({
+          id: `${prefix}-drive-curb-${pi + 1}`,
+          type: 'circulation',
+          name: pi === 0 ? 'Curb connection' : `Curb connection ${pi + 1}`,
+          geometry: piece as unknown as Polygon,
+          properties: {
+            styleOverride: true,
+            color: '#9AA8B8',
+            opacity: 0.9,
+            strokeColor: '#7B8794',
+            kind: 'access',
+            curbSpur: true,
+            ...(accessSide ? { accessSide } : {}),
+            siteEntry: entryAnchor!.entry,
+            entryReanchored: !!entryAnchor!.reanchored,
+          },
+          metadata: meta,
+        } as Element);
+      });
+    } catch { /* spur is decorative connectivity; skip if clip fails */ }
+  }
   clipPolysToObstacles(unionPolys(skeletonPolys), obstacles, 2).forEach((piece, i) => {
     elements.push({
       id: `${prefix}-drive-skel-${i + 1}`,
       type: 'circulation',
       name: i === 0 ? 'Access drive' : `Access drive ${i + 1}`,
       geometry: piece as unknown as Polygon,
-      properties: { color: '#94A3B8' },
+      properties: {
+        color: '#94A3B8',
+        ...(entryAnchor ? { siteEntry: entryAnchor.entry, ...(entryAnchor.reanchored ? { entryReanchored: true } : {}) } : {}),
+      },
       metadata: meta,
     } as Element);
   });
@@ -1311,6 +1427,7 @@ export function seedFamilyPlanToElements(
       ...(Array.isArray(resp.flags) ? (resp.flags as unknown[]).filter((f): f is string => typeof f === 'string') : []),
       ...(m.parking_limited === true ? ['parking_limited'] : []),
       ...(summaryDisagrees ? ['parking_summary_disagrees'] : []),
+      ...(entryAnchor?.reanchored ? ['entry_reanchored_to_frontage_contact'] : []),
       ...storyFlags,
     ]),
   ];
