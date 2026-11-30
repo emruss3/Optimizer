@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import catalog from './siteAssets.json';
+import { siteAssetsFileSha256 } from './exportJob';
 
 describe('shared photographed finishes', () => {
   it.each(Object.entries({ ...catalog.textures, review_concrete: catalog.review_textures.concrete }))(
@@ -20,5 +21,15 @@ describe('shared photographed finishes', () => {
   it('keeps the different review materials and a 6-inch siding course', () => {
     expect(catalog.review_textures.concrete.color).not.toBe(catalog.textures.concrete.color);
     expect(catalog.textures.siding.tile_m[1]! / 8).toBeCloseTo(0.1524, 4);
+  });
+
+  it('hashes siteAssets.json file bytes the same way the Cycles worker does', async () => {
+    const onDisk = createHash('sha256')
+      .update(readFileSync(resolve('src/features/site-plan/render3d/siteAssets.json')))
+      .digest('hex');
+    // JSON.stringify would turn tile_m [2.0,2.0] into [2,2] and disagree with Blender.
+    const viaStringify = createHash('sha256').update(JSON.stringify(catalog)).digest('hex');
+    expect(viaStringify).not.toBe(onDisk);
+    expect(await siteAssetsFileSha256()).toBe(onDisk);
   });
 });

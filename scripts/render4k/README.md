@@ -171,5 +171,21 @@ and render time by view. A changed worker, driver, asset set or render setting
 is included in the cache key.
 
 `RENDER_TEST_MODE=1` is a loopback-only option for 480 × 270 integration
-proofs. It permits a local auth stub and an explicitly pinned Blender 4.x
-test install. The regular service renders 3840 × 2160 in both GPU and CPU mode.
+proofs. It permits a local auth stub (`Authorization: Bearer local-test`) and
+an explicitly pinned Blender 4.x test install.
+
+`RENDER_LOCAL_PROOF=1` is the loopback bring-up for **competitive resolution**
+(3840 × 2160) through the same `serve.mjs` queue. Auth stub token:
+`Bearer local-proof`. Use it to prove a host can finish product stills before
+any public URL exists:
+
+```sh
+# After export-job.cjs wrote out/meharry/{scene.glb,render-job.json}:
+RENDER_LOCAL_PROOF=1 RENDER_DEVICE=CPU RENDER_SAMPLES=32 RENDER_THREADS=4 \
+  BLENDER_BIN=/opt/blender/blender BLENDER_VERSION=4.5.9 \
+  node scripts/render4k/prove-host.mjs out/meharry street
+```
+
+`/health` always reports `"product_g4": false` for these modes. Gate G4 still
+requires a hosted HTTPS worker and `VITE_RENDER_SERVICE_URL` on the frontend.
+The regular (non-loopback) service renders 3840 × 2160 in both GPU and CPU mode.
