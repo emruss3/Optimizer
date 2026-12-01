@@ -194,25 +194,29 @@ export async function askClaude({ client, model, direct }, { note, plan, levers,
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: feedbackSchema(levers) } },
     messages: [{ role: 'user', content }],
   };
-  // Directly, a policy decline is retried on another model inside the same call (server-side fallbacks);
-  // the gateway passes the plain request.
-  const send = p => direct
-    ? client.beta.messages.create({ ...p, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
-    : client.messages.create(p);
-  let msg;
-  try {
-    msg = await send(params);
-  } catch (err) {
-    // a route that does not take the answer format: ask for the same JSON in words, once, and parse it
-    if (!(err instanceof Anthropic.BadRequestError)) throw err;
-    console.warn('[plan-feedback] the answer format was refused; asking for JSON in the prompt:', String(err.message).slice(0, 200));
-    const schema = JSON.stringify(params.output_config.format.schema);
-    msg = await send({
-      ...params,
-      output_config: { effort: 'medium' },
-      messages: [{ role: 'user', content: [...content, { type: 'text', text: `Answer with only one JSON object, no other text, matching this JSON schema:\n${schema}` }] }],
-    });
+  // A refused request is retried in steps, each dropping one thing an account or route may not take: first the
+  // server-side fallback beta (direct calls only), then the answer format (the JSON is asked for in words instead).
+  // Only a 400 moves to the next step; anything else is the real failure and is reported as it is.
+  const schema = JSON.stringify(params.output_config.format.schema);
+  const inWords = {
+    ...params,
+    output_config: { effort: 'medium' },
+    messages: [{ role: 'user', content: [...content, { type: 'text', text: `Answer with only one JSON object, no other text, matching this JSON schema:\n${schema}` }] }],
+  };
+  const steps = [
+    ...(direct ? [() => client.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })] : []),
+    () => client.messages.create(params),
+    () => client.messages.create(inWords),
+  ];
+  let msg, last;
+  for (const step of steps) {
+    try { msg = await step(); break; } catch (err) {
+      if (!(err instanceof Anthropic.BadRequestError)) throw err;
+      last = err;
+      console.warn('[plan-feedback] the request was refused, trying the next form:', String(err.message).slice(0, 200));
+    }
   }
+  if (!msg) throw last;
   if (msg.stop_reason === 'refusal') throw new Error(`the model declined (${msg.stop_details?.category ?? 'no category'})`);
   if (msg.stop_reason === 'max_tokens') throw new Error('the answer was cut off');
   const text = msg.content.filter(b => b.type === 'text').map(b => b.text).join('');

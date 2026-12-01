@@ -297,6 +297,24 @@ describe('the request to Claude', () => {
     await fn.askClaude({ client: { beta: { messages: { create } } }, model: 'claude-opus-5-5', direct: true }, { note: 'NOTE', plan: {}, levers: LEVERS, prior: {} });
     expect(create.mock.calls[0]![0]).toMatchObject({ model: 'claude-opus-5-5', betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
   });
+  it('directly, drops the fallback beta and then the answer format when the account refuses them', async () => {
+    const fn = await loadAsk();
+    const Anthropic = (await import('@anthropic-ai/sdk')).default;
+    const bad = (m: string) => new Anthropic.BadRequestError(400, { error: { message: m } }, m, new Headers());
+    const beta = vi.fn(async (_p: Record<string, unknown>) => { throw bad('fallbacks: not available for this account'); });
+    const plain = vi.fn(async (_p: Record<string, unknown>) => reply(JSON.stringify(ANSWER)));
+    const out = await fn.askClaude({ client: { beta: { messages: { create: beta } }, messages: { create: plain } }, model: 'claude-opus-5-5', direct: true }, { note: 'NOTE', plan: {}, levers: LEVERS, prior: {} });
+    expect(beta).toHaveBeenCalledTimes(1);
+    // the second try is the plain request, with the answer format and without the beta
+    expect(plain.mock.calls[0]![0]).not.toHaveProperty('betas');
+    expect(plain.mock.calls[0]![0]).toHaveProperty('output_config.format');
+    expect(out.answer).toBeTruthy();
+    // a non-400 failure is the real one: no further tries
+    const down = vi.fn(async () => { throw new Anthropic.AuthenticationError(401, { error: { message: 'invalid x-api-key' } }, 'invalid x-api-key', new Headers()); });
+    const plain2 = vi.fn();
+    await expect(fn.askClaude({ client: { beta: { messages: { create: down } }, messages: { create: plain2 } }, model: 'm', direct: true }, { note: 'NOTE', plan: {}, levers: LEVERS, prior: {} })).rejects.toThrow('invalid x-api-key');
+    expect(plain2).not.toHaveBeenCalled();
+  });
 });
 
 describe('guidance on later sites', () => {

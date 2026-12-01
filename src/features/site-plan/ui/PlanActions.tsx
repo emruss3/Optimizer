@@ -43,6 +43,8 @@ export function describeChange(c: PlanChange): string[] {
  * locked, what the planner is free to move, and what the last action changed.
  */
 const PlanActions: React.FC<{
+  /** false: only Save version (a plan the apartment engine does not redraw); true by default */
+  regenerate?: boolean;
   busy: boolean;
   onRecalculate: () => void;
   onAnotherOption: () => void;
@@ -63,7 +65,7 @@ const PlanActions: React.FC<{
   onUnlockAll: () => void;
   change: PlanChange | null;
   onDismissChange: () => void;
-}> = ({ busy, onRecalculate, onAnotherOption, onSaveVersion, savedAs, suggestedName, justSaved, saveFailed, signIn, locked, free, onUnlockAll, change, onDismissChange }) => {
+}> = ({ regenerate = true, busy, onRecalculate, onAnotherOption, onSaveVersion, savedAs, suggestedName, justSaved, saveFailed, signIn, locked, free, onUnlockAll, change, onDismissChange }) => {
   const [locksOpen, setLocksOpen] = useState(false);
   const [naming, setNaming] = useState<string | null>(null);
   const commit = () => { if (naming != null) { onSaveVersion(naming); setNaming(null); } };
@@ -71,6 +73,7 @@ const PlanActions: React.FC<{
   return (
     <div className="flex flex-col items-start gap-1.5" data-testid="plan-actions">
       <div className="flex flex-wrap items-center gap-1.5 bg-white/95 border border-gray-200 rounded-lg shadow-sm p-1 max-w-full">
+        {regenerate && (<>
         <button
           type="button" onClick={onRecalculate} disabled={busy} data-testid="plan-recalculate"
           title="Run this design again: same option, same locked buildings. Nothing new is added to the saved options."
@@ -87,6 +90,7 @@ const PlanActions: React.FC<{
           <CopyPlus className="w-3.5 h-3.5" />
           <span className="xl:hidden">New option</span><span className="hidden xl:inline">Create another option</span>
         </button>
+        </>)}
         <button
           type="button" onClick={() => setNaming(n => (n == null ? (suggestedName ?? '') : null))} disabled={busy} aria-expanded={naming != null} data-testid="plan-save-version"
           title="Keep the plan on the sheet as a named version you can reopen."

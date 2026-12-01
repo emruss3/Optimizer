@@ -34,6 +34,15 @@ describe('describeChange', () => {
 });
 
 describe('PlanActions', () => {
+  it('offers only Save version where the plan is not one the apartment engine redraws', () => {
+    const onSaveVersion = vi.fn();
+    render(<PlanActions {...base} regenerate={false} onSaveVersion={onSaveVersion} />);
+    expect(screen.queryByTestId('plan-recalculate')).toBeNull();
+    expect(screen.queryByTestId('plan-another-option')).toBeNull();
+    fireEvent.click(screen.getByTestId('plan-save-version'));
+    fireEvent.click(screen.getByTestId('plan-save-confirm'));
+    expect(onSaveVersion).toHaveBeenCalled();
+  });
   it('shows no status that repeats a button: no lock control with nothing locked, no "not saved" note (owner, 11-30)', () => {
     render(<PlanActions {...base} />);
     expect(screen.queryByTestId('plan-locks')).toBeNull();
