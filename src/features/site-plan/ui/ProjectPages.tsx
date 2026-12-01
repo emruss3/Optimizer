@@ -227,11 +227,15 @@ const Img: React.FC<{ svg?: string | null; src?: string | null; alt: string; tes
 export type StillState = { status: 'idle' | 'loading' | 'error' | 'none' } | { status: 'done'; src: string };
 
 /** What the plan says right now when nothing usable is drawn (the KPI strip's own empty states). */
-export interface PlanState { state: 'none' | 'generating' | 'blocked' | 'failed' | 'reference'; reason?: string }
+/** what the planner is doing (audit db04c14: a normal wait never reads as a blocked site): loading the zoning context,
+ *  drawing, a real block, a failed solve, or a reference plan */
+export interface PlanState { state: 'none' | 'context' | 'generating' | 'blocked' | 'failed' | 'reference'; reason?: string }
 
 const PlanEmpty: React.FC<{ planState: PlanState; testid: string; className?: string }> = ({ planState, testid, className = 'h-72' }) => (
   <div className={`flex items-center justify-center rounded-lg border border-dashed border-gray-300 text-sm text-gray-500 ${className}`} data-testid={testid}>
-    {planState.state === 'generating' ? <ProgressRing label="The planner is drawing the plan" typicalMs={15000} size={64} /> : planState.reason ?? 'No plan drawn yet.'}
+    {planState.state === 'generating' ? <ProgressRing label="The planner is drawing the plan" typicalMs={15000} size={64} />
+      : planState.state === 'context' ? <ProgressRing label={planState.reason ?? 'Loading the zoning context'} typicalMs={8000} size={64} />
+      : planState.reason ?? 'No plan drawn yet.'}
   </div>
 );
 

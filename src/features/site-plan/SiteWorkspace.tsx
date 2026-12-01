@@ -4795,8 +4795,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const canRedo = homeCanRedo || (historyVersion >= 0 && futureRef.current.length > 0);
 
   // what the plan says when nothing usable is drawn: the KPI strip and the Overview read the same answer
+  // a slow context compile is a wait, not a block (audit db04c14: Vantage read 'generation is blocked' and then drew)
+  const compileSlow = compileBlocked === 'The zoning context compile is not responding.' && plannerLoading;
   const kpiEmpty: PlanState = isGenerating || isGeneratingLots
               ? { state: 'generating' }
+              : compileSlow
+                ? { state: 'context', reason: 'This one is taking longer than usual; the plan draws as soon as it arrives.' }
+              : plannerLoading && !compileBlocked && displayElements.length === 0
+                ? { state: 'context' }
               : lanesOnSheet
                 ? { state: 'reference', reason: `Reference block on the sheet: ${displayElements.filter(e => typeof e.id === 'string' && /^lanes-house-\d+$/.test(e.id)).length} homes on The Lanes' recorded Phase 1 envelopes (not generated; no figures are computed without the SP)` }
               : spOrdinance
@@ -5925,14 +5931,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             </div>
           )}
           {compileBlocked && !sfPlanOnSheet && !lanesOnSheet && (
-            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-900/85 text-center px-8 rounded-lg">
-              <div className="text-white text-base font-semibold">
-                Massing blocked — zoning context unavailable
+            <div className={`absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 text-center px-8 rounded-lg ${compileSlow ? 'bg-white/90' : 'bg-slate-900/85'}`} data-testid="compile-overlay" data-state={compileSlow ? 'slow' : 'blocked'}>
+              {/* a compile still on its way is a wait, not a block (audit db04c14) */}
+              <div className={`text-base font-semibold ${compileSlow ? 'text-gray-900' : 'text-white'}`}>
+                {compileSlow ? 'Still loading the zoning context' : 'Massing blocked — zoning context unavailable'}
               </div>
-              <div className="text-slate-300 text-sm max-w-md">
-                {compileBlocked} Plans here are only drawn from a verified
-                ordinance context — every number must trace to its source, so
-                nothing renders without one.
+              <div className={`text-sm max-w-md ${compileSlow ? 'text-gray-600' : 'text-slate-300'}`}>
+                {compileSlow
+                  ? 'This one is taking longer than usual. The plan draws as soon as the context arrives; nothing is drawn on assumptions in the meantime.'
+                  : <>{compileBlocked} Plans here are only drawn from a verified ordinance context — every number must trace to its source, so nothing renders without one.</>}
               </div>
               <button
                 type="button"
@@ -5943,7 +5950,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   setCompileNonce(n => n + 1);
                 }}
               >
-                Retry context compile
+                {compileSlow ? 'Retry now' : 'Retry context compile'}
               </button>
             </div>
           )}
@@ -5957,7 +5964,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           openItems={planOpenItems}
           investment={investmentAnalysis}
           money={serverMoney}
-          proforma={financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: financialsCurrent.data.model ?? null } : null}
+          proforma={detailed?.kind === 'rental' ? { yieldOnCost: detailed.yoc, model: 'detailed monthly model' } : financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: `${financialsCurrent.data.model ?? 'proforma'} (preliminary estimate)` } : null}
+          strategy={financialsSheet?.kind === 'mf' ? 'rental' : financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th' ? 'for_sale' : metrics?.totalUnits ? 'rental' : null}
+          pricing={designReady && (pricingInFlight || detailedPending)}
           planFlags={planLineage?.flags ?? []}
           onOpenChecks={() => { setDockTab('flags'); setDockOpen(true); if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review')); }}
           unverified={contextState === 'unavailable' || contextState === 'stale' ? contextStateLabel(contextState) : contextState === 'compiling' ? 'context still compiling' : null}

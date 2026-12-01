@@ -76,7 +76,11 @@ const KpiStrip: React.FC<{
    * empty state, so a failed solve left the header generating forever (1360
    * Brick Church Pike, 2026-11-09: "Server plan failed" under "Generating plan…").
    */
-  empty?: { state: 'generating' | 'failed' | 'blocked' | 'reference' | 'none'; reason?: string | null };
+  empty?: { state: 'context' | 'generating' | 'failed' | 'blocked' | 'reference' | 'none'; reason?: string | null };
+  /** the strategy the design is priced as: a rental design leads with rental economics, never a for-sale margin (audit db04c14) */
+  strategy?: 'rental' | 'for_sale' | null;
+  /** the rental design is being priced: its yield on cost is on the way */
+  pricing?: boolean;
   /**
    * What the plan's basis has not established, in a few words ("context not
    * verified"), or null when it stands. A plan whose own checks pass still
@@ -90,11 +94,13 @@ const KpiStrip: React.FC<{
   openItems?: string[];
   /** Opens the checks behind the status: the status is a door, not a verdict to take on trust. */
   onOpenChecks?: () => void;
-}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks }) => {
+}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks, strategy = null, pricing = false }) => {
   if (!metrics) {
     const state = empty?.state ?? 'generating';
-    const text = state === 'generating'
-      ? 'Generating plan…'
+    const text = state === 'context'
+      ? `Loading the zoning context…${empty?.reason ? ` ${empty.reason}` : ''}`
+      : state === 'generating'
+      ? 'Drawing the plan…'
       : state === 'failed'
         ? `No plan: the solve failed${empty?.reason ? ` — ${empty.reason}` : ''}`
         : state === 'blocked'
@@ -103,7 +109,7 @@ const KpiStrip: React.FC<{
             ? (empty?.reason ?? 'A reference plan from the record is on the sheet (not generated)')
             : 'No plan on the sheet';
     return (
-      <div data-testid="kpi-empty" data-state={state} className={`text-sm ${state === 'generating' || state === 'none' ? 'text-gray-500' : state === 'reference' ? 'text-sky-900' : 'text-red-700'}`}>{text}</div>
+      <div data-testid="kpi-empty" data-state={state} className={`text-sm ${state === 'generating' || state === 'none' || state === 'context' ? 'text-gray-500' : state === 'reference' ? 'text-sky-900' : 'text-red-700'}`}>{text}</div>
     );
   }
 
@@ -255,7 +261,10 @@ const KpiStrip: React.FC<{
           <Stat label="Yield on cost · proforma" value={`${(proforma.yieldOnCost * 100).toFixed(2)}%`} />
         </span>
       )}
-      {!(proforma && proforma.yieldOnCost != null) && money?.available && typeof money.margin_on_cost === 'number' && (
+      {strategy === 'rental' && !(proforma && proforma.yieldOnCost != null) && pricing && (
+        <span className="flex items-center" data-testid="kpi-proforma-pricing"><Stat label="Yield on cost" value="Pricing…" /></span>
+      )}
+      {strategy !== 'rental' && !(proforma && proforma.yieldOnCost != null) && money?.available && typeof money.margin_on_cost === 'number' && (
         <span title={`${money.basis ?? 'Local-sales valuation'}. A for-sale estimate, not the proforma: the Financials tab prices the plan.`} className="flex items-center">
           <Stat
             label={`For-sale margin${money.n_sales != null ? ` · ${money.n_sales} local sales` : ''}`}
