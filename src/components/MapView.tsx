@@ -10,7 +10,7 @@ import { legendColorExpr, legendFilterExpr } from '../map/parcelLegend';
 import { areaFilterExpr } from '../map/areaFilter';
 import { latestOnly } from '../lib/latestOnly';
 import { useAssembly, combinedBounds } from '../store/assembly';
-import { rememberCamera, lastCamera, pushCamera, popCamera, drawerAwarePadding, PARCEL_MIN_ZOOM, type Camera } from '../map/cameraMemory';
+import { rememberCamera, lastCamera, pushCamera, popCamera, drawerAwarePadding, geometryBounds, framingZoom, PARCEL_MIN_ZOOM, type Camera } from '../map/cameraMemory';
 import { SelectedParcel } from '../types/parcel';
 
 
@@ -352,28 +352,41 @@ const MapView = React.memo(function MapView({
   // A parcel opened from the search palette (or any `openParcelDrawer`
   // event) is centred and framed like one the user clicked (the scope's
   // P0.3, 2026-11-09): the drawer and the map agree on which parcel this is.
+  // Search sends only the parcel's id: the boundary arrives with the opened parcel, and the map frames it then (audit
+  // db04c14: after search opened Vantage the map still said "Zoom in to see parcels"). Never stops short of the zoom at
+  // which parcels draw, so the parcel is visible beside the drawer.
+  const pendingFitRef = useRef<string | null>(null);
   useEffect(() => {
-    const onOpen = (event: Event) => {
+    const frame = (geom: { type?: string; coordinates?: unknown } | null | undefined): boolean => {
       const map = mapRef.current;
-      const detail = (event as CustomEvent).detail as { geometry?: { type?: string; coordinates?: unknown }; keepCamera?: boolean } | undefined;
-      const geom = detail?.geometry;
-      if (!map || !geom || !Array.isArray(geom.coordinates) || detail?.keepCamera) return;
-      const rings: number[][][] = geom.type === 'MultiPolygon'
-        ? (geom.coordinates as number[][][][]).flat()
-        : (geom.coordinates as number[][][]);
-      const pts = rings.flat().filter(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
-      if (pts.length === 0) return;
-      const lons = pts.map(p => p[0]); const lats = pts.map(p => p[1]);
+      const bounds = geometryBounds(geom);
+      if (!map || !bounds) return false;
       try {
         pushCamera(lastCamera());
         // the drawer opens over the right edge: frame the parcel in the part of the map still visible
-        map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: drawerAwarePadding(map.getContainer().clientWidth, true), maxZoom: 18, duration: 600 });
+        const padding = drawerAwarePadding(map.getContainer().clientWidth, true);
+        const cam = typeof map.cameraForBounds === 'function' ? map.cameraForBounds(bounds, { padding, maxZoom: 18 }) : null;
+        if (cam && cam.center && typeof cam.zoom === 'number') map.easeTo({ center: cam.center, zoom: framingZoom(cam.zoom), bearing: 0, duration: 600 });
+        else map.fitBounds(bounds, { padding, maxZoom: 18, duration: 600 });
+        return true;
       } catch (e) {
         console.warn('centre on parcel failed', e);
+        return false;
       }
     };
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent).detail as { ogc_fid?: string | number; geometry?: { type?: string; coordinates?: unknown }; keepCamera?: boolean } | undefined;
+      if (!detail || detail.keepCamera) { pendingFitRef.current = null; return; }
+      if (frame(detail.geometry)) { pendingFitRef.current = null; return; }
+      pendingFitRef.current = detail.ogc_fid != null ? String(detail.ogc_fid) : null;
+    };
+    const unsub = useUIStore.subscribe((st, prev) => {
+      const sp = st.selectedParcel;
+      if (!pendingFitRef.current || !sp || sp === prev.selectedParcel || String(sp.ogc_fid) !== pendingFitRef.current) return;
+      if (frame(sp.geometry as { type?: string; coordinates?: unknown } | undefined)) pendingFitRef.current = null;
+    });
     document.addEventListener('openParcelDrawer', onOpen);
-    return () => document.removeEventListener('openParcelDrawer', onOpen);
+    return () => { document.removeEventListener('openParcelDrawer', onOpen); unsub(); };
   }, []);
 
   // Apply project highlights on mount and when selection changes

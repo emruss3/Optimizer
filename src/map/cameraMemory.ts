@@ -31,3 +31,19 @@ export function drawerAwarePadding(viewportWidth: number, drawerOpen: boolean): 
 
 /** Parcels draw from this zoom up (the legacy tiles; a release may say otherwise) */
 export const PARCEL_MIN_ZOOM = 14;
+
+/** The bounds of a parcel's GeoJSON polygon or multipolygon, or null when it has no usable coordinates */
+export function geometryBounds(geom: { type?: string; coordinates?: unknown } | null | undefined): [[number, number], [number, number]] | null {
+  if (!geom || !Array.isArray(geom.coordinates)) return null;
+  const rings: number[][][] = geom.type === 'MultiPolygon' ? (geom.coordinates as number[][][][]).flat() : (geom.coordinates as number[][][]);
+  const pts = rings.flat().filter(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  if (!pts.length) return null;
+  const lons = pts.map(p => p[0]!), lats = pts.map(p => p[1]!);
+  return [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
+}
+
+/** The zoom to frame a parcel at: what fits it beside the drawer, but never below the zoom at which parcels draw
+ *  (audit db04c14: a large parcel framed at zoom 13 left the map saying "Zoom in to see parcels") */
+export function framingZoom(fitZoom: number, minZoom = PARCEL_MIN_ZOOM): number {
+  return Number.isFinite(fitZoom) ? Math.max(fitZoom, minZoom) : minZoom;
+}

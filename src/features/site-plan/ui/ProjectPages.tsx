@@ -126,13 +126,20 @@ export const ProjectContextRow: React.FC<{
   revision: { label: string; id: string; saved: boolean } | null;
   /** homes and building SF against their limits, beside the acreage on every tab (owner, 12-01) */
   facts?: OverviewFact[];
-}> = ({ address, zoning, acres, optionLabel, options, activeOptionId, onOption, revision, facts = [] }) => {
+  /** a rezoning scenario under test: its cap beside the by-right figures, labelled as a scenario */
+  rezone?: { district: string; maxHomes: number; summary: string } | null;
+}> = ({ address, zoning, acres, optionLabel, options, activeOptionId, onOption, revision, facts = [], rezone = null }) => {
   const choosable = !!onOption && options.length > 1;
   return (
     <div className="flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-200 bg-white px-6 py-3" data-testid="project-context">
       <span className="text-xl font-semibold text-gray-900">{address}</span>
       <span className="h-6 w-px bg-gray-200" aria-hidden />
       <span className="text-[15px] text-gray-700">{[zoning, acres != null ? `${acres.toFixed(2)} acres` : null].filter(Boolean).join(' · ')}</span>
+      {rezone && (
+        <span className="rounded-md border border-violet-300 bg-violet-50 px-2 py-0.5 text-[13px] font-semibold text-violet-900" title={rezone.summary} data-testid="project-rezone">
+          Rezoning scenario · {rezone.district}: up to {Math.round(rezone.maxHomes).toLocaleString('en-US')} homes
+        </span>
+      )}
       {facts.map(f => {
         const over = f.pct != null && f.pct > 100;
         return (
