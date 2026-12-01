@@ -126,7 +126,7 @@ async function open3dStreet(label) {
 }
 
 console.log('goto', BASE);
-await page.goto(BASE + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+await page.goto(BASE + '/?projectTab=planner', { waitUntil: 'domcontentloaded', timeout: 30000 });
 await page.waitForTimeout(2500);
 const trial = page.locator('[data-testid="landing-start"]').first();
 if (await trial.isVisible().catch(() => false)) {

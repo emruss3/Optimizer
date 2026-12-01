@@ -20,7 +20,7 @@ const fails = [];
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) fails.push(what); };
 
 async function openPlanner(page, query = '') {
-  await page.goto('http://localhost:5199/' + query, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.goto('http://localhost:5199/' + (query ? `${query}&projectTab=planner` : '?projectTab=planner'), { waitUntil: 'domcontentloaded', timeout: 30000 });
   await page.waitForTimeout(2500);
   const trial = page.locator('[data-testid="landing-start"]').first();
   if (await trial.isVisible().catch(() => false)) { await trial.click(); await page.waitForTimeout(2500); }

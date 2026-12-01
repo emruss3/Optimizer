@@ -19,6 +19,7 @@ try { store = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8')); } catch { store =
 console.log(`mock store: ${STORE_PATH} (${Object.keys(store).length} keys)`);
 
 const seqAt = new Map();
+const MOCK_USER = { id: '00000000-0000-0000-0000-0000000000aa', aud: 'authenticated', role: 'authenticated', email: 'owner@mock.test', is_anonymous: false, app_metadata: { provider: 'email' }, user_metadata: {}, created_at: '2026-12-01T00:00:00Z' };
 const ALIAS = { fn_generate_mf_site_plan_v2_app: 'fn_generate_mf_site_plan_v2' };
 
 const keyFor = (path, body) => {
@@ -58,8 +59,50 @@ http.createServer((req, res) => {
         res.end(JSON.stringify({ access_token: 'mock-guest', refresh_token: 'mock-guest', token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, user }));
         return;
       }
+      // MOCK_SESSION=1: a password sign-in and the user behind it, so the signed-in screens can be driven locally
+      if (process.env.MOCK_SESSION && req.method === 'POST' && req.url.startsWith('/auth/v1/token')) {
+        const now = Math.floor(Date.now() / 1000);
+        res.end(JSON.stringify({ access_token: 'mock-user', refresh_token: 'mock-user', token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, user: MOCK_USER }));
+        return;
+      }
+      if (process.env.MOCK_SESSION && req.method === 'GET' && req.url.startsWith('/auth/v1/user') && /Bearer mock-/.test(String(req.headers.authorization ?? ''))) {
+        res.end(JSON.stringify(MOCK_USER));
+        return;
+      }
       res.end(JSON.stringify({ session: null, user: null }));
       return;
+    }
+    if (process.env.MOCK_SESSION) {
+      // a saved plan comes back as stored, with an id (sitePlanStorage reads the row it inserted)
+      if (req.method === 'POST' && req.url.startsWith('/rest/v1/site_plans')) {
+        let row = {};
+        try { row = JSON.parse(body || '{}'); } catch { /* noop */ }
+        const saved = { ...(Array.isArray(row) ? row[0] : row), id: `mock-plan-${Date.now()}`, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+        const single = String(req.headers.accept ?? '').includes('vnd.pgrst.object');
+        res.writeHead(201, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(single ? saved : [saved]));
+        return;
+      }
+      // A test proforma, labelled as one: figures follow from the plan's own units and floor area, so a change
+      // to the plan moves them. Not the engine's model; it exists to drive the screens locally.
+      if (req.url.startsWith('/rest/v1/rpc/fn_plan_financials_app')) {
+        let a = {};
+        try { a = JSON.parse(body || '{}'); } catch { /* noop */ }
+        const m = a.p_plan?.metrics ?? {};
+        const units = Number(m.units ?? a.p_plan?.n_homes ?? 0), gsf = Number(m.gsf ?? units * 1000);
+        const cost = Math.round(gsf * 245 + units * 18000 + 2_500_000);
+        const noi = Math.round(units * 13200 * (a.p_opt?.use_market_stats === false ? 0.97 : 1));
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(units > 0 ? {
+          available: true, version: 'mock_v1', model: 'Test proforma (mock)', units,
+          uses: { total_uses: cost, per_unit: Math.round(cost / units), land: 2_500_000 },
+          revenue: { stabilized_noi: noi, hold_years: a.p_opt?.hold_years ?? 5 },
+          returns: { profit: Math.round(noi / 0.055 - cost), margin_on_cost: (noi / 0.055 - cost) / cost },
+          yield_and_coverage: { stabilized_yield_on_cost: noi / cost },
+          flags: ['test_fixture_not_the_engine_model'],
+        } : { available: false, reason: 'plan_required' }));
+        return;
+      }
     }
     // A multi-call search (fn_sf_v1_deep_search): the store holds the calls in order under
     // seq:<fn>:<fid>. The first call carries no search id and starts at the top; each later

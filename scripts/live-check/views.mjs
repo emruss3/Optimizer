@@ -36,7 +36,7 @@ for (const p of PARCELS) {
   const treeFetches = [];
   page.on('request', r => { if (/ez-tree/.test(r.url())) treeFetches.push(r.url()); });
   try {
-    await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.goto(base + '/?projectTab=planner', { waitUntil: 'domcontentloaded', timeout: 60000 });
     const box = page.locator('[data-testid="start-search"]').first();
     await box.waitFor({ state: 'visible', timeout: 30000 });
     await box.fill(p.apn ?? p.address);
@@ -159,7 +159,7 @@ for (const p of PARCELS) {
   const page = await context.newPage();
   const row = { parcel: p.name };
   try {
-    await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.goto(base + '/?projectTab=planner', { waitUntil: 'domcontentloaded', timeout: 60000 });
     const box = page.locator('[data-testid="start-search"]').first();
     await box.waitFor({ state: 'visible', timeout: 30000 });
     await box.fill(p.apn ?? p.address);

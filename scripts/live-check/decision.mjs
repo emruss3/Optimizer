@@ -19,7 +19,7 @@ const open = async () => {
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
   await context.addInitScript(() => { try { localStorage.setItem('pp.visited', '1'); localStorage.setItem('pp.inspector', 'open'); } catch { /* private */ } });
   const page = await context.newPage();
-  await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.goto(base + '/?projectTab=planner', { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('[data-testid="start-search"]').first().waitFor({ state: 'visible', timeout: 30000 });
   return { context, page };
 };

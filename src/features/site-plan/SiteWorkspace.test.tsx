@@ -302,6 +302,8 @@ function serverResp(contextId: string): MfPlanResponse {
 }
 
 beforeEach(() => {
+  // these tests drive the planner itself: open the project on the Site Planner tab, as its deep link does
+  window.history.replaceState({}, '', '/?projectTab=planner');
   // the workspace opens on the drawing alone; these tests read the inspector and the schedule, so they open both
   localStorage.setItem('pp.inspector', 'open');
   localStorage.setItem('pp.dock', 'open');
@@ -319,6 +321,33 @@ beforeEach(() => {
 });
 
 // ── proofs ──────────────────────────────────────────────────────────────────
+
+describe('SiteWorkspace: the project tabs (proforma workspace reorganization, 2026-12-01)', () => {
+  it('opens on Overview with the planner mounted beneath it, and keeps the same planner across tabs', async () => {
+    window.history.replaceState({}, '', '/');
+    compileMock.mockImplementation(async (_fid, use) => ctxResp(use === 'multi_family' ? 'multi_family' : 'single_family', 'ctx-mf'));
+    render(<SiteWorkspace parcel={PARCEL} />);
+    expect(screen.getByTestId('project-page-overview')).toBeTruthy();
+    const shell = screen.getByTestId('planner-tab');
+    // the planner works underneath: it compiles and generates while the Overview is shown
+    await waitFor(() => expect(genV2Mock).toHaveBeenCalledWith(669046, 'ctx-mf', expect.anything()));
+    expect(shell.getAttribute('aria-hidden')).toBe('true');
+    fireEvent.click(screen.getByTestId('project-tab-planner'));
+    expect(screen.queryByTestId('project-page')).toBeNull();
+    // the very same planner element: switching tabs does not remount it
+    expect(screen.getByTestId('planner-tab')).toBe(shell);
+    expect(shell.getAttribute('aria-hidden')).toBeNull();
+    expect(window.location.search).toContain('projectTab=planner');
+    fireEvent.click(screen.getByTestId('project-tab-compliance'));
+    expect(screen.getByTestId('project-page-compliance')).toBeTruthy();
+    expect(screen.getByTestId('compliance-context')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('project-tab-documents'));
+    expect(screen.getByTestId('documents-export-report')).toBeTruthy();
+    expect(screen.getByTestId('planner-tab')).toBe(shell);
+    // the generator ran once for the parcel: no tab mounts a second engine
+    expect(genV2Mock).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('SiteWorkspace: selected-use transition owns exactly one context', () => {
   it('a use switch clears the old slot, a STALE compile cannot reclaim it, and generation waits for the new compile', async () => {

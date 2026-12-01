@@ -13,7 +13,8 @@ const { chromium } = require('playwright');
 (async () => {
   const [out, fid, address, zoning] = process.argv.slice(2);
   if (!out || !fid) { console.error('usage: export-job.cjs <outDir> <ogc_fid> "<address>" <zoning>'); process.exit(2); }
-  const url = process.env.APP_URL || 'http://localhost:5199/';
+  // the planner deep link: the project opens on the Site Planner tab
+  const url = process.env.APP_URL || 'http://localhost:5199/?projectTab=planner';
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
   await page.goto(url, { waitUntil: 'domcontentloaded' });

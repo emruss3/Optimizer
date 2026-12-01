@@ -41,7 +41,7 @@ const wanted = (process.env.CAPTURE_VIEWPORTS || '').split(',').filter(Boolean);
       const key = `${p.ogc_fid}_${vp.name}`;
       const t0 = Date.now();
       try {
-        await page.goto('http://localhost:5199/' + (process.env.CAPTURE_QUERY || ''), { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.goto('http://localhost:5199/' + (process.env.CAPTURE_QUERY ? `${process.env.CAPTURE_QUERY}&projectTab=planner` : '?projectTab=planner'), { waitUntil: 'domcontentloaded', timeout: 30000 });
         await page.waitForTimeout(2500);
         const trial = page.locator('[data-testid="landing-start"]').first();
         if (await trial.isVisible().catch(() => false)) { await trial.click(); await page.waitForTimeout(2500); }
