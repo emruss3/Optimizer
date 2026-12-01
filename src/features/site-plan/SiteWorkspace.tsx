@@ -5236,6 +5236,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           zoning={typeof parcel.zoning === 'string' ? parcel.zoning : null}
           product={feedbackProduct}
           leversProduct={podiumOnSheet ? 'multifamily_podium' : feedbackProduct}
+          redrawing={isGenerating || isGeneratingLots || plannerLoading}
           generator={planLineage?.generatorVersion ?? null}
           revision={scene?.identity.planRevision ?? null}
           view={viewMode}

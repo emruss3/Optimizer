@@ -35,4 +35,11 @@ describe('the open pocket a podium wraps is a courtyard at grade in 3D, not a ga
     const court = elements.find(e => e.name === 'Courtyard at grade')!;
     expect(data.polygons.some(p => p.id === court.id)).toBe(true);
   });
+
+  it('draws the garage door where the engine puts the entry, even when the garage has its own ramps (owner, 12-01)', () => {
+    const garage = elements.find(e => e.id === 'mfgen-garage');
+    expect((garage?.properties?.garageEntries as unknown[] | undefined)?.length).toBeGreaterThan(0);
+    const door = data.slabs.filter(s => s.label === 'Garage entry');
+    expect(door.length).toBeGreaterThanOrEqual(4); // the opening and its concrete frame
+  });
 });

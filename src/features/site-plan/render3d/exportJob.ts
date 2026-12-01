@@ -8,7 +8,8 @@
 // format requires it; the job file says so and the worker converts once.
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeSafe } from './mergeSafe';
 import polygonClipping from 'polygon-clipping';
 import type { MassingData } from '../ui/massingData';
 import type { DrawingScene } from '../scene/types';
@@ -181,7 +182,7 @@ export async function buildRenderJob(
     const mesh_groups: RenderJob['mesh_groups'] = [];
     for (const [id, g] of [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
       const pieces = dissolveFlat(g.list);
-      const merged = mergeGeometries(pieces, false);
+      const merged = mergeSafe(pieces);
       [...g.list, ...pieces].forEach(x => x.dispose());
       if (!merged) continue;
       merged.applyMatrix4(toYUp);

@@ -6,6 +6,7 @@
 // renderer (y up) by the root group.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeSafe } from './mergeSafe';
 import type { MassingData } from '../ui/massingData';
 import { convexHull, type RenderSlab, type RGBA, type Surface } from '../ui/renderModel';
 import type { ForegroundObstacle, Subject } from './shots';
@@ -982,7 +983,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   lap(`${[...bins.values()].reduce((n, l) => n + l.length, 0)} parts made`);
   for (const [key, list] of bins) {
     const [kind, mode] = key.split('|');
-    const merged = mergeGeometries(list, false);
+    const merged = mergeSafe(list);
     list.forEach(g => g.dispose());
     if (!merged) continue;
     let material = kind === 'glass' || kind === 'glazing' ? surfaces.glass(kind === 'glazing') : kind === 'paint' ? surfaces.paint() : surfaces.get(kind as Surface);
@@ -1185,7 +1186,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         }
         return g;
       });
-      const g = parts.length === 1 ? (parts[0] as THREE.BufferGeometry) : (mergeGeometries(parts, false) as THREE.BufferGeometry);
+      const g = parts.length === 1 ? (parts[0] as THREE.BufferGeometry) : (mergeSafe(parts) as THREE.BufferGeometry);
       if (parts.length > 1) parts.forEach(q0 => q0.dispose());
       const p = g.getAttribute('position') as THREE.BufferAttribute;
       const c = new Float32Array(p.count * 3);
@@ -1323,7 +1324,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }
   const pick: THREE.Mesh[] = [];
   for (const [id, list] of byId) {
-    const g = mergeGeometries(list, false);
+    const g = mergeSafe(list);
     list.forEach(x => x.dispose());
     if (!g) continue;
     const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial());

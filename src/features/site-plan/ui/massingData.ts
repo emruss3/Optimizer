@@ -475,10 +475,11 @@ export function buildMassingData(
           ], z0, Math.max(0.12, z1 - z0 + 0.05), [92, 90, 86, 255], 'concrete', `Garage ramp · ${fr.gradePct ?? 12}%`);
         }
       }
-      // each entry: a dark portal in a concrete frame, standing where the engine puts the way in,
-      // then a car ramp into the plate so vertical circulation between levels is visible and sized
-      // (skipped when facility already supplied ramps with landings).
-      for (const e of g.facilityRamps.length ? [] : g.entries) {
+      // each entry: a dark portal in a concrete frame, standing where the engine puts the way in, always (owner,
+      // 12-01, 1011 21st Ave N: "no garage door or driveway shown"; the portal used to be skipped whenever the
+      // facility supplied its own ramps, which sit inside the plate where nobody sees them); then a car ramp into the
+      // plate, only when the facility supplied none.
+      for (const e of g.entries) {
         let best: { a: number[]; b: number[]; d: number } | null = null;
         for (let i = 1; i < g.ring.length; i++) {
           const a = g.ring[i - 1]!, b = g.ring[i]!;
@@ -501,6 +502,7 @@ export function buildMassingData(
         part(quad(-half - 0.45, -half, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
         part(quad(half, half + 0.45, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
         part(quad(-half - 0.45, half + 0.45, -0.05, 0.4), high, 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
+        if (g.facilityRamps.length) continue;
         // Ramp well: ~12% grade, one-way aisle (~13 ft). Length reaches the deck (and any
         // below-grade rise carried on the levels count) without leaving the plate.
         const rise = Math.max(g.deckM, 2.8);

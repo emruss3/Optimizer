@@ -30,6 +30,8 @@ export interface PlanFeedbackProps {
   /** The engine on screen takes settings from feedback (the by-right subdivision). */
   canApply: boolean;
   /** Redraw this plan with the changes; returns what to go back to. */
+  /** the planner is drawing (a redraw after Claude's changes shows its progress here) */
+  redrawing?: boolean;
   /** the settings set to ask the engine for, when it differs from the product (a podium plan: multifamily_podium) */
   leversProduct?: string;
   onApply: (changes: FeedbackChanges) => unknown;
@@ -40,13 +42,14 @@ export interface PlanFeedbackProps {
 type Phase =
   | { kind: 'idle' }
   | { kind: 'sending' }
-  | { kind: 'read'; reading: FeedbackReading; id: string | null; status: string; scope: Scope; before: unknown }
+  | { kind: 'read'; reading: FeedbackReading; id: string | null; status: string; scope: Scope; before: unknown; revisionAt: string | null }
   | { kind: 'error'; message: string };
 
 const statusFor = (scope: Scope): 'kept' | 'applied' => (scope === 'parcel' ? 'kept' : 'applied');
 
 export function PlanFeedback(props: PlanFeedbackProps) {
   const { ogcFid, zoning, product, generator, revision, view, selection, plan, capture, canApply, onApply, onRevert } = props;
+  const redrawing = props.redrawing === true;
   const leversProduct = props.leversProduct ?? product;
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -54,6 +57,10 @@ export function PlanFeedback(props: PlanFeedbackProps) {
   const [levers, setLevers] = useState<FeedbackLevers | null>(null);
   const [context, setContext] = useState<FeedbackContext | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
+  // whether the planner started redrawing after Claude's changes were applied (owner, 12-01: "I can't tell if anything
+  // is actually happening"): the outcome line follows the redraw from start to the new revision
+  const [sawRedraw, setSawRedraw] = useState(false);
+  useEffect(() => { if (redrawing) setSawRedraw(true); }, [redrawing]);
 
   const scopeWords: Record<Scope, string> = {
     parcel: 'this parcel only',
@@ -110,7 +117,8 @@ export function PlanFeedback(props: PlanFeedbackProps) {
         status = statusFor(reading.scope);
         if (id) await setFeedbackStatus(id, statusFor(reading.scope), revision);
       }
-      setPhase({ kind: 'read', reading, id, status, scope: reading.scope, before });
+      setPhase({ kind: 'read', reading, id, status, scope: reading.scope, before, revisionAt: revision });
+      setSawRedraw(false);
       setNote('');
     } catch (err) {
       setPhase({ kind: 'error', message: err instanceof Error ? err.message : 'The note could not be sent.' });
@@ -201,6 +209,9 @@ export function PlanFeedback(props: PlanFeedbackProps) {
               {phase.kind === 'error' && <p className="mt-2 text-red-700" data-testid="plan-feedback-error">{phase.message}</p>}
               {reading && phase.kind === 'read' && (
                 <div className="mt-3 rounded-lg bg-slate-50 border border-slate-200 p-2.5" data-testid="plan-feedback-reading" data-status={phase.status}>
+                  <OutcomeLine changed={changed} dismissed={phase.status === 'dismissed'} redrawing={redrawing} sawRedraw={sawRedraw}
+                    newRevision={!!revision && revision !== phase.revisionAt} count={lines.length}
+                    why={reading.engineCanChange ? null : (reading.whyNot ?? null)} />
                   <p className="font-medium">{reading.reading}</p>
                   <p className="mt-1.5">{reading.reply}</p>
                   {lines.length > 0 && (
@@ -249,4 +260,19 @@ export function PlanFeedback(props: PlanFeedbackProps) {
   );
 }
 
+/** What happened to the plan, first and in plain words */
+export function OutcomeLine(p: { changed: boolean; dismissed: boolean; redrawing: boolean; sawRedraw: boolean; newRevision: boolean; count: number; why: string | null }) {
+  const box = (tone: 'blue' | 'green' | 'amber' | 'gray', text: string, state: string) => (
+    <p className={`mb-2 rounded-md px-2 py-1.5 text-[12.5px] font-semibold ${tone === 'blue' ? 'bg-blue-50 text-blue-800' : tone === 'green' ? 'bg-emerald-50 text-emerald-800' : tone === 'amber' ? 'bg-amber-50 text-amber-900' : 'bg-gray-100 text-gray-700'}`}
+      role="status" data-testid="plan-feedback-outcome" data-state={state}>{text}</p>
+  );
+  if (p.dismissed) return box('gray', 'Change undone: the plan is back to how it was.', 'undone');
+  if (!p.changed) return box('amber', `No change to the plan.${p.why ? ` ${p.why}` : ' None of the settings this plan takes can do what the note asks, so the note is recorded instead.'}`, 'unchanged');
+  if (p.redrawing) return box('blue', `Redrawing the plan with ${p.count} setting change${p.count === 1 ? '' : 's'}…`, 'redrawing');
+  if (p.newRevision) return box('green', 'Plan redrawn with these settings. The drawing, 3D view and figures now show the new revision.', 'redrawn');
+  if (p.sawRedraw) return box('amber', 'The redraw did not produce a new plan; the plan on screen is unchanged.', 'failed');
+  return box('blue', 'Starting the redraw…', 'starting');
+}
+
 export default PlanFeedback;
+
