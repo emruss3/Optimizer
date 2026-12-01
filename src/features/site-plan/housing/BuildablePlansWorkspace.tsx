@@ -7,6 +7,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Element } from '../../../engine/types';
 import type { HomeDesign } from './originalDesigns';
 import { HOME_DESIGNS } from './originalDesigns';
+import { designBounds, program } from './drawings';
+import NeighborhoodMixEditor, { type MixedHomeCommit } from './NeighborhoodMixEditor';
 import { WEST_HEIMAN_DESIGNS } from './westHeimanDesigns';
 import {
   LANES_PARCEL_TABLE_INCOMPLETE,
@@ -25,6 +27,8 @@ import {
 } from './buildablePlansRoute';
 import { matchPlacementSummary, proposeBatchFromMatches, schemePlanStatus } from './schemePlanStatus';
 import { authoredMaturityLabel, SOURCE_LABEL, authoredSource } from './catalogFit';
+import { catalogEvidenceFor } from './catalogEvidence';
+import { housingDesignById } from './catalogue';
 import { LANES_GOVERNING, LANES_PHASE1_UNITS, isLanesParcel } from './theLanesRoute';
 import { LANES_CATALOGUE_BY_TYPE, LANES_G2_MISSING, lanesDesignForType } from './lanesParcels';
 import { PLACEMENT_LABEL, placementStateFromHouse } from './planStates';
@@ -33,11 +37,18 @@ import './homeStudio.css';
 interface Props {
   elements?: Element[];
   parcelId?: string | null;
-  onOpenLotDesigner?: (opts: { lotKey?: string | null; designId?: string | null }) => void;
-  onApplyProposal?: (designId: string, houseId: string) => void;
+  onOpenLotDesigner?: (opts: { lotKey?: string | null; designId?: string | null; houseIds?: string[] }) => void;
   open?: boolean;
   onClose?: () => void;
+  siteBoundary?: Element['geometry'] | null;
+  maxHeightFt?: number | null | undefined;
+  governingRulesLoaded?: boolean;
+  onCommitMixedHomes?: MixedHomeCommit;
 }
+
+const ACCESS_LABEL: Record<HomeDesign['parking'], string> = {
+  front: 'Front-load garage', rear: 'Rear-load garage', side: 'Side-load garage', pad: 'Surface pad',
+};
 
 const MODE_LABEL: Record<BuildablePlansMode, string> = {
   library: 'Library',
@@ -49,19 +60,32 @@ export default function BuildablePlansWorkspace({
   elements = [],
   parcelId = null,
   onOpenLotDesigner,
-  onApplyProposal,
   open: openProp,
   onClose,
+  siteBoundary,
+  maxHeightFt,
+  governingRulesLoaded,
+  onCommitMixedHomes,
 }: Props) {
   const [state, setState] = useState<BuildablePlansState>(() => parseBuildablePlansState());
+  const [lotQuery, setLotQuery] = useState('');
+  const [planQuery, setPlanQuery] = useState('');
+  const [planAccess, setPlanAccess] = useState('all');
+  const [planBeds, setPlanBeds] = useState('all');
+  const [planScope, setPlanScope] = useState('project');
+  const [placementFilter, setPlacementFilter] = useState('all');
+  const [pickedHouses, setPickedHouses] = useState<string[]>([]);
+
 
   useEffect(() => {
     const onEvt = (e: Event) => {
       const detail = (e as CustomEvent<BuildablePlansState>).detail;
       if (detail) setState(detail);
     };
+    const onHistory = () => setState(parseBuildablePlansState());
     document.addEventListener(BUILDABLE_PLANS_EVENT, onEvt);
-    return () => document.removeEventListener(BUILDABLE_PLANS_EVENT, onEvt);
+    window.addEventListener('popstate', onHistory);
+    return () => { document.removeEventListener(BUILDABLE_PLANS_EVENT, onEvt); window.removeEventListener('popstate', onHistory); };
   }, []);
 
   const open = openProp ?? state.open;
@@ -73,6 +97,13 @@ export default function BuildablePlansWorkspace({
   }, [parcelId, state.parcelId, state.projectId]);
 
   const counts = useMemo(() => (elements.length ? schemePlanStatus(elements) : null), [elements]);
+  const visibleLots = useMemo(() => {
+    const query = lotQuery.trim().toLowerCase();
+    return (counts?.rows ?? []).filter(row =>
+      (placementFilter === 'all' || row.placement === placementFilter) &&
+      (!query || [row.lotLabel, row.lotKey, row.selectedDesignName, row.matchPlan].some(v => v?.toLowerCase().includes(query))));
+  }, [counts, lotQuery, placementFilter]);
+  const selectedLots = (counts?.rows ?? []).filter(r => pickedHouses.includes(r.houseId));
   const proposals = useMemo(() => {
     if (!elements.length) return [];
     const recordedTypeDesigns: Record<string, string> = {};
@@ -83,15 +114,25 @@ export default function BuildablePlansWorkspace({
   }, [elements]);
 
   const libraryDesigns: HomeDesign[] = useMemo(() => {
-    if (project) {
+    if (project && planScope === 'project') {
       const ids = new Set(project.designIds);
       const linked = HOME_DESIGNS.filter((d) => ids.has(d.id));
       return linked.length ? linked : [...WEST_HEIMAN_DESIGNS];
     }
     return [...HOME_DESIGNS];
-  }, [project]);
+  }, [project, planScope]);
+  const libraryRows = useMemo(() => {
+    const query = planQuery.trim().toLowerCase();
+    return libraryDesigns.map(design => ({ design, info: program(design), bounds: designBounds(design) }))
+      .filter(({ design, info }) =>
+        (planAccess === 'all' || design.parking === planAccess) &&
+        (planBeds === 'all' || (planBeds === '4+' ? info.beds >= 4 : String(info.beds) === planBeds)) &&
+        (!query || [design.name, design.setting, design.id].some(value => value.toLowerCase().includes(query))));
+  }, [libraryDesigns, planAccess, planBeds, planQuery]);
 
   const lanesContext = isLanesParcel({ ogc_fid: parcelId ?? state.parcelId });
+
+  useEffect(() => { setPickedHouses([]); setLotQuery(''); setPlacementFilter('all'); }, [parcelId]);
 
   if (!open) return null;
 
@@ -176,8 +217,26 @@ export default function BuildablePlansWorkspace({
               {project?.provenance && (
                 <p className="home-exterior-note">Provenance: {project.provenance}</p>
               )}
+              <div className="home-mode-tabs" aria-label="Plan library filters">
+                <label>Search designs <input type="search" value={planQuery} onChange={e => setPlanQuery(e.target.value)} /></label>
+                <label>Garage and parking <select value={planAccess} onChange={e => setPlanAccess(e.target.value)}>
+                  <option value="all">Any access</option>
+                  {Object.entries(ACCESS_LABEL).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select></label>
+                <label>Bedrooms <select value={planBeds} onChange={e => setPlanBeds(e.target.value)}>
+                  <option value="all">Any bedroom count</option>
+                  <option value="2">2 bedrooms</option>
+                  <option value="3">3 bedrooms</option>
+                  <option value="4+">4 or more bedrooms</option>
+                </select></label>
+                {project && <label>Collection <select value={planScope} onChange={e => setPlanScope(e.target.value)}>
+                  <option value="project">Project plans</option><option value="all">All authored plans</option>
+                </select></label>}
+              </div>
+              <p role="status">{libraryRows.length} of {libraryDesigns.length} designs shown. Fit is checked in the lot designer.</p>
+              {!libraryRows.length && <p>No designs match these filters.</p>}
               <ul data-testid="plans-library-list" style={{ listStyle: 'none', padding: 0, margin: '12px 0' }}>
-                {libraryDesigns.map((d) => (
+                {libraryRows.map(({ design: d, info, bounds: [, , width, depth] }) => (
                   <li
                     key={d.id}
                     data-testid={`plans-lib-${d.id}`}
@@ -186,6 +245,9 @@ export default function BuildablePlansWorkspace({
                     <strong>{d.name}</strong>
                     <span style={{ display: 'block', fontSize: 12, color: '#4a5c50' }}>
                       {d.setting} · {SOURCE_LABEL[authoredSource(d.id)]} · {authoredMaturityLabel(d.id)}
+                    </span>
+                    <span style={{ display: 'block', fontSize: 12, color: '#4a5c50' }}>
+                      {info.beds} beds · {d.levels.length} {d.levels.length === 1 ? 'story' : 'stories'} · {ACCESS_LABEL[d.parking]} · {Math.round(width)} × {Math.round(depth)} ft model envelope
                     </span>
                     <button
                       type="button"
@@ -212,7 +274,7 @@ export default function BuildablePlansWorkspace({
                         <li key={u.unitIndex}>
                           Lot {u.unitIndex} · {u.address} · type {u.recordedType}
                           {standIn
-                            ? ` · stand-in ${HOME_DESIGNS.find((d) => d.id === designId)?.name ?? designId} (no catalogue sheet for type ${u.recordedType})`
+                            ? ` · stand-in ${HOME_DESIGNS.find((d) => d.id === designId)?.name ?? designId} (no verified architectural model for type ${u.recordedType})`
                             : ` → ${HOME_DESIGNS.find((d) => d.id === designId)?.name ?? designId}`}
                           {' · '}fid {u.ogcFid}
                         </li>
@@ -237,8 +299,8 @@ export default function BuildablePlansWorkspace({
                     <p data-testid="plans-match-placement">{matchPlacementSummary(counts)}</p>
                   )}
                   <p>
-                    Select a lot on the site sheet and open the lot designer to Choose / replace a home.
-                    Recorded Lanes placements are illustrative until SP {LANES_GOVERNING.sp} loads.
+                    Select a lot or a group to review compatible designs. No placements change until you apply a checked design in the lot designer.
+                    {lanesContext && <> Recorded Lanes placements remain illustrative until SP {LANES_GOVERNING.sp} loads.</>}
                   </p>
                   <button
                     type="button"
@@ -249,24 +311,42 @@ export default function BuildablePlansWorkspace({
                     Open lot designer…
                   </button>
                   {counts && counts.rows.length > 0 && (
-                    <ul data-testid="plans-lot-list" style={{ fontSize: 12, marginTop: 12 }}>
-                      {counts.rows.slice(0, 24).map((r) => (
-                        <li key={r.lotKey}>
-                          <button
-                            type="button"
-                            className="home-link"
-                            onClick={() => onOpenLotDesigner?.({ lotKey: r.lotKey, designId: r.selectedDesignId })}
-                          >
-                            {r.lotLabel}
-                          </button>
-                          {' · '}
-                          {PLACEMENT_LABEL[r.placement]}
-                          {r.selectedDesignName ? ` · ${r.selectedDesignName}` : ''}
-                          {r.catalogueMatch && !r.selectedDesignId ? ` · match ${r.matchPlan}` : ''}
-                        </li>
-                      ))}
-                      {counts.rows.length > 24 && <li>…and {counts.rows.length - 24} more</li>}
-                    </ul>
+                    <>
+                      <div className="home-options" role="group" aria-label="Neighborhood lot filters">
+                        <label>Find lots or designs <input type="search" value={lotQuery} onChange={e => setLotQuery(e.target.value)} /></label>
+                        <label>Placement <select value={placementFilter} onChange={e => setPlacementFilter(e.target.value)}>
+                          <option value="all">All placements</option>
+                          {Object.entries(PLACEMENT_LABEL).filter(([id]) => id !== 'preview').map(([id, label]) =>
+                            <option key={id} value={id}>{label}</option>)}
+                        </select></label>
+                        <button type="button" disabled={!visibleLots.length} onClick={() => setPickedHouses(old =>
+                          [...new Set([...old, ...visibleLots.map(r => r.houseId)])])}>Select all {visibleLots.length} shown</button>
+                        <button type="button" disabled={!selectedLots.length} onClick={() => setPickedHouses([])}>Clear selection</button>
+                        <button type="button" className="home-primary" disabled={!selectedLots.length || !onOpenLotDesigner}
+                          onClick={() => onOpenLotDesigner?.({ lotKey: selectedLots[0]?.lotKey ?? null, houseIds: selectedLots.map(r => r.houseId) })}>
+                          Check compatible designs for {selectedLots.length} selected
+                        </button>
+                      </div>
+                      <p role="status">{visibleLots.length} of {counts.rows.length} lots shown · {selectedLots.length} selected</p>
+                      {onCommitMixedHomes && <NeighborhoodMixEditor key={parcelId ?? 'none'} rows={counts.rows} elements={elements}
+                        selectedHouseIds={pickedHouses} siteBoundary={siteBoundary} maxHeightFt={maxHeightFt}
+                        governingRulesLoaded={governingRulesLoaded} onCommit={onCommitMixedHomes} />}
+                      <table data-testid="plans-lot-list" style={{ width: '100%', fontSize: 14, textAlign: 'left' }}>
+                        <thead><tr><th scope="col">Select</th><th scope="col">Lot</th><th scope="col">Placement</th><th scope="col">Design or match</th></tr></thead>
+                        <tbody>
+                          {visibleLots.map(r => (
+                            <tr key={r.houseId}>
+                              <td><input type="checkbox" aria-label={`Select ${r.lotLabel}`} checked={pickedHouses.includes(r.houseId)}
+                                onChange={e => setPickedHouses(old => e.target.checked ? [...old, r.houseId] : old.filter(id => id !== r.houseId))} /></td>
+                              <th scope="row"><button type="button" className="home-link"
+                                onClick={() => onOpenLotDesigner?.({ lotKey: r.houseId, designId: r.selectedDesignId })}>{r.lotLabel}</button></th>
+                              <td>{PLACEMENT_LABEL[r.placement]}</td>
+                              <td>{r.selectedDesignName ?? (r.matchPlan ? `Reference match ${r.matchPlan}` : '—')}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </>
                   )}
                 </>
               )}
@@ -276,8 +356,7 @@ export default function BuildablePlansWorkspace({
           {mode === 'review' && (
             <div data-testid="plans-review">
               <p>
-                Review / compare: catalogue matches become a batch proposal. Nothing is applied until you
-                confirm a row. Matches ≠ placements.
+                Review catalogue matches and compare existing assignments. A match is a reference until its design and lot fit have both been checked.
               </p>
               {counts && <p data-testid="plans-review-counts">{matchPlacementSummary(counts)}</p>}
               {!proposals.length ? (
@@ -298,34 +377,24 @@ export default function BuildablePlansWorkspace({
                     </tr>
                   </thead>
                   <tbody>
-                    {proposals.map((p) => (
-                      <tr key={p.lotKey} data-lot={p.lotKey}>
-                        <td>{p.lotLabel}</td>
-                        <td>{p.proposedLabel}</td>
-                        <td>{p.source}</td>
-                        <td>{p.note}</td>
-                        <td>
-                          {onApplyProposal ? (
-                            <button
-                              type="button"
-                              className="home-link"
-                              data-testid={`plans-propose-apply-${p.houseId}`}
-                              onClick={() => onApplyProposal(p.proposedDesignId, p.houseId)}
-                            >
-                              Apply…
+                    {proposals.map(p => {
+                      const authored = HOME_DESIGNS.some(d => d.id === p.proposedDesignId);
+                      const stock = authored ? null : housingDesignById(p.proposedDesignId);
+                      return (
+                        <tr key={p.houseId} data-lot={p.lotKey}>
+                          <td>{p.lotLabel}</td>
+                          <td>{p.proposedLabel}</td>
+                          <td>{p.source}</td>
+                          <td>{authored ? catalogEvidenceFor(p.proposedDesignId).label : stock ? 'Publisher listing reference' : 'No linked plan model'}</td>
+                          <td>{onOpenLotDesigner && (
+                            <button type="button" className="home-link"
+                              onClick={() => onOpenLotDesigner({ lotKey: p.houseId, designId: authored ? p.proposedDesignId : stock?.id ?? null })}>
+                              {authored || stock ? 'Review design on lot…' : 'Find a different design…'}
                             </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="home-link"
-                              onClick={() => onOpenLotDesigner?.({ lotKey: p.lotKey, designId: p.proposedDesignId })}
-                            >
-                              Review…
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                          )}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}

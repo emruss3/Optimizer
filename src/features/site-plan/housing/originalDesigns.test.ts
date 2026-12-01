@@ -3,7 +3,7 @@ import polygonClipping from 'polygon-clipping';
 import { polygonArea } from '../scene/frame';
 import { readFileSync } from 'node:fs';
 import { HOME_DESIGNS } from './originalDesigns';
-import { wallsFor, doorAnchors, floorArea, program, roofHeight } from './drawings';
+import { wallsFor, doorAnchors, floorArea, program, roofHeight, roomProgram } from './drawings';
 import { drawHome } from './architecture';
 import { Kit } from '../ui/architecture/kit';
 import { placeHome, residentialHomes } from './placement';
@@ -44,6 +44,24 @@ it('keeps West Heiman exterior wall volumes disjoint at facade corners', () => {
   }
 });
 
+it('keeps circulation out of bedroom and bathroom counts', () => {
+  expect(roomProgram({ name: 'Bedroom hall' })).not.toBe('bedroom');
+  expect(roomProgram({ name: 'Bedroom passage' })).not.toBe('bedroom');
+  expect(roomProgram({ name: 'Bathroom access' })).not.toBe('full-bath');
+  expect(roomProgram({ name: 'Primary bedroom' })).toBe('bedroom');
+  expect(roomProgram({ name: 'Guest room' })).toBe('bedroom');
+  expect(roomProgram({ name: 'Powder Room' })).toBe('half-bath');
+  expect(roomProgram({ name: 'Main suite', program: 'bedroom' })).toBe('bedroom');
+});
+
+it('uses the documented West Heiman program instead of proxy drawing labels', () => {
+  const westHeiman = HOME_DESIGNS.filter(h => h.id.startsWith('tn-west-heiman-'));
+  expect(Object.fromEntries(westHeiman.map(h => [h.name.replace('West Heiman ', ''), program(h).beds])))
+    .toEqual({ A: 3, B2: 3, C: 3, D: 3, E2: 3, F2: 3, G: 4, H: 4 });
+  expect(program(westHeiman.find(h => h.name === 'West Heiman G')!).baths).toBe(3.5);
+  expect(program(westHeiman.find(h => h.name === 'West Heiman H')!).baths).toBe(4);
+});
+
 for (const h of HOME_DESIGNS)
   it(h.name + ' has connected room drawings, fixed dimensions and matching exterior openings', () => {
     expect(doorAnchors(h)).toHaveLength(h.doors.length);
@@ -60,6 +78,7 @@ for (const h of HOME_DESIGNS)
         ).toBe(true);
       }
       const remaining = new Set(l.rooms.map((r) => r.name));
+      expect(remaining.size, `${h.name} / ${l.name}: room labels used for links must be unique`).toBe(l.rooms.length);
       const visit = (name: string) => {
         if (!remaining.delete(name)) return;
         for (const w of walls)

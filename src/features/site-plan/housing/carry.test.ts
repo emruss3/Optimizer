@@ -4,7 +4,9 @@ import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import { buildableStockPlans } from './catalogue';
 import { applyStockDesignToHouse } from './apply';
 import { houseEligibility } from './eligibility';
-import { assignmentFor, carryAssignments } from './carry';
+import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, stampHomeAssignment } from './carry';
+import { HOME_DESIGNS } from './originalDesigns';
+import { designsFittingHouse } from './homeDesignsGate';
 
 const plan = (k: 'deep' | 'default') => sfV1ToElements((fixture as Record<string, unknown>)[k] as SfV1Response).elements;
 const SB = { front: 20, side: 5, rear: 20 };
@@ -85,5 +87,51 @@ describe('hard locks (audit 9379472 item 3)', () => {
     const kept = carryAssignments([{ ...assignmentFor('sfv1-pad-2', els, d)!, lock: true }], plan('deep'), SB);
     expect(kept.kept).toHaveLength(1);
     expect(kept.next[0]?.lock).toBe(true);
+  });
+});
+
+describe('transactional neighborhood assignments', () => {
+  it('does not carry two locked homes onto one destination or overwrite one with the other', () => {
+    const fresh = plan('deep');
+    const houseId = 'sfv1-pad-1';
+    const eligible = houseEligibility(fresh.find(e => e.id === houseId)!, buildableStockPlans(), fresh, SB).eligible;
+    const a = assignmentFor(houseId, fresh, eligible[0]!.design.id)!;
+    const b = { ...a, designId: eligible[1]!.design.id, lotLabel: 'Old lot 2', lotCentre: [a.lotCentre[0] + 0.5, a.lotCentre[1]] as typeof a.lotCentre };
+    const res = carryAssignments([{ ...a, lock: true }, { ...b, lock: true }], fresh, SB);
+    expect(res.kept).toEqual([]);
+    expect(res.lost).toHaveLength(2);
+    expect(res.lost.every(x => x.locked && x.reason.includes('unique match'))).toBe(true);
+    expect(res.elements).toBe(fresh);
+  });
+
+  it('persists an actual lock on the saved house and rehydrates it from a legacy save without a ledger', () => {
+    const fresh = plan('deep');
+    const houseId = 'sfv1-pad-1';
+    const designId = houseEligibility(fresh.find(e => e.id === houseId)!, buildableStockPlans(), fresh, SB).eligible[0]!.design.id;
+    const applied = applyStockDesignToHouse({ designId, houseId, elements: fresh, setbacks: SB });
+    if (!applied.ok) throw new Error(applied.reason);
+    const saved = JSON.parse(JSON.stringify(stampHomeAssignment(applied.elements, houseId, fresh, true)));
+    expect(assignmentsFromElements(saved).find(a => a.designId === designId)?.lock).toBe(true);
+  });
+
+  it('rejects the complete authored batch when a later lot refuses, leaving the accepted drawing untouched', () => {
+    const fresh = plan('deep');
+    const houseId = 'sfv1-pad-1';
+    const design = designsFittingHouse(HOME_DESIGNS, fresh.find(e => e.id === houseId)!, fresh)[0]!;
+    const before = JSON.stringify(fresh);
+    const result = commitConceptBatch([{ designId: design.id, houseId }, { designId: design.id, houseId: 'missing' }], fresh);
+    expect(result).toEqual({ ok: false, reason: 'that house is no longer on the plan — the scheme was redrawn' });
+    expect(JSON.stringify(fresh)).toBe(before);
+  });
+
+  it('stages two authored homes together without rewriting the other lots', () => {
+    const fresh = plan('deep');
+    const ids = ['sfv1-pad-1', 'sfv1-pad-2'];
+    const [a, b] = ids.map(id => designsFittingHouse(HOME_DESIGNS, fresh.find(e => e.id === id)!, fresh));
+    const same = a!.find(d => b!.some(x => x.id === d.id))!;
+    const res = commitConceptBatch(ids.map(houseId => ({ designId: same.id, houseId })), fresh);
+    if (!res.ok) throw new Error(res.reason);
+    expect(ids.map(id => res.elements.find(e => e.id === id)?.properties.housingDesignId)).toEqual([same.id, same.id]);
+    expect(res.elements.find(e => e.id === 'sfv1-pad-3')).toBe(fresh.find(e => e.id === 'sfv1-pad-3'));
   });
 });

@@ -52,6 +52,8 @@ export interface RenderJob {
   appearance: { preset: string; style: string; kit: string; assets_sha256: string; build: string; sha256: string };
   /** The scheme's own figures, as the drawing scene carries them. */
   quantities: { buildings: number; stories: number[]; units: number | null; stalls: number | null; gross_sf: number | null };
+  /** Per-house model provenance. Schematic fallback is never exported as an authored model. */
+  home_models?: Array<{ building_id: string; design_id: string; revision: string; elevation: string; mirror: string; status: 'plan-model' | 'schematic'; fingerprint?: string; reason?: string }>;
   glb: { file: string; sha256: string; bytes: number; units: string; axes: string };
   mesh_groups: Array<{ id: string; owner: string; slot: string; triangles: number }>;
   /** The whole model's extent along east, north and up: three unequal lengths, so a swapped or mirrored axis shows. */
@@ -307,6 +309,15 @@ export async function buildRenderJob(
       stalls: scene.schedule.stalls ?? scene.schedule.featureStalls,
       gross_sf: opts.grossSf && opts.grossSf > 0 ? opts.grossSf : null,
     };
+    const homeModels = scene.buildings.flatMap<NonNullable<RenderJob['home_models']>[number]>(building => {
+      const housing = building.housing;
+      if (!housing) return [];
+      const key = { building_id: building.id, design_id: housing.designId, revision: housing.assetVersion, elevation: housing.elevation, mirror: housing.mirror };
+      const issue = data.homeModelIssues?.find(problem => problem.id === building.id);
+      if (data.authoredHomes?.includes(building.id) && housing.model?.status === 'plan-model')
+        return [{ ...key, status: 'plan-model' as const, fingerprint: housing.model.fingerprint }];
+      return [{ ...key, status: 'schematic' as const, reason: issue?.reason ?? 'The selected house model was not drawn.' }];
+    });
     const job: RenderJob = {
       schema_version: RENDER_JOB_SCHEMA,
       units: 'ft',
@@ -320,6 +331,7 @@ export async function buildRenderJob(
       }),
       appearance: { ...appearance, sha256: await digest(appearance) },
       quantities,
+      ...(homeModels.length > 0 ? { home_models: homeModels } : {}),
       glb: { file: opts.glbFile ?? 'scene.glb', sha256, bytes: glb.byteLength, units: 'metres (the glTF format requires them)', axes: 'x east, y up, z south' },
       mesh_groups,
       bounds_ft,

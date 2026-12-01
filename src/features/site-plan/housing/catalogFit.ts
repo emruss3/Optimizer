@@ -1,11 +1,11 @@
 // One fit result per authored design for the target lot (handoff 11-27, Buildable plans). The same
-// result drives the list's order and badge, the reason, Preview and Apply: a design that does not
-// fit is still listed, with why, never dropped from the list.
+// result drives diagnostic browsing, actual selection, Preview and Apply. Browsing a
+// library record is separate from choosing a verified candidate for a specific lot.
 //
 // P1 (Nov 30 2026): maturity ≠ fit ≠ placement. Geometric "no-fit" under unloaded SP is a named
 // failure category, never a verified SP rejection. Provisional clears when rules are missing.
 import type { Element } from '../../../engine/types';
-import type { HomeDesign } from './originalDesigns';
+import { findHome, type HomeDesign } from './originalDesigns';
 import { placeHome, type FitResult } from './placement';
 import { designMatchesHouseTypology } from './homeDesignsGate';
 import { withoutHomeParts } from './carry';
@@ -19,7 +19,8 @@ import {
   type FitState,
   MATURITY_LABEL,
 } from './planStates';
-import { LANES_GOVERNING } from './theLanesRoute';
+import { isAuthoredDesignExactReady } from './catalogEvidence';
+import { authoredHomeModelFingerprint } from '../scene/homeRenderIdentity';
 
 export type CatalogFitStatus = 'fits' | 'no-fit' | 'other-typology' | 'no-lot' | 'insufficient-data';
 
@@ -46,9 +47,20 @@ const ORDER: Record<CatalogFitStatus, number> = {
 };
 
 export interface CatalogFitOptions {
-  /** When false, a geometric clear is provisional — not a verified project check. Default true off Lanes. */
+  /** Positive project rule-provenance signal. Absence never means loaded. */
   governingRulesLoaded?: boolean;
+  /** Optional code governing a known project, e.g. the controlling SP. */
+  governingRuleLabel?: string;
 }
+
+export const isVerifiedCatalogCandidate = (row: CatalogFitRow): boolean => {
+  if (row.fitState !== 'checked' || !row.result?.placement || !isAuthoredDesignExactReady(row.design.id)) return false;
+  const released = findHome(row.design.id);
+  return Boolean(released && authoredHomeModelFingerprint(released) === authoredHomeModelFingerprint(row.design));
+};
+
+export const isStudyCatalogCandidate = (row: CatalogFitRow): boolean =>
+  row.status === 'fits' && Boolean(row.result?.placement);
 
 /** Every design, fitted to the lot, fits first; within a status the catalogue's own order is kept. */
 export function catalogFitRows(
@@ -59,7 +71,7 @@ export function catalogFitRows(
   maxHeightFt?: number | null,
   opts?: CatalogFitOptions,
 ): CatalogFitRow[] {
-  const governingRulesLoaded = opts?.governingRulesLoaded ?? true;
+  const governingRulesLoaded = opts?.governingRulesLoaded === true;
   // a house carrying a committed concept is fitted without that concept's porch, walk and pad
   const base = house ? withoutHomeParts(elements, house.id) : elements;
   const rows = designs.map((design, i): CatalogFitRow & { i: number } => {
@@ -98,16 +110,19 @@ export function catalogFitRows(
     }
     const result = placeHome(design, house, base, siteBoundary, maxHeightFt);
     if (result.placement) {
+      const e = result.placement.evidence;
+      const lotEvidenceComplete = Boolean(e?.setbacksRecorded && e.frontageRecorded && e.heightRecorded && e.siteBoundaryChecked);
       const fitState = fitStateForResult({
         ran: true,
         placed: true,
-        governingRulesLoaded,
+        governingRulesLoaded: governingRulesLoaded && lotEvidenceComplete,
       });
       return {
         design,
         status: 'fits',
         result,
-        badge: fitBadge(fitState),
+        badge: fitState === 'provisional' ? `Geometry study · ${!governingRulesLoaded && opts?.governingRuleLabel ? opts.governingRuleLabel + ' not loaded' : 'verification incomplete'}`
+          : isAuthoredDesignExactReady(design.id) ? fitBadge(fitState) : 'Fit checked · exact plan not available',
         fitState,
         failure: null,
         maturity,
@@ -115,19 +130,20 @@ export function catalogFitRows(
       };
     }
     const failure = classifyFitFailure(result.reason);
+    const insufficientData = /could not be checked|no placed footprint|no mapped vehicle approach|boundary is needed|could not be attributed|not a single valid footprint/i.test(result.reason ?? '');
     const fitState = fitStateForResult({
       ran: true,
       placed: false,
       reason: result.reason,
       governingRulesLoaded,
+      insufficientData,
     });
     // Never imply SP / ordinance rejection when those rules are not loaded.
-    const badge = !governingRulesLoaded
-      ? `geometry: ${shortReason(result.reason)} · SP ${LANES_GOVERNING.sp} not loaded`
-      : fitBadge(fitState, failure);
+    const badge = insufficientData ? 'Insufficient geometry to check fit'
+      : !governingRulesLoaded ? `Geometry: ${shortReason(result.reason)}` : fitBadge(fitState, failure);
     return {
       design,
-      status: 'no-fit',
+      status: insufficientData ? 'insufficient-data' : 'no-fit',
       result,
       badge: badge.length > 52 ? `${badge.slice(0, 50)}…` : badge,
       fitState,
@@ -153,12 +169,12 @@ export function compatibleLots(
   elements: Element[],
   siteBoundary?: Element['geometry'] | null,
   maxHeightFt?: number | null,
+  opts?: CatalogFitOptions & { verifiedOnly?: boolean },
 ): Element[] {
-  return houses.filter(
-    (h) =>
-      designMatchesHouseTypology(design, h) &&
-      !!placeHome(design, h, withoutHomeParts(elements, h.id), siteBoundary, maxHeightFt).placement,
-  );
+  return houses.filter(h => {
+    const [row] = catalogFitRows([design], h, elements, siteBoundary, maxHeightFt, opts);
+    return row != null && (opts?.verifiedOnly ? isVerifiedCatalogCandidate(row) : isStudyCatalogCandidate(row));
+  });
 }
 
 /**

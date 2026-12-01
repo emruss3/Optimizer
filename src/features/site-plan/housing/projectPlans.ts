@@ -1,9 +1,9 @@
 // Designs linked to a project, by the parcels that make it up (handoff 11-27, "My plans").
 // Canonical source for The Lanes parcel IDs: housing/lanesParcels.ts ← qa/sites/the-lanes/site.json.
 // A street-name match is never taken for a link.
-import { WEST_HEIMAN_IDS } from './westHeimanDesigns';
 import {
   LANES_G2_MISSING,
+  LANES_PROJECT_DESIGN_IDS,
   LANES_PROJECT_PARCEL_MIN,
   MY_PLANS_UNAVAILABLE_INCOMPLETE,
   isLanesParcel,
@@ -40,13 +40,14 @@ const LANES_LINK: ProjectPlanLink = {
   // Master 661807, common 550729, Phase 1 units 037–056 (not 2611 W Heiman / neighbours).
   // Incomplete tables keep parcels empty so we never silently link a partial set.
   parcels: LANES_PARCEL_TABLE_INCOMPLETE ? [] : LANES_PARCELS_RAW,
-  designIds: LANES_PARCEL_TABLE_INCOMPLETE ? [] : WEST_HEIMAN_IDS,
+  designIds: LANES_PARCEL_TABLE_INCOMPLETE ? [] : LANES_PROJECT_DESIGN_IDS,
   missing: LANES_PARCEL_TABLE_INCOMPLETE
     ? MY_PLANS_UNAVAILABLE_INCOMPLETE
     : LANES_G2_MISSING.map((g) => g.item).join('; '),
   provenance:
     'qa/sites/the-lanes/site.json (single source for master/common/Phase 1 fids) + phase1-envelopes.json; ' +
-    'West Heiman B2/E2/F2 schematic studies from architect unit sheets Revision 14',
+    'West Heiman B2/E2/F2 schematic studies from architect unit sheets Revision 14; ' +
+    'A/C/D/G/H presentation-derived studies with schematic room positions',
 };
 
 export const PROJECT_PLAN_LINKS: readonly ProjectPlanLink[] = [LANES_LINK];

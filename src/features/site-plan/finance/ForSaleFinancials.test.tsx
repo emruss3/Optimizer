@@ -25,6 +25,16 @@ describe('the for-sale Financials tab', () => {
     fireEvent.click(screen.getByTestId('fs-reset-sales_per_month'));
     expect(kpi('Peak debt')).toBe('$10.99M');
   });
+  it('discloses where the drawn design ends and the lot allowance begins', () => {
+    render(<ForSaleFinancials fin={{ ...FIN, house_pricing: {
+      assignedHomes: 1, unassignedHomes: 147, assignedHeatedSf: 1600,
+      homeSf: 2196, allowanceHomeSf: 2200,
+      byDesign: [{ designId: 'front', design: 'Front-load study', version: '1', beds: 3, heatedSf: 1600, homes: 1 }],
+    } }} ogcFid={554126} address="2700 W HEIMAN ST" homes={148} kind="sf" initialSources={{ status: 'done', data: SRC }} />);
+    expect(within(screen.getByTestId('fs-house-mix')).getByText('Front-load study')).toBeTruthy();
+    expect(within(screen.getByTestId('fs-house-mix')).getByText(/Without a selected plan or stated area/)).toBeTruthy();
+    expect(screen.getByTestId('fs-inputs').textContent).toContain('Weighted from the selected houses and the engine allowance');
+  });
   it('the annual cash flow adds up to the equity profit', () => {
     view();
     const rows = [...screen.getByTestId('fs-cashflow').querySelectorAll('tbody tr')];

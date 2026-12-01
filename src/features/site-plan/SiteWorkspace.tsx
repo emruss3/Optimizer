@@ -23,6 +23,8 @@ import {
 } from './housing/homeDesignsGate';
 import {
   BUILDABLE_PLANS_EVENT,
+  closeBuildablePlans,
+  parseBuildablePlansState,
   openBuildablePlansForParcel,
   type BuildablePlansState,
 } from './housing/buildablePlansRoute';
@@ -67,14 +69,14 @@ import {
 import { offerIsCurrent, ownsPlan } from './planOwnership';
 import { SfV1Panel } from './ui/SfV1Panel';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
-import { assignmentFor, assignmentsFromElements, carryAssignments, commitConcept, type HomeAssignment } from './housing/carry';
+import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, stampHomeAssignment, type HomeAssignment } from './housing/carry';
 import { parentLotOf } from './housing/eligibility';
+import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './housing/catalogFit';
 import { placeStarterHomesInBackground, placeStarterHomesWithReport, type StarterReport } from './housing/starterHomes';
 import { homesSchedule, homesScheduleRows } from './housing/schedule';
 import { imperviousAreaSf, imperviousNowPct } from './api/impervious';
 import { mark, markOnce } from '../../lib/timeline';
 import {
-  applyStockDesignToHouse,
   applyStockDesignToHouses,
   designsForParcel,
   stockEligibility,
@@ -102,6 +104,7 @@ import { reconcileUnitMix } from './ui/unitMixReconcile';
 import { FinancialsPanel } from './ui/FinancialsPanel';
 import { PlanFrontierCard } from './ui/PlanFrontierCard';
 import { fetchPlanFinancials, fetchPlanLandValue, financialsPlan, financialsReasonText, type Financials, type FinancialsOptions, type PlanLandValue } from './api/planFinancials';
+import { housePricingTakeoff } from './housing/pricingTakeoff';
 import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, type LanesReference } from './housing/theLanesRoute';
 import {
   compilePlannerContext,
@@ -296,19 +299,32 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, []);
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [homesOpen, setHomesOpen] = useState(false);
-  const [plansWorkspaceOpen, setPlansWorkspaceOpen] = useState(false);
+  const [plansWorkspaceOpen, setPlansWorkspaceOpen] = useState(() => {
+    const route = parseBuildablePlansState();
+    return route.open && (!route.parcelId || route.parcelId === String(parcel.ogc_fid));
+  });
+  const [homeDesignerTarget, setHomeDesignerTarget] = useState<{ houseId: string; designId: string | null; houseIds: string[] } | null>(null);
   const [houseStudy, setHouseStudy] = useState<{ parcel: string; base: Element[]; study: HomePlacement; focusToken?: number } | null>(null);
   // Only a deliberate "Preview in 3D" request reframes the current camera.
   const homeFocusRequest = useRef(0);
-  const closeHomes = useCallback(() => { setHomesOpen(false); setHouseStudy(null); }, []);
+  const closeHomes = useCallback(() => { setHomesOpen(false); setHouseStudy(null); setHomeDesignerTarget(null); }, []);
   useEffect(() => {
     const onPlans = (e: Event) => {
       const detail = (e as CustomEvent<BuildablePlansState>).detail;
-      setPlansWorkspaceOpen(Boolean(detail?.open));
+      const show = Boolean(detail?.open && (!detail.parcelId || detail.parcelId === String(parcel.ogc_fid)));
+      if (show) closeHomes();
+      setPlansWorkspaceOpen(show);
+    };
+    const onHistory = () => {
+      const route = parseBuildablePlansState();
+      const show = route.open && (!route.parcelId || route.parcelId === String(parcel.ogc_fid));
+      if (show) closeHomes();
+      setPlansWorkspaceOpen(show);
     };
     document.addEventListener(BUILDABLE_PLANS_EVENT, onPlans);
-    return () => document.removeEventListener(BUILDABLE_PLANS_EVENT, onPlans);
-  }, []);
+    window.addEventListener('popstate', onHistory);
+    return () => { document.removeEventListener(BUILDABLE_PLANS_EVENT, onPlans); window.removeEventListener('popstate', onHistory); };
+  }, [parcel.ogc_fid, closeHomes]);
   // which sheet the Export menu opened, and whether it asked for the whole set
   const [sheetsAsk, setSheetsAsk] = useState<{ initial: 'plan' | 'view' | 'section'; printSet: boolean }>({ initial: 'plan', printSet: false });
   const [sceneSelection, setSceneSelection] = useState<SelectionCache | null>(null);
@@ -449,8 +465,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const [physicalBlockReason, setPhysicalBlockReason] = useState<string | null>(null);
   // Drawn lots lying in the parcel's holes (other owners' lots inside it: 0 Longwood Pl).
   const [sfV1HoleOverlap, setSfV1HoleOverlap] = useState<HoleOverlap | null>(null);
-  // Housing design brief (Delk cottage slice): session choice + per-lot fit reasons.
-  const [housingDesignId, setHousingDesignId] = useState<string | null>(null);
   // Home changes on single lots (audit 2026-11-26): the plan before the last
   // change, kept only while the plan on the sheet is the one that change drew.
   // Home changes as an undo/redo history (masterplan audit 11-26). It belongs to the plan the last
@@ -465,13 +479,29 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const Massing3D = useMemo(lazyMassing3D, [massing3dTry]);
   const homeSetbacksRef = useRef<{ front: number; side: number; rear: number }>({ front: 20, side: 5, rear: 20 });
   const homeStudioBoundaryRef = useRef<Element['geometry'] | null>(null);
+  const homeFitContextRef = useRef({ governingRulesLoaded: false });
+  // Stock publisher records presently provide listing facts only. They cannot be silently routed to verified Apply.
+  const allowStockPlacement = useCallback(() => false, []);
+  const thParamsRef = useRef<Record<string, number | boolean>>({});
   // the home-change history as the top bar and Ctrl+Z see it
+  const validateHomePlacement = useCallback((designId: string, houseId: string, staged: Element[], boundary: Element['geometry'] | null | undefined,
+    height: number | null | undefined, intent: 'verified' | 'study') => {
+    const design = HOME_DESIGNS.find(d => d.id === designId);
+    const house = staged.find(e => e.id === houseId);
+    if (!design || !house) return 'A selected house or design is no longer available.';
+    const row = catalogFitRows([design], house, staged, boundary, height, { governingRulesLoaded: homeFitContextRef.current.governingRulesLoaded })[0];
+    const pass = row && (intent === 'study' ? isStudyCatalogCandidate(row) : isVerifiedCatalogCandidate(row));
+    return pass ? null : `${parentLotOf(house, staged)?.name ?? house.name}: ${row?.result?.reason ?? row?.badge ?? 'fit could not be verified'}.`;
+  }, []);
   const homeStepRef = useRef<{ canUndo: boolean; canRedo: boolean; step: (dir: 'undo' | 'redo') => void } | null>(null);
   // the plan's roofed and paved area when the by-right answer landed (api/impervious): the
   // baseline the panel's impervious figure is moved from after home changes (audit 9379472 F1)
   const [sfImperviousBaseSf, setSfImperviousBaseSf] = useState<number | null>(null);
   // the by-right plan as it stood before a re-solve, kept while a locked home conflicts with the new one
-  type SfSnapshot = { elements: Element[]; metrics: typeof metrics; summary: SfV1Summary | null; impBase: number | null; override: SfV1Options };
+  type SfSnapshot = {
+    elements: Element[]; metrics: typeof metrics; summary: SfV1Summary | null; th: ThV3Summary | null;
+    impBase: number | null; override: SfV1Options; thOptions: Record<string, number | boolean>; shown: string; assignments: HomeAssignment[]; basis: string | null; lineage: PlanLineage | null;
+  };
   const sfSnapshotRef = useRef<SfSnapshot | null>(null);
   // the plan as it stood when a re-solve began: what "Return to the previous plan" restores. Taken before
   // the solve renders anything, so it still carries the previous override (the override control sets the
@@ -481,6 +511,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // `pending`: the plan a background screening is running on (plans over 24 lots)
   const [starterReport, setStarterReport] = useState<{ parcel: string; report: StarterReport[]; skipped: string | null; pending?: Element[] | undefined } | null>(null);
   const [homeLockConflict, setHomeLockConflict] = useState<{ before: SfSnapshot; lost: Array<{ lotLabel: string; designId: string; reason: string }> } | null>(null);
+  const [homeAssignmentError, setHomeAssignmentError] = useState<string | null>(null);
   const [homeCarry, setHomeCarry] = useState<{ kept: number; lost: Array<{ lotLabel: string; designId: string; reason: string }> } | null>(null);
   // The competition's best on the sheet in place of the default answer, and why
   // (the default drew no lots, the same lots on a worse plan, or fewer lots).
@@ -673,6 +704,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setFavorite: togglePlanFavorite,
   } = useSitePlans(parcelIdStr);
 
+  const planConfigForSave = useCallback(() => {
+    const assignments = homeAssignmentsRef.current.parcel === parcelIdStr
+      ? homeAssignmentsRef.current.list : assignmentsFromElements(elements);
+    return sfV1Summary || thV3Summary || assignments.length > 0 ? {
+      ...config,
+      homePlanner: {
+        version: 1 as const, assignments, shown: sfV1Shown, sf: sfV1Summary, th: thV3Summary,
+        imperviousBaseSf: sfImperviousBaseSf, sfOptions: sfV1OverrideRef.current, thOptions: thParamsRef.current,
+        basis: planBasis, lineage: planLineage,
+      },
+    } : config;
+  }, [config, elements, parcelIdStr, sfV1Shown, sfV1Summary, thV3Summary, sfImperviousBaseSf, planBasis, planLineage]);
   const markPlanCommitted = () => { planCommittedRef.current = true; };
   const handleSavePlan = useCallback(
     (name: string) => {
@@ -691,7 +734,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       savePlanToDb({
         parcel_id: parcelIdStr,
         name,
-        config,
+        config: planConfigForSave(),
         elements,
         metrics,
         violations,
@@ -699,7 +742,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       });
       void recordPlannerFeedback(plannerCtxRef.current?.context_id, 'candidate_saved', activeCandidateId, { name });
     },
-    [savePlanToDb, parcelIdStr, config, elements, metrics, violations, investmentAnalysis, activeCandidateId]
+    [savePlanToDb, parcelIdStr, planConfigForSave, elements, metrics, violations, investmentAnalysis, activeCandidateId]
   );
 
   /** Save version: keep the plan on the sheet under a name, and say whether it worked. */
@@ -724,7 +767,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const name = given?.trim() || `${option}, ${new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
     saveVersionAskedRef.current = true;
     planCommittedRef.current = true;
-    savePlanToDb({ parcel_id: parcelIdStr, name, config, elements, metrics, violations, investment: investmentAnalysis })
+    savePlanToDb({ parcel_id: parcelIdStr, name, config: planConfigForSave(), elements, metrics, violations, investment: investmentAnalysis })
       .then(saved => {
         setVersionSaved({ name, ok: !!saved });
         if (saved) setSavedRenderPlan({ id: saved.id, parcel: saved.parcel_id, revision: planRevision(saved.elements ?? [], savedSchedule(saved.metrics)) });
@@ -741,7 +784,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         if (saved) void recordPlannerFeedback(plannerCtxRef.current?.context_id, 'candidate_saved', activeCandidateId, { name, kind: 'saved_version' });
       })
       .catch(() => setVersionSaved({ name, ok: false }));
-  }, [savePlanToDb, parcelIdStr, config, elements, metrics, violations, investmentAnalysis, activeCandidateId, mfCandidates]);
+  }, [savePlanToDb, parcelIdStr, planConfigForSave, elements, metrics, violations, investmentAnalysis, activeCandidateId, mfCandidates]);
 
   // The Lanes (audit 99ebcc9): the SP is not loaded, so the engine draws nothing here; the planner offers the Phase 1
   // reference block from the recorded envelopes, labelled by what each part rests on (housing/theLanesRoute)
@@ -757,15 +800,48 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }).catch(err => setLanesRef({ fid, state: 'error', error: String(err) }));
   }, [contextOgcFid, setPlanOutput]);
 
-  const handleLoadPlan = useCallback(
-    (plan: SavedSitePlan) => {
-      setSavedRenderPlan({ id: plan.id, parcel: plan.parcel_id, revision: planRevision(plan.elements ?? [], savedSchedule(plan.metrics)) });
-      setPlanOutput(plan.elements ?? [], plan.metrics ?? null);
-      setViolations(plan.violations ?? []);
-      setInvestmentAnalysis(plan.investment ?? null);
-    },
-    [setPlanOutput]
-  );
+  const handleLoadPlan = useCallback((plan: SavedSitePlan) => {
+    if (String(plan.parcel_id) !== parcelIdStr) return;
+    const next = plan.elements ?? [];
+    const snapshot = plan.config?.homePlanner?.version === 1 ? plan.config.homePlanner : null;
+    // Saved alternatives are independent. Invalidate the old sheet and replace its complete assignment ledger.
+    planRequests.invalidate();
+    mfRunSeqRef.current += 1;
+    planCommittedRef.current = true;
+    engineElementsRef.current = null;
+    solveFromRef.current = null;
+    homeAssignmentsRef.current = { parcel: parcelIdStr, list: snapshot?.assignments ?? assignmentsFromElements(next) };
+    setHomeHistory(null);
+    setHomeAssignmentError(null);
+    setHomeLockConflict(null);
+    setHomeCarry(null);
+    setStarterReport(null);
+    setSfV1AutoBest(null);
+    setActiveCandidateId(null);
+    setSceneSelection(null);
+    setHouseStudy(null);
+    setSfV1Summary(snapshot?.sf ?? null);
+    setThV3Summary(snapshot?.th ?? null);
+    setSubdivisionSummary(null);
+    setSfV1HoleOverlap(null);
+    setSfV1Site(null);
+    setBfeContour(null);
+    setSfImperviousBaseSf(snapshot?.imperviousBaseSf ?? null);
+    sfV1OverrideRef.current = snapshot?.sfOptions ?? {};
+    setSfV1Override(sfV1OverrideRef.current);
+    thParamsRef.current = snapshot?.thOptions ?? {};
+    sfV1ShownRef.current = snapshot?.shown ?? 'loop';
+    setSfV1Shown(sfV1ShownRef.current);
+    setLotFitSummary(snapshot?.sf?.basisLine ?? snapshot?.th?.basisLine ?? null);
+    setPlanBasis(snapshot?.basis ?? 'Saved plan version');
+    setPlanLineage(snapshot?.lineage ?? null);
+    setIsGeneratingLots(false);
+    planModeRef.current = snapshot?.sf || snapshot?.th || residentialHomes(next).length ? 'sf' : null;
+    setSavedRenderPlan({ id: plan.id, parcel: plan.parcel_id, revision: planRevision(next, savedSchedule(plan.metrics)) });
+    setPlanOutput(next, plan.metrics ?? null);
+    setViolations(plan.violations ?? []);
+    setInvestmentAnalysis(plan.investment ?? null);
+  }, [parcelIdStr, planRequests, setPlanOutput]);
 
   const envelopeMeters = useMemo(() => {
     // Step 1: Get the parcel polygon in EPSG:3857 (needed for all paths)
@@ -1934,6 +2010,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const commitLabel = () => { setSfV1Shown(shown); sfV1ShownRef.current = shown; };
     const settleEmpty = (s: SfV1Summary, warnings: string[], context: Element[] = []) => {
       const base0 = elements.filter(el => !isSfPlanElement(el) && !isMfPlanElement(el));
+      const before = solveFromRef.current ?? sfSnapshotRef.current;
+      const remembered = homeAssignmentsRef.current;
+      if (remembered.parcel === callParcel) {
+        const lost = remembered.list.filter(a => (a.scope ?? 'detached') === 'detached').map(a => ({
+          lotLabel: a.lotLabel, designId: a.designId, reason: 'the re-solve provided no house lots', locked: !!a.lock,
+        }));
+        const locked = lost.filter(a => a.locked);
+        setHomeCarry(lost.length ? { kept: 0, lost } : null);
+        setHomeLockConflict(locked.length && before ? { before, lost: locked } : null);
+      }
+      solveFromRef.current = null;
       setPlanOutput([...base0, ...context], {
         totalBuiltSF: 0, siteCoveragePct: 0, achievedFAR: 0, parkingRatio: 0, openSpacePct: 0,
         totalUnits: 0, unitMixSummary: s.status === 'skipped' ? 'skipped' : '0 lots', zoningCompliant: true,
@@ -1941,6 +2028,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       } as NonNullable<typeof metrics>);
       setSubdivisionSummary(null);
       setSfV1Summary(s);
+      setSfImperviousBaseSf(null);
       setViolations([]);
       setPlanLineage({
         solvedBy: 'server', contextId: null, generatorVersion: s.generatorVersion ?? 'sf_v1',
@@ -2024,7 +2112,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       warnings: [...answer.fails.map(f => `fails ${f}`), ...answer.notes],
       optimizationStatus: answer.generatorVersion ?? 'sf_v1',
     } as NonNullable<typeof metrics>;
-    setHousingDesignId(null);
     setSfImperviousBaseSf(imperviousAreaSf(drawn));
     // house choices made on the last plan go back where they still fit; the rest are reported by lot
     let planElements = [...base, ...drawn];
@@ -2034,20 +2121,22 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       if (onPlan.length) homeAssignmentsRef.current = { parcel: parcelIdStr, list: onPlan };
     }
     const remembered = homeAssignmentsRef.current;
+    const boundary = starterBoundary(parcel?.geometry as Polygon | MultiPolygon | undefined);
     if (remembered.parcel === parcelIdStr && remembered.list.length > 0) {
-      const carried = carryAssignments(remembered.list, planElements, homeSetbacksRef.current, plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft);
+      const carried = carryAssignments(remembered.list, planElements, homeSetbacksRef.current, plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft, boundary, 'detached', allowStockPlacement, (a, id, staged) =>
+        validateHomePlacement(a.designId, id, staged, boundary, plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft, a.intent ?? 'study'));
       planElements = carried.elements;
       homeAssignmentsRef.current = { parcel: parcelIdStr, list: carried.next };
       setHomeCarry({ kept: carried.kept.length, lost: carried.lost });
       // a locked home the new plan cannot keep: keep the previous plan to go back to, and ask
       const lockedLost = carried.lost.filter(l => l.locked);
       const before = solveFromRef.current ?? sfSnapshotRef.current;
+      solveFromRef.current = null;
       setHomeLockConflict(lockedLost.length && before ? { before, lost: lockedLost } : null);
     } else {
       setHomeCarry(null);
     }
     // Use the boundary of this solve, never the previous scene's boundary.
-    const boundary = starterBoundary(parcel?.geometry as Polygon | MultiPolygon | undefined);
     const starters = placeStarterHomesWithReport(planElements, boundary, plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft);
     planElements = starters.elements;
     setStarterReport({ parcel: parcelIdStr, report: starters.report, skipped: starters.skipped, pending: starters.deferred ? planElements : undefined });
@@ -2072,7 +2161,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setPlanBasis(answer.basisLine);
     setLotFitSummary(answer.basisLine);
     return { accepted: true, revision: planRevision(planElements) };
-  }, [contextOgcFid, elements, setPlanOutput, gateNonGesturePlan, parcel?.geometry, parcelIdStr]);
+  }, [contextOgcFid, elements, setPlanOutput, gateNonGesturePlan, parcel?.geometry, parcelIdStr, allowStockPlacement, validateHomePlacement]);
   renderSfV1Ref.current = renderSfV1Answer;
   elementsRef.current = elements;
   metricsRef.current = metrics;
@@ -2414,87 +2503,89 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     };
   }, [rpcMetrics, plannerCtx]);
   homeSetbacksRef.current = homeSetbacks;
-  sfSnapshotRef.current = sfV1Summary ? { elements, metrics, summary: sfV1Summary, impBase: sfImperviousBaseSf, override: sfV1OverrideRef.current } : null;
+  sfSnapshotRef.current = sfV1Summary || thV3Summary ? {
+    elements, metrics, summary: sfV1Summary, th: thV3Summary, impBase: sfImperviousBaseSf,
+    override: sfV1OverrideRef.current, thOptions: thParamsRef.current, shown: sfV1Shown, assignments: homeAssignmentsRef.current.list,
+    basis: planBasis, lineage: planLineage,
+  } : null;
 
-  /** One home change as a history step: the plan and the remembered choices before it, then the new plan. */
-  const commitHomeStep = useCallback((next: Element[], houseIds: string | string[], designId: string, kind: 'stock' | 'concept', message: string, lock = false) => {
-    const assignmentsBefore = homeAssignmentsRef.current.parcel === parcelIdStr ? homeAssignmentsRef.current.list : [];
+  type HomeEdit = { houseId: string; designId: string; kind: 'stock' | 'concept'; lock: boolean; intent?: 'verified' | 'study' };
+  /** A placement transaction is one revision and one undo step, including its assignment locks. */
+  const commitHomeStep = useCallback((next: Element[], edits: HomeEdit[], message: string) => {
+    const assignmentsBefore = homeAssignmentsRef.current.parcel === parcelIdStr
+      ? homeAssignmentsRef.current.list : assignmentsFromElements(elements);
+    const stamped = edits.reduce((all, edit) => stampHomeAssignment(all, edit.houseId, elements, edit.lock, edit.intent), next);
     let list = assignmentsBefore;
-    for (const houseId of Array.isArray(houseIds) ? houseIds : [houseIds]) {
-      const found = assignmentFor(houseId, next, designId, kind);
-      if (!found) continue;
-      const a = lock ? { ...found, lock: true } : found;
-      list = [...list.filter(x => !(Math.hypot(x.lotCentre[0] - a.lotCentre[0], x.lotCentre[1] - a.lotCentre[1]) < 0.5)), a];
+    for (const edit of edits) {
+      const a = assignmentFor(edit.houseId, stamped, edit.designId, edit.kind);
+      if (!a) continue;
+      list = [...list.filter(x => !((x.scope ?? 'detached') === (a.scope ?? 'detached') &&
+        Math.hypot(x.lotCentre[0] - a.lotCentre[0], x.lotCentre[1] - a.lotCentre[1]) < 0.5)), a];
     }
+    planCommittedRef.current = true;
     homeAssignmentsRef.current = { parcel: parcelIdStr, list };
     setHomeCarry(null);
+    setHomeAssignmentError(null);
     setHomeHistory(h => ({
       past: [...(h && h.current === elements ? h.past : []), { elements, assignments: assignmentsBefore, message }],
-      future: [],
-      current: next,
-      message,
+      future: [], current: stamped, message,
     }));
-    setPlanOutput(next, metrics);
+    setPlanOutput(stamped, metrics);
   }, [parcelIdStr, elements, metrics, setPlanOutput]);
 
   /** Undo or redo one home change; only while the plan on the sheet is the one the history drew. */
   const stepHomeHistory = useCallback((dir: 'undo' | 'redo') => {
-    setHomeHistory(h => {
-      if (!h || h.current !== elements) return null;
-      const from = dir === 'undo' ? h.past : h.future;
-      const to = from[from.length - 1];
-      if (!to) return h;
-      const here: HomeStep = { elements: h.current, assignments: homeAssignmentsRef.current.list, message: to.message };
-      homeAssignmentsRef.current = { parcel: parcelIdStr, list: to.assignments };
-      setPlanOutput(to.elements, metrics);
-      return dir === 'undo'
-        ? { past: h.past.slice(0, -1), future: [...h.future, here], current: to.elements, message: `Undid: ${to.message}` }
-        : { past: [...h.past, here], future: h.future.slice(0, -1), current: to.elements, message: to.message };
-    });
-  }, [elements, metrics, parcelIdStr, setPlanOutput]);
+    if (!homeHistory || homeHistory.current !== elements) return;
+    const { past, future } = homeHistory;
+    const from = dir === 'undo' ? past : future;
+    const to = from[from.length - 1];
+    if (!to) return;
+    const here: HomeStep = { elements: homeHistory.current, assignments: homeAssignmentsRef.current.list, message: to.message };
+    homeAssignmentsRef.current = { parcel: parcelIdStr, list: to.assignments };
+    setPlanOutput(to.elements, metrics);
+    setHomeAssignmentError(null);
+    setHomeHistory(dir === 'undo'
+      ? { past: past.slice(0, -1), future: [...future, here], current: to.elements, message: `Undid: ${to.message}` }
+      : { past: [...past, here], future: future.slice(0, -1), current: to.elements, message: to.message });
+  }, [homeHistory, elements, metrics, parcelIdStr, setPlanOutput]);
 
-  /** Change the home on one lot: only that house changes; the design is
-   *  re-checked against that lot first, and a stale choice is refused. */
-  const handleHousingDesignSelect = useCallback((designId: string, houseId: string, lock = false) => {
-    const schemeKey = `${parcelIdStr}|${sfV1Shown}`;
-    const applied = applyStockDesignToHouse({ designId, houseId, elements, setbacks: homeSetbacks, schemeKey });
-    if (!applied.ok) {
-      setViolations(v => [...v.filter(x => x.code !== 'home-change'), { code: 'home-change', message: `Home not changed: ${applied.reason}. The plan is unchanged.`, severity: 'warning' }]);
-      return;
-    }
-    setViolations(v => v.filter(x => x.code !== 'home-change'));
-    setHousingDesignId(applied.design.id);
-    commitHomeStep(applied.elements, applied.houseId, applied.design.id, 'stock', `${applied.lotLabel} now carries ${applied.design.name}${lock ? ' (locked through re-solves)' : ''}. The other houses are unchanged.`, lock);
-  }, [parcelIdStr, sfV1Shown, elements, homeSetbacks, commitHomeStep]);
+  const refuseHomeEdit = useCallback((reason: string) => {
+    setHomeAssignmentError(`Homes not changed. ${reason}`);
+    return false;
+  }, []);
 
-  /** One stock plan on several lots, as one change; lots it no longer fits are named, not dropped silently. */
-  const handleHousingDesignMany = useCallback((designId: string, houseIds: string[]) => {
-    const schemeKey = `${parcelIdStr}|${sfV1Shown}`;
-    const res = applyStockDesignToHouses({ designId, houseIds, elements, setbacks: homeSetbacks, schemeKey });
-    if (!res.applied.length || !res.design) {
-      setViolations(v => [...v.filter(x => x.code !== 'home-change'), { code: 'home-change', message: `Homes not changed: ${res.refused[0]?.reason ?? 'no lot took the plan'}. The plan is unchanged.`, severity: 'warning' }]);
-      return;
-    }
-    const lots = res.applied.map(a => a.lotLabel).join(', ');
-    const refused = res.refused.length ? ` Not applied: ${res.refused.map(r => r.reason).join('; ')}.` : '';
-    setViolations(v => v.filter(x => x.code !== 'home-change'));
-    setHousingDesignId(res.design.id);
-    commitHomeStep(res.elements, res.applied.map(a => a.houseId), res.design.id, 'stock', `${lots} now carry ${res.design.name}. The other houses are unchanged.${refused}`);
-  }, [parcelIdStr, sfV1Shown, elements, homeSetbacks, commitHomeStep]);
+  /** Nothing is published until every lot rechecks on the same staged drawing. */
+  const handleHousingDesignMany = useCallback((designId: string, houseIds: string[], lock = false) => {
+    if (homeLockConflict || isGeneratingLots || elementsRef.current !== elements) return refuseHomeEdit('Let the current plan finish, then check these lots again.');
+    if (!allowStockPlacement()) return refuseHomeEdit('This publisher plan is a listing reference, not a verified placement model.');
+    const unique = [...new Set(houseIds)];
+    if (!unique.length) return refuseHomeEdit('Choose at least one house lot.');
+    // Do not write per-lot preferences into session state before all checks pass.
+    const res = applyStockDesignToHouses({ designId, houseIds: unique, elements, setbacks: homeSetbacks });
+    if (res.refused.length || !res.design) return refuseHomeEdit(res.refused.map(r => r.reason).join('; ') || 'No lot took this plan.');
+    const lots = res.applied.map(a => a.lotLabel);
+    commitHomeStep(res.elements, res.applied.map(a => ({ houseId: a.houseId, designId, kind: 'stock', lock })),
+      `${res.design.name} applied to ${lots.length === 1 ? lots[0] : `${lots.length} lots`}${lock ? ' and locked through re-solves' : ''}. Other lots are unchanged.`);
+    return true;
+  }, [homeLockConflict, isGeneratingLots, elements, homeSetbacks, refuseHomeEdit, commitHomeStep, allowStockPlacement]);
 
-  /** Commit a concept study on one lot: it becomes the plan (not a preview). */
-  const handleConceptApply = useCallback((designId: string, houseId: string) => {
-    const res = commitConcept(designId, houseId, elements, homeStudioBoundaryRef.current, plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft);
-    if (!res.ok) {
-      setViolations(v => [...v.filter(x => x.code !== 'home-change'), { code: 'home-change', message: `Home not changed: ${res.reason}. The plan is unchanged.`, severity: 'warning' }]);
-      return;
-    }
-    setViolations(v => v.filter(x => x.code !== 'home-change'));
+  const handleConceptAssignments = useCallback((requests: Array<{ designId: string; houseId: string }>, lock = false, intent: 'verified' | 'study' = 'verified') => {
+    if (homeLockConflict || isGeneratingLots || elementsRef.current !== elements) return refuseHomeEdit('Let the current plan finish, then check these lots again.');
+    const targetIds = requests.map(r => r.houseId);
+    const boundary = homeStudioBoundaryRef.current;
+    const height = plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft;
+    const res = commitConceptBatch(requests, elements, boundary, height, ({ houseId, designId }, staged) =>
+      validateHomePlacement(designId, houseId, staged, boundary, height, intent));
+    if (!res.ok) return refuseHomeEdit(res.reason);
     setHouseStudy(null);
-    const house = res.elements.find(e => e.id === houseId);
-    const lot = house ? parentLotOf(house, res.elements) : null;
-    commitHomeStep(res.elements, houseId, designId, 'concept', `${lot?.name ?? house?.name ?? 'The lot'} now carries ${res.name} (concept study). The other houses are unchanged.`);
-  }, [elements, commitHomeStep]);
+    const lot = elements.find(e => e.id === targetIds[0]);
+    const label = new Set(res.names).size > 1 ? `${new Set(res.names).size} designs` : res.names[0];
+    commitHomeStep(res.elements, requests.map(r => ({ ...r, kind: 'concept', lock, intent })),
+      `${label} ${intent === 'study' ? '(concept study) ' : ''}applied to ${targetIds.length === 1 ? (lot && parentLotOf(lot, elements)?.name || lot?.name || 'the lot') : `${targetIds.length} lots`}${lock ? ' and locked through re-solves' : ''}. Other lots are unchanged.`);
+    return true;
+  }, [homeLockConflict, isGeneratingLots, elements, refuseHomeEdit, commitHomeStep, validateHomePlacement]);
+  const handleConceptApplyMany = (designId: string, houseIds: string[], lock?: boolean, intent?: 'verified' | 'study') =>
+    handleConceptAssignments([...new Set(houseIds)].map(houseId => ({ designId, houseId })), lock, intent);
 
   /** "View this plan" on a row of the pattern competition: `best` and
    *  `structured` arrive whole with the competition; the default is the plan
@@ -2547,10 +2638,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const thAiAskedRef = useRef<Set<number>>(new Set());
   const thAiPickedRef = useRef<Set<number>>(new Set());
   const renderThV3PlanRef = useRef<(() => Promise<boolean>) | null>(null);
-  /** Townhome engine settings from plan feedback (owner, 11-27): checked by the engine's own ranges. Empty: the default plan. */
-  const thParamsRef = useRef<Record<string, number | boolean>>({});
   const renderThV3Plan = useCallback(async (): Promise<boolean> => {
     if (contextOgcFid == null) return false;
+    const callParcel = parcelIdRef.current;
     const ticket = planRequests.begin(contextOgcFid);
     const r = await fetchThV3Plan(contextOgcFid, 12000, thParamsRef.current);
     // answered after a newer choice, or for a parcel no longer open: the sheet is left as it is
@@ -2583,7 +2673,21 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       optimizationStatus: summary.generatorVersion,
     } as NonNullable<typeof metrics>;
     planModeRef.current = 'sf';
-    setPlanOutput([...base, ...drawn], thMetrics);
+    const fresh = [...base, ...drawn];
+    const remembered = homeAssignmentsRef.current;
+    const height = plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft;
+    const carried = remembered.parcel === callParcel && remembered.list.length
+      ? carryAssignments(remembered.list, fresh, homeSetbacksRef.current, height, homeStudioBoundaryRef.current, 'attached', allowStockPlacement, (a, id, staged) =>
+          validateHomePlacement(a.designId, id, staged, homeStudioBoundaryRef.current, height, a.intent ?? 'study')) : null;
+    if (carried) {
+      homeAssignmentsRef.current = { parcel: callParcel, list: carried.next };
+      setHomeCarry({ kept: carried.kept.length, lost: carried.lost });
+      const lost = carried.lost.filter(l => l.locked);
+      const before = sfSnapshotRef.current;
+      setHomeLockConflict(before && lost.length ? { before, lost } : null);
+    }
+    setPlanOutput(carried?.elements ?? fresh, thMetrics);
+    engineElementsRef.current = carried?.elements ?? fresh;
     setThV3Error(null);
     setThV3Summary(summary);
     setSfV1Summary(null);
@@ -2619,12 +2723,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         thAiPickedRef.current.add(fid);
         if (!planRequests.isCurrent(ticket, fid) || sfV1ShownRef.current !== 'townhome') return;
         if (res.data.cached) { setPlanBasis(summary.basisLine + TH_AI_NOTE); return; }
+        if (ownsPlan(planCommittedRef.current, engineElementsRef.current, elementsRef.current)) return;
         forgetThV3Plan(fid);
         void renderThV3PlanRef.current?.();
       });
     }
     return true;
-  }, [contextOgcFid, gateNonGesturePlan, setPlanOutput]);
+  }, [contextOgcFid, gateNonGesturePlan, setPlanOutput, planRequests, allowStockPlacement, validateHomePlacement]);
   renderThV3PlanRef.current = renderThV3Plan;
 
   /** One neighborhood plan of the competition on the sheet: the townhome
@@ -3011,11 +3116,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (lastParcelIdRef.current !== currentId) {
       lastParcelIdRef.current = currentId;
       planRequests.invalidate();
-      setHousingDesignId(null);
       homeAssignmentsRef.current = { parcel: '', list: [] };
       setHomeCarry(null);
       setHomeLockConflict(null);
-        hasAutoGeneratedRef.current = false;
+      setHomeAssignmentError(null);
+      closeHomes();
+      setPlansWorkspaceOpen(() => {
+        const route = parseBuildablePlansState();
+        return route.open && (!route.parcelId || route.parcelId === String(currentId));
+      });
+      hasAutoGeneratedRef.current = false;
       setSolverReady(false);
       planModeRef.current = null;
       mfSeedRef.current = 1;
@@ -3054,7 +3164,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       setPlanStale(false);
       lastCompiledUseRef.current = null;
     }
-  }, [parcel.ogc_fid, parcel.id]);
+  }, [parcel.ogc_fid, parcel.id, planRequests, closeHomes]);
 
   // Neighborhood context loads once per parcel (fail-soft, cached).
   useEffect(() => {
@@ -3790,10 +3900,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           context: neighbors,
           schedule: seedViewOn || activeHome ? null : { units: metrics?.totalUnits ?? null, stalls: metrics?.stallsDrawn ?? metrics?.stallsProvided ?? null, status: metrics?.parkingStatus ?? null },
           generator: planLineage?.generatorVersion ?? null,
-          // the scheme names one design only when every house carries it; a mix is read per building (PR 221 audit)
-          housingDesignId: undefined,
         })),
-    [classicDrawing, displayElements, parcel.ogc_fid, parcel.geometry, sceneSchemeId, envelopeMeters, neighbors, seedViewOn, activeHome, metrics?.totalUnits, metrics?.stallsDrawn, metrics?.stallsProvided, metrics?.parkingStatus, planLineage?.generatorVersion, housingDesignId],
+    [classicDrawing, displayElements, parcel.ogc_fid, parcel.geometry, sceneSchemeId, envelopeMeters, neighbors, seedViewOn, activeHome, metrics?.totalUnits, metrics?.stallsDrawn, metrics?.stallsProvided, metrics?.parkingStatus, planLineage?.generatorVersion],
   );
   // Home designs: SF / townhomes / neighborhood only, and only designs that fit a house lot.
   // Must sit after `scene` — the studio boundary is read from the drawing scene frame.
@@ -3883,7 +3991,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const apartmentMassing = isApartmentMassingPlan({ layoutShown, product });
   const projectPlans = useMemo(() => projectPlansFor(parcelIdStr), [parcelIdStr]);
   const lanesGoverningLoaded = false; // SP 2022SP-062-001 is not in the engine (theLanesRoute)
-  const governingRulesLoaded = !(isLanesParcel({ ogc_fid: parcelIdStr }) || projectPlans?.project.projectId === 'the-lanes-2500-w-heiman') || lanesGoverningLoaded;
+  const governingRulesLoaded = (isLanesParcel({ ogc_fid: parcelIdStr }) || projectPlans?.project.projectId === 'the-lanes-2500-w-heiman')
+    ? lanesGoverningLoaded
+    : !!plannerCtx?.context_id && !compileBlocked && !draftMode &&
+      (planLineage?.standardsDirect === true || !!rpcMetrics?.setbacks);
+  homeFitContextRef.current.governingRulesLoaded = governingRulesLoaded;
   // Session milestones (lib/timeline): the planner shell, the compiled context, each settled plan revision.
   useEffect(() => { mark('planner-shell', { ogcFid: parcelIdStr }); }, [parcelIdStr]);
   useEffect(() => {
@@ -4107,11 +4219,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const walls = retainingWallTakeoffQty
       ? { retainingWallSf: retainingWallTakeoffQty.face_sf, retainingWallLf: retainingWallTakeoffQty.length_ft }
       : {};
-    if (sfV1OnSheet && sfV1Summary) return { kind: 'sf' as const, units: sfV1Summary.lots, siteAcres: sfV1Summary.siteAcres, streetFt: sfV1Summary.streetFt, ...walls };
-    if (thV3OnSheet && thV3Summary) return { kind: 'th' as const, units: thV3Summary.homes, siteAcres: thV3Summary.siteAcres, streetFt: thV3Summary.streetFt, unitWidthFt: thV3Summary.unitWFt, ...walls };
+    if (sfV1OnSheet && sfV1Summary) return { kind: 'sf' as const, units: sfV1Summary.lots, siteAcres: sfV1Summary.siteAcres, streetFt: sfV1Summary.streetFt, houseInventory: housePricingTakeoff(elements, sfV1Summary.lots), ...walls };
+    if (thV3OnSheet && thV3Summary) return { kind: 'th' as const, units: thV3Summary.homes, siteAcres: thV3Summary.siteAcres, streetFt: thV3Summary.streetFt, unitWidthFt: thV3Summary.unitWFt, houseInventory: housePricingTakeoff(elements, thV3Summary.homes), ...walls };
     if (metrics?.totalUnits && metrics.totalBuiltSF) return { kind: 'mf' as const, units: metrics.totalUnits, gsf: metrics.totalBuiltSF, stories: planLineage?.floors ?? null, stalls: metrics.stallsProvided ?? null, generatorVersion: planLineage?.generatorVersion ?? null, ...walls };
     return null;
-  }, [sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, metrics, planLineage, retainingWallTakeoffQty]);
+  }, [sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, metrics, planLineage, retainingWallTakeoffQty, elements]);
   // the mix the buildings carry, as the headline reads it, beside the mix the proforma finances
   const financialsDrawnMix = useMemo(() => {
     if (financialsSheet?.kind !== 'mf') return null;
@@ -4166,7 +4278,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (!plan || contextOgcFid == null) return;
     const key = financialsKey;
     setLandValue({ key, status: 'loading', data: null });
-    fetchPlanLandValue(contextOgcFid, plan, financialsOpt)
+    fetchPlanLandValue(contextOgcFid, plan, financialsOpt, financials.data.house_pricing)
       .then(data => setLandValue(p => (p?.key === key ? { key, status: 'done', data } : p)))
       .catch(err => setLandValue(p => (p?.key === key ? { key, status: 'done', data: { available: false, reason: String(err) } } : p)));
   }, [financials.status, financials.key, financials.data, financialsKey, landValue?.key, financialsSheet, contextOgcFid, financialsOpt]);
@@ -5372,7 +5484,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               <button
                 type="button"
                 data-testid="home-designs"
-                onClick={() => (homesOpen ? closeHomes() : setHomesOpen(true))}
+                onClick={() => { if (homesOpen) closeHomes(); else { closeBuildablePlans(); setHomesOpen(true); } }}
                 aria-expanded={homesOpen}
                 title="Inspect homes and browse designs for the selected lot"
                 className="px-3 py-1.5 border-l border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
@@ -5383,7 +5495,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 type="button"
                 data-testid="buildable-plans-workspace"
                 onClick={() => {
-                  if (plansWorkspaceOpen) setPlansWorkspaceOpen(false);
+                  if (plansWorkspaceOpen) closeBuildablePlans();
                   else openBuildablePlansForParcel(parcelIdStr, 'designer');
                 }}
                 aria-expanded={plansWorkspaceOpen}
@@ -5427,7 +5539,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           siteBoundary={homeStudioBoundary}
           maxHeightFt={homeHeightLimitFt}
           elements={baseElements}
-          selected={sceneSelectedIds[0] ?? null}
+          selected={sceneSelectedIds[0] ?? homeDesignerTarget?.houseId ?? null}
+          initialDesignId={homeDesignerTarget?.designId ?? null}
+          initialHouseId={homeDesignerTarget?.houseId ?? null}
+          initialHouseIds={homeDesignerTarget?.houseIds ?? []}
           designs={HOME_DESIGNS}
           projectDesignIds={projectPlans?.designIds ?? []}
           projectName={projectPlans?.project.name ?? null}
@@ -5436,9 +5551,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           stockPlans={sfStockDesigns}
           stockSetbacks={homeSetbacks}
           stockEligibilityRows={stockRows}
-          onApplyConcept={(designId, houseId) => { handleConceptApply(designId, houseId); handleSceneSelection([houseId]); }}
-          onApplyStockMany={sfStockDesigns.length > 0 ? (designId, houseIds) => { handleHousingDesignMany(designId, houseIds); handleSceneSelection(houseIds); } : undefined}
-          onApplyStock={sfStockDesigns.length > 0 ? (designId, houseId, lock) => { handleHousingDesignSelect(designId, houseId, lock); handleSceneSelection([houseId]); } : undefined}
+          onApplyConcept={(designId, houseId, lock, intent) => { const ok = handleConceptApplyMany(designId, [houseId], lock, intent); if (ok) handleSceneSelection([houseId]); return ok; }}
+          onApplyConceptMany={(designId, houseIds, lock, intent) => { const ok = handleConceptApplyMany(designId, houseIds, lock, intent); if (ok) handleSceneSelection(houseIds); return ok; }}
+          onApplyStockMany={sfStockDesigns.length > 0 ? (designId, houseIds, lock) => { const ok = handleHousingDesignMany(designId, houseIds, lock); if (ok) handleSceneSelection(houseIds); return ok; } : undefined}
+          onApplyStock={sfStockDesigns.length > 0 ? (designId, houseId, lock) => { const ok = handleHousingDesignMany(designId, [houseId], lock); if (ok) handleSceneSelection([houseId]); return ok; } : undefined}
           onClose={closeHomes}
           preview={activeHome}
           onCancelPreview={() => setHouseStudy(null)}
@@ -5459,24 +5575,29 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           elements={baseElements}
           parcelId={parcelIdStr}
           open={plansWorkspaceOpen}
-          onClose={() => setPlansWorkspaceOpen(false)}
-          onOpenLotDesigner={({ lotKey }) => {
-            setPlansWorkspaceOpen(false);
-            setHomesOpen(true);
-            if (!lotKey) return;
-            const houses = residentialHomes(baseElements);
-            const house =
-              houses.find((e) => e.id === lotKey) ||
-              houses.find((e) => e.properties?.lotId === lotKey) ||
-              houses.find((e) => e.id === `lanes-house-${String(lotKey).replace(/^lanes-lot-/, '')}`);
-            if (house) handleSceneSelection([house.id]);
+          siteBoundary={homeStudioBoundary}
+          maxHeightFt={homeHeightLimitFt}
+          governingRulesLoaded={governingRulesLoaded}
+          onCommitMixedHomes={(requests, lock, intent) => {
+            const ok = handleConceptAssignments(requests, lock, intent);
+            if (ok) handleSceneSelection(requests.map(r => r.houseId));
+            return ok;
           }}
-          onApplyProposal={(designId, houseId) => {
-            handleConceptApply(designId, houseId);
-            handleSceneSelection([houseId]);
+          onClose={() => setPlansWorkspaceOpen(false)}
+          onOpenLotDesigner={({ lotKey, designId, houseIds = [] }) => {
+            const houses = residentialHomes(baseElements);
+            const house = houses.find(e => e.id === lotKey || e.properties?.lotId === lotKey) ??
+              houses.find(e => e.id === `lanes-house-${String(lotKey).replace(/^lanes-lot-/, '')}`) ??
+              houses.find(e => houseIds.includes(e.id)) ?? houses.find(e => e.id === sceneSelectedIds[0]) ?? houses[0];
+            if (!house) return;
+            closeBuildablePlans();
+            setHomeDesignerTarget({ houseId: house.id, designId: designId ?? null, houseIds });
+            setHomesOpen(true);
+            handleSceneSelection(houseIds.length ? houseIds : [house.id]);
           }}
         />
       </React.Suspense></ErrorBoundary>}
+      {homeAssignmentError && <div role="alert" data-testid="home-assignment-error" className="flex justify-between gap-3 border-y border-amber-200 bg-amber-50 px-4 py-1.5 text-sm text-amber-950"><span>{homeAssignmentError}</span><button type="button" className="underline" onClick={() => setHomeAssignmentError(null)}>Dismiss</button></div>}
       {homeHistory && !activeHome && <div role="status" data-testid="home-change-status" className="flex flex-wrap items-center justify-between gap-2 border-y border-sky-200 bg-sky-50 px-4 py-1 text-xs text-sky-950">
         <span>{homeHistory.message}</span>
         <span className="flex gap-3">
@@ -5498,11 +5619,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             const b = homeLockConflict.before;
             setHomeLockConflict(null);
             setSfV1Summary(b.summary);
+            setThV3Summary(b.th);
             setSfImperviousBaseSf(b.impBase);
+            setPlanBasis(b.basis);
+            setPlanLineage(b.lineage);
+            setSfV1Shown(b.shown);
+            sfV1ShownRef.current = b.shown;
+            thParamsRef.current = b.thOptions;
             sfV1OverrideRef.current = b.override;
             setSfV1Override(b.override);
             setHomeCarry(null);
-            homeAssignmentsRef.current = { parcel: parcelIdStr, list: assignmentsFromElements(b.elements).map(a => ({ ...a, lock: homeAssignmentsRef.current.list.some(x => x.lock && Math.hypot(x.lotCentre[0] - a.lotCentre[0], x.lotCentre[1] - a.lotCentre[1]) < 0.5) })) };
+            homeAssignmentsRef.current = { parcel: parcelIdStr, list: b.assignments };
             setPlanOutput(b.elements, b.metrics);
           }}>Return to the previous plan</button>
           <button type="button" className="underline" data-testid="home-lock-accept" onClick={() => setHomeLockConflict(null)}>Keep the new plan</button>
@@ -5683,10 +5810,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                     parcelId: parcelIdStr,
                     rows: stockRows,
                     onOpen: homesAvailable
-                      ? () => {
-                          openBuildablePlansForParcel(parcelIdStr, 'review');
-                          setHomesOpen(true);
-                        }
+                      ? () => openBuildablePlansForParcel(parcelIdStr, 'review')
                       : null,
                     schedule: homesSchedule(baseElements),
                     starters: starterReport?.parcel === parcelIdStr ? { report: starterReport.report, skipped: starterReport.skipped, pending: !!starterReport.pending } : null,
@@ -6026,7 +6150,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             {(homesAvailable || (apartmentMassing && !classicDrawing && !!scene?.buildings.length) || hasGarage) && (
               <nav className="rounded-lg border border-gray-200 bg-white" aria-label="Plans" data-testid="inspector-links">
                 {homesAvailable ? (
-                  <button type="button" onClick={() => setHomesOpen(true)} className="flex w-full items-center gap-3 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50" data-testid="inspector-building-plans">
+                  <button type="button" onClick={() => { closeBuildablePlans(); setHomesOpen(true); }} className="flex w-full items-center gap-3 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50" data-testid="inspector-building-plans">
                     <LayersIcon className="h-5 w-5" /><span className="flex-1 text-left">Building &amp; unit plans</span><span aria-hidden>→</span>
                   </button>
                 ) : apartmentMassing && !classicDrawing && !!scene?.buildings.length ? (

@@ -122,6 +122,8 @@ export interface SceneBuilding extends SceneFeature {
     fitReason: string | null;
     entryAnchorFt: [number, number] | null;
     vehicleAnchorFt: [number, number] | null;
+    /** 3D geometry resolution, separate from legal lot fit and from placement status. */
+    model?: { status: 'plan-model'; fingerprint: string } | { status: 'schematic'; reason: string };
   } | null;
 }
 

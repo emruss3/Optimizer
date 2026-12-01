@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HOME_DESIGNS, findHome } from '../../src/features/site-plan/housing/originalDesigns';
 import { createGroundFrame } from '../../src/features/site-plan/scene/frame';
+import { authoredHomeModelFingerprint, authoredHomeRevision } from '../../src/features/site-plan/scene/homeRenderIdentity';
 import { designBounds, roofHeight } from '../../src/features/site-plan/housing/drawings';
 import { buildMassingData } from '../../src/features/site-plan/ui/massingData';
 import { buildSiteModel } from '../../src/features/site-plan/render3d/siteScene';
@@ -26,11 +27,12 @@ Object.assign(window, {
     const [bx, by, bw, bd] = home.volumes[0]!.rect;
     const house = element(id, 'building', home.name, rectangle(bx, by, bw, bd), {
       house: !home.attached, townhome: !!home.attached, housingDesignId: id, homeOrigin: frame.fromFeet([0, 0]),
+      housingAssetVersion: authoredHomeRevision(home), housingElevation: 'Original', housingMirror: 'none',
       homeAxis: frame.fromFeet([1, 0]), heightFt: roofHeight(home), floors: home.levels.length,
     });
     const lot = rectangle(x - 8, y - 18, w + 16, d + 32);
     const data = buildMassingData([house], { parcelRing: lot.coordinates[0] });
-    if (data.slabs.filter(s => s.id === id).length < 12) throw new Error('The placement model fell back to a generic house');
+    if (!data.authoredHomes?.includes(id)) throw new Error('The placement model did not resolve the selected authored house');
     const model = buildSiteModel(data, { noContext: true, light: true });
     const stage = createStage(undefined, model, { width: imageWidth, height: imageHeight, pixelRatio: 1, preserve: true, light: true });
     try {
@@ -67,7 +69,8 @@ Object.assign(window, {
         stage.render(camera);
         pictures[shot] = stage.renderer.domElement.toDataURL('image/webp', 0.88);
       }
-      return { pictures, assemblySlabs: data.slabs.length, floors: home.levels.length };
+      return { pictures, assemblySlabs: data.slabs.length, floors: home.levels.length,
+        fingerprint: authoredHomeModelFingerprint(home), revision: authoredHomeRevision(home), width: imageWidth, height: imageHeight };
     } finally {
       stage.dispose();
       model.dispose();

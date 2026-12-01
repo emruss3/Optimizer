@@ -160,7 +160,7 @@ export class Kit {
    * not a window. Unset, every opening is drawn.
    */
   shut: ((w: Wall, s: number, z: number) => 'blank' | 'garage' | null) | null = null;
-  constructor(readonly id: string, readonly label: string) { this.seed = hashId(id); }
+  constructor(readonly id: string, readonly label: string, seedKey = id) { this.seed = hashId(seedKey); }
 
   /**
    * One bay of a parking level, from s0 to s1 along a wall and z0 to z1: a concrete face with a

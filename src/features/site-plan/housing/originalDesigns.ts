@@ -7,9 +7,12 @@ export type Point = [number, number];
 export type Rect = [number, number, number, number]; // left, front, width, depth
 export type Face = 'front' | 'right' | 'back' | 'left';
 export type Finish = 'lap' | 'brick' | 'board' | 'limewash' | 'stone' | 'cedar';
+export type RoomProgram = 'bedroom' | 'full-bath' | 'half-bath' | 'circulation' | 'other';
 export interface Room {
   name: string;
   rect: Rect;
+  /** Program classification, separate from the room's presentation label. */
+  program?: RoomProgram;
 }
 export interface Level {
   name: string;
@@ -63,6 +66,8 @@ export interface HomeDesign {
   porches: Porch[];
   parking: 'pad' | 'front' | 'rear' | 'side';
   cars: number;
+  /** Documented room counts when the drawing is a proxy and doesn't reproduce the source room layout. */
+  sourceProgram?: { beds: number; baths?: number };
   attached?: boolean;
   /** This drawn detached rear-load study needs separate mapped front and rear approaches. */
   rearLoadPrecedent?: { source: string };

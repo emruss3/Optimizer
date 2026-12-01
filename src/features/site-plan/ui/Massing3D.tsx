@@ -15,6 +15,7 @@ import { SceneInspector } from './SceneInspector';
 import { RenderView } from '../render3d/RenderView';
 import { DEFAULT_RENDER_SUN } from '../render3d/shots';
 import { useArchStyle } from './archStyle';
+import { HomeModelNotice } from './HomeModelNotice';
 
 const ORBIT_VIEW = new OrbitView({ orbitAxis: 'Z' });
 
@@ -100,7 +101,7 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
     return () => window.removeEventListener('error', onWindowError);
   }, []);
   const archStyle = useArchStyle();
-  const { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, shrubs, walks, curbs, roads, stripes, cars, origin } = useMemo(
+  const { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, shrubs, walks, curbs, roads, stripes, cars, origin, homeModelIssues } = useMemo(
     () =>
       buildMassingData(elements, {
         style: archStyle,
@@ -667,6 +668,7 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
           ))}
         </div>
       )}
+      <HomeModelNotice issues={homeModelIssues} selectedId={selectedId} />
       {selected && (
         <SceneInspector building={selected} onClose={onSelect ? () => onSelect(null) : undefined} className="absolute right-2 bottom-2" />
       )}

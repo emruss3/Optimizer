@@ -1,4 +1,4 @@
-import type { Face, HomeDesign, Point, Rect, Room } from './originalDesigns';
+import type { Face, HomeDesign, Point, Rect, Room, RoomProgram } from './originalDesigns';
 
 export interface Cut {
   at: number;
@@ -42,10 +42,22 @@ export function floorArea(h: HomeDesign, floor: number, heated = false) {
     0,
   );
 }
+/** Classify legacy room labels by the whole label, not a substring such as "Bedroom hall". */
+export function roomProgram(room: Pick<Room, 'name' | 'program'>): RoomProgram {
+  if (room.program) return room.program;
+  const name = room.name.trim();
+  if (/^(?:(?:primary )?bedroom(?: \d+)?|guest room)$/i.test(name)) return 'bedroom';
+  if (/^(?:(?:primary |shower )?bath(?: \d+)?|bathroom(?: \d+)?)$/i.test(name)) return 'full-bath';
+  if (/^(?:powder(?: room)?|half[- ]bath)$/i.test(name)) return 'half-bath';
+  return 'other';
+}
+
 export function program(h: HomeDesign) {
   const rooms = h.levels.flatMap((l) => l.rooms),
-    beds = rooms.filter((r) => /bedroom|Guest room/i.test(r.name)).length;
-  const baths = rooms.reduce((n, r) => n + (/bath/i.test(r.name) ? 1 : r.name === 'Powder' ? 0.5 : 0), 0);
+    uses = rooms.map(roomProgram);
+  const beds = h.sourceProgram?.beds ?? uses.filter((use) => use === 'bedroom').length;
+  const baths = h.sourceProgram?.baths ??
+    uses.reduce((n, use) => n + (use === 'full-bath' ? 1 : use === 'half-bath' ? 0.5 : 0), 0);
   return { beds, baths, heated: h.levels.reduce((sum, _, i) => sum + floorArea(h, i, true), 0) };
 }
 function edges({ name, rect: [x, y, w, d] }: Room): WallRun[] {

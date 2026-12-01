@@ -42,6 +42,8 @@ describe('The Lanes in the product (audit 99ebcc9: a real route, sourced, with w
     expect(home37.schematicPlan).toBe(true);
     expect(home37.standIn).toBe(false);
     const unit = LANES_PHASE1_UNITS.find(u => u.unitIndex === 37)!;
-    expect(projectPlansFor(unit.ogcFid)?.designIds.length).toBe(3);
+    const linked = projectPlansFor(unit.ogcFid)?.designIds;
+    expect(linked).toHaveLength(8);
+    expect(linked).toContain('tn-west-heiman-d-presentation-v1');
   });
 });

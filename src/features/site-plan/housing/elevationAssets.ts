@@ -2,6 +2,8 @@ import { findHome } from './originalDesigns';
 import type { Face } from './originalDesigns';
 import { WEST_HEIMAN_IDS } from './westHeimanDesigns';
 import { MIDDLE_TENNESSEE_IDS } from './middleTennesseeDesigns';
+import { authoredHomeModelFingerprint, authoredHomeRevision } from '../scene/homeRenderIdentity';
+import modelPreviewManifest from './modelPreviewManifest.json';
 
 /**
  * Home Studio photoreal elevation WebPs exist only for these concept ids
@@ -45,9 +47,14 @@ export function exteriorRendering(id: string): string {
   return scenes.has(id) ? photorealElevationSrc(id, 'front') : '/home-designs/' + id + '.webp';
 }
 
-/** Each authored plan now has a front and rear capture from the placement renderer. */
+/** A stale still is not a model preview. Use the receipt's content hash as its cache key. */
 export function modelExterior(id: string, side: 'front' | 'rear'): string | null {
-  return findHome(id) ? `/home-designs/model-v1/${id}-${side}.webp` : null;
+  const design = findHome(id);
+  const models: Record<string, { fingerprint: string; revision: string; views: Record<'front' | 'rear', { sha256: string }> }> = modelPreviewManifest.models;
+  const receipt = models[id];
+  if (!design || !receipt || receipt.revision !== authoredHomeRevision(design) || receipt.fingerprint !== authoredHomeModelFingerprint(design)) return null;
+  const digest = receipt.views[side]?.sha256;
+  return digest ? `/home-designs/model-v1/${id}-${side}.webp?v=${digest}` : null;
 }
 
 export function interiorRenderings(id: string): { name: string; src: string }[] {

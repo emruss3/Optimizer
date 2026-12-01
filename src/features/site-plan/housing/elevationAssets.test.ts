@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { HOME_DESIGNS } from './originalDesigns';
 import { WEST_HEIMAN_IDS, WEST_HEIMAN_TYPE_IDS } from './westHeimanDesigns';
@@ -57,7 +58,9 @@ it('ships two actual-model assets for every authored plan, including Pocket Cott
   for (const home of HOME_DESIGNS) for (const face of ['front', 'rear'] as const) {
     const src = modelExterior(home.id, face);
     expect(src, home.id).not.toBeNull();
-    expect(existsSync(resolve(process.cwd(), 'public', src!.slice(1))), src ?? undefined).toBe(true);
+    const [asset, cacheKey] = src!.split('?v=');
+    const bytes = readFileSync(resolve(process.cwd(), 'public', asset!.slice(1)));
+    expect(createHash('sha256').update(bytes).digest('hex'), src ?? undefined).toBe(cacheKey);
   }
   expect(modelExterior('abhp:1754-00010', 'front')).toBeNull();
 });

@@ -26,7 +26,8 @@ export type PlacementState =
   | 'suggested' // starter / auto suggestion
   | 'preview' // studio preview, not committed
   | 'recorded' // as-recorded / reference-block illustrative placement
-  | 'applied-locked' // user-committed placement
+  | 'applied' // user-committed, not pinned through a re-solve
+  | 'applied-locked' // user-committed and pinned through re-solves
   | 'needs-recheck'; // sheet or lot changed since last fit
 
 export const MATURITY_LABEL: Record<DesignMaturity, string> = {
@@ -49,6 +50,7 @@ export const PLACEMENT_LABEL: Record<PlacementState, string> = {
   suggested: 'Suggested placement',
   preview: 'Preview placement',
   recorded: 'As-recorded / illustrative placement',
+  applied: 'Applied',
   'applied-locked': 'Applied · locked',
   'needs-recheck': 'Needs recheck',
 };
@@ -127,7 +129,7 @@ export function placementStateFromHouse(
     return 'recorded';
   }
   if (properties.housingPlacementStatus === 'placed' || properties.housingPlacementStatus === 'schematic') {
-    return 'applied-locked';
+    return properties.housingAssignmentLocked === true ? 'applied-locked' : 'applied';
   }
   return 'pad';
 }

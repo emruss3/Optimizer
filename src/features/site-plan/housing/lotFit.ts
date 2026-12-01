@@ -7,22 +7,22 @@
  * lot is larger than the lot. This module works on the true polygon:
  *
  *   1. The lot ring is converted once to local ground feet (createGroundFrame).
- *   2. The front edge is the lot edge the lot's own driveway meets, or failing
- *      that, the edge a street or lane meets. With neither, the lot is not
- *      fitted: an unresolved front cannot be guessed.
+ *   2. Prefer the recorded frontage. Otherwise, infer cautiously from the run
+ *      shared with a mapped street or the apparent lot driveway. Inferred
+ *      frontage is suitable for a preliminary listing screen only.
  *   3. Every lot edge is classed front, rear or side by its direction relative
  *      to the front, and the footprint must keep that setback from it.
- *   4. The footprint is tried with its porch face along the front and, where
- *      the design allows, turned 90°, slid across the lot in 1 ft steps from
- *      the front setback back. The first position that is inside the lot,
- *      keeps every setback and stays off the driveway wins.
+ *   4. Keep the listed porch facing the frontage. Check the outline, holes,
+ *      setbacks, driveway and mapped exclusions on each trial.
  *
  * Pie lots and outlines of more than four edges are fitted on their true
  * outline when their own driveway fixes the front edge; with only a street
  * nearby they are refused, because which edge is the front is not known.
  */
+import polygonClipping from 'polygon-clipping';
 import type { Element } from '../../../engine/types';
 import { createGroundFrame, type GroundFrame } from '../scene/frame';
+import { isMappedAlley } from '../scene/mappedAlley';
 import type { DesignFitResult, HousingDesignRecord, HousingPlacement } from './types';
 
 export type Pt = [number, number];
@@ -34,11 +34,15 @@ export interface LotGeometry {
   ringFt: Pt[];
   /** Index into ringFt of the front edge (ringFt[i] → ringFt[i+1]), or null when unresolved. */
   frontEdge: number | null;
-  frontSource: 'driveway' | 'street' | null;
+  frontSource: 'recorded' | 'driveway' | 'street' | null;
   setbacks: Setbacks;
   lotKind: string | null;
   /** Driveway pieces on this lot, ground feet: the house must stay off them. */
   drivesFt: Pt[][];
+  /** As-drawn polygon holes and mapped no-build polygons are never eligible extent. */
+  holesFt?: Pt[][];
+  exclusionsFt?: Pt[][][];
+  missingExclusionGeometry?: boolean;
   frame: GroundFrame;
 }
 
@@ -127,39 +131,76 @@ function polyPolyDist(p: Pt[], q: Pt[]): number {
   return m;
 }
 
-function polysOverlap(p: Pt[], q: Pt[]): boolean {
-  if (polyPolyDist(p, q) > 1e-6) return p.some(v => pointInPolygon(v, q)) || q.some(v => pointInPolygon(v, p));
-  // touching or crossing: crossing edges overlap; a shared boundary alone does not
-  for (let i = 0; i < p.length; i++) {
-    for (let j = 0; j < q.length; j++) {
-      if (segsCross(p[i]!, p[(i + 1) % p.length]!, q[j]!, q[(j + 1) % q.length]!)) return true;
-    }
-  }
-  const cp = mul(p.reduce((s, v) => add(s, v), [0, 0] as Pt), 1 / p.length);
-  return pointInPolygon(cp, q);
+const close = (ring: Pt[]): Pt[] => [...openRing(ring), ring[0]!];
+const regionArea = (region: Pt[][][]): number => region.reduce(
+  (sum, poly) => sum + Math.abs(signedArea(poly[0] ?? [])) - poly.slice(1).reduce((out, r) => out + Math.abs(signedArea(r)), 0), 0,
+);
+function overlapsPolygon(p: Pt[], q: Pt[][]): boolean {
+  if (!q[0]?.length) return false;
+  const bounds = (ring: Pt[]) => [
+    Math.min(...ring.map(v => v[0])), Math.min(...ring.map(v => v[1])),
+    Math.max(...ring.map(v => v[0])), Math.max(...ring.map(v => v[1])),
+  ] as const;
+  const a = bounds(p), b = bounds(q[0]);
+  if (a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]) return false;
+  try { return regionArea(polygonClipping.intersection([close(p)], q.map(close))) > 0.0001; }
+  catch { return true; }
+}
+const polysOverlap = (p: Pt[], q: Pt[]): boolean => overlapsPolygon(p, [q]);
+
+function polygonsOf(el: Element): Pt[][][] {
+  const g = el.geometry as { type?: string; coordinates?: unknown } | undefined;
+  const c = g?.coordinates;
+  const raw = g?.type === 'MultiPolygon' ? c as number[][][][] : g?.type === 'Polygon' ? [c as number[][][]] : [];
+  if (!Array.isArray(raw)) return [];
+  const valid = raw.every(p => Array.isArray(p) && p.length && p.every(
+    ring => Array.isArray(ring) && ring.length >= 3 && ring.every(v => Number.isFinite(v[0]) && Number.isFinite(v[1])),
+  ));
+  return valid ? raw as Pt[][][] : [];
 }
 
-const ringOf = (el: Element): Pt[] | null => {
-  const g = el.geometry as { type?: string; coordinates?: unknown } | undefined;
-  const c = g?.coordinates as unknown;
-  const ring = g?.type === 'MultiPolygon' ? (c as number[][][][])?.[0]?.[0] : (c as number[][][])?.[0];
-  if (!Array.isArray(ring) || ring.length < 3) return null;
-  return ring.map(p => [Number(p[0]), Number(p[1])] as Pt);
-};
+/** Shared with the authored geometry path. Positive evidence only, not a colour heuristic. */
+export function isMappedHomeExclusion(element: Element): boolean {
+  const p = element.properties ?? {};
+  return Boolean(p.hazardKind || p.constraintSource || p.accessStrip || p.noBuild === true || p.noBuildKind ||
+    p.kind === 'row' || /easement|right.of.way|floodway|wetland|stream buffer|no.build|detention|stormwater/i.test(element.name ?? ''));
+}
 
 /** Edge of `ring` nearest to `target` (both ground feet), with that distance. */
-function nearestEdge(ring: Pt[], target: Pt[]): { index: number; dist: number } {
-  let best = { index: -1, dist: Infinity };
+type EdgeMatch = { index: number; dist: number; run: number };
+/** Rank the amount of an edge adjoining infrastructure, not the distance to a shared corner. */
+function edgeMatches(ring: Pt[], target: Pt[]): EdgeMatch[] {
+  const found: EdgeMatch[] = [];
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
+    const edge = sub(b, a), length = len(edge);
+    if (length <= 1e-6) continue;
     let d = Infinity;
     for (let j = 0; j < target.length; j++) d = Math.min(d, segSegDist(a, b, target[j]!, target[(j + 1) % target.length]!));
-    // prefer the longer edge on a tie (a driveway touching a corner meets two edges)
-    if (d < best.dist - 0.5 || (Math.abs(d - best.dist) <= 0.5 && len(sub(b, a)) > len(sub(ring[(best.index + 1) % ring.length]!, ring[best.index]!)))) {
-      best = { index: i, dist: d };
+    if (d > FRONT_TOUCH_FT) continue;
+    const samples = Math.max(2, Math.min(256, Math.ceil(length)));
+    let hits = 0;
+    for (let j = 0; j < samples; j++) {
+      const p = add(a, mul(edge, (j + 0.5) / samples));
+      if (pointInPolygon(p, target) || target.some((q, k) => pointSegDist(p, q, target[(k + 1) % target.length]!) <= FRONT_TOUCH_FT)) hits++;
     }
+    const run = hits * length / samples;
+    if (run >= 1) found.push({ index: i, dist: d, run });
   }
-  return best;
+  return found;
+}
+
+function drivewayEdgeMatches(ring: Pt[], driveway: Pt[]): EdgeMatch[] {
+  // The driveway's long direction must approach the lot edge. A corner drive
+  // sharing a long side boundary does not turn that side into frontage.
+  const segments = driveway.map((a, i) => sub(driveway[(i + 1) % driveway.length]!, a));
+  const longest = segments.reduce((a, b) => len(b) > len(a) ? b : a, [0, 0] as Pt);
+  const length = len(longest);
+  if (length < 1) return [];
+  return edgeMatches(ring, driveway).filter(({ index }) => {
+    const v = sub(ring[(index + 1) % ring.length]!, ring[index]!);
+    return Math.abs(cross(v, longest)) / (len(v) * length) >= 0.5;
+  });
 }
 
 const FRONT_TOUCH_FT = 3;
@@ -167,7 +208,8 @@ const FRONT_TOUCH_FT = 3;
 const DRIVE_REACH_FT = 25;
 
 const isStreetLike = (e: Element) =>
-  /(^|[-:])(street|row|lane|alley)-\d+$/.test(e.id) || (e.type === 'circulation' && e.properties?.kind !== 'driveway');
+  !isMappedAlley(e) && (e.type === 'road' || /(^|[-:])(street|row|lane)-\d+$/.test(e.id) ||
+    (e.type === 'circulation' && /street|private lane|shared private drive|mews/i.test(e.name ?? '')));
 
 /**
  * Build the ground-feet geometry of one lot, with its front edge taken from
@@ -175,7 +217,10 @@ const isStreetLike = (e: Element) =>
  * values when present, else the fallback.
  */
 export function lotGeometry(lot: Element, elements: Element[], fallback: Setbacks): LotGeometry | null {
-  const raw = ringOf(lot);
+  const regions = polygonsOf(lot);
+  // A detached home needs one documented connected lot; don't silently discard a split component.
+  if (regions.length !== 1) return null;
+  const raw = regions[0]?.[0];
   if (!raw) return null;
   const frame = createGroundFrame(raw[0]![0], raw[0]![1]);
   const toFt = (r: Pt[]) => ccw(openRing(r.map(p => frame.toFeet(p) as Pt)));
@@ -183,33 +228,58 @@ export function lotGeometry(lot: Element, elements: Element[], fallback: Setback
   if (ringFt.length < 3) return null;
 
   const drives: Pt[][] = [];
+  const streetMatches: EdgeMatch[] = [];
+  const driveMatches: EdgeMatch[] = [];
+  const ownDriveMatches: EdgeMatch[] = [];
+  const exclusionsFt: Pt[][][] = [];
+  let missingExclusionGeometry = false;
   for (const e of elements) {
-    if (e.properties?.kind !== 'driveway') continue;
-    const r = ringOf(e);
-    if (!r) continue;
-    const ft = toFt(r);
-    if (polyPolyDist(ringFt, ft) <= FRONT_TOUCH_FT || polysOverlap(ringFt, ft)) drives.push(ft);
+    if (e.id === lot.id) continue;
+    const p = e.properties ?? {};
+    const exclusion = isMappedHomeExclusion(e);
+    const street = isStreetLike(e);
+    if (p.kind !== 'driveway' && !street && !exclusion) continue;
+    const mapped = polygonsOf(e);
+    if (exclusion && !mapped.length) missingExclusionGeometry = true;
+    for (const region of mapped) {
+      const ft = toFt(region[0]!);
+      if (exclusion) exclusionsFt.push(region.map(toFt));
+      if (p.kind === 'driveway') {
+        if (polyPolyDist(ringFt, ft) <= FRONT_TOUCH_FT || polysOverlap(ringFt, ft)) {
+          drives.push(ft);
+          const owner = p.lotId ?? p.forLot;
+          const matches = drivewayEdgeMatches(ringFt, ft);
+          if (owner == null) driveMatches.push(...matches);
+          else if (String(owner) === lot.id || String(owner) === /(?:lot-|:)(\d+)$/.exec(lot.id)?.[1]) ownDriveMatches.push(...matches);
+        }
+      } else if (street) streetMatches.push(...edgeMatches(ringFt, ft));
+    }
   }
   let frontEdge: number | null = null;
   let frontSource: LotGeometry['frontSource'] = null;
-  for (const d of drives) {
-    const n = nearestEdge(ringFt, d);
-    if (n.index >= 0 && n.dist <= FRONT_TOUCH_FT && frontEdge == null) { frontEdge = n.index; frontSource = 'driveway'; }
+  const bestOf = (matches: EdgeMatch[]): EdgeMatch | undefined => {
+    const [best, second] = matches.sort((a, b) => b.run - a.run || a.dist - b.dist || a.index - b.index)
+      .filter((m, i, all) => all.findIndex(o => o.index === m.index) === i);
+    return best && second && Math.abs(best.run - second.run) < 1 && Math.abs(best.dist - second.dist) < 0.5 ? undefined : best;
+  };
+  const front = lot.properties?.homeFrontage3857 as unknown;
+  if (Array.isArray(front) && front.length === 2 && front.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) {
+    const best = bestOf(edgeMatches(ringFt, (front as Pt[]).map(p => frame.toFeet(p) as Pt)));
+    if (best) { frontEdge = best.index; frontSource = 'recorded'; }
   }
   if (frontEdge == null) {
-    let best: { index: number; dist: number } | null = null;
-    for (const e of elements) {
-      if (!isStreetLike(e)) continue;
-      const r = ringOf(e);
-      if (!r) continue;
-      const n = nearestEdge(ringFt, toFt(r));
-      if (n.index >= 0 && n.dist <= FRONT_TOUCH_FT && (!best || n.dist < best.dist)) best = n;
-    }
-    if (best) { frontEdge = best.index; frontSource = 'street'; }
+    const bestStreet = bestOf(streetMatches);
+    const bestDrive = bestOf(ownDriveMatches.length ? ownDriveMatches : driveMatches);
+    // The street-facing property line defines frontage. The driveway may enter at the side or back.
+    if (bestStreet) { frontEdge = bestStreet.index; frontSource = 'street'; }
+    else if (bestDrive && !streetMatches.length) { frontEdge = bestDrive.index; frontSource = 'driveway'; }
   }
 
   const sb = lot.properties?.homeSetbacksFt as Record<string, unknown> | undefined;
-  const own = sb && ['front', 'side', 'rear'].every(k => Number.isFinite(Number(sb[k])) && Number(sb[k]) >= 0)
+  const own = sb && ['front', 'side', 'rear'].every(k => {
+    const value = sb[k];
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  })
     ? { front: Number(sb.front), side: Number(sb.side), rear: Number(sb.rear) }
     : null;
 
@@ -221,6 +291,9 @@ export function lotGeometry(lot: Element, elements: Element[], fallback: Setback
     setbacks: own ?? fallback,
     lotKind: typeof lot.properties?.lotKind === 'string' ? lot.properties.lotKind : null,
     drivesFt: drives,
+    holesFt: regions[0]!.slice(1).map(toFt),
+    exclusionsFt,
+    missingExclusionGeometry,
     frame,
   };
 }
@@ -229,13 +302,14 @@ export function lotGeometry(lot: Element, elements: Element[], fallback: Setback
 export function fitStockDesignInLot(design: HousingDesignRecord, lot: LotGeometry, lotIndex: number): LotFitResult {
   const W = design.footprint.widthFt, D = design.footprint.depthFt;
   if (!(W > 0) || !(D > 0)) return { placement: null, status: 'unplaced', reason: 'design footprint not stated' };
+  if (lot.missingExclusionGeometry) return { placement: null, status: 'unplaced', reason: 'mapped no-build geometry cannot be checked' };
   if (lot.frontEdge == null) {
     return { placement: null, status: 'unplaced', reason: 'frontage unresolved: no driveway or street meets this lot' };
   }
   // A pie or many-sided lot is fitted on its true outline only when its own
   // driveway says which edge is the front; a street merely nearby does not.
   const irregular = lot.lotKind === 'pie' || lot.ringFt.length > 4;
-  if (irregular && lot.frontSource !== 'driveway') {
+  if (irregular && lot.frontSource === 'street') {
     return {
       placement: null,
       status: 'unplaced',
@@ -264,8 +338,7 @@ export function fitStockDesignInLot(design: HousingDesignRecord, lot: LotGeometr
 
   const porchAlong = design.porchFace === 'width' ? W : D;
   const porchBack = design.porchFace === 'width' ? D : W;
-  const orientations: Array<{ along: number; back: number; turned: boolean }> = [{ along: porchAlong, back: porchBack, turned: false }];
-  if (porchAlong !== porchBack) orientations.push({ along: porchBack, back: porchAlong, turned: true });
+  const orientations = [{ along: porchAlong, back: porchBack }];
 
   const rectAt = (s: number, t: number, along: number, back: number): Pt[] => {
     const o = add(add(fa, mul(u, s)), mul(n, t));
@@ -276,9 +349,10 @@ export function fitStockDesignInLot(design: HousingDesignRecord, lot: LotGeometr
     y0: Math.min(...d.map(p => p[1])), y1: Math.max(...d.map(p => p[1])),
   }));
   const needReach = lot.frontSource === 'driveway' && lot.drivesFt.length > 0;
+  const failedChecks = new Set<string>();
   const fits = (rect: Pt[]): boolean => {
     // cheapest first: corners inside the lot
-    if (!rect.every(p => pointInPolygon(p, ring))) return false;
+    if (!rect.every(p => pointInPolygon(p, ring) || ring.some((q, i) => pointSegDist(p, q, ring[(i + 1) % ring.length]!) < 1e-6))) return false;
     // a quick box test before the exact reach: no drive box within reach → out
     if (needReach) {
       const x0 = Math.min(rect[0]![0], rect[1]![0], rect[2]![0], rect[3]![0]), x1 = Math.max(rect[0]![0], rect[1]![0], rect[2]![0], rect[3]![0]);
@@ -291,7 +365,13 @@ export function fitStockDesignInLot(design: HousingDesignRecord, lot: LotGeometr
         if (segSegDist(rect[k]!, rect[(k + 1) % 4]!, a, b) < edgeSetback[i]! - 1e-6) return false;
       }
     }
-    if (!lot.drivesFt.every(d => !polysOverlap(rect, d))) return false;
+    if (!lot.drivesFt.every(d => !polysOverlap(rect, d))) { failedChecks.add('driveway conflicts'); return false; }
+    if (lot.holesFt?.some(h => polysOverlap(rect, h))) { failedChecks.add('excluded lot holes'); return false; }
+    if (lot.exclusionsFt?.some(p => overlapsPolygon(rect, p))) { failedChecks.add('mapped no-build areas'); return false; }
+    if (edgeSetback.some(v => v === 0)) {
+      try { if (regionArea(polygonClipping.difference([close(rect)], [close(ring)])) > 0.0001) return false; }
+      catch { return false; }
+    }
     // the lot's driveway still has to reach the house (or its parking beside it)
     if (needReach && Math.min(...lot.drivesFt.map(d => polyPolyDist(rect, d))) > DRIVE_REACH_FT) return false;
     return true;
@@ -311,18 +391,35 @@ export function fitStockDesignInLot(design: HousingDesignRecord, lot: LotGeometr
     const sLo = Math.max(sMin, win ? win.s0 - o.along : -Infinity);
     const sHi = Math.min(sMax - o.along, win ? win.s1 : Infinity);
     if (sHi < sLo - 1e-6) continue;
-    // 1 ft steps; 2 ft on a large search window (a long drive), which keeps a lot under ~0.5 s
+    // Include exact edge-alignment events (a narrow clear slot may sit between
+    // two grid samples), then use 1 or 2 ft trials for the broad search.
     const step = (tEnd - tStart) * (sHi - sLo) > 20000 ? 2 : 1;
-    for (let t = tStart; t <= tEnd + 1e-6; t += step) {
-      // centred on the front edge first (clamped into the window), then outward in 1 ft steps
-      const centre = Math.min(Math.max(frontMid - o.along / 2, sLo), sHi);
-      const span = Math.ceil(Math.max(centre - sLo, sHi - centre) / step) + 1;
-      for (let k = 0; k <= 2 * span; k++) {
-        const s = centre + step * (k % 2 === 0 ? k / 2 : -(k + 1) / 2);
+    const obstacles = [...lot.drivesFt, ...(lot.holesFt ?? []), ...(lot.exclusionsFt ?? []).map(p => p[0] ?? [])];
+    const boundsAlong = (r: Pt[], axis: Pt) => {
+      const projected = r.map(p => dot(sub(p, fa), axis));
+      return [Math.min(...projected), Math.max(...projected)];
+    };
+    const bounded = (v: number, low: number, high: number) => v >= low - 1e-6 && v <= high + 1e-6;
+    const candidateS = [sLo, sHi, ...obstacles.flatMap(r => {
+      const [lo = Infinity, hi = -Infinity] = boundsAlong(r, u);
+      return [lo - o.along - 0.001, hi + 0.001];
+    })].filter(v => bounded(v, sLo, sHi));
+    const candidateT = [tStart, tEnd, ...obstacles.flatMap(r => {
+      const [lo = Infinity, hi = -Infinity] = boundsAlong(r, n);
+      return [lo - o.back - 0.001, hi + 0.001];
+    })].filter(v => bounded(v, tStart, tEnd));
+    for (let t = tStart + step; t <= tEnd + 1e-6; t += step) candidateT.push(t);
+    // centred on the front edge first (clamped into the window), then outward
+    const centre = Math.min(Math.max(frontMid - o.along / 2, sLo), sHi);
+    const span = Math.ceil(Math.max(centre - sLo, sHi - centre) / step) + 1;
+    for (let k = 0; k <= 2 * span; k++) candidateS.push(centre + step * (k % 2 === 0 ? k / 2 : -(k + 1) / 2));
+    const sortedS = [...new Set(candidateS)].sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
+    for (const t of [...new Set(candidateT)].sort((a, b) => a - b)) {
+      for (const s of sortedS) {
         if (s < sLo - 1e-6 || s > sHi + 1e-6) continue;
         const rect = rectAt(s, t, o.along, o.back);
         if (!fits(rect)) continue;
-        const rotationDeg = (Math.atan2(u[1], u[0]) * 180) / Math.PI + (o.turned ? 90 : 0);
+        const rotationDeg = (Math.atan2(u[1], u[0]) * 180) / Math.PI;
         const entry = add(add(add(fa, mul(u, s)), mul(n, t)), mul(u, Math.min(design.entry.alongFt, o.along)));
         const placement: HousingPlacement = {
           designId: design.id,
@@ -335,7 +432,7 @@ export function fitStockDesignInLot(design: HousingDesignRecord, lot: LotGeometr
           vehicleAnchorFt: null,
           parking: design.parking,
           status: 'placed',
-          reason: `fits inside the lot ${r2(t)} ft back from the ${lot.frontSource === 'driveway' ? 'driveway' : 'street'} front, keeping ${lot.setbacks.front}/${lot.setbacks.side}/${lot.setbacks.rear} ft front/side/rear setbacks${o.turned ? ', turned 90°' : ''}`,
+          reason: `listing outline clears the drawn lot ${r2(t)} ft back from the ${lot.frontSource === 'recorded' ? 'recorded frontage' : lot.frontSource === 'driveway' ? 'driveway-inferred front' : 'street-inferred front'}, using ${lot.setbacks.front}/${lot.setbacks.side}/${lot.setbacks.rear} ft setbacks. Parking, vertical envelope and full-scale plan geometry are not verified`,
           lotIndex,
         };
         const closed = [...rect, rect[0]!];
@@ -354,6 +451,6 @@ export function fitStockDesignInLot(design: HousingDesignRecord, lot: LotGeometr
   return {
     placement: null,
     status: 'unplaced',
-    reason: `footprint ${r2(W)}×${r2(D)} ft does not fit inside the lot with its setbacks (about ${widthAvail} ft wide × ${depthAvail} ft deep to build on${lot.drivesFt.length ? `, clear of the driveway and within ${DRIVE_REACH_FT} ft of it` : ''})`,
+    reason: `screened footprint ${r2(W)}×${r2(D)} ft does not fit inside the lot with its setbacks (about ${widthAvail} ft wide × ${depthAvail} ft deep)${failedChecks.size ? `. Search encountered ${[...failedChecks].join(', ')}` : ''}`,
   };
 }

@@ -28,6 +28,8 @@
 }
 .home-mode-tabs {
   display: flex;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
   gap: 0;
   border-bottom: 1px solid #d4d9ce;
   background: #f6f7f0;
@@ -42,6 +44,11 @@
   border-color: #284e3b;
   color: #1c3228;
   font-weight: 650;
+}
+.home-studio > .home-fit-hint {
+  padding: 6px 16px;
+  margin: 0;
+  border-bottom: 1px solid #d4d9ce;
 }
 .home-stock-card {
   margin: 12px 0;

@@ -11,9 +11,9 @@ const stockWithoutElevations: HomeDesign = {
   setting: 'Buildable stock',
 };
 
-/** Studio opens on Buildable stock; Elevations live under Concept studies. */
+/** Elevations can be reviewed in the unfiltered library. */
 function openConceptElevations() {
-  fireEvent.click(screen.getByRole('tab', { name: /Authored catalog/ }));
+  fireEvent.click(screen.getByRole('tab', { name: /Plan library/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Elevations' }));
 }
 
@@ -94,6 +94,7 @@ describe('HomeStudio Elevations — photoreal vs diagram', () => {
 it('defaults to the placement model, offers both faces, and reports missing interiors', () => {
   const cottage = HOME_DESIGNS.find(h => h.id === 'tn-pocket-cottage-v1')!;
   render(<HomeStudio elements={[]} designs={[cottage]} stockPlans={[]} onClose={() => undefined} onPreview={() => undefined} />);
+  fireEvent.click(screen.getByTestId('home-tab-library'));
   const src = () => screen.getByTestId('home-exterior-model').querySelector('img')?.getAttribute('src');
   expect(src()).toContain('model-v1/tn-pocket-cottage-v1-front.webp');
   fireEvent.click(screen.getByRole('button', { name: 'Rear' }));
