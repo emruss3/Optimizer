@@ -202,7 +202,7 @@ const Page: React.FC<{ tab: ProjectTab; title?: string; subtitle?: string; child
 
 const Img: React.FC<{ svg?: string | null; src?: string | null; alt: string; testid?: string; className?: string }> = ({ svg, src, alt, testid, className = '' }) => {
   const url = svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : src ?? null;
-  return url ? <img src={url} alt={alt} className={`w-full rounded-lg bg-white object-contain ${className}`} data-testid={testid} /> : null;
+  return url ? <img src={url} alt={alt} className={`w-full rounded-lg object-contain ${/\bbg-/.test(className) ? '' : 'bg-white '}${className}`} data-testid={testid} /> : null;
 };
 
 /** A still of the 3D massing: drawn once per revision, on request of the page that shows it. */
@@ -251,21 +251,34 @@ export const OverviewPage: React.FC<{
   planSvg: string | null;
   headline: string | null;
   planState: PlanState;
+  /** the plan's program: units, mix, size, area, stories, parking, intensity (only what the plan reports) */
+  facts?: Array<{ label: string; value: string; detail?: string }>;
   findings: ComplianceFinding[];
   impact: ImpactState;
   assumptions: string;
   renders: { massing: boolean; finalRender: boolean; still: StillState };
   onGo: (t: ProjectTab) => void;
   onPrice: () => void;
-}> = ({ address, planSvg, headline, planState, findings, impact, assumptions, renders, onGo, onPrice }) => {
+}> = ({ address, planSvg, headline, planState, facts = [], findings, impact, assumptions, renders, onGo, onPrice }) => {
   const shown = [...findings].sort(bySeverity);
   return (
     <Page tab="overview">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <Card title="Site Planner" action={{ label: 'Open planner', onClick: () => onGo('planner'), testid: 'overview-open-planner' }} testid="overview-plan">
-            {planSvg ? <Img svg={planSvg} alt={`Site plan, ${address}`} testid="overview-plan-image" className="h-[360px] bg-[#f3f1ea]" /> : <PlanEmpty planState={planState} testid="overview-plan-empty" className="h-[360px]" />}
+            {planSvg ? <Img svg={planSvg} alt={`Site plan, ${address}`} testid="overview-plan-image" className="h-[300px] bg-[#f3f1ea]" /> : <PlanEmpty planState={planState} testid="overview-plan-empty" className="h-[360px]" />}
             {headline && <p className="mt-3 text-[15px] text-gray-900" data-testid="overview-headline">{headline}</p>}
+            {facts.length > 0 && (
+              <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-gray-200 pt-3 sm:grid-cols-4" data-testid="overview-facts">
+                {facts.map(f => (
+                  <div key={f.label} className={f.label === 'Unit mix' || f.label === 'Parking' ? 'col-span-2' : ''} data-testid={`overview-fact-${f.label.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
+                    <dt className="text-[12px] uppercase tracking-wide text-gray-500">{f.label}</dt>
+                    <dd className="text-[17px] font-semibold tabular-nums text-gray-900">{f.value}</dd>
+                    {f.detail && <dd className="text-[12px] text-gray-500">{f.detail}</dd>}
+                  </div>
+                ))}
+              </dl>
+            )}
             {planState.state !== 'none' && planState.state !== 'generating' && planState.reason && planSvg && <p className="mt-1 text-xs text-amber-800">{planState.reason}</p>}
           </Card>
           <Card title="Renders" action={{ label: 'Open render workspace', onClick: () => onGo('renders'), testid: 'overview-open-renders' }} testid="overview-renders">

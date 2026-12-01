@@ -5,7 +5,7 @@ import { baselineGap, impactRows, LAND_NOT_MODELED, pricingKey, readBaseline, sa
 import { complianceFindings } from './api/complianceSummary';
 import type { FinancialsResult } from './api/planFinancials';
 import FinancialImpact from './ui/FinancialImpact';
-import { CompliancePage, DocumentsPage, FinancialsPage, ProjectContextRow, ProjectHeader, ProjectTabsBar, assumptionsLabel, type PackagePart } from './ui/ProjectPages';
+import { CompliancePage, DocumentsPage, FinancialsPage, OverviewPage, ProjectContextRow, ProjectHeader, ProjectTabsBar, assumptionsLabel, type PackagePart } from './ui/ProjectPages';
 import type { ParkingCounts } from './ui/parkingCounts';
 
 const fin = (cost: number, noi: number): FinancialsResult => ({
@@ -236,5 +236,13 @@ describe('the handoff layout (2026-12-01)', () => {
     render(<FinancialsPage state={{ status: 'idle', data: null }} options={{}} planLine={null} openCheck={null} panel={<div data-testid="full-panel" />} frontier={null} onViewCheck={() => {}} />);
     expect(screen.getByTestId('full-panel')).toBeTruthy();
     expect(screen.getByTestId('financials-headline-figures').textContent).toContain('—');
+  });
+  it('calls out the plan\'s program on the Overview: units, mix, size, area, parking', () => {
+    render(<OverviewPage address="535 MAIN ST" planSvg={null} headline="131 apartments · 5 stories" planState={{ state: 'none' }} findings={[]} impact={{ status: 'none' }} assumptions="5-year hold · market figures"
+      renders={{ massing: true, finalRender: false, still: { status: 'idle' } }} onGo={() => {}} onPrice={() => {}}
+      facts={[{ label: 'Units', value: '131', detail: '40.3 per acre' }, { label: 'Average unit', value: '936 SF' }, { label: 'Unit mix', value: '13 Studio · 52 1 BR' }, { label: 'Parking', value: '238 stalls', detail: 'in a garage · 226 required' }]} />);
+    expect(screen.getByTestId('overview-fact-units').textContent).toBe('Units13140.3 per acre');
+    expect(screen.getByTestId('overview-fact-average-unit').textContent).toContain('936 SF');
+    expect(screen.getByTestId('overview-fact-parking').textContent).toContain('226 required');
   });
 });

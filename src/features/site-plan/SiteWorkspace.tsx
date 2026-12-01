@@ -4837,6 +4837,37 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [financialsDrawnMix, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary]);
   const hasGarage = displayElements.some(e => e.type === 'parking' && e.properties?.structured === true);
+  // the plan's program called out on the Overview (owner, 12-01): homes, mix, size, area, height, parking, intensity
+  const overviewFacts = useMemo((): Array<{ label: string; value: string; detail?: string }> => {
+    if (!displayElements.length) return [];
+    const n = (v: number) => Math.round(v).toLocaleString();
+    const out: Array<{ label: string; value: string; detail?: string }> = [];
+    const acres = mappedAcres ?? parcel.deeded_acres ?? null;
+    const units = thV3OnSheet && thV3Summary ? thV3Summary.homes : sfV1OnSheet && sfV1Summary ? sfV1Summary.lots : metrics?.totalUnits ?? null;
+    const unitWord = thV3OnSheet && thV3Summary ? 'Townhomes' : sfV1OnSheet && sfV1Summary ? 'Lots' : 'Units';
+    if (units != null && units > 0) out.push({ label: unitWord, value: n(units), ...(acres ? { detail: `${(units / acres).toFixed(1)} per acre` } : {}) });
+    const mix = financialsSheet?.kind === 'mf' ? reconcileUnitMix(elements.filter(el => el.type === 'building'), metrics?.totalUnits).rows.filter(r => r.units > 0) : [];
+    const mixUnits = mix.reduce((t, r) => t + r.units, 0);
+    const mixSf = mix.reduce((t, r) => t + r.sf, 0);
+    if (mixUnits > 0 && mixSf > 0) out.push({ label: 'Average unit', value: `${n(mixSf / mixUnits)} SF`, detail: 'net, as the buildings carry the mix' });
+    const buildings = scene?.buildings.filter(b => b.use !== 'existing' && (b.units?.value ?? 0) > 0).length ?? displayElements.filter(e => e.type === 'building').length;
+    if (buildings > 0) out.push({ label: 'Buildings', value: n(buildings), ...(planLineage?.floors ? { detail: `${planLineage.floors} stories` } : {}) });
+    if (metrics?.totalBuiltSF) out.push({ label: 'Gross building area', value: `${n(metrics.totalBuiltSF)} SF`, ...(units ? { detail: `${n(metrics.totalBuiltSF / units)} SF gross per ${unitWord === 'Lots' ? 'lot' : 'home'}` } : {}) });
+    if (mix.length) {
+      const sizes = mix.filter(r => r.sf > 0).map(r => `${UNIT_LABEL[r.type]?.replace(' bedroom', ' BR') ?? r.type} ${n(r.sf / r.units)} SF`).join(' · ');
+      out.push({ label: 'Unit mix', value: mix.map(r => `${r.units} ${UNIT_LABEL[r.type]?.replace(' bedroom', ' BR') ?? r.type}`).join(' · '), ...(sizes ? { detail: sizes } : {}) });
+    }
+    const pk = parkingCounts(accessAwareMetrics);
+    const stalls = pk.structured ?? pk.drawn ?? pk.reported;
+    if (stalls != null) {
+      const pkDetail = [pk.structured != null ? 'in a garage' : null, pk.required != null ? `${n(pk.required)} required` : null, units ? `${(stalls / units).toFixed(2)} per home` : null].filter(Boolean).join(' · ');
+      out.push({ label: 'Parking', value: `${n(stalls)} stalls`, ...(pkDetail ? { detail: pkDetail } : {}) });
+    }
+    if (acres) out.push({ label: 'Site', value: `${acres.toFixed(2)} acres`, detail: `${n(acres * 43560)} SF` });
+    if (metrics?.achievedFAR) out.push({ label: 'FAR', value: metrics.achievedFAR.toFixed(2), ...(metrics.siteCoveragePct ? { detail: `${Math.round(metrics.siteCoveragePct)}% coverage` } : {}) });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayElements.length, mappedAcres, parcel.deeded_acres, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, elements, scene, planLineage?.floors, accessAwareMetrics]);
   // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
   const shellRevision = scene?.identity.planRevision ?? null;
   const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;
@@ -5958,6 +5989,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
               planSvg={shellPlanSvg}
               headline={planHeadline}
               planState={projectThinking ? { state: 'generating' } : kpiEmpty}
+              facts={overviewFacts}
               findings={complianceList}
               impact={impactState}
               assumptions={assumptionsLabel(financialsOpt)}
