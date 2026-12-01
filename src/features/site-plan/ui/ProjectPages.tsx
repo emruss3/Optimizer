@@ -256,6 +256,9 @@ const FinancialsSummary: React.FC<{ impact: ImpactState; land: LandState; assump
 
 /* ── Overview ──────────────────────────────────────────────────────────── */
 
+/** The Overview plan box's width to height at the two-column layout: the plan is cropped to this shape so it fills the box */
+export const OVERVIEW_PLAN_ASPECT = 1.6;
+
 /** One figure of the plan against its limit; max null when the zoning sets none (the detail says so). */
 export interface OverviewFact { label: string; value: string; max: string | null; maxLabel?: string; pct: number | null; detail: string | null }
 
@@ -308,13 +311,13 @@ export const OverviewPage: React.FC<{
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Card title="Site Planner" action={{ label: 'Open planner', onClick: () => onGo('planner'), testid: 'overview-open-planner' }} testid="overview-plan">
           {facts.length > 0 && <FactsBanner facts={facts} />}
-          {planSvg ? <Img svg={planSvg} alt={`Site plan, ${address}`} testid="overview-plan-image" className="h-[400px] bg-[#f3f1ea]" /> : <PlanEmpty planState={planState} testid="overview-plan-empty" className="h-[400px]" />}
+          {planSvg ? <Img svg={planSvg} alt={`Site plan, ${address}`} testid="overview-plan-image" className="h-[560px] bg-[#f3f1ea]" /> : <PlanEmpty planState={planState} testid="overview-plan-empty" className="h-[560px]" />}
           {/* the one-line summary only when the figures strip is not there to say it (owner, 12-01: no repeat) */}
           {headline && facts.length === 0 && <p className="mt-3 text-[15px] text-gray-900" data-testid="overview-headline">{headline}</p>}
           {planState.state !== 'none' && planState.state !== 'generating' && planState.reason && planSvg && <p className="mt-1 text-xs text-amber-800">{planState.reason}</p>}
         </Card>
         <Card title="Renders" action={{ label: 'Open render workspace', onClick: () => onGo('renders'), testid: 'overview-open-renders' }} testid="overview-renders">
-          <div className="relative h-[458px] overflow-hidden rounded-lg bg-gray-100" data-testid="overview-render-thumb">
+          <div className="relative h-[618px] overflow-hidden rounded-lg bg-gray-100" data-testid="overview-render-thumb">
             {renders.still.status === 'done'
               ? <img src={renders.still.src} alt="Massing preview, hero view" className="h-full w-full object-cover" />
               : <div className="flex h-full items-center justify-center text-sm text-gray-500">{renders.still.status === 'loading' ? <ProgressRing label="Drawing the massing" typicalMs={6000} size={64} /> : renders.massing ? 'Massing preview' : 'No building drawn'}</div>}

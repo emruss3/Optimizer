@@ -1,4 +1,5 @@
 import { unitCap } from './ui/overviewLimits';
+import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
@@ -140,7 +141,7 @@ import { ExhibitSheets } from './ui/ExhibitSheets';
 import { useArchStyle } from './ui/archStyle';
 import { DOCK_KEY, INSPECTOR_KEY } from './ui/workspaceLayout';
 import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTabs';
-import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
+import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, OVERVIEW_PLAN_ASPECT, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
 import { BUILD_STAMP } from '../../lib/buildInfo';
 import { FinancialsV5 } from './finance/FinancialsV5';
 import { currentResult, designStateOf, pricingIdentity, takeoffGaps, type TakeoffSheet } from './api/designGate';
@@ -4813,9 +4814,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         const px = d.x + d.w / 2, py = d.y + d.h / 2;
         const xs = pts.map(p => px + (p[0] - cx) * lay.k), ys = pts.map(p => py - (p[1] - cy) * lay.k);
         let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-        const padX = (x1 - x0) * 0.12 + 6, padY = (y1 - y0) * 0.12 + 6;
+        // a thin margin and the Overview box's own shape (owner, 12-01: "maximize its size in the box")
+        const padX = (x1 - x0) * 0.04 + 3, padY = (y1 - y0) * 0.04 + 3;
         x0 -= padX; x1 += padX; y0 -= padY; y1 += padY;
-        const aspect = 1.9;
+        const aspect = OVERVIEW_PLAN_ASPECT;
         if ((x1 - x0) / (y1 - y0) < aspect) { const grow = ((y1 - y0) * aspect - (x1 - x0)) / 2; x0 -= grow; x1 += grow; }
         else { const grow = ((x1 - x0) / aspect - (y1 - y0)) / 2; y0 -= grow; y1 += grow; }
         // never past the drawing area: the title block and the sheet border stay out of the picture
@@ -4914,6 +4916,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const hasGarage = displayElements.some(e => e.type === 'parking' && e.properties?.structured === true);
   // the plan against what the zoning allows, on the Overview (owner, 12-01: "Units vs. Max allowed, FAR, SF vs. Max
   // allowed, parking stalls"). A limit the zoning does not set says so; none is invented.
+  // the district's housing caps for this parcel, by housing type (fn_zoning_unit_caps_app)
+  const [zoningCaps, setZoningCaps] = useState<{ fid: number; caps: ZoningUnitCaps | null } | null>(null);
+  useEffect(() => {
+    if (contextOgcFid == null) return;
+    let live = true;
+    fetchZoningUnitCaps(contextOgcFid).then(caps => { if (live) setZoningCaps({ fid: contextOgcFid, caps }); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [contextOgcFid]);
   const overviewFacts = useMemo((): OverviewFact[] => {
     if (!displayElements.length) return [];
     const n = (v: number) => Math.round(v).toLocaleString();
@@ -4925,7 +4935,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const units = thV3OnSheet && thV3Summary ? thV3Summary.homes : sfV1OnSheet && sfV1Summary ? sfV1Summary.lots : metrics?.totalUnits ?? null;
     if (units != null && units > 0) {
       const lots = !(thV3OnSheet && thV3Summary) && sfV1OnSheet && !!sfV1Summary;
-      const cap = unitCap({ entitlementMaxUnits: ent?.max_units, densityDuAc: hc?.max_density_du_acre, acres, minLotSf: lots ? sfV1Summary?.minLotSf : null, zoning, lots });
+      const kind = thV3OnSheet && thV3Summary ? 'townhomes' as const : lots ? 'lots' as const : 'apartments' as const;
+      const cap = unitCap({ kind, entitlementMaxUnits: ent?.max_units, densityDuAc: hc?.max_density_du_acre, acres, caps: zoningCaps?.fid === contextOgcFid ? zoningCaps.caps : null,
+        minLotSf: lots ? sfV1Summary?.minLotSf : null, unitsAtMax: maxBuildout?.units_at_max ?? null, zoning });
       out.push({
         label: thV3OnSheet && thV3Summary ? 'Townhomes' : lots ? 'Lots' : 'Units',
         value: n(units),
@@ -4965,7 +4977,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics]);
+  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid]);
   // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
   const shellRevision = scene?.identity.planRevision ?? null;
   const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;
