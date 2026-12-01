@@ -1,5 +1,6 @@
 import { unitCap } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
+import ForSaleFinancials from './finance/ForSaleFinancials';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
@@ -6158,7 +6159,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               onReprice={runFinancials}
             />
           )}
-          {projectTab === 'financials' && !(financialsSheet?.kind === 'mf' && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available) && (
+          {projectTab === 'financials' && (financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th') && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available && (
+            <ForSaleFinancials
+              fin={financialsCurrent.data}
+              ogcFid={contextOgcFid}
+              address={parcel.address ?? `Parcel ${parcelIdStr}`}
+              homes={financialsSheet.units ?? 0}
+              kind={financialsSheet.kind}
+              planLine={[planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
+            />
+          )}
+          {projectTab === 'financials' && !((financialsSheet?.kind === 'mf' || financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th') && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available) && (
             <FinancialsPage
               state={financialsCurrent}
               land={landState}
