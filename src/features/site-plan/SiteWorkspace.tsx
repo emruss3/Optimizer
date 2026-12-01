@@ -4958,11 +4958,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     if (metrics?.totalBuiltSF) {
       const cap = captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy);
+      // no buildout ceiling (lot subdivisions, townhomes): the district's FAR over the land it applies to (17.12.020)
+      const caps = zoningCaps?.fid === contextOgcFid ? zoningCaps.caps : null;
+      const lotArea = sfV1OnSheet && sfV1Summary?.siteAcres && sfV1Summary.lotPct ? sfV1Summary.siteAcres * 43560 * sfV1Summary.lotPct / 100 : null;
+      const farCap = !cap && caps
+        ? (lotArea && caps.lots?.max_far ? { max: caps.lots.max_far * lotArea, detail: `FAR ${caps.lots.max_far} on each lot × ${n(lotArea)} sf of lots (${caps.lots.source ?? 'district standard'})` }
+          : caps.multifamily?.max_far && caps.lot_sqft ? { max: caps.multifamily.max_far * caps.lot_sqft, detail: `FAR ${caps.multifamily.max_far} × parcel area (${caps.multifamily.source ?? 'district standard'})` }
+          : caps.mixed_far && caps.lot_sqft ? { max: caps.mixed_far * caps.lot_sqft, detail: `FAR ${caps.mixed_far} × parcel area (17.12.020C)` } : null)
+        : null;
       out.push({
         label: 'Building SF', value: n(metrics.totalBuiltSF),
-        max: cap ? n(cap.denominatorGsf) : null,
-        pct: cap?.pct ?? null,
-        detail: cap ? (cap.label === 'structured-parking ceiling' ? 'the ceiling when it parks in a structure' : 'the upper bound with surface parking') : 'no floor-area ceiling for this parcel yet',
+        max: cap ? n(cap.denominatorGsf) : farCap ? n(farCap.max) : null,
+        pct: cap?.pct ?? (farCap ? (metrics.totalBuiltSF / farCap.max) * 100 : null),
+        detail: cap ? (cap.label === 'structured-parking ceiling' ? 'the ceiling when it parks in a structure' : 'the upper bound with surface parking') : farCap ? farCap.detail : 'no floor-area ceiling for this parcel yet',
       });
     }
     const pk = parkingCounts(accessAwareMetrics);
@@ -5041,6 +5049,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         onGenerateOm={() => setProjectTab('documents')} buildStamp={BUILD_STAMP} />
       <ProjectTabsBar tab={projectTab} onTab={setProjectTab} openChecks={openChecksCount} />
       <ProjectContextRow
+        facts={overviewFacts.filter(f => f.label !== 'FAR' && f.label !== 'Parking stalls')}
         address={parcel.address ?? `Parcel ${parcelIdStr}`}
         zoning={(parcel.zoning as string | undefined) ?? null}
         acres={mappedAcres ?? parcel.deeded_acres ?? null}

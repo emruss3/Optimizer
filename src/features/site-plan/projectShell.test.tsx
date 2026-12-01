@@ -304,4 +304,12 @@ describe('the handoff layout (2026-12-01)', () => {
     expect(screen.queryByTestId('financials-draw-plan-button')).toBeNull();
     expect(container.textContent ?? '').not.toMatch(/\$\s?\d/);
   });
+
+  it('the header carries homes and building SF against their limits beside the acreage (owner, 12-01)', () => {
+    render(<ProjectContextRow address="3401 JOHN A MERRITT BLVD" zoning="R6" acres={121.59} optionLabel="Current plan" options={[]} activeOptionId={null} revision={null}
+      facts={[{ label: 'Lots', value: '512', max: '882', pct: 58, detail: '121.59 acres ÷ 6,000 sf minimum lot in R6' }, { label: 'Building SF', value: '1,180,000', max: '1,900,000', pct: 62, detail: 'FAR 0.5 on each lot' }]} />);
+    expect(screen.getByTestId('project-fact-lots').textContent).toBe('Lots512/ 882 max');
+    expect(screen.getByTestId('project-fact-building-sf').textContent).toBe('SF1,180,000/ 1,900,000 max');
+    expect(screen.getByTestId('project-fact-lots').getAttribute('title')).toContain('58% of the limit');
+  });
 });

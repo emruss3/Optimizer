@@ -122,13 +122,26 @@ export const ProjectContextRow: React.FC<{
   onOption?: (id: string) => void;
   /** e.g. "Draft revision" or "Saved revision", with the revision id in the title */
   revision: { label: string; id: string; saved: boolean } | null;
-}> = ({ address, zoning, acres, optionLabel, options, activeOptionId, onOption, revision }) => {
+  /** homes and building SF against their limits, beside the acreage on every tab (owner, 12-01) */
+  facts?: OverviewFact[];
+}> = ({ address, zoning, acres, optionLabel, options, activeOptionId, onOption, revision, facts = [] }) => {
   const choosable = !!onOption && options.length > 1;
   return (
     <div className="flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-200 bg-white px-6 py-3" data-testid="project-context">
       <span className="text-xl font-semibold text-gray-900">{address}</span>
       <span className="h-6 w-px bg-gray-200" aria-hidden />
       <span className="text-[15px] text-gray-700">{[zoning, acres != null ? `${acres.toFixed(2)} acres` : null].filter(Boolean).join(' · ')}</span>
+      {facts.map(f => {
+        const over = f.pct != null && f.pct > 100;
+        return (
+          <span key={f.label} className="flex items-baseline gap-1 border-l border-gray-200 pl-4 text-[15px]" data-testid={`project-fact-${f.label.toLowerCase().replace(/[^a-z]+/g, '-')}`}
+            title={[f.pct != null ? `${Math.round(f.pct)}% of the limit` : null, f.detail].filter(Boolean).join(' · ') || undefined}>
+            <span className="text-gray-500">{f.label === 'Building SF' ? 'SF' : f.label}</span>
+            <span className={`font-semibold tabular-nums ${over ? 'text-amber-700' : 'text-gray-900'}`}>{f.value}</span>
+            <span className="text-gray-500">{f.max != null ? `/ ${f.max} max` : '· no max'}</span>
+          </span>
+        );
+      })}
       <div className="ml-auto flex items-center gap-3" data-testid="project-revision">
         {choosable ? (
           <label className="relative">

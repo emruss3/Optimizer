@@ -12,7 +12,7 @@ export interface ZoningUnitCaps {
   is_sp?: boolean;
   subtype?: string | null;
   has_standards?: boolean;
-  lots?: { max: number; min_lot_sf: number; engine_arithmetic?: number | null; homes_per_lot: number; source?: string | null } | null;
+  lots?: { max: number; min_lot_sf: number; engine_arithmetic?: number | null; homes_per_lot: number; max_far?: number | null; source?: string | null } | null;
   attached?: { max: number; lot_sf_per_home: number; source?: string | null } | null;
   multifamily?: { max: number; density_du_ac: number; max_far?: number | null; source?: string | null } | null;
   mixed_far?: number | null;
