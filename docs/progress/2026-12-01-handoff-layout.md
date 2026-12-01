@@ -82,3 +82,25 @@ Evidence: `financials-{summary,cashflow,sources,sensitivity,overview}-signed-out
 - The proforma finances 185 units against the 131 drawn, sizing the mix to the market.
 
 Nothing in the engine was changed for this.
+
+## Land values and every proforma section in the design (owner, 12-01: "We have a bunch of financial data, if not, we need to build it")
+
+**Built (database, live): `fn_plan_land_value_app`.** It returns two land values, solved through the proforma itself, plus the last sale:
+
+- **Supported land price.** The land price at which the plan's exit value over total cost meets the proforma's own target (`target_value_to_cost`, 1.35× today). It is found by re-running `fn_plan_financials` with `land_price` set, so financing and timing move with the land. The solver converges in four or five runs, about a second.
+- **Downside land value.** The same solve at the proforma's Bear exit cap.
+- **When the plan misses the target even with free land.** The answer is $0, with the shortfall. 535 Main's podium plan is short $25.7M (base) and $35.7M (Bear). A 3-story garden test plan on the same parcel supports $13.35M (base) and $6.78M (Bear).
+- **Last sale.** The parcel's last recorded sale stands in for the mockup's asking price: 535 Main sold for $79.0M in 2021. No listing or asking-price data is on file, and the page says so.
+- **Access.** Open to every visitor. Engine drift is 0 before and after.
+
+**On the Financials page:**
+- The header shows Last sale, Supported land price and Downside land value, as the mockup does.
+- The scenario table has the land row under Base and Bear.
+- The Overview card carries the same figures.
+- Every section the proforma returns now has a place in the page's design:
+  - **Summary:** returns, yield and coverage, financed against drawn units.
+  - **Cash flow:** by year, lease-up and exit, refinance, the stabilized-year revenue and expenses.
+  - **Sources & uses:** uses, sources, the waterfall and the line-by-line budget.
+  - **Sensitivity:** the exit cases and Compare plan types.
+  - **Assumptions:** hold, refinance and market controls; market rents by unit type with the comp count; everything behind the figures.
+- The old compact panel still shows while there is no proforma, and in the planner's inspector.

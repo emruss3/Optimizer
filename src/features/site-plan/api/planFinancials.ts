@@ -94,6 +94,39 @@ export async function fetchPlanFinancials(ogcFid: number, plan: Record<string, u
   return d && typeof d === 'object' ? d : { available: false, reason: 'the engine returned nothing' };
 }
 
+/** One residual land solve (fn_plan_land_residual): the land price at which the plan meets the proforma's target. */
+export interface LandResidual {
+  solved?: boolean;
+  /** false: even with free land the plan misses the target; `shortfall` says by how much */
+  supported?: boolean;
+  land_price?: number;
+  value_to_cost?: number;
+  value_to_cost_at_zero_land?: number;
+  shortfall?: number;
+  exit_cap?: number;
+  reason?: string;
+}
+/** Supported land price, downside land value and the parcel's last recorded sale (fn_plan_land_value_app). */
+export type PlanLandValue =
+  | { available: true; target_value_to_cost?: number; basis?: string; land_in_proforma?: number; supported?: LandResidual; downside?: LandResidual; last_sale?: { price: number; date?: string; valid?: string } }
+  | { available: false; reason: string };
+
+/** The land values for the plan, priced under the same options as its proforma. Open to every visitor. */
+export async function fetchPlanLandValue(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}): Promise<PlanLandValue> {
+  if (!supabase) return { available: false, reason: 'the plan service is not configured' };
+  const { data, error } = await supabase.rpc('fn_plan_land_value_app', { p_ogc_fid: ogcFid, p_plan: plan, p_opt: opt });
+  if (error) return { available: false, reason: String(error.message ?? error) };
+  const d = data as PlanLandValue | null;
+  return d && typeof d === 'object' ? d : { available: false, reason: 'the engine returned nothing' };
+}
+
+/** A land solve in words: the price, $0 with the shortfall when the plan cannot carry land, or a dash. */
+export function landText(r: LandResidual | null | undefined): { value: string; note: string | null } {
+  if (!r || r.land_price == null) return { value: '—', note: null };
+  if (r.supported === false) return { value: '$0', note: r.shortfall != null ? `short ${usd(r.shortfall, true)} even with free land` : 'the plan cannot carry land at the target' };
+  return { value: usd(r.land_price, true), note: null };
+}
+
 /** Why the engine has no proforma, in words. */
 export function financialsReasonText(reason: string): string {
   if (reason === 'sign_in_required') return 'The proforma needs a session.';

@@ -14,7 +14,10 @@ import type { ScheduleRow } from '../api/exhibitSchedule';
 import { EXPORT_COPY, type ExportChoice } from './ExportMenu';
 import { impactRows } from '../api/financialImpact';
 import type { ImpactState } from './FinancialImpact';
-import { financialsReasonText, FINANCIALS_NO_SESSION, pct, usd, type Financials, type FinancialsOptions, type FinancialsResult } from '../api/planFinancials';
+import { financialsReasonText, FINANCIALS_NO_SESSION, landText, pct, readFlag, usd, type Financials, type FinancialsOptions, type FinancialsResult, type PlanLandValue } from '../api/planFinancials';
+
+/** The land values as the pages receive them: still solving, or the answer (which may say why there is none). */
+export type LandState = { status: 'loading' | 'done'; data: PlanLandValue | null } | null;
 import { ProgressRing } from './ProgressRing';
 
 /* ── header ────────────────────────────────────────────────────────────── */
@@ -218,7 +221,7 @@ const PlanEmpty: React.FC<{ planState: PlanState; testid: string; className?: st
 );
 
 /** The financial figures the Overview shows: the proforma's own, or why there are none. */
-const FinancialsSummary: React.FC<{ impact: ImpactState; assumptions: string; onPrice: () => void }> = ({ impact, assumptions, onPrice }) => {
+const FinancialsSummary: React.FC<{ impact: ImpactState; land: LandState; assumptions: string; onPrice: () => void }> = ({ impact, land, assumptions, onPrice }) => {
   if (impact.status !== 'done') {
     return impact.status === 'loading' ? <ProgressRing label="Pricing the plan" typicalMs={4000} size={56} className="py-3" />
       : impact.status === 'unavailable' ? <p className="text-sm text-gray-600">{impact.reason === FINANCIALS_NO_SESSION || impact.reason === 'sign_in_required' ? FINANCIALS_NO_SESSION : `No proforma for this plan: ${financialsReasonText(impact.reason)}`}</p>
@@ -226,7 +229,15 @@ const FinancialsSummary: React.FC<{ impact: ImpactState; assumptions: string; on
       : impact.status === 'none' ? <p className="text-sm text-gray-500">No plan to price yet.</p>
       : <button type="button" onClick={onPrice} className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm hover:bg-gray-50" data-testid="overview-price">Price this plan</button>;
   }
-  const rows = impactRows(impact.result, null);
+  const lv = land?.status === 'done' && land.data?.available ? land.data : null;
+  const solving = land?.status === 'loading';
+  const sup = landText(lv?.supported), down = landText(lv?.downside);
+  const rows = impactRows(impact.result, null).filter(r => r.key !== 'land').map((r): { key: string; label: string; current: string; note: string | null } => ({ key: r.key, label: r.label, current: r.current, note: r.note ?? null }));
+  rows.push(
+    { key: 'land', label: 'Supported land price', current: solving ? 'Solving…' : lv ? sup.value : 'Not modeled', note: sup.note ?? lv?.basis ?? null },
+    { key: 'downside', label: 'Downside land value', current: solving ? 'Solving…' : lv ? down.value : '—', note: down.note ?? (lv?.downside?.exit_cap != null ? `at a ${pct(lv.downside.exit_cap, 2)} exit cap` : null) },
+  );
+  if (lv?.last_sale) rows.unshift({ key: 'sale', label: `Last sale${lv.last_sale.date ? ` (${lv.last_sale.date.slice(0, 4)})` : ''}`, current: usd(lv.last_sale.price, true), note: 'the parcel\'s last recorded sale' });
   return (
     <>
       <span className="mb-3 inline-block rounded-md border border-gray-300 px-3 py-1 text-[14px] text-gray-800" data-testid="overview-assumptions">{assumptions}</span>
@@ -234,7 +245,7 @@ const FinancialsSummary: React.FC<{ impact: ImpactState; assumptions: string; on
         {rows.map(r => (
           <li key={r.key} className="flex justify-between gap-3 py-2 text-[15px]" data-testid={`overview-fin-${r.key}`}>
             <span className="text-gray-800">{r.label}</span>
-            <span className={`tabular-nums ${r.key === 'land' ? 'text-gray-500' : 'text-gray-900'}`} title={r.note ?? undefined}>{r.current}</span>
+            <span className={`text-right tabular-nums ${r.current === 'Not modeled' || r.current === 'Solving…' ? 'text-gray-500' : 'text-gray-900'}`} title={r.note ?? undefined}>{r.current}{(r.key === 'land' || r.key === 'downside') && r.note && r.current === '$0' ? <span className="block text-[11px] text-amber-800">{r.note}</span> : null}</span>
           </li>
         ))}
       </ul>
@@ -283,11 +294,12 @@ export const OverviewPage: React.FC<{
   facts?: OverviewFact[];
   findings: ComplianceFinding[];
   impact: ImpactState;
+  land?: LandState;
   assumptions: string;
   renders: { massing: boolean; finalRender: boolean; still: StillState };
   onGo: (t: ProjectTab) => void;
   onPrice: () => void;
-}> = ({ address, planSvg, headline, planState, facts = [], findings, impact, assumptions, renders, onGo, onPrice }) => {
+}> = ({ address, planSvg, headline, planState, facts = [], findings, impact, land = null, assumptions, renders, onGo, onPrice }) => {
   const shown = [...findings].sort(bySeverity);
   return (
     <Page tab="overview">
@@ -324,7 +336,7 @@ export const OverviewPage: React.FC<{
             <p className="mt-2 text-[12px] text-gray-500">Concept checks, not an approval.</p>
           </Card>
           <Card title="Financials" action={{ label: 'Open pro forma', onClick: () => onGo('financials'), testid: 'overview-open-financials' }} testid="overview-financials">
-            <FinancialsSummary impact={impact} assumptions={assumptions} onPrice={onPrice} />
+            <FinancialsSummary impact={impact} land={land} assumptions={assumptions} onPrice={onPrice} />
           </Card>
         </div>
       </div>
@@ -529,17 +541,39 @@ const T: React.FC<{ head: string[]; rows: Array<Array<React.ReactNode>>; testid?
   </table>
 );
 
+const MIX_ORDER = ['studio', '1br', '2br', '3br', '4br'];
+const USES_ORDER: Array<[string, string]> = [
+  ['land', 'Land'], ['sitework', 'Sitework'], ['building', 'Hard cost'], ['vertical', 'Vertical'], ['soft_costs', 'Soft costs'], ['city_fees', 'City fees'], ['developer_fee', 'Developer fee'],
+  ['financing_fee', 'Financing fee'], ['interest_reserve', 'Interest reserve'], ['operating_deficit', 'Operating deficit'],
+];
+const FLAG_KINDS: Array<[ReturnType<typeof readFlag>['kind'], string]> = [['gap', 'Not modelled or missing'], ['proxy', 'Chosen values'], ['caveat', 'Caveats'], ['market', 'Market figures'], ['basis', 'Basis']];
+
+/** Label / value rows in the page's table style. */
+const Rows: React.FC<{ rows: Array<[string, string, boolean?]>; testid?: string }> = ({ rows, testid }) => (
+  <dl className="divide-y divide-gray-200 border-t border-gray-200 text-[15px]" data-testid={testid}>
+    {rows.map(([label, value, strong]) => (
+      <div key={label} className={`flex justify-between gap-3 py-2 ${strong ? 'font-semibold text-gray-900' : ''}`}><dt className="text-gray-800">{label}</dt><dd className="tabular-nums text-gray-900">{value}</dd></div>
+    ))}
+  </dl>
+);
+
 export const FinancialsPage: React.FC<{
   state: { status: 'idle' | 'loading' | 'done' | 'error'; data: Financials | null; error?: string | null };
+  /** supported land price, downside land value and the last sale (fn_plan_land_value_app) */
+  land?: LandState;
   options: FinancialsOptions;
+  onOptions: (o: FinancialsOptions) => void;
+  onRun: () => void;
+  drawnUnits: number | null;
+  drawnMix: Record<string, number> | null;
   planLine: string | null;
   openCheck: string | null;
-  /** the existing Financials panel, unchanged: controls, sign-in, manual pricing, every section */
+  /** the existing Financials panel: shown while there is no proforma (its loading, error and unavailable states) */
   panel: React.ReactNode;
   /** the plan-type comparison (frontier), unchanged */
   frontier: React.ReactNode;
   onViewCheck: () => void;
-}> = ({ state, options, planLine, openCheck, panel, frontier, onViewCheck }) => {
+}> = ({ state, land = null, options, onOptions, onRun, drawnUnits, drawnMix, planLine, openCheck, panel, frontier, onViewCheck }) => {
   const [tab, setTab] = useState<FinTab>('summary');
   const f: FinancialsResult | null = state.status === 'done' && state.data && state.data.available ? state.data : null;
   const yoc = f?.yield_and_coverage?.stabilized_yield_on_cost;
@@ -547,6 +581,24 @@ export const FinancialsPage: React.FC<{
   const base = f?.scenarios?.find(c => /base/i.test(c.case)) ?? f?.scenarios?.[0] ?? null;
   const others = (f?.scenarios ?? []).filter(c => c !== base);
   const money = (v: number | null | undefined) => usd(v, true);
+  const cap = (s: string) => `${s[0]?.toUpperCase() ?? ''}${s.slice(1)}`;
+  const financed = f ? (f.unit_program?.units ?? f.units ?? null) : null;
+  const flags = (f?.flags ?? []).map(readFlag);
+  const lv = land?.status === 'done' && land.data?.available ? land.data : null;
+  const solving = !!f && land?.status === 'loading';
+  const sup = landText(lv?.supported), down = landText(lv?.downside);
+  const controls = (
+    <div className="flex flex-wrap items-center gap-4 text-[14px] text-gray-800" data-testid="financials-page-options">
+      <label className="flex items-center gap-2">Hold
+        <select value={options.hold_years ?? 5} onChange={e => onOptions({ ...options, hold_years: Number(e.target.value) })} className="rounded-md border border-gray-300 px-2 py-1" data-testid="financials-page-hold">
+          {[3, 5, 7, 10, 15].map(y => <option key={y} value={y}>{y} years{y === 5 ? ' (baseline)' : ''}</option>)}
+        </select>
+      </label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={options.refinance !== false} onChange={e => onOptions({ ...options, refinance: e.target.checked })} />Refinance</label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={options.use_market_stats !== false} onChange={e => onOptions({ ...options, use_market_stats: e.target.checked })} />Market figures (cap rate, occupancy)</label>
+      <button type="button" onClick={onRun} disabled={state.status === 'loading'} className="ml-auto rounded-md border border-gray-300 bg-white px-3 py-1.5 hover:bg-gray-50 disabled:opacity-50" data-testid="financials-page-run">{state.status === 'loading' ? 'Pricing…' : 'Price again'}</button>
+    </div>
+  );
   return (
     <Page tab="financials">
       <div className="flex flex-wrap items-end gap-x-10 gap-y-3 px-1">
@@ -555,14 +607,15 @@ export const FinancialsPage: React.FC<{
           <span className="rounded-md border border-gray-300 px-3 py-1 text-[15px] text-gray-800" data-testid="financials-assumptions">{assumptionsLabel(options)}</span>
         </div>
         <dl className="ml-auto flex divide-x divide-gray-200" data-testid="financials-headline-figures">
-          {[
-            ['Total development cost', f ? money(f.uses?.total_uses) : '—'],
-            ['Yield on cost', f ? pct(yoc, 2) : '—'],
-            ['Supported land price', 'Not modeled'],
-          ].map(([label, value]) => (
-            <div key={label} className="px-8 first:pl-0">
+          {([
+            [lv?.last_sale ? `Last sale${lv.last_sale.date ? ` (${lv.last_sale.date.slice(0, 4)})` : ''}` : 'Last sale', lv?.last_sale ? usd(lv.last_sale.price, true) : solving ? '…' : '—', lv?.last_sale ? 'The parcel\'s last recorded sale. No asking price is on file.' : 'No recorded sale or asking price is on file for this parcel.', null],
+            ['Supported land price', !f ? '—' : solving ? '…' : lv ? sup.value : 'Not modeled', lv?.basis ?? null, sup.note],
+            ['Downside land value', !f ? '—' : solving ? '…' : lv ? down.value : '—', lv?.downside?.exit_cap != null ? `The same solve at the Bear case's ${pct(lv.downside.exit_cap, 2)} exit cap.` : null, down.note],
+          ] as Array<[string, string, string | null, string | null]>).map(([label, value, title, note]) => (
+            <div key={label} className="px-8 first:pl-0" title={title ?? undefined} data-testid={`financials-headline-${label.toLowerCase().startsWith('last sale') ? 'sale' : label.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
               <dt className="text-[15px] text-gray-700">{label}</dt>
-              <dd className={`text-[30px] font-semibold tabular-nums ${value === 'Not modeled' ? 'text-gray-400' : 'text-gray-900'}`} title={value === 'Not modeled' ? 'The proforma carries land as a cost; it does not solve for the land price a plan supports.' : undefined}>{value}</dd>
+              <dd className={`text-[30px] font-semibold tabular-nums ${value === 'Not modeled' || value === '—' || value === '…' ? 'text-gray-400' : 'text-gray-900'}`}>{value}</dd>
+              {note && <dd className="text-[12px] text-amber-800">{note}</dd>}
             </div>
           ))}
         </dl>
@@ -573,57 +626,156 @@ export const FinancialsPage: React.FC<{
             className={`-mb-px border-b-[3px] px-5 py-2.5 text-[16px] ${tab === k ? 'border-blue-600 font-semibold text-blue-700' : 'border-transparent text-gray-700 hover:text-gray-900'}`}>{label}</button>
         ))}
       </div>
-      {!f || tab === 'assumptions' ? (
-        <section className="rounded-xl border border-gray-200 bg-white" data-testid="financials-full">{panel}{tab === 'assumptions' || !f ? <div className="px-3 pb-3">{frontier}</div> : null}</section>
+      {!f ? (
+        <section className="rounded-xl border border-gray-200 bg-white" data-testid="financials-full">{panel}<div className="px-3 pb-3">{frontier}</div></section>
       ) : tab === 'summary' ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)]">
-          <Card title="Scenario comparison" testid="financials-scenario-table">
-            <T head={['Metric', base ? `${base.case[0]?.toUpperCase()}${base.case.slice(1)} case` : 'Base case', ...others.map(s => `${s.case[0]?.toUpperCase()}${s.case.slice(1)} case`)]}
-              rows={[
-                ['Total development cost', money(f.uses?.total_uses), ...others.map(() => '—')],
-                ['Peak equity', money(f.sources?.equity), ...others.map(() => '—')],
-                ['Stabilized NOI', money(f.revenue?.stabilized_noi), ...others.map(() => '—')],
-                ['Yield on cost', pct(yoc, 2), ...others.map(() => '—')],
-                ['Sale value', money(base?.sale_value ?? f.revenue?.sale_value), ...others.map(s => money(s.sale_value))],
-                ['Profit', money(base?.profit ?? f.returns?.profit), ...others.map(s => money(s.profit))],
-                ['IRR', pct(base?.irr_annual ?? f.returns?.irr_annual), ...others.map(s => pct(s.irr_annual))],
+        <>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)]">
+            <Card title="Scenario comparison" testid="financials-scenario-table">
+              <T head={['Metric', base ? `${cap(base.case)} case` : 'Base case', ...others.map(s => `${cap(s.case)} case`)]}
+                rows={[
+                  ['Total development cost', money(f.uses?.total_uses), ...others.map(() => '—')],
+                  ['Peak equity', money(f.sources?.equity), ...others.map(() => '—')],
+                  ['Stabilized NOI', money(f.revenue?.stabilized_noi), ...others.map(() => '—')],
+                  ['Yield on cost', pct(yoc, 2), ...others.map(() => '—')],
+                  ['Exit cap rate', pct(base?.exit_cap, 2), ...others.map(s => pct(s.exit_cap, 2))],
+                  ['Sale value', money(base?.sale_value ?? f.revenue?.sale_value), ...others.map(s => money(s.sale_value))],
+                  ['Profit', money(base?.profit ?? f.returns?.profit), ...others.map(s => money(s.profit))],
+                  ['IRR', pct(base?.irr_annual ?? f.returns?.irr_annual), ...others.map(s => pct(s.irr_annual))],
+                  ['Supported land price', solving ? '…' : lv ? sup.value : '—', ...others.map(s => (/bear/i.test(s.case) ? (solving ? '…' : lv ? down.value : '—') : '—'))],
+                  ['Equity multiple', base?.equity_multiple != null ? `${base.equity_multiple.toFixed(2)}×` : f.returns?.equity_multiple != null ? `${f.returns.equity_multiple.toFixed(2)}×` : '—', ...others.map(s => (s.equity_multiple != null ? `${s.equity_multiple.toFixed(2)}×` : '—'))],
+                ]} />
+            </Card>
+            <Card title="Model inputs" testid="financials-model-inputs">
+              <ul className="divide-y divide-gray-200 border-t border-gray-200">
+                {([['Market comps', 'assumptions'], ['Construction & sitework', 'sources'], ['Financing', 'sources'], ['Lease-up & exit', 'cashflow']] as Array<[string, FinTab]>).map(([label, to]) => (
+                  <li key={label}><button type="button" onClick={() => setTab(to)} className="flex w-full items-center justify-between py-2.5 text-[16px] text-blue-700 hover:underline">{label}<ArrowRight className="h-5 w-5" /></button></li>
+                ))}
+              </ul>
+              <div className="mt-4 border-t border-gray-200 pt-3">
+                {planLine && <p className="text-[15px] text-gray-800">{planLine}</p>}
+                {financed != null && drawnUnits != null && Math.round(financed) !== Math.round(drawnUnits) && (
+                  <p className="mt-1 text-[13px] text-gray-600" data-testid="financials-page-units">Financed {financed} units against {drawnUnits} drawn: the proforma sizes the mix to the market.</p>
+                )}
+                {openCheck && <button type="button" onClick={onViewCheck} className="mt-2 rounded-md bg-amber-100 px-2.5 py-1 text-[14px] text-amber-900 hover:bg-amber-200" data-testid="financials-open-check">{openCheck}</button>}
+              </div>
+            </Card>
+          </div>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card title="Returns" testid="financials-page-returns">
+              <Rows rows={[
+                ['Profit', usd(f.returns?.profit)], ['Margin on cost', pct(f.returns?.margin_on_cost)], [`${f.revenue?.hold_years ?? options.hold_years ?? 5}-year IRR`, pct(f.returns?.irr_annual)],
+                ['Equity multiple', f.returns?.equity_multiple != null ? `${f.returns.equity_multiple.toFixed(2)}×` : '—'],
+                ...(f.waterfall?.lp ? [['LP IRR / multiple', `${pct(f.waterfall.lp.irr_annual)} / ${f.waterfall.lp.equity_multiple?.toFixed(2) ?? '—'}×`] as [string, string]] : []),
               ]} />
-          </Card>
-          <Card title="Model inputs" testid="financials-model-inputs">
-            <ul className="divide-y divide-gray-200 border-t border-gray-200">
-              {([['Market comps', 'assumptions'], ['Construction & sitework', 'sources'], ['Financing', 'sources'], ['Lease-up & exit', 'cashflow']] as Array<[string, FinTab]>).map(([label, to]) => (
-                <li key={label}><button type="button" onClick={() => setTab(to)} className="flex w-full items-center justify-between py-2.5 text-[16px] text-blue-700 hover:underline">{label}<ArrowRight className="h-5 w-5" /></button></li>
-              ))}
-            </ul>
-            <div className="mt-4 border-t border-gray-200 pt-3">
-              {planLine && <p className="text-[15px] text-gray-800">{planLine}</p>}
-              {openCheck && <button type="button" onClick={onViewCheck} className="mt-2 rounded-md bg-amber-100 px-2.5 py-1 text-[14px] text-amber-900 hover:bg-amber-200" data-testid="financials-open-check">{openCheck}</button>}
-            </div>
-          </Card>
-        </div>
+            </Card>
+            <Card title="Yield and coverage" testid="financials-page-yield">
+              <Rows rows={[
+                ['Stabilized yield on cost', pct(yoc, 2), true], ['Development spread', pct(f.yield_and_coverage?.development_spread, 2)],
+                ['Value to cost', f.yield_and_coverage?.value_to_cost != null ? `${f.yield_and_coverage.value_to_cost.toFixed(2)}× (target ${f.yield_and_coverage.target_value_to_cost?.toFixed(2) ?? '—'}×)` : '—'],
+                ['Debt yield', pct(f.yield_and_coverage?.debt_yield, 2)], ['DSCR, interest only', f.yield_and_coverage?.dscr_interest_only?.toFixed(2) ?? '—'],
+              ]} />
+            </Card>
+          </div>
+        </>
       ) : tab === 'cashflow' ? (
-        <Card title="Cash flow by year" testid="financials-cashflow">
-          {f.by_year?.length
-            ? <T head={['Year', 'Costs', 'Revenue', 'Equity cash flow']} rows={f.by_year.map(y => [String(y.year), money(y.costs), money(y.revenue), money(y.equity_cash_flow)])} />
-            : <p className="text-sm text-gray-500">The proforma returned no year-by-year detail for this plan.</p>}
-          {f.revenue?.lease_up_months != null && <p className="mt-3 text-sm text-gray-700">Lease-up {f.revenue.lease_up_months} months · exit after year {f.revenue.hold_years ?? options.hold_years ?? 5}{f.revenue.sale_value != null ? ` at ${money(f.revenue.sale_value)}` : ''}.</p>}
-        </Card>
+        <>
+          <Card title="Cash flow by year" testid="financials-cashflow">
+            {f.by_year?.length
+              ? <T head={['Year', 'Costs', 'Revenue', 'Equity cash flow']} rows={f.by_year.map(y => [String(y.year), money(y.costs), money(y.revenue), money(y.equity_cash_flow)])} />
+              : <p className="text-sm text-gray-500">The proforma returned no year-by-year detail for this plan.</p>}
+          </Card>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card title="Lease-up and exit" testid="financials-page-revenue">
+              <Rows rows={[
+                ...(f.revenue?.lease_up_months != null ? [['Lease-up', `${f.revenue.lease_up_months} months`] as [string, string]] : []),
+                ...(f.revenue?.concessions != null ? [['Concessions', usd(f.revenue.concessions)] as [string, string]] : []),
+                ['Stabilized NOI', usd(f.revenue?.stabilized_noi)], ['Exit NOI', usd(f.revenue?.exit_noi)],
+                [`Sale value (year ${f.revenue?.hold_years ?? options.hold_years ?? 5})`, usd(f.revenue?.sale_value)],
+                ['Net proceeds and income', usd(f.revenue?.net_proceeds_and_income), true],
+              ]} />
+            </Card>
+            <Card title={f.refinance ? `Refinance (month ${f.refinance.month ?? '—'})` : 'Refinance'} testid="financials-page-refinance">
+              {f.refinance ? <Rows rows={[
+                ['Value', usd(f.refinance.value)], ['Loan', usd(f.refinance.loan)], ['Rate', pct(f.refinance.rate, 2)], ['DSCR', f.refinance.dscr?.toFixed(2) ?? '—'],
+                ['Cash out (negative: equity in)', usd(f.refinance.cash_out), true],
+              ]} /> : <p className="text-sm text-gray-500">No refinance in this run.</p>}
+            </Card>
+          </div>
+          {f.operations && (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <Card title="Revenue, stabilized year" testid="financials-page-ops-revenue">
+                <Rows rows={[...(f.operations.revenue ?? []).map(l => [l.line, usd(l.amount)] as [string, string]), ['Effective gross income', usd(f.operations.egi), true]]} />
+              </Card>
+              <Card title="Expenses, stabilized year" testid="financials-page-ops-expenses">
+                <Rows rows={[...(f.operations.expenses ?? []).map(l => [l.line, usd(l.amount)] as [string, string]), ['Total expenses', usd(f.operations.total_expenses), true], [`NOI (margin ${pct(f.operations.noi_margin)})`, usd(f.operations.noi), true]]} />
+              </Card>
+            </div>
+          )}
+        </>
       ) : tab === 'sources' ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card title="Uses" testid="financials-su-uses">
-            <T head={['Line', 'Amount']} rows={[...(f.budget?.length ? f.budget.map(b => [b.line, money(b.amount)]) : Object.entries(f.uses ?? {}).filter(([k, v]) => v != null && k !== 'total_uses' && k !== 'per_unit').map(([k, v]) => [k.replace(/_/g, ' '), money(v)])), [<b key="t">Total</b>, <b key="v">{money(f.uses?.total_uses)}</b>]]} />
-          </Card>
-          <Card title="Sources" testid="financials-su-sources">
-            <T head={['Source', 'Amount']} rows={[['Equity', money(f.sources?.equity)], ['Senior debt (peak)', money(f.sources?.senior_debt_peak)], ['Debt share of cost', pct(f.sources?.debt_share_of_cost)], ['All-in rate', pct(f.sources?.all_in_rate, 2)]]} />
-          </Card>
-        </div>
-      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card title="Uses" testid="financials-su-uses">
+              <Rows rows={[...USES_ORDER.filter(([k]) => f.uses?.[k] != null).map(([k, label]) => [label, usd(f.uses?.[k])] as [string, string]), ['Total', usd(f.uses?.total_uses), true],
+                ...(f.uses?.per_unit ? [['Per unit financed', usd(f.uses.per_unit)] as [string, string]] : []),
+                ...(f.uses?.interest_paid_from_operations != null ? [['Interest paid from operations (outside the total)', usd(f.uses.interest_paid_from_operations)] as [string, string]] : [])]} />
+            </Card>
+            <div className="space-y-4">
+              <Card title="Sources" testid="financials-su-sources">
+                <Rows rows={[['Equity', usd(f.sources?.equity)], ['Senior debt (peak)', usd(f.sources?.senior_debt_peak)], ['Debt share of cost', pct(f.sources?.debt_share_of_cost)], ['All-in rate', pct(f.sources?.all_in_rate, 2)]]} />
+              </Card>
+              {f.waterfall && (
+                <Card title="Waterfall" testid="financials-page-waterfall">
+                  <Rows rows={[
+                    ...(f.waterfall.lp ? [['LP equity', usd(f.waterfall.lp.equity)], ['LP profit', usd(f.waterfall.lp.profit)], ['LP IRR / multiple', `${pct(f.waterfall.lp.irr_annual)} / ${f.waterfall.lp.equity_multiple?.toFixed(2) ?? '—'}×`]] as Array<[string, string]> : []),
+                    ...(f.waterfall.gp_promote != null ? [['GP promote', usd(f.waterfall.gp_promote)] as [string, string]] : []),
+                    ...(f.waterfall.developer_fee_in_budget != null ? [['Developer fee in the budget', usd(f.waterfall.developer_fee_in_budget)] as [string, string]] : []),
+                    ...(f.waterfall.total_to_gp != null ? [['To GP (incl. fee)', usd(f.waterfall.total_to_gp), true] as [string, string, boolean]] : []),
+                  ]} />
+                </Card>
+              )}
+            </div>
+          </div>
+          {!!f.budget?.length && (
+            <Card title="Construction & sitework budget" testid="financials-page-budget">
+              <T head={['Line', 'Quantity', 'Rate', 'Amount']} rows={f.budget.map(b => [b.line, b.qty != null ? `${Math.round(b.qty).toLocaleString()} ${b.qty_unit ?? ''}` : '—', b.rate != null ? (b.rate < 1 ? pct(b.rate, 2) : usd(b.rate)) : '—', usd(b.amount)])} />
+            </Card>
+          )}
+        </>
+      ) : tab === 'sensitivity' ? (
         <div className="space-y-4">
           <Card title="Exit sensitivity" testid="financials-sensitivity">
             {f.scenarios?.length
-              ? <T head={['Case', 'Exit cap', 'Sale value', 'Profit', 'IRR', 'Multiple']} rows={f.scenarios.map(s => [s.case, pct(s.exit_cap, 2), money(s.sale_value), money(s.profit), pct(s.irr_annual), s.equity_multiple != null ? `${s.equity_multiple.toFixed(2)}×` : '—'])} />
+              ? <T head={['Case', 'Exit cap', 'Sale value', 'Per unit', 'Profit', 'IRR', 'Multiple']} rows={[...(base ? [base] : []), ...others].map(s => [`${cap(s.case)} case`, pct(s.exit_cap, 2), money(s.sale_value), money(s.value_per_unit), money(s.profit), pct(s.irr_annual), s.equity_multiple != null ? `${s.equity_multiple.toFixed(2)}×` : '—'])} />
               : <p className="text-sm text-gray-500">The proforma returned no exit scenarios for this plan.</p>}
           </Card>
+          <section className="rounded-xl border border-gray-200 bg-white p-3">{frontier}</section>
+        </div>
+      ) : (
+        <div className="space-y-4" data-testid="financials-page-assumptions">
+          <section className="rounded-xl border border-gray-200 bg-white px-5 py-3">{controls}</section>
+          <Card title={`Market comps${f.unit_program?.n_comps ? ` · rents from ${f.unit_program.n_comps} comps` : ''}`} testid="financials-page-comps">
+            {f.unit_program?.by_type?.length
+              ? <T head={['Type', 'Units financed', ...(drawnMix ? ['Drawn'] : []), 'Share', 'Net SF', 'Rent / month']}
+                  rows={[...f.unit_program.by_type].sort((x, y) => MIX_ORDER.indexOf(x.unit_type) - MIX_ORDER.indexOf(y.unit_type)).map(t => [t.unit_type, String(t.units ?? '—'), ...(drawnMix ? [String(drawnMix[t.unit_type] ?? 0)] : []), pct(t.share, 0), t.net_sf != null ? String(t.net_sf) : '—', usd(t.rent_month)])} />
+              : <p className="text-sm text-gray-500">The proforma did not report rents by unit type for this plan.</p>}
+          </Card>
+          {flags.length > 0 && (
+            <Card title={`What stands behind these figures (${flags.length})`} testid="financials-page-flags">
+              <div className="grid grid-cols-1 gap-4 text-[14px] lg:grid-cols-2">
+                {FLAG_KINDS.map(([kind, label]) => {
+                  const list = flags.filter(x => x.kind === kind);
+                  return list.length ? (
+                    <div key={kind} data-flag-kind={kind}>
+                      <div className="font-semibold text-gray-900">{label}</div>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-5 text-gray-700">{list.map(x => <li key={x.text}>{x.text}</li>)}</ul>
+                    </div>
+                  ) : null;
+                })}
+              </div>
+            </Card>
+          )}
           <section className="rounded-xl border border-gray-200 bg-white p-3">{frontier}</section>
         </div>
       )}

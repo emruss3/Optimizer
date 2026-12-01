@@ -5,7 +5,7 @@ import { baselineGap, impactRows, LAND_NOT_MODELED, pricingKey, readBaseline, sa
 import { complianceFindings } from './api/complianceSummary';
 import type { FinancialsResult } from './api/planFinancials';
 import FinancialImpact from './ui/FinancialImpact';
-import { CompliancePage, DocumentsPage, FinancialsPage, OverviewPage, ProjectContextRow, ProjectHeader, ProjectTabsBar, assumptionsLabel, type PackagePart } from './ui/ProjectPages';
+import { CompliancePage, DocumentsPage, FinancialsPage, OverviewPage, type LandState, ProjectContextRow, ProjectHeader, ProjectTabsBar, assumptionsLabel, type PackagePart } from './ui/ProjectPages';
 import type { ParkingCounts } from './ui/parkingCounts';
 
 const fin = (cost: number, noi: number): FinancialsResult => ({
@@ -218,24 +218,35 @@ describe('the handoff layout (2026-12-01)', () => {
     fireEvent.click(screen.getByTestId('compliance-terrain'));
     expect(screen.getByTestId('compliance-evidence').getAttribute('data-finding')).toBe('terrain');
   });
-  it('lays the proforma out by sub-tab from its own figures, and never a land price', () => {
-    const data: FinancialsResult = { available: true, model: 'mf_v3', uses: { total_uses: 66_000_000 }, sources: { equity: 22_000_000 }, revenue: { stabilized_noi: 4_300_000 }, yield_and_coverage: { stabilized_yield_on_cost: 0.065 }, scenarios: [{ case: 'Bear', sale_value: 70e6, profit: 2e6, irr_annual: 0.05 }, { case: 'Base', sale_value: 80e6, profit: 9e6, irr_annual: 0.14 }, { case: 'Bull', sale_value: 88e6, profit: 15e6, irr_annual: 0.2 }], by_year: [{ year: 1, costs: 30e6, revenue: 0, equity_cash_flow: -10e6 }] };
-    render(<FinancialsPage state={{ status: 'done', data }} options={{ hold_years: 5 }} planLine="131 apartments · Concept A" openCheck="Parking unresolved" panel={<div data-testid="full-panel" />} frontier={null} onViewCheck={() => {}} />);
+  it('lays the proforma out by sub-tab from its own figures', () => {
+    const onOptions = vi.fn();
+    const data: FinancialsResult = { available: true, model: 'mf_v3', flags: ['land_is_assessed_value', 'proxy:fin_mf.sofr'], unit_program: { units: 185, n_comps: 11, by_type: [{ unit_type: '1br', units: 90, share: 0.49, net_sf: 700, rent_month: 1600 }] }, operations: { revenue: [{ line: 'Rent', amount: 3e6 }], expenses: [{ line: 'Payroll', amount: 4e5 }], egi: 3e6, total_expenses: 4e5, noi: 2.6e6, noi_margin: 0.87 }, uses: { total_uses: 66_000_000 }, sources: { equity: 22_000_000 }, revenue: { stabilized_noi: 4_300_000 }, yield_and_coverage: { stabilized_yield_on_cost: 0.065 }, scenarios: [{ case: 'Bear', sale_value: 70e6, profit: 2e6, irr_annual: 0.05 }, { case: 'Base', sale_value: 80e6, profit: 9e6, irr_annual: 0.14 }, { case: 'Bull', sale_value: 88e6, profit: 15e6, irr_annual: 0.2 }], by_year: [{ year: 1, costs: 30e6, revenue: 0, equity_cash_flow: -10e6 }] };
+    render(<FinancialsPage state={{ status: 'done', data }} options={{ hold_years: 5 }} onOptions={onOptions} onRun={() => {}} drawnUnits={131} drawnMix={null} planLine="131 apartments · Concept A" openCheck="Parking unresolved" panel={<div data-testid="full-panel" />} frontier={null} onViewCheck={() => {}} />);
+    // the header follows the mockup (last sale, supported land price, downside land value); cost and yield lead the table
     const head = screen.getByTestId('financials-headline-figures').textContent ?? '';
-    expect(head).toContain('$66');
-    expect(head).toContain('6.50%');
-    expect(head).toContain('Not modeled');
+    expect(head).toContain('Supported land price');
+    const table = screen.getByTestId('financials-scenario-table').textContent ?? '';
+    expect(table).toContain('$66');
+    expect(table).toContain('6.50%');
     // the engine lists Bear, Base, Bull: the base case leads the table whatever the order
     const heads = Array.from(screen.getByTestId('financials-scenario-table').querySelectorAll('th')).map(th => th.textContent);
     expect(heads).toEqual(['Metric', 'Base case', 'Bear case', 'Bull case']);
     fireEvent.click(screen.getByTestId('financials-tab-cashflow'));
     expect(screen.getByTestId('financials-cashflow').textContent).toContain('1');
+    fireEvent.click(screen.getByTestId('financials-tab-summary'));
+    expect(screen.getByTestId('financials-page-units').textContent).toContain('Financed 185 units against 131 drawn');
+    fireEvent.click(screen.getByTestId('financials-tab-cashflow'));
+    expect(screen.getByTestId('financials-page-ops-expenses').textContent).toContain('Payroll');
     fireEvent.click(screen.getByTestId('financials-tab-assumptions'));
-    expect(screen.getByTestId('full-panel')).toBeTruthy();
+    // every section of the proforma is in the page's own design: rents by type with the comp count, and the flags
+    expect(screen.getByTestId('financials-page-comps').textContent).toContain('rents from 11 comps');
+    expect(screen.getByTestId('financials-page-flags').textContent).toContain('land is assessed value');
+    fireEvent.change(screen.getByTestId('financials-page-hold'), { target: { value: '7' } });
+    expect(onOptions).toHaveBeenCalledWith(expect.objectContaining({ hold_years: 7 }));
     expect(assumptionsLabel({ hold_years: 7, use_market_stats: false, refinance: false })).toBe('7-year hold · model inputs · no refinance');
   });
   it('keeps the full panel, with its sign-in, in front while there is no proforma', () => {
-    render(<FinancialsPage state={{ status: 'idle', data: null }} options={{}} planLine={null} openCheck={null} panel={<div data-testid="full-panel" />} frontier={null} onViewCheck={() => {}} />);
+    render(<FinancialsPage state={{ status: 'idle', data: null }} options={{}} onOptions={() => {}} onRun={() => {}} drawnUnits={null} drawnMix={null} planLine={null} openCheck={null} panel={<div data-testid="full-panel" />} frontier={null} onViewCheck={() => {}} />);
     expect(screen.getByTestId('full-panel')).toBeTruthy();
     expect(screen.getByTestId('financials-headline-figures').textContent).toContain('—');
   });
@@ -258,5 +269,22 @@ describe('the handoff layout (2026-12-01)', () => {
     expect(screen.queryByTestId('overview-headline')).toBeNull();
     const card = screen.getByTestId('overview-plan');
     expect(card.querySelector('[data-testid="overview-facts"]')?.compareDocumentPosition(card.querySelector('[data-testid="overview-plan-empty"]')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+  it('shows the last sale, supported land price and downside land value, and $0 with the shortfall when the plan cannot carry land', () => {
+    const data: FinancialsResult = { available: true, uses: { total_uses: 152.75e6 }, yield_and_coverage: { stabilized_yield_on_cost: 0.0187 }, scenarios: [{ case: 'Bear', sale_value: 50e6 }, { case: 'Base', sale_value: 61e6 }, { case: 'Bull', sale_value: 67e6 }] };
+    const land = (supported: object, downside: object): LandState => ({ status: 'done', data: { available: true, target_value_to_cost: 1.35, basis: 'solved', last_sale: { price: 79e6, date: '2021-07-22' }, supported, downside } });
+    const page = (l: LandState) => <FinancialsPage state={{ status: 'done', data }} land={l} options={{}} onOptions={() => {}} onRun={() => {}} drawnUnits={131} drawnMix={null} planLine={null} openCheck={null} panel={null} frontier={null} onViewCheck={() => {}} />;
+    const { rerender } = render(page(land({ supported: false, land_price: 0, shortfall: 25.725e6 }, { supported: false, land_price: 0, shortfall: 35.687e6, exit_cap: 0.0675 })));
+    expect(screen.getByTestId('financials-headline-sale').textContent).toContain('Last sale (2021)$79.0M');
+    expect(screen.getByTestId('financials-headline-supported-land-price').textContent).toContain('$0');
+    expect(screen.getByTestId('financials-headline-supported-land-price').textContent).toContain('short $25.7M even with free land');
+    rerender(page(land({ supported: true, land_price: 13.35e6 }, { supported: true, land_price: 6.78e6, exit_cap: 0.0675 })));
+    expect(screen.getByTestId('financials-headline-supported-land-price').textContent).toContain('$13.3M');
+    expect(screen.getByTestId('financials-headline-downside-land-value').textContent).toContain('$6.8M');
+    // the scenario table carries the land solve beside its case: base under Base, downside under Bear
+    const row = Array.from(screen.getByTestId('financials-scenario-table').querySelectorAll('tr')).find(r => r.textContent?.startsWith('Supported land price'));
+    expect(Array.from(row!.querySelectorAll('td')).map(td => td.textContent)).toEqual(['Supported land price', '$13.3M', '$6.8M', '—']);
+    rerender(page({ status: 'loading', data: null }));
+    expect(screen.getByTestId('financials-headline-supported-land-price').textContent).toContain('…');
   });
 });
