@@ -342,6 +342,19 @@ export function buildMassingData(
   // buildings that stand on it, read from the same story heights as everything else.
   const inside = (p: number[], ring: number[][]) => pointInPolygon(p[0] ?? 0, p[1] ?? 0, [ring]);
   const middleOf = (ring: number[][]) => [ring.reduce((t, q) => t + (q[0] ?? 0), 0) / Math.max(1, ring.length), ring.reduce((t, q) => t + (q[1] ?? 0), 0) / Math.max(1, ring.length)];
+  // a point inside the ring itself: the vertex average of a C- or L-shaped court can fall outside it (1023 21st Ave N:
+  // the deck courtyard's average landed in the open pocket, so the court was drawn at grade under the garage deck)
+  const pointWithin = (ring: number[][]) => {
+    const c = middleOf(ring);
+    if (inside(c, ring)) return c;
+    const n = ring.length - 1;
+    for (let k = 2; k < n; k++) for (let i = 0; i < n; i++) {
+      const a = ring[i]!, b = ring[(i + k) % n]!;
+      const q = [((a[0] ?? 0) + (b[0] ?? 0)) / 2, ((a[1] ?? 0) + (b[1] ?? 0)) / 2];
+      if (inside(q, ring)) return q;
+    }
+    return c;
+  };
   const garages = drawable
     .filter(el => el.type === 'parking' && el.properties?.structured === true)
     .map(el => {
@@ -430,7 +443,9 @@ export function buildMassingData(
       for (const el of drawable) {
         if (el.type !== 'greenspace') continue;
         const ring = (el.geometry.coordinates[0] ?? []).map(m);
-        if (ring.length < 4 || !inside(middleOf(ring), g.ring)) continue;
+        if (ring.length < 4 || !inside(pointWithin(ring), g.ring)) continue;
+        // a courtyard at grade stays on the ground even where its outline reaches into the garage's bounds
+        if (el.properties?.atGrade === true) continue;
         slabs.push({ id: g.id, building: true, polygon: [ring.map(q => [q[0] ?? 0, q[1] ?? 0, g.deckM])], elevation: 0.12, color: [118, 142, 92, 255], surface: 'grass', part: 'detail', label: el.name ?? 'Court' });
       }
       // Prefer ParkingFacility ramps (both landings) when the adapter attached them.
