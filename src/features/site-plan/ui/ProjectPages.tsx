@@ -296,7 +296,8 @@ export const OverviewPage: React.FC<{
           <Card title="Site Planner" action={{ label: 'Open planner', onClick: () => onGo('planner'), testid: 'overview-open-planner' }} testid="overview-plan">
             {facts.length > 0 && <FactsBanner facts={facts} />}
             {planSvg ? <Img svg={planSvg} alt={`Site plan, ${address}`} testid="overview-plan-image" className="h-[250px] bg-[#f3f1ea]" /> : <PlanEmpty planState={planState} testid="overview-plan-empty" className="h-[300px]" />}
-            {headline && <p className="mt-3 text-[15px] text-gray-900" data-testid="overview-headline">{headline}</p>}
+            {/* the one-line summary only when the figures strip is not there to say it (owner, 12-01: no repeat) */}
+            {headline && facts.length === 0 && <p className="mt-3 text-[15px] text-gray-900" data-testid="overview-headline">{headline}</p>}
             {planState.state !== 'none' && planState.state !== 'generating' && planState.reason && planSvg && <p className="mt-1 text-xs text-amber-800">{planState.reason}</p>}
           </Card>
           <Card title="Renders" action={{ label: 'Open render workspace', onClick: () => onGo('renders'), testid: 'overview-open-renders' }} testid="overview-renders">

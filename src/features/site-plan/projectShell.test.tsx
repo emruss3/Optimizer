@@ -238,7 +238,7 @@ describe('the handoff layout (2026-12-01)', () => {
     expect(screen.getByTestId('financials-headline-figures').textContent).toContain('—');
   });
   it('shows units, FAR, building SF and parking against what is allowed, and says when nothing is set', () => {
-    render(<OverviewPage address="535 MAIN ST" planSvg={null} headline={null} planState={{ state: 'none' }} findings={[]} impact={{ status: 'none' }} assumptions="5-year hold · market figures"
+    render(<OverviewPage address="535 MAIN ST" planSvg={null} headline="131 apartments · 5 stories · 232,425 gross SF" planState={{ state: 'none' }} findings={[]} impact={{ status: 'none' }} assumptions="5-year hold · market figures"
       renders={{ massing: true, finalRender: false, still: { status: 'idle' } }} onGo={() => {}} onPrice={() => {}}
       facts={[
         { label: 'Units', value: '131', max: null, pct: null, detail: 'no density cap in MUG-A' },
@@ -252,6 +252,8 @@ describe('the handoff layout (2026-12-01)', () => {
     expect(screen.getByTestId('overview-fact-building-sf').getAttribute('title')).toBe('55% · the ceiling when it parks in a structure');
     expect(screen.getByTestId('overview-fact-parking-stalls').textContent).toContain('/ 226 required');
     // the figures sit above the plan, at the top of the card
+    // the units and floor area are not repeated in a line under the plan
+    expect(screen.queryByTestId('overview-headline')).toBeNull();
     const card = screen.getByTestId('overview-plan');
     expect(card.querySelector('[data-testid="overview-facts"]')?.compareDocumentPosition(card.querySelector('[data-testid="overview-plan-empty"]')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
