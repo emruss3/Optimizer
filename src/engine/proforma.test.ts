@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeProForma } from './proforma';
+import { computeProForma, RETAINING_WALL_PER_FACE_SF } from './proforma';
 import { generateDefaultUnitMix } from './model';
 
 describe('computeProForma', () => {
@@ -67,5 +67,13 @@ describe('computeProForma', () => {
       expect(Number.isFinite(v)).toBe(true);
     }
     expect(pf.totalUnits).toBe(0);
+  });
+
+  it('adds retaining-wall construction (face SF × rate) into sitework, not only grading', () => {
+    const base = computeProForma(baseInput());
+    const withWall = computeProForma({ ...baseInput(), retainingWallFaceSf: 1_200 });
+    expect(withWall.siteWorkCost - base.siteWorkCost).toBeCloseTo(1_200 * RETAINING_WALL_PER_FACE_SF, 2);
+    expect(withWall.totalHardCosts).toBeGreaterThan(base.totalHardCosts);
+    expect(withWall.totalDevelopmentCost).toBeGreaterThan(base.totalDevelopmentCost);
   });
 });

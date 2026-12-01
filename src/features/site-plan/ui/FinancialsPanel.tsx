@@ -21,7 +21,7 @@ const Card: React.FC<{ title: string; children: React.ReactNode; testid?: string
 );
 const MIX_ORDER = ['studio', '1br', '2br', '3br', '4br'];
 const USES: Array<[string, string]> = [
-  ['land', 'Land'], ['building', 'Hard cost'], ['soft_costs', 'Soft costs'], ['city_fees', 'City fees'], ['developer_fee', 'Developer fee'],
+  ['land', 'Land'], ['sitework', 'Sitework'], ['building', 'Hard cost'], ['vertical', 'Vertical'], ['soft_costs', 'Soft costs'], ['city_fees', 'City fees'], ['developer_fee', 'Developer fee'],
   ['financing_fee', 'Financing fee'], ['interest_reserve', 'Interest reserve'], ['operating_deficit', 'Operating deficit'],
 ];
 

@@ -18,6 +18,11 @@ export interface ProFormaInput {
   structuredStalls: number;
   /** Land cost (purchase price); defaults to 0 if not set */
   landCost?: number;
+  /**
+   * Retaining-wall exposed face area (sqft) from gradeSite length × height.
+   * Construction cost (material/install), added into sitework — not cut/fill grading.
+   */
+  retainingWallFaceSf?: number;
   /** Market assumptions overrides */
   market?: Partial<MarketAssumptions>;
 }
@@ -89,6 +94,12 @@ const COST_PER_SF: Record<MarketAssumptions['constructionType'], number> = {
 };
 
 const SITE_WORK_PER_SF = 15;
+/**
+ * Conceptual CIP retaining-wall construction per SF of exposed face
+ * (form/rebar/pour + footing allowance). Kept in step with cost.assumption
+ * `retaining_wall_sf` on the site product (fn_site_cost / fn_plan_proforma).
+ */
+export const RETAINING_WALL_PER_FACE_SF = 85;
 const SURFACE_STALL_COST = 5_000;
 const STRUCTURED_STALL_COST = 25_000;
 const SOFT_COST_PCT = 0.20;
@@ -123,7 +134,9 @@ export function computeProForma(input: ProFormaInput): ProFormaResult {
   const landCost = input.landCost ?? 0;
   const costPerSF = m.costPerSFOverride ?? COST_PER_SF[m.constructionType];
   const buildingConstructionCost = input.totalGFASqft * costPerSF;
-  const siteWorkCost = input.siteAreaSqft * SITE_WORK_PER_SF;
+  const wallFaceSf = Math.max(0, input.retainingWallFaceSf ?? 0);
+  const retainingWallCost = wallFaceSf * RETAINING_WALL_PER_FACE_SF;
+  const siteWorkCost = input.siteAreaSqft * SITE_WORK_PER_SF + retainingWallCost;
   const parkingCost =
     input.surfaceStalls * SURFACE_STALL_COST +
     input.structuredStalls * STRUCTURED_STALL_COST;
