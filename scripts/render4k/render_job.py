@@ -312,6 +312,46 @@ def _noise(nt, scale, detail=6.0):
     return n
 
 
+def _thin_glass(nt, transmission_color=(0.96, 0.98, 0.99, 1), roughness=0.065):
+    # The model exports a single surface for each pane. A smooth dielectric reflection and
+    # straight-through transmission represent thin glazing (building rooms and car cabins).
+    # Thin glass reflects the same from either side. The Fresnel node takes a back face for the
+    # inside of a solid and inverts the IOR there, which past about 42 degrees is total internal
+    # reflection: a pure mirror. Building panes face into the mass, so from the street every upper
+    # pane mirrored the sky (audit 664146b). On a back face the IOR is given pre-inverted.
+    link = nt.links.new
+    fresnel = nt.nodes.new("ShaderNodeFresnel")
+    back = nt.nodes.new("ShaderNodeNewGeometry")
+    ior = nt.nodes.new("ShaderNodeMix"); ior.data_type = "FLOAT"
+    ior.inputs["A"].default_value = 1.5
+    ior.inputs["B"].default_value = 1 / 1.5
+    link(back.outputs["Backfacing"], ior.inputs["Factor"])
+    link(ior.outputs["Result"], fresnel.inputs["IOR"])
+    transmission = nt.nodes.new("ShaderNodeBsdfTransparent")
+    transmission.inputs["Color"].default_value = transmission_color
+    reflection = nt.nodes.new("ShaderNodeBsdfGlossy")
+    reflection.inputs["Roughness"].default_value = roughness
+    glazing = nt.nodes.new("ShaderNodeMixShader")
+    link(fresnel.outputs["Fac"], glazing.inputs[0])
+    link(transmission.outputs[0], glazing.inputs[1])
+    link(reflection.outputs[0], glazing.inputs[2])
+    link(glazing.outputs[0], nt.nodes.get("Material Output").inputs["Surface"])
+
+
+def _retain_imported_material(slot):
+    """Bark, leaf coverage, and non-glass vehicle parts keep the browser's materials."""
+    if slot in ("foliage-bark", "foliage-leaf"):
+        return True
+    return slot.startswith("vehicle-") and "-glass" not in slot
+
+
+def _material_slot(slot):
+    """Map exported vehicle cabin-glass part ids onto the shared thin-glass slot."""
+    if slot.startswith("vehicle-") and "-glass" in slot:
+        return "vehicle-glass"
+    return slot
+
+
 def slot_material(slot):
     mat, nt, bsdf = _nodes(f"slot:{slot}")
     tint = _tint(nt)
@@ -344,29 +384,11 @@ def slot_material(slot):
         link(tint, bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.6
         _bump(nt, bsdf, wave.outputs[0], 1.0, 0.012)
-    elif slot == "glazing":
-        # The model exports a single surface for each pane. A smooth dielectric
-        # reflection and straight-through transmission represent thin glazing.
-        fresnel = nt.nodes.new("ShaderNodeFresnel")
-        # Thin glass reflects the same from either side. The node takes a back face for the inside of a solid and
-        # inverts the IOR there, which past about 42 degrees is total internal reflection: a pure mirror. The model's
-        # panes face into the building, so from the street every upper pane mirrored the sky and hid the room behind
-        # it (audit 664146b: "upper-floor glass looks painted"). On a back face the IOR is given pre-inverted.
-        back = nt.nodes.new("ShaderNodeNewGeometry")
-        ior = nt.nodes.new("ShaderNodeMix"); ior.data_type = "FLOAT"
-        ior.inputs["A"].default_value = 1.5
-        ior.inputs["B"].default_value = 1 / 1.5
-        link(back.outputs["Backfacing"], ior.inputs["Factor"])
-        link(ior.outputs["Result"], fresnel.inputs["IOR"])
-        transmission = nt.nodes.new("ShaderNodeBsdfTransparent")
-        transmission.inputs["Color"].default_value = (0.96, 0.98, 0.99, 1)
-        reflection = nt.nodes.new("ShaderNodeBsdfGlossy")
-        reflection.inputs["Roughness"].default_value = 0.065
-        glazing = nt.nodes.new("ShaderNodeMixShader")
-        link(fresnel.outputs["Fac"], glazing.inputs[0])
-        link(transmission.outputs[0], glazing.inputs[1])
-        link(reflection.outputs[0], glazing.inputs[2])
-        link(glazing.outputs[0], nt.nodes.get("Material Output").inputs["Surface"])
+    elif slot in ("glazing", "vehicle-glass"):
+        # Building glazing and automotive cabin glass share the thin-dielectric Fresnel path.
+        # Tint is clearer for rooms, darker for car interiors (same live-view approach as Surfaces.glass / vehicleGlass).
+        tint_rgb = (0.45, 0.52, 0.58, 1) if slot == "vehicle-glass" else (0.96, 0.98, 0.99, 1)
+        _thin_glass(nt, tint_rgb)
     elif slot == "glass":
         room = nt.nodes.new("ShaderNodeMix"); room.data_type = "RGBA"; room.blend_type = "MULTIPLY"; room.inputs["Factor"].default_value = 1.0
         link(tint, room.inputs["A"])
@@ -506,13 +528,14 @@ def daylight_pass(job, meshes, catalog=None):
     made = {}
     for obj in meshes.values():
         slot = obj.get("slot") or obj.name.rsplit("__", 1)[-1]
-        if slot in ("foliage-bark", "foliage-leaf") or slot.startswith("vehicle-"):
-            continue  # retain the browser's bark, leaf coverage and vehicle materials
-        if slot not in made:
-            texture = catalog["textures"].get(slot) if catalog else None
-            made[slot] = shared_texture_material(slot, texture) if texture else slot_material(slot)
+        if _retain_imported_material(slot):
+            continue  # retain the browser's bark, leaf coverage and opaque vehicle materials
+        key = _material_slot(slot)
+        if key not in made:
+            texture = catalog["textures"].get(key) if catalog else None
+            made[key] = shared_texture_material(key, texture) if texture else slot_material(key)
         obj.data.materials.clear()
-        obj.data.materials.append(made[slot])
+        obj.data.materials.append(made[key])
 
     light = job["lighting"]
     az, alt = math.radians(light["sun_azimuth_deg"]), math.radians(light["sun_altitude_deg"])
@@ -918,13 +941,14 @@ def kit_pass(job, meshes, root, report):
     made = {}
     for obj in meshes.values():
         slot = obj.get("slot") or obj.name.rsplit("__", 1)[-1]
-        if slot in ("foliage-bark", "foliage-leaf") or slot.startswith("vehicle-"):
+        if _retain_imported_material(slot):
             continue
-        if slot not in made:
-            entry = lock["materials"].get(slot)
-            made[slot] = kit_material(slot, entry, root) if entry else shared_texture_material(slot, shared[slot]) if slot in shared else slot_material(slot)
+        key = _material_slot(slot)
+        if key not in made:
+            entry = lock["materials"].get(key)
+            made[key] = kit_material(key, entry, root) if entry else shared_texture_material(key, shared[key]) if key in shared else slot_material(key)
         obj.data.materials.clear()
-        obj.data.materials.append(made[slot])
+        obj.data.materials.append(made[key])
     report["kit"] = {"version": lock["version"], "source": lock["source"],
                      "photographed_slots": sorted(s for s in made if s in lock["materials"]),
                      "shared_catalogue_slots": sorted(s for s in made if s not in lock["materials"] and s in shared),
