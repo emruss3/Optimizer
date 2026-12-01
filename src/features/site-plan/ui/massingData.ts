@@ -134,7 +134,7 @@ export function buildMassingData(
   /** Building IDs with a resolved authored, placed home. */
   authoredHomes?: string[];
   /** Any assigned design drawn as a schematic rather than its selected model. */
-  homeModelIssues?: Array<{ id: string; reason: string }>;
+  homeModelIssues?: Array<{ id: string; reason: string; kind?: 'study' }>;
   /** Walks, as lines to be drawn wide under what they follow: the plan's own
    *  streets (with a planted strip inside the walk) and the larger buildings. */
   walks: Array<{ id?: string; path: number[][]; widthM: number; strip: boolean }>;
@@ -439,6 +439,8 @@ export function buildMassingData(
       const authored = identity?.status === 'plan-model'
         ? placedArchitecture(identity.design, el.id, label, m(identity.origin), m(identity.axis), scale > 1.6, neighbours, identity.mirror) : null;
       if (authored) authoredHomes.push(el.id);
+      if (authored && identity?.status === 'plan-model' && identity.studyReason)
+        homeModelIssues.push({ id: el.id, reason: identity.studyReason, kind: 'study' });
       if (identity && !authored) homeModelIssues.push({
         id: el.id,
         reason: identity.status === 'schematic' ? identity.reason : 'The house placement frame is missing or invalid.',

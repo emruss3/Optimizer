@@ -53,6 +53,8 @@ export interface SideWindow {
   head: number;
 }
 export interface HomeDesign {
+  /** Authored mesh revision when independent of the stable catalog ID. */
+  modelRevision?: string;
   id: string;
   name: string;
   setting: string;
@@ -80,6 +82,8 @@ export interface HomeDesign {
   /** A documented face overrides inferred window positions on all stories. */
   rearWindows?: Array<Omit<SideWindow, 'face'>>;
   sideWindows?: SideWindow[];
+  exteriorBalconies?: Array<{ level: number; rect: Rect; sideReturns: [number, number]; posts: number[] }>;
+  facadeAwnings?: Array<{ level: number; rect: Rect; headFt: number }>;
   balconyScreen?: { level: number; width: number; openingAt: number; openingWidth: number };
   roofBulkhead?: { rect: Rect; heightFt: number };
   /** The roof as the design's own pictures show it; asphalt shingle when not given. */

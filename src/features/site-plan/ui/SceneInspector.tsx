@@ -50,7 +50,7 @@ export const SceneInspector: React.FC<{ building: SceneBuilding; onClose?: (() =
       </dl>
       {b.housing?.model && <p className="px-3 pb-2 text-[10px] leading-snug text-gray-600" data-field="housing-model">
         {b.housing.model.status === 'plan-model'
-          ? `Selected plan model · revision ${b.housing.assetVersion}`
+          ? `${b.housing.model.studyReason ?? 'Selected plan model'} · revision ${b.housing.assetVersion}`
           : `Schematic only. ${b.housing.model.reason}`}
       </p>}
       <p className="px-3 pb-2 text-[10px] leading-snug text-gray-500" data-field="height-note">{b.height.note}</p>

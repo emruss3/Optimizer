@@ -6,6 +6,8 @@ import { designBounds, roofHeight } from '../../src/features/site-plan/housing/d
 import { buildMassingData } from '../../src/features/site-plan/ui/massingData';
 import { buildSiteModel } from '../../src/features/site-plan/render3d/siteScene';
 import { createStage } from '../../src/features/site-plan/render3d/stage';
+import { buildLanesBlock, type LanesBlockData } from '../../src/features/site-plan/housing/theLanesBlock';
+import blockInput from '../../qa/sites/the-lanes/phase1-envelopes.json';
 import type { Element } from '../../src/engine/types';
 
 // Camera and setting are illustrative. Building geometry goes through the same
@@ -17,11 +19,15 @@ const rectangle = (x: number, y: number, w: number, d: number) => ({
 const element = (id: string, type: Element['type'], name: string, geometry: Element['geometry'], properties: Element['properties'] = {}): Element => ({
   id, type, name, geometry, properties, metadata: { createdAt: '', updatedAt: '', source: 'ai-generated' },
 });
-const imageWidth = 1050, imageHeight = 700;
 Object.assign(window, {
   catalogIds: HOME_DESIGNS.map(h => h.id),
   async captureHomeModel(id: string) {
-    const home = findHome(id);
+    const isLotProof = /^lot-(40|41|45|53)$/.test(id);
+    const imageWidth = isLotProof ? 3840 : 1280, imageHeight = isLotProof ? 2160 : 720;
+    const block = isLotProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : null;
+    const target = block?.elements.find(e => e.id === 'lanes-house-' + id.slice(4));
+    if (block && !target?.properties.homeOrigin) throw new Error('No placed house on ' + id);
+    const home = findHome(target?.properties.housingDesignId ?? id);
     if (!home) throw new Error('Unknown home: ' + id);
     const [x, y, w, d] = designBounds(home);
     const [bx, by, bw, bd] = home.volumes[0]!.rect;
@@ -31,36 +37,47 @@ Object.assign(window, {
       homeAxis: frame.fromFeet([1, 0]), heightFt: roofHeight(home), floors: home.levels.length,
     });
     const lot = rectangle(x - 8, y - 18, w + 16, d + 32);
-    const data = buildMassingData([house], { parcelRing: lot.coordinates[0] });
-    if (!data.authoredHomes?.includes(id)) throw new Error('The placement model did not resolve the selected authored house');
+    const houseId = target?.id ?? id;
+    const data = buildMassingData(block?.elements ?? [house], {
+      parcelRing: block ? (block.site.coordinates as number[][][])[0]! : lot.coordinates[0],
+    });
+    if (!data.authoredHomes?.includes(houseId)) throw new Error('The placement model did not resolve the selected authored house');
     const model = buildSiteModel(data, { noContext: true, light: true });
     const stage = createStage(undefined, model, { width: imageWidth, height: imageHeight, pixelRatio: 1, preserve: true, light: true });
     try {
       await Promise.all([model.ready, stage.ready]);
-      const center = data.toLocal(frame.fromFeet([x + w / 2, y + d / 2]));
+      const homeOrigin = data.toLocal(target ? target.properties.homeOrigin as [number, number] : frame.fromFeet([0, 0]));
+      const axis = data.toLocal(target ? target.properties.homeAxis as [number, number] : frame.fromFeet([1, 0]));
+      const dx = (axis[0] ?? 0) - (homeOrigin[0] ?? 0), dy = (axis[1] ?? 0) - (homeOrigin[1] ?? 0);
+      const len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
+      const xc = (x + w / 2) * 0.3048, yc = (y + d / 2) * 0.3048;
+      const center = [(homeOrigin[0] ?? 0) + ux * xc - uy * yc, (homeOrigin[1] ?? 0) + uy * xc + ux * yc];
       const cx = center[0] ?? 0, cy = center[1] ?? 0, mz = roofHeight(home) * 0.3048;
-      const modelPoints = data.slabs.filter(s => s.id === id && !s.approach).flatMap(s =>
+      const modelPoints = data.slabs.filter(s => s.id === houseId && !s.approach).flatMap(s =>
         s.polygon.flatMap(r => r.flatMap(([x = 0, y = 0, z = 0]) => [new THREE.Vector3(x, z, -y), new THREE.Vector3(x, z + s.elevation, -y)])),
       );
       for (const face of [...data.roofs, ...data.windows]) {
-        if (face.id === id) for (const [x = 0, y = 0, z = 0] of face.polygon) modelPoints.push(new THREE.Vector3(x, z, -y));
+        if (face.id === houseId) for (const [x = 0, y = 0, z = 0] of face.polygon) modelPoints.push(new THREE.Vector3(x, z, -y));
       }
       const projected = new THREE.Vector3();
       const pictures: Record<string, string> = {};
-      for (const [shot, az] of [['front', 31], ['rear', 213]] as const) {
-        const theta = az * Math.PI / 180, sx = Math.sin(theta), sy = Math.cos(theta);
-        const camera = new THREE.PerspectiveCamera(34, imageWidth / imageHeight, 0.3, 1800);
+      for (const [shot, az] of (block ? [['front', 6], ['rear', 180]] : [['front', 31], ['rear', 213]]) as Array<['front'|'rear', number]>) {
+        const theta = az * Math.PI / 180, u = Math.sin(theta), v = Math.cos(theta);
+        const sx = ux * u + uy * v, sy = ux * v - uy * u;
+        const alleyShot = Boolean(block && shot === 'rear');
+        const camera = new THREE.PerspectiveCamera(alleyShot ? 82 : 34, imageWidth / imageHeight, 0.3, 1800);
         const radius = Math.hypot(w, d) * 0.1524;
-        let distance = Math.max(16, radius * 2.33, mz * 3.05);
+        let distance = alleyShot ? d * 0.1524 + 6.25 : Math.max(16, radius * 2.33, mz * 3.05);
         for (let attempt = 0; ; attempt++) {
-          camera.position.set(cx + sx * distance, Math.max(2.0, mz * 0.31), -cy + sy * distance);
-          camera.lookAt(cx, mz * 0.48, -cy);
+          camera.position.set(cx + sx * distance, alleyShot ? 2.45 : Math.max(2.0, mz * 0.31), -cy + sy * distance);
+          const lookAhead = alleyShot ? d * 0.1524 : 0;
+          camera.lookAt(cx + sx * lookAhead, mz * (alleyShot ? 0.35 : 0.48), -cy + sy * lookAhead);
           camera.updateMatrixWorld();
           const fits = modelPoints.every(point => {
             projected.copy(point).project(camera);
             return Math.abs(projected.x) < 0.92 && Math.abs(projected.y) < 0.88 && Math.abs(projected.z) < 1;
           });
-          if (fits) break;
+          if (alleyShot || fits) break;
           if (attempt > 15) throw new Error('Unable to frame the full house: ' + id);
           distance *= 1.09;
         }
@@ -69,7 +86,7 @@ Object.assign(window, {
         stage.render(camera);
         pictures[shot] = stage.renderer.domElement.toDataURL('image/webp', 0.88);
       }
-      return { pictures, assemblySlabs: data.slabs.length, floors: home.levels.length,
+      return { pictures, assemblySlabs: data.slabs.filter(s => s.id === houseId).length, floors: home.levels.length,
         fingerprint: authoredHomeModelFingerprint(home), revision: authoredHomeRevision(home), width: imageWidth, height: imageHeight };
     } finally {
       stage.dispose();

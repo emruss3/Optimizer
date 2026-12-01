@@ -315,7 +315,7 @@ export async function buildRenderJob(
       const key = { building_id: building.id, design_id: housing.designId, revision: housing.assetVersion, elevation: housing.elevation, mirror: housing.mirror };
       const issue = data.homeModelIssues?.find(problem => problem.id === building.id);
       if (data.authoredHomes?.includes(building.id) && housing.model?.status === 'plan-model')
-        return [{ ...key, status: 'plan-model' as const, fingerprint: housing.model.fingerprint }];
+        return [{ ...key, status: 'plan-model' as const, fingerprint: housing.model.fingerprint, ...(housing.model.studyReason ? { reason: housing.model.studyReason } : {}) }];
       return [{ ...key, status: 'schematic' as const, reason: issue?.reason ?? 'The selected house model was not drawn.' }];
     });
     const job: RenderJob = {

@@ -325,10 +325,14 @@ function fitHome(
     garages = anchors.filter((a) => a.kind === 'garage');
   const serviceFace = garages[0]?.face ?? 'front',
     orientation = h.attached ? 'back' : serviceFace;
-  const direction = (axis: Point, face: Face) =>
-    add(scale(axis, normal[face][0]), scale(left(axis), normal[face][1]));
-  axes.sort((a, b) => dot(direction(b, orientation), toward) - dot(direction(a, orientation), toward));
   const [bx, by, bw, bd] = designBounds(h);
+  // The recorded hand applies to the fit transform, not just the rendered mesh.
+  const reflected = selected.properties.hand === 'reversed' && selected.properties.recordedType === 'E' &&
+    h.id === 'tn-west-heiman-e2-study-v1';
+  const handX = (x: number) => reflected ? 2 * bx + bw - x : x;
+  const direction = (axis: Point, face: Face) =>
+    add(scale(axis, (reflected ? -1 : 1) * normal[face][0]), scale(left(axis), normal[face][1]));
+  axes.sort((a, b) => dot(direction(b, orientation), toward) - dot(direction(a, orientation), toward));
   const mainPolys = h.volumes.filter((v) => v.first === 0).map((v) => rect(v.rect));
   const union = polygonClipping
     .union(mainPolys[0]!, ...mainPolys.slice(1))
@@ -346,14 +350,14 @@ function fitHome(
       const start = Math.min(...ring.map((p) => dot(p, out)));
       const end = ring.filter((p) => dot(p, out) < start + 1.5);
       const meet = scale(end.reduce(add, [0, 0]), 1 / end.length);
-      const local = add(scale(axis, g.point[0]), scale(depth, g.point[1]));
+      const local = add(scale(axis, handX(g.point[0])), scale(depth, g.point[1]));
       for (const gap of [0.25, 2, 5, 9, 13, 18, 24]) origins.push(diff(diff(meet, local), scale(out, gap)));
     }
     for (const offsetY of positions)
       for (const offsetX of positions)
         origins.push(add(centreOrigin, add(scale(axis, offsetX), scale(depth, offsetY))));
     for (const origin of origins) {
-      const pt = (p: Point) => add(origin, add(scale(axis, p[0]), scale(depth, p[1])));
+      const pt = (p: Point) => add(origin, add(scale(axis, handX(p[0])), scale(depth, p[1])));
       if (recordedFront) {
         const threshold = pt(entry.point);
         const frontTarget = nearest(threshold, recordedFront[0]!, recordedFront[1]!);
@@ -363,14 +367,15 @@ function fitHome(
       const solids = [...h.volumes, ...(h.roofBulkhead ? [h.roofBulkhead] : [])].map(v => poly(rect(v.rect)));
       const accessSolids = h.volumes.filter((v) => floorBase(h, v.first) < 9).map((v) => poly(rect(v.rect)));
       const porches = h.porches.map((p) => poly(rect(p.rect)));
-      const occupied = [...solids, ...porches];
+      const projections = [...(h.exteriorBalconies ?? []), ...(h.facadeAwnings ?? [])].map(p => poly(rect(p.rect)));
+      const occupied = [...solids, ...porches, ...projections];
       if (h.attached && solids.some((p) => !footprintInside(p, pad))) continue;
       if (lot && setbacks) {
         if (occupied.some((p) => !footprintInside(p, lot.poly) || conflicts(p, edgeBands))) continue;
       } else {
         // Older schemes have no setback record. Restrict new enclosed construction to the accepted pad.
         if (solids.some((p) => !footprintInside(p, pad))) continue;
-        if (lot && porches.some((p) => !footprintInside(p, lot.poly))) continue;
+        if (lot && [...porches, ...projections].some((p) => !footprintInside(p, lot.poly))) continue;
         if (!lot && !h.attached && porches.some((p) => !footprintInside(p, pad))) continue;
       }
       if (site && occupied.some((p) => !footprintInside(p, site))) continue;
@@ -480,7 +485,7 @@ function fitHome(
           housingParking:
             h.parking === 'pad' ? 'pad' : h.id === 'tn-garden-infill-v1' ? 'detached-garage' : 'attached-garage',
           housingElevation: 'Original',
-          housingMirror: 'none',
+          housingMirror: reflected ? 'left-right' : 'none',
           housingRotationDeg: (Math.atan2(axis[1], axis[0]) * 180) / Math.PI,
           housingBeds: info.beds,
           housingBaths: info.baths,

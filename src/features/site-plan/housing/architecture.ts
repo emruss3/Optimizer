@@ -296,6 +296,26 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
         { over: [0.08, 0.09], roof: ROOF, fascia: streetFinish ? streetFascia : trim, wall: batten, ends: [true, false] });
     }
   }
+  for (const b of home.exteriorBalconies ?? []) {
+    const [x,y,w,d] = b.rect;
+    const base = floorBase(home, b.level) * FT;
+    const top = floorBase(home, b.level + 1) * FT;
+    const front = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT).front;
+    kit.prism(ring(b.rect), base - 0.17, 0.17, trim, 'base');
+    kit.rail(front, 0.09, front.len - 0.09, -0.12, base, 'bars', FRAME);
+    for (const [i, side] of ['left', 'right'].entries()) {
+      const end = y + b.sideReturns[i]!;
+      const wall = f.faces(x * FT, (x + w) * FT, y * FT, end * FT)[side as 'left' | 'right'];
+      kit.rail(wall, 0.09, wall.len - 0.09, -0.12, base, 'bars', FRAME);
+    }
+    for (const at of b.posts) kit.post(front, at * FT, -0.14, base, top - base, 0.17, trim);
+    kit.prism(ring([x - 0.19, y - 0.38, w + 0.38, d + 0.38]), top - 0.39, 0.34, trim, 'detail');
+  }
+  for (const a of home.facadeAwnings ?? []) {
+    const [x, y, w, d] = a.rect;
+    const z = (floorBase(home, a.level) + a.headFt) * FT;
+    kit.shed(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, z - 0.13, z, porchMetal, trim);
+  }
   if (home.bay) drawBay(kit, f, home, frame, trim, wallMat('lap'), roofMat);
   for (const wing of home.volumes) {
     const [x, y, w, d] = wing.rect,

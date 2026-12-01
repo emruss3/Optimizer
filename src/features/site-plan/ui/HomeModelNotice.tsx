@@ -6,9 +6,15 @@ export function HomeModelNotice({ issues, selectedId }: {
 }) {
   if (!issues?.length) return null;
   const selected = issues.find(issue => issue.id === selectedId);
+  const fallbackCount = issues.filter(i => i.kind !== 'study').length;
+  const studyCount = issues.length - fallbackCount;
+  const overview = [
+    ...(fallbackCount ? [`${fallbackCount} assigned ${fallbackCount === 1 ? 'home is' : 'homes are'} shown as schematic massing, not the selected plan ${fallbackCount === 1 ? 'model' : 'models'}.`] : []),
+    ...(studyCount ? [`${studyCount} authored ${studyCount === 1 ? 'model is' : 'models are'} shown for study only.`] : []),
+  ].join(' ');
   return (
     <p role="status" className="pointer-events-none absolute bottom-16 left-2 z-10 max-w-sm rounded bg-amber-50/95 px-2 py-1 text-xs text-amber-950 shadow-sm" data-testid="schematic-home-notice">
-      {selected ? `Selected home shown as schematic massing. ${selected.reason}` : `${issues.length} assigned ${issues.length === 1 ? 'home is' : 'homes are'} shown as schematic massing, not the selected plan ${issues.length === 1 ? 'model' : 'models'}.`}
+      {selected ? `${selected.kind === 'study' ? 'Selected plan model is study-only.' : 'Selected home shown as schematic massing.'} ${selected.reason}` : overview}
     </p>
   );
 }

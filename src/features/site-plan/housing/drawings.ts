@@ -33,7 +33,7 @@ export function bounds(rects: Rect[]): Rect {
   return [x, y, Math.max(...rects.map((r) => r[0] + r[2])) - x, Math.max(...rects.map((r) => r[1] + r[3])) - y];
 }
 export const designBounds = (h: HomeDesign) =>
-  bounds([...h.volumes, ...h.porches, ...(h.roofBulkhead ? [h.roofBulkhead] : [])].map((v) => v.rect));
+  bounds([...h.volumes, ...h.porches, ...(h.exteriorBalconies ?? []), ...(h.facadeAwnings ?? []), ...(h.roofBulkhead ? [h.roofBulkhead] : [])].map((v) => v.rect));
 export const floorBase = (h: HomeDesign, index: number) =>
   1 + h.heights.slice(0, index).reduce((sum, n) => sum + n, 0);
 export function floorArea(h: HomeDesign, floor: number, heated = false) {

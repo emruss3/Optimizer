@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildLanesBlock, type LanesBlockData } from './theLanesBlock';
 
+import { createGroundFrame } from '../scene/frame';
+import { buildMassingData } from '../ui/massingData';
 const data = JSON.parse(readFileSync(resolve(__dirname, '../../../../qa/sites/the-lanes/phase1-envelopes.json'), 'utf8')) as LanesBlockData;
 
 describe('The Lanes Phase 1 reference block, placed through the product (commitConcept)', () => {
@@ -40,4 +42,29 @@ describe('The Lanes Phase 1 reference block, placed through the product (commitC
       expect(mine.every(w => (south ? centre(w)[1] < c[1] : centre(w)[1] > c[1]))).toBe(true);
     }
   });
+});
+
+it('renders the selected authored B2 and E2 at the as-recorded study lots without marking them verified', () => {
+  const block = buildLanesBlock(data);
+  const model = buildMassingData(block.elements, { parcelRing: (block.site.coordinates as number[][][])[0]! });
+  const pilots = block.homes.filter(h => h.type === 'B' || h.type === 'E');
+  expect(pilots).toHaveLength(4);
+  for (const pilot of pilots) {
+    const id = `lanes-house-${pilot.index}`;
+    const house = block.elements.find(e => e.id === id)!;
+    expect(house.properties.housingPlacementStatus).toBe('schematic');
+    expect(model.authoredHomes).toContain(id);
+    if (pilot.index === 45) {
+      expect(house.properties.housingMirror).toBe('left-right');
+      expect(model.homeModelIssues?.find(i => i.id === id)?.reason).not.toContain('reversed handing is not reflected');
+      const origin = house.properties.homeOrigin as [number, number];
+      const axis = house.properties.homeAxis as [number, number];
+      const entry = house.properties.homeEntry3857 as [number, number];
+      const toFt = createGroundFrame(...origin).toFeet;
+      const [dx, dy] = toFt(axis);
+      const [ex, ey] = toFt(entry);
+      expect((ex * dx + ey * dy) / Math.hypot(dx, dy)).toBeCloseTo(13.0208, 3);
+    }
+    expect(model.homeModelIssues).toContainEqual({ id, kind: 'study', reason: expect.stringContaining('not verified') });
+  }
 });
