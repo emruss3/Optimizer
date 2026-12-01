@@ -4,7 +4,10 @@
  * (jurisdiction_zoning_standards, Metro code 17.12.020):
  *  - lots: parcel area ÷ the minimum lot area (17.12.020A); two-family districts say how many homes that allows;
  *  - townhomes: parcel area ÷ lot area per home (17.12.020B.1), and the density cap where the district has one;
- *  - apartments: density × acres (17.12.020B); with no density cap (MUL, MUG, ORI...), the homes the max buildout fits.
+ *  - apartments: density × acres (17.12.020B); with no density cap (MUL, MUG, ORI...), the homes the max buildout fits:
+ *    for a plan that parks in a structure, the structured-parking ceiling ÷ the plan's floor area per home (the same
+ *    ceiling the floor-area cap reads), otherwise the surface-parking bound's homes (owner, 12-01: "202 unit design and
+ *    it says 126 unit max").
  * The engine's own entitlement maximum wins when it has one. Nothing is invented: with no source the detail says why.
  */
 import type { ZoningUnitCaps } from '../api/zoningCaps';
@@ -21,6 +24,8 @@ export interface UnitCapInput {
   minLotSf?: number | null | undefined;
   /** homes the max buildout envelope fits (FAR, height, parking) */
   unitsAtMax?: number | null | undefined;
+  /** the plan parks in a structure, and the ceiling with no parking land (fn_max_buildout structured_parking_ceiling) */
+  structured?: { ceilingGsf: number; planGsf: number; planUnits: number } | null;
   zoning: string;
 }
 export interface UnitCap { max: number | null; detail: string }
@@ -51,7 +56,12 @@ export function unitCap(i: UnitCapInput): UnitCap {
   if (i.kind === 'apartments') {
     if (c?.multifamily && c.multifamily.max > 0) return { max: c.multifamily.max, detail: `${c.multifamily.density_du_ac} units / acre × ${acres != null ? acres.toFixed(2) : '?'} acres in ${i.zoning}` };
     if (i.densityDuAc && acres) return { max: Math.floor(i.densityDuAc * acres), detail: `${i.densityDuAc} units / acre × ${acres.toFixed(2)} acres` };
-    if (i.unitsAtMax && i.unitsAtMax > 0) return { max: i.unitsAtMax, detail: `no density cap in ${i.zoning}; the most homes the max buildout fits (floor area, height and parking)` };
+    const st = i.structured;
+    if (st && st.ceilingGsf > 0 && st.planGsf > 0 && st.planUnits > 0) {
+      const perHome = st.planGsf / st.planUnits;
+      return { max: Math.floor(st.ceilingGsf / perHome), detail: `no density cap in ${i.zoning}; the structured-parking ceiling (${n(st.ceilingGsf)} GSF) ÷ ${n(perHome)} GSF per home in this plan` };
+    }
+    if (i.unitsAtMax && i.unitsAtMax > 0) return { max: i.unitsAtMax, detail: `no density cap in ${i.zoning}; the most homes the max buildout fits with surface parking (floor area, height and parking)` };
   }
   if (i.densityDuAc && acres) return { max: Math.floor(i.densityDuAc * acres), detail: `${i.densityDuAc} units / acre × ${acres.toFixed(2)} acres` };
   return { max: null, detail: c && !c.has_standards ? `no district standards loaded for ${i.zoning}` : `no unit cap found for this housing type in ${i.zoning}` };

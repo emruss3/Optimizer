@@ -8,7 +8,7 @@ import { RotateCcw, Download } from 'lucide-react';
 import type { FinancialsResult } from '../api/planFinancials';
 import { fetchProformaSources, type ProformaSources, type SourcesState } from './sources';
 import { runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
-import { usd, mm, pc } from './FinancialsV5';
+import { usd, mm, pc, tableWidth, FIN_PAGE } from './FinancialsV5';
 
 type Unit = 'usd' | 'pct' | 'months' | 'per_month' | 'psf' | 'sf' | 'homes';
 interface Spec { key: ForSaleKey; label: string; group: 'Program and price' | 'Cost' | 'Cadence' | 'Loan' | 'Waterfall'; unit: Unit; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean }
@@ -93,9 +93,10 @@ const Card: React.FC<{ title: string; subtitle?: string; action?: React.ReactNod
     {children}
   </section>
 );
-const Table: React.FC<{ cols: React.ReactNode[]; rows: React.ReactNode[][]; sum?: number[]; testid?: string }> = ({ cols, rows, sum = [], testid }) => (
-  <div className="overflow-x-auto" data-testid={testid}>
+const Table: React.FC<{ cols: React.ReactNode[]; rows: React.ReactNode[][]; sum?: number[]; testid?: string; maxW?: string; colW?: string[] }> = ({ cols, rows, sum = [], testid, maxW, colW }) => (
+  <div className={`overflow-x-auto ${maxW ?? tableWidth(cols.length)}`} data-testid={testid}>
     <table className="w-full text-[13.5px]">
+      {colW && <colgroup>{colW.map((w, i) => <col key={i} className={w} />)}</colgroup>}
       <thead><tr className="border-b border-gray-200 text-[12px] text-gray-500">{cols.map((c, i) => <th key={i} scope="col" className={`py-2 pr-3 font-medium ${i ? 'text-right' : 'text-left'}`}>{c}</th>)}</tr></thead>
       <tbody>{rows.map((r, ri) => <tr key={ri} className={`border-b border-gray-100 ${sum.includes(ri) ? 'bg-blue-50/60 font-semibold' : ''}`}>{r.map((c, i) => <td key={i} className={`py-2 pr-3 ${i ? 'text-right tabular-nums' : ''}`}>{c}</td>)}</tr>)}</tbody>
     </table>
@@ -199,7 +200,7 @@ export const ForSaleFinancials: React.FC<{
       ['The rolling build-and-sell model runs', 'waiting'],
     ];
     return (
-      <div className="space-y-4" data-testid="for-sale" data-state="pricing">
+      <div className={`space-y-4 ${FIN_PAGE}`} data-testid="for-sale" data-state="pricing">
         <div className="px-1"><h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1><p className="text-[15px] text-gray-600">For-sale development · {address}</p></div>
         <section className="rounded-xl border border-gray-200 bg-white p-5" data-testid="fs-loading">
           <p className="mb-3 text-[13px] text-gray-600">The figures appear here, in place, when pricing finishes.</p>
@@ -221,7 +222,7 @@ export const ForSaleFinancials: React.FC<{
   const fmt = gran === 'Annual' ? (x: number) => mm(x) : usd;
   const tot = (k: keyof (typeof rowsCf)[number]) => rowsCf.reduce((s, x) => s + (x[k] as number), 0);
   return (
-    <div className="space-y-4" data-testid="for-sale">
+    <div className={`space-y-4 ${FIN_PAGE}`} data-testid="for-sale">
       <div className="flex flex-wrap items-end justify-between gap-3 px-1">
         <div>
           <h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1>
@@ -280,10 +281,10 @@ export const ForSaleFinancials: React.FC<{
         <CadenceChart r={r} />
       </Card>
       <Card title="Inputs" subtitle="Edit any input; reset returns it to its source." testid="fs-inputs">
-        <Table cols={['Input', 'Value', 'Source']} rows={specs.map(s => [
+        <Table cols={['Input', 'Value', 'Source']} maxW="" colW={['w-[15rem]', 'w-[13rem]', '']} rows={specs.map(s => [
           <span key="l" className="text-gray-900">{s.label}<span className="block text-[11px] text-gray-400">{s.group}</span></span>,
           <Field key="f" spec={s} value={values[s.key]} edited={over[s.key] !== undefined} onSet={v => setOver(o => ({ ...o, [s.key]: v }))} onReset={() => setOver(o => { const n = { ...o }; delete n[s.key]; return n; })} />,
-          <span key="s" className="block max-w-[34rem] text-left text-[12.5px] text-gray-700">{s.chosen && <span className="mr-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Chosen</span>}{s.source}<span className="block text-[11px] text-gray-400">{s.ref}</span></span>,
+          <span key="s" className="block text-left text-[12.5px] text-gray-700">{s.chosen && <span className="mr-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Chosen</span>}{s.source}<span className="block text-[11px] text-gray-400">{s.ref}</span></span>,
         ])} />
       </Card>
       <Card title="Budget" subtitle="Interest and the loan fee follow the cadence: a faster program carries less of both." testid="fs-budget">
