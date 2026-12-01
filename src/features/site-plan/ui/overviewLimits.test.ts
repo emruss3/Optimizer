@@ -21,8 +21,18 @@ describe('the Overview unit cap, for every zoning type (owner, 12-01)', () => {
   });
   it('apartments with no density cap (MUL) use the most homes the max buildout fits; townhomes use lot area per home', () => {
     expect(unitCap({ kind: 'apartments', entitlementMaxUnits: null, densityDuAc: null, acres: 1.39, caps: MUL, unitsAtMax: 62, zoning: 'MUL' }))
-      .toEqual({ max: 62, detail: 'no density cap in MUL; the most homes the max buildout fits (floor area, height and parking)' });
+      .toEqual({ max: 62, detail: 'no density cap in MUL; the most homes the max buildout fits with surface parking (floor area, height and parking)' });
     expect(unitCap({ kind: 'townhomes', entitlementMaxUnits: null, densityDuAc: null, acres: 1.39, caps: MUL, zoning: 'MUL' }).max).toBe(40);
+  });
+  it('a structure-parked plan reads the structured ceiling for homes, as it does for floor area (808 Garfield St, MUG-A: 202 drawn, not 126 max)', () => {
+    const cap = unitCap({ kind: 'apartments', entitlementMaxUnits: null, densityDuAc: null, acres: 3.17, caps: MUL, unitsAtMax: 126, zoning: 'MUG-A',
+      structured: { ceilingGsf: 413394, planGsf: 211983, planUnits: 202 } });
+    expect(cap.max).toBe(393);
+    expect(cap.detail).toBe('no density cap in MUG-A; the structured-parking ceiling (413,394 GSF) ÷ 1,049 GSF per home in this plan');
+    // the share of the home cap equals the share of the floor-area cap
+    expect(202 / cap.max!).toBeCloseTo(211983 / 413394, 2);
+    // a density cap is an ordinance limit and still wins
+    expect(unitCap({ kind: 'apartments', entitlementMaxUnits: null, densityDuAc: 40, acres: 3.17, zoning: 'RM40', unitsAtMax: 126, structured: { ceilingGsf: 413394, planGsf: 211983, planUnits: 202 } }).max).toBe(126);
   });
   it('an SP says the approved plan sets it; the engine maximum wins when it has one', () => {
     expect(unitCap({ kind: 'apartments', entitlementMaxUnits: null, densityDuAc: null, acres: 2, caps: { is_sp: true }, zoning: 'SP' }).max).toBeNull();

@@ -5104,7 +5104,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       const lots = !(thV3OnSheet && thV3Summary) && sfV1OnSheet && !!sfV1Summary;
       const kind = thV3OnSheet && thV3Summary ? 'townhomes' as const : lots ? 'lots' as const : 'apartments' as const;
       const cap = unitCap({ kind, entitlementMaxUnits: ent?.max_units, densityDuAc: hc?.max_density_du_acre, acres, caps: zoningCaps?.fid === contextOgcFid ? zoningCaps.caps : null,
-        minLotSf: lots ? sfV1Summary?.minLotSf : null, unitsAtMax: maxBuildout?.units_at_max ?? null, zoning });
+        minLotSf: lots ? sfV1Summary?.minLotSf : null, unitsAtMax: maxBuildout?.units_at_max ?? null, zoning,
+        // one ceiling for homes and floor area: a structure-parked plan reads the structured ceiling for both
+        structured: kind === 'apartments' && metrics?.totalBuiltSF && captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy)?.label === 'structured-parking ceiling'
+          ? { ceilingGsf: maxBuildout!.structured_parking_ceiling!.gsf, planGsf: metrics.totalBuiltSF, planUnits: units } : null });
       out.push({
         label: thV3OnSheet && thV3Summary ? 'Townhomes' : lots ? 'Lots' : 'Units',
         value: n(units),

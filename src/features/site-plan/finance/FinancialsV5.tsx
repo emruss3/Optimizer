@@ -130,7 +130,7 @@ export const FinancialsV5: React.FC<{
       ['The monthly model runs', 'waiting'],
     ];
     return (
-      <div className="space-y-4" data-testid="fin5" data-state="pricing">
+      <div className={`space-y-4 ${FIN_PAGE}`} data-testid="fin5" data-state="pricing">
         <div className="px-1"><h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1><p className="text-[15px] text-gray-600">Multifamily rental development underwriting · {address}{zoning ? ` · ${zoning}` : ''}</p></div>
         <div role="tablist" aria-label="Financials views" className="flex gap-1 overflow-x-auto border-b border-gray-200">
           {SUBTABS.map(t => (
@@ -157,7 +157,7 @@ export const FinancialsV5: React.FC<{
   const units = model.program.totalUnits;
 
   return (
-    <div className="space-y-4" data-testid="fin5">
+    <div className={`space-y-4 ${FIN_PAGE}`} data-testid="fin5">
       <div className="flex flex-wrap items-end justify-between gap-3 px-1">
         <div>
           <h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1>
@@ -226,9 +226,14 @@ const Card: React.FC<{ title: string; subtitle?: string; action?: React.ReactNod
   </section>
 );
 
-const Table: React.FC<{ cols: React.ReactNode[]; rows: Array<Array<React.ReactNode>>; sumRows?: number[]; testid?: string; align?: Array<'l' | 'r'> }> = ({ cols, rows, sumRows = [], testid, align }) => (
-  <div className="overflow-x-auto" data-testid={testid}>
+/** A table is as wide as its columns need: a label and a figure read side by side, not a screen apart */
+export const tableWidth = (n: number) => (n <= 3 ? 'max-w-3xl' : '');
+/** the page's reading width: wide enough for the inputs table, narrow enough that cards hug their content */
+export const FIN_PAGE = 'mx-auto w-full max-w-[1320px]';
+const Table: React.FC<{ cols: React.ReactNode[]; rows: Array<Array<React.ReactNode>>; sumRows?: number[]; testid?: string; align?: Array<'l' | 'r'>; maxW?: string; colW?: string[] }> = ({ cols, rows, sumRows = [], testid, align, maxW, colW }) => (
+  <div className={`overflow-x-auto ${maxW ?? tableWidth(cols.length)}`} data-testid={testid}>
     <table className="w-full text-[13.5px]">
+      {colW && <colgroup>{colW.map((w, i) => <col key={i} className={w} />)}</colgroup>}
       <thead><tr className="border-b border-gray-200 text-left text-[12px] text-gray-500">{cols.map((c, i) => <th key={i} scope="col" className={`py-2 pr-3 font-medium ${(align?.[i] ?? (i ? 'r' : 'l')) === 'r' ? 'text-right' : ''}`}>{c}</th>)}</tr></thead>
       <tbody>{rows.map((r, ri) => (
         <tr key={ri} className={`border-b border-gray-100 ${sumRows.includes(ri) ? 'bg-blue-50/60 font-semibold' : ''}`}>
@@ -240,7 +245,7 @@ const Table: React.FC<{ cols: React.ReactNode[]; rows: Array<Array<React.ReactNo
 );
 
 const SourceCell: React.FC<{ spec: InputSpec; onPick: (v: number) => void }> = ({ spec, onPick }) => (
-  <div className="max-w-[34rem] text-left text-[12.5px] leading-snug">
+  <div className="text-left text-[12.5px] leading-snug">
     <span className={`mr-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold ${spec.source.kind === 'Database' ? 'bg-emerald-50 text-emerald-800' : spec.source.kind === 'Market data' ? 'bg-indigo-50 text-indigo-800' : spec.source.kind === 'Rent comps' ? 'bg-sky-50 text-sky-800' : 'bg-gray-100 text-gray-700'}`}>{spec.source.kind}</span>
     {spec.source.proxy && <span className="mr-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800" title="A planning choice, not a measured figure">Chosen</span>}
     <span className="text-gray-800">{spec.source.text}</span>
@@ -256,7 +261,7 @@ const SourceCell: React.FC<{ spec: InputSpec; onPick: (v: number) => void }> = (
 );
 
 const InputTable: React.FC<{ specs: InputSpec[]; values: ModelValues; results: Partial<Record<ModelKey, string>>; onSet: (k: ModelKey, v: number) => void; onReset: (k: ModelKey) => void; isOverridden: (k: ModelKey) => boolean }> = ({ specs, values, results, onSet, onReset, isOverridden }) => (
-  <Table cols={['Assumption', 'Model input', 'Source / basis', 'Model result']} align={['l', 'l', 'l', 'r']}
+  <Table cols={['Assumption', 'Model input', 'Source / basis', 'Model result']} align={['l', 'l', 'l', 'r']} maxW="" colW={['w-[14rem]', 'w-[13rem]', '', 'w-[11rem]']}
     rows={specs.filter(Boolean).map(s => [
       <span key="l" className="text-gray-900">{s.label}</span>,
       <NumberField key="i" spec={s} value={values[s.key]} overridden={isOverridden(s.key)} onSet={v => onSet(s.key, v)} onReset={() => onReset(s.key)} />,
@@ -424,6 +429,7 @@ const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: Model
           concession_months: mm(r.months.reduce((a, m) => a + m.concessions, 0)), other_income_per_occupied_unit: `${mm(p.totalUnits * (1 - values.vacancy) * values.other_income_per_occupied_unit)} / yr stabilized`,
         })}
       </Card>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
       <Card title="Delivery schedule" subtitle="The plan delivers as one phase; it leases from first delivery at the absorption rate." testid="fin5-delivery">
         <Table cols={['Phase', 'Homes', 'Construction starts', 'First delivery', 'Stabilizes']} rows={[['Phase 1', n0(p.totalUnits), 'Month 1', `Month ${r.timeline.delivery}`, `Month ${r.timeline.stabilization}`]]} />
       </Card>
@@ -431,6 +437,7 @@ const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: Model
         {(() => { const gpr = r.stabilized.gpr, vac = gpr * values.vacancy, collected = gpr - vac, credit = collected * values.credit_loss_pct, bad = collected * values.bad_debt_pct, other = p.totalUnits * (1 - values.vacancy) * values.other_income_per_occupied_unit;
           return <Table cols={['Revenue', 'Annual']} sumRows={[5]} rows={[['Gross potential rent', usd(gpr)], ['Vacancy loss', usd(-vac)], ['Credit loss', usd(-credit)], ['Bad debt', usd(-bad)], ['Other income', usd(other)], ['Effective gross income', usd(r.stabilized.egi)]]} />; })()}
       </Card>
+      </div>
     </>
   );
 };
