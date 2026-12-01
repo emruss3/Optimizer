@@ -476,6 +476,28 @@ describe('a shared drive is measured as what it builds (engine g17)', () => {
   });
 });
 
+describe('chooseAutoBest with plan notes (the competition reads them; the default plan does not)', () => {
+  const def = { status: 'done', lots: 12, pattern: 'loop', metrics: { street_ft: 600 }, fails: [] };
+  it('puts the plan shaped by the parcel\'s own note on the sheet, even with fewer lots and even on the loop', async () => {
+    const { chooseAutoBest, autoBestSentence } = await import('./sfV1Plan');
+    const loop = chooseAutoBest({ best_requested: 'loop', best_buildable: true, best: { lots: 9, pattern: 'loop', metrics: { street_ft: 560 }, fails: [] }, feedback: { own_ids: ['n1'], own_params: { lot_w_ft: 70 } } }, def as never)!;
+    expect(loop).toMatchObject({ requested: 'loop', why: 'your_note', bestLots: 9, defaultLots: 12 });
+    expect(autoBestSentence(loop)).toBe("Your note on this parcel shapes the plan, so the sheet shows the engine's plan with it applied: 9 lots (the plan without it drew 12).");
+    const pinned = chooseAutoBest({ best_requested: 'yours', best: { lots: 10, pattern: 'grid', fails: [] }, feedback: { own_ids: ['n1'], own_pattern: 'grid', pinned: true } }, def as never)!;
+    expect(pinned).toMatchObject({ requested: 'yours', why: 'your_note' });
+  });
+  it('takes a lesson only when it won the competition', async () => {
+    const { chooseAutoBest, autoBestSentence } = await import('./sfV1Plan');
+    const won = chooseAutoBest({ best_requested: 'guided', best_buildable: true, best: { lots: 13, pattern: 'grid', fails: [] }, feedback: { guidance_ids: ['g1'], guidance: 'won' } }, def as never)!;
+    expect(won).toMatchObject({ requested: 'guided', why: 'lesson', bestLots: 13 });
+    expect(autoBestSentence(won)).toBe("A lesson from your notes on other parcels competed here and won, so the sheet shows that plan: 13 lots to the default's 12.");
+    // lost: the ordinary rules apply, and a loop best stays off the sheet
+    expect(chooseAutoBest({ best_requested: 'loop', best: { lots: 12, pattern: 'loop', fails: [] }, feedback: { guidance_ids: ['g1'], guidance: 'lost' } }, def as never)).toBeNull();
+    // no lots: nothing to show
+    expect(chooseAutoBest({ best_requested: 'yours', best: { lots: 0, fails: [] }, feedback: { own_ids: ['n1'] } }, def as never)).toBeNull();
+  });
+});
+
 describe('chooseAutoBest (third audit; engine g13)', () => {
   const ZERO: SfV1Response = { status: 'done', lots: 0, fails: [] };
   it('a default that draws nothing: only a buildable best with two lots or more that the client can draw', async () => {

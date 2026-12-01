@@ -1617,8 +1617,10 @@ export function whyLines(why: unknown): string[] {
 export interface SfV1AutoBest {
   /** the grammar on the sheet */
   requested: string;
-  /** default_empty: the default drew no lots · same_lots: the same lots, a better plan · more_lots: more lots, and buildable */
-  why: 'default_empty' | 'same_lots' | 'more_lots';
+  /** default_empty: the default drew no lots · same_lots: the same lots, a better plan · more_lots: more lots, and buildable ·
+   *  your_note: the parcel's own trusted notes shaped the competition (the owner's call, whatever the lot count) ·
+   *  lesson: a lesson from other parcels competed and won */
+  why: 'default_empty' | 'same_lots' | 'more_lots' | 'your_note' | 'lesson';
   defaultLots: number;
   bestLots: number;
   defaultStreetFt: number | null;
@@ -1643,9 +1645,34 @@ export function chooseAutoBest(
   def: SfV1Response | null | undefined,
 ): SfV1AutoBest | null {
   const requested = bestRequestedOf(resp);
-  if (!resp || !resp.best || requested == null || requested === 'loop') return null;
+  if (!resp || !resp.best || requested == null) return null;
   const best = resp.best as Record<string, unknown>;
   if (typeof best.full_plan_call === 'string' || best.product === 'attached') return null;
+  // The default plan on the sheet (fn_sf_v1_plan_app) does not read plan notes; the competition does
+  // (fn_sf_v1_candidates_app). A parcel's own trusted note always applies, even with fewer lots (owner,
+  // 11-30: "that is the owner's call on that parcel"); a lesson that won the competition beat the default.
+  const fb = resp.feedback;
+  const yours = !!fb && Array.isArray(fb.own_ids) && fb.own_ids.length > 0;
+  if ((yours || fb?.guidance === 'won') && (num(best.lots) ?? 0) >= 1) {
+    const ft = (p: Record<string, unknown> | null | undefined): number | null => {
+      const mm = p?.metrics && typeof p.metrics === 'object' ? (p.metrics as Record<string, unknown>) : {};
+      const st = num(mm.street_ft); const dr = num(mm.drive_ft);
+      return st == null && dr == null ? null : (st ?? 0) + (dr ?? 0);
+    };
+    const fails = (p: Record<string, unknown> | null | undefined) => (p ? (Array.isArray(p.fails) ? strings(p.fails).length : normalizeTests(p.tests).filter(t => t.pass === false && !SFV1_FIGURE_TESTS.has(t.id)).length) : 0);
+    const d = (def ?? null) as Record<string, unknown> | null;
+    return {
+      requested,
+      why: yours ? 'your_note' : 'lesson',
+      defaultLots: num(d?.lots) ?? 0,
+      bestLots: num(best.lots) ?? 0,
+      defaultStreetFt: ft(d),
+      bestStreetFt: ft(best),
+      defaultFails: fails(d),
+      bestFails: fails(best),
+    };
+  }
+  if (requested === 'loop') return null;
   if (!def || (def.status != null && def.status !== 'done') || def.error) return null;
   const bestLots = num(best.lots) ?? 0;
   const defaultLots = num(def.lots) ?? 0;
@@ -1696,6 +1723,12 @@ export function chooseAutoBest(
 
 /** The panel's sentence for a best plan on the sheet in place of the default. */
 export function autoBestSentence(a: SfV1AutoBest): string {
+  if (a.why === 'your_note') {
+    return `Your note on this parcel shapes the plan, so the sheet shows the engine's plan with it applied: ${lotsWord(a.bestLots)}${a.defaultLots !== a.bestLots ? ` (the plan without it drew ${a.defaultLots})` : ''}.`;
+  }
+  if (a.why === 'lesson') {
+    return `A lesson from your notes on other parcels competed here and won, so the sheet shows that plan: ${lotsWord(a.bestLots)} to the default's ${a.defaultLots}.`;
+  }
   const name = a.requested === 'drive' ? 'shared private drive' : `${a.requested} grammar`;
   if (a.why === 'default_empty') {
     return `The default (loop) grammar draws no lots here, so the sheet shows the competition's best plan, the ${name}. It is still by right.`;
