@@ -104,3 +104,13 @@ Nothing in the engine was changed for this.
   - **Sensitivity:** the exit cases and Compare plan types.
   - **Assumptions:** hold, refinance and market controls; market rents by unit type with the comp count; everything behind the figures.
 - The old compact panel still shows while there is no proforma, and in the planner's inspector.
+
+## AI editor, the Overview's plan and render, and the editor's error text (12-01)
+
+- **Name.** "Feedback" is now **AI editor** (owner). That covers the button, the panel, its sign-in line and its messages; the test ids are unchanged.
+- **Overview layout** (owner: "see the site plan and render better").
+  - The plan and the render sit side by side at the top at equal size, with Code Compliance and Financials beneath.
+  - The plan is cropped to the parcel and what is built on it, with a margin, and never runs past the drawing area into the title block.
+- **Hero shot** (owner: "more zoomed in"). The Overview and Renders still is a closer, lower camera on the buildings: zoom 2.1, 15° up. The printed aerial sheet keeps its full view.
+- **AI editor errors.** When the model call fails for a reason other than the key, the model or a busy service, the panel now shows the model service's own message: status, type and text. Keys are masked as `sk-…`. Internal errors stay generic, as the PR 141 review asked. Only trusted accounts reach the model call.
+- **Parameters panel.** The note that said "Use Generate for a new variation" now points at Create another option, under Edit plan.

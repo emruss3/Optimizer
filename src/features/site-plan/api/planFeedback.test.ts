@@ -67,7 +67,7 @@ describe('the plan feedback function', () => {
     // guests: admitted by `*` or by `guests` beside the named accounts, refused with their own sentence otherwise
     const guest = await fn.handle(post({ note: 'too few lots' }), ENV, supabaseUser('', true, true), ask);
     expect(guest.status).toBe(403);
-    expect((await guest.json()).error).toBe('Feedback without an account is not turned on for this deployment.');
+    expect((await guest.json()).error).toBe('The AI editor needs an account on this deployment.');
     expect(ask).not.toHaveBeenCalled();
     expect((await fn.handle(post({ note: 'too few lots' }), { ...ENV, PLAN_FEEDBACK_ALLOWED_EMAILS: 'owner@example.com, guests' }, supabaseUser('', true, true), ask)).status).toBe(200);
     expect((await fn.handle(post({ note: 'too few lots' }), { ...ENV, PLAN_FEEDBACK_ALLOWED_EMAILS: '*' }, supabaseUser('', true, true), ask)).status).toBe(200);
@@ -116,6 +116,10 @@ describe('the plan feedback function', () => {
     expect(fn.modelFailure({ status: 404 }, { direct: true, model: 'claude-opus-5-5' })).toEqual([503, expect.objectContaining({ reason: 'model' })]);
     expect(fn.modelFailure({ status: 429 }, {})[1].reason).toBe('busy');
     expect(fn.modelFailure(new Error('socket hang up'), {})).toEqual([502, expect.objectContaining({ reason: 'model_error' })]);
+    // anything else carries the model service's own words, so the next try names the cause; never a key
+    const said = fn.modelFailure({ status: 400, message: 'raw', error: { error: { type: 'invalid_request_error', message: 'Your credit balance is too low (key sk-ant-api03-abcdefghijklmnop)' } } }, {})[1].error;
+    expect(said).toBe('Claude could not read the note: 400 invalid_request_error — Your credit balance is too low (key sk-…)');
+    expect(fn.modelFailure({}, {})[1].error).toBe('Claude could not read the note just now. Try again in a minute.');
   });
 
   it('returns the reading with only the settings the engine accepts, inside their limits', async () => {
@@ -227,7 +231,7 @@ describe('the app side of plan feedback', () => {
     const ok = vi.fn(async (_u: RequestInfo | URL, init?: RequestInit) => { sent.push(String((init?.headers as Record<string, string>).authorization)); return Response.json({ reading: 'r', category: 'other', scope: 'parcel', lesson: '', engineCanChange: false, whyNot: null, reply: 'ok', changes: { pattern: null, params: {} } }); }) as unknown as typeof fetch;
     // no one signed in: no guest session is tried, and the note asks for sign-in
     session.token = null; session.guests = true; session.guestStarts = 0;
-    await expect(requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok)).rejects.toThrow('Sign in to send feedback.');
+    await expect(requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok)).rejects.toThrow('Sign in to use the AI editor.');
     expect(session.guestStarts).toBe(0);
     expect(sent).toEqual([]);
     // signed in: the account's own session carries the note
@@ -235,7 +239,7 @@ describe('the app side of plan feedback', () => {
     await requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, ok);
     expect(sent).toEqual(['Bearer user-token']);
     expect(session.guestStarts).toBe(0);
-    const fetchImpl = vi.fn(async () => Response.json({ error: 'Plan feedback is not turned on for this account.' }, { status: 403 })) as unknown as typeof fetch;
+    const fetchImpl = vi.fn(async () => Response.json({ error: 'The AI editor is not turned on for this account.' }, { status: 403 })) as unknown as typeof fetch;
     await expect(requestPlanFeedback({ note: 'x y z', plan: {}, levers: LEVERS, prior: {} }, fetchImpl)).rejects.toThrow('not turned on for this account');
   });
 });

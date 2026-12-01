@@ -98,7 +98,7 @@ export async function startFeedbackSession(): Promise<string | null> {
 }
 
 /** Said when no one is signed in. */
-export const FEEDBACK_UNAVAILABLE = 'Sign in to send feedback.';
+export const FEEDBACK_UNAVAILABLE = 'Sign in to use the AI editor.';
 /** Said in the panel, above the sign-in form, when no one is signed in. */
 export const FEEDBACK_NEEDS_SIGN_IN = 'Feedback goes with your account, so the notes that steer the engine are yours.';
 
@@ -120,7 +120,7 @@ export async function requestPlanFeedback(
     throw new Error('The feedback service could not be reached.');
   }
   const body = await r.json().catch(() => null) as (FeedbackReading & { error?: string }) | null;
-  if (!r.ok || !body || body.error) throw new Error(body?.error ?? `The feedback service answered ${r.status}.`);
+  if (!r.ok || !body || body.error) throw new Error(body?.error ?? `The AI editor answered ${r.status}.`);
   return body;
 }
 
