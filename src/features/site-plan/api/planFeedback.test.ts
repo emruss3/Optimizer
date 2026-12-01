@@ -15,7 +15,7 @@ vi.mock('../../../lib/supabase', () => ({
   },
 }));
 
-import { describeChanges, engineFeedbackLine, guidedVerdict, keptChanges, mergeChanges, planForFeedback, productOf, requestPlanFeedback, startingChanges, type FeedbackLevers } from './planFeedback';
+import { describeChanges, engineFeedbackLine, guidedVerdict, leversProductOf, keptChanges, mergeChanges, planForFeedback, productOf, requestPlanFeedback, startingChanges, type FeedbackLevers } from './planFeedback';
 
 // the server function is plain JavaScript outside the app's sources
 interface Fn {
@@ -359,5 +359,14 @@ describe('what the engine applied from feedback (release feedback-steer-sf-1)', 
     const failed = engineFeedbackLine({ own: 'failed', own_ids: ['a'] })!;
     expect(failed.state).toBe('skipped');
     expect(failed.text).toMatch(/could not be built/);
+  });
+});
+
+describe('podium plans (owner 12-01: the AI editor must change them live)', () => {
+  it('count as apartment plans and read the podium drafter\'s own settings', () => {
+    expect(productOf('podium_v1')).toBe('multifamily');
+    expect(leversProductOf('podium_v1')).toBe('multifamily_podium');
+    expect(leversProductOf('mf_frontage_v2')).toBe('multifamily');
+    expect(leversProductOf('subdivision_v1.2')).toBe('single_family');
   });
 });

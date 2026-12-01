@@ -36,8 +36,15 @@ export function productOf(generator: string | null | undefined): 'single_family'
   const g = (generator ?? '').toLowerCase();
   if (g.startsWith('sf') || g.includes('subdivision')) return 'single_family';
   if (g.startsWith('th') || g.includes('townhome')) return 'townhome';
-  if (g.startsWith('mf') || g.includes('apartment') || g.includes('multifamily')) return 'multifamily';
+  // podium_v1 (residential over a podium garage) is an apartment plan too (owner, 12-01: the AI editor must change it live)
+  if (g.startsWith('mf') || g.startsWith('podium') || g.includes('apartment') || g.includes('multifamily')) return 'multifamily';
   return 'other';
+}
+
+/** The settings set the AI editor reads for a plan: the podium drafter has its own (podium-feedback-1) */
+export function leversProductOf(generator: string | null | undefined): string {
+  const g = (generator ?? '').toLowerCase();
+  return g.startsWith('podium') ? 'multifamily_podium' : productOf(generator);
 }
 
 const EMPTY_LEVERS: FeedbackLevers = { product: 'other', patterns: [], settings: [] };
@@ -175,6 +182,12 @@ export function guidedVerdict(
 
 // What each engine setting is, in a developer's words (the copy on screen; the values come from the engine).
 const SETTING_WORDS: Record<string, string> = {
+  per_leg_depth_ft: 'Building wing depth (ft)',
+  court_min_ft: 'Narrowest podium courtyard (ft)',
+  stories: 'Stories',
+  coverage_pct: 'Podium coverage of the lot (%)',
+  below_grade_levels_max: 'Garage levels below grade',
+  ground_garage_share: 'Share of the podium level that is garage',
   block_len_max_ft: 'Longest block',
   cul_de_sac_min_lots: 'Fewest lots on a cul-de-sac',
   edge_lot_d_max_factor: 'Deepest edge lot (× standard depth)',

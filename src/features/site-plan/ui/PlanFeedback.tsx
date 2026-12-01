@@ -30,6 +30,8 @@ export interface PlanFeedbackProps {
   /** The engine on screen takes settings from feedback (the by-right subdivision). */
   canApply: boolean;
   /** Redraw this plan with the changes; returns what to go back to. */
+  /** the settings set to ask the engine for, when it differs from the product (a podium plan: multifamily_podium) */
+  leversProduct?: string;
   onApply: (changes: FeedbackChanges) => unknown;
   /** Go back to the plan before a change. */
   onRevert: (before: unknown) => void;
@@ -45,6 +47,7 @@ const statusFor = (scope: Scope): 'kept' | 'applied' => (scope === 'parcel' ? 'k
 
 export function PlanFeedback(props: PlanFeedbackProps) {
   const { ogcFid, zoning, product, generator, revision, view, selection, plan, capture, canApply, onApply, onRevert } = props;
+  const leversProduct = props.leversProduct ?? product;
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
@@ -71,13 +74,13 @@ export function PlanFeedback(props: PlanFeedbackProps) {
       if (!live) return;
       setSignedIn(!!token);
       if (!token || ogcFid == null) return;
-      const [l, c] = await Promise.all([fetchFeedbackLevers(canApply ? product : 'other'), fetchFeedbackContext(ogcFid, zoning, product)]);
+      const [l, c] = await Promise.all([fetchFeedbackLevers(canApply ? leversProduct : 'other'), fetchFeedbackContext(ogcFid, zoning, product)]);
       if (!live) return;
       setLevers(l);
       setContext(c);
     })();
     return () => { live = false; };
-  }, [open, ogcFid, zoning, product, canApply, authTick]);
+  }, [open, ogcFid, zoning, product, leversProduct, canApply, authTick]);
 
   useEffect(() => {
     if (!open) return;

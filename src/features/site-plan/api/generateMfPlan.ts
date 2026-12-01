@@ -1645,11 +1645,13 @@ export async function realizeMfFeedback(
   ogcFid: number,
   contextId: string,
   changes: { pattern: string | null; params: Record<string, number | boolean> },
+  /** the plan on the sheet is the podium drafter's: rebuild it with its own settings (fn_mf_podium_feedback_realize) */
+  opts: { podium?: boolean } = {},
 ): Promise<MfFeedbackRealized> {
   const empty = { plan: null, checks: null, baseChecks: null, applied: null };
   try {
     if (!supabase) return { ...empty, error: 'the plan service is not configured' };
-    const { data, error } = await supabase.rpc('fn_mf_plan_feedback_realize', { p_ogc_fid: ogcFid, p_context_id: contextId, p_changes: changes });
+    const { data, error } = await supabase.rpc(opts.podium ? 'fn_mf_podium_feedback_realize' : 'fn_mf_plan_feedback_realize', { p_ogc_fid: ogcFid, p_context_id: contextId, p_changes: changes });
     if (error) return { ...empty, error: String(error.message ?? error) };
     const d = (data ?? {}) as { plan?: MfPlanResponse; checks?: MfFeedbackRealized['checks']; base_checks?: MfFeedbackRealized['baseChecks']; applied_settings?: Record<string, unknown>; error?: string };
     return { plan: d.plan ?? null, checks: d.checks ?? null, baseChecks: d.base_checks ?? null, applied: d.applied_settings ?? null, error: d.error ?? (d.plan ? null : 'the engine returned no design') };
