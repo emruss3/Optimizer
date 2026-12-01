@@ -139,7 +139,7 @@ import { ExhibitSheets } from './ui/ExhibitSheets';
 import { useArchStyle } from './ui/archStyle';
 import { DOCK_KEY, INSPECTOR_KEY } from './ui/workspaceLayout';
 import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTabs';
-import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, type PlanState, type StillState, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
+import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
 import { BUILD_STAMP } from '../../lib/buildInfo';
 import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
@@ -4837,37 +4837,60 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [financialsDrawnMix, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary]);
   const hasGarage = displayElements.some(e => e.type === 'parking' && e.properties?.structured === true);
-  // the plan's program called out on the Overview (owner, 12-01): homes, mix, size, area, height, parking, intensity
-  const overviewFacts = useMemo((): Array<{ label: string; value: string; detail?: string }> => {
+  // the plan against what the zoning allows, on the Overview (owner, 12-01: "Units vs. Max allowed, FAR, SF vs. Max
+  // allowed, parking stalls"). A limit the zoning does not set says so; none is invented.
+  const overviewFacts = useMemo((): OverviewFact[] => {
     if (!displayElements.length) return [];
     const n = (v: number) => Math.round(v).toLocaleString();
-    const out: Array<{ label: string; value: string; detail?: string }> = [];
+    const out: OverviewFact[] = [];
     const acres = mappedAcres ?? parcel.deeded_acres ?? null;
+    const hc = plannerCtx?.solver_brief.hard_constraints ?? null;
+    const ent = maxBuildout?.entitlement_capacity ?? (plannerCtx?.context.entitlement_capacity as { max_units?: number | null; far_uncapped_for_mf?: boolean } | undefined) ?? null;
+    const zoning = layoutZoningBase ?? (parcel.zoning as string | undefined) ?? 'this district';
     const units = thV3OnSheet && thV3Summary ? thV3Summary.homes : sfV1OnSheet && sfV1Summary ? sfV1Summary.lots : metrics?.totalUnits ?? null;
-    const unitWord = thV3OnSheet && thV3Summary ? 'Townhomes' : sfV1OnSheet && sfV1Summary ? 'Lots' : 'Units';
-    if (units != null && units > 0) out.push({ label: unitWord, value: n(units), ...(acres ? { detail: `${(units / acres).toFixed(1)} per acre` } : {}) });
-    const mix = financialsSheet?.kind === 'mf' ? reconcileUnitMix(elements.filter(el => el.type === 'building'), metrics?.totalUnits).rows.filter(r => r.units > 0) : [];
-    const mixUnits = mix.reduce((t, r) => t + r.units, 0);
-    const mixSf = mix.reduce((t, r) => t + r.sf, 0);
-    if (mixUnits > 0 && mixSf > 0) out.push({ label: 'Average unit', value: `${n(mixSf / mixUnits)} SF`, detail: 'net, as the buildings carry the mix' });
-    const buildings = scene?.buildings.filter(b => b.use !== 'existing' && (b.units?.value ?? 0) > 0).length ?? displayElements.filter(e => e.type === 'building').length;
-    if (buildings > 0) out.push({ label: 'Buildings', value: n(buildings), ...(planLineage?.floors ? { detail: `${planLineage.floors} stories` } : {}) });
-    if (metrics?.totalBuiltSF) out.push({ label: 'Gross building area', value: `${n(metrics.totalBuiltSF)} SF`, ...(units ? { detail: `${n(metrics.totalBuiltSF / units)} SF gross per ${unitWord === 'Lots' ? 'lot' : 'home'}` } : {}) });
-    if (mix.length) {
-      const sizes = mix.filter(r => r.sf > 0).map(r => `${UNIT_LABEL[r.type]?.replace(' bedroom', ' BR') ?? r.type} ${n(r.sf / r.units)} SF`).join(' · ');
-      out.push({ label: 'Unit mix', value: mix.map(r => `${r.units} ${UNIT_LABEL[r.type]?.replace(' bedroom', ' BR') ?? r.type}`).join(' · '), ...(sizes ? { detail: sizes } : {}) });
+    if (units != null && units > 0) {
+      const byDensity = hc?.max_density_du_acre && acres ? Math.floor(hc.max_density_du_acre * acres) : null;
+      const maxUnits = (typeof ent?.max_units === 'number' && ent.max_units > 0 ? ent.max_units : null) ?? byDensity;
+      out.push({
+        label: thV3OnSheet && thV3Summary ? 'Townhomes' : sfV1OnSheet && sfV1Summary ? 'Lots' : 'Units',
+        value: n(units),
+        max: maxUnits != null ? n(maxUnits) : null,
+        pct: maxUnits ? (units / maxUnits) * 100 : null,
+        detail: maxUnits != null ? (byDensity != null && maxUnits === byDensity ? `${hc?.max_density_du_acre} units / acre × ${acres?.toFixed(2)} acres` : 'the zoning\'s maximum') : `no density cap in ${zoning}`,
+      });
+    }
+    if (metrics?.achievedFAR) {
+      const maxFar = hc?.max_far ?? null;
+      const uncapped = !!ent?.far_uncapped_for_mf && financialsSheet?.kind === 'mf';
+      out.push({
+        label: 'FAR', value: metrics.achievedFAR.toFixed(2),
+        max: maxFar != null && !uncapped ? maxFar.toFixed(2) : null,
+        pct: maxFar && !uncapped ? (metrics.achievedFAR / maxFar) * 100 : null,
+        detail: maxFar != null && !uncapped ? 'the district\'s maximum' : uncapped ? `no FAR cap for apartments in ${zoning}` : `no FAR cap in ${zoning}`,
+      });
+    }
+    if (metrics?.totalBuiltSF) {
+      const cap = captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy);
+      out.push({
+        label: 'Building SF', value: n(metrics.totalBuiltSF),
+        max: cap ? n(cap.denominatorGsf) : null,
+        pct: cap?.pct ?? null,
+        detail: cap ? (cap.label === 'structured-parking ceiling' ? 'the ceiling when it parks in a structure' : 'the upper bound with surface parking') : 'no floor-area ceiling for this parcel yet',
+      });
     }
     const pk = parkingCounts(accessAwareMetrics);
     const stalls = pk.structured ?? pk.drawn ?? pk.reported;
     if (stalls != null) {
-      const pkDetail = [pk.structured != null ? 'in a garage' : null, pk.required != null ? `${n(pk.required)} required` : null, units ? `${(stalls / units).toFixed(2)} per home` : null].filter(Boolean).join(' · ');
-      out.push({ label: 'Parking', value: `${n(stalls)} stalls`, ...(pkDetail ? { detail: pkDetail } : {}) });
+      out.push({
+        label: 'Parking stalls', value: n(stalls),
+        max: pk.required != null ? n(pk.required) : null, maxLabel: 'required',
+        pct: pk.required ? (stalls / pk.required) * 100 : null,
+        detail: [pk.structured != null ? 'in a garage' : null, units ? `${(stalls / units).toFixed(2)} per home` : null].filter(Boolean).join(' · ') || null,
+      });
     }
-    if (acres) out.push({ label: 'Site', value: `${acres.toFixed(2)} acres`, detail: `${n(acres * 43560)} SF` });
-    if (metrics?.achievedFAR) out.push({ label: 'FAR', value: metrics.achievedFAR.toFixed(2), ...(metrics.siteCoveragePct ? { detail: `${Math.round(metrics.siteCoveragePct)}% coverage` } : {}) });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayElements.length, mappedAcres, parcel.deeded_acres, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, elements, scene, planLineage?.floors, accessAwareMetrics]);
+  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics]);
   // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
   const shellRevision = scene?.identity.planRevision ?? null;
   const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;

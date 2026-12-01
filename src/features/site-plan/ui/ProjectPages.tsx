@@ -245,6 +245,33 @@ const FinancialsSummary: React.FC<{ impact: ImpactState; assumptions: string; on
 
 /* ── Overview ──────────────────────────────────────────────────────────── */
 
+/** One figure of the plan against its limit; max null when the zoning sets none (the detail says so). */
+export interface OverviewFact { label: string; value: string; max: string | null; maxLabel?: string; pct: number | null; detail: string | null }
+
+/** The four figures across the top of the Site Planner card (owner, 12-01), each against its limit: one slim strip,
+ *  the reason for each limit on hover. */
+const FactsBanner: React.FC<{ facts: OverviewFact[] }> = ({ facts }) => (
+  <dl className="mb-3 grid grid-cols-2 divide-gray-200 rounded-lg border border-gray-200 bg-gray-50 lg:grid-cols-4 lg:divide-x" data-testid="overview-facts">
+    {facts.map(f => {
+      const over = f.pct != null && f.pct > 100 && f.maxLabel !== 'required';
+      const short = f.pct != null && f.pct < 100 && f.maxLabel === 'required';
+      return (
+        <div key={f.label} className="min-w-0 px-3 py-1.5" data-testid={`overview-fact-${f.label.toLowerCase().replace(/[^a-z]+/g, '-')}`}
+          title={[f.pct != null ? `${Math.round(f.pct)}%` : null, f.detail].filter(Boolean).join(' · ') || undefined}>
+          <dt className="text-[10px] uppercase tracking-wide text-gray-500">{f.label}</dt>
+          <dd className="flex items-baseline gap-1 whitespace-nowrap">
+            <span className="text-[15px] font-semibold tabular-nums text-gray-900">{f.value}</span>
+            <span className="truncate text-[12px] text-gray-500">{f.max != null ? `/ ${f.max} ${f.maxLabel ?? 'max'}` : '· no max'}</span>
+          </dd>
+          <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-gray-200" aria-hidden>
+            {f.pct != null && <div className={`h-full rounded-full ${over || short ? 'bg-amber-500' : 'bg-blue-600'}`} style={{ width: `${Math.min(100, Math.max(2, f.pct))}%` }} />}
+          </div>
+        </div>
+      );
+    })}
+  </dl>
+);
+
 export const OverviewPage: React.FC<{
   address: string;
   /** the plan alone, as the site plan sheet draws it, without the title block */
@@ -252,7 +279,8 @@ export const OverviewPage: React.FC<{
   headline: string | null;
   planState: PlanState;
   /** the plan's program: units, mix, size, area, stories, parking, intensity (only what the plan reports) */
-  facts?: Array<{ label: string; value: string; detail?: string }>;
+  /** the plan against what the zoning allows: units, FAR, building SF, parking stalls */
+  facts?: OverviewFact[];
   findings: ComplianceFinding[];
   impact: ImpactState;
   assumptions: string;
@@ -266,19 +294,9 @@ export const OverviewPage: React.FC<{
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <Card title="Site Planner" action={{ label: 'Open planner', onClick: () => onGo('planner'), testid: 'overview-open-planner' }} testid="overview-plan">
-            {planSvg ? <Img svg={planSvg} alt={`Site plan, ${address}`} testid="overview-plan-image" className="h-[300px] bg-[#f3f1ea]" /> : <PlanEmpty planState={planState} testid="overview-plan-empty" className="h-[360px]" />}
+            {facts.length > 0 && <FactsBanner facts={facts} />}
+            {planSvg ? <Img svg={planSvg} alt={`Site plan, ${address}`} testid="overview-plan-image" className="h-[250px] bg-[#f3f1ea]" /> : <PlanEmpty planState={planState} testid="overview-plan-empty" className="h-[300px]" />}
             {headline && <p className="mt-3 text-[15px] text-gray-900" data-testid="overview-headline">{headline}</p>}
-            {facts.length > 0 && (
-              <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-gray-200 pt-3 sm:grid-cols-4" data-testid="overview-facts">
-                {facts.map(f => (
-                  <div key={f.label} className={f.label === 'Unit mix' || f.label === 'Parking' ? 'col-span-2' : ''} data-testid={`overview-fact-${f.label.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
-                    <dt className="text-[12px] uppercase tracking-wide text-gray-500">{f.label}</dt>
-                    <dd className="text-[17px] font-semibold tabular-nums text-gray-900">{f.value}</dd>
-                    {f.detail && <dd className="text-[12px] text-gray-500">{f.detail}</dd>}
-                  </div>
-                ))}
-              </dl>
-            )}
             {planState.state !== 'none' && planState.state !== 'generating' && planState.reason && planSvg && <p className="mt-1 text-xs text-amber-800">{planState.reason}</p>}
           </Card>
           <Card title="Renders" action={{ label: 'Open render workspace', onClick: () => onGo('renders'), testid: 'overview-open-renders' }} testid="overview-renders">

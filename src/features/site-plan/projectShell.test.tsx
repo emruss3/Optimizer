@@ -237,12 +237,22 @@ describe('the handoff layout (2026-12-01)', () => {
     expect(screen.getByTestId('full-panel')).toBeTruthy();
     expect(screen.getByTestId('financials-headline-figures').textContent).toContain('—');
   });
-  it('calls out the plan\'s program on the Overview: units, mix, size, area, parking', () => {
-    render(<OverviewPage address="535 MAIN ST" planSvg={null} headline="131 apartments · 5 stories" planState={{ state: 'none' }} findings={[]} impact={{ status: 'none' }} assumptions="5-year hold · market figures"
+  it('shows units, FAR, building SF and parking against what is allowed, and says when nothing is set', () => {
+    render(<OverviewPage address="535 MAIN ST" planSvg={null} headline={null} planState={{ state: 'none' }} findings={[]} impact={{ status: 'none' }} assumptions="5-year hold · market figures"
       renders={{ massing: true, finalRender: false, still: { status: 'idle' } }} onGo={() => {}} onPrice={() => {}}
-      facts={[{ label: 'Units', value: '131', detail: '40.3 per acre' }, { label: 'Average unit', value: '936 SF' }, { label: 'Unit mix', value: '13 Studio · 52 1 BR' }, { label: 'Parking', value: '238 stalls', detail: 'in a garage · 226 required' }]} />);
-    expect(screen.getByTestId('overview-fact-units').textContent).toBe('Units13140.3 per acre');
-    expect(screen.getByTestId('overview-fact-average-unit').textContent).toContain('936 SF');
-    expect(screen.getByTestId('overview-fact-parking').textContent).toContain('226 required');
+      facts={[
+        { label: 'Units', value: '131', max: null, pct: null, detail: 'no density cap in MUG-A' },
+        { label: 'FAR', value: '1.65', max: '3.00', pct: 55, detail: "the district's maximum" },
+        { label: 'Building SF', value: '232,425', max: '423,765', pct: 54.8, detail: 'the ceiling when it parks in a structure' },
+        { label: 'Parking stalls', value: '238', max: '226', maxLabel: 'required', pct: 105.3, detail: 'in a garage · 1.82 per home' },
+      ]} />);
+    expect(screen.getByTestId('overview-fact-units').textContent).toContain('no max');
+    expect(screen.getByTestId('overview-fact-far').textContent).toContain('/ 3.00 max');
+    expect(screen.getByTestId('overview-fact-building-sf').textContent).toContain('/ 423,765 max');
+    expect(screen.getByTestId('overview-fact-building-sf').getAttribute('title')).toBe('55% · the ceiling when it parks in a structure');
+    expect(screen.getByTestId('overview-fact-parking-stalls').textContent).toContain('/ 226 required');
+    // the figures sit above the plan, at the top of the card
+    const card = screen.getByTestId('overview-plan');
+    expect(card.querySelector('[data-testid="overview-facts"]')?.compareDocumentPosition(card.querySelector('[data-testid="overview-plan-empty"]')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 });
