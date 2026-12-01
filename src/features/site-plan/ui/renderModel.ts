@@ -25,6 +25,7 @@ export type Surface =
   | 'glassrail'  // a glass balustrade
   | 'interior-light' // a small practical fixture behind glazing
   | 'water'
+  | 'pool-water'
   | 'plain';
 
 export interface RenderSlab {

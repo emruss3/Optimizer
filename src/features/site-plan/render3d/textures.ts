@@ -382,6 +382,20 @@ export class Surfaces {
       m = new THREE.MeshStandardMaterial({ vertexColors: true, map, alphaTest: 0.5, roughness: 0.55, metalness: 0.24, side: THREE.DoubleSide });
     } else if (kind === 'glassrail') {
       m = new THREE.MeshPhysicalMaterial({ color: 0xcfe2e0, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.04, metalness: 0, envMapIntensity: 1.3, side: THREE.DoubleSide });
+    } else if (kind === 'pool-water') {
+      const [c, ctx] = canvas(128);
+      const image = ctx.createImageData(128, 128);
+      for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+        const u = x / 128 * 2 * Math.PI, v = y / 128 * 2 * Math.PI;
+        const light = 163 + 24 * Math.sin(3 * u + 2 * v + Math.sin(2 * v)) + 20 * Math.sin(5 * v - u);
+        const i = (y * 128 + x) * 4;
+        image.data.set([light, light, light, 255], i);
+      }
+      ctx.putImageData(image, 0, 0);
+      const ripple = finish(c, 1.8, 1.8, false);
+      this.tiles.set(kind, { map: ripple, bump: ripple, bumpScale: 0.016, roughness: 0.2 });
+      m = new THREE.MeshPhysicalMaterial({ vertexColors: true, bumpMap: ripple, bumpScale: 0.016,
+        roughness: 0.2, metalness: 0.04, envMapIntensity: 0.75, clearcoat: 0.65, clearcoatRoughness: 0.15 });
     } else if (kind === 'water') {
       m = new THREE.MeshPhysicalMaterial({ color: 0x3f8fa8, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.2, clearcoat: 1, clearcoatRoughness: 0.05 });
     } else if (kind === 'site-hatch') {

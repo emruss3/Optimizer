@@ -439,6 +439,15 @@ def slot_material(slot):
         link(tint, bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.4
         bsdf.inputs["Metallic"].default_value = 0.8
+    elif slot == "pool-water":
+        link(tint, bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 0.20
+        bsdf.inputs["IOR"].default_value = 1.333
+        bsdf.inputs["Coat Weight"].default_value = 0.65
+        ripple = nt.nodes.new("ShaderNodeTexNoise")
+        ripple.inputs["Scale"].default_value = 15.0
+        link(nt.nodes.new("ShaderNodeTexCoord").outputs["Object"], ripple.inputs["Vector"])
+        _bump(nt, bsdf, ripple.outputs["Fac"], 0.23, 0.013)
     elif slot == "water":
         bsdf.inputs["Base Color"].default_value = (0.038, 0.10, 0.12, 1)
         bsdf.inputs["Roughness"].default_value = 0.15

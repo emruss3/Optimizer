@@ -5,77 +5,65 @@
 // style finishes the top its own way: a mansard story with dormers, gabled
 // bays, raised parapets, or a cornice.
 import type { BuildingUse, SceneHeight } from '../../scene/heights';
-import { isOutdoorAmenityName } from '../../scene/outdoorAmenity';
 import { BLACK, Frame, Kit, frontOf, inRing, insetRing, mat, on, ringWalls, tone, wallsOf, type V2, type Wall, type WindowSpec } from './kit';
 import { MEMBRANE, blockPalette, housePalette, type ArchStyle, type BlockPalette } from './styles';
 import { FLAT_ROOF, levelsM } from './house';
 
 const UNIT = mat(196, 198, 196);
-const DECK = mat(198, 196, 190, 'concrete');
-const WATER = mat(56, 152, 196, 'plain');
-const COPING = mat(220, 218, 212, 'concrete');
-
-/**
- * An outdoor amenity pad (pool deck): paved surface and optional water, with
- * no enclosed walls, windows, or roof (Main St live audit 2026-11-24).
- */
-function outdoorDeck(k: Kit, rings: number[][][]): boolean {
-  const outer = rings[0];
-  if (!outer || outer.length < 4 || rings.length !== 1) return false;
-  const loop = ringWalls(outer);
-  if (loop.length < 3) return false;
-  k.mass(rings, 0, 0.12, DECK, 'base');
-  // Pool water sits inside a coping band when the pad is large enough to inset.
-  let area = 0;
-  let around = 0;
-  for (const w of loop) {
-    const e = on(w, w.len);
-    area += w.a[0] * e[1] - e[0] * w.a[1];
-    around += w.len;
-  }
-  const halfWidth = Math.abs(area) / Math.max(1, around);
-  const inset = Math.min(1.4, Math.max(0.45, halfWidth * 0.28));
-  if (halfWidth > inset * 2.2) {
-    const water = insetRing(loop, inset);
-    const coping = insetRing(loop, Math.max(0.2, inset * 0.35));
-    k.prism(coping, 0.1, 0.08, COPING, 'detail');
-    k.prism(water, 0.04, 0.1, WATER, 'detail');
-  }
-  return true;
-}
-
-/** A clubhouse on a four-cornered pad: one tall story of glass under a roof of the style. */
-function pavilion(k: Kit, rings: number[][][], top: number, p: BlockPalette, style: ArchStyle, pavement: V2[]): boolean {
-  const walls = wallsOf(rings);
-  if (rings.length !== 1 || walls.length !== 4) return false;
-  const square = walls.every((w, i) => { const nx = walls[(i + 1) % 4] as Wall; return Math.abs(w.t[0] * nx.t[0] + w.t[1] * nx.t[1]) < 0.05; });
-  if (!square || walls.some(w => w.len > 34 || w.len < 5)) return false;
-  let li = 0;
-  walls.forEach((w, i) => { if (w.len > (walls[li] as Wall).len + 0.01) li = i; });
-  const long = walls[li] as Wall, W = long.len, D = (walls[(li + 1) % 4] as Wall).len;
-  const f = new Frame(long), ring = f.ring(0, W, 0, D);
-  k.prism(ring, 0, 0.5, p.base, 'base');
-  k.prism(ring, 0.5, top - 0.5, p.body, 'body');
-  if (style === 'modern') {
-    k.prism(f.ring(-0.9, W + 0.9, -0.9, D + 0.9), top, 0.3, p.cap);
-    k.prism(f.ring(-0.75, W + 0.75, -0.75, D + 0.75), top + 0.3, 0.03, MEMBRANE);
-  } else {
+/** One-story leasing clubhouse with a street arrival and a pool-facing elevation.
+ * Roof, joinery and shallow room views are illustrative, not an adopted floor plan. */
+function pavilion(k: Kit, rings: number[][][], top: number, p: BlockPalette, style: ArchStyle, arrival: V2[], pools: V2[]): boolean {
+  const walls = wallsOf([rings[0] ?? []]);
+  if (walls.length < 3 || top < 2.9) return false;
+  const rectangular = rings.length === 1 && walls.length === 4
+    && walls.every((w, i) => { const next = walls[(i + 1) % 4]!; return Math.abs(w.t[0] * next.t[0] + w.t[1] * next.t[1]) < 0.015; });
+  const entry = frontOf(walls, arrival).index;
+  const facingPool = frontOf(walls, pools);
+  const patio = pools.length && facingPool.dist != null && facingPool.dist <= 18 ? facingPool.index : -1;
+  const modern = style === 'modern' || style === 'infill' || style === 'urban-brick';
+  const z0 = 0.12;
+  k.mass(rings, 0, z0, p.base, 'base');
+  k.mass(rings, top - 0.17, 0.17, p.trim, 'body');
+  if (rectangular && !modern) {
+    const long = walls.reduce((a, b) => a.len >= b.len ? a : b);
+    const W = long.len, D = walls[(walls.indexOf(long) + 1) % 4]!.len;
     const roof = style === 'heritage' ? mat(88, 78, 70, 'shingle') : p.crown;
-    const pitch = Math.min(0.5, 3.2 / (D / 2));
-    k.gable(f, 0, W, 0, D, top, pitch, 's', { over: 0.7, roof, wall: p.accent.surface === 'concrete' ? p.body : p.accent, fascia: p.trim });
+    k.gable(new Frame(long), 0, W, 0, D, top, Math.min(0.45, 3.2 / (D / 2)), 's',
+      { over: 0.38, roof, wall: p.body, fascia: p.trim });
+  } else {
+    k.parapet(rings, top - 0.13, 0.37, { wall: p.crown, coping: p.cap, roof: MEMBRANE });
   }
-  const entry = frontOf(walls, pavement).index;
-  const glass: WindowSpec = { frame: p.frame, grid: [2, 1] };
-  walls.forEach((w, i) => {
-    const count = Math.max(1, Math.floor((w.len - 1) / 3.2)), step = w.len / count;
-    for (let b = 0; b < count; b++) {
-      const s = (b + 0.5) * step;
-      if (i === entry && b === Math.floor(count / 2)) {
-        k.door(w, s - 0.5, 1.0, 0.08, 2.3, { frame: p.frame, leaf: p.frame, lite: true, sidelight: 1.0, transom: true });
-        k.box(w, s - 1.8, s + 1.8, 0, 1.5, 3.0, 0.12, p.cap);
-      } else k.window(w, s, Math.min(step - 0.8, 2.4), 0.6, Math.min(top - 0.6, 3.3), glass);
+
+  const frames: WindowSpec = { frame: p.frame, grid: [3, 1], glazed: true };
+  wallsOf(rings).forEach((w, wi) => {
+    const count = Math.max(1, Math.min(18, Math.round(w.len / 3.75)));
+    const step = w.len / count;
+    const head = Math.min(top - 0.35, 3.38);
+    const glazable = step >= 2.15 && head > 2.55;
+    const section = (a: number, b: number, bottom: number, ceiling: number, material = p.body) => {
+      k.box(w, a, b, -0.21, 0, bottom, ceiling - bottom, material, 'body');
+    };
+    for (let i = 0; i < count; i++) {
+      const a = i * step, b = a + step, s = (a + b) / 2;
+      const doors = (wi === entry || wi === patio) && i === Math.floor(count / 2);
+      if (!glazable || k.shut?.(w, s, z0)) { section(a, b, z0, top); continue; }
+      const half = Math.min(step / 2 - 0.28, wi === patio || wi === entry ? 1.58 : 1.13);
+      const sill = doors ? z0 : wi === patio || wi === entry ? 0.34 : 0.65;
+      section(a, s - half, z0, top, p.base);
+      section(s + half, b, z0, top, p.base);
+      section(s - half, s + half, z0, sill, p.base);
+      section(s - half, s + half, head, top);
+      k.window(w, s, half * 2, sill, head, { ...frames, insetJoinery: true });
+      if (doors) {
+        // Door pulls, flush threshold and contrasting canopy identify the entrance.
+        for (const dx of [-0.10, 0.10]) k.post(w, s + dx, 0.018, 0.94, 0.46, 0.027, p.cap);
+        k.box(w, s - half, s + half, -0.15, 0.16, z0 - 0.04, 0.04, p.slab);
+        k.box(w, Math.max(a, s - half - 0.18), Math.min(b, s + half + 0.18), 0, wi === entry ? 0.85 : 0.4,
+          head + 0.05, 0.13, p.cap);
+        k.lamp(w, s - half - 0.16, head - 0.27, 0.03);
+        k.lamp(w, s + half + 0.16, head - 0.27, 0.03);
+      }
     }
-    if (w.len > 6) k.bed(w, 0.6, w.len - 0.6, 0.15, 1.1);
   });
   return true;
 }
@@ -113,12 +101,11 @@ export function cottage(k: Kit, rings: number[][][], height: SceneHeight): void 
 }
 
 /** An apartment building, or any larger building. */
-export function block(k: Kit, rings: number[][][], use: BuildingUse, height: SceneHeight, pavement: V2[], style: ArchStyle, bayScale: number): void {
+export function block(k: Kit, rings: number[][][], use: BuildingUse, height: SceneHeight, pavement: V2[], style: ArchStyle, bayScale: number, amenity?: { pools?: V2[]; frontage?: V2[]; hosted?: boolean }): void {
   const p = blockPalette(style, k.seed);
   const lv = levelsM(height), n = lv.length, top = lv[n - 1] ?? 4, first = lv[0] ?? top;
-  // Outdoor pads first: never fall through to pavilion / windowed amenity massing.
-  if (use === 'amenity' && isOutdoorAmenityName(k.label) && outdoorDeck(k, rings)) return;
-  if (use === 'amenity' && pavilion(k, rings, top, p, style, pavement)) return;
+  if (use === 'amenity' && n === 1 && pavilion(k, rings, top, p, style,
+    amenity?.frontage?.length ? amenity.frontage : pavement, amenity?.pools ?? [])) return;
   const lite = bayScale > 1.6;
   k.lite = lite;
   const outer = rings[0] ?? [];
@@ -225,9 +212,9 @@ export function block(k: Kit, rings: number[][][], use: BuildingUse, height: Sce
         holes.push([s - 1.2, s + 1.2, 0, 2.95]);
         k.box(w, s - 2.3, s + 2.3, 0, 1.9, Math.min(first - 0.55, 3.2), 0.14, p.cap);
         for (const q of [s - 2.1, s + 2.1]) k.post(w, q, 1.75, 0, Math.min(first - 0.55, 3.2), 0.12, BLACK);
-      } else if (use === 'amenity' || use === 'other') {
+      } else if (use === 'amenity' || use === 'other' || (amenity?.hosted && entryBay >= 0 && Math.abs(b - entryBay) === 1 && opened(w, s, 0.8))) {
         const wd = Math.min(step - 0.7, 2.8);
-        k.window(w, s, wd, 0.5, gTop, { frame: p.frame, grid: lite ? undefined : [3, 1] });
+        k.window(w, s, wd, 0.5, gTop, { frame: p.frame, grid: lite ? undefined : [3, 1], glazed: amenity?.hosted === true });
         if (wd >= 0.3) holes.push([s - wd / 2 - 0.06, s + wd / 2 + 0.06, 0.47, gTop + 0.04]);
       } else {
         const each = Math.min(1.0, (step - 1.3) / 2);
