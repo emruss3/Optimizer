@@ -84,7 +84,7 @@ export function financialsPlan(sheet: {
 }
 
 /** Said when no session can be had. */
-export const FINANCIALS_NO_SESSION = 'Guest sessions are off on this deployment, so the proforma goes with an account.';
+export const FINANCIALS_NO_SESSION = 'The proforma goes with your account: sign in to see it.';
 
 export async function fetchPlanFinancials(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}): Promise<Financials> {
   if (!supabase) return { available: false, reason: 'the plan service is not configured' };

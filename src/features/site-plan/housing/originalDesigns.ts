@@ -26,6 +26,8 @@ export interface Volume {
   /** The roof springs this many feet above the base of the volume's top floor (a knee wall: a half-story under the
    *  roof) instead of from the top of that floor. */
   eave?: number;
+  /** Run from rear eave to the end of the ridge for a documented rear hip. */
+  rearHipRunFt?: number;
 }
 export interface Door {
   room: string;
@@ -69,6 +71,9 @@ export interface HomeDesign {
   /** Photo-informed finish study for the known front wall. Does not assign an
    * as-built elevation or change the source roof, openings, or plan. */
   frontFinishStudy?: 'recessed-balcony' | 'contrasting-trim' | 'quiet-trim';
+  garageOpeningHeightFt?: number;
+  /** A documented face overrides inferred window positions on all stories. */
+  rearWindows?: Array<Omit<SideWindow, 'face'>>;
   sideWindows?: SideWindow[];
   balconyScreen?: { level: number; width: number; openingAt: number; openingWidth: number };
   roofBulkhead?: { rect: Rect; heightFt: number };
@@ -594,7 +599,7 @@ export const HOME_DESIGNS: HomeDesign[] = [
           room('Laundry', 52, 30, 12, 12),
           room('Garage', 64, 5, 24, 36),
         ],
-        'Foyer~Library;Foyer~Stair hall;Foyer~Dining;Dining~Kitchen;Dressing|Gallery;Primary bedroom|Primary bath;Primary bedroom|Dressing;Gallery~Great room;Gallery|Powder;Dining~Great room;Kitchen~Mudroom;Mudroom|Garage;Kitchen|Pantry;Pantry|Mech / HVAC;Great room|Laundry',
+        'Foyer~Library;Foyer~Stair hall;Foyer~Dining;Dining~Kitchen;Stair hall|Primary bedroom;Primary bedroom|Primary bath;Primary bedroom|Dressing;Gallery~Great room;Gallery|Powder;Dining~Great room;Kitchen~Mudroom;Mudroom|Garage;Kitchen|Pantry;Pantry|Mech / HVAC;Great room|Laundry',
       ),
       level(
         'Upper',

@@ -60,7 +60,8 @@ Each release is recorded with `training.fn_engine_record_release`, and drift is 
 
 The apartment test notes were made up to exercise the rule. A note the owner keeps on a parcel always applies, even when it draws fewer homes than the engine's own plan; that is the owner's call on that parcel.
 
-## Owner settings still needed for notes from the live site
+## Owner settings for notes from the live site (superseded 2026-12-01)
 
-- Supabase: allow anonymous sign-ins.
-- Vercel: `PLAN_FEEDBACK_ALLOWED_EMAILS=*`, then redeploy.
+- Anonymous sign-in stays off (owner ruling). Feedback needs a signed-in account.
+- No Vercel list is needed for access: the service admits any account on the database's `feedback_trusted` list (see `2026-11-30-feedback-trusted-authors.md`). `PLAN_FEEDBACK_ALLOWED_EMAILS` still works if set.
+- Vercel still needs model access for the service: `ANTHROPIC_API_KEY`, or the AI Gateway (`AI_GATEWAY_API_KEY`, or the project's OIDC token).
