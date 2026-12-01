@@ -7,6 +7,7 @@ import mapboxgl from 'mapbox-gl';
 import { useActiveProject } from '../store/project';
 import { useUIStore } from '../store/ui';
 import { legendColorExpr, legendFilterExpr } from '../map/parcelLegend';
+import { areaFilterExpr } from '../map/areaFilter';
 import { SelectedParcel } from '../types/parcel';
 
 
@@ -29,15 +30,10 @@ const MapView = React.memo(function MapView({
   const [mapError, setMapError] = React.useState<string | null>(null);
   
   // Memoized filter calculations
-  const { filterMode, zoningFilters } = useUIStore();
+  const { areaRange, zoningFilters } = useUIStore();
   const colorMode = useUIStore(s => s.colorMode);
   const legendHidden = useUIStore(s => s.legendHidden);
-  const sizeFilter = useMemo(() => 
-    filterMode === "large" ? [">=", ["to-number", ["get", "sqft"]], 5000] :
-    filterMode === "huge"  ? [">=", ["to-number", ["get", "sqft"]], 20000] :
-    true,
-    [filterMode]
-  );
+  const sizeFilter = useMemo(() => areaFilterExpr(areaRange), [areaRange]);
   
   const zoningFilter = useMemo(() => {
     const zones = zoningFilters?.activeZones ?? [];

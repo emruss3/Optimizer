@@ -5,9 +5,9 @@ import React from 'react';
 import { create } from 'zustand';
 import CommandPalette from '../components/CommandPalette';
 import { SelectedParcel } from '../types/parcel';
+import { ANY_AREA, type AreaRange } from '../map/areaFilter';
 
 type Drawer = 'PROJECT' | 'UNDERWRITING' | 'SCENARIO_COMPARE' | 'PARCEL' | null;
-type FilterMode = 'all' | 'large' | 'huge';
 type ColorMode = 'size' | 'zoning';
 type SelectionMode = 'single' | 'multi';
 
@@ -30,7 +30,8 @@ interface UIState {
   setFilterModal: (open: boolean) => void;
   
   // Map controls state
-  filterMode: FilterMode;
+  /** lot area bounds in SF (presets Any size / 5,000+ SF / 20,000+ SF, or custom) */
+  areaRange: AreaRange;
   colorMode: ColorMode;
   zoningFilters: ZoningFilters;
   /** Legend classes hidden on the map, per colour mode (the side legend filters the parcels) */
@@ -40,7 +41,9 @@ interface UIState {
   showAllLegendClasses: (mode: ColorMode) => void;
   selectionMode: SelectionMode;
   selectedParcelIds: string[];
-  setFilterMode: (mode: FilterMode) => void;
+  setAreaRange: (r: AreaRange) => void;
+  /** clears the area, the zoning districts and the hidden legend classes in both colour modes */
+  clearAllFilters: () => void;
   setColorMode: (mode: ColorMode) => void;
   setZoningFilters: (filters: ZoningFilters) => void;
   setSelectionMode: (mode: SelectionMode) => void;
@@ -80,7 +83,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   setFilterModal: (open) => set({ filterModalOpen: open }),
   
   // Map controls
-  filterMode: 'all',
+  areaRange: ANY_AREA,
   colorMode: 'zoning',
   zoningFilters: { activeZones: [] },
   legendHidden: { size: [], zoning: [] },
@@ -92,7 +95,8 @@ export const useUIStore = create<UIState>((set, get) => ({
   showAllLegendClasses: (mode) => set((state) => ({ legendHidden: { ...state.legendHidden, [mode]: [] } })),
   selectionMode: 'single',
   selectedParcelIds: [],
-  setFilterMode: (mode) => set({ filterMode: mode }),
+  setAreaRange: (r) => set({ areaRange: r }),
+  clearAllFilters: () => set({ areaRange: ANY_AREA, zoningFilters: { activeZones: [] }, legendHidden: { size: [], zoning: [] } }),
   setColorMode: (mode) => set({ colorMode: mode }),
   setZoningFilters: (filters) => set({ zoningFilters: filters }),
   setSelectionMode: (mode) => set({ selectionMode: mode }),

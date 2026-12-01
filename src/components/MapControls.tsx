@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronDown, ChevronRight, RotateCcw, MousePointer, MousePointer2 } from 'lucide-react';
 import { useUIStore } from '../store/ui';
 import { legendClasses } from '../map/parcelLegend';
+import { AREA_PRESETS, presetOf, toSf, fromSf, type AreaUnit } from '../map/areaFilter';
 
 interface MapControlsProps {
   /** Reloads the map's parcels. The button shows only when a reload is wired. */
@@ -16,11 +17,9 @@ interface MapControlsProps {
 
 export default function MapControls({ onReload, parcelStats }: MapControlsProps) {
   const { 
-    filterMode, 
     colorMode, 
     selectionMode, 
     selectedParcelIds,
-    setFilterMode, 
     setColorMode, 
     setSelectionMode,
     clearSelectedParcels,
@@ -33,19 +32,17 @@ export default function MapControls({ onReload, parcelStats }: MapControlsProps)
   const hidden = legendHidden[colorMode];
   const [isExpanded, setIsExpanded] = React.useState(true);
 
-  const changeFilterMode = (mode: 'all' | 'large' | 'huge') => {
-    setFilterMode(mode);
-    // Trigger reload after mode change
-    if (onReload) setTimeout(onReload, 100);
-  };
-
   return (
     <div className="bg-white border-b border-gray-200">
       <button
+        type="button"
         onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full flex items-center justify-between p-3 hover:bg-gray-50 transition-colors"
+        aria-expanded={isExpanded}
+        aria-controls="map-tools-panel"
+        className="w-full flex items-center justify-between p-3 hover:bg-gray-50 transition-colors focus-ring"
+        data-testid="map-tools-toggle"
       >
-        <span className="font-medium text-gray-900">Map Controls</span>
+        <span className="font-medium text-gray-900">Map tools</span>
         {isExpanded ? (
           <ChevronDown className="w-4 h-4 text-gray-500" />
         ) : (
@@ -54,7 +51,7 @@ export default function MapControls({ onReload, parcelStats }: MapControlsProps)
       </button>
       
       {isExpanded && (
-        <div className="px-3 pb-4 space-y-4">
+        <div className="px-3 pb-4 space-y-4" id="map-tools-panel">
           {/* Color Mode Selector */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">Color By:</label>
@@ -124,45 +121,8 @@ export default function MapControls({ onReload, parcelStats }: MapControlsProps)
             )}
           </div>
 
-          {/* Filter Mode Selector */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">Filter by Size:</label>
-            <div className="space-y-2">
-              <button
-                onClick={() => changeFilterMode('all')}
-                className={`w-full px-3 py-2 rounded text-sm font-medium transition-colors ${
-                  filterMode === 'all' 
-                    ? 'bg-blue-600 text-white' 
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-                data-testid="filter-mode-all"
-              >
-                🔍 All Parcels (0+ sqft)
-              </button>
-              <button
-                onClick={() => changeFilterMode('large')}
-                className={`w-full px-3 py-2 rounded text-sm font-medium transition-colors ${
-                  filterMode === 'large' 
-                    ? 'bg-green-600 text-white' 
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-                data-testid="filter-mode-large"
-              >
-                🏠 Large Only (5k+ sqft)
-              </button>
-              <button
-                onClick={() => changeFilterMode('huge')}
-                className={`w-full px-3 py-2 rounded text-sm font-medium transition-colors ${
-                  filterMode === 'huge' 
-                    ? 'bg-purple-600 text-white' 
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-                data-testid="filter-mode-huge"
-              >
-                🏢 Huge Only (20k+ sqft)
-              </button>
-            </div>
-          </div>
+          {/* Area: presets and a custom range (map-to-underwriting brief, scope 4) */}
+          <AreaFilter />
 
           {/* Statistics */}
           {parcelStats && (
@@ -186,12 +146,13 @@ export default function MapControls({ onReload, parcelStats }: MapControlsProps)
             <div className="flex items-baseline justify-between mb-1">
               <h4 className="font-bold text-sm text-gray-800">Color legend</h4>
               {hidden.length > 0 && (
-                <button type="button" onClick={() => showAllLegendClasses(colorMode)} className="text-[11px] text-blue-600 hover:underline" data-testid="legend-show-all">
-                  Show all
+                <button type="button" onClick={() => showAllLegendClasses(colorMode)} className="text-[11px] text-blue-600 hover:underline focus-ring" data-testid="legend-show-all"
+                  title="Show every class in this legend again. Area and zoning filters stay as they are.">
+                  Reset legend
                 </button>
               )}
             </div>
-            <p className="text-[11px] text-gray-500 mb-1.5">Click a class to hide or show it on the map.</p>
+            <p className="text-[11px] text-gray-500 mb-1.5">Click a class to hide or show it; Only shows that class alone.</p>
             <ul className="space-y-0.5 text-xs">
               {classes.map(c => {
                 const off = hidden.includes(c.id);
@@ -212,11 +173,11 @@ export default function MapControls({ onReload, parcelStats }: MapControlsProps)
                     <button
                       type="button"
                       onClick={() => showOnlyLegendClass(colorMode, c.id, classes.map(x => x.id))}
-                      className="text-[10px] text-blue-600 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:underline px-1"
+                      className="rounded px-1.5 py-0.5 text-[10px] text-blue-600 hover:bg-blue-50 hover:underline focus-ring"
                       title={`Show only ${c.label}`}
                       data-testid={`legend-only-${c.id}`}
                     >
-                      only
+                      Only
                     </button>
                   </li>
                 );
@@ -237,6 +198,61 @@ export default function MapControls({ onReload, parcelStats }: MapControlsProps)
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Area presets and a custom minimum / maximum in SF or acres */
+function AreaFilter() {
+  const areaRange = useUIStore(st => st.areaRange);
+  const setAreaRange = useUIStore(st => st.setAreaRange);
+  const [unit, setUnit] = React.useState<AreaUnit>('sf');
+  const preset = presetOf(areaRange);
+  const [minText, setMinText] = React.useState('');
+  const [maxText, setMaxText] = React.useState('');
+  // the custom fields follow the range when a preset, Clear all or another unit changes it
+  React.useEffect(() => {
+    const show = (v: number | null) => (v == null || v === 0 ? '' : String(fromSf(v, unit)));
+    setMinText(show(areaRange.minSf));
+    setMaxText(show(areaRange.maxSf));
+  }, [areaRange, unit]);
+  const apply = (minT: string, maxT: string) => {
+    const read = (t: string) => (t.trim() === '' ? null : toSf(Number(t), unit));
+    const lo = read(minT), hi = read(maxT);
+    setAreaRange({ minSf: lo, maxSf: hi != null && lo != null && hi < lo ? lo : hi });
+  };
+  return (
+    <div data-testid="area-filter">
+      <span className="block text-sm font-medium text-gray-700 mb-2" id="area-filter-label">Area</span>
+      <div className="grid grid-cols-3 gap-1" role="group" aria-labelledby="area-filter-label">
+        {AREA_PRESETS.map(p => (
+          <button key={p.id} type="button" onClick={() => setAreaRange(p.range)} aria-pressed={preset === p.id}
+            className={`rounded px-2 py-1.5 text-xs font-medium transition-colors focus-ring ${preset === p.id ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}`}
+            data-testid={`area-preset-${p.id}`}>
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <form className="mt-2 flex items-end gap-1 text-xs" onSubmit={e => { e.preventDefault(); apply(minText, maxText); }} data-testid="area-custom">
+        <label className="flex-1">
+          <span className="block text-gray-600">Min</span>
+          <input type="number" min={0} step="any" inputMode="decimal" value={minText} onChange={e => setMinText(e.target.value)} onBlur={() => apply(minText, maxText)}
+            className="w-full rounded border border-gray-300 px-1.5 py-1" data-testid="area-min" />
+        </label>
+        <label className="flex-1">
+          <span className="block text-gray-600">Max</span>
+          <input type="number" min={0} step="any" inputMode="decimal" value={maxText} onChange={e => setMaxText(e.target.value)} onBlur={() => apply(minText, maxText)}
+            className="w-full rounded border border-gray-300 px-1.5 py-1" data-testid="area-max" />
+        </label>
+        <label>
+          <span className="sr-only">Unit</span>
+          <select value={unit} onChange={e => setUnit(e.target.value as AreaUnit)} className="rounded border border-gray-300 px-1 py-1" data-testid="area-unit">
+            <option value="sf">SF</option>
+            <option value="ac">acres</option>
+          </select>
+        </label>
+      </form>
+      {preset == null && <p className="mt-1 text-[11px] text-gray-500" data-testid="area-custom-active">Custom range applied.</p>}
     </div>
   );
 }

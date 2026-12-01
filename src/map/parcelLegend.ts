@@ -30,11 +30,11 @@ const ZONING_OTHER: LegendClass = { id: 'other', label: 'Other codes', color: '#
 
 const sqft = (): Expr => ['to-number', ['get', 'sqft'], 0];
 const SIZE: Array<LegendClass & { below: number | null }> = [
-  { id: 'tiny', label: 'Tiny (under 1,000 sq ft)', color: '#f87171', below: 1000 },
-  { id: 'small', label: 'Small (1,000–2,000 sq ft)', color: '#fb923c', below: 2000 },
-  { id: 'medium', label: 'Medium (2,000–5,000 sq ft)', color: '#60a5fa', below: 5000 },
-  { id: 'large', label: 'Large (5,000–20,000 sq ft)', color: '#3b82f6', below: 20000 },
-  { id: 'huge', label: 'Huge (20,000 sq ft and up)', color: '#1e3a8a', below: null },
+  { id: 'tiny', label: 'Under 1,000 SF', color: '#f87171', below: 1000 },
+  { id: 'small', label: '1,000–2,000 SF', color: '#fb923c', below: 2000 },
+  { id: 'medium', label: '2,000–5,000 SF', color: '#60a5fa', below: 5000 },
+  { id: 'large', label: '5,000–20,000 SF', color: '#3b82f6', below: 20000 },
+  { id: 'huge', label: '20,000 SF and up', color: '#1e3a8a', below: null },
 ];
 
 /** The legend's entries for a mode, in the order they are listed. */

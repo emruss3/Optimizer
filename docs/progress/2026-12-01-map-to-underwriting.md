@@ -78,3 +78,22 @@ Source: "Parcel Proforma · Map-to-underwriting implementation brief" (audited p
 Scopes 3–5 (one selection with a tray; projects menu; area presets and filter summary; Settings and Compare; map-failure and narrow-screen paths) follow in their own changes. HBU under "Development options" is part of the scope 3–4 change.
 
 **Not exercised here.** A live save against production. A real PDF file: the edge function receives the scenario, but its renderer does not print it yet. Production-build latency.
+
+## Scope 4: map controls (second change)
+
+| Before | After |
+|---|---|
+| Header Settings button, no handler | Removed until there are working settings |
+| Projects menu built from the active project only; "No projects yet" whenever none was open | Lists the signed-in user's saved projects (newest 20). "No project is open" is shown separately from "You have no saved projects yet" and "Sign in to see your saved projects". A failed load says so, with Retry. New project… is in the menu. |
+| "All Parcels (0+ sqft)", "Large Only (5k+ sqft)", "Huge Only (20k+ sqft)" | Area: "Any size", "5,000+ SF", "20,000+ SF", plus custom Min and Max in SF or acres. The size legend reads in SF ("5,000–20,000 SF"), not Large/Huge. |
+| On-map filter bar listed zoning districts only; the rail could say "All Parcels" while the legend showed one class | The on-map bar lists the area range, the zoning districts and the hidden legend classes together. Each can be removed, and Clear all clears all three. In the rail, Reset legend restores only the legend. |
+| Legend "only" visible on hover | "Only" is always visible and keyboard-focusable |
+| "Navigate · Map View" single-item rail section | Retired; the rail is the map tools (a keyboard-accessible toggle with aria-expanded) and "Recent parcels" |
+| Start page "Recent projects" listing parcels opened on this device | "Recent parcels" |
+| Full Analysis: parcel summary and Site Plan tab repeating the drawer; "N/A ft", "N/A%" | "Development options": highest and best use plus the zoning regulations, with "Not recorded" for missing measurements. HBU's design button still opens the planner. The drawer button and its zoning summary use the same wording. |
+| Drawer "Feasibility" before any check ran | "Site facts" |
+| Compare drawer got `null` for both results, so it only ever showed its empty state | Compares up to six scenarios saved to the open project, using the figures each was saved with, with differences from the first. With fewer than two, it says what to save and where. |
+
+Tests: `areaFilter.test.ts`, `MapControls.test.tsx`, `ActiveFilters.test.tsx` (area + legend + Clear all), `Header.projects.test.tsx`, `SavedScenarioCompare.test.ts`, `formatMeasure.test.ts`. 158 files / 1,377 tests pass in site-plan, components, lib, map, store and hooks. The typecheck has no new errors.
+
+Still to do: scope 3 (one selection with a tray, assemblage retry and dedupe, one creation flow) and scope 5 (map-failure fallback, Retry map, and narrow-screen and focus checks).
