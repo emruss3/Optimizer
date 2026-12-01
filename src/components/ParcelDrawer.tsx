@@ -20,6 +20,7 @@ import ParcelUnderwritingPanel from './ParcelUnderwritingPanel';
 import FullAnalysisModal from './FullAnalysisModal';
 import MultiParcelAnalysis from './MultiParcelAnalysis';
 import SitePlanDesigner from './SitePlanDesigner';
+import type { ProjectTab } from '../features/site-plan/projectTabs';
 import { useParcelDetail } from '../hooks/useParcelDetail';
 import { recordRecent } from '../lib/recentWork';
 
@@ -38,6 +39,10 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
   const [showFullAnalysis, setShowFullAnalysis] = useState(false);
   const [showMultiParcelAnalysis, setShowMultiParcelAnalysis] = useState(false);
   const [showSitePlanner, setShowSitePlanner] = useState(false);
+  // the tab an explicit action asked for (map-to-underwriting brief, 12-01): Site Planner opens the planner, Underwrite
+  // opens Financials, whatever tab an older address carried
+  const [plannerTab, setPlannerTab] = useState<ProjectTab>('planner');
+  const openPlannerAt = (tab: ProjectTab) => { setPlannerTab(tab); setShowSitePlanner(true); };
   const [activeTab, setActiveTab] = useState<'overview' | 'underwriting'>('overview');
 
   // Hydrate the full parcel record (geometry + zoning constraints) for the
@@ -46,7 +51,7 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
 
   const parcelId = parcel?.ogc_fid != null ? String(parcel.ogc_fid) : null;
   useEffect(() => {
-    if (isOpen && parcelId && openPlanner) setShowSitePlanner(true);
+    if (isOpen && parcelId && openPlanner) { setPlannerTab('planner'); setShowSitePlanner(true); }
   }, [isOpen, parcelId, openPlanner]);
   // remember that this parcel has a plan, for Resume last plan
   useEffect(() => {
@@ -168,12 +173,20 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
                   Not checked yet: what the zoning allows here, street access, height and parking. The planner checks these when it draws a plan and marks what it could not verify.
                 </p>
                 <button
-                  onClick={() => setShowSitePlanner(true)}
+                  onClick={() => openPlannerAt('planner')}
                   data-testid="parcel-open-planner"
                   className="mt-3 w-full flex items-center justify-center space-x-2 px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
                 >
                   <Building className="w-4 h-4" />
                   <span>Site Planner</span>
+                </button>
+                <button
+                  onClick={() => openPlannerAt('financials')}
+                  data-testid="parcel-open-underwrite"
+                  title="Open the plan's Financials: the proforma prices the plan the planner draws"
+                  className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-800 hover:bg-gray-50"
+                >
+                  Underwrite the plan
                 </button>
               </div>
 
@@ -273,7 +286,7 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
 
           {activeTab === 'underwriting' && (
             <div className="p-4">
-              <ParcelUnderwritingPanel parcel={parcel} />
+              <ParcelUnderwritingPanel key={parcelId ?? 'none'} parcel={parcel} onDrawPlan={() => openPlannerAt('planner')} />
             </div>
           )}
         </div>
@@ -302,6 +315,8 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
           back here on the map. */}
       {showSitePlanner && (
         <SitePlanDesigner
+          key={parcelId ?? 'none'}
+          initialTab={plannerTab}
           parcel={parcelDetail ?? {
             ...parcel,
             ogc_fid: String(parcel.ogc_fid),

@@ -6,19 +6,20 @@ import { computeBreakdown } from '../lib/computeCosts';
 
 interface CostEditorProps {
   program: Program;
+  /** the line items to show and edit (controlled): edits survive closing and reopening the editor. Without it the
+   *  editor keeps its own list. */
+  items?: LineItem[];
   onChange?: (items: LineItem[]) => void;
-  onTotalCostChange?: (tdc: number) => void;
 }
 
-export default function CostEditor({ program, onChange, onTotalCostChange }: CostEditorProps) {
-  const [items, setItems] = useState<LineItem[]>(DEFAULT_LINE_ITEMS);
+export default function CostEditor({ program, items: controlled, onChange }: CostEditorProps) {
+  const [own, setOwn] = useState<LineItem[]>(DEFAULT_LINE_ITEMS);
+  const items = controlled ?? own;
+  const setItems = (next: LineItem[]) => { if (!controlled) setOwn(next); };
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  const breakdown = useMemo(() => {
-    const result = computeBreakdown(items, program);
-    onTotalCostChange?.(result.tdc);
-    return result;
-  }, [items, program, onTotalCostChange]);
+  // display only: opening the editor never changes a total anywhere (map-to-underwriting brief, 12-01)
+  const breakdown = useMemo(() => computeBreakdown(items, program), [items, program]);
 
   const updateItem = (index: number, patch: Partial<LineItem>) => {
     const next = items.slice();
