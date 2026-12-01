@@ -357,8 +357,9 @@ export function buildMassingData(
             upper: { x: number; y: number; zFt?: number | null } | null;
           }>).filter(r => r.lower && r.upper)
         : [];
-      const schematic = el.properties?.schematic === true || el.properties?.synthesized === true
-        || el.properties?.parkingFacilitySchematic === true;
+      const schematic = el.properties?.schematic === true
+        || el.properties?.parkingFacilitySchematic === true
+        || (el.properties?.synthesized === true && el.properties?.operable !== true);
       // the buildings of this structure: the bars the engine says stand over it, and any that touch it
       const bars = buildings.filter(b => b.properties?.overGarage === true || b.properties?.wrapBar != null).map(b => b.id);
       // what stands on the deck: a building wholly inside the garage's footprint that is not one of its bars

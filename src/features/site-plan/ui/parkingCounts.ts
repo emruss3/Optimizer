@@ -121,7 +121,7 @@ export function parkingStallsUntraced(elements: Element[], m: SiteMetrics | null
   const bays = elements.filter(e =>
     e.type === 'parking'
     && e.properties?.schematic !== true
-    && e.properties?.synthesized !== true,
+    && !(e.properties?.synthesized === true && e.properties?.operable !== true),
   );
   if (!bays.length) return null;
   const c = parkingCounts(m);
