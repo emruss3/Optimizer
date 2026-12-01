@@ -55,7 +55,7 @@ for (const p of PARCELS) {
       }
     });
     try {
-      await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await page.goto(base + '/?projectTab=planner', { waitUntil: 'domcontentloaded', timeout: 60000 });
       const box = page.locator('[data-testid="start-search"]').first();
       await box.waitFor({ state: 'visible', timeout: 30000 });
       await box.fill(query);

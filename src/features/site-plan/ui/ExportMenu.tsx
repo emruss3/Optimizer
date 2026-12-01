@@ -12,7 +12,7 @@ export interface ExportChoice {
   run: () => void;
 }
 
-const COPY: Record<ExportChoice['key'], { label: string; detail: string; icon: React.ReactNode; testid: string }> = {
+export const EXPORT_COPY: Record<ExportChoice['key'], { label: string; detail: string; icon: React.ReactNode; testid: string }> = {
   'site-plan': { label: 'Site plan PDF', detail: 'Sheet A-01 at page size. Print it to save a PDF.', icon: <FileText className="w-4 h-4" />, testid: 'open-sheets' },
   '3d-image': { label: '3D image', detail: 'A picture of the scheme in three dimensions, as a PNG.', icon: <ImageIcon className="w-4 h-4" />, testid: 'export-3d-image' },
   set: { label: 'Full exhibit set', detail: 'Site plan, aerial view, section and street profiles in one PDF.', icon: <Layers className="w-4 h-4" />, testid: 'export-set' },
@@ -70,7 +70,7 @@ const ExportMenu: React.FC<{
             </div>
           </div>
           {choices.map(c => {
-            const copy = COPY[c.key];
+            const copy = EXPORT_COPY[c.key];
             return (
               <button
                 key={c.key}

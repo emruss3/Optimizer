@@ -18,7 +18,8 @@ const [out, ...only] = argv;
 if (!out) { console.error('usage: run.cjs <outDir> [fid ...] [--baseline results.json]'); process.exit(2); }
 /** The longest a model may take to build at the full tier before the row fails, ms. */
 const MODEL_MS = 2500;
-const url = process.env.APP_URL || 'http://localhost:5199/';
+// the planner deep link: the project opens on the Site Planner tab
+const url = process.env.APP_URL || 'http://localhost:5199/?projectTab=planner';
 const W = 1280, H = 720;
 
 async function one(browser, parcel) {

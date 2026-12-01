@@ -33,7 +33,7 @@ import type { Polygon, MultiPolygon } from 'geojson';
 import ParametersPanel from './ui/ParametersPanel';
 import ResultsPanel from './ui/ResultsPanel';
 import KpiStrip from './ui/KpiStrip';
-import { parkingStallsUntraced } from './ui/parkingCounts';
+import { parkingCounts, parkingStallsUntraced } from './ui/parkingCounts';
 import ContextPanel from './ui/ContextPanel';
 import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
@@ -93,7 +93,7 @@ import { StreetProfilePanel, buildStreetProfiles } from './ui/StreetProfile';
 import { reconcileUnitMix } from './ui/unitMixReconcile';
 import { FinancialsPanel } from './ui/FinancialsPanel';
 import { PlanFrontierCard } from './ui/PlanFrontierCard';
-import { fetchPlanFinancials, financialsPlan, type Financials, type FinancialsOptions } from './api/planFinancials';
+import { fetchPlanFinancials, financialsPlan, financialsReasonText, type Financials, type FinancialsOptions } from './api/planFinancials';
 import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, type LanesReference } from './housing/theLanesRoute';
 import {
   compilePlannerContext,
@@ -138,6 +138,13 @@ import { buildDrawingScene, sceneEvidence, planRevision, selectionFor, type Sele
 import { ExhibitSheets } from './ui/ExhibitSheets';
 import { useArchStyle } from './ui/archStyle';
 import { DOCK_KEY, INSPECTOR_KEY } from './ui/workspaceLayout';
+import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTabs';
+import { ProjectTabsBar, OverviewPage, CompliancePage, RendersPage, DocumentsPage, type PlanState } from './ui/ProjectPages';
+import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
+import { baselineGap, pricingKey, readBaseline, sameSheet, writeBaseline, type FinancialsSheet, type ImpactBaseline } from './api/financialImpact';
+import { complianceFindings } from './api/complianceSummary';
+import { renderSitePlanSheet } from './scene/sheetSvg';
+import type { ExportChoice } from './ui/ExportMenu';
 import { currentEntry, isChunkLoadError, loadChunk } from '../../lib/staleBuild';
 import { clearRecovery, loadRecovery, openOnNextLoad, saveRecovery, type PlanRecovery } from '../../lib/planRecovery';
 // The 3D view is fetched late. Each Retry asks for its file afresh: React keeps a failed lazy
@@ -236,6 +243,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   const [dockOpen, setDockOpenState] = useState(() => remembered(DOCK_KEY) ?? false);
   const setDockOpen = useCallback((open: boolean) => { remember(DOCK_KEY, open); setDockOpenState(open); }, []);
   const [dockTab, setDockTab] = useState<'tabulation' | 'schemes' | 'flags' | 'results' | 'profile' | 'financials'>('tabulation');
+  // The project's tabs (proforma workspace reorganization, 2026-12-01): the planner stays mounted under the
+  // other tabs, so its selection, edits, history and view survive a trip to Overview or Financials and back.
+  const [projectTab, setProjectTabState] = useState<ProjectTab>(() => initialProjectTab());
+  const setProjectTab = useCallback((t: ProjectTab) => { setProjectTabState(t); writeProjectTab(t); }, []);
+  // the Financial impact card beside the plan: open unless the user folded it
+  const [impactCollapsed, setImpactCollapsedState] = useState(() => remembered('pp:financial-impact') === false);
+  const setImpactCollapsed = useCallback((v: boolean) => { remember('pp:financial-impact', !v); setImpactCollapsedState(v); }, []);
   // On a laptop-height screen the 3D view gets the room: an open schedule dock folds while 3D is
   // shown and comes back in 2D (PR 221 audit: Main's 3D was a shallow strip under the tables).
   const dockFoldedFor3dRef = useRef(false);
@@ -673,6 +687,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   // the saved-plans error belongs to this save only once a save has been asked for: the hook clears it at the start of each save
   const saveVersionAskedRef = useRef(false);
   setVersionSavedRef.current = setVersionSaved;
+  // the plan as the proforma reads it, kept for the save: a saved version becomes the Financial impact baseline
+  const financialsSheetRef = useRef<FinancialsSheet | null>(null);
+  const [impactBaseline, setImpactBaseline] = useState<ImpactBaseline | null>(null);
   const handleSaveVersion = useCallback((given?: string) => {
     if (draftModeRef.current || compileBlockedRef.current) {
       setViolations(v => [...v, {
@@ -690,6 +707,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       .then(saved => {
         setVersionSaved({ name, ok: !!saved });
         if (saved) setSavedRenderPlan({ id: saved.id, parcel: saved.parcel_id, revision: planRevision(saved.elements ?? [], savedSchedule(saved.metrics)) });
+        // only a save that went through becomes the baseline the Financial impact compares against
+        if (saved && financialsSheetRef.current) {
+          const b: ImpactBaseline = {
+            parcel: parcelIdStr, name, savedAt: new Date().toISOString(),
+            revision: planRevision(saved.elements ?? [], savedSchedule(saved.metrics)), sheet: financialsSheetRef.current,
+          };
+          writeBaseline(b);
+          setImpactBaseline(b);
+        }
         // only a save that happened is a save in the feedback stream
         if (saved) void recordPlannerFeedback(plannerCtxRef.current?.context_id, 'candidate_saved', activeCandidateId, { name, kind: 'saved_version' });
       })
@@ -4063,11 +4089,51 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
       .then(data => { if (seq === financialsSeq.current) setFinancials({ status: 'done', data, key }); })
       .catch(err => { if (seq === financialsSeq.current) setFinancials({ status: 'error', data: null, error: String(err) }); });
   }, [contextOgcFid, financialsSheet, financialsOpt, financialsKey]);
-  // priced when the tab opens, and again when the plan or the options change while it is open
+  financialsSheetRef.current = financialsSheet as FinancialsSheet | null;
+  // Priced when someone is looking at the figures: the dock's Financials tab, the Financials or Overview tab, or the
+  // Financial impact card beside the plan. Again when the plan or the options change while they are shown, once the
+  // change settles (quick edits coalesce into one request; a drag ticking the figures is not priced mid-move).
+  const impactShown = projectTab === 'planner' && !impactCollapsed && !!financialsSheet && !(homesOpen && homesAvailable);
+  const pricingWanted = (dockOpen && dockTab === 'financials') || projectTab === 'financials' || projectTab === 'overview' || impactShown;
   useEffect(() => {
-    if (dockTab !== 'financials' || financials.status === 'loading' || financials.key === financialsKey) return;
-    runFinancials();
-  }, [dockTab, financialsKey, financials.key, financials.status, runFinancials]);
+    if (!pricingWanted || financials.status === 'loading' || financials.key === financialsKey) return;
+    // the first look prices at once; a change while shown waits for the edits to settle
+    const t = setTimeout(runFinancials, financials.status === 'idle' ? 0 : 900);
+    return () => clearTimeout(t);
+  }, [pricingWanted, financialsKey, financials.key, financials.status, runFinancials]);
+  // the result the impact card and Overview may show: only one that belongs to the plan on the sheet now
+  const impactState: ImpactState = !financialsSheet ? { status: 'none' }
+    : financials.status === 'loading' ? { status: 'loading' }
+    : financials.status === 'error' ? { status: 'error', error: financials.error ?? 'unknown error' }
+    : financials.status === 'done' && financials.key === financialsKey && financials.data
+      ? (financials.data.available ? { status: 'done', result: financials.data } : { status: 'unavailable', reason: financials.data.reason })
+    : pricingWanted && financials.status === 'done' ? { status: 'loading' }
+    : { status: 'idle' };
+  // The saved baseline: the last version saved for this parcel, priced again under today's options so the two
+  // figures share one set of assumptions. Its own request; a response for an older baseline or options is dropped.
+  useEffect(() => { setImpactBaseline(readBaseline(parcelIdStr)); }, [parcelIdStr]);
+  const [baselineFin, setBaselineFin] = useState<{ key: string; status: 'loading' | 'done' | 'error'; data: Financials | null; error?: string }>();
+  const baselineSeq = useRef(0);
+  const baselineKey = impactBaseline ? pricingKey(contextOgcFid, impactBaseline.sheet, financialsOpt) : null;
+  const baselineSame = !!impactBaseline && sameSheet(impactBaseline.sheet, financialsSheet as FinancialsSheet | null);
+  const baselineGapWhy = baselineGap(impactBaseline, financialsSheet as FinancialsSheet | null);
+  useEffect(() => {
+    if (!pricingWanted || impactState.status !== 'done' || !impactBaseline || !baselineKey || baselineSame || baselineGapWhy || contextOgcFid == null) return;
+    if (baselineFin?.key === baselineKey) return;
+    const plan = financialsPlan(impactBaseline.sheet as Parameters<typeof financialsPlan>[0]);
+    if (!plan) return;
+    const seq = ++baselineSeq.current, key = baselineKey;
+    setBaselineFin({ key, status: 'loading', data: null });
+    fetchPlanFinancials(contextOgcFid, plan, financialsOpt)
+      .then(data => { if (seq === baselineSeq.current) setBaselineFin({ key, status: 'done', data }); })
+      .catch(err => { if (seq === baselineSeq.current) setBaselineFin({ key, status: 'error', data: null, error: String(err) }); });
+  }, [pricingWanted, impactState.status, impactBaseline, baselineKey, baselineSame, baselineGapWhy, contextOgcFid, financialsOpt, baselineFin?.key]);
+  const baselineState: BaselineState = baselineGapWhy ? { status: 'none', why: baselineGapWhy }
+    : baselineSame ? { status: 'same' }
+    : !baselineFin || baselineFin.key !== baselineKey || baselineFin.status === 'loading' ? { status: 'loading' }
+    : baselineFin.status === 'error' ? { status: 'error', error: baselineFin.error ?? 'unknown error' }
+    : baselineFin.data?.available ? { status: 'done', result: baselineFin.data }
+    : { status: 'error', error: baselineFin.data ? financialsReasonText(baselineFin.data.reason) : 'no result' };
   const readSectionGround = useCallback(async (): Promise<import('./scene/sheetSvg').SectionGround | null> => {
     if (!scene) return null;
     const [{ gradeMassingSite, latticeHeight }, data] = await Promise.all([import('./render3d/terrain'), sheetModelData()]);
@@ -4623,10 +4689,94 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   const canUndo = homeCanUndo || (historyVersion >= 0 && pastRef.current.length > 0);
   const canRedo = homeCanRedo || (historyVersion >= 0 && futureRef.current.length > 0);
 
+  // what the plan says when nothing usable is drawn: the KPI strip and the Overview read the same answer
+  const kpiEmpty: PlanState = isGenerating || isGeneratingLots
+              ? { state: 'generating' }
+              : lanesOnSheet
+                ? { state: 'reference', reason: `Reference block on the sheet: ${displayElements.filter(e => typeof e.id === 'string' && /^lanes-house-\d+$/.test(e.id)).length} homes on The Lanes' recorded Phase 1 envelopes (not generated; no figures are computed without the SP)` }
+              : spOrdinance
+                ? { state: 'blocked', reason: `Specific Plan ordinance ${spOrdinance.ordinance ?? ''}${spOrdinance.caseNo ? ` (${spOrdinance.caseNo})` : ''} is not loaded; no as-of-right use resolves from the district alone`.replace('  ', ' ') }
+              : unsupportedUse
+                ? { state: 'blocked', reason: `no massing engine draws ${unsupportedUse.replace(/_/g, ' ')} geometry; the capacity card carries the ordinance caps. Pick a residential use to draw a plan` }
+              : serverPlanError
+                ? { state: 'failed', reason: serverPlanError }
+                : compileBlocked || generationBlocked
+                  ? { state: 'blocked', reason: compileBlocked ?? 'the selected use is not permitted as-of-right' }
+                  : { state: 'none' };
+  // the project tabs' readings, from the planner's own state (2026-12-01)
+  const openChecksCount = violations.length + (planLineage?.flags ?? []).filter(isActionableFlag).length + (solveRejected ? 1 : 0);
+  const complianceList = useMemo(() => complianceFindings({
+    contextState,
+    violations,
+    actionableFlags: (planLineage?.flags ?? []).filter(isActionableFlag).length,
+    rejected: solveRejected ? 1 : 0,
+    openItems: planOpenItems,
+    parking: metrics ? parkingCounts(accessAwareMetrics) : null,
+    routeUnresolved: !!routeBreak,
+    hasTopo: !!topo,
+    planDrawn: displayElements.length > 0,
+    hasUpperBound: !!metrics?.totalBuiltSF && (maxBuildout?.max_gsf ?? 0) > 0,
+  }), [contextState, violations, planLineage?.flags, solveRejected, planOpenItems, metrics, accessAwareMetrics, routeBreak, topo, displayElements.length, maxBuildout?.max_gsf]);
+  // the plan, drawn as the site plan sheet draws it, only while the Overview is shown
+  const overviewPlanSvg = useMemo(() => {
+    if (projectTab !== 'overview' || !scene || classicDrawing) return null;
+    try { return renderSitePlanSheet(scene, sheetsTitleWithAccess, 'slide').svg; } catch { return null; }
+  }, [projectTab, scene, classicDrawing, sheetsTitleWithAccess]);
+  const planHeadline = useMemo(() => {
+    const parts: string[] = [];
+    if (thV3OnSheet && thV3Summary) parts.push(`${thV3Summary.homes} townhomes`);
+    else if (sfV1OnSheet && sfV1Summary) parts.push(`${sfV1Summary.lots} lot${sfV1Summary.lots === 1 ? '' : 's'}`);
+    else if (metrics?.totalUnits) parts.push(`${metrics.totalUnits.toLocaleString()} apartments`);
+    if (planLineage?.floors && !(sfV1OnSheet && sfV1Summary)) parts.push(`${planLineage.floors} stories`);
+    if (metrics?.totalBuiltSF && !(sfV1OnSheet && sfV1Summary)) parts.push(`${Math.round(metrics.totalBuiltSF).toLocaleString()} gross SF`);
+    return parts.length ? parts.join(' · ') : null;
+  }, [thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, planLineage?.floors]);
+  // the ways a plan leaves the app: one list, read by the Export menu and the Documents tab alike
+  const exportBlocked: string | null = !metrics
+              ? 'Generate a plan first'
+              : draftMode || compileBlocked
+                ? 'Exports are only produced from context-verified plans'
+                : null;
+  const exportChoices: ExportChoice[] = [
+            ...(!classicDrawing
+              ? [
+                  { key: 'site-plan' as const, blocked: scene ? null : 'Nothing is drawn on the sheet yet', run: () => { markPlanCommitted(); setSheetsAsk({ initial: 'plan', printSet: false }); setSheetsOpen(true); } },
+                  {
+                    key: '3d-image' as const,
+                    blocked: scene ? null : 'Nothing is drawn on the sheet yet',
+                    run: () => {
+                      // in the 3D view: the view as it is turned now. Otherwise the aerial sheet.
+                      if (viewMode === '3d') {
+                        window.dispatchEvent(new CustomEvent('pp:save-3d-image', { detail: { fileName: `3d-view_${parcelIdStr}_rev-${scene?.identity.planRevision ?? 'draft'}.png` } }));
+                      } else {
+                        setSheetsAsk({ initial: 'view', printSet: false });
+                        setSheetsOpen(true);
+                      }
+                    },
+                  },
+                  { key: 'set' as const, blocked: scene ? null : 'Nothing is drawn on the sheet yet', run: () => { markPlanCommitted(); setSheetsAsk({ initial: 'plan', printSet: true }); setSheetsOpen(true); } },
+                  // the 3D view's own outputs live here too, not on its toolbar (owner, 11-30: one place for exports)
+                  ...(viewMode === '3d' ? [
+                    { key: 'impression' as const, blocked: scene?.buildings.length ? null : 'No building is drawn yet', run: () => { window.dispatchEvent(new CustomEvent(RENDER_ACTION_EVENT, { detail: 'impression' })); } },
+                    {
+                      key: 'render-4k' as const, blocked: scene?.buildings.length ? null : 'No building is drawn yet',
+                      ...(RENDER_SERVICE_CONFIGURED ? { label: 'Render 4K', detail: 'A finished 3840 × 2160 image of this revision from the render service.' } : {}),
+                      run: () => { window.dispatchEvent(new CustomEvent(RENDER_ACTION_EVENT, { detail: '4k' })); },
+                    },
+                  ] : []),
+                ]
+              : []),
+            { key: 'report' as const, run: openExport },
+          ];
   return (
     // with the studio docked beside it (wide screens) the workspace gives up that width, so the drawing
     // reflows beside the studio instead of lying under it (handoff 11-27)
-    <div className={`h-full min-h-0 flex flex-col bg-gray-100${homesOpen && homesAvailable ? ' pp-studio-docked' : ''}`} data-testid="site-workspace">
+    <div className={`h-full min-h-0 flex flex-col bg-gray-100${homesOpen && homesAvailable && projectTab === 'planner' ? ' pp-studio-docked' : ''}`} data-testid="site-workspace" data-project-tab={projectTab}>
+      <ProjectTabsBar tab={projectTab} onTab={setProjectTab} openChecks={openChecksCount} schemeName={exportSchemeName}
+        revisionLabel={scene ? `revision ${scene.identity.planRevision}${savedRenderPlan?.revision === scene.identity.planRevision ? ' · saved' : ' · draft'}` : null} />
+      <div className="relative flex-1 min-h-0">
+      {/* the planner stays mounted under the other tabs: its view, selection, edits and history are kept */}
+      <div className="absolute inset-0 flex flex-col" data-testid="planner-tab" aria-hidden={projectTab !== 'planner' || undefined} {...(projectTab !== 'planner' ? { inert: '' } : {})}>
       <CensusBanner />
       {/* Order-8: on a commercial-only lot the multifamily refusal (and its
           "draw the house" switch) is the wrong conversation — no residential
@@ -4773,21 +4923,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           planFlags={planLineage?.flags ?? []}
           onOpenChecks={() => { setDockTab('flags'); setDockOpen(true); if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review')); }}
           unverified={contextState === 'unavailable' || contextState === 'stale' ? contextStateLabel(contextState) : contextState === 'compiling' ? 'context still compiling' : null}
-          empty={
-            isGenerating || isGeneratingLots
-              ? { state: 'generating' }
-              : lanesOnSheet
-                ? { state: 'reference', reason: `Reference block on the sheet: ${displayElements.filter(e => typeof e.id === 'string' && /^lanes-house-\d+$/.test(e.id)).length} homes on The Lanes' recorded Phase 1 envelopes (not generated; no figures are computed without the SP)` }
-              : spOrdinance
-                ? { state: 'blocked', reason: `Specific Plan ordinance ${spOrdinance.ordinance ?? ''}${spOrdinance.caseNo ? ` (${spOrdinance.caseNo})` : ''} is not loaded; no as-of-right use resolves from the district alone`.replace('  ', ' ') }
-              : unsupportedUse
-                ? { state: 'blocked', reason: `no massing engine draws ${unsupportedUse.replace(/_/g, ' ')} geometry; the capacity card carries the ordinance caps. Pick a residential use to draw a plan` }
-              : serverPlanError
-                ? { state: 'failed', reason: serverPlanError }
-                : compileBlocked || generationBlocked
-                  ? { state: 'blocked', reason: compileBlocked ?? 'the selected use is not permitted as-of-right' }
-                  : { state: 'none' }
-          }
+          empty={kpiEmpty}
           subdivision={
             thV3OnSheet && thV3Summary
               ? { lots: thV3Summary.homes, densityDuAc: thV3Summary.homesPerAcre, fails: thV3Summary.requiredFails, status: 'done', label: 'Townhomes', densityLabel: 'homes / ac' }
@@ -4938,51 +5074,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           address={parcel.address ?? parcelIdStr}
           schemeName={exportSchemeName}
           revision={scene?.identity.planRevision ?? null}
-          blocked={
-            !metrics
-              ? 'Generate a plan first'
-              : draftMode || compileBlocked
-                ? 'Exports are only produced from context-verified plans'
-                : null
-          }
-          choices={[
-            ...(!classicDrawing
-              ? [
-                  { key: 'site-plan' as const, blocked: scene ? null : 'Nothing is drawn on the sheet yet', run: () => { markPlanCommitted(); setSheetsAsk({ initial: 'plan', printSet: false }); setSheetsOpen(true); } },
-                  {
-                    key: '3d-image' as const,
-                    blocked: scene ? null : 'Nothing is drawn on the sheet yet',
-                    run: () => {
-                      // in the 3D view: the view as it is turned now. Otherwise the aerial sheet.
-                      if (viewMode === '3d') {
-                        window.dispatchEvent(new CustomEvent('pp:save-3d-image', { detail: { fileName: `3d-view_${parcelIdStr}_rev-${scene?.identity.planRevision ?? 'draft'}.png` } }));
-                      } else {
-                        setSheetsAsk({ initial: 'view', printSet: false });
-                        setSheetsOpen(true);
-                      }
-                    },
-                  },
-                  { key: 'set' as const, blocked: scene ? null : 'Nothing is drawn on the sheet yet', run: () => { markPlanCommitted(); setSheetsAsk({ initial: 'plan', printSet: true }); setSheetsOpen(true); } },
-                  // the 3D view's own outputs live here too, not on its toolbar (owner, 11-30: one place for exports)
-                  ...(viewMode === '3d' ? [
-                    { key: 'impression' as const, blocked: scene?.buildings.length ? null : 'No building is drawn yet', run: () => { window.dispatchEvent(new CustomEvent(RENDER_ACTION_EVENT, { detail: 'impression' })); } },
-                    {
-                      key: 'render-4k' as const, blocked: scene?.buildings.length ? null : 'No building is drawn yet',
-                      ...(RENDER_SERVICE_CONFIGURED ? { label: 'Render 4K', detail: 'A finished 3840 × 2160 image of this revision from the render service.' } : {}),
-                      run: () => { window.dispatchEvent(new CustomEvent(RENDER_ACTION_EVENT, { detail: '4k' })); },
-                    },
-                  ] : []),
-                ]
-              : []),
-            { key: 'report' as const, run: openExport },
-          ]}
+          blocked={exportBlocked}
+          choices={exportChoices}
         />
         </div>
       </div>
 
       {/* What is being built, in one plain sentence, before any receipt: the
           solver's basis line below it is the audit trail, not the answer. */}
-      {homesOpen && homesAvailable && <ErrorBoundary fallback={error => (
+      {homesOpen && homesAvailable && projectTab === 'planner' && <ErrorBoundary fallback={error => (
         <div className="home-studio-standby p-4 bg-white border" role="alert">
           <p>Buildable plans couldn’t open. The site and your edits are intact.</p>
           <button type="button" className="underline mr-4" onClick={closeHomes}>Close</button>
@@ -5020,7 +5120,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           }}
         />
       </React.Suspense></ErrorBoundary>}
-      {plansWorkspaceOpen && !apartmentMassing && <ErrorBoundary fallback={null}><React.Suspense fallback={null}>
+      {plansWorkspaceOpen && !apartmentMassing && projectTab === 'planner' && <ErrorBoundary fallback={null}><React.Suspense fallback={null}>
         <BuildablePlansWorkspace
           elements={baseElements}
           parcelId={parcelIdStr}
@@ -5622,6 +5722,98 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           </div>
         </div>
         </div>
+        {/* Financial impact beside the plan (2026-12-01): the same proforma as the Financials tab, against the saved version */}
+        {financialsSheet && !(homesOpen && homesAvailable) && (impactCollapsed ? (
+          <button type="button" onClick={() => setImpactCollapsed(false)} data-testid="financial-impact-expand" title="Show the financial impact of this plan"
+            className="flex-shrink-0 self-start rounded-lg border border-blue-200 bg-white px-2 py-2 text-xs font-medium text-blue-800 shadow-sm xl:[writing-mode:vertical-rl]">
+            Financial impact
+          </button>
+        ) : (
+          <div className="w-full xl:w-72 flex-shrink-0 xl:min-h-0 xl:overflow-y-auto">
+            <FinancialImpact
+              state={impactState}
+              baseline={baselineState}
+              baselineMeta={impactBaseline}
+              drawnUnits={financialsSheet.units ?? null}
+              revision={scene?.identity.planRevision ?? null}
+              openChecks={openChecksCount}
+              collapsed={false}
+              onToggle={() => setImpactCollapsed(true)}
+              onPrice={runFinancials}
+              onOpenProforma={() => setProjectTab('financials')}
+              onViewChecks={() => setProjectTab('compliance')}
+            />
+          </div>
+        ))}
+      </div>
+      </div>
+      {projectTab !== 'planner' && (
+        <div className="absolute inset-0 z-40 overflow-y-auto bg-gray-50" data-testid="project-page">
+          {projectTab === 'overview' && (
+            <OverviewPage
+              address={parcel.address ?? parcelIdStr}
+              zoning={(parcel.zoning as string | undefined) ?? null}
+              acres={mappedAcres ?? parcel.deeded_acres ?? null}
+              planSvg={overviewPlanSvg}
+              headline={planHeadline}
+              planState={kpiEmpty}
+              findings={complianceList}
+              impact={impactState}
+              renders={{ massing: !!scene?.buildings.length, finalRender: false }}
+              onGo={setProjectTab}
+              onPrice={runFinancials}
+            />
+          )}
+          {projectTab === 'compliance' && (
+            <CompliancePage
+              findings={complianceList}
+              decisionRows={layoutDecision.rows}
+              rules={plannerCtx?.solver_brief.hard_constraints ?? null}
+              contextLabel={`${layoutZoningBase ?? 'Zoning'} · ${contextStateLabel(contextState)}`}
+              uses={permittedUses}
+              checks={(
+                <FlagsPanel
+                  violations={violations}
+                  lineageFlags={planLineage?.flags ?? []}
+                  rejected={solveRejected}
+                  proof={metrics?.optimizationProof ?? null}
+                  regimeComparison={metrics?.regimeComparison ?? null}
+                />
+              )}
+              onShowOnPlan={() => { setProjectTab('planner'); setDockTab('flags'); setDockOpen(true); }}
+              onOpenProfile={() => { setProjectTab('planner'); setDockTab('profile'); setDockOpen(true); }}
+            />
+          )}
+          {projectTab === 'renders' && (
+            <RendersPage
+              buildings={!!scene?.buildings.length}
+              savedRender={!!scene && savedRenderPlan?.revision === scene.identity.planRevision}
+              onOpen3d={() => { setViewMode('3d'); setProjectTab('planner'); }}
+              onAerialSheet={!classicDrawing && scene ? () => { setSheetsAsk({ initial: 'view', printSet: false }); setSheetsOpen(true); } : null}
+              render4kConfigured={RENDER_SERVICE_CONFIGURED}
+            />
+          )}
+          {projectTab === 'financials' && (
+            <div role="tabpanel" id="project-page-financials" aria-labelledby="project-tab-financials" data-testid="project-page-financials" className="mx-auto max-w-7xl space-y-3 p-4 md:p-6">
+              <h1 className="text-2xl font-semibold text-gray-900">Financials</h1>
+              <div className="rounded-lg border border-gray-200 bg-white">
+                <FinancialsPanel state={financials} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} />
+                <div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div>
+              </div>
+            </div>
+          )}
+          {projectTab === 'documents' && (
+            <DocumentsPage
+              address={parcel.address ?? parcelIdStr}
+              schemeName={exportSchemeName}
+              revision={scene?.identity.planRevision ?? null}
+              // the AI impression and the 4K pack act on the 3D view itself: they stay under Export in that view (Renders says so)
+              choices={exportChoices.filter(c => c.key !== 'impression' && c.key !== 'render-4k')}
+              blocked={exportBlocked}
+            />
+          )}
+        </div>
+      )}
       </div>
       {comparing && parcelRing3857 && (
         <SchemeCompare
