@@ -1,0 +1,67 @@
+# The six tabs laid out to the handoff mockups, with loading rings and work that starts on its own (2026-12-01)
+
+Owner:
+- "You didn't fully match the layout of the ChatGPT handoff."
+- "When the project is thinking, we should see a loading circle %, in the box that's loading."
+- "The overview tab should kick off the render and financials once the site planner completes."
+
+Source: "Parcel Proforma workspace reorganization", its six mockups (`renders/01`–`06`). The first pass (PR 304, `2026-12-01-project-shell.md`) put the tabs in place but kept the planner's old header and laid out the pages its own way. This pass follows the mockups' layout and hierarchy. Every figure is the plan's or the proforma's own; no mockup value is used.
+
+## On every tab (all six mockups)
+
+- **Header.**
+  - "Parcel Proforma", then the breadcrumb "Projects / address". Projects returns to the map, as Back to map did.
+  - The revision's state: Draft or Saved.
+  - **Generate OM**, which opens Documents for this revision (handoff: "a route/action into Documents"). The app builds no offering memorandum, and Documents says so.
+- **Option row.** The address, the zoning and acres, then the option on the sheet. It is a selector when more than one option is drawn, and it switches through the planner's own handler. The revision chip (Draft revision or Saved revision) sits beside it.
+- **Footer.** The option and its state, and "Design, checks, renders and model use the same revision (id)".
+
+## Per tab
+
+| Mockup | What it shows now |
+|---|---|
+| 01 Overview | Plan first. The Site Planner card has the plan without its title block and the plan's one-line summary. The Renders card below it has a massing still of this revision. On the right: Code Compliance, worst first, and Financials (the proforma's development cost, NOI and yield on cost; supported land price "Not modeled"; the assumptions it ran under). |
+| 02 Site Planner | Toolbar: 2D Plan · 3D Massing · Section · Layers (Topo, Quick massing) on the left; Feedback, Export, Compare options and **Edit plan** on the right. Right inspector: Financial impact above **Program** (the drawn unit mix and its total), Building & unit plans, Garage levels (only when a garage is drawn; opens the Section), the open-check line, then every panel the bottom dock held. The plan's figures sit under the canvas. |
+| 03 Code Compliance | The check list, worst first; picking a row shows its evidence beside it: the plan, the figures (parking: required, drawn in garage, reachable from the street, meet the stall and aisle check), a note, and the planner's tool for it. Decision figures, zoning sources (with "View zoning sources") and the full Checks panel below. |
+| 04 Renders | A viewer with Aerial / Street / Courtyard. Aerial is a still of this revision's massing; Street and Courtyard open the 3D view, where those cameras are. Render jobs (Concept, Not rendered), **New render** (opens the 3D view, where the AI impression and the 4K pack are made), and the OM image set ("No final images selected"). |
+| 05 Financials | The assumptions chip; the headline figures (total development cost, yield on cost, supported land price "Not modeled"). Sub-tabs: Summary (scenario comparison, model inputs, the plan and its open check), Cash flow, Sources & uses, Sensitivity (exit scenarios and Compare plan types), and Assumptions, which is the full existing Financials panel with every control and its sign-in. Signed out or not yet priced, that panel is shown. |
+| 06 Documents | Package contents, each part's real state (Included, Pending, Not in the app yet). The OM card shows a preview of the sheet. Its buttons run exports that exist (Preview report, Exhibit set PDF); there is no "Generate draft PDF", because the app writes no OM. The full export list stays below. |
+
+## Edit plan
+
+The mockup shows the plan in view mode with an Edit plan button. Edit plan brings out:
+- the drawing tools beside the canvas and Add Building;
+- undo and redo;
+- Recalculate, Create another option, Save version and the locks;
+- Buildable plans, Plans workspace and the Buildings & Parking stub.
+
+Done editing puts them away. Keyboard shortcuts, selection and history are unchanged. The Inspector (layout, context, parameters) stays reachable in both modes.
+
+## Loading rings
+
+A ring with a percentage now sits inside each box that is loading:
+- the plan canvas, from opening the parcel to the first plan ("Reading the parcel", "Compiling context", "Drawing the plan"), and a small one while a plan is redrawn;
+- the Overview plan, massing and financials cards;
+- the Renders viewer;
+- Financial impact ("Recalculating");
+- the Financials panel ("Pricing the plan").
+
+The engines do not report progress, so the percentage is an estimate from the time elapsed against how long the task usually takes. It slows near the end, holds below 100% until the work is done, and the ring's title says it is an estimate (`ui/ProgressRing.tsx`).
+
+## Work that starts when the plan is done
+
+When the planner finishes a plan, the proforma prices it and the massing still is drawn, whichever tab is open. Quick edits in a row are priced and drawn once.
+
+Checked on 535 Main against the mock store: opened straight onto the Site Planner, let the plan finish, then switched to Overview. 0.3 s after the click, the massing still was already there and the financials card had its answer (signed out: the sign-in note).
+
+## Evidence
+
+`2026-12-01-handoff-layout/`, 535 Main at the mockups' size (1672 × 941):
+- `overview`, `site-planner`, `site-planner-edit`, `code-compliance`, `renders`, `financials`, `documents`;
+- `loading-ring-planner` and `loading-ring-overview`, with the data slowed down to show the rings.
+
+## Limits
+
+- Financials shown signed out: the screenshots carry the sign-in. The signed-in layout is covered by the unit test (scenario table, sub-tabs, headline figures).
+- Street and Courtyard have no offline still; they open the 3D view.
+- Supported land price, executive summary, site & market and a generated OM are not produced by the app; each is labeled so.
