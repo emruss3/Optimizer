@@ -61,7 +61,7 @@ export const FinancialsPanel: React.FC<{
       <div className="p-3 space-y-2" data-testid="financials" data-state="unavailable">
         {controls}
         {state.data.reason === FINANCIALS_NO_SESSION || state.data.reason === 'sign_in_required' ? (
-          // guest sessions are off: an account works instead (owner, 2026-11-30)
+          // no one is signed in: the proforma goes with an account (owner, 2026-11-30: anonymous sign-in stays off)
           <div className="max-w-xs" data-testid="financials-signin">
             <p className="text-[11px] text-gray-600 mb-1.5">{FINANCIALS_NO_SESSION}</p>
             <SignInForm intro="Sign in, or create an account, to see the proforma." onSignedIn={onRun} testid="financials-signin-form" />
