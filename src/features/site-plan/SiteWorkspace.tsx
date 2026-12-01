@@ -141,6 +141,7 @@ import { DOCK_KEY, INSPECTOR_KEY } from './ui/workspaceLayout';
 import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTabs';
 import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
 import { BUILD_STAMP } from '../../lib/buildInfo';
+import { FinancialsV5 } from './finance/FinancialsV5';
 import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
 import { baselineGap, pricingKey, readBaseline, sameSheet, writeBaseline, type FinancialsSheet, type ImpactBaseline } from './api/financialImpact';
@@ -6087,7 +6088,24 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               render4kConfigured={RENDER_SERVICE_CONFIGURED}
             />
           )}
-          {projectTab === 'financials' && (
+          {projectTab === 'financials' && financialsSheet?.kind === 'mf' && contextOgcFid != null && financials.status === 'done' && financials.data?.available && (
+            // multifamily rental: the full underwriting on database inputs (finance v5); other products keep the page below
+            <FinancialsV5
+              fin={financials.data}
+              ogcFid={contextOgcFid}
+              address={parcel.address ?? parcelIdStr}
+              zoning={parcel.zoning ?? null}
+              acres={mappedAcres ?? null}
+              drawnUnits={financialsSheet.units ?? null}
+              gsf={financialsSheet.gsf ?? null}
+              stories={financialsSheet.stories ?? null}
+              stalls={financialsSheet.stalls ?? null}
+              planLine={[planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
+              planKey={scene?.identity.planRevision ?? null}
+              onReprice={runFinancials}
+            />
+          )}
+          {projectTab === 'financials' && !(financialsSheet?.kind === 'mf' && contextOgcFid != null && financials.status === 'done' && financials.data?.available) && (
             <FinancialsPage
               state={financials}
               land={landState}

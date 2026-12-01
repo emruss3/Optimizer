@@ -1,0 +1,475 @@
+/**
+ * The Financials tab (finance v5 mockup, 2026-12-01): multifamily rental development underwriting in nine views.
+ * Every input shows where it comes from (the database row, the plan, the engine or the rent comps) and can be edited
+ * for the selected case and reset to its source. The figures recompute as you type; Export writes the 17-tab
+ * workbook with live formulas; Save scenario keeps the edits in the account.
+ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { RotateCcw, Download, Save } from 'lucide-react';
+import type { FinancialsResult } from '../api/planFinancials';
+import { fetchProformaSources, type SourcesState } from './sources';
+import { buildBasis, caseValues, compRecommendations, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit } from './inputs';
+import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type ModelKey, type ModelResult, type ModelValues } from './devModel';
+import { supabase } from '../../../lib/supabase';
+
+const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Development Budget', 'Operating Expenses', 'Financing & Carry', 'Cash Flow', 'GP / LP Waterfall', 'Sensitivity'] as const;
+type SubTab = (typeof SUBTABS)[number];
+export type Overrides = Partial<Record<CaseName, Partial<ModelValues>>>;
+
+const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
+export const usd = (x: number) => (!Number.isFinite(x) ? '—' : x < 0 ? `−$${n0(-x)}` : `$${n0(x)}`);
+export const mm = (x: number, d = 2) => (!Number.isFinite(x) ? '—' : `${x < 0 ? '−' : ''}$${n0(Math.abs(x) / 1e6, d)}M`);
+export const pc = (x: number, d = 1) => (!Number.isFinite(x) ? '—' : `${x < 0 ? '−' : ''}${n0(Math.abs(x) * 100, d)}%`);
+const mult = (x: number) => (Number.isFinite(x) ? `${n0(x, 2)}×` : '—');
+
+/** an input's value as typed: percentages are entered as percent */
+const toDisplay = (u: InputUnit, v: number) => (u === 'pct' ? +(v * 100).toFixed(4) : u === 'usd' || u === 'usd_month' || u === 'usd_unit_yr' ? Math.round(v * 100) / 100 : v);
+const fromDisplay = (u: InputUnit, t: number) => (u === 'pct' ? t / 100 : t);
+const unitSuffix: Record<InputUnit, string> = { usd: '', usd_month: '/ mo', usd_unit_yr: '/ unit / yr', pct: '%', psf: '/ GSF', months: 'months', years: 'years', units_month: 'units / mo', multiple: '×', per100: 'per $100' };
+const isMoney = (u: InputUnit) => u === 'usd' || u === 'usd_month' || u === 'usd_unit_yr' || u === 'psf';
+
+export const FinancialsV5: React.FC<{
+  fin: FinancialsResult;
+  ogcFid: number;
+  address: string;
+  zoning?: string | null;
+  acres?: number | null;
+  drawnUnits?: number | null;
+  gsf?: number | null;
+  stories?: number | null;
+  stalls?: number | null;
+  planLine?: string | null;
+  planKey?: string | null;
+  onReprice?: () => void;
+  /** for tests: sources already fetched */
+  initialSources?: SourcesState;
+}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, gsf, stories, stalls, planLine, planKey, onReprice, initialSources }) => {
+  const [src, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
+  const [tab, setTab] = useState<SubTab>('Summary');
+  const [current, setCurrent] = useState<CaseName>('Base case');
+  const [overrides, setOverrides] = useState<Overrides>({});
+  const [excluded, setExcluded] = useState<Set<number>>(new Set());
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSources) return;
+    let live = true;
+    setSrc({ status: 'loading' });
+    fetchProformaSources(ogcFid).then(d => live && setSrc({ status: 'done', data: d })).catch(e => live && setSrc({ status: 'error', error: e instanceof Error ? e.message : String(e) }));
+    return () => { live = false; };
+  }, [ogcFid, initialSources]);
+
+  const basis = useMemo<FinanceBasis | null>(() => (src.status === 'done' ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null }) : null), [src, fin, drawnUnits, gsf, stories, stalls, acres]);
+  const values = useMemo(() => (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides]);
+  const model = useMemo(() => (basis && values ? runModel(basis.program, values) : null), [basis, values]);
+  const allCases = useMemo(() => (basis ? CASES.map(c => ({ c, r: runModel(basis.program, caseValues(basis, c, overrides)) })) : []), [basis, overrides]);
+
+  // the latest saved scenario for this parcel reopens once
+  const reopened = useRef(false);
+  useEffect(() => {
+    if (!basis || reopened.current || !supabase) return;
+    reopened.current = true;
+    void (async () => {
+      const { data: s } = await supabase!.auth.getSession();
+      if (!s.session) return;
+      const { data } = await supabase!.from('proforma_scenarios').select('name, overrides, current_case, created_at').eq('ogc_fid', ogcFid).order('created_at', { ascending: false }).limit(1);
+      const row = (data ?? [])[0] as { name: string; overrides: Overrides; current_case: CaseName; created_at: string } | undefined;
+      if (row) { setOverrides(row.overrides ?? {}); if (CASES.includes(row.current_case)) setCurrent(row.current_case); flash(`Reopened “${row.name}”`); }
+    })();
+  }, [basis, ogcFid]);
+
+  const flash = (m: string) => { setToast(m); window.setTimeout(() => setToast(null), 3500); };
+  const setValue = (k: ModelKey, v: number) => setOverrides(o => ({ ...o, [current]: { ...(o[current] ?? {}), [k]: v } }));
+  const resetValue = (k: ModelKey) => setOverrides(o => { const c = { ...(o[current] ?? {}) }; delete c[k]; return { ...o, [current]: c }; });
+  const isOverridden = (k: ModelKey) => overrides[current]?.[k] !== undefined;
+  const overrideCount = Object.keys(overrides[current] ?? {}).length;
+
+  const save = async () => {
+    if (!supabase || !model || !basis) return;
+    const { data: s } = await supabase.auth.getSession();
+    if (!s.session) { flash('Sign in to save scenarios to your account.'); return; }
+    const name = `${address} · ${current} · ${new Date().toLocaleDateString()}`;
+    const { error } = await supabase.from('proforma_scenarios').insert({
+      ogc_fid: ogcFid, plan_key: planKey ?? null, name, current_case: current, overrides, sources_version: basis.sources.version ?? null,
+      results: { total: model.budget.total, noi: model.stabilized.noi, yoc: model.returns.yieldOnCost, irr: model.returns.irr, peak_equity: model.returns.peakEquity, profit: model.returns.profit },
+      client_save_id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}`,
+    });
+    flash(error ? `Not saved: ${error.message}` : `Saved “${name}”. It reopens with this parcel.`);
+  };
+  const exportXlsx = async () => {
+    if (!basis || !values) return;
+    flash('Building the workbook…');
+    try {
+      const { buildWorkbook, downloadWorkbook } = await import('./excelExport');
+      const wb = await buildWorkbook({ basis, cases: Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ModelValues>, current, address, zoning: zoning ?? null, planLine: planLine ?? null, fin });
+      await downloadWorkbook(wb, `${address.replace(/[^\w ]+/g, '').trim()} Proforma - ${current}.xlsx`);
+      flash('Workbook downloaded: 17-tab format, live formulas, every input sourced on 07 Assumptions.');
+    } catch (e) { flash(`The workbook did not build: ${e instanceof Error ? e.message : String(e)}`); }
+  };
+
+  if (src.status === 'error') return <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert" data-testid="fin5-error">The database inputs did not load: {src.error}. <button type="button" className="underline" onClick={() => setSrc({ status: 'idle' })}>Retry</button></p>;
+  if (!basis || !values || !model) return <p className="p-6 text-sm text-gray-600" data-testid="fin5-loading">Loading the database inputs…</p>;
+  const units = model.program.totalUnits;
+
+  return (
+    <div className="space-y-4" data-testid="fin5">
+      <div className="flex flex-wrap items-end justify-between gap-3 px-1">
+        <div>
+          <h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1>
+          <p className="text-[15px] text-gray-600">Multifamily rental development underwriting · {address}{zoning ? ` · ${zoning}` : ''}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <select value={current} onChange={e => setCurrent(e.target.value as CaseName)} className="rounded-lg border border-gray-300 px-3 py-2 text-[15px] font-medium" data-testid="fin5-case" aria-label="Case">
+            {CASES.map(c => <option key={c}>{c}</option>)}
+          </select>
+          <button type="button" onClick={() => void exportXlsx()} className="flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-[15px] font-semibold hover:bg-gray-50" data-testid="fin5-export"><Download className="h-4 w-4" />Export Excel</button>
+          <button type="button" onClick={() => void save()} className="flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-[15px] font-semibold text-white hover:bg-blue-700" data-testid="fin5-save"><Save className="h-4 w-4" />Save scenario</button>
+        </div>
+      </div>
+      {toast && <p className="rounded-lg bg-gray-900 px-3 py-2 text-sm text-white" role="status" data-testid="fin5-toast">{toast}</p>}
+
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-[14px]" data-testid="fin5-program">
+        <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[12px] font-semibold text-blue-700">Plan-backed</span>
+        <span className="font-semibold text-gray-900">{n0(units)} rental homes</span>
+        <span className="text-gray-600">{basis.programNote}</span>
+        {planLine && <span className="text-gray-500">· {planLine}</span>}
+        <span className="ml-auto text-gray-600">{overrideCount ? `${overrideCount} input${overrideCount === 1 ? '' : 's'} edited in ${current}` : 'All inputs from their sources'}</span>
+        {onReprice && <button type="button" onClick={onReprice} className="text-blue-700 hover:underline">Re-read the plan</button>}
+      </div>
+
+      <div role="tablist" aria-label="Financials views" className="flex gap-1 overflow-x-auto border-b border-gray-200">
+        {SUBTABS.map(t => (
+          <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)} data-testid={`fin5-tab-${t.toLowerCase().replace(/[^a-z]+/g, '-')}`}
+            className={`-mb-px whitespace-nowrap border-b-[3px] px-3.5 py-2.5 text-[15px] ${tab === t ? 'border-blue-600 font-semibold text-blue-700' : 'border-transparent text-gray-700 hover:text-gray-900'}`}>{t}</button>
+        ))}
+      </div>
+
+      <Kpis r={model} hold={values.hold_years} />
+
+      {tab === 'Summary' && <SummaryView all={allCases} current={current} r={model} fin={fin} go={setTab} />}
+      {tab === 'Market Comps' && <CompsView basis={basis} values={values} excluded={excluded} setExcluded={setExcluded} current={current} apply={(t, v) => setValue(`rent_${t}` as ModelKey, v)} />}
+      {tab === 'Revenue & Lease-up' && <RevenueView basis={basis} r={model} values={values} rows={rowsOf} />}
+      {tab === 'Development Budget' && <BudgetView basis={basis} r={model} values={values} rows={rowsOf} />}
+      {tab === 'Operating Expenses' && <OpexView basis={basis} r={model} values={values} rows={rowsOf} />}
+      {tab === 'Financing & Carry' && <FinancingView r={model} rows={rowsOf} />}
+      {tab === 'Cash Flow' && <CashFlowView r={model} />}
+      {tab === 'GP / LP Waterfall' && <WaterfallView r={model} rows={rowsOf} values={values} />}
+      {tab === 'Sensitivity' && <SensitivityView basis={basis} values={values} />}
+
+      <p className="px-1 text-[12px] text-gray-500" data-testid="fin5-footnote">
+        Inputs come from the database ({basis.sources.assumption_set ?? 'default'} assumption set, cost library, Metro fee schedule, tax rates, market statistics and rent comps), the plan and the engine's proforma for the plan. Figures marked “chosen” are planning choices, not measurements.
+      </p>
+    </div>
+  );
+
+  function rowsOf(keys: ModelKey[], results: Partial<Record<ModelKey, string>> = {}) {
+    return <InputTable specs={keys.map(k => basis!.inputs[k])} values={values!} results={results} onSet={setValue} onReset={resetValue} isOverridden={isOverridden} />;
+  }
+};
+
+export default FinancialsV5;
+
+/* ---------------- shared pieces ---------------- */
+
+const Card: React.FC<{ title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; testid?: string }> = ({ title, subtitle, action, children, testid }) => (
+  <section className="rounded-xl border border-gray-200 bg-white p-5" data-testid={testid}>
+    <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+      <div><h2 className="text-[18px] font-semibold text-gray-900">{title}</h2>{subtitle && <p className="text-[13px] text-gray-600">{subtitle}</p>}</div>
+      {action}
+    </div>
+    {children}
+  </section>
+);
+
+const Table: React.FC<{ cols: string[]; rows: Array<Array<React.ReactNode>>; sumRows?: number[]; testid?: string; align?: Array<'l' | 'r'> }> = ({ cols, rows, sumRows = [], testid, align }) => (
+  <div className="overflow-x-auto" data-testid={testid}>
+    <table className="w-full text-[13.5px]">
+      <thead><tr className="border-b border-gray-200 text-left text-[12px] text-gray-500">{cols.map((c, i) => <th key={i} scope="col" className={`py-2 pr-3 font-medium ${(align?.[i] ?? (i ? 'r' : 'l')) === 'r' ? 'text-right' : ''}`}>{c}</th>)}</tr></thead>
+      <tbody>{rows.map((r, ri) => (
+        <tr key={ri} className={`border-b border-gray-100 ${sumRows.includes(ri) ? 'bg-blue-50/60 font-semibold' : ''}`}>
+          {r.map((c, i) => <td key={i} className={`py-2 pr-3 ${(align?.[i] ?? (i ? 'r' : 'l')) === 'r' ? 'text-right tabular-nums' : ''}`}>{c}</td>)}
+        </tr>
+      ))}</tbody>
+    </table>
+  </div>
+);
+
+const SourceCell: React.FC<{ spec: InputSpec; onPick: (v: number) => void }> = ({ spec, onPick }) => (
+  <div className="max-w-[34rem] text-left text-[12.5px] leading-snug">
+    <span className={`mr-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold ${spec.source.kind === 'Database' ? 'bg-emerald-50 text-emerald-800' : spec.source.kind === 'Market data' ? 'bg-indigo-50 text-indigo-800' : spec.source.kind === 'Rent comps' ? 'bg-sky-50 text-sky-800' : 'bg-gray-100 text-gray-700'}`}>{spec.source.kind}</span>
+    {spec.source.proxy && <span className="mr-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800" title="A planning choice, not a measured figure">Chosen</span>}
+    <span className="text-gray-800">{spec.source.text}</span>
+    {spec.source.asOf && <span className="text-gray-500"> · as of {spec.source.asOf}</span>}
+    <div className="text-[11px] text-gray-400" title="Where this value lives">{spec.source.ref}</div>
+    {spec.source.caveat && <div className="text-[11.5px] text-amber-800">{spec.source.caveat}</div>}
+    {(spec.source.alternatives ?? []).map(a => (
+      <button key={a.ref} type="button" onClick={() => onPick(a.value)} className="mr-2 text-[11.5px] text-blue-700 hover:underline" title={a.ref}>
+        Use {a.label}: {spec.unit === 'pct' ? pc(a.value, 2) : usd(a.value)}
+      </button>
+    ))}
+  </div>
+);
+
+const InputTable: React.FC<{ specs: InputSpec[]; values: ModelValues; results: Partial<Record<ModelKey, string>>; onSet: (k: ModelKey, v: number) => void; onReset: (k: ModelKey) => void; isOverridden: (k: ModelKey) => boolean }> = ({ specs, values, results, onSet, onReset, isOverridden }) => (
+  <Table cols={['Assumption', 'Model input', 'Source / basis', 'Model result']} align={['l', 'l', 'l', 'r']}
+    rows={specs.filter(Boolean).map(s => [
+      <span key="l" className="text-gray-900">{s.label}</span>,
+      <NumberField key="i" spec={s} value={values[s.key]} overridden={isOverridden(s.key)} onSet={v => onSet(s.key, v)} onReset={() => onReset(s.key)} />,
+      <SourceCell key="s" spec={s} onPick={v => onSet(s.key, v)} />,
+      <span key="r" className="text-gray-700">{results[s.key] ?? ''}</span>,
+    ])} />
+);
+
+const NumberField: React.FC<{ spec: InputSpec; value: number; overridden: boolean; onSet: (v: number) => void; onReset: () => void }> = ({ spec, value, overridden, onSet, onReset }) => {
+  // dollars read with thousands separators; typing accepts them or not
+  const fmt = (x: number) => (isMoney(spec.unit) && Math.abs(x) >= 1000 ? x.toLocaleString('en-US', { maximumFractionDigits: 2 }) : String(x));
+  const shown = toDisplay(spec.unit, value);
+  const [text, setText] = useState(fmt(shown));
+  useEffect(() => { setText(fmt(toDisplay(spec.unit, value))); }, [value, spec.unit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const commit = () => { const t = Number(text.replace(/[$,\s]/g, '')); if (Number.isFinite(t)) onSet(fromDisplay(spec.unit, t)); else setText(fmt(shown)); };
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span className={`inline-flex items-center rounded-md border px-2 py-1 ${overridden ? 'border-amber-400 bg-amber-50' : 'border-gray-300'}`}>
+        {isMoney(spec.unit) && <span className="text-gray-500">$</span>}
+        <input value={text} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') commit(); }} inputMode="decimal"
+          className="w-24 bg-transparent text-right font-semibold tabular-nums text-blue-700 outline-none" aria-label={spec.label} data-testid={`fin5-input-${spec.key}`} />
+        <span className="ml-1 text-[12px] text-gray-500">{unitSuffix[spec.unit]}</span>
+      </span>
+      {overridden && <button type="button" onClick={onReset} className="text-gray-500 hover:text-gray-800" title="Reset to the source value" aria-label={`Reset ${spec.label} to its source`} data-testid={`fin5-reset-${spec.key}`}><RotateCcw className="h-3.5 w-3.5" /></button>}
+    </span>
+  );
+};
+
+const Kpis: React.FC<{ r: ModelResult; hold: number }> = ({ r, hold }) => (
+  <div className="grid grid-cols-2 divide-gray-200 rounded-xl border border-gray-200 bg-white sm:grid-cols-5 sm:divide-x" data-testid="fin5-kpis">
+    {([
+      ['Total development cost', mm(r.budget.total), `${usd(r.budget.total / Math.max(1, r.program.totalUnits))} / unit`],
+      ['Stabilized NOI', mm(r.stabilized.noi), 'Annual · untrended'],
+      ['Yield on cost', pc(r.returns.yieldOnCost, 2), 'Stabilized NOI / total cost'],
+      ['Levered IRR', pc(r.returns.irr), `${hold}-year hold · before promote`],
+      ['Peak equity', mm(r.returns.peakEquity), `${mult(r.returns.multiple)} equity multiple`],
+    ] as const).map(([k, v, s]) => (
+      <div key={k} className="p-4"><div className="text-[13px] text-gray-600">{k}</div><div className="text-[28px] font-semibold tabular-nums text-gray-900">{v}</div><div className="text-[12px] text-gray-500">{s}</div></div>
+    ))}
+  </div>
+);
+
+/* ---------------- views ---------------- */
+
+const SummaryView: React.FC<{ all: Array<{ c: CaseName; r: ModelResult }>; current: CaseName; r: ModelResult; fin: FinancialsResult; go: (t: SubTab) => void }> = ({ all, current, r, fin, go }) => {
+  const rows: Array<[string, (x: ModelResult) => string, boolean?]> = [
+    ['Total development cost', x => mm(x.budget.total)], ['Peak equity', x => mm(x.returns.peakEquity)], ['Stabilized NOI', x => mm(x.stabilized.noi)],
+    ['Yield on cost', x => pc(x.returns.yieldOnCost, 2)], ['Sale value', x => mm(x.exit.gross)], ['Profit', x => mm(x.returns.profit)],
+    ['Levered IRR · before promote', x => pc(x.returns.irr), true], ['Project equity multiple', x => mult(x.returns.multiple)],
+    ['LP IRR · after promote', x => pc(x.waterfall.lp.irr), true], ['LP equity multiple', x => mult(x.waterfall.lp.multiple)], ['GP promote', x => mm(x.waterfall.promote)],
+  ];
+  const years = byYear(r);
+  const max = Math.max(1, ...years.map(y => Math.abs(y.cf)));
+  return (
+    <>
+      <Card title="Scenario comparison" subtitle="Each case runs on the same plan and database inputs; the downside and upside move the exit cap by the registry's spreads, plus any edits made in that case." action={<button type="button" className="text-[13px] font-semibold text-blue-700" onClick={() => go('GP / LP Waterfall')}>Open GP / LP Waterfall →</button>} testid="fin5-summary">
+        <Table cols={['Metric', ...all.map(a => a.c)]} rows={rows.map(([label, f]) => [label, ...all.map(a => <span key={a.c} className={a.c === current ? 'font-semibold' : ''}>{f(a.r)}</span>)])} sumRows={rows.map((x, i) => (x[2] ? i : -1)).filter(i => i >= 0)} />
+      </Card>
+      <Card title="Levered cash flow" subtitle="Equity contributions, operating cash flow and net sale proceeds, by year." action={<button type="button" className="text-[13px] font-semibold text-blue-700" onClick={() => go('Cash Flow')}>Open cash flow →</button>}>
+        <svg viewBox={`0 0 ${years.length * 90 + 40} 200`} className="h-52 w-full" role="img" aria-label="Annual equity cash flow">
+          <line x1="20" x2={years.length * 90 + 20} y1="100" y2="100" stroke="#d1d5db" />
+          {years.map((y, i) => { const h = (Math.abs(y.cf) / max) * 80; const x = 30 + i * 90; return (
+            <g key={y.year}>
+              <rect x={x} y={y.cf >= 0 ? 100 - h : 100} width="60" height={Math.max(1, h)} fill={y.cf >= 0 ? '#2563eb' : '#9ca3af'} rx="2" />
+              <text x={x + 30} y={y.cf >= 0 ? 94 - h : 114 + h} textAnchor="middle" fontSize="11" fill="#374151">{mm(y.cf, 1)}</text>
+              <text x={x + 30} y="196" textAnchor="middle" fontSize="11" fill="#6b7280">{y.year ? `Year ${y.year}` : 'At close'}</text>
+            </g>); })}
+        </svg>
+        <div className="flex justify-between text-[12px] text-gray-500"><span>First delivery · month {r.timeline.delivery}</span><span>Stabilization · month {r.timeline.stabilization}</span><span>Exit · month {r.timeline.exit}</span></div>
+      </Card>
+      <Card title="Reconciliation to the engine's screen" subtitle="The plan list and the Overview price plans with the engine's annual screen (fin_v3). This model is monthly and adds the lines the screen leaves out.">
+        <Table testid="fin5-reconcile" cols={['', 'This model', 'Engine screen']} rows={[
+          ['Total development cost', mm(r.budget.total), mm(fin.uses?.total_uses ?? NaN)],
+          ['Stabilized NOI', mm(r.stabilized.noi), mm(fin.revenue?.stabilized_noi ?? NaN)],
+          ['Sale value', mm(r.exit.gross), mm(fin.revenue?.sale_value ?? NaN)],
+          ['Levered IRR', pc(r.returns.irr), pc(fin.returns?.irr_annual ?? NaN)],
+        ]} />
+        <p className="mt-2 text-[12.5px] text-gray-600">Differences: this model carries a hard-cost contingency, closing costs and an acquisition fee, draws the loan pro rata with interest paid monthly, and leases up from the absorption rate. The engine screen budgets financing as a share of hard cost.</p>
+      </Card>
+    </>
+  );
+};
+
+const CompsView: React.FC<{ basis: FinanceBasis; values: ModelValues; excluded: Set<number>; setExcluded: (s: Set<number>) => void; current: CaseName; apply: (t: (typeof UNIT_TYPES)[number], v: number) => void }> = ({ basis, values, excluded, setExcluded, current, apply }) => {
+  const [type, setType] = useState<(typeof UNIT_TYPES)[number]>('1br');
+  const recs = compRecommendations(basis.comps, basis.compRadius, excluded);
+  const rec = recs.find(x => x.unitType === type)!;
+  const now = values[`rent_${type}` as ModelKey];
+  const parcel = basis.sources.parcel;
+  const pts = basis.comps.filter(c => c.lat != null && c.lon != null);
+  const lats = [parcel?.lat ?? 0, ...pts.map(c => Number(c.lat))], lons = [parcel?.lon ?? 0, ...pts.map(c => Number(c.lon))];
+  const [la0, la1, lo0, lo1] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
+  const px = (lon: number) => 20 + ((lon - lo0) / Math.max(1e-6, lo1 - lo0)) * 560, py = (lat: number) => 220 - ((lat - la0) / Math.max(1e-6, la1 - la0)) * 200;
+  return (
+    <Card title="Market comps" subtitle={`Rent comps from the database (cost.rent_comp), ${basis.comps.length} loaded; those within ${basis.compRadius} miles set the recommendation (radius from cost.assumption · mix_mf.comp_radius_mi).`} testid="fin5-comps">
+      <div className="mb-3 flex gap-1">{UNIT_TYPES.map(t => <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)} className={`rounded-md border px-2.5 py-1 text-[12.5px] font-semibold ${type === t ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-700'}`}>{UNIT_LABEL[t]}</button>)}</div>
+      {parcel?.lat != null && pts.length > 0 && (
+        <svg viewBox="0 0 600 240" className="mb-3 h-56 w-full rounded-lg border border-gray-200 bg-gray-50" role="img" aria-label="Comps around the parcel, positioned by latitude and longitude">
+          {pts.map((c, i) => { const inSet = (c.dist_mi ?? 99) <= basis.compRadius && !excluded.has(c.comp_id); return (
+            <g key={c.comp_id}><circle cx={px(Number(c.lon))} cy={py(Number(c.lat))} r="9" fill={inSet ? '#2563eb' : '#9ca3af'} /><text x={px(Number(c.lon))} y={py(Number(c.lat)) + 4} textAnchor="middle" fontSize="10" fill="#fff">{i + 1}</text></g>); })}
+          <rect x={px(Number(parcel.lon)) - 8} y={py(Number(parcel.lat)) - 8} width="16" height="16" fill="#111827" rx="2" /><text x={px(Number(parcel.lon))} y={py(Number(parcel.lat)) + 4} textAnchor="middle" fontSize="10" fill="#fff">S</text>
+        </svg>
+      )}
+      <div className="mb-3 flex flex-wrap items-center gap-6 rounded-lg bg-blue-50 p-4" data-testid="fin5-comp-rec">
+        <div><div className="text-[12px] text-gray-600">Recommended rent · median of eligible comps</div><div className="text-[24px] font-semibold">{rec.rent != null ? usd(rec.rent) : '—'}</div><div className="text-[12px] text-gray-600">{rec.n} propert{rec.n === 1 ? 'y' : 'ies'}{rec.n ? `: ${rec.properties.join(', ')}` : ''}</div></div>
+        <div><div className="text-[12px] text-gray-600">Current {UNIT_LABEL[type]} assumption · {current}</div><div className="text-[24px] font-semibold">{usd(now)}</div><div className="text-[12px] text-gray-600">{rec.rent != null ? `${usd(rec.rent - now)} to reach the recommendation` : ''}</div></div>
+        <button type="button" disabled={rec.rent == null || rec.n < 2} onClick={() => rec.rent != null && apply(type, rec.rent)} className="ml-auto rounded-lg bg-blue-600 px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-50" data-testid="fin5-use-rec" title={rec.n < 2 ? 'At least two properties are needed' : undefined}>Use {UNIT_LABEL[type]} recommendation</button>
+      </div>
+      <Table cols={['Include', 'Property', 'Distance', 'Built / status', 'Units / occupancy', `${UNIT_LABEL[type]} rent`, 'Net SF · $/SF', 'Source']} align={['l', 'l', 'r', 'l', 'r', 'r', 'r', 'l']}
+        rows={basis.comps.map((c, i) => { const u = (c.unit_rows ?? []).find(x => x.unit_type === type); const inRadius = (c.dist_mi ?? 99) <= basis.compRadius; return [
+          <input key="c" type="checkbox" checked={inRadius && !excluded.has(c.comp_id)} disabled={!inRadius} onChange={e => { const s = new Set(excluded); if (e.target.checked) s.delete(c.comp_id); else s.add(c.comp_id); setExcluded(s); }} aria-label={`Include ${c.property}`} />,
+          <span key="p"><span className="font-semibold text-blue-700">{i + 1} {c.property}</span><span className="block text-[11.5px] text-gray-500">{c.submarket ?? ''}</span></span>,
+          c.dist_mi != null ? `${n0(c.dist_mi, 1)} mi` : '—',
+          <span key="b">{c.year_built ?? '—'}<span className="block text-[11.5px] text-gray-500">{c.status ?? ''}</span></span>,
+          `${c.units ?? '—'} / ${c.occupancy != null ? pc(c.occupancy, 0) : 'not reported'}`,
+          u?.rent_month ? usd(u.rent_month) : '—',
+          u?.net_sf ? `${n0(u.net_sf)} · $${n0((u.rent_month ?? 0) / u.net_sf, 2)}` : '—',
+          <span key="s" className="text-[11.5px] text-gray-600">{c.source ?? ''}{c.as_of ? ` · ${c.as_of}` : ''}{!inRadius ? ' · outside radius' : ''}</span>,
+        ]; })} />
+      <p className="mt-2 text-[12px] text-gray-600">Method: the median asking rent of the included comps within the radius for the unit type. No concession data is loaded, so asking rent stands for effective rent. At least two properties are needed to apply a recommendation; it changes the selected case only.</p>
+    </Card>
+  );
+};
+
+type RowsFn = (keys: ModelKey[], results?: Partial<Record<ModelKey, string>>) => React.ReactNode;
+
+const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn }> = ({ basis, r, values, rows }) => {
+  const p = r.program;
+  return (
+    <>
+      <Card title="Unit mix and rents" subtitle={basis.programNote} testid="fin5-mix">
+        <Table cols={['Unit type', 'Units', 'Net SF', 'Monthly rent', '$ / SF', 'Monthly potential rent']} sumRows={[UNIT_TYPES.length]}
+          rows={[...UNIT_TYPES.map(t => { const rent = values[`rent_${t}` as ModelKey]; return [UNIT_LABEL[t], n0(p.units[t]), n0(p.netSf[t]), usd(rent), p.netSf[t] ? `$${n0(rent / p.netSf[t], 2)}` : '—', usd(rent * p.units[t])]; }),
+            ['Total', n0(p.totalUnits), n0(p.netSfTotal), usd(p.avgRent), p.netSfTotal ? `$${n0(p.gprMonthly / p.netSfTotal, 2)}` : '—', usd(p.gprMonthly)]]} />
+        <div className="mt-3">{rows(UNIT_TYPES.map(t => `rent_${t}` as ModelKey))}</div>
+      </Card>
+      <Card title="Revenue and lease-up" subtitle={`Homes deliver at month ${r.timeline.delivery} and lease up evenly over ${r.timeline.leaseUp} months to stabilization at month ${r.timeline.stabilization}.`}>
+        {rows(['vacancy', 'credit_loss_pct', 'bad_debt_pct', 'concession_months', 'absorption_units_per_month', 'other_income_per_occupied_unit', 'rent_growth'], {
+          vacancy: `${pc(1 - values.vacancy)} occupied`, absorption_units_per_month: `${r.timeline.leaseUp}-month lease-up`,
+          concession_months: mm(r.months.reduce((a, m) => a + m.concessions, 0)), other_income_per_occupied_unit: `${mm(p.totalUnits * (1 - values.vacancy) * values.other_income_per_occupied_unit)} / yr stabilized`,
+        })}
+      </Card>
+    </>
+  );
+};
+
+const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn }> = ({ basis, r, values, rows }) => {
+  const b = r.budget;
+  return (
+    <>
+      <Card title="Project uses" subtitle="Every line is a formula over the inputs below; the total reconciles to Financing & Carry and the monthly cash flow." testid="fin5-uses">
+        <Table cols={['Project uses', 'Cost', '$ / unit']} sumRows={[11]} rows={[
+          ['Land', b.land], ['Closing costs', b.closing], ['Acquisition fee', b.acqFee], ['Permits, capacity and taps', b.cityFees],
+          [`Hard cost (${n0(r.program.gsf)} GSF × $${n0(values.hard_cost_psf, 2)})`, b.hard], ['Hard cost contingency', b.contingency], ['Soft costs and design', b.soft], ['Developer fee', b.devFee],
+          ['Pre-opening land tax carry', b.carry], ['Loan origination fee', b.loanFee], ['Interest to stabilization', b.interestToStabilization], ['Total development cost', b.total],
+        ].map(([l, v]) => [l as string, usd(v as number), usd((v as number) / Math.max(1, r.program.totalUnits))])} />
+      </Card>
+      <Card title="Acquisition, construction and soft costs">
+        {rows(['land', 'closing_pct', 'acq_fee_pct', 'hard_cost_psf', 'hard_contingency_pct', 'soft_pct', 'dev_fee_pct', 'construction_months', 'city_fees'], {
+          land: usd(b.land), closing_pct: usd(b.closing), acq_fee_pct: usd(b.acqFee), hard_cost_psf: usd(b.hard), hard_contingency_pct: usd(b.contingency), soft_pct: usd(b.soft), dev_fee_pct: usd(b.devFee), city_fees: usd(b.cityFees),
+        })}
+      </Card>
+      <Card title="Permits, capacity and taps" subtitle="Metro Nashville fee schedule (cost.fee_schedule), priced on the plan by the engine. Edit the total above to change it for this case." testid="fin5-fees">
+        <Table cols={['Fee', 'Quantity', 'Rate', 'Amount']} sumRows={[basis.feeLines.length]} rows={[...basis.feeLines.map(f => [f.line, f.qty != null ? `${n0(f.qty, f.qty < 10 ? 0 : 0)} ${f.qty_unit ?? ''}` : '', f.rate != null ? (f.rate < 1 ? pc(f.rate) : usd(f.rate)) : '', usd(f.amount)]),
+          ['Total', '', '', usd(basis.feeLines.reduce((a, f) => a + f.amount, 0))]]} />
+        {basis.inputs.city_fees.source.caveat && <p className="mt-2 text-[12px] text-amber-800">{basis.inputs.city_fees.source.caveat}</p>}
+      </Card>
+    </>
+  );
+};
+
+const OpexView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn }> = ({ basis, r, values, rows }) => {
+  const u = r.program.totalUnits;
+  const staff = basis.sources.staffing;
+  const appraised = r.budget.direct * values.tax_appraisal_share_of_cost;
+  return (
+    <>
+      <Card title="Operating expenses · stabilized year" subtitle="Per-unit lines from the assumption registry, payroll from the staffing table, taxes from the Metro rate on the assessor's expected appraisal." testid="fin5-opex">
+        {rows([...FIXED_OPEX_KEYS, 'payroll_per_unit', 'mgmt_fee_pct', 'expense_growth'], Object.fromEntries([...FIXED_OPEX_KEYS, 'payroll_per_unit'].map(k => [k, `${usd(values[k as ModelKey] * u)} / yr`])))}
+        <Table cols={['', 'Annual', '$ / unit']} sumRows={[2]} rows={[
+          ['Effective gross income', usd(r.stabilized.egi), usd(r.stabilized.egi / u)], ['Operating expenses incl. taxes and management', usd(r.stabilized.opex), usd(r.stabilized.opex / u)], ['Net operating income', usd(r.stabilized.noi), usd(r.stabilized.noi / u)],
+        ]} />
+      </Card>
+      <Card title="Real estate taxes" subtitle="Appraisal as a share of direct cost, times the commercial assessment ratio and the district rate.">
+        {rows(['tax_appraisal_share_of_cost', 'assessment_ratio', 'tax_rate_per_100'], { tax_appraisal_share_of_cost: `${usd(appraised)} appraised`, assessment_ratio: `${usd(appraised * values.assessment_ratio)} assessed`, tax_rate_per_100: `${usd(appraised * values.assessment_ratio * values.tax_rate_per_100 / 100)} / yr` })}
+      </Card>
+      <Card title="Staffing library" subtitle="cost.mf_staffing (library_v1): the engine sizes payroll from these rows; the payroll input above is its result per unit." testid="fin5-staff">
+        <Table cols={['Position', 'FTE per 100 units', 'Minimum FTE', 'Hourly', 'Burden', 'FTE here', 'Source']} align={['l', 'r', 'r', 'r', 'r', 'r', 'l']}
+          rows={staff.map(s => [s.position, n0(s.fte_per_100_units, 3), n0(s.min_fte, 1), usd(s.hourly), pc(s.burden, 0), n0(Math.max(s.min_fte, s.fte_per_100_units * u / 100), 2), <span key="s" className="text-[11.5px] text-gray-600">{s.source ?? ''}</span>])} />
+      </Card>
+    </>
+  );
+};
+
+const FinancingView: React.FC<{ r: ModelResult; rows: RowsFn }> = ({ r, rows }) => {
+  const peak = Math.max(...r.months.map(m => m.balance));
+  return (
+    <>
+      <Card title="Construction loan" subtitle="The loan funds its share of every month's direct spend; interest accrues on the average balance and is paid monthly; the balance is repaid from the sale." testid="fin5-loan">
+        {rows(['loan_ltc', 'sofr', 'loan_spread', 'loan_fee_pct'], { loan_ltc: `${usd(r.budget.loanCommitment)} commitment`, sofr: `${pc(r.rate, 2)} all-in`, loan_fee_pct: usd(r.budget.loanFee) })}
+        <Table cols={['', 'Amount']} rows={[['Peak balance', usd(peak)], ['Interest to stabilization', usd(r.budget.interestToStabilization)], ['Interest over the hold', usd(r.months.filter(m => m.m <= r.timeline.exit).reduce((a, m) => a + m.interest, 0))],
+          ['Debt yield at stabilization', pc(r.returns.debtYield, 2)], ['Interest coverage (NOI / interest)', `${n0(r.returns.dscr, 2)}×`], ['Pre-opening land tax carry', usd(r.budget.carry)]]} />
+      </Card>
+      <Card title="Exit">{rows(['exit_cap', 'sale_cost_pct', 'hold_years', 'target_value_to_cost'], { exit_cap: `${mm(r.exit.gross)} sale value`, sale_cost_pct: usd(r.exit.selling), hold_years: `sale at month ${r.timeline.exit}`, target_value_to_cost: `${n0(r.returns.valueToCost, 2)}× now` })}</Card>
+    </>
+  );
+};
+
+const CashFlowView: React.FC<{ r: ModelResult }> = ({ r }) => {
+  const [gran, setGran] = useState<'Annual' | 'Monthly'>('Annual');
+  const ys = byYear(r);
+  const monthly = r.months.filter(m => m.m <= r.timeline.exit);
+  return (
+    <Card title="Cash flow" subtitle="Development uses, loan draws, interest, operations and the sale, rolled to equity cash flow." action={<div className="flex gap-1">{(['Annual', 'Monthly'] as const).map(g => <button key={g} type="button" aria-pressed={gran === g} onClick={() => setGran(g)} className={`rounded-md border px-2.5 py-1 text-[12.5px] font-semibold ${gran === g ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-gray-200'}`}>{g}</button>)}</div>} testid="fin5-cashflow">
+        {gran === 'Annual'
+          ? <Table cols={['Period', 'Uses', 'Loan draws', 'Interest', 'EGI', 'NOI', 'Net sale', 'Equity cash flow']} sumRows={[ys.length]} rows={[...ys.map(y => [y.year ? `Year ${y.year}` : 'At close', mm(-y.spend), mm(y.draw), mm(-y.interest), mm(y.egi), mm(y.noi), mm(y.net), mm(y.cf)]),
+            ['Total', mm(-ys.reduce((a, y) => a + y.spend, 0)), mm(ys.reduce((a, y) => a + y.draw, 0)), mm(-ys.reduce((a, y) => a + y.interest, 0)), mm(ys.reduce((a, y) => a + y.egi, 0)), mm(ys.reduce((a, y) => a + y.noi, 0)), mm(ys.reduce((a, y) => a + y.net, 0)), mm(ys.reduce((a, y) => a + y.cf, 0))]]} />
+          : <div className="max-h-[32rem] overflow-y-auto"><Table cols={['Month', 'Uses', 'Draw', 'Interest', 'Occupancy', 'EGI', 'NOI', 'Equity cash flow']} rows={monthly.map(m => [m.m ? `Month ${m.m}` : 'At close', usd(-(m.spend + m.loanFee + m.carry)), usd(m.draw), usd(-m.interest), pc(m.occupancy, 0), usd(m.egi), usd(m.noi), usd(m.cf)])} /></div>}
+    </Card>
+  );
+};
+
+const WaterfallView: React.FC<{ r: ModelResult; rows: RowsFn; values: ModelValues }> = ({ r, rows, values }) => {
+  const w = r.waterfall;
+  const ret = (label: string, x: { invested: number; distributed: number; profit: number; irr: number; multiple: number }) => [label, usd(x.invested), usd(x.distributed), usd(x.profit), pc(x.irr), mult(x.multiple)];
+  return (
+    <>
+      <Card title="GP / LP waterfall" subtitle="Monthly contributions and distributions split between the LP, GP co-invest and GP promote." testid="fin5-waterfall">
+        <Table cols={['Position', 'Equity contributed', 'Distributions', 'Net profit', 'IRR', 'Equity multiple']} sumRows={[1]} rows={[
+          ret('Project equity · before promote', { invested: r.returns.equity, distributed: r.returns.distributions, profit: r.returns.profit, irr: r.returns.irr, multiple: r.returns.multiple }),
+          ret('LP · net to investor', w.lp), ret('GP co-invest · excluding promote', w.gpCo), ret('GP equity · including promote, excluding fees', w.gp)]} />
+      </Card>
+      <Card title="Waterfall terms">{rows(['gp_coinvest_pct', 'pref_rate', 'tier2_hurdle_irr', 'tier2_lp_share', 'tier3_lp_share', 'am_fee_pct'], { gp_coinvest_pct: `${pc(1 - values.gp_coinvest_pct)} LP equity`, tier2_lp_share: `${pc(1 - values.tier2_lp_share)} GP promote`, tier3_lp_share: `${pc(1 - values.tier3_lp_share)} GP promote`, am_fee_pct: `${usd(w.amFees)} over hold` })}</Card>
+      <Card title="Distribution tiers" subtitle="Tier 1 pays the accrued preferred return, then returns capital, before any promote.">
+        <Table cols={['Tier', 'Cash allocated', 'GP promote']} sumRows={[3]} rows={[['1 · Capital and pref', usd(w.tier1), usd(0)], [`2 · To the ${pc(values.tier2_hurdle_irr, 0)} hurdle`, usd(w.tier2), usd(w.tier2 * (1 - values.tier2_lp_share))], ['3 · Residual split', usd(w.tier3), usd(w.tier3 * (1 - values.tier3_lp_share))], ['Total distributions', usd(w.tier1 + w.tier2 + w.tier3), usd(w.promote)]]} />
+      </Card>
+    </>
+  );
+};
+
+const SensitivityView: React.FC<{ basis: FinanceBasis; values: ModelValues }> = ({ basis, values }) => {
+  const caps = [-0.005, -0.0025, 0, 0.0025, 0.005], rents = [-0.1, -0.05, 0, 0.05, 0.1], costs = [-0.1, -0.05, 0, 0.05, 0.1];
+  const irr = useMemo(() => sensitivity(basis.program, values, 'exit_cap', caps, 'rent_all', rents, r => r.returns.irr, { row: 'add', col: 'mul' }), [basis, values]);
+  const yoc = useMemo(() => sensitivity(basis.program, values, 'hard_cost_psf', costs, 'rent_all', rents, r => r.returns.yieldOnCost, { row: 'mul', col: 'mul' }), [basis, values]);
+  const land = useMemo(() => residualLand(basis.program, values), [basis, values]);
+  const grid = (title: string, sub: string, rowLabel: (s: number) => string, data: number[][], fmt: (x: number) => string, testid: string) => (
+    <Card title={title} subtitle={sub} testid={testid}>
+      <Table cols={['', ...rents.map(s => `Rent ${s > 0 ? '+' : ''}${pc(s, 0)}`)]} rows={data.map((row, i) => [rowLabel(i), ...row.map((x, j) => <span key={j} className={i === 2 && j === 2 ? 'rounded bg-blue-50 px-1 font-semibold' : ''}>{fmt(x)}</span>)])} />
+    </Card>
+  );
+  return (
+    <>
+      {grid('Levered IRR · exit cap × rent', 'Each cell re-runs the full monthly model.', i => `Exit cap ${pc(values.exit_cap + caps[i]!, 2)}`, irr, x => pc(x), 'fin5-sens-irr')}
+      {grid('Yield on cost · hard cost × rent', 'Hard cost per GSF against all rents.', i => `Hard cost $${n0(values.hard_cost_psf * (1 + costs[i]!), 0)} / GSF`, yoc, x => pc(x, 2), 'fin5-sens-yoc')}
+      <Card title="Residual land value" subtitle={`The land price at which value over total cost meets the ${n0(values.target_value_to_cost, 2)}× target (cost.assumption · fin_mf.target_value_to_cost).`} testid="fin5-residual">
+        <p className="text-[22px] font-semibold">{land.supported ? usd(land.land) : '$0'}</p>
+        <p className="text-[13px] text-gray-600">{land.supported ? `Against ${usd(values.land)} in this case.` : `Even with free land the plan reaches ${n0(land.vtcAtZero, 2)}×, short of the target.`}</p>
+      </Card>
+    </>
+  );
+};
