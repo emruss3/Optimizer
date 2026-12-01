@@ -23,14 +23,15 @@ import { ProgressRing } from './ProgressRing';
 
 /* ── header ────────────────────────────────────────────────────────────── */
 
-/** The project header: product, where you are (Projects returns to the map), the revision's state and Generate OM. */
+/** The project header: product, Back to map, the parcel, the revision's state and the document package (audit db04c14:
+ *  the header promises only what the app does; Generate OM returns when a complete memorandum is built). */
 export const ProjectHeader: React.FC<{
   address: string;
   /** true: the plan on the sheet is a saved version; false: a draft; null: nothing drawn */
   saved: boolean | null;
   onBack?: () => void;
   onClose?: () => void;
-  /** Generate OM opens Documents with the current revision; the app builds no OM yet, and Documents says so */
+  /** opens Documents: the exhibit and report package for the current revision */
   onGenerateOm: () => void;
   buildStamp?: string;
 }> = ({ address, saved, onBack, onClose, onGenerateOm, buildStamp }) => (
@@ -38,10 +39,10 @@ export const ProjectHeader: React.FC<{
     <span className="whitespace-nowrap text-[17px] font-bold tracking-tight text-gray-900">Parcel Proforma</span>
     <span className="h-6 w-px flex-shrink-0 bg-gray-200" aria-hidden />
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-[15px]">
-      {onBack
-        ? <button type="button" onClick={onBack} className="whitespace-nowrap text-gray-500 hover:text-gray-900" data-testid="project-back" aria-label="Back to map">Projects</button>
-        : <span className="text-gray-500">Projects</span>}
-      <span className="text-gray-300" aria-hidden>/</span>
+      {onBack && <>
+        <button type="button" onClick={onBack} className="whitespace-nowrap text-gray-500 hover:text-gray-900" data-testid="project-back">← Back to map</button>
+        <span className="text-gray-300" aria-hidden>/</span>
+      </>}
       <span className="truncate font-medium text-gray-900" data-testid="project-address">{address}</span>
     </nav>
     <div className="ml-auto flex flex-shrink-0 items-center gap-2">
@@ -49,9 +50,9 @@ export const ProjectHeader: React.FC<{
       {saved != null && (
         <span className="rounded-md bg-gray-100 px-3 py-1 text-sm text-gray-700" data-testid="project-saved-state">{saved ? 'Saved' : 'Draft'}</span>
       )}
-      <button type="button" onClick={onGenerateOm} data-testid="project-generate-om" title="The offering memorandum is built in Documents from this revision"
+      <button type="button" onClick={onGenerateOm} data-testid="project-generate-om" title="The site plan, 3D image, exhibit set and report for this revision"
         className="whitespace-nowrap rounded-md bg-blue-600 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-blue-700">
-        Generate OM
+        Open document package
       </button>
       {onClose && (
         <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100" aria-label="Close site planner" title="Close (Esc)" data-testid="project-close">

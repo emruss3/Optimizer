@@ -183,10 +183,13 @@ describe('the tab strip and Documents', () => {
 });
 
 describe('the handoff layout (2026-12-01)', () => {
-  it('heads every tab with the project, its draft state and Generate OM, which opens Documents', () => {
+  it('heads every tab with Back to map, the project, its draft state and Open document package (audit db04c14: the header promises what the app does)', () => {
     const om = vi.fn(); const back = vi.fn();
     render(<ProjectHeader address="535 MAIN ST" saved={false} onBack={back} onGenerateOm={om} />);
     expect(screen.getByTestId('project-saved-state').textContent).toBe('Draft');
+    expect(screen.getByTestId('project-back').textContent).toBe('← Back to map');
+    expect(screen.getByTestId('project-generate-om').textContent).toBe('Open document package');
+    expect(screen.queryByText('Generate OM')).toBeNull();
     fireEvent.click(screen.getByTestId('project-generate-om'));
     expect(om).toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('project-back'));
