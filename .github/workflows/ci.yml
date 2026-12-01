@@ -10,6 +10,29 @@ permissions:
   contents: read
 
 jobs:
+  git-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Check for tracked symlinks and node_modules
+        run: |
+          echo "Checking for tracked symlinks..."
+          if git ls-files -s | grep -q '^120000'; then
+            echo "ERROR: Tracked symlinks found:"
+            git ls-files -s | grep '^120000'
+            exit 1
+          fi
+          
+          echo "Checking for tracked node_modules..."
+          if git ls-files | grep -q '^node_modules$'; then
+            echo "ERROR: node_modules is tracked in git"
+            exit 1
+          fi
+          
+          echo "✓ No tracked symlinks or node_modules found"
+
   build-test:
     runs-on: ubuntu-latest
     
