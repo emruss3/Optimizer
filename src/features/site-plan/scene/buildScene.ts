@@ -8,6 +8,7 @@ import { plantLandscape } from './landscape';
 import { frameForRings, interiorPoint, polygonArea, type GroundFrame, type Pt } from './frame';
 import { buildingHeight, cleanFloors, type BuildingUse } from './heights';
 import { isOutdoorAmenityName, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
+import { homeMirrorValue, resolveHomeRender } from './homeRenderIdentity';
 import type {
   BuildingDisplay, DrawingScene, FeatureRole, FrameCheck, SceneBuilding, SceneFeature, SceneIdentity,
   ScenePolygons, Sourced, StyleRole,
@@ -50,17 +51,21 @@ function housingFromProps(p: Record<string, unknown>, frame: GroundFrame): NonNu
   const anchor = (v: unknown): [number, number] | null =>
     Array.isArray(v) && v.length >= 2 && typeof v[0] === 'number' && typeof v[1] === 'number' ? [v[0], v[1]] : null;
   const entry = anchor(p.homeEntry3857), vehicle = anchor(p.homeVehicle3857);
+  const render = resolveHomeRender(p);
   return {
     designId,
     assetVersion: typeof p.housingAssetVersion === 'string' ? p.housingAssetVersion : 'unrecovered',
-    elevation: typeof p.housingElevation === 'string' ? p.housingElevation : 'front',
-    mirror: typeof p.housingMirror === 'string' ? p.housingMirror : 'none',
+    elevation: render?.status === 'plan-model' ? 'Original' : typeof p.housingElevation === 'string' ? p.housingElevation : 'front',
+    mirror: render?.status === 'plan-model' ? render.mirror : String(homeMirrorValue(p)),
     rotationDeg: typeof p.housingRotationDeg === 'number' ? p.housingRotationDeg : 0,
     parking: typeof p.housingParking === 'string' ? p.housingParking : 'unknown',
     status,
     fitReason: typeof p.housingFitReason === 'string' ? p.housingFitReason : (recovered ? null : 'legacy catalogue plan — design unrecovered; schematic massing'),
     entryAnchorFt: entry ? frame.toFeet(entry) : anchor(p.housingEntryAnchorFt),
     vehicleAnchorFt: vehicle ? frame.toFeet(vehicle) : anchor(p.housingVehicleAnchorFt),
+    ...(render ? { model: render.status === 'plan-model'
+      ? { status: render.status, fingerprint: render.modelFingerprint }
+      : { status: render.status, reason: render.reason } } : {}),
   };
 }
 
@@ -172,8 +177,11 @@ export function appearanceRevision(elements: Element[], housingDesignId?: string
   eat(`design:${housingDesignId ?? '-'};`);
   for (const el of elements) {
     const p = (el.properties ?? {}) as Record<string, unknown>;
-    if (p.housingDesignId == null && p.housingAssetVersion == null) continue;
-    eat(`${el.id}|${String(p.housingDesignId ?? '-')}|${String(p.housingAssetVersion ?? '-')}|${String(p.homeMirror ?? p.mirrored ?? '-')};`);
+    if (p.housingDesignId == null && p.housingAssetVersion == null && p.housePlan == null) continue;
+    const render = resolveHomeRender(p);
+    eat(JSON.stringify([el.id, p.housingDesignId ?? p.housePlan ?? null, p.housingAssetVersion ?? null,
+      p.housingElevation ?? null, homeMirrorValue(p),
+      render?.status === 'plan-model' ? render.modelFingerprint : render?.reason ?? null]));
   }
   return (h >>> 0).toString(16).padStart(8, '0');
 }

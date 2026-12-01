@@ -40,11 +40,11 @@ describe('stock eligibility on the Delk five-lot plan (675423)', () => {
       expect(r.eligible.length).toBeGreaterThanOrEqual(2);
       expect(new Set(r.eligible.map(e => `${e.design.footprint.widthFt}x${e.design.footprint.depthFt}`)).size).toBeGreaterThanOrEqual(2);
     }
-    // lots 4 (8 edges) and 5 (pie) are fitted on their true outline, their front fixed by their driveway
+    // The irregular/pie lots must have unambiguous frontage before an outline can qualify.
     for (const r of rows.slice(3)) {
       expect(r.eligible.length).toBeLessThan(rows[0]!.eligible.length);
       expect(r.rejected.length).toBeGreaterThan(0);
-      expect(r.rejected[0]!.reason).toMatch(/does not fit inside the lot/);
+      expect(r.rejected[0]!.reason).toMatch(/does not fit inside the lot|front.*unresolved/);
     }
   });
 
@@ -69,6 +69,58 @@ describe('stock eligibility on the Delk five-lot plan (675423)', () => {
         for (const p of fit.footprintFt!.slice(0, -1)) expect(pointInPolygon(p, geo.ringFt)).toBe(true);
       }
     }
+  });
+});
+
+describe('stock outlines cannot become exact house placements', () => {
+  const lotRect: Pt[] = [[0, 0], [60, 0], [60, 110], [0, 110]];
+  const frontage = polyEl('public-road-1', [[-5, -25], [75, -25], [75, -1], [-5, -1]], 'road', {});
+  const sb = { front: 20, side: 5, rear: 20 };
+  const cottage = housingDesignById('abhp:1754-00010')!;
+
+  it('uses actual street adjacency rather than a touching corner or an unowned driveway', () => {
+    const lot = lotEl('test-lot-1', lotRect);
+    const south = polyEl('test-drive-1', [[48,-5],[55,-5],[55,18],[48,18]], 'circulation', { kind: 'driveway', lotId: lot.id });
+    const north = polyEl('test-drive-2', [[48,90],[55,90],[55,113],[48,113]], 'circulation', { kind: 'driveway', lotId: 'test-lot-2' });
+    for (const draw of [[frontage], [north, frontage, south], [south, frontage, north]]) {
+      const geo = lotGeometry(lot, [lot, ...draw], sb)!;
+      expect(geo.frontEdge).toBe(0);
+      const fit = fitStockDesignInLot(cottage, geo, 0);
+      expect(fit.placement?.rotationDeg).toBe(0);
+      expect(fit.placement?.vehicleAnchorFt).toBeNull();
+      expect(fit.reason).toMatch(/Parking.*not verified/);
+    }
+  });
+
+  it('cannot occupy lot holes or mapped floodways', () => {
+    const lot = lotEl('test-lot-1', lotRect);
+    const constrained = polyEl('floodway', [[6,15],[54,15],[54,95],[6,95]], 'greenspace', { hazardKind: 'floodway' });
+    const lotWithHole = { ...lot, geometry: { ...lot.geometry, coordinates: [...lot.geometry.coordinates, constrained.geometry.coordinates[0]!] } };
+    expect(fitStockDesignInLot(cottage, lotGeometry(lot, [lot, frontage, constrained], sb)!, 0).status).toBe('unplaced');
+    expect(fitStockDesignInLot(cottage, lotGeometry(lotWithHole, [lotWithHole, frontage], sb)!, 0).status).toBe('unplaced');
+  });
+
+  it('does not invent a sideways porch to fit a narrow lot', () => {
+    const lot = lotEl('narrow-lot-1', [[0,0],[48,0],[48,110],[0,110]]);
+    expect(fitStockDesignInLot(cottage, lotGeometry(lot, [lot, frontage], sb)!, 0).status).toBe('unplaced');
+  });
+
+  it('finds sub-foot alignment gaps and avoids collinear positive-area driveway overlap', () => {
+    const slotLot = lotEl('test-lot-1', [[0,0],[50,0],[50,62.3],[0,62.3]]);
+    const left = polyEl('drive-left', [[4,15],[13.2,15],[13.2,45],[4,45]], 'circulation', { kind: 'driveway' });
+    const right = polyEl('drive-right', [[33.8,15],[44,15],[44,45],[33.8,45]], 'circulation', { kind: 'driveway' });
+    const small = { ...cottage, id: 'test:square', footprint: { widthFt: 20, depthFt: 20 } };
+    const inSlot = fitStockDesignInLot(small, lotGeometry(slotLot, [slotLot, frontage, left, right], sb)!, 0);
+    expect(inSlot.status).toBe('placed');
+    expect(inSlot.footprintFt![0]![0]).toBeGreaterThanOrEqual(13.2);
+    expect(inSlot.footprintFt![1]![0]).toBeLessThanOrEqual(33.8);
+
+    const top = 20 + cottage.footprint.depthFt;
+    const lot = lotEl('test-lot-1', lotRect);
+    const geo = lotGeometry(lot, [lot, frontage], sb)!;
+    const exactFit = fitStockDesignInLot(cottage, { ...geo, ringFt: lotRect, drivesFt: [[[42,20],[55,20],[55,top],[42,top]]] }, 0);
+    expect(exactFit.status).toBe('placed');
+    expect(exactFit.footprintFt?.[0]?.[1]).toBeGreaterThanOrEqual(top);
   });
 });
 

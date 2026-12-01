@@ -14,9 +14,6 @@ import { fitStockDesignInLot, lotGeometry, pointInPolygon, type LotFitResult, ty
 import { createGroundFrame } from '../scene/frame';
 import type { HousingDesignRecord } from './types';
 
-/** Feet for a label: at most two decimals (34.1666… → 34.17, 40 → 40). */
-const ft2 = (v: number): string => (Number.isFinite(v) ? Number(v.toFixed(2)).toString() : String(v));
-
 export const DEFAULT_HOME_SETBACKS: Setbacks = { front: 20, side: 5, rear: 20 };
 
 export interface HouseLotEligibility {
@@ -111,41 +108,16 @@ export function houseEligibility(
   const lotIndex = Math.max(0, Number(numberOf(lot.id) ?? 1) - 1);
   const eligible: HouseLotEligibility['eligible'] = [];
   const rejected: HouseLotEligibility['rejected'] = [];
-  // Smallest footprints first: a plan at least as wide and as deep as one that did not fit
-  // cannot fit either (both orientations are tried), so it is refused without a search.
-  const dims = (d: HousingDesignRecord) => {
-    const a = d.footprint.widthFt, b = d.footprint.depthFt;
-    return [Math.min(a, b), Math.max(a, b)] as const;
-  };
-  // only like with like: a plan with a different parking arrangement, porch face or vehicle door
-  // meets the lot differently, so its failure says nothing about another (PR 221 audit)
-  const kindOf = (d: HousingDesignRecord) => `${d.parking}|${d.porchFace}|${d.vehicle ? d.vehicle.wall : 'none'}`;
-  const failed: Array<{ lo: number; hi: number; kind: string; design: HousingDesignRecord; reason: string }> = [];
-  const order = designs.map((d, i) => ({ d, i })).sort((x, y) => dims(x.d)[0] * dims(x.d)[1] - dims(y.d)[0] * dims(y.d)[1]);
-  const byIndex = new Map<number, { fit?: LotFitResult; reason?: string }>();
-  for (const { d: design, i } of order) {
-    const [lo, hi] = dims(design);
-    const beaten = lo > 0 ? failed.find(f => f.kind === kindOf(design) && f.lo <= lo && f.hi <= hi) : undefined;
-    if (beaten) {
-      byIndex.set(i, { reason: `footprint ${ft2(design.footprint.widthFt)}×${ft2(design.footprint.depthFt)} ft is no smaller than ${beaten.design.planNumber}, which does not fit: ${beaten.reason}` });
-      continue;
-    }
+  // A bounded search is not a proof of impossibility. Never extrapolate
+  // another candidate's failed search, so list and per-item check agree.
+  for (const design of designs) {
     const fit = fitStockDesignInLot(design, geo, lotIndex);
-    if (fit.status === 'placed' && fit.placement) byIndex.set(i, { fit });
-    else {
-      byIndex.set(i, { reason: fit.reason });
-      if (lo > 0 && geo.frontEdge != null) failed.push({ lo, hi, kind: kindOf(design), design, reason: fit.reason });
-    }
+    if (fit.status === 'placed' && fit.placement) eligible.push({ design, fit });
+    else rejected.push({ design, reason: fit.reason });
   }
-  // back in catalogue order
-  designs.forEach((design, i) => {
-    const r = byIndex.get(i)!;
-    if (r.fit) eligible.push({ design, fit: r.fit });
-    else rejected.push({ design, reason: r.reason ?? 'not placed' });
-  });
   const lotProblem = geo.frontEdge == null
     ? 'frontage unresolved: no driveway or street meets this lot'
-    : (geo.lotKind === 'pie' || geo.ringFt.length > 4) && geo.frontSource !== 'driveway'
+    : (geo.lotKind === 'pie' || geo.ringFt.length > 4) && geo.frontSource === 'street'
       ? 'irregular or pie lot with no driveway: resolve the frontage edge before placing a stock plan'
       : null;
   return { ...base, eligible, rejected, lotProblem };

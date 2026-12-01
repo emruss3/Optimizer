@@ -4,6 +4,8 @@ import { isMappedAlley } from '../scene/mappedAlley';
 import { createGroundFrame, type GroundFrame } from '../scene/frame';
 import { type HomeDesign, type Point, type Rect, type Face } from './originalDesigns';
 import { corners, designBounds, doorAnchors, floorArea, floorBase, normal, program, roofHeight } from './drawings';
+import { isMappedHomeExclusion, lotGeometry } from './lotFit';
+import { authoredHomeRevision } from '../scene/homeRenderIdentity';
 
 type Ring = Point[];
 type Poly = Ring[];
@@ -13,6 +15,13 @@ export interface HomePlacement {
   name: string;
   house: string;
   basis: string;
+  /** Positive evidence for separately issuing an exact lot-fit verdict. */
+  evidence?: {
+    setbacksRecorded: boolean;
+    frontageRecorded: boolean;
+    heightRecorded: boolean;
+    siteBoundaryChecked: boolean;
+  };
 }
 export type FitResult = { placement: HomePlacement; reason?: never } | { placement?: never; reason: string };
 const add = (p: Point, q: Point): Point => [p[0] + q[0], p[1] + q[1]];
@@ -127,8 +136,18 @@ function rayDistance(start: Point, direction: Point, pavement: Poly[], limit: nu
       }
   return Number.isFinite(best) ? best : null;
 }
-const groundPoly = (e: Element, fr: GroundFrame): Poly =>
-  e.geometry.coordinates.map((r) => r.map((p) => fr.toFeet(p)));
+function groundRegions(geometry: Element['geometry'] | null | undefined, fr: GroundFrame): Poly[] {
+  const g = geometry as unknown as { type?: string; coordinates?: unknown } | undefined;
+  const raw = g?.type === 'MultiPolygon' ? g.coordinates : g?.type === 'Polygon' ? [g.coordinates] : [];
+  if (!Array.isArray(raw)) return [];
+  if (!raw.every(poly => Array.isArray(poly) && poly.length && poly.every(r => Array.isArray(r) && r.length >= 3 &&
+    r.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))))) return [];
+  return raw.map(poly =>
+    (poly as number[][][]).map(r => {
+      const ring = r.map((p: number[]) => fr.toFeet(p));
+      return dist(ring[0]!, ring[ring.length - 1]!) < 1e-6 ? ring : closed(ring);
+    }));
+}
 const setbackValues = (s: unknown): Record<'front' | 'rear' | 'side', number> | null => {
   if (!s || typeof s !== 'object') return null;
   const x = s as Record<string, number>;
@@ -151,7 +170,7 @@ export function placeHome(
   if (maxHeightFt != null && maxHeightFt > 0 && roofHeight(h) > maxHeightFt)
     return { reason: `The roof height exceeds the recorded ${Number(maxHeightFt.toFixed(2))} ft limit.` };
   try {
-    return fitHome(h, selected, elements, siteBoundary);
+    return fitHome(h, selected, elements, siteBoundary, maxHeightFt);
   } catch {
     return {
       reason: 'The geometry could not be checked reliably for this house. The original scheme is available.',
@@ -163,6 +182,7 @@ function fitHome(
   selected: Element,
   elements: Element[],
   siteBoundary?: Element['geometry'] | null,
+  maxHeightFt?: number | null,
 ): FitResult {
   if (Boolean(selected.properties.townhome) !== Boolean(h.attached))
     return { reason: h.attached ? 'Choose an attached row home.' : 'Choose a detached house lot.' };
@@ -170,18 +190,31 @@ function fitHome(
   if (h.rearLoadPrecedent && !elements.some(isMappedAlley))
     return { reason: 'The rear garage needs a separately mapped alley.' };
   const first = selected.geometry.coordinates[0]?.[0];
-  if (!first) return { reason: 'The house has no placed footprint.' };
-  const frame = createGroundFrame(first[0]!, first[1]!),
-    pad = groundPoly(selected, frame),
-    centre = mean(pad[0]!);
-  const local = elements.map((el) => ({ el, poly: groundPoly(el, frame) }));
+  if (!first || !Number.isFinite(first[0]) || !Number.isFinite(first[1])) return { reason: 'The house has no placed footprint.' };
+  const frame = createGroundFrame(first[0]!, first[1]!);
+  const pads = groundRegions(selected.geometry, frame);
+  const pad = pads[0];
+  if (!pad || pads.length !== 1) return { reason: 'The accepted house pad is not a single valid footprint.' };
+  const centre = mean(pad[0]!);
+  const local = elements.flatMap(el => groundRegions(el.geometry, frame).map(poly => ({ el, poly })));
+  if (elements.some(el => isMappedHomeExclusion(el) && !local.some(p => p.el.id === el.id))) {
+    return { reason: 'A mapped no-build area or easement could not be checked reliably.' };
+  }
   const isLot = (el: Element) => el.type !== 'building' && (/(^|[-:])lot-\d+$/.test(el.id) || /^Lot\s+\d+$/i.test(el.name));
   const lot = local.find(({ el }) => isLot(el) && el.id === selected.properties.lotId) ??
     local.find(({ el, poly }) => isLot(el) && inside(centre, poly));
   const setbacks = setbackValues(lot?.el.properties.homeSetbacksFt);
-  const drives = local
+  if (lot && local.filter(p => p.el.id === lot.el.id).length !== 1) {
+    return { reason: 'The drawn lot has disconnected parts. Resolve the target buildable lot first.' };
+  }
+  const frontage = lot && lot.el.properties.homeFrontage3857 ? lotGeometry(lot.el, [], setbacks ?? { front: 0, side: 0, rear: 0 }) : null;
+  const recordedFront = frontage?.frontSource === 'recorded' && frontage.frontEdge != null
+    ? [frontage.ringFt[frontage.frontEdge]!, frontage.ringFt[(frontage.frontEdge + 1) % frontage.ringFt.length]!]
+        .map(p => frame.toFeet(frontage.frame.fromFeet(p)))
+    : null;
+  const driveRegions = local
     .filter(({ el }) => el.name === 'Driveway' || el.properties.kind === 'driveway')
-    .map((o) => o.poly);
+  const drives = driveRegions.map(o => o.poly);
   const pavedWays = local.filter(
     ({ el }) =>
       el.type === 'road' ||
@@ -216,7 +249,9 @@ function fitHome(
       ({ el }) => el.properties.kind === 'row' || el.name === 'Access easement' || el.name === 'Right-of-way',
     )
     .map((o) => o.poly);
-  const site = siteBoundary?.coordinates.map((r) => r.map((p) => frame.toFeet(p))) ?? null;
+  const sites = groundRegions(siteBoundary, frame);
+  const site = sites.find(p => inside(centre, p)) ?? (sites.length === 1 ? sites[0] : null);
+  if (siteBoundary && !site) return { reason: 'The target lot could not be attributed to the supplied site boundary.' };
   if (!lot && !site) return { reason: 'A parcel or lot boundary is needed to check the porch and approaches.' };
   // Frontage lots with no new street (Brittany Park, Nashboro): pave/street geometry is empty,
   // but each lot still has a driveway that meets the parcel edge at the public street. Treat
@@ -236,14 +271,19 @@ function fitHome(
         el.id !== selected.id &&
         (el.type === 'building' ||
           el.type === 'greenspace' ||
-          el.properties.hazardKind ||
-          el.properties.constraintSource ||
-          el.properties.accessStrip),
+          isMappedHomeExclusion(el)),
     )
     .map((o) => o.poly);
-  const ownerDrive = drives
-    .map((d) => ({ d, near: closest(centre, [d]).distance }))
-    .sort((a, b) => a.near - b.near)[0];
+  // A recorded access band may carry an approach, but never a house volume.
+  const routeObstacles = allParts.filter(p => !accessBands.includes(p));
+  const lotNumber = /(?:lot-|:)(\d+)$/.exec(lot?.el.id ?? '')?.[1];
+  const ownerDrive = driveRegions
+    .filter(({ el }) => {
+      const owner = el.properties.lotId ?? el.properties.forLot;
+      return owner == null || (lot && (String(owner) === lot.el.id || String(owner) === lotNumber));
+    })
+    .map(({ el, poly: d }) => ({ d, near: closest(centre, [d]).distance, recorded: (el.properties.lotId ?? el.properties.forLot) != null }))
+    .sort((a, b) => Number(b.recorded) - Number(a.recorded) || a.near - b.near)[0];
   const own = ownerDrive && ownerDrive.near < 55 ? ownerDrive.d : null;
   // A driveway ending in isolation cannot establish vehicle access.
   const connected =
@@ -257,7 +297,7 @@ function fitHome(
   const edgeBands: Poly[] = [];
   if (outer && setbacks) {
     const lotMid = mean(outer),
-      roadNormal = unit(diff(closest(lotMid, frontStreets).point, lotMid));
+      roadNormal = unit(diff(closest(lotMid, recordedFront ? [[closed(recordedFront)]] : frontStreets).point, lotMid));
     const signed = outer.reduce((s, a, i) => {
       const b = outer[(i + 1) % outer.length]!;
       return s + a[0] * b[1] - b[0] * a[1];
@@ -314,6 +354,11 @@ function fitHome(
         origins.push(add(centreOrigin, add(scale(axis, offsetX), scale(depth, offsetY))));
     for (const origin of origins) {
       const pt = (p: Point) => add(origin, add(scale(axis, p[0]), scale(depth, p[1])));
+      if (recordedFront) {
+        const threshold = pt(entry.point);
+        const frontTarget = nearest(threshold, recordedFront[0]!, recordedFront[1]!);
+        if (dot(direction(axis, entry.face), unit(diff(frontTarget, threshold))) < 0.3) continue;
+      }
       const poly = (shape: Poly): Poly => shape.map((r) => r.map(pt));
       const solids = [...h.volumes, ...(h.roofBulkhead ? [h.roofBulkhead] : [])].map(v => poly(rect(v.rect)));
       const accessSolids = h.volumes.filter((v) => floorBase(h, v.first) < 9).map((v) => poly(rect(v.rect)));
@@ -334,7 +379,7 @@ function fitHome(
       const paths: Array<{ poly: Poly; kind: 'driveway' | 'walk' | 'pad' | 'court' }> = [];
       const blocked = (path: Poly) =>
         (routeLimit && area(polygonClipping.difference(path, routeLimit)) > 0.09) ||
-        conflicts(path, [...allParts, ...accessSolids]);
+        conflicts(path, [...routeObstacles, ...accessSolids]);
       const ride = (from: Point, out: Point, width: number) => {
         const edges = [-1, 1].map((side) => add(from, scale(left(out), side * (width / 2 - 0.35))));
         let reach = Infinity;
@@ -428,7 +473,7 @@ function fitHome(
         properties: {
           ...selected.properties,
           housingDesignId: h.id,
-          housingAssetVersion: '1',
+          housingAssetVersion: authoredHomeRevision(h),
           housingAssignmentSource: 'manual',
           housingPreviousEnginePlan: undefined,
           housingPlacementStatus: 'placed',
@@ -559,6 +604,12 @@ function fitHome(
             lot && setbacks
               ? 'Screened against the drawn lot, reported setbacks and mapped access.'
               : 'Enclosed footprint fits the existing pad with mapped access.',
+          evidence: {
+            setbacksRecorded: Boolean(setbacks),
+            frontageRecorded: Boolean(recordedFront),
+            heightRecorded: maxHeightFt != null && Number.isFinite(maxHeightFt) && maxHeightFt > 0,
+            siteBoundaryChecked: Boolean(site),
+          },
         },
       };
     }

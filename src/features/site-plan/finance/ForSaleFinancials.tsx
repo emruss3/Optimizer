@@ -36,7 +36,7 @@ export function forSaleSpecs(fin: FinancialsResult, src: ProformaSources, homes:
   const starts = val('fin_res', 'starts_per_month', 4);
   return [
     { key: 'homes', label: kind === 'th' ? 'Townhomes' : 'Homes (one per lot)', group: 'Program and price', unit: 'homes', value: homes, source: 'The plan on the sheet', ref: 'plan', locked: true },
-    { key: 'home_sf', label: 'Home size', group: 'Program and price', unit: 'sf', value: homeSf, source: flag(/^home_size/)?.replace(/^home_size_from_local_homes: /, '') ?? 'The engine\'s home size for the plan', ref: 'fn_plan_financials · vertical qty / homes' },
+    { key: 'home_sf', label: 'Home size', group: 'Program and price', unit: 'sf', value: homeSf, source: fin.house_pricing ? (fin.house_pricing.unassignedHomes > 0 ? 'Weighted from the selected houses and the engine allowance for remaining lots' : 'Weighted from the selected houses on the plan') : flag(/^home_size/)?.replace(/^home_size_from_local_homes: /, '') ?? 'The engine\'s home size for the plan', ref: 'fn_plan_financials · vertical qty / homes' },
     { key: 'price_per_home', label: 'Sale price per home', group: 'Program and price', unit: 'usd', value: price, source: flag(/^price_from|resale/)?.replace(/^price_from_new_home_sales: /, 'New-home sales: ') ?? 'The engine\'s sale price for the plan', ref: 'fn_plan_financials · gross sales / homes', chosen: !flag(/^price_from_new_home_sales/) },
     { key: 'price_growth', label: 'Sale price growth', group: 'Program and price', unit: 'pct', value: 0, source: 'Untrended, as the engine prices recorded sales', ref: 'none loaded', chosen: true },
     { key: 'land', label: 'Land', group: 'Cost', unit: 'usd', value: fin.uses?.land ?? 0, source: flag(/land_is_assessed/) ? 'The parcel\'s assessed value. Replace with the contract price' : 'Land in the engine\'s proforma', ref: 'fn_plan_financials · uses.land', chosen: !!flag(/land_is_assessed/) },
@@ -247,6 +247,23 @@ export const ForSaleFinancials: React.FC<{
         {n0(values.homes)} {kind === 'th' ? 'townhomes' : 'homes'} start {n0(values.starts_per_month, 1)} a month once the site is ready and close at {n0(values.sales_per_month, 1)} a month. Sales pay the next starts before any equity is called, so equity goes in once and peaks once.
         <span className="ml-2 text-gray-500">{edited ? `${edited} input${edited === 1 ? '' : 's'} edited` : 'All inputs from their sources'}</span>
       </div>
+      {fin.house_pricing && (
+        <Card title="House mix from the drawing" testid="fs-house-mix"
+          subtitle="The model uses one vertical cost rate and one sale rate per square foot. This schedule supplies the home count and conditioned area. It does not set bespoke rates by design.">
+          <Table cols={['Selected design', 'Beds', 'Homes', 'Heated SF each', 'Total heated SF']}
+            rows={[
+              ...fin.house_pricing.byDesign.map(group => [
+                group.design, group.beds == null ? '—' : n0(group.beds), n0(group.homes),
+                n0(group.heatedSf), n0(group.heatedSf * group.homes),
+              ]),
+              ...(fin.house_pricing.unassignedHomes > 0 && fin.house_pricing.allowanceHomeSf != null ? [[
+                'Without a selected plan or stated area · allowance', '—', n0(fin.house_pricing.unassignedHomes),
+                n0(fin.house_pricing.allowanceHomeSf), n0(fin.house_pricing.allowanceHomeSf * fin.house_pricing.unassignedHomes),
+              ]] : []),
+            ]}
+          />
+        </Card>
+      )}
       <div className="grid grid-cols-2 divide-gray-200 rounded-xl border border-gray-200 bg-white sm:grid-cols-5 sm:divide-x" data-testid="fs-kpis">
         {([
           ['Net sales', mm(t.netSales), `${usd(t.pricePerHome)} a home before selling costs`],

@@ -17,6 +17,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { PlannerContextResponse, PrecedentPriors } from './api/plannerContext';
 import type { MfCandidate, MfPlanResponse } from './api/generateMfPlan';
+import type { SavedSitePlan, SaveSitePlanInput } from '../../lib/sitePlanStorage';
+import { sfV1ToElements, type SfV1Response } from './api/sfV1Plan';
+import delk from './api/__fixtures__/delk-675423.json';
 
 // ── controllable async seams ────────────────────────────────────────────────
 
@@ -165,9 +168,14 @@ vi.mock('../../components/ErrorBoundary', () => ({
 }));
 vi.mock('./ui/Massing3D', () => ({ default: () => null }));
 vi.mock('./ui/KpiStrip', () => ({ default: () => null }));
+const savedPlansFixture = { plans: [] as SavedSitePlan[], save: vi.fn<(plan: SaveSitePlanInput) => void>() };
 vi.mock('./ui/ParametersPanel', () => ({
-  default: (props: { onGenerate: (n: number) => void }) => (
-    <button onClick={() => props.onGenerate(0)}>Run generate</button>
+  default: (props: { onGenerate: (n: number) => void; onSavePlan: (name: string) => void; onLoadPlan: (plan: SavedSitePlan) => void }) => (
+    <>
+      <button onClick={() => props.onGenerate(0)}>Run generate</button>
+      {savedPlansFixture.plans.map(plan => <button key={plan.id} type="button" onClick={() => props.onLoadPlan(plan)}>Open {plan.name}</button>)}
+      {savedPlansFixture.plans.length > 0 && <button type="button" onClick={() => props.onSavePlan('copy')}>Save a copy</button>}
+    </>
   ),
 }));
 vi.mock('./ui/ResultsPanel', () => ({
@@ -177,8 +185,8 @@ vi.mock('./ui/ResultsPanel', () => ({
 }));
 vi.mock('../../hooks/useSitePlans', () => ({
   useSitePlans: () => ({
-    plans: [], isLoading: false, error: null,
-    save: vi.fn(), remove: vi.fn(), setFavorite: vi.fn(),
+    plans: savedPlansFixture.plans, isLoading: false, error: null,
+    save: savedPlansFixture.save, remove: vi.fn(), setFavorite: vi.fn(),
   }),
 }));
 
@@ -308,6 +316,7 @@ beforeEach(() => {
   localStorage.setItem('pp.inspector', 'open');
   localStorage.setItem('pp.dock', 'open');
   vi.clearAllMocks();
+  savedPlansFixture.plans = [];
   permittedUsesMock.mockResolvedValue(['multi_family', 'single_family']);
   genV2Mock.mockImplementation(async (_fid, ctxId) => serverResp(ctxId));
   genLegacyMock.mockResolvedValue(null);
@@ -932,5 +941,32 @@ describe('SiteWorkspace: the drawing has the screen (the owner, 2026-11-12)', ()
     expect(localStorage.getItem('pp.dock')).toBe('open');
     fireEvent.click(screen.getByTestId('dock-tab-tabulation'));
     expect(screen.getByTestId('dock').getAttribute('data-open')).toBe('false');
+  });
+});
+
+describe('SiteWorkspace saved house planner versions', () => {
+  it('replaces the version ledger on reopen so locks and choices never leak across schemes', async () => {
+    const { elements, summary } = sfV1ToElements(delk.deep as unknown as SfV1Response);
+    const assignment = (designId: string, lock: boolean) => ({
+      designId, lock, scope: 'detached' as const, kind: 'concept' as const, intent: 'study' as const,
+      lotLabel: 'Lot 1', lotCentre: [-9664675.48, 4325110.24] as [number, number], lotAreaSf: 5367,
+    });
+    const snapshot = (id: string, designId: string, lock: boolean) => ({
+      id, parcel_id: '669046', name: id, elements, metrics: null, investment: null, violations: [],
+      config: { homePlanner: { version: 1, assignments: [assignment(designId, lock)], shown: 'deep search', sf: summary,
+        th: null, imperviousBaseSf: 1200, sfOptions: {}, thOptions: {}, basis: 'Saved house scheme', lineage: null } },
+    }) as SavedSitePlan;
+    savedPlansFixture.plans = [snapshot('Version A', 'tn-court-cottage-v1', false), snapshot('Version B', 'tn-narrow-infill-v1', true)];
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Version B' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
+    expect(savedPlansFixture.save).toHaveBeenLastCalledWith(expect.objectContaining({ config: expect.objectContaining({
+      homePlanner: expect.objectContaining({ shown: 'deep search', assignments: [assignment('tn-narrow-infill-v1', true)] }),
+    }) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Version A' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
+    expect(savedPlansFixture.save).toHaveBeenLastCalledWith(expect.objectContaining({ config: expect.objectContaining({
+      homePlanner: expect.objectContaining({ assignments: [assignment('tn-court-cottage-v1', false)] }),
+    }) }));
   });
 });

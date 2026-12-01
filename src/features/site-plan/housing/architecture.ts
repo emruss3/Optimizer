@@ -3,7 +3,7 @@ import { Frame, Kit, inRing, on, CONCRETE, mat, tone, type Mat, type Wall, type 
 import { drawWindowRoom, type WindowRoom } from '../ui/architecture/windowRooms';
 import type { Surface } from '../ui/renderModel';
 import { type HomeDesign, type Point, type Rect, type Face, type Finish } from './originalDesigns';
-import { floorBase, normal, pointOn, wallsFor, type WallRun } from './drawings';
+import { designBounds, floorBase, normal, pointOn, wallsFor, type WallRun } from './drawings';
 
 export const canonicalFront: Wall = { a: [0, 0], t: [1, 0], n: [0, -1], len: 1 };
 const surface: Record<Finish, Surface> = {
@@ -447,6 +447,7 @@ export function placedArchitecture(
   axisPoint: number[],
   lite: boolean,
   neighbours: number[][][],
+  mirror: 'none' | 'left-right' = 'none',
 ) {
   const dx = axisPoint[0]! - origin[0]!,
     dy = axisPoint[1]! - origin[1]!,
@@ -458,16 +459,42 @@ export function placedArchitecture(
     n: [dy / length, -dx / length],
     len: 1,
   };
-  const kit = new Kit(id, label);
+  const kit = new Kit(id, label, h.id);
   kit.lite = lite;
+  const [left, , width] = designBounds(h);
+  const reflectionLine = (2 * left + width) * FT;
+  const reflected = mirror === 'left-right';
+  const frame = new Frame(front);
+  const placePoint = ([x, y]: V2): V2 => frame.p(reflected ? reflectionLine - x : x, y);
+  const placeVector = ([x, y]: V2): V2 => {
+    const u = reflected ? -x : x;
+    return [u * front.t[0] - y * front.n[0], u * front.t[1] - y * front.n[1]];
+  };
   const ends: Face[] = [];
   if (h.attached) {
-    const [x, y, w, d] = h.volumes[0]!.rect,
-      f = new Frame(front);
+    const [x, y, w, d] = h.volumes[0]!.rect;
     for (const side of ['left', 'right'] as const) {
-      const sample = f.p((side === 'left' ? x - 1 : x + w + 1) * FT, (y + d / 2) * FT);
+      const sample = placePoint([(side === 'left' ? x - 1 : x + w + 1) * FT, (y + d / 2) * FT]);
       if (!neighbours.some((r) => inRing(sample[0], sample[1], r))) ends.push(side);
     }
   }
-  return drawHome(kit, h, front, ends);
+  // Compile in house coordinates, not lot coordinates. The same house keeps
+  // identical modeled details (including seeded window features) on another lot.
+  const model = drawHome(kit, h, canonicalFront, ends);
+  const placeRing = (ring: number[][]): number[][] => {
+    const mapped = ring.map(([x = 0, y = 0, ...z]) => [...placePoint([x, y]), ...z]);
+    // Preserve winding when reflecting faces.
+    return reflected ? mapped.reverse() : mapped;
+  };
+  for (const slab of model.slabs) {
+    slab.polygon = slab.polygon.map(placeRing);
+    if (slab.approach) {
+      slab.approach.start = placePoint(slab.approach.start);
+      slab.approach.end = placePoint(slab.approach.end);
+      if (slab.approach.facing) slab.approach.facing = placeVector(slab.approach.facing);
+    }
+  }
+  for (const face of [...model.glass, ...model.flats]) face.polygon = placeRing(face.polygon);
+  model.shrubs = model.shrubs.map(([x, y, radius]) => [...placePoint([x, y]), radius]);
+  return model;
 }

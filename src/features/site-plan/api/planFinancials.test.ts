@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { financialsPlan } from './planFinancials';
+import { describe, expect, it, vi } from 'vitest';
+import { fetchPlanFinancials, financialsPlan, type PricingFetcher } from './planFinancials';
 
 describe('financialsPlan retaining-wall metrics', () => {
   it('carries gradeSite wall face SF into metrics for MF sitework construction', () => {
@@ -26,5 +26,42 @@ describe('financialsPlan retaining-wall metrics', () => {
     const plan = financialsPlan({ kind: 'sf', units: 12, streetFt: 400, retainingWallSf: 0, retainingWallLf: 0 });
     expect(plan?.metrics).not.toHaveProperty('retaining_wall_sf');
     expect(plan?.metrics).not.toHaveProperty('retaining_wall_lf');
+  });
+});
+
+describe('selected-house pricing', () => {
+  const makePlan = (area: number, unassignedHomes = 4) => financialsPlan({
+    kind: 'sf', units: 1 + unassignedHomes,
+    houseInventory: {
+      assignedHomes: 1, assignedHeatedSf: area, unassignedHomes,
+      byDesign: [{ designId: 'plan', version: '1', design: 'House', beds: 3, heatedSf: area, homes: 1 }],
+    },
+  })!;
+  const engine = (units: number) => vi.fn<PricingFetcher>(async (_id, plan) => ({
+    available: true, units,
+    budget: [{ line: 'Vertical construction', qty: units * (Number(plan.home_sf) || 2110) }],
+  }));
+
+  it('prices a small-to-large swap on the same lot while keeping the other lot allowances fixed', async () => {
+    const rpc = engine(5);
+    const small = await fetchPlanFinancials(675423, makePlan(720), {}, rpc);
+    const large = await fetchPlanFinancials(675423, makePlan(1141), {}, rpc);
+    expect(small).toMatchObject({ available: true, house_pricing: { homeSf: 1832, allowanceHomeSf: 2110 }, budget: [{ qty: 9160 }] });
+    expect(large).toMatchObject({ available: true, house_pricing: { homeSf: 1916.2, allowanceHomeSf: 2110 }, budget: [{ qty: 9581 }] });
+    expect(rpc.mock.calls.every(([, p]) => !('house_inventory' in p))).toBe(true);
+    expect(rpc.mock.calls[3]?.[2]).toMatchObject({ home_sf: 1916.2 });
+  });
+
+  it('prices a fully assigned scheme without a market-size request', async () => {
+    const rpc = engine(1);
+    await expect(fetchPlanFinancials(675423, makePlan(1141, 0), {}, rpc)).resolves.toMatchObject({
+      house_pricing: { homeSf: 1141, allowanceHomeSf: null },
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not present a successful price when the engine ignored design sizing', async () => {
+    const rpc = vi.fn<PricingFetcher>().mockResolvedValue({ available: true, units: 5, budget: [{ line: 'Vertical construction', qty: 10550 }] });
+    await expect(fetchPlanFinancials(675423, makePlan(720), {}, rpc)).resolves.toMatchObject({ available: false });
   });
 });

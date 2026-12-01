@@ -45,7 +45,10 @@ describe('design maturity ≠ fit ≠ placement', () => {
         housingAssignmentSource: 'manual',
         housingPlacementStatus: 'placed',
       }),
-    ).toBe('applied-locked');
+    ).toBe('applied');
+    expect(placementStateFromHouse({
+      housingDesignId: 'x', housingPlacementStatus: 'placed', housingAssignmentLocked: true,
+    })).toBe('applied-locked');
   });
 
   it('keeps authored designs schematic until dimensioned sheets exist', () => {

@@ -7,6 +7,7 @@
  * fids elsewhere.
  */
 import site from '../../../../qa/sites/the-lanes/site.json';
+import { WEST_HEIMAN_IDS, WEST_HEIMAN_TYPE_IDS } from './westHeimanDesigns';
 
 type SiteUnit = {
   index: number;
@@ -157,15 +158,19 @@ export const LANES_G2_MISSING: readonly { id: string; item: string; blocks: stri
  * (program + street face; room positions after nearest B/E/F plan).
  */
 export const LANES_CATALOGUE_BY_TYPE: Readonly<Record<string, string | null>> = {
-  A: 'tn-west-heiman-a-presentation-v1',
-  B: 'tn-west-heiman-b2-study-v1',
-  C: 'tn-west-heiman-c-presentation-v1',
-  D: 'tn-west-heiman-d-presentation-v1',
-  E: 'tn-west-heiman-e2-study-v1',
-  F: 'tn-west-heiman-f2-study-v1',
-  G: 'tn-west-heiman-g-presentation-v1',
-  H: 'tn-west-heiman-h-presentation-v1',
+  A: WEST_HEIMAN_TYPE_IDS.A,
+  B: WEST_HEIMAN_IDS[0],
+  C: WEST_HEIMAN_TYPE_IDS.C,
+  D: WEST_HEIMAN_TYPE_IDS.D,
+  E: WEST_HEIMAN_IDS[1],
+  F: WEST_HEIMAN_IDS[2],
+  G: WEST_HEIMAN_TYPE_IDS.G,
+  H: WEST_HEIMAN_TYPE_IDS.H,
 };
+
+/** Project collection follows the same source mapping as recorded placements. */
+export const LANES_PROJECT_DESIGN_IDS: readonly string[] = Object.values(LANES_CATALOGUE_BY_TYPE)
+  .filter((id): id is string => id !== null);
 
 /** Types whose room positions remain schematic (presentation set, not Revision 14 sheets). */
 export const LANES_SCHEMATIC_TYPES = new Set(['A', 'C', 'D', 'G', 'H']);

@@ -8,6 +8,9 @@ import {
   lanesUnitByIndex,
 } from './theLanesRoute';
 import { WEST_HEIMAN_IDS } from './westHeimanDesigns';
+import { LANES_PROJECT_DESIGN_IDS, lanesDesignForType } from './lanesParcels';
+import { HOME_DESIGNS } from './originalDesigns';
+import { isAuthoredDesignExactReady } from './catalogEvidence';
 
 describe('canonical The Lanes project ↔ parcel linkage (P1)', () => {
   const link = PROJECT_PLAN_LINKS.find((l) => l.projectId === 'the-lanes-2500-w-heiman')!;
@@ -26,19 +29,30 @@ describe('canonical The Lanes project ↔ parcel linkage (P1)', () => {
     const hit = projectPlansFor(LANES_IDS.masterFid);
     expect(hit).not.toBeNull();
     expect(hit!.project.name).toMatch(/The Lanes/);
-    expect(hit!.designIds).toEqual([...WEST_HEIMAN_IDS]);
+    expect(hit!.designIds).toEqual([...LANES_PROJECT_DESIGN_IDS]);
     expect(isProjectPlanParcel(661807)).toBe(true);
   });
 
   it('resolves My Plans on the common element and each Phase 1 child unit', () => {
-    expect(projectPlansFor(LANES_IDS.commonFid)?.designIds).toEqual([...WEST_HEIMAN_IDS]);
+    expect(projectPlansFor(LANES_IDS.commonFid)?.designIds).toEqual([...LANES_PROJECT_DESIGN_IDS]);
     for (const u of LANES_PHASE1_UNITS) {
       const hit = projectPlansFor(u.ogcFid);
       expect(hit?.project.projectId).toBe('the-lanes-2500-w-heiman');
-      expect(hit?.designIds).toHaveLength(3);
+      expect(hit?.designIds).toHaveLength(8);
+      expect(hit?.designIds).toContain(lanesDesignForType(u.recordedType).designId);
     }
     expect(lanesUnitByIndex(37)?.ogcFid).toBe(670578);
     expect(projectPlansFor(670578)?.designIds).toContain(WEST_HEIMAN_IDS[0]);
+  });
+
+  it('links all eight distinct sourced studies and does not invent a shipped dimensioned plan', () => {
+    const ids = LANES_PROJECT_DESIGN_IDS;
+    expect(ids).toHaveLength(8);
+    expect(new Set(ids).size).toBe(8);
+    for (const id of ids) {
+      expect(HOME_DESIGNS.some(d => d.id === id)).toBe(true);
+      expect(isAuthoredDesignExactReady(id)).toBe(false);
+    }
   });
 
   it('does not link numbered neighbours or unrelated parcels', () => {

@@ -23,6 +23,8 @@ import { Render4kPanel } from './Render4kPanel';
 import type { RenderCameraId } from './exportJob';
 import { mark, markOnce } from '../../../lib/timeline';
 import { RENDER_ACTION_EVENT, type RenderAction } from './renderActions';
+import { pendingHomeFocus } from './homeFocus';
+import { HomeModelNotice } from '../ui/HomeModelNotice';
 
 export interface RenderReferenceView {
   label: string;
@@ -172,7 +174,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const revision = useRef(scene.identity.revision);
   revision.current = scene.identity.revision;
   const previewHouse = useRef<string | undefined>(undefined);
-  previewHouse.current = useMemo(() => elements.find(el => Array.isArray(el.properties.homeOrigin))?.id, [elements]);
+  previewHouse.current = data.authoredHomes?.[0];
   // a scene whose houses are all engine pads (no home plan) is site context, never a home presentation (audit eb378b1)
   const padOnly = useRef(false);
   padOnly.current = useMemo(() => elements.some(isProvisionalPad) && !elements.some(e => e.type === 'building' && typeof e.properties.housingDesignId === 'string'), [elements]);
@@ -375,7 +377,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     frameStudy(first);
   }, [painted, referenceStudy]);
 
-  const frame = useCallback((shot: Shot | 'fit', opts: { record?: boolean } = {}) => {
+  const focusBuildingRef = useRef<(id: string) => void>(() => undefined);
+  const frame = useCallback((shot: Shot | 'fit', opts: { record?: boolean; subjectId?: string } = {}) => {
     const r = rig.current;
     if (!r) return;
     if (opts.record !== false) pushPose();
@@ -407,7 +410,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       const cv = canvas.current;
       const picture = cv ? cv.clientWidth / Math.max(1, cv.clientHeight) : r.camera.aspect;
       const { subjects, obstacles, roads, trees, approaches, foreground, garagePavementAt } = r.model.ground;
-      const chosen = selectedRef.current;
+      const chosen = opts.subjectId ?? selectedRef.current;
       const house = chosen && subjects.some(s => s.id === chosen) ? chosen : previewHouse.current;
       let entranceWalks = house ? approaches.filter(a => a.building === house) : approaches;
       const placesFor = (walks: typeof approaches) => shot === 'approach' ? approachShots(walks, subjects, obstacles, trees, r.model.groundAt, foreground, picture)
@@ -455,6 +458,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
               ? `${asked}: the best eye-level place found still has ${buildingLabel(checked.shot.subject)} partly hidden (${Math.round(checked.seen.visible * 100)}% visible).`
               : null));
           } else {
+            if (opts.subjectId) {
+              focusBuildingRef.current(opts.subjectId);
+              return;
+            }
             placeAerial(rr, 'iso');
             rr.controls.minDistance = 8;
             rr.controls.maxPolarAngle = Math.PI / 2;
@@ -487,8 +494,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
 
   // Focus selection: the selected building framed, the orbit turning around it, from the direction the
   // camera faces now; the view before is kept for Previous view (navigation audit 11-27)
-  const focusSelected = useCallback(() => {
-    const r = rig.current, id = selectedRef.current;
+  const focusBuilding = useCallback((id: string | null | undefined) => {
+    const r = rig.current;
     const pick = id ? r?.model.pick.find(m => m.userData.id === id) : undefined;
     if (!r || !pick) return;
     pushPose();
@@ -536,13 +543,16 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     lastShot.current = {
       shot: 'focus', basis: `Focused on ${label}: the orbit turns around it${how}${seen ? `; ${seenWords(seen, label)}` : ''}`,
       position: [r.camera.position.x, -r.camera.position.z, r.camera.position.y], target: [centre.x, -centre.z, centre.y], fovDeg: r.camera.fov,
-      ...(seen ? { subject: seen.subject, seen: { ...seen, tried: 1, quality: seen.visible >= 0.6 ? 'good' : 'partial' } } : {}),
+      ...(id ? { subject: id } : {}),
+      ...(seen ? { seen: { ...seen, tried: 1, quality: seen.visible >= 0.6 ? 'good' : 'partial' } } : {}),
     };
     setShotNote(null);
     setSightNote(null);
     setShotStamp(n => n + 1);
     r.request();
   }, [pushPose, scene]);
+  focusBuildingRef.current = focusBuilding;
+  const focusSelected = useCallback(() => focusBuilding(selectedRef.current), [focusBuilding]);
 
   // build the model and the stage when the plan changes
   useEffect(() => {
@@ -743,9 +753,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     return () => {
       active = false;
       clearTimeout(settle);
-      stood.current = { revision: modelRevision, scheme: scene.identity.key, compare: homeCompare, review: look === 'review' && !present, position: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
+      stood.current = { revision: modelRevision, scheme: scene.identity.key, ...(homeCompare == null ? {} : { compare: homeCompare }), review: reviewLook, position: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
       remember3D(scene.identity.parcelId, {
-        revision: modelRevision, review: stood.current.review,
+        revision: modelRevision, review: reviewLook,
         position: camera.position.toArray() as [number, number, number], target: controls.target.toArray() as [number, number, number], fov: camera.fov,
         ...(lastShot.current ? { shot: lastShot.current.shot, basis: lastShot.current.basis } : {}),
       });
@@ -769,17 +779,20 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   // Do not re-frame on later rebuilds of the same token (avoids fighting the user).
   const framedHomeToken = useRef(0);
   useEffect(() => {
-    if (!ready || !focusHomeToken || !focusHomeId) return;
-    if (previewHouse.current !== focusHomeId) return;
-    if (framedHomeToken.current === focusHomeToken) return;
+    if (!ready) return;
     const r = rig.current;
-    if (!r?.model.ground.subjects.some((s) => s.id === focusHomeId)) return;
-    frame('street');
+    if (!r) return;
+    const pending = pendingHomeFocus({
+      id: focusHomeId, token: focusHomeToken, framedToken: framedHomeToken.current,
+      authored: data.authoredHomes ?? [], subjects: r.model.ground.subjects,
+    });
+    if (!pending) return;
+    frame('street', { subjectId: pending.id });
     // Some valid lots don't have a defensible street camera. Keep the preview
     // tied to the selected house instead of jumping out to the full site.
-    if (lastShot.current?.shot !== 'street') focusSelected();
-    framedHomeToken.current = focusHomeToken;
-  }, [ready, built, focusHomeToken, focusHomeId, frame, focusSelected]);
+    if (lastShot.current?.shot !== 'street' || lastShot.current.subject !== pending.id) focusBuilding(pending.id);
+    framedHomeToken.current = pending.token;
+  }, [ready, built, focusHomeToken, focusHomeId, frame, focusBuilding, data.authoredHomes]);
 
   useEffect(() => {
     const r = rig.current;
@@ -869,7 +882,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     }
   }, [scene, archStyle]);
   // a new plan, or the same plan in another style, is a new picture
-  useEffect(() => { setPhoto({ status: 'idle' }); }, [scene.identity.revision, archStyle]);
+  useEffect(() => { setPhoto({ status: 'idle' }); }, [scene.identity.revision, scene.identity.appearanceRevision, archStyle]);
 
   const tagged = scene.buildings.filter(b => b.tagOnPlan);
   const selected = selectedId ? scene.buildings.find(b => b.id === selectedId) ?? null : null;
@@ -894,7 +907,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
 
   return (
     <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
-      <canvas ref={canvas} className="block w-full h-full touch-none" aria-label="Rendering of the site plan" />
+      <canvas ref={canvas} className="block w-full h-full touch-none" aria-label="Rendering of the site plan" data-appearance-revision={scene.identity.appearanceRevision} />
+      {photo.status !== 'done' && <HomeModelNotice issues={data.homeModelIssues} selectedId={selectedId} />}
       {/* Review reads the site data; light, style and photoreal belong to showing it */}
       {!showy && (
         <div className="absolute top-2 left-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm" data-testid="look-note">

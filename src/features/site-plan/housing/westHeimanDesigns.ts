@@ -162,35 +162,41 @@ type LanesType = keyof typeof WEST_HEIMAN_TYPE_IDS;
 
 const TYPE_SHEETS: Record<LanesType, {
   base: 'B2' | 'E2' | 'F2'; sheet: string; program: string; rename?: Record<string, string>;
+  sourceProgram: NonNullable<HomeDesign['sourceProgram']>;
   palette: [string, string, string]; baseFinish: Volume['finish']; entryDoor: string; windowFrame: string; roof?: 'metal' | 'shingle';
   materials: string;
 }> = {
   A: {
     base: 'E2', sheet: '001a/002a',
+    sourceProgram: { beds: 3, baths: 2.5 },
     program: 'Entry and garage; living floor with living, dining, kitchen, powder, furnace room and a balcony; three bedrooms and two baths on the top floor',
     palette: ['#7e8e96', '#e6e0d4', '#5d4a3b'], baseFinish: 'stone', entryDoor: '#a99c84', windowFrame: '#1d1f21',
     materials: 'Horizon stone veneer (Sedona) base; Hardie plank Boothbay Blue; Timber Bark fascia; black front windows; front door Foothills SW7514',
   },
   C: {
     base: 'B2', sheet: '001c/002c', rename: { 'Bedroom 3': 'Flex', 'Closet 3': 'Flex storage' },
+    sourceProgram: { beds: 3 },
     program: 'Entry, flex room and garage; living, dining and kitchen with bath 3 and bedroom 3; two bedrooms, laundry and furnace room on the top floor',
     palette: ['#4b3c32', '#ddd8cc', '#95978a'], baseFinish: 'stone', entryDoor: '#8f8a80', windowFrame: '#1d1f21',
     materials: 'Horizon stone veneer (Hermitage) base; front Hardie panel and batten Evergreen Fog SW9130; Hardie plank Rich Espresso; Iron Gray fascia; front door Adaptive Shade SW7053',
   },
   D: {
-    base: 'F2', sheet: '001d/002d', rename: { Study: 'Bedroom 3', 'Entry to study': 'Hallway' },
+    base: 'F2', sheet: '001d/002d', rename: { Study: 'Bedroom 3', 'Entry to study': 'Front landing' },
+    sourceProgram: { beds: 3, baths: 3 },
     program: 'Entry with a front porch, furnace room and garage; living, dining, kitchen, bedroom 3 and bath 3; two bedrooms, two baths and laundry on the top floor',
     palette: ['#a69d8a', '#ece7dc', '#6a5848'], baseFinish: 'limewash', entryDoor: '#7b8d68', windowFrame: '#1d1f21', roof: 'metal',
     materials: 'Common bond brick, Nolin River (white) base; Hardie plank Cobblestone with board and batten Timber Bark; dark gray standing-seam roof; front door Garden Oasis BM699',
   },
   G: {
-    base: 'F2', sheet: '001g/002g', rename: { Study: 'Bedroom 3', 'Entry to study': 'Hallway' },
+    base: 'F2', sheet: '001g/002g', rename: { Study: 'Bedroom 3', 'Entry to study': 'Front landing' },
+    sourceProgram: { beds: 4, baths: 3.5 },
     program: 'Entry, bedroom 4, bath 3 and garage; living, kitchen, powder, furnace room and a balcony; three bedrooms, two baths and laundry on the top floor',
     palette: ['#76776f', '#e3e1da', '#243a42'], baseFinish: 'lap', entryDoor: '#3c4c5b', windowFrame: '#1d1f21',
     materials: 'Hardie plank Aged Pewter; front vertical V-groove Dark Night SW6237; DaVinci shake (Black Oak) window awning; front door Anchors Aweigh SW9179',
   },
   H: {
     base: 'B2', sheet: '001h/002h', rename: { 'Bedroom 3': 'Bedroom 4', 'Closet 3': 'Closet 4', 'Bath 3': 'Bath 4' },
+    sourceProgram: { beds: 4, baths: 4 },
     program: 'Entry, bedroom 4, bath 4 and garage; living, kitchen, bedroom 3 and bath 3 with a balcony; two bedrooms, two baths and laundry on the top floor, open to below',
     palette: ['#6a5848', '#e6e1d6', '#2e3236'], baseFinish: 'brick', entryDoor: '#8a8a5e', windowFrame: '#1d1f21',
     materials: 'Common queen brick, Pin Oak base; Hardie plank Timber Bark; DaVinci shake (Black Oak) straight mansard; Iron Gray fascia; front door Artichoke SW6179',
@@ -206,6 +212,7 @@ function westHeimanType(t: LanesType): HomeDesign {
     id: WEST_HEIMAN_TYPE_IDS[t],
     name: `West Heiman ${t}`,
     description: `${s.program}. Street face from the type's elevation sheet: ${s.materials}. Room positions follow the ${s.base} plan (schematic until sheet ${s.sheet.split('/')[0]} is digitised).`,
+    sourceProgram: s.sourceProgram,
     palette: s.palette,
     entryDoor: s.entryDoor,
     windowFrame: s.windowFrame,

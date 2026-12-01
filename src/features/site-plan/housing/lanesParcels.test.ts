@@ -5,6 +5,7 @@ import {
   LANES_IDS,
   LANES_PHASE1_UNITS,
   LANES_G2_MISSING,
+  LANES_PROJECT_DESIGN_IDS,
   isLanesParcel,
   lanesProjectParcelIds,
   lanesProjectParcelsComplete,
@@ -52,8 +53,8 @@ describe('single-source The Lanes fids (Eric #282: re-plat must not empty My Pla
     expect(ids).toHaveLength(22);
     expect(lanesProjectParcelsComplete(ids)).toBe(true);
     expect(LANES_PARCEL_TABLE_INCOMPLETE).toBe(false);
-    expect(projectPlansFor(LANES_IDS.masterFid)?.designIds).toHaveLength(3);
-    expect(projectPlansFor(LANES_IDS.commonFid)?.designIds).toHaveLength(3);
+    expect(projectPlansFor(LANES_IDS.masterFid)?.designIds).toEqual(LANES_PROJECT_DESIGN_IDS);
+    expect(projectPlansFor(LANES_IDS.commonFid)?.designIds).toEqual(LANES_PROJECT_DESIGN_IDS);
     for (const u of LANES_PHASE1_UNITS) {
       expect(projectPlansFor(u.ogcFid)?.project.projectId).toBe('the-lanes-2500-w-heiman');
       expect(isLanesParcel({ ogc_fid: u.ogcFid })).toBe(true);

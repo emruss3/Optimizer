@@ -1,0 +1,54 @@
+import { findHome, type HomeDesign } from '../housing/originalDesigns';
+
+type Point = [number, number];
+export type HomeRenderIdentity =
+  | { status: 'plan-model'; design: HomeDesign; revision: string; modelFingerprint: string; mirror: 'none' | 'left-right'; origin: Point; axis: Point }
+  | { status: 'schematic'; reason: string };
+
+const point = (p: unknown): Point | null =>
+  Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? [p[0], p[1]] : null;
+
+/** Authored plan IDs carry a revision suffix. Do not resolve an unknown saved revision to the current model. */
+export const authoredHomeRevision = (home: HomeDesign): string => /-v(\d+)$/.exec(home.id)?.[1] ?? '1';
+
+const fingerprints = new WeakMap<HomeDesign, string>();
+export function authoredHomeModelFingerprint(home: HomeDesign): string {
+  const cached = fingerprints.get(home);
+  if (cached) return cached;
+  let hash = 0x811c9dc5;
+  // The compiler version must change when a rendering rule changes the authored shape.
+  const source = 'house-mesh-v2:' + JSON.stringify(home);
+  for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 0x01000193);
+  const value = (hash >>> 0).toString(16).padStart(8, '0');
+  fingerprints.set(home, value);
+  return value;
+}
+
+export function homeMirrorValue(p: Record<string, unknown>): unknown {
+  return p.housingMirror ?? p.homeMirror ?? p.mirrored ?? 'none';
+}
+
+/** Exactness is about the selected authored model, not an assertion of as-built or permit accuracy. */
+export function resolveHomeRender(p: Record<string, unknown>): HomeRenderIdentity | null {
+  if (typeof p.housingDesignId !== 'string' && typeof p.housePlan !== 'string') return null;
+  const schematic = (reason: string): HomeRenderIdentity => ({ status: 'schematic', reason });
+  const design = findHome(p.housingDesignId);
+  if (!design) return schematic('No authored 3D geometry is available for this plan.');
+  const revision = authoredHomeRevision(design);
+  if (p.housingAssetVersion !== revision) return schematic('The selected authored model revision is unavailable.');
+  if (p.housingPlacementStatus === 'unplaced' || p.housingPlacementStatus === 'schematic')
+    return schematic('The home has no resolved authored placement.');
+  if (p.housingElevation != null && p.housingElevation !== 'Original')
+    return schematic('The selected alternate elevation has not been modeled.');
+  const rawMirror = homeMirrorValue(p);
+  if (rawMirror !== 'none' && rawMirror !== 'left-right' && rawMirror !== 'x' && rawMirror !== true && rawMirror !== false)
+    return schematic('The selected mirroring mode is not supported.');
+  const origin = point(p.homeOrigin), axis = point(p.homeAxis);
+  const length = origin && axis ? Math.hypot(axis[0] - origin[0], axis[1] - origin[1]) : Number.NaN;
+  if (!origin || !axis || !Number.isFinite(length) || length < 0.01)
+    return schematic('The house placement frame is missing or invalid.');
+  return {
+    status: 'plan-model', design, revision, modelFingerprint: authoredHomeModelFingerprint(design), origin, axis,
+    mirror: rawMirror === 'left-right' || rawMirror === 'x' || rawMirror === true ? 'left-right' : 'none',
+  };
+}

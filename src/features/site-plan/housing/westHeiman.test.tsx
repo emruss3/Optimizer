@@ -133,7 +133,7 @@ describe('West Heiman per-lot placement', () => {
     const onClose = vi.fn();
     render(<HomeStudio elements={elements} selected="test-lot-2" designs={[WEST_HEIMAN_DESIGNS[1]!]} stockPlans={[]}
       onPreview={onPreview} onClose={onClose} onApplyConcept={onApply} />);
-    fireEvent.click(screen.getByRole('tab', { name: /Authored catalog/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Concept studies/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Interiors' }));
     expect(screen.getAllByRole('img', { name: /West Heiman E2, illustrative/i })).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Preview on site' }));
@@ -141,9 +141,9 @@ describe('West Heiman per-lot placement', () => {
     fireEvent.click(screen.getByTestId('home-concept-preview-3d'));
     expect(onPreview).toHaveBeenLastCalledWith(expect.objectContaining({ house: 'test-pad-2', name: 'West Heiman E2' }), '3d');
     expect(onApply).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole('button', { name: 'Apply to Lot 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply concept study to Lot 2' }));
     expect(onClose).not.toHaveBeenCalled();
-    expect(onApply).toHaveBeenCalledWith(WEST_HEIMAN_IDS[1], 'test-pad-2');
+    expect(onApply).toHaveBeenCalledWith(WEST_HEIMAN_IDS[1], 'test-pad-2', false, 'study');
     expect(onApply.mock.results[0]?.value).toMatchObject({ ok: true, name: 'West Heiman E2' });
   });
 });
@@ -176,24 +176,90 @@ describe('Buildable plans: the whole catalogue, fit per lot, one target (handoff
     expect(compatibleLots(WEST_HEIMAN_DESIGNS[0]!, elements.filter(e => e.properties?.house), elements)).toEqual([]);
   });
 
-  it('opens on the authored catalogue with one target lot, and My plans says when none are linked', () => {
+  it('requires recorded lot evidence and separates geometric passing from a released model', async () => {
+    const { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } = await import('./catalogFit');
+    const base = plan();
+    const house = base.find(e => e.id === 'test-pad-2')!;
+    const [provisional] = catalogFitRows([WEST_HEIMAN_DESIGNS[0]!], house, base, polygon(-10, 0, 124, 86), 45,
+      { governingRulesLoaded: true });
+    expect(provisional?.fitState).toBe('provisional');
+    expect(isStudyCatalogCandidate(provisional!)).toBe(true);
+    expect(isVerifiedCatalogCandidate(provisional!)).toBe(false);
+
+    const recordedFront = base.map(e => e.id === 'test-lot-2' ? {
+      ...e, properties: { ...e.properties, homeFrontage3857: [frame.fromFeet([38, 0]), frame.fromFeet([76, 0])] },
+    } : e);
+    const [checked] = catalogFitRows([WEST_HEIMAN_DESIGNS[0]!], house, recordedFront, polygon(-10, 0, 124, 86), 45,
+      { governingRulesLoaded: true });
+    expect(checked?.fitState).toBe('checked');
+    expect(checked?.result?.placement?.evidence).toEqual({
+      frontageRecorded: true, setbacksRecorded: true, siteBoundaryChecked: true, heightRecorded: true,
+    });
+    expect(isVerifiedCatalogCandidate(checked!)).toBe(false);
+  });
+
+  it('does not place a concept into the second member of a mapped no-build MultiPolygon', () => {
+    const base = plan();
+    const house = base.find(e => e.id === 'test-pad-2')!;
+    const noBuild = element('mapped-multi-hazard', 'No-build area', 'other', {
+      type: 'MultiPolygon',
+      coordinates: [polygon(-100, 0, -80, 86).coordinates, polygon(38, 0, 76, 86).coordinates],
+    } as unknown as Element['geometry'], { noBuild: true });
+    expect(placeHome(WEST_HEIMAN_DESIGNS[0]!, house, [...base, noBuild]).placement).toBeUndefined();
+  });
+
+  it('opens verified-only on one target lot and reveals geometry-clear concepts only after opt-in', () => {
     const elements = plan();
     render(<HomeStudio elements={elements} selected="test-pad-2" stockPlans={[]} onPreview={() => undefined} onClose={() => undefined} />);
-    expect(screen.getByRole('tab', { name: /Authored catalog/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('home-tab-verified').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('home-no-verified')).toBeTruthy();
+    expect(screen.queryByTestId('home-design-tn-west-heiman-b2-study-v1')).toBeNull();
+    fireEvent.click(screen.getByTestId('home-tab-catalog'));
     expect(screen.getAllByLabelText('Target house lot')).toHaveLength(1);
     expect((screen.getByTestId('home-target-lot') as HTMLSelectElement).value).toBe('test-pad-2');
     expect(screen.getByTestId('home-design-tn-west-heiman-b2-study-v1').getAttribute('data-fit')).toBe('fits');
-    expect(screen.getByTestId('home-design-source').textContent).toContain('Authored concept · schematic');
+    fireEvent.click(screen.getByTestId('home-design-tn-west-heiman-b2-study-v1'));
+    expect(screen.getByTestId('home-design-source').textContent).toContain('Architect-sheet study · schematic');
     fireEvent.click(screen.getByTestId('home-tab-mine'));
     expect(screen.getByTestId('home-mine-empty').textContent).toContain('No project plans linked');
   });
 
-  it('opens on My plans when the parcel\'s project links designs', () => {
+  it('keeps failed candidates out of concept placement and available in the library', () => {
+    const elements = plan().filter(e => e.id !== 'alley' && e.id !== 'link');
+    const onApply = vi.fn();
+    render(<HomeStudio elements={elements} selected="test-lot-2" designs={WEST_HEIMAN_DESIGNS} stockPlans={[]}
+      onPreview={() => undefined} onClose={() => undefined} onApplyConcept={onApply} />);
+    fireEvent.click(screen.getByTestId('home-tab-catalog'));
+    expect(screen.getByTestId('home-no-study-fit')).toBeTruthy();
+    expect(screen.queryByTestId('home-design-tn-west-heiman-b2-study-v1')).toBeNull();
+    fireEvent.click(screen.getByTestId('home-tab-library'));
+    expect(screen.getByTestId('home-design-tn-west-heiman-b2-study-v1').getAttribute('data-fit')).toBe('no-fit');
+    expect(screen.queryByTestId('home-concept-apply')).toBeNull();
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('only preselects compatible group lots, and submits a single explicitly provisional batch', async () => {
+    const elements = plan();
+    const onApplyMany = vi.fn();
+    render(<HomeStudio elements={elements} selected="test-lot-1" initialHouseIds={['test-pad-2', 'removed-pad']}
+      designs={[WEST_HEIMAN_DESIGNS[1]!]} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined}
+      onApplyConceptMany={onApplyMany} />);
+    fireEvent.click(screen.getByTestId('home-tab-catalog'));
+    fireEvent.click(screen.getByLabelText(/Lock this choice/));
+    fireEvent.click(screen.getByTestId('home-find-compatible'));
+    expect(await screen.findByTestId('home-concept-bulk')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('home-concept-apply-many'));
+    expect(onApplyMany).toHaveBeenCalledWith(WEST_HEIMAN_IDS[1], ['test-pad-1', 'test-pad-2'], true, 'study');
+  });
+
+  it('keeps linked My plans distinct from verified placement', () => {
     const elements = plan();
     render(<HomeStudio elements={elements} selected="test-pad-1" stockPlans={[]} projectDesignIds={WEST_HEIMAN_IDS} projectName="QA fixture"
       onPreview={() => undefined} onClose={() => undefined} />);
-    expect(screen.getByRole('tab', { name: /My plans · 3/ }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByTestId('home-target-fits').textContent).toBe('3 of 3 project plans fit this lot');
+    expect(screen.getByTestId('home-tab-verified').getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByTestId('home-tab-mine'));
+    expect(screen.getByTestId('home-target-fits').textContent).toBe('3 of 3 clear modeled geometry');
+    expect(screen.queryByTestId('home-concept-apply')).toBeNull();
   });
 });
 
@@ -203,7 +269,7 @@ describe('project plan links', () => {
     const lanes = PROJECT_PLAN_LINKS.find(l => l.projectId === 'the-lanes-2500-w-heiman');
     expect(lanes?.missing).toMatch(/2022SP-062-001/);
     expect(lanes?.parcels.length).toBeGreaterThanOrEqual(22);
-    expect(projectPlansFor('661807')?.designIds).toHaveLength(3);
+    expect(projectPlansFor('661807')?.designIds).toHaveLength(8);
     expect(projectPlansFor('675423')).toBeNull();
     expect(projectPlansFor('1', [{ projectId: 'p', name: 'P', parcels: ['1'], designIds: ['x'], missing: null, provenance: 'test' }])?.designIds).toEqual(['x']);
   });
@@ -213,6 +279,7 @@ describe('feet in the studio read to two decimals at most (owner, 11-27)', () =>
   it('shows 19.77 × 44.45-style sizes, never a long float', () => {
     const elements = plan();
     render(<HomeStudio elements={elements} selected="test-pad-1" designs={[WEST_HEIMAN_DESIGNS[0]!]} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined} />);
+    fireEvent.click(screen.getByTestId('home-tab-library'));
     const text = document.body.textContent ?? '';
     const size = /(\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) ft incl\. porches/.exec(text);
     expect(size).not.toBeNull();

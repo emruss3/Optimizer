@@ -6,6 +6,12 @@
  * generator's unit count and the panel shows the financed count beside it; any signed-in user may see it.
  */
 import { supabase } from '../../../lib/supabase';
+import type { HousePricingTakeoff } from '../housing/pricingTakeoff';
+
+export interface HousePricingBasis extends HousePricingTakeoff {
+  homeSf: number;
+  allowanceHomeSf: number | null;
+}
 
 export interface FinancialsUses {
   land?: number; building?: number; soft_costs?: number; city_fees?: number; developer_fee?: number; financing_fee?: number;
@@ -41,6 +47,7 @@ export interface FinancialsResult {
   budget?: Array<{ line: string; qty?: number; qty_unit?: string; rate?: number; amount?: number }>;
   options?: { hold_years?: number; refinance?: boolean };
   flags?: string[];
+  house_pricing?: HousePricingBasis;
 }
 export type Financials = FinancialsResult | { available: false; reason: string };
 
@@ -51,6 +58,8 @@ export interface FinancialsOptions {
   refinance?: boolean;
   /** false: the model's own inputs instead of the market figures */
   use_market_stats?: boolean;
+  /** Engine sizing input derived from the committed drawing. */
+  home_sf?: number;
 }
 
 /** The plan as the engine reads it (fn_plan_takeoff): the product, homes or units, area, stories, stalls. */
@@ -59,6 +68,7 @@ export function financialsPlan(sheet: {
   units?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null;
   generatorVersion?: string | null; planPattern?: string | null;
   siteAcres?: number | null; homeSf?: number | null; streetFt?: number | null; unitWidthFt?: number | null;
+  houseInventory?: HousePricingTakeoff | null;
   /** Retaining-wall exposed face SF from gradeSite (length × height) — construction, not cut/fill. */
   retainingWallSf?: number | null;
   /** Retaining-wall length LF from gradeSite wall polylines. */
@@ -74,24 +84,60 @@ export function financialsPlan(sheet: {
     return { metrics, ...(sheet.generatorVersion ? { generator_version: sheet.generatorVersion } : {}), ...(sheet.planPattern ? { plan_pattern: sheet.planPattern } : {}) };
   }
   if (!sheet.units) return null;
+  const housing = {
+    ...(sheet.homeSf ? { home_sf: sheet.homeSf } : {}),
+    ...(sheet.houseInventory ? { house_inventory: sheet.houseInventory } : {}),
+  };
   if (sheet.kind === 'th') {
     put('units', sheet.units); put('unit_w_ft', sheet.unitWidthFt ?? 24); put('street_ft', sheet.streetFt);
-    return { product: 'th', metrics, ...(sheet.siteAcres ? { site_acres: sheet.siteAcres } : {}), ...(sheet.homeSf ? { home_sf: sheet.homeSf } : {}) };
+    return { product: 'th', metrics, ...(sheet.siteAcres ? { site_acres: sheet.siteAcres } : {}), ...housing };
   }
   put('street_ft', sheet.streetFt);
-  return { product: 'sfd', n_homes: sheet.units, metrics, ...(sheet.siteAcres ? { site_acres: sheet.siteAcres } : {}), ...(sheet.homeSf ? { home_sf: sheet.homeSf } : {}) };
+  return { product: 'sfd', n_homes: sheet.units, metrics, ...(sheet.siteAcres ? { site_acres: sheet.siteAcres } : {}), ...housing };
 }
 
 /** Said when no session can be had. */
 export const FINANCIALS_NO_SESSION = 'The proforma goes with your account: sign in to see it.';
 
-export async function fetchPlanFinancials(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}): Promise<Financials> {
+async function fetchFinancialsRpc(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions): Promise<Financials> {
   if (!supabase) return { available: false, reason: 'the plan service is not configured' };
   // open to every visitor, signed in or not (owner, 2026-12-01: "Don't have them behind a sign in right now")
   const { data, error } = await supabase.rpc('fn_plan_financials_app', { p_ogc_fid: ogcFid, p_plan: plan, p_opt: opt });
   if (error) return { available: false, reason: String(error.message ?? error) };
   const d = data as Financials | null;
   return d && typeof d === 'object' ? d : { available: false, reason: 'the engine returned nothing' };
+}
+
+export type PricingFetcher = (fid: number, plan: Record<string, unknown>, opts: FinancialsOptions) => Promise<Financials>;
+
+export async function fetchPlanFinancials(
+  ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}, fetcher: PricingFetcher = fetchFinancialsRpc,
+): Promise<Financials> {
+  const { house_inventory: raw, ...rpcPlan } = plan;
+  const inventory = raw as HousePricingTakeoff | null | undefined;
+  if (!inventory) return fetcher(ogcFid, rpcPlan, opt);
+
+  let allowanceHomeSf: number | null = null;
+  if (inventory.unassignedHomes > 0) {
+    const baseline = await fetcher(ogcFid, rpcPlan, opt);
+    if (!baseline.available) return baseline;
+    const qty = baseline.budget?.find(b => /^Vertical construction/i.test(b.line))?.qty;
+    if (!qty || !baseline.units || !Number.isFinite(qty / baseline.units)) {
+      return { available: false, reason: 'No size allowance is available for homes without a selected plan.' };
+    }
+    allowanceHomeSf = qty / baseline.units;
+  }
+  const units = inventory.assignedHomes + inventory.unassignedHomes;
+  const homeSf = (inventory.assignedHeatedSf + inventory.unassignedHomes * (allowanceHomeSf ?? 0)) / units;
+  // Pass both to the established engine sizing inputs. The plan field is available to takeoff, and
+  // fn_plan_proforma accepts the explicit option so that market comps cannot overwrite design sizing.
+  const result = await fetcher(ogcFid, { ...rpcPlan, home_sf: homeSf }, { ...opt, home_sf: homeSf });
+  if (!result.available) return result;
+  const pricedQty = result.budget?.find(b => /^Vertical construction/i.test(b.line))?.qty;
+  if (result.units !== units || pricedQty == null || Math.abs(pricedQty - homeSf * units) > 1) {
+    return { available: false, reason: 'The pricing engine did not reconcile the selected house sizes and lot allowances with its vertical construction takeoff.' };
+  }
+  return { ...result, house_pricing: { ...inventory, homeSf, allowanceHomeSf } };
 }
 
 /** One residual land solve (fn_plan_land_residual): the land price at which the plan meets the proforma's target. */
@@ -112,9 +158,15 @@ export type PlanLandValue =
   | { available: false; reason: string };
 
 /** The land values for the plan, priced under the same options as its proforma. Open to every visitor. */
-export async function fetchPlanLandValue(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}): Promise<PlanLandValue> {
+export async function fetchPlanLandValue(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}, basis?: HousePricingBasis): Promise<PlanLandValue> {
   if (!supabase) return { available: false, reason: 'the plan service is not configured' };
-  const { data, error } = await supabase.rpc('fn_plan_land_value_app', { p_ogc_fid: ogcFid, p_plan: plan, p_opt: opt });
+  const { house_inventory, ...rpcPlan } = plan;
+  if (house_inventory && !basis) return { available: false, reason: 'Price the design before calculating residual land value.' };
+  const { data, error } = await supabase.rpc('fn_plan_land_value_app', {
+    p_ogc_fid: ogcFid,
+    p_plan: basis ? { ...rpcPlan, home_sf: basis.homeSf } : rpcPlan,
+    p_opt: basis ? { ...opt, home_sf: basis.homeSf } : opt,
+  });
   if (error) return { available: false, reason: String(error.message ?? error) };
   const d = data as PlanLandValue | null;
   return d && typeof d === 'object' ? d : { available: false, reason: 'the engine returned nothing' };

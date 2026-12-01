@@ -1,6 +1,26 @@
 import { supabase } from './supabase';
 import type { Element, PlannerConfig, SiteMetrics, FeasibilityViolation } from '../engine/types';
 import type { InvestmentAnalysis } from '../types/parcel';
+import type { HomeAssignment } from '../features/site-plan/housing/carry';
+import type { SfV1Options, SfV1Summary } from '../features/site-plan/api/sfV1Plan';
+import type { ThV3Summary } from '../features/site-plan/api/thV3Plan';
+import type { PlanLineage } from '../features/site-plan/ui/ContextLineage';
+
+/** Versioned with the existing plan config JSON, not a global/browser-only housing preference. */
+export interface SavedHomePlannerState {
+  version: 1;
+  assignments: HomeAssignment[];
+  shown: string;
+  sf: SfV1Summary | null;
+  th: ThV3Summary | null;
+  imperviousBaseSf: number | null;
+  sfOptions: SfV1Options;
+  thOptions: Record<string, number | boolean>;
+  basis: string | null;
+  lineage: PlanLineage | null;
+}
+
+export type SavedPlanConfig = PlannerConfig & { homePlanner?: SavedHomePlannerState };
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -9,7 +29,7 @@ export interface SavedSitePlan {
   parcel_id: string;
   name: string;
   is_favorite: boolean;
-  config: PlannerConfig;
+  config: SavedPlanConfig;
   elements: Element[];
   metrics: SiteMetrics | null;
   violations: FeasibilityViolation[];
@@ -22,7 +42,7 @@ export interface SavedSitePlan {
 export type SaveSitePlanInput = {
   parcel_id: string;
   name: string;
-  config: PlannerConfig;
+  config: SavedPlanConfig;
   elements: Element[];
   metrics: SiteMetrics | null;
   violations: FeasibilityViolation[];

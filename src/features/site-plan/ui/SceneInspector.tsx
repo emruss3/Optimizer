@@ -48,6 +48,11 @@ export const SceneInspector: React.FC<{ building: SceneBuilding; onClose?: (() =
         {b.units && <Row field="units" label="Units" value={d.units} source={AUTHORITY_WORD[b.units.authority]} />}
         <Row field="height" label={d.heightLabel} value={d.height} source="above grade" />
       </dl>
+      {b.housing?.model && <p className="px-3 pb-2 text-[10px] leading-snug text-gray-600" data-field="housing-model">
+        {b.housing.model.status === 'plan-model'
+          ? `Selected plan model · revision ${b.housing.assetVersion}`
+          : `Schematic only. ${b.housing.model.reason}`}
+      </p>}
       <p className="px-3 pb-2 text-[10px] leading-snug text-gray-500" data-field="height-note">{b.height.note}</p>
       <p className="px-3 pb-2.5 text-[10px] leading-snug text-gray-400">Ground elevation at the building is not in this model.</p>
     </div>

@@ -1,5 +1,4 @@
 import polygonClipping from 'polygon-clipping';
-import { findHome } from '../housing/originalDesigns';
 import { isProvisionalPad } from '../housing/starterHomes';
 import { placedArchitecture } from '../housing/architecture';
 import { makeTerrain } from '../render3d/terrain';
@@ -11,6 +10,7 @@ import { pointsAlongSegment, type Segment } from '../../../components/site-plann
 import { createGroundFrame, pointInPolygon, polygonArea } from '../scene/frame';
 import { buildingHeight } from '../scene/heights';
 import { buildingUse, pavementKind } from '../scene/buildScene';
+import { resolveHomeRender } from '../scene/homeRenderIdentity';
 import { isMappedAlley } from '../scene/mappedAlley';
 import { isOutdoorAmenityName, OUTDOOR_DECK_HEIGHT_FT } from '../scene/outdoorAmenity';
 import { clearestAzimuth, MAX_WINDOWS, type RenderSlab, type RenderWindow } from './renderModel';
@@ -133,6 +133,8 @@ export function buildMassingData(
   shrubs: Array<[number, number, number]>;
   /** Building IDs with a resolved authored, placed home. */
   authoredHomes?: string[];
+  /** Any assigned design drawn as a schematic rather than its selected model. */
+  homeModelIssues?: Array<{ id: string; reason: string }>;
   /** Walks, as lines to be drawn wide under what they follow: the plan's own
    *  streets (with a planted strip inside the walk) and the larger buildings. */
   walks: Array<{ id?: string; path: number[][]; widthM: number; strip: boolean }>;
@@ -404,6 +406,7 @@ export function buildMassingData(
     const slabs: RenderSlab[] = [], windows: RenderWindow[] = [], roofs: RenderWindow[] = [];
     const shrubs: Array<[number, number, number]> = [];
     const authoredHomes: string[] = [];
+    const homeModelIssues: NonNullable<MassingData['homeModelIssues']> = [];
     buildings.forEach((el, i) => {
       const rings = el.geometry.coordinates.map(r => r.map(m));
       // A provisional pad (no home plan chosen) is still drawn as a house: its footprint, the engine's
@@ -417,11 +420,15 @@ export function buildMassingData(
       const use = buildingUse(el), properties = el.properties;
       const garage = garageOf(el), deck = deckUnder(el);
       const neighbours = outlines.filter((_, j) => j !== i);
-      const design = findHome(properties.housingDesignId);
-      const authored = design && Array.isArray(properties.homeOrigin) && Array.isArray(properties.homeAxis)
-        ? placedArchitecture(design, el.id, label, m(properties.homeOrigin), m(properties.homeAxis), scale > 1.6, neighbours) : null;
+      const identity = resolveHomeRender(properties);
+      const authored = identity?.status === 'plan-model'
+        ? placedArchitecture(identity.design, el.id, label, m(identity.origin), m(identity.axis), scale > 1.6, neighbours, identity.mirror) : null;
       if (authored) authoredHomes.push(el.id);
-      const a = authored ?? buildArchitecture(el.id, label, rings, use, heightOf(el), pavement, scale, style, neighbours, frontage,
+      if (identity && !authored) homeModelIssues.push({
+        id: el.id,
+        reason: identity.status === 'schematic' ? identity.reason : 'The house placement frame is missing or invalid.',
+      });
+      const a = authored ?? buildArchitecture(el.id, identity ? label + ' · schematic only' : label, rings, use, heightOf(el), pavement, scale, style, neighbours, frontage,
         use === 'house' ? houseAccessFor(el, driveways) : undefined,
         garage ? { ring: garage.ring, deckM: garage.deckM, over: properties?.overGarage === true } : null);
       if (deck) {
@@ -585,14 +592,14 @@ export function buildMassingData(
         }
       }
     }
-    return { slabs, windows, roofs, shrubs, authoredHomes };
+    return { slabs, windows, roofs, shrubs, authoredHomes, homeModelIssues };
   };
   const debug = typeof window !== 'undefined' && !!(window as unknown as { __renderDebug?: boolean }).__renderDebug;
   const t0 = debug ? performance.now() : 0;
   let model = draw(1);
   if (debug) console.info(`[time] buildings drawn once in ${Math.round(performance.now() - t0)} ms: ${model.slabs.length} solids, ${model.roofs.length} flats, ${model.windows.length} panes, ${buildings.length} buildings`);
   for (let scale = 1.5; model.windows.length + model.roofs.length + model.slabs.length > MAX_WINDOWS * 4 && scale <= 6; scale *= 1.5) model = draw(scale);
-  const { slabs, windows, roofs, shrubs, authoredHomes } = model;
+  const { slabs, windows, roofs, shrubs, authoredHomes, homeModelIssues } = model;
   if (debug) console.info(`[time] buildings settled at ${Math.round(performance.now() - t0)} ms: ${slabs.length} solids, ${roofs.length} flats, ${windows.length} panes`);
   // walks and curbs follow the plan's own shapes
   const walks: Array<{ id: string; path: number[][]; widthM: number; strip: boolean }> = [];
@@ -713,7 +720,7 @@ export function buildMassingData(
       streetLines.push({ id: `${el.id}:cl${k}`, path: (line as number[][]).map(q => m(point2274To3857(q))), ...(privateLane ? { privateLane: true } : {}) });
     });
   }
-  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain,
+  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain,
     aerialAzimuth: clearestAzimuth(
       contextPolygons.filter(c => c.elevation > 1).map(c => {
         const r = c.polygon[0] ?? [];

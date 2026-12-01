@@ -164,7 +164,7 @@ export function SfV1Panel({
   frontageLandlocked?: boolean;
   /** Impervious as the plan stands after home changes: the solver's figure moved by the change in roof and paving */
   imperviousNow?: { pct: number; deltaSf: number } | null;
-  /** Stock plans that fit each lot (shared eligibility result); changing a home opens the studio */
+  /** Preliminary listing outline screens by lot. Open the designer for actual plan options. */
   housing?: {
     parcelId: string;
     rows: HouseLotEligibility[];
