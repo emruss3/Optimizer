@@ -187,3 +187,28 @@ describe('computeFloorplate — bars of an L, E, or slab', () => {
     expect(fp.units.length).toBeGreaterThan(4);
   });
 });
+
+describe('a courtyard is open space, not rooms (owner note on 488614, 2026-12-01)', () => {
+  // a 100 m x 70 m ring around a 60 m x 30 m courtyard: bars 20 m deep on every side
+  const outer = [[0, 0], [100, 0], [100, 70], [0, 70], [0, 0]];
+  const court = [[20, 20], [80, 20], [80, 50], [20, 50], [20, 20]];
+  const mix = [{ type: '1br', count: 300, avgSqft: 750 }, { type: '2br', count: 150, avgSqft: 1100 }];
+  const inCourt = (p: ArrayLike<number>) => { const x = p[0] ?? 0, y = p[1] ?? 0; return x > 20.5 && x < 79.5 && y > 20.5 && y < 49.5; };
+  // a unit outline that reaches more than a metre into the courtyard on both axes
+  const overlapsCourt = (ring: number[][]) => {
+    const xs = ring.map(p => p[0] ?? 0), ys = ring.map(p => p[1] ?? 0);
+    return Math.min(Math.max(...xs), 80) - Math.max(Math.min(...xs), 20) > 1 && Math.min(Math.max(...ys), 50) - Math.max(Math.min(...ys), 20) > 1;
+  };
+
+  it('places no unit, core or corridor inside the courtyard', () => {
+    const plate = computeFloorplate(outer, mix, 5, [court]);
+    expect(plate.units.length).toBeGreaterThan(20);
+    expect(plate.units.filter(u => overlapsCourt(u.ring))).toHaveLength(0);
+    expect(plate.cores.filter(c => inCourt(c.center))).toHaveLength(0);
+    expect(plate.corridors.filter(([a, b]) => inCourt([((a?.[0] ?? 0) + (b?.[0] ?? 0)) / 2, ((a?.[1] ?? 0) + (b?.[1] ?? 0)) / 2]))).toHaveLength(0);
+  });
+  it('without the hole the same outline fills the middle, which is what the 2D view used to draw', () => {
+    const plate = computeFloorplate(outer, mix, 5);
+    expect(plate.units.some(u => overlapsCourt(u.ring))).toBe(true);
+  });
+});
