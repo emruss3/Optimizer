@@ -103,6 +103,21 @@ describe('the plan feedback function', () => {
     expect(ask).toHaveBeenCalledTimes(2);
   });
 
+  it('names why the model call failed: a rejected key, a model the key cannot use, a busy service', async () => {
+    const fn = (await load()) as Fn & { modelFailure(err: unknown, conn: unknown): [number, { error: string; reason: string }] };
+    const fail = (status: number) => vi.fn(async () => { throw Object.assign(new Error(`status ${status}`), { status }); });
+    const r401 = await fn.handle(post({ note: 'too few lots' }), ENV, supabaseUser(), fail(401));
+    expect(r401.status).toBe(503);
+    const b401 = await r401.json();
+    expect(b401.reason).toBe('credentials');
+    expect(b401.error).toContain('AI_GATEWAY_API_KEY');
+    expect(b401.error).not.toContain('gateway-key');
+    expect(fn.modelFailure({ status: 403 }, { direct: true, model: 'claude-opus-5-5' })[1].error).toContain('ANTHROPIC_API_KEY');
+    expect(fn.modelFailure({ status: 404 }, { direct: true, model: 'claude-opus-5-5' })).toEqual([503, expect.objectContaining({ reason: 'model' })]);
+    expect(fn.modelFailure({ status: 429 }, {})[1].reason).toBe('busy');
+    expect(fn.modelFailure(new Error('socket hang up'), {})).toEqual([502, expect.objectContaining({ reason: 'model_error' })]);
+  });
+
   it('returns the reading with only the settings the engine accepts, inside their limits', async () => {
     const fn = await load();
     const ask = vi.fn(async (_conn: unknown, _req: Record<string, unknown>) => ({ answer: ANSWER, model: 'anthropic/claude-opus-5-5' }));
