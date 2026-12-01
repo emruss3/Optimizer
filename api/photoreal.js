@@ -4,10 +4,12 @@
 //
 // - Only a signed-in user of the app may call it (their Supabase session is
 //   checked on every call), and only if their account is on the list in
-//   PHOTOREAL_ALLOWED_EMAILS. With no list nobody may: reaching the image
-//   service costs money, and turning it on must not open that spend to anyone
-//   who can sign up. `*` in the list allows every signed-in user, for a
-//   deployment whose sign-ups are closed.
+//   PHOTOREAL_ALLOWED_EMAILS or on the database's trusted list
+//   (training.ai_config feedback_trusted, the same list whose plan notes steer
+//   the engine). With neither nobody may: reaching the image service costs
+//   money, and turning it on must not open that spend to anyone who can sign
+//   up. `*` in the list allows every signed-in user, for a deployment whose
+//   sign-ups are closed.
 // - The prompt is written here, not by the caller: the caller chooses a view
 //   and a kind of building from short fixed lists and nothing else.
 // - Only the picture is sent to the model. No address, parcel id or owner.
@@ -16,6 +18,8 @@
 //
 // The result is an impression: the model invents materials, planting, sky and
 // surroundings, and may shift a detail. The app labels it so.
+
+import { trustedInDatabase } from './_trusted.js';
 
 const GATEWAY = 'https://ai-gateway.vercel.sh/v1';
 export const DEFAULT_MODEL = 'openai/gpt-image-2';
@@ -134,8 +138,8 @@ export async function handle(request, env = process.env, fetchImpl = fetch) {
   const user = await userOf(request, env, fetchImpl);
   if (!user) return json(401, { error: 'Sign in to make a photoreal picture.' });
   const allowed = allowedAccounts(env);
-  if (!allowed.length) return json(503, { error: 'Photoreal pictures are not turned on for this deployment.' });
-  if (!allowed.includes('*') && !allowed.includes(user.email.toLowerCase())) return json(403, { error: 'Photoreal pictures are not turned on for this account.' });
+  const listed = allowed.includes('*') || allowed.includes(user.email.toLowerCase());
+  if (!listed && !(await trustedInDatabase(request, env, fetchImpl))) return json(403, { error: 'Photoreal pictures are not turned on for this account.' });
   const token = env.AI_GATEWAY_API_KEY || request.headers.get('x-vercel-oidc-token') || env.VERCEL_OIDC_TOKEN;
   if (!token) return json(503, { error: 'The image service is not set up for this deployment.' });
   let body;

@@ -2124,7 +2124,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         // sheet to tell the user's own choice from this one, and counts the best's lots only if the sheet took it.
         void renderSfV1Ref.current(best, opt, auto.requested, () => seq === competitionSeqRef.current).then(applied => {
           if (seq !== competitionSeqRef.current) return;
-          if (applied.accepted) setSfV1AutoBest(auto);
+          if (applied.accepted) {
+            setSfV1AutoBest(auto);
+            // a note-shaped loop is the parcel's default from now on: "View this plan" on the loop row returns to it
+            if (auto.why === 'your_note' && auto.requested === 'loop') sfV1DefaultRespRef.current = best;
+          }
           next(applied.accepted ? Math.max(sheetLots, best.lots ?? 0) : sheetLots);
         });
       } else {

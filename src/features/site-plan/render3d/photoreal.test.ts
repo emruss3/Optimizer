@@ -26,12 +26,13 @@ const post = (body: unknown, headers: Record<string, string> = { authorization: 
   new Request('https://app.example/api/photoreal', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
 /** A stand-in for the network: Supabase says who the user is, the gateway returns a picture. */
-function network(opts: { user?: boolean; email?: string; gateway?: (url: string, init: RequestInit) => Response } = {}) {
+function network(opts: { user?: boolean; email?: string; trusted?: boolean; gateway?: (url: string, init: RequestInit) => Response } = {}) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, init: init ?? {} });
     if (url.includes('/auth/v1/user')) return opts.user === false ? new Response('{}', { status: 401 }) : Response.json({ id: 'user-1', email: opts.email ?? 'Owner@Example.com' });
+    if (url.endsWith('/rest/v1/rpc/fn_plan_feedback_allowed')) return Response.json(opts.trusted === true);
     return opts.gateway ? opts.gateway(url, init ?? {}) : Response.json({ data: [{ b64_json: '/9j/AAAA' }] });
   }) as typeof fetch;
   return { impl, calls };
@@ -57,12 +58,17 @@ describe('the photoreal function', () => {
     expect(refused.status).toBe(403);
     expect((await refused.json()).error).toBe('Photoreal pictures are not turned on for this account.');
     expect(stranger.calls.some(c => c.url.includes('ai-gateway'))).toBe(false);
-    // no list: closed, even with a key in place
+    // no list and not trusted in the database: closed, even with a key in place
     const closed = network();
     const off = await fn.handle(post({ image: PICTURE }), { ...ENV, PHOTOREAL_ALLOWED_EMAILS: undefined }, closed.impl);
-    expect(off.status).toBe(503);
+    expect(off.status).toBe(403);
     expect(closed.calls.some(c => c.url.includes('ai-gateway'))).toBe(false);
-    expect((await fn.handle(post({ image: PICTURE }), { ...ENV, PHOTOREAL_ALLOWED_EMAILS: ' , ' }, network().impl)).status).toBe(503);
+    expect((await fn.handle(post({ image: PICTURE }), { ...ENV, PHOTOREAL_ALLOWED_EMAILS: ' , ' }, network().impl)).status).toBe(403);
+    // no list, but the database's trusted list names the account: served, asked as the user
+    const trusted = network({ trusted: true });
+    expect((await fn.handle(post({ image: PICTURE }), { ...ENV, PHOTOREAL_ALLOWED_EMAILS: undefined }, trusted.impl)).status).toBe(200);
+    const rpc = trusted.calls.find(c => c.url.endsWith('/rest/v1/rpc/fn_plan_feedback_allowed'));
+    expect((rpc?.init.headers as Record<string, string>).authorization).toBe('Bearer user-token');
     // the list is read without regard to case or spaces; a star opens it to every signed-in user
     expect((await fn.handle(post({ image: PICTURE }), ENV, network({ email: 'PARTNER@example.com' }).impl)).status).toBe(200);
     expect((await fn.handle(post({ image: PICTURE }), { ...ENV, PHOTOREAL_ALLOWED_EMAILS: '*' }, network({ email: 'someone@elsewhere.example' }).impl)).status).toBe(200);
