@@ -4,7 +4,7 @@
  * from (the plan, the engine's for-sale proforma or the assumption registry) and can be edited and reset.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, Download } from 'lucide-react';
 import type { FinancialsResult } from '../api/planFinancials';
 import { fetchProformaSources, type ProformaSources, type SourcesState } from './sources';
 import { runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
@@ -173,6 +173,7 @@ export const ForSaleFinancials: React.FC<{
   const [src, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
   const [over, setOver] = useState<Partial<ForSaleValues>>({});
   const [gran, setGran] = useState<'Annual' | 'Monthly'>('Annual');
+  const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
     if (initialSources) return;
     let live = true;
@@ -195,10 +196,26 @@ export const ForSaleFinancials: React.FC<{
   const tot = (k: keyof (typeof rowsCf)[number]) => rowsCf.reduce((s, x) => s + (x[k] as number), 0);
   return (
     <div className="space-y-4" data-testid="for-sale">
-      <div className="px-1">
-        <h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1>
-        <p className="text-[15px] text-gray-600">For-sale development · {address}{planLine ? ` · ${planLine}` : ''}</p>
+      <div className="flex flex-wrap items-end justify-between gap-3 px-1">
+        <div>
+          <h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1>
+          <p className="text-[15px] text-gray-600">For-sale development · {address}{planLine ? ` · ${planLine}` : ''}</p>
+        </div>
+        <button type="button" data-testid="fs-export" className="flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-[15px] font-semibold hover:bg-gray-50"
+          onClick={() => {
+            setToast('Building the workbook…');
+            void (async () => {
+              try {
+                const [{ buildForSaleWorkbook }, { downloadWorkbook }] = await Promise.all([import('./forSaleExcel'), import('./excelExport')]);
+                const wb = await buildForSaleWorkbook({ specs, values, result: r, address, zoning: null, planLine: planLine ?? null });
+                await downloadWorkbook(wb, `${address.replace(/[^\w ]+/g, '').trim()} For-Sale Proforma.xlsx`);
+                setToast('Workbook downloaded: the rolling cadence as live formulas, every input sourced on 07 Assumptions, and a tie-out to these figures.');
+              } catch (e) { setToast(`The workbook did not build: ${e instanceof Error ? e.message : String(e)}`); }
+              window.setTimeout(() => setToast(null), 5000);
+            })();
+          }}><Download className="h-4 w-4" />Export Excel</button>
       </div>
+      {toast && <p className="rounded-lg bg-gray-900 px-3 py-2 text-sm text-white" role="status" data-testid="fs-toast">{toast}</p>}
       <div className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-[14px] text-gray-700" data-testid="fs-basis">
         <span className="mr-2 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[12px] font-semibold text-blue-700">Rolling build and sell</span>
         {n0(values.homes)} {kind === 'th' ? 'townhomes' : 'homes'} start {n0(values.starts_per_month, 1)} a month once the site is ready and close at {n0(values.sales_per_month, 1)} a month. Sales pay the next starts before any equity is called, so equity goes in once and peaks once.

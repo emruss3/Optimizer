@@ -13,12 +13,12 @@ import type { FinancialsResult } from '../api/planFinancials';
 import type { CaseName, FinanceBasis, InputSpec } from './inputs';
 import { runModel, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, residualLand, type ModelKey, type ModelValues } from './devModel';
 
-const FONT = 'Aptos Narrow';
+export const FONT = 'Aptos Narrow';
 const BLUE = 'FF0000FF', GREEN = 'FF008000', GREY = 'FF808080', BAND = 'FFD9D9D9', LEVER = 'FFFFF2CC';
-const ACCT = '_($* #,##0_);_($* (#,##0);_($* "-"??_);_(@_)';
-const NUM = '#,##0;(#,##0);"-"';
-const PCT = '0.00%';
-const MULT = '0.00"x"';
+export const ACCT = '_($* #,##0_);_($* (#,##0);_($* "-"??_);_(@_)';
+export const NUM = '#,##0;(#,##0);"-"';
+export const PCT = '0.00%';
+export const MULT = '0.00"x"';
 /** months modelled on 03 Proforma: holds and construction periods up to 228 months, plus 12 for forward NOI */
 export const MONTHS = 240;
 /** annual columns on 03 Proforma (years 0 to 10, hold months only), between the total and the months */
@@ -42,7 +42,7 @@ export interface WorkbookInput {
 }
 
 type WS = ExcelJS.Worksheet;
-function sheet(wb: ExcelJS.Workbook, name: string, title: string, widths: number[], zoom = 115): WS {
+export function sheet(wb: ExcelJS.Workbook, name: string, title: string, widths: number[], zoom = 115): WS {
   const ws = wb.addWorksheet(name, { views: [{ showGridLines: false, zoomScale: zoom, state: 'frozen', ySplit: 3, xSplit: 0 }] });
   widths.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   const r = ws.getRow(1);
@@ -55,21 +55,21 @@ function sheet(wb: ExcelJS.Workbook, name: string, title: string, widths: number
   ws.properties.defaultRowHeight = 14;
   return ws;
 }
-function band(ws: WS, row: number, labels: string[], from = 1) {
+export function band(ws: WS, row: number, labels: string[], from = 1) {
   labels.forEach((l, i) => {
     const c = ws.getRow(row).getCell(from + i);
     c.value = l; c.font = { name: FONT, size: 10, bold: true };
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BAND } };
   });
 }
-function text(ws: WS, ref: string, v: string, opt: { bold?: boolean; note?: boolean } = {}) {
+export function text(ws: WS, ref: string, v: string, opt: { bold?: boolean; note?: boolean } = {}) {
   const c = ws.getCell(ref); c.value = v;
   c.font = { name: FONT, size: opt.note ? 9 : 10, bold: !!opt.bold, ...(opt.note ? { color: { argb: GREY } } : {}) };
 }
-type Kind = 'input' | 'formula' | 'link';
+export type Kind = 'input' | 'formula' | 'link';
 /** a formula that only points at another tab's cell or at a defined name (all names live on another tab) is a link */
 export const PURE_LINK = /^(('[^']+'|[A-Za-z0-9_]+)!\$?[A-Z]+\$?\d+|[a-z]+_[a-z0-9_]+)$/;
-function put(ws: WS, ref: string, v: number | string | { formula: string }, fmt: string = ACCT, kind: Kind = 'formula', lever = false) {
+export function put(ws: WS, ref: string, v: number | string | { formula: string }, fmt: string = ACCT, kind: Kind = 'formula', lever = false) {
   const c = ws.getCell(ref);
   c.value = typeof v === 'object' ? { formula: v.formula } : v;
   c.numFmt = fmt;
@@ -77,7 +77,7 @@ function put(ws: WS, ref: string, v: number | string | { formula: string }, fmt:
   c.font = { name: FONT, size: 10, color: { argb: k === 'input' ? BLUE : k === 'link' ? GREEN : 'FF000000' } };
   if (lever) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: LEVER } };
 }
-const f = (formula: string) => ({ formula });
+export const f = (formula: string) => ({ formula });
 
 const unitFmt = (s: InputSpec) => (s.unit === 'pct' ? PCT : s.unit === 'multiple' ? MULT : s.unit === 'months' || s.unit === 'years' || s.unit === 'units_month' || s.unit === 'per100' ? '0.000' : ACCT);
 const wbFmt = (u: string) => (u === 'ratio' ? MULT : unitFmt({ unit: u } as InputSpec));
