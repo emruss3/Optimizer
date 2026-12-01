@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CarSpot } from './cars';
+import { vehicleGlass } from './textures';
 
 interface VehiclePart {
   geometry: THREE.BufferGeometry;
   material: THREE.MeshStandardMaterial;
   paint: boolean;
+  glass: boolean;
 }
 
 export interface Vehicle {
@@ -54,21 +56,19 @@ function vehicle(style: Style): Promise<Vehicle> {
       if (!geometry) return [];
       geometry.translate(-centre.x, -centre.y, -bounds.min.z);
       const paint = material.name === 'paint';
+      const glass = material.name.startsWith('glass');
       if (paint) {
         material.color.set(0xffffff);
         material.roughness = 0.32;
         material.metalness = 0.22;
-      } else if (material.name.startsWith('glass')) {
-        // A dark automotive reflection, not a solid black roof or a chrome mirror.
-        material.color.set(0x34414e);
-        material.roughness = 0.22;
-        material.metalness = 0.1;
       } else if (material.name.startsWith('rubber')) {
         material.color.set(0x242527);
         material.roughness = 0.91;
         material.metalness = 0;
       }
-      return [{ geometry, material, paint }];
+      // Cabin glass uses the shared MF clear-glazing treatment (Fresnel + HDR), not opaque paint.
+      if (glass) material.dispose();
+      return [{ geometry, material: glass ? vehicleGlass() : material, paint, glass }];
     });
     if (!parts.length || size.x <= 0 || size.y <= 0) throw new Error(`Invalid ${style} model`);
     return { parts, length: size.x, width: size.y };
@@ -137,12 +137,15 @@ export async function parkedVehicles(spots: CarSpot[]): Promise<THREE.Group> {
     group.add(shadow);
     for (const [partIndex, part] of model.parts.entries()) {
       const mesh = new THREE.InstancedMesh(part.geometry.clone(), part.material, places.length);
-      mesh.userData = { partId: `${style}-${partIndex}`, spots: places.map(spot => spot.seed) };
+      // `-glass` in the part id lets the offline worker apply the same thin-glass Fresnel as building glazing.
+      mesh.userData = { partId: `${style}-${part.glass ? 'glass' : partIndex}`, spots: places.map(spot => spot.seed) };
       transforms.forEach((transform, i) => mesh.setMatrixAt(i, transform));
       if (part.paint) places.forEach((spot, i) => mesh.setColorAt(i, new THREE.Color().setRGB(
         (spot.color[0] ?? 128) / 255, (spot.color[1] ?? 128) / 255, (spot.color[2] ?? 128) / 255, THREE.SRGBColorSpace,
       )));
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = !part.glass;
+      mesh.receiveShadow = true;
+      if (part.glass) mesh.renderOrder = 2;
       mesh.computeBoundingSphere();
       group.add(mesh);
     }
