@@ -87,6 +87,8 @@ interface EnterpriseSitePlannerProps {
     options?: { final?: boolean }
   ) => void;
   onAddBuilding?: () => void;
+  /** false: the plan is being looked at, not edited; the header (Add Building) and the drawing tools are put away (Edit plan brings them back) */
+  editing?: boolean;
   /**
    * Delete buildings for real (worker-side). Without this, deleting a
    * building is cosmetic — it reappears on the next re-solve.
@@ -141,6 +143,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
   onRetryEnvelope,
   onBuildingUpdate,
   onAddBuilding,
+  editing = true,
   onDeleteBuildings,
   onCloneBuildings,
   staticPlan = false,
@@ -1208,7 +1211,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
       )}
       
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-2 bg-white border-b">
+      {editing && <div className="flex items-center justify-between px-4 py-2 bg-white border-b">
         <div className="flex items-center space-x-4">
           <h2 className="text-base font-semibold">Site Planner</h2>
         </div>
@@ -1225,11 +1228,11 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
           )}
           {/* Templates disabled until solver-backed */}
         </div>
-      </div>
+      </div>}
 
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Modular Toolbar */}
-        <SitePlanToolbar
+        {editing && <SitePlanToolbar
           activeTool={drawingTools.activeTool}
           onToolChange={drawingTools.setActiveTool}
           onCopy={handleCopy}
@@ -1263,7 +1266,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
           isVertexEditing={vertexEditing.isVertexEditing}
           gridEnabled={grid.gridState.enabled}
           snapToGridEnabled={grid.gridState.snapToGrid}
-        />
+        />}
 
         {/* Modular Canvas */}
         <div ref={canvasContainerRef} className="flex-1 relative min-h-0 bg-gray-100">

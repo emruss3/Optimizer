@@ -6,7 +6,6 @@
  * generator's unit count and the panel shows the financed count beside it; any signed-in user may see it.
  */
 import { supabase } from '../../../lib/supabase';
-import { startFeedbackSession } from './planFeedback';
 
 export interface FinancialsUses {
   land?: number; building?: number; soft_costs?: number; city_fees?: number; developer_fee?: number; financing_fee?: number;
@@ -88,8 +87,7 @@ export const FINANCIALS_NO_SESSION = 'The proforma goes with your account: sign 
 
 export async function fetchPlanFinancials(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}): Promise<Financials> {
   if (!supabase) return { available: false, reason: 'the plan service is not configured' };
-  const token = await startFeedbackSession();
-  if (!token) return { available: false, reason: FINANCIALS_NO_SESSION };
+  // open to every visitor, signed in or not (owner, 2026-12-01: "Don't have them behind a sign in right now")
   const { data, error } = await supabase.rpc('fn_plan_financials_app', { p_ogc_fid: ogcFid, p_plan: plan, p_opt: opt });
   if (error) return { available: false, reason: String(error.message ?? error) };
   const d = data as Financials | null;
@@ -151,13 +149,11 @@ export const ALTERNATIVE_LABEL: Record<string, string> = {
 
 /**
  * The plan types the parcel allows, each generated fresh and priced, and the frontier between most homes and best
- * yield on cost (joint optimization, 2026-11-30). It takes about half a minute, so it runs through engine-long; it
- * returns financials, so it needs a session, as the proforma does.
+ * yield on cost (joint optimization, 2026-11-30). It takes about half a minute, so it runs through engine-long. Open to
+ * every visitor, as the proforma is (owner, 2026-12-01).
  */
 export async function fetchPlanFrontier(ogcFid: number, opt: { hold_years?: number } = {}): Promise<PlanFrontier> {
   if (!supabase) return { available: false, reason: 'the plan service is not configured' };
-  const token = await startFeedbackSession();
-  if (!token) return { available: false, reason: FINANCIALS_NO_SESSION };
   const { engineLong } = await import('./engineLong');
   const r = await engineLong<PlanFrontier>('fn_plan_optimize', { p_ogc_fid: ogcFid, p_opt: { objective: 'yield_on_cost', ...(opt.hold_years ? { hold_years: opt.hold_years } : {}) } });
   if (r.error) return { available: false, reason: r.error.message === 'sign_in_required' ? FINANCIALS_NO_SESSION : r.error.message };

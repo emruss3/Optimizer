@@ -4,6 +4,7 @@
  * priced again under the same options. It never prices on its own: the workspace prices once an edit settles.
  */
 import React from 'react';
+import { ProgressRing } from './ProgressRing';
 import { ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
 import { financialsReasonText, FINANCIALS_NO_SESSION, type FinancialsResult } from '../api/planFinancials';
 import { impactRows, type ImpactBaseline } from '../api/financialImpact';
@@ -61,7 +62,12 @@ export const FinancialImpact: React.FC<{
               <button type="button" onClick={onPrice} className="rounded border border-gray-300 bg-white px-2 py-0.5 hover:bg-gray-50" data-testid="financial-impact-price">Price this plan</button>
             </div>
           )}
-          {state.status === 'loading' && <p className="text-gray-600" data-testid="financial-impact-recalculating" role="status">Recalculating… the figures return once the engine has priced this revision.</p>}
+          {state.status === 'loading' && (
+            <div className="flex items-center gap-3 py-1" data-testid="financial-impact-recalculating" role="status">
+              <ProgressRing label="Recalculating" typicalMs={4000} size={40} testid="impact-progress" className="!flex-row" />
+              <p className="text-gray-600">The figures return once the engine has priced this revision.</p>
+            </div>
+          )}
           {state.status === 'error' && (
             <div className="space-y-1.5">
               <p className="text-red-700">The proforma could not be fetched: {state.error}</p>

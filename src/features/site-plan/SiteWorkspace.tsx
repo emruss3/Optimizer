@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
 import { ErrorBoundary, SitePlannerErrorBoundary } from '../../components/ErrorBoundary';
 import type { InvestmentAnalysis, SelectedParcel } from '../../types/parcel';
@@ -139,11 +139,13 @@ import { ExhibitSheets } from './ui/ExhibitSheets';
 import { useArchStyle } from './ui/archStyle';
 import { DOCK_KEY, INSPECTOR_KEY } from './ui/workspaceLayout';
 import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTabs';
-import { ProjectTabsBar, OverviewPage, CompliancePage, RendersPage, DocumentsPage, type PlanState } from './ui/ProjectPages';
+import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
+import { BUILD_STAMP } from '../../lib/buildInfo';
+import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
 import { baselineGap, pricingKey, readBaseline, sameSheet, writeBaseline, type FinancialsSheet, type ImpactBaseline } from './api/financialImpact';
 import { complianceFindings } from './api/complianceSummary';
-import { renderSitePlanSheet } from './scene/sheetSvg';
+import { renderSitePlanSheet, sheetLayout } from './scene/sheetSvg';
 import type { ExportChoice } from './ui/ExportMenu';
 import { currentEntry, isChunkLoadError, loadChunk } from '../../lib/staleBuild';
 import { clearRecovery, loadRecovery, openOnNextLoad, saveRecovery, type PlanRecovery } from '../../lib/planRecovery';
@@ -173,6 +175,8 @@ type HistoryEntry = { kind: 'local'; buildings: BuildingSpec[] } | { kind: 'serv
 
 type SiteWorkspaceProps = {
   parcel: SelectedParcel;
+  /** leave the project (the header's Projects link and its close button) */
+  onClose?: (() => void) | undefined;
 };
 
 /** The parcel as one polygon in EPSG:3857 for screening suggested homes: a single polygon, or a
@@ -196,7 +200,7 @@ function savedSchedule(m: { totalUnits?: number | null; stallsDrawn?: number | n
 const HomeStudio = React.lazy(() => loadChunk('home studio', () => import('./housing/HomeStudio')));
 const BuildablePlansWorkspace = React.lazy(() => loadChunk('buildable plans workspace', () => import('./housing/BuildablePlansWorkspace')));
 
-const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
+const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
   const {
     config,
     updateConfig,
@@ -246,6 +250,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   // The project's tabs (proforma workspace reorganization, 2026-12-01): the planner stays mounted under the
   // other tabs, so its selection, edits, history and view survive a trip to Overview or Financials and back.
   const [projectTab, setProjectTabState] = useState<ProjectTab>(() => initialProjectTab());
+  // Edit plan (handoff mockup 02): the drawing tools, Add Building, undo/redo and the plan actions come out on request
+  const [editMode, setEditMode] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false);
   const setProjectTab = useCallback((t: ProjectTab) => { setProjectTabState(t); writeProjectTab(t); }, []);
   // the Financial impact card beside the plan: open unless the user folded it
   const [impactCollapsed, setImpactCollapsedState] = useState(() => remembered('pp:financial-impact') === false);
@@ -4098,7 +4105,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
   // Financial impact card beside the plan. Again when the plan or the options change while they are shown, once the
   // change settles (quick edits coalesce into one request; a drag ticking the figures is not priced mid-move).
   const impactShown = projectTab === 'planner' && !impactCollapsed && !!financialsSheet && !(homesOpen && homesAvailable);
-  const pricingWanted = (dockOpen && dockTab === 'financials') || projectTab === 'financials' || projectTab === 'overview' || impactShown;
+  // the planner finished a plan: the proforma prices it straight away, whichever tab is open, so the Overview and
+  // Financials have it ready (owner, 12-01: "kick off the render and financials once the site planner completes")
+  const planSettled = !!financialsSheet && !isGenerating && !isGeneratingLots && !plannerLoading;
+  const pricingWanted = (dockOpen && dockTab === 'financials') || projectTab === 'financials' || projectTab === 'overview' || impactShown || planSettled;
   useEffect(() => {
     if (!pricingWanted || financials.status === 'loading' || financials.key === financialsKey) return;
     // the first look prices at once; a change while shown waits for the edits to settle
@@ -4707,6 +4717,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
                 : compileBlocked || generationBlocked
                   ? { state: 'blocked', reason: compileBlocked ?? 'the selected use is not permitted as-of-right' }
                   : { state: 'none' };
+  // the project is thinking (owner, 12-01: a loading circle with a percentage in the box that is loading): from
+  // opening the parcel until the first plan is on the sheet, or the planner says why there is none
+  const [firstPassDone, setFirstPassDone] = useState(false);
+  const sawWorkRef = useRef(false);
+  const working = plannerLoading || isGenerating || isGeneratingLots || status === 'loading';
+  useEffect(() => {
+    if (working) sawWorkRef.current = true;
+    else if (sawWorkRef.current) setFirstPassDone(true);
+  }, [working]);
+  useEffect(() => { if (displayElements.length > 0 || kpiEmpty.state !== 'none') setFirstPassDone(true); }, [displayElements.length, kpiEmpty.state]);
+  useEffect(() => { const t = window.setTimeout(() => setFirstPassDone(true), 120000); return () => window.clearTimeout(t); }, []);
+  const projectThinking = displayElements.length === 0 && (kpiEmpty.state === 'none' || kpiEmpty.state === 'generating') && (working || !firstPassDone);
+  const thinkingLabel = plannerLoading ? `Compiling context${parcel.address ? ` for ${parcel.address}` : ''}` : isGenerating || isGeneratingLots ? 'Drawing the plan' : 'Reading the parcel';
   // the project tabs' readings, from the planner's own state (2026-12-01)
   const openChecksCount = violations.length + (planLineage?.flags ?? []).filter(isActionableFlag).length + (solveRejected ? 1 : 0);
   const complianceList = useMemo(() => complianceFindings({
@@ -4721,11 +4744,40 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
     planDrawn: displayElements.length > 0,
     hasUpperBound: !!metrics?.totalBuiltSF && (maxBuildout?.max_gsf ?? 0) > 0,
   }), [contextState, violations, planLineage?.flags, solveRejected, planOpenItems, metrics, accessAwareMetrics, routeBreak, topo, displayElements.length, maxBuildout?.max_gsf]);
-  // the plan, drawn as the site plan sheet draws it, only while the Overview is shown
-  const overviewPlanSvg = useMemo(() => {
-    if (projectTab !== 'overview' || !scene || classicDrawing) return null;
-    try { return renderSitePlanSheet(scene, sheetsTitleWithAccess, 'slide').svg; } catch { return null; }
+  // the plan alone, as the site plan sheet draws it but without its title block, while a page that shows it is open
+  const shellPlanSvg = useMemo(() => {
+    if ((projectTab !== 'overview' && projectTab !== 'compliance' && projectTab !== 'documents') || !scene || classicDrawing) return null;
+    try {
+      const d = sheetLayout(scene, 'slide').draw;
+      return renderSitePlanSheet(scene, sheetsTitleWithAccess, 'slide').svg
+        .replace(/width="[^"]*in" height="[^"]*in" viewBox="[^"]*"/, `viewBox="${d.x + 3} ${d.y + 3} ${d.w - 6} ${d.h - 6}"`);
+    } catch { return null; }
   }, [projectTab, scene, classicDrawing, sheetsTitleWithAccess]);
+  // a still of the 3D massing for the Overview and Renders: drawn once per revision, only while one of them is open
+  const [aerialStill, setAerialStill] = useState<{ rev: string; state: StillState } | null>(null);
+  const stillRunRef = useRef<string | null>(null);
+  const drawAerialStill = useCallback((force = false) => {
+    if (!scene?.buildings.length || classicDrawing) return;
+    if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) return;
+    const rev = scene.identity.planRevision;
+    if (!force && stillRunRef.current === rev) return;
+    stillRunRef.current = rev;
+    setAerialStill({ rev, state: { status: 'loading' } });
+    renderSheetView(1280, 600)
+      .then(src => setAerialStill(p => (p?.rev === rev ? { rev, state: { status: 'done', src } } : p)))
+      .catch(() => setAerialStill(p => (p?.rev === rev ? { rev, state: { status: 'error' } } : p)));
+  }, [scene, classicDrawing, renderSheetView]);
+  useEffect(() => {
+    if (projectTab === 'overview' || projectTab === 'renders') drawAerialStill();
+  }, [projectTab, drawAerialStill]);
+  // and the massing preview is drawn once the plan has settled, a moment after it lands (edits in a row draw it once)
+  useEffect(() => {
+    if (!planSettled || !scene?.buildings.length) return;
+    const t = window.setTimeout(() => drawAerialStill(), 1500);
+    return () => window.clearTimeout(t);
+  }, [planSettled, scene?.identity.planRevision, scene?.buildings.length, drawAerialStill]);
+  const stillState: StillState = !scene?.buildings.length ? { status: 'none' }
+    : aerialStill?.rev === scene.identity.planRevision ? aerialStill.state : { status: 'idle' };
   const planHeadline = useMemo(() => {
     const parts: string[] = [];
     if (thV3OnSheet && thV3Summary) parts.push(`${thV3Summary.homes} townhomes`);
@@ -4772,12 +4824,145 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
               : []),
             { key: 'report' as const, run: openExport },
           ];
+  // the Program card: the unit mix the plan's buildings carry (apartments), or the homes it draws
+  const UNIT_LABEL: Record<string, string> = { studio: 'Studio', '1br': '1 bedroom', '2br': '2 bedroom', '3br': '3 bedroom', '4br': '4 bedroom' };
+  const programRows = useMemo((): { rows: Array<{ label: string; value: number }>; total: number } | null => {
+    if (financialsDrawnMix) {
+      const rows = Object.entries(financialsDrawnMix).map(([k, v]) => ({ label: UNIT_LABEL[k] ?? k, value: v }));
+      return { rows, total: rows.reduce((t, r) => t + r.value, 0) };
+    }
+    if (thV3OnSheet && thV3Summary) return { rows: [{ label: 'Townhomes', value: thV3Summary.homes }], total: thV3Summary.homes };
+    if (sfV1OnSheet && sfV1Summary) return { rows: [{ label: 'Lots', value: sfV1Summary.lots }], total: sfV1Summary.lots };
+    return null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [financialsDrawnMix, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary]);
+  const hasGarage = displayElements.some(e => e.type === 'parking' && e.properties?.structured === true);
+  // the plan against what the zoning allows, on the Overview (owner, 12-01: "Units vs. Max allowed, FAR, SF vs. Max
+  // allowed, parking stalls"). A limit the zoning does not set says so; none is invented.
+  const overviewFacts = useMemo((): OverviewFact[] => {
+    if (!displayElements.length) return [];
+    const n = (v: number) => Math.round(v).toLocaleString();
+    const out: OverviewFact[] = [];
+    const acres = mappedAcres ?? parcel.deeded_acres ?? null;
+    const hc = plannerCtx?.solver_brief.hard_constraints ?? null;
+    const ent = maxBuildout?.entitlement_capacity ?? (plannerCtx?.context.entitlement_capacity as { max_units?: number | null; far_uncapped_for_mf?: boolean } | undefined) ?? null;
+    const zoning = layoutZoningBase ?? (parcel.zoning as string | undefined) ?? 'this district';
+    const units = thV3OnSheet && thV3Summary ? thV3Summary.homes : sfV1OnSheet && sfV1Summary ? sfV1Summary.lots : metrics?.totalUnits ?? null;
+    if (units != null && units > 0) {
+      const byDensity = hc?.max_density_du_acre && acres ? Math.floor(hc.max_density_du_acre * acres) : null;
+      const maxUnits = (typeof ent?.max_units === 'number' && ent.max_units > 0 ? ent.max_units : null) ?? byDensity;
+      out.push({
+        label: thV3OnSheet && thV3Summary ? 'Townhomes' : sfV1OnSheet && sfV1Summary ? 'Lots' : 'Units',
+        value: n(units),
+        max: maxUnits != null ? n(maxUnits) : null,
+        pct: maxUnits ? (units / maxUnits) * 100 : null,
+        detail: maxUnits != null ? (byDensity != null && maxUnits === byDensity ? `${hc?.max_density_du_acre} units / acre × ${acres?.toFixed(2)} acres` : 'the zoning\'s maximum') : `no density cap in ${zoning}`,
+      });
+    }
+    if (metrics?.achievedFAR) {
+      const maxFar = hc?.max_far ?? null;
+      const uncapped = !!ent?.far_uncapped_for_mf && financialsSheet?.kind === 'mf';
+      out.push({
+        label: 'FAR', value: metrics.achievedFAR.toFixed(2),
+        max: maxFar != null && !uncapped ? maxFar.toFixed(2) : null,
+        pct: maxFar && !uncapped ? (metrics.achievedFAR / maxFar) * 100 : null,
+        detail: maxFar != null && !uncapped ? 'the district\'s maximum' : uncapped ? `no FAR cap for apartments in ${zoning}` : `no FAR cap in ${zoning}`,
+      });
+    }
+    if (metrics?.totalBuiltSF) {
+      const cap = captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy);
+      out.push({
+        label: 'Building SF', value: n(metrics.totalBuiltSF),
+        max: cap ? n(cap.denominatorGsf) : null,
+        pct: cap?.pct ?? null,
+        detail: cap ? (cap.label === 'structured-parking ceiling' ? 'the ceiling when it parks in a structure' : 'the upper bound with surface parking') : 'no floor-area ceiling for this parcel yet',
+      });
+    }
+    const pk = parkingCounts(accessAwareMetrics);
+    const stalls = pk.structured ?? pk.drawn ?? pk.reported;
+    if (stalls != null) {
+      out.push({
+        label: 'Parking stalls', value: n(stalls),
+        max: pk.required != null ? n(pk.required) : null, maxLabel: 'required',
+        pct: pk.required ? (stalls / pk.required) * 100 : null,
+        detail: [pk.structured != null ? 'in a garage' : null, units ? `${(stalls / units).toFixed(2)} per home` : null].filter(Boolean).join(' · ') || null,
+      });
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics]);
+  // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
+  const shellRevision = scene?.identity.planRevision ?? null;
+  const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;
+  const shellOptions = useMemo(() => {
+    const names = schemeNames(mfCandidates);
+    return mfCandidates.map(c => ({ id: c.id, label: names.get(c.id) ?? 'Option' }));
+  }, [mfCandidates]);
+  const topOpenFinding = complianceList.find(f => f.status === 'unresolved') ?? null;
+  const openCheckLabel = topOpenFinding ? `${topOpenFinding.label.replace(/ & access$/, '')} unresolved` : null;
+  const goChecksOnPlan = () => { setProjectTab('planner'); setDockTab('flags'); setDockOpen(true); };
+  const goProfileOnPlan = () => { setProjectTab('planner'); setDockTab('profile'); setDockOpen(true); };
+  const complianceEvidence = useMemo((): Partial<Record<string, FindingEvidence>> => {
+    const n = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString());
+    const out: Partial<Record<string, FindingEvidence>> = {};
+    const pk = metrics ? parkingCounts(accessAwareMetrics) : null;
+    if (pk) {
+      out.parking = {
+        rows: [
+          { label: 'Required', value: pk.required != null ? n(pk.required) : pk.requiredEvaluated ? '—' : 'Not evaluated' },
+          ...(pk.structured != null ? [{ label: 'Drawn in garage', value: n(pk.structured) }] : []),
+          ...(pk.drawn != null ? [{ label: 'Drawn as stalls', value: n(pk.drawn) }] : []),
+          ...(pk.reachable != null ? [{ label: 'Reachable from street', value: n(pk.reachable) }] : []),
+          ...(pk.fitted != null ? [{ label: 'Meet stall & aisle check', value: n(pk.fitted) }] : []),
+        ],
+        note: 'Drawn stalls are not verified stalls.',
+        action: { label: 'Inspect parking on the plan', onClick: goChecksOnPlan },
+      };
+    }
+    const errors = violations.filter(v => v.severity === 'error').length;
+    out.checks = {
+      rows: [
+        { label: 'Failing checks', value: String(errors) },
+        { label: 'Warnings', value: String(violations.length - errors) },
+        { label: 'Engine notes to act on', value: String((planLineage?.flags ?? []).filter(isActionableFlag).length) },
+        ...(solveRejected ? [{ label: 'Solve rejected', value: 'Yes' }] : []),
+      ],
+      action: { label: 'Open checks on the plan', onClick: goChecksOnPlan },
+    };
+    out.capacity = { rows: layoutDecision.rows.filter(r => /floor|program|capacity|units|homes/i.test(r.label)) };
+    out.terrain = {
+      rows: [{ label: 'Existing contours', value: topo ? 'Loaded' : 'Not loaded' }, { label: 'Grading plan', value: 'Not drawn' }],
+      action: { label: 'Street and grade profiles', onClick: goProfileOnPlan },
+    };
+    out.context = { rows: [{ label: 'Zoning', value: layoutZoningBase ?? (parcel.zoning as string | undefined) ?? '—' }, { label: 'Ordinance context', value: contextStateLabel(contextState) }] };
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [metrics, accessAwareMetrics, violations, planLineage?.flags, solveRejected, layoutDecision.rows, topo, layoutZoningBase, parcel.zoning, contextState]);
+  const packageParts: PackagePart[] = [
+    { key: 'summary', label: 'Executive summary', status: 'missing', detail: 'Not written by the app yet.' },
+    { key: 'market', label: 'Site & market', status: 'missing', detail: 'Not written by the app yet; rent comps feed the proforma.' },
+    { key: 'plans', label: 'Site plan & sections', status: scene ? 'included' : 'pending', detail: scene ? 'The exhibit set: site plan, aerial view, section and street profiles.' : 'Draw a plan first.' },
+    { key: 'renders', label: 'Renderings', status: 'pending', detail: 'Massing preview only; final images pending.' },
+    { key: 'financials', label: 'Financials & sensitivity', status: impactState.status === 'done' ? 'included' : 'pending', detail: impactState.status === 'done' ? `The proforma for this revision (${assumptionsLabel(financialsOpt)}).` : 'Price the plan in Financials.' },
+    { key: 'diligence', label: 'Open diligence', status: displayElements.length ? 'included' : 'pending', detail: displayElements.length ? 'The Code Compliance findings and their evidence.' : 'Nothing is checked until a plan is drawn.' },
+  ];
   return (
     // with the studio docked beside it (wide screens) the workspace gives up that width, so the drawing
     // reflows beside the studio instead of lying under it (handoff 11-27)
     <div className={`h-full min-h-0 flex flex-col bg-gray-100${homesOpen && homesAvailable && projectTab === 'planner' ? ' pp-studio-docked' : ''}`} data-testid="site-workspace" data-project-tab={projectTab}>
-      <ProjectTabsBar tab={projectTab} onTab={setProjectTab} openChecks={openChecksCount} schemeName={exportSchemeName}
-        revisionLabel={scene ? `revision ${scene.identity.planRevision}${savedRenderPlan?.revision === scene.identity.planRevision ? ' · saved' : ' · draft'}` : null} />
+      <ProjectHeader address={parcel.address ?? `Parcel ${parcelIdStr}`} saved={shellSaved} onBack={onClose} onClose={onClose}
+        onGenerateOm={() => setProjectTab('documents')} buildStamp={BUILD_STAMP} />
+      <ProjectTabsBar tab={projectTab} onTab={setProjectTab} openChecks={openChecksCount} />
+      <ProjectContextRow
+        address={parcel.address ?? `Parcel ${parcelIdStr}`}
+        zoning={(parcel.zoning as string | undefined) ?? null}
+        acres={mappedAcres ?? parcel.deeded_acres ?? null}
+        optionLabel={exportSchemeName}
+        options={shellOptions}
+        activeOptionId={activeCandidateId}
+        onOption={id => { const c = mfCandidates.find(x => x.id === id); if (c) handleViewCandidate(c); }}
+        revision={scene && shellRevision ? { label: shellSaved ? 'Saved revision' : 'Draft revision', id: shellRevision, saved: !!shellSaved } : null}
+      />
       <div className="relative flex-1 min-h-0">
       {/* the planner stays mounted under the other tabs: its view, selection, edits and history are kept */}
       <div className="absolute inset-0 flex flex-col" data-testid="planner-tab" aria-hidden={projectTab !== 'planner' || undefined} {...(projectTab !== 'planner' ? { inert: '' } : {})}>
@@ -4916,33 +5101,110 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         </div>
       )}
       {/* Live KPI bar — always visible, ticks during drags/slider moves */}
-      {/* on a narrow screen the figures and the controls each take a line, so neither runs off the side */}
-      <div className="flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 bg-white border-b border-gray-200 flex-shrink-0">
-        <KpiStrip
-          metrics={accessAwareMetrics}
-          openItems={planOpenItems}
-          investment={investmentAnalysis}
-          money={serverMoney}
-          proforma={financials.key === financialsKey && financials.data?.available ? { yieldOnCost: financials.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: financials.data.model ?? null } : null}
-          planFlags={planLineage?.flags ?? []}
-          onOpenChecks={() => { setDockTab('flags'); setDockOpen(true); if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review')); }}
-          unverified={contextState === 'unavailable' || contextState === 'stale' ? contextStateLabel(contextState) : contextState === 'compiling' ? 'context still compiling' : null}
-          empty={kpiEmpty}
-          subdivision={
-            thV3OnSheet && thV3Summary
-              ? { lots: thV3Summary.homes, densityDuAc: thV3Summary.homesPerAcre, fails: thV3Summary.requiredFails, status: 'done', label: 'Townhomes', densityLabel: 'homes / ac' }
-              : sfV1Summary && !displayElements.some(e => e.id.startsWith('sfseed-'))
-              ? { lots: sfV1Summary.lots, densityDuAc: sfV1Summary.densityDuAc, fails: sfV1Summary.fails, status: sfV1Summary.status, tests: sfV1Summary.tests.map(t => t.id), measuredOnly: checkCounts(sfV1Summary.tests).measured, offParcelLots: sfV1HoleOverlap?.lotsOnHoles ?? null, unplannedAcres: sfV1Summary.remainder?.acres ?? null }
-              : legacyLots != null
-              // the legacy lot generator's answer: a lot count, provisional (no code tests ran on it)
-              ? { lots: legacyLots, densityDuAc: mappedAcres && mappedAcres > 0 ? Math.round((legacyLots / mappedAcres) * 100) / 100 : null, fails: [], status: 'done', legacy: true }
-              : null
-          }
-          utilizationPct={
-            !draftMode ? capturePct : null
-          }
+      {/* the Site Planner's toolbar (handoff mockup 02): the views on the left, the plan actions on the right. The
+          drawing and editing tools sit behind Edit plan; the figures read under the canvas. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 bg-white border-b border-gray-200 flex-shrink-0" data-testid="planner-toolbar">
+        <div className="inline-flex rounded-lg border border-gray-300 text-[15px] flex-shrink-0" role="group" aria-label="View">
+          <button
+            onClick={() => setViewMode('2d')}
+            aria-pressed={viewMode === '2d'}
+            className={`px-4 py-1.5 rounded-l-lg ${viewMode === '2d' ? 'bg-blue-50 text-blue-700 font-semibold' : 'bg-white text-gray-800 hover:bg-gray-50'}`}
+          >
+            2D Plan
+          </button>
+          <button
+            onClick={() => setViewMode('3d')}
+            aria-pressed={viewMode === '3d'}
+            className={`px-4 py-1.5 border-l border-gray-300 ${viewMode === '3d' ? 'bg-blue-50 text-blue-700 font-semibold' : 'bg-white text-gray-800 hover:bg-gray-50'}`}
+          >
+            3D Massing
+          </button>
+          {!classicDrawing && scene && scene.buildings.length > 0 && (
+            <button
+              data-testid="view-section"
+              onClick={() => { setSheetsAsk({ initial: 'section', printSet: false }); setSheetsOpen(true); }}
+              disabled={draftMode || !!compileBlocked}
+              title="Section A–A: a schematic cut through the building, with the setbacks and the zoning height control"
+              className="px-4 py-1.5 border-l border-gray-300 bg-white text-gray-800 hover:bg-gray-50 disabled:opacity-40"
+            >
+              Section
+            </button>
+          )}
+          <div className="relative border-l border-gray-300">
+            <button type="button" onClick={() => setLayersOpen(o => !o)} aria-expanded={layersOpen} data-testid="layers-menu"
+              className={`px-4 py-1.5 rounded-r-lg ${showTopo || showSeed ? 'bg-blue-50 text-blue-700' : 'bg-white text-gray-800 hover:bg-gray-50'}`}>
+              Layers
+            </button>
+            <div className={layersOpen ? 'absolute left-0 top-full z-50 mt-1 flex min-w-[12rem] flex-col overflow-hidden rounded-lg border border-gray-200 bg-white text-sm shadow-lg' : 'hidden'} data-testid="layers-panel">
+          {/* the engine's first pass, an engineering view: off the toolbar, behind ?debug=seed (owner, 11-27) */}
+          {quickMassingAvailable && seedDiagnostics && (
+            <button
+              data-testid="seed-toggle"
+              onClick={() => setShowSeed(v => !v)}
+              title="Quick massing: the engine's fast first-pass composition (zones, access spine, parking bays, one connected bar) that the full solve starts from. Not the solved plan."
+              className={`px-3 py-2 text-left ${showSeed ? 'bg-emerald-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+            >
+              Quick massing
+            </button>
+          )}
+          {topo && (
+            <button
+              data-testid="topo-toggle"
+              onClick={() => setShowTopo(v => !v)}
+              title={`Existing contours — ${topo.source ?? 'USGS 3DEP 1 m DEM'}, 1-ft interval (index 5 ft), NAVD88`}
+              className={`px-3 py-2 text-left ${showTopo ? 'bg-amber-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+            >
+              Topo
+            </button>
+          )}
+              {!topo && !(quickMassingAvailable && seedDiagnostics) && <span className="px-3 py-2 text-gray-500">No extra layers for this parcel.</span>}
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 max-w-full">
+        {sfEngineFeedback?.line && sfEngineFeedback.fid === contextOgcFid && (
+          <span
+            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] ${sfEngineFeedback.line.state === 'on' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}
+            data-testid="feedback-engine" data-state={sfEngineFeedback.line.state}
+          >
+            {sfEngineFeedback.line.text}
+          </span>
+        )}
+        <PlanFeedback
+          ogcFid={contextOgcFid}
+          zoning={typeof parcel.zoning === 'string' ? parcel.zoning : null}
+          product={feedbackProduct}
+          generator={planLineage?.generatorVersion ?? null}
+          revision={scene?.identity.planRevision ?? null}
+          view={viewMode}
+          selection={feedbackSelection}
+          plan={feedbackPlan}
+          capture={feedbackCapture}
+          canApply={feedbackCanApply}
+          onApply={applyFeedbackChanges}
+          onRevert={revertFeedbackChanges}
         />
-        <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 max-w-full xl:flex-shrink-0">
+        <ExportMenu
+          address={parcel.address ?? parcelIdStr}
+          schemeName={exportSchemeName}
+          revision={scene?.identity.planRevision ?? null}
+          blocked={exportBlocked}
+          choices={exportChoices}
+        />
+        <button type="button" data-testid="plan-compare" onClick={() => { setDockTab('schemes'); setDockOpen(true); }}
+          title="Compare the options drawn for this parcel"
+          className="rounded-lg border border-gray-300 bg-white px-4 py-1.5 text-[15px] text-gray-900 hover:bg-gray-50">
+          Compare options
+        </button>
+        <button type="button" data-testid="plan-edit" aria-pressed={editMode} onClick={() => setEditMode(m => !m)}
+          title={editMode ? 'Put the editing tools away' : 'Edit the plan: drawing tools, Add Building, undo and redo, recalculate and save'}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[15px] font-semibold ${editMode ? 'border border-blue-600 bg-white text-blue-700' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
+          <Pencil className="h-4 w-4" />{editMode ? 'Done editing' : 'Edit plan'}
+        </button>
+        </div>
+      </div>
+      {editMode && (
+        <div className="flex flex-wrap items-center gap-2 px-4 py-1.5 bg-blue-50/60 border-b border-blue-100 flex-shrink-0 text-sm" data-testid="planner-edit-bar">
         <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-sm">
           <button
             onClick={() => (homeCanUndo ? stepHomeHistory('undo') : undo())}
@@ -4964,18 +5226,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           </button>
         </div>
         <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-sm flex-shrink-0">
-          <button
-            onClick={() => setViewMode('2d')}
-            className={`px-3 py-1.5 ${viewMode === '2d' ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
-          >
-            2D Plan
-          </button>
-          <button
-            onClick={() => setViewMode('3d')}
-            className={`px-3 py-1.5 border-l border-gray-200 ${viewMode === '3d' ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
-          >
-            3D Massing
-          </button>
           {homesAvailable && (
             <>
               <button
@@ -5019,71 +5269,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
               Buildings &amp; Parking · stub
             </button>
           )}
-          {!classicDrawing && scene && scene.buildings.length > 0 && (
-            <button
-              data-testid="view-section"
-              onClick={() => { setSheetsAsk({ initial: 'section', printSet: false }); setSheetsOpen(true); }}
-              disabled={draftMode || !!compileBlocked}
-              title="Section A–A: a schematic cut through the building, with the setbacks and the zoning height control"
-              className="px-3 py-1.5 border-l border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-40"
-            >
-              Section
-            </button>
-          )}
-          {/* the engine's first pass, an engineering view: off the toolbar, behind ?debug=seed (owner, 11-27) */}
-          {quickMassingAvailable && seedDiagnostics && (
-            <button
-              data-testid="seed-toggle"
-              onClick={() => setShowSeed(v => !v)}
-              title="Quick massing: the engine's fast first-pass composition (zones, access spine, parking bays, one connected bar) that the full solve starts from. Not the solved plan."
-              className={`px-3 py-1.5 border-l border-gray-200 ${showSeed ? 'bg-emerald-600 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
-            >
-              Quick massing
-            </button>
-          )}
-          {topo && (
-            <button
-              data-testid="topo-toggle"
-              onClick={() => setShowTopo(v => !v)}
-              title={`Existing contours — ${topo.source ?? 'USGS 3DEP 1 m DEM'}, 1-ft interval (index 5 ft), NAVD88`}
-              className={`px-3 py-1.5 border-l border-gray-200 ${showTopo ? 'bg-amber-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
-            >
-              Topo
-            </button>
-          )}
         </div>
-        {sfEngineFeedback?.line && sfEngineFeedback.fid === contextOgcFid && (
-          <span
-            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] ${sfEngineFeedback.line.state === 'on' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}
-            data-testid="feedback-engine" data-state={sfEngineFeedback.line.state}
-          >
-            {sfEngineFeedback.line.text}
-          </span>
-        )}
-        <PlanFeedback
-          ogcFid={contextOgcFid}
-          zoning={typeof parcel.zoning === 'string' ? parcel.zoning : null}
-          product={feedbackProduct}
-          generator={planLineage?.generatorVersion ?? null}
-          revision={scene?.identity.planRevision ?? null}
-          view={viewMode}
-          selection={feedbackSelection}
-          plan={feedbackPlan}
-          capture={feedbackCapture}
-          canApply={feedbackCanApply}
-          onApply={applyFeedbackChanges}
-          onRevert={revertFeedbackChanges}
-        />
-        <ExportMenu
-          address={parcel.address ?? parcelIdStr}
-          schemeName={exportSchemeName}
-          revision={scene?.identity.planRevision ?? null}
-          blocked={exportBlocked}
-          choices={exportChoices}
-        />
+        <span className="text-xs text-gray-600">Editing: the drawing tools are on the left of the canvas; Add Building is above it.</span>
         </div>
-      </div>
-
+      )}
       {/* What is being built, in one plain sentence, before any receipt: the
           solver's basis line below it is the audit trail, not the answer. */}
       {homesOpen && homesAvailable && projectTab === 'planner' && <ErrorBoundary fallback={error => (
@@ -5447,12 +5636,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
             onClick={() => setLeftRailCollapsed(c => !c)}
             title={leftRailCollapsed ? 'Show the inspector: layout, context and parameters' : 'Hide the inspector and give the drawing the room'}
             data-testid="inspector-toggle" aria-expanded={!leftRailCollapsed}
-            className={`absolute ${viewMode === '3d' ? 'top-12 left-2' : 'top-2 left-36'} z-20 flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-white/95 border border-gray-200 text-xs font-medium text-gray-600 hover:text-gray-900 shadow-sm`}
+            className={`absolute ${viewMode === '3d' ? 'top-12 left-2' : editMode ? 'top-2 left-36' : 'top-2 left-2'} z-20 flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-white/95 border border-gray-200 text-xs font-medium text-gray-600 hover:text-gray-900 shadow-sm`}
           >
             {leftRailCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
             {leftRailCollapsed && <span>Inspector</span>}
           </button>
-          {displayElements.some(isMfPlanElement) && !seedViewOn && !draftMode && !compileBlocked && (
+          {editMode && displayElements.some(isMfPlanElement) && !seedViewOn && !draftMode && !compileBlocked && (
             <div className={`absolute z-20 left-2 right-2 top-16 lg:right-auto ${viewMode === '3d' ? 'lg:top-12 lg:left-32' : 'lg:top-1 lg:left-[15.5rem]'}`}>
               <PlanActions
                 busy={isGenerating}
@@ -5495,13 +5684,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
               </button>
             </div>
           )}
-          {plannerLoading && elements.length === 0 && (
+          {projectThinking && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-white/70 backdrop-blur-[1px]">
-              <div className="w-10 h-10 rounded-full border-[3px] border-blue-200 border-t-blue-600 animate-spin" />
-              <div className="text-sm text-gray-700">
-                Compiling context{parcel.address ? ` for ${parcel.address}` : ''}…
-              </div>
-              <div className="text-[11px] text-gray-400">ordinance · precedents · market comps</div>
+              <ProgressRing label={thinkingLabel} typicalMs={20000} size={80} testid="canvas-progress" />
+              <div className="text-[11px] text-gray-400">ordinance · precedents · market comps · the plan</div>
+            </div>
+          )}
+          {(isGenerating || isGeneratingLots) && elements.length > 0 && (
+            <div className="absolute right-3 top-3 z-20 rounded-lg border border-gray-200 bg-white/95 px-3 py-2 shadow-sm">
+              <ProgressRing label="Redrawing the plan" typicalMs={12000} size={44} testid="canvas-progress" />
             </div>
           )}
           {viewMode === '3d' ? (
@@ -5543,6 +5734,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           ) : (
             <SitePlannerErrorBoundary key="plan-2d">
               <EnterpriseSitePlanner
+                editing={editMode}
                 draftMode={draftMode}
                 suppressCurbCut={noStreetAccess}
                 neighbors={neighbors}
@@ -5636,119 +5828,180 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           )}
         </div>
 
-        {/* Docked reporting tabs (3b) — tabulation | schemes | flags | results */}
-        <div data-testid="dock" data-open={dockOpen ? 'true' : 'false'} className="mt-3 flex-shrink-0 bg-white border border-gray-200 rounded-lg flex flex-col max-h-72">
-          <div className="flex items-center border-b border-gray-100 flex-shrink-0">
-            {([
-              { key: 'tabulation', label: 'Schedule', badge: null, alert: false },
-              { key: 'schemes', label: 'Schemes', badge: mfCandidates.length || null, alert: false },
-              {
-                key: 'flags',
-                label: 'Checks',
-                // only what asks something of the user is counted: engine notes sit in the panel, uncounted
-                badge:
-                  (violations.length + (planLineage?.flags ?? []).filter(isActionableFlag).length + (solveRejected ? 1 : 0)) || null,
-                alert: violations.some(v => v.severity === 'error'),
-              },
-              { key: 'results', label: 'Results', badge: null, alert: false },
-              { key: 'profile', label: 'Profile', badge: streetProfiles.length || null, alert: false },
-              { key: 'financials', label: 'Financials', badge: null, alert: false },
-            ] as const).map(t => (
-              <button
-                key={t.key}
-                data-testid={`dock-tab-${t.key}`}
-                aria-expanded={dockOpen && dockTab === t.key}
-                // a tab opens its panel; the open tab, pressed again, closes it and gives the drawing the room
-                onClick={() => { if (dockOpen && dockTab === t.key) setDockOpen(false); else { setDockTab(t.key); setDockOpen(true); } }}
-                className={`px-3 py-2 text-xs font-medium border-b-2 -mb-px flex items-center gap-1.5 ${
-                  dockOpen && dockTab === t.key
-                    ? 'border-blue-600 text-blue-700'
-                    : 'border-transparent text-gray-500 hover:text-gray-800'
-                }`}
-              >
-                {t.label}
-                {t.badge != null && (
-                  <span
-                    className={`text-[10px] tabular-nums rounded-full px-1.5 py-px ${
-                      t.alert ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'
-                    }`}
-                  >
-                    {t.badge}
-                  </span>
-                )}
+        {/* the plan in one line and its figures, under the canvas (handoff mockup 02) */}
+        <div className="mt-2 flex-shrink-0 overflow-x-auto rounded-lg border border-gray-200 bg-white px-3 py-2" data-testid="planner-summary">
+          {planHeadline && <p className="mb-1 text-[15px] text-gray-900" data-testid="planner-headline">{planHeadline}</p>}
+        <KpiStrip
+          metrics={accessAwareMetrics}
+          openItems={planOpenItems}
+          investment={investmentAnalysis}
+          money={serverMoney}
+          proforma={financials.key === financialsKey && financials.data?.available ? { yieldOnCost: financials.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: financials.data.model ?? null } : null}
+          planFlags={planLineage?.flags ?? []}
+          onOpenChecks={() => { setDockTab('flags'); setDockOpen(true); if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review')); }}
+          unverified={contextState === 'unavailable' || contextState === 'stale' ? contextStateLabel(contextState) : contextState === 'compiling' ? 'context still compiling' : null}
+          empty={kpiEmpty}
+          subdivision={
+            thV3OnSheet && thV3Summary
+              ? { lots: thV3Summary.homes, densityDuAc: thV3Summary.homesPerAcre, fails: thV3Summary.requiredFails, status: 'done', label: 'Townhomes', densityLabel: 'homes / ac' }
+              : sfV1Summary && !displayElements.some(e => e.id.startsWith('sfseed-'))
+              ? { lots: sfV1Summary.lots, densityDuAc: sfV1Summary.densityDuAc, fails: sfV1Summary.fails, status: sfV1Summary.status, tests: sfV1Summary.tests.map(t => t.id), measuredOnly: checkCounts(sfV1Summary.tests).measured, offParcelLots: sfV1HoleOverlap?.lotsOnHoles ?? null, unplannedAcres: sfV1Summary.remainder?.acres ?? null }
+              : legacyLots != null
+              // the legacy lot generator's answer: a lot count, provisional (no code tests ran on it)
+              ? { lots: legacyLots, densityDuAc: mappedAcres && mappedAcres > 0 ? Math.round((legacyLots / mappedAcres) * 100) / 100 : null, fails: [], status: 'done', legacy: true }
+              : null
+          }
+          utilizationPct={
+            !draftMode ? capturePct : null
+          }
+        />
+        </div>
+        </div>
+        {/* the right inspector (handoff mockup 02): Financial impact above Program, the plan's own entry points,
+            the open check, then every panel the old bottom dock held (Schedule, Schemes, Checks, Results, Profile, Financials) */}
+        {!(homesOpen && homesAvailable) && (
+          <aside className="w-full xl:w-80 flex-shrink-0 xl:min-h-0 xl:overflow-y-auto flex flex-col gap-3" data-testid="planner-inspector">
+            {financialsSheet && (impactCollapsed ? (
+              <button type="button" onClick={() => setImpactCollapsed(false)} data-testid="financial-impact-expand" title="Show the financial impact of this plan"
+                className="flex items-center justify-between rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-semibold text-blue-800 shadow-sm">
+                Financial impact <span aria-hidden>▾</span>
               </button>
+            ) : (
+              <FinancialImpact
+                state={impactState}
+                baseline={baselineState}
+                baselineMeta={impactBaseline}
+                drawnUnits={financialsSheet.units ?? null}
+                revision={scene?.identity.planRevision ?? null}
+                openChecks={openChecksCount}
+                collapsed={false}
+                onToggle={() => setImpactCollapsed(true)}
+                onPrice={runFinancials}
+                onOpenProforma={() => setProjectTab('financials')}
+                onViewChecks={() => setProjectTab('compliance')}
+              />
             ))}
+            {programRows && (
+              <section className="rounded-lg border border-gray-200 bg-white px-4 py-3" data-testid="inspector-program">
+                <h3 className="mb-1 text-[19px] font-semibold text-gray-900">Program</h3>
+                <dl className="divide-y divide-gray-100 border-t border-gray-200 text-[15px]">
+                  {programRows.rows.map(r => <div key={r.label} className="flex justify-between py-1.5"><dt className="text-gray-800">{r.label}</dt><dd className="tabular-nums text-gray-900">{r.value.toLocaleString()}</dd></div>)}
+                </dl>
+                <div className="mt-1 flex justify-between rounded-md bg-gray-100 px-2 py-1.5 text-[15px] font-semibold text-gray-900"><span>Total</span><span className="tabular-nums" data-testid="inspector-program-total">{programRows.total.toLocaleString()}</span></div>
+                <button type="button" onClick={() => { setDockTab('tabulation'); setDockOpen(true); }} className="mt-1 text-xs text-blue-700 hover:underline">Full schedule ↓</button>
+              </section>
+            )}
+            {(homesAvailable || (apartmentMassing && !classicDrawing && !!scene?.buildings.length) || hasGarage) && (
+              <nav className="rounded-lg border border-gray-200 bg-white" aria-label="Plans" data-testid="inspector-links">
+                {homesAvailable ? (
+                  <button type="button" onClick={() => setHomesOpen(true)} className="flex w-full items-center gap-3 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50" data-testid="inspector-building-plans">
+                    <LayersIcon className="h-5 w-5" /><span className="flex-1 text-left">Building &amp; unit plans</span><span aria-hidden>→</span>
+                  </button>
+                ) : apartmentMassing && !classicDrawing && !!scene?.buildings.length ? (
+                  <button type="button" onClick={() => { setDockTab('tabulation'); setDockOpen(true); }} className="flex w-full items-center gap-3 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50" data-testid="inspector-building-plans" title="The buildings, their floors and unit mix, in the schedule">
+                    <LayersIcon className="h-5 w-5" /><span className="flex-1 text-left">Building &amp; unit plans</span><span aria-hidden>→</span>
+                  </button>
+                ) : null}
+                {hasGarage && !classicDrawing && scene && (
+                  <button type="button" onClick={() => { setSheetsAsk({ initial: 'section', printSet: false }); setSheetsOpen(true); }} disabled={draftMode || !!compileBlocked}
+                    className="flex w-full items-center gap-3 border-t border-gray-100 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50 disabled:opacity-40" data-testid="inspector-garage-levels" title="The garage levels, drawn in Section A–A">
+                    <Car className="h-5 w-5" /><span className="flex-1 text-left">Garage levels</span><span aria-hidden>→</span>
+                  </button>
+                )}
+              </nav>
+            )}
+            {openCheckLabel && <OpenCheckBanner label={openCheckLabel} onView={() => setProjectTab('compliance')} />}
+        {/* Docked reporting tabs (3b) — tabulation | schemes | flags | results */}
+          <div data-testid="dock" data-open={dockOpen ? 'true' : 'false'} className="flex-shrink-0 bg-white border border-gray-200 rounded-lg flex flex-col">
+            <div className="flex flex-wrap items-center border-b border-gray-100 flex-shrink-0">
+              {([
+                { key: 'tabulation', label: 'Schedule', badge: null, alert: false },
+                { key: 'schemes', label: 'Schemes', badge: mfCandidates.length || null, alert: false },
+                {
+                  key: 'flags',
+                  label: 'Checks',
+                  // only what asks something of the user is counted: engine notes sit in the panel, uncounted
+                  badge:
+                    (violations.length + (planLineage?.flags ?? []).filter(isActionableFlag).length + (solveRejected ? 1 : 0)) || null,
+                  alert: violations.some(v => v.severity === 'error'),
+                },
+                { key: 'results', label: 'Results', badge: null, alert: false },
+                { key: 'profile', label: 'Profile', badge: streetProfiles.length || null, alert: false },
+                { key: 'financials', label: 'Financials', badge: null, alert: false },
+              ] as const).map(t => (
+                <button
+                  key={t.key}
+                  data-testid={`dock-tab-${t.key}`}
+                  aria-expanded={dockOpen && dockTab === t.key}
+                  // a tab opens its panel; the open tab, pressed again, closes it and gives the drawing the room
+                  onClick={() => { if (dockOpen && dockTab === t.key) setDockOpen(false); else { setDockTab(t.key); setDockOpen(true); } }}
+                  className={`px-3 py-2 text-xs font-medium border-b-2 -mb-px flex items-center gap-1.5 ${
+                    dockOpen && dockTab === t.key
+                      ? 'border-blue-600 text-blue-700'
+                      : 'border-transparent text-gray-500 hover:text-gray-800'
+                  }`}
+                >
+                  {t.label}
+                  {t.badge != null && (
+                    <span
+                      className={`text-[10px] tabular-nums rounded-full px-1.5 py-px ${
+                        t.alert ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-600'
+                      }`}
+                    >
+                      {t.badge}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            <div className={dockOpen ? 'min-h-0 max-h-[28rem] overflow-y-auto' : 'hidden'}>
+              {dockTab === 'tabulation' && (
+                <TabulationPanel
+                  elements={displayElements}
+                  // the quick massing tabulates its own mix; the solved plan's metrics are not its totals
+                  metrics={seedViewOn ? null : accessAwareMetrics}
+                  plannerCtx={plannerCtx}
+                  // the same acres the header and the sheets divide by
+                  acres={mappedAcres ?? parcel.deeded_acres}
+                />
+              )}
+              {dockTab === 'schemes' && (
+                <SchemesRail
+                  candidates={mfCandidates}
+                  activeId={activeCandidateId}
+                  onView={handleViewCandidate}
+                  busy={isGenerating || isGeneratingLots}
+                  activeContextId={plannerCtx?.context_id ?? null}
+                  onRegenerateWithCurrentContext={handleRegenerateCandidate}
+                  maxGsf={maxBuildout?.max_gsf ?? null}
+                  onUnderwrite={handleUnderwriteCandidate}
+                  onCompare={setComparing}
+                />
+              )}
+              {dockTab === 'flags' && (
+                <FlagsPanel
+                  violations={violations}
+                  lineageFlags={planLineage?.flags ?? []}
+                  rejected={solveRejected}
+                  proof={metrics?.optimizationProof ?? null}
+                  regimeComparison={metrics?.regimeComparison ?? null}
+                />
+              )}
+              {dockTab === 'results' && (
+                <ResultsPanel
+                  metrics={metrics}
+                  investmentAnalysis={investmentAnalysis}
+                  isGenerating={isGenerating}
+                  violations={violations}
+                  schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
+                />
+              )}
+              {dockTab === 'financials' && (<div><FinancialsPanel state={financials} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
+              {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
+            </div>
           </div>
-          <div className={dockOpen ? 'min-h-0 overflow-y-auto' : 'hidden'}>
-            {dockTab === 'tabulation' && (
-              <TabulationPanel
-                elements={displayElements}
-                // the quick massing tabulates its own mix; the solved plan's metrics are not its totals
-                metrics={seedViewOn ? null : accessAwareMetrics}
-                plannerCtx={plannerCtx}
-                // the same acres the header and the sheets divide by
-                acres={mappedAcres ?? parcel.deeded_acres}
-              />
-            )}
-            {dockTab === 'schemes' && (
-              <SchemesRail
-                candidates={mfCandidates}
-                activeId={activeCandidateId}
-                onView={handleViewCandidate}
-                busy={isGenerating || isGeneratingLots}
-                activeContextId={plannerCtx?.context_id ?? null}
-                onRegenerateWithCurrentContext={handleRegenerateCandidate}
-                maxGsf={maxBuildout?.max_gsf ?? null}
-                onUnderwrite={handleUnderwriteCandidate}
-                onCompare={setComparing}
-              />
-            )}
-            {dockTab === 'flags' && (
-              <FlagsPanel
-                violations={violations}
-                lineageFlags={planLineage?.flags ?? []}
-                rejected={solveRejected}
-                proof={metrics?.optimizationProof ?? null}
-                regimeComparison={metrics?.regimeComparison ?? null}
-              />
-            )}
-            {dockTab === 'results' && (
-              <ResultsPanel
-                metrics={metrics}
-                investmentAnalysis={investmentAnalysis}
-                isGenerating={isGenerating}
-                violations={violations}
-                schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
-              />
-            )}
-            {dockTab === 'financials' && (<div><FinancialsPanel state={financials} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
-            {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
-          </div>
-        </div>
-        </div>
-        {/* Financial impact beside the plan (2026-12-01): the same proforma as the Financials tab, against the saved version */}
-        {financialsSheet && !(homesOpen && homesAvailable) && (impactCollapsed ? (
-          <button type="button" onClick={() => setImpactCollapsed(false)} data-testid="financial-impact-expand" title="Show the financial impact of this plan"
-            className="flex-shrink-0 self-start rounded-lg border border-blue-200 bg-white px-2 py-2 text-xs font-medium text-blue-800 shadow-sm xl:[writing-mode:vertical-rl]">
-            Financial impact
-          </button>
-        ) : (
-          <div className="w-full xl:w-72 flex-shrink-0 xl:min-h-0 xl:overflow-y-auto">
-            <FinancialImpact
-              state={impactState}
-              baseline={baselineState}
-              baselineMeta={impactBaseline}
-              drawnUnits={financialsSheet.units ?? null}
-              revision={scene?.identity.planRevision ?? null}
-              openChecks={openChecksCount}
-              collapsed={false}
-              onToggle={() => setImpactCollapsed(true)}
-              onPrice={runFinancials}
-              onOpenProforma={() => setProjectTab('financials')}
-              onViewChecks={() => setProjectTab('compliance')}
-            />
-          </div>
-        ))}
+          </aside>
+        )}
       </div>
       </div>
       {projectTab !== 'planner' && (
@@ -5756,14 +6009,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           {projectTab === 'overview' && (
             <OverviewPage
               address={parcel.address ?? parcelIdStr}
-              zoning={(parcel.zoning as string | undefined) ?? null}
-              acres={mappedAcres ?? parcel.deeded_acres ?? null}
-              planSvg={overviewPlanSvg}
+              planSvg={shellPlanSvg}
               headline={planHeadline}
-              planState={kpiEmpty}
+              planState={projectThinking ? { state: 'generating' } : kpiEmpty}
+              facts={overviewFacts}
               findings={complianceList}
               impact={impactState}
-              renders={{ massing: !!scene?.buildings.length, finalRender: false }}
+              assumptions={assumptionsLabel(financialsOpt)}
+              renders={{ massing: !!scene?.buildings.length, finalRender: false, still: stillState }}
               onGo={setProjectTab}
               onPrice={runFinancials}
             />
@@ -5771,6 +6024,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
           {projectTab === 'compliance' && (
             <CompliancePage
               findings={complianceList}
+              evidence={complianceEvidence}
+              planSvg={shellPlanSvg}
+              planState={kpiEmpty}
               decisionRows={layoutDecision.rows}
               rules={plannerCtx?.solver_brief.hard_constraints ?? null}
               contextLabel={`${layoutZoningBase ?? 'Zoning'} · ${contextStateLabel(contextState)}`}
@@ -5784,33 +6040,40 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
                   regimeComparison={metrics?.regimeComparison ?? null}
                 />
               )}
-              onShowOnPlan={() => { setProjectTab('planner'); setDockTab('flags'); setDockOpen(true); }}
-              onOpenProfile={() => { setProjectTab('planner'); setDockTab('profile'); setDockOpen(true); }}
+              onShowOnPlan={goChecksOnPlan}
+              onOpenProfile={goProfileOnPlan}
             />
           )}
           {projectTab === 'renders' && (
             <RendersPage
               buildings={!!scene?.buildings.length}
               savedRender={!!scene && savedRenderPlan?.revision === scene.identity.planRevision}
+              still={stillState}
+              onStill={() => drawAerialStill(true)}
               onOpen3d={() => { setViewMode('3d'); setProjectTab('planner'); }}
               onAerialSheet={!classicDrawing && scene ? () => { setSheetsAsk({ initial: 'view', printSet: false }); setSheetsOpen(true); } : null}
               render4kConfigured={RENDER_SERVICE_CONFIGURED}
             />
           )}
           {projectTab === 'financials' && (
-            <div role="tabpanel" id="project-page-financials" aria-labelledby="project-tab-financials" data-testid="project-page-financials" className="mx-auto max-w-7xl space-y-3 p-4 md:p-6">
-              <h1 className="text-2xl font-semibold text-gray-900">Financials</h1>
-              <div className="rounded-lg border border-gray-200 bg-white">
-                <FinancialsPanel state={financials} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} />
-                <div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div>
-              </div>
-            </div>
+            <FinancialsPage
+              state={financials}
+              options={financialsOpt}
+              planLine={[planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
+              openCheck={openCheckLabel}
+              onViewCheck={() => setProjectTab('compliance')}
+              panel={<FinancialsPanel state={financials} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} />}
+              frontier={<PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} />}
+            />
           )}
           {projectTab === 'documents' && (
             <DocumentsPage
               address={parcel.address ?? parcelIdStr}
               schemeName={exportSchemeName}
               revision={scene?.identity.planRevision ?? null}
+              saved={shellSaved}
+              parts={packageParts}
+              planSvg={shellPlanSvg}
               // the AI impression and the 4K pack act on the 3D view itself: they stay under Export in that view (Renders says so)
               choices={exportChoices.filter(c => c.key !== 'impression' && c.key !== 'render-4k')}
               blocked={exportBlocked}
@@ -5819,6 +6082,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
         </div>
       )}
       </div>
+      <ProjectFooter optionLabel={exportSchemeName} saved={shellSaved} revisionId={shellRevision} />
       {comparing && parcelRing3857 && (
         <SchemeCompare
           schemes={comparing.map(c => ({ candidate: c, name: schemeNames(mfCandidates).get(c.id) ?? 'Scheme' }))}

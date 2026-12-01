@@ -5,7 +5,7 @@ import { baselineGap, impactRows, LAND_NOT_MODELED, pricingKey, readBaseline, sa
 import { complianceFindings } from './api/complianceSummary';
 import type { FinancialsResult } from './api/planFinancials';
 import FinancialImpact from './ui/FinancialImpact';
-import { DocumentsPage, ProjectTabsBar } from './ui/ProjectPages';
+import { CompliancePage, DocumentsPage, FinancialsPage, OverviewPage, ProjectContextRow, ProjectHeader, ProjectTabsBar, assumptionsLabel, type PackagePart } from './ui/ProjectPages';
 import type { ParkingCounts } from './ui/parkingCounts';
 
 const fin = (cost: number, noi: number): FinancialsResult => ({
@@ -149,7 +149,7 @@ describe('the Financial impact card', () => {
 describe('the tab strip and Documents', () => {
   it('is a keyboard tablist that counts open checks', () => {
     const onTab = vi.fn();
-    render(<ProjectTabsBar tab="overview" onTab={onTab} openChecks={3} revisionLabel="revision abc · draft" schemeName="Plan" />);
+    render(<ProjectTabsBar tab="overview" onTab={onTab} openChecks={3} />);
     expect(screen.getAllByRole('tab')).toHaveLength(6);
     expect(screen.getByTestId('project-tab-compliance').textContent).toContain('3');
     fireEvent.keyDown(screen.getByTestId('project-tab-overview'), { key: 'ArrowRight' });
@@ -157,12 +157,106 @@ describe('the tab strip and Documents', () => {
   });
   it('runs each existing export, and blocks them all with the planner\'s own reason', () => {
     const run = vi.fn();
-    const { rerender } = render(<DocumentsPage address="1 Main" schemeName="Plan" revision="abc" blocked={null} choices={[{ key: 'site-plan', run }, { key: 'report', run }]} />);
+    const parts: PackagePart[] = [
+      { key: 'summary', label: 'Executive summary', status: 'missing', detail: 'Not written by the app yet.' },
+      { key: 'plans', label: 'Site plan & sections', status: 'included', detail: 'The exhibit set.' },
+      { key: 'renders', label: 'Renderings', status: 'pending', detail: 'Massing preview only.' },
+    ];
+    const docs = (blocked: string | null, choices: Parameters<typeof DocumentsPage>[0]['choices']) => <DocumentsPage address="1 Main" schemeName="Plan" revision="abc" saved={false} parts={parts} planSvg={null} blocked={blocked} choices={choices} />;
+    const { rerender } = render(docs(null, [{ key: 'site-plan', run }, { key: 'report', run }]));
+    // the package names each part's real state: nothing missing reads as included
+    expect(screen.getByTestId('documents-part-summary').getAttribute('data-status')).toBe('missing');
+    expect(screen.getByTestId('documents-part-summary').textContent).toContain('Not in the app yet');
+    expect(screen.getByTestId('documents-part-renders').textContent).toContain('Pending');
+    // the OM card's buttons run existing exports only: the report previews, and there is no exhibit set in this list
+    fireEvent.click(screen.getByTestId('documents-preview-draft'));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect((screen.getByTestId('documents-exhibit-pdf') as HTMLButtonElement).disabled).toBe(true);
+    run.mockClear();
     fireEvent.click(screen.getByTestId('documents-open-sheets'));
     expect(run).toHaveBeenCalledTimes(1);
-    rerender(<DocumentsPage address="1 Main" schemeName="Plan" revision="abc" blocked="Generate a plan first" choices={[{ key: 'site-plan', run }]} />);
+    rerender(docs('Generate a plan first', [{ key: 'site-plan', run }]));
     expect((screen.getByTestId('documents-open-sheets') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId('documents-blocked').textContent).toBe('Generate a plan first');
     expect(screen.getByTestId('documents-om').textContent).toMatch(/not generated in the app yet/);
+  });
+});
+
+describe('the handoff layout (2026-12-01)', () => {
+  it('heads every tab with the project, its draft state and Generate OM, which opens Documents', () => {
+    const om = vi.fn(); const back = vi.fn();
+    render(<ProjectHeader address="535 MAIN ST" saved={false} onBack={back} onGenerateOm={om} />);
+    expect(screen.getByTestId('project-saved-state').textContent).toBe('Draft');
+    fireEvent.click(screen.getByTestId('project-generate-om'));
+    expect(om).toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('project-back'));
+    expect(back).toHaveBeenCalled();
+  });
+  it('offers the drawn options in a selector, and shows a single option as a label', () => {
+    const pick = vi.fn();
+    const { rerender } = render(<ProjectContextRow address="1 Main" zoning="MUG-A" acres={3.25} optionLabel="Concept A" options={[{ id: 'a', label: 'Concept A' }, { id: 'b', label: 'Concept B' }]} activeOptionId="a" onOption={pick} revision={{ label: 'Draft revision', id: 'r1', saved: false }} />);
+    expect(screen.getByTestId('project-context').textContent).toContain('MUG-A · 3.25 acres');
+    fireEvent.change(screen.getByTestId('project-option'), { target: { value: 'b' } });
+    expect(pick).toHaveBeenCalledWith('b');
+    expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe('revision r1');
+    rerender(<ProjectContextRow address="1 Main" zoning={null} acres={null} optionLabel="Current plan (not a saved option)" options={[]} activeOptionId={null} revision={null} />);
+    expect(screen.queryByTestId('project-option')).toBeNull();
+    expect(screen.getByTestId('project-option-label').textContent).toBe('Current plan (not a saved option)');
+  });
+  it('lists the checks worst first and shows the evidence for the one picked', () => {
+    const findings = [
+      { key: 'terrain' as const, label: 'Terrain & grading', finding: 'Contours loaded; no grading plan', status: 'review' as const },
+      { key: 'parking' as const, label: 'Parking & access', finding: '176 reachable of 226 required', status: 'unresolved' as const },
+    ];
+    const inspect = vi.fn();
+    render(<CompliancePage findings={findings} planSvg={null} planState={{ state: 'none' }} decisionRows={[]} rules={null} contextLabel="MUG-A" uses={[]} checks={null} onShowOnPlan={() => {}} onOpenProfile={() => {}}
+      evidence={{ parking: { rows: [{ label: 'Required', value: '226' }, { label: 'Reachable from street', value: '176' }], note: 'Drawn stalls are not verified stalls.', action: { label: 'Inspect parking on the plan', onClick: inspect } }, terrain: { rows: [{ label: 'Existing contours', value: 'Loaded' }] } }} />);
+    expect(screen.getByTestId('compliance-evidence').getAttribute('data-finding')).toBe('parking');
+    expect(screen.getByTestId('compliance-evidence').textContent).toContain('Reachable from street176');
+    fireEvent.click(screen.getByTestId('compliance-evidence-action'));
+    expect(inspect).toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('compliance-terrain'));
+    expect(screen.getByTestId('compliance-evidence').getAttribute('data-finding')).toBe('terrain');
+  });
+  it('lays the proforma out by sub-tab from its own figures, and never a land price', () => {
+    const data: FinancialsResult = { available: true, model: 'mf_v3', uses: { total_uses: 66_000_000 }, sources: { equity: 22_000_000 }, revenue: { stabilized_noi: 4_300_000 }, yield_and_coverage: { stabilized_yield_on_cost: 0.065 }, scenarios: [{ case: 'Bear', sale_value: 70e6, profit: 2e6, irr_annual: 0.05 }, { case: 'Base', sale_value: 80e6, profit: 9e6, irr_annual: 0.14 }, { case: 'Bull', sale_value: 88e6, profit: 15e6, irr_annual: 0.2 }], by_year: [{ year: 1, costs: 30e6, revenue: 0, equity_cash_flow: -10e6 }] };
+    render(<FinancialsPage state={{ status: 'done', data }} options={{ hold_years: 5 }} planLine="131 apartments · Concept A" openCheck="Parking unresolved" panel={<div data-testid="full-panel" />} frontier={null} onViewCheck={() => {}} />);
+    const head = screen.getByTestId('financials-headline-figures').textContent ?? '';
+    expect(head).toContain('$66');
+    expect(head).toContain('6.50%');
+    expect(head).toContain('Not modeled');
+    // the engine lists Bear, Base, Bull: the base case leads the table whatever the order
+    const heads = Array.from(screen.getByTestId('financials-scenario-table').querySelectorAll('th')).map(th => th.textContent);
+    expect(heads).toEqual(['Metric', 'Base case', 'Bear case', 'Bull case']);
+    fireEvent.click(screen.getByTestId('financials-tab-cashflow'));
+    expect(screen.getByTestId('financials-cashflow').textContent).toContain('1');
+    fireEvent.click(screen.getByTestId('financials-tab-assumptions'));
+    expect(screen.getByTestId('full-panel')).toBeTruthy();
+    expect(assumptionsLabel({ hold_years: 7, use_market_stats: false, refinance: false })).toBe('7-year hold · model inputs · no refinance');
+  });
+  it('keeps the full panel, with its sign-in, in front while there is no proforma', () => {
+    render(<FinancialsPage state={{ status: 'idle', data: null }} options={{}} planLine={null} openCheck={null} panel={<div data-testid="full-panel" />} frontier={null} onViewCheck={() => {}} />);
+    expect(screen.getByTestId('full-panel')).toBeTruthy();
+    expect(screen.getByTestId('financials-headline-figures').textContent).toContain('—');
+  });
+  it('shows units, FAR, building SF and parking against what is allowed, and says when nothing is set', () => {
+    render(<OverviewPage address="535 MAIN ST" planSvg={null} headline="131 apartments · 5 stories · 232,425 gross SF" planState={{ state: 'none' }} findings={[]} impact={{ status: 'none' }} assumptions="5-year hold · market figures"
+      renders={{ massing: true, finalRender: false, still: { status: 'idle' } }} onGo={() => {}} onPrice={() => {}}
+      facts={[
+        { label: 'Units', value: '131', max: null, pct: null, detail: 'no density cap in MUG-A' },
+        { label: 'FAR', value: '1.65', max: '3.00', pct: 55, detail: "the district's maximum" },
+        { label: 'Building SF', value: '232,425', max: '423,765', pct: 54.8, detail: 'the ceiling when it parks in a structure' },
+        { label: 'Parking stalls', value: '238', max: '226', maxLabel: 'required', pct: 105.3, detail: 'in a garage · 1.82 per home' },
+      ]} />);
+    expect(screen.getByTestId('overview-fact-units').textContent).toContain('no max');
+    expect(screen.getByTestId('overview-fact-far').textContent).toContain('/ 3.00 max');
+    expect(screen.getByTestId('overview-fact-building-sf').textContent).toContain('/ 423,765 max');
+    expect(screen.getByTestId('overview-fact-building-sf').getAttribute('title')).toBe('55% · the ceiling when it parks in a structure');
+    expect(screen.getByTestId('overview-fact-parking-stalls').textContent).toContain('/ 226 required');
+    // the figures sit above the plan, at the top of the card
+    // the units and floor area are not repeated in a line under the plan
+    expect(screen.queryByTestId('overview-headline')).toBeNull();
+    const card = screen.getByTestId('overview-plan');
+    expect(card.querySelector('[data-testid="overview-facts"]')?.compareDocumentPosition(card.querySelector('[data-testid="overview-plan-empty"]')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 });

@@ -7,6 +7,7 @@
 import React from 'react';
 import { FINANCIALS_NO_SESSION, financialsReasonText, pct, readFlag, usd, type Financials, type FinancialsOptions, type FinancialsResult } from '../api/planFinancials';
 import { SignInForm } from '../../../components/SignInForm';
+import { ProgressRing } from './ProgressRing';
 
 const Row: React.FC<{ label: string; value: string; strong?: boolean; testid?: string }> = ({ label, value, strong, testid }) => (
   <div className={`flex justify-between gap-3 py-0.5 ${strong ? 'font-semibold text-gray-900 border-t border-gray-200 mt-0.5 pt-1' : 'text-gray-700'}`} data-testid={testid}>
@@ -51,6 +52,7 @@ export const FinancialsPanel: React.FC<{
   if (state.status === 'idle' || state.status === 'loading' || !state.data) {
     return (
       <div className="p-3 space-y-2" data-testid="financials" data-state={state.status}>
+        {state.status === 'loading' && <ProgressRing label="Pricing the plan" typicalMs={4000} size={64} testid="financials-progress" className="py-4" />}
         {controls}
         <div className="text-[11px] text-gray-500">{state.status === 'loading' ? 'The engine is pricing the plan on the sheet…' : state.status === 'error' ? `The proforma could not be fetched: ${state.error}` : 'The proforma prices the plan on the sheet from the data around the parcel: costs, rents and sales, financing and returns.'}</div>
       </div>
