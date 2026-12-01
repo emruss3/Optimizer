@@ -287,10 +287,21 @@ describe('the handoff layout (2026-12-01)', () => {
     rerender(page({ status: 'loading', data: null }));
     expect(screen.getByTestId('financials-headline-supported-land-price').textContent).toContain('…');
   });
-  it('offers Draw a plan on Financials when no plan is on the sheet', () => {
+  it('with no completed site plan: one action opens the Site Planner, and no dollar or return figure, alternate total or fallback proforma (design-first, 12-01)', () => {
     const draw = vi.fn();
-    render(<FinancialsPage state={{ status: 'done', data: { available: false, reason: 'plan_required' } }} hasPlan={false} onDrawPlan={draw} options={{}} onOptions={() => {}} onRun={() => {}} drawnUnits={null} drawnMix={null} planLine={null} openCheck={null} panel={null} frontier={null} onViewCheck={() => {}} />);
+    const props = { onDrawPlan: draw, options: {}, onOptions: () => {}, onRun: () => {}, drawnUnits: null, drawnMix: null, planLine: null, openCheck: null, panel: <div data-testid="old-panel">$59.15M</div>, frontier: <div data-testid="old-frontier" />, onViewCheck: () => {} };
+    const { container, rerender } = render(<FinancialsPage state={{ status: 'idle', data: null }} hasPlan={false} designState="none" {...props} />);
+    expect(screen.getByTestId('financials-draw-plan').textContent).toContain('No completed site plan to price');
+    expect(screen.queryByTestId('financials-headline-figures')).toBeNull();
+    expect(screen.queryByTestId('old-panel')).toBeNull();
+    expect(screen.queryByTestId('old-frontier')).toBeNull();
+    expect(container.textContent ?? '').not.toMatch(/\$\s?\d|IRR|%/);
     fireEvent.click(screen.getByTestId('financials-draw-plan-button'));
     expect(draw).toHaveBeenCalled();
+    // while the planner draws: the state, no action and no figures from an earlier plan
+    rerender(<FinancialsPage state={{ status: 'idle', data: null }} hasPlan={false} designState="drawing" {...props} />);
+    expect(screen.getByTestId('financials-draw-plan').textContent).toContain('The planner is drawing this design');
+    expect(screen.queryByTestId('financials-draw-plan-button')).toBeNull();
+    expect(container.textContent ?? '').not.toMatch(/\$\s?\d/);
   });
 });

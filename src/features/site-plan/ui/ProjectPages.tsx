@@ -571,10 +571,12 @@ export const FinancialsPage: React.FC<{
   /** the plan-type comparison (frontier), unchanged */
   frontier: React.ReactNode;
   onViewCheck: () => void;
-  /** a plan is on the sheet: without one the page offers Draw a plan */
+  /** a completed design is on the sheet: without one the page offers Site Planner and nothing priced */
   hasPlan?: boolean;
+  /** the design behind the page (design-first rule, 12-01): none yet, the planner drawing it, or completed */
+  designState?: 'none' | 'drawing' | 'ready';
   onDrawPlan?: () => void;
-}> = ({ state, land = null, hasPlan = true, onDrawPlan, options, onOptions, onRun, drawnUnits, drawnMix, planLine, openCheck, panel, frontier, onViewCheck }) => {
+}> = ({ state, land = null, hasPlan = true, designState, onDrawPlan, options, onOptions, onRun, drawnUnits, drawnMix, planLine, openCheck, panel, frontier, onViewCheck }) => {
   const [tab, setTab] = useState<FinTab>('summary');
   const f: FinancialsResult | null = state.status === 'done' && state.data && state.data.available ? state.data : null;
   const yoc = f?.yield_and_coverage?.stabilized_yield_on_cost;
@@ -607,7 +609,7 @@ export const FinancialsPage: React.FC<{
           <h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1>
           <span className="rounded-md border border-gray-300 px-3 py-1 text-[15px] text-gray-800" data-testid="financials-assumptions">{assumptionsLabel(options)}</span>
         </div>
-        <dl className="ml-auto flex divide-x divide-gray-200" data-testid="financials-headline-figures">
+        {hasPlan && <dl className="ml-auto flex divide-x divide-gray-200" data-testid="financials-headline-figures">
           {([
             [lv?.last_sale ? `Last sale${lv.last_sale.date ? ` (${lv.last_sale.date.slice(0, 4)})` : ''}` : 'Last sale', lv?.last_sale ? usd(lv.last_sale.price, true) : solving ? '…' : '—', lv?.last_sale ? 'The parcel\'s last recorded sale. No asking price is on file.' : 'No recorded sale or asking price is on file for this parcel.', null],
             ['Supported land price', !f ? '—' : solving ? '…' : lv ? sup.value : 'Not modeled', lv?.basis ?? null, sup.note],
@@ -619,24 +621,31 @@ export const FinancialsPage: React.FC<{
               {note && <dd className="text-[12px] text-amber-800">{note}</dd>}
             </div>
           ))}
-        </dl>
+        </dl>}
       </div>
-      <div role="tablist" aria-label="Financials" className="flex gap-2 border-b border-gray-200">
+      {hasPlan && <div role="tablist" aria-label="Financials" className="flex gap-2 border-b border-gray-200">
         {FIN_TABS.map(([k, label]) => (
           <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`financials-tab-${k}`}
             className={`-mb-px border-b-[3px] px-5 py-2.5 text-[16px] ${tab === k ? 'border-blue-600 font-semibold text-blue-700' : 'border-transparent text-gray-700 hover:text-gray-900'}`}>{label}</button>
         ))}
-      </div>
-      {!f && !hasPlan && onDrawPlan && (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4" data-testid="financials-draw-plan">
+      </div>}
+      {!hasPlan && (
+        // design-first (owner, 12-01): no completed site plan, no economics, no alternate totals, no fallback proforma
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4" data-testid="financials-draw-plan" data-design={designState ?? 'none'}>
           <div>
-            <p className="text-[16px] font-semibold text-gray-900">No plan on the sheet yet</p>
-            <p className="text-[14px] text-gray-700">The proforma prices the plan the planner draws. The parcel drawer's Underwriting tab is a quick screen on an assumed program.</p>
+            <p className="text-[16px] font-semibold text-gray-900">{designState === 'drawing' ? 'The planner is drawing this design' : 'No completed site plan to price'}</p>
+            <p className="text-[14px] text-gray-700">
+              {designState === 'drawing'
+                ? 'Financials price the design when it finishes. No figures from an earlier plan or a density assumption are shown meanwhile.'
+                : 'Underwriting prices the site design the planner draws. Design the site, or open a saved design, and its budget, cash flow, waterfall and returns appear here.'}
+            </p>
           </div>
-          <button type="button" onClick={onDrawPlan} className="rounded-lg bg-blue-600 px-4 py-2 text-[15px] font-semibold text-white hover:bg-blue-700" data-testid="financials-draw-plan-button">Draw a plan</button>
+          {designState !== 'drawing' && onDrawPlan && (
+            <button type="button" onClick={onDrawPlan} className="rounded-lg bg-blue-600 px-4 py-2 text-[15px] font-semibold text-white hover:bg-blue-700" data-testid="financials-draw-plan-button">Open Site Planner</button>
+          )}
         </section>
       )}
-      {!f ? (
+      {!hasPlan ? null : !f ? (
         <section className="rounded-xl border border-gray-200 bg-white" data-testid="financials-full">{panel}<div className="px-3 pb-3">{frontier}</div></section>
       ) : tab === 'summary' ? (
         <>

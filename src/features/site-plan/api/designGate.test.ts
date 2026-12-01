@@ -1,0 +1,31 @@
+import { describe, it, expect } from 'vitest';
+import { designStateOf, pricingIdentity, currentResult } from './designGate';
+
+const takeoff = { kind: 'mf', units: 185, gsf: 190911, stories: 6 };
+const opt = { hold_years: 5 };
+const done = (key: string) => ({ status: 'done' as const, data: { irr: 0.12 }, key });
+
+describe('design-first underwriting (owner, 12-01)', () => {
+  it('prices only a completed design: none without a takeoff or a revision, and nothing while the planner draws', () => {
+    expect(designStateOf({ hasTakeoff: false, drawing: false, revision: null })).toBe('none');
+    expect(designStateOf({ hasTakeoff: true, drawing: false, revision: null })).toBe('none');
+    expect(designStateOf({ hasTakeoff: true, drawing: true, revision: 'r1' })).toBe('drawing');
+    expect(designStateOf({ hasTakeoff: true, drawing: false, revision: 'r1' })).toBe('ready');
+  });
+
+  it('two revisions with the same units and GSF but different geometry never share a result', () => {
+    const a = pricingIdentity({ ogcFid: 553602, revision: 'rev-a', takeoff, options: opt });
+    const b = pricingIdentity({ ogcFid: 553602, revision: 'rev-b', takeoff, options: opt });
+    expect(a).not.toBe(b);
+    expect(currentResult(done(a), b, 'ready', true)).toEqual({ status: 'loading', data: null });
+    expect(currentResult(done(a), a, 'ready', true).data).toEqual({ irr: 0.12 });
+  });
+
+  it('a result from another parcel, option set or an earlier plan is never shown, and nothing is shown without a design', () => {
+    const here = pricingIdentity({ ogcFid: 553602, revision: 'r1', takeoff, options: opt });
+    expect(currentResult(done(pricingIdentity({ ogcFid: 659493, revision: 'r1', takeoff, options: opt })), here, 'ready', false).status).toBe('idle');
+    expect(currentResult(done(pricingIdentity({ ogcFid: 553602, revision: 'r1', takeoff, options: { hold_years: 7 } })), here, 'ready', false).data).toBeNull();
+    expect(currentResult(done(here), here, 'drawing', true)).toEqual({ status: 'idle', data: null });
+    expect(currentResult(done(here), here, 'none', true)).toEqual({ status: 'idle', data: null });
+  });
+});

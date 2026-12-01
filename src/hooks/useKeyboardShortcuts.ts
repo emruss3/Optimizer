@@ -41,12 +41,6 @@ export function useKeyboardShortcuts() {
       description: 'Toggle project panel'
     },
     {
-      key: 'a',
-      metaKey: true,
-      action: () => setDrawer(openDrawer === 'UNDERWRITING' ? null : 'UNDERWRITING'),
-      description: 'Toggle analysis panel'
-    },
-    {
       key: 'c',
       metaKey: true,
       action: () => setCommentsOpen(!commentsOpen),

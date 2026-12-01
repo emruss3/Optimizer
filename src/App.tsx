@@ -217,10 +217,8 @@ function App() {
   const handleAddToProject = async (parcel: Parcel) => {
     const { addParcel: addParcelToActiveProject } = useActiveProject.getState();
     await addParcelToActiveProject(String(parcel.ogc_fid || parcel.id), parcel);
-    
-    // Open the unified project workflow to continue with site planning
-    setShowUnifiedProjectWorkflow(true);
-    setSelectedParcel(parcel);
+    // attached: the parcel opens in the Site Planner (design-first rule, 12-01), not an underwriting wizard
+    document.dispatchEvent(new CustomEvent('openParcelDrawer', { detail: { ...parcel, openPlanner: true } }));
   };
 
   // One creation per click, and a retry finishes a partial one (brief, scope 3): a repeated click while a creation is
@@ -247,9 +245,8 @@ function App() {
         return;
       }
       partialRef.current = null;
-      setIsDrawerOpen(false);
-      setSelectedParcel(parcel);
-      setShowUnifiedProjectWorkflow(true);
+      // the new project's parcel opens in the Site Planner: design first, then underwriting from the design
+      document.dispatchEvent(new CustomEvent('openParcelDrawer', { detail: { ...parcel, openPlanner: true } }));
     } finally {
       creatingRef.current = false;
     }
@@ -327,16 +324,16 @@ function App() {
   };
 
 
+  // New Project starts with parcel search (design-first rule, 12-01): a project begins from a parcel and its planner,
+  // never from an underwriting wizard on an assumed program
   const handleOpenUnifiedProjectWorkflow = () => {
-    setShowUnifiedProjectWorkflow(true);
+    setShowLandingPage(false);
+    setIsDrawerOpen(false);
+    setShowStart(true);
   };
 
   const handleCloseUnifiedProjectWorkflow = () => {
     setShowUnifiedProjectWorkflow(false);
-  };
-
-  const handleOpenRealUnderwritingWorkflow = () => {
-    setShowRealUnderwritingWorkflow(true);
   };
 
   const handleCloseRealUnderwritingWorkflow = () => {
@@ -381,7 +378,6 @@ function App() {
           onOpenSimpleProjectManager={handleOpenSimpleProjectManager}
           onOpenConnectedProjectWorkflow={handleOpenConnectedProjectWorkflow}
           onOpenUnifiedProjectWorkflow={handleOpenUnifiedProjectWorkflow}
-          onOpenRealUnderwritingWorkflow={handleOpenRealUnderwritingWorkflow}
           onOpenWorkflowAudit={handleOpenWorkflowAudit}
           onOpenWorkflowConnectionTest={handleOpenWorkflowConnectionTest}
         />

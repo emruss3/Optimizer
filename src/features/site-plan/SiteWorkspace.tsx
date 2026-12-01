@@ -142,6 +142,7 @@ import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTa
 import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
 import { BUILD_STAMP } from '../../lib/buildInfo';
 import { FinancialsV5 } from './finance/FinancialsV5';
+import { currentResult, designStateOf, pricingIdentity } from './api/designGate';
 import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
 import { baselineGap, pricingKey, readBaseline, sameSheet, writeBaseline, type FinancialsSheet, type ImpactBaseline } from './api/financialImpact';
@@ -4098,17 +4099,24 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, [financialsSheet, elements, metrics]);
   const [financials, setFinancials] = useState<{ status: 'idle' | 'loading' | 'done' | 'error'; data: Financials | null; error?: string | null; key?: string }>({ status: 'idle', data: null });
   const [financialsOpt, setFinancialsOpt] = useState<FinancialsOptions>({ hold_years: 5, refinance: true, use_market_stats: true });
-  const financialsKey = `${contextOgcFid}|${JSON.stringify(financialsSheet)}|${JSON.stringify(financialsOpt)}`;
+  // Design-first (owner, 12-01): only a completed design is priced, and a result belongs to one revision. Two designs
+  // with the same units and GSF but different geometry are different revisions, so they never share a result.
+  const planRevisionForPricing = scene?.identity.planRevision ?? null;
+  const designDrawing = isGenerating || isGeneratingLots || plannerLoading;
+  const designState = designStateOf({ hasTakeoff: !!financialsSheet, drawing: designDrawing, revision: planRevisionForPricing });
+  const designReady = designState === 'ready';
+  const financialsKey = pricingIdentity({ ogcFid: contextOgcFid, revision: planRevisionForPricing, takeoff: financialsSheet, options: financialsOpt });
   const financialsSeq = useRef(0);
   const runFinancials = useCallback(() => {
-    const plan = financialsSheet ? financialsPlan(financialsSheet) : null;
-    if (contextOgcFid == null || !plan) { setFinancials({ status: 'done', data: { available: false, reason: 'plan_required' } }); return; }
+    const plan = financialsSheet && designReady ? financialsPlan(financialsSheet) : null;
+    // no completed design (or no units and GSF in it): nothing is priced and no request is made
+    if (contextOgcFid == null || !plan) { ++financialsSeq.current; setFinancials({ status: 'done', data: { available: false, reason: 'plan_required' }, key: financialsKey }); return; }
     const seq = ++financialsSeq.current, key = financialsKey;
     setFinancials(f => ({ ...f, status: 'loading' }));
     fetchPlanFinancials(contextOgcFid, plan, financialsOpt)
       .then(data => { if (seq === financialsSeq.current) setFinancials({ status: 'done', data, key }); })
       .catch(err => { if (seq === financialsSeq.current) setFinancials({ status: 'error', data: null, error: String(err) }); });
-  }, [contextOgcFid, financialsSheet, financialsOpt, financialsKey]);
+  }, [contextOgcFid, financialsSheet, financialsOpt, financialsKey, designReady]);
   financialsSheetRef.current = financialsSheet as FinancialsSheet | null;
   // Priced when someone is looking at the figures: the dock's Financials tab, the Financials or Overview tab, or the
   // Financial impact card beside the plan. Again when the plan or the options change while they are shown, once the
@@ -4117,7 +4125,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // the planner finished a plan: the proforma prices it straight away, whichever tab is open, so the Overview and
   // Financials have it ready (owner, 12-01: "kick off the render and financials once the site planner completes")
   const planSettled = !!financialsSheet && !isGenerating && !isGeneratingLots && !plannerLoading;
-  const pricingWanted = (dockOpen && dockTab === 'financials') || projectTab === 'financials' || projectTab === 'overview' || impactShown || planSettled;
+  const pricingWanted = designReady && ((dockOpen && dockTab === 'financials') || projectTab === 'financials' || projectTab === 'overview' || impactShown || planSettled);
+  // the result any surface may show: priced for this exact design revision and these options, else nothing
+  const financialsCurrent = currentResult(financials, financialsKey, designState, pricingWanted);
   useEffect(() => {
     if (!pricingWanted || financials.status === 'loading' || financials.key === financialsKey) return;
     // the first look prices at once; a change while shown waits for the edits to settle
@@ -4140,7 +4150,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, [financials.status, financials.key, financials.data, financialsKey, landValue?.key, financialsSheet, contextOgcFid, financialsOpt]);
   const landState = landValue?.key === financialsKey ? landValue : null;
   // the result the impact card and Overview may show: only one that belongs to the plan on the sheet now
-  const impactState: ImpactState = !financialsSheet ? { status: 'none' }
+  const impactState: ImpactState = !financialsSheet || !designReady ? { status: 'none' }
     : financials.status === 'loading' ? { status: 'loading' }
     : financials.status === 'error' ? { status: 'error', error: financials.error ?? 'unknown error' }
     : financials.status === 'done' && financials.key === financialsKey && financials.data
@@ -5873,7 +5883,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           openItems={planOpenItems}
           investment={investmentAnalysis}
           money={serverMoney}
-          proforma={financials.key === financialsKey && financials.data?.available ? { yieldOnCost: financials.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: financials.data.model ?? null } : null}
+          proforma={financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: financialsCurrent.data.model ?? null } : null}
           planFlags={planLineage?.flags ?? []}
           onOpenChecks={() => { setDockTab('flags'); setDockOpen(true); if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review')); }}
           unverified={contextState === 'unavailable' || contextState === 'stale' ? contextStateLabel(contextState) : contextState === 'compiling' ? 'context still compiling' : null}
@@ -6033,7 +6043,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
                 />
               )}
-              {dockTab === 'financials' && (<div><FinancialsPanel state={financials} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
+              {dockTab === 'financials' && (<div><FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
             </div>
           </div>
@@ -6093,10 +6103,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               render4kConfigured={RENDER_SERVICE_CONFIGURED}
             />
           )}
-          {projectTab === 'financials' && financialsSheet?.kind === 'mf' && contextOgcFid != null && financials.status === 'done' && financials.data?.available && (
+          {projectTab === 'financials' && financialsSheet?.kind === 'mf' && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available && (
             // multifamily rental: the full underwriting on database inputs (finance v5); other products keep the page below
             <FinancialsV5
-              fin={financials.data}
+              fin={financialsCurrent.data}
               ogcFid={contextOgcFid}
               address={parcel.address ?? parcelIdStr}
               zoning={parcel.zoning ?? null}
@@ -6110,11 +6120,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               onReprice={runFinancials}
             />
           )}
-          {projectTab === 'financials' && !(financialsSheet?.kind === 'mf' && contextOgcFid != null && financials.status === 'done' && financials.data?.available) && (
+          {projectTab === 'financials' && !(financialsSheet?.kind === 'mf' && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available) && (
             <FinancialsPage
-              state={financials}
+              state={financialsCurrent}
               land={landState}
-              hasPlan={!!financialsSheet}
+              hasPlan={designReady}
+              designState={designState}
               onDrawPlan={() => setProjectTab('planner')}
               options={financialsOpt}
               onOptions={o => setFinancialsOpt(o)}
@@ -6124,7 +6135,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               planLine={[planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
-              panel={<FinancialsPanel state={financials} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} />}
+              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} />}
               frontier={<PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} />}
             />
           )}

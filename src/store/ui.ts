@@ -145,18 +145,10 @@ export const useKeyboardShortcuts = () => {
       if (e.ctrlKey && e.shiftKey) {
         if (e.key === '[') {
           e.preventDefault();
-          if (openDrawer === 'PROJECT') {
-            setDrawer('UNDERWRITING');
-          } else {
-            setDrawer('PROJECT');
-          }
+          setDrawer(openDrawer === 'PROJECT' ? 'SCENARIO_COMPARE' : 'PROJECT');
         } else if (e.key === ']') {
           e.preventDefault();
-          if (openDrawer === 'UNDERWRITING') {
-            setDrawer('PROJECT');
-          } else {
-            setDrawer('UNDERWRITING');
-          }
+          setDrawer(openDrawer === 'SCENARIO_COMPARE' ? 'PROJECT' : 'SCENARIO_COMPARE');
         }
       }
     };
