@@ -177,6 +177,8 @@ type SiteWorkspaceProps = {
   parcel: SelectedParcel;
   /** leave the project (the header's Projects link and its close button) */
   onClose?: (() => void) | undefined;
+  /** the tab an explicit action asked for (Site Planner, Underwrite): it wins over a tab an older address carried */
+  initialTab?: ProjectTab | undefined;
 };
 
 /** The parcel as one polygon in EPSG:3857 for screening suggested homes: a single polygon, or a
@@ -200,7 +202,7 @@ function savedSchedule(m: { totalUnits?: number | null; stallsDrawn?: number | n
 const HomeStudio = React.lazy(() => loadChunk('home studio', () => import('./housing/HomeStudio')));
 const BuildablePlansWorkspace = React.lazy(() => loadChunk('buildable plans workspace', () => import('./housing/BuildablePlansWorkspace')));
 
-const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
+const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialTab }) => {
   const {
     config,
     updateConfig,
@@ -249,7 +251,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
   const [dockTab, setDockTab] = useState<'tabulation' | 'schemes' | 'flags' | 'results' | 'profile' | 'financials'>('tabulation');
   // The project's tabs (proforma workspace reorganization, 2026-12-01): the planner stays mounted under the
   // other tabs, so its selection, edits, history and view survive a trip to Overview or Financials and back.
-  const [projectTab, setProjectTabState] = useState<ProjectTab>(() => initialProjectTab());
+  const [projectTab, setProjectTabState] = useState<ProjectTab>(() => initialTab ?? initialProjectTab());
+  // an explicit destination replaces the address's tab at once, so Back, a refresh and a shared link agree with the screen
+  useEffect(() => { if (initialTab) writeProjectTab(initialTab); }, [initialTab]);
   // Edit plan (handoff mockup 02): the drawing tools, Add Building, undo/redo and the plan actions come out on request
   const [editMode, setEditMode] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -6087,6 +6091,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
             <FinancialsPage
               state={financials}
               land={landState}
+              hasPlan={!!financialsSheet}
+              onDrawPlan={() => setProjectTab('planner')}
               options={financialsOpt}
               onOptions={o => setFinancialsOpt(o)}
               onRun={runFinancials}

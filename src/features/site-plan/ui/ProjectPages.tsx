@@ -571,7 +571,10 @@ export const FinancialsPage: React.FC<{
   /** the plan-type comparison (frontier), unchanged */
   frontier: React.ReactNode;
   onViewCheck: () => void;
-}> = ({ state, land = null, options, onOptions, onRun, drawnUnits, drawnMix, planLine, openCheck, panel, frontier, onViewCheck }) => {
+  /** a plan is on the sheet: without one the page offers Draw a plan */
+  hasPlan?: boolean;
+  onDrawPlan?: () => void;
+}> = ({ state, land = null, hasPlan = true, onDrawPlan, options, onOptions, onRun, drawnUnits, drawnMix, planLine, openCheck, panel, frontier, onViewCheck }) => {
   const [tab, setTab] = useState<FinTab>('summary');
   const f: FinancialsResult | null = state.status === 'done' && state.data && state.data.available ? state.data : null;
   const yoc = f?.yield_and_coverage?.stabilized_yield_on_cost;
@@ -624,6 +627,15 @@ export const FinancialsPage: React.FC<{
             className={`-mb-px border-b-[3px] px-5 py-2.5 text-[16px] ${tab === k ? 'border-blue-600 font-semibold text-blue-700' : 'border-transparent text-gray-700 hover:text-gray-900'}`}>{label}</button>
         ))}
       </div>
+      {!f && !hasPlan && onDrawPlan && (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4" data-testid="financials-draw-plan">
+          <div>
+            <p className="text-[16px] font-semibold text-gray-900">No plan on the sheet yet</p>
+            <p className="text-[14px] text-gray-700">The proforma prices the plan the planner draws. The parcel drawer's Underwriting tab is a quick screen on an assumed program.</p>
+          </div>
+          <button type="button" onClick={onDrawPlan} className="rounded-lg bg-blue-600 px-4 py-2 text-[15px] font-semibold text-white hover:bg-blue-700" data-testid="financials-draw-plan-button">Draw a plan</button>
+        </section>
+      )}
       {!f ? (
         <section className="rounded-xl border border-gray-200 bg-white" data-testid="financials-full">{panel}<div className="px-3 pb-3">{frontier}</div></section>
       ) : tab === 'summary' ? (

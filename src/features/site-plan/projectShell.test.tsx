@@ -287,4 +287,10 @@ describe('the handoff layout (2026-12-01)', () => {
     rerender(page({ status: 'loading', data: null }));
     expect(screen.getByTestId('financials-headline-supported-land-price').textContent).toContain('…');
   });
+  it('offers Draw a plan on Financials when no plan is on the sheet', () => {
+    const draw = vi.fn();
+    render(<FinancialsPage state={{ status: 'done', data: { available: false, reason: 'plan_required' } }} hasPlan={false} onDrawPlan={draw} options={{}} onOptions={() => {}} onRun={() => {}} drawnUnits={null} drawnMix={null} planLine={null} openCheck={null} panel={null} frontier={null} onViewCheck={() => {}} />);
+    fireEvent.click(screen.getByTestId('financials-draw-plan-button'));
+    expect(draw).toHaveBeenCalled();
+  });
 });
