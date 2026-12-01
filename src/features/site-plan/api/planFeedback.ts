@@ -22,6 +22,8 @@ export interface KeptAdjustment { id: string; note: string; changes: FeedbackCha
 /** Settings accepted from a note whose scope reaches this site: its district, its product, or every plan. */
 export interface Guidance { id: string; scope: string; lesson: string | null; changes: FeedbackChanges; from_parcel: number | null; created_at: string }
 export interface FeedbackContext {
+  /** Whether this account's stored notes steer the engine's default plans (owner, 2026-11-30: only trusted accounts' do). */
+  author_steers?: boolean;
   kept: KeptAdjustment[];
   guidance: Guidance[];
   parcel_notes: Array<{ note: string; lesson: string | null; category: string | null; status: string; created_at: string }>;
@@ -86,26 +88,19 @@ export async function feedbackSession(): Promise<string | null> {
 }
 
 /**
- * A session to send feedback with, without asking anyone to sign in (owner, 11-30): the signed-in session when there is
- * one, else a guest (anonymous) session started now. The server still checks a real session, so the model call is never
- * open to the world, and the auth service rate-limits guest sessions. Null when guest sessions are off.
+ * The session to send feedback with: the account that is signed in. No guest (anonymous) session is ever started:
+ * the owner keeps anonymous sign-in off on the database (2026-11-30, "I don't want to open up my database to
+ * anonymous sign in"), so feedback, the proforma and the plan comparison go with an account. Null when no one is
+ * signed in: the panel then offers sign-in.
  */
 export async function startFeedbackSession(): Promise<string | null> {
-  const token = await feedbackSession();
-  if (token) return token;
-  try {
-    const { data, error } = await supabase.auth.signInAnonymously();
-    if (error) return null;
-    return data?.session?.access_token ?? null;
-  } catch {
-    return null;
-  }
+  return feedbackSession();
 }
 
-/** Said when no session can be had: guest sessions are switched off for this deployment. */
-export const FEEDBACK_UNAVAILABLE = 'Feedback needs a session: sign in to send it.';
-/** Said in the panel, above the sign-in form, when guest sessions are off. */
-export const FEEDBACK_NEEDS_SIGN_IN = 'Guest feedback is off on this deployment, so feedback goes with an account.';
+/** Said when no one is signed in. */
+export const FEEDBACK_UNAVAILABLE = 'Sign in to send feedback.';
+/** Said in the panel, above the sign-in form, when no one is signed in. */
+export const FEEDBACK_NEEDS_SIGN_IN = 'Feedback goes with your account, so the notes that steer the engine are yours.';
 
 /** Ask Claude to read the note. Rejects with a sentence fit to show the user. */
 export async function requestPlanFeedback(

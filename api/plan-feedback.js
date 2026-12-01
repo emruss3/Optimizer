@@ -142,6 +142,29 @@ async function userOf(request, env, fetchImpl) {
   }
 }
 
+/**
+ * Is the signed-in account on the database's trusted list (training.ai_config feedback_trusted)?
+ * The same list decides whose notes steer the engine, so one list controls both. Asked as the
+ * user, through PostgREST; false on any failure.
+ */
+export async function trustedInDatabase(request, env, fetchImpl) {
+  const url = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
+  const anon = env.SUPABASE_ANON_KEY || env.VITE_SUPABASE_ANON_KEY;
+  const auth = request.headers.get('authorization') ?? '';
+  if (!url || !anon || !/^Bearer \S+$/.test(auth)) return false;
+  try {
+    const r = await fetchImpl(`${url.replace(/\/$/, '')}/rest/v1/rpc/fn_plan_feedback_allowed`, {
+      method: 'POST',
+      headers: { authorization: auth, apikey: anon, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    if (!r.ok) return false;
+    return (await r.json()) === true;
+  } catch {
+    return false;
+  }
+}
+
 export function allowedAccounts(env) {
   return String(env.PLAN_FEEDBACK_ALLOWED_EMAILS ?? env.PHOTOREAL_ALLOWED_EMAILS ?? '').split(',').map(a => a.trim().toLowerCase()).filter(Boolean);
 }
@@ -210,9 +233,10 @@ export async function handle(request, env = process.env, fetchImpl = fetch, ask 
   if (request.method !== 'POST') return json(405, { error: 'POST only' });
   const user = await userOf(request, env, fetchImpl);
   if (!user) return json(401, { error: 'Sign in to send feedback.' });
+  // admitted by the deployment's list (PLAN_FEEDBACK_ALLOWED_EMAILS) or by the database's trusted list
   const allowed = allowedAccounts(env);
-  if (!allowed.length) return json(503, { error: 'Plan feedback is not turned on for this deployment.' });
-  const admitted = allowed.includes('*') || (user.guest ? allowed.includes('guests') : allowed.includes(user.email.toLowerCase()));
+  const listed = allowed.includes('*') || (user.guest ? allowed.includes('guests') : allowed.includes(user.email.toLowerCase()));
+  const admitted = listed || (!user.guest && (await trustedInDatabase(request, env, fetchImpl)));
   if (!admitted) return json(403, { error: user.guest ? 'Feedback without an account is not turned on for this deployment.' : 'Plan feedback is not turned on for this account.' });
   const conn = clientFor(request, env);
   if (!conn) return json(503, { error: 'The model service is not set up for this deployment.' });
