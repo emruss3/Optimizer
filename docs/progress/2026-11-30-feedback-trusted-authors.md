@@ -21,3 +21,13 @@ The owner's rulings:
 - Engine drift is 0 before and after.
 
 To trust another account, add its user id to `feedback_trusted.user_ids`.
+
+## Who can use the feedback service (2026-12-01)
+
+The live panel showed "Plan feedback is not turned on for this deployment": the service only read a Vercel list (`PLAN_FEEDBACK_ALLOWED_EMAILS`), which was never set. Now:
+
+- `public.fn_plan_feedback_allowed()` answers true when the signed-in account is on `feedback_trusted`. Signed-in accounts can call it; anonymous callers cannot.
+- `api/plan-feedback.js` admits an account on the Vercel list, or one the database says is trusted. It asks the database as that user, with the user's own token and the public key.
+- Any other account gets "Plan feedback is not turned on for this account." The model is never called for it.
+
+So one list decides both who can send notes to Claude and whose notes steer the engine. Verified live (rolled back): the owner's account → true, another account → false, anonymous → no execute. Engine drift is 0 before and after.

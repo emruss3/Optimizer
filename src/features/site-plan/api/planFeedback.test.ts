@@ -59,7 +59,8 @@ describe('the plan feedback function', () => {
     expect((await fn.handle(post({ note: 'too few lots' }, {}), ENV, supabaseUser(), ask)).status).toBe(401);
     expect((await fn.handle(post({ note: 'too few lots' }), ENV, supabaseUser('Owner@Example.com', false), ask)).status).toBe(401);
     expect((await fn.handle(post({ note: 'too few lots' }), ENV, supabaseUser('someone@elsewhere.example'), ask)).status).toBe(403);
-    expect((await fn.handle(post({ note: 'too few lots' }), { ...ENV, PLAN_FEEDBACK_ALLOWED_EMAILS: undefined }, supabaseUser(), ask)).status).toBe(503);
+    // no deployment list and not trusted in the database: refused for the account, not for the deployment
+    expect((await fn.handle(post({ note: 'too few lots' }), { ...ENV, PLAN_FEEDBACK_ALLOWED_EMAILS: undefined }, supabaseUser(), ask)).status).toBe(403);
     expect((await fn.handle(post({ note: 'too few lots' }), { ...ENV, AI_GATEWAY_API_KEY: undefined }, supabaseUser(), ask)).status).toBe(503);
     expect((await fn.handle(post({ note: 'no' }), ENV, supabaseUser(), ask)).status).toBe(400);
     expect(ask).not.toHaveBeenCalled();
@@ -75,6 +76,31 @@ describe('the plan feedback function', () => {
     ask.mockClear();
     // the photoreal list stands in when the feedback list is unset
     expect(fn.allowedAccounts({ PHOTOREAL_ALLOWED_EMAILS: 'A@b.c, *' })).toEqual(['a@b.c', '*']);
+  });
+
+  it('admits an account on the database trusted list without any deployment list', async () => {
+    const fn = await load();
+    const ask = vi.fn(async (_conn: unknown, _req: Record<string, unknown>) => ({ answer: ANSWER, model: 'claude' }));
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    const db = (trusted: unknown, status = 200) => (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.includes('/auth/v1/user')) return Response.json({ id: 'u1', email: 'owner@example.com', is_anonymous: false });
+      if (url.endsWith('/rest/v1/rpc/fn_plan_feedback_allowed')) return Response.json(trusted, { status });
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+    const env = { ...ENV, PLAN_FEEDBACK_ALLOWED_EMAILS: undefined };
+    expect((await fn.handle(post({ note: 'too few lots' }), env, db(true), ask)).status).toBe(200);
+    // asked as the user: their bearer and the public key, never a service key
+    const rpc = calls.find(c => c.url.endsWith('/rpc/fn_plan_feedback_allowed'));
+    expect(rpc?.init?.method).toBe('POST');
+    expect((rpc?.init?.headers as Record<string, string>).authorization).toBe('Bearer user-token');
+    expect((rpc?.init?.headers as Record<string, string>).apikey).toBe('anon');
+    expect((await fn.handle(post({ note: 'too few lots' }), env, db(false), ask)).status).toBe(403);
+    expect((await fn.handle(post({ note: 'too few lots' }), env, db({ message: 'nope' }, 400), ask)).status).toBe(403);
+    // a deployment list that names someone else still lets the trusted account in
+    expect((await fn.handle(post({ note: 'too few lots' }), { ...ENV, PLAN_FEEDBACK_ALLOWED_EMAILS: 'someone@elsewhere.example' }, db(true), ask)).status).toBe(200);
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 
   it('returns the reading with only the settings the engine accepts, inside their limits', async () => {
