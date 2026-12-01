@@ -25,6 +25,8 @@ export interface Source {
 export type InputUnit = 'usd' | 'usd_month' | 'usd_unit_yr' | 'pct' | 'psf' | 'months' | 'years' | 'units_month' | 'multiple' | 'per100';
 export type InputGroup = 'Revenue' | 'Budget' | 'Operating' | 'Financing' | 'Exit' | 'Waterfall';
 export interface InputSpec { key: ModelKey; label: string; group: InputGroup; unit: InputUnit; value: number; source: Source }
+/** a sourced input the workbook's scenario and lender tabs use that the monthly model does not (exit cap spreads, the permanent loan, lender tests) */
+export interface WorkbookSpec { key: string; label: string; group: InputGroup; unit: InputUnit | 'ratio'; value: number; source: Source }
 
 export interface FeeLine { line: string; amount: number; qty?: number; qty_unit?: string; rate?: number }
 export interface CompRecommendation { unitType: UnitType; rent: number | null; n: number; properties: string[] }
@@ -38,6 +40,8 @@ export interface FinanceBasis {
   recommendations: CompRecommendation[];
   sources: ProformaSources;
   cases: Record<CaseName, Partial<ModelValues>>;
+  /** inputs only the workbook uses, each from the registry */
+  workbook: WorkbookSpec[];
   flags: string[];
 }
 export const CASES = ['Base case', 'Downside', 'Upside'] as const;
@@ -188,6 +192,14 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
       Downside: { exit_cap: exitCap + val('fin_mf', 'exit_cap_bear_spread', 0.0125) },
       Upside: { exit_cap: exitCap + val('fin_mf', 'exit_cap_bull_spread', -0.005) },
     },
+    workbook: [
+      { key: 'exit_cap_bear_spread', label: 'Bear case exit cap spread', group: 'Exit', unit: 'pct', value: val('fin_mf', 'exit_cap_bear_spread', 0.0125), source: fromA('fin_mf', 'exit_cap_bear_spread') },
+      { key: 'exit_cap_bull_spread', label: 'Bull case exit cap spread', group: 'Exit', unit: 'pct', value: val('fin_mf', 'exit_cap_bull_spread', -0.005), source: fromA('fin_mf', 'exit_cap_bull_spread') },
+      { key: 'perm_rate', label: 'Permanent loan rate', group: 'Financing', unit: 'pct', value: val('fin_mf', 'perm_rate', 0.0669), source: fromA('fin_mf', 'perm_rate') },
+      { key: 'perm_amort_years', label: 'Permanent loan amortization', group: 'Financing', unit: 'years', value: val('fin_mf', 'perm_amort_years', 30), source: fromA('fin_mf', 'perm_amort_years') },
+      { key: 'min_dscr', label: 'Lender test · minimum DSCR', group: 'Financing', unit: 'ratio', value: val('fin_mf', 'min_dscr', 1.25), source: fromA('fin_mf', 'min_dscr') },
+      { key: 'min_debt_yield', label: 'Lender test · minimum debt yield', group: 'Financing', unit: 'pct', value: val('fin_mf', 'min_debt_yield', 0.09), source: fromA('fin_mf', 'min_debt_yield') },
+    ],
     flags,
   };
 }

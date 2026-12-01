@@ -1,18 +1,31 @@
 import { describe, it, expect } from 'vitest';
 import { unitCap } from './overviewLimits';
 
-describe('the Overview unit cap', () => {
-  it('gives an R6 subdivision a max lots from the minimum lot area (2400 W Heiman St, 13.18 acres)', () => {
-    const c = unitCap({ entitlementMaxUnits: null, densityDuAc: null, acres: 13.18, minLotSf: 6000, zoning: 'R6', lots: true });
-    expect(c.max).toBe(95);
-    expect(c.detail).toBe('13.18 acres ÷ 6,000 sf minimum lot in R6, before streets and open space');
+const R6 = { district: 'R6', acres: 42.35, subtype: 'Two Family', has_standards: true, lots: { max: 307, min_lot_sf: 6000, engine_arithmetic: 230, homes_per_lot: 2 } };
+const RM20 = { district: 'RM20', acres: 4.44, has_standards: true, lots: { max: 51, min_lot_sf: 3750, homes_per_lot: 1 }, attached: { max: 129, lot_sf_per_home: 1500 }, multifamily: { max: 88, density_du_ac: 20 } };
+const MUL = { district: 'MUL', acres: 1.39, has_standards: true, attached: { max: 40, lot_sf_per_home: 1500 }, mixed_far: 1 };
+
+describe('the Overview unit cap, for every zoning type (owner, 12-01)', () => {
+  it('lots in a two-family district: the lot cap, after streets, and the homes it allows (2700 W Heiman St, R6)', () => {
+    const c = unitCap({ kind: 'lots', entitlementMaxUnits: null, densityDuAc: null, acres: 42.35, caps: R6, zoning: 'R6' });
+    expect(c.max).toBe(307);
+    expect(c.detail).toBe('42.35 acres ÷ 6,000 sf minimum lot in R6, before streets and open space · about 230 after streets · two-family district: up to 614 homes');
   });
-  it('prefers the entitlement maximum, then density × acres', () => {
-    expect(unitCap({ entitlementMaxUnits: 120, densityDuAc: 20, acres: 10, minLotSf: 6000, zoning: 'RM20', lots: false }).max).toBe(120);
-    expect(unitCap({ entitlementMaxUnits: null, densityDuAc: 20, acres: 2.5, minLotSf: null, zoning: 'RM20', lots: false })).toEqual({ max: 50, detail: '20 units / acre × 2.50 acres' });
+  it('falls back to the engine\'s minimum lot when the caps did not load', () => {
+    expect(unitCap({ kind: 'lots', entitlementMaxUnits: null, densityDuAc: null, acres: 13.18, minLotSf: 6000, zoning: 'R6' }).max).toBe(95);
   });
-  it('invents nothing: apartments without a density cap, or lots without a minimum lot area, have no max', () => {
-    expect(unitCap({ entitlementMaxUnits: null, densityDuAc: null, acres: 3, minLotSf: 6000, zoning: 'MUG-A', lots: false })).toEqual({ max: null, detail: 'no density cap in MUG-A' });
-    expect(unitCap({ entitlementMaxUnits: null, densityDuAc: null, acres: 3, minLotSf: null, zoning: 'R6', lots: true }).max).toBeNull();
+  it('townhomes take the lower of lot area per home and density; apartments take density', () => {
+    expect(unitCap({ kind: 'townhomes', entitlementMaxUnits: null, densityDuAc: null, acres: 4.44, caps: RM20, zoning: 'RM20' }))
+      .toEqual({ max: 88, detail: '20 homes / acre in RM20 (the lower of lot area per home and density)' });
+    expect(unitCap({ kind: 'apartments', entitlementMaxUnits: null, densityDuAc: null, acres: 4.44, caps: RM20, zoning: 'RM20' }).max).toBe(88);
+  });
+  it('apartments with no density cap (MUL) use the most homes the max buildout fits; townhomes use lot area per home', () => {
+    expect(unitCap({ kind: 'apartments', entitlementMaxUnits: null, densityDuAc: null, acres: 1.39, caps: MUL, unitsAtMax: 62, zoning: 'MUL' }))
+      .toEqual({ max: 62, detail: 'no density cap in MUL; the most homes the max buildout fits (floor area, height and parking)' });
+    expect(unitCap({ kind: 'townhomes', entitlementMaxUnits: null, densityDuAc: null, acres: 1.39, caps: MUL, zoning: 'MUL' }).max).toBe(40);
+  });
+  it('an SP says the approved plan sets it; the engine maximum wins when it has one', () => {
+    expect(unitCap({ kind: 'apartments', entitlementMaxUnits: null, densityDuAc: null, acres: 2, caps: { is_sp: true }, zoning: 'SP' }).max).toBeNull();
+    expect(unitCap({ kind: 'lots', entitlementMaxUnits: 120, densityDuAc: null, acres: 10, caps: R6, zoning: 'R6' }).max).toBe(120);
   });
 });

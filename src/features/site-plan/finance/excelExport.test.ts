@@ -26,7 +26,7 @@ describe('the Excel export', () => {
     expect(a.getCell(`C${landRow}`).font?.color?.argb).toBe('FF0000FF');
     expect(a.getCell(`G${landRow}`).value).toContain('assessed value');
     const p = wb.getWorksheet('03 Proforma')!;
-    expect((p.getCell('E22').value as { formula: string }).formula).toBe('E17-E18-E19-E20-E21');
+    expect((p.getCell('P22').value as { formula: string }).formula).toBe('P17-P18-P19-P20-P21');
   });
 
   const soffice = ['/usr/bin/soffice', '/usr/bin/libreoffice'].find(existsSync);
@@ -46,7 +46,7 @@ describe('the Excel export', () => {
     expect(rows.filter(r => r[3] === 'CHECK'), JSON.stringify(rows, null, 1)).toEqual([]);
     // a spreadsheet stores a zero count without a cached value; no row reads CHECK (above), so the count is 0
     expect(failures?.[3] ?? 0).toBe(0);
-    expect(rows.filter(r => r[3] === 'TIE').length).toBe(14);
+    expect(rows.filter(r => r[3] === 'TIE').length).toBe(20);
     const v = { ...caseValues(basis, 'Base case'), ...o };
     const r = runModel(basis.program, v);
     expect(r.waterfall.promote).toBeGreaterThan(0);

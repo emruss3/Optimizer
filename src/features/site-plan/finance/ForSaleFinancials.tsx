@@ -1,0 +1,255 @@
+/**
+ * The Financials tab for a for-sale plan (detached lots or townhomes): build and sell on a rolling cadence (owner,
+ * 2026-12-01). Sales recycle into the next starts, so debt and equity each peak once. Every input shows where it comes
+ * from (the plan, the engine's for-sale proforma or the assumption registry) and can be edited and reset.
+ */
+import React, { useEffect, useMemo, useState } from 'react';
+import { RotateCcw } from 'lucide-react';
+import type { FinancialsResult } from '../api/planFinancials';
+import { fetchProformaSources, type ProformaSources, type SourcesState } from './sources';
+import { runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
+import { usd, mm, pc } from './FinancialsV5';
+
+type Unit = 'usd' | 'pct' | 'months' | 'per_month' | 'psf' | 'sf' | 'homes';
+interface Spec { key: ForSaleKey; label: string; group: 'Program and price' | 'Cost' | 'Cadence' | 'Loan' | 'Waterfall'; unit: Unit; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean }
+
+const mult = (x: number) => (Number.isFinite(x) ? `${x.toFixed(2)}×` : '—');
+const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
+
+/** The inputs and where each comes from */
+export function forSaleSpecs(fin: FinancialsResult, src: ProformaSources, homes: number, kind: 'sf' | 'th'): Spec[] {
+  const A = (product: string, key: string) => src.assumptions.find(a => a.product === product && a.key === key);
+  const val = (product: string, key: string, fb: number) => { const v = A(product, key)?.value; return v == null || !Number.isFinite(v) ? fb : v; };
+  const note = (product: string, key: string) => A(product, key)?.note ?? 'Assumption registry';
+  const chosen = (product: string, key: string) => !!A(product, key)?.proxy;
+  const flags = fin.flags ?? [];
+  const flag = (re: RegExp) => flags.find(f => re.test(f)) ?? null;
+  const budget = fin.budget ?? [];
+  const units = fin.units ?? homes;
+  const vertLine = budget.find(b => /^Vertical construction/i.test(b.line));
+  const homeSf = vertLine?.qty && units ? vertLine.qty / units : val(kind === 'th' ? 'th' : 'sfd', 'home_sf', 2000);
+  const gross = Number((fin.revenue as Record<string, number> | undefined)?.gross_sales ?? 0);
+  const price = units ? gross / units : 0;
+  const hp = kind === 'th' ? 'th' : 'sfd';
+  const r = (key: ForSaleKey, label: string, group: Spec['group'], unit: Unit, product: string, k: string, fb: number): Spec =>
+    ({ key, label, group, unit, value: val(product, k, fb), source: note(product, k), ref: `cost.assumption · ${product}.${k}`, chosen: chosen(product, k) });
+  const starts = val('fin_res', 'starts_per_month', 4);
+  return [
+    { key: 'homes', label: kind === 'th' ? 'Townhomes' : 'Homes (one per lot)', group: 'Program and price', unit: 'homes', value: homes, source: 'The plan on the sheet', ref: 'plan', locked: true },
+    { key: 'home_sf', label: 'Home size', group: 'Program and price', unit: 'sf', value: homeSf, source: flag(/^home_size/)?.replace(/^home_size_from_local_homes: /, '') ?? 'The engine\'s home size for the plan', ref: 'fn_plan_financials · vertical qty / homes' },
+    { key: 'price_per_home', label: 'Sale price per home', group: 'Program and price', unit: 'usd', value: price, source: flag(/^price_from|resale/)?.replace(/^price_from_new_home_sales: /, 'New-home sales: ') ?? 'The engine\'s sale price for the plan', ref: 'fn_plan_financials · gross sales / homes', chosen: !flag(/^price_from_new_home_sales/) },
+    { key: 'price_growth', label: 'Sale price growth', group: 'Program and price', unit: 'pct', value: 0, source: 'Untrended, as the engine prices recorded sales', ref: 'none loaded', chosen: true },
+    { key: 'land', label: 'Land', group: 'Cost', unit: 'usd', value: fin.uses?.land ?? 0, source: flag(/land_is_assessed/) ? 'The parcel\'s assessed value. Replace with the contract price' : 'Land in the engine\'s proforma', ref: 'fn_plan_financials · uses.land', chosen: !!flag(/land_is_assessed/) },
+    r('closing_pct', 'Closing costs (recordation)', 'Cost', 'pct', 'fin_mf', 'closing_pct', 0.0037),
+    { key: 'sitework', label: 'Sitework', group: 'Cost', unit: 'usd', value: fin.uses?.sitework ?? 0, source: flag(/sitework_priced_per_lot/) ? 'Priced per lot, not from a takeoff' : 'The plan\'s site takeoff, priced from the cost library', ref: 'fn_plan_financials · uses.sitework', chosen: !!flag(/sitework_priced_per_lot/) },
+    { key: 'city_fees', label: 'Permits, capacity and taps', group: 'Cost', unit: 'usd', value: fin.uses?.city_fees ?? 0, source: 'Metro fee schedule priced on the plan', ref: 'cost.fee_schedule · fn_dev_fees' },
+    r('vertical_psf', 'Vertical cost', 'Cost', 'psf', hp, 'vertical_psf', 176),
+    r('gc_fee_per_home', 'GC fee per home', 'Cost', 'usd', hp, 'gc_fee_per_home', 30000),
+    r('soft_pct', 'Soft costs and design', 'Cost', 'pct', hp, 'soft_pct', 0.1),
+    { key: 'cost_growth', label: 'Construction cost growth', group: 'Cost', unit: 'pct', value: 0, source: 'Not escalated, as the engine prices costs', ref: 'none loaded', chosen: true },
+    r('site_months', 'Sitework before the first start', 'Cadence', 'months', 'fin_res', 'site_months', 12),
+    r('starts_per_month', 'Starts per month', 'Cadence', 'per_month', 'fin_res', 'starts_per_month', 4),
+    r('build_months', 'Build time per home', 'Cadence', 'months', 'fin_res', 'build_months', 7),
+    { key: 'sales_per_month', label: 'Sales per month', group: 'Cadence', unit: 'per_month', value: starts, source: 'Equal to the starts pace: no sales-pace row in the registry yet', ref: 'cost.assumption · fin_res.starts_per_month', chosen: true },
+    r('sale_lag_months', 'Finish to closing', 'Cadence', 'months', 'fin_res', 'sale_lag_months', 1),
+    r('selling_cost_pct', 'Commissions and closing costs', 'Cadence', 'pct', 'fin_res', 'selling_cost_pct', 0.06),
+    r('loan_ltc', 'Loan-to-cost', 'Loan', 'pct', 'fin_res', 'loan_ltc', 0.7),
+    r('sofr', 'SOFR', 'Loan', 'pct', 'fin_res', 'sofr', 0.04),
+    r('loan_spread', 'Spread over SOFR', 'Loan', 'pct', 'fin_res', 'loan_spread', 0.035),
+    r('loan_fee_pct', 'Origination fee', 'Loan', 'pct', 'fin_res', 'loan_fee_pct', 0.01),
+    r('gp_coinvest_pct', 'GP co-invest share of equity', 'Waterfall', 'pct', 'fin_res', 'gp_coinvest_pct', 0.1),
+    r('pref_rate', 'Preferred return', 'Waterfall', 'pct', 'fin_res', 'pref_rate', 0.08),
+    r('tier2_hurdle_irr', 'Tier 2 IRR hurdle', 'Waterfall', 'pct', 'fin_res', 'tier2_hurdle_irr', 0.15),
+    r('tier2_lp_share', 'Tier 2 share to investors', 'Waterfall', 'pct', 'fin_res', 'tier2_lp_share', 0.8),
+    r('tier3_lp_share', 'Tier 3 share to investors', 'Waterfall', 'pct', 'fin_res', 'tier3_lp_share', 0.7),
+  ];
+}
+
+const suffix: Record<Unit, string> = { usd: '', pct: '%', months: 'months', per_month: 'homes / mo', psf: '/ SF', sf: 'SF', homes: 'homes' };
+const shown = (u: Unit, v: number) => (u === 'pct' ? +(v * 100).toFixed(3) : u === 'usd' || u === 'psf' ? Math.round(v * 100) / 100 : +v.toFixed(2));
+
+const Field: React.FC<{ spec: Spec; value: number; edited: boolean; onSet: (v: number) => void; onReset: () => void }> = ({ spec, value, edited, onSet, onReset }) => {
+  const fmt = (x: number) => ((spec.unit === 'usd' || spec.unit === 'psf') && Math.abs(x) >= 1000 ? x.toLocaleString('en-US', { maximumFractionDigits: 2 }) : String(x));
+  const [text, setText] = useState(fmt(shown(spec.unit, value)));
+  useEffect(() => { setText(fmt(shown(spec.unit, value))); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const commit = () => { const t = Number(text.replace(/[$,\s]/g, '')); if (Number.isFinite(t)) onSet(spec.unit === 'pct' ? t / 100 : t); else setText(fmt(shown(spec.unit, value))); };
+  if (spec.locked) return <span className="font-semibold tabular-nums text-gray-900">{n0(value)} {suffix[spec.unit]}</span>;
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span className={`inline-flex items-center rounded-md border px-2 py-1 ${edited ? 'border-amber-400 bg-amber-50' : 'border-gray-300'}`}>
+        {(spec.unit === 'usd' || spec.unit === 'psf') && <span className="text-gray-500">$</span>}
+        <input value={text} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') commit(); }} inputMode="decimal" aria-label={spec.label}
+          className="w-24 bg-transparent text-right font-semibold tabular-nums text-blue-700 outline-none" data-testid={`fs-input-${spec.key}`} />
+        <span className="ml-1 text-[12px] text-gray-500">{suffix[spec.unit]}</span>
+      </span>
+      {edited && <button type="button" onClick={onReset} className="text-gray-500 hover:text-gray-800" aria-label={`Reset ${spec.label} to its source`} data-testid={`fs-reset-${spec.key}`}><RotateCcw className="h-3.5 w-3.5" /></button>}
+    </span>
+  );
+};
+
+const Card: React.FC<{ title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; testid?: string }> = ({ title, subtitle, action, children, testid }) => (
+  <section className="rounded-xl border border-gray-200 bg-white p-5" data-testid={testid}>
+    <div className="mb-3 flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-[18px] font-semibold text-gray-900">{title}</h2>{subtitle && <p className="text-[13px] text-gray-600">{subtitle}</p>}</div>{action}</div>
+    {children}
+  </section>
+);
+const Table: React.FC<{ cols: React.ReactNode[]; rows: React.ReactNode[][]; sum?: number[]; testid?: string }> = ({ cols, rows, sum = [], testid }) => (
+  <div className="overflow-x-auto" data-testid={testid}>
+    <table className="w-full text-[13.5px]">
+      <thead><tr className="border-b border-gray-200 text-[12px] text-gray-500">{cols.map((c, i) => <th key={i} scope="col" className={`py-2 pr-3 font-medium ${i ? 'text-right' : 'text-left'}`}>{c}</th>)}</tr></thead>
+      <tbody>{rows.map((r, ri) => <tr key={ri} className={`border-b border-gray-100 ${sum.includes(ri) ? 'bg-blue-50/60 font-semibold' : ''}`}>{r.map((c, i) => <td key={i} className={`py-2 pr-3 ${i ? 'text-right tabular-nums' : ''}`}>{c}</td>)}</tr>)}</tbody>
+    </table>
+  </div>
+);
+
+/** Equity in the deal and the loan balance by month: each rises to one peak and comes back down as homes close */
+const CapitalChart: React.FC<{ r: ForSaleResult }> = ({ r }) => {
+  const W = 900, H = 220, L = 60, B = 28, T = 14;
+  const ms = r.months, last = Math.max(1, ms.length - 1);
+  const top = Math.max(1, ...ms.map(m => m.balance), ...ms.map(m => m.equityOut));
+  const x = (m: number) => L + (m / last) * (W - L - 10), y = (v: number) => T + (1 - v / top) * (H - T - B);
+  const path = (f: (i: number) => number) => ms.map((m, i) => `${i ? 'L' : 'M'}${x(m.m).toFixed(1)},${y(f(i)).toFixed(1)}`).join(' ');
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map(k => k * top);
+  return (
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-56 w-full" role="img" aria-label="Equity and debt outstanding by month">
+        {ticks.map(t => <g key={t}><line x1={L} x2={W - 10} y1={y(t)} y2={y(t)} stroke={t === 0 ? '#9ca3af' : '#e5e7eb'} /><text x={L - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="#6b7280">{mm(t, 0)}</text></g>)}
+        <path d={`${path(i => ms[i]!.equityOut)} L${x(ms[ms.length - 1]!.m)},${y(0)} L${x(0)},${y(0)} Z`} fill="#bfdbfe" opacity="0.7" />
+        <path d={path(i => ms[i]!.balance)} fill="none" stroke="#111827" strokeWidth="2" />
+        <circle cx={x(r.capital.peakEquityMonth)} cy={y(r.capital.peakEquity)} r="4" fill="#2563eb" />
+        <text x={x(r.capital.peakEquityMonth) + 6} y={y(r.capital.peakEquity) - 6} fontSize="11" fill="#1d4ed8">Peak equity {mm(r.capital.peakEquity, 1)} · month {r.capital.peakEquityMonth}</text>
+        <circle cx={x(r.capital.peakDebtMonth)} cy={y(r.capital.peakDebt)} r="4" fill="#111827" />
+        <text x={x(r.capital.peakDebtMonth) + 6} y={y(r.capital.peakDebt) - 6} fontSize="11" fill="#111827">Peak debt {mm(r.capital.peakDebt, 1)} · month {r.capital.peakDebtMonth}</text>
+        {[0, r.timeline.siteReady, r.timeline.firstClosing, r.timeline.lastClosing].map((m, i) => <text key={i} x={x(m)} y={H - 8} textAnchor="middle" fontSize="11" fill="#6b7280">{m}</text>)}
+      </svg>
+      <div className="flex flex-wrap gap-4 text-[12px] text-gray-600">
+        <span className="flex items-center gap-1.5"><i className="inline-block h-2 w-3 rounded-sm bg-blue-200" />Equity in the deal</span>
+        <span className="flex items-center gap-1.5"><i className="inline-block h-0.5 w-4 bg-gray-900" />Loan balance</span>
+        <span>Months: close · site ready {r.timeline.siteReady} · first closing {r.timeline.firstClosing} · last closing {r.timeline.lastClosing}</span>
+      </div>
+    </div>
+  );
+};
+
+/** Homes under construction and finished but unsold, by month, with closings */
+const CadenceChart: React.FC<{ r: ForSaleResult }> = ({ r }) => {
+  const W = 900, H = 160, L = 40, B = 22, T = 10;
+  const ms = r.months, last = Math.max(1, ms.length - 1);
+  const top = Math.max(1, ...ms.map(m => m.underConstruction + m.finishedUnsold));
+  const bw = Math.max(1, (W - L - 10) / (last + 1) - 1);
+  const x = (m: number) => L + (m / (last + 1)) * (W - L - 10), y = (v: number) => T + (1 - v / top) * (H - T - B);
+  return (
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-40 w-full" role="img" aria-label="Homes under construction and in inventory by month">
+        <line x1={L} x2={W - 10} y1={y(0)} y2={y(0)} stroke="#9ca3af" />
+        <text x={L - 6} y={y(top) + 4} textAnchor="end" fontSize="11" fill="#6b7280">{top}</text>
+        {ms.map(m => (
+          <g key={m.m}>
+            <rect x={x(m.m)} y={y(m.underConstruction)} width={bw} height={y(0) - y(m.underConstruction)} fill="#93c5fd" />
+            <rect x={x(m.m)} y={y(m.underConstruction + m.finishedUnsold)} width={bw} height={y(m.underConstruction) - y(m.underConstruction + m.finishedUnsold)} fill="#f59e0b" />
+            {m.closings > 0 && <rect x={x(m.m)} y={y(0) + 2} width={bw} height={Math.min(14, 3 * m.closings)} fill="#16a34a" />}
+          </g>
+        ))}
+      </svg>
+      <div className="flex flex-wrap gap-4 text-[12px] text-gray-600">
+        <span className="flex items-center gap-1.5"><i className="inline-block h-2 w-3 rounded-sm bg-blue-300" />Under construction</span>
+        <span className="flex items-center gap-1.5"><i className="inline-block h-2 w-3 rounded-sm bg-amber-500" />Finished, not yet closed</span>
+        <span className="flex items-center gap-1.5"><i className="inline-block h-2 w-3 rounded-sm bg-green-600" />Closings</span>
+      </div>
+    </div>
+  );
+};
+
+export const ForSaleFinancials: React.FC<{
+  fin: FinancialsResult;
+  ogcFid: number;
+  address: string;
+  homes: number;
+  kind: 'sf' | 'th';
+  planLine?: string | null;
+  /** for tests: sources already fetched */
+  initialSources?: SourcesState;
+}> = ({ fin, ogcFid, address, homes, kind, planLine, initialSources }) => {
+  const [src, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
+  const [over, setOver] = useState<Partial<ForSaleValues>>({});
+  const [gran, setGran] = useState<'Annual' | 'Monthly'>('Annual');
+  useEffect(() => {
+    if (initialSources) return;
+    let live = true;
+    setSrc({ status: 'loading' });
+    fetchProformaSources(ogcFid).then(d => live && setSrc({ status: 'done', data: d })).catch(e => live && setSrc({ status: 'error', error: e instanceof Error ? e.message : String(e) }));
+    return () => { live = false; };
+  }, [ogcFid, initialSources]);
+  const specs = useMemo(() => (src.status === 'done' ? forSaleSpecs(fin, src.data, homes, kind) : null), [src, fin, homes, kind]);
+  const values = useMemo(() => (specs ? ({ ...Object.fromEntries(specs.map(s => [s.key, s.value])), ...over } as ForSaleValues) : null), [specs, over]);
+  const r = useMemo(() => (values ? runForSale(values) : null), [values]);
+  if (src.status === 'error') return <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">The database inputs did not load: {src.error}</p>;
+  if (!specs || !values || !r) return <p className="p-6 text-sm text-gray-600" data-testid="fs-loading">Loading the database inputs…</p>;
+  const t = r.totals, c = r.capital;
+  const edited = Object.keys(over).length;
+  const ys = forSaleByYear(r);
+  const rowsCf = gran === 'Annual'
+    ? ys.map(y => ({ label: y.year ? `Year ${y.year}` : 'At close', starts: y.starts, closings: y.closings, site: y.landAndSite, vertical: y.vertical, sales: y.netSales, draw: y.draw, repay: y.repay, interest: y.interest, inn: y.contribution, out: y.distribution, cf: y.cf }))
+    : r.months.map(m => ({ label: m.m ? `Month ${m.m}` : 'At close', starts: m.starts, closings: m.closings, site: m.landAndSite, vertical: m.vertical, sales: m.netSales, draw: m.draw, repay: m.repay, interest: m.interest + m.loanFee, inn: m.contribution, out: m.distribution, cf: m.cf }));
+  const fmt = gran === 'Annual' ? (x: number) => mm(x) : usd;
+  const tot = (k: keyof (typeof rowsCf)[number]) => rowsCf.reduce((s, x) => s + (x[k] as number), 0);
+  return (
+    <div className="space-y-4" data-testid="for-sale">
+      <div className="px-1">
+        <h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1>
+        <p className="text-[15px] text-gray-600">For-sale development · {address}{planLine ? ` · ${planLine}` : ''}</p>
+      </div>
+      <div className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-[14px] text-gray-700" data-testid="fs-basis">
+        <span className="mr-2 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[12px] font-semibold text-blue-700">Rolling build and sell</span>
+        {n0(values.homes)} {kind === 'th' ? 'townhomes' : 'homes'} start {n0(values.starts_per_month, 1)} a month once the site is ready and close at {n0(values.sales_per_month, 1)} a month. Sales pay the next starts before any equity is called, so equity goes in once and peaks once.
+        <span className="ml-2 text-gray-500">{edited ? `${edited} input${edited === 1 ? '' : 's'} edited` : 'All inputs from their sources'}</span>
+      </div>
+      <div className="grid grid-cols-2 divide-gray-200 rounded-xl border border-gray-200 bg-white sm:grid-cols-5 sm:divide-x" data-testid="fs-kpis">
+        {([
+          ['Net sales', mm(t.netSales), `${usd(t.pricePerHome)} a home before selling costs`],
+          ['Profit', mm(t.profit), `${pc(t.marginOnCost)} on cost · ${pc(t.marginOnRevenue)} of revenue`],
+          ['Peak equity', mm(c.peakEquity), `month ${c.peakEquityMonth}`],
+          ['Peak debt', mm(c.peakDebt), `month ${c.peakDebtMonth}`],
+          ['Levered IRR', pc(r.returns.irr), `${mult(r.returns.multiple)} equity multiple · ${r.timeline.duration} months`],
+        ] as const).map(([k, v, s]) => <div key={k} className="p-4"><div className="text-[13px] text-gray-600">{k}</div><div className="text-[28px] font-semibold tabular-nums text-gray-900">{v}</div><div className="text-[12px] text-gray-500">{s}</div></div>)}
+      </div>
+      <Card title="Capital over time" subtitle="Equity and the loan each rise to one peak while the first homes are built, then fall as closings repay the loan and return equity." testid="fs-capital">
+        <CapitalChart r={r} />
+      </Card>
+      <Card title="Build and sell cadence" subtitle={`Site work for ${r.timeline.siteReady} months, starts from month ${r.timeline.firstStart} to ${r.timeline.lastStart}, closings from month ${r.timeline.firstClosing} to ${r.timeline.lastClosing}. A sales pace below the starts pace leaves finished homes waiting.`} testid="fs-cadence">
+        <CadenceChart r={r} />
+      </Card>
+      <Card title="Inputs" subtitle="Edit any input; reset returns it to its source." testid="fs-inputs">
+        <Table cols={['Input', 'Value', 'Source']} rows={specs.map(s => [
+          <span key="l" className="text-gray-900">{s.label}<span className="block text-[11px] text-gray-400">{s.group}</span></span>,
+          <Field key="f" spec={s} value={values[s.key]} edited={over[s.key] !== undefined} onSet={v => setOver(o => ({ ...o, [s.key]: v }))} onReset={() => setOver(o => { const n = { ...o }; delete n[s.key]; return n; })} />,
+          <span key="s" className="block max-w-[34rem] text-left text-[12.5px] text-gray-700">{s.chosen && <span className="mr-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Chosen</span>}{s.source}<span className="block text-[11px] text-gray-400">{s.ref}</span></span>,
+        ])} />
+      </Card>
+      <Card title="Budget" subtitle="Interest and the loan fee follow the cadence: a faster program carries less of both." testid="fs-budget">
+        <Table cols={['Use', 'Amount', '$ / home']} sum={[10]} rows={[
+          ['Land', t.land], ['Closing costs', t.closing], ['Sitework', t.sitework], ['Permits, capacity and taps', t.cityFees], ['Soft costs on site work and fees', t.siteSoft],
+          ['Vertical construction and GC fee', t.vertical], ['Soft costs on homes', t.verticalSoft], ['Interest', t.interest], ['Loan fee', t.loanFee], ['Selling costs (from proceeds)', t.sellingCosts],
+          ['Total cost before selling costs', t.totalCost],
+        ].map(([l, v]) => [l as string, usd(v as number), usd((v as number) / Math.max(1, values.homes))])} />
+      </Card>
+      <Card title="Cash flow" subtitle={`${gran === 'Annual' ? 'Values in $M. ' : ''}Sales repay the loan home by home; what is left pays the next starts, and equity comes back once later months no longer need it.`}
+        action={<div className="flex gap-1" role="group" aria-label="Cash flow periods">{(['Annual', 'Monthly'] as const).map(g => <button key={g} type="button" aria-pressed={gran === g} onClick={() => setGran(g)} className={`rounded-md border px-2.5 py-1 text-[12.5px] font-semibold ${gran === g ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-700'}`}>{g}</button>)}</div>} testid="fs-cashflow">
+        <div className={gran === 'Monthly' ? 'max-h-[32rem] overflow-y-auto' : ''}>
+          <Table cols={['Period', 'Starts', 'Closings', 'Land & site', 'Homes', 'Net sales', 'Loan draws', 'Loan repaid', 'Interest & fee', 'Equity in', 'Equity out', 'Equity CF']} sum={[rowsCf.length]}
+            rows={[...rowsCf.map(x => [x.label, n0(x.starts), n0(x.closings), fmt(-x.site), fmt(-x.vertical), fmt(x.sales), fmt(x.draw), fmt(-x.repay), fmt(-x.interest), fmt(x.inn), fmt(x.out), fmt(x.cf)]),
+              ['Total', n0(tot('starts')), n0(tot('closings')), fmt(-tot('site')), fmt(-tot('vertical')), fmt(tot('sales')), fmt(tot('draw')), fmt(-tot('repay')), fmt(-tot('interest')), fmt(tot('inn')), fmt(tot('out')), fmt(tot('cf'))]]} />
+        </div>
+      </Card>
+      <Card title="GP / LP waterfall" subtitle="The same monthly waterfall as the rental model: pref and capital, then the IRR hurdle, then the residual split." testid="fs-waterfall">
+        <Table cols={['Position', 'Equity contributed', 'Distributions', 'Net profit', 'IRR', 'Equity multiple']} sum={[1]} rows={[
+          ['Project equity · before promote', usd(c.equityIn), usd(c.equityOut), usd(r.returns.profit), pc(r.returns.irr), mult(r.returns.multiple)],
+          ...([['LP · net to investor', r.waterfall.lp], ['GP co-invest · excluding promote', r.waterfall.gpCo], ['GP equity · including promote', r.waterfall.gp]] as const).map(([l, p]) => [l, usd(p.invested), usd(p.distributed), usd(p.profit), pc(p.irr), mult(p.multiple)]),
+        ]} />
+        <p className="mt-2 text-[12px] text-gray-600">GP promote {usd(r.waterfall.promote)} · peak combined equity and debt {mm(c.peakExposure)}.</p>
+      </Card>
+    </div>
+  );
+};
+
+export default ForSaleFinancials;
