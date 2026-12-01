@@ -160,6 +160,21 @@ export function clientFor(request, env) {
   return { client: new Anthropic({ apiKey: token, baseURL: GATEWAY }), model: env.PLAN_FEEDBACK_MODEL || `anthropic/${MODEL}`, direct: false };
 }
 
+/**
+ * A failed model call in words the owner can act on. The credential is named by its setting, never shown:
+ * a rejected key, a model the key cannot use and a busy service each need a different fix.
+ */
+export function modelFailure(err, conn) {
+  const setting = conn?.direct ? 'ANTHROPIC_API_KEY' : 'AI_GATEWAY_API_KEY (or the project\'s AI Gateway access)';
+  const status = Number(err?.status);
+  if (status === 401 || status === 403) {
+    return [503, { error: `The model service turned down this deployment's credentials. Check ${setting} in Vercel, then redeploy.`, reason: 'credentials' }];
+  }
+  if (status === 404) return [503, { error: `This deployment's credentials cannot use the model ${conn?.model ?? ''}. Check ${setting} in Vercel.`, reason: 'model' }];
+  if (status === 429 || status === 529) return [503, { error: 'The model service is busy. Try again in a minute.', reason: 'busy' }];
+  return [502, { error: 'Claude could not read the note just now. Try again in a minute.', reason: 'model_error' }];
+}
+
 /** Ask Claude. Returns the parsed JSON answer, or throws with a reason for the log. */
 export async function askClaude({ client, model, direct }, { note, plan, levers, prior, image }) {
   const content = [];
@@ -246,8 +261,8 @@ export async function handle(request, env = process.env, fetchImpl = fetch, ask 
       model,
     });
   } catch (err) {
-    console.error('[plan-feedback] the model call failed:', String(err?.message ?? err).slice(0, 500));
-    return json(502, { error: 'Claude could not read the note just now. Try again in a minute.' });
+    console.error('[plan-feedback] the model call failed:', err?.status ?? '', String(err?.message ?? err).slice(0, 500));
+    return json(...modelFailure(err, conn));
   }
 }
 
