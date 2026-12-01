@@ -1,3 +1,4 @@
+import { unitCap } from './ui/overviewLimits';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
@@ -4910,14 +4911,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const zoning = layoutZoningBase ?? (parcel.zoning as string | undefined) ?? 'this district';
     const units = thV3OnSheet && thV3Summary ? thV3Summary.homes : sfV1OnSheet && sfV1Summary ? sfV1Summary.lots : metrics?.totalUnits ?? null;
     if (units != null && units > 0) {
-      const byDensity = hc?.max_density_du_acre && acres ? Math.floor(hc.max_density_du_acre * acres) : null;
-      const maxUnits = (typeof ent?.max_units === 'number' && ent.max_units > 0 ? ent.max_units : null) ?? byDensity;
+      const lots = !(thV3OnSheet && thV3Summary) && sfV1OnSheet && !!sfV1Summary;
+      const cap = unitCap({ entitlementMaxUnits: ent?.max_units, densityDuAc: hc?.max_density_du_acre, acres, minLotSf: lots ? sfV1Summary?.minLotSf : null, zoning, lots });
       out.push({
-        label: thV3OnSheet && thV3Summary ? 'Townhomes' : sfV1OnSheet && sfV1Summary ? 'Lots' : 'Units',
+        label: thV3OnSheet && thV3Summary ? 'Townhomes' : lots ? 'Lots' : 'Units',
         value: n(units),
-        max: maxUnits != null ? n(maxUnits) : null,
-        pct: maxUnits ? (units / maxUnits) * 100 : null,
-        detail: maxUnits != null ? (byDensity != null && maxUnits === byDensity ? `${hc?.max_density_du_acre} units / acre × ${acres?.toFixed(2)} acres` : 'the zoning\'s maximum') : `no density cap in ${zoning}`,
+        max: cap.max != null ? n(cap.max) : null,
+        pct: cap.max ? (units / cap.max) * 100 : null,
+        detail: cap.detail,
       });
     }
     if (metrics?.achievedFAR) {
