@@ -649,13 +649,15 @@ export const FinancialsPage: React.FC<{
         </div>
         {hasPlan && <dl className="ml-auto flex divide-x divide-gray-200" data-testid="financials-headline-figures">
           {([
-            [lv?.last_sale ? `Last sale${lv.last_sale.date ? ` (${lv.last_sale.date.slice(0, 4)})` : ''}` : 'Last sale', lv?.last_sale ? usd(lv.last_sale.price, true) : solving ? '…' : '—', lv?.last_sale ? 'The parcel\'s last recorded sale. No asking price is on file.' : 'No recorded sale or asking price is on file for this parcel.', null],
+            // a missing sale is said only once the lookup has answered; until then it reads as pending (audit db04c14)
+            [lv?.last_sale ? `Last sale${lv.last_sale.date ? ` (${lv.last_sale.date.slice(0, 4)})` : ''}` : 'Last sale', lv?.last_sale ? usd(lv.last_sale.price, true) : land?.status === 'done' ? 'None on file' : 'Looking up…',
+              lv?.last_sale ? 'The parcel\'s last recorded sale. No asking price is on file.' : land?.status === 'done' ? 'No recorded sale or asking price is on file for this parcel.' : 'Looking up the parcel\'s sale record…', null],
             ['Supported land price', !f ? '—' : solving ? '…' : lv ? sup.value : 'Not modeled', lv?.basis ?? null, sup.note],
             ['Downside land value', !f ? '—' : solving ? '…' : lv ? down.value : '—', lv?.downside?.exit_cap != null ? `The same solve at the Bear case's ${pct(lv.downside.exit_cap, 2)} exit cap.` : null, down.note],
           ] as Array<[string, string, string | null, string | null]>).map(([label, value, title, note]) => (
             <div key={label} className="px-8 first:pl-0" title={title ?? undefined} data-testid={`financials-headline-${label.toLowerCase().startsWith('last sale') ? 'sale' : label.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
               <dt className="text-[15px] text-gray-700">{label}</dt>
-              <dd className={`text-[30px] font-semibold tabular-nums ${value === 'Not modeled' || value === '—' || value === '…' ? 'text-gray-400' : 'text-gray-900'}`}>{value}</dd>
+              <dd className={`text-[30px] font-semibold tabular-nums ${value === 'Not modeled' || value === '—' || value === '…' || value === 'Looking up…' || value === 'None on file' ? 'text-gray-400' : 'text-gray-900'}`}>{value}</dd>
               {note && <dd className="text-[12px] text-amber-800">{note}</dd>}
             </div>
           ))}

@@ -2,7 +2,7 @@ import { unitCap } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
 import ForSaleFinancials, { forSaleSpecs } from './finance/ForSaleFinancials';
 import { rentalBasis, rentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
-import type { Overrides } from './finance/FinancialsV5';
+import type { Overrides, SubTab } from './finance/FinancialsV5';
 import type { CaseName } from './finance/inputs';
 import type { ForSaleValues } from './finance/forSaleModel';
 import { fetchProformaSources, type SourcesState } from './finance/sources';
@@ -4197,6 +4197,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     } catch { return null; }
   }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, v5Current, v5Overrides, fsOverrides]);
   const detailedPending = !!pricedFin && !detailed && sourcesForParcel?.status !== 'error';
+  // the Financials view for a priced product shows from the moment pricing starts, so its tabs never swap (audit db04c14)
+  const pricingInFlight = designReady && (financialsCurrent.status === 'loading' || financialsCurrent.status === 'idle');
+  const showDetailedView = contextOgcFid != null && !!financialsSheet && (!!pricedFin || pricingInFlight);
+  const [v5Tab, setV5Tab] = useState<SubTab>('Summary');
+  useEffect(() => { setV5Tab('Summary'); }, [contextOgcFid]);
   const impactState: ImpactState = !financialsSheet || !designReady ? { status: 'none' }
     : financials.status === 'loading' ? { status: 'loading' }
     : financials.status === 'error' ? { status: 'error', error: financials.error ?? 'unknown error' }
@@ -6176,15 +6181,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               render4kConfigured={RENDER_SERVICE_CONFIGURED}
             />
           )}
-          {projectTab === 'financials' && financialsSheet?.kind === 'mf' && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available && (
+          {projectTab === 'financials' && showDetailedView && financialsSheet?.kind === 'mf' && contextOgcFid != null && (
             // multifamily rental: the full underwriting on database inputs (finance v5); other products keep the page below
             <FinancialsV5
+              tab={v5Tab}
+              onTab={setV5Tab}
               sources={sourcesForParcel}
               current={v5Current}
               onCurrent={setV5Current}
               overrides={v5Overrides}
               onOverrides={setV5Overrides}
-              fin={financialsCurrent.data}
+              fin={pricedFin}
               ogcFid={contextOgcFid}
               address={parcel.address ?? parcelIdStr}
               zoning={parcel.zoning ?? null}
@@ -6198,12 +6205,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               onReprice={runFinancials}
             />
           )}
-          {projectTab === 'financials' && (financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th') && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available && (
+          {projectTab === 'financials' && showDetailedView && (financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th') && contextOgcFid != null && (
             <ForSaleFinancials
               sources={sourcesForParcel}
               overrides={fsOverrides}
               onOverrides={setFsOverrides}
-              fin={financialsCurrent.data}
+              fin={pricedFin}
               ogcFid={contextOgcFid}
               address={parcel.address ?? `Parcel ${parcelIdStr}`}
               homes={financialsSheet.units ?? 0}
@@ -6211,7 +6218,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               planLine={[planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
             />
           )}
-          {projectTab === 'financials' && !((financialsSheet?.kind === 'mf' || financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th') && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available) && (
+          {projectTab === 'financials' && !showDetailedView && (
             <FinancialsPage
               state={financialsCurrent}
               land={landState}
