@@ -74,7 +74,7 @@ const AuthChip: React.FC = () => {
         data-testid="auth-sign-in-button"
       >
         <LogIn className="w-4 h-4" />
-        <span className="text-sm hidden md:inline">Sign in</span>
+        <span className="text-sm hidden md:inline whitespace-nowrap">Sign in</span>
       </button>
       {open && (
         <SignInForm

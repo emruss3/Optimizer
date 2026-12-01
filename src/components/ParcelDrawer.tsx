@@ -18,7 +18,8 @@ import { useUIStore } from '../store/ui';
 import { SelectedParcel } from '../types/parcel';
 import ParcelUnderwritingPanel from './ParcelUnderwritingPanel';
 import FullAnalysisModal from './FullAnalysisModal';
-import MultiParcelAnalysis from './MultiParcelAnalysis';
+import { measure, NOT_RECORDED } from '../lib/formatMeasure';
+import { useAssembly } from '../store/assembly';
 import SitePlanDesigner from './SitePlanDesigner';
 import type { ProjectTab } from '../features/site-plan/projectTabs';
 import { useParcelDetail } from '../hooks/useParcelDetail';
@@ -37,7 +38,6 @@ interface ParcelDrawerProps {
 
 const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose, onAddToProject, hasActiveProject, onCreateProjectFromParcel, openPlanner }: ParcelDrawerProps) {
   const [showFullAnalysis, setShowFullAnalysis] = useState(false);
-  const [showMultiParcelAnalysis, setShowMultiParcelAnalysis] = useState(false);
   const [showSitePlanner, setShowSitePlanner] = useState(false);
   // the tab an explicit action asked for (map-to-underwriting brief, 12-01): Site Planner opens the planner, Underwrite
   // opens Financials, whatever tab an older address carried
@@ -98,7 +98,8 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
 
   return (
     <>
-      <div className="fixed inset-y-0 right-0 w-96 bg-white shadow-xl z-40 flex flex-col">
+      {/* below the header from tablet width up, so its actions stay reachable beside the drawer (brief, scope 5) */}
+      <div className="fixed top-0 md:top-[var(--app-header-h,57px)] bottom-0 right-0 w-full sm:w-96 bg-white shadow-xl z-40 flex flex-col" data-testid="parcel-drawer">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-gray-200 bg-gray-50">
           <div className="flex items-center space-x-2">
@@ -142,11 +143,11 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
         <div className="flex-1 overflow-y-auto">
           {activeTab === 'overview' && (
             <div className="p-4 space-y-6">
-              {/* Feasibility first: what is known, what is not, and the one next step */}
+              {/* Site facts first (no checks have run yet): what is known, what is not, and the next step */}
               <div className="bg-white border border-gray-200 rounded-lg p-4" data-testid="parcel-feasibility">
                 <div className="flex items-center space-x-2 mb-3">
                   <MapPin className="w-4 h-4 text-blue-600" />
-                  <h3 className="font-semibold text-gray-900">Feasibility</h3>
+                  <h3 className="font-semibold text-gray-900">Site facts</h3>
                 </div>
                 <dl className="space-y-2 text-sm">
                   <div className="flex justify-between gap-4">
@@ -220,22 +221,22 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <p className="text-sm text-gray-600">Type</p>
-                        <p className="font-medium text-gray-900">{parcel.zoning_data.zoning_type || 'N/A'}</p>
+                        <p className="font-medium text-gray-900">{parcel.zoning_data.zoning_type || NOT_RECORDED}</p>
                       </div>
                       <div>
                         <p className="text-sm text-gray-600">Max FAR</p>
-                        <p className="font-medium text-gray-900">{parcel.zoning_data.max_far || 'N/A'}</p>
+                        <p className="font-medium text-gray-900">{measure(parcel.zoning_data.max_far)}</p>
                       </div>
                     </div>
                     
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <p className="text-sm text-gray-600">Max Height</p>
-                        <p className="font-medium text-gray-900">{parcel.zoning_data.max_building_height_ft || 'N/A'} ft</p>
+                        <p className="font-medium text-gray-900">{measure(parcel.zoning_data.max_building_height_ft, 'ft')}</p>
                       </div>
                       <div>
                         <p className="text-sm text-gray-600">Max Coverage</p>
-                        <p className="font-medium text-gray-900">{parcel.zoning_data.max_coverage_pct || 'N/A'}%</p>
+                        <p className="font-medium text-gray-900">{measure(parcel.zoning_data.max_coverage_pct, '%')}</p>
                       </div>
                     </div>
                   </div>
@@ -249,16 +250,17 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
                   className="w-full flex items-center justify-center space-x-2 px-4 py-3 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors"
                 >
                   <BarChart3 className="w-4 h-4" />
-                  <span>Full Analysis</span>
+                  <span>Development options</span>
                 </button>
                 
                 <button
-                  onClick={() => setShowMultiParcelAnalysis(true)}
+                  onClick={() => { useAssembly.getState().start(parcel as unknown as Record<string, unknown>); onClose(); }}
+                  title="Start a selection with this parcel, then click neighbouring parcels on the map"
                   data-testid="parcel-assemble"
                   className="w-full flex items-center justify-center space-x-2 px-4 py-3 bg-white text-gray-800 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Add to assemblage</span>
+                  <span>Assemble parcels</span>
                 </button>
 
                 {hasActiveProject && onAddToProject && (
@@ -301,13 +303,6 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
         }}
         isOpen={showFullAnalysis}
         onClose={() => setShowFullAnalysis(false)}
-      />
-
-      {/* Multi-Parcel Analysis Modal */}
-      <MultiParcelAnalysis
-        seed={parcel as never}
-        isOpen={showMultiParcelAnalysis}
-        onClose={() => setShowMultiParcelAnalysis(false)}
       />
 
       {/* Direct site planner — one click from the parcel, no modal detour.

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, X, Building, Map, Users, DollarSign, Target, Car } from 'lucide-react';
-import { useUIStore } from '../store/ui';
+import { useAssembly } from '../store/assembly';
 import { GeoJSONGeometry } from '../types/parcel';
 import { searchParcels, openParcel, type ParcelHit } from '../lib/parcelSearch';
 import { assembleParcels, type AssembleResult } from '../lib/assemblage';
@@ -36,33 +36,18 @@ const asSelected = (row: Record<string, any>): SelectedParcel => ({
 });
 
 export default function MultiParcelAnalysis({ isOpen, onClose, seed }: MultiParcelAnalysisProps) {
-  const [selectedParcels, setSelectedParcels] = useState<SelectedParcel[]>([]);
+  // the one selection (map-to-underwriting brief, scope 3): this dialog reads and edits the assembly tray
+  const selectedParcels = useAssembly(s => s.parcels) as SelectedParcel[];
+  const startTray = useAssembly(s => s.start);
+  const addToTray = useAssembly(s => s.add);
+  const removeFromTray = useAssembly(s => s.remove);
   const [activeTab, setActiveTab] = useState<'selection' | 'analysis' | 'comparison'>('selection');
-  const { selectedParcel } = useUIStore();
-
-  // Add current parcel to selection if available
-  useEffect(() => {
-    if (selectedParcel && !selectedParcels.find(p => p.id === selectedParcel.ogc_fid?.toString())) {
-      setSelectedParcels(prev => [...prev, {
-        id: selectedParcel.ogc_fid?.toString() || '',
-        address: selectedParcel.address || '',
-        parcelnumb: selectedParcel.parcelnumb || '',
-        deeded_acres: selectedParcel.deeded_acres || 0,
-        sqft: selectedParcel.sqft || 0,
-        zoning: selectedParcel.zoning || '',
-        parval: selectedParcel.parval || 0,
-        geometry: selectedParcel.geometry
-      }]);
-    }
-  }, [selectedParcel, selectedParcels]);
 
   // the set starts with the parcel the user came from
   useEffect(() => {
     if (!isOpen || !seed) return;
-    const first = asSelected(seed as Record<string, any>);
-    if (!first.id) return;
-    setSelectedParcels(prev => (prev.some(p => p.id === first.id) ? prev : [first, ...prev]));
-  }, [isOpen, seed]);
+    startTray(seed as Record<string, unknown>);
+  }, [isOpen, seed, startTray]);
 
   // Escape closes this, the topmost surface, and nothing under it
   useEffect(() => {
@@ -96,7 +81,7 @@ export default function MultiParcelAnalysis({ isOpen, onClose, seed }: MultiParc
       const row = (Array.isArray(data) ? data[0] : data) as Record<string, any> | null;
       if (!row) throw new Error('no record for that parcel');
       const next = asSelected({ ...row, ogc_fid: row.ogc_fid ?? hit.ogcFid, address: row.address ?? hit.address });
-      setSelectedParcels(prev => (prev.some(p => p.id === next.id) ? prev : [...prev, next]));
+      addToTray(next as unknown as Record<string, unknown>);
       setCombine(null);
       setAddQuery('');
       setAddHits([]);
@@ -106,7 +91,7 @@ export default function MultiParcelAnalysis({ isOpen, onClose, seed }: MultiParc
   };
 
   const removeParcel = (id: string) => {
-    setSelectedParcels(prev => prev.filter(p => p.id !== id));
+    removeFromTray(id);
     setCombine(null);
   };
 
@@ -121,6 +106,7 @@ export default function MultiParcelAnalysis({ isOpen, onClose, seed }: MultiParc
     setCombine(result);
     if (result.status === 'ready') {
       openParcel({ ogcFid: result.ogcFid, address: result.address, zoning: result.zoning }, true);
+      useAssembly.getState().finish();
       onClose();
     }
   };

@@ -54,7 +54,7 @@ const StartPanel: React.FC<{ onOpened?: () => void; autoFocus?: boolean }> = ({ 
       )}
 
       <section>
-        <h2 className="text-sm font-semibold text-gray-900 mb-2">Recent projects</h2>
+        <h2 className="text-sm font-semibold text-gray-900 mb-2">Recent parcels</h2>
         {recent.length === 0 ? (
           <p className="text-xs text-gray-600">Nothing yet. Parcels you open on this device are listed here, with their saved schemes.</p>
         ) : (

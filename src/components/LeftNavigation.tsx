@@ -1,81 +1,46 @@
 import React from 'react';
-import { Map, Menu, X, Clock } from 'lucide-react';
+import { Menu, X, Clock } from 'lucide-react';
 import { useRecent } from '../lib/recentWork';
 import { openParcel } from '../lib/parcelSearch';
 import { useUIStore } from '../store/ui';
 import MapControls from './MapControls';
 
 export default function LeftNavigation() {
-  const [activeTab, setActiveTab] = React.useState('map');
   const { leftNavOpen, setLeftNavOpen, isMobile } = useUIStore();
+  // the parcel drawer covers a phone screen: its title and close button sit where the menu button would
+  const drawerOpen = useUIStore(s => !!s.selectedParcel);
   
   // Props for MapControls - these would come from the map component
   const [parcelStats] = React.useState(null);
-  // Only destinations that exist are listed. Saved parcels, reports and
-  // settings come back when each has a real view behind it.
-  const navigationItems = [
-    { id: 'map', label: 'Map View', icon: Map },
-  ];
   // what this browser has actually opened: never sample activity
   const recent = useRecent().slice(0, 5);
 
   const NavContent = () => (
     <>
-      {/* Logo */}
-      <div className="p-4 border-b border-gray-200">
-        {isMobile && (
+      {isMobile && (
+        <div className="p-2 border-b border-gray-200 flex justify-end">
           <button
             onClick={() => setLeftNavOpen(false)}
-            className="absolute top-4 right-4 p-1 hover:bg-gray-100 rounded-lg lg:hidden"
+            className="p-1 hover:bg-gray-100 rounded-lg lg:hidden focus-ring"
+            aria-label="Close map tools"
             data-testid="nav-close"
           >
             <X className="w-5 h-5" />
           </button>
-        )}
-        {/* The header owns the brand — repeating it here doubled the logo
-            stack (top bar + rail). The rail is navigation, labeled as such. */}
-        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-          Navigate
         </div>
-      </div>
+      )}
 
-      {/* Main Navigation */}
-      <div className="flex-1 p-2">
-        <div className="space-y-1">
-          {navigationItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center space-x-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors focus-ring ${
-                  isActive 
-                    ? 'bg-blue-50 text-blue-700 border border-blue-200' 
-                    : 'text-gray-700 hover:bg-gray-100'
-                }`}
-                aria-current={isActive ? 'page' : undefined}
-                data-testid={`nav-${item.id}`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+      <div className="flex-1 p-2 overflow-y-auto">
+        {/* The single-item "Navigate / Map View" section is retired (map-to-underwriting brief, scope 4): this rail is
+            the map's tools and the parcels opened recently. */}
+        <div data-testid="map-controls">
+          <MapControls parcelStats={parcelStats} />
         </div>
-
-        {/* Map Controls Section - only show when Map View is active */}
-        {activeTab === 'map' && (
-          <div className="mt-6" data-testid="map-controls">
-            <MapControls parcelStats={parcelStats} />
-          </div>
-        )}
 
         {/* Recent: the parcels opened on this device */}
         <div className="mt-6" data-testid="nav-recent">
           <h3 className="px-3 text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
-            Recent
+            Recent parcels
           </h3>
           {recent.length === 0 ? (
             <p className="px-3 text-xs text-gray-500">Parcels you open on this device are listed here.</p>
@@ -104,9 +69,10 @@ export default function LeftNavigation() {
   return (
     <>
       {/* Mobile hamburger button */}
-      {isMobile && (
+      {isMobile && !drawerOpen && (
         <button
           onClick={() => setLeftNavOpen(true)}
+          aria-label="Open map tools"
           className="fixed top-4 left-4 z-50 p-2 bg-white rounded-lg shadow-md lg:hidden focus-ring"
           data-testid="mobile-hamburger"
         >
@@ -130,7 +96,7 @@ export default function LeftNavigation() {
             ? `fixed left-0 top-0 h-full w-80 transform transition-transform duration-300 ${
                 leftNavOpen ? 'translate-x-0' : '-translate-x-full'
               } lg:relative lg:translate-x-0 lg:w-64`
-            : 'relative w-64'
+            : 'relative w-64 h-full min-h-0'
           }
         `}
         data-testid="left-navigation"

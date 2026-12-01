@@ -1,15 +1,12 @@
 import React from 'react';
 import { X, Building2, Calculator, ArrowLeftRight } from 'lucide-react';
 import { useUIStore } from '../store/ui';
-import { useProject } from '../hooks/useProject';
-import { useUnderwriting } from '../hooks/useUnderwriting';
 import ProjectPanel from './ProjectPanel';
 import UnderwritingPanel from './UnderwritingPanel';
-import ScenarioCompare from './ScenarioCompare';
+import SavedScenarioCompare from './SavedScenarioCompare';
 
 export default function RightDrawer() {
   const { openDrawer, setDrawer, closeDrawer, isMobile } = useUIStore();
-  const { project, calculateMassing } = useProject();
   
   // Mobile overlay behavior
   const isMobileOverlay = window.innerWidth < 1024;
@@ -145,12 +142,7 @@ export default function RightDrawer() {
             <UnderwritingPanel />
           )}
           {openDrawer === 'SCENARIO_COMPARE' && (
-            <ScenarioCompare
-              forSaleResults={null} // TODO: Connect to actual results
-              rentalResults={null}  // TODO: Connect to actual results
-              project={project}
-              massing={calculateMassing}
-            />
+            <SavedScenarioCompare />
           )}
         </div>
       </div>

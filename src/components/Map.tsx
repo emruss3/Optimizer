@@ -16,10 +16,14 @@ interface MapComponentProps {
 
 const MapComponent = React.memo(function MapComponent({ onParcelClick }: MapComponentProps) {
   const { activeProjectId, activeProjectName, parcelIds: selectedParcelIds } = useParcelSelection();
+  // Retry map remounts the map from scratch (brief, scope 5)
+  const [attempt, setAttempt] = React.useState(0);
 
   return (
     <div className="w-full h-full min-h-0 relative">
       <MapView
+        key={attempt}
+        onRetry={() => setAttempt(n => n + 1)}
         onParcelClick={onParcelClick}
         selectedParcelIds={selectedParcelIds}
         activeProjectId={activeProjectId}

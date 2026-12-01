@@ -7,6 +7,10 @@ import mapboxgl from 'mapbox-gl';
 import { useActiveProject } from '../store/project';
 import { useUIStore } from '../store/ui';
 import { legendColorExpr, legendFilterExpr } from '../map/parcelLegend';
+import { areaFilterExpr } from '../map/areaFilter';
+import { latestOnly } from '../lib/latestOnly';
+import { useAssembly, combinedBounds } from '../store/assembly';
+import { rememberCamera, lastCamera, pushCamera, popCamera, drawerAwarePadding, PARCEL_MIN_ZOOM, type Camera } from '../map/cameraMemory';
 import { SelectedParcel } from '../types/parcel';
 
 
@@ -15,29 +19,33 @@ interface MapViewProps {
   selectedParcelIds: string[];
   activeProjectId: string | null;
   activeProjectName: string | null;
+  /** remount the map after a failure (Retry map) */
+  onRetry?: () => void;
 }
 
 const MapView = React.memo(function MapView({ 
   onParcelClick,
   selectedParcelIds,
   activeProjectId,
-  activeProjectName
+  activeProjectName,
+  onRetry,
 }: MapViewProps) {
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const [containerError, setContainerError] = React.useState<string | null>(null);
   const [mapError, setMapError] = React.useState<string | null>(null);
+  const [zoomLow, setZoomLow] = React.useState(false);
+  const [clickNote, setClickNote] = React.useState<{ text: string; retryFid?: number } | null>(null);
+  const clickGate = useRef(latestOnly()).current;
+  // the click handler is bound once; it reads the latest callback through this
+  const onParcelClickRef = useRef(onParcelClick);
+  onParcelClickRef.current = onParcelClick;
   
   // Memoized filter calculations
-  const { filterMode, zoningFilters } = useUIStore();
+  const { areaRange, zoningFilters } = useUIStore();
   const colorMode = useUIStore(s => s.colorMode);
   const legendHidden = useUIStore(s => s.legendHidden);
-  const sizeFilter = useMemo(() => 
-    filterMode === "large" ? [">=", ["to-number", ["get", "sqft"]], 5000] :
-    filterMode === "huge"  ? [">=", ["to-number", ["get", "sqft"]], 20000] :
-    true,
-    [filterMode]
-  );
+  const sizeFilter = useMemo(() => areaFilterExpr(areaRange), [areaRange]);
   
   const zoningFilter = useMemo(() => {
     const zones = zoningFilters?.activeZones ?? [];
@@ -65,8 +73,11 @@ const MapView = React.memo(function MapView({
     const map = new mapboxgl.Map({
       container: mapContainerRef.current,
       style: MAP_STYLE,
-      center: [NASHVILLE_CENTER.longitude, NASHVILLE_CENTER.latitude],
-      zoom: NASHVILLE_CENTER.zoom,
+      // a remount (Retry map) comes back to the view the user had
+      center: lastCamera()?.center ?? [NASHVILLE_CENTER.longitude, NASHVILLE_CENTER.latitude],
+      zoom: lastCamera()?.zoom ?? NASHVILLE_CENTER.zoom,
+      bearing: lastCamera()?.bearing ?? 0,
+      pitch: lastCamera()?.pitch ?? 0,
       maxZoom: 17,
       transformRequest: (url) => {
         // NO headers on tile requests → no OPTIONS storms
@@ -80,7 +91,15 @@ const MapView = React.memo(function MapView({
     // On-screen zoom buttons: parcels only render at zoom ≥ 14, and without
     // these the only way in is scroll-wheel — undiscoverable and unavailable
     // on some devices.
-    map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
+    // Bottom left, not top right: the parcel drawer covers the right edge (map page brief 12-01, item 3)
+    map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'bottom-left');
+    const noteCamera = () => {
+      const c = map.getCenter();
+      rememberCamera({ center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() });
+      setZoomLow(map.getZoom() < PARCEL_MIN_ZOOM);
+    };
+    map.on('moveend', noteCamera);
+    map.on('load', noteCamera);
 
     map.on("load", async () => {
       // Which parcel tiles to read: the live edge tiles (legacy, the default) or a
@@ -138,7 +157,10 @@ const MapView = React.memo(function MapView({
           type: "fill",
           source: "parcels",
           "source-layer": "parcels",  // must match ST_AsMVT layer name
-          paint: { "fill-color": "#1d4ed8", "fill-opacity": 0.15 }
+          paint: {
+            "fill-color": ["case", ["boolean", ["feature-state", "active"], false], "#dc2626", ["boolean", ["feature-state", "inTray"], false], "#7c3aed", "#1d4ed8"],
+            "fill-opacity": ["case", ["boolean", ["feature-state", "active"], false], 0.3, ["boolean", ["feature-state", "inTray"], false], 0.3, 0.15],
+          }
         });
         
         map.addLayer({
@@ -149,10 +171,17 @@ const MapView = React.memo(function MapView({
           paint: { 
             "line-color": [
               "case",
+              ["boolean", ["feature-state", "active"], false], "#dc2626", // the parcel open in the drawer
+              ["boolean", ["feature-state", "inTray"], false], "#7c3aed", // in the assembly tray
               ["boolean", ["feature-state", "inProject"], false], "#f59e0b", // orange if selected
               "#1d4ed8" // default blue
             ],
-            "line-width": 1
+            "line-width": [
+              "case",
+              ["boolean", ["feature-state", "active"], false], 3,
+              ["boolean", ["feature-state", "inTray"], false], 2.5,
+              1
+            ]
           }
         });
         
@@ -166,8 +195,9 @@ const MapView = React.memo(function MapView({
         // Click handler with robust validation - never sets 'unknown' parcels
         map.on("click", "parcels-fill", async (e) => {
           const hit = e.features?.[0] ?? map.queryRenderedFeatures(e.point, { layers: ["parcels-fill"] })[0];
-          const { setDrawer, setSelectedParcel } = useUIStore.getState();
-          const { activeProjectId, addParcel } = useActiveProject.getState();
+          // A then B clicked quickly: only the newest click may open its parcel, however the lookups finish
+          const isCurrent = clickGate.next();
+          setClickNote(null);
 
           try {
             // Import supabase for the RPC call
@@ -185,6 +215,11 @@ const MapView = React.memo(function MapView({
               const { data, error } = await supabase.rpc("get_parcel_by_id", { p_ogc_fid: fid });
               if (error) throw error;
               row = Array.isArray(data) ? data[0] : data;
+              // a tile hit with a fid but no outline from the lookup: say so, and offer the record through search
+              if (isCurrent() && row && !row.geometry) {
+                setClickNote({ text: `Parcel ${row.parcelnumb ?? fid} has no outline on record, so it cannot open from the map. Search its address or parcel ID to see the assessor record.` });
+                return;
+              }
             } else {
               // 2) fallback: point-in-polygon
               const { lng, lat } = e.lngLat;
@@ -193,15 +228,15 @@ const MapView = React.memo(function MapView({
               row = Array.isArray(data) ? data[0] : data;
             }
 
-            // Bail if RPC failed or geometry missing
+            if (!isCurrent()) return; // a newer click took over while this one looked up
             if (!row?.geometry || !Array.isArray(row.geometry.coordinates) || !row.geometry.coordinates.length) {
-              console.warn('Click had no parcel geometry; ignoring.');
+              setClickNote({ text: 'No parcel record was found where you clicked. Try clicking inside the outline, or search by address or parcel ID.' });
               return;
             }
 
             const ogc_fid = row.ogc_fid ?? row.id ?? null;
             if (ogc_fid == null) {
-              console.warn('Click had no valid parcel ID; ignoring.');
+              setClickNote({ text: 'That parcel has no id on record, so it cannot open. Search by address or parcel ID instead.' });
               return;
             }
 
@@ -224,16 +259,24 @@ const MapView = React.memo(function MapView({
               improvval: row.improvval ?? null
             };
 
-            if (activeProjectId) { 
-              await addParcel(String(ogc_fid), parcel); 
-              setDrawer("PROJECT"); 
-            } else { 
-              // Use the existing ParcelDrawer system
-              onParcelClick(parcel);
+            // One meaning per mode (map page brief 12-01, item 1): while assembling, a click toggles the parcel in the
+            // tray; otherwise it inspects, with or without an open project. Adding to a project is an explicit button.
+            const tray = useAssembly.getState();
+            if (tray.active) {
+              if (tray.parcels.some(p => p.id === String(ogc_fid))) tray.remove(String(ogc_fid));
+              else tray.add(parcel);
+            } else {
+              onParcelClickRef.current(parcel);
             }
 
           } catch (err) { 
-            console.error("parcel click failed", err); 
+            if (!isCurrent()) return;
+            console.error("parcel click failed", err);
+            const fidForRetry = Number((hit?.id as string | number) ?? hit?.properties?.ogc_fid);
+            setClickNote({
+              text: `The parcel did not load (${err instanceof Error ? err.message : 'lookup failed'}).`,
+              ...(Number.isFinite(fidForRetry) ? { retryFid: fidForRetry } : {}),
+            });
           }
         });
 
@@ -312,8 +355,9 @@ const MapView = React.memo(function MapView({
   useEffect(() => {
     const onOpen = (event: Event) => {
       const map = mapRef.current;
-      const geom = (event as CustomEvent).detail?.geometry as { type?: string; coordinates?: unknown } | undefined;
-      if (!map || !geom || !Array.isArray(geom.coordinates)) return;
+      const detail = (event as CustomEvent).detail as { geometry?: { type?: string; coordinates?: unknown }; keepCamera?: boolean } | undefined;
+      const geom = detail?.geometry;
+      if (!map || !geom || !Array.isArray(geom.coordinates) || detail?.keepCamera) return;
       const rings: number[][][] = geom.type === 'MultiPolygon'
         ? (geom.coordinates as number[][][][]).flat()
         : (geom.coordinates as number[][][]);
@@ -321,7 +365,9 @@ const MapView = React.memo(function MapView({
       if (pts.length === 0) return;
       const lons = pts.map(p => p[0]); const lats = pts.map(p => p[1]);
       try {
-        map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: 120, maxZoom: 18, duration: 600 });
+        pushCamera(lastCamera());
+        // the drawer opens over the right edge: frame the parcel in the part of the map still visible
+        map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]], { padding: drawerAwarePadding(map.getContainer().clientWidth, true), maxZoom: 18, duration: 600 });
       } catch (e) {
         console.warn('centre on parcel failed', e);
       }
@@ -347,6 +393,55 @@ const MapView = React.memo(function MapView({
     );
     return () => unsub();
   }, [refreshProjectHighlights]);
+
+  // The open parcel and the assembly tray's parcels stand out from the other outlines (brief, scope 4)
+  useEffect(() => {
+    let prevActive: number | null = null;
+    let prevTray: number[] = [];
+    const apply = () => {
+      const map = mapRef.current;
+      if (!map || !map.getSource("parcels")) return;
+      const ref = (id: number) => ({ source: "parcels", sourceLayer: "parcels", id });
+      const active = Number(useUIStore.getState().selectedParcel?.ogc_fid);
+      const tray = useAssembly.getState().parcels.map(p => Number(p.id)).filter(Number.isFinite);
+      try {
+        if (prevActive != null && prevActive !== active) map.setFeatureState(ref(prevActive), { active: false });
+        prevTray.filter(id => !tray.includes(id)).forEach(id => map.setFeatureState(ref(id), { inTray: false }));
+        if (Number.isFinite(active)) map.setFeatureState(ref(active), { active: true });
+        tray.forEach(id => map.setFeatureState(ref(id), { inTray: true }));
+      } catch { /* the source is not ready yet; the next change applies it */ }
+      prevActive = Number.isFinite(active) ? active : null;
+      prevTray = tray;
+    };
+    const map = mapRef.current;
+    if (map?.isStyleLoaded()) apply(); else map?.once('idle', apply);
+    const u1 = useUIStore.subscribe(apply);
+    const u2 = useAssembly.subscribe(apply);
+    return () => { u1(); u2(); };
+  }, []);
+
+  // Cancel on the assembly tray returns the camera to where it was when the tray started (brief item 1)
+  useEffect(() => useAssembly.subscribe((st, prev) => {
+    if (!st.restore || st.restore === prev.restore || !st.restore.camera) return;
+    mapRef.current?.easeTo({ ...st.restore.camera, duration: 500 });
+  }), []);
+
+  // Fit selection and Previous view (brief item 3)
+  const fitSelection = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    const tray = useAssembly.getState();
+    const open = useUIStore.getState().selectedParcel;
+    const geoms = tray.active && tray.parcels.length ? tray.parcels.map(p => p.geometry) : [open?.geometry];
+    const b = combinedBounds(geoms);
+    if (!b) return;
+    pushCamera(lastCamera());
+    map.fitBounds(b, { padding: drawerAwarePadding(map.getContainer().clientWidth, !!open), maxZoom: 18, duration: 500 });
+  };
+  const previousView = () => {
+    const c: Camera | null = popCamera();
+    if (c) mapRef.current?.easeTo({ ...c, duration: 500 });
+  };
 
   // Resize handler for layout changes
   useEffect(() => {
@@ -475,7 +570,7 @@ const MapView = React.memo(function MapView({
   }
 
   if (mapError === 'invalid-token') {
-    return <MapUnavailable devHint="The map token was rejected. Check VITE_MAPBOX_TOKEN." />;
+    return <MapUnavailable devHint="The map token was rejected. Check VITE_MAPBOX_TOKEN." {...(onRetry ? { onRetry } : {})} />;
   }
 
   return (
@@ -487,6 +582,43 @@ const MapView = React.memo(function MapView({
       data-e2e="map-canvas"
     >
       {/* Map will be created in useEffect */}
+      {/* Fit selection / Previous view sit beside the zoom buttons, clear of the drawer */}
+      <div className="absolute bottom-9 left-12 z-10 flex gap-1" data-testid="map-view-tools">
+        <button type="button" onClick={fitSelection} className="rounded border border-gray-300 bg-white/95 px-2 py-1 text-xs font-medium text-gray-800 shadow-sm hover:bg-gray-50 focus-ring" data-testid="map-fit-selection" title="Zoom to the open parcel, or to the parcels being assembled">
+          Fit selection
+        </button>
+        <button type="button" onClick={previousView} className="rounded border border-gray-300 bg-white/95 px-2 py-1 text-xs font-medium text-gray-800 shadow-sm hover:bg-gray-50 focus-ring" data-testid="map-previous-view" title="Go back to the view before the last zoom to a parcel">
+          Previous view
+        </button>
+      </div>
+      {zoomLow && mapError !== 'general-error' && (
+        // not the same as no parcels matching the filters, nor a tile failure
+        <div className="pointer-events-none absolute left-1/2 top-14 z-10 -translate-x-1/2 rounded-full bg-gray-900/80 px-3 py-1 text-xs font-medium text-white" role="status" data-testid="map-zoom-in">
+          Zoom in to see parcels
+        </div>
+      )}
+      {clickNote && (
+        <div className="absolute left-1/2 top-24 z-20 w-[min(28rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 shadow" role="alert" data-testid="map-click-note">
+          <p>{clickNote.text}</p>
+          <div className="mt-1.5 flex gap-3">
+            {clickNote.retryFid != null && (
+              <button type="button" className="font-medium text-blue-700 underline focus-ring" data-testid="map-click-retry"
+                onClick={() => { const fid = clickNote.retryFid; setClickNote(null); document.dispatchEvent(new CustomEvent('openParcelDrawer', { detail: { ogc_fid: fid } })); }}>
+                Try again
+              </button>
+            )}
+            <button type="button" className="text-gray-700 underline focus-ring" onClick={() => setClickNote(null)}>Dismiss</button>
+          </div>
+        </div>
+      )}
+      {mapError === 'general-error' && (
+        // the basemap or its tiles failed after the map started: search, the drawer and the planner still work
+        <div className="absolute left-1/2 top-14 z-10 w-[min(24rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 shadow" role="status" data-testid="map-tiles-failed">
+          <p className="font-medium">Part of the map did not load.</p>
+          <p className="mt-0.5">Parcels may be missing from the map; that does not mean none match your filters. Search by address or parcel ID still works.</p>
+          {onRetry && <button type="button" onClick={onRetry} className="mt-1.5 font-medium text-blue-700 underline focus-ring" data-testid="map-retry">Retry map</button>}
+        </div>
+      )}
     </div>
   );
 });

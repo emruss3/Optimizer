@@ -2,7 +2,7 @@
 // Proprietary and confidential. Not for distribution.
 
 import React from 'react';
-import { Map, Filter, Settings, Building2, Calculator, ArrowLeftRight, Share, Command } from 'lucide-react';
+import { Map, Filter, Building2, Calculator, ArrowLeftRight, Share, Command } from 'lucide-react';
 import { useUIStore } from '../store/ui';
 import { useParcelSelection } from '../hooks/useParcelSelection';
 import { useActiveProject } from '../store/project';
@@ -11,6 +11,7 @@ import ShareInviteDialog from './ShareInviteDialog';
 import AuthChip from './AuthChip';
 import ParcelSearchBox from './ParcelSearchBox';
 import { openParcel } from '../lib/parcelSearch';
+import { supabase } from '../lib/supabase';
 
 interface HeaderProps {
   onOpenUnifiedWorkspace?: () => void;
@@ -29,10 +30,11 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
   const { activeProjectId, activeProjectName } = useParcelSelection();
   const { set: setActiveProject, clear: clearActiveProject } = useActiveProject();
   const [showShareDialog, setShowShareDialog] = React.useState(false);
-  // The menu lists the user's own project only. There is no project list to
-  // pick from yet, so none is invented: sample projects are not shown here.
+  // The menu lists the projects the signed-in user can open (map-to-underwriting brief, scope 4). No active project and
+  // no saved projects are different states, and each says so.
   const [showProjectMenu, setShowProjectMenu] = React.useState(false);
-  const openProjects: Array<{ id: string; name: string }> = activeProjectId && activeProjectName ? [{ id: activeProjectId, name: activeProjectName }] : [];
+  const saved = useSavedProjects(showProjectMenu);
+  const openProjects: Array<{ id: string; name: string }> = saved.kind === 'list' ? saved.projects : [];
 
   const handleProjectSelect = (project: { id: string; name: string }) => {
     if (activeProjectId === project.id) {
@@ -45,15 +47,27 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
     setShowProjectMenu(false);
   };
 
+  // the parcel drawer sits below the header; it reads the header's real height from this variable
+  const headerRef = React.useRef<HTMLElement | null>(null);
+  React.useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const set = () => document.documentElement.style.setProperty('--app-header-h', `${Math.round(el.getBoundingClientRect().bottom)}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    <header className="bg-white border-b border-gray-200 px-4 md:px-6 py-2.5 flex-shrink-0">
+    <header ref={headerRef} className="bg-white border-b border-gray-200 px-4 md:px-6 py-2.5 flex-shrink-0">
       <div className="flex items-center justify-between gap-3">
         {/* Brand — one calm line; the tagline belongs on the landing page */}
         <div className="flex items-center space-x-2.5 min-w-0 flex-shrink-0">
           <div className="bg-blue-600 p-1.5 rounded-lg">
             <Map className="w-5 h-5 text-white" />
           </div>
-          <h1 className="text-lg font-semibold text-gray-900 whitespace-nowrap">Parcel Intelligence</h1>
+          <h1 className="hidden sm:block text-lg font-semibold text-gray-900 whitespace-nowrap">Parcel Intelligence</h1>
         </div>
 
         {/* Search Bar */}
@@ -63,12 +77,12 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
         </div>
 
         {/* Actions */}
-        <div className="flex items-center space-x-1 md:space-x-3 flex-shrink-0 kpi-bar" data-testid="header-actions">
+        <div className="flex items-center space-x-1 md:space-x-2 xl:space-x-3 min-w-0 whitespace-nowrap kpi-bar" data-testid="header-actions">
           {/* KPI Bar with flex-wrap for responsive behavior */}
-          <span className="hidden xl:inline text-sm text-gray-500 whitespace-nowrap" data-testid="location-indicator">
+          <span className="hidden min-[1400px]:inline text-sm text-gray-500 whitespace-nowrap" data-testid="location-indicator">
             {activeProjectId ? `Active: ${activeProjectName}` : 'Nashville Metro'}
           </span>
-          <div className="hidden xl:block w-px h-6 bg-gray-200 mx-1"></div>
+          <div className="hidden min-[1400px]:block w-px h-6 bg-gray-200 mx-1"></div>
           
           {/* Project dropdown */}
           <div className="relative">
@@ -92,14 +106,27 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
             
             {/* Project dropdown menu */}
             {showProjectMenu && (
-              <div className="absolute right-0 mt-2 w-56 bg-white border border-gray-200 rounded-lg shadow-lg z-50" data-testid="project-menu">
-                <div className="p-2">
+              <div className="absolute right-0 mt-2 w-64 bg-white border border-gray-200 rounded-lg shadow-lg z-50" data-testid="project-menu">
+                <div className="p-2 max-h-[70vh] overflow-y-auto">
+                  <p className="px-3 pt-1 text-xs text-gray-600" data-testid="project-menu-active">
+                    {activeProjectId ? <>Open: <span className="font-medium text-gray-900">{activeProjectName}</span></> : 'No project is open.'}
+                  </p>
                   <div className="text-xs font-medium text-gray-500 px-3 py-2 uppercase tracking-wider">
-                    {openProjects.length ? 'Open project' : 'Projects'}
+                    Your projects
                   </div>
-                  {openProjects.length === 0 && (
+                  {saved.kind === 'loading' && <p className="px-3 pb-2 text-sm text-gray-500" data-testid="projects-loading">Loading your projects…</p>}
+                  {saved.kind === 'signed-out' && (
+                    <p className="px-3 pb-2 text-sm text-gray-600" data-testid="projects-signed-out">Sign in to see your saved projects.</p>
+                  )}
+                  {saved.kind === 'error' && (
+                    <p className="px-3 pb-2 text-sm text-red-700" role="alert" data-testid="projects-error">
+                      Your projects did not load: {saved.message}{' '}
+                      <button type="button" onClick={saved.retry} className="underline">Retry</button>
+                    </p>
+                  )}
+                  {saved.kind === 'list' && saved.projects.length === 0 && (
                     <p className="px-3 pb-2 text-sm text-gray-600" data-testid="no-projects">
-                      No projects yet. Start one from a parcel, or with New Project.
+                      You have no saved projects yet.
                     </p>
                   )}
                   {openProjects.map((project) => (
@@ -116,9 +143,16 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
                       {project.name}
                     </button>
                   ))}
-                  {openProjects.length > 0 && (
+                  <hr className="my-2" />
+                  <button
+                    onClick={() => { setShowProjectMenu(false); onOpenUnifiedProjectWorkflow?.(); }}
+                    className="w-full text-left px-3 py-2 text-sm rounded-md text-blue-700 hover:bg-blue-50"
+                    data-testid="project-menu-new"
+                  >
+                    New project…
+                  </button>
+                  {activeProjectId && (
                     <>
-                      <hr className="my-2" />
                       <button
                         onClick={() => {
                           clearActiveProject();
@@ -145,7 +179,7 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
           aria-label="New project"
         >
           <Building2 className="w-4 h-4" />
-          <span className="text-sm hidden md:inline">New Project</span>
+          <span className="text-sm hidden xl:inline">New Project</span>
         </button>
 
         {/* Real Underwriting Workflow button */}
@@ -157,7 +191,7 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
           aria-label="Underwriting"
         >
           <Calculator className="w-4 h-4" />
-          <span className="text-sm hidden md:inline">Underwriting</span>
+          <span className="text-sm hidden min-[1400px]:inline">Underwriting</span>
         </button>
 
           {/* Debug: workflow connection test — dev builds only, never chrome
@@ -171,7 +205,7 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
               aria-label="Test workflow connections"
             >
               <Command className="w-4 h-4" />
-              <span className="text-sm hidden md:inline">Test</span>
+              <span className="text-sm hidden xl:inline">Test</span>
             </button>
           )}
 
@@ -188,7 +222,7 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
             aria-label="Open financial analysis"
           >
             <Calculator className="w-4 h-4" />
-            <span className="text-sm hidden md:inline">Analysis</span>
+            <span className="text-sm hidden min-[1400px]:inline">Analysis</span>
           </button>
           
           {/* Scenario Compare button - Show when project has multiple parcels */}
@@ -201,10 +235,11 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
                   : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
               }`}
               data-testid="scenario-compare-button"
-              title="Compare development scenarios"
+              title="Compare the scenarios saved to this project"
+              aria-label="Compare saved scenarios"
             >
               <ArrowLeftRight className="w-4 h-4" />
-              <span className="text-sm hidden md:inline">Compare</span>
+              <span className="text-sm hidden min-[1400px]:inline">Compare</span>
             </button>
           )}
           
@@ -216,9 +251,10 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
                 onClick={() => setShowShareDialog(true)}
                 className="flex items-center space-x-2 px-3 py-2 rounded-lg transition-colors font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100"
                 data-testid="share-button"
+                aria-label="Share project"
               >
                 <Share className="w-4 h-4" />
-                <span className="text-sm hidden md:inline">Share</span>
+                <span className="text-sm hidden min-[1400px]:inline">Share</span>
               </button>
             </Guard>
           )}
@@ -227,15 +263,14 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
             onClick={() => setFilterModal(true)}
             className="flex items-center space-x-2 px-3 py-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
             data-testid="filters-button"
+            aria-label="Filters"
+            title="Filter the map by zoning district"
           >
             <Filter className="w-4 h-4" />
-            <span className="text-sm font-medium hidden md:inline">Filters</span>
+            <span className="text-sm font-medium hidden min-[1400px]:inline">Filters</span>
           </button>
           
-          <button className="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors focus-ring" aria-label="Settings" data-testid="header-settings">
-            <Settings className="w-4 h-4" />
-          </button>
-
+          {/* Settings is gone until there are working settings (it had no handler) */}
           <AuthChip />
           
         </div>
@@ -252,4 +287,32 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
       )}
     </header>
   );
+}
+
+type SavedProjects =
+  | { kind: 'idle' | 'loading' | 'signed-out' }
+  | { kind: 'error'; message: string; retry: () => void }
+  | { kind: 'list'; projects: Array<{ id: string; name: string }> };
+
+/** The signed-in user's projects, newest first, loaded each time the menu opens */
+function useSavedProjects(open: boolean): SavedProjects {
+  const [state, setState] = React.useState<SavedProjects>({ kind: 'idle' });
+  const [tick, setTick] = React.useState(0);
+  React.useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void (async () => {
+      if (!supabase) { setState({ kind: 'signed-out' }); return; }
+      setState(s => (s.kind === 'list' ? s : { kind: 'loading' }));
+      const { data: sess } = await supabase.auth.getSession();
+      if (!live) return;
+      if (!sess.session) { setState({ kind: 'signed-out' }); return; }
+      const { data, error } = await supabase.from('projects').select('id, name').order('updated_at', { ascending: false }).limit(20);
+      if (!live) return;
+      if (error) { setState({ kind: 'error', message: error.message, retry: () => setTick(t => t + 1) }); return; }
+      setState({ kind: 'list', projects: ((data ?? []) as Array<{ id: string; name: string | null }>).map(p => ({ id: p.id, name: p.name ?? 'Untitled project' })) });
+    })();
+    return () => { live = false; };
+  }, [open, tick]);
+  return state;
 }
