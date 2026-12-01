@@ -219,13 +219,15 @@ describe('the handoff layout (2026-12-01)', () => {
     expect(screen.getByTestId('compliance-evidence').getAttribute('data-finding')).toBe('terrain');
   });
   it('lays the proforma out by sub-tab from its own figures, and never a land price', () => {
-    const data: FinancialsResult = { available: true, model: 'mf_v3', uses: { total_uses: 66_000_000 }, sources: { equity: 22_000_000 }, revenue: { stabilized_noi: 4_300_000 }, yield_and_coverage: { stabilized_yield_on_cost: 0.065 }, scenarios: [{ case: 'base', sale_value: 80e6, profit: 9e6, irr_annual: 0.14 }, { case: 'downside', sale_value: 70e6, profit: 2e6, irr_annual: 0.05 }], by_year: [{ year: 1, costs: 30e6, revenue: 0, equity_cash_flow: -10e6 }] };
+    const data: FinancialsResult = { available: true, model: 'mf_v3', uses: { total_uses: 66_000_000 }, sources: { equity: 22_000_000 }, revenue: { stabilized_noi: 4_300_000 }, yield_and_coverage: { stabilized_yield_on_cost: 0.065 }, scenarios: [{ case: 'Bear', sale_value: 70e6, profit: 2e6, irr_annual: 0.05 }, { case: 'Base', sale_value: 80e6, profit: 9e6, irr_annual: 0.14 }, { case: 'Bull', sale_value: 88e6, profit: 15e6, irr_annual: 0.2 }], by_year: [{ year: 1, costs: 30e6, revenue: 0, equity_cash_flow: -10e6 }] };
     render(<FinancialsPage state={{ status: 'done', data }} options={{ hold_years: 5 }} planLine="131 apartments · Concept A" openCheck="Parking unresolved" panel={<div data-testid="full-panel" />} frontier={null} onViewCheck={() => {}} />);
     const head = screen.getByTestId('financials-headline-figures').textContent ?? '';
     expect(head).toContain('$66');
     expect(head).toContain('6.50%');
     expect(head).toContain('Not modeled');
-    expect(screen.getByTestId('financials-scenario-table').textContent).toContain('Downside');
+    // the engine lists Bear, Base, Bull: the base case leads the table whatever the order
+    const heads = Array.from(screen.getByTestId('financials-scenario-table').querySelectorAll('th')).map(th => th.textContent);
+    expect(heads).toEqual(['Metric', 'Base case', 'Bear case', 'Bull case']);
     fireEvent.click(screen.getByTestId('financials-tab-cashflow'));
     expect(screen.getByTestId('financials-cashflow').textContent).toContain('1');
     fireEvent.click(screen.getByTestId('financials-tab-assumptions'));

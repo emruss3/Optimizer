@@ -65,3 +65,20 @@ Checked on 535 Main against the mock store: opened straight onto the Site Planne
 - Financials shown signed out: the screenshots carry the sign-in. The signed-in layout is covered by the unit test (scenario table, sub-tabs, headline figures).
 - Street and Courtyard have no offline still; they open the 3D view.
 - Supported land price, executive summary, site & market and a generated OM are not produced by the app; each is labeled so.
+
+## Financials without signing in (owner, 12-01: "Don't have them behind a sign in right now")
+
+- **Proforma (`fn_plan_financials_app`).** The sign-in check is removed and the app's signed-out role may call it. The function only reads.
+- **The app.** It asks for the proforma and the plan-type comparison without first requiring a session.
+- **Compare plan types.** engine-long v6 runs `fn_plan_optimize` for signed-out visitors too.
+- **Verified live, rolled back, as the signed-out role.** 535 Main returns a full result: cost, three scenarios and eight years of cash flow. Engine drift is 0 before and after.
+- **Fix.** The engine lists its scenarios Bear, Base, Bull. The scenario table now finds Base by name and puts it first.
+
+Evidence: `financials-{summary,cashflow,sources,sensitivity,overview}-signed-out.jpg`. They were shot against the local app, fed the proforma's real answer for 535 Main.
+
+**A number to look at.** 535 Main prices at $153M total cost and a 1.87% yield on cost.
+- Land is $65.4M of it, priced at the parcel's assessed value. The proforma flags this itself: `land_is_assessed_value`.
+- Hard cost is $277 per gross SF, a normal figure.
+- The proforma finances 185 units against the 131 drawn, sizing the mix to the market.
+
+Nothing in the engine was changed for this.

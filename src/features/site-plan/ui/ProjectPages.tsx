@@ -543,8 +543,9 @@ export const FinancialsPage: React.FC<{
   const [tab, setTab] = useState<FinTab>('summary');
   const f: FinancialsResult | null = state.status === 'done' && state.data && state.data.available ? state.data : null;
   const yoc = f?.yield_and_coverage?.stabilized_yield_on_cost;
-  const base = f?.scenarios?.[0] ?? null;
-  const others = (f?.scenarios ?? []).slice(1);
+  // the engine returns the cases in its own order (Bear, Base, Bull): the base case is found by name and leads
+  const base = f?.scenarios?.find(c => /base/i.test(c.case)) ?? f?.scenarios?.[0] ?? null;
+  const others = (f?.scenarios ?? []).filter(c => c !== base);
   const money = (v: number | null | undefined) => usd(v, true);
   return (
     <Page tab="financials">
@@ -577,7 +578,7 @@ export const FinancialsPage: React.FC<{
       ) : tab === 'summary' ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)]">
           <Card title="Scenario comparison" testid="financials-scenario-table">
-            <T head={['Metric', base ? `${base.case[0]?.toUpperCase()}${base.case.slice(1)} case` : 'Base case', ...others.map(s => `${s.case[0]?.toUpperCase()}${s.case.slice(1)}`)]}
+            <T head={['Metric', base ? `${base.case[0]?.toUpperCase()}${base.case.slice(1)} case` : 'Base case', ...others.map(s => `${s.case[0]?.toUpperCase()}${s.case.slice(1)} case`)]}
               rows={[
                 ['Total development cost', money(f.uses?.total_uses), ...others.map(() => '—')],
                 ['Peak equity', money(f.sources?.equity), ...others.map(() => '—')],
