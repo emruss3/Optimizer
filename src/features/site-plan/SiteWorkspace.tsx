@@ -1,5 +1,7 @@
 import { unitCap } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
+import { fetchRezoneOptions, rezoneSummary, type RezoneOptions } from './api/rezoneOptions';
+import RezonePanel from './ui/RezonePanel';
 import ForSaleFinancials, { forSaleSpecs } from './finance/ForSaleFinancials';
 import { rentalBasis, rentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
 import type { Overrides, SubTab } from './finance/FinancialsV5';
@@ -4958,6 +4960,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const hasGarage = displayElements.some(e => e.type === 'parking' && e.properties?.structured === true);
   // the plan against what the zoning allows, on the Overview (owner, 12-01: "Units vs. Max allowed, FAR, SF vs. Max
   // allowed, parking stalls"). A limit the zoning does not set says so; none is invented.
+  // rezoning scenarios (owner, 12-01: an option to upzone): every district's caps for this parcel, and the one being tested
+  const [rezoneOptions, setRezoneOptions] = useState<{ fid: number; data: RezoneOptions | null } | null>(null);
+  const [rezoneTarget, setRezoneTarget] = useState<string | null>(null);
+  useEffect(() => {
+    setRezoneTarget(null);
+    if (contextOgcFid == null || contextOgcFid < 0) return;
+    let live = true;
+    fetchRezoneOptions(contextOgcFid).then(data => { if (live) setRezoneOptions({ fid: contextOgcFid, data }); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [contextOgcFid]);
+  const rezoneChosen = rezoneTarget && rezoneOptions?.fid === contextOgcFid ? rezoneOptions.data?.options.find(o => o.district === rezoneTarget) ?? null : null;
   // the district's housing caps for this parcel, by housing type (fn_zoning_unit_caps_app)
   const [zoningCaps, setZoningCaps] = useState<{ fid: number; caps: ZoningUnitCaps | null } | null>(null);
   useEffect(() => {
@@ -5091,6 +5104,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         onGenerateOm={() => setProjectTab('documents')} buildStamp={BUILD_STAMP} />
       <ProjectTabsBar tab={projectTab} onTab={setProjectTab} openChecks={openChecksCount} />
       <ProjectContextRow
+        rezone={rezoneChosen ? { district: rezoneChosen.district, maxHomes: rezoneChosen.max_homes, summary: rezoneSummary(rezoneChosen) } : null}
         facts={overviewFacts.filter(f => f.label !== 'FAR' && f.label !== 'Parking stalls')}
         address={parcel.address ?? `Parcel ${parcelIdStr}`}
         zoning={(parcel.zoning as string | undefined) ?? null}
@@ -6023,6 +6037,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 <button type="button" onClick={() => { setDockTab('tabulation'); setDockOpen(true); }} className="mt-1 text-xs text-blue-700 hover:underline">Full schedule ↓</button>
               </section>
             )}
+            <RezonePanel options={rezoneOptions?.fid === contextOgcFid ? rezoneOptions.data : null} target={rezoneTarget} onTarget={setRezoneTarget} />
             {(homesAvailable || (apartmentMassing && !classicDrawing && !!scene?.buildings.length) || hasGarage) && (
               <nav className="rounded-lg border border-gray-200 bg-white" aria-label="Plans" data-testid="inspector-links">
                 {homesAvailable ? (
