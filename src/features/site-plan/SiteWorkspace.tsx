@@ -121,7 +121,7 @@ import { stallTakeoff } from './api/stallTakeoff';
 import SchemesRail, { schemeNames } from './ui/SchemesRail';
 import SchemeCompare from './ui/SchemeCompare';
 import ExportMenu from './ui/ExportMenu';
-import PlanFeedback from './ui/PlanFeedback';
+import PlanFeedback, { type FeedbackRun } from './ui/PlanFeedback';
 import { RENDER_ACTION_EVENT, RENDER_SERVICE_CONFIGURED } from './render3d/renderActions';
 import { canvasToJpeg } from './render3d/photoreal';
 import { engineFeedbackLine, leversProductOf, mergeChanges, planForFeedback, productOf, type FeedbackChanges } from './api/planFeedback';
@@ -2387,11 +2387,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   /** The override control on the by-right panel (2026-10-27): a lot module or
    *  the floodway-only fill scenario re-runs fn_sf_v1_plan, and the answer
    *  comes back labelled an override. An empty option set is by right again. */
-  const handleSfV1Override = useCallback((opt: SfV1Options) => {
+  const handleSfV1Override = useCallback((opt: SfV1Options): Promise<unknown> => {
     sfV1OverrideRef.current = opt;
     deepOfferRef.current = null;
     setSfV1Override(opt);
-    handleGenerateLots().catch(() => undefined);
+    const run = handleGenerateLots();
+    run.catch(() => undefined);
+    return run;
   }, [handleGenerateLots]);
 
   /** Setbacks for fitting a house on a lot: the zoning brief's, as on the
@@ -3935,24 +3937,35 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   type FeedbackBefore = { engine: 'sf'; opt: SfV1Options } | { engine: 'th'; params: Record<string, number | boolean> } | { engine: 'mf'; changes: FeedbackChanges | null };
   /** Apartment design changes from feedback on this parcel (owner, 11-27); null: the engine's own design. */
   const mfFeedbackRef = useRef<FeedbackChanges | null>(null);
+  // the redraw a feedback change started, followed to its end so the AI editor can say it finished or failed
+  const [feedbackRun, setFeedbackRun] = useState<FeedbackRun | null>(null);
+  const feedbackRunSeq = useRef(0);
+  const trackFeedbackRun = useCallback((p: Promise<unknown>) => {
+    const seq = ++feedbackRunSeq.current;
+    setFeedbackRun({ seq, status: 'running', error: null, startedAt: Date.now() });
+    p.then(
+      () => setFeedbackRun(r => (r && r.seq === seq ? { ...r, status: 'done' } : r)),
+      e => setFeedbackRun(r => (r && r.seq === seq ? { ...r, status: 'error', error: e instanceof Error ? e.message : String(e) } : r)),
+    );
+  }, []);
   const applySettings = useCallback((engine: 'sf' | 'th' | 'mf', changes: FeedbackChanges): FeedbackBefore => {
     if (engine === 'mf') {
       const before: FeedbackBefore = { engine: 'mf', changes: mfFeedbackRef.current };
       const merged = { pattern: changes.pattern ?? mfFeedbackRef.current?.pattern ?? null, params: { ...(mfFeedbackRef.current?.params ?? {}), ...changes.params } };
       mfFeedbackRef.current = merged;
-      void runServerMfPlan({ seed: 1, feedback: merged, persist: false, undoStep: true, action: 'changed from plan feedback' });
+      trackFeedbackRun(runServerMfPlan({ seed: 1, feedback: merged, persist: false, undoStep: true, action: 'changed from plan feedback' }));
       return before;
     }
     if (engine === 'th') {
       const before: FeedbackBefore = { engine: 'th', params: thParamsRef.current };
       thParamsRef.current = { ...thParamsRef.current, ...changes.params };
-      void renderThV3Plan();
+      trackFeedbackRun(renderThV3Plan());
       return before;
     }
     const before: FeedbackBefore = { engine: 'sf', opt: sfV1OverrideRef.current };
-    handleSfV1Override(mergeChanges(before.opt, changes));
+    trackFeedbackRun(handleSfV1Override(mergeChanges(before.opt, changes)));
     return before;
-  }, [handleSfV1Override, renderThV3Plan, runServerMfPlan]);
+  }, [handleSfV1Override, renderThV3Plan, runServerMfPlan, trackFeedbackRun]);
   const restoreSettings = useCallback((before: FeedbackBefore | null | undefined) => {
     if (before?.engine === 'mf') {
       mfFeedbackRef.current = before.changes;
@@ -3960,7 +3973,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return;
     }
     if (before?.engine === 'th') { thParamsRef.current = before.params; void renderThV3Plan(); return; }
-    handleSfV1Override(before?.engine === 'sf' ? before.opt : {});
+    void handleSfV1Override(before?.engine === 'sf' ? before.opt : {});
   }, [handleSfV1Override, renderThV3Plan, runServerMfPlan]);
   const applyFeedbackChanges = useCallback((changes: FeedbackChanges) => applySettings(feedbackEngineRef.current ?? 'sf', changes), [applySettings]);
   const revertFeedbackChanges = useCallback((before: unknown) => restoreSettings(before as FeedbackBefore | null), [restoreSettings]);
@@ -5238,6 +5251,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           product={feedbackProduct}
           leversProduct={podiumOnSheet ? 'multifamily_podium' : feedbackProduct}
           redrawing={isGenerating || isGeneratingLots || plannerLoading}
+          run={feedbackRun}
           generator={planLineage?.generatorVersion ?? null}
           revision={scene?.identity.planRevision ?? null}
           view={viewMode}

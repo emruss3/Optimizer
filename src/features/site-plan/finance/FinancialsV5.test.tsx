@@ -64,4 +64,47 @@ describe('the Financials tab (finance v5)', () => {
     }
     expect(screen.getByTestId('fin5-residual')).toBeTruthy();
   });
+
+  it('matches the v5 mockup view by view: every card it shows, and cash flow columns that add up', () => {
+    renderTab();
+    // Summary: the exit cap row, and a chart with an axis and a legend
+    const summary = screen.getByTestId('fin5-summary');
+    expect(within(summary).getByText('Exit cap rate')).toBeTruthy();
+    expect(screen.getByTestId('fin5-cf-chart').textContent).toContain('Equity outflow');
+    // Revenue: gross annual rent, the delivery schedule and a stabilized revenue bridge that foots to EGI
+    fireEvent.click(screen.getByTestId('fin5-tab-revenue-lease-up'));
+    expect(screen.getByTestId('fin5-mix-table').textContent).toContain('Gross annual rent');
+    expect(screen.getByTestId('fin5-delivery').textContent).toContain('First delivery');
+    const money = (t: string) => Number(t.replace(/[^0-9.−-]/g, '').replace('−', '-'));
+    const bridge = [...screen.getByTestId('fin5-rev-bridge').querySelectorAll('tbody tr')].map(tr => money(tr.lastElementChild!.textContent!));
+    expect(Math.abs(bridge.slice(0, 5).reduce((a, b) => a + b, 0) - bridge[5]!)).toBeLessThanOrEqual(5);
+    // Financing: sources equal uses
+    fireEvent.click(screen.getByTestId('fin5-tab-financing-carry'));
+    const su = screen.getByTestId('fin5-sources-uses').textContent!;
+    expect(su).toContain('Total sources'); expect(su).toContain('Total development cost');
+    // Cash flow: direct dev + carry + fin fee + draw + NOI + interest + AM fee + net sale = equity CF, every year
+    fireEvent.click(screen.getByTestId('fin5-tab-cash-flow'));
+    const head = [...screen.getByTestId('fin5-cf-table').querySelectorAll('thead th')].map(th => th.textContent);
+    expect(head).toEqual(['Period', 'Direct dev.', 'Carry', 'Fin. fee', 'Debt draw', 'EGI', 'OpEx', 'NOI', 'Interest', 'Sponsor AM fee', 'Net sale', 'Equity CF']);
+    for (const tr of screen.getByTestId('fin5-cf-table').querySelectorAll('tbody tr')) {
+      const c = [...tr.querySelectorAll('td')].map(td => money(td.textContent!));
+      const sumParts = c[1]! + c[2]! + c[3]! + c[4]! + c[7]! + c[8]! + c[9]! + c[10]!;
+      expect(Math.abs(sumParts - c[11]!), tr.textContent!).toBeLessThanOrEqual(0.03); // $M with two decimals
+    }
+    expect(screen.getByTestId('fin5-exit-bridge').textContent).toContain('Net sale proceeds');
+    // Waterfall: allocations reconcile, tiers show what investors get, sponsor economics, schedule, unpaid balances
+    fireEvent.click(screen.getByTestId('fin5-tab-gp-lp-waterfall'));
+    expect(screen.getByTestId('fin5-wf-check').textContent).toContain('reconcile');
+    expect(screen.getByTestId('fin5-tiers').textContent).toContain('To investors');
+    expect(screen.getByTestId('fin5-sponsor').textContent).toContain('Developer fee');
+    expect(screen.getByTestId('fin5-wf-schedule').textContent).toContain('GP total net CF');
+    expect(screen.getByTestId('fin5-unpaid').textContent).toContain('Unreturned capital');
+    // Sensitivity: rent × exit cap with an IRR / multiple switch, and one-at-a-time downside tests
+    fireEvent.click(screen.getByTestId('fin5-tab-sensitivity'));
+    const grid = screen.getByTestId('fin5-sens-irr');
+    expect(grid.textContent).toContain('%');
+    fireEvent.click(within(grid).getByText('Equity multiple'));
+    expect(grid.textContent).toContain('×');
+    expect(screen.getByTestId('fin5-stress').textContent).toContain('Exit cap +75 bps');
+  });
 });

@@ -9,7 +9,7 @@ import { RotateCcw, Download, Save } from 'lucide-react';
 import type { FinancialsResult } from '../api/planFinancials';
 import { fetchProformaSources, type SourcesState } from './sources';
 import { buildBasis, caseValues, compRecommendations, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit } from './inputs';
-import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type ModelKey, type ModelResult, type ModelValues } from './devModel';
+import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
 import { supabase } from '../../../lib/supabase';
 
 const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Development Budget', 'Operating Expenses', 'Financing & Carry', 'Cash Flow', 'GP / LP Waterfall', 'Sensitivity'] as const;
@@ -62,7 +62,7 @@ export const FinancialsV5: React.FC<{
   const basis = useMemo<FinanceBasis | null>(() => (src.status === 'done' ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null }) : null), [src, fin, drawnUnits, gsf, stories, stalls, acres]);
   const values = useMemo(() => (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides]);
   const model = useMemo(() => (basis && values ? runModel(basis.program, values) : null), [basis, values]);
-  const allCases = useMemo(() => (basis ? CASES.map(c => ({ c, r: runModel(basis.program, caseValues(basis, c, overrides)) })) : []), [basis, overrides]);
+  const allCases = useMemo(() => (basis ? CASES.map(c => { const v = caseValues(basis, c, overrides); return { c, v, r: runModel(basis.program, v) }; }) : []), [basis, overrides]);
 
   // the latest saved scenario for this parcel reopens once
   const reopened = useRef(false);
@@ -152,8 +152,8 @@ export const FinancialsV5: React.FC<{
       {tab === 'Development Budget' && <BudgetView basis={basis} r={model} values={values} rows={rowsOf} />}
       {tab === 'Operating Expenses' && <OpexView basis={basis} r={model} values={values} rows={rowsOf} />}
       {tab === 'Financing & Carry' && <FinancingView r={model} rows={rowsOf} />}
-      {tab === 'Cash Flow' && <CashFlowView r={model} />}
-      {tab === 'GP / LP Waterfall' && <WaterfallView r={model} rows={rowsOf} values={values} />}
+      {tab === 'Cash Flow' && <CashFlowView r={model} go={setTab} />}
+      {tab === 'GP / LP Waterfall' && <WaterfallView r={model} rows={rowsOf} values={values} current={current} />}
       {tab === 'Sensitivity' && <SensitivityView basis={basis} values={values} />}
 
       <p className="px-1 text-[12px] text-gray-500" data-testid="fin5-footnote">
@@ -181,7 +181,7 @@ const Card: React.FC<{ title: string; subtitle?: string; action?: React.ReactNod
   </section>
 );
 
-const Table: React.FC<{ cols: string[]; rows: Array<Array<React.ReactNode>>; sumRows?: number[]; testid?: string; align?: Array<'l' | 'r'> }> = ({ cols, rows, sumRows = [], testid, align }) => (
+const Table: React.FC<{ cols: React.ReactNode[]; rows: Array<Array<React.ReactNode>>; sumRows?: number[]; testid?: string; align?: Array<'l' | 'r'> }> = ({ cols, rows, sumRows = [], testid, align }) => (
   <div className="overflow-x-auto" data-testid={testid}>
     <table className="w-full text-[13.5px]">
       <thead><tr className="border-b border-gray-200 text-left text-[12px] text-gray-500">{cols.map((c, i) => <th key={i} scope="col" className={`py-2 pr-3 font-medium ${(align?.[i] ?? (i ? 'r' : 'l')) === 'r' ? 'text-right' : ''}`}>{c}</th>)}</tr></thead>
@@ -246,7 +246,7 @@ const Kpis: React.FC<{ r: ModelResult; hold: number }> = ({ r, hold }) => (
       ['Total development cost', mm(r.budget.total), `${usd(r.budget.total / Math.max(1, r.program.totalUnits))} / unit`],
       ['Stabilized NOI', mm(r.stabilized.noi), 'Annual · untrended'],
       ['Yield on cost', pc(r.returns.yieldOnCost, 2), 'Stabilized NOI / total cost'],
-      ['Levered IRR', pc(r.returns.irr), `${hold}-year hold · before promote`],
+      ['Levered IRR', pc(r.returns.irr), `${hold}-year hold after construction · before promote`],
       ['Peak equity', mm(r.returns.peakEquity), `${mult(r.returns.multiple)} equity multiple`],
     ] as const).map(([k, v, s]) => (
       <div key={k} className="p-4"><div className="text-[13px] text-gray-600">{k}</div><div className="text-[28px] font-semibold tabular-nums text-gray-900">{v}</div><div className="text-[12px] text-gray-500">{s}</div></div>
@@ -254,33 +254,58 @@ const Kpis: React.FC<{ r: ModelResult; hold: number }> = ({ r, hold }) => (
   </div>
 );
 
+/** Sum monthly rows into periods: 'At close' (month 0) and Year n (months 12(n-1)+1 .. 12n), or one row per month */
+export function periodsOf<T extends { m: number }>(rows: T[], gran: 'Annual' | 'Monthly'): Array<{ label: string; rows: T[] }> {
+  if (gran === 'Monthly') return rows.map(x => ({ label: x.m ? `Month ${x.m}` : 'At close', rows: [x] }));
+  const last = Math.max(0, ...rows.map(x => x.m));
+  return Array.from({ length: Math.ceil(last / 12) + 1 }, (_, y) => ({ label: y ? `Year ${y}` : 'At close', rows: rows.filter(x => (y ? x.m > 12 * (y - 1) && x.m <= 12 * y : x.m === 0)) }));
+}
+const total = <T,>(rows: T[], f: (x: T) => number) => rows.reduce((a, x) => a + f(x), 0);
+
+const Seg = <T extends string>({ options, value, onChange, label }: { options: readonly T[]; value: T; onChange: (v: T) => void; label: string }) => (
+  <div className="flex gap-1" role="group" aria-label={label}>{options.map(o => <button key={o} type="button" aria-pressed={value === o} onClick={() => onChange(o)} className={`rounded-md border px-2.5 py-1 text-[12.5px] font-semibold ${value === o ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-700'}`}>{o}</button>)}</div>
+);
+const Badge: React.FC<{ children: React.ReactNode }> = ({ children }) => <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[12px] font-semibold text-blue-700">{children}</span>;
+
 /* ---------------- views ---------------- */
 
-const SummaryView: React.FC<{ all: Array<{ c: CaseName; r: ModelResult }>; current: CaseName; r: ModelResult; fin: FinancialsResult; go: (t: SubTab) => void }> = ({ all, current, r, fin, go }) => {
-  const rows: Array<[string, (x: ModelResult) => string, boolean?]> = [
+const SummaryView: React.FC<{ all: Array<{ c: CaseName; v: ModelValues; r: ModelResult }>; current: CaseName; r: ModelResult; fin: FinancialsResult; go: (t: SubTab) => void }> = ({ all, current, r, fin, go }) => {
+  const rows: Array<[string, (x: ModelResult, v: ModelValues) => string, boolean?]> = [
     ['Total development cost', x => mm(x.budget.total)], ['Peak equity', x => mm(x.returns.peakEquity)], ['Stabilized NOI', x => mm(x.stabilized.noi)],
-    ['Yield on cost', x => pc(x.returns.yieldOnCost, 2)], ['Sale value', x => mm(x.exit.gross)], ['Profit', x => mm(x.returns.profit)],
+    ['Yield on cost', x => pc(x.returns.yieldOnCost, 2)], ['Exit cap rate', (_x, v) => pc(v.exit_cap, 2)], ['Sale value', x => mm(x.exit.gross)], ['Profit', x => mm(x.returns.profit)],
     ['Levered IRR · before promote', x => pc(x.returns.irr), true], ['Project equity multiple', x => mult(x.returns.multiple)],
     ['LP IRR · after promote', x => pc(x.waterfall.lp.irr), true], ['LP equity multiple', x => mult(x.waterfall.lp.multiple)], ['GP promote', x => mm(x.waterfall.promote)],
   ];
   const years = byYear(r);
-  const max = Math.max(1, ...years.map(y => Math.abs(y.cf)));
+  // the chart's scale: round $20M-style steps that cover the largest inflow and outflow
+  const hi = Math.max(0, ...years.map(y => y.cf)), lo = Math.min(0, ...years.map(y => y.cf));
+  const span = Math.max(1, hi - lo), raw = span / 4, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(k => k >= raw) ?? raw;
+  const top = Math.ceil(hi / step) * step, bottom = Math.floor(lo / step) * step;
+  const H = 160, Y0 = 20, W = Math.max(560, years.length * 90 + 90);
+  const yOf = (val: number) => Y0 + ((top - val) / Math.max(1, top - bottom)) * H;
+  const ticks: number[] = []; for (let t = bottom; t <= top + 1e-6; t += step) ticks.push(t);
   return (
     <>
       <Card title="Scenario comparison" subtitle="Each case runs on the same plan and database inputs; the downside and upside move the exit cap by the registry's spreads, plus any edits made in that case." action={<button type="button" className="text-[13px] font-semibold text-blue-700" onClick={() => go('GP / LP Waterfall')}>Open GP / LP Waterfall →</button>} testid="fin5-summary">
-        <Table cols={['Metric', ...all.map(a => a.c)]} rows={rows.map(([label, f]) => [label, ...all.map(a => <span key={a.c} className={a.c === current ? 'font-semibold' : ''}>{f(a.r)}</span>)])} sumRows={rows.map((x, i) => (x[2] ? i : -1)).filter(i => i >= 0)} />
+        <Table cols={['Metric', ...all.map(a => <span key={a.c} className="font-semibold text-blue-700">{a.c}</span>)]} rows={rows.map(([label, f]) => [label, ...all.map(a => <span key={a.c} className={a.c === current ? 'font-semibold' : ''}>{f(a.r, a.v)}</span>)])} sumRows={rows.map((x, i) => (x[2] ? i : -1)).filter(i => i >= 0)} />
       </Card>
-      <Card title="Levered cash flow" subtitle="Equity contributions, operating cash flow and net sale proceeds, by year." action={<button type="button" className="text-[13px] font-semibold text-blue-700" onClick={() => go('Cash Flow')}>Open cash flow →</button>}>
-        <svg viewBox={`0 0 ${years.length * 90 + 40} 200`} className="h-52 w-full" role="img" aria-label="Annual equity cash flow">
-          <line x1="20" x2={years.length * 90 + 20} y1="100" y2="100" stroke="#d1d5db" />
-          {years.map((y, i) => { const h = (Math.abs(y.cf) / max) * 80; const x = 30 + i * 90; return (
+      <Card title="Levered cash flow" subtitle="Equity contributions, operating cash flow and net sale proceeds, by year." action={<button type="button" className="text-[13px] font-semibold text-blue-700" onClick={() => go('Cash Flow')}>Open cash flow →</button>} testid="fin5-cf-chart">
+        <svg viewBox={`0 0 ${W} ${H + 60}`} className="h-60 w-full" role="img" aria-label="Annual equity cash flow">
+          {ticks.map(t => (
+            <g key={t}>
+              <line x1="70" x2={W - 10} y1={yOf(t)} y2={yOf(t)} stroke={t === 0 ? '#9ca3af' : '#e5e7eb'} />
+              <text x="62" y={yOf(t) + 4} textAnchor="end" fontSize="11" fill="#6b7280">{mm(t, 0)}</text>
+            </g>
+          ))}
+          {years.map((y, i) => { const x = 90 + i * ((W - 110) / years.length); const bw = Math.min(56, (W - 110) / years.length - 18); const y1 = yOf(Math.max(0, y.cf)), y2 = yOf(Math.min(0, y.cf)); return (
             <g key={y.year}>
-              <rect x={x} y={y.cf >= 0 ? 100 - h : 100} width="60" height={Math.max(1, h)} fill={y.cf >= 0 ? '#2563eb' : '#9ca3af'} rx="2" />
-              <text x={x + 30} y={y.cf >= 0 ? 94 - h : 114 + h} textAnchor="middle" fontSize="11" fill="#374151">{mm(y.cf, 1)}</text>
-              <text x={x + 30} y="196" textAnchor="middle" fontSize="11" fill="#6b7280">{y.year ? `Year ${y.year}` : 'At close'}</text>
+              <rect x={x} y={y1} width={bw} height={Math.max(1, y2 - y1)} fill={y.cf >= 0 ? '#2563eb' : '#9ca3af'} rx="2" />
+              <text x={x + bw / 2} y={y.cf >= 0 ? y1 - 5 : y2 + 13} textAnchor="middle" fontSize="11" fill="#374151">{mm(y.cf, 1)}</text>
+              <text x={x + bw / 2} y={H + Y0 + 34} textAnchor="middle" fontSize="11" fill="#6b7280">{y.year ? `Year ${y.year}` : 'At close'}</text>
             </g>); })}
         </svg>
-        <div className="flex justify-between text-[12px] text-gray-500"><span>First delivery · month {r.timeline.delivery}</span><span>Stabilization · month {r.timeline.stabilization}</span><span>Exit · month {r.timeline.exit}</span></div>
+        <div className="flex gap-4 text-[12px] text-gray-600"><span className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-sm bg-gray-400" />Equity outflow</span><span className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-sm bg-blue-600" />Net inflow</span></div>
+        <div className="mt-2 flex justify-between border-t border-gray-100 pt-2 text-[12px] text-gray-500"><span>First delivery · month {r.timeline.delivery}</span><span>Stabilization · month {r.timeline.stabilization}</span><span>Exit · month {r.timeline.exit}</span></div>
       </Card>
       <Card title="Reconciliation to the engine's screen" subtitle="The plan list and the Overview price plans with the engine's annual screen (fin_v3). This model is monthly and adds the lines the screen leaves out.">
         <Table testid="fin5-reconcile" cols={['', 'This model', 'Engine screen']} rows={[
@@ -343,9 +368,9 @@ const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: Model
   return (
     <>
       <Card title="Unit mix and rents" subtitle={basis.programNote} testid="fin5-mix">
-        <Table cols={['Unit type', 'Units', 'Net SF', 'Monthly rent', '$ / SF', 'Monthly potential rent']} sumRows={[UNIT_TYPES.length]}
-          rows={[...UNIT_TYPES.map(t => { const rent = values[`rent_${t}` as ModelKey]; return [UNIT_LABEL[t], n0(p.units[t]), n0(p.netSf[t]), usd(rent), p.netSf[t] ? `$${n0(rent / p.netSf[t], 2)}` : '—', usd(rent * p.units[t])]; }),
-            ['Total', n0(p.totalUnits), n0(p.netSfTotal), usd(p.avgRent), p.netSfTotal ? `$${n0(p.gprMonthly / p.netSfTotal, 2)}` : '—', usd(p.gprMonthly)]]} />
+        <Table cols={['Unit type', 'Units', 'Avg. net SF', 'Monthly rent', '$ / SF', 'Gross annual rent']} sumRows={[UNIT_TYPES.length]} testid="fin5-mix-table"
+          rows={[...UNIT_TYPES.map(t => { const rent = values[`rent_${t}` as ModelKey]; return [UNIT_LABEL[t], n0(p.units[t]), n0(p.netSf[t]), usd(rent), p.netSf[t] ? `$${n0(rent / p.netSf[t], 2)}` : '—', usd(rent * p.units[t] * 12)]; }),
+            ['Total / weighted avg.', n0(p.totalUnits), p.totalUnits ? n0(p.netSfTotal / p.totalUnits) : '—', usd(p.avgRent), p.netSfTotal ? `$${n0(p.gprMonthly / p.netSfTotal, 2)}` : '—', usd(p.gprMonthly * 12)]]} />
         <div className="mt-3">{rows(UNIT_TYPES.map(t => `rent_${t}` as ModelKey))}</div>
       </Card>
       <Card title="Revenue and lease-up" subtitle={`Homes deliver at month ${r.timeline.delivery} and lease up evenly over ${r.timeline.leaseUp} months to stabilization at month ${r.timeline.stabilization}.`}>
@@ -353,6 +378,13 @@ const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: Model
           vacancy: `${pc(1 - values.vacancy)} occupied`, absorption_units_per_month: `${r.timeline.leaseUp}-month lease-up`,
           concession_months: mm(r.months.reduce((a, m) => a + m.concessions, 0)), other_income_per_occupied_unit: `${mm(p.totalUnits * (1 - values.vacancy) * values.other_income_per_occupied_unit)} / yr stabilized`,
         })}
+      </Card>
+      <Card title="Delivery schedule" subtitle="The plan delivers as one phase; it leases from first delivery at the absorption rate." testid="fin5-delivery">
+        <Table cols={['Phase', 'Homes', 'Construction starts', 'First delivery', 'Stabilizes']} rows={[['Phase 1', n0(p.totalUnits), 'Month 1', `Month ${r.timeline.delivery}`, `Month ${r.timeline.stabilization}`]]} />
+      </Card>
+      <Card title="Stabilized revenue bridge" subtitle="Annualized at starting rents, no future growth. A stabilized run rate can differ from an operating year." testid="fin5-rev-bridge">
+        {(() => { const gpr = r.stabilized.gpr, vac = gpr * values.vacancy, collected = gpr - vac, credit = collected * values.credit_loss_pct, bad = collected * values.bad_debt_pct, other = p.totalUnits * (1 - values.vacancy) * values.other_income_per_occupied_unit;
+          return <Table cols={['Revenue', 'Annual']} sumRows={[5]} rows={[['Gross potential rent', usd(gpr)], ['Vacancy loss', usd(-vac)], ['Credit loss', usd(-credit)], ['Bad debt', usd(-bad)], ['Other income', usd(other)], ['Effective gross income', usd(r.stabilized.egi)]]} />; })()}
       </Card>
     </>
   );
@@ -390,7 +422,7 @@ const OpexView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelVal
   return (
     <>
       <Card title="Operating expenses · stabilized year" subtitle="Per-unit lines from the assumption registry, payroll from the staffing table, taxes from the Metro rate on the assessor's expected appraisal." testid="fin5-opex">
-        {rows([...FIXED_OPEX_KEYS, 'payroll_per_unit', 'mgmt_fee_pct', 'expense_growth'], Object.fromEntries([...FIXED_OPEX_KEYS, 'payroll_per_unit'].map(k => [k, `${usd(values[k as ModelKey] * u)} / yr`])))}
+        {rows([...FIXED_OPEX_KEYS, 'payroll_per_unit', 'mgmt_fee_pct', 'expense_growth'], { ...Object.fromEntries([...FIXED_OPEX_KEYS, 'payroll_per_unit'].map(k => [k, `${usd(values[k as ModelKey] * u)} / yr`])), mgmt_fee_pct: `${usd(r.stabilized.egi * values.mgmt_fee_pct)} / yr`, expense_growth: 'from first delivery' })}
         <Table cols={['', 'Annual', '$ / unit']} sumRows={[2]} rows={[
           ['Effective gross income', usd(r.stabilized.egi), usd(r.stabilized.egi / u)], ['Operating expenses incl. taxes and management', usd(r.stabilized.opex), usd(r.stabilized.opex / u)], ['Net operating income', usd(r.stabilized.noi), usd(r.stabilized.noi / u)],
         ]} />
@@ -408,8 +440,15 @@ const OpexView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelVal
 
 const FinancingView: React.FC<{ r: ModelResult; rows: RowsFn }> = ({ r, rows }) => {
   const peak = Math.max(...r.months.map(m => m.balance));
+  const b = r.budget;
   return (
     <>
+      <Card title="Sources & uses" subtitle="Gross development basis through stabilization. Equity and lease-up operating cash fund what the loan does not." testid="fin5-sources-uses">
+        <div className="grid gap-4 md:grid-cols-2">
+          <Table cols={['Sources', 'Amount']} sumRows={[2]} rows={[['Construction loan commitment', usd(b.loanCommitment)], ['Non-debt funding (equity and lease-up cash flow)', usd(b.total - b.loanCommitment)], ['Total sources', usd(b.total)]]} />
+          <Table cols={['Uses', 'Amount']} sumRows={[4]} rows={[['Acquisition and direct development', usd(b.direct)], ['Pre-opening land tax carry', usd(b.carry)], ['Loan origination fee', usd(b.loanFee)], ['Interest before stabilization', usd(b.interestToStabilization)], ['Total development cost', usd(b.total)]]} />
+        </div>
+      </Card>
       <Card title="Construction loan" subtitle="The loan funds its share of every month's direct spend; interest accrues on the average balance and is paid monthly; the balance is repaid from the sale." testid="fin5-loan">
         {rows(['loan_ltc', 'sofr', 'loan_spread', 'loan_fee_pct'], { loan_ltc: `${usd(r.budget.loanCommitment)} commitment`, sofr: `${pc(r.rate, 2)} all-in`, loan_fee_pct: usd(r.budget.loanFee) })}
         <Table cols={['', 'Amount']} rows={[['Peak balance', usd(peak)], ['Interest to stabilization', usd(r.budget.interestToStabilization)], ['Interest over the hold', usd(r.months.filter(m => m.m <= r.timeline.exit).reduce((a, m) => a + m.interest, 0))],
@@ -420,52 +459,108 @@ const FinancingView: React.FC<{ r: ModelResult; rows: RowsFn }> = ({ r, rows }) 
   );
 };
 
-const CashFlowView: React.FC<{ r: ModelResult }> = ({ r }) => {
+const CF_COLS: Array<[string, (m: MonthRow) => number]> = [
+  ['Direct dev.', m => -m.spend], ['Carry', m => -m.carry], ['Fin. fee', m => -m.loanFee], ['Debt draw', m => m.draw], ['EGI', m => m.egi],
+  ['OpEx', m => -(m.egi - m.noi)], ['NOI', m => m.noi], ['Interest', m => -m.interest], ['Sponsor AM fee', m => -m.amFee], ['Net sale', m => m.gross - m.selling - m.payoff], ['Equity CF', m => m.cf],
+];
+const CashFlowView: React.FC<{ r: ModelResult; go: (t: SubTab) => void }> = ({ r, go }) => {
   const [gran, setGran] = useState<'Annual' | 'Monthly'>('Annual');
-  const ys = byYear(r);
-  const monthly = r.months.filter(m => m.m <= r.timeline.exit);
+  const hold = r.months.filter(m => m.m <= r.timeline.exit);
+  const periods = periodsOf(hold, gran);
+  const fmt = gran === 'Annual' ? (x: number) => mm(x) : usd;
+  const e = r.exit;
   return (
-    <Card title="Cash flow" subtitle="Development uses, loan draws, interest, operations and the sale, rolled to equity cash flow." action={<div className="flex gap-1">{(['Annual', 'Monthly'] as const).map(g => <button key={g} type="button" aria-pressed={gran === g} onClick={() => setGran(g)} className={`rounded-md border px-2.5 py-1 text-[12.5px] font-semibold ${gran === g ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-gray-200'}`}>{g}</button>)}</div>} testid="fin5-cashflow">
-        {gran === 'Annual'
-          ? <Table cols={['Period', 'Uses', 'Loan draws', 'Interest', 'EGI', 'NOI', 'Net sale', 'Equity cash flow']} sumRows={[ys.length]} rows={[...ys.map(y => [y.year ? `Year ${y.year}` : 'At close', mm(-y.spend), mm(y.draw), mm(-y.interest), mm(y.egi), mm(y.noi), mm(y.net), mm(y.cf)]),
-            ['Total', mm(-ys.reduce((a, y) => a + y.spend, 0)), mm(ys.reduce((a, y) => a + y.draw, 0)), mm(-ys.reduce((a, y) => a + y.interest, 0)), mm(ys.reduce((a, y) => a + y.egi, 0)), mm(ys.reduce((a, y) => a + y.noi, 0)), mm(ys.reduce((a, y) => a + y.net, 0)), mm(ys.reduce((a, y) => a + y.cf, 0))]]} />
-          : <div className="max-h-[32rem] overflow-y-auto"><Table cols={['Month', 'Uses', 'Draw', 'Interest', 'Occupancy', 'EGI', 'NOI', 'Equity cash flow']} rows={monthly.map(m => [m.m ? `Month ${m.m}` : 'At close', usd(-(m.spend + m.loanFee + m.carry)), usd(m.draw), usd(-m.interest), pc(m.occupancy, 0), usd(m.egi), usd(m.noi), usd(m.cf)])} /></div>}
-    </Card>
+    <>
+      <Card title="Cash flow schedule" subtitle={`Levered project cash flow from close to sale${gran === 'Annual' ? '. Values are in $M' : ''}. Direct dev. + carry + fin. fee + debt draw + NOI + interest + AM fee + net sale = equity CF.`} action={<Seg label="Cash flow periods" options={['Annual', 'Monthly'] as const} value={gran} onChange={setGran} />} testid="fin5-cashflow">
+        <div className={gran === 'Monthly' ? 'max-h-[32rem] overflow-y-auto' : ''}>
+          <Table testid="fin5-cf-table" cols={['Period', ...CF_COLS.map(c => c[0])]} sumRows={[periods.length]}
+            rows={[...periods.map(pd => [pd.label, ...CF_COLS.map(([, f]) => fmt(total(pd.rows, f)))]), ['Total', ...CF_COLS.map(([, f]) => fmt(total(hold, f)))]]} />
+        </div>
+        <p className="mt-2 text-[12px] text-gray-600">OpEx is EGI less NOI (operating expenses, management and taxes); it is shown for reading and is not added again. Net sale deducts selling costs and the loan payoff. Asset-management fees come off below NOI, before cash reaches the waterfall.</p>
+      </Card>
+      <Card title="Exit bridge" subtitle="The next 12 months of NOI are capitalized at the case's exit cap." action={<button type="button" className="text-[13px] font-semibold text-blue-700" onClick={() => go('GP / LP Waterfall')}>Open GP / LP Waterfall →</button>} testid="fin5-exit-bridge">
+        <Table cols={[`Sale at month ${r.timeline.exit}`, 'Amount']} sumRows={[4]} rows={[['Forward NOI', usd(e.forwardNoi)], ['Gross sale price', usd(e.gross)], ['Selling costs', usd(-e.selling)], ['Debt payoff', usd(-e.payoff)], ['Net sale proceeds', usd(e.net)]]} />
+      </Card>
+    </>
   );
 };
 
-const WaterfallView: React.FC<{ r: ModelResult; rows: RowsFn; values: ModelValues }> = ({ r, rows, values }) => {
+const WaterfallView: React.FC<{ r: ModelResult; rows: RowsFn; values: ModelValues; current: CaseName }> = ({ r, rows, values, current }) => {
   const w = r.waterfall;
+  const [gran, setGran] = useState<'Annual' | 'Monthly'>('Annual');
   const ret = (label: string, x: { invested: number; distributed: number; profit: number; irr: number; multiple: number }) => [label, usd(x.invested), usd(x.distributed), usd(x.profit), pc(x.irr), mult(x.multiple)];
+  const t2 = Math.max(0.01, values.tier2_lp_share), t3 = values.tier3_lp_share;
+  const pool2 = w.tier2 * t2, pool3 = w.tier3 * t3, distributed = w.tier1 + w.tier2 + w.tier3;
+  const capReturned = total(w.rows, x => x.capPaid), prefPaid = total(w.rows, x => x.prefPaid);
+  const reached = w.tier3 > 1e-4 ? 'Tier 3 reached' : w.tier2 > 1e-4 ? 'Tier 2 reached' : w.tier1 > 1e-4 ? 'Tier 1 only' : 'No distributions';
+  const maxErr = Math.max(0, ...w.rows.map(x => Math.abs(x.cf - x.lpNet - x.gpNet)));
+  const periods = periodsOf(w.rows, gran);
+  const sch: Array<[string, (x: WaterfallRow) => number]> = [['Equity in', x => x.contribution], ['Cash out', x => x.distributable], ['Tier 1', x => x.tier1], ['Tier 2', x => x.tier2], ['Tier 3', x => x.tier3],
+    ['LP net CF', x => x.lpNet], ['GP co-invest net CF', x => x.gpCoOut - x.gpIn], ['GP promote', x => x.promote], ['GP total net CF', x => x.gpNet]];
+  const fmt = gran === 'Annual' ? (x: number) => mm(x) : usd;
   return (
     <>
-      <Card title="GP / LP waterfall" subtitle="Monthly contributions and distributions split between the LP, GP co-invest and GP promote." testid="fin5-waterfall">
+      <Card title="GP / LP waterfall" subtitle="Monthly contributions and distributions split between the LP, GP co-invest and GP promote. Annual views sum the monthly allocations." action={<Badge>{current}</Badge>} testid="fin5-waterfall">
         <Table cols={['Position', 'Equity contributed', 'Distributions', 'Net profit', 'IRR', 'Equity multiple']} sumRows={[1]} rows={[
           ret('Project equity · before promote', { invested: r.returns.equity, distributed: r.returns.distributions, profit: r.returns.profit, irr: r.returns.irr, multiple: r.returns.multiple }),
           ret('LP · net to investor', w.lp), ret('GP co-invest · excluding promote', w.gpCo), ret('GP equity · including promote, excluding fees', w.gp)]} />
+        <div className="mt-2 flex justify-between border-t border-gray-100 pt-2 text-[12px] text-gray-600" data-testid="fin5-wf-check"><span>{reached}</span><span>{maxErr < 0.005 ? 'Monthly allocations reconcile to project equity cash flow.' : `Check monthly allocations (off by up to ${usd(maxErr)}).`}</span></div>
       </Card>
-      <Card title="Waterfall terms">{rows(['gp_coinvest_pct', 'pref_rate', 'tier2_hurdle_irr', 'tier2_lp_share', 'tier3_lp_share', 'am_fee_pct'], { gp_coinvest_pct: `${pc(1 - values.gp_coinvest_pct)} LP equity`, tier2_lp_share: `${pc(1 - values.tier2_lp_share)} GP promote`, tier3_lp_share: `${pc(1 - values.tier3_lp_share)} GP promote`, am_fee_pct: `${usd(w.amFees)} over hold` })}</Card>
-      <Card title="Distribution tiers" subtitle="Tier 1 pays the accrued preferred return, then returns capital, before any promote.">
-        <Table cols={['Tier', 'Cash allocated', 'GP promote']} sumRows={[3]} rows={[['1 · Capital and pref', usd(w.tier1), usd(0)], [`2 · To the ${pc(values.tier2_hurdle_irr, 0)} hurdle`, usd(w.tier2), usd(w.tier2 * (1 - values.tier2_lp_share))], ['3 · Residual split', usd(w.tier3), usd(w.tier3 * (1 - values.tier3_lp_share))], ['Total distributions', usd(w.tier1 + w.tier2 + w.tier3), usd(w.promote)]]} />
+      <Card title="Waterfall terms" subtitle="Edit terms for the selected case. The investor pool includes both LP equity and GP co-invest.">{rows(['gp_coinvest_pct', 'pref_rate', 'tier2_hurdle_irr', 'tier2_lp_share', 'tier3_lp_share', 'am_fee_pct'], { gp_coinvest_pct: `${pc(1 - values.gp_coinvest_pct)} LP equity`, pref_rate: `${pc((1 + values.pref_rate) ** (1 / 12) - 1, 3)} monthly accrual`, tier2_hurdle_irr: 'Investor pool before LP/GP split', tier2_lp_share: `${pc(1 - values.tier2_lp_share)} GP promote`, tier3_lp_share: `${pc(1 - values.tier3_lp_share)} GP promote`, am_fee_pct: `${usd(w.amFees)} over hold` })}</Card>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="Distribution tiers" subtitle="Tier 1 pays the accrued preferred return, then returns capital, before any promote." testid="fin5-tiers">
+          <Table cols={['Tier', 'Cash allocated', 'To investors', 'GP promote']} sumRows={[3]} rows={[['1 · Capital and pref', usd(w.tier1), usd(w.tier1), usd(0)], [`2 · To the ${pc(values.tier2_hurdle_irr, 0)} hurdle`, usd(w.tier2), usd(pool2), usd(w.tier2 - pool2)], ['3 · Residual split', usd(w.tier3), usd(pool3), usd(w.tier3 - pool3)], ['Total distributions', usd(distributed), usd(w.tier1 + pool2 + pool3), usd(w.promote)]]} />
+          <div className="mt-2 flex justify-between border-t border-gray-100 pt-2 text-[12px] text-gray-600"><span>Capital returned {usd(capReturned)}</span><span>Preferred return paid {usd(prefPaid)}</span></div>
+        </Card>
+        <Card title="Sponsor economics" subtitle="Sponsor fees are shown separately from the equity waterfall. Fees are gross revenue, not sponsor profit." testid="fin5-sponsor">
+          <Table cols={['GP component', 'Amount']} sumRows={[5]} rows={[['Co-invest distributions less contributions', usd(w.gpCo.profit)], ['GP promote', usd(w.promote)], ['Acquisition fee', usd(r.budget.acqFee)], ['Developer fee', usd(r.budget.devFee)], ['Asset-management fee', usd(w.amFees)],
+            ['GP equity profit + gross fees', usd(w.gp.profit + r.budget.acqFee + r.budget.devFee + w.amFees)]]} />
+        </Card>
+      </div>
+      <Card title="Distribution schedule" subtitle={`${gran === 'Annual' ? 'Amounts in $M. ' : ''}Sponsor fee income is excluded from GP net cash flow below.`} action={<Seg label="Distribution periods" options={['Annual', 'Monthly'] as const} value={gran} onChange={setGran} />} testid="fin5-wf-schedule">
+        <div className={gran === 'Monthly' ? 'max-h-[32rem] overflow-y-auto' : ''}>
+          <Table cols={['Period', ...sch.map(c => c[0])]} sumRows={[periods.length]} rows={[...periods.map(pd => [pd.label, ...sch.map(([, f]) => fmt(total(pd.rows, f)))]), ['Total', ...sch.map(([, f]) => fmt(total(w.rows, f)))]]} />
+        </div>
+      </Card>
+      <Card title="Unpaid balances at exit" subtitle="No catch-up or clawback is modeled." testid="fin5-unpaid">
+        <Table cols={['Item', 'Remaining after exit']} rows={[['Unreturned capital', usd(w.unpaid.capital)], ['Unpaid preferred return', usd(w.unpaid.pref)], ['Investor cash still needed to reach the tier 2 hurdle', usd(w.unpaid.hurdle)]]} />
       </Card>
     </>
   );
 };
 
 const SensitivityView: React.FC<{ basis: FinanceBasis; values: ModelValues }> = ({ basis, values }) => {
+  const [metric, setMetric] = useState<'IRR' | 'Equity multiple'>('IRR');
   const caps = [-0.005, -0.0025, 0, 0.0025, 0.005], rents = [-0.1, -0.05, 0, 0.05, 0.1], costs = [-0.1, -0.05, 0, 0.05, 0.1];
-  const irr = useMemo(() => sensitivity(basis.program, values, 'exit_cap', caps, 'rent_all', rents, r => r.returns.irr, { row: 'add', col: 'mul' }), [basis, values]);
-  const yoc = useMemo(() => sensitivity(basis.program, values, 'hard_cost_psf', costs, 'rent_all', rents, r => r.returns.yieldOnCost, { row: 'mul', col: 'mul' }), [basis, values]);
+  // rows are rent changes and columns exit caps, as in the mockup; each cell re-runs the monthly model
+  const runs = useMemo(() => sensitivity(basis.program, values, 'exit_cap', caps, 'rent_all', rents, r => r, { row: 'add', col: 'mul' }), [basis, values]); // eslint-disable-line react-hooks/exhaustive-deps
+  const yoc = useMemo(() => sensitivity(basis.program, values, 'hard_cost_psf', costs, 'rent_all', rents, r => r.returns.yieldOnCost, { row: 'mul', col: 'mul' }), [basis, values]); // eslint-disable-line react-hooks/exhaustive-deps
   const land = useMemo(() => residualLand(basis.program, values), [basis, values]);
-  const grid = (title: string, sub: string, rowLabel: (s: number) => string, data: number[][], fmt: (x: number) => string, testid: string) => (
-    <Card title={title} subtitle={sub} testid={testid}>
-      <Table cols={['', ...rents.map(s => `Rent ${s > 0 ? '+' : ''}${pc(s, 0)}`)]} rows={data.map((row, i) => [rowLabel(i), ...row.map((x, j) => <span key={j} className={i === 2 && j === 2 ? 'rounded bg-blue-50 px-1 font-semibold' : ''}>{fmt(x)}</span>)])} />
-    </Card>
-  );
+  const pick = (x: ModelResult) => (metric === 'IRR' ? x.returns.irr : x.returns.multiple);
+  const show = (x: number) => (metric === 'IRR' ? pc(x) : mult(x));
+  const base = pick(runs[2]![2]!);
+  const avgRent = runs[2]![2]!.program.avgRent;
+  const stress = useMemo(() => {
+    const p = basis.program, units = runs[2]![2]!.program.totalUnits, L = runs[2]![2]!.timeline.leaseUp;
+    const run = (o: Partial<ModelValues>, rentMul = 1) => runModel(p, { ...values, ...o, ...(rentMul !== 1 ? Object.fromEntries(UNIT_TYPES.map(t => [`rent_${t}`, values[`rent_${t}` as ModelKey] * rentMul])) : {}) });
+    return [
+      ['Rent −5%', run({}, 0.95)], ['Hard costs +15%', run({ hard_cost_psf: values.hard_cost_psf * 1.15 })], ['Lease-up +6 months', run({ absorption_units_per_month: units / (L + 6) })],
+      ['Interest +150 bps', run({ loan_spread: values.loan_spread + 0.015 })], ['Exit cap +75 bps', run({ exit_cap: values.exit_cap + 0.0075 })],
+    ] as Array<[string, ModelResult]>;
+  }, [basis, values, runs]);
   return (
     <>
-      {grid('Levered IRR · exit cap × rent', 'Each cell re-runs the full monthly model.', i => `Exit cap ${pc(values.exit_cap + caps[i]!, 2)}`, irr, x => pc(x), 'fin5-sens-irr')}
-      {grid('Yield on cost · hard cost × rent', 'Hard cost per GSF against all rents.', i => `Hard cost $${n0(values.hard_cost_psf * (1 + costs[i]!), 0)} / GSF`, yoc, x => pc(x, 2), 'fin5-sens-yoc')}
+      <Card title="Rent × exit cap" subtitle="Rent changes scale every unit-type rent, including applied comp rents. The outlined cell is the selected case." action={<Seg label="Sensitivity metric" options={['IRR', 'Equity multiple'] as const} value={metric} onChange={setMetric} />} testid="fin5-sens-irr">
+        <Table cols={['Rent change', ...caps.map(c => pc(values.exit_cap + c, 2))]} rows={rents.map((rc, j) => [`${rc > 0 ? '+' : rc < 0 ? '−' : ''}${pc(Math.abs(rc), 0)} · ${usd(avgRent * (1 + rc))}`,
+          ...caps.map((_, i) => { const x = pick(runs[i]![j]!); const at = i === 2 && j === 2; return <span key={i} className={`inline-block min-w-[4.5rem] rounded px-1.5 py-0.5 text-center ${x < base - 1e-9 ? 'bg-orange-50 text-orange-900' : 'bg-blue-50 text-blue-900'} ${at ? 'font-bold outline outline-2 outline-blue-600' : ''}`}>{show(x)}</span>; })])} />
+        <div className="mt-2 flex gap-4 text-[12px] text-gray-600"><span className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-sm bg-orange-200" />Below the selected case</span><span className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-sm bg-blue-200" />At or above the selected case</span></div>
+      </Card>
+      <Card title="Individual downside tests" subtitle="One change at a time, measured against the selected case." testid="fin5-stress">
+        <Table cols={['Stress', 'Levered IRR', 'Equity multiple', 'Peak cumulative equity']} rows={stress.map(([l, x]) => [l, pc(x.returns.irr), mult(x.returns.multiple), mm(x.returns.peakEquity)])} />
+      </Card>
+      <Card title="Yield on cost · hard cost × rent" subtitle="Hard cost per GSF against all rents." testid="fin5-sens-yoc">
+        <Table cols={['', ...rents.map(s2 => `Rent ${s2 > 0 ? '+' : ''}${pc(s2, 0)}`)]} rows={yoc.map((row, i) => [`Hard cost $${n0(values.hard_cost_psf * (1 + costs[i]!), 0)} / GSF`, ...row.map((x, j) => <span key={j} className={i === 2 && j === 2 ? 'rounded px-1 font-semibold outline outline-2 outline-blue-600' : ''}>{pc(x, 2)}</span>)])} />
+      </Card>
       <Card title="Residual land value" subtitle={`The land price at which value over total cost meets the ${n0(values.target_value_to_cost, 2)}× target (cost.assumption · fin_mf.target_value_to_cost).`} testid="fin5-residual">
         <p className="text-[22px] font-semibold">{land.supported ? usd(land.land) : '$0'}</p>
         <p className="text-[13px] text-gray-600">{land.supported ? `Against ${usd(values.land)} in this case.` : `Even with free land the plan reaches ${n0(land.vtcAtZero, 2)}×, short of the target.`}</p>

@@ -35,14 +35,19 @@ export interface PlanFeedbackProps {
   /** the settings set to ask the engine for, when it differs from the product (a podium plan: multifamily_podium) */
   leversProduct?: string;
   onApply: (changes: FeedbackChanges) => unknown;
+  /** the redraw the planner ran for the last applied change: started, finished or failed (a redraw can finish within one
+   *  update, so 'redrawing' alone can miss it) */
+  run?: FeedbackRun | null;
   /** Go back to the plan before a change. */
   onRevert: (before: unknown) => void;
 }
 
+export interface FeedbackRun { seq: number; status: 'running' | 'done' | 'error'; error: string | null; startedAt: number }
+
 type Phase =
   | { kind: 'idle' }
   | { kind: 'sending' }
-  | { kind: 'read'; reading: FeedbackReading; id: string | null; status: string; scope: Scope; before: unknown; revisionAt: string | null }
+  | { kind: 'read'; reading: FeedbackReading; id: string | null; status: string; scope: Scope; before: unknown; revisionAt: string | null; appliedAt: number }
   | { kind: 'error'; message: string };
 
 const statusFor = (scope: Scope): 'kept' | 'applied' => (scope === 'parcel' ? 'kept' : 'applied');
@@ -61,6 +66,19 @@ export function PlanFeedback(props: PlanFeedbackProps) {
   // is actually happening"): the outcome line follows the redraw from start to the new revision
   const [sawRedraw, setSawRedraw] = useState(false);
   useEffect(() => { if (redrawing) setSawRedraw(true); }, [redrawing]);
+  // the run that belongs to the change on screen, and a clock while it is open
+  const appliedAt = phase.kind === 'read' ? phase.appliedAt : null;
+  const run = props.run && appliedAt != null && props.run.startedAt >= appliedAt - 1000 ? props.run : null;
+  const [now, setNow] = useState(() => Date.now());
+  const settled = run?.status === 'done' || run?.status === 'error';
+  const [settledAt, setSettledAt] = useState<number | null>(null);
+  useEffect(() => { setSettledAt(settled ? Date.now() : null); }, [settled, run?.seq]);
+  const ticking = appliedAt != null && (!settled || (settledAt != null && now - settledAt < 2000));
+  useEffect(() => {
+    if (!ticking) return;
+    const t = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(t);
+  }, [ticking]);
 
   const scopeWords: Record<Scope, string> = {
     parcel: 'this parcel only',
@@ -112,13 +130,14 @@ export function PlanFeedback(props: PlanFeedbackProps) {
       });
       // Claude's changes take effect at once: the plan is redrawn with them, and the note becomes guidance
       let before: unknown = null, status = 'open';
+      const appliedAt = Date.now();
+      setSawRedraw(false);
       if (reading.engineCanChange && canApply && reading.changes) {
         before = onApply(reading.changes);
         status = statusFor(reading.scope);
         if (id) await setFeedbackStatus(id, statusFor(reading.scope), revision);
       }
-      setPhase({ kind: 'read', reading, id, status, scope: reading.scope, before, revisionAt: revision });
-      setSawRedraw(false);
+      setPhase({ kind: 'read', reading, id, status, scope: reading.scope, before, revisionAt: revision, appliedAt });
       setNote('');
     } catch (err) {
       setPhase({ kind: 'error', message: err instanceof Error ? err.message : 'The note could not be sent.' });
@@ -209,7 +228,10 @@ export function PlanFeedback(props: PlanFeedbackProps) {
               {phase.kind === 'error' && <p className="mt-2 text-red-700" data-testid="plan-feedback-error">{phase.message}</p>}
               {reading && phase.kind === 'read' && (
                 <div className="mt-3 rounded-lg bg-slate-50 border border-slate-200 p-2.5" data-testid="plan-feedback-reading" data-status={phase.status}>
-                  <OutcomeLine changed={changed} dismissed={phase.status === 'dismissed'} redrawing={redrawing} sawRedraw={sawRedraw}
+                  <OutcomeLine changed={changed} dismissed={phase.status === 'dismissed'} redrawing={redrawing || run?.status === 'running'} sawRedraw={sawRedraw || settled}
+                    elapsedSec={Math.max(0, Math.round((now - phase.appliedAt) / 1000))}
+                    runError={run?.status === 'error' ? (run.error ?? 'the engine call failed') : null}
+                    settling={settled && settledAt != null && now - settledAt < 1500}
                     newRevision={!!revision && revision !== phase.revisionAt} count={lines.length}
                     why={reading.engineCanChange ? null : (reading.whyNot ?? null)} />
                   <p className="font-medium">{reading.reading}</p>
@@ -260,18 +282,30 @@ export function PlanFeedback(props: PlanFeedbackProps) {
   );
 }
 
-/** What happened to the plan, first and in plain words */
-export function OutcomeLine(p: { changed: boolean; dismissed: boolean; redrawing: boolean; sawRedraw: boolean; newRevision: boolean; count: number; why: string | null }) {
-  const box = (tone: 'blue' | 'green' | 'amber' | 'gray', text: string, state: string) => (
-    <p className={`mb-2 rounded-md px-2 py-1.5 text-[12.5px] font-semibold ${tone === 'blue' ? 'bg-blue-50 text-blue-800' : tone === 'green' ? 'bg-emerald-50 text-emerald-800' : tone === 'amber' ? 'bg-amber-50 text-amber-900' : 'bg-gray-100 text-gray-700'}`}
-      role="status" data-testid="plan-feedback-outcome" data-state={state}>{text}</p>
+/** What happened to the plan, first and in plain words. While the redraw runs it shows a moving bar and the seconds
+ *  so far (owner, 12-01: "I can't tell if it's actually working or not ... We need a loading bar"). */
+export function OutcomeLine(p: { changed: boolean; dismissed: boolean; redrawing: boolean; sawRedraw: boolean; newRevision: boolean; count: number; why: string | null;
+  elapsedSec?: number; runError?: string | null; settling?: boolean }) {
+  const secs = p.elapsedSec != null ? ` · ${p.elapsedSec} s` : '';
+  const box = (tone: 'blue' | 'green' | 'amber' | 'gray', text: string, state: string, busy = false) => (
+    <div className={`mb-2 rounded-md px-2 py-1.5 text-[12.5px] font-semibold ${tone === 'blue' ? 'bg-blue-50 text-blue-800' : tone === 'green' ? 'bg-emerald-50 text-emerald-800' : tone === 'amber' ? 'bg-amber-50 text-amber-900' : 'bg-gray-100 text-gray-700'}`}
+      role="status" data-testid="plan-feedback-outcome" data-state={state}>
+      <p>{text}</p>
+      {busy && (
+        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-blue-100" role="progressbar" aria-label="Redrawing the plan" aria-valuetext={`${p.elapsedSec ?? 0} seconds`} data-testid="plan-feedback-progress">
+          <div className="h-full w-1/3 rounded-full bg-blue-600" style={{ animation: 'planFeedbackSlide 1.2s ease-in-out infinite' }} />
+        </div>
+      )}
+    </div>
   );
   if (p.dismissed) return box('gray', 'Change undone: the plan is back to how it was.', 'undone');
   if (!p.changed) return box('amber', `No change to the plan.${p.why ? ` ${p.why}` : ' None of the settings this plan takes can do what the note asks, so the note is recorded instead.'}`, 'unchanged');
-  if (p.redrawing) return box('blue', `Redrawing the plan with ${p.count} setting change${p.count === 1 ? '' : 's'}…`, 'redrawing');
+  if (p.newRevision && !p.redrawing) return box('green', 'Plan redrawn with these settings. The drawing, 3D view and figures now show the new revision.', 'redrawn');
+  if (p.runError) return box('amber', `The redraw failed: ${p.runError}. The plan on screen is unchanged; Undo this change or try the note again.`, 'failed');
+  if (p.redrawing || p.settling) return box('blue', `Redrawing the plan with ${p.count} setting change${p.count === 1 ? '' : 's'}…${secs}`, 'redrawing', true);
   if (p.newRevision) return box('green', 'Plan redrawn with these settings. The drawing, 3D view and figures now show the new revision.', 'redrawn');
-  if (p.sawRedraw) return box('amber', 'The redraw did not produce a new plan; the plan on screen is unchanged.', 'failed');
-  return box('blue', 'Starting the redraw…', 'starting');
+  if (p.sawRedraw) return box('amber', 'The redraw finished without a new plan: the engine returned the same layout for these settings, so nothing on the sheet changed.', 'same');
+  return box('blue', `Starting the redraw…${secs}`, 'starting', true);
 }
 
 export default PlanFeedback;

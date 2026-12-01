@@ -70,7 +70,9 @@ export interface ModelResult {
   stabilized: { gpr: number; egi: number; opex: number; noi: number; byLine: Array<{ key: string; label: string; amount: number }> };
   exit: { forwardNoi: number; gross: number; selling: number; payoff: number; net: number };
   returns: { equity: number; distributions: number; profit: number; irr: number; multiple: number; peakEquity: number; yieldOnCost: number; valueToCost: number; dscr: number; debtYield: number };
-  waterfall: { rows: WaterfallRow[]; lp: Position; gpCo: Position; gp: Position; promote: number; tier1: number; tier2: number; tier3: number; amFees: number };
+  waterfall: { rows: WaterfallRow[]; lp: Position; gpCo: Position; gp: Position; promote: number; tier1: number; tier2: number; tier3: number; amFees: number;
+    /** balances left after the sale: unreturned capital, unpaid pref, and investor cash still short of the tier 2 hurdle */
+    unpaid: { capital: number; pref: number; hurdle: number } };
   checks: Array<{ label: string; ok: boolean; detail: string }>;
 }
 
@@ -251,6 +253,7 @@ export function waterfall(months: MonthRow[], v: ModelValues): ModelResult['wate
     gp: pos('gpIn', 'gpCoOut', 'gpNet', promote),
     promote, tier1: tot('tier1'), tier2: tot('tier2'), tier3: tot('tier3'),
     amFees: sum(months.map(r => r.amFee)),
+    unpaid: { capital, pref, hurdle: Math.max(0, hurdle) },
   };
 }
 
@@ -280,7 +283,7 @@ export function residualLand(p: Program, v: ModelValues): { land: number; suppor
 }
 
 /** A two-way grid of a result over two input changes */
-export function sensitivity(p: Program, v: ModelValues, rowKey: ModelKey, rowSteps: number[], colKey: ModelKey | 'rent_all', colSteps: number[], metric: (r: ModelResult) => number, mode: { row: 'add' | 'mul'; col: 'add' | 'mul' }) {
+export function sensitivity<T = number>(p: Program, v: ModelValues, rowKey: ModelKey, rowSteps: number[], colKey: ModelKey | 'rent_all', colSteps: number[], metric: (r: ModelResult) => T, mode: { row: 'add' | 'mul'; col: 'add' | 'mul' }): T[][] {
   const apply = (vals: ModelValues, k: ModelKey | 'rent_all', s: number, how: 'add' | 'mul'): ModelValues => {
     if (k === 'rent_all') return { ...vals, rent_studio: vals.rent_studio * (1 + s), rent_1br: vals.rent_1br * (1 + s), rent_2br: vals.rent_2br * (1 + s), rent_3br: vals.rent_3br * (1 + s) };
     return { ...vals, [k]: how === 'add' ? vals[k] + s : vals[k] * (1 + s) };

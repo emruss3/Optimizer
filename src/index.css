@@ -97,3 +97,6 @@ html, body, #root {
 .skip-link:focus {
   top: 0;
 }
+
+/* the AI editor's redraw bar (PlanFeedback): an indeterminate slide while the plan redraws */
+@keyframes planFeedbackSlide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
