@@ -26,6 +26,7 @@ export type Surface =
   | 'interior-light' // a small practical fixture behind glazing
   | 'water'
   | 'pool-water'
+  | 'pool-deck'
   | 'plain';
 
 export interface RenderSlab {

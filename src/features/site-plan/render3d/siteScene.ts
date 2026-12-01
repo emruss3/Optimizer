@@ -22,7 +22,7 @@ import { carSpot } from './cars';
 import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePlacement';
 import { drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
 import { GROUND } from './groundLayers';
-import { approachCut, approachGeometry, cutGround, planCurb, streetDetails, type ApproachAnchor } from './streetDetails';
+import { approachCut, approachGeometry, cutGround, planCurb, poolBasinCut, streetDetails, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
 // ez-tree carries its bark and leaf pictures inside it (about 4 MB): it is fetched only when a model
@@ -674,6 +674,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const cut = s.approach && approachCut(s.approach);
     return cut ? [cut] : [];
   });
+  const poolCuts = data.slabs.flatMap(s => {
+    const cut = poolBasinCut(s);
+    return cut ? [cut] : [];
+  });
   const apronCuts = data.slabs.flatMap(s => {
     const cut = s.approach?.kind === 'apron' && approachCut(s.approach);
     return cut ? [cut] : [];
@@ -693,8 +697,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     // under an approach slab nothing else is drawn: the lawn, a driveway, or the plan's own walk at the same height
     // (two coincident surfaces shadow each other black in Cycles: The Lanes front entry, 11-30)
-    if (cuts.length && (owner === 'ground' || key === 'grass|flat' || owner.startsWith('driveway:') || /^pavement:.*(path|walk)/i.test(owner))) {
-      const clipped = cutGround(painted, owner.startsWith('driveway:') ? apronCuts : cuts);
+    const groundSheet = owner === 'ground' || key === 'grass|flat';
+    if ((cuts.length || poolCuts.length) && (groundSheet || owner.startsWith('driveway:') || /^pavement:.*(path|walk)/i.test(owner))) {
+      const clipped = cutGround(painted, groundSheet ? [...cuts, ...poolCuts] : owner.startsWith('driveway:') ? apronCuts : cuts);
       if (clipped !== painted) painted.dispose();
       painted = clipped;
       if (!painted.getAttribute('position').count) { painted.dispose(); return; }

@@ -382,6 +382,22 @@ export class Surfaces {
       m = new THREE.MeshStandardMaterial({ vertexColors: true, map, alphaTest: 0.5, roughness: 0.55, metalness: 0.24, side: THREE.DoubleSide });
     } else if (kind === 'glassrail') {
       m = new THREE.MeshPhysicalMaterial({ color: 0xcfe2e0, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.04, metalness: 0, envMapIntensity: 1.3, side: THREE.DoubleSide });
+    } else if (kind === 'pool-deck') {
+      const S = 256, random = rng(172);
+      const [c, colour] = canvas(S), [b, relief] = canvas(S);
+      colour.fillStyle = '#8b8881'; colour.fillRect(0, 0, S, S);
+      relief.fillStyle = '#484848'; relief.fillRect(0, 0, S, S);
+      for (let row = 0; row < 4; row++) for (let col = -1; col < 4; col++) {
+        const x = col * 64 + (row % 2) * 32;
+        const shade = 197 + Math.floor(random() * 42);
+        colour.fillStyle = `rgb(${shade},${shade},${shade - 3})`;
+        colour.fillRect(x + 1, row * 64 + 1, 62, 62);
+        relief.fillStyle = '#b6b6b6'; relief.fillRect(x + 1, row * 64 + 1, 62, 62);
+      }
+      speckle(colour, S, 1600, 140, 250, random, 0.13);
+      const map = finish(c, 2.4, 2.4, true), bump = finish(b, 2.4, 2.4, false);
+      this.tiles.set(kind, { map, bump, bumpScale: 0.013, roughness: 0.87 });
+      m = new THREE.MeshStandardMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.013, roughness: 0.87 });
     } else if (kind === 'pool-water') {
       const [c, ctx] = canvas(128);
       const image = ctx.createImageData(128, 128);

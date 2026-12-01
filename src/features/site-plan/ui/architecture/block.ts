@@ -20,14 +20,15 @@ function pavilion(k: Kit, rings: number[][][], top: number, p: BlockPalette, sty
   const entry = frontOf(walls, arrival).index;
   const facingPool = frontOf(walls, pools);
   const patio = pools.length && facingPool.dist != null && facingPool.dist <= 18 ? facingPool.index : -1;
-  const modern = style === 'modern' || style === 'infill' || style === 'urban-brick';
+  const flatRoof = style === 'modern' || style === 'urban-brick';
   const z0 = 0.12;
   k.mass(rings, 0, z0, p.base, 'base');
   k.mass(rings, top - 0.17, 0.17, p.trim, 'body');
-  if (rectangular && !modern) {
+  if (rectangular && !flatRoof) {
     const long = walls.reduce((a, b) => a.len >= b.len ? a : b);
     const W = long.len, D = walls[(walls.indexOf(long) + 1) % 4]!.len;
-    const roof = style === 'heritage' ? mat(88, 78, 70, 'shingle') : p.crown;
+    const roof = style === 'heritage' ? mat(88, 78, 70, 'shingle')
+      : style === 'infill' ? mat(90, 103, 108, 'metal') : p.crown;
     k.gable(new Frame(long), 0, W, 0, D, top, Math.min(0.45, 3.2 / (D / 2)), 's',
       { over: 0.38, roof, wall: p.body, fascia: p.trim });
   } else {
@@ -60,6 +61,11 @@ function pavilion(k: Kit, rings: number[][][], top: number, p: BlockPalette, sty
         k.box(w, s - half, s + half, -0.15, 0.16, z0 - 0.04, 0.04, p.slab);
         k.box(w, Math.max(a, s - half - 0.18), Math.min(b, s + half + 0.18), 0, wi === entry ? 0.85 : 0.4,
           head + 0.05, 0.13, p.cap);
+        if (wi === entry && style === 'infill') {
+          const timber = mat(159, 122, 87, 'wood');
+          for (const side of [-1, 1]) k.post(w, s + side * (half + 0.13), 0.73, z0, head - z0 + 0.05, 0.13, timber);
+          k.box(w, s - half - 0.20, s + half + 0.20, 0.04, 0.77, head + 0.015, 0.064, timber);
+        }
         k.lamp(w, s - half - 0.16, head - 0.27, 0.03);
         k.lamp(w, s + half + 0.16, head - 0.27, 0.03);
       }

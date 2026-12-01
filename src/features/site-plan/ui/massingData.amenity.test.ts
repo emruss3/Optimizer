@@ -17,7 +17,7 @@ describe('shared 3D amenity model', () => {
   it('shows water through a real opening in both deck and coping, with enclosed clubhouse glazing', () => {
     const data = buildMassingData([pool(), club], { frontEdges: [[[0, -4], [52, -4]]] });
     const water = data.slabs.find(s => s.id === 'pool' && s.surface === 'pool-water')!;
-    const deck = data.slabs.find(s => s.id === 'pool' && s.surface === 'pavers')!;
+    const deck = data.slabs.find(s => s.id === 'pool' && s.surface === 'pool-deck')!;
     const coping = data.slabs.find(s => s.id === 'pool' && s.surface === 'concrete')!;
     const [a, , c] = water.polygon[0]!;
     const x = (a![0]! + c![0]!) / 2, y = (a![1]! + c![1]!) / 2;
@@ -42,14 +42,14 @@ describe('shared 3D amenity model', () => {
     const pad = data.polygons.find(p => p.id === 'pool')!.polygon;
     const inside = (v: number[]) => pointInPolygon(v[0]!, v[1]!, pad);
     expect(data.slabs.some(s => s.surface === 'pool-water')).toBe(true);
-    for (const s of data.slabs.filter(s => s.surface !== 'pavers')) expect(s.polygon.flat().every(inside)).toBe(true);
+    for (const s of data.slabs.filter(s => s.surface !== 'pool-deck')) expect(s.polygon.flat().every(inside)).toBe(true);
     for (const f of data.roofs) expect(f.polygon.every(inside)).toBe(true);
   });
 
   it('keeps generic decks and unbuildably narrow pool reservations dry and open', () => {
     const generic = element('deck', 'Terrace', [rect(0, 8, 22, 20)], { use: 'amenity', outdoor: true });
     const data = buildMassingData([pool([rect(0, 0, 24, 2)]), generic]);
-    expect(data.slabs.map(s => s.surface)).toEqual(['pavers', 'pavers']);
+    expect(data.slabs.map(s => s.surface)).toEqual(['pool-deck', 'pool-deck']);
     expect(data.windows).toHaveLength(0);
     expect(data.roofs).toHaveLength(0);
   });
@@ -60,7 +60,7 @@ describe('shared 3D amenity model', () => {
     for (const [x, elevated] of [[2, true], [-2, false]] as const) {
       const data = buildMassingData([garage, court, pool([rect(x, 2, 25, 19)])]);
       const water = data.slabs.find(s => s.surface === 'pool-water')!;
-      const deck = data.slabs.find(s => s.id === 'pool' && s.surface === 'pavers')!;
+      const deck = data.slabs.find(s => s.id === 'pool' && s.surface === 'pool-deck')!;
       expect(baseZ(water)).toEqual(baseZ(deck));
       expect(baseZ(water) > 1).toBe(elevated);
       if (elevated) {

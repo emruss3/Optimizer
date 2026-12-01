@@ -1,7 +1,7 @@
 import polygonClipping from 'polygon-clipping';
 import { Frame, Kit, frontOf, mat, signedArea, wallsOf, type V2, type Wall } from './kit';
 
-const DECK = mat(191, 182, 166, 'pavers');
+const DECK = mat(191, 182, 166, 'pool-deck');
 const COPING = mat(231, 224, 205, 'concrete');
 const TILE = mat(54, 121, 136, 'panel');
 const WATER = mat(64, 164, 184, 'pool-water');

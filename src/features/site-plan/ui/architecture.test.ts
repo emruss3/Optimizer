@@ -259,7 +259,7 @@ describe('an outdoor pool deck', () => {
     expect(a.flats.every(f => f.surface === 'panel' || f.surface === 'railing' || f.surface === 'plain')).toBe(true);
     expect(Math.max(...a.slabs.map(top))).toBeLessThan(1.5);
     expect(a.slabs.some(s => s.surface === 'pool-water')).toBe(true);
-    expect(a.slabs.find(s => s.surface === 'pavers')?.polygon).toHaveLength(2);
+    expect(a.slabs.find(s => s.surface === 'pool-deck')?.polygon).toHaveLength(2);
     // Clubhouse path still encloses; pool must not reuse that glass count
     const club = buildArchitecture('club', 'Clubhouse', rect(18, 9), 'amenity', h, [[9, -4]], 1, 'modern');
     expect(club.glass.length).toBeGreaterThan(0);
