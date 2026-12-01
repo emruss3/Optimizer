@@ -50,7 +50,13 @@ export async function renderPlanImage(req: PlanImageRequest): Promise<string> {
  * A picture of the site from the air, for the rendering sheet: the view the
  * 3D panel opens on, a little lower and closer, on an equinox afternoon.
  */
-export async function renderAerialImage(req: { data: MassingData; widthPx: number; heightPx: number; onGraded?: (graded: boolean) => void }): Promise<string> {
+export async function renderAerialImage(req: {
+  data: MassingData; widthPx: number; heightPx: number; onGraded?: (graded: boolean) => void;
+  /** a hero shot (owner, 12-01: "more zoomed in"): closer than 1, on the buildings; the sheet keeps 1 */
+  zoom?: number;
+  /** degrees above the horizon; 20 by default */
+  elevationDeg?: number;
+}): Promise<string> {
   const { data } = req;
   const widthPx = Math.round(Math.min(4096, req.widthPx)), heightPx = Math.round(Math.min(4096, req.heightPx));
   const light = renderQuality() === 'light';
@@ -66,12 +72,14 @@ export async function renderAerialImage(req: { data: MassingData; widthPx: numbe
     // centred on the parcel, far enough back to hold all of it, with a band of sky above
     // on a large parcel the picture is of what is built, or of the densest group of buildings
     const { x, y, radius } = model.built;
-    const el = (20 * Math.PI) / 180, az = (data.aerialAzimuth * Math.PI) / 180;
-    const dist = (radius * 1.25) / Math.sin((30 * Math.PI) / 360 * Math.min(1, widthPx / heightPx));
+    const zoom = Math.max(1, Math.min(4, req.zoom ?? 1));
+    const el = ((req.elevationDeg ?? 20) * Math.PI) / 180, az = (data.aerialAzimuth * Math.PI) / 180;
+    const dist = (radius * 1.25) / Math.sin((30 * Math.PI) / 360 * Math.min(1, widthPx / heightPx)) / zoom;
     // where the model stands on surveyed ground, the picture centres on the level the buildings stand at
     const base = [...model.ground.subjects].sort((p, q) => q.points.length - p.points.length)[0]?.base || model.groundAt(x, y);
     camera.position.set(x + dist * Math.cos(el) * Math.sin(az), dist * Math.sin(el) + base, -y + dist * Math.cos(el) * Math.cos(az));
-    camera.lookAt(x, radius * 0.3 + base, -y);
+    // a hero shot looks into the buildings rather than over them: the aim drops as the camera comes in
+    camera.lookAt(x, radius * (zoom > 1 ? 0.12 : 0.3) + base, -y);
     camera.updateProjectionMatrix();
     const [dx, dy, dz] = sunPosition(172, 9, data.origin.latDeg).direction;
     stage.setSun([-dx, -dy, -dz]);

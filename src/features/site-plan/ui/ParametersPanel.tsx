@@ -182,7 +182,7 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
         <p className="mb-3 text-[11px] leading-snug text-gray-500 bg-gray-50 border border-gray-200 rounded px-2 py-1.5">
           This plan is generated from the compiled context — setbacks, FAR,
           height, density and parking come from ordinance + precedent. Use
-          Generate for a new variation.
+          Create another option (under Edit plan) for a new variation.
         </p>
       )}
 

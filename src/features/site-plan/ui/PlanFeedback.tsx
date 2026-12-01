@@ -143,13 +143,13 @@ export function PlanFeedback(props: PlanFeedbackProps) {
         data-testid="plan-feedback"
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
-        title="Tell Claude what to change: it updates this plan and carries the guidance to later sites"
+        title="AI editor: tell Claude what to change. It updates this plan and carries the guidance to later sites"
         className={`px-3 py-1.5 rounded-lg border text-sm ${open ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}
       >
-        Feedback
+        AI editor
       </button>
       {open && (
-        <div role="dialog" aria-label="Plan feedback" data-testid="plan-feedback-panel" className="absolute right-0 top-10 z-50 w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-3 shadow-xl text-sm text-gray-800">
+        <div role="dialog" aria-label="AI editor" data-testid="plan-feedback-panel" className="absolute right-0 top-10 z-50 w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-3 shadow-xl text-sm text-gray-800">
           <div className="flex items-center justify-between mb-2">
             <strong className="text-[13px]">What should change on this plan?</strong>
             <button type="button" className="text-gray-500 hover:text-gray-800" aria-label="Close" onClick={() => setOpen(false)}>×</button>
@@ -158,7 +158,7 @@ export function PlanFeedback(props: PlanFeedbackProps) {
             // no one is signed in: feedback goes with an account (owner, 2026-11-30: anonymous sign-in stays off)
             <div data-testid="plan-feedback-unavailable">
               <p className="text-gray-600 mb-2">{FEEDBACK_NEEDS_SIGN_IN}</p>
-              <SignInForm intro="Sign in, or create an account, to send feedback." onSignedIn={() => setAuthTick(t => t + 1)} testid="plan-feedback-signin" />
+              <SignInForm intro="Sign in, or create an account, to use the AI editor." onSignedIn={() => setAuthTick(t => t + 1)} testid="plan-feedback-signin" />
             </div>
           ) : (
             <>

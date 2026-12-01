@@ -172,7 +172,13 @@ export function modelFailure(err, conn) {
   }
   if (status === 404) return [503, { error: `This deployment's credentials cannot use the model ${conn?.model ?? ''}. Check ${setting} in Vercel.`, reason: 'model' }];
   if (status === 429 || status === 529) return [503, { error: 'The model service is busy. Try again in a minute.', reason: 'busy' }];
-  return [502, { error: 'Claude could not read the note just now. Try again in a minute.', reason: 'model_error' }];
+  // anything else: the model service's own words, so the owner can act on them (only trusted accounts reach this point).
+  // Nothing that looks like a key is passed on.
+  // only an answer from the model service itself (an API error with its own message); an internal error stays generic
+  const apiSaid = err?.error?.error?.message;
+  const said = typeof apiSaid === 'string' ? apiSaid.replace(/sk-[A-Za-z0-9_-]+/g, 'sk-…').replace(/\s+/g, ' ').trim().slice(0, 280) : '';
+  const kind = err?.error?.error?.type ?? null;
+  return [502, { error: `Claude could not read the note${said ? `: ${Number.isFinite(status) ? `${status} ` : ''}${kind ? `${kind} — ` : ''}${said}` : ' just now. Try again in a minute.'}`, reason: 'model_error' }];
 }
 
 /** Ask Claude. Returns the parsed JSON answer, or throws with a reason for the log. */
@@ -228,12 +234,12 @@ export function parseAnswer(text) {
 export async function handle(request, env = process.env, fetchImpl = fetch, ask = askClaude) {
   if (request.method !== 'POST') return json(405, { error: 'POST only' });
   const user = await userOf(request, env, fetchImpl);
-  if (!user) return json(401, { error: 'Sign in to send feedback.' });
+  if (!user) return json(401, { error: 'Sign in to use the AI editor.' });
   // admitted by the deployment's list (PLAN_FEEDBACK_ALLOWED_EMAILS) or by the database's trusted list
   const allowed = allowedAccounts(env);
   const listed = allowed.includes('*') || (user.guest ? allowed.includes('guests') : allowed.includes(user.email.toLowerCase()));
   const admitted = listed || (!user.guest && (await trustedInDatabase(request, env, fetchImpl)));
-  if (!admitted) return json(403, { error: user.guest ? 'Feedback without an account is not turned on for this deployment.' : 'Plan feedback is not turned on for this account.' });
+  if (!admitted) return json(403, { error: user.guest ? 'The AI editor needs an account on this deployment.' : 'The AI editor is not turned on for this account.' });
   const conn = clientFor(request, env);
   if (!conn) return json(503, { error: 'The model service is not set up for this deployment.' });
   let body;

@@ -303,42 +303,40 @@ export const OverviewPage: React.FC<{
   const shown = [...findings].sort(bySeverity);
   return (
     <Page tab="overview">
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.9fr)_minmax(0,1fr)]">
-        <div className="space-y-4">
-          <Card title="Site Planner" action={{ label: 'Open planner', onClick: () => onGo('planner'), testid: 'overview-open-planner' }} testid="overview-plan">
-            {facts.length > 0 && <FactsBanner facts={facts} />}
-            {planSvg ? <Img svg={planSvg} alt={`Site plan, ${address}`} testid="overview-plan-image" className="h-[250px] bg-[#f3f1ea]" /> : <PlanEmpty planState={planState} testid="overview-plan-empty" className="h-[300px]" />}
-            {/* the one-line summary only when the figures strip is not there to say it (owner, 12-01: no repeat) */}
-            {headline && facts.length === 0 && <p className="mt-3 text-[15px] text-gray-900" data-testid="overview-headline">{headline}</p>}
-            {planState.state !== 'none' && planState.state !== 'generating' && planState.reason && planSvg && <p className="mt-1 text-xs text-amber-800">{planState.reason}</p>}
-          </Card>
-          <Card title="Renders" action={{ label: 'Open render workspace', onClick: () => onGo('renders'), testid: 'overview-open-renders' }} testid="overview-renders">
-            <div className="flex items-center gap-6">
-              <div className="h-28 w-64 flex-shrink-0 overflow-hidden rounded-lg bg-gray-50" data-testid="overview-render-thumb">
-                {renders.still.status === 'done'
-                  ? <img src={renders.still.src} alt="Massing preview" className="h-full w-full object-cover" />
-                  : <div className="flex h-full items-center justify-center text-xs text-gray-400">{renders.still.status === 'loading' ? <ProgressRing label="Drawing the massing" typicalMs={6000} size={44} /> : renders.massing ? 'Massing preview' : 'No building drawn'}</div>}
-              </div>
-              <div className="border-l border-gray-200 pl-6">
-                <p className="text-[17px] font-semibold text-gray-900">{renders.massing ? 'Massing preview' : 'No building to preview'}</p>
-                <p className="text-[15px] text-gray-600">{renders.finalRender ? 'A saved render belongs to this revision.' : 'Final rendering pending'}</p>
-              </div>
+      {/* the plan and the render side by side, as large as the page allows (owner, 12-01: "see the site plan and render
+          better"); the checks and the figures beneath */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <Card title="Site Planner" action={{ label: 'Open planner', onClick: () => onGo('planner'), testid: 'overview-open-planner' }} testid="overview-plan">
+          {facts.length > 0 && <FactsBanner facts={facts} />}
+          {planSvg ? <Img svg={planSvg} alt={`Site plan, ${address}`} testid="overview-plan-image" className="h-[400px] bg-[#f3f1ea]" /> : <PlanEmpty planState={planState} testid="overview-plan-empty" className="h-[400px]" />}
+          {/* the one-line summary only when the figures strip is not there to say it (owner, 12-01: no repeat) */}
+          {headline && facts.length === 0 && <p className="mt-3 text-[15px] text-gray-900" data-testid="overview-headline">{headline}</p>}
+          {planState.state !== 'none' && planState.state !== 'generating' && planState.reason && planSvg && <p className="mt-1 text-xs text-amber-800">{planState.reason}</p>}
+        </Card>
+        <Card title="Renders" action={{ label: 'Open render workspace', onClick: () => onGo('renders'), testid: 'overview-open-renders' }} testid="overview-renders">
+          <div className="relative h-[458px] overflow-hidden rounded-lg bg-gray-100" data-testid="overview-render-thumb">
+            {renders.still.status === 'done'
+              ? <img src={renders.still.src} alt="Massing preview, hero view" className="h-full w-full object-cover" />
+              : <div className="flex h-full items-center justify-center text-sm text-gray-500">{renders.still.status === 'loading' ? <ProgressRing label="Drawing the massing" typicalMs={6000} size={64} /> : renders.massing ? 'Massing preview' : 'No building drawn'}</div>}
+            <div className="absolute bottom-3 left-3 rounded-md bg-white/90 px-3 py-1.5 shadow-sm">
+              <p className="text-[14px] font-semibold text-gray-900">{renders.massing ? 'Massing preview' : 'No building to preview'}</p>
+              <p className="text-[12px] text-gray-600">{renders.finalRender ? 'A saved render belongs to this revision.' : 'Final rendering pending'}</p>
             </div>
-          </Card>
-        </div>
-        <div className="space-y-4">
-          <Card title="Code Compliance" action={{ label: 'View checks', onClick: () => onGo('compliance'), testid: 'overview-open-compliance' }} testid="overview-compliance">
-            <ul className="divide-y divide-gray-100 border-t border-gray-200">
-              {shown.map(f => (
-                <li key={f.key} className="flex items-center justify-between gap-2 py-2.5 text-[15px]"><span className="text-gray-900">{f.label}</span><StatusChip status={f.status} /></li>
-              ))}
-            </ul>
-            <p className="mt-2 text-[12px] text-gray-500">Concept checks, not an approval.</p>
-          </Card>
-          <Card title="Financials" action={{ label: 'Open pro forma', onClick: () => onGo('financials'), testid: 'overview-open-financials' }} testid="overview-financials">
-            <FinancialsSummary impact={impact} land={land} assumptions={assumptions} onPrice={onPrice} />
-          </Card>
-        </div>
+          </div>
+        </Card>
+      </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card title="Code Compliance" action={{ label: 'View checks', onClick: () => onGo('compliance'), testid: 'overview-open-compliance' }} testid="overview-compliance">
+          <ul className="divide-y divide-gray-100 border-t border-gray-200">
+            {shown.map(f => (
+              <li key={f.key} className="flex items-center justify-between gap-2 py-2.5 text-[15px]"><span className="text-gray-900">{f.label}</span><StatusChip status={f.status} /></li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[12px] text-gray-500">Concept checks, not an approval.</p>
+        </Card>
+        <Card title="Financials" action={{ label: 'Open pro forma', onClick: () => onGo('financials'), testid: 'overview-open-financials' }} testid="overview-financials">
+          <FinancialsSummary impact={impact} land={land} assumptions={assumptions} onPrice={onPrice} />
+        </Card>
       </div>
     </Page>
   );

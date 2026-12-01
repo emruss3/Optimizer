@@ -4198,6 +4198,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
   }, [scene, archStyle]);
   // true when the sheet's aerial picture stood on ground graded for it (the model says, not the survey's mere presence)
   const [sheetGraded, setSheetGraded] = useState(false);
+  // the hero shot for the Overview and Renders (owner, 12-01: "more zoomed in"): the same model, the camera closer and lower
+  const renderHeroView = useCallback(async (widthPx: number, heightPx: number): Promise<string> => {
+    const [{ renderAerialImage }, data] = await Promise.all([import('./render3d/still'), sheetModelData()]);
+    return renderAerialImage({ data, widthPx, heightPx, zoom: 2.1, elevationDeg: 15 });
+  }, [sheetModelData]);
   const renderSheetView = useCallback(async (widthPx: number, heightPx: number): Promise<string> => {
     const [{ renderAerialImage }, data] = await Promise.all([import('./render3d/still'), sheetModelData()]);
     return renderAerialImage({ data, widthPx, heightPx, onGraded: setSheetGraded });
@@ -4763,9 +4768,30 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
   const shellPlanSvg = useMemo(() => {
     if ((projectTab !== 'overview' && projectTab !== 'compliance' && projectTab !== 'documents') || !scene || classicDrawing) return null;
     try {
-      const d = sheetLayout(scene, 'slide').draw;
+      const lay = sheetLayout(scene, 'slide');
+      const d = lay.draw;
+      // the parcel and what is built on it, with a margin, at a wide frame (owner, 12-01: see the site plan better);
+      // the whole drawing area when the parcel is not known
+      let box = { x: d.x + 3, y: d.y + 3, w: d.w - 6, h: d.h - 6 };
+      const pts = (scene.parcel?.polygons ?? []).flatMap(poly => poly[0] ?? []);
+      if (pts.length >= 3) {
+        const e = scene.extentFt, cx = (e.minX + e.maxX) / 2, cy = (e.minY + e.maxY) / 2;
+        const px = d.x + d.w / 2, py = d.y + d.h / 2;
+        const xs = pts.map(p => px + (p[0] - cx) * lay.k), ys = pts.map(p => py - (p[1] - cy) * lay.k);
+        let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        const padX = (x1 - x0) * 0.12 + 6, padY = (y1 - y0) * 0.12 + 6;
+        x0 -= padX; x1 += padX; y0 -= padY; y1 += padY;
+        const aspect = 1.9;
+        if ((x1 - x0) / (y1 - y0) < aspect) { const grow = ((y1 - y0) * aspect - (x1 - x0)) / 2; x0 -= grow; x1 += grow; }
+        else { const grow = ((x1 - x0) / aspect - (y1 - y0)) / 2; y0 -= grow; y1 += grow; }
+        // never past the drawing area: the title block and the sheet border stay out of the picture
+        const L = d.x + 3, R = d.x + d.w - 3, T = d.y + 3, B = d.y + d.h - 3;
+        if (x1 - x0 > R - L) { x0 = L; x1 = R; } else if (x0 < L) { x1 += L - x0; x0 = L; } else if (x1 > R) { x0 -= x1 - R; x1 = R; }
+        if (y1 - y0 > B - T) { y0 = T; y1 = B; } else if (y0 < T) { y1 += T - y0; y0 = T; } else if (y1 > B) { y0 -= y1 - B; y1 = B; }
+        box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      }
       return renderSitePlanSheet(scene, sheetsTitleWithAccess, 'slide').svg
-        .replace(/width="[^"]*in" height="[^"]*in" viewBox="[^"]*"/, `viewBox="${d.x + 3} ${d.y + 3} ${d.w - 6} ${d.h - 6}"`);
+        .replace(/width="[^"]*in" height="[^"]*in" viewBox="[^"]*"/, `viewBox="${box.x.toFixed(1)} ${box.y.toFixed(1)} ${box.w.toFixed(1)} ${box.h.toFixed(1)}"`);
     } catch { return null; }
   }, [projectTab, scene, classicDrawing, sheetsTitleWithAccess]);
   // a still of the 3D massing for the Overview and Renders: drawn once per revision, only while one of them is open
@@ -4778,10 +4804,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
     if (!force && stillRunRef.current === rev) return;
     stillRunRef.current = rev;
     setAerialStill({ rev, state: { status: 'loading' } });
-    renderSheetView(1280, 600)
+    renderHeroView(1280, 640)
       .then(src => setAerialStill(p => (p?.rev === rev ? { rev, state: { status: 'done', src } } : p)))
       .catch(() => setAerialStill(p => (p?.rev === rev ? { rev, state: { status: 'error' } } : p)));
-  }, [scene, classicDrawing, renderSheetView]);
+  }, [scene, classicDrawing, renderHeroView]);
   useEffect(() => {
     if (projectTab === 'overview' || projectTab === 'renders') drawAerialStill();
   }, [projectTab, drawAerialStill]);
