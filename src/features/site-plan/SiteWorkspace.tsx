@@ -93,7 +93,7 @@ import { StreetProfilePanel, buildStreetProfiles } from './ui/StreetProfile';
 import { reconcileUnitMix } from './ui/unitMixReconcile';
 import { FinancialsPanel } from './ui/FinancialsPanel';
 import { PlanFrontierCard } from './ui/PlanFrontierCard';
-import { fetchPlanFinancials, financialsPlan, financialsReasonText, type Financials, type FinancialsOptions } from './api/planFinancials';
+import { fetchPlanFinancials, fetchPlanLandValue, financialsPlan, financialsReasonText, type Financials, type FinancialsOptions, type PlanLandValue } from './api/planFinancials';
 import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, type LanesReference } from './housing/theLanesRoute';
 import {
   compilePlannerContext,
@@ -4115,6 +4115,21 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
     const t = setTimeout(runFinancials, financials.status === 'idle' ? 0 : 900);
     return () => clearTimeout(t);
   }, [pricingWanted, financialsKey, financials.key, financials.status, runFinancials]);
+  // the land values (supported land price, downside land value, last sale), solved once the plan is priced, under the
+  // same options; a result for an older plan or options is dropped
+  const [landValue, setLandValue] = useState<{ key: string; status: 'loading' | 'done'; data: PlanLandValue | null } | null>(null);
+  useEffect(() => {
+    if (financials.status !== 'done' || financials.key !== financialsKey || !financials.data?.available) return;
+    if (landValue?.key === financialsKey) return;
+    const plan = financialsSheet ? financialsPlan(financialsSheet) : null;
+    if (!plan || contextOgcFid == null) return;
+    const key = financialsKey;
+    setLandValue({ key, status: 'loading', data: null });
+    fetchPlanLandValue(contextOgcFid, plan, financialsOpt)
+      .then(data => setLandValue(p => (p?.key === key ? { key, status: 'done', data } : p)))
+      .catch(err => setLandValue(p => (p?.key === key ? { key, status: 'done', data: { available: false, reason: String(err) } } : p)));
+  }, [financials.status, financials.key, financials.data, financialsKey, landValue?.key, financialsSheet, contextOgcFid, financialsOpt]);
+  const landState = landValue?.key === financialsKey ? landValue : null;
   // the result the impact card and Overview may show: only one that belongs to the plan on the sheet now
   const impactState: ImpactState = !financialsSheet ? { status: 'none' }
     : financials.status === 'loading' ? { status: 'loading' }
@@ -6015,6 +6030,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
               facts={overviewFacts}
               findings={complianceList}
               impact={impactState}
+              land={landState}
               assumptions={assumptionsLabel(financialsOpt)}
               renders={{ massing: !!scene?.buildings.length, finalRender: false, still: stillState }}
               onGo={setProjectTab}
@@ -6058,7 +6074,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
           {projectTab === 'financials' && (
             <FinancialsPage
               state={financials}
+              land={landState}
               options={financialsOpt}
+              onOptions={o => setFinancialsOpt(o)}
+              onRun={runFinancials}
+              drawnUnits={financialsSheet?.units ?? null}
+              drawnMix={financialsDrawnMix}
               planLine={[planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
