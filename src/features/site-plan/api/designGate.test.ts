@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { designStateOf, pricingIdentity, currentResult } from './designGate';
+import { designStateOf, pricingIdentity, currentResult, takeoffGaps } from './designGate';
 
 const takeoff = { kind: 'mf', units: 185, gsf: 190911, stories: 6 };
 const opt = { hold_years: 5 };
@@ -27,5 +27,15 @@ describe('design-first underwriting (owner, 12-01)', () => {
     expect(currentResult(done(pricingIdentity({ ogcFid: 553602, revision: 'r1', takeoff, options: { hold_years: 7 } })), here, 'ready', false).data).toBeNull();
     expect(currentResult(done(here), here, 'drawing', true)).toEqual({ status: 'idle', data: null });
     expect(currentResult(done(here), here, 'none', true)).toEqual({ status: 'idle', data: null });
+  });
+
+  it('validates the takeoff for its product: missing quantities stop pricing instead of counting as zero', () => {
+    expect(takeoffGaps({ kind: 'mf', units: 185, gsf: 190911 })).toEqual([]);
+    expect(takeoffGaps({ kind: 'mf', units: 185, gsf: 0 })).toEqual(['gross floor area']);
+    expect(takeoffGaps({ kind: 'sf', units: 24, siteAcres: 6.1, streetFt: 0 })).toEqual([]);
+    expect(takeoffGaps({ kind: 'sf', units: 24, siteAcres: null, streetFt: null })).toEqual(['site area', 'street length']);
+    expect(takeoffGaps({ kind: 'th', units: 0, siteAcres: 2 })).toEqual(['homes']);
+    expect(designStateOf({ hasTakeoff: true, drawing: false, revision: 'r1', gaps: ['street length'] })).toBe('incomplete');
+    expect(currentResult({ status: 'done', data: 1, key: 'k' }, 'k', 'incomplete', true)).toEqual({ status: 'idle', data: null });
   });
 });

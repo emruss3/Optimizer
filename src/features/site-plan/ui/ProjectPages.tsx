@@ -574,9 +574,11 @@ export const FinancialsPage: React.FC<{
   /** a completed design is on the sheet: without one the page offers Site Planner and nothing priced */
   hasPlan?: boolean;
   /** the design behind the page (design-first rule, 12-01): none yet, the planner drawing it, or completed */
-  designState?: 'none' | 'drawing' | 'ready';
+  designState?: 'none' | 'drawing' | 'incomplete' | 'ready';
+  /** what the design's takeoff lacks for its product, when it is incomplete */
+  takeoffMissing?: string[];
   onDrawPlan?: () => void;
-}> = ({ state, land = null, hasPlan = true, designState, onDrawPlan, options, onOptions, onRun, drawnUnits, drawnMix, planLine, openCheck, panel, frontier, onViewCheck }) => {
+}> = ({ state, land = null, hasPlan = true, designState, takeoffMissing = [], onDrawPlan, options, onOptions, onRun, drawnUnits, drawnMix, planLine, openCheck, panel, frontier, onViewCheck }) => {
   const [tab, setTab] = useState<FinTab>('summary');
   const f: FinancialsResult | null = state.status === 'done' && state.data && state.data.available ? state.data : null;
   const yoc = f?.yield_and_coverage?.stabilized_yield_on_cost;
@@ -633,10 +635,12 @@ export const FinancialsPage: React.FC<{
         // design-first (owner, 12-01): no completed site plan, no economics, no alternate totals, no fallback proforma
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 px-5 py-4" data-testid="financials-draw-plan" data-design={designState ?? 'none'}>
           <div>
-            <p className="text-[16px] font-semibold text-gray-900">{designState === 'drawing' ? 'The planner is drawing this design' : 'No completed site plan to price'}</p>
+            <p className="text-[16px] font-semibold text-gray-900">{designState === 'drawing' ? 'The planner is drawing this design' : designState === 'incomplete' ? 'This design cannot be priced yet' : 'No completed site plan to price'}</p>
             <p className="text-[14px] text-gray-700">
               {designState === 'drawing'
                 ? 'Financials price the design when it finishes. No figures from an earlier plan or a density assumption are shown meanwhile.'
+                : designState === 'incomplete'
+                ? `Its takeoff is missing ${takeoffMissing.join(', ')}. Missing quantities are not priced as zero or filled with assumed figures; redraw or complete the design in the Site Planner.`
                 : 'Underwriting prices the site design the planner draws. Design the site, or open a saved design, and its budget, cash flow, waterfall and returns appear here.'}
             </p>
           </div>

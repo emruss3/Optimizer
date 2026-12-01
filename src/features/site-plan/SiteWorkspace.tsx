@@ -142,7 +142,7 @@ import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTa
 import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
 import { BUILD_STAMP } from '../../lib/buildInfo';
 import { FinancialsV5 } from './finance/FinancialsV5';
-import { currentResult, designStateOf, pricingIdentity } from './api/designGate';
+import { currentResult, designStateOf, pricingIdentity, takeoffGaps, type TakeoffSheet } from './api/designGate';
 import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
 import { baselineGap, pricingKey, readBaseline, sameSheet, writeBaseline, type FinancialsSheet, type ImpactBaseline } from './api/financialImpact';
@@ -4103,7 +4103,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // with the same units and GSF but different geometry are different revisions, so they never share a result.
   const planRevisionForPricing = scene?.identity.planRevision ?? null;
   const designDrawing = isGenerating || isGeneratingLots || plannerLoading;
-  const designState = designStateOf({ hasTakeoff: !!financialsSheet, drawing: designDrawing, revision: planRevisionForPricing });
+  const takeoffMissing = takeoffGaps(financialsSheet as TakeoffSheet | null);
+  const designState = designStateOf({ hasTakeoff: !!financialsSheet, drawing: designDrawing, revision: planRevisionForPricing, gaps: takeoffMissing });
   const designReady = designState === 'ready';
   const financialsKey = pricingIdentity({ ogcFid: contextOgcFid, revision: planRevisionForPricing, takeoff: financialsSheet, options: financialsOpt });
   const financialsSeq = useRef(0);
@@ -6126,6 +6127,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               land={landState}
               hasPlan={designReady}
               designState={designState}
+              takeoffMissing={takeoffMissing}
               onDrawPlan={() => setProjectTab('planner')}
               options={financialsOpt}
               onOptions={o => setFinancialsOpt(o)}

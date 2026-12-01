@@ -21,7 +21,7 @@ Rule: no designed site, no parcel underwriting. Underwriting prices the complete
 - 176 files and 1,521 tests pass.
 
 ## Not done (release work, as the brief says)
-- Product-specific takeoff completeness: subdivision and townhome lots, streets and sitework reconciliation beyond "a takeoff exists".
+- Deeper takeoff reconciliation: footprint allowances and sitework quantities line by line. Done: `takeoffGaps` stops pricing when multifamily lacks units or GFA, a subdivision lacks lots, site area or street length (0 counts), or townhomes lack homes or site area, and Financials names what is missing.
 - End-to-end provenance on every export.
 - Production-equivalent generation, failure and stale-request tests in a browser.
 - A named blank project path, and a fuller archive view for the legacy project screens. The wizard components remain in the code, unreachable from the map.
