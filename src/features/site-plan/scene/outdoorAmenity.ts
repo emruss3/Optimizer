@@ -15,5 +15,12 @@ export function isOutdoorAmenityName(name: string | null | undefined): boolean {
   return /\bpool\b/i.test(name) || /\boutdoor\s+deck\b/i.test(name) || /\bopen\s+deck\b/i.test(name);
 }
 
+/** Legacy "Clubhouse + Pool" is an enclosed, undivided program footprint.
+ * Only a pool-specific reservation can receive a separate basin. */
+export function outdoorAmenityKind(name: string | null | undefined, outdoor?: unknown, use?: unknown): 'pool' | 'deck' | undefined {
+  if (use === 'pool' || (isOutdoorAmenityName(name) && /\bpool\b/i.test(name ?? ''))) return 'pool';
+  return outdoor === true || use === 'deck' || isOutdoorAmenityName(name) ? 'deck' : undefined;
+}
+
 /** Deck height assumption (feet): a paved outdoor surface, not a story. */
 export const OUTDOOR_DECK_HEIGHT_FT = 0.5;

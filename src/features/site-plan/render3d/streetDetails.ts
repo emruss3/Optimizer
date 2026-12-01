@@ -26,6 +26,18 @@ export function approachCut({ start, end, width }: NonNullable<RenderSlab['appro
   };
 }
 
+/** Cut the lower ground sheets, not the water itself. The fitted basin
+ * supplies a rectangular ring in the same local metre frame as those sheets. */
+export function poolBasinCut(slab: RenderSlab): SurfaceCut | null {
+  if (slab.surface !== 'pool-water' || (slab.polygon[0]?.[0]?.[2] ?? 0) > 0.2) return null;
+  const [a, b, c, d] = slab.polygon[0] ?? [];
+  if (!a || !b || !c || !d) return null;
+  const mid = (p: number[], q: number[]): [number, number] => [((p[0] ?? 0) + (q[0] ?? 0)) / 2, ((p[1] ?? 0) + (q[1] ?? 0)) / 2];
+  const width = Math.hypot((d[0] ?? 0) - (a[0] ?? 0), (d[1] ?? 0) - (a[1] ?? 0));
+  return approachCut({ start: mid(a, d), end: mid(b, c), width: width + 0.008,
+    threshold: 0, pavement: 0, kind: 'walk' });
+}
+
 export function cutGround(geometry: THREE.BufferGeometry, cuts: SurfaceCut[]): THREE.BufferGeometry {
   geometry.computeBoundingBox();
   const box = geometry.boundingBox!;

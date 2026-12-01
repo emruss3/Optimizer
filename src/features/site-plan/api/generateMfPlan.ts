@@ -68,6 +68,10 @@ export const AMENITY_GROUND_FLOOR_SHARE = 0.5;
 
 /** Puts each amenity either into its host building's ground floor or on the sheet as its own one-story building. */
 function placeAmenity(elements: Element[], amenity: Element): void {
+  if (amenity.properties?.outdoor === true || isOutdoorAmenityName(amenity.name)) {
+    elements.push(amenity);
+    return;
+  }
   const host = amenityHost(amenity.geometry as Polygon, elements);
   if (host && host.share >= AMENITY_GROUND_FLOOR_SHARE) {
     const b = elements[host.index];

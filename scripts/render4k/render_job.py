@@ -439,6 +439,27 @@ def slot_material(slot):
         link(tint, bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.4
         bsdf.inputs["Metallic"].default_value = 0.8
+    elif slot == "pool-deck":
+        pavers = nt.nodes.new("ShaderNodeTexBrick")
+        link(nt.nodes.new("ShaderNodeTexCoord").outputs["Object"], pavers.inputs["Vector"])
+        pavers.inputs["Scale"].default_value = 1.0
+        pavers.inputs["Brick Width"].default_value = 0.6
+        pavers.inputs["Row Height"].default_value = 0.6
+        pavers.inputs["Mortar Size"].default_value = 0.007
+        pavers.inputs["Color1"].default_value = (0.66, 0.64, 0.60, 1)
+        pavers.inputs["Color2"].default_value = (0.85, 0.82, 0.77, 1)
+        pavers.inputs["Mortar"].default_value = (0.32, 0.30, 0.27, 1)
+        link(_mix(nt, tint, pavers.outputs["Color"], 1.0), bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 0.87
+    elif slot == "pool-water":
+        link(tint, bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 0.20
+        bsdf.inputs["IOR"].default_value = 1.333
+        bsdf.inputs["Coat Weight"].default_value = 0.65
+        ripple = nt.nodes.new("ShaderNodeTexNoise")
+        ripple.inputs["Scale"].default_value = 15.0
+        link(nt.nodes.new("ShaderNodeTexCoord").outputs["Object"], ripple.inputs["Vector"])
+        _bump(nt, bsdf, ripple.outputs["Fac"], 0.23, 0.013)
     elif slot == "water":
         bsdf.inputs["Base Color"].default_value = (0.038, 0.10, 0.12, 1)
         bsdf.inputs["Roughness"].default_value = 0.15
