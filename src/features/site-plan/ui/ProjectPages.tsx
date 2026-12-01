@@ -14,6 +14,7 @@ import type { ScheduleRow } from '../api/exhibitSchedule';
 import { EXPORT_COPY, type ExportChoice } from './ExportMenu';
 import { impactRows } from '../api/financialImpact';
 import type { ImpactState } from './FinancialImpact';
+import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
 import { financialsReasonText, FINANCIALS_NO_SESSION, landText, pct, readFlag, usd, type Financials, type FinancialsOptions, type FinancialsResult, type PlanLandValue } from '../api/planFinancials';
 
 /** The land values as the pages receive them: still solving, or the answer (which may say why there is none). */
@@ -22,14 +23,15 @@ import { ProgressRing } from './ProgressRing';
 
 /* ── header ────────────────────────────────────────────────────────────── */
 
-/** The project header: product, where you are (Projects returns to the map), the revision's state and Generate OM. */
+/** The project header: product, Back to map, the parcel, the revision's state and the document package (audit db04c14:
+ *  the header promises only what the app does; Generate OM returns when a complete memorandum is built). */
 export const ProjectHeader: React.FC<{
   address: string;
   /** true: the plan on the sheet is a saved version; false: a draft; null: nothing drawn */
   saved: boolean | null;
   onBack?: () => void;
   onClose?: () => void;
-  /** Generate OM opens Documents with the current revision; the app builds no OM yet, and Documents says so */
+  /** opens Documents: the exhibit and report package for the current revision */
   onGenerateOm: () => void;
   buildStamp?: string;
 }> = ({ address, saved, onBack, onClose, onGenerateOm, buildStamp }) => (
@@ -37,10 +39,10 @@ export const ProjectHeader: React.FC<{
     <span className="whitespace-nowrap text-[17px] font-bold tracking-tight text-gray-900">Parcel Proforma</span>
     <span className="h-6 w-px flex-shrink-0 bg-gray-200" aria-hidden />
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-[15px]">
-      {onBack
-        ? <button type="button" onClick={onBack} className="whitespace-nowrap text-gray-500 hover:text-gray-900" data-testid="project-back" aria-label="Back to map">Projects</button>
-        : <span className="text-gray-500">Projects</span>}
-      <span className="text-gray-300" aria-hidden>/</span>
+      {onBack && <>
+        <button type="button" onClick={onBack} className="whitespace-nowrap text-gray-500 hover:text-gray-900" data-testid="project-back">← Back to map</button>
+        <span className="text-gray-300" aria-hidden>/</span>
+      </>}
       <span className="truncate font-medium text-gray-900" data-testid="project-address">{address}</span>
     </nav>
     <div className="ml-auto flex flex-shrink-0 items-center gap-2">
@@ -48,9 +50,9 @@ export const ProjectHeader: React.FC<{
       {saved != null && (
         <span className="rounded-md bg-gray-100 px-3 py-1 text-sm text-gray-700" data-testid="project-saved-state">{saved ? 'Saved' : 'Draft'}</span>
       )}
-      <button type="button" onClick={onGenerateOm} data-testid="project-generate-om" title="The offering memorandum is built in Documents from this revision"
+      <button type="button" onClick={onGenerateOm} data-testid="project-generate-om" title="The site plan, 3D image, exhibit set and report for this revision"
         className="whitespace-nowrap rounded-md bg-blue-600 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-blue-700">
-        Generate OM
+        Open document package
       </button>
       {onClose && (
         <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100" aria-label="Close site planner" title="Close (Esc)" data-testid="project-close">
@@ -225,16 +227,35 @@ const Img: React.FC<{ svg?: string | null; src?: string | null; alt: string; tes
 export type StillState = { status: 'idle' | 'loading' | 'error' | 'none' } | { status: 'done'; src: string };
 
 /** What the plan says right now when nothing usable is drawn (the KPI strip's own empty states). */
-export interface PlanState { state: 'none' | 'generating' | 'blocked' | 'failed' | 'reference'; reason?: string }
+/** what the planner is doing (audit db04c14: a normal wait never reads as a blocked site): loading the zoning context,
+ *  drawing, a real block, a failed solve, or a reference plan */
+export interface PlanState { state: 'none' | 'context' | 'generating' | 'blocked' | 'failed' | 'reference'; reason?: string }
 
 const PlanEmpty: React.FC<{ planState: PlanState; testid: string; className?: string }> = ({ planState, testid, className = 'h-72' }) => (
   <div className={`flex items-center justify-center rounded-lg border border-dashed border-gray-300 text-sm text-gray-500 ${className}`} data-testid={testid}>
-    {planState.state === 'generating' ? <ProgressRing label="The planner is drawing the plan" typicalMs={15000} size={64} /> : planState.reason ?? 'No plan drawn yet.'}
+    {planState.state === 'generating' ? <ProgressRing label="The planner is drawing the plan" typicalMs={15000} size={64} />
+      : planState.state === 'context' ? <ProgressRing label={planState.reason ?? 'Loading the zoning context'} typicalMs={8000} size={64} />
+      : planState.reason ?? 'No plan drawn yet.'}
   </div>
 );
 
 /** The financial figures the Overview shows: the proforma's own, or why there are none. */
-const FinancialsSummary: React.FC<{ impact: ImpactState; land: LandState; assumptions: string; onPrice: () => void }> = ({ impact, land, assumptions, onPrice }) => {
+const FinancialsSummary: React.FC<{ impact: ImpactState; land: LandState; assumptions: string; onPrice: () => void; detailed?: DetailedHeadline | null; detailedPending?: boolean; onOpenFinancials?: () => void }> = ({ impact, land, assumptions, onPrice, detailed = null, detailedPending = false, onOpenFinancials }) => {
+  // one answer (audit db04c14): the detailed model the Financials tab runs, formatted as that tab formats it
+  if (detailed) {
+    return (
+      <>
+        <span className="mb-1 inline-block rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1 text-[13px] font-semibold text-emerald-800" data-testid="overview-fin-source">Detailed model · {detailed.caseName} · the same figures as Financials</span>
+        <span className="mb-3 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[13px] text-gray-800" data-testid="overview-assumptions">{assumptions}</span>
+        <ul className="divide-y divide-gray-100">
+          {headlineRows(detailed).map(r => (
+            <li key={r.key} className="flex justify-between gap-3 py-2 text-[15px]" data-testid={`overview-fin-${r.key}`}><span className="text-gray-800">{r.label}</span><span className="text-right tabular-nums text-gray-900">{r.current}</span></li>
+          ))}
+        </ul>
+        {onOpenFinancials && <button type="button" onClick={onOpenFinancials} className="mt-2 text-[13px] font-medium text-blue-700 hover:underline" data-testid="overview-fin-reconcile">How this differs from the engine's preliminary estimate →</button>}
+      </>
+    );
+  }
   if (impact.status !== 'done') {
     return impact.status === 'loading' ? <ProgressRing label="Pricing the plan" typicalMs={4000} size={56} className="py-3" />
       : impact.status === 'unavailable' ? <p className="text-sm text-gray-600">{impact.reason === FINANCIALS_NO_SESSION || impact.reason === 'sign_in_required' ? FINANCIALS_NO_SESSION : `No proforma for this plan: ${financialsReasonText(impact.reason)}`}</p>
@@ -253,7 +274,8 @@ const FinancialsSummary: React.FC<{ impact: ImpactState; land: LandState; assump
   if (lv?.last_sale) rows.unshift({ key: 'sale', label: `Last sale${lv.last_sale.date ? ` (${lv.last_sale.date.slice(0, 4)})` : ''}`, current: usd(lv.last_sale.price, true), note: 'the parcel\'s last recorded sale' });
   return (
     <>
-      <span className="mb-3 inline-block rounded-md border border-gray-300 px-3 py-1 text-[14px] text-gray-800" data-testid="overview-assumptions">{assumptions}</span>
+      <span className="mb-1 inline-block rounded-md border border-amber-200 bg-amber-50 px-3 py-1 text-[13px] font-semibold text-amber-900" data-testid="overview-fin-source">{detailedPending ? 'Preliminary estimate · the detailed model is running' : 'Preliminary estimate (annual screen)'}</span>
+      <span className="mb-3 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[14px] text-gray-800" data-testid="overview-assumptions">{assumptions}</span>
       <ul className="divide-y divide-gray-100">
         {rows.map(r => (
           <li key={r.key} className="flex justify-between gap-3 py-2 text-[15px]" data-testid={`overview-fin-${r.key}`}>
@@ -315,7 +337,10 @@ export const OverviewPage: React.FC<{
   renders: { massing: boolean; finalRender: boolean; still: StillState };
   onGo: (t: ProjectTab) => void;
   onPrice: () => void;
-}> = ({ address, planSvg, headline, planState, facts = [], findings, impact, land = null, assumptions, renders, onGo, onPrice }) => {
+  /** the detailed model's answer, once ready (audit db04c14) */
+  detailed?: DetailedHeadline | null;
+  detailedPending?: boolean;
+}> = ({ address, planSvg, headline, planState, facts = [], findings, impact, land = null, assumptions, renders, onGo, onPrice, detailed = null, detailedPending = false }) => {
   const shown = [...findings].sort(bySeverity);
   return (
     <Page tab="overview">
@@ -351,7 +376,7 @@ export const OverviewPage: React.FC<{
           <p className="mt-2 text-[12px] text-gray-500">Concept checks, not an approval.</p>
         </Card>
         <Card title="Financials" action={{ label: 'Open pro forma', onClick: () => onGo('financials'), testid: 'overview-open-financials' }} testid="overview-financials">
-          <FinancialsSummary impact={impact} land={land} assumptions={assumptions} onPrice={onPrice} />
+          <FinancialsSummary impact={impact} land={land} assumptions={assumptions} onPrice={onPrice} detailed={detailed} detailedPending={detailedPending} onOpenFinancials={() => onGo('financials')} />
         </Card>
       </div>
     </Page>
@@ -629,13 +654,15 @@ export const FinancialsPage: React.FC<{
         </div>
         {hasPlan && <dl className="ml-auto flex divide-x divide-gray-200" data-testid="financials-headline-figures">
           {([
-            [lv?.last_sale ? `Last sale${lv.last_sale.date ? ` (${lv.last_sale.date.slice(0, 4)})` : ''}` : 'Last sale', lv?.last_sale ? usd(lv.last_sale.price, true) : solving ? '…' : '—', lv?.last_sale ? 'The parcel\'s last recorded sale. No asking price is on file.' : 'No recorded sale or asking price is on file for this parcel.', null],
+            // a missing sale is said only once the lookup has answered; until then it reads as pending (audit db04c14)
+            [lv?.last_sale ? `Last sale${lv.last_sale.date ? ` (${lv.last_sale.date.slice(0, 4)})` : ''}` : 'Last sale', lv?.last_sale ? usd(lv.last_sale.price, true) : land?.status === 'done' ? 'None on file' : 'Looking up…',
+              lv?.last_sale ? 'The parcel\'s last recorded sale. No asking price is on file.' : land?.status === 'done' ? 'No recorded sale or asking price is on file for this parcel.' : 'Looking up the parcel\'s sale record…', null],
             ['Supported land price', !f ? '—' : solving ? '…' : lv ? sup.value : 'Not modeled', lv?.basis ?? null, sup.note],
             ['Downside land value', !f ? '—' : solving ? '…' : lv ? down.value : '—', lv?.downside?.exit_cap != null ? `The same solve at the Bear case's ${pct(lv.downside.exit_cap, 2)} exit cap.` : null, down.note],
           ] as Array<[string, string, string | null, string | null]>).map(([label, value, title, note]) => (
             <div key={label} className="px-8 first:pl-0" title={title ?? undefined} data-testid={`financials-headline-${label.toLowerCase().startsWith('last sale') ? 'sale' : label.toLowerCase().replace(/[^a-z]+/g, '-')}`}>
               <dt className="text-[15px] text-gray-700">{label}</dt>
-              <dd className={`text-[30px] font-semibold tabular-nums ${value === 'Not modeled' || value === '—' || value === '…' ? 'text-gray-400' : 'text-gray-900'}`}>{value}</dd>
+              <dd className={`text-[30px] font-semibold tabular-nums ${value === 'Not modeled' || value === '—' || value === '…' || value === 'Looking up…' || value === 'None on file' ? 'text-gray-400' : 'text-gray-900'}`}>{value}</dd>
               {note && <dd className="text-[12px] text-amber-800">{note}</dd>}
             </div>
           ))}

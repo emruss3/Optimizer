@@ -161,7 +161,8 @@ const CadenceChart: React.FC<{ r: ForSaleResult }> = ({ r }) => {
 };
 
 export const ForSaleFinancials: React.FC<{
-  fin: FinancialsResult;
+  /** null while the engine is still pricing the design (audit db04c14: the view shows from the start) */
+  fin: FinancialsResult | null;
   ogcFid: number;
   address: string;
   homes: number;
@@ -169,23 +170,48 @@ export const ForSaleFinancials: React.FC<{
   planLine?: string | null;
   /** for tests: sources already fetched */
   initialSources?: SourcesState;
-}> = ({ fin, ogcFid, address, homes, kind, planLine, initialSources }) => {
-  const [src, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
-  const [over, setOver] = useState<Partial<ForSaleValues>>({});
+  /** the workspace's sources and edits, so Overview shows this tab's answer (audit db04c14) */
+  sources?: SourcesState | undefined;
+  overrides?: Partial<ForSaleValues>;
+  onOverrides?: React.Dispatch<React.SetStateAction<Partial<ForSaleValues>>>;
+}> = ({ fin, ogcFid, address, homes, kind, planLine, initialSources, ...ctl }) => {
+  const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
+  const src = ctl.sources ?? srcInner;
+  const [overInner, setOverInner] = useState<Partial<ForSaleValues>>({});
+  const over = ctl.overrides ?? overInner, setOver = ctl.onOverrides ?? setOverInner;
   const [gran, setGran] = useState<'Annual' | 'Monthly'>('Annual');
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
-    if (initialSources) return;
+    if (initialSources || ctl.sources) return;
     let live = true;
     setSrc({ status: 'loading' });
     fetchProformaSources(ogcFid).then(d => live && setSrc({ status: 'done', data: d })).catch(e => live && setSrc({ status: 'error', error: e instanceof Error ? e.message : String(e) }));
     return () => { live = false; };
-  }, [ogcFid, initialSources]);
-  const specs = useMemo(() => (src.status === 'done' ? forSaleSpecs(fin, src.data, homes, kind) : null), [src, fin, homes, kind]);
+  }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const specs = useMemo(() => (src.status === 'done' && fin ? forSaleSpecs(fin, src.data, homes, kind) : null), [src, fin, homes, kind]);
   const values = useMemo(() => (specs ? ({ ...Object.fromEntries(specs.map(s => [s.key, s.value])), ...over } as ForSaleValues) : null), [specs, over]);
   const r = useMemo(() => (values ? runForSale(values) : null), [values]);
   if (src.status === 'error') return <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">The database inputs did not load: {src.error}</p>;
-  if (!specs || !values || !r) return <p className="p-6 text-sm text-gray-600" data-testid="fs-loading">Loading the database inputs…</p>;
+  if (!specs || !values || !r) {
+    const steps: Array<[string, 'done' | 'running' | 'waiting']> = [
+      ['The engine prices the design (home size, sale price, site work, fees)', fin ? 'done' : 'running'],
+      ['Database inputs load (cadence, loan, waterfall, home costs)', src.status === 'done' ? 'done' : fin || src.status === 'loading' ? 'running' : 'waiting'],
+      ['The rolling build-and-sell model runs', 'waiting'],
+    ];
+    return (
+      <div className="space-y-4" data-testid="for-sale" data-state="pricing">
+        <div className="px-1"><h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1><p className="text-[15px] text-gray-600">For-sale development · {address}</p></div>
+        <section className="rounded-xl border border-gray-200 bg-white p-5" data-testid="fs-loading">
+          <p className="mb-3 text-[13px] text-gray-600">The figures appear here, in place, when pricing finishes.</p>
+          <ol className="space-y-1.5 text-[14px]">{steps.map(([label, st], k) => (
+            <li key={label} className="flex items-center gap-2" data-state={st}>
+              <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold ${st === 'done' ? 'bg-emerald-100 text-emerald-800' : st === 'running' ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-500'}`}>{st === 'done' ? '✓' : k + 1}</span>
+              <span className={st === 'waiting' ? 'text-gray-500' : 'text-gray-900'}>{label}</span>{st === 'running' && <span className="text-[12px] text-blue-700">running…</span>}
+            </li>))}</ol>
+        </section>
+      </div>
+    );
+  }
   const t = r.totals, c = r.capital;
   const edited = Object.keys(over).length;
   const ys = forSaleByYear(r);

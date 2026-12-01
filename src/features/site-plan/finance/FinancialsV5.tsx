@@ -12,8 +12,8 @@ import { buildBasis, caseValues, compRecommendations, CASES, type CaseName, type
 import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
 import { supabase } from '../../../lib/supabase';
 
-const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Development Budget', 'Operating Expenses', 'Financing & Carry', 'Cash Flow', 'GP / LP Waterfall', 'Sensitivity'] as const;
-type SubTab = (typeof SUBTABS)[number];
+export const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Development Budget', 'Operating Expenses', 'Financing & Carry', 'Cash Flow', 'GP / LP Waterfall', 'Sensitivity'] as const;
+export type SubTab = (typeof SUBTABS)[number];
 export type Overrides = Partial<Record<CaseName, Partial<ModelValues>>>;
 
 const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
@@ -29,7 +29,8 @@ const unitSuffix: Record<InputUnit, string> = { usd: '', usd_month: '/ mo', usd_
 const isMoney = (u: InputUnit) => u === 'usd' || u === 'usd_month' || u === 'usd_unit_yr' || u === 'psf';
 
 export const FinancialsV5: React.FC<{
-  fin: FinancialsResult;
+  /** null while the engine is still pricing the design: the view and its tabs show from the start (audit db04c14) */
+  fin: FinancialsResult | null;
   ogcFid: number;
   address: string;
   zoning?: string | null;
@@ -43,23 +44,36 @@ export const FinancialsV5: React.FC<{
   onReprice?: () => void;
   /** for tests: sources already fetched */
   initialSources?: SourcesState;
-}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, gsf, stories, stalls, planLine, planKey, onReprice, initialSources }) => {
-  const [src, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
-  const [tab, setTab] = useState<SubTab>('Summary');
-  const [current, setCurrent] = useState<CaseName>('Base case');
-  const [overrides, setOverrides] = useState<Overrides>({});
+  /** the workspace's sources, case and edits, so Overview shows this tab's answer (audit db04c14) */
+  sources?: SourcesState | undefined;
+  current?: CaseName;
+  onCurrent?: React.Dispatch<React.SetStateAction<CaseName>>;
+  overrides?: Overrides;
+  onOverrides?: React.Dispatch<React.SetStateAction<Overrides>>;
+  /** the selected view, kept by the workspace so it survives pricing */
+  tab?: SubTab;
+  onTab?: (t: SubTab) => void;
+}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, gsf, stories, stalls, planLine, planKey, onReprice, initialSources, ...ctl }) => {
+  const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
+  const src = ctl.sources ?? srcInner;
+  const [tabInner, setTabInner] = useState<SubTab>('Summary');
+  const tab = ctl.tab ?? tabInner, setTab = ctl.onTab ?? setTabInner;
+  const [currentInner, setCurrentInner] = useState<CaseName>('Base case');
+  const [overridesInner, setOverridesInner] = useState<Overrides>({});
+  const current = ctl.current ?? currentInner, setCurrent = ctl.onCurrent ?? setCurrentInner;
+  const overrides = ctl.overrides ?? overridesInner, setOverrides = ctl.onOverrides ?? setOverridesInner;
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialSources) return;
+    if (initialSources || ctl.sources) return;
     let live = true;
     setSrc({ status: 'loading' });
     fetchProformaSources(ogcFid).then(d => live && setSrc({ status: 'done', data: d })).catch(e => live && setSrc({ status: 'error', error: e instanceof Error ? e.message : String(e) }));
     return () => { live = false; };
-  }, [ogcFid, initialSources]);
+  }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const basis = useMemo<FinanceBasis | null>(() => (src.status === 'done' ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null }) : null), [src, fin, drawnUnits, gsf, stories, stalls, acres]);
+  const basis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null }) : null), [src, fin, drawnUnits, gsf, stories, stalls, acres]);
   const values = useMemo(() => (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides]);
   const model = useMemo(() => (basis && values ? runModel(basis.program, values) : null), [basis, values]);
   const allCases = useMemo(() => (basis ? CASES.map(c => { const v = caseValues(basis, c, overrides); return { c, v, r: runModel(basis.program, v) }; }) : []), [basis, overrides]);
@@ -101,14 +115,45 @@ export const FinancialsV5: React.FC<{
     flash('Building the workbook…');
     try {
       const { buildWorkbook, downloadWorkbook } = await import('./excelExport');
-      const wb = await buildWorkbook({ basis, cases: Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ModelValues>, current, address, zoning: zoning ?? null, planLine: planLine ?? null, fin });
+      const wb = await buildWorkbook({ basis, cases: Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ModelValues>, current, address, zoning: zoning ?? null, planLine: planLine ?? null, fin: fin! });
       await downloadWorkbook(wb, `${address.replace(/[^\w ]+/g, '').trim()} Proforma - ${current}.xlsx`);
       flash('Workbook downloaded: 17-tab format, live formulas, every input sourced on 07 Assumptions.');
     } catch (e) { flash(`The workbook did not build: ${e instanceof Error ? e.message : String(e)}`); }
   };
 
   if (src.status === 'error') return <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert" data-testid="fin5-error">The database inputs did not load: {src.error}. <button type="button" className="underline" onClick={() => setSrc({ status: 'idle' })}>Retry</button></p>;
-  if (!basis || !values || !model) return <p className="p-6 text-sm text-gray-600" data-testid="fin5-loading">Loading the database inputs…</p>;
+  if (!basis || !values || !model) {
+    // pricing: the same header and nine views from the start, the chosen view kept, and the step that is running
+    const steps: Array<[string, 'done' | 'running' | 'waiting']> = [
+      ['The engine prices the design', fin ? 'done' : 'running'],
+      ['Database inputs load (assumptions, comps, tax, fees)', src.status === 'done' ? 'done' : fin || src.status === 'loading' ? 'running' : 'waiting'],
+      ['The monthly model runs', 'waiting'],
+    ];
+    return (
+      <div className="space-y-4" data-testid="fin5" data-state="pricing">
+        <div className="px-1"><h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1><p className="text-[15px] text-gray-600">Multifamily rental development underwriting · {address}{zoning ? ` · ${zoning}` : ''}</p></div>
+        <div role="tablist" aria-label="Financials views" className="flex gap-1 overflow-x-auto border-b border-gray-200">
+          {SUBTABS.map(t => (
+            <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)} data-testid={`fin5-tab-${t.toLowerCase().replace(/[^a-z]+/g, '-')}`}
+              className={`-mb-px whitespace-nowrap border-b-[3px] px-3.5 py-2.5 text-[15px] ${tab === t ? 'border-blue-600 font-semibold text-blue-700' : 'border-transparent text-gray-700 hover:text-gray-900'}`}>{t}</button>
+          ))}
+        </div>
+        <section className="rounded-xl border border-gray-200 bg-white p-5" data-testid="fin5-pricing">
+          <h2 className="text-[18px] font-semibold text-gray-900">{tab}</h2>
+          <p className="mb-3 text-[13px] text-gray-600">{tab} appears here, in place, when pricing finishes.</p>
+          <ol className="space-y-1.5 text-[14px]">
+            {steps.map(([label, st], k) => (
+              <li key={label} className="flex items-center gap-2" data-testid={`fin5-step-${k}`} data-state={st}>
+                <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold ${st === 'done' ? 'bg-emerald-100 text-emerald-800' : st === 'running' ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-500'}`}>{st === 'done' ? '✓' : k + 1}</span>
+                <span className={st === 'waiting' ? 'text-gray-500' : 'text-gray-900'}>{label}</span>
+                {st === 'running' && <span className="text-[12px] text-blue-700">running…</span>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      </div>
+    );
+  }
   const units = model.program.totalUnits;
 
   return (
@@ -146,7 +191,7 @@ export const FinancialsV5: React.FC<{
 
       <Kpis r={model} hold={values.hold_years} />
 
-      {tab === 'Summary' && <SummaryView all={allCases} current={current} r={model} fin={fin} go={setTab} />}
+      {tab === 'Summary' && <SummaryView all={allCases} current={current} r={model} fin={fin!} go={setTab} />}
       {tab === 'Market Comps' && <CompsView basis={basis} values={values} excluded={excluded} setExcluded={setExcluded} current={current} apply={(t, v) => setValue(`rent_${t}` as ModelKey, v)} />}
       {tab === 'Revenue & Lease-up' && <RevenueView basis={basis} r={model} values={values} rows={rowsOf} />}
       {tab === 'Development Budget' && <BudgetView basis={basis} r={model} values={values} rows={rowsOf} />}

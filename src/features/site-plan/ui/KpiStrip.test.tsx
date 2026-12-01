@@ -99,9 +99,9 @@ describe('KpiStrip — the empty strip says why (1360 Brick Church Pike, 2026-11
     rerender(<KpiStrip metrics={null} investment={null} empty={{ state: 'blocked', reason: 'the selected use is not permitted as-of-right' }} />);
     expect(screen.getByTestId('kpi-empty').textContent).toContain('generation is blocked');
     rerender(<KpiStrip metrics={null} investment={null} empty={{ state: 'generating' }} />);
-    expect(screen.getByTestId('kpi-empty').textContent).toBe('Generating plan…');
+    expect(screen.getByTestId('kpi-empty').textContent).toBe('Drawing the plan…');
     rerender(<KpiStrip metrics={null} investment={null} />);
-    expect(screen.getByTestId('kpi-empty').textContent).toBe('Generating plan…');
+    expect(screen.getByTestId('kpi-empty').textContent).toBe('Drawing the plan…');
   });
 });
 
@@ -325,5 +325,20 @@ describe('KpiStrip — the proforma and the for-sale estimate (platform financia
     render(<KpiStrip metrics={base} investment={null} money={money} proforma={{ yieldOnCost: 0.0437, model: 'multifamily rental development' }} />);
     expect(screen.getByTestId('kpi-proforma-yoc').textContent).toMatch(/Yield on cost · proforma4\.37%/);
     expect(screen.queryByText(/For-sale margin/)).toBeNull();
+  });
+  it('a rental design never leads with a for-sale margin: while pricing it says so (audit db04c14)', () => {
+    render(<KpiStrip metrics={base} investment={null} money={money} strategy="rental" pricing />);
+    expect(screen.queryByText(/For-sale margin/)).toBeNull();
+    expect(screen.getByTestId('kpi-proforma-pricing').textContent).toContain('Pricing…');
+  });
+});
+
+describe('KpiStrip shows the strategy and the real engine state (audit db04c14)', () => {
+  it('a slow context compile reads as loading, in grey, not as a blocked site', () => {
+    render(<KpiStrip metrics={null} investment={null} empty={{ state: 'context', reason: 'This one is taking longer than usual; the plan draws as soon as it arrives.' }} />);
+    const el = screen.getByTestId('kpi-empty');
+    expect(el.getAttribute('data-state')).toBe('context');
+    expect(el.textContent).toBe('Loading the zoning context… This one is taking longer than usual; the plan draws as soon as it arrives.');
+    expect(el.className).toContain('text-gray-500');
   });
 });

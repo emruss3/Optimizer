@@ -1,6 +1,11 @@
 import { unitCap } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
-import ForSaleFinancials from './finance/ForSaleFinancials';
+import ForSaleFinancials, { forSaleSpecs } from './finance/ForSaleFinancials';
+import { rentalBasis, rentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
+import type { Overrides, SubTab } from './finance/FinancialsV5';
+import type { CaseName } from './finance/inputs';
+import type { ForSaleValues } from './finance/forSaleModel';
+import { fetchProformaSources, type SourcesState } from './finance/sources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
@@ -4167,6 +4172,36 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, [financials.status, financials.key, financials.data, financialsKey, landValue?.key, financialsSheet, contextOgcFid, financialsOpt]);
   const landState = landValue?.key === financialsKey ? landValue : null;
   // the result the impact card and Overview may show: only one that belongs to the plan on the sheet now
+  // One financial answer (audit db04c14): the detailed model the Financials tab runs, computed here on the same
+  // database inputs and the same case edits, feeds Overview and the Financial impact panel too
+  const [finSources, setFinSources] = useState<{ fid: number; state: SourcesState } | null>(null);
+  const [v5Current, setV5Current] = useState<CaseName>('Base case');
+  const [v5Overrides, setV5Overrides] = useState<Overrides>({});
+  const [fsOverrides, setFsOverrides] = useState<Partial<ForSaleValues>>({});
+  useEffect(() => { setV5Current('Base case'); setV5Overrides({}); setFsOverrides({}); }, [contextOgcFid]);
+  const pricedFin = financialsCurrent.status === 'done' && financialsCurrent.data?.available ? financialsCurrent.data : null;
+  useEffect(() => {
+    if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
+    const fid = contextOgcFid;
+    setFinSources({ fid, state: { status: 'loading' } });
+    fetchProformaSources(fid).then(data => setFinSources(p => (p?.fid === fid ? { fid, state: { status: 'done', data } } : p)))
+      .catch(e => setFinSources(p => (p?.fid === fid ? { fid, state: { status: 'error', error: e instanceof Error ? e.message : String(e) } } : p)));
+  }, [contextOgcFid, pricedFin, finSources?.fid]);
+  const sourcesForParcel = finSources?.fid === contextOgcFid ? finSources.state : undefined;
+  const detailed = useMemo((): DetailedHeadline | null => {
+    if (!pricedFin || !financialsSheet || sourcesForParcel?.status !== 'done') return null;
+    try {
+      if (financialsSheet.kind === 'mf') return rentalHeadline(rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null), v5Current, v5Overrides);
+      const specs = forSaleSpecs(pricedFin, sourcesForParcel.data, financialsSheet.units ?? 0, financialsSheet.kind);
+      return forSaleHeadline({ ...Object.fromEntries(specs.map(x => [x.key, x.value])), ...fsOverrides } as ForSaleValues);
+    } catch { return null; }
+  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, v5Current, v5Overrides, fsOverrides]);
+  const detailedPending = !!pricedFin && !detailed && sourcesForParcel?.status !== 'error';
+  // the Financials view for a priced product shows from the moment pricing starts, so its tabs never swap (audit db04c14)
+  const pricingInFlight = designReady && (financialsCurrent.status === 'loading' || financialsCurrent.status === 'idle');
+  const showDetailedView = contextOgcFid != null && !!financialsSheet && (!!pricedFin || pricingInFlight);
+  const [v5Tab, setV5Tab] = useState<SubTab>('Summary');
+  useEffect(() => { setV5Tab('Summary'); }, [contextOgcFid]);
   const impactState: ImpactState = !financialsSheet || !designReady ? { status: 'none' }
     : financials.status === 'loading' ? { status: 'loading' }
     : financials.status === 'error' ? { status: 'error', error: financials.error ?? 'unknown error' }
@@ -4760,8 +4795,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const canRedo = homeCanRedo || (historyVersion >= 0 && futureRef.current.length > 0);
 
   // what the plan says when nothing usable is drawn: the KPI strip and the Overview read the same answer
+  // a slow context compile is a wait, not a block (audit db04c14: Vantage read 'generation is blocked' and then drew)
+  const compileSlow = compileBlocked === 'The zoning context compile is not responding.' && plannerLoading;
   const kpiEmpty: PlanState = isGenerating || isGeneratingLots
               ? { state: 'generating' }
+              : compileSlow
+                ? { state: 'context', reason: 'This one is taking longer than usual; the plan draws as soon as it arrives.' }
+              : plannerLoading && !compileBlocked && displayElements.length === 0
+                ? { state: 'context' }
               : lanesOnSheet
                 ? { state: 'reference', reason: `Reference block on the sheet: ${displayElements.filter(e => typeof e.id === 'string' && /^lanes-house-\d+$/.test(e.id)).length} homes on The Lanes' recorded Phase 1 envelopes (not generated; no figures are computed without the SP)` }
               : spOrdinance
@@ -5890,14 +5931,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             </div>
           )}
           {compileBlocked && !sfPlanOnSheet && !lanesOnSheet && (
-            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-900/85 text-center px-8 rounded-lg">
-              <div className="text-white text-base font-semibold">
-                Massing blocked — zoning context unavailable
+            <div className={`absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 text-center px-8 rounded-lg ${compileSlow ? 'bg-white/90' : 'bg-slate-900/85'}`} data-testid="compile-overlay" data-state={compileSlow ? 'slow' : 'blocked'}>
+              {/* a compile still on its way is a wait, not a block (audit db04c14) */}
+              <div className={`text-base font-semibold ${compileSlow ? 'text-gray-900' : 'text-white'}`}>
+                {compileSlow ? 'Still loading the zoning context' : 'Massing blocked — zoning context unavailable'}
               </div>
-              <div className="text-slate-300 text-sm max-w-md">
-                {compileBlocked} Plans here are only drawn from a verified
-                ordinance context — every number must trace to its source, so
-                nothing renders without one.
+              <div className={`text-sm max-w-md ${compileSlow ? 'text-gray-600' : 'text-slate-300'}`}>
+                {compileSlow
+                  ? 'This one is taking longer than usual. The plan draws as soon as the context arrives; nothing is drawn on assumptions in the meantime.'
+                  : <>{compileBlocked} Plans here are only drawn from a verified ordinance context — every number must trace to its source, so nothing renders without one.</>}
               </div>
               <button
                 type="button"
@@ -5908,7 +5950,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   setCompileNonce(n => n + 1);
                 }}
               >
-                Retry context compile
+                {compileSlow ? 'Retry now' : 'Retry context compile'}
               </button>
             </div>
           )}
@@ -5922,7 +5964,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           openItems={planOpenItems}
           investment={investmentAnalysis}
           money={serverMoney}
-          proforma={financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: financialsCurrent.data.model ?? null } : null}
+          proforma={detailed?.kind === 'rental' ? { yieldOnCost: detailed.yoc, model: 'detailed monthly model' } : financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: `${financialsCurrent.data.model ?? 'proforma'} (preliminary estimate)` } : null}
+          strategy={financialsSheet?.kind === 'mf' ? 'rental' : financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th' ? 'for_sale' : metrics?.totalUnits ? 'rental' : null}
+          pricing={designReady && (pricingInFlight || detailedPending)}
           planFlags={planLineage?.flags ?? []}
           onOpenChecks={() => { setDockTab('flags'); setDockOpen(true); if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review')); }}
           unverified={contextState === 'unavailable' || contextState === 'stale' ? contextStateLabel(contextState) : contextState === 'compiling' ? 'context still compiling' : null}
@@ -5954,6 +5998,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               </button>
             ) : (
               <FinancialImpact
+                detailed={detailed}
+                detailedPending={detailedPending}
                 state={impactState}
                 baseline={baselineState}
                 baselineMeta={impactBaseline}
@@ -6101,6 +6147,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               facts={overviewFacts}
               findings={complianceList}
               impact={impactState}
+              detailed={detailed}
+              detailedPending={detailedPending}
               land={landState}
               assumptions={assumptionsLabel(financialsOpt)}
               renders={{ massing: !!scene?.buildings.length, finalRender: false, still: stillState }}
@@ -6142,10 +6190,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               render4kConfigured={RENDER_SERVICE_CONFIGURED}
             />
           )}
-          {projectTab === 'financials' && financialsSheet?.kind === 'mf' && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available && (
+          {projectTab === 'financials' && showDetailedView && financialsSheet?.kind === 'mf' && contextOgcFid != null && (
             // multifamily rental: the full underwriting on database inputs (finance v5); other products keep the page below
             <FinancialsV5
-              fin={financialsCurrent.data}
+              tab={v5Tab}
+              onTab={setV5Tab}
+              sources={sourcesForParcel}
+              current={v5Current}
+              onCurrent={setV5Current}
+              overrides={v5Overrides}
+              onOverrides={setV5Overrides}
+              fin={pricedFin}
               ogcFid={contextOgcFid}
               address={parcel.address ?? parcelIdStr}
               zoning={parcel.zoning ?? null}
@@ -6159,9 +6214,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               onReprice={runFinancials}
             />
           )}
-          {projectTab === 'financials' && (financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th') && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available && (
+          {projectTab === 'financials' && showDetailedView && (financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th') && contextOgcFid != null && (
             <ForSaleFinancials
-              fin={financialsCurrent.data}
+              sources={sourcesForParcel}
+              overrides={fsOverrides}
+              onOverrides={setFsOverrides}
+              fin={pricedFin}
               ogcFid={contextOgcFid}
               address={parcel.address ?? `Parcel ${parcelIdStr}`}
               homes={financialsSheet.units ?? 0}
@@ -6169,7 +6227,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               planLine={[planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
             />
           )}
-          {projectTab === 'financials' && !((financialsSheet?.kind === 'mf' || financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th') && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available) && (
+          {projectTab === 'financials' && !showDetailedView && (
             <FinancialsPage
               state={financialsCurrent}
               land={landState}
