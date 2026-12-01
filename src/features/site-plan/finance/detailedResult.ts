@@ -1,0 +1,75 @@
+/**
+ * One financial answer for a design (audit db04c14, 2026-12-01: "Overview and Financials give the developer different
+ * answers for the same design"). The headline figures every surface shows come from the detailed model the Financials
+ * tab runs, on the same database inputs and the same case edits: the monthly rental model for apartments, the rolling
+ * build-and-sell model for lots and townhomes. The engine's annual screen is only a preliminary estimate, shown as such
+ * until the detailed model is ready.
+ */
+import { buildBasis, caseValues, CASES, type CaseName, type FinanceBasis } from './inputs';
+import { runModel, residualLand } from './devModel';
+import { runForSale, type ForSaleValues } from './forSaleModel';
+import { mm, pc, type Overrides } from './FinancialsV5';
+import type { FinancialsResult } from '../api/planFinancials';
+import type { ProformaSources } from './sources';
+
+export type { Overrides };
+
+export interface DetailedHeadline {
+  kind: 'rental' | 'for_sale';
+  caseName: string;
+  total: number;
+  noi: number | null;
+  yoc: number | null;
+  irr: number;
+  profit: number;
+  marginOnCost: number | null;
+  peakEquity: number;
+  netSales: number | null;
+  residualLand: number | null;
+  downsideLand: number | null;
+}
+
+export function rentalBasis(fin: FinancialsResult, src: ProformaSources, sheet: { units?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null }, acres: number | null): FinanceBasis {
+  return buildBasis({ fin, src, drawnUnits: sheet.units ?? null, gsf: sheet.gsf ?? null, stories: sheet.stories ?? null, stalls: sheet.stalls ?? null, siteAcres: acres });
+}
+
+export function rentalHeadline(basis: FinanceBasis, current: CaseName, overrides: Overrides): DetailedHeadline {
+  const v = caseValues(basis, current, overrides);
+  const r = runModel(basis.program, v);
+  const land = residualLand(basis.program, v);
+  const down = residualLand(basis.program, caseValues(basis, CASES.includes('Downside') ? 'Downside' : current, overrides));
+  return {
+    kind: 'rental', caseName: current, total: r.budget.total, noi: r.stabilized.noi, yoc: r.returns.yieldOnCost, irr: r.returns.irr,
+    profit: r.returns.profit, marginOnCost: null, peakEquity: r.returns.peakEquity, netSales: null,
+    residualLand: land.supported ? land.land : 0, downsideLand: down.supported ? down.land : 0,
+  };
+}
+
+export function forSaleHeadline(values: ForSaleValues): DetailedHeadline {
+  const r = runForSale(values);
+  return {
+    kind: 'for_sale', caseName: 'Rolling build and sell', total: r.totals.totalCost, noi: null, yoc: null, irr: r.returns.irr,
+    profit: r.totals.profit, marginOnCost: r.totals.marginOnCost, peakEquity: r.capital.peakEquity, netSales: r.totals.netSales,
+    residualLand: null, downsideLand: null,
+  };
+}
+
+/** The rows Overview and the Financial impact panel show, formatted exactly as the Financials tab formats them */
+export function headlineRows(h: DetailedHeadline): Array<{ key: string; label: string; current: string }> {
+  return h.kind === 'rental'
+    ? [
+        { key: 'cost', label: 'Total development cost', current: mm(h.total) },
+        { key: 'noi', label: 'Stabilized NOI', current: mm(h.noi ?? NaN) },
+        { key: 'yoc', label: 'Yield on cost', current: pc(h.yoc ?? NaN, 2) },
+        { key: 'irr', label: 'Levered IRR', current: pc(h.irr) },
+        { key: 'land', label: 'Supported land price', current: h.residualLand != null ? mm(h.residualLand) : '—' },
+        { key: 'downside', label: 'Downside land value', current: h.downsideLand != null ? mm(h.downsideLand) : '—' },
+      ]
+    : [
+        { key: 'cost', label: 'Total cost', current: mm(h.total) },
+        { key: 'sales', label: 'Net sales', current: mm(h.netSales ?? NaN) },
+        { key: 'profit', label: 'Profit', current: `${mm(h.profit)}${h.marginOnCost != null ? ` · ${pc(h.marginOnCost)} on cost` : ''}` },
+        { key: 'equity', label: 'Peak equity', current: mm(h.peakEquity) },
+        { key: 'irr', label: 'Levered IRR', current: pc(h.irr) },
+      ];
+}

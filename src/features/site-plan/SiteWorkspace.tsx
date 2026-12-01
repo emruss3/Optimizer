@@ -1,6 +1,11 @@
 import { unitCap } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
-import ForSaleFinancials from './finance/ForSaleFinancials';
+import ForSaleFinancials, { forSaleSpecs } from './finance/ForSaleFinancials';
+import { rentalBasis, rentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
+import type { Overrides } from './finance/FinancialsV5';
+import type { CaseName } from './finance/inputs';
+import type { ForSaleValues } from './finance/forSaleModel';
+import { fetchProformaSources, type SourcesState } from './finance/sources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
@@ -4167,6 +4172,31 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, [financials.status, financials.key, financials.data, financialsKey, landValue?.key, financialsSheet, contextOgcFid, financialsOpt]);
   const landState = landValue?.key === financialsKey ? landValue : null;
   // the result the impact card and Overview may show: only one that belongs to the plan on the sheet now
+  // One financial answer (audit db04c14): the detailed model the Financials tab runs, computed here on the same
+  // database inputs and the same case edits, feeds Overview and the Financial impact panel too
+  const [finSources, setFinSources] = useState<{ fid: number; state: SourcesState } | null>(null);
+  const [v5Current, setV5Current] = useState<CaseName>('Base case');
+  const [v5Overrides, setV5Overrides] = useState<Overrides>({});
+  const [fsOverrides, setFsOverrides] = useState<Partial<ForSaleValues>>({});
+  useEffect(() => { setV5Current('Base case'); setV5Overrides({}); setFsOverrides({}); }, [contextOgcFid]);
+  const pricedFin = financialsCurrent.status === 'done' && financialsCurrent.data?.available ? financialsCurrent.data : null;
+  useEffect(() => {
+    if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
+    const fid = contextOgcFid;
+    setFinSources({ fid, state: { status: 'loading' } });
+    fetchProformaSources(fid).then(data => setFinSources(p => (p?.fid === fid ? { fid, state: { status: 'done', data } } : p)))
+      .catch(e => setFinSources(p => (p?.fid === fid ? { fid, state: { status: 'error', error: e instanceof Error ? e.message : String(e) } } : p)));
+  }, [contextOgcFid, pricedFin, finSources?.fid]);
+  const sourcesForParcel = finSources?.fid === contextOgcFid ? finSources.state : undefined;
+  const detailed = useMemo((): DetailedHeadline | null => {
+    if (!pricedFin || !financialsSheet || sourcesForParcel?.status !== 'done') return null;
+    try {
+      if (financialsSheet.kind === 'mf') return rentalHeadline(rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null), v5Current, v5Overrides);
+      const specs = forSaleSpecs(pricedFin, sourcesForParcel.data, financialsSheet.units ?? 0, financialsSheet.kind);
+      return forSaleHeadline({ ...Object.fromEntries(specs.map(x => [x.key, x.value])), ...fsOverrides } as ForSaleValues);
+    } catch { return null; }
+  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, v5Current, v5Overrides, fsOverrides]);
+  const detailedPending = !!pricedFin && !detailed && sourcesForParcel?.status !== 'error';
   const impactState: ImpactState = !financialsSheet || !designReady ? { status: 'none' }
     : financials.status === 'loading' ? { status: 'loading' }
     : financials.status === 'error' ? { status: 'error', error: financials.error ?? 'unknown error' }
@@ -5954,6 +5984,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               </button>
             ) : (
               <FinancialImpact
+                detailed={detailed}
+                detailedPending={detailedPending}
                 state={impactState}
                 baseline={baselineState}
                 baselineMeta={impactBaseline}
@@ -6101,6 +6133,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               facts={overviewFacts}
               findings={complianceList}
               impact={impactState}
+              detailed={detailed}
+              detailedPending={detailedPending}
               land={landState}
               assumptions={assumptionsLabel(financialsOpt)}
               renders={{ massing: !!scene?.buildings.length, finalRender: false, still: stillState }}
@@ -6145,6 +6179,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           {projectTab === 'financials' && financialsSheet?.kind === 'mf' && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available && (
             // multifamily rental: the full underwriting on database inputs (finance v5); other products keep the page below
             <FinancialsV5
+              sources={sourcesForParcel}
+              current={v5Current}
+              onCurrent={setV5Current}
+              overrides={v5Overrides}
+              onOverrides={setV5Overrides}
               fin={financialsCurrent.data}
               ogcFid={contextOgcFid}
               address={parcel.address ?? parcelIdStr}
@@ -6161,6 +6200,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           )}
           {projectTab === 'financials' && (financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th') && contextOgcFid != null && financialsCurrent.status === 'done' && financialsCurrent.data?.available && (
             <ForSaleFinancials
+              sources={sourcesForParcel}
+              overrides={fsOverrides}
+              onOverrides={setFsOverrides}
               fin={financialsCurrent.data}
               ogcFid={contextOgcFid}
               address={parcel.address ?? `Parcel ${parcelIdStr}`}

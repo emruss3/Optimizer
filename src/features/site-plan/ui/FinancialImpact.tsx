@@ -8,6 +8,7 @@ import { ProgressRing } from './ProgressRing';
 import { ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
 import { financialsReasonText, FINANCIALS_NO_SESSION, type FinancialsResult } from '../api/planFinancials';
 import { impactRows, type ImpactBaseline } from '../api/financialImpact';
+import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
 
 export type ImpactState =
   | { status: 'none' }
@@ -40,10 +41,18 @@ export const FinancialImpact: React.FC<{
   onPrice: () => void;
   onOpenProforma: () => void;
   onViewChecks: () => void;
-}> = ({ state, baseline, baselineMeta, drawnUnits, revision, openChecks, collapsed, onToggle, onPrice, onOpenProforma, onViewChecks }) => {
+  /** the detailed model's answer (the Financials tab's): the headline once it is ready (audit db04c14) */
+  detailed?: DetailedHeadline | null;
+  detailedPending?: boolean;
+}> = ({ state, baseline, baselineMeta, drawnUnits, revision, openChecks, collapsed, onToggle, onPrice, onOpenProforma, onViewChecks, detailed = null, detailedPending = false }) => {
   const result = state.status === 'done' ? state.result : null;
   const base = baseline.status === 'done' ? baseline.result : null;
-  const rows = result ? impactRows(result, base) : [];
+  // the detailed model's figures once ready; until then the annual screen's, labelled a preliminary estimate. The change
+  // against the saved version is the annual screen's (the saved version is priced that way), and says so.
+  const annual = result ? impactRows(result, base) : [];
+  const rows = detailed
+    ? headlineRows(detailed).map(h => ({ key: h.key, label: h.label, current: h.current, delta: annual.find(a => a.key === h.key)?.delta ?? null, tone: annual.find(a => a.key === h.key)?.tone ?? null, note: undefined as string | undefined }))
+    : annual;
   const financed = result ? (result.unit_program?.units ?? result.units ?? null) : null;
   const unitsDiffer = drawnUnits != null && financed != null && Math.round(drawnUnits) !== Math.round(financed);
   return (
@@ -84,15 +93,18 @@ export const FinancialImpact: React.FC<{
               <div className="text-[10.5px] text-gray-500" data-testid="financial-impact-basis">
                 {result.model ?? 'Proforma'} · {baselineMeta ? <>against saved “{baselineMeta.name}”, same options</> : 'no saved version to compare'}
               </div>
+              <div className={`rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${detailed ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`} data-testid="financial-impact-source">
+                {detailed ? `Detailed model · ${detailed.caseName} · the same figures as Financials` : detailedPending ? 'Preliminary estimate · the detailed model is running' : 'Preliminary estimate (annual screen)'}
+              </div>
               <table className="w-full tabular-nums">
-                <thead className="text-[10.5px] text-gray-500"><tr><th className="text-left font-normal">Metric</th><th className="text-right font-normal">Current</th><th className="text-right font-normal">Δ vs saved</th></tr></thead>
+                <thead className="text-[10.5px] text-gray-500"><tr><th className="text-left font-normal">Metric</th><th className="text-right font-normal">Current</th><th className="text-right font-normal">{detailed ? 'Δ vs saved (prelim.)' : 'Δ vs saved'}</th></tr></thead>
                 <tbody>
                   {rows.map(r => (
                     <tr key={r.key} className="border-t border-gray-100" data-testid={`financial-impact-${r.key}`} title={r.note}>
                       <td className="py-0.5 text-gray-700">{r.label}</td>
-                      <td className={`py-0.5 text-right ${r.key === 'land' ? 'text-gray-400' : 'text-gray-900'}`}>{r.current}</td>
+                      <td className={`py-0.5 text-right ${r.current === 'Not modeled' ? 'text-gray-400' : 'text-gray-900'}`}>{r.current}</td>
                       <td className={`py-0.5 text-right ${r.tone ? TONE[r.tone] : 'text-gray-400'}`}>
-                        {r.delta ?? (r.key === 'land' ? '' : baseline.status === 'loading' ? '…' : '—')}
+                        {r.delta ?? (r.current === 'Not modeled' ? '' : baseline.status === 'loading' ? '…' : '—')}
                       </td>
                     </tr>
                   ))}

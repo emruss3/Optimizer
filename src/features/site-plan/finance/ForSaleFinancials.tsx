@@ -169,18 +169,24 @@ export const ForSaleFinancials: React.FC<{
   planLine?: string | null;
   /** for tests: sources already fetched */
   initialSources?: SourcesState;
-}> = ({ fin, ogcFid, address, homes, kind, planLine, initialSources }) => {
-  const [src, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
-  const [over, setOver] = useState<Partial<ForSaleValues>>({});
+  /** the workspace's sources and edits, so Overview shows this tab's answer (audit db04c14) */
+  sources?: SourcesState | undefined;
+  overrides?: Partial<ForSaleValues>;
+  onOverrides?: React.Dispatch<React.SetStateAction<Partial<ForSaleValues>>>;
+}> = ({ fin, ogcFid, address, homes, kind, planLine, initialSources, ...ctl }) => {
+  const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
+  const src = ctl.sources ?? srcInner;
+  const [overInner, setOverInner] = useState<Partial<ForSaleValues>>({});
+  const over = ctl.overrides ?? overInner, setOver = ctl.onOverrides ?? setOverInner;
   const [gran, setGran] = useState<'Annual' | 'Monthly'>('Annual');
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
-    if (initialSources) return;
+    if (initialSources || ctl.sources) return;
     let live = true;
     setSrc({ status: 'loading' });
     fetchProformaSources(ogcFid).then(d => live && setSrc({ status: 'done', data: d })).catch(e => live && setSrc({ status: 'error', error: e instanceof Error ? e.message : String(e) }));
     return () => { live = false; };
-  }, [ogcFid, initialSources]);
+  }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const specs = useMemo(() => (src.status === 'done' ? forSaleSpecs(fin, src.data, homes, kind) : null), [src, fin, homes, kind]);
   const values = useMemo(() => (specs ? ({ ...Object.fromEntries(specs.map(s => [s.key, s.value])), ...over } as ForSaleValues) : null), [specs, over]);
   const r = useMemo(() => (values ? runForSale(values) : null), [values]);

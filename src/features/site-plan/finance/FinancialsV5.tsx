@@ -43,21 +43,30 @@ export const FinancialsV5: React.FC<{
   onReprice?: () => void;
   /** for tests: sources already fetched */
   initialSources?: SourcesState;
-}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, gsf, stories, stalls, planLine, planKey, onReprice, initialSources }) => {
-  const [src, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
+  /** the workspace's sources, case and edits, so Overview shows this tab's answer (audit db04c14) */
+  sources?: SourcesState | undefined;
+  current?: CaseName;
+  onCurrent?: React.Dispatch<React.SetStateAction<CaseName>>;
+  overrides?: Overrides;
+  onOverrides?: React.Dispatch<React.SetStateAction<Overrides>>;
+}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, gsf, stories, stalls, planLine, planKey, onReprice, initialSources, ...ctl }) => {
+  const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
+  const src = ctl.sources ?? srcInner;
   const [tab, setTab] = useState<SubTab>('Summary');
-  const [current, setCurrent] = useState<CaseName>('Base case');
-  const [overrides, setOverrides] = useState<Overrides>({});
+  const [currentInner, setCurrentInner] = useState<CaseName>('Base case');
+  const [overridesInner, setOverridesInner] = useState<Overrides>({});
+  const current = ctl.current ?? currentInner, setCurrent = ctl.onCurrent ?? setCurrentInner;
+  const overrides = ctl.overrides ?? overridesInner, setOverrides = ctl.onOverrides ?? setOverridesInner;
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
-    if (initialSources) return;
+    if (initialSources || ctl.sources) return;
     let live = true;
     setSrc({ status: 'loading' });
     fetchProformaSources(ogcFid).then(d => live && setSrc({ status: 'done', data: d })).catch(e => live && setSrc({ status: 'error', error: e instanceof Error ? e.message : String(e) }));
     return () => { live = false; };
-  }, [ogcFid, initialSources]);
+  }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const basis = useMemo<FinanceBasis | null>(() => (src.status === 'done' ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null }) : null), [src, fin, drawnUnits, gsf, stories, stalls, acres]);
   const values = useMemo(() => (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides]);
