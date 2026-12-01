@@ -17,6 +17,8 @@ import { DEFAULT_STYLE, type ArchStyle } from './styles';
 import { house } from './house';
 import { rowHome } from './town';
 import { block, cottage } from './block';
+import { isOutdoorAmenityName } from '../../scene/outdoorAmenity';
+import { outdoorAmenity } from './pool';
 import { infillBlock } from './infillBlock';
 
 export { hashId, wallsOf } from './kit';
@@ -38,9 +40,14 @@ export function buildArchitecture(
   pavement: V2[] = [], bayScale = 1, style: ArchStyle = DEFAULT_STYLE, neighbours: number[][][] = [], frontage: V2[] = [], houseAccess?: HouseAccess,
   /** The parking structure this building stands round or over: its footprint, and how high its deck is. */
   garage?: { ring: number[][]; deckM: number; over: boolean } | null,
+  amenity?: { outdoor?: 'deck' | 'pool'; clubhouses?: V2[]; pools?: V2[]; hosted?: boolean },
 ): Architecture {
   const kit = new Kit(id, label);
   kit.lite = bayScale > 1.6;
+  if (use === 'amenity' && (amenity?.outdoor || isOutdoorAmenityName(label))) {
+    outdoorAmenity(kit, rings, amenity?.outdoor === 'pool' || (!amenity?.outdoor && /\bpool\b/i.test(label)), amenity?.clubhouses ?? []);
+    return kit.done();
+  }
   if (use === 'house') {
     const exterior = houseAccess && (houseAccess.catalogued || houseAccess.driveways.length > 0 || houseAccess.garage === false)
       ? fittedHouse(kit, rings, height, pavement, style, houseAccess)
@@ -60,9 +67,9 @@ export function buildArchitecture(
   // an existing house the record draws with more corners than four
   if (use === 'existing') { cottage(plain, rings, height); return plain.done(); }
   if (use === 'apartments' && (style === 'infill' || style === 'urban-brick')) {
-    if (infillBlock(plain, rings, height, pavement, frontage, style === 'urban-brick', bayScale)) return plain.done();
+    if (infillBlock(plain, rings, height, pavement, frontage, style === 'urban-brick', bayScale, amenity?.hosted)) return plain.done();
   }
-  block(plain, rings, use === 'house' || use === 'townhome' ? 'other' : use, height, pavement, style, bayScale);
+  block(plain, rings, use === 'house' || use === 'townhome' ? 'other' : use, height, pavement, style, bayScale, { ...amenity, frontage });
   return plain.done();
 }
 

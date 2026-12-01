@@ -11,7 +11,7 @@ const COPING = 0.06;
 
 /** Infill apartment elevations. The shell follows the plan rings, including courtyards. */
 export function infillBlock(
-  k: Kit, rings: number[][][], height: SceneHeight, access: V2[], frontage: V2[], masonry: boolean, bayScale: number,
+  k: Kit, rings: number[][][], height: SceneHeight, access: V2[], frontage: V2[], masonry: boolean, bayScale: number, hostedAmenity = false,
 ): boolean {
   const outer = rings[0];
   const loops = rings.map((ring, i) => ringWalls(ring, i > 0));
@@ -62,10 +62,11 @@ export function infillBlock(
             continue;
           }
           const lobby = story === 0 && bay === entryBay && head - base >= 2.55 && !k.shut?.(w, s, base);
+          const amenityBay = hostedAmenity && story === 0 && entryBay >= 0 && Math.abs(bay - entryBay) === 1;
           const balcony = story > 0 && balconies && head - base >= 1.95;
-          const bottom = base + (lobby ? 0.01 : balcony ? 0.07 : story === 0 ? 0.78 : 0.71);
-          const openingTop = Math.min(head - 0.3, base + (lobby ? 3.22 : story === 0 ? 2.91 : 2.55));
-          const width = Math.min(step - (lobby ? 0.4 : 0.88), lobby ? 3.56 : balcony ? 1.85 : masonry ? 1.28 : 2.42);
+          const bottom = base + (lobby ? 0.01 : balcony ? 0.07 : amenityBay ? 0.30 : story === 0 ? 0.78 : 0.71);
+          const openingTop = Math.min(head - 0.3, base + (lobby ? 3.22 : amenityBay ? 3.22 : story === 0 ? 2.91 : 2.55));
+          const width = Math.min(step - (lobby ? 0.4 : 0.88), lobby ? 3.56 : balcony ? 1.85 : amenityBay ? 2.85 : masonry ? 1.28 : 2.42);
           // a wall that faces another wall close by, or stands against one, stays whole: no opening is cut in it
           const hasWindow = width >= 0.68 && openingTop - bottom >= 0.55 && k.shut?.(w, s, bottom) !== 'blank';
           if (k.lite) {
@@ -87,7 +88,7 @@ export function infillBlock(
           } else {
             const rear = on(w, s, -0.95);
             const depth = inRing(rear[0], rear[1], outer) && !rings.slice(1).some(r => inRing(rear[0], rear[1], r)) ? 0.57 : 0.13;
-            const paired = !masonry && !balcony && width >= 1.9;
+            const paired = !masonry && !balcony && !amenityBay && width >= 1.9;
             const pier = 0.18;
             const paneWidth = paired ? (width - pier) / 2 : width;
             if (paired) section(s - pier / 2, s + pier / 2, bottom, openingTop, finish);
