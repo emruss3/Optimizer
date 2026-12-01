@@ -8,6 +8,8 @@ const feet = (ft: number, inches: number) => ft + inches / 12;
 const width = feet(19, 9.25);
 const r = (name: string, x: number, y: number, w: number, d: number): Room => ({ name, rect: [x, y, w, d] });
 const level = (name: string, rooms: Room[], links: string): Level => ({ name, rooms, links: links.split(';') });
+const win = (level: number, face: 'front'|'back', at: number, width: number, sill: number, head: number) =>
+  ({ level, face, at, width, sill, head });
 const volume = (rect: Rect, first: number, finish: Volume['finish'], ridge: Volume['ridge'] = 'flat', pitch = 0): Volume =>
   ({ rect, first, count: 1, finish, ridge, pitch });
 
@@ -34,8 +36,9 @@ const e2Windows: SideWindow[] = [
   { level: 2, face: 'left', at: 34.8, width: 2, sill: 4, head: 7 },
 ];
 
-function westHeiman(variant: 'B2' | 'E2' | 'F2'): HomeDesign {
+function westHeiman(variant: 'B2' | 'E2' | 'F2', detailed = true): HomeDesign {
   const w = width, e = variant === 'E2', f = variant === 'F2';
+  const detailedE2 = e && detailed;
   const depth = f ? feet(39, 9.25) : feet(39, 5.375);
   const middleDepth = e ? depth + 2 : depth + 5;
   const upperDepth = e || f ? feet(44, 9.25) : depth + 5;
@@ -54,12 +57,19 @@ function westHeiman(variant: 'B2' | 'E2' | 'F2'): HomeDesign {
   'Entry~Stair hall;Entry|Garage;Entry~Bedroom hall;Bedroom hall|Bedroom 3;Bedroom hall|Closet 3;Bedroom hall|Bath 3');
   const kitchenRear = depth - 17;
   const living = e ? level('Living', [
-    r('Living room', 6, middleFront, w - 6, 14 - middleFront),
-    r('Living alcove', 0, middleFront, 6, 3.4 - middleFront),
+    ...(detailedE2 ? [
+      r('Living room', 6, 4.35, w - 6, 14 - 4.35),
+      r('Living alcove', 0, 0, 10.15, 3.4),
+      r('Living front passage', 6, 3.4, 4.15, 0.95),
+    ] : [
+      r('Living room', 6, middleFront, w - 6, 14 - middleFront),
+      r('Living alcove', 0, middleFront, 6, 3.4 - middleFront),
+    ]),
     r('Stair hall', 0, 3.4, 6, 18.6), r('Dining', 6, 14, w - 6, 11),
     r('Powder', 0, 22, 6, 6), r('Furnace', 0, 28, 6, 5),
     r('Pantry', 0, 33, 6, depth - 33), r('Kitchen', 6, 25, w - 6, depth - 25),
-  ], 'Living room~Living alcove;Living room~Stair hall;Living room~Dining;Dining~Kitchen;Dining|Powder;Kitchen|Furnace;Kitchen|Pantry')
+  ], (detailedE2 ? 'Living room~Living front passage;Living front passage~Living alcove;' : 'Living room~Living alcove;') +
+    'Living room~Stair hall;Living room~Dining;Dining~Kitchen;Dining|Powder;Kitchen|Furnace;Kitchen|Pantry')
   : f ? level('Living and bedroom', [
     r('Living room', 0, middleFront, w, 12 - middleFront),
     r('Kitchen', 0, 12, 12.2, 15), r('Hallway', 12.2, 12, stairX - 12.2, 9),
@@ -106,6 +116,7 @@ function westHeiman(variant: 'B2' | 'E2' | 'F2'): HomeDesign {
   const sheet = e ? 'A2.45/A2.47' : f ? 'A2.55/A2.57' : 'A2.15/A2.17';
   return {
     id: WEST_HEIMAN_IDS[e ? 1 : f ? 2 : 0], name: 'West Heiman ' + variant,
+    ...(detailed && !f ? { modelRevision: '2' } : {}),
     setting: 'Narrow detached rear-load',
     description: e ? 'Dedicated living floor with the stair on the left and both primary and secondary bedrooms upstairs.'
       : f ? 'Three bedrooms and a front upper study, with a separate roof-access bulkhead.'
@@ -115,8 +126,9 @@ function westHeiman(variant: 'B2' | 'E2' | 'F2'): HomeDesign {
     levels: [entry, living, upper],
     heights: [feet(9, 8), f ? feet(10, 8) : feet(11, 2), feet(8, 1)],
     volumes: [
-      volume([0, 0, w, depth], 0, 'brick'),
-      volume([0, middleFront, w, middleDepth], 1, 'lap'),
+      volume([0, 0, w, depth], 0, detailedE2 ? 'stone' : 'brick'),
+      ...(detailedE2 ? [volume([0, 0, 10.15, 4.35], 1, 'lap'), volume([0, 4.35, w, depth - 4.35], 1, 'lap')]
+        : [volume([0, middleFront, w, middleDepth], 1, 'lap')]),
       { ...volume([0, upperFront, w, upperDepth], 2, 'lap', f ? 'flat' : 'depth', f ? 0 : 4), ...(e ? { rearHipRunFt: 11.1 } : {}) },
     ],
     doors: [
@@ -128,6 +140,15 @@ function westHeiman(variant: 'B2' | 'E2' | 'F2'): HomeDesign {
     // have not been crosswalked to lot numbers; do not infer dormers from this.
     frontFinishStudy: e ? 'contrasting-trim' : f ? 'quiet-trim' : 'recessed-balcony',
     rearLoadPrecedent: { source: 'The Bradley Projects · West Heiman · ' + sheet + ' · Revision 14 (2026-09-22)' },
+    ...(detailedE2 ? {
+      exteriorBalconies: [{ level: 1, rect: [0, -4.15, w, 8.5], sideReturns: [4.15, 8.5], posts: [0.42, 8.85, 10.5, w - 0.42] }],
+      facadeWindows: [
+        win(0, 'front', 2.05, 2.55, 2.05, 6.75), win(0, 'front', 12.65, 3, 1.95, 7), win(0, 'front', 17.15, 3, 1.95, 7),
+        win(1, 'front', 4.55, 6.1, 0.15, 7.85), win(1, 'front', 13.15, 3, 2.05, 8.35), win(1, 'front', 17.1, 3, 2.05, 8.35),
+        win(2, 'front', 4.05, 2.95, 1.8, 6.9), win(2, 'front', 9.15, 3, 1.6, 7.15),
+        win(2, 'front', 12.65, 3, 1.6, 7.15), win(2, 'front', 16.15, 3, 1.6, 7.15),
+      ],
+    } : {}),
     ...(e ? {
       sideWindows: e2Windows, garageDoor: 'solid-sectional' as const, garageOpeningHeightFt: 7,
       // A2.47 rear elevation: (2) 3050 windows at Level 3, none at Level 2.
@@ -138,6 +159,14 @@ function westHeiman(variant: 'B2' | 'E2' | 'F2'): HomeDesign {
       ],
     } : {}),
     ...(f ? { roofBulkhead: { rect: [w - 5.75, 6, 5, 14], heightFt: 7 } as NonNullable<HomeDesign['roofBulkhead']> } : {}),
+    ...(variant === 'B2' && detailed ? {
+      facadeAwnings: [{ level: 1, rect: [0.05, middleFront - 1.45, 10.35, 1.53], headFt: 9.1 }],
+      facadeWindows: [
+        win(0, 'front', 2.95, 2.9, 1.85, 7), win(0, 'front', 8.55, 2.9, 1.85, 7),
+        win(1, 'front', 2.65, 2.92, 2.3, 8.4), win(1, 'front', 5.88, 2.92, 2.3, 8.4),
+        win(1, 'front', 9.11, 2.92, 2.3, 8.4), win(1, 'front', 14.1, 2.92, 2.3, 8.4), win(1, 'front', 17.35, 2.92, 2.3, 8.4),
+      ],
+    } : {}),
     ...(variant === 'B2' ? {
       sideWindows: b2Windows,
       balconyScreen: { level: 2, width: 11.65, openingAt: 7.2, openingWidth: 5 },
@@ -205,7 +234,7 @@ const TYPE_SHEETS: Record<LanesType, {
 
 function westHeimanType(t: LanesType): HomeDesign {
   const s = TYPE_SHEETS[t];
-  const shell = westHeiman(s.base);
+  const shell = westHeiman(s.base, false);
   const rename = (name: string) => s.rename?.[name] ?? name;
   return {
     ...shell,

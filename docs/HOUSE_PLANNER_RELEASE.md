@@ -18,3 +18,10 @@
 ## Pricing verification
 
 On the production pricing RPC for Delk (675423), the five-lot unassigned allowance was 2,110 heated SF per home. Keeping that allowance on four lots, a 720-to-1,141 SF swap on the fifth lot changed the priced vertical takeoff from 9,160 to 9,581 SF. This was a read-only calculation, not a production design save. Exact per-design sale/construction rates and engineer-checked sitework remain separate from this area reconciliation.
+
+### The Lanes B2/E2 model revision 2
+
+- Keep the stable study catalog IDs. The B2/E2 assignment and both front/rear previews carry mesh revision 2. A saved assignment that still references revision 1 does not silently render revision 2.
+- Add the E2 balcony, stepped living-floor shape and facade openings, and B2 awning and revised openings. The A/C/H presentation studies keep their existing proxy geometry and identity. Only the two revised studies receive regenerated model previews.
+- At the recorded Phase 1 placements, render the selected plan model and retain the study label. Lot 45 applies the reversed handing to the 3D assembly, room geometry and fit/access anchors together before placement.
+- The August 27, 2024 grading exhibit provides recommended finished floors, not a surveyed alley edge or an as-built driveway profile. Horizontal garage-to-alley continuity can be checked against the reference layout; a verified fit and garage slope remain unclaimed. The catalog gate is unchanged. Do not treat the underlying architect sheets as redistributed assets.

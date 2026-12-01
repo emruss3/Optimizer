@@ -8,8 +8,8 @@ export type HomeRenderIdentity =
 const point = (p: unknown): Point | null =>
   Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? [p[0], p[1]] : null;
 
-/** Authored plan IDs carry a revision suffix. Do not resolve an unknown saved revision to the current model. */
-export const authoredHomeRevision = (home: HomeDesign): string => /-v(\d+)$/.exec(home.id)?.[1] ?? '1';
+/** Honor an explicit mesh revision before the stable ID suffix. Never silently substitute a saved revision. */
+export const authoredHomeRevision = (home: HomeDesign): string => home.modelRevision ?? /-v(\d+)$/.exec(home.id)?.[1] ?? '1';
 
 const fingerprints = new WeakMap<HomeDesign, string>();
 export function authoredHomeModelFingerprint(home: HomeDesign): string {

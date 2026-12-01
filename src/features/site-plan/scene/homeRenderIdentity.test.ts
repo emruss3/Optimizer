@@ -64,6 +64,7 @@ describe('selected home identity in the drawing and 3D model', () => {
   });
 
   it.each([
+    ['superseded B2/E2 mesh revision', { housingAssetVersion: '1' }, /revision is unavailable/],
     ['unknown revision', { housingAssetVersion: 'unknown' }, /revision is unavailable/],
     ['unmodeled alternate elevation', { housingElevation: 'Farmhouse' }, /elevation has not been modeled/],
     ['degenerate placement frame', { homeAxis: frame.fromFeet([0, 0]) }, /frame is missing or invalid/],
