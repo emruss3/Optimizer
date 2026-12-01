@@ -64,7 +64,7 @@ function housingFromProps(p: Record<string, unknown>, frame: GroundFrame): NonNu
     entryAnchorFt: entry ? frame.toFeet(entry) : anchor(p.housingEntryAnchorFt),
     vehicleAnchorFt: vehicle ? frame.toFeet(vehicle) : anchor(p.housingVehicleAnchorFt),
     ...(render ? { model: render.status === 'plan-model'
-      ? { status: render.status, fingerprint: render.modelFingerprint }
+      ? { status: render.status, fingerprint: render.modelFingerprint, ...(render.studyReason ? { studyReason: render.studyReason } : {}) }
       : { status: render.status, reason: render.reason } } : {}),
   };
 }
@@ -181,7 +181,7 @@ export function appearanceRevision(elements: Element[], housingDesignId?: string
     const render = resolveHomeRender(p);
     eat(JSON.stringify([el.id, p.housingDesignId ?? p.housePlan ?? null, p.housingAssetVersion ?? null,
       p.housingElevation ?? null, homeMirrorValue(p),
-      render?.status === 'plan-model' ? render.modelFingerprint : render?.reason ?? null]));
+      render?.status === 'plan-model' ? [render.modelFingerprint, render.studyReason ?? null] : render?.reason ?? null]));
   }
   return (h >>> 0).toString(16).padStart(8, '0');
 }

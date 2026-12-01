@@ -2,7 +2,7 @@ import { findHome, type HomeDesign } from '../housing/originalDesigns';
 
 type Point = [number, number];
 export type HomeRenderIdentity =
-  | { status: 'plan-model'; design: HomeDesign; revision: string; modelFingerprint: string; mirror: 'none' | 'left-right'; origin: Point; axis: Point }
+  | { status: 'plan-model'; design: HomeDesign; revision: string; modelFingerprint: string; mirror: 'none' | 'left-right'; origin: Point; axis: Point; studyReason?: string }
   | { status: 'schematic'; reason: string };
 
 const point = (p: unknown): Point | null =>
@@ -36,7 +36,8 @@ export function resolveHomeRender(p: Record<string, unknown>): HomeRenderIdentit
   if (!design) return schematic('No authored 3D geometry is available for this plan.');
   const revision = authoredHomeRevision(design);
   if (p.housingAssetVersion !== revision) return schematic('The selected authored model revision is unavailable.');
-  if (p.housingPlacementStatus === 'unplaced' || p.housingPlacementStatus === 'schematic')
+  const recorded = p.housingPlacementKind === 'recorded' || p.housingAssignmentSource === 'recorded';
+  if (p.housingPlacementStatus === 'unplaced' || (p.housingPlacementStatus === 'schematic' && !recorded))
     return schematic('The home has no resolved authored placement.');
   if (p.housingElevation != null && p.housingElevation !== 'Original')
     return schematic('The selected alternate elevation has not been modeled.');
@@ -47,8 +48,11 @@ export function resolveHomeRender(p: Record<string, unknown>): HomeRenderIdentit
   const length = origin && axis ? Math.hypot(axis[0] - origin[0], axis[1] - origin[1]) : Number.NaN;
   if (!origin || !axis || !Number.isFinite(length) || length < 0.01)
     return schematic('The house placement frame is missing or invalid.');
+  const recordedHandUnresolved = recorded && p.hand === 'reversed' && (rawMirror === 'none' || rawMirror === false);
   return {
     status: 'plan-model', design, revision, modelFingerprint: authoredHomeModelFingerprint(design), origin, axis,
+    ...(recorded ? { studyReason: 'Recorded reference placement. The model and lot fit are not verified against the governing source documents.' + (recordedHandUnresolved ? ' The recorded reversed handing is not reflected here.' : '') }
+      : p.housingAssignmentIntent === 'study' ? { studyReason: 'Concept study. The model and lot fit are not verified.' } : {}),
     mirror: rawMirror === 'left-right' || rawMirror === 'x' || rawMirror === true ? 'left-right' : 'none',
   };
 }
