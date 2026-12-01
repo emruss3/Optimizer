@@ -39,7 +39,7 @@ import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
 import { CommercialCapacityCard } from './ui/CommercialCapacityCard';
 import { fetchPlanPattern, type PlanPattern } from './api/planPattern';
-import { mfPlanDrawn, mfGarageProductOverride, mfGarageProductOf } from './api/mfPlanDrawn';
+import { mfPlanDrawn } from './api/mfPlanDrawn';
 import { PlanPatternPanel } from './ui/PlanPatternPanel';
 import { generateSfSitePlan, sfPlanToElements, isSfPlanElement, isDetachedSfPlanElement } from './api/generateSfPlan';
 import {
@@ -5628,23 +5628,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
             staticPlan={planModeRef.current === 'sf' || planModeRef.current === 'mf-server'}
             product={productShown}
             onProductChange={plannerCtx?.context.typology === 'multifamily' ? handleProductRail : undefined}
-            garageProduct={plannerCtx?.context.typology === 'multifamily' ? (() => {
-              const drawn = mfGarageProductOf(planLineage?.generatorVersion, metrics?.parkingStrategy);
-              const pk = (planPattern?.pattern ?? '').toLowerCase();
-              const recommended = pk.includes('wrap') ? 'wrap' as const
-                : pk.includes('podium') ? 'podium' as const
-                : pk.includes('bar_on_frontage') || pk.includes('court_scheme') ? 'surface' as const
-                : null;
-              const override = mfGarageProductOverride({
-                hasContext: !!plannerCtx?.context_id,
-                serverAcceptsOverride: false,
-              });
-              return {
-                drawn: drawn === 'unknown' ? null : drawn,
-                recommended,
-                blockedReason: override.reason,
-              };
-            })() : null}
             omitCanvasDuplicateActions={
               displayElements.some(isMfPlanElement) && !seedViewOn && !draftMode && !compileBlocked
             }
@@ -5682,9 +5665,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose }) => {
             {leftRailCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
             {leftRailCollapsed && <span>Inspector</span>}
           </button>
-          {editMode && displayElements.some(isMfPlanElement) && !seedViewOn && !draftMode && !compileBlocked && (
+          {/* one save for every plan (owner, 12-01: "merge the save buttons"): Save version, under Edit plan; Recalculate and
+              Create another option only where the apartment engine can redraw */}
+          {editMode && displayElements.length > 0 && !seedViewOn && !draftMode && !compileBlocked && (
             <div className={`absolute z-20 left-2 right-2 top-16 lg:right-auto ${viewMode === '3d' ? 'lg:top-12 lg:left-32' : 'lg:top-1 lg:left-[15.5rem]'}`}>
               <PlanActions
+                regenerate={displayElements.some(isMfPlanElement)}
                 busy={isGenerating}
                 onRecalculate={handleRecalculate}
                 onAnotherOption={() => { void handleGenerate(); }}

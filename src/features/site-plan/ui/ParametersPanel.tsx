@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Save, Star, Trash2, ChevronDown } from 'lucide-react';
+import { Star, Trash2, ChevronDown } from 'lucide-react';
 import type { PlannerConfig, PlannerOutput, Element, SiteMetrics, FeasibilityViolation } from '../../../engine/types';
 import type { SelectedParcel } from '../../../types/parcel';
 import type { InvestmentAnalysis } from '../../../types/parcel';
@@ -29,7 +29,8 @@ type ParametersPanelProps = {
   savedPlans: SavedSitePlan[];
   savedPlansLoading: boolean;
   savedPlansError: string | null;
-  onSavePlan: (name: string) => void;
+  /** kept for callers; saving is Save version, under Edit plan */
+  onSavePlan?: (name: string) => void;
   onLoadPlan: (plan: SavedSitePlan) => void;
   onDeletePlan: (id: string) => void;
   onToggleFavorite: (id: string, isFavorite: boolean) => void;
@@ -40,15 +41,6 @@ type ParametersPanelProps = {
   product?: 'apartments' | 'townhomes';
   /** Present only when the compiled context supports a product choice */
   onProductChange?: (product: 'apartments' | 'townhomes') => void;
-  /**
-   * Garage product readout on the MF server path (drawn vs pattern recommend).
-   * Override buttons are not shown — the server does not accept a product override yet.
-   */
-  garageProduct?: {
-    drawn: 'podium' | 'wrap' | 'surface' | 'unknown' | null;
-    recommended: 'podium' | 'wrap' | 'surface' | 'unknown' | null;
-    blockedReason: string | null;
-  } | null;
   /** Zero-overlap gate rejections (collapsed disclosure in the solve table) */
   rejectedSolves?: { count: number; reasons: string[] } | null;
   /**
@@ -111,27 +103,17 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
   savedPlans,
   savedPlansLoading,
   savedPlansError,
-  onSavePlan,
   onLoadPlan,
   onDeletePlan,
   onToggleFavorite,
   staticPlan = false,
   product = 'apartments',
   onProductChange,
-  garageProduct = null,
   rejectedSolves = null,
   omitCanvasDuplicateActions = false,
 }) => {
-  const [saveName, setSaveName] = useState('');
-  const [showSaveInput, setShowSaveInput] = useState(false);
   const [showSavedPlans, setShowSavedPlans] = useState(false);
 
-  const handleSave = () => {
-    const name = saveName.trim() || `Plan ${new Date().toLocaleString()}`;
-    onSavePlan(name);
-    setSaveName('');
-    setShowSaveInput(false);
-  };
 
   return (
     <div className="w-full xl:w-80 bg-white border border-gray-200 rounded-lg p-4 overflow-y-auto">
@@ -186,20 +168,6 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
         </p>
       )}
 
-      {garageProduct && (
-        <div data-testid="garage-product" className="mb-3">
-          <div className="text-[11px] font-medium text-gray-500 mb-0.5">Garage product</div>
-          <p data-testid="garage-product-drawn" className="text-[10px] leading-snug text-gray-600">
-            Drawn: {garageProduct.drawn ?? 'unknown'}
-            {garageProduct.recommended ? ` · pattern recommends ${garageProduct.recommended}` : ''}
-          </p>
-          {garageProduct.blockedReason && (
-            <p data-testid="garage-product-blocked" className="mt-0.5 text-[10px] leading-snug text-amber-800">
-              {garageProduct.blockedReason}
-            </p>
-          )}
-        </div>
-      )}
 
       <div className="space-y-4">
         {/* Local-engine targets only — live SF / MF-server plans use compiled context. */}
@@ -289,46 +257,8 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
           omitPrimaryActions={omitCanvasDuplicateActions}
         />
 
-        {/* ── Save Plan ───────────────────────────────────────────────── */}
+        {/* one save for every plan: Save version, under Edit plan (owner, 12-01: "merge the save buttons"); the saved plans stay here */}
         <div className="border-t border-gray-200 pt-4 space-y-2">
-          {!showSaveInput ? (
-            <button
-              onClick={() => setShowSaveInput(true)}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 text-sm"
-              disabled={isGenerating}
-            >
-              <Save className="w-4 h-4" />
-              Save Plan
-            </button>
-          ) : (
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={saveName}
-                onChange={e => setSaveName(e.target.value)}
-                placeholder="Plan name…"
-                className="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                onKeyDown={e => {
-                  if (e.key === 'Enter') handleSave();
-                  if (e.key === 'Escape') setShowSaveInput(false);
-                }}
-                autoFocus
-              />
-              <button
-                onClick={handleSave}
-                className="px-3 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm"
-              >
-                Save
-              </button>
-              <button
-                onClick={() => setShowSaveInput(false)}
-                className="px-3 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 text-sm"
-              >
-                Cancel
-              </button>
-            </div>
-          )}
-
           {/* ── Saved Plans Dropdown ──────────────────────────────────── */}
           <button
             onClick={() => setShowSavedPlans(prev => !prev)}

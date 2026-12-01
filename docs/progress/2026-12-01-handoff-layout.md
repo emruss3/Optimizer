@@ -114,3 +114,12 @@ Nothing in the engine was changed for this.
 - **Hero shot** (owner: "more zoomed in"). The Overview and Renders still is a closer, lower camera on the buildings: zoom 2.1, 15° up. The printed aerial sheet keeps its full view.
 - **AI editor errors.** When the model call fails for a reason other than the key, the model or a busy service, the panel now shows the model service's own message: status, type and text. Keys are masked as `sk-…`. Internal errors stay generic, as the PR 141 review asked. Only trusted accounts reach the model call.
 - **Parameters panel.** The note that said "Use Generate for a new variation" now points at Create another option, under Edit plan.
+
+## One save, no garage line, and an AI editor that steps around a refused option (12-01)
+
+- **Garage product line removed** (owner). It was a read-only readout: what was drawn, what the pattern recommends, and that the engine takes no override. The engine-side helpers stay for later.
+- **One save** (owner: "merge the save buttons").
+  - Save Plan is gone from the Parameters panel; the Saved Plans list stays there.
+  - Save version, under Edit plan, is the single save, now for every plan type. Recalculate and Create another option still show only where the apartment engine redraws.
+  - Save version also records the saved revision and becomes the Financial impact baseline. Save Plan did neither.
+- **AI editor with `ANTHROPIC_API_KEY`** (the name the service reads first). A direct call asks for the server-side fallback beta. If the account refuses that request (a 400), the editor tries the plain request, then the request with the JSON asked for in words. Any other failure is reported as it is, with the model service's own message.
