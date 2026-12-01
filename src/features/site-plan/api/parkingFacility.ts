@@ -1,14 +1,14 @@
 /**
  * Versioned ParkingFacility — the operable garage model (P0→G3, 2026-11-30).
  *
- * Schematic outlines (client-synthesized convex hulls / dashed plates) are a
- * picture fallback only. They must never fill missing base geometry as
- * authoritative supply, fabricate a usable entry, or count as placed /
- * reachable stalls.
+ * Schematic outlines (dashed client pictures with `schematic: true`) are a
+ * fallback only. They must never fill missing base geometry as supply,
+ * fabricate a usable entry, or count as placed / reachable stalls.
  *
- * Authoritative engine garages (wrap_v1 parking.garage) get a curb→portal→
- * aisle→stall driving graph, stall modules, and ramps with both landings so
- * 2D / schedule / 3D / section can share one revisioned object.
+ * Operable garages — engine wrap `parking.garage` or a client-built podium
+ * plate marked `operable` — get a curb→portal→aisle→stall driving graph,
+ * stall modules, and ramps with both landings so 2D / schedule / 3D /
+ * section can share one revisioned object.
  */
 import type { Element, SiteMetrics } from '../../../engine/types';
 import type { Polygon } from 'geojson';
@@ -37,6 +37,7 @@ export type ParkingStallClass = 'standard' | 'ada' | 'ev' | 'compact' | 'visitor
 export type ParkingProvenance =
   | 'engine_garage'
   | 'engine_surface_bay'
+  | 'client_garage'
   | 'client_schematic'
   | 'unknown';
 
@@ -176,14 +177,29 @@ function num(v: unknown): number | null {
 }
 
 export function isSchematicParking(e: Element): boolean {
-  return e.type === 'parking'
-    && (e.properties?.schematic === true || e.properties?.synthesized === true);
+  // Operable client plates (podium_v1) keep `synthesized` for provenance but
+  // are not schematic — `schematic: true` is the dashed picture-only flag.
+  if (e.type !== 'parking') return false;
+  if (e.properties?.schematic === true) return true;
+  if (e.properties?.operable === true) return false;
+  return e.properties?.synthesized === true;
 }
 
 function isAuthoritativeStructured(e: Element): boolean {
+  // Client-built operable plates keep geometry for 3D/section but are never
+  // authoritative supply (Eric #301 — modeled, not provided).
   return e.type === 'parking'
     && e.properties?.structured === true
-    && !isSchematicParking(e);
+    && !isSchematicParking(e)
+    && e.properties?.operable !== true
+    && e.properties?.synthesized !== true;
+}
+
+function isClientOperableGarage(e: Element): boolean {
+  return e.type === 'parking'
+    && e.properties?.structured === true
+    && e.properties?.operable === true
+    && e.properties?.schematic !== true;
 }
 
 function stallCountOf(e: Element): number | null {
@@ -326,10 +342,11 @@ export function parkingSupplyTruth(
 
   const auth = elements.filter(isAuthoritativeStructured);
   const schematic = elements.filter(isSchematicParking);
+  const clientOperable = elements.filter(isClientOperableGarage);
 
   const structuredAuthoritative = auth.length
     ? auth.reduce((s, e) => s + (stallCountOf(e) ?? 0), 0)
-    : (auth.length === 0 && metrics?.stallsStructured != null && !schematic.length
+    : (auth.length === 0 && metrics?.stallsStructured != null && !schematic.length && !clientOperable.length
       ? num(metrics.stallsStructured)
       : null);
 
@@ -337,13 +354,22 @@ export function parkingSupplyTruth(
     ? schematic.reduce((s, e) => s + (stallCountOf(e) ?? 0), 0)
     : null;
 
+  const clientModeled = clientOperable.length
+    ? clientOperable.reduce((s, e) => s + (stallCountOf(e) ?? 0), 0)
+    : null;
+
   if (schematic.length && (schematicClaim == null || schematicClaim === 0)) {
     unknown.push('schematic garage outline present without a counted stall claim');
   } else if (schematic.length) {
     unknown.push('schematic garage outline is not counted as supply');
   }
+  if (clientOperable.length) {
+    unknown.push('client garage plate is modeled, not authoritative supply');
+  }
 
-  const modeled = num(metrics?.stallsReported)
+  const modeled = num(metrics?.stallsModeled)
+    ?? num(metrics?.stallsReported)
+    ?? (clientModeled != null && structuredAuthoritative == null ? clientModeled : null)
     ?? (schematicClaim != null && structuredAuthoritative == null ? schematicClaim : null)
     ?? num(metrics?.stallsStructured)
     ?? null;
@@ -499,14 +525,35 @@ function buildRamp(
   };
 }
 
+/** Open frontage polyline distance (not a closed ring). */
+function distanceToOpenEdge(drive: number[][], edge: number[][]): number {
+  let best = Infinity;
+  for (const pt of drive) {
+    const px = pt[0] ?? 0, py = pt[1] ?? 0;
+    for (let i = 1; i < edge.length; i++) {
+      const ax = edge[i - 1]?.[0] ?? 0, ay = edge[i - 1]?.[1] ?? 0;
+      const bx = edge[i]?.[0] ?? 0, by = edge[i]?.[1] ?? 0;
+      const ex = bx - ax, ey = by - ay;
+      const len2 = ex * ex + ey * ey;
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / len2)) : 0;
+      const d = Math.hypot(px - (ax + t * ex), py - (ay + t * ey));
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
 function curbAccessFromDrives(
   elements: Element[],
   parcelRing: number[][] | null,
   idPrefix: string,
   ringSource: ParcelRingSource,
+  /** Mapped street frontage polylines — when present, only these count as real curb (Eric #301). */
+  frontageLines: number[][][] | null = null,
 ): { curb: ParkingAccessPoint | null; curbConnected: boolean; curbAssumed: boolean; unknown: string[] } {
   const unknown: string[] = [];
-  const drives = elements.filter(e => e.type === 'circulation').map(ringOf).filter((r): r is number[][] => r != null);
+  const circ = elements.filter(e => e.type === 'circulation');
+  const drives = circ.map(ringOf).filter((r): r is number[][] => r != null);
   if (ringSource === 'synthesized') {
     // Element bbox (+ pad) is not street frontage — never count as curb-connected
     // or seed reachable stalls (Eric review #285 / false-green).
@@ -529,7 +576,9 @@ function curbAccessFromDrives(
       unknown,
     };
   }
-  if (ringSource === 'none' || !parcelRing || parcelRing.length < 4) {
+  const fronts = (frontageLines ?? []).filter(l => l && l.length >= 2);
+  const edgeIsFrontage = fronts.length > 0;
+  if (!edgeIsFrontage && (ringSource === 'none' || !parcelRing || parcelRing.length < 4)) {
     unknown.push('curb not evaluated — no parcel ring');
     return { curb: null, curbConnected: false, curbAssumed: false, unknown };
   }
@@ -537,17 +586,72 @@ function curbAccessFromDrives(
     unknown.push('no drive network to curb');
     return { curb: null, curbConnected: false, curbAssumed: false, unknown };
   }
+
+  const distToEdge = (r: number[][]): number => {
+    if (edgeIsFrontage) {
+      let best = Infinity;
+      for (const fl of fronts) best = Math.min(best, distanceToOpenEdge(r, fl));
+      return best;
+    }
+    return ringDistance(r, parcelRing!);
+  };
+
+  // Eric #301: assumed spurs (gap > entryAnchor ~10 ft) and side/rear parcel
+  // contact must not seed curb-connected reachable when frontage is known.
+  const assumedSpurTouches = circ.some(e => {
+    if (e.properties?.curbAssumed !== true) return false;
+    const r = ringOf(e);
+    return !!r && distToEdge(r) <= CURB_TOL_M;
+  });
+  const realTouching = circ.filter(e => {
+    if (e.properties?.curbAssumed === true) return false;
+    const r = ringOf(e);
+    return !!r && distToEdge(r) <= CURB_TOL_M;
+  });
   let best: { ring: number[][]; d: number; pt: ParkingPoint } | null = null;
   for (const dr of drives) {
-    const d = ringDistance(dr, parcelRing);
-    // midpoint of drive ring as a stand-in access node
+    const d = distToEdge(dr);
     const bb = bboxOf(dr);
     const pt = { x: (bb.minX + bb.maxX) / 2, y: (bb.minY + bb.maxY) / 2, zFt: 0 };
     if (!best || d < best.d) best = { ring: dr, d, pt };
   }
   if (!best || best.d > CURB_TOL_M) {
+    // Drive may touch a side/rear parcel line while missing mapped frontage.
+    if (edgeIsFrontage && parcelRing && parcelRing.length >= 4) {
+      const sideHit = drives.some(dr => ringDistance(dr, parcelRing) <= CURB_TOL_M);
+      if (sideHit || assumedSpurTouches) {
+        unknown.push('curb assumed — drive reaches parcel edge but not mapped street frontage (or connector is assumed)');
+        return {
+          curb: {
+            id: `${idPrefix}-curb-1`,
+            kind: 'curb',
+            atFt: best?.pt ?? null,
+            connectsLevelIds: [],
+            assumed: true,
+          },
+          curbConnected: false,
+          curbAssumed: true,
+          unknown,
+        };
+      }
+    }
     unknown.push('drive does not reach the street / parcel edge');
     return { curb: null, curbConnected: false, curbAssumed: false, unknown };
+  }
+  if (assumedSpurTouches && realTouching.length === 0) {
+    unknown.push('curb assumed — connector is not mapped street frontage within entryAnchor tolerance');
+    return {
+      curb: {
+        id: `${idPrefix}-curb-1`,
+        kind: 'curb',
+        atFt: best.pt,
+        connectsLevelIds: [],
+        assumed: true,
+      },
+      curbConnected: false,
+      curbAssumed: true,
+      unknown,
+    };
   }
   return {
     curb: {
@@ -584,6 +688,8 @@ export function parkingFacilityFromElements(
      * `none` — no ring.
      */
     parcelRingSource?: ParcelRingSource;
+    /** Mapped street-frontage polylines (canvas metres). When set, only these count as real curb. */
+    frontageLines?: number[][][] | null;
   } = {},
 ): ParkingFacility | null {
   const structured = elements.filter(e => e.type === 'parking' && e.properties?.structured === true);
@@ -659,8 +765,13 @@ export function parkingFacilityFromElements(
     };
   }
 
-  // ── Authoritative garage / surface ─────────────────────────────────────
-  const claim = truth.structuredAuthoritative ?? truth.drawnSurface ?? 0;
+  // ── Authoritative garage / surface / client operable modules ───────────
+  // Client operable plates lay modules from the engine stall claim but do not
+  // enter structuredAuthoritative / provided (Eric #301).
+  const clientClaim = isClientOperableGarage(primary)
+    ? (stallCountOf(primary) ?? truth.modeled ?? 0)
+    : 0;
+  const claim = truth.structuredAuthoritative ?? (clientClaim || null) ?? truth.drawnSurface ?? 0;
   const perLevel = levelsN > 0 ? Math.ceil(claim / levelsN) : claim;
 
   if (ring && structured.length) {
@@ -746,6 +857,7 @@ export function parkingFacilityFromElements(
     opts.parcelRing ?? null,
     primary.id,
     ringSource,
+    opts.frontageLines ?? null,
   );
   unknown.push(...curbUnknown);
   const driveRings = elements
@@ -837,12 +949,16 @@ export function parkingFacilityFromElements(
     : (curbConnected ? reachableStallIds.length : (unknown.some(u => /drive does not reach|not reachable from curb/i.test(u)) ? 0 : null));
 
   const deck = elements.find(e => e.type === 'greenspace');
+  const clientOperable = isClientOperableGarage(primary)
+    || (primary.properties?.synthesized === true && primary.properties?.schematic !== true);
 
   return {
     version: PARKING_FACILITY_VERSION,
     id: `facility:${primary.id}`,
     planRevision: opts.planRevision ?? null,
-    provenance: structured.length ? 'engine_garage' : 'engine_surface_bay',
+    provenance: structured.length
+      ? (clientOperable ? 'client_garage' : 'engine_garage')
+      : 'engine_surface_bay',
     schematic: false,
     siteFrame: opts.siteFrame ?? 'canvas_meters',
     verticalDatum: 'grade',
@@ -933,14 +1049,15 @@ export function attachParkingFacilityToElements(
  * for an authoritative structured garage. Surface bays keep reachability to
  * mfAccess (SiteWorkspace) — a facility envelope curb miss must not rewrite
  * seed_v2 surface plans to "0 reachable" (KPI regression). Never promote
- * schematic. Never overwrite engine structured/provided with module `placed`.
+ * schematic or client_garage into provided/structured (Eric #301 — modeled
+ * only). Never overwrite engine structured/provided with module `placed`.
  */
 export function metricsFromParkingFacility(
   metrics: SiteMetrics | null,
   facility: ParkingFacility | null,
 ): SiteMetrics | null {
   if (!metrics || !facility) return metrics;
-  if (facility.schematic) {
+  if (facility.schematic || facility.provenance === 'client_garage') {
     return {
       ...metrics,
       stallsReachable: undefined,

@@ -92,18 +92,23 @@ describe('mfAccessSummary — does the parking have a road?', () => {
     expect(ringDistance(rect(0, 0, 10, 10), rect(5, 5, 6, 6))).toBe(4);
   });
 
-  // 535 Main P0: a schematic podium plate must not enter striped/reachable
-  // supply (and must not zero-out stallsProvided via stallsUsable=0).
-  it('excludes schematic / synthesized garage plates from bay and stall totals', () => {
+  // Schematic / synthesized plates (incl. operable podium) stay out of striped
+  // bay totals so they cannot zero-out stallsProvided via stallsUsable=0.
+  it('excludes schematic and synthesized garage plates from bay and stall totals', () => {
     const stub = el('drive', 'circulation', rect(40, 20, 48, 50));
     const schematic = el('garage', 'parking', rect(10, 10, 90, 70), {
       structured: true, schematic: true, synthesized: true, stalls: 162,
     });
-    const s = mfAccessSummary([stub, schematic], parcel);
-    expect(s.bays).toBe(0);
-    expect(s.stallsStriped).toBe(0);
-    expect(s.stallsServed).toBe(0);
-    expect(s.served).toBe(0);
+    const operable = el('garage2', 'parking', rect(10, 10, 90, 70), {
+      structured: true, operable: true, synthesized: true, stalls: 253,
+    });
+    for (const garage of [schematic, operable]) {
+      const s = mfAccessSummary([stub, garage], parcel);
+      expect(s.bays).toBe(0);
+      expect(s.stallsStriped).toBe(0);
+      expect(s.stallsServed).toBe(0);
+      expect(s.served).toBe(0);
+    }
   });
 });
 
