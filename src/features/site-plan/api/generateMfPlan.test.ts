@@ -848,31 +848,39 @@ const PODIUM_RESP: SeedFamilyResponse = {
 };
 
 describe('podium_v1 structured parking without a garage outline', () => {
-  it('synthesizes a garage plate for 3D/Section but does not count the schematic hull as supply (535 Main P0)', () => {
-    const { elements, metrics } = seedFamilyPlanToElements(PODIUM_RESP);
+  it('synthesizes an operable garage plate that is modeled, not provided (Eric #301)', () => {
+    const { elements, metrics, parkingFacility, flags } = seedFamilyPlanToElements(PODIUM_RESP);
     const garage = elements.find(e => e.id === 'mfgen-garage');
     expect(garage?.type).toBe('parking');
     expect(garage?.properties?.structured).toBe(true);
     expect(garage?.properties?.synthesized).toBe(true);
-    expect(garage?.properties?.schematic).toBe(true);
-    expect(garage?.properties?.note).toMatch(/schematic garage outline/i);
+    expect(garage?.properties?.operable).toBe(true);
+    expect(garage?.properties?.schematic).toBe(false);
+    expect(garage?.properties?.note).toMatch(/operable client garage/i);
     expect(garage?.properties?.areaSqFt).toBeUndefined(); // never as engine area
-    expect(garage?.name).toMatch(/^Schematic garage outline/);
+    expect(garage?.name).toMatch(/^Garage ·/);
+    expect(garage?.properties?.dashed).toBeUndefined();
     expect(garage?.properties?.levels).toBe(1);
     expect(garage?.properties?.stalls).toBe(162);
     expect(garage?.properties?.garageEntries?.length).toBeGreaterThan(0);
     expect(elements.find(e => e.type === 'building')?.properties?.overGarage).toBe(true);
     expect(elements.find(e => e.type === 'building')?.properties?.podiumLevels).toBe(1);
     expect(elements.find(e => e.name === 'Garage entry')).toBeTruthy();
-    // schematic claim is modeled, not provided / structured supply
-    expect(metrics?.stallsStructured).toBeUndefined();
-    expect(metrics?.stallsSchematic).toBe(162);
+    // Client plate: modeled claim only — never stallsProvided / structured supply
+    expect(metrics?.stallsSchematic).toBeUndefined();
     expect(metrics?.stallsModeled).toBe(162);
+    expect(metrics?.stallsStructured).toBeUndefined();
     expect(metrics?.stallsProvided).toBeUndefined();
     expect(metrics?.parkingStatus).toBe('needs_verification');
-    expect(metrics?.parkingStatusReason).toMatch(/schematic garage outline/i);
+    expect(metrics?.parkingStatusReason).toMatch(/modeled/i);
     expect(metrics?.parkingStrategy).toBe('podium_garage');
     expect(metrics?.stallsRequired).toBe(162);
+    expect(parkingFacility?.schematic).toBe(false);
+    expect(parkingFacility?.provenance).toBe('client_garage');
+    expect(parkingFacility!.counts.placed!).toBeGreaterThan(0);
+    expect(parkingFacility!.accessPoints.some(a => a.kind === 'portal')).toBe(true);
+    expect(flags).toContain('parking_facility_operable');
+    expect(flags).not.toContain('parking_facility_schematic');
     expect(validatePlanElements(elements).ok).toBe(true);
   });
 

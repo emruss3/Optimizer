@@ -341,7 +341,7 @@ const MAIN_PODIUM: SeedFamilyResponse = {
   flags: ['podium_v1'],
 };
 
-describe('535 Main–shaped fixtures (wrap operable vs podium schematic)', () => {
+describe('535 Main–shaped fixtures (wrap + podium operable)', () => {
   it('wrap_v1 without a real parcel ring: operable modules, but curb assumed → reachable null', () => {
     // Default adapter path uses a synthesized envelope — must not false-green reachable.
     const { elements, metrics, parkingFacility, flags } = seedFamilyPlanToElements(MAIN_WRAP);
@@ -384,16 +384,65 @@ describe('535 Main–shaped fixtures (wrap operable vs podium schematic)', () =>
     expect(metrics?.stallsReachable).toBe(parkingFacility!.counts.reachable);
   });
 
-  it('podium_v1 stays schematic — candidate only, no placed/reachable supply', () => {
-    const { metrics, parkingFacility, flags } = seedFamilyPlanToElements(MAIN_PODIUM);
-    expect(parkingFacility!.schematic).toBe(true);
-    expect(parkingFacility!.counts.placed).toBe(0);
-    expect(parkingFacility!.counts.candidate).toBe(162);
-    expect(parkingFacility!.counts.reachable).toBeNull();
-    expect(parkingFacility!.accessPoints).toHaveLength(0);
-    expect(flags).toContain('parking_facility_schematic');
-    expect(metrics?.stallsSchematic).toBe(162);
-    expect(metrics?.stallsProvided).toBeUndefined();
+  it('podium_v1 with no parking.garage → modeled not provided (Eric #301)', () => {
+    const { metrics, parkingFacility, flags, elements } = seedFamilyPlanToElements(MAIN_PODIUM);
+    expect(parkingFacility!.schematic).toBe(false);
+    expect(parkingFacility!.provenance).toBe('client_garage');
+    expect(parkingFacility!.counts.placed!).toBeGreaterThan(0);
+    expect(parkingFacility!.counts.candidate!).toBeGreaterThanOrEqual(parkingFacility!.counts.placed!);
+    expect(parkingFacility!.accessPoints.some(a => a.kind === 'portal')).toBe(true);
+    expect(parkingFacility!.aisles.length).toBeGreaterThan(0);
+    expect(flags).toContain('parking_facility_operable');
+    expect(flags).not.toContain('parking_facility_schematic');
+    expect(metrics?.stallsSchematic).toBeUndefined();
+    expect(metrics?.stallsModeled).toBe(162);
     expect(metrics?.stallsStructured).toBeUndefined();
+    expect(metrics?.stallsProvided).toBeUndefined();
+    expect(metrics?.stallsReachable).toBeUndefined();
+    const garage = elements.find(e => e.id === 'mfgen-garage')!;
+    expect(garage.properties?.operable).toBe(true);
+    expect(garage.properties?.schematic).toBe(false);
+    expect(garage.name).toMatch(/^Garage ·/);
+  });
+
+  it('apron 144 ft from frontage / nearest side lot → assumed curb, reachable null (Eric #301)', () => {
+    // Apron at y≈669970. Frontage is ~144 ft south; side lot line is nearer east.
+    const draft = seedFamilyPlanToElements(MAIN_PODIUM);
+    const apron = draft.elements.find(e => e.properties?.garageEntry === true)!;
+    const ring = apron.geometry.coordinates[0] as number[][];
+    const xs = ring.map(p => p[0]!), ys = ring.map(p => p[1]!);
+    const midX = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const south = Math.min(...ys);
+    const east = Math.max(...xs);
+    const gapM = 144 * 0.3048;
+    // Mapped frontage far south; side lot line close east of the apron.
+    const frontage = [
+      [midX - 40, south - gapM],
+      [midX + 40, south - gapM],
+    ];
+    const realParcel = [
+      [midX - 80, south - gapM - 1],
+      [east + 3, south - gapM - 1], // east edge ~3 m from apron (nearer than frontage)
+      [east + 3, Math.max(...ys) + 80],
+      [midX - 80, Math.max(...ys) + 80],
+      [midX - 80, south - gapM - 1],
+    ];
+    const { elements, parkingFacility, flags, metrics } = seedFamilyPlanToElements(MAIN_PODIUM, {
+      parcelRing: realParcel,
+      frontageLines: [frontage],
+    });
+    // Connector may draw toward frontage, but >10 ft → assumed (not curb-connected supply).
+    const spur = elements.find(e => e.properties?.garageCurbAccess === true || e.properties?.curbSpur === true);
+    expect(spur).toBeTruthy();
+    expect(spur!.properties?.curbAssumed).toBe(true);
+    expect(spur!.name).toMatch(/Assumed curb access/i);
+    expect(flags).toContain('parking_facility_operable');
+    expect(flags).toContain('parking_facility_curb_assumed');
+    expect(parkingFacility!.schematic).toBe(false);
+    expect(parkingFacility!.accessPoints.some(a => a.kind === 'curb' && a.assumed)).toBe(true);
+    expect(parkingFacility!.counts.reachable).toBeNull();
+    expect(metrics?.stallsProvided).toBeUndefined();
+    expect(metrics?.stallsModeled).toBe(162);
+    expect(metrics?.stallsReachable).toBeUndefined();
   });
 });

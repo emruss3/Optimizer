@@ -32,4 +32,18 @@ describe('structured parking (podium_v1, 2026-11-27)', () => {
     expect(parkingCountsLine(c)).toMatch(/162 required/);
     expect(parkingCountsDisagree(c)).toBe(true);
   });
+  it('client_garage modeled claim shows modeled line, not N / N provided (Eric #301)', () => {
+    const c = parkingCounts({
+      ...base,
+      stallsModeled: 253,
+      stallsRequired: 0,
+      parkingStatus: 'needs_verification',
+    } as SiteMetrics);
+    expect(c.modeled).toBe(253);
+    expect(c.structured).toBeNull();
+    expect(c.drawn).toBeNull();
+    expect(parkingSupplyForAdequacy(c)).toBeNull();
+    expect(parkingCountsLine(c)).toMatch(/253 modeled \(not drawn as supply\)/);
+    expect(parkingCountsLine(c)).not.toMatch(/in a garage/);
+  });
 });
