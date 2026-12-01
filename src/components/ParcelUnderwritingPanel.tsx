@@ -5,11 +5,12 @@ import {
   Target, BarChart3, PieChart
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { computeUnderwriting, getDefaultCosts, UnderwritingInputs, UnderwritingOutputs } from '../lib/finance';
+import { getDefaultCosts, UnderwritingOutputs } from '../lib/finance';
 import CostEditor from './CostEditor';
 import { useDetailedCosts } from '../hooks/useDetailedCosts';
 import { SelectedParcel } from '../types/parcel';
-import { Program } from '../lib/costSchema';
+import { assumedProgram, hardRate, parcelArea, quickScreen, readNumber, withHardRate, QUICK_SCREEN_FAR, QUICK_SCREEN_UNITS_PER_ACRE, type QuickScreenResult } from '../lib/parcelQuickScreen';
+import SaveScenario from './SaveScenario';
 
 interface DefaultCosts {
   use_type: string;
@@ -34,6 +35,8 @@ interface DefaultCosts {
 interface ParcelUnderwritingPanelProps {
   parcel: SelectedParcel;
   onClose?: () => void;
+  /** Draw a plan for this parcel: the plan-backed proforma replaces the assumed program */
+  onDrawPlan?: () => void;
 }
 
 // Helper function to map zoning to use type using enhanced zoning data
@@ -69,36 +72,21 @@ function getUseTypeFromZoning(parcel: SelectedParcel): string {
   return 'General';
 }
 
-const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ parcel, onClose }: ParcelUnderwritingPanelProps) {
+const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ parcel, onDrawPlan }: ParcelUnderwritingPanelProps) {
   const [defaultCosts, setDefaultCosts] = useState<DefaultCosts | null>(null);
   const [editableCosts, setEditableCosts] = useState<Partial<DefaultCosts>>({});
   const [loading, setLoading] = useState(false);
   const [strategy, setStrategy] = useState<'for-sale' | 'rental'>('for-sale');
   const [exportingPDF, setExportingPDF] = useState(false);
   const [showDetailedCosts, setShowDetailedCosts] = useState(false);
-  const [totalCostFromEditor, setTotalCostFromEditor] = useState<number | null>(null);
+  const [recalcAt, setRecalcAt] = useState<string | null>(null);
 
-  // Calculate program for detailed cost editor
-  const program = useMemo((): Program => {
-    const acres = parcel.deeded_acres || parcel.deededacreage || parcel.gisacre || 0;
-    const sqft = parcel.sqft || (acres * 43560);
-    const buildableSf = sqft * 2.0; // Assume 2.0 FAR for demo
-    const units = Math.floor(acres * 25); // 25 units per acre estimate
-    
-    return {
-      lotSqft: sqft,
-      buildableSf,
-      units
-    };
-  }, [parcel]);
+  // the parcel's area (the record's square feet, else its acres converted, else unknown) and the assumed program on it
+  const area = useMemo(() => parcelArea(parcel), [parcel]);
+  const program = useMemo(() => assumedProgram(area), [area]);
 
-  // Detailed cost breakdown
-  const {
-    lineItems,
-    breakdown,
-    loading: costsLoading,
-    updateLineItems
-  } = useDetailedCosts(null, String(parcel.ogc_fid), program); // No project context for individual parcel
+  // the line items: the one cost basis of this screen, shown and edited by the detailed editor
+  const { lineItems, updateLineItems } = useDetailedCosts(null, String(parcel.ogc_fid), program);
 
   // Load default costs when parcel changes
   useEffect(() => {
@@ -107,61 +95,16 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
     }
   }, [parcel?.zoning]);
 
-  // Instant metrics calculation using useMemo
-  const metrics = useMemo((): UnderwritingOutputs | null => {
-    if (!defaultCosts || !parcel || loading) return null;
+  // One calculation (map-to-underwriting brief, 12-01): land + the line items. The summary, the editor's total, the PDF
+  // and a saved scenario all read this result; opening the editor changes nothing until an input changes.
+  const screen = useMemo((): QuickScreenResult | null => {
+    if (!defaultCosts || loading) return null;
+    const c = { ...defaultCosts, ...editableCosts };
+    return quickScreen({ area, program, lineItems, strategy, costs: c });
+  }, [defaultCosts, editableCosts, strategy, area, program, lineItems, loading]);
+  const metrics: UnderwritingOutputs | null = screen?.priced ? screen.outputs : null;
 
-    try {
-      // Merge default costs with editable overrides
-      const finalCosts = { ...defaultCosts, ...editableCosts };
-      
-      // Calculate project parameters
-      const acres = parcel.deeded_acres || parcel.deededacreage || parcel.gisacre || 0;
-      const sqft = parcel.sqft || (acres * 43560);
-      
-      // Use detailed cost breakdown if available, otherwise use simple calculation
-      const landCost = acres * finalCosts.land_cost_per_acre;
-      // Calculate costs
-      const hardCost = sqft * finalCosts.hard_cost_per_sf * 2.0; // Assume 2.0 FAR
-      const softCost = hardCost * (finalCosts.soft_cost_percentage / 100);
-      const contingency = (hardCost + softCost) * (finalCosts.contingency_percentage / 100);
-      
-      const totalCost = totalCostFromEditor || (landCost + hardCost + softCost + contingency);
-      
-      const loanAmount = totalCost * (finalCosts.loan_to_cost / 100);
-      
-      // Calculate revenue based on strategy
-      let revenue = 0;
-      if (strategy === 'for-sale') {
-        const estimatedUnits = Math.floor(acres * 25); // 25 units per acre estimate
-        revenue = estimatedUnits * finalCosts.sale_price_per_unit;
-      } else {
-        const grossRent = sqft * finalCosts.rent_per_sf_per_month * 12 * 2.0; // Assume 2.0 FAR
-        const effectiveRent = grossRent * (1 - finalCosts.vacancy_rate / 100);
-        const noi = effectiveRent * (1 - finalCosts.operating_expense_ratio / 100);
-        revenue = noi / (finalCosts.cap_rate / 100); // Property value
-      }
-
-      // Use client-side calculation
-      const underwritingInputs: UnderwritingInputs = {
-        land_cost: landCost,
-        hard_cost: hardCost,
-        soft_cost: softCost,
-        contingency: contingency,
-        loan_amount: loanAmount,
-        revenue,
-        development_months: finalCosts.development_months
-      };
-
-      return computeUnderwriting(underwritingInputs);
-
-    } catch (error) {
-      console.error('Error calculating metrics:', error);
-      return null;
-    }
-  }, [defaultCosts, editableCosts, strategy, parcel, loading, totalCostFromEditor]);
-
-  const loadDefaultCosts = async (parcel: SelectedParcel) => {
+  const loadDefaultCosts = async (parcel: SelectedParcel, keepOverrides = false) => {
     setLoading(true);
     try {
       // Use client-side default costs
@@ -186,7 +129,9 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
         lease_up_months: 6
       };
       setDefaultCosts(costs);
-      setEditableCosts({}); // Reset overrides
+      if (!keepOverrides) setEditableCosts({}); // Reset overrides
+      // the hard construction line starts at the use type's rate: one rate, edited from the summary or the editor
+      if (!keepOverrides) updateLineItems(withHardRate(lineItems, costs.hard_cost_per_sf));
 
     } catch (error) {
       console.error('Error loading default costs:', error);
@@ -214,8 +159,22 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
     }
   };
 
-  const handleCostChange = (key: keyof DefaultCosts, value: number) => {
-    setEditableCosts(prev => ({ ...prev, [key]: value }));
+  // an empty field is missing (the default applies again); 0 is zero
+  const handleCostChange = (key: keyof DefaultCosts, text: string) => {
+    const v = readNumber(text);
+    setEditableCosts(prev => {
+      const next = { ...prev };
+      if (v == null) delete next[key]; else (next as Record<string, number>)[key] = v;
+      return next;
+    });
+  };
+  const handleHardRate = (text: string) => {
+    const v = readNumber(text);
+    if (v != null) updateLineItems(withHardRate(lineItems, v));
+  };
+  const recalculate = () => {
+    // the screen is live; Recalculate re-reads the use type's defaults for anything not overridden and stamps the time
+    if (parcel) void loadDefaultCosts(parcel, true).then(() => setRecalcAt(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })));
   };
 
   const handleExportPDF = async () => {
@@ -229,7 +188,14 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
             name: `Parcel ${parcel.parcelnumb}`,
             parcel: parcel,
             metrics: metrics,
-            costs: { ...defaultCosts, ...editableCosts }
+            costs: { ...defaultCosts, ...editableCosts },
+            // the same scenario the screen shows: strategy, program assumptions, line items and the one total
+            scenario: screen ? {
+              strategy, program, area,
+              assumptions: { far: QUICK_SCREEN_FAR, units_per_acre: QUICK_SCREEN_UNITS_PER_ACRE },
+              land: screen.land, costs_ex_land: screen.costsExLand, total_development_cost: screen.tdc,
+              line_items: screen.breakdown.items, revenue: screen.revenue, noi: screen.noi,
+            } : null,
           },
           reportType: 'underwriting'
         }
@@ -283,10 +249,13 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
           </h3>
           <div className="flex items-center space-x-2">
             <button
-              className="p-1 text-gray-400 hover:text-blue-600 rounded"
-              title="Recalculate"
+              type="button"
+              onClick={recalculate}
+              data-testid="uw-recalculate"
+              className="flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-600 hover:bg-white hover:text-blue-700"
+              title="Recalculate: re-read the defaults for anything you have not changed. Your edits stay."
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className="w-4 h-4" /><span>{recalcAt ? `Recalculated ${recalcAt}` : 'Recalculate'}</span>
             </button>
           </div>
         </div>
@@ -300,10 +269,18 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
               </span>
             )}
           </p>
-          <p className="text-xs text-gray-500">
-            {(parcel.deeded_acres || parcel.deededacreage || parcel.gisacre || 0).toFixed(2)} acres • 
-            {(parcel.sqft || 0).toLocaleString()} sq ft
+          <p className="text-xs text-gray-500" data-testid="uw-area">
+            {area.acres != null ? `${area.acres.toFixed(2)} acres` : 'Area unknown'}
+            {area.sqft != null && <> • {Math.round(area.sqft).toLocaleString()} sq ft{area.source === 'acres' ? ' (from deeded acres)' : ''}</>}
           </p>
+          <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-900" data-testid="uw-assumptions">
+            <b>Quick screen on an assumed program</b>: {QUICK_SCREEN_FAR.toFixed(1)} FAR → {Math.round(program.buildableSf).toLocaleString()} buildable SF,
+            {' '}{QUICK_SCREEN_UNITS_PER_ACRE} units an acre → {program.units ?? 0} units. These are modelling assumptions, not a checked entitlement;
+            the existing use is {parcel.usedesc ? parcel.usedesc.toLowerCase() : 'not on record'}.
+            {onDrawPlan && <button type="button" onClick={onDrawPlan} data-testid="uw-draw-plan" className="ml-1 font-semibold text-blue-700 underline">Draw a plan</button>}
+            {onDrawPlan && ' to price the plan the zoning allows.'}
+          </div>
+          {area.source == null && <p className="mt-1 text-[11px] text-red-700" data-testid="uw-no-area">The parcel has no area on record, so nothing is priced.</p>}
         </div>
       </div>
 
@@ -404,7 +381,7 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
               <div className="text-2xl font-bold text-green-600">
                 {formatPercentage(metrics.yield_on_cost_pct)}
               </div>
-              <div className="text-xs text-gray-600">Yield on Cost</div>
+              <div className="text-xs text-gray-600" title="Profit over total development cost">Margin on cost</div>
             </div>
             <div className="bg-purple-50 p-3 rounded-lg text-center">
               <div className="text-2xl font-bold text-purple-600">
@@ -440,8 +417,9 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
                 </label>
                 <input
                   type="number"
-                  value={editableCosts.hard_cost_per_sf ?? defaultCosts.hard_cost_per_sf}
-                  onChange={(e) => handleCostChange('hard_cost_per_sf', parseFloat(e.target.value))}
+                  value={hardRate(lineItems) ?? ''}
+                  onChange={(e) => handleHardRate(e.target.value)}
+                  data-testid="uw-hard-rate"
                   className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus-ring"
                   step="10"
                 />
@@ -453,7 +431,7 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
                 <input
                   type="number"
                   value={editableCosts.interest_rate ?? defaultCosts.interest_rate}
-                  onChange={(e) => handleCostChange('interest_rate', parseFloat(e.target.value))}
+                  onChange={(e) => handleCostChange('interest_rate', e.target.value)}
                   className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus-ring"
                   step="0.1"
                 />
@@ -475,7 +453,7 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
                   onChange={(e) => 
                     handleCostChange(
                       strategy === 'for-sale' ? 'sale_price_per_unit' : 'rent_per_unit_per_month',
-                      parseFloat(e.target.value)
+                      e.target.value
                     )
                   }
                   className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus-ring"
@@ -489,11 +467,26 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
                 <input
                   type="number"
                   value={editableCosts.loan_to_cost ?? defaultCosts.loan_to_cost}
-                  onChange={(e) => handleCostChange('loan_to_cost', parseFloat(e.target.value))}
+                  onChange={(e) => handleCostChange('loan_to_cost', e.target.value)}
                   className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus-ring"
                   step="5"
                   min="0"
                   max="95"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-700 mb-1">Land ($/acre)</label>
+                <input
+                  type="number"
+                  value={editableCosts.land_cost_per_acre ?? defaultCosts.land_cost_per_acre}
+                  onChange={(e) => handleCostChange('land_cost_per_acre', e.target.value)}
+                  data-testid="uw-land-rate"
+                  className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus-ring"
+                  step="10000"
+                  min="0"
                 />
               </div>
             </div>
@@ -507,7 +500,7 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
                   <input
                     type="number"
                     value={editableCosts.vacancy_rate ?? defaultCosts.vacancy_rate}
-                    onChange={(e) => handleCostChange('vacancy_rate', parseFloat(e.target.value))}
+                    onChange={(e) => handleCostChange('vacancy_rate', e.target.value)}
                     className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus-ring"
                     step="0.5"
                   />
@@ -519,7 +512,7 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
                   <input
                     type="number"
                     value={editableCosts.cap_rate ?? defaultCosts.cap_rate}
-                    onChange={(e) => handleCostChange('cap_rate', parseFloat(e.target.value))}
+                    onChange={(e) => handleCostChange('cap_rate', e.target.value)}
                     className="w-full px-2 py-1 text-sm border border-gray-300 rounded focus-ring"
                     step="0.25"
                   />
@@ -536,8 +529,16 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
           <h4 className="font-semibold text-gray-900 mb-3">Cost Breakdown</h4>
           <div className="space-y-2 text-sm">
             <div className="flex justify-between">
-              <span className="text-gray-600">Total Development Cost:</span>
-              <span className="font-medium">{formatCurrency(metrics.total_cost)}</span>
+              <span className="text-gray-600">Land ({area.acres?.toFixed(2)} ac at {formatCurrency((editableCosts.land_cost_per_acre ?? defaultCosts?.land_cost_per_acre) || 0)}/ac):</span>
+              <span className="font-medium">{formatCurrency(screen?.land ?? 0)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-600">Costs (the line items below):</span>
+              <span className="font-medium">{formatCurrency(screen?.costsExLand ?? 0)}</span>
+            </div>
+            <div className="flex justify-between border-t pt-2">
+              <span className="text-gray-900 font-medium">Total Development Cost:</span>
+              <span className="font-semibold" data-testid="uw-tdc">{formatCurrency(metrics.total_cost)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-600">Equity Required:</span>
@@ -578,9 +579,10 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
             <Calculator className="w-4 h-4" />
             <span>{showDetailedCosts ? 'Hide' : 'Show'} Detailed Cost Breakdown</span>
           </button>
-          {breakdown && (
-            <div className="text-sm font-medium text-gray-900">
-              TDC: {formatCurrency(breakdown.tdc)}
+          {screen && (
+            <div className="text-right text-sm font-medium text-gray-900" data-testid="uw-editor-tdc" title="The same total as the summary: land plus these line items">
+              TDC: {formatCurrency(screen.tdc)}
+              <span className="block text-[11px] font-normal text-gray-500">land {formatCurrency(screen.land)} + costs {formatCurrency(screen.costsExLand)}</span>
             </div>
           )}
         </div>
@@ -588,25 +590,26 @@ const ParcelUnderwritingPanel = React.memo(function ParcelUnderwritingPanel({ pa
         {showDetailedCosts && (
           <CostEditor
             program={program}
+            items={lineItems}
             onChange={updateLineItems}
-            onTotalCostChange={setTotalCostFromEditor}
           />
         )}
       </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={() => window.location.reload()}
-            className="bg-green-600 text-white py-2 px-4 rounded-lg font-medium hover:bg-green-700 transition-colors flex items-center justify-center space-x-1"
-          >
-            <Calculator className="w-3 h-3" />
-            <span className="text-sm">Recalculate</span>
-          </button>
-          
-          <button className="border border-gray-300 text-gray-700 py-2 px-4 rounded-lg font-medium hover:bg-gray-50 transition-colors text-sm">
-            Save to Project
-          </button>
-        </div>
+        <SaveScenario
+          parcel={parcel}
+          strategy={strategy}
+          assumptions={{ ...(defaultCosts ?? {}), ...editableCosts }}
+          lineItems={lineItems}
+          program={program}
+          result={screen?.priced ? { tdc: screen.tdc, land: screen.land, costs_ex_land: screen.costsExLand, revenue: screen.revenue, noi: screen.noi, ...screen.outputs } : null}
+          onRestore={sc => {
+            setStrategy(sc.strategy);
+            const { use_type: _u, ...rest } = (sc.assumptions ?? {}) as Record<string, unknown>;
+            setEditableCosts(rest as Partial<DefaultCosts>);
+            if (Array.isArray(sc.line_items) && sc.line_items.length) updateLineItems(sc.line_items);
+          }}
+        />
       </div>
 
       {loading && (
