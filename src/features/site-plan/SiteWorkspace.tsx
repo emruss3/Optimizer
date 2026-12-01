@@ -5281,7 +5281,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
             parcel={parcel}
             config={config}
             onConfigChange={updateConfig}
-            rpcMetrics={rpcMetrics}
             status={status}
             isGenerating={isGenerating}
             onGenerate={handleRecalculate}
@@ -5290,7 +5289,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
             isGeneratingLots={isGeneratingLots}
             lotFitSummary={lotFitSummary}
             staticPlan={planModeRef.current === 'sf' || planModeRef.current === 'mf-server'}
-            resolvedTypology={plannerCtx?.context.typology ?? null}
             product={productShown}
             onProductChange={plannerCtx?.context.typology === 'multifamily' ? handleProductRail : undefined}
             garageProduct={plannerCtx?.context.typology === 'multifamily' ? (() => {
@@ -5307,10 +5305,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel }) => {
               return {
                 drawn: drawn === 'unknown' ? null : drawn,
                 recommended,
-                overrideAllowed: override.allowed,
                 blockedReason: override.reason,
               };
             })() : null}
+            omitCanvasDuplicateActions={
+              displayElements.some(isMfPlanElement) && !seedViewOn && !draftMode && !compileBlocked
+            }
             alternatives={alternatives}
             alternativeScores={solveScores}
             rejectedSolves={solveRejected}

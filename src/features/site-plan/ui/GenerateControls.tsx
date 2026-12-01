@@ -9,6 +9,11 @@ type GenerateControlsProps = {
   onGenerateLots?: () => void;
   isGeneratingLots?: boolean;
   lotFitSummary?: string | null;
+  /**
+   * When the canvas PlanActions bar already shows Recalculate / Another option,
+   * hide the duplicate Generate / Alternatives pair here.
+   */
+  omitPrimaryActions?: boolean;
 };
 
 const statusCopy: Record<GenerateControlsProps['status'], string> = {
@@ -24,27 +29,30 @@ const GenerateControls: React.FC<GenerateControlsProps> = ({
   onGenerateAlternatives,
   onGenerateLots,
   isGeneratingLots,
-  lotFitSummary
+  lotFitSummary,
+  omitPrimaryActions = false,
 }) => {
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          onClick={onGenerate}
-          disabled={status !== 'ready' || isGenerating}
-          className="px-3 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
-        >
-          {isGenerating ? 'Generating…' : 'Generate'}
-        </button>
-        <button
-          onClick={onGenerateAlternatives}
-          disabled={status !== 'ready'}
-          className="px-3 py-2 text-sm bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100 disabled:opacity-50"
-        >
-          Alternatives
-        </button>
-      </div>
-      {status !== 'ready' && (
+      {!omitPrimaryActions && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            onClick={onGenerate}
+            disabled={status !== 'ready' || isGenerating}
+            className="px-3 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
+          >
+            {isGenerating ? 'Generating…' : 'Generate'}
+          </button>
+          <button
+            onClick={onGenerateAlternatives}
+            disabled={status !== 'ready'}
+            className="px-3 py-2 text-sm bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100 disabled:opacity-50"
+          >
+            Alternatives
+          </button>
+        </div>
+      )}
+      {!omitPrimaryActions && status !== 'ready' && (
         <div className="text-xs text-gray-500">{statusCopy[status]}</div>
       )}
       {onGenerateLots && (
