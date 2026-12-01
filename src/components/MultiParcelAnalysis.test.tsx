@@ -1,17 +1,17 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../lib/supabase', () => ({ supabase: null }));
 const assemble = vi.fn();
 vi.mock('../lib/assemblage', () => ({ assembleParcels: (...a: unknown[]) => assemble(...a) }));
-const ui = vi.hoisted(() => ({ selectedParcel: null as Record<string, unknown> | null }));
-vi.mock('../store/ui', () => ({ useUIStore: () => ui }));
 
 import MultiParcelAnalysis from './MultiParcelAnalysis';
+import { useAssembly } from '../store/assembly';
 
 const seed = { ogc_fid: 488278, address: '1710 Meharry Blvd', parcelnumb: '09203040100', deeded_acres: 1.8, sqft: 78408, zoning: 'RM20', parval: 900000 };
 
 describe('MultiParcelAnalysis (assemblage)', () => {
+  beforeEach(() => useAssembly.getState().cancel());
   it('starts with the parcel the user came from', () => {
     render(<MultiParcelAnalysis isOpen onClose={() => undefined} seed={seed as never} />);
     expect(screen.getByText('1 parcel selected')).toBeTruthy();
@@ -38,14 +38,13 @@ describe('MultiParcelAnalysis (assemblage)', () => {
     const second = { ogc_fid: 488279, address: '1712 Meharry Blvd', parcelnumb: '09203040200', deeded_acres: 0.4, sqft: 17424, zoning: 'RM20', parval: 200000 };
 
     it('needs two parcels', () => {
-      ui.selectedParcel = null;
       render(<MultiParcelAnalysis isOpen onClose={() => undefined} seed={seed as never} />);
       expect((screen.getByTestId('assemblage-plan-button') as HTMLButtonElement).disabled).toBe(true);
       expect(screen.getByText('Add a second parcel to combine them.')).toBeTruthy();
     });
 
     it('opens the planner on the combined site', async () => {
-      ui.selectedParcel = second;
+      useAssembly.getState().add(second as never);
       assemble.mockResolvedValueOnce({ status: 'ready', ogcFid: 9100001, address: '1710 Meharry Blvd + 1 more', zoning: 'RM20', acres: 2.2 });
       const onClose = vi.fn();
       const opened: unknown[] = [];
@@ -60,7 +59,7 @@ describe('MultiParcelAnalysis (assemblage)', () => {
     });
 
     it('says why a set cannot be combined and stays open', async () => {
-      ui.selectedParcel = second;
+      useAssembly.getState().add(second as never);
       assemble.mockResolvedValueOnce({ status: 'refused', code: 'not_adjacent', message: 'These parcels do not all touch.' });
       const onClose = vi.fn();
       render(<MultiParcelAnalysis isOpen onClose={onClose} seed={seed as never} />);

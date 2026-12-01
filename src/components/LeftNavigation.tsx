@@ -7,6 +7,8 @@ import MapControls from './MapControls';
 
 export default function LeftNavigation() {
   const { leftNavOpen, setLeftNavOpen, isMobile } = useUIStore();
+  // the parcel drawer covers a phone screen: its title and close button sit where the menu button would
+  const drawerOpen = useUIStore(s => !!s.selectedParcel);
   
   // Props for MapControls - these would come from the map component
   const [parcelStats] = React.useState(null);
@@ -67,9 +69,10 @@ export default function LeftNavigation() {
   return (
     <>
       {/* Mobile hamburger button */}
-      {isMobile && (
+      {isMobile && !drawerOpen && (
         <button
           onClick={() => setLeftNavOpen(true)}
+          aria-label="Open map tools"
           className="fixed top-4 left-4 z-50 p-2 bg-white rounded-lg shadow-md lg:hidden focus-ring"
           data-testid="mobile-hamburger"
         >
@@ -93,7 +96,7 @@ export default function LeftNavigation() {
             ? `fixed left-0 top-0 h-full w-80 transform transition-transform duration-300 ${
                 leftNavOpen ? 'translate-x-0' : '-translate-x-full'
               } lg:relative lg:translate-x-0 lg:w-64`
-            : 'relative w-64'
+            : 'relative w-64 h-full min-h-0'
           }
         `}
         data-testid="left-navigation"

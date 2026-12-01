@@ -19,7 +19,7 @@ import { SelectedParcel } from '../types/parcel';
 import ParcelUnderwritingPanel from './ParcelUnderwritingPanel';
 import FullAnalysisModal from './FullAnalysisModal';
 import { measure, NOT_RECORDED } from '../lib/formatMeasure';
-import MultiParcelAnalysis from './MultiParcelAnalysis';
+import { useAssembly } from '../store/assembly';
 import SitePlanDesigner from './SitePlanDesigner';
 import type { ProjectTab } from '../features/site-plan/projectTabs';
 import { useParcelDetail } from '../hooks/useParcelDetail';
@@ -38,7 +38,6 @@ interface ParcelDrawerProps {
 
 const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose, onAddToProject, hasActiveProject, onCreateProjectFromParcel, openPlanner }: ParcelDrawerProps) {
   const [showFullAnalysis, setShowFullAnalysis] = useState(false);
-  const [showMultiParcelAnalysis, setShowMultiParcelAnalysis] = useState(false);
   const [showSitePlanner, setShowSitePlanner] = useState(false);
   // the tab an explicit action asked for (map-to-underwriting brief, 12-01): Site Planner opens the planner, Underwrite
   // opens Financials, whatever tab an older address carried
@@ -99,7 +98,8 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
 
   return (
     <>
-      <div className="fixed inset-y-0 right-0 w-96 bg-white shadow-xl z-40 flex flex-col">
+      {/* below the header from tablet width up, so its actions stay reachable beside the drawer (brief, scope 5) */}
+      <div className="fixed top-0 md:top-[var(--app-header-h,57px)] bottom-0 right-0 w-full sm:w-96 bg-white shadow-xl z-40 flex flex-col" data-testid="parcel-drawer">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-gray-200 bg-gray-50">
           <div className="flex items-center space-x-2">
@@ -254,12 +254,13 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
                 </button>
                 
                 <button
-                  onClick={() => setShowMultiParcelAnalysis(true)}
+                  onClick={() => { useAssembly.getState().start(parcel as unknown as Record<string, unknown>); onClose(); }}
+                  title="Start a selection with this parcel, then click neighbouring parcels on the map"
                   data-testid="parcel-assemble"
                   className="w-full flex items-center justify-center space-x-2 px-4 py-3 bg-white text-gray-800 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Add to assemblage</span>
+                  <span>Assemble parcels</span>
                 </button>
 
                 {hasActiveProject && onAddToProject && (
@@ -302,13 +303,6 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
         }}
         isOpen={showFullAnalysis}
         onClose={() => setShowFullAnalysis(false)}
-      />
-
-      {/* Multi-Parcel Analysis Modal */}
-      <MultiParcelAnalysis
-        seed={parcel as never}
-        isOpen={showMultiParcelAnalysis}
-        onClose={() => setShowMultiParcelAnalysis(false)}
       />
 
       {/* Direct site planner — one click from the parcel, no modal detour.

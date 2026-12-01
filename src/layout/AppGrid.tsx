@@ -25,7 +25,7 @@ export default function AppGrid({ children }: AppGridProps) {
       className="grid h-full w-full min-h-0"
       style={{
         gridTemplateColumns: getColumnTemplate(),
-        gridTemplateRows: '1fr',
+        gridTemplateRows: 'minmax(0, 1fr)', // a long rail scrolls inside itself instead of stretching the map below the window
       }}
     >
       {children}

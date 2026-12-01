@@ -8,6 +8,9 @@ import Header from './components/Header';
 import LandingPage from './components/LandingPage';
 import StartPage from './components/StartPage';
 import ActiveFilters from './components/ActiveFilters';
+import SelectionTray from './components/SelectionTray';
+import { useAssembly } from './store/assembly';
+import { latestOnly } from './lib/latestOnly';
 import { hasVisited, markVisited, recordRecent } from './lib/recentWork';
 import { openParcel } from './lib/parcelSearch';
 import { SAMPLE_PARCEL } from './lib/sampleParcel';
@@ -109,6 +112,17 @@ function App() {
     return () => window.removeEventListener('resize', checkBreakpoint);
   }, [setIsMobile]);
 
+  // Cancel on the assembly tray reopens the parcel it started from, at the view from before (map page brief, item 1)
+  React.useEffect(() => useAssembly.subscribe((st, prev) => {
+    if (!st.restore || st.restore === prev.restore || !st.restore.origin) return;
+    document.dispatchEvent(new CustomEvent('openParcelDrawer', { detail: { ...st.restore.origin, keepCamera: true } }));
+  }), []);
+
+  // the map outlines the parcel open in the drawer in its own colour (brief, scope 4)
+  React.useEffect(() => {
+    useUIStore.getState().setSelectedParcel(isDrawerOpen ? (selectedParcel as never) : null);
+  }, [selectedParcel, isDrawerOpen]);
+
   const handleParcelClick = (parcel: Parcel) => {
     // Validate parcel data before setting
     if (!parcel || !parcel.ogc_fid || !parcel.geometry) {
@@ -123,6 +137,12 @@ function App() {
       return; // Bail out - do not set 'unknown' parcel
     }
     
+    // while the assembly tray is collecting, a pick (map or search) adds to it instead of opening the drawer
+    if (useAssembly.getState().active) {
+      useAssembly.getState().add(parcel as unknown as Record<string, unknown>);
+      return;
+    }
+
     // Show parcel details (active projects are handled in Map component)
     recordRecent({ ogcFid: validId, address: parcel.address ?? null, zoning: (parcel as { zoning?: string | null }).zoning ?? null });
     setPlannerOnOpen(false);
@@ -138,10 +158,13 @@ function App() {
   const handleParcelClickRef = React.useRef(handleParcelClick);
   handleParcelClickRef.current = handleParcelClick;
   React.useEffect(() => {
+    // search A, then B: only the newest pick may open, however the lookups finish (map page brief, item 1)
+    const openGate = latestOnly();
     const handleOpenParcelDrawer = async (event: CustomEvent) => {
-      const raw = event.detail as (Partial<Parcel> & { openPlanner?: boolean }) | null;
+      const raw = event.detail as (Partial<Parcel> & { openPlanner?: boolean; keepCamera?: boolean }) | null;
       if (!raw || raw.ogc_fid == null) return;
-      const { openPlanner, ...detail } = raw;
+      const isCurrent = openGate.next();
+      const { openPlanner, keepCamera: _keepCamera, ...detail } = raw;
       const straightToPlan = () => setPlannerOnOpen(!!openPlanner);
       setShowStart(false);
       setShowLandingPage(false);
@@ -159,6 +182,7 @@ function App() {
         const { data, error } = await supabase.rpc('get_parcel_by_id', { p_ogc_fid: Number(detail.ogc_fid) });
         if (error) throw error;
         const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
+        if (!isCurrent()) return;
         if (row?.geometry) {
           handleParcelClickRef.current({ ...row, ...detail, geometry: row.geometry, ogc_fid: String(row.ogc_fid ?? detail.ogc_fid) } as unknown as Parcel);
           straightToPlan();
@@ -167,6 +191,9 @@ function App() {
       } catch (e) {
         console.warn('openParcelDrawer: could not fetch the parcel row, opening on the id', e);
       }
+      if (!isCurrent()) return;
+      // without an outline it cannot join an assembly; the drawer opens on the record instead once the tray is closed
+      if (useAssembly.getState().active) return;
       recordRecent({ ogcFid: String(detail.ogc_fid), address: detail.address ?? null });
       setSelectedParcel(detail as Parcel);
       setIsDrawerOpen(true);
@@ -183,6 +210,8 @@ function App() {
   const handleCloseDrawer = () => {
     setIsDrawerOpen(false);
     setSelectedParcel(null);
+    // keyboard focus goes back to the map; the map keeps its view (map page brief, item 4)
+    window.setTimeout(() => (document.querySelector('.mapboxgl-canvas') as HTMLElement | null)?.focus(), 0);
   };
 
   const handleAddToProject = async (parcel: Parcel) => {
@@ -194,22 +223,36 @@ function App() {
     setSelectedParcel(parcel);
   };
 
+  // One creation per click, and a retry finishes a partial one (brief, scope 3): a repeated click while a creation is
+  // running does nothing, and if the project was made but the parcel did not attach, the next try reuses that project
+  // instead of making another.
+  const creatingRef = React.useRef(false);
+  const partialRef = React.useRef<{ projectId: string; projectName: string; parcelId: string } | null>(null);
   const handleCreateProjectFromParcel = async (parcel: Parcel) => {
-    // Create a new project with the parcel's address as the name
-    const projectName = `Project - ${parcel.address || 'New Development'}`;
-    const newProject = createProject(projectName);
-    
-    // Set the new project as active first
-    const { set: setActiveProject, addParcel: addParcelToActiveProject } = useActiveProject.getState();
-    setActiveProject(newProject.id, newProject.name);
-    
-    // Add the parcel to the active project
-    await addParcelToActiveProject(String(parcel.ogc_fid || parcel.id), parcel);
-    
-    // Close the parcel drawer and open the unified project workflow
-    setIsDrawerOpen(false);
-    setSelectedParcel(parcel);
-    setShowUnifiedProjectWorkflow(true);
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    const pid = String(parcel.ogc_fid || parcel.id);
+    try {
+      const { set: setActiveProject, addParcel: addParcelToActiveProject } = useActiveProject.getState();
+      const partial = partialRef.current?.parcelId === pid ? partialRef.current : null;
+      const target = partial ?? (() => {
+        const made = createProject(`Project - ${parcel.address || 'New Development'}`);
+        return { projectId: made.id, projectName: made.name, parcelId: pid };
+      })();
+      setActiveProject(target.projectId, target.projectName);
+      await addParcelToActiveProject(pid, parcel);
+      if (!useActiveProject.getState().selectedParcels.has(pid)) {
+        partialRef.current = target;
+        showToast('error', 'The parcel was not added to the project', `“${target.projectName}” was created. Try again to add the parcel to it.`);
+        return;
+      }
+      partialRef.current = null;
+      setIsDrawerOpen(false);
+      setSelectedParcel(parcel);
+      setShowUnifiedProjectWorkflow(true);
+    } finally {
+      creatingRef.current = false;
+    }
   };
 
   /** The demo is a real parcel with a finished plan: open it. */
@@ -356,6 +399,7 @@ function App() {
               aria-label="Interactive parcel map"
             >
               <ActiveFilters />
+              <SelectionTray />
               <MapPanel onParcelClick={handleParcelClick} />
             </main>
 

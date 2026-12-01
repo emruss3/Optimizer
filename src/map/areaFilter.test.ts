@@ -3,7 +3,7 @@ import { AREA_PRESETS, presetOf, toSf, fromSf, areaFilterExpr, describeArea, ANY
 
 describe('area filter', () => {
   it('names the presets by their threshold, not "large" or "huge"', () => {
-    expect(AREA_PRESETS.map(p => p.label)).toEqual(['Any size', '5,000+ SF', '20,000+ SF']);
+    expect(AREA_PRESETS.map(p => p.label)).toEqual(['Any area', '5,000+ SF', '20,000+ SF']);
     expect(presetOf({ minSf: 5000, maxSf: null })).toBe('5k');
     expect(presetOf({ minSf: 5000, maxSf: 9000 })).toBeNull();
   });

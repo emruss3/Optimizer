@@ -47,15 +47,27 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
     setShowProjectMenu(false);
   };
 
+  // the parcel drawer sits below the header; it reads the header's real height from this variable
+  const headerRef = React.useRef<HTMLElement | null>(null);
+  React.useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const set = () => document.documentElement.style.setProperty('--app-header-h', `${Math.round(el.getBoundingClientRect().bottom)}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    <header className="bg-white border-b border-gray-200 px-4 md:px-6 py-2.5 flex-shrink-0">
+    <header ref={headerRef} className="bg-white border-b border-gray-200 px-4 md:px-6 py-2.5 flex-shrink-0">
       <div className="flex items-center justify-between gap-3">
         {/* Brand — one calm line; the tagline belongs on the landing page */}
         <div className="flex items-center space-x-2.5 min-w-0 flex-shrink-0">
           <div className="bg-blue-600 p-1.5 rounded-lg">
             <Map className="w-5 h-5 text-white" />
           </div>
-          <h1 className="text-lg font-semibold text-gray-900 whitespace-nowrap">Parcel Intelligence</h1>
+          <h1 className="hidden sm:block text-lg font-semibold text-gray-900 whitespace-nowrap">Parcel Intelligence</h1>
         </div>
 
         {/* Search Bar */}
@@ -65,12 +77,12 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
         </div>
 
         {/* Actions */}
-        <div className="flex items-center space-x-1 md:space-x-3 flex-shrink-0 kpi-bar" data-testid="header-actions">
+        <div className="flex items-center space-x-1 md:space-x-2 xl:space-x-3 min-w-0 whitespace-nowrap kpi-bar" data-testid="header-actions">
           {/* KPI Bar with flex-wrap for responsive behavior */}
-          <span className="hidden xl:inline text-sm text-gray-500 whitespace-nowrap" data-testid="location-indicator">
+          <span className="hidden min-[1400px]:inline text-sm text-gray-500 whitespace-nowrap" data-testid="location-indicator">
             {activeProjectId ? `Active: ${activeProjectName}` : 'Nashville Metro'}
           </span>
-          <div className="hidden xl:block w-px h-6 bg-gray-200 mx-1"></div>
+          <div className="hidden min-[1400px]:block w-px h-6 bg-gray-200 mx-1"></div>
           
           {/* Project dropdown */}
           <div className="relative">
@@ -167,7 +179,7 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
           aria-label="New project"
         >
           <Building2 className="w-4 h-4" />
-          <span className="text-sm hidden md:inline">New Project</span>
+          <span className="text-sm hidden xl:inline">New Project</span>
         </button>
 
         {/* Real Underwriting Workflow button */}
@@ -179,7 +191,7 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
           aria-label="Underwriting"
         >
           <Calculator className="w-4 h-4" />
-          <span className="text-sm hidden md:inline">Underwriting</span>
+          <span className="text-sm hidden min-[1400px]:inline">Underwriting</span>
         </button>
 
           {/* Debug: workflow connection test — dev builds only, never chrome
@@ -193,7 +205,7 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
               aria-label="Test workflow connections"
             >
               <Command className="w-4 h-4" />
-              <span className="text-sm hidden md:inline">Test</span>
+              <span className="text-sm hidden xl:inline">Test</span>
             </button>
           )}
 
@@ -210,7 +222,7 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
             aria-label="Open financial analysis"
           >
             <Calculator className="w-4 h-4" />
-            <span className="text-sm hidden md:inline">Analysis</span>
+            <span className="text-sm hidden min-[1400px]:inline">Analysis</span>
           </button>
           
           {/* Scenario Compare button - Show when project has multiple parcels */}
@@ -223,10 +235,11 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
                   : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
               }`}
               data-testid="scenario-compare-button"
-              title="Compare development scenarios"
+              title="Compare the scenarios saved to this project"
+              aria-label="Compare saved scenarios"
             >
               <ArrowLeftRight className="w-4 h-4" />
-              <span className="text-sm hidden md:inline">Compare</span>
+              <span className="text-sm hidden min-[1400px]:inline">Compare</span>
             </button>
           )}
           
@@ -238,9 +251,10 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
                 onClick={() => setShowShareDialog(true)}
                 className="flex items-center space-x-2 px-3 py-2 rounded-lg transition-colors font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100"
                 data-testid="share-button"
+                aria-label="Share project"
               >
                 <Share className="w-4 h-4" />
-                <span className="text-sm hidden md:inline">Share</span>
+                <span className="text-sm hidden min-[1400px]:inline">Share</span>
               </button>
             </Guard>
           )}
@@ -249,9 +263,11 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
             onClick={() => setFilterModal(true)}
             className="flex items-center space-x-2 px-3 py-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
             data-testid="filters-button"
+            aria-label="Filters"
+            title="Filter the map by zoning district"
           >
             <Filter className="w-4 h-4" />
-            <span className="text-sm font-medium hidden md:inline">Filters</span>
+            <span className="text-sm font-medium hidden min-[1400px]:inline">Filters</span>
           </button>
           
           {/* Settings is gone until there are working settings (it had no handler) */}

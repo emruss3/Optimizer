@@ -5,7 +5,7 @@
  * less than half an acre, so "huge" misled. The presets also said "All Parcels" while the legend hid every class but
  * one.
  *
- * Now: presets "Any size", "5,000+ SF" and "20,000+ SF", plus a custom minimum and maximum in SF or acres. The map's
+ * Now: presets "Any area", "5,000+ SF" and "20,000+ SF", plus a custom minimum and maximum in SF or acres. The map's
  * filter bar (ActiveFilters) lists the area, the zoning districts and the hidden legend classes together, with one Clear all.
  */
 export const SF_PER_ACRE = 43560;
@@ -15,7 +15,7 @@ export interface AreaRange { minSf: number | null; maxSf: number | null }
 export const ANY_AREA: AreaRange = { minSf: null, maxSf: null };
 
 export const AREA_PRESETS: ReadonlyArray<{ id: string; label: string; range: AreaRange }> = [
-  { id: 'any', label: 'Any size', range: ANY_AREA },
+  { id: 'any', label: 'Any area', range: ANY_AREA },
   { id: '5k', label: '5,000+ SF', range: { minSf: 5000, maxSf: null } },
   { id: '20k', label: '20,000+ SF', range: { minSf: 20000, maxSf: null } },
 ];

@@ -6,9 +6,9 @@ import { useUIStore } from '../store/ui';
 describe('MapControls area filter', () => {
   beforeEach(() => useUIStore.getState().clearAllFilters());
 
-  it('offers Any size, 5,000+ SF and 20,000+ SF under Area', () => {
+  it('offers Any area, 5,000+ SF and 20,000+ SF under Area', () => {
     render(<MapControls />);
-    expect(screen.getByTestId('area-preset-any').textContent).toBe('Any size');
+    expect(screen.getByTestId('area-preset-any').textContent).toBe('Any area');
     expect(screen.getByTestId('area-preset-any').getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByTestId('area-preset-20k'));
     expect(useUIStore.getState().areaRange).toEqual({ minSf: 20000, maxSf: null });
@@ -36,5 +36,14 @@ describe('MapControls area filter', () => {
     fireEvent.click(screen.getByTestId('legend-show-all'));
     expect(useUIStore.getState().legendHidden.zoning).toEqual([]);
     expect(useUIStore.getState().areaRange.minSf).toBe(5000);
+  });
+
+  it('says on the folded toggle how many restrictions are on', () => {
+    useUIStore.getState().setAreaRange({ minSf: 5000, maxSf: null });
+    useUIStore.getState().setZoningFilters({ activeZones: ['RM20'] });
+    render(<MapControls />);
+    fireEvent.click(screen.getByTestId('map-tools-toggle'));
+    expect(screen.getByTestId('map-tools-active-count').textContent).toBe('2 filters on');
+    expect(screen.getByTestId('map-tools-toggle').getAttribute('aria-expanded')).toBe('false');
   });
 });

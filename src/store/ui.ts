@@ -9,7 +9,6 @@ import { ANY_AREA, type AreaRange } from '../map/areaFilter';
 
 type Drawer = 'PROJECT' | 'UNDERWRITING' | 'SCENARIO_COMPARE' | 'PARCEL' | null;
 type ColorMode = 'size' | 'zoning';
-type SelectionMode = 'single' | 'multi';
 
 interface ZoningFilters {
   activeZones: string[];
@@ -30,7 +29,7 @@ interface UIState {
   setFilterModal: (open: boolean) => void;
   
   // Map controls state
-  /** lot area bounds in SF (presets Any size / 5,000+ SF / 20,000+ SF, or custom) */
+  /** lot area bounds in SF (presets Any area / 5,000+ SF / 20,000+ SF, or custom) */
   areaRange: AreaRange;
   colorMode: ColorMode;
   zoningFilters: ZoningFilters;
@@ -39,17 +38,11 @@ interface UIState {
   toggleLegendClass: (mode: ColorMode, id: string) => void;
   showOnlyLegendClass: (mode: ColorMode, id: string, all: string[]) => void;
   showAllLegendClasses: (mode: ColorMode) => void;
-  selectionMode: SelectionMode;
-  selectedParcelIds: string[];
   setAreaRange: (r: AreaRange) => void;
   /** clears the area, the zoning districts and the hidden legend classes in both colour modes */
   clearAllFilters: () => void;
   setColorMode: (mode: ColorMode) => void;
   setZoningFilters: (filters: ZoningFilters) => void;
-  setSelectionMode: (mode: SelectionMode) => void;
-  addSelectedParcel: (id: string) => void;
-  removeSelectedParcel: (id: string) => void;
-  clearSelectedParcels: () => void;
   
   // Mobile state
   leftNavOpen: boolean;
@@ -93,20 +86,10 @@ export const useUIStore = create<UIState>((set, get) => ({
   }),
   showOnlyLegendClass: (mode, id, all) => set((state) => ({ legendHidden: { ...state.legendHidden, [mode]: all.filter(x => x !== id) } })),
   showAllLegendClasses: (mode) => set((state) => ({ legendHidden: { ...state.legendHidden, [mode]: [] } })),
-  selectionMode: 'single',
-  selectedParcelIds: [],
   setAreaRange: (r) => set({ areaRange: r }),
   clearAllFilters: () => set({ areaRange: ANY_AREA, zoningFilters: { activeZones: [] }, legendHidden: { size: [], zoning: [] } }),
   setColorMode: (mode) => set({ colorMode: mode }),
   setZoningFilters: (filters) => set({ zoningFilters: filters }),
-  setSelectionMode: (mode) => set({ selectionMode: mode }),
-  addSelectedParcel: (id) => set((state) => ({
-    selectedParcelIds: [...state.selectedParcelIds.filter(existingId => existingId !== id), id]
-  })),
-  removeSelectedParcel: (id) => set((state) => ({
-    selectedParcelIds: state.selectedParcelIds.filter(existingId => existingId !== id)
-  })),
-  clearSelectedParcels: () => set({ selectedParcelIds: [] }),
   
   // Mobile navigation
   leftNavOpen: false,
