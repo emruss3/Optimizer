@@ -884,6 +884,20 @@ describe('podium_v1 structured parking without a garage outline', () => {
     expect(validatePlanElements(elements).ok).toBe(true);
   });
 
+  it('names its courts by role, and a courtyard at grade the wings wrap is open ground, not garage (podium-courts-1)', () => {
+    const atGrade = { role: 'at_grade_courtyard', geom_2274: rect2274(1727000, 670200, 120, 80), area_sqft: 9600 };
+    const deck = { role: 'podium_deck_courtyard', geom_2274: rect2274(1727050, 670030, 80, 50), area_sqft: 4000 };
+    const plain = seedFamilyPlanToElements({ ...PODIUM_RESP, greens: [deck] });
+    const withCourt = seedFamilyPlanToElements({ ...PODIUM_RESP, greens: [deck, atGrade] });
+    const court = withCourt.elements.find(e => e.name === 'Courtyard at grade');
+    expect(court?.type).toBe('greenspace');
+    expect(court?.properties?.atGrade).toBe(true);
+    expect(withCourt.elements.find(e => e.name === 'Podium deck courtyard')).toBeTruthy();
+    // the garage plate is the same with or without the at-grade courtyard: it never spans the open pocket
+    const plate = (r: typeof plain) => JSON.stringify(r.elements.find(e => e.id === 'mfgen-garage')?.geometry);
+    expect(plate(withCourt)).toBe(plate(plain));
+  });
+
   it('does not invent a second garage when wrap already shipped parking.garage', () => {
     const { elements } = seedFamilyPlanToElements(WRAP_RESP);
     const garages = elements.filter(e => e.type === 'parking' && e.properties?.structured === true);

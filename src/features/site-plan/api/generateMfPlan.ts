@@ -115,6 +115,8 @@ interface MfAmenity extends MfGeom {
 }
 interface MfGreen extends MfGeom {
   area_sqft?: number;
+  /** podium_v1: 'podium_deck_courtyard' (on the garage deck) or 'at_grade_courtyard' (an open pocket the wings wrap, podium-courts-1) */
+  role?: string;
 }
 
 export interface MfPlanResponse {
@@ -324,12 +326,14 @@ export function mfPlanToElements(resp: MfPlanResponse): {
   (resp.greens ?? []).forEach((g, idx) => {
     const poly = toCanvasPolygon(g.geom);
     if (!poly) return;
+    // named by role, so the deck courtyard reads as the deck and an at-grade courtyard is never taken for garage
+    const name = g.role === 'podium_deck_courtyard' ? 'Podium deck courtyard' : g.role === 'at_grade_courtyard' ? 'Courtyard at grade' : 'Open space';
     elements.push({
       id: `mfgen-green-${idx + 1}`,
       type: 'greenspace',
-      name: 'Open space',
+      name,
       geometry: poly,
-      properties: { areaSqFt: g.area_sqft, color: '#86EFAC' },
+      properties: { areaSqFt: g.area_sqft, color: '#86EFAC', ...(g.role ? { role: g.role } : {}), ...(g.role === 'at_grade_courtyard' ? { label: 'Courtyard at grade', atGrade: true } : {}) },
       metadata: meta,
     });
   });
@@ -470,6 +474,8 @@ export interface SeedFamilyPad {
   name?: string | null;
   geom_2274?: SeedFamilyGeom | null;
   area_sqft?: number | null;
+  /** podium_v1: 'podium_deck_courtyard' or 'at_grade_courtyard' (podium-courts-1) */
+  role?: string | null;
 }
 export interface SeedFamilyDrive {
   entry_2274?: SeedFamilyGeom | null;
@@ -532,6 +538,8 @@ function garageEntriesFromDrives(drives: SeedFamilyDrive[] | null | undefined): 
 /** Deck/court pads only — not perimeter landscape strips that would inflate a schematic plate. */
 function isDeckCourtGreen(g: Element): boolean {
   if (g.type !== 'greenspace') return false;
+  // a courtyard at grade (podium-courts-1) is open ground the wings wrap, not part of the garage plate
+  if (g.properties?.atGrade === true || g.properties?.role === 'at_grade_courtyard') return false;
   const name = `${g.name ?? ''} ${String((g.properties as { label?: string } | undefined)?.label ?? '')}`.toLowerCase();
   return /court|deck|podium|garage/.test(name);
 }
@@ -1082,9 +1090,10 @@ export function seedFamilyPlanToElements(
       elements.push({
         id: `${prefix}-green-${i + 1}`,
         type: 'greenspace',
-        name: g.name ?? 'Open space',
+        // podium_v1 names its courts by role: the deck courtyard, or a courtyard at grade the wings wrap (podium-courts-1)
+        name: g.name ?? (g.role === 'podium_deck_courtyard' ? 'Podium deck courtyard' : g.role === 'at_grade_courtyard' ? 'Courtyard at grade' : 'Open space'),
         geometry: seedTo3857(g.geom_2274 as Polygon),
-        properties: { areaSqFt: num(g.area_sqft) ?? undefined, color: '#86EFAC' },
+        properties: { areaSqFt: num(g.area_sqft) ?? undefined, color: '#86EFAC', ...(g.role ? { role: g.role } : {}), ...(g.role === 'at_grade_courtyard' ? { label: 'Courtyard at grade', atGrade: true } : {}) },
         metadata: meta,
       } as Element);
     } catch { /* skip malformed pad */ }

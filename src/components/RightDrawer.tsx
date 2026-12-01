@@ -1,8 +1,7 @@
 import React from 'react';
-import { X, Building2, Calculator, ArrowLeftRight } from 'lucide-react';
+import { X, Building2, ArrowLeftRight } from 'lucide-react';
 import { useUIStore } from '../store/ui';
 import ProjectPanel from './ProjectPanel';
-import UnderwritingPanel from './UnderwritingPanel';
 import SavedScenarioCompare from './SavedScenarioCompare';
 
 export default function RightDrawer() {
@@ -105,19 +104,6 @@ export default function RightDrawer() {
               <span>Parcels</span>
             </button>
             <button
-              onClick={() => setDrawer('UNDERWRITING')}
-              className={`flex-1 flex items-center justify-center space-x-2 px-4 py-3 text-sm font-medium transition-colors focus-ring ${
-                openDrawer === 'UNDERWRITING'
-                  ? 'border-b-2 border-blue-600 text-blue-600 bg-blue-50'
-                  : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
-              }`}
-              aria-current={openDrawer === 'UNDERWRITING' ? 'page' : undefined}
-              data-testid="underwriting-tab"
-            >
-              <Calculator className="w-4 h-4" />
-              <span>Underwriting</span>
-            </button>
-            <button
               onClick={() => setDrawer('SCENARIO_COMPARE')}
               className={`flex-1 flex items-center justify-center space-x-2 px-4 py-3 text-sm font-medium transition-colors focus-ring ${
                 openDrawer === 'SCENARIO_COMPARE'
@@ -128,7 +114,7 @@ export default function RightDrawer() {
               data-testid="scenario-compare-tab"
             >
               <ArrowLeftRight className="w-4 h-4" />
-              <span className="hidden sm:inline">Compare</span>
+              <span className="hidden sm:inline">Saved records</span>
             </button>
           </div>
         </div>
@@ -137,9 +123,6 @@ export default function RightDrawer() {
         <div className="flex-1 overflow-hidden">
           {openDrawer === 'PROJECT' && (
             <ProjectPanel />
-          )}
-          {openDrawer === 'UNDERWRITING' && (
-            <UnderwritingPanel />
           )}
           {openDrawer === 'SCENARIO_COMPARE' && (
             <SavedScenarioCompare />

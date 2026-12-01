@@ -8,16 +8,21 @@ import ParcelDrawer from './ParcelDrawer';
 
 const parcel = (fid: string) => ({ ogc_fid: fid, address: `${fid} Main St`, zoning: 'MUG', deeded_acres: 10.9, geometry: { type: 'Polygon', coordinates: [] } }) as never;
 
-describe('explicit destinations (map-to-underwriting brief, scope 2)', () => {
-  it('opens the planner on Site Planner and Financials on Underwrite, whatever tab the address carried', () => {
+describe('the parcel drawer is design-first (owner, 12-01)', () => {
+  it('opens the planner on Site Planner, whatever tab the address carried', () => {
     window.history.replaceState(null, '', '/?projectTab=financials');
-    const { unmount } = render(<ParcelDrawer parcel={parcel('101')} isOpen onClose={() => undefined} />);
+    render(<ParcelDrawer parcel={parcel('101')} isOpen onClose={() => undefined} />);
     fireEvent.click(screen.getByTestId('parcel-open-planner'));
     expect(screen.getByTestId('planner-open').getAttribute('data-tab')).toBe('planner');
-    unmount();
-    render(<ParcelDrawer parcel={parcel('102')} isOpen onClose={() => undefined} />);
-    fireEvent.click(screen.getByTestId('parcel-open-underwrite'));
-    expect(screen.getByTestId('planner-open').getAttribute('data-tab')).toBe('financials');
-    expect(opened.at(-1)).toEqual({ tab: 'financials', fid: '102' });
+    expect(opened.at(-1)).toEqual({ tab: 'planner', fid: '101' });
+  });
+
+  it('shows no underwriting tab, no quick screen and no dollar or return figure before a design', () => {
+    const { container } = render(<ParcelDrawer parcel={parcel('103')} isOpen onClose={() => undefined} />);
+    expect(screen.queryByText('Underwriting')).toBeNull();
+    expect(screen.queryByTestId('parcel-open-underwrite')).toBeNull();
+    expect(screen.queryByTestId('uw-area')).toBeNull();
+    expect(container.textContent ?? '').not.toMatch(/\$\s?\d|IRR|yield on cost|development cost/i);
+    expect(screen.getByTestId('parcel-design-first').textContent).toContain('Site Planner');
   });
 });

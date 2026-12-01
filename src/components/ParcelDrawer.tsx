@@ -16,7 +16,6 @@ import {
 } from 'lucide-react';
 import { useUIStore } from '../store/ui';
 import { SelectedParcel } from '../types/parcel';
-import ParcelUnderwritingPanel from './ParcelUnderwritingPanel';
 import FullAnalysisModal from './FullAnalysisModal';
 import { measure, NOT_RECORDED } from '../lib/formatMeasure';
 import { useAssembly } from '../store/assembly';
@@ -43,7 +42,6 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
   // opens Financials, whatever tab an older address carried
   const [plannerTab, setPlannerTab] = useState<ProjectTab>('planner');
   const openPlannerAt = (tab: ProjectTab) => { setPlannerTab(tab); setShowSitePlanner(true); };
-  const [activeTab, setActiveTab] = useState<'overview' | 'underwriting'>('overview');
 
   // Hydrate the full parcel record (geometry + zoning constraints) for the
   // planner; the drawer's map-click payload can be thin.
@@ -115,33 +113,11 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
           </button>
         </div>
 
-        {/* Tab Navigation */}
-        <div className="flex border-b border-gray-200 bg-white">
-          <button
-            onClick={() => setActiveTab('overview')}
-            className={`flex-1 px-4 py-3 text-sm font-medium transition-colors ${
-              activeTab === 'overview'
-                ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50'
-                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
-            }`}
-          >
-            Overview
-          </button>
-          <button
-            onClick={() => setActiveTab('underwriting')}
-            className={`flex-1 px-4 py-3 text-sm font-medium transition-colors ${
-              activeTab === 'underwriting'
-                ? 'text-blue-600 border-b-2 border-blue-600 bg-blue-50'
-                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
-            }`}
-          >
-            Underwriting
-          </button>
-        </div>
-
+        {/* One view: site facts, the assessor record, recorded zoning, assembly and project. No pre-design economics
+            (design-first rule, 12-01): a parcel is underwritten only from a site design, on the project's Financials. */}
         {/* Content */}
         <div className="flex-1 overflow-y-auto">
-          {activeTab === 'overview' && (
+          {(
             <div className="p-4 space-y-6">
               {/* Site facts first (no checks have run yet): what is known, what is not, and the next step */}
               <div className="bg-white border border-gray-200 rounded-lg p-4" data-testid="parcel-feasibility">
@@ -181,14 +157,9 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
                   <Building className="w-4 h-4" />
                   <span>Site Planner</span>
                 </button>
-                <button
-                  onClick={() => openPlannerAt('financials')}
-                  data-testid="parcel-open-underwrite"
-                  title="Open the plan's Financials: the proforma prices the plan the planner draws"
-                  className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm text-gray-800 hover:bg-gray-50"
-                >
-                  Underwrite the plan
-                </button>
+                <p className="mt-2 text-xs text-gray-600" data-testid="parcel-design-first">
+                  Underwriting prices the site design the planner draws. Open the Site Planner to design this site; its Financials tab prices that design.
+                </p>
               </div>
 
               {/* The assessor's record, for reference */}
@@ -250,7 +221,7 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
                   className="w-full flex items-center justify-center space-x-2 px-4 py-3 bg-white text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50 transition-colors"
                 >
                   <BarChart3 className="w-4 h-4" />
-                  <span>Development options</span>
+                  <span>Recorded zoning</span>
                 </button>
                 
                 <button
@@ -286,11 +257,6 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
             </div>
           )}
 
-          {activeTab === 'underwriting' && (
-            <div className="p-4">
-              <ParcelUnderwritingPanel key={parcelId ?? 'none'} parcel={parcel} onDrawPlan={() => openPlannerAt('planner')} />
-            </div>
-          )}
         </div>
       </div>
 

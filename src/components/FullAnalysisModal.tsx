@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { X, TrendingUp } from 'lucide-react';
-import HBUAnalysisPanel from './HBUAnalysisPanel';
 import { SelectedParcel } from '../types/parcel';
 import SitePlanDesigner from './SitePlanDesigner';
 import { useParcelDetail } from '../hooks/useParcelDetail';
@@ -32,9 +31,8 @@ const FullAnalysisModal = React.memo(function FullAnalysisModal({ parcel, isOpen
 
   if (!isOpen || !parcel) return null;
 
-  // "Development options" (map-to-underwriting brief, scope 4): the highest-and-best-use analysis and the zoning
-  // regulations, which only this view has. The parcel summary and the Site Plan tab repeated the drawer and its
-  // Site Planner button, so they are gone; HBU's "design a site plan" still opens the planner from here.
+  // "Recorded zoning": the zoning regulations on record, which only this view lists, and the way into the planner.
+  // The highest-and-best-use economics are gone (design-first rule, 12-01): no economics before a design.
   const zd = p.zoning_data;
   const regs: Array<[string, string]> = [
     ['Max FAR', measure(firstRecorded(p.max_far, zd?.max_far))],
@@ -61,7 +59,7 @@ const FullAnalysisModal = React.memo(function FullAnalysisModal({ parcel, isOpen
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-4">
             <div className="flex items-center space-x-2">
               <TrendingUp className="w-6 h-6 text-blue-600" />
-              <h1 className="text-2xl font-bold text-gray-900" id="dev-options-title">Development options</h1>
+              <h1 className="text-2xl font-bold text-gray-900" id="dev-options-title">Recorded zoning</h1>
             </div>
             <div className="truncate text-sm text-gray-600">
               {[p.address, p.parcelnumb].filter(Boolean).join(' · ')}
@@ -69,7 +67,7 @@ const FullAnalysisModal = React.memo(function FullAnalysisModal({ parcel, isOpen
           </div>
           <button
             onClick={onClose}
-            aria-label="Close development options"
+            aria-label="Close recorded zoning"
             className="p-2 hover:bg-gray-100 rounded-lg transition-colors focus-ring"
             autoFocus
           >
@@ -88,9 +86,11 @@ const FullAnalysisModal = React.memo(function FullAnalysisModal({ parcel, isOpen
             <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">Parcel details did not load: {parcelError}</div>
           )}
 
-          <section className="bg-white border border-gray-200 rounded-lg p-6">
-            <h2 className="text-xl font-semibold text-gray-900 mb-4">Highest and best use</h2>
-            <HBUAnalysisPanel parcel={p} onDesignSitePlan={() => setActiveTab('site')} />
+          {/* No pre-design economics here (design-first rule, 12-01: the old screen showed −100% IRR and called
+              alternatives viable). Zoning informs the design; the design is what gets priced. */}
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-4" data-testid="dev-options-design-first">
+            <p className="text-sm text-gray-800">Underwriting prices the site design the planner draws, not an assumed program. Design the site to see its yield and Financials.</p>
+            <button type="button" onClick={() => setActiveTab('site')} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700" data-testid="dev-options-open-planner">Open Site Planner</button>
           </section>
 
           {!isLoadingDetail && (

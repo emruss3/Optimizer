@@ -2,7 +2,7 @@
 // Proprietary and confidential. Not for distribution.
 
 import React from 'react';
-import { Map, Filter, Building2, Calculator, ArrowLeftRight, Share, Command } from 'lucide-react';
+import { Map, Filter, Building2, ArrowLeftRight, Share, Command } from 'lucide-react';
 import { useUIStore } from '../store/ui';
 import { useParcelSelection } from '../hooks/useParcelSelection';
 import { useActiveProject } from '../store/project';
@@ -25,7 +25,7 @@ interface HeaderProps {
   onOpenParcelAnalysisDemo?: () => void;
 }
 
-export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, onOpenSimpleProjectManager, onOpenConnectedProjectWorkflow, onOpenUnifiedProjectWorkflow, onOpenRealUnderwritingWorkflow, onOpenWorkflowAudit, onOpenWorkflowConnectionTest, onOpenParcelAnalysisDemo }: HeaderProps) {
+export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, onOpenSimpleProjectManager, onOpenConnectedProjectWorkflow, onOpenUnifiedProjectWorkflow, onOpenWorkflowAudit, onOpenWorkflowConnectionTest, onOpenParcelAnalysisDemo }: HeaderProps) {
   const { setDrawer, setFilterModal, openDrawer } = useUIStore();
   const { activeProjectId, activeProjectName } = useParcelSelection();
   const { set: setActiveProject, clear: clearActiveProject } = useActiveProject();
@@ -175,24 +175,15 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
           onClick={onOpenUnifiedProjectWorkflow}
           className="flex items-center space-x-2 px-3 py-2 rounded-lg transition-colors font-medium bg-blue-600 text-white hover:bg-blue-700"
           data-testid="unified-project-workflow-button"
-          title="Start a new project"
+          title="Start a project from a parcel: search for it, then open its Site Planner"
           aria-label="New project"
         >
           <Building2 className="w-4 h-4" />
           <span className="text-sm hidden xl:inline">New Project</span>
         </button>
 
-        {/* Real Underwriting Workflow button */}
-        <button
-          onClick={onOpenRealUnderwritingWorkflow}
-          className="flex items-center space-x-2 px-3 py-2 rounded-lg transition-colors font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100"
-          data-testid="real-underwriting-workflow-button"
-          title="Underwrite a deal"
-          aria-label="Underwriting"
-        >
-          <Calculator className="w-4 h-4" />
-          <span className="text-sm hidden min-[1400px]:inline">Underwriting</span>
-        </button>
+        {/* No standalone Underwriting or Analysis here (design-first rule, 12-01): a parcel is priced only from a site
+            design, on the project's Financials tab. */}
 
           {/* Debug: workflow connection test — dev builds only, never chrome
               a customer sees */}
@@ -209,22 +200,6 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
             </button>
           )}
 
-          {/* Underwriting button */}
-          <button 
-            onClick={() => setDrawer(openDrawer === 'UNDERWRITING' ? null : 'UNDERWRITING')}
-            className={`flex items-center space-x-2 px-3 py-2 rounded-lg transition-colors font-medium ${
-              openDrawer === 'UNDERWRITING' 
-                ? 'bg-blue-100 text-blue-700' 
-                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-            }`}
-            data-testid="analysis-button"
-            title="Financial analysis and underwriting"
-            aria-label="Open financial analysis"
-          >
-            <Calculator className="w-4 h-4" />
-            <span className="text-sm hidden min-[1400px]:inline">Analysis</span>
-          </button>
-          
           {/* Scenario Compare button - Show when project has multiple parcels */}
           {activeProjectId && (
             <button 
@@ -235,11 +210,11 @@ export default function Header({ onOpenUnifiedWorkspace, onOpenProjectWorkflow, 
                   : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
               }`}
               data-testid="scenario-compare-button"
-              title="Compare the scenarios saved to this project"
-              aria-label="Compare saved scenarios"
+              title="Saved scenario records for this project (read-only archive)"
+              aria-label="Saved scenario records, read-only"
             >
               <ArrowLeftRight className="w-4 h-4" />
-              <span className="text-sm hidden min-[1400px]:inline">Compare</span>
+              <span className="text-sm hidden min-[1400px]:inline">Saved records</span>
             </button>
           )}
           

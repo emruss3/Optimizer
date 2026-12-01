@@ -74,7 +74,7 @@ export default function SavedScenarioCompare() {
   }, [activeProjectId, tick]);
 
   if (!activeProjectId) {
-    return <Empty text="Open a project to compare its saved scenarios." />;
+    return <Empty text="Open a project to see its saved records (read-only archive)." />;
   }
   if (state.kind === 'loading') return <p className="p-6 text-sm text-gray-500" data-testid="compare-loading">Loading the saved scenarios…</p>;
   if (state.kind === 'error') {
@@ -87,14 +87,14 @@ export default function SavedScenarioCompare() {
   }
   if (state.list.length < 2) {
     return (
-      <Empty testid="compare-prerequisite" text={`${state.list.length === 1 ? `“${activeProjectName}” has one saved scenario.` : `“${activeProjectName}” has no saved scenarios yet.`} Compare needs two: in a parcel's Underwriting tab, choose For-sale or Rental, then Save scenario to this project.`} />
+      <Empty testid="compare-prerequisite" text={`${state.list.length === 1 ? `“${activeProjectName}” has one saved record.` : `“${activeProjectName}” has no saved records.`} This archive shows records saved by the earlier parcel quick screen, read-only. New scenarios are priced from a site design and saved on the project's Financials tab.`} />
     );
   }
   const rows = compareTable(state.list);
   return (
     <div className="h-full overflow-auto p-4" data-testid="compare-table">
-      <h3 className="mb-1 text-sm font-semibold text-gray-900">Saved scenarios in “{activeProjectName}”</h3>
-      <p className="mb-3 text-xs text-gray-500">Each column shows the figures that scenario was saved with. Differences are against the first column.</p>
+      <h3 className="mb-1 text-sm font-semibold text-gray-900">Saved records in “{activeProjectName}” · read-only archive</h3>
+      <p className="mb-3 text-xs text-gray-500">Records saved by the earlier parcel quick screen, on an assumed program, not a site design. Each column shows the figures it was saved with; differences are against the first column. Nothing here is recalculated or editable.</p>
       <table className="w-full text-xs">
         <thead>
           <tr className="text-left text-gray-600">
