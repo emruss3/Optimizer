@@ -4,6 +4,7 @@ import { feature4326To3857, lngLat4326ToMercator3857 } from '../../../utils/repr
 import { geom2274To4326, tn2274ToLngLat } from '../../../utils/tnStatePlane';
 import { pointInPolygon, polygonArea, type Pt } from '../scene/frame';
 import type { LanesBlock } from './theLanesBlock';
+import type { ParcelTopo } from '../api/parcelTopo';
 
 export const LANES_CIVIL_ROAD_PREFIX = 'lanes-final-sp-road-';
 const replaced = new Set(['lanes-edith-circle', 'lanes-hudson-way', 'lanes-sidewalk-edith', 'lanes-sidewalk-hudson']);
@@ -14,6 +15,7 @@ export interface LanesCivilData {
   trees: { id: string; at: number[]; species: string }[];
 }
 
+export type LanesApprovedGrade = Pick<ParcelTopo, 'datum' | 'units' | 'source' | 'spacing_ft' | 'grid'> & { heightsFt: number[] };
 function walkBand(path: number[][]): number[][][][] {
   // C1.1 calls for five-foot interior walks. This is a reconstructed band
   // around the traced centerline, not a surveyed pair of sidewalk edges.
@@ -39,7 +41,7 @@ function projectPolygon(coordinates: number[][][]): Element['geometry'] {
 
 /** Decorate only after home placement. Its lot IDs, envelopes, garages,
  * approaches, and existing alley remain the ones in the recorded block. */
-export function withLanesCivil(block: LanesBlock, data: LanesCivilData) {
+export function withLanesCivil(block: LanesBlock, data: LanesCivilData, grade: LanesApprovedGrade) {
   const kept = block.elements.filter(e => !replaced.has(e.id));
   const make = (id: string, name: string, type: Element['type'], coordinates: number[][][], evidence: string): Element => ({
     id, name, type,
@@ -49,7 +51,7 @@ export function withLanesCivil(block: LanesBlock, data: LanesCivilData) {
   });
   const vehicular = kept.filter(e => e.type === 'road' || (e.type === 'circulation' && e.name !== 'Walk'));
   const houses = kept.filter(e => e.type === 'building');
-  const houseWalks = kept.filter(e => e.type === 'circulation' && e.name === 'Walk');
+  const originalHouseWalks = kept.filter(e => e.type === 'circulation' && e.name === 'Walk');
   const rings = (e: Element) => e.geometry.coordinates as Polygon;
   const exclude = (poly: Polygon, obstacles: Element[]) =>
     obstacles.length ? polygonClipping.difference(poly, ...obstacles.map(rings)) : [poly];
@@ -60,6 +62,18 @@ export function withLanesCivil(block: LanesBlock, data: LanesCivilData) {
       .filter(p => polygonArea(p) > 0.06)
       .map((p, part) => make(`${LANES_CIVIL_ROAD_PREFIX}${i}-${part}`, 'Final SP street', 'road', p,
         'C1.1 pavement polygons, locally aligned to Phase 1 envelopes; a design reference, not an as-built survey.')));
+  const corrected = new Map(originalHouseWalks.map(w => {
+    const landings = exclude(rings(w), roads).filter(poly => polygonArea(poly) > 0.04);
+    // The legacy path reached the edge of an inferred street. Do not leave
+    // a disconnected fragment on the far side of the real public pavement.
+    const owner = houses.find(h => w.id.startsWith(h.id + '-home-path-'));
+    const origin = owner?.geometry.coordinates[0]?.[0] ?? w.geometry.coordinates[0]?.[0];
+    const nearest = (poly: Polygon) => Math.min(...poly[0]!.map(p => Math.hypot(p[0] - (origin?.[0] ?? 0), p[1] - (origin?.[1] ?? 0))));
+    landings.sort((a, b) => nearest(a) - nearest(b));
+    const poly = landings[0];
+    return [w.id, poly ? { ...w, geometry: { ...w.geometry, coordinates: poly } } : null] as const;
+  }));
+  const houseWalks = [...corrected.values()].flatMap(w => w ? [w] : []);
   const walks: Element[] = [];
   for (const walk of data.walks) {
     walkBand(walk.path).forEach((band, i) => {
@@ -80,5 +94,7 @@ export function withLanesCivil(block: LanesBlock, data: LanesCivilData) {
   // Keep the tree layout with the actual reference geometry through saved
   // plans and still exports, without creating counted landscape polygons.
   roads[0]!.properties.referenceTrees = trees;
-  return { elements: [...kept, ...roads, ...walks], treeCount: trees.length };
+  roads[0]!.properties.referenceTopography = grade;
+  const homesAndGround = kept.flatMap(e => corrected.has(e.id) ? corrected.get(e.id) ?? [] : [e]);
+  return { elements: [...homesAndGround, ...roads, ...walks], treeCount: trees.length };
 }

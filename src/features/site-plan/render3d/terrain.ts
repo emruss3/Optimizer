@@ -11,6 +11,7 @@ import type { ParcelTopo } from '../api/parcelTopo';
 import type { MassingData } from '../ui/massingData';
 import { convexHull } from '../ui/renderModel';
 import { FT } from './shots';
+import { GROUND } from './groundLayers';
 import { designStreets, stationIndex, STREET_STANDARDS, type StreetProfile } from './streetDesign';
 
 /** How far past the sampled grid the ground eases to one level, metres. */
@@ -326,8 +327,37 @@ export interface Grade {
  *  and flow through the cut/fill"). A street left out drapes the raw survey beside graded lots and drives. */
 export const GRADED_KINDS = ['drive', 'parking-aisle', 'circulation', 'parking', 'parking-bay', 'driveway', 'street', 'alley', 'road'];
 
+/** An interpolated design surface with independently controlled garage floors.
+ * Do not synthesize a grading compliance or earthwork result from this input. */
+export interface ReferenceGradeControls {
+  terrain: Terrain;
+  garageFloorFt: Readonly<Record<string, number>>;
+}
+
+function referenceGrade(data: MassingData, controls: ReferenceGradeControls): Grade {
+  const { terrain, garageFloorFt } = controls;
+  const pads = new Map<string, number>();
+  const anchors = new Map<string, number>();
+  for (const slab of data.slabs) {
+    const e = garageFloorFt[slab.id];
+    if (slab.approach?.kind !== 'apron') continue;
+    const height = typeof e === 'number' && Number.isFinite(e) ? (e - terrain.zeroFt) * FT
+      : latticeHeight(terrain, ...slab.approach.start) + slab.approach.pavement - GROUND.pavement;
+    anchors.set(slab.id, height - slab.approach.threshold);
+  }
+  // A model without a garage opening is seated on the design surface.
+  // A garage without a verified floor is tied visually to adjacent paving.
+  for (const poly of data.polygons) {
+    const at = poly.polygon[0]?.[0];
+    if (!poly.id || !poly.building || !at) continue;
+    pads.set(poly.id, anchors.get(poly.id) ?? terrain.heightAt(at[0] ?? 0, at[1] ?? 0));
+  }
+  return { terrain, pads, padList: [], grading: null };
+}
+
 /** Shared grading inputs for the section, interactive model and render export. */
 export function gradeMassingSite(data: MassingData): Grade | null {
+  if (data.referenceGrade) return referenceGrade(data, data.referenceGrade);
   if (!data.terrain) return null;
   const footprints = new Map<string, Array<[number, number]>>();
   for (const slab of data.slabs) {

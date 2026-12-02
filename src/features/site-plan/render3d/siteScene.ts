@@ -23,7 +23,7 @@ import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePl
 import { drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
 import { GROUND } from './groundLayers';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
-import { approachCut, approachGeometry, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
+import { approachCut, approachGeometry, extendApproachOnPaving, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
 // ez-tree carries its bark and leaf pictures inside it (about 4 MB): it is fetched only when a model
@@ -679,13 +679,28 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // (render3d/terrain), each building level on its pad. A building, a neighbour's building and a
   // car are raised whole; every other part is laid over the ground point by point.
   const grade = gradeMassingSite(data);
-  const laid = grade?.terrain;
+  // The proposed contours describe finished elevation, not the bottom of
+  // the display pavement prism. Remove the display offset from the drape
+  // surface so a 0.32 m skin never raises a designed road or apron a foot.
+  const laid = grade && data.referenceGrade ? {
+    ...grade.terrain,
+    heightAt: (x: number, y: number) => grade.terrain.heightAt(x, y) - GROUND.pavement,
+  } : grade?.terrain;
   // the live view lays its parts on a coarser lattice than a still does: the survey is sampled every
   // 6 m, so nothing of the ground is lost, and the view opens sooner
-  const lattice = 6;
+  const lattice = data.referenceGrade ? 3 : 6;
   const groundAt = (x: number, y: number) => (laid ? latticeHeight(laid, x, y, lattice) : 0);
   const approaches: ApproachAnchor[] = [];
-  const cuts = data.slabs.flatMap(s => {
+  const slabs = data.referenceGrade ? data.slabs.map(s => {
+    if (!s.approach) return s;
+    const part = s.approach.kind === 'walk' ? 'walk' : 'driveway';
+    const onOwnPaving = data.polygons.filter(p => p.kind === part && p.id?.startsWith(`${s.id}-home-path-`));
+    if (!onOwnPaving.length) return s;
+    const approach = extendApproachOnPaving(s.approach, (x, y) => onOwnPaving.some(p => pointInPolygon(x, y, p.polygon)),
+      part === 'walk' ? 2.2 : 3);
+    return approach === s.approach ? s : { ...s, approach };
+  }) : data.slabs;
+  const cuts = slabs.flatMap(s => {
     const cut = s.approach && approachCut(s.approach);
     return cut ? [cut] : [];
   });
@@ -693,7 +708,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const cut = poolBasinCut(s);
     return cut ? [cut] : [];
   });
-  const apronCuts = data.slabs.flatMap(s => {
+  const apronCuts = slabs.flatMap(s => {
     const cut = s.approach?.kind === 'apron' && approachCut(s.approach);
     return cut ? [cut] : [];
   });
@@ -1018,7 +1033,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
 
   // buildings: walls and roofs in their materials, glass apart
   const approachCounts = new Map<string, number>();
-  for (const s of data.slabs) {
+  for (const s of slabs) {
     owner = `building:${s.id}`;
     if (!s.approach) {
       put(`${s.surface ?? 'plain'}|solid`, prism(s.polygon, s.elevation), s.color);

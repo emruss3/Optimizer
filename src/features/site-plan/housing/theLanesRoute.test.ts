@@ -49,7 +49,7 @@ describe('The Lanes in the product (audit 99ebcc9: a real route, sourced, with w
     const overlap = (a: typeof r.elements[number], b: typeof r.elements[number]) =>
       polygonClipping.intersection(a.geometry.coordinates as Polygon, b.geometry.coordinates as Polygon)
         .reduce((sum, poly) => sum + polygonArea(poly), 0);
-    for (const walk of newWalks) for (const road of newRoads) expect(overlap(walk, road)).toBeLessThan(0.02);
+    for (const walk of handoff.filter(e => e.type === 'circulation' && e.name === 'Walk')) for (const road of newRoads) expect(overlap(walk, road)).toBeLessThan(0.02);
     for (const paved of [...newRoads, ...newWalks]) {
       for (const house of handoff.filter(e => e.type === 'building')) expect(overlap(paved, house)).toBeLessThan(0.02);
     }
@@ -63,6 +63,8 @@ describe('The Lanes in the product (audit 99ebcc9: a real route, sourced, with w
       treePoints: scene.landscape.trees.map(t => ({ at: scene.frame.fromFeet(t.at), radiusM: t.radiusFt * 0.3048 })),
     });
     expect(model.trees).toHaveLength(scene.landscape.trees.length);
+    expect(model.referenceGrade?.terrain.samples).toBe(3510);
+    expect(model.referenceGrade?.terrain.rangeFt).toEqual([434, 438]);
     expect(model.polygons.find(p => p.id === newWalks[0]!.id)?.kind).toBe('walk');
     expect(model.polygons.find(p => p.id === newRoads[0]!.id)?.kind).toBe('street');
   });

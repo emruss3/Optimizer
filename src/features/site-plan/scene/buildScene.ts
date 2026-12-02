@@ -178,7 +178,10 @@ export function appearanceRevision(elements: Element[], housingDesignId?: string
   eat(`design:${housingDesignId ?? '-'};`);
   for (const el of elements) {
     const p = (el.properties ?? {}) as Record<string, unknown>;
-    if (el.id.startsWith('lanes-final-sp-road-') && Array.isArray(p.referenceTrees)) eat(JSON.stringify(p.referenceTrees));
+    if (el.id.startsWith('lanes-final-sp-road-')) {
+      if (Array.isArray(p.referenceTrees)) eat(JSON.stringify(p.referenceTrees));
+      if (p.referenceTopography) eat(JSON.stringify(p.referenceTopography));
+    }
     if (p.housingDesignId == null && p.housingAssetVersion == null && p.housePlan == null) continue;
     const render = resolveHomeRender(p);
     eat(JSON.stringify([el.id, p.housingDesignId ?? p.housePlan ?? null, p.housingAssetVersion ?? null,

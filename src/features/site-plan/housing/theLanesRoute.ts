@@ -9,7 +9,7 @@
 // checked against the SP, because the SP is not loaded.
 import type { Element } from '../../../engine/types';
 import type { LanesBlock, LanesBlockData } from './theLanesBlock';
-import type { LanesCivilData } from './theLanesCivil';
+import type { LanesApprovedGrade, LanesCivilData } from './theLanesCivil';
 
 /** Re-export canonical parcel IDs (single source: housing/lanesParcels.ts ← site.json). */
 export {
@@ -46,14 +46,15 @@ export interface LanesReference {
 
 /** The Phase 1 reference block, built through the product's placement from the recorded envelopes. */
 export async function lanesReferenceBlock(): Promise<LanesReference> {
-  const [{ buildLanesBlock }, data, { withLanesCivil }, civil] = await Promise.all([
+  const [{ buildLanesBlock }, data, { withLanesCivil }, civil, grade] = await Promise.all([
     import('./theLanesBlock'),
     import('../../../../qa/sites/the-lanes/phase1-envelopes.json').then(m => (m.default ?? m) as unknown as LanesBlockData),
     import('./theLanesCivil'),
     import('../../../../qa/sites/the-lanes/phase1-final-sp.json').then(m => (m.default ?? m) as LanesCivilData),
+    import('../../../../qa/sites/the-lanes/phase1-approved-grade.json').then(m => (m.default ?? m) as LanesApprovedGrade),
   ]);
   const block = buildLanesBlock(data);
-  const { elements, treeCount } = withLanesCivil(block, civil);
+  const { elements, treeCount } = withLanesCivil(block, civil, grade);
   return { elements, homes: block.homes, evidence: lanesEvidence(block.homes, treeCount), basis: lanesBasis(block.homes) };
 }
 
@@ -70,7 +71,8 @@ export function lanesEvidence(homes: LanesBlock['homes'], treeCount: number): La
     ...(standIns.length ? [{ layer: `Home designs ${typesOf(standIns)}`, basis: 'stand-in' as const, detail: `${standIns.length} homes: these types are not in the catalogue, so each carries a stand-in design and says so` }] : []),
     { layer: 'Street pavement and sidewalk centerlines', basis: 'approved design', detail: 'Final SP 2022SP-062-002, sheet C1.1, aligned to the Phase 1 envelopes. Walk edges are reconstructed at the specified five-foot interior width; not an as-built survey.' },
     { layer: 'Tree locations', basis: 'approved design', detail: `${treeCount} proposed tree positions from sheet L2; canopy sizes are illustrative.` },
-    { layer: 'Grades, yard edges and individual curb profiles', basis: 'inferred', detail: 'not taken from a finished-grade survey; curb lines are not surveyed' },
+    { layer: 'Grade in the 3D reference', basis: 'approved design', detail: 'Interpolated from proposed contours. Edge elevations are held where not supported by controls. Door and garage fits are illustrative, not as-built or earthwork quantities.' },
+    { layer: 'Yard edges and individual curb profiles', basis: 'inferred', detail: 'not taken from a finished-grade survey; curb lines are not surveyed' },
     { layer: `SP ${LANES_GOVERNING.sp} (${LANES_GOVERNING.ordinance})`, basis: 'not loaded', detail: 'the governing standards are not in the engine: the block is not checked against them' },
   ];
 }
