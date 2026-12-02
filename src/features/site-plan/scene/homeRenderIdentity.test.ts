@@ -74,7 +74,11 @@ describe('selected home identity in the drawing and 3D model', () => {
     const data = buildMassingData([el], { parcelRing: ring });
     expect(resolveHomeRender(el.properties)).toMatchObject({ status: 'schematic', reason: expect.stringMatching(reason) });
     expect(data.authoredHomes).toEqual([]);
-    expect(data.homeModelIssues).toEqual([{ id: el.id, reason: expect.stringMatching(reason) }]);
+    expect(data.homeModelIssues).toEqual([{
+      id: el.id,
+      reason: expect.stringMatching(reason),
+      designId: expect.any(String),
+    }]);
     expect(data.slabs.find(s => s.id === el.id)?.label).toContain('schematic only');
     expect(appearanceRevision([el])).not.toBe(appearanceRevision([house()]));
   });

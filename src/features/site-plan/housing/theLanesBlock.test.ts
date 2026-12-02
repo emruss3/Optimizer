@@ -65,6 +65,8 @@ it('renders the selected authored B2 and E2 at the as-recorded study lots withou
       const [ex, ey] = toFt(entry);
       expect((ex * dx + ey * dy) / Math.hypot(dx, dy)).toBeCloseTo(13.0208, 3);
     }
-    expect(model.homeModelIssues).toContainEqual({ id, kind: 'study', reason: expect.stringContaining('not verified') });
+    expect(model.homeModelIssues).toContainEqual({
+      id, kind: 'study', reason: expect.stringContaining('not verified'), designId: expect.any(String),
+    });
   }
 });

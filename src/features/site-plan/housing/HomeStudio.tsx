@@ -645,12 +645,22 @@ export default function HomeStudio({
                     {mode === 'verified' && (
                       <>
                         <p data-testid="home-no-verified">A plan appears here only when its released model and complete lot-fit checks are available. No plan is currently verified for {targetLabel ?? 'this selection'}.</p>
+                        {!governingRulesLoaded && (
+                          <p className="home-fit-hint" data-testid="home-verified-blocked-rules">
+                            Governing standards for this parcel are not loaded. Verified placement stays empty until those rules are available — a geometric clear is not a verified fit. Concept studies remain available for geometry-only checks; recorded references stay inspectable without becoming new verified assignments.
+                          </p>
+                        )}
                         <button type="button" className="home-primary" onClick={() => setMode('catalog')}>Open concept studies</button>{' '}
                         <button type="button" onClick={() => setMode('library')}>Review plan library</button>
                       </>
                     )}
                     {mode === 'catalog' && (
-                      <p data-testid="home-no-study-fit">No safe study placement found for {targetLabel ?? 'this selection'}. Change the target lot or review the individual results in the plan library.</p>
+                      <>
+                        <p data-testid="home-no-study-fit">No safe study placement found for {targetLabel ?? 'this selection'}. Change the target lot or review the individual results in the plan library.</p>
+                        <p className="home-fit-hint" data-testid="home-study-vs-verified">
+                          Concept studies and verified placements are separate lists. A recorded reference on this lot does not count as a new verified assignment.
+                        </p>
+                      </>
                     )}
                     {mode === 'mine' && (
                       <p>

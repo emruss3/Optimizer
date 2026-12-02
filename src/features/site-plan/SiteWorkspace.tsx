@@ -5125,7 +5125,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, [thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, planLineage?.floors]);
   // the ways a plan leaves the app: one list, read by the Export menu and the Documents tab alike
   const exportBlocked: string | null = !metrics
-              ? 'Generate a plan first'
+              ? (spOrdinance
+                  ? `Export waits until Specific Plan ordinance ${spOrdinance.ordinance ?? 'for this parcel'}${spOrdinance.caseNo ? ` (${spOrdinance.caseNo})` : ''} is loaded and a plan produces metrics`
+                  : residentialHomes(baseElements).length
+                    ? 'This sheet has a reference or study layout but no settled plan metrics yet — generate or settle a plan before export'
+                    : 'Generate a plan first')
               : draftMode || compileBlocked
                 ? 'Exports are only produced from context-verified plans'
                 : null;
@@ -5706,7 +5710,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             const house = houses.find(e => e.id === lotKey || e.properties?.lotId === lotKey) ??
               houses.find(e => e.id === `lanes-house-${String(lotKey).replace(/^lanes-lot-/, '')}`) ??
               houses.find(e => houseIds.includes(e.id)) ?? houses.find(e => e.id === sceneSelectedIds[0]) ?? houses[0];
-            if (!house) return;
+            if (!house) {
+              setHomeAssignmentError(
+                designId
+                  ? `No house lot is on this sheet yet for ${designId}. Generate or load lots, then open the lot designer again — the design stays selected in Plans workspace.`
+                  : 'No house lot is on this sheet yet. Generate or load lots before opening the lot designer.',
+              );
+              return;
+            }
             closeBuildablePlans();
             setHomeDesignerTarget({ houseId: house.id, designId: designId ?? null, houseIds });
             setHomesOpen(true);
@@ -5986,6 +5997,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             onGenerateLots={plannerCtx?.context.typology === 'multifamily' ? undefined : handleGenerateLots}
             isGeneratingLots={isGeneratingLots}
             lotFitSummary={lotFitSummary}
+            invalidReason={
+              status === 'invalid'
+                ? (spOrdinance
+                    ? `Specific Plan ordinance ${spOrdinance.ordinance ?? 'for this parcel'}${spOrdinance.caseNo ? ` (${spOrdinance.caseNo})` : ''} is not loaded — verified placement and by-right generation stay disabled until it is.`
+                    : envelopeError ?? 'Parcel geometry or planner context is unavailable for generation.')
+                : null
+            }
             staticPlan={planModeRef.current === 'sf' || planModeRef.current === 'mf-server'}
             product={productShown}
             onProductChange={plannerCtx?.context.typology === 'multifamily' ? handleProductRail : undefined}

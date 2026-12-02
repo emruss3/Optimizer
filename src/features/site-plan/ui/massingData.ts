@@ -135,7 +135,7 @@ export function buildMassingData(
   /** Building IDs with a resolved authored, placed home. */
   authoredHomes?: string[];
   /** Any assigned design drawn as a schematic rather than its selected model. */
-  homeModelIssues?: Array<{ id: string; reason: string; kind?: 'study' }>;
+  homeModelIssues?: Array<{ id: string; reason: string; kind?: 'study'; designId?: string }>;
   /** Walks, as lines to be drawn wide under what they follow: the plan's own
    *  streets (with a planted strip inside the walk) and the larger buildings. */
   walks: Array<{ id?: string; path: number[][]; widthM: number; strip: boolean }>;
@@ -435,11 +435,14 @@ export function buildMassingData(
       const authored = identity?.status === 'plan-model'
         ? placedArchitecture(identity.design, el.id, label, m(identity.origin), m(identity.axis), scale > 1.6, neighbours, identity.mirror) : null;
       if (authored) authoredHomes.push(el.id);
+      const designId = typeof properties?.housingDesignId === 'string' ? properties.housingDesignId
+        : typeof properties?.housePlan === 'string' ? properties.housePlan : undefined;
       if (authored && identity?.status === 'plan-model' && identity.studyReason)
-        homeModelIssues.push({ id: el.id, reason: identity.studyReason, kind: 'study' });
+        homeModelIssues.push({ id: el.id, reason: identity.studyReason, kind: 'study', ...(designId ? { designId } : {}) });
       if (identity && !authored) homeModelIssues.push({
         id: el.id,
         reason: identity.status === 'schematic' ? identity.reason : 'The house placement frame is missing or invalid.',
+        ...(designId ? { designId } : {}),
       });
       const a = authored ?? buildArchitecture(el.id, identity ? label + ' · schematic only' : label, rings, use, heightOf(el), pavement, scale, style, neighbours, frontage,
         use === 'house' ? houseAccessFor(el, driveways) : undefined,

@@ -48,6 +48,8 @@ type ParametersPanelProps = {
    * omit the duplicate Generate / Alternatives pair from this rail.
    */
   omitCanvasDuplicateActions?: boolean;
+  /** Specific reason when status is invalid (missing SP, compile failure). */
+  invalidReason?: string | null;
 
   // Current plan data for snapshot (used by save)
   currentElements: Element[];
@@ -111,6 +113,7 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
   onProductChange,
   rejectedSolves = null,
   omitCanvasDuplicateActions = false,
+  invalidReason = null,
 }) => {
   const [showSavedPlans, setShowSavedPlans] = useState(false);
 
@@ -255,6 +258,7 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
           isGeneratingLots={isGeneratingLots}
           lotFitSummary={lotFitSummary}
           omitPrimaryActions={omitCanvasDuplicateActions}
+          invalidReason={invalidReason}
         />
 
         {/* one save for every plan: Save version, under Edit plan (owner, 12-01: "merge the save buttons"); the saved plans stay here */}

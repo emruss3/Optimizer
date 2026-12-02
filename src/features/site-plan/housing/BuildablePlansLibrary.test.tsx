@@ -9,7 +9,13 @@ describe('Buildable Plans library search', () => {
   it('finds Type D with the corrected bedroom count and carries its ID into the lot designer', () => {
     openLibrary();
     const openLot = vi.fn();
-    render(<BuildablePlansWorkspace open parcelId="661807" onOpenLotDesigner={openLot} />);
+    const house = {
+      id: 'house-1', name: 'Housing lot 1', type: 'building' as const,
+      geometry: { type: 'Polygon' as const, coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]] },
+      properties: { house: true, housePlan: '20077' },
+      metadata: { source: 'ai-generated' as const, createdAt: '', updatedAt: '' },
+    };
+    render(<BuildablePlansWorkspace open parcelId="661807" elements={[house]} onOpenLotDesigner={openLot} />);
     const list = within(screen.getByTestId('plans-library-list'));
     expect(list.getAllByRole('listitem')).toHaveLength(8);
     fireEvent.change(screen.getByLabelText('Search designs'), { target: { value: 'West Heiman D' } });
@@ -18,6 +24,17 @@ describe('Buildable Plans library search', () => {
     expect(list.getByRole('listitem').textContent).toContain('Presentation-derived · proxy geometry');
     fireEvent.click(list.getByRole('button', { name: /Choose for a lot/ }));
     expect(openLot).toHaveBeenCalledWith({ designId: 'tn-west-heiman-d-presentation-v1' });
+  });
+
+  it('opens a parcel picker when Choose for a lot has no site, preserving the design', () => {
+    openLibrary();
+    render(<BuildablePlansWorkspace open />);
+    fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'suburban' } });
+    const stonegate = within(screen.getByTestId('plans-lib-tn-stonegate-two-story-v1'));
+    fireEvent.click(stonegate.getByRole('button', { name: /Choose for a lot/ }));
+    expect(screen.getByTestId('plans-choose-parcel').textContent).toMatch(/Stonegate Two-Story/);
+    expect(screen.getByTestId('plans-lot-search')).toBeTruthy();
+    expect(window.location.search).toMatch(/plansDesign=tn-stonegate-two-story-v1/);
   });
 
   it('shows the suburban collection and model-backed thumbnails without claiming these fit a site', () => {

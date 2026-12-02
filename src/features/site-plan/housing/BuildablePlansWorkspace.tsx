@@ -5,6 +5,8 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import type { Element } from '../../../engine/types';
+import ParcelSearchBox from '../../../components/ParcelSearchBox';
+import { openParcel } from '../../../lib/parcelSearch';
 import type { HomeDesign } from './originalDesigns';
 import { HOME_DESIGNS } from './originalDesigns';
 import { designBounds, program } from './drawings';
@@ -22,6 +24,7 @@ import {
   BUILDABLE_PLANS_DEFAULT,
   BUILDABLE_PLANS_EVENT,
   closeBuildablePlans,
+  openBuildablePlans,
   parseBuildablePlansState,
   pushBuildablePlansState,
   type BuildablePlansMode,
@@ -263,10 +266,17 @@ export default function BuildablePlansWorkspace({
                       type="button"
                       className="home-link"
                       onClick={() => {
+                        if (elements.length) {
+                          const next = { ...state, open: true, designId: d.id };
+                          setState(next);
+                          pushBuildablePlansState(next);
+                          onOpenLotDesigner?.({ designId: d.id });
+                          return;
+                        }
+                        // No open site: keep the design and filters, open a parcel picker.
                         const next = { ...state, open: true, mode: 'designer' as const, designId: d.id };
                         setState(next);
                         pushBuildablePlansState(next);
-                        onOpenLotDesigner?.({ designId: d.id });
                       }}
                     >
                       Choose for a lot…
@@ -313,15 +323,55 @@ export default function BuildablePlansWorkspace({
           {mode === 'designer' && (
             <div data-testid="plans-designer">
               {!elements.length ? (
-                <p>
-                  Open a project parcel (or Phase 1 unit) in Site Planner, then use{' '}
-                  <strong>Buildable plans</strong> on the sheet — or stay in Library to browse without a site.
-                </p>
+                <div data-testid="plans-choose-parcel" className="space-y-3">
+                  <p>
+                    {state.designId
+                      ? <>Select a parcel for <strong>{HOME_DESIGNS.find(d => d.id === state.designId)?.name ?? state.designId}</strong>. The design and library filters stay selected.</>
+                      : <>Select a parcel to open the project designer. Library filters stay selected.</>}
+                  </p>
+                  <ParcelSearchBox
+                    idPrefix="plans-lot"
+                    autoFocus
+                    onPick={(hit) => {
+                      openBuildablePlans({
+                        mode: 'designer',
+                        parcelId: String(hit.ogcFid),
+                        designId: state.designId,
+                        projectId: projectPlansFor(String(hit.ogcFid))?.project.projectId ?? null,
+                      });
+                      openParcel(hit, true);
+                      onClose?.();
+                    }}
+                  />
+                  <p className="text-xs text-gray-600">
+                    After the parcel opens, generate or load lots, then open the lot designer to check fit for this design.
+                    Exact drawing resume is not supported from this picker.
+                  </p>
+                  <button
+                    type="button"
+                    className="home-link"
+                    onClick={() => {
+                      const next = { ...state, mode: 'library' as const };
+                      setState(next);
+                      pushBuildablePlansState(next);
+                    }}
+                  >
+                    Back to library
+                  </button>
+                </div>
               ) : (
                 <>
                   {counts && (
                     <p data-testid="plans-match-placement">{matchPlacementSummary(counts)}</p>
                   )}
+                  <p data-testid="plans-designer-context" className="home-fit-hint">
+                    Lot context: {counts?.rows.length ?? 0} lots on this sheet
+                    {state.designId
+                      ? <> · selected design <strong>{HOME_DESIGNS.find(d => d.id === state.designId)?.name ?? state.designId}</strong></>
+                      : null}
+                    {libraryRows.length ? <> · {libraryRows.length} library designs match current filters</> : null}.
+                    Verified, concept study, recorded reference, and stock listings stay separate in the lot designer.
+                  </p>
                   <p>
                     Select a lot or a group to review compatible designs. No placements change until you apply a checked design in the lot designer.
                     {lanesContext && <> Recorded Lanes placements remain illustrative until SP {LANES_GOVERNING.sp} loads.</>}
