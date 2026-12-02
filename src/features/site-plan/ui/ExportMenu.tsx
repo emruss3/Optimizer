@@ -18,7 +18,7 @@ export const EXPORT_COPY: Record<ExportChoice['key'], { label: string; detail: s
   set: { label: 'Full exhibit set', detail: 'Site plan, aerial view, section and street profiles in one PDF.', icon: <Layers className="w-4 h-4" />, testid: 'export-set' },
   report: { label: 'Scheme report', detail: 'Plan, tabulation and the solver receipts, print-ready.', icon: <ClipboardList className="w-4 h-4" />, testid: 'export-report' },
   impression: { label: 'AI impression', detail: 'This 3D view repainted as a photograph by an image model. Illustration, not design.', icon: <Sparkles className="w-4 h-4" />, testid: 'render-photoreal' },
-  'render-4k': { label: '4K scene pack', detail: 'This revision\'s scene and cameras for an offline 3840 × 2160 render.', icon: <Box className="w-4 h-4" />, testid: 'render-4k' },
+  'render-4k': { label: '4K still or scene pack', detail: 'Download the current view at native 3840 × 2160, or export the scene for an offline render.', icon: <Box className="w-4 h-4" />, testid: 'render-4k' },
 };
 
 /**
