@@ -311,6 +311,8 @@ export interface SiteModelOptions {
    *  illustrated context buildings, street-gap asphalt and scattered woods step back so the
    *  photo can read. The scheme's own lawn, pavement and buildings stay. */
   satelliteSurroundings?: SatelliteGround | null;
+  /** A separate 3D tile layer supplies off-site scenery. */
+  photoSurroundings?: boolean;
 }
 
 /** The style the existing houses round a site are drawn in: ordinary, and not the scheme's own. */
@@ -744,15 +746,18 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const streetPavement: number[][][] = [];
   const onPavement = (x: number, y: number) => paved.some(p => contains(p, x, y)) || streetPavement.some(q => pointInPolygon(x, y, [q as never]));
   const reach = Math.max(1600, data.extent * 16);
-  const satellite = opts.satelliteSurroundings ?? null;
-  put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, GROUND.underlay], [reach, -reach, GROUND.underlay], [reach, reach, GROUND.underlay], [-reach, reach, GROUND.underlay]]), real ? [118, 134, 94, 255] : [176, 186, 152, 255]);
+  const satellite = opts.photoSurroundings ? null : opts.satelliteSurroundings ?? null;
+  const photo = !!opts.photoSurroundings;
+  const parcel = data.lawn[0]?.polygon;
+  const onSite = (x: number, y: number) => !photo || (!!parcel && pointInPolygon(x, y, parcel));
+  if (!photo) put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, GROUND.underlay], [reach, -reach, GROUND.underlay], [reach, reach, GROUND.underlay], [-reach, reach, GROUND.underlay]]), real ? [118, 134, 94, 255] : [176, 186, 152, 255]);
   // Public streets. The record gives the neighbouring parcels, and often no street lines: a gap
   // between two parcels is right of way. A road-coloured strip is laid across each such gap, so
   // the streets read even where no line was sent. Open land beside a parcel is not a street: a
   // strip is laid only where another parcel faces the edge within a street's width.
   // When satellite ground is on, the photo already shows those streets: no asphalt strip.
   owner = 'streets';
-  if (!opts.noContext && !satellite) {
+  if (!opts.noContext && !satellite && !photo) {
     const streetColor = opts.review || opts.clayContext ? [176, 178, 180, 255] : [120, 120, 122, 255];
     const streetKey = opts.review || opts.clayContext ? 'plain|flat' : 'asphalt|flat';
     for (const q of streetGaps([
@@ -768,7 +773,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const standing: Array<[number, number, number]> = data.trees
     .map(t => [t.position[0] ?? 0, t.position[1] ?? 0, t.radiusM ?? 2.8] as [number, number, number])
     // the site's own trees never stand on a drive, a parking area or a street
-    .filter(([x, y]) => !onPavement(x, y));
+    .filter(([x, y]) => onSite(x, y) && !onPavement(x, y));
   // how far from the middle of the site a neighbour is still drawn with its windows and roof
   const detailReach = Math.max(110, data.extent * 0.95);
   const FAR_WALLS: RGBA[] = [[206, 196, 176, 255], [186, 180, 170, 255], [150, 104, 88, 255], [198, 192, 184, 255], [164, 170, 172, 255], [214, 206, 188, 255]];
@@ -782,7 +787,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       // a neighbour's building stands at the lowest ground under it, so it never floats
       if (laid && c.elevation >= 1) seat.set(owner, Math.min(...flat.map(p => laid.heightAt(p[0] ?? 0, p[1] ?? 0))));
       // Satellite shows the real roofs and yards: skip illustrated neighbour massing and lawn plates.
-      if (satellite) {
+      if (satellite || photo) {
         if (c.elevation >= 1) {
           let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
           flat.forEach(p => {
@@ -1065,7 +1070,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     owner = plantId(x, y, 'entry-bed');
     put('mulch|flat', mulchMound(x, y, radius * 2, hashId(owner)), [236, 228, 218, 255]);
   }
-  const plantedShrubs = [...data.shrubs, ...garden];
+  const plantedShrubs = [...data.shrubs, ...garden].filter(([x, y]) => onSite(x, y));
   const foreground: ForegroundObstacle[] = opts.review ? [] : plantedShrubs.map(([x, y, r]) => [x, y, r * 1.7]);
   const parking = paved.filter(p => p.kind === 'parking' || p.kind === 'parking-bay' || p.kind === 'driveway');
   const supported = (x: number, y: number) => parking.some(p =>
@@ -1074,7 +1079,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // No cars on a known disconnected site, curb crossings, or a footprint without paved support.
   const nearby = real && !data.vehicleAccessBreak ? foregroundVehicles(data.cars.flatMap((c, i) => {
     const spot = carSpot(c.polygon[0] ?? [], c.color, hashId(`${c.id}-${i}`));
-    if (!spot || !vehicleWheelPoints(spot).every(([x, y]) => supported(x, y))) return [];
+    if (!spot || !onSite(spot.x, spot.y) || !vehicleWheelPoints(spot).every(([x, y]) => supported(x, y))) return [];
     const fit = seatVehicle(spot, groundAt);
     return Math.max(Math.abs(fit.pitch), Math.abs(fit.roll)) <= 0.14 ? [fit] : [];
   }), 0, 0, opts.light ? 12 : 36) : [];
@@ -1246,7 +1251,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // crowns scattered between the existing buildings and out toward the haze.
   // Illustration: nothing in the record says where a tree stands. Off when satellite
   // ground is showing the real neighbourhood (the photo already has the trees).
-  if (real && !opts.noContext && !satellite) {
+  if (real && !opts.noContext && !satellite && !photo) {
     const site = data.lawn[0]?.polygon[0]?.map(p => [p[0] ?? 0, p[1] ?? 0]) ?? null;
     const half = data.extent / 2;
     const near = (x: number, y: number) => {

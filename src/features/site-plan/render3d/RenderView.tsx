@@ -27,6 +27,13 @@ import { pendingHomeFocus } from './homeFocus';
 import { HomeModelNotice } from '../ui/HomeModelNotice';
 import { MAPBOX_TOKEN } from '../../../lib/mapbox';
 import { loadSatelliteGround, type SatelliteGround } from './satelliteGround';
+import type { createGoogleTiles } from './googleTiles';
+
+const GOOGLE_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() ?? '';
+const GOOGLE_PREFERENCE = 'pp.google3dSurroundings';
+function initialGoogleSurroundings(): boolean {
+  try { return !!GOOGLE_KEY && sessionStorage.getItem(GOOGLE_PREFERENCE) === '1'; } catch { return false; }
+}
 
 export interface RenderReferenceView {
   label: string;
@@ -79,6 +86,7 @@ interface Rig {
   controls: OrbitControls;
   request: () => void;
   highlight: THREE.Mesh | null;
+  google: boolean;
 }
 
 /**
@@ -138,7 +146,24 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   useEffect(() => { setAlleyPavers(recordedPavers); }, [recordedPavers]);
   const usePavers = alleyPavers && hasMappedAlley;
   // Opt-in Mapbox satellite under the scheme for neighbouring parcels (session preference).
-  const [satelliteOn, setSatelliteOnState] = useState(initialSatelliteSurroundings);
+  const [satellitePreference, setSatelliteOnState] = useState(initialSatelliteSurroundings);
+  const [googleOn, setGoogleOn] = useState(initialGoogleSurroundings);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  const [googleCredits, setGoogleCredits] = useState<string | null>(null);
+  const google = useRef<ReturnType<typeof createGoogleTiles> | null>(null);
+  const googleSurvey = useRef(data.terrain);
+  googleSurvey.current = data.terrain;
+  const googleRing = JSON.stringify(data.lawn[0]?.polygon[0] ?? []);
+  const { latDeg: googleLat, lonDeg: googleLon } = data.origin;
+  const googleActive = !!(GOOGLE_KEY && googleOn && !googleError && (googleLat || googleLon));
+  const satelliteOn = googleOn ? !googleActive : satellitePreference;
+  const selectSurroundings = (mode: string) => {
+    setGoogleError(null);
+    setGoogleCredits(null);
+    setGoogleOn(mode === 'google');
+    try { sessionStorage.setItem(GOOGLE_PREFERENCE, mode === 'google' ? '1' : '0'); } catch { /* not remembered */ }
+    if (mode !== 'google') setSatelliteOn(mode === 'satellite');
+  };
   const setSatelliteOn = useCallback((on: boolean) => { rememberSatelliteSurroundings(on); setSatelliteOnState(on); }, []);
   const [satellite, setSatellite] = useState<SatelliteGround | null>(null);
   const [satelliteStatus, setSatelliteStatus] = useState<'off' | 'loading' | 'ready' | 'error'>('off');
@@ -617,7 +642,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       const review = look === 'review' && !present;
       model = buildSiteModel(data, {
         light, review, planLines: planLines && !present, alleyPavers: usePavers,
-        ...(satelliteStatus === 'ready' && satellite ? { satelliteSurroundings: satellite } : {}),
+        ...(googleActive ? { photoSurroundings: true } : satelliteStatus === 'ready' && satellite ? { satelliteSurroundings: satellite } : {}),
       });
       stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length });
     } catch (err) {
@@ -625,7 +650,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       return;
     }
     const E = model.extent;
-    const camera = new THREE.PerspectiveCamera(AERIAL_FOV, Math.max(0.1, el.clientWidth / Math.max(1, el.clientHeight)), 0.305, Math.max(609.6, E * 80));
+    const camera = new THREE.PerspectiveCamera(AERIAL_FOV, Math.max(0.1, el.clientWidth / Math.max(1, el.clientHeight)), 0.305, Math.max(googleActive ? 22000 : 609.6, E * 80));
     const controls = new OrbitControls(camera, cv);
     controls.enableDamping = true;
     controls.dampingFactor = 0.12;
@@ -648,6 +673,12 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         const t = performance.now();
         if (moving && lastFrameAt) movingLog.add(t - lastFrameAt);
         lastFrameAt = moving ? t : 0;
+        const tiles = google.current;
+        if (googleActive && tiles) {
+          if (tiles.group.parent !== stage.scene) stage.scene.add(tiles.group);
+          try { tiles.update(camera, stage.renderer, moving); }
+          catch { setGoogleError('Google 3D could not be rendered on this device.'); }
+        }
         stage.render(camera, moving);
         if (!moving) settledLog.add(performance.now() - t);
         // the contact shadows fade in over a few frames after a stop
@@ -748,7 +779,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     };
     cv.addEventListener('pointerdown', onDown);
     cv.addEventListener('pointerup', onUp);
-    rig.current = { lit: false, review: look === 'review' && !present, stage, model, camera, controls, request, highlight: null };
+    rig.current = { lit: false, review: look === 'review' && !present, stage, model, camera, controls, request, highlight: null, google: googleActive };
     setGraded(model.grade?.grading ? (model.grade.grading.streets?.length ? 'streets' : 'site') : false);
     // what ground this model stands on, for a reader of the page and for the regression runner
     setGround(model.grade ? { kind: model.grade.grading ? 'graded' : 'survey', ...(model.grade.grading ?? {}), pads: model.grade.padList.length } : { kind: 'flat' });
@@ -822,11 +853,40 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       window.removeEventListener('keydown', spaceDown);
       window.removeEventListener('keyup', spaceUp);
       window.removeEventListener('blur', spaceReset);
+      if (google.current?.group.parent === stage.scene) google.current.group.removeFromParent();
       stage.dispose();
       model.dispose();
       rig.current = null;
     };
-  }, [data, frame, lens, quality, look, present, planted, treesHere, planLines, usePavers, satellite, satelliteStatus]);
+  }, [data, frame, lens, quality, look, present, planted, treesHere, planLines, usePavers, satellite, satelliteStatus, googleActive]);
+
+  // Keep one tiles session through stage rebuilds (look, materials, quality) on this parcel.
+  useEffect(() => {
+    if (!googleActive) return;
+    let live = true;
+    setGoogleCredits(null);
+    const failTiles = (reason: string) => { if (live) setGoogleError(reason); };
+    void import('./googleTiles').then(({ clipRing, createGoogleTiles: create }) => {
+      if (!live || !rig.current) return;
+      const ring = clipRing(JSON.parse(googleRing) as number[][]);
+      if (!ring.length) { failTiles('No usable parcel boundary for Google 3D.'); return; }
+      const model = rig.current.model;
+      google.current = create({
+        key: GOOGLE_KEY, lat: googleLat, lon: googleLon, ring,
+        surveyZeroFt: model.grade?.terrain.zeroFt,
+        groundAt: googleSurvey.current?.heightAt ?? model.groundAt,
+        request: () => { if (live) rig.current?.request(); },
+        ready: credits => { if (live) setGoogleCredits(credits); },
+        fail: failTiles,
+      });
+      rig.current.request();
+    }).catch(() => failTiles('Google 3D could not be initialized.'));
+    return () => {
+      live = false;
+      google.current?.dispose();
+      google.current = null;
+    };
+  }, [googleActive, googleLat, googleLon, googleRing]);
 
   // Home designs → 3D: frame the previewed house once per token after the model includes it.
   // Do not re-frame on later rebuilds of the same token (avoids fighting the user).
@@ -877,14 +937,48 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     r.request();
   }, [selectedId, ready, built, homeCompare, look, present]);
 
+  const captureView = useCallback(async <T,>(r: Rig, capture: (stage: Stage, cv: HTMLCanvasElement) => T | Promise<T>) => {
+    const cv = canvas.current;
+    if (!cv) throw new Error('Wait for the current scene before capturing.');
+    if (!r.google) return capture(r.stage, cv);
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 5000);
+    const ground = await loadSatelliteGround({
+      origin: data.origin, extent: data.extent, contextPolygons: data.contextPolygons,
+      token: MAPBOX_TOKEN, signal: ac.signal,
+    }).catch(() => null).finally(() => clearTimeout(timer));
+    let model: SiteModel | undefined, stage: Stage | undefined;
+    try {
+      model = buildSiteModel(data, {
+        light: quality === 'light', review: r.review, planLines: planLines && !present, alleyPavers: usePavers,
+        ...(ground ? { satelliteSurroundings: ground } : {}),
+      });
+      stage = createStage(undefined, model, {
+        width: Math.max(2, cv.clientWidth), height: Math.max(2, cv.clientHeight), preserve: true,
+        pixelRatio: r.stage.renderer.getPixelRatio(), light: quality === 'light', studio: r.review,
+        residential: !!data.authoredHomes?.length,
+      });
+      const [dx, dy, dz] = sun.direction;
+      stage.setSun(sun.altitudeDeg > 4 ? [-dx, -dy, -dz] : [-dx, -dy, 0.08]);
+      await Promise.all([stage.ready, model.ready]);
+      if (rig.current !== r) throw new Error('The scene changed. Capture again from the current view.');
+      return await capture(stage, stage.renderer.domElement);
+    } finally {
+      stage?.dispose();
+      model?.dispose();
+      ground?.dispose();
+    }
+  }, [data, planLines, present, quality, sun, usePavers]);
+
   async function captureComparison() {
     const r = rig.current, cv = canvas.current;
     if (!painted || !r || !cv) throw new Error('Wait for the live rendering before capturing a comparison.');
     const { cameraFromLiveView } = await import('./exportJob');
     if (rig.current !== r || canvas.current !== cv) throw new Error('The scene changed. Capture again from the current view.');
-    r.stage.render(r.camera);
-    const camera = cameraFromLiveView(r.camera, r.controls.target, cv.width, cv.height);
-    const png = cv.toDataURL('image/png');
+    const { camera, png } = await captureView(r, (stage, target) => {
+      stage.render(r.camera);
+      return { camera: cameraFromLiveView(r.camera, r.controls.target, target.width, target.height), png: target.toDataURL('image/png') };
+    });
     if (!png.startsWith('data:image/png;base64,')) throw new Error('The renderer did not return an image.');
     const image = Uint8Array.from(atob(png.split(',')[1]!), c => c.charCodeAt(0));
     r.request();
@@ -894,29 +988,35 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   async function captureNativeStill() {
     const r = rig.current;
     if (!r || !painted) throw new Error('Wait for the current scene before capturing a still.');
-    try { return await r.stage.capture4k(r.camera); }
+    try { return await captureView(r, stage => stage.capture4k(r.camera)); }
     finally { if (rig.current === r) r.request(); }
   }
 
-  const snapshot = useCallback((fileName?: string) => {
+  const snapshot = useCallback(async (fileName?: string) => {
     const r = rig.current, cv = canvas.current;
     if (!r || !cv) return;
-    // twice the screen's pixels for the saved picture, then back
-    const before = r.stage.renderer.getPixelRatio();
-    r.stage.renderer.setPixelRatio(Math.min(3, before * 2));
-    r.stage.setSize(cv.clientWidth, cv.clientHeight);
-    r.stage.render(r.camera);
-    const a = document.createElement('a');
-    a.href = cv.toDataURL('image/png');
-    a.download = fileName || 'rendering.png';
-    a.click();
-    r.stage.renderer.setPixelRatio(before);
-    r.stage.setSize(cv.clientWidth, cv.clientHeight);
-    r.request();
-  }, []);
+    await captureView(r, (stage, target) => {
+      const renderer = stage.renderer, before = renderer.getPixelRatio();
+      const size = renderer.getSize(new THREE.Vector2());
+      try {
+        renderer.setPixelRatio(Math.min(3, before * 2));
+        stage.setSize(size.x, size.y);
+        stage.render(r.camera);
+        const a = document.createElement('a');
+        a.href = target.toDataURL('image/png');
+        a.download = fileName || 'rendering.png';
+        a.click();
+      } finally {
+        renderer.setPixelRatio(before);
+        stage.setSize(size.x, size.y);
+        r.request();
+      }
+    }).catch(() => setExportError('Could not save the 3D image. Try again from the current view.'));
+  }, [captureView]);
+  const [exportError, setExportError] = useState<string | null>(null);
   // The Export menu asks for the view as it is turned now.
   useEffect(() => {
-    const save = (e: Event) => { window.dispatchEvent(new Event('pp:plan-exported')); snapshot((e as CustomEvent<{ fileName?: string }>).detail?.fileName); };
+    const save = (e: Event) => { window.dispatchEvent(new Event('pp:plan-exported')); void snapshot((e as CustomEvent<{ fileName?: string }>).detail?.fileName); };
     window.addEventListener('pp:save-3d-image', save);
     return () => window.removeEventListener('pp:save-3d-image', save);
   }, [snapshot]);
@@ -927,20 +1027,19 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const makePhotoreal = useCallback(async () => {
     const r = rig.current, cv = canvas.current;
     if (!r || !cv) return;
-    r.stage.render(r.camera);
-    const image = canvasToJpeg(cv);
     // a camera within 10 degrees of the ground is a street view
     const off = r.camera.position.clone().sub(r.controls.target);
     const view = Math.asin(Math.max(-1, Math.min(1, off.y / Math.max(1e-6, off.length())))) < (10 * Math.PI) / 180 ? 'street' : 'aerial';
     setPhoto({ status: 'working' });
     window.dispatchEvent(new Event('pp:plan-exported'));
     try {
+      const image = await captureView(r, (stage, target) => { stage.render(r.camera); return canvasToJpeg(target); });
       const out = await requestPhotoreal({ image, view, style: archStyle, ...describeScene(scene) });
       setPhoto({ status: 'done', image: out.image, model: out.model });
     } catch (err) {
       setPhoto({ status: 'error', error: err instanceof Error ? err.message : String(err) });
     }
-  }, [scene, archStyle]);
+  }, [scene, archStyle, captureView]);
   // a new plan, or the same plan in another style, is a new picture
   useEffect(() => { setPhoto({ status: 'idle' }); }, [scene.identity.revision, scene.identity.appearanceRevision, archStyle]);
 
@@ -966,7 +1065,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const hazards = new Set(data.polygons.map(p => p.hazard));
 
   return (
-    <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-satellite={satelliteStatus === 'ready' && satellite ? 'true' : satelliteOn ? satelliteStatus : 'off'} data-satellite-source={satellite?.source ?? ''} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
+    <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-google-status={googleActive ? googleCredits === null ? 'loading' : 'ready' : googleError ? 'error' : 'off'} data-satellite={googleActive ? 'google' : satelliteStatus === 'ready' && satellite ? 'true' : satelliteOn ? satelliteStatus : 'off'} data-satellite-source={googleActive ? 'google' : satellite?.source ?? ''} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
       <canvas ref={canvas} className="block w-full h-full touch-none" aria-label="Rendering of the site plan" data-appearance-revision={scene.identity.appearanceRevision} />
       {photo.status !== 'done' && <HomeModelNotice issues={data.homeModelIssues} selectedId={selectedId} />}
       {/* Review reads the site data; light, style and photoreal belong to showing it */}
@@ -993,7 +1092,20 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         )}
       </div>
       )}
-      {satelliteStatus === 'ready' && satellite?.source === 'esri' && (
+      {googleActive && (
+        <div className="absolute bottom-16 left-2 right-2 z-20 flex items-center justify-between gap-3 rounded bg-white px-2.5 pt-2.5 pb-1.5 text-[10px] leading-snug text-gray-800 shadow-sm" data-testid="google-3d-attribution">
+          <img className="h-[17px] w-auto shrink-0" src="/attribution/google-maps.svg" alt="Google Maps" />
+          <span>{googleCredits === null ? 'Loading Google 3D surroundings…' : 'Surroundings from Google Maps · Proposed site and grading from Parcel Proforma.'}</span>
+          {googleCredits && <span className="text-right">{googleCredits}</span>}
+        </div>
+      )}
+      {(googleError || (googleOn && !canSatellite) || exportError) && (
+        <div className="absolute bottom-16 right-2 z-20 max-w-[65%] rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-950 shadow-sm" role="status">
+          {exportError ?? (googleError || 'Google 3D requires a mapped parcel.') + ' Showing fallback surroundings.'}
+          {exportError && <button className="ml-2 underline" onClick={() => setExportError(null)}>Dismiss</button>}
+        </div>
+      )}
+      {!googleActive && satelliteStatus === 'ready' && satellite?.source === 'esri' && (
         <div
           className="absolute bottom-8 right-2 max-w-[50%] rounded bg-white/85 px-2 py-0.5 text-[9px] leading-snug text-gray-600 shadow-sm"
           data-testid="satellite-esri-attribution"
@@ -1023,7 +1135,17 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           Plan lines
         </button>
         <button className={btn} onClick={() => frame('iso')} data-testid="camera-iso">Aerial</button>
-        {showy && (
+        {!!GOOGLE_KEY && (
+          <select aria-label="Surroundings" data-testid="render-surroundings" className={btn}
+            value={googleOn && !googleError && canSatellite ? 'google' : satelliteOn && satelliteStatus !== 'error' ? 'satellite' : 'illustrated'}
+            onChange={e => selectSurroundings(e.target.value)}
+            title="Google 3D is for the live view. Exports use satellite or illustrated surroundings.">
+            <option value="illustrated">Illustrated</option>
+            <option value="satellite" disabled={!canSatellite}>Satellite</option>
+            <option value="google" disabled={!canSatellite}>Google 3D</option>
+          </select>
+        )}
+        {showy && !GOOGLE_KEY && (
           <label
             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-gray-200 bg-white text-gray-700 ${canSatellite ? 'hover:bg-gray-50' : 'opacity-50'}`}
             title={canSatellite
