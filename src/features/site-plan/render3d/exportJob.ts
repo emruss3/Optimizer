@@ -151,7 +151,7 @@ export function withLiveViewCamera(job: RenderJob, camera: JobCamera): RenderJob
 export async function buildRenderJob(
   data: MassingData,
   scene: DrawingScene,
-  opts: { style: string; sunKey?: string; sunHour?: number; glbFile?: string; grossSf?: number | null | undefined; alleyPavers?: boolean | undefined; preset?: 'gray-pass' | 'daylight'; housingProofLook?: Pick<SiteModelOptions, 'noContext' | 'light' | 'decorativeFences' | 'omitParkedCars' | 'flatDisplayGround'> },
+  opts: { style: string; sunKey?: string; sunHour?: number; glbFile?: string; grossSf?: number | null | undefined; alleyPavers?: boolean | undefined; preset?: 'gray-pass' | 'daylight'; housingProofLook?: Pick<SiteModelOptions, 'noContext' | 'light' | 'decorativeFences' | 'omitParkedCars' | 'flatDisplayGround' | 'displayStreetFinish'> },
 ): Promise<{ glb: ArrayBuffer; job: RenderJob }> {
   await loadTreeKit();
   const model = buildSiteModel(data, { ...opts.housingProofLook, keepParts: true, ...(opts.alleyPavers ? { alleyPavers: true } : {}) });

@@ -14,7 +14,7 @@ import type { Element } from '../../src/engine/types';
 import brittany from '../../src/features/site-plan/api/__fixtures__/brittany-678964.json';
 import { sfV1ToElements, type SfV1Response } from '../../src/features/site-plan/api/sfV1Plan';
 import { commitConceptBatch } from '../../src/features/site-plan/housing/carry';
-import { catalogGround, catalogSurfaces } from './catalogGround';
+import { catalogFrontFinish, catalogGround, catalogSurfaces } from './catalogGround';
 import { SUBURBAN_DESIGN_IDS } from '../../src/features/site-plan/housing/suburbanDesigns';
 
 function suburbanSite() {
@@ -96,7 +96,9 @@ Object.assign(window, {
     if (!block) data.polygons = catalogSurfaces(data.polygons);
     if (!data.authoredHomes?.includes(houseId)) throw new Error('The placement model did not resolve the selected authored house');
     await loadTreeKit();
-    const look = { noContext: true, light: true, decorativeFences: false, omitParkedCars: !block, flatDisplayGround: !block };
+    const finish = catalogFrontFinish(display);
+    const visualRings = (rects: typeof finish.curb) => rects.map(rect => rectangle(...rect).coordinates[0]!.map(p => data.toLocal(p)));
+    const look = { ...(block ? {} : { displayStreetFinish: { curbs: visualRings(finish.curb), joints: visualRings(finish.joints) } }), noContext: true, light: true, decorativeFences: false, omitParkedCars: !block, flatDisplayGround: !block };
     const model = buildSiteModel(data, look);
     const stage = createStage(undefined, model, { width: imageWidth, height: imageHeight, pixelRatio: 1, preserve: true, light: true, residential: true });
     try {

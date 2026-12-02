@@ -44,3 +44,32 @@ export function catalogGround([x, y, w, d]: readonly [number, number, number, nu
 export function catalogSurfaces<T extends { id?: string }>(polygons: T[]): T[] {
   return polygons.filter(p => !p.id?.startsWith('illustration:street-connection'));
 }
+
+/** Cosmetic front curb and control joints, never across a vehicle or walk crossing. */
+export function catalogFrontFinish(display: ReturnType<typeof catalogGround>) {
+  const front = display.streets.find(road => road.face === 'front')!;
+  const walk = display.paths[0]!.rect;
+  const [x, y, width, depth] = walk;
+  const right = x + width;
+  const drives = display.paths.slice(1).filter(p => p.kind === 'driveway').map(p => p.rect);
+  const keepOut = (line: number, radius: number): Array<[number, number]> =>
+    drives.filter(([, py, , ph]) => py <= line + radius && py + ph >= line - radius)
+      .map(([px, , pw]): [number, number] => [Math.max(x, px - 0.25), Math.min(right, px + pw + 0.25)])
+      .filter(([a, b]) => b > a).sort(([a], [b]) => a - b);
+  const edge = front.rect[1] + front.rect[3];
+  const breaks = keepOut(edge, 0.15);
+  const curb: Rect[] = [];
+  let last = x;
+  for (const [a, b] of [...breaks, [right, right]] as Array<[number, number]>) {
+    if (a - last > 0.25) curb.push([last, edge - 0.45, a - last, 0.45]);
+    last = Math.max(last, b);
+  }
+  const joints: Rect[] = [];
+  const crossings = display.paths.slice(1).map(p => p.rect)
+    .filter(([, py, , ph]) => py + ph > y - 0.2 && py < y + depth + 0.2);
+  for (let px = x + 5; px < right; px += 5) {
+    if (!crossings.some(([a, , w]) => px >= a - 0.16 && px <= a + w + 0.16))
+      joints.push([px, y, 0.022, depth]);
+  }
+  return { curb, joints };
+}

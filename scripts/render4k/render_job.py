@@ -312,7 +312,7 @@ def _noise(nt, scale, detail=6.0):
     return n
 
 
-def _thin_glass(nt, transmission_color=(0.96, 0.98, 0.99, 1), roughness=0.065):
+def _thin_glass(nt, transmission_color=(0.96, 0.98, 0.99, 1), roughness=0.065, minimum_reflection=0.0):
     # The model exports a single surface for each pane. A smooth dielectric reflection and
     # straight-through transmission represent thin glazing (building rooms and car cabins).
     # Thin glass reflects the same from either side. The Fresnel node takes a back face for the
@@ -332,7 +332,17 @@ def _thin_glass(nt, transmission_color=(0.96, 0.98, 0.99, 1), roughness=0.065):
     reflection = nt.nodes.new("ShaderNodeBsdfGlossy")
     reflection.inputs["Roughness"].default_value = roughness
     glazing = nt.nodes.new("ShaderNodeMixShader")
-    link(fresnel.outputs["Fac"], glazing.inputs[0])
+    weight = fresnel.outputs["Fac"]
+    if minimum_reflection:
+        # Two interfaces on a thin architectural pane add a faint reflection
+        # even head-on, without turning the opening into a painted mirror.
+        pair = nt.nodes.new("ShaderNodeMath")
+        pair.operation = "MULTIPLY_ADD"
+        pair.inputs[1].default_value = 1.0 - minimum_reflection
+        pair.inputs[2].default_value = minimum_reflection
+        link(weight, pair.inputs[0])
+        weight = pair.outputs[0]
+    link(weight, glazing.inputs[0])
     link(transmission.outputs[0], glazing.inputs[1])
     link(reflection.outputs[0], glazing.inputs[2])
     link(glazing.outputs[0], nt.nodes.get("Material Output").inputs["Surface"])
@@ -388,7 +398,10 @@ def slot_material(slot):
         # Building glazing and automotive cabin glass share the thin-dielectric Fresnel path.
         # Tint is clearer for rooms, darker for car interiors (same live-view approach as Surfaces.glass / vehicleGlass).
         tint_rgb = (0.45, 0.52, 0.58, 1) if slot == "vehicle-glass" else (0.96, 0.98, 0.99, 1)
-        _thin_glass(nt, tint_rgb)
+        if slot == "vehicle-glass":
+            _thin_glass(nt, tint_rgb)
+        else:
+            _thin_glass(nt, tint_rgb, roughness=0.09, minimum_reflection=0.035)
     elif slot == "glass":
         room = nt.nodes.new("ShaderNodeMix"); room.data_type = "RGBA"; room.blend_type = "MULTIPLY"; room.inputs["Factor"].default_value = 1.0
         link(tint, room.inputs["A"])

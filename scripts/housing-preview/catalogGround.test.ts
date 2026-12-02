@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogGround, catalogSurfaces } from './catalogGround';
+import { catalogFrontFinish, catalogGround, catalogSurfaces } from './catalogGround';
 
 describe('illustrative home display ground', () => {
   const bounds = [0, 0, 24, 40] as const;
@@ -38,4 +38,14 @@ describe('illustrative home display ground', () => {
     expect(display.paths[1]?.rect).toEqual([6, -14, 4, 14]);
     expect(display.paths[2]?.rect).toEqual([24, 12.75, 14, 10.5]);
   });
+});
+
+it('keeps catalog curb and sidewalk scores out of the crossing', () => {
+  const display = catalogGround([0, 0, 24, 40], [{ face: 'front', kind: 'garage', point: [10, 0], width: 9 }]);
+  const finish = catalogFrontFinish(display);
+  expect(finish.curb).toHaveLength(2);
+  expect(finish.curb[0]![0] + finish.curb[0]![2]).toBeCloseTo(4.5);
+  expect(finish.curb[1]![0]).toBeCloseTo(15.5);
+  expect(finish.joints.some(([x]) => x >= 4.75 && x <= 15.25)).toBe(false);
+  expect(finish.joints.some(([x]) => x === 25)).toBe(true);
 });

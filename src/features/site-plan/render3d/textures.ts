@@ -274,21 +274,46 @@ type PhotoGlassKind = 'clear' | 'backed' | 'vehicle';
 
 /** Angle-dependent env reflection (and opacity for clear panes) used by building and vehicle glass. */
 export function attachPhotoGlass(m: THREE.MeshPhysicalMaterial, kind: PhotoGlassKind): void {
-  const clear = kind !== 'backed';
-  m.roughness = kind === 'backed' ? 0.105 : 0.08;
-  m.clearcoat = 0.85;
-  m.clearcoatRoughness = 0.065;
-  const refl = kind === 'vehicle' ? '0.10, 0.44' : kind === 'clear' ? '0.11, 0.39' : '0.12, 0.46';
-  const alpha = kind === 'vehicle' ? 'mix(0.48, 0.86, ppAngle)' : kind === 'clear' ? 'mix(0.30, 0.72, ppAngle)' : '';
+  if (kind === 'vehicle') {
+    // Keep the calibrated automotive tint and reflections independent.
+    m.roughness = 0.08; m.clearcoat = 0.85; m.clearcoatRoughness = 0.065;
+    m.customProgramCacheKey = () => 'pp-vehicle-photo-glass';
+    m.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+        float ppAngle = pow(1.0 - saturate(dot(normal, geometryViewDir)), 4.0);
+        #ifdef USE_ENVMAP
+          vec3 ppSceneReflection = getIBLRadiance(geometryViewDir, normal, 0.09) * vec3(0.83, 0.92, 1.0);
+          outgoingLight = mix(outgoingLight, ppSceneReflection, mix(0.10, 0.44, ppAngle));
+        #endif
+        diffuseColor.a = mix(0.48, 0.86, ppAngle);
+        #include <opaque_fragment>
+      `);
+    };
+    return;
+  }
+
+  const clear = kind === 'clear';
+  m.roughness = clear ? 0.09 : 0.14;
+  m.metalness = 0;
+  m.ior = 1.5;
+  m.clearcoat = 0;
   m.customProgramCacheKey = () => `pp-${kind}-photo-glass`;
   m.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-      float ppAngle = pow(1.0 - saturate(dot(normal, geometryViewDir)), 4.0);
+      float ppAngle = pow(1.0 - saturate(dot(normal, geometryViewDir)), 5.0);
       #ifdef USE_ENVMAP
-        vec3 ppSceneReflection = getIBLRadiance(geometryViewDir, normal, 0.09) * vec3(0.83, 0.92, 1.0);
-        outgoingLight = mix(outgoingLight, ppSceneReflection, mix(${refl}, ppAngle));
+        vec3 ppSceneReflection = getIBLRadiance(geometryViewDir, normal, ${clear ? '0.09' : '0.14'});
+        float ppReflection = mix(0.075, 0.68, ppAngle);
+        ${clear ? `
+          // Three blends the final fragment again by alpha. Divide the reflected
+          // term by that alpha so that clear glass doesn't lose its reflection.
+          float ppAbsorption = 0.085 * (1.0 - ppReflection);
+          diffuseColor.a = ppReflection + ppAbsorption;
+          outgoingLight = (ppSceneReflection * ppReflection + outgoingLight * ppAbsorption) / diffuseColor.a;
+        ` : 'outgoingLight = mix(outgoingLight, ppSceneReflection, ppReflection);'}
+      #else
+        ${clear ? 'diffuseColor.a = 0.16;' : ''}
       #endif
-      ${clear ? `diffuseColor.a = ${alpha};` : ''}
       #include <opaque_fragment>
     `);
   };
