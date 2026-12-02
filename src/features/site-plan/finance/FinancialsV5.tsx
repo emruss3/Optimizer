@@ -8,13 +8,21 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw, Download, Save } from 'lucide-react';
 import type { FinancialsResult } from '../api/planFinancials';
 import { fetchProformaSources, type SourcesState } from './sources';
-import { buildBasis, caseValues, compRecommendations, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit } from './inputs';
-import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
+import { buildBasis, caseValues, compRecommendations, editedBasis, programEditCount, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit, type ProgramEdits } from './inputs';
+import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
 import { supabase } from '../../../lib/supabase';
+
+/** The comps map (mapbox-gl) loads only when it can draw: a map token and a browser with WebGL; otherwise the sketch stays */
+const CompsMapLazy = React.lazy(() => import('./CompsMap'));
+function compsMapAvailable(): boolean {
+  if (!import.meta.env.VITE_MAPBOX_TOKEN || typeof document === 'undefined') return false;
+  try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
+}
 
 export const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Development Budget', 'Operating Expenses', 'Financing & Carry', 'Cash Flow', 'GP / LP Waterfall', 'Sensitivity'] as const;
 export type SubTab = (typeof SUBTABS)[number];
-export type Overrides = Partial<Record<CaseName, Partial<ModelValues>>>;
+/** Edits by case, and the building program (the same for every case) when it was edited */
+export type Overrides = Partial<Record<CaseName, Partial<ModelValues>>> & { program?: ProgramEdits };
 
 const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
 export const usd = (x: number) => (!Number.isFinite(x) ? '—' : x < 0 ? `−$${n0(-x)}` : `$${n0(x)}`);
@@ -73,7 +81,9 @@ export const FinancialsV5: React.FC<{
     return () => { live = false; };
   }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const basis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null }) : null), [src, fin, drawnUnits, gsf, stories, stalls, acres]);
+  const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null }) : null), [src, fin, drawnUnits, gsf, stories, stalls, acres]);
+  // every figure below reads the program as edited here; the plan's program stays the source a reset returns to
+  const basis = useMemo(() => (planBasis ? editedBasis(planBasis, overrides.program) : null), [planBasis, overrides.program]);
   const values = useMemo(() => (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides]);
   const model = useMemo(() => (basis && values ? runModel(basis.program, values) : null), [basis, values]);
   const allCases = useMemo(() => (basis ? CASES.map(c => { const v = caseValues(basis, c, overrides); return { c, v, r: runModel(basis.program, v) }; }) : []), [basis, overrides]);
@@ -96,7 +106,9 @@ export const FinancialsV5: React.FC<{
   const setValue = (k: ModelKey, v: number) => setOverrides(o => ({ ...o, [current]: { ...(o[current] ?? {}), [k]: v } }));
   const resetValue = (k: ModelKey) => setOverrides(o => { const c = { ...(o[current] ?? {}) }; delete c[k]; return { ...o, [current]: c }; });
   const isOverridden = (k: ModelKey) => overrides[current]?.[k] !== undefined;
-  const overrideCount = Object.keys(overrides[current] ?? {}).length;
+  const overrideCount = Object.keys(overrides[current] ?? {}).length + programEditCount(overrides.program);
+  const setProgram = (part: 'units' | 'netSf', t: UnitType, v: number | null) => setOverrides(o => { const pr = { ...(o.program ?? {}) }; const m = { ...(pr[part] ?? {}) }; if (v == null) delete m[t]; else m[t] = v; pr[part] = m; return { ...o, program: pr }; });
+  const setGsf = (v: number | null) => setOverrides(o => { const pr = { ...(o.program ?? {}) }; if (v == null) delete pr.gsf; else pr.gsf = v; return { ...o, program: pr }; });
 
   const save = async () => {
     if (!supabase || !model || !basis) return;
@@ -193,8 +205,8 @@ export const FinancialsV5: React.FC<{
 
       {tab === 'Summary' && <SummaryView all={allCases} current={current} r={model} fin={fin!} go={setTab} />}
       {tab === 'Market Comps' && <CompsView basis={basis} values={values} excluded={excluded} setExcluded={setExcluded} current={current} apply={(t, v) => setValue(`rent_${t}` as ModelKey, v)} />}
-      {tab === 'Revenue & Lease-up' && <RevenueView basis={basis} r={model} values={values} rows={rowsOf} />}
-      {tab === 'Development Budget' && <BudgetView basis={basis} r={model} values={values} rows={rowsOf} />}
+      {tab === 'Revenue & Lease-up' && <RevenueView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} />}
+      {tab === 'Development Budget' && <BudgetView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} />}
       {tab === 'Operating Expenses' && <OpexView basis={basis} r={model} values={values} rows={rowsOf} />}
       {tab === 'Financing & Carry' && <FinancingView r={model} rows={rowsOf} />}
       {tab === 'Cash Flow' && <CashFlowView r={model} go={setTab} />}
@@ -206,6 +218,8 @@ export const FinancialsV5: React.FC<{
       </p>
     </div>
   );
+
+  function prog(): ProgramCtl { return { plan: planBasis!.program, edits: overrides.program ?? {}, setProgram, setGsf }; }
 
   function rowsOf(keys: ModelKey[], results: Partial<Record<ModelKey, string>> = {}) {
     return <InputTable specs={keys.map(k => basis!.inputs[k])} values={values!} results={results} onSet={setValue} onReset={resetValue} isOverridden={isOverridden} />;
@@ -286,6 +300,25 @@ const NumberField: React.FC<{ spec: InputSpec; value: number; overridden: boolea
         <span className="ml-1 text-[12px] text-gray-500">{unitSuffix[spec.unit]}</span>
       </span>
       {overridden && <button type="button" onClick={onReset} className="text-gray-500 hover:text-gray-800" title="Reset to the source value" aria-label={`Reset ${spec.label} to its source`} data-testid={`fin5-reset-${spec.key}`}><RotateCcw className="h-3.5 w-3.5" /></button>}
+    </span>
+  );
+};
+
+/** The building program's controls: the plan's figures, the edits made here, and the setters */
+interface ProgramCtl { plan: FinanceBasis['program']; edits: ProgramEdits; setProgram: (part: 'units' | 'netSf', t: UnitType, v: number | null) => void; setGsf: (v: number | null) => void }
+
+/** A figure in a table that can be edited in place; amber when it differs from its source, with a reset */
+const CellField: React.FC<{ value: number; source: number; edited: boolean; label: string; testid: string; onSet: (v: number) => void; onReset: () => void; width?: string }> = ({ value, source, edited, label, testid, onSet, onReset, width = 'w-20' }) => {
+  const fmt = (x: number) => Math.round(x).toLocaleString('en-US');
+  const [text, setText] = useState(fmt(value));
+  useEffect(() => { setText(fmt(value)); }, [value]);
+  const commit = () => { const t = Number(text.replace(/[,\s]/g, '')); if (Number.isFinite(t) && t >= 0) onSet(t); else setText(fmt(value)); };
+  return (
+    <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+      <input value={text} onChange={e => setText(e.target.value)} onBlur={commit} onKeyDown={e => { if (e.key === 'Enter') commit(); }} inputMode="numeric" aria-label={label} data-testid={testid}
+        title={edited ? `Edited here; the plan has ${fmt(source)}` : 'From the plan; edit to change it for every case'}
+        className={`${width} rounded-md border px-1.5 py-0.5 text-right font-semibold tabular-nums text-blue-700 outline-none ${edited ? 'border-amber-400 bg-amber-50' : 'border-gray-300'}`} />
+      {edited && <button type="button" onClick={onReset} className="text-gray-500 hover:text-gray-800" title={`Reset to the plan's ${fmt(source)}`} aria-label={`Reset ${label} to the plan`} data-testid={`${testid}-reset`}><RotateCcw className="h-3.5 w-3.5" /></button>}
     </span>
   );
 };
@@ -379,11 +412,19 @@ const CompsView: React.FC<{ basis: FinanceBasis; values: ModelValues; excluded: 
   const pts = basis.comps.filter(c => c.lat != null && c.lon != null);
   const lats = [parcel?.lat ?? 0, ...pts.map(c => Number(c.lat))], lons = [parcel?.lon ?? 0, ...pts.map(c => Number(c.lon))];
   const [la0, la1, lo0, lo1] = [Math.min(...lats), Math.max(...lats), Math.min(...lons), Math.max(...lons)];
+  const [showMap] = useState(() => compsMapAvailable());
   const px = (lon: number) => 20 + ((lon - lo0) / Math.max(1e-6, lo1 - lo0)) * 560, py = (lat: number) => 220 - ((lat - la0) / Math.max(1e-6, la1 - la0)) * 200;
   return (
     <Card title="Market comps" subtitle={`Rent comps from the database (cost.rent_comp), ${basis.comps.length} loaded; those within ${basis.compRadius} miles set the recommendation (radius from cost.assumption · mix_mf.comp_radius_mi).`} testid="fin5-comps">
       <div className="mb-3 flex gap-1">{UNIT_TYPES.map(t => <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)} className={`rounded-md border px-2.5 py-1 text-[12.5px] font-semibold ${type === t ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-gray-200 text-gray-700'}`}>{UNIT_LABEL[t]}</button>)}</div>
-      {parcel?.lat != null && pts.length > 0 && (
+      {parcel?.lat != null && parcel?.lon != null && pts.length > 0 && showMap && (
+        <React.Suspense fallback={<div className="mb-3 h-80 w-full animate-pulse rounded-lg border border-gray-200 bg-gray-50" />}>
+          <CompsMapLazy subject={{ lat: Number(parcel.lat), lon: Number(parcel.lon), label: 'Subject parcel' }} radiusMi={basis.compRadius}
+            comps={basis.comps.map((c, i) => ({ c, n: i + 1 })).filter(({ c }) => c.lat != null && c.lon != null)
+              .map(({ c, n }) => ({ id: c.comp_id, n, lat: Number(c.lat), lon: Number(c.lon), label: c.property, inSet: (c.dist_mi ?? 99) <= basis.compRadius && !excluded.has(c.comp_id) }))} />
+        </React.Suspense>
+      )}
+      {parcel?.lat != null && pts.length > 0 && !showMap && (
         <svg viewBox="0 0 600 240" className="mb-3 h-56 w-full rounded-lg border border-gray-200 bg-gray-50" role="img" aria-label="Comps around the parcel, positioned by latitude and longitude">
           {pts.map((c, i) => { const inSet = (c.dist_mi ?? 99) <= basis.compRadius && !excluded.has(c.comp_id); return (
             <g key={c.comp_id}><circle cx={px(Number(c.lon))} cy={py(Number(c.lat))} r="9" fill={inSet ? '#2563eb' : '#9ca3af'} /><text x={px(Number(c.lon))} y={py(Number(c.lat)) + 4} textAnchor="middle" fontSize="10" fill="#fff">{i + 1}</text></g>); })}
@@ -413,13 +454,17 @@ const CompsView: React.FC<{ basis: FinanceBasis; values: ModelValues; excluded: 
 
 type RowsFn = (keys: ModelKey[], results?: Partial<Record<ModelKey, string>>) => React.ReactNode;
 
-const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn }> = ({ basis, r, values, rows }) => {
+const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn; prog: () => ProgramCtl }> = ({ basis, r, values, rows, prog }) => {
   const p = r.program;
+  const pc_ = prog();
   return (
     <>
       <Card title="Unit mix and rents" subtitle={basis.programNote} testid="fin5-mix">
         <Table cols={['Unit type', 'Units', 'Avg. net SF', 'Monthly rent', '$ / SF', 'Gross annual rent']} sumRows={[UNIT_TYPES.length]} testid="fin5-mix-table"
-          rows={[...UNIT_TYPES.map(t => { const rent = values[`rent_${t}` as ModelKey]; return [UNIT_LABEL[t], n0(p.units[t]), n0(p.netSf[t]), usd(rent), p.netSf[t] ? `$${n0(rent / p.netSf[t], 2)}` : '—', usd(rent * p.units[t] * 12)]; }),
+          rows={[...UNIT_TYPES.map(t => { const rent = values[`rent_${t}` as ModelKey]; return [UNIT_LABEL[t],
+            <CellField key="u" value={p.units[t]} source={pc_.plan.units[t]} edited={pc_.edits.units?.[t] != null} label={`${UNIT_LABEL[t]} homes`} testid={`fin5-units-${t}`} width="w-16" onSet={v => pc_.setProgram('units', t, Math.round(v))} onReset={() => pc_.setProgram('units', t, null)} />,
+            <CellField key="s" value={p.netSf[t]} source={pc_.plan.netSf[t]} edited={pc_.edits.netSf?.[t] != null} label={`${UNIT_LABEL[t]} average net SF`} testid={`fin5-netsf-${t}`} onSet={v => pc_.setProgram('netSf', t, v)} onReset={() => pc_.setProgram('netSf', t, null)} />,
+            usd(rent), p.netSf[t] ? `$${n0(rent / p.netSf[t], 2)}` : '—', usd(rent * p.units[t] * 12)]; }),
             ['Total / weighted avg.', n0(p.totalUnits), p.totalUnits ? n0(p.netSfTotal / p.totalUnits) : '—', usd(p.avgRent), p.netSfTotal ? `$${n0(p.gprMonthly / p.netSfTotal, 2)}` : '—', usd(p.gprMonthly * 12)]]} />
         <div className="mt-3">{rows(UNIT_TYPES.map(t => `rent_${t}` as ModelKey))}</div>
       </Card>
@@ -442,8 +487,9 @@ const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: Model
   );
 };
 
-const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn }> = ({ basis, r, values, rows }) => {
+const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn; prog: () => ProgramCtl }> = ({ basis, r, values, rows, prog }) => {
   const b = r.budget;
+  const pc_ = prog();
   return (
     <>
       <Card title="Project uses" subtitle="Every line is a formula over the inputs below; the total reconciles to Financing & Carry and the monthly cash flow." testid="fin5-uses">
@@ -454,6 +500,11 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
         ].map(([l, v]) => [l as string, usd(v as number), usd((v as number) / Math.max(1, r.program.totalUnits))])} />
       </Card>
       <Card title="Acquisition, construction and soft costs">
+        <div className="mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 px-3 py-2 text-[13.5px]" data-testid="fin5-gsf-row">
+          <span className="text-gray-900">Gross building area</span>
+          <CellField value={r.program.gsf} source={pc_.plan.gsf} edited={pc_.edits.gsf != null} label="Gross building area (GSF)" testid="fin5-gsf" width="w-28" onSet={v => pc_.setGsf(v)} onReset={() => pc_.setGsf(null)} />
+          <span className="text-[12px] text-gray-500">GSF · from the plan unless edited; hard cost is GSF × the $/GSF below, for every case</span>
+        </div>
         {rows(['land', 'closing_pct', 'acq_fee_pct', 'hard_cost_psf', 'hard_contingency_pct', 'soft_pct', 'dev_fee_pct', 'construction_months', 'city_fees'], {
           land: usd(b.land), closing_pct: usd(b.closing), acq_fee_pct: usd(b.acqFee), hard_cost_psf: usd(b.hard), hard_contingency_pct: usd(b.contingency), soft_pct: usd(b.soft), dev_fee_pct: usd(b.devFee), city_fees: usd(b.cityFees),
         })}

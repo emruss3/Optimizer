@@ -92,14 +92,16 @@ function levels(vals: number[]): number[] {
   return out;
 }
 
-/** Interior x-intervals of a closed ring on the line y = yy (even-odd rule). */
-function spansAt(pts: number[][], yy: number): Array<[number, number]> {
+/** Interior x-intervals of closed rings (an outer ring and its holes) on the line y = yy (even-odd rule). */
+function spansAt(rings: number[][][], yy: number): Array<[number, number]> {
   const xs: number[] = [];
-  for (let i = 1; i < pts.length; i++) {
-    const [x0, y0] = pts[i - 1];
-    const [x1, y1] = pts[i];
-    if ((y0 <= yy) === (y1 <= yy)) continue; // half-open: no crossing
-    xs.push(x0 + ((yy - y0) / (y1 - y0)) * (x1 - x0));
+  for (const pts of rings) {
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1];
+      const [x1, y1] = pts[i];
+      if ((y0 <= yy) === (y1 <= yy)) continue; // half-open: no crossing
+      xs.push(x0 + ((yy - y0) / (y1 - y0)) * (x1 - x0));
+    }
   }
   xs.sort((a, b) => a - b);
   const out: Array<[number, number]> = [];
@@ -115,14 +117,14 @@ function spansAt(pts: number[][], yy: number): Array<[number, number]> {
  * strip when its span holds (within MERGE, keeping the inner span so a
  * slanted end never widens a bar).
  */
-function stripDecompose(pts: number[][]): Rect[] {
-  const ys = levels(pts.map(p => p[1]));
+function stripDecompose(rings: number[][][]): Rect[] {
+  const ys = levels(rings.flat().map(p => p[1]));
   let open: Rect[] = [];
   const done: Rect[] = [];
   for (let i = 0; i + 1 < ys.length; i++) {
     const y1 = ys[i];
     const y2 = ys[i + 1];
-    const spans = spansAt(pts, (y1 + y2) / 2);
+    const spans = spansAt(rings, (y1 + y2) / 2);
     const next: Rect[] = [];
     const used = new Set<Rect>();
     for (const [x1, x2] of spans) {
@@ -163,15 +165,20 @@ const isBar = (r: Rect): boolean => {
  * of the footprint, or none at all, falls back to the bounding box — the old
  * behaviour, for genuinely angled shapes.
  */
-export function decomposeBars(local: number[][]): Rect[] {
-  const area = ringArea(local);
-  const h = stripDecompose(local);
-  const v = stripDecompose(local.map(([x, y]) => [y, x])).map(r => ({ x1: r.y1, y1: r.x1, x2: r.y2, y2: r.x2 }));
+export function decomposeBars(local: number[][], holes: number[][][] = []): Rect[] {
+  // a courtyard is a hole: the bars run around it, never across it (owner, 12-01: "The 3d view has a courtyard in
+  // the center, and the 2D views show that as rooms")
+  const area = ringArea(local) - holes.reduce((a, h) => a + ringArea(h), 0);
+  const rings = [local, ...holes];
+  const h = stripDecompose(rings);
+  const v = stripDecompose(rings.map(r => r.map(p => [p[1] ?? 0, p[0] ?? 0]))).map(r => ({ x1: r.y1, y1: r.x1, x2: r.y2, y2: r.x2 }));
   const cover = (rs: Rect[]) => rs.reduce((s, r) => s + (r.x2 - r.x1) * (r.y2 - r.y1), 0);
   const candidates = [h, v]
     .map(rs => ({ bars: rs.filter(isBar), all: rs }))
     .filter(c => c.bars.length > 0 && cover(c.all) >= 0.6 * area);
   if (candidates.length === 0) {
+    // the bounding box would run across the courtyard: draw no plate rather than units in open space
+    if (holes.length) return [];
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const [x, y] of local) {
       if (x < minX) minX = x;
@@ -196,11 +203,13 @@ export function decomposeBars(local: number[][]): Rect[] {
  * @param unitMix building unit mix — sets type proportions and per-type areas;
  *   the drawn count re-derives from the current footprint (dynamic re-fill)
  * @param floors floor count (per-floor proportions = total / floors)
+ * @param holes the footprint's inner rings (courtyards), same frame as coords: no unit is placed in them
  */
 export function computeFloorplate(
   coords: number[][],
   unitMix: Mix[] | undefined,
-  floors: number
+  floors: number,
+  holes: number[][][] = []
 ): Floorplate {
   const empty: Floorplate = { units: [], cores: [], corridors: [], bars: [] };
   if (!coords || coords.length < 4 || !unitMix || unitMix.length === 0) return empty;
@@ -214,7 +223,7 @@ export function computeFloorplate(
   const local = coords.map(([x, y]) => [x * cos + y * sin, -x * sin + y * cos]);
   const toWorld = (lx: number, ly: number): number[] => [lx * cos - ly * sin, lx * sin + ly * cos];
 
-  const rects = decomposeBars(local);
+  const rects = decomposeBars(local, holes.filter(h => h.length >= 4).map(h => h.map(p => { const x = p[0] ?? 0, y = p[1] ?? 0; return [x * cos + y * sin, -x * sin + y * cos]; })));
   const inside = (r: Rect, x: number, y: number) => x > r.x1 - 0.1 && x < r.x2 + 0.1 && y > r.y1 - 0.1 && y < r.y2 + 0.1;
 
   // The mix defines type PROPORTIONS + per-type areas; the plate re-derives

@@ -108,3 +108,29 @@ describe('the Financials tab (finance v5)', () => {
     expect(screen.getByTestId('fin5-stress').textContent).toContain('Exit cap +75 bps');
   });
 });
+
+describe('every input is editable, the building program included (owner, 12-02)', () => {
+  it('homes, net SF and GSF are editable; the totals and the budget follow; reset returns to the plan', () => {
+    renderTab();
+    fireEvent.click(screen.getByTestId('fin5-tab-revenue-lease-up'));
+    const ones = screen.getByTestId('fin5-units-1br') as HTMLInputElement;
+    const before = Number(ones.value.replace(/,/g, ''));
+    const mix = screen.getByTestId('fin5-mix-table');
+    const totalBefore = within(mix).getByText('Total / weighted avg.').closest('tr')!.textContent;
+    fireEvent.change(ones, { target: { value: String(before + 20) } });
+    fireEvent.blur(ones);
+    expect((screen.getByTestId('fin5-units-1br') as HTMLInputElement).value).toBe(String(before + 20));
+    expect(within(mix).getByText('Total / weighted avg.').closest('tr')!.textContent).not.toBe(totalBefore);
+    fireEvent.click(screen.getByTestId('fin5-units-1br-reset'));
+    expect((screen.getByTestId('fin5-units-1br') as HTMLInputElement).value).toBe(before.toLocaleString('en-US'));
+
+    fireEvent.click(screen.getByTestId('fin5-tab-development-budget'));
+    const uses = () => screen.getByTestId('fin5-uses').textContent;
+    const was = uses();
+    const g = screen.getByTestId('fin5-gsf') as HTMLInputElement;
+    fireEvent.change(g, { target: { value: '250000' } });
+    fireEvent.blur(g);
+    expect(uses()).not.toBe(was);
+    expect(uses()).toContain('250,000 GSF');
+  });
+});

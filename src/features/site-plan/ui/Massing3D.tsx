@@ -18,6 +18,10 @@ import { useArchStyle } from './archStyle';
 import { HomeModelNotice } from './HomeModelNotice';
 
 const ORBIT_VIEW = new OrbitView({ orbitAxis: 'Z' });
+/** Flat ground paint (street bands, lawn, walks, planting strips) sits a few centimetres apart: from far away the depth
+ *  buffer cannot tell them apart and the sidewalk showed through the grass (owner note, 2400 W Heiman, 12-01). They draw
+ *  in a fixed order without the depth test, the last one on top at any distance; everything that stands up still tests. */
+const GROUND_PAINT = { depthCompare: 'always', depthWriteEnabled: false } as const;
 
 /** Parcel geometry arrives in either frame; the massing frame is 3857. */
 function ringIn3857(geom: Polygon | MultiPolygon | undefined | null): number[][] | undefined {
@@ -277,29 +281,6 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
   // are illustration and the view says so.
   const renderedLayers = useMemo(
     () => [
-      new PolygonLayer<MassingPolygon>({
-        id: 'context-massing',
-        data: contextPolygons,
-        extruded: true,
-        getPolygon: (d: MassingPolygon) => d.polygon,
-        getElevation: (d: MassingPolygon) => d.elevation,
-        getFillColor: (d: MassingPolygon) => (d.elevation < 1 ? [233, 231, 224, 255] : [249, 248, 245, 255]),
-        getLineColor: [214, 211, 203, 255],
-        getLineWidth: 0.2,
-        lineWidthUnits: 'meters',
-        material: { ambient: 0.8, diffuse: 0.4, shininess: 4 },
-        pickable: false,
-      }),
-      new PolygonLayer<MassingPolygon>({
-        id: 'site-lawn',
-        data: lawn,
-        extruded: true,
-        getPolygon: (d: MassingPolygon) => d.polygon,
-        getElevation: (d: MassingPolygon) => d.elevation,
-        getFillColor: (d: MassingPolygon) => d.color,
-        material: { ambient: 0.62, diffuse: 0.45, shininess: 2 },
-        pickable: false,
-      }),
       // the block's streets: a walk, a planted strip and the roadway on the centre line
       ...([[13.4, [222, 218, 206, 255], 0.03], [10.6, [206, 220, 190, 255], 0.04], [7.3, [140, 140, 138, 255], 0.05]] as Array<[number, [number, number, number, number], number]>).map(
         ([w, color, z], n) =>
@@ -312,8 +293,20 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
             widthUnits: 'meters',
             capRounded: true,
             jointRounded: true,
+            parameters: GROUND_PAINT,
           }),
       ),
+      new PolygonLayer<MassingPolygon>({
+        id: 'site-lawn',
+        data: lawn,
+        extruded: true,
+        parameters: GROUND_PAINT,
+        getPolygon: (d: MassingPolygon) => d.polygon,
+        getElevation: (d: MassingPolygon) => d.elevation,
+        getFillColor: (d: MassingPolygon) => d.color,
+        material: { ambient: 0.62, diffuse: 0.45, shininess: 2 },
+        pickable: false,
+      }),
       // walks, wide lines under what they follow: the half outside shows
       new PathLayer<{ path: number[][]; widthM: number; strip: boolean }>({
         id: 'site-walks',
@@ -323,6 +316,7 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
         getWidth: (d: { widthM: number }) => d.widthM,
         widthUnits: 'meters',
         jointRounded: true,
+        parameters: GROUND_PAINT,
       }),
       new PathLayer<{ path: number[][]; widthM: number; strip: boolean }>({
         id: 'site-strips',
@@ -332,6 +326,20 @@ const DeckMassing: React.FC<Massing3DProps> = ({ elements, parcelGeometry, envel
         getWidth: (d: { widthM: number }) => d.widthM / 2,
         widthUnits: 'meters',
         jointRounded: true,
+        parameters: GROUND_PAINT,
+      }),
+      new PolygonLayer<MassingPolygon>({
+        id: 'context-massing',
+        data: contextPolygons,
+        extruded: true,
+        getPolygon: (d: MassingPolygon) => d.polygon,
+        getElevation: (d: MassingPolygon) => d.elevation,
+        getFillColor: (d: MassingPolygon) => (d.elevation < 1 ? [233, 231, 224, 255] : [249, 248, 245, 255]),
+        getLineColor: [214, 211, 203, 255],
+        getLineWidth: 0.2,
+        lineWidthUnits: 'meters',
+        material: { ambient: 0.8, diffuse: 0.4, shininess: 4 },
+        pickable: false,
       }),
       new PolygonLayer<MassingPolygon>({
         id: 'site-flatwork',

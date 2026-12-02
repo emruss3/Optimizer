@@ -858,19 +858,25 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
       | Array<{ type: string; count: number; avgSqft: number }>
       | undefined;
     if (mix && mix.length > 0) {
+      // inner rings are courtyards: no units there, and nothing tinted inside them (the 3D view leaves them open)
+      const holes = ((element.geometry?.coordinates ?? []) as number[][][]).slice(1);
       const plate = computeFloorplate(
         coords,
         mix,
-        Math.max(1, Math.floor((element.properties?.floors as number) || 1))
+        Math.max(1, Math.floor((element.properties?.floors as number) || 1)),
+        holes
       );
       if (plate.units.length > 0) {
         ctx.save();
-        // Clip to the footprint so nothing bleeds outside irregular shapes
+        // Clip to the footprint, holes excluded, so nothing bleeds outside irregular shapes or into a courtyard
         ctx.beginPath();
-        ctx.moveTo(coords[0][0], coords[0][1]);
-        for (let i = 1; i < coords.length; i++) ctx.lineTo(coords[i][0], coords[i][1]);
-        ctx.closePath();
-        ctx.clip();
+        for (const ring of [coords, ...holes]) {
+          if (!ring || ring.length < 4) continue;
+          ctx.moveTo(ring[0][0], ring[0][1]);
+          for (let i = 1; i < ring.length; i++) ctx.lineTo(ring[i][0], ring[i][1]);
+          ctx.closePath();
+        }
+        ctx.clip('evenodd');
 
         // A floor plate, not a barcode (Eric, 2026-09-03: "the colored
         // building doesn't make any sense from an actual multifamily

@@ -5,7 +5,7 @@
  * build-and-sell model for lots and townhomes. The engine's annual screen is only a preliminary estimate, shown as such
  * until the detailed model is ready.
  */
-import { buildBasis, caseValues, CASES, type CaseName, type FinanceBasis } from './inputs';
+import { buildBasis, caseValues, editedBasis, CASES, type CaseName, type FinanceBasis } from './inputs';
 import { runModel, residualLand } from './devModel';
 import { runForSale, type ForSaleValues } from './forSaleModel';
 import { mm, pc, type Overrides } from './FinancialsV5';
@@ -33,7 +33,9 @@ export function rentalBasis(fin: FinancialsResult, src: ProformaSources, sheet: 
   return buildBasis({ fin, src, drawnUnits: sheet.units ?? null, gsf: sheet.gsf ?? null, stories: sheet.stories ?? null, stalls: sheet.stalls ?? null, siteAcres: acres });
 }
 
-export function rentalHeadline(basis: FinanceBasis, current: CaseName, overrides: Overrides): DetailedHeadline {
+export function rentalHeadline(planBasis: FinanceBasis, current: CaseName, overrides: Overrides): DetailedHeadline {
+  // the program as edited on the Financials tab, so Overview and the impact panel read the same figures
+  const basis = editedBasis(planBasis, overrides.program);
   const v = caseValues(basis, current, overrides);
   const r = runModel(basis.program, v);
   const land = residualLand(basis.program, v);
