@@ -32,6 +32,7 @@ type Props = {
   savedPlanId?: string | undefined;
   camera: RenderCameraId;
   alleyPavers?: boolean | undefined;
+  captureNativeStill?: () => Promise<Blob>;
   captureComparison?: () => Promise<{ camera: JobCamera; image: Uint8Array }>;
   comparisonBlocked?: string | undefined;
   onClose: () => void;
@@ -75,7 +76,7 @@ function elapsedLabel(iso?: string): string | null {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, savedPlanId, camera, alleyPavers, captureComparison, comparisonBlocked, onClose }: Props) {
+export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, savedPlanId, camera, alleyPavers, captureNativeStill, captureComparison, comparisonBlocked, onClose }: Props) {
   const [bundle, setBundle] = useState<Package | null>(null);
   const [choice, setChoice] = useState<RenderCameraId>(camera);
   const [job, setJob] = useState<JobStatus | null>(null);
@@ -264,8 +265,16 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
           </button>}
         </div>
         {!!comparisonBlocked && <p className="mt-2 text-slate-600">{comparisonBlocked}</p>}
-        {!service && <p className="mt-2 text-slate-600" data-testid="render-4k-offline">No render service is connected, so no finished 4K image is made here. The ZIP holds this revision's scene, cameras, provenance and instructions; rendering it in Blender produces the 3840 × 2160 image. Gate G4 stays blocked until a hosted Cycles worker is set as VITE_RENDER_SERVICE_URL.</p>}
+        {!service && <p className="mt-2 text-slate-600" data-testid="render-4k-offline">The browser can draw a native 4K still from this model. That uses real-time lighting. No hosted Cycles service is connected. Export the scene ZIP for an offline path-traced render in Blender.</p>}
       </>}
+      {captureNativeStill && <button type="button" className={action + ' mt-3'} disabled={busy}
+        onClick={() => void run(async signal => {
+          const png = await captureNativeStill();
+          if (signal.aborted) return;
+          save(png, `${fileName}-native-4k.png`);
+        })} data-testid="render-native-4k">
+        Download current view · native 4K
+      </button>}
       {error && <div className="mt-3 space-y-2">
         <p role="alert" className="text-amber-800">{error}</p>
         {!bundle && <button type="button" className={secondary} onClick={() => setRefresh(n => n + 1)}>Prepare scene again</button>}
