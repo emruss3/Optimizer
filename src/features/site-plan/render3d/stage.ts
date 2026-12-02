@@ -12,6 +12,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { RenderDiagnostics } from './renderDiagnostics';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import siteAssets from './siteAssets.json';
+import { stillVerticalFov, UHD_STILL } from './nativeStill';
 
 // The last touch, after the tone curve: a little more contrast and colour,
 // warm lights against cool shadows, and the corners let fall away.
@@ -43,6 +44,8 @@ export interface Stage {
   invalidateShadows(): void;
   setSize(width: number, height: number): void;
   render(camera: THREE.Camera, moving?: boolean): void;
+  /** Re-render this scene at native UHD without upscaling the viewport. */
+  capture4k(camera: THREE.PerspectiveCamera): Promise<Blob>;
   /** What is being drawn and how (renderDiagnostics): sizes, attachments, passes, color path, the last mode. */
   diagnostics(): Omit<RenderDiagnostics, 'frames'>;
   /** The moving pass: straight to the canvas, or through the settled pass's output chain without occlusion. */
@@ -64,6 +67,7 @@ export interface StageOptions {
   occlusion?: boolean;
   /** A lighter stage for a device that draws on its processor: a smaller shadow map and no ambient occlusion. */
   light?: boolean;
+  residential?: boolean;
 }
 
 export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteModel, opts: StageOptions): Stage {
@@ -155,10 +159,11 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
   const lightScene = () => {
     const lift = Math.min(1, direction.y / 0.6);
     sun.color.setRGB(1, 0.86 + 0.1 * lift, 0.7 + 0.22 * lift);
-    sun.intensity = (opts.studio ? 4.2 : daylight ? 3.25 : 4.6) * (0.6 + 0.4 * lift);
-    hemi.intensity = opts.studio ? 1 : daylight ? 0.50 : 0.85;
+    const residential = opts.residential && !opts.studio;
+    sun.intensity = (opts.studio ? 4.2 : daylight ? residential ? 3.65 : 3.25 : 4.6) * (0.6 + 0.4 * lift);
+    hemi.intensity = opts.studio ? 1 : daylight ? residential ? 0.36 : 0.50 : 0.85;
     scene.environmentIntensity = opts.studio ? 0.55 : daylight ? 0.88 : 0.76;
-    renderer.toneMappingExposure = opts.studio ? 0.8 : daylight ? 1.13 : 0.99;
+    renderer.toneMappingExposure = opts.studio ? 0.8 : daylight ? residential ? 1.02 : 1.13 : 0.99;
     if (!daylight) return;
     // The sky probe has its solar hotspot capped. The one directional light
     // drives shadows at the study time. A low sun dims the sky.
@@ -293,6 +298,37 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
       } else {
         renderer.render(scene, camera);
       }
+    },
+    capture4k(camera) {
+      const { width, height } = UHD_STILL;
+      const gl = renderer.getContext();
+      const [maxW, maxH] = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
+      if (gl.isContextLost() || Math.min(maxW ?? 0, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) < width || (maxH ?? 0) < height) {
+        return Promise.reject(new Error('This device cannot draw a native 4K still. Use the scene export instead.'));
+      }
+      const size = renderer.getSize(new THREE.Vector2());
+      const before = renderer.getPixelRatio();
+      const still = camera.clone();
+      // Framing is preserved; the shot gains margin if the panel and still differ in shape.
+      still.fov = stillVerticalFov(camera.fov, camera.aspect);
+      still.aspect = width / height;
+      still.updateProjectionMatrix();
+      return new Promise<Blob>((resolve, reject) => {
+        try {
+          // Keep the viewport-sized post chain untouched. The still draws the same scene and
+          // camera through the native antialiased WebGL buffer, not the viewport pixels.
+          renderer.setPixelRatio(1);
+          renderer.setSize(width, height, false);
+          const px = sized();
+          if (px.x !== width || px.y !== height || gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height)
+            throw new Error('The graphics device did not allocate 3840 × 2160.');
+          renderer.render(scene, still);
+          renderer.domElement.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not encode the 4K still.')), 'image/png');
+        } finally {
+          renderer.setPixelRatio(before);
+          renderer.setSize(size.x, size.y, false);
+        }
+      });
     },
     diagnostics() {
       const buf = sized();

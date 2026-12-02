@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Render4kPanel } from './Render4kPanel';
 import type { RenderJob } from './exportJob';
 
@@ -50,7 +50,7 @@ describe('Render4kPanel offline fallback', () => {
     vi.clearAllMocks();
   });
 
-  it('shows provenance and the offline gate when no render service is configured', async () => {
+  it('shows provenance and offline options when no render service is configured', async () => {
     render(
       <Render4kPanel
         data={data}
@@ -63,13 +63,22 @@ describe('Render4kPanel offline fallback', () => {
       />,
     );
     expect(screen.getByTestId('render-4k-preparing')).toBeTruthy();
-    await waitFor(() => expect(screen.getByTestId('render-4k-provenance')).toBeTruthy());
-    expect(screen.getByTestId('render-4k-offline').textContent).toMatch(/No render service is connected/);
-    expect(screen.getByTestId('render-4k-offline').textContent).toMatch(/Gate G4/);
+    await waitFor(() => expect(screen.getByTestId('render-4k-provenance')).toBeTruthy(), { timeout: 5000 });
+    expect(screen.getByTestId('render-4k-offline').textContent).toMatch(/No hosted Cycles service/);
+    expect(screen.getByTestId('render-4k-offline').textContent).toMatch(/native 4K still/);
     expect(screen.getByTestId('render-4k-provenance').textContent).toContain('aaaaaaaa');
     expect(screen.getByTestId('render-4k-provenance').textContent).toMatch(/Public street/);
     expect(screen.getByTestId('render-4k-provenance').textContent).toMatch(/Garage \/ lot approach/);
     expect(screen.getByTestId('render-4k-export')).toBeTruthy();
     expect(screen.queryByText('Request render')).toBeNull();
   });
+  it('starts native rendering without a hosted worker and reports device limits', async () => {
+    const captureNativeStill = vi.fn(async (): Promise<Blob> => { throw new Error('Device cannot allocate UHD'); });
+    render(<Render4kPanel data={data} scene={scene} style="urban" sunKey="jun21" sunHour={9}
+      camera="street" captureNativeStill={captureNativeStill} onClose={() => undefined} />);
+    fireEvent.click(screen.getByTestId('render-native-4k'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Device cannot allocate UHD/));
+    expect(captureNativeStill).toHaveBeenCalledOnce();
+  });
+
 });
