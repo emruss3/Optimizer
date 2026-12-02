@@ -950,7 +950,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const t = 0.985 + ((i * 37) % 7) / 180;
       put('grass|flat', real ? turfSheet(ring, LOT_LAWN_Z) : prism([ring.map(q => [q[0], q[1], 0])], LOT_LAWN_Z), [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
       const pad = pads.find(r => r.length >= 3 && pointInPolygon(middle(r)[0], middle(r)[1], [ring]));
-      if (opts.decorativeFences === false || !hasMappedStreet || !pad || !paved.length) return;
+      // A source-controlled reference may not replace the recorded frontage
+      // with speculative lot fences. Keep the same rule in WebGL and GLB.
+      if (data.referenceGrade || opts.decorativeFences === false || !hasMappedStreet || !pad || !paved.length) return;
       // the house faces the nearest pavement; the fence stands on the lot lines behind the middle of the house
       const c = middle(pad);
       let near: [number, number] | undefined, best = Infinity;
