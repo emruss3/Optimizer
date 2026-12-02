@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 
 export interface ClosedHouseSale {
   id: string; address: string; date: string; price: number; finishedSf: number; source: string; included: boolean;
