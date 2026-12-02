@@ -1,3 +1,9 @@
+import polygonClipping, { type Polygon } from 'polygon-clipping';
+import { buildLanesBlock, type LanesBlockData } from './theLanesBlock';
+import unitData from '../../../../qa/sites/the-lanes/phase1-envelopes.json';
+import { buildDrawingScene } from '../scene/buildScene';
+import { polygonArea } from '../scene/frame';
+import { buildMassingData } from '../ui/massingData';
 import { describe, expect, it } from 'vitest';
 import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, LANES_PHASE1_UNITS } from './theLanesRoute';
 import { placementStateFromHouse } from './planStates';
@@ -28,6 +34,37 @@ describe('The Lanes in the product (audit 99ebcc9: a real route, sourced, with w
     expect(by['not loaded']!.layer).toContain(LANES_GOVERNING.sp);
     expect(r.basis).toMatch(/20 architect designs, 12 with schematic room positions/);
     expect(r.basis).toMatch(/not checked against SP 2022SP-062-001 \(BL2023-1712\), which is not loaded/);
+  });
+  it('places the approved civil layers without moving homes or stacking circulation', async () => {
+    const base = buildLanesBlock(unitData as LanesBlockData);
+    const r = await lanesReferenceBlock();
+    const handoff = JSON.parse(JSON.stringify(r.elements)) as typeof r.elements;
+    const unchanged = (e: typeof r.elements[number]) => e.type === 'building' || e.name === 'Driveway' || e.id === 'lanes-alley';
+    expect(handoff.filter(unchanged)).toEqual(base.elements.filter(unchanged));
+    expect(handoff.some(e => e.id === 'lanes-edith-circle' || e.id === 'lanes-sidewalk-hudson')).toBe(false);
+    const newRoads = handoff.filter(e => e.id.startsWith('lanes-final-sp-road-'));
+    const newWalks = handoff.filter(e => e.id.startsWith('lanes-final-sp-walk-'));
+    expect(newRoads).toHaveLength(3);
+    expect(newWalks.length).toBeGreaterThanOrEqual(12);
+    const overlap = (a: typeof r.elements[number], b: typeof r.elements[number]) =>
+      polygonClipping.intersection(a.geometry.coordinates as Polygon, b.geometry.coordinates as Polygon)
+        .reduce((sum, poly) => sum + polygonArea(poly), 0);
+    for (const walk of newWalks) for (const road of newRoads) expect(overlap(walk, road)).toBeLessThan(0.02);
+    for (const paved of [...newRoads, ...newWalks]) {
+      for (const house of handoff.filter(e => e.type === 'building')) expect(overlap(paved, house)).toBeLessThan(0.02);
+    }
+    const scene = buildDrawingScene({ parcelId: '661807', schemeId: 'reference', elements: handoff, parcelGeometry: base.site })!;
+    expect(scene.buildings).toHaveLength(20);
+    expect(scene.landscape.kit.version).toBe('lanes-final-sp-l2-v1');
+    expect(scene.landscape.trees.length).toBeGreaterThanOrEqual(35);
+    expect(scene.landscape.trees.length).toBeLessThanOrEqual(45);
+    expect(r.evidence.find(e => e.layer === 'Tree locations')?.detail).toContain(String(scene.landscape.trees.length));
+    const model = buildMassingData(handoff, { parcelRing: base.site.coordinates[0],
+      treePoints: scene.landscape.trees.map(t => ({ at: scene.frame.fromFeet(t.at), radiusM: t.radiusFt * 0.3048 })),
+    });
+    expect(model.trees).toHaveLength(scene.landscape.trees.length);
+    expect(model.polygons.find(p => p.id === newWalks[0]!.id)?.kind).toBe('walk');
+    expect(model.polygons.find(p => p.id === newRoads[0]!.id)?.kind).toBe('street');
   });
   it('marks as-recorded placements and keeps My Plans linked for Lot 37', async () => {
     const r = await lanesReferenceBlock();

@@ -23,3 +23,11 @@
 - The purchase and sale agreement: location, declaration instrument 20250121-0004613 (recorded 2025-01-21), and the residence count.
   - Only project facts were taken. No buyer, price or contract details are recorded here.
 - The Davidson County parcels layer as loaded in Supabase, queried 2026-11-30.
+
+## Phase 1 civil reference for the 2D and 3D views
+
+`phase1-final-sp.json` is the Phase 1 subset of the [approved Final SP 2022SP-062-002](https://maps.nashville.gov/MPC/2022SP-062-002_plan.pdf). It contains the C1.1 public pavement outlines and pedestrian centerlines, plus the L2 proposed tree positions. It is loaded only for the reference-block command. The drawing is not an as-built survey or an input to the zoning, compliance, or underwriting engines.
+
+The extracted state-plane outlines were registered to ten recorded Phase 1 home-envelope centroids with a similarity fit. The other ten had a 0.34 ft RMS / 0.49 ft maximum residual. This measures alignment of the recorded and drawn home envelopes, not independent curb accuracy. Approximate walk edges are reconstructed around the centerlines using C1.1's five-foot interior walk note. Canopy size remains illustrative. Finished grades, individual curb profiles, and planting-bed limits are not imported.
+
+Home and garage-approach placement runs first on the original recorded envelopes. The plan then replaces the inferred public asphalt and walks, keeping the established private alley and home geometry. The published geometry excludes overlaps at existing approaches and sidewalks, and suppresses proposed tree centers that land on house or pavement polygons.
