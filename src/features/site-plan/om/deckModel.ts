@@ -178,7 +178,7 @@ function titleSlide(input: OmDeckInput): OmSlide {
     lp: {
       eyebrow: 'Limited Partner investment package',
       thesis: input.thesis?.trim()
-        || `Proposed development of a ${unitPhrase}${product} — equity ask, waterfall and projected LP returns.`,
+        || `Proposed ${unitPhrase}${product} — equity ask, waterfall and projected LP returns.`,
     },
     bank: {
       eyebrow: 'Senior construction / permanent loan package',
