@@ -10,7 +10,7 @@ import { fetchProformaSources, type ProformaSources, type SourcesState } from '.
 import { supabase } from '../../../lib/supabase';
 import { LandAcquisition } from './LandAcquisition';
 import { landBasisLabel, type LandTerms } from './supportedLand';
-import { forSaleLand, runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
+import { missingSaleBasis, forSaleLand, runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 import { usd, mm, pc, tableWidth, FIN_PAGE } from './FinancialsV5';
 
 type Unit = 'usd' | 'pct' | 'months' | 'per_month' | 'psf' | 'sf' | 'homes';
@@ -180,6 +180,7 @@ export const ForSaleFinancials: React.FC<{
   address: string;
   homes: number;
   kind: 'sf' | 'th';
+  planKey?: string | null;
   planLine?: string | null;
   /** for tests: sources already fetched */
   initialSources?: SourcesState;
@@ -187,7 +188,7 @@ export const ForSaleFinancials: React.FC<{
   sources?: SourcesState | undefined;
   overrides?: ForSaleEdits;
   onOverrides?: React.Dispatch<React.SetStateAction<ForSaleEdits>>;
-}> = ({ fin, ogcFid, address, homes, kind, planLine, initialSources, ...ctl }) => {
+}> = ({ fin, ogcFid, address, homes, kind, planKey, planLine, initialSources, ...ctl }) => {
   const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
   const src = ctl.sources ?? srcInner;
   const [overInner, setOverInner] = useState<ForSaleEdits>({});
@@ -203,7 +204,7 @@ export const ForSaleFinancials: React.FC<{
   }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
   async function save() {
     if (!supabase || !(await supabase.auth.getSession()).data.session) { setToast('Sign in to save a scenario.'); return; }
-    const { error } = await supabase.from('proforma_scenarios').insert({ ogc_fid: ogcFid, current_case: 'Base case',
+    const { error } = await supabase.from('proforma_scenarios').insert({ ogc_fid: ogcFid, plan_key: planKey ?? null, current_case: 'Base case',
       name: `${address} · For-sale`, overrides: { forSale: over }, results: { land: values?.land, supportedLand: limit },
       client_save_id: crypto.randomUUID() });
     setToast(error ? `Could not save: ${error.message}` : 'Saved for this parcel.');
@@ -270,7 +271,8 @@ export const ForSaleFinancials: React.FC<{
         {n0(values.homes)} {kind === 'th' ? 'townhomes' : 'homes'} start {n0(values.starts_per_month, 1)} a month once the site is ready and close at {n0(values.sales_per_month, 1)} a month. Sales pay the next starts before any equity is called, so equity goes in once and peaks once.
         <span className="ml-2 text-gray-500">{edited ? `${edited} input${edited === 1 ? '' : 's'} edited` : 'All inputs from their sources'}</span>
       </div>
-      <LandAcquisition limit={limit} target={`${pc(values.target_margin_on_cost)} profit on cost`} price={values.land} ask={over.askingPrice}
+      <LandAcquisition missing={missingSaleBasis(values)} shortfall={limit === null && !missingSaleBasis(values) ?
+        `At $0 land cost, this design earns ${pc(runForSale({ ...values, land: 0 }).totals.marginOnCost, 2)} against your ${pc(values.target_margin_on_cost)} target.` : undefined} limit={limit} target={`${pc(values.target_margin_on_cost)} profit on cost`} price={values.land} ask={over.askingPrice}
         homes={values.homes} locked={over.land !== undefined} onAsk={askingPrice => setOver(o => ({ ...o, askingPrice }))}
         onLock={land => setOver(o => ({ ...o, land }))} onReset={() => setOver(o => { const next = { ...o }; delete next.land; return next; })} />
       {fin.house_pricing && (

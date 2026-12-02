@@ -14,7 +14,7 @@
  */
 import type ExcelJS from 'exceljs';
 import { sheet, band, text, put, f, colName, ACCT, NUM, PCT, MULT, FONT } from './excelExport';
-import { forSaleLand, type ForSaleResult, type ForSaleValues } from './forSaleModel';
+import { missingSaleBasis, forSaleLand, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 
 export interface ForSaleSpecLike { key: keyof ForSaleValues; label: string; group: string; unit: string; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean }
 export interface ForSaleWorkbookInput {
@@ -64,6 +64,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   const s04 = sheet(wb, '04 Returns', 'Returns and capital', [48, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18]);
   const s05 = sheet(wb, '05 Budget & Basis', 'Development Budget & Basis', [46, 18, 16, 16, 50]);
   const s07 = sheet(wb, '07 Assumptions', 'Assumptions · blue = typed input, every one sourced', [30, 36, 16, 18, 70, 44]);
+  const pricing = sheet(wb, '11 Pricing', 'Supported land price at the target profit on cost', [46, 24, 54]);
   const s12 = sheet(wb, '12 Tie-Out', 'Tie-Out · workbook formulas against the app', [46, 20, 20, 16, 10, 16]);
 
   /* ---------- 07 Assumptions ---------- */
@@ -251,6 +252,29 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   text(s05, `A${ut}`, 'Total cost before selling costs', { bold: true }); put(s05, `B${ut}`, f(`SUM(B4:B${ut - 1})`)); put(s05, `C${ut}`, f(`B${ut}/MAX(1,calc_N)`)); put(s05, `D${ut}`, f(`B${ut}/ret_total_cost`), PCT);
   text(s05, `A${ut + 2}`, 'Commissions and closing costs come out of sales proceeds (04).', { note: true });
 
+  // A dollar of land adds acquisition spend and interest. Its outstanding debt
+  // declines with closings. The fee is on the highest balance, so the supported
+  // bid must satisfy the cost limit in every possible peak-debt month.
+  const lastRow = 10 + MONTHS;
+  text(pricing, 'A4', 'Total cost allowed by target'); put(pricing, 'B4', f('IFERROR(ret_net_sales/(1+in_target_margin_on_cost),0)'));
+  text(pricing, 'A5', 'Cost per dollar of land before loan fee');
+  put(pricing, 'B5', f(`1+in_closing_pct+SUM(D10:D${lastRow})`), '0.000000');
+  text(pricing, 'A6', 'Cost excluding land and loan fee');
+  put(pricing, 'B6', f('ret_total_cost-ret_fee-in_land*B5'));
+  text(pricing, 'A7', 'Supported land price');
+  put(pricing, 'B7', f(`IF(calc_N<=0,"Add homes to estimate land",IF(in_price_per_home<=0,"Enter a sale price to estimate land",IF(in_target_margin_on_cost<0,"Enter a nonnegative profit target",IF('03 Proforma'!${LAST}${R.cc}<calc_N,"Schedule exceeds workbook horizon",IF(MIN(E10:E${lastRow})<0,"No supported bid",INT(MIN(E10:E${lastRow})))))))`));
+  name('ret_supported_land', "'11 Pricing'!$B$7");
+  band(pricing, 9, ['Month', 'Loan balance per $ of land', 'Loan balance without land', 'Interest per $ of land', 'Bid limit at this month’s fee']);
+  for (let month = 0; month <= MONTHS; month++) {
+    const row = 10 + month, col = MC(month);
+    put(pricing, `A${row}`, f(`'03 Proforma'!${col}${R.m}`), NUM);
+    put(pricing, `B${row}`, f(`in_loan_ltc*(1+in_closing_pct)*(1-'03 Proforma'!${col}${R.cc}/MAX(1,calc_N))`), '0.000000');
+    put(pricing, `C${row}`, f(`'03 Proforma'!${col}${R.balance}-B${row}*in_land`));
+    const opening = month ? `B${row - 1}` : 'in_loan_ltc*(1+in_closing_pct)/2';
+    put(pricing, `D${row}`, f(`${opening}*calc_rate/12`), '0.000000');
+    put(pricing, `E${row}`, f(`($B$4-$B$6-in_loan_fee_pct*C${row})/($B$5+in_loan_fee_pct*B${row})`));
+  }
+
   /* ---------- 12 Tie-Out ---------- */
   band(s12, 3, ['Check', 'App', 'Workbook', 'Difference', 'Result', 'Tolerance']);
   const ties: Array<[string, number, string, number, string]> = [
@@ -264,7 +288,11 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     text(s12, `A${rw}`, l); put(s12, `B${rw}`, Number.isFinite(app) ? app : 0, fmt, 'input'); put(s12, `C${rw}`, f(ref), fmt, 'link');
     put(s12, `D${rw}`, f(`C${rw}-B${rw}`), fmt); put(s12, `E${rw}`, f(`IF(ABS(D${rw})<=F${rw},"TIE","CHECK")`), '@'); put(s12, `F${rw}`, tol, fmt, 'input');
   });
-  const tEnd = 3 + ties.length;
+  const tEnd = 4 + ties.length;
+  const appBid = forSaleLand(i.values) ?? missingSaleBasis(i.values) ?? 'No supported bid';
+  text(s12, `A${tEnd}`, 'Supported land price');
+  put(s12, `B${tEnd}`, appBid, ACCT, 'input'); put(s12, `C${tEnd}`, f('ret_supported_land'));
+  put(s12, `E${tEnd}`, f(`IF(B${tEnd}=C${tEnd},"TIE","CHECK")`), '@');
   const internal: Array<[string, string]> = [
     ['Every home closes within the modelled months', `INDEX(${P(R.cc)},1,COLUMNS(${P(R.cc)}))=calc_N`],
     ['The loan is repaid', `ABS(INDEX(${P(R.balance)},1,COLUMNS(${P(R.balance)})))<1`],
@@ -310,6 +338,6 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   s01.getCell('A1').font = { name: FONT, size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
   text(s01, `A${sr + 3}`, 'Acquisition basis at export'); text(s01, `B${sr + 3}`, i.landBasis ?? 'Underwritten purchase price');
   text(s01, `A${sr + 4}`, 'Seller asking price'); put(s01, `B${sr + 4}`, i.askingPrice ?? 'Unknown', ACCT, 'input');
-  text(s01, `A${sr + 5}`, 'Supported land price at export'); put(s01, `B${sr + 5}`, forSaleLand(i.values) ?? 'No supported bid', ACCT, 'input');
+  text(s01, `A${sr + 5}`, 'Supported land price'); put(s01, `B${sr + 5}`, f('ret_supported_land'));
   return wb;
 }

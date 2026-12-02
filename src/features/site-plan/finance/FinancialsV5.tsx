@@ -4,7 +4,7 @@
  * for the selected case and reset to its source. The figures recompute as you type; Export writes the 17-tab
  * workbook with live formulas; Save scenario keeps the edits in the account.
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { RotateCcw, Download, Save } from 'lucide-react';
 import type { FinancialsResult } from '../api/planFinancials';
 import { fetchProformaSources, type SourcesState } from './sources';
@@ -89,26 +89,21 @@ export const FinancialsV5: React.FC<{
   const values = useMemo(() => (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides]);
   const limit = useMemo(() => basis && values ? residualLand(basis.program, values) : null, [basis, values]);
   const model = useMemo(() => (basis && values ? runModel(basis.program, values) : null), [basis, values]);
-  const allCases = useMemo(() => (basis ? CASES.map(c => { const v = caseValues(basis, c, overrides); return { c, v, r: runModel(basis.program, v) }; }) : []), [basis, overrides]);
-
-  // the latest saved scenario for this parcel reopens once
-  const reopened = useRef(false);
-  useEffect(() => {
-    if (!basis || reopened.current || !supabase) return;
-    reopened.current = true;
-    void (async () => {
-      const { data: s } = await supabase!.auth.getSession();
-      if (!s.session) return;
-      const { data } = await supabase!.from('proforma_scenarios').select('name, overrides, current_case, created_at').eq('ogc_fid', ogcFid).is('overrides->forSale', null).order('created_at', { ascending: false }).limit(1);
-      const row = (data ?? [])[0] as { name: string; overrides: Overrides; current_case: CaseName; created_at: string } | undefined;
-      if (row) { setOverrides(row.overrides ?? {}); if (CASES.includes(row.current_case)) setCurrent(row.current_case); flash(`Reopened “${row.name}”`); }
-    })();
-  }, [basis, ogcFid]);
+  const allCases = useMemo(() => (basis ? CASES.map(c => { const v = caseValues(basis, c, overrides); return { c, v, r: runModel(basis.program, v), limit: residualLand(basis.program, v) }; }) : []), [basis, overrides]);
 
   const flash = (m: string) => { setToast(m); window.setTimeout(() => setToast(null), 3500); };
-  const setValue = (k: ModelKey, v: number) => setOverrides(o => ({ ...o, [current]: { ...(o[current] ?? {}), [k]: v } }));
-  const resetValue = (k: ModelKey) => setOverrides(o => { const c = { ...(o[current] ?? {}) }; delete c[k]; return { ...o, [current]: c }; });
-  const isOverridden = (k: ModelKey) => overrides[current]?.[k] !== undefined;
+  const setValue = (k: ModelKey, v: number) => k === 'land' ? setDealPrice(v) : setOverrides(o => ({ ...o, [current]: { ...(o[current] ?? {}), [k]: v } }));
+  const resetValue = (k: ModelKey) => k === 'land' ? setDealPrice() : setOverrides(o => { const c = { ...(o[current] ?? {}) }; delete c[k]; return { ...o, [current]: c }; });
+  const isOverridden = (k: ModelKey) => overrides[current]?.[k] !== undefined || (k === 'land' && (overrides.purchasePrice ?? overrides['Base case']?.land) !== undefined);
+  function setDealPrice(price?: number) {
+    setOverrides(o => {
+      const next = { ...o, purchasePrice: price };
+      for (const c of CASES) {
+        if (next[c]?.land !== undefined) { next[c] = { ...next[c] }; delete next[c]!.land; }
+      }
+      return next;
+    });
+  }
   const overrideCount = Object.keys(overrides[current] ?? {}).length + programEditCount(overrides.program);
   const setProgram = (part: 'units' | 'netSf', t: UnitType, v: number | null) => setOverrides(o => { const pr = { ...(o.program ?? {}) }; const m = { ...(pr[part] ?? {}) }; if (v == null) delete m[t]; else m[t] = v; pr[part] = m; return { ...o, program: pr }; });
   const setGsf = (v: number | null) => setOverrides(o => { const pr = { ...(o.program ?? {}) }; if (v == null) delete pr.gsf; else pr.gsf = v; return { ...o, program: pr }; });
@@ -209,6 +204,19 @@ export const FinancialsV5: React.FC<{
       {tab === 'Summary' && <LandAcquisition limit={limit?.supported ? limit.land : null} target={`${mult(values.target_value_to_cost)} value / cost`}
         price={values.land} ask={overrides.askingPrice} locked={isOverridden('land')} homes={units}
         onAsk={askingPrice => setOverrides(o => ({ ...o, askingPrice }))} onLock={price => setValue('land', price)} onReset={() => resetValue('land')} />}
+      {tab === 'Summary' && overrides.purchasePrice !== undefined && <details className="px-4 text-sm">
+        <summary>Purchase price override for {current}</summary>
+        <label>Case-specific price <input type="number" min="0" placeholder={String(overrides.purchasePrice)}
+          value={overrides[current]?.land ?? ''} onChange={e => {
+            const text = e.currentTarget.value, price = Number(text);
+            if (text && (!Number.isFinite(price) || price < 0)) return;
+            setOverrides(o => {
+              const entry = { ...o[current] };
+              if (!text) delete entry.land; else entry.land = price;
+              return { ...o, [current]: entry };
+            });
+          }} /></label><p>Clear the field to use the shared purchase price.</p>
+      </details>}
       {tab === 'Summary' && <SummaryView all={allCases} current={current} r={model} fin={fin!} go={setTab} />}
       {tab === 'Market Comps' && <CompsView basis={basis} values={values} excluded={excluded} setExcluded={setExcluded} current={current} apply={(t, v) => setValue(`rent_${t}` as ModelKey, v)} />}
       {tab === 'Revenue & Lease-up' && <RevenueView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} />}
@@ -358,7 +366,7 @@ const Badge: React.FC<{ children: React.ReactNode }> = ({ children }) => <span c
 
 /* ---------------- views ---------------- */
 
-const SummaryView: React.FC<{ all: Array<{ c: CaseName; v: ModelValues; r: ModelResult }>; current: CaseName; r: ModelResult; fin: FinancialsResult; go: (t: SubTab) => void }> = ({ all, current, r, fin, go }) => {
+const SummaryView: React.FC<{ all: Array<{ c: CaseName; v: ModelValues; r: ModelResult; limit: ReturnType<typeof residualLand> }>; current: CaseName; r: ModelResult; fin: FinancialsResult; go: (t: SubTab) => void }> = ({ all, current, r, fin, go }) => {
   const rows: Array<[string, (x: ModelResult, v: ModelValues) => string, boolean?]> = [
     ['Total development cost', x => mm(x.budget.total)], ['Peak equity', x => mm(x.returns.peakEquity)], ['Stabilized NOI', x => mm(x.stabilized.noi)],
     ['Yield on cost', x => pc(x.returns.yieldOnCost, 2)], ['Exit cap rate', (_x, v) => pc(v.exit_cap, 2)], ['Sale value', x => mm(x.exit.gross)], ['Profit', x => mm(x.returns.profit)],
@@ -376,7 +384,8 @@ const SummaryView: React.FC<{ all: Array<{ c: CaseName; v: ModelValues; r: Model
   return (
     <>
       <Card title="Scenario comparison" subtitle="Each case runs on the same plan and database inputs; the downside and upside move the exit cap by the registry's spreads, plus any edits made in that case." action={<button type="button" className="text-[13px] font-semibold text-blue-700" onClick={() => go('GP / LP Waterfall')}>Open GP / LP Waterfall →</button>} testid="fin5-summary">
-        <Table cols={['Metric', ...all.map(a => <span key={a.c} className="font-semibold text-blue-700">{a.c}</span>)]} rows={rows.map(([label, f]) => [label, ...all.map(a => <span key={a.c} className={a.c === current ? 'font-semibold' : ''}>{f(a.r, a.v)}</span>)])} sumRows={rows.map((x, i) => (x[2] ? i : -1)).filter(i => i >= 0)} />
+        <Table cols={['Metric', ...all.map(a => <span key={a.c} className="font-semibold text-blue-700">{a.c}</span>)]} rows={[['Underwritten purchase price', ...all.map(a => usd(a.v.land))], ['Value / cost at purchase price', ...all.map(a => mult(a.r.returns.valueToCost))],
+          ['Maximum supported bid', ...all.map(a => a.limit.supported ? usd(a.limit.land) : 'No supported bid')], ...rows.map(([label, f]) => [label, ...all.map(a => <span key={a.c} className={a.c === current ? 'font-semibold' : ''}>{f(a.r, a.v)}</span>)])]} sumRows={rows.map((x, i) => (x[2] ? i + 3 : -1)).filter(i => i >= 0)} />
       </Card>
       <Card title="Levered cash flow" subtitle="Equity contributions, operating cash flow and net sale proceeds, by year." action={<button type="button" className="text-[13px] font-semibold text-blue-700" onClick={() => go('Cash Flow')}>Open cash flow →</button>} testid="fin5-cf-chart">
         <svg viewBox={`0 0 ${W} ${H + 60}`} className="h-60 w-full" role="img" aria-label="Annual equity cash flow">

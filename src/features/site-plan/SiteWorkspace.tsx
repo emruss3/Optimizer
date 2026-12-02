@@ -2,11 +2,10 @@ import { unitCap, rezoneUnitCap } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
 import { fetchRezoneOptions, rezoneSummary, type RezoneOptions } from './api/rezoneOptions';
 import RezonePanel from './ui/RezonePanel';
-import { supabase } from '../../lib/supabase';
-import ForSaleFinancials, { forSaleCase, forSaleSpecs, type ForSaleEdits } from './finance/ForSaleFinancials';
+import { usePlanScenario } from './finance/usePlanScenario';
+import ForSaleFinancials, { forSaleCase, forSaleSpecs } from './finance/ForSaleFinancials';
 import { rentalBasis, rentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
-import type { Overrides, SubTab } from './finance/FinancialsV5';
-import type { CaseName } from './finance/inputs';
+import type { SubTab } from './finance/FinancialsV5';
 import { fetchProformaSources, type SourcesState } from './finance/sources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
@@ -4372,22 +4371,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // One financial answer (audit db04c14): the detailed model the Financials tab runs, computed here on the same
   // database inputs and the same case edits, feeds Overview and the Financial impact panel too
   const [finSources, setFinSources] = useState<{ fid: number; state: SourcesState } | null>(null);
-  const [v5Current, setV5Current] = useState<CaseName>('Base case');
-  const [v5Overrides, setV5Overrides] = useState<Overrides>({});
-  const [fsOverrides, setFsOverrides] = useState<ForSaleEdits>({});
-  useEffect(() => { setV5Current('Base case'); setV5Overrides({}); setFsOverrides({}); }, [contextOgcFid]);
-  useEffect(() => {
-    let active = true;
-    async function reopen() {
-      if (contextOgcFid == null || !supabase || !(await supabase.auth.getSession()).data.session) return;
-      const { data } = await supabase.from('proforma_scenarios').select('overrides').eq('ogc_fid', contextOgcFid)
-        .not('overrides->forSale', 'is', null).order('created_at', { ascending: false }).limit(1);
-      const saved = data?.[0]?.overrides?.forSale;
-      if (active && saved) setFsOverrides(current => ({ ...saved, ...current }));
-    }
-    void reopen().catch(() => {});
-    return () => { active = false; };
-  }, [contextOgcFid]);
+  const scenarioPlanKey = planRevisionForPricing ?? (financialsSheet ? pricingIdentity({ ogcFid: contextOgcFid, revision: sceneSchemeId, takeoff: financialsSheet, options: {} }) : null);
+  const { restoreLegacy, current: v5Current, rental: v5Overrides, sale: fsOverrides, setCurrent: setV5Current,
+    setRental: setV5Overrides, setSale: setFsOverrides } = usePlanScenario(contextOgcFid, scenarioPlanKey, financialsSheet?.kind === 'mf');
   const pricedFin = financialsCurrent.status === 'done' && financialsCurrent.data?.available ? financialsCurrent.data : null;
   useEffect(() => {
     if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
@@ -4745,7 +4731,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // area rows the exported sheet carries. Retained per kind so switching twice keeps both sides.
   // Guest supply / target / basis travel as data so a generic stall count cannot stand in.
   const layoutShownFacts = useMemo(() => ({
-    supportedLand: detailed ? `${detailed.residualLand == null ? 'No supported bid' : '$' + detailed.residualLand.toLocaleString('en-US')} · ${detailed.landTarget}` : null,
+    supportedLand: detailed ? `${detailed.residualLand == null ? detailed.missingLandInput ?? 'No supported bid' : '$' + detailed.residualLand.toLocaleString('en-US')} · ${detailed.landTarget}` : null,
     parking: layoutDecision.parking,
     floorArea: layoutDecision.floorArea,
     guestSupply: layoutDecision.guestSupply,
@@ -6470,6 +6456,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               render4kConfigured={RENDER_SERVICE_CONFIGURED}
             />
           )}
+          {projectTab === 'financials' && showDetailedView && restoreLegacy && (
+            <button type="button" className="self-start text-sm text-blue-700 underline" onClick={restoreLegacy}>Load earlier parcel assumptions into this design</button>
+          )}
           {projectTab === 'financials' && showDetailedView && financialsSheet?.kind === 'mf' && contextOgcFid != null && (
             // multifamily rental: the full underwriting on database inputs (finance v5); other products keep the page below
             <FinancialsV5
@@ -6490,13 +6479,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               stories={financialsSheet.stories ?? null}
               stalls={financialsSheet.stalls ?? null}
               planLine={[rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
-              planKey={scene?.identity.planRevision ?? null}
+              planKey={scenarioPlanKey}
               onReprice={runFinancials}
             />
           )}
           {projectTab === 'financials' && showDetailedView && (financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th') && contextOgcFid != null && (
             <ForSaleFinancials
               sources={sourcesForParcel}
+              planKey={scenarioPlanKey}
               overrides={fsOverrides}
               onOverrides={setFsOverrides}
               fin={pricedFin}

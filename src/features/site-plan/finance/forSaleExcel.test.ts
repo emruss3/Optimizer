@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ExcelJS from 'exceljs';
 import { buildForSaleWorkbook } from './forSaleExcel';
-import { forSaleSpecs } from './ForSaleFinancials';
+import { forSaleCase, forSaleSpecs } from './ForSaleFinancials';
 import { runForSale, type ForSaleValues } from './forSaleModel';
 import { PURE_LINK } from './excelExport';
 import { HEIMAN_FIN, HEIMAN_SRC } from './__fixtures__/heimanForSale';
@@ -29,7 +29,7 @@ const tieRows = (out: ExcelJS.Workbook) => {
 describe('the for-sale Excel export', () => {
   it('has the firm\'s tab format with every input named and sourced on 07 Assumptions', async () => {
     const wb = await build();
-    expect(wb.worksheets.map(w => w.name)).toEqual(['01 Deal Summary', '02 Input Sources', '03 Proforma', '04 Returns', '05 Budget & Basis', '07 Assumptions', '12 Tie-Out']);
+    expect(wb.worksheets.map(w => w.name)).toEqual(['01 Deal Summary', '02 Input Sources', '03 Proforma', '04 Returns', '05 Budget & Basis', '07 Assumptions', '11 Pricing', '12 Tie-Out']);
     const names = (wb.definedNames as unknown as { model: Array<{ name: string }> }).model.map(n => n.name);
     for (const s of specs) expect(names, s.key).toContain(`in_${s.key}`);
     const issues: string[] = [];
@@ -51,7 +51,7 @@ describe('the for-sale Excel export', () => {
     const out = await recalc(await build());
     const rows = tieRows(out);
     expect(rows.filter(r => r[1] === 'CHECK'), JSON.stringify(rows, null, 1)).toEqual([]);
-    expect(rows.filter(r => r[1] === 'TIE').length).toBe(20);
+    expect(rows.filter(r => r[1] === 'TIE').length).toBe(21);
     const errs: string[] = [];
     for (const ws of out.worksheets) ws.eachRow(row => row.eachCell(c => { const res = (c.value as { result?: unknown } | null)?.result as { error?: string } | undefined; if (res && typeof res === 'object' && 'error' in res) errs.push(`${ws.name}!${c.address}`); }));
     expect(errs.slice(0, 10)).toEqual([]);
@@ -63,3 +63,14 @@ describe('the for-sale Excel export', () => {
     expect(rows.filter(r => r[1] === 'CHECK'), JSON.stringify(rows, null, 1)).toEqual([]);
   }, 300000);
 });
+
+it.runIf(!!soffice)('updates the supported bid when absorption is edited in the Delk workbook', async () => {
+  const delkSpecs = forSaleSpecs(HEIMAN_FIN, HEIMAN_SRC, 6, 'sf');
+  const { values } = forSaleCase(delkSpecs, { home_sf: 2110, price_per_home: 605570, sitework: 234584, city_fees: 46793, soft_pct: 0.09766 });
+  const wb = await buildForSaleWorkbook({ address: 'Delk', zoning: null, planLine: null, specs: delkSpecs, values, result: runForSale(values) });
+  const assumptions = wb.getWorksheet('07 Assumptions')!;
+  const row = assumptions.getColumn(1).values.findIndex(key => key === 'sales_per_month');
+  assumptions.getCell(row, 3).value = 1;
+  const recalculated = await recalc(wb);
+  expect((recalculated.getWorksheet('11 Pricing')!.getCell('B7').value as { result: number }).result).toBe(31328);
+}, 300000);
