@@ -142,7 +142,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const setSatelliteOn = useCallback((on: boolean) => { rememberSatelliteSurroundings(on); setSatelliteOnState(on); }, []);
   const [satellite, setSatellite] = useState<SatelliteGround | null>(null);
   const [satelliteStatus, setSatelliteStatus] = useState<'off' | 'loading' | 'ready' | 'error'>('off');
-  const canSatellite = !!MAPBOX_TOKEN && !!(data.origin.latDeg || data.origin.lonDeg);
+  // Mapbox when configured; otherwise Esri World Imagery (same registration).
+  const canSatellite = !!(data.origin.latDeg || data.origin.lonDeg);
   const satelliteKey = useMemo(() => {
     const o = data.origin;
     const b = data.contextPolygons.filter(c => c.elevation < 1).flatMap(c => c.polygon[0] ?? []);
@@ -981,8 +982,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           title={canSatellite
             ? (satelliteStatus === 'error'
               ? 'Could not load satellite imagery for this site.'
-              : 'Show Mapbox satellite imagery on neighbouring parcels. The scheme stays as the plan; illustrated neighbour buildings and woods step back.')
-            : 'Satellite surroundings need a Mapbox token and a real parcel origin.'}
+              : 'Show satellite imagery on neighbouring parcels (Mapbox when configured, otherwise Esri World Imagery). The scheme stays as the plan; illustrated neighbour buildings and woods step back.')
+            : 'Satellite surroundings need a real parcel origin.'}
         >
           <input
             type="checkbox"

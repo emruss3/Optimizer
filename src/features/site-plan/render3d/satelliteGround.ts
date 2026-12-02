@@ -131,6 +131,32 @@ export function satelliteStaticUrl(
   return `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/${encodeURIComponent(box)}/${width}x${height}?access_token=${encodeURIComponent(token)}`;
 }
 
+/**
+ * Esri World Imagery for the same local box when Mapbox is not configured
+ * (cloud agent / local without VITE_MAPBOX_TOKEN). Same geo registration.
+ */
+export function esriImageryUrl(
+  origin: GroundOrigin,
+  bounds: LocalBounds,
+  size = 1024,
+): string | null {
+  if (!Number.isFinite(origin.latDeg) || !Number.isFinite(origin.lonDeg)) return null;
+  if (!(origin.latDeg || origin.lonDeg)) return null;
+  const sw = localToLonLat(origin, bounds.west, bounds.south);
+  const ne = localToLonLat(origin, bounds.east, bounds.north);
+  if (!(ne.lon > sw.lon && ne.lat > sw.lat)) return null;
+  const { width, height } = satelliteImageSize(origin, bounds, size);
+  const params = new URLSearchParams({
+    bbox: `${sw.lon},${sw.lat},${ne.lon},${ne.lat}`,
+    bboxSR: '4326',
+    imageSR: '4326',
+    size: `${width},${height}`,
+    format: 'jpg',
+    f: 'image',
+  });
+  return `https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?${params}`;
+}
+
 export async function loadSatelliteGround(opts: {
   origin: GroundOrigin;
   extent: number;
@@ -140,8 +166,9 @@ export async function loadSatelliteGround(opts: {
 }): Promise<SatelliteGround> {
   const token = opts.token ?? MAPBOX_TOKEN;
   const bounds = satelliteBounds(opts.extent, opts.contextPolygons);
-  const url = satelliteStaticUrl(opts.origin, bounds, token ?? '', opts.size);
-  if (!url) throw new Error('Satellite ground needs a Mapbox token and a real site origin.');
+  const url = satelliteStaticUrl(opts.origin, bounds, token ?? '', opts.size)
+    ?? esriImageryUrl(opts.origin, bounds, opts.size);
+  if (!url) throw new Error('Satellite ground needs a real site origin.');
   const texture = await new THREE.TextureLoader().loadAsync(url);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;

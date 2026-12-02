@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createGroundFrame } from '../scene/frame';
 import {
+  esriImageryUrl,
   localToLonLat,
   lonLatToMercator,
   metresPerDegree,
@@ -68,5 +69,9 @@ describe('satellite ground geo', () => {
     expect(url).toContain('access_token=tok_test');
     expect(satelliteStaticUrl({ latDeg: 0, lonDeg: 0 }, wide, 'tok')).toBeNull();
     expect(satelliteStaticUrl(NASHVILLE, wide, '')).toBeNull();
+
+    const esri = esriImageryUrl(NASHVILLE, wide, 1024);
+    expect(esri).toContain('World_Imagery/MapServer/export');
+    expect(esri).toContain(`size=${w.width}%2C${w.height}`);
   });
 });
