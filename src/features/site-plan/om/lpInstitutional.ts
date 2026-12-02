@@ -10,7 +10,12 @@
  */
 import type { FinancialsResult } from '../api/planFinancials';
 import type { OmDeckInput, OmSlide } from './deckModel';
-import { formatOmAddress, humanizeProduct, humanizeUnitType } from './omCopy';
+import {
+  formatOmAddress,
+  formatUnitInventoryLine,
+  humanizeProduct,
+  humanizeUnitType,
+} from './omCopy';
 
 const money = (n: number | null | undefined): string =>
   n == null || !Number.isFinite(n) ? '—' : n < 0
@@ -198,7 +203,7 @@ export function buildLpInstitutionalSlides(
       address ? `${address}.` : null,
       input.zoning ? `Zoning ${input.zoning}.` : null,
       input.acres != null ? `${input.acres.toFixed(2)} acres.` : null,
-      units != null ? `${units} units financed.` : null,
+      units != null ? `${units} units proposed.` : null,
     ].filter(Boolean).join(' '),
     rows: [
       ['Address', address],
@@ -278,7 +283,7 @@ export function buildLpInstitutionalSlides(
       kind: 'pricing_band',
       title: 'Unit mix',
       narrative: `The inventory includes ${byType.map(t =>
-        `${t.units != null ? t.units : '—'} ${t.unit_type}`
+        formatUnitInventoryLine(t.units, t.unit_type)
       ).join(', ')}.`,
       callouts: byType.slice(0, 4).map(t => ({
         label: t.unit_type,

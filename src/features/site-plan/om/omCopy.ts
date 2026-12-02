@@ -47,18 +47,38 @@ export function formatOmAddress(raw: string | null | undefined): string {
     .trim()
     .split(/\s+/)
     .map(part => {
-      if (/^\d+[A-Za-z]?$/.test(part)) return part.toUpperCase();
-      if (/^(NE|NW|SE|SW|N|S|E|W)$/i.test(part)) return part.toUpperCase();
-      if (/^(blvd|st|ave|rd|dr|ln|ct|hwy|pkwy|ter|pl)$/i.test(part)) {
+      const bare = part.replace(/,$/, '');
+      const comma = part.endsWith(',') ? ',' : '';
+      if (/^\d+[A-Za-z]?$/.test(bare)) return bare.toUpperCase() + comma;
+      if (/^(blvd|st|ave|rd|dr|ln|ct|hwy|pkwy|ter|pl)$/i.test(bare)) {
         const map: Record<string, string> = {
           blvd: 'Blvd', st: 'St', ave: 'Ave', rd: 'Rd', dr: 'Dr',
           ln: 'Ln', ct: 'Ct', hwy: 'Hwy', pkwy: 'Pkwy', ter: 'Ter', pl: 'Pl',
         };
-        return map[part.toLowerCase()] ?? part;
+        return (map[bare.toLowerCase()] ?? bare) + comma;
       }
-      return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
+      // Keep 2-letter state / compass tokens ALL CAPS (TN, NW, …).
+      if (/^[A-Za-z]{2}$/.test(bare)) return bare.toUpperCase() + comma;
+      // Mc-/Mac- surnames: keep the following capital (McGavock).
+      const mc = bare.match(/^(Ma?c)([a-zA-Z].*)$/i);
+      if (mc) {
+        return mc[1].charAt(0).toUpperCase() + mc[1].slice(1).toLowerCase()
+          + mc[2].charAt(0).toUpperCase() + mc[2].slice(1).toLowerCase()
+          + comma;
+      }
+      return bare.charAt(0).toUpperCase() + bare.slice(1).toLowerCase() + comma;
     })
     .join(' ');
+}
+
+/** Inventory phrase: "12 × 1 bed", "5 × Studio". */
+export function formatUnitInventoryLine(
+  units: number | null | undefined,
+  unitType: string,
+): string {
+  const label = humanizeUnitType(unitType);
+  if (units == null) return `— × ${label}`;
+  return `${units} × ${label}`;
 }
 
 /** Institutional scheme label — drop the planner UI placeholder from the title slide. */

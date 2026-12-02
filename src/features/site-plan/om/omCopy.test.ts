@@ -3,6 +3,7 @@ import {
   dealMarketLabel,
   formatOmAddress,
   formatOmSchemeName,
+  formatUnitInventoryLine,
   humanizeProduct,
   humanizeUnitType,
 } from './omCopy';
@@ -26,8 +27,11 @@ describe('omCopy', () => {
 
   it('title-cases addresses and cleans scheme placeholders', () => {
     expect(formatOmAddress('1710 MEHARRY BLVD')).toBe('1710 Meharry Blvd');
+    expect(formatOmAddress('100 MCGAVOCK PIKE, NASHVILLE, TN')).toBe('100 McGavock Pike, Nashville, TN');
     expect(formatOmSchemeName('Current plan (not a saved option)')).toBe('Proposed layout');
     expect(formatOmSchemeName('Option 20')).toBe('Option 20');
+    expect(formatUnitInventoryLine(12, '1br')).toBe('12 × 1 bed');
+    expect(formatUnitInventoryLine(1, 'studio')).toBe('1 × Studio');
   });
 
   it('builds a market label only from deal facts', () => {
