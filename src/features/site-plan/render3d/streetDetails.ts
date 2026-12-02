@@ -186,6 +186,31 @@ export function approachGeometry(
   return { concrete: concrete.done(), joints: joints.done(), anchor };
 }
 
+/** End concrete at a mapped pavement boundary, not at an arbitrary score joint. */
+function clearSpans(l: number, r: number, length: number, covered: (t: number) => boolean): Array<[number, number]> {
+  const samples = Math.max(2, Math.ceil((r - l) * length / 0.20));
+  let prev = l, coveredBefore = covered(l), start = l;
+  const spans: Array<[number, number]> = [];
+  for (let i = 1; i <= samples; i++) {
+    const point = l + (r - l) * i / samples;
+    const blocked = covered(point);
+    if (blocked !== coveredBefore) {
+      let lo = prev, hi = point;
+      for (let k = 0; k < 6; k++) {
+        const mid = (lo + hi) / 2;
+        if (covered(mid) === coveredBefore) lo = mid;
+        else hi = mid;
+      }
+      if (!coveredBefore && (lo - start) * length > 0.015) spans.push([start, lo]);
+      if (coveredBefore) start = hi;
+    }
+    prev = point;
+    coveredBefore = blocked;
+  }
+  if (!coveredBefore && (r - start) * length > 0.015) spans.push([start, r]);
+  return spans;
+}
+
 /** Geometric gutters, curb faces and scored concrete drawn around mapped road lines. */
 export function streetDetails(path: number[][], covered: Covered): Array<{ geometry: THREE.BufferGeometry; color: RGBA; part: 'asphalt' | 'curb' | 'walk' | 'joint' }> {
   const road = new Faces(true), gutter = new Faces(true), walks = new Faces(true), joints = new Faces();
@@ -216,31 +241,40 @@ export function streetDetails(path: number[][], covered: Covered): Array<{ geome
         const [a, za, ca] = section[k - 1]!, [b, zb, cb] = section[k]!;
         strip(road, 0, 1, a, b, za, zb, za, zb, ca, cb);
       }
-      const cut = (t: number) => {
-        const [x, y] = p(t, 4.05, 0);
+      const cut = (t: number, offsets: readonly number[]) => offsets.some(d => {
+        const [x, y] = p(t, d, 0);
         return covered(x, y);
-      };
+      });
+      const blocksCurb = (t: number) => cut(t, [3.72, 4.05]);
+      const blocksWalk = (t: number) => cut(t, [5.30, 5.92, 6.54]);
+      const curbTop = (t: number) => blocksCurb(t - 0.23 / length) || blocksCurb(t + 0.23 / length) ? 0.181 : 0.255;
       for (let j = 0; j < div; j++) {
-        const l = j / div, r = (j + 1) / div;
-        const cross = cut((l + r) / 2);
-        const h0 = cross || cut(l) ? 0.148 : 0.255;
-        const h1 = cross || cut(r) ? 0.148 : 0.255;
-        const [wx, wy] = p((l + r) / 2, 5.92, 0);
-        if (cross || covered(wx, wy)) continue;
-        strip(gutter, l, r, 3.52, 3.79, 0.133, 0.142, 0.133, 0.142, 0.89, 0.70);
-        strip(gutter, l, r, 3.79, 3.83, 0.142, h0 - 0.017, 0.142, h1 - 0.017, 0.74, 0.92);
-        strip(gutter, l, r, 3.83, 3.853, h0 - 0.017, h0, h1 - 0.017, h1, 0.92, 1.06);
-        strip(gutter, l, r, 3.853, 3.975, h0, h0 - 0.004, h1, h1 - 0.004, 1.06, 1.03);
-        strip(gutter, l, r, 3.975, 3.999, h0 - 0.004, h0 - 0.025, h1 - 0.004, h1 - 0.025, 1.03, 0.93);
-        strip(gutter, l, r, 3.999, 4.01, h0 - 0.025, 0.092, h1 - 0.025, 0.092, 0.93, 0.72);
-        // Sidewalk sits above lot/parcel lawn (GROUND.lotLawn) so topo draping cannot bury it under grass.
+        const start = j / div, end = (j + 1) / div;
+        for (const [l, r] of clearSpans(start, end, length, blocksCurb)) {
+          const h0 = curbTop(l), h1 = curbTop(r);
+          strip(gutter, l, r, 3.52, 3.79, 0.133, 0.142, 0.133, 0.142, 0.89, 0.70);
+          strip(gutter, l, r, 3.79, 3.83, 0.142, h0 - 0.017, 0.142, h1 - 0.017, 0.74, 0.92);
+          strip(gutter, l, r, 3.83, 3.853, h0 - 0.017, h0, h1 - 0.017, h1, 0.92, 1.06);
+          strip(gutter, l, r, 3.853, 3.975, h0, h0 - 0.004, h1, h1 - 0.004, 1.06, 1.03);
+          strip(gutter, l, r, 3.975, 3.999, h0 - 0.004, h0 - 0.025, h1 - 0.004, h1 - 0.025, 1.03, 0.93);
+          strip(gutter, l, r, 3.999, 4.01, h0 - 0.025, 0.092, h1 - 0.025, 0.092, 0.93, 0.72);
+        }
         const wn = GROUND.streetWalkNear, wf = GROUND.streetWalkFar;
-        const panel = Math.floor((distance + (l + r) * length / 2) / 1.52);
+        const walkZ = (d: number) => wn + (wf - wn) * (d - 5.25) / 1.35;
+        const panel = Math.floor((distance + (start + end) * length / 2) / 1.52);
         const t = 0.96 + (Math.sin(panel * 3.873 + side * 2.24) + 1) * 0.047;
-        strip(walks, l, r, 5.25, 6.6, wn, wf, wn, wf, t, t);
-        strip(walks, l, r, 5.22, 5.25, GROUND.roadVergeOuter, wn, GROUND.roadVergeOuter, wn, t * 0.74, t);
-        strip(walks, l, r, 6.6, 6.63, wf, GROUND.roadVergeOuter, wf, GROUND.roadVergeOuter, t, t * 0.8);
-        if (j > 0) strip(joints, l - 0.004 / length, l + 0.004 / length, 5.25, 6.6, wn + 0.001, wf + 0.001);
+        const grit = 0.82 + 0.14 * (0.5 + 0.5 * Math.sin(panel * 1.43 + side));
+        // Sidewalk continuity across an access point comes from the existing driveway.
+        // Runoff tint hugs the contact, rather than painting a black outline.
+        for (const [l, r] of clearSpans(start, end, length, blocksWalk)) {
+          strip(walks, l, r, 5.25, 5.36, wn, walkZ(5.36), wn, walkZ(5.36), t * grit, t);
+          strip(walks, l, r, 5.36, 6.50, walkZ(5.36), walkZ(6.50), walkZ(5.36), walkZ(6.50), t, t);
+          strip(walks, l, r, 6.50, 6.60, walkZ(6.50), wf, walkZ(6.50), wf, t, t * (grit + 0.03));
+          strip(walks, l, r, 5.22, 5.25, GROUND.roadVergeOuter, wn, GROUND.roadVergeOuter, wn, t * 0.74, t);
+          strip(walks, l, r, 6.6, 6.63, wf, GROUND.roadVergeOuter, wf, GROUND.roadVergeOuter, t, t * 0.8);
+          if (j > 0 && l === start && !blocksWalk(l - 0.005 / length) && !blocksWalk(l + 0.005 / length))
+            strip(joints, l - 0.004 / length, l + 0.004 / length, 5.25, 6.6, wn + 0.001, wf + 0.001);
+        }
       }
     }
     distance += length;
@@ -394,4 +428,54 @@ export function vergeFringe(path: number[][], covered: Covered, budget: number):
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return g;
+}
+
+
+/** Soil exposed in patches by sidewalk edging and curb runoff. The strip tapers
+ * to nothing where the lawn is healthy. Vertices stay in the modeled verge. */
+export function vergeSoil(path: number[][], covered: Covered, budget: number): THREE.BufferGeometry | null {
+  if (budget < 2) return null;
+  const soil = new Faces(true);
+  let run = 0, triangles = 0;
+  for (let i = 1; i < path.length && triangles + 2 <= budget; i++) {
+    const a = path[i - 1]!, b = path[i]!;
+    const x = a[0] ?? 0, y = a[1] ?? 0;
+    const dx = (b[0] ?? 0) - x, dy = (b[1] ?? 0) - y, len = Math.hypot(dx, dy);
+    if (len < 0.12) continue;
+    const tx = dx / len, ty = dy / len;
+    const pos = (s: number, d: number, z: number): XYZ => [x + tx * s - ty * d, y + ty * s + tx * d, z];
+    // Crop the iteration range near the model so a long contextual road is cheap.
+    const along = -(x * tx + y * ty);
+    const start = Math.ceil(Math.max(0, along - 65) / 0.32) * 0.32;
+    const finish = Math.min(len, along + 65);
+    for (let l = start; l < finish && triangles + 2 <= budget; l += 0.32) {
+      const r = Math.min(l + 0.32, finish), mid = (l + r) / 2;
+      if (r - l < 0.03 || Math.hypot(x + tx * mid, y + ty * mid) > 63) continue;
+      for (const side of [-1, 1]) for (const edge of [4.022, 5.218]) {
+        if (triangles + 2 > budget) continue;
+        const intoGrass = edge < 5 ? 1 : -1;
+        const width = (s: number) => {
+          const v = run + s + side * 1.83 + edge * 1.91;
+          const patch = 0.29 + 0.38 * Math.sin(v * 1.37) + 0.23 * Math.sin(v * 3.16 + 1.1) + 0.10 * Math.sin(v * 11.1);
+          return Math.max(0, patch) * (edge < 5 ? 0.15 : 0.19);
+        };
+        const wa = width(l), wb = width(r);
+        if (Math.max(wa, wb) < 0.025) continue;
+        const offset = (w: number) => side * (edge + intoGrass * w);
+        if ([l, mid, r].some(s => [0, width(s) / 2, width(s)].some(w => {
+          const [px, py] = pos(s, offset(w), 0);
+          return covered(px, py);
+        }))) continue;
+        const z = GROUND.roadVergeOuter + 0.0032;
+        const a = pos(l, offset(0), z), b = pos(r, offset(0), z);
+        const c = pos(r, offset(Math.max(0.002, wb)), z - 0.0018);
+        const d = pos(l, offset(Math.max(0.002, wa)), z - 0.0018);
+        if (side * intoGrass > 0) soil.quad(a, b, c, d, [0.78, 0.78, 1.07, 1.07]);
+        else soil.quad(d, c, b, a, [1.07, 1.07, 0.78, 0.78]);
+        triangles += 2;
+      }
+    }
+    run += len;
+  }
+  return soil.done();
 }

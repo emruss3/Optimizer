@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import type { RenderSlab } from '../ui/renderModel';
-import { approachGeometry, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, walkScoring } from './streetDetails';
+import { approachGeometry, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring } from './streetDetails';
 
 describe('street geometry', () => {
   it('meets the building threshold and the pavement on a slope', () => {
@@ -23,6 +23,22 @@ describe('street geometry', () => {
         if (p.getY(i) > 0) expect(p.getX(i) > 7 && p.getX(i) < 11).toBe(false);
       }
     }
+  });
+
+  it('ends the sidewalk at the driveway footprint, not at the next full concrete panel', () => {
+    const lo = 3.83, hi = 6.16;
+    const parts = streetDetails([[0, 0], [11, 0]], (x, y) => x >= lo && x <= hi && y > 0 && y < 7);
+    const p = parts.find(m => m.part === 'walk')!.geometry.getAttribute('position');
+    let before = -Infinity, after = Infinity;
+    for (let i = 0; i < p.count; i++) {
+      if (p.getY(i) < 0) continue;
+      const x = p.getX(i);
+      expect(x < lo || x > hi).toBe(true);
+      if (x < lo) before = Math.max(before, x);
+      if (x > hi) after = Math.min(after, x);
+    }
+    expect(lo - before).toBeLessThan(0.01);
+    expect(after - hi).toBeLessThan(0.01);
   });
 
   it('keeps the crown and gutter inside the modeled cross section with continuous material UVs', () => {
@@ -54,6 +70,24 @@ describe('street geometry', () => {
     expect(vergeFringe([[250, 0], [420, 0]], () => false, 64)).toBeNull();
     expect(vergeFringe(line, () => true, 64)).toBeNull();
     expect(vergeFringe(line, () => false, 0)).toBeNull();
+  });
+
+  it('gives exposed soil a taper, limits its mesh, and leaves a driveway opening clear', () => {
+    const path = [[-16, 0], [16, 0]];
+    const covered = (x: number) => x > -3 && x < 3;
+    const g = vergeSoil(path, covered, 108)!;
+    const a = g.getAttribute('position');
+    expect(a.count).toBeGreaterThan(0);
+    expect(a.count).toBeLessThanOrEqual(324);
+    for (let i = 0; i < a.count; i++) {
+      const y = Math.abs(a.getY(i));
+      expect(y).toBeGreaterThan(4.01);
+      expect(y).toBeLessThan(5.22);
+      expect(covered(a.getX(i))).toBe(false);
+      expect(a.getZ(i)).toBeLessThan(0.10);
+    }
+    expect(vergeSoil(path, () => true, 108)).toBeNull();
+    expect(vergeSoil([[130,30],[330,30]], () => false, 108)).toBeNull();
   });
 
   it('seats only the public-street end of a driveway without moving its footprint', () => {
