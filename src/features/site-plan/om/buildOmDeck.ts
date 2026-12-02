@@ -24,12 +24,17 @@ import {
   OM_WHITE as WHITE,
 } from './omTheme';
 
+function utf8ToBase64(text: string): string {
+  if (typeof Buffer !== 'undefined') return Buffer.from(text, 'utf8').toString('base64');
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
+  return btoa(binary);
+}
+
 function svgToDataUrl(svg: string): string {
   if (svg.startsWith('data:')) return svg;
-  const encoded = typeof btoa === 'function'
-    ? btoa(unescape(encodeURIComponent(svg)))
-    : Buffer.from(svg, 'utf8').toString('base64');
-  return `data:image/svg+xml;base64,${encoded}`;
+  return `data:image/svg+xml;base64,${utf8ToBase64(svg)}`;
 }
 
 function creamSlide(pptx: PptxGenJS): PptxGenJS.Slide {
@@ -46,7 +51,7 @@ function addFooter(slide: PptxGenJS.Slide, model: OmDeckModel, page: number, tot
     });
   }
   slide.addText(
-    `${model.audienceLabel}  ·  Parcel Proforma model output  ·  preliminary  ·  ${page} / ${total}`,
+    `${model.audienceLabel}  ·  Parcel Proforma  ·  Confidential  ·  Preliminary  ·  ${page} / ${total}`,
     {
       x: M, y: H - 0.28, w: W - 2 * M, h: 0.2,
       fontSize: 10, color: TAUPE, fontFace: BODY,
@@ -935,7 +940,7 @@ export function createOmPresentation(
 
   if (model.gaps.length) {
     const slide = creamSlide(pptx);
-    addSplitHeadline(slide, 'Package gaps', undefined, 0.4);
+    addSplitHeadline(slide, 'Outstanding items', undefined, 0.4);
     slide.addText(
       model.gaps.map(g => ({ text: g, options: { bullet: { code: '25AA' }, breakLine: true } })),
       { x: M, y: 1.6, w: W - 2 * M, h: 4, fontSize: 16, color: INK, fontFace: BODY },

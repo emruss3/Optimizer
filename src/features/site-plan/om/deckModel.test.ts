@@ -144,8 +144,11 @@ describe('buildOmDeckModel', () => {
     expect(elev.plates?.[0]?.image).toMatch(/elevation-front/);
     expect(model.gaps.every(g => !/floor plans attach/i.test(g))).toBe(true);
     // Institutional copy — no coding jargon in LP narrative
-    const blob = model.slides.map(s => [s.narrative, s.note, s.subtitle].filter(Boolean).join(' ')).join(' ');
-    expect(blob).not.toMatch(/\bn_comps\b|first-class OM|engine returns a|budget array\b/i);
+    const blob = model.slides.map(s => [s.narrative, s.note, s.subtitle, ...(s.riskTable?.flat() ?? [])].filter(Boolean).join(' ')).join(' ')
+      + ' ' + model.gaps.join(' ');
+    expect(blob).not.toMatch(
+      /\bn_comps\b|first-class OM|engine returns a|budget array\b|G3\/G4|package gaps|underwriting returns|catalogue elevation|assigned on this scheme|model output|Financials completes|typed unit program/i,
+    );
   });
 
   it('shows em dashes when soft-cost fields are all null (not $0)', () => {
@@ -224,7 +227,7 @@ describe('buildOmDeckModel', () => {
 
   it('records a proforma gap when financials are missing', () => {
     const model = buildOmDeckModel({ ...base, audience: 'lp', financials: null });
-    expect(model.gaps[0]).toMatch(/Proforma is not priced/);
+    expect(model.gaps[0]).toMatch(/Proforma is not priced.*underwriting/i);
     const overview = model.slides.find(s => s.kind === 'overview')!;
     expect(overview.narrative).toMatch(/not priced/i);
     expect(overview.rails?.[1].rows.every(([, v]) => v === '—' || v)).toBeTruthy();

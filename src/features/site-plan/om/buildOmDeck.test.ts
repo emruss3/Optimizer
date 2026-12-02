@@ -68,7 +68,7 @@ describe('omDeckArrayBuffer', () => {
       financials: null,
       openDiligence: ['Missing SP ordinance'],
     });
-    expect(model.gaps.some(g => /Proforma is not priced/i.test(g))).toBe(true);
+    expect(model.gaps.some(g => /Proforma is not priced.*underwriting/i.test(g))).toBe(true);
     expect(buffer.byteLength).toBeGreaterThan(3_000);
   });
 });

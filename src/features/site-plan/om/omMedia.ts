@@ -39,10 +39,10 @@ export function collectOmHomeMedia(input: OmMediaCollectInput): {
 
   for (const raw of input.designIds ?? []) {
     if (!raw || seen.has(raw)) continue;
+    if (seen.size >= max) break;
     const home = findHome(raw);
     if (!home) continue;
     seen.add(raw);
-    if (seen.size > max) break;
 
     // Ground floor always; upper when present (one plate per level, up to 2).
     for (let level = 0; level < Math.min(2, home.levels.length); level++) {

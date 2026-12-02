@@ -86,7 +86,7 @@ function Footer({ model, page, total, note }: { model: OmDeckModel; page: number
     <div style={{ position: 'absolute', left: '3.3%', right: '3.3%', bottom: '2.2%' }}>
       {note && <div style={{ fontFamily: 'var(--om-body)', fontSize: 12, color: 'var(--om-ink)', marginBottom: 4 }}>{note}</div>}
       <div style={{ fontFamily: 'var(--om-body)', fontSize: 10, color: 'var(--om-taupe)' }}>
-        {model.audienceLabel}  ·  Parcel Proforma model output  ·  preliminary  ·  {page} / {total}
+        {model.audienceLabel}  ·  Parcel Proforma  ·  Confidential  ·  Preliminary  ·  {page} / {total}
       </div>
     </div>
   );
@@ -455,7 +455,7 @@ export function OmSlideView({
                 || (p.svg
                   ? (p.svg.startsWith('data:')
                     ? p.svg
-                    : `data:image/svg+xml;base64,${typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(p.svg))) : ''}`)
+                    : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(p.svg)}`)
                   : null);
               return (
                 <div key={p.label}>
