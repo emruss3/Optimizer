@@ -1,3 +1,4 @@
+import { SUBURBAN_DESIGNS } from './suburbanDesigns';
 import { WEST_HEIMAN_DESIGNS, WEST_HEIMAN_TYPE_DESIGNS } from './westHeimanDesigns';
 import { MIDDLE_TENNESSEE_DESIGNS } from './middleTennesseeDesigns';
 
@@ -629,6 +630,7 @@ export const HOME_DESIGNS: HomeDesign[] = [
     ],
   },
   ...MIDDLE_TENNESSEE_DESIGNS,
+  ...SUBURBAN_DESIGNS,
   ...WEST_HEIMAN_DESIGNS,
   ...WEST_HEIMAN_TYPE_DESIGNS,
 ];

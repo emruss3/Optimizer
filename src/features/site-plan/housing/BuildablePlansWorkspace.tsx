@@ -8,6 +8,8 @@ import type { Element } from '../../../engine/types';
 import type { HomeDesign } from './originalDesigns';
 import { HOME_DESIGNS } from './originalDesigns';
 import { designBounds, program } from './drawings';
+import { modelExterior } from './elevationAssets';
+import { HomePlan } from './PlanIllustrations';
 import NeighborhoodMixEditor, { type MixedHomeCommit } from './NeighborhoodMixEditor';
 import { WEST_HEIMAN_DESIGNS } from './westHeimanDesigns';
 import {
@@ -73,6 +75,7 @@ export default function BuildablePlansWorkspace({
   const [planAccess, setPlanAccess] = useState('all');
   const [planBeds, setPlanBeds] = useState('all');
   const [planScope, setPlanScope] = useState('project');
+  const [inspectPlan, setInspectPlan] = useState<string | null>(null);
   const [placementFilter, setPlacementFilter] = useState('all');
   const [pickedHouses, setPickedHouses] = useState<string[]>([]);
 
@@ -120,7 +123,7 @@ export default function BuildablePlansWorkspace({
       const linked = HOME_DESIGNS.filter((d) => ids.has(d.id));
       return linked.length ? linked : [...WEST_HEIMAN_DESIGNS];
     }
-    return [...HOME_DESIGNS];
+    return planScope === 'suburban' ? HOME_DESIGNS.filter(d => /\bsuburban\b/i.test(d.setting)) : [...HOME_DESIGNS];
   }, [project, planScope]);
   const libraryRows = useMemo(() => {
     const query = planQuery.trim().toLowerCase();
@@ -230,25 +233,31 @@ export default function BuildablePlansWorkspace({
                   <option value="3">3 bedrooms</option>
                   <option value="4+">4 or more bedrooms</option>
                 </select></label>
-                {project && <label>Collection <select value={planScope} onChange={e => setPlanScope(e.target.value)}>
-                  <option value="project">Project plans</option><option value="all">All authored plans</option>
-                </select></label>}
+                <label>Collection <select value={project ? planScope : planScope === 'project' ? 'all' : planScope} onChange={e => setPlanScope(e.target.value)}>
+                  {project && <option value="project">Project plans</option>}
+                  <option value="all">All authored plans</option><option value="suburban">Suburban houses</option>
+                </select></label>
               </div>
               <p role="status">{libraryRows.length} of {libraryDesigns.length} designs shown. Fit is checked in the lot designer.</p>
               {!libraryRows.length && <p>No designs match these filters.</p>}
               <ul data-testid="plans-library-list" style={{ listStyle: 'none', padding: 0, margin: '12px 0' }}>
-                {libraryRows.map(({ design: d, info, bounds: [, , width, depth] }) => (
+                {libraryRows.map(({ design: d, info, bounds: [, , width, depth] }) => {
+                  const preview = modelExterior(d.id, 'front');
+                  return (
                   <li
                     key={d.id}
                     data-testid={`plans-lib-${d.id}`}
-                    style={{ borderBottom: '1px solid #e5e7eb', padding: '10px 0' }}
+                    style={{ borderBottom: '1px solid #e5e7eb', padding: '10px 0', display: 'flex', alignItems: 'center', gap: '12px' }}
                   >
+                    {preview && <img src={preview} width={128} height={72} loading="lazy" decoding="async"
+                      alt={`${d.name} · front view of the planner model`} style={{ width: 'min(30%, 128px)', height: 'auto', borderRadius: 6 }} />}
+                    <div>
                     <strong>{d.name}</strong>
                     <span style={{ display: 'block', fontSize: 12, color: '#4a5c50' }}>
                       {d.setting} · {catalogEvidenceFor(d.id).label}
                     </span>
                     <span style={{ display: 'block', fontSize: 12, color: '#4a5c50' }}>
-                      {info.beds} beds · {d.levels.length} {d.levels.length === 1 ? 'story' : 'stories'} · {ACCESS_LABEL[d.parking]} · {Math.round(width)} × {Math.round(depth)} ft model envelope
+                      {info.beds} beds · {info.heated.toLocaleString('en-US')} SF conditioned study area · {d.levels.length} {d.levels.length === 1 ? 'story' : 'stories'} · {ACCESS_LABEL[d.parking]} · {Math.round(width)} × {Math.round(depth)} ft model envelope
                     </span>
                     <button
                       type="button"
@@ -262,8 +271,22 @@ export default function BuildablePlansWorkspace({
                     >
                       Choose for a lot…
                     </button>
+                    <button type="button" className="home-link" aria-expanded={inspectPlan === d.id}
+                      onClick={() => setInspectPlan(id => id === d.id ? null : d.id)}>
+                      {inspectPlan === d.id ? 'Hide floor plans' : 'Preview floor plans'}
+                    </button>
+                    {inspectPlan === d.id && (
+                      <div>
+                        <p>{d.description}</p>
+                        <p>{d.access}</p>
+                        {d.levels.map((l, i) => <div key={l.name}><h4>{l.name} floor</h4><HomePlan home={d} level={i} /></div>)}
+                        <p>Floor plan shown at its catalog evidence level. Lot fit is checked separately.</p>
+                      </div>
+                    )}
+                    </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
               {lanesContext && (
                 <details data-testid="plans-lanes-seed">
