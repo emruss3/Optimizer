@@ -7,7 +7,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { RotateCcw, Download } from 'lucide-react';
 import type { FinancialsResult } from '../api/planFinancials';
 import { fetchProformaSources, type ProformaSources, type SourcesState } from './sources';
-import { runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
+import { supabase } from '../../../lib/supabase';
+import { LandAcquisition } from './LandAcquisition';
+import { landBasisLabel, type LandTerms } from './supportedLand';
+import { forSaleLand, runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 import { usd, mm, pc, tableWidth, FIN_PAGE } from './FinancialsV5';
 
 type Unit = 'usd' | 'pct' | 'months' | 'per_month' | 'psf' | 'sf' | 'homes';
@@ -15,6 +18,14 @@ interface Spec { key: ForSaleKey; label: string; group: 'Program and price' | 'C
 
 const mult = (x: number) => (Number.isFinite(x) ? `${x.toFixed(2)}×` : '—');
 const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
+
+export type ForSaleEdits = Partial<ForSaleValues> & LandTerms;
+export function forSaleCase(specs: Spec[], edits: ForSaleEdits) {
+  const values = { ...Object.fromEntries(specs.map(s => [s.key, s.value])), ...edits } as ForSaleValues;
+  const limit = forSaleLand(values);
+  values.land = edits.land ?? edits.askingPrice ?? limit ?? 0;
+  return { values, limit };
+}
 
 /** The inputs and where each comes from */
 export function forSaleSpecs(fin: FinancialsResult, src: ProformaSources, homes: number, kind: 'sf' | 'th'): Spec[] {
@@ -39,7 +50,8 @@ export function forSaleSpecs(fin: FinancialsResult, src: ProformaSources, homes:
     { key: 'home_sf', label: 'Home size', group: 'Program and price', unit: 'sf', value: homeSf, source: fin.house_pricing ? (fin.house_pricing.unassignedHomes > 0 ? 'Weighted from the selected houses and the engine allowance for remaining lots' : 'Weighted from the selected houses on the plan') : flag(/^home_size/)?.replace(/^home_size_from_local_homes: /, '') ?? 'The engine\'s home size for the plan', ref: 'fn_plan_financials · vertical qty / homes' },
     { key: 'price_per_home', label: 'Sale price per home', group: 'Program and price', unit: 'usd', value: price, source: flag(/^price_from|resale/)?.replace(/^price_from_new_home_sales: /, 'New-home sales: ') ?? 'The engine\'s sale price for the plan', ref: 'fn_plan_financials · gross sales / homes', chosen: !flag(/^price_from_new_home_sales/) },
     { key: 'price_growth', label: 'Sale price growth', group: 'Program and price', unit: 'pct', value: 0, source: 'Untrended, as the engine prices recorded sales', ref: 'none loaded', chosen: true },
-    { key: 'land', label: 'Land', group: 'Cost', unit: 'usd', value: fin.uses?.land ?? 0, source: flag(/land_is_assessed/) ? 'The parcel\'s assessed value. Replace with the contract price' : 'Land in the engine\'s proforma', ref: 'fn_plan_financials · uses.land', chosen: !!flag(/land_is_assessed/) },
+    { key: 'land', label: 'Land', group: 'Cost', unit: 'usd', value: 0, source: 'Seller ask or design-supported estimate unless manually locked', ref: 'Rolling monthly model' },
+    { key: 'target_margin_on_cost', label: 'Target profit on cost', group: 'Cost', unit: 'pct', value: val('fin_res', 'target_margin_on_cost', 0.10), source: A('fin_res', 'target_margin_on_cost') ? note('fin_res', 'target_margin_on_cost') : 'Editable starting hurdle of 10%', ref: 'Profit divided by total cost before selling costs' },
     r('closing_pct', 'Closing costs (recordation)', 'Cost', 'pct', 'fin_mf', 'closing_pct', 0.0037),
     { key: 'sitework', label: 'Sitework', group: 'Cost', unit: 'usd', value: fin.uses?.sitework ?? 0, source: flag(/sitework_priced_per_lot/) ? 'Priced per lot, not from a takeoff' : 'The plan\'s site takeoff, priced from the cost library', ref: 'fn_plan_financials · uses.sitework', chosen: !!flag(/sitework_priced_per_lot/) },
     { key: 'city_fees', label: 'Permits, capacity and taps', group: 'Cost', unit: 'usd', value: fin.uses?.city_fees ?? 0, source: 'Metro fee schedule priced on the plan', ref: 'cost.fee_schedule · fn_dev_fees' },
@@ -72,7 +84,7 @@ const Field: React.FC<{ spec: Spec; value: number; edited: boolean; onSet: (v: n
   const fmt = (x: number) => ((spec.unit === 'usd' || spec.unit === 'psf') && Math.abs(x) >= 1000 ? x.toLocaleString('en-US', { maximumFractionDigits: 2 }) : String(x));
   const [text, setText] = useState(fmt(shown(spec.unit, value)));
   useEffect(() => { setText(fmt(shown(spec.unit, value))); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
-  const commit = () => { const t = Number(text.replace(/[$,\s]/g, '')); if (Number.isFinite(t)) onSet(spec.unit === 'pct' ? t / 100 : t); else setText(fmt(shown(spec.unit, value))); };
+  const commit = () => { if (text === fmt(shown(spec.unit, value))) return; const t = Number(text.replace(/[$,\s]/g, '')); if (Number.isFinite(t)) onSet(spec.unit === 'pct' ? t / 100 : t); else setText(fmt(shown(spec.unit, value))); };
   if (spec.locked) return <span className="font-semibold tabular-nums text-gray-900">{n0(value)} {suffix[spec.unit]}</span>;
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -173,12 +185,12 @@ export const ForSaleFinancials: React.FC<{
   initialSources?: SourcesState;
   /** the workspace's sources and edits, so Overview shows this tab's answer (audit db04c14) */
   sources?: SourcesState | undefined;
-  overrides?: Partial<ForSaleValues>;
-  onOverrides?: React.Dispatch<React.SetStateAction<Partial<ForSaleValues>>>;
+  overrides?: ForSaleEdits;
+  onOverrides?: React.Dispatch<React.SetStateAction<ForSaleEdits>>;
 }> = ({ fin, ogcFid, address, homes, kind, planLine, initialSources, ...ctl }) => {
   const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
   const src = ctl.sources ?? srcInner;
-  const [overInner, setOverInner] = useState<Partial<ForSaleValues>>({});
+  const [overInner, setOverInner] = useState<ForSaleEdits>({});
   const over = ctl.overrides ?? overInner, setOver = ctl.onOverrides ?? setOverInner;
   const [gran, setGran] = useState<'Annual' | 'Monthly'>('Annual');
   const [toast, setToast] = useState<string | null>(null);
@@ -189,11 +201,20 @@ export const ForSaleFinancials: React.FC<{
     fetchProformaSources(ogcFid).then(d => live && setSrc({ status: 'done', data: d })).catch(e => live && setSrc({ status: 'error', error: e instanceof Error ? e.message : String(e) }));
     return () => { live = false; };
   }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function save() {
+    if (!supabase || !(await supabase.auth.getSession()).data.session) { setToast('Sign in to save a scenario.'); return; }
+    const { error } = await supabase.from('proforma_scenarios').insert({ ogc_fid: ogcFid, current_case: 'Base case',
+      name: `${address} · For-sale`, overrides: { forSale: over }, results: { land: values?.land, supportedLand: limit },
+      client_save_id: crypto.randomUUID() });
+    setToast(error ? `Could not save: ${error.message}` : 'Saved for this parcel.');
+  }
   const specs = useMemo(() => (src.status === 'done' && fin ? forSaleSpecs(fin, src.data, homes, kind) : null), [src, fin, homes, kind]);
-  const values = useMemo(() => (specs ? ({ ...Object.fromEntries(specs.map(s => [s.key, s.value])), ...over } as ForSaleValues) : null), [specs, over]);
+  const acquisition = useMemo(() => specs ? forSaleCase(specs, over) : null, [specs, over]);
+  const values = acquisition?.values;
+  const limit = acquisition?.limit ?? null;
   const r = useMemo(() => (values ? runForSale(values) : null), [values]);
   if (src.status === 'error') return <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">The database inputs did not load: {src.error}</p>;
-  if (!specs || !values || !r) {
+  if (!fin || !specs || !values || !r) {
     const steps: Array<[string, 'done' | 'running' | 'waiting']> = [
       ['The engine prices the design (home size, sale price, site work, fees)', fin ? 'done' : 'running'],
       ['Database inputs load (cadence, loan, waterfall, home costs)', src.status === 'done' ? 'done' : fin || src.status === 'loading' ? 'running' : 'waiting'],
@@ -228,13 +249,14 @@ export const ForSaleFinancials: React.FC<{
           <h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1>
           <p className="text-[15px] text-gray-600">For-sale development · {address}{planLine ? ` · ${planLine}` : ''}</p>
         </div>
+        <button type="button" className="ml-auto rounded border px-3 py-2" onClick={() => void save().catch(() => setToast('Could not save scenario.'))}>Save scenario</button>
         <button type="button" data-testid="fs-export" className="flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-[15px] font-semibold hover:bg-gray-50"
           onClick={() => {
             setToast('Building the workbook…');
             void (async () => {
               try {
                 const [{ buildForSaleWorkbook }, { downloadWorkbook }] = await Promise.all([import('./forSaleExcel'), import('./excelExport')]);
-                const wb = await buildForSaleWorkbook({ specs, values, result: r, address, zoning: null, planLine: planLine ?? null });
+                const wb = await buildForSaleWorkbook({ specs, landBasis: landBasisLabel(over.land !== undefined, over.askingPrice), askingPrice: over.askingPrice, values, result: r, address, zoning: null, planLine: planLine ?? null });
                 await downloadWorkbook(wb, `${address.replace(/[^\w ]+/g, '').trim()} For-Sale Proforma.xlsx`);
                 setToast('Workbook downloaded: the rolling cadence as live formulas, every input sourced on 07 Assumptions, and a tie-out to these figures.');
               } catch (e) { setToast(`The workbook did not build: ${e instanceof Error ? e.message : String(e)}`); }
@@ -248,6 +270,9 @@ export const ForSaleFinancials: React.FC<{
         {n0(values.homes)} {kind === 'th' ? 'townhomes' : 'homes'} start {n0(values.starts_per_month, 1)} a month once the site is ready and close at {n0(values.sales_per_month, 1)} a month. Sales pay the next starts before any equity is called, so equity goes in once and peaks once.
         <span className="ml-2 text-gray-500">{edited ? `${edited} input${edited === 1 ? '' : 's'} edited` : 'All inputs from their sources'}</span>
       </div>
+      <LandAcquisition limit={limit} target={`${pc(values.target_margin_on_cost)} profit on cost`} price={values.land} ask={over.askingPrice}
+        homes={values.homes} locked={over.land !== undefined} onAsk={askingPrice => setOver(o => ({ ...o, askingPrice }))}
+        onLock={land => setOver(o => ({ ...o, land }))} onReset={() => setOver(o => { const next = { ...o }; delete next.land; return next; })} />
       {fin.house_pricing && (
         <Card title="House mix from the drawing" testid="fs-house-mix"
           subtitle="The model uses one vertical cost rate and one sale rate per square foot. This schedule supplies the home count and conditioned area. It does not set bespoke rates by design.">

@@ -22,7 +22,9 @@ function compsMapAvailable(): boolean {
 export const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Development Budget', 'Operating Expenses', 'Financing & Carry', 'Cash Flow', 'GP / LP Waterfall', 'Sensitivity'] as const;
 export type SubTab = (typeof SUBTABS)[number];
 /** Edits by case, and the building program (the same for every case) when it was edited */
-export type Overrides = Partial<Record<CaseName, Partial<ModelValues>>> & { program?: ProgramEdits };
+import { LandAcquisition } from './LandAcquisition';
+import { landBasisLabel, type LandTerms } from './supportedLand';
+export type Overrides = LandTerms & Partial<Record<CaseName, Partial<ModelValues>>> & { program?: ProgramEdits };
 
 const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
 export const usd = (x: number) => (!Number.isFinite(x) ? '—' : x < 0 ? `−$${n0(-x)}` : `$${n0(x)}`);
@@ -85,6 +87,7 @@ export const FinancialsV5: React.FC<{
   // every figure below reads the program as edited here; the plan's program stays the source a reset returns to
   const basis = useMemo(() => (planBasis ? editedBasis(planBasis, overrides.program) : null), [planBasis, overrides.program]);
   const values = useMemo(() => (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides]);
+  const limit = useMemo(() => basis && values ? residualLand(basis.program, values) : null, [basis, values]);
   const model = useMemo(() => (basis && values ? runModel(basis.program, values) : null), [basis, values]);
   const allCases = useMemo(() => (basis ? CASES.map(c => { const v = caseValues(basis, c, overrides); return { c, v, r: runModel(basis.program, v) }; }) : []), [basis, overrides]);
 
@@ -96,7 +99,7 @@ export const FinancialsV5: React.FC<{
     void (async () => {
       const { data: s } = await supabase!.auth.getSession();
       if (!s.session) return;
-      const { data } = await supabase!.from('proforma_scenarios').select('name, overrides, current_case, created_at').eq('ogc_fid', ogcFid).order('created_at', { ascending: false }).limit(1);
+      const { data } = await supabase!.from('proforma_scenarios').select('name, overrides, current_case, created_at').eq('ogc_fid', ogcFid).is('overrides->forSale', null).order('created_at', { ascending: false }).limit(1);
       const row = (data ?? [])[0] as { name: string; overrides: Overrides; current_case: CaseName; created_at: string } | undefined;
       if (row) { setOverrides(row.overrides ?? {}); if (CASES.includes(row.current_case)) setCurrent(row.current_case); flash(`Reopened “${row.name}”`); }
     })();
@@ -127,7 +130,7 @@ export const FinancialsV5: React.FC<{
     flash('Building the workbook…');
     try {
       const { buildWorkbook, downloadWorkbook } = await import('./excelExport');
-      const wb = await buildWorkbook({ basis, cases: Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ModelValues>, current, address, zoning: zoning ?? null, planLine: planLine ?? null, fin: fin! });
+      const wb = await buildWorkbook({ basis, landBasis: landBasisLabel(isOverridden('land'), overrides.askingPrice), askingPrice: overrides.askingPrice, cases: Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ModelValues>, current, address, zoning: zoning ?? null, planLine: planLine ?? null, fin: fin! });
       await downloadWorkbook(wb, `${address.replace(/[^\w ]+/g, '').trim()} Proforma - ${current}.xlsx`);
       flash('Workbook downloaded: 17-tab format, live formulas, every input sourced on 07 Assumptions.');
     } catch (e) { flash(`The workbook did not build: ${e instanceof Error ? e.message : String(e)}`); }
@@ -203,6 +206,9 @@ export const FinancialsV5: React.FC<{
 
       <Kpis r={model} hold={values.hold_years} />
 
+      {tab === 'Summary' && <LandAcquisition limit={limit?.supported ? limit.land : null} target={`${mult(values.target_value_to_cost)} value / cost`}
+        price={values.land} ask={overrides.askingPrice} locked={isOverridden('land')} homes={units}
+        onAsk={askingPrice => setOverrides(o => ({ ...o, askingPrice }))} onLock={price => setValue('land', price)} onReset={() => resetValue('land')} />}
       {tab === 'Summary' && <SummaryView all={allCases} current={current} r={model} fin={fin!} go={setTab} />}
       {tab === 'Market Comps' && <CompsView basis={basis} values={values} excluded={excluded} setExcluded={setExcluded} current={current} apply={(t, v) => setValue(`rent_${t}` as ModelKey, v)} />}
       {tab === 'Revenue & Lease-up' && <RevenueView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} />}
@@ -290,7 +296,7 @@ const NumberField: React.FC<{ spec: InputSpec; value: number; overridden: boolea
   const shown = toDisplay(spec.unit, value);
   const [text, setText] = useState(fmt(shown));
   useEffect(() => { setText(fmt(toDisplay(spec.unit, value))); }, [value, spec.unit]); // eslint-disable-line react-hooks/exhaustive-deps
-  const commit = () => { const t = Number(text.replace(/[$,\s]/g, '')); if (Number.isFinite(t)) onSet(fromDisplay(spec.unit, t)); else setText(fmt(shown)); };
+  const commit = () => { if (text === fmt(shown)) return; const t = Number(text.replace(/[$,\s]/g, '')); if (Number.isFinite(t)) onSet(fromDisplay(spec.unit, t)); else setText(fmt(shown)); };
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
       <span className={`inline-flex items-center rounded-md border px-2 py-1 ${overridden ? 'border-amber-400 bg-amber-50' : 'border-gray-300'}`}>
@@ -665,7 +671,7 @@ const SensitivityView: React.FC<{ basis: FinanceBasis; values: ModelValues }> = 
         <Table cols={['', ...rents.map(s2 => `Rent ${s2 > 0 ? '+' : ''}${pc(s2, 0)}`)]} rows={yoc.map((row, i) => [`Hard cost $${n0(values.hard_cost_psf * (1 + costs[i]!), 0)} / GSF`, ...row.map((x, j) => <span key={j} className={i === 2 && j === 2 ? 'rounded px-1 font-semibold outline outline-2 outline-blue-600' : ''}>{pc(x, 2)}</span>)])} />
       </Card>
       <Card title="Residual land value" subtitle={`The land price at which value over total cost meets the ${n0(values.target_value_to_cost, 2)}× target (cost.assumption · fin_mf.target_value_to_cost).`} testid="fin5-residual">
-        <p className="text-[22px] font-semibold">{land.supported ? usd(land.land) : '$0'}</p>
+        <p className="text-[22px] font-semibold">{land.supported ? usd(land.land) : 'No supported bid'}</p>
         <p className="text-[13px] text-gray-600">{land.supported ? `Against ${usd(values.land)} in this case.` : `Even with free land the plan reaches ${n0(land.vtcAtZero, 2)}×, short of the target.`}</p>
       </Card>
     </>

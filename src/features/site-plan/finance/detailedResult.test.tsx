@@ -2,10 +2,9 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, within, cleanup } from '@testing-library/react';
 vi.mock('../../../lib/supabase', () => ({ supabase: null }));
 import { FinancialsV5 } from './FinancialsV5';
-import { ForSaleFinancials, forSaleSpecs } from './ForSaleFinancials';
+import { ForSaleFinancials, forSaleCase, forSaleSpecs } from './ForSaleFinancials';
 import { OverviewPage } from '../ui/ProjectPages';
 import { rentalBasis, rentalHeadline, forSaleHeadline } from './detailedResult';
-import type { ForSaleValues } from './forSaleModel';
 import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
 import { HEIMAN_FIN, HEIMAN_SRC } from './__fixtures__/heimanForSale';
 
@@ -32,7 +31,7 @@ describe('one financial answer for a design (audit db04c14)', () => {
 
   it('Overview and the for-sale Financials tab agree on cost, profit, peak equity and IRR', () => {
     const specs = forSaleSpecs(HEIMAN_FIN, HEIMAN_SRC, 148, 'sf');
-    const h = forSaleHeadline(Object.fromEntries(specs.map(s => [s.key, s.value])) as unknown as ForSaleValues);
+    const h = forSaleHeadline(forSaleCase(specs, {}).values);
     render(<ForSaleFinancials fin={HEIMAN_FIN} ogcFid={554126} address="2700 W HEIMAN ST" homes={148} kind="sf" sources={{ status: 'done', data: HEIMAN_SRC }} />);
     const fin = { equity: kpi('fs-kpis', 'Peak equity'), irr: kpi('fs-kpis', 'Levered IRR'), profit: kpi('fs-kpis', 'Profit') };
     cleanup();

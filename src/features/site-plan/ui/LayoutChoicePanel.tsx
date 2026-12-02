@@ -78,6 +78,7 @@ export function LayoutChoicePanel({
   thV3Error?: string | null;
   /** parking and floor area of the layout on the sheet now, as the workspace states them */
   shownFacts?: {
+    supportedLand?: string | null;
     parking?: string | null;
     floorArea?: string | null;
     guestSupply?: number | null;
@@ -167,6 +168,7 @@ export function LayoutChoicePanel({
               const kept = retained[kind];
               return kept
                 ? {
+                    supportedLand: kept.supportedLand,
                     parking: kept.parking,
                     floorArea: kept.floorArea,
                     guestSupply: kept.guestSupply,

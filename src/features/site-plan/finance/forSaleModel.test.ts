@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { runForSale, schedule, forSaleByYear, type ForSaleValues } from './forSaleModel';
+import { forSaleLand, runForSale, schedule, forSaleByYear, type ForSaleValues } from './forSaleModel';
 
 // 2700 W Heiman St (R6, 148 lots): the engine's for-sale proforma and cost.assumption fin_res, 2026-12-01
 export const HEIMAN: ForSaleValues = {
-  homes: 148, home_sf: 2196, price_per_home: 93602304 / 148, land: 879900, closing_pct: 0.0037, sitework: 5786413, city_fees: 1055044,
+  target_margin_on_cost: 0.10, homes: 148, home_sf: 2196, price_per_home: 93602304 / 148, land: 879900, closing_pct: 0.0037, sitework: 5786413, city_fees: 1055044,
   vertical_psf: 175.93, gc_fee_per_home: 30000, soft_pct: 0.0977, site_months: 12, build_months: 7, starts_per_month: 4, sales_per_month: 4,
   sale_lag_months: 1, selling_cost_pct: 0.06, price_growth: 0, cost_growth: 0, loan_ltc: 0.7, sofr: 0.0398, loan_spread: 0.035, loan_fee_pct: 0.01,
   gp_coinvest_pct: 0.1, pref_rate: 0.08, tier2_hurdle_irr: 0.15, tier2_lp_share: 0.8, tier3_lp_share: 0.7,
@@ -55,5 +55,16 @@ describe('for-sale development on a rolling cadence', () => {
     const rolling = runForSale(HEIMAN);
     const allAtOnce = runForSale({ ...HEIMAN, starts_per_month: 148, sales_per_month: 148 });
     expect(rolling.capital.peakEquity).toBeLessThan(allAtOnce.capital.peakEquity);
+  });
+});
+
+describe('supported land on the six-home Delk design', () => {
+  const delk = { ...HEIMAN, homes: 6, home_sf: 2110, price_per_home: 605570, sitework: 234584, city_fees: 46793, soft_pct: 0.09766 };
+  it('finds the maximum whole-dollar bid and reports an unreachable hurdle', () => {
+    expect(forSaleLand(delk)).toBe(56917);
+    expect(runForSale({ ...delk, land: 56917 }).totals.marginOnCost).toBeGreaterThanOrEqual(0.10);
+    expect(runForSale({ ...delk, land: 56918 }).totals.marginOnCost).toBeLessThan(0.10);
+    expect(forSaleLand({ ...delk, target_margin_on_cost: 0.15 })).toBeNull();
+    expect(forSaleLand({ ...delk, sales_per_month: 1 })).toBeLessThan(56917);
   });
 });

@@ -17,7 +17,10 @@
  */
 import { irrAnnual, waterfall, type ModelValues, type Position } from './devModel';
 
+import { solveLand } from './supportedLand';
+
 export interface ForSaleValues {
+  target_margin_on_cost: number;
   homes: number;
   home_sf: number;
   price_per_home: number;
@@ -193,6 +196,14 @@ export function runForSale(v: ForSaleValues): ForSaleResult {
 }
 
 /** Annual roll-up: year 0 is closing (month 0), year n is months 12(n-1)+1 .. 12n */
+export function forSaleLand(v: ForSaleValues): number | null {
+  if (!(v.homes > 0 && v.price_per_home > 0 && v.target_margin_on_cost >= 0)) return null;
+  return solveLand(land => {
+    const { profit, totalCost } = runForSale({ ...v, land }).totals;
+    return profit - v.target_margin_on_cost * totalCost;
+  });
+}
+
 export function forSaleByYear(r: ForSaleResult) {
   const years = Math.ceil(r.timeline.duration / 12);
   return Array.from({ length: years + 1 }, (_, y) => {

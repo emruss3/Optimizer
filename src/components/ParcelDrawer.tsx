@@ -158,7 +158,7 @@ const ParcelDrawer = React.memo(function ParcelDrawer({ parcel, isOpen, onClose,
                   <span>Site Planner</span>
                 </button>
                 <p className="mt-2 text-xs text-gray-600" data-testid="parcel-design-first">
-                  Underwriting prices the site design the planner draws. Open the Site Planner to design this site; its Financials tab prices that design.
+                  Open the Site Planner to draw a design. Financials estimates the land price that design supports and compares it with a seller’s asking price when entered.
                 </p>
               </div>
 
