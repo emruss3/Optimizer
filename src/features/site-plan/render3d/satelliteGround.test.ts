@@ -107,6 +107,18 @@ describe('loadSatelliteGround Mapbox → Esri fallback', () => {
     return fakeTex;
   }
 
+  function stubObjectUrls() {
+    // jsdom may omit blob URL helpers; install then spy so call sites stay on URL.*.
+    if (typeof URL.createObjectURL !== 'function') {
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => '' });
+    }
+    if (typeof URL.revokeObjectURL !== 'function') {
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => {} });
+    }
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  }
+
   it('uses Esri when Mapbox Static returns an error', async () => {
     stubTextureLoad();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -122,8 +134,7 @@ describe('loadSatelliteGround Mapbox → Esri fallback', () => {
       } as Response;
     });
     vi.stubGlobal('fetch', fetchMock);
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    stubObjectUrls();
 
     const ground = await loadSatelliteGround({
       origin: NASHVILLE,
@@ -149,8 +160,7 @@ describe('loadSatelliteGround Mapbox → Esri fallback', () => {
       blob: async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }),
     }) as Response);
     vi.stubGlobal('fetch', fetchMock);
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
-    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    stubObjectUrls();
 
     const ground = await loadSatelliteGround({
       origin: NASHVILLE,
