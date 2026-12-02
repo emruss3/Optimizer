@@ -192,6 +192,8 @@ export function buildMassingData(
   terrain?: import('../render3d/terrain').Terrain | null;
   /** Explicit proposed surface and controls for a reference render. Never a solver input. */
   referenceGrade?: import('../render3d/terrain').ReferenceGradeControls;
+  /** Explicit design runs in local metres. Profiles are never applied to an entire road polygon. */
+  referenceCurbRuns?: { id: string; back: [[number, number], [number, number]]; outside: 'left' | 'right' }[];
 } {
   const drawable = elements.filter(massingDrawable);
   if (drawable.length === 0)
@@ -788,8 +790,21 @@ export function buildMassingData(
     const v = m(point2274To3857(q)); return [v[0] ?? 0, v[1] ?? 0];
   };
   const terrain = ground?.topo ? makeTerrain(ground.topo, toLocal2274) : null;
-  const reference = (drawable.find(e => e.type === 'road' && e.id.startsWith('lanes-final-sp-road-') &&
-    e.metadata?.source === 'imported' && e.properties?.referenceTopography)?.properties.referenceTopography) as import('../housing/theLanesCivil').LanesApprovedGrade | undefined;
+  const civil = drawable.find(e => e.type === 'road' && e.id.startsWith('lanes-final-sp-road-') &&
+    e.metadata?.source === 'imported' && e.properties?.referenceTopography)?.properties;
+  const reference = civil?.referenceTopography as import('../housing/theLanesCivil').LanesApprovedGrade | undefined;
+  const referenceCurbRuns: NonNullable<MassingData['referenceCurbRuns']> = [];
+  if (Array.isArray(civil?.referenceCurbRuns)) {
+    for (const run of civil.referenceCurbRuns.slice(0, 64)) {
+      if (!run || typeof run.id !== 'string' || (run.outside !== 'left' && run.outside !== 'right') ||
+        !Array.isArray(run.back) || run.back.length !== 2 || !run.back.every((p: unknown) =>
+          Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) continue;
+      const back: [[number, number], [number, number]] = [toLocal2274(run.back[0]), toLocal2274(run.back[1])];
+      const length = Math.hypot(back[1][0] - back[0][0], back[1][1] - back[0][1]);
+      if (!Number.isFinite(length) || length <= 0.4 || length > 100) continue;
+      referenceCurbRuns.push({ id: run.id, back, outside: run.outside });
+    }
+  }
   let referenceGrade: import('../render3d/terrain').ReferenceGradeControls | undefined;
   if (reference && reference.grid && Array.isArray(reference.heightsFt)) {
     const { cols, rows, spacing_ft, origin_x, origin_y } = reference.grid;
@@ -814,6 +829,7 @@ export function buildMassingData(
     });
   }
   return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain, ...(referenceGrade ? { referenceGrade } : {}),
+    ...(referenceCurbRuns.length ? { referenceCurbRuns } : {}),
     aerialAzimuth: clearestAzimuth(
       contextPolygons.filter(c => c.elevation > 1).map(c => {
         const r = c.polygon[0] ?? [];

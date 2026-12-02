@@ -181,6 +181,7 @@ export function appearanceRevision(elements: Element[], housingDesignId?: string
     if (el.id.startsWith('lanes-final-sp-road-')) {
       if (Array.isArray(p.referenceTrees)) eat(JSON.stringify(p.referenceTrees));
       if (p.referenceTopography) eat(JSON.stringify(p.referenceTopography));
+      if (p.referenceCurbRuns) eat(JSON.stringify(p.referenceCurbRuns));
     }
     if (p.housingDesignId == null && p.housingAssetVersion == null && p.housePlan == null) continue;
     const render = resolveHomeRender(p);

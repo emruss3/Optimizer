@@ -23,7 +23,7 @@ import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePl
 import { drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
 import { GROUND } from './groundLayers';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
-import { approachCut, approachGeometry, extendApproachOnPaving, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
+import { approachCut, approachGeometry, civilCurbSection, extendApproachOnPaving, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
 // ez-tree carries its bark and leaf pictures inside it (about 4 MB): it is fetched only when a model
@@ -690,6 +690,32 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // 6 m, so nothing of the ground is lost, and the view opens sooner
   const lattice = data.referenceGrade ? 3 : 6;
   const groundAt = (x: number, y: number) => (laid ? latticeHeight(laid, x, y, lattice) : 0);
+  const referenceCurbs = real && data.referenceGrade ? (data.referenceCurbRuns ?? []).flatMap(run => {
+    const [a, b] = run.back;
+    const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
+    if (length < .4) return [];
+    const sign = run.outside === 'left' ? 1 : -1;
+    const outward: [number, number] = [-sign * dy / length, sign * dx / length];
+    const width = .762;
+    const offset = (t: number, d: number): [number, number] =>
+      [a[0] + t * dx + d * outward[0], a[1] + t * dy + d * outward[1]];
+    const streetAt = (t: number, d: number) => {
+      const [x, y] = offset(t, d);
+      return data.polygons.some(p => p.kind === 'street' && !p.building && !p.mappedAlley && pointInPolygon(x, y, p.polygon));
+    };
+    // Stored reference roads may be edited. Skip rather than cut the asphalt
+    // if the author-supplied trace no longer follows a consistent road edge.
+    if (![.02, .25, .5, .75, .98].every(t => streetAt(t, -.25) && !streetAt(t, .15))) return [];
+    const segments = Math.ceil(length / 0.75);
+    const stations = Array.from({ length: segments + 1 }, (_, i) => {
+      const at = offset(i / segments, -width);
+      return { at, elevation: groundAt(...at) + GROUND.pavement, outward };
+    });
+    const cut = approachCut({ start: offset(0, -width / 2), end: offset(1, -width / 2), width: width + .008,
+      threshold: 0, pavement: 0, kind: 'apron' });
+    return [{ id: run.id, stations, cut }];
+  }) : [];
+  const curbCuts = referenceCurbs.flatMap(run => run.cut ? [run.cut] : []);
   const approaches: ApproachAnchor[] = [];
   const slabs = data.referenceGrade ? data.slabs.map(s => {
     if (!s.approach) return s;
@@ -1016,7 +1042,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // Planned streets in Rendering are freshly paved. The mapped block's
     // roads still use the weathered scan, as do the default alley and Review.
     const finish = real && p.kind === 'street' && !p.mappedAlley && m.surface === 'asphalt' ? 'fresh-asphalt' : m.surface;
-    put(`${finish}|flat`, joined, m.color);
+    const edged = p.kind === 'street' && !p.mappedAlley && curbCuts.length ? cutGround(joined, curbCuts) : joined;
+    if (edged !== joined) joined.dispose();
+    put(`${finish}|flat`, edged, m.color);
+  }
+  for (const run of referenceCurbs) {
+    owner = `curb:${run.id}`;
+    put('concrete|solid', civilCurbSection('ndot-st200', run.stations), [205, 197, 186, 255], true);
   }
   // in review the edges of the streets and drives are drawn in amber: the access is what is being checked
   for (const [index, c] of data.curbs.entries()) {

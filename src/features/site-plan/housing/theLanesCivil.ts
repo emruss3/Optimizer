@@ -13,6 +13,8 @@ export interface LanesCivilData {
   roads: number[][][][];
   walks: { id: string; path: number[][] }[];
   trees: { id: string; at: number[]; species: string }[];
+  /** Back-of-curb trace from the approved plan face, rendered only. */
+  curbRuns?: Array<{ id: string; back: [[number, number], [number, number]]; outside: 'left' | 'right' }>;
 }
 
 export type LanesApprovedGrade = Pick<ParcelTopo, 'datum' | 'units' | 'source' | 'spacing_ft' | 'grid'> & { heightsFt: number[] };
@@ -95,6 +97,7 @@ export function withLanesCivil(block: LanesBlock, data: LanesCivilData, grade: L
   // plans and still exports, without creating counted landscape polygons.
   roads[0]!.properties.referenceTrees = trees;
   roads[0]!.properties.referenceTopography = grade;
+  roads[0]!.properties.referenceCurbRuns = data.curbRuns;
   const homesAndGround = kept.flatMap(e => corrected.has(e.id) ? corrected.get(e.id) ?? [] : [e]);
   return { elements: [...homesAndGround, ...roads, ...walks], treeCount: trees.length };
 }
