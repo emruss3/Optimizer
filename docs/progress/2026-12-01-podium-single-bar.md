@@ -65,3 +65,27 @@ already run from the street; podium plans were the broken case.
 **App (3D).** Every garage entry now gets its own apron across the verge to the street, and a garage inside a building
 no longer competes for the one site apron. Straight edges sent with a vertex part way along are read as one edge, so
 the apron is the entry's full width, not half of it.
+
+## Courtyard pool (release podium-courtyard-pool-1, 2026-12-02)
+
+Owner: "We should have a pool inside the courtyard." `mf_podium.courtyard_pool` (on): a pool deck up to 60 x 30 ft (the
+wrap generator's), 12 ft clear of the buildings, at the court's widest point and turned to its long axis, in the deck
+courtyard (else a courtyard at grade). The court gets the pool cut out; the pool goes out as the `amenity` "Pool deck".
+Measured on 8 podium plans: all 8 get a pool (410-1,800 sf; 6 on the deck, 2 at grade), 12-49 ft clear, units unchanged.
+
+# Rezoning scenarios draw and price under the target district (release rezone-scenario-compile-1, 2026-12-02)
+
+Owner: "make the planner draw and price under the rezoned district."
+
+- `fn_rezone_standards(fid, district, use)`: the district's standards for the use, from jurisdiction_zoning_standards
+  (apartments: the multifamily row, else the mixed-use row; lots: the single/two-family row). A cap the district does
+  not set is sent as JSON null, and `fn_resolve_design_context` now clears that cap.
+- `fn_compile_planner_context(..., p_user_intent.rezone_district)`: builds the standards itself (never from the
+  caller), compiles a separate context (its own fingerprint), entitlement path `rezone_scenario`, not by right, and
+  returns `rezone {district, from_district, standards}`. A district that does not allow the use is refused by name.
+- Measured: 488614 (MUG) as zoned 489 units / 6 st (podium); under MUL 252 / 3 st (wrap); under RM20 103 / 2 st.
+  2400 W Heiman (R6) under RM40: 374 apartments / 4 st (RM40 caps 526); apartments under R6: refused.
+- App: choosing a district that allows apartments recompiles the context under it and redraws; the header chip says
+  "drawn and priced under RM40, not by right"; units, floor area and FAR caps are the district's; Financials' plan line
+  is labelled; the as-zoned max-buildout panel is replaced by a note. A district that allows only lots is labelled:
+  the lot engine (fn_sf_v1_plan) still draws as zoned.

@@ -127,7 +127,9 @@ export const ProjectContextRow: React.FC<{
   /** homes and building SF against their limits, beside the acreage on every tab (owner, 12-01) */
   facts?: OverviewFact[];
   /** a rezoning scenario under test: its cap beside the by-right figures, labelled as a scenario */
-  rezone?: { district: string; maxHomes: number; summary: string } | null;
+  /** drawn: the plan on the sheet was compiled under the district; pending: it is being redrawn; lotsOnly: the district
+   *  allows only lots, which the lot engine still draws under the current zoning */
+  rezone?: { district: string; maxHomes: number; summary: string; status?: 'drawn' | 'pending' | 'lotsOnly' } | null;
 }> = ({ address, zoning, acres, optionLabel, options, activeOptionId, onOption, revision, facts = [], rezone = null }) => {
   const choosable = !!onOption && options.length > 1;
   return (
@@ -138,6 +140,9 @@ export const ProjectContextRow: React.FC<{
       {rezone && (
         <span className="rounded-md border border-violet-300 bg-violet-50 px-2 py-0.5 text-[13px] font-semibold text-violet-900" title={rezone.summary} data-testid="project-rezone">
           Rezoning scenario · {rezone.district}: up to {Math.round(rezone.maxHomes).toLocaleString('en-US')} homes
+          {rezone.status === 'drawn' && <span className="ml-1.5 font-normal" data-testid="project-rezone-status">· drawn and priced under {rezone.district}, not by right</span>}
+          {rezone.status === 'pending' && <span className="ml-1.5 font-normal" data-testid="project-rezone-status">· redrawing under {rezone.district}…</span>}
+          {rezone.status === 'lotsOnly' && <span className="ml-1.5 font-normal" data-testid="project-rezone-status">· {rezone.district} allows lots only; the lot plan is still drawn as zoned</span>}
         </span>
       )}
       {facts.map(f => {
