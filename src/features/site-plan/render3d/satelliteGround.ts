@@ -213,6 +213,26 @@ export function imageryAspectRatio(req: ImageryRequest): { bbox: number; pixels:
   return { bbox, pixels };
 }
 
+/** Fetch imagery as a blob URL so WebGL textures work even when Image CORS is flaky. */
+async function textureFromUrl(url: string): Promise<THREE.Texture> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Satellite imagery HTTP ${res.status}`);
+  const blob = await res.blob();
+  if (!blob.type.startsWith('image/')) throw new Error(`Satellite imagery was ${blob.type || 'not an image'}`);
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const loader = new THREE.TextureLoader();
+    const texture = await loader.loadAsync(objectUrl);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+    texture.needsUpdate = true;
+    return texture;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export async function loadSatelliteGround(opts: {
   origin: GroundOrigin;
   extent: number;
@@ -225,11 +245,7 @@ export async function loadSatelliteGround(opts: {
   const req = mapboxImageryRequest(opts.origin, bounds, token ?? '', opts.size)
     ?? esriImageryRequest(opts.origin, bounds, opts.size);
   if (!req) throw new Error('Satellite ground needs a real site origin.');
-  const texture = await new THREE.TextureLoader().loadAsync(req.url);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.needsUpdate = true;
+  const texture = await textureFromUrl(req.url);
   return {
     texture,
     bounds,
