@@ -252,12 +252,21 @@ describe('a clubhouse', () => {
 });
 
 describe('an outdoor pool deck', () => {
-  it('draws a paved surface with no windows or roof (Main St live audit)', () => {
+  it('draws an open deck with low paving and localized shade, not a building roof (Main St live audit)', () => {
     const h = buildingHeight('amenity', 1);
     const a = buildArchitecture('pool', 'Pool deck', rect(18, 9), 'amenity', h, [[9, -4]], 1, 'modern');
     expect(a.glass).toHaveLength(0);
     expect(a.flats.every(f => f.surface === 'panel' || f.surface === 'railing' || f.surface === 'plain')).toBe(true);
-    expect(Math.max(...a.slabs.map(top))).toBeLessThan(1.5);
+    expect(a.slabs.every(s => s.part === 'base' || s.part === 'detail')).toBe(true);
+    expect(Math.max(...walls(a).map(top))).toBeLessThan(0.2);
+    const raised = a.slabs.filter(s => top(s) >= 1.5);
+    expect(raised.length).toBeGreaterThan(0);
+    for (const furnishing of raised) {
+      expect(furnishing.part).toBe('detail');
+      expect(top(furnishing)).toBeLessThan(2.5);
+      const [minX, maxX, minY, maxY] = span([furnishing]);
+      expect(Math.max(maxX! - minX!, maxY! - minY!)).toBeLessThanOrEqual(1.81);
+    }
     expect(a.slabs.some(s => s.surface === 'pool-water')).toBe(true);
     expect(a.slabs.find(s => s.surface === 'pool-deck')?.polygon).toHaveLength(2);
     // Clubhouse path still encloses; pool must not reuse that glass count
