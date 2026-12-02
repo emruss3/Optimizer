@@ -284,6 +284,8 @@ export interface SiteModelOptions {
   canopyOpacity?: number;
   /** Leave the existing neighbourhood out. */
   noContext?: boolean;
+  /** Turn off inferred privacy fences in catalog display scenes. */
+  decorativeFences?: boolean;
   /** Show the existing buildings as plain white solids on a bare ground: for
    *  a plan seen from above, where the surroundings must not compete. */
   clayContext?: boolean;
@@ -865,7 +867,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   if (data.lots.length && !opts.review) {
     // A driveway alone does not establish which lot line is the street frontage.
     // Do not invent fences on drive-only schemes where they can block a modeled approach.
-    const hasMappedStreet = data.roads.length > 0 || data.polygons.some(p => p.kind === 'street');
+    const frontage = [...data.roads.map(r => r.path), ...data.polygons.flatMap(p => p.kind === 'street' ? p.polygon.slice(0, 1) : [])];
+    const hasMappedStreet = frontage.length > 0;
     const pads = data.polygons.filter(p => p.building).map(p => (p.polygon[0] ?? []).map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]));
     const paved: Array<[number, number]> = data.polygons.filter(p => !p.building && SITE[p.kind ?? ''] && SITE[p.kind ?? '']?.surface !== 'grass').flatMap(p => (p.polygon[0] ?? []).map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]));
     const middle = (r: Array<[number, number]>): [number, number] => { const n = Math.max(1, r.length); return [r.reduce((a, q) => a + q[0], 0) / n, r.reduce((a, q) => a + q[1], 0) / n]; };
@@ -877,11 +880,21 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const t = 0.985 + ((i * 37) % 7) / 180;
       put('grass|flat', real ? turfSheet(ring, LOT_LAWN_Z) : prism([ring.map(q => [q[0], q[1], 0])], LOT_LAWN_Z), [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
       const pad = pads.find(r => r.length >= 3 && pointInPolygon(middle(r)[0], middle(r)[1], [ring]));
-      if (!hasMappedStreet || !pad || !paved.length) return;
+      if (opts.decorativeFences === false || !hasMappedStreet || !pad || !paved.length) return;
       // the house faces the nearest pavement; the fence stands on the lot lines behind the middle of the house
       const c = middle(pad);
-      let near = paved[0] as [number, number], best = Infinity;
-      for (const q of paved) { const d = (q[0] - c[0]) ** 2 + (q[1] - c[1]) ** 2; if (d < best) { best = d; near = q; } }
+      let near: [number, number] | undefined, best = Infinity;
+      // Use the length of the mapped street, not endpoints or an arbitrary paved surface.
+      for (const path of frontage) for (let j = 1; j < path.length; j++) {
+        const a = path[j - 1]!, b = path[j]!;
+        const ax = a[0] ?? 0, ay = a[1] ?? 0, dx = (b[0] ?? 0) - ax, dy = (b[1] ?? 0) - ay;
+        const len2 = dx * dx + dy * dy;
+        if (!len2) continue;
+        const t = Math.max(0, Math.min(1, ((c[0] - ax) * dx + (c[1] - ay) * dy) / len2));
+        const px = ax + t * dx, py = ay + t * dy, d = (px - c[0]) ** 2 + (py - c[1]) ** 2;
+        if (d < best) { best = d; near = [px, py]; }
+      }
+      if (!near || best < 0.01) return;
       const fl = Math.hypot(near[0] - c[0], near[1] - c[1]) || 1, fx = (near[0] - c[0]) / fl, fy = (near[1] - c[1]) / fl;
       for (let k = 0; k < ring.length - 1; k++) {
         const a = ring[k] as [number, number], b = ring[k + 1] as [number, number];

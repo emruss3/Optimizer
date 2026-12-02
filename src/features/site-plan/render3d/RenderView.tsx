@@ -612,7 +612,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         light, review, planLines: planLines && !present, alleyPavers: usePavers,
         ...(satelliteStatus === 'ready' && satellite ? { satelliteSurroundings: satellite } : {}),
       });
-      stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review });
+      stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length });
     } catch (err) {
       fail.current(err instanceof Error ? err : new Error(String(err)));
       return;
@@ -860,7 +860,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       r.highlight = null;
     }
     const target = selectedId ? r.model.pick.find(m => m.userData.id === selectedId) : undefined;
-    if (target && !homeCompare) {
+    if (target && !homeCompare && r.review) {
       const mesh = new THREE.Mesh(target.geometry, new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
       mesh.scale.setScalar(1.003);
       mesh.position.copy(target.position);
@@ -868,7 +868,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       r.highlight = mesh;
     }
     r.request();
-  }, [selectedId, ready, built, homeCompare]);
+  }, [selectedId, ready, built, homeCompare, look, present]);
 
   async function captureComparison() {
     const r = rig.current, cv = canvas.current;
@@ -882,6 +882,13 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const image = Uint8Array.from(atob(png.split(',')[1]!), c => c.charCodeAt(0));
     r.request();
     return { camera, image };
+  }
+
+  async function captureNativeStill() {
+    const r = rig.current;
+    if (!r || !painted) throw new Error('Wait for the current scene before capturing a still.');
+    try { return await r.stage.capture4k(r.camera); }
+    finally { if (rig.current === r) r.request(); }
   }
 
   const snapshot = useCallback((fileName?: string) => {
@@ -1092,7 +1099,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       {showy && renderCamera !== null && (
         <Render4kPanel key={JSON.stringify([scene.identity.key, scene.identity.planRevision, scene.identity.appearanceRevision, archStyle, sunKey, sunHour, savedPlanId])}
           data={data} scene={scene} style={archStyle} sunKey={sunKey} sunHour={sunHour} camera={renderCamera}
-          grossSf={grossSf} savedPlanId={savedPlanId} alleyPavers={usePavers} captureComparison={captureComparison}
+          grossSf={grossSf} savedPlanId={savedPlanId} alleyPavers={usePavers} captureComparison={captureComparison} captureNativeStill={captureNativeStill}
           comparisonBlocked={planLines ? 'Turn off Plan lines for the comparison.' : selectedId ? 'Clear the building selection for the comparison.' : undefined} onClose={() => setRenderCamera(null)} />
       )}
       {photo.status === 'working' && (
