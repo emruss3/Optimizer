@@ -130,6 +130,8 @@ export interface SfV1House {
   garage?: boolean | null;
   turned?: boolean | null;
   source?: string | null;
+  /** an authored design from the app's catalogue (housing/originalDesigns), when the engine picked one */
+  design_id?: string | null;
 }
 
 /** "4 bed · 3,184 sf", or null when the lot carries only the generic pad. */
@@ -864,6 +866,8 @@ export function sfV1ToElements(
         use: 'residential',
         house: true,
         housePlan: house?.plan ?? undefined,
+        // the engine's authored design for this lot (training.house_catalog.design_id): the starter screening tries it first
+        engineDesignId: house?.design_id ?? undefined,
         floorplanId: house?.floorplan_id ?? undefined,
         houseBeds: house?.beds ?? undefined,
         houseBaths: house?.baths ?? undefined,
