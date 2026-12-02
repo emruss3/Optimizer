@@ -914,7 +914,11 @@ export const DocumentsPage: React.FC<{
       const model = await onGenerateOmDeck(audience);
       if (model?.gaps?.length) setOmGaps(model.gaps);
     } catch (err) {
-      setOmError(err instanceof Error ? err.message : String(err));
+      const raw = err instanceof Error ? err.message : String(err);
+      // Stale tab after a production redeploy: the lazy OM chunk hash 404s.
+      setOmError(/Failed to fetch dynamically imported module/i.test(raw)
+        ? 'A newer app build is live — refresh this page, then download again.'
+        : raw);
     } finally {
       setOmBusy(false);
     }

@@ -6531,7 +6531,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               omReady={!!metrics}
               omBlockedReason={exportBlocked}
               onGenerateOmDeck={async audience => {
-                const { downloadOmDeck } = await import('./om/buildOmDeck');
+                let downloadOmDeck: typeof import('./om/buildOmDeck').downloadOmDeck;
+                try {
+                  ({ downloadOmDeck } = await import('./om/buildOmDeck'));
+                } catch (err) {
+                  const raw = err instanceof Error ? err.message : String(err);
+                  if (/Failed to fetch dynamically imported module/i.test(raw)) {
+                    throw new Error('A newer app build is live — refresh this page, then download again.');
+                  }
+                  throw err;
+                }
                 const fin = pricedFin;
                 const still = stillState.status === 'done' ? stillState.src : null;
                 const diligence = complianceList
