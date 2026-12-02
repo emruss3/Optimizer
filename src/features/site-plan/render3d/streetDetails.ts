@@ -136,6 +136,32 @@ class Faces {
   }
 }
 
+/**
+ * Give a threshold assembly enough length to meet graded pavement, but
+ * only within its own accepted walk/apron footprint. Stop at a hole or
+ * break even when another piece of paving lies beyond it.
+ */
+export function extendApproachOnPaving(
+  approach: NonNullable<RenderSlab['approach']>,
+  covered: Covered,
+  maxExtensionM: number,
+): NonNullable<RenderSlab['approach']> {
+  const { start, end, width } = approach;
+  const dx = end[0] - start[0], dy = end[1] - start[1], length = Math.hypot(dx, dy);
+  if (length < 0.18 || maxExtensionM <= 0) return approach;
+  const ux = dx / length, uy = dy / length;
+  const inside = (t: number) => [-0.44, 0, 0.44].every(w =>
+    covered(end[0] + ux * t - uy * w * width, end[1] + uy * t + ux * w * width));
+  if (!inside(0)) return approach;
+  let last = 0;
+  for (let d = Math.min(0.09, maxExtensionM); d <= maxExtensionM + 1e-6; d += 0.09) {
+    if (!inside(d)) break;
+    last = d;
+  }
+  if (last < 0.08) return approach;
+  return { ...approach, end: [end[0] + ux * last, end[1] + uy * last] };
+}
+
 export function approachGeometry(
   id: string,
   building: string,

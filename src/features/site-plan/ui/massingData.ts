@@ -190,6 +190,8 @@ export function buildMassingData(
   /** Buildings that are one structure and so stand on one floor level, by id. */
   structures?: string[][];
   terrain?: import('../render3d/terrain').Terrain | null;
+  /** Explicit proposed surface and controls for a reference render. Never a solver input. */
+  referenceGrade?: import('../render3d/terrain').ReferenceGradeControls;
 } {
   const drawable = elements.filter(massingDrawable);
   if (drawable.length === 0)
@@ -782,7 +784,23 @@ export function buildMassingData(
   const { lonDeg, latDeg } = frame;
 
   const extent = Math.max((maxX - minX) * frame.kx, (maxY - minY) * frame.ky, 10);
-  const terrain = ground?.topo ? makeTerrain(ground.topo, q => { const v = m(point2274To3857(q)); return [v[0] ?? 0, v[1] ?? 0]; }) : null;
+  const toLocal2274 = (q: [number, number]): [number, number] => {
+    const v = m(point2274To3857(q)); return [v[0] ?? 0, v[1] ?? 0];
+  };
+  const terrain = ground?.topo ? makeTerrain(ground.topo, toLocal2274) : null;
+  const reference = (drawable.find(e => e.type === 'road' && e.id.startsWith('lanes-final-sp-road-') &&
+    e.metadata?.source === 'imported' && e.properties?.referenceTopography)?.properties.referenceTopography) as import('../housing/theLanesCivil').LanesApprovedGrade | undefined;
+  let referenceGrade: import('../render3d/terrain').ReferenceGradeControls | undefined;
+  if (reference && reference.grid && Array.isArray(reference.heightsFt)) {
+    const { cols, rows, spacing_ft, origin_x, origin_y } = reference.grid;
+    if (Number.isInteger(cols) && Number.isInteger(rows) && cols > 1 && rows > 1 && cols * rows <= 10000 &&
+      [spacing_ft, origin_x, origin_y].every(Number.isFinite) && spacing_ft > 0 &&
+      reference.heightsFt.length === cols * rows && reference.heightsFt.every(Number.isFinite)) {
+      const samples: import('../api/parcelTopo').ParcelTopo['samples'] = reference.heightsFt.map((ft, i) => [i % cols, Math.floor(i / cols), ft]);
+      const surface = makeTerrain({ parcel_ogc_fid: 661807, grid: reference.grid, samples, source: reference.source ?? 'interpolated design grade', spacing_ft, contours: [] }, toLocal2274);
+      if (surface) referenceGrade = { terrain: surface, garageFloorFt: {} };
+    }
+  }
   // the plan's street centre lines (EPSG:2274 on the street elements) in local metres, for the street profiles
   const streetLines: Array<{ id: string; path: number[][]; privateLane?: boolean }> = [];
   for (const el of drawable) {
@@ -795,7 +813,7 @@ export function buildMassingData(
       streetLines.push({ id: `${el.id}:cl${k}`, path: (line as number[][]).map(q => m(point2274To3857(q))), ...(privateLane ? { privateLane: true } : {}) });
     });
   }
-  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain,
+  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain, ...(referenceGrade ? { referenceGrade } : {}),
     aerialAzimuth: clearestAzimuth(
       contextPolygons.filter(c => c.elevation > 1).map(c => {
         const r = c.polygon[0] ?? [];
