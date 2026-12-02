@@ -128,3 +128,18 @@ sidewalks, parking lots, etc."
   535 Main shows a flat lot and walk.
 - Earthwork pricing is still one TDOT highway-excavation $/CY (site.excavation_cy) for cut and fill alike; there is no
   soil data in the database.
+
+# For-sale Financials: Sale comps card; negatives in parentheses (2026-12-02)
+
+Owner: "On the financial model, don't we have sale comps for single family homes we can pull in?" and "negative numbers
+should be () so it's easier to follow."
+
+- Engine (release new-home-comps-list-1): public.fn_new_home_comps(ogc_fid) returns the recorded new-home sales behind
+  the for-sale price, one row each (address, date, price, heated SF, $/SF, year built, type, distance), with the same
+  radius (1 mi), lookback (48 months) and $50-2,000/SF filter as fn_plan_proforma's pricing. 425227: 15 sales, median
+  $493/SF, identical to cost.fn_new_home_pricing. PostgREST as anon: 200. Drift empty.
+- App: a Sale comps card on the for-sale Financials with the Map/Satellite comps map and the table; untick a sale to
+  leave it out; "Use $X a home" sets the sale price from the median $/SF times the design's home size.
+- Data gap, not fixed: cost.public_building holds 12,458 buildings built up to 2023, so new-home comps stop at sales in
+  2024 though deeds run to 2026-11. Re-pulling the full assessor building file would let the lookback shorten.
+- Money and percent figures show negatives as ($0.74M); values that round to zero carry no sign.

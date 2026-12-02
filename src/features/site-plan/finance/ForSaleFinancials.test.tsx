@@ -74,7 +74,7 @@ it('prices a single house at the negotiated lot and seller ask with one timeline
       site_months: 1, build_months: 7, sale_lag_months: 1, price_growth: 0, cost_growth: 0 }} />);
   const decision = within(screen.getByTestId('fs-house-decision'));
   expect(decision.getByText('$711,803')).toBeTruthy();
-  expect(decision.getByText('−$39,032')).toBeTruthy();
+  expect(decision.getByText('($39,032)')).toBeTruthy();
   expect(decision.getByText('Seller ask')).toBeTruthy();
   expect(decision.getByText('Closing delayed 3 months')).toBeTruthy();
   expect(screen.queryByTestId('fs-input-sales_per_month')).toBeNull();
