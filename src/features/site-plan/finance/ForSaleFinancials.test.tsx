@@ -80,3 +80,23 @@ it('prices a single house at the negotiated lot and seller ask with one timeline
   expect(screen.queryByTestId('fs-input-sales_per_month')).toBeNull();
   expect(screen.getByTestId('fs-timeline').textContent).toContain('Month 9');
 });
+
+it('compares a sourced closing and allows editing or excluding it without repricing the house', () => {
+  render(<ForSaleFinancials fin={FIN} ogcFid={1} address="House" homes={1} kind="sf"
+    initialSources={{ status: 'done', data: SRC }} />);
+  const before = kpi('Profit');
+  fireEvent.click(screen.getByText('Add a closed sale'));
+  for (const [label, value] of [['Street address', '12 Test Street'], ['Closing date', '2024-06-28'],
+    ['Closed price ($)', '600000'], ['Finished area (SF)', '2000'], ['Source or record reference', 'Test deed']]) {
+    fireEvent.change(screen.getByLabelText(label!), { target: { value } });
+  }
+  fireEvent.click(screen.getByText('Add sale'));
+  expect(screen.getByText(/1 included/).textContent).toContain('$300–$300');
+  fireEvent.click(screen.getByLabelText('Edit 12 Test Street'));
+  fireEvent.change(screen.getByLabelText('Closed price ($)'), { target: { value: '640000' } });
+  fireEvent.click(screen.getByText('Save changes'));
+  expect(screen.getByText(/1 included/).textContent).toContain('$320–$320');
+  fireEvent.click(screen.getByLabelText('Include 12 Test Street'));
+  expect(screen.queryByText(/1 included/)).toBeNull();
+  expect(kpi('Profit')).toBe(before);
+});

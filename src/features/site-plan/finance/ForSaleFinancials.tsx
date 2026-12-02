@@ -8,6 +8,7 @@ import { RotateCcw, Download } from 'lucide-react';
 import type { FinancialsResult } from '../api/planFinancials';
 import { fetchProformaSources, type ProformaSources, type SourcesState } from './sources';
 import { supabase } from '../../../lib/supabase';
+import { HouseSaleEvidence, type ClosedHouseSale } from './HouseSaleEvidence';
 import { LandAcquisition } from './LandAcquisition';
 import { landBasisLabel, type LandTerms } from './supportedLand';
 import { missingSaleBasis, forSaleLand, runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
@@ -19,9 +20,9 @@ interface Spec { key: ForSaleKey; label: string; group: 'Program and price' | 'C
 const mult = (x: number) => (Number.isFinite(x) ? `${x.toFixed(2)}×` : '—');
 const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
 
-export type ForSaleEdits = Partial<ForSaleValues> & LandTerms;
+export type ForSaleEdits = Partial<ForSaleValues> & LandTerms & { closedSales?: ClosedHouseSale[] };
 export function forSaleCase(specs: Spec[], edits: ForSaleEdits) {
-  const values = { ...Object.fromEntries(specs.map(s => [s.key, s.value])), ...edits } as ForSaleValues;
+  const values = Object.fromEntries(specs.map(s => [s.key, edits[s.key] ?? s.value])) as ForSaleValues;
   if (values.homes === 1 && edits.gc_fee_rate == null && edits.gc_fee_per_home != null) {
     const basis = values.home_sf * values.vertical_psf + values.sitework * values.gc_sitework_share;
     if (basis > 0) values.gc_fee_rate = edits.gc_fee_per_home / basis;
@@ -296,7 +297,7 @@ export const ForSaleFinancials: React.FC<{
             void (async () => {
               try {
                 const [{ buildForSaleWorkbook }, { downloadWorkbook }] = await Promise.all([import('./forSaleExcel'), import('./excelExport')]);
-                const wb = await buildForSaleWorkbook({ specs, landBasis: landBasisLabel(over.land !== undefined, over.askingPrice), askingPrice: over.askingPrice, values, result: r, address, zoning: null, planLine: planLine ?? null });
+                const wb = await buildForSaleWorkbook({ specs, closedSales: over.closedSales ?? [], landBasis: landBasisLabel(over.land !== undefined, over.askingPrice), askingPrice: over.askingPrice, values, result: r, address, zoning: null, planLine: planLine ?? null });
                 await downloadWorkbook(wb, `${address.replace(/[^\w ]+/g, '').trim()} For-Sale Proforma.xlsx`);
                 setToast('Workbook downloaded: the rolling cadence as live formulas, every input sourced on 07 Assumptions, and a tie-out to these figures.');
               } catch (e) { setToast(`The workbook did not build: ${e instanceof Error ? e.message : String(e)}`); }
@@ -318,6 +319,10 @@ export const ForSaleFinancials: React.FC<{
         <HouseDecision values={values} result={r} askingPrice={over.askingPrice} />
         <p className="px-1 text-sm text-gray-700">Resale assumption {usd(values.price_per_home)} · {over.price_per_home !== undefined
           ? 'Manual override' : specs.find(spec => spec.key === 'price_per_home')?.source}</p>
+        <HouseSaleEvidence key={`${ogcFid}-${planKey ?? ''}`} sales={over.closedSales ?? []}
+          requiredPsf={values.home_sf > 0 && values.selling_cost_pct < 1 && values.target_margin_on_cost >= 0
+            ? t.totalCost * (1 + values.target_margin_on_cost) / ((1 - values.selling_cost_pct) * values.home_sf) : null}
+          onChange={closedSales => setOver(o => ({ ...o, closedSales }))} />
       </>}
       {fin.house_pricing && (
         <Card title="House mix from the drawing" testid="fs-house-mix"

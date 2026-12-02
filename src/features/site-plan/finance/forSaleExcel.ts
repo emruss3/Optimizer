@@ -17,7 +17,9 @@ import { sheet, band, text, put, f, colName, ACCT, NUM, PCT, MULT, FONT } from '
 import { missingSaleBasis, forSaleLand, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 
 export interface ForSaleSpecLike { key: keyof ForSaleValues; label: string; group: string; unit: string; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean }
+import type { ClosedHouseSale } from './HouseSaleEvidence';
 export interface ForSaleWorkbookInput {
+  closedSales?: ClosedHouseSale[];
   landBasis?: string;
   askingPrice?: number | undefined;
   specs: ForSaleSpecLike[];
@@ -350,6 +352,24 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
       ['Target profit on cost', 'in_target_margin_on_cost', PCT],
       ['Start build · month', 'calc_H+1', NUM], ['Finish build · month', 'calc_H+calc_B', NUM],
       ['Close sale · month', 'calc_first', NUM],
+    ]);
+    const comps = sheet(wb, '13 Closed Sales', 'Closed-sale evidence entered for this design', [38, 18, 18, 18, 18, 16, 52, 20]);
+    band(comps, 3, ['Address', 'Closing date', 'Closed price', 'Finished SF', '$ / finished SF', 'Included (1/0)', 'Record source', 'Included $ / SF']);
+    const sales = i.closedSales ?? [];
+    sales.forEach((sale, index) => {
+      const row = index + 4;
+      text(comps, `A${row}`, sale.address); text(comps, `B${row}`, sale.date);
+      put(comps, `C${row}`, sale.price, ACCT, 'input'); put(comps, `D${row}`, sale.finishedSf, NUM, 'input');
+      put(comps, `E${row}`, f(`IF(AND(C${row}>0,D${row}>0),C${row}/D${row},"")`), ACCT);
+      put(comps, `F${row}`, sale.included ? 1 : 0, NUM, 'input'); text(comps, `G${row}`, sale.source);
+      put(comps, `H${row}`, f(`IF(AND(F${row}=1,ISNUMBER(E${row})),E${row},"")`), ACCT);
+    });
+    const rates = `'13 Closed Sales'!H4:H${Math.max(4, sales.length + 3)}`;
+    block('Entered closing evidence', [
+      ['Included sales', `COUNT(${rates})`, NUM],
+      ['Lowest observed $ / finished SF', `IF(COUNT(${rates}),MIN(${rates}),"No included sales")`, ACCT],
+      ['Highest observed $ / finished SF', `IF(COUNT(${rates}),MAX(${rates}),"No included sales")`, ACCT],
+      ['Required resale vs. observed range', `IF(COUNT(${rates})=0,"No included sales",IF(OR(in_home_sf<=0,in_selling_cost_pct>=1,in_target_margin_on_cost<0),"Unavailable",IF(${target}/in_home_sf>MAX(${rates}),"Above range",IF(${target}/in_home_sf<MIN(${rates}),"Below range","Within range"))))`, 'General'],
     ]);
     text(s01, `A${sr}`, 'Seller asking price at export'); put(s01, `B${sr}`, i.askingPrice ?? 'Unknown', ACCT);
     text(s01, `A${sr + 1}`, 'Purchase basis at export'); text(s01, `B${sr + 1}`, i.landBasis ?? 'Underwritten purchase price');
