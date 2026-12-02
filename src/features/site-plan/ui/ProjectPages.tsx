@@ -16,6 +16,13 @@ import { impactRows } from '../api/financialImpact';
 import type { ImpactState } from './FinancialImpact';
 import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
 import { financialsReasonText, FINANCIALS_NO_SESSION, landText, pct, readFlag, usd, type Financials, type FinancialsOptions, type FinancialsResult, type PlanLandValue } from '../api/planFinancials';
+import {
+  OM_AUDIENCES,
+  OM_AUDIENCE_DETAIL,
+  OM_AUDIENCE_LABEL,
+  type OmAudience,
+} from '../om/audiences';
+import type { OmDeckModel } from '../om/deckModel';
 
 /** The land values as the pages receive them: still solving, or the answer (which may say why there is none). */
 export type LandState = { status: 'loading' | 'done'; data: PlanLandValue | null } | null;
@@ -880,9 +887,39 @@ export const DocumentsPage: React.FC<{
   planSvg: string | null;
   choices: ExportChoice[];
   blocked: string | null;
-}> = ({ address, schemeName, revision, saved, parts, planSvg, choices, blocked }) => {
+  /** Builds and downloads an audience OM PPTX from this revision. */
+  onGenerateOmDeck?: (audience: OmAudience) => Promise<OmDeckModel | void>;
+  omReady?: boolean;
+  omBlockedReason?: string | null;
+}> = ({
+  address, schemeName, revision, saved, parts, planSvg, choices, blocked,
+  onGenerateOmDeck, omReady = false, omBlockedReason = null,
+}) => {
   const set = choices.find(c => c.key === 'set');
   const report = choices.find(c => c.key === 'report');
+  const [audience, setAudience] = useState<OmAudience>('lp');
+  const [omBusy, setOmBusy] = useState(false);
+  const [omError, setOmError] = useState<string | null>(null);
+  const [omGaps, setOmGaps] = useState<string[] | null>(null);
+
+  const omWhy = omBlockedReason ?? (!onGenerateOmDeck ? 'OM export is not wired for this revision.' : null);
+  const canOm = !!onGenerateOmDeck && omReady && !omWhy && !omBusy;
+
+  async function runOm() {
+    if (!onGenerateOmDeck || !canOm) return;
+    setOmBusy(true);
+    setOmError(null);
+    setOmGaps(null);
+    try {
+      const model = await onGenerateOmDeck(audience);
+      if (model?.gaps?.length) setOmGaps(model.gaps);
+    } catch (err) {
+      setOmError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOmBusy(false);
+    }
+  }
+
   return (
     <Page tab="documents" title="Documents" subtitle="Build the package from this revision">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -918,18 +955,54 @@ export const DocumentsPage: React.FC<{
           </Card>
         </div>
         <Card title="Offering memorandum" testid="documents-om">
-          <div className="flex items-center justify-between rounded-md border border-gray-300 px-3 py-2 text-[16px] text-gray-500" aria-disabled="true">External OM <ChevronDown className="h-4 w-4" /></div>
+          <label className="block text-[13px] font-medium text-gray-700" htmlFor="documents-om-audience">Audience</label>
+          <div className="relative mt-1">
+            <select
+              id="documents-om-audience"
+              data-testid="documents-om-audience"
+              value={audience}
+              onChange={e => setAudience(e.target.value as OmAudience)}
+              className="w-full appearance-none rounded-md border border-gray-300 bg-white px-3 py-2 pr-9 text-[15px] text-gray-900"
+            >
+              {OM_AUDIENCES.map(a => (
+                <option key={a} value={a}>{OM_AUDIENCE_LABEL[a]}</option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
+          </div>
+          <p className="mt-1.5 text-[13px] text-gray-600" data-testid="documents-om-audience-detail">{OM_AUDIENCE_DETAIL[audience]}</p>
           <p className="mt-2 text-[14px] text-gray-600">{schemeName} · {saved ? 'Saved' : 'Draft'} revision{revision ? <span className="font-mono"> {revision}</span> : null}</p>
           <div className="mx-auto mt-3 w-full max-w-[22rem] rounded-lg border border-gray-300 bg-white p-4 shadow-sm" data-testid="documents-om-preview">
             <div className="mb-2 h-2 w-1/2 rounded bg-gray-400" /><div className="mb-1 h-1.5 w-full rounded bg-gray-200" /><div className="mb-3 h-1.5 w-3/4 rounded bg-gray-200" />
             {planSvg ? <Img svg={planSvg} alt="The site plan the package carries" className="max-h-40" /> : <div className="h-32 rounded bg-gray-50" />}
             <div className="mt-3 grid grid-cols-2 gap-2"><div className="h-1.5 rounded bg-gray-200" /><div className="h-1.5 rounded bg-gray-200" /></div>
           </div>
-          <p className="mt-3 text-sm text-gray-700">An offering memorandum is not generated in the app yet.</p>
-          <p className="mt-1 text-xs text-gray-500">The exhibit set, the scheme report and the pro forma are the parts that exist today, each from this revision.</p>
+          <p className="mt-3 text-sm text-gray-700">
+            Builds a PPTX investment deck from this revision’s plan, proforma, and any attached still.
+            Figures are model output and preliminary — not verified SP, G3/G4, or photoreal.
+          </p>
+          {omWhy && <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-blocked">{omWhy}</p>}
+          {omError && <p className="mt-2 rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800" data-testid="documents-om-error">{omError}</p>}
+          {omGaps && omGaps.length > 0 && (
+            <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-gray-600" data-testid="documents-om-gaps">
+              {omGaps.map(g => <li key={g}>{g}</li>)}
+            </ul>
+          )}
+          <div className="mt-3 grid grid-cols-1 gap-2">
+            <button
+              type="button"
+              disabled={!canOm}
+              onClick={() => { void runOm(); }}
+              data-testid="documents-om-generate"
+              className="rounded-lg bg-blue-600 py-2 text-[15px] font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
+              title="Download an audience PPTX built from this revision"
+            >
+              {omBusy ? 'Building deck…' : `Download ${OM_AUDIENCE_LABEL[audience]}`}
+            </button>
+          </div>
           <div className="mt-3 grid grid-cols-2 gap-3">
             <button type="button" disabled={!report || !!blocked} onClick={report?.run} data-testid="documents-preview-draft" className="rounded-lg border border-gray-300 bg-white py-2 text-[15px] text-gray-900 hover:bg-gray-50 disabled:opacity-40" title="Opens the scheme report: plan, tabulation and the solver receipts">Preview report</button>
-            <button type="button" disabled={!set || !!blocked || !!set.blocked} onClick={set?.run} data-testid="documents-exhibit-pdf" className="rounded-lg bg-blue-600 py-2 text-[15px] font-semibold text-white hover:bg-blue-700 disabled:opacity-40" title="Site plan, aerial view, section and street profiles in one PDF">Exhibit set PDF</button>
+            <button type="button" disabled={!set || !!blocked || !!set.blocked} onClick={set?.run} data-testid="documents-exhibit-pdf" className="rounded-lg border border-gray-300 bg-white py-2 text-[15px] text-gray-900 hover:bg-gray-50 disabled:opacity-40" title="Site plan, aerial view, section and street profiles in one PDF">Exhibit set PDF</button>
           </div>
         </Card>
       </div>

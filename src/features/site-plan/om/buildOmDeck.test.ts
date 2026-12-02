@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import type { FinancialsResult } from '../api/planFinancials';
+import { omDeckArrayBuffer } from './buildOmDeck';
+
+const FIN: FinancialsResult = {
+  available: true,
+  model: 'mf_rental',
+  units: 80,
+  uses: { total_uses: 25_000_000, land: 5_000_000, building: 15_000_000 },
+  sources: { equity: 8_000_000, senior_debt_peak: 17_000_000, debt_share_of_cost: 0.68, all_in_rate: 0.07 },
+  revenue: { stabilized_noi: 1_500_000, sale_value: 22_000_000, hold_years: 5 },
+  returns: { irr_annual: 0.15, equity_multiple: 1.6 },
+  yield_and_coverage: { stabilized_yield_on_cost: 0.06, dscr_interest_only: 1.25, debt_yield: 0.09 },
+  by_year: [{ year: 1, costs: 10_000_000, revenue: 200_000, equity_cash_flow: -3_000_000 }],
+  scenarios: [{ case: 'Base', exit_cap: 0.055, sale_value: 22_000_000, irr_annual: 0.15, equity_multiple: 1.6 }],
+};
+
+describe('omDeckArrayBuffer', () => {
+  it('writes a non-empty PPTX for the LP audience', async () => {
+    const { model, buffer } = await omDeckArrayBuffer({
+      audience: 'lp',
+      address: '1200 H Davis St',
+      schemeName: 'Base plan',
+      revision: 'rev1',
+      zoning: 'RM20',
+      acres: 3.1,
+      financials: FIN,
+      planSvg: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#ccc"/></svg>',
+    });
+    expect(model.slides.length).toBeGreaterThan(5);
+    expect(buffer.byteLength).toBeGreaterThan(5_000);
+    // PPTX is a zip
+    const bytes = new Uint8Array(buffer);
+    expect(bytes[0]).toBe(0x50); // P
+    expect(bytes[1]).toBe(0x4b); // K
+  });
+
+  it('still writes when financials are absent', async () => {
+    const { model, buffer } = await omDeckArrayBuffer({
+      audience: 'ic',
+      address: 'Parcel 1',
+      schemeName: 'Draft',
+      revision: null,
+      zoning: null,
+      acres: null,
+      financials: null,
+      openDiligence: ['Missing SP ordinance'],
+    });
+    expect(model.gaps.some(g => /Proforma not priced/i.test(g))).toBe(true);
+    expect(buffer.byteLength).toBeGreaterThan(3_000);
+  });
+});

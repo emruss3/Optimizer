@@ -5085,7 +5085,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       .catch(() => setAerialStill(p => (p?.rev === rev ? { rev, state: { status: 'error' } } : p)));
   }, [scene, classicDrawing, renderHeroView]);
   useEffect(() => {
-    if (projectTab === 'overview' || projectTab === 'renders') drawAerialStill();
+    if (projectTab === 'overview' || projectTab === 'renders' || projectTab === 'documents') drawAerialStill();
   }, [projectTab, drawAerialStill]);
   // and the massing preview is drawn once the plan has settled, a moment after it lands (edits in a row draw it once)
   useEffect(() => {
@@ -5293,10 +5293,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [metrics, accessAwareMetrics, violations, planLineage?.flags, solveRejected, layoutDecision.rows, topo, layoutZoningBase, parcel.zoning, contextState]);
   const packageParts: PackagePart[] = [
-    { key: 'summary', label: 'Executive summary', status: 'missing', detail: 'Not written by the app yet.' },
-    { key: 'market', label: 'Site & market', status: 'missing', detail: 'Not written by the app yet; rent comps feed the proforma.' },
+    { key: 'summary', label: 'Executive summary', status: scene ? 'included' : 'pending', detail: scene ? 'Generated inside the audience OM deck (investment overview).' : 'Draw a plan first.' },
+    { key: 'market', label: 'Site & market', status: impactState.status === 'done' ? 'included' : 'pending', detail: impactState.status === 'done' ? 'Rent comps feed the proforma and the OM program slide; full CoStar-style market pages are not written yet.' : 'Price the plan so rent comps can feed the OM.' },
     { key: 'plans', label: 'Site plan & sections', status: scene ? 'included' : 'pending', detail: scene ? 'The exhibit set: site plan, aerial view, section and street profiles.' : 'Draw a plan first.' },
-    { key: 'renders', label: 'Renderings', status: 'pending', detail: 'Massing preview only; final images pending.' },
+    { key: 'renders', label: 'Renderings', status: stillState.status === 'done' ? 'included' : 'pending', detail: stillState.status === 'done' ? 'Massing still attached to the OM when available; final marketing images pending.' : 'Massing preview only; final images pending.' },
     { key: 'financials', label: 'Financials & sensitivity', status: impactState.status === 'done' ? 'included' : 'pending', detail: impactState.status === 'done' ? `The proforma for this revision (${assumptionsLabel(financialsOpt)}).` : 'Price the plan in Financials.' },
     { key: 'diligence', label: 'Open diligence', status: displayElements.length ? 'included' : 'pending', detail: displayElements.length ? 'The Code Compliance findings and their evidence.' : 'Nothing is checked until a plan is drawn.' },
   ];
@@ -6528,6 +6528,30 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               // the AI impression and the 4K pack act on the 3D view itself: they stay under Export in that view (Renders says so)
               choices={exportChoices.filter(c => c.key !== 'impression' && c.key !== 'render-4k')}
               blocked={exportBlocked}
+              omReady={!!metrics}
+              omBlockedReason={exportBlocked}
+              onGenerateOmDeck={async audience => {
+                const { downloadOmDeck } = await import('./om/buildOmDeck');
+                const fin = pricedFin;
+                const still = stillState.status === 'done' ? stillState.src : null;
+                const diligence = complianceList
+                  .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
+                  .map(f => f.label)
+                  .slice(0, 12);
+                return downloadOmDeck({
+                  audience,
+                  address: parcel.address ?? `Parcel ${parcelIdStr}`,
+                  schemeName: exportSchemeName,
+                  revision: scene?.identity.planRevision ?? null,
+                  zoning: (parcel.zoning as string | undefined) ?? layoutZoningBase ?? null,
+                  acres: mappedAcres ?? parcel.deeded_acres ?? null,
+                  marketLabel: null,
+                  planSvg: shellPlanSvg,
+                  stillDataUrl: still,
+                  financials: fin,
+                  openDiligence: diligence,
+                });
+              }}
             />
           )}
         </div>
