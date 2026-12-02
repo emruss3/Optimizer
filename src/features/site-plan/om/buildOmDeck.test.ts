@@ -71,4 +71,22 @@ describe('omDeckArrayBuffer', () => {
     expect(model.gaps.some(g => /Proforma is not priced.*underwriting/i.test(g))).toBe(true);
     expect(buffer.byteLength).toBeGreaterThan(3_000);
   });
+
+  it('does not append an Outstanding items / Package gaps slide to the PPTX', async () => {
+    const { model, buffer } = await omDeckArrayBuffer({
+      audience: 'lp',
+      address: '1710 Meharry',
+      schemeName: 'Option 1',
+      revision: 'x',
+      zoning: 'RM20',
+      acres: 1.7,
+      financials: FIN,
+    });
+    expect(model.gaps.length).toBeGreaterThan(0);
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(buffer);
+    const slideNames = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n));
+    const texts = await Promise.all(slideNames.map(async n => (await zip.file(n)!.async('string'))));
+    expect(texts.some(t => /Outstanding items|Package gaps/i.test(t))).toBe(false);
+  });
 });

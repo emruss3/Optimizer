@@ -6572,7 +6572,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   }
                   throw err;
                 }
-                const still = stillState.status === 'done' ? stillState.src : null;
+                // Callington decks are photo-forward — capture a hero still on download if idle.
+                let still = stillState.status === 'done' ? stillState.src : null;
+                if (!still && scene?.buildings.length && !classicDrawing) {
+                  try {
+                    still = await renderHeroView(1600, 900);
+                  } catch { /* leave null; deck still builds */ }
+                }
                 const diligence = complianceList
                   .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
                   .map(f => f.label)
