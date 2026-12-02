@@ -142,7 +142,8 @@ export function mapboxImageryRequest(
   const { width, height } = satelliteImageSize(origin, bounds, size);
   const box = `[${sw.lon},${sw.lat},${ne.lon},${ne.lat}]`;
   return {
-    url: `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/${encodeURIComponent(box)}/${width}x${height}?access_token=${encodeURIComponent(token)}`,
+    // The box goes in the path as written: Mapbox answers 404 when its brackets and commas are percent-encoded.
+    url: `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/${box}/${width}x${height}?access_token=${encodeURIComponent(token)}`,
     width,
     height,
     bbox: { xmin: sw.lon, ymin: sw.lat, xmax: ne.lon, ymax: ne.lat },
