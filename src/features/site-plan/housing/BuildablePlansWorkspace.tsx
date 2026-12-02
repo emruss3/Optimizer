@@ -61,6 +61,9 @@ const MODE_LABEL: Record<BuildablePlansMode, string> = {
   review: 'Review / compare',
 };
 
+/** Session flag: parcel pick from Choose-for-a-lot should resume this design in the lot designer. */
+const PLANS_RESUME_DESIGN_KEY = 'pp.plansResumeDesign';
+
 export default function BuildablePlansWorkspace({
   elements = [],
   parcelId = null,
@@ -82,7 +85,6 @@ export default function BuildablePlansWorkspace({
   const [placementFilter, setPlacementFilter] = useState('all');
   const [pickedHouses, setPickedHouses] = useState<string[]>([]);
 
-
   useEffect(() => {
     const onEvt = (e: Event) => {
       const detail = (e as CustomEvent<BuildablePlansState>).detail;
@@ -96,6 +98,17 @@ export default function BuildablePlansWorkspace({
 
   const open = openProp ?? state.open;
   const mode = state.mode;
+
+  // After Choose-for-a-lot parcel pick, open the lot designer once lots exist with the preserved design.
+  useEffect(() => {
+    if (!open || !onOpenLotDesigner || !state.designId || !elements.length) return;
+    let pending: string | null = null;
+    try { pending = sessionStorage.getItem(PLANS_RESUME_DESIGN_KEY); } catch { /* ignore */ }
+    if (pending !== state.designId) return;
+    try { sessionStorage.removeItem(PLANS_RESUME_DESIGN_KEY); } catch { /* ignore */ }
+    onOpenLotDesigner({ lotKey: state.lotKey, designId: state.designId });
+  }, [open, onOpenLotDesigner, state.designId, state.lotKey, elements.length]);
+
   const project = useMemo(() => {
     const fromParcel = projectPlansFor(parcelId ?? state.parcelId);
     if (fromParcel) return fromParcel.project;
@@ -333,6 +346,9 @@ export default function BuildablePlansWorkspace({
                     idPrefix="plans-lot"
                     autoFocus
                     onPick={(hit) => {
+                      if (state.designId) {
+                        try { sessionStorage.setItem(PLANS_RESUME_DESIGN_KEY, state.designId); } catch { /* ignore */ }
+                      }
                       openBuildablePlans({
                         mode: 'designer',
                         parcelId: String(hit.ogcFid),

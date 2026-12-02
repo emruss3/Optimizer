@@ -38,7 +38,11 @@ const GenerateControls: React.FC<GenerateControlsProps> = ({
   omitPrimaryActions = false,
   invalidReason = null,
 }) => {
-  const blocked = status !== 'ready';
+  // Envelope `loading` is not a Lot Fit blocker: SF lot fit used to run while the
+  // envelope was still settling (fallback inset / auto-plan). Only `invalid`
+  // (missing SP, bad parcel) disables Lot Fit. Generate / Alternatives still need ready.
+  const generateBlocked = status !== 'ready';
+  const lotFitBlocked = status === 'invalid';
   const statusMessage = status === 'invalid' && invalidReason
     ? invalidReason
     : statusCopy[status];
@@ -48,36 +52,36 @@ const GenerateControls: React.FC<GenerateControlsProps> = ({
         <div className="grid grid-cols-2 gap-2">
           <button
             onClick={onGenerate}
-            disabled={blocked || isGenerating}
-            title={blocked ? statusMessage : undefined}
+            disabled={generateBlocked || isGenerating}
+            title={generateBlocked ? statusMessage : undefined}
             className="px-3 py-2 text-sm bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
           >
             {isGenerating ? 'Generating…' : 'Generate'}
           </button>
           <button
             onClick={onGenerateAlternatives}
-            disabled={blocked}
-            title={blocked ? statusMessage : undefined}
+            disabled={generateBlocked}
+            title={generateBlocked ? statusMessage : undefined}
             className="px-3 py-2 text-sm bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100 disabled:opacity-50"
           >
             Alternatives
           </button>
         </div>
       )}
-      {!omitPrimaryActions && blocked && (
+      {!omitPrimaryActions && generateBlocked && (
         <div className="text-xs text-gray-500" data-testid="generate-status" role="status">{statusMessage}</div>
       )}
       {onGenerateLots && (
         <>
           <button
             onClick={onGenerateLots}
-            disabled={isGeneratingLots || blocked}
-            title={blocked ? statusMessage : undefined}
+            disabled={isGeneratingLots || lotFitBlocked}
+            title={lotFitBlocked ? statusMessage : undefined}
             className="w-full px-3 py-2 text-sm bg-emerald-50 text-emerald-700 rounded-lg hover:bg-emerald-100 disabled:opacity-50"
           >
             {isGeneratingLots ? 'Fitting lots…' : 'Generate Lot Fit (SF)'}
           </button>
-          {blocked && (
+          {lotFitBlocked && (
             <p className="text-xs text-amber-800 bg-amber-50 rounded px-2 py-1.5" data-testid="lot-fit-blocked" role="status">
               Lot fit stays disabled: {statusMessage}
             </p>

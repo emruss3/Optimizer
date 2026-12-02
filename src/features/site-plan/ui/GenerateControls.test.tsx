@@ -20,6 +20,25 @@ describe('GenerateControls', () => {
     expect(screen.getByRole('button', { name: 'Generate Lot Fit (SF)' })).toBeDisabled();
   });
 
+  it('keeps Lot Fit clickable while the envelope is still loading', () => {
+    const onGenerateLots = vi.fn();
+    render(
+      <GenerateControls
+        status="loading"
+        isGenerating={false}
+        onGenerate={vi.fn()}
+        onGenerateAlternatives={vi.fn()}
+        onGenerateLots={onGenerateLots}
+      />,
+    );
+    const lotFit = screen.getByRole('button', { name: 'Generate Lot Fit (SF)' });
+    expect(lotFit).not.toBeDisabled();
+    expect(screen.queryByTestId('lot-fit-blocked')).toBeNull();
+    fireEvent.click(lotFit);
+    expect(onGenerateLots).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
+  });
+
   it('falls back to generic invalid copy when no reason is provided', () => {
     render(
       <GenerateControls
