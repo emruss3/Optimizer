@@ -82,6 +82,7 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
   const [job, setJob] = useState<JobStatus | null>(null);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [prepareBundle, setPrepareBundle] = useState(() => !!service || !captureNativeStill);
   const [refresh, setRefresh] = useState(0);
   const [tick, setTick] = useState(0);
   const life = useRef<AbortController>();
@@ -94,6 +95,7 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
   }, []);
 
   useEffect(() => {
+    if (!prepareBundle) return;
     let active = true;
     setBundle(null);
     setJob(null);
@@ -107,7 +109,7 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
       setChoice(ids.includes(camera) ? camera : ids.includes('drone') ? 'drone' : ids[0]!);
     }).catch(e => { if (active) setError(describeError(e)); });
     return () => { active = false; };
-  }, [data, scene, style, sunKey, sunHour, grossSf, camera, alleyPavers, refresh]);
+  }, [data, scene, style, sunKey, sunHour, grossSf, camera, alleyPavers, refresh, prepareBundle]);
 
   const jobId = job?.id, jobStatus = job?.status;
   useEffect(() => {
@@ -212,11 +214,26 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
     <section className="absolute right-2 top-16 z-20 w-80 max-w-[calc(100%-1rem)] rounded-lg border border-slate-200 bg-white p-3 text-xs text-slate-800 shadow-lg"
       aria-label="4K render" data-testid="render-4k-panel">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold">{service ? '4K render' : '4K scene pack (offline)'}</h2>
+        <h2 className="text-sm font-semibold">{service ? '4K render' : '4K still or scene pack'}</h2>
         <button type="button" aria-label="Close 4K render" className="px-2 py-1 text-lg leading-none text-slate-500 hover:text-slate-900" onClick={onClose}>×</button>
       </div>
       <p className="mt-1 text-slate-600">3840 × 2160 · revision {scene.identity.planRevision}</p>
-      {!bundle && !error && <p className="mt-3" role="status" data-testid="render-4k-preparing">Preparing the scene and its cameras…</p>}
+      {captureNativeStill && <button type="button" className={action + ' mt-3'} disabled={busy}
+        onClick={() => void run(async signal => {
+          const png = await captureNativeStill();
+          if (signal.aborted) return;
+          save(png, `${fileName}-native-4k.png`);
+        })} data-testid="render-native-4k">
+        Download current view · native 4K
+      </button>}
+      {!prepareBundle && <div className="mt-3">
+        <p className="text-slate-600">The still uses real-time lighting. Prepare the scene pack for a path-traced render in Blender.</p>
+        <button type="button" className={secondary + ' mt-2'} disabled={busy}
+          onClick={() => setPrepareBundle(true)} data-testid="render-4k-prepare-pack">
+          Prepare Blender scene pack
+        </button>
+      </div>}
+      {prepareBundle && !bundle && !error && <p className="mt-3" role="status" data-testid="render-4k-preparing">Preparing the scene and its cameras…</p>}
       {bundle && provenance && <>
         <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-[11px] text-slate-600" data-testid="render-4k-provenance">
           <dt>Scene</dt><dd className="font-mono">{shortHash(provenance.scheme_sha256)}</dd>
@@ -267,17 +284,9 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
         {!!comparisonBlocked && <p className="mt-2 text-slate-600">{comparisonBlocked}</p>}
         {!service && <p className="mt-2 text-slate-600" data-testid="render-4k-offline">The browser can draw a native 4K still from this model. That uses real-time lighting. No hosted Cycles service is connected. Export the scene ZIP for an offline path-traced render in Blender.</p>}
       </>}
-      {captureNativeStill && <button type="button" className={action + ' mt-3'} disabled={busy}
-        onClick={() => void run(async signal => {
-          const png = await captureNativeStill();
-          if (signal.aborted) return;
-          save(png, `${fileName}-native-4k.png`);
-        })} data-testid="render-native-4k">
-        Download current view · native 4K
-      </button>}
       {error && <div className="mt-3 space-y-2">
         <p role="alert" className="text-amber-800">{error}</p>
-        {!bundle && <button type="button" className={secondary} onClick={() => setRefresh(n => n + 1)}>Prepare scene again</button>}
+        {prepareBundle && !bundle && <button type="button" className={secondary} onClick={() => setRefresh(n => n + 1)}>Prepare scene again</button>}
         {pending(jobStatus) && <button type="button" className={secondary} onClick={() => setError(undefined)}>Resume checking</button>}
       </div>}
     </section>

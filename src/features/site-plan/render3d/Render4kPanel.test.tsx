@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Render4kPanel } from './Render4kPanel';
+import { buildRenderJob } from './exportJob';
 import type { RenderJob } from './exportJob';
 
 vi.mock('../../../lib/supabase', () => ({ supabase: null }));
@@ -72,13 +73,18 @@ describe('Render4kPanel offline fallback', () => {
     expect(screen.getByTestId('render-4k-export')).toBeTruthy();
     expect(screen.queryByText('Request render')).toBeNull();
   });
-  it('starts native rendering without a hosted worker and reports device limits', async () => {
+  it('starts native rendering without assembling a bundle and prepares Blender only on request', async () => {
     const captureNativeStill = vi.fn(async (): Promise<Blob> => { throw new Error('Device cannot allocate UHD'); });
     render(<Render4kPanel data={data} scene={scene} style="urban" sunKey="jun21" sunHour={9}
       camera="street" captureNativeStill={captureNativeStill} onClose={() => undefined} />);
+    expect(screen.queryByTestId('render-4k-preparing')).toBeNull();
     fireEvent.click(screen.getByTestId('render-native-4k'));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Device cannot allocate UHD/));
     expect(captureNativeStill).toHaveBeenCalledOnce();
+    expect(buildRenderJob).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('render-4k-prepare-pack'));
+    expect(await screen.findByTestId('render-4k-provenance')).toBeTruthy();
+    expect(buildRenderJob).toHaveBeenCalledOnce();
   });
 
 });
