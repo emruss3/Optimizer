@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { MassingData } from '../ui/massingData';
+import { buildMassingData, type MassingData } from '../ui/massingData';
+import { lanesReferenceBlock } from '../housing/theLanesRoute';
+import { buildSiteModel } from './siteScene';
 import type { RenderSlab } from '../ui/renderModel';
 import { approachGeometry, extendApproachOnPaving } from './streetDetails';
 import { gradeMassingSite, latticeHeight, type Terrain } from './terrain';
@@ -50,4 +52,22 @@ describe('source-controlled reference grade', () => {
     expect(m.joints).toBeNull(); // real risers, not scored concrete painted to look like stairs
     m.concrete?.dispose();
   });
+});
+
+it('omits speculative lot fences from the reference and still draws them for an ordinary scheme', async () => {
+  const reference = await lanesReferenceBlock();
+  const data = buildMassingData(reference.elements);
+  const containsFence = (source: MassingData) => {
+    const model = buildSiteModel(source, { keepParts: true, noContext: true, light: true });
+    try {
+      return model.parts.some(p => p.owner.startsWith('lot:') && p.slot === 'wood');
+    } finally {
+      model.dispose();
+    }
+  };
+  expect(data.referenceGrade).toBeDefined();
+  expect(containsFence(data)).toBe(false);
+  const ungraded = {...data};
+  delete ungraded.referenceGrade;
+  expect(containsFence(ungraded)).toBe(true);
 });
