@@ -7,10 +7,11 @@ import type { Element } from '../../../engine/types';
 import { isConstraintSource, type ConstraintSource } from '../api/sfV1Plan';
 import { METERS_PER_FOOT } from '../../../engine/units';
 import { pointsAlongSegment, type Segment } from '../../../components/site-planner/planRendering';
-import { createGroundFrame, pointInPolygon, polygonArea } from '../scene/frame';
+import { pointInPolygon, polygonArea } from '../scene/frame';
 import { buildingHeight } from '../scene/heights';
 import { buildingUse, pavementKind } from '../scene/buildScene';
 import { resolveHomeRender } from '../scene/homeRenderIdentity';
+import { assessPools, massingDrawable, massingFrame } from './architecture/poolPlanning';
 import { isMappedAlley } from '../scene/mappedAlley';
 import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from '../scene/outdoorAmenity';
 import { clearestAzimuth, MAX_WINDOWS, type RenderSlab, type RenderWindow } from './renderModel';
@@ -179,31 +180,16 @@ export function buildMassingData(
   structures?: string[][];
   terrain?: import('../render3d/terrain').Terrain | null;
 } {
-  const drawable = elements.filter(
-    e => TYPE_COLORS[e.type] && e.geometry?.coordinates?.[0]?.length >= 4
-  );
+  const drawable = elements.filter(massingDrawable);
   if (drawable.length === 0)
     return {
       polygons: [], extent: 100, groundPaths: [], contextPolygons: [], trees: [],
       floorLines: [], slabs: [], windows: [], roofs: [], lawn: [], roofLines: [], lots: [], shrubs: [], walks: [], curbs: [], roads: [], stripes: [], cars: [], aerialAzimuth: -38, toLocal: p => p, origin: { latDeg: 0, lonDeg: 0 },
     };
 
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const el of drawable) {
-    for (const ring of el.geometry.coordinates) {
-      for (const [x, y] of ring) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-  const cx = (minX + maxX) / 2;
-  const cy = (minY + maxY) / 2;
-  // EPSG:3857 → ground metres: the drawing workspace's one frame (scene/frame)
-  const frame = createGroundFrame(cx, cy);
+  const { minX, minY, maxX, maxY, frame } = massingFrame(drawable);
   const m = (p: number[]): number[] => frame.toMeters(p);
+  const poolById = new Map(assessPools(drawable, m).map(p => [p.id, p]));
   // A building's height comes from the one place a story count becomes a
   // height (scene/heights), so the model, the plan and the sheets agree.
   // Outdoor amenity pads (pool decks) are a paved surface, not a story.
@@ -224,7 +210,9 @@ export function buildMassingData(
     return buildingHeight(buildingUse(el), (el.properties?.floors as number) ?? (el.properties?.stories as number) ?? 1, el.properties?.heightFt);
   };
 
-  const polygons: MassingPolygon[] = drawable.map(el => {
+  const polygons: MassingPolygon[] = drawable
+    .filter(el => poolById.get(el.id)?.support !== 'unresolved')
+    .map(el => {
     const hazard = el.properties?.hazardKind;
     return {
       id: el.id,
@@ -241,7 +229,7 @@ export function buildMassingData(
       color: TYPE_COLORS[el.type]!,
       label: el.type === 'building'
         ? (propertiesOutdoor(el)
-          ? `${el.name ?? el.id} · outdoor deck`
+          ? (poolById.get(el.id)?.status === 'does-not-fit' ? 'Outdoor terrace · pool does not fit' : `${el.name ?? el.id} · outdoor deck`)
           : `${el.name ?? el.id} · ${Math.max(1, Math.floor((el.properties?.floors as number) ?? 1))} floors`)
         : el.name ?? el.id,
     };
@@ -316,7 +304,7 @@ export function buildMassingData(
   // roof line. The levels are the scene's (scene/heights).
   const floorLines: Array<{ path: number[][] }> = [];
   for (const el of drawable) {
-    if (el.type !== 'building') continue;
+    if (el.type !== 'building' || poolById.has(el.id)) continue;
     const ring = el.geometry.coordinates[0];
     if (!ring || ring.length < 4) continue;
     const local = ring.map(m);
@@ -340,7 +328,7 @@ export function buildMassingData(
   const frontage = roadFrontage.length ? roadFrontage : (ground?.frontEdges ?? []).flatMap(edge => densify(edge.map(m)));
   const outlines = buildings.map(el => (el.geometry.coordinates[0] ?? []).map(m));
   const outlinePoints = (el: Element) => densify((el.geometry.coordinates[0] ?? []).map(m));
-  const pools = buildings.filter(el => propertiesOutdoor(el) === 'pool').flatMap(outlinePoints);
+  const pools = buildings.filter(el => poolById.get(el.id)?.status === 'included').flatMap(outlinePoints);
   const clubhouses = buildings.filter(el => buildingUse(el) === 'amenity' && !propertiesOutdoor(el)).flatMap(outlinePoints);
   // A parking structure under the plan (a wrap's garage): its footprint, the height of its deck,
   // and where the engine puts its entries. The deck is as high as the parking levels of the
@@ -363,7 +351,8 @@ export function buildMassingData(
   const garages = drawable
     .filter(el => el.type === 'parking' && el.properties?.structured === true)
     .map(el => {
-      const ring = (el.geometry.coordinates[0] ?? []).map(m);
+      const garageRings = el.geometry.coordinates.map(r => r.map(m));
+      const ring = garageRings[0] ?? [];
       const levels = Math.max(1, Math.round(Number(el.properties?.levels) || 1));
       const deckM = (buildingHeight('apartments', levels).aboveGradeFt) * METERS_PER_FOOT;
       const entries = (Array.isArray(el.properties?.garageEntries) ? el.properties.garageEntries as number[][] : []).map(p => m(p));
@@ -384,8 +373,10 @@ export function buildMassingData(
       // what stands on the deck: a building wholly inside the garage's footprint that is not one of its bars
       const onDeck = buildings.filter(b => {
         if (bars.includes(b.id) || b.properties?.atGrade === true) return false;
+        const pool = poolById.get(b.id);
+        if (pool) return pool.garageId === el.id && pool.support === 'garage-deck';
         const outline = (b.geometry.coordinates[0] ?? []).map(m);
-        // A site-surface pool touching a garage's edge is not a rooftop pool.
+        // A site-surface deck touching a garage's edge is not a rooftop pool.
         if (propertiesOutdoor(b)) {
           try {
             const pad = b.geometry.coordinates.map(r => r.map(m)) as polygonClipping.Polygon;
@@ -395,11 +386,13 @@ export function buildMassingData(
         }
         return inside(middleOf(outline), ring);
       }).map(b => b.id);
-      return { id: el.id, label: el.name ?? 'Garage', ring, levels, deckM, entries, bars, onDeck, facilityRamps, schematic };
+      return { id: el.id, label: el.name ?? 'Garage', ring, garageRings, levels, deckM, entries, bars, onDeck, facilityRamps, schematic };
     })
     .filter(g => g.ring.length >= 4);
   const garageOf = (el: Element) => garages.find(g => g.bars.includes(el.id)) ?? null;
   const deckUnder = (el: Element) => garages.find(g => g.onDeck.includes(el.id)) ?? null;
+  const hostedPoolFaces = buildings.filter(b => b.properties?.groundFloorUse === 'amenity')
+    .map(b => ({ deck: deckUnder(b)?.id ?? null, points: outlinePoints(b) }));
   // One structure stands on one floor level. A garage and everything on it is one structure; so
   // are larger buildings that stand against each other (the legs of an L, bars joined at a corner).
   // Houses and row homes are left out: a row steps down a slope home by home.
@@ -429,8 +422,11 @@ export function buildMassingData(
       // 73 flat slabs on 6031 E Bend Dr). Its name says it is a provisional pad, and the schedule and the
       // house-plans line count it as one, so the massing is never read as a chosen design.
       const outdoor = propertiesOutdoor(el);
+      const pool = poolById.get(el.id);
+      // An unsupported reservation is not a buildable surface. Do not put any of it at grade.
+      if (pool?.support === 'unresolved') return;
       const label = outdoor
-        ? `${el.name ?? el.id} · outdoor deck`
+        ? (pool?.status === 'does-not-fit' ? 'Outdoor terrace · pool does not fit' : `${el.name ?? el.id} · outdoor deck`)
         : `${el.name ?? el.id} · ${Math.max(1, Math.floor((el.properties?.floors as number) ?? 1))} floors`;
       const use = buildingUse(el), properties = el.properties;
       const garage = garageOf(el), deck = deckUnder(el);
@@ -448,7 +444,11 @@ export function buildMassingData(
       const a = authored ?? buildArchitecture(el.id, identity ? label + ' · schematic only' : label, rings, use, heightOf(el), pavement, scale, style, neighbours, frontage,
         use === 'house' ? houseAccessFor(el, driveways) : undefined,
         garage ? { ring: garage.ring, deckM: garage.deckM, over: properties?.overGarage === true } : null,
-        { ...(outdoor ? { outdoor } : {}), pools, clubhouses, hosted: properties?.groundFloorUse === 'amenity' });
+        { ...(outdoor ? { outdoor } : {}), pools,
+          ...(pool ? { poolFit: pool.fit } : {}),
+          clubhouses: pool ? [...(pool.garageId ? [] : clubhouses),
+            ...hostedPoolFaces.filter(b => b.deck === pool.garageId).flatMap(b => b.points)] : clubhouses,
+          hosted: properties?.groundFloorUse === 'amenity' });
       if (deck) {
         // it stands on the garage's deck, not on the ground under it
         for (const sl of a.slabs) for (const r of sl.polygon) for (const q of r) q[2] = (q[2] ?? 0) + deck.deckM;
@@ -462,10 +462,10 @@ export function buildMassingData(
     });
     for (const g of garages) {
       // the garage itself: a concrete structure as high as its parking levels, with the deck on top
-      slabs.push({ id: g.id, building: true, polygon: [g.ring.map(q => [q[0] ?? 0, q[1] ?? 0, 0])], elevation: g.deckM - 0.25, color: [176, 174, 168, 255], surface: 'concrete', part: 'base', label: g.label });
-      slabs.push({ id: g.id, building: true, polygon: [g.ring.map(q => [q[0] ?? 0, q[1] ?? 0, g.deckM - 0.25])], elevation: 0.25, color: [198, 196, 190, 255], surface: 'concrete', part: 'detail', label: g.label });
+      slabs.push({ id: g.id, building: true, polygon: g.garageRings.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), elevation: g.deckM - 0.25, color: [176, 174, 168, 255], surface: 'concrete', part: 'base', label: g.label });
+      slabs.push({ id: g.id, building: true, polygon: g.garageRings.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, g.deckM - 0.25])), elevation: 0.25, color: [198, 196, 190, 255], surface: 'concrete', part: 'detail', label: g.label });
       // The raised landscape must not pave over the recessed water surface.
-      const poolsOnDeck = buildings.filter(b => g.onDeck.includes(b.id) && propertiesOutdoor(b) === 'pool')
+      const poolsOnDeck = buildings.filter(b => g.onDeck.includes(b.id) && !!poolById.get(b.id)?.fit)
         .map(b => b.geometry.coordinates.map(r => r.map(m)) as polygonClipping.Polygon);
       // planted courts on the deck are drawn on the deck
       for (const el of drawable) {
@@ -733,7 +733,9 @@ export function buildMassingData(
     }
   }
   for (const el of buildings) {
-    const top = heightOf(el).aboveGradeFt * METERS_PER_FOOT + 0.05;
+    const pool = poolById.get(el.id);
+    if (pool?.support === 'unresolved') continue;
+    const top = (heightOf(el).aboveGradeFt + (pool?.deckElevationFt ?? 0)) * METERS_PER_FOOT + 0.05;
     for (const ring of el.geometry.coordinates) roofLines.push({ id: el.id, path: ring.map(p => [...m(p), top]) });
   }
 

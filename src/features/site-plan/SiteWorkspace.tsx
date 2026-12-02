@@ -5725,6 +5725,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         <span><strong>{activeHome.name} · site preview, not applied.</strong> The yield, site checks and underwriting figures describe the base scheme. Rooms are schematic zones (kitchen, baths, HVAC), not full interior design.</span>
         <button type="button" className="underline" onClick={() => setHouseStudy(null)}>Return to base scheme</button></div>}
       {!seedViewOn && !compact3d && <BuiltHeadline metrics={accessAwareMetrics} elements={elements} />}
+      {!seedViewOn && !activeHome && scene && (scene.pools?.length || scene.buildings.some(b => b.use === 'apartments')) ? (
+        <div className="flex flex-wrap gap-x-4 gap-y-0.5 border-b border-gray-100 bg-white px-4 py-1 text-xs text-gray-600" data-testid="pool-status">
+          {scene.pools?.length ? scene.pools.map((pool, index) => (
+            <span key={pool.id} data-pool-status={pool.status} className={pool.status === 'does-not-fit' ? 'text-amber-900' : undefined}>
+              <strong>{scene.pools!.length > 1 ? `Pool ${index + 1}` : 'Pool'} · {pool.status === 'included' ? 'Included' : 'Does not fit'}</strong>
+              {pool.status === 'included'
+                ? ` · ${pool.waterSqFt?.toLocaleString('en-US')} SF water · ${pool.support === 'garage-deck' ? `garage deck (+${pool.deckElevationFt} ft estimated)` : 'at grade'} · ${pool.furnished ? 'seating and enclosure shown' : 'deck only, no seating or enclosure shown'}`
+                : ` · ${pool.reason}`}
+            </span>
+          )) : <span data-pool-status="not-programmed"><strong>Pool · Not programmed</strong> in this scheme.</span>}
+        </div>
+      ) : null}
       {/* 2026-09-04 (Eric, 2622 W Heiman: "difficult to see the site planner,
           there is a ton of data"): the basis line, the context lineage, the
           highest-and-best comparator and the buildout ladder fold into ONE

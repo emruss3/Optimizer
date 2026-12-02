@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Element } from '../../../engine/types';
-import { pointInPolygon } from '../scene/frame';
+import { buildDrawingScene } from '../scene/buildScene';
+import { assessPools, poolWaterSf } from './architecture/poolPlanning';
+import { pointInPolygon, polygonArea } from '../scene/frame';
 import { buildMassingData } from './massingData';
 
 const rect = (x: number, y: number, w: number, h: number) =>
@@ -54,22 +56,67 @@ describe('shared 3D amenity model', () => {
     expect(data.roofs).toHaveLength(0);
   });
 
-  it('raises an on-podium pool as a kit, never a ground-level or partial-edge pool', () => {
+  it('raises the full pool kit on the podium but rejects a reservation crossing the garage', () => {
     const garage = element('garage', 'Garage', [rect(0, 0, 60, 40)], { structured: true, levels: 1 }, 'parking');
     const court = element('court', 'Deck courtyard', [rect(1, 1, 58, 37)], {}, 'greenspace');
-    for (const [x, elevated] of [[2, true], [-2, false]] as const) {
-      const data = buildMassingData([garage, court, pool([rect(x, 2, 25, 19)])]);
-      const water = data.slabs.find(s => s.surface === 'pool-water')!;
-      const deck = data.slabs.find(s => s.id === 'pool' && s.surface === 'pool-deck')!;
-      expect(baseZ(water)).toEqual(baseZ(deck));
-      expect(baseZ(water) > 1).toBe(elevated);
-      if (elevated) {
-        const [cx, cy] = data.toLocal([x + 12.5, 11.5]);
-        const landscape = data.slabs.filter(s => s.surface === 'grass');
-        expect(landscape.length).toBeGreaterThan(0);
-        expect(landscape.some(s => pointInPolygon(cx!, cy!, s.polygon))).toBe(false);
-      }
-    }
+    const elevated = buildMassingData([garage, court, pool([rect(2, 2, 25, 19)])]);
+    const water = elevated.slabs.find(s => s.surface === 'pool-water')!;
+    const deck = elevated.slabs.find(s => s.id === 'pool' && s.surface === 'pool-deck')!;
+    expect(baseZ(water)).toEqual(baseZ(deck));
+    expect(baseZ(water)).toBeCloseTo(14 * 0.3048);
+    const [cx, cy] = elevated.toLocal([14.5, 11.5]);
+    const landscape = elevated.slabs.filter(s => s.surface === 'grass');
+    expect(landscape.length).toBeGreaterThan(0);
+    expect(landscape.some(s => pointInPolygon(cx!, cy!, s.polygon))).toBe(false);
+
+    const badPlan = [garage, court, pool([rect(-2, 2, 25, 19)])];
+    expect(assessPools(badPlan)).toMatchObject([{ status: 'does-not-fit', support: 'unresolved', reason: expect.stringContaining('crosses the garage edge') }]);
+    const rejected = buildMassingData(badPlan);
+    expect(rejected.slabs.filter(s => s.id === 'pool')).toHaveLength(0);
+    expect(rejected.polygons.filter(s => s.id === 'pool')).toHaveLength(0);
+    expect(rejected.slabs.filter(s => s.surface === 'grass')).toHaveLength(1);
+  });
+
+  it('preserves a garage opening around a separately supported grade pool', () => {
+    const p = pool([rect(30, 6, 24, 18)]);
+    p.properties.poolLevel = 'grade';
+    const garage = element('garage', 'Garage', [rect(0, 0, 90, 45), rect(26, 2, 33, 26)], { structured: true, levels: 1 }, 'parking');
+    const data = buildMassingData([garage, p]);
+    expect(assessPools([garage, p])[0]).toMatchObject({ status: 'included', support: 'grade' });
+    const water = data.slabs.find(s => s.surface === 'pool-water')!;
+    const draw = data.slabs.find(s => s.id === 'garage' && s.part === 'base')!;
+    const [x, y] = data.toLocal([42, 15]);
+    expect(baseZ(water)).toBe(0);
+    expect(draw.polygon).toHaveLength(2);
+    expect(pointInPolygon(x!, y!, draw.polygon)).toBe(false);
+  });
+
+  it('does not drop an explicitly elevated pool onto grade when the garage is missing', () => {
+    const p = pool();
+    p.properties.poolLevel = 'garage-deck';
+    expect(assessPools([p])[0]).toMatchObject({ status: 'does-not-fit', support: 'unresolved' });
+    expect(buildMassingData([p]).slabs).toHaveLength(0);
+  });
+
+  it('uses the compact furnished layout on a 60 × 30 ft reservation and agrees with 2D', () => {
+    const elements = [pool([rect(0, 0, 60 * .3048, 30 * .3048)])];
+    const assessment = assessPools(elements)[0]!;
+    expect(assessment).toMatchObject({ status: 'included', support: 'grade', fit: { room: { seating: true } } });
+    expect(poolWaterSf(assessment.fit!)).toBe(646);
+    const data = buildMassingData(elements);
+    const water = data.slabs.find(s => s.surface === 'pool-water')!;
+    expect(Math.round(polygonArea(water.polygon) / .3048 ** 2)).toBe(646);
+    expect(data.slabs.some(s => s.surface === 'metalwork' && baseZ(s) > 1.15)).toBe(true);
+    const scene = buildDrawingScene({ elements, parcelId: 'wrap', schemeId: 'compact' });
+    expect(scene?.pools).toMatchObject([{ waterSqFt: 646, furnished: true, status: 'included' }]);
+  });
+
+  it('labels a dry reservation as failed instead of claiming a pool', () => {
+    const elements = [pool([rect(0, 0, 60 * .3048, 14 * .3048)])];
+    const scene = buildDrawingScene({ elements, parcelId: 'tight', schemeId: 'narrow' });
+    expect(scene?.features[0]?.label).toBe('Pool does not fit');
+    expect(scene?.pools).toMatchObject([{ status: 'does-not-fit', waterSqFt: null }]);
+    expect(buildMassingData(elements).polygons[0]?.label).toBe('Outdoor terrace · pool does not fit');
   });
 
   it.each(['infill', 'modern'] as const)('articulates the in-building amenity in the host only (%s)', style => {

@@ -7,7 +7,8 @@ import type { Segment } from '../../../components/site-planner/planRendering';
 import { plantLandscape } from './landscape';
 import { frameForRings, interiorPoint, polygonArea, type GroundFrame, type Pt } from './frame';
 import { buildingHeight, cleanFloors, type BuildingUse } from './heights';
-import { isOutdoorAmenityName, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
+import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
+import { assessPools, poolReserved, poolWaterSf } from '../ui/architecture/poolPlanning';
 import { homeMirrorValue, resolveHomeRender } from './homeRenderIdentity';
 import type {
   BuildingDisplay, DrawingScene, FeatureRole, FrameCheck, SceneBuilding, SceneFeature, SceneIdentity,
@@ -196,6 +197,7 @@ export function sceneRevision(elements: Element[]): string {
   };
   for (const el of elements) {
     eat(`${el.id}|${el.type}|${(el.properties as Record<string, unknown> | undefined)?.floors ?? ''}|`);
+    if (poolReserved(el)) eat(JSON.stringify([el.name, el.properties.poolLevel, el.properties.poolGarageId, el.properties.atGrade]));
     if (el.properties?.homeOrigin && el.properties?.homeAxis) eat(JSON.stringify([el.properties.housingDesignId,el.properties.homeOrigin,el.properties.homeAxis]));
     for (const ring of el.geometry?.coordinates ?? []) {
       for (const p of ring) eat(`${Math.round((p[0] ?? 0) * 100)},${Math.round((p[1] ?? 0) * 100)};`);
@@ -276,6 +278,12 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
   const frame = frameForRings(parcelRings.length ? parcelRings : elements.flatMap(e => e.geometry.coordinates.slice(0, 1)));
   if (!frame) return null;
 
+  const pools = assessPools(input.elements ?? []).map(p => ({
+    id: p.id, status: p.status, support: p.support, deckElevationFt: p.deckElevationFt,
+    waterSqFt: p.fit ? poolWaterSf(p.fit) : null,
+    furnished: p.fit?.room.seating === true, reason: p.reason,
+  }));
+  const poolById = new Map(pools.map(p => [p.id, p]));
   const features: SceneFeature[] = [];
   const buildings: SceneBuilding[] = [];
   let letters = 0, houses = 0, towns = 0;
@@ -284,12 +292,14 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
     const p = (el.properties ?? {}) as Record<string, unknown>;
     const polygons = toPolygons(el.geometry, frame);
     if (!polygons.length) continue;
+    const pool = poolById.get(el.id);
+    const failedPool = pool?.status === 'does-not-fit';
     const base: SceneFeature = {
       id: el.id,
       role,
       styleRole,
-      name: el.name ?? el.id,
-      label: typeof p.label === 'string' && p.label.trim() ? p.label.trim() : null,
+      name: failedPool ? 'Pool reservation · does not fit' : el.name ?? el.id,
+      label: failedPool ? 'Pool does not fit' : typeof p.label === 'string' && p.label.trim() ? p.label.trim() : null,
       polygons,
       stalls: role === 'parking' ? num(p.parkingSpaces) ?? num(p.stalls) : null,
       reportedAreaSqFt: num(p.areaSqFt),
@@ -304,7 +314,7 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
     if (authored) base.provenance = { ...base.provenance, generator: 'Original home design' };
     const small = use === 'house' || use === 'townhome';
     const tag = use === 'house' ? `H${++houses}` : use === 'townhome' ? `T${++towns}` : letterTag(letters++);
-    const outdoor = use === 'amenity' && (p.outdoor === true || isOutdoorAmenityName(el.name));
+    const outdoor = use === 'amenity' && outdoorAmenityKind(el.name, p.outdoor, p.outdoorUse) != null;
     const floorsN = outdoor ? 1 : cleanFloors(num(p.floors) ?? num(p.stories) ?? 1);
     const floors: Sourced<number> = { value: floorsN, authority: authored || p.storiesAssumed ? 'estimated' : 'engine' };
     const fp = num(p.areaSqFt);
@@ -348,7 +358,7 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
       unitMix: mix ? mix.filter((m): m is { type: string; count: number; avgSqft: number } => typeof (m as { type?: unknown }).type === 'string' && num(m.count) != null && num((m as { avgSqft?: unknown }).avgSqft) != null) : null,
       housing,
     };
-    const full: SceneBuilding = { ...b, display: describe(b) };
+    const full: SceneBuilding = { ...b, display: describe(b), ...(pool ? { pool } : {}) };
     // the engine's clubhouse on this building's ground floor (amenity_program_ground_floor_v1) is part of the building
     if (p.groundFloorUse === 'amenity') {
       const sf = num(p.groundFloorAmenitySqFt);
@@ -423,6 +433,7 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
     envelope,
     features,
     buildings,
+    ...(pools.length ? { pools } : {}),
     context: {
       buildings: (input.context?.buildings ?? [])
         .map(b => ({ polygons: toPolygons(b.polygon, frame), stories: cleanFloors(b.stories) }))

@@ -18,7 +18,7 @@ import { feature4326To3857 } from '../../../utils/reproject';
 import { supabase } from '../../../lib/supabase';
 import { toCanvasPolygon } from './generateSfPlan';
 import polygonClipping from 'polygon-clipping';
-import { isOutdoorAmenityName } from '../scene/outdoorAmenity';
+import { isOutdoorAmenityName, outdoorAmenityKind } from '../scene/outdoorAmenity';
 import {
   attachParkingFacilityToElements,
   metricsFromParkingFacility,
@@ -1107,6 +1107,9 @@ export function seedFamilyPlanToElements(
     try {
       const name = a.name ?? 'Clubhouse';
       const outdoor = isOutdoorAmenityName(name);
+      const pool = outdoorAmenityKind(name) === 'pool';
+      const poolLevel = a.role === 'at_grade_courtyard' || a.role === 'at_grade_pool' ? 'grade'
+        : a.role === 'podium_deck_courtyard' || a.role === 'garage_deck_pool' || resp.parking?.strategy === 'wrap_garage' ? 'garage-deck' : null;
       const el = {
         id: `${prefix}-amenity-${i + 1}`,
         type: 'building',
@@ -1119,7 +1122,8 @@ export function seedFamilyPlanToElements(
           floors: 1,
           stories: 1,
           use: 'amenity',
-          ...(outdoor ? { outdoor: true, outdoorUse: 'deck' as const } : {}),
+          ...(outdoor ? { outdoor: true, outdoorUse: pool ? 'pool' : 'deck' } : {}),
+          ...(pool && poolLevel ? { poolLevel } : {}),
           color: outdoor ? '#7DD3FC' : '#F59E0B',
         },
         metadata: meta,
