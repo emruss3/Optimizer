@@ -116,42 +116,51 @@ function SlideShell({
 function TitleSlideView({
   model, s, page, total, still,
 }: { model: OmDeckModel; s: OmSlide; page: number; total: number; still?: string | null }) {
+  const photo = !!still;
+  const ink = photo ? 'var(--om-white)' : 'var(--om-ink)';
+  const soft = photo ? 'var(--om-title-sub)' : 'var(--om-taupe)';
   return (
-    <SlideShell cream={false}>
+    <SlideShell cream={!photo}>
+      {still && (
+        <>
+          <img
+            src={still}
+            alt=""
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+          <div style={{
+            position: 'absolute', inset: 0,
+            background: 'rgba(82, 73, 39, 0.55)',
+          }} />
+        </>
+      )}
       <div style={{
         position: 'absolute', left: '30%', top: '21%', width: 3, height: '48%',
         background: 'var(--om-gold)',
       }} />
       <div style={{ position: 'absolute', left: '33%', right: '5%', top: '21%' }}>
-        <div style={{ fontSize: 15, color: 'var(--om-white)', marginBottom: 10 }}>
+        <div style={{ fontSize: 15, color: soft, marginBottom: 10 }}>
           {s.bullets?.[0] || model.audienceLabel}
         </div>
         <div style={{
           fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 56,
-          lineHeight: 1.0, letterSpacing: '-0.03em', color: 'var(--om-white)',
+          lineHeight: 1.0, letterSpacing: '-0.03em', color: ink,
         }}>{s.title}</div>
         {s.titleLine2 && (
           <div style={{
             fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 56,
-            lineHeight: 1.0, letterSpacing: '-0.03em', color: 'var(--om-white)',
+            lineHeight: 1.0, letterSpacing: '-0.03em', color: ink,
           }}>{s.titleLine2}</div>
         )}
-        {s.subtitle && <div style={{ marginTop: 18, fontSize: 15 }}>{s.subtitle}</div>}
+        {s.subtitle && <div style={{ marginTop: 18, fontSize: 15, color: soft }}>{s.subtitle}</div>}
         {s.narrative && (
-          <div style={{ marginTop: 14, fontSize: 15, color: 'var(--om-title-sub)', maxWidth: '90%' }}>{s.narrative}</div>
+          <div style={{ marginTop: 14, fontSize: 15, color: soft, maxWidth: '90%' }}>{s.narrative}</div>
         )}
       </div>
-      {still && (
-        <img
-          src={still}
-          alt=""
-          style={{ position: 'absolute', left: '3%', bottom: '8%', width: '24%', height: '24%', objectFit: 'cover' }}
-        />
-      )}
       <div style={{
         position: 'absolute', left: '33%', bottom: '3.5%', fontSize: 12, color: 'var(--om-taupe)',
       }}>
-        Presented by Parcel Proforma  ·  preliminary  ·  {page} / {total}
+        Presented by Parcel Proforma  ·  Confidential  ·  {page} / {total}
       </div>
     </SlideShell>
   );
@@ -422,20 +431,41 @@ export function OmSlideView({
     return <ReturnsSlideView model={model} s={slide} page={page} total={total} />;
   }
   if (slide.kind === 'pricing_band') {
+    const caps = slide.bullets ?? [];
+    const showArrows = caps.length > 0 && caps.every(c => /^a unit/i.test(c.trim()));
+    const shown = (slide.callouts ?? []).slice(0, showArrows ? 3 : 4);
     return (
       <SlideShell>
         <div style={{ position: 'absolute', inset: '4% 3.3% 8% 3.3%' }}>
           <Headline title={slide.title} line2={slide.titleLine2} size={32} />
           {slide.narrative && <p style={{ fontSize: 14, marginBottom: 18, lineHeight: 1.35 }}>{slide.narrative}</p>}
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(3, slide.callouts?.length ?? 1)}, 1fr)`, gap: 20 }}>
-            {(slide.callouts ?? []).slice(0, 3).map((c, i) => (
-              <div key={c.label}>
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: `repeat(${Math.max(1, shown.length)}, 1fr)`,
+            gap: showArrows ? 28 : 16,
+          }}>
+            {shown.map((c, i) => (
+              <div key={c.label} style={{ position: 'relative' }}>
                 <div style={{ fontSize: 13, fontWeight: 700 }}>{c.label}</div>
-                <div style={{ fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 42, margin: '8px 0' }}>{c.value}</div>
-                <div style={{ fontSize: 12 }}>{slide.bullets?.[i]}</div>
+                <div style={{
+                  fontFamily: 'var(--om-display)', fontWeight: 700,
+                  fontSize: shown.length >= 4 ? 34 : 42, margin: '8px 0',
+                }}>{c.value}</div>
+                <div style={{ fontSize: 12 }}>{caps[i]}</div>
+                {showArrows && i < shown.length - 1 && (
+                  <div style={{
+                    position: 'absolute', right: -22, top: 36,
+                    color: 'var(--om-accent)', fontSize: 22, fontWeight: 700,
+                  }}>→</div>
+                )}
               </div>
             ))}
           </div>
+          {slide.tables?.[0] && (
+            <div style={{ marginTop: 16 }}>
+              <KvTable head={slide.tables[0].head} body={slide.tables[0].body} />
+            </div>
+          )}
         </div>
         <Footer model={model} page={page} total={total} note={slide.note} />
       </SlideShell>
@@ -474,37 +504,66 @@ export function OmSlideView({
   }
   if (slide.kind === 'kpi_band' || slide.kind === 'hero_media') {
     const preferStill = slide.includeStill !== false && !!stillDataUrl;
-    const preferPlan = slide.includePlan === true && !!planSvg && !preferStill;
+    const preferPlan = !!planSvg && (
+      slide.includePlan === true
+      || (!preferStill && slide.includeStill !== false)
+    ) && !preferStill;
+    const planData = planSvg
+      ? (planSvg.startsWith('data:')
+        ? planSvg
+        : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(planSvg)}`)
+      : null;
     const heroSrc = preferStill
       ? stillDataUrl
       : preferPlan
-        ? (planSvg!.startsWith('data:')
-          ? planSvg
-          : `data:image/svg+xml;base64,${typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(planSvg!))) : ''}`)
-        : stillDataUrl
-          || (planSvg?.startsWith('data:') ? planSvg : null);
+        ? planData
+        : stillDataUrl || planData;
+    const sideFacts = slide.kind === 'hero_media' && !!slide.rows?.length;
     return (
       <SlideShell>
         <div style={{ position: 'absolute', inset: '3.5% 3.3% 8% 3.3%' }}>
           <Headline title={slide.title} line2={slide.titleLine2} size={34} />
           {slide.narrative && <p style={{ fontSize: 14, marginBottom: 10, lineHeight: 1.35 }}>{slide.narrative}</p>}
-          {heroSrc && (
+          <div style={{
+            display: sideFacts ? 'grid' : 'block',
+            gridTemplateColumns: sideFacts ? '1.7fr 1fr' : undefined,
+            gap: sideFacts ? 14 : undefined,
+          }}>
             <div style={{
-              height: slide.kind === 'hero_media' ? 180 : 140,
-              marginBottom: 12, overflow: 'hidden', background: 'var(--om-wash)',
+              height: slide.kind === 'hero_media' ? (sideFacts ? 200 : 210) : 150,
+              marginBottom: sideFacts ? 0 : 12, overflow: 'hidden', background: 'var(--om-wash)',
             }}>
-              <img
-                src={heroSrc}
-                alt=""
-                style={{
-                  width: '100%', height: '100%',
-                  objectFit: preferPlan || slide.includePlan === true ? 'contain' : 'cover',
-                }}
-              />
+              {heroSrc ? (
+                <img
+                  src={heroSrc}
+                  alt=""
+                  style={{
+                    width: '100%', height: '100%',
+                    objectFit: preferPlan || slide.includePlan === true ? 'contain' : 'cover',
+                  }}
+                />
+              ) : null}
             </div>
-          )}
+            {sideFacts && (
+              <div>
+                {slide.rows!.map(([k, v], i) => (
+                  <div key={k} style={{
+                    padding: '8px 0',
+                    borderBottom: i < slide.rows!.length - 1 ? '1px solid var(--om-rule, #CBCAC6)' : undefined,
+                  }}>
+                    <div style={{ fontSize: 11, color: 'var(--om-taupe)' }}>{k}</div>
+                    <div style={{ fontSize: 14, fontWeight: 700, marginTop: 2 }}>{v}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           {slide.callouts && (
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${slide.callouts.length}, 1fr)`, gap: 8 }}>
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(${slide.callouts.length}, 1fr)`,
+              gap: 8, marginTop: 10,
+            }}>
               {slide.callouts.map(c => (
                 <div key={c.label}>
                   <div style={{ fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 22 }}>{c.value}</div>
@@ -513,7 +572,7 @@ export function OmSlideView({
               ))}
             </div>
           )}
-          {slide.rows && (
+          {!sideFacts && slide.rows && (
             <div style={{ marginTop: 8 }}>
               {slide.rows.map(([k, v]) => (
                 <div key={k} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>

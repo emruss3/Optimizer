@@ -90,9 +90,14 @@ describe('buildOmDeckModel', () => {
     expect(kinds[0]).toBe('title');
     // Narrative memo sequence — overview, pricing band, hero location, sparse tables
     expect(kinds).toEqual(expect.arrayContaining([
-      'overview', 'pricing_band', 'hero_media', 'program', 'kpi_band', 'budget',
+      'overview', 'pricing_band', 'hero_media', 'kpi_band', 'budget',
       'sources_uses', 'section_break', 'cashflow', 'returns', 'investment_terms', 'risks', 'disclaimer',
     ]));
+    expect(kinds.filter(k => k === 'pricing_band').length).toBeGreaterThanOrEqual(2); // development pricing + unit mix
+    const unitMix = model.slides.find(s => s.kind === 'pricing_band' && s.title === 'Unit mix');
+    expect(unitMix?.tables?.[0]?.body?.length).toBeGreaterThan(0);
+    expect(unitMix?.bullets?.every(b => !/^a unit/i.test(b))).toBe(true); // no Land→Exit arrows on mix
+    expect(model.slides[0].narrative).not.toMatch(/\bmf\b/i);
     // No separate waterfall / equity-ask / fake market chart slides
     expect(kinds).not.toContain('waterfall');
     expect(kinds).not.toContain('equity_ask');

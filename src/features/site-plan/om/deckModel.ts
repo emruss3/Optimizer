@@ -145,9 +145,16 @@ function seniorAttach(f: FinancialsResult | null): number | null {
   return null;
 }
 
+function humanizeProduct(raw: string | null | undefined): string {
+  if (!raw) return 'multifamily development';
+  const key = raw.trim().toLowerCase();
+  if (key === 'mf' || key === 'mf_rental' || key === 'proforma') return 'multifamily development';
+  return raw.replace(/_/g, ' ');
+}
+
 function titleSlide(input: OmDeckInput): OmSlide {
   const units = input.financials?.units ?? input.financials?.unit_program?.units;
-  const product = input.financials?.product ?? input.financials?.model ?? 'development';
+  const product = humanizeProduct(input.financials?.product ?? input.financials?.model);
   // Callington title is full-bleed photography + display address — still rides along when present.
   const placeBits = [
     input.zoning ? `Zoning ${input.zoning}` : null,
@@ -166,16 +173,17 @@ function titleSlide(input: OmDeckInput): OmSlide {
     titleLine2 = addrParts.slice(1).join(' ');
   }
 
+  const unitPhrase = units != null ? `${units}-unit ` : '';
   const framing: Record<OmAudience, { eyebrow: string; thesis: string }> = {
     lp: {
       eyebrow: 'Limited Partner investment package',
       thesis: input.thesis?.trim()
-        || `Proposed ${product} totaling ${units != null ? `${units} units` : 'a multifamily program'} — equity ask, waterfall and projected LP returns.`,
+        || `Proposed ${unitPhrase}${product} — equity ask, waterfall and projected LP returns.`,
     },
     bank: {
       eyebrow: 'Senior construction / permanent loan package',
       thesis: input.thesis?.trim()
-        || `Senior debt request against a proposed ${product} — LTC, DSCR, debt yield and reserves.`,
+        || `Senior debt request against a proposed ${unitPhrase}${product} — LTC, DSCR, debt yield and reserves.`,
     },
     mezz: {
       eyebrow: 'Mezzanine / junior debt package',
@@ -201,7 +209,7 @@ function titleSlide(input: OmDeckInput): OmSlide {
     titleLine2,
     subtitle: [input.marketLabel?.trim() || null, placeBits].filter(Boolean).join(' · ') || placeBits,
     narrative: f.thesis,
-    bullets: [f.eyebrow, 'All figures are preliminary underwriting output and subject to change.'],
+    bullets: [f.eyebrow, 'All figures are preliminary and subject to change.'],
     includeStill: true,
   };
 }

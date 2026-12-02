@@ -187,29 +187,29 @@ export function buildLpInstitutionalSlides(
     note: 'Ground-up development basis — not an acquisition purchase price.',
   });
 
-  // ── 4. Location — hero massing still + fact rows (Callington LOCATION) ──
+  // ── 4. Location — image-dominant + fact column (Callington LOCATION) ──
   slides.push({
     kind: 'hero_media',
     title: 'Location',
     narrative: [
-      input.marketLabel ? `The site is within ${input.marketLabel}.` : `${input.address}.`,
+      input.marketLabel ? `The site is within ${input.marketLabel}.` : null,
+      input.address ? `${input.address}.` : null,
       input.zoning ? `Zoning ${input.zoning}.` : null,
       input.acres != null ? `${input.acres.toFixed(2)} acres.` : null,
-      'A full demographic and submarket study can be attached in a later materials pack.',
     ].filter(Boolean).join(' '),
     rows: [
       ['Address', input.address],
       ['Market', input.marketLabel?.trim() || '—'],
       ['Zoning', input.zoning ?? '—'],
       ['Acres', input.acres != null ? input.acres.toFixed(2) : '—'],
-      ['Units financed', units != null ? String(units) : '—'],
+      ['Units', units != null ? String(units) : '—'],
     ],
     includeStill: true,
     includePlan: false,
-    note: 'Aerial massing from the proposed layout. Location narrative is parcel-level, not a full market study.',
+    note: 'Aerial massing from the proposed layout.',
   });
 
-  // ── 5. Site plan plate (Callington site / plan page) ──
+  // ── 5. Site plan plate ──
   if (input.planSvg) {
     slides.push({
       kind: 'hero_media',
@@ -239,65 +239,86 @@ export function buildLpInstitutionalSlides(
       title: 'Elevations',
       narrative: 'Front elevations for the proposed home designs.',
       plates: input.elevations.slice(0, 4).map(p => ({ label: p.label, image: p.src })),
-      note: 'Elevation studies for the proposed product — not final marketing photography.',
+      note: 'Elevation studies for the proposed product.',
     });
   }
 
-  // ── 8. Property overview ──
+  // ── 8. Property overview — prose + still, not a mix table dump ──
   slides.push({
-    kind: 'program',
+    kind: 'kpi_band',
     title: 'Property overview',
     narrative: byType.length
-      ? `The financed program is ${units} units`
-        + (f?.unit_program?.n_comps != null ? ` with rents supported by ${f.unit_program.n_comps} nearby comps` : '')
-        + `. The inventory mix and projected rents by type are below.`
-      : 'Unit mix and rents appear once underwriting is complete.',
-    tables: byType.length
-      ? [{
-          head: ['Unit type', 'Units', 'Share', 'Net SF', 'Rent / mo'],
-          body: byType.map(t => [
-            t.unit_type,
-            t.units != null ? String(t.units) : '—',
-            pct(t.share, 0),
-            t.net_sf != null ? String(Math.round(t.net_sf)) : '—',
-            money(t.rent_month),
-          ]),
-        }]
-      : undefined,
-    rows: !byType.length
-      ? [
-          ['Units', units != null ? String(units) : '—'],
-          ['Product', product],
-          ['Zoning', input.zoning ?? '—'],
-        ]
-      : undefined,
+      ? `The proposed ${product} finances ${units} units`
+        + (input.acres != null ? ` on ${input.acres.toFixed(2)} acres` : '')
+        + (input.zoning ? ` under ${input.zoning}` : '')
+        + (f?.unit_program?.n_comps != null
+          ? `. Projected rents are supported by ${f.unit_program.n_comps} nearby comps.`
+          : '.')
+      : `The proposed ${product}`
+        + (units != null ? ` finances ${units} units` : '')
+        + (input.zoning ? ` under ${input.zoning}` : '')
+        + '.',
+    callouts: [
+      { label: 'Units', value: units != null ? String(units) : '—' },
+      { label: 'Product', value: product },
+      { label: 'Zoning', value: input.zoning ?? '—' },
+      { label: 'Acres', value: input.acres != null ? input.acres.toFixed(2) : '—' },
+    ],
     includeStill: true,
-    note: 'Rents are from nearby comps for this parcel; not a full brokerage market study.',
+    includePlan: true,
+    note: 'Program summary for the current scheme.',
   });
 
-  // ── 9. Rent assumptions ──
+  // ── 9. Unit mix — Callington-style share figures + inventory table ──
+  if (byType.length) {
+    slides.push({
+      kind: 'pricing_band',
+      title: 'Unit mix',
+      narrative: `The inventory includes ${byType.map(t =>
+        `${t.units != null ? t.units : '—'} ${t.unit_type}${t.units === 1 ? '' : 's'}`
+      ).join(', ')}.`,
+      callouts: byType.slice(0, 4).map(t => ({
+        label: t.unit_type,
+        value: pct(t.share, 0),
+      })),
+      bullets: byType.slice(0, 4).map(t =>
+        `${t.units != null ? t.units : '—'} units`
+        + (t.net_sf != null ? ` · ${Math.round(t.net_sf)} SF` : '')
+        + (t.rent_month != null ? ` · ${money(t.rent_month)} / mo` : ''),
+      ),
+      tables: [{
+        head: ['Unit type', 'Units', 'Share', 'Net SF', 'Rent / mo'],
+        body: byType.map(t => [
+          t.unit_type,
+          t.units != null ? String(t.units) : '—',
+          pct(t.share, 0),
+          t.net_sf != null ? String(Math.round(t.net_sf)) : '—',
+          money(t.rent_month),
+        ]),
+      }],
+      note: 'Shares of the financed program.',
+    });
+  }
+
+  // ── 10. Rent assumptions — prose + comps count (detail lives on Unit mix) ──
   slides.push({
-    kind: 'program',
+    kind: 'kpi_band',
     title: 'Rent assumptions',
     narrative: f?.unit_program?.n_comps != null
       ? `Rent assumptions are based on ${f.unit_program.n_comps} nearby comps for this parcel. `
-        + `The stabilized forecast follows the underwriting concession and bad-debt allowances. `
-        + `Sale-comp photography and a third-party market study can be attached separately.`
+        + `The stabilized forecast follows the underwriting concession and bad-debt allowances.`
       : 'Rent comps appear once underwriting is complete.',
-    tables: byType.length
-      ? [{
-          head: ['Type', 'Units', 'Net SF', 'Projected rent / mo', 'Rent / SF'],
-          body: byType.map(t => [
-            t.unit_type,
-            t.units != null ? String(t.units) : '—',
-            t.net_sf != null ? String(Math.round(t.net_sf)) : '—',
-            money(t.rent_month),
-            t.net_sf && t.rent_month ? `$${(t.rent_month / t.net_sf).toFixed(2)}` : '—',
-          ]),
-        }]
-      : undefined,
+    callouts: byType.length
+      ? byType.slice(0, 4).map(t => ({
+          label: t.unit_type,
+          value: money(t.rent_month),
+        }))
+      : [
+          { label: 'Units', value: units != null ? String(units) : '—' },
+          { label: 'Comps', value: f?.unit_program?.n_comps != null ? String(f.unit_program.n_comps) : '—' },
+        ],
     includeStill: true,
-    note: 'Institutional rent-comp photography can be provided in a separate market pack.',
+    note: 'Rents are from nearby comps for this parcel.',
   });
 
   // ── 10. Lease-up / operating ──

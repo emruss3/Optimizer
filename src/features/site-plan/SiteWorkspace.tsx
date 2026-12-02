@@ -6572,7 +6572,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   }
                   throw err;
                 }
-                const still = stillState.status === 'done' ? stillState.src : null;
+                // Callington decks are photo-forward — capture a hero still on download if idle.
+                // Time-box so a stalled WebGL capture never blocks the PPTX (falls back to cream cover).
+                let still = stillState.status === 'done' ? stillState.src : null;
+                if (!still && scene?.buildings.length && !classicDrawing) {
+                  try {
+                    const HERO_STILL_MS = 4_000;
+                    still = await Promise.race([
+                      renderHeroView(1600, 900),
+                      new Promise<null>(resolve => { setTimeout(() => resolve(null), HERO_STILL_MS); }),
+                    ]);
+                  } catch { /* leave null; deck still builds */ }
+                }
                 const diligence = complianceList
                   .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
                   .map(f => f.label)

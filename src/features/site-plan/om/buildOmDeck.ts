@@ -316,53 +316,56 @@ function renderTitleSlide(
   media: { still?: string | null },
 ) {
   const slide = pptx.addSlide();
-  // Callington title: full-bleed photo when available, else ink field
-  if (media.still) {
+  // Callington title: full-bleed photo when available; cream institutional cover otherwise
+  // (empty ink void without photography reads unfinished).
+  const photo = !!media.still;
+  if (photo) {
     try {
-      slide.addImage({ data: media.still, x: 0, y: 0, w: W, h: H });
+      slide.addImage({ data: media.still!, x: 0, y: 0, w: W, h: H });
+      slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: INK }, transparency: 42 });
     } catch {
-      slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: INK } });
+      slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: CREAM } });
     }
-    // Dark wash so white type stays readable over photography
-    slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: INK }, transparency: 45 });
   } else {
-    slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: INK } });
+    slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: CREAM } });
   }
-  slide.addShape('rect', { x: 4.0, y: 1.6, w: 0.06, h: 3.6, fill: { color: GOLD } });
+  const ink = photo ? WHITE : INK;
+  const soft = photo ? 'EDE9DE' : TAUPE;
+  slide.addShape('rect', { x: 4.0, y: 1.55, w: 0.07, h: 3.7, fill: { color: GOLD } });
 
   slide.addText(s.bullets?.[0] || model.audienceLabel, {
-    x: 4.18, y: 1.55, w: 8, h: 0.35,
-    fontSize: 15, color: WHITE, fontFace: BODY,
+    x: 4.22, y: 1.55, w: 8, h: 0.35,
+    fontSize: 15, color: soft, fontFace: BODY,
   });
 
   // 72pt Inter Tight bold — Callington display size
   slide.addText(s.title, {
-    x: 4.18, y: 1.95, w: 8.5, h: 1.1,
-    fontSize: 72, bold: true, color: WHITE, fontFace: DISPLAY, margin: 0,
+    x: 4.22, y: 1.95, w: 8.5, h: 1.1,
+    fontSize: 72, bold: true, color: ink, fontFace: DISPLAY, margin: 0,
   });
   if (s.titleLine2) {
     slide.addText(s.titleLine2, {
-      x: 4.18, y: 3.05, w: 8.5, h: 1.0,
-      fontSize: 72, bold: true, color: WHITE, fontFace: DISPLAY, margin: 0,
+      x: 4.22, y: 3.05, w: 8.5, h: 1.0,
+      fontSize: 72, bold: true, color: ink, fontFace: DISPLAY, margin: 0,
     });
   }
 
   if (s.subtitle) {
     slide.addText(s.subtitle, {
-      x: 4.18, y: 4.25, w: 8.5, h: 0.35,
-      fontSize: 15, color: WHITE, fontFace: BODY,
+      x: 4.22, y: 4.25, w: 8.5, h: 0.35,
+      fontSize: 15, color: soft, fontFace: BODY,
     });
   }
   if (s.narrative) {
     slide.addText(s.narrative, {
-      x: 4.18, y: 4.7, w: 8.2, h: 0.9,
-      fontSize: 15, color: 'EDE9DE', fontFace: BODY,
+      x: 4.22, y: 4.7, w: 8.2, h: 0.95,
+      fontSize: 16, color: photo ? 'EDE9DE' : INK, fontFace: BODY,
     });
   }
 
   slide.addText(
-    `Presented by Parcel Proforma  ·  preliminary  ·  ${page} / ${total}`,
-    { x: 4.18, y: H - 0.4, w: 8.5, h: 0.25, fontSize: 12, color: TAUPE, fontFace: BODY },
+    `Presented by Parcel Proforma  ·  Confidential  ·  ${page} / ${total}`,
+    { x: 4.22, y: H - 0.4, w: 8.5, h: 0.25, fontSize: 12, color: TAUPE, fontFace: BODY },
   );
 }
 
@@ -385,40 +388,66 @@ function renderPricingBand(
   }
   const bands = s.callouts ?? [];
   const caps = s.bullets ?? [];
-  const colW = 3.4;
-  const gap = 0.55;
-  bands.slice(0, 3).forEach((c, i) => {
+  // Arrows only for basis progression (Land → All-in → Exit). Unit-mix shares stay flat.
+  const showArrows = caps.length > 0 && caps.every(c => /^a unit/i.test(c.trim()));
+  const maxBands = showArrows ? 3 : 4;
+  const shown = bands.slice(0, maxBands);
+  const n = shown.length || 1;
+  const gap = showArrows ? 0.55 : 0.35;
+  const colW = (W - 2 * M - gap * (n - 1)) / n;
+  const figureSize = n >= 4 ? 42 : 54;
+  shown.forEach((c, i) => {
     const x = M + i * (colW + gap);
     slide.addText(c.label, {
-      x, y: y + 0.15, w: colW, h: 0.32,
+      x, y: y + 0.1, w: colW, h: 0.32,
       fontSize: 14, bold: true, color: INK, fontFace: BODY,
     });
     slide.addText(c.value, {
-      x, y: y + 0.5, w: colW, h: 1.35,
-      fontSize: 54, bold: true, color: INK, fontFace: DISPLAY, margin: 0, valign: 'middle',
+      x, y: y + 0.42, w: colW, h: showArrows ? 1.2 : 0.95,
+      fontSize: figureSize, bold: true, color: INK, fontFace: DISPLAY, margin: 0, valign: 'middle',
     });
     slide.addText(caps[i] ?? '', {
-      x, y: y + 1.95, w: colW, h: 0.55,
+      x, y: y + (showArrows ? 1.75 : 1.45), w: colW, h: 0.55,
       fontSize: 13, color: INK, fontFace: BODY,
     });
-    if (i < Math.min(2, bands.length - 1)) {
+    if (showArrows && i < shown.length - 1) {
       slide.addText('→', {
-        x: x + colW + 0.05, y: y + 0.85, w: 0.45, h: 0.6,
+        x: x + colW + 0.05, y: y + 0.75, w: 0.45, h: 0.6,
         fontSize: 28, color: ACCENT, fontFace: DISPLAY, align: 'center',
       });
     }
   });
+  y += showArrows ? 2.55 : 2.15;
+  // Optional mix / detail table under the giant figures (Callington UNIT MIX).
+  if (s.tables?.[0]) {
+    const t = s.tables[0];
+    const tw = W - 2 * M;
+    const head = t.head.map(h => ({
+      text: h,
+      options: { bold: true, color: WHITE, fill: { color: TABLE_HEAD } },
+    }));
+    const body = t.body.map((row, ri) => row.map(cell => ({
+      text: cell,
+      options: { color: INK, fill: { color: ri % 2 === 0 ? CREAM : WASH } },
+    })));
+    slide.addTable([head, ...body], {
+      x: M, y, w: tw,
+      colW: t.head.map(() => tw / t.head.length),
+      border: [{ type: 'solid', pt: 0.5, color: 'CBCAC6' }],
+      fontFace: BODY, fontSize: 13, valign: 'middle',
+    });
+  }
   addFooter(slide, model, page, total, s.note);
 }
 
-/** Callington current-conditions: prose + optional hero still + bottom KPI strip. */
+/** Callington current-conditions: prose + optional hero still/plan + bottom KPI strip. */
 function renderKpiBand(
   pptx: PptxGenJS,
   model: OmDeckModel,
   s: OmSlide,
   page: number,
   total: number,
-  media: { still?: string | null },
+  media: { still?: string | null; plan?: string | null },
 ) {
   const slide = creamSlide(pptx);
   let y = addSplitHeadline(slide, s.title, s.titleLine2, 0.28, 36);
@@ -429,11 +458,20 @@ function renderKpiBand(
     });
     y += 0.8;
   }
-  if (media.still) {
+  const hero = media.still
+    || (s.includePlan !== false && media.plan ? svgToDataUrl(media.plan) : null)
+    || (media.plan ? svgToDataUrl(media.plan) : null);
+  if (hero) {
     try {
-      slide.addImage({ data: media.still, x: M, y: y, w: W - 2 * M, h: 3.15 });
+      slide.addImage({ data: hero, x: M, y: y, w: W - 2 * M, h: 3.15 });
       y += 3.3;
     } catch { /* ignore */ }
+  } else {
+    // Reserve a wash plate so the KPI strip still sits at the bottom like Callington.
+    slide.addShape('rect', {
+      x: M, y: y, w: W - 2 * M, h: 2.6, fill: { color: WASH },
+    });
+    y += 2.75;
   }
   const callouts = s.callouts ?? [];
   const cw = (W - 2 * M) / Math.max(1, callouts.length);
@@ -441,10 +479,10 @@ function renderKpiBand(
     const x = M + i * cw;
     slide.addText(c.value, {
       x, y: Math.min(y, 5.55), w: cw - 0.12, h: 0.55,
-      fontSize: 28, bold: true, color: INK, fontFace: DISPLAY, margin: 0,
+      fontSize: 26, bold: true, color: INK, fontFace: DISPLAY, margin: 0,
     });
     slide.addText(c.label, {
-      x, y: Math.min(y, 5.55) + 0.55, w: cw - 0.12, h: 0.45,
+      x, y: Math.min(y, 5.55) + 0.5, w: cw - 0.12, h: 0.4,
       fontSize: 12, color: INK, fontFace: BODY,
     });
   });
@@ -477,28 +515,34 @@ function renderHeroMedia(
       ? svgToDataUrl(media.plan!)
       : (media.still || (media.plan ? svgToDataUrl(media.plan) : null));
   const hasRows = !!s.rows?.length;
-  const imgW = hasRows ? 8.2 : W - 2 * M;
+  // Callington LOCATION is image-dominant; facts sit in a narrow right column.
+  const imgW = hasRows ? 8.55 : W - 2 * M;
+  const imgH = hasRows ? 4.55 : 4.85;
   if (img) {
     try {
-      slide.addImage({ data: img, x: M, y: y, w: imgW, h: 4.2 });
+      slide.addImage({ data: img, x: M, y: y, w: imgW, h: imgH });
     } catch { /* ignore */ }
+  } else {
+    slide.addShape('rect', {
+      x: M, y: y, w: imgW, h: imgH, fill: { color: WASH },
+    });
   }
   if (s.rows?.length) {
-    const rx = M + 8.5;
-    let ry = y;
+    const rx = M + 8.85;
+    let ry = y + 0.1;
     s.rows.forEach(([k, v], i) => {
       slide.addText(k, {
-        x: rx, y: ry, w: 1.6, h: 0.32,
-        fontSize: 12, color: TAUPE, fontFace: BODY,
+        x: rx, y: ry, w: 3.5, h: 0.28,
+        fontSize: 11, color: TAUPE, fontFace: BODY,
       });
       slide.addText(v, {
-        x: rx + 1.5, y: ry, w: 2.3, h: 0.32,
-        fontSize: 13, bold: true, color: INK, fontFace: BODY, align: 'right',
+        x: rx, y: ry + 0.26, w: 3.5, h: 0.34,
+        fontSize: 15, bold: true, color: INK, fontFace: BODY,
       });
-      ry += 0.38;
+      ry += 0.72;
       if (i === s.rows!.length - 1) return;
       slide.addShape('rect', {
-        x: rx, y: ry - 0.04, w: 3.8, h: 0.01, fill: { color: RULE },
+        x: rx, y: ry - 0.12, w: 3.5, h: 0.01, fill: { color: RULE },
       });
     });
   }
@@ -525,9 +569,9 @@ function renderMediaPlates(
   const plates = (s.plates ?? []).slice(0, 6);
   const cols = plates.length <= 2 ? plates.length || 1 : plates.length <= 4 ? 2 : 3;
   const rows = Math.ceil(plates.length / cols) || 1;
-  const gap = 0.22;
+  const gap = 0.28;
   const cellW = (W - 2 * M - gap * (cols - 1)) / cols;
-  const cellH = Math.min(3.6, (5.2 - y) / rows - 0.35);
+  const cellH = Math.min(4.0, (5.35 - y) / rows - 0.38);
   plates.forEach((p, i) => {
     const col = i % cols;
     const row = Math.floor(i / cols);
@@ -938,15 +982,8 @@ export function createOmPresentation(
     else renderGenericContent(pptx, model, s, page, total, mediaPack);
   });
 
-  if (model.gaps.length) {
-    const slide = creamSlide(pptx);
-    addSplitHeadline(slide, 'Outstanding items', undefined, 0.4);
-    slide.addText(
-      model.gaps.map(g => ({ text: g, options: { bullet: { code: '25AA' }, breakLine: true } })),
-      { x: M, y: 1.6, w: W - 2 * M, h: 4, fontSize: 16, color: INK, fontFace: BODY },
-    );
-    addFooter(slide, model, total + 1, total + 1);
-  }
+  // Gaps stay on the model for the Documents UI — do not append an engineering
+  // "outstanding items" page to the institutional PPTX (Callington has none).
 
   return pptx;
 }
