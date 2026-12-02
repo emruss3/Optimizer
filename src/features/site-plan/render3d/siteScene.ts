@@ -23,7 +23,7 @@ import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePl
 import { drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
 import { GROUND } from './groundLayers';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
-import { approachCut, approachGeometry, cutGround, planCurb, poolBasinCut, streetDetails, type ApproachAnchor } from './streetDetails';
+import { approachCut, approachGeometry, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
 // ez-tree carries its bark and leaf pictures inside it (about 4 MB): it is fetched only when a model
@@ -322,7 +322,13 @@ const linear = (c: readonly number[]): THREE.Color => new THREE.Color().setRGB((
 function paint(g: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
   const n = g.getAttribute('position').count;
   const a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { a[i * 3] = color.r; a[i * 3 + 1] = color.g; a[i * 3 + 2] = color.b; }
+  const tone = g.getAttribute('groundTint');
+  for (let i = 0; i < n; i++) {
+    a[i * 3] = color.r * (tone?.getX(i) ?? 1);
+    a[i * 3 + 1] = color.g * (tone?.getY(i) ?? 1);
+    a[i * 3 + 2] = color.b * (tone?.getZ(i) ?? 1);
+  }
+  g.deleteAttribute('groundTint');
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
@@ -836,14 +842,46 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       for (const w of large.glass) put('glass|sheet', plane(w.polygon), w.color);
     });
   }
+  const mappedRoadSegments = real ? data.roads.flatMap(({ path }, road) => path.slice(1).flatMap((b, i) => {
+    const a = path[i]!;
+    const x = a[0] ?? 0, y = a[1] ?? 0;
+    const dx = (b[0] ?? 0) - x, dy = (b[1] ?? 0) - y, length2 = dx * dx + dy * dy;
+    return length2 > 0.01 ? [{
+      road, x, y, dx, dy, length2,
+      minX: Math.min(x, x + dx) - 3.65, maxX: Math.max(x, x + dx) + 3.65,
+      minY: Math.min(y, y + dy) - 3.65, maxY: Math.max(y, y + dy) + 3.65,
+    }] : [];
+  })) : [];
+  const segmentDistance2 = (seg: typeof mappedRoadSegments[number], x: number, y: number): number => {
+    const t = Math.max(0, Math.min(1, ((x - seg.x) * seg.dx + (y - seg.y) * seg.dy) / seg.length2));
+    return (x - seg.x - t * seg.dx) ** 2 + (y - seg.y - t * seg.dy) ** 2;
+  };
+  const distanceToRoad = (x: number, y: number) => Math.sqrt(mappedRoadSegments.reduce((min, seg) => {
+    if (x < seg.minX - 0.75 || x > seg.maxX + 0.75 || y < seg.minY - 0.75 || y > seg.maxY + 0.75) return min;
+    return Math.min(min, segmentDistance2(seg, x, y));
+  }, Infinity));
+  let vergeBudget = opts.light ? 420 : 1450;
   for (const [index, r] of data.roads.entries()) {
     owner = `street:${r.id ?? index}`;
     put(real ? 'grass|flat' : 'concrete|flat', ribbon(r.path, 13.4, GROUND.roadVergeInner), real ? LAWN : WALK);
     put('grass|flat', ribbon(r.path, 10.6, GROUND.roadVergeOuter), [130, 148, 100, 255]);
-    put('asphalt|flat', ribbon(r.path, 7.3, 0.13), [112, 112, 114, 255]);
-    if (real) for (const part of streetDetails(r.path, pavedAt)) {
+    put('asphalt|flat', ribbon(r.path, 7.3, real ? 0.125 : 0.13), [112, 110, 109, 255]);
+    const crossing = (x: number, y: number) => pavedAt(x, y) || mappedRoadSegments.some(seg => {
+      if (seg.road === index || x < seg.minX || x > seg.maxX || y < seg.minY || y > seg.maxY) return false;
+      return segmentDistance2(seg, x, y) < 3.65 ** 2;
+    });
+    if (real) for (const part of streetDetails(r.path, crossing)) {
       owner = `street:${r.id ?? index}:${part.part}`;
-      put(part.part === 'joint' ? 'plain|flat' : 'concrete|solid', part.geometry, part.color);
+      const key = part.part === 'asphalt' ? 'asphalt|flat' : part.part === 'joint' ? 'plain|flat' : 'concrete|solid';
+      put(key, part.geometry, part.color);
+    }
+    if (real && vergeBudget > 0) {
+      const blades = vergeFringe(r.path, crossing, vergeBudget);
+      if (blades) {
+        vergeBudget -= blades.getAttribute('position').count / 3;
+        owner = `street:${r.id ?? index}:verge-fringe`;
+        put('grass|fringe', blades, [121, 140, 89, 255]);
+      }
     }
   }
 
@@ -920,6 +958,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     owner = `walk:${w.id ?? index}`;
     put('concrete|flat', ribbon(w.path, w.widthM, GROUND.walkRibbon), WALK);
     if (w.strip) put('grass|flat', ribbon(w.path, w.widthM / 2, GROUND.walkStrip), LAWN);
+    else if (real && w.widthM <= 4) {
+      owner = `walk:${w.id ?? index}:joints`;
+      put('plain|flat', walkScoring(w.path, w.widthM, GROUND.walkRibbon, pavedAt), [145, 136, 122, 255]);
+    }
   }
   for (const p of data.polygons) {
     if (p.building) continue;
@@ -937,7 +979,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       continue;
     }
     owner = `${p.kind === 'driveway' ? 'driveway' : 'pavement'}:${p.id ?? p.kind ?? 'other'}`;
-    put(`${m.surface}|flat`, prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), m.surface === 'grass' ? GROUND.greenspace : GROUND.pavement), m.color);
+    const surface = prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), m.surface === 'grass' ? GROUND.greenspace : GROUND.pavement);
+    const joined = real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad) : surface;
+    put(`${m.surface}|flat`, joined, m.color);
   }
   // in review the edges of the streets and drives are drawn in amber: the access is what is being checked
   for (const [index, c] of data.curbs.entries()) {
@@ -1028,7 +1072,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     if (!merged) continue;
     let material = kind === 'glass' || kind === 'glazing' ? surfaces.glass(kind === 'glazing') : kind === 'paint' ? surfaces.paint() : surfaces.get(kind as Surface);
     const see = kind === 'railing' || kind === 'glassrail';
-    if (mode === 'sheet' && !see) {
+    if ((mode === 'sheet' || mode === 'fringe') && !see) {
       const single = material as THREE.MeshStandardMaterial, both = material.clone() as THREE.MeshStandardMaterial;
       both.side = THREE.DoubleSide;
       both.onBeforeCompile = single.onBeforeCompile;

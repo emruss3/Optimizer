@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import type { RenderSlab } from '../ui/renderModel';
-import { approachGeometry, cutGround, planCurb, poolBasinCut, streetDetails } from './streetDetails';
+import { approachGeometry, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, walkScoring } from './streetDetails';
 
 describe('street geometry', () => {
   it('meets the building threshold and the pavement on a slope', () => {
@@ -16,13 +16,55 @@ describe('street geometry', () => {
 
   it('breaks the raised curb and sidewalk where a driveway crosses it', () => {
     const pieces = streetDetails([[0, 0], [18, 0]], (x, y) => x > 6 && x < 12 && y > 0);
-    expect(pieces.map(p => p.part)).toEqual(['curb', 'walk', 'joint']);
-    for (const piece of pieces) {
+    expect(pieces.map(p => p.part)).toEqual(['asphalt', 'curb', 'walk', 'joint']);
+    for (const piece of pieces.filter(p => p.part !== 'asphalt')) {
       const p = piece.geometry.getAttribute('position');
       for (let i = 0; i < p.count; i++) {
         if (p.getY(i) > 0) expect(p.getX(i) > 7 && p.getX(i) < 11).toBe(false);
       }
     }
+  });
+
+  it('keeps the crown and gutter inside the modeled cross section with continuous material UVs', () => {
+    const road = streetDetails([[0, 0], [7, 0], [14, 0]], () => false).find(p => p.part === 'asphalt')!.geometry;
+    const p = road.getAttribute('position'), uv = road.getAttribute('uv'), color = road.getAttribute('groundTint');
+    let atCenter = 0, atEdge = 0;
+    for (let i = 0; i < p.count; i++) {
+      const d = Math.abs(p.getY(i));
+      expect(d).toBeLessThanOrEqual(3.56);
+      expect(uv.getX(i)).toBeCloseTo(p.getX(i));
+      if (d < 0.01) atCenter = Math.max(p.getZ(i), atCenter);
+      if (d > 3.5) atEdge = Math.max(p.getZ(i), atEdge);
+    }
+    expect(atCenter - atEdge).toBeCloseTo(0.041, 4);
+    expect(new Set(Array.from(color.array)).size).toBeGreaterThan(4);
+  });
+
+  it('scores only unobstructed sidewalks and limits verge detail to the near view', () => {
+    const line = [[-20, 0], [20, 0]];
+    const apron = (x: number) => x > -2 && x < 2;
+    const scores = walkScoring(line, 1.5, 0.26, apron)!.getAttribute('position');
+    for (let i = 0; i < scores.count; i++) expect(apron(scores.getX(i))).toBe(false);
+    const blades = vergeFringe(line, apron, 64)!.getAttribute('position');
+    expect(blades.count).toBeLessThanOrEqual(64 * 3);
+    for (let i = 0; i < blades.count; i++) {
+      expect(Math.abs(blades.getY(i))).toBeGreaterThan(4.0);
+      expect(Math.abs(blades.getY(i))).toBeLessThan(5.23);
+    }
+    expect(vergeFringe([[250, 0], [420, 0]], () => false, 64)).toBeNull();
+    expect(vergeFringe(line, () => true, 64)).toBeNull();
+    expect(vergeFringe(line, () => false, 0)).toBeNull();
+  });
+
+  it('seats only the public-street end of a driveway without moving its footprint', () => {
+    const g = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([
+      0, 3.55, .32, 2, 3.55, .32, 1, 10, .32,
+    ], 3));
+    const vertices = seatDriveApron(g, (_, y) => y)!.getAttribute('position');
+    expect(vertices.getY(0)).toBeCloseTo(3.55);
+    expect(vertices.getZ(0)).toBeCloseTo(0.134);
+    expect(vertices.getZ(1)).toBeCloseTo(0.134);
+    expect(vertices.getZ(2)).toBeCloseTo(.32);
   });
 
   it('leaves the seam between connected pieces of pavement open', () => {

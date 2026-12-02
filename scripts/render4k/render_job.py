@@ -231,6 +231,32 @@ def shared_catalog(job, report):
     return catalog
 
 
+def _ground_photo_variation(nt, slot, base):
+    """Small world-space weathering over photographic ground materials."""
+    stops = {
+        "grass": ((0.79, 0.93, 0.78, 1), (1.13, 1.02, 0.89, 1)),
+        "asphalt": ((0.86, 0.86, 0.86, 1), (1.08, 1.07, 1.04, 1)),
+        "concrete": ((0.91, 0.90, 0.86, 1), (1.05, 1.04, 1.02, 1)),
+    }
+    if slot not in stops:
+        return base
+    geo = nt.nodes.new("ShaderNodeNewGeometry")
+    field = nt.nodes.new("ShaderNodeTexNoise")
+    field.inputs["Scale"].default_value = 0.19
+    field.inputs["Detail"].default_value = 2.0
+    field.inputs["Roughness"].default_value = 0.51
+    nt.links.new(geo.outputs["Position"], field.inputs["Vector"])
+    mix = nt.nodes.new("ShaderNodeMixRGB")
+    nt.links.new(field.outputs["Fac"], mix.inputs[0])
+    mix.inputs[1].default_value, mix.inputs[2].default_value = stops[slot]
+    mult = nt.nodes.new("ShaderNodeMixRGB")
+    mult.blend_type = "MULTIPLY"
+    mult.inputs[0].default_value = 1.0
+    nt.links.new(base, mult.inputs[1])
+    nt.links.new(mix.outputs["Color"], mult.inputs[2])
+    return mult.outputs["Color"]
+
+
 def shared_texture_material(slot, entry):
     mat, nt, bsdf = _nodes(f"site:{slot}")
     link = nt.links.new
@@ -252,7 +278,7 @@ def shared_texture_material(slot, entry):
     mult.inputs[0].default_value = 1.0
     link(_tint(nt), mult.inputs[1])
     link(image("color", "sRGB"), mult.inputs[2])
-    link(mult.outputs["Color"], bsdf.inputs["Base Color"])
+    link(_ground_photo_variation(nt, slot, mult.outputs["Color"]), bsdf.inputs["Base Color"])
     normal = nt.nodes.new("ShaderNodeNormalMap")
     normal.inputs["Strength"].default_value = entry["normal_strength"]
     link(image("normal", "Non-Color"), normal.inputs["Color"])
@@ -685,7 +711,7 @@ def kit_material(slot, entry, root):
     blend = nt.nodes.new("ShaderNodeMix"); blend.data_type = "RGBA"; blend.inputs["Factor"].default_value = float(entry.get("tint", 1.0))
     link(diff.outputs["Color"], blend.inputs["A"])
     link(painted.outputs["Result"], blend.inputs["B"])
-    link(blend.outputs["Result"], bsdf.inputs["Base Color"])
+    link(_ground_photo_variation(nt, slot, blend.outputs["Result"]), bsdf.inputs["Base Color"])
     rough, _ = image("rough", False)
     link(rough.outputs["Color"], bsdf.inputs["Roughness"])
     nor, _ = image("nor", False)

@@ -108,12 +108,21 @@ export interface ApproachAnchor {
 class Faces {
   private xyz: number[] = [];
   private uv: number[] = [];
+  private tint: number[] = [];
+  constructor(private readonly toned = false) {}
 
-  quad(a: XYZ, b: XYZ, c: XYZ, d: XYZ): void {
+  quad(a: XYZ, b: XYZ, c: XYZ, d: XYZ, tones: readonly number[] = [1, 1, 1, 1]): void {
     const u = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const v = Math.hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2]);
     this.xyz.push(...a, ...b, ...c, ...a, ...c, ...d);
-    this.uv.push(0, 0, u, 0, u, v, 0, 0, u, v, 0, v);
+    if (this.toned && Math.hypot(d[0] - a[0], d[1] - a[1]) > 0.08) {
+      // Continuous ground UVs. Steep curb faces keep along/up mapping.
+      for (const p of [a, b, c, a, c, d]) this.uv.push(p[0], p[1]);
+    } else this.uv.push(0, 0, u, 0, u, v, 0, 0, u, v, 0, v);
+    if (this.toned) for (const i of [0, 1, 2, 0, 2, 3]) {
+      const t = tones[i] ?? 1;
+      this.tint.push(t, t, t);
+    }
   }
 
   done(): THREE.BufferGeometry | null {
@@ -121,6 +130,7 @@ class Faces {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.xyz, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    if (this.toned) geometry.setAttribute('groundTint', new THREE.Float32BufferAttribute(this.tint, 3));
     geometry.computeVertexNormals();
     return geometry;
   }
@@ -177,8 +187,9 @@ export function approachGeometry(
 }
 
 /** Geometric gutters, curb faces and scored concrete drawn around mapped road lines. */
-export function streetDetails(path: number[][], covered: Covered): Array<{ geometry: THREE.BufferGeometry; color: RGBA; part: 'curb' | 'walk' | 'joint' }> {
-  const gutter = new Faces(), walks = new Faces(), joints = new Faces();
+export function streetDetails(path: number[][], covered: Covered): Array<{ geometry: THREE.BufferGeometry; color: RGBA; part: 'asphalt' | 'curb' | 'walk' | 'joint' }> {
+  const road = new Faces(true), gutter = new Faces(true), walks = new Faces(true), joints = new Faces();
+  let distance = 0;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!, b = path[i]!;
     const ax = a[0] ?? 0, ay = a[1] ?? 0;
@@ -188,11 +199,23 @@ export function streetDetails(path: number[][], covered: Covered): Array<{ geome
     for (const side of [1, -1]) {
       const nx = side * -dy / length, ny = side * dx / length;
       const p = (s: number, d: number, z: number): XYZ => [ax + dx * s + nx * d, ay + dy * s + ny * d, z];
-      const strip = (faces: Faces, l: number, r: number, near: number, far: number, ln: number, lf: number, rn = ln, rf = lf) => {
+      const strip = (faces: Faces, l: number, r: number, near: number, far: number, ln: number, lf: number,
+        rn = ln, rf = lf, c0 = 1, c1 = 1) => {
         const a0 = p(l, near, ln), a1 = p(l, far, lf), b0 = p(r, near, rn), b1 = p(r, far, rf);
-        if (side > 0) faces.quad(a0, b0, b1, a1);
-        else faces.quad(a1, b1, b0, a0);
+        if (side > 0) faces.quad(a0, b0, b1, a1, [c0, c0, c1, c1]);
+        else faces.quad(a1, b1, b0, a0, [c1, c1, c0, c0]);
       };
+      // A subtle crown and continuous wheel-path variation, not painted lanes.
+      // The old rounded pavement strip remains below this surface at joints.
+      const section = [
+        [0, 0.171, 0.99], [0.63, 0.165, 1.0], [1.07, 0.158, 0.92],
+        [1.72, 0.151, 0.96], [2.31, 0.144, 0.94], [2.86, 0.137, 1.02],
+        [3.28, 0.131, 0.92], [3.55, 0.130, 0.80],
+      ] as const;
+      for (let k = 1; k < section.length; k++) {
+        const [a, za, ca] = section[k - 1]!, [b, zb, cb] = section[k]!;
+        strip(road, 0, 1, a, b, za, zb, za, zb, ca, cb);
+      }
       const cut = (t: number) => {
         const [x, y] = p(t, 4.05, 0);
         return covered(x, y);
@@ -204,30 +227,37 @@ export function streetDetails(path: number[][], covered: Covered): Array<{ geome
         const h1 = cross || cut(r) ? 0.148 : 0.255;
         const [wx, wy] = p((l + r) / 2, 5.92, 0);
         if (cross || covered(wx, wy)) continue;
-        strip(gutter, l, r, 3.52, 3.79, 0.133, 0.142);
-        strip(gutter, l, r, 3.79, 3.83, 0.142, h0, 0.142, h1);
-        strip(gutter, l, r, 3.83, 3.99, h0, h0 - 0.006, h1, h1 - 0.006);
-        strip(gutter, l, r, 3.99, 4.01, h0 - 0.006, 0.092, h1 - 0.006, 0.092);
+        strip(gutter, l, r, 3.52, 3.79, 0.133, 0.142, 0.133, 0.142, 0.89, 0.70);
+        strip(gutter, l, r, 3.79, 3.83, 0.142, h0 - 0.017, 0.142, h1 - 0.017, 0.74, 0.92);
+        strip(gutter, l, r, 3.83, 3.853, h0 - 0.017, h0, h1 - 0.017, h1, 0.92, 1.06);
+        strip(gutter, l, r, 3.853, 3.975, h0, h0 - 0.004, h1, h1 - 0.004, 1.06, 1.03);
+        strip(gutter, l, r, 3.975, 3.999, h0 - 0.004, h0 - 0.025, h1 - 0.004, h1 - 0.025, 1.03, 0.93);
+        strip(gutter, l, r, 3.999, 4.01, h0 - 0.025, 0.092, h1 - 0.025, 0.092, 0.93, 0.72);
         // Sidewalk sits above lot/parcel lawn (GROUND.lotLawn) so topo draping cannot bury it under grass.
         const wn = GROUND.streetWalkNear, wf = GROUND.streetWalkFar;
-        strip(walks, l, r, 5.25, 6.6, wn, wf);
-        strip(walks, l, r, 5.22, 5.25, GROUND.roadVergeOuter, wn);
-        strip(walks, l, r, 6.6, 6.63, wf, GROUND.roadVergeOuter);
-        if (j > 0) strip(joints, l - 0.005 / length, l + 0.005 / length, 5.25, 6.6, wn + 0.001, wf + 0.001);
+        const panel = Math.floor((distance + (l + r) * length / 2) / 1.52);
+        const t = 0.96 + (Math.sin(panel * 3.873 + side * 2.24) + 1) * 0.047;
+        strip(walks, l, r, 5.25, 6.6, wn, wf, wn, wf, t, t);
+        strip(walks, l, r, 5.22, 5.25, GROUND.roadVergeOuter, wn, GROUND.roadVergeOuter, wn, t * 0.74, t);
+        strip(walks, l, r, 6.6, 6.63, wf, GROUND.roadVergeOuter, wf, GROUND.roadVergeOuter, t, t * 0.8);
+        if (j > 0) strip(joints, l - 0.004 / length, l + 0.004 / length, 5.25, 6.6, wn + 0.001, wf + 0.001);
       }
     }
+    distance += length;
   }
   const result: ReturnType<typeof streetDetails> = [];
+  const asphalt = road.done();
+  if (asphalt) result.push({ geometry: asphalt, color: [118, 115, 111, 255], part: 'asphalt' });
   const curb = gutter.done(), walk = walks.done(), joint = joints.done();
   if (curb) result.push({ geometry: curb, color: [173, 166, 151, 255], part: 'curb' });
   if (walk) result.push({ geometry: walk, color: [198, 190, 173, 255], part: 'walk' });
-  if (joint) result.push({ geometry: joint, color: [112, 106, 94, 255], part: 'joint' });
+  if (joint) result.push({ geometry: joint, color: [145, 136, 122, 255], part: 'joint' });
   return result;
 }
 
 /** Raise curb sections only along the boundary of the paved area. */
 export function planCurb(path: number[][], paved: Covered): THREE.BufferGeometry | null {
-  const curb = new Faces();
+  const curb = new Faces(true);
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!, b = path[i]!;
     const ax = a[0] ?? 0, ay = a[1] ?? 0;
@@ -243,20 +273,125 @@ export function planCurb(path: number[][], paved: Covered): THREE.BufferGeometry
       const left = paved(lx, ly), right = paved(rx, ry);
       if (left === right) continue;
       const outside = left ? -1 : 1;
-      const insideL = p(l, -outside * 0.025, 0.304), insideR = p(r, -outside * 0.025, 0.304);
-      const topL = p(l, outside * 0.045, 0.44), topR = p(r, outside * 0.045, 0.44);
-      const endL = p(l, outside * 0.195, 0.426), endR = p(r, outside * 0.195, 0.426);
-      const lowerL = p(l, outside * 0.20, 0.265), lowerR = p(r, outside * 0.20, 0.265);
-      if (left) {
-        curb.quad(topL, topR, insideR, insideL);
-        curb.quad(endL, endR, topR, topL);
-        curb.quad(lowerL, lowerR, endR, endL);
-      } else {
-        curb.quad(insideL, insideR, topR, topL);
-        curb.quad(topL, topR, endR, endL);
-        curb.quad(endL, endR, lowerR, lowerL);
+      const profile = [
+        [-0.025, 0.304, 0.74], [0.022, 0.413, 0.91],
+        [0.048, 0.44, 1.04], [0.171, 0.434, 1.02],
+        [0.195, 0.412, 0.90], [0.20, 0.265, 0.76],
+      ] as const;
+      for (let i = 1; i < profile.length; i++) {
+        const [a, za, ta] = profile[i - 1]!, [b, zb, tb] = profile[i]!;
+        const al = p(l, outside * a, za), ar = p(r, outside * a, za);
+        const bl = p(l, outside * b, zb), br = p(r, outside * b, zb);
+        if (left) curb.quad(bl, br, ar, al, [tb, tb, ta, ta]);
+        else curb.quad(al, ar, br, bl, [ta, ta, tb, tb]);
       }
     }
   }
   return curb.done();
+}
+
+
+/** Seat the street-end vertices of an existing driveway on the road crown.
+ * This is a rendering join, not a change to the plan footprint or civil grading. */
+export function seatDriveApron(geometry: THREE.BufferGeometry | null, roadDistance: (x: number, y: number) => number): THREE.BufferGeometry | null {
+  if (!geometry) return null;
+  const a = geometry.getAttribute('position');
+  let changed = false;
+  for (let i = 0; i < a.count; i++) {
+    const z = a.getZ(i);
+    if (z < 0.05) continue;
+    const d = roadDistance(a.getX(i), a.getY(i));
+    if (d >= 4.4) continue;
+    const roadTop = 0.171 - Math.min(d, 3.55) * (0.041 / 3.55) + 0.004;
+    const blend = Math.max(0, Math.min(1, (d - 3.55) / 0.85));
+    const joined = roadTop + (z - roadTop) * blend;
+    a.setZ(i, Math.min(z, joined));
+    changed = true;
+  }
+  if (changed) {
+    a.needsUpdate = true;
+    geometry.computeVertexNormals();
+  }
+  return geometry;
+}
+
+/** Scoring on existing walk ribbons. Do not draw seams through a paved crossing or corner. */
+export function walkScoring(path: number[][], width: number, z: number, crossing: Covered): THREE.BufferGeometry | null {
+  if (width < 0.75) return null;
+  const joints = new Faces();
+  const half = width / 2 - 0.035;
+  let next = 1.48, run = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!, b = path[i]!;
+    const x = a[0] ?? 0, y = a[1] ?? 0;
+    const dx = (b[0] ?? 0) - x, dy = (b[1] ?? 0) - y, length = Math.hypot(dx, dy);
+    if (length < 0.05) continue;
+    const tx = dx / length, ty = dy / length;
+    const limit = run + length;
+    for (; next < limit; next += 1.48) {
+      const offset = next - run;
+      if (offset < 0.20 || length - offset < 0.20) continue;
+      const p = (l: number, d: number): XYZ => [x + tx * (offset + l) - ty * d, y + ty * (offset + l) + tx * d, z + 0.001];
+      if ([-half, -half / 2, 0, half / 2, half].some(d => { const [x, y] = p(0, d); return crossing(x, y); })) continue;
+      joints.quad(p(-0.004, -half), p(0.004, -half), p(0.004, half), p(-0.004, half));
+    }
+    run = limit;
+  }
+  return joints.done();
+}
+
+/** A bounded, irregular grass silhouette where the modeled verge meets the walk.
+ * These are close-range blades, not a new landscape layer or a land-cover inference. */
+export function vergeFringe(path: number[][], covered: Covered, budget: number): THREE.BufferGeometry | null {
+  const xyz: number[] = [], uv: number[] = [], color: number[] = [];
+  let seed = 29579;
+  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  let run = 0, next = 0.16;
+  for (let i = 1; i < path.length && xyz.length / 9 < budget; i++) {
+    const a = path[i - 1]!, b = path[i]!;
+    const x = a[0] ?? 0, y = a[1] ?? 0;
+    const dx = (b[0] ?? 0) - x, dy = (b[1] ?? 0) - y, len = Math.hypot(dx, dy);
+    if (len < 0.05) continue;
+    const tx = dx / len, ty = dy / len;
+    const end = run + len;
+    // Keep cost bounded even for a long mapped street far outside the scene.
+    const beforeX = Math.abs(tx) > 0.00001 ? (-85 - x) / tx : -Infinity;
+    const afterX = Math.abs(tx) > 0.00001 ? (85 - x) / tx : Infinity;
+    const beforeY = Math.abs(ty) > 0.00001 ? (-85 - y) / ty : -Infinity;
+    const afterY = Math.abs(ty) > 0.00001 ? (85 - y) / ty : Infinity;
+    const lo = Math.max(0, Math.min(beforeX, afterX), Math.min(beforeY, afterY));
+    const hi = Math.min(len, Math.max(beforeX, afterX), Math.max(beforeY, afterY));
+    next = Math.max(next, run + lo);
+    for (; next < run + hi && xyz.length / 9 < budget; next += 0.22 + rand() * 0.25) {
+      const s = next - run;
+      if (s < 0.12 || len - s < 0.12) continue;
+      const cx = x + s * tx, cy = y + s * ty;
+      if (Math.hypot(cx, cy) > 78) continue;
+      for (const side of [-1, 1]) {
+        for (const edge of [4.065, 5.13]) {
+          if (xyz.length / 9 >= budget) break;
+          const d = side * (edge + rand() * 0.06);
+          const px = cx - ty * d, py = cy + tx * d;
+          if (covered(px, py) || covered(cx - ty * side * 4.05, cy + tx * side * 4.05)) continue;
+          const width = 0.012 + rand() * 0.025, height = 0.025 + rand() * 0.07;
+          const angle = rand() * Math.PI * 2, wx = Math.cos(angle) * width, wy = Math.sin(angle) * width;
+          const lean = (rand() - 0.5) * 0.09;
+          const base = GROUND.roadVergeOuter - 0.008;
+          const tip = 0.81 + rand() * 0.27;
+          xyz.push(px - wx, py - wy, base, px + wx, py + wy, base, px + lean * tx, py + lean * ty, base + height);
+          uv.push(px - wx, py - wy, px + wx, py + wy, px + lean * tx, py + lean * ty);
+          color.push(0.61, 0.65, 0.54, 0.66, 0.70, 0.58, tip, tip, tip * 0.9);
+        }
+      }
+    }
+    run = end;
+    if (next < run) next = run + 0.14;
+  }
+  if (!xyz.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  g.setAttribute('groundTint', new THREE.Float32BufferAttribute(color, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
 }

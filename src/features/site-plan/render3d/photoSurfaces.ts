@@ -3,8 +3,8 @@ import type * as THREE from 'three';
 /** Small, world-stable variation over the photographed materials. Coordinates
  * are in metres so the effect is continuous across street, apron and lawn pieces. */
 const GROUND_LOOK = {
-  grass: { tileBlend: 0.56, variation: 0.19, tone: [0.95, 1.02, 0.91] },
-  asphalt: { tileBlend: 0.36, variation: 0.11, tone: [1.01, 1.00, 0.98] },
+  grass: { tileBlend: 0.67, variation: 0.27, tone: [0.98, 1.01, 0.93] },
+  asphalt: { tileBlend: 0.45, variation: 0.15, tone: [1.01, 1.00, 0.98] },
   concrete: { tileBlend: 0.23, variation: 0.075, tone: [1.02, 1.00, 0.96] },
 } as const;
 
@@ -12,7 +12,7 @@ export type PhotoGround = keyof typeof GROUND_LOOK;
 
 export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: PhotoGround): void {
   const { tileBlend, variation, tone } = GROUND_LOOK[kind];
-  material.customProgramCacheKey = () => 'pp-photo-ground-v1-' + kind;
+  material.customProgramCacheKey = () => 'pp-photo-ground-v2-' + kind;
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 ppGround;')
@@ -31,14 +31,26 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
       .replace('#include <map_fragment>', `
         #ifdef USE_MAP
           vec2 p = vMapUv;
-          float coarse = ppField(ppGround * 0.21);
-          float wear = mix(coarse, ppField(ppGround * 0.71 + vec2(9.2, 3.7)), 0.34);
+          vec2 drift = vec2(ppField(ppGround * 0.075 + 48.3), ppField(ppGround * 0.075 - 16.1));
+          vec2 patchPoint = ppGround + 3.4 * (drift - 0.5);
+          float coarse = ppField(patchPoint * 0.19);
+          float wear = mix(coarse, ppField(patchPoint * 0.68 + vec2(9.2, 3.7)), 0.37);
           vec2 q = mat2(0.86, -0.51, 0.51, 0.86) * p * 1.43 + vec2(0.41, 0.22);
           vec4 primary = texture2D(map, p);
           vec3 secondaryColor = texture2D(map, q).rgb;
           vec3 base = mix(primary.rgb, secondaryColor, ${tileBlend.toFixed(3)} * smoothstep(0.13, 0.84, wear));
           float brightness = 1.0 + (wear - 0.5) * ${(variation * 2).toFixed(3)};
-          diffuseColor *= vec4(base * brightness * vec3(${tone.map(v => v.toFixed(3)).join(', ')}), primary.a);
+          vec3 balance = vec3(${tone.map(v => v.toFixed(3)).join(', ')});
+          ${kind === 'grass' ? `
+            // A lawn is a mixture of fresh blades and shorter, dry thatch.
+            float dry = smoothstep(0.29, 0.76, ppField(patchPoint * 0.095 + 22.4) * 0.74 + ppField(patchPoint * 1.7) * 0.26);
+            balance *= mix(vec3(0.88, 1.025, 0.83), vec3(1.13, 0.97, 0.77), dry);
+            brightness *= mix(0.91, 1.06, dry);
+          ` : kind === 'asphalt' ? `
+            // Patchier aggregate at the scale of a resurfacing pass.
+            brightness *= mix(0.93, 1.05, smoothstep(0.26, 0.77, ppField(patchPoint * 0.38 + 1.3)));
+          ` : ''}
+          diffuseColor *= vec4(base * brightness * balance, primary.a);
         #endif`);
   };
 }
