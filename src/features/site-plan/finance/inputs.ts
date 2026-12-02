@@ -209,3 +209,31 @@ export function caseValues(basis: FinanceBasis, c: CaseName, overrides: Partial<
   const base = Object.fromEntries(Object.values(basis.inputs).map(s => [s.key, s.value])) as unknown as ModelValues;
   return { ...base, ...basis.cases[c], ...(overrides[c] ?? {}) };
 }
+
+/**
+ * The building program as the user edited it (owner, 12-02: "Every input should be editable in the financial section").
+ * Homes and average net SF by unit type, and the gross building area, start from the plan; an edit replaces that one
+ * figure for every case, the plan's figure stays the source and a reset returns to it.
+ */
+export interface ProgramEdits {
+  units?: Partial<Record<UnitType, number>>;
+  netSf?: Partial<Record<UnitType, number>>;
+  gsf?: number;
+}
+
+export function editedBasis(basis: FinanceBasis, edits: ProgramEdits | undefined): FinanceBasis {
+  if (!edits || (!edits.gsf && !Object.keys(edits.units ?? {}).length && !Object.keys(edits.netSf ?? {}).length)) return basis;
+  const p = basis.program;
+  const units = { ...p.units, ...(edits.units ?? {}) } as Record<UnitType, number>;
+  const netSf = { ...p.netSf, ...(edits.netSf ?? {}) } as Record<UnitType, number>;
+  const n = UNIT_TYPES.reduce((a, t) => a + (units[t] ?? 0), 0);
+  return {
+    ...basis,
+    program: { ...p, units, netSf, gsf: edits.gsf ?? p.gsf },
+    programNote: `Program edited here: ${n} homes${edits.gsf ? `, ${Math.round(edits.gsf).toLocaleString('en-US')} GSF` : ''} (the plan's figures are the source; reset to return to them).`,
+  };
+}
+
+/** How many program figures differ from the plan */
+export const programEditCount = (e: ProgramEdits | undefined): number =>
+  Object.keys(e?.units ?? {}).length + Object.keys(e?.netSf ?? {}).length + (e?.gsf != null ? 1 : 0);

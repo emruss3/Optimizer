@@ -48,3 +48,14 @@ describe('one financial answer for a design (audit db04c14)', () => {
     expect(screen.getByTestId('overview-fin-source').textContent).toBe('Preliminary estimate · the detailed model is running');
   });
 });
+
+describe('a program edited on Financials reaches the headline Overview shows (owner, 12-02)', () => {
+  it('more one-beds and more floor area change the cost and NOI the headline states', () => {
+    const basis = rentalBasis(VANTAGE_FIN, VANTAGE_SOURCES, { units: 272, gsf: 300000, stories: 4, stalls: 400 }, 4.2);
+    const plan = rentalHeadline(basis, 'Base case', {});
+    const edited = rentalHeadline(basis, 'Base case', { program: { units: { '1br': basis.program.units['1br'] + 30 }, gsf: 330000 } });
+    expect(edited.total).toBeGreaterThan(plan.total);
+    expect(edited.noi!).toBeGreaterThan(plan.noi!);
+    expect(rentalHeadline(basis, 'Base case', { program: {} }).total).toBe(plan.total);
+  });
+});
