@@ -1,13 +1,11 @@
 /**
- * Write an audience OM / investment deck as PPTX from a deck model.
- * Visual language follows the Callington & Carlyle LP reference: warm cream
- * field, olive ink, gold accent rules, split headlines, large callout figures.
- * Client-side via pptxgenjs; figures stay preliminary / model-sourced.
+ * Audience OM / investment deck as PPTX — Callington & Carlyle composition.
+ * Widescreen 13.33×7.5, cream field, olive ink, gold accents, bespoke layouts
+ * (overview rail, giant returns KPIs, risk table). Figures stay preliminary.
  */
 import PptxGenJS from 'pptxgenjs';
 import { buildOmDeckModel, type OmDeckInput, type OmDeckModel, type OmSlide } from './deckModel';
 
-/** Callington-inspired palette (from reference theme). */
 const INK = '524927';
 const CREAM = 'FFFDF8';
 const GOLD = 'C9A96A';
@@ -15,9 +13,15 @@ const TAUPE = '7D765B';
 const WASH = 'EEEBE3';
 const RULE = 'D9D4C7';
 const WHITE = 'FFFFFF';
+const RAIL = 'F7F4EC';
 
 const DISPLAY = 'Georgia';
 const BODY = 'Calibri';
+
+/** Callington slide size (widescreen inches). */
+const W = 13.333;
+const H = 7.5;
+const M = 0.44; // left/right margin used in the reference
 
 function svgToDataUrl(svg: string): string {
   if (svg.startsWith('data:')) return svg;
@@ -27,294 +31,472 @@ function svgToDataUrl(svg: string): string {
   return `data:image/svg+xml;base64,${encoded}`;
 }
 
-/** Split a title on the first " & " / " — " / " - " for Callington-style stacked headlines. */
-function splitHeadline(title: string): { top: string; bottom?: string } {
-  for (const sep of [' & ', ' — ', ' – ', ' - ', ': ']) {
-    const i = title.indexOf(sep);
-    if (i > 0 && i < title.length - sep.length) {
-      return { top: title.slice(0, i).trim(), bottom: title.slice(i + sep.length).trim() };
-    }
-  }
-  const words = title.trim().split(/\s+/);
-  if (words.length >= 4) {
-    const mid = Math.ceil(words.length / 2);
-    return { top: words.slice(0, mid).join(' '), bottom: words.slice(mid).join(' ') };
-  }
-  return { top: title };
+function creamSlide(pptx: PptxGenJS): PptxGenJS.Slide {
+  const slide = pptx.addSlide();
+  slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: CREAM } });
+  return slide;
 }
 
-function addFooter(slide: PptxGenJS.Slide, model: OmDeckModel, page: number, total: number) {
+function addFooter(slide: PptxGenJS.Slide, model: OmDeckModel, page: number, total: number, note?: string) {
+  if (note) {
+    slide.addText(note, {
+      x: M, y: H - 0.55, w: W - 2 * M, h: 0.22,
+      fontSize: 11, color: TAUPE, fontFace: BODY, italic: true,
+    });
+  }
   slide.addShape('rect', {
-    x: 0.4, y: 5.28, w: 0.55, h: 0.04, fill: { color: GOLD },
+    x: M, y: H - 0.28, w: 0.55, h: 0.035, fill: { color: GOLD },
   });
   slide.addText(
     `${model.audienceLabel}  ·  Parcel Proforma model output  ·  preliminary  ·  ${page} / ${total}`,
-    { x: 1.05, y: 5.18, w: 8.5, h: 0.28, fontSize: 9, color: TAUPE, fontFace: BODY },
+    {
+      x: M + 0.65, y: H - 0.32, w: W - 2 * M - 0.65, h: 0.22,
+      fontSize: 10, color: TAUPE, fontFace: BODY,
+    },
   );
 }
 
-function addPageChrome(slide: PptxGenJS.Slide) {
-  slide.addShape('rect', {
-    x: 0, y: 0, w: 10, h: 5.625, fill: { color: CREAM },
-  });
-  // Left gold spine
-  slide.addShape('rect', {
-    x: 0, y: 0, w: 0.08, h: 5.625, fill: { color: GOLD },
-  });
-}
+function addSplitHeadline(slide: PptxGenJS.Slide, title: string, line2?: string, y = 0.28): number {
+  const top = (line2 ? title : title.split(' & ')[0] || title).toUpperCase();
+  const bottom = line2?.toUpperCase()
+    ?? (title.includes(' & ') ? `& ${title.split(' & ').slice(1).join(' & ')}`.toUpperCase() : undefined);
 
-function addSplitTitle(slide: PptxGenJS.Slide, title: string, subtitle?: string) {
-  const { top, bottom } = splitHeadline(title);
-  slide.addText(top.toUpperCase(), {
-    x: 0.45, y: 0.28, w: 9.1, h: 0.42,
-    fontSize: 26, bold: true, color: INK, fontFace: DISPLAY, margin: 0,
+  slide.addText(top, {
+    x: M, y, w: W - 2 * M, h: 0.55,
+    fontSize: 36, bold: true, color: INK, fontFace: DISPLAY, margin: 0,
   });
-  let y = 0.68;
+  let next = y + 0.52;
   if (bottom) {
-    slide.addText(bottom.toUpperCase(), {
-      x: 0.45, y: 0.68, w: 9.1, h: 0.38,
-      fontSize: 22, color: GOLD, fontFace: DISPLAY, margin: 0,
+    slide.addText(bottom, {
+      x: M, y: next, w: W - 2 * M, h: 0.48,
+      fontSize: 32, color: GOLD, fontFace: DISPLAY, margin: 0,
     });
-    y = 1.08;
+    next += 0.48;
   }
   slide.addShape('rect', {
-    x: 0.45, y: y, w: 1.4, h: 0.035, fill: { color: GOLD },
+    x: M, y: next + 0.02, w: 1.55, h: 0.04, fill: { color: GOLD },
   });
-  if (subtitle) {
-    slide.addText(subtitle, {
-      x: 0.45, y: y + 0.1, w: 9.1, h: 0.28,
-      fontSize: 12, color: TAUPE, fontFace: BODY, italic: true,
-    });
-    return y + 0.45;
-  }
-  return y + 0.22;
+  return next + 0.18;
 }
 
-function addCallouts(slide: PptxGenJS.Slide, callouts: NonNullable<OmSlide['callouts']>, y0: number) {
-  const cols = Math.min(3, callouts.length);
-  const gap = 0.18;
-  const w = (9.1 - gap * (cols - 1)) / cols;
-  callouts.forEach((c, i) => {
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    const x = 0.45 + col * (w + gap);
-    const y = y0 + row * 0.92;
-    slide.addShape('rect', {
-      x, y, w, h: 0.82, fill: { color: WHITE },
-      shadow: { type: 'outer', color: '000000', blur: 4, opacity: 0.06, offset: 1 },
-    });
-    slide.addShape('rect', {
-      x, y, w: 0.06, h: 0.82, fill: { color: GOLD },
-    });
-    slide.addText(c.label.toUpperCase(), {
-      x: x + 0.18, y: y + 0.1, w: w - 0.3, h: 0.22,
-      fontSize: 9, color: TAUPE, fontFace: BODY, bold: true, charSpacing: 1,
-    });
-    slide.addText(c.value, {
-      x: x + 0.18, y: y + 0.34, w: w - 0.3, h: 0.38,
-      fontSize: 20, bold: true, color: INK, fontFace: DISPLAY,
-    });
+function addNarrative(slide: PptxGenJS.Slide, text: string, y: number, w = W - 2 * M): number {
+  slide.addText(text, {
+    x: M, y, w, h: 0.85,
+    fontSize: 14, color: INK, fontFace: BODY, valign: 'top',
   });
-  return y0 + Math.ceil(callouts.length / cols) * 0.92 + 0.12;
+  return y + 0.9;
 }
 
-function addBullets(slide: PptxGenJS.Slide, bullets: string[], y: number, maxH = 2.2) {
-  slide.addText(
-    bullets.map(b => ({
-      text: b,
-      options: { bullet: { code: '25AA' }, breakLine: true, color: INK },
-    })),
-    {
-      x: 0.5, y, w: 9.0, h: maxH,
-      fontSize: 13, color: INK, fontFace: BODY, valign: 'top', paraSpacing: 6,
-    },
-  );
-}
-
-function addRows(slide: PptxGenJS.Slide, rows: Array<[string, string]>, y: number) {
-  slide.addTable(
-    rows.map(([k, v], i) => [
-      {
-        text: k,
-        options: {
-          bold: true,
-          color: INK,
-          fill: { color: i % 2 === 0 ? WASH : WHITE },
-        },
-      },
-      {
-        text: v,
-        options: {
-          color: INK,
-          fill: { color: i % 2 === 0 ? WASH : WHITE },
-          align: 'right',
-        },
-      },
-    ]),
-    {
-      x: 0.45, y, w: 9.1, colW: [4.6, 4.5],
-      border: [
-        { type: 'solid', pt: 0, color: CREAM },
-        { type: 'solid', pt: 0.5, color: RULE },
-        { type: 'solid', pt: 0, color: CREAM },
-        { type: 'solid', pt: 0.5, color: RULE },
-      ],
-      fontFace: BODY, fontSize: 12,
-      valign: 'middle',
-    },
-  );
-}
-
-function addTables(slide: PptxGenJS.Slide, tables: NonNullable<OmSlide['tables']>, yStart: number) {
-  let y = yStart;
-  const widthEach = tables.length > 1 ? 4.45 : 9.1;
-  tables.forEach((t, idx) => {
-    const x = tables.length > 1 ? 0.45 + idx * 4.65 : 0.45;
-    const head = t.head.map(h => ({
+function kvTable(
+  slide: PptxGenJS.Slide,
+  head: string[],
+  body: string[][],
+  x: number,
+  y: number,
+  w: number,
+) {
+  const rows = [
+    head.map(h => ({
       text: h.toUpperCase(),
       options: { bold: true, color: WHITE, fill: { color: INK }, align: 'left' as const },
-    }));
-    const body = t.body.map((row, ri) => row.map(cell => ({
+    })),
+    ...body.map((row, ri) => row.map(cell => ({
       text: cell,
       options: {
         color: INK,
         fill: { color: ri % 2 === 0 ? WHITE : WASH },
+        align: 'left' as const,
       },
-    })));
-    slide.addTable([head, ...body], {
-      x, y, w: widthEach,
-      colW: t.head.map(() => widthEach / t.head.length),
-      border: [{ type: 'solid', pt: 0.4, color: RULE }],
-      fontFace: BODY, fontSize: 10,
-      valign: 'middle',
-    });
+    }))),
+  ];
+  slide.addTable(rows, {
+    x, y, w,
+    colW: head.map((_, i) => (i === head.length - 1 ? w * 0.4 : w * 0.6 / Math.max(1, head.length - 1))),
+    border: [{ type: 'solid', pt: 0.4, color: RULE }],
+    fontFace: BODY, fontSize: 12, valign: 'middle',
   });
-  return y + Math.min(2.6, 0.32 * Math.max(...tables.map(t => t.body.length + 1), 4) + 0.4);
-}
-
-function renderContentSlide(
-  pptx: PptxGenJS,
-  model: OmDeckModel,
-  slideModel: OmSlide,
-  page: number,
-  total: number,
-  media: { plan?: string | null; still?: string | null },
-) {
-  const slide = pptx.addSlide();
-  addPageChrome(slide);
-  let y = addSplitTitle(slide, slideModel.title, slideModel.subtitle);
-
-  if (slideModel.callouts?.length) {
-    y = addCallouts(slide, slideModel.callouts, y);
-  }
-
-  if (slideModel.tables?.length) {
-    y = Math.max(y, addTables(slide, slideModel.tables, y));
-  } else if (slideModel.rows?.length) {
-    addRows(slide, slideModel.rows, y);
-    y += Math.min(2.15, 0.28 * slideModel.rows.length + 0.35);
-  }
-
-  if (slideModel.bullets?.length) {
-    addBullets(slide, slideModel.bullets, y, slideModel.note ? 1.6 : 2.0);
-    y += 1.7;
-  }
-
-  const mediaX = 6.85;
-  const mediaY = 3.45;
-  if (slideModel.includePlan && media.plan) {
-    try {
-      slide.addShape('rect', {
-        x: mediaX - 0.06, y: mediaY - 0.06, w: 2.85, h: 1.5,
-        fill: { color: WASH },
-      });
-      slide.addImage({ data: svgToDataUrl(media.plan), x: mediaX, y: mediaY, w: 2.72, h: 1.38 });
-    } catch { /* ignore bad svg */ }
-  } else if (slideModel.includeStill && media.still) {
-    try {
-      slide.addShape('rect', {
-        x: mediaX - 0.06, y: mediaY - 0.06, w: 2.85, h: 1.5,
-        fill: { color: WASH },
-      });
-      slide.addImage({ data: media.still, x: mediaX, y: mediaY, w: 2.72, h: 1.38 });
-    } catch { /* ignore bad still */ }
-  }
-
-  if (slideModel.note) {
-    slide.addText(slideModel.note, {
-      x: 0.45, y: 4.85, w: 9.1, h: 0.28,
-      fontSize: 10, color: TAUPE, italic: true, fontFace: BODY,
-    });
-  }
-
-  addFooter(slide, model, page, total);
 }
 
 function renderTitleSlide(
   pptx: PptxGenJS,
   model: OmDeckModel,
-  slideModel: OmSlide,
+  s: OmSlide,
   page: number,
   total: number,
   media: { still?: string | null },
 ) {
   const slide = pptx.addSlide();
-  // Full-bleed ink field (Callington dark open)
-  slide.addShape('rect', {
-    x: 0, y: 0, w: 10, h: 5.625, fill: { color: INK },
-  });
-  // Gold vertical accent
-  slide.addShape('rect', {
-    x: 0.45, y: 0.9, w: 0.07, h: 3.4, fill: { color: GOLD },
+  slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: INK } });
+
+  // Gold vertical rule (Callington open)
+  slide.addShape('rect', { x: M, y: 1.4, w: 0.07, h: 4.2, fill: { color: GOLD } });
+
+  slide.addText((s.bullets?.[0] || model.audienceLabel).toUpperCase(), {
+    x: M + 0.35, y: 1.45, w: 8, h: 0.3,
+    fontSize: 12, color: GOLD, fontFace: BODY, bold: true, charSpacing: 3,
   });
 
-  slide.addText(model.audienceLabel.toUpperCase(), {
-    x: 0.75, y: 0.95, w: 8.5, h: 0.3,
-    fontSize: 11, color: GOLD, fontFace: BODY, bold: true, charSpacing: 3,
+  slide.addText(s.title, {
+    x: M + 0.35, y: 1.95, w: 8.5, h: 0.95,
+    fontSize: 54, bold: true, color: CREAM, fontFace: DISPLAY, margin: 0,
   });
-
-  const { top, bottom } = splitHeadline(slideModel.title);
-  slide.addText(top, {
-    x: 0.75, y: 1.4, w: 6.2, h: 0.7,
-    fontSize: 34, bold: true, color: CREAM, fontFace: DISPLAY, margin: 0,
-  });
-  if (bottom) {
-    slide.addText(bottom, {
-      x: 0.75, y: 2.05, w: 6.2, h: 0.55,
-      fontSize: 28, color: GOLD, fontFace: DISPLAY, margin: 0,
+  if (s.titleLine2) {
+    slide.addText(s.titleLine2, {
+      x: M + 0.35, y: 2.9, w: 8.5, h: 0.7,
+      fontSize: 40, color: GOLD, fontFace: DISPLAY, margin: 0,
     });
   }
 
-  if (slideModel.subtitle) {
-    slide.addText(slideModel.subtitle, {
-      x: 0.75, y: 2.75, w: 6.2, h: 0.4,
-      fontSize: 13, color: 'D9D4C7', fontFace: BODY,
+  if (s.subtitle) {
+    slide.addText(s.subtitle, {
+      x: M + 0.35, y: 3.75, w: 8.5, h: 0.35,
+      fontSize: 16, color: 'D9D4C7', fontFace: BODY,
     });
   }
-
-  if (slideModel.bullets?.length) {
-    slide.addText(
-      slideModel.bullets.map(b => ({ text: b, options: { breakLine: true } })),
-      {
-        x: 0.75, y: 3.3, w: 5.8, h: 1.2,
-        fontSize: 13, color: 'EDE9DE', fontFace: BODY, paraSpacing: 4,
-      },
-    );
+  if (s.narrative) {
+    slide.addText(s.narrative, {
+      x: M + 0.35, y: 4.25, w: 7.8, h: 0.9,
+      fontSize: 14, color: 'EDE9DE', fontFace: BODY,
+    });
   }
 
   if (media.still) {
     try {
-      slide.addShape('rect', {
-        x: 7.05, y: 2.85, w: 2.5, h: 1.55, fill: { color: '3A3420' },
-      });
-      slide.addImage({ data: media.still, x: 7.1, y: 2.9, w: 2.4, h: 1.45 });
+      slide.addImage({ data: media.still, x: 9.4, y: 4.35, w: 3.4, h: 2.0 });
     } catch { /* ignore */ }
   }
 
   slide.addText(
-    `Parcel Proforma  ·  preliminary model output  ·  ${page} / ${total}`,
-    { x: 0.75, y: 5.15, w: 8.5, h: 0.25, fontSize: 9, color: TAUPE, fontFace: BODY },
+    `Presented by Parcel Proforma  ·  preliminary model output  ·  ${page} / ${total}`,
+    { x: M + 0.35, y: H - 0.45, w: 10, h: 0.25, fontSize: 11, color: TAUPE, fontFace: BODY },
   );
+}
+
+function renderOverviewSlide(
+  pptx: PptxGenJS,
+  model: OmDeckModel,
+  s: OmSlide,
+  page: number,
+  total: number,
+  media: { plan?: string | null },
+) {
+  const slide = creamSlide(pptx);
+  let y = addSplitHeadline(slide, s.title, s.titleLine2, 0.22);
+  if (s.narrative) y = addNarrative(slide, s.narrative, y + 0.05, 8.6);
+
+  // Left: Sources / Uses
+  if (s.tables?.length) {
+    slide.addText('SOURCES', {
+      x: M, y: y + 0.05, w: 4.2, h: 0.28,
+      fontSize: 15, bold: true, color: INK, fontFace: DISPLAY,
+    });
+    slide.addText('USES', {
+      x: M + 4.45, y: y + 0.05, w: 4.2, h: 0.28,
+      fontSize: 15, bold: true, color: INK, fontFace: DISPLAY,
+    });
+    const sources = s.tables.find(t => /source/i.test(t.head[0])) ?? s.tables[1] ?? s.tables[0];
+    const uses = s.tables.find(t => /use/i.test(t.head[0])) ?? s.tables[0];
+    kvTable(slide, sources.head, sources.body, M, y + 0.38, 4.2);
+    kvTable(slide, uses.head, uses.body, M + 4.45, y + 0.38, 4.2);
+  }
+
+  // Business plan steps
+  if (s.steps?.length) {
+    const sy = 5.15;
+    slide.addText('BUSINESS PLAN', {
+      x: M, y: sy, w: 8.8, h: 0.28,
+      fontSize: 15, bold: true, color: INK, fontFace: DISPLAY,
+    });
+    const stepW = 2.15;
+    s.steps.forEach((step, i) => {
+      const x = M + i * (stepW + 0.12);
+      slide.addText(`${step.n}   ${step.title}`, {
+        x, y: sy + 0.32, w: stepW, h: 0.28,
+        fontSize: 13, bold: true, color: INK, fontFace: BODY,
+      });
+      slide.addText(step.when, {
+        x, y: sy + 0.58, w: stepW, h: 0.22,
+        fontSize: 11, color: GOLD, fontFace: BODY, bold: true,
+      });
+      slide.addText(step.detail, {
+        x, y: sy + 0.8, w: stepW, h: 0.55,
+        fontSize: 11, color: TAUPE, fontFace: BODY,
+      });
+    });
+  }
+
+  // Right rail
+  const railX = 9.55;
+  slide.addShape('rect', {
+    x: railX - 0.12, y: 0.2, w: 3.7, h: H - 0.55, fill: { color: RAIL },
+  });
+  let ry = 0.4;
+  (s.rails ?? []).forEach(rail => {
+    slide.addText(rail.title.toUpperCase(), {
+      x: railX, y: ry, w: 3.35, h: 0.3,
+      fontSize: 14, bold: true, color: INK, fontFace: DISPLAY,
+    });
+    ry += 0.35;
+    rail.rows.forEach(([k, v]) => {
+      slide.addText(k, {
+        x: railX, y: ry, w: 1.7, h: 0.26,
+        fontSize: 12, color: TAUPE, fontFace: BODY,
+      });
+      slide.addText(v, {
+        x: railX + 1.7, y: ry, w: 1.65, h: 0.26,
+        fontSize: 12, color: INK, fontFace: BODY, align: 'right', bold: true,
+      });
+      ry += 0.28;
+    });
+    ry += 0.25;
+  });
+
+  if (media.plan) {
+    try {
+      slide.addImage({ data: svgToDataUrl(media.plan), x: railX, y: Math.min(ry, 5.4), w: 3.35, h: 1.35 });
+    } catch { /* ignore */ }
+  }
+
+  addFooter(slide, model, page, total, s.note);
+}
+
+function renderReturnsSlide(
+  pptx: PptxGenJS,
+  model: OmDeckModel,
+  s: OmSlide,
+  page: number,
+  total: number,
+) {
+  const slide = creamSlide(pptx);
+  let y = addSplitHeadline(slide, s.title, s.titleLine2 ?? '& exit', 0.28);
+  if (s.subtitle) {
+    slide.addText(s.subtitle, {
+      x: M, y: y, w: W - 2 * M, h: 0.35,
+      fontSize: 13, color: TAUPE, fontFace: BODY, italic: true,
+    });
+    y += 0.4;
+  }
+
+  const callouts = s.callouts ?? [];
+  const gap = 0.18;
+  const cw = (W - 2 * M - gap * (callouts.length - 1)) / Math.max(1, callouts.length);
+  callouts.forEach((c, i) => {
+    const x = M + i * (cw + gap);
+    slide.addText(c.value, {
+      x, y: y + 0.15, w: cw, h: 0.55,
+      fontSize: 28, bold: true, color: INK, fontFace: DISPLAY, align: 'left',
+    });
+    slide.addText(c.label.toUpperCase(), {
+      x, y: y + 0.75, w: cw, h: 0.35,
+      fontSize: 11, color: TAUPE, fontFace: BODY, bold: true,
+    });
+    if (i < callouts.length - 1) {
+      slide.addShape('rect', {
+        x: x + cw + gap / 2 - 0.01, y: y + 0.2, w: 0.02, h: 0.7, fill: { color: RULE },
+      });
+    }
+  });
+  y += 1.35;
+
+  if (s.tables?.[0]) {
+    slide.addText('EXIT CAP RATE SENSITIVITY', {
+      x: M, y, w: 8, h: 0.3,
+      fontSize: 14, bold: true, color: INK, fontFace: DISPLAY,
+    });
+    const t = s.tables[0];
+    const head = t.head.map(h => ({
+      text: h.toUpperCase(),
+      options: { bold: true, color: WHITE, fill: { color: INK } },
+    }));
+    const body = t.body.map((row, ri) => row.map(cell => ({
+      text: cell,
+      options: { color: INK, fill: { color: ri % 2 === 0 ? WHITE : WASH } },
+    })));
+    slide.addTable([head, ...body], {
+      x: M, y: y + 0.35, w: 9.5,
+      colW: t.head.map(() => 9.5 / t.head.length),
+      border: [{ type: 'solid', pt: 0.4, color: RULE }],
+      fontFace: BODY, fontSize: 12, valign: 'middle',
+    });
+  }
+
+  addFooter(slide, model, page, total, s.note);
+}
+
+function renderRisksSlide(
+  pptx: PptxGenJS,
+  model: OmDeckModel,
+  s: OmSlide,
+  page: number,
+  total: number,
+) {
+  const slide = creamSlide(pptx);
+  let y = addSplitHeadline(slide, s.title, s.titleLine2, 0.35);
+  if (s.narrative) {
+    slide.addText(s.narrative, {
+      x: M, y: y + 0.05, w: W - 2 * M, h: 0.35,
+      fontSize: 14, color: TAUPE, fontFace: BODY,
+    });
+    y += 0.5;
+  }
+
+  const head = ['Risk', 'Underwriting assumption', 'Mitigation / outstanding diligence'].map(h => ({
+    text: h.toUpperCase(),
+    options: { bold: true, color: WHITE, fill: { color: INK } },
+  }));
+  const body = (s.riskTable ?? []).map((row, ri) => row.map(cell => ({
+    text: cell,
+    options: { color: INK, fill: { color: ri % 2 === 0 ? WHITE : WASH }, valign: 'top' as const },
+  })));
+  slide.addTable([head, ...body], {
+    x: M, y: y + 0.1, w: W - 2 * M,
+    colW: [3.6, 4.2, 4.67],
+    border: [{ type: 'solid', pt: 0.4, color: RULE }],
+    fontFace: BODY, fontSize: 12, valign: 'top',
+  });
+
+  addFooter(slide, model, page, total, s.note);
+}
+
+function renderSourcesUsesSlide(
+  pptx: PptxGenJS,
+  model: OmDeckModel,
+  s: OmSlide,
+  page: number,
+  total: number,
+) {
+  const slide = creamSlide(pptx);
+  let y = addSplitHeadline(slide, s.title, s.titleLine2 ?? '& uses', 0.32);
+  if (s.narrative) y = addNarrative(slide, s.narrative, y + 0.05);
+
+  if (s.tables?.length) {
+    const widthEach = (W - 2 * M - 0.35) / Math.min(2, s.tables.length);
+    s.tables.forEach((t, idx) => {
+      const x = M + idx * (widthEach + 0.35);
+      kvTable(slide, t.head, t.body, x, y + 0.1, widthEach);
+    });
+  }
+
+  addFooter(slide, model, page, total, s.note);
+}
+
+function renderGenericContent(
+  pptx: PptxGenJS,
+  model: OmDeckModel,
+  s: OmSlide,
+  page: number,
+  total: number,
+  media: { plan?: string | null; still?: string | null },
+) {
+  const slide = creamSlide(pptx);
+  let y = addSplitHeadline(slide, s.title, s.titleLine2, 0.28);
+  if (s.subtitle) {
+    slide.addText(s.subtitle, {
+      x: M, y, w: W - 2 * M, h: 0.3,
+      fontSize: 13, color: TAUPE, fontFace: BODY, italic: true,
+    });
+    y += 0.35;
+  }
+  if (s.narrative) y = addNarrative(slide, s.narrative, y);
+
+  if (s.callouts?.length) {
+    const cols = Math.min(3, s.callouts.length);
+    const gap = 0.2;
+    const cw = (W - 2 * M - gap * (cols - 1)) / cols;
+    s.callouts.forEach((c, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = M + col * (cw + gap);
+      const cy = y + row * 1.05;
+      slide.addShape('rect', { x, y: cy, w: cw, h: 0.9, fill: { color: WHITE } });
+      slide.addShape('rect', { x, y: cy, w: 0.07, h: 0.9, fill: { color: GOLD } });
+      slide.addText(c.label.toUpperCase(), {
+        x: x + 0.2, y: cy + 0.12, w: cw - 0.35, h: 0.22,
+        fontSize: 10, color: TAUPE, fontFace: BODY, bold: true,
+      });
+      slide.addText(c.value, {
+        x: x + 0.2, y: cy + 0.38, w: cw - 0.35, h: 0.4,
+        fontSize: 22, bold: true, color: INK, fontFace: DISPLAY,
+      });
+    });
+    y += Math.ceil(s.callouts.length / cols) * 1.05 + 0.15;
+  }
+
+  if (s.tables?.length) {
+    const widthEach = s.tables.length > 1 ? (W - 2 * M - 0.3) / s.tables.length : W - 2 * M;
+    s.tables.forEach((t, idx) => {
+      const x = M + idx * (widthEach + 0.3);
+      const head = t.head.map(h => ({
+        text: h.toUpperCase(),
+        options: { bold: true, color: WHITE, fill: { color: INK } },
+      }));
+      const body = t.body.map((row, ri) => row.map(cell => ({
+        text: cell,
+        options: { color: INK, fill: { color: ri % 2 === 0 ? WHITE : WASH } },
+      })));
+      slide.addTable([head, ...body], {
+        x, y, w: widthEach,
+        colW: t.head.map(() => widthEach / t.head.length),
+        border: [{ type: 'solid', pt: 0.4, color: RULE }],
+        fontFace: BODY, fontSize: 11, valign: 'middle',
+      });
+    });
+    y += 2.4;
+  } else if (s.rows?.length) {
+    slide.addTable(
+      s.rows.map(([k, v], i) => [
+        { text: k, options: { bold: true, color: INK, fill: { color: i % 2 === 0 ? WASH : WHITE } } },
+        { text: v, options: { color: INK, align: 'right' as const, fill: { color: i % 2 === 0 ? WASH : WHITE } } },
+      ]),
+      {
+        x: M, y, w: 8.5, colW: [4.2, 4.3],
+        border: [{ type: 'solid', pt: 0.4, color: RULE }],
+        fontFace: BODY, fontSize: 13, valign: 'middle',
+      },
+    );
+    y += Math.min(3.2, 0.32 * s.rows.length + 0.4);
+  }
+
+  if (s.bullets?.length) {
+    slide.addText(
+      s.bullets.map(b => ({ text: b, options: { bullet: { code: '25AA' }, breakLine: true } })),
+      {
+        x: M, y, w: W - 2 * M, h: 1.8,
+        fontSize: 14, color: INK, fontFace: BODY, valign: 'top', paraSpacing: 6,
+      },
+    );
+  }
+
+  if (s.includePlan && media.plan) {
+    try {
+      slide.addImage({ data: svgToDataUrl(media.plan), x: 9.6, y: 4.6, w: 3.2, h: 1.6 });
+    } catch { /* ignore */ }
+  } else if (s.includeStill && media.still) {
+    try {
+      slide.addImage({ data: media.still, x: 9.6, y: 4.6, w: 3.2, h: 1.6 });
+    } catch { /* ignore */ }
+  }
+
+  addFooter(slide, model, page, total, s.note);
+}
+
+function renderDisclaimer(
+  pptx: PptxGenJS,
+  model: OmDeckModel,
+  s: OmSlide,
+  page: number,
+  total: number,
+) {
+  const slide = creamSlide(pptx);
+  addSplitHeadline(slide, s.title, s.titleLine2, 0.5);
+  slide.addText(
+    (s.bullets ?? []).map(b => ({ text: b, options: { bullet: { code: '25AA' }, breakLine: true } })),
+    {
+      x: M, y: 2.0, w: W - 2 * M, h: 4.2,
+      fontSize: 15, color: INK, fontFace: BODY, valign: 'top', paraSpacing: 10,
+    },
+  );
+  addFooter(slide, model, page, total);
 }
 
 /** Build a pptxgen presentation from a deck model. */
@@ -323,11 +505,16 @@ export function createOmPresentation(
   media: { planSvg?: string | null; stillDataUrl?: string | null } = {},
 ): PptxGenJS {
   const pptx = new PptxGenJS();
-  pptx.defineLayout({ name: 'OM_WIDE', width: 10, height: 5.625 });
-  pptx.layout = 'OM_WIDE';
+  pptx.defineLayout({ name: 'OM_CALLINGTON', width: W, height: H });
+  pptx.layout = 'OM_CALLINGTON';
   pptx.author = 'Parcel Proforma';
   pptx.title = `${model.fileStem}`;
   pptx.subject = `${model.audienceLabel} (model output · preliminary)`;
+  // Match Callington theme accents where pptxgenjs allows.
+  pptx.defineTheme?.({
+    headFontFace: DISPLAY,
+    bodyFontFace: BODY,
+  } as never);
 
   const total = model.slides.length;
   const mediaPack = { plan: media.planSvg ?? null, still: media.stillDataUrl ?? null };
@@ -335,14 +522,22 @@ export function createOmPresentation(
   model.slides.forEach((s, i) => {
     const page = i + 1;
     if (s.kind === 'title') renderTitleSlide(pptx, model, s, page, total, mediaPack);
-    else renderContentSlide(pptx, model, s, page, total, mediaPack);
+    else if (s.kind === 'overview' && (s.rails?.length || s.steps?.length)) {
+      renderOverviewSlide(pptx, model, s, page, total, mediaPack);
+    } else if (s.kind === 'returns') renderReturnsSlide(pptx, model, s, page, total);
+    else if (s.kind === 'risks' && s.riskTable?.length) renderRisksSlide(pptx, model, s, page, total);
+    else if (s.kind === 'sources_uses') renderSourcesUsesSlide(pptx, model, s, page, total);
+    else if (s.kind === 'disclaimer') renderDisclaimer(pptx, model, s, page, total);
+    else renderGenericContent(pptx, model, s, page, total, mediaPack);
   });
 
   if (model.gaps.length) {
-    const slide = pptx.addSlide();
-    addPageChrome(slide);
-    addSplitTitle(slide, 'Package gaps', 'Honest about what this revision could not attach');
-    addBullets(slide, model.gaps, 1.35);
+    const slide = creamSlide(pptx);
+    addSplitHeadline(slide, 'Package gaps', undefined, 0.4);
+    slide.addText(
+      model.gaps.map(g => ({ text: g, options: { bullet: { code: '25AA' }, breakLine: true } })),
+      { x: M, y: 1.6, w: W - 2 * M, h: 4, fontSize: 16, color: INK, fontFace: BODY },
+    );
     addFooter(slide, model, total + 1, total + 1);
   }
 

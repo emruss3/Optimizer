@@ -93,11 +93,17 @@ describe('buildOmDeckModel', () => {
     ]));
     expect(kinds).not.toContain('bank_coverage');
     expect(kinds).not.toContain('loan_request');
-    expect(model.slides[0].bullets?.join(' ')).toMatch(/waterfall|promote|LP/i);
+    expect(model.slides[0].bullets?.join(' ') + (model.slides[0].narrative ?? '')).toMatch(/equity|waterfall|LP/i);
+    const overview = model.slides.find(s => s.kind === 'overview')!;
+    expect(overview.narrative).toBeTruthy();
+    expect(overview.rails?.length).toBeGreaterThan(0);
+    expect(overview.steps?.length).toBe(4);
     const ask = model.slides.find(s => s.kind === 'equity_ask')!;
     expect(ask.callouts?.some(c => c.label === 'Equity ask')).toBe(true);
     const waterfall = model.slides.find(s => s.kind === 'waterfall')!;
     expect(waterfall.callouts?.some(c => c.label === 'GP promote')).toBe(true);
+    const risks = model.slides.find(s => s.kind === 'risks')!;
+    expect(risks.riskTable?.length).toBeGreaterThan(0);
   });
 
   it('builds a bank pack around loan request + coverage (no promote / returns)', () => {
@@ -109,7 +115,7 @@ describe('buildOmDeckModel', () => {
     expect(kinds).not.toContain('returns');
     expect(kinds).not.toContain('waterfall');
     expect(kinds).not.toContain('equity_ask');
-    expect(model.slides[0].subtitle).toMatch(/Bank Senior Debt/i);
+    expect(model.slides[0].bullets?.[0]).toMatch(/Senior construction|loan package/i);
     expect(model.slides.find(s => s.kind === 'overview')!.title).toMatch(/Borrower|collateral/i);
     const bank = model.slides.find(s => s.kind === 'bank_coverage')!;
     expect(bank.callouts?.some(c => c.label === 'DSCR (IO)')).toBe(true);
@@ -128,7 +134,7 @@ describe('buildOmDeckModel', () => {
     expect(mezz.callouts?.some(c => c.label === 'Senior attach')).toBe(true);
     expect(mezz.callouts?.some(c => c.label === 'Equity cushion')).toBe(true);
     expect(model.gaps.some(g => /Mezz size/i.test(g))).toBe(true);
-    expect(model.slides[0].bullets?.join(' ')).toMatch(/Junior capital|mezz/i);
+    expect((model.slides[0].bullets?.join(' ') ?? '') + (model.slides[0].narrative ?? '')).toMatch(/Junior capital|mezz|Mezzanine/i);
   });
 
   it('builds a pref deck around preference / NOI coverage — distinct from mezz', () => {
@@ -157,14 +163,15 @@ describe('buildOmDeckModel', () => {
     const ic = model.slides.find(s => s.kind === 'ic_memo')!;
     expect(ic.bullets?.join(' ')).toMatch(/Open diligence/);
     expect(ic.bullets?.join(' ')).toMatch(/Does not assert/);
-    expect(model.slides[0].bullets?.join(' ')).toMatch(/IC decision|committee/i);
+    expect((model.slides[0].bullets?.join(' ') ?? '') + (model.slides[0].narrative ?? '')).toMatch(/IC decision|committee/i);
   });
 
   it('records a proforma gap when financials are missing', () => {
     const model = buildOmDeckModel({ ...base, audience: 'lp', financials: null });
     expect(model.gaps[0]).toMatch(/Proforma not priced/);
     const overview = model.slides.find(s => s.kind === 'overview')!;
-    expect(overview.callouts?.every(c => c.value === '—' || c.label)).toBeTruthy();
+    expect(overview.narrative).toMatch(/not priced/i);
+    expect(overview.rails?.[1].rows.every(([, v]) => v === '—' || v)).toBeTruthy();
   });
 
   it('covers every audience enum with distinct title framing', () => {

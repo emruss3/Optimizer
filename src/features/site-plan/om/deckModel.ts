@@ -50,11 +50,21 @@ export type OmSlideKind =
 export interface OmSlide {
   kind: OmSlideKind;
   title: string;
+  /** Optional second title line (Callington split headline). */
+  titleLine2?: string;
   subtitle?: string;
+  /** Lead paragraph under the headline (investment-memo prose). */
+  narrative?: string;
   bullets?: string[];
   rows?: Array<[string, string]>;
   tables?: Array<{ head: string[]; body: string[][] }>;
   callouts?: Array<{ label: string; value: string }>;
+  /** Right-rail panels on overview-style slides. */
+  rails?: Array<{ title: string; rows: Array<[string, string]>; bullets?: string[] }>;
+  /** Numbered business-plan steps (Acquire → Reset → Lease → Exit). */
+  steps?: Array<{ n: string; title: string; when: string; detail: string }>;
+  /** Risk | assumption | mitigation rows. */
+  riskTable?: Array<[string, string, string]>;
   note?: string;
   includePlan?: boolean;
   includeStill?: boolean;
@@ -111,57 +121,58 @@ function titleSlide(input: OmDeckInput): OmSlide {
   const units = input.financials?.units ?? input.financials?.unit_program?.units;
   const product = input.financials?.product ?? input.financials?.model ?? 'development';
   const placeBits = [
-    input.marketLabel?.trim() || null,
     input.zoning ? `Zoning ${input.zoning}` : null,
     input.acres != null ? `${input.acres.toFixed(2)} ac` : null,
     units != null ? `${units} units` : null,
     input.schemeName,
   ].filter(Boolean).join(' · ');
 
-  const framing: Record<OmAudience, { headline: string; bullets: string[] }> = {
+  // Stack the street address Callington-style when possible ("1710" / "Meharry Blvd").
+  const addr = input.address.trim();
+  const addrParts = addr.split(/\s+/);
+  let title = addr;
+  let titleLine2: string | undefined;
+  if (addrParts.length >= 2 && /^\d/.test(addrParts[0])) {
+    title = addrParts[0];
+    titleLine2 = addrParts.slice(1).join(' ');
+  }
+
+  const framing: Record<OmAudience, { eyebrow: string; thesis: string }> = {
     lp: {
-      headline: 'Limited Partner investment package',
-      bullets: [
-        input.thesis?.trim() || `Equity participation in a proposed ${product} at ${input.address}.`,
-        'Lead with equity ask, waterfall / promote, and projected LP returns.',
-      ],
+      eyebrow: 'Limited Partner investment package',
+      thesis: input.thesis?.trim()
+        || `Proposed ${product} totaling ${units != null ? `${units} units` : 'a multifamily program'} — equity ask, waterfall and projected LP returns.`,
     },
     bank: {
-      headline: 'Senior construction / permanent loan package',
-      bullets: [
-        input.thesis?.trim() || `Senior debt request against a proposed ${product} at ${input.address}.`,
-        'Lead with loan size, LTC, DSCR, debt yield, and reserves — not LP promote.',
-      ],
+      eyebrow: 'Senior construction / permanent loan package',
+      thesis: input.thesis?.trim()
+        || `Senior debt request against a proposed ${product} — LTC, DSCR, debt yield and reserves.`,
     },
     mezz: {
-      headline: 'Mezzanine / junior debt package',
-      bullets: [
-        input.thesis?.trim() || `Junior capital positioned between senior debt and common equity at ${input.address}.`,
-        'Lead with attachment above senior, residual equity cushion, and refinance path.',
-      ],
+      eyebrow: 'Mezzanine / junior debt package',
+      thesis: input.thesis?.trim()
+        || `Junior capital between senior debt and common equity — attachment, cushion and refinance path.`,
     },
     pref: {
-      headline: 'Preferred equity package',
-      bullets: [
-        input.thesis?.trim() || `Preferred equity framing ahead of common equity at ${input.address}.`,
-        'Lead with preference vs common, NOI / exit coverage, and redemption at sale — not bank covenants.',
-      ],
+      eyebrow: 'Preferred equity package',
+      thesis: input.thesis?.trim()
+        || `Preferred equity ahead of common — NOI / exit coverage and redemption framing.`,
     },
     ic: {
-      headline: 'Internal investment committee memo',
-      bullets: [
-        input.thesis?.trim() || `IC decision frame for ${input.schemeName} at ${input.address}.`,
-        'Lead with recommendation inputs, sensitivities, and open diligence — not a marketed OM.',
-      ],
+      eyebrow: 'Internal investment committee memo',
+      thesis: input.thesis?.trim()
+        || `IC decision frame for ${input.schemeName} — recommendation inputs, sensitivities and open diligence.`,
     },
   };
 
   const f = framing[input.audience];
   return {
     kind: 'title',
-    title: input.address,
-    subtitle: [OM_AUDIENCE_LABEL[input.audience], placeBits].filter(Boolean).join(' · '),
-    bullets: [...f.bullets, 'All figures are model output from this revision and are preliminary.'],
+    title,
+    titleLine2,
+    subtitle: [input.marketLabel?.trim() || null, placeBits].filter(Boolean).join(' · ') || placeBits,
+    narrative: f.thesis,
+    bullets: [f.eyebrow, 'All figures are model output from this revision and are preliminary.'],
     includeStill: true,
   };
 }
@@ -255,28 +266,103 @@ function overviewSlide(input: OmDeckInput, f: FinancialsResult | null): OmSlide 
     };
   }
 
-  // LP
+  // LP — Callington overview shape: narrative + S&U + business plan + right rail
+  const units = f?.unit_program?.units ?? f?.units;
+  const perUnit = f?.uses?.per_unit
+    ?? (f?.uses?.total_uses != null && units ? f.uses.total_uses / units : null);
+  const narrative = input.thesis?.trim()
+    || (f
+      ? `Parcel Proforma is underwriting a proposed ${f.product ?? f.model ?? 'development'} at ${input.address}`
+        + ` with total uses of ${money(f.uses?.total_uses)}, equity of ${money(f.sources?.equity)}`
+        + ` and senior peak of ${money(f.sources?.senior_debt_peak)}.`
+        + (f.revenue?.lease_up_months != null
+          ? ` The business plan assumes lease-up over ${f.revenue.lease_up_months} months`
+          : '')
+        + (f.revenue?.hold_years != null
+          ? ` and a ${f.revenue.hold_years}-year hold to exit.`
+          : '.')
+      : `Proforma is not priced for this revision — figures below show dashes until Financials completes.`);
+
   return {
     kind: 'overview',
     title: 'Investment overview',
-    subtitle: f ? `${f.model ?? 'proforma'} · ${f.version ?? 'engine'}` : 'Proforma not priced for this revision',
-    callouts: [
-      { label: 'Equity ask', value: money(f?.sources?.equity) },
-      { label: 'Total uses', value: money(f?.uses?.total_uses) },
-      { label: 'Senior debt (peak)', value: money(f?.sources?.senior_debt_peak) },
-      { label: 'Stabilized NOI', value: money(f?.revenue?.stabilized_noi) },
-      { label: 'Yield on cost', value: pct(f?.yield_and_coverage?.stabilized_yield_on_cost, 2) },
-      { label: 'LP IRR', value: pct(f?.waterfall?.lp?.irr_annual ?? f?.returns?.irr_annual, 1) },
+    narrative,
+    tables: [
+      {
+        head: ['Sources', 'Amount'],
+        body: [
+          ['Equity', money(f?.sources?.equity)],
+          ['Senior debt (peak)', money(f?.sources?.senior_debt_peak)],
+          ['Debt share of cost', pct(f?.sources?.debt_share_of_cost, 1)],
+          ['All-in rate', pct(f?.sources?.all_in_rate, 2)],
+        ],
+      },
+      {
+        head: ['Uses', 'Amount'],
+        body: [
+          ['Land', money(f?.uses?.land)],
+          ['Building', money(f?.uses?.building)],
+          ['Soft + fees', money(
+            f?.uses
+              ? (f.uses.soft_costs ?? 0) + (f.uses.city_fees ?? 0) + (f.uses.developer_fee ?? 0) + (f.uses.financing_fee ?? 0)
+              : null,
+          )],
+          ['Reserves', money(
+            f?.uses
+              ? (f.uses.interest_reserve ?? 0) + (f.uses.operating_deficit ?? 0)
+              : null,
+          )],
+          ['Total uses', money(f?.uses?.total_uses)],
+        ],
+      },
     ],
-    bullets: [
-      f?.revenue?.lease_up_months != null
-        ? `Lease-up assumed at ${f.revenue.lease_up_months} months.`
-        : 'Lease-up timing follows the proforma assumptions.',
-      f?.revenue?.hold_years != null
-        ? `Hold period ${f.revenue.hold_years} years.`
-        : 'Hold period follows the Financials options on this revision.',
-      'Business-plan underwriting for limited partners — not a lender covenant schedule.',
+    steps: [
+      {
+        n: '01', title: 'Entitle', when: 'Pre-close',
+        detail: input.zoning ? `Advance ${input.zoning} site plan through approvals.` : 'Advance site plan through approvals.',
+      },
+      {
+        n: '02', title: 'Build', when: 'Construction',
+        detail: `Deliver ${units != null ? `${units}-unit` : 'the'} program against the budgeted uses.`,
+      },
+      {
+        n: '03', title: 'Lease',
+        when: f?.revenue?.lease_up_months != null ? `Months 1 – ${f.revenue.lease_up_months}` : 'Lease-up',
+        detail: 'Stabilize occupancy and NOI per the proforma.',
+      },
+      {
+        n: '04', title: 'Exit',
+        when: f?.revenue?.hold_years != null ? `Year ${f.revenue.hold_years}` : 'Hold exit',
+        detail: f?.revenue?.sale_value != null
+          ? `Sale at ${money(f.revenue.sale_value)} model value.`
+          : 'Sale on modeled exit NOI / cap.',
+      },
     ],
+    rails: [
+      {
+        title: 'The asset',
+        rows: [
+          ['Units', units != null ? String(units) : '—'],
+          ['Land', input.acres != null ? `${input.acres.toFixed(2)} acres` : '—'],
+          ['Zoning', input.zoning ?? '—'],
+          ['Scheme', input.schemeName],
+          ['Product', f?.product ?? f?.model ?? '—'],
+        ],
+      },
+      {
+        title: 'The return',
+        rows: [
+          ['All-in basis', perUnit != null ? `${money(perUnit)} / unit` : '—'],
+          ['Stabilized NOI', money(f?.revenue?.stabilized_noi)],
+          ['Yield on cost', pct(f?.yield_and_coverage?.stabilized_yield_on_cost, 2)],
+          ['Deal IRR', pct(f?.returns?.irr_annual, 1)],
+          ['Deal multiple', mult(f?.returns?.equity_multiple)],
+          ['LP IRR', pct(f?.waterfall?.lp?.irr_annual, 1)],
+          ['LP multiple', mult(f?.waterfall?.lp?.equity_multiple)],
+        ],
+      },
+    ],
+    note: 'All financials are preliminary model output and subject to change.',
     includePlan: true,
   };
 }
@@ -439,7 +525,14 @@ function sourcesUsesSlide(audience: OmAudience, f: FinancialsResult | null): OmS
   };
   return {
     kind: 'sources_uses',
-    title: audience === 'bank' ? 'Sources & uses (credit view)' : 'Sources & uses',
+    title: audience === 'bank' ? 'Sources & uses' : 'Sources',
+    titleLine2: audience === 'bank' ? '(credit view)' : '& uses',
+    narrative: f
+      ? `The proposed capitalization includes ${money(f.sources?.senior_debt_peak)} of senior financing and ${money(f.sources?.equity)} of equity.`
+        + (f.uses?.interest_reserve != null || f.uses?.operating_deficit != null
+          ? ` The budget includes ${money((f.uses?.interest_reserve ?? 0) + (f.uses?.operating_deficit ?? 0))} for operating and interest reserves.`
+          : '')
+      : 'Proforma not priced — sources and uses show dashes until Financials completes.',
     tables: [
       { head: ['Uses', 'Amount'], body: uses },
       { head: ['Sources', 'Amount'], body: sources },
@@ -482,16 +575,19 @@ function returnsSlide(audience: OmAudience, f: FinancialsResult | null): OmSlide
   const isLp = audience === 'lp';
   return {
     kind: 'returns',
-    title: isLp ? 'Projected LP returns & exit' : 'Residual equity returns (context)',
-    subtitle: isLp ? undefined : 'Shown for junior / preferred context — not a mezz or pref IRR',
+    title: isLp ? 'Projected returns' : 'Residual equity returns',
+    titleLine2: isLp ? '& exit' : '(context)',
+    subtitle: isLp
+      ? 'Deal returns before promote; LP net returns after the engine waterfall when returned.'
+      : 'Shown for junior / preferred context — not a mezz or pref IRR',
     callouts: isLp
       ? [
+          { label: 'Exit NOI', value: money(f?.revenue?.exit_noi) },
+          { label: 'Exit value', value: money(f?.revenue?.sale_value) },
           { label: 'Deal IRR', value: pct(f?.returns?.irr_annual, 1) },
           { label: 'Deal multiple', value: mult(f?.returns?.equity_multiple) },
-          { label: 'LP IRR', value: pct(lp?.irr_annual, 1) },
-          { label: 'LP multiple', value: mult(lp?.equity_multiple) },
-          { label: 'Profit', value: money(f?.returns?.profit) },
-          { label: 'Value / cost', value: mult(f?.yield_and_coverage?.value_to_cost) },
+          { label: 'LP net IRR', value: pct(lp?.irr_annual, 1) },
+          { label: 'LP net multiple', value: mult(lp?.equity_multiple) },
         ]
       : [
           { label: 'Deal IRR', value: pct(f?.returns?.irr_annual, 1) },
@@ -683,17 +779,28 @@ function sensitivitySlide(f: FinancialsResult | null): OmSlide {
 
 function risksSlide(audience: OmAudience, f: FinancialsResult | null, openDiligence: string[]): OmSlide {
   const flags = flagLines(f?.flags);
-  const bullets = [
-    ...flags.map(x => `Model flag: ${x}`),
-    ...openDiligence.slice(0, 6).map(x => `Diligence: ${x}`),
+  const riskTable: Array<[string, string, string]> = [
+    ...flags.slice(0, 5).map((x): [string, string, string] => [
+      x.slice(0, 80),
+      'Proforma engine flag on this revision',
+      'Confirm basis with owner ruling before circulating externally',
+    ]),
+    ...openDiligence.slice(0, 5).map((x): [string, string, string] => [
+      x.slice(0, 80),
+      'Open compliance / diligence label',
+      'Close or waive in Code Compliance before LP marketing',
+    ]),
   ];
-  if (!bullets.length) {
-    bullets.push('No engine flags or open diligence labels were attached to this revision.');
-    bullets.push('Re-run Financials and Code Compliance before circulating.');
+  if (!riskTable.length) {
+    riskTable.push([
+      'No engine flags or open diligence labels',
+      'Re-run Financials and Code Compliance',
+      'Do not circulate an empty risk page as clean diligence',
+    ]);
   }
   const titles: Record<OmAudience, string> = {
-    lp: 'Key risks for equity investors',
-    bank: 'Credit risks & outstanding diligence',
+    lp: 'Key risks and outstanding diligence',
+    bank: 'Credit risks and outstanding diligence',
     mezz: 'Junior capital risks',
     pref: 'Preferred equity risks',
     ic: 'Open risks before IC approval',
@@ -701,8 +808,9 @@ function risksSlide(audience: OmAudience, f: FinancialsResult | null, openDilige
   return {
     kind: 'risks',
     title: titles[audience],
-    bullets,
-    note: 'Each item should be paired with an underwriting assumption and owner mitigation before external circulation.',
+    narrative: 'Each risk is paired with the underwriting assumption it tests and the mitigation or diligence item that addresses it.',
+    riskTable,
+    note: 'Pair every item with an owner mitigation before external circulation.',
   };
 }
 
