@@ -9,30 +9,43 @@ export function HousingDesignPicker({
   parcelId,
   rows,
   onOpen,
+  onScreen,
+  screening,
   schedule,
 }: {
   parcelId: string;
-  rows: HouseLotEligibility[];
+  rows: HouseLotEligibility[] | null;
   onOpen: (() => void) | null;
+  onScreen?: (() => void) | null;
+  screening?: boolean;
   /** the homes on the plan, by lot and by design (housing/schedule.ts) */
   schedule?: { rows: HomeRow[]; totals: DesignTotal[]; all?: HomesTotals } | null;
 }) {
-  if (!rows.length) return null;
-  const union = designsWithLots(rows);
-  const lotsWithClearOutline = rows.filter(r => r.eligible.length > 0).length;
+  if (!rows?.length && !onScreen && !schedule?.rows.length) return null;
+  const union = rows ? designsWithLots(rows) : [];
+  const lotsWithClearOutline = rows?.filter(r => r.eligible.length > 0).length ?? 0;
   return (
     <section
       data-testid="housing-design-picker"
       data-parcel={parcelId}
       className="mt-3 rounded border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs text-slate-700"
     >
-      <header className="flex items-baseline justify-between gap-2">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Stock outline screening</h3>
-        <span data-testid="housing-fit-summary" className="text-slate-500">
-          {lotsWithClearOutline} of {rows.length} lot{rows.length === 1 ? '' : 's'} clear an outline screen
-        </span>
-      </header>
-      <ul className="mt-2 space-y-1" data-testid="housing-lot-counts">
+      {(rows || onScreen) && (
+        <header className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Stock outline screening</h3>
+          <span data-testid="housing-fit-summary" className="text-slate-500" aria-live="polite">
+            {rows ? `${lotsWithClearOutline} of ${rows.length} lot${rows.length === 1 ? '' : 's'} clear an outline screen`
+              : screening ? 'Screening lots…' : 'Not screened on this plan'}
+          </span>
+        </header>
+      )}
+      {!rows && onScreen && (
+        <button type="button" data-testid="housing-screen-stock" onClick={onScreen} disabled={screening}
+          className="mt-2 rounded border border-slate-300 bg-white px-2 py-1 font-medium hover:border-slate-500 disabled:opacity-50">
+          Screen stock outlines
+        </button>
+      )}
+      {rows && <ul className="mt-2 space-y-1" data-testid="housing-lot-counts">
         {rows.map(r => (
           <li key={r.houseId} data-lot={r.lotId ?? ''} data-eligible={r.eligible.length}>
             <span className="font-medium text-slate-900">{r.lotLabel}</span>
@@ -42,7 +55,7 @@ export function HousingDesignPicker({
               : <span className="text-amber-800">no outline cleared — {r.lotProblem ?? r.rejected[0]?.reason ?? 'not checked'}</span>}
           </li>
         ))}
-      </ul>
+      </ul>}
       {union.length > 0 && (
         <details className="mt-2">
           <summary className="cursor-pointer text-slate-600">{union.length} outline{union.length === 1 ? ' clears' : 's clear'} an initial screen on at least one lot</summary>

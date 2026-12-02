@@ -25,6 +25,19 @@ describe('Buildable Plans neighborhood workspace', () => {
     expect(onOpenLotDesigner).toHaveBeenCalledWith({ lotKey: 'house-30', houseIds: ['house-30'] });
   });
 
+  it('starts a group check on an editable lot and leaves the locked first row out', () => {
+    window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=designer');
+    const [first, second] = houses;
+    const locked = { ...first!, properties: { ...first!.properties, housingDesignId: 'tn-court-cottage-v1',
+      housingPlacementStatus: 'placed', housingAssignmentLocked: true } };
+    const onOpenLotDesigner = vi.fn();
+    render(<BuildablePlansWorkspace elements={[locked, second!]} onOpenLotDesigner={onOpenLotDesigner} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Select all 2 shown' }));
+    expect(screen.getByText(/1 locked and excluded from edits/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Check compatible designs for 1 selected' }));
+    expect(onOpenLotDesigner).toHaveBeenCalledWith({ lotKey: 'house-2', houseIds: ['house-2'] });
+  });
+
   it('offers review rather than Apply for a raw engine match that has no linked design', () => {
     window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=review');
     const onOpenLotDesigner = vi.fn();
