@@ -177,6 +177,22 @@
         }
       }
     },
+    "tn-stonegate-two-story-v1": {
+      "fingerprint": "d89eb7ca",
+      "revision": "1",
+      "width": 1280,
+      "height": 720,
+      "views": {
+        "front": {
+          "sha256": "1686f5cee59b1dd99731dae940e36e106ffaf7ae856b81b22e69669cd0174b81",
+          "bytes": 90734
+        },
+        "rear": {
+          "sha256": "0836a2827e7e73db657f7629b90daf6f84e837d5a4fd0179be1cf102d62105e0",
+          "bytes": 95804
+        }
+      }
+    },
     "tn-waverly-lane-v1": {
       "fingerprint": "6560f984",
       "revision": "1",
@@ -318,6 +334,22 @@
         "rear": {
           "sha256": "01c9e846cb7c3273dd1aafd6e28494344082a5962b484d2463c72c03ae40103a",
           "bytes": 61524
+        }
+      }
+    },
+    "tn-willowbend-ranch-v1": {
+      "fingerprint": "f4cd49e3",
+      "revision": "1",
+      "width": 1280,
+      "height": 720,
+      "views": {
+        "front": {
+          "sha256": "eb0669b0d32cc561b3104e30639140ea8e24fe0ebc2c40bed71318896f9b2206",
+          "bytes": 83442
+        },
+        "rear": {
+          "sha256": "716d9040e7583f66eada94e3f74f078a8d7bb2fec129a10b2065ec8d11b7dd29",
+          "bytes": 92880
         }
       }
     }

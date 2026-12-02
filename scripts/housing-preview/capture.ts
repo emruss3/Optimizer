@@ -9,6 +9,21 @@ import { createStage } from '../../src/features/site-plan/render3d/stage';
 import { buildLanesBlock, type LanesBlockData } from '../../src/features/site-plan/housing/theLanesBlock';
 import blockInput from '../../qa/sites/the-lanes/phase1-envelopes.json';
 import type { Element } from '../../src/engine/types';
+import brittany from '../../src/features/site-plan/api/__fixtures__/brittany-678964.json';
+import { sfV1ToElements, type SfV1Response } from '../../src/features/site-plan/api/sfV1Plan';
+import { commitConceptBatch } from '../../src/features/site-plan/housing/carry';
+import { SUBURBAN_DESIGN_IDS } from '../../src/features/site-plan/housing/suburbanDesigns';
+
+function suburbanSite() {
+  const { elements } = sfV1ToElements(brittany.plan as unknown as SfV1Response);
+  const site = brittany.siteBoundary as Element['geometry'];
+  const placed = commitConceptBatch([
+    { houseId: 'sfv1-pad-1', designId: SUBURBAN_DESIGN_IDS[0] },
+    { houseId: 'sfv1-pad-11', designId: SUBURBAN_DESIGN_IDS[1] },
+  ], elements, site);
+  if (!placed.ok) throw new Error(placed.reason);
+  return { elements: placed.elements, site };
+}
 
 // Camera and setting are illustrative. Building geometry goes through the same
 // housingDesignId + homeOrigin + homeAxis path as a placed house on the live plan.
@@ -22,10 +37,11 @@ const element = (id: string, type: Element['type'], name: string, geometry: Elem
 Object.assign(window, {
   catalogIds: HOME_DESIGNS.map(h => h.id),
   async captureHomeModel(id: string) {
-    const isLotProof = /^lot-(40|41|45|53)$/.test(id);
-    const imageWidth = isLotProof ? 3840 : 1280, imageHeight = isLotProof ? 2160 : 720;
-    const block = isLotProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : null;
-    const target = block?.elements.find(e => e.id === 'lanes-house-' + id.slice(4));
+    const lanesProof = /^lot-(40|41|45|53)$/.test(id);
+    const suburbanProof = /^brittany-(1|11)$/.test(id);
+    const imageWidth = lanesProof || suburbanProof ? 3840 : 1280, imageHeight = lanesProof || suburbanProof ? 2160 : 720;
+    const block = lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite() : null;
+    const target = block?.elements.find(e => e.id === (lanesProof ? 'lanes-house-' + id.slice(4) : 'sfv1-pad-' + id.slice(9)));
     if (block && !target?.properties.homeOrigin) throw new Error('No placed house on ' + id);
     const home = findHome(target?.properties.housingDesignId ?? id);
     if (!home) throw new Error('Unknown home: ' + id);
@@ -61,10 +77,10 @@ Object.assign(window, {
       }
       const projected = new THREE.Vector3();
       const pictures: Record<string, string> = {};
-      for (const [shot, az] of (block ? [['front', 6], ['rear', 180]] : [['front', 31], ['rear', 213]]) as Array<['front'|'rear', number]>) {
+      for (const [shot, az] of (lanesProof ? [['front', 6], ['rear', 180]] : [['front', suburbanProof ? 12 : 31], ['rear', suburbanProof ? 192 : 213]]) as Array<['front'|'rear', number]>) {
         const theta = az * Math.PI / 180, u = Math.sin(theta), v = Math.cos(theta);
         const sx = ux * u + uy * v, sy = ux * v - uy * u;
-        const alleyShot = Boolean(block && shot === 'rear');
+        const alleyShot = lanesProof && shot === 'rear';
         const camera = new THREE.PerspectiveCamera(alleyShot ? 82 : 34, imageWidth / imageHeight, 0.3, 1800);
         const radius = Math.hypot(w, d) * 0.1524;
         let distance = alleyShot ? d * 0.1524 + 6.25 : Math.max(16, radius * 2.33, mz * 3.05);
