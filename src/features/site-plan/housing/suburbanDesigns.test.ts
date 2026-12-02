@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import type { Element } from '../../../engine/types';
+import brittany from '../api/__fixtures__/brittany-678964.json';
+import nashboro from '../api/__fixtures__/nashboro-672524.json';
+import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
+import { authoredHomeModelFingerprint, authoredHomeRevision, resolveHomeRender } from '../scene/homeRenderIdentity';
+import { buildMassingData } from '../ui/massingData';
+import { assignmentsFromElements, commitConceptBatch, stampHomeAssignment } from './carry';
+import { catalogEvidenceFor } from './catalogEvidence';
+import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './catalogFit';
+import { designBounds, program } from './drawings';
+import { housePricingTakeoff } from './pricingTakeoff';
+import { SUBURBAN_DESIGNS } from './suburbanDesigns';
+
+const [stonegate, willowbend] = SUBURBAN_DESIGNS as [typeof SUBURBAN_DESIGNS[number], typeof SUBURBAN_DESIGNS[number]];
+const bs = sfV1ToElements(brittany.plan as unknown as SfV1Response);
+const site = brittany.siteBoundary as Element['geometry'];
+
+describe('suburban houses on Brittany Park and Nashboro frontage layouts', () => {
+  it('delivers two distinct programs based on the modeled rooms, excluding garages and porches', () => {
+    expect(program(stonegate)).toMatchObject({ beds: 4, baths: 2.5, heated: 2692 });
+    expect(program(willowbend)).toMatchObject({ beds: 3, baths: 2, heated: 2264 });
+    expect(designBounds(stonegate).slice(2)).toEqual([46, 61]);
+    expect(designBounds(willowbend).slice(2)).toEqual([52, 68]);
+    expect(SUBURBAN_DESIGNS.every(h => catalogEvidenceFor(h.id).kind === 'authored-schematic')).toBe(true);
+  });
+
+  it('keeps oversized plans out of the action list on constrained frontage lots', () => {
+    const n = sfV1ToElements(nashboro.plan as unknown as SfV1Response);
+    const house = n.elements.find(e => e.id === 'sfv1-pad-1')!;
+    const rows = catalogFitRows(SUBURBAN_DESIGNS, house, n.elements, nashboro.siteBoundary as Element['geometry'], null, { governingRulesLoaded: false });
+    expect(rows.filter(isStudyCatalogCandidate).map(r => r.design.id)).toEqual([stonegate.id]);
+    expect(rows.filter(isVerifiedCatalogCandidate)).toEqual([]);
+  });
+
+  it('commits two different homes on real subdivision geometry with drives, stable models, and the correct reopened takeoff', () => {
+    const requests = [{ houseId: 'sfv1-pad-1', designId: stonegate.id }, { houseId: 'sfv1-pad-11', designId: willowbend.id }];
+    const applied = commitConceptBatch(requests, bs.elements, site);
+    if (!applied.ok) throw new Error(applied.reason);
+    const saved = requests.reduce((els, req) => stampHomeAssignment(els, req.houseId, bs.elements, true, 'study'), applied.elements);
+    const reopened = JSON.parse(JSON.stringify(saved)) as Element[];
+    const scene = buildMassingData(reopened, { parcelRing: (site.coordinates as number[][][])[0]! });
+    expect(scene.polygons.some(p => p.kind === 'street')).toBe(false);
+    expect(scene.roads).toHaveLength(0);
+    for (const req of requests) {
+      expect(scene.slabs.filter(s => s.id === req.houseId).map(s => s.approach?.kind)).toEqual(expect.arrayContaining(['apron', 'walk']));
+    }
+    for (const [i, req] of requests.entries()) {
+      const design = SUBURBAN_DESIGNS[i]!;
+      const house = reopened.find(e => e.id === req.houseId)!;
+      expect(house.properties.homeVehicle3857).toHaveLength(2);
+      expect(house.properties.homeEntry3857).toHaveLength(2);
+      expect(reopened.some(e => e.id.startsWith(req.houseId + '-home-') && e.name === 'Driveway')).toBe(true);
+      expect(reopened.some(e => e.id.startsWith(req.houseId + '-home-') && e.name === 'Walk')).toBe(true);
+      expect(resolveHomeRender(house.properties)).toMatchObject({
+        status: 'plan-model', revision: authoredHomeRevision(design), modelFingerprint: authoredHomeModelFingerprint(design),
+      });
+      expect(scene.authoredHomes).toContain(req.houseId);
+    }
+    expect(assignmentsFromElements(reopened).filter(a => a.lock).map(a => a.designId)).toEqual(requests.map(r => r.designId));
+    expect(housePricingTakeoff(reopened, bs.summary.lots)).toMatchObject({
+      assignedHomes: 2, assignedHeatedSf: 4956, unassignedHomes: 11,
+    });
+    expect(applied.elements.find(e => e.id === 'sfv1-pad-2')).toBe(bs.elements.find(e => e.id === 'sfv1-pad-2'));
+  }, 30_000);
+});

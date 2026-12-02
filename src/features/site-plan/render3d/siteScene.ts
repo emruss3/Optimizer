@@ -844,6 +844,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // Illustration: the plan draws a lot line, not a fence.
   const fences: Array<[[number, number], [number, number]]> = [];
   if (data.lots.length && !opts.review) {
+    // A driveway alone does not establish which lot line is the street frontage.
+    // Do not invent fences on drive-only schemes where they can block a modeled approach.
+    const hasMappedStreet = data.roads.length > 0 || data.polygons.some(p => p.kind === 'street');
     const pads = data.polygons.filter(p => p.building).map(p => (p.polygon[0] ?? []).map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]));
     const paved: Array<[number, number]> = data.polygons.filter(p => !p.building && SITE[p.kind ?? ''] && SITE[p.kind ?? '']?.surface !== 'grass').flatMap(p => (p.polygon[0] ?? []).map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]));
     const middle = (r: Array<[number, number]>): [number, number] => { const n = Math.max(1, r.length); return [r.reduce((a, q) => a + q[0], 0) / n, r.reduce((a, q) => a + q[1], 0) / n]; };
@@ -855,7 +858,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const t = 0.985 + ((i * 37) % 7) / 180;
       put('grass|flat', real ? turfSheet(ring, LOT_LAWN_Z) : prism([ring.map(q => [q[0], q[1], 0])], LOT_LAWN_Z), [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
       const pad = pads.find(r => r.length >= 3 && pointInPolygon(middle(r)[0], middle(r)[1], [ring]));
-      if (!pad || !paved.length) return;
+      if (!hasMappedStreet || !pad || !paved.length) return;
       // the house faces the nearest pavement; the fence stands on the lot lines behind the middle of the house
       const c = middle(pad);
       let near = paved[0] as [number, number], best = Infinity;
