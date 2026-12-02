@@ -37,7 +37,12 @@ const keyFor = (path, body) => {
   // (p_flood) are different answers from the same function — they key apart.
   const opt = args.p_opt && typeof args.p_opt === 'object' && Object.keys(args.p_opt).length > 0 ? `:${JSON.stringify(args.p_opt)}` : '';
   const flood = typeof args.p_flood === 'string' && args.p_flood ? `:${args.p_flood}` : '';
-  return `rpc:${fn}:${fid}:${use}${opt}${flood}`;
+  // a rezoning scenario compiles to its own answer (p_user_intent.rezone_district), and a plan drawn on a given context
+  // is that context's answer when the store holds one for it (rezoned plans), else the parcel's
+  const intent = args.p_user_intent && typeof args.p_user_intent === 'object' && args.p_user_intent.rezone_district ? `:rezone=${String(args.p_user_intent.rezone_district).toUpperCase()}` : '';
+  const base = `rpc:${fn}:${fid}:${use}${opt}${flood}${intent}`;
+  if (args.p_context_id && `${base}:ctx=${args.p_context_id}` in store) return `${base}:ctx=${args.p_context_id}`;
+  return base;
 };
 
 http.createServer((req, res) => {

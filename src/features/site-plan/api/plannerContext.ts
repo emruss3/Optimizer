@@ -263,6 +263,11 @@ export interface PlannerContextResponse {
   generation_allowed: boolean;
   context: PlannerContext;
   solver_brief: SolverBrief;
+  /** 'rezone_scenario' when compiled under another district's standards (p_user_intent.rezone_district) */
+  entitlement_path?: string;
+  not_by_right?: boolean;
+  /** the district this context was compiled under, when it is a rezoning scenario */
+  rezone?: { district: string; from_district?: string | null; standards?: Record<string, unknown> | null } | null;
 }
 
 // ── Type guards (tolerant: verify the load-bearing spine only) ──────────────

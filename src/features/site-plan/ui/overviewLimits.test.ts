@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { unitCap } from './overviewLimits';
+import { unitCap, rezoneUnitCap } from './overviewLimits';
 
 const R6 = { district: 'R6', acres: 42.35, subtype: 'Two Family', has_standards: true, lots: { max: 307, min_lot_sf: 6000, engine_arithmetic: 230, homes_per_lot: 2 } };
 const RM20 = { district: 'RM20', acres: 4.44, has_standards: true, lots: { max: 51, min_lot_sf: 3750, homes_per_lot: 1 }, attached: { max: 129, lot_sf_per_home: 1500 }, multifamily: { max: 88, density_du_ac: 20 } };
@@ -37,5 +37,17 @@ describe('the Overview unit cap, for every zoning type (owner, 12-01)', () => {
   it('an SP says the approved plan sets it; the engine maximum wins when it has one', () => {
     expect(unitCap({ kind: 'apartments', entitlementMaxUnits: null, densityDuAc: null, acres: 2, caps: { is_sp: true }, zoning: 'SP' }).max).toBeNull();
     expect(unitCap({ kind: 'lots', entitlementMaxUnits: 120, densityDuAc: null, acres: 10, caps: R6, zoning: 'R6' }).max).toBe(120);
+  });
+});
+
+describe('caps under a rezoning (owner, 12-02: draw and price under the rezoned district)', () => {
+  it('a district with a density cap: its units per acre on the lot', () => {
+    expect(rezoneUnitCap({ district: 'RM40', mf_max: 526, density_du_ac: 40 }, 573000, 341251, 374))
+      .toEqual({ max: 526, detail: 'rezoning scenario: 40 units / acre in RM40' });
+  });
+  it('a district with no density cap: its floor-area ceiling over the plan floor area per home', () => {
+    const cap = rezoneUnitCap({ district: 'MUL', mixed_far: 1 }, 225640, 227624, 252);
+    expect(cap.max).toBe(Math.floor(225640 / (227624 / 252)));
+    expect(cap.detail).toContain('no density cap in MUL');
   });
 });

@@ -21,7 +21,7 @@ export interface RezoneOption {
   mixed_far?: number | null;
   max_homes: number;
 }
-export interface RezoneOptions { district: string | null; acres: number | null; source: string; options: RezoneOption[] }
+export interface RezoneOptions { district: string | null; acres: number | null; lot_sqft?: number | null; source: string; options: RezoneOption[] }
 
 export async function fetchRezoneOptions(ogcFid: number): Promise<RezoneOptions | null> {
   if (!supabase) return null;

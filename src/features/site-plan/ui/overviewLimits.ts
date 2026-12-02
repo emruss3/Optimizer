@@ -66,3 +66,21 @@ export function unitCap(i: UnitCapInput): UnitCap {
   if (i.densityDuAc && acres) return { max: Math.floor(i.densityDuAc * acres), detail: `${i.densityDuAc} units / acre × ${acres.toFixed(2)} acres` };
   return { max: null, detail: c && !c.has_standards ? `no district standards loaded for ${i.zoning}` : `no unit cap found for this housing type in ${i.zoning}` };
 }
+
+/**
+ * The apartment cap while the plan is drawn under a rezoning (owner, 12-02: "make the planner draw and price under the
+ * rezoned district"): the target district's density on the lot; a district with no density cap (MUL, MUG) by its
+ * floor-area ceiling over the plan's floor area per home. Labelled a rezoning scenario.
+ */
+export function rezoneUnitCap(
+  rz: { district: string; mf_max?: number | null; density_du_ac?: number | null; mixed_far?: number | null; mf_far?: number | null },
+  lotSf: number | null, planGsf: number | null, planUnits: number,
+): UnitCap {
+  if (rz.mf_max && rz.mf_max > 0) return { max: rz.mf_max, detail: `rezoning scenario: ${rz.density_du_ac} units / acre in ${rz.district}` };
+  const far = rz.mf_far ?? rz.mixed_far ?? null;
+  if (far && lotSf && planGsf && planUnits > 0) {
+    const perHome = planGsf / planUnits;
+    return { max: Math.floor((far * lotSf) / perHome), detail: `rezoning scenario: no density cap in ${rz.district}; FAR ${far} × ${n(lotSf)} sf ÷ ${n(perHome)} GSF per home in this plan` };
+  }
+  return { max: null, detail: `rezoning scenario: no unit cap found in ${rz.district}` };
+}
