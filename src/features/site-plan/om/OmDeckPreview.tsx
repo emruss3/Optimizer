@@ -630,20 +630,21 @@ export const OmDeckThumb: React.FC<{
       } as React.CSSProperties}
     >
       {title && (
-        <div style={{ height: 0, paddingBottom: `${(OM_H / OM_W) * scale * 100}%`, position: 'relative' }}>
+        <div style={{
+          position: 'relative',
+          width: '100%',
+          aspectRatio: `${OM_W} / ${OM_H}`,
+          overflow: 'hidden',
+        }}>
           <div style={{
-            position: 'absolute', inset: 0, overflow: 'hidden',
+            width: `${100 / scale}%`,
+            transform: `scale(${scale})`,
+            transformOrigin: 'top left',
           }}>
-            <div style={{
-              width: `${100 / scale}%`,
-              transform: `scale(${scale})`,
-              transformOrigin: 'top left',
-            }}>
-              <OmSlideView
-                model={model} slide={title} index={0} total={total}
-                planSvg={planSvg} stillDataUrl={stillDataUrl}
-              />
-            </div>
+            <OmSlideView
+              model={model} slide={title} index={0} total={total}
+              planSvg={planSvg} stillDataUrl={stillDataUrl}
+            />
           </div>
         </div>
       )}
