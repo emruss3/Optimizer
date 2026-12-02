@@ -18,10 +18,12 @@ import { FrameLog, pixelDiff, pixelMeans } from './renderDiagnostics';
 import { customFrom } from './cameraLabel';
 import { choosePlace, CLOSE_BARS, measureSeen, PARTIAL_FRAME_BARS, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
 import { renderQuality } from './quality';
+import { poolDeckShot } from './poolDeckShot';
 import { ArchStylePicker } from '../ui/ArchStylePicker';
 import { Render4kPanel } from './Render4kPanel';
 import type { RenderCameraId } from './exportJob';
 import { mark, markOnce } from '../../../lib/timeline';
+import { BUILD_SHA } from '../../../lib/buildInfo';
 import { RENDER_ACTION_EVENT, type RenderAction } from './renderActions';
 import { pendingHomeFocus } from './homeFocus';
 import { HomeModelNotice } from '../ui/HomeModelNotice';
@@ -444,6 +446,36 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     setShotStamp(n => n + 1);
     r.request();
   }
+  const waterSlabs = useMemo(() => {
+    const included = new Set(scene.pools?.filter(p => p.status === 'included' && p.support !== 'unresolved').map(p => p.id));
+    return data.slabs.filter(s => included.has(s.id) && s.surface === 'pool-water');
+  }, [data.slabs, scene.pools]);
+  function framePool() {
+    const r = rig.current, cv = canvas.current;
+    if (!r || !cv) return;
+    const water = waterSlabs.find(s => s.id === selectedId) ?? waterSlabs[0];
+    if (!water) return;
+    const pad = r.model.grade?.pads.get(water.id);
+    const place = poolDeckShot(water, (x, y) => pad ?? r.model.groundAt(x, y));
+    if (!place) return;
+    pushPose();
+    checkToken.current++;
+    lift.current = place.lift;
+    r.camera.fov = place.fovDeg;
+    lens(r.camera, cv.clientWidth, cv.clientHeight);
+    r.controls.minDistance = 0.55;
+    r.controls.maxPolarAngle = 2.05;
+    r.camera.position.set(place.position[0], place.position[2], -place.position[1]);
+    r.controls.target.set(place.target[0], place.target[2], -place.target[1]);
+    lastShot.current = { shot: 'pool', ...place };
+    setShotNote(null);
+    setSightNote(null);
+    setShotStamp(n => n + 1);
+    mark('camera', { requested: 'pool', shown: 'pool', revision: scene.identity.planRevision });
+    r.controls.update();
+    r.request();
+  }
+
   const openedReference = useRef(false);
   useEffect(() => {
     const first = referenceStudy?.views[0];
@@ -638,6 +670,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     let model: SiteModel, stage: Stage;
     const light = quality === 'light';
     const reviewLook = look === 'review' && !present;
+    const started = performance.now();
+    const detail = { build: BUILD_SHA, revision: scene.identity.planRevision, quality,
+      buildings: scene.buildings.length, features: elements.length };
+    mark('3d-building', detail);
     try {
       const review = look === 'review' && !present;
       model = buildSiteModel(data, {
@@ -646,9 +682,16 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       });
       stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length });
     } catch (err) {
+      mark('3d-unavailable', { ...detail, phase: 'initialization' });
       fail.current(err instanceof Error ? err : new Error(String(err)));
       return;
     }
+    const loseContext = (event: Event) => {
+      event.preventDefault();
+      mark('3d-context-lost', detail);
+      fail.current(new Error('WebGL context lost'));
+    };
+    cv.addEventListener('webglcontextlost', loseContext);
     const E = model.extent;
     const camera = new THREE.PerspectiveCamera(AERIAL_FOV, Math.max(0.1, el.clientWidth / Math.max(1, el.clientHeight)), 0.305, Math.max(googleActive ? 22000 : 609.6, E * 80));
     const controls = new OrbitControls(camera, cv);
@@ -684,7 +727,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         // the contact shadows fade in over a few frames after a stop
         if (!moving && stage.settling()) request();
         // the first frame actually painted, not the moment the model was handed over (audit cf4f0e8)
-        if (frames === 0) setPainted(true);
+        if (frames === 0) {
+          setPainted(true);
+          mark('3d-first-frame', { ...detail, ms: Math.round(performance.now() - started) });
+        }
         if (frames === 0) markOnce(`3d|${scene.identity.revision}`, '3d-interactive', { revision: scene.identity.revision, buildings: scene.buildings.length, look: reviewLook ? 'review' : 'rendering' });
         if (frames++ < 3 && (window as unknown as { __renderDebug?: boolean }).__renderDebug) console.info(`[time] frame ${frames}: ${Math.round(performance.now() - t)} ms`);
       } catch (err) {
@@ -796,7 +842,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const reviewNow = look === 'review' && !present;
     const placed = lastShot.current?.shot;
     if (was && (was.revision === modelRevision || (was.scheme === scene.identity.key && (was.compare || homeCompare)))) {
-      if (lastShot.current?.shot === 'approach' || lastShot.current?.shot === 'garage') {
+      if (lastShot.current?.shot === 'approach' || lastShot.current?.shot === 'garage' || lastShot.current?.shot === 'pool') {
         controls.minDistance = 0.55;
         controls.maxPolarAngle = 2.05;
       }
@@ -833,7 +879,11 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       // the grown trees and their pictures are in: the full Rendering, separate from its first frame
       if ((look !== 'review' || present) && treesHere) markOnce(`render-full|${scene.identity.revision}|${quality}`, 'rendering-textures-ready', { revision: scene.identity.revision, quality });
     });
-    void stage.ready.then(refresh);
+    void Promise.all([stage.ready, model.ready]).then(() => {
+      if (!active) return;
+      mark('3d-materials-settled', { ...detail, ms: Math.round(performance.now() - started) });
+      refresh();
+    });
     return () => {
       active = false;
       clearTimeout(settle);
@@ -847,6 +897,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       setPainted(false);
       if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
+      cv.removeEventListener('webglcontextlost', loseContext);
       cv.removeEventListener('pointerdown', onDown);
       cv.removeEventListener('pointerup', onUp);
       controls.dispose();
@@ -1012,7 +1063,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         stage.setSize(size.x, size.y);
         r.request();
       }
-    }).catch(() => setExportError('Could not save the 3D image. Try again from the current view.'));
+    }).catch(() => {
+      mark('3d-export-failed', { build: BUILD_SHA, revision: sceneNow.current.identity.planRevision, format: 'png' });
+      setExportError('Could not save the 3D image. Try again from the current view.');
+    });
   }, [captureView]);
   const [exportError, setExportError] = useState<string | null>(null);
   // The Export menu asks for the view as it is turned now.
@@ -1067,6 +1121,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
 
   return (
     <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-google-status={googleActive ? googleCredits === null ? 'loading' : 'ready' : googleError ? 'error' : 'off'} data-satellite={googleActive ? 'google' : satelliteStatus === 'ready' && satellite ? 'true' : satelliteOn ? satelliteStatus : 'off'} data-satellite-source={googleActive ? 'google' : satellite?.source ?? ''} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
+      {!painted && <div className="pointer-events-none absolute inset-0 z-10 grid place-content-center bg-slate-50/90 text-sm text-slate-700" role="status">
+        Building 3D view…
+      </div>}
       <canvas ref={canvas} className="block w-full h-full touch-none" aria-label="Rendering of the site plan" data-appearance-revision={scene.identity.appearanceRevision} />
       {photo.status !== 'done' && <HomeModelNotice issues={data.homeModelIssues} selectedId={selectedId} />}
       {/* Review reads the site data; light, style and photoreal belong to showing it */}
@@ -1172,6 +1229,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         {showy && data.slabs.some(s => s.approach?.kind === 'walk') && <button className={btn} onClick={() => frame('approach')} data-testid="camera-approach" title="Eye level on the front walk, at the door">Front entry</button>}
         {/* a rear-load home: the garage approach is its own camera, never stood in for by the front or the aerial */}
         {showy && data.slabs.some(s => s.approach?.kind === 'apron') && <button className={btn} onClick={() => frame('garage')} data-testid="camera-garage" title="Eye level on the drive, at the garage">Garage</button>}
+        {showy && waterSlabs.length > 0 && <button className={btn} onClick={framePool} disabled={!painted} data-testid="camera-pool" title="Eye level at the modeled pool deck">Pool deck</button>}
         <button className={btn} onClick={() => frame('fit')} data-testid="camera-fit" title="The whole parcel and what is built on it, from above, facing the way you face now">Fit site</button>
         <button className={btn} onClick={focusSelected} disabled={!selectedId} data-testid="camera-focus" title={selectedId ? 'Frame the selected building and orbit around it' : 'Select a building to focus on it'}>Focus</button>
         <button className={btn} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶</button>

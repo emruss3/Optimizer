@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildMassingData, type MassingData } from '../ui/massingData';
 import { lanesReferenceBlock } from '../housing/theLanesRoute';
 import { buildSiteModel } from './siteScene';
+import { GROUND } from './groundLayers';
 import type { RenderSlab } from '../ui/renderModel';
 import { approachGeometry, extendApproachOnPaving } from './streetDetails';
 import { gradeMassingSite, latticeHeight, type Terrain } from './terrain';
@@ -70,4 +71,24 @@ it('omits speculative lot fences from the reference and still draws them for an 
   const ungraded = {...data};
   delete ungraded.referenceGrade;
   expect(containsFence(ungraded)).toBe(true);
+});
+
+it('separates the reference sidewalk finish from its base without changing the grade', async () => {
+  const reference = await lanesReferenceBlock();
+  const data = buildMassingData(reference.elements);
+  const walk = data.polygons.find(p => p.kind === 'walk' && p.id)!;
+  const model = buildSiteModel(data, { keepParts: true, noContext: true, light: true });
+  try {
+    const parts = model.parts.filter(p => p.owner === `pavement:${walk.id}`);
+    expect(parts.map(p => p.slot)).toEqual(['soil', 'concrete']);
+    const surface = parts[1]!.geometry.getAttribute('position');
+    expect(surface.count).toBeGreaterThan(0);
+    let finish = -Infinity;
+    for (let i = 0; i < surface.count; i++) {
+      finish = Math.max(finish, surface.getZ(i) - model.groundAt(surface.getX(i), surface.getY(i)));
+    }
+    expect(finish).toBeCloseTo(GROUND.pavement, 3);
+  } finally {
+    model.dispose();
+  }
 });

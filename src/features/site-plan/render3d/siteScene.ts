@@ -1063,8 +1063,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // from source-backed road sections and their curb and driveway joins.
     const displayStreet = opts.flatDisplayGround && p.kind === 'street' && p.polygon.length === 1;
     const top = m.surface === 'grass' ? GROUND.greenspace : opts.flatDisplayGround ? 0.1 : GROUND.pavement;
+    // The grade offset under a reference walk is not a solid concrete edge.
+    // Preserve the top, outline and shared drape. Separate the visible skin
+    // from its illustrative compacted base so close views read at human scale.
+    const walkSkin = real && data.referenceGrade && p.kind === 'walk' && m.surface === 'concrete' ? 0.065 : null;
+    const base = walkSkin == null ? 0 : top - walkSkin;
+    const footprint = (z: number) => p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, z]));
+    if (base > 0) put('soil|flat', prism(footprint(0), base), [133, 121, 108, 255]);
     const surface = displayStreet ? turfSheet(p.polygon[0]!, 0.045)
-      : prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), top);
+      : prism(footprint(base), top - base);
     const joined = real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad) : surface;
     const finish = real && p.kind === 'street' && !p.mappedAlley && !displayStreet && m.surface === 'asphalt' ? 'fresh-asphalt' : m.surface;
     const edged = p.kind === 'street' && !p.mappedAlley && curbCuts.length ? cutGround(joined, curbCuts) : joined;

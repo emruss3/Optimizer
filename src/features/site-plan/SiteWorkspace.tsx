@@ -153,7 +153,7 @@ import { useArchStyle } from './ui/archStyle';
 import { DOCK_KEY, INSPECTOR_KEY } from './ui/workspaceLayout';
 import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTabs';
 import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, OVERVIEW_PLAN_ASPECT, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
-import { BUILD_STAMP } from '../../lib/buildInfo';
+import { BUILD_SHA, BUILD_STAMP } from '../../lib/buildInfo';
 import { FinancialsV5 } from './finance/FinancialsV5';
 import { currentResult, designStateOf, pricingIdentity, takeoffGaps, type TakeoffSheet } from './api/designGate';
 import { ProgressRing } from './ui/ProgressRing';
@@ -166,6 +166,7 @@ import { currentEntry, isChunkLoadError, loadChunk } from '../../lib/staleBuild'
 import { clearRecovery, loadRecovery, openOnNextLoad, saveRecovery, type PlanRecovery } from '../../lib/planRecovery';
 // The 3D view is fetched late. Each Retry asks for its file afresh: React keeps a failed lazy
 // import for good, so the same lazy component could never recover (audit cf4f0e8, R3).
+import { stillIdentity, type RenderStill } from './render3d/RenderUnavailable';
 const lazyMassing3D = () => React.lazy(() => loadChunk('3D view', () => import('./ui/Massing3D')));
 
 /**
@@ -5087,29 +5088,39 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, [projectTab, scene, classicDrawing, sheetsTitleWithAccess]);
   // a still of the 3D massing for the Overview and Renders: drawn once per revision, only while one of them is open
   const [aerialStill, setAerialStill] = useState<{ rev: string; state: StillState } | null>(null);
-  const stillRunRef = useRef<string | null>(null);
+  const [lastRenderStill, setLastRenderStill] = useState<RenderStill | null>(null);
+  const stillRunRef = useRef<{ key: string } | null>(null);
   const drawAerialStill = useCallback((force = false) => {
     if (!scene?.buildings.length || classicDrawing) return;
     if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) return;
-    const rev = scene.identity.planRevision;
-    if (!force && stillRunRef.current === rev) return;
-    stillRunRef.current = rev;
+    const identity = { ...scene.identity, style: archStyle };
+    const rev = stillIdentity(identity);
+    if (!force && stillRunRef.current?.key === rev) return;
+    const attempt = { key: rev };
+    stillRunRef.current = attempt;
     setAerialStill({ rev, state: { status: 'loading' } });
     renderHeroView(1280, 640)
-      .then(src => setAerialStill(p => (p?.rev === rev ? { rev, state: { status: 'done', src } } : p)))
-      .catch(() => setAerialStill(p => (p?.rev === rev ? { rev, state: { status: 'error' } } : p)));
-  }, [scene, classicDrawing, renderHeroView]);
+      .then(src => {
+        if (stillRunRef.current !== attempt) return;
+        setLastRenderStill({ identity, src });
+        setAerialStill({ rev, state: { status: 'done', src } });
+      })
+      .catch(() => {
+        if (stillRunRef.current === attempt) setAerialStill({ rev, state: { status: 'error' } });
+      });
+  }, [scene, classicDrawing, renderHeroView, archStyle]);
   useEffect(() => {
     if (projectTab === 'overview' || projectTab === 'renders' || projectTab === 'documents') drawAerialStill();
   }, [projectTab, drawAerialStill]);
-  // and the massing preview is drawn once the plan has settled, a moment after it lands (edits in a row draw it once)
+  // Opening the planner must not compete with a second WebGL context
+  // for an offscreen hero. Reuse the last completed still on fallback.
   useEffect(() => {
-    if (!planSettled || !scene?.buildings.length) return;
-    const t = window.setTimeout(() => drawAerialStill(), 1500);
-    return () => window.clearTimeout(t);
-  }, [planSettled, scene?.identity.planRevision, scene?.buildings.length, drawAerialStill]);
+    if (viewMode === '3d' && projectTab === 'planner') {
+      mark('3d-view-open', { build: BUILD_SHA, revision: scene?.identity.planRevision ?? null });
+    }
+  }, [viewMode, projectTab, scene?.identity.planRevision]);
   const stillState: StillState = !scene?.buildings.length ? { status: 'none' }
-    : aerialStill?.rev === scene.identity.planRevision ? aerialStill.state : { status: 'idle' };
+    : aerialStill?.rev === stillIdentity({ ...scene.identity, style: archStyle }) ? aerialStill.state : { status: 'idle' };
   // the label every priced surface carries while the plan is drawn under a rezoning: from the compiled context itself,
   // so it shows only once the engine has actually compiled the parcel under that district
   const rezoneLine = plannerCtx?.rezone?.district
@@ -6117,6 +6128,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             >
               <React.Suspense fallback={<div className="h-full flex items-center justify-center text-sm text-gray-500">Loading 3D…</div>}>
               <Massing3D
+                still={lastRenderStill}
+                stillStyle={archStyle}
+                onBackTo2D={() => setViewMode('2d')}
                 elements={displayElements}
                 parcelGeometry={plannerParcel?.geometry as import('geojson').Polygon | import('geojson').MultiPolygon | undefined}
                 envelope={envelopeMeters ?? undefined}

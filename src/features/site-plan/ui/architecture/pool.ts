@@ -7,6 +7,7 @@ const TILE = mat(54, 121, 136, 'panel');
 const WATER = mat(64, 164, 184, 'pool-water');
 const METAL = mat(97, 106, 112, 'metalwork');
 const FABRIC = mat(226, 220, 200);
+const SHADE = mat(215, 207, 187);
 const FENCE = mat(46, 51, 48, 'metalwork');
 const DECK_TOP = 0.15;
 
@@ -105,6 +106,13 @@ export function outdoorAmenity(k: Kit, rings: number[][][], pool: boolean, arriv
     k.prism(f.ring(s - 0.83, s + 0.29, d0, d1), 0.40, 0.065, FABRIC);
     k.flat([f.p3(s + 0.29, d0, 0.465), f.p3(s + 0.29, d1, 0.465),
       f.p3(s + 0.83, d1, 0.78), f.p3(s + 0.83, d0, 0.78)], FABRIC);
+  }
+  // Illustrative fabric shade in the furniture band, never on the
+  // pool-side circulation strip. The fit already contains this band.
+  for (let s = -w / 2 + 1.2; s <= w / 2 - 1.2; s += 4.24) {
+    const edge = d / 2 + 2.43;
+    k.prism(f.ring(s - 0.035, s + 0.035, edge - 0.035, edge + 0.035), DECK_TOP, 2.25, METAL, 'detail');
+    k.prism(f.ring(s - 0.9, s + 0.9, d / 2 + 1.45, edge + 0.06), DECK_TOP + 2.25, 0.055, SHADE, 'detail');
   }
   const fence = Object.values(f.faces(-w / 2 - room.end + 0.09, w / 2 + room.end - 0.09,
     -d / 2 - room.near + 0.09, d / 2 + room.far - 0.09));

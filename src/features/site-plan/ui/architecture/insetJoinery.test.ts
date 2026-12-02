@@ -29,3 +29,15 @@ it('keeps the simple geometry path for constrained scenes', () => {
   expect(glass).toHaveLength(1);
   expect(slabs).toHaveLength(0);
 });
+
+it('keeps the latch and glazed reveal on a visible front entrance in the light tier', () => {
+  const k = new Kit('entry', 'Entry');
+  k.lite = true;
+  k.door(wall, 2.5, .93, .2, 2.05, { frame: mat(225, 221, 210), leaf: mat(225, 221, 210),
+    narrowLite: true, retainEntryDetail: true }, -.115);
+  const { slabs, flats, glass } = k.done();
+  expect(slabs.filter(s => s.surface === 'metalwork')).toHaveLength(2);
+  expect(flats.some(s => s.surface === 'metalwork')).toBe(true);
+  expect(glass).toHaveLength(1);
+  expect(glass[0]!.polygon.every(([x]) => x! > 2.5 - .93 / 2 && x! < 2.5 + .93 / 2)).toBe(true);
+});
