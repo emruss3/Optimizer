@@ -193,3 +193,14 @@ future engine session to grab."
   levers, and to say plainly when a note is an app drawing bug (logged to fix) rather than implying a later engine run.
 - Still not live from a note: zoning changes (the rezoning picker is an app control the editor cannot set yet, and the
   subdivision engine does not read a rezoned district), and 3D drawing bugs (code fixes).
+
+# Houses inside the street setback on corner and through lots: measured, not fixed (2026-12-02)
+
+Owner note on 668211: "The houses are sitting inside the setback." Confirmed: front setback 20 ft; the corner house is
+6.9 ft and the back-lot house 17.7 ft from a street. fn_sf_v1_house_fit keeps only the side/rear clearance from every
+lot line except the pad's front, and the engine's pads (buildable envelopes) themselves ignore a second street.
+- Tried (release sf-house-street-setback-param-off, parameter house_street_setback, OFF): require the front setback
+  from every street edge when placing a house. On 668211, 425227, 670783, 562301, 552015, 675128 it loses catalogue
+  houses (15 -> 10) and the lots fall back to generic pads that are still inside the setback, so it stays off.
+- The fix belongs in the pad envelope: a corner or through lot's second street side needs its street-side yard from the
+  zoning record (Metro's corner-lot street setback), not the 5 ft side yard. Not built yet.
