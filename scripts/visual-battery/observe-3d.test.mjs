@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, vi } from 'vitest';
 import { describe3dFailure, read3dReadiness } from './observe-3d.mjs';
 
 test('distinguishes an unsupported renderer from a still-building plan', () => {
   const observe = (elements, text = '') => {
-    globalThis.document = { querySelector: selector => elements[selector], body: { innerText: text } };
-    try { return read3dReadiness(); } finally { delete globalThis.document; }
+    vi.stubGlobal('document', { querySelector: selector => elements[selector], body: { innerText: text } });
+    try { return read3dReadiness(); } finally { vi.unstubAllGlobals(); }
   };
   assert.equal(observe({ '[data-testid="massing-no-webgl"]': {} }), 'no-webgl');
   assert.equal(observe({ '[data-testid="massing-unavailable"]': {} }), 'interrupted');
