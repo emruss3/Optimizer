@@ -1,5 +1,5 @@
 import { METERS_PER_FOOT as FT } from '../../../engine/units';
-import { Frame, type Kit, type Mat, type Wall, mat, tone } from '../ui/architecture/kit';
+import { Frame, type Kit, type Mat, type Wall, mat, on, tone } from '../ui/architecture/kit';
 import type { Surface } from '../ui/renderModel';
 import { floorBase, roofHeight } from './drawings';
 import type { HomeDesign } from './originalDesigns';
@@ -389,6 +389,7 @@ export function drawLanesPhotoFacade(kit: Kit, f: Frame, home: HomeDesign): void
 /** Owner-identified street photo of the adjacent A and G. Values are visual reads, not elevation dimensions. */
 function drawAGFacade(kit: Kit, canonical: Frame, home: HomeDesign): void {
   const aType = home.lanesPhotoFacade === 'A';
+  const detailed = !!home.agStreetDetail;
   const w = home.volumes[0]!.rect[2] * FT;
   const [tx, ty] = canonical.w.t;
   // The photographed Type A is the reversed house beside the standard G.
@@ -400,8 +401,8 @@ function drawAGFacade(kit: Kit, canonical: Frame, home: HomeDesign): void {
   const back = (home.volumes[2]!.rect[1] + home.volumes[2]!.rect[3]) * FT;
   const edge = w * (aType ? 0.43 : 0.61);
   const stone = finish(0xcbbba1, 'ashlar');
-  const gray = finish(0x828982, 'siding');
-  const vertical = finish(0x37464a, 'batten');
+  const gray = finish(detailed ? 0x919891 : 0x828982, 'siding');
+  const vertical = finish(detailed ? 0x4b5655 : 0x37464a, 'batten');
   const lap = aType ? gray : finish(0xa09a8b, 'siding');
   const trim = finish(aType ? 0x9d8767 : 0xaa9c80);
   const timber = finish(0xa78752, 'wood');
@@ -409,13 +410,51 @@ function drawAGFacade(kit: Kit, canonical: Frame, home: HomeDesign): void {
   const shingles = finish(0x57534e, 'shingle');
 
   const wallAt = (l: number, r: number, y: number) => f.faces(l, r, y, y + 0.5).front;
+  // Meter-scale, staggered stone with continuous courses across openings.
+  // Each slab gets a shallow, irregular face and a shaded return instead of a second tile map.
+  function stoneFace(face: Wall, minX: number, maxX: number, low: number, high: number) {
+    const stoneColors = [0xc9bdab, 0xbdb09c, 0xd8cdba, 0xc2b5a1, 0xb4a68f, 0xd0c5b4].map(rgb => finish(rgb));
+    const courses = [0.136, 0.184, 0.158, 0.213, 0.119];
+    const period = courses.reduce((n,h) => n+h,0);
+    const p = (x: number, z: number, depth: number) => [...on(face,x,depth),z];
+    for (let cycle = Math.floor(low/period); cycle*period < high; cycle++) {
+      let z = cycle*period;
+      for (const [i, height] of courses.entries()) {
+        const bottom = Math.max(low,z+0.006), top = Math.min(high,z+height-0.006);
+        z += height;
+        if (top-bottom < 0.019) continue;
+        const row = cycle*courses.length+i;
+        for (let x = -(row%4)*0.104, j = 0; x < maxX; j++) {
+          const seed = (row*37+j*71) % 103;
+          const end = x + 0.205 + (seed%11)*0.026;
+          const l = Math.max(minX,x+0.006), r = Math.min(maxX,end-0.006);
+          x = end;
+          if (r-l < 0.021) continue;
+          const dx = Math.min(0.018,(r-l)/5), dz = Math.min(0.012,(top-bottom)/4);
+          const depth = 0.012+(seed%5)*0.004;
+          const mat = stoneColors[seed%stoneColors.length]!;
+          kit.box(face,l+dx,r-dx,0.001,depth-0.004,bottom,top-bottom,tone(mat,0.90));
+          const profile = [[l+dx,bottom],[r-dx,bottom+dz*0.24],[r, bottom+dz],
+            [r-dx/2,top-dz],[r-dx*1.5,top],[l+dx*1.2,top-dz*0.3],[l,top-dz],[l,bottom+dz]];
+          kit.flat(profile.map(([a,b]) => p(a!,b!,depth)), mat);
+          for (const [k,mul] of [[0,0.71],[3,1.05],[7,0.83]] as const) {
+            const [a,b] = profile[k]!, [c,d] = profile[(k+1)%profile.length]!;
+            kit.flat([p(a!,b!,depth),p(c!,d!,depth),p(c!,d!,0.002),p(a!,b!,0.002)],tone(mat,mul));
+          }
+        }
+      }
+    }
+  }
+
   function wall(l: number, r: number, y: number, z: number, top: number, cladding: Mat, openings: Opening[] = []) {
     const face = wallAt(l,r,y);
     const fill = (x: number, b: number, lo: number, hi: number) => {
       if (l === 0) x = Math.max(x, 0.15);
       if (r === w) b = Math.min(b, w - 0.15);
-      if (b - x > 0.001 && hi - lo > 0.001)
-        kit.box(face, x - l, b - l, -0.13, 0, lo, hi - lo, cladding, 'body');
+      if (b - x <= 0.001 || hi - lo <= 0.001) return;
+      const weathered = detailed && cladding === stone && !kit.lite;
+      kit.box(face, x - l, b - l, -0.13, 0, lo, hi - lo, weathered ? finish(0xb3a697, 'ashlar') : cladding, 'body');
+      if (weathered) stoneFace(face, x-l, b-l, lo, hi);
     };
     let pos = l;
     for (const o of openings.slice().sort((a,b) => a.x-b.x)) {
@@ -432,8 +471,21 @@ function drawAGFacade(kit: Kit, canonical: Frame, home: HomeDesign): void {
         kit.window(face, o.x-l, o.width, z+o.low, z+o.high, {
           frame: joinery, casing: joinery, sill: joinery, grid: o.grid ?? [1,2], insetJoinery: true,
           photoGlass: true, glazed: true, interiorDepth: 0.64,
-          daylightRecess: { setback: cladding === stone ? 0.15 : 0.10, mullionWidth: 0.027, wall: finish(0xa4a19a) },
+          daylightRecess: { setback: cladding === stone ? 0.15 : 0.10, mullionWidth: detailed ? 0.021 : 0.027,
+            wall: finish(detailed ? (o.x > w*0.45 ? 0xa09686 : 0x767a70) : 0xa4a19a) },
         });
+        if (detailed && !kit.lite) {
+          const half = o.width / 2 - 0.080;
+          const drops = [0.24, 0.67, 0.39, 0.78];
+          const shade = drops[Math.round(o.x*7 + z*3) % drops.length]!;
+          const head = z + o.high - 0.076, bottom = Math.max(z + o.low + 0.08, head - shade);
+          const offset = cladding === stone ? -0.237 : -0.192;
+          kit.panel(face,o.x-l-half,o.x-l+half,bottom,head,offset,finish(aType ? 0xc7c1ae : 0xb9b6a9));
+          for (let h = bottom+0.041; h < head-0.015; h += 0.053)
+            kit.panel(face,o.x-l-half,o.x-l+half,h,h+0.012,offset+0.004,finish(0x9a9689));
+          // Give the bottom sash a thin shadow line below the meeting rail.
+          kit.box(face,o.x-l-half,o.x-l+half,offset+0.045,offset+0.064,z+(o.low+o.high)*0.5-0.044,0.025,joinery);
+        }
         if (cladding === stone) kit.box(face, left-l-0.075, right-l+0.075, -0.025, 0.115, z+o.high+0.028, 0.104, timber);
       }
       pos = right;
@@ -443,6 +495,19 @@ function drawAGFacade(kit: Kit, canonical: Frame, home: HomeDesign): void {
   }
   function windowBox(face: Wall, x: number, width: number, z: number) {
     kit.box(face, x - width/2-0.072, x+width/2+0.072, 0.014, 0.24, z, 0.11, timber);
+    if (detailed && !kit.lite) {
+      const lo = x - width/2, hi = x + width/2;
+      kit.box(face,lo-0.047,hi+0.047,0.225,0.248,z+0.098,0.052,soffit);
+      kit.box(face,lo-0.036,hi+0.036,0.053,0.225,z+0.109,0.012,finish(0x544132));
+      for (let k = 0; k < 19; k++) {
+        const x = lo+(hi-lo)*(k+0.5)/19;
+        const height = 0.024+0.007*((k*13+5)%11);
+        const lean = (((k*7)%9)-4)*0.012;
+        const leaf = finish([0x99875d,0x797f50,0xb29b60][k%3]!);
+        kit.flat([[...on(face,x-0.016,0.147),z+0.126],[...on(face,x+0.014,0.193),z+0.125],
+          [...on(face,x+lean,0.206),z+0.126+height]],leaf);
+      }
+    }
     if (!kit.lite) for (const dx of [-0.32, 0.32]) {
       kit.box(face, x+dx-0.027, x+dx+0.027, 0.012, 0.177, z-0.117, 0.117, soffit);
     }
@@ -468,6 +533,20 @@ function drawAGFacade(kit: Kit, canonical: Frame, home: HomeDesign): void {
   for (const pos of [0.10, balcony.front.len-0.10])
     kit.post(balcony.front,pos,-0.09,z1,z2-z1,0.19,trim);
   kit.box(balcony.front,0,balcony.front.len,-0.10,0.032,z1-0.18,0.13,trim);
+  if (detailed && !kit.lite) {
+    const openingBack = recess - 0.016;
+    for (let d = lip+0.13; d < openingBack; d += 0.14)
+      kit.flat([f.p3(edge+0.11,d,z2-0.202),f.p3(w-0.12,d,z2-0.202),
+        f.p3(w-0.12,d+0.018,z2-0.202),f.p3(edge+0.11,d+0.018,z2-0.202)],tone(soffit,0.76));
+    for (const x of [edge+(w-edge)*0.29, edge+(w-edge)*0.71]) {
+      const circle = (rad: number,z: number) => Array.from({length: 12},(_,i) => {
+        const t = i*Math.PI/6;
+        return f.p3(x+rad*Math.cos(t),lip+0.47+rad*Math.sin(t),z);
+      });
+      kit.flat(circle(0.071,z2-0.204),tone(soffit,0.61));
+      kit.flat(circle(0.047,z2-0.207),finish(0xede2bf,'interior-light'));
+    }
+  }
 
   if (aType) {
     const towerTop = roofHeight(home)*FT-0.15;
@@ -481,7 +560,7 @@ function drawAGFacade(kit: Kit, canonical: Frame, home: HomeDesign): void {
     const pair = [0.31,0.72].map(r => ({ x: edge+(w-edge)*r, width: 1.01, low: 0.75, high: 2.15, grid: [1,2] as [number,number] }));
     const front = wall(edge,w,y2,z2,z3,gray,pair);
     for (const o of pair) windowBox(front,o.x-edge,o.width,z2+o.low-0.12);
-    kit.gable(f,edge,w,y2,back,z3,0.28,'d', { over: [0.14,0.17], roof: shingles, wall: gray, fascia: trim });
+    kit.gable(f,edge,w,y2,back,z3,0.28,'d', { over: detailed ? [0.18,0.27] : [0.14,0.17], roof: shingles, wall: gray, fascia: trim });
     // Street parapet sits in front of a separate low shed.
     const end = y2+5.7;
     kit.prism(f.ring(0,edge,0,end),z3-0.025,0.045,shingles,'detail');
@@ -507,7 +586,13 @@ function drawAGFacade(kit: Kit, canonical: Frame, home: HomeDesign): void {
   const hood = Math.min(z2-0.09,z1+2.94);
   // Two very different eaves: a single shingled two-window hood and a gabled porch canopy.
   kit.shed(f,0.17,edge-0.06,y1-0.51,y1-0.015,hood-0.32,hood,shingles,trim);
-  kit.gable(f,edge+0.032,w-0.027,y1-0.13,y1+0.69,z2-0.22,0.26,'d',
-    { over: [0.07,0.10], roof: shingles, wall: vertical, fascia: trim, ends: [false,false] });
+  kit.gable(f,edge+0.032,w-0.027,y1-(detailed ? 0.30 : 0.13),y1+0.69,z2-(detailed ? 0.17 : 0.22),detailed ? 0.42 : 0.26,'d',
+    { over: detailed ? [0.11,0.14] : [0.07,0.10], roof: shingles, wall: detailed ? null : vertical, fascia: trim, ends: [detailed,false] });
+  if (detailed) {
+    const center = (edge+w)*0.5, peak = z2-0.17+(w-edge-0.06)*0.21;
+    const face = wallAt(edge,w,y1-0.51);
+    kit.box(face,0.08,face.len-0.08,-0.045,0.045,z2-0.31,0.095,trim);
+    kit.box(face,center-edge-0.038,center-edge+0.038,-0.04,0.04,z2-0.22,peak-z2+0.15,trim);
+  }
   kit.gable(f,0,w,y2,back,z3,0.50,'d', { over: [0.18,0.17], roof: shingles, wall: lap, frontWall: vertical, fascia: trim });
 }

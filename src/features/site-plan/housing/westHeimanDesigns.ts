@@ -266,17 +266,19 @@ const TYPE_SHEETS: Record<LanesType, {
   },
 };
 
-function westHeimanType(t: LanesType, photoFacade = true): HomeDesign {
+function westHeimanType(t: LanesType, photoFacade = true, agStreetDetail = true): HomeDesign {
   const s = TYPE_SHEETS[t];
   const shell = westHeiman(s.base, false);
   const photo = photoFacade;
+  const finish = photo && agStreetDetail && (t === 'A' || t === 'G');
   if (photo && t === 'G') delete shell.roofBulkhead;
   const rename = (name: string) => s.rename?.[name] ?? name;
   return {
     ...shell,
     id: WEST_HEIMAN_TYPE_IDS[t],
     name: `West Heiman ${t}`,
-    ...(photo ? { modelRevision: '2', lanesPhotoFacade: t } : {}),
+    ...(photo ? { modelRevision: finish ? '3' : '2', lanesPhotoFacade: t } : {}),
+    ...(finish ? { agStreetDetail: true } : {}),
     description: `${s.program}. Street face from the type's elevation sheet: ${s.materials}. ${photo ? 'The street elevation is a visual study of the built front. ' : ''}Room positions follow the ${s.base} plan (schematic until sheet ${s.sheet.split('/')[0]} is digitised).`,
     sourceProgram: s.sourceProgram,
     palette: s.palette,
@@ -292,4 +294,5 @@ function westHeimanType(t: LanesType, photoFacade = true): HomeDesign {
 }
 
 export const WEST_HEIMAN_TYPE_REV1 = (Object.keys(WEST_HEIMAN_TYPE_IDS) as LanesType[]).map(t => westHeimanType(t, false));
+export const WEST_HEIMAN_AG_REV2 = (['A', 'G'] as const).map(t => westHeimanType(t, true, false));
 export const WEST_HEIMAN_TYPE_DESIGNS = (Object.keys(WEST_HEIMAN_TYPE_IDS) as LanesType[]).map(t => westHeimanType(t));

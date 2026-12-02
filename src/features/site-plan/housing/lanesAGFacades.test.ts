@@ -1,9 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import phase1 from '../../../../qa/sites/the-lanes/phase1-envelopes.json';
-import { authoredHomeModelFingerprint, resolveHomeRender } from '../scene/homeRenderIdentity';
+import { authoredHomeModelFingerprint, findAuthoredHome, resolveHomeRender } from '../scene/homeRenderIdentity';
 import { Kit } from '../ui/architecture/kit';
 import { drawHome } from './architecture';
-import { doorAnchors, floorBase, roofHeight } from './drawings';
+import { designBounds, doorAnchors, floorBase, roofHeight } from './drawings';
 import { findHome } from './originalDesigns';
 import { buildLanesBlock, type LanesBlockData } from './theLanesBlock';
 import { WEST_HEIMAN_TYPE_IDS } from './westHeimanDesigns';
@@ -29,8 +29,33 @@ it('places the recorded adjacent A (reversed) and G (standard) with the correct 
   for (const [index, type, mirror] of [[56, 'A', 'left-right'], [55, 'G', 'none'], [46, 'G', 'left-right']] as const) {
     const house = block.elements.find(e => e.id === `lanes-house-${index}`)!;
     expect(resolveHomeRender(house.properties)).toMatchObject({
-      status: 'plan-model', revision: '2', mirror, modelFingerprint: authoredHomeModelFingerprint(findHome(WEST_HEIMAN_TYPE_IDS[type])!),
+      status: 'plan-model', revision: '3', mirror, modelFingerprint: authoredHomeModelFingerprint(findHome(WEST_HEIMAN_TYPE_IDS[type])!),
     });
     expect(house.properties.housingPlacementStatus).toBe('schematic');
+  }
+});
+
+it.each([[ 'A', '85ab1307' ], [ 'G', '7e48ced5' ]] as const)('keeps revision 2 of Type %s stable while adding modeled detail', (type, hash) => {
+  const id = WEST_HEIMAN_TYPE_IDS[type];
+  const previous = findAuthoredHome(id, '2')!;
+  const latest = findAuthoredHome(id, '3')!;
+  expect(authoredHomeModelFingerprint(previous)).toBe(hash);
+  expect(designBounds(latest)).toEqual(designBounds(previous));
+  expect(doorAnchors(latest)).toEqual(doorAnchors(previous));
+  const run = (home: typeof latest, lite = false) => {
+    const kit = new Kit(home.id,home.name);
+    kit.lite = lite;
+    return drawHome(kit,home);
+  };
+  const old = run(previous);
+  const current = run(latest);
+  expect(current.flats.filter(p => p.surface === 'interior-light')).toHaveLength(2);
+  expect(run(latest,true).flats.filter(p => p.surface === 'interior-light')).toHaveLength(0);
+  expect(current.glass).toHaveLength(old.glass.length);
+  if (type === 'A') expect(current.flats.length - old.flats.length).toBeGreaterThan(500);
+  else {
+    const y = latest.volumes[1]!.rect[1]*0.3048;
+    const gabledHood = current.flats.filter(p => p.surface === 'shingle' && p.polygon.some(v => v[1]! < y-0.40));
+    expect(gabledHood).toHaveLength(3);
   }
 });

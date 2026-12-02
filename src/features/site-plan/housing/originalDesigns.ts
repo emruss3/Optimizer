@@ -91,6 +91,8 @@ export interface HomeDesign {
   bStreetPhoto?: true;
   /** Photo-backed street façade over the unchanged schematic plan and fit envelope. */
   lanesPhotoFacade?: 'A' | 'C' | 'D' | 'F' | 'G' | 'H';
+  /** Physical street finish, canopy and joinery from the A/G photo comparison. */
+  agStreetDetail?: true;
   /** Deeper F/F2 roof, window and balcony detailing from the mirrored reference photo. */
   fStreetPhoto?: true;
   /** Photo-calibrated F/F2 story proportions and daylight joinery. */
