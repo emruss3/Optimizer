@@ -24,7 +24,8 @@ export type SubTab = (typeof SUBTABS)[number];
 /** Edits by case, and the building program (the same for every case) when it was edited */
 import { LandAcquisition } from './LandAcquisition';
 import { landBasisLabel, type LandTerms } from './supportedLand';
-export type Overrides = LandTerms & Partial<Record<CaseName, Partial<ModelValues>>> & { program?: ProgramEdits };
+import { BudgetDetail, fetchBudgetTemplate, allocate, lineId } from './BudgetDetail';
+export type Overrides = LandTerms & Partial<Record<CaseName, Partial<ModelValues>>> & { program?: ProgramEdits; budgetLines?: Record<string, number> };
 
 const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
 // Negatives in accounting parentheses (owner, 12-02: "negative numbers should be () so it's easier to follow"); a value
@@ -128,7 +129,17 @@ export const FinancialsV5: React.FC<{
     flash('Building the workbook…');
     try {
       const { buildWorkbook, downloadWorkbook } = await import('./excelExport');
-      const wb = await buildWorkbook({ basis, landBasis: landBasisLabel(isOverridden('land'), overrides.askingPrice), askingPrice: overrides.askingPrice, cases: Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ModelValues>, current, address, zoning: zoning ?? null, planLine: planLine ?? null, fin: fin! });
+      const budgetDetail = await fetchBudgetTemplate().then(t => {
+        const edits = overrides.budgetLines ?? {};
+        const hIds = t.hard.map(l => lineId('hard', l)), sIds = t.soft.map(l => lineId('soft', l));
+        const hA = allocate(model!.budget.hard, t.hard, hIds, edits), sA = allocate(model!.budget.soft, t.soft, sIds, edits);
+        return {
+          source: `${t.source.project}, ${t.source.document}`,
+          hard: t.hard.map((l, k) => ({ group: l.group ?? '', line: l.line, amount: hA[k]!, source: edits[hIds[k]!] != null ? 'Edited in the app' : `${t.source.project} schedule of values` })),
+          soft: t.soft.map((l, k) => ({ line: l.line, amount: sA[k]!, source: edits[sIds[k]!] != null ? 'Edited in the app' : `${l.chosen ? 'Chosen: ' : ''}${l.source ?? ''}` })),
+        };
+      }).catch(() => undefined);
+      const wb = await buildWorkbook({ budgetDetail, basis, landBasis: landBasisLabel(isOverridden('land'), overrides.askingPrice), askingPrice: overrides.askingPrice, cases: Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ModelValues>, current, address, zoning: zoning ?? null, planLine: planLine ?? null, fin: fin! });
       await downloadWorkbook(wb, `${address.replace(/[^\w ]+/g, '').trim()} Proforma - ${current}.xlsx`);
       flash('Workbook downloaded: 17-tab format, live formulas, every input sourced on 07 Assumptions.');
     } catch (e) { flash(`The workbook did not build: ${e instanceof Error ? e.message : String(e)}`); }
@@ -223,7 +234,13 @@ export const FinancialsV5: React.FC<{
       {tab === 'Summary' && <SummaryView all={allCases} current={current} r={model} fin={fin!} go={setTab} />}
       {tab === 'Market Comps' && <CompsView basis={basis} values={values} excluded={excluded} setExcluded={setExcluded} current={current} apply={(t, v) => setValue(`rent_${t}` as ModelKey, v)} />}
       {tab === 'Revenue & Lease-up' && <RevenueView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} />}
-      {tab === 'Development Budget' && <BudgetView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} />}
+      {tab === 'Development Budget' && <BudgetView basis={basis} r={model} values={values} rows={rowsOf} prog={prog} budgetEdits={overrides.budgetLines ?? {}} onBudgetEdit={(kind, id, amount, newTotal) => setOverrides(o => {
+        const lines = { ...(o.budgetLines ?? {}) };
+        if (amount == null) delete lines[id]; else lines[id] = amount;
+        const gsf = model.program.gsf, hard = model.budget.hard;
+        const patch = kind === 'hard' ? { hard_cost_psf: gsf > 0 ? newTotal / gsf : 0 } : { soft_pct: hard > 0 ? newTotal / hard : 0 };
+        return { ...o, budgetLines: lines, [current]: { ...(o[current] ?? {}), ...patch } };
+      })} />}
       {tab === 'Operating Expenses' && <OpexView basis={basis} r={model} values={values} rows={rowsOf} />}
       {tab === 'Financing & Carry' && <FinancingView r={model} rows={rowsOf} />}
       {tab === 'Cash Flow' && <CashFlowView r={model} go={setTab} />}
@@ -505,7 +522,7 @@ const RevenueView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: Model
   );
 };
 
-const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn; prog: () => ProgramCtl }> = ({ basis, r, values, rows, prog }) => {
+const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelValues; rows: RowsFn; prog: () => ProgramCtl; budgetEdits: Record<string, number>; onBudgetEdit: (kind: 'hard' | 'soft', id: string, amount: number | null, newTotal: number) => void }> = ({ basis, r, values, rows, prog, budgetEdits, onBudgetEdit }) => {
   const b = r.budget;
   const pc_ = prog();
   return (
@@ -516,6 +533,9 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
           [`Hard cost (${n0(r.program.gsf)} GSF × $${n0(values.hard_cost_psf, 2)})`, b.hard], ['Hard cost contingency', b.contingency], ['Soft costs and design', b.soft], ['Developer fee', b.devFee],
           ['Pre-opening land tax carry', b.carry], ['Loan origination fee', b.loanFee], ['Interest to stabilization', b.interestToStabilization], ['Total development cost', b.total],
         ].map(([l, v]) => [l as string, usd(v as number), usd((v as number) / Math.max(1, r.program.totalUnits))])} />
+      </Card>
+      <Card title="Budget detail" subtitle="Hard and soft costs line by line. Click a group to open it; edit any line and the case's hard cost per GSF or soft-cost share follows." testid="fin5-budget-detail-card">
+        <BudgetDetail hardTotal={b.hard} softTotal={b.soft} contingency={b.contingency} devFee={b.devFee} gsf={r.program.gsf} units={r.program.totalUnits} edits={budgetEdits} onEdit={onBudgetEdit} />
       </Card>
       <Card title="Acquisition, construction and soft costs">
         <div className="mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 px-3 py-2 text-[13.5px]" data-testid="fin5-gsf-row">
