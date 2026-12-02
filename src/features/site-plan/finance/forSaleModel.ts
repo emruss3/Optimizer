@@ -196,8 +196,15 @@ export function runForSale(v: ForSaleValues): ForSaleResult {
 }
 
 /** Annual roll-up: year 0 is closing (month 0), year n is months 12(n-1)+1 .. 12n */
+export function missingSaleBasis(v: ForSaleValues): string | undefined {
+  if (!(v.homes > 0)) return 'Add homes to estimate land';
+  if (!(v.price_per_home > 0)) return 'Enter a sale price to estimate land';
+  if (!(v.target_margin_on_cost >= 0)) return 'Enter a nonnegative profit target';
+  return undefined;
+}
+
 export function forSaleLand(v: ForSaleValues): number | null {
-  if (!(v.homes > 0 && v.price_per_home > 0 && v.target_margin_on_cost >= 0)) return null;
+  if (missingSaleBasis(v)) return null;
   return solveLand(land => {
     const { profit, totalCost } = runForSale({ ...v, land }).totals;
     return profit - v.target_margin_on_cost * totalCost;

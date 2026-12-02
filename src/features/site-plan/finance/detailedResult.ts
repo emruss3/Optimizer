@@ -7,7 +7,7 @@
  */
 import { buildBasis, caseValues, editedBasis, CASES, type CaseName, type FinanceBasis } from './inputs';
 import { runModel, residualLand } from './devModel';
-import { forSaleLand, runForSale, type ForSaleValues } from './forSaleModel';
+import { missingSaleBasis, forSaleLand, runForSale, type ForSaleValues } from './forSaleModel';
 import { usd, mm, pc, type Overrides } from './FinancialsV5';
 import type { FinancialsResult } from '../api/planFinancials';
 import type { ProformaSources } from './sources';
@@ -17,6 +17,7 @@ export type { Overrides };
 export interface DetailedHeadline {
   kind: 'rental' | 'for_sale';
   caseName: string;
+  missingLandInput?: string | undefined;
   landTarget?: string;
   total: number;
   noi: number | null;
@@ -51,7 +52,7 @@ export function rentalHeadline(planBasis: FinanceBasis, current: CaseName, overr
 export function forSaleHeadline(values: ForSaleValues, limit = forSaleLand(values)): DetailedHeadline {
   const r = runForSale(values);
   return {
-    kind: 'for_sale', landTarget: `${pc(values.target_margin_on_cost)} profit on cost`, caseName: 'Rolling build and sell', total: r.totals.totalCost, noi: null, yoc: null, irr: r.returns.irr,
+    kind: 'for_sale', missingLandInput: missingSaleBasis(values), landTarget: `${pc(values.target_margin_on_cost)} profit on cost`, caseName: 'Rolling build and sell', total: r.totals.totalCost, noi: null, yoc: null, irr: r.returns.irr,
     profit: r.totals.profit, marginOnCost: r.totals.marginOnCost, peakEquity: r.capital.peakEquity, netSales: r.totals.netSales,
     residualLand: limit, downsideLand: null,
   };
@@ -66,12 +67,12 @@ export function headlineRows(h: DetailedHeadline): Array<{ key: string; label: s
         { key: 'noi', label: 'Stabilized NOI', current: mm(h.noi ?? NaN) },
         { key: 'yoc', label: 'Yield on cost', current: pc(h.yoc ?? NaN, 2) },
         { key: 'irr', label: 'Levered IRR', current: pc(h.irr) },
-        { key: 'land', label: 'Supported land price', current: limitText(h.residualLand) },
+        { key: 'land', label: 'Supported land price', current: h.missingLandInput ?? limitText(h.residualLand) },
         { key: 'downside', label: 'Downside land value', current: limitText(h.downsideLand) },
       ]
     : [
         { key: 'cost', label: 'Total cost', current: mm(h.total) },
-        { key: 'land', label: 'Supported land price', current: limitText(h.residualLand) },
+        { key: 'land', label: 'Supported land price', current: h.missingLandInput ?? limitText(h.residualLand) },
         { key: 'sales', label: 'Net sales', current: mm(h.netSales ?? NaN) },
         { key: 'profit', label: 'Profit', current: `${mm(h.profit)}${h.marginOnCost != null ? ` · ${pc(h.marginOnCost)} on cost` : ''}` },
         { key: 'equity', label: 'Peak equity', current: mm(h.peakEquity) },

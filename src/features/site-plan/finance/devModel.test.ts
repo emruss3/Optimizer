@@ -129,3 +129,13 @@ it('adding $3M of garage construction reduces the bid while a negotiated price s
   expect(locked.land).toBe(base.land);
   expect(runModel(basis.program, locked).returns.valueToCost).toBeLessThan(base.target_value_to_cost);
 });
+
+it('keeps the Vantage acquisition basis fixed while each case prices its own risk', () => {
+  for (const [c, ratio] of [['Base case', 1.445], ['Downside', 1.177], ['Upside', 1.589]] as const) {
+    const v = caseValues(basis, c, { purchasePrice: 15000000 });
+    expect(v.land).toBe(15000000);
+    expect(runModel(basis.program, v).returns.valueToCost).toBeCloseTo(ratio, 3);
+  }
+  expect(caseValues(basis, 'Downside', { 'Base case': { land: 15000000 } }).land).toBe(15000000);
+  expect(caseValues(basis, 'Downside', { purchasePrice: 15000000, Downside: { land: 10000000 } }).land).toBe(10000000);
+});

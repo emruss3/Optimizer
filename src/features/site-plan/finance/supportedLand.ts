@@ -26,6 +26,6 @@ export function solveLand(surplus: (land: number) => number): number | null {
   return low;
 }
 
-export type LandTerms = { askingPrice?: number | undefined };
+export type LandTerms = { purchasePrice?: number | undefined; askingPrice?: number | undefined };
 export const landBasisLabel = (manual: boolean, ask?: number) =>
   manual ? 'Locked purchase price' : ask != null ? 'Seller asking price' : 'Design-supported estimate';

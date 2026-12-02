@@ -209,7 +209,7 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
 export function caseValues(basis: FinanceBasis, c: CaseName, overrides: Partial<Record<CaseName, Partial<ModelValues>>> & LandTerms = {}): ModelValues {
   const base = Object.fromEntries(Object.values(basis.inputs).map(s => [s.key, s.value])) as unknown as ModelValues;
   const values = { ...base, ...basis.cases[c], ...(overrides[c] ?? {}) };
-  values.land = overrides[c]?.land ?? overrides.askingPrice ?? residualLand(basis.program, values).land;
+  values.land = overrides[c]?.land ?? overrides.purchasePrice ?? overrides['Base case']?.land ?? overrides.askingPrice ?? residualLand(basis.program, values).land;
   return values;
 }
 
