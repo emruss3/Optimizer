@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { dissolveFlat, browserCamera, cameraFromLiveView, projectPx, withLiveViewCamera, type JobCamera, type RenderJob } from './exportJob';
+import { dissolveFlat, browserCamera, cameraFromLiveView, projectPx, renderTerrainCoverage, withLiveViewCamera, type JobCamera, type RenderJob } from './exportJob';
 
 const sheet = (x0: number, y0: number, x1: number, y1: number, z: number) => {
   const g = new THREE.BufferGeometry();
@@ -113,4 +113,10 @@ describe('live comparison camera', () => {
     source.setViewOffset(1600, 700, 10, 0, 1200, 700);
     expect(() => cameraFromLiveView(source, target, 1200, 700)).toThrow('crop');
   });
+});
+
+it('never describes a proposed-grade reference export as a sampled survey', () => {
+  expect(renderTerrainCoverage(true)).toMatch(/proposed contours.*Not an as-built survey/);
+  expect(renderTerrainCoverage(true)).not.toContain('20 ft grid');
+  expect(renderTerrainCoverage(false)).toContain('Sampled on a 20 ft grid');
 });
