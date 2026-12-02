@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { stallTakeoff, stallTakeoffLine } from './stallTakeoff';
+import { stallTakeoff, stallTakeoffLine, surfaceBayChecks } from './stallTakeoff';
+import type { Element } from '../../../engine/types';
 
 const rect = (x: number, y: number, w: number, h: number) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
 const parcel = rect(-50, -50, 400, 300);
@@ -66,4 +67,16 @@ describe('the takeoff on live plans (audit 99ebcc9: pin one candidate and verify
     expect(t.fitted).toBe(263);
     expect(t.usable).toBeLessThan(263);
   });
+});
+
+it('excludes garage plates, aprons, and schematic reservations from surface stall takeoff', () => {
+  const base = { type: 'parking', name: 'Parking', geometry: { type: 'Polygon', coordinates: [rect(0, 0, 24, 18)] }, metadata: { source: 'generated', createdAt: '', updatedAt: '' } } as const;
+  const elements = [
+    { ...base, id: 'garage', properties: { structured: true } },
+    { ...base, id: 'apron', properties: { apron: true } },
+    { ...base, id: 'outline', properties: { schematic: true } },
+    { ...base, id: 'surface', properties: {} },
+  ] as Element[];
+  expect(surfaceBayChecks(['garage', 'apron', 'outline', 'surface'].map(id => ({ id })), elements)).toEqual([{ id: 'surface' }]);
+  expect(surfaceBayChecks([{ id: 'garage' }], elements)).toEqual([]);
 });

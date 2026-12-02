@@ -86,7 +86,8 @@ export function parkingSupplyParts(c: ParkingCounts): string[] {
   if (c.reachable != null && c.reachable !== c.drawn && c.reachable !== c.structured) {
     parts.push(`${c.reachable.toLocaleString()} reachable from the street`);
   }
-  if (c.fitted != null && c.fitted !== (c.reachable ?? c.drawn)) parts.push(`${c.fitted.toLocaleString()} usable at 9 × 18 ft on an aisle`);
+  if (c.fitted != null && c.structured != null) parts.push(`${c.fitted.toLocaleString()} usable surface stalls at 9 × 18 ft on an aisle`);
+  else if (c.fitted != null && c.fitted !== (c.reachable ?? c.drawn)) parts.push(`${c.fitted.toLocaleString()} usable at 9 × 18 ft on an aisle`);
   if (!parts.length && c.reported != null) parts.push(`${c.reported.toLocaleString()} in the engine summary`);
   return parts;
 }
