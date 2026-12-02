@@ -463,10 +463,21 @@ export function buildMassingData(
     for (const g of garages) {
       // the garage itself: a concrete structure as high as its parking levels, with the deck on top
       slabs.push({ id: g.id, building: true, polygon: [g.ring.map(q => [q[0] ?? 0, q[1] ?? 0, 0])], elevation: g.deckM - 0.25, color: [176, 174, 168, 255], surface: 'concrete', part: 'base', label: g.label });
-      slabs.push({ id: g.id, building: true, polygon: [g.ring.map(q => [q[0] ?? 0, q[1] ?? 0, g.deckM - 0.25])], elevation: 0.25, color: [198, 196, 190, 255], surface: 'concrete', part: 'detail', label: g.label });
       // The raised landscape must not pave over the recessed water surface.
       const poolsOnDeck = buildings.filter(b => g.onDeck.includes(b.id) && propertiesOutdoor(b) === 'pool')
         .map(b => b.geometry.coordinates.map(r => r.map(m)) as polygonClipping.Polygon);
+      // the deck's concrete top, without the planted courts: a court laid a few centimetres over the same concrete
+      // fought it for depth, and from any distance the court read as bands of grass and concrete (owner, 12-02:
+      // "fix the parking stripes in the courtyard"). Courts take their own outline out of the deck.
+      const deckCourts = drawable.filter(el => el.type === 'greenspace' && el.properties?.atGrade !== true)
+        .map(el => el.geometry.coordinates.map(r => r.map(m)) as polygonClipping.Polygon)
+        .filter(c => (c[0]?.length ?? 0) >= 4 && inside(pointWithin(c[0]!), g.ring));
+      let deckTop: polygonClipping.MultiPolygon = [[g.ring as polygonClipping.Ring]];
+      if (deckCourts.length) {
+        try { deckTop = polygonClipping.difference([g.ring as polygonClipping.Ring], ...deckCourts); }
+        catch { deckTop = [[g.ring as polygonClipping.Ring]]; }
+      }
+      for (const piece of deckTop) slabs.push({ id: g.id, building: true, polygon: piece.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, g.deckM - 0.25])), elevation: 0.25, color: [198, 196, 190, 255], surface: 'concrete', part: 'detail', label: g.label });
       // planted courts on the deck are drawn on the deck
       for (const el of drawable) {
         if (el.type !== 'greenspace') continue;
@@ -481,8 +492,9 @@ export function buildMassingData(
           catch { continue; } // do not draw an opaque landscape above the pool on invalid input
         }
         for (const piece of courtPieces) slabs.push({
-          id: g.id, building: true, polygon: piece.map(r => r.map(([x, y]) => [x, y, g.deckM])),
-          elevation: 0.12, color: [118, 142, 92, 255], surface: 'grass', part: 'detail', label: el.name ?? 'Court',
+          // planting soil over the structural deck, about 18 in: it sits on the slab, never level with it
+          id: g.id, building: true, polygon: piece.map(r => r.map(([x, y]) => [x, y, g.deckM - 0.25])),
+          elevation: 0.7, color: [118, 142, 92, 255], surface: 'grass', part: 'detail', label: el.name ?? 'Court',
         });
       }
       // Prefer ParkingFacility ramps (both landings) when the adapter attached them.
@@ -659,13 +671,16 @@ export function buildMassingData(
   const vehicleSeed = (id: string) => Array.from(id).reduce((hash, c) => Math.imul(hash ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
   for (const el of drawable) {
     if (el.type !== 'parking' && el.type !== 'parking-bay') continue;
+    // a garage in a structure is enclosed: its stalls are on its own floors, never painted on the ground, where they
+    // showed through an open courtyard (owner, 12-02: "fix the parking stripes in the courtyard")
+    if (el.properties?.structured === true) continue;
     const count = (el.properties?.parkingSpaces as number | undefined) ?? null;
     const ringM = (el.geometry.coordinates[0] ?? []).map(m);
     const FT = METERS_PER_FOOT;
     const layout = stallStripes(ringM.map(p => [(p[0] ?? 0) / FT, (p[1] ?? 0) / FT] as [number, number]), count);
     if (!layout) continue;
     for (const [u, v] of layout.lines) stripes.push({ path: [[u[0] * FT, u[1] * FT, 0.17], [v[0] * FT, v[1] * FT, 0.17]] });
-    if (ground?.accessBreak || el.properties?.structured === true) continue;
+    if (ground?.accessBreak) continue;
     const rnd = seeded(vehicleSeed(el.id));
     layout.stalls.forEach((q, n) => {
       if (rnd() > 0.55) return;

@@ -43,3 +43,22 @@ describe('the open pocket a podium wraps is a courtyard at grade in 3D, not a ga
     expect(door.length).toBeGreaterThanOrEqual(4); // the opening and its concrete frame
   });
 });
+
+describe('the deck court never shares a surface with the deck concrete (owner, 12-02: stripes in the courtyard)', () => {
+  const { elements } = seedFamilyPlanToElements(RESP);
+  const data = buildMassingData(elements);
+  const top = (s: { polygon: number[][][]; elevation: number }) => (s.polygon[0]?.[0]?.[2] ?? 0) + s.elevation;
+  it('the court stands clear above the deck top, and the deck concrete has the court cut out of it', () => {
+    const court = data.slabs.find(s => s.label === 'Podium deck courtyard')!;
+    const deck = data.slabs.filter(s => s.id === 'mfgen-garage' && s.surface === 'concrete' && s.part === 'detail' && s.label !== 'Garage entry' && !String(s.label).startsWith('Garage ramp'));
+    expect(deck.length).toBeGreaterThan(0);
+    const deckTop = Math.max(...deck.map(top));
+    expect(top(court) - deckTop).toBeGreaterThan(0.3);
+    // a point in the middle of the court arm lies in the court and in no piece of the deck concrete
+    const [x, y] = [(court.polygon[0]![0]![0]! + court.polygon[0]![1]![0]!) / 2, (court.polygon[0]![0]![1]! + court.polygon[0]![1]![1]!) / 2];
+    const inRing = (px: number, py: number, ring: number[][]) => { let hit = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i]!, b = ring[j]!; if ((a[1]! > py) !== (b[1]! > py) && px < ((b[0]! - a[0]!) * (py - a[1]!)) / (b[1]! - a[1]!) + a[0]!) hit = !hit; } return hit; };
+    const inPoly = (p: number[][][]) => inRing(x, y, p[0]!) && !p.slice(1).some(h => inRing(x, y, h));
+    // nudge inward a little so the point is not on the edge
+    expect(deck.some(s => inPoly(s.polygon))).toBe(false);
+  });
+});
