@@ -22,6 +22,10 @@ const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US',
 export type ForSaleEdits = Partial<ForSaleValues> & LandTerms;
 export function forSaleCase(specs: Spec[], edits: ForSaleEdits) {
   const values = { ...Object.fromEntries(specs.map(s => [s.key, s.value])), ...edits } as ForSaleValues;
+  if (values.homes === 1 && edits.gc_fee_rate == null && edits.gc_fee_per_home != null) {
+    const basis = values.home_sf * values.vertical_psf + values.sitework * values.gc_sitework_share;
+    if (basis > 0) values.gc_fee_rate = edits.gc_fee_per_home / basis;
+  }
   const limit = forSaleLand(values);
   values.land = edits.land ?? edits.askingPrice ?? limit ?? 0;
   return { values, limit };
@@ -56,7 +60,10 @@ export function forSaleSpecs(fin: FinancialsResult, src: ProformaSources, homes:
     { key: 'sitework', label: 'Sitework', group: 'Cost', unit: 'usd', value: fin.uses?.sitework ?? 0, source: flag(/sitework_priced_per_lot/) ? 'Priced per lot, not from a takeoff' : 'The plan\'s site takeoff, priced from the cost library', ref: 'fn_plan_financials · uses.sitework', chosen: !!flag(/sitework_priced_per_lot/) },
     { key: 'city_fees', label: 'Permits, capacity and taps', group: 'Cost', unit: 'usd', value: fin.uses?.city_fees ?? 0, source: 'Metro fee schedule priced on the plan', ref: 'cost.fee_schedule · fn_dev_fees' },
     r('vertical_psf', 'Vertical cost', 'Cost', 'psf', hp, 'vertical_psf', 176),
-    r('gc_fee_per_home', 'GC fee per home', 'Cost', 'usd', hp, 'gc_fee_per_home', 30000),
+    ...(homes === 1 ? [
+      { key: 'gc_fee_rate', label: 'GC fee on construction', group: 'Cost', unit: 'pct', value: 0.175, source: '17.5% midpoint of the owner’s 15–20% single-house range. Apply to direct house construction plus the GC-managed share of sitework.', ref: 'Single-house assumption', chosen: true },
+      { key: 'gc_sitework_share', label: 'Sitework under GC contract', group: 'Cost', unit: 'pct', value: 0, source: 'Share of the separate sitework budget included in the GC contract. Enter 100% when the GC manages all sitework.', ref: 'Scope of construction contract', chosen: true },
+    ] as Spec[] : [r('gc_fee_per_home', 'GC fee per home', 'Cost', 'usd', hp, 'gc_fee_per_home', 30000)]),
     r('soft_pct', 'Soft costs and design', 'Cost', 'pct', hp, 'soft_pct', 0.1),
     { key: 'cost_growth', label: 'Construction cost growth', group: 'Cost', unit: 'pct', value: 0, source: 'Not escalated, as the engine prices costs', ref: 'none loaded', chosen: true },
     r('site_months', 'Sitework before the first start', 'Cadence', 'months', 'fin_res', 'site_months', 12),
@@ -310,14 +317,21 @@ export const ForSaleFinancials: React.FC<{
       <Card title="Inputs" subtitle="Edit any input; reset returns it to its source." testid="fs-inputs">
         <Table cols={['Input', 'Value', 'Source']} maxW="" colW={['w-[15rem]', 'w-[13rem]', '']} rows={specs.map(s => [
           <span key="l" className="text-gray-900">{s.label}<span className="block text-[11px] text-gray-400">{s.group}</span></span>,
-          <Field key="f" spec={s} value={values[s.key]} edited={over[s.key] !== undefined} onSet={v => setOver(o => ({ ...o, [s.key]: v }))} onReset={() => setOver(o => { const n = { ...o }; delete n[s.key]; return n; })} />,
+          <Field key="f" spec={s} value={values[s.key]} edited={over[s.key] !== undefined || (s.key === 'gc_fee_rate' && over.gc_fee_per_home !== undefined)} onSet={v => setOver(o => {
+            const next = { ...o, [s.key]: s.key === 'gc_sitework_share' ? Math.min(1, Math.max(0, v)) : s.key === 'gc_fee_rate' ? Math.max(0, v) : v };
+            if (s.key === 'gc_fee_rate') delete next.gc_fee_per_home;
+            return next;
+          })} onReset={() => setOver(o => { const n = { ...o }; delete n[s.key]; if (s.key === 'gc_fee_rate') delete n.gc_fee_per_home; return n; })} />,
           <span key="s" className="block text-left text-[12.5px] text-gray-700">{s.chosen && <span className="mr-1.5 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Chosen</span>}{s.source}<span className="block text-[11px] text-gray-400">{s.ref}</span></span>,
         ])} />
       </Card>
       <Card title="Budget" subtitle="Interest and the loan fee follow the cadence: a faster program carries less of both." testid="fs-budget">
-        <Table cols={['Use', 'Amount', '$ / home']} sum={[10]} rows={[
+        <Table cols={['Use', 'Amount', '$ / home']} sum={[values.homes === 1 ? 11 : 10]} rows={[
           ['Land', t.land], ['Closing costs', t.closing], ['Sitework', t.sitework], ['Permits, capacity and taps', t.cityFees], ['Soft costs on site work and fees', t.siteSoft],
-          ['Vertical construction and GC fee', t.vertical], ['Soft costs on homes', t.verticalSoft], ['Interest', t.interest], ['Loan fee', t.loanFee], ['Selling costs (from proceeds)', t.sellingCosts],
+          ...(values.homes === 1 ? [
+            ['Direct house construction', values.home_sf * values.vertical_psf * (1 + values.cost_growth) ** (r.timeline.firstStart / 12)],
+            ['GC fee', t.vertical - values.home_sf * values.vertical_psf * (1 + values.cost_growth) ** (r.timeline.firstStart / 12)],
+          ] : [['Vertical construction and GC fee', t.vertical]]), ['Soft costs on homes', t.verticalSoft], ['Interest', t.interest], ['Loan fee', t.loanFee], ['Selling costs (from proceeds)', t.sellingCosts],
           ['Total cost before selling costs', t.totalCost],
         ].map(([l, v]) => [l as string, usd(v as number), usd((v as number) / Math.max(1, values.homes))])} />
       </Card>
