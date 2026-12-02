@@ -330,7 +330,9 @@ function fitHome(
   const recordedType = selected.properties.recordedType;
   const reflected = selected.properties.hand === 'reversed' &&
     ((recordedType === 'E' && h.id === 'tn-west-heiman-e2-study-v1') ||
-      (recordedType === 'F' && h.id === 'tn-west-heiman-f2-study-v1'));
+      (recordedType === 'F' && h.id === 'tn-west-heiman-f2-study-v1') ||
+      (recordedType === 'A' && h.lanesPhotoFacade === 'A') ||
+      (recordedType === 'G' && h.lanesPhotoFacade === 'G'));
   const handX = (x: number) => reflected ? 2 * bx + bw - x : x;
   const direction = (axis: Point, face: Face) =>
     add(scale(axis, (reflected ? -1 : 1) * normal[face][0]), scale(left(axis), normal[face][1]));

@@ -1,0 +1,37 @@
+import type { Finish, HomeDesign } from './originalDesigns';
+
+export type PorchDetail = 'square' | 'timber' | 'masonry';
+export interface ExteriorDetail {
+  /** Index-aligned with the modeled porches. Changes the support and soffit, not the footprint. */
+  porches?: PorchDetail[];
+  masonry?: 'ashlar';
+  gableCladding?: { color: string; finish: Finish };
+  /** Street cornice for flat-roof attached homes. No projection through a party wall. */
+  cornice?: boolean;
+  garage?: 'dark' | 'wood' | 'painted';
+  /** Per-volume slope-edge overhangs, in feet. Defaults to the existing overhang. */
+  overhangFt?: number[];
+}
+
+/** Appearance-only revisions. Floor polygons, threshold anchors and the parking rules remain unchanged. */
+const details: Readonly<Record<string, ExteriorDetail>> = {
+  'tn-stonegate-two-story-v1': { porches: ['masonry', 'timber'], gableCladding: { color: '#c9c0ad', finish: 'board' }, garage: 'dark', overhangFt: [1.15, 1.3] },
+  'tn-willowbend-ranch-v1': { porches: ['timber', 'timber'], gableCladding: { color: '#c3bfae', finish: 'board' }, garage: 'wood', overhangFt: [1.6, 1.5] },
+  'tn-alley-row-v1': { porches: ['masonry'], cornice: true, garage: 'dark' },
+  'tn-motor-court-v1': { porches: ['masonry'], masonry: 'ashlar', garage: 'wood', overhangFt: [1.15, 1.4, 1, 1.15] },
+  'tn-garden-infill-v1': { porches: ['timber', 'timber'], garage: 'painted', overhangFt: [1.2, 1.05, 1.05] },
+  'tn-lantern-narrow-v1': { garage: 'dark' },
+  'tn-corner-porch-v1': { porches: ['square', 'square'], garage: 'painted', overhangFt: [1.25, 1.4] },
+  'tn-crossfield-v1': { porches: ['masonry'], garage: 'dark', overhangFt: [1.2, 1.4] },
+  'tn-waverly-lane-v1': { porches: ['square'], garage: 'wood', overhangFt: [1.05, 1.15] },
+  'tn-harpeth-ranch-v1': { porches: ['masonry'], garage: 'wood', overhangFt: [1.55] },
+  'tn-meadow-ranch-v1': { porches: ['timber'], garage: 'painted', overhangFt: [1.35, 1.5] },
+  'tn-lockeland-cottage-v1': { porches: ['timber'], overhangFt: [1.25] },
+  'tn-pocket-cottage-v1': { porches: ['square'], overhangFt: [1.05] },
+  'tn-court-cottage-v1': { porches: ['masonry'], overhangFt: [1.4] },
+};
+
+export function detailCatalogHome(home: HomeDesign): HomeDesign {
+  const exteriorDetail = details[home.id];
+  return exteriorDetail ? { ...home, modelRevision: '2', exteriorDetail } : home;
+}

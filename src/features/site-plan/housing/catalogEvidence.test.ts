@@ -6,7 +6,7 @@ import { HOME_DESIGNS } from './originalDesigns';
 import { WEST_HEIMAN_IDS, WEST_HEIMAN_TYPE_IDS } from './westHeimanDesigns';
 
 describe('authored catalog evidence', () => {
-  it('distinguishes original, architect study, and presentation proxy records', () => {
+  it('distinguishes original, architect study, and photo-front study records', () => {
     expect(catalogEvidenceFor('tn-court-cottage-v1')).toMatchObject({
       kind: 'authored-schematic', citation: null,
     });
@@ -19,16 +19,9 @@ describe('authored catalog evidence', () => {
       });
     }
     for (const id of Object.values(WEST_HEIMAN_TYPE_IDS)) {
-      if (['tn-west-heiman-c-presentation-v1', 'tn-west-heiman-d-presentation-v1', 'tn-west-heiman-h-presentation-v1'].includes(id)) {
-        expect(catalogEvidenceFor(id)).toMatchObject({
-          kind: 'photo-front-study', citation: expect.stringContaining('06/17/2025'),
-          detail: expect.stringContaining('owner-provided built photo'),
-        });
-        continue;
-      }
       expect(catalogEvidenceFor(id)).toMatchObject({
-        kind: 'presentation-proxy', citation: expect.stringContaining('06/17/2025'),
-        detail: expect.stringContaining('reuse another type'),
+        kind: 'photo-front-study', citation: expect.stringContaining('06/17/2025'),
+        detail: expect.stringContaining('owner-provided built photo'),
       });
     }
   });

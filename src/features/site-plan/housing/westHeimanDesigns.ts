@@ -269,13 +269,14 @@ const TYPE_SHEETS: Record<LanesType, {
 function westHeimanType(t: LanesType, photoFacade = true): HomeDesign {
   const s = TYPE_SHEETS[t];
   const shell = westHeiman(s.base, false);
-  const photo = photoFacade && (t === 'C' || t === 'D' || t === 'H');
+  const photo = photoFacade;
+  if (photo && t === 'G') delete shell.roofBulkhead;
   const rename = (name: string) => s.rename?.[name] ?? name;
   return {
     ...shell,
     id: WEST_HEIMAN_TYPE_IDS[t],
     name: `West Heiman ${t}`,
-    ...(photo && (t === 'C' || t === 'D' || t === 'H') ? { modelRevision: '2', lanesPhotoFacade: t } : {}),
+    ...(photo ? { modelRevision: '2', lanesPhotoFacade: t } : {}),
     description: `${s.program}. Street face from the type's elevation sheet: ${s.materials}. ${photo ? 'The street elevation is a visual study of the built front. ' : ''}Room positions follow the ${s.base} plan (schematic until sheet ${s.sheet.split('/')[0]} is digitised).`,
     sourceProgram: s.sourceProgram,
     palette: s.palette,
@@ -283,10 +284,12 @@ function westHeimanType(t: LanesType, photoFacade = true): HomeDesign {
     windowFrame: s.windowFrame,
     ...(s.roof ? { roof: s.roof } : {}),
     levels: shell.levels.map(l => ({ ...l, rooms: l.rooms.map(r => ({ ...r, name: rename(r.name) })), links: l.links.map(k => k.split(/([~|])/).map(part => (part === '~' || part === '|' ? part : rename(part))).join('')) })),
-    volumes: shell.volumes.map((v, i) => (i === 0 ? { ...v, finish: s.baseFinish } : v)),
+    volumes: shell.volumes.map((v, i) => i === 0 ? { ...v, finish: s.baseFinish }
+      : photo && t === 'G' && i === 2 ? { ...v, ridge: 'depth', pitch: 6 } : v),
+    ...(photo && t === 'A' ? { roofBulkhead: { rect: [width * 0.56, 0, width * 0.44, 13], heightFt: 6.35 } } : {}),
     rearLoadPrecedent: { source: `The Bradley Projects · West Heiman · Presentation Plans and Elevations ${s.sheet} · 06/17/2025 (room positions after ${s.base})` },
   };
 }
 
-export const WEST_HEIMAN_TYPE_REV1 = [westHeimanType('C', false), westHeimanType('D', false), westHeimanType('H', false)];
+export const WEST_HEIMAN_TYPE_REV1 = (Object.keys(WEST_HEIMAN_TYPE_IDS) as LanesType[]).map(t => westHeimanType(t, false));
 export const WEST_HEIMAN_TYPE_DESIGNS = (Object.keys(WEST_HEIMAN_TYPE_IDS) as LanesType[]).map(t => westHeimanType(t));

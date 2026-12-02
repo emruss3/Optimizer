@@ -114,7 +114,7 @@ export interface WindowSpec {
   /** Window in a cut masonry/cladding opening. The outer wall face is still d. */
   insetJoinery?: boolean;
   /** Optional daylight-facing finishes and physical sash depth for the recess. */
-  daylightRecess?: { wall: Mat; mullionWidth: number; setback: number };
+  daylightRecess?: { wall?: Mat; mullionWidth: number; setback: number };
 }
 
 export interface Architecture {

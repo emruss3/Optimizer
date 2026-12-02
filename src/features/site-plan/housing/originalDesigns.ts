@@ -1,3 +1,4 @@
+import { detailCatalogHome, type ExteriorDetail } from './exteriorDetails';
 import { SUBURBAN_DESIGNS } from './suburbanDesigns';
 import { WEST_HEIMAN_DESIGNS, WEST_HEIMAN_TYPE_DESIGNS } from './westHeimanDesigns';
 import { MIDDLE_TENNESSEE_DESIGNS } from './middleTennesseeDesigns';
@@ -56,6 +57,7 @@ export interface SideWindow {
 export interface HomeDesign {
   /** Authored mesh revision when independent of the stable catalog ID. */
   modelRevision?: string;
+  exteriorDetail?: ExteriorDetail;
   id: string;
   name: string;
   setting: string;
@@ -88,7 +90,7 @@ export interface HomeDesign {
   /** B/B2 straight-on photo: window group and porch detailing. */
   bStreetPhoto?: true;
   /** Photo-backed street façade over the unchanged schematic plan and fit envelope. */
-  lanesPhotoFacade?: 'C' | 'D' | 'F' | 'H';
+  lanesPhotoFacade?: 'A' | 'C' | 'D' | 'F' | 'G' | 'H';
   /** Deeper F/F2 roof, window and balcony detailing from the mirrored reference photo. */
   fStreetPhoto?: true;
   /** Photo-calibrated F/F2 story proportions and daylight joinery. */
@@ -142,7 +144,7 @@ const opening = (room: string, face: Face, at: number, width: number, kind: Door
   kind,
 });
 // '|' is a swing door, '~' a wide cased opening. Room names are local to a level.
-export const HOME_DESIGNS: HomeDesign[] = [
+const BASE_HOME_DESIGNS: HomeDesign[] = [
   {
     id: 'tn-court-cottage-v1',
     name: 'Court Cottage',
@@ -650,5 +652,10 @@ export const HOME_DESIGNS: HomeDesign[] = [
   ...WEST_HEIMAN_DESIGNS,
   ...WEST_HEIMAN_TYPE_DESIGNS,
 ];
+
+export const HOME_DESIGNS = BASE_HOME_DESIGNS.map(detailCatalogHome);
+// Saved layouts pinned to the original mesh keep resolving that mesh.
+const previousCatalogHomes = new Map(BASE_HOME_DESIGNS.filter((home, i) => home !== HOME_DESIGNS[i]).map(home => [home.id, home]));
+export const originalCatalogHome = (id: string) => previousCatalogHomes.get(id);
 
 export const findHome = (id: unknown) => HOME_DESIGNS.find((h) => h.id === id);

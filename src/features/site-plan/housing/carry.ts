@@ -14,7 +14,7 @@
  */
 import type { Element } from '../../../engine/types';
 import { createGroundFrame } from '../scene/frame';
-import { authoredHomeModelFingerprint, authoredHomeRevision, homeMirrorValue } from '../scene/homeRenderIdentity';
+import { authoredHomeModelFingerprint, authoredHomeRevision, findAuthoredHome, homeMirrorValue } from '../scene/homeRenderIdentity';
 import { applyStockDesignToHouse } from './apply';
 import { housingDesignById } from './catalogue';
 import { detachedHouses, parentLotOf, ringAreaSf } from './eligibility';
@@ -35,9 +35,9 @@ export function withoutHomeParts(elements: Element[], houseId: string): Element[
  * Commit a concept placement on one house: the placement's plan, with any parts an earlier
  * concept left on that house removed first (placeHome was asked on the plan without them).
  */
-export function commitConcept(designId: string, houseId: string, elements: Element[], siteBoundary?: Element['geometry'] | null, maxHeightFt?: number | null):
+export function commitConcept(designId: string, houseId: string, elements: Element[], siteBoundary?: Element['geometry'] | null, maxHeightFt?: number | null, revision?: string):
   { ok: true; elements: Element[]; name: string } | { ok: false; reason: string } {
-  const design = HOME_DESIGNS.find(d => d.id === designId);
+  const design = findAuthoredHome(designId, revision);
   if (!design) return { ok: false, reason: 'that concept study is not in the catalogue' };
   const base = withoutHomeParts(elements, houseId);
   const house = base.find(e => e.id === houseId);
@@ -208,7 +208,7 @@ export function stampHomeAssignment(elements: Element[], houseId: string, source
   const basis = house?.properties?.townhome ? assignmentFor(houseId, source, '', 'concept') : null;
   return elements.map(e => {
     if (e.id !== houseId) return e;
-    const design = HOME_DESIGNS.find(h => h.id === e.properties.housingDesignId);
+    const design = findAuthoredHome(e.properties.housingDesignId, e.properties.housingAssetVersion);
     const fingerprint = design && e.properties.housingAssetVersion === authoredHomeRevision(design)
       ? authoredHomeModelFingerprint(design) : undefined;
     return {
@@ -302,13 +302,16 @@ export function carryAssignments(assignments: HomeAssignment[], elements: Elemen
     const house = target.house;
     if (a.kind !== 'concept' && !allowStock(a.designId)) { fail('the stock plan is not cleared for placement'); return; }
     const kind = a.kind ?? 'stock';
-    const authored = kind === 'concept' ? HOME_DESIGNS.find(d => d.id === a.designId) : undefined;
+    const savedRevision = a.lock ? a.identity?.assetVersion : undefined;
+    const authored = kind === 'concept' ? findAuthoredHome(a.designId, savedRevision) : undefined;
     const fingerprint = authored ? authoredHomeModelFingerprint(authored) : undefined;
     if (a.lock) {
       if (!a.identity) { fail('the locked home has no saved revision, variant and placement identity; choose it again to confirm the change'); return; }
       const availableRevision = authored ? authoredHomeRevision(authored) : kind === 'stock' ? housingDesignById(a.designId)?.assetVersion : null;
       if (availableRevision !== a.identity.assetVersion) {
-        fail(`the locked house requires saved model revision ${a.identity.assetVersion}; ${availableRevision ? `revision ${availableRevision} is not a substitute` : 'that revision is unavailable'}`);
+        const current = kind === 'concept' ? findAuthoredHome(a.designId) : undefined;
+        const alternative = availableRevision ?? (current && authoredHomeRevision(current));
+        fail(`the locked house requires saved model revision ${a.identity.assetVersion}; ${alternative ? `revision ${alternative} is not a substitute` : 'that revision is unavailable'}`);
         return;
       }
       if (a.identity.modelFingerprint && a.identity.modelFingerprint !== fingerprint) {
@@ -319,7 +322,7 @@ export function carryAssignments(assignments: HomeAssignment[], elements: Elemen
     const validation = a.kind === 'concept' ? validateConcept?.(a, house.id, els) : null;
     if (validation) { fail(validation); return; }
     const res = a.kind === 'concept'
-      ? (() => { const c = commitConcept(a.designId, house.id, els, siteBoundary, maxHeightFt); return c.ok ? { ok: true as const, elements: c.elements, lotLabel: target.ground?.lot.name ?? a.lotLabel } : c; })()
+      ? (() => { const c = commitConcept(a.designId, house.id, els, siteBoundary, maxHeightFt, savedRevision); return c.ok ? { ok: true as const, elements: c.elements, lotLabel: target.ground?.lot.name ?? a.lotLabel } : c; })()
       : applyStockDesignToHouse({ designId: a.designId, houseId: house.id, elements: els, setbacks });
     if (!res.ok) { fail(res.reason); return; }
     if (a.lock && a.identity) {

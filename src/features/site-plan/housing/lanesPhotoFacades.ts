@@ -1,5 +1,5 @@
 import { METERS_PER_FOOT as FT } from '../../../engine/units';
-import { type Frame, type Kit, type Mat, type Wall, mat, tone } from '../ui/architecture/kit';
+import { Frame, type Kit, type Mat, type Wall, mat, tone } from '../ui/architecture/kit';
 import type { Surface } from '../ui/renderModel';
 import { floorBase, roofHeight } from './drawings';
 import type { HomeDesign } from './originalDesigns';
@@ -15,6 +15,10 @@ export function photoFacadeY(home: HomeDesign, floor: number): number {
 
 /** Source-photo street detail. Layout, roof limits, fit inputs and unpictured elevations stay provisional. */
 export function drawLanesPhotoFacade(kit: Kit, f: Frame, home: HomeDesign): void {
+  if (home.lanesPhotoFacade === 'A' || home.lanesPhotoFacade === 'G') {
+    drawAGFacade(kit, f, home);
+    return;
+  }
   const c = home.lanesPhotoFacade === 'C';
   const h = home.lanesPhotoFacade === 'H';
   const typeF = home.lanesPhotoFacade === 'F';
@@ -380,4 +384,130 @@ export function drawLanesPhotoFacade(kit: Kit, f: Frame, home: HomeDesign): void
     kit.gable(f, 0, mainEnd, shellFront - 0.15, shellFront + 1.42, upper - 0.02, pitch, 'd',
       { over: [0.11, 0.11], roof, wall: taupe, fascia: trim, ends: [true, false] });
   }
+}
+
+/** Owner-identified street photo of the adjacent A and G. Values are visual reads, not elevation dimensions. */
+function drawAGFacade(kit: Kit, canonical: Frame, home: HomeDesign): void {
+  const aType = home.lanesPhotoFacade === 'A';
+  const w = home.volumes[0]!.rect[2] * FT;
+  const [tx, ty] = canonical.w.t;
+  // The photographed Type A is the reversed house beside the standard G.
+  // Author standard placement coordinates while detailing A in the photo's hand.
+  const f = aType ? new Frame({ ...canonical.w, a: canonical.p(w, 0), t: [-tx, -ty] }) : canonical;
+  const z0 = floorBase(home, 0) * FT, z1 = floorBase(home, 1) * FT,
+    z2 = floorBase(home, 2) * FT, z3 = floorBase(home, 3) * FT;
+  const y1 = photoFacadeY(home, 1) * FT, y2 = photoFacadeY(home, 2) * FT;
+  const back = (home.volumes[2]!.rect[1] + home.volumes[2]!.rect[3]) * FT;
+  const edge = w * (aType ? 0.43 : 0.61);
+  const stone = finish(0xcbbba1, 'ashlar');
+  const gray = finish(0x828982, 'siding');
+  const vertical = finish(0x37464a, 'batten');
+  const lap = aType ? gray : finish(0xa09a8b, 'siding');
+  const trim = finish(aType ? 0x9d8767 : 0xaa9c80);
+  const timber = finish(0xa78752, 'wood');
+  const soffit = finish(0x786d5c, 'wood');
+  const shingles = finish(0x57534e, 'shingle');
+
+  const wallAt = (l: number, r: number, y: number) => f.faces(l, r, y, y + 0.5).front;
+  function wall(l: number, r: number, y: number, z: number, top: number, cladding: Mat, openings: Opening[] = []) {
+    const face = wallAt(l,r,y);
+    const fill = (x: number, b: number, lo: number, hi: number) => {
+      if (l === 0) x = Math.max(x, 0.15);
+      if (r === w) b = Math.min(b, w - 0.15);
+      if (b - x > 0.001 && hi - lo > 0.001)
+        kit.box(face, x - l, b - l, -0.13, 0, lo, hi - lo, cladding, 'body');
+    };
+    let pos = l;
+    for (const o of openings.slice().sort((a,b) => a.x-b.x)) {
+      const left = o.x - o.width / 2, right = o.x + o.width / 2;
+      if (left < pos || right > r || z + o.high > top + 0.001) throw new Error('Overlapping A/G façade openings');
+      fill(pos,left,z,top);
+      fill(left,right,z,z+o.low);
+      fill(left,right,z+o.high,top);
+      if (o.entry) {
+        kit.door(face, o.x-l, o.width, z, o.high, { frame: joinery, leaf: finish(aType ? 0x827963 : 0x343d45, 'wood'), narrowLite: true }, -0.075);
+        kit.box(face, left-l, right-l, -0.09, 0.06, z+o.high, 0.12, timber);
+        kit.lamp(face, Math.min(face.len - 0.13, o.x-l+o.width/2+0.15), z+o.high-0.22);
+      } else {
+        kit.window(face, o.x-l, o.width, z+o.low, z+o.high, {
+          frame: joinery, casing: joinery, sill: joinery, grid: o.grid ?? [1,2], insetJoinery: true,
+          photoGlass: true, glazed: true, interiorDepth: 0.64,
+          daylightRecess: { setback: cladding === stone ? 0.15 : 0.10, mullionWidth: 0.027, wall: finish(0xa4a19a) },
+        });
+        if (cladding === stone) kit.box(face, left-l-0.075, right-l+0.075, -0.025, 0.115, z+o.high+0.028, 0.104, timber);
+      }
+      pos = right;
+    }
+    fill(pos,r,z,top);
+    return face;
+  }
+  function windowBox(face: Wall, x: number, width: number, z: number) {
+    kit.box(face, x - width/2-0.072, x+width/2+0.072, 0.014, 0.24, z, 0.11, timber);
+    if (!kit.lite) for (const dx of [-0.32, 0.32]) {
+      kit.box(face, x+dx-0.027, x+dx+0.027, 0.012, 0.177, z-0.117, 0.117, soffit);
+    }
+  }
+  const entry = home.doors.find(d => d.kind === 'entry')!;
+  const groundDoor: Opening = { x: aType ? w - entry.at*FT : entry.at*FT, width: entry.width*FT, low: 0, high: 2.13, entry: true };
+  const ground: Opening[] = [0.135,0.365].map(x => ({ x: w*x, width: 0.78, low: 0.73, high: 2.04 }));
+  if (!aType) ground.push({ x: w*0.90, width: 0.67, low: 0.75, high: 1.98 });
+  wall(0,w,0,z0,z1,aType ? stone : lap,[...ground,groundDoor]);
+  wall(0,w,0,0,z0,aType ? stone : lap);
+
+  const lip = aType ? y2 + 0.06 : y1;
+  const recess = aType ? 0.05 : lip + 1.19;
+  const balcony = f.faces(edge,w,lip,recess);
+  wall(edge,w,recess,z1,z2,aType ? gray : vertical,[
+    { x: (edge+w)*0.5, width: aType ? 1.47 : 1.15, low: 0.10, high: 2.42, grid: [2,2] },
+  ]);
+  kit.prism(f.ring(edge,w,lip,recess),z1-0.21,0.21,trim,'base');
+  kit.prism(f.ring(edge,w,lip,recess),z2-0.20,0.20,soffit,'detail');
+  kit.rail(balcony.front,0.11,balcony.front.len-0.11,-0.10,z1,'bars',joinery);
+  for (const side of [balcony.left,balcony.right])
+    kit.box(side,0,side.len,-0.10,0.015,z1,z2-z1,aType ? gray : vertical,'detail');
+  for (const pos of [0.10, balcony.front.len-0.10])
+    kit.post(balcony.front,pos,-0.09,z1,z2-z1,0.19,trim);
+  kit.box(balcony.front,0,balcony.front.len,-0.10,0.032,z1-0.18,0.13,trim);
+
+  if (aType) {
+    const towerTop = roofHeight(home)*FT-0.15;
+    const lower = [{ x: edge*0.43, width: 0.89, low: 0.91, high: 2.37 }];
+    const upper = [{ x: edge*0.43, width: 0.93, low: 0.88, high: 2.39 }];
+    wall(0,edge,0,z1,z2,stone,lower);
+    wall(0,edge,0,z2,towerTop-0.17,stone,upper);
+    const shoulder = f.faces(0,edge,y2,0).right;
+    kit.box(shoulder,0,shoulder.len,-0.12,0,z2,z3-z2,gray,'detail');
+    kit.box(wallAt(0,edge,0),0,edge,-0.13,0.052,towerTop-0.23,0.06,trim);
+    const pair = [0.31,0.72].map(r => ({ x: edge+(w-edge)*r, width: 1.01, low: 0.75, high: 2.15, grid: [1,2] as [number,number] }));
+    const front = wall(edge,w,y2,z2,z3,gray,pair);
+    for (const o of pair) windowBox(front,o.x-edge,o.width,z2+o.low-0.12);
+    kit.gable(f,edge,w,y2,back,z3,0.28,'d', { over: [0.14,0.17], roof: shingles, wall: gray, fascia: trim });
+    // Street parapet sits in front of a separate low shed.
+    const end = y2+5.7;
+    kit.prism(f.ring(0,edge,0,end),z3-0.025,0.045,shingles,'detail');
+    kit.box(wallAt(0,edge,end),0,edge,0,0.14,z3,towerTop-z3-0.54,gray,'body');
+    const rim = f.faces(0,edge,0,end);
+    kit.box(rim.left,0.15,rim.left.len-0.15,-0.14,0,z3,towerTop-z3-0.53,gray,'body');
+    kit.box(rim.right,0.15,rim.right.len-0.15,-0.14,0,z3,towerTop-z3-0.53,gray,'body');
+    kit.shed(f,-0.13,edge+0.09,0.36,end+0.14,towerTop,towerTop-0.67,shingles,trim);
+    kit.box(rim.left,0,rim.left.len,-0.04,0.03,towerTop-0.67,0.34,gray);
+    const head = f.faces(0,edge,0.37,1).front;
+    kit.box(head,0,head.len,-0.08,0,towerTop-0.38,0.215,gray);
+    kit.prism(f.ring(0,edge,end,back),z3-0.025,0.06,shingles,'detail');
+    return;
+  }
+
+  const pair = [0.26,0.70].map(r => ({ x: edge*r, width: 0.93, low: 0.84, high: 2.27 }));
+  const middle = wall(0,edge,y1,z1,z2,vertical,pair);
+  const upper = wall(0,w,y2,z2,z3,vertical,pair);
+  for (const o of pair) {
+    windowBox(middle,o.x,o.width,z1+o.low-0.13);
+    windowBox(upper,o.x,o.width,z2+o.low-0.13);
+  }
+  const hood = Math.min(z2-0.09,z1+2.94);
+  // Two very different eaves: a single shingled two-window hood and a gabled porch canopy.
+  kit.shed(f,0.17,edge-0.06,y1-0.51,y1-0.015,hood-0.32,hood,shingles,trim);
+  kit.gable(f,edge+0.032,w-0.027,y1-0.13,y1+0.69,z2-0.22,0.26,'d',
+    { over: [0.07,0.10], roof: shingles, wall: vertical, fascia: trim, ends: [false,false] });
+  kit.gable(f,0,w,y2,back,z3,0.50,'d', { over: [0.18,0.17], roof: shingles, wall: lap, frontWall: vertical, fascia: trim });
 }

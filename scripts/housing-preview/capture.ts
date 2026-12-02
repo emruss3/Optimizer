@@ -42,7 +42,7 @@ Object.assign(window, {
   async captureHomeModel(id: string, offline = false) {
     const trace = (message: string) => { if (new URLSearchParams(location.search).has('trace')) console.info('[housing-capture]', id, message); };
     trace('building display fixture');
-    const lanesProof = /^lot-(37|39|40|41|42|43|44|45|47|48|53)$/.test(id);
+    const lanesProof = /^lot-(37|38|39|40|41|42|43|44|45|46|47|48|49|53|55|56)$/.test(id);
     const suburbanProof = /^brittany-(1|11)$/.test(id);
     const imageWidth = lanesProof || suburbanProof ? 3840 : 1920, imageHeight = lanesProof || suburbanProof ? 2160 : 1080;
     const block = lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite() : null;
@@ -122,7 +122,7 @@ Object.assign(window, {
       const projected = new THREE.Vector3();
       const pictures: Record<string, string> = {};
       const proofViews: Record<string, { camera: JobCamera; sun: [number, number, number] }> = {};
-      for (const [shot, az] of (lanesProof ? [['front', home.fStreetPhoto ? 13 : 6], ['rear', 180]] : [['front', suburbanProof ? 12 : catalogFrontAz], ['rear', suburbanProof ? 192 : 213]]) as Array<['front'|'rear', number]>) {
+      for (const [shot, az] of (lanesProof ? [['front', home.lanesPhotoFacade === 'A' || home.lanesPhotoFacade === 'G' ? -20 : home.fStreetPhoto ? 13 : 6], ['rear', 180]] : [['front', suburbanProof ? 12 : catalogFrontAz], ['rear', suburbanProof ? 192 : 213]]) as Array<['front'|'rear', number]>) {
         const theta = az * Math.PI / 180, u = Math.sin(theta), v = Math.cos(theta);
         const sx = ux * u + uy * v, sy = ux * v - uy * u;
         const alleyShot = lanesProof && shot === 'rear';

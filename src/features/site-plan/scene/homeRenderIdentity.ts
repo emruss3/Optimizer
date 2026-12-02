@@ -1,5 +1,5 @@
 import { WEST_HEIMAN_B2_REV2, WEST_HEIMAN_B2_REV3, WEST_HEIMAN_B2_REV4, WEST_HEIMAN_TYPE_REV1, WEST_HEIMAN_E2_REV2, WEST_HEIMAN_E2_REV3, WEST_HEIMAN_F2_REV1, WEST_HEIMAN_F2_REV2, WEST_HEIMAN_F2_REV3, WEST_HEIMAN_F2_REV4 } from '../housing/westHeimanDesigns';
-import { findHome, type HomeDesign } from '../housing/originalDesigns';
+import { findHome, originalCatalogHome, type HomeDesign } from '../housing/originalDesigns';
 
 type Point = [number, number];
 export type HomeRenderIdentity =
@@ -30,14 +30,23 @@ export function homeMirrorValue(p: Record<string, unknown>): unknown {
   return p.housingMirror ?? p.homeMirror ?? p.mirrored ?? 'none';
 }
 
+/** Find the current catalog model or the exact archived revision a saved placement names. */
+export function findAuthoredHome(id: unknown, revision?: unknown): HomeDesign | undefined {
+  const current = findHome(id);
+  if (revision == null || (current && authoredHomeRevision(current) === revision)) return current;
+  const previous = typeof id === 'string' ? originalCatalogHome(id) : undefined;
+  if (previous && authoredHomeRevision(previous) === revision) return previous;
+  return [WEST_HEIMAN_B2_REV2, WEST_HEIMAN_B2_REV3, WEST_HEIMAN_B2_REV4, WEST_HEIMAN_E2_REV2, WEST_HEIMAN_E2_REV3, WEST_HEIMAN_F2_REV1, WEST_HEIMAN_F2_REV2, WEST_HEIMAN_F2_REV3, WEST_HEIMAN_F2_REV4, ...WEST_HEIMAN_TYPE_REV1].find(
+    h => h.id === id && authoredHomeRevision(h) === revision,
+  );
+}
+
 /** Exactness is about the selected authored model, not an assertion of as-built or permit accuracy. */
 export function resolveHomeRender(p: Record<string, unknown>): HomeRenderIdentity | null {
   if (typeof p.housingDesignId !== 'string' && typeof p.housePlan !== 'string') return null;
   const schematic = (reason: string): HomeRenderIdentity => ({ status: 'schematic', reason });
-  const archived = [WEST_HEIMAN_B2_REV2, WEST_HEIMAN_B2_REV3, WEST_HEIMAN_B2_REV4, WEST_HEIMAN_E2_REV2, WEST_HEIMAN_E2_REV3, WEST_HEIMAN_F2_REV1, WEST_HEIMAN_F2_REV2, WEST_HEIMAN_F2_REV3, WEST_HEIMAN_F2_REV4, ...WEST_HEIMAN_TYPE_REV1].find(
-    h => h.id === p.housingDesignId && authoredHomeRevision(h) === p.housingAssetVersion,
-  );
-  const design = archived ?? findHome(p.housingDesignId);
+  const design = findAuthoredHome(p.housingDesignId, p.housingAssetVersion);
+  if (!design && findHome(p.housingDesignId)) return schematic('The selected authored model revision is unavailable.');
   if (!design) return schematic('No authored 3D geometry is available for this plan.');
   const revision = authoredHomeRevision(design);
   if (p.housingAssetVersion !== revision) return schematic('The selected authored model revision is unavailable.');

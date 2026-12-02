@@ -5,11 +5,12 @@ import nashboro from '../api/__fixtures__/nashboro-672524.json';
 import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import { authoredHomeModelFingerprint, authoredHomeRevision, resolveHomeRender } from '../scene/homeRenderIdentity';
 import { buildMassingData } from '../ui/massingData';
-import { assignmentsFromElements, commitConceptBatch, stampHomeAssignment } from './carry';
+import { assignmentsFromElements, carryAssignments, commitConcept, commitConceptBatch, stampHomeAssignment } from './carry';
 import { catalogEvidenceFor } from './catalogEvidence';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './catalogFit';
 import { designBounds, program, wallsFor } from './drawings';
 import { housePricingTakeoff } from './pricingTakeoff';
+import { findHome } from './originalDesigns';
 import { SUBURBAN_DESIGNS } from './suburbanDesigns';
 
 const [stonegate, willowbend] = SUBURBAN_DESIGNS as [typeof SUBURBAN_DESIGNS[number], typeof SUBURBAN_DESIGNS[number]];
@@ -47,8 +48,8 @@ describe('suburban houses on Brittany Park and Nashboro frontage layouts', () =>
     for (const req of requests) {
       expect(scene.slabs.filter(s => s.id === req.houseId).map(s => s.approach?.kind)).toEqual(expect.arrayContaining(['apron', 'walk']));
     }
-    for (const [i, req] of requests.entries()) {
-      const design = SUBURBAN_DESIGNS[i]!;
+    for (const req of requests) {
+      const design = findHome(req.designId)!;
       const house = reopened.find(e => e.id === req.houseId)!;
       expect(house.properties.homeVehicle3857).toHaveLength(2);
       expect(house.properties.homeEntry3857).toHaveLength(2);
@@ -65,4 +66,20 @@ describe('suburban houses on Brittany Park and Nashboro frontage layouts', () =>
     });
     expect(applied.elements.find(e => e.id === 'sfv1-pad-2')).toBe(bs.elements.find(e => e.id === 'sfv1-pad-2'));
   }, 30_000);
+  it('preserves a locked pre-detail model through a re-solve', () => {
+    const houseId = 'sfv1-pad-1';
+    const old = commitConcept(stonegate.id, houseId, bs.elements, site, null, '1');
+    if (!old.ok) throw new Error(old.reason);
+    const saved = stampHomeAssignment(old.elements, houseId, bs.elements, true, 'study');
+    const assignments = assignmentsFromElements(saved);
+    const carried = carryAssignments(assignments, bs.elements, { front: 0, side: 0, rear: 0 }, null, site);
+    expect(carried.lost).toEqual([]);
+    expect(carried.next[0]?.identity).toEqual(assignments[0]?.identity);
+    const house = carried.elements.find(e => e.id === houseId)!;
+    expect(resolveHomeRender(house.properties)).toMatchObject({
+      status: 'plan-model', revision: '1', modelFingerprint: authoredHomeModelFingerprint(stonegate),
+    });
+    expect(authoredHomeRevision(findHome(stonegate.id)!)).toBe('2');
+  });
+
 });
