@@ -221,9 +221,15 @@ describe('the tab strip and Documents', () => {
     expect(screen.getByTestId('documents-om-preview-modal')).toBeTruthy();
     expect(screen.getByTestId('documents-om-preview-modal').textContent).toMatch(/preview matches PPTX/);
     fireEvent.click(screen.getByTestId('documents-om-preview-close'));
+    let resolveGen: (v: unknown) => void = () => {};
+    gen.mockImplementationOnce(() => new Promise(resolve => { resolveGen = resolve; }));
     fireEvent.click(screen.getByTestId('documents-om-generate'));
+    await waitFor(() => expect(screen.getByTestId('documents-om-progress')).toBeTruthy());
+    expect(screen.getByTestId('documents-om-progress').textContent).toMatch(/Building the investment deck/);
+    resolveGen({ gaps: ['Massing / aerial still not attached.'], slides: [], audience: 'bank', audienceLabel: 'Bank Senior Debt', fileStem: 'x' });
     await waitFor(() => expect(gen).toHaveBeenCalledWith('bank'));
     await waitFor(() => expect(screen.getByTestId('documents-om-gaps').textContent).toMatch(/Massing/));
+    expect(screen.queryByTestId('documents-om-progress')).toBeNull();
   });
 });
 

@@ -984,12 +984,24 @@ export const DocumentsPage: React.FC<{
           <p className="mt-1.5 text-[13px] text-gray-600" data-testid="documents-om-audience-detail">{OM_AUDIENCE_DETAIL[audience]}</p>
           <p className="mt-2 text-[14px] text-gray-600">{schemeName} · {saved ? 'Saved' : 'Draft'} revision{revision ? <span className="font-mono"> {revision}</span> : null}</p>
           <div className="mx-auto mt-3 w-full max-w-[22rem]">
-            {previewModel ? (
+            {omBusy ? (
+              <div
+                className="flex min-h-[14rem] items-center justify-center rounded-lg border border-gray-300 bg-[#FFFDF8] p-4 shadow-sm"
+                data-testid="documents-om-preview"
+              >
+                <ProgressRing
+                  label="Building the investment deck"
+                  typicalMs={60_000}
+                  size={72}
+                  runKey={audience}
+                  testid="documents-om-progress"
+                />
+              </div>
+            ) : previewModel ? (
               <button
                 type="button"
                 className="block w-full text-left"
                 onClick={() => setOmPreviewOpen(true)}
-                disabled={!previewModel}
                 title="Open full deck preview (matches PPTX / print PDF)"
               >
                 <OmDeckThumb model={previewModel} planSvg={planSvg} stillDataUrl={stillDataUrl} />
@@ -1022,6 +1034,7 @@ export const DocumentsPage: React.FC<{
               data-testid="documents-om-generate"
               className="rounded-lg bg-blue-600 py-2 text-[15px] font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
               title="Download an audience PPTX built from this revision"
+              aria-busy={omBusy}
             >
               {omBusy ? 'Building deck…' : `Download ${OM_AUDIENCE_LABEL[audience]}`}
             </button>
@@ -1029,7 +1042,7 @@ export const DocumentsPage: React.FC<{
           <div className="mt-3 grid grid-cols-2 gap-3">
             <button
               type="button"
-              disabled={!previewModel || !!blocked}
+              disabled={!previewModel || !!blocked || omBusy}
               onClick={() => setOmPreviewOpen(true)}
               data-testid="documents-preview-draft"
               className="rounded-lg border border-gray-300 bg-white py-2 text-[15px] text-gray-900 hover:bg-gray-50 disabled:opacity-40"
@@ -1037,7 +1050,7 @@ export const DocumentsPage: React.FC<{
             >
               Preview report
             </button>
-            <button type="button" disabled={!set || !!blocked || !!set.blocked} onClick={set?.run} data-testid="documents-exhibit-pdf" className="rounded-lg border border-gray-300 bg-white py-2 text-[15px] text-gray-900 hover:bg-gray-50 disabled:opacity-40" title="Site plan, aerial view, section and street profiles in one PDF">Exhibit set PDF</button>
+            <button type="button" disabled={!set || !!blocked || !!set.blocked || omBusy} onClick={set?.run} data-testid="documents-exhibit-pdf" className="rounded-lg border border-gray-300 bg-white py-2 text-[15px] text-gray-900 hover:bg-gray-50 disabled:opacity-40" title="Site plan, aerial view, section and street profiles in one PDF">Exhibit set PDF</button>
           </div>
           {/* Scheme report (solver receipts) remains under Exports → Open */}
           {report && (
