@@ -1,5 +1,5 @@
 {
-  "version": "site-daylight-v5",
+  "version": "site-daylight-v6",
   "sky": {
     "file": "daylight.hdr",
     "sha256": "cf7ff4bab60967a61e6fc8c0384072705dd2f24e90037d1a508f8ee3f3be93b3",
@@ -35,6 +35,20 @@
       "normal": "asphalt_n.jpg",
       "color_sha256": "ec7ac7402ba67879b3a444bbbda7d26abbb4376b961a06916ebdd5d8b36500a3",
       "normal_sha256": "869233c7955f1097b61f76f18e0eea0e9e9c56bcfa79ab627968d3a6af5edcc3"
+    },
+    "fresh-asphalt": {
+      "source": "https://polyhaven.com/a/clean_asphalt",
+      "license": "CC0",
+      "tile_m": [
+        2.1,
+        2.1
+      ],
+      "roughness": 0.91,
+      "normal_strength": 0.48,
+      "color": "asphalt-fresh.jpg",
+      "normal": "asphalt-fresh_n.jpg",
+      "color_sha256": "13d97e7fb989f66c5f88e834739f7627dc7c25b488661af1045f5837f0480372",
+      "normal_sha256": "42b116cde1f2c6590dd482132a091a8ef30d8ded1bb72991386b098ff55098da"
     },
     "grass": {
       "source": "https://polyhaven.com/a/sparse_grass",

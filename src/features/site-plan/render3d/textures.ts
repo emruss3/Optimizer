@@ -449,7 +449,7 @@ export class Surfaces {
     } else if (kind === 'metalwork') {
       m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.47, metalness: 0.38 });
     } else {
-      const t = DRAW[kind === 'pavers' ? 'asphalt' : kind]();
+      const t = DRAW[kind === 'pavers' || kind === 'fresh-asphalt' ? 'asphalt' : kind]();
       this.tiles.set(kind, t);
       const bump = this.photographic && (kind === 'siding' || kind === 'batten' || kind === 'panel') ? t.bumpScale * 0.46 : t.bumpScale;
       const drawn = new THREE.MeshStandardMaterial({ vertexColors: true, map: t.map, bumpMap: t.bump, bumpScale: bump, roughness: t.roughness, metalness: t.metalness ?? 0 });
@@ -460,7 +460,7 @@ export class Surfaces {
         drawn.polygonOffsetFactor = 1;
         drawn.polygonOffsetUnits = 1;
       }
-      if (this.photographic && (kind === 'grass' || kind === 'asphalt' || kind === 'concrete')) groundPhotoFinish(drawn, kind);
+      if (this.photographic && (kind === 'grass' || kind === 'asphalt' || kind === 'fresh-asphalt' || kind === 'concrete')) groundPhotoFinish(drawn, kind);
       else if (kind === 'grass') drawn.onBeforeCompile = shader => {
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', `#include <common>

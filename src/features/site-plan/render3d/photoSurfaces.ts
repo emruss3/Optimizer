@@ -5,6 +5,7 @@ import type * as THREE from 'three';
 const GROUND_LOOK = {
   grass: { tileBlend: 0.67, variation: 0.27, tone: [0.98, 1.01, 0.93] },
   asphalt: { tileBlend: 0.45, variation: 0.15, tone: [1.01, 1.00, 0.98] },
+  'fresh-asphalt': { tileBlend: 0.53, variation: 0.10, tone: [1.02, 1.00, 0.97] },
   concrete: { tileBlend: 0.23, variation: 0.075, tone: [1.02, 1.00, 0.96] },
 } as const;
 
