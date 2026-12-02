@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
 import { createGroundFrame } from '../scene/frame';
 import {
   esriImageryRequest,
   imageryAspectRatio,
+  loadSatelliteGround,
   localToLonLat,
   lonLatToMercator,
   mapboxImageryRequest,
@@ -88,5 +90,76 @@ describe('satellite ground geo', () => {
     expect(satelliteStaticUrl(NASHVILLE, wide, 'tok_test', 1024)).toContain(`/${mapWide.width}x${mapWide.height}?`);
     expect(satelliteStaticUrl({ latDeg: 0, lonDeg: 0 }, wide, 'tok')).toBeNull();
     expect(satelliteStaticUrl(NASHVILLE, wide, '')).toBeNull();
+  });
+});
+
+describe('loadSatelliteGround Mapbox → Esri fallback', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function stubTextureLoad() {
+    const fakeTex = {
+      colorSpace: '', anisotropy: 0, wrapS: 0, wrapT: 0, needsUpdate: false, dispose: vi.fn(),
+    } as unknown as THREE.Texture;
+    vi.spyOn(THREE.TextureLoader.prototype, 'loadAsync').mockResolvedValue(fakeTex);
+    return fakeTex;
+  }
+
+  it('uses Esri when Mapbox Static returns an error', async () => {
+    stubTextureLoad();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('api.mapbox.com')) {
+        return { ok: false, status: 401, blob: async () => new Blob(['no']) } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        blob: async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }),
+      } as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('URL', Object.assign(URL, {
+      createObjectURL: () => 'blob:test',
+      revokeObjectURL: vi.fn(),
+    }));
+
+    const ground = await loadSatelliteGround({
+      origin: NASHVILLE,
+      extent: 100,
+      token: 'bad-token',
+      size: 512,
+    });
+    expect(ground.source).toBe('esri');
+    expect(fetchMock.mock.calls.some(c => String(c[0]).includes('api.mapbox.com'))).toBe(true);
+    expect(fetchMock.mock.calls.some(c => String(c[0]).includes('arcgisonline.com'))).toBe(true);
+    ground.dispose();
+  });
+
+  it('uses Esri directly when no Mapbox token is configured', async () => {
+    stubTextureLoad();
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      blob: async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }),
+    }) as Response);
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('URL', Object.assign(URL, {
+      createObjectURL: () => 'blob:test',
+      revokeObjectURL: vi.fn(),
+    }));
+
+    const ground = await loadSatelliteGround({
+      origin: NASHVILLE,
+      extent: 80,
+      token: '',
+      size: 256,
+    });
+    expect(ground.source).toBe('esri');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]![0])).toContain('arcgisonline.com');
+    ground.dispose();
   });
 });

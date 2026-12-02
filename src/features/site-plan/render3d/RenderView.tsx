@@ -142,7 +142,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const setSatelliteOn = useCallback((on: boolean) => { rememberSatelliteSurroundings(on); setSatelliteOnState(on); }, []);
   const [satellite, setSatellite] = useState<SatelliteGround | null>(null);
   const [satelliteStatus, setSatelliteStatus] = useState<'off' | 'loading' | 'ready' | 'error'>('off');
-  // Mapbox when configured; otherwise Esri World Imagery (same registration).
+  const [satelliteError, setSatelliteError] = useState<string | null>(null);
+  // Mapbox when configured; Esri World Imagery when Mapbox is missing or fails.
   const canSatellite = !!(data.origin.latDeg || data.origin.lonDeg);
   const satelliteKey = useMemo(() => {
     const o = data.origin;
@@ -158,10 +159,12 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     if (!satelliteOn || !canSatellite) {
       setSatellite(prev => { prev?.dispose(); return null; });
       setSatelliteStatus(satelliteOn && !canSatellite ? 'error' : 'off');
+      setSatelliteError(satelliteOn && !canSatellite ? 'Satellite surroundings need a real parcel origin.' : null);
       return;
     }
     let live = true;
     setSatelliteStatus('loading');
+    setSatelliteError(null);
     loadSatelliteGround({
       origin: data.origin,
       extent: data.extent,
@@ -171,10 +174,12 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       if (!live) { ground.dispose(); return; }
       setSatellite(prev => { prev?.dispose(); return ground; });
       setSatelliteStatus('ready');
-    }).catch(() => {
+      setSatelliteError(null);
+    }).catch((err: unknown) => {
       if (!live) return;
       setSatellite(prev => { prev?.dispose(); return null; });
       setSatelliteStatus('error');
+      setSatelliteError(err instanceof Error ? err.message : 'Could not load satellite imagery for this site.');
     });
     return () => { live = false; };
   }, [satelliteOn, canSatellite, satelliteKey, data.origin, data.extent, data.contextPolygons]);
@@ -969,7 +974,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       {showy && (
-      <div className="absolute top-2 left-2 flex items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm">
+      <div className="absolute top-2 left-2 flex flex-wrap items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm max-w-[min(100%,42rem)]">
         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Materials, planting, light and (unless satellite surroundings is on) the neighbours are illustration, not site data">{present ? 'Illustration · Present' : 'Illustration'}</span>
         <select value={sunKey} onChange={e => setSunKey(e.target.value)} className="border border-gray-200 rounded px-1 py-0.5 bg-white" data-testid="sun-date" aria-label="Date of the sun study">
           {SUN_DATES.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
@@ -984,33 +989,24 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
             Alley pavers
           </label>
         )}
-        <label
-          className={`inline-flex items-center gap-1.5 ${canSatellite ? '' : 'opacity-50'}`}
-          title={canSatellite
-            ? (satelliteStatus === 'error'
-              ? 'Could not load satellite imagery for this site.'
-              : 'Show satellite imagery on neighbouring parcels (Mapbox when configured, otherwise Esri World Imagery). The scheme stays as the plan; illustrated neighbour buildings and woods step back.')
-            : 'Satellite surroundings need a real parcel origin.'}
-        >
-          <input
-            type="checkbox"
-            checked={satelliteOn}
-            disabled={!canSatellite && !satelliteOn}
-            onChange={e => setSatelliteOn(e.target.checked)}
-            data-testid="render-satellite-surroundings"
-          />
-          Satellite
-          {satelliteOn && satelliteStatus === 'loading' ? '…' : satelliteOn && satelliteStatus === 'error' ? ' ✕' : ''}
-        </label>
       </div>
       )}
       {satelliteStatus === 'ready' && satellite?.source === 'esri' && (
         <div
           className="absolute bottom-8 right-2 max-w-[50%] rounded bg-white/85 px-2 py-0.5 text-[9px] leading-snug text-gray-600 shadow-sm"
           data-testid="satellite-esri-attribution"
-          title="Surroundings imagery when Mapbox is not configured"
+          title="Surroundings imagery when Mapbox Static is unavailable"
         >
           Powered by Esri · Sources: Esri, Maxar, Earthstar Geographics, and the GIS User Community
+        </div>
+      )}
+      {satelliteOn && satelliteStatus === 'error' && satelliteError && (
+        <div
+          className="absolute bottom-8 right-2 max-w-[55%] rounded bg-amber-50/95 border border-amber-200 px-2 py-1 text-[10px] leading-snug text-amber-950 shadow-sm"
+          data-testid="satellite-load-error"
+          role="status"
+        >
+          Satellite surroundings unavailable: {satelliteError}
         </div>
       )}
       {!!referenceStudy?.views.length && (
@@ -1018,13 +1014,33 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           {referenceStudy.views.map(view => <button key={view.label} className="rounded border px-2 py-1 disabled:opacity-50" type="button" disabled={!painted} onClick={() => frameStudy(view)}>{view.label}</button>)}
         </div>
       )}
-      <div className="absolute top-2 right-2 flex items-center gap-1 bg-white/90 rounded-lg px-1.5 py-1 text-[11px] shadow-sm">
+      <div className="absolute top-2 right-2 flex flex-wrap items-center justify-end gap-1 bg-white/90 rounded-lg px-1.5 py-1 text-[11px] shadow-sm max-w-[min(100%,36rem)]">
         <button type="button" aria-pressed={planLines} onClick={() => setPlanLines(!planLines)} data-testid="plan-lines"
           title={planLines ? 'Hide the parcel line, buildable envelope, access and hazard areas' : 'Draw the parcel line, buildable envelope, access and hazard areas on the model'}
           className={`mr-1 px-1.5 py-0.5 rounded border ${planLines ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>
           Plan lines
         </button>
         <button className={btn} onClick={() => frame('iso')} data-testid="camera-iso">Aerial</button>
+        {showy && (
+          <label
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-gray-200 bg-white text-gray-700 ${canSatellite ? 'hover:bg-gray-50' : 'opacity-50'}`}
+            title={canSatellite
+              ? (satelliteStatus === 'error'
+                ? (satelliteError ?? 'Could not load satellite imagery for this site.')
+                : 'Drape satellite imagery under neighbouring parcels (Mapbox when it works; otherwise Esri World Imagery). Aerial is only a camera angle — turn Satellite on for the photo ground. The scheme stays as the plan.')
+              : 'Satellite surroundings need a real parcel origin.'}
+          >
+            <input
+              type="checkbox"
+              checked={satelliteOn}
+              disabled={!canSatellite && !satelliteOn}
+              onChange={e => setSatelliteOn(e.target.checked)}
+              data-testid="render-satellite-surroundings"
+            />
+            Satellite
+            {satelliteOn && satelliteStatus === 'loading' ? '…' : satelliteOn && satelliteStatus === 'error' ? ' ✕' : ''}
+          </label>
+        )}
         <button className={btn} onClick={() => frame('top')} data-testid="camera-top">Top</button>
         <button className={btn} onClick={() => frame('street')} data-testid="camera-street">Street</button>
         {showy && data.slabs.some(s => s.approach?.kind === 'walk') && <button className={btn} onClick={() => frame('approach')} data-testid="camera-approach" title="Eye level on the front walk, at the door">Front entry</button>}

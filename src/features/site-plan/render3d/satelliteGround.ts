@@ -214,7 +214,7 @@ export function imageryAspectRatio(req: ImageryRequest): { bbox: number; pixels:
 }
 
 /** Fetch imagery as a blob URL so WebGL textures work even when Image CORS is flaky. */
-async function textureFromUrl(url: string): Promise<THREE.Texture> {
+export async function textureFromUrl(url: string): Promise<THREE.Texture> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Satellite imagery HTTP ${res.status}`);
   const blob = await res.blob();
@@ -226,6 +226,7 @@ async function textureFromUrl(url: string): Promise<THREE.Texture> {
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
     texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+    // Keep the decoded bitmap; GPU upload happens on first draw.
     texture.needsUpdate = true;
     return texture;
   } finally {
@@ -233,18 +234,7 @@ async function textureFromUrl(url: string): Promise<THREE.Texture> {
   }
 }
 
-export async function loadSatelliteGround(opts: {
-  origin: GroundOrigin;
-  extent: number;
-  contextPolygons?: Array<{ polygon: number[][][]; elevation: number }>;
-  token?: string | undefined;
-  size?: number;
-}): Promise<SatelliteGround> {
-  const token = opts.token ?? MAPBOX_TOKEN;
-  const bounds = satelliteBounds(opts.extent, opts.contextPolygons);
-  const req = mapboxImageryRequest(opts.origin, bounds, token ?? '', opts.size)
-    ?? esriImageryRequest(opts.origin, bounds, opts.size);
-  if (!req) throw new Error('Satellite ground needs a real site origin.');
+async function groundFromRequest(req: ImageryRequest, bounds: LocalBounds): Promise<SatelliteGround> {
   const texture = await textureFromUrl(req.url);
   return {
     texture,
@@ -254,6 +244,35 @@ export async function loadSatelliteGround(opts: {
       texture.dispose();
     },
   };
+}
+
+/**
+ * Prefer Mapbox Static when a token is configured; if that request fails
+ * (token scope, billing, 4xx/5xx, non-image body), fall back to Esri World Imagery
+ * so Satellite does not die as a green lawn with a silent ✕.
+ */
+export async function loadSatelliteGround(opts: {
+  origin: GroundOrigin;
+  extent: number;
+  contextPolygons?: Array<{ polygon: number[][][]; elevation: number }>;
+  token?: string | undefined;
+  size?: number;
+}): Promise<SatelliteGround> {
+  const token = opts.token ?? MAPBOX_TOKEN;
+  const bounds = satelliteBounds(opts.extent, opts.contextPolygons);
+  const mapbox = mapboxImageryRequest(opts.origin, bounds, token ?? '', opts.size);
+  const esri = esriImageryRequest(opts.origin, bounds, opts.size);
+  if (!mapbox && !esri) throw new Error('Satellite ground needs a real site origin.');
+
+  if (mapbox) {
+    try {
+      return await groundFromRequest(mapbox, bounds);
+    } catch (err) {
+      if (!esri) throw err;
+      // Mapbox Static is optional; Esri covers the same box when the token cannot serve imagery.
+    }
+  }
+  return groundFromRequest(esri!, bounds);
 }
 
 /** A flat quad in local metres with UVs matching a geo-bounded satellite texture. */
