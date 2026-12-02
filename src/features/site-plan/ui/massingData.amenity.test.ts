@@ -129,3 +129,14 @@ describe('shared 3D amenity model', () => {
     expect(hosted.windows.filter(w => w.polygon[0]![2]! > 4.3)).toEqual(plain.windows.filter(w => w.polygon[0]![2]! > 4.3));
   });
 });
+
+describe('stall stripes paint only stalls you can see (owner, 12-02: stripes in the courtyard)', () => {
+  it('a structured garage paints no stripes or cars on the ground; a surface lot with the same count still does', () => {
+    const garage = element('garage', 'Garage', [rect(0, 0, 60, 12)], { structured: true, levels: 1, parkingSpaces: 44 }, 'parking');
+    const lot = element('lot', 'Parking', [rect(0, 0, 60, 12)], { parkingSpaces: 44 }, 'parking');
+    const g = buildMassingData([garage], {});
+    expect(g.stripes).toHaveLength(0);
+    expect(g.cars.filter(c => c.id.startsWith('car-garage'))).toHaveLength(0);
+    expect(buildMassingData([lot], {}).stripes.length).toBeGreaterThan(0);
+  });
+});
