@@ -16,3 +16,4 @@ battery-out/
 # offline render jobs (scripts/render4k)
 /out/
 __pycache__/
+public/fonts/om/

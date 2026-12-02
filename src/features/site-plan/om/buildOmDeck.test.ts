@@ -35,6 +35,28 @@ describe('omDeckArrayBuffer', () => {
     expect(bytes[1]).toBe(0x4b); // K
   });
 
+  it('uses Callington typefaces and accent colors in the PPTX XML', async () => {
+    const { buffer } = await omDeckArrayBuffer({
+      audience: 'lp',
+      address: '1710 Meharry',
+      schemeName: 'Option 1',
+      revision: 'abc',
+      zoning: 'RM20',
+      acres: 1.7,
+      financials: FIN,
+    });
+    const JSZip = (await import('jszip')).default;
+    const zip = await JSZip.loadAsync(buffer);
+    const slide2 = await zip.file('ppt/slides/slide2.xml')!.async('string');
+    expect(slide2).toMatch(/typeface="Inter Tight"/);
+    expect(slide2).toMatch(/typeface="Inter"/);
+    expect(slide2).toMatch(/srgbClr val="AF8D6E"/i);
+    expect(slide2).toMatch(/srgbClr val="524927"/i);
+    expect(slide2).toMatch(/srgbClr val="FFFDF8"/i);
+    const pres = await zip.file('ppt/presentation.xml')!.async('string');
+    expect(pres).toMatch(/sldSz[^>]*cx="12191/);
+  });
+
   it('still writes when financials are absent', async () => {
     const { model, buffer } = await omDeckArrayBuffer({
       audience: 'ic',
