@@ -69,13 +69,13 @@ export const SUBURBAN_DESIGNS: HomeDesign[] = [
       { level: 0, face: 'front', at: 48, width: 2.7, sill: 2.4, head: 7.9 },
     ],
     levels: [floor('Main', [
-      room('Garage', 0, 0, 22, 24), room('Laundry', 0, 24, 8, 10), room('Mudroom', 8, 24, 8, 10),
-      room('Mechanical', 16, 24, 6, 10), room('Primary bedroom', 0, 34, 15, 14),
+      room('Garage', 0, 0, 22, 24), room('Laundry', 0, 24, 10, 7), room('Mechanical', 0, 31, 10, 3),
+      room('Mudroom', 10, 24, 12, 10), room('Primary bedroom', 0, 34, 15, 14),
       room('Suite hall', 15, 34, 7, 14), room('Dressing', 0, 48, 8, 8), room('Primary bath', 8, 48, 14, 8),
       room('Foyer', 22, 4, 10, 12), room('Bedroom 2', 32, 4, 20, 12),
       room('Bedroom hall', 22, 16, 30, 4), room('Main hall', 22, 20, 5, 12),
       room('Bedroom 3', 27, 20, 14, 12), room('Hall bath', 41, 20, 11, 12, 'full-bath'),
       room('Great room', 22, 32, 30, 12), room('Dining', 22, 44, 16, 12), room('Kitchen', 38, 44, 14, 12),
-    ], 'Foyer~Bedroom hall;Bedroom hall|Bedroom 2;Bedroom hall|Bedroom 3;Bedroom hall|Hall bath;Bedroom hall~Main hall;Main hall~Great room;Great room~Dining;Dining~Kitchen;Great room|Suite hall;Suite hall|Primary bedroom;Primary bedroom|Dressing;Suite hall|Primary bath;Suite hall|Mechanical;Mechanical|Mudroom;Mudroom|Garage;Mudroom|Laundry')],
+    ], 'Foyer~Bedroom hall;Bedroom hall|Bedroom 2;Bedroom hall|Bedroom 3;Bedroom hall|Hall bath;Bedroom hall~Main hall;Main hall~Great room;Great room~Dining;Dining~Kitchen;Great room|Suite hall;Suite hall|Primary bedroom;Primary bedroom|Dressing;Suite hall|Primary bath;Main hall|Mudroom;Mudroom|Mechanical;Mudroom|Garage;Mudroom|Laundry')],
   },
 ];

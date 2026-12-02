@@ -8,7 +8,7 @@ import { buildMassingData } from '../ui/massingData';
 import { assignmentsFromElements, commitConceptBatch, stampHomeAssignment } from './carry';
 import { catalogEvidenceFor } from './catalogEvidence';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './catalogFit';
-import { designBounds, program } from './drawings';
+import { designBounds, program, wallsFor } from './drawings';
 import { housePricingTakeoff } from './pricingTakeoff';
 import { SUBURBAN_DESIGNS } from './suburbanDesigns';
 
@@ -22,6 +22,8 @@ describe('suburban houses on Brittany Park and Nashboro frontage layouts', () =>
     expect(program(willowbend)).toMatchObject({ beds: 3, baths: 2, heated: 2264 });
     expect(designBounds(stonegate).slice(2)).toEqual([46, 61]);
     expect(designBounds(willowbend).slice(2)).toEqual([52, 68]);
+    const keys = wallsFor(willowbend, 0).filter(w => w.other && w.cuts.length).map(w => [w.room, w.other].sort().join('|'));
+    expect(keys).toEqual(expect.arrayContaining(['Garage|Mudroom', 'Main hall|Mudroom', 'Laundry|Mudroom']));
     expect(SUBURBAN_DESIGNS.every(h => catalogEvidenceFor(h.id).kind === 'authored-schematic')).toBe(true);
   });
 

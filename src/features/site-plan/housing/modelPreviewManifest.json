@@ -338,7 +338,7 @@
       }
     },
     "tn-willowbend-ranch-v1": {
-      "fingerprint": "974ae18d",
+      "fingerprint": "f4cd49e3",
       "revision": "1",
       "width": 1280,
       "height": 720,
@@ -348,8 +348,8 @@
           "bytes": 83442
         },
         "rear": {
-          "sha256": "300c3bfbfd4fff7cbcf1bca7f6d4d48e230c54b3e9e328d96f59a0ec080982d7",
-          "bytes": 92864
+          "sha256": "716d9040e7583f66eada94e3f74f078a8d7bb2fec129a10b2065ec8d11b7dd29",
+          "bytes": 92880
         }
       }
     }
