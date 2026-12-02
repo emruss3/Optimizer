@@ -10,6 +10,7 @@
  */
 import type { FinancialsResult } from '../api/planFinancials';
 import type { OmDeckInput, OmSlide } from './deckModel';
+import { formatOmAddress, humanizeProduct, humanizeUnitType } from './omCopy';
 
 const money = (n: number | null | undefined): string =>
   n == null || !Number.isFinite(n) ? '—' : n < 0
@@ -72,11 +73,12 @@ export function buildLpInstitutionalSlides(
   diligence: string[],
 ): OmSlide[] {
   const units = f?.unit_program?.units ?? f?.units ?? null;
-  const rawProduct = f?.product ?? f?.model ?? null;
-  const product = !rawProduct || /^(mf|mf_rental|proforma)$/i.test(rawProduct)
-    ? 'multifamily development'
-    : rawProduct.replace(/_/g, ' ');
-  const byType = f?.unit_program?.by_type ?? [];
+  const product = humanizeProduct(f?.product ?? f?.model);
+  const address = formatOmAddress(input.address);
+  const byType = (f?.unit_program?.by_type ?? []).map(t => ({
+    ...t,
+    unit_type: humanizeUnitType(t.unit_type),
+  }));
   const lp = f?.waterfall?.lp;
   const ops = f?.operations;
   const slides: OmSlide[] = [];
@@ -86,10 +88,10 @@ export function buildLpInstitutionalSlides(
     kind: 'overview',
     title: 'Investment overview',
     narrative: input.thesis?.trim() || (f
-      ? `Parcel Proforma is underwriting a proposed ${product} at ${input.address} for `
-        + `${moneyM(f.uses?.total_uses)}. The capitalization includes ${moneyM(f.sources?.senior_debt_peak)} of senior financing `
+      ? `Underwriting a proposed ${product} at ${address} for `
+        + `${moneyM(f.uses?.total_uses)}. Capitalization includes ${moneyM(f.sources?.senior_debt_peak)} of senior financing `
         + `and ${moneyM(f.sources?.equity)} of equity`
-        + (f.revenue?.stabilized_noi != null ? `, with stabilized NOI modeled at ${moneyM(f.revenue.stabilized_noi)}` : '')
+        + (f.revenue?.stabilized_noi != null ? `, with stabilized NOI at ${moneyM(f.revenue.stabilized_noi)}` : '')
         + (f.yield_and_coverage?.stabilized_yield_on_cost != null
           ? ` (${pct(f.yield_and_coverage.stabilized_yield_on_cost, 2)} yield on cost)`
           : '')
@@ -193,12 +195,13 @@ export function buildLpInstitutionalSlides(
     title: 'Location',
     narrative: [
       input.marketLabel ? `The site is within ${input.marketLabel}.` : null,
-      input.address ? `${input.address}.` : null,
+      address ? `${address}.` : null,
       input.zoning ? `Zoning ${input.zoning}.` : null,
       input.acres != null ? `${input.acres.toFixed(2)} acres.` : null,
+      units != null ? `${units} units financed.` : null,
     ].filter(Boolean).join(' '),
     rows: [
-      ['Address', input.address],
+      ['Address', address],
       ['Market', input.marketLabel?.trim() || '—'],
       ['Zoning', input.zoning ?? '—'],
       ['Acres', input.acres != null ? input.acres.toFixed(2) : '—'],
@@ -275,7 +278,7 @@ export function buildLpInstitutionalSlides(
       kind: 'pricing_band',
       title: 'Unit mix',
       narrative: `The inventory includes ${byType.map(t =>
-        `${t.units != null ? t.units : '—'} ${t.unit_type}${t.units === 1 ? '' : 's'}`
+        `${t.units != null ? t.units : '—'} ${t.unit_type}`
       ).join(', ')}.`,
       callouts: byType.slice(0, 4).map(t => ({
         label: t.unit_type,

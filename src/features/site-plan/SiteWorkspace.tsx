@@ -19,6 +19,7 @@ import { residentialHomes } from './housing/placement';
 import { HOME_DESIGNS } from './housing/originalDesigns';
 import { projectPlansFor } from './housing/projectPlans';
 import { collectOmHomeMedia, designIdsFromElements } from './om/omMedia';
+import { dealMarketLabel } from './om/omCopy';
 import {
   isApartmentMassingPlan,
   schemeAllowsHomeDesigns,
@@ -4384,6 +4385,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       .catch(e => setFinSources(p => (p?.fid === fid ? { fid, state: { status: 'error', error: e instanceof Error ? e.message : String(e) } } : p)));
   }, [contextOgcFid, pricedFin, finSources?.fid]);
   const sourcesForParcel = finSources?.fid === contextOgcFid ? finSources.state : undefined;
+  /** Market line for OM decks — municipality / county / comps, never invented. */
+  const omMarketLabel = useMemo(() => {
+    const src = sourcesForParcel?.status === 'done' ? sourcesForParcel.data : null;
+    const submarket = src?.comps?.map(c => c.submarket?.trim()).find(Boolean) ?? null;
+    return dealMarketLabel({
+      municipalityName: parcel.municipality_name ?? null,
+      county: src?.parcel?.county ?? null,
+      address: parcel.address ?? null,
+      compSubmarket: submarket,
+    });
+  }, [parcel.municipality_name, parcel.address, sourcesForParcel]);
   const detailed = useMemo((): DetailedHeadline | null => {
     if (!pricedFin || !financialsSheet || sourcesForParcel?.status !== 'done') return null;
     try {
@@ -6552,7 +6564,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   revision: scene?.identity.planRevision ?? null,
                   zoning: (parcel.zoning as string | undefined) ?? layoutZoningBase ?? null,
                   acres: mappedAcres ?? parcel.deeded_acres ?? null,
-                  marketLabel: null,
+                  marketLabel: omMarketLabel,
                   planSvg: shellPlanSvg,
                   stillDataUrl: still,
                   floorPlans: homeMedia.floorPlans,
@@ -6602,7 +6614,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   revision: scene?.identity.planRevision ?? null,
                   zoning: (parcel.zoning as string | undefined) ?? layoutZoningBase ?? null,
                   acres: mappedAcres ?? parcel.deeded_acres ?? null,
-                  marketLabel: null,
+                  marketLabel: omMarketLabel,
                   planSvg: shellPlanSvg,
                   stillDataUrl: still,
                   floorPlans: homeMedia.floorPlans,

@@ -97,7 +97,9 @@ describe('buildOmDeckModel', () => {
     const unitMix = model.slides.find(s => s.kind === 'pricing_band' && s.title === 'Unit mix');
     expect(unitMix?.tables?.[0]?.body?.length).toBeGreaterThan(0);
     expect(unitMix?.bullets?.every(b => !/^a unit/i.test(b))).toBe(true); // no Land→Exit arrows on mix
-    expect(model.slides[0].narrative).not.toMatch(/\bmf\b/i);
+    expect(model.slides[0].narrative).not.toMatch(/\bmf(_|\s)?/i);
+    expect(model.slides[0].narrative).toMatch(/multifamily|garden multifamily|podium multifamily/i);
+    expect(model.slides[0].subtitle).not.toMatch(/Current plan \(not a saved option\)/i);
     // No separate waterfall / equity-ask / fake market chart slides
     expect(kinds).not.toContain('waterfall');
     expect(kinds).not.toContain('equity_ask');
@@ -127,6 +129,27 @@ describe('buildOmDeckModel', () => {
     // Null / missing figures use em dashes, not $0
     const overviewRows = overview.tables?.flatMap(t => t.body) ?? [];
     expect(overviewRows.every(row => !row.some(cell => cell === '$0'))).toBe(true);
+  });
+
+  it('scrubs mf_garden and UI scheme placeholders using deal inputs', () => {
+    const model = buildOmDeckModel({
+      ...base,
+      audience: 'lp',
+      address: '1710 MEHARRY BLVD',
+      schemeName: 'Current plan (not a saved option)',
+      financials: { ...FIN, product: 'mf_garden' },
+    });
+    const title = model.slides[0];
+    expect(title.title).toBe('1710');
+    expect(title.titleLine2).toBe('Meharry Blvd');
+    expect(title.narrative).toMatch(/garden multifamily/i);
+    expect(title.narrative).not.toMatch(/mf[_\s]?garden/i);
+    expect(title.subtitle).toMatch(/Proposed layout/);
+    const overview = model.slides.find(s => s.kind === 'overview')!;
+    expect(overview.narrative).toMatch(/garden multifamily/i);
+    expect(overview.narrative).not.toMatch(/mf[_\s]?garden|Parcel Proforma is underwriting/i);
+    const mix = model.slides.find(s => s.title === 'Unit mix');
+    expect(mix?.callouts?.some(c => c.label === '1 bed')).toBe(true);
   });
 
   it('attaches site plan, floor-plan and elevation slides when media is provided', () => {

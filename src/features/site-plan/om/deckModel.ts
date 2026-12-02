@@ -8,6 +8,11 @@ import type { FinancialsResult } from '../api/planFinancials';
 import type { OmAudience } from './audiences';
 import { OM_AUDIENCE_LABEL } from './audiences';
 import { buildLpInstitutionalSlides } from './lpInstitutional';
+import {
+  formatOmAddress,
+  formatOmSchemeName,
+  humanizeProduct,
+} from './omCopy';
 import type { OmElevationPlate, OmFloorPlanPlate } from './omMedia';
 
 export interface OmDeckInput {
@@ -145,26 +150,20 @@ function seniorAttach(f: FinancialsResult | null): number | null {
   return null;
 }
 
-function humanizeProduct(raw: string | null | undefined): string {
-  if (!raw) return 'multifamily development';
-  const key = raw.trim().toLowerCase();
-  if (key === 'mf' || key === 'mf_rental' || key === 'proforma') return 'multifamily development';
-  return raw.replace(/_/g, ' ');
-}
-
 function titleSlide(input: OmDeckInput): OmSlide {
   const units = input.financials?.units ?? input.financials?.unit_program?.units;
   const product = humanizeProduct(input.financials?.product ?? input.financials?.model);
+  const scheme = formatOmSchemeName(input.schemeName);
   // Callington title is full-bleed photography + display address — still rides along when present.
   const placeBits = [
     input.zoning ? `Zoning ${input.zoning}` : null,
     input.acres != null ? `${input.acres.toFixed(2)} ac` : null,
     units != null ? `${units} units` : null,
-    input.schemeName,
+    scheme,
   ].filter(Boolean).join(' · ');
 
   // Stack the street address Callington-style when possible ("1710" / "Meharry Blvd").
-  const addr = input.address.trim();
+  const addr = formatOmAddress(input.address);
   const addrParts = addr.split(/\s+/);
   let title = addr;
   let titleLine2: string | undefined;
@@ -198,7 +197,7 @@ function titleSlide(input: OmDeckInput): OmSlide {
     ic: {
       eyebrow: 'Internal investment committee memo',
       thesis: input.thesis?.trim()
-        || `IC decision frame for ${input.schemeName} — recommendation inputs, sensitivities and open diligence.`,
+        || `IC decision frame for ${scheme} — recommendation inputs, sensitivities and open diligence.`,
     },
   };
 
