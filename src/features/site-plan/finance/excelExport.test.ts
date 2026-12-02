@@ -29,6 +29,21 @@ describe('the Excel export', () => {
     expect((p.getCell('P22').value as { formula: string }).formula).toBe('P17-P18-P19-P20-P21');
   });
 
+  it('writes the budget line items on 05 as shares of calc_hard and calc_soft, so the detail ties to the model', async () => {
+    const wb = await buildWorkbook({ basis, cases: cases(), current: 'Base case', address: '45 Vantage Way', zoning: 'MUG', planLine: 'Scheme B', fin: VANTAGE_FIN,
+      budgetDetail: { source: 'DELUX WeHo', hard: [{ group: 'Site work', line: 'Earthwork', amount: 300, source: 'SOV' }, { group: 'Building', line: 'Plumbing', amount: 700, source: 'SOV' }],
+        soft: [{ line: 'Architecture and engineering', amount: 1, source: 'owner budget' }] } });
+    const s = wb.getWorksheet('05 Budget & Basis')!;
+    const cells: Array<{ v: unknown; addr: string }> = [];
+    s.eachRow(r => r.eachCell(c => cells.push({ v: c.value, addr: c.address })));
+    const at = (txt: string) => cells.find(c => typeof c.v === 'string' && (c.v as string).trim() === txt)!.addr;
+    const row = (txt: string) => Number(at(txt).replace(/^[A-Z]+/, ''));
+    expect(cells.some(c => typeof c.v === 'string' && (c.v as string).startsWith('Hard cost detail'))).toBe(true);
+    expect(s.getCell(`D${row('Plumbing')}`).value).toBeCloseTo(0.7, 6);
+    expect((s.getCell(`B${row('Plumbing')}`).value as { formula: string }).formula).toBe(`calc_hard*D${row('Plumbing')}`);
+    expect((s.getCell(`B${row('Architecture and engineering')}`).value as { formula: string }).formula).toBe(`calc_soft*D${row('Architecture and engineering')}`);
+  });
+
   const soffice = ['/usr/bin/soffice', '/usr/bin/libreoffice'].find(existsSync);
   it.runIf(!!soffice)('recalculated by a spreadsheet, the formulas reproduce the app (12 Tie-Out has no failures)', async () => {
     const o: Partial<ModelValues> = { land: 5_000_000, exit_cap: 0.045 }; // a deal with promote, so every tier is exercised

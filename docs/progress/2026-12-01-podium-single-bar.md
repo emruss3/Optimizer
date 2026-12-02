@@ -143,3 +143,17 @@ should be () so it's easier to follow."
 - Data gap, not fixed: cost.public_building holds 12,458 buildings built up to 2023, so new-home comps stop at sales in
   2024 though deeds run to 2026-11. Re-pulling the full assessor building file would let the lookback shorten.
 - Money and percent figures show negatives as ($0.74M); values that round to zero carry no sign.
+
+# Development Budget line by line (2026-12-02)
+
+Owner: "The Development budget doesn't have enough detail. You should be able to dig further into soft costs, hard
+costs, etc." (with the Callington Carlyle workbook's capital budget as the example).
+
+- Engine (release mf-budget-template-1): public.fn_mf_budget_template() returns DELUX WeHo's (Three Points, 134 units,
+  wood over podium) final GC schedule of values as 25 hard-cost lines in three groups (site work, building trades, GC fee
+  and markups; change orders excluded since the model carries contingency) and its owner-budget soft costs as 7 lines
+  (A&E and equipment as recorded; its $2.1M construction soft cost line split by CHOSEN shares, marked). PostgREST anon 200.
+- App: a Budget detail card on the Development Budget tab; click a group to open it; each line shows amount, $/GSF,
+  $/unit, share and source. Editing a line moves the case's hard cost per GSF or soft-cost share, so the cash flow,
+  returns and export follow; unedited lines share the rest in template proportion; reset returns a line to proportion.
+- Excel: 05 Budget & Basis lists the hard and soft line items as shares of calc_hard and calc_soft (live formulas).

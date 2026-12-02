@@ -41,6 +41,8 @@ export interface WorkbookInput {
   zoning: string | null;
   planLine: string | null;
   fin: FinancialsResult;
+  /** the Development Budget's line items for the current case (hard and soft), when the template loaded */
+  budgetDetail?: { source: string; hard: Array<{ group: string; line: string; amount: number; source: string }>; soft: Array<{ line: string; amount: number; source: string }> } | undefined;
 }
 
 type WS = ExcelJS.Worksheet;
@@ -407,6 +409,31 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   band(s05, br, ['Fee', 'Amount', 'Quantity', 'Rate', 'Unit']); br++;
   for (const fl of basis.feeLines) { text(s05, `A${br}`, fl.line); put(s05, `B${br}`, fl.amount, ACCT, 'input'); put(s05, `C${br}`, fl.qty ?? 0, NUM, 'input'); put(s05, `D${br}`, fl.rate ?? 0, '#,##0.00', 'input'); text(s05, `E${br}`, fl.qty_unit ?? '', { note: true }); br++; }
   text(s05, `A${br}`, 'Fee lines total (07 in_city_fees holds the value the model uses)', { note: true }); put(s05, `B${br}`, f(`SUM(B${br - basis.feeLines.length}:B${br - 1})`));
+  // line items (owner, 12-02: dig into soft and hard costs): each line is its share of the model's hard or soft total, so
+  // the detail always ties to calc_hard / calc_soft; edit a share in blue to move a line, the total stays the model's
+  const bd = i.budgetDetail;
+  if (bd && (bd.hard.length || bd.soft.length)) {
+    const section = (title: string, total: string, rows: Array<{ group?: string; line: string; amount: number; source: string }>) => {
+      br += 2;
+      text(s05, `A${br}`, title, { bold: true }); br++;
+      band(s05, br, ['Line', 'Amount', '$ / GSF', 'Share', 'Basis']); br++;
+      const sum = rows.reduce((t, r) => t + r.amount, 0) || 1;
+      const first = br;
+      let group = '';
+      for (const r of rows) {
+        if (r.group && r.group !== group) { group = r.group; text(s05, `A${br}`, group, { bold: true }); br++; }
+        text(s05, `A${br}`, `${r.group ? '  ' : ''}${r.line}`);
+        put(s05, `D${br}`, r.amount / sum, PCT, 'input');
+        put(s05, `B${br}`, f(`${total}*D${br}`));
+        put(s05, `C${br}`, f(`IF(in_gsf>0,B${br}/in_gsf,0)`), '#,##0.00');
+        text(s05, `E${br}`, r.source, { note: true });
+        br++;
+      }
+      text(s05, `A${br}`, 'Total (ties to the model)', { bold: true }); put(s05, `B${br}`, f(`SUMIF(D${first}:D${br - 1},">0",B${first}:B${br - 1})`)); put(s05, `D${br}`, f(`SUM(D${first}:D${br - 1})`), PCT);
+    };
+    section(`Hard cost detail (calc_hard) · template: ${bd.source}`, 'calc_hard', bd.hard);
+    section('Soft cost detail (calc_soft)', 'calc_soft', bd.soft);
+  }
 
   /* ---------- 06 Tax Sensitivity ---------- */
   band(s06, 3, ['Assessor appraisal, share of direct cost', 'Annual tax', 'Stabilized NOI', 'Yield on cost', 'Value at exit cap']);
