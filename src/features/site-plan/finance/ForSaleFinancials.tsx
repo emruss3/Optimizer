@@ -8,6 +8,7 @@ import { RotateCcw, Download } from 'lucide-react';
 import type { FinancialsResult } from '../api/planFinancials';
 import { fetchProformaSources, type ProformaSources, type SourcesState } from './sources';
 import { supabase } from '../../../lib/supabase';
+import { HouseSaleEvidence, type ClosedHouseSale } from './HouseSaleEvidence';
 import { LandAcquisition } from './LandAcquisition';
 import { landBasisLabel, type LandTerms } from './supportedLand';
 import { missingSaleBasis, forSaleLand, runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
@@ -19,7 +20,7 @@ interface Spec { key: ForSaleKey; label: string; group: 'Program and price' | 'C
 const mult = (x: number) => (Number.isFinite(x) ? `${x.toFixed(2)}×` : '—');
 const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
 
-export type ForSaleEdits = Partial<ForSaleValues> & LandTerms;
+export type ForSaleEdits = Partial<ForSaleValues> & LandTerms & { closedSales?: ClosedHouseSale[] };
 export function forSaleCase(specs: Spec[], edits: ForSaleEdits) {
   const values = { ...Object.fromEntries(specs.map(s => [s.key, s.value])), ...edits } as ForSaleValues;
   if (values.homes === 1 && edits.gc_fee_rate == null && edits.gc_fee_per_home != null) {
@@ -180,6 +181,37 @@ const CadenceChart: React.FC<{ r: ForSaleResult }> = ({ r }) => {
   );
 };
 
+function HouseDecision({ values, result, askingPrice }: {
+  values: ForSaleValues; result: ForSaleResult; askingPrice?: number | null | undefined;
+}) {
+  const keep = 1 - values.selling_cost_pct;
+  const scenarios: Array<readonly [string, ForSaleResult]> = [
+    ['Underwritten purchase', result] as const,
+    ...(askingPrice != null && askingPrice !== values.land
+      ? [['Seller ask', runForSale({ ...values, land: askingPrice })] as const] : []),
+  ];
+  const stresses = [
+    ['Resale down 5%', { ...values, price_per_home: values.price_per_home * 0.95 }],
+    ['Closing delayed 3 months', { ...values, sale_lag_months: values.sale_lag_months + 3 }],
+    ['Direct build cost up 10%', { ...values, vertical_psf: values.vertical_psf * 1.10 }],
+  ] as const;
+  const priced = values.price_per_home > 0;
+  return <Card title="House bid & sale" subtitle="Required resale is the gross price at closing. Each stress keeps the underwritten lot price fixed." testid="fs-house-decision">
+    <Table cols={['Purchase basis', 'Lot price', 'Profit', 'Break-even resale', 'Resale for target', 'Target $/heated SF']}
+      rows={scenarios.map(([label, scenario]) => {
+        const breakEven = keep > 0 ? scenario.totals.totalCost / keep : NaN;
+        const target = values.target_margin_on_cost >= 0 ? breakEven * (1 + values.target_margin_on_cost) : NaN;
+        return [label, usd(scenario.totals.land), priced ? usd(scenario.totals.profit) : 'Enter resale',
+          usd(breakEven), usd(target), usd(values.home_sf > 0 ? target / values.home_sf : NaN)];
+      })} />
+    {priced && <Table cols={['Downside at the same lot price', 'Profit', 'Change in profit', 'Closing month']}
+      rows={stresses.map(([label, inputs]) => {
+        const stress = runForSale(inputs);
+        return [label, usd(stress.totals.profit), usd(stress.totals.profit - result.totals.profit), String(stress.timeline.lastClosing)];
+      })} />}
+  </Card>;
+}
+
 export const ForSaleFinancials: React.FC<{
   /** null while the engine is still pricing the design (audit db04c14: the view shows from the start) */
   fin: FinancialsResult | null;
@@ -248,6 +280,7 @@ export const ForSaleFinancials: React.FC<{
   const rowsCf = gran === 'Annual'
     ? ys.map(y => ({ label: y.year ? `Year ${y.year}` : 'At close', starts: y.starts, closings: y.closings, site: y.landAndSite, vertical: y.vertical, sales: y.netSales, draw: y.draw, repay: y.repay, interest: y.interest, inn: y.contribution, out: y.distribution, cf: y.cf }))
     : r.months.map(m => ({ label: m.m ? `Month ${m.m}` : 'At close', starts: m.starts, closings: m.closings, site: m.landAndSite, vertical: m.vertical, sales: m.netSales, draw: m.draw, repay: m.repay, interest: m.interest + m.loanFee, inn: m.contribution, out: m.distribution, cf: m.cf }));
+  const amount = values.homes === 1 ? usd : mm;
   const fmt = gran === 'Annual' ? (x: number) => mm(x) : usd;
   const tot = (k: keyof (typeof rowsCf)[number]) => rowsCf.reduce((s, x) => s + (x[k] as number), 0);
   return (
@@ -264,7 +297,7 @@ export const ForSaleFinancials: React.FC<{
             void (async () => {
               try {
                 const [{ buildForSaleWorkbook }, { downloadWorkbook }] = await Promise.all([import('./forSaleExcel'), import('./excelExport')]);
-                const wb = await buildForSaleWorkbook({ specs, landBasis: landBasisLabel(over.land !== undefined, over.askingPrice), askingPrice: over.askingPrice, values, result: r, address, zoning: null, planLine: planLine ?? null });
+                const wb = await buildForSaleWorkbook({ specs, closedSales: over.closedSales ?? [], landBasis: landBasisLabel(over.land !== undefined, over.askingPrice), askingPrice: over.askingPrice, values, result: r, address, zoning: null, planLine: planLine ?? null });
                 await downloadWorkbook(wb, `${address.replace(/[^\w ]+/g, '').trim()} For-Sale Proforma.xlsx`);
                 setToast('Workbook downloaded: the rolling cadence as live formulas, every input sourced on 07 Assumptions, and a tie-out to these figures.');
               } catch (e) { setToast(`The workbook did not build: ${e instanceof Error ? e.message : String(e)}`); }
@@ -273,15 +306,24 @@ export const ForSaleFinancials: React.FC<{
           }}><Download className="h-4 w-4" />Export Excel</button>
       </div>
       {toast && <p className="rounded-lg bg-gray-900 px-3 py-2 text-sm text-white" role="status" data-testid="fs-toast">{toast}</p>}
-      <div className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-[14px] text-gray-700" data-testid="fs-basis">
+      {values.homes !== 1 && <div className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-[14px] text-gray-700" data-testid="fs-basis">
         <span className="mr-2 rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[12px] font-semibold text-blue-700">Rolling build and sell</span>
         {n0(values.homes)} {kind === 'th' ? 'townhomes' : 'homes'} start {n0(values.starts_per_month, 1)} a month once the site is ready and close at {n0(values.sales_per_month, 1)} a month. Sales pay the next starts before any equity is called, so equity goes in once and peaks once.
         <span className="ml-2 text-gray-500">{edited ? `${edited} input${edited === 1 ? '' : 's'} edited` : 'All inputs from their sources'}</span>
-      </div>
+      </div>}
       <LandAcquisition missing={missingSaleBasis(values)} shortfall={limit === null && !missingSaleBasis(values) ?
         `At $0 land cost, this design earns ${pc(runForSale({ ...values, land: 0 }).totals.marginOnCost, 2)} against your ${pc(values.target_margin_on_cost)} target.` : undefined} limit={limit} target={`${pc(values.target_margin_on_cost)} profit on cost`} price={values.land} ask={over.askingPrice}
         homes={values.homes} locked={over.land !== undefined} onAsk={askingPrice => setOver(o => ({ ...o, askingPrice }))}
         onLock={land => setOver(o => ({ ...o, land }))} onReset={() => setOver(o => { const next = { ...o }; delete next.land; return next; })} />
+      {values.homes === 1 && <>
+        <HouseDecision values={values} result={r} askingPrice={over.askingPrice} />
+        <p className="px-1 text-sm text-gray-700">Resale assumption {usd(values.price_per_home)} · {over.price_per_home !== undefined
+          ? 'Manual override' : specs.find(spec => spec.key === 'price_per_home')?.source}</p>
+        <HouseSaleEvidence key={`${ogcFid}-${planKey ?? ''}`} sales={over.closedSales ?? []}
+          requiredPsf={values.home_sf > 0 && values.selling_cost_pct < 1 && values.target_margin_on_cost >= 0
+            ? t.totalCost * (1 + values.target_margin_on_cost) / ((1 - values.selling_cost_pct) * values.home_sf) : null}
+          onChange={closedSales => setOver(o => ({ ...o, closedSales }))} />
+      </>}
       {fin.house_pricing && (
         <Card title="House mix from the drawing" testid="fs-house-mix"
           subtitle="The model uses one vertical cost rate and one sale rate per square foot. This schedule supplies the home count and conditioned area. It does not set bespoke rates by design.">
@@ -301,21 +343,26 @@ export const ForSaleFinancials: React.FC<{
       )}
       <div className="grid grid-cols-2 divide-gray-200 rounded-xl border border-gray-200 bg-white sm:grid-cols-5 sm:divide-x" data-testid="fs-kpis">
         {([
-          ['Net sales', mm(t.netSales), `${usd(t.pricePerHome)} a home before selling costs`],
-          ['Profit', mm(t.profit), `${pc(t.marginOnCost)} on cost · ${pc(t.marginOnRevenue)} of revenue`],
-          ['Peak equity', mm(c.peakEquity), `month ${c.peakEquityMonth}`],
-          ['Peak debt', mm(c.peakDebt), `month ${c.peakDebtMonth}`],
+          ['Net sales', amount(t.netSales), `${usd(t.pricePerHome)} a home before selling costs`],
+          ['Profit', amount(t.profit), `${pc(t.marginOnCost)} on cost · ${pc(t.marginOnRevenue)} of revenue`],
+          ['Peak equity', amount(c.peakEquity), `month ${c.peakEquityMonth}`],
+          ['Peak debt', amount(c.peakDebt), `month ${c.peakDebtMonth}`],
           ['Levered IRR', pc(r.returns.irr), `${mult(r.returns.multiple)} equity multiple · ${r.timeline.duration} months`],
         ] as const).map(([k, v, s]) => <div key={k} className="p-4"><div className="text-[13px] text-gray-600">{k}</div><div className="text-[28px] font-semibold tabular-nums text-gray-900">{v}</div><div className="text-[12px] text-gray-500">{s}</div></div>)}
       </div>
       <Card title="Capital over time" subtitle="Equity and the loan each rise to one peak while the first homes are built, then fall as closings repay the loan and return equity." testid="fs-capital">
         <CapitalChart r={r} />
       </Card>
-      <Card title="Build and sell cadence" subtitle={`Site work for ${r.timeline.siteReady} months, starts from month ${r.timeline.firstStart} to ${r.timeline.lastStart}, closings from month ${r.timeline.firstClosing} to ${r.timeline.lastClosing}. A sales pace below the starts pace leaves finished homes waiting.`} testid="fs-cadence">
+      {values.homes === 1 ? <Card title="House timeline" testid="fs-timeline">
+        <Table cols={['Lot purchase', 'Site ready', 'Start build', 'Finish build', 'Close sale']} rows={[[
+          0, r.timeline.siteReady, r.timeline.firstStart, r.timeline.firstStart + Math.max(1, Math.round(values.build_months)) - 1,
+          r.timeline.lastClosing,
+        ].map(month => `Month ${month}`)]} />
+      </Card> : <Card title="Build and sell cadence" subtitle={`Site work for ${r.timeline.siteReady} months, starts from month ${r.timeline.firstStart} to ${r.timeline.lastStart}, closings from month ${r.timeline.firstClosing} to ${r.timeline.lastClosing}. A sales pace below the starts pace leaves finished homes waiting.`} testid="fs-cadence">
         <CadenceChart r={r} />
-      </Card>
+      </Card>}
       <Card title="Inputs" subtitle="Edit any input; reset returns it to its source." testid="fs-inputs">
-        <Table cols={['Input', 'Value', 'Source']} maxW="" colW={['w-[15rem]', 'w-[13rem]', '']} rows={specs.map(s => [
+        <Table cols={['Input', 'Value', 'Source']} maxW="" colW={['w-[15rem]', 'w-[13rem]', '']} rows={specs.filter(s => values.homes !== 1 || (s.key !== 'starts_per_month' && s.key !== 'sales_per_month')).map(s => [
           <span key="l" className="text-gray-900">{s.label}<span className="block text-[11px] text-gray-400">{s.group}</span></span>,
           <Field key="f" spec={s} value={values[s.key]} edited={over[s.key] !== undefined || (s.key === 'gc_fee_rate' && over.gc_fee_per_home !== undefined)} onSet={v => setOver(o => {
             const next = { ...o, [s.key]: s.key === 'gc_sitework_share' ? Math.min(1, Math.max(0, v)) : s.key === 'gc_fee_rate' ? Math.max(0, v) : v };

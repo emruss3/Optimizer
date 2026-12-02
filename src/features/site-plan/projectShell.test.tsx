@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { initialProjectTab, nextProjectTab, parseProjectTab, serializeProjectTab } from './projectTabs';
 import { baselineGap, impactRows, LAND_NOT_MODELED, pricingKey, readBaseline, sameSheet, writeBaseline, type ImpactBaseline } from './api/financialImpact';
 import { complianceFindings } from './api/complianceSummary';
@@ -178,7 +178,36 @@ describe('the tab strip and Documents', () => {
     rerender(docs('Generate a plan first', [{ key: 'site-plan', run }]));
     expect((screen.getByTestId('documents-open-sheets') as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId('documents-blocked').textContent).toBe('Generate a plan first');
-    expect(screen.getByTestId('documents-om').textContent).toMatch(/not generated in the app yet/);
+    expect(screen.getByTestId('documents-om-audience')).toBeTruthy();
+    expect(screen.getByTestId('documents-om-generate').textContent).toMatch(/LP Investor Deck/);
+    expect((screen.getByTestId('documents-om-generate') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('downloads an audience OM when Generate is wired and ready', async () => {
+    const gen = vi.fn().mockResolvedValue({ gaps: ['Massing / aerial still not attached.'], slides: [], audience: 'lp', audienceLabel: 'LP Investor Deck', fileStem: 'x' });
+    const parts: PackagePart[] = [
+      { key: 'summary', label: 'Executive summary', status: 'included', detail: 'In the OM.' },
+      { key: 'plans', label: 'Site plan & sections', status: 'included', detail: 'Exhibit set.' },
+    ];
+    render(
+      <DocumentsPage
+        address="1 Main"
+        schemeName="Plan"
+        revision="abc"
+        saved={false}
+        parts={parts}
+        planSvg={null}
+        blocked={null}
+        choices={[{ key: 'report', run: vi.fn() }]}
+        omReady
+        onGenerateOmDeck={gen}
+      />,
+    );
+    fireEvent.change(screen.getByTestId('documents-om-audience'), { target: { value: 'bank' } });
+    expect(screen.getByTestId('documents-om-generate').textContent).toMatch(/Bank Senior Debt/);
+    fireEvent.click(screen.getByTestId('documents-om-generate'));
+    await waitFor(() => expect(gen).toHaveBeenCalledWith('bank'));
+    await waitFor(() => expect(screen.getByTestId('documents-om-gaps').textContent).toMatch(/Massing/));
   });
 });
 

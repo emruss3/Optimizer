@@ -17,6 +17,7 @@ export type Surface =
   | 'panel'      // fibre-cement panels with joints
   | 'concrete'
   | 'asphalt'
+  | 'fresh-asphalt'
   | 'pavers'
   | 'grass'
   | 'soil'       // exposed mineral topsoil at landscaped edges

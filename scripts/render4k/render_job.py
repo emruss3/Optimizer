@@ -236,6 +236,7 @@ def _ground_photo_variation(nt, slot, base):
     stops = {
         "grass": ((0.79, 0.93, 0.78, 1), (1.13, 1.02, 0.89, 1)),
         "asphalt": ((0.86, 0.86, 0.86, 1), (1.08, 1.07, 1.04, 1)),
+        "fresh-asphalt": ((0.92, 0.92, 0.90, 1), (1.06, 1.05, 1.01, 1)),
         "concrete": ((0.91, 0.90, 0.86, 1), (1.05, 1.04, 1.02, 1)),
     }
     if slot not in stops:
@@ -431,7 +432,7 @@ def slot_material(slot):
         link(_mix(nt, _mix(nt, tint, broad.outputs["Fac"], 0.13), fine.outputs["Fac"], 0.12), bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.97
         _bump(nt, bsdf, fine.outputs["Fac"], 0.42, 0.006)
-    elif slot == "asphalt":
+    elif slot in ("asphalt", "fresh-asphalt"):
         fine, broad = _noise(nt, 40.0), _noise(nt, 0.35, 3.0)
         link(_mix(nt, _mix(nt, tint, broad.outputs["Fac"], 0.35), fine.outputs["Fac"], 0.25), bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.92
@@ -637,7 +638,7 @@ def daylight_pass(job, meshes, catalog=None):
 # Fetched by fetch_assets.py into a cache; assets.lock.json there says what is in it.
 
 WALL_SLOTS = {"brick", "siding", "plaster", "shingle"}
-GROUND_SLOTS = {"asphalt", "concrete", "grass"}
+GROUND_SLOTS = {"asphalt", "fresh-asphalt", "concrete", "grass"}
 
 
 def _mean_colour(path):

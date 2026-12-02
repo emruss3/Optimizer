@@ -42,6 +42,7 @@
     "lucide-react": "^0.344.0",
     "mapbox-gl": "^3.0.1",
     "polygon-clipping": "^0.15.7",
+    "pptxgenjs": "^4.0.1",
     "proj4": "^2.9.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

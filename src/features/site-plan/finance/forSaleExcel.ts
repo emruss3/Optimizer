@@ -17,7 +17,9 @@ import { sheet, band, text, put, f, colName, ACCT, NUM, PCT, MULT, FONT } from '
 import { missingSaleBasis, forSaleLand, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 
 export interface ForSaleSpecLike { key: keyof ForSaleValues; label: string; group: string; unit: string; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean }
+import type { ClosedHouseSale } from './HouseSaleEvidence';
 export interface ForSaleWorkbookInput {
+  closedSales?: ClosedHouseSale[];
   landBasis?: string;
   askingPrice?: number | undefined;
   specs: ForSaleSpecLike[];
@@ -326,7 +328,56 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     for (const [l, ref, fmt] of rows) { text(s01, `A${sr}`, l); put(s01, `B${sr}`, f(ref), fmt); sr++; }
     sr++;
   };
-  block('Program and cadence', [['Homes', 'calc_N', NUM], ['Sale price per home', 'in_price_per_home', ACCT], ['Starts per month', 'in_starts_per_month', '0.00'], ['Sales per month', 'in_sales_per_month', '0.00'],
+  if (i.values.homes === 1) {
+    const breakEven = 'ret_total_cost/(1-in_selling_cost_pct)';
+    const target = `(${breakEven})*(1+in_target_margin_on_cost)`;
+    // For one closing the entire drawn balance remains outstanding in each extra month.
+    const drawn = '(calc_horizontal+ret_vertical)*in_loan_ltc';
+    const delayedCost = `ret_total_cost+(${drawn})*3*calc_rate/12+(${drawn}-ret_peak_debt)*in_loan_fee_pct`;
+    // Incremental vertical spend is drawn evenly during construction. If sold on completion,
+    // the final draw is repaid before month-end and does not increase the peak loan fee.
+    const buildIncrease = '0.10*calc_hard_base*(1+in_cost_growth)^((calc_H+1)/12)*(1+in_soft_pct)';
+    const carryAndFee = '1+in_loan_ltc*((calc_B/2+calc_lag)*calc_rate/12+(1-IF(calc_lag=0,1/calc_B,0))*in_loan_fee_pct)';
+    block('House bid & sale', [
+      ['Underwritten lot price', 'in_land', ACCT],
+      ['Supported lot price', 'ret_supported_land', ACCT],
+      ['Profit at underwritten price', 'IF(in_price_per_home>0,ret_profit,"Enter resale")', ACCT],
+      ['Break-even gross resale at closing', `IF(in_selling_cost_pct<1,${breakEven},"Unavailable")`, ACCT],
+      ['Gross resale for target profit on cost', `IF(AND(in_selling_cost_pct<1,in_target_margin_on_cost>=0),${target},"Unavailable")`, ACCT],
+      ['Target resale per heated SF', `IF(AND(in_home_sf>0,in_selling_cost_pct<1,in_target_margin_on_cost>=0),${target}/in_home_sf,"Unavailable")`, ACCT],
+      ['Profit with resale down 5%', 'IF(in_price_per_home>0,0.95*ret_net_sales-ret_total_cost,"Enter resale")', ACCT],
+      ['Profit with closing 3 months later', `IF(in_price_per_home>0,ret_net_sales*(1+in_price_growth)^(3/12)-(${delayedCost}),"Enter resale")`, ACCT],
+      ['Profit with direct build cost up 10%', `IF(in_price_per_home>0,ret_profit-(${buildIncrease})*(${carryAndFee}),"Enter resale")`, ACCT],
+      ['Peak equity', 'ret_peak_equity', ACCT], ['Peak debt', 'ret_peak_debt', ACCT],
+      ['Target profit on cost', 'in_target_margin_on_cost', PCT],
+      ['Start build · month', 'calc_H+1', NUM], ['Finish build · month', 'calc_H+calc_B', NUM],
+      ['Close sale · month', 'calc_first', NUM],
+    ]);
+    const comps = sheet(wb, '13 Closed Sales', 'Closed-sale evidence entered for this design', [38, 18, 18, 18, 18, 16, 52, 20]);
+    band(comps, 3, ['Address', 'Closing date', 'Closed price', 'Finished SF', '$ / finished SF', 'Included (1/0)', 'Record source', 'Included $ / SF']);
+    const sales = i.closedSales ?? [];
+    sales.forEach((sale, index) => {
+      const row = index + 4;
+      text(comps, `A${row}`, sale.address); text(comps, `B${row}`, sale.date);
+      put(comps, `C${row}`, sale.price, ACCT, 'input'); put(comps, `D${row}`, sale.finishedSf, NUM, 'input');
+      put(comps, `E${row}`, f(`IF(AND(C${row}>0,D${row}>0),C${row}/D${row},"")`), ACCT);
+      put(comps, `F${row}`, sale.included ? 1 : 0, NUM, 'input'); text(comps, `G${row}`, sale.source);
+      put(comps, `H${row}`, f(`IF(AND(F${row}=1,ISNUMBER(E${row})),E${row},"")`), ACCT);
+    });
+    const rates = `'13 Closed Sales'!H4:H${Math.max(4, sales.length + 3)}`;
+    block('Entered closing evidence', [
+      ['Included sales', `COUNT(${rates})`, NUM],
+      ['Lowest observed $ / finished SF', `IF(COUNT(${rates}),MIN(${rates}),"No included sales")`, ACCT],
+      ['Highest observed $ / finished SF', `IF(COUNT(${rates}),MAX(${rates}),"No included sales")`, ACCT],
+      ['Required resale vs. observed range', `IF(COUNT(${rates})=0,"No included sales",IF(OR(in_home_sf<=0,in_selling_cost_pct>=1,in_target_margin_on_cost<0),"Unavailable",IF(${target}/in_home_sf>MAX(${rates}),"Above range",IF(${target}/in_home_sf<MIN(${rates}),"Below range","Within range"))))`, 'General'],
+    ]);
+    text(s01, `A${sr}`, 'Seller asking price at export'); put(s01, `B${sr}`, i.askingPrice ?? 'Unknown', ACCT);
+    text(s01, `A${sr + 1}`, 'Purchase basis at export'); text(s01, `B${sr + 1}`, i.landBasis ?? 'Underwritten purchase price');
+    s01.getColumn(2).width = 42;
+    s01.pageSetup = { orientation: 'portrait', fitToPage: true, fitToWidth: 1,
+      fitToHeight: 1, printArea: `A1:B${sr + 1}` };
+    sr += 3;
+  } else block('Program and cadence', [['Homes', 'calc_N', NUM], ['Sale price per home', 'in_price_per_home', ACCT], ['Starts per month', 'in_starts_per_month', '0.00'], ['Sales per month', 'in_sales_per_month', '0.00'],
     ['Site work before the first start · months', 'calc_H', NUM], ['Build time per home · months', 'calc_B', NUM], ['First closing · month', 'calc_first', NUM], ['Last closing · month', 'ret_last_closing', NUM]]);
   block('Sales and cost', [['Sales revenue', 'ret_revenue', ACCT], ['Net sales', 'ret_net_sales', ACCT], ['Total cost before selling costs', 'ret_total_cost', ACCT], ['Profit', 'ret_profit', ACCT],
     ['Margin on cost', 'ret_margin_cost', PCT], ['Margin on revenue', 'ret_margin_rev', PCT]]);

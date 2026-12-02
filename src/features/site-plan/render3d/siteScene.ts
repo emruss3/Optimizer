@@ -727,7 +727,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
 
   // ground: a wide plate that runs out into the haze, then the neighbourhood on it
   const paved = real ? data.polygons.flatMap(p => {
-    if (p.building || !p.kind || !SITE[p.kind] || p.kind === 'walk' || p.kind === 'greenspace') return [];
+    if (p.building || !p.kind || !SITE[p.kind] || p.kind === 'greenspace') return [];
     const ring = p.polygon[0] ?? [];
     if (ring.length < 3) return [];
     const xs = ring.map(q => q[0] ?? 0), ys = ring.map(q => q[1] ?? 0);
@@ -735,11 +735,14 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }) : [];
   const contains = (p: typeof paved[number], x: number, y: number) =>
     x >= p.x0 && x <= p.x1 && y >= p.y0 && y <= p.y1 && pointInPolygon(x, y, p.rings);
-  const pavedAt = (x: number, y: number) => paved.some(p => contains(p, x, y));
+  // Keep planting off pedestrian pavement too, but only vehicle pavement
+  // can open a driveway crossing in street curbs and verge details.
+  const drives = paved.filter(p => p.kind !== 'walk');
+  const pavedAt = (x: number, y: number) => drives.some(p => contains(p, x, y));
   const homePavement = data.vehicleAccessBreak ? [] : paved.filter(p => p.kind === 'driveway' || p.mappedAlley);
   // the street surfaces laid between parcels, so no tree is planted on a road (owner, 11-27: trees in the middle of a road)
   const streetPavement: number[][][] = [];
-  const onPavement = (x: number, y: number) => pavedAt(x, y) || streetPavement.some(q => pointInPolygon(x, y, [q as never]));
+  const onPavement = (x: number, y: number) => paved.some(p => contains(p, x, y)) || streetPavement.some(q => pointInPolygon(x, y, [q as never]));
   const reach = Math.max(1600, data.extent * 16);
   const satellite = opts.satelliteSurroundings ?? null;
   put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, GROUND.underlay], [reach, -reach, GROUND.underlay], [reach, reach, GROUND.underlay], [-reach, reach, GROUND.underlay]]), real ? [118, 134, 94, 255] : [176, 186, 152, 255]);
@@ -990,7 +993,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     owner = `${p.kind === 'driveway' ? 'driveway' : 'pavement'}:${p.id ?? p.kind ?? 'other'}`;
     const surface = prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), m.surface === 'grass' ? GROUND.greenspace : GROUND.pavement);
     const joined = real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad) : surface;
-    put(`${m.surface}|flat`, joined, m.color);
+    // Planned streets in Rendering are freshly paved. The mapped block's
+    // roads still use the weathered scan, as do the default alley and Review.
+    const finish = real && p.kind === 'street' && !p.mappedAlley && m.surface === 'asphalt' ? 'fresh-asphalt' : m.surface;
+    put(`${finish}|flat`, joined, m.color);
   }
   // in review the edges of the streets and drives are drawn in amber: the access is what is being checked
   for (const [index, c] of data.curbs.entries()) {
@@ -1101,7 +1107,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     if (kind === 'glazing' || see) mesh.userData.noOcclusion = true;
     if (kind === 'glassrail') mesh.renderOrder = 2;
     // Paved walks draw after lawn sheets so any residual coplanar fight favors the sidewalk.
-    if (kind === 'concrete' || kind === 'asphalt' || kind === 'pavers') mesh.renderOrder = 1;
+    if (kind === 'concrete' || kind === 'asphalt' || kind === 'fresh-asphalt' || kind === 'pavers') mesh.renderOrder = 1;
     mesh.receiveShadow = true;
     mesh.name = key;
     root.add(mesh);
