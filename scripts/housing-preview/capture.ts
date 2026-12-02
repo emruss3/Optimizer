@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { HOME_DESIGNS, findHome } from '../../src/features/site-plan/housing/originalDesigns';
 import { createGroundFrame } from '../../src/features/site-plan/scene/frame';
 import { authoredHomeModelFingerprint, authoredHomeRevision } from '../../src/features/site-plan/scene/homeRenderIdentity';
-import { designBounds, roofHeight } from '../../src/features/site-plan/housing/drawings';
+import { designBounds, doorAnchors, roofHeight } from '../../src/features/site-plan/housing/drawings';
 import { buildMassingData } from '../../src/features/site-plan/ui/massingData';
-import { buildSiteModel } from '../../src/features/site-plan/render3d/siteScene';
+import { buildSiteModel, loadTreeKit } from '../../src/features/site-plan/render3d/siteScene';
 import { createStage } from '../../src/features/site-plan/render3d/stage';
 import { buildLanesBlock, type LanesBlockData } from '../../src/features/site-plan/housing/theLanesBlock';
 import blockInput from '../../qa/sites/the-lanes/phase1-envelopes.json';
@@ -39,7 +39,7 @@ Object.assign(window, {
   async captureHomeModel(id: string) {
     const lanesProof = /^lot-(40|41|45|53)$/.test(id);
     const suburbanProof = /^brittany-(1|11)$/.test(id);
-    const imageWidth = lanesProof || suburbanProof ? 3840 : 1280, imageHeight = lanesProof || suburbanProof ? 2160 : 720;
+    const imageWidth = lanesProof || suburbanProof ? 3840 : 1920, imageHeight = lanesProof || suburbanProof ? 2160 : 1080;
     const block = lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite() : null;
     const target = block?.elements.find(e => e.id === (lanesProof ? 'lanes-house-' + id.slice(4) : 'sfv1-pad-' + id.slice(9)));
     if (block && !target?.properties.homeOrigin) throw new Error('No placed house on ' + id);
@@ -54,12 +54,47 @@ Object.assign(window, {
     });
     const lot = rectangle(x - 8, y - 18, w + 16, d + 32);
     const houseId = target?.id ?? id;
-    const data = buildMassingData(block?.elements ?? [house], {
+    // Catalog only: trees and street are an illustrative display lot, never a fit claim.
+    // Place scenery beyond the projected silhouette from both opposing views.
+    const catalogAz = 31 * Math.PI / 180;
+    const acrossX = Math.cos(catalogAz), acrossY = Math.sin(catalogAz);
+    const silhouetteHalf = (w * acrossX + d * acrossY) / 2;
+    const displayTrees = [[-1, 24, 0, 3], [1, 23, 0, 3.4], [-1, 35, -27, 3.4],
+      [1, 38, 26, 4], [-1, 52, 39, 4.3], [1, 54, -44, 4.3]].map(([side, margin, depth, radiusM]) => {
+      const across = side! * (silhouetteHalf + margin!);
+      return { at: frame.fromFeet([
+        x + w / 2 + across * acrossX - depth! * acrossY,
+        y + d / 2 + across * acrossY + depth! * acrossX,
+      ]), radiusM: radiusM! };
+    });
+    const streets: Element[] = [element('display-street', 'road', 'Illustrative street', rectangle(x - 100, y - 40, w + 200, 22))];
+    const routes: Element[] = [element('display-sidewalk', 'circulation', 'Walk', rectangle(x - 100, y - 18, w + 200, 4))];
+    for (const door of doorAnchors(home)) {
+      if (door.kind === 'garden') continue;
+      const [a, b] = door.point;
+      const drive = door.kind === 'garage', width = drive ? Math.max(9, door.width + 1.5) : 4;
+      let run: ReturnType<typeof rectangle>;
+      if (door.face === 'front') run = rectangle(a - width / 2, y - (drive ? 18 : 14), width, b - y + (drive ? 18 : 14));
+      else if (door.face === 'back') {
+        streets.push(element(`display-lane-${routes.length}`, 'road', 'Illustrative rear lane', rectangle(x - 100, y + d + 14, w + 200, 16)));
+        run = rectangle(a - width / 2, b, width, y + d + 14 - b);
+      } else {
+        const sideX = door.face === 'left' ? x - 14 : x + w + 14;
+        if (drive) streets.push(element(`display-side-lane-${routes.length}`, 'road', 'Illustrative side drive',
+          rectangle(door.face === 'left' ? sideX - 14 : sideX, y - 18, 14, d + 35)));
+        run = rectangle(Math.min(a, sideX), b - width / 2, Math.abs(a - sideX), width);
+      }
+      routes.push(element(`display-arrival-${routes.length}`, 'circulation', drive ? 'Driveway' : 'Walk', run,
+        { kind: drive ? 'driveway' : 'walk' }));
+    }
+    const data = buildMassingData(block?.elements ?? [house, element('display-lot', 'other', 'Lot 1', lot), ...streets, ...routes], {
       parcelRing: block ? (block.site.coordinates as number[][][])[0]! : lot.coordinates[0],
+      ...(block ? {} : { treePoints: displayTrees }),
     });
     if (!data.authoredHomes?.includes(houseId)) throw new Error('The placement model did not resolve the selected authored house');
-    const model = buildSiteModel(data, { noContext: true, light: true });
-    const stage = createStage(undefined, model, { width: imageWidth, height: imageHeight, pixelRatio: 1, preserve: true, light: true });
+    await loadTreeKit();
+    const model = buildSiteModel(data, { noContext: true, light: true, decorativeFences: false });
+    const stage = createStage(undefined, model, { width: imageWidth, height: imageHeight, pixelRatio: 1, preserve: true, light: true, residential: true });
     try {
       await Promise.all([model.ready, stage.ready]);
       const homeOrigin = data.toLocal(target ? target.properties.homeOrigin as [number, number] : frame.fromFeet([0, 0]));
@@ -97,7 +132,7 @@ Object.assign(window, {
           if (attempt > 15) throw new Error('Unable to frame the full house: ' + id);
           distance *= 1.09;
         }
-        stage.setSun([sx * 0.56 - sy * 0.34, -sy * 0.56 - sx * 0.34, 0.76]);
+        stage.setSun([sx * 0.58 - sy * 0.52, -sy * 0.58 - sx * 0.52, 0.62]);
         stage.invalidateShadows();
         stage.render(camera);
         pictures[shot] = stage.renderer.domElement.toDataURL('image/webp', 0.88);

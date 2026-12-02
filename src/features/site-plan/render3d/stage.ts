@@ -302,8 +302,10 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
     capture4k(camera) {
       const { width, height } = UHD_STILL;
       const gl = renderer.getContext();
-      const [maxW, maxH] = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
-      if (gl.isContextLost() || Math.min(maxW ?? 0, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)) < width || (maxH ?? 0) < height) {
+      if (gl.isContextLost()) return Promise.reject(new Error('The graphics context was lost. Reopen 3D before exporting.'));
+      const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array | null;
+      const maxBuffer = Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+      if (Math.min(dims?.[0] ?? 0, maxBuffer) < width || Math.min(dims?.[1] ?? 0, maxBuffer) < height) {
         return Promise.reject(new Error('This device cannot draw a native 4K still. Use the scene export instead.'));
       }
       const size = renderer.getSize(new THREE.Vector2());
