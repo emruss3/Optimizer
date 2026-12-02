@@ -421,6 +421,68 @@ export function OmSlideView({
   if (slide.kind === 'returns') {
     return <ReturnsSlideView model={model} s={slide} page={page} total={total} />;
   }
+  if (slide.kind === 'pricing_band') {
+    return (
+      <SlideShell>
+        <div style={{ position: 'absolute', inset: '4% 3.3% 8% 3.3%' }}>
+          <Headline title={slide.title} line2={slide.titleLine2} size={32} />
+          {slide.narrative && <p style={{ fontSize: 14, marginBottom: 18, lineHeight: 1.35 }}>{slide.narrative}</p>}
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(3, slide.callouts?.length ?? 1)}, 1fr)`, gap: 20 }}>
+            {(slide.callouts ?? []).slice(0, 3).map((c, i) => (
+              <div key={c.label}>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>{c.label}</div>
+                <div style={{ fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 42, margin: '8px 0' }}>{c.value}</div>
+                <div style={{ fontSize: 12 }}>{slide.bullets?.[i]}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <Footer model={model} page={page} total={total} note={slide.note} />
+      </SlideShell>
+    );
+  }
+  if (slide.kind === 'kpi_band' || slide.kind === 'hero_media') {
+    return (
+      <SlideShell>
+        <div style={{ position: 'absolute', inset: '3.5% 3.3% 8% 3.3%' }}>
+          <Headline title={slide.title} line2={slide.titleLine2} size={34} />
+          {slide.narrative && <p style={{ fontSize: 14, marginBottom: 10, lineHeight: 1.35 }}>{slide.narrative}</p>}
+          {(stillDataUrl || planSvg) && (
+            <div style={{
+              height: slide.kind === 'hero_media' ? 180 : 140,
+              marginBottom: 12, overflow: 'hidden', background: 'var(--om-wash)',
+            }}>
+              {stillDataUrl
+                ? <img src={stillDataUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                : planSvg?.startsWith('data:')
+                  ? <img src={planSvg} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                  : null}
+            </div>
+          )}
+          {slide.callouts && (
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${slide.callouts.length}, 1fr)`, gap: 8 }}>
+              {slide.callouts.map(c => (
+                <div key={c.label}>
+                  <div style={{ fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 22 }}>{c.value}</div>
+                  <div style={{ fontSize: 11, marginTop: 4 }}>{c.label}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {slide.rows && (
+            <div style={{ marginTop: 8 }}>
+              {slide.rows.map(([k, v]) => (
+                <div key={k} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                  <span style={{ color: 'var(--om-taupe)' }}>{k}</span><span style={{ fontWeight: 700 }}>{v}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <Footer model={model} page={page} total={total} note={slide.note} />
+      </SlideShell>
+    );
+  }
   return (
     <GenericSlideView
       model={model} s={slide} page={page} total={total}

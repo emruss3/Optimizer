@@ -52,6 +52,9 @@ export type OmSlideKind =
   | 'section_break'
   | 'investment_terms'
   | 'module_gap'
+  | 'pricing_band'
+  | 'kpi_band'
+  | 'hero_media'
   | 'risks'
   | 'disclaimer';
 
@@ -128,6 +131,7 @@ function seniorAttach(f: FinancialsResult | null): number | null {
 function titleSlide(input: OmDeckInput): OmSlide {
   const units = input.financials?.units ?? input.financials?.unit_program?.units;
   const product = input.financials?.product ?? input.financials?.model ?? 'development';
+  // Callington title is full-bleed photography + display address — still rides along when present.
   const placeBits = [
     input.zoning ? `Zoning ${input.zoning}` : null,
     input.acres != null ? `${input.acres.toFixed(2)} ac` : null,
@@ -848,6 +852,11 @@ export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
   }
   if (input.audience === 'pref') {
     gaps.push('Pref coupon / preference not modeled — coverage framed from NOI and exit vs equity.');
+  }
+  if (input.audience === 'lp') {
+    gaps.push('CoStar / ring demographics and sale-comp photography not attached — rent support is engine comps only.');
+    gaps.push('Sponsor track-record and team bio pages are firm-library content — not auto-authored from the plan.');
+    gaps.push('Amenity before/after appendix requires selected renders — not invented as chart slides.');
   }
 
   const diligence = input.openDiligence ?? [];

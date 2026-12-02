@@ -82,36 +82,42 @@ const base = {
 };
 
 describe('buildOmDeckModel', () => {
-  it('builds an institutional LP deck (Callington-class sequence)', () => {
+  it('builds a Callington-class LP narrative (not a chart dump)', () => {
     const model = buildOmDeckModel({ ...base, audience: 'lp' });
     expect(model.audienceLabel).toBe('LP Investor Deck');
     expect(model.fileStem).toContain('535-Main-St-lp-OM');
     const kinds = model.slides.map(s => s.kind);
     expect(kinds[0]).toBe('title');
-    // Institutional depth — not a short chart pack
-    expect(model.slides.length).toBeGreaterThanOrEqual(16);
+    // Narrative memo sequence — overview, pricing band, hero location, sparse tables
     expect(kinds).toEqual(expect.arrayContaining([
-      'overview', 'basis', 'site_context', 'program', 'operations', 'budget',
-      'sources_uses', 'section_break', 'cashflow', 'returns', 'waterfall',
-      'equity_ask', 'investment_terms', 'risks', 'module_gap', 'disclaimer',
+      'overview', 'pricing_band', 'hero_media', 'program', 'kpi_band', 'budget',
+      'sources_uses', 'section_break', 'cashflow', 'returns', 'investment_terms', 'risks', 'disclaimer',
     ]));
+    // No separate waterfall / equity-ask / fake market chart slides
+    expect(kinds).not.toContain('waterfall');
+    expect(kinds).not.toContain('equity_ask');
+    expect(kinds).not.toContain('module_gap');
     expect(kinds).not.toContain('bank_coverage');
-    expect(kinds).not.toContain('loan_request');
     expect(model.slides[0].bullets?.join(' ') + (model.slides[0].narrative ?? '')).toMatch(/equity|waterfall|LP/i);
     const overview = model.slides.find(s => s.kind === 'overview')!;
     expect(overview.narrative).toBeTruthy();
     expect(overview.rails?.length).toBeGreaterThan(0);
     expect(overview.steps?.length).toBe(4);
-    expect(overview.tables?.[0].head).toContain('Per unit');
-    const ask = model.slides.find(s => s.kind === 'equity_ask')!;
-    expect(ask.callouts?.some(c => c.label === 'Equity ask')).toBe(true);
-    const waterfall = model.slides.find(s => s.kind === 'waterfall')!;
-    expect(waterfall.callouts?.some(c => c.label === 'GP promote')).toBe(true);
+    const pricing = model.slides.find(s => s.kind === 'pricing_band')!;
+    expect(pricing.callouts?.length).toBe(3);
+    expect(pricing.callouts?.every(c => !c.label.toLowerCase().includes('chart'))).toBe(true);
+    const ops = model.slides.find(s => s.kind === 'kpi_band')!;
+    expect(ops.tables).toBeUndefined(); // bottom KPI strip, not a revenue chart
+    const returns = model.slides.find(s => s.kind === 'returns')!;
+    expect(returns.callouts?.length).toBe(6);
+    const terms = model.slides.find(s => s.kind === 'investment_terms')!;
+    expect(terms.steps?.length).toBe(5);
+    expect(terms.callouts?.some(c => /equity/i.test(c.label))).toBe(true);
     const risks = model.slides.find(s => s.kind === 'risks')!;
     expect(risks.riskTable?.length).toBeGreaterThan(0);
-    const terms = model.slides.find(s => s.kind === 'investment_terms')!;
-    expect(terms.steps?.length).toBe(4);
-    expect(model.slides.filter(s => s.kind === 'module_gap').length).toBeGreaterThanOrEqual(2);
+    // Market / team / amenity live in gaps, not invented chart pages
+    expect(model.gaps.some(g => /CoStar|sale-comp|photography/i.test(g))).toBe(true);
+    expect(model.gaps.some(g => /track-record|team/i.test(g))).toBe(true);
   });
 
   it('builds a bank pack around loan request + coverage (no promote / returns)', () => {
