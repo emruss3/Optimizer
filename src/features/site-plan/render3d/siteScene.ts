@@ -993,7 +993,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     owner = `${p.kind === 'driveway' ? 'driveway' : 'pavement'}:${p.id ?? p.kind ?? 'other'}`;
     const surface = prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), m.surface === 'grass' ? GROUND.greenspace : GROUND.pavement);
     const joined = real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad) : surface;
-    put(`${m.surface}|flat`, joined, m.color);
+    // Planned streets in Rendering are freshly paved. The mapped block's
+    // roads still use the weathered scan, as do the default alley and Review.
+    const finish = real && p.kind === 'street' && !p.mappedAlley && m.surface === 'asphalt' ? 'fresh-asphalt' : m.surface;
+    put(`${finish}|flat`, joined, m.color);
   }
   // in review the edges of the streets and drives are drawn in amber: the access is what is being checked
   for (const [index, c] of data.curbs.entries()) {
@@ -1104,7 +1107,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     if (kind === 'glazing' || see) mesh.userData.noOcclusion = true;
     if (kind === 'glassrail') mesh.renderOrder = 2;
     // Paved walks draw after lawn sheets so any residual coplanar fight favors the sidewalk.
-    if (kind === 'concrete' || kind === 'asphalt' || kind === 'pavers') mesh.renderOrder = 1;
+    if (kind === 'concrete' || kind === 'asphalt' || kind === 'fresh-asphalt' || kind === 'pavers') mesh.renderOrder = 1;
     mesh.receiveShadow = true;
     mesh.name = key;
     root.add(mesh);

@@ -48,7 +48,9 @@ describe('buildMassingData', () => {
     rear.properties.kind = 'alley';
     const drive = el('Driveway', 'circulation', square(X, Y + 20, 10));
     const path = el('Alley sidewalk', 'circulation', square(X + 12, Y + 30, 5));
-    const data = buildMassingData([front, rear, drive, path]);
+    const data = buildMassingData([front, rear, drive, path], {
+      contextRoads: [{ line: { coordinates: [[X - 30, Y - 15], [X + 30, Y - 15]] } }],
+    });
     const lane = data.polygons.find(p => p.id === rear.id)!;
     expect(lane).toMatchObject({ kind: 'street', mappedAlley: true });
     expect(lane.polygon).toEqual(rear.geometry.coordinates.map(r => r.map(data.toLocal)));
@@ -66,7 +68,9 @@ describe('buildMassingData', () => {
       expect(original.slot).toBe('asphalt');
       expect(changed.slot).toBe('pavers');
       expect(pavement(review, 'pavement:Rear access').slot).toBe('asphalt');
-      expect(pavement(preview, 'pavement:Front street').slot).toBe('asphalt');
+      expect(pavement(preview, 'pavement:Front street').slot).toBe('fresh-asphalt');
+      expect(pavement(review, 'pavement:Front street').slot).toBe('asphalt');
+      expect(preview.parts.some(p => p.owner === 'street:road-1:asphalt' && p.slot === 'asphalt')).toBe(true);
       expect(pavement(preview, 'driveway:Driveway').slot).toBe('concrete');
       expect(pavement(preview, 'pavement:Alley sidewalk').slot).toBe('concrete');
       expect(preview.parts.filter(p => p.owner === 'curb:Alley sidewalk:0')).toHaveLength(0);

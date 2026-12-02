@@ -19,6 +19,7 @@ The Rendering view and shared-asset Cycles worker use these additional finishes:
 |---|---|---|
 | `cast-concrete*` | [Rough Concrete](https://polyhaven.com/a/rough_concrete), Poly Haven | Continuous aggregate without fake paver joints. Model geometry still supplies joints where they are actually drawn. |
 | `lap-cladding*` | [Wood Siding 009](https://ambientcg.com/a/WoodSiding009), ambientCG | Horizontal lap and grain at a 6-inch course. Color and relief are softened as a painted-finish proxy. |
+| `asphalt-fresh*` | [Clean Asphalt](https://polyhaven.com/a/clean_asphalt), Dimitrios Savva / Poly Haven, CC0 | A 2.1 m scan of newer pavement for plan streets. Existing public context keeps the weathered asphalt. |
 
 These derive from the 1K color, OpenGL normal and roughness downloads. Color is
 desaturated and re-centered to preserve the model's finish colors, and roughness
