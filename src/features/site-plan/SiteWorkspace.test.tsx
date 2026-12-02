@@ -16,7 +16,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { PlannerContextResponse, PrecedentPriors } from './api/plannerContext';
-import type { MfCandidate, MfPlanResponse } from './api/generateMfPlan';
+import { seedFamilyPlanToElements, type MfCandidate, type MfPlanResponse } from './api/generateMfPlan';
 import type { SavedSitePlan, SaveSitePlanInput } from '../../lib/sitePlanStorage';
 import { sfV1ToElements, type SfV1Response } from './api/sfV1Plan';
 import delk from './api/__fixtures__/delk-675423.json';
@@ -164,11 +164,12 @@ vi.mock('../../components/EnterpriseSitePlannerShell', () => ({
   default: () => <div data-testid="planner-shell" />,
 }));
 vi.mock('../../components/ErrorBoundary', () => ({
+  ErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   SitePlannerErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('./ui/Massing3D', () => ({ default: () => null }));
 vi.mock('./ui/KpiStrip', () => ({ default: () => null }));
-const savedPlansFixture = { plans: [] as SavedSitePlan[], save: vi.fn<(plan: SaveSitePlanInput) => void>() };
+const savedPlansFixture = { plans: [] as SavedSitePlan[], save: vi.fn<(plan: SaveSitePlanInput) => Promise<SavedSitePlan | null>>(async () => null) };
 vi.mock('./ui/ParametersPanel', () => ({
   default: (props: { onGenerate: (n: number) => void; onSavePlan: (name: string) => void; onLoadPlan: (plan: SavedSitePlan) => void }) => (
     <>
@@ -317,6 +318,7 @@ beforeEach(() => {
   localStorage.setItem('pp.dock', 'open');
   vi.clearAllMocks();
   savedPlansFixture.plans = [];
+  savedPlansFixture.save.mockReset().mockResolvedValue(null);
   permittedUsesMock.mockResolvedValue(['multi_family', 'single_family']);
   genV2Mock.mockImplementation(async (_fid, ctxId) => serverResp(ctxId));
   genLegacyMock.mockResolvedValue(null);
@@ -968,5 +970,122 @@ describe('SiteWorkspace saved house planner versions', () => {
     expect(savedPlansFixture.save).toHaveBeenLastCalledWith(expect.objectContaining({ config: expect.objectContaining({
       homePlanner: expect.objectContaining({ assignments: [assignment('tn-court-cottage-v1', false)] }),
     }) }));
+  });
+});
+
+describe('SiteWorkspace save version baselines', () => {
+  const fid = '669046';
+  const baselineKey = 'pp:impact-baseline:' + fid;
+  const savedOptions = () => {
+    const { elements, summary } = sfV1ToElements(delk.deep as unknown as SfV1Response);
+    const snapshot = (id: string, siteAcres: number) => ({
+      id, parcel_id: fid, name: id, elements: [...elements], metrics: null, investment: null, violations: [],
+      config: { homePlanner: { version: 1, assignments: [], shown: 'deep search', sf: { ...summary, siteAcres },
+        th: null, imperviousBaseSf: 1200, sfOptions: {}, thOptions: {}, basis: id, lineage: null } },
+    }) as SavedSitePlan;
+    return [snapshot('Version A', 1), snapshot('Version B', 2)] as const;
+  };
+  const save = () => {
+    fireEvent.click(screen.getByTestId('plan-save-version'));
+    fireEvent.click(screen.getByTestId('plan-save-confirm'));
+  };
+
+  it('saves the takeoff from the click, even after a different scheme is opened', async () => {
+    const [a, b] = savedOptions();
+    const pending = deferred<SavedSitePlan | null>();
+    savedPlansFixture.plans = [a, b];
+    savedPlansFixture.save.mockReturnValueOnce(pending.promise);
+    localStorage.removeItem(baselineKey);
+
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Version A' }));
+    fireEvent.click(screen.getByTestId('plan-edit'));
+    save();
+    expect(savedPlansFixture.save).toHaveBeenCalledWith(expect.objectContaining({ config: expect.objectContaining({
+      homePlanner: expect.objectContaining({ sf: expect.objectContaining({ siteAcres: 1 }) }),
+    }) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Version B' }));
+    await act(async () => pending.resolve(a));
+
+    expect(JSON.parse(localStorage.getItem(baselineKey) ?? '{}')).toMatchObject({ parcel: fid, sheet: { kind: 'sf', siteAcres: 1 } });
+    expect(screen.queryByText(/^Saved as /)).toBeNull();
+  });
+
+  it('prices the drawn single-family seed as one for-sale home, not an apartment scheme', async () => {
+    const { elements, metrics } = seedFamilyPlanToElements({
+      parcel_ogc_fid: 669046, typology: 'single_family', generator_version: 'sf_seed_v1',
+      buildings: [{ geom_2274: { type: 'Polygon', coordinates: [[[1727000, 670000], [1727040, 670000], [1727040, 670031], [1727000, 670031], [1727000, 670000]]] },
+        footprint_sqft: 1236, gsf: 1236, stories: 1, is_single_polygon: true }],
+      metrics: { gsf: 1236, units: 1, stories: 1 },
+    }, { idPrefix: 'sfseed', house: true });
+    expect(elements.some(e => e.id === 'sfseed-bldg-1')).toBe(true);
+    const seed = { ...savedOptions()[0], id: 'seed', name: 'One house', elements, metrics, config: {} } as SavedSitePlan;
+    savedPlansFixture.plans = [seed];
+    savedPlansFixture.save.mockResolvedValueOnce(seed);
+    localStorage.removeItem(baselineKey);
+
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open One house' }));
+    fireEvent.click(screen.getByTestId('plan-edit'));
+    save();
+    await waitFor(() => {
+      expect(JSON.parse(localStorage.getItem(baselineKey) ?? '{}')).toMatchObject({ parcel: fid, sheet: { kind: 'sf', units: 1, houseInventory: null } });
+    });
+    expect(JSON.parse(localStorage.getItem(baselineKey) ?? '{}').sheet).not.toHaveProperty('homeSf');
+  });
+
+  it('keeps the newest successful save as the baseline when older requests finish later', async () => {
+    const [a, b] = savedOptions();
+    const first = deferred<SavedSitePlan | null>();
+    const second = deferred<SavedSitePlan | null>();
+    savedPlansFixture.plans = [a, b];
+    savedPlansFixture.save.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    localStorage.removeItem(baselineKey);
+
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Version A' }));
+    fireEvent.click(screen.getByTestId('plan-edit'));
+    save();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Version B' }));
+    save();
+    await act(async () => second.resolve(b));
+    await act(async () => first.resolve(a));
+
+    expect(JSON.parse(localStorage.getItem(baselineKey) ?? '{}')).toMatchObject({ parcel: fid, sheet: { kind: 'sf', siteAcres: 2 } });
+  });
+});
+
+describe('SiteWorkspace intentional house unlock', () => {
+  it('unlocks only the target, preserves geometry, and allows undo before saving', async () => {
+    const { elements, summary } = sfV1ToElements(delk.deep as unknown as SfV1Response);
+    const house = elements.find(e => e.id === 'sfv1-pad-1')!;
+    house.properties = {
+      ...house.properties,
+      housingDesignId: 'tn-court-cottage-v1',
+      housingPlacementStatus: 'placed',
+      housingAssignmentLocked: true,
+      housingAssignmentIntent: 'study',
+    };
+    savedPlansFixture.plans = [{
+      id: 'locked', parcel_id: '669046', name: 'Locked house plan', elements, metrics: null, investment: null, violations: [],
+      config: { homePlanner: { version: 1, assignments: [], shown: 'deep search', sf: summary,
+        th: null, imperviousBaseSf: 1200, sfOptions: {}, thOptions: {}, basis: 'Saved house scheme', lineage: null } },
+    } as SavedSitePlan];
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Locked house plan' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Building & unit plans' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock this home' }));
+    expect(screen.queryByRole('button', { name: 'Unlock this home' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Close home designs/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
+    const current = savedPlansFixture.save.mock.lastCall?.[0];
+    expect(current?.elements.find(e => e.id === house.id)).toMatchObject({
+      geometry: house.geometry,
+      properties: { housingDesignId: 'tn-court-cottage-v1', housingAssignmentLocked: false, housingAssignmentIntent: 'study' },
+    });
+    fireEvent.click(screen.getByTestId('plan-edit'));
+    fireEvent.click(screen.getByTestId('plan-undo'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
+    expect(savedPlansFixture.save.mock.lastCall?.[0].elements.find(e => e.id === house.id)?.properties.housingAssignmentLocked).toBe(true);
   });
 });

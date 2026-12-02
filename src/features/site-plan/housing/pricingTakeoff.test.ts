@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { Element } from '../../../engine/types';
 import fixture from '../api/__fixtures__/delk-675423.json';
 import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
+import { assignmentsFromElements, commitConcept, stampHomeAssignment } from './carry';
+import { program } from './drawings';
+import { parentLotOf } from './eligibility';
+import { findHome } from './originalDesigns';
+import { placementStateFromHouse } from './planStates';
 import { housePricingTakeoff } from './pricingTakeoff';
 
 const result = sfV1ToElements(fixture.deep as unknown as SfV1Response);
@@ -33,5 +38,58 @@ describe('house pricing takeoff from the committed scheme', () => {
       return e;
     });
     expect(housePricingTakeoff(elements, result.summary.lots)).toBeNull();
+  });
+
+  it('prices and rehydrates a manual replacement on a recorded lot, without changing the lot provenance', () => {
+    const houseId = 'sfv1-pad-1';
+    const seed = commitConcept('tn-court-cottage-v1', houseId, result.elements);
+    if (!seed.ok) throw new Error(seed.reason);
+    const lotId = parentLotOf(seed.elements.find(e => e.id === houseId)!, seed.elements)?.id;
+    expect(lotId).toBeTruthy();
+    const recorded = seed.elements.map(e => e.id !== houseId ? e : {
+      ...e,
+      properties: {
+        ...e.properties,
+        housingAssignmentSource: 'recorded',
+        housingPlacementKind: 'recorded',
+        housingPlacementStatus: 'schematic',
+        housingStandIn: true,
+        housingNeedsRecheck: true,
+        recordedType: 'recorded-lot-type',
+        lotId,
+      },
+    });
+    expect(housePricingTakeoff(recorded, result.summary.lots)).toBeNull();
+    expect(assignmentsFromElements(recorded)).toEqual([]);
+
+    const design = findHome('tn-pocket-cottage-v1')!;
+    const replacement = commitConcept(design.id, houseId, recorded);
+    if (!replacement.ok) throw new Error(replacement.reason);
+    const assigned = stampHomeAssignment(replacement.elements, houseId, recorded, true, 'study');
+    const reopened = JSON.parse(JSON.stringify(assigned)) as Element[];
+    const house = reopened.find(e => e.id === houseId)!;
+
+    expect(house.properties).toMatchObject({
+      housingAssignmentSource: 'manual',
+      housingPlacementStatus: 'placed',
+      housingAssignmentIntent: 'study',
+      housingDesignId: design.id,
+      recordedType: 'recorded-lot-type',
+      lotId,
+    });
+    expect(house.properties.housingPlacementKind).toBeUndefined();
+    expect(house.properties.housingStandIn).toBeUndefined();
+    expect(house.properties.housingNeedsRecheck).toBeUndefined();
+    expect(placementStateFromHouse(house.properties)).toBe('applied-locked');
+    expect(assignmentsFromElements(reopened)).toEqual([
+      expect.objectContaining({ designId: design.id, kind: 'concept', intent: 'study', lock: true }),
+    ]);
+    const designProgram = program(design);
+    expect(housePricingTakeoff(reopened, result.summary.lots)).toMatchObject({
+      assignedHomes: 1,
+      assignedHeatedSf: designProgram.heated,
+      unassignedHomes: result.summary.lots - 1,
+      byDesign: [{ designId: design.id, beds: designProgram.beds, homes: 1 }],
+    });
   });
 });

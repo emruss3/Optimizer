@@ -11,7 +11,7 @@ import { buildableStockPlans } from './catalogue';
 import { stepHomeDesignIndex } from './homeDesignsGate';
 import { catalogFitRows, compatibleLots, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './catalogFit';
 import { catalogEvidenceFor, isAuthoredDesignExactReady } from './catalogEvidence';
-import { DEFAULT_HOME_SETBACKS, detachedHouses, houseEligibility, houseForSelection, parentLotOf, stockEligibility, type HouseLotEligibility } from './eligibility';
+import { DEFAULT_HOME_SETBACKS, detachedHouses, houseEligibility, houseForSelection, parentLotOf, type HouseLotEligibility } from './eligibility';
 import type { HousingDesignRecord } from './types';
 import { PLACEMENT_LABEL, placementStateFromHouse } from './planStates';
 import { openBuildablePlans } from './buildablePlansRoute';
@@ -40,7 +40,7 @@ interface Props {
   projectMissing?: string | null;
   /** Buildable publisher stock plans (defaults to the ABHP citation catalogue). */
   stockPlans?: readonly HousingDesignRecord[];
-  /** The workspace's eligibility rows for these elements (computed once there); recomputed when absent. */
+  /** Optional completed neighborhood screen. Otherwise only the selected lot is screened. */
   stockEligibilityRows?: HouseLotEligibility[];
   /** Setbacks the fit uses (the zoning brief's); a lot's own engine setbacks win. */
   stockSetbacks?: { front: number; side: number; rear: number };
@@ -56,6 +56,7 @@ interface Props {
   preview?: HomePlacement | null;
   onCancelPreview?: () => void;
   onTargetLot?: (houseId: string) => void;
+  onUnlockHome?: (houseId: string) => void;
 }
 
 /** Feet for a label: at most two decimals (34.1666… → 34.17, 40 → 40). */
@@ -112,6 +113,7 @@ export default function HomeStudio({
   preview,
   onCancelPreview,
   onTargetLot,
+  onUnlockHome,
   siteBoundary,
   maxHeightFt,
   designs = HOME_DESIGNS,
@@ -189,6 +191,7 @@ export default function HomeStudio({
   }, [houseId, houses]);
 
   const selectedHouse = houses.find((e) => e.id === houseId);
+  const targetLocked = selectedHouse?.properties.housingAssignmentLocked === true;
   const currentDesignId = selectedHouse?.properties.housingDesignId;
   const currentAuthored = typeof currentDesignId === 'string' ? designs.find(d => d.id === currentDesignId) : undefined;
   const currentPlacement = placementStateFromHouse(selectedHouse?.properties);
@@ -214,17 +217,15 @@ export default function HomeStudio({
   const fitsHere = diagnosticRows.filter(isStudyCatalogCandidate).length;
   const emptyEligible = catalogue.length === 0;
 
-  // Buildable stock for the selected lot: the shared eligibility result, so
-  // the list, the preview and Change home all agree (stock is detached only).
+  // A stock reference only needs the currently selected lot. The optional
+  // neighborhood results were requested separately and may be reused.
   const stockHouses = useMemo(() => detachedHouses(elements), [elements]);
-  const stockRows = useMemo(
-    () => stockEligibilityRows ?? (mode === 'stock' && stockAll.length ? stockEligibility(stockAll, elements, stockSetbacks) : []),
-    [stockEligibilityRows, stockAll, elements, stockSetbacks, mode],
-  );
+  const stockRows = useMemo(() => stockEligibilityRows ?? [], [stockEligibilityRows]);
   const stockRow = useMemo(
     () => {
+      if (mode !== 'stock' || !stockAll.length) return null;
       const h = stockHouses.find((x) => x.id === houseId);
-      return h && mode === 'stock' ? stockRows.find((r) => r.houseId === h.id) ?? houseEligibility(h, stockAll, elements, stockSetbacks) : null;
+      return h ? stockRows.find((r) => r.houseId === h.id) ?? houseEligibility(h, stockAll, elements, stockSetbacks) : null;
     },
     [stockHouses, stockRows, houseId, stockAll, elements, stockSetbacks, mode],
   );
@@ -275,7 +276,10 @@ export default function HomeStudio({
   const current: FitResult | null = row?.result ?? null;
   const intent: ApplyIntent | null = mode === 'verified' ? 'verified' : mode === 'catalog' ? 'study' : null;
   const canPlace = intent != null && Boolean(current?.placement);
-  const chosenCompatible = compatible?.designId === home?.id ? compatible?.lots.filter(l => l.id !== houseId) ?? [] : [];
+  const hasGroupScope = !!initialHouseIds?.length;
+  const chosenCompatible = compatible?.designId === home?.id ? compatible?.lots.filter(l =>
+    l.id !== houseId && houses.some(h => h.id === l.id && h.properties.housingAssignmentLocked !== true) &&
+    (!hasGroupScope || initialHouseIds?.includes(l.id))) ?? [] : [];
   const selectedCompatible = alsoLots.filter(id => chosenCompatible.some(l => l.id === id));
   useEffect(() => {
     ++compatibilityEpoch.current;
@@ -289,6 +293,8 @@ export default function HomeStudio({
     setCheckingLots(true);
     const lots: Array<{ id: string; name: string }> = [];
     for (const h of houses) {
+      if (intent && (h.properties.housingAssignmentLocked === true ||
+        (hasGroupScope && h.id !== houseId && !initialHouseIds?.includes(h.id)))) continue;
       // Large neighborhoods can be scanned without a multi-second blocked UI.
       await new Promise<void>(resolve => window.setTimeout(resolve, 0));
       if (token !== compatibilityEpoch.current) return;
@@ -465,6 +471,12 @@ export default function HomeStudio({
             {typeof selectedHouse.properties.housingFitReason === 'string' && currentPlacement === 'recorded' && (
               <p className="home-exterior-note" data-testid="home-recorded-why">
                 {selectedHouse.properties.housingFitReason}
+              </p>
+            )}
+            {targetLocked && (
+              <p role="status" className="home-fit-hint">
+                This home is locked. Unlock it before replacing it.
+                {onUnlockHome && <button type="button" className="home-link" onClick={() => onUnlockHome(selectedHouse.id)}>Unlock this home</button>}
               </p>
             )}
             {currentAuthored && (
@@ -825,7 +837,7 @@ export default function HomeStudio({
                           <div>
                             <span className="home-target-name" data-testid="home-concept-target">{selectedHouse ? `On ${targetLabel}` : 'Choose a target lot above'}</span>
                             {canPlace && intent && onApplyConcept && selectedHouse && (
-                              <button type="button" className="home-primary" data-testid="home-concept-apply"
+                              <button type="button" className="home-primary" data-testid="home-concept-apply" disabled={targetLocked}
                                 onClick={() => onApplyConcept(home.id, selectedHouse.id, lockHome, intent)}>
                                 Apply {intent === 'study' ? 'concept study ' : 'plan '}to {targetLabel ?? 'this lot'}
                               </button>
@@ -846,13 +858,13 @@ export default function HomeStudio({
                           <p aria-live="polite" data-testid="home-concept-reason" data-fit={row?.status ?? ''}>
                             {current?.placement?.basis ?? current?.reason ?? 'Choose a target lot to see the fit checks.'}
                           </p>
-                          {canPlace && intent && selectedHouse && (onApplyConcept || onApplyConceptMany) && (
+                          {canPlace && !targetLocked && intent && selectedHouse && (onApplyConcept || onApplyConceptMany) && (
                             <label className="home-lock" data-testid="home-concept-lock">
                               <input type="checkbox" checked={lockHome} onChange={e => setLockHome(e.target.checked)} />
                               Lock this choice through re-solves
                             </label>
                           )}
-                          {row && row.status !== 'no-lot' && ((canPlace && onApplyConceptMany) || (!intent && row.status !== 'fits')) && (
+                          {row && row.status !== 'no-lot' && ((canPlace && !targetLocked && onApplyConceptMany) || (!intent && row.status !== 'fits')) && (
                             <div className="home-compatible">
                               <button type="button" data-testid="home-find-compatible" disabled={checkingLots}
                                 onClick={() => void scanCompatible(home)}>
@@ -862,7 +874,7 @@ export default function HomeStudio({
                                 <div data-testid="home-compatible-lots">
                                   {canPlace && intent && onApplyConceptMany && selectedHouse && chosenCompatible.length > 0 ? (
                                     <fieldset className="home-also" data-testid="home-concept-bulk">
-                                      <legend>Additional compatible lots</legend>
+                                      <legend>{hasGroupScope ? 'Compatible lots in your selection' : 'Additional compatible lots'}</legend>
                                       <button type="button" onClick={() => setAlsoLots(chosenCompatible.map(l => l.id))}>Select all compatible</button>
                                       <button type="button" onClick={() => setAlsoLots([])}>Clear selection</button>
                                       {chosenCompatible.map(l => (
@@ -881,7 +893,7 @@ export default function HomeStudio({
                                     </fieldset>
                                   ) : !intent && compatible.lots.length ? compatible.lots.map(l => (
                                     <button key={l.id} type="button" className="home-link" onClick={() => { setHouseId(l.id); onTargetLot?.(l.id); setCompatible(null); }}>{l.name}</button>
-                                  )) : <span>No other compatible lot was found.</span>}
+                                  )) : <span>No other unlocked compatible lot was found{hasGroupScope ? ' in your selection' : ''}.</span>}
                                 </div>
                               )}
                             </div>

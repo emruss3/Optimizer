@@ -482,6 +482,11 @@ function fitHome(
           housingAssignmentSource: 'manual',
           housingPreviousEnginePlan: undefined,
           housingPlacementStatus: 'placed',
+          // These flags describe the replaced home, not the stable lot beneath it.
+          // Preserve the recorded lot ID/type above, but do not mark its new assignment as a reference.
+          housingPlacementKind: undefined,
+          housingStandIn: undefined,
+          housingNeedsRecheck: undefined,
           housingParking:
             h.parking === 'pad' ? 'pad' : h.id === 'tn-garden-infill-v1' ? 'detached-garage' : 'attached-garage',
           housingElevation: 'Original',

@@ -26,7 +26,7 @@ import {
   type BuildablePlansState,
 } from './buildablePlansRoute';
 import { matchPlacementSummary, proposeBatchFromMatches, schemePlanStatus } from './schemePlanStatus';
-import { authoredMaturityLabel, SOURCE_LABEL, authoredSource } from './catalogFit';
+import { authoredMaturityLabel } from './catalogFit';
 import { catalogEvidenceFor } from './catalogEvidence';
 import { housingDesignById } from './catalogue';
 import { LANES_GOVERNING, LANES_PHASE1_UNITS, isLanesParcel } from './theLanesRoute';
@@ -104,6 +104,7 @@ export default function BuildablePlansWorkspace({
       (!query || [row.lotLabel, row.lotKey, row.selectedDesignName, row.matchPlan].some(v => v?.toLowerCase().includes(query))));
   }, [counts, lotQuery, placementFilter]);
   const selectedLots = (counts?.rows ?? []).filter(r => pickedHouses.includes(r.houseId));
+  const editableLots = selectedLots.filter(r => r.placement !== 'applied-locked');
   const proposals = useMemo(() => {
     if (!elements.length) return [];
     const recordedTypeDesigns: Record<string, string> = {};
@@ -244,7 +245,7 @@ export default function BuildablePlansWorkspace({
                   >
                     <strong>{d.name}</strong>
                     <span style={{ display: 'block', fontSize: 12, color: '#4a5c50' }}>
-                      {d.setting} · {SOURCE_LABEL[authoredSource(d.id)]} · {authoredMaturityLabel(d.id)}
+                      {d.setting} · {catalogEvidenceFor(d.id).label}
                     </span>
                     <span style={{ display: 'block', fontSize: 12, color: '#4a5c50' }}>
                       {info.beds} beds · {d.levels.length} {d.levels.length === 1 ? 'story' : 'stories'} · {ACCESS_LABEL[d.parking]} · {Math.round(width)} × {Math.round(depth)} ft model envelope
@@ -322,12 +323,12 @@ export default function BuildablePlansWorkspace({
                         <button type="button" disabled={!visibleLots.length} onClick={() => setPickedHouses(old =>
                           [...new Set([...old, ...visibleLots.map(r => r.houseId)])])}>Select all {visibleLots.length} shown</button>
                         <button type="button" disabled={!selectedLots.length} onClick={() => setPickedHouses([])}>Clear selection</button>
-                        <button type="button" className="home-primary" disabled={!selectedLots.length || !onOpenLotDesigner}
-                          onClick={() => onOpenLotDesigner?.({ lotKey: selectedLots[0]?.lotKey ?? null, houseIds: selectedLots.map(r => r.houseId) })}>
-                          Check compatible designs for {selectedLots.length} selected
+                        <button type="button" className="home-primary" disabled={!editableLots.length || !onOpenLotDesigner}
+                          onClick={() => onOpenLotDesigner?.({ lotKey: editableLots[0]?.lotKey ?? null, houseIds: editableLots.map(r => r.houseId) })}>
+                          Check compatible designs for {editableLots.length} selected
                         </button>
                       </div>
-                      <p role="status">{visibleLots.length} of {counts.rows.length} lots shown · {selectedLots.length} selected</p>
+                      <p role="status">{visibleLots.length} of {counts.rows.length} lots shown · {selectedLots.length} selected{selectedLots.length !== editableLots.length ? ` · ${selectedLots.length - editableLots.length} locked and excluded from edits` : ''}</p>
                       {onCommitMixedHomes && <NeighborhoodMixEditor key={parcelId ?? 'none'} rows={counts.rows} elements={elements}
                         selectedHouseIds={pickedHouses} siteBoundary={siteBoundary} maxHeightFt={maxHeightFt}
                         governingRulesLoaded={governingRulesLoaded} onCommit={onCommitMixedHomes} />}

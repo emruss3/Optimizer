@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
+import type { Element } from '../../../engine/types';
+import { createGroundFrame } from '../scene/frame';
 import fixture from '../api/__fixtures__/delk-675423.json';
 import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import { buildableStockPlans } from './catalogue';
 import { applyStockDesignToHouse } from './apply';
 import { houseEligibility } from './eligibility';
-import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, stampHomeAssignment } from './carry';
+import { assignmentFor, assignmentsFromElements, carryAssignments, commitConcept, commitConceptBatch, restoreHomeAssignments, stampHomeAssignment } from './carry';
 import { HOME_DESIGNS } from './originalDesigns';
 import { designsFittingHouse } from './homeDesignsGate';
 
@@ -87,6 +89,124 @@ describe('hard locks (audit 9379472 item 3)', () => {
     const kept = carryAssignments([{ ...assignmentFor('sfv1-pad-2', els, d)!, lock: true }], plan('deep'), SB);
     expect(kept.kept).toHaveLength(1);
     expect(kept.next[0]?.lock).toBe(true);
+  });
+});
+
+describe('locked model and transform identity on re-solve', () => {
+  const designId = 'tn-west-heiman-b2-study-v1';
+  const houseId = 'test-pad-1';
+  const frame = createGroundFrame(-9679825, 4334090);
+  const element = (id: string, name: string, type: Element['type'], [x, y, X, Y]: [number, number, number, number], properties: Element['properties'] = {}): Element => ({
+    id, name, type, properties,
+    metadata: { createdAt: '', updatedAt: '', source: 'imported' },
+    geometry: { type: 'Polygon', coordinates: [[[x, y], [X, y], [X, Y], [x, Y], [x, y]].map(p => frame.fromFeet(p))] },
+  });
+  const fresh = () => [
+    element('test-lot-1', 'Lot 1', 'other', [0, 0, 38, 86], { homeSetbacksFt: { front: 12, rear: 12, side: 3 } }),
+    element(houseId, 'House 1', 'building', [8, 22, 30, 65], { house: true, lotId: 'test-lot-1', heightFt: 30 }),
+    element('street', 'Front street', 'road', [-10, -18, 52, 0]),
+    element('alley', 'Rear alley', 'road', [-10, 86, 52, 101], { kind: 'alley' }),
+    element('link', 'Paved link', 'circulation', [-16, -3, -5, 89]),
+  ];
+  const saved = (edit?: (p: Element['properties']) => Element['properties']) => {
+    const base = fresh();
+    const applied = commitConcept(designId, houseId, base);
+    if (!applied.ok) throw new Error(applied.reason);
+    const locked = stampHomeAssignment(applied.elements, houseId, base, true, 'study');
+    return JSON.parse(JSON.stringify(locked.map(e => e.id === houseId && edit ? { ...e, properties: edit(e.properties) } : e))) as Element[];
+  };
+
+  it('retains a locked house when revision, physical variant, and transform all reproduce', () => {
+    const [a] = assignmentsFromElements(saved());
+    expect(a?.identity).toMatchObject({
+      assetVersion: '2', elevation: 'Original', mirror: 'none', placement: 'frame', modelFingerprint: expect.any(String),
+    });
+    const result = carryAssignments([a!], fresh(), SB);
+    expect(result.lost).toEqual([]);
+    expect(result.kept).toEqual([{ lotLabel: 'Lot 1', designId }]);
+    expect(result.next[0]?.identity).toEqual(a?.identity);
+    expect(result.next[0]?.lock).toBe(true);
+  });
+
+  it('blocks B2 v1 to v2 even when the design ID is unchanged and the current model fits', () => {
+    const [a] = assignmentsFromElements(saved(p => ({
+      ...p, housingAssetVersion: '1', housingAssignmentModelFingerprint: undefined,
+    })));
+    expect(a?.identity?.assetVersion).toBe('1');
+    const base = fresh();
+    const result = carryAssignments([a!], base, SB);
+    expect(result.elements).toBe(base);
+    expect(result.kept).toEqual([]);
+    expect(result.lost).toEqual([expect.objectContaining({ designId, locked: true, reason: expect.stringMatching(/revision 1.*revision 2/) })]);
+    expect(result.next).toEqual([a]);
+  });
+
+  it.each([
+    ['elevation', { housingElevation: 'Alternate A' }],
+    ['handing', { housingMirror: 'left-right' }],
+  ])('blocks a changed %s rather than applying the default variant', (_, variant) => {
+    const [a] = assignmentsFromElements(saved(p => ({ ...p, ...variant })));
+    const base = fresh();
+    const result = carryAssignments([a!], base, SB);
+    expect(result.elements).toBe(base);
+    expect(result.lost[0]).toMatchObject({ locked: true, reason: expect.stringMatching(/elevation or handing/) });
+  });
+
+  it.each(['position', 'bearing'] as const)('reports a conflict if re-solve changes the saved %s', change => {
+    const [a] = assignmentsFromElements(saved(p => {
+      const [x, y] = p.homeOrigin as [number, number];
+      const [ax, ay] = p.homeAxis as [number, number];
+      return change === 'position' ? { ...p, homeOrigin: [x + 0.15, y], homeAxis: [ax + 0.15, ay] }
+        : { ...p, homeAxis: [x - (ay - y), y + (ax - x)] };
+    }));
+    const base = fresh();
+    const result = carryAssignments([a!], base, SB);
+    expect(result.elements).toBe(base);
+    expect(result.lost[0]).toMatchObject({ locked: true, reason: expect.stringMatching(/move or rotate/) });
+  });
+
+  it('refuses a changed fingerprint at the same revision, or a legacy lock with no identity', () => {
+    const [a] = assignmentsFromElements(saved(p => ({ ...p, housingAssignmentModelFingerprint: 'different-fingerprint' })));
+    expect(carryAssignments([a!], fresh(), SB).lost[0]?.reason).toMatch(/saved model fingerprint/);
+    const { identity: _identity, ...legacy } = a!;
+    expect(carryAssignments([legacy], fresh(), SB).lost[0]?.reason).toMatch(/no saved revision, variant and placement identity/);
+    expect(carryAssignments([{ ...legacy, lock: false }], fresh(), SB).kept).toHaveLength(1);
+  });
+
+  it('restores a legacy ledger lock from its one stamped placement while preserving ledger-only conflicts', () => {
+    const original = saved();
+    const [a] = assignmentsFromElements(original);
+    const { identity: _identity, ...legacy } = a!;
+    const unresolved = { ...legacy, lotLabel: 'Original lot missing', lotCentre: [legacy.lotCentre[0] + 20, legacy.lotCentre[1]] as typeof legacy.lotCentre };
+    const restored = restoreHomeAssignments(original, [legacy, unresolved]);
+    expect(restored).toEqual([a, unresolved]);
+    expect(restored[1]).toBe(unresolved);
+    expect(carryAssignments([restored[0]!], fresh(), SB).kept).toHaveLength(1);
+    expect(restoreHomeAssignments(original, [])).toEqual([]);
+  });
+
+  it('recovers the saved older model revision, not the currently available revision', () => {
+    const original = saved(p => ({ ...p, housingAssetVersion: '1', housingAssignmentModelFingerprint: undefined }));
+    const [a] = assignmentsFromElements(original);
+    const { identity: _identity, ...legacy } = a!;
+    const [restored] = restoreHomeAssignments(original, [legacy]);
+    expect(restored?.identity?.assetVersion).toBe('1');
+    expect(carryAssignments([restored!], fresh(), SB).lost[0]?.reason).toMatch(/revision 1.*revision 2/);
+  });
+
+  it('does not recover a missing lock from expired, unlocked or ambiguous stamped elements or duplicate ledger claims', () => {
+    const original = saved();
+    const [a] = assignmentsFromElements(original);
+    const { identity: _identity, ...legacy } = a!;
+    const house = original.find(e => e.id === houseId)!;
+    const cases = [
+      original.map(e => e.id === houseId ? { ...e, properties: { ...e.properties, housingPlacementStatus: 'unplaced' } } : e),
+      original.map(e => e.id === houseId ? { ...e, properties: { ...e.properties, housingAssignmentLocked: false } } : e),
+      [...original, { ...house, id: 'duplicated-house' }],
+    ];
+    for (const elements of cases) expect(restoreHomeAssignments(elements, [legacy])[0]).toBe(legacy);
+    expect(restoreHomeAssignments(original, [legacy, a!])).toEqual([legacy, a]);
+    expect(restoreHomeAssignments(original, [legacy, legacy])).toEqual([legacy, legacy]);
   });
 });
 
