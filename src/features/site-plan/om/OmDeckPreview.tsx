@@ -173,82 +173,94 @@ function OverviewSlideView({
   const uses = s.tables?.find(t => /use/i.test(t.head[0])) ?? s.tables?.[1] ?? s.tables?.[0];
   return (
     <SlideShell>
-      <div style={{ position: 'absolute', inset: '2.5% 29% 6% 3.3%', overflow: 'hidden' }}>
-        <Headline title={s.title} size={40} />
-        {s.narrative && (
-          <p style={{ fontSize: 14, lineHeight: 1.35, margin: '0 0 12px', maxWidth: '98%' }}>{s.narrative}</p>
-        )}
-        {sources && uses && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
-            <div>
+      {/* Two-column flex so the dark rail never collides with the narrative body. */}
+      <div style={{
+        position: 'absolute', inset: '2.5% 1.2% 6% 3.3%',
+        display: 'grid', gridTemplateColumns: '1fr 28%', gap: 14,
+        minHeight: 0,
+      }}>
+        <div style={{ overflow: 'hidden', minWidth: 0 }}>
+          <Headline title={s.title} size={36} />
+          {s.narrative && (
+            <p style={{
+              fontSize: 13, lineHeight: 1.35, margin: '0 0 10px', maxWidth: '100%',
+              display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+            }}>{s.narrative}</p>
+          )}
+          {sources && uses && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div>
+                <div style={{
+                  fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 14,
+                  color: 'var(--om-accent)', marginBottom: 4,
+                }}>SOURCES</div>
+                <KvTable head={sources.head} body={sources.body.slice(0, 5)} />
+              </div>
+              <div>
+                <div style={{
+                  fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 14,
+                  color: 'var(--om-accent)', marginBottom: 4,
+                }}>USES</div>
+                <KvTable head={uses.head} body={uses.body.slice(0, 5)} />
+              </div>
+            </div>
+          )}
+          {s.steps && s.steps.length > 0 && (
+            <div style={{ marginTop: 10 }}>
+              <div style={{
+                fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 14,
+                color: 'var(--om-accent)', marginBottom: 6,
+              }}>BUSINESS PLAN</div>
+              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(4, s.steps.length)}, 1fr)`, gap: 8 }}>
+                {s.steps.map(step => (
+                  <div key={step.n}>
+                    <div style={{ fontSize: 12, fontWeight: 700 }}>{step.n}   {step.title}</div>
+                    <div style={{ fontSize: 11, marginTop: 2 }}>{step.when}</div>
+                    <div style={{
+                      fontSize: 11, marginTop: 3, color: 'var(--om-ink)',
+                      display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden',
+                    }}>{step.detail}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+        <div style={{
+          background: 'var(--om-rail)', color: 'var(--om-white)', padding: '10% 8%',
+          boxSizing: 'border-box', overflow: 'hidden',
+        }}>
+          {(s.rails ?? []).map(rail => (
+            <div key={rail.title} style={{ marginBottom: 14 }}>
               <div style={{
                 fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 15,
-                color: 'var(--om-accent)', marginBottom: 6,
-              }}>SOURCES</div>
-              <KvTable head={sources.head} body={sources.body.slice(0, 5)} />
-            </div>
-            <div>
-              <div style={{
-                fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 15,
-                color: 'var(--om-accent)', marginBottom: 6,
-              }}>USES</div>
-              <KvTable head={uses.head} body={uses.body.slice(0, 5)} />
-            </div>
-          </div>
-        )}
-        {s.steps && s.steps.length > 0 && (
-          <div style={{ marginTop: 14 }}>
-            <div style={{
-              fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 15,
-              color: 'var(--om-accent)', marginBottom: 8,
-            }}>BUSINESS PLAN</div>
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(4, s.steps.length)}, 1fr)`, gap: 10 }}>
-              {s.steps.map(step => (
-                <div key={step.n}>
-                  <div style={{ fontSize: 13, fontWeight: 700 }}>{step.n}   {step.title}</div>
-                  <div style={{ fontSize: 12, marginTop: 2 }}>{step.when}</div>
-                  <div style={{ fontSize: 12, marginTop: 4, color: 'var(--om-ink)' }}>{step.detail}</div>
+                marginBottom: 6, textTransform: 'uppercase',
+              }}>{rail.title}</div>
+              {rail.rows.map(([k, v]) => (
+                <div key={k} style={{
+                  display: 'flex', justifyContent: 'space-between', gap: 8,
+                  fontSize: 11, marginBottom: 5, color: 'var(--om-muted)',
+                }}>
+                  <span>{k}</span>
+                  <span style={{
+                    color: 'var(--om-white)',
+                    fontWeight: /IRR|multiple/i.test(k) ? 700 : 400,
+                  }}>{v}</span>
                 </div>
               ))}
             </div>
-          </div>
-        )}
-      </div>
-      <div style={{
-        position: 'absolute', top: '1.5%', right: '1.2%', bottom: '1.5%', width: '27.5%',
-        background: 'var(--om-rail)', color: 'var(--om-white)', padding: '3% 2.2%',
-        boxSizing: 'border-box',
-      }}>
-        {(s.rails ?? []).map(rail => (
-          <div key={rail.title} style={{ marginBottom: 16 }}>
-            <div style={{
-              fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 16,
-              marginBottom: 8, textTransform: 'uppercase',
-            }}>{rail.title}</div>
-            {rail.rows.map(([k, v]) => (
-              <div key={k} style={{
-                display: 'flex', justifyContent: 'space-between', gap: 8,
-                fontSize: 12, marginBottom: 6, color: 'var(--om-muted)',
-              }}>
-                <span>{k}</span>
-                <span style={{
-                  color: 'var(--om-white)',
-                  fontWeight: /IRR|multiple/i.test(k) ? 700 : 400,
-                }}>{v}</span>
-              </div>
-            ))}
-          </div>
-        ))}
-        {planSvg && (
-          <div
-            style={{ marginTop: 8, background: 'var(--om-cream)', borderRadius: 2, overflow: 'hidden', maxHeight: 90 }}
-            dangerouslySetInnerHTML={{
-              __html: planSvg.startsWith('data:')
-                ? `<img src="${planSvg}" alt="" style="width:100%;display:block" />`
-                : planSvg,
-            }}
-          />
-        )}
+          ))}
+          {planSvg && (
+            <div
+              style={{ marginTop: 6, background: 'var(--om-cream)', borderRadius: 2, overflow: 'hidden', maxHeight: 72 }}
+              dangerouslySetInnerHTML={{
+                __html: planSvg.startsWith('data:')
+                  ? `<img src="${planSvg}" alt="" style="width:100%;display:block" />`
+                  : planSvg,
+              }}
+            />
+          )}
+        </div>
       </div>
       <Footer model={model} page={page} total={total} note={s.note} />
     </SlideShell>
@@ -594,7 +606,7 @@ export function OmSlideView({
   );
 }
 
-/** Compact card thumbnail — title + overview stack, Callington colors. */
+/** Compact card thumbnail — scaled title slide (full overview lives in Preview). */
 export const OmDeckThumb: React.FC<{
   model: OmDeckModel;
   planSvg?: string | null;
@@ -602,8 +614,8 @@ export const OmDeckThumb: React.FC<{
 }> = ({ model, planSvg, stillDataUrl }) => {
   useEffect(() => { ensureOmFonts(); }, []);
   const title = model.slides.find(s => s.kind === 'title') ?? model.slides[0];
-  const overview = model.slides.find(s => s.kind === 'overview');
   const total = model.slides.length;
+  const scale = 0.42;
   return (
     <div
       data-testid="documents-om-preview"
@@ -618,19 +630,22 @@ export const OmDeckThumb: React.FC<{
       } as React.CSSProperties}
     >
       {title && (
-        <OmSlideView
-          model={model} slide={title} index={0} total={total}
-          planSvg={planSvg} stillDataUrl={stillDataUrl}
-        />
-      )}
-      {overview && (
-        <div style={{ borderTop: '1px solid var(--om-rule)' }}>
-          <OmSlideView
-            model={model} slide={overview}
-            index={Math.max(0, model.slides.indexOf(overview))}
-            total={total}
-            planSvg={planSvg} stillDataUrl={stillDataUrl}
-          />
+        <div style={{
+          position: 'relative',
+          width: '100%',
+          aspectRatio: `${OM_W} / ${OM_H}`,
+          overflow: 'hidden',
+        }}>
+          <div style={{
+            width: `${100 / scale}%`,
+            transform: `scale(${scale})`,
+            transformOrigin: 'top left',
+          }}>
+            <OmSlideView
+              model={model} slide={title} index={0} total={total}
+              planSvg={planSvg} stillDataUrl={stillDataUrl}
+            />
+          </div>
         </div>
       )}
       <div style={{
