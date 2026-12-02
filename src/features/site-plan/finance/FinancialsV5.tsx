@@ -27,9 +27,12 @@ import { landBasisLabel, type LandTerms } from './supportedLand';
 export type Overrides = LandTerms & Partial<Record<CaseName, Partial<ModelValues>>> & { program?: ProgramEdits };
 
 const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
-export const usd = (x: number) => (!Number.isFinite(x) ? '—' : x < 0 ? `−$${n0(-x)}` : `$${n0(x)}`);
-export const mm = (x: number, d = 2) => (!Number.isFinite(x) ? '—' : `${x < 0 ? '−' : ''}$${n0(Math.abs(x) / 1e6, d)}M`);
-export const pc = (x: number, d = 1) => (!Number.isFinite(x) ? '—' : `${x < 0 ? '−' : ''}${n0(Math.abs(x) * 100, d)}%`);
+// Negatives in accounting parentheses (owner, 12-02: "negative numbers should be () so it's easier to follow"); a value
+// that rounds to zero shows no sign, so a few dollars of interest do not read as ($0.00M).
+const acct = (neg: boolean, body: string) => (neg && /[1-9]/.test(body) ? `(${body})` : body);
+export const usd = (x: number) => (!Number.isFinite(x) ? '—' : acct(x < 0, `$${n0(Math.abs(x))}`));
+export const mm = (x: number, d = 2) => (!Number.isFinite(x) ? '—' : acct(x < 0, `$${n0(Math.abs(x) / 1e6, d)}M`));
+export const pc = (x: number, d = 1) => (!Number.isFinite(x) ? '—' : acct(x < 0, `${n0(Math.abs(x) * 100, d)}%`));
 const mult = (x: number) => (Number.isFinite(x) ? `${n0(x, 2)}×` : '—');
 
 /** an input's value as typed: percentages are entered as percent */
@@ -142,7 +145,7 @@ export const FinancialsV5: React.FC<{
     return (
       <div className={`space-y-4 ${FIN_PAGE}`} data-testid="fin5" data-state="pricing">
         <div className="px-1"><h1 className="text-[40px] font-semibold tracking-tight text-gray-900">Financials</h1><p className="text-[15px] text-gray-600">Multifamily rental development underwriting · {address}{zoning ? ` · ${zoning}` : ''}</p></div>
-        <div role="tablist" aria-label="Financials views" className="flex gap-1 overflow-x-auto border-b border-gray-200">
+        <div role="tablist" aria-label="Financials views" className="flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-gray-200">
           {SUBTABS.map(t => (
             <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)} data-testid={`fin5-tab-${t.toLowerCase().replace(/[^a-z]+/g, '-')}`}
               className={`-mb-px whitespace-nowrap border-b-[3px] px-3.5 py-2.5 text-[15px] ${tab === t ? 'border-blue-600 font-semibold text-blue-700' : 'border-transparent text-gray-700 hover:text-gray-900'}`}>{t}</button>
@@ -192,7 +195,7 @@ export const FinancialsV5: React.FC<{
         {onReprice && <button type="button" onClick={onReprice} className="text-blue-700 hover:underline">Re-read the plan</button>}
       </div>
 
-      <div role="tablist" aria-label="Financials views" className="flex gap-1 overflow-x-auto border-b border-gray-200">
+      <div role="tablist" aria-label="Financials views" className="flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-gray-200">
         {SUBTABS.map(t => (
           <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)} data-testid={`fin5-tab-${t.toLowerCase().replace(/[^a-z]+/g, '-')}`}
             className={`-mb-px whitespace-nowrap border-b-[3px] px-3.5 py-2.5 text-[15px] ${tab === t ? 'border-blue-600 font-semibold text-blue-700' : 'border-transparent text-gray-700 hover:text-gray-900'}`}>{t}</button>

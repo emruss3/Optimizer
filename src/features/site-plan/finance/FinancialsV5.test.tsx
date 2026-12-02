@@ -75,7 +75,8 @@ describe('the Financials tab (finance v5)', () => {
     fireEvent.click(screen.getByTestId('fin5-tab-revenue-lease-up'));
     expect(screen.getByTestId('fin5-mix-table').textContent).toContain('Gross annual rent');
     expect(screen.getByTestId('fin5-delivery').textContent).toContain('First delivery');
-    const money = (t: string) => Number(t.replace(/[^0-9.−-]/g, '').replace('−', '-'));
+    // negatives are in accounting parentheses
+    const money = (t: string) => (/\(.*\)|[−-]/.test(t) ? -1 : 1) * Number(t.replace(/[^0-9.]/g, ''));
     const bridge = [...screen.getByTestId('fin5-rev-bridge').querySelectorAll('tbody tr')].map(tr => money(tr.lastElementChild!.textContent!));
     expect(Math.abs(bridge.slice(0, 5).reduce((a, b) => a + b, 0) - bridge[5]!)).toBeLessThanOrEqual(5);
     // Financing: sources equal uses
