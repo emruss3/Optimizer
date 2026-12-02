@@ -707,18 +707,29 @@ export function buildMassingData(
   // centre line and is narrower than the right-of-way. The apron across that strip is drawn here, so
   // the scheme's pavement meets the street. Illustration: the plan gives the mouth, not the apron.
   const mappedRoads = new Set(drawable.filter(el => el.type === 'road').map(el => el.id));
-  const mouth = streetConnection(
-    polygons.filter(q => !q.building && !q.mappedAlley && !mappedRoads.has(q.id ?? '') && PAVED.has(q.kind ?? '')).map(q => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number])),
-    roads.map(r => r.path.map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number])),
-    // Where the record has no centre line for the street, the parcel line stands for it: a lane that
-    // leaves the site leaves it across the line, and the mouth nearest the line is the way out.
-    ground?.parcelRing && ground.parcelRing.length >= 3 ? [[...ground.parcelRing, ground.parcelRing[0]!].map(q => { const v = m(q); return [v[0] ?? 0, v[1] ?? 0] as [number, number]; })] : [],
-  );
-  if (mouth) {
+  // every garage entry meets the street on its own (owner, 12-02: "That needs to be fixed on all garage entries"); a
+  // garage inside a building is not a mouth to the street, so it never competes with the entry for the one site apron
+  const garageEntryIds = new Set(drawable.filter(el => el.properties?.garageEntry === true || el.properties?.kind === 'garage_entry').map(el => el.id));
+  const structuredGarages = new Set(drawable.filter(el => el.type === 'parking' && el.properties?.structured === true).map(el => el.id));
+  const ringOf = (q: MassingPolygon) => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
+  const roadLines = roads.map(r => r.path.map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]));
+  // Where the record has no centre line for the street, the parcel line stands for it: a lane that
+  // leaves the site leaves it across the line, and the mouth nearest the line is the way out.
+  const fronts = ground?.parcelRing && ground.parcelRing.length >= 3 ? [[...ground.parcelRing, ground.parcelRing[0]!].map(q => { const v = m(q); return [v[0] ?? 0, v[1] ?? 0] as [number, number]; })] : [];
+  const entries = polygons.filter(q => garageEntryIds.has(q.id ?? ''));
+  const mouths = [
+    ...entries.map(q => streetConnection([ringOf(q)], roadLines, fronts)),
+    entries.length ? null : streetConnection(
+      polygons.filter(q => !q.building && !q.mappedAlley && !mappedRoads.has(q.id ?? '') && !structuredGarages.has(q.id ?? '') && PAVED.has(q.kind ?? '')).map(ringOf),
+      roadLines, fronts),
+  ].filter((x): x is Array<[number, number]> => !!x);
+  let apronN = 0;
+  for (const mouth of mouths) {
     const drawn = polygons.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(p => p.polygon);
-    for (const [i, polygon] of exposedApron(mouth, drawn).entries()) {
-      polygons.push({ id: i ? `illustration:street-connection:${i}` : 'illustration:street-connection', kind: 'drive', polygon,
-        elevation: 0.15, color: TYPE_COLORS.circulation ?? [150, 150, 150, 255], label: 'Drive apron (illustration)' });
+    for (const polygon of exposedApron(mouth, drawn)) {
+      polygons.push({ id: apronN ? `illustration:street-connection:${apronN}` : 'illustration:street-connection', kind: 'drive', polygon,
+        elevation: 0.15, color: TYPE_COLORS.circulation ?? [150, 150, 150, 255], label: entries.length ? 'Garage entry apron (illustration)' : 'Drive apron (illustration)' });
+      apronN++;
     }
   }
   for (const el of buildings) {
@@ -796,6 +807,24 @@ export function exposedApron(apron: Array<[number, number]>, drawn: number[][][]
   }
 }
 
+/** The ring without vertices that lie on a straight line between their neighbours (within 0.15 m), open (no repeated end). */
+export function straightened(ring: Array<[number, number]>): Array<[number, number]> {
+  const pts = ring.length > 1 && ring[0]![0] === ring[ring.length - 1]![0] && ring[0]![1] === ring[ring.length - 1]![1] ? ring.slice(0, -1) : ring.slice();
+  let changed = true;
+  while (changed && pts.length > 3) {
+    changed = false;
+    for (let i = 0; i < pts.length && pts.length > 3; i++) {
+      const a = pts[(i - 1 + pts.length) % pts.length]!, p = pts[i]!, b = pts[(i + 1) % pts.length]!;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const off = len > 0 ? Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / len : Math.hypot(p[0] - a[0], p[1] - a[1]);
+      // on the line, and between its neighbours (not a spike doubling back)
+      const along = len > 0 ? ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (len * len) : 0;
+      if (off < 0.15 && along > 0 && along < 1) { pts.splice(i, 1); changed = true; break; }
+    }
+  }
+  return pts;
+}
+
 /** Half the width the street's pavement is drawn at, metres (render3d/siteScene lays a 7.3 m ribbon). */
 const STREET_HALF_M = 3.65;
 
@@ -830,7 +859,10 @@ export function streetConnection(paved: Array<Array<[number, number]>>, roads: A
     return hit;
   };
   let best: { a: [number, number]; b: [number, number]; n: [number, number]; d: number } | null = null;
-  for (const ring of paved) {
+  for (const raw of paved) {
+    // a straight edge with a vertex part way along it is one edge: an entry's 24 ft mouth sent as two 12 ft halves
+    // otherwise gets an apron half its width (owner, 12-02: the garage entry looked choppy)
+    const ring = straightened(raw);
     // pavement that already lies on the street's pavement needs no apron; another piece still may
     if (byLine && ring.some(p => reaches(p[0], p[1]).d < STREET_HALF_M + 0.3)) continue;
     for (let i = 0; i < ring.length; i++) {
