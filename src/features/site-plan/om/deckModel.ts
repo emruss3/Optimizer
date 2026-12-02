@@ -7,6 +7,7 @@
 import type { FinancialsResult } from '../api/planFinancials';
 import type { OmAudience } from './audiences';
 import { OM_AUDIENCE_LABEL } from './audiences';
+import { buildLpInstitutionalSlides } from './lpInstitutional';
 
 export interface OmDeckInput {
   audience: OmAudience;
@@ -44,6 +45,13 @@ export type OmSlideKind =
   | 'refinance_path'
   | 'ic_memo'
   | 'sensitivity'
+  | 'basis'
+  | 'site_context'
+  | 'operations'
+  | 'budget'
+  | 'section_break'
+  | 'investment_terms'
+  | 'module_gap'
   | 'risks'
   | 'disclaimer';
 
@@ -877,15 +885,8 @@ export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
     slides.push(programSlide(input, f));
     slides.push(risksSlide('pref', f, diligence));
   } else {
-    // LP — equity ask, waterfall, business-plan returns
-    slides.push(overviewSlide(input, f));
-    slides.push(equityAskSlide(f));
-    slides.push(waterfallSlide(f));
-    slides.push(programSlide(input, f));
-    slides.push(sourcesUsesSlide('lp', f));
-    slides.push(cashflowSlide('lp', f));
-    slides.push(returnsSlide('lp', f));
-    slides.push(risksSlide('lp', f, diligence));
+    // LP — institutional Callington-class sequence (data-driven + designed gaps)
+    slides.push(...buildLpInstitutionalSlides(input, f, diligence));
   }
 
   slides.push(disclaimerSlide(input.audience));

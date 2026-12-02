@@ -82,14 +82,18 @@ const base = {
 };
 
 describe('buildOmDeckModel', () => {
-  it('builds a distinct LP deck with equity ask + waterfall + returns', () => {
+  it('builds an institutional LP deck (Callington-class sequence)', () => {
     const model = buildOmDeckModel({ ...base, audience: 'lp' });
     expect(model.audienceLabel).toBe('LP Investor Deck');
     expect(model.fileStem).toContain('535-Main-St-lp-OM');
     const kinds = model.slides.map(s => s.kind);
     expect(kinds[0]).toBe('title');
+    // Institutional depth — not a short chart pack
+    expect(model.slides.length).toBeGreaterThanOrEqual(16);
     expect(kinds).toEqual(expect.arrayContaining([
-      'overview', 'equity_ask', 'waterfall', 'program', 'sources_uses', 'cashflow', 'returns', 'risks', 'disclaimer',
+      'overview', 'basis', 'site_context', 'program', 'operations', 'budget',
+      'sources_uses', 'section_break', 'cashflow', 'returns', 'waterfall',
+      'equity_ask', 'investment_terms', 'risks', 'module_gap', 'disclaimer',
     ]));
     expect(kinds).not.toContain('bank_coverage');
     expect(kinds).not.toContain('loan_request');
@@ -98,12 +102,16 @@ describe('buildOmDeckModel', () => {
     expect(overview.narrative).toBeTruthy();
     expect(overview.rails?.length).toBeGreaterThan(0);
     expect(overview.steps?.length).toBe(4);
+    expect(overview.tables?.[0].head).toContain('Per unit');
     const ask = model.slides.find(s => s.kind === 'equity_ask')!;
     expect(ask.callouts?.some(c => c.label === 'Equity ask')).toBe(true);
     const waterfall = model.slides.find(s => s.kind === 'waterfall')!;
     expect(waterfall.callouts?.some(c => c.label === 'GP promote')).toBe(true);
     const risks = model.slides.find(s => s.kind === 'risks')!;
     expect(risks.riskTable?.length).toBeGreaterThan(0);
+    const terms = model.slides.find(s => s.kind === 'investment_terms')!;
+    expect(terms.steps?.length).toBe(4);
+    expect(model.slides.filter(s => s.kind === 'module_gap').length).toBeGreaterThanOrEqual(2);
   });
 
   it('builds a bank pack around loan request + coverage (no promote / returns)', () => {
