@@ -109,6 +109,7 @@ describe('loadSatelliteGround Mapbox → Esri fallback', () => {
 
   it('uses Esri when Mapbox Static returns an error', async () => {
     stubTextureLoad();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('api.mapbox.com')) {
@@ -121,10 +122,8 @@ describe('loadSatelliteGround Mapbox → Esri fallback', () => {
       } as Response;
     });
     vi.stubGlobal('fetch', fetchMock);
-    vi.stubGlobal('URL', Object.assign(URL, {
-      createObjectURL: () => 'blob:test',
-      revokeObjectURL: vi.fn(),
-    }));
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 
     const ground = await loadSatelliteGround({
       origin: NASHVILLE,
@@ -135,6 +134,10 @@ describe('loadSatelliteGround Mapbox → Esri fallback', () => {
     expect(ground.source).toBe('esri');
     expect(fetchMock.mock.calls.some(c => String(c[0]).includes('api.mapbox.com'))).toBe(true);
     expect(fetchMock.mock.calls.some(c => String(c[0]).includes('arcgisonline.com'))).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('falling back to Esri'),
+      expect.any(String),
+    );
     ground.dispose();
   });
 
@@ -146,10 +149,8 @@ describe('loadSatelliteGround Mapbox → Esri fallback', () => {
       blob: async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }),
     }) as Response);
     vi.stubGlobal('fetch', fetchMock);
-    vi.stubGlobal('URL', Object.assign(URL, {
-      createObjectURL: () => 'blob:test',
-      revokeObjectURL: vi.fn(),
-    }));
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 
     const ground = await loadSatelliteGround({
       origin: NASHVILLE,

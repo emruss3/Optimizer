@@ -163,6 +163,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       return;
     }
     let live = true;
+    const ac = new AbortController();
     setSatelliteStatus('loading');
     setSatelliteError(null);
     loadSatelliteGround({
@@ -170,18 +171,19 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       extent: data.extent,
       contextPolygons: data.contextPolygons,
       token: MAPBOX_TOKEN,
+      signal: ac.signal,
     }).then(ground => {
       if (!live) { ground.dispose(); return; }
       setSatellite(prev => { prev?.dispose(); return ground; });
       setSatelliteStatus('ready');
       setSatelliteError(null);
     }).catch((err: unknown) => {
-      if (!live) return;
+      if (!live || ac.signal.aborted) return;
       setSatellite(prev => { prev?.dispose(); return null; });
       setSatelliteStatus('error');
       setSatelliteError(err instanceof Error ? err.message : 'Could not load satellite imagery for this site.');
     });
-    return () => { live = false; };
+    return () => { live = false; ac.abort(); };
   }, [satelliteOn, canSatellite, satelliteKey, data.origin, data.extent, data.contextPolygons]);
 
   const host = useRef<HTMLDivElement>(null);

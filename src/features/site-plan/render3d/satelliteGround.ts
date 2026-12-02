@@ -214,8 +214,8 @@ export function imageryAspectRatio(req: ImageryRequest): { bbox: number; pixels:
 }
 
 /** Fetch imagery as a blob URL so WebGL textures work even when Image CORS is flaky. */
-export async function textureFromUrl(url: string): Promise<THREE.Texture> {
-  const res = await fetch(url);
+async function textureFromUrl(url: string, signal?: AbortSignal): Promise<THREE.Texture> {
+  const res = await fetch(url, signal ? { signal } : undefined);
   if (!res.ok) throw new Error(`Satellite imagery HTTP ${res.status}`);
   const blob = await res.blob();
   if (!blob.type.startsWith('image/')) throw new Error(`Satellite imagery was ${blob.type || 'not an image'}`);
@@ -234,8 +234,12 @@ export async function textureFromUrl(url: string): Promise<THREE.Texture> {
   }
 }
 
-async function groundFromRequest(req: ImageryRequest, bounds: LocalBounds): Promise<SatelliteGround> {
-  const texture = await textureFromUrl(req.url);
+async function groundFromRequest(
+  req: ImageryRequest,
+  bounds: LocalBounds,
+  signal?: AbortSignal,
+): Promise<SatelliteGround> {
+  const texture = await textureFromUrl(req.url, signal);
   return {
     texture,
     bounds,
@@ -257,6 +261,7 @@ export async function loadSatelliteGround(opts: {
   contextPolygons?: Array<{ polygon: number[][][]; elevation: number }>;
   token?: string | undefined;
   size?: number;
+  signal?: AbortSignal;
 }): Promise<SatelliteGround> {
   const token = opts.token ?? MAPBOX_TOKEN;
   const bounds = satelliteBounds(opts.extent, opts.contextPolygons);
@@ -266,13 +271,17 @@ export async function loadSatelliteGround(opts: {
 
   if (mapbox) {
     try {
-      return await groundFromRequest(mapbox, bounds);
+      return await groundFromRequest(mapbox, bounds, opts.signal);
     } catch (err) {
       if (!esri) throw err;
-      // Mapbox Static is optional; Esri covers the same box when the token cannot serve imagery.
+      opts.signal?.throwIfAborted();
+      console.warn(
+        '[satelliteGround] Mapbox Static failed; falling back to Esri World Imagery',
+        err instanceof Error ? err.message : err,
+      );
     }
   }
-  return groundFromRequest(esri!, bounds);
+  return groundFromRequest(esri!, bounds, opts.signal);
 }
 
 /** A flat quad in local metres with UVs matching a geo-bounded satellite texture. */
