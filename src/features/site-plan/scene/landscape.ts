@@ -11,7 +11,8 @@
 import { compile, seeded } from '../render3d/kit/compile';
 import { CROWN_DRAWN, EDGE_TREE, KIT_VERSION, STREET_TREE, TREE_CAP, YARD_TREE } from '../render3d/kit/recipes';
 import type { Container, ExclusionMask, KitFeature } from '../render3d/kit/recipe';
-import type { Pt } from './frame';
+import type { GroundFrame, Pt } from './frame';
+import type { Element } from '../../../engine/types';
 import type { SceneFeature, ScenePolygons } from './types';
 
 export { CROWN_DRAWN, seeded };
@@ -55,4 +56,25 @@ export function plantLandscape(features: SceneFeature[], parcel: ScenePolygons |
     trees: placements.map(p => ({ at: [p.at[0] / FT, p.at[1] / FT] as Pt, radiusFt: (p.radius ?? 0) / FT, kind: KIND[p.recipe] ?? 'edge' })),
     kit: { version: KIT_VERSION, hash },
   };
+}
+
+/** Reference tree centers stay with the design elements in saved plans and
+ * take precedence over procedural planting on both the sheet and in 3D. */
+export function referenceLandscape(elements: Element[], frame: GroundFrame): ReturnType<typeof plantLandscape> | null {
+  const carrier = elements.find(e => e.id.startsWith('lanes-final-sp-road-') &&
+    e.metadata?.source === 'imported' && Array.isArray(e.properties?.referenceTrees));
+  if (!carrier) return null;
+  const input = carrier.properties.referenceTrees as unknown[];
+  const trees: SceneTree[] = [];
+  for (const item of input.slice(0, MAX_TREES)) {
+    if (!item || typeof item !== 'object') continue;
+    const { at, radiusFt } = item as { at?: unknown; radiusFt?: unknown };
+    if (!Array.isArray(at) || at.length !== 2 || !at.every(Number.isFinite) ||
+      typeof radiusFt !== 'number' || !Number.isFinite(radiusFt) || radiusFt <= 0 || radiusFt > 15) continue;
+    trees.push({ at: frame.toFeet(at as Pt), radiusFt, kind: 'street' });
+  }
+  const layout = JSON.stringify(trees);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < layout.length; i++) hash = Math.imul(hash ^ layout.charCodeAt(i), 0x01000193);
+  return { trees, kit: { version: 'lanes-final-sp-l2-v1', hash: (hash >>> 0).toString(16).padStart(8, '0') } };
 }

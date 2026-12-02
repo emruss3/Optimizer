@@ -4,7 +4,7 @@ import type { Polygon, MultiPolygon } from 'geojson';
 import type { Element } from '../../../engine/types';
 import { feature4326To3857 } from '../../../utils/reproject';
 import type { Segment } from '../../../components/site-planner/planRendering';
-import { plantLandscape } from './landscape';
+import { plantLandscape, referenceLandscape } from './landscape';
 import { frameForRings, interiorPoint, polygonArea, type GroundFrame, type Pt } from './frame';
 import { buildingHeight, cleanFloors, type BuildingUse } from './heights';
 import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
@@ -178,6 +178,7 @@ export function appearanceRevision(elements: Element[], housingDesignId?: string
   eat(`design:${housingDesignId ?? '-'};`);
   for (const el of elements) {
     const p = (el.properties ?? {}) as Record<string, unknown>;
+    if (el.id.startsWith('lanes-final-sp-road-') && Array.isArray(p.referenceTrees)) eat(JSON.stringify(p.referenceTrees));
     if (p.housingDesignId == null && p.housingAssetVersion == null && p.housePlan == null) continue;
     const render = resolveHomeRender(p);
     eat(JSON.stringify([el.id, p.housingDesignId ?? p.housePlan ?? null, p.housingAssetVersion ?? null,
@@ -411,7 +412,7 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
     (scheduleUnits == null || buildingUnits == null || scheduleUnits === buildingUnits) &&
     (scheduleStalls == null || featureStalls == null || scheduleStalls === featureStalls);
 
-  const landscape = plantLandscape(features, parcel?.polygons ?? null);
+  const landscape = referenceLandscape(elements, frame) ?? plantLandscape(features, parcel?.polygons ?? null);
 
   const parcelId = String(input.parcelId);
   const identity: SceneIdentity = {
