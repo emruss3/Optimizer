@@ -997,6 +997,15 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </label>
       </div>
       )}
+      {satelliteStatus === 'ready' && satellite?.source === 'esri' && (
+        <div
+          className="absolute bottom-8 right-2 max-w-[50%] rounded bg-white/85 px-2 py-0.5 text-[9px] leading-snug text-gray-600 shadow-sm"
+          data-testid="satellite-esri-attribution"
+          title="Surroundings imagery when Mapbox is not configured"
+        >
+          Powered by Esri · Sources: Esri, Maxar, Earthstar Geographics, and the GIS User Community
+        </div>
+      )}
       {!!referenceStudy?.views.length && (
         <div className="absolute top-11 left-2 flex flex-wrap gap-1 rounded-md bg-white/90 p-1 text-xs shadow-sm" aria-label="Reference camera presets">
           {referenceStudy.views.map(view => <button key={view.label} className="rounded border px-2 py-1 disabled:opacity-50" type="button" disabled={!painted} onClick={() => frameStudy(view)}>{view.label}</button>)}

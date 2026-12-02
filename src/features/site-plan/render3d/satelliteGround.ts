@@ -23,10 +23,24 @@ export interface LocalBounds {
   north: number;
 }
 
+export type SatelliteSource = 'mapbox' | 'esri';
+
 export interface SatelliteGround {
   texture: THREE.Texture;
   bounds: LocalBounds;
+  source: SatelliteSource;
   dispose(): void;
+}
+
+export interface ImageryRequest {
+  url: string;
+  width: number;
+  height: number;
+  /** Bounding box in the image spatial reference (degrees for Mapbox lon/lat; metres for Esri 3857). */
+  bbox: { xmin: number; ymin: number; xmax: number; ymax: number };
+  /** EPSG code of bbox / image. */
+  sr: 4326 | 3857;
+  source: SatelliteSource;
 }
 
 /**
@@ -87,40 +101,39 @@ export function lonLatToMercator(lonDeg: number, latDeg: number): { x: number; y
 }
 
 /**
- * Pixel size for a Mapbox Static bbox request so the image aspect matches the
- * bbox in Web Mercator. A square request would letterbox the bbox and leave
- * UV 0..1 covering image pixels outside the geographic bounds.
+ * Pixel size so the image aspect matches the Web Mercator bbox.
+ * A square request would letterbox and leave UV 0..1 covering pixels outside the bounds.
  */
 export function satelliteImageSize(
   origin: GroundOrigin,
   bounds: LocalBounds,
   maxPx = 1024,
-): { width: number; height: number } {
+): { width: number; height: number; mercAspect: number } {
   const sw = localToLonLat(origin, bounds.west, bounds.south);
   const ne = localToLonLat(origin, bounds.east, bounds.north);
   const a = lonLatToMercator(sw.lon, sw.lat);
   const b = lonLatToMercator(ne.lon, ne.lat);
   const mercW = Math.max(1e-6, b.x - a.x);
   const mercH = Math.max(1e-6, b.y - a.y);
-  const aspect = mercW / mercH;
+  const mercAspect = mercW / mercH;
   const cap = Math.max(256, Math.min(1280, Math.round(maxPx)));
-  if (aspect >= 1) {
+  if (mercAspect >= 1) {
     const width = cap;
-    const height = Math.max(256, Math.min(1280, Math.round(cap / aspect)));
-    return { width, height };
+    const height = Math.max(256, Math.min(1280, Math.round(cap / mercAspect)));
+    return { width, height, mercAspect };
   }
   const height = cap;
-  const width = Math.max(256, Math.min(1280, Math.round(cap * aspect)));
-  return { width, height };
+  const width = Math.max(256, Math.min(1280, Math.round(cap * mercAspect)));
+  return { width, height, mercAspect };
 }
 
-/** Mapbox Static Images URL for a local-metre box (satellite-v9, no labels). */
-export function satelliteStaticUrl(
+/** Mapbox Static Images request (lon/lat bbox; Mapbox Static is Mercator-fitted). */
+export function mapboxImageryRequest(
   origin: GroundOrigin,
   bounds: LocalBounds,
   token: string,
   size = 1024,
-): string | null {
+): ImageryRequest | null {
   if (!token || !Number.isFinite(origin.latDeg) || !Number.isFinite(origin.lonDeg)) return null;
   if (!(origin.latDeg || origin.lonDeg)) return null;
   const sw = localToLonLat(origin, bounds.west, bounds.south);
@@ -128,33 +141,76 @@ export function satelliteStaticUrl(
   if (!(ne.lon > sw.lon && ne.lat > sw.lat)) return null;
   const { width, height } = satelliteImageSize(origin, bounds, size);
   const box = `[${sw.lon},${sw.lat},${ne.lon},${ne.lat}]`;
-  return `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/${encodeURIComponent(box)}/${width}x${height}?access_token=${encodeURIComponent(token)}`;
+  return {
+    url: `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/${encodeURIComponent(box)}/${width}x${height}?access_token=${encodeURIComponent(token)}`,
+    width,
+    height,
+    bbox: { xmin: sw.lon, ymin: sw.lat, xmax: ne.lon, ymax: ne.lat },
+    sr: 4326,
+    source: 'mapbox',
+  };
+}
+
+/** @deprecated Prefer mapboxImageryRequest — kept for call sites that only need the URL. */
+export function satelliteStaticUrl(
+  origin: GroundOrigin,
+  bounds: LocalBounds,
+  token: string,
+  size = 1024,
+): string | null {
+  return mapboxImageryRequest(origin, bounds, token, size)?.url ?? null;
 }
 
 /**
- * Esri World Imagery for the same local box when Mapbox is not configured
- * (cloud agent / local without VITE_MAPBOX_TOKEN). Same geo registration.
+ * Esri World Imagery for the same local box when Mapbox is not configured.
+ * Bbox and image are EPSG:3857 so the Mercator-aspect pixel size matches the
+ * image SR (a degree bbox with Mercator sizing reintroduces N–S drift).
  */
-export function esriImageryUrl(
+export function esriImageryRequest(
   origin: GroundOrigin,
   bounds: LocalBounds,
   size = 1024,
-): string | null {
+): ImageryRequest | null {
   if (!Number.isFinite(origin.latDeg) || !Number.isFinite(origin.lonDeg)) return null;
   if (!(origin.latDeg || origin.lonDeg)) return null;
   const sw = localToLonLat(origin, bounds.west, bounds.south);
   const ne = localToLonLat(origin, bounds.east, bounds.north);
   if (!(ne.lon > sw.lon && ne.lat > sw.lat)) return null;
+  const a = lonLatToMercator(sw.lon, sw.lat);
+  const b = lonLatToMercator(ne.lon, ne.lat);
   const { width, height } = satelliteImageSize(origin, bounds, size);
   const params = new URLSearchParams({
-    bbox: `${sw.lon},${sw.lat},${ne.lon},${ne.lat}`,
-    bboxSR: '4326',
-    imageSR: '4326',
+    bbox: `${a.x},${a.y},${b.x},${b.y}`,
+    bboxSR: '3857',
+    imageSR: '3857',
     size: `${width},${height}`,
     format: 'jpg',
     f: 'image',
   });
-  return `https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?${params}`;
+  return {
+    url: `https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/export?${params}`,
+    width,
+    height,
+    bbox: { xmin: a.x, ymin: a.y, xmax: b.x, ymax: b.y },
+    sr: 3857,
+    source: 'esri',
+  };
+}
+
+/** @deprecated Prefer esriImageryRequest. */
+export function esriImageryUrl(
+  origin: GroundOrigin,
+  bounds: LocalBounds,
+  size = 1024,
+): string | null {
+  return esriImageryRequest(origin, bounds, size)?.url ?? null;
+}
+
+/** Aspect of the request bbox in its image SR vs the pixel size (should match within ~1%). */
+export function imageryAspectRatio(req: ImageryRequest): { bbox: number; pixels: number } {
+  const bbox = (req.bbox.xmax - req.bbox.xmin) / Math.max(1e-9, req.bbox.ymax - req.bbox.ymin);
+  const pixels = req.width / req.height;
+  return { bbox, pixels };
 }
 
 export async function loadSatelliteGround(opts: {
@@ -166,10 +222,10 @@ export async function loadSatelliteGround(opts: {
 }): Promise<SatelliteGround> {
   const token = opts.token ?? MAPBOX_TOKEN;
   const bounds = satelliteBounds(opts.extent, opts.contextPolygons);
-  const url = satelliteStaticUrl(opts.origin, bounds, token ?? '', opts.size)
-    ?? esriImageryUrl(opts.origin, bounds, opts.size);
-  if (!url) throw new Error('Satellite ground needs a real site origin.');
-  const texture = await new THREE.TextureLoader().loadAsync(url);
+  const req = mapboxImageryRequest(opts.origin, bounds, token ?? '', opts.size)
+    ?? esriImageryRequest(opts.origin, bounds, opts.size);
+  if (!req) throw new Error('Satellite ground needs a real site origin.');
+  const texture = await new THREE.TextureLoader().loadAsync(req.url);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
@@ -177,6 +233,7 @@ export async function loadSatelliteGround(opts: {
   return {
     texture,
     bounds,
+    source: req.source,
     dispose() {
       texture.dispose();
     },

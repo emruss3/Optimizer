@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createGroundFrame } from '../scene/frame';
 import {
-  esriImageryUrl,
+  esriImageryRequest,
+  imageryAspectRatio,
   localToLonLat,
   lonLatToMercator,
+  mapboxImageryRequest,
   metresPerDegree,
   satelliteBounds,
   satelliteImageSize,
@@ -52,26 +54,39 @@ describe('satellite ground geo', () => {
     expect(fallback.west).toBeCloseTo(-135, 5);
   });
 
-  it('sizes the static image to the bbox Web Mercator aspect, not a square', () => {
+  it('sizes Mapbox and Esri images so bbox aspect in image SR matches pixels within 1%', () => {
     const wide = { west: -200, south: -50, east: 200, north: 50 };
     const tall = { west: -50, south: -200, east: 50, north: 200 };
-    const w = satelliteImageSize(NASHVILLE, wide, 1024);
-    const t = satelliteImageSize(NASHVILLE, tall, 1024);
-    expect(w.width).toBeGreaterThan(w.height);
-    expect(t.height).toBeGreaterThan(t.width);
-    expect(w.width).toBeLessThanOrEqual(1280);
-    expect(w.height).toBeLessThanOrEqual(1280);
 
-    const url = satelliteStaticUrl(NASHVILLE, wide, 'tok_test', 1024);
-    expect(url).toContain(`/${w.width}x${w.height}?`);
-    expect(url).not.toMatch(/\/1024x1024\?/);
-    expect(url).toContain('styles/v1/mapbox/satellite-v9/static/');
-    expect(url).toContain('access_token=tok_test');
+    const mapWide = mapboxImageryRequest(NASHVILLE, wide, 'tok_test', 1024)!;
+    const mapTall = mapboxImageryRequest(NASHVILLE, tall, 'tok_test', 1024)!;
+    // Mapbox Static fits a lon/lat bbox in Mercator — pixel size is Mercator aspect.
+    const mercWide = satelliteImageSize(NASHVILLE, wide, 1024);
+    expect(Math.abs(mapWide.width / mapWide.height / mercWide.mercAspect - 1)).toBeLessThan(0.01);
+    expect(mapWide.width).toBeGreaterThan(mapWide.height);
+
+    const esriWide = esriImageryRequest(NASHVILLE, wide, 1024)!;
+    const esriTall = esriImageryRequest(NASHVILLE, tall, 1024)!;
+    expect(esriWide.sr).toBe(3857);
+    expect(esriWide.url).toContain('bboxSR=3857');
+    expect(esriWide.url).toContain('imageSR=3857');
+    // Degree bbox must not appear — Mercator metres are ~1e6–1e7 at Nashville.
+    expect(Math.abs(esriWide.bbox.xmin)).toBeGreaterThan(1_000_000);
+
+    for (const req of [esriWide, esriTall, mapWide, mapTall]) {
+      const { bbox, pixels } = imageryAspectRatio(req);
+      // Esri: bbox is already 3857, so aspect must match pixels directly.
+      // Mapbox: lon/lat bbox aspect ≠ Mercator; check Mercator-sized pixels instead.
+      if (req.sr === 3857) {
+        expect(Math.abs(bbox / pixels - 1)).toBeLessThan(0.01);
+      } else {
+        const sized = satelliteImageSize(NASHVILLE, req === mapWide ? wide : tall, 1024);
+        expect(Math.abs(req.width / req.height / sized.mercAspect - 1)).toBeLessThan(0.01);
+      }
+    }
+
+    expect(satelliteStaticUrl(NASHVILLE, wide, 'tok_test', 1024)).toContain(`/${mapWide.width}x${mapWide.height}?`);
     expect(satelliteStaticUrl({ latDeg: 0, lonDeg: 0 }, wide, 'tok')).toBeNull();
     expect(satelliteStaticUrl(NASHVILLE, wide, '')).toBeNull();
-
-    const esri = esriImageryUrl(NASHVILLE, wide, 1024);
-    expect(esri).toContain('World_Imagery/MapServer/export');
-    expect(esri).toContain(`size=${w.width}%2C${w.height}`);
   });
 });
