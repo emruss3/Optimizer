@@ -727,7 +727,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
 
   // ground: a wide plate that runs out into the haze, then the neighbourhood on it
   const paved = real ? data.polygons.flatMap(p => {
-    if (p.building || !p.kind || !SITE[p.kind] || p.kind === 'walk' || p.kind === 'greenspace') return [];
+    if (p.building || !p.kind || !SITE[p.kind] || p.kind === 'greenspace') return [];
     const ring = p.polygon[0] ?? [];
     if (ring.length < 3) return [];
     const xs = ring.map(q => q[0] ?? 0), ys = ring.map(q => q[1] ?? 0);
@@ -735,11 +735,14 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }) : [];
   const contains = (p: typeof paved[number], x: number, y: number) =>
     x >= p.x0 && x <= p.x1 && y >= p.y0 && y <= p.y1 && pointInPolygon(x, y, p.rings);
-  const pavedAt = (x: number, y: number) => paved.some(p => contains(p, x, y));
+  // Keep planting off pedestrian pavement too, but only vehicle pavement
+  // can open a driveway crossing in street curbs and verge details.
+  const drives = paved.filter(p => p.kind !== 'walk');
+  const pavedAt = (x: number, y: number) => drives.some(p => contains(p, x, y));
   const homePavement = data.vehicleAccessBreak ? [] : paved.filter(p => p.kind === 'driveway' || p.mappedAlley);
   // the street surfaces laid between parcels, so no tree is planted on a road (owner, 11-27: trees in the middle of a road)
   const streetPavement: number[][][] = [];
-  const onPavement = (x: number, y: number) => pavedAt(x, y) || streetPavement.some(q => pointInPolygon(x, y, [q as never]));
+  const onPavement = (x: number, y: number) => paved.some(p => contains(p, x, y)) || streetPavement.some(q => pointInPolygon(x, y, [q as never]));
   const reach = Math.max(1600, data.extent * 16);
   const satellite = opts.satelliteSurroundings ?? null;
   put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, GROUND.underlay], [reach, -reach, GROUND.underlay], [reach, reach, GROUND.underlay], [-reach, reach, GROUND.underlay]]), real ? [118, 134, 94, 255] : [176, 186, 152, 255]);

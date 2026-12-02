@@ -68,6 +68,8 @@ describe('buildMassingData', () => {
       expect(pavement(review, 'pavement:Rear access').slot).toBe('asphalt');
       expect(pavement(preview, 'pavement:Front street').slot).toBe('asphalt');
       expect(pavement(preview, 'driveway:Driveway').slot).toBe('concrete');
+      expect(pavement(preview, 'pavement:Alley sidewalk').slot).toBe('concrete');
+      expect(preview.parts.filter(p => p.owner === 'curb:Alley sidewalk:0')).toHaveLength(0);
       expect([...changed.geometry.getAttribute('position').array]).toEqual([...original.geometry.getAttribute('position').array]);
       expect(changed.geometry.getAttribute('uv').array).toEqual(original.geometry.getAttribute('uv').array);
       expect(standard.parts.filter(p => p.owner === 'curb:Rear access:0')).toHaveLength(0);
@@ -75,6 +77,22 @@ describe('buildMassingData', () => {
     } finally {
       standard.dispose(); preview.dispose(); review.dispose();
     }
+  });
+
+  it('preserves explicitly modeled pedestrian polygons without treating their names as driveway cuts', () => {
+    const sidewalk = el('Sidewalk (Edith Circle)', 'circulation', square(X, Y, 4));
+    const typed = el('Amenity connection', 'circulation', square(X + 8, Y, 3));
+    typed.properties.kind = 'walkway';
+    const opening = el('Service connection', 'circulation', square(X + 16, Y, 4));
+    const data = buildMassingData([sidewalk, typed, opening]);
+    for (const p of [sidewalk, typed]) {
+      expect(data.polygons.find(x => x.id === p.id)).toMatchObject({
+        kind: 'walk', polygon: p.geometry.coordinates.map(r => r.map(data.toLocal)),
+      });
+      expect(data.curbs.some(x => x.id === `${p.id}:0`)).toBe(false);
+    }
+    expect(data.polygons.find(x => x.id === opening.id)?.kind).toBe('drive');
+    expect(data.curbs.some(x => x.id === `${opening.id}:0`)).toBe(true);
   });
 
   it('keeps drawn stalls while hiding decorative vehicles at a known access break', () => {
