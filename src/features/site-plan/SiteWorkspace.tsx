@@ -129,7 +129,7 @@ import { recordPlannerFeedback } from './api/plannerFeedback';
 import ContextLineage, { resolveContextApplication, contextStateLabel, type PlanLineage } from './ui/ContextLineage';
 import { PlanBasisDisclosure, type BasisTone } from './ui/PlanBasisDisclosure';
 import { accessBreak, collectDrives, formatGapFt, mfAccessSummary, ringOf } from './api/mfAccess';
-import { stallTakeoff } from './api/stallTakeoff';
+import { stallTakeoff, surfaceBayChecks } from './api/stallTakeoff';
 import SchemesRail, { schemeNames } from './ui/SchemesRail';
 import SchemeCompare from './ui/SchemeCompare';
 import ExportMenu from './ui/ExportMenu';
@@ -4552,10 +4552,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // The stall-by-stall takeoff (audit 99ebcc9, C3): the bays mfAccess traced, laid out at 9 x 18 ft
   const stallTake = useMemo(() => {
     if (!mfAccess.evaluated || !mfAccess.bayChecks?.length || !parcelRing3857?.length) return null;
+    const bays = surfaceBayChecks(mfAccess.bayChecks, displayElements);
+    if (!bays.length) return null;
     const y = parcelRing3857.reduce((a, p) => a + (p[1] ?? 0), 0) / parcelRing3857.length;
     const lat = 2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2;
     const buildings = displayElements.filter(e => e.type === 'building').map(ringOf).filter((r): r is number[][] => r != null);
-    return stallTakeoff(mfAccess.bayChecks, collectDrives(displayElements), buildings, parcelRing3857, Math.cos(lat) / 0.3048);
+    return stallTakeoff(bays, collectDrives(displayElements), buildings, parcelRing3857, Math.cos(lat) / 0.3048);
   }, [mfAccess, displayElements, parcelRing3857]);
   // The engine's basis line stands beside the drawn plan's measured access: where the drawn drives
   // reach no bay from the street, a "connected" claim in the basis is corrected in place (audit

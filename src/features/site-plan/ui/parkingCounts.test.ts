@@ -58,3 +58,10 @@ describe('the stall takeoff beside the other counts (audit 99ebcc9, C3)', () => 
     expect(parkingCountsLine(same)).toBe('263 drawn · 263 required');
   });
 });
+
+it('labels any separate surface takeoff so it cannot be read as the garage count', () => {
+  expect(parkingCountsLine(parkingCounts({ stallsStructured: 238, stallsReachable: 176 } as SiteMetrics)))
+    .toBe('238 in a garage (structured parking) · 176 reachable from the street');
+  expect(parkingCountsLine(parkingCounts({ stallsStructured: 238, stallsReachable: 176, stallsFitted: 0 } as SiteMetrics)))
+    .toBe('238 in a garage (structured parking) · 176 reachable from the street · 0 usable surface stalls at 9 × 18 ft on an aisle');
+});

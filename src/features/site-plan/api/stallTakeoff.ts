@@ -4,6 +4,8 @@
 // open onto a drive aisle, every stall must stand inside the parcel and off the buildings, and a bay counts only where
 // its drive reaches the street (api/mfAccess). The label each bay carries is kept beside the fitted count.
 
+import type { Element } from '../../../engine/types';
+
 export const STALL = { widthFt: 9, depthFt: 18, aisleReachFt: 4 } as const;
 
 type Ring = number[][];
@@ -30,6 +32,13 @@ export interface StallTakeoff {
   fitted: number;
   /** usable stalls on bays that reach the street */
   usable: number;
+}
+
+/** Garage plates can participate in curb reach, but their stalls are checked on each garage level. */
+export function surfaceBayChecks<T extends { id: string }>(checks: T[], elements: Element[]): T[] {
+  const surfaceIds = new Set(elements.filter(e => (e.type === 'parking' || e.type === 'parking-bay') &&
+    !e.properties?.structured && !e.properties?.apron && !e.properties?.schematic && !e.properties?.synthesized).map(e => e.id));
+  return checks.filter(bay => surfaceIds.has(bay.id));
 }
 
 const inside = (x: number, y: number, r: Ring) => {
