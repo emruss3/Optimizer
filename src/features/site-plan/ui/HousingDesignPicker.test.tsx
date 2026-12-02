@@ -4,10 +4,29 @@ import { HousingDesignPicker } from './HousingDesignPicker';
 import { DELK_PARCEL_ID, buildableStockPlans, stockEligibility } from '../housing';
 import fixture from '../api/__fixtures__/delk-675423.json';
 import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
+import { homesSchedule } from '../housing/schedule';
 
 const rows = () => stockEligibility(buildableStockPlans(), sfV1ToElements(fixture.deep as unknown as SfV1Response).elements);
 
 describe('HousingDesignPicker (stock plans lot by lot)', () => {
+  it('leaves outlines unchecked without hiding the homes schedule or its navigation', () => {
+    const onScreen = vi.fn();
+    const onOpen = vi.fn();
+    const schedule = homesSchedule(sfV1ToElements(fixture.deep as unknown as SfV1Response).elements);
+    const { rerender } = render(<HousingDesignPicker parcelId={DELK_PARCEL_ID} rows={null} onOpen={onOpen} onScreen={onScreen} schedule={schedule} />);
+    expect(onScreen).not.toHaveBeenCalled();
+    expect(screen.getByTestId('housing-fit-summary').textContent).toBe('Not screened on this plan');
+    expect(screen.queryByTestId('housing-lot-counts')).toBeNull();
+    expect(screen.getByTestId('homes-schedule').textContent).toContain('Homes on this plan');
+    fireEvent.click(screen.getByTestId('housing-change-home'));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('housing-screen-stock'));
+    expect(onScreen).toHaveBeenCalledTimes(1);
+    rerender(<HousingDesignPicker parcelId={DELK_PARCEL_ID} rows={null} onOpen={onOpen} onScreen={onScreen} screening schedule={schedule} />);
+    expect(screen.getByTestId('housing-fit-summary').textContent).toBe('Screening lots…');
+    expect((screen.getByTestId('housing-screen-stock') as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('counts the screened outlines on each lot without implying verified fit', () => {
     render(<HousingDesignPicker parcelId={DELK_PARCEL_ID} rows={rows()} onOpen={() => undefined} />);
     const r = rows();

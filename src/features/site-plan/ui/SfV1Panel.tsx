@@ -167,7 +167,9 @@ export function SfV1Panel({
   /** Preliminary listing outline screens by lot. Open the designer for actual plan options. */
   housing?: {
     parcelId: string;
-    rows: HouseLotEligibility[];
+    rows: HouseLotEligibility[] | null;
+    onScreen?: (() => void) | null;
+    screening?: boolean;
     onOpen: (() => void) | null;
     schedule?: { rows: HomeRow[]; totals: DesignTotal[]; all?: HomesTotals } | null;
     /** why each lot did or did not get a suggested home on the last fresh solve */
@@ -430,12 +432,14 @@ export function SfV1Panel({
                 </>
               );
             })()}
-            {housing && housing.rows.length > 0 && (
+            {housing && ((housing.rows?.length ?? 0) > 0 || housing.onScreen || housing.schedule?.rows.length) && (
               <div className="col-span-2">
                 <HousingDesignPicker
                   parcelId={housing.parcelId}
                   rows={housing.rows}
                   onOpen={housing.onOpen}
+                  onScreen={housing.onScreen ?? null}
+                  screening={housing.screening === true}
                   schedule={housing.schedule ?? null}
                 />
               </div>

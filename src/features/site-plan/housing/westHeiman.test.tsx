@@ -248,8 +248,43 @@ describe('Buildable plans: the whole catalogue, fit per lot, one target (handoff
     fireEvent.click(screen.getByLabelText(/Lock this choice/));
     fireEvent.click(screen.getByTestId('home-find-compatible'));
     expect(await screen.findByTestId('home-concept-bulk')).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Lot 3' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Select all compatible' }));
     fireEvent.click(screen.getByTestId('home-concept-apply-many'));
     expect(onApplyMany).toHaveBeenCalledWith(WEST_HEIMAN_IDS[1], ['test-pad-1', 'test-pad-2'], true, 'study');
+  });
+
+  it('selects all compatible only within the staged group, never adding a locked lot', async () => {
+    const elements = plan().map(e => e.id === 'test-pad-3'
+      ? { ...e, properties: { ...e.properties, housingAssignmentLocked: true } } : e);
+    const onApplyMany = vi.fn();
+    render(<HomeStudio elements={elements} selected="test-pad-1" initialHouseIds={['test-pad-1', 'test-pad-2', 'test-pad-3']}
+      designs={[WEST_HEIMAN_DESIGNS[1]!]} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined}
+      onApplyConceptMany={onApplyMany} />);
+    fireEvent.click(screen.getByTestId('home-tab-catalog'));
+    fireEvent.click(screen.getByTestId('home-find-compatible'));
+    expect(await screen.findByTestId('home-concept-bulk')).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Lot 3' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Select all compatible' }));
+    fireEvent.click(screen.getByTestId('home-concept-apply-many'));
+    expect(onApplyMany).toHaveBeenCalledWith(WEST_HEIMAN_IDS[1], ['test-pad-1', 'test-pad-2'], false, 'study');
+  });
+
+  it('requires an explicit unlock on the target lot before replacing it', () => {
+    const elements = plan().map(e => e.id === 'test-pad-1'
+      ? { ...e, properties: { ...e.properties, housingAssignmentLocked: true } } : e);
+    const onUnlockHome = vi.fn();
+    const onApplyConcept = vi.fn();
+    render(<HomeStudio elements={elements} selected="test-pad-1"
+      designs={[WEST_HEIMAN_DESIGNS[1]!]} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined}
+      onUnlockHome={onUnlockHome} onApplyConcept={onApplyConcept} />);
+    fireEvent.click(screen.getByTestId('home-tab-catalog'));
+    const apply = screen.getByTestId('home-concept-apply') as HTMLButtonElement;
+    expect(apply.disabled).toBe(true);
+    fireEvent.click(apply);
+    expect(onApplyConcept).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Unlock this home' }));
+    expect(onUnlockHome).toHaveBeenCalledWith('test-pad-1');
   });
 
   it('keeps linked My plans distinct from verified placement', () => {
