@@ -92,6 +92,17 @@ export function buildingHeightM(floors: number): number {
   return buildingHeight('existing', floors).aboveGradeFt * METERS_PER_FOOT;
 }
 
+// The render path must distinguish an authored sidewalk from a vehicle
+// circulation polygon. A named sidewalk takes its existing footprint, not a
+// second inferred path or an asphalt edge curb.
+function isModeledWalk(el: Element): boolean {
+  if (el.type !== 'circulation') return false;
+  const kind = el.properties?.kind;
+  if (kind === 'walk' || kind === 'sidewalk' || kind === 'walkway' || kind === 'footpath') return true;
+  const name = (el.name ?? '').trim();
+  return /^walk$/i.test(name) || /(?:^|\s)(?:sidewalk|walkway|footpath)(?:\s*\([^)]*\))?$/i.test(name);
+}
+
 /**
  * Convert plan elements (EPSG:3857) into centred, true-ground-metre massing
  * polygons for the 3D view. Applies the Mercator scale factor cos(lat) so
@@ -219,7 +230,7 @@ export function buildMassingData(
       building: el.type === 'building',
       ...(isProvisionalPad(el) || (el.type === 'building' && buildingUse(el) === 'amenity' && propertiesOutdoor(el)) ? { siteSurface: true } : {}),
       ...(el.type === 'building' && buildingUse(el) === 'house' ? { detached: true } : {}),
-      kind: el.type === 'circulation' && el.name === 'Walk' ? 'walk' : el.properties?.kind === 'pond' ? 'pond' : pavementKind(el) ?? el.type,
+      kind: isModeledWalk(el) ? 'walk' : el.properties?.kind === 'pond' ? 'pond' : pavementKind(el) ?? el.type,
       ...(isMappedAlley(el) ? { mappedAlley: true, ...(/paver/i.test(String((el.properties as { surface?: unknown }).surface ?? '')) ? { alleyPavers: true } : {}) } : {}),
       ...(hazard === 'wetland' || hazard === 'floodplain' || hazard === 'floodway' || hazard === 'slope' ? { hazard } : {}),
       ...(isConstraintSource(el.properties?.constraintSource) ? { source: el.properties.constraintSource } : {}),
@@ -651,7 +662,7 @@ export function buildMassingData(
   const walks: Array<{ id: string; path: number[][]; widthM: number; strip: boolean }> = [];
   const curbs: Array<{ id: string; path: number[][]; guideOnly?: boolean }> = [];
   for (const el of drawable) {
-    const kind = pavementKind(el);
+    const kind = isModeledWalk(el) ? null : pavementKind(el);
     const guideOnly = el.type === 'road' || isMappedAlley(el);
     const use = el.type === 'building' ? buildingUse(el) : null;
     for (const [index, ring] of el.geometry.coordinates.entries()) {
