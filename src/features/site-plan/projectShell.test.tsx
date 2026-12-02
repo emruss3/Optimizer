@@ -168,10 +168,11 @@ describe('the tab strip and Documents', () => {
     expect(screen.getByTestId('documents-part-summary').getAttribute('data-status')).toBe('missing');
     expect(screen.getByTestId('documents-part-summary').textContent).toContain('Not in the app yet');
     expect(screen.getByTestId('documents-part-renders').textContent).toContain('Pending');
-    // the OM card's buttons run existing exports only: the report previews, and there is no exhibit set in this list
-    fireEvent.click(screen.getByTestId('documents-preview-draft'));
-    expect(run).toHaveBeenCalledTimes(1);
+    // Without buildOmDeckInput the OM preview stays disabled; scheme report is a separate control
+    expect((screen.getByTestId('documents-preview-draft') as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId('documents-exhibit-pdf') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('documents-scheme-report'));
+    expect(run).toHaveBeenCalledTimes(1);
     run.mockClear();
     fireEvent.click(screen.getByTestId('documents-open-sheets'));
     expect(run).toHaveBeenCalledTimes(1);
@@ -201,10 +202,25 @@ describe('the tab strip and Documents', () => {
         choices={[{ key: 'report', run: vi.fn() }]}
         omReady
         onGenerateOmDeck={gen}
+        buildOmDeckInput={audience => ({
+          audience,
+          address: '1 Main',
+          schemeName: 'Plan',
+          revision: 'abc',
+          zoning: 'MUG-A',
+          acres: 1.2,
+          financials: null,
+        })}
       />,
     );
     fireEvent.change(screen.getByTestId('documents-om-audience'), { target: { value: 'bank' } });
     expect(screen.getByTestId('documents-om-generate').textContent).toMatch(/Bank Senior Debt/);
+    // Preview uses the same Callington model as the PPTX
+    expect(screen.getByTestId('documents-om-preview').textContent).toMatch(/matches download/);
+    fireEvent.click(screen.getByTestId('documents-preview-draft'));
+    expect(screen.getByTestId('documents-om-preview-modal')).toBeTruthy();
+    expect(screen.getByTestId('documents-om-preview-modal').textContent).toMatch(/preview matches PPTX/);
+    fireEvent.click(screen.getByTestId('documents-om-preview-close'));
     fireEvent.click(screen.getByTestId('documents-om-generate'));
     await waitFor(() => expect(gen).toHaveBeenCalledWith('bank'));
     await waitFor(() => expect(screen.getByTestId('documents-om-gaps').textContent).toMatch(/Massing/));

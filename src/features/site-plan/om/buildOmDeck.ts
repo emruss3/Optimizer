@@ -6,27 +6,23 @@
  */
 import PptxGenJS from 'pptxgenjs';
 import { buildOmDeckModel, type OmDeckInput, type OmDeckModel, type OmSlide } from './deckModel';
-
-/** Exact Callington theme scheme colors. */
-const INK = '524927';
-const CREAM = 'FFFDF8';
-const ACCENT = 'AF8D6E'; // section title first line, SOURCES/USES labels, inline $ highlights
-const GOLD = 'C9A96A'; // title-slide accent rule only
-const TAUPE = '7D765B';
-const WASH = 'EEEBE3';
-const RULE = 'D9D4C7';
-const WHITE = 'FFFFFF';
-const RAIL_BG = '524927'; // full-height dark rail on overview
-const TABLE_HEAD = '443D23';
-
-/** Exact Callington typefaces (theme major/minor). */
-const DISPLAY = 'Inter Tight';
-const BODY = 'Inter';
-
-/** Callington slide size (widescreen inches). */
-const W = 13.333;
-const H = 7.5;
-const M = 0.44; // left margin used throughout the reference
+import {
+  OM_ACCENT as ACCENT,
+  OM_BODY as BODY,
+  OM_CREAM as CREAM,
+  OM_DISPLAY as DISPLAY,
+  OM_GOLD as GOLD,
+  OM_H as H,
+  OM_INK as INK,
+  OM_M as M,
+  OM_RAIL_BG as RAIL_BG,
+  OM_RULE as RULE,
+  OM_TABLE_HEAD as TABLE_HEAD,
+  OM_TAUPE as TAUPE,
+  OM_W as W,
+  OM_WASH as WASH,
+  OM_WHITE as WHITE,
+} from './omTheme';
 
 function svgToDataUrl(svg: string): string {
   if (svg.startsWith('data:')) return svg;
