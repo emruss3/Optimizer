@@ -315,6 +315,71 @@ export function streetDetails(path: number[][], covered: Covered): Array<{ geome
   return result;
 }
 
+/**
+ * Design-reference assemblies. ST-200 applies only at the tagged West Heiman frontage.
+ * C1.1's ribbon detail is a separate 6-in-wide paver edge with a 1-in top fall.
+ * Values are inches, relative to the road/paver contact. Small corner segments are
+ * visual approximations of drawn radii. These are not as-built elevations.
+ */
+const INCH = 0.0254;
+export const CIVIL_CURB_SECTIONS = {
+  // C1.1 ribbon curb (Final SP 2022SP-062-002), documented 8/7-in solid depth.
+  'c11-paver-ribbon': [[0, 0], [1, 6], [-7, 6], [-7, 0], [0, 0]],
+  // ST-200, Nashville Department of Transportation revision 5/5/2003.
+  // Profile runs from pavement, across gutter to back of curb.
+  'ndot-st200': [[0, 0], [-2, 24], [-1.8, 24.6], [3.4, 22.1],
+    [4, 22.5], [4, 29.5], [3.6, 30], [-6, 30], [-8, 24], [-7, 0], [0, 0]],
+} as const;
+export type CivilCurbSection = keyof typeof CIVIL_CURB_SECTIONS;
+interface CurbStation {
+  at: [number, number];
+  elevation: number;
+  /** Oriented unit vector from the pavement edge toward the verge. */
+  outward: [number, number];
+}
+/**
+ * Sweep an explicitly authored curb run on finished edge elevations. Openings
+ * are along-run metres for mapped ramps or driveway cuts. This never guesses
+ * those locations from a polygon perimeter or modifies solver geometry.
+ */
+export function civilCurbSection(
+  section: CivilCurbSection, stations: readonly CurbStation[], openings: ReadonlyArray<readonly [number, number]> = [],
+): THREE.BufferGeometry | null {
+  const strip = new Faces(true);
+  const profile = CIVIL_CURB_SECTIONS[section];
+  let distance = 0;
+  for (let i = 1; i < stations.length; i++) {
+    const a = stations[i - 1]!, b = stations[i]!;
+    const dx = b.at[0] - a.at[0], dy = b.at[1] - a.at[1], length = Math.hypot(dx, dy);
+    if (length < 1e-5) continue;
+    const at = (d: number, h: number, offset: number): XYZ => {
+      const t = d / length;
+      const nx = a.outward[0] + (b.outward[0] - a.outward[0]) * t;
+      const ny = a.outward[1] + (b.outward[1] - a.outward[1]) * t;
+      const n = Math.hypot(nx, ny) || 1;
+      return [a.at[0] + dx * t + nx / n * offset * INCH,
+        a.at[1] + dy * t + ny / n * offset * INCH,
+        a.elevation + (b.elevation - a.elevation) * t + h * INCH];
+    };
+    const forward = dx * a.outward[1] - dy * a.outward[0] > 0;
+    // Split exactly at authored opening limits, not at discretized mesh samples.
+    const offsets = [0, length, ...openings.flatMap(o => o.map(x => x - distance)
+      .filter(x => x > 0 && x < length))].sort((x, y) => x - y);
+    for (let j = 1; j < offsets.length; j++) {
+      const l = offsets[j - 1]!, r = offsets[j]!, mid = (l + r) / 2 + distance;
+      if (r - l < 1e-5 || openings.some(([s, e]) => mid >= s && mid <= e)) continue;
+      for (let k = 1; k < profile.length; k++) {
+        const [ha, da] = profile[k - 1]!, [hb, db] = profile[k]!;
+        const al = at(l, ha, da), ar = at(r, ha, da), bl = at(l, hb, db), br = at(r, hb, db);
+        if (forward) strip.quad(al, ar, br, bl);
+        else strip.quad(bl, br, ar, al);
+      }
+    }
+    distance += length;
+  }
+  return strip.done();
+}
+
 /** Raise curb sections only along the boundary of the paved area. */
 export function planCurb(path: number[][], paved: Covered): THREE.BufferGeometry | null {
   const curb = new Faces(true);

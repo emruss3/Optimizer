@@ -65,6 +65,12 @@ describe('The Lanes in the product (audit 99ebcc9: a real route, sourced, with w
     expect(model.trees).toHaveLength(scene.landscape.trees.length);
     expect(model.referenceGrade?.terrain.samples).toBe(3510);
     expect(model.referenceGrade?.terrain.rangeFt).toEqual([434, 438]);
+    const runs = model.referenceCurbRuns!;
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ id: 'road-b-north-44-47', outside: 'right' });
+    const [a, b] = runs[0]!.back;
+    expect(Math.hypot(b[0] - a[0], b[1] - a[1])).toBeCloseTo(32, 0);
+
     expect(model.polygons.find(p => p.id === newWalks[0]!.id)?.kind).toBe('walk');
     expect(model.polygons.find(p => p.id === newRoads[0]!.id)?.kind).toBe('street');
   });

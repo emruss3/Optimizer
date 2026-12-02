@@ -72,7 +72,8 @@ export function lanesEvidence(homes: LanesBlock['homes'], treeCount: number): La
     { layer: 'Street pavement and sidewalk centerlines', basis: 'approved design', detail: 'Final SP 2022SP-062-002, sheet C1.1, aligned to the Phase 1 envelopes. Walk edges are reconstructed at the specified five-foot interior width; not an as-built survey.' },
     { layer: 'Tree locations', basis: 'approved design', detail: `${treeCount} proposed tree positions from sheet L2; canopy sizes are illustrative.` },
     { layer: 'Grade in the 3D reference', basis: 'approved design', detail: 'Interpolated from proposed contours. Edge elevations are held where not supported by controls. Door and garage fits are illustrative, not as-built or earthwork quantities.' },
-    { layer: 'Yard edges and individual curb profiles', basis: 'inferred', detail: 'not taken from a finished-grade survey; curb lines are not surveyed' },
+    { layer: 'Road B curb and gutter pilot', basis: 'inferred', detail: 'One straight frontage uses the ST-200 assembly shown in the C1.1 street section. The back edge follows the aligned drawing; finish heights and exact curb locations are not surveyed.' },
+    { layer: 'Yard edges and remaining curb profiles', basis: 'inferred', detail: 'not taken from a finished-grade survey; curb lines are not surveyed' },
     { layer: `SP ${LANES_GOVERNING.sp} (${LANES_GOVERNING.ordinance})`, basis: 'not loaded', detail: 'the governing standards are not in the engine: the block is not checked against them' },
   ];
 }
