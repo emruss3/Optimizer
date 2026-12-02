@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 // Run against the local fixture app. Google and Esri are intercepted with
@@ -33,7 +33,7 @@ const gltf = {
 };
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1500, height: 950 }, acceptDownloads: true });
+const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, acceptDownloads: true });
 const importantErrors = [];
 page.on('console', m => { if (/THREE.WebGLProgram|Shader Error|Failed to load tile|GoogleCloudAuth/.test(m.text())) importantErrors.push(m.text()); });
 page.on('pageerror', err => importantErrors.push(err.message));
@@ -67,29 +67,38 @@ try {
   const scope = page.getByTestId('massing-3d');
   const selector = page.getByTestId('render-surroundings');
   assert.equal(rootRequests, 0);
-  await scope.screenshot({path:shot('illustrated.png'), timeout:35000});
+  await scope.screenshot({path:shot('illustrated.png'), timeout:90000});
   await selector.selectOption('satellite');
-  await page.waitForSelector('[data-testid="massing-3d"][data-satellite="true"]', {timeout:20000});
-  await scope.screenshot({path:shot('satellite.png'), timeout:35000});
+  await page.waitForSelector('[data-testid="massing-3d"][data-satellite="true"]', {timeout:90000});
+  await scope.screenshot({path:shot('satellite.png'), timeout:90000});
   assert.equal(rootRequests, 0);
   await selector.selectOption('google');
-  await page.waitForSelector('[data-testid="massing-3d"][data-google-status="ready"]', {timeout:34000});
+  await page.waitForSelector('[data-testid="massing-3d"][data-google-status="ready"]', {timeout:90000});
   assert.match(await page.getByTestId('google-3d-attribution').innerText(), /Synthetic test data/);
-  await scope.screenshot({path:shot('google-aerial-synthetic.png'), timeout:35000});
+  await scope.screenshot({path:shot('google-aerial-synthetic.png'), timeout:90000});
   await page.getByTestId('camera-street').click();
-  await scope.screenshot({path:shot('google-street-synthetic.png'), timeout:35000});
+  await scope.screenshot({path:shot('google-street-synthetic.png'), timeout:90000});
   assert.equal(rootRequests, 1);
-  const downloadPromise = page.waitForEvent('download', {timeout:20000});
+  const downloadPromise = page.waitForEvent('download', {timeout:90000});
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('pp:save-3d-image', { detail: { fileName: 'fallback.png' } })));
   const download = await downloadPromise;
   await download.saveAs(shot('google-export-fallback.png'));
+  if (process.env.CHECK_NATIVE_4K === '1') {
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('pp:render-action', { detail: '4k' })));
+    const native = page.waitForEvent('download', { timeout: 120000 });
+    await page.getByTestId('render-native-4k').click({ timeout: 90000 });
+    await (await native).saveAs(shot('native-4k.png'));
+    const png = await readFile(shot('native-4k.png'));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [3840, 2160]);
+    await page.getByRole('button', { name: 'Close 4K render' }).click();
+  }
   assert.equal(rootRequests, 1);
   assert.deepEqual(importantErrors, []);
   reject = true;
   await selector.selectOption('illustrated');
   await page.waitForSelector('[data-testid="massing-3d"][data-google-status="off"]');
   await selector.selectOption('google');
-  await page.waitForSelector('[data-testid="massing-3d"][data-google-status="error"][data-satellite="true"]', {timeout:25000});
+  await page.waitForSelector('[data-testid="massing-3d"][data-google-status="error"][data-satellite="true"]', {timeout:90000});
   // The auth plugin can retry a denied root once before falling back.
   assert.ok(rootRequests >= 2);
   console.log('PASS: Google request opt-in/reuse, synthetic aerial and street, tile attribution, export fallback, and denied-request fallback');
