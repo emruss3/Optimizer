@@ -286,6 +286,10 @@ export interface SiteModelOptions {
   noContext?: boolean;
   /** Turn off inferred privacy fences in catalog display scenes. */
   decorativeFences?: boolean;
+  /** Clean presentation fixture. Does not remove parking or alter site quantities. */
+  omitParkedCars?: boolean;
+  /** Single continuous synthetic yard in an off-site catalog view; never use on a parcel. */
+  flatDisplayGround?: boolean;
   /** Show the existing buildings as plain white solids on a bare ground: for
    *  a plan seen from above, where the surroundings must not compete. */
   clayContext?: boolean;
@@ -736,7 +740,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const onPavement = (x: number, y: number) => pavedAt(x, y) || streetPavement.some(q => pointInPolygon(x, y, [q as never]));
   const reach = Math.max(1600, data.extent * 16);
   const satellite = opts.satelliteSurroundings ?? null;
-  put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, GROUND.underlay], [reach, -reach, GROUND.underlay], [reach, reach, GROUND.underlay], [-reach, reach, GROUND.underlay]]), real ? [118, 134, 94, 255] : [176, 186, 152, 255]);
+  const groundZ = opts.flatDisplayGround ? 0 : GROUND.underlay;
+  put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, groundZ], [reach, -reach, groundZ], [reach, reach, groundZ], [-reach, reach, groundZ]]), real ? opts.flatDisplayGround ? LAWN : [118, 134, 94, 255] : [176, 186, 152, 255]);
   // Public streets. The record gives the neighbouring parcels, and often no street lines: a gap
   // between two parcels is right of way. A road-coloured strip is laid across each such gap, so
   // the streets read even where no line was sent. Open land beside a parcel is not a street: a
@@ -852,7 +857,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   for (const l of data.lawn) {
     const ring = l.polygon[0];
     // in review the parcel is lighter than the land round it, so there is no doubt which one it is
-    if (ring) put('grass|flat', real ? turfSheet(ring, GROUND.parcelLawn) : prism([ring.map(p => [p[0] ?? 0, p[1] ?? 0, 0])], GROUND.parcelLawn), opts.review ? [214, 224, 170, 255] : LAWN);
+    if (ring && !opts.flatDisplayGround) put('grass|flat', real ? turfSheet(ring, GROUND.parcelLawn) : prism([ring.map(p => [p[0] ?? 0, p[1] ?? 0, 0])], GROUND.parcelLawn), opts.review ? [214, 224, 170, 255] : LAWN);
     // the parcel line, on the ground: a pale band over a dark one, so it reads on grass and on pavement
     if (ring && opts.markSite) {
       const line = [...ring, ring[0] ?? []].map(p => [p[0] ?? 0, p[1] ?? 0]);
@@ -878,7 +883,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       owner = `lot:${i + 1}`;
       const ring = lot.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]);
       const t = 0.985 + ((i * 37) % 7) / 180;
-      put('grass|flat', real ? turfSheet(ring, LOT_LAWN_Z) : prism([ring.map(q => [q[0], q[1], 0])], LOT_LAWN_Z), [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
+      if (!opts.flatDisplayGround) put('grass|flat', real ? turfSheet(ring, LOT_LAWN_Z) : prism([ring.map(q => [q[0], q[1], 0])], LOT_LAWN_Z), [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
       const pad = pads.find(r => r.length >= 3 && pointInPolygon(middle(r)[0], middle(r)[1], [ring]));
       if (opts.decorativeFences === false || !hasMappedStreet || !pad || !paved.length) return;
       // the house faces the nearest pavement; the fence stands on the lot lines behind the middle of the house
@@ -937,7 +942,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       continue;
     }
     owner = `${p.kind === 'driveway' ? 'driveway' : 'pavement'}:${p.id ?? p.kind ?? 'other'}`;
-    put(`${m.surface}|flat`, prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), m.surface === 'grass' ? GROUND.greenspace : GROUND.pavement), m.color);
+    // A synthetic display street has no recorded vertical section. Lay its
+    // asphalt on the display ground rather than inventing a 32 cm cut face.
+    const displayStreet = opts.flatDisplayGround && p.kind === 'street' && p.polygon.length === 1;
+    const top = m.surface === 'grass' ? GROUND.greenspace : opts.flatDisplayGround ? 0.1 : GROUND.pavement;
+    put(`${m.surface}|flat`, displayStreet ? turfSheet(p.polygon[0]!, 0.045)
+      : prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), top), m.color);
   }
   // in review the edges of the streets and drives are drawn in amber: the access is what is being checked
   for (const [index, c] of data.curbs.entries()) {
@@ -1013,7 +1023,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     x >= p.x0 && x <= p.x1 && y >= p.y0 && y <= p.y1 && pointInPolygon(x, y, p.rings));
   // The same optional assets are used on both device tiers and in the exact scene pack.
   // No cars on a known disconnected site, curb crossings, or a footprint without paved support.
-  const nearby = real && !data.vehicleAccessBreak ? foregroundVehicles(data.cars.flatMap((c, i) => {
+  const nearby = real && !opts.omitParkedCars && !data.vehicleAccessBreak ? foregroundVehicles(data.cars.flatMap((c, i) => {
     const spot = carSpot(c.polygon[0] ?? [], c.color, hashId(`${c.id}-${i}`));
     if (!spot || !vehicleWheelPoints(spot).every(([x, y]) => supported(x, y))) return [];
     const fit = seatVehicle(spot, groundAt);

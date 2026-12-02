@@ -3,7 +3,7 @@ import polygonClipping from 'polygon-clipping';
 import { polygonArea } from '../scene/frame';
 import { readFileSync } from 'node:fs';
 import { HOME_DESIGNS } from './originalDesigns';
-import { wallsFor, doorAnchors, floorArea, program, roofHeight, roomProgram } from './drawings';
+import { wallsFor, doorAnchors, floorArea, floorBase, program, roofHeight, roomProgram } from './drawings';
 import { drawHome } from './architecture';
 import { Kit } from '../ui/architecture/kit';
 import { placeHome, residentialHomes } from './placement';
@@ -42,6 +42,18 @@ it('keeps West Heiman exterior wall volumes disjoint at facade corners', () => {
       }
     }
   }
+});
+
+it('recesses Stonegate upper floor rims behind unchanged exterior walls', () => {
+  const home = HOME_DESIGNS.find(h => h.id === 'tn-stonegate-two-story-v1')!;
+  const { slabs } = drawHome(new Kit(home.id, home.name), home);
+  const rimHeight = floorBase(home, 1) * 0.3048 - 0.11;
+  const rims = slabs.filter(s => s.part === 'base' && Math.abs(s.polygon[0]![0]![2]! - rimHeight) < 1e-6);
+  expect(rims).toHaveLength(home.levels[1]!.rooms.length);
+  const absFront = (polygon: number[][][]) => Math.min(...polygon[0]!.map(p => Math.abs(p[1]!)));
+  expect(Math.min(...rims.map(s => absFront(s.polygon)))).toBeCloseTo(0.03, 5);
+  const facade = slabs.filter(s => s.part === 'body' && s.surface === 'siding');
+  expect(Math.min(...facade.map(s => absFront(s.polygon)))).toBeCloseTo(0, 5);
 });
 
 it('keeps circulation out of bedroom and bathroom counts', () => {

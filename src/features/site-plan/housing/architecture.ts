@@ -151,7 +151,10 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
         : undefined;
       // A thin rim behind the façade. The old coplanar trim at the slab edge fought the cladding
       // below it, leaving white flashes between stories. An exposed cantilever keeps its own finish.
-      const inset = wing ? Math.min(0.03 / FT, w / 4, d / 4) : 0;
+      // Keep the interior floor rim behind the skin on suburban plans too.
+      // Its old exposed face was exactly coplanar with lower-story cladding,
+      // producing a false dark belt in the path-traced exterior.
+      const inset = floor > 0 && (wing || !home.rearLoadPrecedent) ? Math.min(0.03 / FT, w / 4, d / 4) : 0;
       kit.prism(
         ring([x + inset, y + inset, w - 2 * inset, d - 2 * inset]),
         floor === 0 ? 0 : z - 0.11,
