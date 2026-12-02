@@ -65,3 +65,18 @@ it('keeps the negotiated basis while repricing, and falls back to the ask when u
   edit(card.getByLabelText('Seller asking price'), '');
   expect(input.value).not.toBe(initial);
 });
+
+it('prices a single house at the negotiated lot and seller ask with one timeline', () => {
+  render(<ForSaleFinancials fin={FIN} ogcFid={1} address="House fixture" homes={1} kind="sf"
+    initialSources={{ status: 'done', data: SRC }}
+    overrides={{ land: 75000, askingPrice: 85000, home_sf: 2110, vertical_psf: 175.93,
+      price_per_home: 605570, sitework: 25000, city_fees: 8000, soft_pct: 0.09766,
+      site_months: 1, build_months: 7, sale_lag_months: 1, price_growth: 0, cost_growth: 0 }} />);
+  const decision = within(screen.getByTestId('fs-house-decision'));
+  expect(decision.getByText('$711,803')).toBeTruthy();
+  expect(decision.getByText('−$39,032')).toBeTruthy();
+  expect(decision.getByText('Seller ask')).toBeTruthy();
+  expect(decision.getByText('Closing delayed 3 months')).toBeTruthy();
+  expect(screen.queryByTestId('fs-input-sales_per_month')).toBeNull();
+  expect(screen.getByTestId('fs-timeline').textContent).toContain('Month 9');
+});
