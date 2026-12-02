@@ -995,6 +995,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const snapshot = useCallback(async (fileName?: string) => {
     const r = rig.current, cv = canvas.current;
     if (!r || !cv) return;
+    setExportError(null);
     await captureView(r, (stage, target) => {
       const renderer = stage.renderer, before = renderer.getPixelRatio();
       const size = renderer.getSize(new THREE.Vector2());
@@ -1103,6 +1104,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         <div className="absolute bottom-16 right-2 z-20 max-w-[65%] rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-950 shadow-sm" role="status">
           {exportError ?? (googleError || 'Google 3D requires a mapped parcel.') + ' Showing fallback surroundings.'}
           {exportError && <button className="ml-2 underline" onClick={() => setExportError(null)}>Dismiss</button>}
+          {!exportError && googleError && <button className="ml-2 underline" onClick={() => selectSurroundings('google')}>Retry Google 3D</button>}
         </div>
       )}
       {!googleActive && satelliteStatus === 'ready' && satellite?.source === 'esri' && (

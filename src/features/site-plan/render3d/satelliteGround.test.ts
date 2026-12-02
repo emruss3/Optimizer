@@ -157,7 +157,7 @@ describe('loadSatelliteGround Mapbox → Esri fallback', () => {
 
   it('uses Esri directly when no Mapbox token is configured', async () => {
     stubTextureLoad();
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn(async (_url: string) => ({
       ok: true,
       status: 200,
       blob: async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }),

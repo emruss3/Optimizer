@@ -16,3 +16,15 @@ Site Planner can stream Google Photorealistic 3D Tiles as an opt-in live context
 - [Map Tiles API policies and attribution asset](https://developers.google.com/maps/documentation/tile/policies)
 
 The mode starts a tile session when selected. It reuses that session through camera and style changes on the same parcel and disposes the tile cache on exit. The Google Cloud plugin collects data-source credits from currently displayed tiles. Google Maps branding uses the official unmodified dark gray logo.
+
+## Local browser smoke test
+
+Start the fixture Supabase from `scripts/visual-battery/mock-supabase.mjs`, then start Vite on port 5200 with the following environment. The placeholder is for the fixture only.
+
+```sh
+VITE_SUPABASE_URL=http://localhost:54321 VITE_SUPABASE_ANON_KEY=battery-gate-local-mock \
+  VITE_GOOGLE_MAPS_API_KEY=local-fixture-only npx vite --port 5200 --strictPort
+node scripts/visual-battery/google-3d-smoke.mjs
+```
+
+The smoke test intercepts provider requests and checks that opening the view does not start a Google session, camera changes reuse the active session, attributions appear, a PNG downloads with fallback context, and a rejected Google request falls back to Satellite. It does not verify imagery coverage or the real-world alignment of the parcel boundary.

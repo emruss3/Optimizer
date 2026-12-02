@@ -31,7 +31,7 @@ describe('Google 3D surroundings', () => {
     const shader = { vertexShader: '#include <project_vertex>', fragmentShader: '#include <clipping_planes_fragment>', uniforms: {} };
     mat.onBeforeCompile = () => {};
     patchTileCutout(mat, ring);
-    mat.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    mat.onBeforeCompile(shader as Parameters<THREE.Material['onBeforeCompile']>[0], {} as THREE.WebGLRenderer);
     expect(shader.uniforms).toHaveProperty('ppParcel.value');
     expect(shader.vertexShader).toContain('vec2(ppWorld.x, -ppWorld.z)');
     expect(shader.fragmentShader).toContain('if (ppInside(ppSite)) discard');

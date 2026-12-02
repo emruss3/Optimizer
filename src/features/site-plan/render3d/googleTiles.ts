@@ -44,9 +44,11 @@ export function clipRing(points: readonly number[][]): XY[] {
   for (const p of points) {
     const x = p[0], y = p[1];
     if (x == null || y == null || !Number.isFinite(x) || !Number.isFinite(y)) return [];
-    if (!ring.length || dist2([x, y], ring.at(-1)!, ring.at(-1)!) > 1e-8) ring.push([x, y]);
+    const last = ring[ring.length - 1];
+    if (!last || dist2([x, y], last, last) > 1e-8) ring.push([x, y]);
   }
-  if (ring.length > 1 && dist2(ring[0]!, ring.at(-1)!, ring.at(-1)!) <= 1e-8) ring.pop();
+  const last = ring[ring.length - 1];
+  if (ring.length > 1 && last && dist2(ring[0]!, last, last) <= 1e-8) ring.pop();
   // Only drop locally redundant points. Never take large shortcuts across a parcel or public street.
   while (ring.length > MAX_RING) {
     let best = -1, error = 0.01;

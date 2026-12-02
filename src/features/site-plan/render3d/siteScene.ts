@@ -1431,7 +1431,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     trees: opts.review ? [] : standing.map(([x, y, r]) => [x, y, r * CROWN_DRAWN] as [number, number, number]),
     foreground,
     approaches,
-    garagePavementAt: (x, y) => homePavement.some(p => contains(p, x, y)),
+    garagePavementAt: (x: number, y: number) => homePavement.some(p => contains(p, x, y)),
   };
   const built = builtFocus(focus, [...byBuilding.values()]);
   // picking: one unseen solid a building
