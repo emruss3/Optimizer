@@ -256,6 +256,89 @@ export const TIE_IN_RUN = 3;
  *  (same as STREET_STANDARDS.tieInReachM / engine grading_tie_in_reach_max_ft). */
 export const TIE_IN_REACH_M = 60 * 0.3048;
 
+/** How far a developer's rough grading evens out the ground between the built work, metres (owner, 12-02: "The
+ *  topography looks very lumpy ... Any developer would smooth out the sidewalks, parking lots, etc."): the 1 m survey's
+ *  hummocks are graded out over about this radius; beyond the graded window the survey is left as it is. */
+export const ROUGH_GRADE_RADIUS_M = 12;
+
+/**
+ * The finished ground between the built work: the survey smoothed over ROUGH_GRADE_RADIUS_M (a box filter on a 3 m grid),
+ * blended back to the raw survey across a band at the edge of the graded window so nothing steps there.
+ */
+export function roughGraded(survey: Terrain, x0: number, x1: number, y0: number, y1: number, radiusM = ROUGH_GRADE_RADIUS_M): (x: number, y: number) => number {
+  const step = 3;
+  const nx = Math.max(2, Math.ceil((x1 - x0) / step) + 1), ny = Math.max(2, Math.ceil((y1 - y0) / step) + 1);
+  if (nx * ny > 400_000) return (x, y) => survey.heightAt(x, y);
+  const raw = new Float64Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) raw[j * nx + i] = survey.heightAt(x0 + i * step, y0 + j * step);
+  const k = Math.max(1, Math.round(radiusM / step));
+  const pass = (src: Float64Array, horizontal: boolean): Float64Array => {
+    const out = new Float64Array(nx * ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      let sum = 0, n = 0;
+      for (let t = -k; t <= k; t++) {
+        const ii = horizontal ? Math.min(nx - 1, Math.max(0, i + t)) : i, jj = horizontal ? j : Math.min(ny - 1, Math.max(0, j + t));
+        sum += src[jj * nx + ii]!; n++;
+      }
+      out[j * nx + i] = sum / n;
+    }
+    return out;
+  };
+  const smooth = pass(pass(raw, true), false);
+  const at = (x: number, y: number): number => {
+    const fx = Math.min(nx - 1.000001, Math.max(0, (x - x0) / step)), fy = Math.min(ny - 1.000001, Math.max(0, (y - y0) / step));
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
+    const q = (ii: number, jj: number) => smooth[jj * nx + ii]!;
+    return (q(i, j) * (1 - u) + q(i + 1, j) * u) * (1 - v) + (q(i, j + 1) * (1 - u) + q(i + 1, j + 1) * u) * v;
+  };
+  const band = 2 * radiusM;
+  return (x, y) => {
+    if (x < x0 || x > x1 || y < y0 || y > y1) return survey.heightAt(x, y);
+    const d = Math.min(x - x0, x1 - x, y - y0, y1 - y);
+    const sm = at(x, y);
+    if (d >= band) return sm;
+    const w = d / band;
+    return sm * w + survey.heightAt(x, y) * (1 - w);
+  };
+}
+
+/**
+ * Each connected paved area (a parking lot with its drive aisles) on one even surface: the plane fitted to the ground
+ * under it, no steeper than GRADE_MAX. Pieces that touch or lie within a metre of each other are one area.
+ */
+export function pavedPlanes(ground: (x: number, y: number) => number, rings: Array<Array<[number, number]>>): Array<{ rings: Array<Array<[number, number]>>; boxes: Array<readonly [number, number, number, number]>; z: (x: number, y: number) => number }> {
+  const box = (r: Array<[number, number]>) => [Math.min(...r.map(q => q[0])), Math.max(...r.map(q => q[0])), Math.min(...r.map(q => q[1])), Math.max(...r.map(q => q[1]))] as const;
+  const list = rings.filter(r => r.length >= 3);
+  const boxes = list.map(box);
+  const parent = list.map((_, i) => i);
+  const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i]!)));
+  const near = (i: number, j: number): boolean => {
+    const a = boxes[i]!, b = boxes[j]!;
+    if (a[0] > b[1] + 1 || b[0] > a[1] + 1 || a[2] > b[3] + 1 || b[2] > a[3] + 1) return false;
+    return list[i]!.some(q => awayFrom(q[0], q[1], list[j]!) < 1) || list[j]!.some(q => awayFrom(q[0], q[1], list[i]!) < 1);
+  };
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) if (near(i, j)) parent[root(i)] = root(j);
+  const groups = new Map<number, number[]>();
+  list.forEach((_, i) => { const r = root(i); groups.set(r, [...(groups.get(r) ?? []), i]); });
+  return [...groups.values()].map(ids => {
+    const gr = ids.map(i => list[i]!), gb = ids.map(i => boxes[i]!);
+    const pts: Array<[number, number, number]> = [];
+    const x0 = Math.min(...gb.map(b => b[0])), x1 = Math.max(...gb.map(b => b[1])), y0 = Math.min(...gb.map(b => b[2])), y1 = Math.max(...gb.map(b => b[3]));
+    const st = Math.max(2, Math.sqrt(((x1 - x0) * (y1 - y0)) / 4000));
+    for (let x = x0; x <= x1; x += st) for (let y = y0; y <= y1; y += st) if (gr.some(r => within(x, y, r))) pts.push([x, y, ground(x, y)]);
+    if (pts.length < 3) for (const r of gr) for (const q of r) pts.push([q[0], q[1], ground(q[0], q[1])]);
+    const n = pts.length;
+    const mx = pts.reduce((t, q) => t + q[0], 0) / n, my = pts.reduce((t, q) => t + q[1], 0) / n, mz = pts.reduce((t, q) => t + q[2], 0) / n;
+    let sxx = 0, sxy = 0, syy = 0, sxz = 0, syz = 0;
+    for (const q of pts) { const dx = q[0] - mx, dy = q[1] - my, dz = q[2] - mz; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; sxz += dx * dz; syz += dy * dz; }
+    const det = sxx * syy - sxy * sxy;
+    let a = Math.abs(det) > 1e-6 ? (sxz * syy - syz * sxy) / det : 0, b = Math.abs(det) > 1e-6 ? (syz * sxx - sxz * sxy) / det : 0;
+    const g = Math.hypot(a, b);
+    if (g > GRADE_MAX) { a *= GRADE_MAX / g; b *= GRADE_MAX / g; }
+    return { rings: gr, boxes: gb, z: (x: number, y: number) => mz + a * (x - mx) + b * (y - my) };
+  });
+}
+
 export interface GradeWall {
   /** Polyline along the face of the wall, metres in the model. */
   path: Array<[number, number]>;
@@ -418,8 +501,15 @@ export function gradeDesigned(
   buildings.forEach((b, i) => pads.set(b.id, level[i]!));
   const bboxes = buildings.map(b => [Math.min(...b.ring.map(q => q[0])), Math.max(...b.ring.map(q => q[0])), Math.min(...b.ring.map(q => q[1])), Math.max(...b.ring.map(q => q[1]))] as const);
   const run = std.tieInRun, reach = std.tieInReachM;
+  // the graded window, the rough-graded ground in it, and the parking lots and drives each on one even surface
+  const allWork = [...streets, ...others, ...buildings.map(b => b.ring)].flat();
+  const winPad = std.verge.widthM + reach + 4;
+  const wx0 = allWork.length ? Math.min(...allWork.map(q => q[0])) - winPad : 0, wx1 = allWork.length ? Math.max(...allWork.map(q => q[0])) + winPad : 0;
+  const wy0 = allWork.length ? Math.min(...allWork.map(q => q[1])) - winPad : 0, wy1 = allWork.length ? Math.max(...allWork.map(q => q[1])) + winPad : 0;
+  const ground = allWork.length ? roughGraded(survey, wx0, wx1, wy0, wy1) : (x: number, y: number) => survey.heightAt(x, y);
+  const lots = pavedPlanes(ground, others);
   const designed = (x: number, y: number): number => {
-    const e = survey.heightAt(x, y);
+    const e = ground(x, y);
     const st = street(x, y);
     const ns = Number.isFinite(st.dOut) ? nearestStation(profiles, x, y) : null;
     if (st.inside && ns) {
@@ -430,8 +520,18 @@ export function gradeDesigned(
       const b = bboxes[i]!;
       if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, buildings[i]!.ring)) return level[i]!;
     }
+    for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
+      const b = g.boxes[i]!;
+      if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, g.rings[i]!)) return g.z(x, y);
+    }
     let lo = -Infinity, hi = Infinity;
     if (ns && st.dOut <= std.verge.widthM) return ns.z + std.curbM + std.verge.slope * Math.max(0, st.dOut);
+    for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
+      const b = g.boxes[i]!;
+      if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
+      const d = awayFrom(x, y, g.rings[i]!);
+      if (d <= reach) { const z = g.z(x, y); lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run); }
+    }
     if (ns && st.dOut <= std.verge.widthM + reach) {
       const top = ns.z + std.curbM + std.verge.slope * std.verge.widthM, d = st.dOut - std.verge.widthM;
       lo = Math.max(lo, top - d / run); hi = Math.min(hi, top + d / run);
@@ -583,8 +683,9 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   for (const r of work) for (const q of r) { gx0 = Math.min(gx0, q[0]); gx1 = Math.max(gx1, q[0]); gy0 = Math.min(gy0, q[1]); gy1 = Math.max(gy1, q[1]); }
   gx0 -= reach; gx1 += reach; gy0 -= reach; gy1 += reach;
 
+  const ground = roughGraded(survey, gx0, gx1, gy0, gy1);
   const shaped = (x: number, y: number): number => {
-    const e = survey.heightAt(x, y);
+    const e = ground(x, y);
     if (x < gx0 || x > gx1 || y < gy0 || y > gy1) return e;
     // Finished surfaces first: paved plane and level pads.
     if (hasPlane) {
