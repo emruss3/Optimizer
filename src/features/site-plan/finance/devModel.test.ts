@@ -21,7 +21,8 @@ describe('sourced inputs (45 Vantage Way)', () => {
     expect(basis.inputs.hard_cost_psf.source.ref).toContain('mf_garden.hard_cost_psf');
     expect(basis.inputs.hard_cost_psf.source.proxy).toBe(true);
     expect(base.city_fees).toBe(999620);
-    expect(base.land).toBe(85167900);
+    expect(base.land).toBe(19747033);
+    expect(caseValues(basis, 'Base case', { askingPrice: 85167900 }).land).toBe(85167900);
     expect(basis.inputs.land.source.alternatives?.map(a => a.ref)).toContain('public.parcels.landval');
     // the engine used the market figures for occupancy and the exit cap; the underwriting values stay one click away
     expect(base.vacancy).toBeCloseTo(0.063, 6);
@@ -51,7 +52,7 @@ describe('the development model', () => {
   it('builds the budget from its lines and passes its own checks', () => {
     expect(r.budget.hard).toBe(52_500_000);
     expect(r.budget.contingency).toBe(2_625_000);
-    expect(r.budget.direct).toBeCloseTo(85167900 * 1.0137 + 999620 + 52_500_000 * (1 + 0.05 + 0.09765607563553409 + 0.04504112021304139), 0);
+    expect(r.budget.direct).toBeCloseTo(base.land * 1.0137 + 999620 + 52_500_000 * (1 + 0.05 + 0.09765607563553409 + 0.04504112021304139), 0);
     for (const c of r.checks) expect(c.ok, c.label).toBe(true);
   });
   it('runs the timeline: build, deliver, lease up, sell on the next 12 months of NOI', () => {
@@ -118,4 +119,13 @@ describe('helpers', () => {
     expect(g[0]![1]!).toBeGreaterThan(g[1]![1]!);
     expect(g[1]![2]!).toBeGreaterThan(g[1]![0]!);
   });
+});
+
+it('adding $3M of garage construction reduces the bid while a negotiated price stays fixed', () => {
+  const garage = { hard_cost_psf: base.hard_cost_psf + 3000000 / basis.program.gsf };
+  const automatic = caseValues(basis, 'Base case', { 'Base case': garage });
+  expect(automatic.land).toBeLessThan(base.land - 3000000);
+  const locked = caseValues(basis, 'Base case', { askingPrice: 25000000, 'Base case': { ...garage, land: base.land } });
+  expect(locked.land).toBe(base.land);
+  expect(runModel(basis.program, locked).returns.valueToCost).toBeLessThan(base.target_value_to_cost);
 });

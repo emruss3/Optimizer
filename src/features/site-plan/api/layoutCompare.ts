@@ -9,6 +9,7 @@
 // kind and revision so switching layouts does not erase the first option's parking or floor area.
 
 export interface LayoutFacts {
+  supportedLand?: string | null;
   parking?: string | null;
   floorArea?: string | null;
   /** Townhome guest stalls drawn — retained so Compare cannot invent a generic count. */
@@ -28,6 +29,7 @@ export interface LayoutOption {
   /** true when this option is the one drawn on the sheet now */
   shown: boolean;
   /** facts of a rendered option: retained after the sheet switches away */
+  supportedLand?: string | null;
   parking?: string | null;
   floorArea?: string | null;
   guestSupply?: number | null;
@@ -58,6 +60,7 @@ export function retainLayoutFacts(
   const revisionMoved = prev?.revision != null && rev != null && prev.revision !== rev;
   const next: LayoutFacts = revisionMoved
     ? {
+        ...(facts.supportedLand ? { supportedLand: facts.supportedLand } : {}),
         parking: facts.parking ?? null,
         floorArea: facts.floorArea ?? null,
         guestSupply: facts.guestSupply ?? null,
@@ -71,7 +74,7 @@ export function retainLayoutFacts(
         revision: rev ?? prev?.revision ?? null,
       };
   // only store when at least one figure is present (nulls alone are not a rendered set)
-  if (next.parking == null && next.floorArea == null && next.guestSupply == null) {
+  if (next.parking == null && next.floorArea == null && next.guestSupply == null && next.supportedLand == null) {
     if (!revisionMoved) return prior;
     // a regenerate that cleared both figures drops the stale kind
     const { [shown]: _drop, ...rest } = prior;
@@ -96,6 +99,7 @@ export function compareLayouts(a: LayoutOption, b: LayoutOption, landPrice: numb
   const missing: string[] = [];
   const homes = (o: LayoutOption) => (o.homes != null ? o.homes.toLocaleString('en-US') : UNKNOWN);
   rows.push({ label: 'Homes', a: homes(a), b: homes(b) });
+  rows.push({ label: 'Supported land price', a: a.supportedLand ?? UNKNOWN, b: b.supportedLand ?? UNKNOWN, note: 'Each layout shows its last priced design and hurdle.' });
   const perHome = (o: LayoutOption) => (landPrice != null && landPrice > 0 && o.homes != null && o.homes > 0 ? landPrice / o.homes : null);
   const pa = perHome(a), pb = perHome(b);
   if (landPrice != null && landPrice > 0) {

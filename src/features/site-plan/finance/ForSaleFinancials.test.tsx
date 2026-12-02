@@ -5,7 +5,11 @@ import { ForSaleFinancials } from './ForSaleFinancials';
 
 import { HEIMAN_FIN as FIN, HEIMAN_SRC as SRC } from './__fixtures__/heimanForSale';
 
-const view = () => render(<ForSaleFinancials fin={FIN} ogcFid={554126} address="2700 W HEIMAN ST" homes={148} kind="sf" initialSources={{ status: 'done', data: SRC }} />);
+const view = () => { const result = render(<ForSaleFinancials fin={FIN} ogcFid={554126} address="2700 W HEIMAN ST" homes={148} kind="sf" initialSources={{ status: 'done', data: SRC }} />);
+  const field = screen.getByTestId('fs-input-land');
+  fireEvent.change(field, { target: { value: '879900' } }); fireEvent.blur(field);
+  return result;
+};
 const kpi = (label: string) => within(screen.getByTestId('fs-kpis')).getByText(label).nextElementSibling!.textContent;
 
 describe('the for-sale Financials tab', () => {
@@ -40,4 +44,24 @@ describe('the for-sale Financials tab', () => {
     const rows = [...screen.getByTestId('fs-cashflow').querySelectorAll('tbody tr')];
     expect(rows[rows.length - 1]!.textContent).toContain('148');
   });
+});
+
+it('keeps the negotiated basis while repricing, and falls back to the ask when unlocked', () => {
+  render(<ForSaleFinancials fin={FIN} ogcFid={554126} address="W Heiman" homes={148} kind="sf" initialSources={{ status: 'done', data: SRC }} />);
+  const card = within(screen.getByRole('region', { name: 'Land acquisition' }));
+  const edit = (field: HTMLElement, value: string) => {
+    fireEvent.change(field, { target: { value } }); fireEvent.blur(field);
+  };
+  const input = screen.getByTestId('fs-input-land') as HTMLInputElement;
+  const initial = input.value;
+  fireEvent.focus(input); fireEvent.blur(input);
+  expect(card.getByRole('button', { name: 'Lock purchase price' })).toBeTruthy();
+  fireEvent.click(card.getByRole('button', { name: 'Lock purchase price' }));
+  edit(card.getByLabelText('Seller asking price'), '700000');
+  edit(screen.getByTestId('fs-input-sales_per_month'), '2');
+  expect(input.value).toBe(initial);
+  fireEvent.click(card.getByRole('button', { name: 'Reset purchase price' }));
+  expect(input.value).toBe('700,000');
+  edit(card.getByLabelText('Seller asking price'), '');
+  expect(input.value).not.toBe(initial);
 });

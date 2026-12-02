@@ -32,6 +32,8 @@ const AC = (y: number) => colName(FIRST_ANNUAL_COL + y);
 const LAST = MC(MONTHS);
 
 export interface WorkbookInput {
+  landBasis?: string;
+  askingPrice?: number | undefined;
   basis: FinanceBasis;
   cases: Record<CaseName, ModelValues>;
   current: CaseName;
@@ -612,6 +614,9 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   text(s01, `A${sr + 1}`, 'Tabs 08, 10, 15 and 16 (rent roll and T12) apply to acquisitions and are left out of a development workbook.', { note: true });
   text(s01, `A${sr + 2}`, 'Blue = typed input (07 Assumptions), black = formula, green = link to another tab, yellow = levers.', { note: true });
 
+  text(s01, `A${sr + 4}`, 'Acquisition basis at export'); text(s01, `B${sr + 4}`, i.landBasis ?? 'Underwritten purchase price');
+  text(s01, `A${sr + 5}`, 'Seller asking price'); put(s01, `B${sr + 5}`, i.askingPrice ?? 'Unknown', ACCT, 'input');
+  text(s01, `A${sr + 6}`, 'Supported land price at export'); put(s01, `B${sr + 6}`, res.supported ? res.land : 'No supported bid', ACCT, 'input');
   return wb;
 }
 

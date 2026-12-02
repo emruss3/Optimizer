@@ -2,11 +2,11 @@ import { unitCap, rezoneUnitCap } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
 import { fetchRezoneOptions, rezoneSummary, type RezoneOptions } from './api/rezoneOptions';
 import RezonePanel from './ui/RezonePanel';
-import ForSaleFinancials, { forSaleSpecs } from './finance/ForSaleFinancials';
+import { supabase } from '../../lib/supabase';
+import ForSaleFinancials, { forSaleCase, forSaleSpecs, type ForSaleEdits } from './finance/ForSaleFinancials';
 import { rentalBasis, rentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
 import type { Overrides, SubTab } from './finance/FinancialsV5';
 import type { CaseName } from './finance/inputs';
-import type { ForSaleValues } from './finance/forSaleModel';
 import { fetchProformaSources, type SourcesState } from './finance/sources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
@@ -4374,8 +4374,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const [finSources, setFinSources] = useState<{ fid: number; state: SourcesState } | null>(null);
   const [v5Current, setV5Current] = useState<CaseName>('Base case');
   const [v5Overrides, setV5Overrides] = useState<Overrides>({});
-  const [fsOverrides, setFsOverrides] = useState<Partial<ForSaleValues>>({});
+  const [fsOverrides, setFsOverrides] = useState<ForSaleEdits>({});
   useEffect(() => { setV5Current('Base case'); setV5Overrides({}); setFsOverrides({}); }, [contextOgcFid]);
+  useEffect(() => {
+    let active = true;
+    async function reopen() {
+      if (contextOgcFid == null || !supabase || !(await supabase.auth.getSession()).data.session) return;
+      const { data } = await supabase.from('proforma_scenarios').select('overrides').eq('ogc_fid', contextOgcFid)
+        .not('overrides->forSale', 'is', null).order('created_at', { ascending: false }).limit(1);
+      const saved = data?.[0]?.overrides?.forSale;
+      if (active && saved) setFsOverrides(current => ({ ...saved, ...current }));
+    }
+    void reopen().catch(() => {});
+    return () => { active = false; };
+  }, [contextOgcFid]);
   const pricedFin = financialsCurrent.status === 'done' && financialsCurrent.data?.available ? financialsCurrent.data : null;
   useEffect(() => {
     if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
@@ -4390,7 +4402,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     try {
       if (financialsSheet.kind === 'mf') return rentalHeadline(rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null), v5Current, v5Overrides);
       const specs = forSaleSpecs(pricedFin, sourcesForParcel.data, financialsSheet.units ?? 0, financialsSheet.kind);
-      return forSaleHeadline({ ...Object.fromEntries(specs.map(x => [x.key, x.value])), ...fsOverrides } as ForSaleValues);
+      const { values, limit } = forSaleCase(specs, fsOverrides);
+      return forSaleHeadline(values, limit);
     } catch { return null; }
   }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, v5Current, v5Overrides, fsOverrides]);
   const detailedPending = !!pricedFin && !detailed && sourcesForParcel?.status !== 'error';
@@ -4732,12 +4745,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // area rows the exported sheet carries. Retained per kind so switching twice keeps both sides.
   // Guest supply / target / basis travel as data so a generic stall count cannot stand in.
   const layoutShownFacts = useMemo(() => ({
+    supportedLand: detailed ? `${detailed.residualLand == null ? 'No supported bid' : '$' + detailed.residualLand.toLocaleString('en-US')} · ${detailed.landTarget}` : null,
     parking: layoutDecision.parking,
     floorArea: layoutDecision.floorArea,
     guestSupply: layoutDecision.guestSupply,
     guestTarget: layoutDecision.guestTarget,
     guestBasis: layoutDecision.guestBasis,
-  }), [layoutDecision]);
+  }), [layoutDecision, detailed]);
   // revision of the plan on the sheet: facts stay bound to it when the comparison retains them
   const layoutFactsRevision = layoutDecision.revision ?? scene?.identity.planRevision ?? null;
   const canvasAnnotations = useMemo(() => {

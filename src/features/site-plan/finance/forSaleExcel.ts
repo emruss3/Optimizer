@@ -14,10 +14,12 @@
  */
 import type ExcelJS from 'exceljs';
 import { sheet, band, text, put, f, colName, ACCT, NUM, PCT, MULT, FONT } from './excelExport';
-import type { ForSaleResult, ForSaleValues } from './forSaleModel';
+import { forSaleLand, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 
 export interface ForSaleSpecLike { key: keyof ForSaleValues; label: string; group: string; unit: string; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean }
 export interface ForSaleWorkbookInput {
+  landBasis?: string;
+  askingPrice?: number | undefined;
   specs: ForSaleSpecLike[];
   values: ForSaleValues;
   result: ForSaleResult;
@@ -306,5 +308,8 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   text(s01, `A${sr}`, 'Sales repay the loan home by home; what is left pays the next starts before any equity is called, and cash is held back while a later month would need new equity.', { note: true });
   text(s01, `A${sr + 1}`, 'Blue = typed input (07 Assumptions), black = formula, green = link to another tab, yellow = levers.', { note: true });
   s01.getCell('A1').font = { name: FONT, size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
+  text(s01, `A${sr + 3}`, 'Acquisition basis at export'); text(s01, `B${sr + 3}`, i.landBasis ?? 'Underwritten purchase price');
+  text(s01, `A${sr + 4}`, 'Seller asking price'); put(s01, `B${sr + 4}`, i.askingPrice ?? 'Unknown', ACCT, 'input');
+  text(s01, `A${sr + 5}`, 'Supported land price at export'); put(s01, `B${sr + 5}`, forSaleLand(i.values) ?? 'No supported bid', ACCT, 'input');
   return wb;
 }

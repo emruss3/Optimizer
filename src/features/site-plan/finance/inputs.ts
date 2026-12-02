@@ -6,7 +6,8 @@
  */
 import type { FinancialsResult } from '../api/planFinancials';
 import type { ProformaSources, AssumptionRow, RentComp } from './sources';
-import { UNIT_TYPES, type ModelKey, type ModelValues, type Program, type UnitType } from './devModel';
+import type { LandTerms } from './supportedLand';
+import { residualLand, UNIT_TYPES, type ModelKey, type ModelValues, type Program, type UnitType } from './devModel';
 
 export type SourceKind = 'Database' | 'Plan' | 'Market data' | 'Engine' | 'Rent comps';
 export interface Source {
@@ -114,9 +115,9 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
     : { kind: 'Database', ref: 'cost.tax_rate', text: 'No tax rate loaded for this jurisdiction', proxy: true };
   const payrollLine = (fin.operations?.expenses ?? []).find(e => /^Payroll/i.test(e.line));
   const landSource: Source = {
-    kind: 'Engine', ref: 'fn_plan_financials · uses.land',
-    text: flags.includes('land_is_assessed_value') ? 'The parcel\'s assessed value (Metro assessor). Replace with the contract price when there is one.' : 'Land in the proforma',
-    proxy: flags.includes('land_is_assessed_value'),
+    kind: 'Engine', ref: 'Monthly development model · target value-to-cost',
+    text: 'Acquisition uses the seller ask when entered, otherwise the price supported by the case target. The assessed value and last sale are reference figures.',
+    proxy: true,
     alternatives: [
       ...(src.parcel?.saleprice ? [{ label: `Last recorded sale${src.parcel.saledate ? ` (${src.parcel.saledate})` : ''}`, value: src.parcel.saleprice, ref: 'public.parcels.saleprice' }] : []),
       ...(src.parcel?.landval ? [{ label: 'Assessed land value only', value: src.parcel.landval, ref: 'public.parcels.landval' }] : []),
@@ -205,9 +206,11 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
 }
 
 /** The values a case runs on: the sourced value, the case's registry shift, then the user's overrides */
-export function caseValues(basis: FinanceBasis, c: CaseName, overrides: Partial<Record<CaseName, Partial<ModelValues>>> = {}): ModelValues {
+export function caseValues(basis: FinanceBasis, c: CaseName, overrides: Partial<Record<CaseName, Partial<ModelValues>>> & LandTerms = {}): ModelValues {
   const base = Object.fromEntries(Object.values(basis.inputs).map(s => [s.key, s.value])) as unknown as ModelValues;
-  return { ...base, ...basis.cases[c], ...(overrides[c] ?? {}) };
+  const values = { ...base, ...basis.cases[c], ...(overrides[c] ?? {}) };
+  values.land = overrides[c]?.land ?? overrides.askingPrice ?? residualLand(basis.program, values).land;
+  return values;
 }
 
 /**

@@ -7,6 +7,8 @@
  * evenly over L months; the sale closes at month X = C + 12 × hold on the following 12 months' NOI.
  */
 
+import { solveLand } from './supportedLand';
+
 export const UNIT_TYPES = ['studio', '1br', '2br', '3br'] as const;
 export type UnitType = (typeof UNIT_TYPES)[number];
 export const UNIT_LABEL: Record<UnitType, string> = { studio: 'Studio', '1br': '1 bed', '2br': '2 bed', '3br': '3 bed' };
@@ -271,15 +273,14 @@ export function byYear(r: ModelResult): Array<{ year: number; spend: number; dra
 
 /** The land price at which stabilized value over total cost meets the target (secant on the model) */
 export function residualLand(p: Program, v: ModelValues): { land: number; supported: boolean; vtcAtZero: number } {
-  const vtc = (land: number) => runModel(p, { ...v, land }).returns.valueToCost - v.target_value_to_cost;
-  const atZero = vtc(0);
-  if (!(atZero > 0)) return { land: 0, supported: false, vtcAtZero: atZero + v.target_value_to_cost };
-  let a = 0, fa = atZero, b = Math.max(1, v.land || 1e6), fb = vtc(b);
-  for (let i = 0; i < 30 && Math.abs(fb) > 1e-6 && fb !== fa; i++) {
-    const c = b - fb * (b - a) / (fb - fa);
-    a = b; fa = fb; b = Math.max(0, c); fb = vtc(b);
-  }
-  return { land: Math.max(0, b), supported: true, vtcAtZero: atZero + v.target_value_to_cost };
+  const free = runModel(p, { ...v, land: 0 });
+  const vtcAtZero = free.returns.valueToCost;
+  const limit = v.target_value_to_cost > 0 && v.exit_cap > 0 && free.program.totalUnits > 0
+    ? solveLand(land => {
+      const r = land === 0 ? free : runModel(p, { ...v, land });
+      return r.stabilized.noi / v.exit_cap - v.target_value_to_cost * r.budget.total;
+    }) : null;
+  return { land: limit ?? 0, supported: limit !== null, vtcAtZero };
 }
 
 /** A two-way grid of a result over two input changes */

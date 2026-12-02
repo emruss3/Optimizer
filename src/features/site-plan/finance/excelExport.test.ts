@@ -22,7 +22,7 @@ describe('the Excel export', () => {
     // the input cells are blue and typed; the proforma is formulas
     const a = wb.getWorksheet('07 Assumptions')!;
     const landRow = a.getColumn(1).values.findIndex(x => x === 'land');
-    expect(a.getCell(`C${landRow}`).value).toBe(85167900);
+    expect(a.getCell(`C${landRow}`).value).toBe(19747033);
     expect(a.getCell(`C${landRow}`).font?.color?.argb).toBe('FF0000FF');
     expect(a.getCell(`G${landRow}`).value).toContain('assessed value');
     const p = wb.getWorksheet('03 Proforma')!;
