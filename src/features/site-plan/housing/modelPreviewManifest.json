@@ -82,18 +82,18 @@
       }
     },
     "tn-harpeth-ranch-v1": {
-      "fingerprint": "a696f0ef",
-      "revision": "2",
+      "fingerprint": "73b32272",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "3ebe7cdd3504ef03ea1e08df6d091e346479d99729f9aa3ca52342e672d6fe20",
-          "bytes": 266996
+          "sha256": "449085d978f6ce92a603c9ab85f5f18eb90d6fd1b4b6331860fdf934ab7295eb",
+          "bytes": 274636
         },
         "rear": {
-          "sha256": "e7519f92fe08ee2ef8314f76c3590fa2900ea85785996888b9859d7e7cd7b15e",
-          "bytes": 265848
+          "sha256": "38ee89e18cbf44d42b97209f84e8ce5d0aae9969812205aff05982267b3f452f",
+          "bytes": 265910
         }
       }
     },
@@ -114,18 +114,18 @@
       }
     },
     "tn-lockeland-cottage-v1": {
-      "fingerprint": "e16bddb8",
-      "revision": "2",
+      "fingerprint": "97a79189",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "4d580bd01ca316c87dbec79ba9ddcafd302bd18cb239b55ffcecb449047171f7",
-          "bytes": 304016
+          "sha256": "3d11d7698c59311225bc711fdc4b0081f220fbe0282c4994c002d9ab17dbad7f",
+          "bytes": 304230
         },
         "rear": {
-          "sha256": "3a07be5fc68b5e08eb6d007fed84534ab9451f7cd05297d3e8c12dd505371a81",
-          "bytes": 253026
+          "sha256": "79df58b0535bafa103368146c528c4c58461f3e43edee35a20358e8f6b46114a",
+          "bytes": 253312
         }
       }
     },
@@ -178,34 +178,34 @@
       }
     },
     "tn-stonegate-two-story-v1": {
-      "fingerprint": "7b6520aa",
-      "revision": "2",
+      "fingerprint": "69f970b7",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "be075810093b36e123bc4491d07138ee9b0686249cff1757456c3be2b867f6bb",
-          "bytes": 259666
+          "sha256": "b6d96c03dccaaa38d24346a07b48ae86b3de07a42ac10b6775f3083c02b3377c",
+          "bytes": 260998
         },
         "rear": {
-          "sha256": "4338e79739b39f9a1ac5df37ec5f927fb098dff43ed74a76d94c1d7a41e50512",
-          "bytes": 254744
+          "sha256": "2c538b4532d8ef48153d03d7725828f18e34a7e13ee7e10b3512ed56346d5bca",
+          "bytes": 254776
         }
       }
     },
     "tn-waverly-lane-v1": {
-      "fingerprint": "a979770b",
-      "revision": "2",
+      "fingerprint": "452a19c8",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "9cee4753f0a949b5941b63062a7e00502c6d656bc9c49d7e5bdfe158afe38d70",
-          "bytes": 344824
+          "sha256": "9595a330e2584f5dbc7d91b0b739dc30c98d411849397e8f6ed964628896354f",
+          "bytes": 344962
         },
         "rear": {
-          "sha256": "a6ce35b411a4460a1461d823df1d7b51f02b17e83c88e3764fcd63d51853f05c",
-          "bytes": 302454
+          "sha256": "908939c78f464f2a99b665d737550dee4ff9d3c62d9b4e91683e3fac3bc6228a",
+          "bytes": 303338
         }
       }
     },
@@ -338,18 +338,18 @@
       }
     },
     "tn-willowbend-ranch-v1": {
-      "fingerprint": "46063473",
-      "revision": "2",
+      "fingerprint": "ce333738",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "41fc06d7c6e26dae358871ba13fb7277a50cfb59856cbb6f29596e98b676a0f2",
-          "bytes": 245154
+          "sha256": "53d35d0656aae3ff5a69fc23d304ec2863261d444a497612d0a870c33e676e13",
+          "bytes": 246152
         },
         "rear": {
-          "sha256": "3ce56596499cebda1ef61003c7fa7d25c7a7ad1db20bbffa963d946d4127f877",
-          "bytes": 278280
+          "sha256": "6c4430b37518d2b4271280bc0ee81de792041fcde867f23c9fb704e6a5a518e3",
+          "bytes": 278224
         }
       }
     }

@@ -13,7 +13,7 @@ import type { ForegroundObstacle, Subject } from './shots';
 import { buildArchitecture, hashId, type ArchStyle } from '../ui/architecture';
 import { buildingHeight } from '../scene/heights';
 import { pointInPolygon } from '../scene/frame';
-import { frontGarden } from './frontGarden';
+import { layeredFrontGarden } from './frontGarden';
 import { CROWN_DRAWN } from '../scene/landscape';
 import { builtFocus, type Focus } from '../scene/builtFocus';
 import { METERS_PER_FOOT } from '../../../engine/units';
@@ -526,7 +526,7 @@ const LOT_LAWN_Z = GROUND.lotLawn;
  * A planting bed as it is laid: an irregular outline about `w` across that meets the lawn (5 mm above it), rising to a
  * mound of mulch 6 cm higher at the plant. UVs are metres, so the photographed mulch tiles at its real size.
  */
-export function mulchMound(x: number, y: number, w: number, seed: number, lawnZ: number = LOT_LAWN_Z): THREE.BufferGeometry {
+export function mulchMound(x: number, y: number, w: number, seed: number, lawnZ: number = LOT_LAWN_Z, bearing?: number): THREE.BufferGeometry {
   const n = 24;
   const wobble = (i: number) => {
     const a = Math.sin(seed * 0.013 + i * 1.7) * 0.5 + Math.sin(seed * 0.007 + i * 0.9) * 0.5;
@@ -534,7 +534,9 @@ export function mulchMound(x: number, y: number, w: number, seed: number, lawnZ:
   };
   const edge = Array.from({ length: n }, (_, i) => {
     const t = (i / n) * Math.PI * 2, r = w * wobble(i);
-    return [x + Math.cos(t) * r, y + Math.sin(t) * r * 0.86] as [number, number];
+    const u = Math.cos(t)*r, v = Math.sin(t)*r*(bearing == null ? .86 : .65);
+    const a = bearing == null ? 0 : (bearing+90)*Math.PI/180;
+    return [x + u*Math.cos(a)-v*Math.sin(a), y+u*Math.sin(a)+v*Math.cos(a)] as [number,number];
   });
   const rings: Array<{ k: number; z: number }> = [{ k: 1, z: lawnZ + 0.005 }, { k: 0.82, z: lawnZ + 0.03 }, { k: 0.45, z: lawnZ + 0.055 }];
   const at = (i: number, k: number): [number, number] => [x + (edge[i]![0] - x) * k, y + (edge[i]![1] - y) * k];
@@ -553,6 +555,28 @@ export function mulchMound(x: number, y: number, w: number, seed: number, lawnZ:
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  return g;
+}
+
+// Tufts supply a different silhouette from the woody shrubs. Their tips and footings
+// remain inside the radius screened by the same lot, building and paving masks.
+function entryGrass(x: number, y: number, z: number, radius: number, seed: number, colorPass: number) {
+  const pos: number[] = [], uv: number[] = [];
+  for (let i = colorPass; i < 26; i += 2) {
+    const angle = i * 2.39996 + seed * 0.031;
+    const u = Math.cos(angle), v = Math.sin(angle);
+    const base = radius * (0.07 + ((i*37+seed)%11)*0.018);
+    const bend = radius * (0.37 + ((i*31+seed)%11)*0.047);
+    const h = radius * (1.06 + ((i*19+seed)%17)*0.113);
+    const width = 0.009 + ((i+seed)%3)*0.003;
+    pos.push(x+base*u-width*v,y+base*v+width*u,z, x+base*u+width*v,y+base*v-width*u,z,
+      x+bend*u,y+bend*v,z+h);
+    uv.push(0,0,1,0,.5,1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   g.computeVertexNormals();
   return g;
 }
@@ -1134,7 +1158,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       put('concrete|solid', retainingWallFace(wall.path, wall.bottomM, wall.topM), [148, 146, 140, 255], true);
     }
   }
-  const garden = real && !opts.review && data.authoredHomes?.length ? frontGarden(
+  const garden = real && !opts.review && data.authoredHomes?.length ? layeredFrontGarden(
     approaches, new Set(data.authoredHomes), data.lots,
     [...data.polygons.filter(p => p.building || !!p.hazard || (!!p.kind && SITE[p.kind]?.surface !== 'grass')).map(p => p.polygon),
       ...streetPavement.map(r => [r])],
@@ -1144,11 +1168,19 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // Audit 99ebcc9 (The Lanes 4K doorstep: "a planting-bed edge that looks like a flat card"): the bed was a flat
   // decagon of plain brown floating above the lawn. It is now a low mound of photographed mulch (render kit `mulch`)
   // with an irregular edge that meets the lawn, rising a few centimetres to the shrub.
-  for (const [x, y, radius] of garden) {
+  for (const { spot: [x, y, radius], bearing, variant, kind } of garden) {
+    if (!onSite(x,y)) continue;
     owner = plantId(x, y, 'entry-bed');
-    put('mulch|flat', mulchMound(x, y, radius * 2, hashId(owner), opts.flatDisplayGround ? groundZ : LOT_LAWN_Z), [236, 228, 218, 255]);
+    const z = opts.flatDisplayGround ? groundZ : LOT_LAWN_Z;
+    // The recipe clears a circle of 2r + 14cm, including the bed's irregular outline.
+    put('mulch|flat', mulchMound(x, y, radius * 1.76, variant, z, bearing), [226, 214, 201, 255]);
+    if (kind === 'perennial') {
+      owner = plantId(x,y,'evergreen-grasses');
+      for (const [i, color] of [[0,[103,111,61,255]], [1,[158,145,93,255]]] as const)
+        put('plain|sheet', entryGrass(x,y,z+0.038,radius,variant,i), color);
+    }
   }
-  const plantedShrubs = [...data.shrubs, ...garden].filter(([x, y]) => onSite(x, y));
+  const plantedShrubs = [...data.shrubs, ...garden.filter(p => p.kind === 'shrub').map(p => p.spot)].filter(([x, y]) => onSite(x, y));
   const foreground: ForegroundObstacle[] = opts.review ? [] : plantedShrubs.map(([x, y, r]) => [x, y, r * 1.7]);
   const parking = paved.filter(p => p.kind === 'parking' || p.kind === 'parking-bay' || p.kind === 'driveway');
   const supported = (x: number, y: number) => parking.some(p =>

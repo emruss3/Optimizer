@@ -337,6 +337,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
               : detail?.garage === 'painted' ? color(accentColor) : tone(accent, 0.85),
             lites: home.garageDoor !== 'solid-sectional',
             rows: 4,
+            ...(detail?.joinery ? { sectional: detail.joinery } : {}),
           }, depth);
           kit.lamp(wall, s + width / 2 + 0.22, head - 0.3);
         } else if (c.kind === 'garden' && deck && (w.room === deck.name || w.other === deck.name)) {
@@ -622,6 +623,21 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
     if (profile && !kit.lite) {
       const underside = color(profile === 'timber' ? '#a48b70' : '#c9c4b8', 'wood');
       kit.prism(ring([x, y, w, d]), eave - 0.045, 0.065, underside, 'detail');
+      if (detail?.joinery) {
+        const seams = tone(underside,.77), mill = (a:number,b:number,z:number) => f.p3(a*FT,b*FT,z);
+        for (let a = x+.24; a < x+w-.25; a += .52) {
+          kit.flat([mill(a,y+.25,eave-.046),mill(a+.035,y+.25,eave-.046),
+            mill(a+.035,y+d-.25,eave-.046),mill(a,y+d-.25,eave-.046)],seams);
+        }
+        for (const q of (w >= 12 ? [.25,.75] : [.50])) {
+          const ring = (radius:number, z:number) => Array.from({length:12},(_,i) => {
+            const a = -i*Math.PI/6;
+            return mill(x+w*q+radius*Math.cos(a),y+d*.60+radius*Math.sin(a),z);
+          });
+          kit.flat(ring(.27,eave-.050),tone(underside,.55));
+          kit.flat(ring(.184,eave-.054),mat(244,225,190,'interior-light'));
+        }
+      }
       const sides = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT);
       for (const wall of [sides.left, sides.right])
         kit.box(wall, 0, wall.len, -0.10, 0.01, eave - 0.11, 0.12, trim);

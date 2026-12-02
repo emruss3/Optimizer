@@ -357,7 +357,7 @@ export class Kit {
   }
 
   /** A garage door: frame, a sectional leaf, and where asked a row of lights. */
-  garage(w: Wall, s0: number, s1: number, z0: number, h: number, o: { frame: Mat; leaf: Mat; lites?: boolean; rows?: number }, d = 0): void {
+  garage(w: Wall, s0: number, s1: number, z0: number, h: number, o: { frame: Mat; leaf: Mat; lites?: boolean; rows?: number; sectional?: 'craft'|'quiet' }, d = 0): void {
     const f = 0.08, p = 0.08;
     this.box(w, s0 - f, s1 + f, d, d + p, z0 + h, f, o.frame);
     this.box(w, s0 - f, s0, d, d + p, z0, h, o.frame);
@@ -365,6 +365,21 @@ export class Kit {
     this.panel(w, s0, s1, z0, z0 + h, d + 0.025, o.leaf);
     const rows = o.rows ?? 4;
     for (let r = 1; r < rows; r++) this.panel(w, s0, s1, z0 + (h * r) / rows - 0.012, z0 + (h * r) / rows + 0.012, d + 0.035, tone(o.leaf, 0.72));
+    if (o.sectional && !this.lite) {
+      const cell = (s1-s0) / Math.max(2,Math.round((s1-s0) / (o.sectional === 'craft' ? 1.05 : 1.4)));
+      const face = tone(o.leaf,o.sectional === 'craft' ? 1.09 : 1.045);
+      const edge = tone(o.leaf,0.72);
+      const pitch = h / rows;
+      const reveal = o.sectional === 'craft' ? 0.105 : 0.064;
+      for (let r = 0; r < rows - (o.lites ? 1 : 0); r++) {
+        for (let s = s0; s < s1 - cell/2; s += cell) {
+          const l=s+reveal, rr=Math.min(s1,s+cell)-reveal, z=z0+r*pitch+reveal;
+          this.box(w,l,rr,d+.028,d+.061,z,pitch-2*reveal,edge);
+          this.box(w,l+.025,rr-.025,d+.059,d+.073,z+.02,pitch-2*reveal-.039,face);
+        }
+      }
+      this.panel(w,s0,s1,z0,z0+.029,d+.042,edge);
+    }
     if (o.lites) {
       const n = Math.max(2, Math.round((s1 - s0) / 0.75)), each = (s1 - s0) / n, zt = z0 + (h * (rows - 1)) / rows;
       for (let i = 0; i < n; i++) this.pane(w, s0 + each * i + 0.08, s0 + each * (i + 1) - 0.08, zt + 0.08, z0 + h - 0.08, d + 0.04);

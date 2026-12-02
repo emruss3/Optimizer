@@ -12,6 +12,9 @@ describe('street geometry', () => {
     expect(anchor.connection[2]).toBeCloseTo(-1.2);
     expect(concrete!.getAttribute('position').count).toBeGreaterThan(90);
     expect(joints).toBeNull(); // step risers are geometry
+    const tint = concrete!.getAttribute('groundTint');
+    expect(tint.count).toBe(concrete!.getAttribute('position').count);
+    expect(Math.min(...tint.array)).toBeLessThan(0.8);
   });
 
   it('breaks the raised curb and sidewalk where a driveway crosses it', () => {

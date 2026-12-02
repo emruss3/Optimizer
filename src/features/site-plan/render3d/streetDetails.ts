@@ -184,16 +184,19 @@ export function approachGeometry(
   const top = (s: number, d: number, z: number): XYZ => [start[0] + x * s + nx * d, start[1] + y * s + ny * d, z];
   const below = (p: XYZ): XYZ => [p[0], p[1], Math.min(p[2] - 0.14, heightAt(p[0], p[1]) + 0.06)];
   const shoulder = (p: XYZ): XYZ => [p[0], p[1], Math.max(p[2], heightAt(p[0], p[1]) + GROUND.lotLawn)];
-  const concrete = new Faces(), joints = new Faces();
+  const concrete = new Faces(true), joints = new Faces();
   for (let i = 0; i < steps; i++) {
     const a = i / steps, b = (i + 1) / steps;
     const z = stepped ? first + rise * i / (steps - 1) : first + rise * a;
     const next = stepped ? z : first + rise * b;
     const al = top(a, half, z), ar = top(a, -half, z);
     const bl = top(b, half, next), br = top(b, -half, next);
-    concrete.quad(al, ar, br, bl);
-    concrete.quad(al, bl, below(bl), below(al));
-    concrete.quad(ar, below(ar), below(br), br);
+    // Newly exposed tread tops are brighter than the cast face and the
+    // soil-facing joint. Tints don't change the landing, rise or footprint.
+    const tread = kind === 'walk' ? 0.97 + (i % 3) * 0.018 : 1;
+    concrete.quad(al, ar, br, bl, [tread,tread,tread,tread]);
+    concrete.quad(al, bl, below(bl), below(al), [.96,.96,.74,.74]);
+    concrete.quad(ar, below(ar), below(br), br, [.96,.74,.74,.96]);
     if (shoulder(al)[2] > al[2] || shoulder(bl)[2] > bl[2]) concrete.quad(bl, al, shoulder(al), shoulder(bl));
     if (shoulder(ar)[2] > ar[2] || shoulder(br)[2] > br[2]) concrete.quad(ar, br, shoulder(br), shoulder(ar));
     if (i === 0) concrete.quad(ar, al, below(al), below(ar));
@@ -201,8 +204,8 @@ export function approachGeometry(
     if (stepped && i < steps - 1) {
       const tread = first + rise * (i + 1) / (steps - 1);
       const tl = top(b, half, tread), tr = top(b, -half, tread);
-      if (rise > 0) concrete.quad(br, bl, tl, tr);
-      else concrete.quad(bl, br, tr, tl);
+      if (rise > 0) concrete.quad(br, bl, tl, tr, [.87,.87,.95,.95]);
+      else concrete.quad(bl, br, tr, tl, [.95,.95,.87,.87]);
     } else if (i > 0 && !stepped) {
       const gap = 0.007 / length;
       joints.quad(top(a - gap, half, z - rise * gap + 0.002), top(a - gap, -half, z - rise * gap + 0.002),

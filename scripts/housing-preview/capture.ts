@@ -42,11 +42,12 @@ Object.assign(window, {
   async captureHomeModel(id: string, offline = false) {
     const trace = (message: string) => { if (new URLSearchParams(location.search).has('trace')) console.info('[housing-capture]', id, message); };
     trace('building display fixture');
-    const lanesProof = /^lot-(37|38|39|40|41|42|43|44|45|46|47|48|49|53|55|56)$/.test(id);
+    const pairProof = id === 'lanes-ag';
+    const lanesProof = pairProof || /^lot-(37|38|39|40|41|42|43|44|45|46|47|48|49|53|55|56)$/.test(id);
     const suburbanProof = /^brittany-(1|11)$/.test(id);
     const imageWidth = lanesProof || suburbanProof ? 3840 : 1920, imageHeight = lanesProof || suburbanProof ? 2160 : 1080;
     const block = lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite() : null;
-    const target = block?.elements.find(e => e.id === (lanesProof ? 'lanes-house-' + id.slice(4) : 'sfv1-pad-' + id.slice(9)));
+    const target = block?.elements.find(e => e.id === (lanesProof ? 'lanes-house-' + (pairProof ? '56' : id.slice(4)) : 'sfv1-pad-' + id.slice(9)));
     if (block && !target?.properties.homeOrigin) throw new Error('No placed house on ' + id);
     const home = findHome(target?.properties.housingDesignId ?? id);
     if (!home) throw new Error('Unknown home: ' + id);
@@ -112,25 +113,32 @@ Object.assign(window, {
       const len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
       const xc = (x + w / 2) * 0.3048, yc = (y + d / 2) * 0.3048;
       const center = [(homeOrigin[0] ?? 0) + ux * xc - uy * yc, (homeOrigin[1] ?? 0) + uy * xc + ux * yc];
-      const cx = center[0] ?? 0, cy = center[1] ?? 0, mz = roofHeight(home) * 0.3048;
-      const modelPoints = data.slabs.filter(s => s.id === houseId && !s.approach).flatMap(s =>
+      const mateId = pairProof ? 'lanes-house-55' : null;
+      const mate = mateId && block?.elements.find(e => e.id === mateId);
+      if (pairProof && (!mate || !data.authoredHomes?.includes('lanes-house-55'))) throw new Error('The adjacent G did not resolve');
+      const mateOrigin = mate ? data.toLocal(mate.properties.homeOrigin as [number,number]) : null;
+      const cx = (center[0] ?? 0) + (mateOrigin ? .41*((mateOrigin[0] ?? 0)-(homeOrigin[0] ?? 0)) : 0);
+      const cy = (center[1] ?? 0) + (mateOrigin ? .41*((mateOrigin[1] ?? 0)-(homeOrigin[1] ?? 0)) : 0);
+      const mz = roofHeight(home) * 0.3048;
+      const subject = (id: string) => id === houseId || id === mateId;
+      const modelPoints = data.slabs.filter(s => subject(s.id) && !s.approach).flatMap(s =>
         s.polygon.flatMap(r => r.flatMap(([x = 0, y = 0, z = 0]) => [new THREE.Vector3(x, z, -y), new THREE.Vector3(x, z + s.elevation, -y)])),
       );
       for (const face of [...data.roofs, ...data.windows]) {
-        if (face.id === houseId) for (const [x = 0, y = 0, z = 0] of face.polygon) modelPoints.push(new THREE.Vector3(x, z, -y));
+        if (subject(face.id)) for (const [x = 0, y = 0, z = 0] of face.polygon) modelPoints.push(new THREE.Vector3(x, z, -y));
       }
       const projected = new THREE.Vector3();
       const pictures: Record<string, string> = {};
       const proofViews: Record<string, { camera: JobCamera; sun: [number, number, number] }> = {};
-      for (const [shot, az] of (lanesProof ? [['front', home.lanesPhotoFacade === 'A' || home.lanesPhotoFacade === 'G' ? -20 : home.fStreetPhoto ? 13 : 6], ['rear', 180]] : [['front', suburbanProof ? 12 : catalogFrontAz], ['rear', suburbanProof ? 192 : 213]]) as Array<['front'|'rear', number]>) {
+      for (const [shot, az] of (lanesProof ? [['front', pairProof ? -34 : home.lanesPhotoFacade === 'A' || home.lanesPhotoFacade === 'G' ? -20 : home.fStreetPhoto ? 13 : 6], ['rear', 180]] : [['front', suburbanProof ? 12 : catalogFrontAz], ['rear', suburbanProof ? 192 : 213]]) as Array<['front'|'rear', number]>) {
         const theta = az * Math.PI / 180, u = Math.sin(theta), v = Math.cos(theta);
         const sx = ux * u + uy * v, sy = ux * v - uy * u;
         const alleyShot = lanesProof && shot === 'rear';
-        const camera = new THREE.PerspectiveCamera(alleyShot ? 82 : 34, imageWidth / imageHeight, 0.3, 1800);
+        const camera = new THREE.PerspectiveCamera(alleyShot ? 82 : pairProof ? 43 : 34, imageWidth / imageHeight, 0.3, 1800);
         const radius = Math.hypot(w, d) * 0.1524;
-        let distance = alleyShot ? d * 0.1524 + 6.25 : Math.max(16, radius * 2.33, mz * 3.05);
+        let distance = alleyShot ? d * 0.1524 + 6.25 : Math.max(16, radius * 2.33, mz * (pairProof ? 2.22 : 3.05));
         for (let attempt = 0; ; attempt++) {
-          camera.position.set(cx + sx * distance, alleyShot ? 2.45 : block ? Math.max(2.0, mz * 0.31) : 1.72, -cy + sy * distance);
+          camera.position.set(cx + sx * distance, alleyShot ? 2.45 : pairProof ? 1.62 : block ? Math.max(2.0, mz * 0.31) : 1.72, -cy + sy * distance);
           const lookAhead = alleyShot ? d * 0.1524 : 0;
           const aim = new THREE.Vector3(cx + sx * lookAhead, mz * (alleyShot ? 0.35 : 0.48), -cy + sy * lookAhead);
           camera.lookAt(aim);
@@ -158,6 +166,9 @@ Object.assign(window, {
         const { job, glb } = await buildRenderJob(data, scene, { style: 'housing-proof', housingProofLook: look });
         if (!job.home_models?.some(m => m.building_id === houseId && m.status === 'plan-model' && m.fingerprint === authoredHomeModelFingerprint(home)))
           throw new Error('Housing proof would export a different model');
+        const mateHome = mate ? findHome(mate.properties.housingDesignId) : null;
+        if (pairProof && (!mateHome || !job.home_models?.some(m => m.building_id === mateId && m.status === 'plan-model'
+          && m.fingerprint === authoredHomeModelFingerprint(mateHome)))) throw new Error('The adjacent G is missing from the export');
         const jobs = Object.fromEntries(Object.entries(proofViews).map(([shot, { camera, sun }]) => {
           const bearing = (Math.atan2(sun[0], sun[1]) * 180 / Math.PI + 360) % 360;
           const altitude = Math.atan2(sun[2], Math.hypot(sun[0], sun[1])) * 180 / Math.PI;

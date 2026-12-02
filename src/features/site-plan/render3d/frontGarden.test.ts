@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { frontGarden } from './frontGarden';
+import { frontGarden, layeredFrontGarden } from './frontGarden';
 import type { ApproachAnchor } from './streetDetails';
 
 const ring = (x: number, y: number, w: number, h: number) => [[x, y], [x+w, y], [x+w, y+h], [x, y+h], [x, y]];
@@ -18,4 +18,21 @@ it('omits plantings on a driveway or hazard, outside its lot, and for unassigned
   expect(frontGarden([entry], homes, [ring(3, 0, 2, 13)], [[home]], [])).toEqual([]);
   expect(frontGarden([entry], new Set(), [lot], [[home]], [])).toEqual([]);
   expect(frontGarden([{ ...entry, kind: 'apron' }], homes, [lot], [[home]], [])).toEqual([]);
+});
+
+it('layers small ornamental plants on wider frontages without obstructing the walk or a driveway', () => {
+  const broad = ring(-2,-1,12,14);
+  const walk = { path: [[4,0],[4,4]], widthM: 1.1 };
+  const driveway = ring(6.6,-1,3.4,5);
+  const layout = layeredFrontGarden([entry],homes,[broad],[[home],[driveway]],[walk]);
+  expect(layout.some(p => p.kind === 'perennial')).toBe(true);
+  expect(layout.some(p => p.kind === 'shrub')).toBe(true);
+  for (const {spot:[x,y,r]} of layout) {
+    expect(Math.abs(x-4)).toBeGreaterThan(.55+2*r);
+    expect(x+2*r).toBeLessThan(6.6);
+    expect(y-2*r).toBeGreaterThan(-1);
+    expect(y+2*r).toBeLessThan(4);
+  }
+  expect(layeredFrontGarden([entry],homes,[ring(3,0,2,13)],[[home]],[walk])).toEqual([]);
+  expect(layeredFrontGarden([entry],homes,[broad],[[ring(-2,-1,12,5)]],[walk])).toEqual([]);
 });

@@ -1,4 +1,4 @@
-import { detailCatalogHome, type ExteriorDetail } from './exteriorDetails';
+import { detailCatalogHome, detailFrontageJoinery, type ExteriorDetail } from './exteriorDetails';
 import { SUBURBAN_DESIGNS } from './suburbanDesigns';
 import { WEST_HEIMAN_DESIGNS, WEST_HEIMAN_TYPE_DESIGNS } from './westHeimanDesigns';
 import { MIDDLE_TENNESSEE_DESIGNS } from './middleTennesseeDesigns';
@@ -655,7 +655,10 @@ const BASE_HOME_DESIGNS: HomeDesign[] = [
   ...WEST_HEIMAN_TYPE_DESIGNS,
 ];
 
-export const HOME_DESIGNS = BASE_HOME_DESIGNS.map(detailCatalogHome);
+const DETAILED_HOME_DESIGNS = BASE_HOME_DESIGNS.map(detailCatalogHome);
+export const HOME_DESIGNS = DETAILED_HOME_DESIGNS.map(detailFrontageJoinery);
+const previousDetailedHomes = new Map(DETAILED_HOME_DESIGNS.filter((home,i) => home !== HOME_DESIGNS[i]).map(home => [home.id,home]));
+export const previousDetailedHome = (id: string) => previousDetailedHomes.get(id);
 // Saved layouts pinned to the original mesh keep resolving that mesh.
 const previousCatalogHomes = new Map(BASE_HOME_DESIGNS.filter((home, i) => home !== HOME_DESIGNS[i]).map(home => [home.id, home]));
 export const originalCatalogHome = (id: string) => previousCatalogHomes.get(id);

@@ -5,6 +5,7 @@ export interface ExteriorDetail {
   /** Index-aligned with the modeled porches. Changes the support and soffit, not the footprint. */
   porches?: PorchDetail[];
   masonry?: 'ashlar';
+  joinery?: 'craft' | 'quiet';
   gableCladding?: { color: string; finish: Finish };
   /** Street cornice for flat-roof attached homes. No projection through a party wall. */
   cornice?: boolean;
@@ -34,4 +35,19 @@ const details: Readonly<Record<string, ExteriorDetail>> = {
 export function detailCatalogHome(home: HomeDesign): HomeDesign {
   const exteriorDetail = details[home.id];
   return exteriorDetail ? { ...home, modelRevision: '2', exteriorDetail } : home;
+}
+
+const frontageJoinery: Readonly<Record<string,'craft'|'quiet'>> = {
+  'tn-stonegate-two-story-v1': 'quiet',
+  'tn-willowbend-ranch-v1': 'craft',
+  'tn-waverly-lane-v1': 'craft',
+  'tn-harpeth-ranch-v1': 'quiet',
+  'tn-lockeland-cottage-v1': 'craft',
+};
+
+export function detailFrontageJoinery(home: HomeDesign): HomeDesign {
+  const joinery = frontageJoinery[home.id];
+  return joinery && home.exteriorDetail
+    ? { ...home, modelRevision: '3', exteriorDetail: { ...home.exteriorDetail, joinery } }
+    : home;
 }
