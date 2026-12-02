@@ -18,7 +18,7 @@ import { house } from './house';
 import { rowHome } from './town';
 import { block, cottage } from './block';
 import { isOutdoorAmenityName } from '../../scene/outdoorAmenity';
-import { outdoorAmenity } from './pool';
+import { outdoorAmenity, type PoolFit } from './pool';
 import { infillBlock } from './infillBlock';
 
 export { hashId, wallsOf } from './kit';
@@ -40,12 +40,12 @@ export function buildArchitecture(
   pavement: V2[] = [], bayScale = 1, style: ArchStyle = DEFAULT_STYLE, neighbours: number[][][] = [], frontage: V2[] = [], houseAccess?: HouseAccess,
   /** The parking structure this building stands round or over: its footprint, and how high its deck is. */
   garage?: { ring: number[][]; deckM: number; over: boolean } | null,
-  amenity?: { outdoor?: 'deck' | 'pool'; clubhouses?: V2[]; pools?: V2[]; hosted?: boolean },
+  amenity?: { outdoor?: 'deck' | 'pool'; clubhouses?: V2[]; pools?: V2[]; hosted?: boolean; poolFit?: PoolFit | null },
 ): Architecture {
   const kit = new Kit(id, label);
   kit.lite = bayScale > 1.6;
   if (use === 'amenity' && (amenity?.outdoor || isOutdoorAmenityName(label))) {
-    outdoorAmenity(kit, rings, amenity?.outdoor === 'pool' || (!amenity?.outdoor && /\bpool\b/i.test(label)), amenity?.clubhouses ?? []);
+    outdoorAmenity(kit, rings, amenity?.outdoor === 'pool' || (!amenity?.outdoor && /\bpool\b/i.test(label)), amenity?.clubhouses ?? [], amenity?.poolFit);
     return kit.done();
   }
   if (use === 'house') {

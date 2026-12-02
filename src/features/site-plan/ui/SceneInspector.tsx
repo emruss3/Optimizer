@@ -46,8 +46,14 @@ export const SceneInspector: React.FC<{ building: SceneBuilding; onClose?: (() =
         <Row field="footprint" label="Footprint" value={d.footprint} source={b.footprintSqFt ? AUTHORITY_WORD[b.footprintSqFt.authority] : undefined} />
         <Row field="gross" label="Gross area" value={d.gross} source={b.grossSqFt ? AUTHORITY_WORD[b.grossSqFt.authority] : undefined} />
         {b.units && <Row field="units" label="Units" value={d.units} source={AUTHORITY_WORD[b.units.authority]} />}
+        {b.pool && <>
+          <Row field="pool-status" label="Pool" value={b.pool.status === 'included' ? 'Included' : 'Does not fit'} />
+          {b.pool.waterSqFt != null && <Row field="water-sf" label="Water" value={`${b.pool.waterSqFt.toLocaleString('en-US')} SF`} />}
+          {b.pool.status === 'included' && <Row field="pool-support" label="Support" value={b.pool.support === 'garage-deck' ? `Garage deck · +${b.pool.deckElevationFt} ft` : 'At grade'} />}
+        </>}
         <Row field="height" label={d.heightLabel} value={d.height} source="above grade" />
       </dl>
+      {b.pool?.reason && <p className="px-3 pb-2 text-amber-900">{b.pool.reason}</p>}
       {b.housing?.model && <p className="px-3 pb-2 text-[10px] leading-snug text-gray-600" data-field="housing-model">
         {b.housing.model.status === 'plan-model'
           ? `${b.housing.model.studyReason ?? 'Selected plan model'} · revision ${b.housing.assetVersion}`

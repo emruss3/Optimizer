@@ -20,27 +20,46 @@ const bounds = (axis: V2, ring: number[][]): [number, number] => {
 
 /** A resort pool is illustration inside the reserved deck, not a new plan
  * element. Fit the entire amenity kit to the real polygon, courts included. */
-function fitPool(rings: number[][][]) {
+export interface PoolFit {
+  f: Frame;
+  w: number;
+  d: number;
+  room: { end: number; near: number; far: number; seating: boolean };
+}
+
+const FULL = { end: 3.45, near: 3.45, far: 3.45, seating: true };
+const COMPACT = { end: 1.35, near: 1.25, far: 2.65, seating: true };
+const BASIC = { end: 1.1, near: 1.1, far: 1.1, seating: false };
+
+/** Prefer a usable deck over a larger basin. These are concept layout targets, not code checks. */
+export function fitPool(rings: number[][][]): PoolFit | null {
   const outer = rings[0] ?? [];
   const walls = wallsOf([outer]).sort((a, b) => b.len - a.len);
   if (!walls.length) return null;
   const directions = walls.filter((w, i) => walls.slice(0, i).every(v => Math.abs(v.t[0] * w.t[0] + v.t[1] * w.t[1]) < 0.995)).slice(0, 4);
-  for (const [w, d] of [[16, 6.5], [12, 5.5], [8, 4], [5.5, 3]] as const) {
-    for (const m of [3.45, 1.1]) for (const { t } of directions) {
+  const profiles = [
+    [16, 6.5, FULL], [16, 6.5, COMPACT], [12, 5, FULL], [12, 5, COMPACT],
+    [9, 4.3, COMPACT], [7.5, 3.5, COMPACT],
+    [16, 6.5, BASIC], [12, 5.5, BASIC], [8, 4, BASIC], [5.5, 3, BASIC],
+  ] as const;
+  for (const [w, d, room] of profiles) {
+    const { end, near, far } = room;
+    for (const { t } of directions) {
       const n: V2 = [t[1], -t[0]];
       const [s0, s1] = bounds(t, outer), [d0, d1] = bounds(n, outer);
-      if (s1 - s0 < w + 2 * m || d1 - d0 < d + 2 * m) continue;
+      const sRoom = s1 - s0 - w - 2 * end, dRoom = d1 - d0 - d - near - far;
+      if (sRoom < 0 || dRoom < 0) continue;
       for (const sy of [0.5, 0.25, 0.75, 0, 1]) for (const dx of [0.5, 0.25, 0.75, 0, 1]) {
-        const s = s0 + w / 2 + m + sy * (s1 - s0 - w - 2 * m);
-        const depth = d0 + d / 2 + m + dx * (d1 - d0 - d - 2 * m);
+        const s = s0 + w / 2 + end + sy * sRoom;
+        const depth = d0 + d / 2 + near + dx * dRoom;
         const a: V2 = [t[0] * s + n[0] * depth, t[1] * s + n[1] * depth];
         const wall: Wall = { a, t, n: [-n[0], -n[1]], len: w };
         const f = new Frame(wall);
-        const box = closed(f.ring(-w / 2 - m, w / 2 + m, -d / 2 - m, d / 2 + m));
-        const expected = (w + 2 * m) * (d + 2 * m);
+        const box = closed(f.ring(-w / 2 - end, w / 2 + end, -d / 2 - near, d / 2 + far));
+        const expected = (w + 2 * end) * (d + near + far);
         try {
           const overlap = polygonClipping.intersection(rings as polygonClipping.Polygon, [box]);
-          if (overlap.reduce((sum, poly) => sum + area(poly), 0) >= expected - 0.00001) return { f, w, d, m };
+          if (overlap.reduce((sum, poly) => sum + area(poly), 0) >= expected - 0.00001) return { f, w, d, room };
         } catch { return null; }
       }
     }
@@ -48,13 +67,13 @@ function fitPool(rings: number[][][]) {
   return null;
 }
 
-export function outdoorAmenity(k: Kit, rings: number[][][], pool: boolean, clubhouse: V2[]): void {
-  const fit = pool ? fitPool(rings) : null;
+export function outdoorAmenity(k: Kit, rings: number[][][], pool: boolean, arrival: V2[], plannedFit?: PoolFit | null): void {
+  const fit = pool ? (plannedFit === undefined ? fitPool(rings) : plannedFit) : null;
   if (!fit) {
     k.mass(rings, 0, DECK_TOP, DECK, 'base');
     return;
   }
-  const { f, w, d, m } = fit;
+  const { f, w, d, room } = fit;
   const water = closed(f.ring(-w / 2, w / 2, -d / 2, d / 2));
   const rim = closed(f.ring(-w / 2 - 0.28, w / 2 + 0.28, -d / 2 - 0.28, d / 2 + 0.28));
   // Separate coplanar rings with real openings. No opaque deck or coping over the water.
@@ -75,19 +94,23 @@ export function outdoorAmenity(k: Kit, rings: number[][][], pool: boolean, clubh
     k.post(long, s, 0.43, DECK_TOP, 0.64, 0.047, METAL);
     k.box(long, s - 0.024, s + 0.024, -0.26, 0.43, 0.74, 0.047, METAL);
   }
-  if (m < 3) return;
-  for (let s = -w / 2 + 2.1; s < w / 2 - 0.6; s += 1.65) {
-    const d0 = d / 2 + 0.47, d1 = d0 + 1.72;
-    for (const off of [-0.29, 0.29]) {
-      k.prism(f.ring(s + off - 0.026, s + off + 0.026, d0, d1), DECK_TOP, 0.29, FENCE);
+  if (!room.seating) return;
+  // On compact decks put chaises parallel to the basin. This leaves a clear
+  // lane between the coping and furniture without sacrificing the far-side strip.
+  for (let s = -w / 2 + 1.1; s < w / 2 - 0.85; s += 2.12) {
+    const d0 = d / 2 + 1.50, d1 = d0 + 0.62;
+    for (const off of [0.04, 0.58]) {
+      k.prism(f.ring(s - 0.82, s + 0.82, d0 + off - 0.026, d0 + off + 0.026), DECK_TOP, 0.29, FENCE);
     }
-    k.prism(f.ring(s - 0.31, s + 0.31, d0, d1 - 0.56), 0.40, 0.065, FABRIC);
-    k.flat([f.p3(s - 0.31, d1 - 0.56, 0.465), f.p3(s + 0.31, d1 - 0.56, 0.465),
-      f.p3(s + 0.31, d1, 0.78), f.p3(s - 0.31, d1, 0.78)], FABRIC);
+    k.prism(f.ring(s - 0.83, s + 0.29, d0, d1), 0.40, 0.065, FABRIC);
+    k.flat([f.p3(s + 0.29, d0, 0.465), f.p3(s + 0.29, d1, 0.465),
+      f.p3(s + 0.83, d1, 0.78), f.p3(s + 0.83, d0, 0.78)], FABRIC);
   }
-  const offset = m - 0.09;
-  const fence = Object.values(f.faces(-w / 2 - offset, w / 2 + offset, -d / 2 - offset, d / 2 + offset));
-  const entry = frontOf(fence, clubhouse).index;
+  const fence = Object.values(f.faces(-w / 2 - room.end + 0.09, w / 2 + room.end - 0.09,
+    -d / 2 - room.near + 0.09, d / 2 + room.far - 0.09));
+  // Keep the gate off the row of loungers; favor a face toward the amenity entry.
+  const entryFaces = fence.filter((_, i) => i !== 2);
+  const entry = fence.indexOf(entryFaces[frontOf(entryFaces, arrival).index]!);
   fence.forEach((side, i) => {
     if (i !== entry) k.rail(side, 0, side.len, 0, DECK_TOP, 'bars', FENCE, 1.22);
     else {

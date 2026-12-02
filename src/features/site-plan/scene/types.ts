@@ -87,6 +87,16 @@ export interface BuildingDisplay {
   oneLine: string;
 }
 
+export interface ScenePoolStatus {
+  id: string;
+  status: 'included' | 'does-not-fit';
+  support: 'grade' | 'garage-deck' | 'unresolved';
+  deckElevationFt: number;
+  waterSqFt: number | null;
+  furnished: boolean;
+  reason: string | null;
+}
+
 export interface SceneBuilding extends SceneFeature {
   role: 'building';
   /** A, B, C on the sheet; H1 or T1 for a house or a townhome. */
@@ -104,6 +114,7 @@ export interface SceneBuilding extends SceneFeature {
   /** A point inside the footprint and clear of any court, in local feet. */
   labelPoint: Pt;
   display: BuildingDisplay;
+  pool?: ScenePoolStatus;
   /** The building's unit mix as the plan gives it, or null. Drives the floor plate on the sheet. */
   unitMix: Array<{ type: string; count: number; avgSqft: number }> | null;
   /**
@@ -169,6 +180,7 @@ export interface DrawingScene {
   envelope: { polygons: ScenePolygons } | null;
   features: SceneFeature[];
   buildings: SceneBuilding[];
+  pools?: ScenePoolStatus[];
   context: SceneContext;
   /** Illustration only (scene/landscape): the trees the sheet and the model
    *  both draw. Never counted, never scheduled. `kit`: the environment kit version and placement hash. */
