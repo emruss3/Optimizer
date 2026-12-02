@@ -204,3 +204,19 @@ lot line except the pad's front, and the engine's pads (buildable envelopes) the
   houses (15 -> 10) and the lots fall back to generic pads that are still inside the setback, so it stays off.
 - The fix belongs in the pad envelope: a corner or through lot's second street side needs its street-side yard from the
   zoning record (Metro's corner-lot street setback), not the 5 ft side yard. Not built yet.
+
+# Street setback on every street, as Metro Codes applies it (2026-12-02, release sf-street-setback-every-street-1)
+
+Metro Codes (permit guidance and 17.12.030 C, read through search results; the code host is blocked here): a corner lot's
+side street takes the full Table 17.12.030A street setback, measured from the right-of-way line (single/two-family:
+20 ft local, 40 ft other streets). 50% reductions apply only to a corner lot whose rear faces a neighbour's rear (along
+the shared street) and to corner lots platted before the ordinance; the engine creates new lots, so the second does not
+apply, and the first is not modelled (conservative).
+- Engine: before houses are fitted, every pad is clipped to stay the street setback from every street (the parcel's
+  street edges and the plan's new right-of-way); the house-fit size search honours it too (pad_street_setback,
+  house_street_setback, on). Measured on 668211, 425227, 670783, 562301, 552015, 675128: pads inside a street setback
+  6 -> 0 (closest 6.9 -> 19.5 ft of 20), lots unchanged, catalogue houses 15 -> 12 (three corner lots keep a compliant
+  711-1,027 sf pad, too small for a catalogue plan). PostgREST anon 200 for plan and candidates.
+- Not modelled yet: 40 ft on collector and arterial streets (the district front setback is used for every street), the
+  rear-to-rear 50% reduction, and the established-pattern average of neighbouring setbacks.
+- App: a pad without a catalogue house is drawn two stories (SCHEMATIC_HOUSE_STORIES), not one.

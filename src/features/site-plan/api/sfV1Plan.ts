@@ -254,6 +254,9 @@ export const RM_COMPETITION_TH_BUDGET_MS = 8000;
  *  24-ft easement, a 16-ft lane, no turnaround bulb, at most 6 lots. Since
  *  engine g14 `pattern: 'drive'` is self-contained (the client once had to
  *  send the drive section as params). */
+/** Stories of a house pad the engine did not fill with a catalogue plan. */
+export const SCHEMATIC_HOUSE_STORIES = 2;
+
 export const DRIVE_PATTERN = 'shared private drive';
 export const isDrivePattern = (pattern: string | null | undefined): boolean => (pattern ?? '').trim().toLowerCase() === DRIVE_PATTERN;
 
@@ -854,8 +857,10 @@ export function sfV1ToElements(
       name: label ? `House ${i + 1} · provisional pad${typeof house?.footprint_sf === 'number' ? ` · ${Math.round(house.footprint_sf).toLocaleString()} sf footprint` : ''}` : `House ${i + 1}`,
       geometry: poly,
       properties: props({
-        floors: house?.floors ?? 1,
-        stories: house?.floors ?? 1,
+        // a pad with no catalogue house is drawn as a two-story home: almost every house built today is two stories
+        // (owner, 12-02: "we are defaulting to single-story houses w/ no garage")
+        floors: house?.floors ?? SCHEMATIC_HOUSE_STORIES,
+        stories: house?.floors ?? SCHEMATIC_HOUSE_STORIES,
         use: 'residential',
         house: true,
         housePlan: house?.plan ?? undefined,
