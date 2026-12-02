@@ -23,7 +23,7 @@ const ARCHITECT_SHEET_STUDIES: ReadonlySet<string> = new Set(WEST_HEIMAN_IDS);
 const PRESENTATION_PROXIES: ReadonlySet<string> = new Set(Object.values(WEST_HEIMAN_TYPE_IDS));
 
 export interface CatalogEvidence {
-  kind: 'unknown' | 'authored-schematic' | 'architect-sheet-schematic' | 'presentation-proxy' | 'source-verified';
+  kind: 'unknown' | 'authored-schematic' | 'architect-sheet-schematic' | 'presentation-proxy' | 'photo-front-study' | 'source-verified';
   label: string;
   citation: string | null;
   detail: string;
@@ -59,6 +59,18 @@ export function catalogEvidenceFor(designId: string): CatalogEvidence {
     };
   }
   const citation = design.rearLoadPrecedent?.source ?? null;
+  if (design.lanesPhotoFacade === 'F') {
+    return {
+      kind: 'photo-front-study', label: 'Built front · schematic architect plan', citation,
+      detail: 'The owner confirmed F and F2 share the built street façade. The model uses that photo for the front and the drawing-based F2 study for the room zones and screening envelope. Neither the full exterior nor the plan is independently verified.',
+    };
+  }
+  if (design.lanesPhotoFacade) {
+    return {
+      kind: 'photo-front-study', label: 'Photo-based front · schematic plan', citation,
+      detail: 'The street façade is based on an owner-provided built photo. Room positions and the screening envelope use proxy geometry. The model is not a verified floor plan, roof survey, or rear elevation.',
+    };
+  }
   if (PRESENTATION_PROXIES.has(designId)) {
     return {
       kind: 'presentation-proxy', label: 'Presentation-derived · proxy geometry', citation,

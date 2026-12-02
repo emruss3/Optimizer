@@ -13,17 +13,30 @@ describe('authored catalog evidence', () => {
     expect(catalogEvidenceFor('tn-waverly-lane-v1')).toMatchObject({
       kind: 'authored-schematic', citation: expect.stringContaining('Parcel Proforma'),
     });
-    for (const id of WEST_HEIMAN_IDS) {
+    for (const id of WEST_HEIMAN_IDS.slice(0, 2)) {
       expect(catalogEvidenceFor(id)).toMatchObject({
         kind: 'architect-sheet-schematic', citation: expect.stringContaining('Revision 14'),
       });
     }
     for (const id of Object.values(WEST_HEIMAN_TYPE_IDS)) {
+      if (['tn-west-heiman-c-presentation-v1', 'tn-west-heiman-d-presentation-v1', 'tn-west-heiman-h-presentation-v1'].includes(id)) {
+        expect(catalogEvidenceFor(id)).toMatchObject({
+          kind: 'photo-front-study', citation: expect.stringContaining('06/17/2025'),
+          detail: expect.stringContaining('owner-provided built photo'),
+        });
+        continue;
+      }
       expect(catalogEvidenceFor(id)).toMatchObject({
         kind: 'presentation-proxy', citation: expect.stringContaining('06/17/2025'),
         detail: expect.stringContaining('reuse another type'),
       });
     }
+  });
+
+  it('attributes the shared built front to F2 without promoting the schematic plan', () => {
+    expect(catalogEvidenceFor('tn-west-heiman-f2-study-v1')).toMatchObject({
+      kind: 'photo-front-study', detail: expect.stringContaining('F and F2 share'),
+    });
   });
 
   it('requires a source/model/rights receipt and does not conflate stock records with authored plans', () => {

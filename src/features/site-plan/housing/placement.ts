@@ -327,8 +327,10 @@ function fitHome(
     orientation = h.attached ? 'back' : serviceFace;
   const [bx, by, bw, bd] = designBounds(h);
   // The recorded hand applies to the fit transform, not just the rendered mesh.
-  const reflected = selected.properties.hand === 'reversed' && selected.properties.recordedType === 'E' &&
-    h.id === 'tn-west-heiman-e2-study-v1';
+  const recordedType = selected.properties.recordedType;
+  const reflected = selected.properties.hand === 'reversed' &&
+    ((recordedType === 'E' && h.id === 'tn-west-heiman-e2-study-v1') ||
+      (recordedType === 'F' && h.id === 'tn-west-heiman-f2-study-v1'));
   const handX = (x: number) => reflected ? 2 * bx + bw - x : x;
   const direction = (axis: Point, face: Face) =>
     add(scale(axis, (reflected ? -1 : 1) * normal[face][0]), scale(left(axis), normal[face][1]));

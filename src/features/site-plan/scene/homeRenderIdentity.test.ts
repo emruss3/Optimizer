@@ -63,6 +63,72 @@ describe('selected home identity in the drawing and 3D model', () => {
     expect(scene?.buildings[0]?.housing).toMatchObject({ mirror: 'left-right', model: { status: 'plan-model', fingerprint: expect.stringMatching(/^[0-9a-f]{8}$/) } });
   });
 
+  it('keeps saved E2 revisions 2 and 3 exact while using the photo-informed elevation for new placements', () => {
+    const old = resolveHomeRender(house({ housingAssetVersion: '2' }).properties);
+    const arches = resolveHomeRender(house({ housingAssetVersion: '3' }).properties);
+    const revised = resolveHomeRender(house().properties);
+    expect(old).toMatchObject({ status: 'plan-model', revision: '2', modelFingerprint: '0f0451a4' });
+    expect(arches).toMatchObject({ status: 'plan-model', revision: '3', modelFingerprint: '70683ec1' });
+    expect(revised).toMatchObject({ status: 'plan-model', revision: '4', modelFingerprint: 'b0b55ce9', design: { e2PhotoFront: true } });
+    if (old?.status !== 'plan-model' || revised?.status !== 'plan-model') throw new Error('Missing revision');
+    expect(old.design.exteriorBalconies?.[0]?.archShoulderFt).toBeUndefined();
+    expect(revised.design.exteriorBalconies?.[0]?.archShoulderFt).toBeGreaterThan(0);
+    expect(designBounds(old.design)).toEqual(designBounds(revised.design));
+    expect(roofHeight(old.design)).toEqual(roofHeight(revised.design));
+  });
+
+  it('keeps the older saved B2 model instead of silently replacing its street front', () => {
+    const housingDesignId = 'tn-west-heiman-b2-study-v1';
+    expect(resolveHomeRender(house({ housingDesignId, housingAssetVersion: '2' }).properties))
+      .toMatchObject({ status: 'plan-model', revision: '2', modelFingerprint: 'dd4d685c' });
+    const old = resolveHomeRender(house({ housingDesignId, housingAssetVersion: '3' }).properties);
+    const prior = resolveHomeRender(house({ housingDesignId, housingAssetVersion: '4' }).properties);
+    const current = resolveHomeRender(house({ housingDesignId, housingAssetVersion: '5' }).properties);
+    expect(prior).toMatchObject({ status: 'plan-model', revision: '4', modelFingerprint: '5beb0ffd' });
+    expect(old).toMatchObject({ status: 'plan-model', revision: '3', modelFingerprint: 'd1ad004c' });
+    expect(current).toMatchObject({ status: 'plan-model', revision: '5', design: { bFrontDetail: true, bStreetPhoto: true } });
+    if (old?.status !== 'plan-model' || current?.status !== 'plan-model') throw new Error('Missing B2 model');
+    expect(designBounds(current.design)).toEqual(designBounds(old.design));
+    expect(roofHeight(current.design)).toBe(roofHeight(old.design));
+    expect(current.design.doors).toEqual(old.design.doors);
+    expect(current.design.levels).toEqual(old.design.levels);
+  });
+
+  it('preserves saved F2 and uses the owner-confirmed shared front for new F2 placements', () => {
+    const housingDesignId = 'tn-west-heiman-f2-study-v1';
+    const old = resolveHomeRender(house({ housingDesignId, housingAssetVersion: '1' }).properties);
+    const prior = resolveHomeRender(house({ housingDesignId, housingAssetVersion: '2' }).properties);
+    const last = resolveHomeRender(house({ housingDesignId, housingAssetVersion: '3' }).properties);
+    const proportional = resolveHomeRender(house({ housingDesignId, housingAssetVersion: '4' }).properties);
+    const current = resolveHomeRender(house({ housingDesignId, housingAssetVersion: '5' }).properties);
+    expect(old).toMatchObject({ status: 'plan-model', revision: '1', modelFingerprint: 'f7d7b2be' });
+    expect(prior).toMatchObject({ status: 'plan-model', revision: '2', modelFingerprint: '6caee3d6' });
+    expect(last).toMatchObject({ status: 'plan-model', revision: '3', modelFingerprint: 'd0a73250' });
+    expect(proportional).toMatchObject({ status: 'plan-model', revision: '4', modelFingerprint: 'f275e4f2' });
+    expect(current).toMatchObject({ status: 'plan-model', revision: '5', design: { lanesPhotoFacade: 'F', fStreetPhoto: true, fProportionedFront: true, fPhotoFinish: true } });
+    if (old?.status !== 'plan-model' || current?.status !== 'plan-model') throw new Error('Missing model');
+    expect(designBounds(current.design)).toEqual(designBounds(old.design));
+    expect(roofHeight(current.design)).toBeCloseTo(roofHeight(old.design), 6);
+    expect(current.design.heights[2]! - old.design.heights[2]!).toBeCloseTo(2.5, 6);
+    expect(current.design.doors).toEqual(old.design.doors);
+    expect(current.design.levels).toEqual(old.design.levels);
+  });
+
+  it.each([['c', '3de79b22'], ['d', '13f0058f'], ['h', '46175310']])(
+    'uses the built-front revision for Type %s without changing its saved model or fit envelope', (type, fingerprint) => {
+      const housingDesignId = `tn-west-heiman-${type}-presentation-v1`;
+      const old = resolveHomeRender(house({ housingDesignId, housingAssetVersion: '1' }).properties);
+      const current = resolveHomeRender(house({ housingDesignId, housingAssetVersion: '2' }).properties);
+      expect(old).toMatchObject({ status: 'plan-model', revision: '1', modelFingerprint: fingerprint });
+      expect(current).toMatchObject({ status: 'plan-model', revision: '2', design: { lanesPhotoFacade: type.toUpperCase() } });
+      if (old?.status !== 'plan-model' || current?.status !== 'plan-model') throw new Error('Missing model');
+      expect(designBounds(current.design)).toEqual(designBounds(old.design));
+      expect(roofHeight(current.design)).toBe(roofHeight(old.design));
+      expect(current.design.doors).toEqual(old.design.doors);
+      expect(current.design.levels).toEqual(old.design.levels);
+    },
+  );
+
   it.each([
     ['superseded B2/E2 mesh revision', { housingAssetVersion: '1' }, /revision is unavailable/],
     ['unknown revision', { housingAssetVersion: 'unknown' }, /revision is unavailable/],

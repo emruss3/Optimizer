@@ -39,7 +39,7 @@ describe('Buildable Plans library search', () => {
     fireEvent.change(screen.getByLabelText('Search designs'), { target: { value: 'West Heiman D' } });
     expect(list.getAllByRole('listitem')).toHaveLength(1);
     expect(list.getByRole('listitem').textContent).toContain('3 beds');
-    expect(list.getByRole('listitem').textContent).toContain('Presentation-derived · proxy geometry');
+    expect(list.getByRole('listitem').textContent).toContain('Photo-based front · schematic plan');
     fireEvent.click(list.getByRole('button', { name: /Choose for a lot/ }));
     expect(openLot).toHaveBeenCalledWith({ designId: 'tn-west-heiman-d-presentation-v1' });
   });

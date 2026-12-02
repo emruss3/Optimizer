@@ -3,6 +3,7 @@ import { Frame, Kit, inRing, on, CONCRETE, mat, tone, type Mat, type Wall, type 
 import { drawWindowRoom, type WindowRoom } from '../ui/architecture/windowRooms';
 import type { Surface } from '../ui/renderModel';
 import { type HomeDesign, type Point, type Rect, type Face, type Finish } from './originalDesigns';
+import { drawLanesPhotoFacade, photoFacadeY } from './lanesPhotoFacades';
 import { designBounds, floorBase, normal, pointOn, wallsFor, type WallRun } from './drawings';
 
 export const canonicalFront: Wall = { a: [0, 0], t: [1, 0], n: [0, -1], len: 1 };
@@ -115,6 +116,40 @@ function cornersOf(w: WallRun, walls: WallRun[]): [boolean, boolean] {
   }) as [boolean, boolean];
 }
 
+/** Solid curved spandrel and soffit with a broad head and rounded shoulders. */
+function drawBalconyArch(kit: Kit, wall: Wall, left: number, right: number, top: number, rise: number, finish: Mat) {
+  const shoulder = Math.min(rise, (right - left) / 3);
+  if (shoulder <= 0) return;
+  const spring = top - 0.09 - rise;
+  const front = -0.025, back = -0.255;
+  const p = (s: number, d: number, z: number) => [...on(wall, s, d), z];
+  const stops = Array.from({length: 13}, (_, i) => left + shoulder * (1 - Math.cos(i * Math.PI / 24)));
+  stops.push(...Array.from({length: 13}, (_, i) => right - shoulder * (1 - Math.cos((12 - i) * Math.PI / 24))));
+  const edge = (s: number) => {
+    const u = Math.min(1, Math.min(s - left, right - s) / shoulder);
+    return spring + rise * Math.sqrt(Math.max(0, 1 - (1 - u) ** 2));
+  };
+  for (let i = 1; i < stops.length; i++) {
+    const a = stops[i - 1]!, b = stops[i]!;
+    if (b - a < 1e-6) continue;
+    const za = edge(a), zb = edge(b);
+    kit.flat([p(a, front, za), p(b, front, zb), p(b, front, top), p(a, front, top)], finish);
+    kit.flat([p(b, back, zb), p(a, back, za), p(a, back, top), p(b, back, top)], finish);
+    kit.flat([p(a, front, za), p(a, back, za), p(b, back, zb), p(b, front, zb)], finish);
+  }
+}
+
+/** Geometry for the folded metal seams survives both live and offline views. */
+function standingSeam(kit: Kit, f: Frame, x0: number, x1: number, lip: number, back: number, z0: number, z1: number, roof: Mat, fascia: Mat) {
+  kit.shed(f, x0, x1, lip, back, z0, z1, roof, fascia);
+  const n = Math.max(2, Math.round((x1 - x0) / 0.42));
+  for (let i = 1; i < n; i++) {
+    const x = x0 + (x1 - x0) * i / n;
+    const a = f.p3(x, lip, z0), b = f.p3(x, back, z1);
+    kit.flat([a, b, [b[0], b[1], b[2] + 0.018], [a[0], a[1], a[2] + 0.018]], tone(roof, 0.62));
+  }
+}
+
 export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFront, exposedEnds: Face[] = []) {
   const f = new Frame(front),
     [body, trimColor, accentColor] = home.palette;
@@ -123,16 +158,29 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   // what the design's own pictures fix: the roof, the window frames, the entry door
   const roofMat = home.roof === 'metal' ? DARK_METAL : ROOF,
     porchMetal = home.roof === 'metal' ? DARK_METAL : METAL,
-    frame = home.windowFrame ? color(home.windowFrame, 'metalwork') : FRAME,
-    entryLeaf = home.entryDoor ? color(home.entryDoor, 'wood') : accent;
+    frame = home.windowFrame && !home.e2PhotoFront ? color(home.windowFrame, 'metalwork') : FRAME,
+    entryLeaf = home.entryDoor ? color(home.entryDoor, home.e2PhotoFront ? 'plain' : 'wood') : accent;
   const wallMat = (finish: Finish) =>
     finish === 'brick'
       ? color(home.attached ? body : '#976f59', 'brick')
       : finish === 'cedar'
         ? mat(151, 118, 83, 'wood')
         : finish === 'stone'
-          ? mat(175, 162, 141, 'concrete')
+          ? (home.exteriorBalconies?.some(b => b.archShoulderFt != null) ? mat(231, 224, 214, 'ashlar') : mat(175, 162, 141, 'concrete'))
           : color(body, surface[finish]);
+  const photo = home.e2PhotoFront;
+  const bPhoto = home.bPhotoFront;
+  const bDetail = home.bFrontDetail;
+  const bStreet = home.bStreetPhoto;
+  const bFrame = color('#303332', 'metalwork');
+  const bBrick = color('#e4d9c2', 'brick');
+  const bBlue = color('#728794', 'siding');
+  const bSand = color('#ae9875', 'batten');
+  const bCase = color('#ad9d82');
+  const darkRoof = color('#43606d');
+  const photoTrim = color('#7f846d');
+  const photoShake = color('#9ba389', 'shake-cladding');
+  const photoWindow = color('#272b2c', 'metalwork');
   const streetFinish = home.frontFinishStudy;
   const streetFascia = streetFinish === 'recessed-balcony' ? FRAME : streetFinish === 'quiet-trim' ? tone(trim, 0.76) : trim;
   const ring = ([x, y, w, d]: Rect) => f.ring(x * FT, (x + w) * FT, y * FT, (y + d) * FT);
@@ -151,7 +199,10 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
         : undefined;
       // A thin rim behind the façade. The old coplanar trim at the slab edge fought the cladding
       // below it, leaving white flashes between stories. An exposed cantilever keeps its own finish.
-      const inset = wing ? Math.min(0.03 / FT, w / 4, d / 4) : 0;
+      // Keep the interior floor rim behind the skin on suburban plans too.
+      // Its old exposed face was exactly coplanar with lower-story cladding,
+      // producing a false dark belt in the path-traced exterior.
+      const inset = floor > 0 && (wing || !home.rearLoadPrecedent) ? Math.min(0.03 / FT, w / 4, d / 4) : 0;
       kit.prism(
         ring([x + inset, y + inset, w - 2 * inset, d - 2 * inset]),
         floor === 0 ? 0 : z - 0.11,
@@ -160,11 +211,12 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
         'base',
       );
     }
-    const deck = home.balconyScreen?.level === floor
+    const deck = !home.lanesPhotoFacade && home.balconyScreen?.level === floor
       ? home.levels[floor]!.rooms.find(r => r.name === 'Covered balcony') : undefined;
     const bayHere = home.bay?.level === floor ? home.bay : undefined;
     const walls = wallsFor(home, floor, exposedEnds).filter(e =>
       !(bayHere && e.room === bayHere.room) &&
+      !(home.lanesPhotoFacade && e.face === 'front' && !e.other && Math.abs(e.fixed - photoFacadeY(home, floor)) < 0.002) &&
       (deck ? (e.other === deck.name || (e.room === deck.name ? !!e.other : !e.other)) : !e.other),
     );
     for (const w of walls) {
@@ -176,11 +228,25 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
         (v) => floor >= v.first && floor < v.first + v.count && inside(inner, v.rect),
       );
       const streetFace = w.face === 'front' && !w.other && !!streetFinish;
-      const material = wallMat(streetFace && floor > 0 && streetFinish === 'recessed-balcony' ? 'board' : wing?.finish ?? 'lap'),
+      const photoFace = photo && streetFace;
+      const bFront = bPhoto && streetFace;
+      // Only carry the material around the street corner visible in the built photo.
+      const bSide = bDetail && !w.other && w.face === 'left';
+      const bCoveredWall = bDetail && deck && (w.room === deck.name || w.other === deck.name);
+      const bJoinery = bDetail && (bFront || bSide);
+      const fSide = home.fStreetPhoto && floor === 0 && !w.other && w.face === 'left';
+      const material = fSide ? color('#e2dcd2', 'siding') : bCoveredWall ? bBlue
+        : (bFront || bSide) && floor === 0 ? bBrick
+        : bSide || bFront && floor === 1 ? bBlue
+        : photoFace && floor === 2 ? photoShake
+        : photoFace && floor === 1 ? color('#e3dac5', 'siding')
+        : wallMat(streetFace && floor > 0 && streetFinish === 'recessed-balcony' ? 'board' : wing?.finish ?? 'lap'),
         z = w.room === 'Garage' ? 0.1 : base;
       const [miterStart, miterEnd] = cornersOf(w, walls);
       const bodySegment = (a: number, b: number, bottom: number, end: number) => {
-        const s0 = (a - w.lo) * FT, s1 = (b - w.lo) * FT, depth = 0.15;
+        const photoRoofReturn = home.fPhotoFinish && floor === 2 && !w.other && (w.face === 'left' || w.face === 'right')
+          ? home.volumes.find(v => v.first === 2)!.rect[1] + 2.80 : w.lo;
+        const s0 = (Math.max(a, photoRoofReturn) - w.lo) * FT, s1 = (b - w.lo) * FT, depth = 0.15;
         if (s1 - s0 < 0.01) return;
         const first = a === w.lo && miterStart, last = b === w.hi && miterEnd;
         const cut = Math.min(depth, (s1 - s0) / (first && last ? 2.01 : 1.01));
@@ -220,20 +286,22 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
           // The supplied streetscape is readable in shade because these
           // profiles make real highlights. Keep all metal and sill blocks
           // outside the existing glazing aperture, not painted on the pane.
-          if (streetFace && !kit.lite && floor > 0 && head - sill > 0.42) {
+          if (!photoFace && !bJoinery && streetFace && !kit.lite && floor > 0 && head - sill > 0.42) {
             const left = Math.max(0, s - width / 2 - 0.09);
             const right = Math.min(wall.len, s + width / 2 + 0.09);
             const casing = streetFinish === 'contrasting-trim' ? trim : tone(trim, 0.82);
             kit.box(wall, left, right, 0.02, 0.23, sill - 0.105, 0.086, casing);
             kit.box(wall, left, right, 0.025, 0.185, head + 0.028, 0.024, streetFascia);
           }
+          if (photoFace && floor === 0 && !kit.lite)
+            kit.box(wall, s - width / 2 - 0.06, s + width / 2 + 0.06, 0, 0.06, head + 0.015, 0.14, color('#55473b', 'wood'));
           kit.window(wall, s, width, sill, head, {
-            frame,
-            sill: masonry ? mat(177, 161, 138, 'concrete') : trim,
+            frame: photoFace ? photoWindow : bJoinery ? bFrame : frame,
+            sill: photoFace ? photoWindow : bJoinery ? bFrame : masonry ? mat(177, 161, 138, 'concrete') : trim,
             ...(insetJoinery
-              ? { insetJoinery: true, casing: masonry ? mat(162, 147, 126, 'concrete') : trim }
+              ? { insetJoinery: true, casing: photoFace ? photoWindow : bJoinery ? bFrame : masonry ? mat(162, 147, 126, 'concrete') : trim }
               : home.windowFrame ? { casing: trim } : {}),
-            grid: c.width >= 4 ? [2, 2] : [1, 2],
+            grid: photoFace ? (c.width >= 4 ? [4, 3] : [2, 3]) : bStreet && bFront && floor === 1 && c.width > 8 ? [3, 2] : bJoinery ? [2, 2] : c.width >= 4 ? [2, 2] : [1, 2],
             glazed: true,
             interiorDepth: 0.31,
             roomBehindGlass: !!view,
@@ -248,9 +316,18 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
           kit.lamp(wall, s + width / 2 + 0.22, head - 0.3);
         } else if (c.kind === 'garden' && deck && (w.room === deck.name || w.other === deck.name)) {
           const side = w.room === deck.name ? { ...wall, n: [-wall.n[0], -wall.n[1]] as V2 } : wall;
-          kit.window(side, s, width, z + 0.025, head, { frame, grid: [2, 1], glazed: true });
+          kit.window(side, s, width, z + 0.025, head, bDetail
+            ? { frame: bFrame, casing: bFrame, grid: [3, 2], glazed: true, interiorDepth: 0.45 }
+            : { frame, grid: [2, 1], glazed: true });
         } else {
-          kit.door(wall, s, width, z, head - z, { frame: trim, leaf: c.kind === 'entry' || (c.kind === 'garden' && home.entryDoor) ? entryLeaf : accent, lite: !(c.kind === 'entry' && home.entryDoor) });
+          const photoEntry = photoFace && c.kind === 'entry';
+          const bEntry = bJoinery && c.kind === 'entry';
+          kit.door(wall, s, width, z, head - z, {
+            frame: photoEntry ? entryLeaf : bEntry ? bFrame : trim, leaf: c.kind === 'entry' || (c.kind === 'garden' && home.entryDoor) ? entryLeaf : accent,
+            lite: !bEntry && !(c.kind === 'entry' && home.entryDoor), ...(photoEntry || bEntry ? { narrowLite: true } : {}),
+          });
+          if (photoEntry && !kit.lite)
+            kit.box(wall, s - width / 2 - 0.1, s + width / 2 + 0.1, 0, 0.065, head + 0.08, 0.13, color('#55473b', 'wood'));
           if (c.kind === 'entry') kit.lamp(wall, s + width / 2 + 0.18, head - 0.22);
         }
       }
@@ -279,21 +356,72 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       const front = edges.front;
       const { width, openingAt, openingWidth } = home.balconyScreen;
       const screen = width * FT, a = (openingAt - openingWidth / 2) * FT, b = (openingAt + openingWidth / 2) * FT;
-      const sill = base + 2.8 * FT, head = base + 6.9 * FT, batten = wallMat('board');
+      const sill = base + 2.8 * FT, head = base + (bPhoto ? 7.45 : 6.9) * FT, batten = bPhoto ? bSand : wallMat('board');
+      const porchTrim = bPhoto ? bCase : trim;
+      if (bPhoto) {
+        const lower = floorBase(home, floor - 1) * FT;
+        // Panel the left middle bay around its existing windows, preserving the exact openings.
+        const leftEnd = screen - 0.045;
+        const middleFront = home.volumes.find(v => v.first === floor - 1)!.rect[1] * FT;
+        const wall = f.faces(x, x + screen, middleFront, middleFront + 1).front;
+        const cladding = (start: number, end: number, z: number, h: number) =>
+          kit.box(wall, start, Math.min(end, leftEnd), 0.005, 0.028, z, h, bSand);
+        const openings = home.facadeWindows!.filter(c => c.face === 'front' && c.level === floor - 1 && c.at * FT < leftEnd);
+        let start = 0;
+        for (const cut of openings) {
+          const a = (cut.at - cut.width / 2) * FT, b = (cut.at + cut.width / 2) * FT;
+          cladding(start, a, lower, base - lower);
+          cladding(a, b, lower, cut.sill * FT - 0.06);
+          cladding(a, b, lower + cut.head * FT + 0.04, base - lower - cut.head * FT - 0.04);
+          start = b;
+        }
+        cladding(start, leftEnd, lower, base - lower);
+      }
       kit.box(front, 0, screen, -0.12, 0, base, sill - base, batten);
       kit.box(front, 0, screen, -0.12, 0, head, top - head, batten);
       kit.box(front, 0, a, -0.12, 0, sill, head - sill, batten);
       kit.box(front, b, screen, -0.12, 0, sill, head - sill, batten);
-      kit.box(front, a, b, -0.13, 0.04, sill, 0.05, trim);
-      kit.box(front, a, b, -0.13, 0.04, head - 0.05, 0.05, trim);
-      kit.rail(front, screen + 0.04, front.len - 0.06, -0.14, base, 'bars', FRAME);
+      kit.box(front, a, b, -0.13, 0.04, sill, 0.05, porchTrim);
+      kit.box(front, a, b, -0.13, 0.04, head - 0.05, 0.05, porchTrim);
+      if (bStreet) {
+        // Flat trim and a recessed downlight in each bay of the photographed porch.
+        const caseMat = color('#d8cdb7');
+        for (const s of [a, b]) kit.box(front, s - 0.042, s + 0.042, -0.015, 0.048, sill - 0.055, head - sill + 0.11, caseMat);
+        for (const z of [sill - 0.055, head]) kit.box(front, a - 0.042, b + 0.042, -0.012, 0.053, z, 0.055, caseMat);
+        if (!kit.lite) for (const s of [(a + b) / 2, (screen + front.len) / 2]) {
+          const circle = (radius: number, height: number) => Array.from({ length: 16 }, (_, i) => {
+            const theta = i * Math.PI / 8;
+            return f.p3(x + s + radius * Math.cos(theta), y + 0.78 + radius * Math.sin(theta), height);
+          });
+          kit.flat(circle(0.071, top - 0.096), color('#80766a'));
+          kit.flat(circle(0.052, top - 0.098), color('#e9d8b5', 'interior-light'));
+        }
+        const y2 = home.volumes.find(v => v.first === floor - 1)!.rect[1] * FT;
+        const w2 = f.faces(x, x + w, y2, y2 + 1).front;
+        const group = home.facadeWindows!.find(win => win.level === floor - 1 && win.width > 8)!;
+        const low = (group.at - group.width / 2) * FT - 0.09, high = (group.at + group.width / 2) * FT + 0.09;
+        const ledge = (floorBase(home, floor - 1) + group.sill) * FT - 0.09;
+        kit.box(w2, low, high, 0.01, 0.18, ledge, 0.09, color('#a18d6c', 'wood'));
+        if (!kit.lite) for (let i = 0; i < 7; i++) {
+          const t = low + 0.14 + (high - low - 0.28) * i / 6;
+          kit.box(w2, t - 0.055, t + 0.055, 0.043, 0.15, ledge + 0.064, 0.045, color(i % 2 ? '#5c6841' : '#696443', 'mulch'));
+        }
+      }
+      if (bDetail) {
+        // Deep jambs on the screen, and a real soffit and header for the open bay.
+        for (const at of [a, b - 0.05]) kit.box(front, at, at + 0.05, -0.23, 0.045, sill, head - sill, porchTrim);
+        kit.box(front, screen, front.len, -0.22, 0.03, top - 0.26, 0.26, porchTrim);
+        kit.prism(f.ring(x, x + w, y + 0.015, y + d - 0.015), top - 0.09, 0.08, color('#ab9476', 'wood'), 'detail');
+        kit.box(front, screen, front.len - 0.015, -0.05, 0.035, base - 0.1, 0.15, bBlue);
+      }
+      kit.rail(front, screen + 0.04, front.len - 0.06, -0.14, base, 'bars', bStreet ? color('#737c7b', 'metalwork') : FRAME);
       for (const edge of [edges.left, edges.right]) {
         kit.rail(edge, 0.09, edge.len - 0.09, -0.14, base, 'bars', FRAME);
-        kit.post(edge, edge.len / 2, -0.13, base, top - base, 0.15, trim);
+        kit.post(edge, edge.len / 2, -0.13, base, top - base, 0.15, porchTrim);
       }
-      kit.post(front, front.len - 0.12, -0.1, base, top - base, 0.19, trim);
+      kit.post(front, front.len - 0.12, -0.1, base, top - base, 0.19, porchTrim);
       kit.gable(f, x, x + screen, y - 0.12, y + 0.9, top, 4 / 12, 'd',
-        { over: [0.08, 0.09], roof: ROOF, fascia: streetFinish ? streetFascia : trim, wall: batten, ends: [true, false] });
+        { over: [0.08, 0.09], roof: ROOF, fascia: bPhoto ? porchTrim : streetFinish ? streetFascia : trim, wall: batten, ends: [true, false] });
     }
   }
   for (const b of home.exteriorBalconies ?? []) {
@@ -301,20 +429,39 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
     const base = floorBase(home, b.level) * FT;
     const top = floorBase(home, b.level + 1) * FT;
     const front = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT).front;
-    kit.prism(ring(b.rect), base - 0.17, 0.17, trim, 'base');
+    const porchTrim = photo ? photoTrim : trim;
+    kit.prism(ring(b.rect), base - (photo ? 0.38 : 0.17), photo ? 0.38 : 0.17, porchTrim, 'base');
     kit.rail(front, 0.09, front.len - 0.09, -0.12, base, 'bars', FRAME);
     for (const [i, side] of ['left', 'right'].entries()) {
       const end = y + b.sideReturns[i]!;
       const wall = f.faces(x * FT, (x + w) * FT, y * FT, end * FT)[side as 'left' | 'right'];
       kit.rail(wall, 0.09, wall.len - 0.09, -0.12, base, 'bars', FRAME);
     }
-    for (const at of b.posts) kit.post(front, at * FT, -0.14, base, top - base, 0.17, trim);
-    kit.prism(ring([x - 0.19, y - 0.38, w + 0.38, d + 0.38]), top - 0.39, 0.34, trim, 'detail');
+    const postWidth = b.archShoulderFt ? 0.23 : 0.17;
+    for (const at of b.posts) kit.post(front, at * FT, -0.14, base, top - base, postWidth, porchTrim);
+    if (b.archShoulderFt) for (let i = 1; i < b.posts.length; i++) {
+      const a = b.posts[i - 1]! * FT + postWidth / 2;
+      const c = b.posts[i]! * FT - postWidth / 2;
+      drawBalconyArch(kit, front, a, c, top - 0.39, b.archShoulderFt * FT, porchTrim);
+    }
+    if (photo) {
+      const width0 = (x - 0.21) * FT, width1 = (x + w + 0.21) * FT;
+      const topFront = home.volumes.find(v => v.first === b.level + 1)!.rect[1] * FT;
+      const lip = Math.min((y - 1.85) * FT, topFront - 0.12);
+      const zLow = top - 0.25, zHigh = top + 0.29;
+      const roof = color('#62616a', 'metalwork');
+      standingSeam(kit, f, width0, width1, lip, topFront + 0.035, zLow, zHigh, roof, tone(photoTrim, 0.74));
+      kit.prism(ring([x - 0.06, y - 0.06, w + 0.12, d]), top - 0.39, 0.13, color('#574b3a', 'wood'), 'detail');
+    } else {
+      kit.prism(ring([x - 0.19, y - 0.38, w + 0.38, d + 0.38]), top - 0.39, 0.34, trim, 'detail');
+    }
   }
   for (const a of home.facadeAwnings ?? []) {
     const [x, y, w, d] = a.rect;
     const z = (floorBase(home, a.level) + a.headFt) * FT;
-    kit.shed(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, z - 0.13, z, porchMetal, trim);
+    if (a.riseFt) standingSeam(kit, f, x * FT, (x + w) * FT, y * FT, (y + d) * FT,
+      z - a.riseFt * FT, z, color('#62656a', 'metalwork'), bCase);
+    else kit.shed(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, z - 0.13, z, porchMetal, trim);
   }
   if (home.bay) drawBay(kit, f, home, frame, trim, wallMat('lap'), roofMat);
   for (const wing of home.volumes) {
@@ -327,6 +474,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       )
     )
       continue;
+    if (home.lanesPhotoFacade && end === home.levels.length) continue;
     const material = wallMat(wing.finish);
     if (wing.ridge === 'flat') {
       kit.prism(ring(wing.rect), z, 0.065, mat(100, 99, 93, 'membrane'), 'detail');
@@ -354,9 +502,11 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       z,
       wing.pitch / 12,
       wing.ridge === 'depth' ? 'd' : 's',
-      { over: 0.33, roof: roofMat, wall: material, fascia: streetFinish ? streetFascia : trim,
+      { over: 0.33, roof: roofMat, wall: material, fascia: bPhoto ? darkRoof : photo ? color('#373639') : streetFinish ? streetFascia : trim,
+        ...(photo && wing.first === 2 ? { frontWall: photoShake } : bPhoto && wing.first === 2 ? { frontWall: bBlue } : {}),
         ...(wing.rearHipRunFt ? { rearHipRun: wing.rearHipRunFt * FT } : {}),
-        ...(home.balconyScreen?.level === end - 1 ? { ends: [false, true] } : {}) },
+        // The built B has an enclosed blue front gable above the open porch.
+        ...(home.balconyScreen?.level === end - 1 ? { ends: [!!bDetail, true] } : {}) },
     );
     const faces = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT);
     const gutterWall = wing.ridge === 'depth' ? faces.left : faces.front;
@@ -385,7 +535,8 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
     }
     kit.gable(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, eave + knee, g.pitch / 12, 'd', { over: 0.32, roof: roofMat, wall: lap, fascia: tone(roofMat, 0.8) });
   }
-  if (home.roofBulkhead) {
+  if (home.lanesPhotoFacade) drawLanesPhotoFacade(kit, f, home);
+  if (home.roofBulkhead && !home.lanesPhotoFacade) {
     const base = floorBase(home, home.levels.length) * FT, rise = home.roofBulkhead.heightFt * FT;
     kit.prism(ring(home.roofBulkhead.rect), base, rise, wallMat('lap'), 'body');
     kit.prism(ring(home.roofBulkhead.rect), base + rise, 0.08, METAL, 'detail');

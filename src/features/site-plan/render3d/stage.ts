@@ -160,8 +160,8 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
     const lift = Math.min(1, direction.y / 0.6);
     sun.color.setRGB(1, 0.86 + 0.1 * lift, 0.7 + 0.22 * lift);
     const residential = opts.residential && !opts.studio;
-    sun.intensity = (opts.studio ? 4.2 : daylight ? residential ? 3.65 : 3.25 : 4.6) * (0.6 + 0.4 * lift);
-    hemi.intensity = opts.studio ? 1 : daylight ? residential ? 0.36 : 0.50 : 0.85;
+    sun.intensity = (opts.studio ? 4.2 : daylight ? residential ? 3.35 : 3.25 : 4.6) * (0.6 + 0.4 * lift);
+    hemi.intensity = opts.studio ? 1 : daylight ? residential ? 0.54 : 0.50 : 0.85;
     scene.environmentIntensity = opts.studio ? 0.55 : daylight ? 0.88 : 0.76;
     renderer.toneMappingExposure = opts.studio ? 0.8 : daylight ? residential ? 1.02 : 1.13 : 0.99;
     if (!daylight) return;

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { HOME_DESIGNS, findHome } from '../../src/features/site-plan/housing/originalDesigns';
+import { buildDrawingScene } from '../../src/features/site-plan/scene/buildScene';
+import { buildRenderJob, cameraFromLiveView, withLiveViewCamera, type JobCamera } from '../../src/features/site-plan/render3d/exportJob';
 import { createGroundFrame } from '../../src/features/site-plan/scene/frame';
 import { authoredHomeModelFingerprint, authoredHomeRevision } from '../../src/features/site-plan/scene/homeRenderIdentity';
 import { designBounds, doorAnchors, roofHeight } from '../../src/features/site-plan/housing/drawings';
@@ -12,6 +14,7 @@ import type { Element } from '../../src/engine/types';
 import brittany from '../../src/features/site-plan/api/__fixtures__/brittany-678964.json';
 import { sfV1ToElements, type SfV1Response } from '../../src/features/site-plan/api/sfV1Plan';
 import { commitConceptBatch } from '../../src/features/site-plan/housing/carry';
+import { catalogFrontFinish, catalogGround, catalogSurfaces } from './catalogGround';
 import { SUBURBAN_DESIGN_IDS } from '../../src/features/site-plan/housing/suburbanDesigns';
 
 function suburbanSite() {
@@ -36,8 +39,10 @@ const element = (id: string, type: Element['type'], name: string, geometry: Elem
 });
 Object.assign(window, {
   catalogIds: HOME_DESIGNS.map(h => h.id),
-  async captureHomeModel(id: string) {
-    const lanesProof = /^lot-(40|41|45|53)$/.test(id);
+  async captureHomeModel(id: string, offline = false) {
+    const trace = (message: string) => { if (new URLSearchParams(location.search).has('trace')) console.info('[housing-capture]', id, message); };
+    trace('building display fixture');
+    const lanesProof = /^lot-(37|39|40|41|42|43|44|45|47|48|53)$/.test(id);
     const suburbanProof = /^brittany-(1|11)$/.test(id);
     const imageWidth = lanesProof || suburbanProof ? 3840 : 1920, imageHeight = lanesProof || suburbanProof ? 2160 : 1080;
     const block = lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite() : null;
@@ -56,7 +61,9 @@ Object.assign(window, {
     const houseId = target?.id ?? id;
     // Catalog only: trees and street are an illustrative display lot, never a fit claim.
     // Place scenery beyond the projected silhouette from both opposing views.
-    const catalogAz = 31 * Math.PI / 180;
+    // Match the left three-quarter view in the built B photo. Other models keep the standard turntable.
+    const catalogFrontAz = home.bStreetPhoto ? 5 : home.bFrontDetail ? -31 : home.lanesPhotoFacade ? 11 : 31;
+    const catalogAz = catalogFrontAz * Math.PI / 180;
     const acrossX = Math.cos(catalogAz), acrossY = Math.sin(catalogAz);
     const silhouetteHalf = (w * acrossX + d * acrossY) / 2;
     const displayTrees = [[-1, 24, 0, 3], [1, 23, 0, 3.4], [-1, 35, -27, 3.4],
@@ -67,36 +74,38 @@ Object.assign(window, {
         y + d / 2 + across * acrossY + depth! * acrossX,
       ]), radiusM: radiusM! };
     });
-    const streets: Element[] = [element('display-street', 'road', 'Illustrative street', rectangle(x - 100, y - 40, w + 200, 22))];
-    const routes: Element[] = [element('display-sidewalk', 'circulation', 'Walk', rectangle(x - 100, y - 18, w + 200, 4))];
-    for (const door of doorAnchors(home)) {
-      if (door.kind === 'garden') continue;
-      const [a, b] = door.point;
-      const drive = door.kind === 'garage', width = drive ? Math.max(9, door.width + 1.5) : 4;
-      let run: ReturnType<typeof rectangle>;
-      if (door.face === 'front') run = rectangle(a - width / 2, y - (drive ? 18 : 14), width, b - y + (drive ? 18 : 14));
-      else if (door.face === 'back') {
-        streets.push(element(`display-lane-${routes.length}`, 'road', 'Illustrative rear lane', rectangle(x - 100, y + d + 14, w + 200, 16)));
-        run = rectangle(a - width / 2, b, width, y + d + 14 - b);
-      } else {
-        const sideX = door.face === 'left' ? x - 14 : x + w + 14;
-        if (drive) streets.push(element(`display-side-lane-${routes.length}`, 'road', 'Illustrative side drive',
-          rectangle(door.face === 'left' ? sideX - 14 : sideX, y - 18, 14, d + 35)));
-        run = rectangle(Math.min(a, sideX), b - width / 2, Math.abs(a - sideX), width);
-      }
-      routes.push(element(`display-arrival-${routes.length}`, 'circulation', drive ? 'Driveway' : 'Walk', run,
-        { kind: drive ? 'driveway' : 'walk' }));
+    // A broken, layered tree line, kept well behind either catalog camera.
+    // Recorded site proofs retain only their own inferred or recorded context.
+    for (const sign of [-1, 1]) for (let i = 0; i < 6; i++) {
+      const across = (i - 2.5) * 49 + 9 * Math.sin(i * 2.87 + sign);
+      const depth = sign * (133 + 55 * (0.5 + 0.5 * Math.cos(i * 2.13 + sign)) + d / 2);
+      displayTrees.push({
+        at: frame.fromFeet([x + w / 2 + across * acrossX - depth * acrossY, y + d / 2 + across * acrossY + depth * acrossX]),
+        radiusM: 4.2 + 3.0 * (0.5 + 0.5 * Math.sin(i * 3.42 + sign)),
+      });
     }
-    const data = buildMassingData(block?.elements ?? [house, element('display-lot', 'other', 'Lot 1', lot), ...streets, ...routes], {
-      parcelRing: block ? (block.site.coordinates as number[][][])[0]! : lot.coordinates[0],
+    const display = catalogGround([x, y, w, d], doorAnchors(home));
+    const streets = display.streets.map(({ face, rect }) =>
+      element('display-road-' + face, 'road', 'Illustrative ' + face + ' street', rectangle(...rect)));
+    const routes = display.paths.map(({ kind, rect }, i) =>
+      element('display-arrival-' + i, 'circulation', kind === 'driveway' ? 'Driveway' : 'Walk', rectangle(...rect), { kind }));
+    const elements = block?.elements ?? [house, element('display-lot', 'other', 'Lot 1', lot), ...streets, ...routes];
+    const parcelGeometry = block?.site ?? lot;
+    const data = buildMassingData(elements, {
+      parcelRing: (parcelGeometry.coordinates as number[][][])[0]!,
       ...(block ? {} : { treePoints: displayTrees }),
     });
+    if (!block) data.polygons = catalogSurfaces(data.polygons);
     if (!data.authoredHomes?.includes(houseId)) throw new Error('The placement model did not resolve the selected authored house');
     await loadTreeKit();
-    const model = buildSiteModel(data, { noContext: true, light: true, decorativeFences: false });
+    const finish = catalogFrontFinish(display);
+    const visualRings = (rects: typeof finish.curb) => rects.map(rect => rectangle(...rect).coordinates[0]!.map(p => data.toLocal(p)));
+    const look = { ...(block ? {} : { displayStreetFinish: { curbs: visualRings(finish.curb), joints: visualRings(finish.joints) } }), noContext: true, light: true, decorativeFences: false, omitParkedCars: !block, flatDisplayGround: !block };
+    const model = buildSiteModel(data, look);
     const stage = createStage(undefined, model, { width: imageWidth, height: imageHeight, pixelRatio: 1, preserve: true, light: true, residential: true });
     try {
       await Promise.all([model.ready, stage.ready]);
+      trace('textures and lighting ready');
       const homeOrigin = data.toLocal(target ? target.properties.homeOrigin as [number, number] : frame.fromFeet([0, 0]));
       const axis = data.toLocal(target ? target.properties.homeAxis as [number, number] : frame.fromFeet([1, 0]));
       const dx = (axis[0] ?? 0) - (homeOrigin[0] ?? 0), dy = (axis[1] ?? 0) - (homeOrigin[1] ?? 0);
@@ -112,7 +121,8 @@ Object.assign(window, {
       }
       const projected = new THREE.Vector3();
       const pictures: Record<string, string> = {};
-      for (const [shot, az] of (lanesProof ? [['front', 6], ['rear', 180]] : [['front', suburbanProof ? 12 : 31], ['rear', suburbanProof ? 192 : 213]]) as Array<['front'|'rear', number]>) {
+      const proofViews: Record<string, { camera: JobCamera; sun: [number, number, number] }> = {};
+      for (const [shot, az] of (lanesProof ? [['front', home.fStreetPhoto ? 13 : 6], ['rear', 180]] : [['front', suburbanProof ? 12 : catalogFrontAz], ['rear', suburbanProof ? 192 : 213]]) as Array<['front'|'rear', number]>) {
         const theta = az * Math.PI / 180, u = Math.sin(theta), v = Math.cos(theta);
         const sx = ux * u + uy * v, sy = ux * v - uy * u;
         const alleyShot = lanesProof && shot === 'rear';
@@ -120,9 +130,11 @@ Object.assign(window, {
         const radius = Math.hypot(w, d) * 0.1524;
         let distance = alleyShot ? d * 0.1524 + 6.25 : Math.max(16, radius * 2.33, mz * 3.05);
         for (let attempt = 0; ; attempt++) {
-          camera.position.set(cx + sx * distance, alleyShot ? 2.45 : Math.max(2.0, mz * 0.31), -cy + sy * distance);
+          camera.position.set(cx + sx * distance, alleyShot ? 2.45 : block ? Math.max(2.0, mz * 0.31) : 1.72, -cy + sy * distance);
           const lookAhead = alleyShot ? d * 0.1524 : 0;
-          camera.lookAt(cx + sx * lookAhead, mz * (alleyShot ? 0.35 : 0.48), -cy + sy * lookAhead);
+          const aim = new THREE.Vector3(cx + sx * lookAhead, mz * (alleyShot ? 0.35 : 0.48), -cy + sy * lookAhead);
+          camera.lookAt(aim);
+          if (offline) proofViews[shot] = { camera: cameraFromLiveView(camera, aim, 3840, 2160), sun: [sx * 0.58 - sy * 0.52, -sy * 0.58 - sx * 0.52, 0.62] };
           camera.updateMatrixWorld();
           const fits = modelPoints.every(point => {
             projected.copy(point).project(camera);
@@ -134,10 +146,31 @@ Object.assign(window, {
         }
         stage.setSun([sx * 0.58 - sy * 0.52, -sy * 0.58 - sx * 0.52, 0.62]);
         stage.invalidateShadows();
+        trace('drawing ' + shot);
         stage.render(camera);
         pictures[shot] = stage.renderer.domElement.toDataURL('image/webp', 0.88);
       }
-      return { pictures, assemblySlabs: data.slabs.filter(s => s.id === houseId).length, floors: home.levels.length,
+      let proof;
+      if (offline) {
+        const scene = buildDrawingScene({ parcelId: id, schemeId: block ? 'recorded-or-fit-study' : 'illustrative-catalog', elements, parcelGeometry });
+        if (!scene) throw new Error('Cannot export a proof without its plan scene');
+        trace('serializing offline scene');
+        const { job, glb } = await buildRenderJob(data, scene, { style: 'housing-proof', housingProofLook: look });
+        if (!job.home_models?.some(m => m.building_id === houseId && m.status === 'plan-model' && m.fingerprint === authoredHomeModelFingerprint(home)))
+          throw new Error('Housing proof would export a different model');
+        const jobs = Object.fromEntries(Object.entries(proofViews).map(([shot, { camera, sun }]) => {
+          const bearing = (Math.atan2(sun[0], sun[1]) * 180 / Math.PI + 360) % 360;
+          const altitude = Math.atan2(sun[2], Math.hypot(sun[0], sun[1])) * 180 / Math.PI;
+          const matched = withLiveViewCamera(job, camera);
+          return [shot, { ...matched, cameras: [camera], lighting: { ...job.lighting, sun_azimuth_deg: bearing, sun_altitude_deg: altitude } }];
+        }));
+        const bytes = new Uint8Array(glb);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+        proof = { glbBase64: btoa(binary), jobs };
+        trace('offline scene ready');
+      }
+      return { pictures, proof, assemblySlabs: data.slabs.filter(s => s.id === houseId).length, floors: home.levels.length,
         fingerprint: authoredHomeModelFingerprint(home), revision: authoredHomeRevision(home), width: imageWidth, height: imageHeight };
     } finally {
       stage.dispose();

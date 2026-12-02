@@ -284,25 +284,51 @@ const REVIEW_PHOTOS: Partial<Record<string, Photo>> = {
   ...siteAssets.textures, ...siteAssets.review_textures, siding: undefined, pavers: undefined,
 };
 
-type PhotoGlassKind = 'clear' | 'backed' | 'vehicle';
+type PhotoGlassKind = 'clear' | 'backed' | 'vehicle' | 'architecture';
 
 /** Angle-dependent env reflection (and opacity for clear panes) used by building and vehicle glass. */
 export function attachPhotoGlass(m: THREE.MeshPhysicalMaterial, kind: PhotoGlassKind): void {
-  const clear = kind !== 'backed';
-  m.roughness = kind === 'backed' ? 0.105 : 0.08;
-  m.clearcoat = 0.85;
-  m.clearcoatRoughness = 0.065;
-  const refl = kind === 'vehicle' ? '0.10, 0.44' : kind === 'clear' ? '0.11, 0.39' : '0.12, 0.46';
-  const alpha = kind === 'vehicle' ? 'mix(0.48, 0.86, ppAngle)' : kind === 'clear' ? 'mix(0.30, 0.72, ppAngle)' : '';
+  if (kind === 'vehicle') {
+    // Keep the calibrated automotive tint and reflections independent.
+    m.roughness = 0.08; m.clearcoat = 0.85; m.clearcoatRoughness = 0.065;
+    m.customProgramCacheKey = () => 'pp-vehicle-photo-glass';
+    m.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+        float ppAngle = pow(1.0 - saturate(dot(normal, geometryViewDir)), 4.0);
+        #ifdef USE_ENVMAP
+          vec3 ppSceneReflection = getIBLRadiance(geometryViewDir, normal, 0.09) * vec3(0.83, 0.92, 1.0);
+          outgoingLight = mix(outgoingLight, ppSceneReflection, mix(0.10, 0.44, ppAngle));
+        #endif
+        diffuseColor.a = mix(0.48, 0.86, ppAngle);
+        #include <opaque_fragment>
+      `);
+    };
+    return;
+  }
+
+  const clear = kind === 'clear' || kind === 'architecture';
+  const arch = kind === 'architecture';
+  m.roughness = arch ? 0.045 : clear ? 0.09 : 0.14;
+  m.metalness = 0;
+  m.ior = 1.5;
+  m.clearcoat = 0;
   m.customProgramCacheKey = () => `pp-${kind}-photo-glass`;
   m.onBeforeCompile = shader => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-      float ppAngle = pow(1.0 - saturate(dot(normal, geometryViewDir)), 4.0);
+      float ppAngle = pow(1.0 - saturate(dot(normal, geometryViewDir)), 5.0);
       #ifdef USE_ENVMAP
-        vec3 ppSceneReflection = getIBLRadiance(geometryViewDir, normal, 0.09) * vec3(0.83, 0.92, 1.0);
-        outgoingLight = mix(outgoingLight, ppSceneReflection, mix(${refl}, ppAngle));
+        vec3 ppSceneReflection = getIBLRadiance(geometryViewDir, normal, ${arch ? '0.045' : clear ? '0.09' : '0.14'});
+        float ppReflection = mix(${arch ? '0.21' : '0.075'}, 0.68, ppAngle);
+        ${clear ? `
+          // Three blends the final fragment again by alpha. Divide the reflected
+          // term by that alpha so that clear glass doesn't lose its reflection.
+          float ppAbsorption = 0.085 * (1.0 - ppReflection);
+          diffuseColor.a = ppReflection + ppAbsorption;
+          outgoingLight = (ppSceneReflection * ppReflection + outgoingLight * ppAbsorption) / diffuseColor.a;
+        ` : 'outgoingLight = mix(outgoingLight, ppSceneReflection, ppReflection);'}
+      #else
+        ${clear ? 'diffuseColor.a = 0.16;' : ''}
       #endif
-      ${clear ? `diffuseColor.a = ${alpha};` : ''}
       #include <opaque_fragment>
     `);
   };
@@ -444,6 +470,10 @@ export class Surfaces {
       m = new THREE.MeshBasicMaterial({ vertexColors: true, map, transparent: true, opacity: 0.69, depthWrite: false });
     } else if (kind === 'interior-light') {
       m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.60, emissive: 0xffd8a8, emissiveIntensity: this.photographic ? 0.62 : 0 });
+    } else if (kind === 'ashlar' || kind === 'shake-cladding') {
+      const stone = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xffffff, roughness: 0.82 });
+      this.photograph(kind, stone);
+      m = stone;
     } else if (kind === 'plain') {
       m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 });
     } else if (kind === 'metalwork') {
@@ -487,15 +517,15 @@ export class Surfaces {
   }
 
   /** Thin glazing reflects more at grazing angles while letting the room read head-on. */
-  glass(clear = false): THREE.Material {
-    const slot = clear ? 'glazing' : 'glass';
+  glass(clear = false, architecture = false): THREE.Material {
+    const slot = architecture ? 'glazing-photo' : clear ? 'glazing' : 'glass';
     const hit = this.made.get(slot);
     if (hit) return hit;
     const m = new THREE.MeshPhysicalMaterial(clear
       ? { color: 0x6e7a79, roughness: 0.12, metalness: 0, ior: 1.5, transparent: true, opacity: 0.28, depthWrite: false, envMapIntensity: 1.6 }
       : { vertexColors: true, color: 0xffffff, roughness: 0.07, metalness: 0.82, envMapIntensity: 1.5, clearcoat: 1, clearcoatRoughness: 0.05 });
-    if (this.photographic) attachPhotoGlass(m, clear ? 'clear' : 'backed');
-    else if (clear) attachFresnelOpacity(m, 0.26, 0.8);
+    if (this.photographic) attachPhotoGlass(m, architecture ? 'architecture' : clear ? 'clear' : 'backed');
+    else if (clear) attachFresnelOpacity(m, architecture ? 0.32 : 0.26, 0.8);
     this.made.set(slot, m);
     return m;
   }

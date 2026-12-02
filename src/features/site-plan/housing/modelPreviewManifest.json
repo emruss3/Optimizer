@@ -2,34 +2,34 @@
   "schemaVersion": 1,
   "models": {
     "tn-alley-row-v1": {
-      "fingerprint": "36eab4d4",
+      "fingerprint": "4a69f617",
       "revision": "1",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "8481abfd4e7b5d2b8c11f2f6c761f80e799a7269326594d53ee28eb8ed67eb28",
-          "bytes": 344730
+          "sha256": "93a6e7c294a6d4355d771fa2e465c8ebd0dec61d41c3cfb24c2c825309ee1253",
+          "bytes": 376754
         },
         "rear": {
-          "sha256": "09e56f39359136249a33c19488f6ad8be1b95cfc21f6b012f78976a798faf9d6",
-          "bytes": 350144
+          "sha256": "c84147c17fde30cd9306fc141b2c2be5f0757b60c70e55a8755e2433903432a8",
+          "bytes": 373032
         }
       }
     },
     "tn-corner-porch-v1": {
-      "fingerprint": "3532b910",
+      "fingerprint": "61055c0b",
       "revision": "1",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "673c6ab3fc795a8f6f6c1a48f2af805373ef3d00c22c06475617f3d588f39efe",
-          "bytes": 201508
+          "sha256": "8b84b4f8870fad5e3b134fe41b8b83a48cf51721f5f44ec5cd88825158fe87da",
+          "bytes": 273808
         },
         "rear": {
-          "sha256": "1c9c8fc7b0a7507be5eaa8ccfcd357fe08a7b3c2fb7f09681a20a794a1f5c78f",
-          "bytes": 206874
+          "sha256": "9e9e0938781215221b465c948956ee0bd0d3a8ab0a54a33bee27e3f011969824",
+          "bytes": 250594
         }
       }
     },
@@ -50,34 +50,34 @@
       }
     },
     "tn-crossfield-v1": {
-      "fingerprint": "ef961af7",
+      "fingerprint": "c2598e52",
       "revision": "1",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "10081424082cfc57a303dfb80fa36d06d8656b52f92263d77052adab45dfaa42",
-          "bytes": 236548
+          "sha256": "65be0e5e23021a734ec32ef87cd07861ef467b64fde2e1613439d4367b3d6884",
+          "bytes": 289206
         },
         "rear": {
-          "sha256": "7a24b7715eba4127857a8b0beac8dc60b2ce025ea9283c2701e14499404bdeee",
-          "bytes": 250036
+          "sha256": "de1f5c6cdadd3cd6961ffa3561f9cfb61b5a34a563d144aad28e0d6b9071a297",
+          "bytes": 266964
         }
       }
     },
     "tn-garden-infill-v1": {
-      "fingerprint": "84e31ee9",
+      "fingerprint": "3f7da96e",
       "revision": "1",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "308f97523ef887db2efbbce8a277cc5fbf847b1fc7fe925d47b77aae28b2f221",
-          "bytes": 313756
+          "sha256": "afc1dfb5029e08b5c2e971b3ac808d6141348f085efb2b5e1121357b56e0c0c8",
+          "bytes": 353578
         },
         "rear": {
-          "sha256": "0948e4b01452c929d3947e203ede786c3ad16b3632dac906ef866bc26f3c6634",
-          "bytes": 273244
+          "sha256": "265f6782a449cb6d3c81b105688045c1d8807df1add870ba5a4d7241ecd455ef",
+          "bytes": 286878
         }
       }
     },
@@ -98,18 +98,18 @@
       }
     },
     "tn-lantern-narrow-v1": {
-      "fingerprint": "cd663f75",
+      "fingerprint": "bb3a743c",
       "revision": "1",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "36dcd3c46aad42bbc98c43b747f015ab0fe92283d4111c32bb2d69e9b1fafc82",
-          "bytes": 277746
+          "sha256": "41f4c2e87adc03ec0a1274c96d4629d293b8df9859572f9a61c45e35630b2bf9",
+          "bytes": 272202
         },
         "rear": {
-          "sha256": "d2720d872754c4ebc1b5db8a457d057320320a07072b834084b84b22000d69e4",
-          "bytes": 283826
+          "sha256": "a9a1b3540decdbe46ab1f289422120a2ab4323fc63ccbfecdcf80b42f96205a5",
+          "bytes": 302198
         }
       }
     },
@@ -146,18 +146,18 @@
       }
     },
     "tn-motor-court-v1": {
-      "fingerprint": "9e1d5d03",
+      "fingerprint": "32b30124",
       "revision": "1",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "79371f576ebff454dff475ea1a6929c9f160881acfc7471016be1f15caa3f5bd",
-          "bytes": 257600
+          "sha256": "4e112968709e34403f32bb2977ea74cf15e527345165e7aaffe6decef1822ea6",
+          "bytes": 279494
         },
         "rear": {
-          "sha256": "f9f3100000d2cfe7baf7bc4c6f389511ec80193682805b6e4b6f042a0d35854d",
-          "bytes": 264658
+          "sha256": "0ed208311d03e214787860eec0c92fcb1ccacbf025095b81daa174cd335033a5",
+          "bytes": 306592
         }
       }
     },
@@ -178,18 +178,18 @@
       }
     },
     "tn-stonegate-two-story-v1": {
-      "fingerprint": "d89eb7ca",
+      "fingerprint": "056cf427",
       "revision": "1",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "ac37a0e0f85fced9199e7fdacbbe5c7acaf3894077302a9a9613eb66260193c5",
-          "bytes": 200008
+          "sha256": "4d9f3ea937c68740ca69650033f8dbc424a5bf7aa7bc9b25e96d382a27849409",
+          "bytes": 263426
         },
         "rear": {
-          "sha256": "65ffaff46a304e0fcc2517e793e05f480a35e294462a2bd344c96dbd2411abec",
-          "bytes": 221710
+          "sha256": "4ca4df049bb9e191add0415872e2ec325a84aa9e23c27c34ac864c435c243530",
+          "bytes": 252302
         }
       }
     },
@@ -226,82 +226,82 @@
       }
     },
     "tn-west-heiman-b2-study-v1": {
-      "fingerprint": "dd4d685c",
-      "revision": "2",
+      "fingerprint": "3cc8ecb9",
+      "revision": "5",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "4fb676d563a417959be76467b9e70f020eca3c95fea8be1e9e969607104f2fdb",
-          "bytes": 272380
+          "sha256": "a26846a6146253e2a85ba9e95f8265a7bd7ec572e5aa42c96d4ee5e7d40f0f95",
+          "bytes": 309572
         },
         "rear": {
-          "sha256": "7961815eaa5d5c2528deab80e050bde76431727396301cdcc70715aa19957faf",
-          "bytes": 257972
+          "sha256": "0c50e7c1b4577e1d0b095f4e247889edfdfab91636533e89798a0df7cda823f0",
+          "bytes": 324496
         }
       }
     },
     "tn-west-heiman-c-presentation-v1": {
-      "fingerprint": "3de79b22",
-      "revision": "1",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "921a2b258ccc661da06a5c843e8155fb14b6d36ffb59e1940a804839a2edf717",
-          "bytes": 235350
-        },
-        "rear": {
-          "sha256": "64b08b5afbde25702d895459588dcbb66ef81751aba5fab1aace39b7185da0eb",
-          "bytes": 244738
-        }
-      }
-    },
-    "tn-west-heiman-d-presentation-v1": {
-      "fingerprint": "13f0058f",
-      "revision": "1",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "a5977c6649f0836d45ada0c99c4c4ac99c2fb3afe814acbbacfd8408fbfa2815",
-          "bytes": 259444
-        },
-        "rear": {
-          "sha256": "df4b1c9b54b70ce9bf2e54263460b5280395e77cf937511a296768205d4de792",
-          "bytes": 283734
-        }
-      }
-    },
-    "tn-west-heiman-e2-study-v1": {
-      "fingerprint": "0f0451a4",
+      "fingerprint": "1aba7a5e",
       "revision": "2",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "b3a29890007b7b4473664262b11067f21d4219fb337559688a9048ac6de6a7a3",
-          "bytes": 259100
+          "sha256": "a3f3a66562888eda49afa61816cf2c7ca3fd45066f52cae08116bd1b04e93330",
+          "bytes": 305556
         },
         "rear": {
-          "sha256": "dc9fd1f1463451b618fa3427812b207a144d17fc476ad21ad6d96f42f85f98f1",
-          "bytes": 270634
+          "sha256": "ef760b06cb97c9d995dfb71598cb3e153b409133d597848c117cb855328ee620",
+          "bytes": 310688
         }
       }
     },
-    "tn-west-heiman-f2-study-v1": {
-      "fingerprint": "f7d7b2be",
-      "revision": "1",
+    "tn-west-heiman-d-presentation-v1": {
+      "fingerprint": "8e946e4a",
+      "revision": "2",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "cfcdd1d0d895e94d98a3308f290c5c55008d32e601480f2619744b887e9e666a",
-          "bytes": 253964
+          "sha256": "d5fb8c33bb3160f055a0110b0c2a114945616ffa8d43444d576783f4ef416154",
+          "bytes": 310560
         },
         "rear": {
-          "sha256": "6b630c33ab96c4f89ef782675a36882802ac03794fc8cfed4948d13d98ab2f96",
-          "bytes": 286880
+          "sha256": "a0d937dd4d672582baede68d4068fe80d7214175b3e0c326fc8fd68febd4a825",
+          "bytes": 315220
+        }
+      }
+    },
+    "tn-west-heiman-e2-study-v1": {
+      "fingerprint": "b0b55ce9",
+      "revision": "4",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "1f83b6a61b637b4d755fdf47a92f2d619f3dfe66e8ea4951b962e512f299dce1",
+          "bytes": 332954
+        },
+        "rear": {
+          "sha256": "d1141b05b054417e61314138c715dcdf08242147ea0144227d26862e1bef0b70",
+          "bytes": 322514
+        }
+      }
+    },
+    "tn-west-heiman-f2-study-v1": {
+      "fingerprint": "55f08974",
+      "revision": "5",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "3361026f8ce1084ab2f95db996b7ef1b7568f817ac148ae8211ee69636c578d3",
+          "bytes": 311642
+        },
+        "rear": {
+          "sha256": "409c3e6c96c41b36d948b1cad276d78517286ebd22792604d64bf9f5de3fd0e0",
+          "bytes": 307698
         }
       }
     },
@@ -322,18 +322,18 @@
       }
     },
     "tn-west-heiman-h-presentation-v1": {
-      "fingerprint": "46175310",
-      "revision": "1",
+      "fingerprint": "293d9721",
+      "revision": "2",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "741d2619ca67944b4f9251a7fc9ea8ae757adf6b8bbf6b1dd0b27d5261b95d3e",
-          "bytes": 251864
+          "sha256": "abbf0ed65caa1e3ddf674b36a636c11e5dc198cc7c98b6329d77218e9421089c",
+          "bytes": 327292
         },
         "rear": {
-          "sha256": "2aa623e332deb99c81dde030ed7d42879a0731b59c9644fa1f150335d2b6af22",
-          "bytes": 256952
+          "sha256": "025e4b595028783d34b68bcf94c739e400d75ef0645bd2e4cceab8c7147894d0",
+          "bytes": 324806
         }
       }
     },

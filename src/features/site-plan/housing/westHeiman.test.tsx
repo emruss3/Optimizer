@@ -323,10 +323,12 @@ describe('feet in the studio read to two decimals at most (owner, 11-27)', () =>
   });
 });
 
-it('applies photo-informed frontage detail without changing glazing, door anchors or roof height', async () => {
+it('applies generic frontage trim without changing glazing, door anchors or roof height', async () => {
   const { drawHome } = await import('./architecture');
   const { Kit } = await import('../ui/architecture/kit');
-  for (const design of WEST_HEIMAN_DESIGNS) {
+  for (const original of WEST_HEIMAN_DESIGNS) {
+    // Test the generic finish switch independently of the model-specific photo study.
+    const design = { ...original, e2PhotoFront: undefined, bPhotoFront: undefined, bFrontDetail: undefined, bStreetPhoto: undefined, lanesPhotoFacade: undefined };
     const before = { ...design };
     delete before.frontFinishStudy;
     const prior = drawHome(new Kit('same', 'before'), before);

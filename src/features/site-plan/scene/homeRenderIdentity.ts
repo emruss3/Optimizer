@@ -1,3 +1,4 @@
+import { WEST_HEIMAN_B2_REV2, WEST_HEIMAN_B2_REV3, WEST_HEIMAN_B2_REV4, WEST_HEIMAN_TYPE_REV1, WEST_HEIMAN_E2_REV2, WEST_HEIMAN_E2_REV3, WEST_HEIMAN_F2_REV1, WEST_HEIMAN_F2_REV2, WEST_HEIMAN_F2_REV3, WEST_HEIMAN_F2_REV4 } from '../housing/westHeimanDesigns';
 import { findHome, type HomeDesign } from '../housing/originalDesigns';
 
 type Point = [number, number];
@@ -17,7 +18,8 @@ export function authoredHomeModelFingerprint(home: HomeDesign): string {
   if (cached) return cached;
   let hash = 0x811c9dc5;
   // The compiler version must change when a rendering rule changes the authored shape.
-  const source = 'house-mesh-v2:' + JSON.stringify(home);
+  const compiler = home.levels.length > 1 && !home.rearLoadPrecedent ? 'house-mesh-v3:' : 'house-mesh-v2:';
+  const source = compiler + JSON.stringify(home);
   for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 0x01000193);
   const value = (hash >>> 0).toString(16).padStart(8, '0');
   fingerprints.set(home, value);
@@ -32,7 +34,10 @@ export function homeMirrorValue(p: Record<string, unknown>): unknown {
 export function resolveHomeRender(p: Record<string, unknown>): HomeRenderIdentity | null {
   if (typeof p.housingDesignId !== 'string' && typeof p.housePlan !== 'string') return null;
   const schematic = (reason: string): HomeRenderIdentity => ({ status: 'schematic', reason });
-  const design = findHome(p.housingDesignId);
+  const archived = [WEST_HEIMAN_B2_REV2, WEST_HEIMAN_B2_REV3, WEST_HEIMAN_B2_REV4, WEST_HEIMAN_E2_REV2, WEST_HEIMAN_E2_REV3, WEST_HEIMAN_F2_REV1, WEST_HEIMAN_F2_REV2, WEST_HEIMAN_F2_REV3, WEST_HEIMAN_F2_REV4, ...WEST_HEIMAN_TYPE_REV1].find(
+    h => h.id === p.housingDesignId && authoredHomeRevision(h) === p.housingAssetVersion,
+  );
+  const design = archived ?? findHome(p.housingDesignId);
   if (!design) return schematic('No authored 3D geometry is available for this plan.');
   const revision = authoredHomeRevision(design);
   if (p.housingAssetVersion !== revision) return schematic('The selected authored model revision is unavailable.');

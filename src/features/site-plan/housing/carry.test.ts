@@ -119,7 +119,7 @@ describe('locked model and transform identity on re-solve', () => {
   it('retains a locked house when revision, physical variant, and transform all reproduce', () => {
     const [a] = assignmentsFromElements(saved());
     expect(a?.identity).toMatchObject({
-      assetVersion: '2', elevation: 'Original', mirror: 'none', placement: 'frame', modelFingerprint: expect.any(String),
+      assetVersion: '5', elevation: 'Original', mirror: 'none', placement: 'frame', modelFingerprint: expect.any(String),
     });
     const result = carryAssignments([a!], fresh(), SB);
     expect(result.lost).toEqual([]);
@@ -128,7 +128,7 @@ describe('locked model and transform identity on re-solve', () => {
     expect(result.next[0]?.lock).toBe(true);
   });
 
-  it('blocks B2 v1 to v2 even when the design ID is unchanged and the current model fits', () => {
+  it('blocks B2 v1 to v5 even when the design ID is unchanged and the current model fits', () => {
     const [a] = assignmentsFromElements(saved(p => ({
       ...p, housingAssetVersion: '1', housingAssignmentModelFingerprint: undefined,
     })));
@@ -137,7 +137,7 @@ describe('locked model and transform identity on re-solve', () => {
     const result = carryAssignments([a!], base, SB);
     expect(result.elements).toBe(base);
     expect(result.kept).toEqual([]);
-    expect(result.lost).toEqual([expect.objectContaining({ designId, locked: true, reason: expect.stringMatching(/revision 1.*revision 2/) })]);
+    expect(result.lost).toEqual([expect.objectContaining({ designId, locked: true, reason: expect.stringMatching(/revision 1.*revision 5/) })]);
     expect(result.next).toEqual([a]);
   });
 
@@ -191,7 +191,7 @@ describe('locked model and transform identity on re-solve', () => {
     const { identity: _identity, ...legacy } = a!;
     const [restored] = restoreHomeAssignments(original, [legacy]);
     expect(restored?.identity?.assetVersion).toBe('1');
-    expect(carryAssignments([restored!], fresh(), SB).lost[0]?.reason).toMatch(/revision 1.*revision 2/);
+    expect(carryAssignments([restored!], fresh(), SB).lost[0]?.reason).toMatch(/revision 1.*revision 5/);
   });
 
   it('does not recover a missing lock from expired, unlocked or ambiguous stamped elements or duplicate ledger claims', () => {

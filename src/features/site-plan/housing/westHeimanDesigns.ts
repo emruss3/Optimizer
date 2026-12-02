@@ -36,9 +36,16 @@ const e2Windows: SideWindow[] = [
   { level: 2, face: 'left', at: 34.8, width: 2, sill: 4, head: 7 },
 ];
 
-function westHeiman(variant: 'B2' | 'E2' | 'F2', detailed = true): HomeDesign {
+function westHeiman(variant: 'B2' | 'E2' | 'F2', detailed = true, e2Revision: 2 | 3 | 4 = 4, b2Revision: 2 | 3 | 4 | 5 = 5, f2Revision: 2 | 3 | 4 | 5 = 5): HomeDesign {
   const w = width, e = variant === 'E2', f = variant === 'F2';
+  const builtF = f && detailed;
+  const fProportion = builtF && f2Revision >= 4;
   const detailedE2 = e && detailed;
+  const corrected = detailedE2 && e2Revision >= 3;
+  const bPhoto = variant === 'B2' && detailed && b2Revision >= 3;
+  const bFrontDetail = bPhoto && b2Revision >= 4;
+  const bStreet = bPhoto && b2Revision === 5;
+  const photoFront = detailedE2 && e2Revision === 4;
   const depth = f ? feet(39, 9.25) : feet(39, 5.375);
   const middleDepth = e ? depth + 2 : depth + 5;
   const upperDepth = e || f ? feet(44, 9.25) : depth + 5;
@@ -116,15 +123,28 @@ function westHeiman(variant: 'B2' | 'E2' | 'F2', detailed = true): HomeDesign {
   const sheet = e ? 'A2.45/A2.47' : f ? 'A2.55/A2.57' : 'A2.15/A2.17';
   return {
     id: WEST_HEIMAN_IDS[e ? 1 : f ? 2 : 0], name: 'West Heiman ' + variant,
-    ...(detailed && !f ? { modelRevision: '2' } : {}),
+    ...(detailed && !f ? { modelRevision: e ? String(e2Revision) : String(b2Revision) } : {}),
+    ...(builtF ? { modelRevision: String(f2Revision), lanesPhotoFacade: 'F' } : {}),
+    ...(builtF && f2Revision >= 3 ? { fStreetPhoto: true } : {}),
+    ...(fProportion ? { fProportionedFront: true } : {}),
+    ...(builtF && f2Revision === 5 ? { fPhotoFinish: true } : {}),
     setting: 'Narrow detached rear-load',
     description: e ? 'Dedicated living floor with the stair on the left and both primary and secondary bedrooms upstairs.'
-      : f ? 'Three bedrooms and a front upper study, with a separate roof-access bulkhead.'
+      : f ? (builtF
+        ? 'Type F and F2 share the built street façade, with a shingled mansard, two arched dormers and a recessed living-level balcony. The F2 drawing-based plan remains schematic.'
+        : 'Three bedrooms and a front upper study, with a separate roof-access bulkhead.')
         : 'Three bedrooms on three levels, with a recessed covered deck off the primary suite.',
     access: 'A 16 ft rear garage opening serves the mapped alley. The front door has a separate pedestrian approach.',
-    palette: e ? ['#b4b5a9', '#ede8dc', '#6d5a49'] : f ? ['#a5aca8', '#efebe2', '#63544a'] : ['#817e70', '#e9e3d6', '#55473a'],
+    palette: e ? ['#b4b5a9', '#ede8dc', '#6d5a49'] : builtF ? ['#d4cec1', '#ede8df', '#393c41'] : f ? ['#a5aca8', '#efebe2', '#63544a'] : ['#817e70', '#e9e3d6', '#55473a'],
+    ...(builtF ? { windowFrame: '#2f3334' } : {}),
+    ...(photoFront ? { e2PhotoFront: true, entryDoor: '#e4decc', windowFrame: '#262a2a' } : {}),
+    ...(bPhoto ? { bPhotoFront: true } : {}),
+    ...(bFrontDetail ? { bFrontDetail: true } : {}),
+    ...(bStreet ? { bStreetPhoto: true } : {}),
     levels: [entry, living, upper],
-    heights: [feet(9, 8), f ? feet(10, 8) : feet(11, 2), feet(8, 1)],
+    // Photo-derived vertical study; redistribute the elevation below the unchanged screening peak.
+    heights: [feet(9, 8), fProportion ? feet(10, 2) : f ? feet(10, 8) : feet(11, 2),
+      fProportion ? feet(10, 7) : feet(8, 1)],
     volumes: [
       volume([0, 0, w, depth], 0, detailedE2 ? 'stone' : 'brick'),
       ...(detailedE2 ? [volume([0, 0, 10.15, 4.35], 1, 'lap'), volume([0, 4.35, w, depth - 4.35], 1, 'lap')]
@@ -141,7 +161,7 @@ function westHeiman(variant: 'B2' | 'E2' | 'F2', detailed = true): HomeDesign {
     frontFinishStudy: e ? 'contrasting-trim' : f ? 'quiet-trim' : 'recessed-balcony',
     rearLoadPrecedent: { source: 'The Bradley Projects · West Heiman · ' + sheet + ' · Revision 14 (2026-09-22)' },
     ...(detailedE2 ? {
-      exteriorBalconies: [{ level: 1, rect: [0, -4.15, w, 8.5], sideReturns: [4.15, 8.5], posts: [0.42, 8.85, 10.5, w - 0.42] }],
+      exteriorBalconies: [{ level: 1, rect: [0, -4.15, w, 8.5], sideReturns: [4.15, 8.5], posts: corrected ? [0.42, w / 2, w - 0.42] : [0.42, 8.85, 10.5, w - 0.42], ...(corrected ? { archShoulderFt: 1.05 } : {}) }],
       facadeWindows: [
         win(0, 'front', 2.05, 2.55, 2.05, 6.75), win(0, 'front', 12.65, 3, 1.95, 7), win(0, 'front', 17.15, 3, 1.95, 7),
         win(1, 'front', 4.55, 6.1, 0.15, 7.85), win(1, 'front', 13.15, 3, 2.05, 8.35), win(1, 'front', 17.1, 3, 2.05, 8.35),
@@ -158,21 +178,35 @@ function westHeiman(variant: 'B2' | 'E2' | 'F2', detailed = true): HomeDesign {
         { level: 2, at: 10.15, width: 3, sill: 1.39, head: 6.39 },
       ],
     } : {}),
-    ...(f ? { roofBulkhead: { rect: [w - 5.75, 6, 5, 14], heightFt: 7 } as NonNullable<HomeDesign['roofBulkhead']> } : {}),
+    ...(f ? { roofBulkhead: { rect: [w - 5.75, builtF && f2Revision === 5 ? 0.6 : fProportion ? 1.5 : 6, 5, 14], heightFt: fProportion ? 5 : 7 } as NonNullable<HomeDesign['roofBulkhead']> } : {}),
     ...(variant === 'B2' && detailed ? {
-      facadeAwnings: [{ level: 1, rect: [0.05, middleFront - 1.45, 10.35, 1.53], headFt: 9.1 }],
+      facadeAwnings: [{ level: 1, rect: [0.05, middleFront - 1.45, 10.35, 1.53], headFt: 9.1, ...(bPhoto ? { riseFt: 0.85 } : {}) }],
       facadeWindows: [
         win(0, 'front', 2.95, 2.9, 1.85, 7), win(0, 'front', 8.55, 2.9, 1.85, 7),
-        win(1, 'front', 2.65, 2.92, 2.3, 8.4), win(1, 'front', 5.88, 2.92, 2.3, 8.4),
-        win(1, 'front', 9.11, 2.92, 2.3, 8.4), win(1, 'front', 14.1, 2.92, 2.3, 8.4), win(1, 'front', 17.35, 2.92, 2.3, 8.4),
+        ...(bStreet ? [win(1, 'front', 5.88, 9.38, 2.3, 8.4), win(1, 'front', 15.725, 6.17, 2.3, 8.4)] : [
+          win(1, 'front', 2.65, 2.92, 2.3, 8.4), win(1, 'front', 5.88, 2.92, 2.3, 8.4),
+          win(1, 'front', 9.11, 2.92, 2.3, 8.4), win(1, 'front', 14.1, 2.92, 2.3, 8.4), win(1, 'front', 17.35, 2.92, 2.3, 8.4),
+        ]),
       ],
     } : {}),
     ...(variant === 'B2' ? {
       sideWindows: b2Windows,
-      balconyScreen: { level: 2, width: 11.65, openingAt: 7.2, openingWidth: 5 },
+      balconyScreen: { level: 2, width: 11.65, openingAt: bStreet ? 5.93 : bPhoto ? 6.65 : 7.2, openingWidth: bStreet ? 9.55 : bPhoto ? 8.7 : 5 },
     } : {}),
   };
 }
+
+// Keep existing saved selections pinned to their original model, not a substitute.
+export const WEST_HEIMAN_B2_REV2 = westHeiman('B2', true, 2, 2);
+export const WEST_HEIMAN_B2_REV3 = westHeiman('B2', true, 2, 3);
+export const WEST_HEIMAN_B2_REV4 = westHeiman('B2', true, 2, 4);
+export const WEST_HEIMAN_E2_REV2 = westHeiman('E2', true, 2);
+export const WEST_HEIMAN_E2_REV3 = westHeiman('E2', true, 3);
+
+export const WEST_HEIMAN_F2_REV1 = westHeiman('F2', false);
+export const WEST_HEIMAN_F2_REV2 = westHeiman('F2', true, 4, 5, 2);
+export const WEST_HEIMAN_F2_REV3 = westHeiman('F2', true, 4, 5, 3);
+export const WEST_HEIMAN_F2_REV4 = westHeiman('F2', true, 4, 5, 4);
 
 export const WEST_HEIMAN_DESIGNS = [westHeiman('B2'), westHeiman('E2'), westHeiman('F2')];
 
@@ -232,15 +266,17 @@ const TYPE_SHEETS: Record<LanesType, {
   },
 };
 
-function westHeimanType(t: LanesType): HomeDesign {
+function westHeimanType(t: LanesType, photoFacade = true): HomeDesign {
   const s = TYPE_SHEETS[t];
   const shell = westHeiman(s.base, false);
+  const photo = photoFacade && (t === 'C' || t === 'D' || t === 'H');
   const rename = (name: string) => s.rename?.[name] ?? name;
   return {
     ...shell,
     id: WEST_HEIMAN_TYPE_IDS[t],
     name: `West Heiman ${t}`,
-    description: `${s.program}. Street face from the type's elevation sheet: ${s.materials}. Room positions follow the ${s.base} plan (schematic until sheet ${s.sheet.split('/')[0]} is digitised).`,
+    ...(photo && (t === 'C' || t === 'D' || t === 'H') ? { modelRevision: '2', lanesPhotoFacade: t } : {}),
+    description: `${s.program}. Street face from the type's elevation sheet: ${s.materials}. ${photo ? 'The street elevation is a visual study of the built front. ' : ''}Room positions follow the ${s.base} plan (schematic until sheet ${s.sheet.split('/')[0]} is digitised).`,
     sourceProgram: s.sourceProgram,
     palette: s.palette,
     entryDoor: s.entryDoor,
@@ -252,4 +288,5 @@ function westHeimanType(t: LanesType): HomeDesign {
   };
 }
 
-export const WEST_HEIMAN_TYPE_DESIGNS = (Object.keys(WEST_HEIMAN_TYPE_IDS) as LanesType[]).map(westHeimanType);
+export const WEST_HEIMAN_TYPE_REV1 = [westHeimanType('C', false), westHeimanType('D', false), westHeimanType('H', false)];
+export const WEST_HEIMAN_TYPE_DESIGNS = (Object.keys(WEST_HEIMAN_TYPE_IDS) as LanesType[]).map(t => westHeimanType(t));

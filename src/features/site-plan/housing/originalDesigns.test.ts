@@ -3,7 +3,7 @@ import polygonClipping from 'polygon-clipping';
 import { polygonArea } from '../scene/frame';
 import { readFileSync } from 'node:fs';
 import { HOME_DESIGNS } from './originalDesigns';
-import { wallsFor, doorAnchors, floorArea, program, roofHeight, roomProgram } from './drawings';
+import { wallsFor, doorAnchors, floorArea, floorBase, program, roofHeight, roomProgram } from './drawings';
 import { drawHome } from './architecture';
 import { Kit } from '../ui/architecture/kit';
 import { placeHome, residentialHomes } from './placement';
@@ -25,6 +25,105 @@ it('draws the E2 rear garage with the solid recessed sectional leaf from its ele
   expect(recess).toBeLessThan(0);
 });
 
+it('builds two rounded balcony bays and a distinct first-floor stone finish on E2', () => {
+  const home = HOME_DESIGNS.find(h => h.id === 'tn-west-heiman-e2-study-v1')!;
+  const balcony = home.exteriorBalconies![0]!;
+  expect(balcony.level).toBe(1);
+  expect(balcony.posts).toHaveLength(3);
+  const { slabs, flats } = drawHome(new Kit(home.id, home.name), home);
+  expect(home.e2PhotoFront).toBe(true);
+  expect(flats.some(s => s.surface === 'shake-cladding')).toBe(true);
+  expect(slabs.some(s => s.surface === 'shake-cladding' && s.part === 'body')).toBe(true);
+  const stone = slabs.filter(s => s.surface === 'ashlar' && s.part === 'body');
+  expect(stone.length).toBeGreaterThan(8);
+  expect(stone.every(s => s.polygon[0]![0]![2]! + s.elevation <= floorBase(home, 1) * 0.3048 + 1e-6)).toBe(true);
+  const head = floorBase(home, 2) * 0.3048 - 0.39;
+  const front = balcony.rect[1] * 0.3048 + 0.025;
+  const panels = flats.filter(s => s.polygon.every(p => Math.abs(p[1]! - front) < 1e-6) &&
+    Math.abs(Math.max(...s.polygon.map(p => p[2]!)) - head) < 1e-6);
+  expect(panels).toHaveLength(50);
+  const bottom = Math.min(...panels.flatMap(s => s.polygon.map(p => p[2]!)));
+  expect(head - bottom).toBeCloseTo(0.09 + balcony.archShoulderFt! * 0.3048, 6);
+});
+
+it('uses the confirmed shared B/B2 street front while keeping its rear garage', () => {
+  const home = HOME_DESIGNS.find(h => h.id === 'tn-west-heiman-b2-study-v1')!;
+  expect(home).toMatchObject({ bPhotoFront: true, bFrontDetail: true, bStreetPhoto: true, modelRevision: '5',
+    balconyScreen: { openingWidth: 9.55 }, facadeAwnings: [{ riseFt: 0.85 }] });
+  expect(home.doors).toContainEqual(expect.objectContaining({ kind: 'garage', face: 'back', width: 16 }));
+  const openings = wallsFor(home, 1).filter(w => w.face === 'front' && !w.other).flatMap(w => w.cuts);
+  expect(openings.map(c => c.width)).toEqual([9.38, 6.17]);
+  const { flats } = drawHome(new Kit(home.id, home.name), home);
+  expect(flats.filter(p => p.surface === 'interior-light')).toHaveLength(2);
+  expect(flats.some(p => p.surface === 'metalwork')).toBe(true);
+  const gableFront = home.volumes[2]!.rect[1] * 0.3048;
+  const eave = floorBase(home, 3) * 0.3048;
+  expect(flats.some(p => p.surface === 'siding' && p.polygon.length === 3 &&
+    p.polygon.every(v => Math.abs(v[1]! - gableFront) < 1e-6) &&
+    p.polygon.some(v => v[2]! > eave + 0.4))).toBe(true);
+});
+
+it.each(['c', 'd'])('builds a distinct clipped-window facade and roof for West Heiman %s', type => {
+  const home = HOME_DESIGNS.find(h => h.id === `tn-west-heiman-${type}-presentation-v1`)!;
+  const kit = new Kit(home.id, home.name);
+  const rail = vi.spyOn(kit, 'rail');
+  const garage = vi.spyOn(kit, 'garage');
+  const { slabs, flats, glass } = drawHome(kit, home);
+  const eave = floorBase(home, 3) * 0.3048;
+  const front = home.volumes[2]!.rect[1] * 0.3048;
+  const frontGables = flats.filter(p => p.polygon.length === 3 && p.polygon.every(v => Math.abs(v[1]! - front) < 0.20)
+    && Math.max(...p.polygon.map(v => v[2]!)) > eave + 0.4);
+  expect(frontGables).toHaveLength(type === 'c' ? 1 : 2);
+  expect(rail).not.toHaveBeenCalled();
+  expect(garage).toHaveBeenCalledOnce();
+  const [,, end] = garage.mock.calls[0]!;
+  expect((end - garage.mock.calls[0]![1]) / 0.3048).toBeCloseTo(16, 4);
+  expect(glass.filter(p => p.polygon.every(v => v[1]! < front + 0.27 && v[2]! > floorBase(home, 1) * 0.3048))).toHaveLength(4);
+  expect(Math.max(...flats.flatMap(p => p.polygon.map(v => v[2]!)),
+    ...slabs.map(p => p.polygon[0]![0]![2]! + p.elevation))).toBeLessThanOrEqual(roofHeight(home) * 0.3048 + 1e-6);
+});
+
+it('rebuilds H with a cut mansard and independent balcony instead of the B porch', () => {
+  const home = HOME_DESIGNS.find(h => h.id === 'tn-west-heiman-h-presentation-v1')!;
+  expect(home).toMatchObject({ lanesPhotoFacade: 'H', modelRevision: '2' });
+  const kit = new Kit(home.id, home.name);
+  const rail = vi.spyOn(kit,'rail');
+  const { flats, glass } = drawHome(kit, home);
+  expect(rail).toHaveBeenCalledTimes(2);
+  const front = home.volumes[2]!.rect[1] * 0.3048;
+  const base = floorBase(home, 2) * 0.3048;
+  expect(flats.filter(p => p.surface === 'shingle' && p.polygon.every(v => v[1]! < front + 0.8))).toHaveLength(4);
+  expect(glass.filter(p => p.polygon.every(v => v[1]! < front + 0.35 && v[2]! > base))).toHaveLength(2);
+});
+
+it('gives the shared F and F2 front two arched dormers without changing the screening geometry', () => {
+  const f = HOME_DESIGNS.find(h => h.id === 'tn-west-heiman-f2-study-v1')!;
+  expect(f).toMatchObject({ modelRevision: '5', lanesPhotoFacade: 'F', fStreetPhoto: true, fProportionedFront: true, fPhotoFinish: true });
+  const kit = new Kit(f.id, f.name);
+  const rail = vi.spyOn(kit, 'rail');
+  const { flats, glass, slabs } = drawHome(kit, f);
+  const front = f.volumes[2]!.rect[1] * 0.3048;
+  const upper = floorBase(f, 3) * 0.3048;
+  const arch = flats.filter(p => p.surface === 'metalwork' &&
+    p.polygon.every(v => Math.abs(v[1]! - (front - 0.33)) < 1e-6 && v[2]! > upper - 0.56));
+  expect(arch).toHaveLength(40);
+  const archCenters = arch.map(p => p.polygon.reduce((sum, v) => sum + v[0]!, 0) / p.polygon.length);
+  expect(archCenters.filter(x => x < f.volumes[0]!.rect[2] * 0.3048 / 2)).toHaveLength(20);
+  expect(rail).toHaveBeenCalledOnce();
+  const parapet = slabs.filter(s => s.part === 'parapet');
+  expect(parapet).toHaveLength(6);
+  const retreatedFront = parapet.find(s => s.surface === 'shingle' && s.elevation >= 0.29)!;
+  expect(retreatedFront).toBeDefined();
+  const rake = retreatedFront.polygon[0]!.map(point => point[0]!);
+  expect(Math.max(...rake) - Math.min(...rake)).toBeLessThan(f.volumes[0]!.rect[2] * 0.3048);
+  expect(flats.filter(s => s.surface === 'shingle').length).toBeGreaterThan(200);
+  expect(Math.max(...parapet.map(s => s.polygon[0]![0]![2]! + s.elevation))).toBeLessThan(roofHeight(f) * 0.3048);
+  const dormers = glass.filter(p => p.polygon.every(v => v[1]! < front + 0.16 && v[2]! > floorBase(f, 2) * 0.3048));
+  expect(dormers).toHaveLength(2);
+  expect(dormers.every(p => p.clear && p.photoGlass &&
+    Math.max(...p.polygon.map(v => v[2]!)) - Math.min(...p.polygon.map(v => v[2]!)) > 1.6)).toBe(true);
+});
+
 it('keeps West Heiman exterior wall volumes disjoint at facade corners', () => {
   for (const home of HOME_DESIGNS.filter(h => h.id.startsWith('tn-west-heiman-'))) {
     const { slabs } = drawHome(new Kit(home.id, home.name), home);
@@ -42,6 +141,18 @@ it('keeps West Heiman exterior wall volumes disjoint at facade corners', () => {
       }
     }
   }
+});
+
+it('recesses Stonegate upper floor rims behind unchanged exterior walls', () => {
+  const home = HOME_DESIGNS.find(h => h.id === 'tn-stonegate-two-story-v1')!;
+  const { slabs } = drawHome(new Kit(home.id, home.name), home);
+  const rimHeight = floorBase(home, 1) * 0.3048 - 0.11;
+  const rims = slabs.filter(s => s.part === 'base' && Math.abs(s.polygon[0]![0]![2]! - rimHeight) < 1e-6);
+  expect(rims).toHaveLength(home.levels[1]!.rooms.length);
+  const absFront = (polygon: number[][][]) => Math.min(...polygon[0]!.map(p => Math.abs(p[1]!)));
+  expect(Math.min(...rims.map(s => absFront(s.polygon)))).toBeCloseTo(0.03, 5);
+  const facade = slabs.filter(s => s.part === 'body' && s.surface === 'siding');
+  expect(Math.min(...facade.map(s => absFront(s.polygon)))).toBeCloseTo(0, 5);
 });
 
 it('keeps circulation out of bedroom and bathroom counts', () => {

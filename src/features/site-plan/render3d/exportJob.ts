@@ -14,7 +14,7 @@ import polygonClipping from 'polygon-clipping';
 import type { MassingData } from '../ui/massingData';
 import type { DrawingScene } from '../scene/types';
 import { sunPosition, SUN_DATES } from '../ui/sunPosition';
-import { buildSiteModel, loadTreeKit, plantId } from './siteScene';
+import { buildSiteModel, loadTreeKit, plantId, type SiteModelOptions } from './siteScene';
 import { aerialShot, approachShot, prominentSubject, streetShot, DEFAULT_RENDER_SUN, FT, type Shot } from './shots';
 import { BUILD_SHA } from '../../../lib/buildInfo';
 import siteAssets from './siteAssets.json';
@@ -158,10 +158,10 @@ export function withLiveViewCamera(job: RenderJob, camera: JobCamera): RenderJob
 export async function buildRenderJob(
   data: MassingData,
   scene: DrawingScene,
-  opts: { style: string; sunKey?: string; sunHour?: number; glbFile?: string; grossSf?: number | null | undefined; alleyPavers?: boolean | undefined; preset?: 'gray-pass' | 'daylight' },
+  opts: { style: string; sunKey?: string; sunHour?: number; glbFile?: string; grossSf?: number | null | undefined; alleyPavers?: boolean | undefined; preset?: 'gray-pass' | 'daylight'; housingProofLook?: Pick<SiteModelOptions, 'noContext' | 'light' | 'decorativeFences' | 'omitParkedCars' | 'flatDisplayGround' | 'displayStreetFinish'> },
 ): Promise<{ glb: ArrayBuffer; job: RenderJob }> {
   await loadTreeKit();
-  const model = buildSiteModel(data, { keepParts: true, ...(opts.alleyPavers ? { alleyPavers: true } : {}) });
+  const model = buildSiteModel(data, { ...opts.housingProofLook, keepParts: true, ...(opts.alleyPavers ? { alleyPavers: true } : {}) });
   try {
     await model.ready;
     const vehicles = model.root.getObjectByName('parked-vehicles');

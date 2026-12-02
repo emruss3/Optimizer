@@ -106,12 +106,15 @@ export interface WindowSpec {
   planter?: boolean | undefined;
   /** Fit glazing and a shaded window interior into the full-detail frame. */
   glazed?: boolean;
+  photoGlass?: true;
   /** Depth of the interior, behind an actual opening in the exterior wall. */
   interiorDepth?: number;
   /** An authored room pocket already provides the opaque surfaces behind the glass. */
   roomBehindGlass?: boolean;
   /** Window in a cut masonry/cladding opening. The outer wall face is still d. */
   insetJoinery?: boolean;
+  /** Optional daylight-facing finishes and physical sash depth for the recess. */
+  daylightRecess?: { wall: Mat; mullionWidth: number; setback: number };
 }
 
 export interface Architecture {
@@ -217,13 +220,13 @@ export class Kit {
     this.flat([point(a, front, z1), point(b, front, z1), point(b, back, z1), point(a, back, z1)], ceiling);
   }
   /** A pane of glass on a wall. */
-  pane(w: Wall, s0: number, s1: number, z0: number, z1: number, d: number, clear = false): void {
+  pane(w: Wall, s0: number, s1: number, z0: number, z1: number, d: number, clear = false, photoGlass?: true): void {
     if (s1 - s0 < 0.02 || z1 - z0 < 0.02) return;
     const p0 = on(w, s0, d), p1 = on(w, s1, d);
     // most rooms are dark behind the glass; a few have their blinds down
     const h = hashId(`${Math.round(p0[0] * 10)},${Math.round(p0[1] * 10)},${Math.round(z0 * 10)}`) % 100;
     const color: RGBA = h < 10 ? [156, 158, 150, 255] : h < 22 ? [70, 84, 96, 255] : h < 60 ? GLASS : [20, 30, 42, 255];
-    this.glass.push({ id: this.id, polygon: [[p0[0], p0[1], z0], [p1[0], p1[1], z0], [p1[0], p1[1], z1], [p0[0], p0[1], z1]], color, ...(clear ? { clear } : {}) });
+    this.glass.push({ id: this.id, polygon: [[p0[0], p0[1], z0], [p1[0], p1[1], z0], [p1[0], p1[1], z1], [p0[0], p0[1], z1]], color, ...(clear ? { clear } : {}), ...(clear && photoGlass ? { photoGlass } : {}) });
   }
   /** Any flat polygon in space. */
   flat(points: number[][], m: Mat): void {
@@ -253,7 +256,7 @@ export class Kit {
     if (o.insetJoinery) {
       // A layered opening, not a dark decal on the house: interior stop, deep-lined
       // jambs, face flashing and a sloping sill. The opening itself is unchanged.
-      const frame = 0.047, setBack = d - 0.105;
+      const frame = 0.047, setBack = d - (o.daylightRecess?.setback ?? 0.105);
       const insideA = a + frame, insideB = b - frame;
       const low = z0 + frame, high = z1 - frame;
       const along = (s: number, depth: number, z: number) => [...on(w, s, depth), z];
@@ -278,18 +281,19 @@ export class Kit {
       this.box(w, insideB - sash, insideB, setBack, barDepth, low, high - low, o.frame);
       for (const z of [low, high - sash]) this.box(w, insideA, insideB, setBack, barDepth, z, sash, o.frame);
       if (!o.roomBehindGlass) {
-        const backing = pick(WINDOW_INTERIORS, hashId(`${this.seed}|${w.a}|${s.toFixed(2)}|${z0.toFixed(2)}`));
+        const backing = o.daylightRecess?.wall ?? pick(WINDOW_INTERIORS, hashId(`${this.seed}|${w.a}|${s.toFixed(2)}|${z0.toFixed(2)}`));
         this.recess(w, insideA, insideB, low, high, setBack, d - Math.max(0.22, o.interiorDepth ?? 0.31), backing, tone(backing, 0.9));
       }
-      this.pane(w, insideA, insideB, low, high, paneDepth, o.glazed);
+      this.pane(w, insideA, insideB, low, high, paneDepth, o.glazed, o.photoGlass);
       const [cols, rows] = o.grid ?? [1, 1];
+      const half = (o.daylightRecess?.mullionWidth ?? 0.024) / 2;
       for (let i = 1; i < cols; i++) {
         const x = insideA + (insideB - insideA) * i / cols;
-        this.box(w, x - 0.012, x + 0.012, paneDepth, barDepth, low, high - low, o.frame);
+        this.box(w, x - half, x + half, paneDepth, barDepth, low, high - low, o.frame);
       }
       for (let i = 1; i < rows; i++) {
         const z = low + (high - low) * i / rows;
-        this.box(w, insideA, insideB, paneDepth, barDepth, z - 0.012, 0.024, o.frame);
+        this.box(w, insideA, insideB, paneDepth, barDepth, z - half, half * 2, o.frame);
       }
       return;
     }
@@ -326,7 +330,7 @@ export class Kit {
   }
 
   /** A door: frame, leaf, and where asked a light in the leaf, a sidelight and a transom. */
-  door(w: Wall, s: number, width: number, z0: number, h: number, o: { frame: Mat; leaf: Mat; lite?: boolean; sidelight?: number; transom?: boolean }, d = 0): void {
+  door(w: Wall, s: number, width: number, z0: number, h: number, o: { frame: Mat; leaf: Mat; lite?: boolean; narrowLite?: boolean; sidelight?: number; transom?: boolean }, d = 0): void {
     const side = o.sidelight ?? 0, a = s - width / 2, b = s + width / 2;
     if (this.shut?.(w, s, z0)) return;
     const top = z0 + h + (o.transom ? 0.42 : 0), f = 0.06, p = 0.08;
@@ -340,6 +344,7 @@ export class Kit {
       this.box(w, latch - 0.025, latch + 0.025, d + 0.029, d + 0.045, z0 + 0.91, 0.11, o.frame);
       this.box(w, latch - 0.085, latch + 0.025, d + 0.055, d + 0.085, z0 + 0.968, 0.023, o.frame);
     }
+    if (o.narrowLite) this.pane(w, a + width * 0.24, a + width * 0.39, z0 + 0.28, z0 + h - 0.29, d + 0.04, true);
     if (o.lite) this.pane(w, a + width * 0.2, b - width * 0.2, z0 + h * 0.55, z0 + h - 0.18, d + 0.04);
     if (side > 0) {
       this.box(w, b, b + 0.05, d, d + p, z0, h, o.frame);
@@ -437,7 +442,7 @@ export class Kit {
    * Returns the height of the ridge above the eaves.
    */
   gable(f: Frame, s0: number, s1: number, d0: number, d1: number, zE: number, pitch: number, ridge: 's' | 'd',
-    o: { over: number | [number, number]; roof: Mat; wall?: Mat | null; fascia: Mat; ends?: [boolean, boolean]; rearHipRun?: number }): number {
+    o: { over: number | [number, number]; roof: Mat; wall?: Mat | null; frontWall?: Mat; fascia: Mat; ends?: [boolean, boolean]; rearHipRun?: number }): number {
     const [OE, OR] = typeof o.over === 'number' ? [o.over, o.over] : o.over;
     const drop = pitch * OE, F = 0.2;
     const ends = o.ends ?? [true, true];
@@ -475,7 +480,7 @@ export class Kit {
         this.flat([f.p3(s0 - OE, dd, zL - F), f.p3(s0 - OE, dd, zL), f.p3(sm, dd, zR), f.p3(sm, dd, zR - F)], o.fascia);
         this.flat([f.p3(s1 + OE, dd, zL - F), f.p3(s1 + OE, dd, zL), f.p3(sm, dd, zR), f.p3(sm, dd, zR - F)], o.fascia);
       }
-      if (o.wall && ends[i]) this.flat([f.p3(s0, d, zE), f.p3(s1, d, zE), f.p3(sm, d, zR)], o.wall);
+      if (o.wall && ends[i]) this.flat([f.p3(s0, d, zE), f.p3(s1, d, zE), f.p3(sm, d, zR)], i === 0 ? o.frontWall ?? o.wall : o.wall);
     });
     return rise;
   }

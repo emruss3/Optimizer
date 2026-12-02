@@ -8,6 +8,8 @@ export type Surface =
   | 'siding'     // horizontal lap boards
   | 'batten'     // vertical board and batten
   | 'brick'
+  | 'shake-cladding' // course-laid rectangular shake siding
+  | 'ashlar'     // coursed, cut-stone veneer
   | 'shingle'    // roof shingles, and shingled walls
   | 'metal'      // standing-seam metal roofing
   | 'metalwork'
@@ -55,6 +57,8 @@ export interface RenderWindow {
   color: RGBA;
   /** Thin window glass with an interior backing in the façade assembly. */
   clear?: boolean;
+  /** Clear glass calibrated for a close-up architectural view. */
+  photoGlass?: true;
   /** What it is made of. Without one, a renderer treats it as plain. */
   surface?: Surface;
 }

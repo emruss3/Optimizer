@@ -79,12 +79,28 @@ export interface HomeDesign {
   /** Photo-informed finish study for the known front wall. Does not assign an
    * as-built elevation or change the source roof, openings, or plan. */
   frontFinishStudy?: 'recessed-balcony' | 'contrasting-trim' | 'quiet-trim';
+  /** E2 front finish and joinery from an owner-supplied built example. */
+  e2PhotoFront?: true;
+  /** Shared photo reference for the B and B2 street façade. */
+  bPhotoFront?: true;
+  /** Closed street gable and calibrated B/B2 façade joinery. */
+  bFrontDetail?: true;
+  /** B/B2 straight-on photo: window group and porch detailing. */
+  bStreetPhoto?: true;
+  /** Photo-backed street façade over the unchanged schematic plan and fit envelope. */
+  lanesPhotoFacade?: 'C' | 'D' | 'F' | 'H';
+  /** Deeper F/F2 roof, window and balcony detailing from the mirrored reference photo. */
+  fStreetPhoto?: true;
+  /** Photo-calibrated F/F2 story proportions and daylight joinery. */
+  fProportionedFront?: true;
+  /** F/F2 close-up slate, curved hoods and glass treatment. */
+  fPhotoFinish?: true;
   garageOpeningHeightFt?: number;
   /** A documented face overrides inferred window positions on all stories. */
   rearWindows?: Array<Omit<SideWindow, 'face'>>;
   sideWindows?: SideWindow[];
-  exteriorBalconies?: Array<{ level: number; rect: Rect; sideReturns: [number, number]; posts: number[] }>;
-  facadeAwnings?: Array<{ level: number; rect: Rect; headFt: number }>;
+  exteriorBalconies?: Array<{ level: number; rect: Rect; sideReturns: [number, number]; posts: number[]; archShoulderFt?: number }>;
+  facadeAwnings?: Array<{ level: number; rect: Rect; headFt: number; riseFt?: number }>;
   balconyScreen?: { level: number; width: number; openingAt: number; openingWidth: number };
   roofBulkhead?: { rect: Rect; heightFt: number };
   /** The roof as the design's own pictures show it; asphalt shingle when not given. */

@@ -70,3 +70,25 @@ it('renders the selected authored B2 and E2 at the as-recorded study lots withou
     });
   }
 });
+
+it('applies recorded F handing to the model and entry together', () => {
+  const block = buildLanesBlock(data);
+  const model = buildMassingData(block.elements, { parcelRing: (block.site.coordinates as number[][][])[0]! });
+  const standard = block.elements.find(e => e.id === 'lanes-house-39')!;
+  const mirror = block.elements.find(e => e.id === 'lanes-house-43')!;
+  expect(standard.properties.housingMirror).toBe('none');
+  expect(mirror.properties.housingMirror).toBe('left-right');
+  expect(mirror.properties.housingPlacementStatus).toBe('schematic');
+  expect(model.authoredHomes).toContain(mirror.id);
+  expect(model.homeModelIssues?.find(i => i.id === mirror.id)?.reason).not.toContain('reversed handing is not reflected');
+  const lateralEntryFt = (e: typeof mirror) => {
+    const origin = e.properties.homeOrigin as [number, number];
+    const axis = e.properties.homeAxis as [number, number];
+    const entry = e.properties.homeEntry3857 as [number, number];
+    const toFt = createGroundFrame(...origin).toFeet;
+    const [dx, dy] = toFt(axis), [ex, ey] = toFt(entry);
+    return (ex * dx + ey * dy) / Math.hypot(dx, dy);
+  };
+  expect(lateralEntryFt(standard)).toBeCloseTo(13.0208, 3);
+  expect(lateralEntryFt(mirror)).toBeCloseTo(6.75, 3);
+});

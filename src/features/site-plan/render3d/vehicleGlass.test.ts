@@ -27,3 +27,10 @@ describe('vehicle cabin glass', () => {
     expect(vehicleGlass().customProgramCacheKey?.()).toBe('pp-vehicle-photo-glass');
   });
 });
+
+it('keeps architectural panes dielectric and leaves the vehicle shader independent', () => {
+  const backing = new THREE.MeshPhysicalMaterial({ metalness: 0.82, clearcoat: 1 });
+  attachPhotoGlass(backing, 'backed');
+  expect(backing).toMatchObject({ metalness: 0, ior: 1.5, clearcoat: 0, transparent: false });
+  expect(vehicleGlass()).toMatchObject({ metalness: 0, clearcoat: 0.85, transparent: true });
+});

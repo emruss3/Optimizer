@@ -22,6 +22,20 @@
       "color_sha256": "70932d44e7767a5e1e97ba5fb2c4b301fda1aee118837790b8e0164f3d93ee2e",
       "normal_sha256": "70b5aa75582dc07a756bd04a778a652dfba13e9106050fb2bb2c3cc6cd18e63f"
     },
+    "ashlar": {
+      "source": "Project-generated reference swatch; scripts/housing-preview/write-ashlar.py",
+      "license": "Project asset",
+      "tile_m": [
+        1.65,
+        0.72
+      ],
+      "roughness": 0.82,
+      "normal_strength": 0.83,
+      "color": "ashlar-study.jpg",
+      "normal": "ashlar-study-normal.jpg",
+      "color_sha256": "c384eb24e79e271a611d9c12b71f8f094c329d80bce3a18e9839f1759f3a8bd0",
+      "normal_sha256": "655ffd7c11aa8bf55bfaf3edaa53d0cf2219d63f31e7d5779174b24632511f3f"
+    },
     "asphalt": {
       "source": "https://polyhaven.com/a/asphalt_02",
       "license": "CC0",
@@ -167,6 +181,20 @@
       "normal": "mulch_n.jpg",
       "color_sha256": "747b3583d9bcc947d68334845654f9778895b080955d50cf067d8cc7ae8ac445",
       "normal_sha256": "21cdf5967da61e0d7b8d7c67aed6e5acbe4caade430694ec954440c05fe12ec4"
+    },
+    "shake-cladding": {
+      "source": "Project-generated reference swatch; scripts/housing-preview/write-shake.py",
+      "license": "Project asset",
+      "tile_m": [
+        1.66,
+        1.38
+      ],
+      "roughness": 0.82,
+      "normal_strength": 0.58,
+      "color": "shake-study.jpg",
+      "color_sha256": "db330a26777b5513aa6dad1049310b84ab5f6fb17d12a5aed03ef82852152e23",
+      "normal": "shake-study-normal.jpg",
+      "normal_sha256": "1f4da837bfffbf0fdc40158e1345e9f056926550d8580705e2de91fcfbf4aebd"
     }
   },
   "review_textures": {
