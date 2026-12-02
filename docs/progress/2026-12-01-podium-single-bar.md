@@ -220,3 +220,23 @@ apply, and the first is not modelled (conservative).
 - Not modelled yet: 40 ft on collector and arterial streets (the district front setback is used for every street), the
   rear-to-rear 50% reduction, and the established-pattern average of neighbouring setbacks.
 - App: a pad without a catalogue house is drawn two stories (SCHEMATIC_HOUSE_STORIES), not one.
+
+# Street setbacks from the code rules; more house designs per neighbourhood (2026-12-02)
+
+Owner: "Not every single pad has to stay back 20'" ... "This should be a function of the code" (rulings: front street
+full, corner side street half, alleys none) and "We should have a number of house designs in our data base. Right now,
+you're defaulting to pretty much the same one on any large design neighborhood."
+
+- Code rules (public.jurisdiction_rule, read by fn_rules_for_parcel): street_setback_by_class_ft {local 20, minor_local
+  20, other 40} (Metro Code 17.12.030 Table A, read through search summaries), corner_side_street_setback_factor 0.5 and
+  alley_street_setback 0 (owner rulings, with the code's own 50% cases noted).
+- Engine (release sf-street-setback-from-code-rules-1): fn_sf_v1_street_zone builds each lot's zone from those rules:
+  the street its driveway comes from takes the full setback for its class, every other street the side factor, alleys
+  (class alley or an unnamed segment) none; pads are clipped to it and house fit keeps out of it (overlap, not touch).
+  Measured on 668211, 425227, 670783, 562301, 552015, 675128: houses 15/15 (all two-story with garage), lots unchanged;
+  668211's corner pads now sit 24-25 ft from the named streets, 552015's corner pad 11.8 ft from its side street.
+- Engine (release sf-house-variety-1): the house fit remembers the plans it has placed in a plan and, among fitting
+  plans within 40% of the target footprint, prefers the least used. 673509: 3 -> 5 distinct plans (most-used 18 -> 12 of
+  21), 679195: 3 -> 4. Supply-limited: only 9 catalogue plans are two-story with a garage and pass the fit filters
+  (training.house_catalog is CubiCasa5k scans). The app's 22 authored designs (housing/originalDesigns: 6 two-story and
+  10 three-level with garages) are not in the engine's catalogue yet.
