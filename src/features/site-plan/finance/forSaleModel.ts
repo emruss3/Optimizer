@@ -30,6 +30,8 @@ export interface ForSaleValues {
   city_fees: number;
   vertical_psf: number;
   gc_fee_per_home: number;
+  gc_fee_rate: number;
+  gc_sitework_share: number;
   soft_pct: number;
   site_months: number;
   build_months: number;
@@ -120,7 +122,11 @@ export function runForSale(v: ForSaleValues): ForSaleResult {
   let verticalHard = 0, verticalSoft = 0;
   for (let i = 0; i < n; i++) {
     const esc = (1 + v.cost_growth) ** (sch.start[i]! / 12);
-    const hard = (v.home_sf * v.vertical_psf + v.gc_fee_per_home) * esc;
+    const houseConstruction = v.home_sf * v.vertical_psf * esc;
+    const gcFee = n === 1
+      ? (houseConstruction + v.sitework * (v.gc_sitework_share ?? 0)) * (v.gc_fee_rate ?? 0.175)
+      : v.gc_fee_per_home * esc;
+    const hard = houseConstruction + gcFee;
     const total = hard * (1 + v.soft_pct);
     verticalHard += hard; verticalSoft += hard * v.soft_pct; homeCost.push(total);
     for (let k = 0; k < sch.B; k++) { const mm = sch.start[i]! + k; if (months[mm]) months[mm]!.vertical += total / sch.B; }

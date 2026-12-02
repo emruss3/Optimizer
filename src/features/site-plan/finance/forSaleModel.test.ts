@@ -4,7 +4,7 @@ import { forSaleLand, runForSale, schedule, forSaleByYear, type ForSaleValues } 
 // 2700 W Heiman St (R6, 148 lots): the engine's for-sale proforma and cost.assumption fin_res, 2026-12-01
 export const HEIMAN: ForSaleValues = {
   target_margin_on_cost: 0.10, homes: 148, home_sf: 2196, price_per_home: 93602304 / 148, land: 879900, closing_pct: 0.0037, sitework: 5786413, city_fees: 1055044,
-  vertical_psf: 175.93, gc_fee_per_home: 30000, soft_pct: 0.0977, site_months: 12, build_months: 7, starts_per_month: 4, sales_per_month: 4,
+  vertical_psf: 175.93, gc_fee_per_home: 30000, gc_fee_rate: 0.175, gc_sitework_share: 0, soft_pct: 0.0977, site_months: 12, build_months: 7, starts_per_month: 4, sales_per_month: 4,
   sale_lag_months: 1, selling_cost_pct: 0.06, price_growth: 0, cost_growth: 0, loan_ltc: 0.7, sofr: 0.0398, loan_spread: 0.035, loan_fee_pct: 0.01,
   gp_coinvest_pct: 0.1, pref_rate: 0.08, tier2_hurdle_irr: 0.15, tier2_lp_share: 0.8, tier3_lp_share: 0.7,
 };
@@ -67,4 +67,14 @@ describe('supported land on the six-home Delk design', () => {
     expect(forSaleLand({ ...delk, target_margin_on_cost: 0.15 })).toBeNull();
     expect(forSaleLand({ ...delk, sales_per_month: 1 })).toBeLessThan(56917);
   });
+});
+
+it('applies the single-house GC percentage to its direct construction scope once', () => {
+  const v = { ...HEIMAN, homes: 1, home_sf: 2110, vertical_psf: 175.93, sitework: 25000 };
+  const hard = 2110 * 175.93;
+  for (const rate of [0.15, 0.175, 0.20]) {
+    expect(runForSale({ ...v, gc_fee_rate: rate }).totals.vertical).toBeCloseTo(hard * (1 + rate), 4);
+    expect(runForSale({ ...v, gc_fee_rate: rate, gc_sitework_share: 1, land: 75000 }).totals.vertical)
+      .toBeCloseTo(hard + (hard + 25000) * rate, 4);
+  }
 });

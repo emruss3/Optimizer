@@ -95,7 +95,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     ['calc_site_soft', 'Soft costs on site work and fees', '(in_sitework+in_city_fees)*in_soft_pct', ACCT],
     ['calc_horizontal', 'Land, closing, site work, fees and their soft costs', 'in_land+calc_closing+in_sitework+in_city_fees+calc_site_soft', ACCT],
     ['calc_per_lot', 'Horizontal basis per lot', 'IF(calc_N>0,calc_horizontal/calc_N,0)', ACCT],
-    ['calc_hard_base', 'Vertical hard cost per home, today', 'in_home_sf*in_vertical_psf+in_gc_fee_per_home', ACCT],
+    ['calc_hard_base', 'Vertical hard cost per home, today', i.values.homes === 1 ? 'in_home_sf*in_vertical_psf*(1+in_gc_fee_rate)' : 'in_home_sf*in_vertical_psf+in_gc_fee_per_home', ACCT],
     ['calc_rate', 'Loan rate, all-in', 'in_sofr+in_loan_spread', PCT],
     ['calc_pref_m', 'Preferred return, monthly', '(1+in_pref_rate)^(1/12)-1', '0.0000%'],
     ['calc_hurdle_m', 'Tier 2 hurdle, monthly', '(1+in_tier2_hurdle_irr)^(1/12)-1', '0.0000%'],
@@ -129,7 +129,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     put(s03, `${c}${R.m}`, m, '0', 'input');
     put(s03, `${c}${R.cs}`, f(startedBy(M)), NUM);
     put(s03, `${c}${R.starts}`, f(`${c}${R.cs}-${prev(R.cs)}`), NUM);
-    put(s03, `${c}${R.cps}`, f(`calc_hard_base*(1+in_cost_growth)^(${M}/12)*(1+in_soft_pct)`));
+    put(s03, `${c}${R.cps}`, f(`(calc_hard_base*(1+in_cost_growth)^(${M}/12)${i.values.homes === 1 ? '+in_sitework*in_gc_sitework_share*in_gc_fee_rate' : ''})*(1+in_soft_pct)`));
     put(s03, `${c}${R.csc}`, f(`${prev(R.csc)}+${c}${R.starts}*${c}${R.cps}`));
     put(s03, `${c}${R.cf_}`, f(startedBy(`${M}-calc_B+1`)), NUM);
     put(s03, `${c}${R.cc}`, f(`IF(${M}<calc_first,0,MIN(${startedBy(`${M}-calc_lag-calc_B+1`)},CEILING((${M}-calc_first+1)*calc_cp-0.000000001,1),calc_N))`), NUM);
