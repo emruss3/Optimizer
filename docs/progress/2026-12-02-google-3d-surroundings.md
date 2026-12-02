@@ -2,9 +2,9 @@
 
 Site Planner can stream Google Photorealistic 3D Tiles as an opt-in live context. The proposed site continues to use the planner's own model, grading and survey. A render-only parcel cutout hides the existing mesh inside the boundary. The Google surface aligns visually at the parcel edge and never changes the underlying elevations or geometry. Google imagery and credits appear together in the live viewer only. Image exports and photo previews use Satellite (Mapbox then Esri) if available, or Illustrated. Scene packs continue to use the planner's own geometry.
 
-## Turn on the preview
+## Enable and verify
 
-1. Enable Map Tiles API and billing in the relevant Google Cloud project. Create a browser key restricted to that API and to the approved Vercel preview, production and local development referrers. Set `VITE_GOOGLE_MAPS_API_KEY` in the Vercel Preview and Production environments, then rebuild. No provider access occurs at build time or when the mode is off.
+1. Enable Map Tiles API and billing in the relevant Google Cloud project. Create a browser key restricted to that API and to the approved Vercel preview, production and local development referrers. Set `GOOGLE_MAPS_API_KEY` in the Vercel environment that should enable the mode, then rebuild. Production can be enabled without enabling Preview. The build also accepts `VITE_GOOGLE_MAPS_API_KEY` and gives an explicit shell value under that name precedence. No provider access occurs at build time or when the mode is off.
 2. Open parcel 469303 (535 Main St) or 488278 (1710 Meharry Blvd) in Site Planner. In 3D, choose Google 3D in the Surroundings control. Compare Aerial and Street, pan across the parcel edge, and inspect the seam, neighbouring road continuity, placement, in-view attribution and smoothness.
 3. Switch back and forth between modes. With a missing key, the original Satellite control stays in place. With a rejected key, the viewer reports the reason and falls back to Satellite, then Illustrated if the satellite layer can't load.
 4. Check a PNG snapshot and a native 4K still from the Google 3D view, and confirm neither includes Google tiles. The export uses the current camera with alternate surroundings.
