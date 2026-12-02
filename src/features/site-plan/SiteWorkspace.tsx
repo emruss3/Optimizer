@@ -6525,11 +6525,32 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               saved={shellSaved}
               parts={packageParts}
               planSvg={shellPlanSvg}
+              stillDataUrl={stillState.status === 'done' ? stillState.src : null}
               // the AI impression and the 4K pack act on the 3D view itself: they stay under Export in that view (Renders says so)
               choices={exportChoices.filter(c => c.key !== 'impression' && c.key !== 'render-4k')}
               blocked={exportBlocked}
               omReady={!!metrics}
               omBlockedReason={exportBlocked}
+              buildOmDeckInput={audience => {
+                const still = stillState.status === 'done' ? stillState.src : null;
+                const diligence = complianceList
+                  .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
+                  .map(f => f.label)
+                  .slice(0, 12);
+                return {
+                  audience,
+                  address: parcel.address ?? `Parcel ${parcelIdStr}`,
+                  schemeName: exportSchemeName,
+                  revision: scene?.identity.planRevision ?? null,
+                  zoning: (parcel.zoning as string | undefined) ?? layoutZoningBase ?? null,
+                  acres: mappedAcres ?? parcel.deeded_acres ?? null,
+                  marketLabel: null,
+                  planSvg: shellPlanSvg,
+                  stillDataUrl: still,
+                  financials: pricedFin,
+                  openDiligence: diligence,
+                };
+              }}
               onGenerateOmDeck={async audience => {
                 let downloadOmDeck: typeof import('./om/buildOmDeck').downloadOmDeck;
                 try {
@@ -6541,7 +6562,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   }
                   throw err;
                 }
-                const fin = pricedFin;
                 const still = stillState.status === 'done' ? stillState.src : null;
                 const diligence = complianceList
                   .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
@@ -6557,7 +6577,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   marketLabel: null,
                   planSvg: shellPlanSvg,
                   stillDataUrl: still,
-                  financials: fin,
+                  financials: pricedFin,
                   openDiligence: diligence,
                 });
               }}

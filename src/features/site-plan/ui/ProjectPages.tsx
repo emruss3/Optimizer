@@ -22,7 +22,8 @@ import {
   OM_AUDIENCE_LABEL,
   type OmAudience,
 } from '../om/audiences';
-import type { OmDeckModel } from '../om/deckModel';
+import type { OmDeckInput, OmDeckModel } from '../om/deckModel';
+import { OmDeckPreviewModal, OmDeckThumb, useOmPreviewModel } from '../om/OmDeckPreview';
 
 /** The land values as the pages receive them: still solving, or the answer (which may say why there is none). */
 export type LandState = { status: 'loading' | 'done'; data: PlanLandValue | null } | null;
@@ -889,11 +890,15 @@ export const DocumentsPage: React.FC<{
   blocked: string | null;
   /** Builds and downloads an audience OM PPTX from this revision. */
   onGenerateOmDeck?: (audience: OmAudience) => Promise<OmDeckModel | void>;
+  /** Same input the PPTX uses — drives the Callington-styled preview. */
+  buildOmDeckInput?: (audience: OmAudience) => OmDeckInput;
   omReady?: boolean;
   omBlockedReason?: string | null;
+  stillDataUrl?: string | null;
 }> = ({
   address, schemeName, revision, saved, parts, planSvg, choices, blocked,
-  onGenerateOmDeck, omReady = false, omBlockedReason = null,
+  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null,
+  stillDataUrl = null,
 }) => {
   const set = choices.find(c => c.key === 'set');
   const report = choices.find(c => c.key === 'report');
@@ -901,9 +906,11 @@ export const DocumentsPage: React.FC<{
   const [omBusy, setOmBusy] = useState(false);
   const [omError, setOmError] = useState<string | null>(null);
   const [omGaps, setOmGaps] = useState<string[] | null>(null);
+  const [omPreviewOpen, setOmPreviewOpen] = useState(false);
 
   const omWhy = omBlockedReason ?? (!onGenerateOmDeck ? 'OM export is not wired for this revision.' : null);
   const canOm = !!onGenerateOmDeck && omReady && !omWhy && !omBusy;
+  const previewModel = useOmPreviewModel(buildOmDeckInput, audience);
 
   async function runOm() {
     if (!onGenerateOmDeck || !canOm) return;
@@ -976,13 +983,40 @@ export const DocumentsPage: React.FC<{
           </div>
           <p className="mt-1.5 text-[13px] text-gray-600" data-testid="documents-om-audience-detail">{OM_AUDIENCE_DETAIL[audience]}</p>
           <p className="mt-2 text-[14px] text-gray-600">{schemeName} · {saved ? 'Saved' : 'Draft'} revision{revision ? <span className="font-mono"> {revision}</span> : null}</p>
-          <div className="mx-auto mt-3 w-full max-w-[22rem] rounded-lg border border-gray-300 bg-white p-4 shadow-sm" data-testid="documents-om-preview">
-            <div className="mb-2 h-2 w-1/2 rounded bg-gray-400" /><div className="mb-1 h-1.5 w-full rounded bg-gray-200" /><div className="mb-3 h-1.5 w-3/4 rounded bg-gray-200" />
-            {planSvg ? <Img svg={planSvg} alt="The site plan the package carries" className="max-h-40" /> : <div className="h-32 rounded bg-gray-50" />}
-            <div className="mt-3 grid grid-cols-2 gap-2"><div className="h-1.5 rounded bg-gray-200" /><div className="h-1.5 rounded bg-gray-200" /></div>
+          <div className="mx-auto mt-3 w-full max-w-[22rem]">
+            {omBusy ? (
+              <div
+                className="flex min-h-[14rem] items-center justify-center rounded-lg border border-gray-300 bg-[#FFFDF8] p-4 shadow-sm"
+                data-testid="documents-om-preview"
+              >
+                <ProgressRing
+                  label="Building the investment deck"
+                  typicalMs={60_000}
+                  size={72}
+                  runKey={audience}
+                  testid="documents-om-progress"
+                />
+              </div>
+            ) : previewModel ? (
+              <button
+                type="button"
+                className="block w-full text-left"
+                onClick={() => setOmPreviewOpen(true)}
+                title="Open full deck preview (matches PPTX / print PDF)"
+              >
+                <OmDeckThumb model={previewModel} planSvg={planSvg} stillDataUrl={stillDataUrl} />
+              </button>
+            ) : (
+              <div className="rounded-lg border border-gray-300 bg-white p-4 shadow-sm" data-testid="documents-om-preview">
+                <div className="mb-2 h-2 w-1/2 rounded bg-gray-400" /><div className="mb-1 h-1.5 w-full rounded bg-gray-200" /><div className="mb-3 h-1.5 w-3/4 rounded bg-gray-200" />
+                {planSvg ? <Img svg={planSvg} alt="The site plan the package carries" className="max-h-40" /> : <div className="h-32 rounded bg-gray-50" />}
+                <div className="mt-3 grid grid-cols-2 gap-2"><div className="h-1.5 rounded bg-gray-200" /><div className="h-1.5 rounded bg-gray-200" /></div>
+              </div>
+            )}
           </div>
           <p className="mt-3 text-sm text-gray-700">
             Builds a PPTX investment deck from this revision’s plan, proforma, and any attached still.
+            The preview uses the same Callington layout, type, and colors as the download.
             Figures are model output and preliminary — not verified SP, G3/G4, or photoreal.
           </p>
           {omWhy && <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-blocked">{omWhy}</p>}
@@ -1000,16 +1034,47 @@ export const DocumentsPage: React.FC<{
               data-testid="documents-om-generate"
               className="rounded-lg bg-blue-600 py-2 text-[15px] font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
               title="Download an audience PPTX built from this revision"
+              aria-busy={omBusy}
             >
               {omBusy ? 'Building deck…' : `Download ${OM_AUDIENCE_LABEL[audience]}`}
             </button>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-3">
-            <button type="button" disabled={!report || !!blocked} onClick={report?.run} data-testid="documents-preview-draft" className="rounded-lg border border-gray-300 bg-white py-2 text-[15px] text-gray-900 hover:bg-gray-50 disabled:opacity-40" title="Opens the scheme report: plan, tabulation and the solver receipts">Preview report</button>
-            <button type="button" disabled={!set || !!blocked || !!set.blocked} onClick={set?.run} data-testid="documents-exhibit-pdf" className="rounded-lg border border-gray-300 bg-white py-2 text-[15px] text-gray-900 hover:bg-gray-50 disabled:opacity-40" title="Site plan, aerial view, section and street profiles in one PDF">Exhibit set PDF</button>
+            <button
+              type="button"
+              disabled={!previewModel || !!blocked || omBusy}
+              onClick={() => setOmPreviewOpen(true)}
+              data-testid="documents-preview-draft"
+              className="rounded-lg border border-gray-300 bg-white py-2 text-[15px] text-gray-900 hover:bg-gray-50 disabled:opacity-40"
+              title="Opens the OM deck preview — same Callington formatting as the PPTX / print PDF"
+            >
+              Preview report
+            </button>
+            <button type="button" disabled={!set || !!blocked || !!set.blocked || omBusy} onClick={set?.run} data-testid="documents-exhibit-pdf" className="rounded-lg border border-gray-300 bg-white py-2 text-[15px] text-gray-900 hover:bg-gray-50 disabled:opacity-40" title="Site plan, aerial view, section and street profiles in one PDF">Exhibit set PDF</button>
           </div>
+          {/* Scheme report (solver receipts) remains under Exports → Open */}
+          {report && (
+            <button
+              type="button"
+              disabled={!!blocked}
+              onClick={report.run}
+              data-testid="documents-scheme-report"
+              className="mt-2 w-full rounded-lg border border-dashed border-gray-300 bg-transparent py-1.5 text-[13px] text-gray-600 hover:bg-gray-50 disabled:opacity-40"
+              title="Scheme report with plan, tabulation and solver receipts"
+            >
+              Open scheme report (solver receipts)
+            </button>
+          )}
         </Card>
       </div>
+      {omPreviewOpen && previewModel && (
+        <OmDeckPreviewModal
+          model={previewModel}
+          planSvg={planSvg}
+          stillDataUrl={stillDataUrl}
+          onClose={() => setOmPreviewOpen(false)}
+        />
+      )}
     </Page>
   );
 };
