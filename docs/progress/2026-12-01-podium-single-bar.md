@@ -36,3 +36,32 @@ on 680845).
 
 2D and 3D read the same `buildings` footprints (`generateMfPlan.ts` → `massingData.ts` / `buildScene.ts`), so the
 single bar is drawn and extruded from one outline.
+
+## Garage entries (release podium-garage-entry-frontage-1, 2026-12-02)
+
+Owner: "fix the choppy ground and garage entry on 488614 ... That needs to be fixed on all garage entries."
+
+**Engine.** The apron was the shortest line from the plate to any street run. On 488614 that is a side street touching
+the north-west corner, so the entry sat on a corner, as a sliver, off the frontage the app checks ("Drive stops here ·
+407 ft short"). With `mf_podium.garage_entry_rule = primary_frontage` (now on) the apron goes on the parcel's edge along
+its primary street, at least `garage_entry_corner_clear_ft` (60) from that edge's ends, at the shortest drive to the
+plate, full drive width, square. A plate on the street line gets a curb cut. No usable frontage: the old apron.
+
+| Parcel | Old: touches frontage · clear of ends | New |
+|---|---|---|
+| 488614 | no (392 ft off) | yes · 257 ft |
+| 691527 (808 Garfield) | no (583 ft off) | yes · 150 ft |
+| 553602 | no (300 ft off) | yes · 173 ft |
+| 487850 | yes · 8 ft (at the corner) | yes · 156 ft |
+| 488883 | yes · 8 ft | yes · 187 ft |
+| 412554 | yes · 3 ft | yes · 84 ft |
+| 680845 | yes · 6 ft | yes · 230 ft |
+| 595195 | none (landlocked) | none (landlocked) |
+
+Browser path: `fn_generate_mf_site_plan_v2_app` via PostgREST (anon), 488614: 200, the entry on 5th Ave N. The app's
+"drive does not reach the street" warning is gone in 2D and 3D. The wrap generator's entries come off side drives that
+already run from the street; podium plans were the broken case.
+
+**App (3D).** Every garage entry now gets its own apron across the verge to the street, and a garage inside a building
+no longer competes for the one site apron. Straight edges sent with a vertex part way along are read as one edge, so
+the apron is the entry's full width, not half of it.

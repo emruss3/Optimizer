@@ -186,7 +186,7 @@ describe('what the rendered view is given', () => {
   });
 });
 
-import { streetConnection } from './massingData';
+import { streetConnection, straightened } from './massingData';
 
 describe('exposedApron', () => {
   it('keeps only the part of an illustrative apron not covered by a mapped lane', () => {
@@ -325,5 +325,20 @@ describe('a parking structure in the model', () => {
     // and its two ends stand against those bars: no glass on them at all
     const beyond = data.windows.filter(w => w.id === 'east' && w.polygon.every(q => (q[1] ?? 0) < Math.min(wall[1]!, far[1]!) + 0.3 || (q[1] ?? 0) > Math.max(wall[1]!, far[1]!) - 0.3));
     expect(beyond).toHaveLength(0);
+  });
+});
+
+describe('garage entry aprons (owner, 12-02: choppy garage entry on 488614, "fixed on all garage entries")', () => {
+  const street: Array<[number, number]> = [[-50, 0], [50, 0]];
+  it('a 7.3 m mouth sent with a vertex half way along still gets a full-width apron', () => {
+    // the engine's entry: a 7.3 m by 6 m rectangle whose street edge carries a midpoint vertex
+    const entry: Array<[number, number]> = [[-3.65, 12], [0, 12], [3.65, 12], [3.65, 18], [-3.65, 18]];
+    const apron = streetConnection([entry], [street])!;
+    const xs = apron.map(p => p[0]);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(7.3, 5);
+  });
+  it('straightened drops only vertices on a straight run', () => {
+    expect(straightened([[0, 0], [5, 0], [10, 0], [10, 6], [0, 6], [0, 0]])).toEqual([[0, 0], [10, 0], [10, 6], [0, 6]]);
+    expect(straightened([[0, 0], [10, 0], [10, 6], [0, 6]])).toHaveLength(4);
   });
 });
