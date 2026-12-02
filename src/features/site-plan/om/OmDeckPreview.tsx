@@ -606,7 +606,7 @@ export function OmSlideView({
   );
 }
 
-/** Compact card thumbnail — title + overview stack, Callington colors. */
+/** Compact card thumbnail — scaled title slide (full overview lives in Preview). */
 export const OmDeckThumb: React.FC<{
   model: OmDeckModel;
   planSvg?: string | null;
@@ -614,8 +614,8 @@ export const OmDeckThumb: React.FC<{
 }> = ({ model, planSvg, stillDataUrl }) => {
   useEffect(() => { ensureOmFonts(); }, []);
   const title = model.slides.find(s => s.kind === 'title') ?? model.slides[0];
-  const overview = model.slides.find(s => s.kind === 'overview');
   const total = model.slides.length;
+  const scale = 0.42;
   return (
     <div
       data-testid="documents-om-preview"
@@ -630,19 +630,21 @@ export const OmDeckThumb: React.FC<{
       } as React.CSSProperties}
     >
       {title && (
-        <OmSlideView
-          model={model} slide={title} index={0} total={total}
-          planSvg={planSvg} stillDataUrl={stillDataUrl}
-        />
-      )}
-      {overview && (
-        <div style={{ borderTop: '1px solid var(--om-rule)' }}>
-          <OmSlideView
-            model={model} slide={overview}
-            index={Math.max(0, model.slides.indexOf(overview))}
-            total={total}
-            planSvg={planSvg} stillDataUrl={stillDataUrl}
-          />
+        <div style={{ height: 0, paddingBottom: `${(OM_H / OM_W) * scale * 100}%`, position: 'relative' }}>
+          <div style={{
+            position: 'absolute', inset: 0, overflow: 'hidden',
+          }}>
+            <div style={{
+              width: `${100 / scale}%`,
+              transform: `scale(${scale})`,
+              transformOrigin: 'top left',
+            }}>
+              <OmSlideView
+                model={model} slide={title} index={0} total={total}
+                planSvg={planSvg} stillDataUrl={stillDataUrl}
+              />
+            </div>
+          </div>
         </div>
       )}
       <div style={{
