@@ -66,6 +66,9 @@ describe('satellite ground geo', () => {
     const mercWide = satelliteImageSize(NASHVILLE, wide, 1024);
     expect(Math.abs(mapWide.width / mapWide.height / mercWide.mercAspect - 1)).toBeLessThan(0.01);
     expect(mapWide.width).toBeGreaterThan(mapWide.height);
+    // Mapbox 404s on a percent-encoded box (owner console, 12-02): brackets and commas go in the path as written.
+    expect(mapWide.url).toMatch(/\/static\/\[-86\.\d+,36\.\d+,-86\.\d+,36\.\d+\]\/\d+x\d+\?/);
+    expect(mapWide.url).not.toContain('%5B');
 
     const esriWide = esriImageryRequest(NASHVILLE, wide, 1024)!;
     const esriTall = esriImageryRequest(NASHVILLE, tall, 1024)!;
@@ -154,7 +157,7 @@ describe('loadSatelliteGround Mapbox → Esri fallback', () => {
 
   it('uses Esri directly when no Mapbox token is configured', async () => {
     stubTextureLoad();
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn(async (_url: string) => ({
       ok: true,
       status: 200,
       blob: async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' }),

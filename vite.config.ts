@@ -16,6 +16,11 @@ export default defineConfig({
   define: {
     __BUILD_SHA__: JSON.stringify(buildSha),
     __BUILD_TIME__: JSON.stringify(buildTime),
+    // Vercel can keep the existing non-prefixed name. Forward only this
+    // browser-restricted key, never all of the server's environment.
+    ...(!process.env.VITE_GOOGLE_MAPS_API_KEY?.trim() && process.env.GOOGLE_MAPS_API_KEY?.trim() ? {
+      'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(process.env.GOOGLE_MAPS_API_KEY.trim()),
+    } : {}),
   },
   resolve: {
     alias: {
