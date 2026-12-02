@@ -74,3 +74,38 @@ it.runIf(!!soffice)('updates the supported bid when absorption is edited in the 
   const recalculated = await recalc(wb);
   expect((recalculated.getWorksheet('11 Pricing')!.getCell('B7').value as { result: number }).result).toBe(31328);
 }, 300000);
+
+function houseWorkbook(lag: number) {
+  const houseSpecs = forSaleSpecs(HEIMAN_FIN, HEIMAN_SRC, 1, 'sf');
+  const { values } = forSaleCase(houseSpecs, { land: 75000, askingPrice: 85000, home_sf: 2110,
+    vertical_psf: 175.93, price_per_home: 605570, sitework: 25000, city_fees: 8000,
+    site_months: 1, build_months: 7, sale_lag_months: lag, gc_sitework_share: 0.5,
+    price_growth: 0.035, cost_growth: 0.02 });
+  const result = runForSale(values);
+  return { values, result, workbook: buildForSaleWorkbook({ specs: houseSpecs, values, result,
+    address: 'House fixture', askingPrice: 85000, zoning: null, planLine: 'One house' }) };
+}
+
+it('prints the single-house decision and exports live price, closing and construction stresses', async () => {
+  const sheet = (await houseWorkbook(1).workbook).getWorksheet('01 Deal Summary')!;
+  expect(sheet.pageSetup.printArea).toMatch(/^A1:B\d+$/);
+  for (const label of ['Profit with resale down 5%', 'Profit with closing 3 months later', 'Profit with direct build cost up 10%']) {
+    const row = sheet.getColumn(1).values.findIndex(value => value === label);
+    expect(sheet.getCell(row, 2).formula).toContain('in_price_per_home');
+  }
+});
+
+it.runIf(!!soffice).each([0, 1])('ties each single-house stress to monthly cash flows with sale lag %i', async lag => {
+  const { values, result, workbook } = houseWorkbook(lag);
+  const sheet = (await recalc(await workbook)).getWorksheet('01 Deal Summary')!;
+  const checks = [
+    ['Profit with resale down 5%', runForSale({ ...values, price_per_home: values.price_per_home * 0.95 }).totals.profit],
+    ['Profit with closing 3 months later', runForSale({ ...values, sale_lag_months: lag + 3 }).totals.profit],
+    ['Profit with direct build cost up 10%', runForSale({ ...values, vertical_psf: values.vertical_psf * 1.10 }).totals.profit],
+    ['Break-even gross resale at closing', result.totals.totalCost / (1 - values.selling_cost_pct)],
+  ] as const;
+  for (const [label, expected] of checks) {
+    const row = sheet.getColumn(1).values.findIndex(value => value === label);
+    expect(sheet.getCell(row, 2).result, label).toBeCloseTo(expected, 2);
+  }
+}, 300000);
