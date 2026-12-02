@@ -157,3 +157,39 @@ costs, etc." (with the Callington Carlyle workbook's capital budget as the examp
   $/unit, share and source. Editing a line moves the case's hard cost per GSF or soft-cost share, so the cash flow,
   returns and export follow; unedited lines share the rest in template proportion; reset returns a line to proportion.
 - Excel: 05 Budget & Basis lists the hard and soft line items as shares of calc_hard and calc_soft (live formulas).
+
+# Curbs on every road; driveways from a lot's own street (2026-12-02)
+
+Owner: "The curbs should be on every road." and, on 1500 22nd Ave N: "You have like an extra driveway or something
+happening."
+
+- App (render3d/siteScene.ts): the streets laid between parcels where no street line is mapped (streetGaps) now carry
+  the same curb as a mapped street (planCurb) wherever the strip meets ground; open where it meets another street, a
+  mapped road or the plan's pavement. Rendered look only, as for mapped streets. Test: streetGaps.test.ts.
+- Engine (release sf-driveway-own-frontage-1): 668211 is a through lot (22nd Ave N west, a street east and south). Its
+  back lot fronts 22nd Ave N for 200 ft but was a flag lot with a 109 ft drive in from the east street into the corner of
+  its house. fn_sf_v1_frontage_drive redraws a drive that enters away from its lot's own frontage straight from that
+  frontage (shortest that is at least 20 ft); plan_core matches drives to houses by geometry (lots and drives are not
+  index-aligned after re-lotting) and turns the parcel's street edges into its rotated frame. Measured: 668211 drive
+  1,476 -> 290 sf, house overlap 21 -> 0 sf (plan and candidates); 425227, 552015, 562301, 670783, 675128 unchanged.
+  PostgREST anon 200 for fn_sf_v1_plan_app and fn_sf_v1_candidates_app. On in fn_sf_v1_params (driveway_own_frontage).
+
+# Two-story homes with garages by default; the AI editor can change houses and driveways live (2026-12-02)
+
+Owner: "we are defaulting to single-story houses w/ no garage. Almost every house built today is 2 story with a
+garage." and "The ai feedback doesn't actually change the design live ... It's just posting a note to a table for a
+future engine session to grab."
+
+- Engine (release sf-house-two-story-garage-1): training.house_catalog (CubiCasa5k) is 3,851 one-story/no-garage plans
+  of ~4,980 and fn_sf_v1_house_fit ranked three bedrooms first (a two-story drawing shows one floor), so ranches won.
+  With house_prefer_two_story_garage (now on in fn_sf_v1_params) the order is two-story with garage, garage, two-story,
+  bedrooms, footprint; 16 candidates are tried. Measured on 668211, 425227, 670783, 562301, 552015, 675128: houses 15 ->
+  15, two-story 2 -> 15, garage 4 -> 15, lots unchanged. PostgREST anon 200 (plan and candidates).
+- Why notes did not change the design: the AI editor could only use the settings in training.ai_param_space, which for
+  single-family were street-pattern and lot settings; every note about houses, driveways, rendering or zoning came back
+  "engine can't change" and was stored as open. Added seven single-family settings (two-story with garage, footprint
+  share, min and max footprint, minimum bedrooms, own-frontage and square driveways); a footprint change on 668211 moves
+  the houses from 1,190 to 1,711 sf average, live. api/plan-feedback.js now tells the model these are house and driveway
+  levers, and to say plainly when a note is an app drawing bug (logged to fix) rather than implying a later engine run.
+- Still not live from a note: zoning changes (the rezoning picker is an app control the editor cannot set yet, and the
+  subdivision engine does not read a rezoned district), and 3D drawing bugs (code fixes).
