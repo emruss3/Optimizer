@@ -121,6 +121,13 @@ export function projectPx(cam: THREE.PerspectiveCamera, p_ft: [number, number, n
   return [Math.round((v.x * 0.5 + 0.5) * width * 100) / 100, Math.round((0.5 - v.y * 0.5) * height * 100) / 100];
 }
 
+/** Metadata only: a proposed reference grid is not an existing-conditions survey. */
+export function renderTerrainCoverage(isDesignReference: boolean): string {
+  return isDesignReference
+    ? 'Design visualization from interpolated proposed contours. Edge elevations are held outside the supported hull. Not an as-built survey or earthwork quantities.'
+    : `Sampled on a 20 ft grid over the parcel and a 100 ft margin. Past that there are no elevations: the edge is held and eased to one level over ${Math.round(60 / FT)} ft.`;
+}
+
 /** Local-only benchmark camera. Regular hosted requests do not change. */
 export function cameraFromLiveView(camera: THREE.PerspectiveCamera, target: THREE.Vector3, width: number, height: number): JobCamera {
   if (width < 16 || height < 16 || !Number.isFinite(camera.fov) || camera.zoom !== 1 ||
@@ -350,7 +357,7 @@ export async function buildRenderJob(
         source: terrain.source, datum: 'NAVD88', samples: terrain.samples,
         zero_elevation_ft: terrain.zeroFt,
         sampled_range_ft: terrain.rangeFt,
-        coverage: `Sampled on a 20 ft grid over the parcel and a 100 ft margin. Past that there are no elevations: the edge is held and eased to one level over ${Math.round(60 / FT)} ft.`,
+        coverage: renderTerrainCoverage(!!data.referenceGrade),
         grading: grade?.grading ?? null,
         pads: grade?.padList ?? [],
       } : null,
