@@ -724,7 +724,9 @@ export function buildMassingData(
   const mappedRoads = new Set(drawable.filter(el => el.type === 'road').map(el => el.id));
   // every garage entry meets the street on its own (owner, 12-02: "That needs to be fixed on all garage entries"); a
   // garage inside a building is not a mouth to the street, so it never competes with the entry for the one site apron
-  const garageEntryIds = new Set(drawable.filter(el => el.properties?.garageEntry === true || el.properties?.kind === 'garage_entry').map(el => el.id));
+  // and so does every house's driveway (owner notes 12-02: "The driveways and sidewalks don't align correctly"): one
+  // apron per driveway across the verge and walk, not one for the whole site
+  const garageEntryIds = new Set(drawable.filter(el => el.properties?.garageEntry === true || el.properties?.kind === 'garage_entry' || pavementKind(el) === 'driveway').map(el => el.id));
   const structuredGarages = new Set(drawable.filter(el => el.type === 'parking' && el.properties?.structured === true).map(el => el.id));
   const ringOf = (q: MassingPolygon) => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
   const roadLines = roads.map(r => r.path.map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]));
@@ -743,7 +745,7 @@ export function buildMassingData(
     const drawn = polygons.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(p => p.polygon);
     for (const polygon of exposedApron(mouth, drawn)) {
       polygons.push({ id: apronN ? `illustration:street-connection:${apronN}` : 'illustration:street-connection', kind: 'drive', polygon,
-        elevation: 0.15, color: TYPE_COLORS.circulation ?? [150, 150, 150, 255], label: entries.length ? 'Garage entry apron (illustration)' : 'Drive apron (illustration)' });
+        elevation: 0.15, color: TYPE_COLORS.circulation ?? [150, 150, 150, 255], label: 'Drive apron (illustration)' });
       apronN++;
     }
   }
