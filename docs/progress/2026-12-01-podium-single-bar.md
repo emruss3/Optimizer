@@ -109,3 +109,37 @@ and sidewalks don't align correctly." (425227), "The driveway is messed up, and 
   562301, 670783 drives reach their houses; lot counts unchanged. fn_sf_v1_plan_app via PostgREST (anon): 200.
 - App (3D): every house driveway gets its own apron across the verge and walk to the street.
 - Not re-run: the 110-parcel cohort guard (lot counts cannot change: only driveways are redrawn, after the lots).
+
+# 3D ground rough-graded; parking lots and drives on one plane each (app only, 2026-12-02)
+
+Owner: "The topography looks very lumpy. We need to look at our cut/fill model. Any developer would smooth out the
+sidewalks, parking lots, etc."
+
+- Cause: on plans with street centerlines (gradeDesigned) parking lots and drives followed the raw 1 m USGS survey, so
+  every hummock in the DEM showed through the pavement; ground between the buildings did the same on every plan.
+- terrain.ts roughGraded: inside the work window the survey is box-blurred at 12 m (ROUGH_GRADE_RADIUS_M) on a 3 m grid
+  and blended back to the raw survey within 24 m of the window edge; outside the window the survey is unchanged.
+- terrain.ts pavedPlanes: touching paved pieces (within 1 m) are joined and each group gets one least-squares plane,
+  capped at 4% (GRADE_MAX), with 3:1 tie-ins to the ground around it.
+- Cut/fill is still measured against the raw survey, so the earthwork quantity now includes the smoothing.
+- Tests: render3d/roughGrade.test.ts (0.5 m hummocks under 0.1 m inside the window, survey unchanged outside, touching
+  pieces on one plane of at most 4%). render3d suite 173/173.
+- Not done: a close-up before/after render of a parking lot (the harness hung at the zoom step); the street view of
+  535 Main shows a flat lot and walk.
+- Earthwork pricing is still one TDOT highway-excavation $/CY (site.excavation_cy) for cut and fill alike; there is no
+  soil data in the database.
+
+# For-sale Financials: Sale comps card; negatives in parentheses (2026-12-02)
+
+Owner: "On the financial model, don't we have sale comps for single family homes we can pull in?" and "negative numbers
+should be () so it's easier to follow."
+
+- Engine (release new-home-comps-list-1): public.fn_new_home_comps(ogc_fid) returns the recorded new-home sales behind
+  the for-sale price, one row each (address, date, price, heated SF, $/SF, year built, type, distance), with the same
+  radius (1 mi), lookback (48 months) and $50-2,000/SF filter as fn_plan_proforma's pricing. 425227: 15 sales, median
+  $493/SF, identical to cost.fn_new_home_pricing. PostgREST as anon: 200. Drift empty.
+- App: a Sale comps card on the for-sale Financials with the Map/Satellite comps map and the table; untick a sale to
+  leave it out; "Use $X a home" sets the sale price from the median $/SF times the design's home size.
+- Data gap, not fixed: cost.public_building holds 12,458 buildings built up to 2023, so new-home comps stop at sales in
+  2024 though deeds run to 2026-11. Re-pulling the full assessor building file would let the lookback shorten.
+- Money and percent figures show negatives as ($0.74M); values that round to zero carry no sign.

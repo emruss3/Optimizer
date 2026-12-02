@@ -82,7 +82,7 @@ export const ProjectTabsBar: React.FC<{
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   return (
     <div className="flex flex-shrink-0 items-center border-b border-gray-200 bg-white px-4" data-testid="project-tabs">
-      <div role="tablist" aria-label="Project" className="flex min-w-0 max-w-full gap-2 overflow-x-auto">
+      <div role="tablist" aria-label="Project" className="flex min-w-0 max-w-full gap-2 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {PROJECT_TABS.map(t => {
           const active = t.key === tab;
           return (

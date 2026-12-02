@@ -13,6 +13,7 @@ import { LandAcquisition } from './LandAcquisition';
 import { landBasisLabel, type LandTerms } from './supportedLand';
 import { missingSaleBasis, forSaleLand, runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 import { usd, mm, pc, tableWidth, FIN_PAGE } from './FinancialsV5';
+import { SaleComps, type SaleCompSet } from './SaleComps';
 
 type Unit = 'usd' | 'pct' | 'months' | 'per_month' | 'psf' | 'sf' | 'homes';
 interface Spec { key: ForSaleKey; label: string; group: 'Program and price' | 'Cost' | 'Cadence' | 'Loan' | 'Waterfall'; unit: Unit; value: number; source: string; ref: string; chosen?: boolean; locked?: boolean }
@@ -227,7 +228,9 @@ export const ForSaleFinancials: React.FC<{
   sources?: SourcesState | undefined;
   overrides?: ForSaleEdits;
   onOverrides?: React.Dispatch<React.SetStateAction<ForSaleEdits>>;
-}> = ({ fin, ogcFid, address, homes, kind, planKey, planLine, initialSources, ...ctl }) => {
+  /** for tests: sale comps already fetched */
+  initialComps?: SaleCompSet;
+}> = ({ fin, ogcFid, address, homes, kind, planKey, planLine, initialSources, initialComps, ...ctl }) => {
   const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
   const src = ctl.sources ?? srcInner;
   const [overInner, setOverInner] = useState<ForSaleEdits>({});
@@ -350,6 +353,11 @@ export const ForSaleFinancials: React.FC<{
           ['Levered IRR', pc(r.returns.irr), `${mult(r.returns.multiple)} equity multiple · ${r.timeline.duration} months`],
         ] as const).map(([k, v, s]) => <div key={k} className="p-4"><div className="text-[13px] text-gray-600">{k}</div><div className="text-[28px] font-semibold tabular-nums text-gray-900">{v}</div><div className="text-[12px] text-gray-500">{s}</div></div>)}
       </div>
+      <Card title="Sale comps" testid="fs-sale-comps"
+        subtitle="Recorded sales of new homes near the parcel: the sales the engine priced from. Untick a sale to leave it out and use the median of the rest.">
+        <SaleComps ogcFid={ogcFid} homeSf={values.home_sf} pricePerHome={values.price_per_home} {...(initialComps ? { initial: initialComps } : {})}
+          onUsePrice={price => setOver(o => ({ ...o, price_per_home: price }))} />
+      </Card>
       <Card title="Capital over time" subtitle="Equity and the loan each rise to one peak while the first homes are built, then fall as closings repay the loan and return equity." testid="fs-capital">
         <CapitalChart r={r} />
       </Card>
