@@ -426,6 +426,11 @@ def slot_material(slot):
         bsdf.inputs["Coat Weight"].default_value = 1.0
         bsdf.inputs["Coat Roughness"].default_value = 0.0
         bsdf.inputs["Specular IOR Level"].default_value = 1.0
+    elif slot == "soil":
+        fine, broad = _noise(nt, 110.0, 2.0), _noise(nt, 3.5, 2.0)
+        link(_mix(nt, _mix(nt, tint, broad.outputs["Fac"], 0.13), fine.outputs["Fac"], 0.12), bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 0.97
+        _bump(nt, bsdf, fine.outputs["Fac"], 0.42, 0.006)
     elif slot == "asphalt":
         fine, broad = _noise(nt, 40.0), _noise(nt, 0.35, 3.0)
         link(_mix(nt, _mix(nt, tint, broad.outputs["Fac"], 0.35), fine.outputs["Fac"], 0.25), bsdf.inputs["Base Color"])

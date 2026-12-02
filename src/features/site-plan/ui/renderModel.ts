@@ -19,6 +19,7 @@ export type Surface =
   | 'asphalt'
   | 'pavers'
   | 'grass'
+  | 'soil'       // exposed mineral topsoil at landscaped edges
   | 'mulch'      // shredded-bark mulch in a planting bed
   | 'site-hatch'
   | 'railing'    // a balustrade of thin bars: see-through between them

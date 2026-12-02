@@ -23,7 +23,7 @@ import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePl
 import { drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
 import { GROUND } from './groundLayers';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
-import { approachCut, approachGeometry, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, walkScoring, type ApproachAnchor } from './streetDetails';
+import { approachCut, approachGeometry, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
 // ez-tree carries its bark and leaf pictures inside it (about 4 MB): it is fetched only when a model
@@ -710,7 +710,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     // under an approach slab nothing else is drawn: the lawn, a driveway, or the plan's own walk at the same height
     // (two coincident surfaces shadow each other black in Cycles: The Lanes front entry, 11-30)
-    const groundSheet = owner === 'ground' || key === 'grass|flat';
+    const groundSheet = owner === 'ground' || key === 'grass|flat' || key === 'soil|flat' || key === 'grass|fringe';
     if ((cuts.length || poolCuts.length) && (groundSheet || owner.startsWith('driveway:') || /^pavement:.*(path|walk)/i.test(owner))) {
       const clipped = cutGround(painted, groundSheet ? [...cuts, ...poolCuts] : owner.startsWith('driveway:') ? apronCuts : cuts);
       if (clipped !== painted) painted.dispose();
@@ -861,6 +861,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     return Math.min(min, segmentDistance2(seg, x, y));
   }, Infinity));
   let vergeBudget = opts.light ? 420 : 1450;
+  let soilBudget = opts.light ? 650 : 2300;
   for (const [index, r] of data.roads.entries()) {
     owner = `street:${r.id ?? index}`;
     put(real ? 'grass|flat' : 'concrete|flat', ribbon(r.path, 13.4, GROUND.roadVergeInner), real ? LAWN : WALK);
@@ -874,6 +875,14 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       owner = `street:${r.id ?? index}:${part.part}`;
       const key = part.part === 'asphalt' ? 'asphalt|flat' : part.part === 'joint' ? 'plain|flat' : 'concrete|solid';
       put(key, part.geometry, part.color);
+    }
+    if (real && soilBudget > 1) {
+      const soil = vergeSoil(r.path, crossing, soilBudget);
+      if (soil) {
+        soilBudget -= soil.getAttribute('position').count / 3;
+        owner = `street:${r.id ?? index}:verge-soil`;
+        put('soil|flat', soil, [139, 111, 82, 255]);
+      }
     }
     if (real && vergeBudget > 0) {
       const blades = vergeFringe(r.path, crossing, vergeBudget);

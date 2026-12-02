@@ -9,7 +9,7 @@ import { groundPhotoFinish } from './photoSurfaces';
 import type { Surface } from '../ui/renderModel';
 
 export type { Surface };
-type Drawn = 'siding' | 'batten' | 'brick' | 'shingle' | 'metal' | 'membrane' | 'wood' | 'plaster' | 'panel' | 'concrete' | 'asphalt' | 'grass' | 'mulch';
+type Drawn = 'siding' | 'batten' | 'brick' | 'shingle' | 'metal' | 'membrane' | 'wood' | 'plaster' | 'panel' | 'concrete' | 'asphalt' | 'grass' | 'mulch' | 'soil';
 
 interface Tile { map: THREE.Texture; bump: THREE.Texture; bumpScale: number; roughness: number; metalness?: number }
 
@@ -243,6 +243,20 @@ const DRAW: Record<Drawn, () => Tile> = {
     speckle(x, S, 16000, 205, 255, r, 0.16);
     speckle(y, S, 16000, 100, 160, r, 0.4);
     return { map: finish(c, 23, 23, true), bump: finish(b, 23, 23, false), bumpScale: 0.12, roughness: 1 };
+  },
+  soil: () => {
+    const S = 256, r = rng(4949);
+    const [c, x] = canvas(S), [b, y] = canvas(S);
+    x.fillStyle = '#cebcaa'; x.fillRect(0, 0, S, S);
+    y.fillStyle = '#808080'; y.fillRect(0, 0, S, S);
+    speckle(x, S, 12700, 105, 240, r, 0.6);
+    speckle(y, S, 11000, 52, 201, r, 0.73);
+    // Fine pale grains, sized in metres by the tile, not inch-sized stones.
+    for (let j = 0; j < 560; j++) {
+      x.fillStyle = r() > 0.72 ? '#e8dcc8' : '#897865';
+      x.fillRect(r() * S, r() * S, 0.5 + r() * 1.1, 0.5 + r() * 0.9);
+    }
+    return { map: finish(c, 0.68, 0.68, true), bump: finish(b, 0.68, 0.68, false), bumpScale: 0.008, roughness: 0.97 };
   },
   // shredded bark until the photographed mulch arrives: brown flakes on dark soil, about 2 m to a tile
   mulch: () => {
