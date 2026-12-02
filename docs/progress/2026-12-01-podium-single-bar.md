@@ -173,3 +173,23 @@ happening."
   index-aligned after re-lotting) and turns the parcel's street edges into its rotated frame. Measured: 668211 drive
   1,476 -> 290 sf, house overlap 21 -> 0 sf (plan and candidates); 425227, 552015, 562301, 670783, 675128 unchanged.
   PostgREST anon 200 for fn_sf_v1_plan_app and fn_sf_v1_candidates_app. On in fn_sf_v1_params (driveway_own_frontage).
+
+# Two-story homes with garages by default; the AI editor can change houses and driveways live (2026-12-02)
+
+Owner: "we are defaulting to single-story houses w/ no garage. Almost every house built today is 2 story with a
+garage." and "The ai feedback doesn't actually change the design live ... It's just posting a note to a table for a
+future engine session to grab."
+
+- Engine (release sf-house-two-story-garage-1): training.house_catalog (CubiCasa5k) is 3,851 one-story/no-garage plans
+  of ~4,980 and fn_sf_v1_house_fit ranked three bedrooms first (a two-story drawing shows one floor), so ranches won.
+  With house_prefer_two_story_garage (now on in fn_sf_v1_params) the order is two-story with garage, garage, two-story,
+  bedrooms, footprint; 16 candidates are tried. Measured on 668211, 425227, 670783, 562301, 552015, 675128: houses 15 ->
+  15, two-story 2 -> 15, garage 4 -> 15, lots unchanged. PostgREST anon 200 (plan and candidates).
+- Why notes did not change the design: the AI editor could only use the settings in training.ai_param_space, which for
+  single-family were street-pattern and lot settings; every note about houses, driveways, rendering or zoning came back
+  "engine can't change" and was stored as open. Added seven single-family settings (two-story with garage, footprint
+  share, min and max footprint, minimum bedrooms, own-frontage and square driveways); a footprint change on 668211 moves
+  the houses from 1,190 to 1,711 sf average, live. api/plan-feedback.js now tells the model these are house and driveway
+  levers, and to say plainly when a note is an app drawing bug (logged to fix) rather than implying a later engine run.
+- Still not live from a note: zoning changes (the rezoning picker is an app control the editor cannot set yet, and the
+  subdivision engine does not read a rezoned district), and 3D drawing bugs (code fixes).
