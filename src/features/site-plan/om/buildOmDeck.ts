@@ -464,10 +464,18 @@ function renderHeroMedia(
     });
     y += 0.85;
   }
-  const img = media.still || (media.plan ? svgToDataUrl(media.plan) : null);
+  const wantStill = s.includeStill !== false && !!media.still;
+  const wantPlan = s.includePlan === true && !!media.plan;
+  const img = wantStill
+    ? media.still!
+    : wantPlan
+      ? svgToDataUrl(media.plan!)
+      : (media.still || (media.plan ? svgToDataUrl(media.plan) : null));
+  const hasRows = !!s.rows?.length;
+  const imgW = hasRows ? 8.2 : W - 2 * M;
   if (img) {
     try {
-      slide.addImage({ data: img, x: M, y: y, w: 8.2, h: 4.2 });
+      slide.addImage({ data: img, x: M, y: y, w: imgW, h: 4.2 });
     } catch { /* ignore */ }
   }
   if (s.rows?.length) {
@@ -489,6 +497,55 @@ function renderHeroMedia(
       });
     });
   }
+  addFooter(slide, model, page, total, s.note);
+}
+
+/** Floor-plan / elevation plate grid. */
+function renderMediaPlates(
+  pptx: PptxGenJS,
+  model: OmDeckModel,
+  s: OmSlide,
+  page: number,
+  total: number,
+) {
+  const slide = creamSlide(pptx);
+  let y = addSplitHeadline(slide, s.title, s.titleLine2, 0.28, 36);
+  if (s.narrative) {
+    slide.addText(s.narrative, {
+      x: M, y: y + 0.02, w: W - 2 * M, h: 0.55,
+      fontSize: 14, color: INK, fontFace: BODY, valign: 'top',
+    });
+    y += 0.65;
+  }
+  const plates = (s.plates ?? []).slice(0, 6);
+  const cols = plates.length <= 2 ? plates.length || 1 : plates.length <= 4 ? 2 : 3;
+  const rows = Math.ceil(plates.length / cols) || 1;
+  const gap = 0.22;
+  const cellW = (W - 2 * M - gap * (cols - 1)) / cols;
+  const cellH = Math.min(3.6, (5.2 - y) / rows - 0.35);
+  plates.forEach((p, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const x = M + col * (cellW + gap);
+    const py = y + row * (cellH + 0.35);
+    slide.addShape('rect', {
+      x, y: py, w: cellW, h: cellH, fill: { color: WASH },
+    });
+    const data = p.image
+      || (p.svg ? svgToDataUrl(p.svg) : null);
+    if (data) {
+      try {
+        slide.addImage({
+          data,
+          x: x + 0.08, y: py + 0.08, w: cellW - 0.16, h: cellH - 0.16,
+        });
+      } catch { /* ignore */ }
+    }
+    slide.addText(p.label, {
+      x, y: py + cellH + 0.04, w: cellW, h: 0.28,
+      fontSize: 11, color: INK, fontFace: BODY, align: 'center',
+    });
+  });
   addFooter(slide, model, page, total, s.note);
 }
 
@@ -843,7 +900,7 @@ export function createOmPresentation(
   pptx.layout = 'OM_CALLINGTON';
   pptx.author = 'Parcel Proforma';
   pptx.title = `${model.fileStem}`;
-  pptx.subject = `${model.audienceLabel} (model output · preliminary)`;
+  pptx.subject = `${model.audienceLabel} (preliminary)`;
   // Callington theme typefaces
   try {
     (pptx as unknown as { theme?: { headFontFace?: string; bodyFontFace?: string } }).theme = {
@@ -863,6 +920,9 @@ export function createOmPresentation(
     } else if (s.kind === 'pricing_band') renderPricingBand(pptx, model, s, page, total);
     else if (s.kind === 'kpi_band') renderKpiBand(pptx, model, s, page, total, mediaPack);
     else if (s.kind === 'hero_media') renderHeroMedia(pptx, model, s, page, total, mediaPack);
+    else if (s.kind === 'floor_plans' || s.kind === 'elevations') {
+      renderMediaPlates(pptx, model, s, page, total);
+    }
     else if (s.kind === 'returns') renderReturnsSlide(pptx, model, s, page, total);
     else if (s.kind === 'risks' && s.riskTable?.length) renderRisksSlide(pptx, model, s, page, total);
     else if (s.kind === 'sources_uses') renderSourcesUsesSlide(pptx, model, s, page, total);
@@ -887,10 +947,15 @@ export function createOmPresentation(
 }
 
 export async function buildOmDeckPptx(input: OmDeckInput): Promise<{ model: OmDeckModel; pptx: PptxGenJS }> {
-  const model = buildOmDeckModel(input);
+  const { resolveElevationDataUrls } = await import('./omMedia');
+  const elevations = input.elevations?.length
+    ? await resolveElevationDataUrls(input.elevations)
+    : input.elevations ?? null;
+  const resolved: OmDeckInput = { ...input, elevations };
+  const model = buildOmDeckModel(resolved);
   const pptx = createOmPresentation(model, {
-    planSvg: input.planSvg,
-    stillDataUrl: input.stillDataUrl,
+    planSvg: resolved.planSvg,
+    stillDataUrl: resolved.stillDataUrl,
   });
   return { model, pptx };
 }

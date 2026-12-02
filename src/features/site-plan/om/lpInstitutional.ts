@@ -45,6 +45,18 @@ const perUnitNum = (f: FinancialsResult | null, total: number | null | undefined
 const perUnit = (f: FinancialsResult | null, total: number | null | undefined): string =>
   money(perUnitNum(f, total));
 
+/** Sum known amounts; return null when every input is missing (never coerce to $0). */
+function sumNullable(...vals: Array<number | null | undefined>): number | null {
+  let sum = 0;
+  let any = false;
+  for (const v of vals) {
+    if (v == null || !Number.isFinite(v)) continue;
+    sum += v;
+    any = true;
+  }
+  return any ? sum : null;
+}
+
 function flagLines(flags: string[] | undefined): string[] {
   if (!flags?.length) return [];
   return flags
@@ -79,7 +91,7 @@ export function buildLpInstitutionalSlides(
           ? ` (${pct(f.yield_and_coverage.stabilized_yield_on_cost, 2)} yield on cost)`
           : '')
         + (f.revenue?.hold_years != null ? ` over a ${f.revenue.hold_years}-year hold.` : '.')
-      : 'Proforma is not priced for this revision — figures below show dashes until Financials completes.'),
+      : 'The proforma is not priced yet — figures below show dashes until underwriting completes.'),
     tables: [
       {
         head: ['Sources', 'Amount', 'Per unit'],
@@ -98,15 +110,10 @@ export function buildLpInstitutionalSlides(
         body: [
           ['Land', money(f?.uses?.land), perUnit(f, f?.uses?.land ?? null)],
           ['Building', money(f?.uses?.building), perUnit(f, f?.uses?.building ?? null)],
-          ['Soft costs & fees', money(
-            f?.uses
-              ? (f.uses.soft_costs ?? 0) + (f.uses.city_fees ?? 0) + (f.uses.developer_fee ?? 0)
-                + (f.uses.financing_fee ?? 0)
-              : null,
-          ), '—'],
-          ['Reserves', money(
-            f?.uses ? (f.uses.interest_reserve ?? 0) + (f.uses.operating_deficit ?? 0) : null,
-          ), '—'],
+          ['Soft costs & fees', money(sumNullable(
+            f?.uses?.soft_costs, f?.uses?.city_fees, f?.uses?.developer_fee, f?.uses?.financing_fee,
+          )), '—'],
+          ['Reserves', money(sumNullable(f?.uses?.interest_reserve, f?.uses?.operating_deficit)), '—'],
           ['Total uses', money(f?.uses?.total_uses), perUnit(f, f?.uses?.total_uses ?? null)],
         ],
       },
@@ -175,18 +182,18 @@ export function buildLpInstitutionalSlides(
         ? `a unit, modeled Year ${f.revenue.hold_years} exit`
         : 'a unit, modeled exit value',
     ],
-    note: 'Ground-up basis from this revision’s engine — not an acquisition / receiver purchase price.',
+    note: 'Ground-up development basis from this underwriting — not an acquisition purchase price.',
   });
 
-  // ── 4. Site / location — hero media + short copy (Callington LOCATION) ──
+  // ── 4. Location — hero massing still + fact rows (Callington LOCATION) ──
   slides.push({
     kind: 'hero_media',
     title: 'Location',
     narrative: [
       input.marketLabel ? `The site is within ${input.marketLabel}.` : `${input.address}.`,
       input.zoning ? `Zoning ${input.zoning}.` : null,
-      input.acres != null ? `${input.acres.toFixed(2)} acres on the parcel ring.` : null,
-      'Demographics rings and CoStar submarket tables are not first-class OM inputs yet — listed under package gaps.',
+      input.acres != null ? `${input.acres.toFixed(2)} acres.` : null,
+      'Full demographic rings and third-party submarket tables are listed under package gaps when not attached.',
     ].filter(Boolean).join(' '),
     rows: [
       ['Address', input.address],
@@ -195,20 +202,54 @@ export function buildLpInstitutionalSlides(
       ['Acres', input.acres != null ? input.acres.toFixed(2) : '—'],
       ['Units financed', units != null ? String(units) : '—'],
     ],
-    includePlan: true,
     includeStill: true,
-    note: 'Site plate and massing still from this revision. Location narrative is parcel-level, not a full market study.',
+    includePlan: false,
+    note: 'Massing still from the current scheme. Location narrative is parcel-level, not a full market study.',
   });
 
-  // ── 5. Property overview — mix table + still, no KPI card cluster ──
+  // ── 5. Site plan plate (Callington site / plan page) ──
+  if (input.planSvg) {
+    slides.push({
+      kind: 'hero_media',
+      title: 'Site plan',
+      narrative: 'The proposed site plan for this scheme, drawn from the current layout.',
+      includePlan: true,
+      includeStill: false,
+      note: 'Preliminary plan plate — not a survey or stamped civil set.',
+    });
+  }
+
+  // ── 6. Floor plans from assigned concept homes ──
+  if (input.floorPlans?.length) {
+    slides.push({
+      kind: 'floor_plans',
+      title: 'Floor plans',
+      narrative: 'Schematic floor plans for the concept homes assigned on this scheme.',
+      plates: input.floorPlans.slice(0, 6).map(p => ({ label: p.label, svg: p.svg })),
+      note: 'Catalogue floor plates — schematic, not construction documents.',
+    });
+  }
+
+  // ── 7. Elevations from catalogue packs ──
+  if (input.elevations?.length) {
+    slides.push({
+      kind: 'elevations',
+      title: 'Elevations',
+      narrative: 'Front elevations for assigned concept homes with catalogue elevation packs.',
+      plates: input.elevations.slice(0, 4).map(p => ({ label: p.label, image: p.src })),
+      note: 'Catalogue elevation stills — not photoreal marketing photography or G3/G4 claims.',
+    });
+  }
+
+  // ── 8. Property overview — mix table + still, no KPI card cluster ──
   slides.push({
     kind: 'program',
     title: 'Property overview',
     narrative: byType.length
       ? `The financed program is ${units} units`
-        + (f?.unit_program?.n_comps != null ? ` with rents supported by ${f.unit_program.n_comps} comps` : '')
+        + (f?.unit_program?.n_comps != null ? ` with rents supported by ${f.unit_program.n_comps} nearby comps` : '')
         + `. The inventory mix and modeled rents by type are below.`
-      : 'Unit program detail appears when the proforma returns a typed mix.',
+      : 'Unit program detail appears when underwriting returns a unit mix.',
     tables: byType.length
       ? [{
           head: ['Unit type', 'Units', 'Share', 'Net SF', 'Rent / mo'],
@@ -229,18 +270,18 @@ export function buildLpInstitutionalSlides(
         ]
       : undefined,
     includeStill: true,
-    note: 'Rents are from the proforma’s comp set for this parcel; not a full brokerage market study.',
+    note: 'Rents are from the parcel’s comp set; not a full brokerage market study.',
   });
 
-  // ── 6. Rent assumptions — prose + simple table (Callington rent comps without photo cards) ──
+  // ── 9. Rent assumptions — prose + simple table ──
   slides.push({
     kind: 'program',
     title: 'Rent assumptions',
     narrative: f?.unit_program?.n_comps != null
-      ? `Rent assumptions are based on ${f.unit_program.n_comps} nearby comps returned by the engine for this parcel. `
-        + `The stabilized model follows the proforma’s concession and bad-debt allowances. `
-        + `Sale-comp photography and CoStar-style market rings are not attached — see package gaps.`
-      : 'Typed rent comps appear when the engine returns a unit program with n_comps.',
+      ? `Rent assumptions are based on ${f.unit_program.n_comps} nearby comps for this parcel. `
+        + `The stabilized model follows the underwriting concession and bad-debt allowances. `
+        + `Sale-comp photography and third-party market rings are not attached — see package gaps.`
+      : 'Rent comps appear when underwriting returns a typed unit program.',
     tables: byType.length
       ? [{
           head: ['Type', 'Units', 'Net SF', 'Modeled rent / mo', 'Rent / SF'],
@@ -254,10 +295,10 @@ export function buildLpInstitutionalSlides(
         }]
       : undefined,
     includeStill: true,
-    note: 'Institutional rent-comp photography requires a market pack input.',
+    note: 'Institutional rent-comp photography requires a separate market pack.',
   });
 
-  // ── 7. Lease-up / operating — narrative + bottom KPI strip (Callington current conditions shape) ──
+  // ── 10. Lease-up / operating — narrative + bottom KPI strip ──
   slides.push({
     kind: 'kpi_band',
     title: 'Lease-up',
@@ -279,10 +320,10 @@ export function buildLpInstitutionalSlides(
       { label: 'Lease-up', value: f?.revenue?.lease_up_months != null ? `${f.revenue.lease_up_months} mo` : '—' },
     ],
     includeStill: true,
-    note: 'Year-average cash flows are on the Five-year cash flow slide. No separate revenue-line chart pack.',
+    note: 'Year-average cash flows are on the Five-year cash flow slide.',
   });
 
-  // ── 8. Capital budget — one table (Callington capex page), no KPI cards ──
+  // ── 11. Capital budget — one table, no KPI cards ──
   const budget = f?.budget ?? [];
   slides.push({
     kind: 'budget',
@@ -290,7 +331,7 @@ export function buildLpInstitutionalSlides(
     titleLine2: 'improvement budget',
     narrative: f
       ? `The ${moneyM(f.uses?.total_uses)} program covers land, vertical construction, soft costs, fees and reserves for this ground-up scheme.`
-      : 'Budget lines appear when the proforma returns a budget array.',
+      : 'Budget lines appear when underwriting returns a detailed budget.',
     tables: budget.length
       ? [{
           head: ['Line', 'Qty', 'Unit', 'Rate', 'Amount'],
@@ -319,14 +360,14 @@ export function buildLpInstitutionalSlides(
     note: 'Initial spending prioritizes vertical delivery; reserves cover interest and lease-up deficit.',
   });
 
-  // ── 9. Sources & uses (Callington S&U) ──
+  // ── 12. Sources & uses ──
   slides.push({
     kind: 'sources_uses',
     title: 'Sources',
     titleLine2: '& uses',
     narrative: f
       ? `The proposed capitalization includes ${moneyM(f.sources?.senior_debt_peak)} of senior financing and ${moneyM(f.sources?.equity)} of equity.`
-        + ` Reserves total ${moneyM((f.uses?.interest_reserve ?? 0) + (f.uses?.operating_deficit ?? 0))}. Financing terms are underwriting assumptions.`
+        + ` Reserves total ${moneyM(sumNullable(f.uses?.interest_reserve, f.uses?.operating_deficit))}. Financing terms are underwriting assumptions.`
       : 'Sources and uses appear when the proforma is priced.',
     tables: [
       {
@@ -335,9 +376,7 @@ export function buildLpInstitutionalSlides(
           ['Land', money(f?.uses?.land), perUnit(f, f?.uses?.land ?? null)],
           ['Building', money(f?.uses?.building), perUnit(f, f?.uses?.building ?? null)],
           ['Soft costs', money(f?.uses?.soft_costs), perUnit(f, f?.uses?.soft_costs ?? null)],
-          ['Fees', money(
-            f?.uses ? (f.uses.city_fees ?? 0) + (f.uses.developer_fee ?? 0) + (f.uses.financing_fee ?? 0) : null,
-          ), '—'],
+          ['Fees', money(sumNullable(f?.uses?.city_fees, f?.uses?.developer_fee, f?.uses?.financing_fee)), '—'],
           ['Interest reserve', money(f?.uses?.interest_reserve), perUnit(f, f?.uses?.interest_reserve ?? null)],
           ['Operating deficit', money(f?.uses?.operating_deficit), perUnit(f, f?.uses?.operating_deficit ?? null)],
           ['Total uses', money(f?.uses?.total_uses), perUnit(f, f?.uses?.total_uses ?? null)],
@@ -357,7 +396,7 @@ export function buildLpInstitutionalSlides(
     note: 'Returns in this deck are deal-level before promote unless labeled LP net. All financials are preliminary.',
   });
 
-  // ── 10. Section break: cash flow (Callington full-bleed image page) ──
+  // ── 13. Section break: cash flow ──
   slides.push({
     kind: 'section_break',
     title: 'Five-year',
@@ -365,14 +404,14 @@ export function buildLpInstitutionalSlides(
     includeStill: true,
   });
 
-  // ── 11. Cash flow table only — no KPI callout strip ──
+  // ── 14. Cash flow table only ──
   const years = f?.by_year ?? [];
   slides.push({
     kind: 'cashflow',
     title: 'Cash flow',
     titleLine2: 'by year',
     narrative: years.length
-      ? 'Costs, revenue and equity cash flow as returned by the engine for this hold.'
+      ? 'Costs, revenue and equity cash flow for the modeled hold period.'
       : 'Year-by-year detail was not returned for this plan.',
     tables: years.length
       ? [{
@@ -386,17 +425,17 @@ export function buildLpInstitutionalSlides(
         }]
       : undefined,
     note: f?.revenue?.hold_years != null
-      ? `${f.revenue.hold_years}-year hold. Figures are model output.`
-      : 'Figures are model output.',
+      ? `${f.revenue.hold_years}-year hold. Figures are preliminary model output.`
+      : 'Figures are preliminary model output.',
   });
 
-  // ── 12. Returns — giant KPIs + one sensitivity table (Callington returns; no separate waterfall chart) ──
+  // ── 15. Returns — giant KPIs + sensitivity (no separate waterfall chart) ──
   const scenarios = f?.scenarios ?? [];
   slides.push({
     kind: 'returns',
     title: 'Projected returns',
     titleLine2: '& exit',
-    subtitle: 'Deal returns are before promote; LP net returns are after the engine waterfall when returned.',
+    subtitle: 'Deal returns are before promote; LP net returns are after the modeled waterfall when available.',
     callouts: [
       { label: 'Year-N NOI', value: money(f?.revenue?.exit_noi) },
       { label: 'Exit value', value: money(f?.revenue?.sale_value) },
@@ -421,32 +460,32 @@ export function buildLpInstitutionalSlides(
     narrative: lp
       ? `LP equity of ${moneyM(lp.equity)} is modeled to ${pct(lp.irr_annual, 1)} IRR / ${mult(lp.equity_multiple)} after promote`
         + (f?.waterfall?.gp_promote != null ? ` (GP promote ${moneyM(f.waterfall.gp_promote)}).` : '.')
-      : 'Waterfall / promote detail appears when the proforma returns it.',
+      : 'Waterfall and promote detail appear when underwriting returns them.',
     note: 'Sponsor projections, not a guarantee. All financials preliminary and subject to change.',
   });
 
-  // ── 13. Risks (Callington 3-col) ──
+  // ── 16. Risks ──
   const flags = flagLines(f?.flags);
   const riskTable: Array<[string, string, string]> = [
     ...flags.slice(0, 5).map((x): [string, string, string] => [
       x.slice(0, 90),
-      'Proforma engine flag on this revision',
-      'Confirm basis with owner ruling before circulating externally',
+      'Underwriting flag on this scheme',
+      'Confirm basis with sponsor before circulating externally',
     ]),
     ...diligence.slice(0, 5).map((x): [string, string, string] => [
       x.slice(0, 90),
-      'Open compliance / diligence label',
+      'Open diligence item',
       'Close or waive in Code Compliance before LP marketing',
     ]),
     [
       'Market / sale-comp photography not attached',
-      'Rent support limited to engine comps',
-      'Attach market pack or third-party study before external LP circulation',
+      'Rent support limited to parcel comps',
+      'Attach a market pack or third-party study before external LP circulation',
     ],
     [
-      'Sponsor track record / team bios not in app',
-      'Org-level content not loaded into this deck',
-      'Insert from firm library before marketing',
+      'Sponsor track record / team bios not attached',
+      'Firm-library content not included in this deck',
+      'Insert from the firm library before marketing',
     ],
   ];
   slides.push({
@@ -458,7 +497,7 @@ export function buildLpInstitutionalSlides(
     note: 'Pair every item with an owner mitigation before external circulation.',
   });
 
-  // ── 14. Investment terms + equity ask (Callington terms page — timeline + large figures) ──
+  // ── 17. Investment terms + timeline ──
   slides.push({
     kind: 'investment_terms',
     title: 'Investment terms',
@@ -469,7 +508,7 @@ export function buildLpInstitutionalSlides(
         + `. Senior peak is ${moneyM(f.sources?.senior_debt_peak)}`
         + (f.sources?.all_in_rate != null ? ` at about ${pct(f.sources.all_in_rate, 2)} all-in` : '')
         + '.'
-      : 'Terms summarize the priced capital stack for this revision.',
+      : 'Terms summarize the priced capital stack for this scheme.',
     steps: [
       { n: '01', title: 'Diligence', when: 'Before commitment', detail: 'Title, survey, environmental, plan & code compliance.' },
       { n: '02', title: 'Capitalize', when: 'Close', detail: `Fund ${moneyM(f?.sources?.equity)}; close senior facility.` },
@@ -484,10 +523,10 @@ export function buildLpInstitutionalSlides(
       { label: 'Projected hold', value: f?.revenue?.hold_years != null ? `${f.revenue.hold_years} yrs` : '—' },
     ],
     rows: [
-      ['Preferred return / promote', 'Confirm in LPA — model waterfall when returned'],
-      ['LP net IRR (model)', pct(lp?.irr_annual, 1)],
-      ['LP net multiple (model)', mult(lp?.equity_multiple)],
-      ['GP promote (model)', money(f?.waterfall?.gp_promote)],
+      ['Preferred return / promote', 'Confirm in LPA'],
+      ['LP net IRR (modeled)', pct(lp?.irr_annual, 1)],
+      ['LP net multiple (modeled)', mult(lp?.equity_multiple)],
+      ['GP promote (modeled)', money(f?.waterfall?.gp_promote)],
       ['All-in rate', pct(f?.sources?.all_in_rate, 2)],
     ],
     note: 'Not an offer to sell securities. Pref, promote tiers and fees are confirmed in the LPA / PPM.',

@@ -441,22 +441,66 @@ export function OmSlideView({
       </SlideShell>
     );
   }
+  if (slide.kind === 'floor_plans' || slide.kind === 'elevations') {
+    const plates = (slide.plates ?? []).slice(0, 6);
+    const cols = plates.length <= 2 ? Math.max(1, plates.length) : plates.length <= 4 ? 2 : 3;
+    return (
+      <SlideShell>
+        <div style={{ position: 'absolute', inset: '3.5% 3.3% 8% 3.3%' }}>
+          <Headline title={slide.title} line2={slide.titleLine2} size={32} />
+          {slide.narrative && <p style={{ fontSize: 13, marginBottom: 10, lineHeight: 1.35 }}>{slide.narrative}</p>}
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: 10 }}>
+            {plates.map(p => {
+              const src = p.image
+                || (p.svg
+                  ? (p.svg.startsWith('data:')
+                    ? p.svg
+                    : `data:image/svg+xml;base64,${typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(p.svg))) : ''}`)
+                  : null);
+              return (
+                <div key={p.label}>
+                  <div style={{ height: 110, background: 'var(--om-wash)', overflow: 'hidden' }}>
+                    {src ? <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : null}
+                  </div>
+                  <div style={{ fontSize: 10, textAlign: 'center', marginTop: 4 }}>{p.label}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <Footer model={model} page={page} total={total} note={slide.note} />
+      </SlideShell>
+    );
+  }
   if (slide.kind === 'kpi_band' || slide.kind === 'hero_media') {
+    const preferStill = slide.includeStill !== false && !!stillDataUrl;
+    const preferPlan = slide.includePlan === true && !!planSvg && !preferStill;
+    const heroSrc = preferStill
+      ? stillDataUrl
+      : preferPlan
+        ? (planSvg!.startsWith('data:')
+          ? planSvg
+          : `data:image/svg+xml;base64,${typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(planSvg!))) : ''}`)
+        : stillDataUrl
+          || (planSvg?.startsWith('data:') ? planSvg : null);
     return (
       <SlideShell>
         <div style={{ position: 'absolute', inset: '3.5% 3.3% 8% 3.3%' }}>
           <Headline title={slide.title} line2={slide.titleLine2} size={34} />
           {slide.narrative && <p style={{ fontSize: 14, marginBottom: 10, lineHeight: 1.35 }}>{slide.narrative}</p>}
-          {(stillDataUrl || planSvg) && (
+          {heroSrc && (
             <div style={{
               height: slide.kind === 'hero_media' ? 180 : 140,
               marginBottom: 12, overflow: 'hidden', background: 'var(--om-wash)',
             }}>
-              {stillDataUrl
-                ? <img src={stillDataUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                : planSvg?.startsWith('data:')
-                  ? <img src={planSvg} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                  : null}
+              <img
+                src={heroSrc}
+                alt=""
+                style={{
+                  width: '100%', height: '100%',
+                  objectFit: preferPlan || slide.includePlan === true ? 'contain' : 'cover',
+                }}
+              />
             </div>
           )}
           {slide.callouts && (

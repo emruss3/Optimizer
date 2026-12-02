@@ -116,8 +116,50 @@ describe('buildOmDeckModel', () => {
     const risks = model.slides.find(s => s.kind === 'risks')!;
     expect(risks.riskTable?.length).toBeGreaterThan(0);
     // Market / team / amenity live in gaps, not invented chart pages
-    expect(model.gaps.some(g => /CoStar|sale-comp|photography/i.test(g))).toBe(true);
-    expect(model.gaps.some(g => /track-record|team/i.test(g))).toBe(true);
+    expect(model.gaps.some(g => /sale-comp|photography|demographics/i.test(g))).toBe(true);
+    expect(model.gaps.some(g => /track record|team/i.test(g))).toBe(true);
+    expect(model.gaps.some(g => /floor plans/i.test(g))).toBe(true);
+    // Null / missing figures use em dashes, not $0
+    const overviewRows = overview.tables?.flatMap(t => t.body) ?? [];
+    expect(overviewRows.every(row => !row.some(cell => cell === '$0'))).toBe(true);
+  });
+
+  it('attaches site plan, floor-plan and elevation slides when media is provided', () => {
+    const model = buildOmDeckModel({
+      ...base,
+      audience: 'lp',
+      planSvg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>',
+      stillDataUrl: 'data:image/png;base64,aaaa',
+      floorPlans: [{ label: 'Court Cottage', svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>' }],
+      elevations: [{ label: 'Court Cottage · front', src: '/home-designs/tn-court-cottage-v1-elevation-front-v2.webp' }],
+    });
+    const kinds = model.slides.map(s => s.kind);
+    expect(kinds.filter(k => k === 'hero_media').length).toBeGreaterThanOrEqual(2); // location + site plan
+    expect(kinds).toContain('floor_plans');
+    expect(kinds).toContain('elevations');
+    const floors = model.slides.find(s => s.kind === 'floor_plans')!;
+    expect(floors.plates?.length).toBe(1);
+    expect(floors.plates?.[0]?.svg).toContain('<svg');
+    const elev = model.slides.find(s => s.kind === 'elevations')!;
+    expect(elev.plates?.[0]?.image).toMatch(/elevation-front/);
+    expect(model.gaps.every(g => !/floor plans attach/i.test(g))).toBe(true);
+    // Institutional copy — no coding jargon in LP narrative
+    const blob = model.slides.map(s => [s.narrative, s.note, s.subtitle].filter(Boolean).join(' ')).join(' ');
+    expect(blob).not.toMatch(/\bn_comps\b|first-class OM|engine returns a|budget array\b/i);
+  });
+
+  it('shows em dashes when soft-cost fields are all null (not $0)', () => {
+    const model = buildOmDeckModel({
+      ...base,
+      audience: 'lp',
+      financials: {
+        ...FIN,
+        uses: { total_uses: 25_000_000, land: 5_000_000, building: 15_000_000 },
+      },
+    });
+    const overview = model.slides.find(s => s.kind === 'overview')!;
+    const soft = overview.tables?.flatMap(t => t.body).find(r => /Soft costs/i.test(r[0]!));
+    expect(soft?.[1]).toBe('—');
   });
 
   it('builds a bank pack around loan request + coverage (no promote / returns)', () => {
@@ -182,7 +224,7 @@ describe('buildOmDeckModel', () => {
 
   it('records a proforma gap when financials are missing', () => {
     const model = buildOmDeckModel({ ...base, audience: 'lp', financials: null });
-    expect(model.gaps[0]).toMatch(/Proforma not priced/);
+    expect(model.gaps[0]).toMatch(/Proforma is not priced/);
     const overview = model.slides.find(s => s.kind === 'overview')!;
     expect(overview.narrative).toMatch(/not priced/i);
     expect(overview.rails?.[1].rows.every(([, v]) => v === '—' || v)).toBeTruthy();
