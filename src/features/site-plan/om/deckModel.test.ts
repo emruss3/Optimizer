@@ -38,6 +38,14 @@ const FIN: FinancialsResult = {
     dscr_interest_only: 1.35,
     value_to_cost: 1.15,
   },
+  refinance: {
+    month: 36,
+    value: 34_000_000,
+    loan: 24_000_000,
+    rate: 0.055,
+    dscr: 1.4,
+    cash_out: 2_000_000,
+  },
   waterfall: {
     lp: { equity: 12_000_000, profit: 6_000_000, irr_annual: 0.16, equity_multiple: 1.7 },
     gp_promote: 1_500_000,
@@ -48,8 +56,8 @@ const FIN: FinancialsResult = {
     { year: 5, costs: 0, revenue: 2_600_000, equity_cash_flow: 10_000_000 },
   ],
   scenarios: [
-    { case: 'Base', exit_cap: 0.055, sale_value: 36_000_000, irr_annual: 0.18, equity_multiple: 1.9, value_per_unit: 300_000 },
-    { case: 'Bear', exit_cap: 0.06, sale_value: 32_000_000, irr_annual: 0.14, equity_multiple: 1.5, value_per_unit: 266_667 },
+    { case: 'Base', exit_cap: 0.055, sale_value: 36_000_000, irr_annual: 0.18, equity_multiple: 1.9, value_per_unit: 300_000, profit: 8_000_000 },
+    { case: 'Bear', exit_cap: 0.06, sale_value: 32_000_000, irr_annual: 0.14, equity_multiple: 1.5, value_per_unit: 266_667, profit: 4_000_000 },
   ],
   unit_program: {
     units: 120,
@@ -74,45 +82,82 @@ const base = {
 };
 
 describe('buildOmDeckModel', () => {
-  it('builds an LP deck with overview, program, S&U, cash flow, returns, risks, disclaimer', () => {
+  it('builds a distinct LP deck with equity ask + waterfall + returns', () => {
     const model = buildOmDeckModel({ ...base, audience: 'lp' });
     expect(model.audienceLabel).toBe('LP Investor Deck');
     expect(model.fileStem).toContain('535-Main-St-lp-OM');
     const kinds = model.slides.map(s => s.kind);
     expect(kinds[0]).toBe('title');
-    expect(kinds).toContain('overview');
-    expect(kinds).toContain('program');
-    expect(kinds).toContain('sources_uses');
-    expect(kinds).toContain('cashflow');
-    expect(kinds).toContain('returns');
-    expect(kinds).toContain('risks');
-    expect(kinds.at(-1)).toBe('disclaimer');
-    const returns = model.slides.find(s => s.kind === 'returns')!;
-    expect(returns.callouts?.some(c => c.label === 'LP IRR' && c.value.includes('%'))).toBe(true);
+    expect(kinds).toEqual(expect.arrayContaining([
+      'overview', 'equity_ask', 'waterfall', 'program', 'sources_uses', 'cashflow', 'returns', 'risks', 'disclaimer',
+    ]));
+    expect(kinds).not.toContain('bank_coverage');
+    expect(kinds).not.toContain('loan_request');
+    expect(model.slides[0].bullets?.join(' ')).toMatch(/waterfall|promote|LP/i);
+    const ask = model.slides.find(s => s.kind === 'equity_ask')!;
+    expect(ask.callouts?.some(c => c.label === 'Equity ask')).toBe(true);
+    const waterfall = model.slides.find(s => s.kind === 'waterfall')!;
+    expect(waterfall.callouts?.some(c => c.label === 'GP promote')).toBe(true);
   });
 
-  it('puts bank coverage ahead of returns narrative for bank audience', () => {
+  it('builds a bank pack around loan request + coverage (no promote / returns)', () => {
     const model = buildOmDeckModel({ ...base, audience: 'bank' });
     const kinds = model.slides.map(s => s.kind);
-    expect(kinds).toContain('bank_coverage');
+    expect(kinds).toEqual(expect.arrayContaining([
+      'loan_request', 'bank_coverage', 'construction_reserves', 'program', 'sources_uses', 'cashflow', 'risks',
+    ]));
     expect(kinds).not.toContain('returns');
+    expect(kinds).not.toContain('waterfall');
+    expect(kinds).not.toContain('equity_ask');
+    expect(model.slides[0].subtitle).toMatch(/Bank Senior Debt/i);
+    expect(model.slides.find(s => s.kind === 'overview')!.title).toMatch(/Borrower|collateral/i);
     const bank = model.slides.find(s => s.kind === 'bank_coverage')!;
     expect(bank.callouts?.some(c => c.label === 'DSCR (IO)')).toBe(true);
   });
 
-  it('builds a short IC memo with diligence bullets', () => {
+  it('builds a mezz deck around attachment / cushion / refi — not pref copy', () => {
+    const model = buildOmDeckModel({ ...base, audience: 'mezz' });
+    const kinds = model.slides.map(s => s.kind);
+    expect(kinds).toContain('mezz_position');
+    expect(kinds).toContain('refinance_path');
+    expect(kinds).toContain('bank_coverage');
+    expect(kinds).not.toContain('pref_position');
+    expect(kinds).not.toContain('equity_ask');
+    expect(kinds).not.toContain('waterfall');
+    const mezz = model.slides.find(s => s.kind === 'mezz_position')!;
+    expect(mezz.callouts?.some(c => c.label === 'Senior attach')).toBe(true);
+    expect(mezz.callouts?.some(c => c.label === 'Equity cushion')).toBe(true);
+    expect(model.gaps.some(g => /Mezz size/i.test(g))).toBe(true);
+    expect(model.slides[0].bullets?.join(' ')).toMatch(/Junior capital|mezz/i);
+  });
+
+  it('builds a pref deck around preference / NOI coverage — distinct from mezz', () => {
+    const model = buildOmDeckModel({ ...base, audience: 'pref' });
+    const kinds = model.slides.map(s => s.kind);
+    expect(kinds).toContain('pref_position');
+    expect(kinds).toContain('refinance_path');
+    expect(kinds).toContain('program');
+    expect(kinds).not.toContain('mezz_position');
+    expect(kinds).not.toContain('bank_coverage');
+    expect(kinds).not.toContain('loan_request');
+    const pref = model.slides.find(s => s.kind === 'pref_position')!;
+    expect(pref.callouts?.some(c => c.label === 'NOI / equity')).toBe(true);
+    expect(pref.bullets?.join(' ')).toMatch(/Preferred coupon|liquidation preference/i);
+    expect(model.gaps.some(g => /Pref coupon/i.test(g))).toBe(true);
+  });
+
+  it('builds a short IC memo with diligence + sensitivity (no marketed waterfall)', () => {
     const model = buildOmDeckModel({ ...base, audience: 'ic' });
+    const kinds = model.slides.map(s => s.kind);
+    expect(kinds).toContain('ic_memo');
+    expect(kinds).toContain('sensitivity');
+    expect(kinds).not.toContain('waterfall');
+    expect(kinds).not.toContain('cashflow');
+    expect(kinds).not.toContain('equity_ask');
     const ic = model.slides.find(s => s.kind === 'ic_memo')!;
     expect(ic.bullets?.join(' ')).toMatch(/Open diligence/);
     expect(ic.bullets?.join(' ')).toMatch(/Does not assert/);
-  });
-
-  it('marks mezz and pref decks as thin stack gaps', () => {
-    for (const audience of ['mezz', 'pref'] as const) {
-      const model = buildOmDeckModel({ ...base, audience });
-      expect(model.gaps.some(g => /thin until capital-stack/i.test(g))).toBe(true);
-      expect(model.slides.some(s => s.kind === 'mezz_pref_note')).toBe(true);
-    }
+    expect(model.slides[0].bullets?.join(' ')).toMatch(/IC decision|committee/i);
   });
 
   it('records a proforma gap when financials are missing', () => {
@@ -122,11 +167,21 @@ describe('buildOmDeckModel', () => {
     expect(overview.callouts?.every(c => c.value === '—' || c.label)).toBeTruthy();
   });
 
-  it('covers every audience enum', () => {
+  it('covers every audience enum with distinct title framing', () => {
+    const titles = new Set<string>();
+    const firstKinds = new Map<string, string>();
     for (const audience of OM_AUDIENCES) {
       const model = buildOmDeckModel({ ...base, audience });
       expect(model.slides.length).toBeGreaterThan(3);
       expect(model.slides.at(-1)?.kind).toBe('disclaimer');
+      titles.add(model.slides[0].bullets?.[0] ?? '');
+      firstKinds.set(audience, model.slides[1]?.kind ?? '');
     }
+    expect(titles.size).toBe(OM_AUDIENCES.length);
+    expect(firstKinds.get('lp')).toBe('overview');
+    expect(firstKinds.get('bank')).toBe('loan_request');
+    expect(firstKinds.get('mezz')).toBe('mezz_position');
+    expect(firstKinds.get('pref')).toBe('pref_position');
+    expect(firstKinds.get('ic')).toBe('ic_memo');
   });
 });

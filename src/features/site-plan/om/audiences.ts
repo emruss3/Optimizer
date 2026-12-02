@@ -20,10 +20,10 @@ export const OM_AUDIENCE_LABEL: Record<OmAudience, string> = {
 
 export const OM_AUDIENCE_DETAIL: Record<OmAudience, string> = {
   lp: 'Equity ask, waterfall / promote, LP IRR and multiple, business plan.',
-  bank: 'Loan request, LTC / debt yield / DSCR, CapEx draw and reserves.',
-  mezz: 'Attachment above senior; equity cushion. Thin until mezz terms are modeled.',
-  pref: 'Coupon / preference framing. Thin until pref terms are modeled.',
-  ic: 'Decision memo: recommendation, key risks, open diligence and compliance.',
+  bank: 'Loan request, LTC / debt yield / DSCR, CapEx draw and reserves — no promote.',
+  mezz: 'Senior attachment, residual equity cushion, refinance path (mezz size still unmodeled).',
+  pref: 'Preference vs common, NOI / exit coverage, redemption frame (coupon still unmodeled).',
+  ic: 'Decision memo: recommendation, sensitivities, open diligence — not a marketed OM.',
 };
 
 export function isOmAudience(v: string): v is OmAudience {
