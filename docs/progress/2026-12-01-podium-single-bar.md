@@ -89,3 +89,23 @@ Owner: "make the planner draw and price under the rezoned district."
   "drawn and priced under RM40, not by right"; units, floor area and FAR caps are the district's; Financials' plan line
   is labelled; the as-zoned max-buildout panel is replaced by a note. A district that allows only lots is labelled:
   the lot engine (fn_sf_v1_plan) still draws as zoned.
+
+# Single-family driveways square to the street (releases sf-driveway-square-1 and -2, 2026-12-02)
+
+Owner notes (AI tab): "The driveway is under the house. The stoops don't look correct either." (562301), "The driveways
+and sidewalks don't align correctly." (425227), "The driveway is messed up, and the sidewalk isn't rendering correctly."
+(552015).
+
+- Cause: fn_sf_v1_house_fit swaps the generic pad for a catalogue house (sized to the lot, shifted up to 12 ft to fit)
+  and the driveway drawn for the old pad stayed. 425227's frontage drives ran 50 deg off square, one 1.8 ft short of its
+  house, one on it; 675128's 86 ft drive ran 120 sf under its house.
+- fn_sf_v1_square_drive (on: fn_sf_v1_params driveway_square, driveway_square_max_ft 150): the driveway redrawn square to
+  the lot's street edge, from the old drive's street end to the house front, driveway_w_ft wide, inside the lot and off
+  the house; a drive that would leave the lot (a bent flag-lot drive) keeps its shape. Runs in fn_sf_v1_plan_core and in
+  fn_sf_v1_houses (the candidates' dressing), for catalogue houses and generic pads alike.
+- fn_sf_v1_houses no longer gives up on flag lots (the access strip is its own polygon): 425227's best plan now carries
+  three catalogue houses (3,184 / 3,184 / 3,040 sf footprints) instead of generic pads.
+- Measured: 425227 off-square 50 -> 0 deg, house overlap 78 -> 0.1 sf (the flag drive); 675128 120 -> 0 sf; 552015,
+  562301, 670783 drives reach their houses; lot counts unchanged. fn_sf_v1_plan_app via PostgREST (anon): 200.
+- App (3D): every house driveway gets its own apron across the verge and walk to the street.
+- Not re-run: the 110-parcel cohort guard (lot counts cannot change: only driveways are redrawn, after the lots).
