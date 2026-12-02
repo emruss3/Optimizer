@@ -950,6 +950,19 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
   }
 
+  // curbs on the streets laid between parcels too (owner, 12-02: "The curbs should be on every road"): the same curb as
+  // a mapped street, along every edge where the strip meets ground; open where it meets another street, a mapped road
+  // or the plan's own pavement, so junctions and drives stay open
+  if (real && streetPavement.length) {
+    const inGap = (x: number, y: number) => streetPavement.some(q => pointInPolygon(x, y, [q as never]));
+    const paved = (x: number, y: number) => inGap(x, y) || pavedAt(x, y) || (mappedRoadSegments.length > 0 && distanceToRoad(x, y) < 3.65);
+    streetPavement.forEach((q, k) => {
+      if (q.length < 3) return;
+      owner = `streets:gap-${k}:curb`;
+      put('concrete|solid', planCurb([...q, q[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]), paved), [206, 198, 183, 255]);
+    });
+  }
+
   // the site
   owner = 'site';
   for (const l of data.lawn) {

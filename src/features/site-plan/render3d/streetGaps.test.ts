@@ -30,3 +30,26 @@ describe('streetGaps', () => {
     expect(streetGaps([a, b]).length).toBe(1);
   });
 });
+
+import { planCurb } from './streetDetails';
+import { pointInPolygon } from '../scene/frame';
+
+describe('curbs on streets laid between parcels (owner, 12-02: "The curbs should be on every road")', () => {
+  it('curbs a strip along both long sides and leaves the end open where it meets another road', () => {
+    // an 18 m wide strip between two parcels, 40 m long; it runs past the parcels; beyond y = 40 it meets a cross street (paved)
+    const strip = streetGaps([box(0, 0), box(58, 0)])[0]!;
+    const ring = [...strip, strip[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]);
+    const paved = (x: number, y: number) => pointInPolygon(x, y, [strip as never]) || y > 40;
+    const g = planCurb(ring, paved)!;
+    expect(g).toBeTruthy();
+    const pos = g.getAttribute('position');
+    const xs: number[] = [], ys: number[] = [], zs: number[] = [];
+    for (let i = 0; i < pos.count; i++) { xs.push(pos.getX(i)); ys.push(pos.getY(i)); zs.push(pos.getZ(i)); }
+    // both long sides carry curb, at curb height
+    expect(xs.some(x => x < 41)).toBe(true);
+    expect(xs.some(x => x > 57)).toBe(true);
+    expect(Math.max(...zs)).toBeGreaterThan(0.4);
+    // nothing is drawn across the open north end
+    expect(Math.max(...ys)).toBeLessThan(42); // stops at the cross street (within one 1.25 m curb segment); the strip runs on to y = 58
+  });
+});

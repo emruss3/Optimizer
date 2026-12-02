@@ -157,3 +157,19 @@ costs, etc." (with the Callington Carlyle workbook's capital budget as the examp
   $/unit, share and source. Editing a line moves the case's hard cost per GSF or soft-cost share, so the cash flow,
   returns and export follow; unedited lines share the rest in template proportion; reset returns a line to proportion.
 - Excel: 05 Budget & Basis lists the hard and soft line items as shares of calc_hard and calc_soft (live formulas).
+
+# Curbs on every road; driveways from a lot's own street (2026-12-02)
+
+Owner: "The curbs should be on every road." and, on 1500 22nd Ave N: "You have like an extra driveway or something
+happening."
+
+- App (render3d/siteScene.ts): the streets laid between parcels where no street line is mapped (streetGaps) now carry
+  the same curb as a mapped street (planCurb) wherever the strip meets ground; open where it meets another street, a
+  mapped road or the plan's pavement. Rendered look only, as for mapped streets. Test: streetGaps.test.ts.
+- Engine (release sf-driveway-own-frontage-1): 668211 is a through lot (22nd Ave N west, a street east and south). Its
+  back lot fronts 22nd Ave N for 200 ft but was a flag lot with a 109 ft drive in from the east street into the corner of
+  its house. fn_sf_v1_frontage_drive redraws a drive that enters away from its lot's own frontage straight from that
+  frontage (shortest that is at least 20 ft); plan_core matches drives to houses by geometry (lots and drives are not
+  index-aligned after re-lotting) and turns the parcel's street edges into its rotated frame. Measured: 668211 drive
+  1,476 -> 290 sf, house overlap 21 -> 0 sf (plan and candidates); 425227, 552015, 562301, 670783, 675128 unchanged.
+  PostgREST anon 200 for fn_sf_v1_plan_app and fn_sf_v1_candidates_app. On in fn_sf_v1_params (driveway_own_frontage).
