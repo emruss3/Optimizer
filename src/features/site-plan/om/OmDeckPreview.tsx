@@ -86,7 +86,7 @@ function Footer({ model, page, total, note }: { model: OmDeckModel; page: number
     <div style={{ position: 'absolute', left: '3.3%', right: '3.3%', bottom: '2.2%' }}>
       {note && <div style={{ fontFamily: 'var(--om-body)', fontSize: 12, color: 'var(--om-ink)', marginBottom: 4 }}>{note}</div>}
       <div style={{ fontFamily: 'var(--om-body)', fontSize: 10, color: 'var(--om-taupe)' }}>
-        {model.audienceLabel}  ·  Parcel Proforma model output  ·  preliminary  ·  {page} / {total}
+        {model.audienceLabel}  ·  Parcel Proforma  ·  Confidential  ·  Preliminary  ·  {page} / {total}
       </div>
     </div>
   );
@@ -420,6 +420,112 @@ export function OmSlideView({
   }
   if (slide.kind === 'returns') {
     return <ReturnsSlideView model={model} s={slide} page={page} total={total} />;
+  }
+  if (slide.kind === 'pricing_band') {
+    return (
+      <SlideShell>
+        <div style={{ position: 'absolute', inset: '4% 3.3% 8% 3.3%' }}>
+          <Headline title={slide.title} line2={slide.titleLine2} size={32} />
+          {slide.narrative && <p style={{ fontSize: 14, marginBottom: 18, lineHeight: 1.35 }}>{slide.narrative}</p>}
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(3, slide.callouts?.length ?? 1)}, 1fr)`, gap: 20 }}>
+            {(slide.callouts ?? []).slice(0, 3).map((c, i) => (
+              <div key={c.label}>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>{c.label}</div>
+                <div style={{ fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 42, margin: '8px 0' }}>{c.value}</div>
+                <div style={{ fontSize: 12 }}>{slide.bullets?.[i]}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <Footer model={model} page={page} total={total} note={slide.note} />
+      </SlideShell>
+    );
+  }
+  if (slide.kind === 'floor_plans' || slide.kind === 'elevations') {
+    const plates = (slide.plates ?? []).slice(0, 6);
+    const cols = plates.length <= 2 ? Math.max(1, plates.length) : plates.length <= 4 ? 2 : 3;
+    return (
+      <SlideShell>
+        <div style={{ position: 'absolute', inset: '3.5% 3.3% 8% 3.3%' }}>
+          <Headline title={slide.title} line2={slide.titleLine2} size={32} />
+          {slide.narrative && <p style={{ fontSize: 13, marginBottom: 10, lineHeight: 1.35 }}>{slide.narrative}</p>}
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: 10 }}>
+            {plates.map(p => {
+              const src = p.image
+                || (p.svg
+                  ? (p.svg.startsWith('data:')
+                    ? p.svg
+                    : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(p.svg)}`)
+                  : null);
+              return (
+                <div key={p.label}>
+                  <div style={{ height: 110, background: 'var(--om-wash)', overflow: 'hidden' }}>
+                    {src ? <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : null}
+                  </div>
+                  <div style={{ fontSize: 10, textAlign: 'center', marginTop: 4 }}>{p.label}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <Footer model={model} page={page} total={total} note={slide.note} />
+      </SlideShell>
+    );
+  }
+  if (slide.kind === 'kpi_band' || slide.kind === 'hero_media') {
+    const preferStill = slide.includeStill !== false && !!stillDataUrl;
+    const preferPlan = slide.includePlan === true && !!planSvg && !preferStill;
+    const heroSrc = preferStill
+      ? stillDataUrl
+      : preferPlan
+        ? (planSvg!.startsWith('data:')
+          ? planSvg
+          : `data:image/svg+xml;base64,${typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(planSvg!))) : ''}`)
+        : stillDataUrl
+          || (planSvg?.startsWith('data:') ? planSvg : null);
+    return (
+      <SlideShell>
+        <div style={{ position: 'absolute', inset: '3.5% 3.3% 8% 3.3%' }}>
+          <Headline title={slide.title} line2={slide.titleLine2} size={34} />
+          {slide.narrative && <p style={{ fontSize: 14, marginBottom: 10, lineHeight: 1.35 }}>{slide.narrative}</p>}
+          {heroSrc && (
+            <div style={{
+              height: slide.kind === 'hero_media' ? 180 : 140,
+              marginBottom: 12, overflow: 'hidden', background: 'var(--om-wash)',
+            }}>
+              <img
+                src={heroSrc}
+                alt=""
+                style={{
+                  width: '100%', height: '100%',
+                  objectFit: preferPlan || slide.includePlan === true ? 'contain' : 'cover',
+                }}
+              />
+            </div>
+          )}
+          {slide.callouts && (
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${slide.callouts.length}, 1fr)`, gap: 8 }}>
+              {slide.callouts.map(c => (
+                <div key={c.label}>
+                  <div style={{ fontFamily: 'var(--om-display)', fontWeight: 700, fontSize: 22 }}>{c.value}</div>
+                  <div style={{ fontSize: 11, marginTop: 4 }}>{c.label}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {slide.rows && (
+            <div style={{ marginTop: 8 }}>
+              {slide.rows.map(([k, v]) => (
+                <div key={k} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                  <span style={{ color: 'var(--om-taupe)' }}>{k}</span><span style={{ fontWeight: 700 }}>{v}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <Footer model={model} page={page} total={total} note={slide.note} />
+      </SlideShell>
+    );
   }
   return (
     <GenericSlideView

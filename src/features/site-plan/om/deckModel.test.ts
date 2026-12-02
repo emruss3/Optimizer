@@ -82,36 +82,87 @@ const base = {
 };
 
 describe('buildOmDeckModel', () => {
-  it('builds an institutional LP deck (Callington-class sequence)', () => {
+  it('builds a Callington-class LP narrative (not a chart dump)', () => {
     const model = buildOmDeckModel({ ...base, audience: 'lp' });
     expect(model.audienceLabel).toBe('LP Investor Deck');
     expect(model.fileStem).toContain('535-Main-St-lp-OM');
     const kinds = model.slides.map(s => s.kind);
     expect(kinds[0]).toBe('title');
-    // Institutional depth — not a short chart pack
-    expect(model.slides.length).toBeGreaterThanOrEqual(16);
+    // Narrative memo sequence — overview, pricing band, hero location, sparse tables
     expect(kinds).toEqual(expect.arrayContaining([
-      'overview', 'basis', 'site_context', 'program', 'operations', 'budget',
-      'sources_uses', 'section_break', 'cashflow', 'returns', 'waterfall',
-      'equity_ask', 'investment_terms', 'risks', 'module_gap', 'disclaimer',
+      'overview', 'pricing_band', 'hero_media', 'program', 'kpi_band', 'budget',
+      'sources_uses', 'section_break', 'cashflow', 'returns', 'investment_terms', 'risks', 'disclaimer',
     ]));
+    // No separate waterfall / equity-ask / fake market chart slides
+    expect(kinds).not.toContain('waterfall');
+    expect(kinds).not.toContain('equity_ask');
+    expect(kinds).not.toContain('module_gap');
     expect(kinds).not.toContain('bank_coverage');
-    expect(kinds).not.toContain('loan_request');
     expect(model.slides[0].bullets?.join(' ') + (model.slides[0].narrative ?? '')).toMatch(/equity|waterfall|LP/i);
     const overview = model.slides.find(s => s.kind === 'overview')!;
     expect(overview.narrative).toBeTruthy();
     expect(overview.rails?.length).toBeGreaterThan(0);
     expect(overview.steps?.length).toBe(4);
-    expect(overview.tables?.[0].head).toContain('Per unit');
-    const ask = model.slides.find(s => s.kind === 'equity_ask')!;
-    expect(ask.callouts?.some(c => c.label === 'Equity ask')).toBe(true);
-    const waterfall = model.slides.find(s => s.kind === 'waterfall')!;
-    expect(waterfall.callouts?.some(c => c.label === 'GP promote')).toBe(true);
+    const pricing = model.slides.find(s => s.kind === 'pricing_band')!;
+    expect(pricing.callouts?.length).toBe(3);
+    expect(pricing.callouts?.every(c => !c.label.toLowerCase().includes('chart'))).toBe(true);
+    const ops = model.slides.find(s => s.kind === 'kpi_band')!;
+    expect(ops.tables).toBeUndefined(); // bottom KPI strip, not a revenue chart
+    const returns = model.slides.find(s => s.kind === 'returns')!;
+    expect(returns.callouts?.length).toBe(6);
+    const terms = model.slides.find(s => s.kind === 'investment_terms')!;
+    expect(terms.steps?.length).toBe(5);
+    expect(terms.callouts?.some(c => /equity/i.test(c.label))).toBe(true);
     const risks = model.slides.find(s => s.kind === 'risks')!;
     expect(risks.riskTable?.length).toBeGreaterThan(0);
-    const terms = model.slides.find(s => s.kind === 'investment_terms')!;
-    expect(terms.steps?.length).toBe(4);
-    expect(model.slides.filter(s => s.kind === 'module_gap').length).toBeGreaterThanOrEqual(2);
+    // Market / team / amenity live in gaps, not invented chart pages
+    expect(model.gaps.some(g => /sale-comp|photography|demographics/i.test(g))).toBe(true);
+    expect(model.gaps.some(g => /track record|team/i.test(g))).toBe(true);
+    expect(model.gaps.some(g => /floor plans/i.test(g))).toBe(true);
+    // Null / missing figures use em dashes, not $0
+    const overviewRows = overview.tables?.flatMap(t => t.body) ?? [];
+    expect(overviewRows.every(row => !row.some(cell => cell === '$0'))).toBe(true);
+  });
+
+  it('attaches site plan, floor-plan and elevation slides when media is provided', () => {
+    const model = buildOmDeckModel({
+      ...base,
+      audience: 'lp',
+      planSvg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>',
+      stillDataUrl: 'data:image/png;base64,aaaa',
+      floorPlans: [{ label: 'Court Cottage', svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="2" height="2"/></svg>' }],
+      elevations: [{ label: 'Court Cottage · front', src: '/home-designs/tn-court-cottage-v1-elevation-front-v2.webp' }],
+    });
+    const kinds = model.slides.map(s => s.kind);
+    expect(kinds.filter(k => k === 'hero_media').length).toBeGreaterThanOrEqual(2); // location + site plan
+    expect(kinds).toContain('floor_plans');
+    expect(kinds).toContain('elevations');
+    const floors = model.slides.find(s => s.kind === 'floor_plans')!;
+    expect(floors.plates?.length).toBe(1);
+    expect(floors.plates?.[0]?.svg).toContain('<svg');
+    const elev = model.slides.find(s => s.kind === 'elevations')!;
+    expect(elev.plates?.[0]?.image).toMatch(/elevation-front/);
+    expect(model.gaps.every(g => !/floor plans attach/i.test(g))).toBe(true);
+    // Institutional copy — no coding jargon in LP narrative
+    const blob = model.slides.map(s => [s.narrative, s.note, s.subtitle, ...(s.riskTable?.flat() ?? [])].filter(Boolean).join(' ')).join(' ')
+      + ' ' + model.gaps.join(' ');
+    expect(blob).not.toMatch(
+      /\bn_comps\b|first-class OM|engine returns a|budget array\b|G3\/G4|package gaps|underwriting returns|catalogue elevation|assigned on this scheme|model output|Financials completes|typed unit program/i,
+    );
+  });
+
+  it('shows em dashes when soft-cost fields are all null (not $0)', () => {
+    const model = buildOmDeckModel({
+      ...base,
+      audience: 'lp',
+      financials: {
+        ...FIN,
+        uses: { total_uses: 25_000_000, land: 5_000_000, building: 15_000_000 },
+      },
+    });
+    const overview = model.slides.find(s => s.kind === 'overview')!;
+    const soft = overview.tables?.flatMap(t => t.body).find(r => /Soft costs/i.test(r[0]!));
+    expect(soft?.[1]).toBe('—');
   });
 
   it('builds a bank pack around loan request + coverage (no promote / returns)', () => {
@@ -176,7 +227,7 @@ describe('buildOmDeckModel', () => {
 
   it('records a proforma gap when financials are missing', () => {
     const model = buildOmDeckModel({ ...base, audience: 'lp', financials: null });
-    expect(model.gaps[0]).toMatch(/Proforma not priced/);
+    expect(model.gaps[0]).toMatch(/Proforma is not priced.*underwriting/i);
     const overview = model.slides.find(s => s.kind === 'overview')!;
     expect(overview.narrative).toMatch(/not priced/i);
     expect(overview.rails?.[1].rows.every(([, v]) => v === '—' || v)).toBeTruthy();

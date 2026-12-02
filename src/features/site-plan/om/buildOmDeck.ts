@@ -24,12 +24,17 @@ import {
   OM_WHITE as WHITE,
 } from './omTheme';
 
+function utf8ToBase64(text: string): string {
+  if (typeof Buffer !== 'undefined') return Buffer.from(text, 'utf8').toString('base64');
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
+  return btoa(binary);
+}
+
 function svgToDataUrl(svg: string): string {
   if (svg.startsWith('data:')) return svg;
-  const encoded = typeof btoa === 'function'
-    ? btoa(unescape(encodeURIComponent(svg)))
-    : Buffer.from(svg, 'utf8').toString('base64');
-  return `data:image/svg+xml;base64,${encoded}`;
+  return `data:image/svg+xml;base64,${utf8ToBase64(svg)}`;
 }
 
 function creamSlide(pptx: PptxGenJS): PptxGenJS.Slide {
@@ -46,7 +51,7 @@ function addFooter(slide: PptxGenJS.Slide, model: OmDeckModel, page: number, tot
     });
   }
   slide.addText(
-    `${model.audienceLabel}  ·  Parcel Proforma model output  ·  preliminary  ·  ${page} / ${total}`,
+    `${model.audienceLabel}  ·  Parcel Proforma  ·  Confidential  ·  Preliminary  ·  ${page} / ${total}`,
     {
       x: M, y: H - 0.28, w: W - 2 * M, h: 0.2,
       fontSize: 10, color: TAUPE, fontFace: BODY,
@@ -139,9 +144,30 @@ function renderSectionBreak(
   total: number,
   media: { still?: string | null },
 ) {
+  // Callington CF section is a full-bleed image under a short split title.
+  if (media.still && s.includeStill !== false) {
+    const slide = pptx.addSlide();
+    try {
+      slide.addImage({ data: media.still, x: 0, y: 0, w: W, h: H });
+    } catch {
+      slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: CREAM } });
+    }
+    slide.addShape('rect', { x: 0, y: 0, w: W, h: 1.35, fill: { color: CREAM } });
+    slide.addText(s.title.toUpperCase(), {
+      x: M, y: 0.22, w: W - 2 * M, h: 0.5,
+      fontSize: 36, bold: true, color: ACCENT, fontFace: DISPLAY, margin: 0,
+    });
+    if (s.titleLine2) {
+      slide.addText(s.titleLine2.toUpperCase(), {
+        x: M, y: 0.68, w: W - 2 * M, h: 0.45,
+        fontSize: 36, bold: true, color: INK, fontFace: DISPLAY, margin: 0,
+      });
+    }
+    addFooter(slide, model, page, total);
+    return;
+  }
   const slide = creamSlide(pptx);
   slide.addShape('rect', { x: M, y: 2.4, w: 0.08, h: 2.2, fill: { color: GOLD } });
-  // Section breaks in Callington use accent-then-ink split (e.g. FIVE-YEAR / CASH FLOW)
   slide.addText(s.title.toUpperCase(), {
     x: M + 0.35, y: 2.5, w: 10, h: 0.7,
     fontSize: 42, bold: true, color: ACCENT, fontFace: DISPLAY, margin: 0,
@@ -158,11 +184,6 @@ function renderSectionBreak(
       fontSize: 14, color: TAUPE, fontFace: BODY,
     });
   }
-  if (media.still) {
-    try {
-      slide.addImage({ data: media.still, x: 9.5, y: 4.6, w: 3.2, h: 1.7 });
-    } catch { /* ignore */ }
-  }
   addFooter(slide, model, page, total);
 }
 
@@ -174,47 +195,69 @@ function renderInvestmentTerms(
   total: number,
 ) {
   const slide = creamSlide(pptx);
-  let y = addSplitHeadline(slide, s.title, s.titleLine2, 0.28);
-  if (s.narrative) y = addNarrative(slide, s.narrative, y + 0.05);
+  let y = addSplitHeadline(slide, s.title, s.titleLine2, 0.22, 36);
+  if (s.narrative) {
+    slide.addText(s.narrative, {
+      x: M, y: y + 0.02, w: W - 2 * M, h: 0.7,
+      fontSize: 14.5, color: INK, fontFace: BODY, valign: 'top',
+    });
+    y += 0.8;
+  }
 
   if (s.steps?.length) {
-    const stepW = (W - 2 * M - 0.3) / s.steps.length;
+    const stepW = (W - 2 * M - 0.25) / s.steps.length;
     s.steps.forEach((step, i) => {
-      const x = M + i * (stepW + 0.08);
-      slide.addShape('rect', { x, y: y + 0.1, w: stepW, h: 1.85, fill: { color: WHITE } });
-      slide.addShape('rect', { x, y: y + 0.1, w: stepW, h: 0.08, fill: { color: ACCENT } });
+      const x = M + i * (stepW + 0.05);
       slide.addText(`${step.n}   ${step.title}`, {
-        x: x + 0.15, y: y + 0.3, w: stepW - 0.3, h: 0.35,
-        fontSize: 16, bold: true, color: INK, fontFace: BODY,
+        x, y: y + 0.05, w: stepW, h: 0.32,
+        fontSize: 14, bold: true, color: INK, fontFace: BODY,
       });
       slide.addText(step.when, {
-        x: x + 0.15, y: y + 0.7, w: stepW - 0.3, h: 0.28,
-        fontSize: 13, color: ACCENT, fontFace: BODY, bold: true,
+        x, y: y + 0.4, w: stepW, h: 0.26,
+        fontSize: 12, color: ACCENT, fontFace: BODY, bold: true,
       });
       slide.addText(step.detail, {
-        x: x + 0.15, y: y + 1.05, w: stepW - 0.3, h: 0.7,
+        x, y: y + 0.7, w: stepW - 0.08, h: 0.55,
         fontSize: 12, color: TAUPE, fontFace: BODY,
       });
     });
-    y += 2.2;
+    y += 1.45;
+  }
+
+  // Callington large equity / hold figures under the timeline
+  if (s.callouts?.length) {
+    const cw = (W - 2 * M) / s.callouts.length;
+    s.callouts.forEach((c, i) => {
+      const x = M + i * cw;
+      slide.addText(c.value, {
+        x, y: y + 0.1, w: cw - 0.15, h: 0.7,
+        fontSize: 32, bold: true, color: INK, fontFace: DISPLAY, margin: 0,
+      });
+      slide.addText(c.label, {
+        x, y: y + 0.85, w: cw - 0.15, h: 0.35,
+        fontSize: 12, color: INK, fontFace: BODY,
+      });
+    });
+    y += 1.4;
   }
 
   if (s.rows?.length) {
-    slide.addText('SUMMARY TERMS', {
-      x: M, y, w: 6, h: 0.3,
-      fontSize: 14, bold: true, color: INK, fontFace: DISPLAY,
+    slide.addText('INVESTOR TERMS', {
+      x: M, y, w: 6, h: 0.28,
+      fontSize: 13, bold: true, color: INK, fontFace: DISPLAY,
     });
-    slide.addTable(
-      s.rows.map(([k, v], i) => [
-        { text: k, options: { bold: true, color: INK, fill: { color: i % 2 === 0 ? WASH : WHITE } } },
-        { text: v, options: { color: INK, align: 'right' as const, fill: { color: i % 2 === 0 ? WASH : WHITE } } },
-      ]),
-      {
-        x: M, y: y + 0.35, w: 8.5, colW: [4.5, 4],
-        border: [{ type: 'solid', pt: 0.4, color: RULE }],
-        fontFace: BODY, fontSize: 13, valign: 'middle',
-      },
-    );
+    const colW = (W - 2 * M) / Math.min(5, s.rows.length);
+    s.rows.slice(0, 5).forEach((row, i) => {
+      const x = M + i * colW;
+      slide.addText(row[0], {
+        x, y: y + 0.35, w: colW - 0.12, h: 0.28,
+        fontSize: 11, color: TAUPE, fontFace: BODY,
+      });
+      slide.addText(row[1], {
+        x, y: y + 0.65, w: colW - 0.12, h: 0.35,
+        fontSize: 13, bold: true, color: INK, fontFace: BODY,
+      });
+    });
   }
 
   addFooter(slide, model, page, total, s.note);
@@ -273,8 +316,18 @@ function renderTitleSlide(
   media: { still?: string | null },
 ) {
   const slide = pptx.addSlide();
-  // Callington title: full-bleed ink, white Inter / Inter Tight
-  slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: INK } });
+  // Callington title: full-bleed photo when available, else ink field
+  if (media.still) {
+    try {
+      slide.addImage({ data: media.still, x: 0, y: 0, w: W, h: H });
+    } catch {
+      slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: INK } });
+    }
+    // Dark wash so white type stays readable over photography
+    slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: INK }, transparency: 45 });
+  } else {
+    slide.addShape('rect', { x: 0, y: 0, w: W, h: H, fill: { color: INK } });
+  }
   slide.addShape('rect', { x: 4.0, y: 1.6, w: 0.06, h: 3.6, fill: { color: GOLD } });
 
   slide.addText(s.bullets?.[0] || model.audienceLabel, {
@@ -282,7 +335,7 @@ function renderTitleSlide(
     fontSize: 15, color: WHITE, fontFace: BODY,
   });
 
-  // 80pt Inter Tight bold — exact Callington display size
+  // 72pt Inter Tight bold — Callington display size
   slide.addText(s.title, {
     x: 4.18, y: 1.95, w: 8.5, h: 1.1,
     fontSize: 72, bold: true, color: WHITE, fontFace: DISPLAY, margin: 0,
@@ -307,16 +360,198 @@ function renderTitleSlide(
     });
   }
 
-  if (media.still) {
-    try {
-      slide.addImage({ data: media.still, x: 0.4, y: 4.9, w: 3.2, h: 1.8 });
-    } catch { /* ignore */ }
-  }
-
   slide.addText(
     `Presented by Parcel Proforma  ·  preliminary  ·  ${page} / ${total}`,
     { x: 4.18, y: H - 0.4, w: 8.5, h: 0.25, fontSize: 12, color: TAUPE, fontFace: BODY },
   );
+}
+
+/** Callington acquisition-pricing: three giant figures with arrows + captions. */
+function renderPricingBand(
+  pptx: PptxGenJS,
+  model: OmDeckModel,
+  s: OmSlide,
+  page: number,
+  total: number,
+) {
+  const slide = creamSlide(pptx);
+  let y = addSplitHeadline(slide, s.title, s.titleLine2, 0.35, 36);
+  if (s.narrative) {
+    slide.addText(s.narrative, {
+      x: M, y: y + 0.05, w: W - 2 * M, h: 0.95,
+      fontSize: 15.5, color: INK, fontFace: BODY, valign: 'top',
+    });
+    y += 1.1;
+  }
+  const bands = s.callouts ?? [];
+  const caps = s.bullets ?? [];
+  const colW = 3.4;
+  const gap = 0.55;
+  bands.slice(0, 3).forEach((c, i) => {
+    const x = M + i * (colW + gap);
+    slide.addText(c.label, {
+      x, y: y + 0.15, w: colW, h: 0.32,
+      fontSize: 14, bold: true, color: INK, fontFace: BODY,
+    });
+    slide.addText(c.value, {
+      x, y: y + 0.5, w: colW, h: 1.35,
+      fontSize: 54, bold: true, color: INK, fontFace: DISPLAY, margin: 0, valign: 'middle',
+    });
+    slide.addText(caps[i] ?? '', {
+      x, y: y + 1.95, w: colW, h: 0.55,
+      fontSize: 13, color: INK, fontFace: BODY,
+    });
+    if (i < Math.min(2, bands.length - 1)) {
+      slide.addText('→', {
+        x: x + colW + 0.05, y: y + 0.85, w: 0.45, h: 0.6,
+        fontSize: 28, color: ACCENT, fontFace: DISPLAY, align: 'center',
+      });
+    }
+  });
+  addFooter(slide, model, page, total, s.note);
+}
+
+/** Callington current-conditions: prose + optional hero still + bottom KPI strip. */
+function renderKpiBand(
+  pptx: PptxGenJS,
+  model: OmDeckModel,
+  s: OmSlide,
+  page: number,
+  total: number,
+  media: { still?: string | null },
+) {
+  const slide = creamSlide(pptx);
+  let y = addSplitHeadline(slide, s.title, s.titleLine2, 0.28, 36);
+  if (s.narrative) {
+    slide.addText(s.narrative, {
+      x: M, y: y + 0.02, w: W - 2 * M, h: 0.7,
+      fontSize: 15, color: INK, fontFace: BODY, valign: 'top',
+    });
+    y += 0.8;
+  }
+  if (media.still) {
+    try {
+      slide.addImage({ data: media.still, x: M, y: y, w: W - 2 * M, h: 3.15 });
+      y += 3.3;
+    } catch { /* ignore */ }
+  }
+  const callouts = s.callouts ?? [];
+  const cw = (W - 2 * M) / Math.max(1, callouts.length);
+  callouts.forEach((c, i) => {
+    const x = M + i * cw;
+    slide.addText(c.value, {
+      x, y: Math.min(y, 5.55), w: cw - 0.12, h: 0.55,
+      fontSize: 28, bold: true, color: INK, fontFace: DISPLAY, margin: 0,
+    });
+    slide.addText(c.label, {
+      x, y: Math.min(y, 5.55) + 0.55, w: cw - 0.12, h: 0.45,
+      fontSize: 12, color: INK, fontFace: BODY,
+    });
+  });
+  addFooter(slide, model, page, total, s.note);
+}
+
+/** Location / property hero: large still or plan + short fact rows. */
+function renderHeroMedia(
+  pptx: PptxGenJS,
+  model: OmDeckModel,
+  s: OmSlide,
+  page: number,
+  total: number,
+  media: { plan?: string | null; still?: string | null },
+) {
+  const slide = creamSlide(pptx);
+  let y = addSplitHeadline(slide, s.title, s.titleLine2, 0.28, 40);
+  if (s.narrative) {
+    slide.addText(s.narrative, {
+      x: M, y: y + 0.02, w: W - 2 * M, h: 0.7,
+      fontSize: 15, color: INK, fontFace: BODY, valign: 'top',
+    });
+    y += 0.85;
+  }
+  const wantStill = s.includeStill !== false && !!media.still;
+  const wantPlan = s.includePlan === true && !!media.plan;
+  const img = wantStill
+    ? media.still!
+    : wantPlan
+      ? svgToDataUrl(media.plan!)
+      : (media.still || (media.plan ? svgToDataUrl(media.plan) : null));
+  const hasRows = !!s.rows?.length;
+  const imgW = hasRows ? 8.2 : W - 2 * M;
+  if (img) {
+    try {
+      slide.addImage({ data: img, x: M, y: y, w: imgW, h: 4.2 });
+    } catch { /* ignore */ }
+  }
+  if (s.rows?.length) {
+    const rx = M + 8.5;
+    let ry = y;
+    s.rows.forEach(([k, v], i) => {
+      slide.addText(k, {
+        x: rx, y: ry, w: 1.6, h: 0.32,
+        fontSize: 12, color: TAUPE, fontFace: BODY,
+      });
+      slide.addText(v, {
+        x: rx + 1.5, y: ry, w: 2.3, h: 0.32,
+        fontSize: 13, bold: true, color: INK, fontFace: BODY, align: 'right',
+      });
+      ry += 0.38;
+      if (i === s.rows!.length - 1) return;
+      slide.addShape('rect', {
+        x: rx, y: ry - 0.04, w: 3.8, h: 0.01, fill: { color: RULE },
+      });
+    });
+  }
+  addFooter(slide, model, page, total, s.note);
+}
+
+/** Floor-plan / elevation plate grid. */
+function renderMediaPlates(
+  pptx: PptxGenJS,
+  model: OmDeckModel,
+  s: OmSlide,
+  page: number,
+  total: number,
+) {
+  const slide = creamSlide(pptx);
+  let y = addSplitHeadline(slide, s.title, s.titleLine2, 0.28, 36);
+  if (s.narrative) {
+    slide.addText(s.narrative, {
+      x: M, y: y + 0.02, w: W - 2 * M, h: 0.55,
+      fontSize: 14, color: INK, fontFace: BODY, valign: 'top',
+    });
+    y += 0.65;
+  }
+  const plates = (s.plates ?? []).slice(0, 6);
+  const cols = plates.length <= 2 ? plates.length || 1 : plates.length <= 4 ? 2 : 3;
+  const rows = Math.ceil(plates.length / cols) || 1;
+  const gap = 0.22;
+  const cellW = (W - 2 * M - gap * (cols - 1)) / cols;
+  const cellH = Math.min(3.6, (5.2 - y) / rows - 0.35);
+  plates.forEach((p, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const x = M + col * (cellW + gap);
+    const py = y + row * (cellH + 0.35);
+    slide.addShape('rect', {
+      x, y: py, w: cellW, h: cellH, fill: { color: WASH },
+    });
+    const data = p.image
+      || (p.svg ? svgToDataUrl(p.svg) : null);
+    if (data) {
+      try {
+        slide.addImage({
+          data,
+          x: x + 0.08, y: py + 0.08, w: cellW - 0.16, h: cellH - 0.16,
+        });
+      } catch { /* ignore */ }
+    }
+    slide.addText(p.label, {
+      x, y: py + cellH + 0.04, w: cellW, h: 0.28,
+      fontSize: 11, color: INK, fontFace: BODY, align: 'center',
+    });
+  });
+  addFooter(slide, model, page, total, s.note);
 }
 
 function renderOverviewSlide(
@@ -670,7 +905,7 @@ export function createOmPresentation(
   pptx.layout = 'OM_CALLINGTON';
   pptx.author = 'Parcel Proforma';
   pptx.title = `${model.fileStem}`;
-  pptx.subject = `${model.audienceLabel} (model output · preliminary)`;
+  pptx.subject = `${model.audienceLabel} (preliminary)`;
   // Callington theme typefaces
   try {
     (pptx as unknown as { theme?: { headFontFace?: string; bodyFontFace?: string } }).theme = {
@@ -687,7 +922,13 @@ export function createOmPresentation(
     if (s.kind === 'title') renderTitleSlide(pptx, model, s, page, total, mediaPack);
     else if (s.kind === 'overview' && (s.rails?.length || s.steps?.length)) {
       renderOverviewSlide(pptx, model, s, page, total, mediaPack);
-    } else if (s.kind === 'returns') renderReturnsSlide(pptx, model, s, page, total);
+    } else if (s.kind === 'pricing_band') renderPricingBand(pptx, model, s, page, total);
+    else if (s.kind === 'kpi_band') renderKpiBand(pptx, model, s, page, total, mediaPack);
+    else if (s.kind === 'hero_media') renderHeroMedia(pptx, model, s, page, total, mediaPack);
+    else if (s.kind === 'floor_plans' || s.kind === 'elevations') {
+      renderMediaPlates(pptx, model, s, page, total);
+    }
+    else if (s.kind === 'returns') renderReturnsSlide(pptx, model, s, page, total);
     else if (s.kind === 'risks' && s.riskTable?.length) renderRisksSlide(pptx, model, s, page, total);
     else if (s.kind === 'sources_uses') renderSourcesUsesSlide(pptx, model, s, page, total);
     else if (s.kind === 'section_break') renderSectionBreak(pptx, model, s, page, total, mediaPack);
@@ -699,7 +940,7 @@ export function createOmPresentation(
 
   if (model.gaps.length) {
     const slide = creamSlide(pptx);
-    addSplitHeadline(slide, 'Package gaps', undefined, 0.4);
+    addSplitHeadline(slide, 'Outstanding items', undefined, 0.4);
     slide.addText(
       model.gaps.map(g => ({ text: g, options: { bullet: { code: '25AA' }, breakLine: true } })),
       { x: M, y: 1.6, w: W - 2 * M, h: 4, fontSize: 16, color: INK, fontFace: BODY },
@@ -711,10 +952,15 @@ export function createOmPresentation(
 }
 
 export async function buildOmDeckPptx(input: OmDeckInput): Promise<{ model: OmDeckModel; pptx: PptxGenJS }> {
-  const model = buildOmDeckModel(input);
+  const { resolveElevationDataUrls } = await import('./omMedia');
+  const elevations = input.elevations?.length
+    ? await resolveElevationDataUrls(input.elevations)
+    : input.elevations ?? null;
+  const resolved: OmDeckInput = { ...input, elevations };
+  const model = buildOmDeckModel(resolved);
   const pptx = createOmPresentation(model, {
-    planSvg: input.planSvg,
-    stillDataUrl: input.stillDataUrl,
+    planSvg: resolved.planSvg,
+    stillDataUrl: resolved.stillDataUrl,
   });
   return { model, pptx };
 }
