@@ -38,3 +38,9 @@ export function catalogGround([x, y, w, d]: readonly [number, number, number, nu
   }
   return { streets: [...streetFaces].map(face => ({ face, rect: road(face) })), paths };
 }
+
+/** The fixture already draws threshold-to-road paths. Do not add a second, inferred apron
+ * across the opposite shoulder. The actual parcel path never calls this helper. */
+export function catalogSurfaces<T extends { id?: string }>(polygons: T[]): T[] {
+  return polygons.filter(p => !p.id?.startsWith('illustration:street-connection'));
+}

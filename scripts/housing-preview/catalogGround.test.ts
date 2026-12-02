@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogGround } from './catalogGround';
+import { catalogGround, catalogSurfaces } from './catalogGround';
 
 describe('illustrative home display ground', () => {
   const bounds = [0, 0, 24, 40] as const;
@@ -22,6 +22,11 @@ describe('illustrative home display ground', () => {
     ]);
     expect(display.streets.map(s => s.face)).toEqual(['front', 'back']);
     expect(display.paths.slice(1).map(p => p.rect[1] + p.rect[3])).toEqual([54, 54]);
+  });
+
+  it('removes duplicate illustrative apron stubs but retains the drawn threshold and drive', () => {
+    const ids = ['display-road-back', 'display-arrival-2', 'illustration:street-connection', 'illustration:street-connection:1'];
+    expect(catalogSurfaces(ids.map(id => ({ id }))).map(x => x.id)).toEqual(ids.slice(0, 2));
   });
 
   it('meets the side-load drive and front sidewalk without extending the house', () => {

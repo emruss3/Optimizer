@@ -14,7 +14,7 @@ import type { Element } from '../../src/engine/types';
 import brittany from '../../src/features/site-plan/api/__fixtures__/brittany-678964.json';
 import { sfV1ToElements, type SfV1Response } from '../../src/features/site-plan/api/sfV1Plan';
 import { commitConceptBatch } from '../../src/features/site-plan/housing/carry';
-import { catalogGround } from './catalogGround';
+import { catalogGround, catalogSurfaces } from './catalogGround';
 import { SUBURBAN_DESIGN_IDS } from '../../src/features/site-plan/housing/suburbanDesigns';
 
 function suburbanSite() {
@@ -93,6 +93,7 @@ Object.assign(window, {
       parcelRing: (parcelGeometry.coordinates as number[][][])[0]!,
       ...(block ? {} : { treePoints: displayTrees }),
     });
+    if (!block) data.polygons = catalogSurfaces(data.polygons);
     if (!data.authoredHomes?.includes(houseId)) throw new Error('The placement model did not resolve the selected authored house');
     await loadTreeKit();
     const look = { noContext: true, light: true, decorativeFences: false, omitParkedCars: !block, flatDisplayGround: !block };
