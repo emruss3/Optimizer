@@ -22,6 +22,7 @@ import { carSpot } from './cars';
 import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePlacement';
 import { drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
 import { GROUND } from './groundLayers';
+import { satellitePlate, type SatelliteGround } from './satelliteGround';
 import { approachCut, approachGeometry, cutGround, planCurb, poolBasinCut, streetDetails, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
@@ -304,6 +305,10 @@ export interface SiteModelOptions {
    *  parcel line, the buildable envelope, the access in amber and the hazard areas, drawn on the
    *  ground of the full model with its trees and neighbours. */
   planLines?: boolean;
+  /** Real Mapbox satellite under the scheme for the surrounding parcels. Neighbour lawns,
+   *  illustrated context buildings, street-gap asphalt and scattered woods step back so the
+   *  photo can read. The scheme's own lawn, pavement and buildings stay. */
+  satelliteSurroundings?: SatelliteGround | null;
 }
 
 /** The style the existing houses round a site are drawn in: ordinary, and not the scheme's own. */
@@ -728,13 +733,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const streetPavement: number[][][] = [];
   const onPavement = (x: number, y: number) => pavedAt(x, y) || streetPavement.some(q => pointInPolygon(x, y, [q as never]));
   const reach = Math.max(1600, data.extent * 16);
+  const satellite = opts.satelliteSurroundings ?? null;
   put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, GROUND.underlay], [reach, -reach, GROUND.underlay], [reach, reach, GROUND.underlay], [-reach, reach, GROUND.underlay]]), real ? [118, 134, 94, 255] : [176, 186, 152, 255]);
   // Public streets. The record gives the neighbouring parcels, and often no street lines: a gap
   // between two parcels is right of way. A road-coloured strip is laid across each such gap, so
   // the streets read even where no line was sent. Open land beside a parcel is not a street: a
   // strip is laid only where another parcel faces the edge within a street's width.
+  // When satellite ground is on, the photo already shows those streets: no asphalt strip.
   owner = 'streets';
-  if (!opts.noContext) {
+  if (!opts.noContext && !satellite) {
     const streetColor = opts.review || opts.clayContext ? [176, 178, 180, 255] : [120, 120, 122, 255];
     const streetKey = opts.review || opts.clayContext ? 'plain|flat' : 'asphalt|flat';
     for (const q of streetGaps([
@@ -763,6 +770,18 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const flat = ring.map(p => [p[0] ?? 0, p[1] ?? 0]);
       // a neighbour's building stands at the lowest ground under it, so it never floats
       if (laid && c.elevation >= 1) seat.set(owner, Math.min(...flat.map(p => laid.heightAt(p[0] ?? 0, p[1] ?? 0))));
+      // Satellite shows the real roofs and yards: skip illustrated neighbour massing and lawn plates.
+      if (satellite) {
+        if (c.elevation >= 1) {
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          flat.forEach(p => {
+            minX = Math.min(minX, p[0] ?? 0); maxX = Math.max(maxX, p[0] ?? 0);
+            minY = Math.min(minY, p[1] ?? 0); maxY = Math.max(maxY, p[1] ?? 0);
+          });
+          neighbours.push({ ring: flat, minX, minY, maxX, maxY });
+        }
+        return;
+      }
       if (c.elevation < 1) {
         put('grass|flat', prism([flat.map(p => [p[0] ?? 0, p[1] ?? 0, 0])], GROUND.neighbourLawn), real ? [126, 144, 98, 255] : [170, 184, 142, 255]);
         return;
@@ -1019,6 +1038,39 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     root.add(mesh);
   }
 
+  // Real satellite under the scheme for the surrounding land. The photo is the
+  // neighbour yards and roofs; the scheme's own lawn and pavement sit above it.
+  if (satellite) {
+    const plate = satellitePlate(satellite.bounds, GROUND.neighbourLawn);
+    if (laid) {
+      const draped = drape(plate, laid, lattice);
+      plate.dispose();
+      const mat = new THREE.MeshStandardMaterial({
+        map: satellite.texture,
+        roughness: 0.92,
+        metalness: 0,
+        envMapIntensity: 0.15,
+      });
+      const mesh = new THREE.Mesh(draped, mat);
+      mesh.receiveShadow = true;
+      mesh.name = 'satellite|ground';
+      mesh.userData.satelliteGround = true;
+      root.add(mesh);
+    } else {
+      const mat = new THREE.MeshStandardMaterial({
+        map: satellite.texture,
+        roughness: 0.92,
+        metalness: 0,
+        envMapIntensity: 0.15,
+      });
+      const mesh = new THREE.Mesh(plate, mat);
+      mesh.receiveShadow = true;
+      mesh.name = 'satellite|ground';
+      mesh.userData.satelliteGround = true;
+      root.add(mesh);
+    }
+  }
+
   lap('parts merged');
   // planting: a few grown trees (ez-tree), each placed many times, turned and
   // sized to the canopy the scene gives it. If none can be grown, the lobed
@@ -1131,8 +1183,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
 
   // the surroundings are wooded, as the neighbourhoods round a site are: light
   // crowns scattered between the existing buildings and out toward the haze.
-  // Illustration: nothing in the record says where a tree stands.
-  if (real && !opts.noContext) {
+  // Illustration: nothing in the record says where a tree stands. Off when satellite
+  // ground is showing the real neighbourhood (the photo already has the trees).
+  if (real && !opts.noContext && !satellite) {
     const site = data.lawn[0]?.polygon[0]?.map(p => [p[0] ?? 0, p[1] ?? 0]) ?? null;
     const half = data.extent / 2;
     const near = (x: number, y: number) => {

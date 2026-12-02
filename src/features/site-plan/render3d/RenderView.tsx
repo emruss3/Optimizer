@@ -25,6 +25,8 @@ import { mark, markOnce } from '../../../lib/timeline';
 import { RENDER_ACTION_EVENT, type RenderAction } from './renderActions';
 import { pendingHomeFocus } from './homeFocus';
 import { HomeModelNotice } from '../ui/HomeModelNotice';
+import { MAPBOX_TOKEN } from '../../../lib/mapbox';
+import { loadSatelliteGround, type SatelliteGround } from './satelliteGround';
 
 export interface RenderReferenceView {
   label: string;
@@ -135,6 +137,46 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const [alleyPavers, setAlleyPavers] = useState(recordedPavers);
   useEffect(() => { setAlleyPavers(recordedPavers); }, [recordedPavers]);
   const usePavers = alleyPavers && hasMappedAlley;
+  // Opt-in Mapbox satellite under the scheme for neighbouring parcels (session preference).
+  const [satelliteOn, setSatelliteOnState] = useState(initialSatelliteSurroundings);
+  const setSatelliteOn = useCallback((on: boolean) => { rememberSatelliteSurroundings(on); setSatelliteOnState(on); }, []);
+  const [satellite, setSatellite] = useState<SatelliteGround | null>(null);
+  const [satelliteStatus, setSatelliteStatus] = useState<'off' | 'loading' | 'ready' | 'error'>('off');
+  const canSatellite = !!MAPBOX_TOKEN && !!(data.origin.latDeg || data.origin.lonDeg);
+  const satelliteKey = useMemo(() => {
+    const o = data.origin;
+    const b = data.contextPolygons.filter(c => c.elevation < 1).flatMap(c => c.polygon[0] ?? []);
+    let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
+    for (const p of b) {
+      w = Math.min(w, p[0] ?? 0); e = Math.max(e, p[0] ?? 0);
+      s = Math.min(s, p[1] ?? 0); n = Math.max(n, p[1] ?? 0);
+    }
+    return `${o.latDeg.toFixed(5)},${o.lonDeg.toFixed(5)}|${data.extent.toFixed(1)}|${Number.isFinite(w) ? `${w.toFixed(0)},${s.toFixed(0)},${e.toFixed(0)},${n.toFixed(0)}` : 'ring'}`;
+  }, [data.origin, data.extent, data.contextPolygons]);
+  useEffect(() => {
+    if (!satelliteOn || !canSatellite) {
+      setSatellite(prev => { prev?.dispose(); return null; });
+      setSatelliteStatus(satelliteOn && !canSatellite ? 'error' : 'off');
+      return;
+    }
+    let live = true;
+    setSatelliteStatus('loading');
+    loadSatelliteGround({
+      origin: data.origin,
+      extent: data.extent,
+      contextPolygons: data.contextPolygons,
+      token: MAPBOX_TOKEN,
+    }).then(ground => {
+      if (!live) { ground.dispose(); return; }
+      setSatellite(prev => { prev?.dispose(); return ground; });
+      setSatelliteStatus('ready');
+    }).catch(() => {
+      if (!live) return;
+      setSatellite(prev => { prev?.dispose(); return null; });
+      setSatelliteStatus('error');
+    });
+    return () => { live = false; };
+  }, [satelliteOn, canSatellite, satelliteKey, data.origin, data.extent, data.contextPolygons]);
 
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -565,7 +607,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const reviewLook = look === 'review' && !present;
     try {
       const review = look === 'review' && !present;
-      model = buildSiteModel(data, { light, review, planLines: planLines && !present, alleyPavers: usePavers });
+      model = buildSiteModel(data, {
+        light, review, planLines: planLines && !present, alleyPavers: usePavers,
+        ...(satelliteStatus === 'ready' && satellite ? { satelliteSurroundings: satellite } : {}),
+      });
       stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review });
     } catch (err) {
       fail.current(err instanceof Error ? err : new Error(String(err)));
@@ -773,7 +818,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       model.dispose();
       rig.current = null;
     };
-  }, [data, frame, lens, quality, look, present, planted, treesHere, planLines, usePavers]);
+  }, [data, frame, lens, quality, look, present, planted, treesHere, planLines, usePavers, satellite, satelliteStatus]);
 
   // Home designs → 3D: frame the previewed house once per token after the model includes it.
   // Do not re-frame on later rebuilds of the same token (avoids fighting the user).
@@ -906,7 +951,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const hazards = new Set(data.polygons.map(p => p.hazard));
 
   return (
-    <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
+    <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-satellite={satelliteStatus === 'ready' && satellite ? 'true' : satelliteOn ? satelliteStatus : 'off'} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
       <canvas ref={canvas} className="block w-full h-full touch-none" aria-label="Rendering of the site plan" data-appearance-revision={scene.identity.appearanceRevision} />
       {photo.status !== 'done' && <HomeModelNotice issues={data.homeModelIssues} selectedId={selectedId} />}
       {/* Review reads the site data; light, style and photoreal belong to showing it */}
@@ -917,7 +962,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       )}
       {showy && (
       <div className="absolute top-2 left-2 flex items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm">
-        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Materials, planting, light and the surroundings are illustration, not site data">{present ? 'Illustration · Present' : 'Illustration'}</span>
+        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Materials, planting, light and (unless satellite surroundings is on) the neighbours are illustration, not site data">{present ? 'Illustration · Present' : 'Illustration'}</span>
         <select value={sunKey} onChange={e => setSunKey(e.target.value)} className="border border-gray-200 rounded px-1 py-0.5 bg-white" data-testid="sun-date" aria-label="Date of the sun study">
           {SUN_DATES.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
         </select>
@@ -931,6 +976,24 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
             Alley pavers
           </label>
         )}
+        <label
+          className={`inline-flex items-center gap-1.5 ${canSatellite ? '' : 'opacity-50'}`}
+          title={canSatellite
+            ? (satelliteStatus === 'error'
+              ? 'Could not load satellite imagery for this site.'
+              : 'Show Mapbox satellite imagery on neighbouring parcels. The scheme stays as the plan; illustrated neighbour buildings and woods step back.')
+            : 'Satellite surroundings need a Mapbox token and a real parcel origin.'}
+        >
+          <input
+            type="checkbox"
+            checked={satelliteOn}
+            disabled={!canSatellite && !satelliteOn}
+            onChange={e => setSatelliteOn(e.target.checked)}
+            data-testid="render-satellite-surroundings"
+          />
+          Satellite
+          {satelliteOn && satelliteStatus === 'loading' ? '…' : satelliteOn && satelliteStatus === 'error' ? ' ✕' : ''}
+        </label>
       </div>
       )}
       {!!referenceStudy?.views.length && (
@@ -1067,4 +1130,14 @@ export function initialPlanLines(): boolean {
 
 function rememberPlanLines(on: boolean): void {
   try { sessionStorage.setItem(PLAN_LINES_KEY, on ? '1' : '0'); } catch { /* not remembered */ }
+}
+
+const SATELLITE_KEY = 'pp.satelliteSurroundings';
+
+export function initialSatelliteSurroundings(): boolean {
+  try { return sessionStorage.getItem(SATELLITE_KEY) === '1'; } catch { return false; }
+}
+
+function rememberSatelliteSurroundings(on: boolean): void {
+  try { sessionStorage.setItem(SATELLITE_KEY, on ? '1' : '0'); } catch { /* not remembered */ }
 }
