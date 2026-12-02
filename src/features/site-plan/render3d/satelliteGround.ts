@@ -29,15 +29,20 @@ export interface SatelliteGround {
   dispose(): void;
 }
 
-/** Metres per degree of longitude / latitude at the origin (WGS84), matching scene/frame. */
+/**
+ * Ground metres per degree of longitude / latitude at the origin (WGS84).
+ * Longitude uses the parallel radius (N·cos φ). Latitude uses the meridional
+ * radius of curvature M = a(1−e²)/w^1.5 — not the frame.ts ky scale (that is
+ * ground metres per EPSG:3857 metre and still carries cos φ).
+ */
 export function metresPerDegree(latDeg: number): { x: number; y: number } {
   const lat = (latDeg * Math.PI) / 180;
   const sin = Math.sin(lat);
   const cos = Math.cos(lat);
   const w2 = 1 - WGS84_E2 * sin * sin;
-  const kx = cos / Math.sqrt(w2);
-  const ky = (cos * (1 - WGS84_E2)) / Math.pow(w2, 1.5);
-  return { x: (kx * WGS84_A * Math.PI) / 180, y: (ky * WGS84_A * Math.PI) / 180 };
+  const metresLon = (WGS84_A * cos * Math.PI) / (180 * Math.sqrt(w2));
+  const metresLat = (WGS84_A * (1 - WGS84_E2) * Math.PI) / (180 * Math.pow(w2, 1.5));
+  return { x: metresLon, y: metresLat };
 }
 
 /** Local ground metres (east, north of origin) → WGS84 degrees. */
@@ -73,6 +78,42 @@ export function satelliteBounds(
   return { west: west - pad, south: south - pad, east: east + pad, north: north + pad };
 }
 
+/** Web Mercator metres for a lon/lat (EPSG:3857). */
+export function lonLatToMercator(lonDeg: number, latDeg: number): { x: number; y: number } {
+  const lat = Math.max(-85.05112878, Math.min(85.05112878, latDeg));
+  const x = (lonDeg * Math.PI) / 180 * WGS84_A;
+  const y = WGS84_A * Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  return { x, y };
+}
+
+/**
+ * Pixel size for a Mapbox Static bbox request so the image aspect matches the
+ * bbox in Web Mercator. A square request would letterbox the bbox and leave
+ * UV 0..1 covering image pixels outside the geographic bounds.
+ */
+export function satelliteImageSize(
+  origin: GroundOrigin,
+  bounds: LocalBounds,
+  maxPx = 1024,
+): { width: number; height: number } {
+  const sw = localToLonLat(origin, bounds.west, bounds.south);
+  const ne = localToLonLat(origin, bounds.east, bounds.north);
+  const a = lonLatToMercator(sw.lon, sw.lat);
+  const b = lonLatToMercator(ne.lon, ne.lat);
+  const mercW = Math.max(1e-6, b.x - a.x);
+  const mercH = Math.max(1e-6, b.y - a.y);
+  const aspect = mercW / mercH;
+  const cap = Math.max(256, Math.min(1280, Math.round(maxPx)));
+  if (aspect >= 1) {
+    const width = cap;
+    const height = Math.max(256, Math.min(1280, Math.round(cap / aspect)));
+    return { width, height };
+  }
+  const height = cap;
+  const width = Math.max(256, Math.min(1280, Math.round(cap * aspect)));
+  return { width, height };
+}
+
 /** Mapbox Static Images URL for a local-metre box (satellite-v9, no labels). */
 export function satelliteStaticUrl(
   origin: GroundOrigin,
@@ -85,9 +126,9 @@ export function satelliteStaticUrl(
   const sw = localToLonLat(origin, bounds.west, bounds.south);
   const ne = localToLonLat(origin, bounds.east, bounds.north);
   if (!(ne.lon > sw.lon && ne.lat > sw.lat)) return null;
-  const px = Math.max(256, Math.min(1280, Math.round(size)));
+  const { width, height } = satelliteImageSize(origin, bounds, size);
   const box = `[${sw.lon},${sw.lat},${ne.lon},${ne.lat}]`;
-  return `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/${encodeURIComponent(box)}/${px}x${px}?access_token=${encodeURIComponent(token)}`;
+  return `https://api.mapbox.com/styles/v1/mapbox/satellite-v9/static/${encodeURIComponent(box)}/${width}x${height}?access_token=${encodeURIComponent(token)}`;
 }
 
 export async function loadSatelliteGround(opts: {

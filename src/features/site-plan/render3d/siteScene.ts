@@ -1042,33 +1042,19 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // neighbour yards and roofs; the scheme's own lawn and pavement sit above it.
   if (satellite) {
     const plate = satellitePlate(satellite.bounds, GROUND.neighbourLawn);
-    if (laid) {
-      const draped = drape(plate, laid, lattice);
-      plate.dispose();
-      const mat = new THREE.MeshStandardMaterial({
-        map: satellite.texture,
-        roughness: 0.92,
-        metalness: 0,
-        envMapIntensity: 0.15,
-      });
-      const mesh = new THREE.Mesh(draped, mat);
-      mesh.receiveShadow = true;
-      mesh.name = 'satellite|ground';
-      mesh.userData.satelliteGround = true;
-      root.add(mesh);
-    } else {
-      const mat = new THREE.MeshStandardMaterial({
-        map: satellite.texture,
-        roughness: 0.92,
-        metalness: 0,
-        envMapIntensity: 0.15,
-      });
-      const mesh = new THREE.Mesh(plate, mat);
-      mesh.receiveShadow = true;
-      mesh.name = 'satellite|ground';
-      mesh.userData.satelliteGround = true;
-      root.add(mesh);
-    }
+    const geometry = laid ? drape(plate, laid, lattice) : plate;
+    if (geometry !== plate) plate.dispose();
+    const mat = new THREE.MeshStandardMaterial({
+      map: satellite.texture,
+      roughness: 0.92,
+      metalness: 0,
+      envMapIntensity: 0.15,
+    });
+    const mesh = new THREE.Mesh(geometry, mat);
+    mesh.receiveShadow = true;
+    mesh.name = 'satellite|ground';
+    mesh.userData.satelliteGround = true;
+    root.add(mesh);
   }
 
   lap('parts merged');
