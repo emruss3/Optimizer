@@ -22,7 +22,7 @@ const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US',
 
 export type ForSaleEdits = Partial<ForSaleValues> & LandTerms & { closedSales?: ClosedHouseSale[] };
 export function forSaleCase(specs: Spec[], edits: ForSaleEdits) {
-  const values = Object.fromEntries(specs.map(s => [s.key, edits[s.key] ?? s.value])) as ForSaleValues;
+  const values = { ...Object.fromEntries(specs.map(s => [s.key, s.value])), ...edits } as ForSaleValues;
   if (values.homes === 1 && edits.gc_fee_rate == null && edits.gc_fee_per_home != null) {
     const basis = values.home_sf * values.vertical_psf + values.sitework * values.gc_sitework_share;
     if (basis > 0) values.gc_fee_rate = edits.gc_fee_per_home / basis;
