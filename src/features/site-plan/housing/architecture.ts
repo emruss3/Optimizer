@@ -174,6 +174,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   const f = new Frame(front),
     [body, trimColor, accentColor] = home.palette;
   const detail = home.exteriorDetail;
+  kit.clearResidentialWindows = !!detail?.materialRelief;
   const pilot = detail?.pilot;
   const envelope = detail?.envelopeFinish;
   const finish = detail?.frontageFinish ?? (envelope ? 'painted' : undefined);
@@ -359,7 +360,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
             ...(detail ? { daylightRecess: {
               setback: masonry ? 0.17 : pilot === 'lantern' ? 0.088 : 0.115,
               mullionWidth: pilot || envelope ? 0.025 : 0.018,
-              ...(pilot || envelope ? { wall: tone(trim, 0.68) } : {}),
+              ...(pilot || envelope ? { wall: tone(trim, detail.materialRelief ? 0.88 : 0.68) } : {}),
             }, photoGlass: true } : {}),
             interiorDepth: detail ? 0.42 : 0.31,
             roomBehindGlass: !!view,
@@ -792,7 +793,18 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
         CONCRETE,
       );
     }
-  return kit.done();
+  const model = kit.done();
+  if (detail?.materialRelief) {
+    const surfaces: Partial<Record<Surface, Surface>> = {
+      siding: 'residential-lap', batten: 'residential-batten', brick: 'residential-brick', metal: 'residential-seam', ashlar: 'residential-ashlar',
+    };
+    for (const piece of [...model.slabs, ...model.flats]) {
+      const upgraded = piece.surface && surfaces[piece.surface];
+      if (upgraded) piece.surface = upgraded;
+    }
+    for (const pane of model.glass) if (pane.photoGlass && pane.clear) pane.residentialGlass = true;
+  }
+  return model;
 }
 
 /** An authored house is located by its fixed origin and a second point on its positive x axis. */

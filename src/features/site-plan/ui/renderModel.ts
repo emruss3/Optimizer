@@ -8,6 +8,7 @@ export type Surface =
   | 'siding'     // horizontal lap boards
   | 'batten'     // vertical board and batten
   | 'brick'
+  | 'residential-lap' | 'residential-batten' | 'residential-brick' | 'residential-seam' | 'residential-ashlar'
   | 'shake-cladding' // course-laid rectangular shake siding
   | 'ashlar'     // coursed, cut-stone veneer
   | 'shingle'    // legacy roof shingles and shingled walls
@@ -61,6 +62,8 @@ export interface RenderWindow {
   clear?: boolean;
   /** Clear glass calibrated for a close-up architectural view. */
   photoGlass?: true;
+  /** Low-reflectance clear pane with visible interior or deep reveal. */
+  residentialGlass?: true;
   /** What it is made of. Without one, a renderer treats it as plain. */
   surface?: Surface;
 }

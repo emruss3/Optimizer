@@ -80,7 +80,7 @@ describe('suburban houses on Brittany Park and Nashboro frontage layouts', () =>
     expect(resolveHomeRender(house.properties)).toMatchObject({
       status: 'plan-model', revision: '1', modelFingerprint: authoredHomeModelFingerprint(stonegate),
     });
-    expect(authoredHomeRevision(findHome(stonegate.id)!)).toBe('6');
+    expect(authoredHomeRevision(findHome(stonegate.id)!)).toBe('7');
   });
 
 });
@@ -96,5 +96,5 @@ it.each(['tn-court-cottage-v1','tn-lantern-narrow-v1'])('places the revised %s o
   expect(after.geometry).toEqual(before.geometry);
   expect(after.properties.homeEntry3857).toEqual(before.properties.homeEntry3857);
   expect(after.properties.homeVehicle3857).toEqual(before.properties.homeVehicle3857);
-  expect(resolveHomeRender(after.properties)).toMatchObject({ status: 'plan-model', revision: '6' });
+  expect(resolveHomeRender(after.properties)).toMatchObject({ status: 'plan-model', revision: '7' });
 });

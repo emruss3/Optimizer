@@ -151,7 +151,7 @@ it('recesses Stonegate upper floor rims behind unchanged exterior walls', () => 
   expect(rims).toHaveLength(home.levels[1]!.rooms.length);
   const absFront = (polygon: number[][][]) => Math.min(...polygon[0]!.map(p => Math.abs(p[1]!)));
   expect(Math.min(...rims.map(s => absFront(s.polygon)))).toBeCloseTo(0.03, 5);
-  const facade = slabs.filter(s => s.part === 'body' && s.surface === 'siding');
+  const facade = slabs.filter(s => s.part === 'body' && s.surface === 'residential-lap');
   expect(Math.min(...facade.map(s => absFront(s.polygon)))).toBeCloseTo(0, 5);
 });
 

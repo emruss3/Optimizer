@@ -156,6 +156,7 @@ export class Kit {
   readonly seed: number;
   /** Draw openings plainly: for a model so large that every bar of every window would weigh it down. */
   lite = false;
+  clearResidentialWindows = false;
   /**
    * What stands in the way of an opening at s along a wall, at height z: 'blank' where the wall
    * looks straight at another wall a few feet off, or stands against one, so no window belongs
@@ -249,6 +250,13 @@ export class Kit {
     // a parking level carries no windows: the generator draws its open bays (garageBay)
     if (shut === 'garage') return;
     if (this.lite) {
+      if (this.clearResidentialWindows && o.photoGlass && o.glazed) {
+        // Cheap depth for a large neighborhood. The solid back panel is behind
+        // the pane instead of blocking it at the facade plane.
+        this.panel(w, a, b, z0, z1, d - 0.26, o.daylightRecess?.wall ?? o.frame);
+        this.pane(w, a + .028, b - .028, z0 + .028, z1 - .028, d - .055, true, true);
+        return;
+      }
       this.panel(w, a - 0.05, b + 0.05, z0 - 0.05, z1 + 0.05, d + 0.02, o.frame);
       this.pane(w, a, b, z0, z1, d + 0.04);
       return;

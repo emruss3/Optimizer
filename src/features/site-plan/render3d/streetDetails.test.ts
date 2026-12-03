@@ -17,6 +17,28 @@ describe('street geometry', () => {
     expect(Math.min(...tint.array)).toBeLessThan(0.8);
   });
 
+  it('backs a short house stoop with one real riser and leaves a flush grass edge', () => {
+    const { anchor, concrete, joints } = approachGeometry('entry', 'A', {
+      start: [0, 0], end: [.73, 0], width: 1.07, threshold: .30, pavement: .169, kind: 'walk',
+    }, 0, () => 0, { lawnOffset: .14 });
+    expect(anchor.connection[2]).toBeCloseTo(.169);
+    expect(anchor.threshold[2]).toBeCloseTo(.30);
+    expect(joints).toBeNull();
+    const p = concrete!.getAttribute('position'), mid: number[] = [];
+    for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i) - .365) < 1e-4) mid.push(p.getZ(i));
+    expect(mid.some(z => Math.abs(z - .30) < 1e-4)).toBe(true);
+    expect(mid.some(z => Math.abs(z - .169) < 1e-4)).toBe(true);
+  });
+
+  it('does not generate a pavement lip from a nonexistent raised lawn in a catalog scene', () => {
+    const { concrete, anchor } = approachGeometry('garage', 'A', {
+      start: [0, 0], end: [.28, 0], width: 2.8, threshold: .10, pavement: .052, kind: 'apron',
+    }, 0, () => 0, { lawnOffset: 0 });
+    const p = concrete!.getAttribute('position');
+    expect(Math.max(...Array.from({ length:p.count }, (_, i) => p.getZ(i)))).toBeCloseTo(.10);
+    expect(anchor.connection[2]).toBeCloseTo(.052);
+  });
+
   it('breaks the raised curb and sidewalk where a driveway crosses it', () => {
     const pieces = streetDetails([[0, 0], [18, 0]], (x, y) => x > 6 && x < 12 && y > 0);
     expect(pieces.map(p => p.part)).toEqual(['asphalt', 'curb', 'walk', 'joint']);

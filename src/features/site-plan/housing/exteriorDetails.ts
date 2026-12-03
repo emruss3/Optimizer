@@ -8,6 +8,8 @@ export interface ExteriorDetail {
   depthFinish?: true;
   /** Finished eave and rake undersides without increasing the roof extent. */
   roofJoinery?: true;
+  /** Physically scaled relief and clear daylight glazing on original non-Lanes plans. */
+  materialRelief?: true;
   /** Version-gated work orders; never applied to pinned older meshes. */
   pilot?: 'row' | 'cottage' | 'lantern' | 'court';
   /** Index-aligned with the modeled porches. Changes the support and soffit, not the footprint. */
@@ -113,5 +115,12 @@ export function detailRoofJoinery(home: HomeDesign): HomeDesign {
   return roofJoineryPilot.has(home.id) && home.exteriorDetail?.depthFinish ? {
     ...home, modelRevision: String(Number(home.modelRevision) + 1),
     exteriorDetail: { ...home.exteriorDetail, roofJoinery: true },
+  } : home;
+}
+
+export function detailMaterialRelief(home: HomeDesign): HomeDesign {
+  return home.exteriorDetail?.depthFinish ? {
+    ...home, modelRevision: String(Number(home.modelRevision) + 1),
+    exteriorDetail: { ...home.exteriorDetail, materialRelief: true },
   } : home;
 }

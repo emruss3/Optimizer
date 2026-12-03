@@ -168,6 +168,7 @@ export function approachGeometry(
   approach: NonNullable<RenderSlab['approach']>,
   pad: number,
   heightAt: HeightAt,
+  residential?: { lawnOffset: number },
 ): { concrete: THREE.BufferGeometry | null; joints: THREE.BufferGeometry | null; anchor: ApproachAnchor } {
   const { start, end, width, kind } = approach;
   const x = end[0] - start[0], y = end[1] - start[1], length = Math.hypot(x, y);
@@ -178,12 +179,13 @@ export function approachGeometry(
 
   const rise = last - first;
   const risers = Math.ceil(Math.abs(rise) / 0.17);
-  const stepped = kind === 'walk' && Math.abs(rise) > 0.23 && Math.abs(rise) / length > 0.09 && length >= (risers + 1) * 0.26;
+  const stepped = kind === 'walk' && Math.abs(rise) > (residential ? 0.112 : 0.23) &&
+    Math.abs(rise) / length > 0.09 && length >= (risers + 1) * 0.26;
   const steps = stepped ? risers + 1 : Math.max(1, Math.ceil(length / 1.52));
   const nx = -y / length, ny = x / length, half = width / 2;
   const top = (s: number, d: number, z: number): XYZ => [start[0] + x * s + nx * d, start[1] + y * s + ny * d, z];
   const below = (p: XYZ): XYZ => [p[0], p[1], Math.min(p[2] - 0.14, heightAt(p[0], p[1]) + 0.06)];
-  const shoulder = (p: XYZ): XYZ => [p[0], p[1], Math.max(p[2], heightAt(p[0], p[1]) + GROUND.lotLawn)];
+  const shoulder = (p: XYZ): XYZ => [p[0], p[1], Math.max(p[2], heightAt(p[0], p[1]) + (residential?.lawnOffset ?? GROUND.lotLawn))];
   const concrete = new Faces(true), joints = new Faces();
   for (let i = 0; i < steps; i++) {
     const a = i / steps, b = (i + 1) / steps;

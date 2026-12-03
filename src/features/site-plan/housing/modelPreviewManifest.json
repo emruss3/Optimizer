@@ -2,210 +2,210 @@
   "schemaVersion": 1,
   "models": {
     "tn-alley-row-v1": {
-      "fingerprint": "cf571165",
-      "revision": "6",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "553ed7a49ba334fad5cb98f3f3bb5987bde4d67c2f76a8548bb5857e82a97591",
-          "bytes": 368164
-        },
-        "rear": {
-          "sha256": "d9cfe172c56f5a56ddeb7f863944c9d4268cf172563eb9e56a7874e8528e49ec",
-          "bytes": 389074
-        }
-      }
-    },
-    "tn-corner-porch-v1": {
-      "fingerprint": "155e6a77",
-      "revision": "5",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "5e7439aa8e84ac606b84213712bd504c03bbe20e24ef12ad78c74d545d0b40b0",
-          "bytes": 276508
-        },
-        "rear": {
-          "sha256": "76feb6b3dbecea5a43fa50f78c500954c32d76045109b304935bce0742e4bfa6",
-          "bytes": 303546
-        }
-      }
-    },
-    "tn-court-cottage-v1": {
-      "fingerprint": "d055f906",
-      "revision": "6",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "31ce14e8865b48d6a59878cf0be4da656b3af46675e65b396bdc5b7d9f71ec19",
-          "bytes": 360712
-        },
-        "rear": {
-          "sha256": "4b72089969248bbb73215fed4c5cfaa8411fab7d9d7611dd301e7def841ff07d",
-          "bytes": 204194
-        }
-      }
-    },
-    "tn-crossfield-v1": {
-      "fingerprint": "9efc1a95",
-      "revision": "5",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "76ce755d50f881a1008c95c9e0ad96840924393310f020a52baccc554d852a07",
-          "bytes": 229538
-        },
-        "rear": {
-          "sha256": "39180933c16beee30e30599c02027564f80f7c004693bfcb5d8898f82ed7259e",
-          "bytes": 202590
-        }
-      }
-    },
-    "tn-garden-infill-v1": {
-      "fingerprint": "959cf96e",
-      "revision": "5",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "94bc8fd32dea164900a13b8d12ff290e0d14192f372934f172c17a087939cf94",
-          "bytes": 341922
-        },
-        "rear": {
-          "sha256": "8589dbe95973a0bd86b521a771f4b222d1a8bb2e6b91feb6e0568e28bd92f879",
-          "bytes": 312106
-        }
-      }
-    },
-    "tn-harpeth-ranch-v1": {
-      "fingerprint": "a6398234",
-      "revision": "6",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "b50c3735395475392c14e44415ec07eb215a5475386d93b1c9fa854f72fffac5",
-          "bytes": 271206
-        },
-        "rear": {
-          "sha256": "e9b69f6e67ad870bb5546ad8cc2c77c6eb20a231397f34299615c1b4b8a5ebc6",
-          "bytes": 253540
-        }
-      }
-    },
-    "tn-lantern-narrow-v1": {
-      "fingerprint": "955b43ae",
-      "revision": "6",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "b7be27ec83ef079c7ae848366237080ffbb0922111834d45754bebdc6251c1bf",
-          "bytes": 249162
-        },
-        "rear": {
-          "sha256": "016fa39f4228cd092d7d209affe9b9f482dacf9fddeac361cb70ef4be2dd1334",
-          "bytes": 238484
-        }
-      }
-    },
-    "tn-lockeland-cottage-v1": {
-      "fingerprint": "0e791d8a",
-      "revision": "5",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "315e989d0655e51fed1555b00efaae09c0b527fa03578f8aa119ebed60531543",
-          "bytes": 342976
-        },
-        "rear": {
-          "sha256": "a123b0621795974fc3802c3f8909280e3a43d30cec7befcc816b5861006c97fb",
-          "bytes": 218386
-        }
-      }
-    },
-    "tn-meadow-ranch-v1": {
-      "fingerprint": "6f8187a4",
-      "revision": "5",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "68931a1259feb4d0de7b60368e35289292917d642bc2f58df25f5bd9013c0215",
-          "bytes": 268262
-        },
-        "rear": {
-          "sha256": "50eb1f37ae2bf5a97b6a6a8bbf07b9017be9fb666299254f8ec59012ce1f3816",
-          "bytes": 252364
-        }
-      }
-    },
-    "tn-motor-court-v1": {
-      "fingerprint": "cc004c49",
+      "fingerprint": "f22209ce",
       "revision": "7",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "c6dfda8593e7e4a32c76740c419a3176e982c3d1f97813d033af1c8e10d8477e",
-          "bytes": 342222
+          "sha256": "9982c2919adaec62ef6c27d5bc9a1479d0c9229b61bd90bd3967ac3fce7dafe4",
+          "bytes": 369758
         },
         "rear": {
-          "sha256": "c2cb8ec87dfbbd73c650dad1e872c532bcb3cad246b20261ba2bdace6db3dde7",
-          "bytes": 259226
+          "sha256": "1580210ab55c9b354724ddcd7ea1ce1cd8bae0e025ef81eb5f2b21c549ca33b5",
+          "bytes": 389988
         }
       }
     },
-    "tn-pocket-cottage-v1": {
-      "fingerprint": "2048e38c",
-      "revision": "5",
-      "width": 1920,
-      "height": 1080,
-      "views": {
-        "front": {
-          "sha256": "7a06104b08b0df2dd16a420165ef8eb68116718ff601f5481ff4fb06b6527370",
-          "bytes": 340250
-        },
-        "rear": {
-          "sha256": "a11a3870e0ba70f8ff541934ae16f1994aaaed4353f59e554fe5fce40ccf8b1b",
-          "bytes": 193906
-        }
-      }
-    },
-    "tn-stonegate-two-story-v1": {
-      "fingerprint": "97774fa5",
+    "tn-corner-porch-v1": {
+      "fingerprint": "6babbbc4",
       "revision": "6",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "44058d3c071306ed3129c3fd4d2fae5a5948ccc4498f7c84b957ee8bc32860ee",
-          "bytes": 257656
+          "sha256": "b6752f6f55b3c8db444ab0a63d50741a9829b07dfe12df1fd8cc2f5a6aaed478",
+          "bytes": 279650
         },
         "rear": {
-          "sha256": "3a2e9cb6093eb89ee4945d927fc2f3b1055c750265aba2016b3f53b5b34e2063",
-          "bytes": 277298
+          "sha256": "7dbbcf59a544a8deee430eb5d4c54243c3f06aa5eeca5f60676885ab728e5de1",
+          "bytes": 305756
         }
       }
     },
-    "tn-waverly-lane-v1": {
-      "fingerprint": "6bfd0af1",
-      "revision": "5",
+    "tn-court-cottage-v1": {
+      "fingerprint": "1c318e7f",
+      "revision": "7",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "4e7d11f487ee4851fa8bb9b0a12e9d5386804c564d967da7f745941d1ccc3adf",
-          "bytes": 344932
+          "sha256": "6680a6366646eafe0d57d6d38052bdd8e019ecc379f277ab5e8dd5c5341c1199",
+          "bytes": 362658
         },
         "rear": {
-          "sha256": "97cdcc8407d3710ae0a98067a15add1873d88bb3f02f18c07e8c6222a861fd71",
-          "bytes": 319656
+          "sha256": "627469a6c3ea7befef4ffedfdbf9ebdcc6a63c276501f5e065f9eea25e4f88b7",
+          "bytes": 208790
+        }
+      }
+    },
+    "tn-crossfield-v1": {
+      "fingerprint": "bd8d697e",
+      "revision": "6",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "80115eaa544d1f79cf3d151a00752e07e90b24c0d1ec7d03efa3d90440843535",
+          "bytes": 231002
+        },
+        "rear": {
+          "sha256": "8f3cae8b8aa010169c51d400ab6fa2b52755d84c7b4ac74f55a333eced500a6e",
+          "bytes": 206332
+        }
+      }
+    },
+    "tn-garden-infill-v1": {
+      "fingerprint": "f48a6f15",
+      "revision": "6",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "4d51e6ee93e4533660edf8c5c0c6faf0db6f8f210d59062d33b4ded489568eda",
+          "bytes": 344732
+        },
+        "rear": {
+          "sha256": "351a8850e544d91a3577c93cbad01683dda47fe4ab695c6bf79cba826dbd9e57",
+          "bytes": 312176
+        }
+      }
+    },
+    "tn-harpeth-ranch-v1": {
+      "fingerprint": "130bcce7",
+      "revision": "7",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "24b1c61371e4743d9962794ceb864382cda50c6b5da8e266e5a6492a55b183c4",
+          "bytes": 280196
+        },
+        "rear": {
+          "sha256": "a90abd6431c23831a79e01456b5c53c4e0344c050b60829a84e21b0903bcc1cf",
+          "bytes": 262974
+        }
+      }
+    },
+    "tn-lantern-narrow-v1": {
+      "fingerprint": "c521d46f",
+      "revision": "7",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "c0383cadadc119a1ac9f520f9e0f660130490dce68eeacfa7702cc9a27208a8a",
+          "bytes": 250478
+        },
+        "rear": {
+          "sha256": "c564a42679ca993f3b464622e04acc440708c137ad5d9fb1bcebab0b58398258",
+          "bytes": 240736
+        }
+      }
+    },
+    "tn-lockeland-cottage-v1": {
+      "fingerprint": "5fac7a7f",
+      "revision": "6",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "1db04c2f070ef8eaaf11e2f7dd0b344f338d2a7603befeb3af43dc6fe65d162d",
+          "bytes": 345138
+        },
+        "rear": {
+          "sha256": "e3f2ea86c139b9839a945b2b92e5c4e2f942fb8beca9ea23be39c10653c36eae",
+          "bytes": 219002
+        }
+      }
+    },
+    "tn-meadow-ranch-v1": {
+      "fingerprint": "8700eed3",
+      "revision": "6",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "6c5eb8b176e6d4187a9822134a5e9302eb84618cad10d8e8b693eaf5532016ec",
+          "bytes": 269182
+        },
+        "rear": {
+          "sha256": "05ec65bf4b428b4a8161c74c70bde767c194cbce3d14a1e64b2e1c92f98b7384",
+          "bytes": 264392
+        }
+      }
+    },
+    "tn-motor-court-v1": {
+      "fingerprint": "35540656",
+      "revision": "8",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "aef18eab5561419ccd01bdeefe2f93492c21622159aaa7437b264e09184ccc18",
+          "bytes": 344358
+        },
+        "rear": {
+          "sha256": "4de16237bc5fb418d527a0b4bdb53678e8b021b6fda1bfdba57cc464919e26fd",
+          "bytes": 261388
+        }
+      }
+    },
+    "tn-pocket-cottage-v1": {
+      "fingerprint": "d24dc34b",
+      "revision": "6",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "1c8a63ce0bb0cfc1ee2177010c6a75420cfa7d389bf3704a4b99eb4ad23b6344",
+          "bytes": 340870
+        },
+        "rear": {
+          "sha256": "579d529600901fd0bb08304d6dfc625a2b41ef7d3e919d74abb6ddde5143bcdd",
+          "bytes": 196400
+        }
+      }
+    },
+    "tn-stonegate-two-story-v1": {
+      "fingerprint": "c431f47e",
+      "revision": "7",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "41b57157eed168c7ad5fb1a5664453cd48c68e1c13a56797fc10c127157f6461",
+          "bytes": 259130
+        },
+        "rear": {
+          "sha256": "95e7a6f2c86e330b18d04c8446009d2c7a98b750dbbbc14768e82bd5c8633bf8",
+          "bytes": 281194
+        }
+      }
+    },
+    "tn-waverly-lane-v1": {
+      "fingerprint": "7c3ee502",
+      "revision": "6",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "7a040228d5dc61e9df55a3d15f1cbb9827a191318d8f4dbb134bd540c08e892d",
+          "bytes": 348802
+        },
+        "rear": {
+          "sha256": "2a023f1239ad8a31cc3afd71ad0c53d42d623979545054f8b6409ad86bafe330",
+          "bytes": 323202
         }
       }
     },
@@ -338,18 +338,18 @@
       }
     },
     "tn-willowbend-ranch-v1": {
-      "fingerprint": "43e262ba",
-      "revision": "6",
+      "fingerprint": "3fb0cb6d",
+      "revision": "7",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "c7292eb80b04cb8bdf3e4e7dac9fb5181aac85ff28e9f0aae3cdce4a76e6cced",
-          "bytes": 276966
+          "sha256": "fc9cd4acd028c7e5e9179c0a04ac1c518fc501749ecd34abac655b1cfe0a67ec",
+          "bytes": 276912
         },
         "rear": {
-          "sha256": "0bbc4bfa5e741a62beaae84170711a4a786bab926eb78b4d048bca01c4603ca2",
-          "bytes": 275874
+          "sha256": "ad878aa2bf8d08c0615abfbf64b39ca75d4d8380590efb6e90aa9a796c59c0a0",
+          "bytes": 276744
         }
       }
     }

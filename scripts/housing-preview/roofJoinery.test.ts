@@ -17,7 +17,8 @@ describe('closed roof returns', () => {
     expect(pilots.every(h => !h.attached && !h.lanesPhotoFacade)).toBe(true);
   });
 
-  it.each(pilots)('adds only roof undersides without changing the pinned $name', (home) => {
+  it.each(pilots)('adds only roof undersides without changing the pinned $name', (latest) => {
+    const home = findAuthoredHome(latest.id, String(Number(authoredHomeRevision(latest)) - 1))!;
     const prior = findAuthoredHome(home.id, String(Number(authoredHomeRevision(home)) - 1))!;
     expect(prior.exteriorDetail?.roofJoinery).toBeUndefined();
     expect(authoredHomeModelFingerprint(prior)).not.toBe(authoredHomeModelFingerprint(home));

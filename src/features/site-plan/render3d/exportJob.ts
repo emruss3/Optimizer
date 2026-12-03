@@ -8,6 +8,7 @@
 // format requires it; the job file says so and the worker converts once.
 import * as THREE from 'three';
 import { Surfaces } from './textures';
+import { isResidentialCladding } from './residentialCladding';
 import { RESIDENTIAL_ROOF_SLOT } from './residentialRoofFinish';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -202,11 +203,13 @@ export async function buildRenderJob(
       merged.dispose();
       let mat = materials.get(g.slot);
       if (!mat) {
-        mat = g.slot === RESIDENTIAL_ROOF_SLOT
-          ? (exportSurfaces.get(RESIDENTIAL_ROOF_SLOT) as THREE.MeshStandardMaterial)
+        mat = g.slot === 'residential-glazing'
+          ? exportSurfaces.glass(true, false, true) as THREE.MeshStandardMaterial
+          : g.slot === RESIDENTIAL_ROOF_SLOT || g.slot === 'residential-ashlar' || isResidentialCladding(g.slot)
+          ? exportSurfaces.get(g.slot) as THREE.MeshStandardMaterial
           : new THREE.MeshStandardMaterial({ color: 0xb4b4b4, roughness: 0.9, metalness: 0 });
         mat.name = g.slot;
-        if (g.slot !== RESIDENTIAL_ROOF_SLOT) materials.set(g.slot, mat);
+        materials.set(g.slot, mat);
       }
       const mesh = new THREE.Mesh(indexed, mat);
       mesh.name = id;
@@ -263,6 +266,7 @@ export async function buildRenderJob(
     const lo: [number, number, number] = [ft(box.min.x), ft(-box.max.z), ft(box.min.y)];
     const hi: [number, number, number] = [ft(box.max.x), ft(-box.min.z), ft(box.max.y)];
     const bounds_ft = { min: lo, max: hi, size: [0, 1, 2].map(i => Math.round((hi[i]! - lo[i]!) * 1000) / 1000) as [number, number, number] };
+    await Promise.all(exportSurfaces.pending);
     const glb = (await new GLTFExporter().parseAsync(out, { binary: true })) as ArrayBuffer;
     new Set(out.children.flatMap(o => o instanceof THREE.Mesh && !o.name.startsWith('plant:') ? [o.geometry] : [])).forEach(g => g.dispose());
     materials.forEach(m => m.dispose());

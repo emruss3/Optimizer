@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import siteAssets from './siteAssets.json';
 import { groundPhotoFinish } from './photoSurfaces';
 import { RESIDENTIAL_ROOF_SLOT, ROOF_TILE_M, shingleTexel } from './residentialRoofFinish';
+import { claddingTexel, isResidentialCladding, RESIDENTIAL_CLADDING, type ResidentialCladding } from './residentialCladding';
 import { poolWaterTexel } from './poolWaterFinish';
 import { attachPoolOptics } from './poolSurface';
 import type { Surface } from '../ui/renderModel';
@@ -309,7 +310,7 @@ const REVIEW_PHOTOS: Partial<Record<string, Photo>> = {
   ...siteAssets.textures, ...siteAssets.review_textures, siding: undefined, pavers: undefined,
 };
 
-type PhotoGlassKind = 'clear' | 'backed' | 'vehicle' | 'architecture';
+type PhotoGlassKind = 'clear' | 'backed' | 'vehicle' | 'architecture' | 'residential';
 
 /** Angle-dependent env reflection (and opacity for clear panes) used by building and vehicle glass. */
 export function attachPhotoGlass(m: THREE.MeshPhysicalMaterial, kind: PhotoGlassKind): void {
@@ -331,8 +332,9 @@ export function attachPhotoGlass(m: THREE.MeshPhysicalMaterial, kind: PhotoGlass
     return;
   }
 
-  const clear = kind === 'clear' || kind === 'architecture';
-  const arch = kind === 'architecture';
+  const residential = kind === 'residential';
+  const clear = kind === 'clear' || kind === 'architecture' || residential;
+  const arch = kind === 'architecture' || residential;
   m.roughness = arch ? 0.045 : clear ? 0.09 : 0.14;
   m.metalness = 0;
   m.ior = 1.5;
@@ -343,16 +345,16 @@ export function attachPhotoGlass(m: THREE.MeshPhysicalMaterial, kind: PhotoGlass
       float ppAngle = pow(1.0 - saturate(dot(normal, geometryViewDir)), 5.0);
       #ifdef USE_ENVMAP
         vec3 ppSceneReflection = getIBLRadiance(geometryViewDir, normal, ${arch ? '0.045' : clear ? '0.09' : '0.14'});
-        float ppReflection = mix(${arch ? '0.21' : '0.075'}, 0.68, ppAngle);
+        float ppReflection = mix(${residential ? '0.043' : arch ? '0.21' : '0.075'}, ${residential ? '0.88' : '0.68'}, ppAngle);
         ${clear ? `
           // Three blends the final fragment again by alpha. Divide the reflected
           // term by that alpha so that clear glass doesn't lose its reflection.
-          float ppAbsorption = 0.085 * (1.0 - ppReflection);
+          float ppAbsorption = ${residential ? '0.018' : '0.085'} * (1.0 - ppReflection);
           diffuseColor.a = ppReflection + ppAbsorption;
           outgoingLight = (ppSceneReflection * ppReflection + outgoingLight * ppAbsorption) / diffuseColor.a;
         ` : 'outgoingLight = mix(outgoingLight, ppSceneReflection, ppReflection);'}
       #else
-        ${clear ? 'diffuseColor.a = 0.16;' : ''}
+        ${clear ? `diffuseColor.a = ${residential ? '0.06' : '0.16'};` : ''}
       #endif
       #include <opaque_fragment>
     `);
@@ -404,7 +406,7 @@ export class Surfaces {
   pending: Array<Promise<void>> = [];
 
   /** Put the photograph of a surface, and its normal map, in place of the drawn pattern once they have loaded. */
-  private photograph(kind: string, m: THREE.MeshStandardMaterial): void {
+  private photograph(kind: string, m: THREE.MeshStandardMaterial, normalGain = 1): void {
     const entry = (this.photographic ? PHOTOS : REVIEW_PHOTOS)[kind];
     if (!entry || typeof document === 'undefined') return;
     const { tile_m: size, normal_strength: relief } = entry;
@@ -425,11 +427,37 @@ export class Surfaces {
       m.map = map;
       m.bumpMap = null;
       m.normalMap = normal;
-      m.normalScale.set(relief, relief);
+      m.normalScale.set(relief * normalGain, relief * normalGain);
       m.roughnessMap = roughness;
       m.roughness = roughness ? 1 : entry.roughness;
       m.needsUpdate = true;
     }));
+  }
+
+  private cladding(kind: ResidentialCladding): THREE.MeshStandardMaterial {
+    const { tile: [w, h], roughness, metalness } = RESIDENTIAL_CLADDING[kind];
+    const S = 512, mask = S - 1;
+    const [c, paint] = canvas(S), [n, relief] = canvas(S);
+    const image = paint.createImageData(S, S), normal = relief.createImageData(S, S);
+    const heights = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x, k = i * 4, q = claddingTexel(kind, (x+.5)/S, 1-(y+.5)/S);
+      image.data[k] = image.data[k+1] = image.data[k+2] = q.shade;
+      image.data[k+3] = 255;
+      heights[i] = q.height;
+    }
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const k = (y * S + x) * 4;
+      const nx = (heights[y*S+((x-1)&mask)]! - heights[y*S+((x+1)&mask)]!) * S / (2*w);
+      const ny = (heights[((y+1)&mask)*S+x]! - heights[((y-1)&mask)*S+x]!) * S / (2*h);
+      const z = 127.5 / Math.hypot(nx, ny, 1);
+      normal.data[k] = 127.5 + nx*z; normal.data[k+1] = 127.5 + ny*z;
+      normal.data[k+2] = 127.5 + z; normal.data[k+3] = 255;
+    }
+    paint.putImageData(image, 0, 0); relief.putImageData(normal, 0, 0);
+    const map = finish(c, w, h, true), normalMap = finish(n, w, h, false);
+    this.photos.push(map, normalMap);
+    return new THREE.MeshStandardMaterial({ vertexColors: true, map, normalMap, roughness, metalness });
   }
 
   /** A matte, textured surface whose colour comes from the mesh's vertex colours. */
@@ -437,7 +465,17 @@ export class Surfaces {
     const hit = this.made.get(kind);
     if (hit) return hit;
     let m: THREE.Material;
-    if (kind === 'railing') {
+    if (isResidentialCladding(kind)) {
+      const material = this.cladding(kind);
+      // Preserve photographed fired-brick variation, not the overly clean
+      // fallback pattern. The registered normal follows its actual joints.
+      if (kind === 'residential-brick') this.photograph('brick', material, 1.32);
+      m = material;
+    } else if (kind === 'residential-ashlar') {
+      const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 });
+      this.photograph('ashlar', material, 1.36);
+      m = material;
+    } else if (kind === 'railing') {
       // thin bars with air between them: one bar to a 0.11 m tile
       const [c, x] = canvas(32);
       x.clearRect(0, 0, 32, 32);
@@ -577,15 +615,15 @@ export class Surfaces {
   }
 
   /** Thin glazing reflects more at grazing angles while letting the room read head-on. */
-  glass(clear = false, architecture = false): THREE.Material {
-    const slot = architecture ? 'glazing-photo' : clear ? 'glazing' : 'glass';
+  glass(clear = false, architecture = false, residential = false): THREE.Material {
+    const slot = residential ? 'residential-glazing' : architecture ? 'glazing-photo' : clear ? 'glazing' : 'glass';
     const hit = this.made.get(slot);
     if (hit) return hit;
     const m = new THREE.MeshPhysicalMaterial(clear
-      ? { color: 0x6e7a79, roughness: 0.12, metalness: 0, ior: 1.5, transparent: true, opacity: 0.28, depthWrite: false, envMapIntensity: 1.6 }
+      ? { color: 0x6e7a79, roughness: 0.12, metalness: 0, ior: 1.5, transparent: true, opacity: residential ? 0.06 : 0.28, depthWrite: false, envMapIntensity: 1.6 }
       : { vertexColors: true, color: 0xffffff, roughness: 0.07, metalness: 0.82, envMapIntensity: 1.5, clearcoat: 1, clearcoatRoughness: 0.05 });
-    if (this.photographic) attachPhotoGlass(m, architecture ? 'architecture' : clear ? 'clear' : 'backed');
-    else if (clear) attachFresnelOpacity(m, architecture ? 0.32 : 0.26, 0.8);
+    if (this.photographic) attachPhotoGlass(m, residential ? 'residential' : architecture ? 'architecture' : clear ? 'clear' : 'backed');
+    else if (clear) attachFresnelOpacity(m, residential ? 0.06 : architecture ? 0.32 : 0.26, 0.8);
     this.made.set(slot, m);
     return m;
   }

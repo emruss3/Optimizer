@@ -377,7 +377,8 @@ def _thin_glass(nt, transmission_color=(0.96, 0.98, 0.99, 1), roughness=0.065, m
 
 def _retain_imported_material(slot):
     """These slots keep the shared material and UVs exported by the browser."""
-    if slot in ("foliage-bark", "foliage-leaf", "residential-shingle"):
+    if slot in ("foliage-bark", "foliage-leaf", "residential-shingle",
+                "residential-lap", "residential-batten", "residential-brick", "residential-seam", "residential-ashlar"):
         return True
     return slot.startswith("vehicle-") and "-glass" not in slot
 
@@ -421,12 +422,14 @@ def slot_material(slot):
         link(tint, bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.6
         _bump(nt, bsdf, wave.outputs[0], 1.0, 0.012)
-    elif slot in ("glazing", "glazing-photo", "vehicle-glass"):
+    elif slot in ("glazing", "glazing-photo", "residential-glazing", "vehicle-glass"):
         # Building glazing and automotive cabin glass share the thin-dielectric Fresnel path.
         # Tint is clearer for rooms, darker for car interiors (same live-view approach as Surfaces.glass / vehicleGlass).
         tint_rgb = (0.45, 0.52, 0.58, 1) if slot == "vehicle-glass" else (0.96, 0.98, 0.99, 1)
         if slot == "vehicle-glass":
             _thin_glass(nt, tint_rgb)
+        elif slot == "residential-glazing":
+            _thin_glass(nt, (0.99, 0.995, 1.0, 1.0), roughness=0.045, minimum_reflection=0.043)
         else:
             _thin_glass(nt, tint_rgb, roughness=0.045 if slot == "glazing-photo" else 0.09,
                         minimum_reflection=0.19 if slot == "glazing-photo" else 0.035)
