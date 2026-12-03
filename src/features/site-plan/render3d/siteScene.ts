@@ -1,3 +1,4 @@
+import { turfContact, turfPatch } from './turfContact';
 // The site as a lit, textured model: the same data the massing view draws
 // (ui/massingData), turned into meshes with real materials. Buildings keep
 // the footprints and heights of the plan; nothing here adds or moves one.
@@ -658,6 +659,7 @@ const SITE: Record<string, { surface: Surface; color: RGBA }> = {
 };
 const ALLEY_PAVERS: { surface: Surface; color: RGBA } = { surface: 'pavers', color: [238, 236, 232, 255] };
 const LAWN: RGBA = [146, 154, 111, 255];
+const REFERENCE_TURF: RGBA = [123, 137, 88, 255];
 const WALK: RGBA = [214, 210, 200, 255];
 const HAZARD_COLORS: Record<NonNullable<MassingData['polygons'][number]['hazard']>, RGBA> = {
   wetland: [140, 235, 218, 255], floodplain: [156, 199, 247, 255], floodway: [120, 175, 239, 255], slope: [236, 194, 123, 255],
@@ -816,7 +818,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     // under an approach slab nothing else is drawn: the lawn, a driveway, or the plan's own walk at the same height
     // (two coincident surfaces shadow each other black in Cycles: The Lanes front entry, 11-30)
-    const groundSheet = owner === 'ground' || key === 'grass|flat' || key === 'soil|flat' || key === 'grass|fringe';
+    const groundSheet = owner === 'ground' || key === 'grass|flat' || key === 'soil|flat' || key.endsWith('|fringe');
     if ((cuts.length || poolCuts.length) && (groundSheet || owner.startsWith('driveway:') || walkSurface || /^pavement:.*(path|walk)/i.test(owner))) {
       const clipped = cutGround(painted, groundSheet ? [...cuts, ...poolCuts] : owner.startsWith('driveway:') ? apronCuts : cuts);
       if (clipped !== painted) painted.dispose();
@@ -1054,7 +1056,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       owner = `lot:${i + 1}`;
       const ring = lot.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]);
       const t = 0.985 + ((i * 37) % 7) / 180;
-      if (!opts.flatDisplayGround) put('grass|flat', real ? turfSheet(ring, yardZ) : prism([ring.map(q => [q[0], q[1], 0])], LOT_LAWN_Z), [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
+      if (!opts.flatDisplayGround) put('grass|flat', real ? turfSheet(ring, yardZ) : prism([ring.map(q => [q[0], q[1], 0])], LOT_LAWN_Z), referenceLawn ? REFERENCE_TURF : [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
       const pad = pads.find(r => r.length >= 3 && pointInPolygon(middle(r)[0], middle(r)[1], [ring]));
       // A source-controlled reference may not replace the recorded frontage
       // with speculative lot fences. Keep the same rule in WebGL and GLB.
@@ -1202,7 +1204,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const finish = real && p.kind === 'street' && !p.mappedAlley && !displayStreet && m.surface === 'asphalt' ? 'fresh-asphalt' : m.surface;
     const edged = joined && p.kind === 'street' && !p.mappedAlley && curbCuts.length ? cutGround(joined, curbCuts) : joined;
     if (edged !== joined) joined?.dispose();
-    put(`${finish}|flat`, edged, m.color, false, undefined, fitSurfaceJoins && p.kind === 'walk');
+    put(`${finish}|flat`, edged,
+      finish === 'fresh-asphalt' ? [99,96,93,255] : real && p.kind === 'street' && !p.mappedAlley && finish === 'asphalt' ? [105,102,99,255] : m.color,
+      false, undefined, fitSurfaceJoins && p.kind === 'walk');
   }
   for (const run of referenceCurbs) {
     owner = `curb:${run.id}`;
@@ -1228,12 +1232,22 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const footprint: ClipPolygon = [[...edge, edge[0]!]];
       const [x0,y0,x1,y1] = [Math.min(...edge.map(p=>p[0])),Math.min(...edge.map(p=>p[1])),
         Math.max(...edge.map(p=>p[0])),Math.max(...edge.map(p=>p[1]))];
-      const interruptions = paved.filter(p => p.kind !== 'walk' && p.x0 < x1 && p.x1 > x0 && p.y0 < y1 && p.y1 > y0);
+      const interruptions = paved.filter(p => p.x0 < x1 && p.x1 > x0 && p.y0 < y1 && p.y1 > y0);
       try {
         const pieces = interruptions.length ? polygonClipping.difference(footprint,...interruptions.map(p=>clipPoly(p.rings))) : [footprint];
+        // Run the infill and front yards at exactly one turf level. Where
+        // a source lot already supplies grass, omit the duplicate infill.
+        // A grass-on-grass overlap used to show as a dark continuous seam.
+        const lots = data.lots.filter(lot => lot.length >= 3 &&
+          Math.max(...lot.map(p=>p[0]!)) > x0 && Math.min(...lot.map(p=>p[0]!)) < x1 &&
+          Math.max(...lot.map(p=>p[1]!)) > y0 && Math.min(...lot.map(p=>p[1]!)) < y1
+        ).map(lot => [lot.map(([x,y]) => [x!,y!] as [number,number])]);
+        const patches = lots.length ? pieces.flatMap(piece => polygonClipping.difference(piece, ...lots)) : pieces;
         owner = `curb-verge:${run.id}`;
-        for (const piece of pieces) put('grass|flat',
-          prism(piece.map(r => r.map(([x,y]) => [x,y,parcelLawnZ - .012])), .01), [143,152,105,255]);
+        for (const piece of patches) put('grass|flat', turfPatch(piece, yardZ), REFERENCE_TURF);
+        owner = `curb-verge-blades:${run.id}`;
+        put('plain|fringe', turfContact(interruptions.filter(p => p.kind === 'walk').map(p => p.rings),
+          pieces, yardZ + .001, onPavement, opts.light ? 3500 : 9500), [92,115,55,255]);
       } catch { /* Do not add a display strip across malformed reference geometry. */ }
     }
   }

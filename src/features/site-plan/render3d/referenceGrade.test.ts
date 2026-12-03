@@ -95,7 +95,8 @@ it('separates the reference sidewalk finish from its base without changing the g
     const turf = verge.geometry.getAttribute('position');
     let offset = -Infinity;
     for (let i = 0; i < turf.count; i++) offset = Math.max(offset,turf.getZ(i)-model.groundAt(turf.getX(i),turf.getY(i)));
-    expect(offset).toBeCloseTo(GROUND.referenceParcelLawn - .002, 3);
+    expect(offset).toBeCloseTo(GROUND.referenceLotLawn, 3);
+    expect(model.parts.some(p => p.owner.startsWith('curb-verge-blades:'))).toBe(true);
     const scoring = model.parts.filter(p => p.owner.startsWith('walk-joints:'));
     expect(scoring.length).toBeGreaterThan(0);
     for (const piece of scoring.slice(0,20)) {
