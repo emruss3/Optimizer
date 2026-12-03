@@ -32,6 +32,7 @@ import {
 } from './buildablePlansRoute';
 import { matchPlacementSummary, proposeBatchFromMatches, schemePlanStatus } from './schemePlanStatus';
 import { authoredMaturityLabel } from './catalogFit';
+import { ORIGINAL_BUILDER_COLLECTION } from './originalBuilderCollection';
 import { catalogEvidenceFor } from './catalogEvidence';
 import { housingDesignById } from './catalogue';
 import { LANES_GOVERNING, LANES_PHASE1_UNITS, isLanesParcel } from './theLanesRoute';
@@ -50,6 +51,8 @@ interface Props {
   governingRulesLoaded?: boolean;
   onCommitMixedHomes?: MixedHomeCommit;
 }
+
+const ORIGINAL_COLLECTION_IDS = new Set(ORIGINAL_BUILDER_COLLECTION.map(home => home.id));
 
 const ACCESS_LABEL: Record<HomeDesign['parking'], string> = {
   front: 'Front-load garage', rear: 'Rear-load garage', side: 'Side-load garage', pad: 'Surface pad',
@@ -140,6 +143,7 @@ export default function BuildablePlansWorkspace({
       const linked = HOME_DESIGNS.filter((d) => ids.has(d.id));
       return linked.length ? linked : [...WEST_HEIMAN_DESIGNS];
     }
+    if (planScope === 'original') return HOME_DESIGNS.filter(d => ORIGINAL_COLLECTION_IDS.has(d.id));
     return planScope === 'suburban' ? HOME_DESIGNS.filter(d => /\bsuburban\b/i.test(d.setting)) : [...HOME_DESIGNS];
   }, [project, planScope]);
   const libraryRows = useMemo(() => {
@@ -252,7 +256,7 @@ export default function BuildablePlansWorkspace({
                 </select></label>
                 <label>Collection <select value={project ? planScope : planScope === 'project' ? 'all' : planScope} onChange={e => setPlanScope(e.target.value)}>
                   {project && <option value="project">Project plans</option>}
-                  <option value="all">All authored plans</option><option value="suburban">Suburban houses</option>
+                  <option value="all">All authored plans</option><option value="original">New original homes</option><option value="suburban">Suburban houses</option>
                 </select></label>
               </div>
               <p role="status">{libraryRows.length} of {libraryDesigns.length} designs shown. Fit is checked in the lot designer.</p>

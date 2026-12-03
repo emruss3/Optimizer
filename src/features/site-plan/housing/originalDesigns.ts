@@ -1,4 +1,5 @@
 import { detailCatalogHome, detailFrontageJoinery, detailExteriorPilot, detailEnvelopeFinish, detailDepthFinish, detailRoofJoinery, detailMaterialRelief, type ExteriorDetail } from './exteriorDetails';
+import { ORIGINAL_BUILDER_COLLECTION } from './originalBuilderCollection';
 import { SUBURBAN_DESIGNS } from './suburbanDesigns';
 import { WEST_HEIMAN_DESIGNS, WEST_HEIMAN_TYPE_DESIGNS } from './westHeimanDesigns';
 import { MIDDLE_TENNESSEE_DESIGNS } from './middleTennesseeDesigns';
@@ -651,6 +652,7 @@ const BASE_HOME_DESIGNS: HomeDesign[] = [
   },
   ...MIDDLE_TENNESSEE_DESIGNS,
   ...SUBURBAN_DESIGNS,
+  ...ORIGINAL_BUILDER_COLLECTION,
   ...WEST_HEIMAN_DESIGNS,
   ...WEST_HEIMAN_TYPE_DESIGNS,
 ];

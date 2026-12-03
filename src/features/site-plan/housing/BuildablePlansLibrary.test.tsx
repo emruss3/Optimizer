@@ -91,15 +91,27 @@ describe('Buildable Plans library search', () => {
     render(<BuildablePlansWorkspace open />);
     fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'suburban' } });
     const list = within(screen.getByTestId('plans-library-list'));
-    expect(list.getAllByRole('listitem')).toHaveLength(5);
+    expect(list.getAllByRole('listitem')).toHaveLength(6);
     expect(list.getByRole('img', { name: /Stonegate Two-Story/ }).getAttribute('src')).toMatch(/stonegate-two-story-v1-front.webp\?v=/);
     expect(list.getByRole('img', { name: /Willowbend Courtyard Ranch/ })).toBeTruthy();
     expect(list.queryByText('Court Cottage')).toBeNull();
-    expect(list.getAllByText(/conditioned study area/)).toHaveLength(5);
+    expect(list.getAllByText(/conditioned study area/)).toHaveLength(6);
     const stonegate = within(screen.getByTestId('plans-lib-tn-stonegate-two-story-v1'));
     fireEvent.click(stonegate.getByRole('button', { name: 'Preview floor plans' }));
     expect(stonegate.getByRole('heading', { name: 'Upper floor' })).toBeTruthy();
     expect(stonegate.getByText(/Lot fit is checked separately/)).toBeTruthy();
+  });
+
+  it('offers only the new original homes in their collection and keeps their concept provenance', () => {
+    openLibrary();
+    render(<BuildablePlansWorkspace open />);
+    fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'original' } });
+    const list = within(screen.getByTestId('plans-library-list'));
+    expect(list.getAllByRole('listitem')).toHaveLength(3);
+    for (const name of ['Cedar Run Cottage', 'Marrow Glen', 'Alder Mews']) {
+      expect(list.getByRole('img', { name: new RegExp(name) })).toBeTruthy();
+    }
+    expect(list.getAllByText(/Authored concept · schematic/)).toHaveLength(3);
   });
 
   it('combines project, parking and bedroom filters without implying lot fit', () => {

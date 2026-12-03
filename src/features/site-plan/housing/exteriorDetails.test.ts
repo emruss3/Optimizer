@@ -6,8 +6,8 @@ import { designBounds, doorAnchors, program } from './drawings';
 import { HOME_DESIGNS } from './originalDesigns';
 
 const updated = HOME_DESIGNS.filter(h => h.exteriorDetail);
-it('upgrades the architecture of the 14 original catalog plans', () => {
-  expect(updated).toHaveLength(14);
+it('upgrades the architecture of the 17 original catalog plans', () => {
+  expect(updated).toHaveLength(17);
   expect(updated.every(h => !h.lanesPhotoFacade)).toBe(true);
 });
 
@@ -29,10 +29,10 @@ it.each(updated.map(h => [h.name, h] as const))('adds real exterior detail to %s
   for (const call of garage.mock.calls) expect(call[6]).toBeLessThan(0);
 });
 
-it('gives all 14 non-Lanes plans frontage joinery without losing pinned revision 2', () => {
+it('gives all 17 non-Lanes plans frontage joinery without losing pinned revision 2', () => {
   const improved = updated.filter(h => h.exteriorDetail?.joinery);
-  expect(improved).toHaveLength(14);
-  expect(improved.filter(h => h.exteriorDetail?.frontageFinish)).toHaveLength(9);
+  expect(improved).toHaveLength(17);
+  expect(improved.filter(h => h.exteriorDetail?.frontageFinish)).toHaveLength(12);
   for (const home of improved) {
     const old = findAuthoredHome(home.id, '2')!;
     expect(old.exteriorDetail?.joinery).toBeUndefined();

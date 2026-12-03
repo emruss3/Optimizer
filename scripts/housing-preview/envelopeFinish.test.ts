@@ -11,8 +11,8 @@ import { envelopeFixture } from './envelopeFixture';
 
 const homes = HOME_DESIGNS.filter(home => home.exteriorDetail?.envelopeFinish);
 describe('non-Lanes exterior rollout', () => {
-  it('starts and continues the new finish on 14 homes without changing the Lanes set', () => {
-    expect(homes).toHaveLength(14);
+  it('starts and continues the new finish on 17 homes without changing the Lanes set', () => {
+    expect(homes).toHaveLength(17);
     expect(homes.every(home => !home.id.startsWith('tn-west-heiman'))).toBe(true);
     expect(ROOF_TILE_M[0]).toBeGreaterThan(10);
     expect(shingleTexel(.27, .41).shade).toBeCloseTo(shingleTexel(1.27, 2.41).shade);
