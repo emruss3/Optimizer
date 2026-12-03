@@ -44,7 +44,8 @@ What to answer:
 - lesson: one sentence a planning engine could follow on other sites. No addresses or parcel numbers.
 - engine_can_change: true only when a listed pattern or setting plausibly addresses the note. If the note is about something no listed setting changes (facades and materials, how the 3D view or the sheet draws something, labels, numbers on the sheet), set it false, leave the changes empty, and say why in why_not; when it is a drawing problem in the app rather than a design choice, say plainly in the reply that it is logged as an app bug to fix, not something a later engine run will change.
 - changes: pattern is "keep" or one listed pattern; settings lists only the keys you would change, with a value inside the limits (for a yes/no setting use 1 or 0). Change as little as addresses the note. Prefer changes that keep or raise the number of homes; if a change is likely to cost homes, say so in the reply.
-- reply: two or three plain sentences to the developer saying what you would change and what to check after the engine redraws. Do not promise a result: the engine decides what fits.
+- reply: two or three plain sentences to the developer saying what you changed (the change is applied to the plan at once, so say it in the present or past tense, never "I would") and what to check on the redrawn plan. Do not promise a result: the engine decides what fits.
+- maximize_units: true when the note asks for more homes, the most homes, the full by-right count, or using the whole site. The app then tries your change and every listed pattern with one to three buildings, and keeps the plan with the most homes that the engine can build; say so in the reply.
 - If the note repeats a lesson raised before, say so in the reply.
 Write for a developer, not an engineer: no setting keys or jargon in reading or reply.`;
 
@@ -60,8 +61,9 @@ export function feedbackSchema(levers) {
     engine_can_change: { type: 'boolean' },
     why_not: { type: 'string', description: 'Empty when the engine can change it.' },
     reply: { type: 'string' },
+    maximize_units: { type: 'boolean', description: 'The note asks for more homes or the whole site: the app searches the patterns and building counts for the most homes.' },
   };
-  const required = ['reading', 'category', 'scope', 'lesson', 'engine_can_change', 'why_not', 'reply'];
+  const required = ['reading', 'category', 'scope', 'lesson', 'engine_can_change', 'why_not', 'reply', 'maximize_units'];
   if (patterns.length || keys.length) {
     properties.changes = {
       type: 'object',
@@ -268,6 +270,7 @@ export async function handle(request, env = process.env, fetchImpl = fetch, ask 
       changes: hasChanges ? changes : null,
       whyNot: clip(answer?.why_not, 600) || null,
       reply: clip(answer?.reply, 1500),
+      maximizeUnits: !!answer?.maximize_units,
       model,
     });
   } catch (err) {

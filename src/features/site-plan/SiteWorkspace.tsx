@@ -88,6 +88,7 @@ import { chooseLayout, isFloodSkip, type LayoutKind } from './api/layoutChoice';
 import { LayoutChoicePanel } from './ui/LayoutChoicePanel';
 import { line2274To3857 } from './api/parcelTopo';
 import { engineLong } from './api/engineLong';
+import { maximizeCandidates, searchMaxUnits } from './api/mfMaximize';
 import { generateMfSitePlan, generateMfSitePlanV2, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
 import { fetchSfSeed } from './api/sfSeed';
 import { validatePlanElements } from '../../engine/validatePlan';
@@ -978,6 +979,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     preview?: boolean;
     /** Plan feedback: build the parcel's design with these changes (fn_mf_plan_feedback_realize) instead of the default. */
     feedback?: { pattern: string | null; params: Record<string, number | boolean> } | null;
+    /** The note asked for more homes: realize the feedback and each parti with one to three buildings, keep the most
+     *  homes (owner, 12-02: "the ai isn't trying to re-design to use the full site"). */
+    maximize?: { patterns: string[] } | null;
     /** Whether this replaces the sheet as an undoable step. Defaults to: it was saved. */
     undoStep?: boolean;
     /** A replay from undo or redo: the stacks are already updated. */
@@ -1021,8 +1025,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       serverFailCauseRef.current = `Use mismatch — the compiled context is '${snapshot.context.typology}', not multifamily. Pick the multifamily use and retry.`;
       return false;
     }
+    let actionNote = opts.action;
     let resp = effectiveContextId && opts.feedback && effectiveProduct !== 'townhomes'
       ? await (async () => {
+          if (opts.maximize && !podiumOnSheetRef.current) {
+            const found = await searchMaxUnits(maximizeCandidates(opts.feedback!, opts.maximize.patterns),
+              c => realizeMfFeedback(contextOgcFid, effectiveContextId, c, { podium: false }), { isCurrent: () => !stale() });
+            if (found.best) {
+              mfFeedbackRef.current = found.best.changes;
+              actionNote = `${opts.action ?? 'Changed from plan feedback'} · tried ${found.tried} designs and kept the one with the most homes (${found.best.units})`;
+              return found.best.realized.plan;
+            }
+            serverFailCauseRef.current = `None of the ${found.tried} designs tried could be built.`;
+            return null;
+          }
           const r = await realizeMfFeedback(contextOgcFid, effectiveContextId, opts.feedback!, { podium: podiumOnSheetRef.current });
           if (!r.plan) serverFailCauseRef.current = `The adjusted design could not be built: ${r.error ?? 'no design'}.`;
           return r.plan;
@@ -1214,8 +1230,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       const redrawn = !!e && (differs(e.units, summary.units) || differs(e.stalls, summary.stalls) || differs(e.gsf, summary.gsf) || e.buildings !== summary.buildings);
       setPlanChange(
         redrawn && e
-          ? { action: `${opts.action ?? 'Replay'} redrew this plan and it differs from the one you saw`, before: e, after: summary }
-          : before && opts.action ? { action: opts.action, before: before.summary, after: summary } : null,
+          ? { action: `${actionNote ?? 'Replay'} redrew this plan and it differs from the one you saw`, before: e, after: summary }
+          : before && actionNote ? { action: actionNote, before: before.summary, after: summary } : null,
       );
     }
     const base = elements.filter(el => !isMfPlanElement(el) && !isSfPlanElement(el));
@@ -4154,7 +4170,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       const before: FeedbackBefore = { engine: 'mf', changes: mfFeedbackRef.current };
       const merged = { pattern: changes.pattern ?? mfFeedbackRef.current?.pattern ?? null, params: { ...(mfFeedbackRef.current?.params ?? {}), ...changes.params } };
       mfFeedbackRef.current = merged;
-      trackFeedbackRun(runServerMfPlan({ seed: 1, feedback: merged, persist: false, undoStep: true, action: 'changed from plan feedback' }));
+      trackFeedbackRun(runServerMfPlan({ seed: 1, feedback: merged, persist: false, undoStep: true, action: 'changed from plan feedback',
+        maximize: changes.maximize ? { patterns: changes.patterns ?? [] } : null }));
       return before;
     }
     if (engine === 'th') {

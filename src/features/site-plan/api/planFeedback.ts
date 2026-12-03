@@ -6,7 +6,14 @@ import type { SfV1Options, SfV1Summary } from './sfV1Plan';
 
 export interface FeedbackSetting { key: string; kind: 'num' | 'bool' | string; min: number | null; max: number | null; step: number | null; current: unknown }
 export interface FeedbackLevers { product: string; patterns: string[]; settings: FeedbackSetting[] }
-export interface FeedbackChanges { pattern: string | null; params: Record<string, number | boolean> }
+export interface FeedbackChanges {
+  pattern: string | null;
+  params: Record<string, number | boolean>;
+  /** the note asks for more homes: the apartment redraw searches the partis and building counts for the most (owner, 12-02) */
+  maximize?: boolean;
+  /** the partis the search may try (the levers' patterns) */
+  patterns?: string[];
+}
 export interface FeedbackReading {
   reading: string;
   category: string;
@@ -16,6 +23,8 @@ export interface FeedbackReading {
   changes: FeedbackChanges | null;
   whyNot: string | null;
   reply: string;
+  /** the note asks for more homes or the whole site */
+  maximizeUnits?: boolean;
   model: string;
 }
 export interface KeptAdjustment { id: string; note: string; changes: FeedbackChanges; reading: string | null; created_at: string }
