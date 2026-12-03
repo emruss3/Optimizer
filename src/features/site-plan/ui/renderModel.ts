@@ -10,7 +10,8 @@ export type Surface =
   | 'brick'
   | 'shake-cladding' // course-laid rectangular shake siding
   | 'ashlar'     // coursed, cut-stone veneer
-  | 'shingle'    // roof shingles, and shingled walls
+  | 'shingle'    // legacy roof shingles and shingled walls
+  | 'residential-shingle' // versioned mineral roof shingles
   | 'metal'      // standing-seam metal roofing
   | 'metalwork'
   | 'membrane'   // rolled flat roofing
@@ -47,7 +48,7 @@ export interface RenderSlab {
   part: 'base' | 'body' | 'parapet' | 'detail';
   label: string;
   /** An entrance walk or apron from its threshold to the plan's pavement. Metres, relative to the pad. */
-  approach?: { start: [number, number]; end: [number, number]; width: number; threshold: number; pavement: number; kind: 'walk' | 'apron'; facing?: [number, number] };
+  approach?: { start: [number, number]; end: [number, number]; width: number; threshold: number; pavement: number; kind: 'walk' | 'apron'; facing?: [number, number]; privateLanding?: true };
 }
 
 export interface RenderWindow {

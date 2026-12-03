@@ -7,6 +7,8 @@
 // (east, north, up). The GLB alone is in metres, y up, because the glTF
 // format requires it; the job file says so and the worker converts once.
 import * as THREE from 'three';
+import { Surfaces } from './textures';
+import { RESIDENTIAL_ROOF_SLOT } from './residentialRoofFinish';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mergeSafe } from './mergeSafe';
@@ -161,6 +163,7 @@ export async function buildRenderJob(
   opts: { style: string; sunKey?: string; sunHour?: number; glbFile?: string; grossSf?: number | null | undefined; alleyPavers?: boolean | undefined; preset?: 'gray-pass' | 'daylight'; housingProofLook?: Pick<SiteModelOptions, 'noContext' | 'light' | 'decorativeFences' | 'omitParkedCars' | 'flatDisplayGround' | 'displayStreetFinish'> },
 ): Promise<{ glb: ArrayBuffer; job: RenderJob }> {
   await loadTreeKit();
+  const exportSurfaces = new Surfaces(true);
   const model = buildSiteModel(data, { ...opts.housingProofLook, keepParts: true, ...(opts.alleyPavers ? { alleyPavers: true } : {}) });
   try {
     await model.ready;
@@ -198,7 +201,13 @@ export async function buildRenderJob(
       const indexed = mergeVertices(merged, 1e-5);
       merged.dispose();
       let mat = materials.get(g.slot);
-      if (!mat) { mat = new THREE.MeshStandardMaterial({ name: g.slot, color: 0xb4b4b4, roughness: 0.9, metalness: 0 }); materials.set(g.slot, mat); }
+      if (!mat) {
+        mat = g.slot === RESIDENTIAL_ROOF_SLOT
+          ? (exportSurfaces.get(RESIDENTIAL_ROOF_SLOT) as THREE.MeshStandardMaterial)
+          : new THREE.MeshStandardMaterial({ color: 0xb4b4b4, roughness: 0.9, metalness: 0 });
+        mat.name = g.slot;
+        if (g.slot !== RESIDENTIAL_ROOF_SLOT) materials.set(g.slot, mat);
+      }
       const mesh = new THREE.Mesh(indexed, mat);
       mesh.name = id;
       mesh.userData = { id, owner: g.owner, slot: g.slot };
@@ -368,6 +377,7 @@ export async function buildRenderJob(
     };
     return { glb, job };
   } finally {
+    exportSurfaces.dispose();
     model.dispose();
   }
 }

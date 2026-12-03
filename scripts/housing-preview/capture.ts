@@ -14,6 +14,7 @@ import type { Element } from '../../src/engine/types';
 import brittany from '../../src/features/site-plan/api/__fixtures__/brittany-678964.json';
 import { sfV1ToElements, type SfV1Response } from '../../src/features/site-plan/api/sfV1Plan';
 import { commitConceptBatch } from '../../src/features/site-plan/housing/carry';
+import { envelopeFixture } from './envelopeFixture';
 import { pilotFixtures, pilotSite } from './photorealPilot';
 import { catalogFrontFinish, catalogGround, catalogSurfaces } from './catalogGround';
 import { SUBURBAN_DESIGN_IDS } from '../../src/features/site-plan/housing/suburbanDesigns';
@@ -53,7 +54,8 @@ Object.assign(window, {
     const pairProof = id === 'lanes-ag';
     const lanesProof = pairProof || /^lot-(37|38|39|40|41|42|43|44|45|46|47|48|49|53|55|56)$/.test(id);
     const suburbanProof = /^brittany-(1|11)$/.test(id) || !!infillStudies[id];
-    const pilot = Object.prototype.hasOwnProperty.call(pilotFixtures, id) ? pilotSite(id as keyof typeof pilotFixtures) : null;
+    const pilot = id.startsWith('envelope-') ? envelopeFixture(id.slice('envelope-'.length))
+      : Object.prototype.hasOwnProperty.call(pilotFixtures, id) ? pilotSite(id as keyof typeof pilotFixtures) : null;
     const placed = lanesProof || suburbanProof || !!pilot;
     const imageWidth = placed ? 3840 : 1920, imageHeight = placed ? 2160 : 1080;
     const block = pilot ?? (lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite(id) : null);
@@ -98,7 +100,7 @@ Object.assign(window, {
     const profile = home.exteriorDetail?.pilot;
     const garageWing = profile === 'court' ? home.volumes.find(v => v.rect[0] + v.rect[2] === x + w)?.rect : undefined;
     const display = catalogGround([x, y, w, d], doorAnchors(home), {
-      cottagePad: profile === 'cottage',
+      cottagePad: profile === 'cottage' || (!!home.exteriorDetail?.envelopeFinish && home.parking === 'pad'),
       ...(garageWing ? { motorCourt: [x + w, garageWing[1], 28, garageWing[3]] } : {}),
     });
     const streets = display.streets.map(({ face, rect }) =>

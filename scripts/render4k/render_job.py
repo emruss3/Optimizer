@@ -376,8 +376,8 @@ def _thin_glass(nt, transmission_color=(0.96, 0.98, 0.99, 1), roughness=0.065, m
 
 
 def _retain_imported_material(slot):
-    """Bark, leaf coverage, and non-glass vehicle parts keep the browser's materials."""
-    if slot in ("foliage-bark", "foliage-leaf"):
+    """These slots keep the shared material and UVs exported by the browser."""
+    if slot in ("foliage-bark", "foliage-leaf", "residential-shingle"):
         return True
     return slot.startswith("vehicle-") and "-glass" not in slot
 

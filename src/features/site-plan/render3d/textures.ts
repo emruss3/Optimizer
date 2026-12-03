@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import siteAssets from './siteAssets.json';
 import { groundPhotoFinish } from './photoSurfaces';
+import { RESIDENTIAL_ROOF_SLOT, ROOF_TILE_M, shingleTexel } from './residentialRoofFinish';
 import { poolWaterTexel } from './poolWaterFinish';
 import type { Surface } from '../ui/renderModel';
 
@@ -52,6 +53,28 @@ function finish(c: HTMLCanvasElement, w: number, h: number, colour: boolean): TH
   t.anisotropy = 8;
   if (colour) t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+let roofTilePixels: { color: Uint8ClampedArray; normal: Uint8ClampedArray } | undefined;
+function roofPixels() {
+  if (roofTilePixels) return roofTilePixels;
+  const s = 1024, mask = s - 1, count = s * s;
+  const color = new Uint8ClampedArray(count * 4), normal = new Uint8ClampedArray(count * 4);
+  const relief = new Float32Array(count);
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+    const i = y * s + x, k = i * 4, q = shingleTexel((x + 0.5) / s, (y + 0.5) / s);
+    color[k] = q.shade; color[k + 1] = q.shade - 2; color[k + 2] = q.shade - 3; color[k + 3] = 255;
+    relief[i] = q.relief;
+  }
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+    const k = (y * s + x) * 4;
+    const nx = (relief[y * s + ((x - 1) & mask)]! - relief[y * s + ((x + 1) & mask)]!) * 0.38;
+    const ny = (relief[((y + 1) & mask) * s + x]! - relief[((y - 1) & mask) * s + x]!) * 0.52;
+    const z = 1 / Math.hypot(nx, ny, 1);
+    normal[k] = 127.5 + nx * z * 127.5; normal[k + 1] = 127.5 + ny * z * 127.5;
+    normal[k + 2] = 127.5 + z * 127.5; normal[k + 3] = 255;
+  }
+  return roofTilePixels = { color, normal };
 }
 
 const DRAW: Record<Drawn, () => Tile> = {
@@ -471,6 +494,14 @@ export class Surfaces {
       const map = finish(c, 2.7, 2.7, true);
       this.tiles.set(kind, { map, bump: map, bumpScale: 0, roughness: 1 });
       m = new THREE.MeshBasicMaterial({ vertexColors: true, map, transparent: true, opacity: 0.69, depthWrite: false });
+    } else if (kind === RESIDENTIAL_ROOF_SLOT) {
+      const [c, paint] = canvas(1024), [n, relief] = canvas(1024);
+      paint.putImageData(new ImageData(roofPixels().color.slice(), c.width), 0, 0);
+      relief.putImageData(new ImageData(roofPixels().normal.slice(), n.width), 0, 0);
+      const [w, h] = ROOF_TILE_M;
+      const map = finish(c, w, h, true), normalMap = finish(n, w, h, false);
+      this.photos.push(map, normalMap);
+      m = new THREE.MeshStandardMaterial({ vertexColors: true, map, normalMap, roughness: 0.87 });
     } else if (kind === 'interior-light') {
       m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.60, emissive: 0xffd8a8, emissiveIntensity: this.photographic ? 0.62 : 0 });
     } else if (kind === 'ashlar' || kind === 'shake-cladding') {

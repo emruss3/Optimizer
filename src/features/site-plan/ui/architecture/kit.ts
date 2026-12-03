@@ -193,17 +193,17 @@ export class Kit {
   }
 
   /** The renderer seats the two ends independently on the building and pavement. */
-  approach(w: Wall, s: number, d0: number, d1: number, width: number, threshold: number, kind: 'walk' | 'apron', material: Mat, pavement = 0.3): void {
+  approach(w: Wall, s: number, d0: number, d1: number, width: number, threshold: number, kind: 'walk' | 'apron', material: Mat, pavement = 0.3, privateLanding = false): void {
     if (d1 <= d0) return;
-    this.approachBetween(on(w, s, d0), on(w, s, d1), width, threshold, kind, material, pavement, w.n);
+    this.approachBetween(on(w, s, d0), on(w, s, d1), width, threshold, kind, material, pavement, w.n, privateLanding);
   }
 
-  approachBetween(start: V2, end: V2, width: number, threshold: number, kind: 'walk' | 'apron', material: Mat, pavement: number, facing?: V2): void {
+  approachBetween(start: V2, end: V2, width: number, threshold: number, kind: 'walk' | 'apron', material: Mat, pavement: number, facing?: V2, privateLanding = false): void {
     const dx = end[0] - start[0], dy = end[1] - start[1], distance = Math.hypot(dx, dy);
     if (distance < 0.18 || width < 0.4) return;
     const px = (-dy * width) / (2 * distance), py = (dx * width) / (2 * distance);
     const edges: V2[] = [[start[0] + px, start[1] + py], [start[0] - px, start[1] - py], [end[0] - px, end[1] - py], [end[0] + px, end[1] + py]];
-    this.prism(edges, 0, threshold, material, 'detail', { start, end, width, threshold, pavement, kind, ...(facing ? { facing } : {}) });
+    this.prism(edges, 0, threshold, material, 'detail', { start, end, width, threshold, pavement, kind, ...(facing ? { facing } : {}), ...(privateLanding ? { privateLanding: true } : {}) });
   }
   /** A flat upright panel on a wall, d out from it. */
   panel(w: Wall, s0: number, s1: number, z0: number, z1: number, d: number, m: Mat): void {

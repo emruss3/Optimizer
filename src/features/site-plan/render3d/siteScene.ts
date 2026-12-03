@@ -748,7 +748,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const curbCuts = referenceCurbs.flatMap(run => run.cut ? [run.cut] : []);
   const approaches: ApproachAnchor[] = [];
   const slabs = data.referenceGrade ? data.slabs.map(s => {
-    if (!s.approach) return s;
+    if (!s.approach || s.approach.privateLanding) return s;
     const part = s.approach.kind === 'walk' ? 'walk' : 'driveway';
     const onOwnPaving = data.polygons.filter(p => p.kind === part && p.id?.startsWith(`${s.id}-home-path-`));
     if (!onOwnPaving.length) return s;
@@ -1137,7 +1137,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     approachCounts.set(s.id, count);
     owner = `approach:${s.id}:${count}`;
     const detail = approachGeometry(owner, s.id, s.approach, grade?.pads.get(s.id) ?? 0, groundAt);
-    approaches.push(detail.anchor);
+    if (!s.approach.privateLanding) approaches.push(detail.anchor);
     put('concrete|solid', detail.concrete, s.color, true);
     put('plain|flat', detail.joints, [114, 108, 97, 255], true);
   }

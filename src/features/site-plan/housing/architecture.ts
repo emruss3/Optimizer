@@ -163,14 +163,15 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
     [body, trimColor, accentColor] = home.palette;
   const detail = home.exteriorDetail;
   const pilot = detail?.pilot;
-  const finish = detail?.frontageFinish;
+  const envelope = detail?.envelopeFinish;
+  const finish = detail?.frontageFinish ?? (envelope ? 'painted' : undefined);
   const trim = color(trimColor),
     accent = color(accentColor, 'wood');
   const frontageTrim = finish === 'iron' ? color('#46433d', 'metalwork')
     : finish === 'stone' ? color('#b2a58d', 'concrete')
     : finish === 'timber' ? color('#998064', 'wood') : tone(trim, 0.93);
   // what the design's own pictures fix: the roof, the window frames, the entry door
-  const roofMat = home.roof === 'metal' ? DARK_METAL : ROOF,
+  const roofMat = home.roof === 'metal' ? DARK_METAL : envelope ? { ...ROOF, surface: 'residential-shingle' as const } : ROOF,
     porchMetal = home.roof === 'metal' ? DARK_METAL : METAL,
     frame = home.windowFrame && !home.e2PhotoFront ? color(home.windowFrame, 'metalwork') : FRAME,
     entryLeaf = home.entryDoor ? color(home.entryDoor, home.e2PhotoFront ? 'plain' : 'wood') : accent;
@@ -323,7 +324,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
           }
           if (photoFace && floor === 0 && !kit.lite)
             kit.box(wall, s - width / 2 - 0.06, s + width / 2 + 0.06, 0, 0.06, head + 0.015, 0.14, color('#55473b', 'wood'));
-          if (finish && !kit.lite && !w.other && (w.face === 'front' || pilot)) {
+          if (finish && !kit.lite && !w.other && (w.face === 'front' || pilot || envelope)) {
             // Give the opening a projecting drip and a stepped sill, without
             // moving the window or extending the end trims through a party wall.
             const l = Math.max(0.015, s - width / 2 - 0.08);
@@ -345,8 +346,8 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
             glazed: true,
             ...(detail ? { daylightRecess: {
               setback: masonry ? 0.17 : pilot === 'lantern' ? 0.088 : 0.115,
-              mullionWidth: pilot ? 0.025 : 0.018,
-              ...(pilot ? { wall: tone(trim, 0.68) } : {}),
+              mullionWidth: pilot || envelope ? 0.025 : 0.018,
+              ...(pilot || envelope ? { wall: tone(trim, 0.68) } : {}),
             }, photoGlass: true } : {}),
             interiorDepth: detail ? 0.42 : 0.31,
             roomBehindGlass: !!view,
@@ -357,7 +358,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
             for (const edge of [s - width / 2, s + width / 2])
               kit.box(wall, edge - 0.028, edge + 0.028, depth, 0.025, z, head - z, trim);
             kit.box(wall, s - width / 2 - 0.07, s + width / 2 + 0.07, depth, 0.085, head, 0.083, trim);
-            if (pilot) {
+            if (pilot || envelope) {
               const left = Math.max(0, s - width / 2 - 0.1), right = Math.min(wall.len, s + width / 2 + 0.1);
               kit.box(wall, left, right, -0.018, 0.095, head + 0.085, 0.046, frontageTrim);
               kit.box(wall, left, right, -0.12, 0.042, z - 0.03, 0.03, CONCRETE);
@@ -388,7 +389,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
         } else {
           const photoEntry = photoFace && c.kind === 'entry';
           const bEntry = bJoinery && c.kind === 'entry';
-          const recessedEntry = !!detail && (c.kind === 'entry' || (pilot === 'cottage' && c.kind === 'garden'));
+          const recessedEntry = !!detail && (c.kind === 'entry' || ((pilot === 'cottage' || envelope) && c.kind === 'garden'));
           const entryRecess = recessedEntry ? -0.115 : 0;
           if (recessedEntry && !kit.lite) {
             for (const edge of [s - width / 2, s + width / 2])
@@ -729,10 +730,15 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   // Exact threshold anchors also drive the street/entry cameras and grade the first step to the walk.
   for (const w of wallsFor(home, 0))
     for (const c of w.cuts) {
-      if (pilot === 'cottage' && c.kind === 'garden') {
+      if (!w.other && (pilot === 'cottage' || envelope) && c.kind === 'garden') {
+        const [x, y] = pointOn(w, c.at), [nx, ny] = normal[w.face];
+        // Keep covered porches and pads as authored and don't draw a
+        // duplicate tread through a porch or a neighboring wing.
+        if (envelope && [...home.porches, ...home.volumes.filter(v => v.first === 0)].some(p =>
+          inside([x + nx * 1.5, y + ny * 1.5], p.rect))) continue;
         // A local service landing, not a promised access path through the yard.
         kit.approach(face(f, w), (c.at - w.lo) * FT, 0, 1.22,
-          (c.width + 1.1) * FT, floorBase(home, 0) * FT, 'walk', CONCRETE, 0.2);
+          (c.width + 1.1) * FT, w.room === 'Garage' ? 0.1 : floorBase(home, 0) * FT, 'walk', CONCRETE, 0.2, !!envelope);
         continue;
       }
       if (c.kind !== 'entry' && c.kind !== 'garage') continue;

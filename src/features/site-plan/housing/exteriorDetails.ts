@@ -2,6 +2,8 @@ import type { Finish, HomeDesign } from './originalDesigns';
 
 export type PorchDetail = 'square' | 'timber' | 'masonry';
 export interface ExteriorDetail {
+  /** Larger weathered shingle field and all-elevation opening details. */
+  envelopeFinish?: true;
   /** Version-gated work orders; never applied to pinned older meshes. */
   pilot?: 'row' | 'cottage' | 'lantern' | 'court';
   /** Index-aligned with the modeled porches. Changes the support and soffit, not the footprint. */
@@ -82,4 +84,12 @@ export function detailExteriorPilot(home: HomeDesign): HomeDesign {
   return pilot && home.exteriorDetail
     ? { ...home, modelRevision: '4', exteriorDetail: { ...home.exteriorDetail, pilot } }
     : home;
+}
+
+/** The catalog's non-Lanes family only. Keep both earlier generations reopenable. */
+export function detailEnvelopeFinish(home: HomeDesign): HomeDesign {
+  return home.exteriorDetail ? {
+    ...home, modelRevision: home.exteriorDetail.pilot ? '5' : '4',
+    exteriorDetail: { ...home.exteriorDetail, envelopeFinish: true },
+  } : home;
 }

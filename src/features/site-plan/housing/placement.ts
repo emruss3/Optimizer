@@ -186,9 +186,9 @@ function fitHome(
 ): FitResult {
   if (Boolean(selected.properties.townhome) !== Boolean(h.attached))
     return { reason: h.attached ? 'Choose an attached row home.' : 'Choose a detached house lot.' };
-  // Alley Row's latest study is rear-loaded by design. Preserve pinned older
-  // assignments without letting new selections infer an alley from a street.
-  const requiresAlley = !!h.rearLoadPrecedent || h.exteriorDetail?.pilot === 'row';
+  // Preserve old placements without inferring a rear alley for new studies.
+  const requiresAlley = !!h.rearLoadPrecedent || h.exteriorDetail?.pilot === 'row' ||
+    (h.parking === 'rear' && !!h.exteriorDetail?.envelopeFinish);
   // Most detached schemes have no alley. Avoid projecting the whole plan for each rear-load candidate.
   if (requiresAlley && !elements.some(isMappedAlley))
     return { reason: 'The rear garage needs a separately mapped alley.' };
@@ -442,15 +442,21 @@ function fitHome(
           }
         }
         if (!stall) {
-          const x = bx + bw - 5.25;
-          stall = poly(rect([x - 4.5, -18, 9, 18]));
-          if (
-            (lot && !footprintInside(stall, lot.poly)) ||
-            blocked(stall) ||
-            conflicts(stall, [...porches, ...accessBands, ...streets])
-          )
-            continue;
-          if (!ride(pt([x, -18]), direction(axis, 'front'), 9)) continue;
+          // Keep the usual street-facing space first. On a clear lot a wider
+          // porch may need the space beside the house, not through its posts.
+          const preferred = bx + bw - 5.25;
+          const candidates = h.exteriorDetail?.envelopeFinish && mappedStreets.length > 0
+            ? [preferred, bx + bw + 5, bx - 5, bx + 5.25]
+            : [preferred];
+          for (const x of candidates) {
+            const candidate = poly(rect([x - 4.5, -18, 9, 18]));
+            if ((lot && !footprintInside(candidate, lot.poly)) ||
+              blocked(candidate) || conflicts(candidate, [...porches, ...accessBands, ...streets])) continue;
+            if (!ride(pt([x, -18]), direction(axis, 'front'), 9)) continue;
+            stall = candidate;
+            break;
+          }
+          if (!stall) continue;
         }
         paths.push({ poly: stall, kind: 'pad' });
         walkTarget = [stall, ...walkTarget];

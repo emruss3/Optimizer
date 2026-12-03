@@ -1,4 +1,4 @@
-import { detailCatalogHome, detailFrontageJoinery, detailExteriorPilot, type ExteriorDetail } from './exteriorDetails';
+import { detailCatalogHome, detailFrontageJoinery, detailExteriorPilot, detailEnvelopeFinish, type ExteriorDetail } from './exteriorDetails';
 import { SUBURBAN_DESIGNS } from './suburbanDesigns';
 import { WEST_HEIMAN_DESIGNS, WEST_HEIMAN_TYPE_DESIGNS } from './westHeimanDesigns';
 import { MIDDLE_TENNESSEE_DESIGNS } from './middleTennesseeDesigns';
@@ -657,7 +657,10 @@ const BASE_HOME_DESIGNS: HomeDesign[] = [
 
 const DETAILED_HOME_DESIGNS = BASE_HOME_DESIGNS.map(detailCatalogHome);
 const FRONTAGE_HOME_DESIGNS = DETAILED_HOME_DESIGNS.map(detailFrontageJoinery);
-export const HOME_DESIGNS = FRONTAGE_HOME_DESIGNS.map(detailExteriorPilot);
+const PILOT_HOME_DESIGNS = FRONTAGE_HOME_DESIGNS.map(detailExteriorPilot);
+export const HOME_DESIGNS = PILOT_HOME_DESIGNS.map(detailEnvelopeFinish);
+const earlierPilots = new Map(PILOT_HOME_DESIGNS.filter(home => home.exteriorDetail?.pilot).map(home => [home.id, home]));
+export const previousPilotHome = (id: string) => earlierPilots.get(id);
 const previousFrontageHomes = new Map(FRONTAGE_HOME_DESIGNS.filter((home,i) => home !== HOME_DESIGNS[i]).map(home => [home.id, home]));
 export const previousFrontageHome = (id: string) => previousFrontageHomes.get(id);
 const previousDetailedHomes = new Map(DETAILED_HOME_DESIGNS.filter((home,i) => home !== HOME_DESIGNS[i]).map(home => [home.id,home]));
