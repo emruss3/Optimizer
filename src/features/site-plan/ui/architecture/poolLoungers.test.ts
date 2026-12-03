@@ -14,12 +14,15 @@ describe('pool deck loungers', () => {
     const kit = new Kit('pool', 'Pool deck');
     outdoorAmenity(kit, [ring], true, [], fit);
     const fabric = mat(226, 220, 200).color;
-    const seats = kit.slabs.filter(s => s.color === fabric || s.color.every((v, i) => v === fabric[i]));
+    const seats = kit.slabs.filter(s => s.color.every((v, i) => v === fabric[i]));
     const backs = kit.flats.filter(s => s.color.every((v, i) => v === fabric[i]));
+    const shadePosts = kit.slabs.filter(s => s.surface === 'metalwork' && s.elevation > 2);
     expect(seats.length).toBeGreaterThan(0);
     expect(backs).toHaveLength(seats.length);
+    expect(shadePosts.length).toBeGreaterThan(0);
     const depthInDeck = (v: number[]) =>
       -(v[0]! - fit.f.w.a[0]) * fit.f.w.n[0] - (v[1]! - fit.f.w.a[1]) * fit.f.w.n[1];
+    const alongDeck = (v: number[]) => v[0]! * fit.f.w.t[0] + v[1]! * fit.f.w.t[1];
     const edge = fit.d / 2;
     for (const [i, seat] of seats.entries()) {
       const front = Math.min(...seat.polygon[0]!.map(depthInDeck));
@@ -33,6 +36,11 @@ describe('pool deck loungers', () => {
       const heads = points.filter(p => p[2] === top).map(depthInDeck);
       expect(Math.min(...heads)).toBeGreaterThan(rear + .25);
       expect(Math.max(...heads) - edge).toBeLessThan(far - .19);
+      const [left, right] = [Math.min(...points.map(alongDeck)), Math.max(...points.map(alongDeck))];
+      for (const support of shadePosts) {
+        const along = support.polygon[0]!.map(alongDeck);
+        expect(Math.max(...along) < left || Math.min(...along) > right).toBe(true);
+      }
     }
   });
 });

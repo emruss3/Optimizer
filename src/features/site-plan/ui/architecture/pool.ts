@@ -112,12 +112,12 @@ export function outdoorAmenity(k: Kit, rings: number[][][], pool: boolean, arriv
     k.flat([f.p3(left, breakAt, 0.465), f.p3(right, breakAt, 0.465),
       f.p3(right, back, head), f.p3(left, back, head)], FABRIC);
   }
-  // Illustrative fabric shade in the furniture band, never on the
-  // pool-side circulation strip. The fit already contains this band.
+  // Offset supports into the gaps between chairs, with the fabric extending
+  // back over the recliners. Leave the pool-side circulation strip open.
   for (let s = -w / 2 + 1.2; s <= w / 2 - 1.2; s += 4.24) {
-    const edge = d / 2 + 2.43;
-    k.prism(f.ring(s - 0.035, s + 0.035, edge - 0.035, edge + 0.035), DECK_TOP, 2.25, METAL, 'detail');
-    k.prism(f.ring(s - 0.9, s + 0.9, d / 2 + 1.45, edge + 0.06), DECK_TOP + 2.25, 0.055, SHADE, 'detail');
+    const edge = back + 0.01, post = s + 0.65;
+    k.prism(f.ring(post - 0.035, post + 0.035, edge - 0.035, edge + 0.035), DECK_TOP, 2.25, METAL, 'detail');
+    k.prism(f.ring(s - 0.9, s + 0.9, foot - 0.05, edge + 0.06), DECK_TOP + 2.25, 0.055, SHADE, 'detail');
   }
   const fence = Object.values(f.faces(-w / 2 - room.end + 0.09, w / 2 + room.end - 0.09,
     -d / 2 - room.near + 0.09, d / 2 + room.far - 0.09));
