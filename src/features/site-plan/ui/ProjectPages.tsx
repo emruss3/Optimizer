@@ -892,8 +892,13 @@ const OmImpressionsPanel: React.FC<Pick<OmImpressions, 'state' | 'use' | 'setUse
       <p className="text-[13px] font-medium text-gray-900">AI impressions <span className="font-normal text-gray-500">· optional</span></p>
       <p className="mt-1 text-xs text-gray-600">
         An image model repaints the deck’s model views as photographs. The layout stays the plan’s; materials, planting, sky and
-        surroundings are invented, so the deck marks each one “AI impression”. About a minute a picture, and each is billed to the image service.
+        surroundings are invented, so the deck marks each one “AI impression”, on the picture itself and in the disclaimer.
       </p>
+      {state.waiting > 0 && !working && (
+        <p className="mt-1 text-xs text-gray-800" data-testid="documents-om-ai-cost">
+          {state.waiting === 1 ? 'This sends 1 picture' : `This sends ${state.waiting} pictures`} to the image service. Each takes about a minute and is billed separately.
+        </p>
+      )}
       {state.made > 0 && (
         <label className="mt-2 flex items-center gap-2 text-[13px] text-gray-800">
           <input type="checkbox" checked={use} onChange={e => setUse(e.target.checked)} data-testid="documents-om-ai-use" />

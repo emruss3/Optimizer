@@ -172,6 +172,18 @@ describe('the photoreal function', () => {
     expect(sent.messages[0].content[1].image_url.url).toBe(PICTURE);
   });
 
+  it('passes on a rate limit as one, without what the service said', async () => {
+    const fn = await load();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const r = await fn.handle(post({ image: PICTURE }), ENV, network({ gateway: () => Response.json({ error: { message: 'rate limit for team acme-internal' } }, { status: 429 }) }).impl);
+      expect(r.status).toBe(429);
+      expect(await r.json()).toEqual({ error: 'The image service is busy. Try again in a few minutes.' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('reports a model failure in plain words: what the model said stays in the log', async () => {
     const fn = await load();
     const logged: string[] = [];

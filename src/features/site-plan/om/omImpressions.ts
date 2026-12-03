@@ -17,6 +17,8 @@ export interface ImpressionJob {
   /** The proportions the picture is sent and returned at: the nearest the image function offers to the slot's. */
   shape: PhotorealShape;
   view: PhotorealRequest['view'];
+  /** How wide the picture's slot is on the slide, in inches: the label painted into it is sized to read at 10 pt there. */
+  slotIn: number;
 }
 
 export interface Impression {
@@ -25,23 +27,25 @@ export interface Impression {
   src: string;
   w: number;
   h: number;
+  /** "AI impression" is painted into the picture. */
+  stamped?: boolean;
 }
 
 /** The model views the investor deck places, each once: maps, imagery and the site plan are never repainted. */
 export function impressionJobs(pack: OmHeroPack | null | undefined): ImpressionJob[] {
   const jobs: ImpressionJob[] = [];
-  const add = (id: string, shot: OmShot | null | undefined, shape: PhotorealShape) => {
-    if (shot?.src && !shot.ai) jobs.push({ id, shot, shape, view: shot.eyeLevel ? 'street' : 'aerial' });
+  const add = (id: string, shot: OmShot | null | undefined, shape: PhotorealShape, slotIn: number) => {
+    if (shot?.src && !shot.ai) jobs.push({ id, shot, shape, view: shot.eyeLevel ? 'street' : 'aerial', slotIn });
   };
   if (!pack) return jobs;
-  add('cover', pack.cover, 'widescreen');
+  add('cover', pack.cover, 'widescreen', 13.333);
   // the deck shows one wide view: the second is only its stand-in
-  if (pack.street?.src) add('street', pack.street, 'panorama');
-  else add('approach', pack.approach, 'panorama');
-  (pack.views ?? []).slice(0, 4).forEach((v, i) => add(`view${i}`, v, 'landscape'));
-  add('concept', pack.concept, 'widescreen');
-  add('portrait', pack.portrait, 'portrait');
-  add('strip', pack.strip, 'tall');
+  if (pack.street?.src) add('street', pack.street, 'panorama', 6.11);
+  else add('approach', pack.approach, 'panorama', 6.11);
+  (pack.views ?? []).slice(0, 4).forEach((v, i) => add(`view${i}`, v, 'landscape', 3.89));
+  add('concept', pack.concept, 'widescreen', 4.21);
+  add('portrait', pack.portrait, 'portrait', 4.72);
+  add('strip', pack.strip, 'tall', 3.61);
   return jobs;
 }
 
@@ -49,7 +53,9 @@ export function impressionJobs(pack: OmHeroPack | null | undefined): ImpressionJ
 export function applyImpressions(pack: OmHeroPack, made: Record<string, Impression>): OmHeroPack {
   const swap = (id: string, shot: OmShot | null | undefined): OmShot | null => {
     const m = made[id];
-    return shot && m && m.from === shot.src ? { ...shot, src: m.src, w: m.w, h: m.h, ai: true } : shot ?? null;
+    return shot && m && m.from === shot.src
+      ? { ...shot, src: m.src, w: m.w, h: m.h, ai: true, ...(m.stamped ? { stamped: true } : {}) }
+      : shot ?? null;
   };
   if (!Object.keys(made).length) return pack;
   return {
@@ -64,8 +70,11 @@ export function applyImpressions(pack: OmHeroPack, made: Record<string, Impressi
   };
 }
 
-/** Refusals that a second picture would meet too: not signed in, not allowed, no function, no image service. */
-const FINAL = new Set([401, 403, 404, 503]);
+/**
+ * Refusals that a second picture would meet too: not signed in, not allowed, no function, no image service, or the
+ * service's rate limit. The run stops; the pictures not made keep their model views and can be asked for again.
+ */
+const FINAL = new Set([401, 403, 404, 429, 503]);
 
 export interface ImpressionRun {
   made: Record<string, Impression>;
@@ -132,6 +141,38 @@ export async function fitToShape(src: string, shape: PhotorealShape): Promise<st
   const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
   ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
   return c.toDataURL('image/jpeg', 0.9);
+}
+
+/**
+ * Where the label goes in a picture `w` by `h` pixels shown `slotIn` inches wide: the lower left corner, sized as a
+ * 10 pt plate on the slide, and far enough in that the slide's crop to its slot (a few percent) cannot cut it off.
+ */
+export function stampBox(w: number, h: number, slotIn: number): { x: number; y: number; w: number; h: number; font: number } {
+  const perIn = w / Math.max(0.5, slotIn);
+  const bw = Math.min(w * 0.6, 1.22 * perIn), bh = Math.min(h * 0.2, 0.26 * perIn);
+  const margin = Math.max(0.12 * perIn, 0.045 * Math.max(w, h));
+  // the lower left: the design page sets its own caption plate over each picture's lower right
+  return { x: Math.round(margin), y: Math.round(h - bh - margin), w: Math.round(bw), h: Math.round(bh), font: Math.max(9, (bh * 10) / 18.7) };
+}
+
+/** The picture with "AI impression" painted into its corner: the label then goes wherever the picture is copied. */
+export async function stampImpression(src: string, slotIn: number): Promise<{ src: string; w: number; h: number }> {
+  const img = await loadPicture(src);
+  const c = document.createElement('canvas');
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const ctx = c.getContext('2d');
+  if (!ctx) throw new Error('the picture could not be labelled');
+  ctx.drawImage(img, 0, 0);
+  const b = stampBox(c.width, c.height, slotIn);
+  ctx.fillStyle = 'rgba(82, 73, 39, 0.88)';
+  ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `600 ${b.font}px Inter, "Helvetica Neue", Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('AI impression', b.x + b.w / 2, b.y + b.h / 2 + b.font * 0.04, b.w * 0.92);
+  return { src: c.toDataURL('image/jpeg', 0.9), w: c.width, h: c.height };
 }
 
 export interface OmImpressionState {
@@ -203,8 +244,13 @@ export function useOmImpressions(opts: {
         const run = await paintImpressions(jobs, async job => {
           const image = await fitToShape(job.shot.src, job.shape);
           const out = await requestPhotoreal({ image, view: job.view, shape: job.shape, ...what, ...(look ? { style: look } : {}) });
-          const size = await loadPicture(out.image).then(i => ({ w: i.naturalWidth, h: i.naturalHeight }), () => PHOTOREAL_SHAPES[job.shape]);
-          return { src: out.image, ...size };
+          // the label is painted into the picture; should that fail, the slide draws it over the picture instead
+          try {
+            return { ...(await stampImpression(out.image, job.slotIn)), stamped: true };
+          } catch {
+            const size = await loadPicture(out.image).then(i => ({ w: i.naturalWidth, h: i.naturalHeight }), () => PHOTOREAL_SHAPES[job.shape]);
+            return { src: out.image, ...size };
+          }
         }, {
           onProgress: (r, finished) => {
             setMade(prev => ({ ...prev, ...r.made }));

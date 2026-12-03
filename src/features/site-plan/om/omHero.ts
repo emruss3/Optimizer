@@ -25,6 +25,8 @@ export interface OmShot {
    * the plan's; materials, planting, sky and surroundings are invented. The deck labels every picture that carries it.
    */
   ai?: boolean;
+  /** The words "AI impression" are painted into the picture itself, so they go wherever the picture goes. */
+  stamped?: boolean;
 }
 
 export interface OmHeroPack {

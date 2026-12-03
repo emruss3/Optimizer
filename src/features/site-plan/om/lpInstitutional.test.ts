@@ -161,6 +161,12 @@ describe('the institutional LP deck, 1710 Meharry Blvd', () => {
     // the maps and the imagery are what they were: only model views are ever repainted
     expect(page('location')).not.toContain('AI impression');
     expect(page('rent_comps')).not.toContain('AI impression');
+    // a picture with the label painted into it is not given a second plate by the slide; the cover line and the disclaimer stay
+    const stamped = buildOmDeckModel({ ...MEHARRY_INPUT, media: { ...PACK, cover: { ...paint(PACK.cover!), stamped: true }, portrait: { ...paint(PACK.portrait!), stamped: true } }, planSvg: PLAN });
+    const stampedPage = (kind: string) => allText(stamped.slides.find(s => s.kind === kind)?.prims);
+    expect(stampedPage('property')).not.toContain('AI impression');
+    expect(stampedPage('title')).toContain('Cover: AI impression');
+    expect(stampedPage('disclaimer')).toContain('Views marked AI impression');
     // some painted, some not: the page says so rather than calling them all one thing
     const mixed = buildOmDeckModel({ ...MEHARRY_INPUT, media: { ...PACK, views: PACK.views!.map((v, i) => (i < 2 ? paint(v) : v)) }, planSvg: PLAN });
     expect(allText(mixed.slides.find(s => s.kind === 'design')?.prims)).toContain('some repainted as AI impressions');
