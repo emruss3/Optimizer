@@ -9,6 +9,7 @@ const service = (import.meta.env.VITE_RENDER_SERVICE_URL as string | undefined)?
 const CAMERAS: Record<RenderCameraId, string> = {
   street: 'Street', drone: 'Aerial', approach: 'Entry', garage: 'Garage / lot',
 };
+const pickerCamera = (id: JobCamera['id']): id is RenderCameraId => Object.prototype.hasOwnProperty.call(CAMERAS, id);
 type Package = { glb: ArrayBuffer; job: RenderJob };
 type JobStatus = {
   id: string;
@@ -101,11 +102,11 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
     setJob(null);
     setError(undefined);
     void import('./exportJob').then(({ buildRenderJob }) =>
-      buildRenderJob(data, scene, { style, sunKey, sunHour, grossSf, alleyPavers }),
+      buildRenderJob(data, scene, { style, sunKey, sunHour, grossSf, alleyPavers, poolCameras: !service }),
     ).then(result => {
       if (!active) return;
       setBundle(result);
-      const ids = result.job.cameras.map(c => c.id);
+      const ids = result.job.cameras.map(c => c.id).filter(pickerCamera);
       setChoice(ids.includes(camera) ? camera : ids.includes('drone') ? 'drone' : ids[0]!);
     }).catch(e => { if (active) setError(describeError(e)); });
     return () => { active = false; };
@@ -247,7 +248,7 @@ export function Render4kPanel({ data, scene, style, sunKey, sunHour, grossSf, sa
           <select value={choice} className="rounded border border-slate-300 bg-white px-2 py-1"
             disabled={busy || pending(jobStatus)} onChange={e => { setChoice(e.target.value as RenderCameraId); setJob(null); setError(undefined); }}
             data-testid="render-4k-camera">
-            {bundle.job.cameras.map(c => c.id !== 'live-view' && <option key={c.id} value={c.id}>{CAMERAS[c.id]}</option>)}
+            {bundle.job.cameras.map(c => pickerCamera(c.id) && <option key={c.id} value={c.id}>{CAMERAS[c.id]}</option>)}
           </select>
         </label>
         {recipe && <p className="mt-1 text-[11px] text-slate-500" data-testid="render-4k-recipe">{recipe.intent}</p>}

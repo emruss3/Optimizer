@@ -49,6 +49,8 @@ export const SceneInspector: React.FC<{ building: SceneBuilding; onClose?: (() =
         {b.pool && <>
           <Row field="pool-status" label="Pool" value={b.pool.status === 'included' ? 'Included' : 'Does not fit'} />
           {b.pool.waterSqFt != null && <Row field="water-sf" label="Water" value={`${b.pool.waterSqFt.toLocaleString('en-US')} SF`} />}
+          {b.pool.deckOutsideWaterSqFt != null && <Row field="pool-dry-deck" label="Deck outside water" value={`${b.pool.deckOutsideWaterSqFt.toLocaleString('en-US')} SF`} />}
+          {b.pool.furnished && <Row field="pool-furniture" label="Furniture" value={`${b.pool.loungers} loungers · ${b.pool.umbrellas} umbrellas`} />}
           {b.pool.status === 'included' && <Row field="pool-support" label="Support" value={b.pool.support === 'garage-deck' ? `Garage deck · +${b.pool.deckElevationFt} ft` : 'At grade'} />}
         </>}
         <Row field="height" label={d.heightLabel} value={d.height} source="above grade" />

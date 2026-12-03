@@ -4828,7 +4828,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       if (!scene) return null;
       const [{ buildRenderJob }, data] = await Promise.all([import('./render3d/exportJob'), sheetModelData()]);
       if (!data) return null;
-      const { glb, job } = await buildRenderJob(data, scene, { style: archStyle, ...(opts?.sunKey ? { sunKey: opts.sunKey } : {}), ...(opts?.sunHour != null ? { sunHour: opts.sunHour } : {}), grossSf: metrics?.totalBuiltSF ?? null });
+      const { glb, job } = await buildRenderJob(data, scene, { style: archStyle, poolCameras: true, ...(opts?.sunKey ? { sunKey: opts.sunKey } : {}), ...(opts?.sunHour != null ? { sunHour: opts.sunHour } : {}), grossSf: metrics?.totalBuiltSF ?? null });
       let bin = '';
       const bytes = new Uint8Array(glb);
       for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -5905,7 +5905,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             <span key={pool.id} data-pool-status={pool.status} className={pool.status === 'does-not-fit' ? 'text-amber-900' : undefined}>
               <strong>{scene.pools!.length > 1 ? `Pool ${index + 1}` : 'Pool'} · {pool.status === 'included' ? 'Included' : 'Does not fit'}</strong>
               {pool.status === 'included'
-                ? ` · ${pool.waterSqFt?.toLocaleString('en-US')} SF water · ${pool.support === 'garage-deck' ? `garage deck (+${pool.deckElevationFt} ft estimated)` : 'at grade'} · ${pool.furnished ? 'seating and enclosure shown' : 'deck only, no seating or enclosure shown'}`
+                ? ` · ${pool.waterSqFt?.toLocaleString('en-US')} SF water${pool.deckOutsideWaterSqFt != null ? ` · ${pool.deckOutsideWaterSqFt.toLocaleString('en-US')} SF deck outside water` : ''} · ${pool.support === 'garage-deck' ? `garage deck (+${pool.deckElevationFt} ft estimated)` : 'at grade'} · ${pool.furnished ? `${pool.loungers} loungers · ${pool.umbrellas} umbrellas` : 'no seating or enclosure shown'}`
                 : ` · ${pool.reason}`}
             </span>
           )) : <span data-pool-status="not-programmed"><strong>Pool · Not programmed</strong> in this scheme.</span>}

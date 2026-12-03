@@ -1,5 +1,5 @@
 import polygonClipping from 'polygon-clipping';
-import { Frame, Kit, frontOf, mat, signedArea, wallsOf, type V2, type Wall } from './kit';
+import { Frame, Kit, frontOf, mat, on, signedArea, wallsOf, type V2, type Wall } from './kit';
 
 const DECK = mat(206, 193, 172, 'pool-deck');
 const COPING = mat(231, 224, 205, 'concrete');
@@ -15,6 +15,9 @@ const DECK_TOP = 0.15;
 const closed = (ring: V2[]): V2[] => [...ring, ring[0]!];
 const area = (rings: number[][][]) => Math.abs(signedArea(rings[0] ?? []))
   - rings.slice(1).reduce((sum, hole) => sum + Math.abs(signedArea(hole)), 0);
+const fitsInside = (rings: number[][][], shape: V2[], minArea = Math.abs(signedArea(shape))) =>
+  polygonClipping.intersection(rings as polygonClipping.Polygon, [closed(shape)])
+    .reduce((sum, poly) => sum + area(poly), 0) >= minArea - 0.00001;
 const bounds = (axis: V2, ring: number[][]): [number, number] => {
   const values = ring.map(p => (p[0] ?? 0) * axis[0] + (p[1] ?? 0) * axis[1]);
   return [Math.min(...values), Math.max(...values)];
@@ -34,16 +37,18 @@ const COMPACT = { end: 1.35, near: 1.25, far: 2.65, seating: true };
 const BASIC = { end: 1.1, near: 1.1, far: 1.1, seating: false };
 
 /** Prefer a usable deck over a larger basin. These are concept layout targets, not code checks. */
-export function fitPool(rings: number[][][]): PoolFit | null {
+export function fitPool(rings: number[][][], twoSidesOnly = false): PoolFit | null {
   const outer = rings[0] ?? [];
   const walls = wallsOf([outer]).sort((a, b) => b.len - a.len);
   if (!walls.length) return null;
   const directions = walls.filter((w, i) => walls.slice(0, i).every(v => Math.abs(v.t[0] * w.t[0] + v.t[1] * w.t[1]) < 0.995)).slice(0, 4);
-  const profiles = [
+  const defaults = [
     [16, 6.5, FULL], [16, 6.5, COMPACT], [12, 5, FULL], [12, 5, COMPACT],
     [9, 4.3, COMPACT], [7.5, 3.5, COMPACT],
     [16, 6.5, BASIC], [12, 5.5, BASIC], [8, 4, BASIC], [5.5, 3, BASIC],
   ] as const;
+  const profiles = twoSidesOnly
+    ? [[16, 6.5, FULL], [12, 5, FULL], [10, 4.6, FULL], [9, 4.3, FULL]] as const : defaults;
   for (const [w, d, room] of profiles) {
     const { end, near, far } = room;
     for (const { t } of directions) {
@@ -57,16 +62,47 @@ export function fitPool(rings: number[][][]): PoolFit | null {
         const a: V2 = [t[0] * s + n[0] * depth, t[1] * s + n[1] * depth];
         const wall: Wall = { a, t, n: [-n[0], -n[1]], len: w };
         const f = new Frame(wall);
-        const box = closed(f.ring(-w / 2 - end, w / 2 + end, -d / 2 - near, d / 2 + far));
-        const expected = (w + 2 * end) * (d + near + far);
+        const box = f.ring(-w / 2 - end, w / 2 + end, -d / 2 - near, d / 2 + far);
         try {
-          const overlap = polygonClipping.intersection(rings as polygonClipping.Polygon, [box]);
-          if (overlap.reduce((sum, poly) => sum + area(poly), 0) >= expected - 0.00001) return { f, w, d, room };
+          if (fitsInside(rings, box, (w + 2 * end) * (d + near + far))) return { f, w, d, room };
         } catch { return null; }
       }
     }
   }
   return null;
+}
+
+/** Count and place the same furniture in the scene schedule and render kit. */
+export function poolSeating(fit: PoolFit) {
+  if (!fit.room.seating) return [];
+  return (fit.room.near >= 3.4 ? [1, -1] : [1]).map(side => {
+    const centers: number[] = [];
+    for (let s = -fit.w / 2 + 1.1; s < fit.w / 2 - 0.85; s += 1.52)
+      if (side !== -1 || s >= -fit.w / 2 + 3.65) centers.push(s);
+    return { side, centers };
+  });
+}
+
+/** Furnish only dry deck outside the enclosure. Leave a straight 1.3 m
+ * gate approach and require the entire set to be inside the deck polygon. */
+function arrivalTerrace(k: Kit, rings: number[][][], wall: Wall) {
+  const s = wall.len / 2;
+  const box = (a: number, b: number, c: number, d: number) => [on(wall, a, c), on(wall, b, c), on(wall, b, d), on(wall, a, d)];
+  const path = [4, 3, 2, 1.2].find(length => fitsInside(rings, box(s - 0.65, s + 0.65, 0.03, length)));
+  if (!path) return;
+  k.flat(box(s - 0.65, s + 0.65, 0.03, path).map(([x, y]) => [x, y, DECK_TOP + .004]), mat(218, 210, 194, 'concrete'));
+  for (const sign of [-1, 1]) {
+    const a = s + sign * 1.85;
+    if (!fitsInside(rings, box(a - 1.05, a + 1.05, 0.35, 2.55))) continue;
+    k.box(wall, a - .045, a + .045, 1.39, 1.49, DECK_TOP, .60, METAL);
+    k.box(wall, a - .36, a + .36, 1.08, 1.80, DECK_TOP + .60, .05, LOUNGER_FRAME);
+    for (const [y, direction] of [[.65, -1], [2.17, 1]] as const) {
+      for (const x of [a - .18, a + .18]) k.box(wall, x - .018, x + .018, y - .16, y + .16, DECK_TOP, .40, METAL);
+      k.box(wall, a - .23, a + .23, y - .20, y + .20, DECK_TOP + .39, .065, LOUNGER_FRAME);
+      const b = y + direction * .17;
+      k.box(wall, a - .23, a + .23, b - .024, b + .024, DECK_TOP + .45, .41, SHADE);
+    }
+  }
 }
 
 export function outdoorAmenity(k: Kit, rings: number[][][], pool: boolean, arrival: V2[], plannedFit?: PoolFit | null): void {
@@ -101,15 +137,12 @@ export function outdoorAmenity(k: Kit, rings: number[][][], pool: boolean, arriv
   // circulation clear, including the stair approach on the near side.
   const twoSided = room.near >= 3.4;
   const foot = d / 2 + 1.50;
-  for (const side of twoSided ? [1, -1] : [1]) {
+  for (const { side, centers } of poolSeating(fit)) {
     const back = Math.min(foot + 1.66, d / 2 + (side === 1 ? room.far : room.near) - 0.20);
     const breakAt = foot + (back - foot) * 0.67;
     const plan = (s0: number, s1: number, y0: number, y1: number) =>
       f.ring(s0, s1, Math.min(side * y0, side * y1), Math.max(side * y0, side * y1));
-    const centers: number[] = [];
-    for (let s = -w / 2 + 1.1; s < w / 2 - 0.85; s += 1.52) {
-      if (side === -1 && s < -w / 2 + 3.65) continue;
-      centers.push(s);
+    for (const s of centers) {
       const left = s - 0.31, right = s + 0.31;
       for (const rail of [left + 0.04, right - 0.04]) {
         k.prism(plan(rail - 0.026, rail + 0.026, foot, back), 0.355, 0.072, LOUNGER_FRAME);
@@ -150,6 +183,7 @@ export function outdoorAmenity(k: Kit, rings: number[][][], pool: boolean, arriv
   // Keep the gate off the row of loungers; favor a face toward the amenity entry.
   const entryFaces = fence.filter((_, i) => i !== 2 && (!twoSided || i !== 0));
   const entry = fence.indexOf(entryFaces[frontOf(entryFaces, arrival).index]!);
+  if (twoSided && arrival.length && fence[entry]) arrivalTerrace(k, rings, fence[entry]);
   fence.forEach((side, i) => {
     if (i !== entry) k.rail(side, 0, side.len, 0, DECK_TOP, 'bars', FENCE, 1.22);
     else {

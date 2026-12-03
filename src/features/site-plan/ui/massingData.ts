@@ -476,7 +476,9 @@ export function buildMassingData(
         garage ? { ring: garage.ring, deckM: garage.deckM, over: properties?.overGarage === true } : null,
         { ...(outdoor ? { outdoor } : {}), pools,
           ...(pool ? { poolFit: pool.fit } : {}),
-          clubhouses: pool ? [...(pool.garageId ? [] : clubhouses),
+          clubhouses: pool ? [
+            ...buildings.filter(b => buildingUse(b) === 'amenity' && !propertiesOutdoor(b) &&
+              (deckUnder(b)?.id ?? null) === pool.garageId).flatMap(outlinePoints),
             ...hostedPoolFaces.filter(b => b.deck === pool.garageId).flatMap(b => b.points)] : clubhouses,
           hosted: properties?.groundFloorUse === 'amenity' });
       if (deck) {
