@@ -22,7 +22,8 @@ import { collectOmHomeMedia, designIdsFromElements } from './om/omMedia';
 import { dealMarketLabel } from './om/omCopy';
 import { omSiteLocation, useOmHeroPack } from './om/omHeroCapture';
 import type { OmHeroPack } from './om/omHero';
-import type { OmAudience, OmDeckInput } from './om/deckModel';
+import type { OmAudience } from './om/audiences';
+import type { OmDeckInput } from './om/deckModel';
 import {
   isApartmentMassingPlan,
   schemeAllowsHomeDesigns,
