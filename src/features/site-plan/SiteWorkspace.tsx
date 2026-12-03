@@ -6590,6 +6590,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               planLine={[rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
               planKey={scenarioPlanKey}
               onReprice={runFinancials}
+              onNewRelease={moveToNewRelease}
             />
           )}
           {projectTab === 'financials' && showDetailedView && (financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th') && contextOgcFid != null && (
@@ -6604,6 +6605,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               homes={financialsSheet.units ?? 0}
               kind={financialsSheet.kind}
               planLine={[rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
+              onNewRelease={moveToNewRelease}
             />
           )}
           {projectTab === 'financials' && !showDetailedView && (

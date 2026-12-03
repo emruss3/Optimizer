@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ChunkLoadError, chunkStillServed, chunkUrlFrom, isChunkLoadError, latestEntry, loadChunk } from './staleBuild';
+import { ChunkLoadError, chunkStillServed, chunkUrlFrom, isChunkLoadError, latestEntry, loadChunk, replacedByNewerRelease } from './staleBuild';
 
 const importError = (url: string) => new TypeError(`Failed to fetch dynamically imported module: ${url}`);
 const res = (status: number, body = '') => ({ status, ok: status >= 200 && status < 300, text: async () => body }) as Response;
@@ -39,6 +39,22 @@ describe('a tab left open across a release (audit cf4f0e8, R3)', () => {
   it('passes on errors that are not failed fetches untouched', async () => {
     const boom = new Error('shader failed');
     await expect(loadChunk('3D view', async () => { throw boom; })).rejects.toBe(boom);
+  });
+
+  it('tells a writer fetched without loadChunk whether a newer release replaced it', async () => {
+    const tab = { querySelector: () => ({ src: 'https://app.example/assets/index-OLD.js' }), baseURI: 'https://app.example/' } as unknown as Document;
+    const index = (entry: string) => `<script type="module" crossorigin src="/assets/${entry}.js"></script>`;
+    const gone = importError('https://app.example/assets/excelExport-old.js');
+    // the file is gone: no need to read the index page
+    expect(await replacedByNewerRelease(gone, async () => res(404), tab)).toBe(true);
+    // the file answers and the release is this tab's: a blip
+    expect(await replacedByNewerRelease(gone, async (_u, init) => (init?.method === 'HEAD' ? res(200) : res(200, index('index-OLD'))), tab)).toBe(false);
+    // a browser that gives no address: the index page says the release moved on
+    expect(await replacedByNewerRelease(new TypeError('Importing a module script failed.'), async () => res(200, index('index-NEW')), tab)).toBe(true);
+    // nothing answers: unknown
+    expect(await replacedByNewerRelease(gone, async () => { throw new Error('offline'); }, tab)).toBeNull();
+    expect(await replacedByNewerRelease(new Error('Out of memory'), async () => res(404), tab)).toBe(false);
+    expect(await replacedByNewerRelease(new ChunkLoadError('workbook', gone, true, null), async () => res(200), tab)).toBe(true);
   });
 
   it('reads the entry script a new tab would get', async () => {
