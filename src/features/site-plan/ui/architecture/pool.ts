@@ -96,23 +96,28 @@ export function outdoorAmenity(k: Kit, rings: number[][][], pool: boolean, arriv
     k.box(long, s - 0.024, s + 0.024, -0.26, 0.43, 0.74, 0.047, METAL);
   }
   if (!room.seating) return;
-  // On compact decks put chaises parallel to the basin. This leaves a clear
-  // lane between the coping and furniture without sacrificing the far-side strip.
+  // The feet face the water, with the raised back toward the fence. Use a
+  // shorter, more upright recliner on compact decks to keep the existing
+  // 1.22 m band between coping and furniture clear.
+  const foot = d / 2 + 1.50;
+  const back = Math.min(foot + 1.66, d / 2 + room.far - 0.20);
+  const breakAt = foot + (back - foot) * 0.67;
   for (let s = -w / 2 + 1.1; s < w / 2 - 0.85; s += 2.12) {
-    const d0 = d / 2 + 1.50, d1 = d0 + 0.62;
-    for (const off of [0.04, 0.58]) {
-      k.prism(f.ring(s - 0.82, s + 0.82, d0 + off - 0.026, d0 + off + 0.026), DECK_TOP, 0.29, FENCE);
+    const left = s - 0.31, right = s + 0.31;
+    for (const rail of [left + 0.04, right - 0.04]) {
+      k.prism(f.ring(rail - 0.026, rail + 0.026, foot, back), DECK_TOP, 0.29, FENCE);
     }
-    k.prism(f.ring(s - 0.83, s + 0.29, d0, d1), 0.40, 0.065, FABRIC);
-    k.flat([f.p3(s + 0.29, d0, 0.465), f.p3(s + 0.29, d1, 0.465),
-      f.p3(s + 0.83, d1, 0.78), f.p3(s + 0.83, d0, 0.78)], FABRIC);
+    k.prism(f.ring(left, right, foot, breakAt), 0.40, 0.065, FABRIC);
+    const head = back - foot < 1.3 ? 0.88 : 0.78;
+    k.flat([f.p3(left, breakAt, 0.465), f.p3(right, breakAt, 0.465),
+      f.p3(right, back, head), f.p3(left, back, head)], FABRIC);
   }
-  // Illustrative fabric shade in the furniture band, never on the
-  // pool-side circulation strip. The fit already contains this band.
+  // Offset supports into the gaps between chairs, with the fabric extending
+  // back over the recliners. Leave the pool-side circulation strip open.
   for (let s = -w / 2 + 1.2; s <= w / 2 - 1.2; s += 4.24) {
-    const edge = d / 2 + 2.43;
-    k.prism(f.ring(s - 0.035, s + 0.035, edge - 0.035, edge + 0.035), DECK_TOP, 2.25, METAL, 'detail');
-    k.prism(f.ring(s - 0.9, s + 0.9, d / 2 + 1.45, edge + 0.06), DECK_TOP + 2.25, 0.055, SHADE, 'detail');
+    const edge = back + 0.01, post = s + 0.65;
+    k.prism(f.ring(post - 0.035, post + 0.035, edge - 0.035, edge + 0.035), DECK_TOP, 2.25, METAL, 'detail');
+    k.prism(f.ring(s - 0.9, s + 0.9, foot - 0.05, edge + 0.06), DECK_TOP + 2.25, 0.055, SHADE, 'detail');
   }
   const fence = Object.values(f.faces(-w / 2 - room.end + 0.09, w / 2 + room.end - 0.09,
     -d / 2 - room.near + 0.09, d / 2 + room.far - 0.09));

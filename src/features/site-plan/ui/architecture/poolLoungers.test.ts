@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { Kit, mat } from './kit';
+import { fitPool, outdoorAmenity } from './pool';
+
+describe('pool deck loungers', () => {
+  it.each([
+    { name: 'compact wrap', width: 60 * .3048, depth: 30 * .3048, far: 2.65 },
+    { name: 'full amenity deck', width: 25, depth: 19, far: 3.45 },
+  ])('faces the water and leaves circulation clear on a rotated $name', ({ width, depth, far }) => {
+    const ring = [[0, 0], [width, 0], [width, depth], [0, depth], [0, 0]]
+      .map(([x, y]) => [10 + x! * .8 - y! * .6, 7 + x! * .6 + y! * .8]);
+    const fit = fitPool([ring])!;
+    expect(fit.room).toMatchObject({ far, seating: true });
+    const kit = new Kit('pool', 'Pool deck');
+    outdoorAmenity(kit, [ring], true, [], fit);
+    const fabric = mat(226, 220, 200).color;
+    const seats = kit.slabs.filter(s => s.color.every((v, i) => v === fabric[i]));
+    const backs = kit.flats.filter(s => s.color.every((v, i) => v === fabric[i]));
+    const shadePosts = kit.slabs.filter(s => s.surface === 'metalwork' && s.elevation > 2);
+    expect(seats.length).toBeGreaterThan(0);
+    expect(backs).toHaveLength(seats.length);
+    expect(shadePosts.length).toBeGreaterThan(0);
+    const depthInDeck = (v: number[]) =>
+      -(v[0]! - fit.f.w.a[0]) * fit.f.w.n[0] - (v[1]! - fit.f.w.a[1]) * fit.f.w.n[1];
+    const alongDeck = (v: number[]) => v[0]! * fit.f.w.t[0] + v[1]! * fit.f.w.t[1];
+    const edge = fit.d / 2;
+    for (const [i, seat] of seats.entries()) {
+      const front = Math.min(...seat.polygon[0]!.map(depthInDeck));
+      const rear = Math.max(...seat.polygon[0]!.map(depthInDeck));
+      const points = backs[i]!.polygon;
+      const bottom = Math.min(...points.map(p => p[2]!));
+      const top = Math.max(...points.map(p => p[2]!));
+      expect(front - (edge + .28)).toBeCloseTo(1.22, 7);
+      expect(bottom).toBeLessThan(top);
+      expect(points.filter(p => p[2] === bottom).every(p => Math.abs(depthInDeck(p) - rear) < 1e-7)).toBe(true);
+      const heads = points.filter(p => p[2] === top).map(depthInDeck);
+      expect(Math.min(...heads)).toBeGreaterThan(rear + .25);
+      expect(Math.max(...heads) - edge).toBeLessThan(far - .19);
+      const [left, right] = [Math.min(...points.map(alongDeck)), Math.max(...points.map(alongDeck))];
+      for (const support of shadePosts) {
+        const along = support.polygon[0]!.map(alongDeck);
+        expect(Math.max(...along) < left || Math.min(...along) > right).toBe(true);
+      }
+    }
+  });
+});
