@@ -100,8 +100,8 @@ export function infillBlock(
               // The entire pocket, not just its midpoint, must stay in the
               // floorplate. This matters at tight corners and court returns.
               const pocket = { left: center - paneWidth / 2, right: center + paneWidth / 2, depth: 0.76 };
-              const interiorDepth = roomViewFits(w, pocket, rings) ? 0.57 : undefined;
-              k.window(w, center, paneWidth, bottom, openingTop, { ...window, interiorDepth }, FRAME_SETBACK);
+              const room = roomViewFits(w, pocket, rings) ? { interiorDepth: 0.57 } : {};
+              k.window(w, center, paneWidth, bottom, openingTop, { ...window, ...room }, FRAME_SETBACK);
             }
             if (!balcony && finish.surface === 'brick') k.box(w, first - 0.05, last + 0.05, -0.09, 0.075, bottom - 0.075, 0.07, p.trim);
             if (balcony) {
