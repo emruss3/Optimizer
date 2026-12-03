@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import polygonClipping, { type Polygon } from 'polygon-clipping';
 import type { RenderSlab, RGBA } from '../ui/renderModel';
 import { GROUND } from './groundLayers';
 
@@ -342,6 +343,46 @@ interface CurbStation {
   /** Oriented unit vector from the pavement edge toward the verge. */
   outward: [number, number];
 }
+const curbPoint = (a: CurbStation, b: CurbStation, t: number, inchesHigh: number, inchesOut: number): XYZ => {
+  const nx = a.outward[0] + (b.outward[0] - a.outward[0]) * t;
+  const ny = a.outward[1] + (b.outward[1] - a.outward[1]) * t;
+  const n = Math.hypot(nx, ny) || 1;
+  return [a.at[0] + (b.at[0] - a.at[0]) * t + nx / n * inchesOut * INCH,
+    a.at[1] + (b.at[1] - a.at[1]) * t + ny / n * inchesOut * INCH,
+    a.elevation + (b.elevation - a.elevation) * t + inchesHigh * INCH];
+};
+
+/** Fine construction scoring along the same finished curb section. Use the
+ * actual section grades and do not add a joint in a mapped opening. */
+export function civilCurbScoring(
+  section: CivilCurbSection, stations: readonly CurbStation[], openings: ReadonlyArray<readonly [number, number]> = [],
+): THREE.BufferGeometry | null {
+  const strip = new Faces();
+  const profile = CIVIL_CURB_SECTIONS[section];
+  const exposed = section === 'ndot-st200' ? 6 : 1;
+  let distance = 0, next = 3.05;
+  for (let i = 1; i < stations.length; i++) {
+    const a = stations[i - 1]!, b = stations[i]!;
+    const dx = b.at[0] - a.at[0], dy = b.at[1] - a.at[1], length = Math.hypot(dx, dy);
+    if (length < 1e-5) continue;
+    const forward = dx * a.outward[1] - dy * a.outward[0] > 0;
+    for (; next < distance + length; next += 3.05) {
+      const d = next - distance;
+      if (d < .006 || length - d < .006 ||
+        openings.some(([s,e]) => next >= s - .012 && next <= e + .012)) continue;
+      const point = (delta: number, h: number, o: number) => curbPoint(a,b,(d + delta) / length,h + .045,o);
+      for (let k = 1; k <= exposed; k++) {
+        const [ha, da] = profile[k - 1]!, [hb, db] = profile[k]!;
+        const al = point(-.003,ha,da), ar = point(.003,ha,da), bl = point(-.003,hb,db), br = point(.003,hb,db);
+        if (forward) strip.quad(al, ar, br, bl);
+        else strip.quad(bl, br, ar, al);
+      }
+    }
+    distance += length;
+  }
+  return strip.done();
+}
+
 /**
  * Sweep an explicitly authored curb run on finished edge elevations. Openings
  * are along-run metres for mapped ramps or driveway cuts. This never guesses
@@ -357,15 +398,7 @@ export function civilCurbSection(
     const a = stations[i - 1]!, b = stations[i]!;
     const dx = b.at[0] - a.at[0], dy = b.at[1] - a.at[1], length = Math.hypot(dx, dy);
     if (length < 1e-5) continue;
-    const at = (d: number, h: number, offset: number): XYZ => {
-      const t = d / length;
-      const nx = a.outward[0] + (b.outward[0] - a.outward[0]) * t;
-      const ny = a.outward[1] + (b.outward[1] - a.outward[1]) * t;
-      const n = Math.hypot(nx, ny) || 1;
-      return [a.at[0] + dx * t + nx / n * offset * INCH,
-        a.at[1] + dy * t + ny / n * offset * INCH,
-        a.elevation + (b.elevation - a.elevation) * t + h * INCH];
-    };
+    const at = (d: number, h: number, offset: number) => curbPoint(a,b,d / length,h,offset);
     const forward = dx * a.outward[1] - dy * a.outward[0] > 0;
     // Split exactly at authored opening limits, not at discretized mesh samples.
     const offsets = [0, length, ...openings.flatMap(o => o.map(x => x - distance)
@@ -468,6 +501,36 @@ export function walkScoring(path: number[][], width: number, z: number, crossing
     run = limit;
   }
   return joints.done();
+}
+
+/** Illustrative concrete scoring for a narrow authored walk polygon rather
+ * than a centerline. Clip each joint to the exact polygon, including holes. */
+export function polygonWalkJoints(rings: Polygon): polygonClipping.MultiPolygon {
+  const outer = rings[0];
+  if (!outer || outer.length < 4) return [];
+  let axis: [number, number] = [1,0], longest = 0;
+  for (let i = 1; i < outer.length; i++) {
+    const a = outer[i - 1]!, b = outer[i]!, dx = b[0] - a[0], dy = b[1] - a[1];
+    const d = Math.hypot(dx, dy);
+    if (d > longest) { longest = d; axis = [dx / d, dy / d]; }
+  }
+  const [ux,uy] = axis, [x,y] = outer[0]!;
+  const along = outer.map(p => (p[0] - x) * ux + (p[1] - y) * uy);
+  const cross = outer.map(p => (p[1] - y) * ux - (p[0] - x) * uy);
+  const start = Math.min(...along), end = Math.max(...along);
+  const left = Math.min(...cross), right = Math.max(...cross), width = right - left;
+  // Avoid labeling wide pads, residual driveway slivers, or irregular courts with walk joints.
+  if (width < .72 || width > 3.1 || end - start < Math.max(2.4,width * 1.7) || longest < 2) return [];
+  const at = (s: number, d: number): [number,number] => [x + ux * s - uy * d, y + uy * s + ux * d];
+  const pieces: polygonClipping.MultiPolygon = [];
+  try {
+    for (let s = start + 1.48; s < end - .25 && pieces.length < 300; s += 1.48) {
+      const a = at(s - .003,left), b = at(s + .003,left),
+        c = at(s + .003,right), d = at(s - .003,right);
+      pieces.push(...polygonClipping.intersection(rings, [[a,b,c,d,a]]));
+    }
+  } catch { return []; }
+  return pieces;
 }
 
 /** A bounded, irregular grass silhouette where the modeled verge meets the walk.

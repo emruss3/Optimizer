@@ -104,6 +104,19 @@ export function infillBlock(
               k.window(w, center, paneWidth, bottom, openingTop, { ...window, ...room }, FRAME_SETBACK);
             }
             if (!balcony && finish.surface === 'brick') k.box(w, first - 0.05, last + 0.05, -0.09, 0.075, bottom - 0.075, 0.07, p.trim);
+            if (ri > 0 && story > 0 && !balcony) {
+              // Thin folded flashing at punched court windows. The sill and
+              // head shed water toward the courtyard and the profile catches
+              // light without adding an accent panel or moving the shell.
+              const metal = mat(143,145,137,'metalwork');
+              const mount = (c: number) => {
+                const l = c - paneWidth / 2 - .027, r = c + paneWidth / 2 + .027;
+                k.box(w,l,r,-.10,.035,bottom-.039,.035,metal);
+                k.box(w,l,r,.029,.042,bottom-.049,.032,tone(metal,.80));
+                k.box(w,l,r,-.04,.029,openingTop+.008,.025,metal);
+              };
+              for (const center of paired ? [s - offset, s + offset] : [s]) mount(center);
+            }
             if (balcony) {
               const half = Math.min(step / 2 - 0.25, 1.42);
               k.balcony(w, s - half, s + half, masonry ? 1.16 : 1.45, base + 0.055, { slab: p.slab, rail: 'bars', railMat: p.rail });

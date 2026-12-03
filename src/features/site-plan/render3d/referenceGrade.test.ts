@@ -88,7 +88,58 @@ it('separates the reference sidewalk finish from its base without changing the g
       finish = Math.max(finish, surface.getZ(i) - model.groundAt(surface.getX(i), surface.getY(i)));
     }
     expect(finish).toBeCloseTo(GROUND.pavement, 3);
+    const curb = model.parts.find(p => p.owner.startsWith('curb-joints:'));
+    expect(curb?.geometry.getAttribute('position').count).toBeGreaterThan(0);
+    const scoring = model.parts.filter(p => p.owner.startsWith('walk-joints:'));
+    expect(scoring.length).toBeGreaterThan(0);
+    for (const piece of scoring.slice(0,20)) {
+      const p = piece.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        expect(p.getZ(i) - model.groundAt(p.getX(i),p.getY(i))).toBeCloseTo(GROUND.pavement,2);
+      }
+    }
   } finally {
     model.dispose();
   }
 });
+
+
+if (process.env.ROAD_B_PROOF_DIR) it('exports the actual reference curb at wheel height', async () => {
+  const [THREE, {mkdir,writeFile}, {webcrypto}, {buildDrawingScene}, { buildRenderJob, cameraFromLiveView, withLiveViewCamera }] = await Promise.all([
+    import('three'), import('node:fs/promises'), import('node:crypto'), import('../scene/buildScene'), import('./exportJob'),
+  ]);
+  if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { configurable:true, value:webcrypto });
+  const reference = await lanesReferenceBlock();
+  const data = buildMassingData(reference.elements);
+  const scene = buildDrawingScene({ elements:reference.elements, parcelId:'2518-w-heiman', schemeId:'phase-1-reference-road-b' })!;
+  const run = data.referenceCurbRuns![0]!;
+  const [a,b] = run.back, dx = b[0]-a[0], dy=b[1]-a[1], len=Math.hypot(dx,dy);
+  const ux=dx/len, uy=dy/len, sign=run.outside === 'left' ? 1 : -1;
+  const vx=-uy*sign, vy=ux*sign;
+  const x=a[0]+dx*.42, y=a[1]+dy*.42;
+  const elevation = (p: number, q: number) => data.referenceGrade!.terrain.heightAt(p,q);
+  const x0=x-vx*1.8-ux*3.6, y0=y-vy*1.8-uy*3.6;
+  const tx=x+vx*.65+ux*2.4, ty=y+vy*.65+uy*2.4;
+  const cam = new THREE.PerspectiveCamera(48,16/9,.09,1600);
+  const target = new THREE.Vector3(tx,elevation(tx,ty)+.51,-ty);
+  cam.position.set(x0,elevation(x0,y0)+1.02,-y0);
+  cam.lookAt(target);
+  const {glb,job}=await buildRenderJob(data,scene,{style:'infill',housingProofLook:{noContext:true,light:true,omitParkedCars:true}});
+  expect(job.mesh_groups.some(g=>g.owner.startsWith('walk-joints:'))).toBe(true);
+  expect(job.mesh_groups.some(g=>g.owner.startsWith('curb-joints:'))).toBe(true);
+  const output=process.env.ROAD_B_PROOF_DIR!;
+  await mkdir(output,{recursive:true});
+  await writeFile(`${output}/scene.glb`,new Uint8Array(glb));
+  // The subject here is the pavement beside the camera, not a distant
+  // building whose offscreen corners can project millions of pixels away.
+  const anchors = [[x,y],[tx,ty],[tx+ux,ty+uy],[x+ux*3,y+uy*3]].map(([e,n],i) => ({
+    id:`road-b-contact-${i}`, position_ft:[e!/.3048,n!/.3048,elevation(e!,n!)/.3048] as [number,number,number], expected_px:{},
+  }));
+  const captured = withLiveViewCamera({...job,cameras:[],anchors},cameraFromLiveView(cam,target,3840,2160));
+  const visible = captured.anchors.filter(a => {
+    const [u,v] = a.expected_px['live-view']!;
+    return u >= 0 && u < 3840 && v >= 0 && v < 2160;
+  });
+  expect(visible.length).toBeGreaterThanOrEqual(3);
+  await writeFile(`${output}/render-job.json`,JSON.stringify({...captured,anchors:visible},null,2));
+},90_000);

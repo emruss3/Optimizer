@@ -26,7 +26,7 @@ import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePl
 import { drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
 import { GROUND } from './groundLayers';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
-import { approachCut, approachGeometry, civilCurbSection, extendApproachOnPaving, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
+import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
 // ez-tree carries its bark and leaf pictures inside it (about 4 MB): it is fetched only when a model
@@ -671,24 +671,33 @@ function wetlandPlants(polygon: number[][][], heightAt: (x: number, y: number) =
   const x0 = Math.min(...xs), y0 = Math.min(...ys), width = Math.max(...xs) - x0, depth = Math.max(...ys) - y0;
   let seed = hashId(id);
   const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
-  const positions: number[] = [], uv: number[] = [];
-  const count = Math.min(450, Math.ceil(width * depth / 2.8));
+  const positions: number[] = [], uv: number[] = [], tint: number[] = [];
+  const count = Math.min(390, Math.ceil(width * depth / 2.45));
+  const phase = seed * 0.000000015;
   for (let i = 0; i < count; i++) {
     const x = x0 + random() * width, y = y0 + random() * depth;
     if (!pointInPolygon(x, y, polygon)) continue;
-    const z = heightAt(x, y) + base;
-    for (let blade = 0; blade < 7; blade++) {
+    // Low and dense patches interrupt the grid-like scattering without moving
+    // the mapped footprints or implying a surveyed planting schedule.
+    const density = .53 + .21 * Math.sin(x * .42 + y * .19 + phase) + .24 * Math.cos(y * .54 - x * .22);
+    if (random() > density) continue;
+    const z = heightAt(x, y) + base, age = random();
+    for (let blade = 0; blade < 8; blade++) {
       const theta = random() * Math.PI * 2, dx = Math.cos(theta), dy = Math.sin(theta);
-      const w = 0.024 + random() * 0.025, h = 0.26 + random() * 0.52, bend = 0.06 + random() * 0.22;
+      const w = 0.012 + random() * 0.019, h = .18 + age * .33 + random() * .27, bend = 0.045 + random() * 0.15;
       const a = [x - dy * w, y + dx * w, z], b = [x + dy * w, y - dx * w, z], c = [x + dx * bend, y + dy * bend, z + h];
+      if (![a,b,c].every(p => pointInPolygon(p[0]!,p[1]!,polygon))) continue;
       positions.push(...a, ...b, ...c, ...b, ...a, ...c);
       uv.push(0, 0, 1, 0, 0.5, 1, 1, 0, 0, 0, 0.5, 1);
+      const root = [.60,.67,.51], tip = [.87 + age * .17,.94 + age * .04,.63 + age * .17];
+      tint.push(...root,...root,...tip,...root,...root,...tip);
     }
   }
   if (!positions.length) return null;
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setAttribute('groundTint', new THREE.Float32BufferAttribute(tint, 3));
   geometry.computeVertexNormals();
   return geometry;
 }
@@ -1097,7 +1106,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const waterHolds = depictStormwater ? data.polygons.filter(p => p.stormwaterRole && !p.hazard) : [];
   const stormwaterClips = depictStormwater ? [
     ...paved.map(p => clipPoly(p.rings)),
-    ...data.polygons.filter(p => p.hazard).map(p => clipPoly(p.polygon)),
+    ...data.polygons.filter(p => p.hazard || (p.building && !p.siteSurface)).map(p => clipPoly(p.polygon)),
   ] : [];
   const overlapsBbox = (a: ClipPolygon, b: ClipPolygon) => {
     const bounds = (polygon: ClipPolygon) => {
@@ -1162,6 +1171,22 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
       return walkCrossings.filter(d => x0 < d.x1 && x1 > d.x0 && y0 < d.y1 && y1 > d.y0);
     })() : [];
+    if (real && data.referenceGrade && p.kind === 'walk') {
+      const originalOwner = owner;
+      owner = `walk-joints:${p.id ?? p.label}`;
+      const walk = clipPoly(p.polygon);
+      const interruptions = paved.filter(d => d.kind !== 'walk' && d.kind !== 'parking-bay'
+        && d.x0 < Math.max(...walk[0]!.map(q => q[0])) && d.x1 > Math.min(...walk[0]!.map(q => q[0]))
+        && d.y0 < Math.max(...walk[0]!.map(q => q[1])) && d.y1 > Math.min(...walk[0]!.map(q => q[1])));
+      // Cut finish lines at actual drive/road footprints, even where the
+      // source sidewalk geometry overlaps a flat-access crossing.
+      for (const line of polygonWalkJoints(walk)) {
+        const pieces = interruptions.length ? polygonClipping.difference(line, ...interruptions.map(d => clipPoly(d.rings))) : [line];
+        for (const piece of pieces) put('plain|flat', prism(piece.map(r => r.map(([x,y]) => [x,y,top + .0015])), .001),
+          [160, 151, 137, 255], false, undefined, true);
+      }
+      owner = originalOwner;
+    }
     if (crossing.length) {
       const pieces = polygonClipping.difference(clipPoly(p.polygon), ...crossing.map(d => d.clip));
       for (const piece of pieces) put(`${m.surface}|flat`, prism(piece.map(r => r.map(([x,y]) => [x,y,base])), top - base),
@@ -1179,6 +1204,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   for (const run of referenceCurbs) {
     owner = `curb:${run.id}`;
     put('concrete|solid', civilCurbSection('ndot-st200', run.stations), [205, 197, 186, 255], true);
+    owner = `curb-joints:${run.id}`;
+    put('plain|sheet', civilCurbScoring('ndot-st200', run.stations), [166, 153, 140, 255], true);
   }
   // in review the edges of the streets and drives are drawn in amber: the access is what is being checked
   for (const [index, c] of data.curbs.entries()) {
