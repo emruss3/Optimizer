@@ -763,15 +763,16 @@ describe('the wrap payload (wrap_v1) rides the seed family', () => {
 
     const court = elements.find(e => e.type === 'greenspace');
     expect(court?.name).toBe('Courtyard on the garage deck');
-    expect(court?.properties?.areaSqFt).toBe(27324);
+    expect(court?.properties?.areaSqFt).toBeLessThan(27324);
     const pool = elements.find(e => e.type === 'building' && e.properties?.use === 'amenity');
     expect(pool?.name).toBe('Pool deck');
     expect(pool?.properties?.outdoor).toBe(true);
     expect(pool?.properties?.outdoorUse).toBe('pool');
     expect(pool?.properties?.poolLevel).toBe('garage-deck');
+    expect(pool?.properties?.areaSqFt).toBeGreaterThan(3200);
     const assessment = assessPools(elements)[0]!;
     expect(assessment).toMatchObject({ status: 'included', support: 'garage-deck', deckElevationFt: 24, fit: { room: { seating: true } } });
-    expect(poolWaterSf(assessment.fit!)).toBe(646);
+    expect(poolWaterSf(assessment.fit!)).toBeGreaterThan(1000);
     const water = buildMassingData(elements).slabs.find(s => s.surface === 'pool-water')!;
     expect(water.polygon[0]?.[0]?.[2]).toBeCloseTo(24 * 0.3048);
 

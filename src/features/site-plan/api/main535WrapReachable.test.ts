@@ -5,6 +5,7 @@ import { dirname, join } from 'path';
 import { seedFamilyPlanToElements, parcelRingInCanvasMeters, type SeedFamilyResponse } from './generateMfPlan';
 import { mfAccessSummary } from './mfAccess';
 import { parkingCounts, parkingSupplyParts } from '../ui/parkingCounts';
+import { assessPools } from '../ui/architecture/poolPlanning';
 import type { Polygon, MultiPolygon } from 'geojson';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -19,6 +20,12 @@ describe('535 Main live wrap — curb→portal→ramp→stall (G3 gap)', () => {
     const { elements, metrics, parkingFacility, flags } = seedFamilyPlanToElements(LIVE, { parcelRing });
     expect(flags).toContain('parking_facility_operable');
     expect(flags).not.toContain('parking_facility_curb_assumed');
+    expect(flags).toContain('pool_deck_large_courtyard_fit');
+    const pool = elements.find(e => e.properties?.outdoorUse === 'pool');
+    expect(pool?.properties?.areaSqFt).toBe(3892);
+    const lawn = elements.find(e => e.type === 'greenspace');
+    expect(Number(lawn?.properties?.areaSqFt) + Number(pool?.properties?.areaSqFt)).toBe(31194);
+    expect(assessPools(elements)[0]).toMatchObject({ support: 'garage-deck', status: 'included', fit: { room: { near: 3.45, far: 3.45 } } });
 
     expect(parkingFacility).not.toBeNull();
     expect(parkingFacility!.schematic).toBe(false);
@@ -59,5 +66,12 @@ describe('535 Main live wrap — curb→portal→ramp→stall (G3 gap)', () => {
     expect(parts.some(p => /in a garage/.test(p))).toBe(true);
     expect(parts.some(p => /^0 reachable from the street$/.test(p))).toBe(false);
     expect(parts.some(p => /\d+ reachable from the street/.test(p))).toBe(true);
+  });
+
+  it('keeps the original reservation below the large-complex sizing threshold', () => {
+    const smaller = { ...LIVE, metrics: { ...LIVE.metrics, units: 119 } };
+    const { elements, flags } = seedFamilyPlanToElements(smaller, { parcelRing: parcelRingInCanvasMeters(PARCEL) });
+    expect(flags).not.toContain('pool_deck_large_courtyard_fit');
+    expect(elements.find(e => e.properties?.outdoorUse === 'pool')?.properties?.areaSqFt).toBe(1800);
   });
 });
