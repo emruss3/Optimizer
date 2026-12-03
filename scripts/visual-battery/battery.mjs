@@ -13,6 +13,7 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
+import { describe3dFailure, read3dReadiness } from './observe-3d.mjs';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -663,34 +664,27 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
       await seedToggle.click();
       await page.waitForTimeout(800);
     }
-    // 3D massing
-    await page.getByText('3D Massing', { exact: true }).first().click({ timeout: 10000 });
-    // The largest plan (0 Martingale Dr) is still building its model 5 s after the click, and a
-    // screenshot asked for then waits on a page that cannot paint: it timed out at 30 s on two
-    // runs of five. Wait for the view to say it is ready, then take the picture.
-    // Only the rendered view reports readiness. A parcel with no plan has no 3D view at all
-    // ("Generate a plan to see the 3D massing", 2405 12th Ave S), and the classic massing sets
-    // no ready flag: for those there is nothing to wait on, and the old 5 s pause stands.
-    // The rendered view is not in the page until its model is built (53 s on Martingale), so
-    // a short probe for it is skipped on exactly the plan that needs the wait. One wait for
-    // whichever settled state comes: the rendered view ready, the classic massing drawn, or the
-    // page saying there is no plan to show.
+    // Measure from the user action, not from completion of the click.
     const t3d = Date.now();
-    const state3d = await page.waitForFunction(() => {
-      const v = document.querySelector('[data-testid="massing-3d"]');
-      if (v?.getAttribute('data-rendered') === 'pbr') return v.getAttribute('data-ready') === 'true' ? 'ready' : false;
-      if (v?.getAttribute('data-rendered') === 'true') return 'classic';
-      return /Generate a plan to see the 3D massing/.test(document.body.innerText ?? '') ? 'no plan' : false;
-    }, null, { timeout: 120000, polling: 500 }).then(h => h.jsonValue()).catch(() => null);
+    await page.getByText('3D Massing', { exact: true }).first().click({ timeout: 10000 });
+    // Large valid models still get 120s. A known unavailable/interrupted view
+    // settles immediately and remains a failing result, not a timeout.
+    const state3d = await page.waitForFunction(read3dReadiness, null, { timeout: 120000, polling: 500 })
+      .then(h => h.jsonValue()).catch(() => null);
     const ready3dMs = Date.now() - t3d;
-    await page.waitForTimeout(state3d === 'ready' ? 1500 : 5000);
+    const renderFinding = describe3dFailure(state3d, ready3dMs);
+    if (!renderFinding) await page.waitForTimeout(state3d === 'ready' ? 1500 : 5000);
     await shot('3d');
-    // what drew the 3D picture: the manifest of a baseline names its renderer tier
     const quality3d = await page.evaluate(() => document.querySelector('[data-testid="massing-3d"]')?.getAttribute('data-quality') ?? null).catch(() => null);
+    const milestones3d = await page.evaluate(() => {
+      const timeline = Array.isArray(window.__ppTimeline) ? window.__ppTimeline : [];
+      const opens = timeline.filter(m => m.name === '3d-view-open');
+      const lastOpen = opens[opens.length - 1]?.atMs ?? 0;
+      return timeline.filter(m => m.atMs >= lastOpen && /^3d-(view-open|building|first-frame|materials-settled|context-lost|unavailable)$/.test(m.name)).slice(-12);
+    }).catch(() => []);
 
     const verdictErrs = p.advisory ? [] : judge(expectations[String(p.ogc_fid)], evidence);
-    // a 3D tab that reaches none of those states is a finding, not a pass
-    if (state3d === null && !p.advisory) verdictErrs.push(`the 3D view was not ready ${Math.round(ready3dMs / 1000)} s after it was opened`);
+    if (renderFinding && !p.advisory) verdictErrs.push(renderFinding);
     console.log(`  3D ${state3d ?? 'NOT READY'} after ${(ready3dMs / 1000).toFixed(1)} s — ${p.ogc_fid}`);
     if (evidence && shotsSkipped.length) evidence.shotsSkipped = shotsSkipped;
     results[p.ogc_fid] = {
@@ -699,7 +693,7 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
       evidence,
       shotsSkipped,
       violations: verdictErrs,
-      view3d: { state: state3d, readyMs: ready3dMs, quality: quality3d },
+      view3d: { state: state3d, readyMs: ready3dMs, quality: quality3d, milestones: milestones3d },
       viewport: { width: 1600, height: 1000 },
     };
     console.log(
