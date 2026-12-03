@@ -664,7 +664,7 @@ const HAZARD_COLORS: Record<NonNullable<MassingData['polygons'][number]['hazard'
 };
 
 /** Low crowns of sedges and rushes mark the recorded wetland edge in presentation views. */
-function wetlandPlants(polygon: number[][][], heightAt: (x: number, y: number) => number, id: string): THREE.BufferGeometry | null {
+function wetlandPlants(polygon: number[][][], heightAt: (x: number, y: number) => number, id: string, base = 0.25): THREE.BufferGeometry | null {
   const ring = polygon[0] ?? [];
   const xs = ring.map(p => p[0] ?? 0), ys = ring.map(p => p[1] ?? 0);
   if (xs.length < 4) return null;
@@ -676,7 +676,7 @@ function wetlandPlants(polygon: number[][][], heightAt: (x: number, y: number) =
   for (let i = 0; i < count; i++) {
     const x = x0 + random() * width, y = y0 + random() * depth;
     if (!pointInPolygon(x, y, polygon)) continue;
-    const z = heightAt(x, y) + 0.25;
+    const z = heightAt(x, y) + base;
     for (let blade = 0; blade < 7; blade++) {
       const theta = random() * Math.PI * 2, dx = Math.cos(theta), dy = Math.sin(theta);
       const w = 0.024 + random() * 0.025, h = 0.26 + random() * 0.52, bend = 0.06 + random() * 0.22;
@@ -822,7 +822,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
 
   // ground: a wide plate that runs out into the haze, then the neighbourhood on it
   const paved = real ? data.polygons.flatMap(p => {
-    if (p.building || !p.kind || !SITE[p.kind] || p.kind === 'greenspace') return [];
+    if (p.building || p.stormwaterRole || !p.kind || !SITE[p.kind] || p.kind === 'greenspace') return [];
     const ring = p.polygon[0] ?? [];
     if (ring.length < 3) return [];
     const xs = ring.map(q => q[0] ?? 0), ys = ring.map(q => q[1] ?? 0);
@@ -1091,6 +1091,22 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       put('plain|flat', walkScoring(w.path, w.widthM, GROUND.walkRibbon, pavedAt), [145, 136, 122, 255]);
     }
   }
+  // Engineering hatches and polygon areas stay intact in Review. Presentation
+  // only changes surface cover, with neither guessed grading nor a waterline.
+  const depictStormwater = real && !opts.planLines;
+  const waterHolds = depictStormwater ? data.polygons.filter(p => p.stormwaterRole && !p.hazard) : [];
+  const stormwaterClips = depictStormwater ? [
+    ...paved.map(p => clipPoly(p.rings)),
+    ...data.polygons.filter(p => p.hazard).map(p => clipPoly(p.polygon)),
+  ] : [];
+  const overlapsBbox = (a: ClipPolygon, b: ClipPolygon) => {
+    const bounds = (polygon: ClipPolygon) => {
+      const x = (polygon[0] ?? []).map(p => p[0]), y = (polygon[0] ?? []).map(p => p[1]);
+      return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)] as const;
+    };
+    const [ax0, ay0, ax1, ay1] = bounds(a), [bx0, by0, bx1, by1] = bounds(b);
+    return ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0;
+  };
   for (const p of data.polygons) {
     if (p.building) continue;
     const m = real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''];
@@ -1104,6 +1120,23 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       owner = `wetland:${p.id ?? p.hazard}`;
       put('grass|flat', prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), GROUND.greenspace), [100, 111, 71, 255]);
       put('plain|sheet', wetlandPlants(p.polygon, groundAt, owner), [122, 129, 71, 255], true);
+      continue;
+    }
+    if (depictStormwater && p.stormwaterRole) {
+      const basin = p.stormwaterRole === 'basin-footprint';
+      const outline = clipPoly(p.polygon);
+      const clips = [...stormwaterClips, ...(!basin
+        ? waterHolds.filter(q => q.stormwaterRole === 'basin-footprint').map(q => clipPoly(q.polygon)) : [])]
+        .filter(clip => overlapsBbox(outline, clip));
+      const pieces = clips.length ? polygonClipping.difference(outline, ...clips) : [outline];
+      const top = GROUND.greenspace + (basin ? 0.02 : 0.01);
+      const color: RGBA = basin ? [105, 100, 76, 255] : [113, 124, 80, 255];
+      for (const [index, piece] of pieces.entries()) {
+        owner = `stormwater:${p.id ?? p.label}:${index}`;
+        put(basin ? 'soil|flat' : 'grass|flat',
+          prism(piece.map(r => r.map(([x, y]) => [x, y, top - 0.01])), 0.01), color);
+        put('plain|sheet', wetlandPlants(piece, groundAt, owner, top), basin ? [131, 128, 82, 255] : [122, 134, 76, 255], true);
+      }
       continue;
     }
     owner = `${p.kind === 'driveway' ? 'driveway' : 'pavement'}:${p.id ?? p.kind ?? 'other'}`;

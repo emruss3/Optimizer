@@ -86,8 +86,6 @@ export function infillBlock(
             const fit = [2.8, 1.8].find(depth => roomViewFits(w, { left: first, right: last, depth }, rings));
             storefront(k, w, first, last, bottom, openingTop, p, fit ?? 0.32, reachOf(w, access, s));
           } else {
-            const rear = on(w, s, -0.95);
-            const depth = inRing(rear[0], rear[1], outer) && !rings.slice(1).some(r => inRing(rear[0], rear[1], r)) ? 0.57 : 0.13;
             const paired = !masonry && !balcony && !amenityBay && width >= 1.9;
             const pier = 0.18;
             const paneWidth = paired ? (width - pier) / 2 : width;
@@ -95,11 +93,15 @@ export function infillBlock(
             const window = {
               frame: p.frame, grid: balcony ? [2, 1] as [number, number] : story > 0 ? [1, 2] as [number, number] : undefined,
               sill: !balcony && finish.surface === 'brick' ? p.trim : null,
-              glazed: true, interiorDepth: depth,
+              glazed: true,
             };
             const offset = (paneWidth + pier) / 2;
             for (const center of paired ? [s - offset, s + offset] : [s]) {
-              k.window(w, center, paneWidth, bottom, openingTop, window, FRAME_SETBACK);
+              // The entire pocket, not just its midpoint, must stay in the
+              // floorplate. This matters at tight corners and court returns.
+              const pocket = { left: center - paneWidth / 2, right: center + paneWidth / 2, depth: 0.76 };
+              const interiorDepth = roomViewFits(w, pocket, rings) ? 0.57 : undefined;
+              k.window(w, center, paneWidth, bottom, openingTop, { ...window, interiorDepth }, FRAME_SETBACK);
             }
             if (!balcony && finish.surface === 'brick') k.box(w, first - 0.05, last + 0.05, -0.09, 0.075, bottom - 0.075, 0.07, p.trim);
             if (balcony) {

@@ -509,7 +509,9 @@ export class Surfaces {
       speckle(colour, S, 3300, 170, 250, random, 0.08);
       const map = finish(c, 3.6, 3.6, true), bump = finish(b, 3.6, 3.6, false);
       this.tiles.set(kind, { map, bump, bumpScale: 0.005, roughness: 0.83 });
-      m = new THREE.MeshStandardMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.005, roughness: 0.83 });
+      const deck = new THREE.MeshStandardMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.005, roughness: 0.83 });
+      if (this.photographic) groundPhotoFinish(deck, 'pool-deck');
+      m = deck;
     } else if (kind === 'pool-tile') {
       const size = 128, random = rng(441);
       const [c, color] = canvas(size), [h, relief] = canvas(size);
@@ -539,7 +541,7 @@ export class Surfaces {
       const map = finish(c, 4.2, 4.2, true), bump = finish(h, 4.2, 4.2, false);
       this.tiles.set(kind, { map, bump, bumpScale: 0.021, roughness: 0.24 });
       const water = new THREE.MeshPhysicalMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.016,
-        roughness: 0.18, ior: 1.333, envMapIntensity: 0.85, clearcoat: 0.58, clearcoatRoughness: 0.10 });
+        roughness: 0.15, ior: 1.333, envMapIntensity: 0.85, clearcoat: 0.58, clearcoatRoughness: 0.12 });
       attachPoolOptics(water);
       m = water;
     } else if (kind === 'water') {

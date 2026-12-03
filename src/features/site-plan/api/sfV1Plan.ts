@@ -933,6 +933,7 @@ export function sfV1ToElements(
       properties: props({
         kind: style.kind,
         openKind: kind,
+        stormwaterRole: style.kind === 'pond' ? 'reservation' : undefined,
         // the source, from the engine's own name for the piece; the hatch follows it
         constraintSource: style.greenway ? constraintSourceOf(kind) : style.kind === 'pond' ? 'pond' : undefined,
         hazardKind: style.greenway ? hazardKindOf(constraintSourceOf(kind)) : undefined,
@@ -1003,7 +1004,7 @@ export function sfV1ToElements(
       name: 'Pond',
       geometry: poly,
       properties: props({
-        kind: 'pond', areaSqFt: num(m.pond_sf) ?? undefined,
+        kind: 'pond', stormwaterRole: 'basin-footprint', areaSqFt: num(m.pond_sf) ?? undefined,
         styleOverride: true, color: '#BFDBFE', opacity: 0.9, strokeColor: '#2563EB',
       }),
       metadata: meta,

@@ -279,7 +279,7 @@ export function thV3ToElements(resp: ThV3Response): { elements: Element[]; summa
     canvasPolygons(resp.stormwater?.geom).forEach((poly, i) => {
       elements.push({
         id: `${THV3_ID_PREFIX}pond-${i + 1}`, type: 'greenspace', name: 'Stormwater', geometry: poly,
-        properties: props({ kind: 'pond', areaSqFt: num(resp.stormwater?.sf) ?? undefined, styleOverride: true, color: '#BFDBFE', opacity: 0.9, strokeColor: '#2563EB' }),
+        properties: props({ kind: 'pond', stormwaterRole: 'reservation', areaSqFt: num(resp.stormwater?.sf) ?? undefined, styleOverride: true, color: '#BFDBFE', opacity: 0.9, strokeColor: '#2563EB' }),
         metadata: meta,
       });
     });

@@ -7,13 +7,16 @@ const GROUND_LOOK = {
   asphalt: { tileBlend: 0.45, variation: 0.15, tone: [1.01, 1.00, 0.98] },
   'fresh-asphalt': { tileBlend: 0.53, variation: 0.10, tone: [1.02, 1.00, 0.97] },
   concrete: { tileBlend: 0.23, variation: 0.075, tone: [1.02, 1.00, 0.96] },
+  // The photographed ground can blend two samples. A laid paver joint
+  // cannot: keep the original joints and vary only the broad mineral tone.
+  'pool-deck': { tileBlend: 0, variation: 0.085, tone: [1.01, 1.00, 0.98] },
 } as const;
 
 export type PhotoGround = keyof typeof GROUND_LOOK;
 
 export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: PhotoGround): void {
   const { tileBlend, variation, tone } = GROUND_LOOK[kind];
-  material.customProgramCacheKey = () => 'pp-photo-ground-v2-' + kind;
+  material.customProgramCacheKey = () => 'pp-photo-ground-v3-' + kind;
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 ppGround;')
@@ -47,6 +50,8 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
             float dry = smoothstep(0.29, 0.76, ppField(patchPoint * 0.095 + 22.4) * 0.74 + ppField(patchPoint * 1.7) * 0.26);
             balance *= mix(vec3(0.88, 1.025, 0.83), vec3(1.13, 0.97, 0.77), dry);
             brightness *= mix(0.91, 1.06, dry);
+            float thatch = ppField(ppGround * 4.7 + 18.7);
+            brightness *= 1.0 - 0.12 * dry * smoothstep(0.38, 0.73, thatch);
           ` : kind === 'asphalt' ? `
             // Patchier aggregate at the scale of a resurfacing pass.
             brightness *= mix(0.93, 1.05, smoothstep(0.26, 0.77, ppField(patchPoint * 0.38 + 1.3)));
