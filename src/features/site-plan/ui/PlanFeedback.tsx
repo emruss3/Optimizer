@@ -133,7 +133,7 @@ export function PlanFeedback(props: PlanFeedbackProps) {
       const appliedAt = Date.now();
       setSawRedraw(false);
       if (reading.engineCanChange && canApply && reading.changes) {
-        before = onApply(reading.changes);
+        before = onApply(reading.maximizeUnits ? { ...reading.changes, maximize: true, patterns: levers?.patterns ?? [] } : reading.changes);
         status = statusFor(reading.scope);
         if (id) await setFeedbackStatus(id, statusFor(reading.scope), revision);
       }

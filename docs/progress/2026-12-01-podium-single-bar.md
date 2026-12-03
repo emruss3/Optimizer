@@ -256,3 +256,18 @@ Owner: "Draw from the 22 designs, but they need to be in context of the lot size
   rear-loaded one first and then two cottages and a ranch, so most lots became one-story cottages. It now tries the
   engine's own design for the lot first (engineDesignId), then tiers: two-story with garage, ranches, cottages,
   rear-loaded; least used first within a tier.
+
+# Apartment notes that ask for more homes now search and execute (2026-12-03)
+
+Owner: "We're not maxing out the units for some reason, and the ai isn't trying to re-design to use the full site.
+it's offering suggestions without executing." Notes on 553450 ("max out the 110 units", "You're still only at 87")
+and 488068 ("We should get the full 122 units here") each applied one change and stopped.
+- api/plan-feedback.js: the model flags notes that ask for more homes (maximize_units) and says what it changed, not
+  "I would". The app (api/mfMaximize, SiteWorkspace) then realizes the AI's change and every parti with one to three
+  buildings (13 engine calls, about a second each) and keeps the plan with the most homes; the change note says how
+  many designs were tried and the count kept.
+- Measured on 553450 (RM40, 110 by right): the best of 36 parti x building x depth combinations is 87 homes (the
+  failing check is pavement share: surface parking for more homes does not fit with the 75% impervious cap); the
+  podium drafter draws 59 (one bar; the plate is too narrow for a courtyard and the long rear of the site is unused);
+  the wrap drafter says the block is too small. Reaching 110 needs engine work (podium bars along the site's length,
+  or parking that counts less toward the impervious cap, e.g. pavers, once the code's treatment is confirmed).
