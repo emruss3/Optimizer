@@ -237,3 +237,38 @@ describe('gradeSite retaining walls at steep paved-to-adjacent drops', () => {
     expect(g.pads.get('a')).toBe(g.pads.get('b'));
   });
 });
+
+describe('the walk around a building is level (2700 Charlotte Ave, 12-03: "clean up the sidwalks so that they are flat")', () => {
+  // bumpy ground: a 0.4 m hummock every 4 m
+  const bumpy: Terrain = {
+    heightAt: (x, y) => 0.4 * Math.sin(x * 1.6) * Math.cos(y * 1.6), outside: () => 0, zeroFt: 500,
+    elevationFt: (x, y) => 500 + (0.4 * Math.sin(x * 1.6) * Math.cos(y * 1.6)) / FT, source: 'test', samples: 100,
+  } as Terrain;
+  const rect = (x0: number, y0: number, x1: number, y1: number): Array<[number, number]> => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+
+  it('out to the apron the ground is the pad; past it the tie-in starts', () => {
+    const g = gradeSite(bumpy, [{ id: 'b', ring: rect(0, 0, 40, 20), apronM: 1.83 }], [rect(0, 40, 40, 60)]);
+    const pad = g.pads.get('b')!;
+    for (let x = 0; x <= 40; x += 0.7) {
+      expect(g.terrain.heightAt(x, -1)).toBeCloseTo(pad, 6);
+      expect(g.terrain.heightAt(x, 21.7)).toBeCloseTo(pad, 6);
+    }
+    // a building without a walk keeps the old edge: the tie-in starts at the wall
+    const plain = gradeSite(bumpy, [{ id: 'b', ring: rect(0, 0, 40, 20) }], [rect(0, 40, 40, 60)]);
+    const heights = Array.from({ length: 40 }, (_, i) => plain.terrain.heightAt(i + 0.5, -1.5));
+    expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.05);
+  });
+
+  it('the drawn apron out to the street is not raised onto the site\'s paved plane', () => {
+    const slope: Terrain = { heightAt: (_x, y) => -0.1 * y, outside: () => 0, zeroFt: 500, elevationFt: (_x, y) => 500 - (0.1 * y) / FT, source: 'test', samples: 100 } as Terrain;
+    const poly = (id: string, kind: string, r: Array<[number, number]>) => ({ id, kind, polygon: [r.map(q => [q[0], q[1]])], elevation: 0.15, color: [0, 0, 0, 255] as [number, number, number, number] });
+    const data = {
+      terrain: slope, slabs: [], walks: [], structures: [],
+      polygons: [poly('lot', 'parking', rect(0, 0, 30, 30)), poly('illustration:street-connection', 'drive', rect(10, 30, 18, 40))],
+    } as unknown as MassingData;
+    const g = gradeMassingSite(data)!;
+    // the lot is on a ≤4% plane above the 10% ground at its north edge; the apron's far end comes down toward the street
+    const atMouth = g.terrain.heightAt(14, 30.2), atStreet = g.terrain.heightAt(14, 39.8);
+    expect(atStreet).toBeLessThan(atMouth - 0.5);
+  });
+});

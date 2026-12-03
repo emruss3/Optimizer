@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import React from 'react';
 import type { Element, SiteMetrics } from '../../../engine/types';
-import { BuiltHeadline, builtSummary, compositionWords, parkingWords } from './BuiltHeadline';
+import { BuiltHeadline, builtSummary, compositionWords, parkingWords, physicalBuildingCount } from './BuiltHeadline';
 
 const meta = { createdAt: 't', updatedAt: 't', source: 'ai-generated' as const };
 const square = { type: 'Polygon' as const, coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]] };
@@ -47,10 +47,10 @@ describe('builtSummary — what is being built, in one sentence', () => {
   });
 
   it('calls townhome rows townhomes and several buildings by their count', () => {
-    const th = (id: string) => ({
-      ...building, id, properties: { ...building.properties, floors: 3, stories: 3, compositionNote: undefined, unitMix: [{ type: 'townhome', count: 6, avgSqft: 1500 }] },
+    const th = (id: string, dx = 0) => ({
+      ...building, id, geometry: { type: 'Polygon', coordinates: [square.coordinates[0]!.map(([x, y]) => [x! + dx, y!])] }, properties: { ...building.properties, floors: 3, stories: 3, compositionNote: undefined, unitMix: [{ type: 'townhome', count: 6, avgSqft: 1500 }] },
     }) as Element;
-    const s = builtSummary({ ...metrics, totalUnits: 12, parkingStrategy: undefined, parkingRegime: 'tuck_under' } as SiteMetrics, [th('a'), th('b')]);
+    const s = builtSummary({ ...metrics, totalUnits: 12, parkingStrategy: undefined, parkingRegime: 'tuck_under' } as SiteMetrics, [th('a'), th('b', 30)]);
     expect(s!.headline).toBe('12 townhomes in two 3-story buildings · 133,595 GSF · 118 stalls (9.8 per unit)');
     expect(s!.detail).toBe('Two buildings with parking tucked under it · 12 townhomes');
   });
@@ -124,5 +124,26 @@ describe('the sentence and the schedule count the same homes (1710 Meharry Blvd 
     expect(s?.headline).toMatch(/^131 apartments/);
     expect(s?.mix.map(m => m.count)).toEqual([13, 52, 45, 19]);
     expect(s?.detail).toContain('2 homes without a type in the unit mix (the mix lists 129 of 131)');
+  });
+});
+
+describe('a wrap\'s wings are one building (2700 Charlotte Ave, 12-03: "This is one building, not 4")', () => {
+  const ring = (x0: number, y0: number, x1: number, y1: number) => ({ type: 'Polygon' as const, coordinates: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]] });
+  const wing = (id: string, g: ReturnType<typeof ring>) => ({ ...building, id, geometry: g, properties: { ...building.properties, floors: 7, stories: 7, compositionNote: undefined } }) as Element;
+  // four 20 m wings around a 60 x 60 m garage, meeting at the corners
+  const wings = [wing('n', ring(0, 60, 80, 80)), wing('s', ring(0, 0, 80, 20)), wing('w', ring(0, 20, 20, 60)), wing('e', ring(60.5, 20, 80, 60))];
+
+  it('counts touching wings once and separate buildings apart', () => {
+    expect(physicalBuildingCount(wings)).toBe(1);
+    expect(physicalBuildingCount([wing('a', ring(0, 0, 20, 20)), wing('b', ring(40, 0, 60, 20))])).toBe(2);
+    // a wing whose corner sits inside another's footprint, with no shared vertex
+    expect(physicalBuildingCount([wing('a', ring(0, 0, 20, 20)), wing('b', ring(10, 10, 40, 15))])).toBe(1);
+  });
+
+  it('says one building in the headline and the composition', () => {
+    const s = builtSummary({ ...metrics, totalUnits: 213, parkingStrategy: undefined } as SiteMetrics, wings);
+    expect(s!.headline.startsWith('213 apartments in one 7-story building')).toBe(true);
+    expect(s!.buildings).toBe(1);
+    expect(s!.detail.startsWith('One building')).toBe(true);
   });
 });

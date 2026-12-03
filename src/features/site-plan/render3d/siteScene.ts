@@ -1060,6 +1060,11 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }
   for (const [index, w] of data.walks.entries()) {
     owner = `walk:${w.id ?? index}`;
+    // the walk around a building is laid level with its floor, not over the ground's lattice (owner, 12-03, 2700
+    // Charlotte Ave: "We need to clean up the sidwalks so that they are flat"); terrain gradeMassingSite levels the
+    // ground beside it to the same pad
+    const pad = !w.strip && grade ? grade.pads.get(String(w.id ?? '').replace(/:\d+$/, '')) : undefined;
+    if (pad != null) { seat.set(owner, pad); seat.set(`${owner}:joints`, pad); }
     put('concrete|flat', ribbon(w.path, w.widthM, GROUND.walkRibbon), WALK);
     if (w.strip) put('grass|flat', ribbon(w.path, w.widthM / 2, GROUND.walkStrip), LAWN);
     else if (real && w.widthM <= 4) {
@@ -1096,7 +1101,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     if (base > 0) put('soil|flat', prism(footprint(0), base), [133, 121, 108, 255]);
     const surface = displayStreet ? turfSheet(p.polygon[0]!, 0.045)
       : prism(footprint(base), top - base);
-    const joined = real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad) : surface;
+    const joined = real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad)
+      : p.ramp ? rampApron(surface, p.ramp, top) : surface;
     const finish = real && p.kind === 'street' && !p.mappedAlley && !displayStreet && m.surface === 'asphalt' ? 'fresh-asphalt' : m.surface;
     const edged = p.kind === 'street' && !p.mappedAlley && curbCuts.length ? cutGround(joined, curbCuts) : joined;
     if (edged !== joined) joined.dispose();
@@ -1619,4 +1625,28 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       surfaces.dispose();
     },
   };
+}
+
+/**
+ * An apron drawn from a drive's mouth out to the street (ui/massingData streetConnection) ramps its top from the site's
+ * pavement at the mouth down to just above the street's asphalt at its far end. As a full-height slab it stood a foot
+ * above the street (owner, 12-03, 2700 Charlotte Ave: "What's happening with the raod here?").
+ */
+export function rampApron(geometry: THREE.BufferGeometry | null, ramp: { mouth: [[number, number], [number, number]]; lengthM: number }, top: number): THREE.BufferGeometry | null {
+  if (!geometry || !(ramp.lengthM > 0.5)) return geometry;
+  const [a, b] = ramp.mouth;
+  const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+  const end = GROUND.streetGap + 0.012;
+  const pos = geometry.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i);
+    if (z < top - 1e-6) continue;
+    // distance from the mouth's line, along the apron
+    const d = Math.abs((pos.getX(i) - a[0]) * dy - (pos.getY(i) - a[1]) * dx) / len;
+    const t = Math.max(0, Math.min(1, d / ramp.lengthM));
+    pos.setZ(i, top + (end - top) * t);
+  }
+  pos.needsUpdate = true;
+  geometry.computeVertexNormals();
+  return geometry;
 }

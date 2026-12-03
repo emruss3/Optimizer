@@ -139,6 +139,18 @@ describe('validatePlanElements (ground-floor amenity carve-outs)', () => {
   });
 });
 
+describe('drives that join (2700 Charlotte Ave, 12-03)', () => {
+  it('two drives overlapping where they meet are one paved surface, not a defect', () => {
+    const v = validatePlanElements([rect('d1', 'circulation', 0, 0, 30, 8), rect('d2', 'circulation', 26, 0, 8, 40)]);
+    expect(v.ok).toBe(true);
+  });
+
+  it('a drive across a building still fails', () => {
+    const v = validatePlanElements([rect('d1', 'circulation', 0, 0, 30, 8), rect('b', 'building', 10, -5, 10, 20)]);
+    expect(v.ok).toBe(false);
+  });
+});
+
 describe('structured parking (2026-10-07, the wrap garage)', () => {
   it('a garage under the bars is the deck they stand on, not parking under a building', () => {
     const garage = rect('g', 'parking', 0, 0, 60, 40);

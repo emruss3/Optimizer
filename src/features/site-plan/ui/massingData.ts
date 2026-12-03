@@ -51,6 +51,9 @@ export interface MassingPolygon {
   mappedAlley?: boolean;
   /** A mapped alley recorded as paved with pavers (a plan's own surface note, e.g. The Lanes A1.01 legend). */
   alleyPavers?: boolean;
+  /** A drawn apron from a drive's mouth out to the street: the mouth's edge and how far the apron runs from it. The
+   *  scene ramps its top from the site's pavement at the mouth down to the street's at the far end. */
+  ramp?: { mouth: [[number, number], [number, number]]; lengthM: number };
   /** Polygon rings in local metres, centred on the plan's bbox centre */
   polygon: number[][][];
   /** Extrusion height in metres */
@@ -764,6 +767,7 @@ export function buildMassingData(
     const drawn = polygons.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(p => p.polygon);
     for (const polygon of exposedApron(mouth, drawn)) {
       polygons.push({ id: apronN ? `illustration:street-connection:${apronN}` : 'illustration:street-connection', kind: 'drive', polygon,
+        ramp: { mouth: [mouth[0]!, mouth[1]!], lengthM: Math.hypot(mouth[3]![0] - mouth[0]![0], mouth[3]![1] - mouth[0]![1]) },
         elevation: 0.15, color: TYPE_COLORS.circulation ?? [150, 150, 150, 255], label: 'Drive apron (illustration)' });
       apronN++;
     }

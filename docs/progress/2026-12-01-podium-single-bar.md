@@ -271,3 +271,10 @@ and 488068 ("We should get the full 122 units here") each applied one change and
   podium drafter draws 59 (one bar; the plate is too narrow for a courtyard and the long rear of the site is unused);
   the wrap drafter says the block is too small. Reaching 110 needs engine work (podium bars along the site's length,
   or parking that counts less toward the impervious cap, e.g. pavers, once the code's treatment is confirmed).
+
+## 12-03 — 2700 Charlotte Ave (558613): "one building, not 4", flat sidewalks, the road
+
+- Headline: wings whose footprints touch (within 1.5 m) are one building (`physicalBuildingCount`, ui/BuiltHeadline). The wrap now reads "in one 7-story building" / "One building with wrap garage parking".
+- The live default for this parcel today is a 436-unit podium; the app threw it out at the geometry gate for "drive overlaps drive (2 m²)" — the garage entry and the drive drawn to its portal. Two drives that join are one paved surface now (engine/validatePlan).
+- Sidewalks: the 12 ft walk around an apartment building was draped over the rough ground on the live view's 6 m lattice. It is now laid level with the building's pad, and the ground out to the walk plus a 6 m strip is graded to the pad before the 3:1 tie-in starts (terrain `apronM`, `TERRACE_STRIP_M`).
+- Road: the illustrative apron from a drive's mouth to the street was graded onto the site's paved plane and drawn as a 1 ft pavement prism over the street asphalt — a raised slab. It is no longer on the plane, and its top ramps down to the street (`rampApron`).
