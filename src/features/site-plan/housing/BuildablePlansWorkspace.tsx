@@ -12,6 +12,7 @@ import { HOME_DESIGNS } from './originalDesigns';
 import { designBounds, program } from './drawings';
 import { modelExterior } from './elevationAssets';
 import { HomePlan } from './PlanIllustrations';
+import HousingReferenceStudies from './HousingReferenceStudies';
 import NeighborhoodMixEditor, { type MixedHomeCommit } from './NeighborhoodMixEditor';
 import { WEST_HEIMAN_DESIGNS } from './westHeimanDesigns';
 import {
@@ -255,6 +256,9 @@ export default function BuildablePlansWorkspace({
                   <option value="all">All authored plans</option><option value="suburban">Suburban houses</option>
                 </select></label>
               </div>
+              {(!project || planScope !== 'project') && (
+                <HousingReferenceStudies query={planQuery} access={planAccess} beds={planBeds} />
+              )}
               <p role="status">{libraryRows.length} of {libraryDesigns.length} designs shown. Fit is checked in the lot designer.</p>
               {!libraryRows.length && <p>No designs match these filters.</p>}
               <ul data-testid="plans-library-list" style={{ listStyle: 'none', padding: 0, margin: '12px 0' }}>
