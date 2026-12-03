@@ -365,6 +365,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
           }
           kit.door(wall, s, width, z, head - z, {
             frame: photoEntry ? entryLeaf : bEntry ? bFrame : trim, leaf: c.kind === 'entry' || (c.kind === 'garden' && home.entryDoor) ? entryLeaf : accent,
+            retainEntryDetail: c.kind === 'entry' && !w.other && w.face === 'front',
             lite: !bEntry && !(c.kind === 'entry' && home.entryDoor), ...(photoEntry || bEntry || recessedEntry ? { narrowLite: true } : {}),
           }, entryRecess);
           if (photoEntry && !kit.lite)

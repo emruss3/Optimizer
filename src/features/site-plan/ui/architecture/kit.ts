@@ -330,7 +330,7 @@ export class Kit {
   }
 
   /** A door: frame, leaf, and where asked a light in the leaf, a sidelight and a transom. */
-  door(w: Wall, s: number, width: number, z0: number, h: number, o: { frame: Mat; leaf: Mat; lite?: boolean; narrowLite?: boolean; sidelight?: number; transom?: boolean }, d = 0): void {
+  door(w: Wall, s: number, width: number, z0: number, h: number, o: { frame: Mat; leaf: Mat; lite?: boolean; narrowLite?: boolean; sidelight?: number; transom?: boolean; retainEntryDetail?: boolean }, d = 0): void {
     const side = o.sidelight ?? 0, a = s - width / 2, b = s + width / 2;
     if (this.shut?.(w, s, z0)) return;
     const top = z0 + h + (o.transom ? 0.42 : 0), f = 0.06, p = 0.08;
@@ -338,13 +338,19 @@ export class Kit {
     this.box(w, a - f, a, d, d + p, z0, top - z0, o.frame);
     this.box(w, b + side, b + side + f, d, d + p, z0, top - z0, o.frame);
     this.panel(w, a, b, z0, z0 + h, d + 0.03, o.leaf);
-    if (!this.lite && width >= 0.75) {
+    if ((!this.lite || o.retainEntryDetail) && width >= 0.75) {
       this.box(w, a - 0.025, b + 0.02, d - 0.03, d + 0.14, z0 - 0.019, 0.019, CONCRETE);
       const latch = b - 0.13;
-      this.box(w, latch - 0.025, latch + 0.025, d + 0.029, d + 0.045, z0 + 0.91, 0.11, o.frame);
-      this.box(w, latch - 0.085, latch + 0.025, d + 0.055, d + 0.085, z0 + 0.968, 0.023, o.frame);
+      const hardware = o.retainEntryDetail ? mat(54, 57, 55, 'metalwork') : o.frame;
+      this.box(w, latch - 0.025, latch + 0.025, d + 0.029, d + 0.045, z0 + 0.91, 0.11, hardware);
+      this.box(w, latch - 0.085, latch + 0.025, d + 0.055, d + 0.085, z0 + 0.968, 0.023, hardware);
     }
-    if (o.narrowLite) this.pane(w, a + width * 0.24, a + width * 0.39, z0 + 0.28, z0 + h - 0.29, d + 0.04, true);
+    if (o.narrowLite) {
+      const left = a + width * 0.24, right = a + width * 0.39;
+      if (o.retainEntryDetail) this.panel(w, left - 0.016, right + 0.016, z0 + 0.26, z0 + h - 0.27,
+        d + 0.035, mat(54, 58, 57, 'metalwork'));
+      this.pane(w, left, right, z0 + 0.28, z0 + h - 0.29, d + 0.04, true);
+    }
     if (o.lite) this.pane(w, a + width * 0.2, b - width * 0.2, z0 + h * 0.55, z0 + h - 0.18, d + 0.04);
     if (side > 0) {
       this.box(w, b, b + 0.05, d, d + p, z0, h, o.frame);

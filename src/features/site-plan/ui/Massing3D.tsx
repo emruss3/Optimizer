@@ -15,6 +15,7 @@ import { SceneInspector } from './SceneInspector';
 import { RenderView } from '../render3d/RenderView';
 import { DEFAULT_RENDER_SUN } from '../render3d/shots';
 import { useArchStyle } from './archStyle';
+import { RenderUnavailable, type RenderStill } from '../render3d/RenderUnavailable';
 import { classifyRenderFallback } from '../render3d/renderFallback';
 import { HomeModelNotice } from './HomeModelNotice';
 
@@ -86,6 +87,9 @@ type Massing3DProps = {
   focusHomeId?: string | null;
   focusHomeToken?: number;
   homeCompare?: boolean;
+  still?: RenderStill | null;
+  stillStyle?: string;
+  onBackTo2D?: () => void;
 };
 
 /** The deck.gl view: the original massing, and the fallback for the rendering. */
@@ -696,11 +700,10 @@ const Massing3D: React.FC<Massing3DProps> = props => {
     console.warn('[3D] the rendering is not available on this device.', err);
     setFailed(err);
   }, []);
-  if (failed && classifyRenderFallback(failed) === 'no-webgl') {
-    return <div className="grid h-full place-content-center bg-slate-50 p-6 text-center text-slate-700" role="status" data-testid="massing-no-webgl">
-      <h3 className="font-semibold text-slate-900">3D graphics unavailable in this browser</h3>
-      <p className="mt-1 max-w-sm text-sm">Your plan is unchanged. Switch to 2D Plan to keep working, or open the planner in a browser with WebGL 2 to render and export the model.</p>
-    </div>;
+  const fallback = failed ? classifyRenderFallback(failed) : null;
+  if (fallback === 'no-webgl' || fallback === 'interrupted') {
+    return <RenderUnavailable noWebgl={fallback === 'no-webgl'} scene={props.scene ? { ...props.scene.identity, ...(props.stillStyle ? { style: props.stillStyle } : {}) } : undefined}
+      still={props.still} onBack={props.onBackTo2D} onRetry={() => setFailed(null)} />;
   }
   if (props.scene && !failed && props.elements.length > 0) {
     return (
