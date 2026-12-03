@@ -32,6 +32,7 @@ export type Surface =
   | 'water'
   | 'pool-water'
   | 'pool-deck'
+  | 'pool-tile'  // glazed ceramic at the waterline
   | 'plain';
 
 export interface RenderSlab {

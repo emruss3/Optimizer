@@ -18,6 +18,7 @@ import { CROWN_DRAWN } from '../scene/landscape';
 import { builtFocus, type Focus } from '../scene/builtFocus';
 import { METERS_PER_FOOT } from '../../../engine/units';
 import { Surfaces } from './textures';
+import { placePoolCoordinates } from './poolSurface';
 import { carSpot } from './cars';
 import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePlacement';
 import { drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
@@ -781,7 +782,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   /** What a whole piece is raised by, keyed by its owner. */
   const seat = new Map<string, number>();
   if (grade) for (const [id, z] of grade.pads) seat.set(`building:${id}`, z);
-  const put = (key: string, g: THREE.BufferGeometry | null, color: readonly number[], worldZ = false) => {
+  const put = (key: string, g: THREE.BufferGeometry | null, color: readonly number[], worldZ = false, poolRing?: number[][]) => {
     if (!g) return;
     const list = bins.get(key) ?? [];
     let painted = paint(g.index ? g.toNonIndexed() : g, linear(color));
@@ -803,6 +804,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     if (opts.keepParts) {
       parts.push({ owner, slot: key.split('|')[0] ?? 'plain', geometry: painted });
     } else {
+      if (poolRing) placePoolCoordinates(painted, poolRing);
       list.push(painted);
       bins.set(key, list);
     }
@@ -1142,7 +1144,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   for (const s of slabs) {
     owner = `building:${s.id}`;
     if (!s.approach) {
-      put(`${s.surface ?? 'plain'}|solid`, prism(s.polygon, s.elevation), s.color);
+      put(`${s.surface ?? 'plain'}|solid`, prism(s.polygon, s.elevation), s.color, false,
+        s.surface === 'pool-water' ? s.polygon[0] : undefined);
       continue;
     }
     const count = (approachCounts.get(s.id) ?? 0) + 1;
