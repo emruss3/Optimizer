@@ -720,6 +720,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // 6 m, so nothing of the ground is lost, and the view opens sooner
   const lattice = data.referenceGrade ? 3 : 6;
   const groundAt = (x: number, y: number) => (laid ? latticeHeight(laid, x, y, lattice) : 0);
+  const fittedResidentialPaving = !!data.authoredHomes?.length && real && !data.referenceGrade;
+  const housePavement = opts.flatDisplayGround ? GROUND.homeDisplayPavement : GROUND.homePavement;
   const referenceCurbs = real && data.referenceGrade ? (data.referenceCurbRuns ?? []).flatMap(run => {
     const [a, b] = run.back;
     const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
@@ -747,15 +749,23 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }) : [];
   const curbCuts = referenceCurbs.flatMap(run => run.cut ? [run.cut] : []);
   const approaches: ApproachAnchor[] = [];
-  const slabs = data.referenceGrade ? data.slabs.map(s => {
-    if (!s.approach || s.approach.privateLanding) return s;
+  const slabs = data.slabs.map(s => {
+    if (!s.approach) return s;
+    if (!data.referenceGrade) {
+      if (!fittedResidentialPaving || !data.authoredHomes?.includes(s.id)) return s;
+      const pavement = s.approach.privateLanding
+        ? (opts.flatDisplayGround ? 0.052 : GROUND.lotLawn + 0.025)
+        : housePavement;
+      return { ...s, approach: { ...s.approach, pavement } };
+    }
+    if (s.approach.privateLanding) return s;
     const part = s.approach.kind === 'walk' ? 'walk' : 'driveway';
     const onOwnPaving = data.polygons.filter(p => p.kind === part && p.id?.startsWith(`${s.id}-home-path-`));
     if (!onOwnPaving.length) return s;
     const approach = extendApproachOnPaving(s.approach, (x, y) => onOwnPaving.some(p => pointInPolygon(x, y, p.polygon)),
       part === 'walk' ? 2.2 : 3);
     return approach === s.approach ? s : { ...s, approach };
-  }) : data.slabs;
+  });
   const cuts = slabs.flatMap(s => {
     const cut = s.approach && approachCut(s.approach);
     return cut ? [cut] : [];
@@ -1086,7 +1096,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // Catalog streets have no recorded grade. Keep the display sheet separate
     // from source-backed road sections and their curb and driveway joins.
     const displayStreet = opts.flatDisplayGround && p.kind === 'street' && p.polygon.length === 1;
-    const top = m.surface === 'grass' ? GROUND.greenspace : opts.flatDisplayGround ? 0.1 : GROUND.pavement;
+    const houseSurface = fittedResidentialPaving && (p.kind === 'driveway' || p.kind === 'walk' || p.kind === 'street');
+    const top = m.surface === 'grass' ? GROUND.greenspace : houseSurface ? housePavement
+      : opts.flatDisplayGround ? 0.1 : GROUND.pavement;
     // The grade offset under a reference walk is not a solid concrete edge.
     // Preserve the top, outline and shared drape. Separate the visible skin
     // from its illustrative compacted base so close views read at human scale.
@@ -1098,8 +1110,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       : prism(footprint(base), top - base);
     const joined = real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad) : surface;
     const finish = real && p.kind === 'street' && !p.mappedAlley && !displayStreet && m.surface === 'asphalt' ? 'fresh-asphalt' : m.surface;
-    const edged = p.kind === 'street' && !p.mappedAlley && curbCuts.length ? cutGround(joined, curbCuts) : joined;
-    if (edged !== joined) joined.dispose();
+    const edged = joined && p.kind === 'street' && !p.mappedAlley && curbCuts.length ? cutGround(joined, curbCuts) : joined;
+    if (edged !== joined) joined?.dispose();
     put(`${finish}|flat`, edged, m.color);
   }
   for (const run of referenceCurbs) {
@@ -1196,8 +1208,14 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // No cars on a known disconnected site, curb crossings, or a footprint without paved support.
   const nearby = real && !opts.omitParkedCars && !data.vehicleAccessBreak ? foregroundVehicles(data.cars.flatMap((c, i) => {
     const spot = carSpot(c.polygon[0] ?? [], c.color, hashId(`${c.id}-${i}`));
-    if (!spot || !onSite(spot.x, spot.y) || !vehicleWheelPoints(spot).every(([x, y]) => supported(x, y))) return [];
-    const fit = seatVehicle(spot, groundAt);
+    if (!spot || !onSite(spot.x, spot.y)) return [];
+    const wheels = vehicleWheelPoints(spot);
+    if (!wheels.every(([x, y]) => supported(x, y))) return [];
+    // A lower driveway also has a lower parked-car seat. Keep the surveyed
+    // pavement datum and non-driveway parking positions as authored.
+    const onHouseDrive = fittedResidentialPaving && wheels.every(([x,y]) =>
+      parking.some(p => p.kind === 'driveway' && contains(p, x, y)));
+    const fit = seatVehicle(onHouseDrive ? { ...spot, z: housePavement } : spot, groundAt);
     return Math.max(Math.abs(fit.pitch), Math.abs(fit.roll)) <= 0.14 ? [fit] : [];
   }), 0, 0, opts.light ? 12 : 36) : [];
 

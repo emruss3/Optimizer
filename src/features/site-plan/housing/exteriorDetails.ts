@@ -4,6 +4,8 @@ export type PorchDetail = 'square' | 'timber' | 'masonry';
 export interface ExteriorDetail {
   /** Larger weathered shingle field and all-elevation opening details. */
   envelopeFinish?: true;
+  /** Actual shadow lines and beam profiles, with the original envelope unchanged. */
+  depthFinish?: true;
   /** Version-gated work orders; never applied to pinned older meshes. */
   pilot?: 'row' | 'cottage' | 'lantern' | 'court';
   /** Index-aligned with the modeled porches. Changes the support and soffit, not the footprint. */
@@ -91,5 +93,12 @@ export function detailEnvelopeFinish(home: HomeDesign): HomeDesign {
   return home.exteriorDetail ? {
     ...home, modelRevision: home.exteriorDetail.pilot ? '5' : '4',
     exteriorDetail: { ...home.exteriorDetail, envelopeFinish: true },
+  } : home;
+}
+
+export function detailDepthFinish(home: HomeDesign): HomeDesign {
+  return home.exteriorDetail?.envelopeFinish ? {
+    ...home, modelRevision: home.exteriorDetail.pilot ? '6' : '5',
+    exteriorDetail: { ...home.exteriorDetail, depthFinish: true },
   } : home;
 }

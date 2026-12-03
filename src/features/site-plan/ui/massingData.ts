@@ -9,6 +9,7 @@ import { METERS_PER_FOOT } from '../../../engine/units';
 import { pointsAlongSegment, type Segment } from '../../../components/site-planner/planRendering';
 import { pointInPolygon, polygonArea } from '../scene/frame';
 import { buildingHeight } from '../scene/heights';
+import { residentialStreetTie } from './residentialStreetTie';
 import { buildingUse, pavementKind } from '../scene/buildScene';
 import { resolveHomeRender } from '../scene/homeRenderIdentity';
 import { assessPools, massingDrawable, massingFrame } from './architecture/poolPlanning';
@@ -718,7 +719,7 @@ export function buildMassingData(
   }
   // a car on about half of the driveways, along the drive
   for (const el of drawable) {
-    if (pavementKind(el) !== 'driveway') continue;
+    if (pavementKind(el) !== 'driveway' || el.properties?.homeManeuveringCourt === true) continue;
     const r = (el.geometry.coordinates[0] ?? []).map(m);
     if (r.length !== 5) continue;
     const [a, b, c, d] = r.slice(0, 4).map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]) as [[number, number], [number, number], [number, number], [number, number]];
@@ -754,16 +755,25 @@ export function buildMassingData(
   const fronts = ground?.parcelRing && ground.parcelRing.length >= 3 ? [[...ground.parcelRing, ground.parcelRing[0]!].map(q => { const v = m(q); return [v[0] ?? 0, v[1] ?? 0] as [number, number]; })] : [];
   const entries = polygons.filter(q => garageEntryIds.has(q.id ?? ''));
   const mouths = [
-    ...entries.map(q => streetConnection([ringOf(q)], roadLines, fronts)),
-    entries.length ? null : streetConnection(
+    ...entries.map(q => q.kind === 'driveway' && authoredHomes.length
+      ? (ground?.accessBreak ? null : residentialStreetTie(straightened(ringOf(q)), roadLines))
+      : streetConnection([ringOf(q)], roadLines, fronts)),
+    entries.length || authoredHomes.length ? null : streetConnection(
       polygons.filter(q => !q.building && !q.mappedAlley && !mappedRoads.has(q.id ?? '') && !structuredGarages.has(q.id ?? '') && PAVED.has(q.kind ?? '')).map(ringOf),
       roadLines, fronts),
   ].filter((x): x is Array<[number, number]> => !!x);
   let apronN = 0;
   for (const mouth of mouths) {
     const drawn = polygons.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(p => p.polygon);
-    for (const polygon of exposedApron(mouth, drawn)) {
-      polygons.push({ id: apronN ? `illustration:street-connection:${apronN}` : 'illustration:street-connection', kind: 'drive', polygon,
+    const parts = exposedApron(mouth, drawn);
+    if (authoredHomes.length) {
+      // A display tie-in cannot cross a known hold or any building footprint.
+      const keepOut = polygons.filter(p => p.building || !!p.hazard).map(p => p.polygon);
+      const cleared = exposedApron(mouth, [...drawn, ...keepOut]);
+      if (parts.reduce((a,p) => a + polygonArea(p), 0) - cleared.reduce((a,p) => a + polygonArea(p), 0) > 0.01) continue;
+    }
+    for (const polygon of parts) {
+      polygons.push({ id: apronN ? `illustration:street-connection:${apronN}` : 'illustration:street-connection', kind: authoredHomes.length ? 'driveway' : 'drive', polygon,
         elevation: 0.15, color: TYPE_COLORS.circulation ?? [150, 150, 150, 255], label: 'Drive apron (illustration)' });
       apronN++;
     }

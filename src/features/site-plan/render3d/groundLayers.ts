@@ -32,6 +32,9 @@ export const GROUND = {
   walkStrip: 0.30,
   /** Extruded pavement polygons (drive, walk, parking). */
   pavement: 0.32,
+  /** House approach paving follows the yard, rather than sitting on a slab one foot high. */
+  homePavement: 0.169,
+  homeDisplayPavement: 0.052,
   /** Parking stripes / review overlays sit above pavement. */
   stripe: 0.35,
 } as const;

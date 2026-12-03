@@ -39,11 +39,14 @@ describe('revision-four exterior pilots', () => {
     }
   });
 
-  it('places Motor Court with two garage approach thresholds and mapped paving', () => {
+  it('places both Motor Court garage doors on one court and one mapped street approach', () => {
     const fixture = pilotSite('pilot-motor-court');
     const data = buildMassingData(fixture.elements, { parcelRing: fixture.site.coordinates[0] as number[][] });
     expect(data.authoredHomes).toContain(fixture.targetId);
     expect(data.slabs.filter(s => s.id === fixture.targetId && s.approach?.kind === 'apron')).toHaveLength(2);
-    expect(fixture.elements.filter(e => e.id.startsWith(fixture.targetId + '-home-') && e.properties.kind === 'driveway').length).toBeGreaterThan(1);
+    expect(fixture.elements.filter(e => e.id.startsWith(fixture.targetId + '-home-') && e.properties.kind === 'driveway')).toHaveLength(2);
+    const court = fixture.elements.find(e => e.properties.homeManeuveringCourt === true)!;
+    expect(court).toBeDefined();
+    expect(data.cars.some(c => c.id === 'car-' + court.id)).toBe(false);
   });
 });

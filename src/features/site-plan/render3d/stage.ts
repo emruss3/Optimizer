@@ -139,12 +139,14 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
   sun.castShadow = true;
   sun.shadow.mapSize.set(opts.light ? 2048 : 4096, opts.light ? 2048 : 4096);
   const focus = opts.studio ? { x: 0, y: 0, radius: E } : model.built;
-  const span = opts.studio ? E * 1.9 : Math.max(38, focus.radius * 1.45);
+  // A single house does not need its shadow texels spread across a whole subdivision.
+  const closeResidential = !!opts.residential && !opts.studio && focus.radius < 32;
+  const span = opts.studio ? E * 1.9 : Math.max(closeResidential ? 18 : 38, focus.radius * 1.45);
   const cam = sun.shadow.camera;
   cam.left = -span; cam.right = span; cam.top = span; cam.bottom = -span;
   cam.near = 1; cam.far = E * 12;
   sun.shadow.bias = opts.studio ? -0.0005 : -0.00018;
-  sun.shadow.normalBias = opts.studio ? 0.06 : 0.028;
+  sun.shadow.normalBias = opts.studio ? 0.06 : closeResidential ? 0.014 : 0.028;
   sun.shadow.radius = 5;
   sun.shadow.blurSamples = 16;
   scene.add(hemi, sun, sun.target);
@@ -160,9 +162,9 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
     const lift = Math.min(1, direction.y / 0.6);
     sun.color.setRGB(1, 0.86 + 0.1 * lift, 0.7 + 0.22 * lift);
     const residential = opts.residential && !opts.studio;
-    sun.intensity = (opts.studio ? 4.2 : daylight ? residential ? 3.35 : 3.25 : 4.6) * (0.6 + 0.4 * lift);
-    hemi.intensity = opts.studio ? 1 : daylight ? residential ? 0.54 : 0.50 : 0.85;
-    scene.environmentIntensity = opts.studio ? 0.55 : daylight ? 0.88 : 0.76;
+    sun.intensity = (opts.studio ? 4.2 : daylight ? residential ? 3.75 : 3.25 : 4.6) * (0.6 + 0.4 * lift);
+    hemi.intensity = opts.studio ? 1 : daylight ? residential ? 0.36 : 0.50 : 0.85;
+    scene.environmentIntensity = opts.studio ? 0.55 : daylight ? residential ? 0.78 : 0.88 : 0.76;
     renderer.toneMappingExposure = opts.studio ? 0.8 : daylight ? residential ? 1.02 : 1.13 : 0.99;
     if (!daylight) return;
     // The sky probe has its solar hotspot capped. The one directional light

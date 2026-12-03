@@ -664,7 +664,8 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
     const wood = color('#806751', 'wood');
     const pier = mat(183, 165, 143, 'ashlar');
     if (profile && !kit.lite) {
-      const underside = color(profile === 'timber' ? '#a48b70' : '#c9c4b8', 'wood');
+      const deep = detail?.depthFinish;
+      const underside = color(profile === 'timber' ? '#a48b70' : deep ? '#a69b86' : '#c9c4b8', 'wood');
       kit.prism(ring([x, y, w, d]), eave - 0.045, 0.065, underside, 'detail');
       if (detail?.joinery) {
         const seams = tone(underside,.77), mill = (a:number,b:number,z:number) => f.p3(a*FT,b*FT,z);
@@ -684,6 +685,16 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       const sides = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT);
       for (const wall of [sides.left, sides.right])
         kit.box(wall, 0, wall.len, -0.10, 0.01, eave - 0.11, 0.12, trim);
+      if (deep) {
+        // Set the dark drip gap behind a projecting face board. The beam is
+        // a solid with a lower shadow edge, not a line painted on the wall.
+        kit.box(support, 0, support.len, -0.075, -0.035, eave - 0.219, 0.072, tone(trim, 0.62));
+        kit.box(support, 0, support.len, -0.089, -0.018, eave - 0.143, 0.133, trim);
+        for (const wall of [sides.left, sides.right]) {
+          kit.box(wall, 0, wall.len, -0.082, -0.015, eave - 0.173, 0.10, tone(underside, 0.83));
+          kit.box(wall, 0, wall.len, -0.055, 0.014, eave - 0.083, 0.055, trim);
+        }
+      }
 
     }
     for (let i = 0; i < posts; i++) {
@@ -698,6 +709,10 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       if (profile && !kit.lite) {
         kit.post(support, s, postInset, z + baseHeight - 0.035, 0.065, baseWidth + 0.04, trim);
         kit.post(support, s, postInset, eave - 0.18, 0.075, postWidth + 0.065, post);
+        if (detail?.depthFinish) {
+          kit.post(support, s, postInset, z + 0.014, 0.031, baseWidth + 0.025, tone(pier, 0.69));
+          kit.post(support, s, postInset, eave - 0.244, 0.045, postWidth + 0.042, tone(post, 0.79));
+        }
       }
     }
     kit.box(support, 0, w * FT, -0.26, -0.06, eave - 0.25, 0.24, trim);

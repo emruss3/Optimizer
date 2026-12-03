@@ -74,11 +74,14 @@ Object.assign(window, {
     const houseId = target?.id ?? id;
     // Catalog only: trees and street are an illustrative display lot, never a fit claim.
     // Place scenery beyond the projected silhouette from both opposing views.
-    // Match the left three-quarter view in the built B photo. Other models keep the standard turntable.
-    const catalogFrontAz = home.exteriorDetail?.pilot === 'court' ? 54 : home.bStreetPhoto ? 5 : home.bFrontDetail ? -31 : home.lanesPhotoFacade ? 11 : 31;
+    const doors = doorAnchors(home);
+    const frontGarage = doors.find(a => a.kind === 'garage' && a.face === 'front');
+    // Put a front-load garage's driveway in the foreground, not at the far cropped edge.
+    const frontAz = home.exteriorDetail?.depthFinish && frontGarage && frontGarage.point[0] < x + w / 2 - 1 ? -28 : 31;
+    const catalogFrontAz = home.exteriorDetail?.pilot === 'court' ? 65 : home.bStreetPhoto ? 5 : home.bFrontDetail ? -31 : home.lanesPhotoFacade ? 11 : frontAz;
     const catalogAz = catalogFrontAz * Math.PI / 180;
     const acrossX = Math.cos(catalogAz), acrossY = Math.sin(catalogAz);
-    const silhouetteHalf = (w * acrossX + d * acrossY) / 2;
+    const silhouetteHalf = (w * Math.abs(acrossX) + d * Math.abs(acrossY)) / 2;
     const displayTrees = [[-1, 24, 0, 3], [1, 23, 0, 3.4], [-1, 35, -27, 3.4],
       [1, 38, 26, 4], [-1, 52, 39, 4.3], [1, 54, -44, 4.3]].map(([side, margin, depth, radiusM]) => {
       const across = side! * (silhouetteHalf + margin!);
@@ -99,7 +102,7 @@ Object.assign(window, {
     }
     const profile = home.exteriorDetail?.pilot;
     const garageWing = profile === 'court' ? home.volumes.find(v => v.rect[0] + v.rect[2] === x + w)?.rect : undefined;
-    const display = catalogGround([x, y, w, d], doorAnchors(home), {
+    const display = catalogGround([x, y, w, d], doors, {
       cottagePad: profile === 'cottage' || (!!home.exteriorDetail?.envelopeFinish && home.parking === 'pad'),
       ...(garageWing ? { motorCourt: [x + w, garageWing[1], 28, garageWing[3]] } : {}),
     });
@@ -155,25 +158,46 @@ Object.assign(window, {
         const theta = az * Math.PI / 180, u = Math.sin(theta), v = Math.cos(theta);
         const sx = ux * u + uy * v, sy = ux * v - uy * u;
         const alleyShot = lanesProof && shot === 'rear';
+        const depthStudy = !home.id.startsWith('tn-west-heiman-');
+        const sunlight: [number, number, number] = depthStudy
+          ? [sx * .32 - sy * .79, -sy * .32 - sx * .79, .56]
+          : [sx * .58 - sy * .52, -sy * .58 - sx * .52, .62];
+        // Frame the camera-facing parking/garage approach as well as the house.
+        // This is the catalog display lot only, never a frontage or fit claim.
+        const arrivalPoints = !block && depthStudy ? display.paths.flatMap(p => {
+          if (p.kind !== 'driveway') return [];
+          const [px, py, pw, pd] = p.rect;
+          const viewing = py + pd <= y + .01 ? v > .45 : py >= y + d - .01 ? v < -.45
+            : px >= x + w - .01 ? u > .45 : px + pw <= x + .01 && u < -.45;
+          if (!viewing) return [];
+          return rectangle(...p.rect).coordinates[0]!.map(p => {
+            const [a = 0, b = 0] = data.toLocal(p);
+            return new THREE.Vector3(a, .06, -b);
+          });
+        }) : [];
         const camera = new THREE.PerspectiveCamera(alleyShot ? 82 : pairProof ? 43 : 34, imageWidth / imageHeight, 0.3, 1800);
         const radius = Math.hypot(w, d) * 0.1524;
         let distance = alleyShot ? d * 0.1524 + 6.25 : Math.max(16, radius * 2.33, mz * (pairProof ? 2.22 : 3.05));
         for (let attempt = 0; ; attempt++) {
-          camera.position.set(cx + sx * distance, alleyShot ? 2.45 : pairProof ? 1.62 : block ? Math.max(2.0, mz * 0.31) : 1.72, -cy + sy * distance);
-          const lookAhead = alleyShot ? d * 0.1524 : 0;
-          const aim = new THREE.Vector3(cx + sx * lookAhead, mz * (alleyShot ? 0.35 : 0.48), -cy + sy * lookAhead);
+          camera.position.set(cx + sx * distance, alleyShot ? 2.45 : pairProof ? 1.62 : block ? Math.max(2.0, mz * 0.31) : arrivalPoints.length ? 2.95 : 1.72, -cy + sy * distance);
+          const lookAhead = alleyShot ? d * 0.1524 : arrivalPoints.length ? 1.4 : 0;
+          const aim = new THREE.Vector3(cx + sx * lookAhead, mz * (alleyShot ? 0.35 : arrivalPoints.length ? .42 : .48), -cy + sy * lookAhead);
           camera.lookAt(aim);
-          if (offline) proofViews[shot] = { camera: cameraFromLiveView(camera, aim, 3840, 2160), sun: [sx * 0.58 - sy * 0.52, -sy * 0.58 - sx * 0.52, 0.62] };
+          if (offline) proofViews[shot] = { camera: cameraFromLiveView(camera, aim, 3840, 2160), sun: sunlight };
           camera.updateMatrixWorld();
           const fits = modelPoints.every(point => {
             projected.copy(point).project(camera);
             return Math.abs(projected.x) < 0.92 && Math.abs(projected.y) < 0.88 && Math.abs(projected.z) < 1;
           });
-          if (alleyShot || fits) break;
+          const showsApproach = arrivalPoints.every(point => {
+            projected.copy(point).project(camera);
+            return Math.abs(projected.x) < .96 && projected.y > -.96 && projected.z < 1;
+          });
+          if (alleyShot || fits && (showsApproach || attempt >= 2)) break;
           if (attempt > 15) throw new Error('Unable to frame the full house: ' + id);
           distance *= 1.09;
         }
-        stage.setSun([sx * 0.58 - sy * 0.52, -sy * 0.58 - sx * 0.52, 0.62]);
+        stage.setSun(sunlight);
         stage.invalidateShadows();
         trace('drawing ' + shot);
         stage.render(camera);

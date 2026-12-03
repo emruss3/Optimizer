@@ -410,15 +410,21 @@ function fitHome(
       };
       let walkTarget: Poly[] = requiresAlley ? frontStreets : [...walks, ...(own && connected ? [own] : []), ...streets];
       if (garages.length) {
-        if (!garages.every((g) => ride(pt(g.point), direction(axis, g.face), g.width + 0.5))) continue;
         if (h.parking === 'side') {
           const v = h.volumes.find(
             (v) => v.rect[0] + v.rect[2] === Math.max(...h.volumes.map((w) => w.rect[0] + w.rect[2])),
           )!;
+          const courtEdge = v.rect[0] + v.rect[2] + 28;
           const court = poly(rect([v.rect[0] + v.rect[2], v.rect[1], 28, v.rect[3]]));
           if (blocked(court)) continue;
+          if (h.exteriorDetail?.depthFinish && garages.every(g => g.face === 'right')) {
+            // Both doors open onto one clear court. It meets the road through
+            // one driveway, not by extending each garage bay to the curb.
+            const primary = [...garages].sort((a,b) => b.width-a.width)[0]!;
+            if (!ride(pt([courtEdge, primary.point[1]]), direction(axis, primary.face), primary.width + .5)) continue;
+          } else if (!garages.every(g => ride(pt(g.point), direction(axis, g.face), g.width + .5))) continue;
           paths.push({ poly: court, kind: 'court' });
-        }
+        } else if (!garages.every(g => ride(pt(g.point), direction(axis, g.face), g.width + .5))) continue;
       } else {
         // A dimensioned parking space can sit on the already connected driveway independently
         // of the house. This retains the recorded curb opening on the Delk private lane.
@@ -592,6 +598,7 @@ function fitHome(
             additions.push(
               extra('path-' + i + '-' + j, walk ? 'Walk' : 'Driveway', 'circulation', part, {
                 kind: walk ? 'walk' : 'driveway',
+                ...(path.kind === 'court' ? { homeManeuveringCourt: true } : {}),
                 styleOverride: true,
                 color: walk ? '#e2d9c8' : '#c3bcb1',
                 strokeColor: '#a69c8c',

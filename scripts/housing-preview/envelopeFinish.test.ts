@@ -24,6 +24,12 @@ describe('non-Lanes exterior rollout', () => {
 
   it.each(homes)('retains $name geometry, glazing openings and the old pinned model', (home) => {
     const old = findAuthoredHome(home.id, home.exteriorDetail?.pilot ? '4' : '3')!;
+    const previous = findAuthoredHome(home.id, home.exteriorDetail?.pilot ? '5' : '4')!;
+    expect(previous.exteriorDetail?.envelopeFinish).toBe(true);
+    expect(previous.exteriorDetail?.depthFinish).toBeUndefined();
+    const a = drawHome(new Kit(home.id,home.name), previous);
+    const b = drawHome(new Kit(home.id,home.name), home);
+    if (home.porches.length && home.exteriorDetail?.porches?.length) expect(b.slabs.length).toBeGreaterThan(a.slabs.length);
     expect(old.exteriorDetail?.envelopeFinish).toBeUndefined();
     expect(authoredHomeRevision(old)).not.toBe(authoredHomeRevision(home));
     expect(authoredHomeModelFingerprint(old)).not.toBe(authoredHomeModelFingerprint(home));
