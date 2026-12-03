@@ -33,7 +33,7 @@ const H = OM_H;
 const R = 12.89;
 const FIRM = 'Parcel Proforma';
 
-type Pic = { src: string; w?: number; h?: number; caption?: string; credit?: string; ai?: boolean };
+type Pic = { src: string; w?: number; h?: number; caption?: string; credit?: string; ai?: boolean; stamped?: boolean };
 
 const firstPic = (...c: Array<Pic | null | undefined>): Pic | null => c.find((p): p is Pic => !!p?.src) ?? null;
 
@@ -285,12 +285,15 @@ function slot(x: number, y: number, w: number, h: number, pic: Pic | null, missi
 
 /**
  * The plate on an AI impression's lower corner. A picture repainted by an image model reads as a photograph, so it
- * is named on the picture itself, wherever it is placed, and not only in a footnote.
+ * is named on the picture itself, wherever it is placed, and not only in a footnote. The plate is normally painted
+ * into the picture (om/omImpressions `stampImpression`), where it cannot be deleted from the slide; this shape is for
+ * a picture that arrives without it.
  */
 function aiTag(x: number, y: number, w: number, h: number, pic: Pic | null): OmPrim[] {
-  if (!pic?.ai) return [];
+  if (!pic?.ai || pic.stamped) return [];
   const tw = 1.22, th = 0.26;
-  const tx = x + w - tw - 0.12, ty = y + h - th - 0.12;
+  // the lower left, as the painted plate is: the design page's caption plates sit on the lower right
+  const tx = x + 0.12, ty = y + h - th - 0.12;
   return [
     rect(tx, ty, tw, th, OM_INK, 0.85),
     text(tx, ty, tw, th, 'AI impression', 10, { bold: true, color: OM_WHITE, align: 'center', valign: 'middle' }),

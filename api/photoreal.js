@@ -118,6 +118,13 @@ export function allowedAccounts(env) {
 
 const asDataUrl = b64 => `data:image/${b64.startsWith('/9j/') ? 'jpeg' : b64.startsWith('UklGR') ? 'webp' : 'png'};base64,${b64}`;
 
+/** What the image service said, with its status, so a rate limit can be told from a failed picture. */
+function failure(r, body) {
+  const err = new Error(body?.error?.message ?? `the image model answered ${r.status}`);
+  err.status = r.status;
+  return err;
+}
+
 /** Ask the model. Image-only models take the picture as a file; chat models take it in a message. */
 async function repaint({ model, prompt, image, shape, token, fetchImpl }) {
   const headers = { authorization: `Bearer ${token}` };
@@ -134,7 +141,7 @@ async function repaint({ model, prompt, image, shape, token, fetchImpl }) {
     });
     const body = await r.json().catch(() => null);
     const url = body?.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-    if (!r.ok || typeof url !== 'string') throw new Error(body?.error?.message ?? `the image model answered ${r.status}`);
+    if (!r.ok || typeof url !== 'string') throw failure(r, body);
     return url;
   }
   const form = new FormData();
@@ -149,7 +156,7 @@ async function repaint({ model, prompt, image, shape, token, fetchImpl }) {
   const r = await fetchImpl(`${GATEWAY}/images/edits`, { method: 'POST', headers, body: form });
   const body = await r.json().catch(() => null);
   const b64 = body?.data?.[0]?.b64_json;
-  if (!r.ok || typeof b64 !== 'string') throw new Error(body?.error?.message ?? `the image model answered ${r.status}`);
+  if (!r.ok || typeof b64 !== 'string') throw failure(r, body);
   return asDataUrl(b64);
 }
 
@@ -178,6 +185,8 @@ export async function handle(request, env = process.env, fetchImpl = fetch) {
   } catch (err) {
     // what the model's service said stays in the function's log; the caller is told only that it failed
     console.error('[photoreal] the image model failed:', String(err?.message ?? err).slice(0, 500));
+    // a rate limit is said as one: the caller stops sending pictures instead of trying the rest
+    if (err?.status === 429) return json(429, { error: 'The image service is busy. Try again in a few minutes.' });
     return json(502, { error: 'The image model could not make the picture. Try again in a minute.' });
   }
 }
