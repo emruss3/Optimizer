@@ -7,6 +7,7 @@ import type { FinancialsResult } from './api/planFinancials';
 import FinancialImpact from './ui/FinancialImpact';
 import { CompliancePage, DocumentsPage, FinancialsPage, OverviewPage, type LandState, ProjectContextRow, ProjectHeader, ProjectTabsBar, assumptionsLabel, type PackagePart } from './ui/ProjectPages';
 import type { ParkingCounts } from './ui/parkingCounts';
+import { ChunkLoadError } from '../../lib/staleBuild';
 
 const fin = (cost: number, noi: number): FinancialsResult => ({
   available: true, model: 'Garden apartments', uses: { total_uses: cost }, revenue: { stabilized_noi: noi },
@@ -182,6 +183,38 @@ describe('the tab strip and Documents', () => {
     expect(screen.getByTestId('documents-om-audience')).toBeTruthy();
     expect(screen.getByTestId('documents-om-generate').textContent).toMatch(/LP Investor Deck/);
     expect((screen.getByTestId('documents-om-generate') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('offers the Excel workbook in Exports: blocked with its reason, downloaded on a click, and says so when the tab is on an old release', async () => {
+    const parts: PackagePart[] = [{ key: 'plans', label: 'Site plan & sections', status: 'included', detail: 'Exhibit set.' }];
+    const run = vi.fn(async () => {});
+    const refresh = vi.fn();
+    const docs = (workbook: Parameters<typeof DocumentsPage>[0]['workbook']) => <DocumentsPage address="1 Main" schemeName="Plan" revision="abc" saved={false} parts={parts} planSvg={null} blocked={null} choices={[]} workbook={workbook} />;
+    const detail = 'The rental proforma for this revision (Base case) as a workbook, with live formulas and every input sourced.';
+    const { rerender } = render(docs({ detail, blocked: 'The plan is being priced. The workbook is ready when that finishes.', run }));
+    const button = () => screen.getByTestId('documents-export-workbook') as HTMLButtonElement;
+    expect(screen.getByTestId('documents-workbook').textContent).toContain('Financial model (Excel)');
+    expect(button().disabled).toBe(true);
+    expect(screen.getByTestId('documents-workbook-detail').textContent).toBe('The plan is being priced. The workbook is ready when that finishes.');
+    fireEvent.click(button());
+    expect(run).not.toHaveBeenCalled();
+
+    rerender(docs({ detail, blocked: null, run }));
+    expect(screen.getByTestId('documents-workbook-detail').textContent).toBe(detail);
+    fireEvent.click(button());
+    await waitFor(() => expect(screen.getByTestId('documents-workbook').getAttribute('data-status')).toBe('done'));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('documents-workbook-detail').textContent).toBe(`Downloaded. ${detail}`);
+
+    // the writer's file is gone (a newer release replaced it): the row says so and offers the refresh
+    const stale = vi.fn(async () => { throw new ChunkLoadError('workbook', new Error('404'), true, null); });
+    rerender(docs({ detail, blocked: null, run: stale, onNewRelease: refresh }));
+    fireEvent.click(button());
+    await waitFor(() => expect(screen.getByTestId('documents-workbook-failed')).toBeTruthy());
+    expect(screen.getByTestId('documents-workbook-failed').textContent).toContain('The app was updated after this tab was opened');
+    expect(button().disabled).toBe(false);
+    fireEvent.click(screen.getByTestId('documents-workbook-failed-refresh'));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('downloads an audience OM when Generate is wired and ready', async () => {

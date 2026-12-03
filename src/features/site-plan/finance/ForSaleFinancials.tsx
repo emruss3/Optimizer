@@ -10,10 +10,11 @@ import { fetchProformaSources, type ProformaSources, type SourcesState } from '.
 import { supabase } from '../../../lib/supabase';
 import { HouseSaleEvidence, type ClosedHouseSale } from './HouseSaleEvidence';
 import { LandAcquisition } from './LandAcquisition';
-import { landBasisLabel, type LandTerms } from './supportedLand';
+import type { LandTerms } from './supportedLand';
 import { missingSaleBasis, forSaleLand, runForSale, forSaleByYear, type ForSaleKey, type ForSaleResult, type ForSaleValues } from './forSaleModel';
 import { usd, mm, pc, tableWidth, FIN_PAGE } from './FinancialsV5';
 import { SaleComps, type SaleCompSet } from './SaleComps';
+import { exportForSaleWorkbook } from './exportWorkbook';
 import { workbookFailure, type WorkbookFailure } from './exportFailure';
 import { WorkbookFailureNotice } from './WorkbookFailureNotice';
 
@@ -305,9 +306,7 @@ export const ForSaleFinancials: React.FC<{
             setToast('Building the workbook…');
             void (async () => {
               try {
-                const [{ buildForSaleWorkbook }, { downloadWorkbook }] = await Promise.all([import('./forSaleExcel'), import('./excelExport')]);
-                const wb = await buildForSaleWorkbook({ specs, closedSales: over.closedSales ?? [], landBasis: landBasisLabel(over.land !== undefined, over.askingPrice), askingPrice: over.askingPrice, values, result: r, address, zoning: null, planLine: planLine ?? null });
-                await downloadWorkbook(wb, `${address.replace(/[^\w ]+/g, '').trim()} For-Sale Proforma.xlsx`);
+                await exportForSaleWorkbook({ specs, edits: over, values, result: r, address, planLine: planLine ?? null });
                 setToast('Workbook downloaded: the rolling cadence as live formulas, every input sourced on 07 Assumptions, and a tie-out to these figures.');
               } catch (e) { setToast(null); setExportFailure(await workbookFailure(e)); }
               window.setTimeout(() => setToast(null), 5000);

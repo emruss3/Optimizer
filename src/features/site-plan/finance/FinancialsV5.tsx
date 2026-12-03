@@ -23,8 +23,9 @@ export const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Develo
 export type SubTab = (typeof SUBTABS)[number];
 /** Edits by case, and the building program (the same for every case) when it was edited */
 import { LandAcquisition } from './LandAcquisition';
-import { landBasisLabel, type LandTerms } from './supportedLand';
-import { BudgetDetail, fetchBudgetTemplate, allocate, lineId } from './BudgetDetail';
+import type { LandTerms } from './supportedLand';
+import { BudgetDetail } from './BudgetDetail';
+import { exportRentalWorkbook } from './exportWorkbook';
 import { workbookFailure, type WorkbookFailure } from './exportFailure';
 import { WorkbookFailureNotice } from './WorkbookFailureNotice';
 export type Overrides = LandTerms & Partial<Record<CaseName, Partial<ModelValues>>> & { program?: ProgramEdits; budgetLines?: Record<string, number> };
@@ -130,23 +131,11 @@ export const FinancialsV5: React.FC<{
     flash(error ? `Not saved: ${error.message}` : `Saved “${name}”. It reopens with this parcel.`);
   };
   const exportXlsx = async () => {
-    if (!basis || !values) return;
+    if (!planBasis || !fin) return;
     setExportFailure(null);
     flash('Building the workbook…');
     try {
-      const { buildWorkbook, downloadWorkbook } = await import('./excelExport');
-      const budgetDetail = await fetchBudgetTemplate().then(t => {
-        const edits = overrides.budgetLines ?? {};
-        const hIds = t.hard.map(l => lineId('hard', l)), sIds = t.soft.map(l => lineId('soft', l));
-        const hA = allocate(model!.budget.hard, t.hard, hIds, edits), sA = allocate(model!.budget.soft, t.soft, sIds, edits);
-        return {
-          source: `${t.source.project}, ${t.source.document}`,
-          hard: t.hard.map((l, k) => ({ group: l.group ?? '', line: l.line, amount: hA[k]!, source: edits[hIds[k]!] != null ? 'Edited in the app' : `${t.source.project} schedule of values` })),
-          soft: t.soft.map((l, k) => ({ line: l.line, amount: sA[k]!, source: edits[sIds[k]!] != null ? 'Edited in the app' : `${l.chosen ? 'Chosen: ' : ''}${l.source ?? ''}` })),
-        };
-      }).catch(() => undefined);
-      const wb = await buildWorkbook({ budgetDetail, basis, landBasis: landBasisLabel(isOverridden('land'), overrides.askingPrice), askingPrice: overrides.askingPrice, cases: Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ModelValues>, current, address, zoning: zoning ?? null, planLine: planLine ?? null, fin: fin! });
-      await downloadWorkbook(wb, `${address.replace(/[^\w ]+/g, '').trim()} Proforma - ${current}.xlsx`);
+      await exportRentalWorkbook({ fin, planBasis, overrides, current, address, zoning: zoning ?? null, planLine: planLine ?? null });
       flash('Workbook downloaded: 17-tab format, live formulas, every input sourced on 07 Assumptions.');
     } catch (e) { setToast(null); setExportFailure(await workbookFailure(e)); }
   };
