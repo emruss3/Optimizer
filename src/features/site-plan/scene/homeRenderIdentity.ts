@@ -1,5 +1,5 @@
 import { WEST_HEIMAN_AG_REV2, WEST_HEIMAN_B2_REV2, WEST_HEIMAN_B2_REV3, WEST_HEIMAN_B2_REV4, WEST_HEIMAN_TYPE_REV1, WEST_HEIMAN_E2_REV2, WEST_HEIMAN_E2_REV3, WEST_HEIMAN_F2_REV1, WEST_HEIMAN_F2_REV2, WEST_HEIMAN_F2_REV3, WEST_HEIMAN_F2_REV4 } from '../housing/westHeimanDesigns';
-import { findHome, originalCatalogHome, previousDetailedHome, type HomeDesign } from '../housing/originalDesigns';
+import { findHome, originalCatalogHome, previousDetailedHome, previousFrontageHome, type HomeDesign } from '../housing/originalDesigns';
 
 type Point = [number, number];
 export type HomeRenderIdentity =
@@ -38,6 +38,8 @@ export function findAuthoredHome(id: unknown, revision?: unknown): HomeDesign | 
   if (previous && authoredHomeRevision(previous) === revision) return previous;
   const detailed = typeof id === 'string' ? previousDetailedHome(id) : undefined;
   if (detailed && authoredHomeRevision(detailed) === revision) return detailed;
+  const frontage = typeof id === 'string' ? previousFrontageHome(id) : undefined;
+  if (frontage && authoredHomeRevision(frontage) === revision) return frontage;
   return [WEST_HEIMAN_B2_REV2, WEST_HEIMAN_B2_REV3, WEST_HEIMAN_B2_REV4, WEST_HEIMAN_E2_REV2, WEST_HEIMAN_E2_REV3, WEST_HEIMAN_F2_REV1, WEST_HEIMAN_F2_REV2, WEST_HEIMAN_F2_REV3, WEST_HEIMAN_F2_REV4, ...WEST_HEIMAN_TYPE_REV1, ...WEST_HEIMAN_AG_REV2].find(
     h => h.id === id && authoredHomeRevision(h) === revision,
   );

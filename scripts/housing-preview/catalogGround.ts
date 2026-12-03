@@ -3,14 +3,14 @@ type Face = 'front' | 'back' | 'left' | 'right';
 type Door = { face: Face; kind: string; point: readonly [number, number]; width: number };
 type Rect = [x: number, y: number, width: number, depth: number];
 
-export function catalogGround([x, y, w, d]: readonly [number, number, number, number], doors: readonly Door[]) {
+export function catalogGround([x, y, w, d]: readonly [number, number, number, number], doors: readonly Door[], use?: { cottagePad?: boolean; motorCourt?: Rect }) {
   const east = x + w, north = y + d;
   const roadRun = 250;
   const road = (axis: 'front' | 'back' | 'left' | 'right'): Rect => {
     if (axis === 'front') return [x - roadRun, y - 40, w + 2 * roadRun, 22];
     if (axis === 'back') return [x - roadRun, north + 14, w + 2 * roadRun, 16];
     if (axis === 'left') return [x - 30, y - 18, 16, d + 48];
-    return [east + 14, y - 18, 16, d + 48];
+    return use?.motorCourt ? [use.motorCourt[0] + use.motorCourt[2], y - 40, 16, d + 70] : [east + 14, y - 18, 16, d + 48];
   };
   const streetFaces = new Set<Face>(['front']);
   const paths: { kind: 'driveway' | 'walk'; rect: Rect }[] = [
@@ -31,10 +31,17 @@ export function catalogGround([x, y, w, d]: readonly [number, number, number, nu
       const edge = drive ? north + 14 : b + 5;
       rect = [a - width / 2, b, width, edge - b];
     } else {
-      const edge = drive ? door.face === 'left' ? x - 14 : east + 14 : a + (door.face === 'left' ? -5 : 5);
+      const edge = drive ? door.face === 'left' ? x - 14 : use?.motorCourt?.[0] ?? east + 14 : a + (door.face === 'left' ? -5 : 5);
       rect = [Math.min(a, edge), b - width / 2, Math.abs(a - edge), width];
     }
     if (rect[2] > 0 && rect[3] > 0) paths.push({ kind: drive ? 'driveway' : 'walk', rect });
+  }
+  if (use?.cottagePad) {
+    const a = east - 5.25;
+    paths.push({ kind: 'driveway', rect: [a - 4.5, y - 18, 9, 18] });
+  }
+  if (use?.motorCourt) {
+    paths.push({ kind: 'driveway', rect: use.motorCourt });
   }
   return { streets: [...streetFaces].map(face => ({ face, rect: road(face) })), paths };
 }

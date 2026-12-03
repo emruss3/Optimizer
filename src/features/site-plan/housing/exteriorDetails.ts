@@ -2,6 +2,8 @@ import type { Finish, HomeDesign } from './originalDesigns';
 
 export type PorchDetail = 'square' | 'timber' | 'masonry';
 export interface ExteriorDetail {
+  /** Version-gated work orders; never applied to pinned older meshes. */
+  pilot?: 'row' | 'cottage' | 'lantern' | 'court';
   /** Index-aligned with the modeled porches. Changes the support and soffit, not the footprint. */
   porches?: PorchDetail[];
   masonry?: 'ashlar';
@@ -65,5 +67,19 @@ export function detailFrontageJoinery(home: HomeDesign): HomeDesign {
   const joinery = frontageJoinery[home.id];
   return joinery && home.exteriorDetail
     ? { ...home, modelRevision: '3', exteriorDetail: { ...home.exteriorDetail, joinery } }
+    : home;
+}
+
+const pilotDetails: Readonly<Record<string, NonNullable<ExteriorDetail['pilot']>>> = {
+  'tn-alley-row-v1': 'row',
+  'tn-court-cottage-v1': 'cottage',
+  'tn-lantern-narrow-v1': 'lantern',
+  'tn-motor-court-v1': 'court',
+};
+
+export function detailExteriorPilot(home: HomeDesign): HomeDesign {
+  const pilot = pilotDetails[home.id];
+  return pilot && home.exteriorDetail
+    ? { ...home, modelRevision: '4', exteriorDetail: { ...home.exteriorDetail, pilot } }
     : home;
 }

@@ -14,6 +14,7 @@ import type { Element } from '../../src/engine/types';
 import brittany from '../../src/features/site-plan/api/__fixtures__/brittany-678964.json';
 import { sfV1ToElements, type SfV1Response } from '../../src/features/site-plan/api/sfV1Plan';
 import { commitConceptBatch } from '../../src/features/site-plan/housing/carry';
+import { pilotFixtures, pilotSite } from './photorealPilot';
 import { catalogFrontFinish, catalogGround, catalogSurfaces } from './catalogGround';
 import { SUBURBAN_DESIGN_IDS } from '../../src/features/site-plan/housing/suburbanDesigns';
 
@@ -52,9 +53,11 @@ Object.assign(window, {
     const pairProof = id === 'lanes-ag';
     const lanesProof = pairProof || /^lot-(37|38|39|40|41|42|43|44|45|46|47|48|49|53|55|56)$/.test(id);
     const suburbanProof = /^brittany-(1|11)$/.test(id) || !!infillStudies[id];
-    const imageWidth = lanesProof || suburbanProof ? 3840 : 1920, imageHeight = lanesProof || suburbanProof ? 2160 : 1080;
-    const block = lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite(id) : null;
-    const target = block?.elements.find(e => e.id === (lanesProof ? 'lanes-house-' + (pairProof ? '56' : id.slice(4)) : 'sfv1-pad-' + (infillStudies[id] ? '1' : id.slice(9))));
+    const pilot = Object.prototype.hasOwnProperty.call(pilotFixtures, id) ? pilotSite(id as keyof typeof pilotFixtures) : null;
+    const placed = lanesProof || suburbanProof || !!pilot;
+    const imageWidth = placed ? 3840 : 1920, imageHeight = placed ? 2160 : 1080;
+    const block = pilot ?? (lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite(id) : null);
+    const target = block?.elements.find(e => e.id === (pilot?.targetId ?? (lanesProof ? 'lanes-house-' + (pairProof ? '56' : id.slice(4)) : 'sfv1-pad-' + (infillStudies[id] ? '1' : id.slice(9)))));
     if (block && !target?.properties.homeOrigin) throw new Error('No placed house on ' + id);
     const home = findHome(target?.properties.housingDesignId ?? id);
     if (!home) throw new Error('Unknown home: ' + id);
@@ -70,7 +73,7 @@ Object.assign(window, {
     // Catalog only: trees and street are an illustrative display lot, never a fit claim.
     // Place scenery beyond the projected silhouette from both opposing views.
     // Match the left three-quarter view in the built B photo. Other models keep the standard turntable.
-    const catalogFrontAz = home.bStreetPhoto ? 5 : home.bFrontDetail ? -31 : home.lanesPhotoFacade ? 11 : 31;
+    const catalogFrontAz = home.exteriorDetail?.pilot === 'court' ? 54 : home.bStreetPhoto ? 5 : home.bFrontDetail ? -31 : home.lanesPhotoFacade ? 11 : 31;
     const catalogAz = catalogFrontAz * Math.PI / 180;
     const acrossX = Math.cos(catalogAz), acrossY = Math.sin(catalogAz);
     const silhouetteHalf = (w * acrossX + d * acrossY) / 2;
@@ -92,7 +95,12 @@ Object.assign(window, {
         radiusM: 4.2 + 3.0 * (0.5 + 0.5 * Math.sin(i * 3.42 + sign)),
       });
     }
-    const display = catalogGround([x, y, w, d], doorAnchors(home));
+    const profile = home.exteriorDetail?.pilot;
+    const garageWing = profile === 'court' ? home.volumes.find(v => v.rect[0] + v.rect[2] === x + w)?.rect : undefined;
+    const display = catalogGround([x, y, w, d], doorAnchors(home), {
+      cottagePad: profile === 'cottage',
+      ...(garageWing ? { motorCourt: [x + w, garageWing[1], 28, garageWing[3]] } : {}),
+    });
     const streets = display.streets.map(({ face, rect }) =>
       element('display-road-' + face, 'road', 'Illustrative ' + face + ' street', rectangle(...rect)));
     const routes = display.paths.map(({ kind, rect }, i) =>
@@ -137,7 +145,11 @@ Object.assign(window, {
       const projected = new THREE.Vector3();
       const pictures: Record<string, string> = {};
       const proofViews: Record<string, { camera: JobCamera; sun: [number, number, number] }> = {};
-      for (const [shot, az] of (lanesProof ? [['front', pairProof ? -34 : home.lanesPhotoFacade === 'A' || home.lanesPhotoFacade === 'G' ? -20 : home.fStreetPhoto ? 13 : 6], ['rear', 180]] : [['front', suburbanProof ? 12 : catalogFrontAz], ['rear', suburbanProof ? 192 : 213]]) as Array<['front'|'rear', number]>) {
+      const views: Array<['front' | 'rear' | 'side', number]> = lanesProof
+        ? [['front', pairProof ? -34 : home.lanesPhotoFacade === 'A' || home.lanesPhotoFacade === 'G' ? -20 : home.fStreetPhoto ? 13 : 6], ['rear', 180]]
+        : [['front', id === 'pilot-alley-row' ? 10 : suburbanProof ? 12 : catalogFrontAz], ['rear', id === 'pilot-alley-row' ? 185 : suburbanProof ? 192 : 213]];
+      if (pilot || infillStudies[id]) views.push(['side', id === 'pilot-motor-court' ? 83 : id === 'pilot-alley-row' ? -49 : -44]);
+      for (const [shot, az] of views) {
         const theta = az * Math.PI / 180, u = Math.sin(theta), v = Math.cos(theta);
         const sx = ux * u + uy * v, sy = ux * v - uy * u;
         const alleyShot = lanesProof && shot === 'rear';

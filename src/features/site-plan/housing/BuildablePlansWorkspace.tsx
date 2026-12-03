@@ -82,6 +82,7 @@ export default function BuildablePlansWorkspace({
   const [planBeds, setPlanBeds] = useState('all');
   const [planScope, setPlanScope] = useState('project');
   const [inspectPlan, setInspectPlan] = useState<string | null>(null);
+  const [exteriorView, setExteriorView] = useState<'front' | 'rear'>('front');
   const [placementFilter, setPlacementFilter] = useState('all');
   const [pickedHouses, setPickedHouses] = useState<string[]>([]);
 
@@ -258,7 +259,11 @@ export default function BuildablePlansWorkspace({
               {!libraryRows.length && <p>No designs match these filters.</p>}
               <ul data-testid="plans-library-list" style={{ listStyle: 'none', padding: 0, margin: '12px 0' }}>
                 {libraryRows.map(({ design: d, info, bounds: [, , width, depth] }) => {
-                  const preview = modelExterior(d.id, 'front');
+                  const expanded = inspectPlan === d.id;
+                  const front = modelExterior(d.id, 'front');
+                  const rear = expanded ? modelExterior(d.id, 'rear') : null;
+                  const angle = expanded && rear && exteriorView === 'rear' ? 'rear' : 'front';
+                  const preview = angle === 'rear' ? rear : front;
                   return (
                   <li
                     key={d.id}
@@ -266,7 +271,7 @@ export default function BuildablePlansWorkspace({
                     style={{ borderBottom: '1px solid #e5e7eb', padding: '10px 0', display: 'flex', alignItems: 'center', gap: '12px' }}
                   >
                     {preview && <img src={preview} width={128} height={72} loading="lazy" decoding="async"
-                      alt={`${d.name} · front view of the planner model`} style={{ width: 'min(30%, 128px)', height: 'auto', borderRadius: 6 }} />}
+                      alt={`${d.name} · ${angle} view of the planner model`} style={{ width: 'min(30%, 128px)', height: 'auto', borderRadius: 6 }} />}
                     <div>
                     <strong>{d.name}</strong>
                     <span style={{ display: 'block', fontSize: 12, color: '#4a5c50' }}>
@@ -295,11 +300,22 @@ export default function BuildablePlansWorkspace({
                       Choose for a lot…
                     </button>
                     <button type="button" className="home-link" aria-expanded={inspectPlan === d.id}
-                      onClick={() => setInspectPlan(id => id === d.id ? null : d.id)}>
+                      onClick={() => { setInspectPlan(expanded ? null : d.id); setExteriorView('front'); }}>
                       {inspectPlan === d.id ? 'Hide floor plans' : 'Preview floor plans'}
                     </button>
                     {inspectPlan === d.id && (
                       <div>
+                        {front && rear && (
+                          <section aria-label={d.name + ' catalog exterior'}>
+                            <div role="group" aria-label="Exterior view">
+                              <button type="button" className="home-link" aria-pressed={angle === 'front'} onClick={() => setExteriorView('front')}>Front view</button>
+                              <button type="button" className="home-link" aria-pressed={angle === 'rear'} onClick={() => setExteriorView('rear')}>Rear view</button>
+                            </div>
+                            <img src={preview!} alt={d.name + ' · ' + angle + ' catalog exterior'} width={480} height={270}
+                              loading="lazy" decoding="async" style={{ maxWidth: '100%', height: 'auto', borderRadius: 6 }} />
+                            <p className="home-exterior-note">Catalog model in an illustrative setting. Lot access and grade depend on the placed plan.</p>
+                          </section>
+                        )}
                         <p>{d.description}</p>
                         <p>{d.access}</p>
                         {d.levels.map((l, i) => <div key={l.name}><h4>{l.name} floor</h4><HomePlan home={d} level={i} /></div>)}

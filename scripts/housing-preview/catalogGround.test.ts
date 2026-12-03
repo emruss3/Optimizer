@@ -49,3 +49,14 @@ it('keeps catalog curb and sidewalk scores out of the crossing', () => {
   expect(finish.joints.some(([x]) => x >= 4.75 && x <= 15.25)).toBe(false);
   expect(finish.joints.some(([x]) => x === 25)).toBe(true);
 });
+
+it('shows the cottage surface space and motor court only in their illustrative settings', () => {
+  const cottage = catalogGround([0,-6,38,34], [], { cottagePad:true });
+  expect(cottage.paths).toContainEqual({ kind:'driveway', rect:[28.25,-24,9,18] });
+  const motor = catalogGround([0,-7,88,53], [
+    { face:'right', kind:'garage', point:[88,15], width:9 },
+    { face:'right', kind:'garage', point:[88,30], width:16 },
+  ], { motorCourt:[88,5,28,36] });
+  expect(motor.paths.filter(p => p.kind === 'driveway')).toEqual([{ kind:'driveway', rect:[88,5,28,36] }]);
+  expect(motor.streets.find(r => r.face === 'right')!.rect[0]).toBe(116);
+});

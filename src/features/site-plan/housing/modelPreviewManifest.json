@@ -2,18 +2,18 @@
   "schemaVersion": 1,
   "models": {
     "tn-alley-row-v1": {
-      "fingerprint": "c5ea251d",
-      "revision": "3",
+      "fingerprint": "556a7758",
+      "revision": "4",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "ebee907c51e0e45e21485766066cf02f68ada5e26393de6545ed66a7663fcbbc",
-          "bytes": 379516
+          "sha256": "264a45949453ffb8168a8f443f29c4448f6abb40043feb8fb865b6407dea43e7",
+          "bytes": 379324
         },
         "rear": {
-          "sha256": "2f10ceae0e5f12db0c57ae255e3dc1a1d4d9b7abc89e67cc1a900b9f9475dad9",
-          "bytes": 374940
+          "sha256": "10c0b5c9c532e1d32c51262e86f3d818fbdee1da2a6614e4ac2c68bae1465b30",
+          "bytes": 377434
         }
       }
     },
@@ -34,18 +34,18 @@
       }
     },
     "tn-court-cottage-v1": {
-      "fingerprint": "cac94da1",
-      "revision": "3",
+      "fingerprint": "b83ac119",
+      "revision": "4",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "16f9914f151051892be088b211f2d4b1c0fd1c3fd94620f725b3c213b4b48149",
-          "bytes": 323066
+          "sha256": "f73da4a8500fdf5600cac9211d60dea2cbc7a00df6b5cc1202798a41118978d8",
+          "bytes": 313638
         },
         "rear": {
-          "sha256": "e9ea738c8e55d56c1199202c151ddcadec1a29318584db5b4bca96ac6f2d7f37",
-          "bytes": 252628
+          "sha256": "f7f981bddcd38270d006c456ca322efeb7ca5c2c8c2bee04059b192c8bdbd790",
+          "bytes": 260998
         }
       }
     },
@@ -98,18 +98,18 @@
       }
     },
     "tn-lantern-narrow-v1": {
-      "fingerprint": "06d7f8f2",
-      "revision": "3",
+      "fingerprint": "3f9aaeb9",
+      "revision": "4",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "a45101ff7084cc5efad25b0ca28fdf6ebac9dd54ebe35bef4a5ea72f5f750f0d",
-          "bytes": 280184
+          "sha256": "1c5845f7d5f5e4bd6b36791e45a99a5f9da26161b4625ed276c3b438dfa1cc8e",
+          "bytes": 281732
         },
         "rear": {
-          "sha256": "17aec2eafe9285a8555102a01a7cd3c27901817646a2a04fa5d1c55909513fd8",
-          "bytes": 304694
+          "sha256": "d0857a857608baa654df380a2d8fc186075c986f0546b73378618c24c7ceb891",
+          "bytes": 306134
         }
       }
     },
@@ -146,18 +146,18 @@
       }
     },
     "tn-motor-court-v1": {
-      "fingerprint": "7c4d6d6b",
-      "revision": "3",
+      "fingerprint": "fb37870f",
+      "revision": "4",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "dec9bbdc3d4ec3b7b9b97d332b33612075add7f51814af9cbe7951e299d1f855",
-          "bytes": 288772
+          "sha256": "91cc72fa87d65af23f9e811dca85e7e4b49f4371c6ae5fd28e1c6104a6e5f9de",
+          "bytes": 294556
         },
         "rear": {
-          "sha256": "3530f30f3803a2e74b50d1528d342542d03fed0816a86ced706103944cd661e0",
-          "bytes": 317152
+          "sha256": "a887e2c319fa0b4c02d4f4641543902033ed1f47161c4dc40c9317ce453eddb8",
+          "bytes": 300806
         }
       }
     },

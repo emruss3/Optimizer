@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Element } from '../../../engine/types';
 import BuildablePlansWorkspace from './BuildablePlansWorkspace';
@@ -13,6 +13,19 @@ const houses: Element[] = Array.from({ length: 30 }, (_, i) => ({
 afterEach(() => window.history.replaceState({}, '', '/'));
 
 describe('Buildable Plans neighborhood workspace', () => {
+  it('shows both matching catalog views on an expanded plan and resets the next plan to front', () => {
+    window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
+    render(<BuildablePlansWorkspace />);
+    const court = within(screen.getByTestId('plans-lib-tn-court-cottage-v1'));
+    fireEvent.click(court.getByRole('button', { name: 'Preview floor plans' }));
+    fireEvent.click(court.getByRole('button', { name: 'Rear view' }));
+    expect(court.getByRole('img', { name: 'Court Cottage · rear catalog exterior' })).toHaveAttribute('src', expect.stringMatching(/-rear\.webp\?v=/));
+    const lantern = within(screen.getByTestId('plans-lib-tn-lantern-narrow-v1'));
+    fireEvent.click(lantern.getByRole('button', { name: 'Preview floor plans' }));
+    expect(lantern.getByRole('img', { name: 'Lantern House · front catalog exterior' })).toHaveAttribute('src', expect.stringMatching(/-front\.webp\?v=/));
+    expect(court.queryByRole('button', { name: 'Rear view' })).not.toBeInTheDocument();
+  });
+
   it('allows search and selection across all lots, including past the former 24-lot limit', () => {
     window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=designer');
     const onOpenLotDesigner = vi.fn();

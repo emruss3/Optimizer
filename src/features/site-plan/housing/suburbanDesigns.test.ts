@@ -84,9 +84,9 @@ describe('suburban houses on Brittany Park and Nashboro frontage layouts', () =>
 
 });
 
-it.each(['tn-court-cottage-v1','tn-lantern-narrow-v1'])('places the revised %s on the same real frontage as revision 2', id => {
+it.each(['tn-court-cottage-v1','tn-lantern-narrow-v1'])('places the revised %s on the same real frontage as revision 3', id => {
   const houseId = 'sfv1-pad-1';
-  const old = commitConcept(id, houseId, bs.elements, site, null, '2');
+  const old = commitConcept(id, houseId, bs.elements, site, null, '3');
   const next = commitConcept(id, houseId, bs.elements, site);
   if (!old.ok) throw new Error(old.reason);
   if (!next.ok) throw new Error(next.reason);
@@ -95,5 +95,5 @@ it.each(['tn-court-cottage-v1','tn-lantern-narrow-v1'])('places the revised %s o
   expect(after.geometry).toEqual(before.geometry);
   expect(after.properties.homeEntry3857).toEqual(before.properties.homeEntry3857);
   expect(after.properties.homeVehicle3857).toEqual(before.properties.homeVehicle3857);
-  expect(resolveHomeRender(after.properties)).toMatchObject({ status: 'plan-model', revision: '3' });
+  expect(resolveHomeRender(after.properties)).toMatchObject({ status: 'plan-model', revision: '4' });
 });

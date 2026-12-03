@@ -78,6 +78,12 @@ function drawBay(kit: Kit, f: Frame, home: HomeDesign, frame: Mat, trim: Mat, wa
     kit.window(face, s, b - a, sill, head, { frame, sill: trim, casing: trim, grid: i === 1 ? [2, 2] : [1, 2], glazed: true,
       ...(home.exteriorDetail ? { insetJoinery: true, photoGlass: true, daylightRecess: { setback: 0.09, mullionWidth: 0.017 } } : {}),
       interiorDepth: 0.31 });
+    if (home.exteriorDetail?.pilot === 'lantern' && !kit.lite) {
+      const left = Math.max(0, a - 0.055), right = Math.min(face.len, b + 0.055);
+      kit.box(face, left, right, 0.003, 0.092, sill - 0.079, 0.038, tone(trim, 0.84));
+      kit.box(face, 0, face.len, 0.002, 0.084, z0 + 0.132, 0.031, tone(trim, 0.84));
+      kit.box(face, 0, face.len, 0.004, 0.084, z1 - 0.024, 0.026, tone(roof, 0.86));
+    }
     // a band of trim at the foot and the head of the bay
     kit.box(face, 0, face.len, -0.02, 0.04, z0 - 0.02, 0.16, trim);
     kit.box(face, 0, face.len, -0.02, 0.05, z1 - 0.18, 0.18, trim);
@@ -156,6 +162,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   const f = new Frame(front),
     [body, trimColor, accentColor] = home.palette;
   const detail = home.exteriorDetail;
+  const pilot = detail?.pilot;
   const finish = detail?.frontageFinish;
   const trim = color(trimColor),
     accent = color(accentColor, 'wood');
@@ -316,7 +323,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
           }
           if (photoFace && floor === 0 && !kit.lite)
             kit.box(wall, s - width / 2 - 0.06, s + width / 2 + 0.06, 0, 0.06, head + 0.015, 0.14, color('#55473b', 'wood'));
-          if (finish && !kit.lite && !w.other && w.face === 'front') {
+          if (finish && !kit.lite && !w.other && (w.face === 'front' || pilot)) {
             // Give the opening a projecting drip and a stepped sill, without
             // moving the window or extending the end trims through a party wall.
             const l = Math.max(0.015, s - width / 2 - 0.08);
@@ -336,7 +343,11 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
               : home.windowFrame ? { casing: trim } : {}),
             grid: photoFace ? (c.width >= 4 ? [4, 3] : [2, 3]) : bStreet && bFront && floor === 1 && c.width > 8 ? [3, 2] : bJoinery ? [2, 2] : c.width >= 4 ? [2, 2] : [1, 2],
             glazed: true,
-            ...(detail ? { daylightRecess: { setback: masonry ? 0.17 : 0.115, mullionWidth: 0.018 }, photoGlass: true } : {}),
+            ...(detail ? { daylightRecess: {
+              setback: masonry ? 0.17 : pilot === 'lantern' ? 0.088 : 0.115,
+              mullionWidth: pilot ? 0.025 : 0.018,
+              ...(pilot ? { wall: tone(trim, 0.68) } : {}),
+            }, photoGlass: true } : {}),
             interiorDepth: detail ? 0.42 : 0.31,
             roomBehindGlass: !!view,
           });
@@ -346,6 +357,11 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
             for (const edge of [s - width / 2, s + width / 2])
               kit.box(wall, edge - 0.028, edge + 0.028, depth, 0.025, z, head - z, trim);
             kit.box(wall, s - width / 2 - 0.07, s + width / 2 + 0.07, depth, 0.085, head, 0.083, trim);
+            if (pilot) {
+              const left = Math.max(0, s - width / 2 - 0.1), right = Math.min(wall.len, s + width / 2 + 0.1);
+              kit.box(wall, left, right, -0.018, 0.095, head + 0.085, 0.046, frontageTrim);
+              kit.box(wall, left, right, -0.12, 0.042, z - 0.03, 0.03, CONCRETE);
+            }
           }
           kit.garage(wall, s - width / 2, s + width / 2, z, head - z, {
             frame: trim,
@@ -372,7 +388,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
         } else {
           const photoEntry = photoFace && c.kind === 'entry';
           const bEntry = bJoinery && c.kind === 'entry';
-          const recessedEntry = !!detail && c.kind === 'entry';
+          const recessedEntry = !!detail && (c.kind === 'entry' || (pilot === 'cottage' && c.kind === 'garden'));
           const entryRecess = recessedEntry ? -0.115 : 0;
           if (recessedEntry && !kit.lite) {
             for (const edge of [s - width / 2, s + width / 2])
@@ -611,7 +627,9 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
         if (sill > eave) kit.box(front, a, b, -0.15, 0, eave, sill - eave, lap, 'body');
         if (head < eave + knee) kit.box(front, a, b, -0.15, 0, head, eave + knee - head, lap, 'body');
         kit.window(front, s, win.width * FT, sill, head, { frame, sill: trim, casing: trim, grid: [1, 2], glazed: true, interiorDepth: 0.31,
-          ...(detail ? { insetJoinery: true, photoGlass: true, daylightRecess: { setback: 0.105, mullionWidth: 0.017 } } : {}) });
+          ...(detail ? { insetJoinery: true, photoGlass: true, daylightRecess: pilot === 'lantern'
+            ? { setback: 0.092, mullionWidth: 0.024, wall: tone(trim, 0.68) }
+            : { setback: 0.105, mullionWidth: 0.017 } } : {}) });
       } else kit.box(front, 0, len, -0.15, 0, eave, knee, lap, 'body');
       for (const cheek of [faces.left, faces.right]) kit.box(cheek, 0, cheek.len, -0.15, 0, eave, knee, lap, 'body');
     }
@@ -695,7 +713,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
     else kit.shed(f,x*FT,(x+w)*FT,dLow,dHigh,top-.5,top,porchMetal,tone(porchMetal,.8));
     const support = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT)[rear ? 'front' : 'back'];
     for (const s of [0.25, w * FT - 0.25]) kit.box(support, s - 0.04, s + 0.04, 0, d * FT * 0.8, top - 0.42, 0.3, trim);
-    if (finish && !kit.lite && !rear) {
+    if (finish && !kit.lite && (!rear || pilot === 'lantern')) {
       const cx = (x+w/2)*FT, cy = (y+d*.64)*FT, z = top - .5*.36 - .081;
       const soffit = color('#464340','metalwork');
       kit.flat([f.p3(x*FT,dLow,top-.575),f.p3(x*FT,dHigh,top-.075),
@@ -711,6 +729,12 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   // Exact threshold anchors also drive the street/entry cameras and grade the first step to the walk.
   for (const w of wallsFor(home, 0))
     for (const c of w.cuts) {
+      if (pilot === 'cottage' && c.kind === 'garden') {
+        // A local service landing, not a promised access path through the yard.
+        kit.approach(face(f, w), (c.at - w.lo) * FT, 0, 1.22,
+          (c.width + 1.1) * FT, floorBase(home, 0) * FT, 'walk', CONCRETE, 0.2);
+        continue;
+      }
       if (c.kind !== 'entry' && c.kind !== 'garage') continue;
       const frontage = face(f, w),
         at = (c.at - w.lo) * FT;
