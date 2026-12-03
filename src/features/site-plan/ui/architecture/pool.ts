@@ -83,6 +83,27 @@ export function poolSeating(fit: PoolFit) {
   });
 }
 
+/** Low ornamental grasses in a compact built-in planter at the dry terrace.
+ * Local coordinates keep the plant crown and planter attached to the deck. */
+function terracePlanter(k: Kit, wall: Wall, s: number) {
+  const stone = mat(201,188,171,'concrete');
+  k.box(wall,s-.88,s+.88,.18,.86,DECK_TOP,.35,stone);
+  k.box(wall,s-.82,s+.82,.24,.80,DECK_TOP+.35,.017,mat(115,96,79,'mulch'));
+  const colors = [mat(108,119,70), mat(133,140,83), mat(159,153,99)];
+  for (const [j,ds] of [-.57,-.28,.03,.34,.61].entries()) {
+    const z = DECK_TOP + .365, x = s + ds, y = .49 + .13 * (j % 2);
+    for (let i = 0; i < 12; i++) {
+      const angle = i * 2.4 + j * 1.17, span = .09 + ((i + 2 * j) % 4) * .035;
+      const h = .15 + ((i * 7 + j * 3) % 10) * .021;
+      const [px,py] = on(wall,x + Math.cos(angle) * span,y + Math.sin(angle) * span);
+      const [ax,ay] = on(wall,x - .022 * Math.sin(angle),y + .022 * Math.cos(angle));
+      const [bx,by] = on(wall,x + .022 * Math.sin(angle),y - .022 * Math.cos(angle));
+      k.flat([[ax,ay,z],[bx,by,z],[px,py,z+h]],colors[(i + j) % colors.length]!);
+      k.flat([[bx,by,z],[ax,ay,z],[px,py,z+h]],colors[(i + j) % colors.length]!);
+    }
+  }
+}
+
 /** Furnish only dry deck outside the enclosure. Leave a straight 1.3 m
  * gate approach and require the entire set to be inside the deck polygon. */
 function arrivalTerrace(k: Kit, rings: number[][][], wall: Wall) {
@@ -92,6 +113,10 @@ function arrivalTerrace(k: Kit, rings: number[][][], wall: Wall) {
   if (!path) return;
   k.flat(box(s - 0.65, s + 0.65, 0.03, path).map(([x, y]) => [x, y, DECK_TOP + .004]), mat(218, 210, 194, 'concrete'));
   for (const sign of [-1, 1]) {
+    const planter = s + sign * 4.25;
+    // Allow the blade tips and the planter body only on surplus paving.
+    if (planter - .95 > .12 && planter + .95 < wall.len - .12 &&
+      fitsInside(rings, box(planter - .95, planter + .95, .12, .93))) terracePlanter(k,wall,planter);
     const a = s + sign * 1.85;
     if (!fitsInside(rings, box(a - 1.05, a + 1.05, 0.35, 2.55))) continue;
     k.box(wall, a - .045, a + .045, 1.39, 1.49, DECK_TOP, .60, METAL);

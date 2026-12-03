@@ -234,9 +234,9 @@ def shared_catalog(job, report):
 def _ground_photo_variation(nt, slot, base):
     """Small world-space weathering over photographic ground materials."""
     stops = {
-        "grass": ((0.79, 0.93, 0.78, 1), (1.13, 1.02, 0.89, 1)),
+        "grass": ((0.62, 0.77, 0.50, 1), (0.88, 1.03, 0.76, 1)),
         "asphalt": ((0.86, 0.86, 0.86, 1), (1.08, 1.07, 1.04, 1)),
-        "fresh-asphalt": ((0.92, 0.92, 0.90, 1), (1.06, 1.05, 1.01, 1)),
+        "fresh-asphalt": ((0.77, 0.76, 0.74, 1), (1.12, 1.10, 1.05, 1)),
         "concrete": ((0.91, 0.90, 0.86, 1), (1.05, 1.04, 1.02, 1)),
     }
     if slot not in stops:
@@ -255,6 +255,22 @@ def _ground_photo_variation(nt, slot, base):
     mult.inputs[0].default_value = 1.0
     nt.links.new(base, mult.inputs[1])
     nt.links.new(mix.outputs["Color"], mult.inputs[2])
+    if slot == "grass":
+        fibres = _noise(nt, 29.0, 2.0)
+        grain = nt.nodes.new("ShaderNodeMapRange")
+        grain.inputs["To Min"].default_value = 0.78
+        grain.inputs["To Max"].default_value = 1.14
+        nt.links.new(fibres.outputs["Fac"], grain.inputs["Value"])
+        return _mix(nt, mult.outputs["Color"], grain.outputs["Result"], 1.0)
+    if slot in ("asphalt", "fresh-asphalt"):
+        stones = _noise(nt, 65.0, 2.0)
+        grain = nt.nodes.new("ShaderNodeMapRange")
+        grain.inputs["From Min"].default_value = 0.29
+        grain.inputs["From Max"].default_value = 0.71
+        grain.inputs["To Min"].default_value = 0.74
+        grain.inputs["To Max"].default_value = 1.26
+        nt.links.new(stones.outputs["Fac"], grain.inputs["Value"])
+        return _mix(nt, mult.outputs["Color"], grain.outputs["Result"], 1.0)
     return mult.outputs["Color"]
 
 
@@ -283,7 +299,17 @@ def shared_texture_material(slot, entry):
     normal = nt.nodes.new("ShaderNodeNormalMap")
     normal.inputs["Strength"].default_value = entry["normal_strength"]
     link(image("normal", "Non-Color"), normal.inputs["Color"])
-    link(normal.outputs["Normal"], bsdf.inputs["Normal"])
+    if slot in ("asphalt", "fresh-asphalt", "grass"):
+        asphalt = slot != "grass"
+        micro = _noise(nt, 65.0 if asphalt else 29.0, 2.0)
+        bump = nt.nodes.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.28 if asphalt else 0.22
+        bump.inputs["Distance"].default_value = 0.0024 if asphalt else 0.0045
+        link(micro.outputs["Fac"], bump.inputs["Height"])
+        link(normal.outputs["Normal"], bump.inputs["Normal"])
+        link(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    else:
+        link(normal.outputs["Normal"], bsdf.inputs["Normal"])
     bsdf.inputs["Roughness"].default_value = entry["roughness"]
     if "roughness_map" in entry:
         link(image("roughness_map", "Non-Color"), bsdf.inputs["Roughness"])

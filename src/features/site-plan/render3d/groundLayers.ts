@@ -21,6 +21,10 @@ export const GROUND = {
   parcelLawn: 0.12,
   /** Per-lot lawn sheet and mulch-bed edge. Must stay below streetWalk*. */
   lotLawn: 0.14,
+  /** Display skins beneath finished reference contours, measured in the
+   * same pavement-offset frame. Not a change to the proposed elevations. */
+  referenceParcelLawn: 0.265,
+  referenceLotLawn: 0.275,
   /** Greenspace / wetland ground cover (never above paved walks). */
   greenspace: 0.14,
   /** Street sidewalk: near curb → far edge (slopes up from the planting strip). */
