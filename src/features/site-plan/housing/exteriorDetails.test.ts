@@ -14,7 +14,8 @@ it('upgrades the architecture of the 14 original catalog plans', () => {
 it.each(updated.map(h => [h.name, h] as const))('adds real exterior detail to %s without changing program, access or plan footprint', (_, home) => {
   const old = findAuthoredHome(home.id, '1')!;
   expect(old).toBeDefined();
-  expect(authoredHomeRevision(home)).toBe(home.exteriorDetail?.pilot ? '6' : '5');
+  const previousDepthRevision = home.exteriorDetail?.pilot ? 6 : 5;
+  expect(authoredHomeRevision(home)).toBe(String(previousDepthRevision + (home.exteriorDetail?.roofJoinery ? 1 : 0)));
   expect(authoredHomeModelFingerprint(home)).not.toBe(authoredHomeModelFingerprint(old));
   expect(program(home)).toEqual(program(old));
   expect(designBounds(home)).toEqual(designBounds(old));

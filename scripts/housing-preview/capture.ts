@@ -79,12 +79,14 @@ Object.assign(window, {
     // Put a front-load garage's driveway in the foreground, not at the far cropped edge.
     const frontAz = home.exteriorDetail?.depthFinish && frontGarage && frontGarage.point[0] < x + w / 2 - 1 ? -28 : 31;
     const catalogFrontAz = home.exteriorDetail?.pilot === 'court' ? 65 : home.bStreetPhoto ? 5 : home.bFrontDetail ? -31 : home.lanesPhotoFacade ? 11 : frontAz;
+    // These two rear angles had foreground landscape masking the authored house.
+    const clearRear = !block && (id === 'tn-crossfield-v1' || id === 'tn-lantern-narrow-v1');
     const catalogAz = catalogFrontAz * Math.PI / 180;
     const acrossX = Math.cos(catalogAz), acrossY = Math.sin(catalogAz);
     const silhouetteHalf = (w * Math.abs(acrossX) + d * Math.abs(acrossY)) / 2;
     const displayTrees = [[-1, 24, 0, 3], [1, 23, 0, 3.4], [-1, 35, -27, 3.4],
       [1, 38, 26, 4], [-1, 52, 39, 4.3], [1, 54, -44, 4.3]].map(([side, margin, depth, radiusM]) => {
-      const across = side! * (silhouetteHalf + margin!);
+      const across = side! * (silhouetteHalf + margin! + (clearRear ? 42 : 0));
       return { at: frame.fromFeet([
         x + w / 2 + across * acrossX - depth! * acrossY,
         y + d / 2 + across * acrossY + depth! * acrossX,
@@ -150,10 +152,27 @@ Object.assign(window, {
       const projected = new THREE.Vector3();
       const pictures: Record<string, string> = {};
       const proofViews: Record<string, { camera: JobCamera; sun: [number, number, number] }> = {};
-      const views: Array<['front' | 'rear' | 'side', number]> = lanesProof
+      // Include the receiving edge in fixture QA without adding a road or extending a drive.
+      const routeProof = id === 'pilot-motor-court' || id === 'envelope-tn-stonegate-two-story-v1';
+      const routePoints = routeProof ? elements.flatMap(e => {
+        if (!e.id.startsWith(houseId + '-home-') || e.properties.kind !== 'driveway' || e.geometry.type !== 'Polygon') return [];
+        return (e.geometry.coordinates as number[][][])[0]!.map(p => {
+          const [a = 0, b = 0] = data.toLocal(p);
+          return new THREE.Vector3(a, .06, -b);
+        });
+      }) : [];
+      const vehicle = target?.properties.homeVehicle3857 as [number, number] | undefined;
+      const garage = vehicle ? data.toLocal(vehicle) : undefined;
+      if (routeProof && (!routePoints.length || !garage)) throw new Error('No placed driveway geometry for ' + id);
+      const departure = garage ? new THREE.Vector3(garage[0], .06, -garage[1]) : null;
+      const edge = departure && routePoints.length
+        ? routePoints.reduce((a, b) => a.distanceToSquared(departure) >= b.distanceToSquared(departure) ? a : b) : null;
+      const roadSide = edge && departure ? edge.clone().sub(departure).normalize().multiplyScalar(2).add(edge) : null;
+      const views: Array<['front' | 'rear' | 'side' | 'arrival', number]> = lanesProof
         ? [['front', pairProof ? -34 : home.lanesPhotoFacade === 'A' || home.lanesPhotoFacade === 'G' ? -20 : home.fStreetPhoto ? 13 : 6], ['rear', 180]]
-        : [['front', id === 'pilot-alley-row' ? 10 : suburbanProof ? 12 : catalogFrontAz], ['rear', id === 'pilot-alley-row' ? 185 : suburbanProof ? 192 : 213]];
+        : [['front', id === 'pilot-alley-row' ? 10 : suburbanProof ? 12 : catalogFrontAz], ['rear', id === 'pilot-alley-row' ? 185 : suburbanProof ? 192 : clearRear ? catalogFrontAz + 180 : 213]];
       if (pilot || infillStudies[id]) views.push(['side', id === 'pilot-motor-court' ? 83 : id === 'pilot-alley-row' ? -49 : -44]);
+      if (routeProof) views.push(['arrival', id === 'pilot-motor-court' ? 60 : catalogFrontAz]);
       for (const [shot, az] of views) {
         const theta = az * Math.PI / 180, u = Math.sin(theta), v = Math.cos(theta);
         const sx = ux * u + uy * v, sy = ux * v - uy * u;
@@ -164,7 +183,8 @@ Object.assign(window, {
           : [sx * .58 - sy * .52, -sy * .58 - sx * .52, .62];
         // Frame the camera-facing parking/garage approach as well as the house.
         // This is the catalog display lot only, never a frontage or fit claim.
-        const arrivalPoints = !block && depthStudy ? display.paths.flatMap(p => {
+        const arrivalPoints = shot === 'arrival' && roadSide ? [...routePoints, roadSide]
+          : !block && depthStudy ? display.paths.flatMap(p => {
           if (p.kind !== 'driveway') return [];
           const [px, py, pw, pd] = p.rect;
           const viewing = py + pd <= y + .01 ? v > .45 : py >= y + d - .01 ? v < -.45
@@ -179,9 +199,13 @@ Object.assign(window, {
         const radius = Math.hypot(w, d) * 0.1524;
         let distance = alleyShot ? d * 0.1524 + 6.25 : Math.max(16, radius * 2.33, mz * (pairProof ? 2.22 : 3.05));
         for (let attempt = 0; ; attempt++) {
-          camera.position.set(cx + sx * distance, alleyShot ? 2.45 : pairProof ? 1.62 : block ? Math.max(2.0, mz * 0.31) : arrivalPoints.length ? 2.95 : 1.72, -cy + sy * distance);
+          camera.position.set(cx + sx * distance, shot === 'arrival' ? Math.max(mz * .7, distance * .20) : alleyShot ? 2.45 : pairProof ? 1.62 : block ? Math.max(2.0, mz * 0.31) : arrivalPoints.length ? 2.95 : 1.72, -cy + sy * distance);
           const lookAhead = alleyShot ? d * 0.1524 : arrivalPoints.length ? 1.4 : 0;
           const aim = new THREE.Vector3(cx + sx * lookAhead, mz * (alleyShot ? 0.35 : arrivalPoints.length ? .42 : .48), -cy + sy * lookAhead);
+          if (shot === 'arrival' && roadSide) {
+            aim.x += (roadSide.x - cx) * .23;
+            aim.z += (roadSide.z + cy) * .23;
+          }
           camera.lookAt(aim);
           if (offline) proofViews[shot] = { camera: cameraFromLiveView(camera, aim, 3840, 2160), sun: sunlight };
           camera.updateMatrixWorld();
@@ -193,7 +217,7 @@ Object.assign(window, {
             projected.copy(point).project(camera);
             return Math.abs(projected.x) < .96 && projected.y > -.96 && projected.z < 1;
           });
-          if (alleyShot || fits && (showsApproach || attempt >= 2)) break;
+          if (alleyShot || fits && (showsApproach || (shot !== 'arrival' && attempt >= 2))) break;
           if (attempt > 15) throw new Error('Unable to frame the full house: ' + id);
           distance *= 1.09;
         }

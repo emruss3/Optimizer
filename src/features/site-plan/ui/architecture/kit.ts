@@ -463,10 +463,33 @@ export class Kit {
    * Returns the height of the ridge above the eaves.
    */
   gable(f: Frame, s0: number, s1: number, d0: number, d1: number, zE: number, pitch: number, ridge: 's' | 'd',
-    o: { over: number | [number, number]; roof: Mat; wall?: Mat | null; frontWall?: Mat; fascia: Mat; ends?: [boolean, boolean]; rearHipRun?: number }): number {
+    o: { over: number | [number, number]; roof: Mat; wall?: Mat | null; frontWall?: Mat; fascia: Mat; ends?: [boolean, boolean]; rearHipRun?: number; soffit?: Mat }): number {
     const [OE, OR] = typeof o.over === 'number' ? [o.over, o.over] : o.over;
     const drop = pitch * OE, F = 0.2;
     const ends = o.ends ?? [true, true];
+    if (o.soffit && !o.rearHipRun) {
+      // Resolve both orientations in overhang coordinates. Rakes own the
+      // corners so the soffit strips meet without overlapping each other.
+      const [a0, a1, b0, b1] = ridge === 'd' ? [s0, s1, d0, d1] : [d0, d1, s0, s1];
+      const mid = (a0 + a1) / 2;
+      const p = (a: number, b: number) => {
+        const z = zE + pitch * Math.min(a - a0, a1 - a) - F;
+        return ridge === 'd' ? f.p3(a, b, z) : f.p3(b, a, z);
+      };
+      const returnStrip = (a: number, A: number, b: number, B: number) => {
+        const points = [p(a, b), p(a, B), p(A, B), p(A, b)];
+        this.flat(ridge === 'd' ? points : points.reverse(), o.soffit!);
+      };
+      if (OE > 0) {
+        returnStrip(a0 - OE, a0, b0, b1);
+        returnStrip(a1, a1 + OE, b0, b1);
+      }
+      if (OR > 0) for (const [i, b, B] of [[0, b0 - OR, b0], [1, b1, b1 + OR]]) {
+        if (!ends[i]) continue;
+        returnStrip(a0 - OE, mid, b, B);
+        returnStrip(mid, a1 + OE, b, B);
+      }
+    }
     if (ridge === 's') {
       const dm = (d0 + d1) / 2, rise = (pitch * (d1 - d0)) / 2, zR = zE + rise, zL = zE - drop;
       this.flat([f.p3(s0 - OR, d0 - OE, zL), f.p3(s1 + OR, d0 - OE, zL), f.p3(s1 + OR, dm, zR), f.p3(s0 - OR, dm, zR)], o.roof);

@@ -56,12 +56,12 @@
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "e3421c283abea74c37dd1b80c393d53315df5aa6fab34f3efd6436acbd9cdf98",
-          "bytes": 271918
+          "sha256": "76ce755d50f881a1008c95c9e0ad96840924393310f020a52baccc554d852a07",
+          "bytes": 229538
         },
         "rear": {
-          "sha256": "efda342ce705a6efe3999ac026f5d4f01ffaef763843661c7ea183e8433017d2",
-          "bytes": 417308
+          "sha256": "39180933c16beee30e30599c02027564f80f7c004693bfcb5d8898f82ed7259e",
+          "bytes": 202590
         }
       }
     },
@@ -82,18 +82,18 @@
       }
     },
     "tn-harpeth-ranch-v1": {
-      "fingerprint": "e8a4c157",
-      "revision": "5",
+      "fingerprint": "a6398234",
+      "revision": "6",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "e4a7b584d5aeb6e154eac7b15bd6f6732f86ab8ea4624b600497be61e217bc7c",
-          "bytes": 281030
+          "sha256": "b50c3735395475392c14e44415ec07eb215a5475386d93b1c9fa854f72fffac5",
+          "bytes": 271206
         },
         "rear": {
-          "sha256": "bec30fece0b703b8934f587279ea59ccb48e2b1be90a41c30c5a4c4d3b241ac3",
-          "bytes": 255302
+          "sha256": "e9b69f6e67ad870bb5546ad8cc2c77c6eb20a231397f34299615c1b4b8a5ebc6",
+          "bytes": 253540
         }
       }
     },
@@ -104,12 +104,12 @@
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "1b2228fb8415b859021248c526c6d72f696afc30d1b6fcb8ee800d66b696f8e7",
-          "bytes": 307680
+          "sha256": "b7be27ec83ef079c7ae848366237080ffbb0922111834d45754bebdc6251c1bf",
+          "bytes": 249162
         },
         "rear": {
-          "sha256": "cf53f7ec2bfcda8b9fceb9fbda29ed253516dc64dcd9e0465a56e7001a25cedc",
-          "bytes": 441272
+          "sha256": "016fa39f4228cd092d7d209affe9b9f482dacf9fddeac361cb70ef4be2dd1334",
+          "bytes": 238484
         }
       }
     },
@@ -146,18 +146,18 @@
       }
     },
     "tn-motor-court-v1": {
-      "fingerprint": "c47a1cc0",
-      "revision": "6",
+      "fingerprint": "cc004c49",
+      "revision": "7",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "2dcd9dd997ac3203b2a1464973374009be643c32c83e4be986dcd40e8d24380e",
-          "bytes": 343320
+          "sha256": "c6dfda8593e7e4a32c76740c419a3176e982c3d1f97813d033af1c8e10d8477e",
+          "bytes": 342222
         },
         "rear": {
-          "sha256": "97172293ebe0f070cb7b86baab41f375648410a07f246bb4652c32c141e37af4",
-          "bytes": 260480
+          "sha256": "c2cb8ec87dfbbd73c650dad1e872c532bcb3cad246b20261ba2bdace6db3dde7",
+          "bytes": 259226
         }
       }
     },
@@ -178,18 +178,18 @@
       }
     },
     "tn-stonegate-two-story-v1": {
-      "fingerprint": "11d9765c",
-      "revision": "5",
+      "fingerprint": "97774fa5",
+      "revision": "6",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "375218c1966f5b2481faef7f511a0b6f1b52e154c0e4e94f13895359363470e7",
-          "bytes": 258728
+          "sha256": "44058d3c071306ed3129c3fd4d2fae5a5948ccc4498f7c84b957ee8bc32860ee",
+          "bytes": 257656
         },
         "rear": {
-          "sha256": "f2ffbc6554398cd52cb303f1ec747981375790275c6c80b66f93f92c2de2fdee",
-          "bytes": 278550
+          "sha256": "3a2e9cb6093eb89ee4945d927fc2f3b1055c750265aba2016b3f53b5b34e2063",
+          "bytes": 277298
         }
       }
     },
@@ -338,18 +338,18 @@
       }
     },
     "tn-willowbend-ranch-v1": {
-      "fingerprint": "0cf450cd",
-      "revision": "5",
+      "fingerprint": "43e262ba",
+      "revision": "6",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "10ef317ef1b260c5d9cfa9fc2b021417ceebd8e9936a89ebc2d6d342931a0287",
-          "bytes": 277274
+          "sha256": "c7292eb80b04cb8bdf3e4e7dac9fb5181aac85ff28e9f0aae3cdce4a76e6cced",
+          "bytes": 276966
         },
         "rear": {
-          "sha256": "455b9cf5c9688db759c766a5bec264ff7a13b210b330a34c279e9ae41f415dd4",
-          "bytes": 276762
+          "sha256": "0bbc4bfa5e741a62beaae84170711a4a786bab926eb78b4d048bca01c4603ca2",
+          "bytes": 275874
         }
       }
     }

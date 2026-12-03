@@ -80,7 +80,7 @@ describe('suburban houses on Brittany Park and Nashboro frontage layouts', () =>
     expect(resolveHomeRender(house.properties)).toMatchObject({
       status: 'plan-model', revision: '1', modelFingerprint: authoredHomeModelFingerprint(stonegate),
     });
-    expect(authoredHomeRevision(findHome(stonegate.id)!)).toBe('5');
+    expect(authoredHomeRevision(findHome(stonegate.id)!)).toBe('6');
   });
 
 });

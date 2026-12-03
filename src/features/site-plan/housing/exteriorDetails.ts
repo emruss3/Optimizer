@@ -6,6 +6,8 @@ export interface ExteriorDetail {
   envelopeFinish?: true;
   /** Actual shadow lines and beam profiles, with the original envelope unchanged. */
   depthFinish?: true;
+  /** Finished eave and rake undersides without increasing the roof extent. */
+  roofJoinery?: true;
   /** Version-gated work orders; never applied to pinned older meshes. */
   pilot?: 'row' | 'cottage' | 'lantern' | 'court';
   /** Index-aligned with the modeled porches. Changes the support and soffit, not the footprint. */
@@ -100,5 +102,16 @@ export function detailDepthFinish(home: HomeDesign): HomeDesign {
   return home.exteriorDetail?.envelopeFinish ? {
     ...home, modelRevision: home.exteriorDetail.pilot ? '6' : '5',
     exteriorDetail: { ...home.exteriorDetail, depthFinish: true },
+  } : home;
+}
+
+const roofJoineryPilot = new Set([
+  'tn-stonegate-two-story-v1', 'tn-willowbend-ranch-v1', 'tn-harpeth-ranch-v1', 'tn-motor-court-v1',
+]);
+
+export function detailRoofJoinery(home: HomeDesign): HomeDesign {
+  return roofJoineryPilot.has(home.id) && home.exteriorDetail?.depthFinish ? {
+    ...home, modelRevision: String(Number(home.modelRevision) + 1),
+    exteriorDetail: { ...home.exteriorDetail, roofJoinery: true },
   } : home;
 }

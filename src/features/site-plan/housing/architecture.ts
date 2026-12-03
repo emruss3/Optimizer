@@ -27,7 +27,7 @@ const ROOF = mat(79, 76, 71, 'shingle'),
  * A hip roof over the box [x0, x1] by [y0, y1] (local metres), eaves at z, sloping at `pitch` on all four sides
  * with `over` of overhang; the ridge runs along the longer side. A dark fascia finishes the eaves.
  */
-function hipRoof(kit: Kit, f: Frame, x0: number, x1: number, y0: number, y1: number, z: number, pitch: number, over: number, roof: Mat): void {
+function hipRoof(kit: Kit, f: Frame, x0: number, x1: number, y0: number, y1: number, z: number, pitch: number, over: number, roof: Mat, soffit?: Mat): void {
   const ze = z - over * pitch;
   x0 -= over; x1 += over; y0 -= over; y1 += over;
   const run = Math.min(x1 - x0, y1 - y0) / 2, top = ze + run * pitch;
@@ -44,6 +44,18 @@ function hipRoof(kit: Kit, f: Frame, x0: number, x1: number, y0: number, y1: num
     kit.flat([P(x1, y0, ze), P(x1, y1, ze), P(b, cy, top)], roof);
     kit.flat([P(x0, y0, ze), P(x1, y0, ze), P(b, cy, top), P(a, cy, top)], roof);
     kit.flat([P(x1, y1, ze), P(x0, y1, ze), P(a, cy, top), P(b, cy, top)], roof);
+  }
+  if (soffit && over > 0) {
+    // Each hip plane owns one mitred strip. Its inside edge is the
+    // authored wall line and its outside edge joins the existing fascia.
+    const low = ze - 0.16, high = z - 0.16;
+    const corners = [[x0,y0],[x1,y0],[x1,y1],[x0,y1]];
+    const walls = [[x0+over,y0+over],[x1-over,y0+over],[x1-over,y1-over],[x0+over,y1-over]];
+    for (let i = 0; i < 4; i++) {
+      const n = (i + 1) % 4;
+      kit.flat([P(corners[i][0],corners[i][1],low),P(walls[i][0],walls[i][1],high),
+        P(walls[n][0],walls[n][1],high),P(corners[n][0],corners[n][1],low)],soffit);
+    }
   }
   const fascia = tone(roof, 0.8);
   for (const edge of Object.values(f.faces(x0, x1, y0, y1))) kit.box(edge, 0, edge.len, -0.02, 0.04, ze - 0.16, 0.16, fascia);
@@ -562,6 +574,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
     const roofFascia = trim;
     const gable = detail?.gableCladding;
     const over = detail?.overhangFt?.[i] != null ? detail.overhangFt[i]! * FT : 0.33;
+    const soffit = detail?.roofJoinery && !home.attached ? tone(roofFascia, 0.87) : undefined;
     if (wing.ridge === 'flat') {
       kit.prism(ring(wing.rect), z, 0.065, mat(100, 99, 93, 'membrane'), 'detail');
       for (const edge of Object.values(f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT))) {
@@ -586,7 +599,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       continue;
     }
     if (wing.ridge === 'hip') {
-      hipRoof(kit, f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, z, wing.pitch / 12, over, roofMat);
+      hipRoof(kit, f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, z, wing.pitch / 12, over, roofMat, soffit);
       if (!home.attached) kit.downspout(f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT).left, 0.24, 0.12, z - 0.15, trim);
       continue;
     }
@@ -602,6 +615,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       { over, roof: roofMat, wall: material, fascia: bPhoto ? darkRoof : photo ? color('#373639') : streetFinish ? streetFascia : roofFascia,
         ...(gable && end === home.levels.length && wing.ridge === 'depth' ? { frontWall: color(gable.color, surface[gable.finish]) } : {}),
         ...(photo && wing.first === 2 ? { frontWall: photoShake } : bPhoto && wing.first === 2 ? { frontWall: bBlue } : {}),
+        ...(soffit ? { soffit } : {}),
         ...(wing.rearHipRunFt ? { rearHipRun: wing.rearHipRunFt * FT } : {}),
         // The built B has an enclosed blue front gable above the open porch.
         ...(home.balconyScreen?.level === end - 1 ? { ends: [!!bDetail, true] } : {}) },
