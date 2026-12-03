@@ -5,6 +5,8 @@ import RezonePanel from './ui/RezonePanel';
 import { usePlanScenario } from './finance/usePlanScenario';
 import ForSaleFinancials, { forSaleCase, forSaleSpecs } from './finance/ForSaleFinancials';
 import { rentalBasis, rentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
+import { exportRentalWorkbook, exportForSaleWorkbook } from './finance/exportWorkbook';
+import { runForSale } from './finance/forSaleModel';
 import type { SubTab } from './finance/FinancialsV5';
 import { fetchProformaSources, type SourcesState } from './finance/sources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -158,7 +160,7 @@ import { ExhibitSheets } from './ui/ExhibitSheets';
 import { useArchStyle } from './ui/archStyle';
 import { DOCK_KEY, INSPECTOR_KEY } from './ui/workspaceLayout';
 import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTabs';
-import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, OVERVIEW_PLAN_ASPECT, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
+import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, OVERVIEW_PLAN_ASPECT, type DocumentsWorkbook, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
 import { BUILD_SHA, BUILD_STAMP } from '../../lib/buildInfo';
 import { FinancialsV5 } from './finance/FinancialsV5';
 import { currentResult, designStateOf, pricingIdentity, takeoffGaps, type TakeoffSheet } from './api/designGate';
@@ -5406,6 +5408,41 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     { key: 'financials', label: 'Financials & sensitivity', status: impactState.status === 'done' ? 'included' : 'pending', detail: impactState.status === 'done' ? `The proforma for this revision (${assumptionsLabel(financialsOpt)}).` : 'Price the plan in Financials.' },
     { key: 'diligence', label: 'Open diligence', status: displayElements.length ? 'included' : 'pending', detail: displayElements.length ? 'The Code Compliance findings and their evidence.' : 'Nothing is checked until a plan is drawn.' },
   ];
+  // The Excel workbook from Documents (owner, 12-02: "the option to export it in the documents section as well"): the
+  // file the Financials tab writes, from the same priced plan, database inputs, case and edits.
+  const documentsWorkbook: DocumentsWorkbook = (() => {
+    const finSrc = sourcesForParcel?.status === 'done' ? sourcesForParcel.data : null;
+    const sheet = financialsSheet;
+    const address = parcel.address ?? `Parcel ${parcelIdStr}`;
+    const planLine = [rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null;
+    const blocked = !sheet ? 'Draw a plan first.'
+      : !designReady ? 'This plan cannot be priced yet. Open Financials to see why.'
+      : pricedFin && finSrc ? null
+      : sourcesForParcel?.status === 'error' ? 'The database inputs did not load. Open Financials to retry.'
+      : financialsCurrent.status === 'done' || financialsCurrent.status === 'error' ? 'This plan has no proforma yet. Open Financials to see why.'
+      : 'The plan is being priced. The workbook is ready when that finishes.';
+    const rental = sheet?.kind === 'mf';
+    return {
+      detail: rental
+        ? `The rental proforma for this revision (${v5Current}) as a workbook, with live formulas and every input sourced.`
+        : 'The for-sale proforma for this revision: the rolling build-and-sell cadence as live formulas.',
+      blocked,
+      onNewRelease: moveToNewRelease,
+      run: async () => {
+        if (!sheet || !pricedFin || !finSrc) return;
+        if (sheet.kind === 'mf') {
+          await exportRentalWorkbook({
+            fin: pricedFin, planBasis: rentalBasis(pricedFin, finSrc, sheet, mappedAcres ?? null), overrides: v5Overrides, current: v5Current,
+            address: parcel.address ?? parcelIdStr, zoning: parcel.zoning ?? null, planLine,
+          });
+          return;
+        }
+        const specs = forSaleSpecs(pricedFin, finSrc, sheet.units ?? 0, sheet.kind);
+        const { values } = forSaleCase(specs, fsOverrides);
+        await exportForSaleWorkbook({ specs, edits: fsOverrides, values, result: runForSale(values), address, planLine });
+      },
+    };
+  })();
   return (
     // with the studio docked beside it (wide screens) the workspace gives up that width, so the drawing
     // reflows beside the studio instead of lying under it (handoff 11-27)
@@ -6645,6 +6682,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               buildOmDeckInput={audience => omDeckInput(audience, stillState.status === 'done' ? stillState.src : null, omImpressions.apply(omHero.pack))}
               omMediaBusy={omHero.busy}
               omImpressions={omImpressions}
+              workbook={documentsWorkbook}
               onGenerateOmDeck={async audience => {
                 let downloadOmDeck: typeof import('./om/buildOmDeck').downloadOmDeck;
                 try {

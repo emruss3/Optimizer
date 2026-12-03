@@ -12,6 +12,8 @@ import { COMPLIANCE_LABEL, type ComplianceFinding, type ComplianceStatus } from 
 import type { HardConstraints } from '../api/plannerContext';
 import type { ScheduleRow } from '../api/exhibitSchedule';
 import { EXPORT_COPY, type ExportChoice } from './ExportMenu';
+import { workbookFailure, type WorkbookFailure } from '../finance/exportFailure';
+import { WorkbookFailureNotice } from '../finance/WorkbookFailureNotice';
 import { impactRows } from '../api/financialImpact';
 import type { ImpactState } from './FinancialImpact';
 import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
@@ -931,6 +933,50 @@ const OmImpressionsPanel: React.FC<Pick<OmImpressions, 'state' | 'use' | 'setUse
   );
 };
 
+/** The Excel workbook as Documents offers it. */
+export interface DocumentsWorkbook {
+  /** what the file is, for this plan and case */
+  detail: string;
+  /** why it cannot be downloaded yet; null when it can */
+  blocked: string | null;
+  /** writes and downloads the workbook */
+  run: () => Promise<void>;
+  /** opens the current release when this tab's is gone, keeping the plan */
+  onNewRelease?: (() => void) | undefined;
+}
+
+/** The workbook's row in Exports: a download, not a sheet to open, so it shows its own progress and any failure. */
+const WorkbookRow: React.FC<{ workbook: DocumentsWorkbook }> = ({ workbook }) => {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [failure, setFailure] = useState<WorkbookFailure | null>(null);
+  const why = workbook.blocked;
+  async function run() {
+    if (busy || why) return;
+    setBusy(true); setDone(false); setFailure(null);
+    try {
+      await workbook.run();
+      setDone(true);
+    } catch (e) {
+      setFailure(await workbookFailure(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <li className="py-2" data-testid="documents-workbook" data-status={busy ? 'working' : failure ? 'failed' : done ? 'done' : why ? 'blocked' : 'ready'}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-sm text-gray-900">Financial model (Excel)</span>
+          <span className="block text-xs text-gray-500" data-testid="documents-workbook-detail">{why ?? (done ? 'Downloaded. ' : '') + workbook.detail}</span>
+        </span>
+        <button type="button" disabled={!!why || busy} onClick={() => void run()} data-testid="documents-export-workbook" className="flex-shrink-0 rounded-md border border-gray-300 bg-white px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-40">{busy ? 'Building…' : 'Download'}</button>
+      </div>
+      {failure && <div className="mt-2"><WorkbookFailureNotice failure={failure} onRefresh={workbook.onNewRelease} testId="documents-workbook-failed" /></div>}
+    </li>
+  );
+};
+
 export const DocumentsPage: React.FC<{
   address: string;
   schemeName: string;
@@ -950,10 +996,12 @@ export const DocumentsPage: React.FC<{
   omMediaBusy?: boolean;
   /** The optional AI impressions of the deck's model views (om/omImpressions): asked for here, never automatic. */
   omImpressions?: Pick<OmImpressions, 'state' | 'use' | 'setUse' | 'make'>;
+  /** The financial model as an Excel workbook: the file the Financials tab's Export Excel writes, for the same case and edits. */
+  workbook?: DocumentsWorkbook | undefined;
   stillDataUrl?: string | null;
 }> = ({
   address, schemeName, revision, saved, parts, planSvg, choices, blocked,
-  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null, omMediaBusy = false, omImpressions,
+  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null, omMediaBusy = false, omImpressions, workbook,
   stillDataUrl = null,
 }) => {
   const set = choices.find(c => c.key === 'set');
@@ -1018,6 +1066,7 @@ export const DocumentsPage: React.FC<{
                   </li>
                 );
               })}
+              {workbook && <WorkbookRow workbook={workbook} />}
             </ul>
           </Card>
         </div>
