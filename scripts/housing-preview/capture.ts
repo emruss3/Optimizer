@@ -17,13 +17,20 @@ import { commitConceptBatch } from '../../src/features/site-plan/housing/carry';
 import { catalogFrontFinish, catalogGround, catalogSurfaces } from './catalogGround';
 import { SUBURBAN_DESIGN_IDS } from '../../src/features/site-plan/housing/suburbanDesigns';
 
-function suburbanSite() {
+const infillStudies: Readonly<Record<string, string>> = {
+  'brittany-court': 'tn-court-cottage-v1',
+  'brittany-lantern': 'tn-lantern-narrow-v1',
+};
+function suburbanSite(id: string) {
   const { elements } = sfV1ToElements(brittany.plan as unknown as SfV1Response);
   const site = brittany.siteBoundary as Element['geometry'];
-  const placed = commitConceptBatch([
-    { houseId: 'sfv1-pad-1', designId: SUBURBAN_DESIGN_IDS[0] },
-    { houseId: 'sfv1-pad-11', designId: SUBURBAN_DESIGN_IDS[1] },
-  ], elements, site);
+  const infill = infillStudies[id];
+  const placed = commitConceptBatch(infill
+    ? [{ houseId: 'sfv1-pad-1', designId: infill }]
+    : [
+      { houseId: 'sfv1-pad-1', designId: SUBURBAN_DESIGN_IDS[0] },
+      { houseId: 'sfv1-pad-11', designId: SUBURBAN_DESIGN_IDS[1] },
+    ], elements, site);
   if (!placed.ok) throw new Error(placed.reason);
   return { elements: placed.elements, site };
 }
@@ -44,10 +51,10 @@ Object.assign(window, {
     trace('building display fixture');
     const pairProof = id === 'lanes-ag';
     const lanesProof = pairProof || /^lot-(37|38|39|40|41|42|43|44|45|46|47|48|49|53|55|56)$/.test(id);
-    const suburbanProof = /^brittany-(1|11)$/.test(id);
+    const suburbanProof = /^brittany-(1|11)$/.test(id) || !!infillStudies[id];
     const imageWidth = lanesProof || suburbanProof ? 3840 : 1920, imageHeight = lanesProof || suburbanProof ? 2160 : 1080;
-    const block = lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite() : null;
-    const target = block?.elements.find(e => e.id === (lanesProof ? 'lanes-house-' + (pairProof ? '56' : id.slice(4)) : 'sfv1-pad-' + id.slice(9)));
+    const block = lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite(id) : null;
+    const target = block?.elements.find(e => e.id === (lanesProof ? 'lanes-house-' + (pairProof ? '56' : id.slice(4)) : 'sfv1-pad-' + (infillStudies[id] ? '1' : id.slice(9))));
     if (block && !target?.properties.homeOrigin) throw new Error('No placed house on ' + id);
     const home = findHome(target?.properties.housingDesignId ?? id);
     if (!home) throw new Error('Unknown home: ' + id);

@@ -6,6 +6,7 @@ export interface ExteriorDetail {
   porches?: PorchDetail[];
   masonry?: 'ashlar';
   joinery?: 'craft' | 'quiet';
+  frontageFinish?: 'painted' | 'stone' | 'timber' | 'iron';
   gableCladding?: { color: string; finish: Finish };
   /** Street cornice for flat-roof attached homes. No projection through a party wall. */
   cornice?: boolean;
@@ -45,7 +46,22 @@ const frontageJoinery: Readonly<Record<string,'craft'|'quiet'>> = {
   'tn-lockeland-cottage-v1': 'craft',
 };
 
+const frontageFinishes: Readonly<Record<string, [NonNullable<ExteriorDetail['joinery']>, NonNullable<ExteriorDetail['frontageFinish']>]>> = {
+  'tn-alley-row-v1': ['quiet', 'iron'],
+  'tn-motor-court-v1': ['craft', 'stone'],
+  'tn-garden-infill-v1': ['craft', 'timber'],
+  'tn-lantern-narrow-v1': ['quiet', 'iron'],
+  'tn-corner-porch-v1': ['craft', 'painted'],
+  'tn-crossfield-v1': ['quiet', 'stone'],
+  'tn-meadow-ranch-v1': ['craft', 'timber'],
+  'tn-pocket-cottage-v1': ['quiet', 'painted'],
+  'tn-court-cottage-v1': ['quiet', 'stone'],
+};
+
 export function detailFrontageJoinery(home: HomeDesign): HomeDesign {
+  const finish = frontageFinishes[home.id];
+  if (finish && home.exteriorDetail)
+    return { ...home, modelRevision: '3', exteriorDetail: { ...home.exteriorDetail, joinery: finish[0], frontageFinish: finish[1] } };
   const joinery = frontageJoinery[home.id];
   return joinery && home.exteriorDetail
     ? { ...home, modelRevision: '3', exteriorDetail: { ...home.exteriorDetail, joinery } }

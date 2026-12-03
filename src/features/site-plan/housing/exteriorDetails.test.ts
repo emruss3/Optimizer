@@ -28,9 +28,10 @@ it.each(updated.map(h => [h.name, h] as const))('adds real exterior detail to %s
   for (const call of garage.mock.calls) expect(call[6]).toBeLessThan(0);
 });
 
-it('adds five catalog joinery revisions while retaining the pinned older geometry', () => {
+it('gives all 14 non-Lanes plans frontage joinery without losing pinned revision 2', () => {
   const improved = updated.filter(h => h.exteriorDetail?.joinery);
-  expect(improved).toHaveLength(5);
+  expect(improved).toHaveLength(14);
+  expect(improved.filter(h => h.exteriorDetail?.frontageFinish)).toHaveLength(9);
   for (const home of improved) {
     const old = findAuthoredHome(home.id, '2')!;
     expect(old.exteriorDetail?.joinery).toBeUndefined();
@@ -41,4 +42,27 @@ it('adds five catalog joinery revisions while retaining the pinned older geometr
     expect(mesh(home).flats.filter(p => p.surface === 'interior-light').length)
       .toBeGreaterThan(mesh(old).flats.filter(p => p.surface === 'interior-light').length);
   }
+});
+
+it('keeps Alley Row trim within its party walls and does not add side glazing', () => {
+  const h = findAuthoredHome('tn-alley-row-v1')!;
+  const old = findAuthoredHome(h.id, '2')!;
+  const make = (design: typeof h) => drawHome(new Kit(h.id,h.name),design);
+  const a = make(h), b = make(old);
+  expect(a.glass.length).toBe(b.glass.length);
+  const width = h.volumes[0]!.rect[2]*.3048;
+  const bounds = (mesh: typeof a) => mesh.slabs.flatMap(part => part.polygon.flat()).map(p => p[0]!);
+  expect(Math.min(...bounds(a))).toBeGreaterThanOrEqual(Math.min(...bounds(b)) - 1e-6);
+  expect(Math.max(...bounds(a))).toBeLessThanOrEqual(Math.max(width,...bounds(b))+1e-6);
+});
+
+it.each([
+  ['tn-alley-row-v1', '2dc512df'], ['tn-corner-porch-v1', 'b93fc7fd'],
+  ['tn-court-cottage-v1', '558f1ea6'], ['tn-crossfield-v1', 'bc5858b1'],
+  ['tn-garden-infill-v1', '717bc3ec'], ['tn-lantern-narrow-v1', 'b291ef2e'],
+  ['tn-meadow-ranch-v1', '51e09db2'], ['tn-motor-court-v1', 'fcbd2dd4'],
+  ['tn-pocket-cottage-v1', 'e48bef2c'],
+])('preserves the production revision 2 fingerprint for %s', (id, fingerprint) => {
+  const home = findAuthoredHome(id, '2');
+  expect(home && authoredHomeModelFingerprint(home)).toBe(fingerprint);
 });

@@ -156,8 +156,12 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   const f = new Frame(front),
     [body, trimColor, accentColor] = home.palette;
   const detail = home.exteriorDetail;
+  const finish = detail?.frontageFinish;
   const trim = color(trimColor),
     accent = color(accentColor, 'wood');
+  const frontageTrim = finish === 'iron' ? color('#46433d', 'metalwork')
+    : finish === 'stone' ? color('#b2a58d', 'concrete')
+    : finish === 'timber' ? color('#998064', 'wood') : tone(trim, 0.93);
   // what the design's own pictures fix: the roof, the window frames, the entry door
   const roofMat = home.roof === 'metal' ? DARK_METAL : ROOF,
     porchMetal = home.roof === 'metal' ? DARK_METAL : METAL,
@@ -312,6 +316,18 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
           }
           if (photoFace && floor === 0 && !kit.lite)
             kit.box(wall, s - width / 2 - 0.06, s + width / 2 + 0.06, 0, 0.06, head + 0.015, 0.14, color('#55473b', 'wood'));
+          if (finish && !kit.lite && !w.other && w.face === 'front') {
+            // Give the opening a projecting drip and a stepped sill, without
+            // moving the window or extending the end trims through a party wall.
+            const l = Math.max(0.015, s - width / 2 - 0.08);
+            const r = Math.min(wall.len - 0.015, s + width / 2 + 0.08);
+            kit.box(wall, l, r, -0.008, finish === 'stone' ? 0.122 : 0.091, sill - 0.082, 0.052, frontageTrim);
+            if (top - head > 0.09) {
+              const h = finish === 'stone' ? 0.068 : 0.044;
+              kit.box(wall, l, r, 0.004, 0.056, head + 0.01, h, frontageTrim);
+              kit.box(wall, l, r, 0.012, 0.083, head + h + 0.006, 0.014, tone(frontageTrim, 1.05));
+            }
+          }
           kit.window(wall, s, width, sill, head, {
             frame: photoFace ? photoWindow : bJoinery ? bFrame : frame,
             sill: photoFace ? photoWindow : bJoinery ? bFrame : masonry ? mat(177, 161, 138, 'concrete') : trim,
@@ -370,7 +386,15 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
           }, entryRecess);
           if (photoEntry && !kit.lite)
             kit.box(wall, s - width / 2 - 0.1, s + width / 2 + 0.1, 0, 0.065, head + 0.08, 0.13, color('#55473b', 'wood'));
-          if (c.kind === 'entry') kit.lamp(wall, s + width / 2 + 0.18, head - 0.22);
+          if (c.kind === 'entry') {
+            kit.lamp(wall, s + width / 2 + 0.18, head - 0.22);
+            if (finish && !kit.lite) {
+              const left = Math.max(0.012,s-width/2-0.105), right = Math.min(wall.len-.012,s+width/2+.105);
+              if (top-head>.12)
+                kit.box(wall,left,right,.01,.084,head+.057,.065,frontageTrim);
+              kit.box(wall,left,right,entryRecess,.021,z-.022,.022,mat(150,143,129,'concrete'));
+            }
+          }
         }
       }
       bodySegment(low, w.hi, z, top);
@@ -533,6 +557,10 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
         kit.box(street, 0, street.len, -0.04, 0.155, z + 0.19, 0.105, cap);
         kit.box(street, 0, street.len, 0, 0.086, z + 0.08, 0.068, cap);
         kit.box(street, 0, street.len, 0, 0.047, z - 0.08, 0.095, tone(material, 0.87));
+        if (finish === 'iron') for (let u = 0.18; u < street.len - 0.12; u += 0.29) {
+          kit.box(street,u-.034,u+.034,0,.057,z-.13,.15,tone(material,.78));
+          kit.box(street,u-.043,u+.043,.02,.085,z-.035,.06,cap);
+        }
       }
       continue;
     }
@@ -605,17 +633,12 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
       wallY = rear ? y : y + d;
     const eave = top - 0.16,
       ridge = top + 0.24;
-    kit.shed(
-      f,
-      (x - 0.6) * FT,
-      (x + w + 0.6) * FT,
-      (Math.min(edge, wallY) - 0.4) * FT,
-      (Math.max(edge, wallY) + 0.4) * FT,
-      rear ? ridge : eave,
-      rear ? eave : ridge,
-      porch.finish === 'metal' ? porchMetal : roofMat,
-      trim,
-    );
+    const x0 = (x-.6)*FT, x1 = (x+w+.6)*FT;
+    const y0 = (Math.min(edge,wallY)-.4)*FT, y1 = (Math.max(edge,wallY)+.4)*FT;
+    const e0 = rear ? ridge : eave, e1 = rear ? eave : ridge;
+    if (finish && porch.finish === 'metal' && !kit.lite)
+      standingSeam(kit,f,x0,x1,rear ? y1 : y0,rear ? y0 : y1,eave,ridge,porchMetal,trim);
+    else kit.shed(f,x0,x1,y0,y1,e0,e1,porch.finish === 'metal' ? porchMetal : roofMat,trim);
     const support = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT)[rear ? 'back' : 'front'];
     const profile = detail?.porches?.[i];
     const posts = Math.max(2, Math.ceil((w - 1) / 10) + 1);
@@ -666,9 +689,24 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
     const top = home.levels.length > 1 ? floorBase(home, 1) * FT - 0.1 : 8.6 * FT;
     // in front of the house it slopes down toward the street; behind it, down toward the yard
     const rear = y >= home.volumes[0]!.rect[1] + home.volumes[0]!.rect[3] - 1e-6;
-    kit.shed(f, x * FT, (x + w) * FT, (rear ? y + d : y) * FT, (rear ? y : y + d) * FT, top - 0.5, top, porchMetal, tone(porchMetal, 0.8));
+    const dLow = (rear ? y+d : y)*FT, dHigh = (rear ? y : y+d)*FT;
+    if (finish && !kit.lite)
+      standingSeam(kit,f,x*FT,(x+w)*FT,dLow,dHigh,top-.5,top,porchMetal,tone(porchMetal,.8));
+    else kit.shed(f,x*FT,(x+w)*FT,dLow,dHigh,top-.5,top,porchMetal,tone(porchMetal,.8));
     const support = f.faces(x * FT, (x + w) * FT, y * FT, (y + d) * FT)[rear ? 'front' : 'back'];
     for (const s of [0.25, w * FT - 0.25]) kit.box(support, s - 0.04, s + 0.04, 0, d * FT * 0.8, top - 0.42, 0.3, trim);
+    if (finish && !kit.lite && !rear) {
+      const cx = (x+w/2)*FT, cy = (y+d*.64)*FT, z = top - .5*.36 - .081;
+      const soffit = color('#464340','metalwork');
+      kit.flat([f.p3(x*FT,dLow,top-.575),f.p3(x*FT,dHigh,top-.075),
+        f.p3((x+w)*FT,dHigh,top-.075),f.p3((x+w)*FT,dLow,top-.575)],soffit);
+      const disc = (radius:number,h:number) => Array.from({length:12},(_,i) => {
+        const a = -i*Math.PI/6;
+        return f.p3(cx+radius*Math.cos(a),cy+radius*Math.sin(a),h);
+      });
+      kit.flat(disc(.07,z),frontageTrim);
+      kit.flat(disc(.043,z-.004),mat(245,225,193,'interior-light'));
+    }
   }
   // Exact threshold anchors also drive the street/entry cameras and grade the first step to the walk.
   for (const w of wallsFor(home, 0))

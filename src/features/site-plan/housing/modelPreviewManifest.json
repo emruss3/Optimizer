@@ -2,62 +2,62 @@
   "schemaVersion": 1,
   "models": {
     "tn-alley-row-v1": {
-      "fingerprint": "2dc512df",
-      "revision": "2",
+      "fingerprint": "c5ea251d",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "7564924332579f10e02b94ee201b444b192a0b4e0a36e338156663181c81cf5a",
-          "bytes": 377230
+          "sha256": "ebee907c51e0e45e21485766066cf02f68ada5e26393de6545ed66a7663fcbbc",
+          "bytes": 379516
         },
         "rear": {
-          "sha256": "271d6cbc51aaee9a170b9a4eaf2a1e24d157a6d78afaf31eb27c9a95dff81451",
-          "bytes": 374488
+          "sha256": "2f10ceae0e5f12db0c57ae255e3dc1a1d4d9b7abc89e67cc1a900b9f9475dad9",
+          "bytes": 374940
         }
       }
     },
     "tn-corner-porch-v1": {
-      "fingerprint": "b93fc7fd",
-      "revision": "2",
+      "fingerprint": "93afcd72",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "c457d993cd73bb835ec100ec1c0bf8a6c2bdf21f214e6d317774b545a5b360cb",
-          "bytes": 274626
+          "sha256": "03f34030862e1d01e77604d5774e929b1d2a1dcc678d9300f8b2d1e9c46a8590",
+          "bytes": 277544
         },
         "rear": {
-          "sha256": "e6a4e32f3614f34bf2e6adcd114f7994f3153eba1932ca4b4d82a4f1d824d559",
-          "bytes": 242642
+          "sha256": "c9a3e4c5ee01be6d5eb3ee462b09490daf8f414a1b5a36317d6f6d2c4ee30e89",
+          "bytes": 244152
         }
       }
     },
     "tn-court-cottage-v1": {
-      "fingerprint": "558f1ea6",
-      "revision": "2",
+      "fingerprint": "cac94da1",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "e21db58466125fc93bd4f562cf73848804da90dff3c501bdfa66fd0c0b503471",
-          "bytes": 320270
+          "sha256": "16f9914f151051892be088b211f2d4b1c0fd1c3fd94620f725b3c213b4b48149",
+          "bytes": 323066
         },
         "rear": {
-          "sha256": "0db84dfbfae106513428d478bfc990f9b55c4994a5e7196b734e5257b03f2341",
-          "bytes": 252278
+          "sha256": "e9ea738c8e55d56c1199202c151ddcadec1a29318584db5b4bca96ac6f2d7f37",
+          "bytes": 252628
         }
       }
     },
     "tn-crossfield-v1": {
-      "fingerprint": "bc5858b1",
-      "revision": "2",
+      "fingerprint": "ffab8304",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "cecf6828aa897481165581c17d7ccb160789903dce2e22a69b4b160fdfdf7105",
-          "bytes": 287750
+          "sha256": "39673dda89e1f24a033b3799fbff1da7438d8be423b06864a3a4cb846f5e9d15",
+          "bytes": 291288
         },
         "rear": {
           "sha256": "a86744cc648ee149cfead01585d887db8ff5f6266a088b4b45e01963b5c61955",
@@ -66,18 +66,18 @@
       }
     },
     "tn-garden-infill-v1": {
-      "fingerprint": "717bc3ec",
-      "revision": "2",
+      "fingerprint": "a46c99cd",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "55fe719d65222b32f65ad3efb5372ebddeb8149e03752495ef99c41d107f203e",
-          "bytes": 352208
+          "sha256": "9a699781d3055deaedba6dd3bbf2e108f663de3db7b32077cf57657ea6bcb465",
+          "bytes": 353440
         },
         "rear": {
-          "sha256": "cfa7dc366d17022ebd652354931bbe8d1e9da771497096ca732aa4d2343c7f3c",
-          "bytes": 288612
+          "sha256": "73fa3cb589297827609712dc40cd9cd53ac683a88ae8ef2afa43b5d2a98d2b70",
+          "bytes": 299184
         }
       }
     },
@@ -98,18 +98,18 @@
       }
     },
     "tn-lantern-narrow-v1": {
-      "fingerprint": "b291ef2e",
-      "revision": "2",
+      "fingerprint": "06d7f8f2",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "1013e391c9a703eb07143762b2c7bf011a7c88250f00b688a808aefb007ad702",
-          "bytes": 279340
+          "sha256": "a45101ff7084cc5efad25b0ca28fdf6ebac9dd54ebe35bef4a5ea72f5f750f0d",
+          "bytes": 280184
         },
         "rear": {
-          "sha256": "d405eeb7fc7109aee89aeaec055b7885506ebcce545924deb1937563ca1635a2",
-          "bytes": 304108
+          "sha256": "17aec2eafe9285a8555102a01a7cd3c27901817646a2a04fa5d1c55909513fd8",
+          "bytes": 304694
         }
       }
     },
@@ -130,14 +130,14 @@
       }
     },
     "tn-meadow-ranch-v1": {
-      "fingerprint": "51e09db2",
-      "revision": "2",
+      "fingerprint": "4432306b",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "1510cc40d6516014f644fcaf788753df480fc49d605fa7fa4f32b11976cc3bcc",
-          "bytes": 314082
+          "sha256": "18ce240e22dc48d994dcd43bf6a9d730219590dee74880a33449de186a5330b0",
+          "bytes": 317650
         },
         "rear": {
           "sha256": "22d0f3e5e78caac36bb0ff9aad384631c2cf53813acfe6e10d86be0ece37fb48",
@@ -146,14 +146,14 @@
       }
     },
     "tn-motor-court-v1": {
-      "fingerprint": "fcbd2dd4",
-      "revision": "2",
+      "fingerprint": "7c4d6d6b",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "ca96c05486f3a5a99088be0b37778954d8436b78ac08c77d28e057ace9e0cda1",
-          "bytes": 286354
+          "sha256": "dec9bbdc3d4ec3b7b9b97d332b33612075add7f51814af9cbe7951e299d1f855",
+          "bytes": 288772
         },
         "rear": {
           "sha256": "3530f30f3803a2e74b50d1528d342542d03fed0816a86ced706103944cd661e0",
@@ -162,18 +162,18 @@
       }
     },
     "tn-pocket-cottage-v1": {
-      "fingerprint": "e48bef2c",
-      "revision": "2",
+      "fingerprint": "2bce506b",
+      "revision": "3",
       "width": 1920,
       "height": 1080,
       "views": {
         "front": {
-          "sha256": "771f4fe2c690a84a35fd78ee0fd765edd5dc799f00d492bdaa0c4b7d0213b289",
-          "bytes": 295628
+          "sha256": "72cb9ea6df136d0be148926a7383d5f450ef1ab6f7e77ab59e70347f9e95e2b1",
+          "bytes": 297442
         },
         "rear": {
-          "sha256": "c357094497b8695c71f30f421ee643f8b108f43b34d397af2bf2e8afc914253d",
-          "bytes": 230116
+          "sha256": "b2926f2b0cf5592380a81389ae8a85f6c4d105265e511296447a9404e5a1f814",
+          "bytes": 230118
         }
       }
     },
