@@ -6,6 +6,7 @@
  */
 import PptxGenJS from 'pptxgenjs';
 import { buildOmDeckModel, type OmDeckInput, type OmDeckModel, type OmSlide } from './deckModel';
+import { renderPrimSlide } from './omPrimsPptx';
 import {
   OM_ACCENT as ACCENT,
   OM_BODY as BODY,
@@ -963,7 +964,8 @@ export function createOmPresentation(
 
   model.slides.forEach((s, i) => {
     const page = i + 1;
-    if (s.kind === 'title') renderTitleSlide(pptx, model, s, page, total, mediaPack);
+    if (s.prims) renderPrimSlide(pptx, s);
+    else if (s.kind === 'title') renderTitleSlide(pptx, model, s, page, total, mediaPack);
     else if (s.kind === 'overview' && (s.rails?.length || s.steps?.length)) {
       renderOverviewSlide(pptx, model, s, page, total, mediaPack);
     } else if (s.kind === 'pricing_band') renderPricingBand(pptx, model, s, page, total);

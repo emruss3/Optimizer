@@ -894,10 +894,12 @@ export const DocumentsPage: React.FC<{
   buildOmDeckInput?: (audience: OmAudience) => OmDeckInput;
   omReady?: boolean;
   omBlockedReason?: string | null;
+  /** True while this project's pictures for the deck (model views, maps) are still being taken. */
+  omMediaBusy?: boolean;
   stillDataUrl?: string | null;
 }> = ({
   address, schemeName, revision, saved, parts, planSvg, choices, blocked,
-  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null,
+  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null, omMediaBusy = false,
   stillDataUrl = null,
 }) => {
   const set = choices.find(c => c.key === 'set');
@@ -1014,8 +1016,11 @@ export const DocumentsPage: React.FC<{
               </div>
             )}
           </div>
+          {omMediaBusy && !omBusy && (
+            <p className="mt-2 text-center text-[13px] text-gray-500" data-testid="documents-om-media-busy">Taking this project’s views and maps for the deck…</p>
+          )}
           <p className="mt-3 text-sm text-gray-700">
-            Builds a PPTX investment deck from this revision’s plan, proforma, and any attached still.
+            Builds a PPTX investment deck from this revision’s plan and proforma, with views of its 3D model and maps of its location.
             The preview uses the same Callington layout, type, and colors as the download.
             Figures are model output and preliminary — not verified SP, G3/G4, or photoreal.
           </p>

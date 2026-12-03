@@ -15,6 +15,12 @@ export const OM_RAIL_BG = '524927';
 export const OM_TABLE_HEAD = '443D23';
 export const OM_MUTED = 'D9D4C7';
 export const OM_TITLE_SUB = 'EDE9DE';
+/** The reference's light tile and highlighted table row. */
+export const OM_TILE_WASH = 'EDE9DE';
+/** The reference's table grid. */
+export const OM_GRID = 'CBCAC6';
+/** The reference's captions, sources and footnotes. */
+export const OM_MUTED_TEXT = '6B6555';
 
 export const OM_DISPLAY = 'Inter Tight';
 export const OM_BODY = 'Inter';

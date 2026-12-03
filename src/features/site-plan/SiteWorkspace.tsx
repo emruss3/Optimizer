@@ -20,6 +20,10 @@ import { HOME_DESIGNS } from './housing/originalDesigns';
 import { projectPlansFor } from './housing/projectPlans';
 import { collectOmHomeMedia, designIdsFromElements } from './om/omMedia';
 import { dealMarketLabel } from './om/omCopy';
+import { omSiteLocation, useOmHeroPack } from './om/omHeroCapture';
+import type { OmHeroPack } from './om/omHero';
+import type { OmAudience } from './om/audiences';
+import type { OmDeckInput } from './om/deckModel';
 import {
   isApartmentMassingPlan,
   schemeAllowsHomeDesigns,
@@ -4406,12 +4410,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   /** Market line for OM decks — municipality / county / comps, never invented. */
   const omMarketLabel = useMemo(() => {
     const src = sourcesForParcel?.status === 'done' ? sourcesForParcel.data : null;
-    const submarket = src?.comps?.map(c => c.submarket?.trim()).find(Boolean) ?? null;
     return dealMarketLabel({
       municipalityName: parcel.municipality_name ?? null,
       county: src?.parcel?.county ?? null,
       address: parcel.address ?? null,
-      compSubmarket: submarket,
+      metro: src?.market?.[0]?.market ?? src?.market_rent?.[0]?.market ?? null,
     });
   }, [parcel.municipality_name, parcel.address, sourcesForParcel]);
   const detailed = useMemo((): DetailedHeadline | null => {
@@ -5138,6 +5141,62 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, [viewMode, projectTab, scene?.identity.planRevision]);
   const stillState: StillState = !scene?.buildings.length ? { status: 'none' }
     : aerialStill?.rev === stillIdentity({ ...scene.identity, style: archStyle }) ? aerialStill.state : { status: 'idle' };
+  // the pictures the investor deck is laid out around (om/omHero): this plan's model from each slot's own camera,
+  // and maps of this parcel and its comps. Taken while Documents is open; a download waits for them.
+  const omSources = sourcesForParcel?.status === 'done' ? sourcesForParcel.data : null;
+  const omSite = useMemo(
+    () => omSiteLocation(parcel.address, parcelRing3857, omSources?.parcel),
+    [parcel.address, parcelRing3857, omSources?.parcel],
+  );
+  const omHero = useOmHeroPack({
+    active: projectTab === 'documents' && stillState.status !== 'loading',
+    revision: scene?.buildings.length && !classicDrawing ? stillIdentity({ ...scene.identity, style: archStyle }) : null,
+    modelData: sheetModelData,
+    site: omSite,
+    sources: omSources,
+  });
+  const OM_MEDIA_WAIT_MS = 25_000;
+  // dev-only evidence, like __planEvidence: the pictures taken for the deck, for the local checks
+  useEffect(() => {
+    if (import.meta.env.DEV) (window as unknown as { __omHeroPack?: object }).__omHeroPack = { pack: omHero.pack, busy: omHero.busy };
+  }, [omHero.pack, omHero.busy]);
+  const omDeckInput = (audience: OmAudience, still: string | null, media: OmHeroPack): OmDeckInput => {
+    const diligence = complianceList
+      .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
+      .map(f => f.label)
+      .slice(0, 12);
+    const assigned = [
+      ...designIdsFromElements(displayElements),
+      ...(homeAssignmentsRef.current.parcel === parcelIdStr
+        ? homeAssignmentsRef.current.list.map(a => a.designId)
+        : []),
+    ];
+    const homeMedia = collectOmHomeMedia({ designIds: assigned });
+    return {
+      audience,
+      address: parcel.address ?? `Parcel ${parcelIdStr}`,
+      schemeName: exportSchemeName,
+      revision: scene?.identity.planRevision ?? null,
+      zoning: (parcel.zoning as string | undefined) ?? layoutZoningBase ?? null,
+      acres: mappedAcres ?? parcel.deeded_acres ?? null,
+      marketLabel: omMarketLabel,
+      planSvg: shellPlanSvg,
+      stillDataUrl: still,
+      floorPlans: homeMedia.floorPlans,
+      elevations: homeMedia.elevations,
+      financials: pricedFin,
+      openDiligence: diligence,
+      media,
+      sources: omSources,
+      program: {
+        units: financialsSheet?.units ?? metrics?.totalUnits ?? null,
+        gsf: metrics?.totalBuiltSF ?? null,
+        stories: financialsSheet?.kind === 'mf' ? financialsSheet.stories ?? null : null,
+        stalls: metrics?.stallsProvided ?? null,
+        buildings: scene?.buildings.length ?? null,
+      },
+    };
+  };
   // the label every priced surface carries while the plan is drawn under a rezoning: from the compiled context itself,
   // so it shows only once the engine has actually compiled the parcel under that district
   const rezoneLine = plannerCtx?.rezone?.district
@@ -6577,35 +6636,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               blocked={exportBlocked}
               omReady={!!metrics}
               omBlockedReason={exportBlocked}
-              buildOmDeckInput={audience => {
-                const still = stillState.status === 'done' ? stillState.src : null;
-                const diligence = complianceList
-                  .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
-                  .map(f => f.label)
-                  .slice(0, 12);
-                const assigned = [
-                  ...designIdsFromElements(displayElements),
-                  ...(homeAssignmentsRef.current.parcel === parcelIdStr
-                    ? homeAssignmentsRef.current.list.map(a => a.designId)
-                    : []),
-                ];
-                const homeMedia = collectOmHomeMedia({ designIds: assigned });
-                return {
-                  audience,
-                  address: parcel.address ?? `Parcel ${parcelIdStr}`,
-                  schemeName: exportSchemeName,
-                  revision: scene?.identity.planRevision ?? null,
-                  zoning: (parcel.zoning as string | undefined) ?? layoutZoningBase ?? null,
-                  acres: mappedAcres ?? parcel.deeded_acres ?? null,
-                  marketLabel: omMarketLabel,
-                  planSvg: shellPlanSvg,
-                  stillDataUrl: still,
-                  floorPlans: homeMedia.floorPlans,
-                  elevations: homeMedia.elevations,
-                  financials: pricedFin,
-                  openDiligence: diligence,
-                };
-              }}
+              buildOmDeckInput={audience => omDeckInput(audience, stillState.status === 'done' ? stillState.src : null, omHero.pack)}
+              omMediaBusy={omHero.busy}
               onGenerateOmDeck={async audience => {
                 let downloadOmDeck: typeof import('./om/buildOmDeck').downloadOmDeck;
                 try {
@@ -6617,10 +6649,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   }
                   throw err;
                 }
-                // Callington decks are photo-forward — capture a hero still on download if idle.
-                // Time-box so a stalled WebGL capture never blocks the PPTX (falls back to cream cover).
+                // The deck is laid out around pictures of this project: wait for the ones still being taken, but
+                // never so long that a stalled capture blocks the download (a missing picture's slide falls back).
+                const media = await omHero.ensure(OM_MEDIA_WAIT_MS).catch(() => omHero.pack);
                 let still = stillState.status === 'done' ? stillState.src : null;
-                if (!still && scene?.buildings.length && !classicDrawing) {
+                if (!still && !media.cover && scene?.buildings.length && !classicDrawing) {
                   try {
                     const HERO_STILL_MS = 4_000;
                     still = await Promise.race([
@@ -6629,32 +6662,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                     ]);
                   } catch { /* leave null; deck still builds */ }
                 }
-                const diligence = complianceList
-                  .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
-                  .map(f => f.label)
-                  .slice(0, 12);
-                const assigned = [
-                  ...designIdsFromElements(displayElements),
-                  ...(homeAssignmentsRef.current.parcel === parcelIdStr
-                    ? homeAssignmentsRef.current.list.map(a => a.designId)
-                    : []),
-                ];
-                const homeMedia = collectOmHomeMedia({ designIds: assigned });
-                return downloadOmDeck({
-                  audience,
-                  address: parcel.address ?? `Parcel ${parcelIdStr}`,
-                  schemeName: exportSchemeName,
-                  revision: scene?.identity.planRevision ?? null,
-                  zoning: (parcel.zoning as string | undefined) ?? layoutZoningBase ?? null,
-                  acres: mappedAcres ?? parcel.deeded_acres ?? null,
-                  marketLabel: omMarketLabel,
-                  planSvg: shellPlanSvg,
-                  stillDataUrl: still,
-                  floorPlans: homeMedia.floorPlans,
-                  elevations: homeMedia.elevations,
-                  financials: pricedFin,
-                  openDiligence: diligence,
-                });
+                return downloadOmDeck(omDeckInput(audience, still, media));
               }}
             />
           )}

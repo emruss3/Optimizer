@@ -88,22 +88,40 @@ export function formatOmSchemeName(raw: string | null | undefined): string {
   return s;
 }
 
-/** Market line from parcel + optional proforma sources — never invent a metro. */
+/**
+ * Market line from parcel + optional proforma sources — never invent a metro.
+ * A rent comp's submarket is the comp's, not the subject's (1710 Meharry Blvd is not in the Gulch): it is never used.
+ */
 export function dealMarketLabel(input: {
   municipalityName?: string | null;
   county?: string | null;
   address?: string | null;
+  /** The metro the proforma's market statistics are filed under ("nashville"). */
+  metro?: string | null;
+  /** @deprecated ignored: a comp's submarket does not locate the subject. */
   compSubmarket?: string | null;
 }): string | null {
   const muni = input.municipalityName?.trim() || null;
   if (muni) return muni;
-  const sub = input.compSubmarket?.trim() || null;
-  if (sub) return sub;
-  const county = input.county?.trim() || null;
-  if (county) return /county$/i.test(county) ? county : `${county} County`;
   // Trailing ", City, ST" on the address if present
   const addr = input.address?.trim() || '';
   const m = addr.match(/,\s*([^,]+),\s*([A-Z]{2})\s*$/);
-  if (m) return `${m[1].trim()}, ${m[2]}`;
+  if (m) return `${m[1]!.trim()}, ${m[2]}`;
+  const metro = input.metro?.trim() || null;
+  if (metro) return metro.split(/[\s_]+/).map(w => (w ? w[0]!.toUpperCase() + w.slice(1).toLowerCase() : w)).join(' ');
+  const county = input.county?.trim() || null;
+  if (county) return /county$/i.test(county) ? county : `${county} County`;
   return null;
+}
+
+/** The place name alone, for a headline: "Nashville, TN" -> "Nashville". */
+export function marketShortName(label: string | null | undefined): string | null {
+  const s = label?.split(',')[0]?.trim();
+  return s || null;
+}
+
+/** A file-name stem from a street address: "1710 MEHARRY BLVD" -> "1710-Meharry-Blvd". */
+export function omFilePlace(address: string | null | undefined): string {
+  const street = formatOmAddress(address).split(',')[0] ?? '';
+  return street.replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-') || 'Parcel';
 }
