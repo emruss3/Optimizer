@@ -5,6 +5,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { OmAudience } from './audiences';
 import { buildOmDeckModel, type OmDeckInput, type OmDeckModel, type OmSlide } from './deckModel';
+import { PrimSlideView } from './OmPrimSlide';
 import {
   OM_FONT_HREF,
   OM_W,
@@ -433,6 +434,7 @@ export function OmSlideView({
   stillDataUrl?: string | null;
 }) {
   const page = index + 1;
+  if (slide.prims) return <PrimSlideView slide={slide} />;
   if (slide.kind === 'title') {
     return <TitleSlideView model={model} s={slide} page={page} total={total} still={stillDataUrl} />;
   }

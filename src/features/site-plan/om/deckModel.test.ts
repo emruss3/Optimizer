@@ -88,15 +88,16 @@ describe('buildOmDeckModel', () => {
     expect(model.fileStem).toContain('535-Main-St-lp-OM');
     const kinds = model.slides.map(s => s.kind);
     expect(kinds[0]).toBe('title');
-    // Narrative memo sequence — overview, pricing band, hero location, sparse tables
-    expect(kinds).toEqual(expect.arrayContaining([
-      'overview', 'pricing_band', 'hero_media', 'kpi_band', 'budget',
-      'sources_uses', 'section_break', 'cashflow', 'returns', 'investment_terms', 'risks', 'disclaimer',
-    ]));
-    expect(kinds.filter(k => k === 'pricing_band').length).toBeGreaterThanOrEqual(2); // development pricing + unit mix
-    const unitMix = model.slides.find(s => s.kind === 'pricing_band' && s.title === 'Unit mix');
+    // The reference deck's order: overview, pricing, location, property, unit mix, basis, lease-up, budget,
+    // sources and uses, cash flow, returns, risks, terms, disclaimer. Pages with nothing to show are left out.
+    expect(kinds).toEqual([
+      'title', 'overview', 'pricing_band', 'location', 'property', 'unit_mix', 'basis', 'lease_up', 'budget',
+      'sources_uses', 'cashflow', 'returns', 'risks', 'investment_terms', 'disclaimer',
+    ]);
+    // every LP page is laid out once, in inches, for the download and the preview alike
+    expect(model.slides.every(s => (s.prims?.length ?? 0) > 0)).toBe(true);
+    const unitMix = model.slides.find(s => s.kind === 'unit_mix');
     expect(unitMix?.tables?.[0]?.body?.length).toBeGreaterThan(0);
-    expect(unitMix?.bullets?.every(b => !/^a unit/i.test(b))).toBe(true); // no Land→Exit arrows on mix
     expect(model.slides[0].narrative).not.toMatch(/\bmf(_|\s)?/i);
     expect(model.slides[0].narrative).toMatch(/multifamily|garden multifamily|podium multifamily/i);
     expect(model.slides[0].subtitle).not.toMatch(/Current plan \(not a saved option\)/i);
@@ -113,8 +114,6 @@ describe('buildOmDeckModel', () => {
     const pricing = model.slides.find(s => s.kind === 'pricing_band')!;
     expect(pricing.callouts?.length).toBe(3);
     expect(pricing.callouts?.every(c => !c.label.toLowerCase().includes('chart'))).toBe(true);
-    const ops = model.slides.find(s => s.kind === 'kpi_band')!;
-    expect(ops.tables).toBeUndefined(); // bottom KPI strip, not a revenue chart
     const returns = model.slides.find(s => s.kind === 'returns')!;
     expect(returns.callouts?.length).toBe(6);
     const terms = model.slides.find(s => s.kind === 'investment_terms')!;
@@ -162,7 +161,7 @@ describe('buildOmDeckModel', () => {
       elevations: [{ label: 'Court Cottage · front', src: '/home-designs/tn-court-cottage-v1-elevation-front-v2.webp' }],
     });
     const kinds = model.slides.map(s => s.kind);
-    expect(kinds.filter(k => k === 'hero_media').length).toBeGreaterThanOrEqual(2); // location + site plan
+    expect(kinds).toContain('development_plan'); // the site plan has its own page
     expect(kinds).toContain('floor_plans');
     expect(kinds).toContain('elevations');
     const floors = model.slides.find(s => s.kind === 'floor_plans')!;
