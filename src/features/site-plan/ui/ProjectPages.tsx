@@ -23,6 +23,7 @@ import {
   type OmAudience,
 } from '../om/audiences';
 import type { OmDeckInput, OmDeckModel } from '../om/deckModel';
+import type { OmImpressions } from '../om/omImpressions';
 import { OmDeckPreviewModal, OmDeckThumb, useOmPreviewModel } from '../om/OmDeckPreview';
 
 /** The land values as the pages receive them: still solving, or the answer (which may say why there is none). */
@@ -879,6 +880,52 @@ const PART_CLASS: Record<PackageStatus, string> = {
   missing: 'bg-gray-100 text-gray-700',
 };
 
+/**
+ * The deck's optional AI impressions: the user asks for them here, sees how many there are, and chooses whether the
+ * deck uses them. Nothing is sent to the image model until the button is pressed.
+ */
+const OmImpressionsPanel: React.FC<Pick<OmImpressions, 'state' | 'use' | 'setUse' | 'make'> & { disabled?: boolean }> = ({ state, use, setUse, make, disabled = false }) => {
+  const working = state.status === 'working';
+  const pictures = (n: number) => `${n} ${n === 1 ? 'AI impression' : 'AI impressions'}`;
+  return (
+    <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3" data-testid="documents-om-ai" data-status={state.status}>
+      <p className="text-[13px] font-medium text-gray-900">AI impressions <span className="font-normal text-gray-500">· optional</span></p>
+      <p className="mt-1 text-xs text-gray-600">
+        An image model repaints the deck’s model views as photographs. The layout stays the plan’s; materials, planting, sky and
+        surroundings are invented, so the deck marks each one “AI impression”. About a minute a picture, and each is billed to the image service.
+      </p>
+      {state.made > 0 && (
+        <label className="mt-2 flex items-center gap-2 text-[13px] text-gray-800">
+          <input type="checkbox" checked={use} onChange={e => setUse(e.target.checked)} data-testid="documents-om-ai-use" />
+          Use the {pictures(state.made)} in the deck
+        </label>
+      )}
+      {working && (
+        <p className="mt-2 text-[13px] text-gray-700" role="status" data-testid="documents-om-ai-progress">
+          Painting {pictures(state.asked)}: {state.finished} of {state.asked} done. Keep this page open.
+        </p>
+      )}
+      {state.message && !working && (
+        <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-ai-message">{state.message}</p>
+      )}
+      {!working && state.waiting === 0 && state.made === 0 && (
+        <p className="mt-2 text-xs text-gray-500" data-testid="documents-om-ai-waiting">Available once this plan’s model views have been taken.</p>
+      )}
+      {(working || state.waiting > 0) && (
+        <button
+          type="button"
+          disabled={working || disabled}
+          onClick={make}
+          data-testid="documents-om-ai-make"
+          className="mt-2 w-full rounded-md border border-gray-300 bg-white py-1.5 text-[13px] text-gray-900 hover:bg-gray-100 disabled:opacity-40"
+        >
+          {working ? 'Painting…' : state.made > 0 ? `Make the other ${state.waiting}` : `Make ${pictures(state.waiting)}`}
+        </button>
+      )}
+    </div>
+  );
+};
+
 export const DocumentsPage: React.FC<{
   address: string;
   schemeName: string;
@@ -896,10 +943,12 @@ export const DocumentsPage: React.FC<{
   omBlockedReason?: string | null;
   /** True while this project's pictures for the deck (model views, maps) are still being taken. */
   omMediaBusy?: boolean;
+  /** The optional AI impressions of the deck's model views (om/omImpressions): asked for here, never automatic. */
+  omImpressions?: Pick<OmImpressions, 'state' | 'use' | 'setUse' | 'make'>;
   stillDataUrl?: string | null;
 }> = ({
   address, schemeName, revision, saved, parts, planSvg, choices, blocked,
-  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null, omMediaBusy = false,
+  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null, omMediaBusy = false, omImpressions,
   stillDataUrl = null,
 }) => {
   const set = choices.find(c => c.key === 'set');
@@ -1024,6 +1073,7 @@ export const DocumentsPage: React.FC<{
             The preview uses the same Callington layout, type, and colors as the download.
             Figures are model output and preliminary — not verified SP, G3/G4, or photoreal.
           </p>
+          {omImpressions && <OmImpressionsPanel {...omImpressions} disabled={omBusy} />}
           {omWhy && <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-blocked">{omWhy}</p>}
           {omError && <p className="mt-2 rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800" data-testid="documents-om-error">{omError}</p>}
           {omGaps && omGaps.length > 0 && (

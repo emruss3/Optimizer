@@ -15,7 +15,7 @@ import {
   omFilePlace,
 } from './omCopy';
 import type { ProformaSources } from '../finance/sources';
-import type { OmHeroPack } from './omHero';
+import { packHasImpressions, type OmHeroPack } from './omHero';
 import type { OmElevationPlate, OmFloorPlanPlate } from './omMedia';
 import type { OmPrim } from './omPrims';
 
@@ -887,7 +887,7 @@ function risksSlide(audience: OmAudience, f: FinancialsResult | null, openDilige
   };
 }
 
-function disclaimerSlide(audience: OmAudience): OmSlide {
+function disclaimerSlide(audience: OmAudience, impressions = false): OmSlide {
   const slide: OmSlide = {
     kind: 'disclaimer',
     title: 'Confidentiality and disclaimer',
@@ -895,7 +895,9 @@ function disclaimerSlide(audience: OmAudience): OmSlide {
       `This ${OM_AUDIENCE_LABEL[audience]} was prepared by Parcel Proforma for discussion with the recipient only. It is confidential and may not be reproduced or passed on without the sponsor's consent.`,
       'It is not an offer to sell or a solicitation of an offer to buy any security. Any offer will be made only by definitive offering documents, which will govern in the event of any difference from this presentation.',
       'Rents, net operating income, values, internal rates of return and multiples shown here are projections. They rest on assumptions that may not be realised, and actual results may differ materially.',
-      'Site plans, building views and maps illustrate a proposed development that has not been surveyed, approved or built. The building views are drawn from a massing model; they are not photographs or final architecture.',
+      impressions
+        ? 'Site plans, building views and maps illustrate a proposed development that has not been surveyed, approved or built. Views marked AI impression were painted by an image model from the massing model: the layout is the plan\'s, while materials, planting, sky and surroundings are invented. They are not photographs or final architecture.'
+        : 'Site plans, building views and maps illustrate a proposed development that has not been surveyed, approved or built. The building views are drawn from a massing model; they are not photographs or final architecture.',
       'Recipients should make their own investigation of the property and the market and consult their own legal, tax and financial advisers before making any investment decision.',
     ],
   };
@@ -968,7 +970,7 @@ export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
     slides.push(...buildLpInstitutionalSlides(input, f, diligence));
   }
 
-  slides.push(disclaimerSlide(input.audience));
+  slides.push(disclaimerSlide(input.audience, packHasImpressions(input.media)));
 
   return {
     audience: input.audience,

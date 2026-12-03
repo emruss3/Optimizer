@@ -5,7 +5,7 @@ vi.mock('../../../lib/supabase', () => ({
   supabase: { auth: { getSession: async () => ({ data: { session: session.token ? { access_token: session.token } : null } }) } },
 }));
 
-import { describeScene, requestPhotoreal } from './photoreal';
+import { describeScene, requestPhotoreal, PHOTOREAL_SHAPES, PhotorealError } from './photoreal';
 import type { DrawingScene } from '../scene/types';
 
 // the server function is plain JavaScript outside the app's sources
@@ -16,6 +16,8 @@ interface Fn {
   allowedAccounts(env: Record<string, string | undefined>): string[];
   DEFAULT_MODEL: string;
   MAX_IMAGE_BYTES: number;
+  SHAPES: Record<string, string>;
+  sizeFor(model: string, shape?: unknown): string;
 }
 const path = '../../../../api/photoreal.js';
 const load = async (): Promise<Fn> => (await import(/* @vite-ignore */ path)) as Fn;
@@ -127,6 +129,37 @@ describe('the photoreal function', () => {
     expect(form.get('model')).toBe(fn.DEFAULT_MODEL);
   });
 
+  it('returns the picture at the proportions asked for, from a fixed list', async () => {
+    const fn = await load();
+    const sizeSent = async (body: Record<string, unknown>, env = ENV) => {
+      const out = network();
+      await fn.handle(post({ image: PICTURE, ...body }), env, out.impl);
+      return String((out.calls.find(c => c.url.endsWith('/images/edits'))?.init.body as FormData).get('size'));
+    };
+    expect(await sizeSent({})).toBe('1536x1024');
+    expect(await sizeSent({ shape: 'panorama' })).toBe('1760x800');
+    expect(await sizeSent({ shape: 'tall' })).toBe('816x1696');
+    // a size is never taken from the caller: anything off the list is the default
+    expect(await sizeSent({ shape: '4096x4096' })).toBe('1536x1024');
+    expect(await sizeSent({ shape: 'constructor' })).toBe('1536x1024');
+    expect(await sizeSent({ shape: 'portrait', size: '64x64' })).toBe('1024x1632');
+    // an older OpenAI model has three sizes: the nearest one
+    expect(fn.sizeFor('openai/gpt-image-1.5', 'tall')).toBe('1024x1536');
+    expect(fn.sizeFor('openai/gpt-image-1.5', 'panorama')).toBe('1536x1024');
+    expect(fn.sizeFor('openai/gpt-image-2.5-flare', 'widescreen')).toBe('1536x864');
+    // every size on the list is one GPT Image 2 accepts, and the app knows the same list
+    for (const [name, size] of Object.entries(fn.SHAPES)) {
+      const [w, h] = size.split('x').map(Number) as [number, number];
+      expect(w % 16, name).toBe(0);
+      expect(h % 16, name).toBe(0);
+      expect(Math.max(w, h) / Math.min(w, h), name).toBeLessThanOrEqual(3);
+      expect(w * h, name).toBeGreaterThanOrEqual(655_360);
+      expect(w * h, name).toBeLessThanOrEqual(8_294_400);
+      expect(PHOTOREAL_SHAPES[name as keyof typeof PHOTOREAL_SHAPES], name).toEqual({ w, h });
+    }
+    expect(Object.keys(PHOTOREAL_SHAPES).sort()).toEqual(Object.keys(fn.SHAPES).sort());
+  });
+
   it('returns the picture, from either kind of model', async () => {
     const fn = await load();
     const edits = await (await fn.handle(post({ image: PICTURE }), ENV, network().impl)).json();
@@ -185,5 +218,24 @@ describe('the app side', () => {
     await expect(requestPhotoreal({ image: PICTURE, view: 'aerial', product: 'houses', stories: 1 }, notThere)).rejects.toThrow(/deployed app/);
     const refused = (async () => Response.json({ error: 'The image model could not make the picture: busy' }, { status: 502 })) as unknown as typeof fetch;
     await expect(requestPhotoreal({ image: PICTURE, view: 'aerial', product: 'houses', stories: 1 }, refused)).rejects.toThrow(/busy/);
+  });
+
+  it('says which refusals a second try would meet too', async () => {
+    const status = async (impl: typeof fetch) => requestPhotoreal({ image: PICTURE, view: 'aerial', product: 'houses', stories: 1 }, impl)
+      .then(() => null, (e: unknown) => (e instanceof PhotorealError ? e.status : -1));
+    expect(await status((async () => Response.json({ error: 'Photoreal pictures are not turned on for this account.' }, { status: 403 })) as unknown as typeof fetch)).toBe(403);
+    expect(await status((async () => Response.json({ error: 'busy' }, { status: 502 })) as unknown as typeof fetch)).toBe(502);
+    // a local server answers an unknown path with the app's page: the function is not there
+    const page = (async () => new Response('<!doctype html><html></html>', { status: 200, headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch;
+    expect(await status(page)).toBe(404);
+    await expect(requestPhotoreal({ image: PICTURE, view: 'aerial', product: 'houses', stories: 1 }, page)).rejects.toThrow(/deployed app/);
+    session.token = null;
+    expect(await status(page)).toBe(401);
+    // the proportions asked for go with the picture
+    session.token = 'user-token';
+    const calls: RequestInit[] = [];
+    const ok = (async (_u: RequestInfo | URL, init?: RequestInit) => { calls.push(init ?? {}); return Response.json({ image: 'data:image/jpeg;base64,/9j/BBBB', model: 'm' }); }) as typeof fetch;
+    await requestPhotoreal({ image: PICTURE, view: 'street', product: 'apartments', stories: 4, shape: 'panorama' }, ok);
+    expect(JSON.parse(String(calls[0]?.body)).shape).toBe('panorama');
   });
 });

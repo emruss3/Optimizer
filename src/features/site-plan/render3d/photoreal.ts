@@ -6,6 +6,26 @@ import { supabase } from '../../../lib/supabase';
 import type { DrawingScene } from '../scene/types';
 import type { ArchStyle } from '../ui/architecture';
 
+/** The proportions the function can return a picture at (api/photoreal.js SHAPES), in pixels. */
+export const PHOTOREAL_SHAPES = {
+  landscape: { w: 1536, h: 1024 },
+  widescreen: { w: 1536, h: 864 },
+  panorama: { w: 1760, h: 800 },
+  portrait: { w: 1024, h: 1632 },
+  tall: { w: 816, h: 1696 },
+} as const;
+export type PhotorealShape = keyof typeof PHOTOREAL_SHAPES;
+
+/** A refusal from the function, with its HTTP status: 401, 403, 404 and 503 will not change on a second try. */
+export class PhotorealError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'PhotorealError';
+    this.status = status;
+  }
+}
+
 export interface PhotorealRequest {
   /** The view as a `data:image/jpeg;base64,…` URL. */
   image: string;
@@ -14,6 +34,8 @@ export interface PhotorealRequest {
   stories: number;
   /** The architectural style the view is drawn in, so the picture keeps it. */
   style?: ArchStyle;
+  /** The proportions to return the picture at; the view should already have them. Landscape when absent. */
+  shape?: PhotorealShape;
 }
 
 export interface PhotorealResult {
@@ -51,7 +73,7 @@ export async function requestPhotoreal(req: PhotorealRequest, fetchImpl: typeof 
   } catch {
     token = null;
   }
-  if (!token) throw new Error('Sign in to make a photoreal picture.');
+  if (!token) throw new PhotorealError('Sign in to make a photoreal picture.', 401);
   let r: Response;
   try {
     r = await fetchImpl('/api/photoreal', {
@@ -60,11 +82,16 @@ export async function requestPhotoreal(req: PhotorealRequest, fetchImpl: typeof 
       body: JSON.stringify(req),
     });
   } catch {
-    throw new Error('The photoreal service could not be reached.');
+    throw new PhotorealError('The photoreal service could not be reached.', 0);
   }
   const body = (await r.json().catch(() => null)) as { image?: string; model?: string; error?: string } | null;
   if (!r.ok || !body?.image) {
-    throw new Error(body?.error ?? (r.status === 404 ? 'Photoreal pictures are made on the deployed app, not on a local server.' : `The photoreal service answered ${r.status}.`));
+    // a local server answers every unknown path with the app's own page: that is the function not being there
+    const absent = r.status === 404 || (r.ok && !body);
+    throw new PhotorealError(
+      body?.error ?? (absent ? 'Photoreal pictures are made on the deployed app, not on a local server.' : `The photoreal service answered ${r.status}.`),
+      absent ? 404 : r.status,
+    );
   }
   return { image: body.image, model: body.model ?? 'image model' };
 }
