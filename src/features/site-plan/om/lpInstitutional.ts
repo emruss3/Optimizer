@@ -832,9 +832,9 @@ function designSlide(k: Facts): OmSlide | null {
   p.push(text(px + 0.25, Math.min(y + 0.02, 6.2), pw - 0.5, 0.8, [
     { text: 'The pictures: ', color: OM_GOLD, bold: true },
     { text: painted === shown.length
-      ? 'AI impressions painted from the massing model. Finishes, planting and surroundings are invented; not photographs or final architecture.'
+      ? 'AI impressions, with invented finishes and surroundings. Not photographs or final design.'
       : painted
-        ? 'views of the massing model, some repainted as AI impressions. Not photographs or final architecture.'
+        ? 'model views, some repainted as AI impressions. Not photographs or final design.'
         : 'views of the massing model, not photographs or final architecture.' },
   ], 13, { color: OM_WHITE, leading: 1.3 }));
   return {

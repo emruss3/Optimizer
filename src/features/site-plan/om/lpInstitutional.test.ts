@@ -154,7 +154,7 @@ describe('the institutional LP deck, 1710 Meharry Blvd', () => {
     expect(page('site_today')).toContain('An AI impression of the current plan, not a photograph');
     expect(page('site_today')).not.toContain('A view of the massing model');
     expect(page('design')).toContain('AI impressions of the current plan, from four sides');
-    expect(page('design')).toContain('Finishes, planting and surroundings are invented');
+    expect(page('design')).toContain('AI impressions, with invented finishes and surroundings. Not photographs or final design.');
     expect(page('development_plan')).toContain('PROPOSED, AI IMPRESSION');
     expect(page('development_plan')).toContain('The proposed view is an AI impression, not a photograph.');
     expect(page('disclaimer')).toContain('Views marked AI impression were painted by an image model');

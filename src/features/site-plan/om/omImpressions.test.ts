@@ -74,7 +74,7 @@ describe('the AI impressions of the deck', () => {
     expect(run.stopped).toBeNull();
     expect(Object.keys(run.made)).toHaveLength(jobs.length - 1);
     expect(run.made.cover?.from).toBe(jobs[0]!.shot.src);
-    expect(progress.at(-1)).toBe(jobs.length);
+    expect(progress[progress.length - 1]).toBe(jobs.length);
   });
 
   it('stops sending pictures once the account is refused, and never more than a few at a time', async () => {
