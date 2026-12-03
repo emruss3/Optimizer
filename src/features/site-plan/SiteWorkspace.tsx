@@ -21,6 +21,7 @@ import { projectPlansFor } from './housing/projectPlans';
 import { collectOmHomeMedia, designIdsFromElements } from './om/omMedia';
 import { dealMarketLabel } from './om/omCopy';
 import { omSiteLocation, useOmHeroPack } from './om/omHeroCapture';
+import { useOmImpressions } from './om/omImpressions';
 import type { OmHeroPack } from './om/omHero';
 import type { OmAudience } from './om/audiences';
 import type { OmDeckInput } from './om/deckModel';
@@ -140,7 +141,7 @@ import SchemeCompare from './ui/SchemeCompare';
 import ExportMenu from './ui/ExportMenu';
 import PlanFeedback, { type FeedbackRun } from './ui/PlanFeedback';
 import { RENDER_ACTION_EVENT, RENDER_SERVICE_CONFIGURED } from './render3d/renderActions';
-import { canvasToJpeg } from './render3d/photoreal';
+import { canvasToJpeg, describeScene } from './render3d/photoreal';
 import { engineFeedbackLine, leversProductOf, mergeChanges, planForFeedback, productOf, type FeedbackChanges } from './api/planFeedback';
 import AuthChip from '../../components/AuthChip';
 import { SIGN_IN_REQUIRED_MSG } from '../../lib/sitePlanStorage';
@@ -5156,10 +5157,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     sources: omSources,
   });
   const OM_MEDIA_WAIT_MS = 25_000;
+  // the model views repainted as photographs by the image function, only when the user asks on the Documents page
+  const omSubject = useMemo(() => (scene?.buildings.length ? describeScene(scene) : null), [scene]);
+  const omImpressions = useOmImpressions({ pack: omHero.pack, subject: omSubject, style: archStyle });
   // dev-only evidence, like __planEvidence: the pictures taken for the deck, for the local checks
   useEffect(() => {
-    if (import.meta.env.DEV) (window as unknown as { __omHeroPack?: object }).__omHeroPack = { pack: omHero.pack, busy: omHero.busy };
-  }, [omHero.pack, omHero.busy]);
+    if (import.meta.env.DEV) (window as unknown as { __omHeroPack?: object }).__omHeroPack = { pack: omHero.pack, busy: omHero.busy, impressions: omImpressions.state };
+  }, [omHero.pack, omHero.busy, omImpressions.state]);
   const omDeckInput = (audience: OmAudience, still: string | null, media: OmHeroPack): OmDeckInput => {
     const diligence = complianceList
       .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
@@ -6636,8 +6640,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               blocked={exportBlocked}
               omReady={!!metrics}
               omBlockedReason={exportBlocked}
-              buildOmDeckInput={audience => omDeckInput(audience, stillState.status === 'done' ? stillState.src : null, omHero.pack)}
+              buildOmDeckInput={audience => omDeckInput(audience, stillState.status === 'done' ? stillState.src : null, omImpressions.apply(omHero.pack))}
               omMediaBusy={omHero.busy}
+              omImpressions={omImpressions}
               onGenerateOmDeck={async audience => {
                 let downloadOmDeck: typeof import('./om/buildOmDeck').downloadOmDeck;
                 try {
@@ -6651,7 +6656,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 }
                 // The deck is laid out around pictures of this project: wait for the ones still being taken, but
                 // never so long that a stalled capture blocks the download (a missing picture's slide falls back).
-                const media = await omHero.ensure(OM_MEDIA_WAIT_MS).catch(() => omHero.pack);
+                const media = omImpressions.apply(await omHero.ensure(OM_MEDIA_WAIT_MS).catch(() => omHero.pack));
                 let still = stillState.status === 'done' ? stillState.src : null;
                 if (!still && !media.cover && scene?.buildings.length && !classicDrawing) {
                   try {

@@ -33,7 +33,7 @@ const H = OM_H;
 const R = 12.89;
 const FIRM = 'Parcel Proforma';
 
-type Pic = { src: string; w?: number; h?: number; caption?: string; credit?: string };
+type Pic = { src: string; w?: number; h?: number; caption?: string; credit?: string; ai?: boolean };
 
 const firstPic = (...c: Array<Pic | null | undefined>): Pic | null => c.find((p): p is Pic => !!p?.src) ?? null;
 
@@ -275,13 +275,30 @@ function slot(x: number, y: number, w: number, h: number, pic: Pic | null, missi
   if (pic) {
     return fit === 'contain'
       ? [{ t: 'rect', x, y, w, h, fill: OM_WHITE, line: OM_GRID, linePt: 0.75 }, image(x + 0.08, y + 0.08, w - 0.16, h - 0.16, pic, 'contain')]
-      : [image(x, y, w, h, pic, 'cover')];
+      : [image(x, y, w, h, pic, 'cover'), ...aiTag(x, y, w, h, pic)];
   }
   return [
     rect(x, y, w, h, OM_TILE_WASH),
     text(x + 0.2, y + h / 2 - 0.2, w - 0.4, 0.4, missing, 12, { color: OM_MUTED_TEXT, align: 'center', valign: 'middle' }),
   ];
 }
+
+/**
+ * The plate on an AI impression's lower corner. A picture repainted by an image model reads as a photograph, so it
+ * is named on the picture itself, wherever it is placed, and not only in a footnote.
+ */
+function aiTag(x: number, y: number, w: number, h: number, pic: Pic | null): OmPrim[] {
+  if (!pic?.ai) return [];
+  const tw = 1.22, th = 0.26;
+  const tx = x + w - tw - 0.12, ty = y + h - th - 0.12;
+  return [
+    rect(tx, ty, tw, th, OM_INK, 0.85),
+    text(tx, ty, tw, th, 'AI impression', 10, { bold: true, color: OM_WHITE, align: 'center', valign: 'middle' }),
+  ];
+}
+
+/** What an AI impression is, in the sentence the deck uses wherever one is captioned. */
+const AI_CAPTION = 'An AI impression of the current plan, not a photograph: finishes, planting and surroundings are illustrative.';
 
 // ── 1. Title ────────────────────────────────────────────────────────────────
 
@@ -312,7 +329,7 @@ export function omTitlePrims(s: OmSlide, input: OmDeckInput): { prims: OmPrim[];
   prims.push(text(1.0, 5.03 + drop, W - 2, 0.28, 'Presented by', 12, { color: OM_GOLD, align: 'center', track: 2 }));
   prims.push(text(1.0, 5.45 + drop, W - 2, 0.5, FIRM.toUpperCase(), 24, { ...white, face: 'display', bold: true, valign: 'middle', track: 2 }));
   const place = (s.subtitle ?? '').split(' · ').filter(p => p && p !== market).join('  ·  ');
-  prims.push(text(1.0, 6.86, W - 2, 0.24, [place, 'Preliminary', 'Confidential'].filter(Boolean).join('  ·  '), 10.5,
+  prims.push(text(1.0, 6.86, W - 2, 0.24, [place, 'Preliminary', cover?.ai ? 'Cover: AI impression' : null, 'Confidential'].filter(Boolean).join('  ·  '), 10.5,
     { color: OM_MUTED, align: 'center' }));
   return { prims, bg: OM_INK };
 }
@@ -736,7 +753,7 @@ function siteTodaySlide(k: Facts): OmSlide | null {
     ]), 12, { leading: 1.3 }),
     text(6.78, 4.83, 6.11, 0.55, prose([
       { b: `${right?.caption ?? (k.pics.street || k.pics.approach ? 'Proposed, at eye level' : 'Proposed, from the air')}. ` },
-      'A view of the massing model of the current plan, not a photograph.',
+      right?.ai ? AI_CAPTION : 'A view of the massing model of the current plan, not a photograph.',
     ]), 12, { leading: 1.3 }),
   ];
   const n = Math.max(1, tiles.length);
@@ -744,7 +761,9 @@ function siteTodaySlide(k: Facts): OmSlide | null {
   tiles.forEach(([label, value], i) => {
     p.push(...tile(M + i * (tw + 0.12), 5.6, tw, 1.07, i === n - 1 ? 'wash' : 'white', value, label, 28, 12, 'left'));
   });
-  const note = `${leftIsToday ? `Aerial imagery: ${k.pics.today?.credit ?? 'Esri World Imagery'}. ` : ''}Model views are drawn from the current plan and are preliminary.`;
+  const note = `${leftIsToday ? `Aerial imagery: ${k.pics.today?.credit ?? 'Esri World Imagery'}. ` : ''}${right?.ai
+    ? 'The AI impression is painted by an image model from the massing model of the current plan; the layout is the plan\'s.'
+    : 'Model views are drawn from the current plan and are preliminary.'}`;
   p.push(text(M, 7.02, 12.3, 0.3, note, 12, { color: OM_MUTED_TEXT }));
   return {
     kind: 'site_today',
@@ -770,7 +789,8 @@ function designSlide(k: Facts): OmSlide | null {
   if (pics.length < 2) return null;
   const shown = pics.slice(0, 4);
   const { units } = k;
-  const narrative = `The massing model of the current plan, from ${shown.length === 4 ? 'four sides' : `${shown.length} views`}.`
+  const painted = shown.filter(s => s.ai).length;
+  const narrative = `${painted === shown.length ? 'AI impressions of the current plan' : 'The massing model of the current plan'}, from ${shown.length === 4 ? 'four sides' : `${shown.length} views`}.`
     + (units != null ? ` It holds ${plural(units, k.noun)}${k.gsf != null ? ` in ${num(k.gsf)} gross square feet` : ''}.` : '');
   const p: OmPrim[] = [
     headline(M, 0.31, 12, 0.92, 58, 'Proposed design'),
@@ -811,14 +831,18 @@ function designSlide(k: Facts): OmSlide | null {
   });
   p.push(text(px + 0.25, Math.min(y + 0.02, 6.2), pw - 0.5, 0.8, [
     { text: 'The pictures: ', color: OM_GOLD, bold: true },
-    { text: 'views of the massing model, not photographs or final architecture.' },
+    { text: painted === shown.length
+      ? 'AI impressions painted from the massing model. Finishes, planting and surroundings are invented; not photographs or final architecture.'
+      : painted
+        ? 'views of the massing model, some repainted as AI impressions. Not photographs or final architecture.'
+        : 'views of the massing model, not photographs or final architecture.' },
   ], 13, { color: OM_WHITE, leading: 1.3 }));
   return {
     kind: 'design',
     title: 'Proposed design',
     narrative,
     callouts: stats.map(s => ({ label: s.label, value: s.figure })),
-    plates: shown.map(s => ({ label: s.caption ?? 'Model view', image: s.src })),
+    plates: shown.map(s => ({ label: s.caption ?? (s.ai ? 'AI impression' : 'Model view'), image: s.src })),
     includeStill: true,
     prims: p,
   };
@@ -846,17 +870,19 @@ function developmentPlanSlide(k: Facts): OmSlide | null {
     units != null ? `Deliver ${plural(units, k.noun)}${k.gsf != null ? `, ${num(k.gsf)} gross square feet` : ''}` : null,
     k.stalls != null ? `Build ${plural(k.stalls, 'parking space')} on site` : null,
   ].filter((x): x is string => !!x);
-  const note = 'Preliminary site plan, not a survey or a stamped civil set. Scope is subject to verification.';
+  const paintedView = bigIsPlan ? (!sideIsToday && !!side?.ai) : !!big.ai;
+  const note = `Preliminary site plan, not a survey or a stamped civil set.${paintedView ? ' The proposed view is an AI impression, not a photograph.' : ''} Scope is subject to verification.`;
   const p: OmPrim[] = [
     text(0.61, 0.42, 8, 0.25, 'THE DEVELOPMENT PLAN', 12, { bold: true, color: OM_ACCENT, track: 1 }),
     text(0.61, 0.75, 12.11, 0.95, statement, 25, { face: 'display', bold: true, leading: 1.18 }),
     rect(0.61, 1.81, 12.11, 0.025, OM_INK),
-    text(0.61, 2.11, 6, 0.22, bigIsPlan ? 'PROPOSED SITE PLAN' : 'PROPOSED CONCEPT', 11, { bold: true, color: OM_ACCENT }),
+    text(0.61, 2.11, 6, 0.22, bigIsPlan ? 'PROPOSED SITE PLAN' : big.ai ? 'PROPOSED CONCEPT, AI IMPRESSION' : 'PROPOSED CONCEPT', 11, { bold: true, color: OM_ACCENT }),
     ...slot(0.61, 2.42, 7.57, 4.17, big, 'Site plan', bigIsPlan ? 'contain' : 'cover'),
-    text(8.51, 2.11, 4, 0.22, sideIsToday ? 'TODAY' : 'PROPOSED MASSING', 11, { bold: true, color: OM_ACCENT }),
+    text(8.51, 2.11, 4.21, 0.22, sideIsToday ? 'TODAY' : side?.ai ? 'PROPOSED, AI IMPRESSION' : 'PROPOSED MASSING', 11, { bold: true, color: OM_ACCENT }),
     ...slot(8.51, 2.42, 4.21, 2.29, side, sideIsToday ? 'The site today' : 'Model view'),
     text(8.51, 4.78, 4.21, 0.5, sideIsToday ? 'The site as it is today, the parcel outlined. Aerial imagery.'
-      : 'The massing model of the current plan, from the air.', 12.5, { color: OM_MUTED_TEXT, leading: 1.3 }),
+      : side?.ai ? 'An AI impression of the current plan, from the air. Finishes and surroundings are illustrative.'
+        : 'The massing model of the current plan, from the air.', 12.5, { color: OM_MUTED_TEXT, leading: 1.3 }),
     text(8.51, 5.37, 4, 0.22, 'SCOPE', 11, { bold: true, color: OM_ACCENT }),
     text(8.51, 5.67, 4.21, 1.1, scope.map(x => ({ text: x, br: true })), 13, { bullet: true, leading: 1.3 }),
     rect(0.61, 6.87, 12.11, 0.012, OM_GRID),

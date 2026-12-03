@@ -3,6 +3,9 @@
  * 3D model and maps of its own location. Each has a slot on a slide whose proportions it is taken at, so none is
  * stretched or reused where another belongs. A picture that could not be taken is absent, and its slide falls back
  * to the next best one or leaves the slot plain.
+ *
+ * The model views are drawings of the massing model. When the user asks, they can be repainted as photographs by an
+ * image model (om/omImpressions); those are marked `ai` and the deck calls them AI impressions wherever they appear.
  */
 
 export interface OmShot {
@@ -15,6 +18,13 @@ export interface OmShot {
   caption?: string;
   /** Whose imagery or map it is, where it is not the project's own model. */
   credit?: string;
+  /** A model view taken from the ground rather than the air. */
+  eyeLevel?: boolean;
+  /**
+   * An AI impression (om/omImpressions): the model view repainted as a photograph by an image model. The layout is
+   * the plan's; materials, planting, sky and surroundings are invented. The deck labels every picture that carries it.
+   */
+  ai?: boolean;
 }
 
 export interface OmHeroPack {
@@ -63,6 +73,12 @@ export function compassSide(azimuthDeg: number): string {
   const names = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
   const bearing = (((180 - azimuthDeg) % 360) + 360) % 360;
   return names[Math.round(bearing / 45) % 8]!;
+}
+
+/** True when any model view in the pack is an AI impression. */
+export function packHasImpressions(pack: OmHeroPack | null | undefined): boolean {
+  if (!pack) return false;
+  return [pack.cover, pack.street, pack.approach, pack.concept, pack.portrait, pack.strip, ...(pack.views ?? [])].some(s => !!s?.ai);
 }
 
 /** True when the pack holds at least one picture. */

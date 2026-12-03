@@ -139,6 +139,42 @@ describe('the institutional LP deck, 1710 Meharry Blvd', () => {
     expect(bare.slides.every(s => (s.prims?.length ?? 0) > 0)).toBe(true);
   });
 
+  it('names every AI impression where it is placed, and says what one is on the disclaimer', () => {
+    const paint = (s: OmShot): OmShot => ({ ...s, ai: true });
+    const painted: OmHeroPack = {
+      ...PACK, cover: paint(PACK.cover!), portrait: paint(PACK.portrait!), strip: paint(PACK.strip!), street: paint(PACK.street!),
+      concept: paint(PACK.concept!), views: PACK.views!.map(paint),
+    };
+    const deck = buildOmDeckModel({ ...MEHARRY_INPUT, media: painted, planSvg: PLAN });
+    const page = (kind: string) => allText(deck.slides.find(s => s.kind === kind)?.prims);
+    expect(deck.slides.map(s => s.kind)).toEqual(full.slides.map(s => s.kind));
+    expect(page('title')).toContain('Cover: AI impression');
+    // a picture with no caption of its own carries the plate on the picture
+    for (const kind of ['property', 'budget']) expect(page(kind), kind).toContain('AI impression');
+    expect(page('site_today')).toContain('An AI impression of the current plan, not a photograph');
+    expect(page('site_today')).not.toContain('A view of the massing model');
+    expect(page('design')).toContain('AI impressions of the current plan, from four sides');
+    expect(page('design')).toContain('Finishes, planting and surroundings are invented');
+    expect(page('development_plan')).toContain('PROPOSED, AI IMPRESSION');
+    expect(page('development_plan')).toContain('The proposed view is an AI impression, not a photograph.');
+    expect(page('disclaimer')).toContain('Views marked AI impression were painted by an image model');
+    // the maps and the imagery are what they were: only model views are ever repainted
+    expect(page('location')).not.toContain('AI impression');
+    expect(page('rent_comps')).not.toContain('AI impression');
+    // some painted, some not: the page says so rather than calling them all one thing
+    const mixed = buildOmDeckModel({ ...MEHARRY_INPUT, media: { ...PACK, views: PACK.views!.map((v, i) => (i < 2 ? paint(v) : v)) }, planSvg: PLAN });
+    expect(allText(mixed.slides.find(s => s.kind === 'design')?.prims)).toContain('some repainted as AI impressions');
+    // without any, the deck says nothing about them
+    expect(full.slides.map(s => allText(s.prims)).join(' ')).not.toMatch(/AI impression/);
+    // still on the sheet, and still no claim of a photograph of something built
+    for (const s of deck.slides) for (const p of s.prims!) {
+      const h = p.t === 'table' ? p.rowH * p.rows.length : p.h;
+      expect(p.y + h, s.kind).toBeLessThanOrEqual(OM_SLIDE_H + 0.01);
+      expect(p.x + (p.t === 'table' ? 0 : p.w), s.kind).toBeLessThanOrEqual(OM_SLIDE_W + 0.01);
+    }
+    expect(deck.slides.map(s => allText(s.prims)).join(' ')).not.toMatch(/photoreal|photograph of the (building|property)/i);
+  });
+
   it('writes the same layout into the PPTX: tracking, justification, exact line spacing, no text insets', async () => {
     const pptx = createOmPresentation(full, { planSvg: PLAN });
     const buf = await pptx.write({ outputType: 'nodebuffer' }) as Buffer;

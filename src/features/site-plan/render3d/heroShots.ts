@@ -176,7 +176,7 @@ export async function renderHeroShots(data: MassingData, opts: { signal?: AbortS
         stage.render(cameraFor(t.shot, t.w, t.h, model.extent, !!t.eyeLevel));
         const src = stage.renderer.domElement.toDataURL('image/jpeg', 0.88);
         await pause();
-        return { src, w: t.w, h: t.h, ...(t.caption ? { caption: t.caption } : {}) };
+        return { src, w: t.w, h: t.h, ...(t.caption ? { caption: t.caption } : {}), ...(t.eyeLevel ? { eyeLevel: true } : {}) };
       } catch {
         return null;
       }
