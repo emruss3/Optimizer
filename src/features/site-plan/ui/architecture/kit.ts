@@ -231,7 +231,9 @@ export class Kit {
   }
   /** Any flat polygon in space. */
   flat(points: number[][], m: Mat): void {
-    this.flats.push({ id: this.id, polygon: points, color: m.color, surface: m.surface });
+    // Multiple fabric panels share the same peak. Own the vertices before
+    // massing lifts each face to its host deck, or that peak moves per face.
+    this.flats.push({ id: this.id, polygon: points.map(p => [...p]), color: m.color, surface: m.surface });
   }
   post(w: Wall, s: number, d: number, z0: number, h: number, size: number, m: Mat): void {
     this.box(w, s - size / 2, s + size / 2, d - size / 2, d + size / 2, z0, h, m);

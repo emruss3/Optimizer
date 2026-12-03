@@ -364,3 +364,38 @@ describe('garage entry aprons (owner, 12-02: choppy garage entry on 488614, "fix
     expect(straightened([[0, 0], [10, 0], [10, 6], [0, 6]])).toHaveLength(4);
   });
 });
+
+describe('stormwater presentation', () => {
+  it('keeps source footprints and review slots, without painting a stormwater hold as open water', () => {
+    const pondElement = (id: string, x: number, size: number) => {
+      const base = el(id, 'greenspace', square(X + x, Y + x, size));
+      return { ...base, properties: { ...base.properties, kind: 'pond' } };
+    };
+    const surround = pondElement('sfv1-open-3', 0, 36);
+    const core = pondElement('sfv1-pond-1', 10, 16);
+    const allocation = pondElement('thv3-pond-1', 45, 18);
+    const data = buildMassingData([surround, core, allocation]);
+    expect(data.polygons.map(p => [p.id, p.stormwaterRole])).toEqual([
+      [surround.id, 'reservation'], [core.id, 'basin-footprint'], [allocation.id, 'reservation'],
+    ]);
+    const presentation = buildSiteModel(data, { keepParts: true, noContext: true, light: true });
+    const expected = new Map([[surround.id, 'grass'], [core.id, 'soil'], [allocation.id, 'grass']]);
+    for (const [id, slot] of expected) {
+      const parts = presentation.parts.filter(p => p.owner.startsWith(`stormwater:${id}:`));
+      expect(parts.some(p => p.slot === slot)).toBe(true);
+      expect(parts.some(p => p.slot === 'water')).toBe(false);
+    }
+    const edge = presentation.parts.find(p => p.owner.startsWith(`stormwater:${surround.id}:`) && p.slot === 'grass')!;
+    const basin = data.polygons.find(p => p.id === core.id)!.polygon[0]!;
+    const points = edge.geometry.getAttribute('position');
+    const minX = Math.min(...basin.map(q => q[0]!)), maxX = Math.max(...basin.map(q => q[0]!));
+    const minY = Math.min(...basin.map(q => q[1]!)), maxY = Math.max(...basin.map(q => q[1]!));
+    for (let i = 0; i < points.count; i += 3) {
+      const x = (points.getX(i) + points.getX(i + 1) + points.getX(i + 2)) / 3;
+      const y = (points.getY(i) + points.getY(i + 1) + points.getY(i + 2)) / 3;
+      expect(x > minX + 0.01 && x < maxX - 0.01 && y > minY + 0.01 && y < maxY - 0.01).toBe(false);
+    }
+    const review = buildSiteModel(data, { keepParts: true, noContext: true, light: true, review: true });
+    expect(review.parts.some(p => p.owner.startsWith('stormwater:'))).toBe(false);
+  });
+});

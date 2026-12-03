@@ -19,6 +19,7 @@ import type { DrawingScene } from '../scene/types';
 import { sunPosition, SUN_DATES } from '../ui/sunPosition';
 import { buildSiteModel, loadTreeKit, plantId, type SiteModelOptions } from './siteScene';
 import { aerialShot, approachShot, prominentSubject, streetShot, DEFAULT_RENDER_SUN, FT, type Shot } from './shots';
+import { poolAerialShot, poolDeckShot } from './poolDeckShot';
 import { BUILD_SHA } from '../../../lib/buildInfo';
 import siteAssets from './siteAssets.json';
 /** Exact on-disk catalog bytes — must match scripts/render4k/render_job.py shared_catalog. */
@@ -28,9 +29,10 @@ export const RENDER_JOB_SCHEMA = 1;
 const SENSOR_MM = 36;
 /** Street, aerial, front entry, and garage/lot approach (apron) when the plan draws one. */
 export type RenderCameraId = 'street' | 'drone' | 'approach' | 'garage';
+type PoolCameraId = 'pool-deck' | 'pool-aerial';
 
 export interface JobCamera {
-  id: RenderCameraId | 'live-view';
+  id: RenderCameraId | PoolCameraId | 'live-view';
   basis: string;
   position_ft: [number, number, number];
   target_ft: [number, number, number];
@@ -161,7 +163,7 @@ export function withLiveViewCamera(job: RenderJob, camera: JobCamera): RenderJob
 export async function buildRenderJob(
   data: MassingData,
   scene: DrawingScene,
-  opts: { style: string; sunKey?: string; sunHour?: number; glbFile?: string; grossSf?: number | null | undefined; alleyPavers?: boolean | undefined; preset?: 'gray-pass' | 'daylight'; housingProofLook?: Pick<SiteModelOptions, 'noContext' | 'light' | 'decorativeFences' | 'omitParkedCars' | 'flatDisplayGround' | 'displayStreetFinish'> },
+  opts: { style: string; poolCameras?: boolean; sunKey?: string; sunHour?: number; glbFile?: string; grossSf?: number | null | undefined; alleyPavers?: boolean | undefined; preset?: 'gray-pass' | 'daylight'; housingProofLook?: Pick<SiteModelOptions, 'noContext' | 'light' | 'decorativeFences' | 'omitParkedCars' | 'flatDisplayGround' | 'displayStreetFinish'> },
 ): Promise<{ glb: ArrayBuffer; job: RenderJob }> {
   await loadTreeKit();
   const exportSurfaces = new Surfaces(true);
@@ -281,7 +283,7 @@ export async function buildRenderJob(
     const { subjects, obstacles, roads, trees, approaches, foreground, garagePavementAt } = model.ground;
     const main = prominentSubject(subjects);
     const padZ = main?.base ?? groundAt(model.built.x, model.built.y);
-    const add = (id: RenderCameraId, shot: Shot | null) => {
+    const add = (id: RenderCameraId | PoolCameraId, shot: Shot | null) => {
       if (!shot) return;
       cameras.push({
         id, basis: shot.basis,
@@ -299,6 +301,17 @@ export async function buildRenderJob(
     add('approach', approachShot(approaches, subjects, obstacles, trees, groundAt, foreground, aspect));
     // Garage / lot approach recipe: same scene hash as street and aerial; only the camera differs.
     add('garage', approachShot(approaches, subjects, obstacles, trees, groundAt, foreground, aspect, 'apron', garagePavementAt));
+
+    // Opt in for downloadable jobs. The hosted worker still accepts its
+    // original camera vocabulary, so do not change hosted submissions.
+    const water = opts.poolCameras ? data.slabs.find(s => s.surface === 'pool-water' &&
+      scene.pools?.some(p => p.id === s.id && p.status === 'included')) : undefined;
+    const poolPad = water ? grade?.pads.get(water.id) : undefined;
+    const waterGroundAt = (x: number, y: number) => poolPad ?? groundAt(x, y);
+    if (water) {
+      add('pool-deck', poolDeckShot(water, waterGroundAt));
+      add('pool-aerial', poolAerialShot(water, waterGroundAt));
+    }
 
     // anchors: the corners of the main building, at the ground and at its top
     const anchors: RenderJob['anchors'] = [];
@@ -318,6 +331,10 @@ export async function buildRenderJob(
       addAnchor(`${approach.id}-threshold`, approach.threshold);
       addAnchor(`${approach.id}-pavement`, approach.connection);
     }
+
+    water?.polygon[0]?.slice(0, 4).forEach(([x, y, z], i) => {
+      if (x != null && y != null && z != null) addAnchor(`pool-water-${i}`, [x, y, z + water.elevation + waterGroundAt(x, y)]);
+    });
 
     const sunKey = opts.sunKey ?? DEFAULT_RENDER_SUN.key, solarHour = opts.sunHour ?? DEFAULT_RENDER_SUN.hour;
     const sun = sunPosition(SUN_DATES.find(d => d.key === sunKey)?.dayOfYear ?? 80, solarHour, data.origin.latDeg);

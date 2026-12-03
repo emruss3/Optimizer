@@ -45,6 +45,8 @@ export interface MassingPolygon {
   siteSurface?: boolean;
   /** The plan element's type, for a view that chooses its own materials. */
   kind?: string;
+  /** An allocated stormwater surface, not a surveyed basin section or waterline. */
+  stormwaterRole?: 'reservation' | 'basin-footprint';
   hazard?: 'wetland' | 'floodplain' | 'floodway' | 'slope';
   /** what the held land is (wetland, its buffer, a fill hold, a hillside), apart from its hatch */
   source?: ConstraintSource;
@@ -230,6 +232,14 @@ export function buildMassingData(
     .filter(el => poolById.get(el.id)?.support !== 'unresolved')
     .map(el => {
     const hazard = el.properties?.hazardKind;
+    const properties = (el.properties ?? {}) as Record<string, unknown>;
+    // Saved SF v1 drafts predate the role. Only the separate pond_wkt ID
+    // identifies a basin footprint. A generic pond designation is a hold.
+    const stormwaterRole = el.type === 'greenspace' && properties.kind === 'pond'
+      ? properties.stormwaterRole === 'basin-footprint' ||
+        (properties.stormwaterRole == null && /^sfv1-pond-\d+$/.test(el.id))
+        ? 'basin-footprint' : 'reservation'
+      : undefined;
     return {
       id: el.id,
       building: el.type === 'building',
@@ -237,6 +247,7 @@ export function buildMassingData(
       ...(el.type === 'building' && buildingUse(el) === 'house' ? { detached: true } : {}),
       kind: isModeledWalk(el) ? 'walk' : el.properties?.kind === 'pond' ? 'pond' : pavementKind(el) ?? el.type,
       ...(isMappedAlley(el) ? { mappedAlley: true, ...(/paver/i.test(String((el.properties as { surface?: unknown }).surface ?? '')) ? { alleyPavers: true } : {}) } : {}),
+      ...(stormwaterRole ? { stormwaterRole } : {}),
       ...(hazard === 'wetland' || hazard === 'floodplain' || hazard === 'floodway' || hazard === 'slope' ? { hazard } : {}),
       ...(isConstraintSource(el.properties?.constraintSource) ? { source: el.properties.constraintSource } : {}),
       ...(el.properties?.privateDrive === true || /private drive/i.test(el.name ?? '') ? { privateDrive: true } : {}),
@@ -465,7 +476,9 @@ export function buildMassingData(
         garage ? { ring: garage.ring, deckM: garage.deckM, over: properties?.overGarage === true } : null,
         { ...(outdoor ? { outdoor } : {}), pools,
           ...(pool ? { poolFit: pool.fit } : {}),
-          clubhouses: pool ? [...(pool.garageId ? [] : clubhouses),
+          clubhouses: pool ? [
+            ...buildings.filter(b => buildingUse(b) === 'amenity' && !propertiesOutdoor(b) &&
+              (deckUnder(b)?.id ?? null) === pool.garageId).flatMap(outlinePoints),
             ...hostedPoolFaces.filter(b => b.deck === pool.garageId).flatMap(b => b.points)] : clubhouses,
           hosted: properties?.groundFloorUse === 'amenity' });
       if (deck) {

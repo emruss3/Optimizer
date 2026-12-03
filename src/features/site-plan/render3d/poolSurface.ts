@@ -29,11 +29,23 @@ export function placePoolCoordinates(geometry: THREE.BufferGeometry, ring: numbe
 /** An optical finish over the existing waterline, not a survey of the pool
  * floor. Uses the stage's sky probe, no second scene render or screen buffer. */
 export function attachPoolOptics(material: THREE.MeshPhysicalMaterial): void {
-  material.customProgramCacheKey = () => 'pp-pool-optical-finish-v1';
+  material.customProgramCacheKey = () => 'pp-pool-optical-finish-v2';
   material.onBeforeCompile = shader => {
     shader.vertexShader = 'attribute vec4 poolLocal; varying vec4 vPoolLocal;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPoolLocal = poolLocal;');
-    shader.fragmentShader = 'varying vec4 vPoolLocal;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+    shader.fragmentShader = 'varying vec4 vPoolLocal;\n' + shader.fragmentShader
+      .replace('#include <map_fragment>', `
+        #ifdef USE_MAP
+          vec2 ppOtherUV = mat2(0.78, -0.63, 0.63, 0.78) * vMapUv * 0.73 + vec2(0.31, 0.67);
+          float ppPhase = dot(vPoolLocal.xy, vec2(0.91, -0.52));
+          float ppMix = 0.44 + 0.22 * sin(ppPhase + sin(vPoolLocal.y * 0.48));
+          vec3 ppRipples = mix(texture2D(map, vMapUv).rgb, texture2D(map, ppOtherUV).rgb, ppMix);
+          // The highlights should mostly come from the light and probe, not
+          // an always-on white painted web. No extra map or render pass.
+          diffuseColor.rgb *= mix(vec3(0.72), ppRipples, 0.60);
+        #endif
+      `)
+      .replace('#include <opaque_fragment>', `
       vec2 ppPoolXY = vPoolLocal.xy;
       vec2 ppEdges = min(ppPoolXY, vPoolLocal.zw - ppPoolXY);
       float ppFromWall = max(0.0, min(ppEdges.x, ppEdges.y));

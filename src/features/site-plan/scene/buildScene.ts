@@ -8,6 +8,7 @@ import { plantLandscape, referenceLandscape } from './landscape';
 import { frameForRings, interiorPoint, polygonArea, type GroundFrame, type Pt } from './frame';
 import { buildingHeight, cleanFloors, type BuildingUse } from './heights';
 import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
+import { poolSeating } from '../ui/architecture/pool';
 import { assessPools, poolReserved, poolWaterSf } from '../ui/architecture/poolPlanning';
 import { homeMirrorValue, resolveHomeRender } from './homeRenderIdentity';
 import type {
@@ -283,11 +284,18 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
   const frame = frameForRings(parcelRings.length ? parcelRings : elements.flatMap(e => e.geometry.coordinates.slice(0, 1)));
   if (!frame) return null;
 
-  const pools = assessPools(input.elements ?? []).map(p => ({
-    id: p.id, status: p.status, support: p.support, deckElevationFt: p.deckElevationFt,
-    waterSqFt: p.fit ? poolWaterSf(p.fit) : null,
-    furnished: p.fit?.room.seating === true, reason: p.reason,
-  }));
+  const pools = assessPools(input.elements ?? []).map(p => {
+    const waterSqFt = p.fit ? poolWaterSf(p.fit) : null;
+    const seats = p.fit ? poolSeating(p.fit) : [];
+    return {
+      id: p.id, status: p.status, support: p.support, deckElevationFt: p.deckElevationFt,
+      waterSqFt, deckOutsideWaterSqFt: p.reservationSqFt != null && waterSqFt != null
+        ? Math.max(0, p.reservationSqFt - waterSqFt) : null,
+      loungers: seats.reduce((sum, side) => sum + side.centers.length, 0),
+      umbrellas: seats.reduce((sum, side) => sum + Math.floor(side.centers.length / 2), 0),
+      furnished: seats.some(side => side.centers.length > 0), reason: p.reason,
+    };
+  });
   const poolById = new Map(pools.map(p => [p.id, p]));
   const features: SceneFeature[] = [];
   const buildings: SceneBuilding[] = [];

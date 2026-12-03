@@ -50,3 +50,19 @@ describe('pool deck loungers', () => {
     }
   });
 });
+
+describe('pool arrival terrace', () => {
+  it('marks a clear gate approach and adds seats only outside the wet enclosure on excess paving', () => {
+    const rings = [[[-5,-6],[35,-6],[35,26],[-5,26],[-5,-6]]];
+    const fit = fitPool(rings, true)!;
+    const kit = new Kit('terrace', 'Pool terrace');
+    outdoorAmenity(kit, rings, true, [[-8, 10]], fit);
+    const path = kit.flats.find(f => f.surface === 'concrete' && f.color[0] === 218)!;
+    expect(path).toBeDefined();
+    // Footprints of chairs/tables are entirely outside the center strip.
+    const [low, high] = [Math.min(...path.polygon.map(p => p[1]!)), Math.max(...path.polygon.map(p => p[1]!))];
+    const bistro = kit.slabs.filter(s => s.id === 'terrace' && s.surface === 'wood' && Math.abs(s.polygon[0]![0]![2]! - .75) < 0.0001);
+    expect(bistro).toHaveLength(2);
+    expect(bistro.every(s => s.polygon[0]!.every(p => p[1]! < low || p[1]! > high))).toBe(true);
+  });
+});
