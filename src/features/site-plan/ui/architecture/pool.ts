@@ -1,12 +1,13 @@
 import polygonClipping from 'polygon-clipping';
 import { Frame, Kit, frontOf, mat, signedArea, wallsOf, type V2, type Wall } from './kit';
 
-const DECK = mat(191, 182, 166, 'pool-deck');
+const DECK = mat(206, 193, 172, 'pool-deck');
 const COPING = mat(231, 224, 205, 'concrete');
-const TILE = mat(54, 121, 136, 'panel');
-const WATER = mat(64, 164, 184, 'pool-water');
+const TILE = mat(78, 134, 141, 'pool-tile');
+const WATER = mat(78, 154, 164, 'pool-water');
 const METAL = mat(97, 106, 112, 'metalwork');
 const FABRIC = mat(226, 220, 200);
+const LOUNGER_FRAME = mat(140, 104, 72, 'wood');
 const SHADE = mat(215, 207, 187);
 const FENCE = mat(46, 51, 48, 'metalwork');
 const DECK_TOP = 0.15;
@@ -105,7 +106,9 @@ export function outdoorAmenity(k: Kit, rings: number[][][], pool: boolean, arriv
   for (let s = -w / 2 + 1.1; s < w / 2 - 0.85; s += 2.12) {
     const left = s - 0.31, right = s + 0.31;
     for (const rail of [left + 0.04, right - 0.04]) {
-      k.prism(f.ring(rail - 0.026, rail + 0.026, foot, back), DECK_TOP, 0.29, FENCE);
+      k.prism(f.ring(rail - 0.026, rail + 0.026, foot, back), 0.355, 0.072, LOUNGER_FRAME);
+      for (const leg of [foot + 0.09, back - 0.11])
+        k.prism(f.ring(rail - 0.024, rail + 0.024, leg - 0.026, leg + 0.026), DECK_TOP, 0.21, LOUNGER_FRAME);
     }
     k.prism(f.ring(left, right, foot, breakAt), 0.40, 0.065, FABRIC);
     const head = back - foot < 1.3 ? 0.88 : 0.78;

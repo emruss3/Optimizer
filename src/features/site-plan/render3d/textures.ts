@@ -8,6 +8,7 @@ import siteAssets from './siteAssets.json';
 import { groundPhotoFinish } from './photoSurfaces';
 import { RESIDENTIAL_ROOF_SLOT, ROOF_TILE_M, shingleTexel } from './residentialRoofFinish';
 import { poolWaterTexel } from './poolWaterFinish';
+import { attachPoolOptics } from './poolSurface';
 import type { Surface } from '../ui/renderModel';
 
 export type { Surface };
@@ -447,21 +448,44 @@ export class Surfaces {
     } else if (kind === 'glassrail') {
       m = new THREE.MeshPhysicalMaterial({ color: 0xcfe2e0, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.04, metalness: 0, envMapIntensity: 1.3, side: THREE.DoubleSide });
     } else if (kind === 'pool-deck') {
-      const S = 256, random = rng(172);
+      const S = 384, random = rng(172);
       const [c, colour] = canvas(S), [b, relief] = canvas(S);
-      colour.fillStyle = '#8b8881'; colour.fillRect(0, 0, S, S);
-      relief.fillStyle = '#484848'; relief.fillRect(0, 0, S, S);
-      for (let row = 0; row < 4; row++) for (let col = -1; col < 4; col++) {
+      colour.fillStyle = '#b3ada0'; colour.fillRect(0, 0, S, S);
+      relief.fillStyle = '#8f8f8f'; relief.fillRect(0, 0, S, S);
+      for (let row = 0; row < 6; row++) for (let col = -1; col < 6; col++) {
         const x = col * 64 + (row % 2) * 32;
-        const shade = 197 + Math.floor(random() * 42);
-        colour.fillStyle = `rgb(${shade},${shade},${shade - 3})`;
+        const y = row * 64;
+        const shade = 222 + Math.floor(random() * 17);
+        colour.fillStyle = `rgb(${shade},${shade - 2},${shade - 7})`;
         colour.fillRect(x + 1, row * 64 + 1, 62, 62);
         relief.fillStyle = '#b6b6b6'; relief.fillRect(x + 1, row * 64 + 1, 62, 62);
+        // Fine mineral pits and diffuse bands in each stone, clipped to the
+        // laid piece so its joint stays crisp without a heavy black outline.
+        for (let i = 0; i < 75; i++) {
+          const px = x + 2 + random() * 58, py = y + 2 + random() * 59;
+          const stain = i < 12;
+          colour.fillStyle = stain ? 'rgba(115,92,66,0.08)' : 'rgba(120,106,84,0.12)';
+          colour.fillRect(px, py, stain ? Math.min(8 + random() * 17, x + 62 - px) : 1.2, stain ? 1.2 : 1);
+        }
       }
-      speckle(colour, S, 1600, 140, 250, random, 0.13);
-      const map = finish(c, 2.4, 2.4, true), bump = finish(b, 2.4, 2.4, false);
-      this.tiles.set(kind, { map, bump, bumpScale: 0.013, roughness: 0.87 });
-      m = new THREE.MeshStandardMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.013, roughness: 0.87 });
+      speckle(colour, S, 3300, 170, 250, random, 0.08);
+      const map = finish(c, 3.6, 3.6, true), bump = finish(b, 3.6, 3.6, false);
+      this.tiles.set(kind, { map, bump, bumpScale: 0.005, roughness: 0.83 });
+      m = new THREE.MeshStandardMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.005, roughness: 0.83 });
+    } else if (kind === 'pool-tile') {
+      const size = 128, random = rng(441);
+      const [c, color] = canvas(size), [h, relief] = canvas(size);
+      color.fillStyle = '#c6d3ce'; color.fillRect(0, 0, size, size);
+      relief.fillStyle = '#828282'; relief.fillRect(0, 0, size, size);
+      for (let y = 0; y < size; y += 32) for (let x = 0; x < size; x += 32) {
+        const t = 185 + Math.floor(random() * 48);
+        color.fillStyle = `rgb(${t - 13},${t},${t + 5})`;
+        color.fillRect(x + 1, y + 1, 30, 30);
+        relief.fillStyle = '#c2c2c2'; relief.fillRect(x + 1, y + 1, 30, 30);
+      }
+      const map = finish(c, .29, .29, true), bump = finish(h, .29, .29, false);
+      this.tiles.set(kind, { map, bump, bumpScale: .001, roughness: .30 });
+      m = new THREE.MeshStandardMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: .001, roughness: .30 });
     } else if (kind === 'pool-water') {
       const size = 192;
       const [c, color] = canvas(size), [h, relief] = canvas(size);
@@ -476,8 +500,10 @@ export class Surfaces {
       color.putImageData(colorData, 0, 0); relief.putImageData(heightData, 0, 0);
       const map = finish(c, 4.2, 4.2, true), bump = finish(h, 4.2, 4.2, false);
       this.tiles.set(kind, { map, bump, bumpScale: 0.021, roughness: 0.24 });
-      m = new THREE.MeshPhysicalMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.021,
-        roughness: 0.24, ior: 1.333, envMapIntensity: 0.9, clearcoat: 0.72, clearcoatRoughness: 0.14 });
+      const water = new THREE.MeshPhysicalMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.016,
+        roughness: 0.18, ior: 1.333, envMapIntensity: 0.85, clearcoat: 0.58, clearcoatRoughness: 0.10 });
+      attachPoolOptics(water);
+      m = water;
     } else if (kind === 'water') {
       m = new THREE.MeshPhysicalMaterial({ color: 0x3f8fa8, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.2, clearcoat: 1, clearcoatRoughness: 0.05 });
     } else if (kind === 'site-hatch') {

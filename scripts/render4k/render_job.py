@@ -497,6 +497,10 @@ def slot_material(slot):
         pavers.inputs["Mortar"].default_value = (0.32, 0.30, 0.27, 1)
         link(_mix(nt, tint, pavers.outputs["Color"], 1.0), bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.87
+    elif slot == "pool-tile":
+        link(tint, bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 0.30
+        bsdf.inputs["Coat Weight"].default_value = 0.25
     elif slot == "pool-water":
         link(tint, bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.20

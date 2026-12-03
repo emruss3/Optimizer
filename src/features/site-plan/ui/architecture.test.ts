@@ -256,7 +256,8 @@ describe('an outdoor pool deck', () => {
     const h = buildingHeight('amenity', 1);
     const a = buildArchitecture('pool', 'Pool deck', rect(18, 9), 'amenity', h, [[9, -4]], 1, 'modern');
     expect(a.glass).toHaveLength(0);
-    expect(a.flats.every(f => f.surface === 'panel' || f.surface === 'railing' || f.surface === 'plain')).toBe(true);
+    expect(a.flats.every(f => f.surface === 'pool-tile' || f.surface === 'railing' || f.surface === 'plain')).toBe(true);
+    expect(a.flats.some(f => f.surface === 'pool-tile')).toBe(true);
     expect(a.slabs.every(s => s.part === 'base' || s.part === 'detail')).toBe(true);
     expect(Math.max(...walls(a).map(top))).toBeLessThan(0.2);
     const raised = a.slabs.filter(s => top(s) >= 1.5);
