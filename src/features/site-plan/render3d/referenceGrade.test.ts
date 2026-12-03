@@ -90,6 +90,12 @@ it('separates the reference sidewalk finish from its base without changing the g
     expect(finish).toBeCloseTo(GROUND.pavement, 3);
     const curb = model.parts.find(p => p.owner.startsWith('curb-joints:'));
     expect(curb?.geometry.getAttribute('position').count).toBeGreaterThan(0);
+    const verge = model.parts.find(p => p.owner.startsWith('curb-verge:'))!;
+    expect(verge).toBeDefined();
+    const turf = verge.geometry.getAttribute('position');
+    let offset = -Infinity;
+    for (let i = 0; i < turf.count; i++) offset = Math.max(offset,turf.getZ(i)-model.groundAt(turf.getX(i),turf.getY(i)));
+    expect(offset).toBeCloseTo(GROUND.referenceParcelLawn - .002, 3);
     const scoring = model.parts.filter(p => p.owner.startsWith('walk-joints:'));
     expect(scoring.length).toBeGreaterThan(0);
     for (const piece of scoring.slice(0,20)) {

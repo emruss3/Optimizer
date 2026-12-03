@@ -735,6 +735,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const reliefHomes = new Set(data.slabs.flatMap(s => s.surface && isResidentialCladding(s.surface) ? [s.id] : []));
   const fitSurfaceJoins = reliefHomes.size > 0 && real;
   const fittedResidentialPaving = !!data.authoredHomes?.length && real && !data.referenceGrade;
+  const referenceLawn = real && !!data.referenceGrade && !opts.flatDisplayGround;
+  const yardZ = referenceLawn ? GROUND.referenceLotLawn : LOT_LAWN_Z;
+  const parcelLawnZ = referenceLawn ? GROUND.referenceParcelLawn : GROUND.parcelLawn;
   const housePavement = opts.flatDisplayGround ? GROUND.homeDisplayPavement : GROUND.homePavement;
   const referenceCurbs = real && data.referenceGrade ? (data.referenceCurbRuns ?? []).flatMap(run => {
     const [a, b] = run.back;
@@ -1025,7 +1028,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   for (const l of data.lawn) {
     const ring = l.polygon[0];
     // in review the parcel is lighter than the land round it, so there is no doubt which one it is
-    if (ring && !opts.flatDisplayGround) put('grass|flat', real ? turfSheet(ring, GROUND.parcelLawn) : prism([ring.map(p => [p[0] ?? 0, p[1] ?? 0, 0])], GROUND.parcelLawn), opts.review ? [214, 224, 170, 255] : LAWN);
+    if (ring && !opts.flatDisplayGround) put('grass|flat', real ? turfSheet(ring, parcelLawnZ) : prism([ring.map(p => [p[0] ?? 0, p[1] ?? 0, 0])], GROUND.parcelLawn), opts.review ? [214, 224, 170, 255] : LAWN);
     // the parcel line, on the ground: a pale band over a dark one, so it reads on grass and on pavement
     if (ring && opts.markSite) {
       const line = [...ring, ring[0] ?? []].map(p => [p[0] ?? 0, p[1] ?? 0]);
@@ -1051,7 +1054,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       owner = `lot:${i + 1}`;
       const ring = lot.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]);
       const t = 0.985 + ((i * 37) % 7) / 180;
-      if (!opts.flatDisplayGround) put('grass|flat', real ? turfSheet(ring, LOT_LAWN_Z) : prism([ring.map(q => [q[0], q[1], 0])], LOT_LAWN_Z), [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
+      if (!opts.flatDisplayGround) put('grass|flat', real ? turfSheet(ring, yardZ) : prism([ring.map(q => [q[0], q[1], 0])], LOT_LAWN_Z), [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
       const pad = pads.find(r => r.length >= 3 && pointInPolygon(middle(r)[0], middle(r)[1], [ring]));
       // A source-controlled reference may not replace the recorded frontage
       // with speculative lot fences. Keep the same rule in WebGL and GLB.
@@ -1206,6 +1209,33 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     put('concrete|solid', civilCurbSection('ndot-st200', run.stations), [205, 197, 186, 255], true);
     owner = `curb-joints:${run.id}`;
     put('plain|sheet', civilCurbScoring('ndot-st200', run.stations), [166, 153, 140, 255], true);
+    if (referenceLawn) {
+      // Fill the shallow strip just behind this authored curb on the same
+      // grade as the yards. Keep the turf below the reference sidewalk and
+      // cut it at actual building and vehicle pavement outlines.
+      const paths = paved.filter(p => p.kind === 'walk');
+      const edge = [
+        ...run.stations.map(({at,outward}) =>
+          [at[0] + outward[0] * .756, at[1] + outward[1] * .756] as [number,number]),
+        ...run.stations.map(({at,outward}) => {
+          const sample = (d: number): [number,number] => [at[0] + outward[0] * d, at[1] + outward[1] * d];
+          // Join into the first authored walk where one is visible from the
+          // curb rather than ending the verge early at a fixed width.
+          for (let d = .85; d <= 4.90; d += .12) if (paths.some(p => contains(p,...sample(d)))) return sample(d + .16);
+          return sample(2.0);
+        }).reverse(),
+      ];
+      const footprint: ClipPolygon = [[...edge, edge[0]!]];
+      const [x0,y0,x1,y1] = [Math.min(...edge.map(p=>p[0])),Math.min(...edge.map(p=>p[1])),
+        Math.max(...edge.map(p=>p[0])),Math.max(...edge.map(p=>p[1]))];
+      const interruptions = paved.filter(p => p.kind !== 'walk' && p.x0 < x1 && p.x1 > x0 && p.y0 < y1 && p.y1 > y0);
+      try {
+        const pieces = interruptions.length ? polygonClipping.difference(footprint,...interruptions.map(p=>clipPoly(p.rings))) : [footprint];
+        owner = `curb-verge:${run.id}`;
+        for (const piece of pieces) put('grass|flat',
+          prism(piece.map(r => r.map(([x,y]) => [x,y,parcelLawnZ - .012])), .01), [143,152,105,255]);
+      } catch { /* Do not add a display strip across malformed reference geometry. */ }
+    }
   }
   // in review the edges of the streets and drives are drawn in amber: the access is what is being checked
   for (const [index, c] of data.curbs.entries()) {
@@ -1239,7 +1269,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     approachCounts.set(s.id, count);
     owner = `approach:${s.id}:${count}`;
     const detail = approachGeometry(owner, s.id, s.approach, grade?.pads.get(s.id) ?? 0, groundAt,
-      reliefHomes.has(s.id) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : GROUND.lotLawn } : undefined);
+      reliefHomes.has(s.id) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : yardZ } : undefined);
     if (!s.approach.privateLanding) approaches.push(detail.anchor);
     put('concrete|solid', detail.concrete, s.color, true);
     put('plain|flat', detail.joints, [114, 108, 97, 255], true);
@@ -1281,7 +1311,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   for (const { spot: [x, y, radius], bearing, variant, kind } of garden) {
     if (!onSite(x,y)) continue;
     owner = plantId(x, y, 'entry-bed');
-    const z = opts.flatDisplayGround ? groundZ : LOT_LAWN_Z;
+    const z = opts.flatDisplayGround ? groundZ : yardZ;
     // The recipe clears a circle of 2r + 14cm, including the bed's irregular outline.
     put('mulch|flat', mulchMound(x, y, radius * 1.76, variant, z, bearing), [226, 214, 201, 255]);
     if (kind === 'perennial') {
