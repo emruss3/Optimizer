@@ -97,35 +97,58 @@ export function outdoorAmenity(k: Kit, rings: number[][][], pool: boolean, arriv
     k.box(long, s - 0.024, s + 0.024, -0.26, 0.43, 0.74, 0.047, METAL);
   }
   if (!room.seating) return;
-  // The feet face the water, with the raised back toward the fence. Use a
-  // shorter, more upright recliner on compact decks to keep the existing
-  // 1.22 m band between coping and furniture clear.
+  // Furnish the second side only on full decks. Leave the existing water-side
+  // circulation clear, including the stair approach on the near side.
+  const twoSided = room.near >= 3.4;
   const foot = d / 2 + 1.50;
-  const back = Math.min(foot + 1.66, d / 2 + room.far - 0.20);
-  const breakAt = foot + (back - foot) * 0.67;
-  for (let s = -w / 2 + 1.1; s < w / 2 - 0.85; s += 2.12) {
-    const left = s - 0.31, right = s + 0.31;
-    for (const rail of [left + 0.04, right - 0.04]) {
-      k.prism(f.ring(rail - 0.026, rail + 0.026, foot, back), 0.355, 0.072, LOUNGER_FRAME);
-      for (const leg of [foot + 0.09, back - 0.11])
-        k.prism(f.ring(rail - 0.024, rail + 0.024, leg - 0.026, leg + 0.026), DECK_TOP, 0.21, LOUNGER_FRAME);
+  for (const side of twoSided ? [1, -1] : [1]) {
+    const back = Math.min(foot + 1.66, d / 2 + (side === 1 ? room.far : room.near) - 0.20);
+    const breakAt = foot + (back - foot) * 0.67;
+    const plan = (s0: number, s1: number, y0: number, y1: number) =>
+      f.ring(s0, s1, Math.min(side * y0, side * y1), Math.max(side * y0, side * y1));
+    const centers: number[] = [];
+    for (let s = -w / 2 + 1.1; s < w / 2 - 0.85; s += 1.52) {
+      if (side === -1 && s < -w / 2 + 3.65) continue;
+      centers.push(s);
+      const left = s - 0.31, right = s + 0.31;
+      for (const rail of [left + 0.04, right - 0.04]) {
+        k.prism(plan(rail - 0.026, rail + 0.026, foot, back), 0.355, 0.072, LOUNGER_FRAME);
+        for (const leg of [foot + 0.09, back - 0.11])
+          k.prism(plan(rail - 0.024, rail + 0.024, leg - 0.026, leg + 0.026), DECK_TOP, 0.21, LOUNGER_FRAME);
+      }
+      k.prism(plan(left, right, foot, breakAt), 0.40, 0.065, FABRIC);
+      const head = back - foot < 1.3 ? 0.88 : 0.78;
+      k.flat([f.p3(left, side * breakAt, 0.465), f.p3(right, side * breakAt, 0.465),
+        f.p3(right, side * back, head), f.p3(left, side * back, head)], FABRIC);
     }
-    k.prism(f.ring(left, right, foot, breakAt), 0.40, 0.065, FABRIC);
-    const head = back - foot < 1.3 ? 0.88 : 0.78;
-    k.flat([f.p3(left, breakAt, 0.465), f.p3(right, breakAt, 0.465),
-      f.p3(right, back, head), f.p3(left, back, head)], FABRIC);
-  }
-  // Offset supports into the gaps between chairs, with the fabric extending
-  // back over the recliners. Leave the pool-side circulation strip open.
-  for (let s = -w / 2 + 1.2; s <= w / 2 - 1.2; s += 4.24) {
-    const edge = back + 0.01, post = s + 0.65;
-    k.prism(f.ring(post - 0.035, post + 0.035, edge - 0.035, edge + 0.035), DECK_TOP, 2.25, METAL, 'detail');
-    k.prism(f.ring(s - 0.9, s + 0.9, foot - 0.05, edge + 0.06), DECK_TOP + 2.25, 0.055, SHADE, 'detail');
+    for (let i = 1; i < centers.length; i += 2) {
+      const center = (centers[i - 1]! + centers[i]!) / 2;
+      const round = (y: number, radius: number, n: number) => Array.from({length:n}, (_, j) => {
+        const a = j * Math.PI * 2 / n;
+        return [center + radius * Math.cos(a), y + radius * Math.sin(a)] as const;
+      });
+      const umbrellaAt = (foot + back) / 2;
+      const r = twoSided ? 1.11 : .63;
+      const eave = round(umbrellaAt, r, 8);
+      const crown = f.p3(center, side * umbrellaAt, 2.53);
+      k.prism(plan(center - .028, center + .028, umbrellaAt - .028, umbrellaAt + .028), DECK_TOP, 2.30, METAL);
+      const umbrellaBase = round(umbrellaAt, .15, 8);
+      k.prism(umbrellaBase.map(([x,y]) => f.p(x,side * y)), DECK_TOP, .077, METAL);
+      for (let j = 0; j < eave.length; j++) {
+        const [x,y] = eave[j]!, [u,v] = eave[(j + 1) % eave.length]!;
+        const fabric = j % 2 ? SHADE : mat(232, 222, 200);
+        k.flat([crown, f.p3(x,side * y,2.18), f.p3(u,side * v,2.18)], fabric);
+      }
+      const tableAt = foot + .17;
+      const table = round(tableAt, .19, 10).map(([x,y]) => f.p(x,side * y));
+      k.prism(plan(center - .045, center + .045, tableAt - .045, tableAt + .045), DECK_TOP, .34, LOUNGER_FRAME);
+      k.prism(table, .49, .041, LOUNGER_FRAME);
+    }
   }
   const fence = Object.values(f.faces(-w / 2 - room.end + 0.09, w / 2 + room.end - 0.09,
     -d / 2 - room.near + 0.09, d / 2 + room.far - 0.09));
   // Keep the gate off the row of loungers; favor a face toward the amenity entry.
-  const entryFaces = fence.filter((_, i) => i !== 2);
+  const entryFaces = fence.filter((_, i) => i !== 2 && (!twoSided || i !== 0));
   const entry = fence.indexOf(entryFaces[frontOf(entryFaces, arrival).index]!);
   fence.forEach((side, i) => {
     if (i !== entry) k.rail(side, 0, side.len, 0, DECK_TOP, 'bars', FENCE, 1.22);

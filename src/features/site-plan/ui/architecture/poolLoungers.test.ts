@@ -20,24 +20,30 @@ describe('pool deck loungers', () => {
     expect(seats.length).toBeGreaterThan(0);
     expect(backs).toHaveLength(seats.length);
     expect(shadePosts.length).toBeGreaterThan(0);
+    expect(kit.flats.filter(s => s.polygon.some(v => v[2]! > 2.5)).length).toBe(shadePosts.length * 8);
     const depthInDeck = (v: number[]) =>
       -(v[0]! - fit.f.w.a[0]) * fit.f.w.n[0] - (v[1]! - fit.f.w.a[1]) * fit.f.w.n[1];
     const alongDeck = (v: number[]) => v[0]! * fit.f.w.t[0] + v[1]! * fit.f.w.t[1];
     const edge = fit.d / 2;
+    const sideOf = (point: number[]) => Math.sign(depthInDeck(point));
+    expect(new Set(seats.map(s => sideOf(s.polygon[0]![0]!))).size).toBe(far > 3 ? 2 : 1);
     for (const [i, seat] of seats.entries()) {
-      const front = Math.min(...seat.polygon[0]!.map(depthInDeck));
-      const rear = Math.max(...seat.polygon[0]!.map(depthInDeck));
+      const side = sideOf(seat.polygon[0]![0]!);
+      const distance = (point: number[]) => side * depthInDeck(point);
+      const front = Math.min(...seat.polygon[0]!.map(distance));
+      const rear = Math.max(...seat.polygon[0]!.map(distance));
       const points = backs[i]!.polygon;
       const bottom = Math.min(...points.map(p => p[2]!));
       const top = Math.max(...points.map(p => p[2]!));
       expect(front - (edge + .28)).toBeCloseTo(1.22, 7);
       expect(bottom).toBeLessThan(top);
-      expect(points.filter(p => p[2] === bottom).every(p => Math.abs(depthInDeck(p) - rear) < 1e-7)).toBe(true);
-      const heads = points.filter(p => p[2] === top).map(depthInDeck);
+      expect(points.filter(p => p[2] === bottom).every(p => Math.abs(distance(p) - rear) < 1e-7)).toBe(true);
+      const heads = points.filter(p => p[2] === top).map(distance);
       expect(Math.min(...heads)).toBeGreaterThan(rear + .25);
       expect(Math.max(...heads) - edge).toBeLessThan(far - .19);
       const [left, right] = [Math.min(...points.map(alongDeck)), Math.max(...points.map(alongDeck))];
       for (const support of shadePosts) {
+        if (sideOf(support.polygon[0]![0]!) !== side) continue;
         const along = support.polygon[0]!.map(alongDeck);
         expect(Math.max(...along) < left || Math.min(...along) > right).toBe(true);
       }
