@@ -664,6 +664,12 @@ const ENVELOPE_HOME_DESIGNS = PILOT_HOME_DESIGNS.map(detailEnvelopeFinish);
 const DEPTH_HOME_DESIGNS = ENVELOPE_HOME_DESIGNS.map(detailDepthFinish);
 const ROOF_HOME_DESIGNS = DEPTH_HOME_DESIGNS.map(detailRoofJoinery);
 export const HOME_DESIGNS = ROOF_HOME_DESIGNS.map(detailMaterialRelief);
+
+// Retain rejected concepts for saved drawings, revision receipts and undo. Do not offer fresh placements.
+const retiredCompactIds = new Set(COMPACT_LOT_DESIGNS.map(h => h.id));
+export const SELECTABLE_HOME_DESIGNS = HOME_DESIGNS.filter(h => !retiredCompactIds.has(h.id));
+export const isRetiredHomeDesign = (id: string): boolean => retiredCompactIds.has(id);
+
 const earlierRoofs = new Map(ROOF_HOME_DESIGNS.filter((home,i) => home !== HOME_DESIGNS[i]).map(home => [home.id, home]));
 export const previousRoofHome = (id: string) => earlierRoofs.get(id);
 const earlierDepth = new Map(DEPTH_HOME_DESIGNS.filter((home,i) => home !== ROOF_HOME_DESIGNS[i]).map(home => [home.id, home]));

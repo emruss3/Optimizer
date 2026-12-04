@@ -8,8 +8,8 @@ import type { Element } from '../../../engine/types';
 import ParcelSearchBox from '../../../components/ParcelSearchBox';
 import { openParcel } from '../../../lib/parcelSearch';
 import type { HomeDesign } from './originalDesigns';
-import { HOME_DESIGNS } from './originalDesigns';
-import { COMPACT_LOT_DESIGNS } from './compactLotDesigns';
+import { HOME_DESIGNS, isRetiredHomeDesign, SELECTABLE_HOME_DESIGNS } from './originalDesigns';
+import PublishedSmallLotPlans from './PublishedSmallLotPlans';
 import { designBounds, program } from './drawings';
 import { modelExterior } from './elevationAssets';
 import { HomePlan } from './PlanIllustrations';
@@ -144,11 +144,8 @@ export default function BuildablePlansWorkspace({
       const linked = HOME_DESIGNS.filter((d) => ids.has(d.id));
       return linked.length ? linked : [...WEST_HEIMAN_DESIGNS];
     }
-    if (planScope === 'compact') {
-      const ids = new Set(COMPACT_LOT_DESIGNS.map(d => d.id));
-      return HOME_DESIGNS.filter(d => ids.has(d.id));
-    }
-    return planScope === 'suburban' ? HOME_DESIGNS.filter(d => /\bsuburban\b/i.test(d.setting)) : [...HOME_DESIGNS];
+    if (planScope === 'compact') return [];
+    return planScope === 'suburban' ? SELECTABLE_HOME_DESIGNS.filter(d => /\bsuburban\b/i.test(d.setting)) : SELECTABLE_HOME_DESIGNS;
   }, [project, planScope]);
   const libraryRows = useMemo(() => {
     const query = planQuery.trim().toLowerCase();
@@ -260,14 +257,17 @@ export default function BuildablePlansWorkspace({
                 </select></label>
                 <label>Collection <select value={project ? planScope : planScope === 'project' ? 'all' : planScope} onChange={e => setPlanScope(e.target.value)}>
                   {project && <option value="project">Project plans</option>}
-                  <option value="all">All authored plans</option><option value="compact">Small-lot houses</option><option value="suburban">Suburban houses</option>
+                  <option value="all">All plans and references</option><option value="compact">Published small-lot plans</option><option value="suburban">Suburban houses</option>
                 </select></label>
               </div>
-              {(!project || planScope !== 'project') && (
+              {(!project || planScope !== 'project') && planScope !== 'suburban' && (
+                <PublishedSmallLotPlans query={planQuery} access={planAccess} beds={planBeds} collectionOnly={planScope === 'compact'} />
+              )}
+              {(!project || planScope !== 'project') && planScope !== 'compact' && (
                 <HousingReferenceStudies query={planQuery} access={planAccess} beds={planBeds} />
               )}
-              <p role="status">{libraryRows.length} of {libraryDesigns.length} designs shown. Fit is checked in the lot designer.</p>
-              {!libraryRows.length && <p>No designs match these filters.</p>}
+              {planScope !== 'compact' && <p role="status">{libraryRows.length} of {libraryDesigns.length} authored designs shown. Fit is checked in the lot designer.</p>}
+              {planScope !== 'compact' && !libraryRows.length && <p>No designs match these filters.</p>}
               <ul data-testid="plans-library-list" style={{ listStyle: 'none', padding: 0, margin: '12px 0' }}>
                 {libraryRows.map(({ design: d, info, bounds: [, , width, depth] }) => {
                   const expanded = inspectPlan === d.id;
@@ -501,14 +501,15 @@ export default function BuildablePlansWorkspace({
                   </thead>
                   <tbody>
                     {proposals.map(p => {
-                      const authored = HOME_DESIGNS.some(d => d.id === p.proposedDesignId);
-                      const stock = authored ? null : housingDesignById(p.proposedDesignId);
+                      const retired = isRetiredHomeDesign(p.proposedDesignId);
+                      const authored = !retired && HOME_DESIGNS.some(d => d.id === p.proposedDesignId);
+                      const stock = authored || retired ? null : housingDesignById(p.proposedDesignId);
                       return (
                         <tr key={p.houseId} data-lot={p.lotKey}>
                           <td>{p.lotLabel}</td>
                           <td>{p.proposedLabel}</td>
                           <td>{p.source}</td>
-                          <td>{authored ? catalogEvidenceFor(p.proposedDesignId).label : stock ? 'Publisher listing reference' : 'No linked plan model'}</td>
+                          <td>{authored ? catalogEvidenceFor(p.proposedDesignId).label : stock ? 'Publisher listing reference' : retired ? 'Retired concept' : 'No linked plan model'}</td>
                           <td>{onOpenLotDesigner && (
                             <button type="button" className="home-link"
                               onClick={() => onOpenLotDesigner({ lotKey: p.houseId, designId: authored ? p.proposedDesignId : stock?.id ?? null })}>

@@ -73,14 +73,23 @@ it('opens a non-committing neighborhood preview from Review / compare', () => {
   expect(onCommitMixedHomes).not.toHaveBeenCalled();
 });
 
-it('offers the three small-lot houses together and uses exact-model images', () => {
+it('replaces the compact concept collection with source-linked plans, never Apply actions', () => {
   window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
-  render(<BuildablePlansWorkspace />);
+  const onOpenLotDesigner = vi.fn();
+  render(<BuildablePlansWorkspace onOpenLotDesigner={onOpenLotDesigner} />);
+  expect(screen.queryByTestId('plans-lib-tn-linden-infill-v1')).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'compact' } });
-  for (const [id, name] of [['linden-infill', 'Linden Infill'], ['briar-court', 'Briar Court'], ['elm-bend', 'Elm Bend']]) {
-    const card = within(screen.getByTestId(`plans-lib-tn-${id}-v1`));
-    fireEvent.click(card.getByRole('button', { name: 'Preview floor plans' }));
-    expect(card.getByRole('img', { name: name + ' · front catalog exterior' })).toHaveAttribute('src', expect.stringContaining(`tn-${id}-v1-front.webp?v=`));
-  }
-  expect(screen.queryByTestId('plans-lib-tn-lantern-narrow-v1')).not.toBeInTheDocument();
+  expect(screen.getAllByRole('link', { name: 'Publisher floor plans' })).toHaveLength(5);
+  const front = within(screen.getByTestId('published-plan-36098DK'));
+  expect(front.getByText(/1-car front garage/)).toBeInTheDocument();
+  expect(front.getByRole('link', { name: 'Completed home in North Carolina' })).toHaveAttribute('href', expect.stringContaining('client-photo-albums/1378'));
+  expect(screen.queryByRole('button', { name: /choose|apply/i })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Garage and parking'), { target: { value: 'rear' } });
+  expect(screen.queryByTestId('published-plan-36098DK')).not.toBeInTheDocument();
+  expect(screen.getByTestId('published-plan-69518AM')).toBeInTheDocument();
+  expect(screen.getByTestId('published-plan-briley')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search designs' }), { target: { value: 'Montana' } });
+  expect(screen.queryByTestId('published-plan-briley')).not.toBeInTheDocument();
+  expect(screen.getByTestId('published-plan-69518AM')).toBeInTheDocument();
+  expect(onOpenLotDesigner).not.toHaveBeenCalled();
 });

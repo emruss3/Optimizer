@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Element } from '../../../engine/types';
-import { HOME_DESIGNS, type Face, type HomeDesign } from './originalDesigns';
+import { HOME_DESIGNS, isRetiredHomeDesign, type Face, type HomeDesign } from './originalDesigns';
 import { designBounds, program, roofHeight } from './drawings';
 import { exteriorRendering, hasPhotorealElevation, interiorRenderings, modelExterior, photorealElevationSrc } from './elevationAssets';
 import { HomePlan, Elevation } from './PlanIllustrations';
@@ -116,7 +116,7 @@ export default function HomeStudio({
   onUnlockHome,
   siteBoundary,
   maxHeightFt,
-  designs = HOME_DESIGNS,
+  designs: suppliedDesigns = HOME_DESIGNS,
   stockPlans,
   stockSetbacks = DEFAULT_HOME_SETBACKS,
   stockEligibilityRows,
@@ -134,6 +134,7 @@ export default function HomeStudio({
     [stockPlans],
   );
   const houses = useMemo(() => residentialHomes(elements), [elements]);
+  const designs = useMemo(() => suppliedDesigns.filter(d => !isRetiredHomeDesign(d.id)), [suppliedDesigns]);
   const [mode, setMode] = useState<StudioMode>(() => initialDesignId
     ? projectDesignIds.includes(initialDesignId) ? 'mine' : 'library'
     : 'verified');

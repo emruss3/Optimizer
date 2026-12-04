@@ -18,7 +18,7 @@ import { createFallbackParcel, isValidParcel } from '../../types/parcel';
 import { useBuildableEnvelope } from './api/useBuildableEnvelope';
 import type { HomePlacement } from './housing/placement';
 import { residentialHomes } from './housing/placement';
-import { HOME_DESIGNS } from './housing/originalDesigns';
+import { HOME_DESIGNS, isRetiredHomeDesign } from './housing/originalDesigns';
 import { projectPlansFor } from './housing/projectPlans';
 import { collectOmHomeMedia, designIdsFromElements } from './om/omMedia';
 import { dealMarketLabel } from './om/omCopy';
@@ -2625,6 +2625,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
 
   const handleConceptAssignments = useCallback((requests: Array<{ designId: string; houseId: string }>, lock = false, intent: 'verified' | 'study' = 'verified') => {
     if (homeLockConflict || isGeneratingLots || elementsRef.current !== elements) return refuseHomeEdit('Let the current plan finish, then check these lots again.');
+    if (requests.some(r => isRetiredHomeDesign(r.designId))) return refuseHomeEdit('That concept is retired. Choose another design.');
     const targetIds = requests.map(r => r.houseId);
     if (elements.some(e => targetIds.includes(e.id) && e.properties.housingAssignmentLocked === true))
       return refuseHomeEdit('Unlock the selected home before replacing it.');

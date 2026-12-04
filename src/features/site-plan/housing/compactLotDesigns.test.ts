@@ -3,7 +3,7 @@ import type { Element } from '../../../engine/types';
 import { createGroundFrame } from '../scene/frame';
 import { buildMassingData } from '../ui/massingData';
 import { designBounds, program } from './drawings';
-import { findHome } from './originalDesigns';
+import { findHome, SELECTABLE_HOME_DESIGNS } from './originalDesigns';
 import { placeHome } from './placement';
 import { previewStarterHomesInBackground } from './starterHomes';
 
@@ -56,12 +56,14 @@ describe('compact two-story catalog homes', () => {
     expect(placeHome(design, house, base, site, 20).placement).toBeUndefined();
   });
 
-  it('makes an authored compact model available to the 3D-only preview without assigning it', async () => {
+  it('preserves retired geometry but no longer suggests it, even as an engine match', async () => {
     const id = 'tn-linden-infill-v1';
     const { base, house, site } = lotFixture(35, 65, id);
     const result = await previewStarterHomesInBackground(base, site, null, () => true);
-    expect(result?.report).toContainEqual(expect.objectContaining({ houseId: house.id, placed: 'Linden Infill' }));
-    expect(buildMassingData(result!.elements).authoredHomes).toContain(house.id);
+    expect(findHome(id)).toBeDefined();
+    expect(SELECTABLE_HOME_DESIGNS.some(d => d.id === id)).toBe(false);
+    expect(result?.report).not.toContainEqual(expect.objectContaining({ houseId: house.id, placed: 'Linden Infill' }));
+    expect(result?.elements.find(e => e.id === house.id)?.properties.housingDesignId).not.toBe(id);
     expect(house.properties.housingDesignId).toBeUndefined();
   });
 });

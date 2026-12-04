@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Element } from '../../../engine/types';
 import { isAuthoredDesignExactReady } from './catalogEvidence';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './catalogFit';
-import { HOME_DESIGNS, findHome } from './originalDesigns';
+import { SELECTABLE_HOME_DESIGNS, findHome } from './originalDesigns';
 import { program } from './drawings';
 import type { LotPlanStatus } from './schemePlanStatus';
 
@@ -34,7 +34,7 @@ export default function NeighborhoodMixEditor({ rows, elements, selectedHouseIds
   const target = lots.some(r => r.houseId === houseId) ? elements.find(e => e.id === houseId) : undefined;
   const candidates = useMemo(() => {
     if (!open || !target) return [];
-    const designs = intent === 'verified' ? HOME_DESIGNS.filter(h => isAuthoredDesignExactReady(h.id)) : HOME_DESIGNS;
+    const designs = intent === 'verified' ? SELECTABLE_HOME_DESIGNS.filter(h => isAuthoredDesignExactReady(h.id)) : SELECTABLE_HOME_DESIGNS;
     return catalogFitRows(designs, target, elements, siteBoundary, maxHeightFt, { governingRulesLoaded })
       .filter(intent === 'verified' ? isVerifiedCatalogCandidate : isStudyCatalogCandidate).map(r => r.design);
   }, [open, target, intent, elements, siteBoundary, maxHeightFt, governingRulesLoaded]);

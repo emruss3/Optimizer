@@ -24,8 +24,8 @@ describe('starter homes on the captured Delk five-lot layout', () => {
     const placed = placeStarterHomes(base, boundingTestParcel(base), 35);
     const houses = residentialHomes(placed);
     expect(houses).toHaveLength(residentialHomes(base).length);
-    // The new compact two-story with garage clears this real lot before the cottages.
-    expect(houses[0]!.properties.housingDesignId).toBe('tn-linden-infill-v1');
+    // The retired small-lot concepts are not suggested for new plans.
+    expect(houses[0]!.properties.housingDesignId).toBe('tn-court-cottage-v1');
     expect(houses[0]!.properties.housingAssignmentSource).toBe('starter');
     expect(isGeometryBackedHome(houses[0]!)).toBe(true);
     expect(placed.filter(e => e.id.startsWith('sfv1-lot-')).map(e => e.geometry))
