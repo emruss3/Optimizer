@@ -13,11 +13,11 @@ export type SurfaceCut = {
 };
 
 /** Remove the lawn directly under a paved strip so a walk can descend below the adjacent grade. */
-export function approachCut({ start, end, width }: NonNullable<RenderSlab['approach']>): SurfaceCut | null {
+export function approachCut({ start, end, width }: NonNullable<RenderSlab['approach']>, inset = 0.004): SurfaceCut | null {
   const dx = end[0] - start[0], dy = end[1] - start[1], length = Math.hypot(dx, dy);
   if (length < 0.18) return null;
   const ux = dx / length, uy = dy / length;
-  const half = width / 2 - 0.004;
+  const half = width / 2 - inset;
   const along = (x: number, y: number) => (x - start[0]) * ux + (y - start[1]) * uy;
   const across = (x: number, y: number) => (y - start[1]) * ux - (x - start[0]) * uy;
   return {
@@ -170,6 +170,7 @@ export function approachGeometry(
   pad: number,
   heightAt: HeightAt,
   residential?: { lawnOffset: number },
+  walkLattice?: number,
 ): { concrete: THREE.BufferGeometry | null; joints: THREE.BufferGeometry | null; anchor: ApproachAnchor } {
   const { start, end, width, kind } = approach;
   const x = end[0] - start[0], y = end[1] - start[1], length = Math.hypot(x, y);
@@ -188,22 +189,59 @@ export function approachGeometry(
   const below = (p: XYZ): XYZ => [p[0], p[1], Math.min(p[2] - 0.14, heightAt(p[0], p[1]) + 0.06)];
   const shoulder = (p: XYZ): XYZ => [p[0], p[1], Math.max(p[2], heightAt(p[0], p[1]) + (residential?.lawnOffset ?? GROUND.lotLawn))];
   const concrete = new Faces(true), joints = new Faces();
+  // Split the contact at the same x, y and x+y lines as the draped
+  // sidewalk. The straight edges between the samples then match exactly.
+  const seam: number[] = [-half, 0, half];
+  if (walkLattice) {
+    for (const [origin, direction] of [[end[0], nx], [end[1], ny], [end[0] + end[1], nx + ny]] as const) {
+      if (Math.abs(direction) < 1e-9) continue;
+      const extent = Math.abs(direction * half);
+      for (let k = Math.ceil((origin - extent) / walkLattice); k * walkLattice < origin + extent; k++) {
+        const d = (k * walkLattice - origin) / direction;
+        if (Math.abs(d) < half - 1e-7) seam.push(d);
+      }
+    }
+    seam.sort((a, b) => a - b);
+  }
   for (let i = 0; i < steps; i++) {
     const a = i / steps, b = (i + 1) / steps;
     const z = stepped ? first + rise * i / (steps - 1) : first + rise * a;
     const next = stepped ? z : first + rise * b;
+    // Keep the risers and threshold level. Only the last part of the
+    // bottom tread/ramp takes on the sidewalk crossfall.
+    const match = !!walkLattice && i === steps - 1;
+    const transition = match ? Math.max(a, b - 0.32 / length) : b;
+    const transitionZ = stepped ? z : first + rise * transition;
     const al = top(a, half, z), ar = top(a, -half, z);
-    const bl = top(b, half, next), br = top(b, -half, next);
-    // Newly exposed tread tops are brighter than the cast face and the
-    // soil-facing joint. Tints don't change the landing, rise or footprint.
+    const bl = top(transition, half, transitionZ), br = top(transition, -half, transitionZ);
     const tread = kind === 'walk' ? 0.97 + (i % 3) * 0.018 : 1;
-    concrete.quad(al, ar, br, bl, [tread,tread,tread,tread]);
-    concrete.quad(al, bl, below(bl), below(al), [.96,.96,.74,.74]);
-    concrete.quad(ar, below(ar), below(br), br, [.96,.74,.74,.96]);
-    if (shoulder(al)[2] > al[2] || shoulder(bl)[2] > bl[2]) concrete.quad(bl, al, shoulder(al), shoulder(bl));
-    if (shoulder(ar)[2] > ar[2] || shoulder(br)[2] > br[2]) concrete.quad(ar, br, shoulder(br), shoulder(ar));
+    const tones = [tread,tread,tread,tread];
+    const sides = (left: XYZ, right: XYZ, farLeft: XYZ, farRight: XYZ, atWalk = false) => {
+      concrete.quad(left, farLeft, below(farLeft), below(left), [.96,.96,.74,.74]);
+      concrete.quad(right, below(right), below(farRight), farRight, [.96,.74,.74,.96]);
+      const leftShoulder = atWalk ? farLeft : shoulder(farLeft);
+      const rightShoulder = atWalk ? farRight : shoulder(farRight);
+      if (shoulder(left)[2] > left[2] || leftShoulder[2] > farLeft[2]) concrete.quad(farLeft, left, shoulder(left), leftShoulder);
+      if (shoulder(right)[2] > right[2] || rightShoulder[2] > farRight[2]) concrete.quad(right, farRight, rightShoulder, shoulder(right));
+    };
+    if (transition > a + 1e-7) {
+      concrete.quad(al, ar, br, bl, tones);
+      sides(al, ar, bl, br);
+    }
     if (i === 0) concrete.quad(ar, al, below(al), below(ar));
-    if (i === steps - 1) concrete.quad(bl, br, below(br), below(bl));
+    if (match) {
+      const ends = seam.filter((d, j) => j === 0 || d - seam[j - 1]! > 1e-7).map(d => {
+        const p: XYZ = [end[0] + nx * d, end[1] + ny * d, next];
+        p[2] = heightAt(p[0], p[1]) + approach.pavement;
+        return { d, p };
+      });
+      for (let j = 1; j < ends.length; j++) {
+        const lo = ends[j - 1]!, hi = ends[j]!;
+        concrete.quad(top(transition, hi.d, transitionZ), top(transition, lo.d, transitionZ), lo.p, hi.p, tones);
+        concrete.quad(hi.p, lo.p, below(lo.p), below(hi.p));
+      }
+      sides(bl, br, ends[ends.length - 1]!.p, ends[0]!.p, true);
+    } else if (i === steps - 1) concrete.quad(bl, br, below(br), below(bl));
     if (stepped && i < steps - 1) {
       const tread = first + rise * (i + 1) / (steps - 1);
       const tl = top(b, half, tread), tr = top(b, -half, tread);

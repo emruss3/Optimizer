@@ -53,7 +53,7 @@ export async function lanesReferenceBlock(): Promise<LanesReference> {
     import('../../../../qa/sites/the-lanes/phase1-final-sp.json').then(m => (m.default ?? m) as LanesCivilData),
     import('../../../../qa/sites/the-lanes/phase1-approved-grade.json').then(m => (m.default ?? m) as LanesApprovedGrade),
   ]);
-  const block = buildLanesBlock(data);
+  const block = buildLanesBlock(data, true);
   const { elements, treeCount } = withLanesCivil(block, civil, grade);
   return { elements, homes: block.homes, evidence: lanesEvidence(block.homes, treeCount), basis: lanesBasis(block.homes) };
 }

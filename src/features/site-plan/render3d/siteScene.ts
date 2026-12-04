@@ -768,6 +768,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }) : [];
   const curbCuts = referenceCurbs.flatMap(run => run.cut ? [run.cut] : []);
   const approaches: ApproachAnchor[] = [];
+  const joinedWalks = new Set<RenderSlab>();
+  const referenceSidewalks = data.referenceGrade
+    ? data.polygons.filter(p => p.kind === 'walk' && p.id?.startsWith('lanes-final-sp-walk-'))
+    : [];
   const slabs = data.slabs.map(s => {
     if (!s.approach) return s;
     if (!data.referenceGrade) {
@@ -783,8 +787,36 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const part = s.approach.kind === 'walk' ? 'walk' : 'driveway';
     const onOwnPaving = data.polygons.filter(p => p.kind === part && p.id?.startsWith(`${s.id}-home-path-`));
     if (!onOwnPaving.length) return s;
-    const approach = extendApproachOnPaving(s.approach, (x, y) => onOwnPaving.some(p => pointInPolygon(x, y, p.polygon)),
-      part === 'walk' ? 2.2 : 3);
+    const covered = (x: number, y: number) => onOwnPaving.some(p => pointInPolygon(x, y, p.polygon));
+    const approach = extendApproachOnPaving(s.approach, covered, part === 'walk' ? 2.2 : 3);
+    const dx = approach.end[0] - approach.start[0], dy = approach.end[1] - approach.start[1];
+    const length = Math.hypot(dx, dy);
+    if (part === 'walk' && laid && !opts.flatDisplayGround && length >= 0.18) {
+      const ux = dx / length, uy = dy / length;
+      // The civil walk has already been clipped to the private path. Detect
+      // it on both sides of that path. Finish the stoop on the near side,
+      // so no sloping tread or riser interrupts the through sidewalk.
+      const onSidewalk = (t: number, d: number) => referenceSidewalks.some(p => pointInPolygon(
+        approach.start[0] + ux * t - uy * d, approach.start[1] + uy * t + ux * d, p.polygon));
+      const side = approach.width / 2 + .10;
+      let run = length;
+      for (let t = .30; t <= length; t += .025) {
+        if (onSidewalk(t, -side) && onSidewalk(t, side)) { run = t - .045; break; }
+      }
+      // Back off a skewed clipped edge or short break to where the tread
+      // lands on its own walk. Don't bridge a void with the stoop.
+      for (let back = 0; back <= .64 && run - back >= .18; back += .04) {
+        const end: [number, number] = [approach.start[0] + ux * (run - back), approach.start[1] + uy * (run - back)];
+        // Allow a small lateral tolerance for the reconstructed route
+        // (nominal 3.5 ft) and the model's 1.07 m threshold.
+        const fits = Array.from({ length: 11 }, (_, i) => (i / 10 - .5) * (approach.width - .04)).every(d =>
+          covered(end[0] + ux * .01 - uy * d, end[1] + uy * .01 + ux * d));
+        if (!fits) continue;
+        const fitted = { ...s, approach: { ...approach, end, pavement: GROUND.pavement } };
+        joinedWalks.add(fitted);
+        return fitted;
+      }
+    }
     // Reference-grade paving is already on the finished surface. Match its
     // exact datum only when the end lands on the house's own accepted path.
     if (reliefHomes.has(s.id) && onOwnPaving.some(p => pointInPolygon(...approach.end, p.polygon)))
@@ -792,7 +824,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     return approach === s.approach ? s : { ...s, approach };
   });
   const cuts = slabs.flatMap(s => {
-    const cut = s.approach && approachCut(s.approach);
+    const cut = s.approach && approachCut(s.approach, joinedWalks.has(s) ? 0 : undefined);
     return cut ? [cut] : [];
   });
   const poolCuts = data.slabs.flatMap(s => {
@@ -1025,12 +1057,20 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     });
   }
 
+  // The selected parcel can be only one unit or the common-element
+  // strip. Under the reference block, use its recorded full boundary for
+  // a continuous turf bed. Otherwise the lot sheets float over the verge.
+  if (referenceLawn && data.referenceLawnRing) {
+    owner = 'reference-lawn-bed';
+    put('grass|flat', turfSheet(data.referenceLawnRing, parcelLawnZ), REFERENCE_TURF);
+  }
+
   // the site
   owner = 'site';
   for (const l of data.lawn) {
     const ring = l.polygon[0];
     // in review the parcel is lighter than the land round it, so there is no doubt which one it is
-    if (ring && !opts.flatDisplayGround) put('grass|flat', real ? turfSheet(ring, parcelLawnZ) : prism([ring.map(p => [p[0] ?? 0, p[1] ?? 0, 0])], GROUND.parcelLawn), opts.review ? [214, 224, 170, 255] : LAWN);
+    if (ring && !opts.flatDisplayGround && !(referenceLawn && data.referenceLawnRing)) put('grass|flat', real ? turfSheet(ring, parcelLawnZ) : prism([ring.map(p => [p[0] ?? 0, p[1] ?? 0, 0])], GROUND.parcelLawn), opts.review ? [214, 224, 170, 255] : LAWN);
     // the parcel line, on the ground: a pale band over a dark one, so it reads on grass and on pavement
     if (ring && opts.markSite) {
       const line = [...ring, ring[0] ?? []].map(p => [p[0] ?? 0, p[1] ?? 0]);
@@ -1289,7 +1329,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     approachCounts.set(s.id, count);
     owner = `approach:${s.id}:${count}`;
     const detail = approachGeometry(owner, s.id, s.approach, grade?.pads.get(s.id) ?? 0, groundAt,
-      reliefHomes.has(s.id) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : yardZ } : undefined);
+      (reliefHomes.has(s.id) || joinedWalks.has(s)) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : yardZ } : undefined,
+      joinedWalks.has(s) ? lattice : undefined);
     if (!s.approach.privateLanding) approaches.push(detail.anchor);
     put('concrete|solid', detail.concrete, s.color, true);
     put('plain|flat', detail.joints, [114, 108, 97, 255], true);
