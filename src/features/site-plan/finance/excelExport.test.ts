@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ExcelJS from 'exceljs';
-import { buildWorkbook } from './excelExport';
+import { buildWorkbook, SHEET_ORDER, ACC } from './excelExport';
 import { buildBasis, caseValues, CASES } from './inputs';
 import { runModel, residualLand, type ModelValues } from './devModel';
 import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
@@ -12,59 +12,137 @@ import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
 const basis = buildBasis({ fin: VANTAGE_FIN, src: VANTAGE_SOURCES, drawnUnits: 272, gsf: 300000, stories: 4, stalls: 400 });
 const cases = (o: Partial<ModelValues> = {}) => Object.fromEntries(CASES.map(c => [c, { ...caseValues(basis, c), ...o }])) as Record<(typeof CASES)[number], ModelValues>;
 const build = (o: Partial<ModelValues> = {}) => buildWorkbook({ basis, cases: cases(o), current: 'Base case', address: '45 Vantage Way', zoning: 'MUG', planLine: 'Scheme B', fin: VANTAGE_FIN });
+const formula = (c: ExcelJS.Cell) => (c.value as { formula?: string } | null)?.formula;
+/** the 03 Proforma column holding month m (row 6 carries the month numbers) */
+const monthCol = (ws: ExcelJS.Worksheet, m: number) => { let col = ''; ws.getRow(6).eachCell(c => { if (!col && c.value === m && Number(c.col) > 8) col = c.address.replace(/\d+$/, ''); }); return col; };
 
-describe('the Excel export', () => {
-  it('has the 17-tab format adapted for a development, with every input named on 07 Assumptions', async () => {
+describe('the Excel export, in the reference pro forma format', () => {
+  it('has the reference\'s 19 tabs in its order, with no defined names', async () => {
     const wb = await build();
-    expect(wb.worksheets.map(w => w.name)).toEqual(['01 Deal Summary', '02 Input Sources', '03 Proforma', '04 Returns', '05 Budget & Basis', '06 Tax Sensitivity', '07 Assumptions', '07A Opex Build', '09 Rent Comps', '11 Pricing', '12 Tie-Out', '13 Debt Sizing', '14 Market Comps']);
-    const names = (wb.definedNames as unknown as { model: Array<{ name: string }> }).model.map(n => n.name);
-    for (const k of Object.keys(basis.inputs)) expect(names, k).toContain(`in_${k}`);
-    // the input cells are blue and typed; the proforma is formulas
-    const a = wb.getWorksheet('07 Assumptions')!;
-    const landRow = a.getColumn(1).values.findIndex(x => x === 'land');
-    expect(a.getCell(`C${landRow}`).value).toBe(19747033);
-    expect(a.getCell(`C${landRow}`).font?.color?.argb).toBe('FF0000FF');
-    expect(a.getCell(`G${landRow}`).value).toContain('assessed value');
-    const p = wb.getWorksheet('03 Proforma')!;
-    expect((p.getCell('P22').value as { formula: string }).formula).toBe('P17-P18-P19-P20-P21');
+    expect(wb.worksheets.map(w => w.name)).toEqual([
+      '01 Deal Summary', '02 Audit Findings', '03 Proforma', '04 Returns', '05 Capex & Basis', '06 Tax Sensitivity', '07 Assumptions', '07A Opex Build',
+      '08 Rent Roll Audit', '08B Resident Schedule', '09 Rent Comps', '10 T12 Normalization', '11 Pricing', '12 Checks', '13 Month 1 Cash Actuals',
+      '13B Month 2 Cash Actuals', '15 Cash Ledger', '16 Historical Performance', '14 Market & Sale Comps',
+    ]);
+    expect(SHEET_ORDER).toEqual(wb.worksheets.map(w => w.name));
+    // EXCEL_SAMPLE=path writes this export (the fixture's base case, as the app would download it) for review
+    if (process.env.EXCEL_SAMPLE) writeFileSync(process.env.EXCEL_SAMPLE, Buffer.from(await wb.xlsx.writeBuffer()));
+    expect(((wb.definedNames as unknown as { model: unknown[] }).model ?? []).length).toBe(0);
   });
 
-  it('writes the budget line items on 05 as shares of calc_hard and calc_soft, so the detail ties to the model', async () => {
+  it('puts the reference\'s section blocks and labels at its cells', async () => {
+    const wb = await build();
+    const v = (sh: string, ref: string) => wb.getWorksheet(sh)!.getCell(ref).value;
+    expect(v('01 Deal Summary', 'B1')).toBe('45 VANTAGE WAY  —  DASHBOARD');
+    expect(v('01 Deal Summary', 'B5')).toBe('USES');
+    expect(v('01 Deal Summary', 'B12')).toBe('Total Uses');
+    expect(v('01 Deal Summary', 'B14')).toBe('SOURCES');
+    expect(v('01 Deal Summary', 'H5')).toBe('ANNUAL CASH FLOW');
+    expect(v('01 Deal Summary', 'H30')).toBe('NET OPERATING INCOME');
+    expect(v('01 Deal Summary', 'B43')).toMatch(/^LP RETURNS AND GP ECONOMICS/);
+    expect(v('03 Proforma', 'B2')).toMatch(/^PROFORMA/);
+    for (const [ref, t] of [['B9', 'A.  LEASE-UP'], ['B16', 'B.  REVENUE'], ['B31', 'C.  OPERATING EXPENSES'], ['B47', 'D.  CAPITAL, DEBT AND FEES'], ['B70', 'E.  EXIT AND EQUITY CASH FLOW'], ['B95', 'G.  FEES TO THE GP'], ['B101', 'H.  RETURNS']]) expect(v('03 Proforma', ref!)).toBe(t);
+    expect(v('03 Proforma', 'B17')).toBe('Gross potential rent');
+    expect(v('03 Proforma', 'B29')).toBe('EFFECTIVE GROSS INCOME');
+    expect(v('03 Proforma', 'B44')).toBe('NET OPERATING INCOME');
+    expect(v('03 Proforma', 'G5')).toBe('T0');
+    expect(v('03 Proforma', 'H5')).toBe('Y1');
+    expect(v('04 Returns', 'B6')).toBe('SOURCES & USES');
+    expect(v('04 Returns', 'B13')).toBe('TOTAL USES');
+    expect(v('04 Returns', 'B16')).toMatch(/^REQUIRED EQUITY/);
+    expect(v('05 Capex & Basis', 'B2')).toBe('CAPITAL BUDGET AND TOTAL PROJECT BASIS');
+    expect(v('07 Assumptions', 'B5')).toBe('A.  DEAL');
+    expect(v('07 Assumptions', 'G5')).toBe('Basis / source');
+    expect(v('07A Opex Build', 'B5')).toBe('A.  DRIVERS');
+    expect(v('08 Rent Roll Audit', 'B6')).toBe('1.  UNIT MIX  —  PROJECT');
+    expect(v('11 Pricing', 'B15')).toBe('MAXIMUM SUPPORTABLE LAND PRICE');
+    expect(v('12 Checks', 'C7')).toBe('Check');
+  });
+
+  it('links the tabs with direct cell references the way the reference does', async () => {
+    const wb = await build();
+    const s01 = wb.getWorksheet('01 Deal Summary')!, s03 = wb.getWorksheet('03 Proforma')!, s07 = wb.getWorksheet('07 Assumptions')!;
+    expect(formula(s01.getCell('C6'))).toBe("'04 Returns'!$C$7");
+    expect(formula(s01.getCell('C12'))).toBe('SUM(C6:C11)');
+    expect(formula(s01.getCell('K30'))).toBe("'03 Proforma'!H$44");
+    // NOI = EGI + operating expenses (expenses negative), monthly and annual; month 1 sits right after month 0
+    const m1 = monthCol(s03, 1);
+    expect(formula(s03.getCell(`${m1}44`))).toBe(`${m1}29+${m1}43`);
+    expect(formula(s03.getCell('H44'))).toMatch(/^SUMIFS\(\$[A-Z]+44:\$[A-Z]+44,\$[A-Z]+\$7:\$[A-Z]+\$7,1,\$[A-Z]+\$8:\$[A-Z]+\$8,1\)$/);
+    // operating costs are typed on 07A and linked into 07 (green), the proforma reads 07
+    const payrollRow = s07.getColumn(2).values.findIndex(x => typeof x === 'string' && x.startsWith('Payroll — admin'));
+    expect(formula(s07.getCell(`C${payrollRow}`))).toBe("'07A Opex Build'!$L$25/'07A Opex Build'!$C$6");
+    expect(s07.getCell(`C${payrollRow}`).font?.color?.argb).toBe('FF008000');
+    expect(formula(s03.getCell(`${m1}32`))).toContain(`'07 Assumptions'!$C$${payrollRow}`);
+    // rents are typed on 08 (blue), as the reference types its unit mix there
+    const s08 = wb.getWorksheet('08 Rent Roll Audit')!;
+    expect(s08.getCell('F9').value).toBe(cases()['Base case'].rent_1br);
+    expect(s08.getCell('F9').font?.color?.argb).toBe('FF0000FF');
+  });
+
+  it('formats like the reference: Aptos Narrow, black title bar, accounting with negatives in parentheses, panes and widths', async () => {
+    const wb = await build();
+    expect(ACC).toBe('_(* #,##0_);_(* (#,##0);_(* -??_);_(@_)');
+    const s03 = wb.getWorksheet('03 Proforma')!;
+    const m1 = monthCol(s03, 1);
+    expect(s03.getCell(`${m1}32`).numFmt).toBe(ACC);
+    expect(formula(s03.getCell(`${m1}32`))!.startsWith('-')).toBe(true);
+    const freeze: Record<string, [number, number] | null> = { '03 Proforma': [2, 7], '05 Capex & Basis': [2, 6], '07 Assumptions': [2, 4], '07A Opex Build': [2, 4], '08B Resident Schedule': [2, 37], '12 Checks': [2, 7], '13B Month 2 Cash Actuals': [2, 7], '15 Cash Ledger': [3, 5] };
+    for (const ws of wb.worksheets) {
+      const view = ws.views[0] as { state?: string; xSplit?: number; ySplit?: number; zoomScale?: number; showGridLines?: boolean };
+      const want = freeze[ws.name] ?? null;
+      expect(view.state, ws.name).toBe(want ? 'frozen' : 'normal');
+      if (want) expect([view.xSplit, view.ySplit], ws.name).toEqual(want);
+      expect(view.zoomScale, ws.name).toBe(ws.name === '03 Proforma' || ws.name === '16 Historical Performance' ? 100 : 115);
+      expect(view.showGridLines, ws.name).toBe(true);
+      expect(ws.getColumn(1).width, ws.name).toBe(2.5);
+      const titleRow = ws.name === '01 Deal Summary' ? 1 : 2;
+      const t = ws.getCell(`B${titleRow}`);
+      expect((t.fill as { fgColor?: { argb?: string } })?.fgColor?.argb, ws.name).toBe('FF000000');
+      expect(t.font?.bold && t.font?.color?.argb === 'FFFFFFFF' && t.font?.size === 11, ws.name).toBe(true);
+      ws.eachRow(r => r.eachCell(c => { if (c.value != null) expect(c.font?.name, `${ws.name}!${c.address}`).toBe('Aptos Narrow'); }));
+    }
+    expect(wb.getWorksheet('07 Assumptions')!.getColumn(2).width).toBe(70);
+    expect(wb.getWorksheet('01 Deal Summary')!.getColumn(2).width).toBe(38);
+  });
+
+  it('writes the budget line items on 05 as shares of the model\'s hard and soft cost, so the detail ties to 07', async () => {
     const wb = await buildWorkbook({ basis, cases: cases(), current: 'Base case', address: '45 Vantage Way', zoning: 'MUG', planLine: 'Scheme B', fin: VANTAGE_FIN,
-      budgetDetail: { source: 'DELUX WeHo', hard: [{ group: 'Site work', line: 'Earthwork', amount: 300, source: 'SOV' }, { group: 'Building', line: 'Plumbing', amount: 700, source: 'SOV' }],
+      budgetDetail: { source: 'Template', hard: [{ group: 'Site work', line: 'Earthwork', amount: 300, source: 'SOV' }, { group: 'Building', line: 'Plumbing', amount: 700, source: 'SOV' }],
         soft: [{ line: 'Architecture and engineering', amount: 1, source: 'owner budget' }] } });
-    const s = wb.getWorksheet('05 Budget & Basis')!;
-    const cells: Array<{ v: unknown; addr: string }> = [];
-    s.eachRow(r => r.eachCell(c => cells.push({ v: c.value, addr: c.address })));
-    const at = (txt: string) => cells.find(c => typeof c.v === 'string' && (c.v as string).trim() === txt)!.addr;
-    const row = (txt: string) => Number(at(txt).replace(/^[A-Z]+/, ''));
-    expect(cells.some(c => typeof c.v === 'string' && (c.v as string).startsWith('Hard cost detail'))).toBe(true);
-    expect(s.getCell(`D${row('Plumbing')}`).value).toBeCloseTo(0.7, 6);
-    expect((s.getCell(`B${row('Plumbing')}`).value as { formula: string }).formula).toBe(`calc_hard*D${row('Plumbing')}`);
-    expect((s.getCell(`B${row('Architecture and engineering')}`).value as { formula: string }).formula).toBe(`calc_soft*D${row('Architecture and engineering')}`);
+    const s = wb.getWorksheet('05 Capex & Basis')!;
+    const rowOf = (t: string) => s.getColumn(2).values.findIndex(x => typeof x === 'string' && x.trim() === t);
+    expect(s.getCell(`G${rowOf('Plumbing')}`).value).toBeCloseTo(0.7, 6);
+    expect(formula(s.getCell(`D${rowOf('Plumbing')}`))).toMatch(/^\$D\$\d+\*G\d+$/);
+    expect(formula(s.getCell(`E${rowOf('Architecture and engineering')}`))).toMatch(/\*G\d+$/);
   });
 
   const soffice = ['/usr/bin/soffice', '/usr/bin/libreoffice'].find(existsSync);
-  it.runIf(!!soffice)('recalculated by a spreadsheet, the formulas reproduce the app (12 Tie-Out has no failures)', async () => {
+  it.runIf(!!soffice)('recalculated by a spreadsheet, the formulas reproduce the app (12 Checks has no FAIL)', async () => {
     const o: Partial<ModelValues> = { land: 5_000_000, exit_cap: 0.045 }; // a deal with promote, so every tier is exercised
     const wb = await build(o);
     const dir = mkdtempSync(join(tmpdir(), 'fin5-'));
     const src = join(dir, 'in.xlsx');
-    writeFileSync(src, Buffer.from(await wb.xlsx.writeBuffer()));
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    writeFileSync(src, buf);
     execFileSync(soffice!, ['--headless', '--calc', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), src], { timeout: 180000, stdio: 'pipe' });
     const out = new ExcelJS.Workbook();
     await out.xlsx.load(readFileSync(join(dir, 'out', 'in.xlsx')));
-    const t = out.getWorksheet('12 Tie-Out')!;
+    const t = out.getWorksheet('12 Checks')!;
     const rows: Array<[string, unknown, unknown, unknown]> = [];
-    t.eachRow((row, i) => { if (i >= 4) rows.push([String(row.getCell(1).value ?? ''), (row.getCell(2).value as number), (row.getCell(3).value as { result?: unknown })?.result, (row.getCell(5).value as { result?: unknown })?.result]); });
-    const failures = rows.find(r => r[0].startsWith('Failures'));
-    expect(rows.filter(r => r[3] === 'CHECK'), JSON.stringify(rows, null, 1)).toEqual([]);
-    // a spreadsheet stores a zero count without a cached value; no row reads CHECK (above), so the count is 0
-    expect(failures?.[3] ?? 0).toBe(0);
-    expect(rows.filter(r => r[3] === 'TIE').length).toBe(20);
+    const res = (c: ExcelJS.Cell) => { const val = c.value as { result?: unknown } | string | number | null; return val && typeof val === 'object' ? val.result : val; };
+    t.eachRow((row, n) => { if (n >= 8) rows.push([String(row.getCell(3).value ?? ''), res(row.getCell(4)), res(row.getCell(5)), res(row.getCell(7))]); });
+    expect(rows.filter(r => r[3] === 'FAIL'), JSON.stringify(rows, null, 1)).toEqual([]);
+    expect(rows.filter(r => r[3] === 'PASS').length).toBeGreaterThanOrEqual(28);
+    expect(res(t.getCell('G5'))).toBe('NO FAILS');
     const v = { ...caseValues(basis, 'Base case'), ...o };
     const r = runModel(basis.program, v);
     expect(r.waterfall.promote).toBeGreaterThan(0);
     expect(residualLand(basis.program, v).supported).toBe(true);
+    // a cost shows in parentheses: the value is negative and the format is the reference's accounting format
+    const p = out.getWorksheet('03 Proforma')!;
+    const tot = p.getRow(5).values as unknown[];
+    const totCol = tot.findIndex(x => typeof x === 'string' && /-yr total$/.test(x));
+    expect(res(p.getRow(43).getCell(totCol)) as number).toBeLessThan(0);
   }, 240000);
 });
