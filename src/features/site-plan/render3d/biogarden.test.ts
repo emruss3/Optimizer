@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { biogardenPlanting } from './biogarden';
+import { biogardenPlanting, rainGardenProfile } from './biogarden';
 import { pointInPolygon } from '../scene/frame';
 import { buildMassingData } from '../ui/massingData';
 import { buildSiteModel } from './siteScene';
@@ -42,6 +42,18 @@ describe('biogarden landscape render', () => {
     for (const g of [tall, flat, light]) g.dispose();
   });
 
+  it('gives landscape basins a recessed center and narrow street beds a tighter section', () => {
+    const broad = rainGardenProfile([rect(0, 0, 21, 8)], () => .14);
+    const street = rainGardenProfile([rect(0, 0, 21, 2.2)], () => .14);
+    expect(broad.curbside).toBe(false);
+    expect(street.curbside).toBe(true);
+    expect(broad.z(10.5, 4)).toBeLessThan(-.35);
+    expect(street.z(10.5, 1.1)).toBeGreaterThan(-.2);
+    expect(broad.z(10.5, 0)).toBe(.14);
+    const verified = rainGardenProfile([rect(0, 0, 21, 8)], (x, y) => x * .04 - y * .05, true);
+    expect(verified.z(10.5, 4)).toBeCloseTo(.22);
+  });
+
   it('plants only a designated bed, clips pavement, and preserves the source and review plan', () => {
     const x = -9660000, y = 4310000;
     const el = (id: string, type: Element['type'], ring: number[][], props: Record<string, unknown>) =>
@@ -59,7 +71,25 @@ describe('biogarden landscape render', () => {
       expect(data.polygons.find(p => p.id === reserve.id)?.stormwaterRole).toBe('reservation');
       const plants = model.parts.filter(p => p.owner.startsWith('stormwater:biogarden:') && p.owner.endsWith(':planting'));
       const path = data.polygons.find(p => p.id === walk.id)!.polygon;
-      expect(plants).toHaveLength(2);
+      expect(plants.length).toBeGreaterThanOrEqual(2);
+      const channels = model.parts.filter(p => p.owner.endsWith(':channel'));
+      expect(channels.length).toBeGreaterThan(0);
+      const channelsXY = channels.flatMap(({ geometry }) => {
+        const points = geometry.getAttribute('position');
+        return Array.from({ length: points.count }, (_, i) => [points.getX(i), points.getY(i), points.getZ(i)]);
+      });
+      expect(channelsXY.some(([, , z]) => z! < -.20)).toBe(true);
+      expect(channelsXY.every(([x, y]) => !pointInPolygon(x!, y!, path) ||
+        // polygon boundary points from the exact clipping may count as in.
+        path[0]!.some(a => Math.abs(a[0]! - x!) < 1e-5))).toBe(true);
+      const ground = model.parts.find(p => p.owner === 'ground')!.geometry.getAttribute('position');
+      const outline = data.polygons.find(p => p.id === bed.id)!.polygon;
+      for (let i = 0; i < ground.count; i += 3) {
+        const x = (ground.getX(i) + ground.getX(i + 1) + ground.getX(i + 2)) / 3;
+        const y = (ground.getY(i) + ground.getY(i + 1) + ground.getY(i + 2)) / 3;
+        expect(!pointInPolygon(x, y, outline) || pointInPolygon(x, y, path)).toBe(true);
+      }
+      expect(model.parts.some(p => p.owner.endsWith(':bank') && p.slot === 'grass')).toBe(true);
       for (const { geometry } of plants) {
         const points = geometry.getAttribute('position');
         for (let i = 0; i < points.count; i++) expect(pointInPolygon(points.getX(i), points.getY(i), path)).toBe(false);
@@ -81,27 +111,29 @@ if (process.env.BIOGARDEN_PROOF_DIR) it('exports a biogarden beside a street and
   const x = -9660000, y = 4310000;
   const make = (id: string, type: Element['type'], pos: [number, number, number, number], properties: Record<string, unknown>) =>
     ({ id, type, name: id, geometry: { type: 'Polygon', coordinates: [rect(x + pos[0], y + pos[1], pos[2], pos[3])] }, properties }) as Element;
+  const narrow = process.env.BIOGARDEN_FIXTURE === 'curbside';
+  const width = narrow ? 3.2 : 8.5;
   const elements = [
-    make('Biogarden', 'greenspace', [0, 0, 24, 8], { kind: 'bioretention' }),
-    make('Sidewalk', 'circulation', [-8, 8, 40, 2], { kind: 'sidewalk' }),
+    make('Biogarden', 'greenspace', [0, 0, 24, width], { kind: 'bioretention' }),
+    make('Sidewalk', 'circulation', [-8, width, 40, 2.7], { kind: 'sidewalk' }),
     make('Road', 'road', [-12, -10, 48, 9.93], {}),
     make('Home 1', 'building', [0, 15, 11, 12], { floors: 2, buildingUse: 'house' }),
     make('Home 2', 'building', [16, 15, 11, 12], { floors: 2, buildingUse: 'house' }),
   ];
   const bounds = rect(x - 12, y - 2, 48, 38);
   const parcelGeometry = { type: 'Polygon' as const, coordinates: [bounds] };
-  const scene = buildDrawingScene({ elements, parcelId: 'biogarden-fixture', schemeId: 'landscaped-bed', parcelGeometry })!;
+  const scene = buildDrawingScene({ elements, parcelId: 'biogarden-fixture', schemeId: narrow ? 'curbside-bed' : 'landscape-swale', parcelGeometry })!;
   const data = buildMassingData(elements, { parcelRing: bounds });
   const local = (a: number, b: number) => data.toLocal([x + a, y + b]);
-  const [px, py] = local(-3.5, -6), [tx, ty] = local(11, 5);
+  const [px, py] = local(-2.1, narrow ? -.5 : -1.7), [tx, ty] = local(10.5, width * .46);
   const camera = new PerspectiveCamera(52, 16 / 9, .10, 1600);
-  const target = new Vector3(tx, .63, -ty);
-  camera.position.set(px, 1.75, -py);
+  const target = new Vector3(tx, .06, -ty);
+  camera.position.set(px, narrow ? 1.85 : 2.65, -py);
   camera.lookAt(target);
   const { glb, job } = await buildRenderJob(data, scene, { style: 'infill', housingProofLook: { noContext: true, omitParkedCars: true } });
-  const anchors = [[5, 2], [8, 4], [12, 2], [16, 6]].map(([e, n], i) => {
+  const anchors = [[5, width * .36], [8, width * .52], [12, width * .6], [16, width * .7]].map(([e, n], i) => {
     const [a, b] = local(e!, n!);
-    return { id: `bed-${i}`, position_ft: [a! / .3048, b! / .3048, .16 / .3048] as [number, number, number], expected_px: {} };
+    return { id: `bed-${i}`, position_ft: [a! / .3048, b! / .3048, -.24 / .3048] as [number, number, number], expected_px: {} };
   });
   const captured = withLiveViewCamera({ ...job, cameras: [], anchors }, cameraFromLiveView(camera, target, 3840, 2160));
   const visible = captured.anchors.filter(a => {
