@@ -7,7 +7,7 @@ import type { ViewportState } from '../../hooks/useViewport';
 import { ElementService } from '../../services/elementService';
 import { feetToMeters, metersToFeet } from '../../engine/units';
 import { computeUnitTicks, corridorLine, edgeDimensions, pickScaleBarFt, longestEdgeAngle, sortByZOrder, setbackLabelIndices, pointsAlongSegment, computeCurbCut, townhomeSlices } from './planRendering';
-import { computeFloorplate, UNIT_COLORS } from './unitLayout';
+import { computeFloorplate, DEFAULT_CORRIDOR_M, UNIT_COLORS } from './unitLayout';
 import type { EdgeClassification } from '../../engine/setbacks';
 import type { ParcelTopoView } from '../../features/site-plan/api/parcelTopo';
 import type { SheetAnnotation, SheetTitleBlock } from '../../features/site-plan/api/sheetAnnotations';
@@ -869,6 +869,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
         mix,
         Math.max(1,building ? building.floors.value-building.parkingLevels : Math.floor((element.properties?.floors as number)||1)),
         holes.map(toGround),
+        building?.apartmentBrief,
       );
       for(const u of plate.units){
         u.ring=toCanvas(u.ring);
@@ -982,7 +983,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
         for (const [a, b] of plate.corridors) {
           ctx.globalAlpha = 1;
           ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-          ctx.lineWidth = 1.7 / groundScale;
+          ctx.lineWidth = (building?.apartmentBrief ? building.apartmentBrief.corridorFt*.3048 : DEFAULT_CORRIDOR_M) / groundScale;
           ctx.beginPath();
           ctx.moveTo(a[0], a[1]);
           ctx.lineTo(b[0], b[1]);

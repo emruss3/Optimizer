@@ -5,7 +5,7 @@ import type { DrawingScene, ScenePolygons } from '../scene/types';
 import type { Pt } from '../scene/frame';
 import { buildingLevels, buildStackParking, garageOverlaidBy, parkingStackLevel, type StackLevel } from './buildingStack';
 import { reviewLevelData, type GarageReviewModel } from './garageReview';
-import { makeUnitStudy, STUDY_CORRIDOR_FT } from './unitStudy';
+import { makeUnitStudy } from './unitStudy';
 import { DimensionedUnitPlan } from './UnitStudyView';
 
 const ink = '#274039';
@@ -130,7 +130,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const shortLabel=(l:StackLevel)=>l.label.replace('Separate garage · ','');
   const slabAccent=level?.kind==='parking'?'#12655d':'#8a531c';
   const plateCirculation=(project:Project, showLabels:boolean)=><g data-testid={showLabels?'residential-circulation-plan':undefined} pointerEvents="none">
-    {plate?.corridors.map((c,i)=><g key={i}><polyline points={points(c,project)} stroke="#b5c6d0" strokeWidth={STUDY_CORRIDOR_FT} fill="none"/>
+    {plate?.corridors.map((c,i)=><g key={i}><polyline points={points(c,project)} stroke="#b5c6d0" strokeWidth={plate?.corridorFt} fill="none"/>
       <polyline points={points(c,project)} stroke="#edf3f6" strokeWidth=".65" strokeDasharray="3 2" fill="none"/></g>)}
     {plate?.services.map((ring,i)=>{
       const [x,y]=project(ringCenter(ring));
@@ -351,7 +351,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   return <dialog ref={dialog} aria-labelledby={titleId} onCancel={e=>{e.preventDefault();onClose();}} onKeyDown={e=>{if(e.key==='Escape')e.stopPropagation();}} className="bs-dialog">
     <div className="bs-shell">
       <header className="bs-header">
-        <div><h2 id={titleId}>Building stack</h2><p>{title} {building&&`· ${building.display.title}`}</p></div>
+        <div><h2 id={titleId}>Building stack</h2><p>{title} {building&&`· ${building.display.title}`}{building?.apartmentBrief&&` · ${building.apartmentBrief.corridorFt} ft hall from Planner Context`}</p></div>
         <button type="button" className="bs-back" onClick={onClose}>Back to site</button>
       </header>
       <div className="bs-tools">
