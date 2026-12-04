@@ -59,6 +59,8 @@ interface Props {
 
 const ORIGINAL_COLLECTION_IDS = new Set([OAKVIEW_ID, ...ORIGINAL_BUILDER_COLLECTION.map(home => home.id)]);
 
+type PlanCollection = 'featured' | 'middle-tn' | 'project' | 'original' | 'compact' | 'legacy' | 'suburban';
+
 const ACCESS_LABEL: Record<HomeDesign['parking'], string> = {
   front: 'Front-load garage', rear: 'Rear-load garage', side: 'Side-load garage', pad: 'Surface pad',
 };
@@ -89,7 +91,7 @@ export default function BuildablePlansWorkspace({
   const [planQuery, setPlanQuery] = useState('');
   const [planAccess, setPlanAccess] = useState('all');
   const [planBeds, setPlanBeds] = useState('all');
-  const [planScope, setPlanScope] = useState<'original' | 'compact' | 'legacy' | 'suburban' | 'project' | null>(null);
+  const [collection, setCollection] = useState<PlanCollection>('featured');
   const [inspectPlan, setInspectPlan] = useState<string | null>(null);
   const [exteriorView, setExteriorView] = useState<'front' | 'rear'>('front');
   const [placementFilter, setPlacementFilter] = useState('all');
@@ -125,7 +127,10 @@ export default function BuildablePlansWorkspace({
     return PROJECT_PLAN_LINKS.find((p) => p.projectId === state.projectId) ?? null;
   }, [parcelId, state.parcelId, state.projectId]);
 
-  const collection = planScope ?? (project ? 'project' : 'original');
+  const showsLanes = collection === 'featured' || collection === 'project';
+  const showsMiddleTn = collection === 'featured' || collection === 'middle-tn';
+  const showsModelList = collection !== 'compact' && collection !== 'middle-tn';
+  const modelFiltersActive = planAccess !== 'all' || planBeds !== 'all';
 
   const counts = useMemo(() => (elements.length ? schemePlanStatus(elements) : null), [elements]);
   const visibleLots = useMemo(() => {
@@ -146,15 +151,15 @@ export default function BuildablePlansWorkspace({
   }, [elements]);
 
   const libraryDesigns: HomeDesign[] = useMemo(() => {
-    if (collection === 'project') {
-      const ids = new Set((project ?? PROJECT_PLAN_LINKS[0])?.designIds ?? []);
-      const linked = HOME_DESIGNS.filter((d) => ids.has(d.id));
+    if (showsLanes) {
+      const ids = PROJECT_PLAN_LINKS[0]?.designIds ?? [];
+      const linked = ids.flatMap(id => HOME_DESIGNS.find(d => d.id === id) ?? []);
       return linked.length ? linked : [...WEST_HEIMAN_DESIGNS];
     }
-    if (collection === 'compact') return [];
+    if (!showsModelList) return [];
     if (collection === 'original') return SELECTABLE_HOME_DESIGNS.filter(d => ORIGINAL_COLLECTION_IDS.has(d.id));
     return collection === 'suburban' ? SELECTABLE_HOME_DESIGNS.filter(d => !ORIGINAL_COLLECTION_IDS.has(d.id) && /\bsuburban\b/i.test(d.setting)) : SELECTABLE_HOME_DESIGNS;
-  }, [project, collection]);
+  }, [collection, showsLanes, showsModelList]);
   const libraryRows = useMemo(() => {
     const query = planQuery.trim().toLowerCase();
     return libraryDesigns.map(design => ({ design, info: program(design), bounds: designBounds(design) }))
@@ -185,6 +190,11 @@ export default function BuildablePlansWorkspace({
   const close = () => {
     closeBuildablePlans();
     setState({ ...BUILDABLE_PLANS_DEFAULT });
+    setCollection('featured');
+    setPlanQuery('');
+    setPlanAccess('all');
+    setPlanBeds('all');
+    setInspectPlan(null);
     onClose?.();
   };
 
@@ -253,18 +263,23 @@ export default function BuildablePlansWorkspace({
               )}
               <div className="home-mode-tabs" aria-label="Plan library filters">
                 <label>Search designs <input type="search" value={planQuery} onChange={e => setPlanQuery(e.target.value)} /></label>
-                <label>Garage and parking <select value={planAccess} onChange={e => setPlanAccess(e.target.value)}>
-                  <option value="all">Any access</option>
-                  {Object.entries(ACCESS_LABEL).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select></label>
-                <label>Bedrooms <select value={planBeds} onChange={e => setPlanBeds(e.target.value)}>
-                  <option value="all">Any bedroom count</option>
-                  <option value="2">2 bedrooms</option>
-                  <option value="3">3 bedrooms</option>
-                  <option value="4+">4 or more bedrooms</option>
-                </select></label>
-                <label>Collection <select value={collection} onChange={e => setPlanScope(e.target.value as typeof collection)}>
-                  <option value="original">Our original designs</option><option value="project">The Lanes</option>
+                {collection !== 'middle-tn' && <>
+                  <label>Garage and parking <select value={planAccess} onChange={e => setPlanAccess(e.target.value)}>
+                    <option value="all">Any access</option>
+                    {Object.entries(ACCESS_LABEL).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                  </select></label>
+                  <label>Bedrooms <select value={planBeds} onChange={e => setPlanBeds(e.target.value)}>
+                    <option value="all">Any bedroom count</option>
+                    <option value="2">2 bedrooms</option>
+                    <option value="3">3 bedrooms</option>
+                    <option value="4+">4 or more bedrooms</option>
+                  </select></label>
+                </>}
+                <label>Collection <select value={collection} onChange={e => setCollection(e.target.value as PlanCollection)}>
+                  <option value="featured">Middle Tennessee + The Lanes</option>
+                  <option value="middle-tn">Middle Tennessee</option>
+                  <option value="project">The Lanes</option>
+                  <option value="original">Other original concepts</option>
                   <option value="compact">Published design references</option><option value="legacy">Legacy concept library</option><option value="suburban">Legacy suburban concepts</option>
                 </select></label>
               </div>
@@ -278,10 +293,10 @@ export default function BuildablePlansWorkspace({
                 </>
               )}
               {collection === 'original' && <h3>Original authored plans</h3>}
-              {collection === 'project' && <h3>The Lanes · Types A–H</h3>}
-              {collection !== 'compact' && <p role="status">{libraryRows.length} of {libraryDesigns.length} authored designs shown. Fit is checked in the lot designer.</p>}
-              {collection !== 'compact' && collection !== 'original' && !libraryRows.length && <p>No designs match these filters.</p>}
-              <ul data-testid="plans-library-list" style={{ listStyle: 'none', padding: 0, margin: '12px 0' }}>
+              {showsLanes && <h3>The Lanes · Types A–H</h3>}
+              {showsModelList && <p role="status">{libraryRows.length} of {libraryDesigns.length} authored designs shown. Fit is checked in the lot designer.</p>}
+              {showsModelList && !libraryRows.length && <p>No designs match these filters.</p>}
+              {showsModelList && <ul data-testid="plans-library-list" style={{ listStyle: 'none', padding: 0, margin: '12px 0' }}>
                 {libraryRows.map(({ design: d, info, bounds: [, , width, depth] }) => {
                   const expanded = inspectPlan === d.id;
                   const front = modelExterior(d.id, 'front');
@@ -350,8 +365,13 @@ export default function BuildablePlansWorkspace({
                   </li>
                   );
                 })}
-              </ul>
-              {collection === 'original' && planAccess === 'all' && planBeds === 'all' && <OriginalHomePortfolio query={planQuery} />}
+              </ul>}
+              {showsMiddleTn && (collection === 'middle-tn' || !modelFiltersActive) && <OriginalHomePortfolio query={planQuery} />}
+              {collection === 'featured' && modelFiltersActive && (
+                <p className="home-fit-hint">Middle Tennessee reference studies are not screened by garage or bedroom count.{' '}
+                  <button type="button" className="home-link" onClick={() => setCollection('middle-tn')}>Browse Middle Tennessee</button>
+                </p>
+              )}
               {lanesContext && (
                 <details data-testid="plans-lanes-seed">
                   <summary>The Lanes Phase 1 seed ({LANES_PHASE1_UNITS.length} units)</summary>

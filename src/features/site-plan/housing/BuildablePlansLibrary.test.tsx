@@ -89,6 +89,7 @@ describe('Buildable Plans library search', () => {
   it('lists the three original builder concepts with model-backed street previews', () => {
     openLibrary();
     render(<BuildablePlansWorkspace open />);
+    fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'original' } });
     const list = within(screen.getByTestId('plans-library-list'));
     for (const name of ['Alder Mews', 'Cedar Run Cottage', 'Marrow Glen']) {
       expect(list.getByRole('img', {name: new RegExp(name)}).getAttribute('src')).toMatch(/-front\.webp\?v=/);

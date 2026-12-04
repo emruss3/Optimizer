@@ -121,15 +121,34 @@ it('compares exact published dimensions without counting missing measurements as
 });
 
 
-it('defaults to the original plan and all ten original exterior studies, with The Lanes separate', () => {
+it.each([null, '661807', '667753'])('starts with Middle Tennessee and The Lanes on parcel %s', (parcelId) => {
   window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
-  render(<BuildablePlansWorkspace />);
-  expect(screen.getByLabelText('Collection')).toHaveValue('original');
-  expect(screen.getByTestId('plans-lib-tn-oakview-mews-v1')).toBeInTheDocument();
+  render(<BuildablePlansWorkspace parcelId={parcelId} />);
+  expect(screen.getByLabelText('Collection')).toHaveValue('featured');
+  const list = within(screen.getByTestId('plans-library-list'));
+  expect(list.getAllByRole('listitem')).toHaveLength(8);
+  expect(list.getAllByRole('button', { name: /Choose for a lot/ })).toHaveLength(8);
   expect(screen.getAllByTestId(/^original-home-/)).toHaveLength(10);
+  expect(within(screen.getByTestId('original-home-gh01')).queryByRole('button', { name: /Choose for a lot/ })).not.toBeInTheDocument();
   expect(screen.queryByTestId('published-plan-36098DK')).not.toBeInTheDocument();
   expect(screen.queryByTestId('plans-lib-tn-court-cottage-v1')).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'project' } });
+  expect(screen.queryByTestId('plans-lib-tn-oakview-mews-v1')).not.toBeInTheDocument();
+});
+
+it('lets people browse either featured collection and return to the combined view', () => {
+  window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
+  render(<BuildablePlansWorkspace />);
+  const select = screen.getByLabelText('Collection');
+  fireEvent.change(select, { target: { value: 'project' } });
   expect(within(screen.getByTestId('plans-library-list')).getAllByRole('listitem')).toHaveLength(8);
   expect(screen.queryByTestId('original-home-br01')).not.toBeInTheDocument();
+  fireEvent.change(select, { target: { value: 'middle-tn' } });
+  expect(screen.queryByTestId('plans-library-list')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Garage and parking')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search designs' }), { target: { value: 'Hardeman' } });
+  expect(screen.getAllByTestId(/^original-home-/)).toHaveLength(1);
+  expect(screen.getByTestId('original-home-fr02')).toBeInTheDocument();
+  fireEvent.change(select, { target: { value: 'featured' } });
+  expect(screen.getByRole('heading', { name: 'The Lanes · Types A–H' })).toBeVisible();
+  expect(screen.getByTestId('original-home-fr02')).toBeVisible();
 });
