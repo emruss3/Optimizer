@@ -33,7 +33,7 @@ export function bounds(rects: Rect[]): Rect {
   return [x, y, Math.max(...rects.map((r) => r[0] + r[2])) - x, Math.max(...rects.map((r) => r[1] + r[3])) - y];
 }
 export const designBounds = (h: HomeDesign) =>
-  bounds([...h.volumes, ...h.porches, ...(h.exteriorBalconies ?? []), ...(h.facadeAwnings ?? []), ...(h.roofBulkhead ? [h.roofBulkhead] : [])].map((v) => v.rect));
+  h.exteriorAsset?.screen ?? bounds([...h.volumes, ...h.porches, ...(h.exteriorBalconies ?? []), ...(h.facadeAwnings ?? []), ...(h.roofBulkhead ? [h.roofBulkhead] : [])].map((v) => v.rect));
 export const floorBase = (h: HomeDesign, index: number) =>
   1 + h.heights.slice(0, index).reduce((sum, n) => sum + n, 0);
 export function floorArea(h: HomeDesign, floor: number, heated = false) {
@@ -177,6 +177,10 @@ export function wallsFor(h: HomeDesign, index: number, exposedEnds: Face[] = [])
   return walls;
 }
 export function doorAnchors(h: HomeDesign) {
+  if (h.exteriorAsset) return [
+    { kind: 'entry' as const, width: 3.5, face: 'front' as const, point: h.exteriorAsset.entry, room: 'Entry' },
+    ...h.exteriorAsset.garage.map(g => ({ kind: 'garage' as const, width: g.width, face: 'front' as const, point: g.at, room: 'Garage' })),
+  ];
   return wallsFor(h, 0).flatMap((w) =>
     w.cuts
       .filter((c) => c.kind === 'entry' || c.kind === 'garage' || c.kind === 'garden')
@@ -195,6 +199,7 @@ export function wallSegments(w: WallRun): Point[] {
 }
 /** The authored ridge/parapet elevation and actual floor lines share the design's datum. */
 export function roofHeight(h: HomeDesign) {
+  if (h.exteriorAsset) return h.exteriorAsset.heightFt;
   return Math.max(
     ...(h.roofBulkhead ? [floorBase(h, h.levels.length) + h.roofBulkhead.heightFt + 0.08 / 0.3048] : []),
     ...h.volumes.map((v) => {

@@ -158,7 +158,7 @@ export default function BuildablePlansWorkspace({
     }
     if (!showsModelList) return [];
     if (collection === 'original') return SELECTABLE_HOME_DESIGNS.filter(d => ORIGINAL_COLLECTION_IDS.has(d.id));
-    return collection === 'suburban' ? SELECTABLE_HOME_DESIGNS.filter(d => !ORIGINAL_COLLECTION_IDS.has(d.id) && /\bsuburban\b/i.test(d.setting)) : SELECTABLE_HOME_DESIGNS;
+    return collection === 'suburban' ? SELECTABLE_HOME_DESIGNS.filter(d => !ORIGINAL_COLLECTION_IDS.has(d.id) && /\bsuburban\b/i.test(d.setting)) : SELECTABLE_HOME_DESIGNS.filter(d => !d.exteriorAsset);
   }, [collection, showsLanes, showsModelList]);
   const libraryRows = useMemo(() => {
     const query = planQuery.trim().toLowerCase();
@@ -185,6 +185,13 @@ export default function BuildablePlansWorkspace({
     };
     setState(next);
     pushBuildablePlansState(next);
+  };
+
+  const chooseForLot = (designId: string) => {
+    const next = { ...state, open: true, designId, ...(!elements.length ? { mode: 'designer' as const } : {}) };
+    setState(next);
+    pushBuildablePlansState(next);
+    if (elements.length) onOpenLotDesigner?.({ designId });
   };
 
   const close = () => {
@@ -322,19 +329,7 @@ export default function BuildablePlansWorkspace({
                     <button
                       type="button"
                       className="home-link"
-                      onClick={() => {
-                        if (elements.length) {
-                          const next = { ...state, open: true, designId: d.id };
-                          setState(next);
-                          pushBuildablePlansState(next);
-                          onOpenLotDesigner?.({ designId: d.id });
-                          return;
-                        }
-                        // No open site: keep the design and filters, open a parcel picker.
-                        const next = { ...state, open: true, mode: 'designer' as const, designId: d.id };
-                        setState(next);
-                        pushBuildablePlansState(next);
-                      }}
+                      onClick={() => chooseForLot(d.id)}
                     >
                       Choose for a lot…
                     </button>
@@ -366,7 +361,7 @@ export default function BuildablePlansWorkspace({
                   );
                 })}
               </ul>}
-              {showsMiddleTn && (collection === 'middle-tn' || !modelFiltersActive) && <OriginalHomePortfolio query={planQuery} />}
+              {showsMiddleTn && (collection === 'middle-tn' || !modelFiltersActive) && <OriginalHomePortfolio query={planQuery} onChooseForLot={chooseForLot} />}
               {collection === 'featured' && modelFiltersActive && (
                 <p className="home-fit-hint">Middle Tennessee reference studies are not screened by garage or bedroom count.{' '}
                   <button type="button" className="home-link" onClick={() => setCollection('middle-tn')}>Browse Middle Tennessee</button>

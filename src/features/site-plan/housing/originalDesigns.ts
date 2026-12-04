@@ -1,3 +1,4 @@
+import { PORTFOLIO_PLACEMENT_DESIGNS, type PortfolioExterior } from './portfolioPlacement';
 import { detailCatalogHome, detailFrontageJoinery, detailExteriorPilot, detailEnvelopeFinish, detailDepthFinish, detailRoofJoinery, detailMaterialRelief, detailOakviewJoinery, type ExteriorDetail } from './exteriorDetails';
 import { ORIGINAL_BUILDER_COLLECTION } from './originalBuilderCollection';
 import { GUIDED_SMALL_LOT_DESIGNS } from './guidedSmallLotDesigns';
@@ -58,6 +59,8 @@ export interface SideWindow {
   head: number;
 }
 export interface HomeDesign {
+  /** Building-only exterior mesh and the surveyed-in-model screening dimensions. */
+  exteriorAsset?: PortfolioExterior;
   /** Authored mesh revision when independent of the stable catalog ID. */
   modelRevision?: string;
   exteriorDetail?: ExteriorDetail;
@@ -668,7 +671,7 @@ const ENVELOPE_HOME_DESIGNS = PILOT_HOME_DESIGNS.map(detailEnvelopeFinish);
 const DEPTH_HOME_DESIGNS = ENVELOPE_HOME_DESIGNS.map(detailDepthFinish);
 const ROOF_HOME_DESIGNS = DEPTH_HOME_DESIGNS.map(detailRoofJoinery);
 const MATERIAL_HOME_DESIGNS = ROOF_HOME_DESIGNS.map(detailMaterialRelief);
-export const HOME_DESIGNS = MATERIAL_HOME_DESIGNS.map(detailOakviewJoinery);
+export const HOME_DESIGNS = [...MATERIAL_HOME_DESIGNS.map(detailOakviewJoinery), ...PORTFOLIO_PLACEMENT_DESIGNS];
 const beforeJoinery = new Map(MATERIAL_HOME_DESIGNS.filter((home, i) => home !== HOME_DESIGNS[i]).map(home => [home.id, home]));
 export const previousMaterialHome = (id: string) => beforeJoinery.get(id);
 

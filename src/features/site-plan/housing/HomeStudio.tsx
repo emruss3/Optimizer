@@ -136,7 +136,8 @@ export default function HomeStudio({
   const houses = useMemo(() => residentialHomes(elements), [elements]);
   const designs = useMemo(() => suppliedDesigns.filter(d => !isRetiredHomeDesign(d.id)), [suppliedDesigns]);
   const [mode, setMode] = useState<StudioMode>(() => initialDesignId
-    ? projectDesignIds.includes(initialDesignId) ? 'mine' : 'library'
+    ? suppliedDesigns.some(d => d.id === initialDesignId && d.exteriorAsset) ? 'catalog'
+      : projectDesignIds.includes(initialDesignId) ? 'mine' : 'library'
     : 'verified');
   const [stockIndex, setStockIndex] = useState(0);
   const [choiceId, setChoiceId] = useState<string | null>(() => {
@@ -213,7 +214,7 @@ export default function HomeStudio({
     [listDesigns, selectedHouse, elements, siteBoundary, maxHeightFt, governingRulesLoaded],
   );
   const rows = useMemo(() => mode === 'verified' ? diagnosticRows.filter(isVerifiedCatalogCandidate)
-    : mode === 'catalog' ? diagnosticRows.filter(isStudyCatalogCandidate) : diagnosticRows, [diagnosticRows, mode]);
+    : mode === 'catalog' ? diagnosticRows.filter(r => isStudyCatalogCandidate(r) || (r.design.id === initialDesignId && !!r.design.exteriorAsset)) : diagnosticRows, [diagnosticRows, mode, initialDesignId]);
   const catalogue = useMemo(() => rows.map((r) => r.design), [rows]);
   const fitsHere = diagnosticRows.filter(isStudyCatalogCandidate).length;
   const emptyEligible = catalogue.length === 0;
@@ -265,9 +266,11 @@ export default function HomeStudio({
   const home = catalogue[Math.min(index, Math.max(catalogue.length - 1, 0))];
   const interiors = home ? interiorRenderings(home.id) : [];
   const views = ['Exterior', 'Plans', 'Elevations', 'Interiors'] as const;
-  const shownView = view;
+  const shownView = home?.exteriorAsset ? 'Exterior' : view;
   const activeLevel = Math.max(0, Math.min(level, (home?.levels.length ?? 1) - 1));
-  const renderSource = home ? modelExterior(home.id, exteriorSide) : null;
+  const renderSource = home?.exteriorAsset
+    ? `${import.meta.env.BASE_URL}home-designs/middle-tennessee/4k/${home.exteriorAsset.slug}.webp`
+    : home ? modelExterior(home.id, exteriorSide) : null;
   const canShowPhotoreal = !!home && hasPhotorealElevation(home.id);
   const showPhotoreal = elevationMode === 'photo' && canShowPhotoreal;
   useEffect(() => {
@@ -677,14 +680,14 @@ export default function HomeStudio({
                         <small data-testid="home-design-source" title={catalogEvidenceFor(home.id).detail}>{home.setting} · {catalogEvidenceFor(home.id).label}</small>
                         <h3>{home.name}</h3>
                       </div>
-                      <span>
+                      {home.exteriorAsset ? <span>Exterior-only study</span> : <span>
                         {info.beds} beds · {info.baths} baths
                         <br />
                         {Math.round(info.heated).toLocaleString()} sf conditioned*
-                      </span>
+                      </span>}
                     </div>
                     <div className="home-tabs">
-                      {views.map((v) => (
+                      {(home.exteriorAsset ? views.slice(0, 1) : views).map((v) => (
                         <button key={v} type="button" aria-pressed={v === shownView} onClick={() => setView(v)}>
                           {v}
                         </button>
@@ -721,16 +724,16 @@ export default function HomeStudio({
                           </figure>
                         ) : (
                           <>
-                            <div className="home-options" role="group" aria-label="Exterior view">
+                            {!home.exteriorAsset && <div className="home-options" role="group" aria-label="Exterior view">
                               {(['front', 'rear'] as const).map(face => (
                                 <button type="button" key={face} aria-pressed={exteriorSide === face} onClick={() => setExteriorSide(face)}>
                                   {face === 'front' ? 'Front' : 'Rear'}
                                 </button>
                               ))}
-                            </div>
+                            </div>}
                             <figure data-testid="home-exterior-model">
                               {renderSource && renderSource !== missingModel ? (
-                                <img src={renderSource} alt={home.name + ' · ' + exteriorSide + ' render from the plan model'} width={1050} height={700}
+                                <img src={renderSource} alt={home.name + ' · ' + (home.exteriorAsset ? 'front' : exteriorSide) + ' render from the plan model'} width={1050} height={700}
                                   onError={() => setMissingModel(renderSource)} />
                               ) : (
                                 <><p role="status">Model render unavailable. Showing the plan-derived diagram.</p>

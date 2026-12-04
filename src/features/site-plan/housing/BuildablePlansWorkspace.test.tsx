@@ -152,3 +152,15 @@ it('lets people browse either featured collection and return to the combined vie
   expect(screen.getByRole('heading', { name: 'The Lanes · Types A–H' })).toBeVisible();
   expect(screen.getByTestId('original-home-fr02')).toBeVisible();
 });
+
+
+it('opens the three mesh-backed studies in the lot designer without offering unregistered meshes', () => {
+  window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
+  const onOpenLotDesigner = vi.fn();
+  render(<BuildablePlansWorkspace elements={houses} onOpenLotDesigner={onOpenLotDesigner} />);
+  for (const [slug, id] of [['ga02', 'tn-middle-ga02-v1'], ['mj01', 'tn-middle-mj01-v1'], ['mj02', 'tn-middle-mj02-v1']]) {
+    fireEvent.click(within(screen.getByTestId('original-home-' + slug)).getByRole('button', { name: /choose.*for a lot/i }));
+    expect(onOpenLotDesigner).toHaveBeenLastCalledWith({ designId: id });
+  }
+  expect(within(screen.getByTestId('original-home-br01')).getByText(/placement not available/i)).toBeVisible();
+});

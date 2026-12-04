@@ -375,13 +375,13 @@ function fitHome(
       const accessSolids = h.volumes.filter((v) => floorBase(h, v.first) < 9).map((v) => poly(rect(v.rect)));
       const porches = h.porches.map((p) => poly(rect(p.rect)));
       const projections = [...(h.exteriorBalconies ?? []), ...(h.facadeAwnings ?? [])].map(p => poly(rect(p.rect)));
-      const occupied = [...solids, ...porches, ...projections];
+      const occupied = h.exteriorAsset ? [poly(rect(h.exteriorAsset.screen))] : [...solids, ...porches, ...projections];
       if (h.attached && solids.some((p) => !footprintInside(p, pad))) continue;
       if (lot && setbacks) {
         if (occupied.some((p) => !footprintInside(p, lot.poly) || conflicts(p, edgeBands))) continue;
       } else {
         // Older schemes have no setback record. Restrict new enclosed construction to the accepted pad.
-        if (solids.some((p) => !footprintInside(p, pad))) continue;
+        if ((h.exteriorAsset ? occupied : solids).some((p) => !footprintInside(p, pad))) continue;
         if (lot && [...porches, ...projections].some((p) => !footprintInside(p, lot.poly))) continue;
         if (!lot && !h.attached && porches.some((p) => !footprintInside(p, pad))) continue;
       }
@@ -511,9 +511,9 @@ function fitHome(
           housingElevation: 'Original',
           housingMirror: reflected ? 'left-right' : 'none',
           housingRotationDeg: (Math.atan2(axis[1], axis[0]) * 180) / Math.PI,
-          housingBeds: info.beds,
-          housingBaths: info.baths,
-          housingHeatedSf: info.heated,
+          housingBeds: h.exteriorAsset ? undefined : info.beds,
+          housingBaths: h.exteriorAsset ? undefined : info.baths,
+          housingHeatedSf: h.exteriorAsset ? undefined : info.heated,
           housingStories: h.levels.length,
           housingSource: h.rearLoadPrecedent?.source ?? 'Parcel Proforma original schematic design',
           housingVerification: 'provisional',
@@ -534,11 +534,11 @@ function fitHome(
           floorplanId: undefined,
           houseSource: h.rearLoadPrecedent?.source ?? 'Parcel Proforma original design',
           houseGarage: garages.length > 0 && h.id !== 'tn-garden-infill-v1',
-          houseBeds: info.beds,
-          houseBaths: info.baths,
-          houseFootprintSf: floorArea(h, 0),
+          houseBeds: h.exteriorAsset ? undefined : info.beds,
+          houseBaths: h.exteriorAsset ? undefined : info.baths,
+          houseFootprintSf: h.exteriorAsset ? area([union[0]!]) : floorArea(h, 0),
           areaSqFt: area([union[0]!]),
-          homeGrossSf: h.levels.reduce((sum, level, i) => sum + floorArea(h, i)
+          homeGrossSf: h.exteriorAsset ? undefined : h.levels.reduce((sum, level, i) => sum + floorArea(h, i)
             - level.rooms.filter(r => r.name === 'Covered balcony').reduce((out, r) => out + r.rect[2] * r.rect[3], 0), 0),
           label: h.name,
         },
@@ -616,10 +616,10 @@ function fitHome(
                   ...el,
                   properties: {
                     ...el.properties,
-                    houseBeds: info.beds,
-                    houseBaths: info.baths,
-                    houseLabel: h.name + ' · ' + info.beds + ' bed',
-                    houseFootprintSf: floorArea(h, 0),
+                    houseBeds: h.exteriorAsset ? undefined : info.beds,
+                    houseBaths: h.exteriorAsset ? undefined : info.baths,
+                    houseLabel: h.exteriorAsset ? h.name + ' · exterior study' : h.name + ' · ' + info.beds + ' bed',
+                    houseFootprintSf: h.exteriorAsset ? area([union[0]!]) : floorArea(h, 0),
                   },
                 },
               ]

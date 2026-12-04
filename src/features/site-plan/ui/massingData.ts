@@ -1,3 +1,4 @@
+import type { PlacedExterior } from '../render3d/portfolioExteriorMesh';
 import polygonClipping from 'polygon-clipping';
 import { isProvisionalPad } from '../housing/starterHomes';
 import { placedArchitecture } from '../housing/architecture';
@@ -152,6 +153,7 @@ export function buildMassingData(
   shrubs: Array<[number, number, number]>;
   /** Building IDs with a resolved authored, placed home. */
   authoredHomes?: string[];
+  portfolioExteriors?: PlacedExterior[];
   /** Any assigned design drawn as a schematic rather than its selected model. */
   homeModelIssues?: Array<{ id: string; reason: string; kind?: 'study' | 'unassigned'; designId?: string }>;
   /** Walks, as lines to be drawn wide under what they follow: the plan's own
@@ -449,6 +451,7 @@ export function buildMassingData(
     const slabs: RenderSlab[] = [], windows: RenderWindow[] = [], roofs: RenderWindow[] = [];
     const shrubs: Array<[number, number, number]> = [];
     const authoredHomes: string[] = [];
+    const portfolioExteriors: PlacedExterior[] = [];
     const homeModelIssues: NonNullable<MassingData['homeModelIssues']> = [];
     buildings.forEach((el, i) => {
       const rings = el.geometry.coordinates.map(r => r.map(m));
@@ -467,7 +470,15 @@ export function buildMassingData(
       const garage = garageOf(el), deck = deckUnder(el);
       const neighbours = outlines.filter((_, j) => j !== i && !propertiesOutdoor(buildings[j]!));
       const identity = resolveHomeRender(properties);
-      const authored = identity?.status === 'plan-model'
+      const asset = identity?.status === 'plan-model' ? identity.design.exteriorAsset : undefined;
+      if (asset && identity?.status === 'plan-model') portfolioExteriors.push({
+        id: el.id, slug: asset.slug, origin: frame.toMeters(identity.origin), axis: frame.toMeters(identity.axis),
+      });
+      const authored = asset
+        ? { slabs: [{ id: el.id, polygon: rings, building: true as const, elevation: asset.heightFt * METERS_PER_FOOT,
+            part: 'body' as const, color: [162, 159, 151, 255] as [number, number, number, number], label }],
+            glass: [], flats: [], shrubs: [] }
+        : identity?.status === 'plan-model'
         ? placedArchitecture(identity.design, el.id, label, m(identity.origin), m(identity.axis), scale > 1.6, neighbours, identity.mirror) : null;
       if (authored) authoredHomes.push(el.id);
       const designId = typeof properties?.housingDesignId === 'string' ? properties.housingDesignId
@@ -676,14 +687,14 @@ export function buildMassingData(
         }
       }
     }
-    return { slabs, windows, roofs, shrubs, authoredHomes, homeModelIssues };
+    return { slabs, windows, roofs, shrubs, authoredHomes, portfolioExteriors, homeModelIssues };
   };
   const debug = typeof window !== 'undefined' && !!(window as unknown as { __renderDebug?: boolean }).__renderDebug;
   const t0 = debug ? performance.now() : 0;
   let model = draw(1);
   if (debug) console.info(`[time] buildings drawn once in ${Math.round(performance.now() - t0)} ms: ${model.slabs.length} solids, ${model.roofs.length} flats, ${model.windows.length} panes, ${buildings.length} buildings`);
   for (let scale = 1.5; model.windows.length + model.roofs.length + model.slabs.length > MAX_WINDOWS * 4 && scale <= 6; scale *= 1.5) model = draw(scale);
-  const { slabs, windows, roofs, shrubs, authoredHomes, homeModelIssues } = model;
+  const { slabs, windows, roofs, shrubs, authoredHomes, portfolioExteriors, homeModelIssues } = model;
   if (debug) console.info(`[time] buildings settled at ${Math.round(performance.now() - t0)} ms: ${slabs.length} solids, ${roofs.length} flats, ${windows.length} panes`);
   // walks and curbs follow the plan's own shapes
   const walks: Array<{ id: string; path: number[][]; widthM: number; strip: boolean }> = [];
@@ -871,7 +882,7 @@ export function buildMassingData(
       streetLines.push({ id: `${el.id}:cl${k}`, path: (line as number[][]).map(q => m(point2274To3857(q))), ...(privateLane ? { privateLane: true } : {}) });
     });
   }
-  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain, ...(referenceGrade ? { referenceGrade } : {}),
+  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain, ...(referenceGrade ? { referenceGrade } : {}),
     ...(referenceCurbRuns.length ? { referenceCurbRuns } : {}),
     ...(referenceLawnRing ? { referenceLawnRing } : {}),
     aerialAzimuth: clearestAzimuth(

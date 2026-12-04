@@ -9,6 +9,7 @@ import { assignmentsFromElements, carryAssignments, commitConcept } from './carr
 import { MIDDLE_TENNESSEE_IDS } from './middleTennesseeDesigns';
 import { findHome, HOME_DESIGNS } from './originalDesigns';
 import { doorAnchors, wallsFor } from './drawings';
+import { PORTFOLIO_PLACEMENT_DESIGNS } from './portfolioPlacement';
 import { homesSchedule } from './schedule';
 
 const frame = createGroundFrame(-9679825, 4334090);
@@ -30,11 +31,11 @@ function plan() {
 }
 
 describe('complete authored housing catalog', () => {
-  it('registers 29 distinct authored concepts', () => {
+  it('registers 32 distinct authored concepts', () => {
     // Pocket Cottage (tn-pocket-cottage-v1) is an extra catalogue concept on this branch; West Heiman types A, C, D, G
     // and H (the 06/17/2025 presentation set, 11-30) complete The Lanes' eight types.
-    expect(HOME_DESIGNS).toHaveLength(29);
-    expect(new Set(HOME_DESIGNS.map(h => h.id)).size).toBe(29);
+    expect(HOME_DESIGNS).toHaveLength(32);
+    expect(new Set(HOME_DESIGNS.map(h => h.id)).size).toBe(32);
     expect(HOME_DESIGNS.some(h => h.id === 'tn-pocket-cottage-v1')).toBe(true);
   });
 
@@ -72,6 +73,26 @@ describe('complete authored housing catalog', () => {
       expect(commitConcept(id, house.id, elements.filter(e => e.id !== 'alley'))).toMatchObject({ ok: false, reason: expect.stringMatching(/alley/) });
       expect(doorAnchors(findHome(id)!).find(d => d.kind === 'garage')).toMatchObject({ face: 'back', width: 9 });
     }
+  });
+
+  it.each(PORTFOLIO_PLACEMENT_DESIGNS)('places $name with its own mesh and refuses undersized or inaccessible lots', home => {
+    const { house, elements: all } = plan();
+    const elements = all.filter(el => el.id !== 'link' && el.id !== 'alley');
+    const boundary = area('boundary', 'Boundary', 'other', 0, 0, 72, 108).geometry;
+    const applied = commitConcept(home.id, house.id, elements, boundary, 35);
+    if (!applied.ok) throw new Error(applied.reason);
+    const selected = applied.elements.find(el => el.id === house.id)!;
+    expect(selected.properties.housingHeatedSf).toBeUndefined();
+    expect(selected.properties.homeVehicle3857).toBeDefined();
+    expect(applied.elements.some(e => e.name === 'Driveway' && e.id.startsWith(house.id + '-home-'))).toBe(true);
+    expect(applied.elements.some(e => e.name === 'Walk' && e.id.startsWith(house.id + '-home-'))).toBe(true);
+    expect(buildMassingData(applied.elements).portfolioExteriors).toEqual([
+      expect.objectContaining({ id: house.id, slug: home.exteriorAsset!.slug }),
+    ]);
+    expect(commitConcept(home.id, house.id, elements, boundary, 20)).toMatchObject({ ok: false, reason: expect.stringMatching(/height/) });
+    expect(commitConcept(home.id, house.id, elements.filter(e => e.type !== 'road' && e.type !== 'circulation'), boundary, 35)).toMatchObject({ ok: false });
+    const tight = area('boundary', 'Boundary', 'other', 14, 10, 22, 55).geometry;
+    expect(commitConcept(home.id, house.id, elements, tight, 35)).toMatchObject({ ok: false });
   });
 
   it('keeps Motor Court’s connected upper hall between the two landings', () => {

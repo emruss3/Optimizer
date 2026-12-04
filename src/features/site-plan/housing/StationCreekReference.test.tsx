@@ -8,7 +8,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-it('publishes Station Creek in the library without allowing a lot assignment', () => {
+it('publishes Station Creek in the library without using the older reference card for lot assignment', () => {
   window.history.replaceState(null, '', '?buildablePlans=1&plansMode=library');
   const place = vi.fn();
   render(<BuildablePlansWorkspace open onOpenLotDesigner={place} />);
@@ -19,7 +19,7 @@ it('publishes Station Creek in the library without allowing a lot assignment', (
   fireEvent.click(study.getByText('Review Station Creek'));
   expect(study.getByRole('link', { name: /download the building-only/i }).getAttribute('href')).toMatch(/station-creek\/model\.glb$/);
   expect(study.queryByRole('button', { name: /choose for a lot/i })).toBeNull();
-  expect(HOME_DESIGNS.some(d => /station creek/i.test(d.name))).toBe(false);
+  expect(HOME_DESIGNS.find(d => d.id === 'tn-middle-ga02-v1')?.exteriorAsset?.slug).toBe('ga02');
   expect(place).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole('combobox', { name: 'Garage and parking' }), { target: { value: 'rear' } });
   expect(screen.queryByRole('article', { name: 'Station Creek' })).toBeNull();

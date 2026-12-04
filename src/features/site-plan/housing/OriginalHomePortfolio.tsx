@@ -1,3 +1,4 @@
+import { portfolioPlacementId } from './portfolioPlacement';
 import { useRef, useState } from 'react';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
 import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
@@ -12,7 +13,7 @@ const DESIGNS = [
   ['ga01','Paddock Courtyard Villa','Gallatin'], ['ga02','Station Creek Family Home','Gallatin'],
 ] as const;
 
-export default function OriginalHomePortfolio({ query }: { query: string }) {
+export default function OriginalHomePortfolio({ query, onChooseForLot }: { query: string; onChooseForLot?: (designId: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
   const active = selected && PORTFOLIO_FLOOR_PLANS[selected.id];
@@ -22,9 +23,10 @@ export default function OriginalHomePortfolio({ query }: { query: string }) {
   return (
     <section className="published-plans" aria-labelledby="tn-original-portfolio">
       <h3 id="tn-original-portfolio">Middle Tennessee design series</h3>
-      <p>Edited reference images show the inspiration for each design. Property and builder floor plans, when available, describe those reference homes. Our 3D renders and concept layouts are separate studies and are not available for lot placement.</p>
+      <p>Edited reference images show the inspiration for each design. Property and builder floor plans, when available, describe those reference homes. Where “Choose for a lot” is available, the authored exterior can be previewed and placed as a study after checking fit.</p>
       <div className="original-home-grid">
         {designs.map(([id, name, market]) => {
+          const designId = portfolioPlacementId(id);
           const plan = PORTFOLIO_FLOOR_PLANS[id];
           const planSource: PortfolioPlanSource = PORTFOLIO_PLAN_SOURCES[id];
           const base = `${import.meta.env.BASE_URL}home-designs/middle-tennessee`;
@@ -43,11 +45,15 @@ export default function OriginalHomePortfolio({ query }: { query: string }) {
                 <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`View 4K-width reference for ${name}`}>4K-width reference</a>
                 <a href={render} target="_blank" rel="noopener noreferrer" aria-label={`View 3D render for ${name}`}>3D render</a>
                 <a href={reference.source} target="_blank" rel="noopener noreferrer" aria-label={`Original source for ${name}`}>Source</a>
+                {designId && onChooseForLot && (
+                  <button type="button" className="home-link" aria-label={`Choose ${name} for a lot`} onClick={() => onChooseForLot(designId)}>Choose for a lot…</button>
+                )}
                 {plan && <button type="button" className="home-link" aria-label={`Floor plans for ${name}`} onClick={() => {
                   setSelected({ id, name });
                   dialog.current?.showModal();
                 }}>Concept layout</button>}
               </div>
+              {!designId && <p className="home-exterior-note">Placement not available. The exterior’s fit and access geometry are not ready.</p>}
               <div className="portfolio-plan-source">
                 <strong>{planSource.model}</strong>
                 {planSource.status === 'missing' ? (

@@ -165,6 +165,7 @@ export async function buildRenderJob(
   scene: DrawingScene,
   opts: { style: string; poolCameras?: boolean; sunKey?: string; sunHour?: number; glbFile?: string; grossSf?: number | null | undefined; alleyPavers?: boolean | undefined; preset?: 'gray-pass' | 'daylight'; housingProofLook?: Pick<SiteModelOptions, 'noContext' | 'light' | 'decorativeFences' | 'omitParkedCars' | 'flatDisplayGround' | 'displayStreetFinish'> },
 ): Promise<{ glb: ArrayBuffer; job: RenderJob }> {
+  if (data.portfolioExteriors?.length) throw new Error('The Middle Tennessee exterior meshes are available in the live 3D view, but this offline export does not yet include them. Use a live-view capture for this scene.');
   await loadTreeKit();
   const exportSurfaces = new Surfaces(true);
   const model = buildSiteModel(data, { ...opts.housingProofLook, keepParts: true, ...(opts.alleyPavers ? { alleyPavers: true } : {}) });
