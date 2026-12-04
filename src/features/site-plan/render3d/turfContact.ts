@@ -24,9 +24,11 @@ export function turfPatch(rings: Ring[], z: number) {
 /** Short, irregular turf only on the grass side of the authored walk. Roots
  * sit on the existing finish. Both sides of each narrow blade are visible. */
 export function turfContact(
-  walks: Ring[][], turf: Ring[][], z: number, onHardscape: (x: number, y: number) => boolean, budget: number,
+  walks: Ring[][], turf: Ring[][], z: number | ((x: number, y: number) => number), onHardscape: (x: number, y: number) => boolean, budget: number,
 ) {
   const xyz: number[] = [], uv: number[] = [], tint: number[] = [];
+  const elevation = typeof z === 'number' ? () => z : z;
+  const embed = typeof z === 'number' ? 0 : .003;
   let seed = 924883, blades = 0;
   const rnd = () => (seed = (Math.imul(seed,1664525) + 1013904223) >>> 0) / 4294967296;
   const allowed = (x: number,y: number) => turf.some(p => pointInPolygon(x,y,p)) && !onHardscape(x,y);
@@ -52,7 +54,7 @@ export function turfContact(
             const a=f(along-.0032,d), b=f(along+.0032,d), tip=f(along+(rnd()-.5)*.028,d+side*(rnd()-.25)*.016);
             if (![a,b,tip].every(p => allowed(...p))) continue;
             const h=.014+rnd()*.03, q=rnd();
-            const A=[...a,z], B=[...b,z], C=[...tip,z+h];
+            const A=[...a,elevation(...a)-embed], B=[...b,elevation(...b)-embed], C=[...tip,elevation(...tip)+h];
             const dark=[.62+q*.22,.66+q*.18,.5+q*.32], light=[.95+q*.24,1.02+q*.16,.81+q*.21];
             xyz.push(...A,...B,...C);
             uv.push(...a,...b,...tip);

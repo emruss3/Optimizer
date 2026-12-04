@@ -234,7 +234,7 @@ def shared_catalog(job, report):
 def _ground_photo_variation(nt, slot, base):
     """Small world-space weathering over photographic ground materials."""
     stops = {
-        "grass": ((0.62, 0.77, 0.50, 1), (0.88, 1.03, 0.76, 1)),
+        "grass": ((0.49, 0.70, 0.48, 1), (1.02, 1.10, 0.84, 1)),
         "asphalt": ((0.86, 0.86, 0.86, 1), (1.08, 1.07, 1.04, 1)),
         "fresh-asphalt": ((0.77, 0.76, 0.74, 1), (1.12, 1.10, 1.05, 1)),
         "concrete": ((0.91, 0.90, 0.86, 1), (1.05, 1.04, 1.02, 1)),
@@ -243,12 +243,20 @@ def _ground_photo_variation(nt, slot, base):
         return base
     geo = nt.nodes.new("ShaderNodeNewGeometry")
     field = nt.nodes.new("ShaderNodeTexNoise")
-    field.inputs["Scale"].default_value = 0.19
+    field.inputs["Scale"].default_value = 0.36 if slot == "grass" else 0.19
     field.inputs["Detail"].default_value = 2.0
     field.inputs["Roughness"].default_value = 0.51
     nt.links.new(geo.outputs["Position"], field.inputs["Vector"])
     mix = nt.nodes.new("ShaderNodeMixRGB")
-    nt.links.new(field.outputs["Fac"], mix.inputs[0])
+    weather = field.outputs["Fac"]
+    if slot == "grass":
+        body = nt.nodes.new("ShaderNodeMapRange")
+        body.interpolation_type = "SMOOTHERSTEP"
+        body.inputs["From Min"].default_value = 0.29
+        body.inputs["From Max"].default_value = 0.71
+        nt.links.new(weather, body.inputs["Value"])
+        weather = body.outputs["Result"]
+    nt.links.new(weather, mix.inputs[0])
     mix.inputs[1].default_value, mix.inputs[2].default_value = stops[slot]
     mult = nt.nodes.new("ShaderNodeMixRGB")
     mult.blend_type = "MULTIPLY"
@@ -256,10 +264,10 @@ def _ground_photo_variation(nt, slot, base):
     nt.links.new(base, mult.inputs[1])
     nt.links.new(mix.outputs["Color"], mult.inputs[2])
     if slot == "grass":
-        fibres = _noise(nt, 29.0, 2.0)
+        fibres = _noise(nt, 44.0, 1.5)
         grain = nt.nodes.new("ShaderNodeMapRange")
-        grain.inputs["To Min"].default_value = 0.78
-        grain.inputs["To Max"].default_value = 1.14
+        grain.inputs["To Min"].default_value = 0.87
+        grain.inputs["To Max"].default_value = 1.13
         nt.links.new(fibres.outputs["Fac"], grain.inputs["Value"])
         return _mix(nt, mult.outputs["Color"], grain.outputs["Result"], 1.0)
     if slot in ("asphalt", "fresh-asphalt"):
@@ -280,31 +288,61 @@ def shared_texture_material(slot, entry):
     uv = nt.nodes.new("ShaderNodeTexCoord")
     scale = nt.nodes.new("ShaderNodeVectorMath")
     scale.operation = "MULTIPLY"
-    scale.inputs[1].default_value = (1 / entry["tile_m"][0], 1 / entry["tile_m"][1], 1)
-    link(uv.outputs["UV"], scale.inputs[0])
+    if slot == "grass":
+        # Planar position agrees across every lawn mesh and its cut-outs.
+        source = nt.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+        scale.inputs[1].default_value = (1 / entry["tile_m"][0], 1 / entry["tile_m"][1], 0.0)
+    else:
+        source = uv.outputs["UV"]
+        scale.inputs[1].default_value = (1 / entry["tile_m"][0], 1 / entry["tile_m"][1], 1)
+    link(source, scale.inputs[0])
+    coords = scale.outputs["Vector"]
 
-    def image(kind, colorspace):
+    def image(kind, colorspace, at=None):
         node = nt.nodes.new("ShaderNodeTexImage")
         node.image = bpy.data.images.load(str(SITE_TEXTURES / entry[kind]), check_existing=True)
         node.image.colorspace_settings.name = colorspace
-        link(scale.outputs["Vector"], node.inputs["Vector"])
+        link(coords if at is None else at, node.inputs["Vector"])
         return node.outputs["Color"]
+
+    photo = image("color", "sRGB")
+    if slot == "grass":
+        # Keep small blade detail while breaking the repeat of the lawn tile.
+        rotate = nt.nodes.new("ShaderNodeVectorRotate")
+        rotate.rotation_type = "AXIS_ANGLE"
+        rotate.inputs["Axis"].default_value = (0, 0, 1)
+        rotate.inputs["Angle"].default_value = 0.535
+        link(coords, rotate.inputs["Vector"])
+        alternate = nt.nodes.new("ShaderNodeVectorMath")
+        alternate.operation = "MULTIPLY_ADD"
+        alternate.inputs[1].default_value = (1.43, 1.43, 0)
+        alternate.inputs[2].default_value = (0.41, 0.22, 0)
+        link(rotate.outputs["Vector"], alternate.inputs[0])
+        blend = nt.nodes.new("ShaderNodeMixRGB")
+        link(_noise(nt, 0.32, 2.0).outputs["Fac"], blend.inputs[0])
+        link(photo, blend.inputs[1])
+        link(image("color", "sRGB", alternate.outputs["Vector"]), blend.inputs[2])
+        soften = nt.nodes.new("ShaderNodeMixRGB")
+        soften.inputs[0].default_value = 0.88
+        soften.inputs[1].default_value = (0.49, 0.49, 0.49, 1)
+        link(blend.outputs["Color"], soften.inputs[2])
+        photo = soften.outputs["Color"]
 
     mult = nt.nodes.new("ShaderNodeMixRGB")
     mult.blend_type = "MULTIPLY"
     mult.inputs[0].default_value = 1.0
     link(_tint(nt), mult.inputs[1])
-    link(image("color", "sRGB"), mult.inputs[2])
+    link(photo, mult.inputs[2])
     link(_ground_photo_variation(nt, slot, mult.outputs["Color"]), bsdf.inputs["Base Color"])
     normal = nt.nodes.new("ShaderNodeNormalMap")
-    normal.inputs["Strength"].default_value = entry["normal_strength"]
+    normal.inputs["Strength"].default_value = entry["normal_strength"] * (0.72 if slot == "grass" else 1.0)
     link(image("normal", "Non-Color"), normal.inputs["Color"])
     if slot in ("asphalt", "fresh-asphalt", "grass"):
         asphalt = slot != "grass"
-        micro = _noise(nt, 65.0 if asphalt else 29.0, 2.0)
+        micro = _noise(nt, 65.0 if asphalt else 44.0, 2.0)
         bump = nt.nodes.new("ShaderNodeBump")
-        bump.inputs["Strength"].default_value = 0.28 if asphalt else 0.22
-        bump.inputs["Distance"].default_value = 0.0024 if asphalt else 0.0045
+        bump.inputs["Strength"].default_value = 0.28 if asphalt else 0.35
+        bump.inputs["Distance"].default_value = 0.0024 if asphalt else 0.003
         link(micro.outputs["Fac"], bump.inputs["Height"])
         link(normal.outputs["Normal"], bump.inputs["Normal"])
         link(bump.outputs["Normal"], bsdf.inputs["Normal"])
