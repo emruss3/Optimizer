@@ -297,3 +297,28 @@ and 488068 ("We should get the full 122 units here") each applied one change and
 - Owner: "Why are we getting parcel load failures?" get_parcel_by_id cast the zoning table's standards (text) to numbers; districts RA-RF store '' there, so every click on one of their parcels failed ("invalid input syntax for type double precision"). Database fix (migrations get_parcel_by_id_blank_zoning_values, zoning_blank_values_safe_casts): a blank standard is unknown (null) in get_parcel_by_id, get_parcel_at_point, get_parcels_full_in_bbox, get_parcels_in_bbox_zones and the constraint helpers. Checked through PostgREST with the browser's key: RA parcels 200.
 - Owner: "continue making the trees better / lower stress on the system." Each grown tree drew its leaves as two crossed cards (~12 k triangles) and fine limbs hidden inside the crown. Leaves are now one card each, 35% more of them and slightly larger (the same canopy from above), limbs capped one level coarser, and the crown's own shade is baked into the leaves (darker toward the trunk and underside, brighter on the outer, upper leaves). 125-lot plan, live view: 2.31 M -> 1.98 M triangles, 1.59 M -> 1.27 M in the shadow pass (5.2 M / 4.5 M at the start of the day).
 - Owner: "The driveways shouldn't have overlaying pieces. Everything should connect fluidly. The sidewalk is the same way. You have the flat piece stopping short. The curbs should be part of the road and more fluid." In the live and still views the touching pieces of a kind are now one surface: a house's driveway, its tie to the street and any second piece one slab, the front walk one walk (siteScene joinedPavement; the approved civil reference and exports keep each piece). The front walk is carried straight out to the street's pavement the way the driveway is (massingData, residentialStreetTie with a walk-width mouth). Street-strip curbs follow the road edge with its small notches taken out (smoothRing, 0.6 m).
+
+## 2026-12-04 — 3004 Brightwood Ave: one driveway to the frontage, a house at the front, a design that suits the lot
+
+Owner: "You have two straight driveways trying to meet, with the driveway being cutoff, instead of one driveway that's
+contiguous with proper road frontage. You also placed the house at the back of the lot, and didn't pick a design that
+makes the most sense." (ogc 594571, R8, 0.28 ac, one lot on a 53-ft frontage, a wedge that meets the street at ~14°.)
+
+- Engine (live, release `sf-one-lot-pad-front-1`): the one-lot pad goes at the front setback nearest the frontage, not
+  at the inscribed-circle centre. 594571: driveway 150 ft → 21 ft. 293087: 1,774 → 253 sf. Default on in `fn_sf_v1_params`.
+- App, `housing/placement.ts`: on a lot with no mapped street whose engine driveway meets the parcel edge, a garage home
+  now treats the parcel edges that driveway meets as the street. It gets one straight driveway from its garage to the
+  frontage, and the engine's stub for that lot is removed. Before, the only "street" was the ~12-ft stub, so every
+  two-car garage failed and the narrow one-car Lantern won, with a new driveway meeting the stub at an angle. Positions
+  are tried nearest the street first; the reversed hand is tried when the drawn hand finds no fit (a recorded hand is
+  never flipped). When this finds no fit (deep flag or access-strip lots), the previous route onto the engine's
+  driveway still applies.
+- App, `housing/starterHomes.ts`: the two-story tier is Stonegate, Crossfield, Marrow Glen, Elm Bend, Motor Court.
+  Lantern (21 ft wide, three stories) moved beside Oakview as a narrow-lot home, used only when no wider two-story home
+  fits. 594571 now gets Elm Bend: two stories, 3 bed, 2.5 bath, 1,779 sf, front garage, front wall ~29 ft from the
+  street (20-ft setback). Stonegate (46 ft) and Crossfield (50 ft) only fit 25-40 ft back on this lot, so they are not
+  pushed back to fit: the search stops 24 ft from the pad.
+- Speed: exact rectangle shortcuts in `footprintInside`/`conflicts` (corners inside and no vertex inside, or apart
+  with no crossings) skip most polygon clipping. Starter screening: Brittany Park 36 s → 21 s, Nashboro 4 s → 6 s (test
+  runner, more positions tried). Picks there are now mostly two-story front-garage homes instead of Lantern on 6 of 10.
+- Test: `housing/frontageDriveway.test.ts` on the captured 594571 plan (`api/__fixtures__/brightwood-594571.json`).
