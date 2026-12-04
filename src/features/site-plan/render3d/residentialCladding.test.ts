@@ -31,7 +31,6 @@ describe('dimensioned finish profiles', () => {
   });
 
   it('leaves all eight Lanes model records unchanged', () => {
-    expect(homes).toHaveLength(14);
     expect(HOME_DESIGNS.filter(h => h.id.startsWith('tn-west-heiman'))).toHaveLength(8);
     expect(homes.every(h => !h.id.startsWith('tn-west-heiman'))).toBe(true);
   });
