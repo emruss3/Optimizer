@@ -71,3 +71,29 @@ describe('the drawn apron out to the street ramps down to it (2700 Charlotte Ave
     expect(z(4)).toBe(0); // the base stays where it is
   });
 });
+
+describe('paving connects fluidly (owner, 12-04)', () => {
+  it('draws a house driveway and its tie to the street as one slab, other polygons unchanged', async () => {
+    const { joinedPavement } = await import('./siteScene');
+    const sq = (x0: number, y0: number, x1: number, y1: number) => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]];
+    const polys = [
+      { id: 'h1-home-path-0', kind: 'driveway', polygon: sq(0, 0, 4, 10) },
+      { id: 'illustration:street-connection', kind: 'driveway', polygon: sq(0, 9.5, 4, 14) },
+      { id: 'lawn', kind: 'greenspace', polygon: sq(-5, -5, 20, 20) },
+    ];
+    const out = joinedPavement(polys);
+    const drives = out.filter(p => p.kind === 'driveway');
+    expect(drives).toHaveLength(1);
+    expect(out.find(p => p.id === 'lawn')).toBeTruthy();
+  });
+
+  it('takes the small notches out of a curb line and keeps its shape', async () => {
+    const { smoothRing } = await import('./siteScene');
+    // a 40 x 8 m strip with a 0.3 m notch where a drive meets it
+    const ring = [[0, 0], [18, 0], [18, 0.3], [22, 0.3], [22, 0], [40, 0], [40, 8], [0, 8], [0, 0]];
+    const s = smoothRing(ring, 0.6);
+    expect(s.length).toBeLessThan(ring.length);
+    expect(s.some(p => p[0] === 40 && p[1] === 8)).toBe(true);
+    expect(s.every(p => !(p[1] === 0.3))).toBe(true);
+  });
+});

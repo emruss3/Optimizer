@@ -4,7 +4,7 @@ const ROAD_HALF_WIDTH_M = 3.65;
 
 /** A residential driveway may bridge a verge only to a known, finite road segment.
  * Each edge must reach the same road in the natural direction of travel. */
-export function residentialStreetTie(ring: Point[], roads: Point[][]): Point[] | null {
+export function residentialStreetTie(ring: Point[], roads: Point[][], mouth: { min: number; max: number } = { min: 2.5, max: 8 }): Point[] | null {
   if (!roads.length || ring.length < 3) return null;
   const segments: Segment[] = roads.flatMap(line => line.slice(1).map((b, i) => [line[i]!, b] as Segment));
   let best: { reach: number; bridge: Point[] } | null = null;
@@ -27,7 +27,7 @@ export function residentialStreetTie(ring: Point[], roads: Point[][]): Point[] |
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i]!, b = ring[(i+1) % ring.length]!;
       const w = Math.hypot(b[0]-a[0], b[1]-a[1]);
-      if (w < 2.5 || w > 8) continue;
+      if (w < mouth.min || w > mouth.max) continue;
       const mid: Point = [(a[0]+b[0])/2,(a[1]+b[1])/2];
       let nx = (b[1]-a[1])/w, ny = (a[0]-b[0])/w;
       if (inside(mid[0]+nx*.12,mid[1]+ny*.12)) { nx = -nx; ny = -ny; }

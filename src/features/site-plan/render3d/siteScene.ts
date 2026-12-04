@@ -1145,7 +1145,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     streetPavement.forEach((q, k) => {
       if (q.length < 3) return;
       owner = `streets:gap-${k}:curb`;
-      put('concrete|solid', planCurb([...q, q[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]), paved), [206, 198, 183, 255]);
+      // the curb follows the road's edge, not every notch in the strip (owner, 12-04: "The curbs should be part of the
+      // road and more fluid")
+      put('concrete|solid', planCurb(smoothRing([...q, q[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]), 0.6), paved), [206, 198, 183, 255]);
     });
   }
 
@@ -1246,7 +1248,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
   }
   let gardenTurfBudget = opts.light ? 0 : 3200;
-  for (const p of data.polygons) {
+  // an approved civil drawing (reference grade) and an export keep each piece as its own feature
+  for (const p of data.referenceGrade || opts.keepParts ? data.polygons : joinedPavement(data.polygons)) {
     if (p.building) continue;
     const m = real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''];
     if (!m) continue;
@@ -2080,4 +2083,69 @@ export function rampApron(geometry: THREE.BufferGeometry | null, ramp: { mouth: 
   pos.needsUpdate = true;
   geometry.computeVertexNormals();
   return geometry;
+}
+
+/**
+ * The pieces of one kind of paving that touch, drawn as one surface (owner, 12-04: "The driveways shouldn't have
+ * overlaying pieces. Everything should connect fluidly"): a house's driveway, its tie to the street and any second
+ * piece become one slab, and the front walk with its run to the street one walk. Other polygons pass through unchanged.
+ */
+export function joinedPavement<T extends { building?: boolean; hazard?: unknown; kind?: string; id?: string; polygon: number[][][] }>(polys: T[]): T[] {
+  const KINDS = ['driveway', 'walk'];
+  const keep: T[] = [], joined: T[] = [];
+  for (const kind of KINDS) {
+    const group = polys.filter(p => !p.building && !p.hazard && p.kind === kind && p.polygon[0] && p.polygon[0].length >= 3);
+    if (group.length < 2) continue;
+    try {
+      const flat = (p: T) => p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]));
+      const union = polygonClipping.union(flat(group[0]!) as ClipPolygon, ...group.slice(1).map(p => flat(p) as ClipPolygon));
+      union.forEach((poly, i) => joined.push({ ...group[0]!, id: `${kind}:joined-${i}`, polygon: poly.map(r => r.map(q => [q[0], q[1]])) }));
+    } catch {
+      continue;
+    }
+  }
+  const joinedKinds = new Set(joined.map(p => p.kind));
+  for (const p of polys) if (!(joinedKinds.has(p.kind) && !p.building && !p.hazard)) keep.push(p);
+  return [...keep, ...joined];
+}
+
+/** A closed path with its small notches taken out (Douglas-Peucker within `tol` metres), first point repeated last. */
+export function smoothRing(path: number[][], tol: number): number[][] {
+  const pts = path.length > 2 && path[0]![0] === path[path.length - 1]![0] && path[0]![1] === path[path.length - 1]![1] ? path.slice(0, -1) : path.slice();
+  if (pts.length < 5) return path;
+  const keep = new Uint8Array(pts.length);
+  const dp = (i: number, j: number) => {
+    const a = pts[i]!, b = pts[j]!;
+    const dx = (b[0] ?? 0) - (a[0] ?? 0), dy = (b[1] ?? 0) - (a[1] ?? 0), l = Math.hypot(dx, dy) || 1e-9;
+    let worst = -1, at = -1;
+    for (let k = i + 1; k < j; k++) {
+      const p = pts[k]!;
+      const d = Math.abs(dy * ((p[0] ?? 0) - (a[0] ?? 0)) - dx * ((p[1] ?? 0) - (a[1] ?? 0))) / l;
+      if (d > worst) { worst = d; at = k; }
+    }
+    if (at >= 0 && worst > tol) { keep[at] = 1; dp(i, at); dp(at, j); }
+  };
+  // split at the two points furthest apart so a closed ring keeps its shape
+  let far = 0, fd = -1;
+  for (let k = 1; k < pts.length; k++) { const d = Math.hypot((pts[k]![0] ?? 0) - (pts[0]![0] ?? 0), (pts[k]![1] ?? 0) - (pts[0]![1] ?? 0)); if (d > fd) { fd = d; far = k; } }
+  keep[0] = 1; keep[far] = 1;
+  dp(0, far);
+  const loop = [...pts, pts[0]!];
+  const n = pts.length;
+  // second half: indices far..n (n == 0 again)
+  const keep2 = new Uint8Array(n + 1); keep2[far] = 1; keep2[n] = 1;
+  const dp2 = (i: number, j: number) => {
+    const a = loop[i]!, b = loop[j]!;
+    const dx = (b[0] ?? 0) - (a[0] ?? 0), dy = (b[1] ?? 0) - (a[1] ?? 0), l = Math.hypot(dx, dy) || 1e-9;
+    let worst = -1, at = -1;
+    for (let k = i + 1; k < j; k++) {
+      const p = loop[k]!;
+      const d = Math.abs(dy * ((p[0] ?? 0) - (a[0] ?? 0)) - dx * ((p[1] ?? 0) - (a[1] ?? 0))) / l;
+      if (d > worst) { worst = d; at = k; }
+    }
+    if (at >= 0 && worst > tol) { keep2[at] = 1; dp2(i, at); dp2(at, j); }
+  };
+  dp2(far, n);
+  const out = pts.filter((_, k) => (k <= far ? keep[k] : keep2[k]) === 1);
+  return out.length >= 3 ? [...out, out[0]!] : path;
 }
