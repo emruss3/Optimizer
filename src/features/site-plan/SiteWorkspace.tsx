@@ -224,6 +224,7 @@ function savedSchedule(m: { totalUnits?: number | null; stallsDrawn?: number | n
 }
 
 const HomeStudio = React.lazy(() => loadChunk('home studio', () => import('./housing/HomeStudio')));
+const BuildingStackView = React.lazy(() => loadChunk('building stack', () => import('./render3d/BuildingStackView')));
 const BuildablePlansWorkspace = React.lazy(() => loadChunk('buildable plans workspace', () => import('./housing/BuildablePlansWorkspace')));
 
 const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialTab }) => {
@@ -309,6 +310,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     try { return new URLSearchParams(window.location.search).get('drawing') === 'classic'; } catch { return false; }
   }, []);
   const [sheetsOpen, setSheetsOpen] = useState(false);
+  const [stackRevision, setStackRevision] = useState<string | null>(null);
+  const stackTrigger = useRef<HTMLButtonElement>(null);
   const [homesOpen, setHomesOpen] = useState(false);
   const [plansWorkspaceOpen, setPlansWorkspaceOpen] = useState(() => {
     const route = parseBuildablePlansState();
@@ -5683,6 +5686,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               Section
             </button>
           )}
+          {!classicDrawing && !draftMode && projectTab === 'planner' && scene?.buildings.some(b => b.use === 'apartments')
+            && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('buildingStack') === '1' && (
+            <button ref={stackTrigger} type="button" aria-haspopup="dialog" data-testid="open-building-stack"
+              title="Review floors, site parking, and the garage for this option"
+              className="px-4 py-1.5 border-l border-gray-300 bg-white text-gray-800 hover:bg-gray-50"
+              onClick={() => setStackRevision(scene.identity.key + "|" + scene.identity.planRevision)}>
+              Building stack
+            </button>
+          )}
           <div className="relative border-l border-gray-300">
             <button type="button" onClick={() => setLayersOpen(o => !o)} aria-expanded={layersOpen} data-testid="layers-menu"
               className={`px-4 py-1.5 rounded-r-lg ${showTopo || showSeed ? 'bg-blue-50 text-blue-700' : 'bg-white text-gray-800 hover:bg-gray-50'}`}>
@@ -6797,6 +6809,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           onUnderwrite={handleUnderwriteCandidate}
           onClose={() => setComparing(null)}
         />
+      )}
+      {stackRevision && scene && scene.identity.key + "|" + scene.identity.planRevision === stackRevision && (
+        <React.Suspense fallback={<div role="status" className="fixed right-5 top-20 z-50 rounded bg-white px-4 py-2 shadow">Loading building stack…</div>}>
+          <BuildingStackView key={scene.identity.key + stackRevision} scene={scene} elements={displayElements}
+            metrics={accessAwareMetrics ?? null} parcelRing={parcelRing3857} frontageLine={streetEdgeForAccess}
+            selectedId={sceneSelectedIds.length === 1 ? sceneSelectedIds[0] : null}
+            title={parcel.address ?? parcelIdStr}
+            onClose={() => { setStackRevision(null); requestAnimationFrame(() => stackTrigger.current?.focus()); }} />
+        </React.Suspense>
       )}
       {sheetsOpen && scene && (
         <ExhibitSheets scene={scene} title={sheetsTitleWithAccess} onClose={() => setSheetsOpen(false)} renderUnderlay={renderSheetUnderlay} renderView={renderSheetView} groundGraded={sheetGraded} photoreal={paintSheetView} look={archStyle} initial={sheetsAsk.initial} printSetOnOpen={sheetsAsk.printSet} schemeName={exportSchemeName} heightControl={sectionHeightControl} readSectionGround={topo && scene.buildings.length > 0 ? readSectionGround : undefined} readStreetProfiles={topo ? readDesignedStreets : undefined} />

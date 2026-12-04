@@ -1402,6 +1402,8 @@ export function seedFamilyPlanToElements(
             structured: true,
             levels,
             ...(below ? { belowGradeLevels: below } : {}),
+            ...(num(park?.ground_level_stalls) != null ? { groundLevelStalls: num(park?.ground_level_stalls) } : {}),
+            ...(below && num(park?.stalls_per_level) != null ? { belowGradeStallsPerLevel: num(park?.stalls_per_level) } : {}),
             ...(entries.length ? { garageEntries: entries } : {}),
             ...(sfPerStall ? { sfPerStall } : {}),
             synthesized: true,

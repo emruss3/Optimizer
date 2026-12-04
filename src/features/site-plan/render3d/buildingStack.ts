@@ -1,0 +1,69 @@
+import type { Element, SiteMetrics } from '../../../engine/types';
+import { parkingFacilityFromElements, parkingSupplyTruth } from '../api/parkingFacility';
+import type { Pt } from '../scene/frame';
+import type { DrawingScene, SceneBuilding, ScenePolygons } from '../scene/types';
+
+export function buildStackParking(scene: DrawingScene, elements: Element[], metrics: SiteMetrics | null, parcelRing: number[][] | null, frontageLine: number[][] | null) {
+  const garages = elements.filter(e => e.type === 'parking' && e.properties?.structured === true);
+  return {
+    supply: parkingSupplyTruth(elements, metrics),
+    garages: garages.flatMap(garage => {
+      const feature = scene.features.find(f => f.id === garage.id);
+      if (!feature) return [];
+      // Check this facility independently. A surface count, or a second garage,
+      // must not become a stall count on the selected garage.
+      const facility = parkingFacilityFromElements([garage, ...elements.filter(e => e.type === 'circulation')], {
+        planRevision: scene.identity.planRevision,
+        layout: 'connected',
+        parcelRing: frontageLine ? parcelRing : null,
+        frontageLines: frontageLine ? [frontageLine] : null,
+      });
+      return facility ? [{ feature, facility }] : [];
+    }),
+  };
+}
+export type StackParking = ReturnType<typeof buildStackParking>;
+export type StackGarage = StackParking['garages'][number];
+
+function contains(ring: Pt[], [x, y]: Pt) {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, ay] = ring[i]!, [bx, by] = ring[j]!;
+    if ((ay > y) !== (by > y) && x < (bx-ax)*(y-ay)/(by-ay)+ax) hit = !hit;
+  }
+  return hit;
+}
+export function garageOverlaidBy(building: SceneBuilding, garages: StackGarage[]) {
+  if (!building.parkingLevels) return null;
+  const matching = garages.filter(({feature}) => feature.polygons.some(([outer, ...holes]) =>
+    outer && contains(outer, building.labelPoint) && !holes.some(h => contains(h, building.labelPoint))));
+  return matching.length === 1 ? matching[0]! : null;
+}
+
+export interface StackLevel {
+  id: string;
+  label: string;
+  kind: 'parking' | 'housing';
+  baseFt: number;
+  polygons: ScenePolygons;
+  garage?: StackGarage;
+}
+export function buildingLevels(building: SceneBuilding, garage: StackGarage | null): StackLevel[] {
+  const result: StackLevel[] = (garage?.facility.levels.filter(l => l.index < 0) ?? []).map(l => ({
+    id: l.id, label: `B${-l.index} · Parking`, kind: 'parking', baseFt: l.elevationFt ?? 0,
+    polygons: garage!.feature.polygons, garage: garage!,
+  }));
+  const positive = garage?.facility.levels.filter(l => l.index > 0) ?? [];
+  building.height.levelsFt.forEach((_, i) => {
+    const garageLevel = i < building.parkingLevels;
+    const p = garageLevel ? positive[i] : undefined;
+    result.push({
+      id: p?.id ?? `${building.id}-story-${i+1}`,
+      label: garageLevel ? `P${i+1} · Parking` : `R${i-building.parkingLevels+1} · Apartments`,
+      kind: garageLevel ? 'parking' : 'housing', baseFt: i ? building.height.levelsFt[i-1]! : 0,
+      polygons: garageLevel ? (p ? garage!.feature.polygons : []) : building.polygons,
+      ...(p && garage ? { garage } : {}),
+    });
+  });
+  return result;
+}

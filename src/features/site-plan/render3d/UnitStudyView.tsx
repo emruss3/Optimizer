@@ -26,7 +26,7 @@ function PlateMap({plate, selected, onPick}:{plate:StudyPlate;selected:number;on
   </svg>;
 }
 
-function Plan({fit}:{fit:UnitFit}) {
+export function DimensionedUnitPlan({fit, showFixtures = true}:{fit:UnitFit;showFixtures?:boolean}) {
   const {width:w,depth:d}=fit;
   const gray='#6a766c';
   return <svg className="block h-full min-h-0 w-full" viewBox={[-4,-5,w+8,d+10].join(' ')} role="img" aria-label="Dimensioned room plan">
@@ -41,7 +41,7 @@ function Plan({fit}:{fit:UnitFit}) {
     {/* Context only. Fixed kitchens and utility fixtures use a faint line;
         movable furniture never appears in the drawing. */}
     <g fill="#f3f6f6" stroke="#91a1a6" strokeWidth=".055" aria-hidden="true">
-      {fit.furniture.filter(f=>['kitchen','range','fridge','sink','vanity','wc','tub','shower','washer'].includes(f.kind)).map(({box:[x,y,w,d],kind},i)=>
+      {showFixtures&&fit.furniture.filter(f=>['kitchen','range','fridge','sink','vanity','wc','tub','shower','washer'].includes(f.kind)).map(({box:[x,y,w,d],kind},i)=>
         kind==='wc'?<ellipse key={i} cx={x+w/2} cy={y+d/2} rx={w*.4} ry={d*.43}/>:
           <rect key={i} x={x} y={y} width={w} height={d} rx={kind==='tub'?.22:.04}/>)}
     </g>
@@ -117,7 +117,7 @@ export default function UnitStudyView({buildings,selectedId,onClose}:{buildings:
           </div>
           <div className="relative min-h-0 flex-1">
             <div className="absolute inset-3 flex items-center justify-center sm:inset-5">
-              {current?.fit?(cutaway?<UnitCutaway fit={current.fit}/>:<Plan fit={current.fit}/>):<p className="max-w-xs rounded border border-[#ccc4b3] bg-[#fcf9f1] px-5 py-4 text-center text-sm">{current?.reason??'This building does not have a residential plate available for unit studies.'}</p>}
+              {current?.fit?(cutaway?<UnitCutaway fit={current.fit}/>:<DimensionedUnitPlan fit={current.fit}/>):<p className="max-w-xs rounded border border-[#ccc4b3] bg-[#fcf9f1] px-5 py-4 text-center text-sm">{current?.reason??'This building does not have a residential plate available for unit studies.'}</p>}
             </div>
           </div>
           <p className="border-t border-[#d8d3c6] px-5 py-3 text-xs text-[#52635a]">Concept room layout. Walls, openings, and dimensions are modeled, not verified construction drawings.</p>

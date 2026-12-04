@@ -12,13 +12,16 @@
  */
 import type { Element, SiteMetrics } from '../../../engine/types';
 import type { Polygon } from 'geojson';
+import polygonClipping, { type Polygon as ClipPolygon } from 'polygon-clipping';
 import { ringDistance } from './mfAccess';
+import { createGroundFrame } from '../scene/frame';
+import { connectedGarageLayout } from './connectedGarageLayout';
 
 export const PARKING_FACILITY_VERSION = 'parking_facility_v1' as const;
 
 /**
- * Module sizes and graph tolerances are in the facility siteFrame:
- * metres when `siteFrame === 'canvas_meters'` (MF seed path). Field names
+ * Stall modules start in ground metres and convert into the facility frame.
+ * Graph tolerances retain the carrier frame's nominal units. Field names
  * like `atFt` / `centerlineFt` are historical — coordinates match siteFrame,
  * not necessarily survey feet.
  */
@@ -61,6 +64,8 @@ export interface ParkingStall {
   /** Site/canvas coords when placed; null when the stall is only a count claim. */
   centroidFt: ParkingPoint | null;
   reachable: boolean | null;
+  /** Generated module, not an as-built or approved stall. Null/absent for count-only bays. */
+  footprint?: number[][];
 }
 
 export interface ParkingLevel {
@@ -72,6 +77,7 @@ export interface ParkingLevel {
   slab: Polygon | null;
   openings: Polygon[];
   stallIds: string[];
+  candidateStalls?: number;
 }
 
 export interface ParkingAccessPoint {
@@ -432,38 +438,46 @@ function reachableFrom(seeds: string[], edges: Array<[string, string]>): Set<str
  * Returns stall centroids + a centerline aisle in siteFrame units.
  */
 function layoutStallModules(
-  ring: number[][],
+  slab: Polygon,
   want: number,
   levelId: string,
   idPrefix: string,
   zFt: number,
+  siteFrame: ParkingFacility['siteFrame'],
 ): { stalls: ParkingStall[]; aisle: ParkingAisle | null } {
   if (want <= 0) return { stalls: [], aisle: null };
+  const ring = slab.coordinates[0] ?? [];
   const frame = ringLongAxisFrame(ring);
   if (!frame) return { stalls: [], aisle: null };
   const along = frame.alongMax - frame.alongMin;
   const across = frame.acrossMax - frame.acrossMin;
   if (!(along > 0 && across > 0)) return { stalls: [], aisle: null };
 
+  const ground = siteFrame === 'canvas_meters' ? createGroundFrame(frame.cx,frame.cy) : null;
+  const aScale = ground ? 1 / Math.hypot(frame.ux * ground.kx, frame.uy * ground.ky) : siteFrame === 'plan_feet' ? 1/0.3048 : 1;
+  const cScale = ground ? 1 / Math.hypot(frame.vx * ground.kx, frame.vy * ground.ky) : siteFrame === 'plan_feet' ? 1/0.3048 : 1;
+  const stallW = STALL_W_M * aScale, stallD = STALL_D_M * cScale, aisleW = AISLE_W_M * cScale;
+  const local = (coords: number[][]): [number,number][] => coords.map(([x,y]) => [x! - frame.cx, y! - frame.cy]);
+  const localSlab = slab.coordinates.map(local) as ClipPolygon;
   // Need aisle + two stall depths; if plate is too shallow, single-load one side.
-  const double = across >= AISLE_W_M + 2 * STALL_D_M * 0.85;
+  if (across < aisleW + stallD) return { stalls: [], aisle: null };
+  const double = across >= aisleW + 2 * stallD;
   const usableAlong = Math.max(0, along - 2);
-  const stallsPerRow = Math.max(1, Math.floor(usableAlong / STALL_W_M));
+  const stallsPerRow = Math.floor(usableAlong / stallW);
   const rows = double ? 2 : 1;
   const capacity = stallsPerRow * rows;
-  const n = Math.min(want, capacity);
 
   const stalls: ParkingStall[] = [];
-  const midAcross = (frame.acrossMin + frame.acrossMax) / 2;
-  const aisleHalf = AISLE_W_M / 2;
-  const stallCenterOffset = aisleHalf + STALL_D_M / 2;
+  const midAcross = (frame.acrossMin + frame.acrossMax + (double ? 0 : stallD)) / 2;
+  const aisleHalf = aisleW / 2;
+  const stallCenterOffset = aisleHalf + stallD / 2;
   const toXy = (alongPos: number, acrossPos: number): ParkingPoint => ({
     x: frame.cx + frame.ux * alongPos + frame.vx * acrossPos,
     y: frame.cy + frame.uy * alongPos + frame.vy * acrossPos,
     zFt,
   });
 
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < capacity && stalls.length < want; i++) {
     const row = double ? (i % 2) : 0;
     const col = double ? Math.floor(i / 2) : i;
     const t = (col + 0.5) / stallsPerRow;
@@ -471,11 +485,26 @@ function layoutStallModules(
     const side = row === 0 ? -1 : 1;
     const acrossPos = midAcross + side * stallCenterOffset;
     const id = `${idPrefix}-stall-${i + 1}`;
+    const [l, r] = [alongPos - stallW / 2, alongPos + stallW / 2];
+    const [b, t0] = [acrossPos - stallD / 2, acrossPos + stallD / 2];
+    const footprint = ([[l,b],[r,b],[r,t0],[l,t0],[l,b]] as Array<[number, number]>).map(([x,y]): [number, number] => {
+      const pt = toXy(x,y);
+      return [pt.x,pt.y];
+    });
+    // Translate before clipping to avoid cancellation on large projected world coordinates.
+    let open: ReturnType<typeof polygonClipping.difference>;
+    try { open = polygonClipping.difference([local(footprint)], localSlab); }
+    catch { continue; } // Malformed outline cannot contribute a placed stall.
+    if (open.some(poly => poly.some(ring => Math.abs(ring.reduce((a, p, j) => {
+      const q = ring[(j + 1) % ring.length]!;
+      return a + p[0]*q[1] - q[0]*p[1];
+    }, 0)) > 0.0002))) continue;
     stalls.push({
       id,
       class: 'standard',
       levelId,
       centroidFt: toXy(alongPos, acrossPos),
+      footprint,
       reachable: null,
     });
   }
@@ -680,6 +709,7 @@ export function parkingFacilityFromElements(
     planRevision?: string | null;
     metrics?: SiteMetrics | null;
     siteFrame?: ParkingFacility['siteFrame'];
+    layout?: 'connected';
     /** Parcel ring in the same frame as element geometry (canvas metres). */
     parcelRing?: number[][] | null;
     /**
@@ -771,14 +801,43 @@ export function parkingFacilityFromElements(
   const clientClaim = isClientOperableGarage(primary)
     ? (stallCountOf(primary) ?? truth.modeled ?? 0)
     : 0;
-  const claim = truth.structuredAuthoritative ?? (clientClaim || null) ?? truth.drawnSurface ?? 0;
-  const perLevel = levelsN > 0 ? Math.ceil(claim / levelsN) : claim;
+  const claim = structured.length ? (stallCountOf(primary) ?? clientClaim) : (truth.drawnSurface ?? 0);
+  const perLevel = Math.floor(claim / levels.length);
+  const allocation = levels.map(l=>l.index===1?num(primary.properties?.groundLevelStalls):
+    l.index<0?num(primary.properties?.belowGradeStallsPerLevel):null);
+  const useAllocation=opts.layout==='connected'&&allocation.every(n=>n!=null&&n>=0)
+    && allocation.reduce<number>((sum,n)=>sum+(n??0),0)===claim;
+  const sameSlabLayouts=new Map<number,ReturnType<typeof connectedGarageLayout>>();
 
-  if (ring && structured.length) {
+
+  if (ring && structured.length && primary.geometry?.type === 'Polygon') {
     for (let li = 0; li < levels.length; li++) {
       const level = levels[li]!;
       const z = level.elevationFt ?? 0;
-      const layout = layoutStallModules(ring, perLevel, level.id, `${primary.id}-L${level.index}`, z);
+      const target=useAllocation?allocation[li]!:perLevel+(li<claim%levels.length?1:0);
+      if(opts.layout==='connected'){
+        if(useAllocation)level.candidateStalls=target;
+        // The preview uses the same inferred slab on each level. Fit once per
+        // target and re-key the identical geometry rather than re-running clip.
+        let candidate=sameSlabLayouts.get(target);
+        if(!candidate){
+          candidate=connectedGarageLayout(primary.geometry as Polygon,target,'module',0);
+          sameSlabLayouts.set(target,candidate);
+        }
+        const key=(id:string)=>level.id+id.slice('module'.length);
+        for(const s of candidate.stalls){
+          const id=key(s.id);
+          stalls.push({...s,id,levelId:level.id,centroidFt:s.centroidFt?{...s.centroidFt,zFt:z}:null});
+          level.stallIds.push(id);nodes.push(id);
+        }
+        for(const a of candidate.aisles){
+          const id=key(a.id);
+          aisles.push({...a,id,levelId:level.id,centerlineFt:a.centerlineFt.map(p=>({...p,zFt:z}))});nodes.push(id);
+        }
+        edges.push(...candidate.edges.map(([a,b]):[string,string]=>[key(a),key(b)]));
+        continue;
+      }
+      const layout = layoutStallModules(primary.geometry as Polygon,target,level.id,`${primary.id}-L${level.index}`,z,opts.siteFrame??'canvas_meters');
       for (const s of layout.stalls) {
         stalls.push(s);
         level.stallIds.push(s.id);
@@ -807,6 +866,7 @@ export function parkingFacilityFromElements(
     unknown.push('malformed garage geometry — no ring for stall modules');
   }
 
+  const entryLevel = levels.find(level => level.index === 1);
   // Portals from engine garageEntries (never invented when missing).
   const entries = Array.isArray(primary.properties?.garageEntries)
     ? (primary.properties!.garageEntries as number[][])
@@ -818,8 +878,8 @@ export function parkingFacilityFromElements(
     const portal: ParkingAccessPoint = {
       id: `${primary.id}-portal-${i + 1}`,
       kind: 'portal',
-      atFt: { x: pt[0]!, y: pt[1]!, zFt: levels[0]?.elevationFt ?? 0 },
-      connectsLevelIds: levels[0] ? [levels[0].id] : [],
+      atFt: { x: pt[0]!, y: pt[1]!, zFt: entryLevel?.elevationFt ?? 0 },
+      connectsLevelIds: entryLevel ? [entryLevel.id] : [],
     };
     portals.push(portal);
     accessPoints.push(portal);
@@ -832,20 +892,26 @@ export function parkingFacilityFromElements(
   // Link portal → ground-level aisle only when within tolerance of the real
   // (skew-aware) aisle centerline — never by "on the garage plate" fiat (Eric #294).
   // Tol = half plate-across + slack so an entry on the plate edge can reach the mid aisle.
-  const groundAisle = aisles.find(a => a.levelId === levels[0]?.id);
+  const groundAisles = aisles.filter(a => a.levelId === entryLevel?.id);
   const plateFrame = ring ? ringLongAxisFrame(ring) : null;
   const portalAisleTol = plateFrame
     ? ((plateFrame.acrossMax - plateFrame.acrossMin) / 2) + PORTAL_AISLE_SLACK_M
     : PORTAL_AISLE_SLACK_M + AISLE_W_M;
   const portalsOnAisle = new Set<string>();
   for (const portal of portals) {
-    if (!portal.atFt || !groundAisle?.centerlineFt.length) continue;
+    if (!portal.atFt) continue;
+    const point=portal.atFt;
+    const groundAisle=opts.layout==='connected'?[...groundAisles].sort((a,b)=>distToPolyline(point,a.centerlineFt)-distToPolyline(point,b.centerlineFt))[0]:groundAisles[0];
+    if(!groundAisle?.centerlineFt.length)continue;
     const dAisle = distToPolyline(portal.atFt, groundAisle.centerlineFt);
-    if (dAisle <= portalAisleTol) {
+    const tol=opts.layout==='connected'
+      ? ((groundAisle.widthFt??24)*0.5+2)*0.3048/createGroundFrame(point.x,point.y).groundScale
+      : portalAisleTol;
+    if (dAisle <= tol) {
       edges.push([portal.id, groundAisle.id]);
       portalsOnAisle.add(portal.id);
     } else {
-      unknown.push(`${portal.id} ${dAisle.toFixed(1)} site-frame units from ground aisle (tol ${portalAisleTol.toFixed(1)})`);
+      unknown.push(`${portal.id} ${dAisle.toFixed(1)} site-frame units from ground aisle (tol ${tol.toFixed(1)})`);
     }
   }
 
@@ -887,7 +953,11 @@ export function parkingFacilityFromElements(
   const rampSeed = portals.find(p => portalsOnAisle.has(p.id) && portalsOnCurb.has(p.id) && p.atFt)
     ?? portals.find(p => portalsOnAisle.has(p.id) && p.atFt)
     ?? portals[0];
-  if (levels.length >= 2 && rampSeed?.atFt && ring) {
+  if(opts.layout==='connected'&&levels.length>=2){
+    // The input has no authored ramp or landings. Do not put synthetic
+    // lower-level access on top of the newly generated stall field.
+    unknown.push('Ramp and landings are not modeled; inter-level access not evaluated');
+  } else if (levels.length >= 2 && rampSeed?.atFt && ring) {
     const b = bboxOf(ring);
     const portal = rampSeed.atFt;
     // Ramp runs inward from the portal toward plate center.
@@ -913,7 +983,7 @@ export function parkingFacilityFromElements(
       if (fromAisle) edges.push([fromAisle.id, ramp.id]);
       if (toAisle) edges.push([ramp.id, toAisle.id]);
       // Direct portal→ramp only when that portal is already on the aisle graph.
-      if (i === 0 && portalsOnAisle.has(rampSeed.id)) edges.push([rampSeed.id, ramp.id]);
+      if (from.id === entryLevel?.id && portalsOnAisle.has(rampSeed.id)) edges.push([rampSeed.id, ramp.id]);
     }
   } else if (levels.length >= 2) {
     unknown.push('multi-level garage without portal — ramp not placed');
@@ -927,7 +997,7 @@ export function parkingFacilityFromElements(
   } else if (curbConnected && curb) {
     const seen = reachableFrom([curb.id], edges);
     reachableStallIds = stalls.filter(s => seen.has(s.id)).map(s => s.id);
-    for (const s of stalls) s.reachable = seen.has(s.id);
+    for (const s of stalls) s.reachable = opts.layout==='connected'&&s.levelId!==entryLevel?.id?null:seen.has(s.id);
   } else if (curb === null && unknown.some(u => /drive does not reach/i.test(u))) {
     // Real ring evaluated; drive misses curb → reachable 0.
     for (const s of stalls) s.reachable = false;
@@ -944,7 +1014,7 @@ export function parkingFacilityFromElements(
   const candidate = Math.max(claim, placed);
   // Assumed / unevaluated curb → reachable null (never a counted 0 from a made-up edge).
   // Real ring + drive miss → 0. Real ring + connected → graph count.
-  const reachableFinal = curbAssumed || (curb === null && unknown.some(u => /curb not evaluated|no parcel ring/i.test(u)))
+  const reachableFinal = (opts.layout==='connected'&&levels.length>1) || curbAssumed || (curb === null && unknown.some(u => /curb not evaluated|no parcel ring/i.test(u)))
     ? null
     : (curbConnected ? reachableStallIds.length : (unknown.some(u => /drive does not reach|not reachable from curb/i.test(u)) ? 0 : null));
 
