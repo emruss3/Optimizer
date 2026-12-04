@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { buildMassingData, type MassingData } from '../ui/massingData';
 import { pointInPolygon } from '../scene/frame';
 import { lanesReferenceBlock } from '../housing/theLanesRoute';
@@ -100,6 +101,52 @@ it('connects all 20 reference stoops across the removed legacy walk band and mee
       expect(a.threshold[2]).toBeCloseTo(grade.pads.get(a.building)! + slab.approach!.threshold, 5);
     }
   } finally {
+    model.dispose();
+  }
+});
+
+it('keeps both tire paths continuous from each garage threshold to the shared alley', async () => {
+  const r = await lanesReferenceBlock();
+  const data = buildMassingData(r.elements);
+  const grade = gradeMassingSite(data)!;
+  const model = buildSiteModel(data, { keepParts: true, noContext: true, light: true });
+  const material = new MeshBasicMaterial({ side: DoubleSide });
+  try {
+    const aprons = model.ground.approaches.filter(a => a.kind === 'apron');
+    expect(aprons).toHaveLength(20);
+    const alley = model.parts.find(p => p.owner === 'pavement:lanes-alley' && p.slot === 'asphalt')!;
+    expect(alley).toBeDefined();
+    const ray = new Raycaster();
+    const origin = new Vector3();
+    const down = new Vector3(0, 0, -1);
+    for (const a of aprons) {
+      const slab = data.slabs.find(s => s.id === a.building && s.approach?.kind === 'apron')!.approach!;
+      const [sx, sy, z] = a.threshold;
+      const dx = a.connection[0] - sx, dy = a.connection[1] - sy, length = Math.hypot(dx, dy);
+      const ux = dx / length, uy = dy / length;
+      const parts = model.parts.filter(p => p.owner === a.id || p.owner.startsWith(`driveway:${a.building}-home-path-`));
+      const meshes = [...parts, alley].map(p => new Mesh(p.geometry, material));
+      expect(z).toBeCloseTo(grade.pads.get(a.building)! + slab.threshold, 5);
+      for (const w of [-.38, -.18, 0, .18, .38]) {
+        // Use both wheel paths on each bay, and the center datum.
+        const across = slab.width * w;
+        const xyz = (t: number) => [sx + ux * t - uy * across, sy + uy * t + ux * across] as const;
+        const topAt = (t: number) => {
+          const [x, y] = xyz(t);
+          ray.set(origin.set(x, y, z + 4), down);
+          const hit = ray.intersectObjects(meshes, false)[0];
+          expect(hit, `${a.building} at ${t.toFixed(2)} m, w=${w}`).toBeDefined();
+          return hit!.point.z;
+        };
+        expect(topAt(.002), a.building).toBeCloseTo(z, 3);
+        expect(Math.abs(topAt(length - .002) - topAt(length + .002)), a.building).toBeLessThan(.002);
+        for (let t = length + .002; t < 1.85; t += .02) {
+          expect(Math.abs(topAt(t) - model.groundAt(...xyz(t)) - GROUND.pavement), a.building).toBeLessThan(.002);
+        }
+      }
+    }
+  } finally {
+    material.dispose();
     model.dispose();
   }
 });
@@ -235,6 +282,42 @@ if (process.env.STOOP_PROOF_DIR) it('exports close views of the D and B2 stoop j
       else await copyFile(`${root}/37/scene.glb`, `${output}/scene.glb`);
       await writeFile(`${output}/render-job.json`, JSON.stringify(captured, null, 2));
     }
+  } finally {
+    model.dispose();
+  }
+}, 90_000);
+
+if (process.env.GARAGE_PROOF_DIR) it('exports the reference D garage and alley at wheel height', async () => {
+  const [{ PerspectiveCamera }, { mkdir, writeFile }, { webcrypto }, { buildDrawingScene }, { buildRenderJob, withLiveViewCamera, cameraFromLiveView }] = await Promise.all([
+    import('three'), import('node:fs/promises'), import('node:crypto'), import('../scene/buildScene'), import('./exportJob'),
+  ]);
+  if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { configurable: true, value: webcrypto });
+  const r = await lanesReferenceBlock();
+  const data = buildMassingData(r.elements);
+  const scene = buildDrawingScene({ elements: r.elements, parcelId: '2518-w-heiman', schemeId: 'phase-1-garage-alley' })!;
+  const model = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+  try {
+    const a = model.ground.approaches.find(a => a.building === 'lanes-house-37' && a.kind === 'apron')!;
+    const [x, y, z] = a.connection, [sx, sy, sz] = a.threshold;
+    const l = Math.hypot(x - sx, y - sy), ux = (x - sx) / l, uy = (y - sy) / l;
+    const px = sx + ux * 5.1 - uy * 3.25, py = sy + uy * 5.1 + ux * 3.25;
+    const cam = new PerspectiveCamera(51, 16 / 9, .09, 1600);
+    const target = new Vector3(x - uy * .20, (z + sz) / 2 + .74, -(y + ux * .20));
+    cam.position.set(px, model.groundAt(px, py) + GROUND.pavement + 1.18, -py);
+    cam.lookAt(target);
+    const anchors = [a.connection, a.threshold, [x - uy * 1.45, y + ux * 1.45, z], [x + uy * 1.45, y - ux * 1.45, z]]
+      .map((p, i) => ({ id: `garage-${i}`, position_ft: p.map(t => t / .3048) as [number, number, number], expected_px: {} }));
+    const { glb, job } = await buildRenderJob(data, scene, { style: 'infill', housingProofLook: { noContext: true, light: true, omitParkedCars: true } });
+    const captured = withLiveViewCamera({ ...job, cameras: [], anchors }, cameraFromLiveView(cam, target, 3840, 2160));
+    for (const anchor of captured.anchors) {
+      const [u, v] = anchor.expected_px['live-view']!;
+      expect(u).toBeGreaterThan(0); expect(u).toBeLessThan(3840);
+      expect(v).toBeGreaterThan(0); expect(v).toBeLessThan(2160);
+    }
+    const output = process.env.GARAGE_PROOF_DIR!;
+    await mkdir(output, { recursive: true });
+    await writeFile(`${output}/scene.glb`, new Uint8Array(glb));
+    await writeFile(`${output}/render-job.json`, JSON.stringify(captured, null, 2));
   } finally {
     model.dispose();
   }
