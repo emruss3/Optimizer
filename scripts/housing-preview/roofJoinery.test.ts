@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { drawHome } from '../../src/features/site-plan/housing/architecture';
 import { designBounds, doorAnchors, program, roofHeight } from '../../src/features/site-plan/housing/drawings';
-import { HOME_DESIGNS } from '../../src/features/site-plan/housing/originalDesigns';
-import { authoredHomeModelFingerprint, authoredHomeRevision, findAuthoredHome } from '../../src/features/site-plan/scene/homeRenderIdentity';
+import { authoredHomeModelFingerprint, findAuthoredHome } from '../../src/features/site-plan/scene/homeRenderIdentity';
 import { Frame, Kit, mat } from '../../src/features/site-plan/ui/architecture/kit';
 
-const pilots = HOME_DESIGNS.filter(home => home.exteriorDetail?.roofJoinery);
+// This test isolates the original soffit change. Later roof or facade
+// upgrades belong to their own revision pairs, not to this historical fixture.
+const pilots = [
+  { id: 'tn-stonegate-two-story-v1', before: '5', after: '6' },
+  { id: 'tn-willowbend-ranch-v1', before: '5', after: '6' },
+  { id: 'tn-harpeth-ranch-v1', before: '5', after: '6' },
+  { id: 'tn-motor-court-v1', before: '6', after: '7' },
+] as const;
 const bounds = (points: number[][]) => [0, 1, 2].flatMap(i => {
   const values = points.map(p => p[i]);
   return [Math.min(...values), Math.max(...values)];
@@ -14,12 +20,17 @@ const bounds = (points: number[][]) => [0, 1, 2].flatMap(i => {
 describe('closed roof returns', () => {
   it('limits the first pass to four detached references', () => {
     expect(pilots).toHaveLength(4);
-    expect(pilots.every(h => !h.attached && !h.lanesPhotoFacade)).toBe(true);
+    for (const { id, after } of pilots) {
+      expect(findAuthoredHome(id, after)).toMatchObject({ exteriorDetail: { roofJoinery: true } });
+      expect(findAuthoredHome(id, after)?.attached).toBeFalsy();
+      expect(findAuthoredHome(id, after)?.lanesPhotoFacade).toBeFalsy();
+    }
   });
 
-  it.each(pilots)('adds only roof undersides without changing the pinned $name', (latest) => {
-    const home = findAuthoredHome(latest.id, String(Number(authoredHomeRevision(latest)) - 1))!;
-    const prior = findAuthoredHome(home.id, String(Number(authoredHomeRevision(home)) - 1))!;
+  it.each(pilots)('adds only roof undersides without changing the pinned $id', ({ id, before, after }) => {
+    const home = findAuthoredHome(id, after)!;
+    const prior = findAuthoredHome(id, before)!;
+    expect(home.exteriorDetail?.roofJoinery).toBe(true);
     expect(prior.exteriorDetail?.roofJoinery).toBeUndefined();
     expect(authoredHomeModelFingerprint(prior)).not.toBe(authoredHomeModelFingerprint(home));
     expect([program(home), designBounds(home), doorAnchors(home), roofHeight(home)])
