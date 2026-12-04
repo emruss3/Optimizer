@@ -86,6 +86,16 @@ describe('Buildable Plans library search', () => {
     expect(sessionStorage.getItem('pp.plansResumeDesign')).toBeNull();
   });
 
+  it('lists the three original builder concepts with model-backed street previews', () => {
+    openLibrary();
+    render(<BuildablePlansWorkspace open />);
+    const list = within(screen.getByTestId('plans-library-list'));
+    for (const name of ['Alder Mews', 'Cedar Run Cottage', 'Marrow Glen']) {
+      expect(list.getByRole('img', {name: new RegExp(name)}).getAttribute('src')).toMatch(/-front\.webp\?v=/);
+    }
+    expect(screen.getByText(/Fit is checked in the lot designer/)).toBeTruthy();
+  });
+
   it('shows the suburban collection and model-backed thumbnails without claiming these fit a site', () => {
     openLibrary();
     render(<BuildablePlansWorkspace open />);
