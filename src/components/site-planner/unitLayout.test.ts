@@ -212,3 +212,32 @@ describe('a courtyard is open space, not rooms (owner note on 488614, 2026-12-01
     expect(plate.units.some(u => overlapsCourt(u.ring))).toBe(true);
   });
 });
+
+describe('one corridor system, a window wall for every unit (owner, 12-04)', () => {
+  // an L: a 60 x 20 m spine along x and a 20 x 40 m arm rising from its west end
+  const L = [[0, 0], [60, 0], [60, 20], [20, 20], [20, 60], [0, 60], [0, 0]];
+  const mix = [{ type: 'studio', count: 10, avgSqft: 550 }, { type: '1br', count: 30, avgSqft: 700 }, { type: '2br', count: 20, avgSqft: 1100 }, { type: '3br', count: 5, avgSqft: 1600 }];
+  const plate = computeFloorplate(L, mix, 1);
+  const bbox = (ring: number[][]) => ({ x1: Math.min(...ring.map(p => p[0])), x2: Math.max(...ring.map(p => p[0])), y1: Math.min(...ring.map(p => p[1])), y2: Math.max(...ring.map(p => p[1])) });
+
+  it('runs the arm corridor on to the spine corridor', () => {
+    expect(plate.corridors.length).toBeGreaterThanOrEqual(2);
+    const spine = plate.corridors.find(([a, b]) => Math.abs(a[1] - b[1]) < 0.01 && Math.abs(a[0] - b[0]) > 30)!;
+    const arm = plate.corridors.find(c => c !== spine)!;
+    const spineY = spine[0][1];
+    // one end of the arm's corridor lies on the spine's corridor line
+    expect(Math.min(Math.abs(arm[0][1] - spineY), Math.abs(arm[1][1] - spineY))).toBeLessThan(0.05);
+  });
+
+  it('puts no unit where the arm meets the spine (its window wall would face inside the building)', () => {
+    const buried = plate.units.filter(u => { const b = bbox(u.ring); return b.y1 >= 10 && b.y2 <= 20.01 && b.x1 < 19.5; });
+    expect(buried).toHaveLength(0);
+  });
+
+  it('gives each unit the frontage for its living room and bedrooms on the outside wall', () => {
+    const need: Record<string, number> = { studio: 14, '1br': 24, '2br': 34, '3br': 44 };
+    const spineUnits = plate.units.filter(u => bbox(u.ring).y2 <= 20.01);
+    expect(spineUnits.length).toBeGreaterThan(0);
+    for (const u of spineUnits) { const b = bbox(u.ring); expect((b.x2 - b.x1) / 0.3048).toBeGreaterThanOrEqual(need[u.type]! - 0.01); }
+  });
+});

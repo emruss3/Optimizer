@@ -59,6 +59,12 @@ const UNIT_LABELS: Record<string, string> = {
 
 const SQFT_PER_SQM = 10.7639;
 const CORRIDOR_M = 1.7; // ~5.5 ft double-loaded corridor
+/**
+ * The frontage each type needs on the outside wall (owner, 12-04: "every unit has a window in the living room and
+ * bedroom(s)"). Every habitable room needs exterior glazing of at least 8% of its floor area (IBC 1204.2), so the living
+ * room (~12-14 ft) and each bedroom (~10-11 ft) sit side by side on the window wall: about 14 / 24 / 34 / 44 ft.
+ */
+const MIN_FRONTAGE_M: Record<string, number> = { studio: 14 * 0.3048, '1br': 24 * 0.3048, '2br': 34 * 0.3048, '3br': 44 * 0.3048 };
 const CORE_M = 3.0; // egress core width at each bar end
 const MIN_UNIT_W = 3.0;
 const MIN_BANK_D = 4.0; // a bank shallower than this is not a dwelling
@@ -298,15 +304,47 @@ export function computeFloorplate(
         ]
       : [{ v1, v2 }];
     if (doubleLoaded) {
-      corridors.push([toWorld(...toLocal(u1, vm)), toWorld(...toLocal(u2, vm))]);
+      // a bar that runs into another runs its corridor on to that bar's corridor (owner, 12-04: "All corridors need to
+      // connect"): one corridor system, not separate buildings inside one building
+      const meet = (u: number): number => {
+        const o = rects.find(q => q !== r && inside(q, ...toLocal(u, vm)));
+        if (!o) return u;
+        const oAlongX = o.x2 - o.x1 >= o.y2 - o.y1;
+        if (oAlongX === alongX) return u;
+        return alongX ? (o.x1 + o.x2) / 2 : (o.y1 + o.y2) / 2;
+      };
+      const cu1 = abutsStart ? meet(u1 - 0.6) : u1;
+      const cu2 = abutsEnd ? meet(u2 + 0.6) : u2;
+      corridors.push([toWorld(...toLocal(cu1, vm)), toWorld(...toLocal(cu2, vm))]);
     }
+    // where another bar meets this one's side, that stretch of the bank has no outside wall: no unit there (its
+    // window would face the inside of the building), and the meeting bar's corridor comes through it
+    const outerOf = (bank: { v1: number; v2: number }) => (bank.v2 >= v2 - 1e-6 ? { v: v2, s: 1 } : { v: v1, s: -1 });
+    const blocked = banks.map(bank => {
+      const { v, s } = outerOf(bank);
+      const out: Array<[number, number]> = [];
+      const step = 0.5;
+      for (let u = usable1; u <= usable2 + 1e-6; u += step) {
+        const covered = rects.some(o => o !== r && inside(o, ...toLocal(u, v + s * 0.6)));
+        if (!covered) continue;
+        const last = out[out.length - 1];
+        if (last && u - last[1] <= step + 1e-6) last[1] = u + step / 2; else out.push([u - step / 2, u + step / 2]);
+      }
+      return out;
+    });
 
     // Fill banks, least-filled first, cycling the proportion sequence until
     // the bar length is exhausted; `misses` counts consecutive types that fit
     // nowhere — a full cycle of misses means even the narrowest is out of room.
     const cursors = banks.map(() => usable1);
     const widthIn = (m: Mix, bank: { v1: number; v2: number }) =>
-      Math.max(MIN_UNIT_W, m.avgSqft / SQFT_PER_SQM / (bank.v2 - bank.v1));
+      Math.max(MIN_UNIT_W, MIN_FRONTAGE_M[m.type] ?? 0, m.avgSqft / SQFT_PER_SQM / (bank.v2 - bank.v1));
+    // the first place along the bank a unit this wide fits clear of the stretches with no outside wall
+    const clearAt = (bankIdx: number, uw: number): number => {
+      let c = cursors[bankIdx];
+      for (const [a, b] of blocked[bankIdx]) if (c < b && c + uw > a) c = b;
+      return c;
+    };
     const place = (m: Mix, bankIdx: number, uw: number) => {
       const bank = banks[bankIdx];
       units.push({
@@ -323,7 +361,9 @@ export function computeFloorplate(
       qi++;
       const bankIdx = cursors.indexOf(Math.min(...cursors));
       const uw = widthIn(m, banks[bankIdx]);
-      if (cursors[bankIdx] + uw <= usable2 + 0.25) {
+      const at = clearAt(bankIdx, uw);
+      if (at + uw <= usable2 + 0.25) {
+        cursors[bankIdx] = at;
         place(m, bankIdx, uw);
         misses = 0;
         continue;
@@ -331,7 +371,9 @@ export function computeFloorplate(
       if (banks.length > 1) {
         const other = 1 - bankIdx;
         const ow = widthIn(m, banks[other]);
-        if (cursors[other] + ow <= usable2 + 0.25) {
+        const oat = clearAt(other, ow);
+        if (oat + ow <= usable2 + 0.25) {
+          cursors[other] = oat;
           place(m, other, ow);
           misses = 0;
           continue;
