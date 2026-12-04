@@ -1,4 +1,4 @@
-import { portfolioPlacementId } from './portfolioPlacement';
+import { portfolioPlacementId, portfolioPlacementRevisionNote } from './portfolioPlacement';
 import { useRef, useState } from 'react';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
 import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
@@ -27,6 +27,7 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
       <div className="original-home-grid">
         {designs.map(([id, name, market]) => {
           const designId = portfolioPlacementId(id);
+          const placementNote = portfolioPlacementRevisionNote(id);
           const plan = PORTFOLIO_FLOOR_PLANS[id];
           const planSource: PortfolioPlanSource = PORTFOLIO_PLAN_SOURCES[id];
           const base = `${import.meta.env.BASE_URL}home-designs/middle-tennessee`;
@@ -54,6 +55,7 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
                 }}>Concept layout</button>}
               </div>
               {!designId && <p className="home-exterior-note">Placement not available. The exterior’s fit and access geometry are not ready.</p>}
+              {placementNote && <p className="home-exterior-note">{placementNote}</p>}
               <div className="portfolio-plan-source">
                 <strong>{planSource.model}</strong>
                 {planSource.status === 'missing' ? (

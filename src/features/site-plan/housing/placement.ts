@@ -187,7 +187,7 @@ function fitHome(
   if (Boolean(selected.properties.townhome) !== Boolean(h.attached))
     return { reason: h.attached ? 'Choose an attached row home.' : 'Choose a detached house lot.' };
   // Preserve old placements without inferring a rear alley for new studies.
-  const requiresAlley = !!h.rearLoadPrecedent || h.exteriorDetail?.pilot === 'row' ||
+  const requiresAlley = (h.exteriorAsset != null && h.parking === 'rear') || !!h.rearLoadPrecedent || h.exteriorDetail?.pilot === 'row' ||
     (h.parking === 'rear' && !!h.exteriorDetail?.envelopeFinish);
   // Most detached schemes have no alley. Avoid projecting the whole plan for each rear-load candidate.
   if (requiresAlley && !elements.some(isMappedAlley))
@@ -327,7 +327,7 @@ function fitHome(
     entry = anchors.find((a) => a.kind === 'entry')!,
     garages = anchors.filter((a) => a.kind === 'garage');
   const serviceFace = garages[0]?.face ?? 'front',
-    orientation = h.attached ? 'back' : serviceFace;
+    orientation = h.exteriorAsset?.court ? entry.face : h.attached ? 'back' : serviceFace;
   const [bx, by, bw, bd] = designBounds(h);
   // The recorded hand applies to the fit transform, not just the rendered mesh.
   const recordedType = selected.properties.recordedType;
@@ -392,11 +392,11 @@ function fitHome(
       const blocked = (path: Poly) =>
         (routeLimit && area(polygonClipping.difference(path, routeLimit)) > 0.09) ||
         conflicts(path, [...routeObstacles, ...accessSolids]);
-      const ride = (from: Point, out: Point, width: number) => {
+      const ride = (from: Point, out: Point, width: number, maxReach = 65) => {
         const edges = [-1, 1].map((side) => add(from, scale(left(out), side * (width / 2 - 0.35))));
         let reach = Infinity;
         for (const surface of vehicle) {
-          const gaps = edges.map((p) => rayDistance(p, out, [surface], 65));
+          const gaps = edges.map((p) => rayDistance(p, out, [surface], maxReach));
           if (gaps.every((g): g is number => g != null)) reach = Math.min(reach, Math.max(...(gaps as number[])));
         }
         if (!Number.isFinite(reach)) return false;
@@ -410,7 +410,14 @@ function fitHome(
       };
       let walkTarget: Poly[] = requiresAlley ? frontStreets : [...walks, ...(own && connected ? [own] : []), ...streets];
       if (garages.length) {
-        if (h.parking === 'side') {
+        if (h.exteriorAsset?.court) {
+          const { apron, driveStart, driveWidth } = h.exteriorAsset.court;
+          const court = poly(rect(apron));
+          // The apron starts at the actual door and meets a single front drive at its outer edge.
+          // Its full clear width, not a centreline, must be free of structures and exclusions.
+          if (blocked(court) || !ride(pt(driveStart), direction(axis, entry.face), driveWidth, 130)) continue;
+          paths.push({ poly: court, kind: 'court' });
+        } else if (h.parking === 'side') {
           const v = h.volumes.find(
             (v) => v.rect[0] + v.rect[2] === Math.max(...h.volumes.map((w) => w.rect[0] + w.rect[2])),
           )!;
@@ -487,6 +494,7 @@ function fitHome(
         type: 'Polygon',
         coordinates: g.map((r) => r.map((p) => frame.fromFeet(p))),
       });
+      const detachedGarage = h.exteriorAsset?.detachedGarage || h.id === 'tn-garden-infill-v1';
       const info = program(h),
         houseName = h.name + ' · concept';
       const accessory = union.slice(1);
@@ -507,7 +515,7 @@ function fitHome(
           housingStandIn: undefined,
           housingNeedsRecheck: undefined,
           housingParking:
-            h.parking === 'pad' ? 'pad' : h.id === 'tn-garden-infill-v1' ? 'detached-garage' : 'attached-garage',
+            h.parking === 'pad' ? 'pad' : detachedGarage ? 'detached-garage' : 'attached-garage',
           housingElevation: 'Original',
           housingMirror: reflected ? 'left-right' : 'none',
           housingRotationDeg: (Math.atan2(axis[1], axis[0]) * 180) / Math.PI,
@@ -517,7 +525,7 @@ function fitHome(
           housingStories: h.levels.length,
           housingSource: h.rearLoadPrecedent?.source ?? 'Parcel Proforma original schematic design',
           housingVerification: 'provisional',
-          housingAttachedGarage: garages.length > 0 && h.id !== 'tn-garden-infill-v1',
+          housingAttachedGarage: garages.length > 0 && !detachedGarage,
           housingFitReason:
             lot && setbacks
               ? 'Full-size study with the recorded setbacks and mapped approaches.'
@@ -533,7 +541,7 @@ function fitHome(
           housePlan: h.name,
           floorplanId: undefined,
           houseSource: h.rearLoadPrecedent?.source ?? 'Parcel Proforma original design',
-          houseGarage: garages.length > 0 && h.id !== 'tn-garden-infill-v1',
+          houseGarage: garages.length > 0 && !detachedGarage,
           houseBeds: h.exteriorAsset ? undefined : info.beds,
           houseBaths: h.exteriorAsset ? undefined : info.baths,
           houseFootprintSf: h.exteriorAsset ? area([union[0]!]) : floorArea(h, 0),
