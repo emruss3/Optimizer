@@ -71,6 +71,9 @@ export interface SiteModel {
   surfaces: Surfaces;
   /** Settles when the pictures the trees are made of have arrived (or after a few seconds without them): a still waits for it. */
   ready: Promise<void>;
+  /** Refine only the planting after the detailed tree assets arrive. */
+  refreshVegetation(mayApply?: () => Promise<boolean>): Promise<boolean>;
+  hasDetailedVegetation(): boolean;
   dispose(): void;
 }
 
@@ -1456,16 +1459,256 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }
 
   lap('parts merged');
-  // planting: a few grown trees (ez-tree), each placed many times, turned and
-  // sized to the canopy the scene gives it. If none can be grown, the lobed
-  // crown stands in.
-  const opacity = opts.canopyOpacity ?? 1;
-  const kinds = opts.review ? [] : ['Ash Medium', 'Oak Medium', 'Ash Large', 'Oak Small', 'Ash Small'].map((p, i) => grow(p, 1200 + i * 37, opacity)).filter((t): t is TreeForm => !!t);
-  const plantBudget = opts.light ? 48 : Infinity;
-  const bushes = opts.review ? [] : ['Bush 1', 'Bush 3', 'Bush 1'].map((p, i) => grow(p, 400 + i * 11, 1, true)).filter((t): t is TreeForm => !!t);
-  // the leaves and bark are pictures that arrive after the trees are grown
-  const waits: Array<Promise<unknown>> = [...kinds, ...bushes].flatMap(t => [arrived((t.leaf as THREE.MeshStandardMaterial).map), arrived((t.bark as THREE.MeshStandardMaterial).map)]);
   let disposed = false;
+  const baseTrees = standing;
+  const vegetation = () => {
+    const group = new THREE.Group();
+    group.name = 'vegetation';
+    const owned = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
+    // planting: a few grown trees (ez-tree), each placed many times, turned and
+    // sized to the canopy the scene gives it. If none can be grown, the lobed
+    // crown stands in.
+    const opacity = opts.canopyOpacity ?? 1;
+    const kinds = opts.review ? [] : ['Ash Medium', 'Oak Medium', 'Ash Large', 'Oak Small', 'Ash Small'].map((p, i) => grow(p, 1200 + i * 37, opacity)).filter((t): t is TreeForm => !!t);
+    const standing = baseTrees.slice();
+    const plantBudget = opts.light ? 48 : Infinity;
+    const bushes = opts.review ? [] : ['Bush 1', 'Bush 3', 'Bush 1'].map((p, i) => grow(p, 400 + i * 11, 1, true)).filter((t): t is TreeForm => !!t);
+    for (const form of [...kinds, ...bushes]) {
+      for (const asset of [form.wood, form.leaves, form.bark, form.leaf, form.leafDepth]) owned.add(asset);
+    }
+    // the leaves and bark are pictures that arrive after the trees are grown
+    const treeWaits: Array<Promise<unknown>> = [...kinds, ...bushes].flatMap(t => [arrived((t.leaf as THREE.MeshStandardMaterial).map), arrived((t.bark as THREE.MeshStandardMaterial).map)]);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 0, 1);
+    const place = (forms: TreeForm[], items: Array<{ x: number; y: number; r: number; tint?: readonly number[] }>, z: number, kind = 'tree') => {
+      forms.forEach((form, k) => {
+        const mine = items.filter(t => hashId(plantId(t.x, t.y, kind)) % forms.length === k);
+        if (!mine.length) return;
+        const wood = new THREE.InstancedMesh(form.wood, form.bark, mine.length);
+        const leaves = new THREE.InstancedMesh(form.leaves, form.leaf, mine.length);
+        mine.forEach((t, i) => {
+          const id = plantId(t.x, t.y, kind), seed = hashId(id);
+          const sc = (t.r / form.radius) * (0.92 + (seed % 17) / 100);
+          q.setFromAxisAngle(up, ((seed % 3600) * Math.PI) / 1800);
+          m4.compose(new THREE.Vector3(t.x, t.y, z), q, new THREE.Vector3(sc, sc, sc));
+          if (opts.keepParts) {
+            const matrix = m4.clone();
+            matrix.elements[14] = z + groundAt(t.x, t.y);
+            plants.push({ id, form, matrix });
+          }
+          wood.setMatrixAt(i, m4);
+          leaves.setMatrixAt(i, m4);
+          if (t.tint) leaves.setColorAt(i, linear(t.tint));
+        });
+        wood.castShadow = leaves.castShadow = true;
+        wood.receiveShadow = leaves.receiveShadow = true;
+        leaves.customDepthMaterial = form.leafDepth;
+        wood.userData.standsOnGround = leaves.userData.standsOnGround = true;
+        group.add(wood, leaves);
+      });
+    };
+    // Trees as painted cards: portraits of the grown trees on crossed quads. The surroundings are
+    // planted this way everywhere, and the site's own trees too on a device that draws on its processor.
+    let sat: Array<{ form: TreeForm; picture: THREE.DataTexture }> | null = null;
+    const sitters = () => (sat ??= kinds.flatMap(form => { const made = portrait(form); if (made) { treeWaits.push(made.painted); owned.add(made.picture); } return made ? [{ form, picture: made.picture }] : []; }));
+    const TINTS: Array<readonly number[]> = [[229, 233, 213], [207, 224, 197], [222, 219, 187], [182, 207, 170], [212, 223, 194], [195, 212, 183], [175, 199, 162]];
+    const distance = ([x, y]: [number, number, number]) => Math.hypot(x, y);
+    const plant = (spots: Array<[number, number, number]>, name: string, shadows: boolean) => {
+      const all = sitters();
+      all.forEach(({ form, picture }, k) => {
+        const mine = spots.filter((_, i) => i % all.length === k);
+        if (!mine.length) return;
+        const mesh = new THREE.InstancedMesh(cards(form), new THREE.MeshLambertMaterial({ map: picture, alphaTest: 0.5 }), mine.length);
+        mine.forEach(([x, y, r], i) => {
+          const sc = ((r * 1.25) / form.radius) * (0.9 + ((i * 37) % 21) / 100);
+          q.setFromAxisAngle(up, (i * 2.399 + k) % (Math.PI * 2));
+          mesh.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, 0.02), q, new THREE.Vector3(sc, sc, sc * (0.92 + ((i * 13) % 17) / 100))));
+          mesh.setColorAt(i, linear((i * 31) % 100 < 2 ? [238, 205, 144] : TINTS[(i * 7) % TINTS.length] ?? TINTS[0]!));
+        });
+        mesh.castShadow = shadows;
+        mesh.receiveShadow = false;
+        if (shadows) mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: picture, alphaTest: 0.5 });
+        // a card is mostly air: the occlusion pass, which would read it as a wall, leaves it out
+        owned.add(mesh.material as THREE.Material);
+        if (mesh.customDepthMaterial) owned.add(mesh.customDepthMaterial);
+        mesh.userData.noOcclusion = true;
+        mesh.name = name;
+        mesh.userData.standsOnGround = true;
+        group.add(mesh);
+      });
+    };
+    if (opts.review) {
+      // no planting in review: nothing stands between the reader and the proposal
+    } else if (kinds.length) {
+      // Keep the proposal's nearest crowns volumetric at either quality.
+      const GREENS: Array<readonly number[]> = [[255, 255, 255], [226, 242, 214], [246, 240, 212], [212, 234, 208], [238, 246, 224]];
+      const ranked = standing.length > plantBudget && sitters().length ? [...standing].sort((a, b) => distance(a) - distance(b)) : standing;
+      const detail = ranked === standing ? standing : ranked.slice(0, plantBudget);
+      place(kinds, detail.map(([x, y, r], i) => ({ x, y, r: r * CROWN_DRAWN, tint: GREENS[(i * 7) % GREENS.length] ?? [255, 255, 255] })), 0.1);
+      if (ranked !== standing) plant(ranked.slice(plantBudget).map(([x, y, r]) => [x, y, r * 1.12]), 'site-trees', true);
+      if (bushes.length) {
+        const shrubs = opts.light && plantedShrubs.length > 144 ? [...plantedShrubs].sort((a, b) => distance(a) - distance(b)).slice(0, 144) : plantedShrubs;
+        place(bushes, shrubs.map(([x, y, r]) => ({ x, y, r: r * 1.7 })), opts.flatDisplayGround ? 0.06 : 0.25, 'shrub');
+      }
+    } else {
+      const crownG = crown();
+      const leavesM = surfaces.foliage(opacity) as THREE.MeshStandardMaterial;
+      leavesM.vertexColors = true;
+      const canopy = new THREE.InstancedMesh(crownG, leavesM, Math.max(1, data.trees.length));
+      canopy.count = data.trees.length;
+      data.trees.forEach((t, i) => {
+        const R = (t.radiusM ?? 2.8) * 0.84;
+        q.setFromAxisAngle(up, (i * 2.399) % (Math.PI * 2));
+        canopy.setMatrixAt(i, m4.compose(new THREE.Vector3(t.position[0], t.position[1], R * 1.7), q, new THREE.Vector3(R, R, R * 1.05)));
+        canopy.setColorAt(i, linear([100, 140, 70]));
+      });
+      canopy.castShadow = true;
+      canopy.userData.standsOnGround = true;
+      group.add(canopy);
+    }
+
+    // the surroundings are wooded, as the neighbourhoods round a site are: light
+    // crowns scattered between the existing buildings and out toward the haze.
+    // Illustration: nothing in the record says where a tree stands. Off when satellite
+    // ground is showing the real neighbourhood (the photo already has the trees).
+    if (real && !opts.noContext && !satellite && !photo) {
+      const site = data.lawn[0]?.polygon[0]?.map(p => [p[0] ?? 0, p[1] ?? 0]) ?? null;
+      const half = data.extent / 2;
+      const near = (x: number, y: number) => {
+        for (const r of data.roads) {
+          for (let k = 0; k < r.path.length - 1; k++) {
+            const a = r.path[k], b = r.path[k + 1];
+            if (!a || !b) continue;
+            const ax = a[0] ?? 0, ay = a[1] ?? 0, dx = (b[0] ?? 0) - ax, dy = (b[1] ?? 0) - ay;
+            const l2 = dx * dx + dy * dy;
+            const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+            if (Math.hypot(x - (ax + t * dx), y - (ay + t * dy)) < 9) return true;
+          }
+        }
+        return false;
+      };
+      let seed = 20261112;
+      const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+      // trees stand in groves with clearings between them, not on a grid: the chance of one rises and falls over the ground
+      const lattice = (i: number, j: number) => { const h = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return h - Math.floor(h); };
+      const grove = (x: number, y: number) => {
+        const u = x / 85, v = y / 85, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+        const su = fu * fu * (3 - 2 * fu), sv = fv * fv * (3 - 2 * fv);
+        return (lattice(i, j) * (1 - su) + lattice(i + 1, j) * su) * (1 - sv) + (lattice(i, j + 1) * (1 - su) + lattice(i + 1, j + 1) * su) * sv;
+      };
+      const scatter = (inner: number, outer: number, wanted: number, keep: number, limit: number) => {
+        // no closer together than wanted, and no more of them than the limit: the whole ring is planted
+        const step = Math.max(wanted, Math.sqrt(((2 * outer) ** 2 - (2 * inner) ** 2) * keep / limit));
+        const spots: Array<[number, number, number]> = [];
+        for (let x = -outer; x <= outer; x += step) {
+          for (let y = -outer; y <= outer; y += step) {
+            const px = x + (rnd() - 0.5) * step * 1.3, py = y + (rnd() - 0.5) * step * 1.3, size = 2.6 + rnd() * rnd() * 7.2;
+            const d = Math.max(Math.abs(px), Math.abs(py));
+            if (rnd() > keep * (0.3 + 1.4 * grove(px, py)) || d < inner || d > outer) continue;
+            if (site && pointInPolygon(px, py, [site])) continue;
+            if (onPavement(px, py)) continue;
+            if (neighbours.some(b => px > b.minX - 3 && px < b.maxX + 3 && py > b.minY - 3 && py < b.maxY + 3)) continue;
+            // no tree on a mapped road, near the site or far out toward the haze
+            if (near(px, py)) continue;
+            spots.push([px, py, size]);
+          }
+        }
+        return spots;
+      };
+      const TONES: RGBA[] = [[92, 122, 70, 255], [104, 132, 76, 255], [84, 112, 66, 255], [112, 134, 80, 255], [96, 120, 78, 255], [78, 106, 64, 255]];
+      const TURNED: RGBA[] = [[150, 126, 70, 255], [136, 104, 66, 255], [156, 140, 78, 255]];
+      const mm = new THREE.Matrix4(), qq = new THREE.Quaternion(), ee = new THREE.Euler();
+      // a canopy seen from the air: a few lumpy lobes, lit as round forms, dark underneath, leaf-dappled
+      const canopy = (lobes: Array<[number, number, number, number]>, detail: number): THREE.BufferGeometry => {
+        const parts = lobes.map(([x, y, z, r], k) => {
+          const g = new THREE.IcosahedronGeometry(r, detail);
+          const p = g.getAttribute('position') as THREE.BufferAttribute;
+          for (let i = 0; i < p.count; i++) {
+            const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
+            const f = 1 + 0.16 * Math.sin(vx * 7.1 + k * 1.7) * Math.cos(vy * 6.3 + k) + 0.1 * Math.sin(vz * 9.7 + k * 2.3);
+            p.setXYZ(i, vx * f + x, vy * f + y, vz * f * 0.82 + z);
+          }
+          return g;
+        });
+        const g = parts.length === 1 ? (parts[0] as THREE.BufferGeometry) : (mergeSafe(parts) as THREE.BufferGeometry);
+        if (parts.length > 1) parts.forEach(q0 => q0.dispose());
+        const p = g.getAttribute('position') as THREE.BufferAttribute;
+        const c = new Float32Array(p.count * 3);
+        for (let i = 0; i < p.count; i++) {
+          const t = Math.max(0, Math.min(1, (p.getZ(i) + 0.85) / 1.8));
+          const v = 0.4 + 0.6 * t * t;
+          c[i * 3] = v; c[i * 3 + 1] = v; c[i * 3 + 2] = v;
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+        return g;
+      };
+      const stand = (spots: Array<[number, number, number]>, geometry: THREE.BufferGeometry, name: string, shadows: boolean) => {
+        if (!spots.length) return;
+        const wood = new THREE.InstancedMesh(geometry, surfaces.canopy(), spots.length);
+        spots.forEach(([x, y, r], i) => {
+          ee.set(((i * 13) % 9 - 4) * 0.02, ((i * 7) % 9 - 4) * 0.02, (i * 1.9) % (Math.PI * 2));
+          qq.setFromEuler(ee);
+          // a crown that sits on the ground: wider than tall, no gap under it
+          const w = r * (1.15 + ((i * 29) % 11) / 40);
+          wood.setMatrixAt(i, mm.compose(new THREE.Vector3(x, y, r * 0.78), qq, new THREE.Vector3(w, w, r * (0.95 + ((i * 17) % 7) / 30))));
+          // most are green; a few have turned
+          wood.setColorAt(i, linear((i * 31) % 100 < 2 ? TURNED[i % TURNED.length] ?? [150, 126, 70] : TONES[(i * 7) % TONES.length] ?? [92, 122, 70]));
+        });
+        wood.castShadow = shadows;
+        wood.receiveShadow = false;
+        wood.name = name;
+        wood.userData.standsOnGround = true;
+        group.add(wood);
+      };
+      // the surrounding trees are portraits of the site's own, on crossed cards; where a portrait
+      // cannot be painted (no leaf picture), lumpy crowns stand in
+      const nearby = scatter(0, half * 4, 12, 0.62, 2200);
+      standing.push(...nearby);
+      const beyond = scatter(half * 4, half * 13, 22, 0.7, opts.light ? 5000 : 11000);
+      if (sitters().length) {
+        const detailRadius = Math.min(135, Math.max(65, half * 2));
+        const foreground = nearby.filter(p => distance(p) < detailRadius)
+          .sort((a, b) => distance(a) - distance(b)).slice(0, opts.light ? 28 : 56);
+        const nearSet = new Set(foreground);
+        place(kinds, foreground.map(([x, y, r]) => ({ x, y, r, tint: [221, 230, 205] })), 0.02);
+        plant(nearby.filter(p => !nearSet.has(p)), 'surrounding-trees', true);
+        plant(beyond, 'far-trees', false);
+      } else {
+        stand(nearby.filter((_, i) => i % 2 === 0), canopy([[0, 0, 0, 1], [0.58, 0.2, 0.06, 0.68], [-0.46, 0.36, -0.04, 0.64], [0.05, -0.55, 0.1, 0.6]], 1), 'surrounding-trees', true);
+        stand(beyond.filter((_, i) => i % 2 === 0), canopy([[0, 0, 0, 1]], 1), 'far-trees', false);
+      }
+    }
+
+
+    if (laid) {
+      const matrix = new THREE.Matrix4();
+      for (const object of group.children) {
+        const mesh = object as THREE.InstancedMesh;
+        if (!mesh.isInstancedMesh || !mesh.userData.standsOnGround) continue;
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, matrix);
+          matrix.elements[14] = matrix.elements[14]! + groundAt(matrix.elements[12]!, matrix.elements[13]!);
+          mesh.setMatrixAt(i, matrix);
+        }
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+      }
+    }
+    return {
+      group, standing, ready: Promise.all(treeWaits), detailed: kinds.length > 0,
+      dispose() {
+        for (const object of group.children) {
+          const mesh = object as THREE.InstancedMesh;
+          mesh.dispose();
+          owned.add(mesh.geometry);
+        }
+        for (const asset of owned) asset.dispose();
+        group.clear();
+      },
+    };
+  };
+  let whereTrees = vegetation();
+  root.add(whereTrees.group);
+  const waits: Array<Promise<unknown>> = [whereTrees.ready];
   if (nearby.length) waits.push(import('./vehicles').then(({ parkedVehicles }) => parkedVehicles(nearby)).then(group => {
     if (disposed) {
       group.children.forEach(child => (child as THREE.InstancedMesh).geometry.dispose());
@@ -1479,204 +1722,6 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     root.updateMatrixWorld(true);
   }).catch(err => { console.warn('[render] decorative vehicles omitted.', err); }));
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 0, 1);
-  const place = (forms: TreeForm[], items: Array<{ x: number; y: number; r: number; tint?: readonly number[] }>, z: number, kind = 'tree') => {
-    forms.forEach((form, k) => {
-      const mine = items.filter(t => hashId(plantId(t.x, t.y, kind)) % forms.length === k);
-      if (!mine.length) return;
-      const wood = new THREE.InstancedMesh(form.wood, form.bark, mine.length);
-      const leaves = new THREE.InstancedMesh(form.leaves, form.leaf, mine.length);
-      mine.forEach((t, i) => {
-        const id = plantId(t.x, t.y, kind), seed = hashId(id);
-        const sc = (t.r / form.radius) * (0.92 + (seed % 17) / 100);
-        q.setFromAxisAngle(up, ((seed % 3600) * Math.PI) / 1800);
-        m4.compose(new THREE.Vector3(t.x, t.y, z), q, new THREE.Vector3(sc, sc, sc));
-        if (opts.keepParts) {
-          const matrix = m4.clone();
-          matrix.elements[14] = z + groundAt(t.x, t.y);
-          plants.push({ id, form, matrix });
-        }
-        wood.setMatrixAt(i, m4);
-        leaves.setMatrixAt(i, m4);
-        if (t.tint) leaves.setColorAt(i, linear(t.tint));
-      });
-      wood.castShadow = leaves.castShadow = true;
-      wood.receiveShadow = leaves.receiveShadow = true;
-      leaves.customDepthMaterial = form.leafDepth;
-      wood.userData.standsOnGround = leaves.userData.standsOnGround = true;
-      root.add(wood, leaves);
-    });
-  };
-  // Trees as painted cards: portraits of the grown trees on crossed quads. The surroundings are
-  // planted this way everywhere, and the site's own trees too on a device that draws on its processor.
-  let sat: Array<{ form: TreeForm; picture: THREE.DataTexture }> | null = null;
-  const sitters = () => (sat ??= kinds.flatMap(form => { const made = portrait(form); if (made) waits.push(made.painted); return made ? [{ form, picture: made.picture }] : []; }));
-  const TINTS: Array<readonly number[]> = [[229, 233, 213], [207, 224, 197], [222, 219, 187], [182, 207, 170], [212, 223, 194], [195, 212, 183], [175, 199, 162]];
-  const distance = ([x, y]: [number, number, number]) => Math.hypot(x, y);
-  const plant = (spots: Array<[number, number, number]>, name: string, shadows: boolean) => {
-    const all = sitters();
-    all.forEach(({ form, picture }, k) => {
-      const mine = spots.filter((_, i) => i % all.length === k);
-      if (!mine.length) return;
-      const mesh = new THREE.InstancedMesh(cards(form), new THREE.MeshLambertMaterial({ map: picture, alphaTest: 0.5 }), mine.length);
-      mine.forEach(([x, y, r], i) => {
-        const sc = ((r * 1.25) / form.radius) * (0.9 + ((i * 37) % 21) / 100);
-        q.setFromAxisAngle(up, (i * 2.399 + k) % (Math.PI * 2));
-        mesh.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, 0.02), q, new THREE.Vector3(sc, sc, sc * (0.92 + ((i * 13) % 17) / 100))));
-        mesh.setColorAt(i, linear((i * 31) % 100 < 2 ? [238, 205, 144] : TINTS[(i * 7) % TINTS.length] ?? TINTS[0]!));
-      });
-      mesh.castShadow = shadows;
-      mesh.receiveShadow = false;
-      if (shadows) mesh.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: picture, alphaTest: 0.5 });
-      // a card is mostly air: the occlusion pass, which would read it as a wall, leaves it out
-      mesh.userData.noOcclusion = true;
-      mesh.name = name;
-      mesh.userData.standsOnGround = true;
-      root.add(mesh);
-    });
-  };
-  if (opts.review) {
-    // no planting in review: nothing stands between the reader and the proposal
-  } else if (kinds.length) {
-    // Keep the proposal's nearest crowns volumetric at either quality.
-    const GREENS: Array<readonly number[]> = [[255, 255, 255], [226, 242, 214], [246, 240, 212], [212, 234, 208], [238, 246, 224]];
-    const ranked = standing.length > plantBudget && sitters().length ? [...standing].sort((a, b) => distance(a) - distance(b)) : standing;
-    const detail = ranked === standing ? standing : ranked.slice(0, plantBudget);
-    place(kinds, detail.map(([x, y, r], i) => ({ x, y, r: r * CROWN_DRAWN, tint: GREENS[(i * 7) % GREENS.length] ?? [255, 255, 255] })), 0.1);
-    if (ranked !== standing) plant(ranked.slice(plantBudget).map(([x, y, r]) => [x, y, r * 1.12]), 'site-trees', true);
-    if (bushes.length) {
-      const shrubs = opts.light && plantedShrubs.length > 144 ? [...plantedShrubs].sort((a, b) => distance(a) - distance(b)).slice(0, 144) : plantedShrubs;
-      place(bushes, shrubs.map(([x, y, r]) => ({ x, y, r: r * 1.7 })), opts.flatDisplayGround ? 0.06 : 0.25, 'shrub');
-    }
-  } else {
-    const crownG = crown();
-    const leavesM = surfaces.foliage(opacity) as THREE.MeshStandardMaterial;
-    leavesM.vertexColors = true;
-    const canopy = new THREE.InstancedMesh(crownG, leavesM, Math.max(1, data.trees.length));
-    canopy.count = data.trees.length;
-    data.trees.forEach((t, i) => {
-      const R = (t.radiusM ?? 2.8) * 0.84;
-      q.setFromAxisAngle(up, (i * 2.399) % (Math.PI * 2));
-      canopy.setMatrixAt(i, m4.compose(new THREE.Vector3(t.position[0], t.position[1], R * 1.7), q, new THREE.Vector3(R, R, R * 1.05)));
-      canopy.setColorAt(i, linear([100, 140, 70]));
-    });
-    canopy.castShadow = true;
-    canopy.userData.standsOnGround = true;
-    root.add(canopy);
-  }
-
-  // the surroundings are wooded, as the neighbourhoods round a site are: light
-  // crowns scattered between the existing buildings and out toward the haze.
-  // Illustration: nothing in the record says where a tree stands. Off when satellite
-  // ground is showing the real neighbourhood (the photo already has the trees).
-  if (real && !opts.noContext && !satellite && !photo) {
-    const site = data.lawn[0]?.polygon[0]?.map(p => [p[0] ?? 0, p[1] ?? 0]) ?? null;
-    const half = data.extent / 2;
-    const near = (x: number, y: number) => {
-      for (const r of data.roads) {
-        for (let k = 0; k < r.path.length - 1; k++) {
-          const a = r.path[k], b = r.path[k + 1];
-          if (!a || !b) continue;
-          const ax = a[0] ?? 0, ay = a[1] ?? 0, dx = (b[0] ?? 0) - ax, dy = (b[1] ?? 0) - ay;
-          const l2 = dx * dx + dy * dy;
-          const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
-          if (Math.hypot(x - (ax + t * dx), y - (ay + t * dy)) < 9) return true;
-        }
-      }
-      return false;
-    };
-    let seed = 20261112;
-    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    // trees stand in groves with clearings between them, not on a grid: the chance of one rises and falls over the ground
-    const lattice = (i: number, j: number) => { const h = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return h - Math.floor(h); };
-    const grove = (x: number, y: number) => {
-      const u = x / 85, v = y / 85, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
-      const su = fu * fu * (3 - 2 * fu), sv = fv * fv * (3 - 2 * fv);
-      return (lattice(i, j) * (1 - su) + lattice(i + 1, j) * su) * (1 - sv) + (lattice(i, j + 1) * (1 - su) + lattice(i + 1, j + 1) * su) * sv;
-    };
-    const scatter = (inner: number, outer: number, wanted: number, keep: number, limit: number) => {
-      // no closer together than wanted, and no more of them than the limit: the whole ring is planted
-      const step = Math.max(wanted, Math.sqrt(((2 * outer) ** 2 - (2 * inner) ** 2) * keep / limit));
-      const spots: Array<[number, number, number]> = [];
-      for (let x = -outer; x <= outer; x += step) {
-        for (let y = -outer; y <= outer; y += step) {
-          const px = x + (rnd() - 0.5) * step * 1.3, py = y + (rnd() - 0.5) * step * 1.3, size = 2.6 + rnd() * rnd() * 7.2;
-          const d = Math.max(Math.abs(px), Math.abs(py));
-          if (rnd() > keep * (0.3 + 1.4 * grove(px, py)) || d < inner || d > outer) continue;
-          if (site && pointInPolygon(px, py, [site])) continue;
-          if (onPavement(px, py)) continue;
-          if (neighbours.some(b => px > b.minX - 3 && px < b.maxX + 3 && py > b.minY - 3 && py < b.maxY + 3)) continue;
-          // no tree on a mapped road, near the site or far out toward the haze
-          if (near(px, py)) continue;
-          spots.push([px, py, size]);
-        }
-      }
-      return spots;
-    };
-    const TONES: RGBA[] = [[92, 122, 70, 255], [104, 132, 76, 255], [84, 112, 66, 255], [112, 134, 80, 255], [96, 120, 78, 255], [78, 106, 64, 255]];
-    const TURNED: RGBA[] = [[150, 126, 70, 255], [136, 104, 66, 255], [156, 140, 78, 255]];
-    const mm = new THREE.Matrix4(), qq = new THREE.Quaternion(), ee = new THREE.Euler();
-    // a canopy seen from the air: a few lumpy lobes, lit as round forms, dark underneath, leaf-dappled
-    const canopy = (lobes: Array<[number, number, number, number]>, detail: number): THREE.BufferGeometry => {
-      const parts = lobes.map(([x, y, z, r], k) => {
-        const g = new THREE.IcosahedronGeometry(r, detail);
-        const p = g.getAttribute('position') as THREE.BufferAttribute;
-        for (let i = 0; i < p.count; i++) {
-          const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
-          const f = 1 + 0.16 * Math.sin(vx * 7.1 + k * 1.7) * Math.cos(vy * 6.3 + k) + 0.1 * Math.sin(vz * 9.7 + k * 2.3);
-          p.setXYZ(i, vx * f + x, vy * f + y, vz * f * 0.82 + z);
-        }
-        return g;
-      });
-      const g = parts.length === 1 ? (parts[0] as THREE.BufferGeometry) : (mergeSafe(parts) as THREE.BufferGeometry);
-      if (parts.length > 1) parts.forEach(q0 => q0.dispose());
-      const p = g.getAttribute('position') as THREE.BufferAttribute;
-      const c = new Float32Array(p.count * 3);
-      for (let i = 0; i < p.count; i++) {
-        const t = Math.max(0, Math.min(1, (p.getZ(i) + 0.85) / 1.8));
-        const v = 0.4 + 0.6 * t * t;
-        c[i * 3] = v; c[i * 3 + 1] = v; c[i * 3 + 2] = v;
-      }
-      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-      return g;
-    };
-    const stand = (spots: Array<[number, number, number]>, geometry: THREE.BufferGeometry, name: string, shadows: boolean) => {
-      if (!spots.length) return;
-      const wood = new THREE.InstancedMesh(geometry, surfaces.canopy(), spots.length);
-      spots.forEach(([x, y, r], i) => {
-        ee.set(((i * 13) % 9 - 4) * 0.02, ((i * 7) % 9 - 4) * 0.02, (i * 1.9) % (Math.PI * 2));
-        qq.setFromEuler(ee);
-        // a crown that sits on the ground: wider than tall, no gap under it
-        const w = r * (1.15 + ((i * 29) % 11) / 40);
-        wood.setMatrixAt(i, mm.compose(new THREE.Vector3(x, y, r * 0.78), qq, new THREE.Vector3(w, w, r * (0.95 + ((i * 17) % 7) / 30))));
-        // most are green; a few have turned
-        wood.setColorAt(i, linear((i * 31) % 100 < 2 ? TURNED[i % TURNED.length] ?? [150, 126, 70] : TONES[(i * 7) % TONES.length] ?? [92, 122, 70]));
-      });
-      wood.castShadow = shadows;
-      wood.receiveShadow = false;
-      wood.name = name;
-      wood.userData.standsOnGround = true;
-      root.add(wood);
-    };
-    // the surrounding trees are portraits of the site's own, on crossed cards; where a portrait
-    // cannot be painted (no leaf picture), lumpy crowns stand in
-    const nearby = scatter(0, half * 4, 12, 0.62, 2200);
-    standing.push(...nearby);
-    const beyond = scatter(half * 4, half * 13, 22, 0.7, opts.light ? 5000 : 11000);
-    if (sitters().length) {
-      const detailRadius = Math.min(135, Math.max(65, half * 2));
-      const foreground = nearby.filter(p => distance(p) < detailRadius)
-        .sort((a, b) => distance(a) - distance(b)).slice(0, opts.light ? 28 : 56);
-      const nearSet = new Set(foreground);
-      place(kinds, foreground.map(([x, y, r]) => ({ x, y, r, tint: [221, 230, 205] })), 0.02);
-      plant(nearby.filter(p => !nearSet.has(p)), 'surrounding-trees', true);
-      plant(beyond, 'far-trees', false);
-    } else {
-      stand(nearby.filter((_, i) => i % 2 === 0), canopy([[0, 0, 0, 1], [0.58, 0.2, 0.06, 0.68], [-0.46, 0.36, -0.04, 0.64], [0.05, -0.55, 0.1, 0.6]], 1), 'surrounding-trees', true);
-      stand(beyond.filter((_, i) => i % 2 === 0), canopy([[0, 0, 0, 1]], 1), 'far-trees', false);
-    }
-  }
-
   lap('trees planted');
   // what a camera centres on: the parcel, or the plan where no parcel is known
   const outline = (data.lawn[0]?.polygon[0] ?? []).map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]);
@@ -1746,7 +1791,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     obstacles: [...neighbours.map(n => n.ring), ...fences],
     roads: cameraRoads,
     // each crown as large as it is drawn: a camera's line of sight is judged against what it will see
-    trees: opts.review ? [] : standing.map(([x, y, r]) => [x, y, r * CROWN_DRAWN] as [number, number, number]),
+    trees: opts.review ? [] : whereTrees.standing.map(([x, y, r]) => [x, y, r * CROWN_DRAWN] as [number, number, number]),
     foreground,
     approaches,
     garagePavementAt: (x: number, y: number) => homePavement.some(p => contains(p, x, y)),
@@ -1775,26 +1820,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     pick.push(mesh);
   }
   root.add(pickGroup);
-  // everything placed many times (trees, shrubs, the wooded surroundings) stands on the ground where it is;
-  // the unseen solid a building is picked by rises with its pad
-  if (laid) {
-    const mm4 = new THREE.Matrix4();
-    root.traverse(o => {
-      const inst = o as THREE.InstancedMesh;
-      // only what was marked as standing on the ground (trees, shrubs, the woods), and only when it hangs
-      // straight off the root: anything else placed many times is seated by the part that made it
-      if (!inst.isInstancedMesh || !inst.userData.standsOnGround || inst.parent !== root) return;
-      for (let i = 0; i < inst.count; i++) {
-        inst.getMatrixAt(i, mm4);
-        const e = mm4.elements;
-        e[14] = (e[14] ?? 0) + groundAt(e[12] ?? 0, e[13] ?? 0);
-        inst.setMatrixAt(i, mm4);
-      }
-      inst.instanceMatrix.needsUpdate = true;
-      inst.computeBoundingSphere();
-    });
-    for (const mesh of pick) mesh.position.z = grade?.pads.get(String(mesh.userData.id)) ?? 0;
-  }
+  // The vegetation layer seats itself when built; pick meshes follow the building pads.
+  if (laid) for (const mesh of pick) mesh.position.z = grade?.pads.get(String(mesh.userData.id)) ?? 0;
   root.updateMatrixWorld(true);
   lap('done');
 
@@ -1811,8 +1838,33 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     parts,
     surfaces,
     ready: Promise.all(waits).then(() => Promise.all(surfaces.pending)).then(() => undefined),
+    hasDetailedVegetation: () => whereTrees.detailed,
+    async refreshVegetation(mayApply) {
+      if (disposed || whereTrees.detailed || !TreeKit || opts.review || opts.keepParts) return false;
+      const filled = vegetation();
+      try {
+        await filled.ready;
+        if (disposed || !filled.detailed || whereTrees.detailed) return false;
+        if (mayApply && !(await mayApply())) return false;
+        if (disposed || whereTrees.detailed) return false;
+        const old = whereTrees;
+        const idx = root.children.indexOf(old.group);
+        root.remove(old.group);
+        root.add(filled.group);
+        root.children.splice(root.children.indexOf(filled.group), 1);
+        root.children.splice(idx, 0, filled.group);
+        whereTrees = filled;
+        old.dispose();
+        filled.group.updateMatrixWorld(true);
+        return true;
+      } finally {
+        if (whereTrees !== filled) filled.dispose();
+      }
+    },
     dispose() {
+      if (disposed) return;
       disposed = true;
+      whereTrees.dispose();
       root.traverse(o => {
         const mesh = o as THREE.Mesh;
         if (mesh.geometry) mesh.geometry.dispose();

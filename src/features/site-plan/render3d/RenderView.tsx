@@ -7,7 +7,7 @@ import type { DrawingScene } from '../scene/types';
 import { buildMassingData, type MassingData } from '../ui/massingData';
 import { sunPosition, SUN_DATES } from '../ui/sunPosition';
 import { SceneInspector } from '../ui/SceneInspector';
-import { buildSiteModel, loadTreeKit, treeKitLoaded, type SiteModel } from './siteScene';
+import { buildSiteModel, loadTreeKit, type SiteModel } from './siteScene';
 import { createStage, type Stage } from './stage';
 import { canvasToJpeg, describeScene, requestPhotoreal } from './photoreal';
 import { useArchStyle } from '../ui/archStyle';
@@ -227,15 +227,6 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   // counts the models built: a new one needs its sun and its selection set again
   const [built, setBuilt] = useState(0);
   const [present, setPresent] = useState(false);
-  // the tree grower is fetched the first time the model is planted (Rendering or Present), not before
-  const [treesHere, setTreesHere] = useState(treeKitLoaded());
-  const planted = look === 'rendering' || present;
-  useEffect(() => {
-    if (!planted || treesHere) return;
-    let live = true;
-    loadTreeKit().then(() => { if (live) setTreesHere(true); });
-    return () => { live = false; };
-  }, [planted, treesHere]);
   useEffect(() => {
     if (!present) return;
     // on the way down, and stopped there: Escape leaves Present, not the workspace
@@ -666,8 +657,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   useEffect(() => {
     const el = host.current, cv = canvas.current;
     if (!el || !cv) return;
-    // A planted model draws at once with the lobed crowns, and again with the grown trees once their
-    // grower arrives (the camera is kept): the first usable frame does not wait on optional assets.
+    // Paint the fallback crowns first. The detailed trees arrive later without replacing the
+    // renderer, camera, tile layer, or the rest of the site model.
     let model: SiteModel, stage: Stage;
     const light = quality === 'light';
     const reviewLook = look === 'review' && !present;
@@ -703,6 +694,39 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     controls.maxDistance = E * 12;
     let raf = 0;
     let frames = 0;
+    let active = true;
+    let lastCameraChange = -Infinity;
+    const idleWaiters = new Map<ReturnType<typeof setTimeout>, (idle: boolean) => void>();
+    const waitForStillCamera = (): Promise<boolean> => {
+      if (!active) return Promise.resolve(false);
+      if (!moving && performance.now() - lastCameraChange >= 180) return Promise.resolve(true);
+      return new Promise(resolve => {
+        const timer = setTimeout(() => {
+          idleWaiters.delete(timer);
+          void waitForStillCamera().then(resolve);
+        }, 95);
+        idleWaiters.set(timer, resolve);
+      });
+    };
+    const refineVegetation = async () => {
+      try {
+        if (reviewLook || !(await loadTreeKit()) || !(await waitForStillCamera())) return;
+        const swapped = await model.refreshVegetation(waitForStillCamera);
+        if (!active) return;
+        if (swapped) {
+          el.dataset.vegetation = 'detailed';
+          stage.invalidateShadows();
+          request();
+          mark('3d-vegetation-updated', detail);
+        }
+        if (!swapped) await model.ready;
+        if (active && model.hasDetailedVegetation()) {
+          markOnce(`render-full|${scene.identity.revision}|${quality}`, 'rendering-textures-ready', { revision: scene.identity.revision, quality });
+        }
+      } catch (err) {
+        console.warn('[render] Could not refine the vegetation; retaining the existing scene.', err);
+      }
+    };
     let moving = false;
     let settle: ReturnType<typeof setTimeout> | undefined;
     // frame times for diagnosis (?debug=render): moving = rAF to rAF while the camera moves; settled = the settled pass's own time
@@ -729,8 +753,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         if (!moving && stage.settling()) request();
         // the first frame actually painted, not the moment the model was handed over (audit cf4f0e8)
         if (frames === 0) {
+          el.dataset.vegetation = model.hasDetailedVegetation() ? 'detailed' : 'initial';
           setPainted(true);
           mark('3d-first-frame', { ...detail, ms: Math.round(performance.now() - started) });
+          void refineVegetation();
         }
         if (frames === 0) markOnce(`3d|${scene.identity.revision}`, '3d-interactive', { revision: scene.identity.revision, buildings: scene.buildings.length, look: reviewLook ? 'review' : 'rendering' });
         if (frames++ < 3 && (window as unknown as { __renderDebug?: boolean }).__renderDebug) console.info(`[time] frame ${frames}: ${Math.round(performance.now() - t)} ms`);
@@ -780,7 +806,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         },
       };
     }
-    controls.addEventListener('change', request);
+    controls.addEventListener('change', () => { lastCameraChange = performance.now(); request(); });
     controls.addEventListener('start', startMoving);
     controls.addEventListener('end', stopMoving);
     // a hand move after a preset makes it a custom view (the label follows the camera)
@@ -869,7 +895,6 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     }
     setReady(true);
     setBuilt(n => n + 1);
-    let active = true;
     const refresh = () => { if (active) request(); };
     void model.ready.then(() => {
       if (!active) return;
@@ -877,8 +902,6 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       request();
       // the planted model with its pictures arrived: the first full Rendering frame (Review is marked above)
       if (look !== 'review' || present) markOnce(`render|${scene.identity.revision}|${quality}`, 'rendering-frame', { revision: scene.identity.revision, quality, present });
-      // the grown trees and their pictures are in: the full Rendering, separate from its first frame
-      if ((look !== 'review' || present) && treesHere) markOnce(`render-full|${scene.identity.revision}|${quality}`, 'rendering-textures-ready', { revision: scene.identity.revision, quality });
     });
     void Promise.all([stage.ready, model.ready]).then(() => {
       if (!active) return;
@@ -887,6 +910,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     });
     return () => {
       active = false;
+      for (const [timer, finish] of idleWaiters) { clearTimeout(timer); finish(false); }
+      idleWaiters.clear();
       clearTimeout(settle);
       stood.current = { revision: modelRevision, scheme: scene.identity.key, ...(homeCompare == null ? {} : { compare: homeCompare }), review: reviewLook, position: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
       remember3D(scene.identity.parcelId, {
@@ -910,7 +935,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       model.dispose();
       rig.current = null;
     };
-  }, [data, frame, lens, quality, look, present, planted, treesHere, planLines, usePavers, satellite, satelliteStatus, googleActive]);
+  }, [data, frame, lens, quality, look, present, planLines, usePavers, satellite, satelliteStatus, googleActive]);
 
   // Keep one tiles session through stage rebuilds (look, materials, quality) on this parcel.
   useEffect(() => {
