@@ -5487,7 +5487,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     { key: 'summary', label: 'Executive summary', status: scene ? 'included' : 'pending', detail: scene ? 'Generated inside the audience OM deck (investment overview).' : 'Draw a plan first.' },
     { key: 'market', label: 'Site & market', status: impactState.status === 'done' ? 'included' : 'pending', detail: impactState.status === 'done' ? 'Rent comps feed the proforma and the OM program slide; full CoStar-style market pages are not written yet.' : 'Price the plan so rent comps can feed the OM.' },
     { key: 'plans', label: 'Site plan & sections', status: scene ? 'included' : 'pending', detail: scene ? 'The exhibit set: site plan, aerial view, section and street profiles.' : 'Draw a plan first.' },
-    { key: 'renders', label: 'Renderings', status: stillState.status === 'done' ? 'included' : 'pending', detail: stillState.status === 'done' ? 'Hero massing still, site plan, and assigned home floor plans / elevations attach to the OM when available.' : 'Hero massing pending — floor plans and elevations attach when concept homes are assigned.' },
+    { key: 'renders', label: 'Renderings', status: stillState.status === 'done' && !omHero.busy ? 'included' : 'pending', detail: stillState.status === 'done' ? 'Hero massing still, site plan, and assigned home floor plans / elevations attach to the OM when available.' : 'Hero massing pending — floor plans and elevations attach when concept homes are assigned.',
+      // how far along the pictures are (owner, 12-04: "The renderings seem to take the longest")
+      progress: omHero.busy
+        ? { done: omHero.progress?.done ?? 0, total: omHero.progress?.total ?? 0, label: 'Taking views' }
+        : stillState.status === 'loading' ? { done: 0, total: 0, label: 'Rendering the still' } : null },
     { key: 'financials', label: 'Financials & sensitivity', status: impactState.status === 'done' ? 'included' : 'pending', detail: impactState.status === 'done' ? `The proforma for this revision (${assumptionsLabel(financialsOpt)}).` : 'Price the plan in Financials.' },
     { key: 'diligence', label: 'Open diligence', status: displayElements.length ? 'included' : 'pending', detail: displayElements.length ? 'The Code Compliance findings and their evidence.' : 'Nothing is checked until a plan is drawn.' },
   ];

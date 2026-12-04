@@ -50,17 +50,20 @@ async function quiet<T>(run: () => Promise<T>): Promise<T | null> {
 }
 
 /** The location maps: where the site is in the city, the comps around it, and the ground as it is today. */
-export async function captureOmMaps(site: OmSiteLocation, sources: ProformaSources | null | undefined): Promise<MapShots> {
+export async function captureOmMaps(site: OmSiteLocation, sources: ProformaSources | null | undefined, onProgress?: (done: number, total: number) => void): Promise<MapShots> {
   const { renderLocatorMap, renderCompMap, renderSiteToday } = await import('./omMaps');
   const pins = omCompPins(sources);
+  let done = 0;
+  onProgress?.(0, 3);
+  const step = <T,>(p: Promise<T>): Promise<T> => p.finally(() => onProgress?.(++done, 3));
   const [locator, compMap, today] = await Promise.all([
-    quiet<OmShot>(() => renderLocatorMap({ lat: site.lat, lon: site.lon, label: site.label, ...OM_SHOT_PX.locator })),
-    pins.length
+    step(quiet<OmShot>(() => renderLocatorMap({ lat: site.lat, lon: site.lon, label: site.label, ...OM_SHOT_PX.locator }))),
+    step(pins.length
       ? quiet<OmShot>(() => renderCompMap({ lat: site.lat, lon: site.lon, comps: pins, radiusMi: sources?.comp_radius_mi ?? null, ...OM_SHOT_PX.compMap }))
-      : Promise.resolve(null),
-    site.ring
+      : Promise.resolve(null)),
+    step(site.ring
       ? quiet<OmShot>(() => renderSiteToday({ ring: site.ring!.map(p => [p[0]!, p[1]!] as [number, number]), mapboxToken: MAPBOX_TOKEN || null, ...OM_SHOT_PX.today }))
-      : Promise.resolve(null),
+      : Promise.resolve(null)),
   ]);
   return { locator, compMap, today };
 }
@@ -76,6 +79,8 @@ export interface OmHeroPackState {
   pack: OmHeroPack;
   /** True while pictures are still being taken. */
   busy: boolean;
+  /** Pictures taken so far out of those being taken (model views and maps together); null when nothing is running. */
+  progress: { done: number; total: number } | null;
   /** Start whatever has not been taken, wait for it up to `ms`, and return what there is. */
   ensure(ms: number): Promise<OmHeroPack>;
 }
@@ -99,6 +104,8 @@ export function useOmHeroPack(opts: {
   const [model, setModel] = useState<{ key: string; shots: OmHeroPack } | null>(null);
   const [maps, setMaps] = useState<{ key: string; shots: MapShots } | null>(null);
   const [running, setRunning] = useState(0);
+  const [modelProgress, setModelProgress] = useState<{ done: number; total: number } | null>(null);
+  const [mapProgress, setMapProgress] = useState<{ done: number; total: number } | null>(null);
   const modelRun = useRef<{ key: string; done: Promise<OmHeroPack> } | null>(null);
   const mapRun = useRef<{ key: string; done: Promise<MapShots> } | null>(null);
   const latest = useRef({ revision, mapKey, modelData, site, sources });
@@ -112,7 +119,7 @@ export function useOmHeroPack(opts: {
     const done = (async () => {
       try {
         const [{ renderHeroShots }, massing] = await Promise.all([import('../render3d/heroShots'), data()]);
-        const shots: OmHeroPack = await renderHeroShots(massing);
+        const shots: OmHeroPack = await renderHeroShots(massing, { onProgress: (done, total) => setModelProgress({ done, total }) });
         setModel(prev => (latest.current.revision === key ? { key, shots } : prev));
         // nothing taken: the next ask tries again rather than remembering the failure
         if (!heroPackHasAny(shots) && modelRun.current?.key === key) modelRun.current = null;
@@ -122,6 +129,7 @@ export function useOmHeroPack(opts: {
         return {};
       } finally {
         setRunning(n => n - 1);
+        setModelProgress(null);
       }
     })();
     modelRun.current = { key, done };
@@ -135,7 +143,7 @@ export function useOmHeroPack(opts: {
     setRunning(n => n + 1);
     const done = (async () => {
       try {
-        const shots = await captureOmMaps(where, src);
+        const shots = await captureOmMaps(where, src, (done, total) => setMapProgress({ done, total }));
         setMaps(prev => (latest.current.mapKey === key ? { key, shots } : prev));
         if (!heroPackHasAny(shots) && mapRun.current?.key === key) mapRun.current = null;
         return shots;
@@ -144,6 +152,7 @@ export function useOmHeroPack(opts: {
         return {};
       } finally {
         setRunning(n => n - 1);
+        setMapProgress(null);
       }
     })();
     mapRun.current = { key, done };
@@ -174,5 +183,8 @@ export function useOmHeroPack(opts: {
     return { ...taken.current, ...(m ?? {}), ...(g ?? {}) };
   }, [startModel, startMaps]);
 
-  return { pack, busy: running > 0, ensure };
+  const progress = modelProgress || mapProgress
+    ? { done: (modelProgress?.done ?? 0) + (mapProgress?.done ?? 0), total: (modelProgress?.total ?? 0) + (mapProgress?.total ?? 0) }
+    : null;
+  return { pack, busy: running > 0, progress, ensure };
 }

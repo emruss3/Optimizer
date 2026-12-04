@@ -875,7 +875,12 @@ export const FinancialsPage: React.FC<{
 /* ── Documents ─────────────────────────────────────────────────────────── */
 
 export type PackageStatus = 'included' | 'pending' | 'missing';
-export interface PackagePart { key: string; label: string; status: PackageStatus; detail: string }
+export interface PackagePart {
+  key: string; label: string; status: PackageStatus; detail: string;
+  /** Still being made (the renderings, owner 12-04: "a progress bar that shows how far along they are in the 'included'
+   *  box"): shown in the status box until it is done. `total` 0 means how far along is not known yet. */
+  progress?: { done: number; total: number; label: string } | null;
+}
 const PART_CLASS: Record<PackageStatus, string> = {
   included: 'bg-emerald-50 text-emerald-800',
   pending: 'bg-amber-100 text-amber-900',
@@ -1044,7 +1049,9 @@ export const DocumentsPage: React.FC<{
               {parts.map(p => (
                 <li key={p.key} className="flex items-center justify-between gap-3 py-3" data-testid={`documents-part-${p.key}`} data-status={p.status}>
                   <span className="min-w-0"><span className="block text-[16px] text-gray-900">{p.label}</span><span className="block text-xs text-gray-500">{p.detail}</span></span>
-                  <span className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[14px] ${PART_CLASS[p.status]}`}>{p.status === 'included' ? 'Included' : p.status === 'pending' ? 'Pending' : 'Not in the app yet'}</span>
+                  {p.progress ? <PartProgress {...p.progress} /> : (
+                    <span className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[14px] ${PART_CLASS[p.status]}`}>{p.status === 'included' ? 'Included' : p.status === 'pending' ? 'Pending' : 'Not in the app yet'}</span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -1197,3 +1204,19 @@ export const OpenCheckBanner: React.FC<{ label: string; onView: () => void }> = 
     <button type="button" onClick={onView} className="text-blue-700 hover:underline">View check</button>
   </div>
 );
+
+/** The status box of a part still being made: what is happening, how far along, and a bar. */
+export function PartProgress({ done, total, label }: { done: number; total: number; label: string }) {
+  const pct = total > 0 ? Math.round((100 * Math.min(done, total)) / total) : null;
+  return (
+    <span className="w-44 shrink-0 rounded-md bg-blue-50 px-2.5 py-1.5 text-[12px] text-blue-900" data-testid="documents-part-progress">
+      <span className="flex justify-between gap-2"><span className="truncate">{label}</span>{total > 0 && <span className="tabular-nums">{Math.min(done, total)} of {total}</span>}</span>
+      <span className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-blue-100" role="progressbar" aria-label={label}
+        {...(pct != null ? { 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct } : {})}>
+        {pct != null
+          ? <span className="block h-full rounded-full bg-blue-600 transition-all" style={{ width: `${Math.max(4, pct)}%` }} />
+          : <span className="block h-full w-1/3 rounded-full bg-blue-600" style={{ animation: 'planFeedbackSlide 1.2s ease-in-out infinite' }} />}
+      </span>
+    </span>
+  );
+}

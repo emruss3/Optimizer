@@ -691,11 +691,17 @@ export function buildMassingData(
     const kind = isModeledWalk(el) ? null : pavementKind(el);
     const guideOnly = el.type === 'road' || isMappedAlley(el);
     const use = el.type === 'building' ? buildingUse(el) : null;
+    const ringsM = el.geometry.coordinates.map(r => r.map(p => [...m(p)]));
     for (const [index, ring] of el.geometry.coordinates.entries()) {
       const path = ring.map(p => [...m(p)]);
       const id = `${el.id}:${index}`;
       if (!guideOnly && kind === 'street' && el.properties?.privateDrive !== true && !/private drive/i.test(el.name ?? '')) {
-        walks.push({ id, path, widthM: 22 * METERS_PER_FOOT, strip: true });
+        // the street's polygon is its pavement: the planting strip and walk start at the curb and run away from it
+        // (owner, 12-04: "Why do the streets all look like sidewalks?" — the band was centred on the curb line, so half
+        // of it, 11 ft a side, lay on a 24 ft street)
+        // curb, a 6 ft planting strip (the lawn), then a 5 ft walk
+        const strip = 6 * METERS_PER_FOOT, walk = 5 * METERS_PER_FOOT;
+        walks.push({ id, path: offsetRingAway(ringsM[index]!, ringsM, strip + walk / 2), widthM: walk, strip: false });
       }
       if ((use === 'apartments' || use === 'amenity' || use === 'other') && !propertiesOutdoor(el)) {
         walks.push({ id, path, widthM: 12 * METERS_PER_FOOT, strip: false });
@@ -990,4 +996,44 @@ export function streetConnection(paved: Array<Array<[number, number]>>, roads: A
   const reach = byLine ? best.d - STREET_HALF_M + 0.6 : best.d + 6;
   if (reach < 0.9) return null;
   return [best.a, best.b, [best.b[0] + best.n[0] * reach, best.b[1] + best.n[1] * reach], [best.a[0] + best.n[0] * reach, best.a[1] + best.n[1] * reach]];
+}
+
+/**
+ * A ring moved `d` metres away from the polygon it bounds (outward for the outer ring, into the hole for a hole), with
+ * mitred corners (capped at 3 d): the centre line of a band that starts at the polygon's edge and runs `2 d` away from it.
+ */
+export function offsetRingAway(ring: number[][], rings: number[][][], d: number): number[][] {
+  const pts = ring.length > 1 && ring[0]![0] === ring[ring.length - 1]![0] && ring[0]![1] === ring[ring.length - 1]![1] ? ring.slice(0, -1) : ring.slice();
+  const n = pts.length;
+  if (n < 3 || !(d > 0)) return ring;
+  const inside = (x: number, y: number) => {
+    let hit = false;
+    for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const a = r[i]!, b = r[j]!;
+      if (((a[1] ?? 0) > y) !== ((b[1] ?? 0) > y) && x < (((b[0] ?? 0) - (a[0] ?? 0)) * (y - (a[1] ?? 0))) / (((b[1] ?? 0) - (a[1] ?? 0)) || 1e-12) + (a[0] ?? 0)) hit = !hit;
+    }
+    return hit;
+  };
+  // left normals of each edge
+  const normals = pts.map((a, i) => {
+    const b = pts[(i + 1) % n]!;
+    const dx = (b[0] ?? 0) - (a[0] ?? 0), dy = (b[1] ?? 0) - (a[1] ?? 0), len = Math.hypot(dx, dy) || 1;
+    return [-dy / len, dx / len] as const;
+  });
+  // which side is away from the pavement: test the middle of the longest edge
+  let k = 0, best = -1;
+  pts.forEach((a, i) => { const b = pts[(i + 1) % n]!; const l = Math.hypot((b[0] ?? 0) - (a[0] ?? 0), (b[1] ?? 0) - (a[1] ?? 0)); if (l > best) { best = l; k = i; } });
+  const a0 = pts[k]!, b0 = pts[(k + 1) % n]!, probe = Math.min(0.5, d / 4);
+  const mx = ((a0[0] ?? 0) + (b0[0] ?? 0)) / 2, my = ((a0[1] ?? 0) + (b0[1] ?? 0)) / 2;
+  const sign = inside(mx + normals[k]![0] * probe, my + normals[k]![1] * probe) ? -1 : 1;
+  const out = pts.map((p, i) => {
+    const n1 = normals[(i - 1 + n) % n]!, n2 = normals[i]!;
+    let bx = n1[0] + n2[0], by = n1[1] + n2[1];
+    const bl = Math.hypot(bx, by);
+    if (bl < 1e-9) { bx = n2[0]; by = n2[1]; } else { bx /= bl; by /= bl; }
+    const cos = Math.max(1 / 3, bx * n2[0] + by * n2[1]);
+    const r = (sign * d) / cos;
+    return [(p[0] ?? 0) + bx * r, (p[1] ?? 0) + by * r, ...p.slice(2)];
+  });
+  return [...out, out[0]!];
 }
