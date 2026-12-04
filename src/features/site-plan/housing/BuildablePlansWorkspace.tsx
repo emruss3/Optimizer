@@ -10,6 +10,8 @@ import { openParcel } from '../../../lib/parcelSearch';
 import type { HomeDesign } from './originalDesigns';
 import { HOME_DESIGNS, isRetiredHomeDesign, SELECTABLE_HOME_DESIGNS } from './originalDesigns';
 import PublishedSmallLotPlans from './PublishedSmallLotPlans';
+import OriginalHomePortfolio from './OriginalHomePortfolio';
+import { OAKVIEW_ID } from './guidedSmallLotDesigns';
 import { designBounds, program } from './drawings';
 import { modelExterior } from './elevationAssets';
 import { HomePlan } from './PlanIllustrations';
@@ -84,7 +86,7 @@ export default function BuildablePlansWorkspace({
   const [planQuery, setPlanQuery] = useState('');
   const [planAccess, setPlanAccess] = useState('all');
   const [planBeds, setPlanBeds] = useState('all');
-  const [planScope, setPlanScope] = useState<'compact' | 'legacy' | 'suburban' | 'project' | null>(null);
+  const [planScope, setPlanScope] = useState<'original' | 'compact' | 'legacy' | 'suburban' | 'project' | null>(null);
   const [inspectPlan, setInspectPlan] = useState<string | null>(null);
   const [exteriorView, setExteriorView] = useState<'front' | 'rear'>('front');
   const [placementFilter, setPlacementFilter] = useState('all');
@@ -120,7 +122,7 @@ export default function BuildablePlansWorkspace({
     return PROJECT_PLAN_LINKS.find((p) => p.projectId === state.projectId) ?? null;
   }, [parcelId, state.parcelId, state.projectId]);
 
-  const collection = planScope && (planScope !== 'project' || project) ? planScope : project ? 'project' : 'compact';
+  const collection = planScope ?? (project ? 'project' : 'original');
 
   const counts = useMemo(() => (elements.length ? schemePlanStatus(elements) : null), [elements]);
   const visibleLots = useMemo(() => {
@@ -141,12 +143,13 @@ export default function BuildablePlansWorkspace({
   }, [elements]);
 
   const libraryDesigns: HomeDesign[] = useMemo(() => {
-    if (project && collection === 'project') {
-      const ids = new Set(project.designIds);
+    if (collection === 'project') {
+      const ids = new Set((project ?? PROJECT_PLAN_LINKS[0])?.designIds ?? []);
       const linked = HOME_DESIGNS.filter((d) => ids.has(d.id));
       return linked.length ? linked : [...WEST_HEIMAN_DESIGNS];
     }
     if (collection === 'compact') return [];
+    if (collection === 'original') return SELECTABLE_HOME_DESIGNS.filter(d => d.id === OAKVIEW_ID);
     return collection === 'suburban' ? SELECTABLE_HOME_DESIGNS.filter(d => /\bsuburban\b/i.test(d.setting)) : SELECTABLE_HOME_DESIGNS;
   }, [project, collection]);
   const libraryRows = useMemo(() => {
@@ -258,8 +261,8 @@ export default function BuildablePlansWorkspace({
                   <option value="4+">4 or more bedrooms</option>
                 </select></label>
                 <label>Collection <select value={collection} onChange={e => setPlanScope(e.target.value as typeof collection)}>
-                  {project && <option value="project">Project plans</option>}
-                  <option value="compact">Published small-lot plans</option><option value="legacy">Legacy concept library</option><option value="suburban">Legacy suburban concepts</option>
+                  <option value="original">Our original designs</option><option value="project">The Lanes</option>
+                  <option value="compact">Published design references</option><option value="legacy">Legacy concept library</option><option value="suburban">Legacy suburban concepts</option>
                 </select></label>
               </div>
               {collection === 'compact' && (
@@ -271,8 +274,10 @@ export default function BuildablePlansWorkspace({
                   <HousingReferenceStudies query={planQuery} access={planAccess} beds={planBeds} />
                 </>
               )}
+              {collection === 'original' && <h3>Original small-lot plans</h3>}
+              {collection === 'project' && <h3>The Lanes · Types A–H</h3>}
               {collection !== 'compact' && <p role="status">{libraryRows.length} of {libraryDesigns.length} authored designs shown. Fit is checked in the lot designer.</p>}
-              {collection !== 'compact' && !libraryRows.length && <p>No designs match these filters.</p>}
+              {collection !== 'compact' && collection !== 'original' && !libraryRows.length && <p>No designs match these filters.</p>}
               <ul data-testid="plans-library-list" style={{ listStyle: 'none', padding: 0, margin: '12px 0' }}>
                 {libraryRows.map(({ design: d, info, bounds: [, , width, depth] }) => {
                   const expanded = inspectPlan === d.id;
@@ -343,6 +348,7 @@ export default function BuildablePlansWorkspace({
                   );
                 })}
               </ul>
+              {collection === 'original' && planAccess === 'all' && planBeds === 'all' && <OriginalHomePortfolio query={planQuery} />}
               {lanesContext && (
                 <details data-testid="plans-lanes-seed">
                   <summary>The Lanes Phase 1 seed ({LANES_PHASE1_UNITS.length} units)</summary>

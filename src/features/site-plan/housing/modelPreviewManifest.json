@@ -209,6 +209,22 @@
         }
       }
     },
+    "tn-oakview-mews-v1": {
+      "fingerprint": "c2687f01",
+      "revision": "6",
+      "width": 1536,
+      "height": 1024,
+      "views": {
+        "front": {
+          "sha256": "e356765be0d8568a3f22e0bcecab13dcd45f3b795f73ffacd57e0b868750de2a",
+          "bytes": 329972
+        },
+        "rear": {
+          "sha256": "0c9c17cadf07d9f9dfd25cc4f195710ee8e7352995f21f8cb22ace16f14d9867",
+          "bytes": 302410
+        }
+      }
+    },
     "tn-pocket-cottage-v1": {
       "fingerprint": "d24dc34b",
       "revision": "6",

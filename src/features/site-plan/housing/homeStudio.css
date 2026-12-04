@@ -553,3 +553,8 @@
 .published-plan-metrics dd { margin: 0; font-weight: 650; }
 .published-plan-note { margin: 9px 0; color: #455952; }
 .published-plan-unknown { padding: 8px; border: 1px solid #d7dfdb; border-radius: 7px; margin-bottom: 10px; }
+
+.original-home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 10px; }
+.original-home-grid article { margin: 0; padding: 9px; }
+.original-home-grid img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 5px; margin-bottom: 7px; }
+.original-home-grid h4 { margin-bottom: 0; }

@@ -1,4 +1,5 @@
 import { detailCatalogHome, detailFrontageJoinery, detailExteriorPilot, detailEnvelopeFinish, detailDepthFinish, detailRoofJoinery, detailMaterialRelief, type ExteriorDetail } from './exteriorDetails';
+import { GUIDED_SMALL_LOT_DESIGNS } from './guidedSmallLotDesigns';
 import { COMPACT_LOT_DESIGNS } from './compactLotDesigns';
 import { SUBURBAN_DESIGNS } from './suburbanDesigns';
 import { WEST_HEIMAN_DESIGNS, WEST_HEIMAN_TYPE_DESIGNS } from './westHeimanDesigns';
@@ -650,6 +651,7 @@ const BASE_HOME_DESIGNS: HomeDesign[] = [
       ),
     ],
   },
+  ...GUIDED_SMALL_LOT_DESIGNS,
   ...COMPACT_LOT_DESIGNS,
   ...MIDDLE_TENNESSEE_DESIGNS,
   ...SUBURBAN_DESIGNS,

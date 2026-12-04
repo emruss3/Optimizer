@@ -74,11 +74,12 @@ it('opens a non-committing neighborhood preview from Review / compare', () => {
   expect(onCommitMixedHomes).not.toHaveBeenCalled();
 });
 
-it('defaults to source-linked plans rather than mixing in older concepts', () => {
+it('keeps online references accessible without mixing in older concepts', () => {
   window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
   const onOpenLotDesigner = vi.fn();
   render(<BuildablePlansWorkspace onOpenLotDesigner={onOpenLotDesigner} />);
   expect(screen.queryByTestId('plans-lib-tn-linden-infill-v1')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'compact' } });
   expect(screen.getByLabelText('Collection')).toHaveValue('compact');
   expect(screen.queryByTestId('plans-lib-tn-court-cottage-v1')).not.toBeInTheDocument();
   expect(screen.getAllByRole('link', { name: 'Publisher floor plans' })).toHaveLength(6);
@@ -101,6 +102,7 @@ it('defaults to source-linked plans rather than mixing in older concepts', () =>
 it('compares exact published dimensions without counting missing measurements as matches', () => {
   window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
   render(<BuildablePlansWorkspace />);
+  fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'compact' } });
   const w = screen.getByRole('spinbutton', { name: 'Max buildable width (ft)' });
   const d = screen.getByRole('spinbutton', { name: 'Max buildable depth (ft)' });
   fireEvent.change(w, { target: { value: '26' } });
@@ -116,4 +118,18 @@ it('compares exact published dimensions without counting missing measurements as
   expect(screen.getByText('3 published plans shown')).toBeInTheDocument();
   expect(screen.queryByTestId('published-plan-braselton-ii')).not.toBeInTheDocument();
   expect(screen.queryByTestId('published-plan-62759DJ')).not.toBeInTheDocument();
+});
+
+
+it('defaults to the original plan and all ten original exterior studies, with The Lanes separate', () => {
+  window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
+  render(<BuildablePlansWorkspace />);
+  expect(screen.getByLabelText('Collection')).toHaveValue('original');
+  expect(screen.getByTestId('plans-lib-tn-oakview-mews-v1')).toBeInTheDocument();
+  expect(screen.getAllByTestId(/^original-home-/)).toHaveLength(10);
+  expect(screen.queryByTestId('published-plan-36098DK')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('plans-lib-tn-court-cottage-v1')).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'project' } });
+  expect(within(screen.getByTestId('plans-library-list')).getAllByRole('listitem')).toHaveLength(8);
+  expect(screen.queryByTestId('original-home-br01')).not.toBeInTheDocument();
 });

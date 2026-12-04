@@ -1,3 +1,4 @@
+import { OAKVIEW_ID } from './guidedSmallLotDesigns';
 import { describe, expect, it } from 'vitest';
 import type { Element } from '../../../engine/types';
 import { createGroundFrame } from '../scene/frame';
@@ -30,6 +31,7 @@ function lotFixture(w: number, d: number, engineDesignId?: string) {
 
 describe('compact two-story catalog homes', () => {
   it.each([
+    { id: OAKVIEW_ID, lot: [38, 72], bounds: [25, 42], beds: 3, cars: 1, narrow: 33 },
     { id: 'tn-linden-infill-v1', lot: [35, 65], bounds: [22, 34], beds: 2, cars: 1, narrow: 30 },
     { id: 'tn-briar-court-v1', lot: [40, 70], bounds: [26, 38], beds: 3, cars: 1, narrow: 34 },
     { id: 'tn-elm-bend-v1', lot: [50, 63], bounds: [37, 34], beds: 3, cars: 2, narrow: 45 },
@@ -54,6 +56,15 @@ describe('compact two-story catalog homes', () => {
     expect(placeHome(design, shallow.house, shallow.base, shallow.site, 30).placement).toBeUndefined();
     expect(placeHome(design, house, base.filter(e => e.type !== 'road'), site, 30).placement).toBeUndefined();
     expect(placeHome(design, house, base, site, 20).placement).toBeUndefined();
+  });
+
+  it('uses Oakview in lot previews without adding a saved assignment', async () => {
+    const { base, house, site } = lotFixture(38, 72, OAKVIEW_ID);
+    const result = await previewStarterHomesInBackground(base, site, null, () => true);
+    expect(result?.report).toContainEqual(expect.objectContaining({ houseId: house.id, placed: 'Oakview Mews' }));
+    expect(result?.elements.find(e => e.id === house.id)?.properties.housingAssignmentIntent).toBe('study');
+    expect(buildMassingData(result!.elements).authoredHomes).toContain(house.id);
+    expect(house.properties.housingDesignId).toBeUndefined();
   });
 
   it('preserves retired geometry but no longer suggests it, even as an engine match', async () => {
