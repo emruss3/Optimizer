@@ -1,0 +1,180 @@
+import clipping from 'polygon-clipping';
+import { computeFloorplate } from '../../../components/site-planner/unitLayout';
+import { pointInPolygon, polygonArea, type Pt } from '../scene/frame';
+import { fitThreeBedroom } from './threeBedroomStudy';
+import type { SceneBuilding, ScenePolygons } from '../scene/types';
+
+export type Rect = [x: number, y: number, width: number, depth: number];
+type RoomKind = 'living' | 'bed' | 'bath' | 'entry' | 'storage' | 'kitchen' | 'laundry';
+type FurnitureKind = 'bed' | 'sofa' | 'table' | 'kitchen' | 'tub' | 'vanity' | 'wc' | 'wardrobe' | 'washer' | 'range' | 'fridge' | 'sink' | 'chair' | 'shower';
+export interface StudyUnit {
+  key: number; type: string; label: string; ring: Pt[];
+  fit: UnitFit | null;
+  reason: string | null;
+}
+export interface UnitFit {
+  width: number; depth: number; entry: Pt; outside: [Pt, Pt];
+  facadeInsetFt: number;
+  roomRects: Array<{ name: string; kind: RoomKind; box: Rect }>;
+  partitions: Array<[Pt, Pt]>;
+  openings: Array<{ a: Pt; b: Pt; kind: 'entry' | 'interior'; swing?: 'left' | 'right' | 'up' | 'down'; pocket?: boolean }>;
+  furniture: Array<{ box: Rect; kind: FurnitureKind }>;
+  path: Pt[];
+  branches?: Pt[][];
+  windows?: Array<[Pt, Pt]>;
+}
+export interface StudyPlate {
+  footprint: ScenePolygons;
+  units: StudyUnit[];
+  corridors: Array<[Pt, Pt]>;
+  cores: Pt[][];
+}
+const FT = 0.3048;
+const distance = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const lerp = (a: Pt, b: Pt, s: number): Pt => [a[0] + (b[0]-a[0])*s, a[1] + (b[1]-a[1])*s];
+
+function project(p: Pt, a: Pt, b: Pt) {
+  const dx = b[0]-a[0], dy = b[1]-a[1];
+  const l2 = dx*dx+dy*dy;
+  return l2 ? ((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l2 : NaN;
+}
+
+function template(type: string, w: number, d: number): UnitFit | null {
+  if (type === '3br') return fitThreeBedroom(w,d);
+  const beds = type === 'studio' ? 0 : type === '1br' ? 1 : type === '2br' ? 2 : -1;
+  if (beds < 0 || w < [13.5, 22.5, 33][beds]! || d < [21, 25, 25][beds]!) return null;
+  const bathW = 6.5, bathD = 8, frontHall = bathW + 1.6, sleepDepth = 11;
+  const sideBed = 10.5, secondBath = beds === 2 && w >= 36 && d >= 27;
+  const far = d - sleepDepth, west = beds ? sideBed : 0, east = beds >= 2 ? w - sideBed : w;
+  const rooms: UnitFit['roomRects'] = [
+    { name:'Bath', kind:'bath', box:[0,0,bathW,bathD] },
+    { name:'Entry', kind:'entry', box:[bathW,0,w-bathW*(secondBath?2:1),bathD] },
+    { name: beds ? 'Living / kitchen' : 'Living / sleep', kind:'living', box:[0,bathD,w,beds ? far-bathD : d-bathD] },
+  ];
+  const partitions: UnitFit['partitions'] = [];
+  const openings: UnitFit['openings'] = [];
+  const h = (x1: number,x2: number,y: number) => { if (x2-x1 > 0.05) partitions.push([[x1,y],[x2,y]]); };
+  const v = (x: number,y1: number,y2: number) => { if (y2-y1 > 0.05) partitions.push([[x,y1],[x,y2]]); };
+  const opening = (a: Pt, b: Pt, kind: 'entry' | 'interior') => openings.push({a,b,kind});
+  h(0, frontHall-1.5,0); h(frontHall+1.5,w,0);
+  opening([frontHall-1.5,0],[frontHall+1.5,0],'entry');
+  v(0,0,d); v(w,0,d);
+  h(0,bathW,bathD);
+  v(bathW,0,3); v(bathW,6,bathD);
+  opening([bathW,3],[bathW,6],'interior');
+  const furniture: UnitFit['furniture'] = [
+    { kind:'tub', box:[0.5,0.65,2.6,5] },
+    { kind:'vanity', box:[0.5,6.25,3.5,1.45] },
+    { kind:'wc', box:[3.95,0.55,1.55,2.25] },
+  ];
+  if (secondBath) {
+    const x=w-bathW;
+    rooms.push({name:'Bath 2',kind:'bath',box:[x,0,bathW,bathD]});
+    h(x,w,bathD); v(x,0,3); v(x,6,bathD);
+    openings.push({a:[x,3],b:[x,6],kind:'interior',swing:'right'});
+    furniture.push(
+      {kind:'tub',box:[w-3.1,0.65,2.6,5]},
+      {kind:'vanity',box:[w-4,6.25,3.5,1.45]},
+      {kind:'wc',box:[w-5.5,0.55,1.55,2.25]},
+    );
+  }
+  if (beds) {
+    rooms.push({name:'Living',kind:'living',box:[west,far,east-west,sleepDepth]});
+    const bedroom = (x: number, width: number, number: number) => {
+      rooms.push({name: beds > 1 ? 'Bedroom '+number : 'Bedroom',kind:'bed',box:[x,far,width,sleepDepth]});
+      const at = x ? x + 1 : x + width - 4;
+      h(x,at,far); h(at+3,x+width,far);
+      opening([at,far],[at+3,far],'interior');
+      furniture.push({kind:'bed',box:[x+(width-5)/2, d-7.15, 5, 6.65]});
+    };
+    bedroom(0,sideBed,1); v(sideBed,far,d);
+    if (beds >= 2) { bedroom(east,w-east,beds); v(east,far,d); }
+    furniture.push({kind:'sofa',box:[west+0.55,d-7,2.6,6]}, {kind:'table',box:[west+4.55,d-6,2,3.25]});
+    furniture.push({kind:'kitchen',box:[0.5,bathD+0.5,2.15,Math.min(8,far-bathD-1)]});
+  } else {
+    furniture.push({ kind:'bed', box:[w-5.8,d-7.2,5,6.65] }, {kind:'sofa',box:[0.55,d-7.6,2.6,5.6]});
+    furniture.push({kind:'kitchen',box:[0.5,bathD+1.4,2,Math.min(7,d-bathD-4)]});
+  }
+  return {width:w,depth:d,facadeInsetFt:0, roomRects:rooms,partitions,openings,furniture,
+    entry:[frontHall,0],outside:[[0,d],[w,d]],path:[[frontHall,0],[frontHall,bathD-1],[frontHall,beds ? far-1.6 : Math.min(d-8,bathD+5)],...(beds ? [[(west+east)/2,far-1.6],[(west+east)/2,far+1.6]] as Pt[] : [])]};
+}
+
+/** Work in true ground feet. Only a full corridor-side edge and actual
+ * exterior exposure qualify a module for a fit. No rooms can spill out of the
+ * source plate, even when the representative module raster reaches past it. */
+export function fitStudyUnit(type: string, points: Pt[], corridors: Array<[Pt, Pt]>, footprint: ScenePolygons): {fit: UnitFit|null; reason: string|null} {
+  const unavailable = (reason: string) => ({fit:null,reason});
+  if (!['studio','1br','2br','3br'].includes(type)) return unavailable('No test-fit template for this unit type.');
+  if (points.length < 4 || points.some(p => !p.every(Number.isFinite))) return unavailable('Unit boundary is incomplete.');
+  const ring = points.slice(0,4);
+  if (ring.length !== 4 || (points.length > 4 && (points.length !== 5 || distance(points[0]!, points[4]!) > 0.01))) return unavailable('Irregular module needs a custom plan.');
+  let best: {i:number; gap:number} | undefined;
+  for (let i=0;i<4;i++) {
+    const a=ring[i]!, b=ring[(i+1)%4]!, m=lerp(a,b,0.5), span=distance(a,b);
+    const inwards=ring[(i+3)%4]!;
+    const side=(p:Pt)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
+    if (span < 1) continue;
+    for (const [u,v] of corridors) {
+      const len=distance(u,v);
+      if (len < 1) continue;
+      const edgeDot=((b[0]-a[0])*(v[0]-u[0])+(b[1]-a[1])*(v[1]-u[1]))/(span*len);
+      const q=project(m,u,v);
+      const projection=lerp(u,v,q);
+      if (side(projection)*side(inwards)>=0) continue;
+      const gap=distance(m,projection);
+      // The layout engine allocates a 1.7 m double-loaded corridor.
+      if (Math.abs(edgeDot) > 0.998 && [0.12,0.88].every(s => {
+        const t = project(lerp(a,b,s),u,v); return t >= 0 && t <= 1;
+      }) && gap >= 2.45 && gap <= 3.12 && (!best || gap<best.gap)) best={i,gap};
+    }
+  }
+  if (!best) return unavailable('No corridor-facing entry is supported by this plate.');
+  const a=ring[best.i]!, b=ring[(best.i+1)%4]!, c=ring[(best.i+2)%4]!, d=ring[(best.i+3)%4]!;
+  const w=distance(a,b), depth=distance(a,d);
+  if (w < 1 || depth < 1 || Math.abs(distance(b,c)-depth)>0.05 || Math.abs(distance(d,c)-w)>0.05 ||
+      Math.abs(((b[0]-a[0])*(d[0]-a[0])+(b[1]-a[1])*(d[1]-a[1]))/(w*depth))>0.012) return unavailable('Irregular module needs a custom plan.');
+  // Align the boolean check with the module and remove sub-millimetre
+  // jitter before clipping. Canonical plates can carry a slightly skewed
+  // exterior edge. For that case inset only the exterior, by at most 1.5 in.
+  // The entry edge and corridor do not move, and larger conflicts still fail.
+  const norm:Pt=[(d[0]-a[0])/depth,(d[1]-a[1])/depth];
+  const tangent:Pt=[(b[0]-a[0])/w,(b[1]-a[1])/w];
+  const round=(n:number)=>Math.round(n*10000)/10000;
+  const local=(p:Pt):Pt=>{
+    const dx=p[0]-a[0], dy=p[1]-a[1];
+    return [round(dx*tangent[0]+dy*tangent[1]),round(dx*norm[0]+dy*norm[1])];
+  };
+  const envelope=footprint.map(p=>p.map(r=>r.map(local)));
+  let inset: number|undefined;
+  try {
+    inset=[0,1/32,2/32,3/32,4/32].find(n=>{
+      const section:Pt[]=[[0,0],[round(w),0],[round(w),round(depth-n)],[0,round(depth-n)],[0,0]];
+      return !clipping.difference([section],envelope).some(p=>polygonArea(p)>0.002);
+    });
+  } catch { return unavailable('Floor boundary could not be validated.'); }
+  if (inset == null) return unavailable('Part of the module falls outside its floor plate.');
+  // Require near-full façade frontage. Sample both sides of the edge rather
+  // than guessing which side of a rotated or mirrored courtyard is outdoors.
+  const inside = (p: Pt) => footprint.some(poly=>pointInPolygon(p[0],p[1],poly));
+  if (![0.12,0.32,0.5,0.68,0.88].every(s=>{
+    const [x,y]=lerp(d,c,s);
+    return inside([x-norm[0]*0.4,y-norm[1]*0.4]) && !inside([x+norm[0]*1.1,y+norm[1]*1.1]);
+  })) return unavailable('This module does not have a clear exterior side for the template.');
+  const fit=template(type,w,depth-inset);
+  return fit ? {fit:{...fit,facadeInsetFt:inset},reason:null} : unavailable('This footprint is too narrow or shallow for the template.');
+}
+
+export function makeUnitStudy(building: SceneBuilding): StudyPlate | null {
+  const footprint=building.polygons;
+  const first=footprint[0]?.[0];
+  if (building.use!=='apartments' || !building.unitMix?.length || footprint.length!==1 || !first) return null;
+  const m=(ring:Pt[])=>ring.map(([x,y])=>[x*FT,y*FT]);
+  const f=(p:number[]):Pt=>[p[0]!/FT,p[1]!/FT];
+  const plate=computeFloorplate(m(first),building.unitMix,Math.max(1,building.floors.value-building.parkingLevels),footprint[0]!.slice(1).map(m));
+  if (!plate.units.length) return null;
+  const corridors=plate.corridors.map(([a,b]):[Pt,Pt]=>[f(a),f(b)]);
+  return {footprint,corridors,cores:plate.cores.map(c=>c.ring.map(f)),units:plate.units.map((u,key)=>{
+    const ring=u.ring.map(f);
+    return {key,ring,type:u.type,label:u.label==='?'?u.type:u.label,...fitStudyUnit(u.type,ring,corridors,footprint)};
+  })};
+}

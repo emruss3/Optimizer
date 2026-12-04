@@ -1,0 +1,96 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/generateMfPlan';
+import { buildDrawingScene } from '../scene/buildScene';
+import type { Pt } from '../scene/frame';
+import { fitStudyUnit, makeUnitStudy } from './unitStudy';
+
+const rect=(x:number,y:number,w:number,d:number):Pt[]=>[[x,y],[x+w,y],[x+w,y+d],[x,y+d],[x,y]];
+const sample=(type:string,w:number,d:number)=>fitStudyUnit(type,rect(0,0,w,d),[[[-12,-2.79],[w+15,-2.79]]],[[rect(-12,-9,w+27,d+9)]]);
+describe('unit concept templates',()=>{
+  it.each([['studio',17,27,0],['1br',24,28,1],['2br',34,30,2],['3br',51.8,30.9,3]] as const)('fits %s and keeps every room and fixture within the module',(type,w,d,beds)=>{
+    const result=sample(type,w,d);
+    expect(result.reason).toBeNull();
+    const f=result.fit!;
+    expect(f.roomRects.filter(r=>r.kind==='bed')).toHaveLength(beds);
+    expect(f.openings.filter(o=>o.kind==='entry')).toHaveLength(1);
+    if(beds!==3)expect(f.openings.filter(o=>o.kind==='interior')).toHaveLength(beds+1);
+    else {
+      expect(f.roomRects.filter(r=>r.name==='Closet')).toHaveLength(2);
+      expect(f.roomRects.find(r=>r.name==='Utility')).toBeTruthy();
+      expect(f.windows).toHaveLength(4);
+    }
+    expect(f.roomRects.filter(r=>r.kind==='bath')).toHaveLength(beds===3?2:1);
+    for (const room of f.roomRects.filter(r=>r.kind==='bed')) expect(room.box[1]+room.box[3]).toBeCloseTo(d);
+    for (const [x,y,a,b] of [...f.roomRects,...f.furniture].map(p=>p.box)) {
+      expect(x).toBeGreaterThanOrEqual(0); expect(y).toBeGreaterThanOrEqual(0);
+      expect(x+a).toBeLessThanOrEqual(w+0.001); expect(y+b).toBeLessThanOrEqual(d+0.001);
+    }
+    for (const path of [f.path,...f.branches??[]]) for (let i=1;i<path.length;i++) for (let t=0;t<=1;t+=0.05) {
+      const a=path[i-1]!, b=path[i]!;
+      const x=a[0]+(b[0]-a[0])*t, y=a[1]+(b[1]-a[1])*t;
+      expect(f.furniture.some(({box:[u,v,a,b]})=>x>u-0.15&&x<u+a+0.15&&y>v-0.15&&y<v+b+0.15)).toBe(false);
+    }
+  });
+
+  it('keeps the three-bedroom routes clear of partitions in both the reference and minimum-size envelopes',()=>{
+    const cross=(p:Pt,q:Pt,r:Pt)=>(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+    for(const [w,d] of [[51.8,30.9],[49.5,28.5]] as const) {
+      const f=sample('3br',w,d).fit!;
+      expect(f).toBeTruthy();
+      for(const route of [f.path,...f.branches??[]]) {
+        for(let i=1;i<route.length;i++) {
+          const a=route[i-1]!, b=route[i]!;
+          for(const [c,d] of f.partitions){
+            expect(cross(a,b,c)*cross(a,b,d)<-1e-7 && cross(c,d,a)*cross(c,d,b)<-1e-7).toBe(false);
+          }
+        }
+      }
+    }
+  });
+  it('rejects rooms without a supported corridor edge, exterior side, or clear dimensions',()=>{
+    expect(sample('2br',24,26).reason).toMatch(/narrow or shallow/);
+    expect(sample('3br',40,32).reason).toMatch(/narrow or shallow/);
+    expect(sample('4br',52,32).reason).toMatch(/No test-fit template/);
+    const module=rect(0,0,24,28);
+    const corridor:Array<[Pt,Pt]>=[[[-12,-2.79],[45,-2.79]]];
+    expect(fitStudyUnit('1br',module,[[[-12,2.79],[45,2.79]]],[[rect(-12,-9,60,37)]]).reason).toMatch(/No corridor-facing entry/);
+    expect(fitStudyUnit('1br',module,[],[[rect(-12,-9,60,37)]]).reason).toMatch(/No corridor-facing entry/);
+    expect(fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,55)]]).reason).toMatch(/clear exterior/);
+    expect(fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,36)]]).reason).toMatch(/outside its floor plate/);
+    expect(fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,37),rect(8,10,5,5)]]).reason).toMatch(/outside its floor plate/);
+  });
+
+  it('accepts a corridor and outdoor wall on a rotated or mirrored module',()=>{
+    const p=([x,y]:Pt):Pt=>[135+x*0.6+y*0.8,-20+x*0.8-y*0.6];
+    const got=fitStudyUnit('1br',rect(0,0,24,28).map(p),[[p([-12,-2.79]),p([45,-2.79])]],[[rect(-12,-9,60,37).map(p)]]);
+    expect(got.fit?.width).toBeCloseTo(24,6);
+    expect(got.fit?.depth).toBeCloseTo(28,6);
+  });
+
+  it('insets a thin exterior sliver without moving the corridor entry, and still rejects substantive conflicts',()=>{
+    const module=rect(0,0,24,28), corridor:Array<[Pt,Pt]>=[[[-12,-2.79],[45,-2.79]]];
+    const full=fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,37)]]).fit!;
+    const sliver=fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,36.94)]]).fit!;
+    expect(sliver.entry).toEqual(full.entry);
+    expect(sliver.facadeInsetFt).toBeCloseTo(0.0625,6);
+    expect(sliver.depth).toBeLessThanOrEqual(27.94);
+    expect(fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,36.85)]]).fit).toBeNull();
+  });
+
+  it('covers every module in the saved Meharry and 535 Main floor-plate fixtures',()=>{
+    const store=JSON.parse(readFileSync(resolve(__dirname,'../../../../scripts/visual-battery/fixtures/mock_store.json'),'utf8')) as Record<string, SeedFamilyResponse|SeedFamilyResponse[]>;
+    for (const [parcelId,expected] of [['488278',12],['469303',54]] as const) {
+      const record=store['rpc:fn_generate_mf_site_plan_v2:'+parcelId+':multifamily']!;
+      const resp=Array.isArray(record)?record[0]!:record;
+      const {elements}=seedFamilyPlanToElements(resp);
+      const scene=buildDrawingScene({parcelId,schemeId:'test',elements});
+      const modules=scene?.buildings.flatMap(b=>makeUnitStudy(b)?.units??[])??[];
+      expect(modules).toHaveLength(expected);
+      expect(modules.filter(u=>!u.fit).map(u=>[u.key,u.reason])).toEqual([]);
+      expect(modules.every(u=>(u.fit?.facadeInsetFt??Infinity)<=0.125)).toBe(true);
+      if(parcelId==='488278') expect(modules.filter(u=>(u.fit?.facadeInsetFt??0)>0).map(u=>u.key)).toEqual(expect.arrayContaining([9,11]));
+    }
+  });
+});

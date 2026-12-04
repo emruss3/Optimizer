@@ -32,6 +32,8 @@ import { MAPBOX_TOKEN } from '../../../lib/mapbox';
 import { loadSatelliteGround, type SatelliteGround } from './satelliteGround';
 import type { createGoogleTiles } from './googleTiles';
 
+const UnitStudyView = React.lazy(() => import('./UnitStudyView'));
+
 const GOOGLE_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() ?? '';
 const GOOGLE_PREFERENCE = 'pp.google3dSurroundings';
 function initialGoogleSurroundings(): boolean {
@@ -228,13 +230,20 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   // counts the models built: a new one needs its sun and its selection set again
   const [built, setBuilt] = useState(0);
   const [present, setPresent] = useState(false);
+  const [unitStudyKey, setUnitStudyKey] = useState<string | null>(null);
+  const unitStudyOpen = unitStudyKey === scene.identity.key;
+  const unitStudyButton = useRef<HTMLButtonElement>(null);
+  const closeUnitStudy = useCallback(() => {
+    setUnitStudyKey(null);
+    requestAnimationFrame(() => unitStudyButton.current?.focus());
+  }, []);
   useEffect(() => {
-    if (!present) return;
+    if (!present || unitStudyOpen) return;
     // on the way down, and stopped there: Escape leaves Present, not the workspace
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setPresent(false); } };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [present]);
+  }, [present, unitStudyOpen]);
   const [sunKey, setSunKey] = useState<string>(DEFAULT_RENDER_SUN.key);
   const [sunHour, setSunHour] = useState<number>(DEFAULT_RENDER_SUN.hour);
   const [renderCamera, setRenderCamera] = useState<RenderCameraId | null>(null);
@@ -1151,7 +1160,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   useEffect(() => {
     const act = (e: Event) => {
       const what = (e as CustomEvent<RenderAction>).detail;
-      if (previewOnly || referenceStudy || !ready || scene.buildings.length === 0) return;
+      if (previewOnly || referenceStudy || unitStudyOpen || !ready || scene.buildings.length === 0) return;
       if (what === 'impression' && photo.status !== 'working') void makePhotoreal();
       if (what === '4k') {
         const shot = lastShot.current?.shot;
@@ -1160,7 +1169,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     };
     window.addEventListener(RENDER_ACTION_EVENT, act);
     return () => window.removeEventListener(RENDER_ACTION_EVENT, act);
-  }, [previewOnly, referenceStudy, ready, scene.buildings.length, photo.status, makePhotoreal]);
+  }, [previewOnly, referenceStudy, unitStudyOpen, ready, scene.buildings.length, photo.status, makePhotoreal]);
   const hazards = new Set(data.polygons.map(p => p.hazard));
   const missingHouseStreet = !!data.authoredHomes?.length && !data.roads.length &&
     data.polygons.some(p => p.kind === 'driveway') && !data.polygons.some(p => p.kind === 'street' || p.mappedAlley);
@@ -1282,6 +1291,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         {showy && waterSlabs.length > 0 && <button className={btn} onClick={framePool} disabled={!painted} data-testid="camera-pool" title="Eye level at the modeled pool deck">Pool deck</button>}
         <button className={btn} onClick={() => frame('fit')} data-testid="camera-fit" title="The whole parcel and what is built on it, from above, facing the way you face now">Fit site</button>
         <button className={btn} onClick={focusSelected} disabled={!selectedId} data-testid="camera-focus" title={selectedId ? 'Frame the selected building and orbit around it' : 'Select a building to focus on it'}>Focus</button>
+        {!previewOnly && !referenceStudy && scene.buildings.some(b => b.use === 'apartments' && b.unitMix?.length) &&
+          <button ref={unitStudyButton} className={btn} type="button" aria-haspopup="dialog" data-testid="open-unit-study"
+            onClick={() => setUnitStudyKey(scene.identity.key)} title="Review test-fit interiors for a typical apartment floor">Unit test fit</button>}
         <button className={btn} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶</button>
         <button className={btn} onClick={() => turn(-45)} data-testid="camera-turn-left" aria-label="Turn left 45 degrees" title="Turn left 45°">⟲</button>
         <button className={btn} onClick={() => turn(45)} data-testid="camera-turn-right" aria-label="Turn right 45 degrees" title="Turn right 45°">⟳</button>
@@ -1345,6 +1357,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           {hazards.has('slope') && <span className="flex items-center gap-1"><i className="inline-block h-2 w-3 bg-amber-200 border border-amber-600" />Hillside</span>}
         </div>
       )}
+      {unitStudyOpen && <React.Suspense fallback={<div role="status" className="absolute inset-x-0 top-14 mx-auto w-fit rounded bg-white px-3 py-2 text-sm shadow">Loading unit study…</div>}>
+        <UnitStudyView buildings={scene.buildings} selectedId={selectedId} onClose={closeUnitStudy} />
+      </React.Suspense>}
       {selected && photo.status !== 'done' && <SceneInspector building={selected} onClose={onSelect ? () => onSelect(null) : undefined} className="absolute right-2 bottom-2" />}
       {!previewOnly && showy && renderCamera !== null && (
         <Render4kPanel key={JSON.stringify([scene.identity.key, scene.identity.planRevision, scene.identity.appearanceRevision, archStyle, sunKey, sunHour, savedPlanId])}
