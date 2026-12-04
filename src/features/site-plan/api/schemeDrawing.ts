@@ -28,6 +28,7 @@ export async function loadSchemeDrawing(
   if (!resp || resp.error || !resp.buildings || resp.buildings.length === 0) return null;
   const mapped = isSeedFamilyResponse(resp)
     ? seedFamilyPlanToElements(resp, {
+        house: (resp as { typology?: string }).typology === 'single_family',
         parcelRing: opts?.parcelRing ?? null,
         frontageLines: opts?.frontageLines ?? null,
       })

@@ -1154,6 +1154,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // core at *_search (4326 geoms, full metrics). Family-aware mapping.
     const mapped = isSeedFamilyResponse(resp)
       ? seedFamilyPlanToElements(resp, {
+          // a single-family answer (the server hands one-house parcels the house plan) is drawn as a house, not an apartment bar
+          house: (resp as { typology?: string }).typology === 'single_family',
           parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
           frontageLines: frontageLinesInPlanFrame(frontageRef.current),
         })
