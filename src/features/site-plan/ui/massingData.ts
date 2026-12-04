@@ -152,7 +152,7 @@ export function buildMassingData(
   /** Building IDs with a resolved authored, placed home. */
   authoredHomes?: string[];
   /** Any assigned design drawn as a schematic rather than its selected model. */
-  homeModelIssues?: Array<{ id: string; reason: string; kind?: 'study'; designId?: string }>;
+  homeModelIssues?: Array<{ id: string; reason: string; kind?: 'study' | 'unassigned'; designId?: string }>;
   /** Walks, as lines to be drawn wide under what they follow: the plan's own
    *  streets (with a planted strip inside the walk) and the larger buildings. */
   walks: Array<{ id?: string; path: number[][]; widthM: number; strip: boolean }>;
@@ -198,6 +198,7 @@ export function buildMassingData(
   terrain?: import('../render3d/terrain').Terrain | null;
   /** Explicit proposed surface and controls for a reference render. Never a solver input. */
   referenceGrade?: import('../render3d/terrain').ReferenceGradeControls;
+  referenceLawnRing?: number[][];
   /** Explicit design runs in local metres. Profiles are never applied to an entire road polygon. */
   referenceCurbRuns?: { id: string; back: [[number, number], [number, number]]; outside: 'left' | 'right' }[];
 } {
@@ -471,6 +472,7 @@ export function buildMassingData(
         homeModelIssues.push({ id: el.id, reason: identity.studyReason, kind: 'study', ...(designId ? { designId } : {}) });
       if (identity && !authored) homeModelIssues.push({
         id: el.id,
+        ...(isProvisionalPad(el) ? { kind: 'unassigned' as const } : {}),
         reason: identity.status === 'schematic' ? identity.reason : 'The house placement frame is missing or invalid.',
         ...(designId ? { designId } : {}),
       });
@@ -843,6 +845,10 @@ export function buildMassingData(
       if (surface) referenceGrade = { terrain: surface, garageFloorFt: {} };
     }
   }
+  const lawnRing = civil?.referenceLawnRing;
+  const referenceLawnRing = referenceGrade && Array.isArray(lawnRing) && lawnRing.length >= 4 && lawnRing.length <= 5000 &&
+    lawnRing.every((p: unknown) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))
+    ? lawnRing.map(m) : undefined;
   // the plan's street centre lines (EPSG:2274 on the street elements) in local metres, for the street profiles
   const streetLines: Array<{ id: string; path: number[][]; privateLane?: boolean }> = [];
   for (const el of drawable) {
@@ -857,6 +863,7 @@ export function buildMassingData(
   }
   return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain, ...(referenceGrade ? { referenceGrade } : {}),
     ...(referenceCurbRuns.length ? { referenceCurbRuns } : {}),
+    ...(referenceLawnRing ? { referenceLawnRing } : {}),
     aerialAzimuth: clearestAzimuth(
       contextPolygons.filter(c => c.elevation > 1).map(c => {
         const r = c.polygon[0] ?? [];

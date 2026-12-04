@@ -149,7 +149,7 @@ export function proposeBatchFromMatches(
         houseId: row.houseId,
         lotLabel: row.lotLabel,
         proposedDesignId: row.matchPlan,
-        proposedLabel: row.matchPlan,
+        proposedLabel: HOME_DESIGNS.find(d => d.id === row.matchPlan)?.name ?? row.matchPlan,
         source: 'engine-match',
         note: 'Engine catalogue match by size/bedrooms — not a placed home until Apply',
       });

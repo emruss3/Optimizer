@@ -62,6 +62,9 @@ it('connects all 20 reference stoops across the removed legacy walk band and mee
   const model = buildSiteModel(data, { keepParts: true, noContext: true, light: true });
   try {
     const grade = gradeMassingSite(data)!;
+    const civil = data.polygons.filter(p => p.kind === 'walk' && p.id?.startsWith('lanes-final-sp-walk-'));
+    const bed = model.parts.find(p => p.owner === 'reference-lawn-bed');
+    expect(bed?.slot).toBe('grass');
     const entries = model.ground.approaches.filter(a => a.kind === 'walk');
     expect(entries).toHaveLength(20);
     for (const a of entries) {
@@ -69,6 +72,14 @@ it('connects all 20 reference stoops across the removed legacy walk band and mee
       const [x, y] = a.connection, [sx, sy] = a.threshold;
       const dx = x - sx, dy = y - sy, length = Math.hypot(dx, dy);
       const ux = dx / length, uy = dy / length;
+      const side = .635;
+      const onCivil = (d: number, w: number) => civil.some(p =>
+        pointInPolygon(sx + ux * d - uy * w, sy + uy * d + ux * w, p.polygon));
+      expect(Array.from({ length: 38 }, (_, i) => .3 + i * .05).some(d =>
+        d > length && onCivil(d, -side) && onCivil(d, side)), a.building).toBe(true);
+      for (let d = .30; d <= length; d += .025) {
+        expect(onCivil(d, -side) && onCivil(d, side), a.building).toBe(false);
+      }
       for (let d = 1.2; d <= 4.35; d += .05) {
         expect(paths.some(p => pointInPolygon(sx + ux * d, sy + uy * d, p.polygon)), a.building).toBe(true);
       }

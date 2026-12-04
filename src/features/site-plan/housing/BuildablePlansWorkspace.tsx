@@ -49,6 +49,7 @@ interface Props {
   siteBoundary?: Element['geometry'] | null;
   maxHeightFt?: number | null | undefined;
   governingRulesLoaded?: boolean;
+  onPreviewHomes?: (() => void) | undefined;
   onCommitMixedHomes?: MixedHomeCommit;
 }
 
@@ -75,6 +76,7 @@ export default function BuildablePlansWorkspace({
   maxHeightFt,
   governingRulesLoaded,
   onCommitMixedHomes,
+  onPreviewHomes,
 }: Props) {
   const [state, setState] = useState<BuildablePlansState>(() => parseBuildablePlansState());
   const [lotQuery, setLotQuery] = useState('');
@@ -469,6 +471,12 @@ export default function BuildablePlansWorkspace({
                 Review catalogue matches and compare existing assignments. A match is a reference until its design and lot fit have both been checked.
               </p>
               {counts && <p data-testid="plans-review-counts">{matchPlacementSummary(counts)}</p>}
+              {onPreviewHomes && (
+                <p>
+                  <button type="button" className="home-primary" onClick={onPreviewHomes}>Preview compatible homes in 3D</button>
+                  {' '}Shows models that fit drawn geometry on unassigned lots. Nothing is assigned or saved.
+                </p>
+              )}
               {!proposals.length ? (
                 <p data-testid="plans-review-empty">
                   {elements.length

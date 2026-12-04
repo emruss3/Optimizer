@@ -62,3 +62,13 @@ describe('Buildable Plans neighborhood workspace', () => {
     expect(onOpenLotDesigner).toHaveBeenCalledWith({ lotKey: 'house-1', designId: null });
   });
 });
+
+it('opens a non-committing neighborhood preview from Review / compare', () => {
+  window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=review');
+  const onPreviewHomes = vi.fn();
+  const onCommitMixedHomes = vi.fn();
+  render(<BuildablePlansWorkspace elements={houses} onPreviewHomes={onPreviewHomes} onCommitMixedHomes={onCommitMixedHomes} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Preview compatible homes in 3D' }));
+  expect(onPreviewHomes).toHaveBeenCalledTimes(1);
+  expect(onCommitMixedHomes).not.toHaveBeenCalled();
+});

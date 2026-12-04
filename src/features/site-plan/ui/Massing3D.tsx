@@ -87,6 +87,7 @@ type Massing3DProps = {
   focusHomeId?: string | null;
   focusHomeToken?: number;
   homeCompare?: boolean;
+  previewOnly?: boolean;
   still?: RenderStill | null;
   stillStyle?: string;
   onBackTo2D?: () => void;
@@ -723,6 +724,7 @@ const Massing3D: React.FC<Massing3DProps> = props => {
         focusHomeId={props.focusHomeId}
         focusHomeToken={props.focusHomeToken}
         homeCompare={props.homeCompare}
+        previewOnly={props.previewOnly === true}
         onFail={onFail}
       />
     );

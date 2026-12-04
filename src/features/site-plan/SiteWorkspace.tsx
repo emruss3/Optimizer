@@ -82,7 +82,7 @@ import type { SfV1CompetitionState } from './ui/SfV1Competition';
 import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, restoreHomeAssignments, stampHomeAssignment, type HomeAssignment } from './housing/carry';
 import { detachedHouses, houseEligibility, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './housing/catalogFit';
-import { placeStarterHomesInBackground, placeStarterHomesWithReport, type StarterReport } from './housing/starterHomes';
+import { isProvisionalPad, placeStarterHomesInBackground, placeStarterHomesWithReport, previewStarterHomesInBackground, type StarterReport, type StarterResult } from './housing/starterHomes';
 import { homesSchedule, homesScheduleRows } from './housing/schedule';
 import { imperviousAreaSf, imperviousNowPct } from './api/impervious';
 import { mark, markOnce } from '../../lib/timeline';
@@ -4094,6 +4094,59 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   );
   const homesAvailable = schemeAllowsHomeDesigns({ layoutShown, product, houseCount: residentialHomes(baseElements).length });
   const apartmentMassing = isApartmentMassingPlan({ layoutShown, product });
+  // Separate, disposable 3D scene. Never feed the preview back into the solver, schedule, or save flow.
+  const [homePreviewChoice, setHomePreviewChoice] = useState<{ parcel: string; enabled: boolean } | null>(null);
+  const previewScope = useMemo(() => ({
+    parcel: parcelIdStr, elements: baseElements, boundary: homeStudioBoundary, height: homeHeightLimitFt,
+    pads: baseElements.filter(e => isProvisionalPad(e) && !e.properties.townhome && e.properties.housingAssignmentLocked !== true).length,
+  }), [parcelIdStr, baseElements, homeStudioBoundary, homeHeightLimitFt]);
+  const [homePreviewResult, setHomePreviewResult] = useState<{
+    scope: typeof previewScope; result: StarterResult; complete: boolean;
+  } | null>(null);
+  const canPreviewHomes = homesAvailable && sfV1OnSheet && !seedViewOn && !!scene && !!previewScope.boundary
+    && previewScope.pads > 0 && !isGenerating && !isGeneratingLots && !starterReport?.pending;
+  const previewEnabled = canPreviewHomes && (homePreviewChoice?.parcel === parcelIdStr
+    ? homePreviewChoice.enabled
+    : homeHeightLimitFt == null && starterReport?.parcel === parcelIdStr && !!starterReport.skipped?.includes('height limit'));
+  const showHomePreview = previewEnabled && viewMode === '3d' && projectTab === 'planner' && !activeHome;
+  const currentHomePreview = showHomePreview && homePreviewResult?.scope === previewScope ? homePreviewResult : null;
+  const screenedHomes = currentHomePreview?.result ?? null;
+  const previewComplete = currentHomePreview?.complete === true;
+  useEffect(() => {
+    if (!showHomePreview || previewComplete) return;
+    let live = true;
+    void previewStarterHomesInBackground(previewScope.elements, previewScope.boundary, previewScope.height, () => live, 12, result => {
+      if (live) setHomePreviewResult({ scope: previewScope, result, complete: false });
+    }).then(result => {
+      if (live && result) setHomePreviewResult({ scope: previewScope, result, complete: true });
+    }).catch(() => {
+      if (live) setHomePreviewResult({ scope: previewScope, complete: true, result: { elements: previewScope.elements, report: [], skipped: 'Lot screening could not finish. The base plan is unchanged.' } });
+    });
+    return () => { live = false; };
+  }, [showHomePreview, previewScope, previewComplete]);
+  const previewedHomeCount = screenedHomes?.report.filter(row => row.placed).length ?? 0;
+  const homePreviewScene = useMemo(() => {
+    if (!previewedHomeCount || !screenedHomes) return null;
+    return buildDrawingScene({
+      parcelId: parcel.ogc_fid ?? 'unknown',
+      schemeId: sceneSchemeId,
+      elements: screenedHomes.elements,
+      parcelGeometry: (parcel.geometry as import('geojson').Polygon | import('geojson').MultiPolygon | undefined) ?? null,
+      envelope: envelopeMeters ?? null,
+      context: neighbors,
+      schedule: null,
+      generator: planLineage?.generatorVersion ?? null,
+    });
+  }, [previewedHomeCount, screenedHomes, parcel.ogc_fid, parcel.geometry, sceneSchemeId, envelopeMeters, neighbors, planLineage?.generatorVersion]);
+  const openHomePreview = () => {
+    closeBuildablePlans();
+    setPlansWorkspaceOpen(false);
+    setHomesOpen(false);
+    setHouseStudy(null);
+    setHomePreviewChoice({ parcel: parcelIdStr, enabled: true });
+    setViewMode('3d');
+  };
+
   const projectPlans = useMemo(() => projectPlansFor(parcelIdStr), [parcelIdStr]);
   const lanesGoverningLoaded = false; // SP 2022SP-062-001 is not in the engine (theLanesRoute)
   const governingRulesLoaded = (isLanesParcel({ ogc_fid: parcelIdStr }) || projectPlans?.project.projectId === 'the-lanes-2500-w-heiman')
@@ -5828,6 +5881,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           siteBoundary={homeStudioBoundary}
           maxHeightFt={homeHeightLimitFt}
           governingRulesLoaded={governingRulesLoaded}
+          onPreviewHomes={canPreviewHomes ? openHomePreview : undefined}
           onCommitMixedHomes={(requests, lock, intent) => {
             const ok = handleConceptAssignments(requests, lock, intent);
             if (ok) handleSceneSelection(requests.map(r => r.houseId));
@@ -5898,6 +5952,22 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       {activeHome && <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-y border-emerald-200 bg-emerald-50 px-4 py-1 text-xs text-emerald-950">
         <span><strong>{activeHome.name} · site preview, not applied.</strong> The yield, site checks and underwriting figures describe the base scheme. Rooms are schematic zones (kitchen, baths, HVAC), not full interior design.</span>
         <button type="button" className="underline" onClick={() => setHouseStudy(null)}>Return to base scheme</button></div>}
+      {viewMode === '3d' && projectTab === 'planner' && canPreviewHomes && !activeHome && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-sky-200 bg-sky-50 px-4 py-1 text-xs text-sky-950" data-testid="catalog-home-preview">
+          <span role="status">
+            {!showHomePreview ? 'Unassigned lots show generic massing.' : !previewComplete && !previewedHomeCount ? 'Checking lots for compatible catalog models…' : screenedHomes?.skipped
+              ? screenedHomes.skipped : previewedHomeCount
+                ? `${previewedHomeCount} of ${previewScope.pads} unassigned lots show catalog models for preview only.`
+                : 'No catalog model cleared the geometry checks. Unassigned lots still show generic massing.'}
+            {showHomePreview && !previewComplete && previewedHomeCount > 0 && ' Checking remaining lots…'}
+            {showHomePreview && previewedHomeCount > 0 && ` Existing assignments and site checks are unchanged.${previewScope.height == null ? ' Parcel height limit not verified.' : ''}`}
+          </span>
+          <button type="button" className="font-medium underline"
+            onClick={() => showHomePreview ? setHomePreviewChoice({ parcel: parcelIdStr, enabled: false }) : openHomePreview()}>
+            {showHomePreview ? 'Show base plan' : 'Preview compatible homes'}
+          </button>
+        </div>
+      )}
       {!seedViewOn && !compact3d && <BuiltHeadline metrics={accessAwareMetrics} elements={elements} />}
       {!seedViewOn && !activeHome && scene && (scene.pools?.length || scene.buildings.some(b => b.use === 'apartments')) ? (
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 border-b border-gray-100 bg-white px-4 py-1 text-xs text-gray-600" data-testid="pool-status">
@@ -6245,15 +6315,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             >
               <React.Suspense fallback={<div className="h-full flex items-center justify-center text-sm text-gray-500">Loading 3D…</div>}>
               <Massing3D
-                still={lastRenderStill}
+                still={homePreviewScene ? null : lastRenderStill}
                 stillStyle={archStyle}
                 onBackTo2D={() => setViewMode('2d')}
-                elements={displayElements}
+                elements={homePreviewScene && screenedHomes ? screenedHomes.elements : displayElements}
                 parcelGeometry={plannerParcel?.geometry as import('geojson').Polygon | import('geojson').MultiPolygon | undefined}
                 envelope={envelopeMeters ?? undefined}
                 neighbors={neighbors}
                 edgeClassifications={edgeClassifications}
-                scene={scene}
+                scene={homePreviewScene ?? scene}
                 selectedId={sceneSelectedIds.length === 1 ? sceneSelectedIds[0] : null}
                 onSelect={scene ? (id => {
                   if (activeHome && id !== activeHome.house) setHouseStudy(null);
@@ -6261,10 +6331,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 }) : undefined}
                 topo={topo}
                 accessBreak={routeBreak}
-                homeCompare={!!activeHome}
+                homeCompare={!!activeHome || !!homePreviewScene}
+                previewOnly={!!homePreviewScene}
                 {...(activeHome && houseStudy?.focusToken ? { focusHomeId: activeHome.house, focusHomeToken: houseStudy.focusToken } : {})}
-                grossSf={seedViewOn || activeHome ? null : metrics?.totalBuiltSF}
-                savedPlanId={scene && savedRenderPlan?.parcel === scene.identity.parcelId && savedRenderPlan.revision === scene.identity.planRevision
+                grossSf={seedViewOn || activeHome || homePreviewScene ? null : metrics?.totalBuiltSF}
+                savedPlanId={!homePreviewScene && scene && savedRenderPlan?.parcel === scene.identity.parcelId && savedRenderPlan.revision === scene.identity.planRevision
                   ? savedRenderPlan.id : undefined}
               />
               </React.Suspense>

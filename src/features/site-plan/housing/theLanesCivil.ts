@@ -97,6 +97,7 @@ export function withLanesCivil(block: LanesBlock, data: LanesCivilData, grade: L
   // plans and still exports, without creating counted landscape polygons.
   roads[0]!.properties.referenceTrees = trees;
   roads[0]!.properties.referenceTopography = grade;
+  roads[0]!.properties.referenceLawnRing = block.site.coordinates[0];
   roads[0]!.properties.referenceCurbRuns = data.curbRuns;
   const homesAndGround = kept.flatMap(e => corrected.has(e.id) ? corrected.get(e.id) ?? [] : [e]);
   return { elements: [...homesAndGround, ...roads, ...walks], treeCount: trees.length };

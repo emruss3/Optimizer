@@ -37,32 +37,35 @@ export function isGeometryBackedHome(element: Element): boolean {
  *  gets either a fit-supported home or a reason). */
 export interface StarterReport { houseId: string; lot: string; placed: string | null; reason: string | null }
 
-type StarterResult = { elements: Element[]; report: StarterReport[]; skipped: string | null; deferred?: boolean };
+export type StarterResult = { elements: Element[]; report: StarterReport[]; skipped: string | null; deferred?: boolean };
+
+type ScreeningMode = 'starter' | 'preview';
 
 /** What the screening needs, or why it cannot run. */
-function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, maxHeightFt: number | null | undefined):
-  { houses: Element[]; height: number; candidates: ReturnType<typeof findHome>[] } | { skipped: string } {
+function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, maxHeightFt: number | null | undefined, mode: ScreeningMode):
+  { houses: Element[]; height: number | null; candidates: ReturnType<typeof findHome>[] } | { skipped: string } {
   const height = maxHeightFt != null && Number.isFinite(maxHeightFt) && maxHeightFt > 0 ? maxHeightFt : null;
   if (!siteBoundary) return { skipped: 'the parcel boundary is not a single polygon, so no lot could be screened' };
   // the height limit is required data: without it nothing is suggested (manual choice still works)
-  if (height == null) return { skipped: 'no height limit is recorded for this parcel yet, so no home was suggested automatically' };
+  if (height == null && mode === 'starter') return { skipped: 'no height limit is recorded for this parcel yet, so no home was suggested automatically' };
   const candidates = STARTERS.flatMap(id => {
     const design = findHome(id);
-    return design && roofHeight(design) <= height ? [design] : [];
+    return design && (height === null || roofHeight(design) <= height) ? [design] : [];
   });
   return { houses: residentialHomes(elements), height, candidates };
 }
 
 /** The screening, one lot at a time: yields after each lot so a long plan can run in slices. */
-function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: { houses: Element[]; height: number; candidates: ReturnType<typeof findHome>[] }): Generator<void, StarterResult> {
+function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: { houses: Element[]; height: number | null; candidates: ReturnType<typeof findHome>[] }, mode: ScreeningMode): Generator<StarterResult | undefined, StarterResult> {
   const { houses, height } = prep;
   const candidates = prep.candidates.filter((d): d is NonNullable<typeof d> => !!d);
   const lotName = (h: Element, plan: Element[]) => parentLotOf(h, plan)?.name ?? h.name ?? h.id;
   let plan = elements;
   const report: StarterReport[] = [];
   const used = new Map<string, number>();
+  let previewPublished = false;
   for (const house of houses) {
-    if (!isProvisionalPad(house)) { report.push({ houseId: house.id, lot: lotName(house, plan), placed: null, reason: null }); continue; }
+    if (!isProvisionalPad(house) || (mode === 'preview' && house.properties.housingAssignmentLocked === true)) { report.push({ houseId: house.id, lot: lotName(house, plan), placed: null, reason: null }); continue; }
     if (house.properties.townhome) { report.push({ houseId: house.id, lot: lotName(house, plan), placed: null, reason: 'an attached townhome pad: the suggested homes are detached' }); continue; }
     if (!parentLotOf(house, plan)?.properties.homeSetbacksFt) { report.push({ houseId: house.id, lot: lotName(house, plan), placed: null, reason: 'the lot carries no recorded setbacks to screen against' }); continue; }
     let first: string | null = null, placed: string | null = null;
@@ -76,12 +79,21 @@ function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: {
     for (const design of order) {
       const fit = placeHome(design, house, plan, siteBoundary, height);
       if (!fit.placement) { first ??= `${design.name}: ${fit.reason}`; continue; }
+      // placeHome requires a mapped approach; the permit gate alone requires explicit frontage evidence.
+      const evidence = fit.placement.evidence;
+      if (mode === 'preview' && !(evidence?.setbacksRecorded && evidence.siteBoundaryChecked)) {
+        first ??= 'Recorded setbacks or parcel-boundary checks are incomplete.';
+        continue;
+      }
       plan = fit.placement.elements.map(e => e.id !== house.id ? e : {
         ...e,
         properties: {
           ...e.properties,
-          housingAssignmentSource: 'starter',
-          housingFitReason: 'Suggested concept. Screened against the drawn lot, recorded setbacks, mapped access and the height limit. Grading and architectural sheets are not verified.',
+          housingAssignmentSource: mode === 'preview' ? 'preview' : 'starter',
+          ...(mode === 'preview' ? { housingAssignmentIntent: 'study' } : {}),
+          housingFitReason: mode === 'preview'
+            ? '3D preview only. Screened against drawn lot geometry and mapped access. Not assigned or verified for construction.'
+            : 'Suggested concept. Screened against the drawn lot, recorded setbacks, mapped access and the height limit. Grading and architectural sheets are not verified.',
           housingPreviousEnginePlan: house.properties.housePlan,
         },
       });
@@ -90,7 +102,10 @@ function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: {
       break;
     }
     report.push({ houseId: house.id, lot: lotName(house, plan), placed, reason: placed ? null : candidates.length ? `no suggested home fits (${first ?? 'none cleared'})` : 'no suggested home is under the height limit' });
-    yield;
+    // Paint the first usable model quickly, then refresh in batches rather than rebuilding 3D per lot.
+    const publish = mode === 'preview' && ((!previewPublished && placed != null) || report.length % 24 === 0);
+    if (publish && placed) previewPublished = true;
+    yield publish ? { elements: plan, report: [...report], skipped: null } : undefined;
   }
   return { elements: plan, report, skipped: null };
 }
@@ -106,10 +121,10 @@ export function placeStarterHomesWithReport(
   maxHeightFt: number | null | undefined,
   syncLots = MAX_PILOT_LOTS,
 ): StarterResult {
-  const prep = prepare(elements, siteBoundary, maxHeightFt);
+  const prep = prepare(elements, siteBoundary, maxHeightFt, 'starter');
   if ('skipped' in prep) return { elements, report: [], skipped: prep.skipped };
   if (prep.houses.length > syncLots) return { elements, report: [], skipped: null, deferred: true };
-  const run = screen(elements, siteBoundary!, prep);
+  const run = screen(elements, siteBoundary!, prep, 'starter');
   for (;;) { const r = run.next(); if (r.done) return r.value; }
 }
 
@@ -123,14 +138,41 @@ export async function placeStarterHomesInBackground(
   isCurrent: () => boolean,
   sliceMs = 12,
 ): Promise<StarterResult | null> {
-  const prep = prepare(elements, siteBoundary, maxHeightFt);
+  return screenInBackground(elements, siteBoundary, maxHeightFt, isCurrent, sliceMs, 'starter');
+}
+
+/** Fits real catalogue geometry for a disposable visual study, even when legal height is unknown.
+ * A known height still constrains fit. This result must never be committed to plan output. */
+export function previewStarterHomesInBackground(
+  elements: Element[],
+  siteBoundary: Element['geometry'] | null,
+  maxHeightFt: number | null | undefined,
+  isCurrent: () => boolean,
+  sliceMs = 12,
+  onProgress?: (partial: StarterResult) => void,
+): Promise<StarterResult | null> {
+  return screenInBackground(elements, siteBoundary, maxHeightFt, isCurrent, sliceMs, 'preview', onProgress);
+}
+
+async function screenInBackground(
+  elements: Element[],
+  siteBoundary: Element['geometry'] | null,
+  maxHeightFt: number | null | undefined,
+  isCurrent: () => boolean,
+  sliceMs: number,
+  mode: ScreeningMode,
+  onProgress?: (partial: StarterResult) => void,
+): Promise<StarterResult | null> {
+  if (!isCurrent()) return null;
+  const prep = prepare(elements, siteBoundary, maxHeightFt, mode);
   if ('skipped' in prep) return { elements, report: [], skipped: prep.skipped };
-  const run = screen(elements, siteBoundary!, prep);
+  const run = screen(elements, siteBoundary!, prep, mode);
   for (;;) {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
     for (;;) {
       const r = run.next();
       if (r.done) return isCurrent() ? r.value : null;
+      if (r.value && onProgress && isCurrent()) onProgress(r.value);
       if ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0 > sliceMs) break;
     }
     await new Promise(res => setTimeout(res, 0));
