@@ -21,7 +21,15 @@ describe('original home portfolio', () => {
     render(<OriginalHomePortfolio query="" />);
     expect(screen.getAllByRole('link',{name:'Published builder floor plans'})).toHaveLength(4);
     expect(screen.getByRole('link',{name:'Builder plans for a different lot'})).toHaveAttribute('href',expect.stringContaining('SV035'));
-    expect(screen.getAllByText('Source floor plan not verified')).toHaveLength(5);
+    expect(screen.getAllByText('Source floor plan not verified')).toHaveLength(4);
+  });
+  it('links both address-specific Warwick plans to the exact listing gallery', () => {
+    render(<OriginalHomePortfolio query="Warwick" />);
+    for (const name of ['Main level plan','Upper level plan']) {
+      expect(screen.getByRole('link',{name})).toHaveAttribute('href',expect.stringContaining('/RTC3642336/'));
+    }
+    expect(screen.getByText(/This property’s listing includes both floor-plan drawings/)).toBeInTheDocument();
+    expect(screen.queryByText('Source floor plan not verified')).not.toBeInTheDocument();
   });
   it('opens two schematic levels and identifies the unresolved Conar entry', () => {
     const {container}=render(<OriginalHomePortfolio query="Conar" />);

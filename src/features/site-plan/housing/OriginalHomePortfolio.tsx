@@ -22,7 +22,7 @@ export default function OriginalHomePortfolio({ query }: { query: string }) {
   return (
     <section className="published-plans" aria-labelledby="tn-original-portfolio">
       <h3 id="tn-original-portfolio">Middle Tennessee design series</h3>
-      <p>Edited reference images show the inspiration for each design. Builder floor plans, when available, describe those reference homes. Our 3D renders and concept layouts are separate studies and are not available for lot placement.</p>
+      <p>Edited reference images show the inspiration for each design. Property and builder floor plans, when available, describe those reference homes. Our 3D renders and concept layouts are separate studies and are not available for lot placement.</p>
       <div className="original-home-grid">
         {designs.map(([id, name, market]) => {
           const plan = PORTFOLIO_FLOOR_PLANS[id];
@@ -52,6 +52,12 @@ export default function OriginalHomePortfolio({ query }: { query: string }) {
                 <strong>{planSource.model}</strong>
                 {planSource.status === 'missing' ? (
                   <span>Source floor plan not verified</span>
+                ) : planSource.status === 'property' ? (
+                  <div className="portfolio-card-actions" aria-label="Property floor plans">
+                    {planSource.levels.map(level => (
+                      <a key={level.label} href={level.url} target="_blank" rel="noopener noreferrer">{level.label} plan</a>
+                    ))}
+                  </div>
                 ) : (
                   <a href={planSource.plansUrl} target="_blank" rel="noopener noreferrer">
                     {planSource.status === 'variant' ? 'Builder plans for a different lot' : 'Published builder floor plans'}

@@ -11,7 +11,14 @@ type MissingPlan = {
   provenanceUrl: string;
   note: string;
 };
-export type PortfolioPlanSource = PublishedPlan | MissingPlan;
+type PropertyPlan = {
+  status: 'property';
+  model: string;
+  provenanceUrl: string;
+  levels: readonly { label: string; url: string }[];
+  note: string;
+};
+export type PortfolioPlanSource = PublishedPlan | MissingPlan | PropertyPlan;
 
 // Published drawings describe the third-party reference, never the modeled catalog study.
 export const PORTFOLIO_PLAN_SOURCES = {
@@ -22,13 +29,17 @@ export const PORTFOLIO_PLAN_SOURCES = {
   },
   br02: {
     status: 'missing', model: '2022 Rosebrooke Parade of Homes',
-    provenanceUrl: 'https://nashvilleinteriors.com/article/taking-home-designs-pulse-at-the-pinnacle-financial-partners-2022-parade-of-homes/',
-    note: 'The cover illustration is attributed to the event. The specific house and drawing set are not verified.',
+    provenanceUrl: 'https://issuu.com/hbamt/docs/planbook-october-23-2022',
+    note: 'The official 2022 event planbook is available. The illustration has not been matched to a specific planbook entry.',
   },
   gh01: {
-    status: 'missing', model: '1715 Warfield Drive · P. Shea Design',
-    provenanceUrl: 'https://www.coldwellbanker.com/tn/nashville/1715-warfield-dr/lid-P00800000HLKhrYsiKrJGZc7m04RZocjds6c1rOc',
-    note: 'The listing identifies the property and designer. No matching floor-plan sheets were verified.',
+    status: 'property', model: '1715 Warfield Drive · P. Shea Design',
+    provenanceUrl: 'https://www.nashvillesmls.com/listing/3642336-1715-warfield-dr-nashville-tn-37215/',
+    levels: [
+      { label: 'Main level', url: 'https://feed-images.rewhosting.com/realtracs/jpeg/Property/RTC3642336/67fdc3ce92e6f3120b3f65c1d140fbb2-o.jpg' },
+      { label: 'Upper level', url: 'https://feed-images.rewhosting.com/realtracs/jpeg/Property/RTC3642336/5df5d641a04d083eb8497bd001c7f2fe-o.jpg' },
+    ],
+    note: 'This property’s listing includes both floor-plan drawings. They are listing drawings, not an as-built or construction set.',
   },
   gh02: {
     status: 'missing', model: '4502 Belmont Park Terrace, Unit A',
