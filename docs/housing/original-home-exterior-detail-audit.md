@@ -22,3 +22,7 @@ The plan-driven model now cuts a real aperture in the door leaf and models the r
 ## Portfolio batch 2
 
 The four updated street images are rendered from the revised authored exterior geometry. The model files exclude the illustrative landscaping. Build from the original extracted building assets using `scripts/housing-preview/portfolio/revise.py`; `verify.py` checks the replacement geometry before publishing the images. No floor plans, lot-fit rules, or Lane designs were changed.
+
+## Schematic floor plans
+
+Lockwood, Conar, Hardeman and Dogwood now have main and upper studies. They use the exterior study dimensions rather than resurrecting unrelated legacy plans. Stair cores stack, doors connect actual shared walls, and the plans distinguish conditioned rooms from porches and the two modeled garage bays. Conar's front entry is proposed, not modeled. No lot-placement, verified program or construction-drawing status was changed.

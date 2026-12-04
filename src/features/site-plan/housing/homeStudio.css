@@ -556,5 +556,22 @@
 
 .original-home-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 10px; }
 .original-home-grid article { margin: 0; padding: 9px; }
-.original-home-grid img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 5px; margin-bottom: 7px; }
+.original-home-grid img { display: block; width: 100%; aspect-ratio: 16 / 9; height: auto; object-fit: cover; border-radius: 5px; margin-bottom: 7px; }
 .original-home-grid h4 { margin-bottom: 0; }
+
+.portfolio-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0 1px; font-size: 13px; }
+.portfolio-card-actions a { text-decoration: underline; text-underline-offset: 2px; }
+.portfolio-floor-dialog { max-width: min(1080px, calc(100vw - 24px)); width: 100%; max-height: calc(100dvh - 32px); border: 1px solid #cfdad1; border-radius: 12px; padding: 22px; background: #fffdf8; color: #223c33; }
+.portfolio-floor-dialog::backdrop { background: rgb(17 29 25 / 58%); }
+.portfolio-floor-dialog > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.portfolio-floor-dialog h3 { margin: 3px 0 8px; }
+.portfolio-floor-dialog > p { max-width: 82ch; margin: 3px 0 16px; }
+.portfolio-diagrams { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.portfolio-diagrams figure { margin: 0; padding: 10px 8px 4px; border: 1px solid #dadfd7; border-radius: 7px; }
+.portfolio-diagrams figcaption { text-align: center; font-size: 14px; font-weight: 650; }
+.portfolio-diagrams svg { display: block; width: 100%; height: auto; }
+.portfolio-floor-dialog .portfolio-plan-status { margin: 14px 0 0; font-size: 12px; color: #506353; }
+@media (max-width: 650px) {
+  .portfolio-floor-dialog { padding: 14px; }
+  .portfolio-diagrams { grid-template-columns: 1fr; }
+}
