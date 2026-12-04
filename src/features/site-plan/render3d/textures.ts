@@ -427,7 +427,9 @@ export class Surfaces {
       m.map = map;
       m.bumpMap = null;
       m.normalMap = normal;
-      m.normalScale.set(relief * normalGain, relief * normalGain);
+      if (this.photographic && kind === 'grass') normal.repeat.set(0.36, 0.36);
+      const strength = relief * normalGain * (this.photographic && kind === 'grass' ? 0.45 : 1);
+      m.normalScale.set(strength, strength);
       m.roughnessMap = roughness;
       m.roughness = roughness ? 1 : entry.roughness;
       m.needsUpdate = true;
@@ -581,7 +583,7 @@ export class Surfaces {
     } else {
       const t = DRAW[kind === 'pavers' || kind === 'fresh-asphalt' ? 'asphalt' : kind]();
       this.tiles.set(kind, t);
-      const bump = this.photographic && (kind === 'siding' || kind === 'batten' || kind === 'panel') ? t.bumpScale * 0.46 : t.bumpScale;
+      const bump = this.photographic && (kind === 'siding' || kind === 'batten' || kind === 'panel') ? t.bumpScale * 0.46 : this.photographic && kind === 'grass' ? 0.0035 : t.bumpScale;
       const drawn = new THREE.MeshStandardMaterial({ vertexColors: true, map: t.map, bumpMap: t.bump, bumpScale: bump, roughness: t.roughness, metalness: t.metalness ?? 0 });
       // Lawn sheets share elevations with paved walks on topo; bias grass into the depth buffer
       // so sidewalks stay readable when draping leaves them nearly coplanar.

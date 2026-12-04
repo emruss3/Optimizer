@@ -67,13 +67,21 @@ describe('biogarden landscape render', () => {
     const elements = [bed, reserve, walk];
     const source = JSON.stringify(elements);
     const data = buildMassingData(elements);
-    const model = buildSiteModel(data, { keepParts: true, noContext: true, light: true });
+    const model = buildSiteModel(data, { keepParts: true, noContext: true });
+    const lite = buildSiteModel(data, { keepParts: true, noContext: true, light: true });
     const review = buildSiteModel(data, { keepParts: true, noContext: true, review: true });
     try {
       expect(data.polygons.find(p => p.id === bed.id)?.stormwaterRole).toBe('basin-footprint');
       expect(data.polygons.find(p => p.id === reserve.id)?.stormwaterRole).toBe('reservation');
       const plants = model.parts.filter(p => p.owner.startsWith('stormwater:biogarden:') && p.owner.endsWith(':planting'));
       const path = data.polygons.find(p => p.id === walk.id)!.polygon;
+      const edge = model.parts.find(p => p.owner.endsWith(':turf-edge'));
+      expect(edge).toBeDefined();
+      const blades = edge!.geometry.getAttribute('position');
+      expect(blades.count).toBeGreaterThan(0);
+      expect(blades.count).toBeLessThanOrEqual(3300);
+      for (let i = 0; i < blades.count; i++) expect(pointInPolygon(blades.getX(i), blades.getY(i), path)).toBe(false);
+      expect(lite.parts.some(p => p.owner.endsWith(':turf-edge'))).toBe(false);
       expect(plants.length).toBeGreaterThanOrEqual(2);
       const channels = model.parts.filter(p => p.owner.endsWith(':channel'));
       expect(channels.length).toBeGreaterThan(0);
@@ -101,7 +109,7 @@ describe('biogarden landscape render', () => {
       expect(model.parts.some(p => p.owner.startsWith('stormwater:') && p.slot === 'water')).toBe(false);
       expect(review.parts.some(p => p.owner.endsWith(':planting'))).toBe(false);
       expect(JSON.stringify(elements)).toBe(source);
-    } finally { model.dispose(); review.dispose(); }
+    } finally { model.dispose(); lite.dispose(); review.dispose(); }
   });
 });
 
@@ -134,6 +142,7 @@ if (process.env.BIOGARDEN_PROOF_DIR) it('exports a biogarden beside a street and
   camera.position.set(px, narrow ? 1.85 : 2.65, -py);
   camera.lookAt(target);
   const { glb, job } = await buildRenderJob(data, scene, { style: 'infill', housingProofLook: { noContext: true, omitParkedCars: true } });
+  expect(job.mesh_groups.some(group => group.owner.endsWith(':turf-edge'))).toBe(true);
   const anchors = [[5, width * .36], [8, width * .52], [12, width * .6], [16, width * .7]].map(([e, n], i) => {
     const [a, b] = local(e!, n!);
     return { id: `bed-${i}`, position_ft: [a! / .3048, b! / .3048, -.24 / .3048] as [number, number, number], expected_px: {} };

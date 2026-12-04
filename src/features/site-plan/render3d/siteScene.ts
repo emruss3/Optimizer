@@ -1194,6 +1194,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       put('plain|flat', walkScoring(w.path, w.widthM, GROUND.walkRibbon, pavedAt), [145, 136, 122, 255]);
     }
   }
+  let gardenTurfBudget = opts.light ? 0 : 3200;
   for (const p of data.polygons) {
     if (p.building) continue;
     const m = real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''];
@@ -1235,9 +1236,20 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
           };
           const planted = polygonClipping.intersection(piece, shape.mulchBand);
           const stone = shape.channelBands.flatMap(band => polygonClipping.intersection(piece, band));
-          for (const turf of polygonClipping.difference(piece, shape.mulchBand)) {
+          const turfBanks = polygonClipping.difference(piece, shape.mulchBand);
+          for (const turf of turfBanks) {
             owner = `${base}:bank`;
             put('grass|flat', surface(turf), LAWN, true);
+          }
+          // Only break the bed/lawn seam, not the whole lawn. Roots are
+          // weighted to the actual displayed bank height; blades never cross
+          // onto the bed, the walk or other non-turf surfaces.
+          if (gardenTurfBudget > 0 && turfBanks.length) {
+            owner = `${base}:turf-edge`;
+            const edge = turfContact(planted, turfBanks, shape.z,
+              (x, y) => paved.some(p => contains(p, x, y)), Math.min(1100, gardenTurfBudget));
+            if (edge) gardenTurfBudget -= edge.getAttribute('position').count / 3;
+            put('plain|fringe', edge, [104, 121, 76, 255], true);
           }
           const plantingBeds = planted.flatMap(bed => polygonClipping.difference(bed, ...stone));
           for (const bed of plantingBeds) {
