@@ -17,7 +17,7 @@ import { aerialShot, aimedSubject, approachShots, prominentSubject, shotUnavaila
 import { FrameLog, pixelDiff, pixelMeans } from './renderDiagnostics';
 import { customFrom } from './cameraLabel';
 import { choosePlace, CLOSE_BARS, measureSeen, PARTIAL_FRAME_BARS, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
-import { CAMERA_IDLE_MS, LARGE_SITE_BUILDINGS, isMotionFrame } from './interactionBudget';
+import { CAMERA_IDLE_MS, elapsedDamping, LARGE_SITE_BUILDINGS, ORBIT_DAMPING, isMotionFrame } from './interactionBudget';
 import { renderQuality } from './quality';
 import { poolDeckShot } from './poolDeckShot';
 import { ArchStylePicker } from '../ui/ArchStylePicker';
@@ -691,7 +691,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const camera = new THREE.PerspectiveCamera(AERIAL_FOV, Math.max(0.1, el.clientWidth / Math.max(1, el.clientHeight)), 0.305, Math.max(googleActive ? 22000 : 609.6, E * 80));
     const controls = new OrbitControls(camera, cv);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.12;
+    controls.dampingFactor = ORBIT_DAMPING;
     controls.maxPolarAngle = Math.PI / 2;
     controls.minDistance = 8;
     controls.maxDistance = E * 12;
@@ -735,17 +735,18 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     };
     // frame times for diagnosis (?debug=render): moving = rAF to rAF while the camera moves; settled = the settled pass's own time
     const movingLog = new FrameLog(), settledLog = new FrameLog();
-    let lastFrameAt = 0;
+    let lastFrameAt: number | null = null;
     const draw = () => {
       raf = 0;
       // a frame before the sun is placed would be drawn in the dark and thrown away
       if (!rig.current?.lit) return;
+      const t = performance.now();
+      if (progressive) controls.dampingFactor = !dragging && lastFrameAt != null ? elapsedDamping(t - lastFrameAt) : ORBIT_DAMPING;
       controls.update();
       try {
-        const t = performance.now();
         if (progressive) moving = isMotionFrame(frames, dragging, lastCameraChange, t);
-        if (moving && lastFrameAt) movingLog.add(t - lastFrameAt);
-        lastFrameAt = moving ? t : 0;
+        if (moving && lastFrameAt != null) movingLog.add(t - lastFrameAt);
+        lastFrameAt = moving ? t : null;
         const tiles = google.current;
         if (googleActive && tiles) {
           if (tiles.group.parent !== stage.scene) stage.scene.add(tiles.group);
@@ -778,7 +779,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       clearTimeout(settle);
       if (!dragging) settle = setTimeout(() => { moving = false; request(); }, progressive ? CAMERA_IDLE_MS : 160);
     };
-    const startMoving = () => { clearTimeout(settle); dragging = true; moving = true; };
+    const startMoving = () => { clearTimeout(settle); dragging = true; moving = true; controls.dampingFactor = ORBIT_DAMPING; };
     const stopMoving = () => { dragging = false; scheduleSettle(); };
     // ?debug=render: what is drawn, frame times, and the same pose through the moving and the settled pass (rendering brief 11-29)
     const debugRender = typeof window !== 'undefined' && (new URLSearchParams(window.location.search).get('debug') === 'render' || !!(window as unknown as { __renderDebug?: boolean }).__renderDebug);
