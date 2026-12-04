@@ -1,4 +1,5 @@
 import { detailCatalogHome, detailFrontageJoinery, detailExteriorPilot, detailEnvelopeFinish, detailDepthFinish, detailRoofJoinery, detailMaterialRelief, detailOakviewJoinery, type ExteriorDetail } from './exteriorDetails';
+import { ORIGINAL_BUILDER_COLLECTION } from './originalBuilderCollection';
 import { GUIDED_SMALL_LOT_DESIGNS } from './guidedSmallLotDesigns';
 import { COMPACT_LOT_DESIGNS } from './compactLotDesigns';
 import { SUBURBAN_DESIGNS } from './suburbanDesigns';
@@ -651,6 +652,7 @@ const BASE_HOME_DESIGNS: HomeDesign[] = [
       ),
     ],
   },
+  ...ORIGINAL_BUILDER_COLLECTION,
   ...GUIDED_SMALL_LOT_DESIGNS,
   ...COMPACT_LOT_DESIGNS,
   ...MIDDLE_TENNESSEE_DESIGNS,

@@ -11,6 +11,7 @@ import type { HomeDesign } from './originalDesigns';
 import { HOME_DESIGNS, isRetiredHomeDesign, SELECTABLE_HOME_DESIGNS } from './originalDesigns';
 import PublishedSmallLotPlans from './PublishedSmallLotPlans';
 import OriginalHomePortfolio from './OriginalHomePortfolio';
+import { ORIGINAL_BUILDER_COLLECTION } from './originalBuilderCollection';
 import { OAKVIEW_ID } from './guidedSmallLotDesigns';
 import { designBounds, program } from './drawings';
 import { modelExterior } from './elevationAssets';
@@ -55,6 +56,8 @@ interface Props {
   onPreviewHomes?: (() => void) | undefined;
   onCommitMixedHomes?: MixedHomeCommit;
 }
+
+const ORIGINAL_COLLECTION_IDS = new Set([OAKVIEW_ID, ...ORIGINAL_BUILDER_COLLECTION.map(home => home.id)]);
 
 const ACCESS_LABEL: Record<HomeDesign['parking'], string> = {
   front: 'Front-load garage', rear: 'Rear-load garage', side: 'Side-load garage', pad: 'Surface pad',
@@ -149,8 +152,8 @@ export default function BuildablePlansWorkspace({
       return linked.length ? linked : [...WEST_HEIMAN_DESIGNS];
     }
     if (collection === 'compact') return [];
-    if (collection === 'original') return SELECTABLE_HOME_DESIGNS.filter(d => d.id === OAKVIEW_ID);
-    return collection === 'suburban' ? SELECTABLE_HOME_DESIGNS.filter(d => /\bsuburban\b/i.test(d.setting)) : SELECTABLE_HOME_DESIGNS;
+    if (collection === 'original') return SELECTABLE_HOME_DESIGNS.filter(d => ORIGINAL_COLLECTION_IDS.has(d.id));
+    return collection === 'suburban' ? SELECTABLE_HOME_DESIGNS.filter(d => !ORIGINAL_COLLECTION_IDS.has(d.id) && /\bsuburban\b/i.test(d.setting)) : SELECTABLE_HOME_DESIGNS;
   }, [project, collection]);
   const libraryRows = useMemo(() => {
     const query = planQuery.trim().toLowerCase();
@@ -274,7 +277,7 @@ export default function BuildablePlansWorkspace({
                   <HousingReferenceStudies query={planQuery} access={planAccess} beds={planBeds} />
                 </>
               )}
-              {collection === 'original' && <h3>Original small-lot plans</h3>}
+              {collection === 'original' && <h3>Original authored plans</h3>}
               {collection === 'project' && <h3>The Lanes · Types A–H</h3>}
               {collection !== 'compact' && <p role="status">{libraryRows.length} of {libraryDesigns.length} authored designs shown. Fit is checked in the lot designer.</p>}
               {collection !== 'compact' && collection !== 'original' && !libraryRows.length && <p>No designs match these filters.</p>}

@@ -416,6 +416,54 @@
           "bytes": 276744
         }
       }
+    },
+    "tn-alder-mews-v1": {
+      "fingerprint": "cc233ff6",
+      "revision": "6",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "ea015acf1c6b2d0e100203cf115b5f82d4dc30f1c7bfebf3d9311e3f21f8cb7e",
+          "bytes": 324896
+        },
+        "rear": {
+          "sha256": "7f365cbceee2458274167a8604213bda0b664d02ed8aeed15adc173a8db318a4",
+          "bytes": 292638
+        }
+      }
+    },
+    "tn-cedar-run-cottage-v1": {
+      "fingerprint": "3ccf9138",
+      "revision": "6",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "c5fd7fba3792c6f172fe68b8af47c6036f0d3955f7c4141bbb668e083a2db0ff",
+          "bytes": 312132
+        },
+        "rear": {
+          "sha256": "1df56c34cd1801221e17589e4a7e9024bb9577216336ddc0a10c1ab1d95403be",
+          "bytes": 220034
+        }
+      }
+    },
+    "tn-marrow-glen-v1": {
+      "fingerprint": "e0bab314",
+      "revision": "6",
+      "width": 1920,
+      "height": 1080,
+      "views": {
+        "front": {
+          "sha256": "39dc922304d9fd12be995feb8d9e1e8cfdedd2777e8f88e23f08d3305244355a",
+          "bytes": 282686
+        },
+        "rear": {
+          "sha256": "e2a176dc648b2fc5ef6f84ef9a3d88d8de7980f668422b6fd4f3fc305435602a",
+          "bytes": 236808
+        }
+      }
     }
   }
 }

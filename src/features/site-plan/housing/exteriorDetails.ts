@@ -30,6 +30,9 @@ export interface ExteriorDetail {
 
 /** Appearance-only revisions. Floor polygons, threshold anchors and the parking rules remain unchanged. */
 const details: Readonly<Record<string, ExteriorDetail>> = {
+  'tn-cedar-run-cottage-v1': { porches: ['timber'], overhangFt: [1.3] },
+  'tn-marrow-glen-v1': { porches: ['masonry'], garage: 'painted', overhangFt: [1.25, .8, 1.05] },
+  'tn-alder-mews-v1': { porches: ['square'], garage: 'dark', overhangFt: [1.05, 1, 1.05] },
   'tn-stonegate-two-story-v1': { porches: ['masonry', 'timber'], gableCladding: { color: '#c9c0ad', finish: 'board' }, garage: 'dark', overhangFt: [1.15, 1.3] },
   'tn-willowbend-ranch-v1': { porches: ['timber', 'timber'], gableCladding: { color: '#c3bfae', finish: 'board' }, garage: 'wood', overhangFt: [1.6, 1.5] },
   'tn-alley-row-v1': { porches: ['masonry'], cornice: true, garage: 'dark' },
@@ -60,6 +63,9 @@ const frontageJoinery: Readonly<Record<string,'craft'|'quiet'>> = {
 };
 
 const frontageFinishes: Readonly<Record<string, [NonNullable<ExteriorDetail['joinery']>, NonNullable<ExteriorDetail['frontageFinish']>]>> = {
+  'tn-cedar-run-cottage-v1': ['craft', 'timber'],
+  'tn-marrow-glen-v1': ['quiet', 'stone'],
+  'tn-alder-mews-v1': ['quiet', 'iron'],
   'tn-alley-row-v1': ['quiet', 'iron'],
   'tn-motor-court-v1': ['craft', 'stone'],
   'tn-garden-infill-v1': ['craft', 'timber'],
