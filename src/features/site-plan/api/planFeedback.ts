@@ -287,14 +287,17 @@ export function engineFeedbackLine(fb: {
   own_ids?: string[]; own_pattern?: string; pinned?: boolean; guidance_ids?: string[]; guidance?: 'won' | 'lost';
   /** apartments (release feedback-steer-mf-1): whether the parcel's own notes could be built, and the counts the lessons were judged on */
   own?: 'applied' | 'failed'; units?: { notes?: number; lessons?: number }; fails?: { notes?: number; lessons?: number };
-} | null | undefined): { state: 'on' | 'skipped'; text: string } | null {
+} | null | undefined, shown?: string | null): { state: 'on' | 'skipped'; text: string } | null {
   if (!fb) return null;
+  // the note's plan won the comparison but is not drawn yet (owner, 12-04: the line said "on the sheet" while two loops
+  // were still showing): say so until the sheet shows it
+  const drawn = shown == null || shown === 'yours';
   const own = fb.own_ids?.length ?? 0, others = fb.guidance_ids?.length ?? 0;
   const parts: string[] = [];
   const notes = `your ${own} note${own === 1 ? '' : 's'} on this parcel`;
   const pattern = fb.own_pattern?.replace(/_/g, ' ');
   if (own && fb.own === 'failed') parts.push(`${notes} could not be built, so the engine's own plan is shown`);
-  else if (own) parts.push(`${notes}${pattern ? (fb.pinned || fb.own === 'applied' ? ` (the ${pattern} pattern is on the sheet)` : ` (the ${pattern} pattern placed no homes, so the competition's best is shown)`) : ''}`);
+  else if (own) parts.push(`${notes}${pattern ? (fb.own === 'applied' || (fb.pinned && drawn) ? ` (the ${pattern} pattern is on the sheet)` : fb.pinned ? ` (the ${pattern} pattern won the comparison and is being put on the sheet)` : ` (the ${pattern} pattern placed no homes, so the competition's best is shown)`) : ''}`);
   const u = fb.units, f = fb.fails;
   const why = u?.lessons != null && u?.notes != null && f?.lessons != null && f?.notes != null
     ? u.lessons < u.notes ? `${u.lessons} homes against ${u.notes}` : `${f.lessons} failed checks against ${f.notes}`
