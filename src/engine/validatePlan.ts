@@ -138,6 +138,9 @@ export function validatePlanElements(elements: Element[]): PlanValidation {
       // A drive aisle legitimately meets parking bays edge-to-edge; the area
       // threshold below is what separates adjacency from overlap.
       if (bboxesDisjoint(a.box, b.box)) continue;
+      // Two drives that run into each other are one paved surface where they join (2700 Charlotte Ave, 12-03: the
+      // podium's garage entry and the drive the app draws to its portal shared 2 m², and the whole plan was thrown out).
+      if (a.el.type === 'circulation' && b.el.type === 'circulation') continue;
       let areaM2 = 0;
       try {
         const inter = polyclip.intersection(

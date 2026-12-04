@@ -59,6 +59,46 @@ export function compositionWords(note: string | null | undefined, buildings: num
   return buildings === 1 ? 'one building' : `${countWord(buildings)} buildings`;
 }
 
+/**
+ * How many physical buildings the elements are: footprints that touch or overlap (within `tolM`, plan metres) are one
+ * building (owner, 12-03, 2700 Charlotte Ave: "This is one building, not 4" — a wrap's wings are drawn as separate
+ * elements around its garage).
+ */
+export function physicalBuildingCount(buildings: Element[], tolM = 1.5): number {
+  const rings = buildings.map(b => (b.geometry?.coordinates?.[0] ?? []) as number[][]);
+  const boxes = rings.map(r => {
+    const xs = r.map(p => p[0] ?? 0), ys = r.map(p => p[1] ?? 0);
+    return [Math.min(...xs) - tolM, Math.min(...ys) - tolM, Math.max(...xs) + tolM, Math.max(...ys) + tolM];
+  });
+  const segDist = (px: number, py: number, ax: number, ay: number, bx: number, by: number) => {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
+    return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+  };
+  const inside = (x: number, y: number, r: number[][]) => {
+    let c = false;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xi, yi] = [r[i]![0] ?? 0, r[i]![1] ?? 0], [xj, yj] = [r[j]![0] ?? 0, r[j]![1] ?? 0];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi || 1e-12) + xi) c = !c;
+    }
+    return c;
+  };
+  const near = (a: number[][], b: number[][]) => a.some(p => {
+    const x = p[0] ?? 0, y = p[1] ?? 0;
+    if (inside(x, y, b)) return true;
+    for (let i = 1; i < b.length; i++) if (segDist(x, y, b[i - 1]![0] ?? 0, b[i - 1]![1] ?? 0, b[i]![0] ?? 0, b[i]![1] ?? 0) <= tolM) return true;
+    return false;
+  });
+  const parent = rings.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
+  for (let i = 0; i < rings.length; i++) for (let j = i + 1; j < rings.length; j++) {
+    const a = boxes[i]!, b = boxes[j]!;
+    if (a[0]! > b[2]! || b[0]! > a[2]! || a[1]! > b[3]! || b[1]! > a[3]!) continue;
+    if (near(rings[i]!, rings[j]!) || near(rings[j]!, rings[i]!)) parent[find(i)] = find(j);
+  }
+  return new Set(rings.map((_, i) => find(i))).size;
+}
+
 /** The parking strategy / regime in words. */
 export function parkingWords(metrics: SiteMetrics | null, stalls: number | null): string {
   const regime = (metrics?.parkingRegime ?? '').toLowerCase();
@@ -120,10 +160,11 @@ export function builtSummary(metrics: SiteMetrics | null, elements: Element[]): 
   const stalls = split ? parkingSupplyForAdequacy(counts) : (counts.drawn ?? counts.reported);
   const stallsPerUnit = !split && stalls != null && units > 0 ? Math.round((stalls / units) * 10) / 10 : null;
 
-  const composition = compositionWords(buildings[0].properties?.compositionNote as string | undefined, buildings.length);
+  const physical = physicalBuildingCount(buildings);
+  const composition = compositionWords(buildings[0].properties?.compositionNote as string | undefined, physical);
   const parking = parkingWords(metrics, stalls);
 
-  const where = `${buildings.length === 1 ? 'one' : countWord(buildings.length)} ${stories != null ? `${stories}-story ` : ''}building${buildings.length === 1 ? '' : 's'}`;
+  const where = `${physical === 1 ? 'one' : countWord(physical)} ${stories != null ? `${stories}-story ` : ''}building${physical === 1 ? '' : 's'}`;
   const headline = [
     `${units} ${noun} in ${where}`,
     gsf != null ? `${gsf.toLocaleString()} GSF` : null,
@@ -140,7 +181,7 @@ export function builtSummary(metrics: SiteMetrics | null, elements: Element[]): 
     residual,
   ].filter(Boolean).join(' · ');
 
-  return { units, buildings: buildings.length, stories, gsf, stalls, stallsPerUnit, mix, mixUnits: recon.mixUnits, unitResidual: recon.residual, composition, parking, headline, detail };
+  return { units, buildings: physical, stories, gsf, stalls, stallsPerUnit, mix, mixUnits: recon.mixUnits, unitResidual: recon.residual, composition, parking, headline, detail };
 }
 
 export const BuiltHeadline: React.FC<{ metrics: SiteMetrics | null; elements: Element[] }> = ({ metrics, elements }) => {

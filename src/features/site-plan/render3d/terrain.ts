@@ -449,12 +449,22 @@ export function gradeMassingSite(data: MassingData): Grade | null {
     for (const p of slab.polygon[0] ?? []) points.push([p[0] ?? 0, p[1] ?? 0]);
     footprints.set(slab.id, points);
   }
+  // a building the scene walks around (massingData: a 12 ft walk centred on the footprint) stands on a level terrace: the
+  // outer half of that walk and the planting strip beside it
+  const walkHalf = new Map<string, number>();
+  for (const w of data.walks ?? []) {
+    const id = String(w.id ?? '').replace(/:\d+$/, '');
+    if (id && !w.strip) walkHalf.set(id, Math.max(walkHalf.get(id) ?? 0, w.widthM / 2 + TERRACE_STRIP_M));
+  }
   const buildings = [...footprints]
-    .map(([id, points]) => ({ id: String(id), ring: convexHull(points) }))
+    .map(([id, points]) => ({ id: String(id), ring: convexHull(points), ...(walkHalf.has(String(id)) ? { apronM: walkHalf.get(String(id))! } : {}) }))
     .filter(b => b.ring.length >= 3);
+  // the drawn apron from a drive's mouth out to the street ramps down to the street on the ground's tie-in; on the
+  // site's paved plane it stood above the road as a slab (2700 Charlotte Ave, 12-03: "What's happening with the road")
+  const graded = (q: { id?: string; building?: unknown; kind?: string }) => !q.building && GRADED_KINDS.includes(q.kind ?? '') && !String(q.id ?? '').startsWith('illustration:street-connection');
   const ring = (q: { polygon: number[][][] }) => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
   const paved = data.polygons
-    .filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? ''))
+    .filter(graded)
     .map(ring)
     .filter(r => r.length >= 3);
   // a plan that carries its street centrelines gets designed streets (render3d/streetDesign): a profile along each, the
@@ -462,10 +472,34 @@ export function gradeMassingSite(data: MassingData): Grade | null {
   const lines = (data.streetLines ?? []).filter(l => l.path.length >= 2).map(l => ({ id: l.id, line: l.path.map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]), ...(l.privateLane ? { privateLane: true } : {}) }));
   if (lines.length) {
     const streets = data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3);
-    const others = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? '') && !['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3);
+    const others = data.polygons.filter(q => graded(q) && !['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3);
     return gradeDesigned(data.terrain, buildings, streets, others, lines);
   }
   return gradeSite(data.terrain, buildings, paved, data.structures ?? []);
+}
+
+/** The planting strip beyond a building's walk, level with it, metres: about one cell of the lattice the live view lays
+ *  the ground on (siteScene, 6 m), so the ground drawn beside the walk does not rise over it or tip it. */
+export const TERRACE_STRIP_M = 6;
+
+/**
+ * The level walk around a building (owner, 12-03, 2700 Charlotte Ave: "We need to clean up the sidwalks so that they are
+ * flat"): out to `apronM` from its footprint the ground is the pad, so the walk drawn there is level with the floor; the
+ * tie-in to the existing ground starts beyond it. Returns which building's apron a point is on, or null.
+ */
+function apronAt(buildings: Array<{ ring: Array<[number, number]>; apronM?: number }>, boxes: ReadonlyArray<readonly [number, number, number, number]>): (x: number, y: number) => number | null {
+  const withApron = buildings.map((b, i) => (b.apronM && b.apronM > 0 ? i : -1)).filter(i => i >= 0);
+  if (!withApron.length) return () => null;
+  return (x, y) => {
+    let best: number | null = null, bestD = Infinity;
+    for (const i of withApron) {
+      const a = buildings[i]!.apronM!, bb = boxes[i]!;
+      if (x < bb[0] - a || x > bb[1] + a || y < bb[2] - a || y > bb[3] + a) continue;
+      const d = awayFrom(x, y, buildings[i]!.ring);
+      if (d <= a && d < bestD) { best = i; bestD = d; }
+    }
+    return best;
+  };
 }
 
 /**
@@ -475,7 +509,7 @@ export function gradeMassingSite(data: MassingData): Grade | null {
  * of ground is the existing grade, held within the tie-in slope of what was built beside it.
  */
 export function gradeDesigned(
-  survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]> }>,
+  survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>,
   streets: Array<Array<[number, number]>>, others: Array<Array<[number, number]>>, lines: Array<{ id: string; line: Array<[number, number]>; privateLane?: boolean }>,
   std = STREET_STANDARDS,
 ): Grade {
@@ -538,6 +572,7 @@ export function gradeDesigned(
   const wy0 = allWork.length ? Math.min(...allWork.map(q => q[1])) - winPad : 0, wy1 = allWork.length ? Math.max(...allWork.map(q => q[1])) + winPad : 0;
   const ground = allWork.length ? roughGraded(survey, wx0, wx1, wy0, wy1) : (x: number, y: number) => survey.heightAt(x, y);
   const lots = pavedPlanes(ground, others);
+  const onApron = apronAt(buildings, bboxes);
   const designed = (x: number, y: number): number => {
     const e = ground(x, y);
     const st = street(x, y);
@@ -554,6 +589,8 @@ export function gradeDesigned(
       const b = g.boxes[i]!;
       if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, g.rings[i]!)) return g.z(x, y);
     }
+    const apron = onApron(x, y);
+    if (apron != null) return level[apron]!;
     let lo = -Infinity, hi = Infinity;
     if (ns && st.dOut <= std.verge.widthM) return ns.z + std.curbM + std.verge.slope * Math.max(0, st.dOut);
     for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
@@ -569,7 +606,7 @@ export function gradeDesigned(
     for (let i = 0; i < buildings.length; i++) {
       const b = bboxes[i]!;
       if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
-      const d = awayFrom(x, y, buildings[i]!.ring);
+      const d = Math.max(0, awayFrom(x, y, buildings[i]!.ring) - (buildings[i]!.apronM ?? 0));
       if (d <= reach) { lo = Math.max(lo, level[i]! - d / run); hi = Math.min(hi, level[i]! + d / run); }
     }
     // where two tie-ins disagree a wall would stand between them: the picture takes the middle
@@ -649,7 +686,7 @@ export function awayFrom(x: number, y: number, ring: Array<[number, number]>): n
  * the nearer finished surface wins, so the picture shows a retaining wall /
  * grade break instead of inventing a lawn ramp.
  */
-export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]> }>, paved: Array<Array<[number, number]>>, structures: string[][] = []): Grade {
+export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>, paved: Array<Array<[number, number]>>, structures: string[][] = []): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
   const under = buildings.map(b => {
@@ -714,6 +751,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   gx0 -= reach; gx1 += reach; gy0 -= reach; gy1 += reach;
 
   const ground = roughGraded(survey, gx0, gx1, gy0, gy1);
+  const onApron = apronAt(buildings, bBoxes);
   const shaped = (x: number, y: number): number => {
     const e = ground(x, y);
     if (x < gx0 || x > gx1 || y < gy0 || y > gy1) return e;
@@ -728,6 +766,8 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
       const bb = bBoxes[i]!;
       if (x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, buildings[i]!.ring)) return level[i]!;
     }
+    const apron = onApron(x, y);
+    if (apron != null) return level[apron]!;
     // 3:1 tie-ins from every finished edge. Where paved and pad disagree the
     // break sits on the paved edge (same line as the retaining wall): outside
     // paved, take only the pad-side band (zPad ∓ d/run), not the nearer of the
@@ -747,7 +787,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     for (let i = 0; i < buildings.length; i++) {
       const bb = bBoxes[i]!;
       if (x < bb[0] - reach || x > bb[1] + reach || y < bb[2] - reach || y > bb[3] + reach) continue;
-      const d = awayFrom(x, y, buildings[i]!.ring);
+      const d = Math.max(0, awayFrom(x, y, buildings[i]!.ring) - (buildings[i]!.apronM ?? 0));
       if (d > reach) continue;
       const z = level[i]!;
       lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run);
