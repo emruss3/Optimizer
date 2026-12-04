@@ -4,13 +4,13 @@ Reviewed the ten Middle Tennessee street studies and their source models for ent
 
 | Design | Audit finding and next check |
 | --- | --- |
-| Lockwood Gables | The entry reads as part of the adjacent tall glazing. Add a clearly framed door and threshold. Check rakes and limestone returns in an oblique view. |
+| Lockwood Gables | Replaced the fixed glass at the stoop with a framed oak entry, clear sidelight and separate transom. Added the living-wing ridge cap. Next inspect rake terminations and limestone returns. |
 | Harpeth Manor | Repeated gables make the front read as a single mass. Check whether each visible ridge terminates cleanly and the masonry wraps at the returns. |
 | Warwick Tudor | The front garage is visibly recessed. Tighten the garage perimeter seal and check the connector roof valley, especially beneath the higher gable. |
 | Belmont Terrace | Soffit boards are present. Check lower garage-door depth and the metal coping where the side return meets the balcony opening. |
-| Conar Corner House | The porch door sits in shadow and is hard to distinguish from sidelights. Verify the roof-to-wall flashing and the hip-to-gable joint in a three-quarter view. |
-| Hardeman Revival | Verify the entry rails, threshold-to-stoop contact, and long porch fascia at its ends. Differentiate siding and masonry under direct light. |
-| Dogwood Craftsman | Model the headers and jambs as separate garage pieces under the existing two gables. Check stone corner bonds and stepped ridge junctions. |
+| Conar Corner House | Replaced overlapping gallery roof slabs with one clipped roof outline, then detailed the two portico valleys, eave ends and portico ridge. Joined the gallery plinth and replaced stair boxes with a solid stair profile. The actual entry opening and the main hip-to-gable junction still need review. |
+| Hardeman Revival | Added headwall flashing, two closed fascia returns, a formed gutter with end caps, and a landing and solid-profile stair. Replaced the fixed glazing at the top of that stair with a framed entry, clear sidelight and separate transom. The entry still needs a floor-plan review. |
+| Dogwood Craftsman | Replaced two flat garage inserts with sectional doors, independent recessed jambs and headers, and compression seals. Alternated the stone bond at the bay returns and added a garage ridge cap. Next check rear interfaces and other roof steps. |
 | Gladeview Colonial | The front opening contained a fixed glazing assembly. Replaced it with an oak entry leaf and separate sidelight, added ridge caps and exposed gutters, and re-rendered the new exterior geometry. |
 | Paddock Courtyard Villa | The porch front is visible, but the street still does not verify rear garage or service access. Check porch pier caps, apron connection and the roof-to-masonry flashing in paired views. |
 | Station Creek Family Home | The street view shows the entry and garage. Check the rear returns, fascia end caps and glazed-door hardware before calling the set complete. |
@@ -18,3 +18,7 @@ Reviewed the ten Middle Tennessee street studies and their source models for ent
 ## Oakview Mews, revision 7
 
 The plan-driven model now cuts a real aperture in the door leaf and models the rear garden assembly as glazed doors. The two gable wings stop at the shared gutter rather than overlap. Closed soffits, distinct ridge cap faces, outer gutters and deeper window head and sill profiles are modeled at the same envelope and roof height. Saved placements pinned to revision 6 can still resolve their earlier geometry.
+
+## Portfolio batch 2
+
+The four updated street images are rendered from the revised authored exterior geometry. The model files exclude the illustrative landscaping. Build from the original extracted building assets using `scripts/housing-preview/portfolio/revise.py`; `verify.py` checks the replacement geometry before publishing the images. No floor plans, lot-fit rules, or Lane designs were changed.
