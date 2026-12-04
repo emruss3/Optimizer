@@ -5240,9 +5240,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         setAerialStill({ rev, state: { status: 'done', src } });
       })
       .catch(() => {
-        if (stillRunRef.current === attempt) setAerialStill({ rev, state: { status: 'error' } });
+        if (stillRunRef.current !== attempt) return;
+        // one more try a moment later (a second WebGL context can be refused while another is closing), then say so
+        // (owner, 12-04: "The massing preview should have a loading % circle and be working")
+        if (!force) { window.setTimeout(() => { if (stillRunRef.current === attempt) drawAerialStillRef.current?.(true); }, 1500); return; }
+        setAerialStill({ rev, state: { status: 'error' } });
       });
   }, [scene, classicDrawing, renderHeroView, archStyle]);
+  const drawAerialStillRef = useRef<((force?: boolean) => void) | null>(null);
+  drawAerialStillRef.current = drawAerialStill;
   useEffect(() => {
     if (projectTab === 'overview' || projectTab === 'renders' || projectTab === 'documents') drawAerialStill();
   }, [projectTab, drawAerialStill]);
@@ -6711,7 +6717,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               detailedPending={detailedPending}
               land={landState}
               assumptions={assumptionsLabel(financialsOpt)}
-              renders={{ massing: !!scene?.buildings.length, finalRender: false, still: stillState }}
+              renders={{ massing: !!scene?.buildings.length, finalRender: false, still: stillState, onRetry: () => drawAerialStill(true) }}
               onGo={setProjectTab}
               onPrice={runFinancials}
             />

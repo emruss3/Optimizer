@@ -703,7 +703,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     try {
       const review = look === 'review' && !present;
       model = buildSiteModel(data, {
-        light, review, planLines: planLines && !present, alleyPavers: usePavers,
+        light, interactive: true, review, planLines: planLines && !present, alleyPavers: usePavers,
         ...(googleActive ? { photoSurroundings: true } : satelliteStatus === 'ready' && satellite ? { satelliteSurroundings: satellite } : {}),
       });
       stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length,

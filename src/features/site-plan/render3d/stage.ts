@@ -380,6 +380,23 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
           gradeAmount: gradeShown?.amount ?? null,
           vignette: gradeShown?.vignette ?? null,
         },
+        scene: (() => {
+          let meshes = 0, instanced = 0, shadowCasters = 0, triangles = 0, shadowTriangles = 0;
+          const heavy: Array<{ name: string; triangles: number; shadow: boolean }> = [];
+          scene.traverse(o => {
+            const m = o as THREE.Mesh;
+            if (!m.isMesh || !m.visible) return;
+            meshes++;
+            const g = m.geometry as THREE.BufferGeometry;
+            const per = (g.index ? g.index.count : g.getAttribute('position')?.count ?? 0) / 3;
+            const copies = (o as THREE.InstancedMesh).isInstancedMesh ? (o as THREE.InstancedMesh).count : 1;
+            if (copies !== 1 || (o as THREE.InstancedMesh).isInstancedMesh) instanced++;
+            triangles += per * copies;
+            heavy.push({ name: `${m.name || m.parent?.name || 'mesh'}${copies !== 1 ? ` ×${copies}` : ''}`, triangles: Math.round(per * copies), shadow: m.castShadow });
+            if (m.castShadow) { shadowCasters++; shadowTriangles += per * copies; }
+          });
+          return { drawCalls: meshes, triangles: Math.round(triangles), shadowTriangles: Math.round(shadowTriangles), geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, meshes, instanced, shadowCasters, heaviest: heavy.sort((x, y) => y.triangles - x.triangles).slice(0, 10) };
+        })(),
       };
     },
     setMovingPath(path) { movingPath = path; },

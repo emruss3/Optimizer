@@ -15,6 +15,8 @@ export interface RenderDiagnostics {
   lastMode: 'moving' | 'settled' | null;
   color: { toneMapping: string; exposure: number; outputColorSpace: string; gradeAmount: number | null; vignette: number | null };
   frames: { moving: FrameStats; settled: FrameStats };
+  /** What the last frame drew and what is held on the GPU (owner, 12-04: "The 3D viewer is incredibly slow and choppy"). */
+  scene?: { drawCalls: number; triangles: number; shadowTriangles: number; geometries: number; textures: number; meshes: number; instanced: number; shadowCasters: number; heaviest?: Array<{ name: string; triangles: number; shadow: boolean }> };
 }
 
 export interface FrameStats { count: number; p50: number | null; p95: number | null; max: number | null }
