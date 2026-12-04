@@ -1,4 +1,5 @@
 import type { Element } from '../../../engine/types';
+import { COMPACT_LOT_DESIGNS } from './compactLotDesigns';
 import { parentLotOf } from './eligibility';
 import { roofHeight } from './drawings';
 import { findHome } from './originalDesigns';
@@ -12,6 +13,7 @@ import { placeHome, residentialHomes } from './placement';
 // Within a tier the design used least so far on the plan goes first, so a neighbourhood is not one house repeated.
 const STARTER_TIERS: string[][] = [
   ['tn-stonegate-two-story-v1', 'tn-crossfield-v1', 'tn-lantern-narrow-v1', 'tn-motor-court-v1'],
+  COMPACT_LOT_DESIGNS.map(design => design.id),
   ['tn-harpeth-ranch-v1', 'tn-meadow-ranch-v1', 'tn-willowbend-ranch-v1'],
   ['tn-court-cottage-v1', 'tn-lockeland-cottage-v1', 'tn-pocket-cottage-v1'],
   ['tn-waverly-lane-v1', 'tn-alley-row-v1', 'tn-corner-porch-v1'],

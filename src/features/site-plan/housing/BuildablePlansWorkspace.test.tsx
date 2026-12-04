@@ -72,3 +72,15 @@ it('opens a non-committing neighborhood preview from Review / compare', () => {
   expect(onPreviewHomes).toHaveBeenCalledTimes(1);
   expect(onCommitMixedHomes).not.toHaveBeenCalled();
 });
+
+it('offers the three small-lot houses together and uses exact-model images', () => {
+  window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
+  render(<BuildablePlansWorkspace />);
+  fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'compact' } });
+  for (const [id, name] of [['linden-infill', 'Linden Infill'], ['briar-court', 'Briar Court'], ['elm-bend', 'Elm Bend']]) {
+    const card = within(screen.getByTestId(`plans-lib-tn-${id}-v1`));
+    fireEvent.click(card.getByRole('button', { name: 'Preview floor plans' }));
+    expect(card.getByRole('img', { name: name + ' · front catalog exterior' })).toHaveAttribute('src', expect.stringContaining(`tn-${id}-v1-front.webp?v=`));
+  }
+  expect(screen.queryByTestId('plans-lib-tn-lantern-narrow-v1')).not.toBeInTheDocument();
+});

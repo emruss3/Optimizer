@@ -9,6 +9,7 @@ import ParcelSearchBox from '../../../components/ParcelSearchBox';
 import { openParcel } from '../../../lib/parcelSearch';
 import type { HomeDesign } from './originalDesigns';
 import { HOME_DESIGNS } from './originalDesigns';
+import { COMPACT_LOT_DESIGNS } from './compactLotDesigns';
 import { designBounds, program } from './drawings';
 import { modelExterior } from './elevationAssets';
 import { HomePlan } from './PlanIllustrations';
@@ -143,6 +144,10 @@ export default function BuildablePlansWorkspace({
       const linked = HOME_DESIGNS.filter((d) => ids.has(d.id));
       return linked.length ? linked : [...WEST_HEIMAN_DESIGNS];
     }
+    if (planScope === 'compact') {
+      const ids = new Set(COMPACT_LOT_DESIGNS.map(d => d.id));
+      return HOME_DESIGNS.filter(d => ids.has(d.id));
+    }
     return planScope === 'suburban' ? HOME_DESIGNS.filter(d => /\bsuburban\b/i.test(d.setting)) : [...HOME_DESIGNS];
   }, [project, planScope]);
   const libraryRows = useMemo(() => {
@@ -255,7 +260,7 @@ export default function BuildablePlansWorkspace({
                 </select></label>
                 <label>Collection <select value={project ? planScope : planScope === 'project' ? 'all' : planScope} onChange={e => setPlanScope(e.target.value)}>
                   {project && <option value="project">Project plans</option>}
-                  <option value="all">All authored plans</option><option value="suburban">Suburban houses</option>
+                  <option value="all">All authored plans</option><option value="compact">Small-lot houses</option><option value="suburban">Suburban houses</option>
                 </select></label>
               </div>
               {(!project || planScope !== 'project') && (

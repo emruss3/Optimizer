@@ -17,6 +17,22 @@
         }
       }
     },
+    "tn-briar-court-v1": {
+      "fingerprint": "94943514",
+      "revision": "6",
+      "width": 1536,
+      "height": 1024,
+      "views": {
+        "front": {
+          "sha256": "6939447ff3e904d787349cb84bfded8245bc1dccb82b9dc8152f6d2a7d23f496",
+          "bytes": 356454
+        },
+        "rear": {
+          "sha256": "e0536becc809eaa2119437ea74600bcdb5c856a705f119460ae74e5924a6ad63",
+          "bytes": 338316
+        }
+      }
+    },
     "tn-corner-porch-v1": {
       "fingerprint": "6babbbc4",
       "revision": "6",
@@ -65,6 +81,22 @@
         }
       }
     },
+    "tn-elm-bend-v1": {
+      "fingerprint": "f500fea2",
+      "revision": "6",
+      "width": 1536,
+      "height": 1024,
+      "views": {
+        "front": {
+          "sha256": "158283684d6a980e1991d4643a982020369363151ec7b8bbdbf6b050c7e2a088",
+          "bytes": 351210
+        },
+        "rear": {
+          "sha256": "544e7f6dc18b410d7ea9b14c9893094fa2df7e08f3c8c4970ce464f50ab32d2b",
+          "bytes": 319218
+        }
+      }
+    },
     "tn-garden-infill-v1": {
       "fingerprint": "f48a6f15",
       "revision": "6",
@@ -110,6 +142,22 @@
         "rear": {
           "sha256": "c564a42679ca993f3b464622e04acc440708c137ad5d9fb1bcebab0b58398258",
           "bytes": 240736
+        }
+      }
+    },
+    "tn-linden-infill-v1": {
+      "fingerprint": "29e48048",
+      "revision": "6",
+      "width": 1536,
+      "height": 1024,
+      "views": {
+        "front": {
+          "sha256": "e4055e5e265dc5af551c3c9827c6d0aa17aa7083e755624453b6d8dcae4a0463",
+          "bytes": 374594
+        },
+        "rear": {
+          "sha256": "43b8ca581cf4d1439c3f7b6a5d015935b14b4411d39a487e2ef81b02dfc97d52",
+          "bytes": 356502
         }
       }
     },

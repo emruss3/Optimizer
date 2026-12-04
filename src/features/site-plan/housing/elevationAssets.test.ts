@@ -1,3 +1,4 @@
+import { COMPACT_LOT_DESIGNS } from './compactLotDesigns';
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -19,7 +20,7 @@ const publicDir = resolve(process.cwd(), 'public/home-designs');
 
 /** Concept catalogue rows that intentionally stay on Diagram until a photoreal pack ships. */
 // West Heiman types A, C, D, G and H (11-30) have no photoreal elevation WebPs yet: the app draws their diagrams
-const DIAGRAM_ONLY_CONCEPT_IDS = new Set(['tn-pocket-cottage-v1', ...SUBURBAN_DESIGN_IDS, ...Object.values(WEST_HEIMAN_TYPE_IDS)]);
+const DIAGRAM_ONLY_CONCEPT_IDS = new Set(['tn-pocket-cottage-v1', ...SUBURBAN_DESIGN_IDS, ...COMPACT_LOT_DESIGNS.map(d => d.id), ...Object.values(WEST_HEIMAN_TYPE_IDS)]);
 
 describe('photoreal elevation assets', () => {
   it('lists the concept ids that ship elevation WebPs', () => {

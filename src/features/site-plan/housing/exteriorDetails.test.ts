@@ -4,10 +4,11 @@ import { Kit } from '../ui/architecture/kit';
 import { drawHome } from './architecture';
 import { designBounds, doorAnchors, program } from './drawings';
 import { HOME_DESIGNS } from './originalDesigns';
+import { COMPACT_LOT_DESIGNS } from './compactLotDesigns';
 
 const updated = HOME_DESIGNS.filter(h => h.exteriorDetail);
-it('upgrades the architecture of the 14 original catalog plans', () => {
-  expect(updated).toHaveLength(14);
+it('retains the exterior finish pipeline for 14 original models and 3 compact additions', () => {
+  expect(updated).toHaveLength(17);
   expect(updated.every(h => !h.lanesPhotoFacade)).toBe(true);
 });
 
@@ -29,8 +30,9 @@ it.each(updated.map(h => [h.name, h] as const))('adds real exterior detail to %s
   for (const call of garage.mock.calls) expect(call[6]).toBeLessThan(0);
 });
 
-it('gives all 14 non-Lanes plans frontage joinery without losing pinned revision 2', () => {
-  const improved = updated.filter(h => h.exteriorDetail?.joinery);
+it('gives all 14 original non-Lanes plans frontage joinery without losing pinned revision 2', () => {
+  const compact = new Set(COMPACT_LOT_DESIGNS.map(h => h.id));
+  const improved = updated.filter(h => h.exteriorDetail?.joinery && !compact.has(h.id));
   expect(improved).toHaveLength(14);
   expect(improved.filter(h => h.exteriorDetail?.frontageFinish)).toHaveLength(9);
   for (const home of improved) {

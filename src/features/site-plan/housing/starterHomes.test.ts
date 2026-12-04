@@ -24,8 +24,8 @@ describe('starter homes on the captured Delk five-lot layout', () => {
     const placed = placeStarterHomes(base, boundingTestParcel(base), 35);
     const houses = residentialHomes(placed);
     expect(houses).toHaveLength(residentialHomes(base).length);
-    // these lots are too small for the two-story and ranch tiers: the cottage tier, least used first
-    expect(houses[0]!.properties.housingDesignId).toBe('tn-court-cottage-v1');
+    // The new compact two-story with garage clears this real lot before the cottages.
+    expect(houses[0]!.properties.housingDesignId).toBe('tn-linden-infill-v1');
     expect(houses[0]!.properties.housingAssignmentSource).toBe('starter');
     expect(isGeometryBackedHome(houses[0]!)).toBe(true);
     expect(placed.filter(e => e.id.startsWith('sfv1-lot-')).map(e => e.geometry))
