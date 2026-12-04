@@ -1,0 +1,52 @@
+{
+  "br01": {
+    "source": "https://www.newhomesource.com/basiccommunity/community-202618/witherspoon-brentwood-tn-37027",
+    "width": 768,
+    "height": 576
+  },
+  "br02": {
+    "source": "https://rosebrookebrentwood.com/",
+    "width": 768,
+    "height": 607
+  },
+  "gh01": {
+    "source": "https://www.coldwellbanker.com/tn/nashville/1715-warfield-dr/lid-P00800000HLKhrYsiKrJGZc7m04RZocjds6c1rOc",
+    "width": 768,
+    "height": 572
+  },
+  "gh02": {
+    "source": "https://www.homes.com/property/4502-belmont-park-terrace-nashville-tn/vxwzvq28k61qj/",
+    "width": 768,
+    "height": 529
+  },
+  "fr01": {
+    "source": "https://www.zillow.com/homedetails/3097-Conar-St-LOT-2208-Franklin-TN-37064/460798380_zpid/",
+    "width": 768,
+    "height": 576
+  },
+  "fr02": {
+    "source": "https://www.redfin.com/TN/Franklin/1043-Southbrooke-Blvd-37064/home/182774779",
+    "width": 768,
+    "height": 509
+  },
+  "mj01": {
+    "source": "https://www.newhomeguide.com/plans/landon/33606",
+    "width": 768,
+    "height": 512
+  },
+  "mj02": {
+    "source": "https://www.zillow.com/community/oaks/31141444_plid/",
+    "width": 768,
+    "height": 576
+  },
+  "ga01": {
+    "source": "https://www.realtor.com/realestateandhomes-detail/1215-Kennesaw-Blvd-187_Gallatin_TN_37066_M99769-77179",
+    "width": 768,
+    "height": 576
+  },
+  "ga02": {
+    "source": "https://www.nexustennessee.com/Nexus-Tennessee-Master-Planned-Community-p2.php?pagename=Homes-and-Builders-DRHorton",
+    "width": 768,
+    "height": 345
+  }
+}

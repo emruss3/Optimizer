@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
 import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
+import referenceImages from './portfolioReferenceImages.json';
 
 const DESIGNS = [
   ['br01','Lockwood Gables','Brentwood'], ['br02','Harpeth Manor','Brentwood'],
@@ -20,21 +21,26 @@ export default function OriginalHomePortfolio({ query }: { query: string }) {
   return (
     <section className="published-plans" aria-labelledby="tn-original-portfolio">
       <h3 id="tn-original-portfolio">Middle Tennessee design series</h3>
-      <p>Original exterior studies with native 4K street renders. Selected homes also have schematic floor plans drawn to their exterior envelopes. These studies are not available for lot placement.</p>
+      <p>Edited reference images show the inspiration for each design. Some scenes have retouched landscaping or skies and do not represent current property conditions. The 3D renders and schematic floor plans show our separate design studies. These studies are not available for lot placement.</p>
       <div className="original-home-grid">
         {designs.map(([id, name, market]) => {
           const plan = PORTFOLIO_FLOOR_PLANS[id];
-          const full = `${import.meta.env.BASE_URL}home-designs/middle-tennessee/4k/${id}.webp`;
-          const image = `${import.meta.env.BASE_URL}home-designs/middle-tennessee/${id}.webp`;
+          const base = `${import.meta.env.BASE_URL}home-designs/middle-tennessee`;
+          const reference = referenceImages[id];
+          const referenceFull = `${base}/edited-reference/full/${id}.webp`;
+          const referenceThumb = `${base}/edited-reference/thumb/${id}.webp`;
+          const render = `${base}/4k/${id}.webp`;
           return (
             <article className="published-plan-card" key={id} data-testid={`original-home-${id}`}>
-              <a href={full} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name} in 4K`}>
-                <img src={image} alt={`${name} exterior study`} loading="lazy" decoding="async" width="768" height="432" />
+              <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`Open edited reference for ${name}`}>
+                <img src={referenceThumb} alt={`Edited inspiration image for ${name}`} loading="lazy" decoding="async" width={reference.width} height={reference.height} />
               </a>
-              <div className="published-plan-source">{market} · Exterior study</div>
+              <div className="published-plan-source">{market} · Edited reference</div>
               <h4>{name}</h4>
               <div className="portfolio-card-actions">
-                <a href={full} target="_blank" rel="noopener noreferrer">View 4K</a>
+                <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`View 4K-width reference for ${name}`}>4K-width reference</a>
+                <a href={render} target="_blank" rel="noopener noreferrer" aria-label={`View 3D render for ${name}`}>3D render</a>
+                <a href={reference.source} target="_blank" rel="noopener noreferrer" aria-label={`Original source for ${name}`}>Source</a>
                 {plan && <button type="button" className="home-link" aria-label={`Floor plans for ${name}`} onClick={() => {
                   setSelected({ id, name });
                   dialog.current?.showModal();

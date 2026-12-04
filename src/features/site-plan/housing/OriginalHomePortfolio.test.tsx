@@ -4,14 +4,16 @@ import OriginalHomePortfolio from './OriginalHomePortfolio';
 
 afterEach(cleanup);
 describe('original home portfolio', () => {
-  it('links all ten homes to full 4K assets while showing separate thumbnails', () => {
+  it('shows edited reference thumbnails and links each reference, source and separate 3D render', () => {
     render(<OriginalHomePortfolio query="" />);
     const cards=screen.getAllByTestId(/^original-home-/);
     expect(cards).toHaveLength(10);
     for (const card of cards) {
       const id=card.getAttribute('data-testid')!.replace('original-home-','');
-      expect(card.querySelector('img')).toHaveAttribute('src',expect.stringMatching(new RegExp(`/middle-tennessee/${id}\\.webp$`)));
-      expect(card.querySelector('a')).toHaveAttribute('href', expect.stringContaining(`/4k/${id}.webp`));
+      expect(card.querySelector('img')).toHaveAttribute('src',expect.stringContaining(`/edited-reference/thumb/${id}.webp`));
+      expect(card.querySelector('a[aria-label^="Open edited reference"]')).toHaveAttribute('href', expect.stringContaining(`/edited-reference/full/${id}.webp`));
+      expect(card.querySelector('a[aria-label^="View 3D render"]')).toHaveAttribute('href', expect.stringContaining(`/4k/${id}.webp`));
+      expect(card.querySelector('a[aria-label^="Original source"]')).toHaveAttribute('href', expect.stringMatching(/^https:\/\//));
       expect(card.querySelector('img')).toHaveAttribute('loading','lazy');
     }
   });
