@@ -427,8 +427,7 @@ export class Surfaces {
       m.map = map;
       m.bumpMap = null;
       m.normalMap = normal;
-      if (this.photographic && kind === 'grass') normal.repeat.set(0.36, 0.36);
-      const strength = relief * normalGain * (this.photographic && kind === 'grass' ? 0.45 : 1);
+      const strength = relief * normalGain * (this.photographic && kind === 'grass' ? 0.72 : 1);
       m.normalScale.set(strength, strength);
       m.roughnessMap = roughness;
       m.roughness = roughness ? 1 : entry.roughness;

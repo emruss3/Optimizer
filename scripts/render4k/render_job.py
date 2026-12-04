@@ -291,7 +291,7 @@ def shared_texture_material(slot, entry):
     if slot == "grass":
         # Planar position agrees across every lawn mesh and its cut-outs.
         source = nt.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
-        scale.inputs[1].default_value = (0.36, 0.36, 0.0)
+        scale.inputs[1].default_value = (1 / entry["tile_m"][0], 1 / entry["tile_m"][1], 0.0)
     else:
         source = uv.outputs["UV"]
         scale.inputs[1].default_value = (1 / entry["tile_m"][0], 1 / entry["tile_m"][1], 1)
@@ -307,8 +307,7 @@ def shared_texture_material(slot, entry):
 
     photo = image("color", "sRGB")
     if slot == "grass":
-        # Blend a rotated second sample, then compress the stock photo's
-        # pale stalks so they don't read as metre-wide marks on mown turf.
+        # Keep small blade detail while breaking the repeat of the lawn tile.
         rotate = nt.nodes.new("ShaderNodeVectorRotate")
         rotate.rotation_type = "AXIS_ANGLE"
         rotate.inputs["Axis"].default_value = (0, 0, 1)
@@ -324,7 +323,7 @@ def shared_texture_material(slot, entry):
         link(photo, blend.inputs[1])
         link(image("color", "sRGB", alternate.outputs["Vector"]), blend.inputs[2])
         soften = nt.nodes.new("ShaderNodeMixRGB")
-        soften.inputs[0].default_value = 0.52
+        soften.inputs[0].default_value = 0.88
         soften.inputs[1].default_value = (0.49, 0.49, 0.49, 1)
         link(blend.outputs["Color"], soften.inputs[2])
         photo = soften.outputs["Color"]
@@ -336,7 +335,7 @@ def shared_texture_material(slot, entry):
     link(photo, mult.inputs[2])
     link(_ground_photo_variation(nt, slot, mult.outputs["Color"]), bsdf.inputs["Base Color"])
     normal = nt.nodes.new("ShaderNodeNormalMap")
-    normal.inputs["Strength"].default_value = entry["normal_strength"] * (0.45 if slot == "grass" else 1.0)
+    normal.inputs["Strength"].default_value = entry["normal_strength"] * (0.72 if slot == "grass" else 1.0)
     link(image("normal", "Non-Color"), normal.inputs["Color"])
     if slot in ("asphalt", "fresh-asphalt", "grass"):
         asphalt = slot != "grass"

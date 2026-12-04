@@ -16,7 +16,7 @@ export type PhotoGround = keyof typeof GROUND_LOOK;
 
 export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: PhotoGround): void {
   const { tileBlend, variation, tone } = GROUND_LOOK[kind];
-  material.customProgramCacheKey = () => 'pp-photo-ground-v5-' + kind;
+  material.customProgramCacheKey = () => 'pp-photo-ground-v6-' + kind;
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 ppGround;')
@@ -25,6 +25,7 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 ppGround;
+        ${kind === 'grass' ? '#ifdef USE_MAP\nuniform mat3 mapTransform;\n#endif' : ''}
         float ppHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float ppField(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -34,7 +35,7 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
         }`)
       .replace('#include <map_fragment>', `
         #ifdef USE_MAP
-          vec2 p = ${kind === 'grass' ? 'ppGround * 0.36' : 'vMapUv'};
+          vec2 p = ${kind === 'grass' ? 'ppGround * vec2(mapTransform[0][0], mapTransform[1][1])' : 'vMapUv'};
           vec2 drift = vec2(ppField(ppGround * 0.075 + 48.3), ppField(ppGround * 0.075 - 16.1));
           vec2 patchPoint = ppGround + 3.4 * (drift - 0.5);
           float coarse = ppField(patchPoint * 0.19);
@@ -46,9 +47,9 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
           float brightness = 1.0 + (wear - 0.5) * ${(variation * 2).toFixed(3)};
           vec3 balance = vec3(${tone.map(v => v.toFixed(3)).join(', ')});
           ${kind === 'grass' ? `
-            // Blend across the large pale stalks in the source image. Mixed
-            // growth and dry thatch should read as patches, not repeating streaks.
-            base = mix(vec3(0.49), base, 0.52);
+            // Keep the new short blade texture visible under muted, irregular
+            // patches of growth and dry thatch, without a repeating tile seam.
+            base = mix(vec3(0.49), base, 0.88);
             float growth = 0.62 * ppField(patchPoint * 0.27 + 22.4)
                            + 0.38 * ppField(ppGround * 1.65 + 8.1);
             float thatch = smoothstep(0.25, 0.72, growth);
