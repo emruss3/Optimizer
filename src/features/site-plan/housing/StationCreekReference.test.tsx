@@ -12,6 +12,7 @@ it('publishes Station Creek in the library without allowing a lot assignment', (
   window.history.replaceState(null, '', '?buildablePlans=1&plansMode=library');
   const place = vi.fn();
   render(<BuildablePlansWorkspace open onOpenLotDesigner={place} />);
+  fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'legacy' } });
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search designs' }), { target: { value: 'Station Creek' } });
   const study = within(screen.getByRole('article', { name: 'Station Creek' }));
   expect(study.getByText(/Lot fit is unverified/)).toBeTruthy();

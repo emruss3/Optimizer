@@ -107,7 +107,7 @@ describe('Buildable Plans library search', () => {
     render(<BuildablePlansWorkspace open parcelId="661807" />);
     fireEvent.change(screen.getByLabelText('Garage and parking'), { target: { value: 'front' } });
     expect(screen.getByText('No designs match these filters.')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'all' } });
+    fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'legacy' } });
     expect(within(screen.getByTestId('plans-library-list')).getAllByRole('listitem').length).toBeGreaterThan(0);
     expect(screen.getByText(/Fit is checked in the lot designer/)).toBeTruthy();
   });

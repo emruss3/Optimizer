@@ -529,3 +529,27 @@
   .home-studio nav button { width: 145px; flex: 0 0 145px; }
   .home-studio main { padding: 12px 16px; }
 }
+
+/* Published references are a comparison view, not the schematic placement list. */
+.published-plans { font-size: 14px; line-height: 1.5; color: #263a37; }
+.published-plans h3 { font-size: 19px; margin: 10px 0 2px; }
+.published-plans > p { margin: 6px 0 12px; color: #455952; }
+.published-plan-screen { border: 1px solid #cbd8d2; border-radius: 9px; padding: 10px 12px; background: #f4f8f5; margin: 15px 0 11px; }
+.published-plan-screen legend { font-weight: 650; padding: 0 5px; }
+.published-plan-screen p { margin: 0 0 10px; }
+.published-plan-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(134px, 100%), 1fr)); gap: 8px; }
+.published-plan-fields label { display: grid; gap: 4px; font-weight: 600; }
+.published-plan-fields input { min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid #abbeb5; border-radius: 5px; background: #fff; font: inherit; }
+.published-plan-options { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.published-plan-results { font-weight: 650; }
+.published-plan-card { padding: 13px; border: 1px solid #d7dfdb; border-radius: 8px; margin-bottom: 10px; background: #fff; }
+.published-plan-source, .published-plan-links { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.published-plan-source { font-size: 12px; color: #425950; }
+.published-plan-badge { background: #f1f2f2; border-radius: 4px; padding: 1px 6px; font-weight: 600; }
+.published-plan-badge[data-completed="true"] { background: #e4f3e9; color: #174536; }
+.published-plan-card h4 { font-size: 17px; font-weight: 700; margin: 4px 0 7px; }
+.published-plan-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 9px; margin: 0; }
+.published-plan-metrics dt { font-size: 12px; color: #425950; }
+.published-plan-metrics dd { margin: 0; font-weight: 650; }
+.published-plan-note { margin: 9px 0; color: #455952; }
+.published-plan-unknown { padding: 8px; border: 1px solid #d7dfdb; border-radius: 7px; margin-bottom: 10px; }
