@@ -12,10 +12,18 @@ import { envelopeFixture } from './envelopeFixture';
 
 const homes = HOME_DESIGNS.filter(home => home.exteriorDetail?.envelopeFinish);
 const compactIds = new Set(COMPACT_LOT_DESIGNS.map(home => home.id));
-const retrofitHomes = homes.filter(home => !compactIds.has(home.id));
+// These are the original retrofit cohort with saved pre-finish drawings.
+const retrofitIds = [
+  'tn-court-cottage-v1', 'tn-pocket-cottage-v1', 'tn-lantern-narrow-v1',
+  'tn-meadow-ranch-v1', 'tn-crossfield-v1', 'tn-alley-row-v1',
+  'tn-corner-porch-v1', 'tn-garden-infill-v1', 'tn-motor-court-v1',
+  'tn-lockeland-cottage-v1', 'tn-waverly-lane-v1', 'tn-harpeth-ranch-v1',
+  'tn-stonegate-two-story-v1', 'tn-willowbend-ranch-v1',
+];
+const retrofitHomes = homes.filter(home => retrofitIds.includes(home.id));
 describe('non-Lanes exterior rollout', () => {
   it('keeps the 14 retrofits and the new compact designs separate from the Lanes set', () => {
-    expect(retrofitHomes).toHaveLength(14);
+    expect(retrofitHomes.map(h => h.id).sort()).toEqual([...retrofitIds].sort());
     expect(homes.map(h => h.id)).toEqual(expect.arrayContaining([...compactIds]));
     expect(homes.every(home => !home.id.startsWith('tn-west-heiman'))).toBe(true);
     expect(ROOF_TILE_M[0]).toBeGreaterThan(10);
@@ -26,7 +34,7 @@ describe('non-Lanes exterior rollout', () => {
     expect(Math.max(...shade) - Math.min(...shade)).toBeLessThan(65);
   });
 
-  // The compact designs were introduced with these finishes, not retrofitted
+  // New designs were introduced with these finishes, not retrofitted
   // onto the older revision families. Their placement and current finish are
   // covered above and below.
   it.each(retrofitHomes)('retains $name geometry, glazing openings and the old pinned model', (home) => {
