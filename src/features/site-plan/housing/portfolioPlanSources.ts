@@ -1,0 +1,73 @@
+type PublishedPlan = {
+  status: 'published' | 'variant';
+  model: string;
+  plansUrl: string;
+  provenanceUrl: string;
+  note: string;
+};
+type MissingPlan = {
+  status: 'missing';
+  model: string;
+  provenanceUrl: string;
+  note: string;
+};
+export type PortfolioPlanSource = PublishedPlan | MissingPlan;
+
+// Published drawings describe the third-party reference, never the modeled catalog study.
+export const PORTFOLIO_PLAN_SOURCES = {
+  br01: {
+    status: 'missing', model: 'Witherspoon by Ford Classic Homes',
+    provenanceUrl: 'https://www.newhomesource.com/basiccommunity/community-202618/witherspoon-brentwood-tn-37027',
+    note: 'The photo matches the Witherspoon gallery. Its homesite and drawing set are not verified.',
+  },
+  br02: {
+    status: 'missing', model: '2022 Rosebrooke Parade of Homes',
+    provenanceUrl: 'https://nashvilleinteriors.com/article/taking-home-designs-pulse-at-the-pinnacle-financial-partners-2022-parade-of-homes/',
+    note: 'The cover illustration is attributed to the event. The specific house and drawing set are not verified.',
+  },
+  gh01: {
+    status: 'missing', model: '1715 Warfield Drive · P. Shea Design',
+    provenanceUrl: 'https://www.coldwellbanker.com/tn/nashville/1715-warfield-dr/lid-P00800000HLKhrYsiKrJGZc7m04RZocjds6c1rOc',
+    note: 'The listing identifies the property and designer. No matching floor-plan sheets were verified.',
+  },
+  gh02: {
+    status: 'missing', model: '4502 Belmont Park Terrace, Unit A',
+    provenanceUrl: 'https://www.redfin.com/TN/Nashville/4502-Belmont-Park-Ter-37215/unit-A/home/189661987',
+    note: 'The reference is linked to the Unit A listing. No matching floor-plan sheets were verified.',
+  },
+  fr01: {
+    status: 'missing', model: 'Sara Ann · 3097 Conar Street, Westhaven',
+    provenanceUrl: 'https://www.nashvillesmls.com/listing-realtracs-vow/2289297-3097-conar-street-wh-2208-franklin-tn-37064/',
+    note: 'The exact listing names the plan and describes two bedrooms on the main level and a rear three-car garage. Actual sheets were not verified.',
+  },
+  fr02: {
+    status: 'variant', model: 'Hazel · Ford Classic Homes',
+    provenanceUrl: 'https://www.redfin.com/TN/Franklin/1043-Southbrooke-Blvd-37064/home/182774779',
+    plansUrl: 'https://southvaletn.com/wp-content/uploads/2025/04/SV035-20250618-BRCH.pdf#page=1',
+    note: 'The listing identifies the Hazel model. The published lower and upper sheets are for SouthVale lot 035, not the pictured home at 1043 Southbrooke Boulevard.',
+  },
+  mj01: {
+    status: 'published', model: 'Landon · Beazer Homes',
+    provenanceUrl: 'https://www.newhomeguide.com/plans/landon/33606',
+    plansUrl: 'https://www.beazer.com/nashville-TN/mt.-juliet/waterford-park/landon',
+    note: 'The source names the Landon model. Both builder-published levels are available. Options and garage configurations can vary.',
+  },
+  mj02: {
+    status: 'published', model: 'Calderwood · Century Communities',
+    provenanceUrl: 'https://www.zillow.com/homedetails/8531-Turnbull-Dr-LOT-33-Pleasant-View-TN-37146/447958502_zpid/',
+    plansUrl: 'https://www.centurycommunities.com/contentassets/41e9582d5513429499d4d58a7b84c85e/calderwood_brochure.pdf#page=2',
+    note: 'The reference photo matches 8531 Turnbull Drive. This is the builder’s two-bay Calderwood brochure, not a record of the exact options built on that lot.',
+  },
+  ga01: {
+    status: 'published', model: 'Briley · Southeastern Building',
+    provenanceUrl: 'https://www.coldwellbanker.com/tn/gallatin/1215-kennesaw-blvd-lot-187/lid-P00800000GwLvUDioWYhzq0xfblSudhvUvoVuML5',
+    plansUrl: 'https://southeasternbuilding.net/wp-content/uploads/2021/06/Briley-KF.pdf#page=2',
+    note: 'The listing identifies the Briley. These are the builder’s first- and second-floor drawings for elevation A. Other elevations may differ.',
+  },
+  ga02: {
+    status: 'published', model: 'Edmon · D.R. Horton',
+    provenanceUrl: 'https://www.nexustennessee.com/Nexus-Tennessee-Master-Planned-Community-p2.php?pagename=Homes-and-Builders-DRHorton',
+    plansUrl: 'https://www.nexustennessee.com/images/D.R.Horton-Edmon-Floorplan_Nexus-TN.jpg',
+    note: 'The reference matches the community’s Edmon-MS illustration. The community publishes the main and upper levels together.',
+  },
+} satisfies Record<string, PortfolioPlanSource>;

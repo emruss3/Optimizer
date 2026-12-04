@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
 import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
 import referenceImages from './portfolioReferenceImages.json';
+import { PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPlanSources';
 
 const DESIGNS = [
   ['br01','Lockwood Gables','Brentwood'], ['br02','Harpeth Manor','Brentwood'],
@@ -21,10 +22,11 @@ export default function OriginalHomePortfolio({ query }: { query: string }) {
   return (
     <section className="published-plans" aria-labelledby="tn-original-portfolio">
       <h3 id="tn-original-portfolio">Middle Tennessee design series</h3>
-      <p>Edited reference images show the inspiration for each design. Some scenes have retouched landscaping or skies and do not represent current property conditions. The 3D renders and schematic floor plans show our separate design studies. These studies are not available for lot placement.</p>
+      <p>Edited reference images show the inspiration for each design. Builder floor plans, when available, describe those reference homes. Our 3D renders and concept layouts are separate studies and are not available for lot placement.</p>
       <div className="original-home-grid">
         {designs.map(([id, name, market]) => {
           const plan = PORTFOLIO_FLOOR_PLANS[id];
+          const planSource: PortfolioPlanSource = PORTFOLIO_PLAN_SOURCES[id];
           const base = `${import.meta.env.BASE_URL}home-designs/middle-tennessee`;
           const reference = referenceImages[id];
           const referenceFull = `${base}/edited-reference/full/${id}.webp`;
@@ -44,7 +46,21 @@ export default function OriginalHomePortfolio({ query }: { query: string }) {
                 {plan && <button type="button" className="home-link" aria-label={`Floor plans for ${name}`} onClick={() => {
                   setSelected({ id, name });
                   dialog.current?.showModal();
-                }}>Floor plans</button>}
+                }}>Concept layout</button>}
+              </div>
+              <div className="portfolio-plan-source">
+                <strong>{planSource.model}</strong>
+                {planSource.status === 'missing' ? (
+                  <span>Source floor plan not verified</span>
+                ) : (
+                  <a href={planSource.plansUrl} target="_blank" rel="noopener noreferrer">
+                    {planSource.status === 'variant' ? 'Builder plans for a different lot' : 'Published builder floor plans'}
+                  </a>
+                )}
+                <span>{planSource.note}</span>
+                {planSource.provenanceUrl !== reference.source && (
+                  <a href={planSource.provenanceUrl} target="_blank" rel="noopener noreferrer">Match source</a>
+                )}
               </div>
               {id === 'ga02' && <a className="home-link" href={`${import.meta.env.BASE_URL}home-designs/reference-studies/station-creek/model.glb`} download>Download the study model</a>}
             </article>

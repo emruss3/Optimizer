@@ -17,6 +17,12 @@ describe('original home portfolio', () => {
       expect(card.querySelector('img')).toHaveAttribute('loading','lazy');
     }
   });
+  it('distinguishes published builder plans, a different-lot variant, and unverified sheets', () => {
+    render(<OriginalHomePortfolio query="" />);
+    expect(screen.getAllByRole('link',{name:'Published builder floor plans'})).toHaveLength(4);
+    expect(screen.getByRole('link',{name:'Builder plans for a different lot'})).toHaveAttribute('href',expect.stringContaining('SV035'));
+    expect(screen.getAllByText('Source floor plan not verified')).toHaveLength(5);
+  });
   it('opens two schematic levels and identifies the unresolved Conar entry', () => {
     const {container}=render(<OriginalHomePortfolio query="Conar" />);
     const dialog=container.querySelector('dialog')!;
