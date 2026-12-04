@@ -769,6 +769,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const curbCuts = referenceCurbs.flatMap(run => run.cut ? [run.cut] : []);
   const approaches: ApproachAnchor[] = [];
   const joinedWalks = new Set<RenderSlab>();
+  const joinedAprons = new Set<RenderSlab>();
   const referenceSidewalks = data.referenceGrade
     ? data.polygons.filter(p => p.kind === 'walk' && p.id?.startsWith('lanes-final-sp-walk-'))
     : [];
@@ -817,6 +818,21 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         return fitted;
       }
     }
+    if (part === 'driveway' && laid && !opts.flatDisplayGround && length >= .18) {
+      const ux = dx / length, uy = dy / length;
+      // Keep the connection on its own concrete, before the asphalt alley.
+      // A skewed driveway edge may meet one side of the apron sooner, so
+      // test the receiving line across the drive rather than at its center.
+      for (let back = 0; back <= .35 && length - back >= .18; back += .025) {
+        const end: [number, number] = [approach.end[0] - ux * back, approach.end[1] - uy * back];
+        const fits = Array.from({ length: 17 }, (_, i) => (i / 16 - .5) * (approach.width - .04)).every(d =>
+          covered(end[0] + ux * .014 - uy * d, end[1] + uy * .014 + ux * d));
+        if (!fits) continue;
+        const fitted = { ...s, approach: { ...approach, end, pavement: GROUND.pavement } };
+        joinedAprons.add(fitted);
+        return fitted;
+      }
+    }
     // Reference-grade paving is already on the finished surface. Match its
     // exact datum only when the end lands on the house's own accepted path.
     if (reliefHomes.has(s.id) && onOwnPaving.some(p => pointInPolygon(...approach.end, p.polygon)))
@@ -824,7 +840,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     return approach === s.approach ? s : { ...s, approach };
   });
   const cuts = slabs.flatMap(s => {
-    const cut = s.approach && approachCut(s.approach, joinedWalks.has(s) ? 0 : undefined);
+    const cut = s.approach && approachCut(s.approach, joinedWalks.has(s) || joinedAprons.has(s) ? 0 : undefined);
     return cut ? [cut] : [];
   });
   const poolCuts = data.slabs.flatMap(s => {
@@ -832,7 +848,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     return cut ? [cut] : [];
   });
   const apronCuts = slabs.flatMap(s => {
-    const cut = s.approach?.kind === 'apron' && approachCut(s.approach);
+    const cut = s.approach?.kind === 'apron' && approachCut(s.approach, joinedAprons.has(s) ? 0 : undefined);
     return cut ? [cut] : [];
   });
   /** What a whole piece is raised by, keyed by its owner. */
@@ -1245,7 +1261,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     const surface = displayStreet ? turfSheet(p.polygon[0]!, fitSurfaceJoins ? housePavement : 0.045)
       : prism(footprint(base), top - base);
-    const joined = real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad)
+    // A source-graded drive and alley already share a surface. The
+    // road-crown estimate is only for otherwise ungraded context streets.
+    const joined = data.referenceGrade && p.kind === 'driveway' ? surface
+      : real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad)
       : p.ramp ? rampApron(surface, p.ramp, top) : surface;
     const finish = real && p.kind === 'street' && !p.mappedAlley && !displayStreet && m.surface === 'asphalt' ? 'fresh-asphalt' : m.surface;
     const edged = joined && p.kind === 'street' && !p.mappedAlley && curbCuts.length ? cutGround(joined, curbCuts) : joined;
@@ -1329,8 +1348,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     approachCounts.set(s.id, count);
     owner = `approach:${s.id}:${count}`;
     const detail = approachGeometry(owner, s.id, s.approach, grade?.pads.get(s.id) ?? 0, groundAt,
-      (reliefHomes.has(s.id) || joinedWalks.has(s)) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : yardZ } : undefined,
-      joinedWalks.has(s) ? lattice : undefined);
+      (reliefHomes.has(s.id) || joinedWalks.has(s) || joinedAprons.has(s)) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : yardZ } : undefined,
+      joinedWalks.has(s) || joinedAprons.has(s) ? lattice : undefined);
     if (!s.approach.privateLanding) approaches.push(detail.anchor);
     put('concrete|solid', detail.concrete, s.color, true);
     put('plain|flat', detail.joints, [114, 108, 97, 255], true);
