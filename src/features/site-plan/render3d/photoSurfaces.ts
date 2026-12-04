@@ -3,7 +3,7 @@ import type * as THREE from 'three';
 /** Small, world-stable variation over the photographed materials. Coordinates
  * are in metres so the effect is continuous across street, apron and lawn pieces. */
 const GROUND_LOOK = {
-  grass: { tileBlend: 0.75, variation: 0.18, tone: [0.83, 0.97, 0.76] },
+  grass: { tileBlend: 0.84, variation: 0.10, tone: [0.88, 1.0, 0.84] },
   asphalt: { tileBlend: 0.45, variation: 0.15, tone: [1.01, 1.00, 0.98] },
   'fresh-asphalt': { tileBlend: 0.57, variation: 0.17, tone: [1.01, 0.99, 0.96] },
   concrete: { tileBlend: 0.23, variation: 0.075, tone: [1.02, 1.00, 0.96] },
@@ -16,7 +16,7 @@ export type PhotoGround = keyof typeof GROUND_LOOK;
 
 export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: PhotoGround): void {
   const { tileBlend, variation, tone } = GROUND_LOOK[kind];
-  material.customProgramCacheKey = () => 'pp-photo-ground-v4-' + kind;
+  material.customProgramCacheKey = () => 'pp-photo-ground-v6-' + kind;
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 ppGround;')
@@ -25,6 +25,7 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec2 ppGround;
+        ${kind === 'grass' ? '#ifdef USE_MAP\nuniform mat3 mapTransform;\n#endif' : ''}
         float ppHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float ppField(vec2 p) {
           vec2 i = floor(p), f = fract(p);
@@ -34,7 +35,7 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
         }`)
       .replace('#include <map_fragment>', `
         #ifdef USE_MAP
-          vec2 p = vMapUv;
+          vec2 p = ${kind === 'grass' ? 'ppGround * vec2(mapTransform[0][0], mapTransform[1][1])' : 'vMapUv'};
           vec2 drift = vec2(ppField(ppGround * 0.075 + 48.3), ppField(ppGround * 0.075 - 16.1));
           vec2 patchPoint = ppGround + 3.4 * (drift - 0.5);
           float coarse = ppField(patchPoint * 0.19);
@@ -46,15 +47,16 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
           float brightness = 1.0 + (wear - 0.5) * ${(variation * 2).toFixed(3)};
           vec3 balance = vec3(${tone.map(v => v.toFixed(3)).join(', ')});
           ${kind === 'grass' ? `
-            // A lawn is a mixture of fresh blades and shorter, dry thatch.
-            float dry = smoothstep(0.29, 0.76, ppField(patchPoint * 0.095 + 22.4) * 0.74 + ppField(patchPoint * 1.7) * 0.26);
-            balance *= mix(vec3(0.88, 1.025, 0.83), vec3(1.13, 0.97, 0.77), dry);
-            brightness *= mix(0.92, 1.05, dry);
-            float thatch = ppField(ppGround * 4.7 + 18.7);
-            brightness *= 1.0 - 0.12 * dry * smoothstep(0.38, 0.73, thatch);
-            float tufts = ppField(ppGround * 29.0);
-            float turfFade = 1.0 - smoothstep(0.012, 0.051, length(fwidth(ppGround)));
-            brightness *= 1.0 + turfFade * (tufts - 0.5) * 0.35;
+            // Keep the new short blade texture visible under muted, irregular
+            // patches of growth and dry thatch, without a repeating tile seam.
+            base = mix(vec3(0.49), base, 0.88);
+            float growth = 0.62 * ppField(patchPoint * 0.27 + 22.4)
+                           + 0.38 * ppField(ppGround * 1.65 + 8.1);
+            float thatch = smoothstep(0.25, 0.72, growth);
+            balance *= mix(vec3(0.67, 0.81, 0.64), vec3(1.15, 1.12, 0.87), thatch);
+            float turfFade = 1.0 - smoothstep(0.014, 0.050, length(fwidth(ppGround)));
+            float blades = ppField(ppGround * 44.0) - 0.5;
+            brightness *= 1.0 + turfFade * blades * 0.26;
           ` : kind === 'asphalt' || kind === 'fresh-asphalt' ? `
             // Binder and coarse stone show at different scales. Fade the
             // grain before it crosses the pixel footprint at low angles.

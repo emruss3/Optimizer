@@ -1,0 +1,135 @@
+"""Render a native UHD image from a single authored exterior model.
+
+blender -b --python-exit-code 1 --python render_4k.py -- SOURCE_DIRECTORY HOUSE_ID
+Each house directory provides building.glb or the approved revision-2.glb.
+"""
+import hashlib
+import json
+import re
+import os
+import pathlib
+import sys
+
+import bpy
+from mathutils import Vector
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import lighting as light
+
+directory, slug = sys.argv[sys.argv.index('--')+1:]
+folder = pathlib.Path(directory) / slug
+current = folder / 'revision-2.glb'
+revised = {'br01','fr01','fr02','mj01','mj02'}
+model = current if slug in revised else folder / 'building.glb'
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath=str(model))
+scene = bpy.context.scene
+light.fields = light.defaultdict(lambda:([],[]))
+light.rng = light.random.Random(41 + sum(map(ord,slug)))
+light.fx = {}
+mat = light.mat
+def bb(node):
+    ps=[node.matrix_world@Vector(v) for v in node.bound_box]
+    return [(min(v[i] for v in ps),max(v[i] for v in ps)) for i in range(3)]
+nodes = [o for o in scene.objects if o.type=='MESH']
+bounds=[bb(o) for o in nodes]
+xmin=min(b[0][0] for b in bounds); xmax=max(b[0][1] for b in bounds)
+front=min(b[1][0] for b in bounds)
+height=max(b[2][1] for b in bounds)
+width=xmax-xmin
+center=(xmin+xmax)/2
+min_walk=front-.30
+road=min_walk-6.3
+walk_y=min_walk-2.1
+light.pad('grass',(103,122,70),-75,-48,180,140,-.016)
+light.pad('asphalt',(70,69,66),-75,road-9.05,180,9.05,-.010)
+for x in range(-60,71,2):
+    light.pad('concrete',(189,183,172),x,walk_y-1.32,1.988,1.32,.026)
+    light.pad('concrete',(178,174,163),x,road,1.987,.24,.038)
+garage_nodes=[bb(o) for o in nodes if ('front garage face' in o.name.lower() or
+              (slug=='gh02' and o.name=='Recessed garage door') or
+              o.name.startswith('Dogwood bay') and 'recessed header' in o.name)]
+# Build a driveway only for garage doors that actually face the street.
+if garage_nodes:
+    gx=min(b[0][0] for b in garage_nodes)-.06
+    gx2=max(b[0][1] for b in garage_nodes)+.06
+    gy=min(b[1][0] for b in garage_nodes)
+    gz=min(b[2][0] for b in garage_nodes)
+    if slug=='mj01':
+        gz=.199
+    elif gz>.42:
+        gz=.18
+    light.pad('concrete',(185,180,171),gx,road-.015,gx2-gx,gy-road+.015,.034,gz-.004)
+stairs=[bb(o) for o in nodes if 'stair' in o.name.lower() and ('physical porch' in o.name.lower() or 'solid-profile' in o.name.lower())]
+if stairs:
+    ent=min(stairs,key=lambda b:b[1][0])
+    a,b=ent[0]; y=ent[1][0]
+    light.pad('concrete',(196,189,177),a,walk_y,b-a,max(.7,y-walk_y),.029,.037)
+elif slug=='mj02':
+    light.pad('concrete',(190,181,170),8.07,walk_y,1.36,-.09-walk_y,.027,.181)
+else:
+    # If no true entry placement is identified, leave the illustrative sidewalk alone.
+    ent=None
+for x,y,r in [(xmin-.50,1.3,.51),(xmax+.48,1.6,.66),(xmin-.66,4.6,.59),(xmax+.70,5.5,.62),
+              (xmin-1.7,-.45,.49),(xmax+1.13,-.57,.49)]:
+    light.pad('soil',(62,48,38),x-.56,y-.58,1.12,1.1,-.009)
+    light.leaves(x,y,.37,r,480,.073)
+for x,y,z,r in [(xmin-5,3.5,8.9,3.0),(xmax+6,6.9,10.4,3.5),(xmin-3.4,18.6,11.8,4.0),
+                (xmax+5.9,19.1,12.4,4.5),(center-1,23.0,11.8,4.5)]:
+    light.taper((x,y,0),(x+.25,y+.1,z*.89),z*.025,.047)
+    for k in range(15):
+        t=k*2.4; q=r*light.rng.uniform(.25,.71)
+        X=x+q*light.cos(t);Y=y+q*light.sin(t);Z=z*light.rng.uniform(.57,1.03)
+        light.taper((x+.09,y+.11,z*light.rng.uniform(.44,.71)),(X,Y,Z),.104,.023)
+        light.leaves(X,Y,Z,r*.52,690,.113)
+light.finish_scene(scene,light.fields)
+for ob in nodes:
+    if ob.data.materials and ob.data.materials[0].name=='roof':
+        ob.data.materials[0]=mat('residential-shingle',(69,70,69))
+    elif ob.data.materials:
+        # glTF cannot carry Blender procedural nodes. Restore the authored surface
+        # from its benign material name, also used by the source revision script.
+        authored=re.fullmatch(r'([a-z-]+)\((\d+), (\d+), (\d+)\)(?:\.\d+)?',ob.data.materials[0].name)
+        if authored:
+            kk,*rgb=authored.groups()
+            ob.data.materials[0]=mat(kk,tuple(map(int,rgb)))
+sun=bpy.data.lights.new('Daylight key','SUN')
+sun.energy=2.55
+sun.color=(1,.952,.895)
+sun.angle=.052
+ob=bpy.data.objects.new('Daylight key',sun);scene.collection.objects.link(ob)
+side={'br01':-1,'br02':1,'fr01':1,'fr02':-1,'gh01':1,'gh02':-1,'mj01':1,'mj02':-1,'ga01':1,'ga02':-1}[slug]
+ob.rotation_euler=Vector((-side*.44,.57,-.74)).to_track_quat('-Z','Y').to_euler()
+cam_data=bpy.data.cameras.new('UHD street view')
+cam_data.lens=38
+cam=bpy.data.objects.new('UHD street view',cam_data);scene.collection.objects.link(cam)
+distance=max(width*1.18+7.1,height*2.16)
+cam.location=(center+side*distance*.29,front-distance,3.15 if height<9.8 else 3.7)
+cam.rotation_euler=(Vector((center,front+.75,height*.45))-cam.location).to_track_quat('-Z','Y').to_euler()
+scene.camera=cam
+scene.render.engine='CYCLES'
+scene.render.threads_mode='FIXED'
+scene.render.threads=int(os.environ.get('PORTFOLIO_THREADS','3'))
+scene.cycles.samples=int(os.environ.get('PORTFOLIO_SAMPLES','12'))
+scene.cycles.use_adaptive_sampling=True
+scene.cycles.adaptive_min_samples=4
+scene.cycles.adaptive_threshold=.092
+scene.cycles.use_denoising=False
+scene.cycles.max_bounces=5
+scene.cycles.diffuse_bounces=2
+scene.cycles.glossy_bounces=2
+scene.cycles.transmission_bounces=4
+scene.view_settings.view_transform='AgX'
+scene.view_settings.look='AgX - Medium High Contrast'
+scene.render.resolution_x=3840
+scene.render.resolution_y=2160
+scene.render.resolution_percentage=100
+scene.render.image_settings.file_format='JPEG'
+scene.render.image_settings.quality=97
+scene.render.filepath=str(folder/'street-3840.jpg')
+bpy.ops.render.render(write_still=True)
+(folder/'street-3840.receipt.json').write_text(json.dumps({
+    'model': model.name, 'model_sha256': hashlib.sha256(model.read_bytes()).hexdigest(),
+    'width': scene.render.resolution_x, 'height': scene.render.resolution_y,
+    'renderer': 'Blender Cycles',
+}, indent=2)+'\n')

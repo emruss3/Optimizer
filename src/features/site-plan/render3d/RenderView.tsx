@@ -1163,6 +1163,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       {showy && (
       <div className="absolute top-2 left-2 flex flex-wrap items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm max-w-[min(100%,42rem)]">
         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Materials, planting, light and (unless satellite surroundings is on) the neighbours are illustration, not site data">{present ? 'Illustration · Present' : 'Illustration'}</span>
+        {!planLines && data.polygons.some(p => p.stormwaterRole === 'basin-footprint' && !p.hazard) && (
+          <span className="text-amber-900" title="Rain garden contours, rock and planting are illustrative. Use the civil plan for drainage details.">Illustrative rain gardens</span>
+        )}
         {missingHouseStreet && !present && <span className="text-amber-900" title="The plan shows the driveway, but the street it connects to is not in the mapped 3D geometry.">Street connection not mapped</span>}
         <select value={sunKey} onChange={e => setSunKey(e.target.value)} className="border border-gray-200 rounded px-1 py-0.5 bg-white" data-testid="sun-date" aria-label="Date of the sun study">
           {SUN_DATES.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}

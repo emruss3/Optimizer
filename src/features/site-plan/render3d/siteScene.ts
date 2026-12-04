@@ -5,6 +5,7 @@ import { turfContact, turfPatch } from './turfContact';
 //
 // The model is built with z up, in local metres, and stood up for the
 // renderer (y up) by the root group.
+import { biogardenPlanting, rainGardenProfile, rainGardenStones } from './biogarden';
 import * as THREE from 'three';
 import polygonClipping, { type Polygon as ClipPolygon } from 'polygon-clipping';
 import { isResidentialCladding } from './residentialCladding';
@@ -772,6 +773,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const curbCuts = referenceCurbs.flatMap(run => run.cut ? [run.cut] : []);
   const approaches: ApproachAnchor[] = [];
   const joinedWalks = new Set<RenderSlab>();
+  const joinedAprons = new Set<RenderSlab>();
   const referenceSidewalks = data.referenceGrade
     ? data.polygons.filter(p => p.kind === 'walk' && p.id?.startsWith('lanes-final-sp-walk-'))
     : [];
@@ -820,6 +822,21 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         return fitted;
       }
     }
+    if (part === 'driveway' && laid && !opts.flatDisplayGround && length >= .18) {
+      const ux = dx / length, uy = dy / length;
+      // Keep the connection on its own concrete, before the asphalt alley.
+      // A skewed driveway edge may meet one side of the apron sooner, so
+      // test the receiving line across the drive rather than at its center.
+      for (let back = 0; back <= .35 && length - back >= .18; back += .025) {
+        const end: [number, number] = [approach.end[0] - ux * back, approach.end[1] - uy * back];
+        const fits = Array.from({ length: 17 }, (_, i) => (i / 16 - .5) * (approach.width - .04)).every(d =>
+          covered(end[0] + ux * .014 - uy * d, end[1] + uy * .014 + ux * d));
+        if (!fits) continue;
+        const fitted = { ...s, approach: { ...approach, end, pavement: GROUND.pavement } };
+        joinedAprons.add(fitted);
+        return fitted;
+      }
+    }
     // Reference-grade paving is already on the finished surface. Match its
     // exact datum only when the end lands on the house's own accepted path.
     if (reliefHomes.has(s.id) && onOwnPaving.some(p => pointInPolygon(...approach.end, p.polygon)))
@@ -827,7 +844,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     return approach === s.approach ? s : { ...s, approach };
   });
   const cuts = slabs.flatMap(s => {
-    const cut = s.approach && approachCut(s.approach, joinedWalks.has(s) ? 0 : undefined);
+    const cut = s.approach && approachCut(s.approach, joinedWalks.has(s) || joinedAprons.has(s) ? 0 : undefined);
     return cut ? [cut] : [];
   });
   const poolCuts = data.slabs.flatMap(s => {
@@ -835,7 +852,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     return cut ? [cut] : [];
   });
   const apronCuts = slabs.flatMap(s => {
-    const cut = s.approach?.kind === 'apron' && approachCut(s.approach);
+    const cut = s.approach?.kind === 'apron' && approachCut(s.approach, joinedAprons.has(s) ? 0 : undefined);
     return cut ? [cut] : [];
   });
   /** What a whole piece is raised by, keyed by its owner. */
@@ -853,7 +870,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     // under an approach slab nothing else is drawn: the lawn, a driveway, or the plan's own walk at the same height
     // (two coincident surfaces shadow each other black in Cycles: The Lanes front entry, 11-30)
-    const groundSheet = owner === 'ground' || key === 'grass|flat' || key === 'soil|flat' || key.endsWith('|fringe');
+    const groundSheet = owner === 'ground' || key === 'grass|flat' || key === 'soil|flat' || (key === 'mulch|flat' && owner.startsWith('stormwater:')) || key.endsWith('|fringe');
     if ((cuts.length || poolCuts.length) && (groundSheet || owner.startsWith('driveway:') || walkSurface || /^pavement:.*(path|walk)/i.test(owner))) {
       const clipped = cutGround(painted, groundSheet ? [...cuts, ...poolCuts] : owner.startsWith('driveway:') ? apronCuts : cuts);
       if (clipped !== painted) painted.dispose();
@@ -880,6 +897,36 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const contains = (p: typeof paved[number], x: number, y: number) =>
     x >= p.x0 && x <= p.x1 && y >= p.y0 && y <= p.y1 && pointInPolygon(x, y, p.rings);
   const clipPoly = (rings: number[][][]): ClipPolygon => rings.map(r => r.map(q => [q[0]!, q[1]!]));
+  // Engineering hatches and polygon areas stay intact in Review. Presentation
+  // illustrates unverified basin cross sections only in the rendering, without setting a waterline.
+  const depictStormwater = real && !opts.planLines;
+  const waterHolds = depictStormwater ? data.polygons.filter(p => p.stormwaterRole && !p.hazard) : [];
+  const stormwaterClips = depictStormwater ? [
+    ...paved.map(p => clipPoly(p.rings)),
+    ...data.polygons.filter(p => p.hazard || (p.building && !p.siteSurface)).map(p => clipPoly(p.polygon)),
+  ] : [];
+  const overlapsBbox = (a: ClipPolygon, b: ClipPolygon) => {
+    const bounds = (polygon: ClipPolygon) => {
+      const x = (polygon[0] ?? []).map(p => p[0]), y = (polygon[0] ?? []).map(p => p[1]);
+      return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)] as const;
+    };
+    const [ax0, ay0, ax1, ay1] = bounds(a), [bx0, by0, bx1, by1] = bounds(b);
+    return ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0;
+  };
+  const basins = new Map(waterHolds.filter(p => p.stormwaterRole === 'basin-footprint').map(p => {
+    const shape = clipPoly(p.polygon);
+    const clips = stormwaterClips.filter(clip => overlapsBbox(shape, clip));
+    return [p, clips.length ? polygonClipping.difference(shape, ...clips) : [shape]] as const;
+  }));
+  const bedCuts = [...basins.values()].flat();
+  const openAroundBeds = (outline: ClipPolygon) => {
+    const cuts = bedCuts.filter(cut => overlapsBbox(outline, cut));
+    return cuts.length ? polygonClipping.difference(outline, ...cuts) : [outline];
+  };
+  const openTurf = (ring: number[][], z: number, color: RGBA) => {
+    if (!bedCuts.length) { put('grass|flat', turfSheet(ring, z), color); return; }
+    for (const patch of openAroundBeds(clipPoly([ring]))) put('grass|flat', turfPatch(patch, z), color);
+  };
   const walkCrossings = fitSurfaceJoins ? paved.filter(p => p.kind === 'driveway').map(p => ({ ...p, clip: clipPoly(p.rings) })) : [];
   // Keep planting off pedestrian pavement too, but only vehicle pavement
   // can open a driveway crossing in street curbs and verge details.
@@ -895,7 +942,14 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const parcel = data.lawn[0]?.polygon;
   const onSite = (x: number, y: number) => !photo || (!!parcel && pointInPolygon(x, y, parcel));
   const groundZ = opts.flatDisplayGround ? 0 : GROUND.underlay;
-  if (!photo) put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, groundZ], [reach, -reach, groundZ], [reach, reach, groundZ], [-reach, reach, groundZ]]), real ? opts.flatDisplayGround ? LAWN : [118, 134, 94, 255] : [176, 186, 152, 255]);
+  if (!photo) {
+    const color: RGBA = real ? opts.flatDisplayGround ? LAWN : [118, 134, 94, 255] : [176, 186, 152, 255];
+    if (bedCuts.length) {
+      for (const patch of openAroundBeds([[[-reach, -reach], [reach, -reach], [reach, reach], [-reach, reach], [-reach, -reach]]])) {
+        put('grass|ground', turfPatch(patch, groundZ), color);
+      }
+    } else put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, groundZ], [reach, -reach, groundZ], [reach, reach, groundZ], [-reach, reach, groundZ]]), color);
+  }
   // Public streets. The record gives the neighbouring parcels, and often no street lines: a gap
   // between two parcels is right of way. A road-coloured strip is laid across each such gap, so
   // the streets read even where no line was sent. Open land beside a parcel is not a street: a
@@ -1065,7 +1119,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // a continuous turf bed. Otherwise the lot sheets float over the verge.
   if (referenceLawn && data.referenceLawnRing) {
     owner = 'reference-lawn-bed';
-    put('grass|flat', turfSheet(data.referenceLawnRing, parcelLawnZ), REFERENCE_TURF);
+    openTurf(data.referenceLawnRing, parcelLawnZ, REFERENCE_TURF);
   }
 
   // the site
@@ -1073,7 +1127,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   for (const l of data.lawn) {
     const ring = l.polygon[0];
     // in review the parcel is lighter than the land round it, so there is no doubt which one it is
-    if (ring && !opts.flatDisplayGround && !(referenceLawn && data.referenceLawnRing)) put('grass|flat', real ? turfSheet(ring, parcelLawnZ) : prism([ring.map(p => [p[0] ?? 0, p[1] ?? 0, 0])], GROUND.parcelLawn), opts.review ? [214, 224, 170, 255] : LAWN);
+    if (ring && !opts.flatDisplayGround && !(referenceLawn && data.referenceLawnRing)) {
+      if (real) openTurf(ring, parcelLawnZ, LAWN);
+      else put('grass|flat', prism([ring.map(p => [p[0] ?? 0, p[1] ?? 0, 0])], GROUND.parcelLawn), opts.review ? [214, 224, 170, 255] : LAWN);
+    }
     // the parcel line, on the ground: a pale band over a dark one, so it reads on grass and on pavement
     if (ring && opts.markSite) {
       const line = [...ring, ring[0] ?? []].map(p => [p[0] ?? 0, p[1] ?? 0]);
@@ -1099,7 +1156,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       owner = `lot:${i + 1}`;
       const ring = lot.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]);
       const t = 0.985 + ((i * 37) % 7) / 180;
-      if (!opts.flatDisplayGround) put('grass|flat', real ? turfSheet(ring, yardZ) : prism([ring.map(q => [q[0], q[1], 0])], LOT_LAWN_Z), referenceLawn ? REFERENCE_TURF : [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
+      if (!opts.flatDisplayGround) openTurf(ring, yardZ, referenceLawn ? REFERENCE_TURF : [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
       const pad = pads.find(r => r.length >= 3 && pointInPolygon(middle(r)[0], middle(r)[1], [ring]));
       // A source-controlled reference may not replace the recorded frontage
       // with speculative lot fences. Keep the same rule in WebGL and GLB.
@@ -1153,22 +1210,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       put('plain|flat', walkScoring(w.path, w.widthM, GROUND.walkRibbon, pavedAt), [145, 136, 122, 255]);
     }
   }
-  // Engineering hatches and polygon areas stay intact in Review. Presentation
-  // only changes surface cover, with neither guessed grading nor a waterline.
-  const depictStormwater = real && !opts.planLines;
-  const waterHolds = depictStormwater ? data.polygons.filter(p => p.stormwaterRole && !p.hazard) : [];
-  const stormwaterClips = depictStormwater ? [
-    ...paved.map(p => clipPoly(p.rings)),
-    ...data.polygons.filter(p => p.hazard || (p.building && !p.siteSurface)).map(p => clipPoly(p.polygon)),
-  ] : [];
-  const overlapsBbox = (a: ClipPolygon, b: ClipPolygon) => {
-    const bounds = (polygon: ClipPolygon) => {
-      const x = (polygon[0] ?? []).map(p => p[0]), y = (polygon[0] ?? []).map(p => p[1]);
-      return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)] as const;
-    };
-    const [ax0, ay0, ax1, ay1] = bounds(a), [bx0, by0, bx1, by1] = bounds(b);
-    return ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0;
-  };
+  let gardenTurfBudget = opts.light ? 0 : 3200;
   for (const p of data.polygons) {
     if (p.building) continue;
     const m = real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''];
@@ -1185,19 +1227,70 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       continue;
     }
     if (depictStormwater && p.stormwaterRole) {
-      const basin = p.stormwaterRole === 'basin-footprint';
-      const outline = clipPoly(p.polygon);
-      const clips = [...stormwaterClips, ...(!basin
-        ? waterHolds.filter(q => q.stormwaterRole === 'basin-footprint').map(q => clipPoly(q.polygon)) : [])]
-        .filter(clip => overlapsBbox(outline, clip));
-      const pieces = clips.length ? polygonClipping.difference(outline, ...clips) : [outline];
-      const top = GROUND.greenspace + (basin ? 0.02 : 0.01);
-      const color: RGBA = basin ? [105, 100, 76, 255] : [113, 124, 80, 255];
-      for (const [index, piece] of pieces.entries()) {
-        owner = `stormwater:${p.id ?? p.label}:${index}`;
-        put(basin ? 'soil|flat' : 'grass|flat',
-          prism(piece.map(r => r.map(([x, y]) => [x, y, top - 0.01])), 0.01), color);
-        put('plain|sheet', wetlandPlants(piece, groundAt, owner, top), basin ? [131, 128, 82, 255] : [122, 134, 76, 255], true);
+      const basin = basins.get(p);
+      if (basin) {
+        for (const [i, piece] of basin.entries()) {
+          if (piece[0]!.length < 4) continue;
+          const base = `stormwater:${p.id ?? p.label}:${i}`;
+          const shape = rainGardenProfile(piece, (x, y) => {
+            const atLot = data.lots.some(r => pointInPolygon(x, y, [r]));
+            return groundAt(x, y) + (atLot ? yardZ : GROUND.greenspace);
+          }, !!data.referenceGrade);
+          // Tessellate before seating the surface, so the bank and channel
+          // are actual shaped render geometry, not colors painted on a plane.
+          const surface = (rings: ClipPolygon) => {
+            const flat = turfPatch(rings, 0);
+            if (!flat) return null;
+            const detail = Math.max(.32, Math.sqrt((shape.upper - shape.lower) * shape.half * 2 / 1100));
+            const mesh = drape(flat, { heightAt: () => 0, outside: () => 0, elevationFt: () => 0,
+              zeroFt: 0, source: 'display only', samples: 0, rangeFt: [0, 0] }, detail);
+            flat.dispose();
+            const a = mesh.getAttribute('position');
+            for (let j = 0; j < a.count; j++) a.setZ(j, shape.z(a.getX(j), a.getY(j)));
+            mesh.computeVertexNormals();
+            return mesh;
+          };
+          const planted = polygonClipping.intersection(piece, shape.mulchBand);
+          const stone = shape.channelBands.flatMap(band => polygonClipping.intersection(piece, band));
+          const turfBanks = polygonClipping.difference(piece, shape.mulchBand);
+          for (const turf of turfBanks) {
+            owner = `${base}:bank`;
+            put('grass|flat', surface(turf), LAWN, true);
+          }
+          // Only break the bed/lawn seam, not the whole lawn. Roots are
+          // weighted to the actual displayed bank height; blades never cross
+          // onto the bed, the walk or other non-turf surfaces.
+          if (gardenTurfBudget > 0 && turfBanks.length) {
+            owner = `${base}:turf-edge`;
+            const edge = turfContact(planted, turfBanks, shape.z,
+              (x, y) => paved.some(p => contains(p, x, y)), Math.min(1100, gardenTurfBudget));
+            if (edge) gardenTurfBudget -= edge.getAttribute('position').count / 3;
+            put('plain|fringe', edge, [104, 121, 76, 255], true);
+          }
+          const plantingBeds = planted.flatMap(bed => polygonClipping.difference(bed, ...stone));
+          for (const bed of plantingBeds) {
+            owner = `${base}:media`;
+            put('mulch|flat', surface(bed), [135, 116, 103, 255], true);
+          }
+          for (const channel of stone) {
+            owner = `${base}:channel`;
+            put('plain|flat', surface(channel), [114, 107, 91, 255], true);
+            put('plain|solid', rainGardenStones(channel, shape.z, opts.light), [194, 184, 162, 255], true);
+          }
+          for (const [j, bed] of plantingBeds.entries()) {
+            owner = `${base}:planting`;
+            put('plain|sheet', biogardenPlanting(bed, shape.z, `${owner}:${j}`, opts.light, shape.curbside),
+              [255, 255, 255, 255], true);
+          }
+        }
+      } else {
+        const outline = clipPoly(p.polygon);
+        const cuts = [...stormwaterClips, ...bedCuts].filter(clip => overlapsBbox(outline, clip));
+        const pieces = cuts.length ? polygonClipping.difference(outline, ...cuts) : [outline];
+        for (const [i, piece] of pieces.entries()) {
+          owner = `stormwater:${p.id ?? p.label}:${i}`;
+          put('grass|flat', turfPatch(piece, GROUND.greenspace), [113, 124, 80, 255]);
+        }
       }
       continue;
     }
@@ -1246,9 +1339,16 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         m.color, false, undefined, true);
       continue;
     }
+    if (bedCuts.length && m.surface === 'grass' && !p.hazard) {
+      for (const patch of openAroundBeds(clipPoly(p.polygon))) put('grass|flat', turfPatch(patch, top), m.color);
+      continue;
+    }
     const surface = displayStreet ? turfSheet(p.polygon[0]!, fitSurfaceJoins ? housePavement : 0.045)
       : prism(footprint(base), top - base);
-    const joined = real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad)
+    // A source-graded drive and alley already share a surface. The
+    // road-crown estimate is only for otherwise ungraded context streets.
+    const joined = data.referenceGrade && p.kind === 'driveway' ? surface
+      : real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad)
       : p.ramp ? rampApron(surface, p.ramp, top) : surface;
     const finish = real && p.kind === 'street' && !p.mappedAlley && !displayStreet && m.surface === 'asphalt' ? 'fresh-asphalt' : m.surface;
     const edged = joined && p.kind === 'street' && !p.mappedAlley && curbCuts.length ? cutGround(joined, curbCuts) : joined;
@@ -1332,8 +1432,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     approachCounts.set(s.id, count);
     owner = `approach:${s.id}:${count}`;
     const detail = approachGeometry(owner, s.id, s.approach, grade?.pads.get(s.id) ?? 0, groundAt,
-      (reliefHomes.has(s.id) || joinedWalks.has(s)) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : yardZ } : undefined,
-      joinedWalks.has(s) ? lattice : undefined);
+      (reliefHomes.has(s.id) || joinedWalks.has(s) || joinedAprons.has(s)) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : yardZ } : undefined,
+      joinedWalks.has(s) || joinedAprons.has(s) ? lattice : undefined);
     if (!s.approach.privateLanding) approaches.push(detail.anchor);
     put('concrete|solid', detail.concrete, s.color, true);
     put('plain|flat', detail.joints, [114, 108, 97, 255], true);
@@ -1442,20 +1542,35 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // Real satellite under the scheme for the surrounding land. The photo is the
   // neighbour yards and roofs; the scheme's own lawn and pavement sit above it.
   if (satellite) {
-    const plate = satellitePlate(satellite.bounds, GROUND.neighbourLawn);
-    const geometry = laid ? drape(plate, laid, lattice) : plate;
-    if (geometry !== plate) plate.dispose();
-    const mat = new THREE.MeshStandardMaterial({
-      map: satellite.texture,
-      roughness: 0.92,
-      metalness: 0,
-      envMapIntensity: 0.15,
-    });
-    const mesh = new THREE.Mesh(geometry, mat);
-    mesh.receiveShadow = true;
-    mesh.name = 'satellite|ground';
-    mesh.userData.satelliteGround = true;
-    root.add(mesh);
+    const { west, south, east, north } = satellite.bounds;
+    const plate = bedCuts.length ? (() => {
+      const patches = openAroundBeds([[[west, south], [east, south], [east, north], [west, north], [west, south]]]);
+      const meshes = patches.flatMap(p => {
+        const mesh = turfPatch(p, GROUND.neighbourLawn);
+        if (!mesh) return [];
+        const xy = mesh.getAttribute('position'), uv = mesh.getAttribute('uv');
+        for (let j = 0; j < xy.count; j++) uv.setXY(j, (xy.getX(j) - west) / (east - west), (xy.getY(j) - south) / (north - south));
+        return [mesh];
+      });
+      const merged = mergeSafe(meshes);
+      meshes.forEach(m => m.dispose());
+      return merged;
+    })() : satellitePlate(satellite.bounds, GROUND.neighbourLawn);
+    if (plate) {
+      const geometry = laid ? drape(plate, laid, lattice) : plate;
+      if (geometry !== plate) plate.dispose();
+      const mat = new THREE.MeshStandardMaterial({
+        map: satellite.texture,
+        roughness: 0.92,
+        metalness: 0,
+        envMapIntensity: 0.15,
+      });
+      const mesh = new THREE.Mesh(geometry, mat);
+      mesh.receiveShadow = true;
+      mesh.name = 'satellite|ground';
+      mesh.userData.satelliteGround = true;
+      root.add(mesh);
+    }
   }
 
   lap('parts merged');

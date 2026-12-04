@@ -170,7 +170,7 @@ export function approachGeometry(
   pad: number,
   heightAt: HeightAt,
   residential?: { lawnOffset: number },
-  walkLattice?: number,
+  pavingLattice?: number,
 ): { concrete: THREE.BufferGeometry | null; joints: THREE.BufferGeometry | null; anchor: ApproachAnchor } {
   const { start, end, width, kind } = approach;
   const x = end[0] - start[0], y = end[1] - start[1], length = Math.hypot(x, y);
@@ -190,14 +190,14 @@ export function approachGeometry(
   const shoulder = (p: XYZ): XYZ => [p[0], p[1], Math.max(p[2], heightAt(p[0], p[1]) + (residential?.lawnOffset ?? GROUND.lotLawn))];
   const concrete = new Faces(true), joints = new Faces();
   // Split the contact at the same x, y and x+y lines as the draped
-  // sidewalk. The straight edges between the samples then match exactly.
+  // paving. The straight edges between the samples then match exactly.
   const seam: number[] = [-half, 0, half];
-  if (walkLattice) {
+  if (pavingLattice) {
     for (const [origin, direction] of [[end[0], nx], [end[1], ny], [end[0] + end[1], nx + ny]] as const) {
       if (Math.abs(direction) < 1e-9) continue;
       const extent = Math.abs(direction * half);
-      for (let k = Math.ceil((origin - extent) / walkLattice); k * walkLattice < origin + extent; k++) {
-        const d = (k * walkLattice - origin) / direction;
+      for (let k = Math.ceil((origin - extent) / pavingLattice); k * pavingLattice < origin + extent; k++) {
+        const d = (k * pavingLattice - origin) / direction;
         if (Math.abs(d) < half - 1e-7) seam.push(d);
       }
     }
@@ -209,8 +209,8 @@ export function approachGeometry(
     const next = stepped ? z : first + rise * b;
     // Keep the risers and threshold level. Only the last part of the
     // bottom tread/ramp takes on the sidewalk crossfall.
-    const match = !!walkLattice && i === steps - 1;
-    const transition = match ? Math.max(a, b - 0.32 / length) : b;
+    const match = !!pavingLattice && i === steps - 1;
+    const transition = match ? kind === 'apron' ? a : Math.max(a, b - 0.32 / length) : b;
     const transitionZ = stepped ? z : first + rise * transition;
     const al = top(a, half, z), ar = top(a, -half, z);
     const bl = top(transition, half, transitionZ), br = top(transition, -half, transitionZ);

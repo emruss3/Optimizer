@@ -239,17 +239,20 @@ export function buildMassingData(
     const properties = (el.properties ?? {}) as Record<string, unknown>;
     // Saved SF v1 drafts predate the role. Only the separate pond_wkt ID
     // identifies a basin footprint. A generic pond designation is a hold.
-    const stormwaterRole = el.type === 'greenspace' && properties.kind === 'pond'
-      ? properties.stormwaterRole === 'basin-footprint' ||
-        (properties.stormwaterRole == null && /^sfv1-pond-\d+$/.test(el.id))
-        ? 'basin-footprint' : 'reservation'
+    const plantingKind = String(properties.kind ?? '').toLowerCase().replace(/[\s_-]/g, '');
+    const namedBiogarden = /^(?:bioretention|bioswale|biogarden|raingarden)(?:bed|basin)?$/.test(plantingKind);
+    const stormwaterRole = el.type === 'greenspace' && (plantingKind === 'pond' || namedBiogarden)
+      ? properties.stormwaterRole === 'reservation' ? 'reservation'
+        : properties.stormwaterRole === 'basin-footprint' || namedBiogarden ||
+          (properties.stormwaterRole == null && /^sfv1-pond-\d+$/.test(el.id))
+          ? 'basin-footprint' : 'reservation'
       : undefined;
     return {
       id: el.id,
       building: el.type === 'building',
       ...(isProvisionalPad(el) || (el.type === 'building' && buildingUse(el) === 'amenity' && propertiesOutdoor(el)) ? { siteSurface: true } : {}),
       ...(el.type === 'building' && buildingUse(el) === 'house' ? { detached: true } : {}),
-      kind: isModeledWalk(el) ? 'walk' : el.properties?.kind === 'pond' ? 'pond' : pavementKind(el) ?? el.type,
+      kind: isModeledWalk(el) ? 'walk' : (stormwaterRole || properties.kind === 'pond') ? 'pond' : pavementKind(el) ?? el.type,
       ...(isMappedAlley(el) ? { mappedAlley: true, ...(/paver/i.test(String((el.properties as { surface?: unknown }).surface ?? '')) ? { alleyPavers: true } : {}) } : {}),
       ...(stormwaterRole ? { stormwaterRole } : {}),
       ...(hazard === 'wetland' || hazard === 'floodplain' || hazard === 'floodway' || hazard === 'slope' ? { hazard } : {}),

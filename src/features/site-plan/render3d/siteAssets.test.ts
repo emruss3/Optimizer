@@ -6,7 +6,7 @@ import catalog from './siteAssets.json';
 import { siteAssetsFileSha256 } from './exportJob';
 
 describe('shared photographed finishes', () => {
-  it.each(Object.entries({ ...catalog.textures, review_concrete: catalog.review_textures.concrete }))(
+  it.each(Object.entries({ ...catalog.textures, review_concrete: catalog.review_textures.concrete, review_grass: catalog.review_textures.grass }))(
     'locks the on-disk maps for %s', (_slot, entry) => {
       const checksum = (file: string) => createHash('sha256')
         .update(readFileSync(resolve('public/textures/site', file))).digest('hex');

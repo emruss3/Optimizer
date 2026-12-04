@@ -1,5 +1,5 @@
 {
-  "version": "site-daylight-v6",
+  "version": "site-daylight-v7",
   "sky": {
     "file": "daylight.hdr",
     "sha256": "cf7ff4bab60967a61e6fc8c0384072705dd2f24e90037d1a508f8ee3f3be93b3",
@@ -65,18 +65,18 @@
       "normal_sha256": "42b116cde1f2c6590dd482132a091a8ef30d8ded1bb72991386b098ff55098da"
     },
     "grass": {
-      "source": "https://polyhaven.com/a/sparse_grass",
+      "source": "https://ambientcg.com/view?id=Grass004",
       "license": "CC0",
       "tile_m": [
-        5.5,
-        5.5
+        1.4,
+        1.4
       ],
-      "roughness": 0.93,
-      "normal_strength": 0.76,
-      "color": "grass.jpg",
-      "normal": "grass_n.jpg",
-      "color_sha256": "00b392009b66a752e694292d04dbad83b79d96d27d8f40775d04e28e06c3a831",
-      "normal_sha256": "fcaf6911cccb1cfaeaffe3eb23e4881ab165b30ff91e336ec47328d202d8fe8a"
+      "roughness": 0.94,
+      "normal_strength": 0.78,
+      "color": "mown-grass.jpg",
+      "normal": "mown-grass_n.jpg",
+      "color_sha256": "eec5b836c0d66ed3345b80565bc83f7682a30d189fd126328318fe135f277682",
+      "normal_sha256": "b85d623f67be0f20032ff86711920147bb9c39556de34384f76b28a2b52ebc73"
     },
     "plaster": {
       "source": "https://polyhaven.com/a/white_plaster_02",
@@ -211,6 +211,20 @@
       "normal": "concrete_n.jpg",
       "color_sha256": "e9ad147f3f0bac6e5a9f329fc0d116e4b6d3f24b29ae94089aa2cfcd8ddaa231",
       "normal_sha256": "b146f46536d2a9d8f29563810536fcc625c7e7409c259c249c0c6b6991673e34"
+    },
+    "grass": {
+      "source": "https://polyhaven.com/a/sparse_grass",
+      "license": "CC0",
+      "tile_m": [
+        5.5,
+        5.5
+      ],
+      "roughness": 0.93,
+      "normal_strength": 0.76,
+      "color": "grass.jpg",
+      "normal": "grass_n.jpg",
+      "color_sha256": "00b392009b66a752e694292d04dbad83b79d96d27d8f40775d04e28e06c3a831",
+      "normal_sha256": "fcaf6911cccb1cfaeaffe3eb23e4881ab165b30ff91e336ec47328d202d8fe8a"
     }
   }
 }

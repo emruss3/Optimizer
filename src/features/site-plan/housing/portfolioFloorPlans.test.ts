@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { PORTFOLIO_FLOOR_PLANS, type Box } from './portfolioFloorPlans';
+import { sharedEdge } from './PortfolioPlanDiagram';
+
+const contains = ([x,y,X,Y]: Box,[a,b,A,B]: Box) => a>=x && b>=y && A<=X && B<=Y;
+const overlaps = (a: Box,b: Box) =>
+  Math.min(a[2],b[2])-Math.max(a[0],b[0])>.01 && Math.min(a[3],b[3])-Math.max(a[1],b[1])>.01;
+
+describe('exterior-linked schematic floor plans', () => {
+  it('has one two-level study for each of the four recently rebuilt exteriors', () => {
+    expect(Object.keys(PORTFOLIO_FLOOR_PLANS).sort()).toEqual(['br01','fr01','fr02','mj01']);
+  });
+  it.each(Object.entries(PORTFOLIO_FLOOR_PLANS))('%s has a contained, non-overlapping connected room layout', (id, study) => {
+    if (!study) throw Error(id);
+    for (const floor of study.floors) {
+      const roomMap=new Map(floor.rooms.map(room => [room[0],room]));
+      expect(roomMap.size).toBe(floor.rooms.length);
+      for (const [i,[n,b]] of floor.rooms.entries()) {
+        expect(floor.shell.some(s=>contains(s,b)), n).toBe(true);
+        for (const [m,c] of floor.rooms.slice(i+1)) expect(overlaps(b,c), `${n} overlaps ${m}`).toBe(false);
+      }
+      for (const [a,b] of floor.links) {
+        expect(roomMap.has(a) && roomMap.has(b),`${a} / ${b}`).toBe(true);
+        expect(sharedEdge(roomMap.get(a)![1],roomMap.get(b)![1]),`${a} / ${b}`).not.toBeNull();
+      }
+      const visited=new Set([floor.rooms[0]![0]]);
+      for (let i=0;i<floor.rooms.length;i++) for (const [a,b] of floor.links) {
+        if (visited.has(a)||visited.has(b)) { visited.add(a); visited.add(b); }
+      }
+      expect(Array.from(roomMap.keys()).filter(n=>!visited.has(n))).toEqual([]);
+      for (const cut of floor.openings) {
+        expect(cut.x2-cut.x1).toBeGreaterThan(2);
+        expect(floor.rooms.some(([,b])=>cut.y===b[1] && cut.x1>=b[0] && cut.x2<=b[2]), JSON.stringify(cut)).toBe(true);
+      }
+    }
+    const [a,b]=study.floors;
+    expect(a.rooms.find(r=>r[2]==='stair')?.[1]).toEqual(b.rooms.find(r=>r[2]==='stair')?.[1]);
+  });
+  it('places both Dogwood garage doors into the garage, without suggesting parking in the other concepts', () => {
+    expect(PORTFOLIO_FLOOR_PLANS.mj01!.floors[0].openings.filter(o=>o.kind==='garage')).toHaveLength(2);
+    expect(PORTFOLIO_FLOOR_PLANS.mj01!.floors[0].links).toContainEqual(['Mudroom','Two-bay garage']);
+    expect(['br01','fr01','fr02'].flatMap(slug=>PORTFOLIO_FLOOR_PLANS[slug]!.floors[0].openings).some(o=>o.kind==='garage')).toBe(false);
+  });
+  it('distinguishes a proposed opening on Conar from the modeled doors', () => {
+    expect(PORTFOLIO_FLOOR_PLANS.fr01!.floors[0].openings.filter(o=>o.kind==='proposed')).toHaveLength(1);
+    expect(['br01','fr02','mj01'].every(slug=>PORTFOLIO_FLOOR_PLANS[slug]!.floors[0].openings.some(o=>o.kind==='entry'))).toBe(true);
+  });
+});
