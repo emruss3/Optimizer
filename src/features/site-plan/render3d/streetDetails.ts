@@ -62,29 +62,45 @@ export function cutGround(geometry: THREE.BufferGeometry, cuts: SurfaceCut[]): T
     }
     return { outside, inside };
   };
+  const bounded = (vertices: number[][]) => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of vertices) {
+      x0 = Math.min(x0, x!); x1 = Math.max(x1, x!);
+      y0 = Math.min(y0, y!); y1 = Math.max(y1, y!);
+    }
+    return { vertices, x0, x1, y0, y1 };
+  };
+  const crosses = (a: Pick<SurfaceCut, 'x0' | 'x1' | 'y0' | 'y1'>, b: SurfaceCut) =>
+    a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
   const count = index?.count ?? pos.count;
   for (let n = 0; n + 2 < count; n += 3) {
     const vs = [n, n + 1, n + 2].map(i => index?.getX(i) ?? i);
-    const tri = vs.map((v, i) => [...xy(v), Number(i === 0), Number(i === 1), Number(i === 2)]);
-    const xs = tri.map(v => v[0]!), ys = tri.map(v => v[1]!);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    let polygons = [tri];
+    const triangle = bounded(vs.map((v, i) => [...xy(v), Number(i === 0), Number(i === 1), Number(i === 2)]));
+    let polygons = [triangle];
     for (const cut of cuts) {
-      if (x0 >= cut.x1 || x1 <= cut.x0 || y0 >= cut.y1 || y1 <= cut.y0) continue;
-      const remain: number[][][] = [];
+      if (!polygons.length) break;
+      if (!crosses(triangle, cut)) continue;
+      const remain: typeof polygons = [];
       for (const original of polygons) {
-        let poly = original;
+        // After a parcel-wide triangle splits, most fragments cannot meet the
+        // next driveway or stoop. Keep them whole instead of cutting them on
+        // the infinite extensions of that driveway's sides.
+        if (!crosses(original, cut) || cut.edges.some(edge => original.vertices.every(p => edge(p[0]!, p[1]!) <= 0))) {
+          remain.push(original);
+          continue;
+        }
+        let poly = original.vertices;
         for (const edge of cut.edges) {
           const { outside, inside } = clip(poly, edge);
-          if (outside.length >= 3) remain.push(outside);
+          if (outside.length >= 3) remain.push(bounded(outside));
           poly = inside;
           if (poly.length < 3) break;
         }
       }
       polygons = remain;
     }
-    for (const polygon of polygons) for (let i = 1; i < polygon.length - 1; i++) {
-      for (const point of [polygon[0]!, polygon[i]!, polygon[i + 1]!]) {
+    for (const { vertices } of polygons) for (let i = 1; i < vertices.length - 1; i++) {
+      for (const point of [vertices[0]!, vertices[i]!, vertices[i + 1]!]) {
         for (const { attr, rows } of attrs) for (let k = 0; k < attr.itemSize; k++) rows.push(
           point[2]! * attr.getComponent(vs[0]!, k) + point[3]! * attr.getComponent(vs[1]!, k) + point[4]! * attr.getComponent(vs[2]!, k),
         );

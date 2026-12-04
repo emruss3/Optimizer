@@ -11,6 +11,7 @@ export interface RenderDiagnostics {
   composer: { width: number; height: number; samples: number; type: string; passes: string[] } | null;
   /** The moving pass: 'direct' (the renderer straight to the canvas) or 'composer' (the same output chain, no occlusion). */
   movingPath: 'direct' | 'composer';
+  movingBuffer?: { width: number; height: number; samples: number } | null;
   lastMode: 'moving' | 'settled' | null;
   color: { toneMapping: string; exposure: number; outputColorSpace: string; gradeAmount: number | null; vignette: number | null };
   frames: { moving: FrameStats; settled: FrameStats };
