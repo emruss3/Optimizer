@@ -860,12 +860,23 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
     if (mix && mix.length > 0) {
       // inner rings are courtyards: no units there, and nothing tinted inside them (the 3D view leaves them open)
       const holes = ((element.geometry?.coordinates ?? []) as number[][][]).slice(1);
+      const building = scene?.buildings.find(b=>b.id===element.id&&b.use==='apartments');
+      const anchor=coords[0]!;
+      const toGround=(ring:number[][])=>ring.map(([x,y])=>[(x!-anchor[0]!)*groundScale,(y!-anchor[1]!)*groundScale]);
+      const toCanvas=(ring:number[][])=>ring.map(([x,y])=>[anchor[0]!+x!/groundScale,anchor[1]!+y!/groundScale]);
       const plate = computeFloorplate(
-        coords,
+        toGround(coords),
         mix,
-        Math.max(1, Math.floor((element.properties?.floors as number) || 1)),
-        holes
+        Math.max(1,building ? building.floors.value-building.parkingLevels : Math.floor((element.properties?.floors as number)||1)),
+        holes.map(toGround),
       );
+      for(const u of plate.units){
+        u.ring=toCanvas(u.ring);
+        u.center=toCanvas([u.center])[0] as [number,number];
+        if(u.annexes)u.annexes=u.annexes.map(toCanvas);
+      }
+      for(const shape of [...plate.services,...plate.cores])shape.ring=toCanvas(shape.ring);
+      plate.corridors=plate.corridors.map(c=>toCanvas(c) as [number[],number[]]);
       if (plate.units.length > 0) {
         ctx.save();
         // Clip to the footprint, holes excluded, so nothing bleeds outside irregular shapes or into a courtyard
@@ -897,9 +908,27 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
           ctx.stroke();
         }
 
-        // Egress cores: dark hatch
+        for (const unit of plate.units) for(const ring of unit.annexes??[]){
+          ctx.fillStyle = '#EBD5AD';
+          ctx.globalAlpha = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(ring[0]![0]!,ring[0]![1]!);
+          for(const [x,y] of ring.slice(1))ctx.lineTo(x!,y!);
+          ctx.closePath();
+          ctx.fill();
+        }
+        for (const room of plate.services) {
+          ctx.fillStyle = '#ABB7C3';
+          ctx.globalAlpha = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(room.ring[0][0], room.ring[0][1]);
+          for (const [x,y] of room.ring.slice(1)) ctx.lineTo(x,y);
+          ctx.closePath();
+          ctx.fill();
+        }
+        // Concept cores: dark hatch
         for (const core of plate.cores) {
-          ctx.fillStyle = '#94A3B8';
+          ctx.fillStyle = core.kind === 'elevator-bank' ? '#8DA9D6' : '#AA92C7';
           ctx.globalAlpha = 0.9;
           ctx.beginPath();
           ctx.moveTo(core.ring[0][0], core.ring[0][1]);
@@ -953,7 +982,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
         for (const [a, b] of plate.corridors) {
           ctx.globalAlpha = 1;
           ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-          ctx.lineWidth = 1.7;
+          ctx.lineWidth = 1.7 / groundScale;
           ctx.beginPath();
           ctx.moveTo(a[0], a[1]);
           ctx.lineTo(b[0], b[1]);
@@ -1001,7 +1030,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
       ctx.setLineDash([]);
     }
     ctx.restore();
-  }, []);
+  }, [scene, groundScale]);
 
   // Small in-plan zone label ("Drive", "Open space") so grey/green areas are
   // identified on the sheet itself, not only in the legend.

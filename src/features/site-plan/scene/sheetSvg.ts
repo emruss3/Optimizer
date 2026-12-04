@@ -339,14 +339,16 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
     const ring = b.polygons.length === 1 ? b.polygons[0]?.[0] : undefined;
     if (b.use !== 'apartments' || !b.unitMix?.length || !ring) continue;
     const holes = (b.polygons[0] ?? []).slice(1).map(h => h.map(p => [p[0] * FT, p[1] * FT]));
-    const plate = computeFloorplate(ring.map(p => [p[0] * FT, p[1] * FT]), b.unitMix, b.floors.value, holes);
+    const plate = computeFloorplate(ring.map(p => [p[0] * FT, p[1] * FT]), b.unitMix, Math.max(1,b.floors.value-b.parkingLevels), holes);
     if (!plate.units.length) continue;
     const pt = (m: ArrayLike<number>) => P([(m[0] ?? 0) / FT, (m[1] ?? 0) / FT]).join(' ');
     const ringPath = (r: number[][]) => `M${r.map(pt).join('L')}Z`;
     plated.push({ id: b.id, units: plate.units.length, corridors: plate.corridors.length });
     out.push(`<g data-role="floor-plate" data-illustration="true" data-for="${esc(b.id)}">`
       + `<path d="${plate.units.map(u => ringPath(u.ring)).join('')}" fill="none" stroke="${C.roofEdge}" stroke-opacity="0.55" stroke-width="0.45"/>`
-      + (plate.cores.length ? `<path d="${plate.cores.map(c => ringPath(c.ring)).join('')}" fill="${C.driveEdge}" fill-opacity="0.55" stroke="none"/>` : '')
+      + plate.units.flatMap(u=>(u.annexes??[]).map(r=>`<path d="${ringPath(r)}" fill="#ebd5ad" stroke="#9a713d" stroke-width="0.5" stroke-dasharray="2 1"><title>Optional unit expansion area</title></path>`)).join('')
+      + (plate.services.length ? `<path d="${plate.services.map(c => ringPath(c.ring)).join('')}" fill="#a8b5c2" fill-opacity="0.65" stroke="none"/>` : '')
+      + plate.cores.map(c => `<path d="${ringPath(c.ring)}" fill="${c.kind==='elevator-bank'?'#8da9d6':'#aa92c7'}" fill-opacity="0.7" stroke="none"><title>${c.kind==='elevator-bank'?'Grouped elevator bank':'Stair'} reservation</title></path>`).join('')
       + `<path d="${plate.corridors.map(([u, v]) => `M${pt(u)}L${pt(v)}`).join('')}" fill="none" stroke="#ffffff" stroke-width="${r2(Math.max(1.2, 5.5 * k))}"/>`
       + `<path d="${plate.corridors.map(([u, v]) => `M${pt(u)}L${pt(v)}`).join('')}" fill="none" stroke="${C.roofEdge}" stroke-opacity="0.6" stroke-width="0.5" stroke-dasharray="3 2"/>`
       + '</g>');

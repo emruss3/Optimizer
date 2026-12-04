@@ -1,5 +1,5 @@
 import clipping from 'polygon-clipping';
-import { computeFloorplate } from '../../../components/site-planner/unitLayout';
+import { computeFloorplate, type ConceptCoreKind } from '../../../components/site-planner/unitLayout';
 import { pointInPolygon, polygonArea, type Pt } from '../scene/frame';
 import { fitThreeBedroom } from './threeBedroomStudy';
 import type { SceneBuilding, ScenePolygons } from '../scene/types';
@@ -11,6 +11,9 @@ export interface StudyUnit {
   key: number; type: string; label: string; ring: Pt[];
   fit: UnitFit | null;
   reason: string | null;
+  annexes: Pt[][];
+  /** Room coordinates mapped back into the exact unit module. */
+  roomToFloor?: (p: Pt) => Pt;
 }
 export interface UnitFit {
   width: number; depth: number; entry: Pt; outside: [Pt, Pt];
@@ -28,8 +31,11 @@ export interface StudyPlate {
   units: StudyUnit[];
   corridors: Array<[Pt, Pt]>;
   cores: Pt[][];
+  coreKinds: ConceptCoreKind[];
+  services: Pt[][];
 }
 const FT = 0.3048;
+export const STUDY_CORRIDOR_FT = 1.7 / FT;
 const distance = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const lerp = (a: Pt, b: Pt, s: number): Pt => [a[0] + (b[0]-a[0])*s, a[1] + (b[1]-a[1])*s];
 
@@ -102,7 +108,7 @@ function template(type: string, w: number, d: number): UnitFit | null {
 /** Work in true ground feet. Only a full corridor-side edge and actual
  * exterior exposure qualify a module for a fit. No rooms can spill out of the
  * source plate, even when the representative module raster reaches past it. */
-export function fitStudyUnit(type: string, points: Pt[], corridors: Array<[Pt, Pt]>, footprint: ScenePolygons): {fit: UnitFit|null; reason: string|null} {
+export function fitStudyUnit(type: string, points: Pt[], corridors: Array<[Pt, Pt]>, footprint: ScenePolygons): {fit: UnitFit|null; reason: string|null; roomToFloor?: (p: Pt)=>Pt} {
   const unavailable = (reason: string) => ({fit:null,reason});
   if (!['studio','1br','2br','3br'].includes(type)) return unavailable('No test-fit template for this unit type.');
   if (points.length < 4 || points.some(p => !p.every(Number.isFinite))) return unavailable('Unit boundary is incomplete.');
@@ -161,20 +167,33 @@ export function fitStudyUnit(type: string, points: Pt[], corridors: Array<[Pt, P
     return inside([x-norm[0]*0.4,y-norm[1]*0.4]) && !inside([x+norm[0]*1.1,y+norm[1]*1.1]);
   })) return unavailable('This module does not have a clear exterior side for the template.');
   const fit=template(type,w,depth-inset);
-  return fit ? {fit:{...fit,facadeInsetFt:inset},reason:null} : unavailable('This footprint is too narrow or shallow for the template.');
+  return fit ? {fit:{...fit,facadeInsetFt:inset},reason:null,roomToFloor:([x,y])=>[a[0]+tangent[0]*x+norm[0]*y,a[1]+tangent[1]*x+norm[1]*y]} : unavailable('This footprint is too narrow or shallow for the template.');
 }
 
+export function residentialStoryCount(building: SceneBuilding) {
+  return Math.max(1, building.floors.value-building.parkingLevels);
+}
+
+const studyCache = new WeakMap<SceneBuilding, StudyPlate | null>();
 export function makeUnitStudy(building: SceneBuilding): StudyPlate | null {
+  const cached = studyCache.get(building);
+  if (cached !== undefined) return cached;
+  const study = computeUnitStudy(building);
+  studyCache.set(building, study);
+  return study;
+}
+
+function computeUnitStudy(building: SceneBuilding): StudyPlate | null {
   const footprint=building.polygons;
   const first=footprint[0]?.[0];
   if (building.use!=='apartments' || !building.unitMix?.length || footprint.length!==1 || !first) return null;
   const m=(ring:Pt[])=>ring.map(([x,y])=>[x*FT,y*FT]);
   const f=(p:number[]):Pt=>[p[0]!/FT,p[1]!/FT];
-  const plate=computeFloorplate(m(first),building.unitMix,Math.max(1,building.floors.value-building.parkingLevels),footprint[0]!.slice(1).map(m));
+  const plate=computeFloorplate(m(first),building.unitMix,residentialStoryCount(building),footprint[0]!.slice(1).map(m));
   if (!plate.units.length) return null;
   const corridors=plate.corridors.map(([a,b]):[Pt,Pt]=>[f(a),f(b)]);
-  return {footprint,corridors,cores:plate.cores.map(c=>c.ring.map(f)),units:plate.units.map((u,key)=>{
+  return {footprint,corridors,cores:plate.cores.map(c=>c.ring.map(f)),coreKinds:plate.cores.map(c=>c.kind),services:plate.services.map(c=>c.ring.map(f)),units:plate.units.map((u,key)=>{
     const ring=u.ring.map(f);
-    return {key,ring,type:u.type,label:u.label==='?'?u.type:u.label,...fitStudyUnit(u.type,ring,corridors,footprint)};
+    return {key,ring,annexes:(u.annexes??[]).map(r=>r.map(f)),type:u.type,label:u.label==='?'?u.type:u.label,...fitStudyUnit(u.type,ring,corridors,footprint)};
   })};
 }

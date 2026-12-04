@@ -14,6 +14,14 @@ describe('sourced inputs (45 Vantage Way)', () => {
       expect(Number.isFinite(s.value), s.key).toBe(true);
     }
   });
+  it('uses the selected fitted mix only when the pricing engine accepts its count', () => {
+    const count=VANTAGE_FIN.unit_program!.units!;
+    const common={fin:VANTAGE_FIN,src:VANTAGE_SOURCES,drawnUnits:count,gsf:300000};
+    const fitted=buildBasis({...common,fittedMix:{'1br':count-30,'2br':30}});
+    expect(fitted.program.units).toEqual({studio:0,'1br':count-30,'2br':30,'3br':0});
+    expect(fitted.programNote).toMatch(/typical-floor test fit/);
+    expect(buildBasis({...common,fittedMix:{'1br':count+10}}).program.units).toEqual(basis.program.units);
+  });
   it('takes the figures the engine priced with', () => {
     expect(basis.program.units).toEqual({ studio: 3, '1br': 178, '2br': 100, '3br': 12 });
     expect(base.rent_1br).toBe(2115);

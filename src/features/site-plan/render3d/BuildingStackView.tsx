@@ -1,18 +1,24 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import './buildingStackView.css';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import type { DrawingScene, ScenePolygons } from '../scene/types';
 import type { Pt } from '../scene/frame';
 import { buildingLevels, buildStackParking, garageOverlaidBy, parkingStackLevel, type StackLevel } from './buildingStack';
 import { reviewLevelData, type GarageReviewModel } from './garageReview';
-import { makeUnitStudy } from './unitStudy';
+import { makeUnitStudy, STUDY_CORRIDOR_FT } from './unitStudy';
 import { DimensionedUnitPlan } from './UnitStudyView';
 
 const ink = '#274039';
-const button = 'rounded-md border border-stone-300 bg-white px-3 py-1.5 text-sm hover:bg-stone-100 aria-pressed:border-emerald-700 aria-pressed:bg-emerald-50';
+const button = 'bs-btn';
+const defaultGap = 28;
 type Project = (p: Pt) => Pt;
 const path = (rings: Pt[][], project: Project) => rings.map(r => r.length ? 'M'+r.map(p => project(p).join(',')).join('L')+'Z' : '').join('');
+const coreInk = '#5b3380';
+const coreCaption = (kind: 'stair'|'elevator'|undefined) => kind==='stair'?'Stair':kind==='elevator'?'Elevator':'Core';
+const ringCenter = (r: Pt[]): Pt => {const b=bounds(r); return [b.x+b.w/2,b.y+b.h/2];};
 const points = (pts: Pt[], project: Project) => pts.map(p => project(p).join(',')).join(' ');
-const northUp: Project = ([x,y]) => [x,-y];
+const bearing = 25*Math.PI/180;
+const east = Math.cos(bearing), north = Math.sin(bearing);
 const area = (polygons: ScenePolygons, project: Project) => polygons.map(poly => path(poly,project)).join('');
 function bounds(pts: Pt[]) {
   if (!pts.length) return {x:0,y:0,w:100,h:100};
@@ -45,33 +51,61 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const [id,setId]=useState(selectedId);
   const [floor,setFloor]=useState<string|null>(parkingFloorId??null);
   const [tab,setTab]=useState<'stack'|'plan'|'section'>(parkingFloorId?'plan':'stack');
-  const [gap,setGap]=useState(18);
+  const [gap,setGap]=useState(defaultGap);
   const [unit,setUnit]=useState<number|null>(null);
   const [stall,setStall]=useState<string|null>(null);
   const [routes,setRoutes]=useState(false);
+  const [walk,setWalk]=useState(false);
+  const [largePlan,setLargePlan]=useState(false);
+  const [planShare,setPlanShare]=useState(46);
   const [arrivalRoute,setArrivalRoute]=useState<string|null>(null);
   const [tightPlan,setTightPlan]=useState(false);
   const [isolate,setIsolate]=useState(false);
   const [facing,setFacing]=useState(1);
   const dialog=useRef<HTMLDialogElement>(null);
   const figure=useRef<SVGSVGElement>(null);
+  const stackFigure=useRef<SVGSVGElement>(null);
+  const unitFigure=useRef<HTMLDivElement>(null);
+  const floorButtons=useRef(new Map<string,HTMLButtonElement>());
   const titleId=useId();
   useEffect(()=>{const el=dialog.current; el?.showModal(); return ()=>{if(el?.open)el.close();};},[]);
   const building=buildings.find(b=>b.id===id)??buildings[0];
   const garage=building && garageOverlaidBy(building,garages);
-  const levels=building ? buildingLevels(building,garage||null) : [];
-  const separate=garages.filter(g=>g!==garage).flatMap(g=>g.facility.levels.map(l=>parkingStackLevel(g,l,'Separate garage · ')));
-  const level=[...levels,...separate].find(l=>l.id===floor)??levels.find(l=>l.label.startsWith('P1'))??levels.find(l=>l.kind==='parking')??levels[0]??separate[0];
+  const levels=useMemo(()=>building ? buildingLevels(building,garage||null) : [],[building,garage]);
+  const separate=useMemo(()=>garages.filter(g=>g!==garage).flatMap(g=>g.facility.levels.map(l=>parkingStackLevel(g,l,'Separate garage · '))),[garages,garage]);
+  const groups=[
+    {label:'Apartments',levels:levels.filter(l=>l.kind==='housing').reverse()},
+    {label:'Parking · building',levels:levels.filter(l=>l.kind==='parking').reverse()},
+    {label:'Parking · separate garage',levels:separate},
+  ].filter(g=>g.levels.length);
+  const listed=groups.flatMap(g=>g.levels);
+  const firstEntry=[...levels,...separate].find(l=>l.garage?.facility.levels.some(p=>p.id===l.id&&(p.streetEntry??p.index===1)));
+  const level=listed.find(l=>l.id===floor)??firstEntry??levels.find(l=>l.kind==='housing')??listed[0];
   const plate=useMemo(()=>building ? makeUnitStudy(building):null,[building]);
   const pick=(l:StackLevel)=>{setFloor(l.id);setUnit(null);setStall(null);setArrivalRoute(null);if(l.kind==='parking')onParkingFloorChange?.(l.id);};
+  function floorKeys(event:KeyboardEvent<HTMLButtonElement>,id:string){
+    const i=listed.findIndex(l=>l.id===id);
+    const next=event.key==='ArrowDown'?Math.min(i+1,listed.length-1):event.key==='ArrowUp'?Math.max(0,i-1):event.key==='Home'?0:event.key==='End'?listed.length-1:-1;
+    const l=listed[next];
+    if(!l)return;
+    event.preventDefault();pick(l);floorButtons.current.get(l.id)?.focus();
+  }
   const fit=plate?.units.find(u=>u.key===unit)?.fit;
   const facility=level?.garage?.facility;
   const parkingLevel=facility?.levels.find(l=>l.id===level?.id);
   const stalls=facility?.stalls.filter(s=>s.levelId===level?.id&&!!s.footprint)??[];
   const parkingDetails=facility&&parkingLevel&&level?.garage?reviewLevelData({facility,level:parkingLevel,garageId:level.garage.feature.id,residentRoutes:level.garage.residentRoutes[parkingLevel.id]??[]}):null;
-  const arrivalDetails=level?.kind==='housing'&&arrivalRoute?garages.flatMap(g=>Object.values(g.residentRoutes).flat())
-    .find(r=>r.id===arrivalRoute&&r.arrival?.buildingId===building?.id&&r.arrival?.levelId===level.id):undefined;
+  const arrivals=level?.kind==='housing'?garages.flatMap(g=>Object.values(g.residentRoutes).flat())
+    .filter(r=>r.arrival?.buildingId===building?.id&&r.arrival?.levelId===level.id):[];
+  const arrivalDetails=arrivals.find(r=>r.id===arrivalRoute)??arrivals.find(r=>r.complete)??arrivals[0];
+  const activeTransfer=arrivalDetails??parkingDetails?.residentRoute;
+  const transferPoints=activeTransfer?.segments.find(s=>s.kind==='core transfer')?.points;
   const selectedStall=stalls.find(s=>s.id===stall);
+  const parkingCountLine=parkingLevel&&!facility?.schematic ? [
+    parkingLevel.slab&&(stalls.length>0||parkingLevel.candidateStalls!=null)?`${stalls.length} stalls drawn`:'Stall geometry not modeled',
+    parkingLevel.candidateStalls!=null?` / ${parkingLevel.candidateStalls} reported for this level`:'',
+    ' · Concept layout',
+  ] as const : null;
   const xy=(p:{x:number;y:number})=>scene.frame.toFeet([p.x,p.y]);
 
   const siteFeatures=scene.features.filter(f=>['street','drive','parking'].includes(f.role) && f.styleRole!=='garage');
@@ -88,8 +122,45 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
     const mid:Pt=[(a[0]+b[0])/2,(a[1]+b[1])/2];
     return inside(a)||inside(b)||inside(mid) ? [{a,b,name:r.name}] : [];
   }));
-  const iso=(z:number):Project=>([x,y])=>[facing*(x+.46*y), facing*(.22*x-.49*y)-z];
-  const indexOf=(l:StackLevel)=>levels.indexOf(l);
+  // A lateral, orthographic viewpoint keeps verticals straight and makes
+  // the depth of a slab visible without suggesting perspective distortion.
+  const planProject:Project=([x,y])=>[facing*(east*x-north*y),facing*(-north*x-east*y)];
+  const iso=(z:number):Project=>(p)=>{const [x,y]=planProject(p);return [x,y*.55-z];};
+  const parkingDeck=(l:StackLevel)=>l.garage?.facility.levels.find(d=>d.id===l.id);
+  const shortLabel=(l:StackLevel)=>l.label.replace('Separate garage · ','');
+  const slabAccent=level?.kind==='parking'?'#12655d':'#8a531c';
+  const plateCirculation=(project:Project, showLabels:boolean)=><g data-testid={showLabels?'residential-circulation-plan':undefined} pointerEvents="none">
+    {plate?.corridors.map((c,i)=><g key={i}><polyline points={points(c,project)} stroke="#b5c6d0" strokeWidth={STUDY_CORRIDOR_FT} fill="none"/>
+      <polyline points={points(c,project)} stroke="#edf3f6" strokeWidth=".65" strokeDasharray="3 2" fill="none"/></g>)}
+    {plate?.services.map((ring,i)=>{
+      const [x,y]=project(ringCenter(ring));
+      return <g key={i} data-testid={showLabels?"interior-service-space":undefined}>
+        <path d={path([ring],project)} fill="#c4cbd3" stroke="#526276" strokeWidth=".9"/>
+        {showLabels&&<text x={x} y={y+1.4} textAnchor="middle" fontSize="4.7" fontWeight="700" fill="#34445b">Service</text>}
+        <title>Service or mechanical space reservation</title>
+      </g>;
+    })}
+    {plate?.cores.map((ring,i)=>{
+      const elevator=plate.coreKinds[i]==='elevator-bank';
+      const [x,y]=project(ringCenter(ring));
+      return <g key={i} data-core-kind={plate.coreKinds[i]}>
+        <path d={path([ring],project)} fill={elevator?'#c4cee8':'#d9c6e9'} stroke={coreInk} strokeWidth="1.1" strokeDasharray="3 1.5"/>
+        {showLabels&&<text x={x} y={y+1.4} textAnchor="middle" fontSize="4.7" fontWeight="700" fill={coreInk}>{elevator?'Elevators':'Stair'}</text>}
+        <title>{elevator?'Grouped elevator bank':'Stair'} reservation · configuration unverified</title>
+      </g>;
+    })}
+  </g>;
+  const transferMark=(project:Project, i:number)=>{
+    const p=transferPoints?.[i];
+    if(!p)return null;
+    const [x,y]=project(xy(p));
+    return <g data-testid="recorded-core-landing" pointerEvents="none">
+      {activeTransfer?.coreFootprint&&<path d={path(activeTransfer.coreFootprint.coordinates.map(r=>r.map(scene.frame.toFeet)),project)}
+        fill="#c3a1dd" fillRule="evenodd" fillOpacity=".75" stroke={coreInk} strokeWidth="1.2"/>}
+      <rect x={x-3} y={y-3} width="6" height="6" rx="1" fill={coreInk} stroke="white" strokeWidth=".8"/>
+      <text x={x+5} y={y-4} fontSize="5.7" fontWeight="700" fill={coreInk} stroke="#fcfbf9" strokeWidth="1.8" paintOrder="stroke">{coreCaption(activeTransfer?.coreKind)} landing</text>
+    </g>;
+  };
   const renderSite=(project:Project)=><g>
     <path d={area(parcel,project)} fill="#eeeee4" stroke="#889d89" strokeWidth=".8"/>
     {roads.map(({a,b},i)=><polyline key={i} points={points([a,b],project)} stroke="#c0c8c3" strokeWidth="8"/>)}
@@ -102,20 +173,17 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const deck=(l:StackLevel,z:number)=>{
     const hi=level?.id===l.id, proj=iso(z), roof=iso(z-3);
     const supporting=l.kind==='parking';
-    const all=l.polygons.flat(2).map(proj);
-    const anchor=all.reduce<Pt|null>((right,pt)=>!right||pt[0]>right[0]?pt:right,null);
-    return <g key={l.id} data-stack-level={l.id} onClick={()=>pick(l)} className="cursor-pointer" opacity={hi?1:.76}>
-      {l.polygons.map(([ring],i)=>ring?.map((a,j)=>{
+    const showStalls=hi&&supporting&&(isolate||gap===0);
+    return <g key={l.id} data-stack-level={l.id} onClick={()=>pick(l)} className="cursor-pointer" data-selected={hi?"true":"false"} opacity={hi?1:supporting ? .57 : .45}>
+      {l.polygons.map(([ring],i)=>ring?.slice(0,-1).map((a,j)=>{
         const b=ring[(j+1)%ring.length]!;
         return <polygon key={i+'-'+j} points={[proj(a),proj(b),roof(b),roof(a)].map(p=>p.join(',')).join(' ')} fill={supporting?'#668689':'#b49a78'}/>;
       }))}
-      <path d={area(l.polygons,proj)} fillRule="evenodd" fill={supporting?(hi?'#87b3b4':'#aac1c2'):(hi?'#efcea1':'#e6dbc5')} stroke={hi?'#166f59':'#6f7e73'} strokeWidth={hi?1.9:.8}/>
-      {!supporting&&plate?.units.map(u=><path key={u.key} d={path([u.ring],proj)} fill="none" stroke="#887a67" strokeWidth=".55"/>)}
-      {supporting&&l.garage?.facility.stalls.filter(s=>s.levelId===l.id&&s.footprint).map(s=><path key={s.id} d={path([s.footprint!.map(p=>scene.frame.toFeet(p))],proj)} fill="#e1edeb" stroke="#6b8b87" strokeWidth=".5"/>)}
-      {anchor&&gap>5&&<g pointerEvents="none">
-        <line x1={anchor[0]} x2={anchor[0]+10} y1={anchor[1]} y2={anchor[1]} stroke="#71847b" strokeWidth=".65"/>
-        <text x={anchor[0]+13} y={anchor[1]+1.8} fill={ink} fontSize="5.7" fontWeight={hi?700:500}>{l.label.split(' · ')[0]}</text>
-      </g>}
+      <path d={area(l.polygons,proj)} fillRule="evenodd" fill={supporting?(hi?'#6ea8a0':'#b0c5c0'):(hi?'#efcea1':'#e7dbc5')} stroke={hi?slabAccent:supporting?'#426260':'#8e7958'} strokeWidth={hi?2.4:1.25}/>
+      {hi&&!supporting&&plateCirculation(proj,false)}
+      {hi&&!supporting&&plate?.units.map(u=><path key={u.key} d={path([u.ring],proj)} data-selected-unit={u.key===unit?u.key:undefined} fill={u.key===unit?'#eb9c49':'none'} stroke={u.key===unit?'#723f18':'#887a67'} strokeWidth={u.key===unit?1.8:.55}/>)}
+      {showStalls&&l.garage?.facility.stalls.filter(s=>s.levelId===l.id&&s.footprint).map(s=><path key={s.id} d={path([s.footprint!.map(p=>scene.frame.toFeet(p))],proj)} fill="#e1edeb" stroke="#6b8b87" strokeWidth=".5"/>)}
+
     </g>;
   };
   const residentDiagram=(r:NonNullable<NonNullable<typeof parkingDetails>['residentRoute']>, kind:'garage walk'|'residential corridor', project:Project, z:number|null|undefined)=>{
@@ -155,8 +223,9 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
       {ramps.map(r=><g key={r.id}><polyline points={points(r.centerlineFt.map(xy),project)} stroke="#69b4cb" strokeWidth={r.widthFt??2} opacity=".5" fill="none"/>
         <polyline points={points(r.centerlineFt.map(xy),project)} stroke="#285965" strokeWidth="1.5" strokeDasharray="4 3" fill="none"><title>Modeled ramp · {r.gradePct}% geometric slope</title></polyline></g>)}
       {access.map(a=>{const [x,y]=project(xy(a.atFt!));return <g key={a.id}><circle cx={x} cy={y} r="3" fill={a.kind==='portal'?'#285965':'#237552'}/><text x={x+4} y={y-4} fontSize="6" fill={ink}>{a.kind==='portal'?'Garage portal':'Frontage connection'}</text></g>;})}
+      {walk&&parkingDetails.residentRoute&&residentDiagram(parkingDetails.residentRoute,'garage walk',project,parkingLevel?.elevationFt)}
+      {transferMark(project,0)}
       {routes&&<>
-        {parkingDetails.residentRoute&&residentDiagram(parkingDetails.residentRoute,'garage walk',project,parkingLevel?.elevationFt)}
         {(parkingLevel?.streetEntry??parkingLevel?.index===1)&&reviewModel?.streetBreak&&<polyline data-testid="stack-access-break"
           points={points([reviewModel.streetBreak.from,reviewModel.streetBreak.to].map(p=>scene.frame.toFeet(p)),project)}
           stroke="#c03d36" strokeWidth="2" strokeDasharray="3 3" fill="none"><title>Missing street connection</title></polyline>}
@@ -171,143 +240,307 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
       </>}
     </g>;
   };
-  const stackLevels=(isolate&&level?.polygons.length?[level]:[...levels]).sort((a,b)=>a.baseFt-b.baseFt);
-  const displayedZ=(l:StackLevel)=>isolate?l.baseFt:l.baseFt+gap*indexOf(l);
-  const canvasPoints=[...site.flat(2).map(iso(0)),...stackLevels.flatMap(l=>l.polygons.flat(2).map(iso(displayedZ(l))))];
-  const planPoints=(level?.kind==='parking' && !tightPlan ? [...site.flat(2),...(level.polygons.flat(2)),...(facility?.accessPoints.filter(a=>a.atFt&&!a.assumed).map(a=>xy(a.atFt!))??[])] : (level?.polygons.flat(2)??[])).map(northUp);
-  const sectionWidth=Math.max(20, bounds(building?.polygons.flat(2)??[]).w);
-  const minBase=Math.min(0,...levels.map(l=>l.baseFt));
-  const top=building?.height.aboveGradeFt??10;
-  const sectionPoints:Pt[]=[[-10,-top-14],[sectionWidth+58,-minBase+16]];
-  function download() {
-    const svg=figure.current;
-    if(!svg)return;
-    const copy=svg.cloneNode(true) as SVGSVGElement;
-    copy.setAttribute('xmlns','http://www.w3.org/2000/svg');
-    copy.setAttribute('width','1200');
-    copy.setAttribute('height','720');
-    const name=document.createElementNS('http://www.w3.org/2000/svg','title');
-    name.textContent=`${title} · ${tab} · ${scene.identity.schemeId} · ${scene.identity.planRevision}`;
-    copy.prepend(name);
-    const [,y,w,h]=copy.getAttribute('viewBox')!.split(' ').map(Number);
-    const x=+copy.getAttribute('viewBox')!.split(' ')[0]!;
-    if(y!=null&&w!=null&&h!=null) {
-      const foot=document.createElementNS('http://www.w3.org/2000/svg','text');
-      foot.setAttribute('x',String(x+3));foot.setAttribute('y',String(y+h+6));
-      foot.setAttribute('font-size','5');foot.setAttribute('fill',ink);
-      foot.textContent=`${title} · ${scene.identity.schemeId} · revision ${scene.identity.planRevision} · concept`;
-      copy.setAttribute('viewBox',[x,y,w,h+11].join(' '));copy.append(foot);
+  const stackLevels=useMemo(()=>[...new Map([...levels,...separate].map(l=>[l.id,l])).values()].sort((a,b)=>a.baseFt-b.baseFt),[levels,separate]);
+  const visibleLevels=isolate&&level?.polygons.length?[level]:gap>0&&level?
+    [...stackLevels.filter(l=>l.id!==level.id),level]:stackLevels;
+  const displayedZ=(l:StackLevel)=>{
+    if(isolate||gap===0)return l.baseFt;
+    if(l.kind==='housing'){
+      const storiesBelow=levels.filter(x=>x.kind==='housing'&&x.baseFt<l.baseFt).length;
+      return l.baseFt+gap*(storiesBelow+(l.baseFt>0&&!!garage?1:0));
     }
-    const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)],{type:'image/svg+xml'}));
-    const a=document.createElement('a');a.href=url;a.download=`building-${tab}.svg`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const d=parkingDeck(l);
+    // Keep split zones standing on their own datums. Space stacked stories,
+    // not two halves of the same deck.
+    const storey=(d?.deckGroup||d?.displayLabel!=null) ? 0 : (d?.index??1);
+    return l.baseFt+gap*(storey<0?storey*.5:Math.max(0,storey-1));
+  };
+  const resLevels=levels.filter(l=>l.kind==='housing');
+  const lowerRes=resLevels[0], upperRes=resLevels[resLevels.length-1];
+  const reservedCoreLines=!isolate&&lowerRes&&upperRes&&lowerRes!==upperRes
+    ? (plate?.cores??[]).map(r=>{
+      const p=ringCenter(r);
+      return [iso(displayedZ(lowerRes))(p),iso(displayedZ(upperRes)+4)(p)];
+    }) : [];
+  const transferLower=activeTransfer?stackLevels.find(l=>l.garage?.residentRoutes[l.id]?.includes(activeTransfer)):undefined;
+  const transferUpper=stackLevels.find(l=>l.id===activeTransfer?.arrival?.levelId);
+  const recordedCoreLine=!isolate&&transferPoints?.length===2&&transferLower&&transferUpper
+    ? transferPoints.map((p,i)=>iso(displayedZ(i===0?transferLower:transferUpper))(xy(p))) : null;
+  const floorGeometry=(l:StackLevel)=>l.polygons.flat(2).map(iso(displayedZ(l)));
+  const canvasPoints=[...site.flat(2).map(iso(0)),...visibleLevels.flatMap(floorGeometry)];
+  const stackSize=bounds(canvasPoints);
+  const annotSize=Math.max(stackSize.w,stackSize.h)*.03;
+  const activeAnchor=level&&floorGeometry(level).reduce<Pt|null>((right,pt)=>!right||pt[0]>right[0]?pt:right,null);
+  const activeLabel=level?shortLabel(level):'';
+  const labelWidth=(activeLabel.length*.56+1.45)*annotSize;
+  const stackFit:Pt[]=activeAnchor
+    ? [...canvasPoints,[activeAnchor[0]+labelWidth+annotSize*2,activeAnchor[1]+annotSize]]
+    : canvasPoints;
+  const planPoints=(level?.kind==='parking' && !tightPlan ? [...site.flat(2),...(level.polygons.flat(2)),...(facility?.accessPoints.filter(a=>a.atFt&&!a.assumed).map(a=>xy(a.atFt!))??[])] : (level?.polygons.flat(2)??[])).map(planProject);
+  const planBounds=bounds(planPoints);
+  const scaleFt=[200,100,50,25,10,5].find(n=>n<=planBounds.w*.22);
+  const {x:sectionX,w:sectionWidth}=bounds(stackLevels.flatMap(l=>l.polygons.flat(2)));
+  const minBase=Math.min(0,...stackLevels.map(l=>l.baseFt));
+  const top=Math.max(10,building?.height.aboveGradeFt??0,...stackLevels.map(l=>l.baseFt));
+  const sectionRight=sectionX+sectionWidth;
+  const sectionPoints:Pt[]=[[sectionX-12,-top-8],[sectionRight+96,-minBase+24]];
+  let lastCallY=-Infinity;
+  const sectionBands=[...stackLevels].reverse().filter(l=>l.polygons.length>0).map(l=>{
+    const {x,w}=bounds(l.polygons.flat(2));
+    const y=-l.baseFt;
+    // Stagger only the callouts, never an actual deck elevation.
+    const labelY=Math.max(y,lastCallY+10);
+    lastCallY=labelY;
+    sectionPoints.push([sectionRight+96,labelY+8]);
+    return {l,x,w,y,labelY};
+  });
+  const isSection=tab==='section';
+  const defaultPlan=level?.kind==='parking'?'Garage plan':'Floor plan';
+  const titleLine=level?.label??'No modeled floor';
+  const floorPosition=level?.kind==='parking'&&parkingLevel?.elevationFt==null?'Elevation not recorded'
+    :level&&level.baseFt<0?`${Math.abs(level.baseFt).toLocaleString()} ft below 0 ft`
+    :level&&level.baseFt>0?`${level.baseFt.toLocaleString()} ft above 0 ft`
+    :level?'Reference elevation · 0 ft':'';
+  const hasSlab=!!level?.polygons.length;
+  const compactLevel=(id:string)=>{const l=listed.find(x=>x.id===id);if(l)pick(l);};
+  const missingUnit=!isSection&&level?.kind==='housing'&&unit!=null&&!fit;
+  function download() {
+    const active=!isSection&&fit ? unitFigure.current?.querySelector('svg') : figure.current;
+    if(!active)return;
+    const ns='http://www.w3.org/2000/svg';
+    const svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('xmlns',ns);svg.setAttribute('width','1520');svg.setAttribute('height','960');svg.setAttribute('viewBox','0 0 1520 960');
+    svg.setAttribute('font-family','Arial, sans-serif');
+    const titleNode=document.createElementNS(ns,'title');
+    titleNode.textContent=`${title} · ${titleLine} · ${scene.identity.planRevision}`;svg.append(titleNode);
+    const rect=(x:number,y:number,w:number,h:number,fill:string,stroke?:string)=>{
+      const n=document.createElementNS(ns,'rect');
+      Object.entries({x,y,width:w,height:h,fill,...(stroke?{stroke}:{})}).forEach(([key,v])=>n.setAttribute(key,String(v)));
+      svg.append(n);
+    };
+    const txt=(x:number,y:number,content:string,size:number,ink:string,bold=false)=>{
+      const n=document.createElementNS(ns,'text');n.setAttribute('x',String(x));n.setAttribute('y',String(y));
+      n.setAttribute('font-size',String(size));n.setAttribute('fill',ink);
+      if(bold)n.setAttribute('font-weight','bold');
+      n.textContent=content.slice(0,180);svg.append(n);
+    };
+    const drawing=(source:SVGSVGElement,x:number,w:number)=>{
+      const n=source.cloneNode(true) as SVGSVGElement;
+      n.setAttribute('x',String(x));n.setAttribute('y','174');n.setAttribute('width',String(w));n.setAttribute('height','610');
+      svg.append(n);
+    };
+    rect(0,0,1520,960,'#f2f5ef');rect(0,0,1520,109,'#223731');
+    txt(30,33,'PARCEL PROFORMA  /  BUILDING STACK',15,'#b9d7c7',true);
+    txt(30,75,title,29,'#ffffff',true);
+    const stack=stackFigure.current;
+    if(stack){rect(24,130,724,668,'#fafcf8','#ccd7ce');txt(44,160,'Building stack',19,ink,true);drawing(stack,34,704);}
+    rect(stack?770:24,130,stack?724:1470,668,'#fafcf8','#ccd7ce');
+    txt(stack?790:44,160,`${isSection?'Elevation diagram':defaultPlan} · ${titleLine}`,19,ink,true);
+    drawing(active,stack?780:34,stack?704:1450);
+    txt(28,827,`Scheme ${scene.identity.schemeId} · revision ${scene.identity.planRevision} · ${titleLine} · ${new Date().toISOString().slice(0,10)} UTC`,14,ink,true);
+    const status=parkingDetails?[...(parkingCountLine?[parkingCountLine.join('')]:[]),parkingDetails.status,...(walk?[parkingDetails.residentStatus]:[])]:[arrivalDetails?.status??(plate?'Representative plate · not a story-specific drawing.':'Floor plan not modeled.'),...(!garages.length?['No garage modeled for this scheme.']:[])];
+    const coreNote=transferPoints?`${coreCaption(activeTransfer?.coreKind)} transfer shown between recorded landings.`:
+      parkingDetails?'Apartment stair or elevator connection not modeled.':
+      plate?.cores.length?'Concept core reservations. Connections to the garage are not assumed.':null;
+    [...status,...(coreNote?[coreNote]:[])].forEach((q,i)=>txt(28,853+i*21,q,14,ink));
+    txt(28,929,'Teal denotes parking. Tan denotes residential. Dashed access marks are not swept paths.',12,'#4c6559');
+    txt(28,947,'Concept drawing · floor separation in the stack is for display only. Not a surveyed section.',12,'#4c6559');
+    const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}));
+    const a=document.createElement('a');a.href=url;a.download='building-stack-exhibit.svg';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
-  return <dialog ref={dialog} aria-labelledby={titleId} onCancel={e=>{e.preventDefault();onClose();}} onKeyDown={e=>{if(e.key==='Escape')e.stopPropagation();}} className="m-auto h-[min(94dvh,940px)] w-[min(97vw,1450px)] max-h-none max-w-none rounded-xl bg-[#f8f8f2] p-0 text-[#243d35] shadow-2xl backdrop:bg-black/60">
-    <div className="flex h-full min-h-0 flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-3 bg-[#223731] px-5 py-4 text-white">
-        <div><p className="text-xs uppercase tracking-widest text-emerald-200">Multifamily · scheme review</p><h2 id={titleId} className="text-xl font-semibold">Building stack</h2><p className="text-sm text-stone-200">{title}</p></div>
-        <button type="button" className="rounded border border-white/50 px-3 py-2 text-sm" onClick={onClose}>Back to site</button>
+  return <dialog ref={dialog} aria-labelledby={titleId} onCancel={e=>{e.preventDefault();onClose();}} onKeyDown={e=>{if(e.key==='Escape')e.stopPropagation();}} className="bs-dialog">
+    <div className="bs-shell">
+      <header className="bs-header">
+        <div><h2 id={titleId}>Building stack</h2><p>{title} {building&&`· ${building.display.title}`}</p></div>
+        <button type="button" className="bs-back" onClick={onClose}>Back to site</button>
       </header>
-      <div className="flex flex-wrap gap-2 border-b border-stone-300 px-4 py-2">
-        {(['stack','plan','section'] as const).map((t,i)=><button key={t} type="button" className={button} aria-pressed={tab===t} onClick={()=>setTab(t)}>{['Stack','Floor plan','Section'][i]}</button>)}
-        {tab==='stack'&&<>
-          <label className="flex items-center gap-2 px-2 text-sm">Floor spacing <input type="range" min="0" max="45" value={gap} onChange={e=>setGap(+e.currentTarget.value)}/></label>
-          <button type="button" className={button} onClick={()=>setFacing(-facing)}>Opposite side</button>
-          <button type="button" className={button} aria-pressed={isolate} onClick={()=>setIsolate(!isolate)}>Isolate floor</button>
-          <button type="button" className={button} onClick={()=>{setFacing(1);setGap(18);setIsolate(false);}}>Reset view</button>
-        </>}
-        {tab==='plan'&&facility&&<>
-          <button type="button" className={button} aria-pressed={routes} onClick={()=>setRoutes(!routes)}>Access links</button>
-          <button type="button" className={button} aria-pressed={tightPlan} onClick={()=>setTightPlan(!tightPlan)}>Zoom to garage</button>
-        </>}
-        {tab==='plan'&&parkingDetails?.residentRoute?.arrival&&<button type="button" className={button} onClick={()=>{
-          const r=parkingDetails.residentRoute!;
-          setId(r.arrival!.buildingId);setFloor(r.arrival!.levelId);setArrivalRoute(r.id);setUnit(null);setStall(null);
-        }}>Show residential arrival</button>}
-        {parkingLevel&&onShowIn3D&&<button type="button" className={button} onClick={()=>onShowIn3D(parkingLevel.id)}>Show this level in 3D</button>}
-        <button type="button" className={button+' ml-auto'} onClick={download} disabled={tab==='plan'&&!!fit}>Export view</button>
+      <div className="bs-tools">
+        <div className="bs-tool-group" aria-label="View presets">
+          <button type="button" className={button+' bs-compact-only'} aria-pressed={tab==='stack'} onClick={()=>{setTab('stack');setLargePlan(false);}}>Stack</button>
+          <button type="button" className={button} aria-pressed={tab==='plan'} onClick={()=>setTab('plan')}>Floor plan</button>
+          <button type="button" className={button} aria-pressed={isSection} onClick={()=>setTab('section')}>Section</button>
+          <button type="button" className={button+' bs-desktop-only'} aria-pressed={largePlan} onClick={()=>{setLargePlan(v=>!v);setTab('plan');}}>Expand plan</button>
+
+        </div>
+        <div className="bs-tool-group">
+          {parkingLevel&&onShowIn3D&&<button type="button" className={button} onClick={()=>onShowIn3D(parkingLevel.id)}>Show this level in 3D</button>}
+          <button type="button" className={button} disabled={missingUnit} onClick={download}>Export exhibit</button>
+        </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto sm:flex sm:overflow-hidden">
-        <aside className="space-y-4 border-b border-stone-300 bg-white p-4 sm:w-64 sm:shrink-0 sm:overflow-y-auto sm:border-b-0 sm:border-r">
-          <label className="block text-sm font-semibold">Apartment building
-            <select className="mt-1 block w-full rounded border px-2 py-1 text-sm" value={building?.id??''} onChange={e=>{setId(e.target.value);setFloor(null);setUnit(null);setStall(null);setArrivalRoute(null);}}>
+      <div className="bs-selection" data-kind={level?.kind} aria-live="polite">
+        <span className="bs-selection-label">Selected floor</span>
+        <strong>{level?shortLabel(level):titleLine}</strong>
+        <span className="bs-selection-position">{floorPosition}</span>
+        {level?.kind==='parking'&&lowerRes&&plate&&<button className="bs-housing-link" type="button" onClick={()=>{pick(lowerRes);setTab('plan');}}>See apartment floor plan →</button>}
+      </div>
+      <div className="bs-grid" data-testid="building-stack-workspace" data-plan-zoom={largePlan?"true":"false"} style={{'--bs-plan-share':`${planShare}fr`,'--bs-stack-share':`${100-planShare}fr`} as CSSProperties}>
+        <aside className="bs-rail" aria-label="Floor navigator">
+          <h3 className="bs-rail-title">Choose a floor</h3>
+          {buildings.length>1&&<label>Apartment building
+            <select className="bs-select" value={building?.id??''} onChange={e=>{setId(e.target.value);setFloor(null);setUnit(null);setStall(null);setArrivalRoute(null);}}>
               {buildings.map(b=><option key={b.id} value={b.id}>{b.display.title}</option>)}
             </select>
-          </label>
-          <dl className="grid grid-cols-[1fr_auto] gap-1 text-xs"><dt>Surface stalls · plan</dt><dd>{count(supply.drawnSurface)}</dd><dt>Structured stalls · engine</dt><dd>{count(supply.structuredAuthoritative)}</dd><dt>Parking required</dt><dd>{count(supply.codeRequired)}</dd>
-            {reviewModel&&<><dt>Mapped frontage</dt><dd>{reviewModel.frontageSource==='mapped'?'Mapped':'Unavailable'}</dd></>}
-            {facility&&!facility.schematic&&facility.counts.candidate!=null&&<>
-              <dt>Selected garage · claim</dt><dd>{count(facility.counts.candidate)}</dd>
-              <dt>Selected garage · drawn</dt><dd>{count(facility.counts.placed)}</dd>
-            </>}
-          </dl>
-          {!garages.length&&<p className="text-xs font-semibold">No structured parking in this scheme.</p>}
-          <div className="grid gap-1" aria-label="Levels">
-            {[...levels].reverse().concat(separate).map(l=><button className={button+' text-left'} key={l.id} type="button" aria-pressed={level?.id===l.id} onClick={()=>{pick(l);setTab('plan');}}>{l.label}</button>)}
+          </label>}
+          <div className="bs-compact-only"><label>Selected floor
+            <select className="bs-select" aria-label="Selected floor" value={level?.id??''} onChange={e=>{compactLevel(e.target.value);setTab('plan');}}>
+              {groups.map(g=><optgroup label={g.label} key={g.label}>{g.levels.map(l=><option key={l.id} value={l.id}>{l.label}</option>)}</optgroup>)}
+            </select>
+          </label></div>
+          <div className="bs-level-rail" aria-label="Levels">
+            {groups.map(g=><div key={g.label}><h3 className="bs-group-label">{g.label}</h3>
+              {g.levels.map(l=><button className="bs-floor" key={l.id} type="button" aria-label={l.label} aria-pressed={level?.id===l.id}
+                ref={el=>{if(el)floorButtons.current.set(l.id,el);else floorButtons.current.delete(l.id);}}
+                tabIndex={level?.id===l.id?0:-1} onKeyDown={e=>floorKeys(e,l.id)}
+                onClick={()=>{pick(l);if(!isSection)setTab('plan');}}><span>{shortLabel(l)}</span><span className="bs-floor-elev" aria-hidden="true">{l.id===level?.id?'→':null}</span></button>)}
+            </div>)}
           </div>
-          {level?.kind==='housing'&&tab==='plan'&&plate&&<label className="block text-xs font-semibold">Apartment module
-            <select className="mt-1 block w-full rounded border p-1" value={unit??''} onChange={e=>setUnit(e.target.value===''?null:+e.target.value)}>
-              <option value="">Full floor plate</option>
-              {plate.units.map(u=><option key={u.key} value={u.key}>{u.label} · {u.key+1}{u.fit?'':' · No fit'}</option>)}
-            </select>
-          </label>}
-          {tab==='plan'&&!!stalls.length&&<label className="block text-xs font-semibold">Garage stall
-            <select className="mt-1 block w-full rounded border p-1" value={stall??''} onChange={e=>setStall(e.target.value||null)}>
-              <option value="">All stalls</option>{stalls.map((s,i)=><option key={s.id} value={s.id}>Stall {i+1}</option>)}
-            </select>
-          </label>}
+          <details className="bs-facts"><summary>Scheme evidence</summary>
+            <dl><dt>Surface stalls · plan</dt><dd>{count(supply.drawnSurface)}</dd><dt>Structured · engine</dt><dd>{count(supply.structuredAuthoritative)}</dd><dt>Parking required</dt><dd>{count(supply.codeRequired)}</dd>
+              {reviewModel&&<><dt>Mapped frontage</dt><dd>{reviewModel.frontageSource==='mapped'?'Mapped':'Unavailable'}</dd></>}
+              {facility&&!facility.schematic&&facility.counts.candidate!=null&&<><dt>Garage · reported</dt><dd>{count(facility.counts.candidate)}</dd><dt>Garage · drawn</dt><dd>{count(facility.counts.placed)}</dd></>}
+            </dl>
+            {!garages.length&&<p>No structured parking in this scheme.</p>}
+          </details>
         </aside>
-        <section aria-label="Building drawing" className="flex min-h-[29rem] min-w-0 flex-1 flex-col sm:min-h-0">
-          <div className="border-b border-stone-200 px-4 py-2 text-sm">
-            <strong>{tab==='stack'?'Site and floor stack':tab==='section'?'Vertical diagram':level?.label??'No floor selected'}</strong>
-            {tab==='plan'&&level?.kind==='housing'&&<p>{plate?'Representative apartment plate. Story-specific layouts are not modeled.':arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
-            {tab==='plan'&&level?.kind==='parking'&&<p>{facility?.schematic || !facility ? 'Garage layout not modeled.' : `${stalls.length} stalls drawn${parkingLevel?.candidateStalls==null?'':` / ${parkingLevel.candidateStalls} reported for this level`} · concept layout. ${(parkingLevel?.streetEntry??parkingLevel?.index===1)===false?'Inter-level access not evaluated.':facility.counts.reachable==null?'Street-to-garage access not evaluated.':`${facility.counts.reachable} graph-linked stalls in this garage.`}`}</p>}
-            {tab==='plan'&&parkingDetails&&<p>{parkingDetails.status} {routes&&parkingDetails.residentStatus}</p>}
-            {tab==='plan'&&arrivalDetails&&<p>{arrivalDetails.status}</p>}
-            {selectedStall&&tab==='plan'&&<p>Selected stall · {selectedStall.reachable==null?'Reachability not evaluated':selectedStall.reachable?'Linked in the access graph':'Not linked in the access graph'}</p>}
+        <section className="bs-card" data-compact-hidden={tab!=='stack'?"true":"false"} style={largePlan?{display:'none'}:undefined} aria-label="Building stack drawing">
+          <div className="bs-panel-head"><div><strong>Where it sits</strong><p>Highlighted slab shows the floor you selected.</p></div>
+            <details className="bs-view-settings">
+              <summary className={button}>View options</summary>
+              <div className="bs-view-menu">
+                <label>Floor spacing <input type="range" min="0" max="65" value={gap} onChange={e=>setGap(+e.currentTarget.value)}/></label>
+                <label className="bs-desktop-only">Plan width <input type="range" min="38" max="62" value={planShare} onChange={e=>setPlanShare(+e.currentTarget.value)}/></label>
+                <button type="button" className={button} onClick={()=>setFacing(-facing)}>Opposite side</button>
+                <button type="button" className={button} aria-pressed={isolate} onClick={()=>setIsolate(!isolate)}>Isolate floor</button>
+                <button type="button" className={button} onClick={()=>{setFacing(1);setGap(defaultGap);setIsolate(false);setPlanShare(46);}}>Reset</button>
+              </div>
+            </details>
           </div>
-          <div className="relative min-h-[22rem] flex-1">
-            <div className="absolute inset-2 sm:inset-4">
-            {tab==='plan'&&level?.kind==='housing'&&unit!=null ? (fit?<DimensionedUnitPlan fit={fit} showFixtures={false}/>:<p className="p-4 text-sm">{plate?.units.find(u=>u.key===unit)?.reason??'Room fit not available.'}</p>) :
-              <svg ref={figure} className="h-full w-full" role="img" aria-label={tab==='stack'?'Exploded building with site parking':tab==='section'?'Building level elevation diagram':level?.kind==='parking'?'Selected garage plan':'Representative residential floor plan'}
-                viewBox={boxFor(tab==='stack'?canvasPoints:tab==='section'?sectionPoints:planPoints)} fill={ink}>
-                {tab==='stack'&&<>
-                  {renderSite(iso(0))}
-                  {stackLevels.map(l=>deck(l,displayedZ(l)))}
-                </>}
+          <div className="bs-canvas">
+            <svg ref={stackFigure} viewBox={boxFor(stackFit)} role="img" aria-label="Exploded building with site parking" data-active-floor={level?.id}>
+              {renderSite(iso(0))}
+              {visibleLevels.map(l=>deck(l,displayedZ(l)))}
+              {reservedCoreLines.map((line,i)=><g key={i} data-testid="concept-core-stack" pointerEvents="none">
+                <polyline points={points(line,p=>p)} stroke="#fff" strokeWidth="2.7" fill="none"/>
+                <polyline points={points(line,p=>p)} stroke={coreInk} strokeWidth="1.55" strokeDasharray="3 2" fill="none"/>
+                {line.map(([x,y],j)=><circle key={j} cx={x} cy={y} r="2.4" fill="#f4e8ff" stroke={coreInk} strokeWidth="1.1"/>)}
+                <title>Concept residential core alignment only. No connection to the garage is assumed.</title>
+              </g>)}
+              {recordedCoreLine&&<g data-testid="recorded-core-stack" pointerEvents="none">
+                <polyline points={points(recordedCoreLine,p=>p)} stroke="#fff" strokeWidth="4" fill="none"/>
+                <polyline points={points(recordedCoreLine,p=>p)} stroke={coreInk} strokeWidth="2.1" fill="none"/>
+                {recordedCoreLine.map(([x,y],i)=><circle key={i} cx={x} cy={y} r="3" fill={coreInk} stroke="#fff" strokeWidth=".9"/>)}
+                <title>{coreCaption(activeTransfer?.coreKind)} connection between documented landings</title>
+              </g>}
+              {activeAnchor&&<g data-testid="active-slab-label" pointerEvents="none" fontFamily="system-ui, sans-serif" transform={`translate(${activeAnchor.join(' ')})`}>
+                <circle r={annotSize*.19} fill={slabAccent} stroke="#fff" strokeWidth={annotSize*.11}/>
+                <path d={`M0 0 H${annotSize*1.25}`} stroke={slabAccent} strokeWidth={annotSize*.12}/>
+                <rect x={annotSize*1.25} y={-annotSize*.83} width={labelWidth} height={annotSize*1.66} rx={annotSize*.32} fill={slabAccent}/>
+                <text x={annotSize*1.8} y={annotSize*.34} fontSize={annotSize} fill="#fff" fontWeight="700">{activeLabel}</text>
+              </g>}
+            </svg>
+            {!hasSlab&&<p className="bs-drawing-note">This floor has no modeled slab.</p>}
+          </div>
+          <div className="bs-stack-key"><span data-tone="home">Apartments</span>{!!garages.length&&<span data-tone="parking">Garage</span>}{reservedCoreLines.length>0&&<span data-tone="core">Stairs and elevator bank</span>}{recordedCoreLine&&<span data-tone="recorded">{coreCaption(activeTransfer?.coreKind)} connection</span>}<span className="bs-display-note">Floors are spread apart for clarity.</span></div>
+        </section>
+        <section className="bs-card" data-compact-hidden={tab==='stack'?"true":"false"} aria-label="Building drawing">
+          <div className="bs-panel-head"><div><strong>{isSection?'Building heights':fit?'Apartment rooms':level?.kind==='housing'?'Apartment floor plan':defaultPlan}</strong>
+            <p>{isSection?'Relative floor elevations':fit?'Looking down into the selected unit':'Same orientation as the stack, seen from above'}</p></div>
+            {level&&<span className="bs-badge" data-kind={level.kind}>{shortLabel(level)}</span>}
+          </div>
+          {!isSection&&<div className="bs-panel-tools">
+            {parkingDetails&&<>
+              <button type="button" className={button} aria-pressed={routes} onClick={()=>setRoutes(!routes)}>Vehicle route</button>
+              <button type="button" className={button} aria-pressed={walk} onClick={()=>setWalk(!walk)}>Resident route</button>
+              <button type="button" className={button} aria-pressed={tightPlan} onClick={()=>setTightPlan(!tightPlan)}>Zoom to garage</button>
+              {!!stalls.length&&<select className="bs-btn" aria-label="Garage stall" value={stall??''} onChange={e=>setStall(e.target.value||null)}>
+                <option value="">All stalls</option>{stalls.map((s,i)=><option key={s.id} value={s.id}>Stall {i+1}</option>)}
+              </select>}
+            </>}
+            {level?.kind==='housing'&&plate&&<select className="bs-btn" aria-label="Apartment module" value={unit??''} onChange={e=>setUnit(e.target.value===''?null:+e.target.value)}>
+                <option value="">Full floor plate</option>{plate.units.map(u=><option key={u.key} value={u.key}>{u.label} · {u.key+1}{u.fit?'':' · No fit'}</option>)}
+            </select>}
+            {unit!=null&&<button type="button" className={button} onClick={()=>setUnit(null)}>Back to floor</button>}
+            {parkingDetails?.residentRoute?.arrival&&<button type="button" className={button} onClick={()=>{
+              const r=parkingDetails.residentRoute!;
+              setId(r.arrival!.buildingId);setFloor(r.arrival!.levelId);setArrivalRoute(r.id);setUnit(null);setStall(null);setTab('plan');
+            }}>Show residential arrival</button>}
+          </div>}
+          <div className="bs-canvas">
+            {!isSection&&level?.kind==='housing'&&unit!=null ? (fit?<div ref={unitFigure} className="bs-unit"><DimensionedUnitPlan fit={fit} showFixtures={false}/></div>:<p className="p-4 text-sm">{plate?.units.find(u=>u.key===unit)?.reason??'Room fit not available.'}</p>) :
+              <svg ref={figure} className="h-full w-full" role="img" aria-label={isSection?'Building level elevation diagram':level?.kind==='parking'?'Selected garage plan':'Representative residential floor plan'}
+                viewBox={boxFor(isSection?sectionPoints:planPoints)} fill={ink}>
                 {tab==='section'&&<>
-                  <line x1="-10" y1="0" x2={sectionWidth+5} y2="0" stroke="#476458" strokeDasharray="3 2"/>
-                  {levels.map((l,i)=>{
-                    const y=-l.baseFt, topY=-(levels[i+1]?.baseFt??top);
-                    return <g key={l.id}><rect x="0" y={topY} width={sectionWidth} height={Math.max(1,y-topY)} fill={l.kind==='parking'?'#afc6c6':'#eadcc4'} stroke="#71847b" strokeWidth=".7"/>
-                      <text x="5" y={topY+(y-topY)*.7} fontSize="6">{l.label}</text><text x={sectionWidth+4} y={y} fontSize="5">{l.baseFt.toFixed(1)} ft</text></g>;
+                  <line x1={sectionX-8} y1="0" x2={sectionRight+4} y2="0" stroke="#476458" strokeDasharray="3 2"/>
+                  {sectionBands.map(({l,x,w,y,labelY})=>{
+                    const active=level?.id===l.id;
+                    return <g key={l.id}>
+                      <rect x={x} y={y-1.35} width={w} height="2.7" fill={l.kind==='parking'?'#7eaaa7':'#cdb084'} stroke={active?'#225d49':'#9baba2'} strokeWidth={active?"1.1":".4"}/>
+                      <polyline points={`${x+w},${y} ${sectionRight+5},${y} ${sectionRight+11},${labelY}`} fill="none" stroke="#84998b" strokeWidth=".5"/>
+                      <text x={sectionRight+14} y={labelY+1.5} fontSize="4.9" fontWeight={active?"700":"400"}>{l.label.replace('Separate garage · ','')} · {l.baseFt.toFixed(1)} ft</text>
+                    </g>;
                   })}
+                  <text x={sectionX-3} y={7} fontSize="4.8" fill="#496b5d">Relative datum</text>
                 </>}
-                {tab==='plan'&&level?.kind==='parking'&&<>
-                  {renderSite(northUp)}
-                  <path d={area(level.polygons,northUp)} fillRule="evenodd" fill="#b8cdca" stroke="#496d6a" strokeWidth="1"/>
-                  {parkingPaths(northUp)}
+                {!isSection&&level?.kind==='parking'&&<>
+                  {renderSite(planProject)}
+                  <path d={area(level.polygons,planProject)} fillRule="evenodd" fill="#b8cdca" stroke={slabAccent} strokeWidth="1.5"/>
+                  {parkingPaths(planProject)}
                 </>}
-                {tab==='plan'&&level?.kind==='housing'&&plate&&<>
-                  <path d={area(plate.footprint,northUp)} fillRule="evenodd" fill="#eae5d7" stroke="#49665a" strokeWidth="1"/>
-                  {plate.cores.map((c,i)=><path key={i} d={path([c],northUp)} fill="#aabcb7" stroke="#546c64" strokeWidth=".7"><title>Reserved core zone · type and connection not modeled</title></path>)}
-                  {plate.corridors.map((c,i)=><polyline key={i} points={points(c,northUp)} fill="none" stroke="#6c8f78" strokeWidth="1" strokeDasharray="3 2"/>)}
-                  {plate.units.map(u=>{const b=bounds(u.ring.map(northUp));return <g key={u.key} className="cursor-pointer" onClick={()=>setUnit(u.key)}><path d={path([u.ring],northUp)} fill={u.fit?'#f0dec1':'#e7e6df'} stroke="#867961" strokeWidth=".65"/><text x={b.x+b.w/2} y={b.y+b.h/2} textAnchor="middle" fontSize="4">{u.label}</text></g>;})}
-                  {arrivalDetails&&residentDiagram(arrivalDetails,'residential corridor',northUp,level.baseFt)}
+                {!isSection&&level?.kind==='housing'&&plate&&<>
+                  <path d={area(plate.footprint,planProject)} fillRule="evenodd" fill="#eae5d7" stroke="#49665a" strokeWidth="1"/>
+                  {plate.units.map(u=>{
+                    const b=bounds(u.ring.map(planProject));
+                    const locate=u.roomToFloor;
+                    const roomProject=locate?(p:Pt)=>planProject(locate(p)):null;
+                    return <g key={u.key} className="cursor-pointer" onClick={()=>setUnit(u.key)}>
+                      {u.annexes.map((ring,i)=><path key={i} d={path([ring],planProject)} data-testid="unit-annex"
+                        fill="#ebd5ad" stroke="#9a713d" strokeWidth="1" strokeDasharray="2 1"><title>Optional non-habitable expansion area · not included in the room plan or unit area</title></path>)}
+                      <path d={path([u.ring],planProject)} fill={u.fit?'#f4dfbb':'#f1ede1'} stroke="#867961" strokeWidth=".76"/>
+                      {u.fit&&roomProject&&<g data-testid="in-place-apartment-walls">
+                        {u.fit.partitions.map((wall,i)=><polyline key={i} points={points(wall,roomProject)} stroke="#a38258" strokeWidth=".5" fill="none"/>)}
+                        {u.fit.openings.filter(o=>o.kind==='entry').map((o,i)=><polyline key={i} points={points([o.a,o.b],roomProject)} stroke="#53708b" strokeWidth="1.5" fill="none"/>)}
+                      </g>}
+                      <text x={b.x+b.w/2} y={b.y+b.h/2} textAnchor="middle" fontSize="4.6" fontWeight="700" fill="#423629" stroke="#f7eddb" strokeWidth="1.1" paintOrder="stroke">{u.label}</text>
+                      <title>{u.fit?'Select to read the room plan':u.reason??'Room plan unavailable'}</title>
+                    </g>;
+                  })}
+                  {plateCirculation(planProject,true)}
+                  {arrivalDetails&&residentDiagram(arrivalDetails,'residential corridor',planProject,level.baseFt)}
+                  {transferMark(planProject,1)}
                 </>}
-                {tab==='plan'&&level?.kind==='housing'&&!plate&&arrivalDetails&&<>
-                  <path d={area(level.polygons,northUp)} fillRule="evenodd" fill="#eae5d7" stroke="#49665a" strokeWidth="1"/>
-                  {residentDiagram(arrivalDetails,'residential corridor',northUp,level.baseFt)}
+                {!isSection&&level?.kind==='housing'&&!plate&&arrivalDetails&&<>
+                  <path d={area(level.polygons,planProject)} fillRule="evenodd" fill="#eae5d7" stroke="#49665a" strokeWidth="1"/>
+                  {residentDiagram(arrivalDetails,'residential corridor',planProject,level.baseFt)}
+                  {transferMark(planProject,1)}
                 </>}
+                {!isSection&&planPoints.length>0&&<g aria-hidden="true" fill="#3c584c">
+                  <g transform={`translate(${planBounds.x+10} ${planBounds.y+6})`}>
+                    <g transform={`rotate(${facing===1?-25:155})`}>
+                      <path d="M0 2 V-7 M-2 -4 L0 -7 L2 -4" stroke="currentColor" strokeWidth=".75" fill="none"/>
+                    </g>
+                    <text x={-facing*6} y={-facing*10} fontSize="5" textAnchor="middle">N</text>
+                  </g>
+                  {scaleFt&&<g transform={`translate(${planBounds.x+3} ${planBounds.y+planBounds.h+7})`}>
+                    <path d={`M0 -2 V0 H${scaleFt} V-2`} fill="none" stroke="#3c584c" strokeWidth=".65"/>
+                    <text x={scaleFt+2} y="1.4" fontSize="4.7">{scaleFt} ft</text>
+                  </g>}
+                </g>}
               </svg>}
-            </div>
           </div>
-          <footer className="border-t border-stone-200 px-4 py-2 text-xs leading-relaxed text-stone-700">
-            {tab==='section'?'Diagram only. Heights share a relative building grade, not a surveyed datum. Transfer structure and vehicle clearance are not verified.'
-              :tab==='plan'&&level?.kind==='parking'?'Concept parking modules. Swept paths, obstructions, accessible stalls and resident connections are not verified. Dashed access links show graph connectivity, not a drivable alignment.'
-              :'Concept review. Only the selected scheme is shown. Repeated apartment plates are representative, not individual floor drawings.'}
-          </footer>
+          <div className="bs-status" aria-live="polite">
+            {isSection?<p>Relative elevation diagram, not a surveyed section. Transfer structure and vehicle clearance are not verified.</p>:<>
+              {level?.kind==='housing'&&<p>{plate?(fit?'Concept room plan. Optional expansion areas are not included.':'Concept floor plan. Stairs and the grouped elevator bank are concept reservations. Gray shows the service allowance. Dashed tan pockets show optional unit expansion. Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
+              {selectedStall&&<p>Selected stall · {selectedStall.reachable==null?'Reachability not evaluated':selectedStall.reachable?'Linked in the access graph':'Not linked in the access graph'}</p>}
+            </>}
+            {!garages.length&&<p>No garage modeled for this scheme{ supply.drawnSurface==null?'':` · ${count(supply.drawnSurface)} surface stalls reported as drawn`}.</p>}
+            {parkingCountLine&&<p><strong>{parkingCountLine[0]}</strong>{parkingCountLine[1]}{parkingCountLine[2]}</p>}
+            {parkingDetails&&<><p>{parkingDetails.status}</p>{walk&&!facility?.schematic&&<p>{parkingDetails.residentStatus}</p>}</>}
+            {arrivalDetails&&<p>{arrivalDetails.status}</p>}
+            {level?.kind==='parking'&&!transferPoints&&<p>Stair or elevator connection to apartments not modeled.</p>}
+          </div>
         </section>
       </div>
+      <footer className="bs-footer"><span>Drawn geometry is conceptual unless a source is stated. Dashed links are not a swept path.</span><span>Revision {scene.identity.planRevision}</span></footer>
     </div>
   </dialog>;
 }

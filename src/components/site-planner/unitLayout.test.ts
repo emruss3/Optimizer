@@ -20,9 +20,11 @@ const mix = [
 const SQFT_PER_SQM = 10.7639;
 
 describe('computeFloorplate', () => {
-  it('slices a bar into typed units on two banks with end cores', () => {
+  it('slices a bar into typed units on two banks with two inboard cores', () => {
     const fp = computeFloorplate(bar(), mix, 3);
-    expect(fp.cores).toHaveLength(2);
+    expect(fp.cores.every(c=>c.location==='inboard')).toBe(true);
+    expect(fp.cores.map(c=>c.kind).sort()).toEqual(['elevator-bank','stair','stair']);
+    expect(fp.cores.every(c=>c.ring.every(([x])=>x>7&&x<54))).toBe(true);
     expect(fp.units.length).toBeGreaterThan(6);
     // Only known types, each with a color + label
     for (const u of fp.units) {
@@ -139,8 +141,26 @@ describe('computeFloorplate — bars of an L, E, or slab', () => {
     const fp = computeFloorplate(E, mix, 3);
     expect(fp.bars).toHaveLength(4);
     expect(fp.corridors).toHaveLength(4);
-    // cores at the free ends only: two on the spine, one on each arm's far end
-    expect(fp.cores).toHaveLength(5);
+    expect(fp.cores.map(c=>c.location)).toEqual(['junction','junction','junction']);
+    expect(fp.cores.map(c=>c.kind).sort()).toEqual(['elevator-bank','stair','stair']);
+    const stairs=fp.cores.filter(c=>c.kind==='stair').map(c=>c.center[1]);
+    expect(Math.max(...stairs)-Math.min(...stairs)).toBeGreaterThan(60);
+    expect(fp.services).toHaveLength(1);
+    const [serviceW,serviceD]=dims(fp.services[0]!);
+    expect(serviceW*serviceD).toBeLessThanOrEqual(7.2+1e-6);
+    const allAnnexes=fp.units.flatMap(u=>(u.annexes??[]).map(ring=>({unit:u,ring})));
+    expect(allAnnexes.length).toBeGreaterThan(0);
+    const bounds=(ring:number[][])=>[0,1].map(i=>[Math.min(...ring.map(p=>p[i]!)),Math.max(...ring.map(p=>p[i]!))] as const);
+    for(const {unit,ring} of allAnnexes){
+      const a=bounds(ring), b=bounds(unit.ring);
+      const overlaps=a.map(([lo,hi],i)=>Math.min(hi,b[i]![1])-Math.max(lo,b[i]![0]));
+      expect(overlaps.some(v=>Math.abs(v)<1e-6)).toBe(true);
+      expect(overlaps.some(v=>v>1.4)).toBe(true);
+      for(const other of [...fp.units.map(u=>u.ring),...fp.cores.map(c=>c.ring),...fp.services.map(c=>c.ring)]){
+        const c=bounds(other);
+        expect(a.every(([lo,hi],i)=>Math.min(hi,c[i]![1])-Math.max(lo,c[i]![0])>1e-6)).toBe(false);
+      }
+    }
     // every unit is exactly a bank deep (across its bar) and a type wide along
     // it — never a 100 m sliver across the whole shape
     for (const u of fp.units) {
@@ -153,11 +173,12 @@ describe('computeFloorplate — bars of an L, E, or slab', () => {
     expect(fp.units.length).toBeGreaterThan(20);
   });
 
-  it('reads an L as two bars and skips the core at the junction', () => {
+  it('reads an L as two bars and uses the buried corner by the junction', () => {
     const fp = computeFloorplate(L, mix, 3);
     expect(fp.bars).toHaveLength(2);
     expect(fp.corridors).toHaveLength(2);
-    expect(fp.cores).toHaveLength(3);
+    expect(fp.cores.filter(c=>c.kind==='stair').map(c=>c.location).sort()).toEqual(['inboard','junction']);
+    expect(fp.cores.find(c=>c.kind==='elevator-bank')?.location).toBe('junction');
   });
 
   it('a corridor runs along each bar, not across the courtyard', () => {
@@ -207,6 +228,15 @@ describe('a courtyard is open space, not rooms (owner note on 488614, 2026-12-01
     expect(plate.cores.filter(c => inCourt(c.center))).toHaveLength(0);
     expect(plate.corridors.filter(([a, b]) => inCourt([((a?.[0] ?? 0) + (b?.[0] ?? 0)) / 2, ((a?.[1] ?? 0) + (b?.[1] ?? 0)) / 2]))).toHaveLength(0);
   });
+  it('turns a nearly square courtyard endcap toward both hall junctions and fits window-side units',()=>{
+    const outline=[[0,0],[100,0],[100,59],[0,59],[0,0]];
+    const hole=[[20,20],[80,20],[80,39],[20,39],[20,20]];
+    const plate=computeFloorplate(outline,mix,5,[hole]);
+    expect(plate.corridors.some(([a,b])=>Math.abs(a[0]!-90)<.05&&Math.abs(b[0]!-90)<.05&&Math.abs(b[1]!-a[1]!)>30)).toBe(true);
+    expect(plate.units.filter(u=>u.center[0]>80&&u.center[1]>20&&u.center[1]<39).length).toBeGreaterThan(1);
+    expect(plate.units.filter(u=>overlapsCourt(u.ring)&&u.center[0]>80)).toHaveLength(0);
+  });
+
   it('without the hole the same outline fills the middle, which is what the 2D view used to draw', () => {
     const plate = computeFloorplate(outer, mix, 5);
     expect(plate.units.some(u => overlapsCourt(u.ring))).toBe(true);
@@ -232,6 +262,26 @@ describe('one corridor system, a window wall for every unit (owner, 12-04)', () 
   it('puts no unit where the arm meets the spine (its window wall would face inside the building)', () => {
     const buried = plate.units.filter(u => { const b = bbox(u.ring); return b.y1 >= 10 && b.y2 <= 20.01 && b.x1 < 19.5; });
     expect(buried).toHaveLength(0);
+  });
+
+  it('reserves the two inside pockets without blocking the connecting hallway',()=>{
+    const core=plate.cores.find(c=>c.location==='junction')!;
+    expect(core).toBeDefined();
+    const spaces=[...plate.cores.filter(c=>c.location==='junction'),...plate.services];
+    const arm=plate.corridors.find(([a,b])=>Math.abs(a[0]-b[0])<.01)!;
+    const halfWidth=.85, x=arm[0][0];
+    for(const space of spaces){
+      const b=bbox(space.ring);
+      expect(b.x1).toBeGreaterThanOrEqual(-1e-6);
+      expect(b.x2).toBeLessThanOrEqual(20+1e-6);
+      expect(b.y1).toBeCloseTo(10.85,6);
+      expect(b.y2).toBeCloseTo(20,6);
+      expect(b.x2<=x-halfWidth+1e-6 || b.x1>=x+halfWidth-1e-6).toBe(true);
+      for(const unit of plate.units){
+        const u=bbox(unit.ring);
+        expect(Math.min(b.x2,u.x2)-Math.max(b.x1,u.x1)>1e-6 && Math.min(b.y2,u.y2)-Math.max(b.y1,u.y1)>1e-6).toBe(false);
+      }
+    }
   });
 
   it('gives each unit the frontage for its living room and bedrooms on the outside wall', () => {

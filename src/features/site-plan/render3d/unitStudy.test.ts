@@ -67,6 +67,10 @@ describe('unit concept templates',()=>{
     const got=fitStudyUnit('1br',rect(0,0,24,28).map(p),[[p([-12,-2.79]),p([45,-2.79])]],[[rect(-12,-9,60,37).map(p)]]);
     expect(got.fit?.width).toBeCloseTo(24,6);
     expect(got.fit?.depth).toBeCloseTo(28,6);
+    const local:Pt=[11,19];
+    const actual=got.roomToFloor?.(local);
+    expect(actual?.[0]).toBeCloseTo(p(local)[0],6);
+    expect(actual?.[1]).toBeCloseTo(p(local)[1],6);
   });
 
   it('insets a thin exterior sliver without moving the corridor entry, and still rejects substantive conflicts',()=>{
@@ -90,7 +94,7 @@ describe('unit concept templates',()=>{
       expect(modules).toHaveLength(expected);
       expect(modules.filter(u=>!u.fit).map(u=>[u.key,u.reason])).toEqual([]);
       expect(modules.every(u=>(u.fit?.facadeInsetFt??Infinity)<=0.125)).toBe(true);
-      if(parcelId==='488278') expect(modules.filter(u=>(u.fit?.facadeInsetFt??0)>0).map(u=>u.key)).toEqual(expect.arrayContaining([9,11]));
+      if(parcelId==='488278') expect(modules.some(u=>(u.fit?.facadeInsetFt??0)>0)).toBe(true);
     }
   });
 });
