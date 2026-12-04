@@ -35,7 +35,9 @@ describe('dimensioned finish profiles', () => {
     expect(homes.every(h => !h.id.startsWith('tn-west-heiman'))).toBe(true);
   });
 
-  it.each(homes)('keeps $name geometry and upgrades close-up glazing without changing its thresholds', h => {
+  it.each(homes)('keeps $name geometry unchanged at the material-relief upgrade', current => {
+    // This compares the material-only upgrade, before Oakview's separate geometry revision.
+    const h = current.id === 'tn-oakview-mews-v1' ? findAuthoredHome(current.id, '6')! : current;
     const old = findAuthoredHome(h.id, String(Number(authoredHomeRevision(h)) - 1))!;
     expect(old.exteriorDetail?.materialRelief).toBeUndefined();
     expect(authoredHomeModelFingerprint(old)).not.toBe(authoredHomeModelFingerprint(h));

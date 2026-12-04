@@ -340,14 +340,26 @@ export class Kit {
   }
 
   /** A door: frame, leaf, and where asked a light in the leaf, a sidelight and a transom. */
-  door(w: Wall, s: number, width: number, z0: number, h: number, o: { frame: Mat; leaf: Mat; lite?: boolean; narrowLite?: boolean; sidelight?: number; transom?: boolean; retainEntryDetail?: boolean }, d = 0): void {
+  door(w: Wall, s: number, width: number, z0: number, h: number, o: { frame: Mat; leaf: Mat; lite?: boolean; narrowLite?: boolean; sidelight?: number; transom?: boolean; retainEntryDetail?: boolean; trueGlazedLeaf?: boolean }, d = 0): void {
     const side = o.sidelight ?? 0, a = s - width / 2, b = s + width / 2;
     if (this.shut?.(w, s, z0)) return;
     const top = z0 + h + (o.transom ? 0.42 : 0), f = 0.06, p = 0.08;
     this.box(w, a - f, b + side + f, d, d + p, top, f, o.frame);
     this.box(w, a - f, a, d, d + p, z0, top - z0, o.frame);
     this.box(w, b + side, b + side + f, d, d + p, z0, top - z0, o.frame);
-    this.panel(w, a, b, z0, z0 + h, d + 0.03, o.leaf);
+    if (o.trueGlazedLeaf) {
+      const left = a + width * .24, right = a + width * .42;
+      const low = z0 + .36, high = z0 + h - .24, stop = mat(63,58,48,'metalwork');
+      this.box(w,a,b,d-.013,d+.035,z0,low-z0,o.leaf);
+      this.box(w,a,b,d-.013,d+.035,high,z0+h-high,o.leaf);
+      this.box(w,a,left,d-.013,d+.035,low,high-low,o.leaf);
+      this.box(w,right,b,d-.013,d+.035,low,high-low,o.leaf);
+      this.box(w,left,left+.014,d+.005,d+.04,low,high-low,stop);
+      this.box(w,right-.014,right,d+.005,d+.04,low,high-low,stop);
+      this.box(w,left,right,d+.005,d+.04,low,.016,stop);
+      this.box(w,left,right,d+.005,d+.04,high-.016,.016,stop);
+      this.pane(w,left+.014,right-.014,low+.016,high-.016,d+.006,true,true);
+    } else this.panel(w, a, b, z0, z0 + h, d + 0.03, o.leaf);
     if ((!this.lite || o.retainEntryDetail) && width >= 0.75) {
       this.box(w, a - 0.025, b + 0.02, d - 0.03, d + 0.14, z0 - 0.019, 0.019, CONCRETE);
       const latch = b - 0.13;
@@ -355,7 +367,7 @@ export class Kit {
       this.box(w, latch - 0.025, latch + 0.025, d + 0.029, d + 0.045, z0 + 0.91, 0.11, hardware);
       this.box(w, latch - 0.085, latch + 0.025, d + 0.055, d + 0.085, z0 + 0.968, 0.023, hardware);
     }
-    if (o.narrowLite) {
+    if (o.narrowLite && !o.trueGlazedLeaf) {
       const left = a + width * 0.24, right = a + width * 0.39;
       if (o.retainEntryDetail) this.panel(w, left - 0.016, right + 0.016, z0 + 0.26, z0 + h - 0.27,
         d + 0.035, mat(54, 58, 57, 'metalwork'));

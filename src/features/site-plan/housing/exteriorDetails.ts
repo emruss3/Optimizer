@@ -1,3 +1,4 @@
+import { OAKVIEW_ID } from './guidedSmallLotDesigns';
 import type { Finish, HomeDesign } from './originalDesigns';
 
 export type PorchDetail = 'square' | 'timber' | 'masonry';
@@ -8,6 +9,8 @@ export interface ExteriorDetail {
   depthFinish?: true;
   /** Finished eave and rake undersides without increasing the roof extent. */
   roofJoinery?: true;
+  /** Oakview: split eaves, lined shared gutter, and rebuilt entry doors. */
+  oakviewJoinery?: true;
   /** Physically scaled relief and clear daylight glazing on original non-Lanes plans. */
   materialRelief?: true;
   /** Version-gated work orders; never applied to pinned older meshes. */
@@ -123,4 +126,9 @@ export function detailMaterialRelief(home: HomeDesign): HomeDesign {
     ...home, modelRevision: String(Number(home.modelRevision) + 1),
     exteriorDetail: { ...home.exteriorDetail, materialRelief: true },
   } : home;
+}
+
+export function detailOakviewJoinery(home: HomeDesign): HomeDesign {
+  if (home.id !== OAKVIEW_ID || !home.exteriorDetail) return home;
+  return { ...home, modelRevision: '7', exteriorDetail: { ...home.exteriorDetail, roofJoinery: true, oakviewJoinery: true } };
 }

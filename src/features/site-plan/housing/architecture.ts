@@ -3,6 +3,7 @@ import { Frame, Kit, inRing, on, CONCRETE, mat, tone, type Mat, type Wall, type 
 import { drawWindowRoom, type WindowRoom } from '../ui/architecture/windowRooms';
 import type { Surface } from '../ui/renderModel';
 import { type HomeDesign, type Point, type Rect, type Face, type Finish } from './originalDesigns';
+import { drawOakviewRoof } from './oakviewRoof';
 import { drawLanesPhotoFacade, photoFacadeY } from './lanesPhotoFacades';
 import { designBounds, floorBase, normal, pointOn, wallsFor, type WallRun } from './drawings';
 
@@ -177,7 +178,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
   kit.clearResidentialWindows = !!detail?.materialRelief;
   const pilot = detail?.pilot;
   const envelope = detail?.envelopeFinish;
-  const finish = detail?.frontageFinish ?? (envelope ? 'painted' : undefined);
+  const finish = detail?.oakviewJoinery ? 'stone' : detail?.frontageFinish ?? (envelope ? 'painted' : undefined);
   const trim = color(trimColor),
     accent = color(accentColor, 'wood');
   const frontageTrim = finish === 'iron' ? color('#46433d', 'metalwork')
@@ -391,7 +392,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
           kit.window(side, s, width, z + 0.025, head, bDetail
             ? { frame: bFrame, casing: bFrame, grid: [3, 2], glazed: true, interiorDepth: 0.45 }
             : { frame, grid: [2, 1], glazed: true });
-        } else if (detail && c.kind === 'garden' && width > 1.45) {
+        } else if (detail && c.kind === 'garden' && (width > 1.45 || detail.oakviewJoinery)) {
           // Large garden openings are glazed patio door assemblies, not solid entry doors.
           kit.window(wall, s, width, z + 0.025, head, {
             frame, casing: trim, sill: frame, insetJoinery: true, glazed: true, photoGlass: true,
@@ -413,6 +414,7 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
             frame: photoEntry ? entryLeaf : bEntry ? bFrame : trim, leaf: c.kind === 'entry' || (c.kind === 'garden' && home.entryDoor) ? entryLeaf : accent,
             retainEntryDetail: c.kind === 'entry' && !w.other && w.face === 'front',
             lite: !bEntry && !(c.kind === 'entry' && home.entryDoor), ...(photoEntry || bEntry || recessedEntry ? { narrowLite: true } : {}),
+            ...(detail?.oakviewJoinery && c.kind === 'entry' ? { trueGlazedLeaf: true } : {}),
           }, entryRecess);
           if (photoEntry && !kit.lite)
             kit.box(wall, s - width / 2 - 0.1, s + width / 2 + 0.1, 0, 0.065, head + 0.08, 0.13, color('#55473b', 'wood'));
@@ -560,7 +562,9 @@ export function drawHome(kit: Kit, home: HomeDesign, front: Wall = canonicalFron
     else kit.shed(f, x * FT, (x + w) * FT, y * FT, (y + d) * FT, z - 0.13, z, porchMetal, trim);
   }
   if (home.bay) drawBay(kit, f, home, frame, trim, wallMat('lap'), roofMat);
+  if (detail?.oakviewJoinery) drawOakviewRoof(kit, f, home, roofMat, trim, wallMat);
   for (const [i, wing] of home.volumes.entries()) {
+    if (detail?.oakviewJoinery) break;
     const [x, y, w, d] = wing.rect,
       end = wing.first + wing.count,
       z = (wing.eave != null ? floorBase(home, end - 1) + wing.eave : floorBase(home, end)) * FT;

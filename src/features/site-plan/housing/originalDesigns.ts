@@ -1,4 +1,4 @@
-import { detailCatalogHome, detailFrontageJoinery, detailExteriorPilot, detailEnvelopeFinish, detailDepthFinish, detailRoofJoinery, detailMaterialRelief, type ExteriorDetail } from './exteriorDetails';
+import { detailCatalogHome, detailFrontageJoinery, detailExteriorPilot, detailEnvelopeFinish, detailDepthFinish, detailRoofJoinery, detailMaterialRelief, detailOakviewJoinery, type ExteriorDetail } from './exteriorDetails';
 import { GUIDED_SMALL_LOT_DESIGNS } from './guidedSmallLotDesigns';
 import { COMPACT_LOT_DESIGNS } from './compactLotDesigns';
 import { SUBURBAN_DESIGNS } from './suburbanDesigns';
@@ -665,7 +665,10 @@ const PILOT_HOME_DESIGNS = FRONTAGE_HOME_DESIGNS.map(detailExteriorPilot);
 const ENVELOPE_HOME_DESIGNS = PILOT_HOME_DESIGNS.map(detailEnvelopeFinish);
 const DEPTH_HOME_DESIGNS = ENVELOPE_HOME_DESIGNS.map(detailDepthFinish);
 const ROOF_HOME_DESIGNS = DEPTH_HOME_DESIGNS.map(detailRoofJoinery);
-export const HOME_DESIGNS = ROOF_HOME_DESIGNS.map(detailMaterialRelief);
+const MATERIAL_HOME_DESIGNS = ROOF_HOME_DESIGNS.map(detailMaterialRelief);
+export const HOME_DESIGNS = MATERIAL_HOME_DESIGNS.map(detailOakviewJoinery);
+const beforeJoinery = new Map(MATERIAL_HOME_DESIGNS.filter((home, i) => home !== HOME_DESIGNS[i]).map(home => [home.id, home]));
+export const previousMaterialHome = (id: string) => beforeJoinery.get(id);
 
 // Retain rejected concepts for saved drawings, revision receipts and undo. Do not offer fresh placements.
 const retiredCompactIds = new Set(COMPACT_LOT_DESIGNS.map(h => h.id));
