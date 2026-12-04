@@ -12,6 +12,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { RenderDiagnostics } from './renderDiagnostics';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import siteAssets from './siteAssets.json';
+import { motionBuffer } from './interactionBudget';
 import { stillVerticalFov, UHD_STILL } from './nativeStill';
 
 // The last touch, after the tone curve: a little more contrast and colour,
@@ -68,11 +69,15 @@ export interface StageOptions {
   /** A lighter stage for a device that draws on its processor: a smaller shadow map and no ambient occlusion. */
   light?: boolean;
   residential?: boolean;
+  /** Interactive large-site viewport only. Wait for idle before uploading the sky probe. */
+  waitForCameraIdle?: () => Promise<boolean>;
 }
 
 export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteModel, opts: StageOptions): Stage {
+  const progressive = !!opts.waitForCameraIdle;
   const renderer = new THREE.WebGLRenderer({ ...(canvas ? { canvas } : {}), antialias: true, preserveDrawingBuffer: !!opts.preserve, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(opts.pixelRatio ?? Math.min(2, window.devicePixelRatio || 1));
+  const fullRatio = opts.pixelRatio ?? Math.min(2, window.devicePixelRatio || 1);
+  renderer.setPixelRatio(fullRatio);
   renderer.setSize(opts.width, opts.height, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = opts.studio ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
@@ -183,16 +188,20 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
     sun.position.copy(sun.target.position).addScaledVector(d, E * 6);
     renderer.shadowMap.needsUpdate = true;
     lightScene();
-    if (!daylight) {
-      env?.dispose();
-      skyOnly.add(sky);
-      env = pmrem.fromScene(skyOnly, 0.02);
-      scene.environment = env.texture;
-    }
+    if (!daylight && !progressive) setProceduralEnvironment();
     if ((window as unknown as { __renderDebug?: boolean }).__renderDebug) console.info(`[time] sun and sky light set in ${Math.round(performance.now() - started)} ms`);
   };
-  const ready = opts.studio ? Promise.resolve() : new RGBELoader().loadAsync(`/textures/site/${siteAssets.sky.file}`).then(texture => {
-    if (disposed) { texture.dispose(); return; }
+  const setProceduralEnvironment = () => {
+    env?.dispose();
+    skyOnly.add(sky);
+    env = pmrem.fromScene(skyOnly, 0.02);
+    scene.environment = env.texture;
+  };
+  const ready = opts.studio ? Promise.resolve() : new RGBELoader().loadAsync(`/textures/site/${siteAssets.sky.file}`).then(async texture => {
+    if (disposed || (opts.waitForCameraIdle && !(await opts.waitForCameraIdle())) || disposed) {
+      texture.dispose();
+      return;
+    }
     try {
       texture.mapping = THREE.EquirectangularReflectionMapping;
       const next = pmrem.fromEquirectangular(texture);
@@ -207,7 +216,12 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
       texture.dispose();
       throw err;
     }
-  }).catch(err => { console.warn('[render] photographed daylight could not load.', err); });
+  }).catch(async err => {
+    console.warn('[render] photographed daylight could not load.', err);
+    if (opts.waitForCameraIdle && !disposed && await opts.waitForCameraIdle() && !disposed) {
+      try { setProceduralEnvironment(); } catch (fallback) { console.warn('[render] procedural lighting unavailable.', fallback); }
+    }
+  });
 
   let composer: EffectComposer | null = null;
   let renderPass: RenderPass | null = null;
@@ -227,6 +241,8 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
   let gradeShown: { amount: number; vignette: number } | null = null;
   const passNames = (c: EffectComposer | null) => (c ? c.passes.map(p => p.constructor.name) : []);
   const sized = () => renderer.getDrawingBufferSize(new THREE.Vector2());
+  const fullSize = () => renderer.getSize(new THREE.Vector2()).multiplyScalar(fullRatio).floor();
+  const motionSize = (px: THREE.Vector2) => progressive ? motionBuffer(px.x, px.y) : { width: px.x, height: px.y };
   const build = (camera: THREE.Camera) => {
     if (opts.occlusion === false || opts.light) return;
     // built into locals and assigned only when both chains exist: a failure part way frees what it made and leaves the
@@ -255,10 +271,11 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
       c.addPass(grade);
       const shown = { amount: (grade.uniforms.amount as { value: number }).value, vignette: (grade.uniforms.vignette as { value: number }).value };
       // the same output chain for the moving pass, without the occlusion: a stop changes only the contact shadows
-      const mt = own(new THREE.WebGLRenderTarget(px.x, px.y, { samples: 4, type: THREE.HalfFloatType }));
+      const mv = motionSize(px);
+      const mt = own(new THREE.WebGLRenderTarget(mv.width, mv.height, { samples: progressive ? 0 : 4, type: THREE.HalfFloatType }));
       const m = own(new EffectComposer(renderer, mt));
       m.setPixelRatio(1);
-      m.setSize(px.x, px.y);
+      m.setSize(mv.width, mv.height);
       const mp = own(new RenderPass(scene, camera));
       m.addPass(mp);
       m.addPass(own(new OutputPass()));
@@ -280,11 +297,20 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
     invalidateShadows() { renderer.shadowMap.needsUpdate = true; },
     setSize(width, height) {
       renderer.setSize(width, height, false);
-      const px = sized();
+      const px = fullSize();
       composer?.setSize(px.x, px.y);
-      motion?.setSize(px.x, px.y);
+      const mv = motionSize(px);
+      motion?.setSize(mv.width, mv.height);
     },
     render(camera, moving = false) {
+      if (progressive) {
+        // The direct path is used before the post chain exists and on software
+        // renderers. Scale its canvas only at transitions, never per frame.
+        const directMotion = moving && (movingPath !== 'composer' || !motion);
+        const size = directMotion ? fullSize() : null;
+        const ratio = size ? fullRatio * motionBuffer(size.x, size.y).width / size.x : fullRatio;
+        if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
+      }
       if (!moving && !composer && !buildFailed && opts.occlusion !== false && !opts.light) build(camera);
       lastMode = moving ? 'moving' : 'settled';
       settledFrames = moving ? 0 : settledFrames + 1;
@@ -345,6 +371,7 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
         drawingBuffer: { width: buf.x, height: buf.y },
         composer: composer && rt ? { width: rt.width, height: rt.height, samples: rt.samples, type: rt.texture.type === THREE.HalfFloatType ? 'half-float' : String(rt.texture.type), passes: passNames(composer) } : null,
         movingPath: movingPath === 'composer' && motion ? 'composer' : 'direct',
+        movingBuffer: motion ? { width: motion.renderTarget1.width, height: motion.renderTarget1.height, samples: motion.renderTarget1.samples } : null,
         lastMode,
         color: {
           toneMapping: ({ [THREE.NeutralToneMapping]: 'neutral', [THREE.ACESFilmicToneMapping]: 'aces', [THREE.NoToneMapping]: 'none' } as Record<number, string>)[renderer.toneMapping] ?? String(renderer.toneMapping),

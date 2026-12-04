@@ -17,6 +17,7 @@ import { aerialShot, aimedSubject, approachShots, prominentSubject, shotUnavaila
 import { FrameLog, pixelDiff, pixelMeans } from './renderDiagnostics';
 import { customFrom } from './cameraLabel';
 import { choosePlace, CLOSE_BARS, measureSeen, PARTIAL_FRAME_BARS, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
+import { CAMERA_IDLE_MS, elapsedDamping, LARGE_SITE_BUILDINGS, ORBIT_DAMPING, isMotionFrame } from './interactionBudget';
 import { renderQuality } from './quality';
 import { poolDeckShot } from './poolDeckShot';
 import { ArchStylePicker } from '../ui/ArchStylePicker';
@@ -662,6 +663,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     let model: SiteModel, stage: Stage;
     const light = quality === 'light';
     const reviewLook = look === 'review' && !present;
+    const progressive = !reviewLook && scene.buildings.length >= LARGE_SITE_BUILDINGS;
     const started = performance.now();
     const detail = { build: BUILD_SHA, revision: scene.identity.planRevision, quality,
       buildings: scene.buildings.length, features: elements.length };
@@ -672,7 +674,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         light, review, planLines: planLines && !present, alleyPavers: usePavers,
         ...(googleActive ? { photoSurroundings: true } : satelliteStatus === 'ready' && satellite ? { satelliteSurroundings: satellite } : {}),
       });
-      stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length });
+      stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length,
+        ...(progressive ? { waitForCameraIdle: () => waitForStillCamera() } : {}) });
     } catch (err) {
       mark('3d-unavailable', { ...detail, phase: 'initialization' });
       fail.current(err instanceof Error ? err : new Error(String(err)));
@@ -688,7 +691,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const camera = new THREE.PerspectiveCamera(AERIAL_FOV, Math.max(0.1, el.clientWidth / Math.max(1, el.clientHeight)), 0.305, Math.max(googleActive ? 22000 : 609.6, E * 80));
     const controls = new OrbitControls(camera, cv);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.12;
+    controls.dampingFactor = ORBIT_DAMPING;
     controls.maxPolarAngle = Math.PI / 2;
     controls.minDistance = 8;
     controls.maxDistance = E * 12;
@@ -696,10 +699,13 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     let frames = 0;
     let active = true;
     let lastCameraChange = -Infinity;
+    let dragging = false;
+    let moving = false;
+    let settle: ReturnType<typeof setTimeout> | undefined;
     const idleWaiters = new Map<ReturnType<typeof setTimeout>, (idle: boolean) => void>();
     const waitForStillCamera = (): Promise<boolean> => {
       if (!active) return Promise.resolve(false);
-      if (!moving && performance.now() - lastCameraChange >= 180) return Promise.resolve(true);
+      if (frames > 0 && !dragging && !moving && performance.now() - lastCameraChange >= CAMERA_IDLE_MS) return Promise.resolve(true);
       return new Promise(resolve => {
         const timer = setTimeout(() => {
           idleWaiters.delete(timer);
@@ -727,20 +733,20 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         console.warn('[render] Could not refine the vegetation; retaining the existing scene.', err);
       }
     };
-    let moving = false;
-    let settle: ReturnType<typeof setTimeout> | undefined;
     // frame times for diagnosis (?debug=render): moving = rAF to rAF while the camera moves; settled = the settled pass's own time
     const movingLog = new FrameLog(), settledLog = new FrameLog();
-    let lastFrameAt = 0;
+    let lastFrameAt: number | null = null;
     const draw = () => {
       raf = 0;
       // a frame before the sun is placed would be drawn in the dark and thrown away
       if (!rig.current?.lit) return;
+      const t = performance.now();
+      if (progressive) controls.dampingFactor = !dragging && lastFrameAt != null ? elapsedDamping(t - lastFrameAt) : ORBIT_DAMPING;
       controls.update();
       try {
-        const t = performance.now();
-        if (moving && lastFrameAt) movingLog.add(t - lastFrameAt);
-        lastFrameAt = moving ? t : 0;
+        if (progressive) moving = isMotionFrame(frames, dragging, lastCameraChange, t);
+        if (moving && lastFrameAt != null) movingLog.add(t - lastFrameAt);
+        lastFrameAt = moving ? t : null;
         const tiles = google.current;
         if (googleActive && tiles) {
           if (tiles.group.parent !== stage.scene) stage.scene.add(tiles.group);
@@ -753,6 +759,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         if (!moving && stage.settling()) request();
         // the first frame actually painted, not the moment the model was handed over (audit cf4f0e8)
         if (frames === 0) {
+          if (progressive) {
+            lastCameraChange = performance.now();
+            scheduleSettle();
+          }
           el.dataset.vegetation = model.hasDetailedVegetation() ? 'detailed' : 'initial';
           setPainted(true);
           mark('3d-first-frame', { ...detail, ms: Math.round(performance.now() - started) });
@@ -765,11 +775,12 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       }
     };
     const request = () => { if (!raf) raf = requestAnimationFrame(draw); };
-    const startMoving = () => { clearTimeout(settle); moving = true; };
-    const stopMoving = () => {
+    const scheduleSettle = () => {
       clearTimeout(settle);
-      settle = setTimeout(() => { moving = false; request(); }, 160);
+      if (!dragging) settle = setTimeout(() => { moving = false; request(); }, progressive ? CAMERA_IDLE_MS : 160);
     };
+    const startMoving = () => { clearTimeout(settle); dragging = true; moving = true; controls.dampingFactor = ORBIT_DAMPING; };
+    const stopMoving = () => { dragging = false; scheduleSettle(); };
     // ?debug=render: what is drawn, frame times, and the same pose through the moving and the settled pass (rendering brief 11-29)
     const debugRender = typeof window !== 'undefined' && (new URLSearchParams(window.location.search).get('debug') === 'render' || !!(window as unknown as { __renderDebug?: boolean }).__renderDebug);
     if (debugRender) {
@@ -806,7 +817,11 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         },
       };
     }
-    controls.addEventListener('change', () => { lastCameraChange = performance.now(); request(); });
+    controls.addEventListener('change', () => {
+      lastCameraChange = performance.now();
+      if (progressive) scheduleSettle();
+      request();
+    });
     controls.addEventListener('start', startMoving);
     controls.addEventListener('end', stopMoving);
     // a hand move after a preset makes it a custom view (the label follows the camera)
@@ -831,8 +846,11 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     window.addEventListener('keydown', spaceDown);
     window.addEventListener('keyup', spaceUp);
     window.addEventListener('blur', spaceReset);
+    let measuredW = Math.max(2, el.clientWidth), measuredH = Math.max(2, el.clientHeight);
     const ro = new ResizeObserver(() => {
       const w = Math.max(2, el.clientWidth), h = Math.max(2, el.clientHeight);
+      if (w === measuredW && h === measuredH) return;
+      measuredW = w; measuredH = h;
       stage.setSize(w, h);
       // keeps the street view's lens shift when the window changes size
       lens(camera, w, h);
