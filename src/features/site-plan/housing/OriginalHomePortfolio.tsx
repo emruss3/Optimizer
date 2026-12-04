@@ -20,20 +20,21 @@ export default function OriginalHomePortfolio({ query }: { query: string }) {
   return (
     <section className="published-plans" aria-labelledby="tn-original-portfolio">
       <h3 id="tn-original-portfolio">Middle Tennessee design series</h3>
-      <p>Original exterior studies with street renders from their own 3D geometry. Selected homes also have schematic floor plans drawn to their exterior envelopes. These studies are not available for lot placement.</p>
+      <p>Original exterior studies with native 4K street renders. Selected homes also have schematic floor plans drawn to their exterior envelopes. These studies are not available for lot placement.</p>
       <div className="original-home-grid">
         {designs.map(([id, name, market]) => {
           const plan = PORTFOLIO_FLOOR_PLANS[id];
+          const full = `${import.meta.env.BASE_URL}home-designs/middle-tennessee/4k/${id}.webp`;
           const image = `${import.meta.env.BASE_URL}home-designs/middle-tennessee/${id}.webp`;
           return (
             <article className="published-plan-card" key={id} data-testid={`original-home-${id}`}>
-              <a href={image} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name} street render`}>
-                <img src={image} alt={`${name} exterior study`} loading="lazy" decoding="async" width="768" height="512" />
+              <a href={full} target="_blank" rel="noopener noreferrer" aria-label={`Open ${name} in 4K`}>
+                <img src={image} alt={`${name} exterior study`} loading="lazy" decoding="async" width="768" height="432" />
               </a>
               <div className="published-plan-source">{market} · Exterior study</div>
               <h4>{name}</h4>
               <div className="portfolio-card-actions">
-                <a href={image} target="_blank" rel="noopener noreferrer">View render</a>
+                <a href={full} target="_blank" rel="noopener noreferrer">View 4K</a>
                 {plan && <button type="button" className="home-link" aria-label={`Floor plans for ${name}`} onClick={() => {
                   setSelected({ id, name });
                   dialog.current?.showModal();

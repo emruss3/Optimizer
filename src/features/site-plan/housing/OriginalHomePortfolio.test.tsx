@@ -4,14 +4,14 @@ import OriginalHomePortfolio from './OriginalHomePortfolio';
 
 afterEach(cleanup);
 describe('original home portfolio', () => {
-  it('retains the ten exterior renders', () => {
+  it('links all ten homes to full 4K assets while showing separate thumbnails', () => {
     render(<OriginalHomePortfolio query="" />);
     const cards=screen.getAllByTestId(/^original-home-/);
     expect(cards).toHaveLength(10);
     for (const card of cards) {
       const id=card.getAttribute('data-testid')!.replace('original-home-','');
       expect(card.querySelector('img')).toHaveAttribute('src',expect.stringMatching(new RegExp(`/middle-tennessee/${id}\\.webp$`)));
-      expect(card.querySelector('a')).toHaveAttribute('href', expect.stringContaining(`/middle-tennessee/${id}.webp`));
+      expect(card.querySelector('a')).toHaveAttribute('href', expect.stringContaining(`/4k/${id}.webp`));
       expect(card.querySelector('img')).toHaveAttribute('loading','lazy');
     }
   });

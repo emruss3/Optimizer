@@ -26,3 +26,7 @@ The four updated street images are rendered from the revised authored exterior g
 ## Schematic floor plans
 
 Lockwood, Conar, Hardeman and Dogwood now have main and upper studies. They use the exterior study dimensions rather than resurrecting unrelated legacy plans. Stair cores stack, doors connect actual shared walls, and the plans distinguish conditioned rooms from porches and the two modeled garage bays. Conar's front entry is proposed, not modeled. No lot-placement, verified program or construction-drawing status was changed.
+
+## UHD catalog street renders
+
+All ten street stills are rendered at 3840 × 2160 from the authored exterior model, using the most recent model for the five revised studies. The street, plants and lighting are illustrative and are not part of the placeable site geometry. Cards use a 768 × 432 thumbnail derived from the same render and open the native UHD file directly. The shipped render manifest records the model and image checksums.
