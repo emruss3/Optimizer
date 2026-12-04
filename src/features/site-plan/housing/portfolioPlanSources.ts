@@ -52,10 +52,13 @@ export const PORTFOLIO_PLAN_SOURCES = {
     note: 'The exact listing names the plan and describes two bedrooms on the main level and a rear three-car garage. Actual sheets were not verified.',
   },
   fr02: {
-    status: 'variant', model: 'Hazel · Ford Classic Homes',
+    status: 'property', model: '1043 Southbrooke Boulevard · Hazel by Ford Classic Homes',
     provenanceUrl: 'https://www.redfin.com/TN/Franklin/1043-Southbrooke-Blvd-37064/home/182774779',
-    plansUrl: 'https://southvaletn.com/wp-content/uploads/2025/04/SV035-20250618-BRCH.pdf#page=1',
-    note: 'The listing identifies the Hazel model. The published lower and upper sheets are for SouthVale lot 035, not the pictured home at 1043 Southbrooke Boulevard.',
+    levels: [
+      { label: 'Main level', url: 'https://ssl.cdn-redfin.com/photo/145/bigphoto/968/3545968_52_1.jpg' },
+      { label: 'Upper level', url: 'https://ssl.cdn-redfin.com/photo/145/bigphoto/968/3545968_53_1.jpg' },
+    ],
+    note: 'Both sheets are from the pictured home’s listing and replace the different-lot Hazel brochure. They show the layout, not verified dimensions or construction details.',
   },
   mj01: {
     status: 'published', model: 'Landon · Beazer Homes',

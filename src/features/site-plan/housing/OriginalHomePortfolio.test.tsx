@@ -17,10 +17,11 @@ describe('original home portfolio', () => {
       expect(card.querySelector('img')).toHaveAttribute('loading','lazy');
     }
   });
-  it('distinguishes published builder plans, a different-lot variant, and unverified sheets', () => {
+  it('distinguishes published builder plans, exact listing drawings, and unverified sheets', () => {
     render(<OriginalHomePortfolio query="" />);
     expect(screen.getAllByRole('link',{name:'Published builder floor plans'})).toHaveLength(4);
-    expect(screen.getByRole('link',{name:'Builder plans for a different lot'})).toHaveAttribute('href',expect.stringContaining('SV035'));
+    expect(screen.getAllByRole('link',{name:'Main level plan'})).toHaveLength(2);
+    expect(screen.getAllByRole('link',{name:'Upper level plan'})).toHaveLength(2);
     expect(screen.getAllByText('Source floor plan not verified')).toHaveLength(4);
   });
   it('links both address-specific Warwick plans to the exact listing gallery', () => {
@@ -30,6 +31,12 @@ describe('original home portfolio', () => {
     }
     expect(screen.getByText(/This property’s listing includes both floor-plan drawings/)).toBeInTheDocument();
     expect(screen.queryByText('Source floor plan not verified')).not.toBeInTheDocument();
+  });
+  it('replaces the Hazel different-lot variant with both Hardeman listing drawings', () => {
+    render(<OriginalHomePortfolio query="Hardeman" />);
+    expect(screen.getByRole('link',{name:'Main level plan'})).toHaveAttribute('href',expect.stringContaining('3545968_52_1.jpg'));
+    expect(screen.getByRole('link',{name:'Upper level plan'})).toHaveAttribute('href',expect.stringContaining('3545968_53_1.jpg'));
+    expect(screen.queryByRole('link',{name:'Builder plans for a different lot'})).not.toBeInTheDocument();
   });
   it('opens two schematic levels and identifies the unresolved Conar entry', () => {
     const {container}=render(<OriginalHomePortfolio query="Conar" />);
