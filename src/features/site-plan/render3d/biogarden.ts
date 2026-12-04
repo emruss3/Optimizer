@@ -57,7 +57,7 @@ export function biogardenPlanting(
     const spread = Math.min(edge * .82, size * (upright ? .17 : .44) * (.70 + detail() * .50));
     const blooms = forb && detail() < .42;
     const bloom = BLOOM[Math.floor(detail() * BLOOM.length)]!;
-    const blades = forb ? (light ? 6 : 9) : light ? 8 : 13;
+    const blades = forb ? (light ? 6 : 9) : light ? 8 : compact ? 17 : 13;
     for (let j = 0; j < blades; j++) {
       const angle = j * 2.39996 + phase + detail() * .45;
       const dx = Math.cos(angle), dy = Math.sin(angle), n = Math.min(spread * .23, forb ? .043 : .017);
@@ -83,7 +83,7 @@ export function biogardenPlanting(
       }
     }
   };
-  const cell = Math.max(compact ? .52 : .76, Math.sqrt(width * depth / 300));
+  const cell = Math.max(compact ? .40 : .76, Math.sqrt(width * depth / 300));
   const cols = Math.max(1, Math.round(width / cell)), rows = Math.max(1, Math.round(depth / cell));
   for (let col = 0; col < cols; col++) for (let row = 0; row < rows; row++) {
     const x = x0 + (col + .13 + random() * .74) * width / cols;
@@ -94,7 +94,7 @@ export function biogardenPlanting(
     // Uneven drifts of plants leave exposed media between them. The rim
     // uses lower plants and the interior adds upright rushes.
     const drift = .68 + .18 * Math.sin(x * .66 + y * .31 + phase) + .13 * Math.cos(y * .79 - x * .34 - phase);
-    if (random() > drift) continue;
+    if (random() > (compact ? .75 + drift * .25 : drift)) continue;
     const cellSeed = key ^ Math.imul(col + 1, 3935559001) ^ Math.imul(row + 1, 2691343689);
     tuft(x, y, edge, cellSeed, 1);
     if (drift > .73 && random() < .62) {
@@ -144,16 +144,23 @@ export function rainGardenProfile(polygon: Ring[], rimAt: (x: number, y: number)
     const channel = 1 - .63 * smooth((d - rocks(s)) / Math.max(.12, half * .63));
     return rimAt(x, y) - depth * taper * channel;
   };
-  const band = (width: (s: number) => number): [number, number][][] => {
-    const count = Math.min(76, Math.max(5, Math.ceil((hi - lo) / .55)));
+  const band = (width: (s: number) => number, from = lo - .5, to = hi + .5): [number, number][][] => {
+    const count = Math.min(76, Math.max(5, Math.ceil((to - from) / .55)));
     const row = (sign: number) => Array.from({length:count + 1}, (_, i): [number, number] => {
-      const s = lo - .5 + (hi - lo + 1) * i / count, d = center(s) + sign * width(s);
+      const s = from + (to - from) * i / count, d = center(s) + sign * width(s);
       return [cx + ux * s - uy * d, cy + uy * s + ux * d];
     });
     const outline = [...row(-1), ...row(1).reverse()];
     return [[...outline, outline[0]!]];
   };
-  return { z, curbside, channelBand: band(rocks), mulchBand: band(bed), lower: lo, upper: hi, half };
+  // The narrow street planter reads as continuous vegetation, with small
+  // stone splash areas instead of a visible stream down the full length.
+  const endsOnly = (hi - lo) * .105;
+  const channelBands = curbside
+    ? [band(s => rocks(s) * 1.8, lo - .15, lo + Math.min(1.35, endsOnly)),
+       band(s => rocks(s) * 1.65, hi - Math.min(1.05, endsOnly), hi + .15)]
+    : [band(rocks)];
+  return { z, curbside, channelBands, mulchBand: band(bed), lower: lo, upper: hi, half };
 }
 
 /** Uneven cobbles, bounded to the clipped stone strip. One merged mesh. */

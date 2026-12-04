@@ -47,6 +47,9 @@ describe('biogarden landscape render', () => {
     const street = rainGardenProfile([rect(0, 0, 21, 2.2)], () => .14);
     expect(broad.curbside).toBe(false);
     expect(street.curbside).toBe(true);
+    expect(broad.channelBands).toHaveLength(1);
+    expect(street.channelBands).toHaveLength(2);
+    expect(street.channelBands.every(band => !pointInPolygon(10.5, 1.1, band))).toBe(true);
     expect(broad.z(10.5, 4)).toBeLessThan(-.35);
     expect(street.z(10.5, 1.1)).toBeGreaterThan(-.2);
     expect(broad.z(10.5, 0)).toBe(.14);

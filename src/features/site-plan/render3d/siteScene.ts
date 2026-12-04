@@ -1234,7 +1234,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
             return mesh;
           };
           const planted = polygonClipping.intersection(piece, shape.mulchBand);
-          const stone = polygonClipping.intersection(piece, shape.channelBand);
+          const stone = shape.channelBands.flatMap(band => polygonClipping.intersection(piece, band));
           for (const turf of polygonClipping.difference(piece, shape.mulchBand)) {
             owner = `${base}:bank`;
             put('grass|flat', surface(turf), LAWN, true);
