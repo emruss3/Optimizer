@@ -152,7 +152,9 @@ export function sceneQuantityRevision(elements: Element[]): string {
   let h = 0x811c9dc5;
   for (const el of elements) {
     const p = (el.properties ?? {}) as Record<string, unknown>;
-    const s = `${el.id}|${JSON.stringify(QUANTITY_KEYS.map(k => p[k] ?? null))};`;
+    const authoredGarage = p.structured === true && [p.garageRamps, p.garageReservations, p.garageResidentRoutes, p.garageDeckZones].some(Array.isArray)
+      ? JSON.stringify([p.garageEntries??null,p.garageRamps??null,p.garageReservations??null,p.garageResidentRoutes??null,p.garageDeckZones??null]) : '';
+    const s = `${el.id}|${JSON.stringify(QUANTITY_KEYS.map(k => p[k] ?? null))};${authoredGarage}`;
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
   }
   return (h >>> 0).toString(16).padStart(8, '0');

@@ -7,6 +7,9 @@ import type { Element } from '../../../engine/types';
 import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/generateMfPlan';
 import { buildDrawingScene } from '../scene/buildScene';
 import BuildingStackView from './BuildingStackView';
+import type { ResidentRouteInput } from './residentCirculation';
+import { garageReviewLevels, reviewLevelData } from './garageReview';
+import { makeGarageReviewOverlay } from './garageReviewOverlay';
 import { buildingLevels, buildStackParking, garageOverlaidBy } from './buildingStack';
 
 const loc=(x:number,y:number)=>[x-9680000,y+4330000];
@@ -22,6 +25,15 @@ const site = [
 ];
 const sceneFor = (elements:Element[]) => buildDrawingScene({parcelId:'123',schemeId:'podium',elements,parcelGeometry:{type:'Polygon',coordinates:[parcel]}})!;
 
+const residentRoute:ResidentRouteInput={
+  id:'path-a',garageIndex:-1,buildingId:'apartments',story:2,sharedDatum:true,
+  garageDoor:loc(8,7),garageWalk:[loc(8,7),loc(20,7)],
+  core:{id:'core-a',kind:'elevator',shaft:{type:'Polygon',coordinates:[rect(18,5,5,5)]},garageLanding:loc(20,7),buildingLanding:loc(20,7)},
+  corridor:[loc(20,7),loc(58,7)],unitDoor:loc(58,7),unitLabel:'Unit 201',
+};
+function residentSite(...routes:ResidentRouteInput[]) {
+  return site.map(e=>e.id==='garage'?{...e,properties:{...e.properties,stalls:0,garageResidentRoutes:routes}}:e);
+}
 describe('building stack shared parking and drawing',()=>{
   it('keeps the saved Meharry 52-stall surface baseline out of the garage level list',()=>{
     const store=JSON.parse(readFileSync(resolve(__dirname,'../../../../scripts/visual-battery/fixtures/mock_store.json'),'utf8'));
@@ -71,4 +83,57 @@ describe('building stack shared parking and drawing',()=>{
     expect(onClose).toHaveBeenCalledOnce();
     vi.unstubAllGlobals();
   });
+  it('shares the authored garage, core, and apartment route between the plan and 3D review',()=>{
+    const elements=residentSite(residentRoute);
+    const scene=sceneFor(elements);
+    const model={...buildStackParking(scene,elements,null,parcel,frontage),key:'test',contextId:'active',frontageLine:frontage,frontageSource:'mapped' as const};
+    const b1=garageReviewLevels(model).find(x=>x.level.index===-1)!;
+    const report=reviewLevelData(b1);
+    expect(report.residentRoute?.complete).toBe(true);
+    const movedDoor=sceneFor(residentSite({...residentRoute,unitDoor:loc(59,7)}));
+    expect(movedDoor.identity.planRevision).not.toBe(scene.identity.planRevision);
+    expect(report.residentRoute?.segments.map(s=>s.kind)).toEqual(['garage walk','core transfer','residential corridor']);
+    expect(report.residentRoute?.segments[1]?.points.map(p=>p.zFt)).toEqual([-10,14]);
+    const overlay=makeGarageReviewOverlay(b1,p=>scene.frame.toMeters(p),0);
+    expect(overlay.group.getObjectByName('resident-walk')).toBeTruthy();
+    expect(overlay.group.getObjectByName('resident-core')).toBeTruthy();
+    expect(overlay.group.getObjectByName('resident-break')).toBeUndefined();
+    overlay.dispose();
+    Object.defineProperty(HTMLDialogElement.prototype,'showModal',{value:vi.fn(),configurable:true});
+    render(<BuildingStackView scene={scene} elements={elements} metrics={null} parcelRing={parcel} frontageLine={frontage} reviewModel={model} title="Modeled arrival" onClose={()=>{}}/>);
+    const dialog=within(screen.getByRole('dialog',{hidden:true}));
+    fireEvent.click(dialog.getByText('B1 · Parking',{selector:'button'}));
+    fireEvent.click(dialog.getByText('Access links',{selector:'button'}));
+    expect(dialog.getByTestId('stack-resident-route')).toBeTruthy();
+    fireEvent.click(dialog.getByText('Show residential arrival',{selector:'button'}));
+    expect(dialog.getByTestId('stack-resident-route')).toBeTruthy();
+    expect(dialog.getByText(/Modeled route to Unit 201/)).toBeTruthy();
+  });
+  it('puts the missing-door marker on the destination floor rather than the garage',()=>{
+    const {unitDoor:_door,unitLabel:_label,...partial}=residentRoute;
+    const elements=residentSite(partial);
+    Object.defineProperty(HTMLDialogElement.prototype,'showModal',{value:vi.fn(),configurable:true});
+    render(<BuildingStackView scene={sceneFor(elements)} elements={elements} metrics={null} parcelRing={parcel} frontageLine={frontage} title="Incomplete arrival" onClose={()=>{}}/>);
+    const dialog=within(screen.getByRole('dialog',{hidden:true}));
+    fireEvent.click(dialog.getByText('B1 · Parking',{selector:'button'}));
+    fireEvent.click(dialog.getByText('Access links',{selector:'button'}));
+    expect(dialog.queryByTestId('stack-resident-gap')).toBeNull();
+    fireEvent.click(dialog.getByText('Show residential arrival',{selector:'button'}));
+    expect(dialog.getByText(/apartment door is not modeled/,{selector:'p'})).toBeTruthy();
+    expect(dialog.getByTestId('stack-resident-gap')).toBeTruthy();
+  });
+  it('marks the start of a void crossing and distinguishes a missing inter-floor datum',()=>{
+    const crossVoid={...residentRoute,id:'void',garageDoor:loc(25,20),garageWalk:[loc(25,20),loc(56,20)]};
+    const datum={...residentRoute,id:'datum',sharedDatum:false};
+    const elements=residentSite(crossVoid,datum);
+    const scene=sceneFor(elements);
+    const data=buildStackParking(scene,elements,null,parcel,frontage).garages[0]!;
+    const routes=data.residentRoutes[data.facility.levels.find(l=>l.index===-1)!.id]!;
+    expect(routes.find(r=>r.id==='void')?.gap?.at.x).toBeCloseTo(loc(35,20)[0]!,4);
+    const r=routes.find(r=>r.id==='datum')!;
+    expect(r.status).toMatch(/shared datum/);
+    expect(r.segments).toHaveLength(1);
+    expect(r.complete).toBe(false);
+  });
+
 });

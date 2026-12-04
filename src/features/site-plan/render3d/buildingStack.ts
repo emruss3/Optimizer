@@ -1,5 +1,6 @@
 import type { Element, SiteMetrics } from '../../../engine/types';
 import { parkingFacilityFromElements, parkingSupplyTruth } from '../api/parkingFacility';
+import { residentCirculationForGarage } from './residentCirculation';
 import type { Pt } from '../scene/frame';
 import type { DrawingScene, SceneBuilding, ScenePolygons } from '../scene/types';
 
@@ -18,7 +19,8 @@ export function buildStackParking(scene: DrawingScene, elements: Element[], metr
         parcelRing: frontageLine ? parcelRing : null,
         frontageLines: frontageLine ? [frontageLine] : null,
       });
-      return facility ? [{ feature, facility }] : [];
+      const levelPolygons:Record<string,ScenePolygons>=Object.fromEntries((facility?.levels??[]).map(l=>[l.id,l.slab?[l.slab.coordinates.map(r=>r.map(scene.frame.toFeet))]:[]]));
+      return facility ? [{ feature, facility, levelPolygons, residentRoutes:residentCirculationForGarage(garage.properties?.garageResidentRoutes,scene,facility) }] : [];
     }),
   };
 }
@@ -48,22 +50,31 @@ export interface StackLevel {
   polygons: ScenePolygons;
   garage?: StackGarage;
 }
+export function parkingStackLevel(garage:StackGarage,level:StackGarage['facility']['levels'][number],prefix=''):StackLevel {
+  const label=level.displayLabel??`${level.index<0?`B${-level.index}`:`P${level.index}`}`;
+  return {id:level.id,label:prefix?prefix+label:label+' · Parking',kind:'parking',
+    baseFt:level.elevationFt??0,polygons:garage.levelPolygons[level.id]??[],garage};
+}
 export function buildingLevels(building: SceneBuilding, garage: StackGarage | null): StackLevel[] {
-  const result: StackLevel[] = (garage?.facility.levels.filter(l => l.index < 0) ?? []).map(l => ({
-    id: l.id, label: `B${-l.index} · Parking`, kind: 'parking', baseFt: l.elevationFt ?? 0,
-    polygons: garage!.feature.polygons, garage: garage!,
-  }));
-  const positive = garage?.facility.levels.filter(l => l.index > 0) ?? [];
-  building.height.levelsFt.forEach((_, i) => {
-    const garageLevel = i < building.parkingLevels;
-    const p = garageLevel ? positive[i] : undefined;
-    result.push({
-      id: p?.id ?? `${building.id}-story-${i+1}`,
-      label: garageLevel ? `P${i+1} · Parking` : `R${i-building.parkingLevels+1} · Apartments`,
-      kind: garageLevel ? 'parking' : 'housing', baseFt: i ? building.height.levelsFt[i-1]! : 0,
-      polygons: garageLevel ? (p ? garage!.feature.polygons : []) : building.polygons,
-      ...(p && garage ? { garage } : {}),
-    });
+  const result:StackLevel[]=garage?.facility.levels.filter(l=>l.index<0).map(l=>parkingStackLevel(garage,l))??[];
+  const groups=new Map<string,StackGarage['facility']['levels']>();
+  for(const l of garage?.facility.levels.filter(l=>l.index>0)??[]){
+    const group=l.deckGroup??l.id;
+    const bucket=groups.get(group)??[];
+    bucket.push(l);groups.set(group,bucket);
+  }
+  const positive=[...groups.values()];
+  building.height.levelsFt.forEach((_,i)=>{
+    const garageLevel=i<building.parkingLevels;
+    const found=garageLevel?positive[i]:undefined;
+    const baseFt=i?building.height.levelsFt[i-1]!:0;
+    if(found&&garage){
+      for(const p of found)result.push({...parkingStackLevel(garage,p),baseFt:p.displayLabel?p.elevationFt??baseFt:baseFt});
+    }else result.push({id:`${building.id}-story-${i+1}`,
+      label:garageLevel?`P${i+1} · Parking`:`R${i-building.parkingLevels+1} · Apartments`,
+      kind:garageLevel?'parking':'housing',baseFt,polygons:garageLevel?[]:building.polygons});
   });
-  return result;
+  // Explicit zone geometry is still reviewable if it is not a podium story.
+  for(const group of positive.slice(building.parkingLevels))if(garage)for(const l of group)result.push(parkingStackLevel(garage,l));
+  return result.sort((a,b)=>a.baseFt-b.baseFt);
 }

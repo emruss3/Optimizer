@@ -121,6 +121,7 @@ export function buildMassingData(
     /** The parcel's surveyed elevations (api/parcelTopo): the scene stands on them. */
     topo?: import('../api/parcelTopo').ParcelTopo | null;
     parcelRing?: number[][];
+    suppressIllustrativeGarageRamps?: boolean;
     envelopeRing?: number[][];
     /** Where the route to the street breaks: the end of the drive and the street edge it does not reach (EPSG:3857). */
     accessBreak?: { from: number[]; to: number[] } | null;
@@ -392,7 +393,7 @@ export function buildMassingData(
       const entries = (Array.isArray(el.properties?.garageEntries) ? el.properties.garageEntries as number[][] : []).map(p => m(p));
       // Shared ParkingFacility ramps (both landings) when the adapter attached them —
       // schematic plates never carry facilityRamps (P0→G3).
-      const facilityRamps = Array.isArray(el.properties?.facilityRamps)
+      const facilityRamps = !ground?.suppressIllustrativeGarageRamps && Array.isArray(el.properties?.facilityRamps)
         ? (el.properties!.facilityRamps as Array<{
             id: string; gradePct: number | null;
             lower: { x: number; y: number; zFt?: number | null } | null;
@@ -592,7 +593,7 @@ export function buildMassingData(
         part(quad(-half - 0.45, -half, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
         part(quad(half, half + 0.45, -0.05, 0.4), 0, high + 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
         part(quad(-half - 0.45, half + 0.45, -0.05, 0.4), high, 0.45, [150, 148, 142, 255], 'concrete', 'Garage entry');
-        if (g.facilityRamps.length) continue;
+        if (g.facilityRamps.length || ground?.suppressIllustrativeGarageRamps) continue;
         // Ramp well: ~12% grade, one-way aisle (~13 ft). Length reaches the deck (and any
         // below-grade rise carried on the levels count) without leaving the plate.
         const rise = Math.max(g.deckM, 2.8);

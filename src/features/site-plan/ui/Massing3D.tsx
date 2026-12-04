@@ -17,6 +17,7 @@ import { DEFAULT_RENDER_SUN } from '../render3d/shots';
 import { useArchStyle } from './archStyle';
 import { RenderUnavailable, type RenderStill } from '../render3d/RenderUnavailable';
 import { classifyRenderFallback } from '../render3d/renderFallback';
+import type { GarageReviewModel } from '../render3d/garageReview';
 import { HomeModelNotice } from './HomeModelNotice';
 
 const ORBIT_VIEW = new OrbitView({ orbitAxis: 'Z' });
@@ -80,6 +81,11 @@ type Massing3DProps = {
   topo?: import('../api/parcelTopo').ParcelTopo | null;
   grossSf?: number | null | undefined;
   savedPlanId?: string | undefined;
+  garageReview?: GarageReviewModel | null | undefined;
+  parkingFloorId?: string | null | undefined;
+  onParkingFloorChange?: ((id:string)=>void) | undefined;
+  onGarageReviewToggle?: (()=>void) | undefined;
+  onOpenBuildingStack?: (()=>void) | undefined;
   /** Where the route to the street breaks, in the plan's frame; marked in the review view. */
   accessBreak?: { from: number[]; to: number[] } | null | undefined;
   onSelect?: (id: string | null) => void;
@@ -721,6 +727,11 @@ const Massing3D: React.FC<Massing3DProps> = props => {
         grossSf={props.grossSf}
         savedPlanId={props.savedPlanId}
         accessBreak={props.accessBreak}
+        garageReview={props.garageReview}
+        parkingFloorId={props.parkingFloorId}
+        onParkingFloorChange={props.onParkingFloorChange}
+        onGarageReviewToggle={props.onGarageReviewToggle}
+        onOpenBuildingStack={props.onOpenBuildingStack}
         focusHomeId={props.focusHomeId}
         focusHomeToken={props.focusHomeToken}
         homeCompare={props.homeCompare}

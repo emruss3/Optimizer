@@ -7,6 +7,8 @@ import type { DrawingScene } from '../scene/types';
 import { buildMassingData, type MassingData } from '../ui/massingData';
 import { sunPosition, SUN_DATES } from '../ui/sunPosition';
 import { SceneInspector } from '../ui/SceneInspector';
+import { garageReviewLevels, garageLevelLabel, reviewLevelData, type GarageReviewModel } from './garageReview';
+import { makeGarageReviewOverlay } from './garageReviewOverlay';
 import { buildSiteModel, loadTreeKit, type SiteModel } from './siteScene';
 import { createStage, type Stage } from './stage';
 import { canvasToJpeg, describeScene, requestPhotoreal } from './photoreal';
@@ -64,6 +66,11 @@ export interface RenderViewProps {
   topo?: import('../api/parcelTopo').ParcelTopo | null | undefined;
   grossSf?: number | null | undefined;
   savedPlanId?: string | undefined;
+  garageReview?: GarageReviewModel | null | undefined;
+  parkingFloorId?: string | null | undefined;
+  onParkingFloorChange?: ((id:string)=>void) | undefined;
+  onGarageReviewToggle?: (()=>void) | undefined;
+  onOpenBuildingStack?: (()=>void) | undefined;
   accessBreak?: { from: number[]; to: number[] } | null | undefined;
   /** Home-design study: frame this building when focusHomeToken changes. */
   focusHomeId?: string | null | undefined;
@@ -109,7 +116,7 @@ function placePool<T extends { building: string; threshold: number[] }>(anchors:
   return rest.sort((a, b) => Math.hypot((a.threshold[0] ?? 0) - (mine[0] ?? 0), (a.threshold[1] ?? 0) - (mine[1] ?? 0)) - Math.hypot((b.threshold[0] ?? 0) - (mine[0] ?? 0), (b.threshold[1] ?? 0) - (mine[1] ?? 0)));
 }
 
-export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, scene, selectedId, onSelect, topo, grossSf, savedPlanId, accessBreak, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
+export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, accessBreak, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
   // Two ways to see the plan. Review, the default, is for reading it: the proposal stands out, the
   // parcel, the envelope and the access are marked. Rendering is for showing it, and Present uses it.
   // The look 3D opens on: the user's explicit choice this session, else the default (handoff 11-27).
@@ -126,6 +133,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   }, []);
   const archStyle = useArchStyle();
   const quality = useMemo(() => renderQuality(), []);
+  const reviewLevels=useMemo(()=>garageReviewLevels(garageReview),[garageReview]);
+  const reviewLevel=reviewLevels.find(x=>x.level.id===parkingFloorId)??reviewLevels.find(x=>x.level.streetEntry??x.level.index===1)??reviewLevels[0];
+  const reviewDetail=useMemo(()=>reviewLevel?reviewLevelData(reviewLevel):null,[reviewLevel]);
+  const suppressIllustrativeGarageRamps=!!onGarageReviewToggle;
   const data = useMemo(
     () => {
       const massing = buildMassingData(elements, {
@@ -139,10 +150,11 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         treePoints: scene.landscape.trees.map(t => ({ at: scene.frame.fromFeet(t.at), radiusM: t.radiusFt * 0.3048 })),
         style: archStyle,
         ...(topo ? { topo } : {}),
+        ...(suppressIllustrativeGarageRamps ? { suppressIllustrativeGarageRamps:true } : {}),
       });
       return referenceStudy?.decorate(massing) ?? massing;
     },
-    [elements, parcelRing, envelopeRing, accessBreak, neighbors, edgeClassifications, scene, archStyle, topo, referenceStudy],
+    [elements, parcelRing, envelopeRing, accessBreak, neighbors, edgeClassifications, scene, archStyle, topo, referenceStudy, suppressIllustrativeGarageRamps],
   );
 
   const hasMappedAlley = data.polygons.some(p => p.mappedAlley);
@@ -230,6 +242,17 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   // counts the models built: a new one needs its sun and its selection set again
   const [built, setBuilt] = useState(0);
   const [present, setPresent] = useState(false);
+  useEffect(()=>{
+    const r=rig.current;
+    if(!r||!built||!reviewLevel||present||previewOnly||referenceStudy)return;
+    const first=reviewLevel.level.slab?.coordinates[0]?.[0];
+    const at=first?data.toLocal(first):[0,0];
+    const base=r.model.grade?.pads.get(reviewLevel.garageId)??r.model.groundAt(at[0]??0,at[1]??0);
+    const overlay=makeGarageReviewOverlay(reviewLevel,data.toLocal,base,garageReview?.frontageLine,r.model.groundAt,garageReview?.streetBreak);
+    r.stage.scene.add(overlay.group);r.request();
+    return ()=>{overlay.dispose();if(rig.current===r)r.request();};
+  },[built,reviewLevel,present,previewOnly,referenceStudy,data,garageReview?.frontageLine,garageReview?.streetBreak]);
+
   const [unitStudyKey, setUnitStudyKey] = useState<string | null>(null);
   const unitStudyOpen = unitStudyKey === scene.identity.key;
   const unitStudyButton = useRef<HTMLButtonElement>(null);
@@ -1294,11 +1317,28 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         {!previewOnly && !referenceStudy && scene.buildings.some(b => b.use === 'apartments' && b.unitMix?.length) &&
           <button ref={unitStudyButton} className={btn} type="button" aria-haspopup="dialog" data-testid="open-unit-study"
             onClick={() => setUnitStudyKey(scene.identity.key)} title="Review test-fit interiors for a typical apartment floor">Unit test fit</button>}
+        {!previewOnly&&!referenceStudy&&onGarageReviewToggle&&<button type="button" className={btn} data-testid="render-garage-review" onClick={onGarageReviewToggle} aria-pressed={!!garageReview}>Garage review</button>}
         <button className={btn} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶</button>
         <button className={btn} onClick={() => turn(-45)} data-testid="camera-turn-left" aria-label="Turn left 45 degrees" title="Turn left 45°">⟲</button>
         <button className={btn} onClick={() => turn(45)} data-testid="camera-turn-right" aria-label="Turn right 45 degrees" title="Turn right 45°">⟳</button>
         <button className={btn} onClick={() => setPresent(p => !p)} data-testid="render-present" aria-pressed={present} title={present ? 'Back to the workspace (Esc)' : 'Fill the window with the rendering'}>{present ? 'Exit' : 'Present'}</button>
       </div>
+      {!present&&!previewOnly&&!referenceStudy&&garageReview&&<aside aria-label="Garage review" data-testid="garage-review-legend"
+        data-context-id={garageReview.contextId??undefined} data-garage-level={reviewLevel?.level.id}
+        className="absolute left-2 top-14 z-10 max-w-xs rounded border border-emerald-900/30 bg-white/95 p-3 text-xs text-slate-800 shadow">
+        <p className="font-semibold">Garage review · X-ray linework</p>
+        {reviewLevel&&reviewDetail?<><label className="mt-2 block">Parking level
+          <select className="ml-2 rounded border px-2 py-1" aria-label="3D parking level" value={reviewLevel.level.id} onChange={e=>onParkingFloorChange?.(e.target.value)}>
+            {reviewLevels.map(x=><option key={x.level.id} value={x.level.id}>{(x.level.displayLabel??garageLevelLabel(x.level.index))}{garageReview.garages.length>1?' · '+x.garageId:''}</option>)}
+          </select></label>
+          <p className="mt-2">{reviewDetail.stalls.length} drawn stalls · {reviewDetail.status}</p>
+          <p>{reviewDetail.residentStatus}</p>
+          {reviewDetail.residentRoute?.segments.length? <p>Purple shows the recorded walk and core landings. A red cross marks the first unresolved link.</p>:null}
+          <p>Mint outlines are stalls. Dashed lines are access links, not vehicle paths.</p>
+          {(reviewLevel.level.streetEntry??reviewLevel.level.index===1)&&garageReview.streetBreak&&<p className="font-medium text-red-800">Red marks the missing street connection.</p>}
+          {onOpenBuildingStack&&<button type="button" className="mt-2 font-semibold underline" onClick={()=>{onParkingFloorChange?.(reviewLevel.level.id);onOpenBuildingStack();}}>Open same level in Building Stack</button>}
+        </>:<p>No modeled garage on this revision.</p>}
+      </aside>}
       {scene.buildings.length === 0 && (
         <div className="absolute top-11 left-1/2 -translate-x-1/2 bg-white/95 border border-gray-300 text-gray-800 rounded-lg px-3 py-1.5 text-[11px] shadow-sm max-w-md" data-testid="empty-scheme" role="status">
           No building is drawn here: the current plan places none on this parcel. The view shows the land and what surrounds it. The plan's own reason is in the workspace.

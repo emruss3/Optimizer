@@ -151,6 +151,8 @@ import AuthChip from '../../components/AuthChip';
 import { SIGN_IN_REQUIRED_MSG } from '../../lib/sitePlanStorage';
 import PlanActions, { type PlanChange, type PlanSummary } from './ui/PlanActions';
 import AccessCard from './ui/AccessCard';
+import { buildStackParking } from './render3d/buildingStack';
+import type { GarageReviewModel } from './render3d/garageReview';
 import { accessFinding, frontageLinesInPlanFrame, NO_DRIVE_TO_STREET, PARKING_NOT_REACHABLE, reconcileBasisAccess } from './api/accessFinding';
 import { layoutDecisionFacts, resolveExhibitProduct } from './api/exhibitSchedule';
 import { createRequestGeneration } from './api/requestGeneration';
@@ -313,6 +315,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, []);
   const [sheetsOpen, setSheetsOpen] = useState(false);
   const [stackRevision, setStackRevision] = useState<string | null>(null);
+  const [garageReviewKey, setGarageReviewKey] = useState<string | null>(null);
+  const [parkingFloor, setParkingFloor] = useState<{key:string;id:string}|null>(null);
   const stackTrigger = useRef<HTMLButtonElement>(null);
   const [homesOpen, setHomesOpen] = useState(false);
   const [plansWorkspaceOpen, setPlansWorkspaceOpen] = useState(() => {
@@ -4740,6 +4744,27 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // surface plans: adequacy stands on the reachable supply; the count keeps its own name
     return { ...metrics, stallsProvided: stallsUsable, stallsReachable: stallsUsable, ...(stallTake ? { stallsFitted: stallTake.usable } : {}) };
   }, [metrics, stallsUsable, displayElements, mfAccess, stallTake]);
+  const stackEnabled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('buildingStack') === '1';
+  const reviewContextId = planLineage?.contextId ?? plannerCtx?.context_id ?? null;
+  const reviewFrontage = planLineage?.contextId && plannerCtx?.context_id && planLineage.contextId!==plannerCtx.context_id
+    ? null : streetEdgeForAccess;
+  const activeStackRevision = scene ? scene.identity.key + '|' + scene.identity.planRevision : null;
+  const garageModelKey = activeStackRevision ? activeStackRevision + '|' + (reviewContextId ?? 'no-context') : null;
+  const garageReviewOn = garageModelKey != null && garageReviewKey === garageModelKey;
+  const stackOpenForPlan = activeStackRevision != null && activeStackRevision === stackRevision;
+  const requestedGarageReview = stackOpenForPlan || garageReviewOn;
+  const garageReview = useMemo<GarageReviewModel|null>(() => {
+    if(!stackEnabled || !scene || !garageModelKey || !requestedGarageReview)return null;
+    return {...buildStackParking(scene,displayElements,accessAwareMetrics??null,parcelRing3857,reviewFrontage),
+      key:garageModelKey, contextId:reviewContextId, frontageLine:reviewFrontage,
+      frontageSource:reviewFrontage?'mapped':'unavailable',streetBreak:reviewFrontage?routeBreak:null};
+  },[stackEnabled,scene,garageModelKey,requestedGarageReview,displayElements,accessAwareMetrics,parcelRing3857,reviewFrontage,reviewContextId,routeBreak]);
+  const sharedFloorId=parkingFloor?.key===garageModelKey?parkingFloor.id:null;
+  const setSharedFloor = useCallback((id:string)=>{
+    if(garageModelKey)setParkingFloor({key:garageModelKey,id});
+  },[garageModelKey]);
+  const openStack = useCallback(()=>{if(activeStackRevision)setStackRevision(activeStackRevision);},[activeStackRevision]);
+  const toggleGarageReview = useCallback(()=>setGarageReviewKey(k=>k===garageModelKey?null:garageModelKey),[garageModelKey]);
   // What the plan's own checks do not cover, stated beside their pass (audit 11-26: Ocala read
   // "checks passed" at 65,481 GSF over a 65,100 upper bound, Holt with a drive short of the street).
   const planOpenItems = useMemo(() => {
@@ -5720,11 +5745,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             </button>
           )}
           {!classicDrawing && !draftMode && projectTab === 'planner' && scene?.buildings.some(b => b.use === 'apartments')
-            && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('buildingStack') === '1' && (
+            && stackEnabled && (
             <button ref={stackTrigger} type="button" aria-haspopup="dialog" data-testid="open-building-stack"
               title="Review floors, site parking, and the garage for this option"
               className="px-4 py-1.5 border-l border-gray-300 bg-white text-gray-800 hover:bg-gray-50"
-              onClick={() => setStackRevision(scene.identity.key + "|" + scene.identity.planRevision)}>
+              onClick={openStack}>
               Building stack
             </button>
           )}
@@ -6378,6 +6403,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 }) : undefined}
                 topo={topo}
                 accessBreak={routeBreak}
+                garageReview={garageReviewOn && !homePreviewScene && !activeHome ? garageReview : null}
+                parkingFloorId={sharedFloorId}
+                onParkingFloorChange={setSharedFloor}
+                onGarageReviewToggle={stackEnabled && !homePreviewScene && !activeHome && displayElements.some(e=>e.type==='parking'&&e.properties?.structured===true) ? toggleGarageReview : undefined}
+                onOpenBuildingStack={stackEnabled && !homePreviewScene && !activeHome ? openStack : undefined}
                 homeCompare={!!activeHome || !!homePreviewScene}
                 previewOnly={!!homePreviewScene}
                 {...(activeHome && houseStudy?.focusToken ? { focusHomeId: activeHome.house, focusHomeToken: houseStudy.focusToken } : {})}
@@ -6844,10 +6874,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           onClose={() => setComparing(null)}
         />
       )}
-      {stackRevision && scene && scene.identity.key + "|" + scene.identity.planRevision === stackRevision && (
+      {stackOpenForPlan && scene && garageReview && (
         <React.Suspense fallback={<div role="status" className="fixed right-5 top-20 z-50 rounded bg-white px-4 py-2 shadow">Loading building stack…</div>}>
           <BuildingStackView key={scene.identity.key + stackRevision} scene={scene} elements={displayElements}
             metrics={accessAwareMetrics ?? null} parcelRing={parcelRing3857} frontageLine={streetEdgeForAccess}
+            reviewModel={garageReview} parkingFloorId={sharedFloorId} onParkingFloorChange={setSharedFloor}
+            onShowIn3D={(id)=>{setSharedFloor(id);setGarageReviewKey(garageModelKey);setStackRevision(null);setViewMode('3d');}}
             selectedId={sceneSelectedIds.length === 1 ? sceneSelectedIds[0] : null}
             title={parcel.address ?? parcelIdStr}
             onClose={() => { setStackRevision(null); requestAnimationFrame(() => stackTrigger.current?.focus()); }} />

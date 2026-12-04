@@ -858,6 +858,20 @@ const PODIUM_RESP: SeedFamilyResponse = {
 };
 
 describe('podium_v1 structured parking without a garage outline', () => {
+  it('passes resident paths from the solver into the sourced garage without creating missing segments', () => {
+    const door=[1727010,670009];
+    const r:SeedFamilyResponse={...PODIUM_RESP,parking:{...PODIUM_RESP.parking,resident_routes:[{
+      id:'resident-a',garage_index:1,building_structure_id:1,story:2,
+      garage_door_2274:{type:'Point',coordinates:door},
+      garage_walk_2274:{type:'LineString',coordinates:[door,[1727020,670009]]},
+    }]}};
+    const mapped=seedFamilyPlanToElements(r);
+    const routes=mapped.elements.find(e=>e.id==='mfgen-garage')?.properties?.garageResidentRoutes;
+    expect(routes).toEqual([expect.objectContaining({id:'resident-a',garageIndex:1,buildingId:'mfgen-bldg-1',story:2,sharedDatum:false})]);
+    expect(routes?.[0]?.garageWalk?.[0]).toEqual(routes?.[0]?.garageDoor);
+    expect(routes?.[0]?.corridor).toBeUndefined();
+  });
+
   it('synthesizes an operable garage plate that is modeled, not provided (Eric #301)', () => {
     const { elements, metrics, parkingFacility, flags } = seedFamilyPlanToElements(PODIUM_RESP);
     const garage = elements.find(e => e.id === 'mfgen-garage');

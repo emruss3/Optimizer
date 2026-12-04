@@ -15,6 +15,8 @@ import type { Polygon } from 'geojson';
 import polygonClipping, { type Polygon as ClipPolygon } from 'polygon-clipping';
 import { ringDistance } from './mfAccess';
 import { createGroundFrame } from '../scene/frame';
+import { nearestDriveFrontageContact } from './entryAnchor';
+import { readGarageDeckZones, readGarageRamps, readGarageReservations, type GarageReservation } from './garageGeometry';
 import { connectedGarageLayout } from './connectedGarageLayout';
 
 export const PARKING_FACILITY_VERSION = 'parking_facility_v1' as const;
@@ -71,6 +73,9 @@ export interface ParkingStall {
 export interface ParkingLevel {
   id: string;
   index: number;
+  displayLabel?: string;
+  streetEntry?: boolean;
+  deckGroup?: string;
   /** Negative = below grade. */
   elevationFt: number | null;
   clearHeightFt: number | null;
@@ -111,6 +116,7 @@ export interface ParkingRamp {
   lowerLandingFt: ParkingPoint | null;
   upperLandingFt: ParkingPoint | null;
   gradePct: number | null;
+  widthFt?: number;
   centerlineFt: ParkingPoint[];
 }
 
@@ -141,6 +147,7 @@ export interface ParkingFacility {
   columns: Polygon[];
   walls: Polygon[];
   cores: Polygon[];
+  reservations?: GarageReservation[];
   deckCourtyard: Polygon | null;
   drivingGraph: ParkingDrivingGraph;
   /**
@@ -739,8 +746,14 @@ export function parkingFacilityFromElements(
   const ring = ringOf(primary);
   const unknown: string[] = [...truth.unknown];
 
-  const levels: ParkingLevel[] = [];
-  for (let i = 0; i < levelsN + below; i++) {
+  const authoredZones=opts.layout==='connected'&&!schematic&&structured.length>0
+    ?readGarageDeckZones(primary.properties?.garageDeckZones,primary.id):null;
+  const invalidDeckZones=opts.layout==='connected'&&primary.properties?.garageDeckZones!=null&&!authoredZones;
+  if(invalidDeckZones){
+    unknown.push('Authored garage deck zones are incomplete or invalid');
+  }
+  const levels: ParkingLevel[] = authoredZones??[];
+  for (let i = 0; !authoredZones&&i < levelsN + below; i++) {
     const belowGrade = i < below;
     const idx = belowGrade ? -(below - i) : i - below + 1;
     const id = `${primary.id}-L${belowGrade ? `B${below - i}` : idx}`;
@@ -750,7 +763,7 @@ export function parkingFacilityFromElements(
       elevationFt: belowGrade ? idx * LEVEL_H_FT : (idx - 1) * LEVEL_H_FT,
       clearHeightFt: LEVEL_H_FT,
       // Schematic: do not promote the hull as an authoritative slab.
-      slab: schematic ? null : ((primary.geometry as Polygon | undefined) ?? null),
+      slab: schematic || invalidDeckZones ? null : ((primary.geometry as Polygon | undefined) ?? null),
       openings: [],
       stallIds: [],
     });
@@ -803,26 +816,35 @@ export function parkingFacilityFromElements(
     : 0;
   const claim = structured.length ? (stallCountOf(primary) ?? clientClaim) : (truth.drawnSurface ?? 0);
   const perLevel = Math.floor(claim / levels.length);
-  const allocation = levels.map(l=>l.index===1?num(primary.properties?.groundLevelStalls):
+  const allocation = levels.map(l=>authoredZones?(l.candidateStalls??null):l.index===1?num(primary.properties?.groundLevelStalls):
     l.index<0?num(primary.properties?.belowGradeStallsPerLevel):null);
   const useAllocation=opts.layout==='connected'&&allocation.every(n=>n!=null&&n>=0)
     && allocation.reduce<number>((sum,n)=>sum+(n??0),0)===claim;
   const sameSlabLayouts=new Map<number,ReturnType<typeof connectedGarageLayout>>();
+  const authoredReservations=opts.layout==='connected'?readGarageReservations(primary.properties?.garageReservations,levels):[];
+  const authoredRamps=opts.layout==='connected'?readGarageRamps(primary.properties?.garageRamps,levels,authoredReservations):[];
+  const haveAuthoredGeometry=!!authoredZones||authoredReservations.length>0||authoredRamps.length>0;
+  if(opts.layout==='connected'&&Array.isArray(primary.properties?.garageRamps)&&authoredRamps.length<primary.properties.garageRamps.length){
+    unknown.push('One or more ramp corridors are invalid or do not fit within the modeled slab');
+  }
 
 
   if (ring && structured.length && primary.geometry?.type === 'Polygon') {
     for (let li = 0; li < levels.length; li++) {
       const level = levels[li]!;
       const z = level.elevationFt ?? 0;
-      const target=useAllocation?allocation[li]!:perLevel+(li<claim%levels.length?1:0);
+      const target=useAllocation?allocation[li]!:authoredZones?0:perLevel+(li<claim%levels.length?1:0);
+      if(authoredZones&&!useAllocation&&claim>0&&li===0)unknown.push('Deck zone stall counts do not reconcile with the garage total; no zone stall layout generated');
       if(opts.layout==='connected'){
         if(useAllocation)level.candidateStalls=target;
         // The preview uses the same inferred slab on each level. Fit once per
         // target and re-key the identical geometry rather than re-running clip.
-        let candidate=sameSlabLayouts.get(target);
+        let candidate=haveAuthoredGeometry?undefined:sameSlabLayouts.get(target);
         if(!candidate){
-          candidate=connectedGarageLayout(primary.geometry as Polygon,target,'module',0);
-          sameSlabLayouts.set(target,candidate);
+          const exclusions=[...authoredReservations.filter(r=>r.floorIndex===level.index).map(r=>r.polygon),
+            ...authoredRamps.filter(r=>r.ramp.fromLevelId===level.id||r.ramp.toLevelId===level.id).flatMap(r=>r.footprints)];
+          candidate=level.slab?connectedGarageLayout(level.slab,target,'module',0,exclusions):{stalls:[],aisles:[],edges:[]};
+          if(!haveAuthoredGeometry)sameSlabLayouts.set(target,candidate);
         }
         const key=(id:string)=>level.id+id.slice('module'.length);
         for(const s of candidate.stalls){
@@ -866,7 +888,8 @@ export function parkingFacilityFromElements(
     unknown.push('malformed garage geometry — no ring for stall modules');
   }
 
-  const entryLevel = levels.find(level => level.index === 1);
+  const entryLevel = levels.find(level => level.streetEntry)??(!authoredZones&&!invalidDeckZones?levels.find(level => level.index === 1):undefined);
+  if(authoredZones&&!entryLevel)unknown.push('Street entry deck zone is not documented');
   // Portals from engine garageEntries (never invented when missing).
   const entries = Array.isArray(primary.properties?.garageEntries)
     ? (primary.properties!.garageEntries as number[][])
@@ -874,7 +897,7 @@ export function parkingFacilityFromElements(
   const portals: ParkingAccessPoint[] = [];
   for (let i = 0; i < entries.length; i++) {
     const pt = entries[i]!;
-    if (!Number.isFinite(pt?.[0]) || !Number.isFinite(pt?.[1])) continue;
+    if (!Number.isFinite(pt?.[0]) || !Number.isFinite(pt?.[1]) || ((authoredZones||invalidDeckZones)&&!entryLevel)) continue;
     const portal: ParkingAccessPoint = {
       id: `${primary.id}-portal-${i + 1}`,
       kind: 'portal',
@@ -927,9 +950,17 @@ export function parkingFacilityFromElements(
   );
   unknown.push(...curbUnknown);
   const driveRings = elements
-    .filter(e => e.type === 'circulation')
+    .filter(e => e.type === 'circulation'&&(opts.layout!=='connected'||e.properties?.curbAssumed!==true))
     .map(ringOf)
     .filter((r): r is number[][] => r != null);
+  const fronts=opts.frontageLines??[];
+  const curbTouching=opts.layout==='connected'&&fronts.length?driveRings.filter(r=>fronts.some(f=>distanceToOpenEdge(r,f)<=CURB_TOL_M)):[];
+  const frontageContact=opts.layout==='connected'?nearestDriveFrontageContact(curbTouching,fronts):null;
+  const roadNetwork=frontageContact?curbTouching.filter(r=>distToRingBoundary({x:frontageContact.drivePt[0],y:frontageContact.drivePt[1]},r)<=.75):[];
+  for(let i=0;i<roadNetwork.length;i++)for(const ring of driveRings){
+    if(!roadNetwork.includes(ring)&&ringDistance(ring,roadNetwork[i]!)<=.75)roadNetwork.push(ring);
+  }
+  if(curb&&frontageContact&&!curb.assumed)curb.atFt={x:frontageContact.frontagePt[0],y:frontageContact.frontagePt[1],zFt:0};
   const portalsOnCurb = new Set<string>();
   if (curb) {
     accessPoints.push(curb);
@@ -939,7 +970,10 @@ export function parkingFacilityFromElements(
     if (curbConnected && !curbAssumed) {
       for (const p of portals) {
         if (!p.atFt) continue;
-        if (portalOnDriveNetwork(p.atFt, driveRings, curb.atFt, PORTAL_DRIVE_TOL_M)) {
+        const onRoad=opts.layout==='connected'
+          ? !!frontageContact&&roadNetwork.some(r=>distToRingBoundary(p.atFt!,r)<=CURB_TOL_M)
+          : portalOnDriveNetwork(p.atFt,driveRings,curb.atFt,PORTAL_DRIVE_TOL_M);
+        if (onRoad) {
           edges.push([curb.id, p.id]);
           portalsOnCurb.add(p.id);
         } else {
@@ -953,10 +987,20 @@ export function parkingFacilityFromElements(
   const rampSeed = portals.find(p => portalsOnAisle.has(p.id) && portalsOnCurb.has(p.id) && p.atFt)
     ?? portals.find(p => portalsOnAisle.has(p.id) && p.atFt)
     ?? portals[0];
-  if(opts.layout==='connected'&&levels.length>=2){
-    // The input has no authored ramp or landings. Do not put synthetic
-    // lower-level access on top of the newly generated stall field.
-    unknown.push('Ramp and landings are not modeled; inter-level access not evaluated');
+  if(opts.layout==='connected'){
+    const joinLanding=(id:string,p:ParkingPoint)=>{
+      const aisle=aisles.filter(a=>a.levelId===id).map(a=>({a,d:distToPolyline(p,a.centerlineFt)})).sort((a,b)=>a.d-b.d)[0];
+      const scale=createGroundFrame(p.x,p.y).groundScale;
+      return aisle && aisle.d*scale<=(.5*(aisle.a.widthFt??24)+2)*.3048?aisle.a:null;
+    };
+    for(const {ramp} of authoredRamps){
+      ramps.push(ramp);nodes.push(ramp.id);
+      const a=joinLanding(ramp.fromLevelId,ramp.lowerLandingFt!);
+      const b=joinLanding(ramp.toLevelId,ramp.upperLandingFt!);
+      if(a&&b)edges.push([a.id,ramp.id],[ramp.id,b.id]);
+      else unknown.push(`${ramp.id} has a landing without an aisle connection`);
+    }
+    if(levels.length>=2&&!ramps.length)unknown.push('Ramp and landings are not modeled; inter-level access not evaluated');
   } else if (levels.length >= 2 && rampSeed?.atFt && ring) {
     const b = bboxOf(ring);
     const portal = rampSeed.atFt;
@@ -997,7 +1041,7 @@ export function parkingFacilityFromElements(
   } else if (curbConnected && curb) {
     const seen = reachableFrom([curb.id], edges);
     reachableStallIds = stalls.filter(s => seen.has(s.id)).map(s => s.id);
-    for (const s of stalls) s.reachable = opts.layout==='connected'&&s.levelId!==entryLevel?.id?null:seen.has(s.id);
+    for (const s of stalls) s.reachable = opts.layout==='connected'&&s.levelId!==entryLevel?.id&&!seen.has(s.id)?null:seen.has(s.id);
   } else if (curb === null && unknown.some(u => /drive does not reach/i.test(u))) {
     // Real ring evaluated; drive misses curb → reachable 0.
     for (const s of stalls) s.reachable = false;
@@ -1014,7 +1058,7 @@ export function parkingFacilityFromElements(
   const candidate = Math.max(claim, placed);
   // Assumed / unevaluated curb → reachable null (never a counted 0 from a made-up edge).
   // Real ring + drive miss → 0. Real ring + connected → graph count.
-  const reachableFinal = (opts.layout==='connected'&&levels.length>1) || curbAssumed || (curb === null && unknown.some(u => /curb not evaluated|no parcel ring/i.test(u)))
+  const reachableFinal = (opts.layout==='connected'&&levels.some(l=>l.id!==entryLevel?.id&&(!l.stallIds.length||!stalls.some(s=>s.levelId===l.id&&s.reachable===true)))) || curbAssumed || (curb === null && unknown.some(u => /curb not evaluated|no parcel ring/i.test(u)))
     ? null
     : (curbConnected ? reachableStallIds.length : (unknown.some(u => /drive does not reach|not reachable from curb/i.test(u)) ? 0 : null));
 
@@ -1037,9 +1081,10 @@ export function parkingFacilityFromElements(
     accessPoints,
     aisles,
     ramps,
-    columns: [],
-    walls: [],
-    cores: [],
+    columns: authoredReservations.filter(r=>r.kind==='column').map(r=>r.polygon),
+    walls: authoredReservations.filter(r=>r.kind==='wall').map(r=>r.polygon),
+    cores: authoredReservations.filter(r=>r.kind==='core').map(r=>r.polygon),
+    reservations: authoredReservations,
     deckCourtyard: (deck?.geometry as Polygon | undefined) ?? null,
     drivingGraph: {
       nodes: nodeSet,

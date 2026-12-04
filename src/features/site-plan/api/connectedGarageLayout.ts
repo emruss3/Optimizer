@@ -15,7 +15,7 @@ const area=(ring:Pair[])=>Math.abs(ring.reduce((sum,[x,y],i)=>{
   return sum+x*v-y*u;
 },0))/2;
 
-export function connectedGarageLayout(slab:Polygon, want:number, levelId:string, zFt:number): ConnectedGarageLayout {
+export function connectedGarageLayout(slab:Polygon, want:number, levelId:string, zFt:number, exclusions:Polygon[]=[]): ConnectedGarageLayout {
   const first=slab.coordinates[0]?.[0];
   if(!first||!Number.isFinite(first[0])||!Number.isFinite(first[1])||want<1)return empty();
   const frame=createGroundFrame(first[0]!,first[1]!);
@@ -36,6 +36,11 @@ export function connectedGarageLayout(slab:Polygon, want:number, levelId:string,
       const [px,py]=toMap([x,y]); return {x:px,y:py,zFt};
     };
     const plate=rings.map(r=>r.map(toGrid)) as ClipPolygon;
+    const exclusionsInGrid=exclusions.map(p=>p.coordinates.map(r=>r.map(q=>toGrid(frame.toFeet(q)))) as ClipPolygon);
+    const exclusionsWithBounds=exclusionsInGrid.map(p=>{
+      const xs=p[0]!.map(q=>q[0]),ys=p[0]!.map(q=>q[1]);
+      return {p,l:Math.min(...xs),r:Math.max(...xs),b:Math.min(...ys),t:Math.max(...ys)};
+    });
     const xx=plate[0]!.map(p=>p[0]), yy=plate[0]!.map(p=>p[1]);
     const x0=Math.min(...xx), x1=Math.max(...xx), y0=Math.min(...yy), y1=Math.max(...yy);
     const nx=Math.floor((x1-x0-2)/W);
@@ -43,7 +48,11 @@ export function connectedGarageLayout(slab:Polygon, want:number, levelId:string,
     const startX=x0+(x1-x0-nx*W)/2;
     const column=(i:number)=>startX+i*W;
     const inside=(test:Pair[])=>{
-      try {return !clip.difference([test],plate).some(p=>area(p[0]!)>0.01);}
+      try {
+        if(clip.difference([test],plate).some(p=>area(p[0]!)>0.01))return false;
+        const [l,b]=test[0]!,[r,t]=test[2]!;
+        return !exclusionsWithBounds.some(e=>e.r>l&&e.l<r&&e.t>b&&e.b<t&&clip.intersection([test],e.p).some(p=>area(p[0]!)>0.01));
+      }
       catch {return false;}
     };
     const bands:number[]=[];

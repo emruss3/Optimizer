@@ -1,0 +1,194 @@
+{
+  "name": "West End Residential · western podium to south liner",
+  "source": "https://maps.nashville.gov/sp/2018/2018SP-070/SP_2018SP-070.pdf#page=20",
+  "sheet": "PDF page 20, printed PG 13, Typical Podium Plan, preliminary filing dated 2018-10-04",
+  "basis": "Manual trace in the clipped plan image, origin at the upper-left of the crop [685,390,1003,664] in PDF points, rendering matrix 3.2. The 24-ft dimension between x=124 and x=235 provides the approximate scale. This is a local test frame, not georeferenced.",
+  "included": "Selected patch of the west +527 ft slab and connecting internal lobby. The residential outline is the south liner and its corridor. The trace starts at the drawn pedestrian door and ends at a selected south-facing unit threshold. Unit number not published.",
+  "excluded": "East +532 ft portion, vehicle ramps and building-wide stall count. No independent verification of construction, accessibility or egress.",
+  "sourceElevationFt": 527,
+  "excludedElevationFt": 532,
+  "feetPerPixel": 0.21621621621621623,
+  "garageSlab": [
+    [
+      27,
+      118
+    ],
+    [
+      119,
+      118
+    ],
+    [
+      119,
+      28
+    ],
+    [
+      376,
+      28
+    ],
+    [
+      376,
+      518
+    ],
+    [
+      483,
+      518
+    ],
+    [
+      483,
+      693
+    ],
+    [
+      350,
+      693
+    ],
+    [
+      350,
+      612
+    ],
+    [
+      115,
+      612
+    ],
+    [
+      115,
+      530
+    ],
+    [
+      27,
+      530
+    ],
+    [
+      27,
+      118
+    ]
+  ],
+  "liner": [
+    [
+      27,
+      612
+    ],
+    [
+      350,
+      612
+    ],
+    [
+      350,
+      676
+    ],
+    [
+      483,
+      676
+    ],
+    [
+      483,
+      612
+    ],
+    [
+      997,
+      612
+    ],
+    [
+      997,
+      842
+    ],
+    [
+      27,
+      842
+    ],
+    [
+      27,
+      612
+    ]
+  ],
+  "coreReference": [
+    [
+      [
+        350,
+        578
+      ],
+      [
+        399,
+        578
+      ],
+      [
+        399,
+        675
+      ],
+      [
+        350,
+        675
+      ],
+      [
+        350,
+        578
+      ]
+    ],
+    [
+      [
+        437,
+        529
+      ],
+      [
+        483,
+        529
+      ],
+      [
+        483,
+        676
+      ],
+      [
+        437,
+        676
+      ],
+      [
+        437,
+        529
+      ]
+    ]
+  ],
+  "garageWalk": [
+    [
+      350,
+      557
+    ],
+    [
+      416,
+      557
+    ],
+    [
+      416,
+      671
+    ],
+    [
+      416,
+      686
+    ]
+  ],
+  "corridor": [
+    [
+      416,
+      686
+    ],
+    [
+      400,
+      693
+    ],
+    [
+      383,
+      697
+    ],
+    [
+      383,
+      708
+    ]
+  ],
+  "garageDoor": [
+    350,
+    557
+  ],
+  "unitDoor": [
+    383,
+    708
+  ],
+  "unitLabel": "South liner apartment · door not numbered"
+}

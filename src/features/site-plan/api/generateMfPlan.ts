@@ -438,7 +438,7 @@ export interface SeedFamilyStructure {
   podium_levels?: number | null;
   role?: string | null;
 }
-export interface SeedFamilyParking {
+export interface SeedFamilyParking extends SeedGarageDetails {
   /** 2026-09-09 aisle-first seed: a bay is a stall band beside an aisle and
    *  carries its own stall count and row count (1, or 2 back to back) */
   bays?: Array<{ geom_2274?: SeedFamilyGeom | null; area_sqft?: number | null; stalls?: number | null; rows?: number | null }> | null;
@@ -462,7 +462,19 @@ export interface SeedFamilyParking {
    *  stalls; the surface `bays` are the visitor strip only. */
   garage?: SeedFamilyGarage | null;
 }
-export interface SeedFamilyGarage {
+interface SeedResidentRoute {
+  id:string; garage_index:number; building_structure_id:number|string; story:number; shared_datum?:boolean; connection?:'same-level'|'core';
+  garage_walk_2274?:SeedFamilyGeom; garage_door_2274?:SeedFamilyGeom;
+  core?: { id:string; kind:'elevator'|'stair'; shaft_2274?:SeedFamilyGeom; garage_landing_2274?:SeedFamilyGeom; building_landing_2274?:SeedFamilyGeom };
+  corridor_2274?:SeedFamilyGeom; unit_door_2274?:SeedFamilyGeom; unit_label?:string;
+}
+interface SeedGarageDetails {
+  deck_zones?: Array<{index:number; label:string; elevation_ft:number; geom_2274:SeedFamilyGeom; deck_group?:string; street_entry?:boolean; stalls?:number}> | null;
+  resident_routes?: SeedResidentRoute[] | null;
+  ramps?: Array<{ from_index:number; to_index:number; width_ft:number; centerline_2274:SeedFamilyGeom }> | null;
+  reservations?: Array<{ floor_index:number; kind:'column'|'wall'|'core'|'pedestrian'; geom_2274:SeedFamilyGeom }> | null;
+}
+export interface SeedFamilyGarage extends SeedGarageDetails {
   geom_2274?: SeedFamilyGeom | null;
   area_sqft?: number | null;
   levels?: number | null;
@@ -664,6 +676,45 @@ export function isSeedFamilyResponse(resp: MfPlanResponse | SeedFamilyResponse |
 
 const seedTo3857 = <T extends SeedFamilyGeom>(g: T): T =>
   feature4326To3857(geom2274To4326(g as never) as never) as T;
+
+/** Geometry explicitly authored by the solver or plan, never from the legacy
+ * illustrative facility ramp. The review facility validates it before use. */
+function garageGeometryProperties(details:SeedGarageDetails| null | undefined,prefix:string) {
+  const ramps=(Array.isArray(details?.ramps)?details.ramps:[]).flatMap(r=>{
+    if(!r||r.centerline_2274?.type!=='LineString')return [];
+    try{
+      const line=seedTo3857(r.centerline_2274 as LineString);
+      return [{fromIndex:r.from_index,toIndex:r.to_index,widthFt:r.width_ft,centerline:line.coordinates}];
+    }catch{return [];}
+  });
+  const reservations=(Array.isArray(details?.reservations)?details.reservations:[]).flatMap(r=>{
+    if(!r||r.geom_2274?.type!=='Polygon')return [];
+    try{return [{floorIndex:r.floor_index,kind:r.kind,polygon:seedTo3857(r.geom_2274 as Polygon)}];}
+    catch{return [];}
+  });
+  const projected=(g:SeedFamilyGeom|undefined,type:string)=>{
+    try{return g?.type===type?seedTo3857(g):undefined;}catch{return undefined;}
+  };
+  // A rejected zone remains an invalid input for review, rather than being
+  // silently dropped and treated as a smaller, valid zone collection.
+  const deckZones=Array.isArray(details?.deck_zones)?details.deck_zones.map(z=>z?{
+    index:z.index,label:z.label,elevationFt:z.elevation_ft,slab:projected(z.geom_2274,'Polygon'),
+    deckGroup:z.deck_group,streetEntry:z.street_entry,candidateStalls:z.stalls,
+  }:null):null;
+  const residentRoutes=(Array.isArray(details?.resident_routes)?details.resident_routes:[]).slice(0,150).flatMap(r=>{
+    if(!r||typeof r.id!=='string'||!r.id.trim()||!Number.isInteger(r.garage_index))return [];
+    return [{
+      id:r.id,garageIndex:r.garage_index,buildingId:`${prefix}-bldg-${r.building_structure_id}`,story:r.story,sharedDatum:r.shared_datum===true,connection:r.connection,
+      garageWalk:projected(r.garage_walk_2274,'LineString')?.coordinates,garageDoor:projected(r.garage_door_2274,'Point')?.coordinates,
+      ...(r.core?{core:{id:r.core.id,kind:r.core.kind,shaft:projected(r.core.shaft_2274,'Polygon'),
+        garageLanding:projected(r.core.garage_landing_2274,'Point')?.coordinates,buildingLanding:projected(r.core.building_landing_2274,'Point')?.coordinates}}:{}),
+      corridor:projected(r.corridor_2274,'LineString')?.coordinates,unitDoor:projected(r.unit_door_2274,'Point')?.coordinates,unitLabel:r.unit_label,
+    }];
+  });
+  return {...(ramps.length?{garageRamps:ramps}:{}),...(reservations.length?{garageReservations:reservations}:{}),
+    ...(residentRoutes.length?{garageResidentRoutes:residentRoutes}:{}),...(deckZones!=null?{garageDeckZones:deckZones}:{})};
+}
+
 
 /**
  * The engine builds mix counts with floor(units × pct / 100) and never returns
@@ -1067,6 +1118,7 @@ export function seedFamilyPlanToElements(
         name: `Garage · ${levels} level${levels === 1 ? '' : 's'} · ${garageStalls} stalls`,
         geometry: poly,
         properties: {
+          ...garageGeometryProperties(garage,prefix),
           stalls: garageStalls,
           parkingSpaces: garageStalls,
           structured: true,
@@ -1397,6 +1449,7 @@ export function seedFamilyPlanToElements(
           name: `Garage · ${levelBit} · ${garageStalls} stalls`,
           geometry: plate,
           properties: {
+            ...garageGeometryProperties(park,prefix),
             stalls: garageStalls,
             parkingSpaces: garageStalls,
             structured: true,
