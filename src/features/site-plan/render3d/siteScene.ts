@@ -111,6 +111,27 @@ interface TreeForm {
  * kind is grown for a model and placed many times, turned and sized. A shrub
  * is grown with few limbs: it is seen small, and there are many of them.
  */
+/**
+ * The crown's own shade, baked into the leaves: darker toward the trunk and the underside, brighter on the outer, upper
+ * leaves the sky reaches. A canopy reads as a volume rather than a flat green mass, at no cost when drawn.
+ */
+export function shadeCrown(leaves: THREE.BufferGeometry, box: THREE.Box3, radius: number): void {
+  const pos = leaves.getAttribute('position');
+  if (!pos) return;
+  const z0 = box.min.z, dz = Math.max(1e-6, box.max.z - box.min.z);
+  const cz = z0 + dz * 0.55;
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    // how far out in the crown (0 at the trunk, 1 at the rim, measured on an ellipsoid) and how high (0 bottom, 1 top)
+    const out = Math.min(1, Math.hypot(x / radius, y / radius, (z - cz) / (dz * 0.55)));
+    const up = (z - z0) / dz;
+    const s = Math.max(0.42, Math.min(1.08, 0.4 + 0.45 * out + 0.25 * up));
+    col[i * 3] = s; col[i * 3 + 1] = s; col[i * 3 + 2] = s * 0.97;
+  }
+  leaves.setAttribute('color', new THREE.BufferAttribute(col, 3));
+}
+
 function grow(preset: string, seed: number, opacity: number, shrub = false): TreeForm | null {
   if (!TreeKit) return null;
   try {
@@ -130,10 +151,14 @@ function grow(preset: string, seed: number, opacity: number, shrub = false): Tre
       o.leaves.count = Math.max(3, Math.round(o.leaves.count * 0.7));
       o.leaves.size = o.leaves.size * 1.7;
     } else {
-      // a tree in full leaf: larger leaves than the preset's, and limbs no finer than the eye can see
-      cap([8, 6, 4, 3], [6, 5, 4, 3]);
-      o.leaves.count = Math.round(o.leaves.count * 1.1);
-      o.leaves.size = o.leaves.size * 2.1;
+      // a tree in full leaf: larger leaves than the preset's, and limbs no finer than the eye can see. The limbs inside
+      // the crown are mostly hidden, and a leaf drawn as one card (not two crossed) covers as much seen from above:
+      // about 40% fewer triangles a tree, for the same canopy (owner, 12-04: "continue making the trees better / lower
+      // stress on the system")
+      cap([6, 4, 3, 2], [5, 4, 3, 3]);
+      o.leaves.billboard = 'single';
+      o.leaves.count = Math.round(o.leaves.count * 1.35);
+      o.leaves.size = o.leaves.size * 2.25;
     }
     o.leaves.sizeVariance = Math.max(o.leaves.sizeVariance, 0.6);
     tree.generate();
@@ -144,10 +169,11 @@ function grow(preset: string, seed: number, opacity: number, shrub = false): Tre
     const lb = leaves.boundingBox as THREE.Box3, wb = wood.boundingBox as THREE.Box3;
     const height = Math.max(lb.max.z, wb.max.z);
     const radius = Math.max(lb.max.x, -lb.min.x, lb.max.y, -lb.min.y);
+    shadeCrown(leaves, lb, Math.max(radius, 0.01));
     const barkOf = tree.branchesMesh.material as THREE.MeshPhongMaterial;
     const leafOf = tree.leavesMesh.material as THREE.MeshPhongMaterial;
     const bark = new THREE.MeshStandardMaterial({ map: barkOf.map ?? null, color: barkOf.color, roughness: 1, metalness: 0 });
-    const leaf = new THREE.MeshStandardMaterial({ map: leafOf.map ?? null, color: leafOf.color, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, transparent: opacity < 1, opacity });
+    const leaf = new THREE.MeshStandardMaterial({ map: leafOf.map ?? null, color: leafOf.color, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, transparent: opacity < 1, opacity });
     // a leaf casts the shadow of its own outline, not of its card
     const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafOf.map ?? null, alphaTest: 0.5 });
     if (typeof window !== 'undefined' && (window as unknown as { __renderDebug?: boolean }).__renderDebug) {
