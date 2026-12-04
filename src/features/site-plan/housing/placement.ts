@@ -83,7 +83,45 @@ function box(p: Poly) {
   boxes.set(p, b);
   return b;
 }
+// A rectangle (every authored volume, porch and bay) with a corner at least 1 ft on the far side of another shape's
+// boundary already overlaps or leaves it by more than either tolerance: a disk of 1 ft around that corner holds a
+// quarter-disk of the rectangle (0.79 sf, over the 0.09 and 0.14 sf tolerances). This settles most candidate
+// positions without polygon clipping, which the lot screening otherwise ran thousands of times per lot.
+const DEEP_FT = 1;
+function rectCorners(poly: Poly): Point[] | null {
+  const r = poly.length === 1 ? poly[0]! : null;
+  if (!r || r.length !== 5 || dist(r[0]!, r[4]!) > 1e-9) return null;
+  const a = diff(r[1]!, r[0]!), b = diff(r[2]!, r[1]!);
+  if (Math.hypot(...a) < 2 * DEEP_FT || Math.hypot(...b) < 2 * DEEP_FT || Math.abs(dot(unit(a), unit(b))) > 1e-6) return null;
+  return r.slice(0, 4);
+}
+const deepOutside = (p: Point, limit: Poly) => !inside(p, limit) && closest(p, [limit]).distance >= DEEP_FT;
+const deepInside = (p: Point, other: Poly) => inside(p, other) && closest(p, [other]).distance >= DEEP_FT;
+// strictly inside the rectangle with corners c (in order)
+function inRect(p: Point, c: Point[]) {
+  const o = c[0]!, u = diff(c[1]!, o), v = diff(c[3]!, o), q = diff(p, o);
+  const a = dot(q, u) / dot(u, u), b = dot(q, v) / dot(v, v);
+  return a > 1e-9 && a < 1 - 1e-9 && b > 1e-9 && b < 1 - 1e-9;
+}
+function crosses(a: Point, b: Point, c: Point, d: Point) {
+  const o = (p: Point, q: Point, r: Point) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const d1 = o(c, d, a), d2 = o(c, d, b), d3 = o(a, b, c), d4 = o(a, b, d);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+// Exact for a rectangle against a simple polygon (with holes): its corners are all inside and no vertex of the
+// polygon is inside it, so no boundary enters it; or nothing of either lies inside the other and no edges cross.
+function vertexIn(c: Point[], poly: Poly) {
+  const xs = c.map(p => p[0]), ys = c.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  return poly.some(r => r.some(q => q[0] > x0 && q[0] < x1 && q[1] > y0 && q[1] < y1 && inRect(q, c)));
+}
+const rectWithin = (c: Point[], limit: Poly) => c.every(p => inside(p, limit)) && !vertexIn(c, limit);
+const rectApart = (c: Point[], other: Poly) => !c.some(p => inside(p, other)) && !vertexIn(c, other) &&
+  !other.some(r => r.some((q, i) => i > 0 && c.some((p, j) => crosses(p, c[(j + 1) % 4]!, r[i - 1]!, q))));
 function footprintInside(poly: Poly, limit: Poly) {
+  const corners = rectCorners(poly);
+  if (corners?.some(p => deepOutside(p, limit))) return false;
+  if (corners && rectWithin(corners, limit)) return true;
   try {
     return area(polygonClipping.difference(snap(poly), snap(limit))) < 0.09;
   } catch {
@@ -95,6 +133,9 @@ function conflicts(poly: Poly, others: Poly[]) {
   return others.some((p) => {
     const b = box(p);
     if (a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1]) return false;
+    const corners = rectCorners(poly);
+    if (corners?.some(q => deepInside(q, p))) return true;
+    if (corners && rectApart(corners, p)) return false;
     try {
       return area(polygonClipping.intersection(snap(poly), snap(p))) > 0.14;
     } catch {
@@ -170,19 +211,26 @@ export function placeHome(
   if (maxHeightFt != null && maxHeightFt > 0 && roofHeight(h) > maxHeightFt)
     return { reason: `The roof height exceeds the recorded ${Number(maxHeightFt.toFixed(2))} ft limit.` };
   try {
-    return fitHome(h, selected, elements, siteBoundary, maxHeightFt);
+    // a garage home on a frontage lot first gets one driveway straight to the street frontage; when that finds no fit
+    // (a deep flag or access-strip lot), the house may still drive onto the engine's own driveway as before
+    const direct = fitHome(h, selected, elements, siteBoundary, maxHeightFt, true);
+    if (direct.placement || !frontageTried.has(direct)) return direct;
+    const viaStub = fitHome(h, selected, elements, siteBoundary, maxHeightFt, false);
+    return viaStub.placement ? viaStub : direct;
   } catch {
     return {
       reason: 'The geometry could not be checked reliably for this house. The original scheme is available.',
     };
   }
 }
+const frontageTried = new WeakSet<FitResult>();
 function fitHome(
   h: HomeDesign,
   selected: Element,
   elements: Element[],
   siteBoundary?: Element['geometry'] | null,
   maxHeightFt?: number | null,
+  frontagePass = false,
 ): FitResult {
   if (Boolean(selected.properties.townhome) !== Boolean(h.attached))
     return { reason: h.attached ? 'Choose an attached row home.' : 'Choose a detached house lot.' };
@@ -264,7 +312,29 @@ function fitHome(
     !mappedStreets.length && site
       ? drives.filter((d) => d[0]!.some((p) => closest(p, [site]).distance < FRONTAGE_TOUCH_FT))
       : [];
-  const streets = mappedStreets.length ? mappedStreets : frontageApproaches;
+  // On such a lot the approach is the street frontage itself, not the engine's short stub: a garage wider than the
+  // stub could never land both wheel tracks on it, so only narrow one-car designs fitted, and their new driveway met
+  // the stub at an angle (3004 Brightwood Ave, owner 12-04: "two straight driveways trying to meet ... instead of one
+  // driveway that's contiguous with proper road frontage"). The parcel edges the stub meets become the vehicle
+  // surface, the house's own driveway runs straight to them, and the stub for this lot is replaced.
+  const frontageBands: Poly[] = [];
+  if (frontagePass && frontageApproaches.length && site && !requiresAlley && doorAnchors(h).some(a => a.kind === 'garage')) {
+    const ring = site[0]!;
+    const ap = frontageApproaches.flatMap(d => d[0]!);
+    const near = [Math.min(...ap.map(p => p[0])) - 2, Math.min(...ap.map(p => p[1])) - 2, Math.max(...ap.map(p => p[0])) + 2, Math.max(...ap.map(p => p[1])) + 2];
+    const signed = ring.reduce((s, a, i) => { const b = ring[(i + 1) % ring.length]!; return s + a[0] * b[1] - b[0] * a[1]; }, 0);
+    for (let i = 1; i < ring.length; i++) {
+      const a = ring[i - 1]!, b = ring[i]!;
+      if (dist(a, b) < 1) continue;
+      if (Math.max(a[0], b[0]) < near[0] || Math.min(a[0], b[0]) > near[2] || Math.max(a[1], b[1]) < near[1] || Math.min(a[1], b[1]) > near[3]) continue;
+      if (!frontageApproaches.some(d => d[0]!.some(p => dist(p, nearest(p, a, b)) < FRONTAGE_TOUCH_FT))) continue;
+      const along = unit(diff(b, a)), out = scale(left(along), signed >= 0 ? -1 : 1);
+      const a2 = diff(a, scale(along, 2)), b2 = add(b, scale(along, 2));
+      frontageBands.push([closed([a2, b2, add(b2, scale(out, 24)), add(a2, scale(out, 24))])]);
+    }
+  }
+  const frontageMode = frontageBands.length > 0;
+  const streets = mappedStreets.length ? mappedStreets : frontageMode ? frontageBands : frontageApproaches;
   if (!streets.length) return { reason: 'The scheme has no mapped vehicle approach for a driveway check.' };
   const frontStreets = requiresAlley ? rearLoadFrontStreets : streets;
   const routeLimit = lot ? polygonClipping.union(snap(lot.poly), ...accessBands.map(snap)) : site ? [site] : null;
@@ -285,9 +355,12 @@ function fitHome(
       const owner = el.properties.lotId ?? el.properties.forLot;
       return owner == null || (lot && (String(owner) === lot.el.id || String(owner) === lotNumber));
     })
-    .map(({ el, poly: d }) => ({ d, near: closest(centre, [d]).distance, recorded: (el.properties.lotId ?? el.properties.forLot) != null }))
+    .map(({ el, poly: d }) => ({ el, d, near: closest(centre, [d]).distance, recorded: (el.properties.lotId ?? el.properties.forLot) != null }))
     .sort((a, b) => Number(b.recorded) - Number(a.recorded) || a.near - b.near)[0];
-  const own = ownerDrive && ownerDrive.near < 55 ? ownerDrive.d : null;
+  // in frontage mode the lot's stub is replaced by the house's own driveway to the frontage
+  const replacedDrive = frontageMode && ownerDrive && ownerDrive.near < 55 && frontageApproaches.includes(ownerDrive.d) ? ownerDrive : null;
+  const own = ownerDrive && ownerDrive.near < 55 && !replacedDrive ? ownerDrive.d : null;
+  const keptDrives = replacedDrive ? drives.filter(d => d !== replacedDrive.d) : drives;
   // A driveway ending in isolation cannot establish vehicle access.
   const connected =
     own &&
@@ -331,20 +404,26 @@ function fitHome(
   const [bx, by, bw, bd] = designBounds(h);
   // The recorded hand applies to the fit transform, not just the rendered mesh.
   const recordedType = selected.properties.recordedType;
-  const reflected = selected.properties.hand === 'reversed' &&
+  const recordedReflected = selected.properties.hand === 'reversed' &&
     ((recordedType === 'E' && h.id === 'tn-west-heiman-e2-study-v1') ||
       (recordedType === 'F' && h.id === 'tn-west-heiman-f2-study-v1') ||
       (recordedType === 'A' && h.lanesPhotoFacade === 'A') ||
       (recordedType === 'G' && h.lanesPhotoFacade === 'G'));
-  const handX = (x: number) => reflected ? 2 * bx + bw - x : x;
-  const direction = (axis: Point, face: Face) =>
-    add(scale(axis, (reflected ? -1 : 1) * normal[face][0]), scale(left(axis), normal[face][1]));
-  axes.sort((a, b) => dot(direction(b, orientation), toward) - dot(direction(a, orientation), toward));
+  // A builder flips a plan to suit the lot. On a frontage lot whose street edge is narrower than the buildable land
+  // behind it, the garage must sit on the side the frontage is on (3004 Brightwood Ave: a 53-ft frontage on a wedge
+  // lot), so the reversed hand is tried when the drawn hand finds no fit. A recorded hand is never flipped.
+  const hands = frontageMode && selected.properties.hand == null && !h.attached ? [recordedReflected, !recordedReflected] : [recordedReflected];
   const mainPolys = h.volumes.filter((v) => v.first === 0).map((v) => rect(v.rect));
   const union = polygonClipping
     .union(mainPolys[0]!, ...mainPolys.slice(1))
     .sort((a, b) => ringArea(b[0]!) - ringArea(a[0]!));
   const positions = [0, -4, 4, -8, 8, -12, 12];
+  const depthPositions = [...positions, -16, 16, -20, 20, -24, 24];
+  for (const reflected of hands) {
+  const handX = (x: number) => reflected ? 2 * bx + bw - x : x;
+  const direction = (axis: Point, face: Face) =>
+    add(scale(axis, (reflected ? -1 : 1) * normal[face][0]), scale(left(axis), normal[face][1]));
+  axes.sort((a, b) => dot(direction(b, orientation), toward) - dot(direction(a, orientation), toward));
   for (const axis of axes) {
     const depth = left(axis);
     if (dot(direction(axis, orientation), toward) < 0.3) continue;
@@ -360,9 +439,16 @@ function fitHome(
       const local = add(scale(axis, handX(g.point[0])), scale(depth, g.point[1]));
       for (const gap of [0.25, 2, 5, 9, 13, 18, 24]) origins.push(diff(diff(meet, local), scale(out, gap)));
     }
-    for (const offsetY of positions)
+    for (const offsetY of frontageMode ? depthPositions : positions)
       for (const offsetX of positions)
         origins.push(add(centreOrigin, add(scale(axis, offsetX), scale(depth, offsetY))));
+    // on a frontage lot the house is tried nearest the street first, so it sits at the front setback, not behind it
+    if (frontageMode) {
+      const mid = (o: Point) => add(o, add(scale(axis, handX(bx + bw / 2)), scale(depth, by + bd / 2)));
+      const keyed = origins.map(o => ({ o, d: closest(mid(o), frontageBands).distance }));
+      keyed.sort((p, q) => p.d - q.d);
+      origins.splice(0, origins.length, ...keyed.map(k => k.o));
+    }
     for (const origin of origins) {
       const pt = (p: Point) => add(origin, add(scale(axis, handX(p[0])), scale(depth, p[1])));
       if (recordedFront) {
@@ -387,7 +473,7 @@ function fitHome(
       }
       if (site && occupied.some((p) => !footprintInside(p, site))) continue;
       if (occupied.some((p) => conflicts(p, [...allParts, ...accessBands, ...streets]))) continue;
-      if ([...accessSolids, ...porches].some((p) => conflicts(p, drives))) continue;
+      if ([...accessSolids, ...porches].some((p) => conflicts(p, keptDrives))) continue;
       const paths: Array<{ poly: Poly; kind: 'driveway' | 'walk' | 'pad' | 'court' }> = [];
       const blocked = (path: Poly) =>
         (routeLimit && area(polygonClipping.difference(path, routeLimit)) > 0.09) ||
@@ -595,7 +681,7 @@ function fitHome(
             label: '9 × 18 ft parking pad',
           }),
         );
-      const paved = [...streets, ...drives, ...walks];
+      const paved = [...streets, ...keptDrives, ...walks];
       for (const [i, path] of paths.entries()) {
         const pieces = paved.length
           ? polygonClipping.difference(snap(path.poly), snap(paved[0]!), ...paved.slice(1).map(snap))
@@ -616,7 +702,9 @@ function fitHome(
         paved.push(path.poly);
       }
       const result = elements.flatMap((el) =>
-        el.id === selected.id
+        replacedDrive && el.id === replacedDrive.el.id && paths.some(p => p.kind === 'driveway')
+          ? []
+          : el.id === selected.id
           ? [placed, ...additions]
           : el.id === lot?.el.id
             ? [
@@ -652,10 +740,13 @@ function fitHome(
       };
     }
   }
-  return {
+  }
+  const failed: FitResult = {
     reason:
       requiresAlley
         ? 'No full-size placement cleared the available footprint, setbacks, rear garage approach and separate front walk.'
         : 'No full-size placement cleared the available footprint, setbacks and mapped approaches. The base scheme is available.',
   };
+  if (frontageMode) frontageTried.add(failed);
+  return failed;
 }

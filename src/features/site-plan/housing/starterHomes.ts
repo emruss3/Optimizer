@@ -12,8 +12,10 @@ import { placeHome, residentialHomes } from './placement';
 // ranches with a garage, then cottages, then rear-loaded homes (placeHome refuses those without a mapped alley).
 // Within a tier the design used least so far on the plan goes first, so a neighbourhood is not one house repeated.
 const STARTER_TIERS: string[][] = [
-  ['tn-stonegate-two-story-v1', 'tn-crossfield-v1', 'tn-lantern-narrow-v1', 'tn-motor-court-v1'],
-  [OAKVIEW_ID],
+  ['tn-stonegate-two-story-v1', 'tn-crossfield-v1', 'tn-marrow-glen-v1', 'tn-elm-bend-v1', 'tn-motor-court-v1'],
+  // narrow-lot homes only where no wider two-story home fits (3004 Brightwood Ave, owner 12-04: a 21-ft three-story
+  // house on a 53-ft lot "didn't pick a design that makes the most sense")
+  [OAKVIEW_ID, 'tn-lantern-narrow-v1'],
   ['tn-harpeth-ranch-v1', 'tn-meadow-ranch-v1', 'tn-willowbend-ranch-v1'],
   ['tn-court-cottage-v1', 'tn-lockeland-cottage-v1', 'tn-pocket-cottage-v1'],
   ['tn-waverly-lane-v1', 'tn-alley-row-v1', 'tn-corner-porch-v1'],
