@@ -66,6 +66,7 @@ export interface RenderViewProps {
   focusHomeId?: string | null | undefined;
   focusHomeToken?: number | undefined;
   homeCompare?: boolean | undefined;
+  previewOnly?: boolean;
   /** Opt-in geometry and camera presets for controlled visual studies. The
    * study cannot masquerade as a planner scheme or generate its deliverables. */
   referenceStudy?: { decorate: (data: MassingData) => MassingData; views: readonly RenderReferenceView[] };
@@ -105,7 +106,7 @@ function placePool<T extends { building: string; threshold: number[] }>(anchors:
   return rest.sort((a, b) => Math.hypot((a.threshold[0] ?? 0) - (mine[0] ?? 0), (a.threshold[1] ?? 0) - (mine[1] ?? 0)) - Math.hypot((b.threshold[0] ?? 0) - (mine[0] ?? 0), (b.threshold[1] ?? 0) - (mine[1] ?? 0)));
 }
 
-export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, scene, selectedId, onSelect, topo, grossSf, savedPlanId, accessBreak, focusHomeId, focusHomeToken, homeCompare, referenceStudy, onFail }) => {
+export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, scene, selectedId, onSelect, topo, grossSf, savedPlanId, accessBreak, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
   // Two ways to see the plan. Review, the default, is for reading it: the proposal stands out, the
   // parcel, the envelope and the access are marked. Rendering is for showing it, and Present uses it.
   // The look 3D opens on: the user's explicit choice this session, else the default (handoff 11-27).
@@ -1107,7 +1108,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   useEffect(() => {
     const act = (e: Event) => {
       const what = (e as CustomEvent<RenderAction>).detail;
-      if (referenceStudy || !ready || scene.buildings.length === 0) return;
+      if (previewOnly || referenceStudy || !ready || scene.buildings.length === 0) return;
       if (what === 'impression' && photo.status !== 'working') void makePhotoreal();
       if (what === '4k') {
         const shot = lastShot.current?.shot;
@@ -1116,7 +1117,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     };
     window.addEventListener(RENDER_ACTION_EVENT, act);
     return () => window.removeEventListener(RENDER_ACTION_EVENT, act);
-  }, [referenceStudy, ready, scene.buildings.length, photo.status, makePhotoreal]);
+  }, [previewOnly, referenceStudy, ready, scene.buildings.length, photo.status, makePhotoreal]);
   const hazards = new Set(data.polygons.map(p => p.hazard));
   const missingHouseStreet = !!data.authoredHomes?.length && !data.roads.length &&
     data.polygons.some(p => p.kind === 'driveway') && !data.polygons.some(p => p.kind === 'street' || p.mappedAlley);
@@ -1299,7 +1300,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       {selected && photo.status !== 'done' && <SceneInspector building={selected} onClose={onSelect ? () => onSelect(null) : undefined} className="absolute right-2 bottom-2" />}
-      {showy && renderCamera !== null && (
+      {!previewOnly && showy && renderCamera !== null && (
         <Render4kPanel key={JSON.stringify([scene.identity.key, scene.identity.planRevision, scene.identity.appearanceRevision, archStyle, sunKey, sunHour, savedPlanId])}
           data={data} scene={scene} style={archStyle} sunKey={sunKey} sunHour={sunHour} camera={renderCamera}
           grossSf={grossSf} savedPlanId={savedPlanId} alleyPavers={usePavers} captureComparison={captureComparison} captureNativeStill={captureNativeStill}

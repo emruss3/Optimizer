@@ -5,7 +5,8 @@ import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import { assignmentsFromElements, commitConcept } from './carry';
 import { residentialHomes } from './placement';
 import { homesSchedule } from './schedule';
-import { isGeometryBackedHome, placeStarterHomes, placeStarterHomesInBackground, placeStarterHomesWithReport, PROVISIONAL_PAD } from './starterHomes';
+import { buildMassingData } from '../ui/massingData';
+import { isGeometryBackedHome, placeStarterHomes, placeStarterHomesInBackground, placeStarterHomesWithReport, previewStarterHomesInBackground, PROVISIONAL_PAD } from './starterHomes';
 
 const plan = () => sfV1ToElements(fixture.deep as unknown as SfV1Response).elements;
 function boundingTestParcel(elements: Element[]): Element['geometry'] {
@@ -84,5 +85,38 @@ describe('starter homes on the captured Delk five-lot layout', () => {
     const bg = await placeStarterHomesInBackground(base, boundingTestParcel(base), null, () => true);
     expect(bg?.elements).toBe(base);
     expect(bg?.skipped).toContain('height limit');
+  });
+});
+
+describe('3D-only catalogue preview when zoning height is unavailable', () => {
+  it('renders authored homes without changing the base plan or creating assignments', async () => {
+    const base = plan();
+    const boundary = boundingTestParcel(base);
+    const before = JSON.stringify(base);
+    const preview = await previewStarterHomesInBackground(base, boundary, null, () => true);
+    if (!preview) throw new Error('Expected preview');
+    const modeled = preview.report.filter(r => r.placed).map(r => r.houseId);
+    expect(modeled.length).toBeGreaterThan(0);
+    const render = buildMassingData(preview.elements);
+    expect(render.authoredHomes).toEqual(expect.arrayContaining(modeled));
+    for (const id of modeled) {
+      expect(render.homeModelIssues).toContainEqual(expect.objectContaining({ id, kind: 'study' }));
+    }
+    expect(assignmentsFromElements(preview.elements)).toEqual([]);
+    expect(JSON.stringify(base)).toBe(before);
+    expect(buildMassingData(base).authoredHomes).toEqual([]);
+  });
+
+  it('preserves locked lots, refuses missing boundaries and respects a known height', async () => {
+    const base = plan();
+    const boundary = boundingTestParcel(base);
+    const house = residentialHomes(base)[0]!;
+    const locked = { ...house, properties: { ...house.properties, housingAssignmentLocked: true } };
+    const input = base.map(e => e.id === house.id ? locked : e);
+    const preview = await previewStarterHomesInBackground(input, boundary, null, () => true);
+    expect(preview?.elements.find(e => e.id === house.id)).toBe(locked);
+    expect((await previewStarterHomesInBackground(base, null, null, () => true))?.elements).toBe(base);
+    expect((await previewStarterHomesInBackground(base, boundary, 1, () => true))?.elements).toBe(base);
+    expect(await previewStarterHomesInBackground(base, boundary, null, () => false)).toBeNull();
   });
 });
