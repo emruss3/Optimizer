@@ -17,8 +17,10 @@ function PlateMap({plate, selected, onPick}:{plate:StudyPlate;selected:number;on
   return <svg className="mx-auto block h-40 w-full sm:h-48" role="img" aria-label="Typical apartment floor plate" viewBox={[`${minX-pad}`,`${-maxY-pad}`,maxX-minX+pad*2,maxY-minY+pad*2].join(' ')}>
     <g transform="scale(1 -1)">
       {plate.footprint.map((p,i)=><path key={i} d={p.map(path).join('')} fill="#364640" stroke="#83948a" strokeWidth="1.2" fillRule="evenodd"/>)}
-      {plate.cores.map((p,i)=><path key={i} d={path(p)} fill="#8b938d" stroke="#172821" strokeWidth=".8"/>)}
+      {plate.services.map((p,i)=><path key={i} d={path(p)} fill="#8799a8" stroke="#374953" strokeWidth=".8"><title>Service space reservation</title></path>)}
+      {plate.cores.map((p,i)=><path key={i} d={path(p)} fill={plate.coreKinds[i]==='elevator-bank'?'#9baee1':'#ab96c5'} stroke="#172821" strokeWidth=".8"><title>{plate.coreKinds[i]==='elevator-bank'?'Grouped elevator bank':'Stair'} reservation</title></path>)}
       {plate.corridors.map(([a,b],i)=><path key={i} d={`M${a.join(',')}L${b.join(',')}`} stroke="#a7c9b4" strokeWidth="1.1" strokeDasharray="3 2" opacity=".7"/>)}
+      {plate.units.flatMap(u=>u.annexes.map((ring,i)=><path key={`annex-${u.key}-${i}`} d={path(ring)} fill="#627e6f" stroke="#b2e6c6" strokeWidth=".8" strokeDasharray="2 1"><title>Optional unit expansion area</title></path>))}
       {plate.units.map(u=><path key={u.key} d={path(u.ring)} data-study-module={u.key} className="cursor-pointer hover:opacity-80"
         fill={u.key===selected?'#b2e6c6':u.fit?'#627e6f':'#354640'} stroke={u.key===selected?'#e5f5d8':'#80928a'}
         strokeWidth={u.key===selected?1.9:0.6} onClick={()=>onPick(u.key)}><title>{u.label} #{u.key+1}{u.fit?' · template available':' · no verified fit'}</title></path>)}

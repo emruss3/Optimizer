@@ -194,6 +194,11 @@ export interface SolverBrief {
   parking: ParkingBrief;
   precedent_priors: PrecedentPriors;
   program_prior: ProgramPrior;
+  /** Existing compiled unit_spec/typology_spec allowances. */
+  unit_program?: {
+    corridor_clear_ft?: number | null;
+    core?: { width_ft?: number | null; length_ft?: number | null; max_spacing_ft?: number | null };
+  };
   program_prior_version: string | null;
   max_buildout?: MaxBuildoutBrief;
   entitlement_capacity?: Record<string, unknown>;

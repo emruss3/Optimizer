@@ -2,8 +2,8 @@
  * Unit-level floorplate layout — the TestFit look.
  *
  * Slices a building footprint into a representative GROUND-FLOOR plate:
- * typed unit modules along a double-loaded corridor, with egress cores at the
- * bar ends. The building's unit mix sets the TYPE PROPORTIONS and each type's
+ * typed unit modules along a double-loaded corridor, with concept cores and service rooms near
+ * corridor junctions. The building's unit mix sets the TYPE PROPORTIONS and each type's
  * fixed area (Studio 550 / 1 Bed 700 / 2 Bed 1,100 / 3 Bed 1,600 SF by
  * default); the actual unit count re-derives from the current footprint, so
  * moving/resizing a building re-fills the plate live — grow the bar and more
@@ -17,7 +17,7 @@
  * corridor through the courtyards. The footprint is now read as the BARS it
  * is made of (a strip sweep in the oriented frame, merged where the span
  * holds, along whichever axis reads it in fewer bars), and every bar gets its
- * own double-loaded corridor, cores at its free ends, and units that are as
+ * own double-loaded corridor and units that are as
  * deep as the bar's bank — the plan a civil would recognise.
  */
 import { longestEdgeAngle } from './planRendering';
@@ -27,15 +27,20 @@ export interface UnitPoly {
   ring: number[][];
   /** 'studio' | '1br' | '2br' | '3br' (matches the engine mix) */
   type: string;
+  /** Optional corridor-side annex study. Not counted in the room fit or unit area. */
+  annexes?: number[][][];
   /** Unit-type tag drawn on the plate: Studio / 1 Bed / 2 Bed / 3 Bed */
   label: string;
   /** Label anchor (unit centre) */
   center: [number, number];
 }
 
+export type ConceptCoreKind = 'stair' | 'elevator-bank';
+
 export interface Floorplate {
   units: UnitPoly[];
-  cores: Array<{ ring: number[][]; center: [number, number] }>;
+  cores: Array<{ ring: number[][]; center: [number, number]; location: 'junction' | 'inboard'; kind: ConceptCoreKind }>;
+  services: Array<{ ring: number[][]; center: [number, number] }>;
   /** one corridor centreline per double-loaded bar, world metres */
   corridors: Array<[number[], number[]]>;
   /** the bars the footprint was read as (closed world rings) */
@@ -58,14 +63,15 @@ const UNIT_LABELS: Record<string, string> = {
 };
 
 const SQFT_PER_SQM = 10.7639;
-const CORRIDOR_M = 1.7; // ~5.5 ft double-loaded corridor
+export const DEFAULT_CORRIDOR_M = 1.7; // ~5.5 ft double-loaded corridor
 /**
  * The frontage each type needs on the outside wall (owner, 12-04: "every unit has a window in the living room and
  * bedroom(s)"). Every habitable room needs exterior glazing of at least 8% of its floor area (IBC 1204.2), so the living
  * room (~12-14 ft) and each bedroom (~10-11 ft) sit side by side on the window wall: about 14 / 24 / 34 / 44 ft.
  */
 const MIN_FRONTAGE_M: Record<string, number> = { studio: 14 * 0.3048, '1br': 24 * 0.3048, '2br': 34 * 0.3048, '3br': 44 * 0.3048 };
-const CORE_M = 3.0; // egress core width at each bar end
+const SERVICE_WIDTH_M = 2.4, SERVICE_DEPTH_M = 3; // one illustrative allowance, not a building systems calculation
+const CORE_M = 3.0; // minimum frontage for a concept core reservation
 const MIN_UNIT_W = 3.0;
 const MIN_BANK_D = 4.0; // a bank shallower than this is not a dwelling
 /** vertices closer than this share an axis line */
@@ -215,9 +221,14 @@ export function computeFloorplate(
   coords: number[][],
   unitMix: Mix[] | undefined,
   floors: number,
-  holes: number[][][] = []
+  holes: number[][][] = [],
+  circulation?: { corridorFt: number; coreWidthFt: number | null; coreLengthFt: number | null } | null,
 ): Floorplate {
-  const empty: Floorplate = { units: [], cores: [], corridors: [], bars: [] };
+  const corridorM = circulation ? circulation.corridorFt*.3048 : DEFAULT_CORRIDOR_M;
+  const stairWidthM = circulation?.coreWidthFt != null ? circulation.coreWidthFt*.3048 : CORE_M;
+  const stairDepthM = (circulation?.coreLengthFt ?? 0)*.3048;
+  const bankWidthM = CORE_M+1; // a shared concept allowance, not a car count
+  const empty: Floorplate = { units: [], cores: [], services: [], corridors: [], bars: [] };
   if (!coords || coords.length < 4 || !unitMix || unitMix.length === 0) return empty;
 
   const f = Math.max(1, Math.floor(floors || 1));
@@ -252,6 +263,94 @@ export function computeFloorplate(
   const units: UnitPoly[] = [];
   const cores: Floorplate['cores'] = [];
   const corridors: Floorplate['corridors'] = [];
+  const services: Floorplate['services'] = [];
+  const serviceOptions: Floorplate['services'] = [];
+  const longAxisX = (r: Rect) => r.x2 - r.x1 >= r.y2 - r.y1;
+  const span = (r: Rect, x: boolean): [number, number] => x ? [r.x1, r.x2] : [r.y1, r.y2];
+  // A square courtyard endcap is a link between the long apartment bars,
+  // not an isolated third bar. Follow its two junctions instead of the
+  // nominal longest side, which can make both window banks look buried.
+  const orientations=new Map(rects.map(r=>{
+    const axis=longAxisX(r);
+    const [lo,hi]=span(r,!axis);
+    const [a,b]=span(r,axis);
+    if(b-a>(hi-lo)*1.35)return [r,axis] as const;
+    const center=(a+b)/2;
+    const joins=(edge:number,side:number)=>rects.some(o=>{
+      if(o===r||longAxisX(o)!==axis)return false;
+      const [x,y]=span(o,axis), [near,far]=span(o,!axis);
+      return center>x+.1&&center<y-.1&&edge+side*.15>near&&edge+side*.15<far;
+    });
+    return [r,joins(lo,-1)&&joins(hi,1)?!axis:axis] as const;
+  }));
+  const isAlongX = (r:Rect)=>orientations.get(r)??longAxisX(r);
+  const hasBanks = (r: Rect) => {
+    const [lo, hi] = span(r, !isAlongX(r));
+    return hi - lo >= 2 * MIN_BANK_D + corridorM;
+  };
+  // Interior stretches where a perpendicular wing takes away the window wall.
+  // Keep the entire width of its connecting hall clear, not just its centerline.
+  function junctionPockets(r: Rect, facade: number, side: number) {
+    const axis = isAlongX(r);
+    const [lo, hi] = span(r, axis);
+    return rects.flatMap(other => {
+      if(other===r) return [];
+      const [v0,v1] = span(other,!axis);
+      const probe = facade + side * .12;
+      if(probe<=v0 || probe>=v1) return [];
+      const [o0,o1] = span(other,axis);
+      const a=Math.max(lo,o0), b=Math.min(hi,o1);
+      if(b-a<.25) return [];
+      const connects = isAlongX(other)!==axis && hasBanks(other);
+      const mid=(o0+o1)/2;
+      const pockets: Array<[number,number]>=connects ? [[a, Math.min(b,mid-corridorM/2)], [Math.max(a,mid+corridorM/2),b]] : [[a,b]];
+      return [{a,b,connects,pockets:pockets.filter(([x,y])=>y-x>=.9)}];
+    });
+  }
+  // This is a concept placement brief, not an egress or elevator count
+  // calculation. Keep the building-wide intent independent of bar count.
+  const stairTarget=2;
+  const pocketKey=(r:Rect,side:number,a:number,b:number)=>[rects.indexOf(r),side,a,b].join(':');
+  const candidates=rects.flatMap(r=>{
+    if(!hasBanks(r))return [];
+    const axis=isAlongX(r);
+    const [v1,v2]=span(r,!axis);
+    return ([-1,1] as const).flatMap(side=>junctionPockets(r,side===-1?v1:v2,side)
+      .filter(j=>j.connects).flatMap(j=>{
+        const pockets=j.pockets.filter(([a,b])=>b-a>=Math.min(stairWidthM,bankWidthM));
+        const hall=(v1+v2)/2;
+        return pockets.map(([a,b],i)=>({
+          key:pocketKey(r,side,a,b),
+          junction:pocketKey(r,side,j.a,j.b),
+          x:axis?(a+b)/2:hall,
+          y:axis?hall:(a+b)/2,
+          width:b-a,
+          alternate:i,
+          stairFits:b-a>=stairWidthM&&(v2-v1-corridorM)/2>=stairDepthM,
+        }));
+      }));
+  });
+  const selected=new Map<string,ConceptCoreKind>();
+  const primary=candidates.filter(c=>c.alternate===0&&c.stairFits);
+  if(primary.length===1)selected.set(primary[0]!.key,'stair');
+  let mostSeparated=-1;
+  for(const [i,a] of primary.entries())for(const b of primary.slice(i+1)){
+    if(a.junction===b.junction)continue;
+    const separation=(a.x-b.x)**2+(a.y-b.y)**2;
+    if(separation<=mostSeparated)continue;
+    mostSeparated=separation;
+    selected.clear();
+    selected.set(a.key,'stair');
+    selected.set(b.key,'stair');
+  }
+  let inboardQuota=stairTarget-selected.size;
+  const centerX=rects.reduce((sum,r)=>sum+(r.x1+r.x2)/2,0)/(rects.length||1);
+  const centerY=rects.reduce((sum,r)=>sum+(r.y1+r.y2)/2,0)/(rects.length||1);
+  const elevator=f>1?candidates.filter(c=>!selected.has(c.key)&&c.width>=bankWidthM)
+    .sort((a,b)=>Math.hypot(a.x-centerX,a.y-centerY)-Math.hypot(b.x-centerX,b.y-centerY)||b.width-a.width)[0]:undefined;
+  if(elevator)selected.set(elevator.key,'elevator-bank');
+  let needsElevator=f>1&&!elevator;
+
   const bars: number[][][] = [];
   const MAX_UNITS = 400;
   let qi = 0; // the proportion sequence runs on across bars
@@ -261,7 +360,7 @@ export function computeFloorplate(
     const d = r.y2 - r.y1;
     if (Math.max(w, d) < MIN_BAR_LONG || Math.min(w, d) < MIN_BAR_SHORT) continue;
     // Bar frame: u along the bar's own long axis, v across its depth.
-    const alongX = w >= d;
+    const alongX = isAlongX(r);
     const u1 = alongX ? r.x1 : r.y1;
     const u2 = alongX ? r.x2 : r.y2;
     const v1 = alongX ? r.y1 : r.x1;
@@ -283,24 +382,15 @@ export function computeFloorplate(
     const vm = (v1 + v2) / 2;
     const abutsStart = rects.some(o => o !== r && inside(o, ...toLocal(u1 - 0.6, vm)));
     const abutsEnd = rects.some(o => o !== r && inside(o, ...toLocal(u2 + 0.6, vm)));
-    let usable1 = u1;
-    let usable2 = u2;
-    if (!abutsStart) {
-      cores.push({ ring: rect(u1, v1, u1 + CORE_M, v2), center: centerOf(u1, v1, u1 + CORE_M, v2) });
-      usable1 = u1 + CORE_M;
-    }
-    if (!abutsEnd) {
-      cores.push({ ring: rect(u2 - CORE_M, v1, u2, v2), center: centerOf(u2 - CORE_M, v1, u2, v2) });
-      usable2 = u2 - CORE_M;
-    }
-    if (usable2 - usable1 < MIN_UNIT_W || queue.length === 0) continue;
+    const usable1 = u1, usable2 = u2;
+    if (queue.length === 0) continue;
 
     // Banks: double-loaded when deep enough, otherwise one full-depth bank.
-    const doubleLoaded = v2 - v1 >= 2 * MIN_BANK_D + CORRIDOR_M;
+    const doubleLoaded = v2 - v1 >= 2 * MIN_BANK_D + corridorM;
     const banks: Array<{ v1: number; v2: number }> = doubleLoaded
       ? [
-          { v1: vm + CORRIDOR_M / 2, v2 },
-          { v1, v2: vm - CORRIDOR_M / 2 },
+          { v1: vm + corridorM / 2, v2 },
+          { v1, v2: vm - corridorM / 2 },
         ]
       : [{ v1, v2 }];
     if (doubleLoaded) {
@@ -309,7 +399,7 @@ export function computeFloorplate(
       const meet = (u: number): number => {
         const o = rects.find(q => q !== r && inside(q, ...toLocal(u, vm)));
         if (!o) return u;
-        const oAlongX = o.x2 - o.x1 >= o.y2 - o.y1;
+        const oAlongX = isAlongX(o);
         if (oAlongX === alongX) return u;
         return alongX ? (o.x1 + o.x2) / 2 : (o.y1 + o.y2) / 2;
       };
@@ -320,17 +410,38 @@ export function computeFloorplate(
     // where another bar meets this one's side, that stretch of the bank has no outside wall: no unit there (its
     // window would face the inside of the building), and the meeting bar's corridor comes through it
     const outerOf = (bank: { v1: number; v2: number }) => (bank.v2 >= v2 - 1e-6 ? { v: v2, s: 1 } : { v: v1, s: -1 });
-    const blocked = banks.map(bank => {
+    const unused = banks.map(()=>[] as Array<[number,number]>);
+    const blocked = banks.map((bank, bankIdx) => {
       const { v, s } = outerOf(bank);
-      const out: Array<[number, number]> = [];
-      const step = 0.5;
-      for (let u = usable1; u <= usable2 + 1e-6; u += step) {
-        const covered = rects.some(o => o !== r && inside(o, ...toLocal(u, v + s * 0.6)));
-        if (!covered) continue;
-        const last = out[out.length - 1];
-        if (last && u - last[1] <= step + 1e-6) last[1] = u + step / 2; else out.push([u - step / 2, u + step / 2]);
+      const junctions=junctionPockets(r,v,s);
+      const out: Array<[number,number]>=junctions.map(j=>[j.a,j.b]);
+      const reserve=(a:number,b:number,location:'junction'|'inboard',kind:ConceptCoreKind='stair')=>{
+        cores.push({ring:rect(a,bank.v1,b,bank.v2),center:centerOf(a,bank.v1,b,bank.v2),location,kind});
+      };
+      for(const j of doubleLoaded?junctions:[]) {
+        for(const [a,b] of j.pockets){
+          const kind=selected.get(pocketKey(r,s,a,b));
+          if(kind)reserve(a,b,'junction',kind);
+          else if(j.connects)unused[bankIdx]!.push([a,b]);
+        }
       }
-      return out;
+      // A straight wing may not have a buried junction. Keep the façade
+      // corners open for homes and set the fallback core one bay in.
+      const corner = Math.max(MIN_FRONTAGE_M['1br']!,550/SQFT_PER_SQM/(bank.v2-bank.v1));
+      const end = bankIdx===0 ? u1+corner : u2-corner-stairWidthM;
+      if(doubleLoaded&&inboardQuota>0&&bank.v2-bank.v1>=stairDepthM&&u2-u1>=2*corner+stairWidthM&&!junctions.some(j=>end<j.b&&end+stairWidthM>j.a)){
+        out.push([end,end+stairWidthM]); reserve(end,end+stairWidthM,'inboard'); inboardQuota--;
+      }
+      // Straight bars need a single bank, not distributed elevator symbols.
+      const bankWidth=bankWidthM;
+      const midpoint=(u1+u2-bankWidth)/2;
+      if(doubleLoaded&&needsElevator&&u2-u1>=2*corner+bankWidth&&
+        !out.some(([a,b])=>midpoint<b&&midpoint+bankWidth>a)){
+        out.push([midpoint,midpoint+bankWidth]);
+        reserve(midpoint,midpoint+bankWidth,'inboard','elevator-bank');
+        needsElevator=false;
+      }
+      return out.sort((a,b)=>a[0]-b[0]);
     });
 
     // Fill banks, least-filled first, cycling the proportion sequence until
@@ -345,14 +456,17 @@ export function computeFloorplate(
       for (const [a, b] of blocked[bankIdx]) if (c < b && c + uw > a) c = b;
       return c;
     };
+    const occupancy=banks.map(()=>[] as Array<{a:number;b:number;unit:UnitPoly}>);
     const place = (m: Mix, bankIdx: number, uw: number) => {
       const bank = banks[bankIdx];
-      units.push({
+      const unit:UnitPoly={
         ring: rect(cursors[bankIdx], bank.v1, cursors[bankIdx] + uw, bank.v2),
         type: m.type,
         label: UNIT_LABELS[m.type] ?? '?',
         center: centerOf(cursors[bankIdx], bank.v1, cursors[bankIdx] + uw, bank.v2),
-      });
+      };
+      units.push(unit);
+      occupancy[bankIdx]!.push({a:cursors[bankIdx]!,b:cursors[bankIdx]!+uw,unit});
       cursors[bankIdx] += uw;
     };
     let misses = 0;
@@ -362,7 +476,7 @@ export function computeFloorplate(
       const bankIdx = cursors.indexOf(Math.min(...cursors));
       const uw = widthIn(m, banks[bankIdx]);
       const at = clearAt(bankIdx, uw);
-      if (at + uw <= usable2 + 0.25) {
+      if (at + uw <= usable2 + 0.001) {
         cursors[bankIdx] = at;
         place(m, bankIdx, uw);
         misses = 0;
@@ -372,7 +486,7 @@ export function computeFloorplate(
         const other = 1 - bankIdx;
         const ow = widthIn(m, banks[other]);
         const oat = clearAt(other, ow);
-        if (oat + ow <= usable2 + 0.25) {
+        if (oat + ow <= usable2 + 0.001) {
           cursors[other] = oat;
           place(m, other, ow);
           misses = 0;
@@ -381,7 +495,62 @@ export function computeFloorplate(
       }
       misses++;
     }
+    // A larger type can skip a narrow but daylit corner. Revisit the
+    // remaining intervals with the smaller types already in this scheme.
+    banks.forEach((bank,i)=>{
+      const gaps=[...blocked[i]!.map(([a,b])=>({a,b})),...occupancy[i]!].sort((a,b)=>a.a-b.a);
+      const types=[...perFloor].sort((a,b)=>widthIn(b,bank)-widthIn(a,bank));
+      let cursor=u1;
+      const fill=(end:number)=>{
+        while(units.length<MAX_UNITS){
+          const m=types.find(t=>widthIn(t,bank)<=end-cursor+1e-6);
+          if(!m)break;
+          cursors[i]=cursor;place(m,i,widthIn(m,bank));cursor=cursors[i]!;
+        }
+        // Give a small remainder to its neighbor rather than show a sliver
+        // as a room. Bound the expansion so the nominal mix stays meaningful.
+        const left=occupancy[i]!.find(u=>Math.abs(u.b-cursor)<1e-5);
+        const right=occupancy[i]!.find(u=>Math.abs(u.a-end)<1e-5);
+        const adjacent=[left,right].find(u=>u&&end-cursor<=(u.b-u.a)*.08);
+        if(adjacent&&end-cursor>.05){
+          if(adjacent===left)adjacent.b=end;
+          else adjacent.a=cursor;
+          adjacent.unit.ring=rect(adjacent.a,bank.v1,adjacent.b,bank.v2);
+          adjacent.unit.center=centerOf(adjacent.a,bank.v1,adjacent.b,bank.v2);
+        }
+      };
+      for(const item of gaps){if(item.a>cursor)fill(item.a);cursor=Math.max(cursor,item.b);}
+      if(cursor<u2)fill(u2);
+      const depth=Math.min(SERVICE_DEPTH_M,(bank.v2-bank.v1)*.45);
+      const vA=i===0?bank.v1:bank.v2-depth;
+      if(depth<1.5)return;
+      for(const [a,b] of unused[i]!){
+        // Reuse only a pocket with a shared edge to the neighboring apartment.
+        // Keep the main apartment rectangle (and its window wall) intact.
+        const left=occupancy[i]!.find(u=>Math.abs(u.b-a)<1e-5&&!u.unit.annexes);
+        const right=occupancy[i]!.find(u=>Math.abs(u.a-b)<1e-5&&!u.unit.annexes);
+        const adjacent=left??right;
+        const width=Math.min(SERVICE_WIDTH_M,b-a);
+        if(adjacent&&width>=1.5){
+          const u=adjacent===left?a:b-width;
+          adjacent.unit.annexes=[rect(u,vA,u+width,vA+depth)];
+        }else if(b-a>=SERVICE_WIDTH_M&&depth>=2){
+          const u=(a+b-SERVICE_WIDTH_M)/2;
+          serviceOptions.push({ring:rect(u,vA,u+SERVICE_WIDTH_M,vA+depth),
+            center:centerOf(u,vA,u+SERVICE_WIDTH_M,vA+depth)});
+        }
+      }
+    });
+
   }
 
-  return { units, cores, corridors, bars };
+  // Leftover geometry is not a program requirement. Reserve at most one
+  // compact common-service space, favoring proximity to the elevator bank.
+  const anchor=cores.find(c=>c.kind==='elevator-bank')?.center??cores[0]?.center;
+  if(anchor&&serviceOptions.length){
+    const distance=(room:Floorplate['services'][number])=>Math.hypot(room.center[0]-anchor[0],room.center[1]-anchor[1]);
+    serviceOptions.sort((a,b)=>distance(a)-distance(b));
+    services.push(serviceOptions[0]!);
+  }
+  return { units, cores, services, corridors, bars };
 }

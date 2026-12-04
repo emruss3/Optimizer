@@ -50,3 +50,53 @@ The printed PG 13 of Nashville's 2018SP-070-001 preliminary filing shows apartme
 The regression fixture traces a limited route of approximately 52 ft from that pedestrian door past the core to a drawn, unnumbered apartment threshold. It is measured from the publication's 24-ft dimension and replayed in a local frame zeroed at the selected +527 ft plane. The route requires no lift or stair. The shared overlay produces its garage walk and residential corridor without drawing a core transfer. A counter-test changes the destination to a higher story and confirms a same-level route is refused.
 
 The fixture is not a surveyed or as-built placement. It does not include the +532 ft slab, any vehicular connection between datums, parking capacity, the route to the tower, or an egress or accessibility determination. Nothing is applied to the saved Meharry, 535 Main or 1515 5th Ave N concepts.
+
+## Coordinated split view
+
+The existing preview entry opens an ordered floor rail, an exploded stack and the selected floor plan on wide screens. Compact screens use Stack, Floor plan and Section controls with the same selected level. The rail supports arrows, Home and End. The split can be resized or expanded to focus on the plan. Active slabs have a stronger profile and show the detail for that floor. Other levels are ghosted for orientation. The floor spacing control affects only the view, and the elevation diagram preserves the original relative heights.
+
+Parking keeps the same revision-keyed facility and floor IDs for the existing planner and 3D handoff. The selected floor reports drawn and reported stalls separately and carries the same count and diagnostic into the elevation diagram and the SVG exhibit. Vehicle routes and resident routes can be shown independently. The apartment close-up shows room names and no furniture. Concept plates are marked representative, and a missing layout is not implied by a room label. The exhibit includes both drawings, date, revision, and the applicable route and count notes. It is not an underwriting input.
+
+| Replay | Result |
+|---|---|
+| 1710 Meharry Blvd | Saved surface-only regression retains 52 drawn stalls and lists no garage level. |
+| 1515 5th Ave N | Browser replay confirmed 273 drawn on P1 and 365 on B1. P1 still reports that the garage portal is not modeled. Verified dual panes at 1440 and 1280 px, a shared selection across tabs at 390 px, and the SVG download. |
+| 535 Main St | Saved seed-1 preview replay selected P2 and confirmed 119 drawn stalls. The separately archived seed-2 response is a different layout. |
+| 2700 Charlotte Ave | Browser replay confirmed 62 drawn on each deck. B1 SVG retained its 216 reported comparator. The scheme totals are 124 drawn and 378 reported. |
+| West End Residential | Replay retained the separately labeled +527 ft and +532 ft decks and showed a 5 ft difference in the relative elevation diagram. The recorded West same-level resident arrival was available. No vehicle link between the two decks was added. |
+
+Focused regression run passed 173 tests across the workspace, scene, garage facilities and view. The Vite production bundle built. Browser checks rendered the planner component against replay data, not the live deployment or the full 3D round trip.
+
+Keep the existing preview flag. Remaining release gates are actual story-specific geometry on unavailable floors, a sourced complete street-to-aisle and unit-door example, a live 3D round trip on the supported types, reference-device p95/frame profiling and moderated usability review. A layout with unknown or partial access is still reviewable, but its stall count is not operating supply.
+
+The readability pass labels the selected slab in the drawing itself and keeps its plan facing the same direction as the stack, including when viewed from the opposite side. The exploded stack shows the floor outline rather than duplicating the stall striping from the plan. Display spacing emphasizes the apartment stories without pulling halves of a documented split deck apart by a fictitious story. The underlying levels, counts, route evidence and flags are unchanged.
+
+### Apartment interiors and vertical circulation
+
+A floor plan now draws the fitted apartment partitions and entry openings in their own modules, highlights the hallway network, and marks the concept core footprints. Selecting a unit highlights its location on the stack and opens a labeled room plan without furniture. The in-place walls use the same validated fit and transform as the unit close-up. Unfitted outlines still do not claim to contain a room plan.
+
+Dashed purple guides show where concept residential core reservations align through the representative apartment stack, only between residential levels. A documented and geometry-checked elevator or stair route is separate. It carries the recorded core footprint and landing markers on the affected plans and a solid line between the recorded levels in the stack. Layouts without an authored garage connection say so. A reservation is not a stair or elevator design, and a demonstrated connection is not an accessibility or egress sign-off.
+
+### Inside corners and wing junctions
+
+The shared apartment floorplate algorithm no longer consumes full exterior tips with automatic core strips. It reserves corners alongside hallway junctions for conceptual vertical cores or service rooms when a joining wing removes their window frontage. The junction keeps the full modeled corridor width open. If there are too few junction core reservations, the fallback sits inboard of an exterior bay. The layout revisits leftover daylit intervals for smaller units and can expand an adjacent unit into a small remainder. Service areas and cores propagate to the sheet, site canvas and building stack. These are reservations; the program within an individual core and actual egress are not validated by this placement rule.
+
+### Grouped elevator bank and separated stair reservations
+
+The shared floorplate generator now aims for two separated stair reservations on the example, favors junction pockets for them, and places at most one grouped elevator bank. Other buried pockets stay available for service and mechanical uses. Inboard reservations are a fallback when a wing has no suitable junction. This is a concept heuristic, not an occupancy-based stair count, elevator sizing result, exit-distance test, or egress sign-off. Authored circulation continues to show its actual supplied geometry.
+
+This rule currently runs in the shared client-side floorplate generator used by the site plan, stack, unit study, and sheet. It is not yet an input or output of the compiled Planner Context service and has not been written to Supabase precedent/training data. A future compiled rule should carry building-specific circulation targets and evidence, rather than encode two stairs as a universal constraint.
+
+### Service area reduction
+
+Unused inside pockets no longer become automatic service rooms. The shared concept floorplate can reserve one compact service allowance (at most 7.2 square meters) where a pocket is accessible from the modeled hallway. A directly adjacent unit can show a small optional expansion without modifying the existing window wall, room fit, or reported unit area. Other space stays unassigned. Browser replay of the same 1515 5th Ave N floorplate reduced nine marked service pockets to one 78 square foot allowance and added two optional unit expansions, while retaining the two stair reservations and single grouped elevator bank. This is not an MEP area estimate or a change to the underwriting inputs.
+
+### Recovery and underwriting handoff
+
+Nearly square courtyard links now orient along the corridors they join, rather than treating both window banks as interior. At 1515 5th Ave N the typical plate gains four module footprints and four complete room fits (53 to 57); the hall now connects both arms. A shared typical-floor takeoff supplies a revision-scoped, opt-in underwriting case using only room-fit modules, repeated on residential stories. Unfitted outlines, annexes and parking decks are excluded. The case cannot raise the active site-program unit count or override a lower financing-engine cap, and does not change the base scheme. The drawing views use the same residential-floor definition and physical dimensions. The stack is enabled by default for apartment plans; `buildingStack=0` can disable it.
+
+### Compiled Planner Context connection
+
+The apartment floorplate now consumes the existing `solver_brief.unit_program` hallway width and stair-reservation dimensions from the exact compiled snapshot associated with the plan. The active context is reused when it matches. Saved schemes can read their original snapshot via the existing, parcel-verified brief endpoint. Missing, invalid, or mismatched inputs fall back to labeled concept defaults. The same brief flows through the 2D canvas, building stack, unit room fit, sheets and the opt-in underwriting case. The fitted pricing and assumptions keys also include the brief so a changed basis cannot reuse old economics. The base scheme, authored garage route, reported counts and published training set are unchanged.
+
+Read-only database inspection confirmed a 5.75 ft hallway allowance and 12 ft × 25 ft core allowance in saved 1515 5th Ave N briefs. Browser replay with one of those inputs showed the 5.75 ft hall, 58 room-fit outlines on the example floor, two stair reservations and one elevator bank. No migration was needed. The current test fit does not infer stair count/capacity, peak elevator demand, or code compliance from these dimensions.

@@ -2,6 +2,7 @@
 // the plan, the 3D model, the section and the printed exhibits. It is built
 // once from the accepted scheme (`buildDrawingScene`) and is read-only: a
 // renderer draws what is here and never adds a stall, a lot or a unit.
+import type { ApartmentFloorplateBrief } from '../api/apartmentFloorplateBrief';
 import type { GroundFrame, Pt } from './frame';
 import type { BuildingUse, SceneHeight } from './heights';
 
@@ -120,6 +121,7 @@ export interface SceneBuilding extends SceneFeature {
   display: BuildingDisplay;
   pool?: ScenePoolStatus;
   /** The building's unit mix as the plan gives it, or null. Drives the floor plate on the sheet. */
+  apartmentBrief?: ApartmentFloorplateBrief;
   unitMix: Array<{ type: string; count: number; avgSqft: number }> | null;
   /**
    * One placement identity for every view (SF adapter → scene → A-01 / section /

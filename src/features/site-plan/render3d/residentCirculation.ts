@@ -24,6 +24,8 @@ export interface ResidentCirculation {
   id:string;
   destination:string|null;
   arrival:{buildingId:string;levelId:string}|null;
+  coreKind?: 'elevator'|'stair';
+  coreFootprint?: Polygon;
   segments:ResidentSegment[];
   gap:{at:ParkingPoint;reason:string}|null;
   status:string;
@@ -83,8 +85,10 @@ function trace(raw:ResidentRouteInput,scene:DrawingScene,facility:ParkingFacilit
   const segments:ResidentSegment[]=[];
   const z=level.elevationFt;
   let arrival:ResidentCirculation['arrival']=null;
+  let coreKind:ResidentCirculation['coreKind'];
+  let coreFootprint:Polygon|undefined;
   const last=()=>{const pts=segments[segments.length-1]?.points;return pts?.[pts.length-1]??null;};
-  const fail=(reason:string, at:ParkingPoint|null=last()):ResidentCirculation=>({id:raw.id,segments,complete:false,destination:null,arrival,gap:at?{at,reason}:null,status:reason});
+  const fail=(reason:string, at:ParkingPoint|null=last()):ResidentCirculation=>({id:raw.id,segments,complete:false,destination:null,arrival,...(coreKind&&coreFootprint?{coreKind,coreFootprint}:{}),gap:at?{at,reason}:null,status:reason});
   const walk=cleanLine(raw.garageWalk);
   const door=isPoint(raw.garageDoor)?raw.garageDoor:null;
   if(!level.slab||z==null||!walk.length||!door)return fail('Garage walking route or pedestrian door not modeled.');
@@ -116,13 +120,15 @@ function trace(raw:ResidentRouteInput,scene:DrawingScene,facility:ParkingFacilit
   if(raw.connection==='same-level'){
     if(Math.abs(targetZ-z)>.1)return fail('The source marks a same-level route, but the floor elevations differ.');
     if(!contained(b.polygons,walkEnd))return fail('The same-level walk does not reach the residential floor.');
-  }else if(core){
+  }else if(core&&isPoint(core.garageLanding)&&isPoint(core.buildingLanding)){
     const lower=scene.frame.toFeet(core.garageLanding);
     upper=scene.frame.toFeet(core.buildingLanding);
     if(!same(walkEnd,lower))return fail('Garage walk stops short of the recorded core landing.');
     const shaft=[polygonFeet(core.shaft,scene)];
     if(targetZ<z||!contained(floor,lower)||!contained(b.polygons,upper)||firstLineBreak([lower,upper],shaft))
       return fail('Recorded core landings do not line up with the modeled floors or shaft.');
+    coreKind=core.kind;
+    coreFootprint=core.shaft;
     segments.push({kind:'core transfer',points:[toPoint(core.garageLanding,z),toPoint(core.buildingLanding,targetZ)]});
   }
   arrival={buildingId:b.id,levelId:`${b.id}-story-${raw.story}`};
@@ -134,7 +140,7 @@ function trace(raw:ResidentRouteInput,scene:DrawingScene,facility:ParkingFacilit
   segments.push({kind:'residential corridor',points:corridor.map(p=>toPoint(p,targetZ))});
   if(!isPoint(raw.unitDoor)||typeof raw.unitLabel!=='string'||!raw.unitLabel.trim())return fail('Corridor shown. The apartment door is not modeled.');
   if(!same(scene.frame.toFeet(raw.unitDoor),scene.frame.toFeet(corridor[corridor.length-1]!)))return fail('The corridor stops short of the recorded apartment door.');
-  return {id:raw.id,segments,complete:true,destination:raw.unitLabel,arrival,gap:null,status:`Modeled route to ${raw.unitLabel}. Accessibility and egress are not verified.`};
+  return {id:raw.id,segments,complete:true,destination:raw.unitLabel,arrival,...(coreKind&&coreFootprint?{coreKind,coreFootprint}:{}),gap:null,status:`Modeled route to ${raw.unitLabel}. Accessibility and egress are not verified.`};
 }
 export function residentCirculationForGarage(raw:unknown,scene:DrawingScene,facility:ParkingFacility):Record<string,ResidentCirculation[]> {
   const perLevel:Record<string,ResidentCirculation[]>={};
