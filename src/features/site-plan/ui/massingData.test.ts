@@ -379,7 +379,7 @@ describe('stormwater presentation', () => {
       [surround.id, 'reservation'], [core.id, 'basin-footprint'], [allocation.id, 'reservation'],
     ]);
     const presentation = buildSiteModel(data, { keepParts: true, noContext: true, light: true });
-    const expected = new Map([[surround.id, 'grass'], [core.id, 'soil'], [allocation.id, 'grass']]);
+    const expected = new Map([[surround.id, 'grass'], [core.id, 'mulch'], [allocation.id, 'grass']]);
     for (const [id, slot] of expected) {
       const parts = presentation.parts.filter(p => p.owner.startsWith(`stormwater:${id}:`));
       expect(parts.some(p => p.slot === slot)).toBe(true);

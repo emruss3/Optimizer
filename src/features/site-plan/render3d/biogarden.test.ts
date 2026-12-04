@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { biogardenPlanting } from './biogarden';
+import { pointInPolygon } from '../scene/frame';
+import { buildMassingData } from '../ui/massingData';
+import { buildSiteModel } from './siteScene';
+import type { Element } from '../../../engine/types';
+
+const rect = (x: number, y: number, w: number, d: number) =>
+  [[x, y], [x + w, y], [x + w, y + d], [x, y + d], [x, y]];
+
+describe('biogarden landscape render', () => {
+  it('is deterministic and keeps full plant envelopes inside a bed with holes, on the supplied surface', () => {
+    const polygon = [rect(0, 0, 18, 11), rect(4, 3, 6, 5)];
+    const tall = biogardenPlanting(polygon, (x, y) => x * .05 + y * .02, 'bed')!;
+    const flat = biogardenPlanting(polygon, () => 0, 'bed')!;
+    const light = biogardenPlanting(polygon, () => 0, 'bed', true)!;
+    const position = flat.getAttribute('position'), graded = tall.getAttribute('position');
+    expect(position.count).toBeGreaterThan(600);
+    expect(light.getAttribute('position').count).toBeLessThan(position.count);
+    expect(graded.count).toBe(position.count);
+    const roots = (geometry: typeof flat) => {
+      const p = geometry.getAttribute('position');
+      const xy = new Set<string>();
+      // A root is counted by individual plant vertices; the first blades
+      // are identical in both tiers and the light tier only omits later ones.
+      for (let i = 0; i < p.count; i++) if (p.getZ(i) === 0) {
+        const key = `${p.getX(i)},${p.getY(i)}`;
+        xy.add(key);
+      }
+      return xy;
+    };
+    const fullRoots = roots(flat);
+    expect([...roots(light)].every(root => fullRoots.has(root))).toBe(true);
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+      expect(pointInPolygon(x, y, polygon)).toBe(true);
+      expect(graded.getX(i)).toBe(x);
+      expect(graded.getY(i)).toBe(y);
+      expect(Math.abs(graded.getZ(i) - z - (x * .05 + y * .02))).toBeLessThan(.03);
+    }
+    expect(new Set(flat.getAttribute('groundTint').array).size).toBeGreaterThan(12);
+    for (const g of [tall, flat, light]) g.dispose();
+  });
+
+  it('plants only a designated bed, clips pavement, and preserves the source and review plan', () => {
+    const x = -9660000, y = 4310000;
+    const el = (id: string, type: Element['type'], ring: number[][], props: Record<string, unknown>) =>
+      ({ id, type, name: id, geometry: { type: 'Polygon', coordinates: [ring] }, properties: props }) as Element;
+    const bed = el('biogarden', 'greenspace', rect(x, y, 24, 14), { kind: 'bioretention' });
+    const reserve = el('future-hold', 'greenspace', rect(x + 28, y, 18, 12), { kind: 'pond' });
+    const walk = el('walk', 'circulation', rect(x + 10, y - 2, 4, 18), { kind: 'sidewalk' });
+    const elements = [bed, reserve, walk];
+    const source = JSON.stringify(elements);
+    const data = buildMassingData(elements);
+    const model = buildSiteModel(data, { keepParts: true, noContext: true, light: true });
+    const review = buildSiteModel(data, { keepParts: true, noContext: true, review: true });
+    try {
+      expect(data.polygons.find(p => p.id === bed.id)?.stormwaterRole).toBe('basin-footprint');
+      expect(data.polygons.find(p => p.id === reserve.id)?.stormwaterRole).toBe('reservation');
+      const plants = model.parts.filter(p => p.owner.startsWith('stormwater:biogarden:') && p.owner.endsWith(':planting'));
+      const path = data.polygons.find(p => p.id === walk.id)!.polygon;
+      expect(plants).toHaveLength(2);
+      for (const { geometry } of plants) {
+        const points = geometry.getAttribute('position');
+        for (let i = 0; i < points.count; i++) expect(pointInPolygon(points.getX(i), points.getY(i), path)).toBe(false);
+      }
+      expect(model.parts.some(p => p.owner.startsWith('stormwater:future-hold:') && p.owner.endsWith(':planting'))).toBe(false);
+      expect(model.parts.some(p => p.owner.startsWith('stormwater:') && p.slot === 'water')).toBe(false);
+      expect(review.parts.some(p => p.owner.endsWith(':planting'))).toBe(false);
+      expect(JSON.stringify(elements)).toBe(source);
+    } finally { model.dispose(); review.dispose(); }
+  });
+});
+
+if (process.env.BIOGARDEN_PROOF_DIR) it('exports a biogarden beside a street and walk', async () => {
+  const [{ PerspectiveCamera, Vector3 }, { mkdir, writeFile }, { webcrypto }, { buildDrawingScene },
+    { buildRenderJob, withLiveViewCamera, cameraFromLiveView }] = await Promise.all([
+    import('three'), import('node:fs/promises'), import('node:crypto'), import('../scene/buildScene'), import('./exportJob'),
+  ]);
+  if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { configurable: true, value: webcrypto });
+  const x = -9660000, y = 4310000;
+  const make = (id: string, type: Element['type'], pos: [number, number, number, number], properties: Record<string, unknown>) =>
+    ({ id, type, name: id, geometry: { type: 'Polygon', coordinates: [rect(x + pos[0], y + pos[1], pos[2], pos[3])] }, properties }) as Element;
+  const elements = [
+    make('Biogarden', 'greenspace', [0, 0, 24, 8], { kind: 'bioretention' }),
+    make('Sidewalk', 'circulation', [-8, 8, 40, 2], { kind: 'sidewalk' }),
+    make('Road', 'road', [-12, -10, 48, 9.93], {}),
+    make('Home 1', 'building', [0, 15, 11, 12], { floors: 2, buildingUse: 'house' }),
+    make('Home 2', 'building', [16, 15, 11, 12], { floors: 2, buildingUse: 'house' }),
+  ];
+  const bounds = rect(x - 12, y - 2, 48, 38);
+  const parcelGeometry = { type: 'Polygon' as const, coordinates: [bounds] };
+  const scene = buildDrawingScene({ elements, parcelId: 'biogarden-fixture', schemeId: 'landscaped-bed', parcelGeometry })!;
+  const data = buildMassingData(elements, { parcelRing: bounds });
+  const local = (a: number, b: number) => data.toLocal([x + a, y + b]);
+  const [px, py] = local(-3.5, -6), [tx, ty] = local(11, 5);
+  const camera = new PerspectiveCamera(52, 16 / 9, .10, 1600);
+  const target = new Vector3(tx, .63, -ty);
+  camera.position.set(px, 1.75, -py);
+  camera.lookAt(target);
+  const { glb, job } = await buildRenderJob(data, scene, { style: 'infill', housingProofLook: { noContext: true, omitParkedCars: true } });
+  const anchors = [[5, 2], [8, 4], [12, 2], [16, 6]].map(([e, n], i) => {
+    const [a, b] = local(e!, n!);
+    return { id: `bed-${i}`, position_ft: [a! / .3048, b! / .3048, .16 / .3048] as [number, number, number], expected_px: {} };
+  });
+  const captured = withLiveViewCamera({ ...job, cameras: [], anchors }, cameraFromLiveView(camera, target, 3840, 2160));
+  const visible = captured.anchors.filter(a => {
+    const [u, v] = a.expected_px['live-view']!;
+    return u >= 0 && u < 3840 && v >= 0 && v < 2160;
+  });
+  expect(visible.length).toBeGreaterThanOrEqual(3);
+  const output = process.env.BIOGARDEN_PROOF_DIR!;
+  await mkdir(output, { recursive: true });
+  await writeFile(`${output}/scene.glb`, new Uint8Array(glb));
+  await writeFile(`${output}/render-job.json`, JSON.stringify({ ...captured, anchors: visible }, null, 2));
+}, 90_000);

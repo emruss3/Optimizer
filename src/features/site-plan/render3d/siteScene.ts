@@ -5,6 +5,7 @@ import { turfContact, turfPatch } from './turfContact';
 //
 // The model is built with z up, in local metres, and stood up for the
 // renderer (y up) by the root group.
+import { biogardenPlanting } from './biogarden';
 import * as THREE from 'three';
 import polygonClipping, { type Polygon as ClipPolygon } from 'polygon-clipping';
 import { isResidentialCladding } from './residentialCladding';
@@ -853,7 +854,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     // under an approach slab nothing else is drawn: the lawn, a driveway, or the plan's own walk at the same height
     // (two coincident surfaces shadow each other black in Cycles: The Lanes front entry, 11-30)
-    const groundSheet = owner === 'ground' || key === 'grass|flat' || key === 'soil|flat' || key.endsWith('|fringe');
+    const groundSheet = owner === 'ground' || key === 'grass|flat' || key === 'soil|flat' || (key === 'mulch|flat' && owner.startsWith('stormwater:')) || key.endsWith('|fringe');
     if ((cuts.length || poolCuts.length) && (groundSheet || owner.startsWith('driveway:') || walkSurface || /^pavement:.*(path|walk)/i.test(owner))) {
       const clipped = cutGround(painted, groundSheet ? [...cuts, ...poolCuts] : owner.startsWith('driveway:') ? apronCuts : cuts);
       if (clipped !== painted) painted.dispose();
@@ -1192,12 +1193,16 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         .filter(clip => overlapsBbox(outline, clip));
       const pieces = clips.length ? polygonClipping.difference(outline, ...clips) : [outline];
       const top = GROUND.greenspace + (basin ? 0.02 : 0.01);
-      const color: RGBA = basin ? [105, 100, 76, 255] : [113, 124, 80, 255];
+      const color: RGBA = basin ? [147, 126, 108, 255] : [113, 124, 80, 255];
       for (const [index, piece] of pieces.entries()) {
         owner = `stormwater:${p.id ?? p.label}:${index}`;
-        put(basin ? 'soil|flat' : 'grass|flat',
+        put(basin ? 'mulch|flat' : 'grass|flat',
           prism(piece.map(r => r.map(([x, y]) => [x, y, top - 0.01])), 0.01), color);
-        put('plain|sheet', wetlandPlants(piece, groundAt, owner, top), basin ? [131, 128, 82, 255] : [122, 134, 76, 255], true);
+        if (basin) {
+          owner = `${owner}:planting`;
+          put('plain|sheet', biogardenPlanting(piece, (x, y) => groundAt(x, y) + top, owner, opts.light),
+            [255, 255, 255, 255], true);
+        }
       }
       continue;
     }
