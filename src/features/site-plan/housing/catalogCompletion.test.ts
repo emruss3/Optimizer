@@ -31,11 +31,11 @@ function plan() {
 }
 
 describe('complete authored housing catalog', () => {
-  it('registers 32 distinct authored concepts', () => {
+  it('registers 39 distinct authored concepts', () => {
     // Pocket Cottage (tn-pocket-cottage-v1) is an extra catalogue concept on this branch; West Heiman types A, C, D, G
     // and H (the 06/17/2025 presentation set, 11-30) complete The Lanes' eight types.
-    expect(HOME_DESIGNS).toHaveLength(32);
-    expect(new Set(HOME_DESIGNS.map(h => h.id)).size).toBe(32);
+    expect(HOME_DESIGNS).toHaveLength(39);
+    expect(new Set(HOME_DESIGNS.map(h => h.id)).size).toBe(39);
     expect(HOME_DESIGNS.some(h => h.id === 'tn-pocket-cottage-v1')).toBe(true);
   });
 
@@ -76,16 +76,31 @@ describe('complete authored housing catalog', () => {
   });
 
   it.each(PORTFOLIO_PLACEMENT_DESIGNS)('places $name with its own mesh and refuses undersized or inaccessible lots', home => {
-    const { house, elements: all } = plan();
-    const elements = all.filter(el => el.id !== 'link' && el.id !== 'alley');
-    const boundary = area('boundary', 'Boundary', 'other', 0, 0, 72, 108).geometry;
-    const applied = commitConcept(home.id, house.id, elements, boundary, 35);
+    const side = home.parking === 'side';
+    const rear = home.parking === 'rear';
+    const width = home.id.includes('br02') ? 186 : home.id.includes('br01') ? 150 : side ? 98 : 90;
+    const depth = side ? 130 : 124;
+    const lot = area('test-lot-1', 'Lot 1', 'other', 0, 0, width, depth, { homeSetbacksFt: setbacks });
+    const house = area('test-pad-1', 'House 1', 'building', 8, 17, width-16, depth-34, { house: true, lotId: lot.id });
+    const street = area('street', 'Front street', 'road', -21, -16, width+42, 16);
+    const alley = area('alley', 'Rear alley', 'road', -21, depth, width+42, 14, { kind: 'alley' });
+    const connection = area('link', 'Paved link', 'circulation', -21, -2, 11, depth+7);
+    const elements = [lot, house, street, ...(rear ? [alley, connection] : [])];
+    const boundary = area('boundary', 'Boundary', 'other', 0, 0, width, depth).geometry;
+    const applied = commitConcept(home.id, house.id, elements, boundary, 49);
     if (!applied.ok) throw new Error(applied.reason);
     const selected = applied.elements.find(el => el.id === house.id)!;
     expect(selected.properties.housingHeatedSf).toBeUndefined();
     expect(selected.properties.homeVehicle3857).toBeDefined();
     expect(applied.elements.some(e => e.name === 'Driveway' && e.id.startsWith(house.id + '-home-'))).toBe(true);
     expect(applied.elements.some(e => e.name === 'Walk' && e.id.startsWith(house.id + '-home-'))).toBe(true);
+    expect(applied.elements.some(e => e.properties.homeManeuveringCourt === true)).toBe(side);
+    if (rear) {
+      expect(commitConcept(home.id, house.id, elements.filter(e => e.id !== 'alley'), boundary, 49))
+        .toMatchObject({ ok: false, reason: expect.stringMatching(/alley/) });
+      expect(commitConcept(home.id, house.id, elements.filter(e => e.id !== 'link'), boundary, 49))
+        .toMatchObject({ ok: false, reason: expect.stringMatching(/alley/) });
+    }
     expect(buildMassingData(applied.elements).portfolioExteriors).toEqual([
       expect.objectContaining({ id: house.id, slug: home.exteriorAsset!.slug }),
     ]);

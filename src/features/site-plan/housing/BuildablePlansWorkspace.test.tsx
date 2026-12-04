@@ -129,7 +129,7 @@ it.each([null, '661807', '667753'])('starts with Middle Tennessee and The Lanes 
   expect(list.getAllByRole('listitem')).toHaveLength(8);
   expect(list.getAllByRole('button', { name: /Choose for a lot/ })).toHaveLength(8);
   expect(screen.getAllByTestId(/^original-home-/)).toHaveLength(10);
-  expect(within(screen.getByTestId('original-home-gh01')).queryByRole('button', { name: /Choose for a lot/ })).not.toBeInTheDocument();
+  expect(within(screen.getByTestId('original-home-gh01')).getByRole('button', { name: /Choose.*for a lot/ })).toBeVisible();
   expect(screen.queryByTestId('published-plan-36098DK')).not.toBeInTheDocument();
   expect(screen.queryByTestId('plans-lib-tn-court-cottage-v1')).not.toBeInTheDocument();
   expect(screen.queryByTestId('plans-lib-tn-oakview-mews-v1')).not.toBeInTheDocument();
@@ -154,13 +154,12 @@ it('lets people browse either featured collection and return to the combined vie
 });
 
 
-it('opens the three mesh-backed studies in the lot designer without offering unregistered meshes', () => {
+it('opens every Middle Tennessee design in the lot designer with its own model ID', () => {
   window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
   const onOpenLotDesigner = vi.fn();
   render(<BuildablePlansWorkspace elements={houses} onOpenLotDesigner={onOpenLotDesigner} />);
-  for (const [slug, id] of [['ga02', 'tn-middle-ga02-v1'], ['mj01', 'tn-middle-mj01-v1'], ['mj02', 'tn-middle-mj02-v1']]) {
+  for (const slug of ['br01','br02','gh01','gh02','fr01','fr02','mj01','mj02','ga01','ga02']) {
     fireEvent.click(within(screen.getByTestId('original-home-' + slug)).getByRole('button', { name: /choose.*for a lot/i }));
-    expect(onOpenLotDesigner).toHaveBeenLastCalledWith({ designId: id });
+    expect(onOpenLotDesigner).toHaveBeenLastCalledWith({ designId: 'tn-middle-' + slug + '-v1' });
   }
-  expect(within(screen.getByTestId('original-home-br01')).getByText(/placement not available/i)).toBeVisible();
 });

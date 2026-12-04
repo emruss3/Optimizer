@@ -6,12 +6,17 @@ export type PortfolioExterior = {
   heightFt: number;
   screen: Rect;
   entry: Point;
-  garage: Array<{ at: Point; width: number }>;
+  garage: Array<{ at: Point; width: number; face?: 'front' | 'back' | 'right' }>;
+  /** Width-checked turn pad and drive centre for a side-facing vehicle door. */
+  court?: { apron: Rect; driveStart: Point; driveWidth: number };
+  revisionNote?: string;
+  detachedGarage?: true;
 };
 type Study = {
   name: string;
   setting: string;
   footprints: Rect[];
+  access?: 'rear' | 'side';
   exterior: PortfolioExterior;
 };
 
@@ -19,6 +24,58 @@ type Study = {
  * site's coordinate datum. Footprints are slab/plinth rectangles, and thresholds are taken from
  * door panels and the outer stair treads. The roof-inclusive envelope is a conservative fit screen. */
 const STUDIES: Study[] = [
+  {
+    name: 'Lockwood Gables', setting: 'Brentwood', access: 'side',
+    footprints: [[0, 0, 20, 31], [20, 4.6, 6, 35], [26, -.9, 25.4, 37], [51.4, 2.15, 12.2, 36], [63.6, 4.1, 12.6, 24], [52, 44, 26, 26]],
+    exterior: { slug: 'br01', detachedGarage: true, heightFt: 36, screen: [-.8, -6, 79.6, 76.7],
+      entry: [45.83, -5.93], garage: [{ at: [78, 57], width: 16, face: 'right' }],
+      court: { apron: [78, 44, 26, 26], driveStart: [97, 44], driveWidth: 13 },
+      revisionNote: 'Placement version adds a detached side-load garage behind the rendered house.', sha256: '8a2f018c442b2f68e8c7720f78d192b498729c8f8d7526d235e4e7881f832b56' },
+  },
+  {
+    name: 'Harpeth Manor', setting: 'Brentwood', access: 'side',
+    footprints: [[0, 7, 13, 25], [13, 9.6, 11, 29], [18, 6.2, 14, 11], [25, 1.8, 13.5, 37], [38.5, 5, 32, 39], [70.5, 1.45, 17, 39], [87.5, 13.4, 9.5, 25], [-42, 43, 24, 28]],
+    exterior: { slug: 'br02', detachedGarage: true, heightFt: 42.8, screen: [-42.7, 0, 140.6, 71.7],
+      entry: [53.25, .12], garage: [{ at: [-18, 57], width: 16, face: 'right' }],
+      court: { apron: [-18, 43, 27, 28], driveStart: [-9, 43], driveWidth: 15 },
+      revisionNote: 'Placement version adds a detached garage that opens toward its side court.', sha256: 'fba37481720fdcc54ab4711f8e19b2d73668473903ccffaebc52b44956bb8dad' },
+  },
+  {
+    name: 'Warwick Tudor', setting: 'Green Hills', access: 'rear',
+    footprints: [[0, 0, 28, 26], [27.75, 7.6, 9.72, 17.1], [37.2, -9.6, 26, 26]],
+    exterior: { slug: 'gh01', heightFt: 33.65, screen: [-.8, -11.1, 64.8, 38],
+      entry: [24.23, -1.34], garage: [{ at: [50.2, 16.75], width: 16.24, face: 'back' }],
+      revisionNote: 'Placement version retains the side façade and adds an alley-facing door to the garage wing.', sha256: '1cc75049412e7a8285b81d2a6cc7daff67a169b4639e03e3032cbbfa7cca5da4' },
+  },
+  {
+    name: 'Belmont Terrace', setting: 'Green Hills',
+    footprints: [[.52, 1.34, 28.16, 37]],
+    exterior: { slug: 'gh02', heightFt: 28.55, screen: [-.2, -.26, 29.65, 38.85],
+      entry: [2.95, .17], garage: [{ at: [14.6, 1.34], width: 18 }],
+      revisionNote: 'Placement version adds a recessed pedestrian entry next to the front garage.', sha256: 'a88a3149a0ba784991b2fd688d9fd601f441ea4aba7f8fef719c1eb301dce0a7' },
+  },
+  {
+    name: 'Conar Corner House', setting: 'Franklin', access: 'rear',
+    footprints: [[0, 0, 17, 39], [17, 3, 29, 38], [25, -1.15, 19.7, 24], [17, 45, 24, 24]],
+    exterior: { slug: 'fr01', detachedGarage: true, heightFt: 35.7, screen: [-.9, -11.9, 53.7, 81.6],
+      entry: [29.77, -11.77], garage: [{ at: [29, 69], width: 16, face: 'back' }],
+      revisionNote: 'Placement version adds a detached rear garage with alley access.', sha256: 'a885547bca42947b70aeb1ecf21b09da8afc4c43d0bb1459753f6ff19099d26b' },
+  },
+  {
+    name: 'Hardeman Revival', setting: 'Franklin', access: 'rear',
+    footprints: [[0, 0, 31, 38], [3.5, 42, 24, 24]],
+    exterior: { slug: 'fr02', detachedGarage: true, heightFt: 33.4, screen: [-1, -12.25, 33.1, 79],
+      entry: [6.88, -12.12], garage: [{ at: [15.5, 66], width: 16, face: 'back' }],
+      revisionNote: 'Placement version adds a detached rear garage with alley access.', sha256: '3f8a0a4a5ed733e1b8f4a342bee4a5a6694b2f157a54a73dffc27993ff885ff4' },
+  },
+  {
+    name: 'Paddock Courtyard Villa', setting: 'Gallatin', access: 'side',
+    footprints: [[0, 0, 28.2, 38], [4, 42, 24, 24]],
+    exterior: { slug: 'ga01', detachedGarage: true, heightFt: 27.6, screen: [-1.2, -10, 30.6, 76.7],
+      entry: [14.71, -9.92], garage: [{ at: [28, 54], width: 16, face: 'right' }],
+      court: { apron: [28, 42, 26, 24], driveStart: [47, 42], driveWidth: 13 },
+      revisionNote: 'Placement version adds a detached side-load garage and a motor court.', sha256: 'b3dce6da0fe6ccb590a36bf697c50b407423face43975870e45970c6b485bfb4' },
+  },
   {
     name: 'Dogwood Craftsman', setting: 'Mount Juliet',
     footprints: [[0, 0, 16.8, 38], [16.8, 1.7, 13.4, 36], [30.2, -0.08, 18.6, 38]],
@@ -29,7 +86,7 @@ const STUDIES: Study[] = [
   {
     name: 'Gladeview Colonial', setting: 'Mount Juliet',
     footprints: [[2, 4, 28, 38], [26.7, 2.3, 16.7, 34], [32.7, -0.97, 16.35, 39], [0, -4.2, 24.5, 22], [24.5, 0.08, 8.2, 14]],
-    exterior: { slug: 'mj02', heightFt: 28.7, screen: [-0.74, -5, 50.55, 47.75],
+    exterior: { slug: 'mj02', heightFt: 28.7, screen: [-0.92, -5, 50.86, 47.75],
       entry: [28.28, -4.88], garage: [{ at: [12.105, -4.245], width: 18.85 }],
       sha256: 'c92bfa41aabd96817e23e4c65f863b3c4b18afd2d96a32340b0aeb0e1cbfc3d1' },
   },
@@ -42,18 +99,22 @@ const STUDIES: Study[] = [
   },
 ];
 
-export const PORTFOLIO_PLACEMENT_DESIGNS: HomeDesign[] = STUDIES.map(({ name, setting, footprints, exterior }) => ({
+export const PORTFOLIO_PLACEMENT_DESIGNS: HomeDesign[] = STUDIES.map(({ name, setting, footprints, exterior, access }) => ({
   id: 'tn-middle-' + exterior.slug + '-v1', name, setting: 'Middle Tennessee · ' + setting,
-  description: 'Authored exterior study. The reference floor plans are separate and do not supply an interior or conditioned area for this model.',
-  access: 'Front garage and separate entry walk. Both approaches are checked against the drawn lot.',
+  description: [exterior.revisionNote, 'Authored exterior study. The reference floor plans are separate and do not supply an interior or conditioned area for this model.'].filter(Boolean).join(' '),
+  access: access === 'rear' ? 'Rear garage needs a mapped alley connected to the street. The entry walk is separate.'
+    : access === 'side' ? 'Side garage needs a clear on-lot court and a driveway that reaches the street.'
+    : 'Front garage and separate entry walk. Both approaches are checked against the drawn lot.',
   exteriorAsset: exterior,
   heights: [10.5, 9.5], levels: [{ name: 'Main', rooms: [], links: [] }, { name: 'Upper', rooms: [], links: [] }],
   volumes: footprints.map(rect => ({ rect, first: 0, count: 1, ridge: 'flat', pitch: 0, finish: 'lap' })),
-  doors: [], porches: [], parking: 'front', cars: 2, palette: ['#b8b0a5', '#ddd8ce', '#554f4a'],
+  doors: [], porches: [], parking: access ?? 'front', cars: 2, palette: ['#b8b0a5', '#ddd8ce', '#554f4a'],
 }));
 
 export const portfolioPlacementId = (slug: string) =>
   PORTFOLIO_PLACEMENT_DESIGNS.find(home => home.exteriorAsset?.slug === slug)?.id;
+
+export const portfolioPlacementRevisionNote = (slug: string) => STUDIES.find(study => study.exterior.slug === slug)?.exterior.revisionNote;
 
 export const portfolioExteriorUrl = (slug: string) =>
   `${import.meta.env.BASE_URL}home-designs/middle-tennessee/placement/${slug}-v1.glb`;

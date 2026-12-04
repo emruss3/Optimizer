@@ -16,6 +16,30 @@ describe('authored Middle Tennessee exterior meshes', () => {
     expect(json.meshes.length).toBeGreaterThan(10);
     expect(json.buffers[0].uri).toBeUndefined();
     expect(json.images.every((im: { bufferView: number }) => Number.isInteger(im.bufferView))).toBe(true);
+    // Read local metre bounds from glTF's mesh accessors, respecting node transforms.
+    const bounds = new THREE.Box3();
+    const modelAxis = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+    const vertex = (v: number[]) => new THREE.Vector3().fromArray(v);
+    const visit = (index: number, parent: THREE.Matrix4) => {
+      const n = json.nodes[index];
+      const local = n.matrix ? new THREE.Matrix4().fromArray(n.matrix) :
+        new THREE.Matrix4().compose(vertex(n.translation ?? [0, 0, 0]),
+          new THREE.Quaternion().fromArray(n.rotation ?? [0, 0, 0, 1]), vertex(n.scale ?? [1, 1, 1]));
+      const transform = parent.clone().multiply(local);
+      if (n.mesh != null) for (const primitive of json.meshes[n.mesh].primitives) {
+        const a = json.accessors[primitive.attributes.POSITION];
+        bounds.union(new THREE.Box3(vertex(a.min), vertex(a.max)).applyMatrix4(transform));
+      }
+      for (const child of n.children ?? []) visit(child, transform);
+    };
+    for (const node of json.scenes[json.scene ?? 0].nodes) visit(node, modelAxis);
+    const [x, y, w, d] = source.screen;
+    expect(bounds.min.x / .3048).toBeGreaterThanOrEqual(x - .001);
+    expect(bounds.min.y / .3048).toBeGreaterThanOrEqual(y - .001);
+    expect(bounds.max.x / .3048).toBeLessThanOrEqual(x + w + .001);
+    expect(bounds.max.y / .3048).toBeLessThanOrEqual(y + d + .001);
+    expect(bounds.max.z / .3048).toBeLessThanOrEqual(source.heightFt + .001);
+
   });
 
   it('converts glTF Y-up and -Z depth to the rotated lot frame at pad height, without rescaling', () => {
