@@ -288,6 +288,9 @@ function cards(form: TreeForm): THREE.BufferGeometry {
   return g;
 }
 
+/** Trees modelled in full in the live viewer; the rest are picture cards (SiteModelOptions.interactive). */
+export const INTERACTIVE_TREES = 64;
+
 export interface SiteModelOptions {
   /** Canopies let the ground show through a little: for a plan seen from above. */
   canopyOpacity?: number;
@@ -313,6 +316,11 @@ export interface SiteModelOptions {
   /** A lighter model of the same plan, for a device that draws on its processor
    *  (render3d/quality): the site's trees as painted cards, no shrubs, plain neighbours. */
   light?: boolean;
+  /** The live viewer: the trees nearest the site are modelled in full and the rest are drawn as pictures of the same
+   *  trees on crossed cards, so a large plan stays smooth to orbit (owner, 12-04: "The 3D viewer is incredibly slow and
+   *  choppy"; a 125-lot plan drew 5.2 M triangles, 4 M of them trees, each also drawn into the shadow map). Stills,
+   *  exports and the deck keep every tree modelled. */
+  interactive?: boolean;
   /** Keep each part with its feature and material slot, for an export (render3d/exportJob). */
   keepParts?: boolean;
   /** A picture for a sheet, where the reader must see at once which land is the scheme's: the
@@ -1593,7 +1601,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const opacity = opts.canopyOpacity ?? 1;
     const kinds = opts.review ? [] : ['Ash Medium', 'Oak Medium', 'Ash Large', 'Oak Small', 'Ash Small'].map((p, i) => grow(p, 1200 + i * 37, opacity)).filter((t): t is TreeForm => !!t);
     const standing = baseTrees.slice();
-    const plantBudget = opts.light ? 48 : Infinity;
+    const plantBudget = opts.light ? 48 : opts.interactive && !opts.keepParts ? INTERACTIVE_TREES : Infinity;
     const bushes = opts.review ? [] : ['Bush 1', 'Bush 3', 'Bush 1'].map((p, i) => grow(p, 400 + i * 11, 1, true)).filter((t): t is TreeForm => !!t);
     for (const form of [...kinds, ...bushes]) {
       for (const asset of [form.wood, form.leaves, form.bark, form.leaf, form.leafDepth]) owned.add(asset);
@@ -1668,7 +1676,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       place(kinds, detail.map(([x, y, r], i) => ({ x, y, r: r * CROWN_DRAWN, tint: GREENS[(i * 7) % GREENS.length] ?? [255, 255, 255] })), 0.1);
       if (ranked !== standing) plant(ranked.slice(plantBudget).map(([x, y, r]) => [x, y, r * 1.12]), 'site-trees', true);
       if (bushes.length) {
-        const shrubs = opts.light && plantedShrubs.length > 144 ? [...plantedShrubs].sort((a, b) => distance(a) - distance(b)).slice(0, 144) : plantedShrubs;
+        const shrubs = (opts.light || (opts.interactive && !opts.keepParts)) && plantedShrubs.length > 144 ? [...plantedShrubs].sort((a, b) => distance(a) - distance(b)).slice(0, 144) : plantedShrubs;
         place(bushes, shrubs.map(([x, y, r]) => ({ x, y, r: r * 1.7 })), opts.flatDisplayGround ? 0.06 : 0.25, 'shrub');
       }
     } else {

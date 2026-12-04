@@ -357,7 +357,7 @@ export const OverviewPage: React.FC<{
   impact: ImpactState;
   land?: LandState;
   assumptions: string;
-  renders: { massing: boolean; finalRender: boolean; still: StillState };
+  renders: { massing: boolean; finalRender: boolean; still: StillState; onRetry?: () => void };
   onGo: (t: ProjectTab) => void;
   onPrice: () => void;
   /** the detailed model's answer, once ready (audit db04c14) */
@@ -381,7 +381,16 @@ export const OverviewPage: React.FC<{
           <div className="relative h-[618px] overflow-hidden rounded-lg bg-gray-100" data-testid="overview-render-thumb">
             {renders.still.status === 'done'
               ? <img src={renders.still.src} alt="Massing preview, hero view" className="h-full w-full object-cover" />
-              : <div className="flex h-full items-center justify-center text-sm text-gray-500">{renders.still.status === 'loading' ? <ProgressRing label="Drawing the massing" typicalMs={6000} size={64} /> : renders.massing ? 'Massing preview' : 'No building drawn'}</div>}
+              : <div className="flex h-full items-center justify-center text-sm text-gray-500" data-testid="overview-render-state" data-state={renders.still.status}>
+                  {renders.still.status === 'loading' || (renders.still.status === 'idle' && renders.massing)
+                    ? <ProgressRing label="Drawing the massing" typicalMs={9000} size={64} />
+                    : renders.still.status === 'error'
+                      ? <span className="flex flex-col items-center gap-2 text-center">
+                          <span>The massing preview could not be drawn in this browser just now.</span>
+                          {renders.onRetry && <button type="button" className="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-[13px] text-gray-800 hover:bg-gray-50" data-testid="overview-render-retry" onClick={renders.onRetry}>Try again</button>}
+                        </span>
+                      : renders.massing ? 'Massing preview' : 'No building drawn'}
+                </div>}
             <div className="absolute bottom-3 left-3 rounded-md bg-white/90 px-3 py-1.5 shadow-sm">
               <p className="text-[14px] font-semibold text-gray-900">{renders.massing ? 'Massing preview' : 'No building to preview'}</p>
               <p className="text-[12px] text-gray-600">{renders.finalRender ? 'A saved render belongs to this revision.' : 'Final rendering pending'}</p>
