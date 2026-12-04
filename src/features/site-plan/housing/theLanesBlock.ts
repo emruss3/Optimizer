@@ -53,7 +53,7 @@ function fitCircle(pts: P[]): { c: P; r: number } {
   return { c: [mx + uc, my + vc], r: Math.sqrt(uc * uc + vc * vc + (suu + svv) / n) };
 }
 
-export function buildLanesBlock(data: LanesBlockData): LanesBlock {
+export function buildLanesBlock(data: LanesBlockData, useCivilWalks = false): LanesBlock {
   const units = [...data.units].sort((a, b) => a.index - b.index);
   // the rows' frame: u along the rows (west to east), n across them (south to north), from a south-row envelope
   const ref = units.find(u => u.ring2274.length === 5)!.ring2274;
@@ -128,7 +128,11 @@ export function buildLanesBlock(data: LanesBlockData): LanesBlock {
   // the project boundary: the common element alone stops 10 ft past the north row, where Hudson Way's land begins
   const boundary = data.masterParcel ? union(data.commonElement.outer2274, data.masterParcel.outer2274) : data.commonElement.outer2274;
   const site: Element['geometry'] = { type: 'Polygon', coordinates: [to3857(boundary)] } as Element['geometry'];
-  let plan = elements;
+  // Civil walks are added after placement. Do not cut five-foot holes
+  // in the private walks for the legacy sidewalks that won't be retained.
+  let plan = useCivilWalks
+    ? elements.filter(e => e.id !== 'lanes-sidewalk-edith' && e.id !== 'lanes-sidewalk-hudson')
+    : elements;
   const homes: LanesBlock['homes'] = [];
   for (const u of units) {
     const { designId, standIn } = lanesDesignForType(u.type);

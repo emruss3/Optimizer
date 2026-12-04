@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildMassingData, type MassingData } from '../ui/massingData';
+import { pointInPolygon } from '../scene/frame';
 import { lanesReferenceBlock } from '../housing/theLanesRoute';
 import { buildSiteModel } from './siteScene';
 import { GROUND } from './groundLayers';
@@ -53,6 +54,43 @@ describe('source-controlled reference grade', () => {
     expect(m.joints).toBeNull(); // real risers, not scored concrete painted to look like stairs
     m.concrete?.dispose();
   });
+});
+
+it('connects all 20 reference stoops across the removed legacy walk band and meets the draped walk', async () => {
+  const reference = await lanesReferenceBlock();
+  const data = buildMassingData(reference.elements);
+  const model = buildSiteModel(data, { keepParts: true, noContext: true, light: true });
+  try {
+    const grade = gradeMassingSite(data)!;
+    const entries = model.ground.approaches.filter(a => a.kind === 'walk');
+    expect(entries).toHaveLength(20);
+    for (const a of entries) {
+      const paths = data.polygons.filter(p => p.kind === 'walk' && p.id?.startsWith(a.building + '-home-path-'));
+      const [x, y] = a.connection, [sx, sy] = a.threshold;
+      const dx = x - sx, dy = y - sy, length = Math.hypot(dx, dy);
+      const ux = dx / length, uy = dy / length;
+      for (let d = 1.2; d <= 4.35; d += .05) {
+        expect(paths.some(p => pointInPolygon(sx + ux * d, sy + uy * d, p.polygon)), a.building).toBe(true);
+      }
+      const positions = model.parts.find(p => p.owner === a.id && p.slot === 'concrete')!.geometry.getAttribute('position');
+      let left = false, right = false, center = false;
+      for (let i = 0; i < positions.count; i++) {
+        const px = positions.getX(i), py = positions.getY(i), z = positions.getZ(i);
+        const along = (px - x) * ux + (py - y) * uy;
+        if (Math.abs(along) > 1e-4 || z < model.groundAt(px, py) + .20) continue;
+        const cross = (py - y) * ux - (px - x) * uy;
+        expect(z, a.building).toBeCloseTo(model.groundAt(px, py) + GROUND.pavement, 3);
+        if (cross < -.53) right = true;
+        if (cross > .53) left = true;
+        if (Math.abs(cross) < 1e-4) center = true;
+      }
+      expect([left, center, right], a.building).toEqual([true, true, true]);
+      const slab = data.slabs.find(s => s.id === a.building && s.approach?.kind === 'walk')!;
+      expect(a.threshold[2]).toBeCloseTo(grade.pads.get(a.building)! + slab.approach!.threshold, 5);
+    }
+  } finally {
+    model.dispose();
+  }
 });
 
 it('omits speculative lot fences from the reference and still draws them for an ordinary scheme', async () => {
@@ -150,3 +188,43 @@ if (process.env.ROAD_B_PROOF_DIR) it('exports the actual reference curb at wheel
   expect(visible.length).toBeGreaterThanOrEqual(3);
   await writeFile(`${output}/render-job.json`,JSON.stringify({...captured,anchors:visible},null,2));
 },90_000);
+
+if (process.env.STOOP_PROOF_DIR) it('exports close views of the D and B2 stoop joins', async () => {
+  const [THREE, { mkdir, writeFile, copyFile }, { webcrypto }, { buildDrawingScene }, { buildRenderJob, withLiveViewCamera, cameraFromLiveView }] = await Promise.all([
+    import('three'), import('node:fs/promises'), import('node:crypto'), import('../scene/buildScene'), import('./exportJob'),
+  ]);
+  if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { configurable: true, value: webcrypto });
+  const r = await lanesReferenceBlock();
+  const data = buildMassingData(r.elements);
+  const scene = buildDrawingScene({ elements: r.elements, parcelId: '2518-w-heiman', schemeId: 'phase-1-stoop-join' })!;
+  const model = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+  try {
+    const { glb, job } = await buildRenderJob(data, scene, { style: 'infill', housingProofLook: { noContext: true, light: true, omitParkedCars: true } });
+    const root = process.env.STOOP_PROOF_DIR!;
+    for (const index of [37, 41]) {
+      const a = model.ground.approaches.find(a => a.building === `lanes-house-${index}` && a.kind === 'walk')!;
+      const [x, y, z] = a.connection, [sx, sy, sz] = a.threshold;
+      const l = Math.hypot(x - sx, y - sy), ux = (x - sx) / l, uy = (y - sy) / l;
+      const px = x + ux * 2.3 - uy * 1.45, py = y + uy * 2.3 + ux * 1.45;
+      const cam = new THREE.PerspectiveCamera(54, 16 / 9, .09, 1600);
+      const target = new THREE.Vector3((x + sx) / 2, (z + sz) / 2 + .28, -(y + sy) / 2);
+      cam.position.set(px, model.groundAt(px, py) + GROUND.pavement + 1.28, -py);
+      cam.lookAt(target);
+      const anchors = [a.connection, a.threshold, [x + uy * .45, y - ux * .45, z], [x - uy * .45, y + ux * .45, z]]
+        .map((p, i) => ({ id: `stoop-${i}`, position_ft: p.map(t => t / .3048) as [number, number, number], expected_px: {} }));
+      const captured = withLiveViewCamera({ ...job, cameras: [], anchors }, cameraFromLiveView(cam, target, 3840, 2160));
+      for (const anchor of captured.anchors) {
+        const [u, v] = anchor.expected_px['live-view']!;
+        expect(u).toBeGreaterThan(0); expect(u).toBeLessThan(3840);
+        expect(v).toBeGreaterThan(0); expect(v).toBeLessThan(2160);
+      }
+      const output = `${root}/${index}`;
+      await mkdir(output, { recursive: true });
+      if (index === 37) await writeFile(`${output}/scene.glb`, new Uint8Array(glb));
+      else await copyFile(`${root}/37/scene.glb`, `${output}/scene.glb`);
+      await writeFile(`${output}/render-job.json`, JSON.stringify(captured, null, 2));
+    }
+  } finally {
+    model.dispose();
+  }
+}, 90_000);

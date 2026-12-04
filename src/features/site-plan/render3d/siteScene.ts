@@ -768,6 +768,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }) : [];
   const curbCuts = referenceCurbs.flatMap(run => run.cut ? [run.cut] : []);
   const approaches: ApproachAnchor[] = [];
+  const joinedWalks = new Set<RenderSlab>();
   const slabs = data.slabs.map(s => {
     if (!s.approach) return s;
     if (!data.referenceGrade) {
@@ -783,8 +784,26 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const part = s.approach.kind === 'walk' ? 'walk' : 'driveway';
     const onOwnPaving = data.polygons.filter(p => p.kind === part && p.id?.startsWith(`${s.id}-home-path-`));
     if (!onOwnPaving.length) return s;
-    const approach = extendApproachOnPaving(s.approach, (x, y) => onOwnPaving.some(p => pointInPolygon(x, y, p.polygon)),
-      part === 'walk' ? 2.2 : 3);
+    const covered = (x: number, y: number) => onOwnPaving.some(p => pointInPolygon(x, y, p.polygon));
+    const approach = extendApproachOnPaving(s.approach, covered, part === 'walk' ? 2.2 : 3);
+    const dx = approach.end[0] - approach.start[0], dy = approach.end[1] - approach.start[1];
+    const length = Math.hypot(dx, dy);
+    if (part === 'walk' && laid && !opts.flatDisplayGround && length >= 0.18) {
+      // Back off a skewed clipped edge or short break to where the tread
+      // actually lands on its own walk. Don't bridge a void with the stoop.
+      const ux = dx / length, uy = dy / length;
+      for (let back = 0; back <= .64 && length - back >= .18; back += .04) {
+        const end: [number, number] = [approach.end[0] - ux * back, approach.end[1] - uy * back];
+        // Allow a small lateral tolerance for the reconstructed route
+        // (nominal 3.5 ft) and the model's 1.07 m threshold.
+        const fits = Array.from({ length: 11 }, (_, i) => (i / 10 - .5) * (approach.width - .04)).every(d =>
+          covered(end[0] + ux * .01 - uy * d, end[1] + uy * .01 + ux * d));
+        if (!fits) continue;
+        const fitted = { ...s, approach: { ...approach, end, pavement: GROUND.pavement } };
+        joinedWalks.add(fitted);
+        return fitted;
+      }
+    }
     // Reference-grade paving is already on the finished surface. Match its
     // exact datum only when the end lands on the house's own accepted path.
     if (reliefHomes.has(s.id) && onOwnPaving.some(p => pointInPolygon(...approach.end, p.polygon)))
@@ -792,7 +811,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     return approach === s.approach ? s : { ...s, approach };
   });
   const cuts = slabs.flatMap(s => {
-    const cut = s.approach && approachCut(s.approach);
+    const cut = s.approach && approachCut(s.approach, joinedWalks.has(s) ? 0 : undefined);
     return cut ? [cut] : [];
   });
   const poolCuts = data.slabs.flatMap(s => {
@@ -1289,7 +1308,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     approachCounts.set(s.id, count);
     owner = `approach:${s.id}:${count}`;
     const detail = approachGeometry(owner, s.id, s.approach, grade?.pads.get(s.id) ?? 0, groundAt,
-      reliefHomes.has(s.id) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : yardZ } : undefined);
+      reliefHomes.has(s.id) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : yardZ } : undefined,
+      joinedWalks.has(s) ? lattice : undefined);
     if (!s.approach.privateLanding) approaches.push(detail.anchor);
     put('concrete|solid', detail.concrete, s.color, true);
     put('plain|flat', detail.joints, [114, 108, 97, 255], true);
