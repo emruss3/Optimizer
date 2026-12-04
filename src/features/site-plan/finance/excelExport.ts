@@ -1,49 +1,36 @@
 /**
- * The Financials tab as a workbook in the firm's 17-tab proforma format, adapted for a development (finance v5,
- * 2026-12-01). Every input sits once on 07 Assumptions as a blue typed cell with a defined name and its database
- * source beside it; every other figure is a live formula over those names, laid out row by month on 03 Proforma
- * exactly as `devModel.ts` computes it. 12 Tie-Out compares the workbook's own results to the app's figures and
- * counts failures. Rent-roll and T12 tabs (08, 10, 15, 16) belong to acquisitions and are left out.
+ * The Financials tab as a workbook in the owner's reference pro forma format (2026-12-04; inventory in
+ * docs/progress/2026-12-04-excel-format-inventory.md): the same 19 tabs in the same order, the same section letters,
+ * header bands, labels, number formats, fonts, column widths and freeze panes, and direct cell links between tabs
+ * (no defined names). The figures are the app's: every input is typed once (07 Assumptions, the unit mix and rents on
+ * 08, operating costs on 07A) and every other figure is a live formula, laid out by month on 03 Proforma exactly as
+ * `devModel.ts` computes it. 12 Checks compares the workbook's results with the app's figures.
  *
- * Style: Aptos Narrow 10, black title bar, grey header bands, no gridlines, blue = typed input, black = formula,
- * green = cross-tab link, yellow fill = levers, accounting format with dashes for zero, grey 9pt notes.
+ * The reference is an acquisition; the app models a ground-up development. Lines the app has no data for (rent roll,
+ * trailing statements, cash actuals, receivership items) keep their row and label, with the value left blank and a
+ * grey note. Three tab names that carried the reference deal's own periods are generic here: 10 T12 Normalization,
+ * 13 Month 1 Cash Actuals, 13B Month 2 Cash Actuals.
+ *
+ * Style: Aptos Narrow 10; black title bar with white bold 11; grey 9 notes; grey bands with thin top and bottom rules;
+ * accounting format without $ and with negatives in parentheses; blue = typed input, black = formula, green = link to
+ * another tab (01 Deal Summary shows its links black, as the reference does).
  */
 import type ExcelJS from 'exceljs';
 import type { FinancialsResult } from '../api/planFinancials';
-import type { CaseName, FinanceBasis, InputSpec } from './inputs';
-import { runModel, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, residualLand, type ModelKey, type ModelValues } from './devModel';
+import { CASES, type CaseName, type FinanceBasis, type InputSpec } from './inputs';
+import { runModel, residualLand, UNIT_TYPES, UNIT_LABEL, type ModelKey, type ModelValues } from './devModel';
 
+/* ------------------------------------------------------------------------------------------------------------------
+ * Shared helpers. The for-sale workbook (forSaleExcel.ts) builds on these; they are kept as they were.
+ * ---------------------------------------------------------------------------------------------------------------- */
 export const FONT = 'Aptos Narrow';
 const BLUE = 'FF0000FF', GREEN = 'FF008000', GREY = 'FF808080', BAND = 'FFD9D9D9', LEVER = 'FFFFF2CC';
 export const ACCT = '_($* #,##0_);_($* (#,##0);_($* "-"??_);_(@_)';
 export const NUM = '#,##0;(#,##0);"-"';
 export const PCT = '0.00%';
 export const MULT = '0.00"x"';
-/** months modelled on 03 Proforma: holds and construction periods up to 228 months, plus 12 for forward NOI */
-export const MONTHS = 240;
-/** annual columns on 03 Proforma (years 0 to 10, hold months only), between the total and the months */
-const ANNUAL_YEARS = 11;
-const FIRST_ANNUAL_COL = 4; // D
-const FIRST_MONTH_COL = FIRST_ANNUAL_COL + ANNUAL_YEARS; // O
 
 export function colName(i: number): string { let s = ''; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
-const MC = (m: number) => colName(FIRST_MONTH_COL + m);
-const AC = (y: number) => colName(FIRST_ANNUAL_COL + y);
-const LAST = MC(MONTHS);
-
-export interface WorkbookInput {
-  landBasis?: string;
-  askingPrice?: number | undefined;
-  basis: FinanceBasis;
-  cases: Record<CaseName, ModelValues>;
-  current: CaseName;
-  address: string;
-  zoning: string | null;
-  planLine: string | null;
-  fin: FinancialsResult;
-  /** the Development Budget's line items for the current case (hard and soft), when the template loaded */
-  budgetDetail?: { source: string; hard: Array<{ group: string; line: string; amount: number; source: string }>; soft: Array<{ line: string; amount: number; source: string }> } | undefined;
-}
 
 type WS = ExcelJS.Worksheet;
 export function sheet(wb: ExcelJS.Workbook, name: string, title: string, widths: number[], zoom = 115): WS {
@@ -83,20 +70,140 @@ export function put(ws: WS, ref: string, v: number | string | { formula: string 
 }
 export const f = (formula: string) => ({ formula });
 
-const unitFmt = (s: InputSpec) => (s.unit === 'pct' ? PCT : s.unit === 'multiple' ? MULT : s.unit === 'months' || s.unit === 'years' || s.unit === 'units_month' || s.unit === 'per100' ? '0.000' : ACCT);
-const wbFmt = (u: string) => (u === 'ratio' ? MULT : unitFmt({ unit: u } as InputSpec));
-const unitText: Record<string, string> = { ratio: '×', usd: '$', usd_month: '$ / month', usd_unit_yr: '$ / unit / year', pct: '%', psf: '$ / GSF', months: 'months', years: 'years', units_month: 'units / month', multiple: '×', per100: '$ per $100 assessed' };
-const LEVERS: ModelKey[] = ['land', 'hard_cost_psf', 'exit_cap', 'rent_1br', 'rent_2br', 'loan_ltc', 'vacancy'];
+/* ------------------------------------------------------------------------------------------------------------------
+ * The reference format
+ * ---------------------------------------------------------------------------------------------------------------- */
+/** accounting without a currency sign: negatives in parentheses, a dash for zero */
+export const ACC = '_(* #,##0_);_(* (#,##0);_(* -??_);_(@_)';
+export const ACC2 = '_(* #,##0.00_);_(* (#,##0.00);_(* -??_);_(@_)';
+export const P1 = '0.0%';
+export const P2 = '0.00%';
+export const X2 = '0.00x';
+const N0 = '0', N1 = '#,##0.0', N3 = '0.000', MY = 'mmm-yy';
+const WHITE = 'FFFFFFFF', BLACK = 'FF000000';
 
-/** 03 Proforma row numbers */
-const R = {
-  m: 4, open: 5, occ: 6, occLag: 7, rentG: 8, expG: 9, gpr: 10, collected: 11, vac: 12, conc: 13, credit: 14, bad: 15, other: 16, egi: 17,
-  fixed: 18, payroll: 19, mgmt: 20, tax: 21, noi: 22, am: 23, spend: 24, loanFee: 25, carry: 26, hold: 27, draw: 28, interest: 29, balance: 30,
-  gross: 31, selling: 32, payoff: 33, cf: 34, cum: 35, year: 36, cfBear: 63, cfBull: 64,
-  contrib: 38, distr: 39, prefAcc: 40, pref1: 41, hurdle1: 42, cap1: 43, prefPaid: 44, capPaid: 45, tier1: 46, after1: 47, tier2: 48, tier3: 49,
-  pool: 50, promote: 51, capEnd: 52, prefEnd: 53, hurdleEnd: 54, lpIn: 55, gpIn: 56, lpOut: 57, gpCoOut: 58, lpNet: 59, gpCoNet: 60, gpNet: 61,
+/** the tabs, in the reference's order (14 sits last) */
+export const SHEETS = {
+  s01: '01 Deal Summary', s02: '02 Audit Findings', s03: '03 Proforma', s04: '04 Returns', s05: '05 Capex & Basis', s06: '06 Tax Sensitivity',
+  s07: '07 Assumptions', s07a: '07A Opex Build', s08: '08 Rent Roll Audit', s08b: '08B Resident Schedule', s09: '09 Rent Comps',
+  s10: '10 T12 Normalization', s11: '11 Pricing', s12: '12 Checks', s13: '13 Month 1 Cash Actuals', s13b: '13B Month 2 Cash Actuals',
+  s15: '15 Cash Ledger', s16: '16 Historical Performance', s14: '14 Market & Sale Comps',
 } as const;
-const P = (row: number) => `'03 Proforma'!$${MC(0)}$${row}:$${LAST}$${row}`;
+export const SHEET_ORDER: string[] = Object.values(SHEETS);
+
+export interface WorkbookInput {
+  landBasis?: string;
+  askingPrice?: number | undefined;
+  basis: FinanceBasis;
+  cases: Record<CaseName, ModelValues>;
+  current: CaseName;
+  address: string;
+  zoning: string | null;
+  planLine: string | null;
+  fin: FinancialsResult;
+  /** the Development Budget's line items for the current case (hard and soft), when the template loaded */
+  budgetDetail?: { source: string; hard: Array<{ group: string; line: string; amount: number; source: string }>; soft: Array<{ line: string; amount: number; source: string }> } | undefined;
+}
+
+type Val = number | string | { formula: string } | null | undefined;
+interface St {
+  fmt?: string | undefined;
+  /** in = typed input (blue), fx = formula (black), ln = link to another tab (green); default: numbers blue, pure links green */
+  k?: 'in' | 'fx' | 'ln' | undefined;
+  b?: boolean | undefined; i?: boolean | undefined; sz?: number | undefined; grey?: boolean | undefined; white?: boolean | undefined;
+  ind?: number | undefined; al?: 'left' | 'center' | 'right' | undefined; va?: 'top' | 'middle' | 'bottom' | undefined; wrap?: boolean | undefined;
+  top?: boolean | undefined; dbl?: boolean | undefined; rule?: boolean | undefined; fill?: string | undefined;
+}
+const CROSS_LINK = /^'([^']+)'!\$?[A-Z]+\$?\d+$/;
+const crossLink = (ws: WS, formula: string) => { const m = CROSS_LINK.exec(formula); return !!m && m[1] !== ws.name; };
+const thin = { style: 'thin' as const }, dbl = { style: 'double' as const };
+
+function cell(ws: WS, ref: string, v: Val, st: St = {}) {
+  const c = ws.getCell(ref);
+  if (v !== undefined) c.value = v === null ? null : typeof v === 'object' ? { formula: v.formula } : v;
+  const isF = !!v && typeof v === 'object';
+  let color: string | undefined;
+  if (st.white) color = WHITE;
+  else if (st.grey) color = GREY;
+  else if (st.k === 'in' || (st.k === undefined && typeof v === 'number')) color = BLUE;
+  else if (st.k === 'ln' || (st.k === undefined && isF && crossLink(ws, (v as { formula: string }).formula) && ws.name !== SHEETS.s01)) color = GREEN;
+  c.font = { name: FONT, size: st.sz ?? (st.grey && !st.b ? 9 : 10), bold: !!st.b, italic: !!st.i, ...(color ? { color: { argb: color } } : {}) };
+  if (st.fmt) c.numFmt = st.fmt;
+  if (st.fill) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: st.fill } };
+  if (st.top || st.dbl || st.rule) c.border = { ...(st.top || st.dbl ? { top: thin } : {}), ...(st.dbl ? { bottom: dbl } : st.rule ? { bottom: thin } : {}) };
+  if (st.ind || st.al || st.va || st.wrap) c.alignment = { ...(st.al ? { horizontal: st.al } : st.ind ? { horizontal: 'left' as const } : {}), ...(st.ind ? { indent: st.ind } : {}), ...(st.va ? { vertical: st.va } : {}), ...(st.wrap ? { wrapText: true } : {}) };
+}
+const fx = (formula: string) => ({ formula });
+const abs = (col: string | number, row: number) => `$${typeof col === 'number' ? colName(col) : col}$${row}`;
+const at = (sh: string, a: string) => `'${sh}'!${a}`;
+
+function mk(wb: ExcelJS.Workbook, name: string, widths: number[], zoom = 115, freeze?: [number, number]): WS {
+  const view = freeze
+    ? { state: 'frozen' as const, xSplit: freeze[0], ySplit: freeze[1], topLeftCell: `${colName(freeze[0] + 1)}${freeze[1] + 1}`, zoomScale: zoom, zoomScaleNormal: zoom, showGridLines: true }
+    : { state: 'normal' as const, zoomScale: zoom, zoomScaleNormal: zoom, showGridLines: true };
+  const ws = wb.addWorksheet(name, { views: [view] });
+  ws.properties.defaultRowHeight = 15;
+  // exceljs drops a width of exactly 9 as its default; 9.01 keeps the reference's narrow columns
+  widths.forEach((w, i) => { if (w > 0) ws.getColumn(i + 1).width = w === 9 ? 9.01 : w; });
+  return ws;
+}
+/** the black title bar across B..last */
+function title(ws: WS, row: number, t: string, last: number) {
+  for (let c = 2; c <= last; c++) cell(ws, `${colName(c)}${row}`, c === 2 ? t : undefined, { b: true, white: true, sz: 11, fill: BLACK });
+}
+function note(ws: WS, ref: string, t: string, st: St = {}) { cell(ws, ref, t, { grey: true, ...st }); }
+/** a grey header band over B..last (or from..last): labels by column number, figures centred */
+function bandRow(ws: WS, row: number, labels: Record<number, string>, last: number, from = 2, st: St = {}) {
+  for (let c = from; c <= last; c++) {
+    const l = labels[c];
+    cell(ws, `${colName(c)}${row}`, l ?? undefined, { fill: BAND, top: true, rule: true, al: c === from ? 'left' : 'center', ...st });
+  }
+}
+/** "A.  NAME" with a thin rule under it */
+function secRule(ws: WS, row: number, t: string) { cell(ws, `B${row}`, t, { b: true, rule: true }); }
+/** "A.  NAME" on the grey band, with column heads */
+function secBand(ws: WS, row: number, t: string, heads: Record<number, string>, last: number) {
+  bandRow(ws, row, { 2: t, ...heads }, last);
+  ws.getCell(`B${row}`).font = { name: FONT, size: 10, bold: true };
+}
+function lbl(ws: WS, row: number, t: string, st: St = {}) { cell(ws, `B${row}`, t, { ind: st.b || st.top || st.dbl ? st.ind : st.ind ?? 1, ...st }); }
+
+/* ------------------------------------------------------------------------------------------------------------------
+ * 03 Proforma rows (fixed, as the reference numbers them where the line has the same meaning)
+ * ---------------------------------------------------------------------------------------------------------------- */
+const R = {
+  month: 6, year: 7, hold: 8,
+  secA: 9, prog: 10, occ: 11, occUnits: 12, evict: 13, paying: 14, occLag: 15,
+  secB: 16, gpr: 17, vac: 18, ltl: 19, bad: 20, conc: 21, nri: 22, oth1: 23, oth2: 24, oth3: 25, oth4: 26, othBad: 27, storage: 28, egi: 29,
+  secC: 31, payroll: 32, ga: 33, mkt: 34, util: 35, rm: 36, contract: 37, security: 38, ins: 39, reserves: 40, tax: 41, mgmt: 42, opex: 43, noi: 44, margin: 45,
+  secD: 47, drawShare: 48, hard: 49, interiors: 50, exterior: 51, haz: 52, demo: 53, carry: 54, evictProg: 55, cont: 56, soft: 57, devfee: 58, check: 59, capTotal: 60,
+  cumFund: 61, balance: 62, interest: 63, am: 64, cfads: 65, reserve: 66, draw: 67, dscr: 68,
+  secE: 70, gross: 71, selling: 72, payoff: 73, unusedRes: 74, cf: 75, cfPre: 76,
+  secF: 78, wfCf: 79, contrib: 80, distr: 81, tier1: 82, tier1Bal: 83, tier2: 84, hurdleBal: 85, tier3: 86, tierCheck: 87, pool: 88, lpOut: 89, gpCoOut: 90, promote: 91, lpNet: 92, gpCoNet: 93,
+  secG: 95, feeAcq: 96, feeDev: 97, feeAm: 98, feeTotal: 99,
+  secH: 101, retHdr: 102, retTotal: 103, retLp: 104, retGp: 105, retPromote: 106, retFees: 107, retGpProfit: 108, retGpTotal: 109, retPromotePct: 110,
+  secI: 113, uOcc: 114, uPaying: 115, uVacant: 116, uTotal: 138,
+  secJ: 156, prefAcc: 157, pref1: 158, hurdle1: 159, cap1: 160, prefPaid: 161, capPaid: 162, after1: 163, capEnd: 164, prefEnd: 165, hurdleEnd: 166,
+  lpIn: 167, gpIn: 168, cum: 169, cfBear: 170, cfBull: 171,
+} as const;
+
+/* 04 Returns cells (fixed) */
+const C4 = { land: 7, acq: 8, liens: 9, closing: 10, capex: 11, carryInt: 12, uses: 13, loan: 14, finFee: 15, equity: 16, perUnit: 17, closingUses: 18, fwdNoi: 27, bear: 30, base: 31, bull: 32 } as const;
+
+/* 08 Rent Roll Audit unit-mix rows (fixed) */
+const R8 = { first: 8, total: 12 } as const;
+
+/* 07A Opex Build rows (fixed) */
+const R7A = {
+  units: 6, occ: 7, occUnits: 8, vacant: 9, gsf: 15, rsf: 16, stalls: 20,
+  payroll: 24, payrollT: 25, ga: 28, gaT: 29, mkt: 32, mktT: 33, util: 36, utilT: 37, rm: 40, rmT: 41, contract: 44, contractT: 45, security: 48, securityT: 49,
+  ins: 52, insT: 53, reserves: 56, reservesT: 57,
+  sum: 59, sPayroll: 60, sGa: 61, sMkt: 62, sUtil: 63, sRm: 64, sContract: 65, sSecurity: 66, sIns: 67, sReserves: 68, sControllable: 69, sMgmt: 70, sTax: 71, sTotal: 72,
+} as const;
+
+/* 11 Pricing rows (fixed) */
+const R11 = { noi: 7, cap: 8, value: 9, valueUnit: 10, target: 11, maxBasis: 12, fixed: 13, perDollar: 14, price: 15, priceUnit: 16, priceSf: 17, taxPerDollar: 18, land: 19, headroom: 20,
+  gpr: 39, vac: 40, ltl: 41, bad: 42, oth: 43, egi: 44, payroll: 47, ga: 48, mkt: 49, util: 50, rm: 51, contract: 52, security: 53, ins: 54, reserves: 55, tax: 56, mgmt: 57, opex: 58, ratio: 59, noiS: 61 } as const;
 
 export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook> {
   const Excel = (await import('exceljs')).default;
@@ -104,546 +211,1433 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   wb.creator = 'Parcel Intelligence';
   wb.created = new Date();
   wb.calcProperties.fullCalcOnLoad = true;
-  const v = i.cases[i.current];
   const { basis } = i;
+  const v = i.cases[i.current];
   const r = runModel(basis.program, v);
-  const name = (n: string, ref: string) => wb.definedNames.add(ref, n);
+  const runs = CASES.map(c => ({ c, v: i.cases[c], r: runModel(basis.program, i.cases[c]) }));
+  const res = residualLand(basis.program, v);
+  const maxX = Math.max(...runs.map(x => x.r.timeline.exit));
+  /** hold years shown as annual columns, and the months on the grid (12 more for the forward NOI at sale) */
+  const N = Math.max(1, Math.ceil(maxX / 12));
+  const MG = 12 * N + 12;
+  const units = r.program.totalUnits;
 
-  const s01 = sheet(wb, '01 Deal Summary', `${i.address} · Deal Summary · ${i.current}`, [44, ...Array<number>(ANNUAL_YEARS + 1).fill(15)]);
-  const s02 = sheet(wb, '02 Input Sources', 'Input Sources · where every input comes from', [30, 16, 14, 14, 42, 50, 14, 40]);
-  const s03 = sheet(wb, '03 Proforma', 'Proforma · annual and monthly', [40, 4, 16, ...Array<number>(ANNUAL_YEARS).fill(14)], 100);
-  s03.views = [{ showGridLines: false, zoomScale: 100, state: 'frozen', xSplit: 3, ySplit: 4 }];
-  const s04 = sheet(wb, '04 Returns', 'Returns', [40, 18, 18, 18, 18, 18, 18]);
-  const s05 = sheet(wb, '05 Budget & Basis', 'Development Budget & Basis', [44, 18, 16, 18, 50]);
-  const s06 = sheet(wb, '06 Tax Sensitivity', 'Real Estate Tax Sensitivity', [36, 16, 16, 16, 16]);
-  const s07 = sheet(wb, '07 Assumptions', 'Assumptions · blue = typed input, every one sourced', [30, 34, 16, 18, 14, 44, 60, 12, 50]);
-  const s07a = sheet(wb, '07A Opex Build', 'Operating Expense Build · stabilized year, untrended · quantity × unit cost', [40, 16, 16, 18, 14, 60]);
-  const s09 = sheet(wb, '09 Rent Comps', 'Rent Comps', [28, 10, 10, 10, 10, 12, 12, 12, 12, 40]);
-  const s11 = sheet(wb, '11 Pricing', 'Pricing · residual land value at the target value-to-cost', [56, 18, 18, 18, 18, 18, 60]);
-  const s12 = sheet(wb, '12 Tie-Out', 'Tie-Out · workbook formulas against the app', [40, 20, 20, 16, 10, 40]);
-  const s13 = sheet(wb, '13 Debt Sizing', 'Debt Sizing · construction loan and permanent take-out', [44, 18, 18, 18, 18, 20, 18, 50]);
-  const s14 = sheet(wb, '14 Market Comps', 'Market Statistics & Metro Rents', [34, 16, 16, 14, 60]);
+  const ws: Record<keyof typeof SHEETS, WS> = {
+    s01: mk(wb, SHEETS.s01, [2.5, 38, 15, 14, 11, 11, 3, 36, 14, 14, ...Array<number>(N).fill(14), 15]),
+    s02: mk(wb, SHEETS.s02, [2.5, 5, 42, 15, 15, 86]),
+    s03: mk(wb, SHEETS.s03, [2.5, 52, 13, 12, 12, 12, 13, ...Array<number>(N).fill(13), 13, 2, ...Array<number>(MG + 1).fill(11)], 100, [2, 7]),
+    s04: mk(wb, SHEETS.s04, [2.5, 44, 14, 14, 14, 14, 14, 14, ...Array<number>(Math.max(0, N - 5)).fill(14), 52]),
+    s05: mk(wb, SHEETS.s05, [2.5, 64, 9, 9, 13, 9, 9, 9, 16, 11, 72], 115, [2, 6]),
+    s06: mk(wb, SHEETS.s06, [2.5, 46, 16, 16, 16, 10, 56]),
+    s07: mk(wb, SHEETS.s07, [2.5, 70, 14, 14, 14, 2, 90], 115, [2, 4]),
+    s07a: mk(wb, SHEETS.s07a, [2.5, 54, 11.5, 11.5, 12, 9, 12, 9, 26, 11, 10, 12.5, 9, 8, 14, 95], 115, [2, 4]),
+    s08: mk(wb, SHEETS.s08, [2.5, 42, 13, 13, 13, 13, 13, 13, 13, 46]),
+    s08b: mk(wb, SHEETS.s08b, [2.5, 11, 10, 10, 7, 11, 9, 9, 9, 11, 11, 11, 11, 10, 10, 10, 10, 9, 9, 24], 115, [2, 37]),
+    s09: mk(wb, SHEETS.s09, [2.5, 26, 22, 8, 11, 8, 8, 9, 10, 8, 8, 8, 8, 10, 10, 7, 7, 7, 7, 8, 54]),
+    s10: mk(wb, SHEETS.s10, [2.5, 40, 13, 13, 13, 13, 13, 13, 60, 0, 12, 12, 12, 12, 12, 12]),
+    s11: mk(wb, SHEETS.s11, [2.5, 46, 16, 16, 16, 10, 52, 0, 13, 13, 13, 13]),
+    s12: mk(wb, SHEETS.s12, [2.5, 6, 64, 15, 15, 13, 9, 70], 115, [2, 7]),
+    s13: mk(wb, SHEETS.s13, [2.5, 46, 13, 13, 13, 3, 13, 13, 13, 58]),
+    s13b: mk(wb, SHEETS.s13b, [2.5, 46, 13, 13, 13, 3, 13, 13, 13, 58], 115, [2, 7]),
+    s15: mk(wb, SHEETS.s15, [2.5, 12, 34, 12, 12, 12, 13, 13, 2, 12, 12, 12, 13, 13, 2, 70], 115, [3, 5]),
+    s16: mk(wb, SHEETS.s16, [2.5, 46, 14, 14, 14, 13, 13, 13, 70], 100),
+    s14: mk(wb, SHEETS.s14, [2.5, 44, 12, 10, 11, 12, 11, 11, 11, 11, 58]),
+  };
 
-  /* ---------- 07 Assumptions ---------- */
-  band(s07, 3, ['Key', 'Assumption', 'Value', 'Unit', 'Source', 'Reference', 'Basis', 'As of', 'Caveat']);
-  let row = 4;
-  const groups = ['Revenue', 'Budget', 'Operating', 'Financing', 'Exit', 'Waterfall'] as const;
-  for (const g of groups) {
-    text(s07, `A${row}`, g, { bold: true }); row++;
-    for (const spec of Object.values(basis.inputs).filter(x => x.group === g)) {
-      text(s07, `A${row}`, spec.key); text(s07, `B${row}`, spec.label);
-      put(s07, `C${row}`, v[spec.key], unitFmt(spec), 'input', LEVERS.includes(spec.key));
-      text(s07, `D${row}`, unitText[spec.unit] ?? '');
-      text(s07, `E${row}`, `${spec.source.kind}${spec.source.proxy ? ' · chosen' : ''}${v[spec.key] !== spec.value ? ' · edited' : ''}`);
-      text(s07, `F${row}`, spec.source.ref, { note: true });
-      text(s07, `G${row}`, spec.source.text, { note: true });
-      text(s07, `H${row}`, spec.source.asOf ?? '', { note: true });
-      text(s07, `I${row}`, spec.source.caveat ?? '', { note: true });
-      name(`in_${spec.key}`, `'07 Assumptions'!$C$${row}`);
+  /* ---------------------------------------------------------------- 03 Proforma columns */
+  const G = 7;                                  // T0
+  const YC = (y: number) => colName(G + y);     // Y1..YN (y = 0 is T0)
+  const TOT = colName(G + N + 1);               // hold total
+  const M0 = G + N + 3;                         // month 0 (closing); a 2-wide spacer before it
+  const MC = (m: number) => colName(M0 + m);
+  const LASTM = MC(MG);
+  const p3 = (a: string) => at(SHEETS.s03, a);
+  const MR = (row: number) => `$${MC(0)}$${row}:$${LASTM}$${row}`;
+  const MRp = (row: number) => p3(MR(row));
+  const ANN = (row: number, y: number) => p3(`${YC(y)}$${row}`);          // an annual cell on 03, column-relative
+  const ANNabs = (row: number, y: number) => p3(abs(YC(y), row));
+  const TOTabs = (row: number) => p3(abs(TOT, row));
+
+  /* ---------------------------------------------------------------- 07 Assumptions: layout first (addresses), written last */
+  const A: Record<string, string> = {};          // key -> '07 Assumptions'!$C$n
+  const IN = (k: string) => { const a = A[k]; if (!a) throw new Error(`07 Assumptions has no ${k}`); return a; };
+  const spec = (k: ModelKey): InputSpec => basis.inputs[k];
+  const srcText = (s: InputSpec['source']) => [s.text, s.ref, s.asOf ? `as of ${s.asOf}` : '', s.caveat ? `CAVEAT: ${s.caveat}` : '', s.proxy ? 'chosen figure, not measured' : ''].filter(Boolean).join('  ·  ');
+  const kindText = (s: InputSpec['source'], key?: ModelKey) => `${s.kind}${s.proxy ? ' · chosen' : ''}${key && v[key] !== basis.inputs[key]?.value ? ' · edited' : ''}`;
+  const unitText: Record<string, string> = { ratio: '×', usd: '$', usd_month: '$ / month', usd_unit_yr: '$ / unit / yr', pct: '%', psf: '$ / GSF', months: 'months', years: 'years', units_month: 'units / month', multiple: '×', per100: '$ per $100' };
+  const fmtOf = (u: string) => (u === 'pct' ? P2 : u === 'multiple' || u === 'ratio' ? X2 : u === 'months' || u === 'years' || u === 'units_month' ? '0.0' : u === 'per100' ? '0.0000' : u === 'psf' ? ACC2 : ACC);
+  const wbSpec = (k: string) => (basis.workbook ?? []).find(w => w.key === k);
+
+  type E7 =
+    | { t: 'sec'; text: string }
+    | { t: 'gap' }
+    | { t: 'row'; key?: string | undefined; label: string; v: () => Val; fmt?: string | undefined; k?: 'in' | 'fx' | 'ln' | undefined; unit?: string | undefined; src?: string | undefined; note?: string | undefined; b?: boolean | undefined; ind?: number | undefined };
+  const L7: E7[] = [];
+  const sec7 = (text: string) => { L7.push({ t: 'gap' }, { t: 'sec', text }); };
+  const inRow = (key: ModelKey, label: string, ind = 1) => {
+    const s = spec(key);
+    L7.push({ t: 'row', key, label, v: () => v[key], fmt: fmtOf(s.unit), k: 'in', unit: unitText[s.unit] ?? '', src: kindText(s.source, key), note: srcText(s.source), ind });
+  };
+  const wbRow = (key: string, label: string) => {
+    const w = wbSpec(key);
+    L7.push({ t: 'row', key, label, v: () => w?.value ?? null, fmt: fmtOf(w?.unit ?? 'pct'), k: 'in', unit: unitText[w?.unit ?? 'pct'] ?? '', src: w ? `${w.source.kind}${w.source.proxy ? ' · chosen' : ''} · workbook only` : '', note: w ? srcText(w.source as InputSpec['source']) : 'Not in the app' });
+  };
+  const fxRow = (key: string | undefined, label: string, formula: () => string, fmt: string, o: { note?: string | undefined; b?: boolean | undefined; k?: 'fx' | 'ln' | undefined; unit?: string | undefined; ind?: number | undefined } = {}) => {
+    L7.push({ t: 'row', key, label, v: () => fx(formula()), fmt, k: o.k ?? 'fx', unit: o.unit ?? '', note: o.note, b: o.b, ind: o.ind });
+  };
+  const naRow = (label: string, note: string, ind = 1) => { L7.push({ t: 'row', label, v: () => undefined, note, ind }); };
+  const NEW = 'Not applicable: ground-up development, no residents or rent roll at closing';
+  const p05 = (a: string) => at(SHEETS.s05, a);
+  const B5: Record<string, string> = {};        // 05 Capex & Basis cells, filled when 05 is written
+  const IN5 = (k: string) => { const a = B5[k]; if (!a) throw new Error(`05 has no ${k}`); return a; };
+  const p08 = (a: string) => at(SHEETS.s08, a), p07a = (a: string) => at(SHEETS.s07a, a), p04 = (a: string) => at(SHEETS.s04, a), p11 = (a: string) => at(SHEETS.s11, a);
+  const parcel = basis.sources.parcel ?? null;
+
+  // A. DEAL
+  L7.push({ t: 'sec', text: 'A.  DEAL' });
+  inRow('land', 'Purchase price — land (the case\'s land price)');
+  inRow('acq_fee_pct', 'Acquisition fee, % of price');
+  inRow('closing_pct', 'Closing costs and diligence, % of price');
+  naRow('Construction budget — hard cost per GSF, contingency, soft cost and development fee rates, permits', 'Typed on 05 Capex & Basis (blue), where the reference types its capital budget');
+  naRow('Price is all-in of the tax liens and back taxes  (1 = seller clears them from proceeds, 0 = buyer pays)', 'Not in the app: a land purchase carries no recorded liens in its sources');
+  L7.push({ t: 'row', key: 'closing_date', label: 'Closing date (month 1 of the projection)', v: () => null, fmt: MY, k: 'in', unit: 'date', note: 'Not in the app. Type a date to label the 03 Proforma months; left blank they read M0, M1, M2 …' });
+  inRow('exit_cap', 'Exit cap — Base (the selected case)');
+  fxRow('cap_bear', 'Exit cap — Bear', () => `${IN('exit_cap')}+${IN('bear_spread')}`, P2, { note: 'Base plus the bear spread (section K)', unit: '%' });
+  fxRow('cap_bull', 'Exit cap — Bull', () => `${IN('exit_cap')}+${IN('bull_spread')}`, P2, { note: 'Base plus the bull spread (section K)', unit: '%' });
+  inRow('sale_cost_pct', 'Sale costs, % of gross price');
+  inRow('target_value_to_cost', 'Target value-to-cost multiple');
+  naRow('Real estate tax case', 'One basis in the app: the assessor\'s appraisal as a share of direct cost (section H)');
+  inRow('hold_years', 'Hold after construction, years');
+  // B. DEBT
+  sec7('B.  DEBT');
+  inRow('loan_ltc', 'Loan, % of direct cost');
+  inRow('sofr', 'SOFR — overnight fixing');
+  inRow('loan_spread', 'Spread over SOFR');
+  fxRow('rate', 'All-in interest rate', () => `${IN('sofr')}+${IN('loan_spread')}`, P2, { note: 'Rate = SOFR + spread, interest only on the average drawn balance', unit: '%' });
+  inRow('loan_fee_pct', 'Financing fee, % of loan');
+  naRow('Interest and operating reserve — deliberate cushion over the calculated requirement', 'No reserve in the app: interest and lease-up shortfalls are paid by equity as they occur');
+  wbRow('perm_rate', 'Permanent loan rate (takeout test)');
+  wbRow('perm_amort_years', 'Permanent loan amortization, years');
+  wbRow('min_dscr', 'Lender test — minimum DSCR');
+  wbRow('min_debt_yield', 'Lender test — minimum debt yield');
+  fxRow('perm_constant', 'Permanent loan constant, annual', () => `PMT(${IN('perm_rate')}/12,${IN('perm_amort_years')}*12,-1)*12`, P2, { unit: '%' });
+  // C. LEASE-UP
+  sec7('C.  LEASE-UP');
+  inRow('construction_months', 'Months after closing before occupancy begins to rise — construction period');
+  fxRow('leaseup', 'Months of active lease-up after construction (units ÷ absorption, rounded up)', () => `MAX(1,ROUNDUP(${IN('units')}/MAX(0.1,${IN('absorption_units_per_month')}),0))`, N0, { unit: 'months' });
+  inRow('absorption_units_per_month', 'Absorption — net new leases per month');
+  fxRow('cw', 'Construction months, whole', () => `MAX(1,ROUND(${IN('construction_months')},0))`, N0, { unit: 'months', ind: 2 });
+  fxRow('first', 'First month with homes', () => `${IN('cw')}+1`, N0, { unit: 'month', ind: 2 });
+  fxRow('stab', 'Stabilization month', () => `${IN('cw')}+${IN('leaseup')}`, N0, { unit: 'month', ind: 2 });
+  fxRow('sale', 'Sale month', () => `${IN('cw')}+MAX(1,ROUND(${IN('hold_years')},0))*12`, N0, { unit: 'month', ind: 2, note: 'The sale prices the following 12 months of NOI (04 row 27)' });
+  inRow('credit_loss_pct', 'Collection (credit) loss, % of rent from leased homes');
+  inRow('vacancy', 'Stabilized physical vacancy');
+  inRow('bad_debt_pct', 'Bad debt — stabilized, % of rent from leased homes');
+  inRow('concession_months', 'Lease-up concession — months free per new lease');
+  naRow('Lease term, months', 'Not in the app: concessions are booked as months of free rent per lease');
+  naRow('Share of the move-out-notice cohort that stays', NEW);
+  naRow('Staying residents current or within a month', NEW);
+  naRow('Staying residents absent from the aging with no balance', NEW);
+  naRow('Staying residents delinquent', NEW);
+  naRow('Share of delinquent residents kept on a fresh-start lease', NEW);
+  naRow('Delinquent residents evicted after closing', NEW);
+  naRow('PAYING RESIDENTS AT CLOSING', NEW, 0);
+  naRow('Months to complete the evictions after closing', NEW);
+  naRow('Bad debt on fresh-start residents — first 12 months', NEW);
+  naRow('Bad debt on paying residents through lease-up', 'Not in the app: one bad-debt rate applies from the first lease');
+  // D. REVENUE
+  sec7('D.  REVENUE');
+  naRow('Market rent factor vs. rent roll ask', 'Rents are typed by unit type on 08 Rent Roll Audit (the model\'s market rents; comps on 09)');
+  inRow('rent_growth', 'Market rent growth — annual, from the first month with homes');
+  naRow('Market rent growth — Year 3 onward', 'One growth rate in the app (row above)');
+  inRow('other_income_per_occupied_unit', 'Other income per occupied unit per year');
+  naRow('Water/sewer fee billed per occupied unit per year', 'Included in other income (row above); no utility billing schedule in the app', 2);
+  naRow('Collection rate on water/sewer fees', 'Not in the app', 2);
+  naRow('Trash and pest recovery per occupied unit per year', 'Included in other income', 2);
+  naRow('Fees — pet rent, application and admin, late, month-to-month premiums', 'Included in other income', 2);
+  naRow('Laundry — route operator share per occupied unit per year', 'Included in other income', 2);
+  fxRow('other_growth', 'Other income growth', () => IN('rent_growth'), P2, { note: 'The app grows other income with rents', unit: '%' });
+  naRow('Storage units — count, rent and occupancy', 'Not in the app');
+  // E. OPERATING EXPENSES
+  sec7('E.  OPERATING EXPENSES  ($ per unit per year unless stated)');
+  const opexLink = (key: string, label: string, row: number, n: string) => fxRow(key, label, () => `${p07a(abs('L', row))}/${p07a(abs('C', R7A.units))}`, ACC, { k: 'ln', unit: '$ / unit / yr', note: `Built on 07A Opex Build (${n} section): units × $ per unit` });
+  opexLink('payroll_per_unit', 'Payroll — admin and maintenance (07A Opex Build)', R7A.payrollT, 'PAYROLL');
+  naRow('Payroll at closing, % of stabilized', 'Not in the app: full payroll from the first month with homes', 2);
+  opexLink('ga_per_unit', 'General and administrative', R7A.gaT, 'G&A');
+  opexLink('marketing_per_unit', 'Marketing and leasing — stabilized', R7A.mktT, 'MARKETING');
+  opexLink('utilities_per_unit', 'Utilities — gross owner expense per unit, stabilized', R7A.utilT, 'UTILITIES');
+  opexLink('repairs_per_unit', 'Repairs, maintenance, supplies and turns', R7A.rmT, 'R&M');
+  opexLink('contract_services_per_unit', 'Contract services', R7A.contractT, 'CONTRACT');
+  opexLink('security_per_unit', 'Security', R7A.securityT, 'SECURITY');
+  opexLink('insurance_per_unit', 'Insurance', R7A.insT, 'INSURANCE');
+  opexLink('replacement_reserve_per_unit', 'Replacement reserves', R7A.reservesT, 'RESERVES');
+  inRow('mgmt_fee_pct', 'Management fee, % of EGI — through lease-up');
+  fxRow('mgmt_stab', 'Management fee, % of EGI — stabilized', () => IN('mgmt_fee_pct'), P2, { note: 'One rate in the app', unit: '%' });
+  inRow('expense_growth', 'Expense growth');
+  fxRow('tax_growth', 'Real estate tax growth', () => IN('expense_growth'), P2, { note: 'The app grows taxes with expenses', unit: '%' });
+  naRow('As-Is marketing multiplier vs. stabilized', 'Not in the app');
+  // F. FEES AND WATERFALL
+  sec7('F.  FEES AND WATERFALL');
+  inRow('am_fee_pct', 'Asset-management fee, % of effective gross income');
+  inRow('gp_coinvest_pct', 'GP co-invest, % of total equity');
+  inRow('pref_rate', 'Preferred return, compounded');
+  inRow('tier2_lp_share', 'Tier 2 — LP share until the equity IRR reaches the hurdle');
+  inRow('tier2_hurdle_irr', 'Tier 2 hurdle (equity IRR)');
+  inRow('tier3_lp_share', 'Tier 3 — LP share above the hurdle');
+  fxRow('pref_m', 'Preferred return, monthly equivalent', () => `(1+${IN('pref_rate')})^(1/12)-1`, '0.0000%', { unit: '%', ind: 2, note: 'The waterfall runs monthly (03 section J), as the app computes it' });
+  fxRow('hurdle_m', 'Tier 2 hurdle, monthly equivalent', () => `(1+${IN('tier2_hurdle_irr')})^(1/12)-1`, '0.0000%', { unit: '%', ind: 2 });
+  // G. PROPERTY DATA
+  sec7('G.  PROPERTY DATA  (the plan on the sheet)');
+  L7.push({ t: 'row', key: 'acres', label: 'Acreage', v: () => basis.program.siteAcres ?? parcel?.gisacre ?? null, fmt: '0.00', k: 'in', unit: 'acres', note: basis.program.siteAcres ? 'The plan\'s site' : parcel?.gisacre ? 'Parcel record (GIS acres)' : 'Not in the app' });
+  naRow('Buildings', 'Not in the app');
+  L7.push({ t: 'row', key: 'stories', label: 'Stories', v: () => basis.program.stories ?? null, fmt: N0, k: 'in', unit: 'stories', note: basis.program.stories ? 'The plan' : 'Not in the app' });
+  naRow('Year built', 'New construction');
+  fxRow('units_plan', 'Units per the plan', () => p08(abs('C', R8.total)), ACC, { k: 'ln', unit: 'units', note: 'Unit mix on 08 Rent Roll Audit' });
+  naRow('  less units demolished', 'Not applicable');
+  fxRow('units', 'APARTMENT UNITS — underwritten', () => IN('units_plan'), ACC, { b: true, unit: 'units', note: basis.programNote });
+  fxRow('rsf_plan', 'Rentable SF per the plan', () => `SUMPRODUCT(${p08(`$C$${R8.first}:$C$${R8.total - 1}`)},${p08(`$E$${R8.first}:$E$${R8.total - 1}`)})`, ACC, { unit: 'SF', note: 'Units × average net SF by type (08)' });
+  naRow('  less demolished — rentable SF', 'Not applicable');
+  fxRow('rsf', 'RENTABLE SF — underwritten', () => IN('rsf_plan'), ACC, { b: true, unit: 'SF' });
+  L7.push({ t: 'row', key: 'gsf', label: 'Gross building area (GSF)', v: () => basis.program.gsf, fmt: ACC, k: 'in', unit: 'GSF', note: 'The plan on the sheet' });
+  L7.push({ t: 'row', key: 'stalls', label: 'Parking stalls', v: () => basis.program.stalls ?? null, fmt: ACC, k: 'in', unit: 'stalls', note: basis.program.stalls ? 'The plan' : 'Not in the app' });
+  fxRow('gpr_mo', 'GROSS POTENTIAL RENT — underwritten, per month', () => `SUMPRODUCT(${p08(`$C$${R8.first}:$C$${R8.total - 1}`)},${p08(`$F$${R8.first}:$F$${R8.total - 1}`)})`, ACC, { b: true, unit: '$ / month', note: 'Units × market rent by type (08)' });
+  fxRow('avg_rent', 'Average market rent per unit, per month', () => `IF(${IN('units')}>0,${IN('gpr_mo')}/${IN('units')},0)`, ACC, { unit: '$ / month' });
+  naRow('Occupied units at closing', NEW);
+  naRow('In-place rent at closing, per month', NEW);
+  naRow('  under notice or in eviction — units, rent and balances', NEW);
+  naRow('Aged receivable', NEW);
+  naRow('Security deposits held', NEW);
+  // H. REAL ESTATE TAXES AND LIENS
+  sec7('H.  REAL ESTATE TAXES AND LIENS');
+  naRow('Current-year tax as billed', 'Not in the app: no tax bill is loaded; the bill is estimated below');
+  naRow('Total due — taxes, interest and fees', 'Not in the app');
+  naRow('  of which prior-year back taxes', 'Not in the app');
+  L7.push({ t: 'row', key: 'parval', label: 'County appraised market value — the parcel today', v: () => parcel?.parval ?? null, fmt: ACC, k: 'in', unit: '$', note: parcel?.parval ? `Parcel record${parcel.landval ? ` (land ${Math.round(parcel.landval).toLocaleString('en-US')})` : ''}` : 'Not in the app' });
+  inRow('tax_rate_per_100', 'Tax rate per $100 of assessed value');
+  inRow('assessment_ratio', 'Assessment ratio');
+  inRow('tax_appraisal_share_of_cost', 'Assessor appraisal of the completed project, share of direct cost');
+  fxRow('appraised', 'Assessor appraisal — direct cost × share (05)', () => `${IN5('direct')}*${IN('tax_appraisal_share_of_cost')}`, ACC, { unit: '$' });
+  fxRow('tax_annual', 'SELECTED REAL ESTATE TAX BILL — appraisal × ratio × rate, before growth', () => `${IN('appraised')}*${IN('assessment_ratio')}*${IN('tax_rate_per_100')}/100`, ACC, { b: true, unit: '$ / yr', note: 'Applies from the first month with homes (03 row 41), growing with expenses' });
+  fxRow('land_tax_mo', 'Land tax during construction, per month — land × ratio × rate', () => `${IN('land')}*${IN('assessment_ratio')}*${IN('tax_rate_per_100')}/100/12`, ACC, { unit: '$ / month', note: 'Carried months 1 to the end of construction (03 row 54)' });
+  naRow('Other taxes — continue under every case', 'Not in the app');
+  // K. CASES
+  sec7('K.  DOWNSIDE CASE SELECTOR  —  the app\'s cases (values at export; the workbook runs the selected case)');
+  L7.push({ t: 'row', key: 'case', label: 'Selected case', v: () => i.current, k: 'in', note: 'The case on the Financials tab at export. Its inputs are the values above' });
+  wbRow('bear_spread', 'Bear case exit cap spread (base inputs)');
+  wbRow('bull_spread', 'Bull case exit cap spread (base inputs)');
+  // L. UTILITIES and N. DEMOLITION PLAN
+  sec7('L.  UTILITIES — RESIDENT BILLING, LEAK-REPAIR SCHEDULE, UTILITY INFLATION');
+  naRow('Resident water/sewer billing, leak repairs and utility-specific inflation', 'Not in the app: utilities are one per-unit line (section E), growing with expenses');
+  sec7('N.  DEMOLITION PLAN');
+  naRow('Selective demolition and the units it removes', 'Not applicable: ground-up development');
+
+  // the spread rows read the registry under its own keys
+  const fixSpread = (key: string, wbKey: string) => {
+    const e = L7.find(x => x.t === 'row' && x.key === key) as Extract<E7, { t: 'row' }> | undefined;
+    const w = wbSpec(wbKey);
+    if (e && w) { e.v = () => w.value; e.src = `${w.source.kind}${w.source.proxy ? ' · chosen' : ''} · workbook only`; e.note = srcText(w.source as InputSpec['source']); e.fmt = P2; e.unit = '%'; }
+  };
+  fixSpread('bear_spread', 'exit_cap_bear_spread');
+  fixSpread('bull_spread', 'exit_cap_bull_spread');
+
+  // assign rows on 07
+  let r7 = 5;
+  const rowOf7 = new Map<E7, number>();
+  for (const e of L7) {
+    rowOf7.set(e, r7);
+    if (e.t === 'row' && e.key) A[e.key] = at(SHEETS.s07, abs('C', r7));
+    r7++;
+  }
+
+  /* ---------------------------------------------------------------- 08 Rent Roll Audit (unit mix typed here) */
+  {
+    const s = ws.s08;
+    title(s, 2, 'RENT ROLL AUDIT  —  UNIT MIX FROM THE PLAN', 10);
+    note(s, 'B3', 'Source: the plan on the sheet (units and average net SF by type) and the model\'s market rents. No rent roll exists for a ground-up development: occupancy, delinquency and roll-forward sections are kept blank.', { i: true });
+    cell(s, 'B6', '1.  UNIT MIX  —  PROJECT', { b: true });
+    bandRow(s, 7, { 2: 'Unit type', 3: 'Units', 4: '% mix', 5: 'Avg SF', 6: 'Market rent', 7: '$/SF', 8: 'Occupied', 9: 'In-place rent', 10: 'Note' }, 10);
+    s.getCell('J7').alignment = { horizontal: 'left' };
+    UNIT_TYPES.forEach((t, k) => {
+      const row = R8.first + k;
+      lbl(s, row, UNIT_LABEL[t], { ind: 0 });
+      cell(s, `C${row}`, basis.program.units[t] ?? 0, { fmt: ACC, k: 'in' });
+      cell(s, `D${row}`, fx(`IFERROR(C${row}/C$${R8.total},0)`), { fmt: P1 });
+      cell(s, `E${row}`, basis.program.netSf[t] ?? 0, { fmt: ACC, k: 'in' });
+      cell(s, `F${row}`, v[`rent_${t}` as ModelKey], { fmt: ACC2, k: 'in' });
+      cell(s, `G${row}`, fx(`IFERROR(F${row}/E${row},0)`), { fmt: ACC2 });
+      note(s, `J${row}`, srcText(spec(`rent_${t}` as ModelKey).source));
+    });
+    const t = R8.total, fr = R8.first, lr = R8.total - 1;
+    lbl(s, t, 'Total / weighted average', { b: true, top: true });
+    cell(s, `C${t}`, fx(`SUM(C${fr}:C${lr})`), { fmt: ACC, b: true, top: true });
+    cell(s, `D${t}`, fx(`SUM(D${fr}:D${lr})`), { fmt: P1, b: true, top: true });
+    cell(s, `E${t}`, fx(`IFERROR(SUMPRODUCT(C${fr}:C${lr},E${fr}:E${lr})/C${t},0)`), { fmt: ACC, b: true, top: true });
+    cell(s, `F${t}`, fx(`IFERROR(SUMPRODUCT(C${fr}:C${lr},F${fr}:F${lr})/C${t},0)`), { fmt: ACC2, b: true, top: true });
+    cell(s, `G${t}`, fx(`IFERROR(F${t}/E${t},0)`), { fmt: ACC2, b: true, top: true });
+    for (const c of ['H', 'I']) cell(s, `${c}${t}`, null, { top: true });
+    note(s, `J${t}`, 'Occupied and in-place rent: none — new construction. Units and SF tie to 07 section G', { b: true });
+    let row = 14;
+    const block = (head: string, lines: string[], noteText: string) => {
+      cell(s, `B${row}`, head, { b: true }); row++;
+      bandRow(s, row, { 3: 'PROJECT', 7: 'Source' }, 7); row++;
+      lines.forEach((l, k) => { lbl(s, row, l, { ind: l === l.toUpperCase() ? 0 : 1, b: l === l.toUpperCase() }); if (k === 0) note(s, `G${row}`, noteText); row++; });
       row++;
-    }
-    for (const w of (basis.workbook ?? []).filter(x => x.group === g)) {
-      text(s07, `A${row}`, w.key); text(s07, `B${row}`, w.label);
-      put(s07, `C${row}`, w.value, wbFmt(w.unit), 'input');
-      text(s07, `D${row}`, unitText[w.unit] ?? '');
-      text(s07, `E${row}`, `${w.source.kind}${w.source.proxy ? ' · chosen' : ''} · workbook only`);
-      text(s07, `F${row}`, w.source.ref, { note: true }); text(s07, `G${row}`, w.source.text, { note: true });
-      text(s07, `H${row}`, w.source.asOf ?? '', { note: true }); text(s07, `I${row}`, w.source.caveat ?? '', { note: true });
-      name(`in_${w.key}`, `'07 Assumptions'!$C$${row}`);
+    };
+    block('2.  OCCUPANCY', ['Total units', 'Occupied units', 'Physical occupancy — unit basis', 'Physical occupancy — square-foot basis', 'Offering-stated occupancy', 'Units under notice or in eviction', 'Residents absent from the aging owing nothing', 'OCCUPANCY NET OF NOTICES', 'Monthly rent on the notice cohort', 'Balances carried by the notice cohort'], NEW);
+    block('3.  DELINQUENCY AND LEASE STATUS', ['Occupied units owing more than 3 months\' rent', 'Occupied units owing more than 6 months\' rent', 'Occupied units owing more than 12 months\' rent', 'Aged receivable — all records', '  over 30 days', '  over 90 days as a share of AR', 'Occupied leases already expired (holdover)', 'Occupied leases with an unexpired term', 'Move-ins in the trailing 12 months', '31-60 day AR bucket'], NEW);
+    block('4.  NON-REVENUE AND ZERO-BILLED UNITS', ['Occupied units billing $0 actual rent', 'Occupied units billing under half of market', 'Units held by placeholder resident records', 'Vacant units carrying no market rent', 'Annual market rent not being billed', 'Receivable carried by the zero-rent units', 'TOTAL NON-REVENUE UNITS PER THE ROLL SUMMARY', 'Security deposits held'], NEW);
+    block('5.  ROLL-FORWARD — rent rolls and AR agings', ['Occupied units at the earlier roll', 'Occupied units at the latest roll', '  change between the rolls', 'Physical occupancy at the latest roll', 'Base rent billed at the earlier roll, per month', 'Base rent billed at the latest roll, per month', 'Average base rent, paying occupied units', 'Under notice — units', 'In eviction — units'], NEW);
+  }
+
+  /* ---------------------------------------------------------------- 05 Capex & Basis */
+  {
+    const s = ws.s05;
+    title(s, 2, 'CAPITAL BUDGET AND TOTAL PROJECT BASIS', 11);
+    note(s, 'B3', 'Cost inputs are typed on this tab (blue): hard cost per GSF, contingency, soft cost and development fee rates, and the permits figure. Line items are shares (blue) of the hard and soft totals, so the detail always ties. Units, GSF, the land price and the financing come from 07 Assumptions.', { i: true });
+    s.mergeCells('C5:E5'); s.mergeCells('F5:H5'); s.mergeCells('I5:J5');
+    cell(s, 'C5', 'BUILD-UP', { b: true, al: 'center' }); cell(s, 'F5', 'SHARE', { b: true, al: 'center' }); cell(s, 'I5', 'PROJECT', { b: true, al: 'center' });
+    const heads = { 2: 'Item', 3: 'Qty', 4: 'Unit cost', 5: 'Total', 6: '$ / GSF', 7: '% of line', 8: '% of basis', 9: 'Total', 10: '$ / unit', 11: 'Basis / note' };
+    for (const [c, t] of Object.entries(heads)) cell(s, `${colName(Number(c))}6`, t, { al: Number(c) === 2 || Number(c) === 11 ? 'left' : 'center' });
+    const gsf = IN('gsf'), un = IN('units');
+    let row = 7;
+    const local = (k: string) => IN5(k).replace(`'${SHEETS.s05}'!`, '');
+    const lineRow = (label: string, o: { qty?: Val; unit?: Val; total: string; share?: number | null | undefined; shareFmt?: string; noteText?: string | undefined; ind?: number; key?: string; b?: boolean; top?: boolean; dbl?: boolean; inTotal?: boolean }) => {
+      const st: St = { b: o.b, top: o.top, dbl: o.dbl };
+      lbl(s, row, label, { ind: o.b ? 0 : o.ind ?? 1, b: o.b, top: o.top, dbl: o.dbl });
+      if (o.qty !== undefined) cell(s, `C${row}`, o.qty, { fmt: ACC, ...st }); else if (o.top || o.dbl) cell(s, `C${row}`, null, st);
+      if (o.unit !== undefined) cell(s, `D${row}`, o.unit, { fmt: ACC2, ...st }); else if (o.top || o.dbl) cell(s, `D${row}`, null, st);
+      if (o.inTotal) cell(s, `E${row}`, Number(o.total), { fmt: ACC, k: 'in', ...st }); else cell(s, `E${row}`, fx(o.total), { fmt: ACC, ...st });
+      cell(s, `F${row}`, fx(`IF(${gsf}>0,E${row}/${gsf},0)`), { fmt: ACC2, ...st });
+      if (o.share != null) cell(s, `G${row}`, o.share, { fmt: o.shareFmt ?? P1, k: 'in', ...st }); else if (o.top || o.dbl) cell(s, `G${row}`, null, st);
+      cell(s, `H${row}`, fx(`IFERROR(E${row}/${'$I$BASIS'},0)`), { fmt: P1, ...st });
+      cell(s, `I${row}`, fx(`E${row}`), { fmt: ACC, ...st });
+      cell(s, `J${row}`, fx(`IF(${un}>0,I${row}/${un},0)`), { fmt: ACC, ...st });
+      if (o.noteText) note(s, `K${row}`, o.noteText);
+      if (o.key) B5[o.key] = p05(abs('I', row));
+      return row++;
+    };
+    const naLine = (label: string, noteText: string) => { lbl(s, row, label); note(s, `K${row}`, noteText); row++; };
+    const green = (ref: string) => { s.getCell(ref).font = { name: FONT, size: 10, color: { argb: GREEN } }; };
+    // A. hard cost: GSF × the typed rate, then the template's line items as shares of it
+    cell(s, `B${row}`, 'A.  HARD COSTS — BUILDING AND SITE', { b: true }); row++;
+    const hardRow = row;
+    lineRow('Hard cost — building and site (GSF × hard cost per GSF)', { qty: fx(gsf), unit: v.hard_cost_psf, total: `C${hardRow}*D${hardRow}`, key: 'hardA', noteText: srcText(spec('hard_cost_psf').source) });
+    green(`C${hardRow}`);
+    s.getCell(`D${hardRow}`).font = { name: FONT, size: 10, color: { argb: BLUE } };
+    A.hard_cost_psf = p05(abs('D', hardRow));
+    const bd = i.budgetDetail;
+    if (bd && bd.hard.length) {
+      lbl(s, row, `of which, by the template schedule of values (${bd.source}) — shares of the line above`, { i: true }); row++;
+      const sum = bd.hard.reduce((t, x) => t + x.amount, 0) || 1;
+      const first = row;
+      let group = '';
+      for (const h of bd.hard) {
+        if (h.group && h.group !== group) { group = h.group; lbl(s, row, group, { ind: 1, i: true }); row++; }
+        const rw = row;
+        lineRow(h.line, { qty: fx(gsf), unit: fx(`$D$${hardRow}*G${rw}`), total: `C${rw}*D${rw}`, share: h.amount / sum, ind: 2, noteText: h.source });
+        green(`C${rw}`);
+      }
+      lbl(s, row, 'Check: line items less the hard cost (zero when the shares sum to 100%)', { ind: 2, grey: true });
+      cell(s, `E${row}`, fx(`SUMIF(G${first}:G${row - 1},">0",E${first}:E${row - 1})-E${hardRow}`), { fmt: ACC, grey: true });
+      cell(s, `G${row}`, fx(`SUM(G${first}:G${row - 1})`), { fmt: P1, grey: true });
       row++;
     }
     row++;
-  }
-  text(s07, `A${row}`, 'Program (from the plan)', { bold: true }); row++;
-  band(s07, row, ['Unit type', 'Label', 'Units', 'Net SF']); row++;
-  for (const t of UNIT_TYPES) {
-    text(s07, `A${row}`, t); text(s07, `B${row}`, UNIT_LABEL[t]);
-    put(s07, `C${row}`, basis.program.units[t], NUM, 'input'); put(s07, `D${row}`, basis.program.netSf[t], NUM, 'input');
-    name(`in_units_${t}`, `'07 Assumptions'!$C$${row}`); name(`in_sf_${t}`, `'07 Assumptions'!$D$${row}`); row++;
-  }
-  text(s07, `A${row}`, 'gsf'); text(s07, `B${row}`, 'Gross building area (GSF)'); put(s07, `C${row}`, basis.program.gsf, NUM, 'input'); text(s07, `G${row}`, 'The plan on the sheet', { note: true });
-  name('in_gsf', `'07 Assumptions'!$C$${row}`); row += 2;
-
-  text(s07, `A${row}`, 'Calculated (do not type here)', { bold: true }); row++;
-  const calcs: Array<[string, string, string, string]> = [
-    ['calc_units', 'Total units', UNIT_TYPES.map(t => `in_units_${t}`).join('+'), NUM],
-    ['calc_gpr', 'Gross potential rent, monthly', UNIT_TYPES.map(t => `in_units_${t}*in_rent_${t}`).join('+'), ACCT],
-    ['calc_avg_rent', 'Average rent', 'IF(calc_units>0,calc_gpr/calc_units,0)', ACCT],
-    ['calc_C', 'Construction months (whole)', 'MAX(1,ROUND(in_construction_months,0))', NUM],
-    ['calc_L', 'Lease-up months', 'MAX(1,ROUNDUP(calc_units/MAX(0.1,in_absorption_units_per_month),0))', NUM],
-    ['calc_D', 'First month with homes', 'calc_C+1', NUM],
-    ['calc_S', 'Stabilization month', 'calc_C+calc_L', NUM],
-    ['calc_X', 'Sale month', 'calc_C+MAX(1,ROUND(in_hold_years,0))*12', NUM],
-    ['calc_hard', 'Hard cost', 'in_gsf*in_hard_cost_psf', ACCT],
-    ['calc_cont', 'Hard cost contingency', 'calc_hard*in_hard_contingency_pct', ACCT],
-    ['calc_soft', 'Soft costs and design', 'calc_hard*in_soft_pct', ACCT],
-    ['calc_devfee', 'Developer fee', 'calc_hard*in_dev_fee_pct', ACCT],
-    ['calc_closing', 'Closing costs', 'in_land*in_closing_pct', ACCT],
-    ['calc_acqfee', 'Acquisition fee', 'in_land*in_acq_fee_pct', ACCT],
-    ['calc_direct', 'Direct development cost', 'in_land+calc_closing+calc_acqfee+in_city_fees+calc_hard+calc_cont+calc_soft+calc_devfee', ACCT],
-    ['calc_commit', 'Loan commitment', 'calc_direct*in_loan_ltc', ACCT],
-    ['calc_loan_fee', 'Loan origination fee', 'calc_commit*in_loan_fee_pct', ACCT],
-    ['calc_rate', 'Loan rate, all-in', 'in_sofr+in_loan_spread', PCT],
-    ['calc_fixed_per_unit', 'Fixed opex per unit per year', FIXED_OPEX_KEYS.map(k => `in_${k}`).join('+'), ACCT],
-    ['calc_appraised', 'Assessor appraisal', 'calc_direct*in_tax_appraisal_share_of_cost', ACCT],
-    ['calc_tax_annual', 'Real estate tax, annual', 'calc_appraised*in_assessment_ratio*in_tax_rate_per_100/100', ACCT],
-    ['calc_land_tax_monthly', 'Land tax during construction, monthly', 'in_land*in_assessment_ratio*in_tax_rate_per_100/100/12', ACCT],
-    ['calc_vertical_monthly', 'Construction spend, monthly', '(calc_hard+calc_cont+calc_soft+calc_devfee)/calc_C', ACCT],
-    ['calc_upfront', 'Spend at closing', 'in_land+calc_closing+calc_acqfee+in_city_fees', ACCT],
-    ['calc_pref_m', 'Preferred return, monthly', '(1+in_pref_rate)^(1/12)-1', '0.0000%'],
-    ['calc_hurdle_m', 'Tier 2 hurdle, monthly', '(1+in_tier2_hurdle_irr)^(1/12)-1', '0.0000%'],
-    ['calc_cap_bear', 'Exit cap, bear case', 'in_exit_cap+in_exit_cap_bear_spread', PCT],
-    ['calc_cap_bull', 'Exit cap, bull case', 'in_exit_cap+in_exit_cap_bull_spread', PCT],
-    ['calc_perm_constant', 'Permanent loan constant, annual', 'PMT(in_perm_rate/12,in_perm_amort_years*12,-1)*12', '0.0000%'],
-  ];
-  for (const [n, label, formula, fmt] of calcs) {
-    text(s07, `A${row}`, n); text(s07, `B${row}`, label); put(s07, `C${row}`, f(formula), fmt); name(n, `'07 Assumptions'!$C$${row}`); row++;
-  }
-
-  /* ---------- 03 Proforma ---------- */
-  const labels: Array<[number, string, string?]> = [
-    [R.m, 'Month'], [R.open, 'Homes open (1/0)'], [R.occ, 'Leased share'], [R.occLag, 'Leased share, concession months ago'], [R.rentG, 'Rent growth factor'], [R.expG, 'Expense growth factor'],
-    [R.gpr, 'Gross potential rent'], [R.collected, 'Rent from leased homes'], [R.vac, 'Vacancy and lease-up loss'], [R.conc, 'Concessions'], [R.credit, 'Credit loss'], [R.bad, 'Bad debt'], [R.other, 'Other income'], [R.egi, 'Effective gross income'],
-    [R.fixed, 'Fixed operating expenses'], [R.payroll, 'Payroll'], [R.mgmt, 'Management fee'], [R.tax, 'Real estate taxes'], [R.noi, 'Net operating income'], [R.am, 'Asset-management fee'],
-    [R.spend, 'Development spend'], [R.loanFee, 'Loan origination fee'], [R.carry, 'Land tax carry'], [R.hold, 'In hold (1/0)'], [R.draw, 'Loan draw'], [R.interest, 'Interest'], [R.balance, 'Loan balance'],
-    [R.gross, 'Gross sale'], [R.selling, 'Selling costs'], [R.payoff, 'Loan payoff'], [R.cf, 'Equity cash flow'], [R.cum, 'Cumulative equity cash flow'], [R.year, 'Year'],
-    [R.contrib, 'Waterfall · contribution'], [R.distr, 'Distributable'], [R.prefAcc, 'Pref accrued'], [R.pref1, 'Pref balance before payment'], [R.hurdle1, 'Hurdle balance before payment'], [R.cap1, 'Capital before return'],
-    [R.prefPaid, 'Pref paid'], [R.capPaid, 'Capital returned'], [R.tier1, 'Tier 1'], [R.after1, 'After tier 1'], [R.tier2, 'Tier 2'], [R.tier3, 'Tier 3'], [R.pool, 'To investor pool'], [R.promote, 'GP promote'],
-    [R.capEnd, 'Unreturned capital'], [R.prefEnd, 'Unpaid pref'], [R.hurdleEnd, 'Hurdle balance'], [R.lpIn, 'LP contributes'], [R.gpIn, 'GP co-invest contributes'], [R.lpOut, 'LP receives'], [R.gpCoOut, 'GP co-invest receives'],
-    [R.lpNet, 'LP net cash flow'], [R.gpCoNet, 'GP co-invest net cash flow'], [R.gpNet, 'GP net cash flow incl. promote'],
-    [R.cfBear, 'Equity cash flow · bear exit cap'], [R.cfBull, 'Equity cash flow · bull exit cap'],
-  ];
-  band(s03, 3, ['Line', '', 'Total, hold']);
-  band(s03, 3, ['Year · hold months only →'], FIRST_ANNUAL_COL);
-  band(s03, 3, ['Month →'], FIRST_MONTH_COL);
-  for (const [rw, l] of labels) { text(s03, `A${rw}`, l, { bold: rw === R.egi || rw === R.noi || rw === R.cf }); }
-  const sumRows = [R.gpr, R.collected, R.vac, R.conc, R.credit, R.bad, R.other, R.egi, R.fixed, R.payroll, R.mgmt, R.tax, R.am, R.spend, R.loanFee, R.carry, R.draw, R.interest, R.gross, R.selling, R.payoff, R.cf,
-    R.contrib, R.distr, R.prefPaid, R.capPaid, R.tier1, R.tier2, R.tier3, R.pool, R.promote, R.lpIn, R.gpIn, R.lpOut, R.gpCoOut, R.lpNet, R.gpCoNet, R.gpNet, R.cfBear, R.cfBull];
-  for (const rw of sumRows) put(s03, `C${rw}`, f(`SUMIFS(${MC(0)}${rw}:${LAST}${rw},${MC(0)}$${R.hold}:${LAST}$${R.hold},1)`));
-  for (let y = 0; y < ANNUAL_YEARS; y++) {
-    const L = AC(y);
-    put(s03, `${L}${R.m}`, y, '0', 'input');
-    for (const rw of sumRows) put(s03, `${L}${rw}`, f(`SUMIFS(${MC(0)}${rw}:${LAST}${rw},${MC(0)}$${R.year}:${LAST}$${R.year},${L}$${R.m},${MC(0)}$${R.hold}:${LAST}$${R.hold},1)`));
-  }
-  for (let m = 0; m <= MONTHS; m++) {
-    const c = MC(m), p = m === 0 ? null : MC(m - 1);
-    const prev = (rw: number) => (p ? `${p}${rw}` : '0');
-    const M = `${c}$${R.m}`;
-    put(s03, `${c}${R.m}`, m, '0', 'input');
-    put(s03, `${c}${R.open}`, f(`IF(${M}>=calc_D,1,0)`), '0');
-    put(s03, `${c}${R.occ}`, f(`IF(${M}<calc_D,0,MIN((${M}-calc_C)/calc_L,1))*(1-in_vacancy)`), PCT);
-    put(s03, `${c}${R.occLag}`, f(`IF(${M}-in_concession_months<calc_D,0,MIN((${M}-in_concession_months-calc_C)/calc_L,1))*(1-in_vacancy)`), PCT);
-    put(s03, `${c}${R.rentG}`, f(`IF(${c}${R.open}=1,(1+in_rent_growth)^((${M}-calc_D)/12),0)`), '0.0000');
-    put(s03, `${c}${R.expG}`, f(`IF(${c}${R.open}=1,(1+in_expense_growth)^((${M}-calc_D)/12),0)`), '0.0000');
-    put(s03, `${c}${R.gpr}`, f(`calc_gpr*${c}${R.rentG}`));
-    put(s03, `${c}${R.collected}`, f(`${c}${R.gpr}*${c}${R.occ}`));
-    put(s03, `${c}${R.vac}`, f(`${c}${R.gpr}-${c}${R.collected}`));
-    put(s03, `${c}${R.conc}`, f(`calc_units*MAX(0,${c}${R.occ}-${c}${R.occLag})*calc_avg_rent*${c}${R.rentG}`));
-    put(s03, `${c}${R.credit}`, f(`${c}${R.collected}*in_credit_loss_pct`));
-    put(s03, `${c}${R.bad}`, f(`${c}${R.collected}*in_bad_debt_pct`));
-    put(s03, `${c}${R.other}`, f(`calc_units*${c}${R.occ}*in_other_income_per_occupied_unit/12*${c}${R.rentG}`));
-    put(s03, `${c}${R.egi}`, f(`${c}${R.collected}-${c}${R.conc}-${c}${R.credit}-${c}${R.bad}+${c}${R.other}`));
-    put(s03, `${c}${R.fixed}`, f(`IF(${c}${R.open}=1,calc_units*calc_fixed_per_unit/12*${c}${R.expG},0)`));
-    put(s03, `${c}${R.payroll}`, f(`IF(${c}${R.open}=1,calc_units*in_payroll_per_unit/12*${c}${R.expG},0)`));
-    put(s03, `${c}${R.mgmt}`, f(`${c}${R.egi}*in_mgmt_fee_pct`));
-    put(s03, `${c}${R.tax}`, f(`IF(${c}${R.open}=1,calc_tax_annual/12*${c}${R.expG},0)`));
-    put(s03, `${c}${R.noi}`, f(`${c}${R.egi}-${c}${R.fixed}-${c}${R.payroll}-${c}${R.mgmt}-${c}${R.tax}`));
-    put(s03, `${c}${R.am}`, f(`MAX(0,${c}${R.egi})*in_am_fee_pct`));
-    put(s03, `${c}${R.spend}`, f(`IF(${M}=0,calc_upfront,IF(${M}<=calc_C,calc_vertical_monthly,0))`));
-    put(s03, `${c}${R.loanFee}`, f(`IF(${M}=0,calc_loan_fee,0)`));
-    put(s03, `${c}${R.carry}`, f(`IF(AND(${M}>=1,${M}<=calc_C),calc_land_tax_monthly,0)`));
-    put(s03, `${c}${R.hold}`, f(`IF(${M}<=calc_X,1,0)`), '0');
-    put(s03, `${c}${R.draw}`, f(`${c}${R.spend}*in_loan_ltc*${c}${R.hold}`));
-    put(s03, `${c}${R.interest}`, f(`(${prev(R.balance)}+${c}${R.draw}/2)*calc_rate/12*${c}${R.hold}`));
-    put(s03, `${c}${R.balance}`, f(`${prev(R.balance)}+${c}${R.draw}`));
-    put(s03, `${c}${R.gross}`, f(`IF(${M}=calc_X,calc_fwd_noi/in_exit_cap,0)`));
-    put(s03, `${c}${R.selling}`, f(`${c}${R.gross}*in_sale_cost_pct`));
-    put(s03, `${c}${R.payoff}`, f(`IF(${M}=calc_X,${c}${R.balance},0)`));
-    put(s03, `${c}${R.cf}`, f(`(-(${c}${R.spend}+${c}${R.loanFee}+${c}${R.carry})+${c}${R.draw}-${c}${R.interest}+${c}${R.noi}-${c}${R.am}+(${c}${R.gross}-${c}${R.selling}-${c}${R.payoff}))*${c}${R.hold}`));
-    put(s03, `${c}${R.cum}`, f(`${prev(R.cum)}+${c}${R.cf}`));
-    put(s03, `${c}${R.year}`, f(`IF(${M}=0,0,ROUNDUP(${M}/12,0))`), '0');
-    // waterfall, monthly
-    put(s03, `${c}${R.contrib}`, f(`MAX(0,-${c}${R.cf})`));
-    put(s03, `${c}${R.distr}`, f(`MAX(0,${c}${R.cf})`));
-    put(s03, `${c}${R.prefAcc}`, f(`IF(${M}>0,(${prev(R.capEnd)}+${prev(R.prefEnd)})*calc_pref_m,0)`));
-    put(s03, `${c}${R.pref1}`, f(`${prev(R.prefEnd)}+${c}${R.prefAcc}`));
-    put(s03, `${c}${R.hurdle1}`, f(`IF(${M}>0,${prev(R.hurdleEnd)}*(1+calc_hurdle_m),${prev(R.hurdleEnd)})+${c}${R.contrib}`));
-    put(s03, `${c}${R.cap1}`, f(`${prev(R.capEnd)}+${c}${R.contrib}`));
-    put(s03, `${c}${R.prefPaid}`, f(`MIN(${c}${R.pref1},${c}${R.distr})`));
-    put(s03, `${c}${R.capPaid}`, f(`MIN(${c}${R.cap1},${c}${R.distr}-${c}${R.prefPaid})`));
-    put(s03, `${c}${R.tier1}`, f(`${c}${R.prefPaid}+${c}${R.capPaid}`));
-    put(s03, `${c}${R.after1}`, f(`${c}${R.distr}-${c}${R.tier1}`));
-    put(s03, `${c}${R.tier2}`, f(`MIN(${c}${R.after1},MAX(0,${c}${R.hurdle1}-${c}${R.tier1})/MAX(0.01,in_tier2_lp_share))`));
-    put(s03, `${c}${R.tier3}`, f(`${c}${R.after1}-${c}${R.tier2}`));
-    put(s03, `${c}${R.pool}`, f(`${c}${R.tier1}+${c}${R.tier2}*MAX(0.01,in_tier2_lp_share)+${c}${R.tier3}*in_tier3_lp_share`));
-    put(s03, `${c}${R.promote}`, f(`${c}${R.tier2}*(1-MAX(0.01,in_tier2_lp_share))+${c}${R.tier3}*(1-in_tier3_lp_share)`));
-    put(s03, `${c}${R.capEnd}`, f(`${c}${R.cap1}-${c}${R.capPaid}`));
-    put(s03, `${c}${R.prefEnd}`, f(`${c}${R.pref1}-${c}${R.prefPaid}`));
-    put(s03, `${c}${R.hurdleEnd}`, f(`${c}${R.hurdle1}-${c}${R.pool}`));
-    put(s03, `${c}${R.lpIn}`, f(`${c}${R.contrib}*(1-in_gp_coinvest_pct)`));
-    put(s03, `${c}${R.gpIn}`, f(`${c}${R.contrib}*in_gp_coinvest_pct`));
-    put(s03, `${c}${R.lpOut}`, f(`${c}${R.pool}*(1-in_gp_coinvest_pct)`));
-    put(s03, `${c}${R.gpCoOut}`, f(`${c}${R.pool}*in_gp_coinvest_pct`));
-    put(s03, `${c}${R.lpNet}`, f(`${c}${R.lpOut}-${c}${R.lpIn}`));
-    put(s03, `${c}${R.gpCoNet}`, f(`${c}${R.gpCoOut}-${c}${R.gpIn}`));
-    put(s03, `${c}${R.gpNet}`, f(`${c}${R.gpCoNet}+${c}${R.promote}`));
-    // the bear and bull exits change only the sale month
-    put(s03, `${c}${R.cfBear}`, f(`${c}${R.cf}+IF(${M}=calc_X,calc_fwd_noi*(1/calc_cap_bear-1/in_exit_cap)*(1-in_sale_cost_pct),0)`));
-    put(s03, `${c}${R.cfBull}`, f(`${c}${R.cf}+IF(${M}=calc_X,calc_fwd_noi*(1/calc_cap_bull-1/in_exit_cap)*(1-in_sale_cost_pct),0)`));
-  }
-
-  /* ---------- 07A Opex Build ---------- */
-  band(s07a, 3, ['Line', 'Quantity', 'Unit cost', 'Annual', '$ / unit', 'Basis']);
-  // every line is quantity × unit cost; the quantity and the unit cost are links to 07 or to lines above
-  const opex: Array<[string, string, string, string, string, string]> = [
-    ['Gross potential rent', 'calc_units', 'calc_avg_rent*12', NUM, ACCT, 'Units × average rent × 12 (unit mix and rents on 07)'],
-    ['Rent from leased homes', 'D4', '1-in_vacancy', ACCT, PCT, 'Gross potential rent × stabilized occupancy'],
-    ['Credit loss and bad debt', 'D5', '-(in_credit_loss_pct+in_bad_debt_pct)', ACCT, PCT, 'Share of rent from leased homes'],
-    ['Other income', 'calc_units*(1-in_vacancy)', 'in_other_income_per_occupied_unit', NUM, ACCT, basis.inputs.other_income_per_occupied_unit.source.text],
-    ...FIXED_OPEX_KEYS.map(k => [basis.inputs[k].label, 'calc_units', `in_${k}`, NUM, ACCT, basis.inputs[k].source.text] as [string, string, string, string, string, string]),
-    ['Payroll', 'calc_units', 'in_payroll_per_unit', NUM, ACCT, basis.inputs.payroll_per_unit.source.text],
-    ['Management fee', 'D8', 'in_mgmt_fee_pct', ACCT, PCT, 'Share of effective gross income'],
-    ['Real estate taxes', 'calc_appraised*in_assessment_ratio', 'in_tax_rate_per_100/100', ACCT, '0.0000%', 'Assessed value (appraisal × assessment ratio) × district rate per $1 (07)'],
-  ];
-  const EGI_ROW = 8;
-  let orow = 4;
-  opex.forEach(([l, qty, unit, qf, uf, note], k) => {
-    if (k === 4) { // after the revenue lines: effective gross income, then the expenses
-      text(s07a, `A${orow}`, 'Effective gross income', { bold: true }); put(s07a, `D${orow}`, f('SUM(D5:D7)')); put(s07a, `E${orow}`, f(`D${orow}/calc_units`)); orow++;
+    // B. permits and fee lines (detail; paid at closing, carried in section H)
+    cell(s, `B${row}`, 'B.  EXTERIOR, SITE AND AMENITIES — permits, capacity and tap fees (fee schedule priced on the plan; paid at closing, section H)', { b: true }); row++;
+    const feeFirst = row;
+    for (const fl of basis.feeLines) {
+      lbl(s, row, fl.line);
+      cell(s, `C${row}`, fl.qty ?? null, { fmt: ACC, k: 'in' });
+      cell(s, `D${row}`, fl.rate ?? null, { fmt: ACC2, k: 'in' });
+      cell(s, `E${row}`, fl.amount, { fmt: ACC, k: 'in' });
+      cell(s, `F${row}`, fx(`IF(${gsf}>0,E${row}/${gsf},0)`), { fmt: ACC2 });
+      if (fl.qty_unit) note(s, `K${row}`, fl.qty_unit);
+      row++;
     }
-    text(s07a, `A${orow}`, l); put(s07a, `B${orow}`, f(qty), qf); put(s07a, `C${orow}`, f(unit), uf);
-    put(s07a, `D${orow}`, f(`B${orow}*C${orow}`)); put(s07a, `E${orow}`, f(`D${orow}/calc_units`)); text(s07a, `F${orow}`, note, { note: true });
-    orow++;
-  });
-  const opexEnd = orow - 1;
-  text(s07a, `A${orow}`, 'Operating expenses', { bold: true }); put(s07a, `D${orow}`, f(`SUM(D${EGI_ROW + 1}:D${opexEnd})`)); put(s07a, `E${orow}`, f(`D${orow}/calc_units`)); orow++;
-  text(s07a, `A${orow}`, 'Net operating income', { bold: true }); put(s07a, `D${orow}`, f(`D${EGI_ROW}-D${orow - 1}`)); put(s07a, `E${orow}`, f(`D${orow}/calc_units`));
-  name('calc_stab_noi', `'07A Opex Build'!$D$${orow}`);
-  name('calc_stab_egi', `'07A Opex Build'!$D$${EGI_ROW}`);
-  const opexTotalRow = orow - 1;
-  orow += 2;
-  text(s07a, `A${orow}`, 'Drivers', { bold: true }); orow++;
-  const drivers: Array<[string, string, string]> = [
-    ['Units', 'calc_units', NUM], ['Gross building area (GSF)', 'in_gsf', NUM], ['Stabilized occupancy', '1-in_vacancy', PCT], ['Average rent', 'calc_avg_rent', ACCT],
-    ['Operating expense ratio', `D${opexTotalRow}/D${EGI_ROW}`, PCT], ['Operating expenses per GSF', `D${opexTotalRow}/in_gsf`, '#,##0.00'],
-  ];
-  for (const [l, fx, fmt] of drivers) { text(s07a, `A${orow}`, l); put(s07a, `D${orow}`, f(fx), fmt); orow++; }
-  text(s07a, `A${orow + 1}`, 'A development has no T12 to map, so lines come from the operating library on 07. Tax appeal scenarios are on 06.', { note: true });
-
-  /* ---------- 04 Returns ---------- */
-  band(s04, 3, ['Measure', 'Value', '', 'Basis']);
-  const ret: Array<[string, string, string, string, string?]> = [
-    ['calc_fwd_noi', 'Forward NOI at sale (next 12 months)', `SUMIFS(${P(R.noi)},${P(R.m)},">"&calc_X,${P(R.m)},"<="&calc_X+12)`, ACCT],
-    ['ret_gross', 'Gross sale value', 'calc_fwd_noi/in_exit_cap', ACCT],
-    ['ret_carry', 'Land tax carry', `SUM(${P(R.carry)})`, ACCT],
-    ['ret_int_stab', 'Interest to stabilization', `SUMIFS(${P(R.interest)},${P(R.m)},"<="&calc_S)`, ACCT],
-    ['ret_total', 'Total development cost', 'calc_direct+calc_loan_fee+ret_carry+ret_int_stab', ACCT],
-    ['ret_equity', 'Equity contributed', `-SUMIF(${P(R.cf)},"<0")`, ACCT],
-    ['ret_distr', 'Distributions', `SUMIF(${P(R.cf)},">0")`, ACCT],
-    ['ret_profit', 'Profit', 'ret_distr-ret_equity', ACCT],
-    ['ret_irr', 'Levered IRR, before promote', `(1+IRR(${P(R.cf)},0.005))^12-1`, PCT],
-    ['ret_multiple', 'Equity multiple', 'IF(ret_equity>0,ret_distr/ret_equity,0)', MULT],
-    ['ret_peak', 'Peak equity', `MAX(0,-MIN(${P(R.cum)}))`, ACCT],
-    ['ret_yoc', 'Yield on cost (stabilized NOI / total cost)', 'calc_stab_noi/ret_total', PCT],
-    ['ret_vtc', 'Value to cost', '(calc_stab_noi/in_exit_cap)/ret_total', MULT],
-    ['ret_lp_in', 'LP equity', `SUM(${P(R.lpIn)})`, ACCT],
-    ['ret_lp_out', 'LP distributions', `SUM(${P(R.lpOut)})`, ACCT],
-    ['ret_lp_irr', 'LP IRR, after promote', `(1+IRR(${P(R.lpNet)},0.005))^12-1`, PCT],
-    ['ret_lp_mult', 'LP equity multiple', 'IF(ret_lp_in>0,ret_lp_out/ret_lp_in,0)', MULT],
-    ['ret_promote', 'GP promote', `SUM(${P(R.promote)})`, ACCT],
-    ['ret_tier1', 'Tier 1 · capital and pref', `SUM(${P(R.tier1)})`, ACCT],
-    ['ret_tier2', 'Tier 2 · to the hurdle', `SUM(${P(R.tier2)})`, ACCT],
-    ['ret_tier3', 'Tier 3 · residual split', `SUM(${P(R.tier3)})`, ACCT],
-    ['ret_am', 'Asset-management fees over the hold', `SUMIFS(${P(R.am)},${P(R.hold)},1)`, ACCT],
-  ];
-  ret.forEach(([n, l, fx, fmt], k) => { const rw = 4 + k; text(s04, `A${rw}`, l, { bold: n === 'ret_irr' || n === 'ret_total' }); put(s04, `B${rw}`, f(fx), fmt); name(n, `'04 Returns'!$B$${rw}`); });
-  let ar = 4 + ret.length + 1;
-  text(s04, `A${ar}`, 'Annual cash flow', { bold: true }); ar++;
-  band(s04, ar, ['Year', 'Development uses', 'Loan draws', 'Interest', 'NOI', 'Net sale', 'Equity cash flow']); ar++;
-  const yrsP = (rw: number, y: number) => `SUMIFS(${P(rw)},${P(R.year)},${y},${P(R.hold)},1)`;
-  const annual0 = ar;
-  for (let y = 0; y <= 20; y++) {
-    put(s04, `A${ar}`, y, '0', 'input');
-    put(s04, `B${ar}`, f(`-(${yrsP(R.spend, y)}+${yrsP(R.loanFee, y)}+${yrsP(R.carry, y)})`)); put(s04, `C${ar}`, f(yrsP(R.draw, y))); put(s04, `D${ar}`, f(`-${yrsP(R.interest, y)}`));
-    put(s04, `E${ar}`, f(yrsP(R.noi, y))); put(s04, `F${ar}`, f(`${yrsP(R.gross, y)}-${yrsP(R.selling, y)}-${yrsP(R.payoff, y)}`)); put(s04, `G${ar}`, f(yrsP(R.cf, y)));
-    ar++;
+    if (!basis.feeLines.length) { naLine('Fee lines', 'No fee lines priced on the plan'); }
+    lbl(s, row, 'Subtotal — fee lines (memo: section H carries the permits figure the model uses)', { b: true, top: true, ind: 0 });
+    cell(s, `E${row}`, fx(basis.feeLines.length ? `SUM(E${feeFirst}:E${row - 1})` : '0'), { fmt: ACC, b: true, top: true });
+    note(s, `K${row}`, 'Detail only');
+    row += 2;
+    // C. hard costs incl. contingency
+    cell(s, `B${row}`, 'C.  HARD COSTS', { b: true }); row++;
+    lineRow('Hard costs — A', { total: local('hardA'), noteText: 'Section A' });
+    const contRow = row;
+    lineRow('Contingency on hard costs', { total: `E${contRow - 1}*G${contRow}`, share: v.hard_contingency_pct, key: 'cont', noteText: srcText(spec('hard_contingency_pct').source) });
+    A.hard_contingency_pct = p05(abs('G', contRow));
+    lineRow('Total hard costs incl. contingency', { total: `E${contRow - 1}+E${contRow}`, b: true, top: true, key: 'hardTotal' });
+    row++;
+    // D. soft costs
+    cell(s, `B${row}`, 'D.  SOFT COSTS  —  hard cost × the soft cost rate; line items are shares of the total', { b: true }); row++;
+    bandRow(s, row, { 3: 'Qty', 4: 'Unit cost', 5: 'Total', 7: '% of soft', 9: 'Project', 10: '$ / unit' }, 10); row++;
+    const softRateRow = row;
+    lbl(s, row, 'Soft cost rate — % of hard cost (before contingency)');
+    cell(s, `G${row}`, v.soft_pct, { fmt: P1, k: 'in' }); note(s, `K${row}`, srcText(spec('soft_pct').source));
+    A.soft_pct = p05(abs('G', row)); row++;
+    const softExpr = `${local('hardA')}*$G$${softRateRow}`;
+    const softFirst = row;
+    if (bd && bd.soft.length) {
+      const sum = bd.soft.reduce((t, x) => t + x.amount, 0) || 1;
+      for (const sl of bd.soft) { const rw = row; lineRow(sl.line, { total: `${softExpr}*G${rw}`, share: sl.amount / sum, noteText: sl.source }); }
+    } else {
+      const rw = row; lineRow('Soft costs and design', { total: `${softExpr}*G${rw}`, share: 1, noteText: 'All soft costs as one line (no template loaded)' });
+    }
+    const softLast = row - 1;
+    lineRow('Total soft costs', { total: `SUMIF(G${softFirst}:G${softLast},">0",E${softFirst}:E${softLast})`, b: true, top: true, key: 'soft' });
+    cell(s, `G${row - 1}`, fx(`SUM(G${softFirst}:G${softLast})`), { fmt: P1, b: true, top: true });
+    lbl(s, row, '  as a share of hard costs incl. contingency');
+    cell(s, `I${row}`, fx(`IFERROR(${local('soft')}/${local('hardTotal')},0)`), { fmt: P1 }); row += 2;
+    // E. eviction program
+    cell(s, `B${row}`, 'E.  EVICTION, SET-OUT AND RELOCATION PROGRAM', { b: true }); row++;
+    naLine('Cases — delinquent residents evicted', 'Not applicable: no residents at closing'); row++;
+    // F. development fee
+    cell(s, `B${row}`, 'F.  DEVELOPMENT FEE TO THE GP', { b: true }); row++;
+    { const rw = row; lineRow('Development fee — % of hard cost (before contingency)', { total: `${local('hardA')}*G${rw}`, share: v.dev_fee_pct, key: 'devfee', noteText: srcText(spec('dev_fee_pct').source) });
+      A.dev_fee_pct = p05(abs('G', rw)); }
+    row++;
+    // G. total capital program
+    cell(s, `B${row}`, 'G.  TOTAL CAPITAL PROGRAM', { b: true }); row++;
+    lineRow('Hard costs incl. contingency + soft costs + development fee', { total: `${local('hardTotal')}+${local('soft')}+${local('devfee')}`, b: true, dbl: true, key: 'capProgram',
+      noteText: 'Drawn evenly over the construction months on 03 Proforma (section D)' });
+    row++;
+    // H. acquisition and carry
+    cell(s, `B${row}`, 'H.  ACQUISITION AND CARRY  (inputs on 07 Assumptions sections A, B and H)', { b: true }); row++;
+    const hFirst = row;
+    lineRow('Purchase price — land', { total: IN('land'), key: 'land', noteText: srcText(spec('land').source) });
+    lineRow('Acquisition fee', { total: `${IN('land')}*${IN('acq_fee_pct')}`, key: 'acq' });
+    naLine('Delinquent taxes paid at close and recorded liens', 'Not in the app');
+    lineRow('Closing costs and diligence', { total: `${IN('land')}*${IN('closing_pct')}`, key: 'closing' });
+    { const rw = row; lineRow('Permits, capacity and taps — paid at closing (detail in section B)', { total: String(v.city_fees), inTotal: true, key: 'fees', noteText: srcText(spec('city_fees').source) }); A.city_fees = p05(abs('E', rw)); }
+    lineRow('  memo: direct development cost — the loan\'s base (not added below)', { total: `${IN5('capProgram').replace(`'${SHEETS.s05}'!`, '')}+${IN5('land').replace(`'${SHEETS.s05}'!`, '')}+${IN5('acq').replace(`'${SHEETS.s05}'!`, '')}+${IN5('closing').replace(`'${SHEETS.s05}'!`, '')}+${IN5('fees').replace(`'${SHEETS.s05}'!`, '')}`, key: 'direct', ind: 2 });
+    const directRow = row - 1;
+    lineRow('Financing fee — loan commitment (direct cost × loan-to-cost) × fee', { total: `${IN5('direct').replace(`'${SHEETS.s05}'!`, '')}*${IN('loan_ltc')}*${IN('loan_fee_pct')}`, key: 'finFee' });
+    lineRow('Land tax carry during construction (03 row 54)', { total: `-${TOTabs(R.carry)}`, key: 'carry' });
+    lineRow('Interest to stabilization (03 row 63, closing to the stabilization month)', { total: `-SUMIFS(${MRp(R.interest)},${MRp(R.month)},"<="&${IN('stab')})`, key: 'intStab' });
+    const hLast = row - 1;
+    lineRow('Subtotal — acquisition and carry', { total: `SUM(E${hFirst}:E${hLast})-E${directRow}`, b: true, top: true, key: 'acqCarry' });
+    row++;
+    // I. total project basis
+    cell(s, `B${row}`, 'I.  TOTAL PROJECT BASIS', { b: true }); row++;
+    const basisRow = row;
+    lineRow('Capital program + acquisition and carry', { total: `${IN5('capProgram').replace(`'${SHEETS.s05}'!`, '')}+${IN5('acqCarry').replace(`'${SHEETS.s05}'!`, '')}`, b: true, dbl: true, key: 'basis', noteText: 'Equals the app\'s total development cost (12 Checks)' });
+    lbl(s, row, '  per gross square foot'); cell(s, `I${row}`, fx(`IF(${gsf}>0,I${basisRow}/${gsf},0)`), { fmt: ACC2 }); row++;
+    lbl(s, row, '  per rentable square foot'); cell(s, `I${row}`, fx(`IF(${IN('rsf')}>0,I${basisRow}/${IN('rsf')},0)`), { fmt: ACC2 }); row++;
+    lbl(s, row, 'County appraised value of the parcel today, for reference', { ind: 0 }); cell(s, `I${row}`, fx(IN('parval')), { fmt: ACC, k: 'ln' }); row++;
+    // resolve the % of basis placeholder
+    s.eachRow(rw => rw.eachCell(c => { const val = c.value as { formula?: string } | null; if (val && typeof val === 'object' && val.formula?.includes('$I$BASIS')) c.value = { formula: val.formula.replace('$I$BASIS', `$I$${basisRow}`) }; }));
   }
-  const annual1 = ar - 1;
-  ar++;
-  text(s04, `A${ar}`, 'Exit scenarios · live, on the 03 cash flow (bear and bull change only the sale)', { bold: true }); ar++;
-  band(s04, ar, ['Case', 'Exit cap', 'Gross sale', 'Profit', 'Levered IRR', 'Equity multiple', 'Value to cost']); ar++;
-  const scen: Array<[string, string, number, string]> = [['Bear', 'calc_cap_bear', R.cfBear, 'bear'], ['Base', 'in_exit_cap', R.cf, 'base'], ['Bull', 'calc_cap_bull', R.cfBull, 'bull']];
-  for (const [label, cap, rw, key] of scen) {
-    text(s04, `A${ar}`, label, { bold: key === 'base' });
-    put(s04, `B${ar}`, f(cap), PCT); put(s04, `C${ar}`, f(`calc_fwd_noi/B${ar}`));
-    put(s04, `D${ar}`, f(`SUM(${P(rw)})`)); put(s04, `E${ar}`, f(`(1+IRR(${P(rw)},0.005))^12-1`), PCT);
-    put(s04, `F${ar}`, f(`IF(SUMIF(${P(rw)},"<0")<0,SUMIF(${P(rw)},">0")/-SUMIF(${P(rw)},"<0"),0)`), MULT);
-    put(s04, `G${ar}`, f(`(calc_stab_noi/B${ar})/ret_total`), MULT);
-    name(`ret_irr_${key}`, `'04 Returns'!$E$${ar}`); name(`ret_profit_${key}`, `'04 Returns'!$D$${ar}`); name(`ret_mult_${key}`, `'04 Returns'!$F$${ar}`);
-    ar++;
-  }
-  text(s04, `A${ar}`, 'Spreads come from cost.assumption (fin_mf.exit_cap_bear_spread / bull_spread) on 07.', { note: true }); ar += 2;
-  text(s04, `A${ar}`, 'IRR cross-check: NPV of the 03 equity cash flow at the IRR (should be 0)');
-  put(s04, `B${ar}`, f(`'03 Proforma'!${MC(0)}${R.cf}+NPV((1+ret_irr)^(1/12)-1,'03 Proforma'!${MC(1)}${R.cf}:${LAST}${R.cf})`));
-  name('calc_irr_check', `'04 Returns'!$B$${ar}`); ar++;
-  text(s04, `A${ar}`, 'Annual equity cash flow above, summed');
-  put(s04, `B${ar}`, f(`SUM(G${annual0}:G${annual1})`));
-  name('calc_cf_annual_sum', `'04 Returns'!$B$${ar}`);
 
-  /* ---------- 05 Budget & Basis ---------- */
-  band(s05, 3, ['Use', 'Amount', '$ / unit', '% of total', 'Basis']);
-  const uses: Array<[string, string, string]> = [
-    ['Land', 'in_land', basis.inputs.land.source.text], ['Closing costs', 'calc_closing', basis.inputs.closing_pct.source.text], ['Acquisition fee', 'calc_acqfee', basis.inputs.acq_fee_pct.source.text],
-    ['Permits, capacity and taps', 'in_city_fees', basis.inputs.city_fees.source.text], ['Hard cost', 'calc_hard', basis.inputs.hard_cost_psf.source.text], ['Hard cost contingency', 'calc_cont', basis.inputs.hard_contingency_pct.source.text],
-    ['Soft costs and design', 'calc_soft', basis.inputs.soft_pct.source.text], ['Developer fee', 'calc_devfee', basis.inputs.dev_fee_pct.source.text], ['Loan origination fee', 'calc_loan_fee', 'Loan commitment × fee'],
-    ['Land tax carry', 'ret_carry', 'Land × assessment ratio × rate, during construction'], ['Interest to stabilization', 'ret_int_stab', 'From 03 Proforma'],
-  ];
-  uses.forEach(([l, fx, note], k) => { const rw = 4 + k; text(s05, `A${rw}`, l); put(s05, `B${rw}`, f(fx), ACCT, 'link'); put(s05, `C${rw}`, f(`B${rw}/calc_units`)); put(s05, `D${rw}`, f(`B${rw}/ret_total`), PCT); text(s05, `E${rw}`, note, { note: true }); });
-  const ut = 4 + uses.length;
-  text(s05, `A${ut}`, 'Total development cost', { bold: true }); put(s05, `B${ut}`, f(`SUM(B4:B${ut - 1})`)); put(s05, `C${ut}`, f(`B${ut}/calc_units`)); put(s05, `D${ut}`, f(`B${ut}/ret_total`), PCT);
-  let br = ut + 2;
-  text(s05, `A${br}`, 'Sources', { bold: true }); br++;
-  text(s05, `A${br}`, 'Construction loan (peak balance)'); put(s05, `B${br}`, f(`MAX(${P(R.balance)})`)); br++;
-  text(s05, `A${br}`, 'Equity contributed'); put(s05, `B${br}`, f('ret_equity'), ACCT, 'link'); br += 2;
-  text(s05, `A${br}`, 'Metro fees (fn_dev_fees, priced on the plan)', { bold: true }); br++;
-  band(s05, br, ['Fee', 'Amount', 'Quantity', 'Rate', 'Unit']); br++;
-  for (const fl of basis.feeLines) { text(s05, `A${br}`, fl.line); put(s05, `B${br}`, fl.amount, ACCT, 'input'); put(s05, `C${br}`, fl.qty ?? 0, NUM, 'input'); put(s05, `D${br}`, fl.rate ?? 0, '#,##0.00', 'input'); text(s05, `E${br}`, fl.qty_unit ?? '', { note: true }); br++; }
-  text(s05, `A${br}`, 'Fee lines total (07 in_city_fees holds the value the model uses)', { note: true }); put(s05, `B${br}`, f(`SUM(B${br - basis.feeLines.length}:B${br - 1})`));
-  // line items (owner, 12-02: dig into soft and hard costs): each line is its share of the model's hard or soft total, so
-  // the detail always ties to calc_hard / calc_soft; edit a share in blue to move a line, the total stays the model's
-  const bd = i.budgetDetail;
-  if (bd && (bd.hard.length || bd.soft.length)) {
-    const section = (title: string, total: string, rows: Array<{ group?: string; line: string; amount: number; source: string }>) => {
-      br += 2;
-      text(s05, `A${br}`, title, { bold: true }); br++;
-      band(s05, br, ['Line', 'Amount', '$ / GSF', 'Share', 'Basis']); br++;
-      const sum = rows.reduce((t, r) => t + r.amount, 0) || 1;
-      const first = br;
-      let group = '';
-      for (const r of rows) {
-        if (r.group && r.group !== group) { group = r.group; text(s05, `A${br}`, group, { bold: true }); br++; }
-        text(s05, `A${br}`, `${r.group ? '  ' : ''}${r.line}`);
-        put(s05, `D${br}`, r.amount / sum, PCT, 'input');
-        put(s05, `B${br}`, f(`${total}*D${br}`));
-        put(s05, `C${br}`, f(`IF(in_gsf>0,B${br}/in_gsf,0)`), '#,##0.00');
-        text(s05, `E${br}`, r.source, { note: true });
-        br++;
-      }
-      text(s05, `A${br}`, 'Total (ties to the model)', { bold: true }); put(s05, `B${br}`, f(`SUMIF(D${first}:D${br - 1},">0",B${first}:B${br - 1})`)); put(s05, `D${br}`, f(`SUM(D${first}:D${br - 1})`), PCT);
+  /* ---------------------------------------------------------------- 07 Assumptions: write */
+  {
+    const s = ws.s07;
+    title(s, 2, 'ASSUMPTIONS  —  ALL MODEL INPUTS', 7);
+    note(s, 'B3', 'Blue = typed input. Black = formula. Green = link to another tab. Each input is entered once: here, the unit mix and rents on 08 Rent Roll Audit, and the operating costs on 07A Opex Build. Column G gives the source the app read each figure from.', { i: true });
+    for (const e of L7) {
+      const row = rowOf7.get(e)!;
+      if (e.t === 'sec') { secBand(s, row, e.text, { 3: 'VALUE', 4: 'UNIT', 5: 'SOURCE', 7: 'Basis / source' }, 7); s.getCell(`F${row}`).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BAND } }; continue; }
+      if (e.t === 'gap') continue;
+      lbl(s, row, e.label, { b: e.b, ind: e.b ? 0 : e.ind ?? 1 });
+      const val = e.v();
+      if (val !== undefined) cell(s, `C${row}`, val, { fmt: e.fmt, k: e.k, b: e.b });
+      if (e.unit) note(s, `D${row}`, e.unit);
+      if (e.src) note(s, `E${row}`, e.src);
+      if (e.note) note(s, `G${row}`, e.note);
+    }
+  }
+
+  /* ---------------------------------------------------------------- 07A Opex Build */
+  {
+    const s = ws.s07a;
+    title(s, 2, 'OPERATING EXPENSE BUILD  —  LINE BY LINE, STABILIZED, YEAR-1 DOLLARS', 16);
+    s.mergeCells('B3:P3');
+    note(s, 'B3', 'Every underwritten line is quantity × unit cost. The unit costs (blue, column K) are the app\'s operating library per unit per year; 07 Assumptions links here. No trailing statement or budget exists for a development, so the history columns (C-H, O) are blank.', { i: true });
+    bandRow(s, 5, { 2: 'A.  DRIVERS', 3: 'VALUE', 16: 'Basis / source' }, 16);
+    s.getCell('B5').font = { name: FONT, size: 10, bold: true };
+    const drv = (row: number, label: string, v2: Val, fmt: string, n?: string) => { lbl(s, row, label); if (v2 !== undefined) cell(s, `C${row}`, v2, { fmt }); if (n) note(s, `P${row}`, n); };
+    drv(R7A.units, 'Apartment units — underwritten', fx(IN('units')), ACC, '07 Assumptions section G');
+    drv(R7A.occ, 'Stabilized physical occupancy', fx(`1-${IN('vacancy')}`), P1, '07 Assumptions vacancy');
+    drv(R7A.occUnits, 'Occupied units — stabilized', fx(`C${R7A.units}*C${R7A.occ}`), ACC);
+    drv(R7A.vacant, 'Vacant units — stabilized (lease-up vacancy runs monthly on 03)', fx(`C${R7A.units}-C${R7A.occUnits}`), ACC);
+    drv(10, 'Annual turnover, % of occupied units', undefined, P1, 'Not in the app');
+    drv(11, 'Move-outs / unit turns per year', undefined, ACC, 'Not in the app');
+    drv(12, 'Renewals per year', undefined, ACC, 'Not in the app');
+    drv(13, 'Residential buildings', undefined, ACC, 'Not in the app');
+    drv(14, 'Stories', fx(IN('stories')), N0, '07 Assumptions section G');
+    drv(R7A.gsf, 'Gross building area (GSF)', fx(IN('gsf')), ACC, '07 Assumptions section G');
+    drv(R7A.rsf, 'Rentable SF — underwritten', fx(IN('rsf')), ACC, '07 Assumptions section G');
+    drv(17, 'Pools', undefined, ACC, 'Not in the app');
+    drv(18, 'Clubhouses / leasing offices', undefined, ACC, 'Not in the app');
+    drv(19, 'Site entrances', undefined, ACC, 'Not in the app');
+    drv(R7A.stalls, 'Parking stalls', fx(IN('stalls')), ACC, '07 Assumptions section G');
+    drv(21, 'Water/sewer all-in cost per occupied unit per year', undefined, ACC, 'Not in the app: utilities are one per-unit line');
+    s.getRow(22).height = 27.75;
+    bandRow(s, 22, { 2: 'B.  LINE ITEM', 3: 'CASH\nT12', 4: 'CASH\nper month', 5: 'CASH\nannualized', 6: 'T12 cash\n$ / unit', 7: 'BUDGET\nannual', 8: 'BUDGET\n$ / unit', 9: 'DRIVER', 10: 'QTY', 11: 'UNIT COST', 12: 'STABILIZED\nANNUAL', 13: 'STAB.\n$ / unit', 14: '% OF\nEGI', 15: 'AS-IS RUN-RATE\nannual', 16: 'Basis / source' }, 16, 2, { wrap: true });
+    s.getCell('B22').font = { name: FONT, size: 10, bold: true };
+    const egi = p11(abs('E', R11.egi));
+    const section = (head: number, line: number, tot: number, headText: string, lineText: string, key: ModelKey | null, totText: string) => {
+      cell(s, `B${head}`, headText, { b: true });
+      lbl(s, line, lineText);
+      note(s, `I${line}`, key ? 'Units × $ per unit per year' : '');
+      if (key) {
+        cell(s, `J${line}`, fx(`$C$${R7A.units}`), { fmt: ACC });
+        cell(s, `K${line}`, v[key], { fmt: ACC, k: 'in' });
+        cell(s, `L${line}`, fx(`J${line}*K${line}`), { fmt: ACC });
+        cell(s, `M${line}`, fx(`IFERROR(L${line}/$C$${R7A.units},0)`), { fmt: ACC });
+        cell(s, `N${line}`, fx(`IFERROR(L${line}/${egi},0)`), { fmt: P1 });
+        note(s, `P${line}`, srcText(spec(key).source));
+      } else note(s, `P${line}`, 'Not a separate line in the app\'s operating library');
+      lbl(s, tot, totText, { b: true, top: true, ind: 0 });
+      for (const c of ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']) cell(s, `${c}${tot}`, null, { top: true });
+      cell(s, `L${tot}`, fx(`SUM(L${line}:L${tot - 1})`), { fmt: ACC, b: true, top: true });
+      cell(s, `M${tot}`, fx(`IFERROR(L${tot}/$C$${R7A.units},0)`), { fmt: ACC, b: true, top: true });
+      cell(s, `N${tot}`, fx(`IFERROR(L${tot}/${egi},0)`), { fmt: P1, b: true, top: true });
+      cell(s, `O${tot}`, null, { top: true });
     };
-    section(`Hard cost detail (calc_hard) · template: ${bd.source}`, 'calc_hard', bd.hard);
-    section('Soft cost detail (calc_soft)', 'calc_soft', bd.soft);
+    section(23, R7A.payroll, R7A.payrollT, 'PAYROLL  —  staffing library: FTE per 100 units × wage, with payroll taxes, fees and bonus', 'Payroll — all positions, taxes and benefits', 'payroll_per_unit', 'TOTAL PAYROLL');
+    section(27, R7A.ga, R7A.gaT, 'GENERAL AND ADMINISTRATIVE', 'General and administrative', 'ga_per_unit', 'TOTAL GENERAL AND ADMINISTRATIVE');
+    section(31, R7A.mkt, R7A.mktT, 'MARKETING AND LEASING  (stabilized)', 'Marketing and leasing', 'marketing_per_unit', 'TOTAL MARKETING AND LEASING');
+    section(35, R7A.util, R7A.utilT, 'UTILITIES  —  gross owner expense', 'Utilities — all components', 'utilities_per_unit', 'TOTAL UTILITIES');
+    section(39, R7A.rm, R7A.rmT, 'REPAIRS, MAINTENANCE AND TURNS  (stabilized)', 'Repairs, maintenance, supplies and turns', 'repairs_per_unit', 'TOTAL REPAIRS, MAINTENANCE AND TURNS');
+    section(43, R7A.contract, R7A.contractT, 'CONTRACT SERVICES', 'Contract services', 'contract_services_per_unit', 'TOTAL CONTRACT SERVICES');
+    section(47, R7A.security, R7A.securityT, 'SECURITY', 'Security', null, 'TOTAL SECURITY');
+    section(51, R7A.ins, R7A.insT, 'INSURANCE', 'Insurance', 'insurance_per_unit', 'TOTAL INSURANCE');
+    section(55, R7A.reserves, R7A.reservesT, 'REPLACEMENT RESERVES', 'Replacement reserves', 'replacement_reserve_per_unit', 'TOTAL REPLACEMENT RESERVES');
+    bandRow(s, R7A.sum, { 2: 'C.  SUMMARY — STABILIZED OPERATING EXPENSES', 12: 'ANNUAL', 13: '$ / UNIT', 14: '% OF EGI' }, 16);
+    s.getCell(`B${R7A.sum}`).font = { name: FONT, size: 10, bold: true };
+    const sumLine = (row: number, label: string, formula: string, o: St = {}) => {
+      lbl(s, row, label, o);
+      cell(s, `L${row}`, fx(formula), { fmt: ACC, ...o });
+      cell(s, `M${row}`, fx(`IFERROR(L${row}/$C$${R7A.units},0)`), { fmt: ACC, ...o });
+      cell(s, `N${row}`, fx(`IFERROR(L${row}/${egi},0)`), { fmt: P1, ...o });
+    };
+    sumLine(R7A.sPayroll, 'Payroll', `L${R7A.payrollT}`); sumLine(R7A.sGa, 'General and administrative', `L${R7A.gaT}`); sumLine(R7A.sMkt, 'Marketing and leasing', `L${R7A.mktT}`);
+    sumLine(R7A.sUtil, 'Utilities', `L${R7A.utilT}`); sumLine(R7A.sRm, 'Repairs, maintenance and turns', `L${R7A.rmT}`); sumLine(R7A.sContract, 'Contract services', `L${R7A.contractT}`);
+    sumLine(R7A.sSecurity, 'Security', `L${R7A.securityT}`); sumLine(R7A.sIns, 'Insurance', `L${R7A.insT}`); sumLine(R7A.sReserves, 'Replacement reserves', `L${R7A.reservesT}`);
+    sumLine(R7A.sControllable, 'CONTROLLABLE OPERATING EXPENSES', `SUM(L${R7A.sPayroll}:L${R7A.sSecurity})`, { b: true, top: true, ind: 0 });
+    sumLine(R7A.sMgmt, 'Management fee — % of stabilized EGI (11 Pricing)', `${egi}*${IN('mgmt_stab')}`);
+    sumLine(R7A.sTax, 'Real estate taxes — selected bill (07 section H)', IN('tax_annual'));
+    sumLine(R7A.sTotal, 'TOTAL OPERATING EXPENSES — STABILIZED', `SUM(L${R7A.sPayroll}:L${R7A.sReserves})+L${R7A.sMgmt}+L${R7A.sTax}`, { b: true, dbl: true, ind: 0 });
+    let row = R7A.sTotal + 2;
+    const blankSec = (t: string, n: string) => { bandRow(s, row, { 2: t }, 16); s.getCell(`B${row}`).font = { name: FONT, size: 10, bold: true }; row++; note(s, `B${row}`, n); row += 2; };
+    blankSec('D.  SAVINGS LEVERS — NOT UNDERWRITTEN (upside)', 'None recorded in the app.');
+    blankSec('E.  WATER / SEWER RUN-RATE RECONCILIATION', 'Not in the app: no utility bills or general ledger for a development.');
+    blankSec('F.  UTILITY INVOICE REGISTER', 'Not in the app: no utility invoices.');
+    blankSec('G.  VACANT-UNIT ELECTRIC — VALIDATION OF THE ALLOWANCE', 'Not in the app: utilities are one per-unit line.');
+    blankSec('H.  STABILIZED UTILITIES — GROSS EXPENSE, BILLED RECOVERIES, NET', 'Not in the app: recoveries are inside other income (07 section D).');
   }
 
-  /* ---------- 06 Tax Sensitivity ---------- */
-  band(s06, 3, ['Assessor appraisal, share of direct cost', 'Annual tax', 'Stabilized NOI', 'Yield on cost', 'Value at exit cap']);
-  [0.6, 0.75, 0.9, 1].forEach((sh, k) => {
-    const rw = 4 + k;
-    put(s06, `A${rw}`, sh, PCT, 'input');
-    put(s06, `B${rw}`, f(`calc_direct*A${rw}*in_assessment_ratio*in_tax_rate_per_100/100`));
-    put(s06, `C${rw}`, f(`calc_stab_noi+calc_tax_annual-B${rw}`));
-    put(s06, `D${rw}`, f(`C${rw}/ret_total`), PCT);
-    put(s06, `E${rw}`, f(`C${rw}/in_exit_cap`));
-  });
-  text(s06, 'A9', 'The base case uses the share on 07 Assumptions. A sale does not reset the assessment in Tennessee; the lever is a County Board of Equalization appeal.', { note: true });
-
-  /* ---------- 09 Rent Comps ---------- */
-  band(s09, 3, ['Property', 'Distance (mi)', 'Built', 'Units', 'Occupancy', 'Studio', '1 bed', '2 bed', '3 bed', 'Source']);
-  basis.comps.forEach((c, k) => {
-    const rw = 4 + k, rent = (t: string) => Number((c.unit_rows ?? []).find(u => u.unit_type === t)?.rent_month ?? 0);
-    text(s09, `A${rw}`, c.property); put(s09, `B${rw}`, c.dist_mi ?? 99, '0.00', 'input'); put(s09, `C${rw}`, c.year_built ?? 0, '0', 'input'); put(s09, `D${rw}`, c.units ?? 0, NUM, 'input');
-    put(s09, `E${rw}`, c.occupancy ?? 0, PCT, 'input');
-    ['studio', '1br', '2br', '3br'].forEach((t, j) => put(s09, `${colName(6 + j)}${rw}`, rent(t), ACCT, 'input'));
-    text(s09, `J${rw}`, `${c.source ?? ''}${c.as_of ? ` · ${c.as_of}` : ''}`, { note: true });
-  });
-  const cEnd = 3 + basis.comps.length;
-  let cr = cEnd + 2;
-  text(s09, `A${cr}`, 'Radius (miles)'); put(s09, `B${cr}`, basis.compRadius, '0.0', 'input'); const radRef = `$B$${cr}`; cr++;
-  text(s09, `A${cr}`, 'Median rent within the radius', { bold: true });
-  ['studio', '1br', '2br', '3br'].forEach((_, j) => {
-    const L = colName(6 + j);
-    put(s09, `${L}${cr}`, f(`IFERROR(AGGREGATE(17,6,${L}4:${L}${cEnd}/((B4:B${cEnd}<=${radRef})*(${L}4:${L}${cEnd}>0)),2),0)`));
-  });
-  cr++;
-  text(s09, `A${cr}`, 'Rent in the model (07)', { bold: true });
-  UNIT_TYPES.forEach((t, j) => put(s09, `${colName(6 + j)}${cr}`, f(`in_rent_${t}`), ACCT, 'link'));
-  text(s09, `A${cr + 2}`, 'No concession data is loaded, so asking rent stands for effective rent. Comps from cost.rent_comp.', { note: true });
-
-  /* ---------- 11 Pricing ---------- */
-  band(s11, 3, ['Step', 'Value', 'Formula basis']);
-  const pr: Array<[string, string, string, string]> = [
-    ['Target value-to-cost', 'in_target_value_to_cost', MULT, '07 Assumptions'],
-    ['Total cost per $ of land (b)', '(1+in_closing_pct+in_acq_fee_pct)*(1+in_loan_ltc*in_loan_fee_pct+in_loan_ltc*calc_rate/12*(calc_S+0.5))+in_assessment_ratio*in_tax_rate_per_100/100/12*calc_C', '0.0000', 'Land, closing, fee, loan fee, interest to stabilization and carry move with price'],
-    ['Annual tax per $ of land (d)', '(1+in_closing_pct+in_acq_fee_pct)*in_tax_appraisal_share_of_cost*in_assessment_ratio*in_tax_rate_per_100/100', '0.000000', 'The appraisal is a share of direct cost, which includes land'],
-    ['Total cost without land (a)', 'ret_total-B5*in_land', ACCT, ''],
-    ['NOI without land tax (c)', 'calc_stab_noi+B6*in_land', ACCT, ''],
-    ['Residual land value', 'MAX(0,(B8/in_exit_cap-B4*B7)/(B6/in_exit_cap+B4*B5))', ACCT, 'Solves (c − d·L) / cap = target × (a + b·L)'],
-    ['Value-to-cost at the land in 07', 'ret_vtc', MULT, ''],
-  ];
-  pr.forEach(([l, fx, fmt, note], k) => { const rw = 4 + k; text(s11, `A${rw}`, l, { bold: k === 5 }); put(s11, `B${rw}`, f(fx), fmt); text(s11, `C${rw}`, note, { note: true }); });
-  name('ret_residual_land', `'11 Pricing'!$B$9`);
-  // sensitivity: the same closed form at other exit caps and targets (a, b, c, d do not move with either)
-  let pg = 13;
-  text(s11, `A${pg}`, 'Residual land value · exit cap × value-to-cost target', { bold: true }); pg++;
-  const capSteps = [-0.005, -0.0025, 0, 0.0025, 0.005], vtcSteps = [-0.1, -0.05, 0, 0.05, 0.1];
-  text(s11, `A${pg}`, 'Exit cap ↓ / target →', { bold: true });
-  vtcSteps.forEach((st, j) => put(s11, `${colName(2 + j)}${pg}`, st, '+0.00"x";-0.00"x";"0.00x"', 'input'));
-  text(s11, `G${pg}`, 'Step from the 07 target (typed)', { note: true });
-  const hdr = pg; pg++;
-  capSteps.forEach(st => {
-    put(s11, `A${pg}`, st, '+0.00%;-0.00%;0.00%', 'input');
-    vtcSteps.forEach((_, j) => {
-      const c = colName(2 + j), cap = `(in_exit_cap+$A${pg})`, T = `(in_target_value_to_cost+${c}$${hdr})`;
-      put(s11, `${c}${pg}`, f(`MAX(0,($B$8/${cap}-${T}*$B$7)/($B$6/${cap}+${T}*$B$5))`));
-      if (st === 0 && j === 2) s11.getCell(`${c}${pg}`).font = { name: FONT, size: 10, bold: true };
-    });
-    pg++;
-  });
-  text(s11, `A${pg}`, 'Rows: step from the 07 exit cap (typed). The centre cell equals the residual land value above.', { note: true }); pg += 2;
-  text(s11, `A${pg}`, 'Snapshot', { bold: true }); pg++;
-  band(s11, pg, ['Measure', 'NOI', 'Value at exit cap', 'Check to 03']); pg++;
-  const yr1 = `SUMIFS(${P(R.noi)},${P(R.m)},">="&calc_D,${P(R.m)},"<"&calc_D+12)`;
-  text(s11, `A${pg}`, 'First year of operations (03, lease-up)'); put(s11, `B${pg}`, f(yr1)); put(s11, `C${pg}`, f(`B${pg}/in_exit_cap`)); pg++;
-  text(s11, `A${pg}`, 'Stabilized year, untrended (07A)'); put(s11, `B${pg}`, f('calc_stab_noi')); put(s11, `C${pg}`, f(`B${pg}/in_exit_cap`)); pg++;
-  text(s11, `A${pg}`, 'Forward 12 months at sale (03)'); put(s11, `B${pg}`, f('calc_fwd_noi')); put(s11, `C${pg}`, f(`B${pg}/in_exit_cap`));
-  put(s11, `D${pg}`, f(`IF(ABS(C${pg}-ret_gross)<1,"TIE","CHECK")`), '@'); name('calc_snapshot_check', `'11 Pricing'!$D$${pg}`);
-
-  /* ---------- 13 Debt Sizing ---------- */
-  band(s13, 3, ['Measure', 'Value', 'Basis']);
-  const ds: Array<[string, string, string, string, string?]> = [
-    ['Construction loan commitment', 'calc_commit', ACCT, 'Loan-to-cost × direct cost'], ['Peak balance', `MAX(${P(R.balance)})`, ACCT, ''], ['Construction rate, all-in', 'calc_rate', PCT, 'SOFR + spread'],
-    ['Interest coverage, interest-only', 'calc_stab_noi/(calc_commit*calc_rate)', MULT, 'Stabilized NOI / construction interest'],
-    ['Debt yield', 'calc_stab_noi/calc_commit', PCT, 'Stabilized NOI / loan'],
-    ['Stabilized value at the exit cap', 'calc_stab_noi/in_exit_cap', ACCT, ''],
-    ['Loan to stabilized value', 'calc_commit/(calc_stab_noi/in_exit_cap)', PCT, ''],
-    ['Loan to value at sale', 'calc_commit/ret_gross', PCT, ''],
-    ['Permanent loan rate', 'in_perm_rate', PCT, '07 · cost.assumption fin_mf.perm_rate'],
-    ['Permanent loan constant', 'calc_perm_constant', '0.00%', 'Annual payment per $1, amortizing over in_perm_amort_years'],
-    ['Max permanent loan at the DSCR test', 'calc_stab_noi/in_min_dscr/calc_perm_constant', ACCT, 'Stabilized NOI / minimum DSCR / loan constant', 'calc_max_loan_dscr'],
-    ['Max loan at the debt-yield test', 'calc_stab_noi/in_min_debt_yield', ACCT, 'Stabilized NOI / minimum debt yield', 'calc_max_loan_dy'],
-    ['Takeout proceeds (lower of the two tests)', 'MIN(calc_max_loan_dscr,calc_max_loan_dy)', ACCT, '', 'calc_takeout'],
-    ['DSCR on the construction loan, amortizing', 'calc_stab_noi/(calc_commit*calc_perm_constant)', MULT, 'If the construction balance were termed out at the permanent rate'],
-    ['Takeout covers the construction loan', 'IF(calc_takeout>=calc_commit,"YES","NO · short by "&TEXT(calc_commit-calc_takeout,"$#,##0"))', '@', ''],
-  ];
-  ds.forEach(([l, fx, fmt, note, nm], k) => { const rw = 4 + k; text(s13, `A${rw}`, l, { bold: !!nm && nm === 'calc_takeout' }); put(s13, `B${rw}`, f(fx), fmt); text(s13, `C${rw}`, note, { note: true }); if (nm) name(nm, `'13 Debt Sizing'!$B$${rw}`); });
-  let dr = 4 + ds.length + 1;
-  text(s13, `A${dr}`, 'Rate sensitivity · permanent loan', { bold: true }); dr++;
-  band(s13, dr, ['Rate step (typed)', 'Rate', 'Loan constant', 'Max loan at DSCR', 'DSCR on construction loan']); dr++;
-  [-0.01, -0.005, 0, 0.005, 0.01].forEach(st => {
-    put(s13, `A${dr}`, st, '+0.00%;-0.00%;0.00%', 'input');
-    put(s13, `B${dr}`, f(`in_perm_rate+A${dr}`), PCT);
-    put(s13, `C${dr}`, f(`PMT(B${dr}/12,in_perm_amort_years*12,-1)*12`), '0.00%');
-    put(s13, `D${dr}`, f(`calc_stab_noi/in_min_dscr/C${dr}`));
-    put(s13, `E${dr}`, f(`calc_stab_noi/(calc_commit*C${dr})`), MULT);
-    dr++;
-  });
-  text(s13, `A${dr + 1}`, 'Lender tests (minimum DSCR, minimum debt yield) and the permanent loan terms are inputs on 07 from cost.assumption (fin_mf).', { note: true });
-
-  /* ---------- 14 Market Comps ---------- */
-  band(s14, 3, ['Statistic', 'Value', 'Unit', 'As of', 'Source']);
-  let mr = 4;
-  for (const m of basis.sources.market) { text(s14, `A${mr}`, m.stat.replace(/_/g, ' ')); put(s14, `B${mr}`, m.value, m.unit?.includes('$') ? ACCT : '0.000', 'input'); text(s14, `C${mr}`, m.unit ?? ''); text(s14, `D${mr}`, m.as_of ?? ''); text(s14, `E${mr}`, m.source ?? '', { note: true }); mr++; }
-  mr++; band(s14, mr, ['Metro rent', 'Rent / month', 'Net SF', 'As of', 'Source']); mr++;
-  for (const m of basis.sources.market_rent) { text(s14, `A${mr}`, `${m.area} · ${m.unit_type}`); put(s14, `B${mr}`, m.rent_month, ACCT, 'input'); put(s14, `C${mr}`, m.net_sf ?? 0, NUM, 'input'); text(s14, `D${mr}`, m.as_of ?? ''); text(s14, `E${mr}`, m.source ?? '', { note: true }); mr++; }
-
-  /* ---------- 12 Tie-Out ---------- */
-  band(s12, 3, ['Check', 'App', 'Workbook', 'Difference', 'Result', 'Tolerance']);
-  const res = residualLand(basis.program, v);
-  const ties: Array<[string, number, string, number, string]> = [
-    ['Total development cost', r.budget.total, 'ret_total', 1, ACCT], ['Stabilized NOI', r.stabilized.noi, 'calc_stab_noi', 1, ACCT], ['Gross sale value', r.exit.gross, 'ret_gross', 1, ACCT],
-    ['Equity contributed', r.returns.equity, 'ret_equity', 1, ACCT], ['Profit', r.returns.profit, 'ret_profit', 1, ACCT], ['Peak equity', r.returns.peakEquity, 'ret_peak', 1, ACCT],
-    ['Levered IRR', r.returns.irr, 'ret_irr', 0.0001, PCT], ['LP IRR', r.waterfall.lp.irr, 'ret_lp_irr', 0.0001, PCT], ['GP promote', r.waterfall.promote, 'ret_promote', 1, ACCT],
-    ['Residual land value', res.supported ? res.land : 0, 'ret_residual_land', 100, ACCT],
-  ];
-  ties.forEach(([l, app, ref, tol, fmt], k) => {
-    const rw = 4 + k;
-    text(s12, `A${rw}`, l); put(s12, `B${rw}`, Number.isFinite(app) ? app : 0, fmt, 'input'); put(s12, `C${rw}`, f(ref), fmt, 'link');
-    put(s12, `D${rw}`, f(`C${rw}-B${rw}`), fmt); put(s12, `E${rw}`, f(`IF(ABS(D${rw})<=F${rw},"TIE","CHECK")`), '@'); put(s12, `F${rw}`, tol, fmt, 'input');
-  });
-  const tEnd = 3 + ties.length;
-  const internal: Array<[string, string]> = [
-    ['Tiers add up to distributions', `ABS(ret_tier1+ret_tier2+ret_tier3-ret_distr)<1`],
-    ['LP + GP co-invest + promote = distributions', `ABS(ret_lp_out+SUM(${P(R.gpCoOut)})+ret_promote-ret_distr)<1`],
-    ['Loan repaid equals loan drawn', `ABS(SUM(${P(R.payoff)})-calc_commit)<1`],
-    ['Budget lines add up to total cost', `ABS('05 Budget & Basis'!B${ut}-ret_total)<1`],
-    ['IRR on 04 discounts the 03 cash flow to zero', 'ABS(calc_irr_check)<1'],
-    ['Annual cash flow on 04 sums to the 03 total', `ABS(calc_cf_annual_sum-SUM(${P(R.cf)}))<1`],
-    ['Bear ≤ base ≤ bull IRR', 'AND(ret_irr_bear<=ret_irr_base+0.000001,ret_irr_base<=ret_irr_bull+0.000001)'],
-    ['Base exit scenario equals the returns above', 'ABS(ret_irr_base-ret_irr)<0.000001'],
-    ['Snapshot sale value equals 03 (11 Pricing)', 'calc_snapshot_check="TIE"'],
-    ['03 annual columns sum to the hold total', `ABS(SUM('03 Proforma'!${AC(0)}${R.cf}:${AC(ANNUAL_YEARS - 1)}${R.cf})-'03 Proforma'!C${R.cf})<1`],
-  ];
-  internal.forEach(([l, fx], k) => { const rw = tEnd + 2 + k; text(s12, `A${rw}`, l); put(s12, `E${rw}`, f(`IF(${fx},"TIE","CHECK")`), '@'); });
-  const fr = tEnd + 2 + internal.length + 1;
-  text(s12, `A${fr}`, 'Failures (must be 0)', { bold: true }); put(s12, `E${fr}`, f(`COUNTIF(E4:E${fr - 1},"CHECK")`), '0');
-  text(s12, `A${fr + 2}`, `App figures are the ${i.current} as computed in the app on ${new Date().toLocaleDateString()}. Change an input on 07 and the workbook recomputes; the app column stays as exported.`, { note: true });
-
-  /* ---------- 02 Input Sources ---------- */
-  band(s02, 3, ['Input', 'Value', 'Unit', 'Kind', 'Basis', 'Reference', 'As of', 'Caveat']);
-  Object.values(basis.inputs).forEach((spec, k) => {
-    const rw = 4 + k;
-    text(s02, `A${rw}`, spec.label); put(s02, `B${rw}`, f(`in_${spec.key}`), unitFmt(spec), 'link'); text(s02, `C${rw}`, unitText[spec.unit] ?? '');
-    text(s02, `D${rw}`, `${spec.source.kind}${spec.source.proxy ? ' · chosen' : ''}`); text(s02, `E${rw}`, spec.source.text, { note: true }); text(s02, `F${rw}`, spec.source.ref, { note: true });
-    text(s02, `G${rw}`, spec.source.asOf ?? '', { note: true }); text(s02, `H${rw}`, spec.source.caveat ?? '', { note: true });
-  });
-
-  /* ---------- 01 Deal Summary ---------- */
-  text(s01, 'A3', i.address, { bold: true }); text(s01, 'B3', [i.zoning, i.planLine].filter(Boolean).join(' · '));
-  let sr = 5;
-  const block = (title: string, rows: Array<[string, string, string]>) => {
-    band(s01, sr, [title, 'Value']); sr++;
-    for (const [l, ref, fmt] of rows) { text(s01, `A${sr}`, l); put(s01, `B${sr}`, f(ref), fmt); sr++; }
-    sr++;
-  };
-  block('Uses', [['Land, closing and acquisition fee', 'in_land+calc_closing+calc_acqfee', ACCT], ['Permits, capacity and taps', 'in_city_fees', ACCT],
-    ['Hard cost and contingency', 'calc_hard+calc_cont', ACCT], ['Soft costs and developer fee', 'calc_soft+calc_devfee', ACCT],
-    ['Financing, carry and interest to stabilization', 'calc_loan_fee+ret_carry+ret_int_stab', ACCT], ['Total development cost', 'ret_total', ACCT]]);
-  block('Sources', [['Construction loan commitment', 'calc_commit', ACCT], ['Equity contributed', 'ret_equity', ACCT], ['Peak equity', 'ret_peak', ACCT], ['Loan to cost', 'in_loan_ltc', PCT]]);
-  band(s01, sr, ['Returns · live', 'Bear', 'Base', 'Bull']); sr++;
-  const bbb: Array<[string, string, string]> = [['Exit cap', 'cap', PCT], ['Profit', 'profit', ACCT], ['Levered IRR, before promote', 'irr', PCT], ['Equity multiple', 'mult', MULT]];
-  for (const [l, k, fmt] of bbb) {
-    text(s01, `A${sr}`, l);
-    (['bear', 'base', 'bull'] as const).forEach((c, j) => put(s01, `${colName(2 + j)}${sr}`, f(k === 'cap' ? (c === 'bear' ? 'calc_cap_bear' : c === 'bull' ? 'calc_cap_bull' : 'in_exit_cap') : `ret_${k}_${c}`), fmt));
-    sr++;
-  }
-  sr++;
-  block('Value and pricing', [['Stabilized NOI (untrended)', 'calc_stab_noi', ACCT], ['Yield on cost', 'ret_yoc', PCT], ['Value to cost', 'ret_vtc', MULT], ['Gross sale value', 'ret_gross', ACCT],
-    ['Land in this case', 'in_land', ACCT], ['Residual land value at the target', 'ret_residual_land', ACCT], ['Headroom (residual less land)', 'ret_residual_land-in_land', ACCT], ['Takeout loan at the lender tests', 'calc_takeout', ACCT]]);
-  block('GP / LP split', [['LP equity', 'ret_lp_in', ACCT], ['LP distributions', 'ret_lp_out', ACCT], ['LP IRR, after promote', 'ret_lp_irr', PCT], ['LP equity multiple', 'ret_lp_mult', MULT],
-    ['GP co-invest share of equity', 'in_gp_coinvest_pct', PCT], ['GP promote', 'ret_promote', ACCT], ['Asset-management fees', 'ret_am', ACCT]]);
-  block('Where the property is', [['Homes', 'calc_units', NUM], ['Gross building area (GSF)', 'in_gsf', NUM], ['Average rent', 'calc_avg_rent', ACCT],
-    ['Cost per home', 'ret_total/calc_units', ACCT], ['Cost per GSF', 'ret_total/in_gsf', ACCT], ['First homes · month', 'calc_D', NUM], ['Stabilized · month', 'calc_S', NUM], ['Sale · month', 'calc_X', NUM]]);
-  band(s01, sr, ['Annual cash flow (03, hold months)', ...Array.from({ length: ANNUAL_YEARS }, (_, y) => (y ? `Year ${y}` : 'At close')), 'Total']); sr++;
-  const panel: Array<[string, number[], number]> = [['Development uses', [R.spend, R.loanFee, R.carry], -1], ['Loan draws', [R.draw], 1], ['Interest', [R.interest], -1], ['Net operating income', [R.noi], 1],
-    ['Asset-management fee', [R.am], -1], ['Net sale', [R.gross], 1], ['Selling costs and payoff', [R.selling, R.payoff], -1], ['Equity cash flow', [R.cf], 1]];
-  for (const [l, rows, sign] of panel) {
-    text(s01, `A${sr}`, l, { bold: l === 'Equity cash flow' });
-    for (let y = 0; y <= ANNUAL_YEARS; y++) {
-      const col = y < ANNUAL_YEARS ? AC(y) : 'C';
-      put(s01, `${colName(2 + y)}${sr}`, f(`${sign < 0 ? '-' : ''}(${rows.map(rw => `'03 Proforma'!${col}${rw}`).join('+')})`));
+  /* ---------------------------------------------------------------- 03 Proforma */
+  {
+    const s = ws.s03;
+    title(s, 2, 'PROFORMA  —  ANNUAL SUMMARY AND MONTHLY DETAIL (PROJECT)', Math.min(M0 + 15, M0 + MG));
+    note(s, 'B3', 'Historical: none — a ground-up development has no operating history (columns C-F blank). Projection: month 0 is closing; construction, lease-up and the hold run from 07 Assumptions; the annual columns sum the hold months. The waterfall runs monthly (section J), exactly as the app computes it. No numbers are typed on this tab except the capital-line start months.', { i: true });
+    cell(s, 'C4', 'HISTORICAL', { b: true, al: 'center' }); cell(s, `${YC(0)}4`, 'ANNUAL', { b: true, al: 'center' }); cell(s, `${MC(0)}4`, 'MONTHLY', { b: true });
+    const heads: Record<number, string> = { 2: 'Line', 3: 'Trailing cash', 4: 'per month', 5: 'Month 1 cash', 6: 'Month 2 cash', [G]: 'T0' };
+    for (let y = 1; y <= N; y++) heads[G + y] = `Y${y}`;
+    heads[G + N + 1] = `${N}-yr total`;
+    bandRow(s, 5, heads, G + N + 1);
+    for (let m = 0; m <= MG; m++) {
+      const c = MC(m);
+      cell(s, `${c}5`, fx(`IF(ISNUMBER(${IN('closing_date')}),EDATE(${IN('closing_date')},${m}),"M${m}")`), { fill: BAND, top: true, rule: true, al: 'center', fmt: MY });
+      cell(s, `${c}6`, m, { grey: true, al: 'center', fmt: N0, k: 'in' });
+      s.getCell(`${c}6`).font = { name: FONT, size: 9, color: { argb: GREY } };
+      cell(s, `${c}7`, fx(m === 0 ? '0' : `INT((${c}6-1)/12)+1`), { grey: true, al: 'center', fmt: N0 });
+      cell(s, `${c}8`, fx(`IF(${c}$6<=${IN('sale')},1,0)`), { grey: true, al: 'center', fmt: N0 });
     }
-    sr++;
-  }
-  sr++;
-  band(s01, sr, ['Cases · app values at export', ...Object.keys(i.cases)]); sr++;
-  const caseRes = Object.entries(i.cases).map(([, vals]) => runModel(basis.program, vals));
-  const caseVals = Object.values(i.cases);
-  const caseRows: Array<[string, (x: ReturnType<typeof runModel>, vals: ModelValues) => number, string]> = [
-    ['Exit cap', (_x, vals) => vals.exit_cap, PCT], ['Total development cost', x => x.budget.total, ACCT], ['Stabilized NOI', x => x.stabilized.noi, ACCT], ['Sale value', x => x.exit.gross, ACCT],
-    ['Profit', x => x.returns.profit, ACCT], ['Levered IRR', x => x.returns.irr, PCT], ['LP IRR', x => x.waterfall.lp.irr, PCT],
-  ];
-  caseRows.forEach(([l, g, fmt], k) => {
-    text(s01, `A${sr + k}`, l);
-    caseRes.forEach((cr2, j) => { const val = g(cr2, caseVals[j]!); put(s01, `${colName(2 + j)}${sr + k}`, Number.isFinite(val) ? val : 0, fmt, 'input'); });
-  });
-  sr += caseRows.length + 1;
-  text(s01, `A${sr}`, 'Bear and bull move only the exit cap (registry spreads); the app cases above carry any other edits made per case.', { note: true });
-  text(s01, `A${sr + 1}`, 'Tabs 08, 10, 15 and 16 (rent roll and T12) apply to acquisitions and are left out of a development workbook.', { note: true });
-  text(s01, `A${sr + 2}`, 'Blue = typed input (07 Assumptions), black = formula, green = link to another tab, yellow = levers.', { note: true });
+    lbl(s, R.month, 'Month', { grey: true, ind: 0 }); lbl(s, R.year, 'Year', { grey: true, ind: 0 }); lbl(s, R.hold, 'In hold (1 = at or before the sale month)', { grey: true, ind: 0 });
 
-  text(s01, `A${sr + 4}`, 'Acquisition basis at export'); text(s01, `B${sr + 4}`, i.landBasis ?? 'Underwritten purchase price');
-  text(s01, `A${sr + 5}`, 'Seller asking price'); put(s01, `B${sr + 5}`, i.askingPrice ?? 'Unknown', ACCT, 'input');
-  text(s01, `A${sr + 6}`, 'Supported land price at export'); put(s01, `B${sr + 6}`, res.supported ? res.land : 'No supported bid', ACCT, 'input');
+    type Agg = 'sum' | 'avg' | 'end' | 'none';
+    const rowDef = (row: number, label: string, monthly: ((c: string, p: string | null, m: number) => string) | null, o: { agg?: Agg; fmt?: string; b?: boolean; top?: boolean; dbl?: boolean; ind?: number; grey?: boolean; noteText?: string; total?: boolean } = {}) => {
+      const fmt = o.fmt ?? ACC, agg = o.agg ?? 'sum';
+      const st: St = { b: o.b, top: o.top, dbl: o.dbl };
+      lbl(s, row, label, { ind: o.ind ?? (o.b ? 1 : 1), b: o.b, top: o.top, dbl: o.dbl, grey: o.grey });
+      if (o.top || o.dbl) for (const c of ['C', 'D', 'E', 'F']) cell(s, `${c}${row}`, null, st);
+      if (o.noteText) note(s, `C${row}`, o.noteText);
+      if (!monthly) return;
+      for (let m = 0; m <= MG; m++) cell(s, `${MC(m)}${row}`, fx(monthly(MC(m), m === 0 ? null : MC(m - 1), m)), { fmt, ...st, ...(o.grey ? { grey: true } : {}) });
+      const rng = `$${MC(0)}${row}:$${LASTM}${row}`;
+      for (let y = 0; y <= N; y++) {
+        const L = YC(y);
+        const formula = agg === 'sum' ? `SUMIFS(${rng},$${MC(0)}$7:$${LASTM}$7,${y},$${MC(0)}$8:$${LASTM}$8,1)`
+          : agg === 'avg' ? `IFERROR(AVERAGEIFS(${rng},$${MC(0)}$7:$${LASTM}$7,${y},$${MC(0)}$8:$${LASTM}$8,1),0)`
+          : agg === 'end' ? `INDEX(${rng},MIN(${y * 12},${IN('sale')})+1)` : '';
+        if (formula) cell(s, `${L}${row}`, fx(formula), { fmt, ...st });
+      }
+      if (agg === 'sum' && o.total !== false) cell(s, `${TOT}${row}`, fx(`SUM(${YC(0)}${row}:${YC(N)}${row})`), { fmt, ...st });
+      else if (o.top || o.dbl) cell(s, `${TOT}${row}`, null, st);
+    };
+    const m6 = (c: string) => `${c}$6`;
+    const grow = (c: string, key: string) => `IF(${m6(c)}>=${IN('first')},(1+${IN(key)})^((${m6(c)}-${IN('first')})/12),0)`;
+    const hold = (c: string) => `${c}$8`;
+    const NA = 'not in the app — new construction';
+
+    // A. LEASE-UP
+    secRule(s, R.secA, 'A.  LEASE-UP');
+    rowDef(R.prog, 'Lease-up progress — 0 through construction, 100% at stabilization (07 section C)', c => `IF(${m6(c)}<${IN('first')},0,MIN((${m6(c)}-${IN('cw')})/${IN('leaseup')},1))`, { agg: 'end', fmt: P1 });
+    rowDef(R.occ, 'Physical occupancy', c => `${c}${R.prog}*(1-${IN('vacancy')})`, { agg: 'avg', fmt: P1 });
+    rowDef(R.occUnits, 'Occupied units', c => `${c}${R.occ}*${IN('units')}`, { agg: 'avg' });
+    rowDef(R.evict, '  Residents in eviction — occupying, not paying', null, { ind: 2, noteText: NA });
+    rowDef(R.paying, '  Paying occupied units', c => `${c}${R.occUnits}`, { agg: 'avg', ind: 2 });
+    rowDef(R.occLag, '  Occupancy one concession period earlier (drives concessions)', c => `IF(${m6(c)}-${IN('concession_months')}<${IN('first')},0,MIN((${m6(c)}-${IN('concession_months')}-${IN('cw')})/${IN('leaseup')},1))*(1-${IN('vacancy')})`, { agg: 'avg', fmt: P1, ind: 2, grey: true });
+    // B. REVENUE
+    secRule(s, R.secB, 'B.  REVENUE');
+    rowDef(R.gpr, 'Gross potential rent', c => `IF(${m6(c)}>=${IN('first')},${IN('gpr_mo')}*(1+${IN('rent_growth')})^((${m6(c)}-${IN('first')})/12),0)`);
+    rowDef(R.vac, 'Vacancy and lease-up loss', c => `-${c}${R.gpr}*(1-${c}${R.occ})`);
+    rowDef(R.ltl, 'Loss to lease — in-place leases below market', null, { noteText: NA });
+    rowDef(R.bad, 'Bad debt and collection loss — % of rent from leased homes', c => `-${c}${R.gpr}*${c}${R.occ}*(${IN('credit_loss_pct')}+${IN('bad_debt_pct')})`);
+    rowDef(R.conc, 'Concessions — new leases at market rent × months free', c => `-${IN('units')}*MAX(0,${c}${R.occ}-${c}${R.occLag})*${IN('avg_rent')}*${grow(c, 'rent_growth')}`);
+    rowDef(R.nri, 'Net rental income', c => `SUM(${c}${R.gpr}:${c}${R.conc})`, { b: true, top: true });
+    rowDef(R.oth1, 'Other income — per occupied unit (fees, parking, storage and recoveries)', c => `${IN('units')}*${c}${R.occ}*${IN('other_income_per_occupied_unit')}/12*${grow(c, 'rent_growth')}`);
+    rowDef(R.oth2, 'Other income — trash and pest recovery', null, { noteText: 'in row 23: one other-income rate in the app' });
+    rowDef(R.oth3, 'Other income — fees (pet, admin, late, month-to-month)', null, { noteText: 'in row 23' });
+    rowDef(R.oth4, 'Other income — laundry', null, { noteText: 'in row 23' });
+    rowDef(R.othBad, 'Less: bad debt on recoveries and fees', null, { noteText: 'not in the app' });
+    rowDef(R.storage, 'Storage income', null, { noteText: 'not in the app' });
+    rowDef(R.egi, 'EFFECTIVE GROSS INCOME', c => `SUM(${c}${R.nri}:${c}${R.storage})`, { b: true, top: true });
+    // C. OPERATING EXPENSES
+    secRule(s, R.secC, 'C.  OPERATING EXPENSES');
+    const opex = (row: number, label: string, key: string) => rowDef(row, label, c => `-IF(${m6(c)}>=${IN('first')},${IN('units')}*${IN(key)}/12*${grow(c, 'expense_growth')},0)`);
+    opex(R.payroll, 'Payroll (full team from the first month with homes)', 'payroll_per_unit');
+    opex(R.ga, 'General and administrative', 'ga_per_unit');
+    opex(R.mkt, 'Marketing and leasing', 'marketing_per_unit');
+    opex(R.util, 'Utilities — gross owner expense (section I)', 'utilities_per_unit');
+    opex(R.rm, 'Repairs, maintenance, supplies and turns', 'repairs_per_unit');
+    opex(R.contract, 'Contract services', 'contract_services_per_unit');
+    rowDef(R.security, 'Security', null, { noteText: 'not a separate line in the app' });
+    opex(R.ins, 'Insurance', 'insurance_per_unit');
+    opex(R.reserves, 'Replacement reserves (grow with expenses)', 'replacement_reserve_per_unit');
+    rowDef(R.tax, 'Real estate taxes', c => `-IF(${m6(c)}>=${IN('first')},${IN('tax_annual')}/12*${grow(c, 'expense_growth')},0)`);
+    rowDef(R.mgmt, 'Management fee', c => `-${c}${R.egi}*${IN('mgmt_fee_pct')}`);
+    rowDef(R.opex, 'TOTAL OPERATING EXPENSES', c => `SUM(${c}${R.payroll}:${c}${R.mgmt})`, { b: true, top: true });
+    rowDef(R.noi, 'NET OPERATING INCOME', c => `${c}${R.egi}+${c}${R.opex}`, { b: true, top: true });
+    rowDef(R.margin, '  NOI margin', c => `IFERROR(${c}${R.noi}/${c}${R.egi},0)`, { agg: 'none', fmt: P1 });
+    for (let y = 0; y <= N; y++) cell(s, `${YC(y)}${R.margin}`, fx(`IFERROR(${YC(y)}${R.noi}/${YC(y)}${R.egi},0)`), { fmt: P1 });
+    // D. CAPITAL, DEBT AND FEES
+    secRule(s, R.secD, 'D.  CAPITAL, DEBT AND FEES');
+    cell(s, `C${R.secD}`, 'Start mo', { grey: true, al: 'center', rule: true }); cell(s, `D${R.secD}`, 'End mo', { grey: true, al: 'center', rule: true });
+    const capLine = (row: number, label: string, total: string, noteText?: string) => {
+      rowDef(row, label, c => `-IF(AND(${m6(c)}>=$C${row},${m6(c)}<=$D${row}),${total}/($D${row}-$C${row}+1),0)`);
+      cell(s, `C${row}`, 1, { fmt: N0, k: 'in', al: 'center' });
+      cell(s, `D${row}`, fx(IN('cw')), { fmt: N0, k: 'ln', al: 'center' });
+      if (noteText) note(s, `E${row}`, noteText);
+    };
+    rowDef(R.drawShare, '  Capital program — cumulative share drawn', c => `IFERROR(-(SUM($${MC(0)}$${R.hard}:${c}$${R.hard})+SUM($${MC(0)}$${R.cont}:${c}$${R.devfee}))/${IN5('capProgram')},0)`, { agg: 'end', fmt: P1 });
+    capLine(R.hard, 'Hard costs — building and site (05 section A)', IN5('hardA'));
+    rowDef(R.interiors, 'Interiors and finishes', null, { noteText: 'inside row 49 (05 section A)' });
+    rowDef(R.exterior, 'Exterior, site and amenities', null, { noteText: 'inside row 49' });
+    rowDef(R.haz, 'Hazardous-material survey and abatement', null, { noteText: 'not in a ground-up budget' });
+    rowDef(R.demo, 'Demolition', null, { noteText: 'not in the app\'s budget' });
+    rowDef(R.carry, 'Land tax carry during construction (07 section H)', c => `-IF(AND(${m6(c)}>=1,${m6(c)}<=${IN('cw')}),${IN('land_tax_mo')},0)`);
+    rowDef(R.evictProg, 'Eviction, set-out and relocation program', null, { noteText: 'not applicable: no residents' });
+    capLine(R.cont, 'Contingency (pro rata with hard costs)', IN5('cont'));
+    capLine(R.soft, 'Soft costs', IN5('soft'));
+    capLine(R.devfee, 'Development fee (pro rata with the construction draw)', IN5('devfee'));
+    rowDef(R.check, '  Check: capital program fully drawn by the end of construction (zero)', null, { ind: 2, grey: true });
+    cell(s, `${TOT}${R.check}`, fx(`${TOT}${R.hard}+${TOT}${R.cont}+${TOT}${R.soft}+${TOT}${R.devfee}+${IN5('capProgram')}`), { fmt: ACC, grey: true });
+    rowDef(R.capTotal, 'TOTAL CAPITAL PROGRAM DRAW (incl. land tax carry)', c => `SUM(${c}${R.hard}:${c}${R.devfee})`, { b: true, top: true });
+    rowDef(R.cumFund, 'Cumulative development spend — closing uses (04) plus the capital program to date', (c, p) => p ? `${p}${R.cumFund}-${c}${R.capTotal}` : `${p04(abs('C', C4.closingUses))}-${c}${R.capTotal}`, { agg: 'end', top: true });
+    rowDef(R.balance, 'Senior loan balance, end of month — draws to date', (c, p) => p ? `${p}${R.balance}+${c}${R.draw}` : `${c}${R.draw}`, { agg: 'end' });
+    rowDef(R.interest, 'Interest on the average outstanding balance (interest only)', (c, p) => `-(${p ? `${p}${R.balance}` : '0'}+${c}${R.draw}/2)*${IN('rate')}/12*${hold(c)}`);
+    rowDef(R.am, 'Asset-management fee to the GP', c => `-MAX(0,${c}${R.egi})*${IN('am_fee_pct')}`);
+    rowDef(R.cfads, 'CASH FLOW AFTER DEBT SERVICE AND FEES', c => `${c}${R.noi}+${c}${R.interest}+${c}${R.am}`, { b: true, top: true });
+    rowDef(R.reserve, 'Shortfall paid from the interest reserve account', null, { noteText: 'none: the app pays shortfalls with equity' });
+    rowDef(R.draw, 'Loan draw — loan-to-cost share of development spend (closing land and fees at T0, construction monthly)', c => `IF(${m6(c)}=0,${IN5('land')}+${IN5('acq')}+${IN5('closing')}+${IN5('fees')},-(${c}${R.hard}+${c}${R.cont}+${c}${R.soft}+${c}${R.devfee}))*${IN('loan_ltc')}*${hold(c)}`);
+    rowDef(R.dscr, '  DSCR (NOI / interest)', c => `IFERROR(${c}${R.noi}/-${c}${R.interest},0)`, { agg: 'none', fmt: X2 });
+    for (let y = 0; y <= N; y++) cell(s, `${YC(y)}${R.dscr}`, fx(`IFERROR(${YC(y)}${R.noi}/-${YC(y)}${R.interest},0)`), { fmt: X2 });
+    // E. EXIT AND EQUITY CASH FLOW
+    secRule(s, R.secE, 'E.  EXIT AND EQUITY CASH FLOW');
+    rowDef(R.gross, 'Gross sale at the base exit cap on forward NOI (the 12 months after the sale, 04 row 27)', c => `IF(${m6(c)}=${IN('sale')},${p04(abs('C', C4.fwdNoi))}/${IN('exit_cap')},0)`);
+    rowDef(R.selling, 'Sale costs', c => `-${c}${R.gross}*${IN('sale_cost_pct')}`);
+    rowDef(R.payoff, 'Loan payoff — outstanding balance at exit', c => `IF(${m6(c)}=${IN('sale')},-${c}${R.balance},0)`);
+    rowDef(R.unusedRes, 'Unused interest reserve applied against the payoff at exit', null, { noteText: 'none' });
+    const closingT0 = (c: string) => `IF(${m6(c)}=0,${p04(abs('C', C4.closingUses))},0)`;
+    rowDef(R.cf, 'EQUITY CASH FLOW  (development spend less loan draws, interest, NOI after fees, and the net sale)', c => `(${c}${R.capTotal}+${c}${R.draw}+${c}${R.interest}+${c}${R.noi}+${c}${R.am}+${c}${R.gross}+${c}${R.selling}+${c}${R.payoff}-${closingT0(c)})*${hold(c)}`, { b: true, top: true });
+    rowDef(R.cfPre, '  Equity cash flow before the reversion', c => `(${c}${R.capTotal}+${c}${R.draw}+${c}${R.interest}+${c}${R.noi}+${c}${R.am}-${closingT0(c)})*${hold(c)}`);
+    // F. GP / LP WATERFALL
+    secRule(s, R.secF, 'F.  GP / LP WATERFALL  (monthly, as the app computes it; annual columns sum the months; terms on 07 section F)');
+    rowDef(R.wfCf, 'Equity cash flow to the waterfall (net of the asset-management fee)', c => `${c}${R.cf}`, { b: true, top: true });
+    rowDef(R.contrib, '  Contributions', c => `MAX(0,-${c}${R.wfCf})`);
+    rowDef(R.distr, '  Distributions', c => `MAX(0,${c}${R.wfCf})`);
+    rowDef(R.tier1, 'Tier 1 — return of capital and preferred return', c => `${c}${R.prefPaid}+${c}${R.capPaid}`);
+    rowDef(R.tier1Bal, '    Tier 1 balance, end of period (unreturned capital + unpaid pref)', c => `${c}${R.capEnd}+${c}${R.prefEnd}`, { agg: 'end' });
+    rowDef(R.tier2, 'Tier 2 — distributed until the equity IRR reaches the hurdle', c => `MIN(${c}${R.after1},MAX(0,${c}${R.hurdle1}-${c}${R.tier1})/MAX(0.01,${IN('tier2_lp_share')}))`);
+    rowDef(R.hurdleBal, '    Tier 2 hurdle balance, end of period', c => `${c}${R.hurdleEnd}`, { agg: 'end' });
+    rowDef(R.tier3, 'Tier 3 — residual', c => `${c}${R.after1}-${c}${R.tier2}`);
+    rowDef(R.tierCheck, '    Check: tiers equal distributions (zero)', c => `${c}${R.tier1}+${c}${R.tier2}+${c}${R.tier3}-${c}${R.distr}`);
+    rowDef(R.pool, 'To equity (GP co-invest + LP), pro rata', c => `${c}${R.tier1}+${c}${R.tier2}*MAX(0.01,${IN('tier2_lp_share')})+${c}${R.tier3}*${IN('tier3_lp_share')}`);
+    rowDef(R.lpOut, '  of which LP', c => `${c}${R.pool}*(1-${IN('gp_coinvest_pct')})`);
+    rowDef(R.gpCoOut, '  of which GP co-invest', c => `${c}${R.pool}*${IN('gp_coinvest_pct')}`);
+    rowDef(R.promote, 'GP promote', c => `${c}${R.tier2}*(1-MAX(0.01,${IN('tier2_lp_share')}))+${c}${R.tier3}*(1-${IN('tier3_lp_share')})`, { b: true });
+    rowDef(R.lpNet, 'LP net cash flow', c => `${c}${R.lpOut}-${c}${R.lpIn}`, { b: true });
+    rowDef(R.gpCoNet, 'GP co-invest net cash flow', c => `${c}${R.gpCoOut}-${c}${R.gpIn}`);
+    // G. FEES TO THE GP (annual)
+    secRule(s, R.secG, 'G.  FEES TO THE GP');
+    const feeRow = (row: number, label: string, byYear: (y: number) => string, o: St = {}) => {
+      lbl(s, row, label, { ind: o.b ? 0 : 1, ...o });
+      for (let y = 0; y <= N; y++) cell(s, `${YC(y)}${row}`, fx(byYear(y)), { fmt: ACC, ...o });
+      cell(s, `${TOT}${row}`, fx(`SUM(${YC(0)}${row}:${YC(N)}${row})`), { fmt: ACC, ...o });
+    };
+    feeRow(R.feeAcq, 'Acquisition fee', y => (y === 0 ? IN5('acq') : '0'));
+    feeRow(R.feeDev, 'Development fee (with the capital draw)', y => `-${YC(y)}${R.devfee}`);
+    feeRow(R.feeAm, 'Asset-management fee', y => `-${YC(y)}${R.am}`);
+    feeRow(R.feeTotal, 'TOTAL FEES', y => `${YC(y)}${R.feeAcq}+${YC(y)}${R.feeDev}+${YC(y)}${R.feeAm}`, { b: true, top: true });
+    // H. RETURNS
+    secRule(s, R.secH, 'H.  RETURNS');
+    bandRow(s, R.retHdr, { 3: 'Equity in', 4: 'Profit', 5: 'IRR', 6: 'Multiple' }, 6, 3, { al: 'center' });
+    const rg = (row: number) => `${MC(0)}${row}:${LASTM}${row}`;
+    const ret = (row: number, label: string, inF: string, profit: string, irr: string, mult: string, b = false) => {
+      lbl(s, row, label, { b, ind: b ? 0 : 0 });
+      cell(s, `C${row}`, fx(inF), { fmt: ACC, b }); cell(s, `D${row}`, fx(profit), { fmt: ACC, b });
+      cell(s, `E${row}`, fx(`IFERROR((1+IRR(${irr},0.005))^12-1,"n/a")`), { fmt: P1, b }); cell(s, `F${row}`, fx(`IFERROR(${mult}/C${row},"n/a")`), { fmt: X2, b });
+    };
+    ret(R.retTotal, 'Total equity, net of the asset-management fee', `-SUMIF(${rg(R.cf)},"<0")`, `SUM(${rg(R.cf)})`, rg(R.cf), `SUMIF(${rg(R.cf)},">0")`);
+    ret(R.retLp, 'LP', `SUM(${rg(R.lpIn)})`, `SUM(${rg(R.lpNet)})`, rg(R.lpNet), `SUM(${rg(R.lpOut)})`, true);
+    ret(R.retGp, 'GP co-invest', `SUM(${rg(R.gpIn)})`, `SUM(${rg(R.gpCoNet)})`, rg(R.gpCoNet), `SUM(${rg(R.gpCoOut)})`);
+    const one = (row: number, label: string, formula: string, fmt = ACC, b = false) => { lbl(s, row, label, { b, ind: b ? 0 : 0 }); cell(s, `C${row}`, fx(formula), { fmt, b }); };
+    one(R.retPromote, `GP promote, ${N} years`, `${TOT}${R.promote}`);
+    one(R.retFees, `Fees to the GP, ${N} years`, `${TOT}${R.feeTotal}`);
+    one(R.retGpProfit, 'GP co-invest profit', `D${R.retGp}`);
+    one(R.retGpTotal, 'TOTAL TO GP', `C${R.retPromote}+C${R.retFees}+C${R.retGpProfit}`, ACC, true);
+    s.getCell(`C${R.retGpTotal}`).border = { top: thin };
+    one(R.retPromotePct, '  Promote as % of equity profit', `IFERROR(C${R.retPromote}/D${R.retTotal},"n/a")`, P1);
+    // I. UTILITIES
+    secRule(s, R.secI, 'I.  UTILITIES — MONTHLY SCHEDULE  (the app carries utilities as one per-unit line: no component, billing or collection schedule)');
+    rowDef(R.uOcc, 'Physically occupied units', c => `${c}${R.occUnits}`, { agg: 'avg', fmt: N1 });
+    rowDef(R.uPaying, 'Paying occupied units', c => `${c}${R.paying}`, { agg: 'avg', fmt: N1 });
+    rowDef(R.uVacant, 'Vacant units', c => `IF(${m6(c)}>=${IN('first')},${IN('units')}-${c}${R.occUnits},0)`, { agg: 'avg', fmt: N1 });
+    const blankU: Array<[number, string]> = [
+      [117, 'Units delivered or renovated this month'], [118, 'Units turned this month'], [119, 'Leak-repair progress'], [120, 'Index — water and sewer rates'], [121, 'Index — electric'], [122, 'Index — gas'],
+      [123, 'Index — trash and haul-off'], [124, 'Index — billing service'], [126, 'Water/sewer — fixed meter and service charges'], [127, 'Water/sewer — residential consumption'],
+      [128, 'Water — common-area consumption'], [129, 'Water — construction usage'], [130, 'Water — leakage and unexplained loss'], [131, 'Water and sewer — gross'], [132, 'Electric — common area and clubhouse'],
+      [133, 'Electric — vacant units'], [134, 'Electric — construction usage'], [135, 'Gas'], [136, 'Trash, compactor and haul-off'], [137, 'Utility billing service'],
+      [140, 'Units on the closing fee'], [141, 'Units on the new-lease schedule'], [142, 'Fee on the new-lease schedule, per month'], [143, 'Water/sewer fees billed'], [144, '  of which billed to residents in eviction'],
+      [145, 'Collection rate — paying residents'], [146, 'Water/sewer fees collected'], [147, 'Uncollected water/sewer billings'], [149, 'Trash and pest recoveries billed'], [150, 'Trash and pest recoveries collected'],
+      [151, 'TOTAL UTILITY RECOVERIES — BILLED'], [152, 'TOTAL UTILITY RECOVERIES — COLLECTED'], [153, 'NET OWNER UTILITY EXPENSE  (gross less collected recoveries)'], [154, 'Net owner utility expense per occupied unit per month'],
+    ];
+    for (const [row, l] of blankU) lbl(s, row, l, { ind: l === l.toUpperCase() ? 0 : 1, b: l === l.toUpperCase() });
+    note(s, 'C117', 'not in the app — rows 117-154 kept for the layout');
+    cell(s, 'B125', 'GROSS OWNER EXPENSE', { b: true }); cell(s, 'B139', 'RESIDENT WATER/SEWER BILLING', { b: true }); cell(s, 'B148', 'TOTALS', { b: true });
+    rowDef(R.uTotal, 'TOTAL UTILITIES — GROSS OWNER EXPENSE  (row 35)', c => `-${c}${R.util}`, { b: true, top: true });
+    // J. WATERFALL WORKINGS
+    secRule(s, R.secJ, 'J.  WATERFALL WORKINGS — monthly balances behind section F, and the bear / bull exits');
+    rowDef(R.prefAcc, 'Preferred return accrued on capital and unpaid pref', (_c, p, m) => (m === 0 || !p ? '0' : `(${p}${R.capEnd}+${p}${R.prefEnd})*${IN('pref_m')}`));
+    rowDef(R.pref1, 'Pref balance before payment', (c, p) => `${p ? `${p}${R.prefEnd}` : '0'}+${c}${R.prefAcc}`, { agg: 'end' });
+    rowDef(R.hurdle1, 'Hurdle balance before payment', (c, p, m) => (m === 0 || !p ? `${c}${R.contrib}` : `${p}${R.hurdleEnd}*(1+${IN('hurdle_m')})+${c}${R.contrib}`), { agg: 'end' });
+    rowDef(R.cap1, 'Capital before return', (c, p) => `${p ? `${p}${R.capEnd}` : '0'}+${c}${R.contrib}`, { agg: 'end' });
+    rowDef(R.prefPaid, 'Pref paid', c => `MIN(${c}${R.pref1},${c}${R.distr})`);
+    rowDef(R.capPaid, 'Capital returned', c => `MIN(${c}${R.cap1},${c}${R.distr}-${c}${R.prefPaid})`);
+    rowDef(R.after1, 'Distributable after tier 1', c => `${c}${R.distr}-${c}${R.tier1}`);
+    rowDef(R.capEnd, 'Unreturned capital, end of month', c => `${c}${R.cap1}-${c}${R.capPaid}`, { agg: 'end' });
+    rowDef(R.prefEnd, 'Unpaid pref, end of month', c => `${c}${R.pref1}-${c}${R.prefPaid}`, { agg: 'end' });
+    rowDef(R.hurdleEnd, 'Hurdle balance, end of month', c => `${c}${R.hurdle1}-${c}${R.pool}`, { agg: 'end' });
+    rowDef(R.lpIn, 'LP contributes', c => `${c}${R.contrib}*(1-${IN('gp_coinvest_pct')})`);
+    rowDef(R.gpIn, 'GP co-invest contributes', c => `${c}${R.contrib}*${IN('gp_coinvest_pct')}`);
+    rowDef(R.cum, 'Cumulative equity cash flow', (c, p) => `${p ? `${p}${R.cum}` : '0'}+${c}${R.cf}`, { agg: 'end' });
+    rowDef(R.cfBear, 'Equity cash flow — bear exit cap (only the sale changes)', c => `${c}${R.cf}+IF(${m6(c)}=${IN('sale')},${p04(abs('C', C4.fwdNoi))}*(1/${IN('cap_bear')}-1/${IN('exit_cap')})*(1-${IN('sale_cost_pct')}),0)`);
+    rowDef(R.cfBull, 'Equity cash flow — bull exit cap (only the sale changes)', c => `${c}${R.cf}+IF(${m6(c)}=${IN('sale')},${p04(abs('C', C4.fwdNoi))}*(1/${IN('cap_bull')}-1/${IN('exit_cap')})*(1-${IN('sale_cost_pct')}),0)`);
+  }
+
+  /* ---------------------------------------------------------------- 04 Returns */
+  {
+    const s = ws.s04;
+    const last = Math.max(9, 3 + N + 1);
+    title(s, 2, 'SOURCES, USES, DEBT AND RETURNS', last);
+    note(s, 'B3', 'Uses are the app\'s total development cost: direct cost, the financing fee, land tax carry and interest to stabilization. Operating shortfalls after stabilization are paid by equity as they occur (03 row 75).');
+    note(s, 'B4', 'Interest only at the all-in rate on the average drawn balance. Exit on the forward 12 months of NOI after the sale month.');
+    cell(s, 'B5', 'A.  PROJECT  (one site, one transaction)', { b: true });
+    cell(s, 'B6', 'SOURCES & USES', { b: true });
+    const sourceRow = (row: number, label: string, formula: string | null, o: St = {}, n?: string) => {
+      lbl(s, row, label, { ind: o.b ? 0 : 1, ...o });
+      if (formula) cell(s, `C${row}`, fx(formula), { fmt: ACC, ...o });
+      if (n) note(s, `E${row}`, n);
+    };
+    sourceRow(C4.land, 'Purchase price — land', IN5('land'));
+    sourceRow(C4.acq, 'Acquisition fee', IN5('acq'));
+    sourceRow(C4.liens, 'Delinquent taxes and liens', null, {}, 'Not in the app');
+    sourceRow(C4.closing, 'Closing costs, diligence and financing fee', `${IN5('closing')}+${IN5('finFee')}`);
+    sourceRow(C4.capex, 'Capex — hard cost and contingency, soft costs, development fee, permits and taps', `${IN5('capProgram')}+${IN5('fees')}`);
+    sourceRow(C4.carryInt, 'Interest to stabilization and land tax carry — in total cost, paid by equity as incurred', `${IN5('carry')}+${IN5('intStab')}`);
+    sourceRow(C4.uses, 'TOTAL USES', `SUM(C${C4.land}:C${C4.carryInt})`, { b: true, top: true });
+    sourceRow(C4.loan, 'Senior loan commitment — loan-to-cost on direct cost', `${IN5('direct')}*${IN('loan_ltc')}`);
+    sourceRow(C4.finFee, '  financing fee (inside closing costs, row 10)', `C${C4.loan}*${IN('loan_fee_pct')}`);
+    sourceRow(C4.equity, 'REQUIRED EQUITY  (total uses less the loan)', `C${C4.uses}-C${C4.loan}`, { b: true });
+    sourceRow(C4.perUnit, '  basis per unit', `IF(${IN('units')}>0,C${C4.uses}/${IN('units')},0)`);
+    sourceRow(C4.closingUses, '  memo: paid at closing (T0) — land, acquisition fee, closing costs, permits and financing fee', `C${C4.land}+C${C4.acq}+${IN5('closing')}+${IN5('fees')}+C${C4.finFee}`);
+    cell(s, 'B19', 'ANNUAL CASH FLOW', { b: true });
+    const yh: Record<number, string> = { 2: 'Year' }; for (let y = 1; y <= N; y++) yh[2 + y] = `Y${y}`;
+    bandRow(s, 20, yh, 2 + N);
+    const yr = (row: number, label: string, fn: (y: number, col: string) => string, fmt = ACC, o: St = {}) => { lbl(s, row, label, { ind: o.b ? 0 : 0, ...o }); for (let y = 1; y <= N; y++) { const col = colName(2 + y); cell(s, `${col}${row}`, fx(fn(y, col)), { fmt, ...o }); } };
+    yr(21, 'Net operating income', y => ANN(R.noi, y), ACC, { b: true });
+    yr(22, 'Debt service (interest on the outstanding balance)', y => ANN(R.interest, y));
+    yr(23, 'Cash flow after debt service', (_y, c) => `${c}21+${c}22`, ACC, { b: true });
+    yr(24, 'DSCR', (_y, c) => `IFERROR(${c}21/-${c}22,0)`, X2, { b: true });
+    yr(25, 'Debt yield', (_y, c) => `IFERROR(${c}21/$C$${C4.loan},0)`, P1);
+    lbl(s, 26, 'PEAK EQUITY FUNDED  (the lowest point of cumulative equity cash flow, 03 section J)', { b: true, ind: 0 });
+    cell(s, 'C26', fx(`MAX(0,-MIN(${MRp(R.cum)}))`), { fmt: ACC, b: true });
+    lbl(s, C4.fwdNoi, 'Forward NOI at sale — the 12 months after the sale month (03 row 44)', { ind: 0 });
+    cell(s, `C${C4.fwdNoi}`, fx(`SUMIFS(${MRp(R.noi)},${MRp(R.month)},">"&${IN('sale')},${MRp(R.month)},"<="&${IN('sale')}+12)`), { fmt: ACC });
+    cell(s, 'B28', 'EXIT ON FORWARD NOI', { b: true });
+    bandRow(s, 29, { 2: 'Scenario', 3: 'Exit cap', 4: 'Gross sale', 5: 'Sale costs', 6: 'Loan payoff', 7: 'Net reversion', 8: '$/unit' }, 8);
+    const scen: Array<[number, string, string]> = [[C4.bear, 'Bear', 'cap_bear'], [C4.base, 'Base', 'exit_cap'], [C4.bull, 'Bull', 'cap_bull']];
+    for (const [row, l, key] of scen) {
+      lbl(s, row, l, { ind: 0 });
+      cell(s, `C${row}`, fx(IN(key)), { fmt: P2, k: 'ln' });
+      cell(s, `D${row}`, fx(`$C$${C4.fwdNoi}/C${row}`), { fmt: ACC });
+      cell(s, `E${row}`, fx(`-D${row}*${IN('sale_cost_pct')}`), { fmt: ACC });
+      cell(s, `F${row}`, fx(`-INDEX(${MRp(R.balance)},${IN('sale')}+1)`), { fmt: ACC });
+      cell(s, `G${row}`, fx(`D${row}+E${row}+F${row}`), { fmt: ACC });
+      cell(s, `H${row}`, fx(`IF(${IN('units')}>0,D${row}/${IN('units')},0)`), { fmt: ACC });
+    }
+    cell(s, 'B34', 'EQUITY CASH FLOWS AND RETURNS  (sale year = operating cash flow + net reversion; bear and bull change only the sale)', { b: true });
+    const eh: Record<number, string> = { 2: 'Scenario', 3: 'T0' }; for (let y = 1; y <= N; y++) eh[3 + y] = `Y${y}`; eh[4 + N] = 'IRR / multiple below';
+    bandRow(s, 35, eh, 4 + N);
+    const eqRows: Array<[number, string, number]> = [[36, 'Bear', R.cfBear], [37, 'Base', R.cf], [38, 'Bull', R.cfBull]];
+    for (const [row, l, src] of eqRows) { lbl(s, row, l, { ind: 0 }); for (let y = 0; y <= N; y++) cell(s, `${colName(3 + y)}${row}`, fx(ANNabs(src, y)), { fmt: ACC, k: 'ln' }); }
+    bandRow(s, 40, { 2: 'Scenario', 3: 'Equity', 4: 'Profit', 5: 'IRR', 6: 'Multiple', 7: 'Yield on cost' }, 7);
+    const retRows: Array<[number, string, number]> = [[41, 'Bear', R.cfBear], [42, 'Base', R.cf], [43, 'Bull', R.cfBull]];
+    for (const [row, l, src] of retRows) {
+      const b = l === 'Base';
+      lbl(s, row, l, { ind: 0 });
+      cell(s, `C${row}`, fx(`-SUMIF(${MRp(src)},"<0")`), { fmt: ACC });
+      cell(s, `D${row}`, fx(`SUM(${MRp(src)})`), { fmt: ACC });
+      cell(s, `E${row}`, fx(`IFERROR((1+IRR(${MRp(src)},0.005))^12-1,"total loss")`), { fmt: P1, b });
+      cell(s, `F${row}`, fx(`IFERROR(SUMIF(${MRp(src)},">0")/C${row},0)`), { fmt: X2, b });
+      cell(s, `G${row}`, fx(`IFERROR(${p11(abs('E', R11.noiS))}/$C$${C4.uses},0)`), { fmt: P1 });
+    }
+    cell(s, 'B46', 'DOWNSIDE CASES — the app\'s cases, recorded at export (values; the live workbook runs the selected case on 07)', { b: true });
+    bandRow(s, 47, { 2: 'Case', 3: 'Equity', 4: 'Project IRR', 5: 'Project multiple', 6: 'LP IRR', 7: 'LP multiple', 8: 'Reserve', 9: 'DSCR (stabilized)', 10: 'Max land @ target' }, 10);
+    runs.forEach((x, k) => {
+      const row = 48 + k, b = x.c === i.current, rl = residualLand(basis.program, x.v);
+      const num = (val: number) => (Number.isFinite(val) ? val : null);
+      lbl(s, row, `${x.c}  (exit cap ${(x.v.exit_cap * 100).toFixed(2)}%)${b ? '  — selected' : ''}`, { ind: 0, b });
+      cell(s, `C${row}`, num(x.r.returns.equity), { fmt: ACC, k: 'in', b }); cell(s, `D${row}`, num(x.r.returns.irr), { fmt: P1, k: 'in', b });
+      cell(s, `E${row}`, num(x.r.returns.multiple), { fmt: X2, k: 'in', b }); cell(s, `F${row}`, num(x.r.waterfall.lp.irr), { fmt: P1, k: 'in', b });
+      cell(s, `G${row}`, num(x.r.waterfall.lp.multiple), { fmt: X2, k: 'in', b }); note(s, `H${row}`, 'none');
+      cell(s, `I${row}`, num(x.r.returns.dscr), { fmt: X2, k: 'in', b }); cell(s, `J${row}`, rl.supported ? rl.land : null, { fmt: ACC, k: 'in', b });
+    });
+    note(s, 'B52', 'Each case is the app\'s own (bear and bull move the exit cap by the registry spreads; any other edit is per case). Re-export after changing a case.');
+    const blankTable = (row: number, head: string, cols: string[], n: string) => {
+      cell(s, `B${row}`, head, { b: true });
+      const h: Record<number, string> = {}; cols.forEach((c2, k) => { h[2 + k] = c2; }); bandRow(s, row + 1, h, 1 + cols.length);
+      note(s, `B${row + 2}`, n);
+    };
+    blankTable(58, 'UTILITY DOWNSIDE CASES', ['Case', 'Equity', 'Project IRR', 'Project multiple', 'LP IRR', 'LP multiple', 'Reserve', 'DSCR', 'Max land @ target', 'Stabilized NOI', 'Year-1 NOI'], 'Not in the app: utilities are one per-unit line with no billing schedule to stress.');
+    blankTable(68, 'FOOTPRINT CASES', ['Case', 'Equity', 'Project IRR', 'Project multiple', 'LP IRR', 'LP multiple', 'Reserve', 'DSCR', 'Max land @ target', 'Stabilized NOI', 'Exit $/unit'], 'Not in the app: the footprint is the plan on the sheet; compare schemes in the app.');
+    blankTable(79, 'DEMOLITION SIZE GRID', ['Units demolished', 'Units kept', 'Total uses', 'Capex', 'Reserve', 'Stab. NOI', 'Tax bill', 'Payroll', 'Value', 'Max land', 'LP IRR', 'LP multiple', 'Cost / unit', 'Exit $ / unit', 'Lease-up months'], 'Not applicable: ground-up development.');
+  }
+
+  /* ---------------------------------------------------------------- 06 Tax Sensitivity */
+  {
+    const s = ws.s06;
+    title(s, 2, 'REAL ESTATE TAX — THE ASSESSMENT OF THE COMPLETED PROJECT', 7);
+    note(s, 'B3', 'The model taxes the completed project at the assessor\'s appraisal (a share of direct cost) × assessment ratio × district rate, from the first month with homes; during construction the land alone is taxed. No tax bill or lien record is loaded in the app.', { i: true });
+    bandRow(s, 6, { 3: 'PROJECT', 4: '$ / unit', 7: 'Source' }, 7);
+    const t = (row: number, label: string, val: Val, o: St = {}, n?: string, perUnit = true) => {
+      lbl(s, row, label, { ind: o.b ? 0 : 1, ...o });
+      if (val !== undefined) { cell(s, `C${row}`, val, { fmt: ACC, ...o }); if (perUnit) cell(s, `D${row}`, fx(`IF(${IN('units')}>0,C${row}/${IN('units')},0)`), { fmt: ACC2, ...o }); }
+      if (n) note(s, `G${row}`, n);
+    };
+    t(7, 'Parcels', undefined, {}, parcel ? `Parcel record ${parcel.ogc_fid}${parcel.taxdist ? `, tax district ${parcel.taxdist}` : ''}` : 'Not in the app');
+    t(8, 'Parcels flagged with an active tax lien', undefined, {}, 'Not in the app');
+    t(9, 'County appraised market value — the parcel today', fx(IN('parval')), { k: 'ln' }, '07 section H');
+    t(10, 'Assessed value at the assessment ratio', fx(`C9*${IN('assessment_ratio')}`));
+    t(11, 'Current-year tax on that value (assessed × district rate; no bill in the app)', fx(`C10*${IN('tax_rate_per_100')}/100`));
+    t(12, '  per unit', undefined);
+    cell(s, 'C12', fx(`IF(${IN('units')}>0,C11/${IN('units')},0)`), { fmt: ACC2 });
+    t(13, 'Tax carried in a trailing statement (annualized)', undefined, {}, 'Not applicable: no operating history');
+    t(14, 'UNDERSTATEMENT IN THE TRAILING STATEMENT', undefined, { b: true }, 'Not applicable');
+    t(16, 'TOTAL DUE including fees and back taxes', undefined, { b: true }, 'Not in the app');
+    t(17, '  of which prior-year back taxes', undefined, {}, 'Not in the app');
+    t(18, '  per unit', undefined);
+    cell(s, 'B20', 'REASSESSMENT SCENARIOS  —  effect on stabilized NOI and value', { b: true });
+    bandRow(s, 21, { 2: 'Basis of assessment', 3: 'Assessed value', 4: 'Annual tax', 5: 'vs. base case', 7: 'Note' }, 7);
+    const ar = IN('assessment_ratio'), rate = IN('tax_rate_per_100');
+    const sc = (row: number, label: string, appraisal: string, n: string) => {
+      lbl(s, row, label, { ind: 0 });
+      cell(s, `C${row}`, fx(`(${appraisal})*${ar}`), { fmt: ACC });
+      cell(s, `D${row}`, fx(`C${row}*${rate}/100`), { fmt: ACC });
+      cell(s, `E${row}`, fx(`D${row}-$D$22`), { fmt: ACC });
+      note(s, `G${row}`, n);
+    };
+    sc(22, 'Appraisal at the 07 share of direct cost (BASE CASE)', IN('appraised'), 'What the model runs on (07 section H)');
+    sc(23, 'Assess the land price only', IN('land'), 'The construction-period basis');
+    sc(24, 'Reassess to price plus the capital program (100% of direct cost)', IN5('direct'), 'The full cost basis');
+    sc(25, 'Reassess to stabilized value', `${p11(abs('C', R11.value))}`, 'Where the county may land after a stabilized sale');
+    lbl(s, 27, 'Stabilized NOI at the base case (11 Pricing)', { ind: 0 }); cell(s, 'C27', fx(p11(abs('E', R11.noiS))), { fmt: ACC, k: 'ln' });
+    lbl(s, 28, 'Stabilized NOI if reassessed to stabilized value', { ind: 0 }); cell(s, 'C28', fx('C27-E25'), { fmt: ACC });
+    lbl(s, 29, 'Value impact at the base exit cap', { b: true, ind: 0 }); cell(s, 'C29', fx(`(C28-C27)/${IN('exit_cap')}`), { fmt: ACC, b: true });
+    note(s, 'B31', 'Appeal and abatement levers are not modeled in the app; the base case is the assessor-share basis above.', { b: true });
+  }
+
+  /* ---------------------------------------------------------------- 11 Pricing */
+  {
+    const s = ws.s11;
+    title(s, 2, 'MAXIMUM SUPPORTABLE LAND PRICE', 7);
+    note(s, 'B3', 'Solved so that stabilized value divided by total project basis equals the target value-to-cost on 07. Land, closing costs, the acquisition fee, the loan fee, interest to stabilization and the land tax carry move with the price; so does the tax on the completed project (its appraisal includes land).', { i: true });
+    bandRow(s, 6, { 3: 'PROJECT', 7: 'Note' }, 7);
+    const pr = (row: number, label: string, formula: string, fmt = ACC, o: St = {}, n?: string) => { lbl(s, row, label, { ind: o.b ? 0 : 0, ...o }); cell(s, `C${row}`, fx(formula), { fmt, ...o }); if (n) note(s, `G${row}`, n); };
+    const ar = IN('assessment_ratio'), rt = IN('tax_rate_per_100');
+    pr(R11.noi, 'Stabilized NOI', `E${R11.noiS}`, ACC, { k: 'fx' }, 'Section B, stabilized column (untrended)');
+    pr(R11.cap, 'Exit capitalization rate', IN('exit_cap'), P2, { k: 'ln' });
+    pr(R11.value, 'Stabilized value', `C${R11.noi}/C${R11.cap}`);
+    pr(R11.valueUnit, '  per unit', `IF(${IN('units')}>0,C${R11.value}/${IN('units')},0)`);
+    pr(R11.target, 'Target value-to-cost multiple', IN('target_value_to_cost'), X2, { k: 'ln' });
+    pr(R11.maxBasis, 'Maximum total funded basis (stabilized value / value-to-cost)', `C${R11.value}/C${R11.target}`, ACC, { b: true });
+    pr(R11.perDollar, 'Funded cost per $1 of land — closing, fee, loan fee, interest to stabilization, carry (b)', `(1+${IN('closing_pct')}+${IN('acq_fee_pct')})*(1+${IN('loan_ltc')}*${IN('loan_fee_pct')}+${IN('loan_ltc')}*${IN('rate')}/12*(${IN('stab')}+0.5))+${ar}*${rt}/100/12*${IN('cw')}`, '0.000');
+    pr(R11.fixed, 'Funded costs that do not move with price — capital program, permits and their financing (a)', `${p04(abs('C', C4.uses))}-C${R11.perDollar}*${IN('land')}`, ACC, {}, 'Total uses (04) less the land-driven part');
+    pr(R11.taxPerDollar, '  Annual tax added per $1 of land (d) — the completed project\'s appraisal includes land', `(1+${IN('closing_pct')}+${IN('acq_fee_pct')})*${IN('tax_appraisal_share_of_cost')}*${ar}*${rt}/100`, '0.000000');
+    pr(R11.price, 'MAXIMUM SUPPORTABLE LAND PRICE', `MAX(0,((C${R11.noi}+C${R11.taxPerDollar}*C${R11.land})/C${R11.cap}-C${R11.target}*C${R11.fixed})/(C${R11.taxPerDollar}/C${R11.cap}+C${R11.target}*C${R11.perDollar}))`, ACC, { b: true }, 'Solves (NOI before land tax − d·L) / cap = target × (a + b·L)');
+    pr(R11.priceUnit, '  per unit', `IF(${IN('units')}>0,C${R11.price}/${IN('units')},0)`, ACC, { b: true });
+    pr(R11.priceSf, '  per rentable square foot', `IF(${IN('rsf')}>0,C${R11.price}/${IN('rsf')},0)`, ACC2, { b: true });
+    pr(R11.land, 'Land price currently input on 07 Assumptions', IN('land'), ACC, { k: 'ln' });
+    pr(R11.headroom, 'Headroom / (overpayment)', `C${R11.price}-C${R11.land}`, ACC, { b: true });
+    cell(s, 'B22', 'SENSITIVITY — MAXIMUM LAND PRICE PER UNIT', { b: true });
+    cell(s, 'B23', 'Exit cap  \\  Value-to-cost', { b: true });
+    const vtc = [-0.15, -0.1, -0.05, 0, 0.05, 0.1], caps = [-0.005, -0.0025, 0, 0.0025, 0.005, 0.0075];
+    vtc.forEach((d, j) => cell(s, `${colName(3 + j)}23`, fx(`${IN('target_value_to_cost')}+${d}`), { fmt: X2, b: true }));
+    caps.forEach((d, k) => {
+      const row = 24 + k;
+      cell(s, `B${row}`, fx(`${IN('exit_cap')}+${d}`), { fmt: P2, b: true, al: 'right' });
+      vtc.forEach((_d, j) => {
+        const c = colName(3 + j), cap = `$B${row}`, T = `${c}$23`;
+        cell(s, `${c}${row}`, fx(`IF(${IN('units')}>0,MAX(0,(($C$${R11.noi}+$C$${R11.taxPerDollar}*$C$${R11.land})/${cap}-${T}*$C$${R11.fixed})/($C$${R11.taxPerDollar}/${cap}+${T}*$C$${R11.perDollar}))/${IN('units')},0)`), { fmt: ACC, b: d === 0 && j === 3 });
+      });
+    });
+    note(s, 'B31', 'The centre cell (base exit cap, 07 target) equals the maximum price per unit above. Zero means the capital program alone exceeds stabilized value at that target.');
+    cell(s, 'B34', 'B.  STABILIZED SNAPSHOT  —  As-Is / Year 1 / Stabilized', { b: true });
+    note(s, 'B35', 'Year 1 is the first 12 months with homes (lease-up, from 03); Stabilized is a full year at stabilized occupancy, today\'s rents and costs (untrended), which the price solve above and the value-to-cost use. As-Is: none for a development.');
+    cell(s, 'C36', 'PROJECT', { b: true });
+    bandRow(s, 37, { 2: 'LINE ITEM', 3: 'AS-IS', 4: 'YEAR 1', 5: 'STABILIZED', 6: '$/unit stab.' }, 6);
+    cell(s, 'B38', 'REVENUE', { b: true }); cell(s, 'B46', 'OPERATING EXPENSES', { b: true });
+    const y1 = (row: number) => `SUMIFS(${MRp(row)},${MRp(R.month)},">="&${IN('first')},${MRp(R.month)},"<"&${IN('first')}+12)`;
+    const snap = (row: number, label: string, row03: number | null, stab: string | null, o: St = {}) => {
+      lbl(s, row, label, { ind: o.b ? 0 : 1, ...o });
+      if (o.top || o.dbl) cell(s, `C${row}`, null, o);
+      if (row03) cell(s, `D${row}`, fx(y1(row03)), { fmt: ACC, ...o });
+      if (stab) { cell(s, `E${row}`, fx(stab), { fmt: ACC, ...o }); cell(s, `F${row}`, fx(`IF(${IN('units')}>0,E${row}/${IN('units')},0)`), { fmt: ACC2, ...o }); }
+    };
+    const vac = IN('vacancy');
+    snap(R11.gpr, 'Gross potential rent', R.gpr, `${IN('gpr_mo')}*12`);
+    snap(R11.vac, 'Vacancy loss', R.vac, `-E${R11.gpr}*${vac}`);
+    snap(R11.ltl, 'Loss to lease', null, null); note(s, `G${R11.ltl}`, 'Not in the app');
+    snap(R11.bad, 'Bad debt, collection loss and concessions (concessions end with lease-up)', null, `-(E${R11.gpr}+E${R11.vac})*(${IN('credit_loss_pct')}+${IN('bad_debt_pct')})`);
+    cell(s, `D${R11.bad}`, fx(`${y1(R.bad)}+${y1(R.conc)}`), { fmt: ACC });
+    snap(R11.oth, 'Other income', null, `${IN('units')}*(1-${vac})*${IN('other_income_per_occupied_unit')}`);
+    cell(s, `D${R11.oth}`, fx(`${y1(R.oth1)}`), { fmt: ACC });
+    snap(R11.egi, 'EFFECTIVE GROSS INCOME', R.egi, `SUM(E${R11.gpr}:E${R11.oth})`, { b: true, top: true });
+    const op = (row: number, label: string, r03: number, r7a: number | null, stab?: string) => snap(row, label, r03, stab ?? `-${p07a(abs('L', r7a!))}`);
+    op(R11.payroll, 'Payroll', R.payroll, R7A.sPayroll); op(R11.ga, 'General and administrative', R.ga, R7A.sGa); op(R11.mkt, 'Marketing and leasing', R.mkt, R7A.sMkt);
+    op(R11.util, 'Utilities', R.util, R7A.sUtil); op(R11.rm, 'Repairs, maintenance, supplies and turns', R.rm, R7A.sRm); op(R11.contract, 'Contract services', R.contract, R7A.sContract);
+    op(R11.security, 'Security', R.security, R7A.sSecurity); op(R11.ins, 'Insurance', R.ins, R7A.sIns); op(R11.reserves, 'Replacement reserves', R.reserves, R7A.sReserves);
+    op(R11.tax, 'Real estate taxes — the selected bill (07 section H)', R.tax, null, `-${IN('tax_annual')}`);
+    op(R11.mgmt, 'Management fee', R.mgmt, null, `-E${R11.egi}*${IN('mgmt_stab')}`);
+    snap(R11.opex, 'TOTAL OPERATING EXPENSES', R.opex, `SUM(E${R11.payroll}:E${R11.mgmt})`, { b: true, top: true });
+    lbl(s, R11.ratio, 'Expense ratio (% of EGI)');
+    for (const c of ['D', 'E']) cell(s, `${c}${R11.ratio}`, fx(`IFERROR(-${c}${R11.opex}/${c}${R11.egi},0)`), { fmt: P1 });
+    snap(R11.noiS, 'NET OPERATING INCOME', R.noi, `E${R11.egi}+E${R11.opex}`, { b: true, dbl: true });
+    lbl(s, 63, 'Seller\'s reported NOI'); note(s, 'G63', 'Not applicable: no seller statements');
+    lbl(s, 64, 'GAP: reported NOI vs. true As-Is', { b: true, ind: 0 }); note(s, 'G64', 'Not applicable');
+    lbl(s, 65, 'Cost of a real operating platform (As-Is to Year 1)', { b: true, ind: 0 }); note(s, 'G65', 'Not applicable');
+  }
+
+  /* ---------------------------------------------------------------- 09 Rent Comps */
+  {
+    const s = ws.s09;
+    title(s, 2, 'RENT COMPS — the rent comps the app loaded around the parcel', 21);
+    note(s, 'B3', `The comp screen supports the rents typed on 08. Included = within the ${basis.compRadius}-mile radius the app uses. No concession data is loaded, so asking rent stands for effective rent.`);
+    note(s, 'B4', 'Comp rents are as the source reports them (cost.rent_comp), untrended.');
+    cell(s, 'B6', '1.  THE EXPORT', { b: true });
+    bandRow(s, 7, { 2: 'Property', 3: 'Address', 4: 'Units', 5: 'Yr Blt/Ren', 6: 'Avg SF', 7: 'mi', 8: 'Rent/SF', 9: 'Rent/Unit', 10: 'Studio', 11: '1 Bed', 12: '2 Bed', 13: '3 Bed', 14: 'Occ %', 15: 'Conc %', 16: '#St', 17: '#1', 18: '#2', 19: '#3', 20: 'Include', 21: 'Screen note' }, 21);
+    const types = ['studio', '1br', '2br', '3br'];
+    const comps = basis.comps;
+    comps.forEach((c, k) => {
+      const row = 8 + k;
+      const u = (t: string) => (c.unit_rows ?? []).find(x => x.unit_type === t);
+      const cnt = (c.unit_rows ?? []).reduce((a, x) => a + (x.units ?? 0), 0);
+      const sfW = (c.unit_rows ?? []).reduce((a, x) => a + (x.units ?? 0) * (x.net_sf ?? 0), 0);
+      const rentW = (c.unit_rows ?? []).reduce((a, x) => a + (x.units ?? 0) * (x.rent_month ?? 0), 0);
+      cell(s, `B${row}`, c.property, { b: false });
+      cell(s, `C${row}`, c.address ?? '');
+      cell(s, `D${row}`, c.units ?? null, { fmt: ACC, k: 'in' });
+      cell(s, `E${row}`, c.year_built ? String(c.year_built) : '', {});
+      cell(s, `F${row}`, cnt > 0 && sfW > 0 ? sfW / cnt : null, { fmt: ACC, k: 'in' });
+      cell(s, `G${row}`, c.dist_mi ?? null, { fmt: '0.00', k: 'in' });
+      cell(s, `H${row}`, fx(`IFERROR(I${row}/F${row},0)`), { fmt: ACC2 });
+      cell(s, `I${row}`, cnt > 0 && rentW > 0 ? rentW / cnt : null, { fmt: ACC, k: 'in' });
+      types.forEach((t, j) => cell(s, `${colName(10 + j)}${row}`, u(t)?.rent_month ?? null, { fmt: ACC, k: 'in' }));
+      cell(s, `N${row}`, c.occupancy ?? null, { fmt: P1, k: 'in' });
+      types.forEach((t, j) => cell(s, `${colName(16 + j)}${row}`, u(t)?.units ?? null, { fmt: ACC, k: 'in' }));
+      cell(s, `T${row}`, fx(`IF(AND(ISNUMBER(G${row}),G${row}<=$D$${8 + comps.length + 1}),1,0)`), { fmt: N0, al: 'center' });
+      note(s, `U${row}`, `${c.source ?? ''}${c.as_of ? ` · ${c.as_of}` : ''}`);
+    });
+    const cEnd = 7 + comps.length, rr = cEnd + 1, rad = cEnd + 2;
+    if (!comps.length) note(s, 'B8', 'No rent comps loaded for this parcel.');
+    const rng = (col: string) => `${col}$8:${col}$${Math.max(8, cEnd)}`;
+    lbl(s, rr, 'INCLUDED COMPS — unit-weighted', { b: true, ind: 0 });
+    cell(s, `D${rr}`, fx(`SUMPRODUCT(${rng('D')},${rng('T')})`), { fmt: ACC, b: true });
+    types.forEach((_t, j) => { const rc = colName(10 + j), nc = colName(16 + j); cell(s, `${rc}${rr}`, fx(`IFERROR(SUMPRODUCT(${rng(rc)},${rng(nc)},${rng('T')})/SUMPRODUCT(${rng(nc)},${rng('T')}),0)`), { fmt: ACC, b: true }); });
+    cell(s, `N${rr}`, fx(`IFERROR(SUMPRODUCT(${rng('N')},${rng('D')},${rng('T')})/SUMPRODUCT(${rng('D')},${rng('T')}),0)`), { fmt: P1, b: true });
+    note(s, `U${rr}`, 'Rents weighted by each comp\'s count of that type; occupancy weighted by units');
+    lbl(s, rad, 'Radius (miles)', { ind: 0 }); cell(s, `D${rad}`, basis.compRadius, { fmt: '0.0', k: 'in' });
+    let row = rad + 2;
+    cell(s, `B${row}`, '2.  WHAT THE COMPS SAY ABOUT THE SUBMARKET', { b: true }); row++;
+    lbl(s, row, 'Unit-weighted occupancy, included comps', { b: true, ind: 0 }); cell(s, `E${row}`, fx(`N${rr}`), { fmt: P1 }); row++;
+    lbl(s, row, 'Comps within the radius', { b: true, ind: 0 }); cell(s, `E${row}`, fx(`SUM(${rng('T')})`), { fmt: N0 }); row++;
+    lbl(s, row, 'Unit-weighted concessions, included comps', { b: true, ind: 0 }); note(s, `G${row}`, 'No concession data loaded'); row += 2;
+    cell(s, `B${row}`, '3.  ACHIEVABLE RENT BY UNIT TYPE  —  comp target vs the model', { b: true }); row++;
+    bandRow(s, row, { 2: 'Unit type', 3: 'Comp target', 4: 'Comps (n)', 5: 'Project units', 6: 'Model rent', 7: 'vs comp', 10: 'Avg SF', 11: 'Comp $/SF', 12: 'Model $/SF', 21: 'Note' }, 21); row++;
+    const recs = basis.recommendations;
+    UNIT_TYPES.forEach((t, k) => {
+      const rec = recs.find(x => x.unitType === t);
+      lbl(s, row, UNIT_LABEL[t], { ind: 0 });
+      cell(s, `C${row}`, rec?.rent ?? null, { fmt: ACC, k: 'in' });
+      cell(s, `D${row}`, rec?.n ?? 0, { fmt: N0, k: 'in' });
+      cell(s, `E${row}`, fx(p08(abs('C', R8.first + k))), { fmt: ACC, k: 'ln' });
+      cell(s, `F${row}`, fx(p08(abs('F', R8.first + k))), { fmt: ACC, k: 'ln' });
+      cell(s, `G${row}`, fx(`IFERROR(F${row}/C${row}-1,0)`), { fmt: P1 });
+      cell(s, `J${row}`, fx(p08(abs('E', R8.first + k))), { fmt: ACC, k: 'ln' });
+      cell(s, `K${row}`, fx(`IFERROR(C${row}/J${row},0)`), { fmt: ACC2 });
+      cell(s, `L${row}`, fx(`IFERROR(F${row}/J${row},0)`), { fmt: ACC2 });
+      if (k === 0) note(s, `U${row}`, 'Comp target = median asking rent within the radius (the app\'s recommendation); model rent from 08');
+      row++;
+    });
+    const firstType = row - UNIT_TYPES.length;
+    row++;
+    cell(s, `B${row}`, '4.  RENT FACTOR  —  comp GPR against the model', { b: true }); row++;
+    bandRow(s, row, { 3: 'Comp GPR / mo', 4: 'Model GPR / mo', 5: 'FACTOR', 21: 'Note' }, 21); row++;
+    lbl(s, row, 'Project', { b: true, ind: 0 });
+    cell(s, `C${row}`, fx(`SUMPRODUCT(C${firstType}:C${firstType + 3},E${firstType}:E${firstType + 3})`), { fmt: ACC });
+    cell(s, `D${row}`, fx(IN('gpr_mo')), { fmt: ACC, k: 'ln' });
+    cell(s, `E${row}`, fx(`IFERROR(D${row}/C${row},0)`), { fmt: N3 });
+    note(s, `U${row}`, 'Model rents over the comp targets at the project\'s mix (types without a comp count at zero)');
+    row += 2;
+    note(s, `B${row}`, 'Rents are typed on 08 Rent Roll Audit; nothing here feeds the model.', { b: true });
+    const factorRow = row - 2;
+    row += 2;
+    cell(s, `B${row}`, '5.  SUBJECT RENT BASES vs COMPS  —  per unit per month and $/SF/mo', { b: true }); row++;
+    note(s, `B${row}`, 'Every row is the same denominator: all units and all rentable SF (07 Assumptions).'); row++;
+    cell(s, `C${row}`, 'PROJECT', { b: true }); row++;
+    bandRow(s, row, { 2: 'Rent basis (annual rent ÷ 12)', 3: '$/unit/mo', 4: '$/SF/mo', 5: 'Index' }, 5); row++;
+    const basisRow = row;
+    const rb = (label: string, monthly: string, n: string, b = false) => {
+      lbl(s, row, label, { b, ind: b ? 0 : 1 });
+      cell(s, `C${row}`, fx(`IFERROR(${monthly}/${IN('units')},0)`), { fmt: ACC, b });
+      cell(s, `D${row}`, fx(`IFERROR(${monthly}/${IN('rsf')},0)`), { fmt: ACC2, b });
+      cell(s, `E${row}`, fx(`IFERROR(C${row}/$C$${basisRow},0)`), { fmt: P1, b });
+      note(s, `U${row}`, n); row++;
+    };
+    rb('Comp target at the project mix (section 4)', `C${factorRow}`, 'The denominator for every index below', true);
+    rb('Model market rent (08)', IN('gpr_mo'), 'Full market rent on every unit');
+    rb('Stabilized net rent — after vacancy, bad debt and collection loss (11 Pricing)', `(${p11(abs('E', R11.gpr))}+${p11(abs('E', R11.vac))}+${p11(abs('E', R11.bad))})/12`, 'Untrended, stabilized occupancy');
+    rb('Year-1 net rental income (03, first 12 months with homes)', `(${p11(abs('D', R11.gpr))}+${p11(abs('D', R11.vac))}+${p11(abs('D', R11.bad))})/12`, 'Lease-up year, after concessions');
+  }
+
+  /* ---------------------------------------------------------------- 02 Audit Findings */
+  {
+    const s = ws.s02;
+    title(s, 2, 'DATA AUDIT — FINDINGS', 6);
+    note(s, 'B3', 'Every input is traced to its source in the app (07 Assumptions, column G). Listed here: inputs that are chosen figures rather than measured, inputs carrying a caveat, the engine\'s flags, and any model check that fails.');
+    bandRow(s, 6, { 2: '#', 3: 'Finding', 4: 'Value in the model', 5: 'Source', 6: 'Detail and source' }, 6);
+    s.getCell('F6').alignment = { horizontal: 'left' };
+    let row = 7, n = 1;
+    const add = (finding: string, link: string | null, fmt: string, src: string, detail: string) => {
+      cell(s, `B${row}`, n++, { fmt: N0, k: 'in' });
+      cell(s, `C${row}`, finding, { b: true });
+      if (link) cell(s, `D${row}`, fx(link), { fmt, k: 'ln' });
+      note(s, `E${row}`, src);
+      cell(s, `F${row}`, detail, { sz: 10 });
+      row++;
+    };
+    for (const sp of Object.values(basis.inputs)) {
+      if (!sp.source.proxy && !sp.source.caveat) continue;
+      const link = A[sp.key] ?? null;
+      add(`${sp.label}${sp.source.proxy ? ' is a chosen figure' : ' carries a caveat'}`, link, fmtOf(sp.unit), sp.source.kind, [sp.source.caveat, sp.source.text, sp.source.ref].filter(Boolean).join('  ·  '));
+    }
+    for (const fl of basis.flags) add(`Engine flag: ${fl.split(':')[0]}`, null, ACC, 'Engine', fl);
+    for (const c of r.checks.filter(x => !x.ok)) add(`Model check fails: ${c.label}`, null, ACC, 'Model', c.detail);
+    if (n === 1) { cell(s, `C${row}`, 'No chosen figures, caveats or flags in the app\'s sources', { b: true }); row++; }
+    cell(s, `C${row}`, 'QUANTIFIED ANNUAL IMPACT TO REPORTED NOI', { b: true, top: true });
+    for (const c of ['B', 'D', 'E', 'F']) cell(s, `${c}${row}`, null, { top: true });
+    note(s, `F${row}`, 'Not applicable: a development has no seller statements or reported NOI to correct.');
+  }
+
+  /* ---------------------------------------------------------------- 12 Checks */
+  {
+    const s = ws.s12;
+    title(s, 2, 'INDEPENDENT CHECKS — THE WORKBOOK AGAINST THE APP AND ITSELF', 8);
+    s.mergeCells('B3:H3'); s.getRow(3).height = 27.75;
+    note(s, 'B3', 'Each check compares the workbook\'s live result (Model) with a control: the app\'s own figure typed at export, or an independent recomputation. PASS / FAIL are tolerance tests; N/A marks a check the reference makes that has no counterpart for a development.', { i: true, wrap: true });
+    let row = 8, n = 1;
+    const rows: number[] = [];
+    const sec = (t: string) => { cell(s, `C${row}`, t, { b: true, rule: true }); row++; };
+    const chk = (label: string, model: string | null, control: number | string | null, fmt: string, tol: number, noteText = '') => {
+      cell(s, `B${row}`, n++, { grey: true, fmt: N0, k: 'fx' }); s.getCell(`B${row}`).font = { name: FONT, size: 9, color: { argb: GREY } };
+      cell(s, `C${row}`, label, { ind: 1, wrap: true });
+      if (model) cell(s, `D${row}`, fx(model), { fmt });
+      if (control !== null && control !== undefined) cell(s, `E${row}`, typeof control === 'string' ? fx(control) : (Number.isFinite(control) ? control : 0), { fmt, k: typeof control === 'string' ? undefined : 'in' });
+      if (model && control !== null) {
+        cell(s, `F${row}`, fx(`D${row}-E${row}`), { fmt });
+        cell(s, `G${row}`, fx(`IF(ABS(F${row})<=${tol},"PASS","FAIL")`), { b: true, al: 'center' });
+      }
+      note(s, `H${row}`, noteText, { wrap: true });
+      rows.push(row); row++;
+    };
+    const test = (label: string, cond: string, noteText = '') => {
+      cell(s, `B${row}`, n++, { k: 'fx' }); s.getCell(`B${row}`).font = { name: FONT, size: 9, color: { argb: GREY } };
+      cell(s, `C${row}`, label, { ind: 1, wrap: true });
+      cell(s, `G${row}`, fx(`IF(${cond},"PASS","FAIL")`), { b: true, al: 'center' });
+      note(s, `H${row}`, noteText, { wrap: true });
+      rows.push(row); row++;
+    };
+    const na = (label: string, noteText: string) => {
+      cell(s, `B${row}`, n++, { k: 'fx' }); s.getCell(`B${row}`).font = { name: FONT, size: 9, color: { argb: GREY } };
+      cell(s, `C${row}`, label, { ind: 1, wrap: true }); cell(s, `G${row}`, 'N/A', { b: true, al: 'center' }); note(s, `H${row}`, noteText, { wrap: true });
+      rows.push(row); row++;
+    };
+    bandRow(s, 7, { 2: '#', 3: 'Check', 4: 'Model', 5: 'Control', 6: 'Difference', 7: 'Status', 8: 'Control source / note' }, 8);
+    s.getCell('C7').alignment = { horizontal: 'left' }; s.getCell('H7').alignment = { horizontal: 'left' };
+    const cf = MRp(R.cf);
+    sec('A.  HISTORICAL CASH AND ACCOUNTING BASIS');
+    na('Trailing statements: general-ledger lines tie to printed totals', 'No operating history: ground-up development');
+    sec('B.  CURRENT RESIDENT COHORTS AND DEPOSITS');
+    na('Resident schedule ties to the printed rent roll', 'No residents at closing');
+    sec('C.  UNITS AND GROSS POTENTIAL RENT');
+    chk('Underwritten units (07) = unit mix (08)', IN('units'), units, ACC, 0.5, 'Control: the app\'s program');
+    chk('Stabilized GPR on 11 = 08 rents × units × 12', p11(abs('E', R11.gpr)), r.stabilized.gpr, ACC, 1, 'Control: the app\'s stabilized GPR');
+    sec('D.  CAPITAL BUDGET AND MONTHLY DRAWS');
+    chk('Capital program on 05 = sum of monthly draws on 03', `-(${TOTabs(R.hard)}+${TOTabs(R.cont)}+${TOTabs(R.soft)}+${TOTabs(R.devfee)})`, IN5('capProgram'), ACC, 1, '03 rows 49, 56-58 against 05 section G');
+    chk('Capex in uses (04) = capital program + permits (05)', p04(abs('C', C4.capex)), `${IN5('capProgram')}+${IN5('fees')}`, ACC, 1);
+    chk('Total project basis (05) = total uses (04)', IN5('basis'), p04(abs('C', C4.uses)), ACC, 1);
+    chk('Loan repaid at the sale = loan commitment (direct cost × loan-to-cost)', `-${TOTabs(R.payoff)}`, p04(abs('C', C4.loan)), ACC, 1);
+    sec('E.  MONTHLY BALANCES AND THE GRID');
+    test('Sale month plus the 12 forward months fit inside the monthly grid', `${IN('sale')}+12<=${MG}`, `Grid runs to month ${MG}; extend the export if construction or the hold grows`);
+    na('Reserve funded = calculated requirement × (1 + cushion)', 'No interest reserve in the app');
+    sec('F.  DASHBOARD CASH FLOWS vs WATERFALL');
+    chk('Waterfall tiers sum to distributions', `${TOTabs(R.tier1)}+${TOTabs(R.tier2)}+${TOTabs(R.tier3)}`, TOTabs(R.distr), ACC, 1);
+    chk('LP + GP co-invest + promote = distributions', `${TOTabs(R.lpOut)}+${TOTabs(R.gpCoOut)}+${TOTabs(R.promote)}`, TOTabs(R.distr), ACC, 1);
+    chk('Project IRR (04) discounts the 03 equity cash flow to zero', `${p3(abs(MC(0), R.cf))}+NPV((1+${p04('$E$42')})^(1/12)-1,${p3(`$${MC(1)}$${R.cf}:$${LASTM}$${R.cf}`)})`, 0, ACC, 1, 'NPV at the monthly equivalent of the IRR');
+    chk('Annual equity cash flow (03 annual columns) = monthly total', `SUM(${p3(`$${YC(0)}$${R.cf}:$${YC(N)}$${R.cf}`)})`, `SUM(${cf})`, ACC, 1);
+    chk('Dashboard LP IRR (01) = waterfall LP IRR (03)', at(SHEETS.s01, '$E$45'), p3(abs('E', R.retLp)), P2, 0.000001);
+    sec('G.  TAX AND VALUATION CONSISTENCY');
+    chk('Gross sale on 03 = gross sale on 04 (base)', TOTabs(R.gross), p04(abs('D', C4.base)), ACC, 1);
+    chk('Stabilized opex: 07A line build = 11 Pricing', p07a(abs('L', R7A.sTotal)), `-${p11(abs('E', R11.opex))}`, ACC, 1);
+    test('Bear ≤ base ≤ bull IRR (04)', `AND(${p04('$E$41')}<=${p04('$E$42')}+0.000001,${p04('$E$42')}<=${p04('$E$43')}+0.000001)`);
+    chk('Exit cap: 04 base = 07 = 11 Pricing', p04(abs('C', C4.base)), p11(abs('C', R11.cap)), P2, 0.000001);
+    sec('H.  OPERATING PLAN');
+    chk('Lease-up months = units ÷ absorption (rounded up)', IN('leaseup'), r.timeline.leaseUp, N0, 0.5, 'Control: the app\'s timeline');
+    sec('I.  UTILITIES');
+    chk('03 row 35 utilities = section I gross owner expense', `-${TOTabs(R.util)}`, TOTabs(R.uTotal), ACC, 1, 'Identity by construction');
+    sec('J.  HISTORICAL PERFORMANCE');
+    na('Stabilized NOI per unit against the best documented year', 'No operating history');
+    sec('K.  TIE-OUT TO THE APP  (control = the app\'s figure for the selected case at export)');
+    const ties: Array<[string, string, number, number, string]> = [
+      ['Total development cost', p04(abs('C', C4.uses)), r.budget.total, 1, ACC],
+      ['Stabilized NOI (untrended)', p11(abs('E', R11.noiS)), r.stabilized.noi, 1, ACC],
+      ['Gross sale value', p04(abs('D', C4.base)), r.exit.gross, 1, ACC],
+      ['Equity contributed', p04('$C$42'), r.returns.equity, 1, ACC],
+      ['Profit', p04('$D$42'), r.returns.profit, 1, ACC],
+      ['Peak equity', p04('$C$26'), r.returns.peakEquity, 1, ACC],
+      ['Levered IRR, before promote', p04('$E$42'), r.returns.irr, 0.0001, P2],
+      ['LP IRR, after promote', p3(abs('E', R.retLp)), r.waterfall.lp.irr, 0.0001, P2],
+      ['GP promote', TOTabs(R.promote), r.waterfall.promote, 1, ACC],
+      ['Maximum supportable land price (residual land)', p11(abs('C', R11.price)), res.supported ? res.land : 0, 100, ACC],
+    ];
+    for (const [l, model, app, tol, fmt] of ties) chk(l, model, app, fmt, tol, 'Typed from the app at export');
+    const first = 8, lastR = row - 1;
+    cell(s, 'C5', 'RESULT', { b: true });
+    cell(s, 'D5', fx(`COUNTIF(G${first}:G${lastR},"PASS")&" pass, "&COUNTIF(G${first}:G${lastR},"FAIL")&" fail, "&COUNTIF(G${first}:G${lastR},"N/A")&" not applicable"`), { b: true });
+    cell(s, 'G5', fx(`IF(COUNTIF(G${first}:G${lastR},"FAIL")=0,"NO FAILS","FAILS — REVIEW")`), { b: true });
+    note(s, `C${row + 1}`, `App figures are the ${i.current} as computed in the app on ${new Date().toISOString().slice(0, 10)}. Change an input and the Model column recomputes; the Control column stays as exported.`);
+    void rows;
+  }
+
+  /* ---------------------------------------------------------------- 01 Deal Summary */
+  {
+    const s = ws.s01;
+    const K = 11;                                  // Y1 column on the right panel (K)
+    const lastCol = K + N;                         // hold total
+    const YK = (y: number) => colName(K + y - 1);
+    title(s, 1, `${i.address.toUpperCase()}  —  DASHBOARD`, lastCol);
+    cell(s, 'B2', fx(`"Debt: "&TEXT(${IN('loan_ltc')},"0%")&" of direct cost at SOFR + "&TEXT(${IN('loan_spread')}*10000,"0")&" bps ("&TEXT(${IN('rate')},"0.00%")&"), interest only  |  "&TEXT(${IN('units')},"#,##0")&" units, "&TEXT(${IN('gsf')},"#,##0")&" GSF${[i.zoning ? `, zoning ${i.zoning}` : '', i.planLine ? `  |  ${i.planLine.replace(/"/g, '\'')}` : ''].join('')}  |  ${i.current}"`), { i: true, sz: 9 });
+    note(s, 'B3', 'Dashboard reads from 04 Returns, 03 Proforma and 11 Pricing. Nothing on this page is typed.', { i: true });
+    bandRow(s, 5, { 2: 'USES', 3: 'AMOUNT', 4: '$ / UNIT', 5: '$ / SF', 6: '% TOTAL' }, 6);
+    cell(s, 'H5', 'ANNUAL CASH FLOW', { b: true, rule: true });
+    const un = IN('units'), rsf = IN('rsf');
+    const usesRow = (row: number, label: Val, link: string, o: St = {}) => {
+      cell(s, `B${row}`, label, { ind: o.b ? 0 : 1, ...o });
+      cell(s, `C${row}`, fx(link), { fmt: ACC, ...o });
+      cell(s, `D${row}`, fx(`IFERROR(C${row}/${un},0)`), { fmt: ACC, al: 'center', ...o });
+      cell(s, `E${row}`, fx(`IFERROR(C${row}/${rsf},0)`), { fmt: ACC2, al: 'center', ...o });
+      cell(s, `F${row}`, fx(`IFERROR(C${row}/C$12,0)`), { fmt: P1, ...o });
+    };
+    usesRow(6, 'Purchase Price — land', p04(abs('C', C4.land)));
+    usesRow(7, fx(`"Acquisition Fee ("&TEXT(${IN('acq_fee_pct')},"0.0%")&")"`), p04(abs('C', C4.acq)));
+    usesRow(8, 'Delinquent Taxes & Liens', p04(abs('C', C4.liens)));
+    usesRow(9, 'Closing Costs, Diligence & Financing Fee', p04(abs('C', C4.closing)));
+    usesRow(10, 'Capex — construction, soft costs, development fee, permits', p04(abs('C', C4.capex)));
+    usesRow(11, 'Interest to Stabilization & Land Tax Carry', p04(abs('C', C4.carryInt)));
+    usesRow(12, 'Total Uses', 'SUM(C6:C11)', { b: true, dbl: true });
+    cell(s, 'B14', 'SOURCES', { b: true, rule: true });
+    usesRow(15, fx(`"Senior Debt ("&TEXT(${IN('loan_ltc')},"0%")&" of direct cost, IO)"`), p04(abs('C', C4.loan)));
+    usesRow(16, 'Equity (uses less debt)', p04(abs('C', C4.equity)), { b: true, top: true });
+    usesRow(17, 'TOTAL SOURCES', 'SUM(C15:C16)', { b: true, dbl: true });
+    usesRow(18, 'Peak Equity Actually Funded', p04('$C$26'), { b: true, top: true });
+    cell(s, 'F18', fx('IFERROR(C18/C16-1,0)'), { fmt: P1, b: true, top: true });
+    note(s, 'B19', 'peak equity is the low point of cumulative equity cash flow: interest and lease-up shortfalls are paid by equity as they occur', { ind: 1 });
+    // right panel heads
+    const rh: Record<number, string> = { 9: 'Trailing (cash)', 10: 'As-Is' }; for (let y = 1; y <= N; y++) rh[K + y - 1] = `Y${y}`; rh[lastCol] = `${N}-Yr Hold`;
+    for (const [c, t] of Object.entries(rh)) cell(s, `${colName(Number(c))}6`, t, { b: true, al: 'center' });
+    note(s, 'I7', 'no operating history', { al: 'left' });
+    const panel = (row: number, label: string, fn: ((y: number) => string) | null, o: St & { total?: 'sum' | 'tot' | 'none' } = {}) => {
+      cell(s, `H${row}`, label, { ind: o.b && !o.top ? 0 : o.b ? 0 : 1, ...o, fmt: undefined });
+      if (!fn) return;
+      for (let y = 1; y <= N; y++) cell(s, `${YK(y)}${row}`, fx(fn(y)), { fmt: o.fmt ?? ACC, ...o });
+      if ((o.total ?? 'sum') === 'sum') cell(s, `${colName(lastCol)}${row}`, fx(`SUM(${YK(1)}${row}:${YK(N)}${row})`), { fmt: o.fmt ?? ACC, ...o });
+    };
+    const a3 = (row: number) => (y: number) => ANN(row, y);
+    panel(8, 'Occupancy % (average)', a3(R.occ), { fmt: P1, total: 'none' });
+    panel(9, 'Rent per paying unit (mo.) — after vacancy, bad debt and concessions', y => `IFERROR((${ANN(R.gpr, y)}+${ANN(R.vac, y)}+${ANN(R.bad, y)}+${ANN(R.conc, y)})/12/${ANN(R.paying, y)},0)`, { fmt: ACC2, total: 'none' });
+    panel(10, 'Market rent $/unit (mo.)', y => `IFERROR(${ANN(R.gpr, y)}/12/${un}/(COUNTIFS(${MRp(R.year)},${y},${MRp(R.hold)},1,${MRp(R.month)},">="&${IN('first')})/12),0)`, { fmt: ACC2, total: 'none' });
+    panel(11, 'Market rent $/SF (mo.)', y => `IFERROR(${YK(y)}10*${un}/${rsf},0)`, { fmt: ACC2, total: 'none' });
+    panel(12, 'Revenue', null, { b: true, rule: true });
+    panel(13, 'Net rental income', a3(R.nri));
+    panel(14, 'Other income', y => `SUM(${p3(`${YC(y)}$${R.oth1}:${YC(y)}$${R.storage}`)})`);
+    panel(15, 'Effective Gross Income', a3(R.egi), { b: true, top: true });
+    panel(17, 'Operating Expenses — Detail', null, { b: true, rule: true });
+    const opRows: Array<[number, string, number]> = [[18, 'Payroll', R.payroll], [19, 'Utilities', R.util], [20, 'Repairs, supplies & turns', R.rm], [21, 'Contract services', R.contract], [22, 'Security', R.security],
+      [23, 'Marketing & leasing', R.mkt], [24, 'General & administrative', R.ga], [25, 'Insurance', R.ins], [26, 'Real estate taxes', R.tax], [27, 'Management fee', R.mgmt], [28, 'Replacement reserves', R.reserves]];
+    for (const [row, l, src] of opRows) panel(row, `  ${l}`, a3(src));
+    panel(29, 'Total Operating Expenses', a3(R.opex), { b: true, top: true });
+    panel(30, 'NET OPERATING INCOME', a3(R.noi), { b: true, dbl: true });
+    panel(31, 'Capital expenditure (construction draw, incl. carry — timing only)', a3(R.capTotal));
+    panel(33, 'Going-in cap (As-Is NOI / Total Uses)', null); note(s, 'J33', 'n/a');
+    cell(s, `${YK(1)}34`, fx(`IFERROR(${YK(1)}30/$C$12,0)`), { fmt: P1 }); cell(s, 'H34', 'Going-in cap (Yr-1 NOI / Total Uses)', { ind: 1 });
+    cell(s, `${YK(N)}35`, fx(`IFERROR(${YK(N)}30/$C$12,0)`), { fmt: P1 }); cell(s, 'H35', `Stabilized cap (Yr-${N} NOI / Total Uses)`, { ind: 1 });
+    panel(37, 'Debt Service', a3(R.interest));
+    panel(38, 'Cash flow after debt service and AM fee', a3(R.cfads), { b: true });
+    panel(39, 'Operating shortfall funded from an interest reserve (not equity)', null, { b: true }); note(s, 'I39', 'none: shortfalls are paid by equity');
+    panel(40, `Sale / Reversion (Base)`, null, { b: true, rule: true });
+    panel(41, 'Gross Sale Price', a3(R.gross));
+    panel(42, '', a3(R.selling));
+    cell(s, 'H42', fx(`"Less: Sale Costs ("&TEXT(${IN('sale_cost_pct')},"0.0%")&")"`), { ind: 1 });
+    panel(43, 'Less: Loan Payoff', a3(R.payoff));
+    panel(44, 'Net equity reversion', y => `SUM(${YK(y)}41:${YK(y)}43)`, { b: true, top: true });
+    panel(45, 'Plus: unused interest reserve returned at payoff', null); note(s, 'I45', 'none');
+    panel(46, 'Total equity distributions (= waterfall, 03 row 81)', a3(R.distr), { b: true, top: true });
+    panel(48, 'Debt & Coverage', null, { b: true, rule: true });
+    panel(49, 'Loan Balance EOY', a3(R.balance), { total: 'none' });
+    panel(50, 'DSCR', y => `IFERROR(${YK(y)}30/-${YK(y)}37,0)`, { fmt: X2, b: true, top: true, total: 'none' });
+    panel(51, 'Debt Yield', y => `IFERROR(${YK(y)}30/${p04(abs('C', C4.loan))},0)`, { fmt: P1, total: 'none' });
+    // left lower blocks
+    cell(s, 'B22', 'PROJECT RETURNS — total equity (LP + GP co-invest), after the asset-management fee, before promote', { b: true, rule: true });
+    bandRow(s, 23, { 3: 'INVESTMENT', 4: 'PROFIT', 5: 'IRR', 6: 'EQMx' }, 6, 3, { al: 'center' });
+    const sc: Array<[number, string, number, string]> = [[24, 'Bear', 41, 'cap_bear'], [25, 'Base', 42, 'exit_cap'], [26, 'Bull', 43, 'cap_bull']];
+    for (const [row, l, src, key] of sc) {
+      const b = l === 'Base';
+      cell(s, `B${row}`, fx(`"${l}  ("&TEXT(${IN(key)},"0.00%")&" exit cap)"`), { ind: 1 });
+      cell(s, `C${row}`, fx(p04(abs('C', src))), { fmt: ACC }); cell(s, `D${row}`, fx(p04(abs('D', src))), { fmt: ACC });
+      cell(s, `E${row}`, fx(p04(abs('E', src))), { fmt: P1, b }); cell(s, `F${row}`, fx(p04(abs('F', src))), { fmt: X2, b });
+    }
+    const kv = (row: number, label: string, formula: string, fmt: string) => { cell(s, `B${row}`, label, { ind: 1 }); cell(s, `C${row}`, fx(formula), { fmt }); };
+    kv(27, 'Stabilized yield on cost — untrended (today\'s rents and costs, 11 Pricing)', `IFERROR(${p11(abs('E', R11.noiS))}/C12,0)`, P1);
+    kv(28, 'Yield on cost — trended (forward NOI at sale, 04 row 27)', `IFERROR(${p04(abs('C', C4.fwdNoi))}/C12,0)`, P1);
+    kv(29, 'Development spread — trended yield on cost over the base exit cap', `C28-${IN('exit_cap')}`, P2);
+    kv(30, 'Stabilized DSCR (interest only on the full loan)', `IFERROR(${p11(abs('E', R11.noiS))}/(${p04(abs('C', C4.loan))}*${IN('rate')}),0)`, X2);
+    kv(31, 'Stabilized debt yield', `IFERROR(${p11(abs('E', R11.noiS))}/${p04(abs('C', C4.loan))},0)`, P1);
+    s.mergeCells('B32:F32'); s.getRow(32).height = 27.75;
+    cell(s, 'B32', fx('IF(C30<1,"Stabilized DSCR is below 1.0x: the construction loan needs a paydown or more equity before a takeout.","Stabilized NOI covers interest on the full loan "&TEXT(C30,"0.00x")&"; the construction loan is interest only through the hold.")'), { grey: true, i: true, va: 'top', wrap: true, rule: true });
+    cell(s, 'B34', 'PRICING  —  land at the target value-to-cost (11 Pricing)', { b: true, rule: true });
+    bandRow(s, 35, { 3: 'PROJECT' }, 3, 3, { al: 'center' });
+    const pr2 = (row: number, label: string, link: string, fmt: string, o: St = {}) => { cell(s, `B${row}`, label, { ind: o.b ? 0 : 1, ...o }); cell(s, `C${row}`, fx(link), { fmt, ...o }); };
+    pr2(36, 'Maximum supportable land price', p11(abs('C', R11.price)), ACC, { b: true, top: true });
+    s.getCell('C36').font = { name: FONT, size: 10, bold: true, color: { argb: GREEN } };
+    pr2(37, '  per unit', p11(abs('C', R11.priceUnit)), ACC); pr2(38, '  per rentable SF', p11(abs('C', R11.priceSf)), ACC2);
+    pr2(39, 'Stabilized NOI', p11(abs('C', R11.noi)), ACC); pr2(40, 'Stabilized value at base cap', p11(abs('C', R11.value)), ACC);
+    pr2(41, 'Land in this case (07) — headroom / (overpayment)', p11(abs('C', R11.headroom)), ACC);
+    cell(s, 'B43', 'LP RETURNS AND GP ECONOMICS — base case, after promote (03 section F)', { b: true, rule: true });
+    bandRow(s, 44, { 3: 'EQUITY IN', 4: 'PROFIT', 5: 'IRR', 6: 'EQMx' }, 6, 3, { al: 'center' });
+    const lp = (row: number, label: string, src: number, all = true) => {
+      cell(s, `B${row}`, label, { ind: 1 });
+      cell(s, `C${row}`, fx(p3(abs('C', src))), { fmt: ACC });
+      if (all) { cell(s, `D${row}`, fx(p3(abs('D', src))), { fmt: ACC }); cell(s, `E${row}`, fx(p3(abs('E', src))), { fmt: P1 }); cell(s, `F${row}`, fx(p3(abs('F', src))), { fmt: X2 }); }
+    };
+    lp(45, 'LP', R.retLp); lp(46, 'GP co-invest', R.retGp); lp(47, 'GP promote', R.retPromote, false); lp(48, 'Fees to the GP — acquisition, development, asset management', R.retFees, false);
+    cell(s, 'B49', 'TOTAL TO GP incl. co-invest profit', { b: true, dbl: true, ind: 1 }); cell(s, 'C49', fx(p3(abs('C', R.retGpTotal))), { fmt: ACC, b: true, dbl: true });
+    // conditions
+    cell(s, 'H53', 'CONDITIONS TO ANY OFFER', { b: true, rule: true });
+    const bullets = [
+      `• Land basis at export: ${i.landBasis ?? 'the underwritten purchase price'}`,
+      `• Seller asking price: ${i.askingPrice != null ? Math.round(i.askingPrice).toLocaleString('en-US') : 'not recorded in the app'}`,
+      `• Supported land price at export: ${res.supported ? Math.round(res.land).toLocaleString('en-US') : 'no supported bid at the target value-to-cost'}`,
+      ...basis.flags.slice(0, 3).map(fl => `• ${fl}`),
+      'NOI, DSCR, debt yield and cap rates are before the asset-management fee. Year 1 begins at closing: construction years carry no NOI.',
+    ];
+    bullets.forEach((t, k) => {
+      const row = 54 + k;
+      s.mergeCells(`H${row}:${colName(lastCol)}${row}`); s.getRow(row).height = 25.5;
+      cell(s, `H${row}`, t, { grey: true, sz: 10, ind: 1, va: 'top', wrap: true });
+    });
+  }
+
+  /* ---------------------------------------------------------------- 16 Historical Performance */
+  {
+    const s = ws.s16;
+    title(s, 2, 'HISTORICAL PERFORMANCE — WHAT THE SITE AND MARKET HAVE DONE', 9);
+    note(s, 'B3', 'Blue = typed from the cited source (the parcel record and market statistics the app loaded). A development site has no operating history, so sections B-E are blank.', { i: true });
+    let row = 5;
+    const secB = (t: string, heads: Record<number, string>) => { bandRow(s, row, { 2: t }, 9); s.getCell(`B${row}`).font = { name: FONT, size: 10, bold: true }; row++; for (const [c, h] of Object.entries(heads)) cell(s, `${colName(Number(c))}${row}`, h, { b: true }); row++; };
+    secB('A.  OWNERSHIP AND CAPITAL HISTORY', { 2: 'Event', 3: 'Site', 6: '$ / unit', 9: 'Source' });
+    const ev = (label: string, val: number | null | undefined, n: string) => { lbl(s, row, label); if (val != null) { cell(s, `C${row}`, val, { fmt: ACC, k: 'in' }); cell(s, `F${row}`, fx(`IF(${IN('units')}>0,C${row}/${IN('units')},0)`), { fmt: ACC }); } note(s, `I${row}`, n); row++; };
+    ev(`Last recorded sale${parcel?.saledate ? ` (${parcel.saledate})` : ''}`, parcel?.saleprice ?? null, parcel?.saleprice ? `Parcel record${parcel.validsale ? `, valid sale: ${parcel.validsale}` : ''}` : 'Not in the app');
+    ev('County appraisal — land', parcel?.landval ?? null, parcel?.landval ? 'Parcel record' : 'Not in the app');
+    ev('County appraisal — total', parcel?.parval ?? null, parcel?.parval ? 'Parcel record' : 'Not in the app');
+    ev('Land price in this case (07)', null, '07 Assumptions section A'); cell(s, `C${row - 1}`, fx(IN('land')), { fmt: ACC, k: 'ln' }); cell(s, `F${row - 1}`, fx(`IF(${IN('units')}>0,C${row - 1}/${IN('units')},0)`), { fmt: ACC });
+    row++;
+    secB('B.  OPERATING HISTORY — OCCUPANCY, IN-PLACE RENT AND NOI', { 2: 'Period', 3: 'Occupancy', 5: 'Rent', 7: 'NCF / NOI', 9: 'Source and basis' }); note(s, `B${row}`, 'No operating history: ground-up development.'); row += 2;
+    secB('C.  UNDERWRITING AGAINST HISTORY', { 2: 'Measure', 3: 'History', 4: 'Model', 5: 'Model vs history', 9: 'Read' }); note(s, `B${row}`, 'Not applicable.'); row += 2;
+    secB('D.  REAL ESTATE TAX HISTORY  (annual bills)', { 2: 'Tax year', 3: 'Site', 6: 'vs prior year', 9: 'Source' }); note(s, `B${row}`, 'No tax bills in the app.'); row += 2;
+    secB('E.  SOURCE CONFLICTS AND RELIABILITY', {}); note(s, `B${row}`, 'Chosen figures and caveats are listed on 02 Audit Findings.'); row += 2;
+    secB('F.  MARKET CONTEXT — THE SUBMARKET AGAINST THE MODEL', { 2: 'Source / period', 3: 'Vacancy', 4: 'Rent / unit', 5: 'Rent / SF', 6: 'YoY rent', 9: 'Basis' });
+    const st = (k: string) => basis.sources.market.find(m => m.stat === k);
+    const occ = st('stabilized_occupancy'), gr = st('rent_growth_yoy');
+    lbl(s, row, `Market statistics${occ?.as_of ? ` (${occ.as_of})` : ''}`, { b: true, ind: 0 });
+    if (occ) cell(s, `C${row}`, 1 - occ.value, { fmt: P1, k: 'in' });
+    if (gr) cell(s, `F${row}`, gr.value, { fmt: P1, k: 'in' });
+    note(s, `I${row}`, [occ ? `Vacancy = 1 − stabilized occupancy (${occ.source ?? 'cost.market_stat'})` : '', gr ? `rent growth ${gr.source ?? ''}` : ''].filter(Boolean).join('; ') || 'No market statistics loaded'); row++;
+    lbl(s, row, 'Model — stabilized', { b: true, ind: 0 });
+    cell(s, `C${row}`, fx(IN('vacancy')), { fmt: P1, k: 'ln' }); cell(s, `D${row}`, fx(IN('avg_rent')), { fmt: ACC, k: 'ln' });
+    cell(s, `E${row}`, fx(`IFERROR(${IN('gpr_mo')}/${IN('rsf')},0)`), { fmt: ACC2 }); cell(s, `F${row}`, fx(IN('rent_growth')), { fmt: P1, k: 'ln' });
+    note(s, `I${row}`, 'Market rents from 08, untrended; growth from 07'); row += 2;
+    secB('G.  COSTAR — SUBJECT PROPERTY HISTORY', {}); note(s, `B${row}`, 'Not applicable: no existing property.'); row += 2;
+    secB('H.  SUBMARKET SERIES AGAINST THE MODEL', {}); note(s, `B${row}`, 'See 14 Market & Sale Comps for the market statistics and metro rents the app loaded.');
+  }
+
+  /* ---------------------------------------------------------------- 14 Market & Sale Comps */
+  {
+    const s = ws.s14;
+    title(s, 2, 'MARKET AND SALE COMPS — the market data the app loaded', 11);
+    note(s, 'B3', 'Source: cost.market_stat and cost.market_rent as loaded by the app. No closed-sale comps are loaded, so sections 1-2 are blank.');
+    let row = 6;
+    cell(s, `B${row}`, '1.  CLOSED SALES', { b: true }); row++;
+    bandRow(s, row, { 2: 'Property', 3: 'Submarket', 4: 'Built', 5: 'Units', 6: 'Vacancy at sale', 7: 'Price', 8: '$/unit', 9: '$/SF', 10: 'Sale date', 11: 'Note' }, 11); row++;
+    note(s, `B${row}`, 'No closed sales in the app.'); row += 2;
+    cell(s, `B${row}`, '2.  THE BID AGAINST THE SALE COMPS', { b: true }); row++;
+    bandRow(s, row, { 3: '$/unit', 4: '$/SF', 5: 'Vacancy', 11: 'Note' }, 11); row++;
+    note(s, `B${row}`, 'Not applicable without sale comps.'); row += 2;
+    cell(s, `B${row}`, '3.  CAP RATE AND PRICING SUPPORT FOR THE EXIT', { b: true }); row++;
+    bandRow(s, row, { 3: 'Cap rate', 4: '$/unit', 11: 'Note' }, 11); row++;
+    for (const m of basis.sources.market.filter(x => /cap/i.test(x.stat))) { lbl(s, row, `${m.market} · ${m.stat.replace(/_/g, ' ')}`); cell(s, `C${row}`, m.value, { fmt: P2, k: 'in' }); note(s, `K${row}`, [m.source, m.as_of, m.note].filter(Boolean).join(' · ')); row++; }
+    lbl(s, row, 'MODEL EXIT CAP — Base (07 Assumptions)', { b: true, ind: 0 }); cell(s, `C${row}`, fx(IN('exit_cap')), { fmt: P2, k: 'ln' }); row++;
+    lbl(s, row, '  Bear / Bull'); cell(s, `C${row}`, fx(IN('cap_bear')), { fmt: P2, k: 'ln' }); cell(s, `D${row}`, fx(IN('cap_bull')), { fmt: P2, k: 'ln' }); row += 2;
+    cell(s, `B${row}`, '4.  SUPPLY AND DEMAND', { b: true }); row++;
+    bandRow(s, row, { 3: 'Value', 4: 'Unit', 5: 'As of', 11: 'Note' }, 11); row++;
+    for (const m of basis.sources.market) {
+      lbl(s, row, `${m.market} · ${m.stat.replace(/_/g, ' ')}`);
+      cell(s, `C${row}`, m.value, { fmt: m.unit?.includes('$') ? ACC : m.value <= 1.5 ? P2 : ACC2, k: 'in' });
+      note(s, `D${row}`, m.unit ?? ''); note(s, `E${row}`, m.as_of ?? ''); note(s, `K${row}`, [m.source, m.note].filter(Boolean).join(' · ')); row++;
+    }
+    if (!basis.sources.market.length) { note(s, `B${row}`, 'No market statistics loaded.'); row++; }
+    row++;
+    cell(s, `B${row}`, '5.  THE NEAREST RENT COMPS', { b: true }); row++;
+    bandRow(s, row, { 3: 'mi', 4: 'Occupancy', 5: 'Units', 6: 'Built', 11: 'Note' }, 11); row++;
+    const near = [...basis.comps].filter(c => c.dist_mi != null).sort((a, b) => (a.dist_mi ?? 0) - (b.dist_mi ?? 0)).slice(0, 3);
+    for (const c of near) { lbl(s, row, c.property); cell(s, `C${row}`, c.dist_mi ?? null, { fmt: '0.00', k: 'in' }); cell(s, `D${row}`, c.occupancy ?? null, { fmt: P1, k: 'in' }); cell(s, `E${row}`, c.units ?? null, { fmt: ACC, k: 'in' }); cell(s, `F${row}`, c.year_built ?? null, { fmt: N0, k: 'in' }); note(s, `K${row}`, `${c.source ?? ''}${c.as_of ? ` · ${c.as_of}` : ''}`); row++; }
+    if (!near.length) { note(s, `B${row}`, 'No rent comps loaded.'); row++; }
+    row++;
+    cell(s, `B${row}`, '6.  METRO RENTS vs THE MODEL', { b: true }); row++;
+    bandRow(s, row, { 3: 'Rent / month', 4: 'Net SF', 5: 'As of', 11: 'Source' }, 11); row++;
+    for (const m of basis.sources.market_rent) { lbl(s, row, `${m.area} · ${m.unit_type}`); cell(s, `C${row}`, m.rent_month, { fmt: ACC, k: 'in' }); cell(s, `D${row}`, m.net_sf ?? null, { fmt: ACC, k: 'in' }); note(s, `E${row}`, m.as_of ?? ''); note(s, `K${row}`, m.source ?? ''); row++; }
+    lbl(s, row, 'Rent growth carried on 07 Assumptions', { b: true, ind: 0 }); cell(s, `C${row}`, fx(IN('rent_growth')), { fmt: P1, k: 'ln' }); row += 2;
+    cell(s, `B${row}`, '7.  OPERATING EXPENSE BENCHMARK — $/SF/yr', { b: true }); row++;
+    bandRow(s, row, { 3: 'Model', 4: 'Benchmark', 11: 'Note' }, 11); row++;
+    lbl(s, row, 'TOTAL stabilized operating expenses per rentable SF, incl. taxes and fee (11 Pricing)', { b: true, ind: 0 });
+    cell(s, `C${row}`, fx(`IFERROR(-${p11(abs('E', R11.opex))}/${IN('rsf')},0)`), { fmt: ACC2, b: true });
+    note(s, `K${row}`, 'No third-party benchmark is loaded in the app'); row += 2;
+    cell(s, `B${row}`, '8.  LOCATION — the site against every rent comp in the set (straight-line miles)', { b: true }); row++;
+    bandRow(s, row, { 3: 'mi', 4: 'Units', 5: 'Built', 11: 'Address / source' }, 11); row++;
+    for (const c of [...basis.comps].sort((a, b) => (a.dist_mi ?? 99) - (b.dist_mi ?? 99))) {
+      lbl(s, row, c.property); cell(s, `C${row}`, c.dist_mi ?? null, { fmt: '0.00', k: 'in' }); cell(s, `D${row}`, c.units ?? null, { fmt: ACC, k: 'in' }); cell(s, `E${row}`, c.year_built ?? null, { fmt: N0, k: 'in' });
+      note(s, `K${row}`, [c.address, c.source].filter(Boolean).join(' · ')); row++;
+    }
+    if (!basis.comps.length) { note(s, `B${row}`, 'No rent comps loaded.'); row++; }
+    row++;
+    cell(s, `B${row}`, '9.  CRIME OVERLAY — comp set by ZIP', { b: true }); row++; note(s, `B${row}`, 'Not in the app.'); row += 2;
+    cell(s, `B${row}`, '10.  BLOCK-LEVEL CRIME BANDS vs SCHOOLS vs ASKING RENT', { b: true }); row++; note(s, `B${row}`, 'Not in the app.');
+  }
+
+  /* ---------------------------------------------------------------- acquisition-only tabs: layout kept, values blank */
+  const NOHIST = 'No operating history: the site is a ground-up development. The layout is kept so the statement can be entered when one exists; every value is blank.';
+  const statement = (s: WS, last: number, head: string, cols: Record<number, string>, groups: Record<number, string>, lines: Array<[string, 'line' | 'total' | 'head' | 'gap']>, startRow: number, sumCols: number[]) => {
+    for (const [c, t] of Object.entries(groups)) cell(s, `${colName(Number(c))}${startRow - 1}`, t, { b: true });
+    for (const [c, t] of Object.entries(cols)) cell(s, `${colName(Number(c))}${startRow}`, t, { b: true, al: Number(c) === 2 ? 'left' : 'center' });
+    void head; void last;
+    let row = startRow + 1, first = row;
+    for (const [l, kind] of lines) {
+      if (kind === 'gap') { row++; continue; }
+      if (kind === 'head') { cell(s, `B${row}`, l, { b: true }); row++; first = row; continue; }
+      if (kind === 'total') {
+        lbl(s, row, l, { b: true, top: true, ind: 0 });
+        for (const c of sumCols) cell(s, `${colName(c)}${row}`, fx(`SUM(${colName(c)}${first}:${colName(c)}${row - 1})`), { fmt: ACC, b: true, top: true });
+        row++; first = row; continue;
+      }
+      lbl(s, row, l); row++;
+    }
+    return row;
+  };
+  const revLines: Array<[string, 'line' | 'total' | 'head' | 'gap']> = [['REVENUE', 'head'], ['Total rent revenue', 'line'], ['Water/sewer recovery', 'line'], ['Trash and pest recovery', 'line'], ['Fees — pet, admin, late, month-to-month', 'line'], ['Electric recovery', 'line'], ['Miscellaneous income', 'line'], ['TOTAL REVENUE', 'total'], ['gap', 'gap'],
+    ['OPERATING EXPENSES', 'head'], ['Payroll', 'line'], ['General and administrative', 'line'], ['Marketing and leasing', 'line'], ['Utilities', 'line'], ['Repairs and maintenance', 'line'], ['Unit turns', 'line'], ['Contract services', 'line'], ['Security', 'line'], ['Insurance', 'line'], ['Real estate and other taxes', 'line'], ['Management fee', 'line'], ['TOTAL OPERATING EXPENSES', 'total']];
+  {
+    const s = ws.s10;
+    title(s, 2, 'T12 NORMALIZATION — TRAILING OPERATING STATEMENT, CASH BOOK', 9);
+    note(s, 'B3', NOHIST, { i: true });
+    let row = statement(s, 9, '', { 2: 'Line item', 3: 'Trailing cash', 4: 'Annualized', 5: '$/unit', 9: 'Note' }, { 3: 'PROJECT' }, revLines, 7, [3, 4]);
+    lbl(s, row, 'NET OPERATING INCOME  (cash, before real estate tax)', { b: true, dbl: true, ind: 0 }); row += 3;
+    cell(s, `B${row}`, 'WHAT IS MISSING OR MISPRICED  (annual)', { b: true }); row++; note(s, `B${row}`, 'Not applicable.'); row += 2;
+    cell(s, `B${row}`, 'T12 NOI  ->  TRUE AS-IS NOI  —  THE BRIDGE', { b: true }); row++; note(s, `B${row}`, 'Not applicable: no trailing NOI.');
+  }
+  const cashTab = (s: WS, t: string, cols: Record<number, string>, extra: Array<[string, string]>) => {
+    title(s, 2, t, 10);
+    note(s, 'B3', NOHIST, { i: true });
+    note(s, 'B4', 'Month 1 of the projection on 03 Proforma is the closing month; there is no cash book to compare it with until the property operates.');
+    let row = statement(s, 10, '', cols, { 3: 'PROJECT' }, [['REVENUE', 'head'], ['Gross potential rent', 'line'], ['Less vacancy', 'line'], ['Less loss to lease', 'line'], ['Less delinquency', 'line'], ['Less concessions', 'line'], ['RENT COLLECTED', 'total'],
+      ['Water/sewer recovery', 'line'], ['Trash and pest recovery', 'line'], ['Fees', 'line'], ['TOTAL REVENUE — CASH', 'total'], ['gap', 'gap'],
+      ['OPERATING EXPENSES', 'head'], ['Payroll', 'line'], ['General and administrative', 'line'], ['Utilities — water and sewer', 'line'], ['Utilities — electric and gas', 'line'], ['Repairs and maintenance', 'line'], ['Unit turns', 'line'], ['Contract services', 'line'], ['Security', 'line'], ['Insurance', 'line'], ['Real estate taxes', 'line'], ['Management fee', 'line'], ['TOTAL OPERATING EXPENSES — CASH', 'total']], 7, [3, 4, 7, 8]);
+    lbl(s, row, 'NET OPERATING INCOME — CASH', { b: true, dbl: true, ind: 0 }); row += 2;
+    for (const [h, n] of extra) { cell(s, `B${row}`, h, { b: true }); row++; note(s, `B${row}`, n); row += 2; }
+  };
+  cashTab(ws.s13, 'MONTH 1 ACTUALS — CASH BOOK vs THE TRAILING AVERAGE', { 2: 'Line', 3: 'Month cash', 4: 'Trailing cash / mo', 5: 'Month vs trailing', 7: '', 10: 'Note' }, [['NORMALIZING THE ONE-OFFS  (to get a run-rate)', 'Not applicable.'], ['WHAT MONTH 1 SAYS', 'Nothing yet: no operations.']]);
+  cashTab(ws.s13b, 'MONTH 2 ACTUALS — CASH BOOK, vs MONTH 1, AND YEAR TO DATE', { 2: 'Line', 3: 'Month 2 cash', 4: 'Month 1 cash', 5: 'Month 2 vs 1', 10: 'Note' }, [['TIE TO THE PRINTED STATEMENTS', 'Not applicable.'], ['YEAR TO DATE — CASH BOOK', 'Not applicable.'], ['MONTH 2 vs MONTH 2 OF THE PROFORMA', 'The proforma\'s months are on 03 Proforma.'], ['WHAT MONTH 2 SAYS', 'Nothing yet: no operations.']]);
+  {
+    const s = ws.s15;
+    title(s, 2, 'CASH LEDGER — GENERAL LEDGER BY LINE', 16);
+    s.mergeCells('B3:P3');
+    note(s, 'B3', NOHIST, { i: true });
+    cell(s, 'D4', 'PROJECT', { b: true });
+    bandRow(s, 5, { 2: 'Category', 3: 'GL line', 4: 'Accrual T12', 5: 'Month 1 cash', 6: 'Month 2 cash', 7: 'YTD cash', 8: 'Trailing cash', 16: 'Note' }, 16);
+    const gl: Array<[string, string]> = [['RENT', 'Base Rent'], ['RENT', 'Market Rent'], ['RENT', 'Loss-Gain to Lease'], ['RENT', 'Less Vacancy'], ['RENT', 'Less Concessions'], ['RENT', 'Less Delinquencies'], ['R_WATER', 'Utility Water'], ['R_TRASHPEST', 'Pest Control'], ['R_TRASHPEST', 'Trash Removal'], ['R_ADMIN', 'Administrative Fee'], ['R_ADMIN', 'Pet Fees'],
+      ['PAYROLL', 'Administrative Salaries'], ['PAYROLL', 'Maintenance Salaries'], ['G&A', 'Office and Computer'], ['MARKETING', 'Advertising'], ['UTILITIES', 'Water and Sewer'], ['UTILITIES', 'Electric'], ['R&M', 'Repairs and Maintenance'], ['R&M', 'Unit Turns'], ['CONTRACT', 'Landscaping'], ['INSURANCE', 'Property Insurance'], ['TAXES', 'Real Estate Taxes'], ['MGMT', 'Management Fees']];
+    gl.forEach(([cat, line], k) => { note(s, `B${6 + k}`, cat); cell(s, `C${6 + k}`, line); });
+  }
+  {
+    const s = ws.s08b;
+    title(s, 2, 'RESIDENT SCHEDULE — RENT ROLL MATCHED TO THE AGING, BY RESIDENT', 20);
+    s.mergeCells('B3:T3');
+    note(s, 'B3', 'No residents: a ground-up development has no rent roll or aging at closing. The cohort summary and the column heads are kept; there are no resident rows.', { i: true });
+    cell(s, 'B7', 'SUMMARY BY COHORT', { b: true });
+    bandRow(s, 8, { 2: 'Cohort', 7: 'Project', 10: 'Actual rent /mo', 11: 'Market rent /mo', 12: 'Roll balance', 13: 'AR owed', 14: 'Deposits' }, 14);
+    const cohorts = ['Current or within a month', 'Absent from the aging, no balance', 'Delinquent, on the aging', 'Absent, with a balance', 'Under notice or in eviction'];
+    cohorts.forEach((c, k) => lbl(s, 9 + k, c));
+    lbl(s, 14, 'OCCUPIED UNITS — all cohorts', { b: true, top: true, ind: 0 });
+    cell(s, 'B16', 'Delinquent and absent-with-balance residents staying — months of rent owed', { b: true });
+    cell(s, 'B21', 'All occupied units — months of rent owed', { b: true });
+    cell(s, 'B26', 'SOURCE CONTROLS — printed rent-roll and aging totals', { b: true });
+    cell(s, 'B33', 'PAYING COHORT AT CLOSING — RENT BASES', { b: true });
+    lbl(s, 36, 'LOSS-TO-LEASE AT CLOSING, per month', { b: true, ind: 0 });
+    bandRow(s, 37, { 2: 'Property', 3: 'Unit', 4: 'Type', 5: 'SF', 6: 'Tenant ID', 7: 'Market rent', 8: 'Actual rent', 9: 'Deposits', 10: 'Lease expires', 11: 'Move-out date', 12: 'Status', 13: 'AR total', 14: 'AR owed', 15: 'AR 0-30', 16: 'AR 31-60', 17: 'AR 61-90', 18: 'AR over 30', 19: 'Cohort', 20: 'Note' }, 20);
+    note(s, 'B38', 'No resident rows.');
+  }
+
   return wb;
 }
 
