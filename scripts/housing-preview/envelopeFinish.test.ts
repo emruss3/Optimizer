@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { commitConcept } from '../../src/features/site-plan/housing/carry';
 import { drawHome } from '../../src/features/site-plan/housing/architecture';
 import { designBounds, doorAnchors, program, roofHeight, wallsFor } from '../../src/features/site-plan/housing/drawings';
+import { COMPACT_LOT_DESIGNS } from '../../src/features/site-plan/housing/compactLotDesigns';
 import { HOME_DESIGNS } from '../../src/features/site-plan/housing/originalDesigns';
 import { RESIDENTIAL_ROOF_SLOT, ROOF_TILE_M, shingleTexel } from '../../src/features/site-plan/render3d/residentialRoofFinish';
 import { authoredHomeModelFingerprint, authoredHomeRevision, findAuthoredHome, resolveHomeRender } from '../../src/features/site-plan/scene/homeRenderIdentity';
@@ -10,9 +11,12 @@ import { buildMassingData } from '../../src/features/site-plan/ui/massingData';
 import { envelopeFixture } from './envelopeFixture';
 
 const homes = HOME_DESIGNS.filter(home => home.exteriorDetail?.envelopeFinish);
+const compactIds = new Set(COMPACT_LOT_DESIGNS.map(home => home.id));
+const retrofitHomes = homes.filter(home => !compactIds.has(home.id));
 describe('non-Lanes exterior rollout', () => {
-  it('starts and continues the new finish on 14 homes without changing the Lanes set', () => {
-    expect(homes).toHaveLength(14);
+  it('keeps the 14 retrofits and the new compact designs separate from the Lanes set', () => {
+    expect(retrofitHomes).toHaveLength(14);
+    expect(homes.map(h => h.id)).toEqual(expect.arrayContaining([...compactIds]));
     expect(homes.every(home => !home.id.startsWith('tn-west-heiman'))).toBe(true);
     expect(ROOF_TILE_M[0]).toBeGreaterThan(10);
     expect(shingleTexel(.27, .41).shade).toBeCloseTo(shingleTexel(1.27, 2.41).shade);
@@ -22,7 +26,10 @@ describe('non-Lanes exterior rollout', () => {
     expect(Math.max(...shade) - Math.min(...shade)).toBeLessThan(65);
   });
 
-  it.each(homes)('retains $name geometry, glazing openings and the old pinned model', (home) => {
+  // The compact designs were introduced with these finishes, not retrofitted
+  // onto the older revision families. Their placement and current finish are
+  // covered above and below.
+  it.each(retrofitHomes)('retains $name geometry, glazing openings and the old pinned model', (home) => {
     const old = findAuthoredHome(home.id, home.exteriorDetail?.pilot ? '4' : '3')!;
     const previous = findAuthoredHome(home.id, home.exteriorDetail?.pilot ? '5' : '4')!;
     expect(previous.exteriorDetail?.envelopeFinish).toBe(true);
