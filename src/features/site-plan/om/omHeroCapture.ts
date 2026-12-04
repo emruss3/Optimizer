@@ -1,0 +1,178 @@
+/**
+ * Takes the pictures a deck is laid out around (om/omHero) for the project on the sheet: the model views from the
+ * plan's own 3D model, and the maps from the parcel's own location and its own rent comps. Each picture is taken on
+ * its own; one that fails is simply absent and its slide falls back.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ProformaSources } from '../finance/sources';
+import type { MassingData } from '../ui/massingData';
+import { MAPBOX_TOKEN } from '../../../lib/mapbox';
+import { heroPackHasAny, OM_SHOT_PX, type OmHeroPack, type OmShot } from './omHero';
+import { omCompSet } from './lpInstitutional';
+import { mercatorToLonLat } from './omMaps';
+
+export interface OmSiteLocation {
+  lat: number;
+  lon: number;
+  /** The street address, as the map's label reads it. */
+  label: string;
+  /** The parcel line in Web Mercator metres. */
+  ring: number[][] | null;
+}
+
+/** Where the site is: the parcel record's point where it has one, otherwise the middle of the parcel line. */
+export function omSiteLocation(
+  address: string | null | undefined, ring: number[][] | null | undefined, parcel?: { lat?: number | null; lon?: number | null } | null,
+): OmSiteLocation | null {
+  const label = (address ?? '').split(',')[0]!.trim() || 'Site';
+  const clean = (ring ?? []).filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  if (parcel?.lat != null && parcel.lon != null && Number.isFinite(parcel.lat) && Number.isFinite(parcel.lon)) {
+    return { lat: parcel.lat, lon: parcel.lon, label, ring: clean.length >= 3 ? clean : null };
+  }
+  if (clean.length < 3) return null;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of clean) { x0 = Math.min(x0, p[0]!); x1 = Math.max(x1, p[0]!); y0 = Math.min(y0, p[1]!); y1 = Math.max(y1, p[1]!); }
+  const { lat, lon } = mercatorToLonLat((x0 + x1) / 2, (y0 + y1) / 2);
+  return { lat, lon, label, ring: clean };
+}
+
+/** The comps the map marks, numbered as the comparables table numbers them; those without a position are left off. */
+export function omCompPins(sources: ProformaSources | null | undefined): Array<{ n: number; lat: number; lon: number }> {
+  return omCompSet(sources).flatMap((c, i) => (
+    c.lat != null && c.lon != null && Number.isFinite(c.lat) && Number.isFinite(c.lon) ? [{ n: i + 1, lat: c.lat, lon: c.lon }] : []
+  ));
+}
+
+type MapShots = Pick<OmHeroPack, 'locator' | 'compMap' | 'today'>;
+
+async function quiet<T>(run: () => Promise<T>): Promise<T | null> {
+  try { return await run(); } catch { return null; }
+}
+
+/** The location maps: where the site is in the city, the comps around it, and the ground as it is today. */
+export async function captureOmMaps(site: OmSiteLocation, sources: ProformaSources | null | undefined): Promise<MapShots> {
+  const { renderLocatorMap, renderCompMap, renderSiteToday } = await import('./omMaps');
+  const pins = omCompPins(sources);
+  const [locator, compMap, today] = await Promise.all([
+    quiet<OmShot>(() => renderLocatorMap({ lat: site.lat, lon: site.lon, label: site.label, ...OM_SHOT_PX.locator })),
+    pins.length
+      ? quiet<OmShot>(() => renderCompMap({ lat: site.lat, lon: site.lon, comps: pins, radiusMi: sources?.comp_radius_mi ?? null, ...OM_SHOT_PX.compMap }))
+      : Promise.resolve(null),
+    site.ring
+      ? quiet<OmShot>(() => renderSiteToday({ ring: site.ring!.map(p => [p[0]!, p[1]!] as [number, number]), mapboxToken: MAPBOX_TOKEN || null, ...OM_SHOT_PX.today }))
+      : Promise.resolve(null),
+  ]);
+  return { locator, compMap, today };
+}
+
+const inJsdom = () => typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+
+function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race([p, new Promise<null>(resolve => { setTimeout(() => resolve(null), ms); })]);
+}
+
+export interface OmHeroPackState {
+  /** What has been taken so far for this plan and parcel. */
+  pack: OmHeroPack;
+  /** True while pictures are still being taken. */
+  busy: boolean;
+  /** Start whatever has not been taken, wait for it up to `ms`, and return what there is. */
+  ensure(ms: number): Promise<OmHeroPack>;
+}
+
+/**
+ * The hero pack for the plan on the sheet. The model views are taken once per plan revision and the maps once per
+ * parcel and comp set, in the background while `active`; a download waits for them through `ensure`.
+ */
+export function useOmHeroPack(opts: {
+  active: boolean;
+  /** The plan revision the model views belong to; null when there is nothing built to picture. */
+  revision: string | null;
+  modelData: () => Promise<MassingData>;
+  site: OmSiteLocation | null;
+  sources: ProformaSources | null | undefined;
+}): OmHeroPackState {
+  const { active, revision, modelData, site, sources } = opts;
+  const pins = useMemo(() => omCompPins(sources), [sources]);
+  const mapKey = site ? `${site.lat.toFixed(5)},${site.lon.toFixed(5)}|${site.ring?.length ?? 0}|${pins.map(p => p.n).join('.')}` : null;
+
+  const [model, setModel] = useState<{ key: string; shots: OmHeroPack } | null>(null);
+  const [maps, setMaps] = useState<{ key: string; shots: MapShots } | null>(null);
+  const [running, setRunning] = useState(0);
+  const modelRun = useRef<{ key: string; done: Promise<OmHeroPack> } | null>(null);
+  const mapRun = useRef<{ key: string; done: Promise<MapShots> } | null>(null);
+  const latest = useRef({ revision, mapKey, modelData, site, sources });
+  latest.current = { revision, mapKey, modelData, site, sources };
+
+  const startModel = useCallback((): Promise<OmHeroPack> => {
+    const { revision: key, modelData: data } = latest.current;
+    if (!key || inJsdom()) return Promise.resolve({});
+    if (modelRun.current?.key === key) return modelRun.current.done;
+    setRunning(n => n + 1);
+    const done = (async () => {
+      try {
+        const [{ renderHeroShots }, massing] = await Promise.all([import('../render3d/heroShots'), data()]);
+        const shots: OmHeroPack = await renderHeroShots(massing);
+        setModel(prev => (latest.current.revision === key ? { key, shots } : prev));
+        // nothing taken: the next ask tries again rather than remembering the failure
+        if (!heroPackHasAny(shots) && modelRun.current?.key === key) modelRun.current = null;
+        return shots;
+      } catch {
+        if (modelRun.current?.key === key) modelRun.current = null;
+        return {};
+      } finally {
+        setRunning(n => n - 1);
+      }
+    })();
+    modelRun.current = { key, done };
+    return done;
+  }, []);
+
+  const startMaps = useCallback((): Promise<MapShots> => {
+    const { mapKey: key, site: where, sources: src } = latest.current;
+    if (!key || !where || inJsdom()) return Promise.resolve({});
+    if (mapRun.current?.key === key) return mapRun.current.done;
+    setRunning(n => n + 1);
+    const done = (async () => {
+      try {
+        const shots = await captureOmMaps(where, src);
+        setMaps(prev => (latest.current.mapKey === key ? { key, shots } : prev));
+        if (!heroPackHasAny(shots) && mapRun.current?.key === key) mapRun.current = null;
+        return shots;
+      } catch {
+        if (mapRun.current?.key === key) mapRun.current = null;
+        return {};
+      } finally {
+        setRunning(n => n - 1);
+      }
+    })();
+    mapRun.current = { key, done };
+    return done;
+  }, []);
+
+  useEffect(() => {
+    if (!active || !mapKey) return;
+    void startMaps();
+  }, [active, mapKey, startMaps]);
+  // a moment after the page opens, so the page's own still is drawn first and edits in a row are pictured once
+  useEffect(() => {
+    if (!active || !revision) return;
+    const t = window.setTimeout(() => { void startModel(); }, 900);
+    return () => window.clearTimeout(t);
+  }, [active, revision, startModel]);
+
+  const pack = useMemo<OmHeroPack>(() => ({
+    ...(model && model.key === revision ? model.shots : {}),
+    ...(maps && maps.key === mapKey ? maps.shots : {}),
+  }), [model, maps, revision, mapKey]);
+
+  const taken = useRef(pack);
+  taken.current = pack;
+  const ensure = useCallback(async (ms: number): Promise<OmHeroPack> => {
+    const [m, g] = await Promise.all([within(startModel(), ms), within(startMaps(), ms)]);
+    // what ran out of time is not lost: the pictures already taken for this plan still go in
+    return { ...taken.current, ...(m ?? {}), ...(g ?? {}) };
+  }, [startModel, startMaps]);
+
+  return { pack, busy: running > 0, ensure };
+}

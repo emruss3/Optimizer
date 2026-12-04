@@ -8,9 +8,11 @@ export type Surface =
   | 'siding'     // horizontal lap boards
   | 'batten'     // vertical board and batten
   | 'brick'
+  | 'residential-lap' | 'residential-batten' | 'residential-brick' | 'residential-seam' | 'residential-ashlar'
   | 'shake-cladding' // course-laid rectangular shake siding
   | 'ashlar'     // coursed, cut-stone veneer
-  | 'shingle'    // roof shingles, and shingled walls
+  | 'shingle'    // legacy roof shingles and shingled walls
+  | 'residential-shingle' // versioned mineral roof shingles
   | 'metal'      // standing-seam metal roofing
   | 'metalwork'
   | 'membrane'   // rolled flat roofing
@@ -31,6 +33,7 @@ export type Surface =
   | 'water'
   | 'pool-water'
   | 'pool-deck'
+  | 'pool-tile'  // glazed ceramic at the waterline
   | 'plain';
 
 export interface RenderSlab {
@@ -47,7 +50,7 @@ export interface RenderSlab {
   part: 'base' | 'body' | 'parapet' | 'detail';
   label: string;
   /** An entrance walk or apron from its threshold to the plan's pavement. Metres, relative to the pad. */
-  approach?: { start: [number, number]; end: [number, number]; width: number; threshold: number; pavement: number; kind: 'walk' | 'apron'; facing?: [number, number] };
+  approach?: { start: [number, number]; end: [number, number]; width: number; threshold: number; pavement: number; kind: 'walk' | 'apron'; facing?: [number, number]; privateLanding?: true };
 }
 
 export interface RenderWindow {
@@ -59,6 +62,8 @@ export interface RenderWindow {
   clear?: boolean;
   /** Clear glass calibrated for a close-up architectural view. */
   photoGlass?: true;
+  /** Low-reflectance clear pane with visible interior or deep reveal. */
+  residentialGlass?: true;
   /** What it is made of. Without one, a renderer treats it as plain. */
   surface?: Surface;
 }

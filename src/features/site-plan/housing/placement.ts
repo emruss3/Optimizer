@@ -186,8 +186,11 @@ function fitHome(
 ): FitResult {
   if (Boolean(selected.properties.townhome) !== Boolean(h.attached))
     return { reason: h.attached ? 'Choose an attached row home.' : 'Choose a detached house lot.' };
+  // Preserve old placements without inferring a rear alley for new studies.
+  const requiresAlley = !!h.rearLoadPrecedent || h.exteriorDetail?.pilot === 'row' ||
+    (h.parking === 'rear' && !!h.exteriorDetail?.envelopeFinish);
   // Most detached schemes have no alley. Avoid projecting the whole plan for each rear-load candidate.
-  if (h.rearLoadPrecedent && !elements.some(isMappedAlley))
+  if (requiresAlley && !elements.some(isMappedAlley))
     return { reason: 'The rear garage needs a separately mapped alley.' };
   const first = selected.geometry.coordinates[0]?.[0];
   if (!first || !Number.isFinite(first[0]) || !Number.isFinite(first[1])) return { reason: 'The house has no placed footprint.' };
@@ -224,7 +227,7 @@ function fitHome(
   const mappedStreets = pavedWays.map((o) => o.poly);
   let rearLanes: Poly[] = [];
   let rearLoadFrontStreets: Poly[] = [];
-  if (h.rearLoadPrecedent) {
+  if (requiresAlley) {
     rearLoadFrontStreets = pavedWays
       .filter(({ el }) => !isMappedAlley(el) && (el.type === 'road' || /street|mews|private lane/i.test(el.name)))
       .map((o) => o.poly);
@@ -263,7 +266,7 @@ function fitHome(
       : [];
   const streets = mappedStreets.length ? mappedStreets : frontageApproaches;
   if (!streets.length) return { reason: 'The scheme has no mapped vehicle approach for a driveway check.' };
-  const frontStreets = h.rearLoadPrecedent ? rearLoadFrontStreets : streets;
+  const frontStreets = requiresAlley ? rearLoadFrontStreets : streets;
   const routeLimit = lot ? polygonClipping.union(snap(lot.poly), ...accessBands.map(snap)) : site ? [site] : null;
   const allParts = local
     .filter(
@@ -290,8 +293,8 @@ function fitHome(
     own &&
     (streets.some((street) => area(polygonClipping.intersection(own, street)) > 0.01) ||
       own[0]!.some((p) => closest(p, streets).distance < 1.25));
-  const vehicle = h.rearLoadPrecedent ? rearLanes : [...(connected && own ? [own] : []), ...streets];
-  const approach = closest(centre, h.rearLoadPrecedent ? rearLanes : streets).point;
+  const vehicle = requiresAlley ? rearLanes : [...(connected && own ? [own] : []), ...streets];
+  const approach = closest(centre, requiresAlley ? rearLanes : streets).point;
   const toward = unit(diff(approach, centre)),
     outer = lot?.poly[0];
   const edgeBands: Poly[] = [];
@@ -347,7 +350,7 @@ function fitHome(
     if (dot(direction(axis, orientation), toward) < 0.3) continue;
     const centreOrigin = add(centre, add(scale(axis, -bx - bw / 2), scale(depth, -by - bd / 2)));
     const origins: Point[] = [];
-    if (own && connected && garages.length && !h.attached && !h.rearLoadPrecedent) {
+    if (own && connected && garages.length && !h.attached && !requiresAlley) {
       const g = garages[0]!,
         out = direction(axis, g.face),
         ring = own[0]!.slice(0, -1);
@@ -405,17 +408,23 @@ function fitHome(
         for (const part of newParts) paths.push({ poly: part, kind: 'driveway' });
         return true;
       };
-      let walkTarget: Poly[] = h.rearLoadPrecedent ? frontStreets : [...walks, ...(own && connected ? [own] : []), ...streets];
+      let walkTarget: Poly[] = requiresAlley ? frontStreets : [...walks, ...(own && connected ? [own] : []), ...streets];
       if (garages.length) {
-        if (!garages.every((g) => ride(pt(g.point), direction(axis, g.face), g.width + 0.5))) continue;
         if (h.parking === 'side') {
           const v = h.volumes.find(
             (v) => v.rect[0] + v.rect[2] === Math.max(...h.volumes.map((w) => w.rect[0] + w.rect[2])),
           )!;
+          const courtEdge = v.rect[0] + v.rect[2] + 28;
           const court = poly(rect([v.rect[0] + v.rect[2], v.rect[1], 28, v.rect[3]]));
           if (blocked(court)) continue;
+          if (h.exteriorDetail?.depthFinish && garages.every(g => g.face === 'right')) {
+            // Both doors open onto one clear court. It meets the road through
+            // one driveway, not by extending each garage bay to the curb.
+            const primary = [...garages].sort((a,b) => b.width-a.width)[0]!;
+            if (!ride(pt([courtEdge, primary.point[1]]), direction(axis, primary.face), primary.width + .5)) continue;
+          } else if (!garages.every(g => ride(pt(g.point), direction(axis, g.face), g.width + .5))) continue;
           paths.push({ poly: court, kind: 'court' });
-        }
+        } else if (!garages.every(g => ride(pt(g.point), direction(axis, g.face), g.width + .5))) continue;
       } else {
         // A dimensioned parking space can sit on the already connected driveway independently
         // of the house. This retains the recorded curb opening on the Delk private lane.
@@ -439,15 +448,21 @@ function fitHome(
           }
         }
         if (!stall) {
-          const x = bx + bw - 5.25;
-          stall = poly(rect([x - 4.5, -18, 9, 18]));
-          if (
-            (lot && !footprintInside(stall, lot.poly)) ||
-            blocked(stall) ||
-            conflicts(stall, [...porches, ...accessBands, ...streets])
-          )
-            continue;
-          if (!ride(pt([x, -18]), direction(axis, 'front'), 9)) continue;
+          // Keep the usual street-facing space first. On a clear lot a wider
+          // porch may need the space beside the house, not through its posts.
+          const preferred = bx + bw - 5.25;
+          const candidates = h.exteriorDetail?.envelopeFinish && mappedStreets.length > 0
+            ? [preferred, bx + bw + 5, bx - 5, bx + 5.25]
+            : [preferred];
+          for (const x of candidates) {
+            const candidate = poly(rect([x - 4.5, -18, 9, 18]));
+            if ((lot && !footprintInside(candidate, lot.poly)) ||
+              blocked(candidate) || conflicts(candidate, [...porches, ...accessBands, ...streets])) continue;
+            if (!ride(pt([x, -18]), direction(axis, 'front'), 9)) continue;
+            stall = candidate;
+            break;
+          }
+          if (!stall) continue;
         }
         paths.push({ poly: stall, kind: 'pad' });
         walkTarget = [stall, ...walkTarget];
@@ -459,10 +474,10 @@ function fitHome(
       const threshold = pt([en[0], porch ? porch.rect[1] : en[1]]),
         front = direction(axis, entry.face),
         landing = add(threshold, scale(front, 2.4));
-      const nearestWalk = closest(landing, h.rearLoadPrecedent ? walkTarget : [...walkTarget, ...paths.map((p) => p.poly)]);
+      const nearestWalk = closest(landing, requiresAlley ? walkTarget : [...walkTarget, ...paths.map((p) => p.poly)]);
       if (nearestWalk.distance > 90) continue;
       const target = nearestWalk.point;
-      if (h.rearLoadPrecedent && dot(diff(target, landing), front) < -0.06) continue;
+      if (requiresAlley && dot(diff(target, landing), front) < -0.06) continue;
       const walk = segmentRect(threshold, landing, 3.5);
       const end = dist(landing, target) > 0.5 ? segmentRect(landing, target, 3.5) : null;
       if (blocked(walk) || (end && blocked(end))) continue;
@@ -583,6 +598,7 @@ function fitHome(
             additions.push(
               extra('path-' + i + '-' + j, walk ? 'Walk' : 'Driveway', 'circulation', part, {
                 kind: walk ? 'walk' : 'driveway',
+                ...(path.kind === 'court' ? { homeManeuveringCourt: true } : {}),
                 styleOverride: true,
                 color: walk ? '#e2d9c8' : '#c3bcb1',
                 strokeColor: '#a69c8c',
@@ -630,7 +646,7 @@ function fitHome(
   }
   return {
     reason:
-      h.rearLoadPrecedent
+      requiresAlley
         ? 'No full-size placement cleared the available footprint, setbacks, rear garage approach and separate front walk.'
         : 'No full-size placement cleared the available footprint, setbacks and mapped approaches. The base scheme is available.',
   };

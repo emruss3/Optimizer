@@ -14,6 +14,8 @@ import type { Element } from '../../src/engine/types';
 import brittany from '../../src/features/site-plan/api/__fixtures__/brittany-678964.json';
 import { sfV1ToElements, type SfV1Response } from '../../src/features/site-plan/api/sfV1Plan';
 import { commitConceptBatch } from '../../src/features/site-plan/housing/carry';
+import { envelopeFixture } from './envelopeFixture';
+import { pilotFixtures, pilotSite } from './photorealPilot';
 import { catalogFrontFinish, catalogGround, catalogSurfaces } from './catalogGround';
 import { SUBURBAN_DESIGN_IDS } from '../../src/features/site-plan/housing/suburbanDesigns';
 
@@ -52,9 +54,12 @@ Object.assign(window, {
     const pairProof = id === 'lanes-ag';
     const lanesProof = pairProof || /^lot-(37|38|39|40|41|42|43|44|45|46|47|48|49|53|55|56)$/.test(id);
     const suburbanProof = /^brittany-(1|11)$/.test(id) || !!infillStudies[id];
-    const imageWidth = lanesProof || suburbanProof ? 3840 : 1920, imageHeight = lanesProof || suburbanProof ? 2160 : 1080;
-    const block = lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite(id) : null;
-    const target = block?.elements.find(e => e.id === (lanesProof ? 'lanes-house-' + (pairProof ? '56' : id.slice(4)) : 'sfv1-pad-' + (infillStudies[id] ? '1' : id.slice(9))));
+    const pilot = id.startsWith('envelope-') ? envelopeFixture(id.slice('envelope-'.length))
+      : Object.prototype.hasOwnProperty.call(pilotFixtures, id) ? pilotSite(id as keyof typeof pilotFixtures) : null;
+    const placed = lanesProof || suburbanProof || !!pilot;
+    const imageWidth = placed ? 3840 : 1920, imageHeight = placed ? 2160 : 1080;
+    const block = pilot ?? (lanesProof ? buildLanesBlock(blockInput as unknown as LanesBlockData) : suburbanProof ? suburbanSite(id) : null);
+    const target = block?.elements.find(e => e.id === (pilot?.targetId ?? (lanesProof ? 'lanes-house-' + (pairProof ? '56' : id.slice(4)) : 'sfv1-pad-' + (infillStudies[id] ? '1' : id.slice(9)))));
     if (block && !target?.properties.homeOrigin) throw new Error('No placed house on ' + id);
     const home = findHome(target?.properties.housingDesignId ?? id);
     if (!home) throw new Error('Unknown home: ' + id);
@@ -69,14 +74,19 @@ Object.assign(window, {
     const houseId = target?.id ?? id;
     // Catalog only: trees and street are an illustrative display lot, never a fit claim.
     // Place scenery beyond the projected silhouette from both opposing views.
-    // Match the left three-quarter view in the built B photo. Other models keep the standard turntable.
-    const catalogFrontAz = home.bStreetPhoto ? 5 : home.bFrontDetail ? -31 : home.lanesPhotoFacade ? 11 : 31;
+    const doors = doorAnchors(home);
+    const frontGarage = doors.find(a => a.kind === 'garage' && a.face === 'front');
+    // Put a front-load garage's driveway in the foreground, not at the far cropped edge.
+    const frontAz = home.exteriorDetail?.depthFinish && frontGarage && frontGarage.point[0] < x + w / 2 - 1 ? -28 : 31;
+    const catalogFrontAz = home.exteriorDetail?.pilot === 'court' ? 65 : home.bStreetPhoto ? 5 : home.bFrontDetail ? -31 : home.lanesPhotoFacade ? 11 : frontAz;
+    // These two rear angles had foreground landscape masking the authored house.
+    const clearRear = !block && (id === 'tn-crossfield-v1' || id === 'tn-lantern-narrow-v1');
     const catalogAz = catalogFrontAz * Math.PI / 180;
     const acrossX = Math.cos(catalogAz), acrossY = Math.sin(catalogAz);
-    const silhouetteHalf = (w * acrossX + d * acrossY) / 2;
+    const silhouetteHalf = (w * Math.abs(acrossX) + d * Math.abs(acrossY)) / 2;
     const displayTrees = [[-1, 24, 0, 3], [1, 23, 0, 3.4], [-1, 35, -27, 3.4],
       [1, 38, 26, 4], [-1, 52, 39, 4.3], [1, 54, -44, 4.3]].map(([side, margin, depth, radiusM]) => {
-      const across = side! * (silhouetteHalf + margin!);
+      const across = side! * (silhouetteHalf + margin! + (clearRear ? 42 : 0));
       return { at: frame.fromFeet([
         x + w / 2 + across * acrossX - depth! * acrossY,
         y + d / 2 + across * acrossY + depth! * acrossX,
@@ -92,7 +102,12 @@ Object.assign(window, {
         radiusM: 4.2 + 3.0 * (0.5 + 0.5 * Math.sin(i * 3.42 + sign)),
       });
     }
-    const display = catalogGround([x, y, w, d], doorAnchors(home));
+    const profile = home.exteriorDetail?.pilot;
+    const garageWing = profile === 'court' ? home.volumes.find(v => v.rect[0] + v.rect[2] === x + w)?.rect : undefined;
+    const display = catalogGround([x, y, w, d], doors, {
+      cottagePad: profile === 'cottage' || (!!home.exteriorDetail?.envelopeFinish && home.parking === 'pad'),
+      ...(garageWing ? { motorCourt: [x + w, garageWing[1], 28, garageWing[3]] } : {}),
+    });
     const streets = display.streets.map(({ face, rect }) =>
       element('display-road-' + face, 'road', 'Illustrative ' + face + ' street', rectangle(...rect)));
     const routes = display.paths.map(({ kind, rect }, i) =>
@@ -137,29 +152,76 @@ Object.assign(window, {
       const projected = new THREE.Vector3();
       const pictures: Record<string, string> = {};
       const proofViews: Record<string, { camera: JobCamera; sun: [number, number, number] }> = {};
-      for (const [shot, az] of (lanesProof ? [['front', pairProof ? -34 : home.lanesPhotoFacade === 'A' || home.lanesPhotoFacade === 'G' ? -20 : home.fStreetPhoto ? 13 : 6], ['rear', 180]] : [['front', suburbanProof ? 12 : catalogFrontAz], ['rear', suburbanProof ? 192 : 213]]) as Array<['front'|'rear', number]>) {
+      // Include the receiving edge in fixture QA without adding a road or extending a drive.
+      const routeProof = id === 'pilot-motor-court' || id === 'envelope-tn-stonegate-two-story-v1';
+      const routePoints = routeProof ? elements.flatMap(e => {
+        if (!e.id.startsWith(houseId + '-home-') || e.properties.kind !== 'driveway' || e.geometry.type !== 'Polygon') return [];
+        return (e.geometry.coordinates as number[][][])[0]!.map(p => {
+          const [a = 0, b = 0] = data.toLocal(p);
+          return new THREE.Vector3(a, .06, -b);
+        });
+      }) : [];
+      const vehicle = target?.properties.homeVehicle3857 as [number, number] | undefined;
+      const garage = vehicle ? data.toLocal(vehicle) : undefined;
+      if (routeProof && (!routePoints.length || !garage)) throw new Error('No placed driveway geometry for ' + id);
+      const departure = garage ? new THREE.Vector3(garage[0], .06, -garage[1]) : null;
+      const edge = departure && routePoints.length
+        ? routePoints.reduce((a, b) => a.distanceToSquared(departure) >= b.distanceToSquared(departure) ? a : b) : null;
+      const roadSide = edge && departure ? edge.clone().sub(departure).normalize().multiplyScalar(2).add(edge) : null;
+      const views: Array<['front' | 'rear' | 'side' | 'arrival', number]> = lanesProof
+        ? [['front', pairProof ? -34 : home.lanesPhotoFacade === 'A' || home.lanesPhotoFacade === 'G' ? -20 : home.fStreetPhoto ? 13 : 6], ['rear', 180]]
+        : [['front', id === 'pilot-alley-row' ? 10 : suburbanProof ? 12 : catalogFrontAz], ['rear', id === 'pilot-alley-row' ? 185 : suburbanProof ? 192 : clearRear ? catalogFrontAz + 180 : 213]];
+      if (pilot || infillStudies[id]) views.push(['side', id === 'pilot-motor-court' ? 83 : id === 'pilot-alley-row' ? -49 : -44]);
+      if (routeProof) views.push(['arrival', id === 'pilot-motor-court' ? 60 : catalogFrontAz]);
+      for (const [shot, az] of views) {
         const theta = az * Math.PI / 180, u = Math.sin(theta), v = Math.cos(theta);
         const sx = ux * u + uy * v, sy = ux * v - uy * u;
         const alleyShot = lanesProof && shot === 'rear';
+        const depthStudy = !home.id.startsWith('tn-west-heiman-');
+        const sunlight: [number, number, number] = depthStudy
+          ? [sx * .32 - sy * .79, -sy * .32 - sx * .79, .56]
+          : [sx * .58 - sy * .52, -sy * .58 - sx * .52, .62];
+        // Frame the camera-facing parking/garage approach as well as the house.
+        // This is the catalog display lot only, never a frontage or fit claim.
+        const arrivalPoints = shot === 'arrival' && roadSide ? [...routePoints, roadSide]
+          : !block && depthStudy ? display.paths.flatMap(p => {
+          if (p.kind !== 'driveway') return [];
+          const [px, py, pw, pd] = p.rect;
+          const viewing = py + pd <= y + .01 ? v > .45 : py >= y + d - .01 ? v < -.45
+            : px >= x + w - .01 ? u > .45 : px + pw <= x + .01 && u < -.45;
+          if (!viewing) return [];
+          return rectangle(...p.rect).coordinates[0]!.map(p => {
+            const [a = 0, b = 0] = data.toLocal(p);
+            return new THREE.Vector3(a, .06, -b);
+          });
+        }) : [];
         const camera = new THREE.PerspectiveCamera(alleyShot ? 82 : pairProof ? 43 : 34, imageWidth / imageHeight, 0.3, 1800);
         const radius = Math.hypot(w, d) * 0.1524;
         let distance = alleyShot ? d * 0.1524 + 6.25 : Math.max(16, radius * 2.33, mz * (pairProof ? 2.22 : 3.05));
         for (let attempt = 0; ; attempt++) {
-          camera.position.set(cx + sx * distance, alleyShot ? 2.45 : pairProof ? 1.62 : block ? Math.max(2.0, mz * 0.31) : 1.72, -cy + sy * distance);
-          const lookAhead = alleyShot ? d * 0.1524 : 0;
-          const aim = new THREE.Vector3(cx + sx * lookAhead, mz * (alleyShot ? 0.35 : 0.48), -cy + sy * lookAhead);
+          camera.position.set(cx + sx * distance, shot === 'arrival' ? Math.max(mz * .7, distance * .20) : alleyShot ? 2.45 : pairProof ? 1.62 : block ? Math.max(2.0, mz * 0.31) : arrivalPoints.length ? 2.95 : 1.72, -cy + sy * distance);
+          const lookAhead = alleyShot ? d * 0.1524 : arrivalPoints.length ? 1.4 : 0;
+          const aim = new THREE.Vector3(cx + sx * lookAhead, mz * (alleyShot ? 0.35 : arrivalPoints.length ? .42 : .48), -cy + sy * lookAhead);
+          if (shot === 'arrival' && roadSide) {
+            aim.x += (roadSide.x - cx) * .23;
+            aim.z += (roadSide.z + cy) * .23;
+          }
           camera.lookAt(aim);
-          if (offline) proofViews[shot] = { camera: cameraFromLiveView(camera, aim, 3840, 2160), sun: [sx * 0.58 - sy * 0.52, -sy * 0.58 - sx * 0.52, 0.62] };
+          if (offline) proofViews[shot] = { camera: cameraFromLiveView(camera, aim, 3840, 2160), sun: sunlight };
           camera.updateMatrixWorld();
           const fits = modelPoints.every(point => {
             projected.copy(point).project(camera);
             return Math.abs(projected.x) < 0.92 && Math.abs(projected.y) < 0.88 && Math.abs(projected.z) < 1;
           });
-          if (alleyShot || fits) break;
+          const showsApproach = arrivalPoints.every(point => {
+            projected.copy(point).project(camera);
+            return Math.abs(projected.x) < .96 && projected.y > -.96 && projected.z < 1;
+          });
+          if (alleyShot || fits && (showsApproach || (shot !== 'arrival' && attempt >= 2))) break;
           if (attempt > 15) throw new Error('Unable to frame the full house: ' + id);
           distance *= 1.09;
         }
-        stage.setSun([sx * 0.58 - sy * 0.52, -sy * 0.58 - sx * 0.52, 0.62]);
+        stage.setSun(sunlight);
         stage.invalidateShadows();
         trace('drawing ' + shot);
         stage.render(camera);

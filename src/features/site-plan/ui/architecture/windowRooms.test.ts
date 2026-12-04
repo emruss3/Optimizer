@@ -51,3 +51,16 @@ describe('street-level room geometry', () => {
     expect(result.slabs.some(s => s.surface === 'interior-light')).toBe(false);
   });
 });
+
+it('adds slim flashing to upper court windows without adding any outside massing or glazing', () => {
+  const outer = [[0,0],[42,0],[42,37],[0,37],[0,0]];
+  const court = [[10,10],[10,27],[30,27],[30,10],[10,10]];
+  const build = (scale: number) => buildArchitecture('court','Court apartments',[outer,court],
+    'apartments',buildingHeight('apartments',4),[],scale,'infill');
+  const full = build(1);
+  const flashing = full.slabs.filter(s => s.surface === 'metalwork' && s.color[0] === 143 && s.color[1] === 145);
+  expect(flashing.length).toBeGreaterThan(8);
+  expect(flashing.every(s => s.part === 'detail' && s.elevation <= .04 &&
+    s.polygon.flat().every(([x,y,z]) => x! >= 9.8 && x! <= 30.2 && y! >= 9.8 && y! <= 27.2 && z! > 4))).toBe(true);
+  expect(build(2).slabs.some(s => s.surface === 'metalwork' && s.color[0] === 143 && s.color[1] === 145)).toBe(false);
+});

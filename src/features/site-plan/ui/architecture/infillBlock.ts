@@ -86,8 +86,6 @@ export function infillBlock(
             const fit = [2.8, 1.8].find(depth => roomViewFits(w, { left: first, right: last, depth }, rings));
             storefront(k, w, first, last, bottom, openingTop, p, fit ?? 0.32, reachOf(w, access, s));
           } else {
-            const rear = on(w, s, -0.95);
-            const depth = inRing(rear[0], rear[1], outer) && !rings.slice(1).some(r => inRing(rear[0], rear[1], r)) ? 0.57 : 0.13;
             const paired = !masonry && !balcony && !amenityBay && width >= 1.9;
             const pier = 0.18;
             const paneWidth = paired ? (width - pier) / 2 : width;
@@ -95,13 +93,30 @@ export function infillBlock(
             const window = {
               frame: p.frame, grid: balcony ? [2, 1] as [number, number] : story > 0 ? [1, 2] as [number, number] : undefined,
               sill: !balcony && finish.surface === 'brick' ? p.trim : null,
-              glazed: true, interiorDepth: depth,
+              glazed: true,
             };
             const offset = (paneWidth + pier) / 2;
             for (const center of paired ? [s - offset, s + offset] : [s]) {
-              k.window(w, center, paneWidth, bottom, openingTop, window, FRAME_SETBACK);
+              // The entire pocket, not just its midpoint, must stay in the
+              // floorplate. This matters at tight corners and court returns.
+              const pocket = { left: center - paneWidth / 2, right: center + paneWidth / 2, depth: 0.76 };
+              const room = roomViewFits(w, pocket, rings) ? { interiorDepth: 0.57 } : {};
+              k.window(w, center, paneWidth, bottom, openingTop, { ...window, ...room }, FRAME_SETBACK);
             }
             if (!balcony && finish.surface === 'brick') k.box(w, first - 0.05, last + 0.05, -0.09, 0.075, bottom - 0.075, 0.07, p.trim);
+            if (ri > 0 && story > 0 && !balcony) {
+              // Thin folded flashing at punched court windows. The sill and
+              // head shed water toward the courtyard and the profile catches
+              // light without adding an accent panel or moving the shell.
+              const metal = mat(143,145,137,'metalwork');
+              const mount = (c: number) => {
+                const l = c - paneWidth / 2 - .027, r = c + paneWidth / 2 + .027;
+                k.box(w,l,r,-.10,.035,bottom-.039,.035,metal);
+                k.box(w,l,r,.029,.042,bottom-.049,.032,tone(metal,.80));
+                k.box(w,l,r,-.04,.029,openingTop+.008,.025,metal);
+              };
+              for (const center of paired ? [s - offset, s + offset] : [s]) mount(center);
+            }
             if (balcony) {
               const half = Math.min(step / 2 - 0.25, 1.42);
               k.balcony(w, s - half, s + half, masonry ? 1.16 : 1.45, base + 0.055, { slab: p.slab, rail: 'bars', railMat: p.rail });

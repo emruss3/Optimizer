@@ -10,8 +10,9 @@
 //   money, and turning it on must not open that spend to anyone who can sign
 //   up. `*` in the list allows every signed-in user, for a deployment whose
 //   sign-ups are closed.
-// - The prompt is written here, not by the caller: the caller chooses a view
-//   and a kind of building from short fixed lists and nothing else.
+// - The prompt is written here, not by the caller: the caller chooses a view,
+//   a kind of building and the picture's proportions from short fixed lists
+//   and nothing else.
 // - Only the picture is sent to the model. No address, parcel id or owner.
 // - On Vercel the call is made with the project's own identity (OIDC); an
 //   AI_GATEWAY_API_KEY, when set, is used instead. No key reaches the browser.
@@ -46,6 +47,26 @@ const STYLES = {
   modern: 'flat roofs, white stucco over charcoal panels, cedar accent walls, large black-framed windows without grids, glass railings and roof decks',
   heritage: 'craftsman houses in earth-tone lap siding with deep eaves, shingled gables and porches on brick piers, and brick buildings with stone trim and black steel windows',
 };
+
+/**
+ * The proportions a picture may be asked for, by name. Each is a size GPT Image 2 accepts: both sides multiples of
+ * 16, no more than 3:1, between 655,360 and 8,294,400 pixels. The caller sends the view already at these proportions,
+ * so the model has nothing to crop or to add at the edges.
+ */
+export const SHAPES = {
+  landscape: '1536x1024',
+  widescreen: '1536x864',
+  panorama: '1760x800',
+  portrait: '1024x1632',
+  tall: '816x1696',
+};
+
+/** The size to ask an OpenAI image model for: the named one from GPT Image 2 on, the nearest standard size before it. */
+export function sizeFor(model, shape) {
+  const name = Object.hasOwn(SHAPES, shape) ? shape : 'landscape';
+  if (/^openai\/gpt-image-([2-9]|\d\d)/.test(model)) return SHAPES[name];
+  return name === 'portrait' || name === 'tall' ? '1024x1536' : '1536x1024';
+}
 
 /** The instruction to the model. `view`, `product`, `stories` and `style` come from fixed lists. */
 export function buildPrompt({ view = 'aerial', product = 'houses', stories = 2, style = 'infill' } = {}) {
@@ -97,8 +118,15 @@ export function allowedAccounts(env) {
 
 const asDataUrl = b64 => `data:image/${b64.startsWith('/9j/') ? 'jpeg' : b64.startsWith('UklGR') ? 'webp' : 'png'};base64,${b64}`;
 
+/** What the image service said, with its status, so a rate limit can be told from a failed picture. */
+function failure(r, body) {
+  const err = new Error(body?.error?.message ?? `the image model answered ${r.status}`);
+  err.status = r.status;
+  return err;
+}
+
 /** Ask the model. Image-only models take the picture as a file; chat models take it in a message. */
-async function repaint({ model, prompt, image, token, fetchImpl }) {
+async function repaint({ model, prompt, image, shape, token, fetchImpl }) {
   const headers = { authorization: `Bearer ${token}` };
   if (model.startsWith('google/')) {
     const r = await fetchImpl(`${GATEWAY}/chat/completions`, {
@@ -113,7 +141,7 @@ async function repaint({ model, prompt, image, token, fetchImpl }) {
     });
     const body = await r.json().catch(() => null);
     const url = body?.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-    if (!r.ok || typeof url !== 'string') throw new Error(body?.error?.message ?? `the image model answered ${r.status}`);
+    if (!r.ok || typeof url !== 'string') throw failure(r, body);
     return url;
   }
   const form = new FormData();
@@ -121,14 +149,14 @@ async function repaint({ model, prompt, image, token, fetchImpl }) {
   form.set('prompt', prompt);
   form.set('image', new Blob([image.bytes], { type: image.mime }), `view.${image.ext}`);
   if (model.startsWith('openai/')) {
-    form.set('size', '1536x1024');
+    form.set('size', sizeFor(model, shape));
     form.set('quality', 'high');
     form.set('output_format', 'jpeg');
   }
   const r = await fetchImpl(`${GATEWAY}/images/edits`, { method: 'POST', headers, body: form });
   const body = await r.json().catch(() => null);
   const b64 = body?.data?.[0]?.b64_json;
-  if (!r.ok || typeof b64 !== 'string') throw new Error(body?.error?.message ?? `the image model answered ${r.status}`);
+  if (!r.ok || typeof b64 !== 'string') throw failure(r, body);
   return asDataUrl(b64);
 }
 
@@ -152,11 +180,13 @@ export async function handle(request, env = process.env, fetchImpl = fetch) {
   if (!image) return json(400, { error: 'Send one PNG or JPEG picture of the view, under 3 MB.' });
   const model = env.PHOTOREAL_MODEL || DEFAULT_MODEL;
   try {
-    const picture = await repaint({ model, prompt: buildPrompt(body), image, token, fetchImpl });
+    const picture = await repaint({ model, prompt: buildPrompt(body), image, shape: body?.shape, token, fetchImpl });
     return json(200, { image: picture, model });
   } catch (err) {
     // what the model's service said stays in the function's log; the caller is told only that it failed
     console.error('[photoreal] the image model failed:', String(err?.message ?? err).slice(0, 500));
+    // a rate limit is said as one: the caller stops sending pictures instead of trying the rest
+    if (err?.status === 429) return json(429, { error: 'The image service is busy. Try again in a few minutes.' });
     return json(502, { error: 'The image model could not make the picture. Try again in a minute.' });
   }
 }

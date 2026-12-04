@@ -2,6 +2,16 @@ import type { Finish, HomeDesign } from './originalDesigns';
 
 export type PorchDetail = 'square' | 'timber' | 'masonry';
 export interface ExteriorDetail {
+  /** Larger weathered shingle field and all-elevation opening details. */
+  envelopeFinish?: true;
+  /** Actual shadow lines and beam profiles, with the original envelope unchanged. */
+  depthFinish?: true;
+  /** Finished eave and rake undersides without increasing the roof extent. */
+  roofJoinery?: true;
+  /** Physically scaled relief and clear daylight glazing on original non-Lanes plans. */
+  materialRelief?: true;
+  /** Version-gated work orders; never applied to pinned older meshes. */
+  pilot?: 'row' | 'cottage' | 'lantern' | 'court';
   /** Index-aligned with the modeled porches. Changes the support and soffit, not the footprint. */
   porches?: PorchDetail[];
   masonry?: 'ashlar';
@@ -66,4 +76,51 @@ export function detailFrontageJoinery(home: HomeDesign): HomeDesign {
   return joinery && home.exteriorDetail
     ? { ...home, modelRevision: '3', exteriorDetail: { ...home.exteriorDetail, joinery } }
     : home;
+}
+
+const pilotDetails: Readonly<Record<string, NonNullable<ExteriorDetail['pilot']>>> = {
+  'tn-alley-row-v1': 'row',
+  'tn-court-cottage-v1': 'cottage',
+  'tn-lantern-narrow-v1': 'lantern',
+  'tn-motor-court-v1': 'court',
+};
+
+export function detailExteriorPilot(home: HomeDesign): HomeDesign {
+  const pilot = pilotDetails[home.id];
+  return pilot && home.exteriorDetail
+    ? { ...home, modelRevision: '4', exteriorDetail: { ...home.exteriorDetail, pilot } }
+    : home;
+}
+
+/** The catalog's non-Lanes family only. Keep both earlier generations reopenable. */
+export function detailEnvelopeFinish(home: HomeDesign): HomeDesign {
+  return home.exteriorDetail ? {
+    ...home, modelRevision: home.exteriorDetail.pilot ? '5' : '4',
+    exteriorDetail: { ...home.exteriorDetail, envelopeFinish: true },
+  } : home;
+}
+
+export function detailDepthFinish(home: HomeDesign): HomeDesign {
+  return home.exteriorDetail?.envelopeFinish ? {
+    ...home, modelRevision: home.exteriorDetail.pilot ? '6' : '5',
+    exteriorDetail: { ...home.exteriorDetail, depthFinish: true },
+  } : home;
+}
+
+const roofJoineryPilot = new Set([
+  'tn-stonegate-two-story-v1', 'tn-willowbend-ranch-v1', 'tn-harpeth-ranch-v1', 'tn-motor-court-v1',
+]);
+
+export function detailRoofJoinery(home: HomeDesign): HomeDesign {
+  return roofJoineryPilot.has(home.id) && home.exteriorDetail?.depthFinish ? {
+    ...home, modelRevision: String(Number(home.modelRevision) + 1),
+    exteriorDetail: { ...home.exteriorDetail, roofJoinery: true },
+  } : home;
+}
+
+export function detailMaterialRelief(home: HomeDesign): HomeDesign {
+  return home.exteriorDetail?.depthFinish ? {
+    ...home, modelRevision: String(Number(home.modelRevision) + 1),
+    exteriorDetail: { ...home.exteriorDetail, materialRelief: true },
+  } : home;
 }

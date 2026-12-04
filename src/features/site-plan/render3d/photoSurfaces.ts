@@ -3,17 +3,20 @@ import type * as THREE from 'three';
 /** Small, world-stable variation over the photographed materials. Coordinates
  * are in metres so the effect is continuous across street, apron and lawn pieces. */
 const GROUND_LOOK = {
-  grass: { tileBlend: 0.67, variation: 0.27, tone: [0.98, 1.01, 0.93] },
+  grass: { tileBlend: 0.75, variation: 0.18, tone: [0.83, 0.97, 0.76] },
   asphalt: { tileBlend: 0.45, variation: 0.15, tone: [1.01, 1.00, 0.98] },
-  'fresh-asphalt': { tileBlend: 0.53, variation: 0.10, tone: [1.02, 1.00, 0.97] },
+  'fresh-asphalt': { tileBlend: 0.57, variation: 0.17, tone: [1.01, 0.99, 0.96] },
   concrete: { tileBlend: 0.23, variation: 0.075, tone: [1.02, 1.00, 0.96] },
+  // The photographed ground can blend two samples. A laid paver joint
+  // cannot: keep the original joints and vary only the broad mineral tone.
+  'pool-deck': { tileBlend: 0, variation: 0.085, tone: [1.01, 1.00, 0.98] },
 } as const;
 
 export type PhotoGround = keyof typeof GROUND_LOOK;
 
 export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: PhotoGround): void {
   const { tileBlend, variation, tone } = GROUND_LOOK[kind];
-  material.customProgramCacheKey = () => 'pp-photo-ground-v2-' + kind;
+  material.customProgramCacheKey = () => 'pp-photo-ground-v4-' + kind;
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 ppGround;')
@@ -46,10 +49,21 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
             // A lawn is a mixture of fresh blades and shorter, dry thatch.
             float dry = smoothstep(0.29, 0.76, ppField(patchPoint * 0.095 + 22.4) * 0.74 + ppField(patchPoint * 1.7) * 0.26);
             balance *= mix(vec3(0.88, 1.025, 0.83), vec3(1.13, 0.97, 0.77), dry);
-            brightness *= mix(0.91, 1.06, dry);
-          ` : kind === 'asphalt' ? `
-            // Patchier aggregate at the scale of a resurfacing pass.
-            brightness *= mix(0.93, 1.05, smoothstep(0.26, 0.77, ppField(patchPoint * 0.38 + 1.3)));
+            brightness *= mix(0.92, 1.05, dry);
+            float thatch = ppField(ppGround * 4.7 + 18.7);
+            brightness *= 1.0 - 0.12 * dry * smoothstep(0.38, 0.73, thatch);
+            float tufts = ppField(ppGround * 29.0);
+            float turfFade = 1.0 - smoothstep(0.012, 0.051, length(fwidth(ppGround)));
+            brightness *= 1.0 + turfFade * (tufts - 0.5) * 0.35;
+          ` : kind === 'asphalt' || kind === 'fresh-asphalt' ? `
+            // Binder and coarse stone show at different scales. Fade the
+            // grain before it crosses the pixel footprint at low angles.
+            float stone = ppField(ppGround * 66.0 + vec2(4.4, 11.0));
+            float coarseEdge = ppField(ppGround * 13.0);
+            float grain = smoothstep(0.43, 0.83, stone * 0.78 + coarseEdge * 0.22);
+            float grainFade = 1.0 - smoothstep(0.007, 0.033, length(fwidth(ppGround)));
+            brightness *= mix(0.86, 1.12, smoothstep(0.26, 0.77, ppField(patchPoint * 0.38 + 1.3)));
+            brightness *= 1.0 + grainFade * (grain - 0.36) * 0.54;
           ` : ''}
           diffuseColor *= vec4(base * brightness * balance, primary.a);
         #endif`);

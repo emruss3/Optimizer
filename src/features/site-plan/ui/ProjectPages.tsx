@@ -12,6 +12,8 @@ import { COMPLIANCE_LABEL, type ComplianceFinding, type ComplianceStatus } from 
 import type { HardConstraints } from '../api/plannerContext';
 import type { ScheduleRow } from '../api/exhibitSchedule';
 import { EXPORT_COPY, type ExportChoice } from './ExportMenu';
+import { workbookFailure, type WorkbookFailure } from '../finance/exportFailure';
+import { WorkbookFailureNotice } from '../finance/WorkbookFailureNotice';
 import { impactRows } from '../api/financialImpact';
 import type { ImpactState } from './FinancialImpact';
 import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
@@ -23,6 +25,7 @@ import {
   type OmAudience,
 } from '../om/audiences';
 import type { OmDeckInput, OmDeckModel } from '../om/deckModel';
+import type { OmImpressions } from '../om/omImpressions';
 import { OmDeckPreviewModal, OmDeckThumb, useOmPreviewModel } from '../om/OmDeckPreview';
 
 /** The land values as the pages receive them: still solving, or the answer (which may say why there is none). */
@@ -879,6 +882,101 @@ const PART_CLASS: Record<PackageStatus, string> = {
   missing: 'bg-gray-100 text-gray-700',
 };
 
+/**
+ * The deck's optional AI impressions: the user asks for them here, sees how many there are, and chooses whether the
+ * deck uses them. Nothing is sent to the image model until the button is pressed.
+ */
+const OmImpressionsPanel: React.FC<Pick<OmImpressions, 'state' | 'use' | 'setUse' | 'make'> & { disabled?: boolean }> = ({ state, use, setUse, make, disabled = false }) => {
+  const working = state.status === 'working';
+  const pictures = (n: number) => `${n} ${n === 1 ? 'AI impression' : 'AI impressions'}`;
+  return (
+    <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3" data-testid="documents-om-ai" data-status={state.status}>
+      <p className="text-[13px] font-medium text-gray-900">AI impressions <span className="font-normal text-gray-500">· optional</span></p>
+      <p className="mt-1 text-xs text-gray-600">
+        An image model repaints the deck’s model views as photographs. The layout stays the plan’s; materials, planting, sky and
+        surroundings are invented, so the deck marks each one “AI impression”, on the picture itself and in the disclaimer.
+      </p>
+      {state.waiting > 0 && !working && (
+        <p className="mt-1 text-xs text-gray-800" data-testid="documents-om-ai-cost">
+          {state.waiting === 1 ? 'This sends 1 picture' : `This sends ${state.waiting} pictures`} to the image service. Each takes about a minute and is billed separately.
+        </p>
+      )}
+      {state.made > 0 && (
+        <label className="mt-2 flex items-center gap-2 text-[13px] text-gray-800">
+          <input type="checkbox" checked={use} onChange={e => setUse(e.target.checked)} data-testid="documents-om-ai-use" />
+          Use the {pictures(state.made)} in the deck
+        </label>
+      )}
+      {working && (
+        <p className="mt-2 text-[13px] text-gray-700" role="status" data-testid="documents-om-ai-progress">
+          Painting {pictures(state.asked)}: {state.finished} of {state.asked} done. Keep this page open.
+        </p>
+      )}
+      {state.message && !working && (
+        <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-ai-message">{state.message}</p>
+      )}
+      {!working && state.waiting === 0 && state.made === 0 && (
+        <p className="mt-2 text-xs text-gray-500" data-testid="documents-om-ai-waiting">Available once this plan’s model views have been taken.</p>
+      )}
+      {(working || state.waiting > 0) && (
+        <button
+          type="button"
+          disabled={working || disabled}
+          onClick={make}
+          data-testid="documents-om-ai-make"
+          className="mt-2 w-full rounded-md border border-gray-300 bg-white py-1.5 text-[13px] text-gray-900 hover:bg-gray-100 disabled:opacity-40"
+        >
+          {working ? 'Painting…' : state.made > 0 ? `Make the other ${state.waiting}` : `Make ${pictures(state.waiting)}`}
+        </button>
+      )}
+    </div>
+  );
+};
+
+/** The Excel workbook as Documents offers it. */
+export interface DocumentsWorkbook {
+  /** what the file is, for this plan and case */
+  detail: string;
+  /** why it cannot be downloaded yet; null when it can */
+  blocked: string | null;
+  /** writes and downloads the workbook */
+  run: () => Promise<void>;
+  /** opens the current release when this tab's is gone, keeping the plan */
+  onNewRelease?: (() => void) | undefined;
+}
+
+/** The workbook's row in Exports: a download, not a sheet to open, so it shows its own progress and any failure. */
+const WorkbookRow: React.FC<{ workbook: DocumentsWorkbook }> = ({ workbook }) => {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [failure, setFailure] = useState<WorkbookFailure | null>(null);
+  const why = workbook.blocked;
+  async function run() {
+    if (busy || why) return;
+    setBusy(true); setDone(false); setFailure(null);
+    try {
+      await workbook.run();
+      setDone(true);
+    } catch (e) {
+      setFailure(await workbookFailure(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <li className="py-2" data-testid="documents-workbook" data-status={busy ? 'working' : failure ? 'failed' : done ? 'done' : why ? 'blocked' : 'ready'}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block text-sm text-gray-900">Financial model (Excel)</span>
+          <span className="block text-xs text-gray-500" data-testid="documents-workbook-detail">{why ?? (done ? 'Downloaded. ' : '') + workbook.detail}</span>
+        </span>
+        <button type="button" disabled={!!why || busy} onClick={() => void run()} data-testid="documents-export-workbook" className="flex-shrink-0 rounded-md border border-gray-300 bg-white px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-40">{busy ? 'Building…' : 'Download'}</button>
+      </div>
+      {failure && <div className="mt-2"><WorkbookFailureNotice failure={failure} onRefresh={workbook.onNewRelease} testId="documents-workbook-failed" /></div>}
+    </li>
+  );
+};
+
 export const DocumentsPage: React.FC<{
   address: string;
   schemeName: string;
@@ -894,10 +992,16 @@ export const DocumentsPage: React.FC<{
   buildOmDeckInput?: (audience: OmAudience) => OmDeckInput;
   omReady?: boolean;
   omBlockedReason?: string | null;
+  /** True while this project's pictures for the deck (model views, maps) are still being taken. */
+  omMediaBusy?: boolean;
+  /** The optional AI impressions of the deck's model views (om/omImpressions): asked for here, never automatic. */
+  omImpressions?: Pick<OmImpressions, 'state' | 'use' | 'setUse' | 'make'>;
+  /** The financial model as an Excel workbook: the file the Financials tab's Export Excel writes, for the same case and edits. */
+  workbook?: DocumentsWorkbook | undefined;
   stillDataUrl?: string | null;
 }> = ({
   address, schemeName, revision, saved, parts, planSvg, choices, blocked,
-  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null,
+  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null, omMediaBusy = false, omImpressions, workbook,
   stillDataUrl = null,
 }) => {
   const set = choices.find(c => c.key === 'set');
@@ -962,6 +1066,7 @@ export const DocumentsPage: React.FC<{
                   </li>
                 );
               })}
+              {workbook && <WorkbookRow workbook={workbook} />}
             </ul>
           </Card>
         </div>
@@ -1014,11 +1119,15 @@ export const DocumentsPage: React.FC<{
               </div>
             )}
           </div>
+          {omMediaBusy && !omBusy && (
+            <p className="mt-2 text-center text-[13px] text-gray-500" data-testid="documents-om-media-busy">Taking this project’s views and maps for the deck…</p>
+          )}
           <p className="mt-3 text-sm text-gray-700">
-            Builds a PPTX investment deck from this revision’s plan, proforma, and any attached still.
+            Builds a PPTX investment deck from this revision’s plan and proforma, with views of its 3D model and maps of its location.
             The preview uses the same Callington layout, type, and colors as the download.
             Figures are model output and preliminary — not verified SP, G3/G4, or photoreal.
           </p>
+          {omImpressions && <OmImpressionsPanel {...omImpressions} disabled={omBusy} />}
           {omWhy && <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-blocked">{omWhy}</p>}
           {omError && <p className="mt-2 rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800" data-testid="documents-om-error">{omError}</p>}
           {omGaps && omGaps.length > 0 && (

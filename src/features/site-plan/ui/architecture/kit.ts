@@ -156,6 +156,7 @@ export class Kit {
   readonly seed: number;
   /** Draw openings plainly: for a model so large that every bar of every window would weigh it down. */
   lite = false;
+  clearResidentialWindows = false;
   /**
    * What stands in the way of an opening at s along a wall, at height z: 'blank' where the wall
    * looks straight at another wall a few feet off, or stands against one, so no window belongs
@@ -193,17 +194,17 @@ export class Kit {
   }
 
   /** The renderer seats the two ends independently on the building and pavement. */
-  approach(w: Wall, s: number, d0: number, d1: number, width: number, threshold: number, kind: 'walk' | 'apron', material: Mat, pavement = 0.3): void {
+  approach(w: Wall, s: number, d0: number, d1: number, width: number, threshold: number, kind: 'walk' | 'apron', material: Mat, pavement = 0.3, privateLanding = false): void {
     if (d1 <= d0) return;
-    this.approachBetween(on(w, s, d0), on(w, s, d1), width, threshold, kind, material, pavement, w.n);
+    this.approachBetween(on(w, s, d0), on(w, s, d1), width, threshold, kind, material, pavement, w.n, privateLanding);
   }
 
-  approachBetween(start: V2, end: V2, width: number, threshold: number, kind: 'walk' | 'apron', material: Mat, pavement: number, facing?: V2): void {
+  approachBetween(start: V2, end: V2, width: number, threshold: number, kind: 'walk' | 'apron', material: Mat, pavement: number, facing?: V2, privateLanding = false): void {
     const dx = end[0] - start[0], dy = end[1] - start[1], distance = Math.hypot(dx, dy);
     if (distance < 0.18 || width < 0.4) return;
     const px = (-dy * width) / (2 * distance), py = (dx * width) / (2 * distance);
     const edges: V2[] = [[start[0] + px, start[1] + py], [start[0] - px, start[1] - py], [end[0] - px, end[1] - py], [end[0] + px, end[1] + py]];
-    this.prism(edges, 0, threshold, material, 'detail', { start, end, width, threshold, pavement, kind, ...(facing ? { facing } : {}) });
+    this.prism(edges, 0, threshold, material, 'detail', { start, end, width, threshold, pavement, kind, ...(facing ? { facing } : {}), ...(privateLanding ? { privateLanding: true } : {}) });
   }
   /** A flat upright panel on a wall, d out from it. */
   panel(w: Wall, s0: number, s1: number, z0: number, z1: number, d: number, m: Mat): void {
@@ -230,7 +231,9 @@ export class Kit {
   }
   /** Any flat polygon in space. */
   flat(points: number[][], m: Mat): void {
-    this.flats.push({ id: this.id, polygon: points, color: m.color, surface: m.surface });
+    // Multiple fabric panels share the same peak. Own the vertices before
+    // massing lifts each face to its host deck, or that peak moves per face.
+    this.flats.push({ id: this.id, polygon: points.map(p => [...p]), color: m.color, surface: m.surface });
   }
   post(w: Wall, s: number, d: number, z0: number, h: number, size: number, m: Mat): void {
     this.box(w, s - size / 2, s + size / 2, d - size / 2, d + size / 2, z0, h, m);
@@ -249,6 +252,13 @@ export class Kit {
     // a parking level carries no windows: the generator draws its open bays (garageBay)
     if (shut === 'garage') return;
     if (this.lite) {
+      if (this.clearResidentialWindows && o.photoGlass && o.glazed) {
+        // Cheap depth for a large neighborhood. The solid back panel is behind
+        // the pane instead of blocking it at the facade plane.
+        this.panel(w, a, b, z0, z1, d - 0.26, o.daylightRecess?.wall ?? o.frame);
+        this.pane(w, a + .028, b - .028, z0 + .028, z1 - .028, d - .055, true, true);
+        return;
+      }
       this.panel(w, a - 0.05, b + 0.05, z0 - 0.05, z1 + 0.05, d + 0.02, o.frame);
       this.pane(w, a, b, z0, z1, d + 0.04);
       return;
@@ -463,10 +473,33 @@ export class Kit {
    * Returns the height of the ridge above the eaves.
    */
   gable(f: Frame, s0: number, s1: number, d0: number, d1: number, zE: number, pitch: number, ridge: 's' | 'd',
-    o: { over: number | [number, number]; roof: Mat; wall?: Mat | null; frontWall?: Mat; fascia: Mat; ends?: [boolean, boolean]; rearHipRun?: number }): number {
+    o: { over: number | [number, number]; roof: Mat; wall?: Mat | null; frontWall?: Mat; fascia: Mat; ends?: [boolean, boolean]; rearHipRun?: number; soffit?: Mat }): number {
     const [OE, OR] = typeof o.over === 'number' ? [o.over, o.over] : o.over;
     const drop = pitch * OE, F = 0.2;
     const ends = o.ends ?? [true, true];
+    if (o.soffit && !o.rearHipRun) {
+      // Resolve both orientations in overhang coordinates. Rakes own the
+      // corners so the soffit strips meet without overlapping each other.
+      const [a0, a1, b0, b1] = ridge === 'd' ? [s0, s1, d0, d1] : [d0, d1, s0, s1];
+      const mid = (a0 + a1) / 2;
+      const p = (a: number, b: number) => {
+        const z = zE + pitch * Math.min(a - a0, a1 - a) - F;
+        return ridge === 'd' ? f.p3(a, b, z) : f.p3(b, a, z);
+      };
+      const returnStrip = (a: number, A: number, b: number, B: number) => {
+        const points = [p(a, b), p(a, B), p(A, B), p(A, b)];
+        this.flat(ridge === 'd' ? points : points.reverse(), o.soffit!);
+      };
+      if (OE > 0) {
+        returnStrip(a0 - OE, a0, b0, b1);
+        returnStrip(a1, a1 + OE, b0, b1);
+      }
+      if (OR > 0) for (const [i, b, B] of [[0, b0 - OR, b0], [1, b1, b1 + OR]]) {
+        if (!ends[i]) continue;
+        returnStrip(a0 - OE, mid, b, B);
+        returnStrip(mid, a1 + OE, b, B);
+      }
+    }
     if (ridge === 's') {
       const dm = (d0 + d1) / 2, rise = (pitch * (d1 - d0)) / 2, zR = zE + rise, zL = zE - drop;
       this.flat([f.p3(s0 - OR, d0 - OE, zL), f.p3(s1 + OR, d0 - OE, zL), f.p3(s1 + OR, dm, zR), f.p3(s0 - OR, dm, zR)], o.roof);

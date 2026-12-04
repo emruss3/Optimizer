@@ -23,8 +23,11 @@ export const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Develo
 export type SubTab = (typeof SUBTABS)[number];
 /** Edits by case, and the building program (the same for every case) when it was edited */
 import { LandAcquisition } from './LandAcquisition';
-import { landBasisLabel, type LandTerms } from './supportedLand';
-import { BudgetDetail, fetchBudgetTemplate, allocate, lineId } from './BudgetDetail';
+import type { LandTerms } from './supportedLand';
+import { BudgetDetail } from './BudgetDetail';
+import { exportRentalWorkbook } from './exportWorkbook';
+import { workbookFailure, type WorkbookFailure } from './exportFailure';
+import { WorkbookFailureNotice } from './WorkbookFailureNotice';
 export type Overrides = LandTerms & Partial<Record<CaseName, Partial<ModelValues>>> & { program?: ProgramEdits; budgetLines?: Record<string, number> };
 
 const n0 = (x: number, d = 0) => (Number.isFinite(x) ? x.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—');
@@ -56,6 +59,8 @@ export const FinancialsV5: React.FC<{
   planLine?: string | null;
   planKey?: string | null;
   onReprice?: () => void;
+  /** opens the current release when this tab's is gone, keeping the plan; a plain reload without it */
+  onNewRelease?: (() => void) | undefined;
   /** for tests: sources already fetched */
   initialSources?: SourcesState;
   /** the workspace's sources, case and edits, so Overview shows this tab's answer (audit db04c14) */
@@ -67,7 +72,7 @@ export const FinancialsV5: React.FC<{
   /** the selected view, kept by the workspace so it survives pricing */
   tab?: SubTab;
   onTab?: (t: SubTab) => void;
-}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, gsf, stories, stalls, planLine, planKey, onReprice, initialSources, ...ctl }) => {
+}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, gsf, stories, stalls, planLine, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
   const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
   const src = ctl.sources ?? srcInner;
   const [tabInner, setTabInner] = useState<SubTab>('Summary');
@@ -78,6 +83,7 @@ export const FinancialsV5: React.FC<{
   const overrides = ctl.overrides ?? overridesInner, setOverrides = ctl.onOverrides ?? setOverridesInner;
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
+  const [exportFailure, setExportFailure] = useState<WorkbookFailure | null>(null);
 
   useEffect(() => {
     if (initialSources || ctl.sources) return;
@@ -125,24 +131,13 @@ export const FinancialsV5: React.FC<{
     flash(error ? `Not saved: ${error.message}` : `Saved “${name}”. It reopens with this parcel.`);
   };
   const exportXlsx = async () => {
-    if (!basis || !values) return;
+    if (!planBasis || !fin) return;
+    setExportFailure(null);
     flash('Building the workbook…');
     try {
-      const { buildWorkbook, downloadWorkbook } = await import('./excelExport');
-      const budgetDetail = await fetchBudgetTemplate().then(t => {
-        const edits = overrides.budgetLines ?? {};
-        const hIds = t.hard.map(l => lineId('hard', l)), sIds = t.soft.map(l => lineId('soft', l));
-        const hA = allocate(model!.budget.hard, t.hard, hIds, edits), sA = allocate(model!.budget.soft, t.soft, sIds, edits);
-        return {
-          source: `${t.source.project}, ${t.source.document}`,
-          hard: t.hard.map((l, k) => ({ group: l.group ?? '', line: l.line, amount: hA[k]!, source: edits[hIds[k]!] != null ? 'Edited in the app' : `${t.source.project} schedule of values` })),
-          soft: t.soft.map((l, k) => ({ line: l.line, amount: sA[k]!, source: edits[sIds[k]!] != null ? 'Edited in the app' : `${l.chosen ? 'Chosen: ' : ''}${l.source ?? ''}` })),
-        };
-      }).catch(() => undefined);
-      const wb = await buildWorkbook({ budgetDetail, basis, landBasis: landBasisLabel(isOverridden('land'), overrides.askingPrice), askingPrice: overrides.askingPrice, cases: Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ModelValues>, current, address, zoning: zoning ?? null, planLine: planLine ?? null, fin: fin! });
-      await downloadWorkbook(wb, `${address.replace(/[^\w ]+/g, '').trim()} Proforma - ${current}.xlsx`);
+      await exportRentalWorkbook({ fin, planBasis, overrides, current, address, zoning: zoning ?? null, planLine: planLine ?? null });
       flash('Workbook downloaded: 17-tab format, live formulas, every input sourced on 07 Assumptions.');
-    } catch (e) { flash(`The workbook did not build: ${e instanceof Error ? e.message : String(e)}`); }
+    } catch (e) { setToast(null); setExportFailure(await workbookFailure(e)); }
   };
 
   if (src.status === 'error') return <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert" data-testid="fin5-error">The database inputs did not load: {src.error}. <button type="button" className="underline" onClick={() => setSrc({ status: 'idle' })}>Retry</button></p>;
@@ -196,6 +191,7 @@ export const FinancialsV5: React.FC<{
         </div>
       </div>
       {toast && <p className="rounded-lg bg-gray-900 px-3 py-2 text-sm text-white" role="status" data-testid="fin5-toast">{toast}</p>}
+      {exportFailure && <WorkbookFailureNotice failure={exportFailure} onRefresh={onNewRelease} testId="fin5-export-failed" />}
 
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-[14px]" data-testid="fin5-program">
         <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[12px] font-semibold text-blue-700">Plan-backed</span>

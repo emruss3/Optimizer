@@ -6,6 +6,10 @@
 import * as THREE from 'three';
 import siteAssets from './siteAssets.json';
 import { groundPhotoFinish } from './photoSurfaces';
+import { RESIDENTIAL_ROOF_SLOT, ROOF_TILE_M, shingleTexel } from './residentialRoofFinish';
+import { claddingTexel, isResidentialCladding, RESIDENTIAL_CLADDING, type ResidentialCladding } from './residentialCladding';
+import { poolWaterTexel } from './poolWaterFinish';
+import { attachPoolOptics } from './poolSurface';
 import type { Surface } from '../ui/renderModel';
 
 export type { Surface };
@@ -51,6 +55,28 @@ function finish(c: HTMLCanvasElement, w: number, h: number, colour: boolean): TH
   t.anisotropy = 8;
   if (colour) t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+let roofTilePixels: { color: Uint8ClampedArray; normal: Uint8ClampedArray } | undefined;
+function roofPixels() {
+  if (roofTilePixels) return roofTilePixels;
+  const s = 1024, mask = s - 1, count = s * s;
+  const color = new Uint8ClampedArray(count * 4), normal = new Uint8ClampedArray(count * 4);
+  const relief = new Float32Array(count);
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+    const i = y * s + x, k = i * 4, q = shingleTexel((x + 0.5) / s, (y + 0.5) / s);
+    color[k] = q.shade; color[k + 1] = q.shade - 2; color[k + 2] = q.shade - 3; color[k + 3] = 255;
+    relief[i] = q.relief;
+  }
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+    const k = (y * s + x) * 4;
+    const nx = (relief[y * s + ((x - 1) & mask)]! - relief[y * s + ((x + 1) & mask)]!) * 0.38;
+    const ny = (relief[((y + 1) & mask) * s + x]! - relief[((y - 1) & mask) * s + x]!) * 0.52;
+    const z = 1 / Math.hypot(nx, ny, 1);
+    normal[k] = 127.5 + nx * z * 127.5; normal[k + 1] = 127.5 + ny * z * 127.5;
+    normal[k + 2] = 127.5 + z * 127.5; normal[k + 3] = 255;
+  }
+  return roofTilePixels = { color, normal };
 }
 
 const DRAW: Record<Drawn, () => Tile> = {
@@ -284,7 +310,7 @@ const REVIEW_PHOTOS: Partial<Record<string, Photo>> = {
   ...siteAssets.textures, ...siteAssets.review_textures, siding: undefined, pavers: undefined,
 };
 
-type PhotoGlassKind = 'clear' | 'backed' | 'vehicle' | 'architecture';
+type PhotoGlassKind = 'clear' | 'backed' | 'vehicle' | 'architecture' | 'residential';
 
 /** Angle-dependent env reflection (and opacity for clear panes) used by building and vehicle glass. */
 export function attachPhotoGlass(m: THREE.MeshPhysicalMaterial, kind: PhotoGlassKind): void {
@@ -306,8 +332,9 @@ export function attachPhotoGlass(m: THREE.MeshPhysicalMaterial, kind: PhotoGlass
     return;
   }
 
-  const clear = kind === 'clear' || kind === 'architecture';
-  const arch = kind === 'architecture';
+  const residential = kind === 'residential';
+  const clear = kind === 'clear' || kind === 'architecture' || residential;
+  const arch = kind === 'architecture' || residential;
   m.roughness = arch ? 0.045 : clear ? 0.09 : 0.14;
   m.metalness = 0;
   m.ior = 1.5;
@@ -318,16 +345,16 @@ export function attachPhotoGlass(m: THREE.MeshPhysicalMaterial, kind: PhotoGlass
       float ppAngle = pow(1.0 - saturate(dot(normal, geometryViewDir)), 5.0);
       #ifdef USE_ENVMAP
         vec3 ppSceneReflection = getIBLRadiance(geometryViewDir, normal, ${arch ? '0.045' : clear ? '0.09' : '0.14'});
-        float ppReflection = mix(${arch ? '0.21' : '0.075'}, 0.68, ppAngle);
+        float ppReflection = mix(${residential ? '0.043' : arch ? '0.21' : '0.075'}, ${residential ? '0.88' : '0.68'}, ppAngle);
         ${clear ? `
           // Three blends the final fragment again by alpha. Divide the reflected
           // term by that alpha so that clear glass doesn't lose its reflection.
-          float ppAbsorption = 0.085 * (1.0 - ppReflection);
+          float ppAbsorption = ${residential ? '0.018' : '0.085'} * (1.0 - ppReflection);
           diffuseColor.a = ppReflection + ppAbsorption;
           outgoingLight = (ppSceneReflection * ppReflection + outgoingLight * ppAbsorption) / diffuseColor.a;
         ` : 'outgoingLight = mix(outgoingLight, ppSceneReflection, ppReflection);'}
       #else
-        ${clear ? 'diffuseColor.a = 0.16;' : ''}
+        ${clear ? `diffuseColor.a = ${residential ? '0.06' : '0.16'};` : ''}
       #endif
       #include <opaque_fragment>
     `);
@@ -379,7 +406,7 @@ export class Surfaces {
   pending: Array<Promise<void>> = [];
 
   /** Put the photograph of a surface, and its normal map, in place of the drawn pattern once they have loaded. */
-  private photograph(kind: string, m: THREE.MeshStandardMaterial): void {
+  private photograph(kind: string, m: THREE.MeshStandardMaterial, normalGain = 1): void {
     const entry = (this.photographic ? PHOTOS : REVIEW_PHOTOS)[kind];
     if (!entry || typeof document === 'undefined') return;
     const { tile_m: size, normal_strength: relief } = entry;
@@ -400,11 +427,37 @@ export class Surfaces {
       m.map = map;
       m.bumpMap = null;
       m.normalMap = normal;
-      m.normalScale.set(relief, relief);
+      m.normalScale.set(relief * normalGain, relief * normalGain);
       m.roughnessMap = roughness;
       m.roughness = roughness ? 1 : entry.roughness;
       m.needsUpdate = true;
     }));
+  }
+
+  private cladding(kind: ResidentialCladding): THREE.MeshStandardMaterial {
+    const { tile: [w, h], roughness, metalness } = RESIDENTIAL_CLADDING[kind];
+    const S = 512, mask = S - 1;
+    const [c, paint] = canvas(S), [n, relief] = canvas(S);
+    const image = paint.createImageData(S, S), normal = relief.createImageData(S, S);
+    const heights = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = y * S + x, k = i * 4, q = claddingTexel(kind, (x+.5)/S, 1-(y+.5)/S);
+      image.data[k] = image.data[k+1] = image.data[k+2] = q.shade;
+      image.data[k+3] = 255;
+      heights[i] = q.height;
+    }
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const k = (y * S + x) * 4;
+      const nx = (heights[y*S+((x-1)&mask)]! - heights[y*S+((x+1)&mask)]!) * S / (2*w);
+      const ny = (heights[((y+1)&mask)*S+x]! - heights[((y-1)&mask)*S+x]!) * S / (2*h);
+      const z = 127.5 / Math.hypot(nx, ny, 1);
+      normal.data[k] = 127.5 + nx*z; normal.data[k+1] = 127.5 + ny*z;
+      normal.data[k+2] = 127.5 + z; normal.data[k+3] = 255;
+    }
+    paint.putImageData(image, 0, 0); relief.putImageData(normal, 0, 0);
+    const map = finish(c, w, h, true), normalMap = finish(n, w, h, false);
+    this.photos.push(map, normalMap);
+    return new THREE.MeshStandardMaterial({ vertexColors: true, map, normalMap, roughness, metalness });
   }
 
   /** A matte, textured surface whose colour comes from the mesh's vertex colours. */
@@ -412,7 +465,17 @@ export class Surfaces {
     const hit = this.made.get(kind);
     if (hit) return hit;
     let m: THREE.Material;
-    if (kind === 'railing') {
+    if (isResidentialCladding(kind)) {
+      const material = this.cladding(kind);
+      // Preserve photographed fired-brick variation, not the overly clean
+      // fallback pattern. The registered normal follows its actual joints.
+      if (kind === 'residential-brick') this.photograph('brick', material, 1.32);
+      m = material;
+    } else if (kind === 'residential-ashlar') {
+      const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 });
+      this.photograph('ashlar', material, 1.36);
+      m = material;
+    } else if (kind === 'railing') {
       // thin bars with air between them: one bar to a 0.11 m tile
       const [c, x] = canvas(32);
       x.clearRect(0, 0, 32, 32);
@@ -423,35 +486,64 @@ export class Surfaces {
     } else if (kind === 'glassrail') {
       m = new THREE.MeshPhysicalMaterial({ color: 0xcfe2e0, transparent: true, opacity: 0.3, depthWrite: false, roughness: 0.04, metalness: 0, envMapIntensity: 1.3, side: THREE.DoubleSide });
     } else if (kind === 'pool-deck') {
-      const S = 256, random = rng(172);
+      const S = 384, random = rng(172);
       const [c, colour] = canvas(S), [b, relief] = canvas(S);
-      colour.fillStyle = '#8b8881'; colour.fillRect(0, 0, S, S);
-      relief.fillStyle = '#484848'; relief.fillRect(0, 0, S, S);
-      for (let row = 0; row < 4; row++) for (let col = -1; col < 4; col++) {
+      colour.fillStyle = '#b3ada0'; colour.fillRect(0, 0, S, S);
+      relief.fillStyle = '#8f8f8f'; relief.fillRect(0, 0, S, S);
+      for (let row = 0; row < 6; row++) for (let col = -1; col < 6; col++) {
         const x = col * 64 + (row % 2) * 32;
-        const shade = 197 + Math.floor(random() * 42);
-        colour.fillStyle = `rgb(${shade},${shade},${shade - 3})`;
+        const y = row * 64;
+        const shade = 222 + Math.floor(random() * 17);
+        colour.fillStyle = `rgb(${shade},${shade - 2},${shade - 7})`;
         colour.fillRect(x + 1, row * 64 + 1, 62, 62);
         relief.fillStyle = '#b6b6b6'; relief.fillRect(x + 1, row * 64 + 1, 62, 62);
+        // Fine mineral pits and diffuse bands in each stone, clipped to the
+        // laid piece so its joint stays crisp without a heavy black outline.
+        for (let i = 0; i < 75; i++) {
+          const px = x + 2 + random() * 58, py = y + 2 + random() * 59;
+          const stain = i < 12;
+          colour.fillStyle = stain ? 'rgba(115,92,66,0.08)' : 'rgba(120,106,84,0.12)';
+          colour.fillRect(px, py, stain ? Math.min(8 + random() * 17, x + 62 - px) : 1.2, stain ? 1.2 : 1);
+        }
       }
-      speckle(colour, S, 1600, 140, 250, random, 0.13);
-      const map = finish(c, 2.4, 2.4, true), bump = finish(b, 2.4, 2.4, false);
-      this.tiles.set(kind, { map, bump, bumpScale: 0.013, roughness: 0.87 });
-      m = new THREE.MeshStandardMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.013, roughness: 0.87 });
+      speckle(colour, S, 3300, 170, 250, random, 0.08);
+      const map = finish(c, 3.6, 3.6, true), bump = finish(b, 3.6, 3.6, false);
+      this.tiles.set(kind, { map, bump, bumpScale: 0.005, roughness: 0.83 });
+      const deck = new THREE.MeshStandardMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.005, roughness: 0.83 });
+      if (this.photographic) groundPhotoFinish(deck, 'pool-deck');
+      m = deck;
+    } else if (kind === 'pool-tile') {
+      const size = 128, random = rng(441);
+      const [c, color] = canvas(size), [h, relief] = canvas(size);
+      color.fillStyle = '#c6d3ce'; color.fillRect(0, 0, size, size);
+      relief.fillStyle = '#828282'; relief.fillRect(0, 0, size, size);
+      for (let y = 0; y < size; y += 32) for (let x = 0; x < size; x += 32) {
+        const t = 185 + Math.floor(random() * 48);
+        color.fillStyle = `rgb(${t - 13},${t},${t + 5})`;
+        color.fillRect(x + 1, y + 1, 30, 30);
+        relief.fillStyle = '#c2c2c2'; relief.fillRect(x + 1, y + 1, 30, 30);
+      }
+      const map = finish(c, .29, .29, true), bump = finish(h, .29, .29, false);
+      this.tiles.set(kind, { map, bump, bumpScale: .001, roughness: .30 });
+      m = new THREE.MeshStandardMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: .001, roughness: .30 });
     } else if (kind === 'pool-water') {
-      const [c, ctx] = canvas(128);
-      const image = ctx.createImageData(128, 128);
-      for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
-        const u = x / 128 * 2 * Math.PI, v = y / 128 * 2 * Math.PI;
-        const light = 163 + 24 * Math.sin(3 * u + 2 * v + Math.sin(2 * v)) + 20 * Math.sin(5 * v - u);
-        const i = (y * 128 + x) * 4;
-        image.data.set([light, light, light, 255], i);
+      const size = 192;
+      const [c, color] = canvas(size), [h, relief] = canvas(size);
+      const colorData = color.createImageData(size, size), heightData = relief.createImageData(size, size);
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const q = poolWaterTexel((x + .5) / size, (y + .5) / size);
+        const i = (y * size + x) * 4;
+        colorData.data[i] = colorData.data[i + 1] = colorData.data[i + 2] = q.color;
+        heightData.data[i] = heightData.data[i + 1] = heightData.data[i + 2] = q.height;
+        colorData.data[i + 3] = heightData.data[i + 3] = 255;
       }
-      ctx.putImageData(image, 0, 0);
-      const ripple = finish(c, 1.8, 1.8, false);
-      this.tiles.set(kind, { map: ripple, bump: ripple, bumpScale: 0.016, roughness: 0.2 });
-      m = new THREE.MeshPhysicalMaterial({ vertexColors: true, bumpMap: ripple, bumpScale: 0.016,
-        roughness: 0.2, metalness: 0.04, envMapIntensity: 0.75, clearcoat: 0.65, clearcoatRoughness: 0.15 });
+      color.putImageData(colorData, 0, 0); relief.putImageData(heightData, 0, 0);
+      const map = finish(c, 4.2, 4.2, true), bump = finish(h, 4.2, 4.2, false);
+      this.tiles.set(kind, { map, bump, bumpScale: 0.021, roughness: 0.24 });
+      const water = new THREE.MeshPhysicalMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.016,
+        roughness: 0.15, ior: 1.333, envMapIntensity: 0.85, clearcoat: 0.58, clearcoatRoughness: 0.12 });
+      attachPoolOptics(water);
+      m = water;
     } else if (kind === 'water') {
       m = new THREE.MeshPhysicalMaterial({ color: 0x3f8fa8, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.2, clearcoat: 1, clearcoatRoughness: 0.05 });
     } else if (kind === 'site-hatch') {
@@ -468,6 +560,14 @@ export class Surfaces {
       const map = finish(c, 2.7, 2.7, true);
       this.tiles.set(kind, { map, bump: map, bumpScale: 0, roughness: 1 });
       m = new THREE.MeshBasicMaterial({ vertexColors: true, map, transparent: true, opacity: 0.69, depthWrite: false });
+    } else if (kind === RESIDENTIAL_ROOF_SLOT) {
+      const [c, paint] = canvas(1024), [n, relief] = canvas(1024);
+      paint.putImageData(new ImageData(roofPixels().color.slice(), c.width), 0, 0);
+      relief.putImageData(new ImageData(roofPixels().normal.slice(), n.width), 0, 0);
+      const [w, h] = ROOF_TILE_M;
+      const map = finish(c, w, h, true), normalMap = finish(n, w, h, false);
+      this.photos.push(map, normalMap);
+      m = new THREE.MeshStandardMaterial({ vertexColors: true, map, normalMap, roughness: 0.87 });
     } else if (kind === 'interior-light') {
       m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.60, emissive: 0xffd8a8, emissiveIntensity: this.photographic ? 0.62 : 0 });
     } else if (kind === 'ashlar' || kind === 'shake-cladding') {
@@ -517,15 +617,15 @@ export class Surfaces {
   }
 
   /** Thin glazing reflects more at grazing angles while letting the room read head-on. */
-  glass(clear = false, architecture = false): THREE.Material {
-    const slot = architecture ? 'glazing-photo' : clear ? 'glazing' : 'glass';
+  glass(clear = false, architecture = false, residential = false): THREE.Material {
+    const slot = residential ? 'residential-glazing' : architecture ? 'glazing-photo' : clear ? 'glazing' : 'glass';
     const hit = this.made.get(slot);
     if (hit) return hit;
     const m = new THREE.MeshPhysicalMaterial(clear
-      ? { color: 0x6e7a79, roughness: 0.12, metalness: 0, ior: 1.5, transparent: true, opacity: 0.28, depthWrite: false, envMapIntensity: 1.6 }
+      ? { color: 0x6e7a79, roughness: 0.12, metalness: 0, ior: 1.5, transparent: true, opacity: residential ? 0.06 : 0.28, depthWrite: false, envMapIntensity: 1.6 }
       : { vertexColors: true, color: 0xffffff, roughness: 0.07, metalness: 0.82, envMapIntensity: 1.5, clearcoat: 1, clearcoatRoughness: 0.05 });
-    if (this.photographic) attachPhotoGlass(m, architecture ? 'architecture' : clear ? 'clear' : 'backed');
-    else if (clear) attachFresnelOpacity(m, architecture ? 0.32 : 0.26, 0.8);
+    if (this.photographic) attachPhotoGlass(m, residential ? 'residential' : architecture ? 'architecture' : clear ? 'clear' : 'backed');
+    else if (clear) attachFresnelOpacity(m, residential ? 0.06 : architecture ? 0.32 : 0.26, 0.8);
     this.made.set(slot, m);
     return m;
   }

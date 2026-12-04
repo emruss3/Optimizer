@@ -29,6 +29,7 @@ export interface PoolAssessment {
   garageId: string | null;
   deckElevationFt: number;
   fit: PoolFit | null;
+  reservationSqFt: number | null;
   reason: string | null;
 }
 
@@ -49,10 +50,11 @@ export function assessPools(elements: Element[], project?: (p: number[]) => numb
   const area = (p: polygonClipping.MultiPolygon) => p.reduce((sum, r) => sum + polygonArea(r), 0);
   return candidates.map(el => {
     const pad = rings(el);
-    const base: PoolAssessment = { id: el.id, status: 'does-not-fit', support: 'unresolved', garageId: null, deckElevationFt: 0, fit: null, reason: null };
+    const base: PoolAssessment = { id: el.id, status: 'does-not-fit', support: 'unresolved', garageId: null, deckElevationFt: 0, fit: null, reservationSqFt: null, reason: null };
     const reject = (reason: string) => ({ ...base, reason });
     try {
       if (!massingDrawable(el) || polygonArea(pad) <= 0.01) return reject('The pool reservation has no usable boundary.');
+      base.reservationSqFt = Math.round(polygonArea(pad) / METERS_PER_FOOT ** 2);
       const touches = garages.filter(g => area(polygonClipping.intersection(pad, g.polygon)) > 0.0001);
       const support = el.properties?.poolLevel === 'grade' || el.properties?.atGrade === true ? 'grade'
         : el.properties?.poolLevel === 'garage-deck' ? 'garage-deck' : null;
@@ -64,7 +66,8 @@ export function assessPools(elements: Element[], project?: (p: number[]) => numb
         return reject('Pool reservation crosses the garage edge. Refit it wholly on the deck or move it clear of the garage.');
       if ((support === 'garage-deck' || garageId) && (!garage || (garageId && garage.element.id !== garageId)))
         return reject('The specified garage deck does not support the pool reservation.');
-      const fit = fitPool(pad);
+      const fit = el.properties?.poolDeckSizing === 'podium-furnished-fit'
+        ? fitPool(pad, true) ?? fitPool(pad) : fitPool(pad);
       if (garage) {
         base.support = 'garage-deck';
         base.garageId = garage.element.id;

@@ -89,6 +89,19 @@ export async function newerReleaseServed(fetcher: Fetcher = fetch, doc: Document
   return mine !== now;
 }
 
+/**
+ * Whether a failed late fetch was of a file a newer release replaced: true or false, or null when neither the file
+ * nor the release could be asked about. For the late parts fetched without `loadChunk` (an export's writer).
+ */
+export async function replacedByNewerRelease(err: unknown, fetcher: Fetcher = fetch, doc: Document = document): Promise<boolean | null> {
+  if (!isChunkLoadError(err)) return false;
+  if (err instanceof ChunkLoadError) return err.missing;
+  const served = await chunkStillServed(chunkUrlFrom(err), fetcher);
+  if (served === false) return true;
+  // the file answers, or the browser gave no address: the release itself says whether this tab is behind
+  return newerReleaseServed(fetcher, doc);
+}
+
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /**

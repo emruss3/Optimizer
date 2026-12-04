@@ -1118,6 +1118,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     return () => window.removeEventListener(RENDER_ACTION_EVENT, act);
   }, [referenceStudy, ready, scene.buildings.length, photo.status, makePhotoreal]);
   const hazards = new Set(data.polygons.map(p => p.hazard));
+  const missingHouseStreet = !!data.authoredHomes?.length && !data.roads.length &&
+    data.polygons.some(p => p.kind === 'driveway') && !data.polygons.some(p => p.kind === 'street' || p.mappedAlley);
 
   return (
     <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-google-status={googleActive ? googleCredits === null ? 'loading' : 'ready' : googleError ? 'error' : 'off'} data-satellite={googleActive ? 'google' : satelliteStatus === 'ready' && satellite ? 'true' : satelliteOn ? satelliteStatus : 'off'} data-satellite-source={googleActive ? 'google' : satellite?.source ?? ''} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
@@ -1135,6 +1137,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       {showy && (
       <div className="absolute top-2 left-2 flex flex-wrap items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm max-w-[min(100%,42rem)]">
         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Materials, planting, light and (unless satellite surroundings is on) the neighbours are illustration, not site data">{present ? 'Illustration · Present' : 'Illustration'}</span>
+        {missingHouseStreet && !present && <span className="text-amber-900" title="The plan shows the driveway, but the street it connects to is not in the mapped 3D geometry.">Street connection not mapped</span>}
         <select value={sunKey} onChange={e => setSunKey(e.target.value)} className="border border-gray-200 rounded px-1 py-0.5 bg-white" data-testid="sun-date" aria-label="Date of the sun study">
           {SUN_DATES.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
         </select>

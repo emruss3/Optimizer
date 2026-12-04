@@ -19,6 +19,7 @@ import { supabase } from '../../../lib/supabase';
 import { toCanvasPolygon } from './generateSfPlan';
 import polygonClipping from 'polygon-clipping';
 import { isOutdoorAmenityName, outdoorAmenityKind } from '../scene/outdoorAmenity';
+import { expandLargePoolDeck } from './largePoolDeck';
 import {
   attachParkingFacilityToElements,
   metricsFromParkingFacility,
@@ -1545,6 +1546,7 @@ export function seedFamilyPlanToElements(
   // stay candidate-only. Synthesized element envelopes are NOT street frontage
   // — pass source so reachable stays null (Eric review #285).
   const callerRing = opts.parcelRing ?? null;
+  if (expandLargePoolDeck(elements, units, callerRing)) flags.push('pool_deck_large_courtyard_fit');
   const synthesizedRing = callerRing ? null : envelopeRingFromElements(elements);
   const parcelRing = callerRing ?? synthesizedRing;
   const parcelRingSource = callerRing ? 'real' as const

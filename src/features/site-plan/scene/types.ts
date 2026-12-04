@@ -93,6 +93,10 @@ export interface ScenePoolStatus {
   support: 'grade' | 'garage-deck' | 'unresolved';
   deckElevationFt: number;
   waterSqFt: number | null;
+  /** Reserved deck outside the pool water. Includes coping and circulation. */
+  deckOutsideWaterSqFt: number | null;
+  loungers: number;
+  umbrellas: number;
   furnished: boolean;
   reason: string | null;
 }

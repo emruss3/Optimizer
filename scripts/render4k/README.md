@@ -44,6 +44,8 @@ Options after the job path: `--scale` (fraction of the job's resolution),
 | `anchors` | building corners and where each camera puts them at 1920 by 1080 in the browser |
 | `omitted` | what the live view draws that this file does not carry yet |
 
+Downloaded jobs from the 3D workspace include `pool-deck` and `pool-aerial` when the scheme draws water. Select either with `--cameras`. The eye-level recipe matches the live Pool Deck camera. The worker validates the four water corners against the same model, and leaves unsupported reservations out. Hosted jobs retain their original camera set.
+
 ## The ground
 
 Where the parcel has surveyed elevations (USGS 3DEP, a 20 ft grid over the

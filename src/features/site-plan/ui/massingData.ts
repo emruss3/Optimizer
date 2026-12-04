@@ -9,6 +9,7 @@ import { METERS_PER_FOOT } from '../../../engine/units';
 import { pointsAlongSegment, type Segment } from '../../../components/site-planner/planRendering';
 import { pointInPolygon, polygonArea } from '../scene/frame';
 import { buildingHeight } from '../scene/heights';
+import { residentialStreetTie } from './residentialStreetTie';
 import { buildingUse, pavementKind } from '../scene/buildScene';
 import { resolveHomeRender } from '../scene/homeRenderIdentity';
 import { assessPools, massingDrawable, massingFrame } from './architecture/poolPlanning';
@@ -44,6 +45,8 @@ export interface MassingPolygon {
   siteSurface?: boolean;
   /** The plan element's type, for a view that chooses its own materials. */
   kind?: string;
+  /** An allocated stormwater surface, not a surveyed basin section or waterline. */
+  stormwaterRole?: 'reservation' | 'basin-footprint';
   hazard?: 'wetland' | 'floodplain' | 'floodway' | 'slope';
   /** what the held land is (wetland, its buffer, a fill hold, a hillside), apart from its hatch */
   source?: ConstraintSource;
@@ -232,6 +235,14 @@ export function buildMassingData(
     .filter(el => poolById.get(el.id)?.support !== 'unresolved')
     .map(el => {
     const hazard = el.properties?.hazardKind;
+    const properties = (el.properties ?? {}) as Record<string, unknown>;
+    // Saved SF v1 drafts predate the role. Only the separate pond_wkt ID
+    // identifies a basin footprint. A generic pond designation is a hold.
+    const stormwaterRole = el.type === 'greenspace' && properties.kind === 'pond'
+      ? properties.stormwaterRole === 'basin-footprint' ||
+        (properties.stormwaterRole == null && /^sfv1-pond-\d+$/.test(el.id))
+        ? 'basin-footprint' : 'reservation'
+      : undefined;
     return {
       id: el.id,
       building: el.type === 'building',
@@ -239,6 +250,7 @@ export function buildMassingData(
       ...(el.type === 'building' && buildingUse(el) === 'house' ? { detached: true } : {}),
       kind: isModeledWalk(el) ? 'walk' : el.properties?.kind === 'pond' ? 'pond' : pavementKind(el) ?? el.type,
       ...(isMappedAlley(el) ? { mappedAlley: true, ...(/paver/i.test(String((el.properties as { surface?: unknown }).surface ?? '')) ? { alleyPavers: true } : {}) } : {}),
+      ...(stormwaterRole ? { stormwaterRole } : {}),
       ...(hazard === 'wetland' || hazard === 'floodplain' || hazard === 'floodway' || hazard === 'slope' ? { hazard } : {}),
       ...(isConstraintSource(el.properties?.constraintSource) ? { source: el.properties.constraintSource } : {}),
       ...(el.properties?.privateDrive === true || /private drive/i.test(el.name ?? '') ? { privateDrive: true } : {}),
@@ -467,7 +479,9 @@ export function buildMassingData(
         garage ? { ring: garage.ring, deckM: garage.deckM, over: properties?.overGarage === true } : null,
         { ...(outdoor ? { outdoor } : {}), pools,
           ...(pool ? { poolFit: pool.fit } : {}),
-          clubhouses: pool ? [...(pool.garageId ? [] : clubhouses),
+          clubhouses: pool ? [
+            ...buildings.filter(b => buildingUse(b) === 'amenity' && !propertiesOutdoor(b) &&
+              (deckUnder(b)?.id ?? null) === pool.garageId).flatMap(outlinePoints),
             ...hostedPoolFaces.filter(b => b.deck === pool.garageId).flatMap(b => b.points)] : clubhouses,
           hosted: properties?.groundFloorUse === 'amenity' });
       if (deck) {
@@ -721,7 +735,7 @@ export function buildMassingData(
   }
   // a car on about half of the driveways, along the drive
   for (const el of drawable) {
-    if (pavementKind(el) !== 'driveway') continue;
+    if (pavementKind(el) !== 'driveway' || el.properties?.homeManeuveringCourt === true) continue;
     const r = (el.geometry.coordinates[0] ?? []).map(m);
     if (r.length !== 5) continue;
     const [a, b, c, d] = r.slice(0, 4).map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]) as [[number, number], [number, number], [number, number], [number, number]];
@@ -757,17 +771,26 @@ export function buildMassingData(
   const fronts = ground?.parcelRing && ground.parcelRing.length >= 3 ? [[...ground.parcelRing, ground.parcelRing[0]!].map(q => { const v = m(q); return [v[0] ?? 0, v[1] ?? 0] as [number, number]; })] : [];
   const entries = polygons.filter(q => garageEntryIds.has(q.id ?? ''));
   const mouths = [
-    ...entries.map(q => streetConnection([ringOf(q)], roadLines, fronts)),
-    entries.length ? null : streetConnection(
+    ...entries.map(q => q.kind === 'driveway' && authoredHomes.length
+      ? (ground?.accessBreak ? null : residentialStreetTie(straightened(ringOf(q)), roadLines))
+      : streetConnection([ringOf(q)], roadLines, fronts)),
+    entries.length || authoredHomes.length ? null : streetConnection(
       polygons.filter(q => !q.building && !q.mappedAlley && !mappedRoads.has(q.id ?? '') && !structuredGarages.has(q.id ?? '') && PAVED.has(q.kind ?? '')).map(ringOf),
       roadLines, fronts),
   ].filter((x): x is Array<[number, number]> => !!x);
   let apronN = 0;
   for (const mouth of mouths) {
     const drawn = polygons.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(p => p.polygon);
-    for (const polygon of exposedApron(mouth, drawn)) {
-      polygons.push({ id: apronN ? `illustration:street-connection:${apronN}` : 'illustration:street-connection', kind: 'drive', polygon,
-        ramp: { mouth: [mouth[0]!, mouth[1]!], lengthM: Math.hypot(mouth[3]![0] - mouth[0]![0], mouth[3]![1] - mouth[0]![1]) },
+    const parts = exposedApron(mouth, drawn);
+    if (authoredHomes.length) {
+      // A display tie-in cannot cross a known hold or any building footprint.
+      const keepOut = polygons.filter(p => p.building || !!p.hazard).map(p => p.polygon);
+      const cleared = exposedApron(mouth, [...drawn, ...keepOut]);
+      if (parts.reduce((a,p) => a + polygonArea(p), 0) - cleared.reduce((a,p) => a + polygonArea(p), 0) > 0.01) continue;
+    }
+    for (const polygon of parts) {
+      polygons.push({ id: apronN ? `illustration:street-connection:${apronN}` : 'illustration:street-connection', kind: authoredHomes.length ? 'driveway' : 'drive', polygon,
+        ...(!authoredHomes.length && mouth.length >= 4 ? { ramp: { mouth: [mouth[0]!, mouth[1]!] as [[number, number], [number, number]], lengthM: Math.hypot(mouth[3]![0] - mouth[0]![0], mouth[3]![1] - mouth[0]![1]) } } : {}),
         elevation: 0.15, color: TYPE_COLORS.circulation ?? [150, 150, 150, 255], label: 'Drive apron (illustration)' });
       apronN++;
     }
