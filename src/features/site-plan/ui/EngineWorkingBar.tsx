@@ -1,0 +1,72 @@
+/**
+ * While the engine is still working on the layout, the page says so (owner, 12-04: "If the engine is working to change
+ * the layout, you should have a loading bar showing that it's still working"). On a large parcel the first plan takes
+ * ~35 s and the comparison of street layouts ~80 s more before a note's pattern can take the sheet; until then the
+ * drawing on screen is not the final answer, and nothing said so.
+ */
+import React, { useEffect, useState } from 'react';
+
+export type EngineWork =
+  | { kind: 'drawing' }
+  | { kind: 'comparing'; note?: string | null }
+  | { kind: 'placing'; what?: string | null }
+  | { kind: 'searching'; done: number; total: number };
+
+/** What the engine is doing, in the order it matters to the person looking at the sheet; null when it is idle. */
+export function engineWork(s: {
+  drawing: boolean;
+  competition: 'loading' | 'done' | 'error' | null | undefined;
+  placing: string | null;
+  deep: { done: boolean; stopped: boolean; triesDone: number; triesTotal: number } | null | undefined;
+  notePattern?: string | null;
+}): EngineWork | null {
+  if (s.drawing) return { kind: 'drawing' };
+  if (s.placing != null) return { kind: 'placing', what: s.placing };
+  if (s.competition === 'loading') return { kind: 'comparing', note: s.notePattern ?? null };
+  if (s.deep && !s.deep.done && !s.deep.stopped) return { kind: 'searching', done: s.deep.triesDone, total: s.deep.triesTotal };
+  return null;
+}
+
+export function engineWorkText(w: EngineWork): string {
+  switch (w.kind) {
+    case 'drawing': return 'The engine is drawing the plan…';
+    case 'comparing': return w.note
+      ? `The engine is comparing street layouts with your note applied (${w.note.replace(/_/g, ' ')}). The layout on screen may still change.`
+      : 'The engine is comparing street layouts. The layout on screen may still change.';
+    case 'placing': return `Putting the ${w.what ? `${w.what} ` : ''}layout on the sheet…`;
+    case 'searching': return `The engine is still searching for a layout with more lots${w.total > 0 ? ` (try ${Math.min(w.done, w.total)} of ${w.total})` : ''}. A better one replaces this plan when found.`;
+  }
+}
+
+export function EngineWorkingBar({ work }: { work: EngineWork | null }) {
+  const key = work ? work.kind : null;
+  const [since, setSince] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  // the clock restarts when the engine moves on to a different step
+  useEffect(() => { setSince(key ? Date.now() : null); }, [key]);
+  useEffect(() => {
+    if (!key) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [key]);
+  if (!work) return null;
+  const secs = since != null ? Math.max(0, Math.round((now - since) / 1000)) : 0;
+  const pct = work.kind === 'searching' && work.total > 0 ? Math.round((100 * Math.min(work.done, work.total)) / work.total) : null;
+  return (
+    <div role="status" aria-live="polite" data-testid="engine-working" data-kind={work.kind}
+      className="border-y border-blue-200 bg-blue-50 px-4 py-1.5 text-xs text-blue-900">
+      <div className="flex items-center justify-between gap-3">
+        <span>{engineWorkText(work)}</span>
+        <span className="shrink-0 tabular-nums text-blue-700">{secs} s</span>
+      </div>
+      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-blue-100" role="progressbar" aria-label="The engine is working on the layout"
+        {...(pct != null ? { 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct } : { 'aria-valuetext': `${secs} seconds` })}>
+        {pct != null
+          ? <div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${Math.max(4, pct)}%` }} />
+          : <div className="h-full w-1/3 rounded-full bg-blue-600" style={{ animation: 'planFeedbackSlide 1.2s ease-in-out infinite' }} />}
+      </div>
+    </div>
+  );
+}
+
+export default EngineWorkingBar;

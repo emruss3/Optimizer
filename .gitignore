@@ -17,3 +17,6 @@ battery-out/
 /out/
 __pycache__/
 public/fonts/om/
+
+# agent worktrees (isolated copies of the repo)
+.claude/worktrees/

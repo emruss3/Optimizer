@@ -78,6 +78,8 @@ import {
   type SfV1Options, type SfV1Summary, type SfV1Response, type SfV1Site, type SfV1CandidatesResponse, bestRequestedOf } from './api/sfV1Plan';
 import { offerIsCurrent, ownsPlan } from './planOwnership';
 import { SfV1Panel } from './ui/SfV1Panel';
+import { EngineWorkingBar, engineWork } from './ui/EngineWorkingBar';
+import { fetchHeightLimitStories } from './api/heightLimit';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
 import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, restoreHomeAssignments, stampHomeAssignment, type HomeAssignment } from './housing/carry';
 import { detachedHouses, houseEligibility, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
@@ -437,6 +439,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // for (a lot module, the floodway-only fill scenario) — never the default.
   const [sfV1Summary, setSfV1Summary] = useState<SfV1Summary | null>(null);
   const [sfV1Override, setSfV1Override] = useState<SfV1Options>({});
+  // the code's height limit in stories (a residential district often records no limit in feet), for suggesting homes
+  const [heightStories, setHeightStories] = useState<{ fid: number; stories: number | null } | null>(null);
+  const heightStoriesRef = useRef<number | null>(null);
   const sfV1OverrideRef = useRef<SfV1Options>({});
   /** The elements the engine last put on the sheet (renderSfV1Answer), and whether the user has saved, exported or sent
    *  feedback on the plan since: together they say when a late search result must be offered, not swapped in. */
@@ -2178,7 +2183,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       setHomeCarry(null);
     }
     // Use the boundary of this solve, never the previous scene's boundary.
-    const starters = placeStarterHomesWithReport(planElements, boundary, plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft);
+    const starters = placeStarterHomesWithReport(planElements, boundary, { ft: plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft, stories: heightStoriesRef.current });
     planElements = starters.elements;
     setStarterReport({ parcel: parcelIdStr, report: starters.report, skipped: starters.skipped, pending: starters.deferred ? planElements : undefined });
     setPlanOutput(planElements, answerMetrics);
@@ -2231,7 +2236,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   };
 
   // what the engine applied from feedback on this parcel's competition (release feedback-steer-sf-1)
-  const [sfEngineFeedback, setSfEngineFeedback] = useState<{ fid: number; line: ReturnType<typeof engineFeedbackLine> } | null>(null);
+  const [sfEngineFeedback, setSfEngineFeedback] = useState<{ fid: number; fb: Parameters<typeof engineFeedbackLine>[0] } | null>(null);
+  // the competition's best being put on the sheet (fetching its site layers, fitting houses): the layout is about to change
+  const [sfAutoPlacing, setSfAutoPlacing] = useState<string | null>(null);
   const runCompetition = useCallback((fid: number, opt: SfV1Options) => {
     const seq = ++competitionSeqRef.current;
     deepOfferRef.current = null;
@@ -2246,7 +2253,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         return;
       }
       sfV1CandidatesRef.current = r.data;
-      setSfEngineFeedback({ fid, line: engineFeedbackLine(r.data.feedback) });
+      setSfEngineFeedback({ fid, fb: r.data.feedback });
       setSfV1Competition({ state: 'done', data: summarizeCandidates(r.data), error: null });
       // 2026-11-04 (1019 Hitt Ln: 0 lots by the default grammar, 19 by the
       // grid; five of ten parcels like it): when the default answer draws no
@@ -2273,7 +2280,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         const best = r.data.best;
         // The deep search starts once the sheet has settled on the best (or refused it): it reads the label on the
         // sheet to tell the user's own choice from this one, and counts the best's lots only if the sheet took it.
+        setSfAutoPlacing(typeof best.pattern === 'string' ? best.pattern : auto.requested);
         void renderSfV1Ref.current(best, opt, auto.requested, () => seq === competitionSeqRef.current).then(applied => {
+          setSfAutoPlacing(null);
           if (seq !== competitionSeqRef.current) return;
           if (applied.accepted) {
             setSfV1AutoBest(auto);
@@ -3838,6 +3847,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Whether a street reaches the parcel: the engine's access reading (on every plan and competition answer
   // from g21) once an answer is in, the frontage layer until then. The two disagree where the frontage
   // layer takes an edge no neighbour shares for a street (262 Martingale Dr: 404 ft of railroad).
+  // what the engine is still doing to the layout, shown above the drawing (owner, 12-04)
+  const sfEngineBusy = sfV1Competition?.state === 'loading' || sfAutoPlacing != null;
+  const engineWorkNow = engineWork({
+    drawing: isGenerating || isGeneratingLots,
+    competition: sfV1Competition?.state ?? null,
+    placing: sfAutoPlacing,
+    deep: sfV1Deep,
+    notePattern: typeof sfV1Override?.pattern === 'string' ? sfV1Override.pattern : null,
+  });
+  const sfEngineLine = sfEngineFeedback && sfEngineFeedback.fid === contextOgcFid ? engineFeedbackLine(sfEngineFeedback.fb, sfV1Shown) : null;
   const engineAccess = sfV1Summary?.access ?? (sfV1Competition?.state === 'done' ? sfV1Competition.data?.access ?? null : null);
   const noStreetAccess = engineAccess ? isNoStreetAccess(engineAccess) : frontage?.landlocked === true;
   const accessNote = accessBanner(engineAccess, frontage?.landlocked === true);
@@ -4027,14 +4046,24 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return pct == null ? null : { pct, deltaSf: Math.round(nowSf - sfImperviousBaseSf) };
   }, [sfImperviousBaseSf, sfV1Summary, displayElements]);
   const homeHeightLimitFt = plannerCtx?.solver_brief.hard_constraints.max_height_ft ?? null;
+  useEffect(() => {
+    if (contextOgcFid == null) return;
+    let live = true;
+    void fetchHeightLimitStories(contextOgcFid).then(stories => { if (live) setHeightStories({ fid: contextOgcFid, stories }); });
+    return () => { live = false; };
+  }, [contextOgcFid]);
+  const homeHeightStories = heightStories && heightStories.fid === contextOgcFid ? heightStories.stories : null;
+  heightStoriesRef.current = homeHeightStories;
+  const homeHeightLimit = useMemo(() => ({ ft: homeHeightLimitFt, stories: homeHeightStories }), [homeHeightLimitFt, homeHeightStories]);
+  const homeHeightKnown = homeHeightLimitFt != null || homeHeightStories != null;
   // the solve finished before the parcel's height limit arrived: suggest homes now, once, if the plan is untouched
   useEffect(() => {
     if (!starterReport || starterReport.parcel !== parcelIdStr || !starterReport.skipped?.includes('height limit')) return;
-    if (homeHeightLimitFt == null || homeHistory) return;
-    const starters = placeStarterHomesWithReport(elements, starterBoundary(parcel?.geometry as Polygon | MultiPolygon | undefined), homeHeightLimitFt);
+    if (!homeHeightKnown || homeHistory) return;
+    const starters = placeStarterHomesWithReport(elements, starterBoundary(parcel?.geometry as Polygon | MultiPolygon | undefined), homeHeightLimit);
     setStarterReport({ parcel: parcelIdStr, report: starters.report, skipped: starters.skipped, pending: starters.deferred ? elements : undefined });
     if (starters.elements !== elements) { setPlanOutput(starters.elements, metrics); engineElementsRef.current = starters.elements; }
-  }, [homeHeightLimitFt, starterReport, parcelIdStr, homeHistory, elements, metrics, parcel?.geometry, setPlanOutput]);
+  }, [homeHeightKnown, homeHeightLimit, starterReport, parcelIdStr, homeHistory, elements, metrics, parcel?.geometry, setPlanOutput]);
   // A plan over 24 lots: the same screening in slices, so the page stays responsive ("houses on all
   // plans"). It applies only to the plan it started on: any edit, home change or new solve drops it.
   const homeHistoryRef = useRef(homeHistory);
@@ -4047,7 +4076,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     let live = true;
     const parcelAt = parcelIdStr;
     const isCurrent = () => live && elementsRef.current === base && !homeHistoryRef.current;
-    void placeStarterHomesInBackground(base, starterBoundary(parcel?.geometry as Polygon | MultiPolygon | undefined), homeHeightLimitFt, isCurrent).then(r => {
+    void placeStarterHomesInBackground(base, starterBoundary(parcel?.geometry as Polygon | MultiPolygon | undefined), homeHeightLimit, isCurrent).then(r => {
       if (!live) return;
       if (!r) {
         setStarterReport(prev => prev?.pending === base ? { parcel: parcelAt, report: [], skipped: 'the plan changed before the home screening finished; choose homes in Buildable plans' } : prev);
@@ -4101,9 +4130,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Separate, disposable 3D scene. Never feed the preview back into the solver, schedule, or save flow.
   const [homePreviewChoice, setHomePreviewChoice] = useState<{ parcel: string; enabled: boolean } | null>(null);
   const previewScope = useMemo(() => ({
-    parcel: parcelIdStr, elements: baseElements, boundary: homeStudioBoundary, height: homeHeightLimitFt,
+    parcel: parcelIdStr, elements: baseElements, boundary: homeStudioBoundary, height: homeHeightLimit,
     pads: baseElements.filter(e => isProvisionalPad(e) && !e.properties.townhome && e.properties.housingAssignmentLocked !== true).length,
-  }), [parcelIdStr, baseElements, homeStudioBoundary, homeHeightLimitFt]);
+  }), [parcelIdStr, baseElements, homeStudioBoundary, homeHeightLimit]);
   const [homePreviewResult, setHomePreviewResult] = useState<{
     scope: typeof previewScope; result: StarterResult; complete: boolean;
   } | null>(null);
@@ -4111,7 +4140,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     && previewScope.pads > 0 && !isGenerating && !isGeneratingLots && !starterReport?.pending;
   const previewEnabled = canPreviewHomes && (homePreviewChoice?.parcel === parcelIdStr
     ? homePreviewChoice.enabled
-    : homeHeightLimitFt == null && starterReport?.parcel === parcelIdStr && !!starterReport.skipped?.includes('height limit'));
+    : !homeHeightKnown && starterReport?.parcel === parcelIdStr && !!starterReport.skipped?.includes('height limit'));
   const showHomePreview = previewEnabled && viewMode === '3d' && projectTab === 'planner' && !activeHome;
   const currentHomePreview = showHomePreview && homePreviewResult?.scope === previewScope ? homePreviewResult : null;
   const screenedHomes = currentHomePreview?.result ?? null;
@@ -5461,7 +5490,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     { key: 'summary', label: 'Executive summary', status: scene ? 'included' : 'pending', detail: scene ? 'Generated inside the audience OM deck (investment overview).' : 'Draw a plan first.' },
     { key: 'market', label: 'Site & market', status: impactState.status === 'done' ? 'included' : 'pending', detail: impactState.status === 'done' ? 'Rent comps feed the proforma and the OM program slide; full CoStar-style market pages are not written yet.' : 'Price the plan so rent comps can feed the OM.' },
     { key: 'plans', label: 'Site plan & sections', status: scene ? 'included' : 'pending', detail: scene ? 'The exhibit set: site plan, aerial view, section and street profiles.' : 'Draw a plan first.' },
-    { key: 'renders', label: 'Renderings', status: stillState.status === 'done' ? 'included' : 'pending', detail: stillState.status === 'done' ? 'Hero massing still, site plan, and assigned home floor plans / elevations attach to the OM when available.' : 'Hero massing pending — floor plans and elevations attach when concept homes are assigned.' },
+    { key: 'renders', label: 'Renderings', status: stillState.status === 'done' && !omHero.busy ? 'included' : 'pending', detail: stillState.status === 'done' ? 'Hero massing still, site plan, and assigned home floor plans / elevations attach to the OM when available.' : 'Hero massing pending — floor plans and elevations attach when concept homes are assigned.',
+      // how far along the pictures are (owner, 12-04: "The renderings seem to take the longest")
+      progress: omHero.busy
+        ? { done: omHero.progress?.done ?? 0, total: omHero.progress?.total ?? 0, label: 'Taking views' }
+        : stillState.status === 'loading' ? { done: 0, total: 0, label: 'Rendering the still' } : null },
     { key: 'financials', label: 'Financials & sensitivity', status: impactState.status === 'done' ? 'included' : 'pending', detail: impactState.status === 'done' ? `The proforma for this revision (${assumptionsLabel(financialsOpt)}).` : 'Price the plan in Financials.' },
     { key: 'diligence', label: 'Open diligence', status: displayElements.length ? 'included' : 'pending', detail: displayElements.length ? 'The Code Compliance findings and their evidence.' : 'Nothing is checked until a plan is drawn.' },
   ];
@@ -5727,12 +5760,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 max-w-full">
-        {sfEngineFeedback?.line && sfEngineFeedback.fid === contextOgcFid && (
+        {sfEngineLine && (
           <span
-            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] ${sfEngineFeedback.line.state === 'on' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}
-            data-testid="feedback-engine" data-state={sfEngineFeedback.line.state}
+            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] ${sfEngineLine.state === 'on' ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}
+            data-testid="feedback-engine" data-state={sfEngineLine.state}
           >
-            {sfEngineFeedback.line.text}
+            {sfEngineLine.text}
           </span>
         )}
         <PlanFeedback
@@ -5740,7 +5773,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           zoning={typeof parcel.zoning === 'string' ? parcel.zoning : null}
           product={feedbackProduct}
           leversProduct={podiumOnSheet ? 'multifamily_podium' : feedbackProduct}
-          redrawing={isGenerating || isGeneratingLots || plannerLoading}
+          redrawing={isGenerating || isGeneratingLots || plannerLoading || sfEngineBusy}
           run={feedbackRun}
           generator={planLineage?.generatorVersion ?? null}
           revision={scene?.identity.planRevision ?? null}
@@ -5928,6 +5961,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           <button type="button" className="underline disabled:opacity-40 disabled:no-underline" disabled={!homeHistory.past.length} onClick={() => stepHomeHistory('undo')}>Undo home change</button>
           <button type="button" className="underline disabled:opacity-40 disabled:no-underline" disabled={!homeHistory.future.length} onClick={() => stepHomeHistory('redo')}>Redo</button>
         </span></div>}
+      <EngineWorkingBar work={engineWorkNow} />
       {recovery && !isGenerating && !isGeneratingLots && <div role="status" data-testid="plan-recovery" className="flex flex-wrap items-center justify-between gap-2 border-y border-sky-200 bg-sky-50 px-4 py-1.5 text-xs text-sky-950">
         <span><strong>A copy of this plan from before the update is kept in this browser</strong> (taken {new Date(recovery.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}{recovery.revision ? `, revision ${recovery.revision.slice(0, 8)}` : ''}). The plan on screen is a fresh solve.</span>
         <span className="flex gap-3">
@@ -5973,7 +6007,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 ? `${previewedHomeCount} of ${previewScope.pads} unassigned lots show catalog models for preview only.`
                 : 'No catalog model cleared the geometry checks. Unassigned lots still show generic massing.'}
             {showHomePreview && !previewComplete && previewedHomeCount > 0 && ' Checking remaining lots…'}
-            {showHomePreview && previewedHomeCount > 0 && ` Existing assignments and site checks are unchanged.${previewScope.height == null ? ' Parcel height limit not verified.' : ''}`}
+            {showHomePreview && previewedHomeCount > 0 && ` Existing assignments and site checks are unchanged.${!homeHeightKnown ? ' Parcel height limit not verified.' : ''}`}
           </span>
           <button type="button" className="font-medium underline"
             onClick={() => showHomePreview ? setHomePreviewChoice({ parcel: parcelIdStr, enabled: false }) : openHomePreview()}>

@@ -43,16 +43,29 @@ export type StarterResult = { elements: Element[]; report: StarterReport[]; skip
 
 type ScreeningMode = 'starter' | 'preview';
 
+/** The parcel's recorded height limit: in feet, in stories, or both. A residential district often states it in stories
+ *  only (Metro Nashville R6, 17.12.020A: 3 stories); a limit in stories screens a design by its number of floors
+ *  (owner, 12-04: "OUr home designs should be loading, not random boxed houses" — with no limit in feet nothing was
+ *  suggested and every lot showed generic massing). */
+export type HeightLimit = number | { ft?: number | null; stories?: number | null } | null | undefined;
+const limitParts = (l: HeightLimit): { ft: number | null; stories: number | null } => {
+  const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
+  if (typeof l === 'number' || l == null) return { ft: ok(l) ? l : null, stories: null };
+  return { ft: ok(l.ft) ? l.ft : null, stories: ok(l.stories) ? l.stories : null };
+};
+/** Whether a limit is recorded at all, in either unit. */
+export const hasHeightLimit = (l: HeightLimit): boolean => { const p = limitParts(l); return p.ft != null || p.stories != null; };
+
 /** What the screening needs, or why it cannot run. */
-function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, maxHeightFt: number | null | undefined, mode: ScreeningMode):
+function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, limit: HeightLimit, mode: ScreeningMode):
   { houses: Element[]; height: number | null; candidates: ReturnType<typeof findHome>[] } | { skipped: string } {
-  const height = maxHeightFt != null && Number.isFinite(maxHeightFt) && maxHeightFt > 0 ? maxHeightFt : null;
+  const { ft: height, stories } = limitParts(limit);
   if (!siteBoundary) return { skipped: 'the parcel boundary is not a single polygon, so no lot could be screened' };
   // the height limit is required data: without it nothing is suggested (manual choice still works)
-  if (height == null && mode === 'starter') return { skipped: 'no height limit is recorded for this parcel yet, so no home was suggested automatically' };
+  if (height == null && stories == null && mode === 'starter') return { skipped: 'no height limit is recorded for this parcel yet, so no home was suggested automatically' };
   const candidates = STARTERS.flatMap(id => {
     const design = findHome(id);
-    return design && (height === null || roofHeight(design) <= height) ? [design] : [];
+    return design && (height === null || roofHeight(design) <= height) && (stories === null || design.levels.length <= stories) ? [design] : [];
   });
   return { houses: residentialHomes(elements), height, candidates };
 }
@@ -120,7 +133,7 @@ function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: {
 export function placeStarterHomesWithReport(
   elements: Element[],
   siteBoundary: Element['geometry'] | null,
-  maxHeightFt: number | null | undefined,
+  maxHeightFt: HeightLimit,
   syncLots = MAX_PILOT_LOTS,
 ): StarterResult {
   const prep = prepare(elements, siteBoundary, maxHeightFt, 'starter');
@@ -136,7 +149,7 @@ export function placeStarterHomesWithReport(
 export async function placeStarterHomesInBackground(
   elements: Element[],
   siteBoundary: Element['geometry'] | null,
-  maxHeightFt: number | null | undefined,
+  maxHeightFt: HeightLimit,
   isCurrent: () => boolean,
   sliceMs = 12,
 ): Promise<StarterResult | null> {
@@ -148,7 +161,7 @@ export async function placeStarterHomesInBackground(
 export function previewStarterHomesInBackground(
   elements: Element[],
   siteBoundary: Element['geometry'] | null,
-  maxHeightFt: number | null | undefined,
+  maxHeightFt: HeightLimit,
   isCurrent: () => boolean,
   sliceMs = 12,
   onProgress?: (partial: StarterResult) => void,
@@ -159,7 +172,7 @@ export function previewStarterHomesInBackground(
 async function screenInBackground(
   elements: Element[],
   siteBoundary: Element['geometry'] | null,
-  maxHeightFt: number | null | undefined,
+  maxHeightFt: HeightLimit,
   isCurrent: () => boolean,
   sliceMs: number,
   mode: ScreeningMode,
@@ -185,7 +198,7 @@ async function screenInBackground(
 export function placeStarterHomes(
   elements: Element[],
   siteBoundary: Element['geometry'] | null,
-  maxHeightFt: number | null | undefined,
+  maxHeightFt: HeightLimit,
 ): Element[] {
   return placeStarterHomesWithReport(elements, siteBoundary, maxHeightFt).elements;
 }

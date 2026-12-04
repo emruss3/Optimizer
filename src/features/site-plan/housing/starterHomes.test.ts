@@ -1,3 +1,4 @@
+import { findHome } from './originalDesigns';
 import { describe, expect, it } from 'vitest';
 import type { Element } from '../../../engine/types';
 import fixture from '../api/__fixtures__/delk-675423.json';
@@ -62,6 +63,19 @@ describe('starter homes on the captured Delk five-lot layout', () => {
     expect(placeStarterHomes(base, boundingTestParcel(base), null)).toBe(base);
     expect(placeStarterHomes(base, boundingTestParcel(base), 1)).toBe(base);
     expect(homesSchedule(base).rows.every(row => row.design === PROVISIONAL_PAD && row.beds === null)).toBe(true);
+  });
+  it('a limit recorded in stories only still suggests homes (owner, 12-04: R6 is 3 stories, no limit in feet)', () => {
+    const base = plan();
+    const boundary = boundingTestParcel(base);
+    const r = placeStarterHomesWithReport(base, boundary, { ft: null, stories: 3 });
+    expect(r.skipped).toBeNull();
+    expect(r.report.some(row => row.placed)).toBe(true);
+    // a one-story limit admits only one-story designs
+    const one = placeStarterHomesWithReport(base, boundary, { ft: null, stories: 1 });
+    const ids = one.elements.map(e => e.properties.housingDesignId).filter((x): x is string => typeof x === 'string');
+    expect(ids.every(id => (findHome(id)?.levels.length ?? 9) <= 1)).toBe(true);
+    // neither unit recorded: nothing is suggested
+    expect(placeStarterHomesWithReport(base, boundary, { ft: null, stories: null }).skipped).toMatch(/no height limit/);
   });
   it('leaves a plan over the solve-time limit for the background pass, which gives the same homes', async () => {
     const base = plan();

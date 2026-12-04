@@ -157,7 +157,7 @@ const pause = () => new Promise<void>(resolve => setTimeout(resolve, 0));
  * Take the model views for a plan. One model and one renderer serve every picture; each is drawn at its slot's own
  * size, so nothing is cropped from a picture taken for another place.
  */
-export async function renderHeroShots(data: MassingData, opts: { signal?: AbortSignal } = {}): Promise<HeroModelViews> {
+export async function renderHeroShots(data: MassingData, opts: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void } = {}): Promise<HeroModelViews> {
   const light = renderQuality() === 'light';
   await loadTreeKit();
   const model = buildSiteModel(data, { light, markSite: true });
@@ -166,18 +166,24 @@ export async function renderHeroShots(data: MassingData, opts: { signal?: AbortS
   try {
     await Promise.all([model.ready, stage.ready]);
     const takes = heroTakes(model, data);
+    // how far along the views are, for the Documents page (owner, 12-04: "a progress bar that shows how far along they are")
+    const total = 6 + takes.views.length;
+    let done = 0;
+    opts.onProgress?.(0, total);
     const [dx, dy, dz] = sunPosition(172, 9, data.origin.latDeg).direction;
     const modelSun: [number, number, number] = [-dx, -dy, -dz];
     const take = async (t: Take): Promise<OmShot | null> => {
-      if (!t.shot || opts.signal?.aborted) return null;
+      if (!t.shot || opts.signal?.aborted) { opts.onProgress?.(++done, total); return null; }
       try {
         stage.setSize(t.w, t.h);
         stage.setSun(t.modelSun ? modelSun : sunOverShoulder(t.shot));
         stage.render(cameraFor(t.shot, t.w, t.h, model.extent, !!t.eyeLevel));
         const src = stage.renderer.domElement.toDataURL('image/jpeg', 0.88);
         await pause();
+        opts.onProgress?.(++done, total);
         return { src, w: t.w, h: t.h, ...(t.caption ? { caption: t.caption } : {}), ...(t.eyeLevel ? { eyeLevel: true } : {}) };
       } catch {
+        opts.onProgress?.(++done, total);
         return null;
       }
     };
