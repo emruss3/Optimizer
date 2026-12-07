@@ -165,7 +165,7 @@ export const DOGWOOD_V4: HomeDesign = {
     sha256: '3a00d6da2b00b3027122e5ca065457be1ddf866fdb30f7877918d7d0f22d2a3d',
   },
 };
-const DOGWOOD_V5: HomeDesign = {
+export const DOGWOOD_V5: HomeDesign = {
   ...DOGWOOD_V4,
   modelRevision: '5',
   volumes: DOGWOOD_V4.volumes.map((volume, i) => i === 0
@@ -175,6 +175,16 @@ const DOGWOOD_V5: HomeDesign = {
     ...DOGWOOD_V4.exteriorAsset!,
     revisionNote: 'Revision 5 projects the upper study bay 2 feet, takes the stair wall over 5 feet behind it, and recesses both garage door leaves 10 inches into solid masonry openings. The drive still meets the original apron.',
     sha256: 'b3abd92dda9d065ae1a679ba6fa109666698bb3fdf22f421253efda817ec3574',
+  },
+};
+const DOGWOOD_V6: HomeDesign = {
+  ...DOGWOOD_V5,
+  modelRevision: '6',
+  exteriorAsset: {
+    ...DOGWOOD_V5.exteriorAsset!,
+    screen: [-.99,-6.8,54.40,53.63],
+    revisionNote: 'Revision 6 adds mitered open gutter channels, fascia-aligned runs, connected elbows and grade-reaching leaders, plus subtler glass reflections. Doors and entry are unchanged.',
+    sha256: '016cfa96b54d7941a7a822c535d16f9e924abf9bba6b0968b6e60c3b165cf12e',
   },
 };
 export const STATION_CREEK_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'ga02')!;
@@ -189,13 +199,22 @@ export const STATION_CREEK_V2: HomeDesign = {
     sha256: '7369df15fec8fa4eeccdeb69a83c7eebf74c4b9f042553402d680c1bc031be62',
   },
 };
-const STATION_CREEK_V3: HomeDesign = {
+export const STATION_CREEK_V3: HomeDesign = {
   ...STATION_CREEK_V2,
   modelRevision: '3',
   exteriorAsset: {
     ...STATION_CREEK_V2.exteriorAsset!,
     revisionNote: 'Revision 3 steps the right rake and upper wall ahead of the left volume, projects the reading loft, deepens the glazed returns and models real porch ribs. Garage and entry pins are unchanged.',
     sha256: '40b00e65e30a3780eaef5c2f720e463b3f673180b81f1df45c4c8db36d78ed80',
+  },
+};
+const STATION_CREEK_V4: HomeDesign = {
+  ...STATION_CREEK_V3,
+  modelRevision: '4',
+  exteriorAsset: {
+    ...STATION_CREEK_V3.exteriorAsset!,
+    revisionNote: 'Revision 4 encloses the missing west masonry wall, models room-aligned side glazing and sloped connected downpipes, and retains the previous fit screen, entry and garage.',
+    sha256: '0343ac5233d4b96916b1fa526ffb5fca3f07fc0547e4f26bd1857495a3685b29',
   },
 };
 export const GLADEVIEW_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'mj02')!;
@@ -210,13 +229,22 @@ export const GLADEVIEW_V2: HomeDesign = {
     sha256: '860c624254e70b63e7ac801b015791b76aae7c88c8f9897c5016b1012763c139',
   },
 };
-const GLADEVIEW_V3: HomeDesign = {
+export const GLADEVIEW_V3: HomeDesign = {
   ...GLADEVIEW_V2,
   modelRevision: '3',
   exteriorAsset: {
     ...GLADEVIEW_V2.exteriorAsset!,
     revisionNote: 'Revision 3 gives the front gables a clean hierarchy, adds a stepped garage portal and boxed canopy, and deepens the window reveals. Entry, garage and floor-plan geometry are unchanged.',
     sha256: '32b0e38a827873848a5ed124d6706cbc30236710d380ceb4caade2421e023414',
+  },
+};
+const GLADEVIEW_V4: HomeDesign = {
+  ...GLADEVIEW_V3,
+  modelRevision: '4',
+  exteriorAsset: {
+    ...GLADEVIEW_V3.exteriorAsset!,
+    revisionNote: 'Revision 4 cuts real side window wells, models lapped fiber cement and masonry returns, and replaces the detached gutter fragments with connected eave drainage. Fit, entry and garage are unchanged.',
+    sha256: 'f2143a556a9e54ddf2b330fa25ec07c9b9aee313352dc248b5f6b69611c9c481',
   },
 };
 export const BELMONT_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'gh02')!;
@@ -230,13 +258,22 @@ export const BELMONT_V2: HomeDesign = {
     sha256: 'c667c952ef5d184204fa027d4e0b1317e88a04215cbefb7227c4fd2acb0fd25c',
   },
 };
-const BELMONT_V3: HomeDesign = {
+export const BELMONT_V3: HomeDesign = {
   ...BELMONT_V2,
   modelRevision: '3',
   exteriorAsset: {
     ...BELMONT_V2.exteriorAsset!,
     revisionNote: 'Revision 3 exposes the recessed terrace with layered fascia, timber cheek returns, lit soffits and a deeper garage frame. The published entry, driveway and rear openings are unchanged.',
     sha256: '6d0c26dea1aa8649b9defa9623255b422cbc2c8c833807ee6a239ea631a94002',
+  },
+};
+const BELMONT_V4: HomeDesign = {
+  ...BELMONT_V3,
+  modelRevision: '4',
+  exteriorAsset: {
+    ...BELMONT_V3.exteriorAsset!,
+    revisionNote: 'Revision 4 joins the modern parapet coping, with concealed roof drainage into a rear rain leader and a recessed terrace slot drain. A new fiber-cement wall closes the missing right upper envelope at the existing floor-plan edge.',
+    sha256: '796c9e00848c458c9ac18c069f39b2b63005f53e8e756ea09a732c3984eeaba0',
   },
 };
 export const CONAR_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'fr01')!;
@@ -268,7 +305,7 @@ export const HARPETH_V2: HomeDesign = {
     sha256: '982b8e8b98af71f3886e25322a37f8ba39675d670115c298fe5630f6240e75fe',
   },
 };
-const HARPETH_V3: HomeDesign = {
+export const HARPETH_V3: HomeDesign = {
   ...HARPETH_V2,
   modelRevision: '3',
   exteriorAsset: {
@@ -291,13 +328,22 @@ export const PADDOCK_V2: HomeDesign = {
     sha256: '4cb40a443ffdc23ebe5e2ef93dc80f8e744e37768beb94f221ff037ca2f3b80f',
   },
 };
-const PADDOCK_V3: HomeDesign = {
+export const PADDOCK_V3: HomeDesign = {
   ...PADDOCK_V2,
   modelRevision: '3',
   exteriorAsset: {
     ...PADDOCK_V2.exteriorAsset!,
     revisionNote: 'Revision 3 builds out the front and returned porch cornices, masonry piers, deeper glazing, and a projecting eyebrow above the gable window. The floor plan and side court are unchanged.',
     sha256: '723cddae9fd53e0e75f7e7139509d4c9d06e00cb430e431a1723e62ec82b5bec',
+  },
+};
+const PADDOCK_V4: HomeDesign = {
+  ...PADDOCK_V3,
+  modelRevision: '4',
+  exteriorAsset: {
+    ...PADDOCK_V3.exteriorAsset!,
+    revisionNote: 'Revision 4 grounds the original brick shell on a continuous lighter coursed limestone stem and joins the roof, porch and garage gutter runs to fitted conductors. The plan and side court are unchanged.',
+    sha256: '8704a7851054aae7036466a6b9ea075a36176512bcb03c8284c1bb3daed16f35',
   },
 };
 export const LOCKWOOD_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'br01')!;
@@ -311,7 +357,7 @@ export const LOCKWOOD_V2: HomeDesign = {
     sha256: '6f43325761088dfaffa3d39ba7b0f11035201c52cf5e094b6ed96fa49f3586d6',
   },
 };
-const LOCKWOOD_V3: HomeDesign = {
+export const LOCKWOOD_V3: HomeDesign = {
   ...LOCKWOOD_V2,
   modelRevision: '3',
   exteriorAsset: {
@@ -338,7 +384,7 @@ export const WARWICK_V2: HomeDesign = {
     sha256: 'e110624599bf7e5212aa8a80946e12e000ddab38b5c2ebc98e04ba24ad9846cb',
   },
 };
-const CONAR_V3: HomeDesign = {
+export const CONAR_V3: HomeDesign = {
   ...CONAR_V2,
   modelRevision: '3',
   exteriorAsset: {
@@ -347,7 +393,7 @@ const CONAR_V3: HomeDesign = {
     sha256: '41fd8be760c9c23a974bde237ca5409f46e9a4e51d2c1a409996e5fe921ecf2f',
   },
 };
-const HARDEMAN_GARAGE_V3: HomeDesign = {
+export const HARDEMAN_GARAGE_V3: HomeDesign = {
   ...HARDEMAN_GARAGE_V2,
   modelRevision: '3',
   exteriorAsset: {
@@ -356,7 +402,25 @@ const HARDEMAN_GARAGE_V3: HomeDesign = {
     sha256: 'fbc4ebe0a01f2dbee4b07391ca1fea744ed8086d6637fdc16a4e0eddf50a3ac8',
   },
 };
-const WARWICK_V3: HomeDesign = {
+const CONAR_V4: HomeDesign = {
+  ...CONAR_V3,
+  modelRevision: '4',
+  exteriorAsset: {
+    ...CONAR_V3.exteriorAsset!,
+    revisionNote: 'Revision 4 models continuous hip and porch gutters with roof-level returns and joined rain leaders, plus clay foundations and textured lap siding. The front walk and rear alley approach are unchanged.',
+    sha256: '286468014da196090534da6f80cbdb49c18d0b645fbd3d8ed4b508589d6911dd',
+  },
+};
+const HARDEMAN_GARAGE_V4: HomeDesign = {
+  ...HARDEMAN_GARAGE_V3,
+  modelRevision: '4',
+  exteriorAsset: {
+    ...HARDEMAN_GARAGE_V3.exteriorAsset!,
+    revisionNote: 'Revision 4 joins the primary roof, porch and garage gutters to physical rain leaders and adds board, brick and shingle finish. The porch steps and alley garage approach are unchanged.',
+    sha256: '672b06a01119ef40d8af117365133b34a2fefd102a6220a7a750e5fd81d7949c',
+  },
+};
+export const WARWICK_V3: HomeDesign = {
   ...WARWICK_V2,
   modelRevision: '3',
   exteriorAsset: {
@@ -365,17 +429,44 @@ const WARWICK_V3: HomeDesign = {
     sha256: '6f2e667589ee35e6020fc1cf2108e6e5f46286e8861527efcb744737dbfe536a',
   },
 };
+const LOCKWOOD_V4: HomeDesign = {
+  ...LOCKWOOD_V3,
+  modelRevision: '4',
+  exteriorAsset: {
+    ...LOCKWOOD_V3.exteriorAsset!,
+    revisionNote: 'Revision 4. Adds continuous roof-edge gutters with elbow-connected downspouts, dimensional coursed stone and varied glazing. The original layout and parking court are unchanged.',
+    sha256: '633d45945279c24b1c178db3edef6e9dc24f21ebc923811ea62f30369287cdd7',
+  },
+};
+const HARPETH_V4: HomeDesign = {
+  ...HARPETH_V3,
+  modelRevision: '4',
+  exteriorAsset: {
+    ...HARPETH_V3.exteriorAsset!,
+    revisionNote: 'Revision 4. Adds continuous roof-edge gutters, stepped dormer drainage and elbow-connected downspouts, dimensional coursed stone and varied glazing. The original layout and parking court are unchanged.',
+    sha256: '25a015de60dc1ce27d1e5624e3f23de033e1644d46a6e99527adab01c22f0abd',
+  },
+};
+const WARWICK_V4: HomeDesign = {
+  ...WARWICK_V3,
+  modelRevision: '4',
+  exteriorAsset: {
+    ...WARWICK_V3.exteriorAsset!,
+    revisionNote: 'Revision 4. Adds continuous roof-edge gutters and elbow-connected bay, link and garage downspouts, dimensional coursed stone and varied glazing. Garage and entry access remain unchanged.',
+    sha256: '3f3174f5a66456f1684c7854c9572f950f2fa9ff31a41608456f633e14a5c84d',
+  },
+};
 const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
-  [HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V3],
-  [DOGWOOD_V1, DOGWOOD_V5],
-  [STATION_CREEK_V1, STATION_CREEK_V3],
-  [GLADEVIEW_V1, GLADEVIEW_V3],
-  [BELMONT_V1, BELMONT_V3],
-  [CONAR_V1, CONAR_V3],
-  [HARPETH_V1, HARPETH_V3],
-  [PADDOCK_V1, PADDOCK_V3],
-  [LOCKWOOD_V1, LOCKWOOD_V3],
-  [WARWICK_V1, WARWICK_V3],
+  [HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V4],
+  [DOGWOOD_V1, DOGWOOD_V6],
+  [STATION_CREEK_V1, STATION_CREEK_V4],
+  [GLADEVIEW_V1, GLADEVIEW_V4],
+  [BELMONT_V1, BELMONT_V4],
+  [CONAR_V1, CONAR_V4],
+  [HARPETH_V1, HARPETH_V4],
+  [PADDOCK_V1, PADDOCK_V4],
+  [LOCKWOOD_V1, LOCKWOOD_V4],
+  [WARWICK_V1, WARWICK_V4],
 ]);
 export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h => CURRENT_PORTFOLIO_RELEASES.get(h) ?? h);
 

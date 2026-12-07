@@ -24,3 +24,23 @@ Append selected revision stems to render only those models. The default picks th
 highest revision on disk, so only run it without stems in a worktree with no
 unreleased candidates. Save the receipt and image alongside a revision change.
 Existing committed views and saved model revisions should stay available.
+
+## Reading the ground edge
+
+The studio plane is fixed at the placement datum, not moved up to meet the lowest
+wall. This makes a floating stem wall visible without masking it or changing the
+lot. A continuous foundation in this view is evidence of modeled wall contact at
+the datum, not proof of sufficient grading around a real lot.
+
+On a mapped lot, compare street, side, and rear from the same perspective. Look
+at the wall-to-pad edge, side window sill and trim depths, entrance steps, and the
+driveway or alley meeting the doors. Follow the gutters to their returns and
+leaders. Check that the live model revision matches the selected catalog
+revision and that the viewport is not showing its fallback fit envelope. Record
+the real parcel ID with the view. If the lot does not fit or the mapped access is
+missing, record that result rather than substituting a synthetic lot.
+
+Run `python scripts/housing-preview/portfolio/verify_placement_release.py` for the
+current local GLB and image hashes. To check the deployed files, append
+`--production <public-placement-asset-base-url> --commit <sha>`. This is a separate
+check from opening the live 3D model on a mapped parcel.

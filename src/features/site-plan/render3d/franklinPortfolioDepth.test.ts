@@ -24,12 +24,12 @@ it.each([
   { slug: 'fr02', node: 'Traditional two-story square front', feet: 1.36, millwork: 'Hardeman painted square millwork' },
 ])('physically projects the $slug facade and preserves the original arrival', ({ slug, node, feet, millwork }) => {
   const old = asset(slug, 2);
-  const next = asset(slug, 3);
+  const next = asset(slug, 4);
   expect((frontEdge(next, node) - frontEdge(old, node)) / .3048).toBeCloseTo(feet, 2);
   expect(next.nodes.some(n => n.name.endsWith(millwork))).toBe(true);
   const home = findHome(`tn-middle-${slug}-v1`)!;
   const archive = findAuthoredHome(home.id, '2')!;
-  expect(home.modelRevision).toBe('3');
+  expect(home.modelRevision).toBe('4');
   expect(archive.modelRevision).toBe('2');
   expect(home.exteriorAsset?.entry).toEqual(archive.exteriorAsset?.entry);
   expect(home.exteriorAsset?.garage).toEqual(archive.exteriorAsset?.garage);

@@ -9,6 +9,16 @@
     "recipe": "street-oblique-v1",
     "width": 1100
   },
+  "br01-v4": {
+    "azimuthDeg": 32,
+    "eyeHeightM": 1.76,
+    "height": 606,
+    "imageSha256": "6769dff0f9dfc14ab7199cb487684138b5ce801b6681d71afcf5bc01c5287d6a",
+    "lensMm": 48,
+    "meshSha256": "633d45945279c24b1c178db3edef6e9dc24f21ebc923811ea62f30369287cdd7",
+    "recipe": "street-oblique-v1",
+    "width": 1100
+  },
   "br02-v3": {
     "azimuthDeg": 32,
     "eyeHeightM": 1.76,
@@ -16,6 +26,16 @@
     "imageSha256": "90a71691bece40182ffc52bf55766d7eac08ac05a45fc55a50befd030ac743ba",
     "lensMm": 48,
     "meshSha256": "ad04c5bacd381cbb0a28c820fd2a2a245ce1500de827fa824fe010dd21fcb10b",
+    "recipe": "street-oblique-v1",
+    "width": 1100
+  },
+  "br02-v4": {
+    "azimuthDeg": 32,
+    "eyeHeightM": 1.76,
+    "height": 606,
+    "imageSha256": "4e2879b8228a459286cdfb1a8cf3aad925856b4d74d143540128ffebbf591060",
+    "lensMm": 48,
+    "meshSha256": "25a015de60dc1ce27d1e5624e3f23de033e1644d46a6e99527adab01c22f0abd",
     "recipe": "street-oblique-v1",
     "width": 1100
   },
@@ -29,6 +49,16 @@
     "recipe": "street-oblique-v1",
     "width": 1100
   },
+  "fr01-v4": {
+    "azimuthDeg": 32,
+    "eyeHeightM": 1.76,
+    "height": 606,
+    "imageSha256": "b89893fe7af6d71211d488cb85bb7e971064759aee959a4ea19e26809592286d",
+    "lensMm": 48,
+    "meshSha256": "286468014da196090534da6f80cbdb49c18d0b645fbd3d8ed4b508589d6911dd",
+    "recipe": "street-oblique-v1",
+    "width": 1100
+  },
   "fr02-v3": {
     "azimuthDeg": 32,
     "eyeHeightM": 1.76,
@@ -36,6 +66,16 @@
     "imageSha256": "72f2876ab76571cb6a5f7a84c89a91f58da51dec445375b5ca060f39f2b12110",
     "lensMm": 48,
     "meshSha256": "fbc4ebe0a01f2dbee4b07391ca1fea744ed8086d6637fdc16a4e0eddf50a3ac8",
+    "recipe": "street-oblique-v1",
+    "width": 1100
+  },
+  "fr02-v4": {
+    "azimuthDeg": 32,
+    "eyeHeightM": 1.76,
+    "height": 606,
+    "imageSha256": "5881176d42be51aebec70faa5058b3f339115ac74afd25dd398955da9adc0219",
+    "lensMm": 48,
+    "meshSha256": "672b06a01119ef40d8af117365133b34a2fefd102a6220a7a750e5fd81d7949c",
     "recipe": "street-oblique-v1",
     "width": 1100
   },
@@ -49,6 +89,16 @@
     "recipe": "street-oblique-v1",
     "width": 1100
   },
+  "ga01-v4": {
+    "azimuthDeg": 32,
+    "eyeHeightM": 1.76,
+    "height": 606,
+    "imageSha256": "dcea2b20c4f5c64a981d1dbf0cf738f3c47ed424a49efe41fc2b29bad1f193e9",
+    "lensMm": 48,
+    "meshSha256": "8704a7851054aae7036466a6b9ea075a36176512bcb03c8284c1bb3daed16f35",
+    "recipe": "street-oblique-v1",
+    "width": 1100
+  },
   "ga02-v3": {
     "azimuthDeg": 32,
     "eyeHeightM": 1.76,
@@ -56,6 +106,16 @@
     "imageSha256": "0cfb5646815f1d59754f4f3f83d584039b07424caf29c405fe8cb886a4d254e3",
     "lensMm": 48,
     "meshSha256": "40b00e65e30a3780eaef5c2f720e463b3f673180b81f1df45c4c8db36d78ed80",
+    "recipe": "street-oblique-v1",
+    "width": 1100
+  },
+  "ga02-v4": {
+    "azimuthDeg": 32,
+    "eyeHeightM": 1.76,
+    "height": 606,
+    "imageSha256": "b6125c45de05dbde548b23b17b6ec73dbb6ba663ee94269c5582a621913a827f",
+    "lensMm": 48,
+    "meshSha256": "0343ac5233d4b96916b1fa526ffb5fca3f07fc0547e4f26bd1857495a3685b29",
     "recipe": "street-oblique-v1",
     "width": 1100
   },
@@ -69,6 +129,16 @@
     "recipe": "street-oblique-v1",
     "width": 1100
   },
+  "gh01-v4": {
+    "azimuthDeg": 32,
+    "eyeHeightM": 1.76,
+    "height": 606,
+    "imageSha256": "59121c3c463f79647d3781fa110847a990b12640ded100293dcf0dbfb1ec86fd",
+    "lensMm": 48,
+    "meshSha256": "3f3174f5a66456f1684c7854c9572f950f2fa9ff31a41608456f633e14a5c84d",
+    "recipe": "street-oblique-v1",
+    "width": 1100
+  },
   "gh02-v3": {
     "azimuthDeg": 32,
     "eyeHeightM": 1.76,
@@ -76,6 +146,16 @@
     "imageSha256": "84acc2ec1dcb9c91837e1cc78038b3c5fca834233b70a961931bca67d2731efd",
     "lensMm": 48,
     "meshSha256": "6d0c26dea1aa8649b9defa9623255b422cbc2c8c833807ee6a239ea631a94002",
+    "recipe": "street-oblique-v1",
+    "width": 1100
+  },
+  "gh02-v4": {
+    "azimuthDeg": 32,
+    "eyeHeightM": 1.76,
+    "height": 606,
+    "imageSha256": "ebfcd575dd39ed6c10c30863681c0f45ade6872f9fc4967163cdc70238510c96",
+    "lensMm": 48,
+    "meshSha256": "796c9e00848c458c9ac18c069f39b2b63005f53e8e756ea09a732c3984eeaba0",
     "recipe": "street-oblique-v1",
     "width": 1100
   },
@@ -89,6 +169,16 @@
     "recipe": "street-oblique-v1",
     "width": 1100
   },
+  "mj01-v6": {
+    "azimuthDeg": 32,
+    "eyeHeightM": 1.76,
+    "height": 606,
+    "imageSha256": "507d5854523304d57c52a62c9860d92b5540e6c94ee249c6e95dc0ef4a7bbaa9",
+    "lensMm": 48,
+    "meshSha256": "016cfa96b54d7941a7a822c535d16f9e924abf9bba6b0968b6e60c3b165cf12e",
+    "recipe": "street-oblique-v1",
+    "width": 1100
+  },
   "mj02-v3": {
     "azimuthDeg": 32,
     "eyeHeightM": 1.76,
@@ -96,6 +186,16 @@
     "imageSha256": "f25cb4f810187f058bbf9b98aae23817b346b8c14754ef858f40192bcb3822cc",
     "lensMm": 48,
     "meshSha256": "32b0e38a827873848a5ed124d6706cbc30236710d380ceb4caade2421e023414",
+    "recipe": "street-oblique-v1",
+    "width": 1100
+  },
+  "mj02-v4": {
+    "azimuthDeg": 32,
+    "eyeHeightM": 1.76,
+    "height": 606,
+    "imageSha256": "0a7792fc899f98b77c1e1481bdf91ef9218ec242f30e41232f10e5309c736ae9",
+    "lensMm": 48,
+    "meshSha256": "f2143a556a9e54ddf2b330fa25ec07c9b9aee313352dc248b5f6b69611c9c481",
     "recipe": "street-oblique-v1",
     "width": 1100
   }

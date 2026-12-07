@@ -24,7 +24,7 @@ describe('Station Creek and Gladeview exact placement revisions', () => {
     const id=portfolioPlacementId('ga02')!;
     const active=findAuthoredHome(id)!;
     const archived=findAuthoredHome(id,'2')!;
-    expect(active.modelRevision).toBe('3');
+    expect(active.modelRevision).toBe('4');
     expect(active.exteriorAsset?.sha256).not.toBe(archived.exteriorAsset?.sha256);
     expect(active.exteriorAsset?.garage).toEqual(archived.exteriorAsset?.garage);
     expect(active.exteriorAsset?.entry).toEqual(archived.exteriorAsset?.entry);
@@ -39,6 +39,13 @@ describe('Station Creek and Gladeview exact placement revisions', () => {
     const opening=plan.floors[0].openings.find(o=>o.kind==='garage')!;
     expect(findAuthoredHome(id,'1')?.exteriorAsset?.sha256).not.toEqual(home.exteriorAsset?.sha256);
     expect(home.modelRevision).toBe(String(plan.revision));
+    const v3 = findAuthoredHome(id,'3')!;
+    expect(v3.modelRevision).toBe('3');
+    expect(v3.exteriorAsset?.garage).toEqual(home.exteriorAsset?.garage);
+    expect(v3.exteriorAsset?.entry).toEqual(home.exteriorAsset?.entry);
+    expect(v3.exteriorAsset?.screen).toEqual(home.exteriorAsset?.screen);
+    expect(v3.exteriorAsset?.sha256).not.toBe(home.exteriorAsset?.sha256);
+    expect(plan.floors.every(f => f.openings.some(o => o.axis === 'y'))).toBe(true);
     expect(plan.floors[0].openings.find(o=>o.rear && o.kind==='entry')?.motion).toBe('slide');
     expect((opening.x1+opening.x2)/2).toBeCloseTo(garage.at[0],2);
     expect(opening.x2-opening.x1).toBeCloseTo(garage.width,2);

@@ -38,7 +38,7 @@ describe('original home portfolio', () => {
     dialog.showModal = vi.fn(() => dialog.setAttribute('open',''));
     fireEvent.click(screen.getByRole('button',{name:'Review placed model for Warwick Tudor'}));
     expect(screen.getByRole('img',{name:/street front elevation of the live placement mesh/i}))
-      .toHaveAttribute('src',expect.stringContaining('/elevations/gh01-v3-front.webp'));
+      .toHaveAttribute('src',expect.stringContaining('/elevations/gh01-v4-front.webp'));
     expect(screen.getByText('Original Warwick Tudor layout study')).toBeInTheDocument();
     expect(screen.getByText(/a recessed attached garage facing the street/)).toBeInTheDocument();
     expect(screen.getByRole('link',{name:'Property drawing · Main level'})).toHaveAttribute('href',expect.stringContaining('/RTC3642336/'));
@@ -55,10 +55,10 @@ describe('original home portfolio', () => {
     dialog.showModal = vi.fn(() => dialog.setAttribute('open',''));
     fireEvent.click(screen.getByRole('button',{name:'Review placed model for Hardeman Revival'}));
     expect(screen.getByRole('img',{name:/street front elevation of the live placement mesh/i}))
-      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v3-front.webp'));
+      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v4-front.webp'));
     fireEvent.click(screen.getByRole('button',{name:'Rear'}));
     expect(screen.getByRole('img',{name:/rear elevation of the live placement mesh/i}))
-      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v3-back.webp'));
+      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v4-back.webp'));
     expect(screen.getByText(/Not matched to the placed model/)).toBeInTheDocument();
     expect(screen.getByText(/the placed revision now also has three spaces/i)).toBeInTheDocument();
   });

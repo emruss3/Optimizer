@@ -72,7 +72,7 @@ it('checks all four elevation assets against their mesh revision and image hashe
 });
 
 it('ships Dogwood relief and glazing in the planner mesh, not only in the studio render', () => {
-  const file = readFileSync('public/home-designs/middle-tennessee/placement/mj01-v5.glb');
+  const file = readFileSync('public/home-designs/middle-tennessee/placement/mj01-v6.glb');
   const json = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)));
   const named = (name: string) => json.materials.find((m: { name: string }) => m.name.startsWith(name));
   for (const name of ['Warm sand wire-cut brick','Cream coursed limestone','Weathered charcoal architectural shingles']) {
@@ -80,4 +80,17 @@ it('ships Dogwood relief and glazing in the planner mesh, not only in the studio
   }
   expect(named('Clear reflective glazing')?.pbrMetallicRoughness?.baseColorTexture?.index).toEqual(expect.any(Number));
   expect(named('Warm flax vertical gable board')).toBeTruthy();
+});
+
+it('ships Dogwood gutters and grade leaders as a batched exterior mesh', () => {
+  const file = readFileSync('public/home-designs/middle-tennessee/placement/mj01-v6.glb');
+  const json = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)));
+  const node = json.nodes.find((n: { name: string }) => n.name.includes('continuous gutter troughs and leaders'));
+  expect(node).toBeDefined();
+  const geometry = json.meshes[node.mesh].primitives[0];
+  const material = json.materials[geometry.material].name;
+  expect(material).toContain('satin charcoal coated aluminum');
+  const accessor = json.accessors[geometry.attributes.POSITION];
+  expect(accessor.count).toBeGreaterThan(100);
+  expect(accessor.max[1] - accessor.min[1]).toBeGreaterThan(6); // covers the eaves down to the ground kick-out
 });

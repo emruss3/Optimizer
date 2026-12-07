@@ -23,7 +23,7 @@ folder.mkdir(parents=True,exist_ok=True)
 current = folder / 'revision-2.glb'
 revised = {'br01','fr01','fr02','mj01','mj02'}
 model = pathlib.Path(exact[0]) if exact else current if slug in revised else folder / 'building.glb'
-dogwood_depth = bool(exact) and model.name == 'mj01-v5.glb'
+dogwood_depth = bool(exact) and model.name in ('mj01-v5.glb','mj01-v6.glb')
 dogwood_v4 = dogwood_depth or bool(exact) and model.name == 'mj01-v4.glb'
 dogwood_placed = dogwood_v4 or bool(exact) and model.name == 'mj01-v3.glb'
 bpy.ops.wm.read_factory_settings(use_empty=True)
