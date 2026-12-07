@@ -73,11 +73,14 @@ export function financialsPlan(sheet: {
   retainingWallSf?: number | null;
   /** Retaining-wall length LF from gradeSite wall polylines. */
   retainingWallLf?: number | null;
+  /** The engine grading's earth moved, CY (priced as its own sitework line). */
+  earthworkCy?: number | null;
 }): Record<string, unknown> | null {
   const metrics: Record<string, number> = {};
   const put = (k: string, v: number | null | undefined) => { if (v != null && Number.isFinite(v) && v > 0) metrics[k] = v; };
   put('retaining_wall_sf', sheet.retainingWallSf);
   put('retaining_wall_lf', sheet.retainingWallLf);
+  put('earthwork_cy', sheet.earthworkCy);
   if (sheet.kind === 'mf') {
     if (!sheet.units || !sheet.gsf) return null;
     put('units', sheet.units); put('gsf', sheet.gsf); put('stories', sheet.stories); put('stalls', sheet.stalls);

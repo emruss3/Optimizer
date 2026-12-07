@@ -395,3 +395,31 @@ Reproduced locally on 3004 Brightwood (594571) with a harvested store and full-q
   West Heiman). Buildable Plans keeps the Middle Tennessee and The Lanes collections only.
   - Measured: Brittany Park 9/13 lots, Nashboro 7/10, Delk 1/5, 667753 69/114 (89 with the old catalogue).
 - Capture tools (debug only): `__ppRender.setPose`, `pose`, `data`.
+
+## 2026-12-07 — The engine's cut/fill and retaining walls in the 3D and the proforma
+
+Owner (2601 Osage St, RS5, a hillside): "I thought we had a cut/fill and retaining wall model site up in our site planner?
+If not, we need to add it. You can't build a house like either of these." / "This should also add costs to the proforma."
+
+The engine does grade every plan (`fn_sf_v1_plan_core`): pads set from the street (12 in + 2%), drives at 12% or less,
+3:1 tie-ins, and retaining walls where they do not meet. 2601 Osage (24-lot loop): cut up to 16.6 ft, fill up to
+10.7 ft, 14 walls. The app ignored all of it. The 3D graded the site itself, and where two tie-ins could not meet it took
+the middle, which ran a slope through both pads and drew no wall.
+
+- `api/sfV1Plan.ts`: reads `grading`. Each pad carries the engine's finished elevation (`padElevationFt`), each wall
+  becomes a "Retaining wall" element (line and height), and the summary carries the earth moved (`earthworkCy`, the
+  greater of cut and fill).
+- `ui/massingData.ts` passes `padElevationFt` and `retainingWalls` to the 3D; wall bands are not drawn as flat polygons.
+- `render3d/terrain.ts`, in both `gradeDesigned` and `gradeSite`:
+  - Pads stand at the engine's elevations.
+  - Where two finished surfaces cannot meet, the ground follows the nearer one and steps on the line between them.
+  - The engine's walls stand where the finished ground steps (a step of at least 0.25 m across the line).
+  - The walls feed the existing retaining-wall takeoff.
+- Proforma: `fn_plan_proforma` (per-lot sitework path) adds "Earthwork (cut/fill model)" at the site set's
+  `excavation_cy` rate ($32.25/CY, TDOT 203-01 public bid average, proxy) when the plan sends `metrics.earthwork_cy`.
+  Flagged `earthwork_from_engine_grading_added_to_per_lot_sitework`. Retaining walls were already priced from the
+  face area ($85/SF face, proxy) and now include the engine's walls. Checked through PostgREST with the anon key:
+  24 homes, 9,800 CY → +$316,050 sitework; without `earthwork_cy` the budget is unchanged.
+- Not recorded as an engine release: `fn_plan_proforma` is not in the release recorder's set. `fn_sf_v1_finish` shows
+  as changed since its release; that is another session's work, left for it to record.
+- Tests: `render3d/engineGrading.test.ts`, `api/sfV1Grading.test.ts`.

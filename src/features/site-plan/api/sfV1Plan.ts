@@ -179,6 +179,15 @@ export interface SfV1Response {
   lot_areas_sf?: number[] | null;
   /** 2026-11-09: a catalogue house plan per lot (aligned with lots_wkt), or null where only the generic pad fit */
   houses?: Array<SfV1House | null> | null;
+  /** The engine's grading (fn_sf_v1_plan_core): each pad's finished elevation, set from the street with 3:1 tie-ins,
+   *  and the retaining walls where the tie-ins do not meet (EPSG:2274 lines). */
+  grading?: {
+    status?: string | null;
+    cut_cy?: number | null;
+    fill_cy?: number | null;
+    pads?: Array<{ id?: number; elev_ft?: number | null; cut_ft?: number | null; fill_ft?: number | null; drive_pct?: number | null } | null> | null;
+    walls?: Array<{ wkt?: string | null; height_ft?: number | null; length_ft?: number | null } | null> | null;
+  } | null;
   houses_placed?: number | null;
   tests?: Record<string, unknown> | SfV1Test[] | null;
   fails?: string[] | null;
@@ -432,6 +441,8 @@ export interface SfV1Summary {
   deadEndMaxFt: number | null;
   imperviousPct: number | null;
   pondSf: number | null;
+  /** The engine grading's earth moved, cubic yards (the greater of cut and fill); null when not graded. */
+  earthworkCy: number | null;
   lowPointFt: number | null;
   counts: { rings: number | null; crossStreets: number | null; culDeSacs: number | null; cornerLots: number | null; edgeLots: number | null; stubs: number | null; connections: number | null };
   floodplainBuiltOnAc: number | null;
@@ -846,6 +857,11 @@ export function sfV1ToElements(
   // one member per lot here too (a catalogue footprint can arrive as a MULTIPOLYGON)
   const padPolys = members3857(resp.pads_wkt).map(m => m.body);
   const fillView = hasFlood && !!perPadFill && perPadFill.some(v => v != null);
+  // the engine's finished pad elevation for each lot (its grading pass), so the 3D seats each house where it is graded
+  // (owner, 12-07, 2601 Osage St: "I thought we had a cut/fill and retaining wall model ... You can't build a house like
+  // either of these")
+  const padElevation = new Map<number, number>();
+  for (const g of resp.grading?.pads ?? []) if (g && Number.isFinite(g.id) && Number.isFinite(g.elev_ft)) padElevation.set(Number(g.id), Number(g.elev_ft));
   padPolys.forEach((poly, i) => {
     const fill = fillView ? perPadFill?.[i] ?? null : null;
     const house = houses[i] ?? null;
@@ -877,9 +893,31 @@ export function sfV1ToElements(
         areaSqFt: house?.footprint_sf ?? undefined,
         padFillFt: fill ?? undefined,
         fillBand: fill != null ? fillBand(fill) : undefined,
+        padElevationFt: padElevation.get(i + 1),
         ...(fill != null
           ? { styleOverride: true, color: fillColor(fill), opacity: 0.9, strokeColor: '#7C2D12' }
           : { color: '#3B82F6' }),
+      }),
+      metadata: meta,
+    });
+  });
+
+  // The engine's retaining walls, where its 3:1 tie-ins between pads, drives and streets do not meet: drawn on the sheet
+  // as a thin band and carried, with their line and height, to the 3D.
+  (resp.grading?.walls ?? []).forEach((w, k) => {
+    const line = w?.wkt ? wktLines(w.wkt)[0] : undefined;
+    const band = w?.wkt ? trailStrips3857(w.wkt, 0.15)[0] : undefined;
+    const height = num(w?.height_ft);
+    if (!line || line.coordinates.length < 2 || !band || height == null || !(height > 0)) return;
+    elements.push({
+      id: `${SFV1_ID_PREFIX}wall-${k + 1}`,
+      type: 'other',
+      name: 'Retaining wall',
+      geometry: band,
+      properties: props({
+        kind: 'retaining-wall', wallHeightFt: height, wallPath2274: line.coordinates,
+        label: `Retaining wall · ${Math.round(height * 10) / 10} ft`,
+        styleOverride: true, color: '#78716C', strokeColor: '#44403C', opacity: 0.95,
       }),
       metadata: meta,
     });
@@ -1069,6 +1107,8 @@ export function sfV1ToElements(
     imperviousPct: num(m.impervious_pct),
     pondSf: num(m.pond_sf),
     lowPointFt: num(m.low_point_ft),
+    // the engine grading's earth moved (the greater of cut and fill), priced in the proforma (owner, 12-07)
+    earthworkCy: resp.grading?.status === 'graded' ? (Math.max(num(resp.grading.cut_cy) ?? 0, num(resp.grading.fill_cy) ?? 0) || null) : null,
     counts: {
       rings: num(resp.rings), crossStreets: num(resp.cross_streets), culDeSacs: num(resp.cul_de_sacs),
       cornerLots: num(resp.corner_lots), edgeLots: num(resp.edge_lots), stubs: num(resp.stubs), connections: num(resp.connections),

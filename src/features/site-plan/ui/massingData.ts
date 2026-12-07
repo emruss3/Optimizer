@@ -166,6 +166,10 @@ export function buildMassingData(
   /** The plan's own streets, centre lines in local metres (from the engine's street lines): what the grading profiles
    *  each street along (render3d/streetDesign). */
   streetLines?: Array<{ id: string; path: number[][]; privateLane?: boolean }>;
+  /** The engine's finished pad elevation for each building, feet (its grading pass). */
+  padElevationFt?: Record<string, number>;
+  /** The engine's retaining walls: the line in local metres and the exposed height. */
+  retainingWalls?: Array<{ id: string; path: number[][]; heightM: number }>;
   /** Stall stripes, where a bay's reported count divides into whole stalls. */
   stripes: Array<{ path: number[][] }>;
   /** Parked cars in some of those stalls. Illustration. */
@@ -205,7 +209,8 @@ export function buildMassingData(
   /** Explicit design runs in local metres. Profiles are never applied to an entire road polygon. */
   referenceCurbRuns?: { id: string; back: [[number, number], [number, number]]; outside: 'left' | 'right' }[];
 } {
-  const drawable = elements.filter(massingDrawable);
+  // retaining walls are drawn as walls by the grading (render3d/terrain), not as flat bands
+  const drawable = elements.filter(e => massingDrawable(e) && e.properties?.kind !== 'retaining-wall');
   if (drawable.length === 0)
     return {
       polygons: [], extent: 100, groundPaths: [], contextPolygons: [], trees: [],
@@ -896,7 +901,23 @@ export function buildMassingData(
       streetLines.push({ id: `${el.id}:cl${k}`, path: (line as number[][]).map(q => m(point2274To3857(q))), ...(privateLane ? { privateLane: true } : {}) });
     });
   }
+  // the engine's grading: each pad's finished elevation and its retaining walls (owner, 12-07: "I thought we had a
+  // cut/fill and retaining wall model")
+  const padElevationFt: Record<string, number> = {};
+  for (const el of elements) {
+    const e = el.properties?.padElevationFt;
+    if (el.type === 'building' && typeof e === 'number' && Number.isFinite(e)) padElevationFt[el.id] = e;
+  }
+  const retainingWalls: Array<{ id: string; path: number[][]; heightM: number }> = [];
+  for (const el of elements) {
+    const p = el.properties as { kind?: unknown; wallPath2274?: unknown; wallHeightFt?: unknown } | undefined;
+    if (p?.kind !== 'retaining-wall' || !Array.isArray(p.wallPath2274) || typeof p.wallHeightFt !== 'number') continue;
+    const line = p.wallPath2274 as number[][];
+    if (line.length < 2 || !line.every(q => Array.isArray(q) && typeof q[0] === 'number')) continue;
+    retainingWalls.push({ id: el.id, path: line.map(q => m(point2274To3857(q))), heightM: p.wallHeightFt * 0.3048 });
+  }
   return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, origin: { latDeg, lonDeg }, structures, terrain, ...(referenceGrade ? { referenceGrade } : {}),
+    ...(Object.keys(padElevationFt).length ? { padElevationFt } : {}), ...(retainingWalls.length ? { retainingWalls } : {}),
     ...(referenceCurbRuns.length ? { referenceCurbRuns } : {}),
     ...(referenceLawnRing ? { referenceLawnRing } : {}),
     aerialAzimuth: clearestAzimuth(
