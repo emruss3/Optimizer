@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { HOME_DESIGNS } from './originalDesigns';
 import { wallsFor } from './drawings';
 
-it.each(HOME_DESIGNS)('keeps $name room zones separate and reachable from the entrance or stair', home => {
+// Exterior-only studies (the Middle Tennessee placement models) carry no rooms; portfolioExteriorStudies.test.ts covers them.
+it.each(HOME_DESIGNS.filter(h => !h.exteriorAsset))('keeps $name room zones separate and reachable from the entrance or stair', home => {
   for (const [level, floor] of home.levels.entries()) {
     const adjacent = new Map(floor.rooms.map(r => [r.name, new Set<string>()]));
     for (const wall of wallsFor(home, level)) if (wall.other && wall.cuts.length) {
