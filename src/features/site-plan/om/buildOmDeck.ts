@@ -6,6 +6,7 @@
  */
 import PptxGenJS from 'pptxgenjs';
 import { buildOmDeckModel, type OmDeckInput, type OmDeckModel, type OmSlide } from './deckModel';
+import { embedPortableOmMedia } from './omPortableMedia';
 import { renderPrimSlide } from './omPrimsPptx';
 import {
   OM_ACCENT as ACCENT,
@@ -997,16 +998,29 @@ export async function buildOmDeckPptx(input: OmDeckInput): Promise<{ model: OmDe
     : input.elevations ?? null;
   const resolved: OmDeckInput = { ...input, elevations };
   const model = buildOmDeckModel(resolved);
-  const pptx = createOmPresentation(model, {
+  const pptx = createOmPresentation(await embedPortableOmMedia(model), {
     planSvg: resolved.planSvg,
     stillDataUrl: resolved.stillDataUrl,
   });
   return { model, pptx };
 }
 
-export async function downloadOmDeck(input: OmDeckInput): Promise<OmDeckModel> {
+export async function downloadOmDeck(input: OmDeckInput, assertCurrent?: () => void): Promise<OmDeckModel> {
   const { model, pptx } = await buildOmDeckPptx(input);
-  await pptx.writeFile({ fileName: `${model.fileStem}.pptx` });
+  if (assertCurrent) {
+    const blob = await pptx.write({ outputType: 'blob' }) as Blob;
+    assertCurrent();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${model.fileStem}.pptx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  } else {
+    await pptx.writeFile({ fileName: `${model.fileStem}.pptx` });
+  }
   return model;
 }
 

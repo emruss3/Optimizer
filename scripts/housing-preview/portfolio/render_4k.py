@@ -23,7 +23,8 @@ folder.mkdir(parents=True,exist_ok=True)
 current = folder / 'revision-2.glb'
 revised = {'br01','fr01','fr02','mj01','mj02'}
 model = pathlib.Path(exact[0]) if exact else current if slug in revised else folder / 'building.glb'
-dogwood_v4 = bool(exact) and model.name == 'mj01-v4.glb'
+dogwood_depth = bool(exact) and model.name == 'mj01-v5.glb'
+dogwood_v4 = dogwood_depth or bool(exact) and model.name == 'mj01-v4.glb'
 dogwood_placed = dogwood_v4 or bool(exact) and model.name == 'mj01-v3.glb'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(model))
@@ -114,6 +115,8 @@ if dogwood_v4:
         light.leaves(x+.35,y+.1,z*.6,r*.78,530,.19)
     trees=[(-7,12,10.6,3.7),(-3,17,11.7,4.5),(1,21,11.8,4.0),(6.9,25,13.7,5.0),
            (12,28,11.1,3.4),(19,19,12.5,4.6),(24.4,15.5,13.1,4.25),(29,23,11.2,3.5)]
+    if dogwood_depth:
+        trees.extend([(-8,1.5,10.7,4.15),(-11,6,12.9,4.6)])
 else:
     for x,y,r in [(xmin-.50,1.3,.51),(xmax+.48,1.6,.66),(xmin-.66,4.6,.59),(xmax+.70,5.5,.62),
                   (xmin-1.7,-.45,.49),(xmax+1.13,-.57,.49)]:
@@ -147,11 +150,14 @@ ob=bpy.data.objects.new('Daylight key',sun);scene.collection.objects.link(ob)
 side={'br01':-1,'br02':1,'fr01':1,'fr02':-1,'gh01':1,'gh02':-1,'mj01':1,'mj02':-1,'ga01':1,'ga02':-1}[slug]
 ob.rotation_euler=Vector((.66,.62,-.77) if dogwood_v4 else (-side*.44,.57,-.74)).to_track_quat('-Z','Y').to_euler()
 cam_data=bpy.data.cameras.new('UHD street view')
-cam_data.lens=38
+cam_data.lens=42 if dogwood_depth else 38
 cam=bpy.data.objects.new('UHD street view',cam_data);scene.collection.objects.link(cam)
 distance=max(width*1.18+7.1,height*2.16)
-cam.location=(center+side*distance*(.13 if dogwood_placed else .29),front-distance,3.1 if dogwood_placed else 3.15 if height<9.8 else 3.7)
-cam.rotation_euler=(Vector((center,front+.75,height*.45))-cam.location).to_track_quat('-Z','Y').to_euler()
+if dogwood_depth:
+    cam.location=(center+distance*.48,front-distance*.89,1.95)
+else:
+    cam.location=(center+side*distance*(.13 if dogwood_placed else .29),front-distance,3.1 if dogwood_placed else 3.15 if height<9.8 else 3.7)
+cam.rotation_euler=(Vector((center+(1.65 if dogwood_depth else 0),front+.75,height*.45))-cam.location).to_track_quat('-Z','Y').to_euler()
 scene.camera=cam
 scene.render.engine='CYCLES'
 scene.render.threads_mode='FIXED'

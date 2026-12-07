@@ -71,7 +71,7 @@ describe('exterior-linked schematic floor plans', () => {
   it('schedules Lockwood’s rear kitchen entry and keeps six rear panes at their model positions', () => {
     const study = PORTFOLIO_FLOOR_PLANS.br01!;
     const [main, upper] = study.floors;
-    expect(study.revision).toBe(2);
+    expect(study.revision).toBe(3);
     expect(main.openings).toContainEqual({ kind: 'entry', x1: 42.6, x2: 46.2, y: 36.1, rear: true });
     for (const floor of [main, upper]) {
       expect(floor.openings.filter(o => o.kind === 'window' && o.y > 30).map(o => o.y)).toEqual([31, 36.1, 38.15]);
@@ -80,7 +80,7 @@ describe('exterior-linked schematic floor plans', () => {
   it('draws both modeled Conar entries and two suites on the main floor', () => {
     const study = PORTFOLIO_FLOOR_PLANS.fr01!;
     const [main, upper] = study.floors;
-    expect(study.revision).toBe(2);
+    expect(study.revision).toBe(3);
     expect(main.openings.filter(o => o.kind === 'entry')).toEqual([
       { kind: 'entry', x1: 29.65, x2: 33.45, y: -1.15 },
       { kind: 'entry', x1: 20, x2: 23.55, y: 41, rear: true },
@@ -103,4 +103,17 @@ describe('exterior-linked schematic floor plans', () => {
   it('keeps modeled main entries on the original studies', () => {
     expect(['br01','fr02','mj01'].every(slug=>PORTFOLIO_FLOOR_PLANS[slug]!.floors[0].openings.some(o=>o.kind==='entry'))).toBe(true);
   });
+});
+
+it('draws the projecting Dogwood bay and recessed stair on their actual wall datums', () => {
+  const [entry, upper] = PORTFOLIO_FLOOR_PLANS.mj01!.floors;
+  const leftBay = upper.rooms.find(([label])=>label==='Bedroom 2')![1];
+  const stairBay = upper.rooms.find(([label])=>label==='Reading nook')![1];
+  const mainBay = entry.rooms.find(([label])=>label==='Study')![1];
+  expect(mainBay[1] - leftBay[1]).toBeCloseTo(2);
+  expect(stairBay[1] - leftBay[1]).toBeCloseTo(5.35);
+  expect(upper.openings).toEqual(expect.arrayContaining([
+    expect.objectContaining({kind:'window',y:leftBay[1]}),
+    expect.objectContaining({kind:'window',y:stairBay[1]}),
+  ]));
 });

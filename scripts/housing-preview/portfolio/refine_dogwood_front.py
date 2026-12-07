@@ -1,7 +1,7 @@
 """Rebuild Dogwood's street geometry around the selected Landon reference composition.
 
 Run: blender -b --python-exit-code 1 --python refine_dogwood_front.py -- PLACEMENT_DIR
-Retains the original rear and floor datum (revision 4 material/roof pass). It is not a dimensioned survey of the builder design.
+Retains the original rear and floor datum (revision 5 three-dimensional street frontage). It is not a dimensioned survey of the builder design.
 """
 import math
 import pathlib
@@ -227,27 +227,41 @@ middle=(20.3,27.87,13.0,18.49)
 right=(36.5,45.8,12.28,18.17)
 entrance=(20.22,24.6,.65,8.78)
 garages=[(31.08,40.088,.58,8.28),(42.446,51.499,.58,8.28)]
-wall('East-facing sand brick street wall',0,16.8,0,.56,20.72,[study,left],brick)
-wall('Central limestone street wall',16.8,30.2,1.955,.56,20.72,[middle,entrance],stone)
-wall('Garage-wing brick street wall',30.2,52.4,-.08,.56,20.72,[*garages,right],brick)
-# Small solid masonry returns join the front and side faces, not black trim.
-box('Left front masonry return',(-.12,-.095,.56,.38,.43,20.77),brick,'front')
+# Three street planes in model feet, not painted fake shadows.
+study_y,bed_y,foyer_y,stair_y,garage_y=-.80,-2.80,1.955,2.55,-.08
+belt=10.53
+wall('Lower study street bay',0,16.8,study_y,.56,belt,[study],brick)
+wall('Projecting upper gabled bedroom bay',0,16.8,bed_y,belt,20.72,[left],brick)
+wall('Central recessed entrance wall',16.8,30.2,foyer_y,.56,belt,[entrance],stone)
+wall('Central recessed stair glazing wall',16.8,30.2,stair_y,belt,20.72,[middle],stone)
+wall('Garage-wing brick street wall',30.2,52.4,garage_y,.56,20.72,[*garages,right],brick)
+# Full-depth solid returns at both interior corners. The upper study plane is
+# more than five feet in front of the stair bay and two feet ahead of the lower study wall.
+for x,y,Y,z,Z in [(16.32,study_y,foyer_y+.30,.56,belt),
+                   (16.32,bed_y,stair_y+.30,belt,20.72),
+                   (30.20,garage_y,foyer_y+.31,.56,belt),
+                   (30.20,garage_y,stair_y+.31,belt,20.72)]:
+    box('Full-depth brick façade return',(x,y,z,x+.46,Y,Z),brick,'side')
+box('Left lower outside masonry return',(-.12,study_y-.09,.56,.38,study_y+.43,belt),brick,'front')
+box('Left upper outside masonry return',(-.12,bed_y-.09,belt,.38,bed_y+.43,20.77),brick,'front')
 box('Right front masonry return',(52.12,-.17,.56,52.53,.43,20.77),brick,'front')
-trim('Brick wing exposed plinth',0,-.14,.04,16.8,.42,.62,sill)
+trim('Depth of the bedroom bay underside',-.08,bed_y-.08,belt-.31,16.92,study_y+.32,belt+.03,sill)
+trim('Brick wing exposed plinth',0,study_y-.14,.04,16.8,study_y+.42,.62,sill)
 trim('Garage sill and slab edge',30.2,-.105,.02,52.4,.51,.59,threshold)
-for (q,y,n,c,r,sh,so) in [(study,0,'Study',3,3,False,False),(left,0,'Upper left',2,3,True,True),
-                          (middle,1.955,'Stair bay',2,3,False,False),(right,-.08,'Upper right',2,3,True,True)]:
+for (q,y,n,c,r,sh,so) in [(study,study_y,'Study',3,3,False,False),(left,bed_y,'Upper left',2,3,True,True),
+                          (middle,stair_y,'Stair bay',2,3,False,False),(right,garage_y,'Upper right',2,3,True,True)]:
     a,b,c0,d=q
     glass(n,a,b,y,c0,d,c,r,sh,so)
 
 # Rotate newly authored side assemblies without rotating the wall's UVs.
-def side(rightward, x, y, Y, windows):
+def side(rightward, x, y, Y, windows, start=.56, top=20.79):
     prior=set(bpy.context.scene.objects)
     label='Right' if rightward else 'Left'
-    wall(label+' side masonry',y,Y,0,.56,20.79,windows,brick)
+    wall(label+' side masonry',y,Y,0,start,top,windows,brick)
     for i,(a,b,c,d) in enumerate(windows):
         glass(label+f' window {i+1}',a,b,0,c,d,2,2)
-    trim(label+' side plinth',y,-.15,.04,Y,.42,.62,sill)
+    if start<1:
+        trim(label+' side plinth',y,-.15,.04,Y,.42,.62,sill)
     for ob in set(bpy.context.scene.objects)-prior:
         for v in ob.data.vertices:
             a,b,c=v.co
@@ -259,8 +273,8 @@ def side(rightward, x, y, Y, windows):
             bmesh.ops.reverse_faces(bm,faces=list(bm.faces))
             bm.to_mesh(ob.data);bm.free()
 
-side(False,0,0,43.7,[(5.2,9.3,3.07,8.1),(16.8,19.2,5.8,8.1),(32.2,37.5,3.03,8.08),
-                     (5.2,9.3,12.95,18.0),(30.3,34.9,12.95,18.0)])
+side(False,0,study_y,43.7,[(5.2,9.3,3.07,8.1),(16.8,19.2,5.8,8.1),(32.2,37.5,3.03,8.08)],top=belt)
+side(False,0,bed_y,43.7,[(5.2,9.3,12.95,18.0),(30.3,34.9,12.95,18.0)],start=belt)
 side(True,52.4,-.08,43.608,[(31.1,36.5,3.03,8.08),(5.6,10.65,12.95,18.0),(30.4,35.5,12.95,18.0)])
 
 # Narrow wood door and masonry arch, distinct from the covered left porch.
@@ -279,21 +293,27 @@ arch('Limestone entry arch',20.05,24.78,-3.72,7.98,1.12,.74,stone)
 trim('Entry raised slab',18.45,-5.4,0,26.39,2.39,.60,threshold)
 trim('Central limestone plinth',16.8,1.89,0,30.2,2.4,.57,sill)
 trim('Entry grade tread',19.65,-6.78,0,25.03,-5.4,.30,threshold)
+# Each door sits 10 inches behind the masonry with real stone/brick jamb
+# faces; keep the driveway's outside control point at the flush threshold.
+leaf_y=.755
 for a,b,z,Z in garages:
-    trim('Garage paneled wood door',a,-.12,z,b,.21,Z,doorwhite)
-    for xx in (a-.10,b-.02):
-        trim('Garage recessed casing',xx,-.235,z,xx+.12,.26,Z+.12)
-    trim('Garage casing head',a-.10,-.235,Z,b+.10,.26,Z+.12)
+    box('Garage masonry jamb reveal left',(a-.14,garage_y,z,a+.012,leaf_y+.13,Z),brick,'side')
+    box('Garage masonry jamb reveal right',(b-.012,garage_y,z,b+.14,leaf_y+.13,Z),brick,'side')
+    box('Garage masonry lintel soffit',(a,garage_y,Z-.16,b,leaf_y+.12,Z+.015),brick,'front')
+    trim('Garage paneled wood door',a,leaf_y,z,b,leaf_y+.33,Z,doorwhite)
+    for xx in (a-.065,b-.055):
+        trim('Garage recessed casing',xx,leaf_y-.09,z,xx+.12,leaf_y+.23,Z+.12)
+    trim('Garage casing head',a-.065,leaf_y-.09,Z-.06,b+.065,leaf_y+.23,Z+.055)
     arch('Garage brick lintel',a-.13,b+.13,-.177,Z+.19,.23,.43,brick,18)
     for row in range(4):
         c=z+.18+(Z-z-.30)*row/4
         for col in range(4):
             x=a+.23+(b-a-.46)*col/4
-            trim('Carriage inset panel',x+.10,-.139,c+.08,x+(b-a-.46)/4-.10,-.115,c+(Z-z-.30)/4-.08,doorpanel)
+            trim('Carriage inset panel',x+.10,leaf_y-.025,c+.08,x+(b-a-.46)/4-.10,leaf_y+.003,c+(Z-z-.30)/4-.08,doorpanel)
     for i in range(1,4):
         h=z+(Z-z)*i/4
-        trim('Garage sectional reveal',a+.11,-.135,h-.012,b-.11,-.119,h+.012,shutter_gap)
-    trim('Garage dark sill',a,-.192,z-.041,b,.3,z+.023,corner)
+        trim('Garage sectional reveal',a+.11,leaf_y-.024,h-.012,b-.11,leaf_y+.003,h+.012,shutter_gap)
+    trim('Continuous garage threshold',a,-.192,z-.056,b,leaf_y+.15,z+.023,threshold)
 
 # Thin roof sheets, clipped where a cross-gable meets the main slope.
 def roofskin(name, coords):
@@ -323,7 +343,7 @@ for a,b in ((LF,RF),(LB,RB)):
 for x in (-.65,53):
     trim('Straight side fascia',x-.14,start,base-.38,x+.14,back,base-.04)
 # Close the narrow horizontal wall band created by the higher new eaves.
-box('West continuous roof seat',(-.002,0,20.7,.45,43.7,base),brick,'side')
+box('West continuous roof seat',(-.002,bed_y,20.7,.45,43.7,base),brick,'side')
 box('East continuous roof seat',(51.95,-.08,20.7,52.403,43.608,base),brick,'side')
 
 def gable(name,X,C,W,y,z,Z,*,accent=True, max_back=middle_y):
@@ -359,8 +379,14 @@ def gable(name,X,C,W,y,z,Z,*,accent=True, max_back=middle_y):
                     ((C,y+.205,z1),(C+(H-C)*.29,y+.205,z+(Z-z)*.69))]:
             rake(name+' timber gable accent',a,b,.13,.245)
 gable('Setback second left gable',1.1,13.35,25.25,4.9,21.26,31.24,accent=True,max_back=22.5)
-gable('Street left gable',-.64,8.1,17.42,-.61,20.9,28.69)
-gable('Garage gable',29.66,41.22,53.03,-.65,20.9,28.49)
+gable('Street left gable',-.64,8.1,17.42,-3.60,20.9,28.69)
+gable('Garage gable',29.66,41.22,53.03,-1.40,20.9,28.49)
+
+# Continuous soffits occupy the eaves. They are real horizontal mesh, so
+# both the outdoor angle and the front elevation show consistent occlusion.
+trim('Projecting garage eave underside',29.72,-1.35,20.58,53.02,.32,20.88,sill)
+trim('Upper bedroom eave underside',-.63,-3.56,20.58,17.4,-2.43,20.88,sill)
+trim('Recessed center roof soffit',16.7,.67,20.57,30.48,2.86,20.89,sill)
 
 # Real-width porch and a steeper center portico with under-eave shadow and columns.
 roofskin('Left porch charcoal shed',[(-.61,-4.44,9.75),(18.35,-4.44,9.75),(18.35,.28,10.86),(-.61,.28,10.86)])
@@ -403,4 +429,4 @@ for n,os in sorted(groups.items()):
 bpy.ops.object.select_all(action='DESELECT')
 p=[ob.matrix_world@v.co/FT for ob in bpy.context.scene.objects if ob.type=='MESH' for v in ob.data.vertices]
 print('BOUNDS FT',[[round(f(q[i] for q in p),4) for i in range(3)] for f in (min,max)],flush=True)
-bpy.ops.export_scene.gltf(filepath=str(root/'mj01-v4.glb'),export_format='GLB',export_texcoords=True,export_normals=True)
+bpy.ops.export_scene.gltf(filepath=str(root/'mj01-v5.glb'),export_format='GLB',export_texcoords=True,export_normals=True)

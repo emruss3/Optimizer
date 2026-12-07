@@ -18,6 +18,8 @@ import type { ProformaSources } from '../finance/sources';
 import { packHasImpressions, type OmHeroPack } from './omHero';
 import type { OmElevationPlate, OmFloorPlanPlate } from './omMedia';
 import type { OmPrim } from './omPrims';
+import type { ApartmentOmPackage } from './apartmentOm';
+import { apartmentOmSlides } from './apartmentOmSlides';
 
 /** What the plan on the sheet holds, for the property pages: every figure is the drawing's own. */
 export interface OmProgramFacts {
@@ -47,6 +49,7 @@ export interface OmDeckInput {
   /** Catalogue elevation stills for assigned concept homes (optional). */
   elevations?: OmElevationPlate[] | null;
   financials: FinancialsResult | null;
+  apartment?: ApartmentOmPackage;
   /** Open compliance / diligence labels for the IC deck. */
   openDiligence?: string[];
   /** Extra free-text notes (deal thesis) — optional. */
@@ -146,6 +149,8 @@ export interface OmDeckModel {
   fileStem: string;
   slides: OmSlide[];
   gaps: string[];
+  internalDraft?: boolean;
+  snapshotKey?: string;
 }
 
 const money = (n: number | null | undefined): string =>
@@ -896,7 +901,7 @@ function disclaimerSlide(audience: OmAudience, impressions = false): OmSlide {
       'It is not an offer to sell or a solicitation of an offer to buy any security. Any offer will be made only by definitive offering documents, which will govern in the event of any difference from this presentation.',
       'Rents, net operating income, values, internal rates of return and multiples shown here are projections. They rest on assumptions that may not be realised, and actual results may differ materially.',
       impressions
-        ? 'Site plans, building views and maps illustrate a proposed development that has not been surveyed, approved or built. Views marked AI impression were painted by an image model from the massing model: the layout is the plan\'s, while materials, planting, sky and surroundings are invented. They are not photographs or final architecture.'
+        ? 'Site plans, building views and maps illustrate a proposed development that has not been surveyed, approved or built. This deck includes AI-assisted renderings of the proposed plan. Materials, planting, sky and surroundings are illustrative. The renderings are not photographs or final architecture.'
         : 'Site plans, building views and maps illustrate a proposed development that has not been surveyed, approved or built. The building views are drawn from a massing model; they are not photographs or final architecture.',
       'Recipients should make their own investigation of the property and the market and consult their own legal, tax and financial advisers before making any investment decision.',
     ],
@@ -906,6 +911,27 @@ function disclaimerSlide(audience: OmAudience, impressions = false): OmSlide {
 
 /** Build the ordered slide list for an audience from revision inputs. */
 export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
+  if (input.apartment) {
+    const supportingKinds = new Set<OmSlideKind>();
+    if (input.media?.locator) supportingKinds.add('location');
+    if (input.media?.today && input.media.street) supportingKinds.add('site_today');
+    if (input.media?.compMap && input.sources?.comps.length) supportingKinds.add('rent_comps');
+    const supporting = input.audience === 'lp' && supportingKinds.size
+      ? buildLpInstitutionalSlides({ ...input, financials: null }, null, []).filter(s => supportingKinds.has(s.kind))
+      : [];
+    const { slides, gaps } = apartmentOmSlides(input, supporting);
+    const internalDraft = !input.apartment.monthly.ready;
+    return {
+      audience: input.audience,
+      audienceLabel: OM_AUDIENCE_LABEL[input.audience],
+      fileStem: fileStem(input.address, input.audience) + (internalDraft ? '_INTERNAL_DRAFT' : ''),
+      slides: [...slides, disclaimerSlide(input.audience, packHasImpressions(input.media))],
+      gaps,
+      internalDraft,
+      snapshotKey: JSON.stringify([input.apartment.identity, input.apartment.caseName, input.apartment.selectedBasis,
+        input.apartment.monthly.ready ? [input.apartment.monthly.values,input.apartment.monthly.model.program] : input.apartment.monthly.reason]),
+    };
+  }
   const f = input.financials?.available ? input.financials : null;
   const gaps: string[] = [];
   if (!f) gaps.push('Proforma is not priced — figures show dashes until underwriting is complete.');

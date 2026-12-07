@@ -60,15 +60,15 @@
     "thumbnail_sha256": "79b1b4053e5a3822d6180d31b6e78ced3e8e2baa33f5809f19a17280579e27ba"
   },
   "mj01": {
-    "model": "mj01-v4.glb",
-    "model_sha256": "3a00d6da2b00b3027122e5ca065457be1ddf866fdb30f7877918d7d0f22d2a3d",
+    "model": "mj01-v5.glb",
+    "model_sha256": "b3abd92dda9d065ae1a679ba6fa109666698bb3fdf22f421253efda817ec3574",
     "width": 3840,
     "height": 2160,
     "renderer": "Blender Cycles",
-    "image_sha256": "0d41b0cf0c9eb2cec8feb36eff5d10f0ba135f211e3d45123313a395096322c9",
-    "image_bytes": 834178,
-    "thumbnail_sha256": "43b7c7e870a7413fd59ad6c033797fa2e4b6ca7a2757331883da131ad3ba950c",
-    "placement_revision": "4"
+    "image_sha256": "775c45b7d71b94a6d9a3eeb05f8adacaedcd4cf30cddec764adcdb52689b3092",
+    "image_bytes": 820174,
+    "thumbnail_sha256": "c688d027064fc6f45672a1aa6373c1192f470a1c6dff132e5173a4e042043a63",
+    "placement_revision": "5"
   },
   "mj02": {
     "model": "revision-2.glb",

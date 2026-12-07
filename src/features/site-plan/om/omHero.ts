@@ -5,7 +5,7 @@
  * to the next best one or leaves the slot plain.
  *
  * The model views are drawings of the massing model. When the user asks, they can be repainted as photographs by an
- * image model (om/omImpressions); those are marked `ai` and the deck calls them AI impressions wherever they appear.
+ * image model (om/omImpressions); those are marked `ai` and the deck discloses them once.
  */
 
 export interface OmShot {
@@ -22,11 +22,9 @@ export interface OmShot {
   eyeLevel?: boolean;
   /**
    * An AI impression (om/omImpressions): the model view repainted as a photograph by an image model. The layout is
-   * the plan's; materials, planting, sky and surroundings are invented. The deck labels every picture that carries it.
+   * the plan's; materials, planting, sky and surroundings are invented. The deck discloses the use of AI imagery once.
    */
   ai?: boolean;
-  /** The words "AI impression" are painted into the picture itself, so they go wherever the picture goes. */
-  stamped?: boolean;
 }
 
 export interface OmHeroPack {

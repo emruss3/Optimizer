@@ -11,7 +11,7 @@ import { exportRentalWorkbook, exportForSaleWorkbook } from './finance/exportWor
 import { runForSale } from './finance/forSaleModel';
 import type { SubTab } from './finance/FinancialsV5';
 import { fetchProformaSources, type SourcesState } from './finance/sources';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
 import { ErrorBoundary, SitePlannerErrorBoundary } from '../../components/ErrorBoundary';
@@ -27,6 +27,7 @@ import { dealMarketLabel } from './om/omCopy';
 import { omSiteLocation, useOmHeroPack } from './om/omHeroCapture';
 import { useOmImpressions } from './om/omImpressions';
 import type { OmHeroPack } from './om/omHero';
+import { collectApartmentOmGeometry, emptyApartmentOmGeometry, guardApartmentOmExport, monthlyOmCase, type ApartmentOmPackage } from './om/apartmentOm';
 import type { OmAudience } from './om/audiences';
 import type { OmDeckInput } from './om/deckModel';
 import {
@@ -1157,6 +1158,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // core at *_search (4326 geoms, full metrics). Family-aware mapping.
     const mapped = isSeedFamilyResponse(resp)
       ? seedFamilyPlanToElements(resp, {
+          // a single-family answer (the server hands one-house parcels the house plan) is drawn as a house, not an apartment bar
+          house: (resp as { typology?: string }).typology === 'single_family',
           parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
           frontageLines: frontageLinesInPlanFrame(frontageRef.current),
         })
@@ -4532,7 +4535,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // database inputs and the same case edits, feeds Overview and the Financial impact panel too
   const [finSources, setFinSources] = useState<{ fid: number; state: SourcesState } | null>(null);
   const scenarioPlanKey = (useApartmentFit ? `${planRevisionForPricing}|typical-floor-fit|${apartmentBriefKey}` : planRevisionForPricing) ?? (financialsSheet ? pricingIdentity({ ogcFid: contextOgcFid, revision: sceneSchemeId, takeoff: financialsSheet, options: {} }) : null);
-  const { restoreLegacy, current: v5Current, rental: v5Overrides, sale: fsOverrides, setCurrent: setV5Current,
+  const { restoreLegacy, caseStatus, current: v5Current, rental: v5Overrides, sale: fsOverrides, setCurrent: setV5Current,
     setRental: setV5Overrides, setSale: setFsOverrides } = usePlanScenario(contextOgcFid, scenarioPlanKey, financialsSheet?.kind === 'mf');
   const pricedFin = financialsCurrent.status === 'done' && financialsCurrent.data?.available ? financialsCurrent.data : null;
   useEffect(() => {
@@ -5326,6 +5329,49 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   useEffect(() => {
     if (import.meta.env.DEV) (window as unknown as { __omHeroPack?: object }).__omHeroPack = { pack: omHero.pack, busy: omHero.busy, impressions: omImpressions.state };
   }, [omHero.pack, omHero.busy, omImpressions.state]);
+  const apartmentOmGeometry = useMemo(() => {
+    if (projectTab !== 'documents' || (financialsSheet && financialsSheet.kind !== 'mf')
+      || (!financialsSheet && !scene?.buildings.some(b => b.use === 'apartments'))) return null;
+    if (!scene) return emptyApartmentOmGeometry();
+    return collectApartmentOmGeometry(scene, buildStackParking(scene, displayElements, accessAwareMetrics ?? null, parcelRing3857, reviewFrontage));
+  }, [projectTab, scene, financialsSheet?.kind, displayElements, accessAwareMetrics, parcelRing3857, reviewFrontage]);
+  const savedApartmentCount = activeCandidateId ? mfCandidates.find(c => c.id === activeCandidateId)?.metrics.units : null;
+  const numericSavedApartmentCount = Number(savedApartmentCount);
+  const apartmentOm = useMemo<ApartmentOmPackage | null>(() => {
+    if (!apartmentOmGeometry) return null;
+    const sheet = financialsSheet?.kind === 'mf' ? financialsSheet : null;
+    const accepted = pricedFin?.unit_program?.units ?? null;
+    let monthly: ApartmentOmPackage['monthly'] = { ready: false, reason: 'No current monthly Financials case is available for this plan revision.' };
+    if (caseStatus !== 'ready') {
+      monthly = { ready: false, reason: caseStatus === 'loading'
+        ? 'The saved Financials case for this revision is still loading.'
+        : 'The saved Financials case could not be read. Reopen Financials or reload the workspace.' };
+    } else if (scene && pricedFin && omSources && sheet && designReady) {
+      try {
+        monthly = monthlyOmCase(rentalBasis(pricedFin, omSources, sheet, mappedAcres ?? null), v5Current, v5Overrides,
+          { accepted, site: metrics?.totalUnits ?? null });
+      } catch {
+        monthly = { ready: false, reason: 'The monthly Financials case could not be loaded. Check the selected case in Financials.' };
+      }
+    }
+    return {
+      identity: { parcel: scene?.identity.parcelId ?? parcelIdStr, scheme: scene?.identity.schemeId ?? sceneSchemeId, revision: scene?.identity.planRevision ?? 'Unavailable',
+        context: planLineage?.contextId ?? null, pricingKey: financialsKey, pricingVersion: pricedFin?.version ?? null,
+        mediaRevision: scene ? stillIdentity({ ...scene.identity, style: archStyle }) : 'Unavailable',
+        sourceRelease: omSources?.version ?? null, assumptionSet: omSources?.assumption_set ?? null, pricingOptions: { ...financialsOpt } },
+      caseName: v5Current, selectedBasis: useApartmentFit ? 'Typical-floor test fit' : 'Site program',
+      siteUnits: metrics?.totalUnits ?? null,
+      ...(Number.isSafeInteger(numericSavedApartmentCount) && numericSavedApartmentCount > 0 ? { savedUnits: numericSavedApartmentCount } : {}),
+      siteGsf: metrics?.totalBuiltSF ?? null, requested: sheet?.units ?? null, accepted,
+      cap: pricedFin?.unit_program?.binding ?? null, takeoff: apartmentFit, monthly, geometry: apartmentOmGeometry,
+    };
+  }, [scene, apartmentOmGeometry, financialsSheet, pricedFin, omSources, designReady, caseStatus, mappedAcres, v5Current, v5Overrides, metrics,
+    planLineage?.contextId, financialsKey, financialsOpt, archStyle, useApartmentFit, apartmentFit, parcelIdStr, sceneSchemeId, numericSavedApartmentCount]);
+  const activeApartmentOm = useRef(apartmentOm);
+  useLayoutEffect(() => {
+    activeApartmentOm.current = apartmentOm;
+    return () => { activeApartmentOm.current = null; };
+  }, [apartmentOm]);
   const omDeckInput = (audience: OmAudience, still: string | null, media: OmHeroPack): OmDeckInput => {
     const diligence = complianceList
       .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
@@ -5350,12 +5396,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       stillDataUrl: still,
       floorPlans: homeMedia.floorPlans,
       elevations: homeMedia.elevations,
-      financials: pricedFin,
+      financials: apartmentOm ? null : pricedFin,
+      ...(apartmentOm ? { apartment: apartmentOm } : {}),
       openDiligence: diligence,
       media,
       sources: omSources,
       program: {
-        units: financialsSheet?.units ?? metrics?.totalUnits ?? null,
+        units: apartmentOm ? metrics?.totalUnits ?? null : financialsSheet?.units ?? metrics?.totalUnits ?? null,
         gsf: metrics?.totalBuiltSF ?? null,
         stories: financialsSheet?.kind === 'mf' ? financialsSheet.stories ?? null : null,
         stalls: metrics?.stallsProvided ?? null,
@@ -6884,6 +6931,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               omImpressions={omImpressions}
               workbook={documentsWorkbook}
               onGenerateOmDeck={async audience => {
+                // Freeze the case when clicked. Only revision-matched media can be added later.
+                const captured = apartmentOm ? structuredClone(omDeckInput(audience,
+                  stillState.status === 'done' ? stillState.src : null, omImpressions.apply(omHero.pack))) : null;
+                const assertCurrent = () => guardApartmentOmExport(apartmentOm, activeApartmentOm.current);
                 let downloadOmDeck: typeof import('./om/buildOmDeck').downloadOmDeck;
                 try {
                   ({ downloadOmDeck } = await import('./om/buildOmDeck'));
@@ -6894,6 +6945,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   }
                   throw err;
                 }
+                if (captured) assertCurrent();
                 // The deck is laid out around pictures of this project: wait for the ones still being taken, but
                 // never so long that a stalled capture blocks the download (a missing picture's slide falls back).
                 const media = omImpressions.apply(await omHero.ensure(OM_MEDIA_WAIT_MS).catch(() => omHero.pack));
@@ -6906,6 +6958,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                       new Promise<null>(resolve => { setTimeout(() => resolve(null), HERO_STILL_MS); }),
                     ]);
                   } catch { /* leave null; deck still builds */ }
+                }
+                if (captured) {
+                  assertCurrent();
+                  return downloadOmDeck({ ...captured, stillDataUrl: still ?? captured.stillDataUrl ?? null,
+                    media: { ...captured.media, ...media } }, assertCurrent);
                 }
                 return downloadOmDeck(omDeckInput(audience, still, media));
               }}
