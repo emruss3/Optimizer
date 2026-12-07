@@ -23,19 +23,19 @@ const path = '../../../../api/photoreal.js';
 const load = async (): Promise<Fn> => (await import(/* @vite-ignore */ path)) as Fn;
 
 const PICTURE = `data:image/jpeg;base64,${Buffer.from(new Uint8Array(4000).fill(7)).toString('base64')}`;
-const ENV = { VITE_SUPABASE_URL: 'https://db.example', VITE_SUPABASE_ANON_KEY: 'anon', AI_GATEWAY_API_KEY: 'gateway-key', PHOTOREAL_ALLOWED_EMAILS: 'owner@example.com, partner@example.com' };
+const ENV = { VITE_SUPABASE_URL: 'https://db.example', VITE_SUPABASE_ANON_KEY: 'anon', OPENAI_API_KEY: 'openai-test-key', PHOTOREAL_ALLOWED_EMAILS: 'owner@example.com, partner@example.com' };
 const post = (body: unknown, headers: Record<string, string> = { authorization: 'Bearer user-token' }) =>
   new Request('https://app.example/api/photoreal', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
-/** A stand-in for the network: Supabase says who the user is, the gateway returns a picture. */
-function network(opts: { user?: boolean; email?: string; trusted?: boolean; gateway?: (url: string, init: RequestInit) => Response } = {}) {
+/** A stand-in for the network: Supabase says who the user is, OpenAI returns a picture. */
+function network(opts: { user?: boolean; email?: string; trusted?: boolean; upstream?: (url: string, init: RequestInit) => Response } = {}) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
   const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, init: init ?? {} });
     if (url.includes('/auth/v1/user')) return opts.user === false ? new Response('{}', { status: 401 }) : Response.json({ id: 'user-1', email: opts.email ?? 'Owner@Example.com' });
     if (url.endsWith('/rest/v1/rpc/fn_plan_feedback_allowed')) return Response.json(opts.trusted === true);
-    return opts.gateway ? opts.gateway(url, init ?? {}) : Response.json({ data: [{ b64_json: '/9j/AAAA' }] });
+    return opts.upstream ? opts.upstream(url, init ?? {}) : Response.json({ data: [{ b64_json: '/9j/AAAA' }] });
   }) as typeof fetch;
   return { impl, calls };
 }
@@ -48,7 +48,7 @@ describe('the photoreal function', () => {
     expect((await fn.handle(post({ image: PICTURE }, {}), ENV, network().impl)).status).toBe(401);
     expect(out.calls[0]?.url).toBe('https://db.example/auth/v1/user');
     // no call reached the image model
-    expect(out.calls.some(c => c.url.includes('ai-gateway'))).toBe(false);
+    expect(out.calls.some(c => c.url.startsWith('https://api.openai.com/'))).toBe(false);
     expect((await fn.handle(new Request('https://app.example/api/photoreal'), ENV, network().impl)).status).toBe(405);
   });
 
@@ -59,12 +59,12 @@ describe('the photoreal function', () => {
     const refused = await fn.handle(post({ image: PICTURE }), ENV, stranger.impl);
     expect(refused.status).toBe(403);
     expect((await refused.json()).error).toBe('Photoreal pictures are not turned on for this account.');
-    expect(stranger.calls.some(c => c.url.includes('ai-gateway'))).toBe(false);
+    expect(stranger.calls.some(c => c.url.startsWith('https://api.openai.com/'))).toBe(false);
     // no list and not trusted in the database: closed, even with a key in place
     const closed = network();
     const off = await fn.handle(post({ image: PICTURE }), { ...ENV, PHOTOREAL_ALLOWED_EMAILS: undefined }, closed.impl);
     expect(off.status).toBe(403);
-    expect(closed.calls.some(c => c.url.includes('ai-gateway'))).toBe(false);
+    expect(closed.calls.some(c => c.url.startsWith('https://api.openai.com/'))).toBe(false);
     expect((await fn.handle(post({ image: PICTURE }), { ...ENV, PHOTOREAL_ALLOWED_EMAILS: ' , ' }, network().impl)).status).toBe(403);
     // no list, but the database's trusted list names the account: served, asked as the user
     const trusted = network({ trusted: true });
@@ -79,17 +79,22 @@ describe('the photoreal function', () => {
 
   it('says so when the deployment has no way to reach the image service', async () => {
     const fn = await load();
-    const r = await fn.handle(post({ image: PICTURE }), { ...ENV, AI_GATEWAY_API_KEY: undefined }, network().impl);
+    const r = await fn.handle(post({ image: PICTURE }), { ...ENV, OPENAI_API_KEY: undefined }, network().impl);
     expect(r.status).toBe(503);
   });
 
-  it('uses the project identity Vercel gives the request when there is no key', async () => {
+  it('uses only the server OpenAI key and sends it directly to the image editing endpoint', async () => {
     const fn = await load();
+    const headers = { authorization: 'Bearer user-token', 'x-vercel-oidc-token': 'oidc-token' };
+    const without = network();
+    const noKey = await fn.handle(post({ image: PICTURE }, headers), { ...ENV, OPENAI_API_KEY: undefined, AI_GATEWAY_API_KEY: 'unused' }, without.impl);
+    expect(noKey.status).toBe(503);
+    expect(without.calls).toHaveLength(1);
     const out = network();
-    const r = await fn.handle(post({ image: PICTURE }, { authorization: 'Bearer user-token', 'x-vercel-oidc-token': 'oidc-token' }), { ...ENV, AI_GATEWAY_API_KEY: undefined }, out.impl);
-    expect(r.status).toBe(200);
-    const call = out.calls.find(c => c.url.includes('ai-gateway'));
-    expect((call?.init.headers as Record<string, string>).authorization).toBe('Bearer oidc-token');
+    expect((await fn.handle(post({ image: PICTURE }, headers), ENV, out.impl)).status).toBe(200);
+    expect(out.calls[1]?.url).toBe('https://api.openai.com/v1/images/edits');
+    expect(out.calls[1]?.init.headers).toEqual({ authorization: 'Bearer openai-test-key' });
+    expect(out.calls[1]?.init.signal).toBeInstanceOf(AbortSignal);
   });
 
   it('accepts one PNG or JPEG picture of a sane size and nothing else', async () => {
@@ -125,7 +130,7 @@ describe('the photoreal function', () => {
     expect(String(form.get('prompt'))).toContain('apartment buildings with surface parking, 4 stories tall');
     expect(String(form.get('prompt'))).not.toMatch(/castle|moat/);
     // only the picture and the instruction go to the model
-    expect([...form.keys()].sort()).toEqual(['image', 'model', 'output_format', 'prompt', 'quality', 'size']);
+    expect([...form.keys()].sort()).toEqual(['image', 'model', 'output_compression', 'output_format', 'prompt', 'quality', 'size']);
     expect(form.get('model')).toBe(fn.DEFAULT_MODEL);
   });
 
@@ -144,9 +149,9 @@ describe('the photoreal function', () => {
     expect(await sizeSent({ shape: 'constructor' })).toBe('1536x1024');
     expect(await sizeSent({ shape: 'portrait', size: '64x64' })).toBe('1024x1632');
     // an older OpenAI model has three sizes: the nearest one
-    expect(fn.sizeFor('openai/gpt-image-1.5', 'tall')).toBe('1024x1536');
-    expect(fn.sizeFor('openai/gpt-image-1.5', 'panorama')).toBe('1536x1024');
-    expect(fn.sizeFor('openai/gpt-image-2.5-flare', 'widescreen')).toBe('1536x864');
+    expect(fn.sizeFor('gpt-image-1.5', 'tall')).toBe('1024x1536');
+    expect(fn.sizeFor('gpt-image-1.5', 'panorama')).toBe('1536x1024');
+    expect(fn.sizeFor('gpt-image-2.5-flare', 'widescreen')).toBe('1536x864');
     // every size on the list is one GPT Image 2 accepts, and the app knows the same list
     for (const [name, size] of Object.entries(fn.SHAPES)) {
       const [w, h] = size.split('x').map(Number) as [number, number];
@@ -160,23 +165,19 @@ describe('the photoreal function', () => {
     expect(Object.keys(PHOTOREAL_SHAPES).sort()).toEqual(Object.keys(fn.SHAPES).sort());
   });
 
-  it('returns the picture, from either kind of model', async () => {
+  it('returns the edited picture and strips the old gateway prefix from a configured model', async () => {
     const fn = await load();
-    const edits = await (await fn.handle(post({ image: PICTURE }), ENV, network().impl)).json();
-    expect(edits).toEqual({ image: 'data:image/jpeg;base64,/9j/AAAA', model: fn.DEFAULT_MODEL });
-    const chat = network({ gateway: url => (url.endsWith('/chat/completions') ? Response.json({ choices: [{ message: { images: [{ image_url: { url: 'data:image/png;base64,iVBOR' } }] } }] }) : new Response('{}', { status: 404 })) });
-    const r = await fn.handle(post({ image: PICTURE }), { ...ENV, PHOTOREAL_MODEL: 'google/gemini-3.1-flash-image-preview' }, chat.impl);
-    expect(await r.json()).toEqual({ image: 'data:image/png;base64,iVBOR', model: 'google/gemini-3.1-flash-image-preview' });
-    const sent = JSON.parse(String(chat.calls.find(c => c.url.endsWith('/chat/completions'))?.init.body));
-    expect(sent.modalities).toEqual(['text', 'image']);
-    expect(sent.messages[0].content[1].image_url.url).toBe(PICTURE);
+    const out = network();
+    const r = await fn.handle(post({ image: PICTURE }), { ...ENV, PHOTOREAL_MODEL: 'openai/gpt-image-2' }, out.impl);
+    expect(await r.json()).toEqual({ image: 'data:image/jpeg;base64,/9j/AAAA', model: 'gpt-image-2' });
+    expect((out.calls[1]?.init.body as FormData).get('model')).toBe('gpt-image-2');
   });
 
   it('passes on a rate limit as one, without what the service said', async () => {
     const fn = await load();
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const r = await fn.handle(post({ image: PICTURE }), ENV, network({ gateway: () => Response.json({ error: { message: 'rate limit for team acme-internal' } }, { status: 429 }) }).impl);
+      const r = await fn.handle(post({ image: PICTURE }), ENV, network({ upstream: () => Response.json({ error: { message: 'rate limit for team acme-internal' } }, { status: 429 }) }).impl);
       expect(r.status).toBe(429);
       expect(await r.json()).toEqual({ error: 'The image service is busy. Try again in a few minutes.' });
     } finally {
@@ -184,18 +185,31 @@ describe('the photoreal function', () => {
     }
   });
 
-  it('reports a model failure in plain words: what the model said stays in the log', async () => {
+  it.each([
+    [401, 'invalid_api_key', 503], [403, 'missing_scope', 503], [429, 'insufficient_quota', 503],
+    [400, 'content_policy_violation', 422], [500, 'server_error', 502],
+  ])('translates upstream %s %s to %s and logs only safe diagnostics', async (upstreamStatus, code, status) => {
     const fn = await load();
-    const logged: string[] = [];
-    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { logged.push(args.join(' ')); });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const r = await fn.handle(post({ image: PICTURE }), ENV, network({ gateway: () => Response.json({ error: { message: 'insufficient credits on team acme-internal' } }, { status: 402 }) }).impl);
-      expect(r.status).toBe(502);
-      const body = await r.json();
-      expect(body.error).toBe('The image model could not make the picture. Try again in a minute.');
-      expect(JSON.stringify(body)).not.toMatch(/insufficient|acme|gateway-key/);
-      expect(logged.join(' ')).toContain('insufficient credits');
-      expect(logged.join(' ')).not.toContain('gateway-key');
+      const r = await fn.handle(post({ image: PICTURE }), ENV, network({ upstream: () => Response.json({
+        error: { code, message: 'private secret openai-test-key' },
+      }, { status: upstreamStatus, headers: { 'x-request-id': 'req_example' } }) }).impl);
+      expect(r.status).toBe(status);
+      expect(JSON.stringify(await r.json())).not.toMatch(/private|openai-test-key|req_example/);
+      expect(spy).toHaveBeenCalledWith(expect.any(String), { status: upstreamStatus, code, requestId: 'req_example', timeout: false });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('returns a timeout without retrying a billable request', async () => {
+    const fn = await load();
+    const upstream = vi.fn(() => { throw new DOMException('Timed out', 'TimeoutError'); });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await fn.handle(post({ image: PICTURE }), ENV, network({ upstream }).impl)).status).toBe(504);
+      expect(upstream).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockRestore();
     }

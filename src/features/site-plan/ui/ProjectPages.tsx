@@ -912,7 +912,7 @@ const OmImpressionsPanel: React.FC<Pick<OmImpressions, 'state' | 'use' | 'setUse
       </p>
       {state.waiting > 0 && !working && (
         <p className="mt-1 text-xs text-gray-800" data-testid="documents-om-ai-cost">
-          {state.waiting === 1 ? 'This sends 1 picture' : `This sends ${state.waiting} pictures`} to the image service. Each takes about a minute and is billed separately.
+          {state.made === 0 ? 'Make one image first, then review it before sending the rest.' : `${state.waiting} model ${state.waiting === 1 ? 'view remains' : 'views remain'}.`} Each image takes about a minute and is billed separately.
         </p>
       )}
       {state.made > 0 && (
@@ -936,11 +936,11 @@ const OmImpressionsPanel: React.FC<Pick<OmImpressions, 'state' | 'use' | 'setUse
         <button
           type="button"
           disabled={working || disabled}
-          onClick={make}
+          onClick={() => make(state.made > 0 ? 'remaining' : 'one')}
           data-testid="documents-om-ai-make"
           className="mt-2 w-full rounded-md border border-gray-300 bg-white py-1.5 text-[13px] text-gray-900 hover:bg-gray-100 disabled:opacity-40"
         >
-          {working ? 'Painting…' : state.made > 0 ? `Make the other ${state.waiting}` : `Make ${pictures(state.waiting)}`}
+          {working ? 'Painting…' : state.made > 0 ? `Make the other ${state.waiting}` : 'Make 1 AI impression'}
         </button>
       )}
     </div>

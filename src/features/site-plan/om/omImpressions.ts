@@ -49,6 +49,13 @@ export function impressionJobs(pack: OmHeroPack | null | undefined): ImpressionJ
   return jobs;
 }
 
+/** A new revision starts with one view. A successful view unlocks the rest of that same revision. */
+export function selectImpressionJobs(pack: OmHeroPack, made: Record<string, Impression>, mode: 'one' | 'remaining'): ImpressionJob[] {
+  const all = impressionJobs(pack);
+  const waiting = all.filter(j => made[j.id]?.from !== j.shot.src);
+  return mode === 'remaining' && waiting.length < all.length ? waiting : waiting.slice(0, 1);
+}
+
 /** The pack with each impression in place of the model view it was painted from. A view retaken since keeps itself. */
 export function applyImpressions(pack: OmHeroPack, made: Record<string, Impression>): OmHeroPack {
   const swap = (id: string, shot: OmShot | null | undefined): OmShot | null => {
@@ -72,9 +79,9 @@ export function applyImpressions(pack: OmHeroPack, made: Record<string, Impressi
 
 /**
  * Refusals that a second picture would meet too: not signed in, not allowed, no function, no image service, or the
- * service's rate limit. The run stops; the pictures not made keep their model views and can be asked for again.
+ * service's rate limit or outage. The run stops; the pictures not made keep their model views and can be asked for again.
  */
-const FINAL = new Set([401, 403, 404, 429, 503]);
+const FINAL = new Set([0, 401, 403, 404, 429, 500, 502, 503, 504]);
 
 export interface ImpressionRun {
   made: Record<string, Impression>;
@@ -194,7 +201,7 @@ export interface OmImpressions {
   use: boolean;
   setUse(on: boolean): void;
   /** Paint the views that have no impression yet. */
-  make(): void;
+  make(mode: 'one' | 'remaining'): void;
   /** The pack as the deck should have it: impressions in place when `use` is on. */
   apply(pack: OmHeroPack): OmHeroPack;
 }
@@ -229,9 +236,9 @@ export function useOmImpressions(opts: {
 
   const waiting = useMemo(() => impressionJobs(pack).filter(j => current[j.id]?.from !== j.shot.src).length, [pack, current]);
 
-  const make = useCallback(() => {
+  const make = useCallback((mode: 'one' | 'remaining') => {
     const { pack: p, subject: what, style: look, made: have } = latest.current;
-    const jobs = impressionJobs(p).filter(j => have[j.id]?.from !== j.shot.src);
+    const jobs = selectImpressionJobs(p, have, mode);
     if (running.current || !jobs.length || !what) return;
     running.current = true;
     setMessage(null);

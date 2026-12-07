@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: null } }) } } }));
 
-import { applyImpressions, impressionJobs, packHasImpressions, paintImpressions, stampBox, type Impression, type ImpressionJob } from './omImpressions';
+import { applyImpressions, impressionJobs, packHasImpressions, paintImpressions, selectImpressionJobs, stampBox, type Impression, type ImpressionJob } from './omImpressions';
 import { OM_SHOT_PX, type OmHeroPack, type OmShot } from './omHero';
 import { PHOTOREAL_SHAPES, PhotorealError } from '../render3d/photoreal';
 
@@ -29,6 +29,25 @@ describe('the AI impressions of the deck', () => {
     expect(impressionJobs({ ...p, street: null }).map(j => j.id)).toContain('approach');
     expect(impressionJobs(null)).toEqual([]);
     expect(impressionJobs({ today: p.today! })).toEqual([]);
+  });
+
+  it('asks for only the cover first, then unlocks the remaining views of this revision', () => {
+    const p = pack();
+    const [first, ...rest] = impressionJobs(p);
+    const made = { cover: { from: first!.shot.src, ...painted(first!) } };
+    expect(selectImpressionJobs(p, {}, 'one')).toEqual([first]);
+    expect(selectImpressionJobs(p, {}, 'remaining')).toEqual([first]);
+    expect(selectImpressionJobs(p, made, 'remaining')).toEqual(rest);
+    expect(selectImpressionJobs(pack(), made, 'remaining')).toHaveLength(1);
+  });
+
+  it.each([502, 503, 504])('stops dispatching further views on a shared %s failure', async status => {
+    const send = vi.fn(async () => { throw new PhotorealError('Image service unavailable.', status); });
+    const jobs = impressionJobs(pack());
+    const run = await paintImpressions(jobs, send, { concurrency: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(run.failed).toHaveLength(jobs.length);
+    expect(run.stopped).toBe('Image service unavailable.');
   });
 
   it('asks for each picture at its slot\'s own proportions, and says which are taken from the ground', () => {
@@ -67,7 +86,7 @@ describe('the AI impressions of the deck', () => {
     const jobs = impressionJobs(pack());
     const progress: number[] = [];
     const run = await paintImpressions(jobs, async job => {
-      if (job.id === 'view1') throw new PhotorealError('The image model could not make the picture. Try again in a minute.', 502);
+      if (job.id === 'view1') throw new PhotorealError('The image service declined this view.', 422);
       return painted(job);
     }, { onProgress: (_r, finished) => progress.push(finished) });
     expect(run.failed).toEqual(['view1']);

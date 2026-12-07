@@ -1,5 +1,5 @@
 // Photoreal pass. The app sends a picture of its own 3D view; this function
-// asks an image model on the Vercel AI Gateway to repaint it as a photograph,
+// asks an OpenAI image model to repaint it as a photograph,
 // keeping the layout, and returns the result.
 //
 // - Only a signed-in user of the app may call it (their Supabase session is
@@ -14,16 +14,16 @@
 //   a kind of building and the picture's proportions from short fixed lists
 //   and nothing else.
 // - Only the picture is sent to the model. No address, parcel id or owner.
-// - On Vercel the call is made with the project's own identity (OIDC); an
-//   AI_GATEWAY_API_KEY, when set, is used instead. No key reaches the browser.
+// - OpenAI is called directly with a restricted, server-only OPENAI_API_KEY.
 //
 // The result is an impression: the model invents materials, planting, sky and
 // surroundings, and may shift a detail. The app labels it so.
 
 import { trustedInDatabase } from './_trusted.js';
 
-const GATEWAY = 'https://ai-gateway.vercel.sh/v1';
-export const DEFAULT_MODEL = 'openai/gpt-image-2';
+const OPENAI_EDITS = 'https://api.openai.com/v1/images/edits';
+const UPSTREAM_TIMEOUT_MS = 165_000;
+export const DEFAULT_MODEL = 'gpt-image-2';
 /** The largest picture accepted, in bytes: the platform's request limit is 4.5 MB. */
 export const MAX_IMAGE_BYTES = 3_300_000;
 
@@ -64,7 +64,7 @@ export const SHAPES = {
 /** The size to ask an OpenAI image model for: the named one from GPT Image 2 on, the nearest standard size before it. */
 export function sizeFor(model, shape) {
   const name = Object.hasOwn(SHAPES, shape) ? shape : 'landscape';
-  if (/^openai\/gpt-image-([2-9]|\d\d)/.test(model)) return SHAPES[name];
+  if (/^gpt-image-([2-9]|\d\d)/.test(model)) return SHAPES[name];
   return name === 'portrait' || name === 'tall' ? '1024x1536' : '1536x1024';
 }
 
@@ -118,47 +118,35 @@ export function allowedAccounts(env) {
 
 const asDataUrl = b64 => `data:image/${b64.startsWith('/9j/') ? 'jpeg' : b64.startsWith('UklGR') ? 'webp' : 'png'};base64,${b64}`;
 
-/** What the image service said, with its status, so a rate limit can be told from a failed picture. */
-function failure(r, body) {
-  const err = new Error(body?.error?.message ?? `the image model answered ${r.status}`);
-  err.status = r.status;
-  return err;
-}
-
-/** Ask the model. Image-only models take the picture as a file; chat models take it in a message. */
+/** Send only the reference picture and our fixed editing instruction to OpenAI. */
 async function repaint({ model, prompt, image, shape, token, fetchImpl }) {
-  const headers = { authorization: `Bearer ${token}` };
-  if (model.startsWith('google/')) {
-    const r = await fetchImpl(`${GATEWAY}/chat/completions`, {
-      method: 'POST',
-      headers: { ...headers, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        stream: false,
-        modalities: ['text', 'image'],
-        messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:${image.mime};base64,${image.bytes.toString('base64')}` } }] }],
-      }),
-    });
-    const body = await r.json().catch(() => null);
-    const url = body?.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-    if (!r.ok || typeof url !== 'string') throw failure(r, body);
-    return url;
-  }
   const form = new FormData();
   form.set('model', model);
   form.set('prompt', prompt);
   form.set('image', new Blob([image.bytes], { type: image.mime }), `view.${image.ext}`);
-  if (model.startsWith('openai/')) {
-    form.set('size', sizeFor(model, shape));
-    form.set('quality', 'high');
-    form.set('output_format', 'jpeg');
-  }
-  const r = await fetchImpl(`${GATEWAY}/images/edits`, { method: 'POST', headers, body: form });
+  form.set('size', sizeFor(model, shape));
+  form.set('quality', 'high');
+  form.set('output_format', 'jpeg');
+  form.set('output_compression', '85');
+  const signal = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+  const r = await fetchImpl(OPENAI_EDITS, {
+    method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form, signal,
+  });
   const body = await r.json().catch(() => null);
+  signal.throwIfAborted();
   const b64 = body?.data?.[0]?.b64_json;
-  if (!r.ok || typeof b64 !== 'string') throw failure(r, body);
+  if (!r.ok || typeof b64 !== 'string' || !b64) {
+    const err = new Error('OpenAI image edit failed');
+    err.status = r.status;
+    err.code = body?.error?.code;
+    err.requestId = r.headers.get('x-request-id');
+    throw err;
+  }
   return asDataUrl(b64);
 }
+
+// Log safe diagnostics only. Upstream messages sometimes include credential fragments.
+const safeIdentifier = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : null;
 
 /** The whole request, with its dependencies passed in so it can be tested. */
 export async function handle(request, env = process.env, fetchImpl = fetch) {
@@ -168,7 +156,7 @@ export async function handle(request, env = process.env, fetchImpl = fetch) {
   const allowed = allowedAccounts(env);
   const listed = allowed.includes('*') || allowed.includes(user.email.toLowerCase());
   if (!listed && !(await trustedInDatabase(request, env, fetchImpl))) return json(403, { error: 'Photoreal pictures are not turned on for this account.' });
-  const token = env.AI_GATEWAY_API_KEY || request.headers.get('x-vercel-oidc-token') || env.VERCEL_OIDC_TOKEN;
+  const token = env.OPENAI_API_KEY?.trim();
   if (!token) return json(503, { error: 'The image service is not set up for this deployment.' });
   let body;
   try {
@@ -178,16 +166,23 @@ export async function handle(request, env = process.env, fetchImpl = fetch) {
   }
   const image = parseImage(body?.image);
   if (!image) return json(400, { error: 'Send one PNG or JPEG picture of the view, under 3 MB.' });
-  const model = env.PHOTOREAL_MODEL || DEFAULT_MODEL;
+  const model = env.PHOTOREAL_MODEL?.trim().replace(/^openai\//, '') || DEFAULT_MODEL;
   try {
     const picture = await repaint({ model, prompt: buildPrompt(body), image, shape: body?.shape, token, fetchImpl });
     return json(200, { image: picture, model });
   } catch (err) {
-    // what the model's service said stays in the function's log; the caller is told only that it failed
-    console.error('[photoreal] the image model failed:', String(err?.message ?? err).slice(0, 500));
-    // a rate limit is said as one: the caller stops sending pictures instead of trying the rest
+    const timeout = err?.name === 'TimeoutError' || err?.name === 'AbortError';
+    console.error('[photoreal] OpenAI image edit failed', {
+      status: Number.isInteger(err?.status) ? err.status : null,
+      code: safeIdentifier(err?.code), requestId: safeIdentifier(err?.requestId), timeout,
+    });
+    if (timeout) return json(504, { error: 'The image service took too long. No more views were started.' });
+    if (err?.code === 'insufficient_quota' || [401, 402, 403, 404].includes(err?.status)) {
+      return json(503, { error: 'The image service is unavailable. An administrator should check OpenAI access and billing.' });
+    }
     if (err?.status === 429) return json(429, { error: 'The image service is busy. Try again in a few minutes.' });
-    return json(502, { error: 'The image model could not make the picture. Try again in a minute.' });
+    if (err?.code === 'content_policy_violation') return json(422, { error: 'The image service declined this view.' });
+    return json(502, { error: 'The image service could not finish this request. Try one view again later.' });
   }
 }
 
