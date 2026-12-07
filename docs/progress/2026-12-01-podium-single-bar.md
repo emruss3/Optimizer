@@ -347,3 +347,27 @@ loops, 55 x 110 ft) had 40 homes and 74 empty lots.
 - Delk: three lane lots now get Elm Bend (two-story, garage) instead of Court Cottage.
 - Screening time: Brittany Park 21 → 25 s, Nashboro 6 → 8 s (test runner), same picks.
 - Test: `housing/streetDriveway.test.ts` (fails without the seam).
+
+## 2026-12-07 — Engine house choice fills the lot's width (release `sf-house-fill-width-1`, live)
+
+The engine picked the 21-ft, three-story Lantern for 55-ft lots: in `training.house_catalog` the only authored front-garage
+plan narrower than Stonegate (46 ft) was Lantern. So Lantern took every lot until the 40% variety cap pushed the rest onto
+the largest plans. The app tries the engine's pick first, so this decided most homes on the sheet.
+
+- `fn_sf_v1_house_fit`: a new sort key behind `house_fill_width_share` (default 0.6 in `fn_sf_v1_params`). A plan narrower
+  than 60% of the lot's buildable width ranks after the plans that fill it. 0.6 is a planning judgment, not a code value.
+- `training.house_catalog`: added Elm Bend (37 x 30, 2 floors, 3 bed, front garage) and Marrow Glen (52 x 44, 2 floors,
+  3 bed, front garage), the app's two-story tier. Their outlines come from the app's authored volumes; the same method
+  reproduces the stored Crossfield and Stonegate rows exactly. Oakview was left out: it is itself a narrow-lot home.
+- Measured in rolled-back transactions before going live:
+  - 667753 (114 lots): Lantern 45, Crossfield 30, Stonegate 27, catalogue plans 10 → Elm Bend 39, Crossfield 22,
+    Marrow Glen 19, Stonegate 19, catalogue plans 10, Lantern 3. Lots (114) and houses (112) unchanged.
+  - 594571 (3004 Brightwood, 1 lot): catalogue plan → Elm Bend, matching the app's pick.
+  - 675423 (Delk, 3 lots): Lantern 2 → Elm Bend 2.
+- Checked through PostgREST with the anon key (675423: status 200). Drift empty after recording the release.
+- Not run: the 110-parcel cohort guard. The change runs after lots are drawn and only picks the house, so lot counts
+  cannot change (unchanged on all three parcels above).
+
+Still open: pie-shaped lots on the inside of loops (most of 667753's remaining empty lots). Nashville's definition of the
+rear lot line for irregular lots (Metro Code 17.04.060) could not be read from this session: Municode, Zoneomics, the
+elaws mirror and nashville.gov are all outside its network. The fit keeps treating both angled back edges as rear lines.
