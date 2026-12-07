@@ -36,6 +36,7 @@ export interface SceneInput {
    *  plan's streets and the property line (scene/landscape). */
   frontEdges?: Segment[] | null;
   generator?: string | null;
+  apartmentBrief?: SceneBuilding['apartmentBrief'] | null;
   /** Session-chosen housing design id for this scheme (not yet a saved-candidate field). */
   housingDesignId?: string | null;
 }
@@ -372,6 +373,7 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
       tag, tagOnPlan: !small, use, floors, footprintSqFt, grossSqFt, units, height, parkingLevels, labelPoint,
       unitMix: mix ? mix.filter((m): m is { type: string; count: number; avgSqft: number } => typeof (m as { type?: unknown }).type === 'string' && num(m.count) != null && num((m as { avgSqft?: unknown }).avgSqft) != null) : null,
       housing,
+      ...(use==='apartments'&&input.apartmentBrief?{apartmentBrief:input.apartmentBrief}:{}),
     };
     const full: SceneBuilding = { ...b, display: describe(b), ...(pool ? { pool } : {}) };
     // the engine's clubhouse on this building's ground floor (amenity_program_ground_floor_v1) is part of the building

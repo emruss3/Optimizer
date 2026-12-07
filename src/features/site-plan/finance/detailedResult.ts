@@ -31,8 +31,8 @@ export interface DetailedHeadline {
   downsideLand: number | null;
 }
 
-export function rentalBasis(fin: FinancialsResult, src: ProformaSources, sheet: { units?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null }, acres: number | null): FinanceBasis {
-  return buildBasis({ fin, src, drawnUnits: sheet.units ?? null, gsf: sheet.gsf ?? null, stories: sheet.stories ?? null, stalls: sheet.stalls ?? null, siteAcres: acres });
+export function rentalBasis(fin: FinancialsResult, src: ProformaSources, sheet: { units?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null; fittedMix?: Record<string,number> | undefined }, acres: number | null): FinanceBasis {
+  return buildBasis({ fin, src, drawnUnits: sheet.units ?? null, gsf: sheet.gsf ?? null, stories: sheet.stories ?? null, stalls: sheet.stalls ?? null, siteAcres: acres, fittedMix: sheet.fittedMix });
 }
 
 export function rentalHeadline(planBasis: FinanceBasis, current: CaseName, overrides: Overrides): DetailedHeadline {

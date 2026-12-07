@@ -1,9 +1,14 @@
-import { portfolioPlacementId } from './portfolioPlacement';
+import { PortfolioElevationReview, PortfolioSourceReview } from './PortfolioModelReview';
+import { findHome } from './originalDesigns';
+import { portfolioPlacementId, portfolioPlacementRevisionNote } from './portfolioPlacement';
 import { useRef, useState } from 'react';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
 import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
 import referenceImages from './portfolioReferenceImages.json';
 import { PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPlanSources';
+
+// A current placement link requires a render receipt pinned to that model revision.
+const PLACEMENT_STREET_REVISIONS: Readonly<Record<string,string>> = { mj01: '3' };
 
 const DESIGNS = [
   ['br01','Lockwood Gables','Brentwood'], ['br02','Harpeth Manor','Brentwood'],
@@ -15,8 +20,9 @@ const DESIGNS = [
 
 export default function OriginalHomePortfolio({ query, onChooseForLot }: { query: string; onChooseForLot?: (designId: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
+  const [selected, setSelected] = useState<{ id: string; name: string; review?: true } | null>(null);
   const active = selected && PORTFOLIO_FLOOR_PLANS[selected.id];
+  const review = selected?.review && findHome(portfolioPlacementId(selected.id));
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const designs = DESIGNS.filter(row => tokens.every(q => row.join(' ').toLowerCase().includes(q)));
   if (!designs.length) return null;
@@ -27,6 +33,7 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
       <div className="original-home-grid">
         {designs.map(([id, name, market]) => {
           const designId = portfolioPlacementId(id);
+          const placementNote = portfolioPlacementRevisionNote(id);
           const plan = PORTFOLIO_FLOOR_PLANS[id];
           const planSource: PortfolioPlanSource = PORTFOLIO_PLAN_SOURCES[id];
           const base = `${import.meta.env.BASE_URL}home-designs/middle-tennessee`;
@@ -34,6 +41,8 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
           const referenceFull = `${base}/edited-reference/full/${id}.webp`;
           const referenceThumb = `${base}/edited-reference/thumb/${id}.webp`;
           const render = `${base}/4k/${id}.webp`;
+          const placedRevision = findHome(designId)?.modelRevision ?? '1';
+          const showsPlacedModel = PLACEMENT_STREET_REVISIONS[id] === placedRevision;
           return (
             <article className="published-plan-card" key={id} data-testid={`original-home-${id}`}>
               <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`Open edited reference for ${name}`}>
@@ -43,17 +52,22 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
               <h4>{name}</h4>
               <div className="portfolio-card-actions">
                 <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`View 4K-width reference for ${name}`}>4K-width reference</a>
-                <a href={render} target="_blank" rel="noopener noreferrer" aria-label={`View 3D render for ${name}`}>3D render</a>
+                <a href={render} target="_blank" rel="noopener noreferrer" aria-label={`View 3D render for ${name}`}>{showsPlacedModel ? '4K placed-model render' : 'Earlier 4K study'}</a>
                 <a href={reference.source} target="_blank" rel="noopener noreferrer" aria-label={`Original source for ${name}`}>Source</a>
                 {designId && onChooseForLot && (
                   <button type="button" className="home-link" aria-label={`Choose ${name} for a lot`} onClick={() => onChooseForLot(designId)}>Choose for a lot…</button>
                 )}
+                {designId && <button type="button" className="home-link" aria-label={`Review placed model for ${name}`} onClick={() => {
+                  setSelected({ id, name, review: true });
+                  dialog.current?.showModal();
+                }}>Placed model review</button>}
                 {plan && <button type="button" className="home-link" aria-label={`Floor plans for ${name}`} onClick={() => {
                   setSelected({ id, name });
                   dialog.current?.showModal();
                 }}>Concept layout</button>}
               </div>
               {!designId && <p className="home-exterior-note">Placement not available. The exterior’s fit and access geometry are not ready.</p>}
+              {placementNote && <p className="home-exterior-note">{placementNote}</p>}
               <div className="portfolio-plan-source">
                 <strong>{planSource.model}</strong>
                 {planSource.status === 'missing' ? (
@@ -80,7 +94,14 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
         })}
       </div>
       <dialog className="portfolio-floor-dialog" ref={dialog} aria-labelledby="portfolio-floor-heading">
-        {selected && active && <>
+        {selected && review ? <>
+          <header>
+            <h3 id="portfolio-floor-heading">{selected.name} · placed model review</h3>
+            <button type="button" className="home-link" onClick={() => dialog.current?.close()}>Close</button>
+          </header>
+          <PortfolioElevationReview home={review} />
+          <PortfolioSourceReview home={review} />
+        </> : selected && active && <>
           <header>
             <div>
               <div className="published-plan-source">Schematic study · Revision {active.revision}</div>

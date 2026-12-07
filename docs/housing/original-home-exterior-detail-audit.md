@@ -8,7 +8,7 @@ Reviewed the ten Middle Tennessee street studies and their source models for ent
 | Harpeth Manor | Repeated gables make the front read as a single mass. Check whether each visible ridge terminates cleanly and the masonry wraps at the returns. |
 | Warwick Tudor | The front garage is visibly recessed. Tighten the garage perimeter seal and check the connector roof valley, especially beneath the higher gable. |
 | Belmont Terrace | Soffit boards are present. Check lower garage-door depth and the metal coping where the side return meets the balcony opening. |
-| Conar Corner House | Replaced overlapping gallery roof slabs with one clipped roof outline, then detailed the two portico valleys, eave ends and portico ridge. Joined the gallery plinth and replaced stair boxes with a solid stair profile. The actual entry opening and the main hip-to-gable junction still need review. |
+| Conar Corner House | Replaced overlapping gallery roof slabs with one clipped roof outline, then detailed the two portico valleys, eave ends and portico ridge. Joined the gallery plinth and replaced stair boxes with a solid stair profile. Revision 2 now models the actual entry opening. The main hip-to-gable junction still needs review. |
 | Hardeman Revival | Added headwall flashing, two closed fascia returns, a formed gutter with end caps, and a landing and solid-profile stair. Replaced the fixed glazing at the top of that stair with a framed entry, clear sidelight and separate transom. The entry still needs a floor-plan review. |
 | Dogwood Craftsman | Replaced two flat garage inserts with sectional doors, independent recessed jambs and headers, and compression seals. Alternated the stone bond at the bay returns and added a garage ridge cap. Next check rear interfaces and other roof steps. |
 | Gladeview Colonial | The front opening contained a fixed glazing assembly. Replaced it with an oak entry leaf and separate sidelight, added ridge caps and exposed gutters, and re-rendered the new exterior geometry. |
@@ -25,7 +25,7 @@ The four updated street images are rendered from the revised authored exterior g
 
 ## Schematic floor plans
 
-Lockwood, Conar, Hardeman and Dogwood now have main and upper studies. They use the exterior study dimensions rather than resurrecting unrelated legacy plans. Stair cores stack, doors connect actual shared walls, and the plans distinguish conditioned rooms from porches and the two modeled garage bays. Conar's front entry is proposed, not modeled. No lot-placement, verified program or construction-drawing status was changed.
+Lockwood, Conar, Hardeman and Dogwood now have main and upper studies. They use the exterior study dimensions rather than resurrecting unrelated legacy plans. Stair cores stack, doors connect actual shared walls, and the plans distinguish conditioned rooms from porches and the two modeled garage bays. The original Conar revision 2 layout now marks the modeled front entry and rear mudroom door. No lot-placement, verified program or construction-drawing status was changed.
 
 ## UHD catalog street renders
 

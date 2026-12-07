@@ -1,0 +1,120 @@
+import PortfolioPlanDiagram from './PortfolioPlanDiagram';
+import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
+import { useState } from 'react';
+import { createGroundFrame } from '../scene/frame';
+import type { HomeDesign, Point } from './originalDesigns';
+import type { HomePlacement } from './placement';
+import { PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPlanSources';
+
+const FACES = { front: 'Street front', right: 'Right', back: 'Rear', left: 'Left' } as const;
+export type PortfolioFace = keyof typeof FACES;
+
+export function portfolioElevationUrl(slug: string, face: PortfolioFace, revision = '1') {
+  return `${import.meta.env.BASE_URL}home-designs/middle-tennessee/placement/elevations/${slug}-v${revision}-${face}.webp`;
+}
+
+const PILOT_NOTES: Record<string, string> = {
+  gh02: 'No verified drawing set is available for the listing. Belmont revision 2 is an original two-bedroom layout with a separate front entry and two-car garage, and rear openings tied to the modeled floor plan.',
+  br01: 'The Witherspoon drawing set is not verified. Lockwood revision 2 uses an original plan with rear openings registered to this mesh and a separate two-car side-load garage.',
+  fr01: 'The listing describes the Sara Ann program, but no exact source floor plan was verified. Conar revision 2 is an original four-bedroom plan with two downstairs suites and a separate three-car alley garage.',
+  fr02: 'The property sheets show the house and garage as part of the same plan. The listing states three-car parking, and the placed revision now also has three spaces, but in an original detached garage. The property plan cannot be used as this model’s floor plan.',
+  mj01: 'The builder’s Landon plans have configuration options. Dogwood is an original four-bedroom design with a first-floor primary suite. Both modeled garage doors feed one driveway. The builder sheets are a reference, not the placed plan.',
+  gh01: 'The property sheets show an attached garage opening toward a court. The original revision 2 has a recessed attached garage facing the street, not the old alley opening. Its original room layout is not a tracing of the property drawings.',
+};
+
+export function PortfolioElevationReview({home}: {home: HomeDesign}) {
+  const [face,setFace] = useState<PortfolioFace>('front');
+  const asset = home.exteriorAsset;
+  if (!asset) return null;
+  return <section aria-label="Live model elevations">
+    <div className="home-options" role="group" aria-label="Elevation face">
+      {(Object.keys(FACES) as PortfolioFace[]).map(key => <button key={key} type="button"
+        aria-pressed={key===face} onClick={() => setFace(key)}>{FACES[key]}</button>)}
+    </div>
+    <figure>
+      <img src={portfolioElevationUrl(asset.slug,face,home.modelRevision)} width={1100} height={606} loading="lazy" decoding="async"
+        alt={`${home.name} · ${FACES[face].toLowerCase()} elevation of the live placement mesh`} />
+      <figcaption className="home-exterior-note">Orthographic view from the same building mesh the planner places. Site-specific driveways and grading are shown only on the lot.</figcaption>
+    </figure>
+  </section>;
+}
+
+type Route = {key: string; kind: 'walk' | 'driveway'; rings: Point[][]};
+
+function placedRoutes(placement: HomePlacement | undefined): Route[] {
+  const element = placement?.elements.find(e => e.id === placement.house);
+  const origin = element?.properties.homeOrigin;
+  const axis = element?.properties.homeAxis;
+  if (!placement || !Array.isArray(origin) || !Array.isArray(axis)) return [];
+  const frame = createGroundFrame(origin[0],origin[1]);
+  const [dx,dy] = frame.toFeet(axis);
+  const length = Math.hypot(dx,dy);
+  if (!length) return [];
+  return placement.elements.flatMap(e => {
+    const kind = e.properties.kind;
+    if (!e.id.startsWith(placement.house+'-home-') || (kind !== 'walk' && kind !== 'driveway')) return [];
+    return [{key:e.id,kind,rings:e.geometry.coordinates.map(ring => ring.map(point => {
+      const [x,y] = frame.toFeet(point);
+      return [(dx*x+dy*y)/length,(-dy*x+dx*y)/length] as Point;
+    }))}];
+  });
+}
+
+export function PortfolioAccessReview({home, placement}: {home:HomeDesign;placement?:HomePlacement|undefined}) {
+  const asset=home.exteriorAsset;
+  if (!asset) return null;
+  const routes=placedRoutes(placement);
+  const [x,y,w,d]=asset.screen;
+  const pts: Point[]=[[x,y],[x+w,y+d],...routes.flatMap(r=>r.rings.flat())];
+  const left=Math.min(...pts.map(p=>p[0])), top=Math.min(...pts.map(p=>p[1]));
+  const right=Math.max(...pts.map(p=>p[0])), bottom=Math.max(...pts.map(p=>p[1]));
+  return <section aria-label="Live model footprint and access">
+    <svg className="home-plan" role="img" aria-label={`${home.name} model footprint, garage thresholds and entry`}
+      viewBox={`${left-5} ${top-7} ${right-left+10} ${bottom-top+13}`}>
+      <rect x={left-5} y={top-7} width={right-left+10} height={bottom-top+13} fill="#f9f7f0" />
+      <text x={(left+right)/2} y={top-3} textAnchor="middle" fontSize={2} fill="#435b52">STREET FRONT</text>
+      {routes.map(r=><path key={r.key} fill={r.kind==='walk'?'#d6e3c8':'#c8d3df'} fillRule="evenodd" stroke="#8392a1" strokeWidth={.15}
+        d={r.rings.map(ring=>'M '+ring.map(p=>p.join(',')).join(' L ')+' Z').join(' ')} />)}
+      {asset.court && !routes.length && <rect x={asset.court.apron[0]} y={asset.court.apron[1]} width={asset.court.apron[2]}
+        height={asset.court.apron[3]} fill="#c8d3df" stroke="#8392a1" strokeDasharray="1 .65" strokeWidth={.2} />}
+      {home.volumes.map(({rect:[a,b,c,f]},i)=><rect key={i} x={a} y={b} width={c} height={f} fill="#eee4d4" stroke="#3d5048" strokeWidth={.28} />)}
+      <rect x={x} y={y} width={w} height={d} fill="none" stroke="#83968c" strokeDasharray="1 .65" strokeWidth={.2} />
+      {asset.garage.map(({at:[a,b],width,face},i)=>face==='right'
+        ? <line key={i} x1={a} x2={a} y1={b-width/2} y2={b+width/2} stroke="#345e80" strokeWidth={.68} />
+        : <line key={i} x1={a-width/2} x2={a+width/2} y1={b} y2={b} stroke="#345e80" strokeWidth={.68} />)}
+      <circle cx={asset.entry[0]} cy={asset.entry[1]} r={.84} fill="#4e7138" />
+    </svg>
+    <p className="home-exterior-note">Green marks the entry landing. Blue lines mark the modeled garage thresholds.
+      {routes.length ? ' Filled paths are the exact driveway and walk polygons from this lot fit.' :
+        ' Choose a compatible lot to view the fitted driveway and walkway.'} This is not a grading or turning-radius certification.</p>
+  </section>;
+}
+
+export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placement?:HomePlacement|undefined}) {
+  const slug=home.exteriorAsset?.slug;
+  const source = slug ? (PORTFOLIO_PLAN_SOURCES as Record<string,PortfolioPlanSource|undefined>)[slug] : undefined;
+  if (!slug || !source) return null;
+  const study = PORTFOLIO_FLOOR_PLANS[slug];
+  const currentStudy = study?.revision === Number(home.modelRevision ?? '1') ? study : undefined;
+  return <section aria-label="Floor-plan match review">
+    <p><strong>Not matched to the placed model.</strong>{' '}
+      {(slug === 'gh01' && home.modelRevision !== '2' ? 'Archived Warwick has the original planner alley-facing garage opening.' : PILOT_NOTES[slug]) ?? 'The live exterior does not contain a verified interior, and reference drawings are not treated as its floor plan.'}</p>
+    {source.status === 'property' ? source.levels.map(level => <p key={level.label}>
+      <a href={level.url} target="_blank" rel="noopener noreferrer">Property drawing · {level.label}</a>
+    </p>) : source.status === 'published' || source.status === 'variant' ? <p>
+      <a href={source.plansUrl} target="_blank" rel="noopener noreferrer">Published builder plan · {source.model}</a>
+    </p> : <p>No source-matched sheets verified for this home.</p>}
+    <PortfolioAccessReview home={home} placement={placement} />
+    {currentStudy && <details>
+      <summary>Original {home.name} layout study</summary>
+      <p>{currentStudy.note}</p>
+      <div className="portfolio-diagrams">
+        {currentStudy.floors.map(floor => <figure key={floor.label}>
+          <figcaption>{floor.label} · original schematic</figcaption>
+          <PortfolioPlanDiagram floor={floor} name={home.name} />
+        </figure>)}
+      </div>
+    </details>}
+
+  </section>;
+}

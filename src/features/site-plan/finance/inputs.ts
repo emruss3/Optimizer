@@ -66,7 +66,7 @@ export function compRecommendations(comps: RentComp[], radius: number, excluded:
   });
 }
 
-export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; drawnUnits?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null; siteAcres?: number | null }): FinanceBasis {
+export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; drawnUnits?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null; siteAcres?: number | null; fittedMix?: Record<string,number> | undefined }): FinanceBasis {
   const { fin, src } = i;
   const flags = fin.flags ?? [];
   const A = (product: string, key: string): AssumptionRow | undefined => src.assumptions.find(a => a.product === product && a.key === key);
@@ -86,14 +86,19 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
   // the program the proforma financed: the engine sizes the unit mix to the building area from the local comps
   const byType = new Map((fin.unit_program?.by_type ?? []).map(b => [b.unit_type as UnitType, b]));
   const metro = (t: UnitType) => src.market_rent.find(r => r.area === 'metro' && r.unit_type === t);
+  // Keep the same sized case and use actual fitted unit types when the
+  // pricing engine accepted the full test-fit count. Never override a lower
+  // engine cap or its priced fees with a larger client-side program.
+  const useFittedMix = !!i.fittedMix && UNIT_TYPES.reduce((n,t)=>n+(i.fittedMix?.[t]??0),0)===fin.unit_program?.units;
   const program: Program = {
-    units: Object.fromEntries(UNIT_TYPES.map(t => [t, byType.get(t)?.units ?? 0])) as Record<UnitType, number>,
+    units: Object.fromEntries(UNIT_TYPES.map(t => [t, useFittedMix ? i.fittedMix?.[t] ?? 0 : byType.get(t)?.units ?? 0])) as Record<UnitType, number>,
     netSf: Object.fromEntries(UNIT_TYPES.map(t => [t, byType.get(t)?.net_sf ?? metro(t)?.net_sf ?? 0])) as Record<UnitType, number>,
     gsf: i.gsf ?? (fin.budget ?? []).find(b => /^Hard cost/i.test(b.line))?.qty ?? 0,
     stories: i.stories ?? null, stalls: i.stalls ?? null, siteAcres: i.siteAcres ?? null,
   };
   const financed = fin.unit_program?.units ?? null;
-  const programNote = financed != null && i.drawnUnits != null && financed !== i.drawnUnits
+  const programNote = useFittedMix ? `${financed} units from the selected typical-floor test fit. Rents remain based on market evidence.`
+    : financed != null && i.drawnUnits != null && financed !== i.drawnUnits
     ? `The plan draws ${i.drawnUnits} units; the proforma finances ${financed}, the mix the building area holds (${fin.unit_program?.binding ?? 'engine'}).`
     : `${financed ?? i.drawnUnits ?? 0} units from the plan, mix sized by the engine from the local rent comps.`;
 

@@ -294,3 +294,104 @@ and 488068 ("We should get the full 122 units here") each applied one change and
 - Owner (1515 5th Ave N): "You're designing separate buildings inside of one building. All corridors need to connect, and the unit layouts need to work so every unit has a window in the living room and bedroom(s)." The floor plate (components/site-planner/unitLayout computeFloorplate) laid each bar out on its own: an arm's corridor stopped at the spine's wall and units filled the spine's bank where the arm joins (their window wall inside the building). Now a bar that runs into another carries its corridor on to that bar's corridor; the bank stretch an abutting bar covers has no units; and each type is at least as wide as the frontage its living room and bedrooms need on the window wall (studio 14 / 1 bed 24 / 2 bed 34 / 3 bed 44 ft) — IBC 1204.2 (habitable rooms: exterior glazing ≥ 8% of floor area). Escape windows (IBC 1031.2) are generally not required in a sprinklered R-2 with two exits per story, which the end cores provide. Typical-plan check: units 30-40 ft deep, corridors 5-6 ft.
 - Owner: "The 3D viewer is incredibly slow and choppy. How can we make it faster?" / "There has to be a better strategy that can give us better quality output, faster." Measured on the 125-lot grid (1025 28th Ave N): 5.2 M triangles a frame, 4.0 M of them trees (each grown tree ~11 k triangles), and 4.5 M drawn again into the shadow map. The live viewer now models the 64 trees nearest the site in full and draws the rest as pictures of the same trees on crossed cards (the impostors the surroundings already use); shrubs cap at the nearest 144. Stills, the deck and exports keep every tree modelled. Result: 2.3 M triangles, 1.6 M in the shadow pass, with the same look from the aerial. The render diagnostics (?debug=render, __ppRender.info().scene) now report triangles, shadow triangles and the heaviest meshes.
 - Owner: "The massing preview should have a loading % circle and be working." The Overview's still showed the words "Massing preview" when its render was refused or failed. It now shows the % ring while it draws (and while it waits to start), retries once on its own, and if it still fails says so with "Try again".
+- Owner: "Why are we getting parcel load failures?" get_parcel_by_id cast the zoning table's standards (text) to numbers; districts RA-RF store '' there, so every click on one of their parcels failed ("invalid input syntax for type double precision"). Database fix (migrations get_parcel_by_id_blank_zoning_values, zoning_blank_values_safe_casts): a blank standard is unknown (null) in get_parcel_by_id, get_parcel_at_point, get_parcels_full_in_bbox, get_parcels_in_bbox_zones and the constraint helpers. Checked through PostgREST with the browser's key: RA parcels 200.
+- Owner: "continue making the trees better / lower stress on the system." Each grown tree drew its leaves as two crossed cards (~12 k triangles) and fine limbs hidden inside the crown. Leaves are now one card each, 35% more of them and slightly larger (the same canopy from above), limbs capped one level coarser, and the crown's own shade is baked into the leaves (darker toward the trunk and underside, brighter on the outer, upper leaves). 125-lot plan, live view: 2.31 M -> 1.98 M triangles, 1.59 M -> 1.27 M in the shadow pass (5.2 M / 4.5 M at the start of the day).
+- Owner: "The driveways shouldn't have overlaying pieces. Everything should connect fluidly. The sidewalk is the same way. You have the flat piece stopping short. The curbs should be part of the road and more fluid." In the live and still views the touching pieces of a kind are now one surface: a house's driveway, its tie to the street and any second piece one slab, the front walk one walk (siteScene joinedPavement; the approved civil reference and exports keep each piece). The front walk is carried straight out to the street's pavement the way the driveway is (massingData, residentialStreetTie with a walk-width mouth). Street-strip curbs follow the road edge with its small notches taken out (smoothRing, 0.6 m).
+
+## 2026-12-04 — 3004 Brightwood Ave: one driveway to the frontage, a house at the front, a design that suits the lot
+
+Owner: "You have two straight driveways trying to meet, with the driveway being cutoff, instead of one driveway that's
+contiguous with proper road frontage. You also placed the house at the back of the lot, and didn't pick a design that
+makes the most sense." (ogc 594571, R8, 0.28 ac, one lot on a 53-ft frontage, a wedge that meets the street at ~14°.)
+
+- Engine (live, release `sf-one-lot-pad-front-1`): the one-lot pad goes at the front setback nearest the frontage, not
+  at the inscribed-circle centre. 594571: driveway 150 ft → 21 ft. 293087: 1,774 → 253 sf. Default on in `fn_sf_v1_params`.
+- App, `housing/placement.ts`: on a lot with no mapped street whose engine driveway meets the parcel edge, a garage home
+  now treats the parcel edges that driveway meets as the street. It gets one straight driveway from its garage to the
+  frontage, and the engine's stub for that lot is removed. Before, the only "street" was the ~12-ft stub, so every
+  two-car garage failed and the narrow one-car Lantern won, with a new driveway meeting the stub at an angle. Positions
+  are tried nearest the street first; the reversed hand is tried when the drawn hand finds no fit (a recorded hand is
+  never flipped). When this finds no fit (deep flag or access-strip lots), the previous route onto the engine's
+  driveway still applies.
+- App, `housing/starterHomes.ts`: the two-story tier is Stonegate, Crossfield, Marrow Glen, Elm Bend, Motor Court.
+  Lantern (21 ft wide, three stories) moved beside Oakview as a narrow-lot home, used only when no wider two-story home
+  fits. 594571 now gets Elm Bend: two stories, 3 bed, 2.5 bath, 1,779 sf, front garage, front wall ~29 ft from the
+  street (20-ft setback). Stonegate (46 ft) and Crossfield (50 ft) only fit 25-40 ft back on this lot, so they are not
+  pushed back to fit: the search stops 24 ft from the pad.
+- Speed: exact rectangle shortcuts in `footprintInside`/`conflicts` (corners inside and no vertex inside, or apart
+  with no crossings) skip most polygon clipping. Starter screening: Brittany Park 36 s → 21 s, Nashboro 4 s → 6 s (test
+  runner, more positions tried). Picks there are now mostly two-story front-garage homes instead of Lantern on 6 of 10.
+- Test: `housing/frontageDriveway.test.ts` on the captured 594571 plan (`api/__fixtures__/brightwood-594571.json`).
+
+## 2026-12-07 — Homes on street lots: one driveway to the street, across the engine's 0.5-ft seam
+
+The suggested homes left most lots of large street plans empty. 667753 (R6, 30.7 ac, live plan: 114 lots on two
+loops, 55 x 110 ft) had 40 homes and 74 empty lots.
+
+- Cause 1: the engine draws every lot 0.5 ft back from the street right-of-way (all 114 lots, measured in its WKT). A
+  driveway from the garage to the street crossed that sliver, which lies outside both the lot and the right-of-way,
+  and was refused. Only homes that could drive onto the engine's own driveway (which bridges it) fitted, and that
+  driveway is drawn for the engine's narrow 21 x 40 ft pad.
+- Cause 2: a wider house sat across the engine's driveway or met it at an angle.
+- Fix, `housing/placement.ts`:
+  - A lot edge within 1 ft of the right-of-way or a street gets a 1-ft seam that driveways and walks may cross.
+  - The direct pass from 12-04 (frontage lots) now applies to garage homes on mapped streets too. The house gets its
+    own straight driveway to the street, replacing the engine's driveway for that lot. Positions are tried nearest the
+    street first, and the reversed hand is tried when the drawn hand finds no fit. The previous route stays as the
+    fallback.
+- 667753: 40 → 83 homes. Mostly two-story front-garage homes: Elm Bend 20, Crossfield 12, Stonegate 10, Marrow Glen 2;
+  Lantern 32 on the narrower lots.
+- The remaining 31 lots are mostly pie-shaped lots on the inside of the loops. The fit treats both angled back edges as
+  rear lines with the full 20-ft rear setback, which leaves a shallow, tapering envelope. Whether such a lot has two
+  rear lines or one short one is a code-definition question for the owner; it is not loosened here.
+- Delk: three lane lots now get Elm Bend (two-story, garage) instead of Court Cottage.
+- Screening time: Brittany Park 21 → 25 s, Nashboro 6 → 8 s (test runner), same picks.
+- Test: `housing/streetDriveway.test.ts` (fails without the seam).
+
+## 2026-12-07 — Engine house choice fills the lot's width (release `sf-house-fill-width-1`, live)
+
+The engine picked the 21-ft, three-story Lantern for 55-ft lots: in `training.house_catalog` the only authored front-garage
+plan narrower than Stonegate (46 ft) was Lantern. So Lantern took every lot until the 40% variety cap pushed the rest onto
+the largest plans. The app tries the engine's pick first, so this decided most homes on the sheet.
+
+- `fn_sf_v1_house_fit`: a new sort key behind `house_fill_width_share` (default 0.6 in `fn_sf_v1_params`). A plan narrower
+  than 60% of the lot's buildable width ranks after the plans that fill it. 0.6 is a planning judgment, not a code value.
+- `training.house_catalog`: added Elm Bend (37 x 30, 2 floors, 3 bed, front garage) and Marrow Glen (52 x 44, 2 floors,
+  3 bed, front garage), the app's two-story tier. Their outlines come from the app's authored volumes; the same method
+  reproduces the stored Crossfield and Stonegate rows exactly. Oakview was left out: it is itself a narrow-lot home.
+- Measured in rolled-back transactions before going live:
+  - 667753 (114 lots): Lantern 45, Crossfield 30, Stonegate 27, catalogue plans 10 → Elm Bend 39, Crossfield 22,
+    Marrow Glen 19, Stonegate 19, catalogue plans 10, Lantern 3. Lots (114) and houses (112) unchanged.
+  - 594571 (3004 Brightwood, 1 lot): catalogue plan → Elm Bend, matching the app's pick.
+  - 675423 (Delk, 3 lots): Lantern 2 → Elm Bend 2.
+- Checked through PostgREST with the anon key (675423: status 200). Drift empty after recording the release.
+- Not run: the 110-parcel cohort guard. The change runs after lots are drawn and only picks the house, so lot counts
+  cannot change (unchanged on all three parcels above).
+
+Still open: pie-shaped lots on the inside of loops (most of 667753's remaining empty lots). Nashville's definition of the
+rear lot line for irregular lots (Metro Code 17.04.060) could not be read from this session: Municode, Zoneomics, the
+elaws mirror and nashville.gov are all outside its network. The fit keeps treating both angled back edges as rear lines.
+
+## 2026-12-07 — Curb and gutter, one driveway at 3004 Brightwood, only the Middle Tennessee and West Heiman homes
+
+Owner: "The curbs are missing/messed up on the raod. The driveway looks like it's two pieces instead of on fluid
+piece." / "The curb / gutters still aren't real." / "Get rid of the houses that aren't in our middle TN pack or Heiman."
+
+Reproduced locally on 3004 Brightwood (594571) with a harvested store and full-quality WebGL.
+
+- **Curb in the lawn.** The streets inferred between parcels are strips probed out from a parcel edge in 2 m steps,
+  so each ran up to 2 m into the lot across the street, and its curb was drawn there, through the lawn and across the
+  driveway. `streetSurface` now merges the strips and cuts them back to every parcel, so the asphalt and its curb end
+  at the street edge.
+- **Curb and gutter.** The curb was a 20-cm bar standing about 30 cm above those streets: its section was written for
+  plan streets drawn higher up. `planCurb` now takes the road and lawn heights it meets, and draws a 24-in gutter pan,
+  a battered 6-in face, a rounded top and the back down to the lawn.
+- **Driveway in two pieces.** The parcel's frontage bows up to 1.4 ft past the engine's straight lot line, so the
+  house's own driveway to it was refused. The house fell back onto the engine's stub and the drive was drawn in two
+  pieces. Lot edges within 1.5 ft of the frontage or the right-of-way now get a seam the driveway may cross.
+- **Homes.** Only the Middle Tennessee portfolio (`tn-middle-*`) and West Heiman are offered or suggested; the others
+  stay resolvable for saved drawings. The suggested-home tiers are: two-story front garage (Gladeview, Dogwood, Station
+  Creek, Belmont Terrace), then side-load (Lockwood, Paddock, Harpeth Manor), then rear-load (Warwick, Conar, Hardeman,
+  West Heiman). Buildable Plans keeps the Middle Tennessee and The Lanes collections only.
+  - Measured: Brittany Park 9/13 lots, Nashboro 7/10, Delk 1/5, 667753 69/114 (89 with the old catalogue).
+- Capture tools (debug only): `__ppRender.setPose`, `pose`, `data`.

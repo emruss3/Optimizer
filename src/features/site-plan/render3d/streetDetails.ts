@@ -473,8 +473,21 @@ export function civilCurbSection(
 }
 
 /** Raise curb sections only along the boundary of the paved area. */
-export function planCurb(path: number[][], paved: Covered): THREE.BufferGeometry | null {
+/**
+ * A curb and gutter along a road edge (the side where `paved` is true is the road): a 24-in concrete gutter pan
+ * at the road's surface, a 6-in battered face, a rounded top and the back edge down to the lawn. The heights are
+ * those of the surfaces it meets: `road` the road's top and `back` the lawn behind it (owner, 12-07: "The curb /
+ * gutters still aren't real": the curb was a bar standing 30 cm above the inferred streets, with no gutter).
+ */
+export function planCurb(path: number[][], paved: Covered, heights: { road?: number; back?: number } = {}): THREE.BufferGeometry | null {
+  const road = heights.road ?? 0.304, back = heights.back ?? 0.265;
   const curb = new Faces(true);
+  // offset from the edge (negative: into the road) and height, with a shade for the face
+  const profile = [
+    [-0.61, road + 0.008, 0.9], [-0.03, road + 0.003, 0.84], [0, road + 0.003, 0.78],
+    [0.025, road + 0.152, 0.74], [0.045, road + 0.165, 1.0], [0.15, road + 0.165, 1.03],
+    [0.165, road + 0.152, 0.92], [0.175, Math.min(back, road + 0.15), 0.8],
+  ] as const;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!, b = path[i]!;
     const ax = a[0] ?? 0, ay = a[1] ?? 0;
@@ -490,15 +503,10 @@ export function planCurb(path: number[][], paved: Covered): THREE.BufferGeometry
       const left = paved(lx, ly), right = paved(rx, ry);
       if (left === right) continue;
       const outside = left ? -1 : 1;
-      const profile = [
-        [-0.025, 0.304, 0.74], [0.022, 0.413, 0.91],
-        [0.048, 0.44, 1.04], [0.171, 0.434, 1.02],
-        [0.195, 0.412, 0.90], [0.20, 0.265, 0.76],
-      ] as const;
-      for (let i = 1; i < profile.length; i++) {
-        const [a, za, ta] = profile[i - 1]!, [b, zb, tb] = profile[i]!;
-        const al = p(l, outside * a, za), ar = p(r, outside * a, za);
-        const bl = p(l, outside * b, zb), br = p(r, outside * b, zb);
+      for (let k = 1; k < profile.length; k++) {
+        const [da, za, ta] = profile[k - 1]!, [db, zb, tb] = profile[k]!;
+        const al = p(l, outside * da, za), ar = p(r, outside * da, za);
+        const bl = p(l, outside * db, zb), br = p(r, outside * db, zb);
         if (left) curb.quad(bl, br, ar, al, [tb, tb, ta, ta]);
         else curb.quad(al, ar, br, bl, [ta, ta, tb, tb]);
       }

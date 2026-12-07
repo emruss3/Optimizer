@@ -53,6 +53,7 @@ export const FinancialsV5: React.FC<{
   zoning?: string | null;
   acres?: number | null;
   drawnUnits?: number | null;
+  fittedMix?: Record<string,number> | undefined;
   gsf?: number | null;
   stories?: number | null;
   stalls?: number | null;
@@ -72,7 +73,7 @@ export const FinancialsV5: React.FC<{
   /** the selected view, kept by the workspace so it survives pricing */
   tab?: SubTab;
   onTab?: (t: SubTab) => void;
-}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, gsf, stories, stalls, planLine, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
+}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, fittedMix, gsf, stories, stalls, planLine, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
   const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
   const src = ctl.sources ?? srcInner;
   const [tabInner, setTabInner] = useState<SubTab>('Summary');
@@ -93,7 +94,7 @@ export const FinancialsV5: React.FC<{
     return () => { live = false; };
   }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null }) : null), [src, fin, drawnUnits, gsf, stories, stalls, acres]);
+  const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null, fittedMix }) : null), [src, fin, drawnUnits, fittedMix, gsf, stories, stalls, acres]);
   // every figure below reads the program as edited here; the plan's program stays the source a reset returns to
   const basis = useMemo(() => (planBasis ? editedBasis(planBasis, overrides.program) : null), [planBasis, overrides.program]);
   const values = useMemo(() => (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides]);

@@ -111,6 +111,27 @@ interface TreeForm {
  * kind is grown for a model and placed many times, turned and sized. A shrub
  * is grown with few limbs: it is seen small, and there are many of them.
  */
+/**
+ * The crown's own shade, baked into the leaves: darker toward the trunk and the underside, brighter on the outer, upper
+ * leaves the sky reaches. A canopy reads as a volume rather than a flat green mass, at no cost when drawn.
+ */
+export function shadeCrown(leaves: THREE.BufferGeometry, box: THREE.Box3, radius: number): void {
+  const pos = leaves.getAttribute('position');
+  if (!pos) return;
+  const z0 = box.min.z, dz = Math.max(1e-6, box.max.z - box.min.z);
+  const cz = z0 + dz * 0.55;
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    // how far out in the crown (0 at the trunk, 1 at the rim, measured on an ellipsoid) and how high (0 bottom, 1 top)
+    const out = Math.min(1, Math.hypot(x / radius, y / radius, (z - cz) / (dz * 0.55)));
+    const up = (z - z0) / dz;
+    const s = Math.max(0.42, Math.min(1.08, 0.4 + 0.45 * out + 0.25 * up));
+    col[i * 3] = s; col[i * 3 + 1] = s; col[i * 3 + 2] = s * 0.97;
+  }
+  leaves.setAttribute('color', new THREE.BufferAttribute(col, 3));
+}
+
 function grow(preset: string, seed: number, opacity: number, shrub = false): TreeForm | null {
   if (!TreeKit) return null;
   try {
@@ -130,10 +151,14 @@ function grow(preset: string, seed: number, opacity: number, shrub = false): Tre
       o.leaves.count = Math.max(3, Math.round(o.leaves.count * 0.7));
       o.leaves.size = o.leaves.size * 1.7;
     } else {
-      // a tree in full leaf: larger leaves than the preset's, and limbs no finer than the eye can see
-      cap([8, 6, 4, 3], [6, 5, 4, 3]);
-      o.leaves.count = Math.round(o.leaves.count * 1.1);
-      o.leaves.size = o.leaves.size * 2.1;
+      // a tree in full leaf: larger leaves than the preset's, and limbs no finer than the eye can see. The limbs inside
+      // the crown are mostly hidden, and a leaf drawn as one card (not two crossed) covers as much seen from above:
+      // about 40% fewer triangles a tree, for the same canopy (owner, 12-04: "continue making the trees better / lower
+      // stress on the system")
+      cap([6, 4, 3, 2], [5, 4, 3, 3]);
+      o.leaves.billboard = 'single';
+      o.leaves.count = Math.round(o.leaves.count * 1.35);
+      o.leaves.size = o.leaves.size * 2.25;
     }
     o.leaves.sizeVariance = Math.max(o.leaves.sizeVariance, 0.6);
     tree.generate();
@@ -144,10 +169,11 @@ function grow(preset: string, seed: number, opacity: number, shrub = false): Tre
     const lb = leaves.boundingBox as THREE.Box3, wb = wood.boundingBox as THREE.Box3;
     const height = Math.max(lb.max.z, wb.max.z);
     const radius = Math.max(lb.max.x, -lb.min.x, lb.max.y, -lb.min.y);
+    shadeCrown(leaves, lb, Math.max(radius, 0.01));
     const barkOf = tree.branchesMesh.material as THREE.MeshPhongMaterial;
     const leafOf = tree.leavesMesh.material as THREE.MeshPhongMaterial;
     const bark = new THREE.MeshStandardMaterial({ map: barkOf.map ?? null, color: barkOf.color, roughness: 1, metalness: 0 });
-    const leaf = new THREE.MeshStandardMaterial({ map: leafOf.map ?? null, color: leafOf.color, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, transparent: opacity < 1, opacity });
+    const leaf = new THREE.MeshStandardMaterial({ map: leafOf.map ?? null, color: leafOf.color, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, transparent: opacity < 1, opacity });
     // a leaf casts the shadow of its own outline, not of its card
     const leafDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafOf.map ?? null, alphaTest: 0.5 });
     if (typeof window !== 'undefined' && (window as unknown as { __renderDebug?: boolean }).__renderDebug) {
@@ -535,6 +561,47 @@ function turfSheet(ring: number[][], z: number): THREE.BufferGeometry | null {
   sheet.translate(0, 0, z);
   return sheet;
 }
+
+/** A flat region (outer ring and holes) at height z, any shape: the merged street surface. UVs are metres. */
+function flatRegion(poly: number[][][], z: number): THREE.BufferGeometry | null {
+  const ring = (r: number[][]) => {
+    const pts = r.map(p => new THREE.Vector2(p[0] ?? 0, p[1] ?? 0));
+    if (pts.length > 3 && pts[0]!.distanceToSquared(pts[pts.length - 1]!) < 1e-9) pts.pop();
+    return pts;
+  };
+  if (!poly[0] || poly[0].length < 3) return null;
+  const shape = new THREE.Shape(ring(poly[0]));
+  for (const hole of poly.slice(1)) if (hole.length >= 3) shape.holes.push(new THREE.Path(ring(hole)));
+  const indexed = new THREE.ShapeGeometry(shape);
+  const sheet = indexed.toNonIndexed();
+  indexed.dispose();
+  sheet.translate(0, 0, z);
+  return sheet;
+}
+
+/**
+ * The streets between parcels as one surface: the strips merged, then cut back to every parcel. A strip is found by
+ * stepping out from a parcel edge in 2 m steps, so it ran up to 2 m into the lot across the street, and its curb was
+ * drawn there: through the lawn and across the driveway (owner, 12-07: "The curbs are missing/messed up on the road").
+ */
+export function streetSurface(strips: number[][][], parcels: number[][][]): number[][][][] {
+  const close = (r: number[][]) => {
+    const a = r[0]!, b = r[r.length - 1]!;
+    return (a[0] === b[0] && a[1] === b[1] ? r : [...r, a]).map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]);
+  };
+  const raw: ClipPolygon[] = strips.filter(q => q.length >= 3).map(q => [close(q)]);
+  if (!raw.length) return [];
+  try {
+    const merged = polygonClipping.union(raw[0]!, ...raw.slice(1));
+    const cut = parcels.filter(r => r.length >= 3).map(r => [close(r)] as ClipPolygon);
+    const road = cut.length ? polygonClipping.difference(merged, ...cut) : merged;
+    // slivers left between a parcel and the strip's edge are not streets
+    return road.filter(poly => Math.abs(ringArea2(poly[0]!)) > 4).map(poly => poly.map(r => r.map(p => [p[0], p[1]])));
+  } catch {
+    return raw.map(poly => poly.map(r => r.map(p => [p[0], p[1]])));
+  }
+}
+const ringArea2 = (r: number[][]) => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]!; return s + ((p[0] ?? 0) * (q[1] ?? 0) - (q[0] ?? 0) * (p[1] ?? 0)) / 2; }, 0);
 
 /** The lawn's level on a lot, metres above the ground it drapes on (the lot turf sheets). */
 const LOT_LAWN_Z = GROUND.lotLawn;
@@ -968,12 +1035,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   if (!opts.noContext && !satellite && !photo) {
     const streetColor = opts.review || opts.clayContext ? [176, 178, 180, 255] : [120, 120, 122, 255];
     const streetKey = opts.review || opts.clayContext ? 'plain|flat' : 'asphalt|flat';
-    for (const q of streetGaps([
+    const parcelRings = [
       ...data.contextPolygons.filter(c => c.elevation < 1).map(c => c.polygon[0] ?? []),
       ...(data.lawn[0]?.polygon[0] ? [data.lawn[0].polygon[0]] : []),
-    ])) {
-      put(streetKey, plane(q.map(p => [p[0] ?? 0, p[1] ?? 0, GROUND.streetGap])), streetColor);
-      streetPavement.push(q);
+    ];
+    for (const poly of streetSurface(streetGaps(parcelRings), parcelRings)) {
+      put(streetKey, flatRegion(poly, GROUND.streetGap), streetColor);
+      streetPavement.push(poly[0]!);
     }
   }
   const neighbours: Array<{ ring: number[][]; minX: number; minY: number; maxX: number; maxY: number }> = [];
@@ -1119,7 +1187,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     streetPavement.forEach((q, k) => {
       if (q.length < 3) return;
       owner = `streets:gap-${k}:curb`;
-      put('concrete|solid', planCurb([...q, q[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]), paved), [206, 198, 183, 255]);
+      // the curb follows the road's edge, not every notch in the strip (owner, 12-04: "The curbs should be part of the
+      // road and more fluid")
+      put('concrete|solid', planCurb(smoothRing([...q, q[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]), 0.6), paved, { road: GROUND.streetGap, back: GROUND.parcelLawn }), [206, 198, 183, 255]);
     });
   }
 
@@ -1220,7 +1290,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
   }
   let gardenTurfBudget = opts.light ? 0 : 3200;
-  for (const p of data.polygons) {
+  // an approved civil drawing (reference grade) and an export keep each piece as its own feature
+  for (const p of data.referenceGrade || opts.keepParts ? data.polygons : joinedPavement(data.polygons)) {
     if (p.building) continue;
     const m = real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''];
     if (!m) continue;
@@ -1843,10 +1914,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   if (portfolio.length && !opts.keepParts) waits.push(import('./portfolioExteriorMesh').then(async mesh => {
     releasePortfolio = () => mesh.disposePortfolioMeshes(loadedPortfolio);
     const bySlug = new Map<string, typeof portfolio>();
-    for (const at of portfolio) bySlug.set(at.slug, [...(bySlug.get(at.slug) ?? []), at]);
-    await Promise.all([...bySlug].map(async ([slug, placements]) => {
+    for (const at of portfolio) {
+      const key = at.slug + ':v' + (at.revision ?? '1');
+      bySlug.set(key, [...(bySlug.get(key) ?? []), at]);
+    }
+    await Promise.all([...bySlug.values()].map(async (placements) => {
       try {
-        const source = await mesh.loadPortfolioMesh(slug);
+        const source = await mesh.loadPortfolioMesh(placements[0]!.slug, placements[0]!.revision);
         if (disposed) { mesh.disposePortfolioMeshes([source]); return; }
         loadedPortfolio.push(source);
         for (const at of placements) {
@@ -2054,4 +2128,69 @@ export function rampApron(geometry: THREE.BufferGeometry | null, ramp: { mouth: 
   pos.needsUpdate = true;
   geometry.computeVertexNormals();
   return geometry;
+}
+
+/**
+ * The pieces of one kind of paving that touch, drawn as one surface (owner, 12-04: "The driveways shouldn't have
+ * overlaying pieces. Everything should connect fluidly"): a house's driveway, its tie to the street and any second
+ * piece become one slab, and the front walk with its run to the street one walk. Other polygons pass through unchanged.
+ */
+export function joinedPavement<T extends { building?: boolean; hazard?: unknown; kind?: string; id?: string; polygon: number[][][] }>(polys: T[]): T[] {
+  const KINDS = ['driveway', 'walk'];
+  const keep: T[] = [], joined: T[] = [];
+  for (const kind of KINDS) {
+    const group = polys.filter(p => !p.building && !p.hazard && p.kind === kind && p.polygon[0] && p.polygon[0].length >= 3);
+    if (group.length < 2) continue;
+    try {
+      const flat = (p: T) => p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]));
+      const union = polygonClipping.union(flat(group[0]!) as ClipPolygon, ...group.slice(1).map(p => flat(p) as ClipPolygon));
+      union.forEach((poly, i) => joined.push({ ...group[0]!, id: `${kind}:joined-${i}`, polygon: poly.map(r => r.map(q => [q[0], q[1]])) }));
+    } catch {
+      continue;
+    }
+  }
+  const joinedKinds = new Set(joined.map(p => p.kind));
+  for (const p of polys) if (!(joinedKinds.has(p.kind) && !p.building && !p.hazard)) keep.push(p);
+  return [...keep, ...joined];
+}
+
+/** A closed path with its small notches taken out (Douglas-Peucker within `tol` metres), first point repeated last. */
+export function smoothRing(path: number[][], tol: number): number[][] {
+  const pts = path.length > 2 && path[0]![0] === path[path.length - 1]![0] && path[0]![1] === path[path.length - 1]![1] ? path.slice(0, -1) : path.slice();
+  if (pts.length < 5) return path;
+  const keep = new Uint8Array(pts.length);
+  const dp = (i: number, j: number) => {
+    const a = pts[i]!, b = pts[j]!;
+    const dx = (b[0] ?? 0) - (a[0] ?? 0), dy = (b[1] ?? 0) - (a[1] ?? 0), l = Math.hypot(dx, dy) || 1e-9;
+    let worst = -1, at = -1;
+    for (let k = i + 1; k < j; k++) {
+      const p = pts[k]!;
+      const d = Math.abs(dy * ((p[0] ?? 0) - (a[0] ?? 0)) - dx * ((p[1] ?? 0) - (a[1] ?? 0))) / l;
+      if (d > worst) { worst = d; at = k; }
+    }
+    if (at >= 0 && worst > tol) { keep[at] = 1; dp(i, at); dp(at, j); }
+  };
+  // split at the two points furthest apart so a closed ring keeps its shape
+  let far = 0, fd = -1;
+  for (let k = 1; k < pts.length; k++) { const d = Math.hypot((pts[k]![0] ?? 0) - (pts[0]![0] ?? 0), (pts[k]![1] ?? 0) - (pts[0]![1] ?? 0)); if (d > fd) { fd = d; far = k; } }
+  keep[0] = 1; keep[far] = 1;
+  dp(0, far);
+  const loop = [...pts, pts[0]!];
+  const n = pts.length;
+  // second half: indices far..n (n == 0 again)
+  const keep2 = new Uint8Array(n + 1); keep2[far] = 1; keep2[n] = 1;
+  const dp2 = (i: number, j: number) => {
+    const a = loop[i]!, b = loop[j]!;
+    const dx = (b[0] ?? 0) - (a[0] ?? 0), dy = (b[1] ?? 0) - (a[1] ?? 0), l = Math.hypot(dx, dy) || 1e-9;
+    let worst = -1, at = -1;
+    for (let k = i + 1; k < j; k++) {
+      const p = loop[k]!;
+      const d = Math.abs(dy * ((p[0] ?? 0) - (a[0] ?? 0)) - dx * ((p[1] ?? 0) - (a[1] ?? 0))) / l;
+      if (d > worst) { worst = d; at = k; }
+    }
+    if (at >= 0 && worst > tol) { keep2[at] = 1; dp2(i, at); dp2(at, j); }
+  };
+  dp2(far, n);
+  const out = pts.filter((_, k) => (k <= far ? keep[k] : keep2[k]) === 1);
+  return out.length >= 3 ? [...out, out[0]!] : path;
 }

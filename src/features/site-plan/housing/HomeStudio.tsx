@@ -1,3 +1,4 @@
+import { PortfolioAccessReview, PortfolioElevationReview, PortfolioSourceReview, portfolioElevationUrl } from './PortfolioModelReview';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Element } from '../../../engine/types';
 import { HOME_DESIGNS, isRetiredHomeDesign, type Face, type HomeDesign } from './originalDesigns';
@@ -266,10 +267,10 @@ export default function HomeStudio({
   const home = catalogue[Math.min(index, Math.max(catalogue.length - 1, 0))];
   const interiors = home ? interiorRenderings(home.id) : [];
   const views = ['Exterior', 'Plans', 'Elevations', 'Interiors'] as const;
-  const shownView = home?.exteriorAsset ? 'Exterior' : view;
+  const shownView = home?.exteriorAsset && view === 'Interiors' ? 'Exterior' : view;
   const activeLevel = Math.max(0, Math.min(level, (home?.levels.length ?? 1) - 1));
   const renderSource = home?.exteriorAsset
-    ? `${import.meta.env.BASE_URL}home-designs/middle-tennessee/4k/${home.exteriorAsset.slug}.webp`
+    ? portfolioElevationUrl(home.exteriorAsset.slug, 'front', home.modelRevision)
     : home ? modelExterior(home.id, exteriorSide) : null;
   const canShowPhotoreal = !!home && hasPhotorealElevation(home.id);
   const showPhotoreal = elevationMode === 'photo' && canShowPhotoreal;
@@ -687,13 +688,17 @@ export default function HomeStudio({
                       </span>}
                     </div>
                     <div className="home-tabs">
-                      {(home.exteriorAsset ? views.slice(0, 1) : views).map((v) => (
+                      {(home.exteriorAsset ? views.slice(0, 3) : views).map((v) => (
                         <button key={v} type="button" aria-pressed={v === shownView} onClick={() => setView(v)}>
                           {v}
                         </button>
                       ))}
                     </div>
-                    {shownView === 'Interiors' ? (
+                    {home.exteriorAsset && shownView === 'Plans' ? (
+                      <PortfolioSourceReview home={home} placement={current?.placement} />
+                    ) : home.exteriorAsset && shownView === 'Elevations' ? (
+                      <PortfolioElevationReview home={home} />
+                    ) : shownView === 'Interiors' ? (
                       <div>
                         <p className="home-exterior-note">
                           {home.id.startsWith('tn-west-heiman-') && 'Level 2 is 19′-9¼″ across the outside walls. Clear room widths are smaller. '}
@@ -736,7 +741,7 @@ export default function HomeStudio({
                                 <img src={renderSource} alt={home.name + ' · ' + (home.exteriorAsset ? 'front' : exteriorSide) + ' render from the plan model'} width={1050} height={700}
                                   onError={() => setMissingModel(renderSource)} />
                               ) : (
-                                <><p role="status">Model render unavailable. Showing the plan-derived diagram.</p>
+                                home.exteriorAsset ? <p role="status">Model elevation unavailable.</p> : <><p role="status">Model render unavailable. Showing the plan-derived diagram.</p>
                                   <Elevation home={home} side={exteriorSide === 'front' ? 'front' : 'back'} /></>
                               )}
                               <figcaption className="home-exterior-note">
@@ -833,6 +838,10 @@ export default function HomeStudio({
                         )}
                       </>
                     )}
+                    {home.exteriorAsset && shownView === 'Exterior' && <details>
+                      <summary>Model footprint and fitted access</summary>
+                      <PortfolioAccessReview home={home} placement={current?.placement} />
+                    </details>}
                     <p>{home.description}</p>
                     <p>{home.access}</p>
                     <div className="home-measures">

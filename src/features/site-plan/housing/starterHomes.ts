@@ -1,5 +1,5 @@
 import type { Element } from '../../../engine/types';
-import { OAKVIEW_ID } from './guidedSmallLotDesigns';
+import { WEST_HEIMAN_DESIGNS, WEST_HEIMAN_TYPE_DESIGNS } from './westHeimanDesigns';
 import { parentLotOf } from './eligibility';
 import { roofHeight } from './drawings';
 import { findHome } from './originalDesigns';
@@ -7,16 +7,18 @@ import { placeHome, residentialHomes } from './placement';
 
 // These are authored, dimensioned-in-the-model concepts, NOT architect-issued plans. Keep the automatic
 // solver independent of stock listings, the project's proposed studies and any geometry that hasn't cleared the
-// same fit as Apply. In tiers (owner, 12-02: "Almost every house built today is 2 story with a garage" and "Draw
-// from the 22 designs, but they need to be in context of the lot size"): two-story homes with a garage first, then
-// ranches with a garage, then cottages, then rear-loaded homes (placeHome refuses those without a mapped alley).
+// same fit as Apply. In tiers (owner, 12-02: "Almost every house built today is 2 story with a garage"; 12-07: only the
+// Middle Tennessee portfolio and West Heiman homes): two-story front-garage homes first, then side-load garages, then
+// rear-loaded homes (placeHome refuses those without a mapped alley).
 // Within a tier the design used least so far on the plan goes first, so a neighbourhood is not one house repeated.
 const STARTER_TIERS: string[][] = [
-  ['tn-stonegate-two-story-v1', 'tn-crossfield-v1', 'tn-lantern-narrow-v1', 'tn-motor-court-v1'],
-  [OAKVIEW_ID],
-  ['tn-harpeth-ranch-v1', 'tn-meadow-ranch-v1', 'tn-willowbend-ranch-v1'],
-  ['tn-court-cottage-v1', 'tn-lockeland-cottage-v1', 'tn-pocket-cottage-v1'],
-  ['tn-waverly-lane-v1', 'tn-alley-row-v1', 'tn-corner-porch-v1'],
+  // only our Middle Tennessee portfolio and West Heiman homes (owner, 12-07: "Get rid of the houses that aren't in our
+  // middle TN pack or Heiman"): two-story front-garage homes, widest first
+  ['tn-middle-mj02-v1', 'tn-middle-mj01-v1', 'tn-middle-ga02-v1', 'tn-middle-gh02-v1'],
+  // side-load garages with their own court
+  ['tn-middle-br01-v1', 'tn-middle-ga01-v1', 'tn-middle-br02-v1'],
+  // rear garages (placeHome refuses these without a mapped alley)
+  ['tn-middle-gh01-v1', 'tn-middle-fr01-v1', 'tn-middle-fr02-v1', ...WEST_HEIMAN_TYPE_DESIGNS.map(h => h.id), ...WEST_HEIMAN_DESIGNS.map(h => h.id)],
 ];
 const STARTERS = STARTER_TIERS.flat();
 const tierOf = (id: string) => STARTER_TIERS.findIndex(t => t.includes(id));

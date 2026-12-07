@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Element } from '../../../engine/types';
 import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import fixture from '../api/__fixtures__/delk-675423.json';
-import { createGroundFrame } from '../scene/frame';
+import { createGroundFrame, pointInPolygon } from '../scene/frame';
 import { buildDrawingScene } from '../scene/buildScene';
 import { buildMassingData } from '../ui/massingData';
 import { assignmentsFromElements, carryAssignments, commitConcept } from './carry';
@@ -18,7 +18,8 @@ function area(id: string, name: string, type: Element['type'], x: number, y: num
   return {
     id, name, type, properties,
     geometry: { type: 'Polygon', coordinates: [[[x,y],[x+w,y],[x+w,y+d],[x,y+d],[x,y]].map(p => frame.fromFeet(p))] },
-  } as Element;
+    metadata: { createdAt: '2026-12-07T00:00:00Z', updatedAt: '2026-12-07T00:00:00Z', source: 'imported' },
+  };
 }
 function plan() {
   const lot = area('test-lot-1', 'Lot 1', 'other', 0, 0, 72, 108, { homeSetbacksFt: setbacks });
@@ -31,11 +32,11 @@ function plan() {
 }
 
 describe('complete authored housing catalog', () => {
-  it('registers 32 distinct authored concepts', () => {
+  it('registers 39 distinct authored concepts', () => {
     // Pocket Cottage (tn-pocket-cottage-v1) is an extra catalogue concept on this branch; West Heiman types A, C, D, G
     // and H (the 06/17/2025 presentation set, 11-30) complete The Lanes' eight types.
-    expect(HOME_DESIGNS).toHaveLength(32);
-    expect(new Set(HOME_DESIGNS.map(h => h.id)).size).toBe(32);
+    expect(HOME_DESIGNS).toHaveLength(39);
+    expect(new Set(HOME_DESIGNS.map(h => h.id)).size).toBe(39);
     expect(HOME_DESIGNS.some(h => h.id === 'tn-pocket-cottage-v1')).toBe(true);
   });
 
@@ -76,16 +77,85 @@ describe('complete authored housing catalog', () => {
   });
 
   it.each(PORTFOLIO_PLACEMENT_DESIGNS)('places $name with its own mesh and refuses undersized or inaccessible lots', home => {
-    const { house, elements: all } = plan();
-    const elements = all.filter(el => el.id !== 'link' && el.id !== 'alley');
-    const boundary = area('boundary', 'Boundary', 'other', 0, 0, 72, 108).geometry;
-    const applied = commitConcept(home.id, house.id, elements, boundary, 35);
+    const side = home.parking === 'side';
+    const rear = home.parking === 'rear';
+    const width = home.id.includes('br02') ? 186 : home.id.includes('br01') ? 150 : side || home.exteriorAsset?.slug === 'gh01' ? 98 : 90;
+    const depth = side ? 130 : 124;
+    const lot = area('test-lot-1', 'Lot 1', 'other', 0, 0, width, depth, { homeSetbacksFt: setbacks });
+    const house = area('test-pad-1', 'House 1', 'building', 8, 17, width-16, depth-34, { house: true, lotId: lot.id });
+    const street = area('street', 'Front street', 'road', -21, -16, width+42, 16);
+    const alley = area('alley', 'Rear alley', 'road', -21, depth, width+42, 14, { kind: 'alley' });
+    const connection = area('link', 'Paved link', 'circulation', -21, -2, 11, depth+7);
+    const elements = [lot, house, street, ...(rear ? [alley, connection] : [])];
+    const boundary = area('boundary', 'Boundary', 'other', 0, 0, width, depth).geometry;
+    const applied = commitConcept(home.id, house.id, elements, boundary, 49);
     if (!applied.ok) throw new Error(applied.reason);
     const selected = applied.elements.find(el => el.id === house.id)!;
     expect(selected.properties.housingHeatedSf).toBeUndefined();
     expect(selected.properties.homeVehicle3857).toBeDefined();
     expect(applied.elements.some(e => e.name === 'Driveway' && e.id.startsWith(house.id + '-home-'))).toBe(true);
     expect(applied.elements.some(e => e.name === 'Walk' && e.id.startsWith(house.id + '-home-'))).toBe(true);
+    if (home.exteriorAsset?.slug === 'mj01' || home.exteriorAsset?.slug === 'fr02' || home.exteriorAsset?.slug === 'fr01') {
+      const drive = applied.elements.filter(e => e.name === 'Driveway' && e.id.startsWith(house.id + '-home-'));
+      expect(drive).toHaveLength(1);
+      const xs = drive[0]!.geometry.coordinates[0]!.map(point => frame.toFeet(point)[0]);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(17);
+      const slug = home.exteriorAsset.slug;
+      expect(home.cars).toBe(slug === 'mj01' ? 2 : 3);
+      expect(selected.properties.housingAssetVersion).toBe(slug === 'mj01' ? '3' : '2');
+      const origin = frame.toFeet(selected.properties.homeOrigin as number[]);
+      const axis = frame.toFeet(selected.properties.homeAxis as number[]);
+      const dx = axis[0] - origin[0], dy = axis[1] - origin[1], den = Math.hypot(dx,dy);
+      const approaches = home.exteriorAsset.garage.map(({at, face}): [number, number] => [at[0], at[1] + (face === 'back' ? .6 : -.6)]);
+      for (const [x,y] of approaches) {
+        const q = [origin[0] + (dx*x-dy*y)/den, origin[1] + (dy*x+dx*y)/den];
+        expect(pointInPolygon(q[0]!,q[1]!,drive[0]!.geometry.coordinates.map(r => r.map(p => frame.toFeet(p))))).toBe(true);
+      }
+      if (slug === 'mj01') {
+        const v2 = commitConcept(home.id, house.id, elements, boundary, 49, '2');
+        if (!v2.ok) throw new Error(v2.reason);
+        expect(buildMassingData(v2.elements).portfolioExteriors).toEqual([
+          expect.objectContaining({id:house.id,slug,revision:'2'}),
+        ]);
+      }
+      const original = commitConcept(home.id, house.id, elements, boundary, 49, '1');
+      if (!original.ok) throw new Error(original.reason);
+      expect(buildMassingData(original.elements).portfolioExteriors).toEqual([
+        expect.objectContaining({id:house.id,slug,revision:'1'}),
+      ]);
+
+    }
+    if (home.exteriorAsset?.slug === 'br01' || home.exteriorAsset?.slug === 'br02' || home.exteriorAsset?.slug === 'ga01') {
+      const { court, garage, slug } = home.exteriorAsset;
+      const paths = applied.elements.filter(e => e.id.startsWith(house.id + '-home-') && e.properties.kind === 'driveway');
+      expect(paths.filter(p => p.properties.homeManeuveringCourt)).toHaveLength(1);
+      expect(paths.filter(p => !p.properties.homeManeuveringCourt)).toHaveLength(1);
+      const origin = frame.toFeet(selected.properties.homeOrigin as number[]);
+      const axis = frame.toFeet(selected.properties.homeAxis as number[]);
+      const dx = axis[0] - origin[0], dy = axis[1] - origin[1], d = Math.hypot(dx,dy);
+      const at = (x: number,y: number, target: typeof paths) => {
+        const X = origin[0] + (dx*x-dy*y)/d, Y = origin[1] + (dy*x+dx*y)/d;
+        return target.some(p => pointInPolygon(X,Y,p.geometry.coordinates.map(r => r.map(q => frame.toFeet(q)))));
+      };
+      const {at:[doorX,doorY],width} = garage[0]!;
+      expect(at(doorX+.3,doorY-width/2+.25,paths.filter(p => p.properties.homeManeuveringCourt))).toBe(true);
+      expect(at(doorX+.3,doorY+width/2-.25,paths.filter(p => p.properties.homeManeuveringCourt))).toBe(true);
+      expect(at(court!.driveStart[0],court!.driveStart[1]+.3,paths.filter(p => p.properties.homeManeuveringCourt))).toBe(true);
+      expect(at(court!.driveStart[0],court!.driveStart[1]-.3,paths.filter(p => !p.properties.homeManeuveringCourt))).toBe(true);
+      expect(selected.properties.housingAssetVersion).toBe('2');
+      const original = commitConcept(home.id, house.id, elements, boundary, 49, '1');
+      if (!original.ok) throw new Error(original.reason);
+      expect(buildMassingData(original.elements).portfolioExteriors).toEqual([
+        expect.objectContaining({id:house.id,slug,revision:'1'}),
+      ]);
+    }
+    expect(applied.elements.some(e => e.properties.homeManeuveringCourt === true)).toBe(side);
+    if (rear) {
+      expect(commitConcept(home.id, house.id, elements.filter(e => e.id !== 'alley'), boundary, 49))
+        .toMatchObject({ ok: false, reason: expect.stringMatching(/alley/) });
+      expect(commitConcept(home.id, house.id, elements.filter(e => e.id !== 'link'), boundary, 49))
+        .toMatchObject({ ok: false, reason: expect.stringMatching(/alley/) });
+    }
     expect(buildMassingData(applied.elements).portfolioExteriors).toEqual([
       expect.objectContaining({ id: house.id, slug: home.exteriorAsset!.slug }),
     ]);
@@ -93,6 +163,39 @@ describe('complete authored housing catalog', () => {
     expect(commitConcept(home.id, house.id, elements.filter(e => e.type !== 'road' && e.type !== 'circulation'), boundary, 35)).toMatchObject({ ok: false });
     const tight = area('boundary', 'Boundary', 'other', 14, 10, 22, 55).geometry;
     expect(commitConcept(home.id, house.id, elements, tight, 35)).toMatchObject({ ok: false });
+  });
+
+  it('uses the street for Warwick v2 and retains the archived alley variant', () => {
+    const lotId = 'warwick-lot', houseId = 'warwick-house';
+    const lot = area(lotId, 'Lot 1', 'other', 0, 0, 102, 130, { homeSetbacksFt: setbacks });
+    const house = area(houseId, 'House 1', 'building', 8, 17, 88, 64, { house: true, lotId });
+    const road = area('warwick-street', 'Street', 'road', -10, -16, 122, 16);
+    const alley = area('warwick-alley', 'Rear alley', 'road', -10, 130, 122, 16, {kind:'alley'});
+    const connection = area('warwick-connector', 'Paved link', 'circulation', -10, -4, 8, 138);
+    const homeId = 'tn-middle-gh01-v1';
+    const current = commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40);
+    if (!current.ok) throw new Error(current.reason);
+    const houseShape = current.elements.find(e => e.id === houseId)!;
+    const driveway = current.elements.find(e => e.id.startsWith(houseId+'-home-') && e.name === 'Driveway')!;
+    const origin = frame.toFeet(houseShape.properties.homeOrigin as number[]);
+    const axis = frame.toFeet(houseShape.properties.homeAxis as number[]);
+    const dx = axis[0]-origin[0], dy = axis[1]-origin[1], den = Math.hypot(dx,dy);
+    const rings = driveway.geometry.coordinates.map(r => r.map(p => frame.toFeet(p)));
+    for (const x of [67.2,75.2,83.2]) {
+      const y = 15.4, q: [number, number] = [origin[0]+(dx*x-dy*y)/den,origin[1]+(dy*x+dx*y)/den];
+      expect(pointInPolygon(q[0],q[1],rings)).toBe(true);
+    }
+    expect(buildMassingData(current.elements).portfolioExteriors).toEqual([
+      expect.objectContaining({id:houseId,slug:'gh01',revision:'2'}),
+    ]);
+    const narrowLot = area(lotId, 'Lot 1', 'other', 0, 0, 90, 130, { homeSetbacksFt: setbacks });
+    expect(commitConcept(homeId, houseId, [narrowLot,house,road], narrowLot.geometry, 40)).toMatchObject({ok:false});
+    expect(commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40, '1')).toMatchObject({ok:false,reason:expect.stringMatching(/alley/)});
+    const old = commitConcept(homeId, houseId, [lot,house,road,alley,connection], lot.geometry, 40, '1');
+    if (!old.ok) throw new Error(old.reason);
+    expect(buildMassingData(old.elements).portfolioExteriors).toEqual([
+      expect.objectContaining({id:houseId,slug:'gh01',revision:'1'}),
+    ]);
   });
 
   it('keeps Motor Court’s connected upper hall between the two landings', () => {

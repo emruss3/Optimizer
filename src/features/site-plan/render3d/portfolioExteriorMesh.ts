@@ -5,6 +5,7 @@ import { portfolioExteriorUrl } from '../housing/portfolioPlacement';
 export interface PlacedExterior {
   id: string;
   slug: string;
+  revision?: string;
   origin: [number, number];
   axis: [number, number];
 }
@@ -21,8 +22,8 @@ export function orientPortfolioMesh(placed: PlacedExterior, pad: number, mesh: T
   return group;
 }
 
-export async function loadPortfolioMesh(slug: string) {
-  const { scene } = await new GLTFLoader().loadAsync(portfolioExteriorUrl(slug));
+export async function loadPortfolioMesh(slug: string, revision = '1') {
+  const { scene } = await new GLTFLoader().loadAsync(portfolioExteriorUrl(slug, revision));
   scene.traverse(o => {
     if (!(o instanceof THREE.Mesh)) return;
     const materials = Array.isArray(o.material) ? o.material : [o.material];

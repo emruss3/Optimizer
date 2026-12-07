@@ -32,13 +32,37 @@ describe('original home portfolio', () => {
     expect(screen.getByText(/This property’s listing includes both floor-plan drawings/)).toBeInTheDocument();
     expect(screen.queryByText('Source floor plan not verified')).not.toBeInTheDocument();
   });
+  it('shows Warwick’s placed revision separately from the two property sheets', () => {
+    const { container } = render(<OriginalHomePortfolio query="Warwick" />);
+    const dialog = container.querySelector('dialog')!;
+    dialog.showModal = vi.fn(() => dialog.setAttribute('open',''));
+    fireEvent.click(screen.getByRole('button',{name:'Review placed model for Warwick Tudor'}));
+    expect(screen.getByRole('img',{name:/street front elevation of the live placement mesh/i}))
+      .toHaveAttribute('src',expect.stringContaining('/elevations/gh01-v2-front.webp'));
+    expect(screen.getByText('Original Warwick Tudor layout study')).toBeInTheDocument();
+    expect(screen.getByText(/a recessed attached garage facing the street/)).toBeInTheDocument();
+    expect(screen.getByRole('link',{name:'Property drawing · Main level'})).toHaveAttribute('href',expect.stringContaining('/RTC3642336/'));
+  });
   it('replaces the Hazel different-lot variant with both Hardeman listing drawings', () => {
     render(<OriginalHomePortfolio query="Hardeman" />);
     expect(screen.getByRole('link',{name:'Main level plan'})).toHaveAttribute('href',expect.stringContaining('3545968_52_1.jpg'));
     expect(screen.getByRole('link',{name:'Upper level plan'})).toHaveAttribute('href',expect.stringContaining('3545968_53_1.jpg'));
     expect(screen.queryByRole('link',{name:'Builder plans for a different lot'})).not.toBeInTheDocument();
   });
-  it('opens two schematic levels and identifies the unresolved Conar entry', () => {
+  it('reviews live-mesh elevations without implying the listing drawings match', () => {
+    const { container } = render(<OriginalHomePortfolio query="Hardeman" />);
+    const dialog = container.querySelector('dialog')!;
+    dialog.showModal = vi.fn(() => dialog.setAttribute('open',''));
+    fireEvent.click(screen.getByRole('button',{name:'Review placed model for Hardeman Revival'}));
+    expect(screen.getByRole('img',{name:/street front elevation of the live placement mesh/i}))
+      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v2-front.webp'));
+    fireEvent.click(screen.getByRole('button',{name:'Rear'}));
+    expect(screen.getByRole('img',{name:/rear elevation of the live placement mesh/i}))
+      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v2-back.webp'));
+    expect(screen.getByText(/Not matched to the placed model/)).toBeInTheDocument();
+    expect(screen.getByText(/the placed revision now also has three spaces/i)).toBeInTheDocument();
+  });
+  it('opens two schematic levels and identifies the modeled Conar entries', () => {
     const {container}=render(<OriginalHomePortfolio query="Conar" />);
     const dialog=container.querySelector('dialog')!;
     dialog.showModal=vi.fn(()=>dialog.setAttribute('open',''));
@@ -47,7 +71,7 @@ describe('original home portfolio', () => {
     expect(dialog).toHaveAttribute('open');
     expect(screen.getByRole('img',{name:/Main level, schematic/})).toBeInTheDocument();
     expect(screen.getByRole('img',{name:/Upper level, schematic/})).toBeInTheDocument();
-    expect(screen.getByText(/still needs to become a door/)).toBeInTheDocument();
+    expect(screen.getByText(/oak entry, mudroom door/)).toBeInTheDocument();
     expect(screen.getByText(/Not for construction or lot placement/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'Close'}));
     expect(dialog).not.toHaveAttribute('open');

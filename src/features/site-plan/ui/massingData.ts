@@ -472,7 +472,7 @@ export function buildMassingData(
       const identity = resolveHomeRender(properties);
       const asset = identity?.status === 'plan-model' ? identity.design.exteriorAsset : undefined;
       if (asset && identity?.status === 'plan-model') portfolioExteriors.push({
-        id: el.id, slug: asset.slug, origin: frame.toMeters(identity.origin), axis: frame.toMeters(identity.axis),
+        id: el.id, slug: asset.slug, revision: identity.revision, origin: frame.toMeters(identity.origin), axis: frame.toMeters(identity.axis),
       });
       const authored = asset
         ? { slabs: [{ id: el.id, polygon: rings, building: true as const, elevation: asset.heightFt * METERS_PER_FOOT,
@@ -801,6 +801,20 @@ export function buildMassingData(
       polygons.filter(q => !q.building && !q.mappedAlley && !mappedRoads.has(q.id ?? '') && !structuredGarages.has(q.id ?? '') && PAVED.has(q.kind ?? '')).map(ringOf),
       roadLines, fronts),
   ].filter((x): x is Array<[number, number]> => !!x);
+  // the front walk runs on to the street the same way (owner, 12-04: "The sidewalk is the same way. You have the flat
+  // piece stopping short"): a walk end, a walk's width across, carried straight out to the street's pavement
+  if (authoredHomes.length && roadLines.length && !ground?.accessBreak) {
+    const walksDrawn = polygons.filter(q => q.kind === 'walk' && !q.building && /-home-/.test(q.id ?? ''));
+    walksDrawn.forEach((q, i) => {
+      const tie = residentialStreetTie(straightened(ringOf(q)), roadLines, { min: 0.8, max: 2.5 });
+      if (!tie) return;
+      const drawn = polygons.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(p => p.polygon);
+      for (const polygon of exposedApron(tie, drawn)) {
+        polygons.push({ id: `illustration:walk-connection:${i}`, kind: 'walk', polygon, elevation: 0.15,
+          color: q.color, label: 'Walk (illustration)' });
+      }
+    });
+  }
   let apronN = 0;
   for (const mouth of mouths) {
     const drawn = polygons.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(p => p.polygon);
