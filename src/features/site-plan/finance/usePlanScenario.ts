@@ -11,7 +11,6 @@ const empty: Scenario = { current: 'Base case', rental: {}, sale: {} };
 export function usePlanScenario(fid: number | null | undefined, revision: string | null, rental: boolean) {
   const key = JSON.stringify([fid, revision, rental]);
   const [drafts, setDrafts] = useState<Record<string, Scenario>>({});
-  const [unavailable, setUnavailable] = useState<Record<string, boolean>>({});
   const [legacy, setLegacy] = useState<Record<string, Scenario>>({});
   const draft = drafts[key];
   useEffect(() => {
@@ -19,13 +18,7 @@ export function usePlanScenario(fid: number | null | undefined, revision: string
     let active = true;
     async function load() {
       const db = supabase!;
-      const { data, error } = await db.auth.getSession();
-      if (error) throw error;
-      if (!active) return;
-      if (!data.session) {
-        setDrafts(prev => prev[key] ? prev : { ...prev, [key]: empty });
-        return;
-      }
+      if (!(await db.auth.getSession()).data.session) return;
       async function latest(plan: string | null) {
         const base = db.from('proforma_scenarios').select('overrides,current_case').eq('ogc_fid', fid);
         const query = plan == null ? base.is('plan_key', null) : base.eq('plan_key', plan);
@@ -46,7 +39,7 @@ export function usePlanScenario(fid: number | null | undefined, revision: string
       }
       setDrafts(prev => prev[key] ? prev : { ...prev, [key]: saved ?? empty });
     }
-    void load().catch(() => { if (active) setUnavailable(prev => ({ ...prev, [key]: true })); });
+    void load().catch(() => {});
     return () => { active = false; };
   }, [key, fid, revision, rental, draft]);
 
@@ -59,6 +52,5 @@ export function usePlanScenario(fid: number | null | undefined, revision: string
   }
   const previous = legacy[key];
   const restoreLegacy = draft === empty && previous ? () => setDrafts(prev => ({ ...prev, [key]: previous })) : undefined;
-  const caseStatus = draft || !revision || fid == null || !supabase ? 'ready' : unavailable[key] ? 'unavailable' : 'loading';
-  return { ...(draft ?? empty), caseStatus, restoreLegacy, setCurrent: setter('current'), setRental: setter('rental'), setSale: setter('sale') };
+  return { ...(draft ?? empty), restoreLegacy, setCurrent: setter('current'), setRental: setter('rental'), setSale: setter('sale') };
 }

@@ -1157,12 +1157,9 @@ export const DocumentsPage: React.FC<{
           )}
           <p className="mt-3 text-sm text-gray-700">
             Builds a PPTX investment deck from this revision’s plan and proforma, with views of its 3D model and maps of its location.
-            The preview and download use the same slide layout.
+            The preview uses the same Callington layout, type, and colors as the download.
             Figures are model output and preliminary — not verified SP, G3/G4, or photoreal.
           </p>
-          {previewModel?.internalDraft && (
-            <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-draft">Internal draft. The selected underwriting case is not ready for distribution.</p>
-          )}
           {omImpressions && <OmImpressionsPanel {...omImpressions} disabled={omBusy} />}
           {omWhy && <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-blocked">{omWhy}</p>}
           {omError && <p className="mt-2 rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800" data-testid="documents-om-error">{omError}</p>}
@@ -1181,7 +1178,7 @@ export const DocumentsPage: React.FC<{
               title="Download an audience PPTX built from this revision"
               aria-busy={omBusy}
             >
-              {omBusy ? 'Building deck…' : previewModel?.internalDraft ? 'Download internal draft PPTX' : `Download ${OM_AUDIENCE_LABEL[audience]}`}
+              {omBusy ? 'Building deck…' : `Download ${OM_AUDIENCE_LABEL[audience]}`}
             </button>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-3">
@@ -1214,7 +1211,6 @@ export const DocumentsPage: React.FC<{
       </div>
       {omPreviewOpen && previewModel && (
         <OmDeckPreviewModal
-          key={previewModel.snapshotKey ?? previewModel.audience}
           model={previewModel}
           planSvg={planSvg}
           stillDataUrl={stillDataUrl}

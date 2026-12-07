@@ -1733,6 +1733,11 @@ function platesSlide(
   };
 }
 
+export function apartmentFloorViewSlide(index: number, plate: {label:string;svg:string}): OmSlide {
+  return { ...platesSlide('floor_plans', index, 'Representative apartment floor views.',
+    [{label:plate.label,pic:{src:plate.svg}}], 'Concept layouts, not construction documents.'), title:'Apartment floor views' };
+}
+
 /** Full institutional LP slide list after the shared title slide. */
 export function buildLpInstitutionalSlides(
   input: OmDeckInput,

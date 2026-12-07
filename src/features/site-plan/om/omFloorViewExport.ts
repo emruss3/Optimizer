@@ -39,13 +39,13 @@ async function browserRasterize(p: OmImagePrim): Promise<OmImagePrim> {
 /** PowerPoint and web previews do not agree on the PPTX SVG fallback or WebP.
  * Embed a full-size PNG for those images, keeping the original vectors in the browser preview.
  */
-export async function embedPortableOmMedia(model: OmDeckModel, rasterize?: PortableRasterizer): Promise<OmDeckModel> {
+export async function embedApartmentFloorView(model: OmDeckModel, rasterize?: PortableRasterizer): Promise<OmDeckModel> {
   const convert = rasterize ?? (typeof CanvasRenderingContext2D === 'undefined' ? null : browserRasterize);
   if (!convert) return model; // The pure Node exporter can still consume SVG and native picture data.
   const cache = new Map<string, OmImagePrim>();
   const slides: OmDeckModel['slides'] = [];
   for (const slide of model.slides) {
-    if (!slide.prims?.some(p=>p.t==='img' && !portable.test(p.src))) { slides.push(slide); continue; }
+    if (slide.title !== 'Apartment floor views' || !slide.prims?.some(p=>p.t==='img' && !portable.test(p.src))) { slides.push(slide); continue; }
     const prims = [];
     for (const p of slide.prims) {
       if (p.t!=='img' || portable.test(p.src)) { prims.push(p); continue; }
