@@ -13,7 +13,10 @@ function rect(
   properties: Element['properties'] = {},
 ): Element {
   const corners = [[x,y],[x+w,y],[x+w,y+d],[x,y+d],[x,y]].map(p=>frame.fromFeet(p));
-  return { id, name: id, type, properties, geometry: { type:'Polygon', coordinates:[corners] } } as Element;
+  return {
+    id, name: id, type, properties, geometry: { type:'Polygon', coordinates:[corners] },
+    metadata: { createdAt: '2026-12-07T00:00:00Z', updatedAt: '2026-12-07T00:00:00Z', source: 'imported' },
+  };
 }
 
 describe('Station Creek and Gladeview exact placement revisions', () => {

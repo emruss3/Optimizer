@@ -18,7 +18,8 @@ function area(id: string, name: string, type: Element['type'], x: number, y: num
   return {
     id, name, type, properties,
     geometry: { type: 'Polygon', coordinates: [[[x,y],[x+w,y],[x+w,y+d],[x,y+d],[x,y]].map(p => frame.fromFeet(p))] },
-  } as Element;
+    metadata: { createdAt: '2026-12-07T00:00:00Z', updatedAt: '2026-12-07T00:00:00Z', source: 'imported' },
+  };
 }
 function plan() {
   const lot = area('test-lot-1', 'Lot 1', 'other', 0, 0, 72, 108, { homeSetbacksFt: setbacks });
@@ -105,7 +106,7 @@ describe('complete authored housing catalog', () => {
       const origin = frame.toFeet(selected.properties.homeOrigin as number[]);
       const axis = frame.toFeet(selected.properties.homeAxis as number[]);
       const dx = axis[0] - origin[0], dy = axis[1] - origin[1], den = Math.hypot(dx,dy);
-      const approaches = home.exteriorAsset.garage.map(({at, face}) => [at[0], at[1] + (face === 'back' ? .6 : -.6)]);
+      const approaches = home.exteriorAsset.garage.map(({at, face}): [number, number] => [at[0], at[1] + (face === 'back' ? .6 : -.6)]);
       for (const [x,y] of approaches) {
         const q = [origin[0] + (dx*x-dy*y)/den, origin[1] + (dy*x+dx*y)/den];
         expect(pointInPolygon(q[0]!,q[1]!,drive[0]!.geometry.coordinates.map(r => r.map(p => frame.toFeet(p))))).toBe(true);
@@ -181,7 +182,7 @@ describe('complete authored housing catalog', () => {
     const dx = axis[0]-origin[0], dy = axis[1]-origin[1], den = Math.hypot(dx,dy);
     const rings = driveway.geometry.coordinates.map(r => r.map(p => frame.toFeet(p)));
     for (const x of [67.2,75.2,83.2]) {
-      const y = 15.4, q = [origin[0]+(dx*x-dy*y)/den,origin[1]+(dy*x+dx*y)/den];
+      const y = 15.4, q: [number, number] = [origin[0]+(dx*x-dy*y)/den,origin[1]+(dy*x+dx*y)/den];
       expect(pointInPolygon(q[0],q[1],rings)).toBe(true);
     }
     expect(buildMassingData(current.elements).portfolioExteriors).toEqual([

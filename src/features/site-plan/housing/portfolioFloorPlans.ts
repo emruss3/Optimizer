@@ -1,12 +1,12 @@
 import { ESTATE_PORTFOLIO_FLOOR_PLANS } from './estatePortfolioFloorPlans';
 import { WARWICK_FLOOR_PLAN } from './warwickPortfolioFloorPlan';
+import { BELMONT_FLOOR_PLAN } from './portfolioBelmontFloorPlan';
 
 /**
  * Original schematic layouts drawn inside the authored exterior envelopes.
  * Coordinates are model feet, with street-to-rear along +y. These are not source plans.
  * Rooms represent wall centerline regions, not net clear dimensions.
  */
-import { BELMONT_FLOOR_PLAN } from './portfolioBelmontFloorPlan';
 
 export type Box = readonly [left: number, front: number, right: number, rear: number];
 type Kind = 'day' | 'sleep' | 'service' | 'circulation' | 'stair' | 'garage';
@@ -17,8 +17,6 @@ export type StudyOpening = {
   x1: number;
   x2: number;
   y: number;
-  /** With axis y, the span is along y and y carries the fixed x. */
-  axis?: 'y';
   rear?: true;
   /** With axis y, x1/x2 are depth coordinates and y is the fixed side-wall x. */
   axis?: 'y';

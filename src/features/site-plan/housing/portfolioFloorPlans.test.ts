@@ -58,7 +58,7 @@ describe('exterior-linked schematic floor plans', () => {
     const [x,y] = vehicle.at;
     expect(plan.revision.toString()).toBe(home.modelRevision);
     expect(floor.courts).toEqual([[ax,ay,ax+w,ay+d]]);
-    const [gx,gy,gw,gd] = home.volumes.at(-1)!.rect;
+    const [gx,gy,gw,gd] = home.volumes[home.volumes.length - 1]!.rect;
     expect(garage.box).toEqual([gx,gy,gx+gw,gy+gd]);
     expect(garage.openings).toContainEqual({kind:'garage',axis:'y',y:x,x1:y-vehicle.width/2,x2:y+vehicle.width/2});
     expect(floor.openings.some(o => o.kind === 'entry' && o.rear)).toBe(true);
