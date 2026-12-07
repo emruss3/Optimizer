@@ -830,6 +830,13 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       (window as unknown as { __ppRender?: unknown }).__ppRender = {
         info: () => ({ ...stage.diagnostics(), frames: { moving: movingLog.stats(), settled: settledLog.stats() } }),
         resetFrames: () => { movingLog.clear(); settledLog.clear(); },
+        // a capture's exact pose (camera and target in scene units), for comparing a fix against an owner's screenshot
+        setPose: (position: [number, number, number], target: [number, number, number]) => {
+          camera.position.set(...position); controls.target.set(...target); controls.update(); request();
+        },
+        pose: () => ({ position: camera.position.toArray(), target: controls.target.toArray() }),
+        // the scene's input, to rebuild it with named parts (buildSiteModel(data, { keepParts: true })) while diagnosing a look
+        data: () => data,
         setMovingPath: (p: 'direct' | 'composer') => stage.setMovingPath(p),
         // the camera searches' inputs, in metres east and north of the site origin (a reproducible fixture for a shot)
         cameraInputs: () => {

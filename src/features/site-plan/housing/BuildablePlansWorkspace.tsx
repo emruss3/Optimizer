@@ -286,8 +286,6 @@ export default function BuildablePlansWorkspace({
                   <option value="featured">Middle Tennessee + The Lanes</option>
                   <option value="middle-tn">Middle Tennessee</option>
                   <option value="project">The Lanes</option>
-                  <option value="original">Other original concepts</option>
-                  <option value="compact">Published design references</option><option value="legacy">Legacy concept library</option><option value="suburban">Legacy suburban concepts</option>
                 </select></label>
               </div>
               {collection === 'compact' && (

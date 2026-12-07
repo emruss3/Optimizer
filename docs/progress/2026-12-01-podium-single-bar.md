@@ -371,3 +371,27 @@ the largest plans. The app tries the engine's pick first, so this decided most h
 Still open: pie-shaped lots on the inside of loops (most of 667753's remaining empty lots). Nashville's definition of the
 rear lot line for irregular lots (Metro Code 17.04.060) could not be read from this session: Municode, Zoneomics, the
 elaws mirror and nashville.gov are all outside its network. The fit keeps treating both angled back edges as rear lines.
+
+## 2026-12-07 — Curb and gutter, one driveway at 3004 Brightwood, only the Middle Tennessee and West Heiman homes
+
+Owner: "The curbs are missing/messed up on the raod. The driveway looks like it's two pieces instead of on fluid
+piece." / "The curb / gutters still aren't real." / "Get rid of the houses that aren't in our middle TN pack or Heiman."
+
+Reproduced locally on 3004 Brightwood (594571) with a harvested store and full-quality WebGL.
+
+- **Curb in the lawn.** The streets inferred between parcels are strips probed out from a parcel edge in 2 m steps,
+  so each ran up to 2 m into the lot across the street, and its curb was drawn there, through the lawn and across the
+  driveway. `streetSurface` now merges the strips and cuts them back to every parcel, so the asphalt and its curb end
+  at the street edge.
+- **Curb and gutter.** The curb was a 20-cm bar standing about 30 cm above those streets: its section was written for
+  plan streets drawn higher up. `planCurb` now takes the road and lawn heights it meets, and draws a 24-in gutter pan,
+  a battered 6-in face, a rounded top and the back down to the lawn.
+- **Driveway in two pieces.** The parcel's frontage bows up to 1.4 ft past the engine's straight lot line, so the
+  house's own driveway to it was refused. The house fell back onto the engine's stub and the drive was drawn in two
+  pieces. Lot edges within 1.5 ft of the frontage or the right-of-way now get a seam the driveway may cross.
+- **Homes.** Only the Middle Tennessee portfolio (`tn-middle-*`) and West Heiman are offered or suggested; the others
+  stay resolvable for saved drawings. The suggested-home tiers are: two-story front garage (Gladeview, Dogwood, Station
+  Creek, Belmont Terrace), then side-load (Lockwood, Paddock, Harpeth Manor), then rear-load (Warwick, Conar, Hardeman,
+  West Heiman). Buildable Plans keeps the Middle Tennessee and The Lanes collections only.
+  - Measured: Brittany Park 9/13 lots, Nashboro 7/10, Delk 1/5, 667753 69/114 (89 with the old catalogue).
+- Capture tools (debug only): `__ppRender.setPose`, `pose`, `data`.
