@@ -1,3 +1,5 @@
+import { PortfolioElevationReview, PortfolioSourceReview } from './PortfolioModelReview';
+import { findHome } from './originalDesigns';
 import { portfolioPlacementId, portfolioPlacementRevisionNote } from './portfolioPlacement';
 import { useRef, useState } from 'react';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
@@ -15,8 +17,9 @@ const DESIGNS = [
 
 export default function OriginalHomePortfolio({ query, onChooseForLot }: { query: string; onChooseForLot?: (designId: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [selected, setSelected] = useState<{ id: string; name: string } | null>(null);
+  const [selected, setSelected] = useState<{ id: string; name: string; review?: true } | null>(null);
   const active = selected && PORTFOLIO_FLOOR_PLANS[selected.id];
+  const review = selected?.review && findHome(portfolioPlacementId(selected.id));
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const designs = DESIGNS.filter(row => tokens.every(q => row.join(' ').toLowerCase().includes(q)));
   if (!designs.length) return null;
@@ -44,11 +47,15 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
               <h4>{name}</h4>
               <div className="portfolio-card-actions">
                 <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`View 4K-width reference for ${name}`}>4K-width reference</a>
-                <a href={render} target="_blank" rel="noopener noreferrer" aria-label={`View 3D render for ${name}`}>3D render</a>
+                <a href={render} target="_blank" rel="noopener noreferrer" aria-label={`View 3D render for ${name}`}>Earlier 4K study</a>
                 <a href={reference.source} target="_blank" rel="noopener noreferrer" aria-label={`Original source for ${name}`}>Source</a>
                 {designId && onChooseForLot && (
                   <button type="button" className="home-link" aria-label={`Choose ${name} for a lot`} onClick={() => onChooseForLot(designId)}>Choose for a lot…</button>
                 )}
+                {designId && <button type="button" className="home-link" aria-label={`Review placed model for ${name}`} onClick={() => {
+                  setSelected({ id, name, review: true });
+                  dialog.current?.showModal();
+                }}>Placed model review</button>}
                 {plan && <button type="button" className="home-link" aria-label={`Floor plans for ${name}`} onClick={() => {
                   setSelected({ id, name });
                   dialog.current?.showModal();
@@ -82,7 +89,14 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
         })}
       </div>
       <dialog className="portfolio-floor-dialog" ref={dialog} aria-labelledby="portfolio-floor-heading">
-        {selected && active && <>
+        {selected && review ? <>
+          <header>
+            <h3 id="portfolio-floor-heading">{selected.name} · placed model review</h3>
+            <button type="button" className="home-link" onClick={() => dialog.current?.close()}>Close</button>
+          </header>
+          <PortfolioElevationReview home={review} />
+          <PortfolioSourceReview home={review} />
+        </> : selected && active && <>
           <header>
             <div>
               <div className="published-plan-source">Schematic study · Revision {active.revision}</div>

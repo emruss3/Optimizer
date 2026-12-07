@@ -94,6 +94,12 @@ describe('complete authored housing catalog', () => {
     expect(selected.properties.homeVehicle3857).toBeDefined();
     expect(applied.elements.some(e => e.name === 'Driveway' && e.id.startsWith(house.id + '-home-'))).toBe(true);
     expect(applied.elements.some(e => e.name === 'Walk' && e.id.startsWith(house.id + '-home-'))).toBe(true);
+    if (home.exteriorAsset?.slug === 'mj01') {
+      const drive = applied.elements.filter(e => e.name === 'Driveway' && e.id.startsWith(house.id + '-home-'));
+      expect(drive).toHaveLength(1);
+      const xs = drive[0]!.geometry.coordinates[0]!.map(point => frame.toFeet(point)[0]);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(17);
+    }
     expect(applied.elements.some(e => e.properties.homeManeuveringCourt === true)).toBe(side);
     if (rear) {
       expect(commitConcept(home.id, house.id, elements.filter(e => e.id !== 'alley'), boundary, 49))

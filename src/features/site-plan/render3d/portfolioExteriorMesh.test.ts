@@ -53,3 +53,18 @@ describe('authored Middle Tennessee exterior meshes', () => {
     expect(world.z).toBeCloseTo(3);
   });
 });
+
+
+it('checks all four elevation assets against their mesh revision and image hashes', () => {
+  const dir = 'public/home-designs/middle-tennessee/placement';
+  const manifest = JSON.parse(readFileSync(dir + '/elevations/manifest.json','utf8'));
+  for (const home of PORTFOLIO_PLACEMENT_DESIGNS) {
+    const { slug, sha256 } = home.exteriorAsset!;
+    expect(manifest[slug]?.meshSha256).toBe(sha256);
+    for (const face of ['front','right','back','left']) {
+      const file=readFileSync(dir + `/elevations/${slug}-v1-${face}.webp`);
+      expect(file.toString('ascii',8,12)).toBe('WEBP');
+      expect(createHash('sha256').update(file).digest('hex')).toBe(manifest[slug].elevations[face]);
+    }
+  }
+});

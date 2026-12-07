@@ -38,6 +38,19 @@ describe('original home portfolio', () => {
     expect(screen.getByRole('link',{name:'Upper level plan'})).toHaveAttribute('href',expect.stringContaining('3545968_53_1.jpg'));
     expect(screen.queryByRole('link',{name:'Builder plans for a different lot'})).not.toBeInTheDocument();
   });
+  it('reviews live-mesh elevations without implying the listing drawings match', () => {
+    const { container } = render(<OriginalHomePortfolio query="Hardeman" />);
+    const dialog = container.querySelector('dialog')!;
+    dialog.showModal = vi.fn(() => dialog.setAttribute('open',''));
+    fireEvent.click(screen.getByRole('button',{name:'Review placed model for Hardeman Revival'}));
+    expect(screen.getByRole('img',{name:/street front elevation of the live placement mesh/i}))
+      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v1-front.webp'));
+    fireEvent.click(screen.getByRole('button',{name:'Rear'}));
+    expect(screen.getByRole('img',{name:/rear elevation of the live placement mesh/i}))
+      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v1-back.webp'));
+    expect(screen.getByText(/Not matched to the placed model/)).toBeInTheDocument();
+    expect(screen.getByText(/the placed model has a separate two-car garage/i)).toBeInTheDocument();
+  });
   it('opens two schematic levels and identifies the unresolved Conar entry', () => {
     const {container}=render(<OriginalHomePortfolio query="Conar" />);
     const dialog=container.querySelector('dialog')!;

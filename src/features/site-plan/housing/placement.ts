@@ -537,6 +537,11 @@ function fitHome(
             if (!ride(pt([courtEdge, primary.point[1]]), direction(axis, primary.face), primary.width + .5)) continue;
           } else if (!garages.every(g => ride(pt(g.point), direction(axis, g.face), g.width + .5))) continue;
           paths.push({ poly: court, kind: 'court' });
+        } else if (h.exteriorAsset?.slug === 'mj01') {
+          // The modeled side-by-side front bays share one driveway, including the strip at the center pier.
+          const min = Math.min(...garages.map(g => g.point[0] - g.width / 2));
+          const max = Math.max(...garages.map(g => g.point[0] + g.width / 2));
+          if (!ride(pt([(min + max) / 2, garages[0]!.point[1]]), direction(axis, 'front'), max - min + .5)) continue;
         } else if (!garages.every(g => ride(pt(g.point), direction(axis, g.face), g.width + .5))) continue;
       } else {
         // A dimensioned parking space can sit on the already connected driveway independently
