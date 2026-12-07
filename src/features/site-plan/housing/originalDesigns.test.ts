@@ -173,7 +173,8 @@ it('uses the documented West Heiman program instead of proxy drawing labels', ()
   expect(program(westHeiman.find(h => h.name === 'West Heiman H')!).baths).toBe(4);
 });
 
-for (const h of HOME_DESIGNS)
+// Exterior-only studies carry no rooms or doors to draw; portfolioExteriorStudies.test.ts covers them.
+for (const h of HOME_DESIGNS.filter(d => !d.exteriorAsset))
   it(h.name + ' has connected room drawings, fixed dimensions and matching exterior openings', () => {
     expect(doorAnchors(h)).toHaveLength(h.doors.length);
     expect(h.doors.filter((d) => d.kind === 'entry')).toHaveLength(1);

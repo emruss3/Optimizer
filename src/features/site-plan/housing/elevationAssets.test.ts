@@ -27,7 +27,8 @@ const DIAGRAM_ONLY_CONCEPT_IDS = new Set([...ORIGINAL_BUILDER_COLLECTION.map(hom
 describe('photoreal elevation assets', () => {
   it('lists the concept ids that ship elevation WebPs', () => {
     expect(PHOTOREAL_ELEVATION_IDS).toEqual(
-      HOME_DESIGNS.map(h => h.id).filter(id => !DIAGRAM_ONLY_CONCEPT_IDS.has(id)),
+      // exterior-only studies show their 4K render instead (portfolioExteriorStudies.test.ts)
+      HOME_DESIGNS.filter(h => !h.exteriorAsset).map(h => h.id).filter(id => !DIAGRAM_ONLY_CONCEPT_IDS.has(id)),
     );
     for (const id of DIAGRAM_ONLY_CONCEPT_IDS) {
       expect(HOME_DESIGNS.some(h => h.id === id)).toBe(true);
@@ -59,7 +60,8 @@ describe('photoreal elevation assets', () => {
 });
 
 it('ships two actual-model assets for every authored plan, including Pocket Cottage', () => {
-  for (const home of HOME_DESIGNS) for (const face of ['front', 'rear'] as const) {
+  // exterior-only studies ship a placement model and a 4K render instead (portfolioExteriorStudies.test.ts)
+  for (const home of HOME_DESIGNS.filter(h => !h.exteriorAsset)) for (const face of ['front', 'rear'] as const) {
     const src = modelExterior(home.id, face);
     expect(src, home.id).not.toBeNull();
     const [asset, cacheKey] = src!.split('?v=');
