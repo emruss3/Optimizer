@@ -1,3 +1,4 @@
+import { portfolioGradeContact } from './portfolioGradeContact';
 import { turfContact, turfPatch } from './turfContact';
 // The site as a lit, textured model: the same data the massing view draws
 // (ui/massingData), turned into meshes with real materials. Buildings keep
@@ -1537,6 +1538,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       owner = `plinth:${sl.id}`;
       seat.set(owner, pad - 0.6);
       put('concrete|solid', prism([ring.map(q => [q[0] ?? 0, q[1] ?? 0, 0])], 0.6), [150, 148, 142, 255]);
+    }
+    // Authored porch bases can extend beyond the plan's conditioned rings.
+    // Close only the slope-induced void beneath their measured support faces.
+    for (const at of data.portfolioExteriors ?? []) {
+      const pad = grade.pads.get(at.id);
+      if (pad == null || opts.keepParts) continue;
+      owner = 'portfolio-grade-contact:' + at.id;
+      put('concrete|solid', portfolioGradeContact(at,pad,(x,y)=>groundAt(x,y) + (opts.flatDisplayGround ? 0 : yardZ)),
+        [172,149,111,255],true);
     }
     // Retaining walls where gradeSite could not tie paved work to a pad at 3:1:
     // a concrete face from the lower finished grade to the higher, not a lawn ramp.
