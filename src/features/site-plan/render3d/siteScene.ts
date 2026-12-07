@@ -562,6 +562,47 @@ function turfSheet(ring: number[][], z: number): THREE.BufferGeometry | null {
   return sheet;
 }
 
+/** A flat region (outer ring and holes) at height z, any shape: the merged street surface. UVs are metres. */
+function flatRegion(poly: number[][][], z: number): THREE.BufferGeometry | null {
+  const ring = (r: number[][]) => {
+    const pts = r.map(p => new THREE.Vector2(p[0] ?? 0, p[1] ?? 0));
+    if (pts.length > 3 && pts[0]!.distanceToSquared(pts[pts.length - 1]!) < 1e-9) pts.pop();
+    return pts;
+  };
+  if (!poly[0] || poly[0].length < 3) return null;
+  const shape = new THREE.Shape(ring(poly[0]));
+  for (const hole of poly.slice(1)) if (hole.length >= 3) shape.holes.push(new THREE.Path(ring(hole)));
+  const indexed = new THREE.ShapeGeometry(shape);
+  const sheet = indexed.toNonIndexed();
+  indexed.dispose();
+  sheet.translate(0, 0, z);
+  return sheet;
+}
+
+/**
+ * The streets between parcels as one surface: the strips merged, then cut back to every parcel. A strip is found by
+ * stepping out from a parcel edge in 2 m steps, so it ran up to 2 m into the lot across the street, and its curb was
+ * drawn there: through the lawn and across the driveway (owner, 12-07: "The curbs are missing/messed up on the road").
+ */
+export function streetSurface(strips: number[][][], parcels: number[][][]): number[][][][] {
+  const close = (r: number[][]) => {
+    const a = r[0]!, b = r[r.length - 1]!;
+    return (a[0] === b[0] && a[1] === b[1] ? r : [...r, a]).map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]);
+  };
+  const raw: ClipPolygon[] = strips.filter(q => q.length >= 3).map(q => [close(q)]);
+  if (!raw.length) return [];
+  try {
+    const merged = polygonClipping.union(raw[0]!, ...raw.slice(1));
+    const cut = parcels.filter(r => r.length >= 3).map(r => [close(r)] as ClipPolygon);
+    const road = cut.length ? polygonClipping.difference(merged, ...cut) : merged;
+    // slivers left between a parcel and the strip's edge are not streets
+    return road.filter(poly => Math.abs(ringArea2(poly[0]!)) > 4).map(poly => poly.map(r => r.map(p => [p[0], p[1]])));
+  } catch {
+    return raw.map(poly => poly.map(r => r.map(p => [p[0], p[1]])));
+  }
+}
+const ringArea2 = (r: number[][]) => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]!; return s + ((p[0] ?? 0) * (q[1] ?? 0) - (q[0] ?? 0) * (p[1] ?? 0)) / 2; }, 0);
+
 /** The lawn's level on a lot, metres above the ground it drapes on (the lot turf sheets). */
 const LOT_LAWN_Z = GROUND.lotLawn;
 
@@ -994,12 +1035,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   if (!opts.noContext && !satellite && !photo) {
     const streetColor = opts.review || opts.clayContext ? [176, 178, 180, 255] : [120, 120, 122, 255];
     const streetKey = opts.review || opts.clayContext ? 'plain|flat' : 'asphalt|flat';
-    for (const q of streetGaps([
+    const parcelRings = [
       ...data.contextPolygons.filter(c => c.elevation < 1).map(c => c.polygon[0] ?? []),
       ...(data.lawn[0]?.polygon[0] ? [data.lawn[0].polygon[0]] : []),
-    ])) {
-      put(streetKey, plane(q.map(p => [p[0] ?? 0, p[1] ?? 0, GROUND.streetGap])), streetColor);
-      streetPavement.push(q);
+    ];
+    for (const poly of streetSurface(streetGaps(parcelRings), parcelRings)) {
+      put(streetKey, flatRegion(poly, GROUND.streetGap), streetColor);
+      streetPavement.push(poly[0]!);
     }
   }
   const neighbours: Array<{ ring: number[][]; minX: number; minY: number; maxX: number; maxY: number }> = [];
@@ -1147,7 +1189,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       owner = `streets:gap-${k}:curb`;
       // the curb follows the road's edge, not every notch in the strip (owner, 12-04: "The curbs should be part of the
       // road and more fluid")
-      put('concrete|solid', planCurb(smoothRing([...q, q[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]), 0.6), paved), [206, 198, 183, 255]);
+      put('concrete|solid', planCurb(smoothRing([...q, q[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]), 0.6), paved, { road: GROUND.streetGap, back: GROUND.parcelLawn }), [206, 198, 183, 255]);
     });
   }
 

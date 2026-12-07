@@ -13,20 +13,6 @@ const houses: Element[] = Array.from({ length: 30 }, (_, i) => ({
 afterEach(() => window.history.replaceState({}, '', '/'));
 
 describe('Buildable Plans neighborhood workspace', () => {
-  it('shows both matching catalog views on an expanded plan and resets the next plan to front', () => {
-    window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
-    render(<BuildablePlansWorkspace />);
-    fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'legacy' } });
-    const court = within(screen.getByTestId('plans-lib-tn-court-cottage-v1'));
-    fireEvent.click(court.getByRole('button', { name: 'Preview floor plans' }));
-    fireEvent.click(court.getByRole('button', { name: 'Rear view' }));
-    expect(court.getByRole('img', { name: 'Court Cottage · rear catalog exterior' })).toHaveAttribute('src', expect.stringMatching(/-rear\.webp\?v=/));
-    const lantern = within(screen.getByTestId('plans-lib-tn-lantern-narrow-v1'));
-    fireEvent.click(lantern.getByRole('button', { name: 'Preview floor plans' }));
-    expect(lantern.getByRole('img', { name: 'Lantern House · front catalog exterior' })).toHaveAttribute('src', expect.stringMatching(/-front\.webp\?v=/));
-    expect(court.queryByRole('button', { name: 'Rear view' })).not.toBeInTheDocument();
-  });
-
   it('allows search and selection across all lots, including past the former 24-lot limit', () => {
     window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=designer');
     const onOpenLotDesigner = vi.fn();
@@ -73,53 +59,6 @@ it('opens a non-committing neighborhood preview from Review / compare', () => {
   expect(onPreviewHomes).toHaveBeenCalledTimes(1);
   expect(onCommitMixedHomes).not.toHaveBeenCalled();
 });
-
-it('keeps online references accessible without mixing in older concepts', () => {
-  window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
-  const onOpenLotDesigner = vi.fn();
-  render(<BuildablePlansWorkspace onOpenLotDesigner={onOpenLotDesigner} />);
-  expect(screen.queryByTestId('plans-lib-tn-linden-infill-v1')).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'compact' } });
-  expect(screen.getByLabelText('Collection')).toHaveValue('compact');
-  expect(screen.queryByTestId('plans-lib-tn-court-cottage-v1')).not.toBeInTheDocument();
-  expect(screen.getAllByRole('link', { name: 'Publisher floor plans' })).toHaveLength(6);
-  expect(screen.getByRole('link', { name: '2026 Gallatin listing · Lot 68' })).toHaveAttribute('href', expect.stringContaining('265-Summerlin-Dr'));
-  const front = within(screen.getByTestId('published-plan-36098DK'));
-  expect(front.getByText(/1-car front garage/)).toBeInTheDocument();
-  expect(front.getByRole('link', { name: 'Completed home in North Carolina' })).toHaveAttribute('href', expect.stringContaining('client-photo-albums/1378'));
-  expect(screen.queryByRole('button', { name: /choose|apply/i })).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Garage and parking'), { target: { value: 'rear' } });
-  expect(screen.queryByTestId('published-plan-36098DK')).not.toBeInTheDocument();
-  expect(screen.getByTestId('published-plan-69518AM')).toBeInTheDocument();
-  expect(screen.getByTestId('published-plan-briley')).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search designs' }), { target: { value: 'Montana' } });
-  expect(screen.queryByTestId('published-plan-briley')).not.toBeInTheDocument();
-  expect(screen.getByTestId('published-plan-69518AM')).toBeInTheDocument();
-  expect(onOpenLotDesigner).not.toHaveBeenCalled();
-});
-
-
-it('compares exact published dimensions without counting missing measurements as matches', () => {
-  window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');
-  render(<BuildablePlansWorkspace />);
-  fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'compact' } });
-  const w = screen.getByRole('spinbutton', { name: 'Max buildable width (ft)' });
-  const d = screen.getByRole('spinbutton', { name: 'Max buildable depth (ft)' });
-  fireEvent.change(w, { target: { value: '26' } });
-  fireEvent.change(d, { target: { value: '38.75' } });
-  expect(screen.getByText('1 within the size limits · 3 exceed the limits · 2 missing dimensions')).toBeInTheDocument();
-  expect(screen.getByTestId('published-plan-36098DK')).toBeVisible();
-  expect(screen.getByTestId('published-plan-briley')).not.toBeVisible();
-  expect(screen.queryByTestId('published-plan-69518AM')).not.toBeInTheDocument();
-  fireEvent.change(d, { target: { value: '38.74' } });
-  expect(screen.queryByTestId('published-plan-36098DK')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Clear dimensions' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Completed homes only' }));
-  expect(screen.getByText('3 published plans shown')).toBeInTheDocument();
-  expect(screen.queryByTestId('published-plan-braselton-ii')).not.toBeInTheDocument();
-  expect(screen.queryByTestId('published-plan-62759DJ')).not.toBeInTheDocument();
-});
-
 
 it.each([null, '661807', '667753'])('starts with Middle Tennessee and The Lanes on parcel %s', (parcelId) => {
   window.history.replaceState({}, '', '/?buildablePlans=1&plansMode=library');

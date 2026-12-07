@@ -47,12 +47,11 @@ describe('Buildable Plans library search', () => {
   it('opens a parcel picker when Choose for a lot has no site, preserving the design', () => {
     openLibrary();
     render(<BuildablePlansWorkspace open />);
-    fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'suburban' } });
-    const stonegate = within(screen.getByTestId('plans-lib-tn-stonegate-two-story-v1'));
-    fireEvent.click(stonegate.getByRole('button', { name: /Choose for a lot/ }));
-    expect(screen.getByTestId('plans-choose-parcel').textContent).toMatch(/Stonegate Two-Story/);
+    const typeG = within(screen.getByTestId('plans-lib-tn-west-heiman-g-presentation-v1'));
+    fireEvent.click(typeG.getByRole('button', { name: /Choose for a lot/ }));
+    expect(screen.getByTestId('plans-choose-parcel').textContent).toMatch(/West Heiman G/);
     expect(screen.getByTestId('plans-lot-search')).toBeTruthy();
-    expect(window.location.search).toMatch(/plansDesign=tn-stonegate-two-story-v1/);
+    expect(window.location.search).toMatch(/plansDesign=tn-west-heiman-g-presentation-v1/);
   });
 
   it('carries the chosen design through parcel pick into the lot designer once lots exist', async () => {
@@ -66,8 +65,7 @@ describe('Buildable Plans library search', () => {
       metadata: { source: 'ai-generated' as const, createdAt: '', updatedAt: '' },
     };
     const { rerender } = render(<BuildablePlansWorkspace open onOpenLotDesigner={openLot} />);
-    fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'suburban' } });
-    fireEvent.click(within(screen.getByTestId('plans-lib-tn-stonegate-two-story-v1')).getByRole('button', { name: /Choose for a lot/ }));
+    fireEvent.click(within(screen.getByTestId('plans-lib-tn-west-heiman-g-presentation-v1')).getByRole('button', { name: /Choose for a lot/ }));
     fireEvent.change(screen.getByTestId('plans-lot-search'), { target: { value: '2518 W Heiman' } });
     const hit = await screen.findByRole('button', { name: /2518 W Heiman/i }, { timeout: 3000 });
     fireEvent.click(hit);
@@ -75,51 +73,24 @@ describe('Buildable Plans library search', () => {
       expect.objectContaining({ ogcFid: 661807 }),
       true,
     );
-    expect(window.location.search).toMatch(/plansDesign=tn-stonegate-two-story-v1/);
-    expect(sessionStorage.getItem('pp.plansResumeDesign')).toBe('tn-stonegate-two-story-v1');
+    expect(window.location.search).toMatch(/plansDesign=tn-west-heiman-g-presentation-v1/);
+    expect(sessionStorage.getItem('pp.plansResumeDesign')).toBe('tn-west-heiman-g-presentation-v1');
     // Parcel opened with lots: resume opens the lot designer with the preserved design.
-    window.history.replaceState(null, '', '?buildablePlans=1&plansMode=designer&plansParcel=661807&plansDesign=tn-stonegate-two-story-v1');
+    window.history.replaceState(null, '', '?buildablePlans=1&plansMode=designer&plansParcel=661807&plansDesign=tn-west-heiman-g-presentation-v1');
     await act(async () => {
       rerender(<BuildablePlansWorkspace open parcelId="661807" elements={[house]} onOpenLotDesigner={openLot} />);
     });
-    expect(openLot).toHaveBeenCalledWith({ lotKey: null, designId: 'tn-stonegate-two-story-v1' });
+    expect(openLot).toHaveBeenCalledWith({ lotKey: null, designId: 'tn-west-heiman-g-presentation-v1' });
     expect(sessionStorage.getItem('pp.plansResumeDesign')).toBeNull();
   });
 
-  it('lists the three original builder concepts with model-backed street previews', () => {
+  it('offers only the Middle Tennessee portfolio and The Lanes (owner, 12-07: no other houses)', () => {
     openLibrary();
     render(<BuildablePlansWorkspace open />);
-    fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'original' } });
-    const list = within(screen.getByTestId('plans-library-list'));
-    for (const name of ['Alder Mews', 'Cedar Run Cottage', 'Marrow Glen']) {
-      expect(list.getByRole('img', {name: new RegExp(name)}).getAttribute('src')).toMatch(/-front\.webp\?v=/);
-    }
-    expect(screen.getByText(/Fit is checked in the lot designer/)).toBeTruthy();
-  });
-
-  it('shows the suburban collection and model-backed thumbnails without claiming these fit a site', () => {
-    openLibrary();
-    render(<BuildablePlansWorkspace open />);
-    fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'suburban' } });
-    const list = within(screen.getByTestId('plans-library-list'));
-    expect(list.getAllByRole('listitem')).toHaveLength(5);
-    expect(list.getByRole('img', { name: /Stonegate Two-Story/ }).getAttribute('src')).toMatch(/stonegate-two-story-v1-front.webp\?v=/);
-    expect(list.getByRole('img', { name: /Willowbend Courtyard Ranch/ })).toBeTruthy();
-    expect(list.queryByText('Court Cottage')).toBeNull();
-    expect(list.getAllByText(/conditioned study area/)).toHaveLength(5);
-    const stonegate = within(screen.getByTestId('plans-lib-tn-stonegate-two-story-v1'));
-    fireEvent.click(stonegate.getByRole('button', { name: 'Preview floor plans' }));
-    expect(stonegate.getByRole('heading', { name: 'Upper floor' })).toBeTruthy();
-    expect(stonegate.getByText(/Lot fit is checked separately/)).toBeTruthy();
-  });
-
-  it('combines project, parking and bedroom filters without implying lot fit', () => {
-    openLibrary();
-    render(<BuildablePlansWorkspace open parcelId="661807" />);
-    fireEvent.change(screen.getByLabelText('Garage and parking'), { target: { value: 'front' } });
-    expect(screen.getByText('No designs match these filters.')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Collection'), { target: { value: 'legacy' } });
-    expect(within(screen.getByTestId('plans-library-list')).getAllByRole('listitem').length).toBeGreaterThan(0);
-    expect(screen.getByText(/Fit is checked in the lot designer/)).toBeTruthy();
+    const options = [...(screen.getByLabelText('Collection') as HTMLSelectElement).options].map(o => o.value);
+    expect(options).toEqual(['featured', 'middle-tn', 'project']);
+    expect(screen.queryByTestId('plans-lib-tn-stonegate-two-story-v1')).toBeNull();
+    expect(screen.queryByTestId('plans-lib-tn-court-cottage-v1')).toBeNull();
+    expect(screen.queryByText('Stonegate Two-Story')).toBeNull();
   });
 });

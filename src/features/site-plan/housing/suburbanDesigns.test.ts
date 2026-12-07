@@ -32,7 +32,8 @@ describe('suburban houses on Brittany Park and Nashboro frontage layouts', () =>
     const n = sfV1ToElements(nashboro.plan as unknown as SfV1Response);
     const house = n.elements.find(e => e.id === 'sfv1-pad-1')!;
     const rows = catalogFitRows(SUBURBAN_DESIGNS, house, n.elements, nashboro.siteBoundary as Element['geometry'], null, { governingRulesLoaded: false });
-    expect(rows.filter(isStudyCatalogCandidate).map(r => r.design.id)).toEqual([stonegate.id]);
+    // Willowbend's driveway now crosses the seam to the frontage (12-07); the house itself was always inside the setbacks
+    expect(rows.filter(isStudyCatalogCandidate).map(r => r.design.id)).toEqual([stonegate.id, willowbend.id]);
     expect(rows.filter(isVerifiedCatalogCandidate)).toEqual([]);
   });
 

@@ -58,12 +58,10 @@ describe('compact two-story catalog homes', () => {
     expect(placeHome(design, house, base, site, 20).placement).toBeUndefined();
   });
 
-  it('uses Oakview in lot previews without adding a saved assignment', async () => {
+  it('no longer suggests Oakview in lot previews (owner, 12-07: only the Middle Tennessee and West Heiman homes)', async () => {
     const { base, house, site } = lotFixture(38, 72, OAKVIEW_ID);
     const result = await previewStarterHomesInBackground(base, site, null, () => true);
-    expect(result?.report).toContainEqual(expect.objectContaining({ houseId: house.id, placed: 'Oakview Mews' }));
-    expect(result?.elements.find(e => e.id === house.id)?.properties.housingAssignmentIntent).toBe('study');
-    expect(buildMassingData(result!.elements).authoredHomes).toContain(house.id);
+    expect(result?.report.some(r => r.houseId === house.id && r.placed === 'Oakview Mews')).toBe(false);
     expect(house.properties.housingDesignId).toBeUndefined();
   });
 

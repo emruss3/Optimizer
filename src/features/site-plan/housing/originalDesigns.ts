@@ -675,10 +675,15 @@ export const HOME_DESIGNS = [...MATERIAL_HOME_DESIGNS.map(detailOakviewJoinery),
 const beforeJoinery = new Map(MATERIAL_HOME_DESIGNS.filter((home, i) => home !== HOME_DESIGNS[i]).map(home => [home.id, home]));
 export const previousMaterialHome = (id: string) => beforeJoinery.get(id);
 
-// Retain rejected concepts for saved drawings, revision receipts and undo. Do not offer fresh placements.
-const retiredCompactIds = new Set(COMPACT_LOT_DESIGNS.map(h => h.id));
-export const SELECTABLE_HOME_DESIGNS = HOME_DESIGNS.filter(h => !retiredCompactIds.has(h.id));
-export const isRetiredHomeDesign = (id: string): boolean => retiredCompactIds.has(id);
+// Only our Middle Tennessee portfolio and the West Heiman (The Lanes) homes are offered or suggested (owner, 12-07:
+// "Get rid of the houses that aren't in our middle TN pack or Heiman"). The others are retained, unoffered, so saved
+// drawings, revision receipts and undo still resolve them.
+export const OFFERED_HOME_IDS: ReadonlySet<string> = new Set([
+  ...PORTFOLIO_PLACEMENT_DESIGNS.map(h => h.id), ...WEST_HEIMAN_DESIGNS.map(h => h.id), ...WEST_HEIMAN_TYPE_DESIGNS.map(h => h.id),
+]);
+const retiredIds = new Set(HOME_DESIGNS.filter(h => !OFFERED_HOME_IDS.has(h.id)).map(h => h.id));
+export const SELECTABLE_HOME_DESIGNS = HOME_DESIGNS.filter(h => OFFERED_HOME_IDS.has(h.id));
+export const isRetiredHomeDesign = (id: string): boolean => retiredIds.has(id);
 
 const earlierRoofs = new Map(ROOF_HOME_DESIGNS.filter((home,i) => home !== HOME_DESIGNS[i]).map(home => [home.id, home]));
 export const previousRoofHome = (id: string) => earlierRoofs.get(id);

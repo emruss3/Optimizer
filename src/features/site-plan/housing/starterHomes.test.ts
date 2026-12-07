@@ -2,6 +2,7 @@ import { findHome } from './originalDesigns';
 import { describe, expect, it } from 'vitest';
 import type { Element } from '../../../engine/types';
 import fixture from '../api/__fixtures__/delk-675423.json';
+import brittany from '../api/__fixtures__/brittany-678964.json';
 import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import { assignmentsFromElements, commitConcept } from './carry';
 import { residentialHomes } from './placement';
@@ -25,10 +26,9 @@ describe('starter homes on the captured Delk five-lot layout', () => {
     const placed = placeStarterHomes(base, boundingTestParcel(base), 35);
     const houses = residentialHomes(placed);
     expect(houses).toHaveLength(residentialHomes(base).length);
-    // The retired small-lot concepts are not suggested for new plans. With its own driveway straight to the lane
-    // (12-07), a two-story garage home fits here ahead of the one-story cottages (owner, 12-02: "Almost every house
-    // built today is 2 story with a garage").
-    expect(houses[0]!.properties.housingDesignId).toBe('tn-elm-bend-v1');
+    // Only the Middle Tennessee portfolio and West Heiman homes are suggested (owner, 12-07); on the lane's first lot
+    // the narrowest two-story front-garage home of the pack fits.
+    expect(houses[0]!.properties.housingDesignId).toBe('tn-middle-gh02-v1');
     expect(houses[0]!.properties.housingAssignmentSource).toBe('starter');
     expect(isGeometryBackedHome(houses[0]!)).toBe(true);
     expect(placed.filter(e => e.id.startsWith('sfv1-lot-')).map(e => e.geometry))
@@ -37,16 +37,20 @@ describe('starter homes on the captured Delk five-lot layout', () => {
     expect(assignmentsFromElements(placed)).toEqual([]);
     expect(homesSchedule(placed).rows.some(row => row.design.includes('starter concept'))).toBe(true);
   });
-  it('tries the engine\'s own design for the lot first, then rotates designs across the plan (owner, 12-02)', () => {
+  it('ignores an engine pick outside the offered homes, tries an offered one first, and rotates designs (owner, 12-02, 12-07)', () => {
     const base = plan();
     const firstHouse = residentialHomes(base)[0]!;
     const withPick = base.map(e => e.id !== firstHouse.id ? e : { ...e, properties: { ...e.properties, engineDesignId: 'tn-lockeland-cottage-v1' } });
     const placed = placeStarterHomes(withPick, boundingTestParcel(base), 35);
-    const houses = residentialHomes(placed);
-    expect(houses.find(h => h.id === firstHouse.id)!.properties.housingDesignId).toBe('tn-lockeland-cottage-v1');
-    // with several cottages fitting, the plan does not repeat one design on every lot
-    const designs = houses.map(h => h.properties.housingDesignId).filter(Boolean);
-    expect(new Set(designs).size).toBeGreaterThan(1);
+    expect(residentialHomes(placed).find(h => h.id === firstHouse.id)!.properties.housingDesignId).not.toBe('tn-lockeland-cottage-v1');
+    // on Brittany Park's frontage lots several pack homes fit: the engine's offered pick comes first, and the plan
+    // does not repeat one design on every lot
+    const b = sfV1ToElements(brittany.plan as unknown as SfV1Response).elements;
+    const lot1 = residentialHomes(b)[0]!;
+    const picked = b.map(e => e.id !== lot1.id ? e : { ...e, properties: { ...e.properties, engineDesignId: 'tn-middle-gh02-v1' } });
+    const homes = residentialHomes(placeStarterHomes(picked, brittany.siteBoundary as Element['geometry'], 35));
+    expect(homes.find(h => h.id === lot1.id)!.properties.housingDesignId).toBe('tn-middle-gh02-v1');
+    expect(new Set(homes.map(h => h.properties.housingDesignId).filter(Boolean)).size).toBeGreaterThan(1);
   });
   it('keeps an explicit choice, including when applying the suggested home manually', () => {
     const base = plan();

@@ -345,15 +345,17 @@ function fitHome(
   // The engine draws each lot 0.5 ft back from the street right-of-way (667753: every lot), so a driveway or walk
   // from the house to the street crossed a sliver outside both and was refused; only homes that could ride onto the
   // engine's own driveway (which bridges it) fitted. A lot edge within a foot of the right-of-way or a street gets a
-  // 1-ft seam the approaches may cross.
+  // 1-ft seam the approaches may cross. The parcel's own frontage gets one too: its street edge can bow past the engine's
+  // straight lot line (3004 Brightwood Ave: 1.4 ft at a mid-frontage corner), and a driveway to it was refused, so the
+  // house fell back onto the engine's stub and the drive was drawn in two pieces.
   const seams: Poly[] = [];
   if (lot) {
-    const ring = lot.poly[0]!, ways = [...accessBands, ...mappedStreets];
+    const ring = lot.poly[0]!, ways = [...accessBands, ...mappedStreets, ...frontageBands];
     const signed = ring.reduce((s, a, i) => { const b = ring[(i + 1) % ring.length]!; return s + a[0] * b[1] - b[0] * a[1]; }, 0);
     if (ways.length) for (let i = 1; i < ring.length; i++) {
       const a = ring[i - 1]!, b = ring[i]!;
-      if (dist(a, b) < 0.5 || closest(scale(add(a, b), 0.5), ways).distance > 1) continue;
-      const out = scale(left(unit(diff(b, a))), signed >= 0 ? -1.05 : 1.05);
+      if (dist(a, b) < 0.5 || closest(scale(add(a, b), 0.5), ways).distance > 1.5) continue;
+      const out = scale(left(unit(diff(b, a))), signed >= 0 ? -1.55 : 1.55);
       seams.push([closed([a, b, add(b, out), add(a, out)])]);
     }
   }
