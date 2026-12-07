@@ -99,7 +99,7 @@ const STUDIES: Study[] = [
   },
 ];
 
-export const PORTFOLIO_PLACEMENT_DESIGNS: HomeDesign[] = STUDIES.map(({ name, setting, footprints, exterior, access }) => ({
+const ORIGINAL_PLACEMENT_DESIGNS: HomeDesign[] = STUDIES.map(({ name, setting, footprints, exterior, access }) => ({
   id: 'tn-middle-' + exterior.slug + '-v1', name, setting: 'Middle Tennessee · ' + setting,
   description: [exterior.revisionNote, 'Authored exterior study. The reference floor plans are separate and do not supply an interior or conditioned area for this model.'].filter(Boolean).join(' '),
   access: access === 'rear' ? 'Rear garage needs a mapped alley connected to the street. The entry walk is separate.'
@@ -111,10 +111,27 @@ export const PORTFOLIO_PLACEMENT_DESIGNS: HomeDesign[] = STUDIES.map(({ name, se
   doors: [], porches: [], parking: access ?? 'front', cars: 2, palette: ['#b8b0a5', '#ddd8ce', '#554f4a'],
 }));
 
+export const HARDEMAN_GARAGE_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'fr02')!;
+const GARAGE_V2: HomeDesign = {
+  ...HARDEMAN_GARAGE_V1,
+  modelRevision: '2',
+  cars: 3,
+  description: 'Original detached three-car alley garage. The property’s floor plan is a separate reference and is not registered to this model.',
+  volumes: [HARDEMAN_GARAGE_V1.volumes[0]!, { rect: [0,48,31.5,24], first:0, count:1, ridge:'flat', pitch:0, finish:'lap' }],
+  exteriorAsset: {
+    ...HARDEMAN_GARAGE_V1.exteriorAsset!,
+    screen: [-1, -12.25, 33.3, 85],
+    garage: [{ at: [9.5,72], width:16, face:'back' }, { at:[23.75,72], width:8.5, face:'back' }],
+    revisionNote: 'Placement revision 2 has a detached three-car alley garage with separate double and single openings.',
+    sha256: 'fe42d77ba1e7d36c43af2a76cd429bc80d734bb42b9f6047620e4456e9a06979',
+  },
+};
+export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h => h === HARDEMAN_GARAGE_V1 ? GARAGE_V2 : h);
+
 export const portfolioPlacementId = (slug: string) =>
   PORTFOLIO_PLACEMENT_DESIGNS.find(home => home.exteriorAsset?.slug === slug)?.id;
 
-export const portfolioPlacementRevisionNote = (slug: string) => STUDIES.find(study => study.exterior.slug === slug)?.exterior.revisionNote;
+export const portfolioPlacementRevisionNote = (slug: string) => PORTFOLIO_PLACEMENT_DESIGNS.find(home => home.exteriorAsset?.slug === slug)?.exteriorAsset?.revisionNote;
 
-export const portfolioExteriorUrl = (slug: string) =>
-  `${import.meta.env.BASE_URL}home-designs/middle-tennessee/placement/${slug}-v1.glb`;
+export const portfolioExteriorUrl = (slug: string, revision = '1') =>
+  `${import.meta.env.BASE_URL}home-designs/middle-tennessee/placement/${slug}-v${revision}.glb`;

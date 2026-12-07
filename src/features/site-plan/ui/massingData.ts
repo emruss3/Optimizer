@@ -472,7 +472,7 @@ export function buildMassingData(
       const identity = resolveHomeRender(properties);
       const asset = identity?.status === 'plan-model' ? identity.design.exteriorAsset : undefined;
       if (asset && identity?.status === 'plan-model') portfolioExteriors.push({
-        id: el.id, slug: asset.slug, origin: frame.toMeters(identity.origin), axis: frame.toMeters(identity.axis),
+        id: el.id, slug: asset.slug, revision: identity.revision, origin: frame.toMeters(identity.origin), axis: frame.toMeters(identity.axis),
       });
       const authored = asset
         ? { slabs: [{ id: el.id, polygon: rings, building: true as const, elevation: asset.heightFt * METERS_PER_FOOT,

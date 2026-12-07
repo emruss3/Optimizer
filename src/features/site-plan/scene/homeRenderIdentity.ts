@@ -1,3 +1,4 @@
+import { HARDEMAN_GARAGE_V1 } from '../housing/portfolioPlacement';
 import { WEST_HEIMAN_AG_REV2, WEST_HEIMAN_B2_REV2, WEST_HEIMAN_B2_REV3, WEST_HEIMAN_B2_REV4, WEST_HEIMAN_TYPE_REV1, WEST_HEIMAN_E2_REV2, WEST_HEIMAN_E2_REV3, WEST_HEIMAN_F2_REV1, WEST_HEIMAN_F2_REV2, WEST_HEIMAN_F2_REV3, WEST_HEIMAN_F2_REV4 } from '../housing/westHeimanDesigns';
 import { findHome, originalCatalogHome, previousDetailedHome, previousFrontageHome, previousPilotHome, previousEnvelopeHome, previousDepthHome, previousRoofHome, previousMaterialHome, type HomeDesign } from '../housing/originalDesigns';
 
@@ -34,6 +35,7 @@ export function homeMirrorValue(p: Record<string, unknown>): unknown {
 export function findAuthoredHome(id: unknown, revision?: unknown): HomeDesign | undefined {
   const current = findHome(id);
   if (revision == null || (current && authoredHomeRevision(current) === revision)) return current;
+  if (id === HARDEMAN_GARAGE_V1.id && revision === '1') return HARDEMAN_GARAGE_V1;
   const previous = typeof id === 'string' ? originalCatalogHome(id) : undefined;
   if (previous && authoredHomeRevision(previous) === revision) return previous;
   const detailed = typeof id === 'string' ? previousDetailedHome(id) : undefined;

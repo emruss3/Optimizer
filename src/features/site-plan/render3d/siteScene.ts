@@ -1872,10 +1872,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   if (portfolio.length && !opts.keepParts) waits.push(import('./portfolioExteriorMesh').then(async mesh => {
     releasePortfolio = () => mesh.disposePortfolioMeshes(loadedPortfolio);
     const bySlug = new Map<string, typeof portfolio>();
-    for (const at of portfolio) bySlug.set(at.slug, [...(bySlug.get(at.slug) ?? []), at]);
-    await Promise.all([...bySlug].map(async ([slug, placements]) => {
+    for (const at of portfolio) {
+      const key = at.slug + ':v' + (at.revision ?? '1');
+      bySlug.set(key, [...(bySlug.get(key) ?? []), at]);
+    }
+    await Promise.all([...bySlug.values()].map(async (placements) => {
       try {
-        const source = await mesh.loadPortfolioMesh(slug);
+        const source = await mesh.loadPortfolioMesh(placements[0]!.slug, placements[0]!.revision);
         if (disposed) { mesh.disposePortfolioMeshes([source]); return; }
         loadedPortfolio.push(source);
         for (const at of placements) {

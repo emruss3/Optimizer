@@ -1,3 +1,5 @@
+import PortfolioPlanDiagram from './PortfolioPlanDiagram';
+import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
 import { useState } from 'react';
 import { createGroundFrame } from '../scene/frame';
 import type { HomeDesign, Point } from './originalDesigns';
@@ -7,12 +9,12 @@ import { PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPla
 const FACES = { front: 'Street front', right: 'Right', back: 'Rear', left: 'Left' } as const;
 export type PortfolioFace = keyof typeof FACES;
 
-export function portfolioElevationUrl(slug: string, face: PortfolioFace) {
-  return `${import.meta.env.BASE_URL}home-designs/middle-tennessee/placement/elevations/${slug}-v1-${face}.webp`;
+export function portfolioElevationUrl(slug: string, face: PortfolioFace, revision = '1') {
+  return `${import.meta.env.BASE_URL}home-designs/middle-tennessee/placement/elevations/${slug}-v${revision}-${face}.webp`;
 }
 
 const PILOT_NOTES: Record<string, string> = {
-  fr02: 'The property sheets show the house and garage as part of the same plan. The listing states three-car parking, while the placed model has a separate two-car garage. The property plan cannot be used as this model’s floor plan.',
+  fr02: 'The property sheets show the house and garage as part of the same plan. The listing states three-car parking, and the placed revision now also has three spaces, but in an original detached garage. The property plan cannot be used as this model’s floor plan.',
   mj01: 'The builder’s Landon plans have configuration options. This model has two individually drawn front garage doors, and the selected lot routes both through one continuous driveway. The builder plan shown here has not been dimensionally registered to the model.',
   gh01: 'The property sheets show an attached garage. The placed wing adds a separate alley-facing opening that is not on the property floor plan. The alley route shown here is for the placed variant only.',
 };
@@ -27,7 +29,7 @@ export function PortfolioElevationReview({home}: {home: HomeDesign}) {
         aria-pressed={key===face} onClick={() => setFace(key)}>{FACES[key]}</button>)}
     </div>
     <figure>
-      <img src={portfolioElevationUrl(asset.slug,face)} width={1100} height={606} loading="lazy" decoding="async"
+      <img src={portfolioElevationUrl(asset.slug,face,home.modelRevision)} width={1100} height={606} loading="lazy" decoding="async"
         alt={`${home.name} · ${FACES[face].toLowerCase()} elevation of the live placement mesh`} />
       <figcaption className="home-exterior-note">Orthographic view from the same building mesh the planner places. Site-specific driveways and grading are shown only on the lot.</figcaption>
     </figure>
@@ -98,5 +100,16 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
       <a href={source.plansUrl} target="_blank" rel="noopener noreferrer">Published builder plan · {source.model}</a>
     </p> : <p>No source-matched sheets verified for this home.</p>}
     <PortfolioAccessReview home={home} placement={placement} />
+    {slug === 'fr02' && home.modelRevision === '2' && <details>
+      <summary>Original Hardeman layout study</summary>
+      <p>{PORTFOLIO_FLOOR_PLANS.fr02!.note}</p>
+      <div className="portfolio-diagrams">
+        {PORTFOLIO_FLOOR_PLANS.fr02!.floors.map(floor => <figure key={floor.label}>
+          <figcaption>{floor.label} · original schematic</figcaption>
+          <PortfolioPlanDiagram floor={floor} name={home.name} />
+        </figure>)}
+      </div>
+    </details>}
+
   </section>;
 }

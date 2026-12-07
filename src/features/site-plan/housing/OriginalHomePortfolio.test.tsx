@@ -44,12 +44,12 @@ describe('original home portfolio', () => {
     dialog.showModal = vi.fn(() => dialog.setAttribute('open',''));
     fireEvent.click(screen.getByRole('button',{name:'Review placed model for Hardeman Revival'}));
     expect(screen.getByRole('img',{name:/street front elevation of the live placement mesh/i}))
-      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v1-front.webp'));
+      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v2-front.webp'));
     fireEvent.click(screen.getByRole('button',{name:'Rear'}));
     expect(screen.getByRole('img',{name:/rear elevation of the live placement mesh/i}))
-      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v1-back.webp'));
+      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v2-back.webp'));
     expect(screen.getByText(/Not matched to the placed model/)).toBeInTheDocument();
-    expect(screen.getByText(/the placed model has a separate two-car garage/i)).toBeInTheDocument();
+    expect(screen.getByText(/the placed revision now also has three spaces/i)).toBeInTheDocument();
   });
   it('opens two schematic levels and identifies the unresolved Conar entry', () => {
     const {container}=render(<OriginalHomePortfolio query="Conar" />);

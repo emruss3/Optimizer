@@ -6,9 +6,9 @@ import { PORTFOLIO_PLACEMENT_DESIGNS } from '../housing/portfolioPlacement';
 import { orientPortfolioMesh } from './portfolioExteriorMesh';
 
 describe('authored Middle Tennessee exterior meshes', () => {
-  it.each(PORTFOLIO_PLACEMENT_DESIGNS)('ships the matched, self-contained mesh for $name', ({ exteriorAsset }) => {
+  it.each(PORTFOLIO_PLACEMENT_DESIGNS)('ships the matched, self-contained mesh for $name', ({ exteriorAsset, modelRevision }) => {
     const source = exteriorAsset!;
-    const file = readFileSync(`public/home-designs/middle-tennessee/placement/${source.slug}-v1.glb`);
+    const file = readFileSync(`public/home-designs/middle-tennessee/placement/${source.slug}-v${modelRevision ?? '1'}.glb`);
     expect(createHash('sha256').update(file).digest('hex')).toBe(source.sha256);
     expect(file.toString('ascii', 0, 4)).toBe('glTF');
     expect(file.readUInt32LE(8)).toBe(file.length);
@@ -60,11 +60,13 @@ it('checks all four elevation assets against their mesh revision and image hashe
   const manifest = JSON.parse(readFileSync(dir + '/elevations/manifest.json','utf8'));
   for (const home of PORTFOLIO_PLACEMENT_DESIGNS) {
     const { slug, sha256 } = home.exteriorAsset!;
-    expect(manifest[slug]?.meshSha256).toBe(sha256);
+    const rev = home.modelRevision ?? '1';
+    const receipt = manifest[rev === '1' ? slug : slug + '-v' + rev];
+    expect(receipt?.meshSha256).toBe(sha256);
     for (const face of ['front','right','back','left']) {
-      const file=readFileSync(dir + `/elevations/${slug}-v1-${face}.webp`);
+      const file=readFileSync(dir + `/elevations/${slug}-v${rev}-${face}.webp`);
       expect(file.toString('ascii',8,12)).toBe('WEBP');
-      expect(createHash('sha256').update(file).digest('hex')).toBe(manifest[slug].elevations[face]);
+      expect(createHash('sha256').update(file).digest('hex')).toBe(receipt.elevations[face]);
     }
   }
 });

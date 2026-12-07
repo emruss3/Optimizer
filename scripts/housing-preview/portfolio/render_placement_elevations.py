@@ -14,9 +14,10 @@ output = root / 'elevations'
 output.mkdir(exist_ok=True)
 faces = {'front': (0, -1), 'right': (1, 0), 'back': (0, 1), 'left': (-1, 0)}
 
-for slug in slugs:
+for entry in slugs:
+    stem = entry if '-v' in entry else entry + '-v1'
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(root / f'{slug}-v1.glb'))
+    bpy.ops.import_scene.gltf(filepath=str(root / f'{stem}.glb'))
     scene = bpy.context.scene
     bounds = [o.matrix_world @ Vector(v) for o in scene.objects if o.type == 'MESH' for v in o.bound_box]
     centre = Vector(tuple((max(v[i] for v in bounds) + min(v[i] for v in bounds)) / 2 for i in range(3)))
@@ -53,5 +54,5 @@ for slug in slugs:
         width = max(v[across] for v in bounds) - min(v[across] for v in bounds)
         camera.data.ortho_scale = max(width * 1.16, height * 1.24 * 1100 / 606)
         key.rotation_euler = Vector((-x - y*.45, -y + x*.45, -.8)).to_track_quat('-Z', 'Y').to_euler()
-        scene.render.filepath = str(output / f'{slug}-v1-{face}.webp')
+        scene.render.filepath = str(output / f'{stem}-{face}.webp')
         bpy.ops.render.render(write_still=True)

@@ -270,7 +270,7 @@ export default function HomeStudio({
   const shownView = home?.exteriorAsset && view === 'Interiors' ? 'Exterior' : view;
   const activeLevel = Math.max(0, Math.min(level, (home?.levels.length ?? 1) - 1));
   const renderSource = home?.exteriorAsset
-    ? portfolioElevationUrl(home.exteriorAsset.slug, 'front')
+    ? portfolioElevationUrl(home.exteriorAsset.slug, 'front', home.modelRevision)
     : home ? modelExterior(home.id, exteriorSide) : null;
   const canShowPhotoreal = !!home && hasPhotorealElevation(home.id);
   const showPhotoreal = elevationMode === 'photo' && canShowPhotoreal;

@@ -12,6 +12,7 @@ export type StudyOpening = {
   x1: number;
   x2: number;
   y: number;
+  rear?: true;
 };
 export type StudyFloor = {
   label: string;
@@ -105,31 +106,33 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
     }],
   },
   fr02: {
-    revision: 1,
-    note: 'The left-side porch stairs align with the rebuilt oak entry into a foyer, not a room. The interior stair footprint is held in the same position on both levels. No integrated garage is shown.',
+    revision: 2,
+    note: 'Original main-floor primary layout with three upstairs bedrooms, drawn within the placed house shell. The detached three-car garage and its driveway appear in the access diagram. The new rear windows and mud-hall door follow this layout. Side openings and internal construction are still schematic.',
     floors: [{
       label: 'Main level', shell: hard,
-      porch: [[-.46,-7.35,31.54,0],[2.94,-11.49,10.82,-7.35]],
-      openings: [o('entry',3.65,7.6,0),o('window',15.06,20.09,0),o('window',22.74,26.76,0)],
+      porch: [[-.46,-7.35,31.54,0],[2.94,-11.49,10.82,-7.35],[22.3,38,25.7,42.2]],
+      openings: [o('entry',3.65,7.6,0),o('window',15.06,20.09,0),o('window',22.74,26.76,0),o('window',4.75,10.75,38),{...o('entry',22.4,25.6,38),rear:true}],
       rooms: [
-        r('Foyer',[0,0,10,13],'circulation'),r('Living',[10,0,31,13]),r('Cross hall',[0,13,31,17],'circulation'),
-        r('Stair',[0,17,7,29],'stair'),r('Service hall',[7,17,12,29],'circulation'),r('Kitchen',[12,17,31,29]),
-        r('Powder',[0,29,7,34],'service'),r('Mudroom',[7,29,12,38],'service'),r('Pantry',[0,34,7,38],'service'),r('Dining',[12,29,31,38]),
+        r('Foyer',[0,0,10,13],'circulation'),r('Living room',[10,0,31,13]),
+        r('Stair',[0,13,6.5,25],'stair'),r('Center hall',[6.5,13,11,25],'circulation'),
+        r('Kitchen and dining',[11,13,31,25]),r('Primary bedroom',[0,25,16,38],'sleep'),
+        r('Primary bath',[16,25,22,32],'service'),r('Dressing',[16,32,22,38],'service'),
+        r('Rear hall',[22,25,26,38],'circulation'),r('Utility and WC',[26,25,31,38],'service'),
       ],
-      links: [['Foyer','Cross hall'],['Foyer','Living'],['Living','Cross hall'],['Cross hall','Stair'],['Cross hall','Service hall'],
-        ['Cross hall','Kitchen'],['Service hall','Mudroom'],['Mudroom','Powder'],['Mudroom','Pantry'],['Mudroom','Dining'],['Kitchen','Dining']],
+      links: [['Foyer','Living room'],['Foyer','Center hall'],['Center hall','Stair'],['Center hall','Kitchen and dining'],
+        ['Living room','Kitchen and dining'],['Center hall','Primary bedroom'],['Primary bedroom','Primary bath'],
+        ['Primary bedroom','Dressing'],['Kitchen and dining','Rear hall'],['Rear hall','Utility and WC']],
     },{
       label: 'Upper level', shell: hard,
-      openings: [o('window',4.74,9.54,0),o('window',16.66,23.78,0)],
+      openings: [o('window',4.74,9.54,0),o('window',16.66,23.78,0),o('window',6,12,38),o('window',20.3,26.3,38)],
       rooms: [
-        r('Bedroom 2',[0,0,14,13],'sleep'),r('Bedroom 3',[14,0,31,13],'sleep'),r('Upper landing',[0,13,31,17],'circulation'),
-        r('Stair',[0,17,7,29],'stair'),r('Service hall',[7,17,12,29],'circulation'),r('Shared bath',[12,17,19,23],'service'),
-        r('Laundry',[12,23,19,29],'service'),r('Primary suite',[19,17,31,32],'sleep'),r('Dressing',[19,32,25,38],'service'),
-        r('Primary bath',[25,32,31,38],'service'),r('Rear landing',[0,29,12,38],'circulation'),r('Flex nook',[12,29,19,38]),
+        r('Bedroom 2',[0,0,14,13],'sleep'),r('Bedroom 3',[14,0,31,13],'sleep'),
+        r('Stair',[0,13,6.5,25],'stair'),r('Upper hall',[6.5,13,31,18],'circulation'),
+        r('Shared bath',[6.5,18,11,25],'service'),r('Landing',[11,18,31,25],'circulation'),
+        r('Bedroom 4',[0,25,17,38],'sleep'),r('Flex room',[17,25,31,38]),
       ],
-      links: [['Upper landing','Bedroom 2'],['Upper landing','Bedroom 3'],['Upper landing','Stair'],['Upper landing','Service hall'],
-        ['Upper landing','Primary suite'],['Service hall','Shared bath'],['Service hall','Laundry'],['Service hall','Rear landing'],
-        ['Rear landing','Flex nook'],['Primary suite','Dressing'],['Primary suite','Primary bath']],
+      links: [['Upper hall','Bedroom 2'],['Upper hall','Bedroom 3'],['Upper hall','Stair'],['Upper hall','Shared bath'],
+        ['Upper hall','Landing'],['Bedroom 4','Landing'],['Landing','Flex room']],
     }],
   },
   mj01: {

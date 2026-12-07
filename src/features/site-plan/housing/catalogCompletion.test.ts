@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Element } from '../../../engine/types';
 import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import fixture from '../api/__fixtures__/delk-675423.json';
-import { createGroundFrame } from '../scene/frame';
+import { createGroundFrame, pointInPolygon } from '../scene/frame';
 import { buildDrawingScene } from '../scene/buildScene';
 import { buildMassingData } from '../ui/massingData';
 import { assignmentsFromElements, carryAssignments, commitConcept } from './carry';
@@ -94,11 +94,28 @@ describe('complete authored housing catalog', () => {
     expect(selected.properties.homeVehicle3857).toBeDefined();
     expect(applied.elements.some(e => e.name === 'Driveway' && e.id.startsWith(house.id + '-home-'))).toBe(true);
     expect(applied.elements.some(e => e.name === 'Walk' && e.id.startsWith(house.id + '-home-'))).toBe(true);
-    if (home.exteriorAsset?.slug === 'mj01') {
+    if (home.exteriorAsset?.slug === 'mj01' || home.exteriorAsset?.slug === 'fr02') {
       const drive = applied.elements.filter(e => e.name === 'Driveway' && e.id.startsWith(house.id + '-home-'));
       expect(drive).toHaveLength(1);
       const xs = drive[0]!.geometry.coordinates[0]!.map(point => frame.toFeet(point)[0]);
       expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(17);
+      if (home.exteriorAsset?.slug === 'fr02') {
+        expect(home.cars).toBe(3);
+        expect(selected.properties.housingAssetVersion).toBe('2');
+        const origin = frame.toFeet(selected.properties.homeOrigin as number[]);
+        const axis = frame.toFeet(selected.properties.homeAxis as number[]);
+        const dx = axis[0] - origin[0], dy = axis[1] - origin[1], den = Math.hypot(dx,dy);
+        for (const [x,y] of [[9.5,72.5],[23.75,72.5]] as const) {
+          const q = [origin[0] + (dx*x-dy*y)/den, origin[1] + (dy*x+dx*y)/den];
+          expect(pointInPolygon(q[0]!,q[1]!,drive[0]!.geometry.coordinates.map(r => r.map(p => frame.toFeet(p))))).toBe(true);
+        }
+        const original = commitConcept(home.id, house.id, elements, boundary, 49, '1');
+        if (!original.ok) throw new Error(original.reason);
+        expect(buildMassingData(original.elements).portfolioExteriors).toEqual([
+          expect.objectContaining({id:house.id,slug:'fr02',revision:'1'}),
+        ]);
+      }
+
     }
     expect(applied.elements.some(e => e.properties.homeManeuveringCourt === true)).toBe(side);
     if (rear) {

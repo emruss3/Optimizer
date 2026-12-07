@@ -44,7 +44,7 @@ function opening(edge: Segment, width: number, swing: boolean, before: boolean) 
 function modelOpening(c: StudyOpening) {
   const { x1, x2, y } = c;
   if (c.kind === 'entry') {
-    return opening({ horizontal: true, fixed: y, lo: x1 - .13, hi: x2 + .13 }, x2-x1, true, false);
+    return opening({ horizontal: true, fixed: y, lo: x1 - .13, hi: x2 + .13 }, x2-x1, true, c.rear === true);
   }
   return <>
     <line x1={x1} y1={y} x2={x2} y2={y} stroke={PAPER} strokeWidth=".55" />
