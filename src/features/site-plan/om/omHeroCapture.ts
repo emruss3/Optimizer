@@ -178,7 +178,10 @@ export function useOmHeroPack(opts: {
   const taken = useRef(pack);
   taken.current = pack;
   const ensure = useCallback(async (ms: number): Promise<OmHeroPack> => {
+    const { revision: wantedRevision, mapKey: wantedMap } = latest.current;
     const [m, g] = await Promise.all([within(startModel(), ms), within(startMaps(), ms)]);
+    if (latest.current.revision !== wantedRevision || latest.current.mapKey !== wantedMap) return {};
+
     // what ran out of time is not lost: the pictures already taken for this plan still go in
     return { ...taken.current, ...(m ?? {}), ...(g ?? {}) };
   }, [startModel, startMaps]);
