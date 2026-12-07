@@ -126,7 +126,24 @@ const GARAGE_V2: HomeDesign = {
     sha256: 'fe42d77ba1e7d36c43af2a76cd429bc80d734bb42b9f6047620e4456e9a06979',
   },
 };
-export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h => h === HARDEMAN_GARAGE_V1 ? GARAGE_V2 : h);
+export const DOGWOOD_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'mj01')!;
+const DOGWOOD_V2: HomeDesign = {
+  ...DOGWOOD_V1,
+  modelRevision: '2',
+  description: 'Original four-bedroom layout study with a first-floor primary suite and widened two-bay garage. Beazer’s Landon drawings are a separate program reference.',
+  volumes: DOGWOOD_V1.volumes.map((v,i) => ({ ...v, rect: [
+    [0,0,16.8,43.7],[16.8,1.955,13.4,41.4],[30.2,-.08,22.2,43.688],
+  ][i]! as Rect })),
+  exteriorAsset: {
+    ...DOGWOOD_V1.exteriorAsset!,
+    screen: [-.74,-6.8,54.03,53.63],
+    garage: [{ at:[35.583,-.12],width:9.405 }, { at:[46.969,-.12],width:9.453 }],
+    revisionNote: 'Placement revision 2 widens both garage bays and adds the rear windows and patio door shown on the original four-bedroom layout.',
+    sha256: '9556811db1539ab958d0b24f0c070fec2d4b8c6f9e9c6135bea20cfeb86fd019',
+  },
+};
+export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h =>
+  h === HARDEMAN_GARAGE_V1 ? GARAGE_V2 : h === DOGWOOD_V1 ? DOGWOOD_V2 : h);
 
 export const portfolioPlacementId = (slug: string) =>
   PORTFOLIO_PLACEMENT_DESIGNS.find(home => home.exteriorAsset?.slug === slug)?.id;

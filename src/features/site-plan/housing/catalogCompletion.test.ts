@@ -99,22 +99,22 @@ describe('complete authored housing catalog', () => {
       expect(drive).toHaveLength(1);
       const xs = drive[0]!.geometry.coordinates[0]!.map(point => frame.toFeet(point)[0]);
       expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(17);
-      if (home.exteriorAsset?.slug === 'fr02') {
-        expect(home.cars).toBe(3);
-        expect(selected.properties.housingAssetVersion).toBe('2');
-        const origin = frame.toFeet(selected.properties.homeOrigin as number[]);
-        const axis = frame.toFeet(selected.properties.homeAxis as number[]);
-        const dx = axis[0] - origin[0], dy = axis[1] - origin[1], den = Math.hypot(dx,dy);
-        for (const [x,y] of [[9.5,72.5],[23.75,72.5]] as const) {
-          const q = [origin[0] + (dx*x-dy*y)/den, origin[1] + (dy*x+dx*y)/den];
-          expect(pointInPolygon(q[0]!,q[1]!,drive[0]!.geometry.coordinates.map(r => r.map(p => frame.toFeet(p))))).toBe(true);
-        }
-        const original = commitConcept(home.id, house.id, elements, boundary, 49, '1');
-        if (!original.ok) throw new Error(original.reason);
-        expect(buildMassingData(original.elements).portfolioExteriors).toEqual([
-          expect.objectContaining({id:house.id,slug:'fr02',revision:'1'}),
-        ]);
+      const slug = home.exteriorAsset.slug;
+      expect(home.cars).toBe(slug === 'fr02' ? 3 : 2);
+      expect(selected.properties.housingAssetVersion).toBe('2');
+      const origin = frame.toFeet(selected.properties.homeOrigin as number[]);
+      const axis = frame.toFeet(selected.properties.homeAxis as number[]);
+      const dx = axis[0] - origin[0], dy = axis[1] - origin[1], den = Math.hypot(dx,dy);
+      const approaches = home.exteriorAsset.garage.map(({at, face}) => [at[0], at[1] + (face === 'back' ? .6 : -.6)]);
+      for (const [x,y] of approaches) {
+        const q = [origin[0] + (dx*x-dy*y)/den, origin[1] + (dy*x+dx*y)/den];
+        expect(pointInPolygon(q[0]!,q[1]!,drive[0]!.geometry.coordinates.map(r => r.map(p => frame.toFeet(p))))).toBe(true);
       }
+      const original = commitConcept(home.id, house.id, elements, boundary, 49, '1');
+      if (!original.ok) throw new Error(original.reason);
+      expect(buildMassingData(original.elements).portfolioExteriors).toEqual([
+        expect.objectContaining({id:house.id,slug,revision:'1'}),
+      ]);
 
     }
     expect(applied.elements.some(e => e.properties.homeManeuveringCourt === true)).toBe(side);

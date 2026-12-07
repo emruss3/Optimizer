@@ -33,7 +33,7 @@ const o = (kind: StudyOpening['kind'], x1: number, x2: number, y: number): Study
 const lock: Box[] = [[0,0,20,31],[20,4.6,26,39.6],[26,-.9,51.4,36.1],[51.4,2.15,63.6,38.15]];
 const con: Box[] = [[0,0,17,39],[17,3.08,24.85,40],[24.85,-1.15,44.85,40]];
 const hard: Box[] = [[0,0,31,38]];
-const dog: Box[] = [[0,0,16.8,38],[16.8,1.7,30.2,37.7],[30.2,-.08,48.8,37.9]];
+const dog: Box[] = [[0,0,16.8,43.7],[16.8,1.955,30.2,43.355],[30.2,-.08,52.4,43.608]];
 
 export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> = {
   br01: {
@@ -136,36 +136,43 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
     }],
   },
   mj01: {
-    revision: 1,
-    note: 'Both front garage openings line up with real bays in plan. A separate mudroom connects the garage to the house. The central portico lands at the foyer and stays independent of the driveway.',
+    revision: 2,
+    note: 'Original four-bedroom layout with a main-level primary suite and three upstairs bedrooms. The widened garage, both front door openings, rear patio entry and rear windows use the same geometry as the revision 2 placement model. This is not a reproduction of the Landon floor plan.',
     floors: [{
       label: 'Main level', shell: dog,
-      porch: [[17.45,-5.4,26.65,1.7],[19.08,-6.78,25,-5.4]],
-      openings: [o('entry',18.84,25.34,1.7),o('garage',30.7,38.72,-.08),o('garage',40.22,48.28,-.08),o('window',3.19,12.54,0)],
-      rooms: [
-        r('Living',[0,0,16.8,16]),r('Dining',[0,16,16.8,25]),r('Kitchen',[0,25,16.8,38]),
-        r('Foyer',[16.8,1.7,30.2,12],'circulation'),r('Stair',[16.8,12,23.3,24.5],'stair'),r('Center hall',[23.3,12,30.2,24.5],'circulation'),
-        r('Powder',[16.8,24.5,23.3,30],'service'),r('Rear hall',[23.3,24.5,30.2,37.7],'circulation'),r('Pantry',[16.8,30,23.3,37.7],'service'),
-        r('Two-bay garage',[30.2,-.08,48.8,22],'garage'),r('Mudroom',[30.2,22,38.2,29],'service'),
-        r('Storage',[38.2,22,48.8,29],'service'),r('Family room',[30.2,29,48.8,37.9]),
+      porch: [[17.45,-5.4,26.65,1.955],[19.08,-6.78,25,-5.4],[19.6,43.355,27.4,46.8]],
+      openings: [
+        o('entry',18.84,25.34,1.955),o('garage',30.882,40.288,-.08),o('garage',42.246,51.699,-.08),o('window',3.19,12.54,0),
+        o('window',4.3,11.3,43.7),{...o('entry',20.3,26.7,43.355),rear:true},o('window',36.3,46.3,43.608),
       ],
-      links: [['Foyer','Living'],['Foyer','Center hall'],['Center hall','Stair'],['Center hall','Rear hall'],['Rear hall','Mudroom'],
-        ['Mudroom','Two-bay garage'],['Mudroom','Storage'],['Mudroom','Family room'],['Family room','Rear hall'],
-        ['Living','Dining'],['Dining','Kitchen'],['Kitchen','Pantry'],['Pantry','Rear hall'],['Rear hall','Powder']],
+      rooms: [
+        r('Study',[0,0,12.6,13]),r('Entry gallery',[12.6,0,16.8,13],'circulation'),r('Primary bath',[0,13,12.4,21],'service'),r('Dressing',[0,21,12.4,28],'service'),
+        r('Primary hall',[12.4,13,16.8,28],'circulation'),r('Primary bedroom',[0,28,16.8,43.7],'sleep'),
+        r('Foyer',[16.8,1.955,30.2,12],'circulation'),r('Stair',[16.8,12,23.3,24.5],'stair'),r('Center hall',[23.3,12,30.2,24.5],'circulation'),
+        r('Kitchen and dining',[16.8,24.5,30.2,43.355]),
+        r('Two-bay garage',[30.2,-.08,52.4,22],'garage'),r('Mudroom',[30.2,22,39,28],'service'),
+        r('Laundry',[39,22,46.5,28],'service'),r('Powder',[46.5,22,52.4,28],'service'),r('Great room',[30.2,28,52.4,43.608]),
+      ],
+      links: [['Foyer','Entry gallery'],['Entry gallery','Study'],['Foyer','Center hall'],['Entry gallery','Primary hall'],['Primary hall','Primary bedroom'],
+        ['Primary bedroom','Dressing'],['Dressing','Primary bath'],['Center hall','Stair'],['Center hall','Kitchen and dining'],
+        ['Kitchen and dining','Great room'],['Great room','Mudroom'],['Mudroom','Two-bay garage'],
+        ['Mudroom','Laundry'],['Great room','Powder']],
     },{
       label: 'Upper level', shell: dog,
-      openings: [o('window',5.29,10.79,0),o('window',20.66,27.8,1.7),o('window',35.12,43.37,-.08)],
-      rooms: [
-        r('Bedroom 2',[0,0,16.8,14],'sleep'),r('West hall',[0,14,16.8,20],'circulation'),r('Bedroom 3',[0,20,16.8,33],'sleep'),
-        r('Closets',[0,33,16.8,38],'service'),r('Reading loft',[16.8,1.7,30.2,12]),r('Stair',[16.8,12,23.3,24.5],'stair'),
-        r('Center landing',[23.3,12,30.2,24.5],'circulation'),r('Shared bath',[16.8,24.5,23.3,32],'service'),
-        r('Rear hall',[23.3,24.5,30.2,37.7],'circulation'),r('Laundry',[16.8,32,23.3,37.7],'service'),
-        r('Primary suite',[30.2,-.08,48.8,19],'sleep'),r('Dressing',[30.2,19,38.2,27],'service'),r('Primary bath',[38.2,19,48.8,27],'service'),
-        r('Flex room',[30.2,27,48.8,37.9]),
+      openings: [
+        o('window',5.29,10.79,0),o('window',20.66,27.8,1.955),o('window',36.172,45.919,-.08),
+        o('window',4.6,11.6,43.7),o('window',20.3,26.7,43.355),o('window',37,45.2,43.608),
       ],
-      links: [['West hall','Bedroom 2'],['West hall','Bedroom 3'],['Bedroom 3','Closets'],['West hall','Stair'],['Stair','Center landing'],
-        ['Center landing','Reading loft'],['Center landing','Primary suite'],['Primary suite','Dressing'],['Primary suite','Primary bath'],
-        ['Center landing','Rear hall'],['Rear hall','Shared bath'],['Rear hall','Laundry'],['Rear hall','Flex room']],
+      rooms: [
+        r('Bedroom 2',[0,0,16.8,14],'sleep'),r('West hall',[0,14,16.8,20],'circulation'),
+        r('Linen',[0,20,10,25],'service'),r('West landing',[10,20,16.8,25],'circulation'),r('Bedroom 3',[0,25,16.8,43.7],'sleep'),
+        r('Reading nook',[16.8,1.955,30.2,12]),r('Stair',[16.8,12,23.3,24.5],'stair'),r('Center landing',[23.3,12,30.2,24.5],'circulation'),
+        r('Upper loft',[16.8,24.5,30.2,43.355]),r('Bedroom 4',[30.2,-.08,52.4,18],'sleep'),r('Shared bath',[30.2,18,39,25],'service'),
+        r('Closet',[39,18,45,25],'service'),r('Laundry',[45,18,52.4,25],'service'),r('Flex room',[30.2,25,52.4,43.608]),
+      ],
+      links: [['West hall','Bedroom 2'],['West hall','Stair'],['West hall','Linen'],['West hall','West landing'],['West landing','Bedroom 3'],
+        ['Stair','Center landing'],['Center landing','Reading nook'],['Center landing','Bedroom 4'],['Center landing','Shared bath'],
+        ['Center landing','Upper loft'],['Upper loft','Flex room'],['Flex room','Laundry'],['Bedroom 4','Closet']],
     }],
   },
 };
