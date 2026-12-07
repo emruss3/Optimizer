@@ -62,17 +62,17 @@ def taper(a,b,r0,r1):
  a=Vector(a);b=Vector(b);d=b-a;u=d.normalized().cross(Vector((0,1,0))).normalized()*1.0; v=d.normalized().cross(u)
  rings=[tuple(q+r*(cos(i*pi/4)*u+sin(i*pi/4)*v)) for q,r in [(a,r0),(b,r1)] for i in range(8)]
  add('wood',(91,76,61),rings,[(i,(i+1)%8,(i+1)%8+8,i+8) for i in range(8)])
-def finish_scene(sc,fields):
+def finish_scene(sc,fields,rich=False):
  for material,(v,f) in fields.items():
   m=bpy.data.meshes.new(material.name); m.from_pydata(v,[],f); m.update()
   ob=bpy.data.objects.new(material.name,m); sc.collection.objects.link(ob); ob.data.materials.append(material)
  world=bpy.data.worlds.new('Daylight');world.use_nodes=True;sc.world=world; n=world.node_tree.nodes;L=world.node_tree.links
  sky=n.new('ShaderNodeTexSky');sky.sky_type='NISHITA';sky.sun_disc=False;sky.sun_elevation=.59;sky.sun_rotation=4.0;sky.dust_density=.45
- b=n.get('Background');L.new(sky.outputs[0],b.inputs[0]); b.inputs[1].default_value=.46
- b2=n.new('ShaderNodeBackground'); b2.inputs[1].default_value=.88
+ b=n.get('Background');L.new(sky.outputs[0],b.inputs[0]); b.inputs[1].default_value=.39 if rich else .46
+ b2=n.new('ShaderNodeBackground'); b2.inputs[1].default_value=.96 if rich else .88
  t=n.new('ShaderNodeTexCoord'); co=n.new('ShaderNodeVectorMath'); co.operation='MULTIPLY'; co.inputs[1].default_value=(2.7,3.1,8.3); L.new(t.outputs['Normal'],co.inputs[0])
  cl=n.new('ShaderNodeTexNoise'); cl.inputs['Scale'].default_value=2.67; cl.inputs['Detail'].default_value=4.5; L.new(co.outputs[0],cl.inputs['Vector'])
- ramp=n.new('ShaderNodeValToRGB');ramp.color_ramp.elements[0].position=.49;ramp.color_ramp.elements[0].color=color(134,177,213)
+ ramp=n.new('ShaderNodeValToRGB');ramp.color_ramp.elements[0].position=.54 if rich else .49;ramp.color_ramp.elements[0].color=color(76,144,207) if rich else color(134,177,213)
  ramp.color_ramp.elements[1].position=.73;ramp.color_ramp.elements[1].color=(.98,1.04,1.08,1)
  L.new(cl.outputs['Fac'],ramp.inputs[0]);L.new(ramp.outputs[0],b2.inputs[0])
  mix=n.new('ShaderNodeMixShader');ray=n.new('ShaderNodeLightPath');L.new(ray.outputs['Is Camera Ray'],mix.inputs[0]);L.new(b.outputs[0],mix.inputs[1]);L.new(b2.outputs[0],mix.inputs[2]);L.new(mix.outputs[0],n.get('World Output').inputs[0])

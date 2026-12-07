@@ -8,7 +8,7 @@ import referenceImages from './portfolioReferenceImages.json';
 import { PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPlanSources';
 
 // A current placement link requires a render receipt pinned to that model revision.
-const PLACEMENT_STREET_REVISIONS: Readonly<Record<string,string>> = { mj01: '3' };
+const PLACEMENT_STREET_REVISIONS: Readonly<Record<string,string>> = { mj01: '4' };
 
 const DESIGNS = [
   ['br01','Lockwood Gables','Brentwood'], ['br02','Harpeth Manor','Brentwood'],
@@ -40,9 +40,9 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
           const reference = referenceImages[id];
           const referenceFull = `${base}/edited-reference/full/${id}.webp`;
           const referenceThumb = `${base}/edited-reference/thumb/${id}.webp`;
-          const render = `${base}/4k/${id}.webp`;
           const placedRevision = findHome(designId)?.modelRevision ?? '1';
           const showsPlacedModel = PLACEMENT_STREET_REVISIONS[id] === placedRevision;
+          const render = `${base}/4k/${id}.webp${showsPlacedModel ? `?v=${placedRevision}` : ''}`;
           return (
             <article className="published-plan-card" key={id} data-testid={`original-home-${id}`}>
               <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`Open edited reference for ${name}`}>

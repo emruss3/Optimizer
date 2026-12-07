@@ -142,7 +142,7 @@ export const DOGWOOD_V2: HomeDesign = {
     sha256: '9556811db1539ab958d0b24f0c070fec2d4b8c6f9e9c6135bea20cfeb86fd019',
   },
 };
-const DOGWOOD_V3: HomeDesign = {
+export const DOGWOOD_V3: HomeDesign = {
   ...DOGWOOD_V2,
   modelRevision: '3',
   description: 'Original four-bedroom design with the street massing and finishes informed by the selected Landon elevation. The builder’s drawings are a separate reference.',
@@ -154,6 +154,15 @@ const DOGWOOD_V3: HomeDesign = {
     garage: [{ at:[35.584,-.12],width:9.008 }, { at:[46.9725,-.12],width:9.053 }],
     revisionNote: 'Revision 3 rebuilds the layered roof, limestone arch and full left porch, with proper window and garage recesses. Two front bays share the drive.',
     sha256: '309e2a978a9be93ddf98b5101e8bb62521e88f9a8a5f36815c4b8d730c56c9a1',
+  },
+};
+const DOGWOOD_V4: HomeDesign = {
+  ...DOGWOOD_V3,
+  modelRevision: '4',
+  exteriorAsset: {
+    ...DOGWOOD_V3.exteriorAsset!,
+    revisionNote: 'Revision 4 refines the upper roof and gable boards, adds physical masonry relief and varied window reflections. The original layout, footprint and garage approach are unchanged.',
+    sha256: '3a00d6da2b00b3027122e5ca065457be1ddf866fdb30f7877918d7d0f22d2a3d',
   },
 };
 export const STATION_CREEK_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'ga02')!;
@@ -265,7 +274,7 @@ const WARWICK_V2: HomeDesign = {
 };
 const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
   [HARDEMAN_GARAGE_V1, GARAGE_V2],
-  [DOGWOOD_V1, DOGWOOD_V3],
+  [DOGWOOD_V1, DOGWOOD_V4],
   [STATION_CREEK_V1, STATION_CREEK_V2],
   [GLADEVIEW_V1, GLADEVIEW_V2],
   [BELMONT_V1, BELMONT_V2],

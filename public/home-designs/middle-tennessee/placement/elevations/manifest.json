@@ -187,5 +187,14 @@
       "back": "44f4f535de0537a3a1bc441ea37351d2bbf52855f69ff87f0e9ff2418e5051a7",
       "left": "3fa2b588820cab89807b9477b5af745a3cef6225b8b2f7448362b129b2619069"
     }
+  },
+  "mj01-v4": {
+    "meshSha256": "3a00d6da2b00b3027122e5ca065457be1ddf866fdb30f7877918d7d0f22d2a3d",
+    "elevations": {
+      "front": "784b9e2db841db51ef97802648aa8150cd12c1ca4e21ea429643e8bfe9443fba",
+      "right": "1f09bb4e22ffd764dfb96ab0a904d21b659ecf1b2e7d59ce9e134e5cf772e237",
+      "back": "0c0f42290e17181ba21c8e32934e66bd1fcaefa566a68a3ff28730b94936dbd4",
+      "left": "7f7c4d772a462d02859cec42bdd3d5bad2b175f7a28cbf9d75e236cbaeb4f0c7"
+    }
   }
 }

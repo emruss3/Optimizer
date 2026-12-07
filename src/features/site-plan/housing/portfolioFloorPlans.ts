@@ -156,8 +156,8 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
   },
   gh01: WARWICK_FLOOR_PLAN,
   mj01: {
-    revision: 3,
-    note: 'Original four-bedroom layout with a main-level primary suite and three upstairs bedrooms. The two garage doors, recessed entry, porch, front glazing, rear patio entry and rear openings use the geometry of the revision 3 placement model. This is not a reproduction of the Landon floor plan.',
+    revision: 4,
+    note: 'Original four-bedroom layout with a main-level primary suite and three upstairs bedrooms. The two garage doors, recessed entry, porch, front glazing, rear patio entry and rear openings use the geometry of the revision 4 placement model. This is not a reproduction of the Landon floor plan.',
     floors: [{
       label: 'Main level', shell: dog,
       porch: [[.22,-4.2,16.8,0],[18.45,-5.4,26.39,1.955],[19.65,-6.78,25.03,-5.4],[19.6,43.355,27.4,46.8]],

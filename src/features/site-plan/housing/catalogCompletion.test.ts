@@ -102,7 +102,7 @@ describe('complete authored housing catalog', () => {
       expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(17);
       const slug = home.exteriorAsset.slug;
       expect(home.cars).toBe(slug === 'mj01' ? 2 : 3);
-      expect(selected.properties.housingAssetVersion).toBe(slug === 'mj01' ? '3' : '2');
+      expect(selected.properties.housingAssetVersion).toBe(slug === 'mj01' ? '4' : '2');
       const origin = frame.toFeet(selected.properties.homeOrigin as number[]);
       const axis = frame.toFeet(selected.properties.homeAxis as number[]);
       const dx = axis[0] - origin[0], dy = axis[1] - origin[1], den = Math.hypot(dx,dy);
@@ -111,11 +111,11 @@ describe('complete authored housing catalog', () => {
         const q = [origin[0] + (dx*x-dy*y)/den, origin[1] + (dy*x+dx*y)/den];
         expect(pointInPolygon(q[0]!,q[1]!,drive[0]!.geometry.coordinates.map(r => r.map(p => frame.toFeet(p))))).toBe(true);
       }
-      if (slug === 'mj01') {
-        const v2 = commitConcept(home.id, house.id, elements, boundary, 49, '2');
-        if (!v2.ok) throw new Error(v2.reason);
-        expect(buildMassingData(v2.elements).portfolioExteriors).toEqual([
-          expect.objectContaining({id:house.id,slug,revision:'2'}),
+      if (slug === 'mj01') for (const revision of ['2','3']) {
+        const archived = commitConcept(home.id, house.id, elements, boundary, 49, revision);
+        if (!archived.ok) throw new Error(archived.reason);
+        expect(buildMassingData(archived.elements).portfolioExteriors).toEqual([
+          expect.objectContaining({id:house.id,slug,revision}),
         ]);
       }
       const original = commitConcept(home.id, house.id, elements, boundary, 49, '1');

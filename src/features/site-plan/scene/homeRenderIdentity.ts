@@ -1,4 +1,4 @@
-import { BELMONT_V1, CONAR_V1, DOGWOOD_V1, DOGWOOD_V2, GLADEVIEW_V1, HARDEMAN_GARAGE_V1, HARPETH_V1, LOCKWOOD_V1, PADDOCK_V1, STATION_CREEK_V1, WARWICK_V1 } from '../housing/portfolioPlacement';
+import { BELMONT_V1, CONAR_V1, DOGWOOD_V1, DOGWOOD_V2, DOGWOOD_V3, GLADEVIEW_V1, HARDEMAN_GARAGE_V1, HARPETH_V1, LOCKWOOD_V1, PADDOCK_V1, STATION_CREEK_V1, WARWICK_V1 } from '../housing/portfolioPlacement';
 import { WEST_HEIMAN_AG_REV2, WEST_HEIMAN_B2_REV2, WEST_HEIMAN_B2_REV3, WEST_HEIMAN_B2_REV4, WEST_HEIMAN_TYPE_REV1, WEST_HEIMAN_E2_REV2, WEST_HEIMAN_E2_REV3, WEST_HEIMAN_F2_REV1, WEST_HEIMAN_F2_REV2, WEST_HEIMAN_F2_REV3, WEST_HEIMAN_F2_REV4 } from '../housing/westHeimanDesigns';
 import { findHome, originalCatalogHome, previousDetailedHome, previousFrontageHome, previousPilotHome, previousEnvelopeHome, previousDepthHome, previousRoofHome, previousMaterialHome, type HomeDesign } from '../housing/originalDesigns';
 
@@ -43,6 +43,7 @@ export function findAuthoredHome(id: unknown, revision?: unknown): HomeDesign | 
   if (id === WARWICK_V1.id && revision === '1') return WARWICK_V1;
   if (id === DOGWOOD_V1.id && revision === '1') return DOGWOOD_V1;
   if (id === DOGWOOD_V2.id && revision === '2') return DOGWOOD_V2;
+  if (id === DOGWOOD_V3.id && revision === '3') return DOGWOOD_V3;
   if (id === HARDEMAN_GARAGE_V1.id && revision === '1') return HARDEMAN_GARAGE_V1;
   if (id === HARPETH_V1.id && revision === '1') return HARPETH_V1;
   if (id === PADDOCK_V1.id && revision === '1') return PADDOCK_V1;

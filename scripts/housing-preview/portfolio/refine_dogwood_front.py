@@ -1,7 +1,7 @@
 """Rebuild Dogwood's street geometry around the selected Landon reference composition.
 
 Run: blender -b --python-exit-code 1 --python refine_dogwood_front.py -- PLACEMENT_DIR
-Retains the original rear and floor datum. It is not a dimensioned survey of the builder design.
+Retains the original rear and floor datum (revision 4 material/roof pass). It is not a dimensioned survey of the builder design.
 """
 import math
 import pathlib
@@ -53,33 +53,74 @@ def masonry(name, base, mortar, cols, rows, thickness, rough=.77):
     size=256
     img=bpy.data.images.new(name,width=size,height=size,alpha=False)
     img.colorspace_settings.name='sRGB'
-    shades=[[rng.uniform(.91,1.08) for _ in range(cols)] for _ in range(rows)]
+    shades=[[rng.uniform(.79,1.17) for _ in range(cols)] for _ in range(rows)]
+    surface=[]
     rgba=[]
     for j in range(size):
         yy=j*rows/size; row=int(yy)
         for i in range(size):
             xx=(i*cols/size+(.5 if row%2 else 0))
-            edge=min(xx%1,1-xx%1) < thickness or min(yy%1,1-yy%1) < thickness*.9
-            color=mortar if edge else base
-            k=(1 if edge else shades[row][int(xx)%cols]) * rng.uniform(.965,1.031)
-            rgba.extend((*[min(1,c*k) for c in color],1))
+            distance=min(min(xx%1,1-xx%1),min(yy%1,1-yy%1)/.87)
+            w=max(0,min(1,(distance-thickness)*40))
+            k=shades[row][int(xx)%cols]*rng.uniform(.945,1.052)
+            rgba.extend((*[min(1,c*w*k + d*(1-w)) for c,d in zip(base,mortar)],1))
+            surface.append(w*.8+rng.random()*.14)
     img.pixels.foreach_set(rgba)
     img.pack()
     n=m.node_tree.nodes.new('ShaderNodeTexImage')
     n.image=img
     p=m.node_tree.nodes.get('Principled BSDF')
     m.node_tree.links.new(n.outputs['Color'],p.inputs['Base Color'])
+    normal=bpy.data.images.new(name+' relief',width=size,height=size,alpha=False)
+    normal.colorspace_settings.name='Non-Color'
+    pixels=[]
+    for j in range(size):
+        for i in range(size):
+            dx=(surface[j*size+(i-1)%size]-surface[j*size+(i+1)%size])*.72
+            dy=(surface[((j-1)%size)*size+i]-surface[((j+1)%size)*size+i])*.72
+            dz=1/math.sqrt(1+dx*dx+dy*dy)
+            pixels.extend((.5+.5*dx*dz,.5+.5*dy*dz,.5+.5*dz,1))
+    normal.pixels.foreach_set(pixels)
+    normal.pack()
+    node=m.node_tree.nodes.new('ShaderNodeTexImage')
+    node.image=normal
+    tangent=m.node_tree.nodes.new('ShaderNodeNormalMap')
+    tangent.inputs['Strength'].default_value=.58 if rough < .8 else .48
+    m.node_tree.links.new(node.outputs['Color'],tangent.inputs['Color'])
+    m.node_tree.links.new(tangent.outputs['Normal'],p.inputs['Normal'])
     return m
 
-brick=masonry('Warm sand wire-cut brick',(.62,.49,.38),(.73,.65,.54),6,17,.031)
-stone=masonry('Cream coursed limestone',(.73,.69,.61),(.64,.60,.53),4,8,.035)
-roof=masonry('Weathered charcoal architectural shingles',(.17,.158,.143),(.123,.115,.109),5,9,.021,.85)
+brick=masonry('Warm sand wire-cut brick',(.633,.505,.375),(.68,.606,.504),6,17,.028)
+stone=masonry('Cream coursed limestone',(.753,.708,.623),(.62,.575,.49),5,10,.035)
+roof=masonry('Weathered charcoal architectural shingles',(.215,.198,.184),(.128,.120,.112),5,9,.024,.85)
 ivory=material('Ivory painted trim',(.78,.737,.65),.48)
 cabinet=material('Honey walnut front door',(.21,.097,.041),.46)
-shutter=material('Tobacco plank shutters',(.29,.16,.096),.66)
+shutter=material('Tobacco plank shutters',(.25,.124,.063),.60)
 shutter_gap=material('Shadow in shutter joints',(.18,.092,.052),.76)
-reflect=material('Blue-gray reflective window glazing',(.115,.208,.25),.18,.25)
-curtain=material('Soft reflected linen',(.35,.366,.33),.55)
+reflect=material('Clear reflective glazing with mixed sky and interior',(.04,.076,.088),.105,.19)
+# A synthetic gradient remains legible under the real-time renderer's diffuse sky.
+# Shape and brightness vary per opening through an offset UV, not a facade photo.
+reflection=bpy.data.images.new('Sky, foliage and room depths for glass',width=128,height=128,alpha=False)
+reflection.colorspace_settings.name='sRGB'
+rng_glass=random.Random(774)
+pixels=[]
+for j in range(128):
+    y=j/127
+    for i in range(128):
+        x=i/127
+        canopy=(math.sin(x*25)+math.cos(x*49+y*28)*.36+math.sin(x*112+y*147)*.18)
+        skyline=.57+.12*canopy
+        room=(math.cos(x*24+y*.3)*.035+.025) if y<.69 else 0
+        tint=max(0,min(1, (y-skyline)*9))*.78+room+rng_glass.uniform(0,.022)
+        foliage=.02*max(0,canopy)*(1-tint)
+        pixels.extend((.19+tint*.46+foliage,.24+tint*.5+foliage,.245+tint*.62,1))
+reflection.pixels.foreach_set(pixels);reflection.pack()
+n=reflect.node_tree.nodes.new('ShaderNodeTexImage')
+n.image=reflection
+reflect.node_tree.links.new(n.outputs['Color'],reflect.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
+curtain=material('Warm ivory linen visible at the jamb',(.22,.23,.18),.66)
+gable_panel=material('Warm flax vertical gable board',(.56,.495,.366),.72)
+gable_seam=material('Timber infill groove',(.37,.317,.221),.7)
 sill=material('Buff precast sills',(.53,.452,.355),.69)
 threshold=material('Warm brushed concrete',(.47,.443,.39),.83)
 metal=material('Oil-rubbed bronze fixtures',(.09,.068,.045),.35,.45)
@@ -135,12 +176,18 @@ def trim(name,x,y,z,X,Y,Z,m=ivory):
 
 def glass(name,x,X,y,z,Z,columns=2,rows=2,shutters=False,soldier=False):
     trim(name+' inside recess',x,y+.31,z,X,y+.43,Z,corner)
-    trim(name+' glazing',x+.12,y+.19,z+.12,X-.12,y+.235,Z-.12,reflect)
+    pane = box(name+' glazing',(x+.12,y+.266,z+.12,X-.12,y+.29,Z-.12),reflect,'front')
+    jitter=(X+x)%1*.25
+    for loop in pane.data.loops:
+        q=pane.data.vertices[loop.vertex_index].co/FT
+        pane.data.uv_layers.active.data[loop.index].uv=(jitter+(q.x-x)/(X-x)*.72,(q.z-z)/(Z-z))
+
     # Interior tones behind the outer trim, set back from the pane front.
     for i in range(columns):
-        a=x+(X-x)*(i+.10)/columns
-        b=x+(X-x)*(i+.22)/columns
-        trim(name+' linen reflection',a,y+.183,z+.2,b,y+.199,Z-.2,curtain)
+        a=x+(X-x)*(i+.12)/columns
+        b=x+(X-x)*(i+.175)/columns
+        if (i+int(x))%2:
+            trim(name+' interior curtain edge',a,y+.251,z+.2,b,y+.263,Z-.2,curtain)
     for a in (x,X-.15):
         trim(name+' jacket jamb',a,y-.09,z,a+.15,y+.28,Z)
     for a in (z,Z-.155):
@@ -258,7 +305,7 @@ def rake(name,p,q,depth=.17,w=.28,mat=ivory):
     return mesh(name,coords,[(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)],mat)
 
 base=20.89
-ridge=29.2
+ridge=28.20
 start=2.7
 middle_y=21.75
 back=44.55
@@ -297,12 +344,20 @@ def gable(name,X,C,W,y,z,Z,*,accent=True, max_back=middle_y):
     for a,b in ((lp,mid),(mid,rp)):
         rake(name+' deep raking fascia',a,b,.33,.34)
     if accent:
-        z1=z+(Z-z)*.59
+        z1=z+(Z-z)*.58
+        a,b=L+(C-L)*.58,H-(H-C)*.58
+        mesh(name+' flax board infill',[(a,y+.264,z1),(b,y+.264,z1),(C,y+.264,Z-.24)],[(0,1,2)],gable_panel)
+        for k in range(1,12):
+            x=a+(b-a)*k/12
+            top=Z-(Z-z)*abs(x-C)/(max(.1,(C-L) if x<C else (H-C)))-.26
+            if top>z1:
+                trim(name+' infill joint',x-.011,y+.254,z1,x+.011,y+.263,top,gable_seam)
+
         for a,b in [((C,y+.205,z1),(C,y+.205,Z-.25)),
                     ((L+(C-L)*.59,y+.205,z1),(H-(H-C)*.59,y+.205,z1)),
                     ((C,y+.205,z1),(C-(C-L)*.29,y+.205,z+(Z-z)*.69)),
                     ((C,y+.205,z1),(C+(H-C)*.29,y+.205,z+(Z-z)*.69))]:
-            rake(name+' timber gable accent',a,b,.11,.20)
+            rake(name+' timber gable accent',a,b,.13,.245)
 gable('Setback second left gable',1.1,13.35,25.25,4.9,21.26,31.24,accent=True,max_back=22.5)
 gable('Street left gable',-.64,8.1,17.42,-.61,20.9,28.69)
 gable('Garage gable',29.66,41.22,53.03,-.65,20.9,28.49)
@@ -333,7 +388,7 @@ for ob in bpy.context.scene.objects:
         for li in p.loop_indices:
             q=ob.matrix_world@ob.data.vertices[ob.data.loops[li].vertex_index].co/FT
             layer.data[li].uv=(q.x/4,q.z/4)
-names={m.name for m in [brick,stone,roof,ivory,cabinet,shutter,shutter_gap,reflect,curtain,sill,threshold,metal,corner,doorwhite,doorpanel]}
+names={m.name for m in [brick,stone,roof,ivory,cabinet,shutter,shutter_gap,reflect,curtain,gable_panel,gable_seam,sill,threshold,metal,corner,doorwhite,doorpanel]}
 groups={n:[] for n in names}
 for o in bpy.context.scene.objects:
     if o.type=='MESH' and len(o.data.materials)==1 and o.data.materials[0].name in names:
@@ -348,4 +403,4 @@ for n,os in sorted(groups.items()):
 bpy.ops.object.select_all(action='DESELECT')
 p=[ob.matrix_world@v.co/FT for ob in bpy.context.scene.objects if ob.type=='MESH' for v in ob.data.vertices]
 print('BOUNDS FT',[[round(f(q[i] for q in p),4) for i in range(3)] for f in (min,max)],flush=True)
-bpy.ops.export_scene.gltf(filepath=str(root/'mj01-v3.glb'),export_format='GLB',export_texcoords=True,export_normals=True)
+bpy.ops.export_scene.gltf(filepath=str(root/'mj01-v4.glb'),export_format='GLB',export_texcoords=True,export_normals=True)
