@@ -2,6 +2,7 @@
 
 blender -b --python-exit-code 1 --python render_4k.py -- SOURCE_DIRECTORY HOUSE_ID
 Each house directory provides building.glb or the approved revision-2.glb.
+Optional third argument is the exact placement GLB to render, without material substitution.
 """
 import hashlib
 import json
@@ -16,11 +17,13 @@ from mathutils import Vector
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import lighting as light
 
-directory, slug = sys.argv[sys.argv.index('--')+1:]
+directory, slug, *exact = sys.argv[sys.argv.index('--')+1:]
 folder = pathlib.Path(directory) / slug
+folder.mkdir(parents=True,exist_ok=True)
 current = folder / 'revision-2.glb'
 revised = {'br01','fr01','fr02','mj01','mj02'}
-model = current if slug in revised else folder / 'building.glb'
+model = pathlib.Path(exact[0]) if exact else current if slug in revised else folder / 'building.glb'
+dogwood_v3 = bool(exact) and model.name == 'mj01-v3.glb'
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(model))
 scene = bpy.context.scene
@@ -50,7 +53,18 @@ garage_nodes=[bb(o) for o in nodes if ('front garage face' in o.name.lower() or
               (slug=='gh02' and o.name=='Recessed garage door') or
               o.name.startswith('Dogwood bay') and 'recessed header' in o.name)]
 # Build a driveway only for garage doors that actually face the street.
-if garage_nodes:
+if dogwood_v3:
+    gx, gx2, gy, gz = [v*.3048 for v in (30.3,52.5,-.12,.58)]
+    # Sample-lot paving includes the same garage pins and the outer grade tread.
+    light.pad('concrete',(185,180,171),gx,road-.015,gx2-gx,gy-road+.015,.034,.026)
+    segments=18
+    y0=min_walk-.42
+    for k in range(segments):
+        a=y0+(gy-y0)*k/segments
+        b=y0+(gy-y0)*(k+1)/segments
+        light.pad('concrete',(185,180,171),gx,a,gx2-gx,b-a+.002,.03,.032+(gz-.032)*(k+.5)/segments)
+    light.pad('concrete',(196,189,177),19.65*.3048,walk_y,5.38*.3048,-6.78*.3048-walk_y,.029,.035)
+elif garage_nodes:
     gx=min(b[0][0] for b in garage_nodes)-.06
     gx2=max(b[0][1] for b in garage_nodes)+.06
     gy=min(b[1][0] for b in garage_nodes)
@@ -83,7 +97,7 @@ for x,y,z,r in [(xmin-5,3.5,8.9,3.0),(xmax+6,6.9,10.4,3.5),(xmin-3.4,18.6,11.8,4
         light.taper((x+.09,y+.11,z*light.rng.uniform(.44,.71)),(X,Y,Z),.104,.023)
         light.leaves(X,Y,Z,r*.52,690,.113)
 light.finish_scene(scene,light.fields)
-for ob in nodes:
+for ob in ([] if exact else nodes):
     if ob.data.materials and ob.data.materials[0].name=='roof':
         ob.data.materials[0]=mat('residential-shingle',(69,70,69))
     elif ob.data.materials:
@@ -104,7 +118,7 @@ cam_data=bpy.data.cameras.new('UHD street view')
 cam_data.lens=38
 cam=bpy.data.objects.new('UHD street view',cam_data);scene.collection.objects.link(cam)
 distance=max(width*1.18+7.1,height*2.16)
-cam.location=(center+side*distance*.29,front-distance,3.15 if height<9.8 else 3.7)
+cam.location=(center+side*distance*(.13 if dogwood_v3 else .29),front-distance,3.1 if dogwood_v3 else 3.15 if height<9.8 else 3.7)
 cam.rotation_euler=(Vector((center,front+.75,height*.45))-cam.location).to_track_quat('-Z','Y').to_euler()
 scene.camera=cam
 scene.render.engine='CYCLES'

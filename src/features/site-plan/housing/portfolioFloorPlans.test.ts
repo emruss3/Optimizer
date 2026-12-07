@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { PORTFOLIO_FLOOR_PLANS, type Box } from './portfolioFloorPlans';
+import { findHome } from './originalDesigns';
 import { sharedEdge } from './PortfolioPlanDiagram';
+import { PORTFOLIO_PLACEMENT_DESIGNS } from './portfolioPlacement';
 
 const contains = ([x,y,X,Y]: Box,[a,b,A,B]: Box) => a>=x && b>=y && A<=X && B<=Y;
 const overlaps = (a: Box,b: Box) =>
   Math.min(a[2],b[2])-Math.max(a[0],b[0])>.01 && Math.min(a[3],b[3])-Math.max(a[1],b[1])>.01;
 
 describe('exterior-linked schematic floor plans', () => {
-  it('has one two-level study for each of the four recently rebuilt exteriors', () => {
-    expect(Object.keys(PORTFOLIO_FLOOR_PLANS).sort()).toEqual(['br01','fr01','fr02','mj01']);
+  it('has two-level layouts for the revised Middle Tennessee exteriors', () => {
+    expect(Object.keys(PORTFOLIO_FLOOR_PLANS).sort()).toEqual(['br01','br02','fr01','fr02','ga01','ga02','gh01','gh02','mj01','mj02']);
   });
   it.each(Object.entries(PORTFOLIO_FLOOR_PLANS))('%s has a contained, non-overlapping connected room layout', (id, study) => {
     if (!study) throw Error(id);
@@ -30,19 +32,75 @@ describe('exterior-linked schematic floor plans', () => {
       expect(Array.from(roomMap.keys()).filter(n=>!visited.has(n))).toEqual([]);
       for (const cut of floor.openings) {
         expect(cut.x2-cut.x1).toBeGreaterThan(2);
-        expect(floor.rooms.some(([,b])=>(cut.y===b[1] || cut.y===b[3]) && cut.x1>=b[0] && cut.x2<=b[2]), JSON.stringify(cut)).toBe(true);
+        expect(floor.rooms.some(([,b])=>cut.axis === 'y'
+          ? (cut.y===b[0] || cut.y===b[2]) && cut.x1>=b[1] && cut.x2<=b[3]
+          : (cut.y===b[1] || cut.y===b[3]) && cut.x1>=b[0] && cut.x2<=b[2]), JSON.stringify(cut)).toBe(true);
       }
     }
     const [a,b]=study.floors;
     expect(a.rooms.find(r=>r[2]==='stair')?.[1]).toEqual(b.rooms.find(r=>r[2]==='stair')?.[1]);
+  });
+  it.each([['ga02',0],['mj02',1]])('draws %s with its intended primary level and real garage/entry', (slug, mainBedrooms) => {
+    const study=PORTFOLIO_FLOOR_PLANS[slug]!;
+    expect(study.floors[0].rooms.filter(r=>r[2]==='sleep')).toHaveLength(mainBedrooms);
+    expect(study.floors[1].rooms.filter(r=>r[2]==='sleep')).toHaveLength(4-mainBedrooms);
+    expect(study.floors[0].links.some(([a,b])=>a==='Two-car garage'||b==='Two-car garage')).toBe(true);
+    expect(study.floors[0].openings.filter(o=>o.kind==='garage')).toHaveLength(1);
+    expect(study.floors[0].openings.filter(o=>o.kind==='entry')).toHaveLength(2);
+  });
+  it.each(['br02','ga01'])('%s aligns original plan garage, overhead threshold, and side court with placed revision', slug => {
+    const plan = PORTFOLIO_FLOOR_PLANS[slug]!;
+    const home = PORTFOLIO_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === slug)!;
+    const [ax,ay,w,d] = home.exteriorAsset!.court!.apron;
+    const floor = plan.floors[0];
+    const garage = floor.accessory![0]!;
+    const vehicle = home.exteriorAsset!.garage[0]!;
+    const [x,y] = vehicle.at;
+    expect(plan.revision.toString()).toBe(home.modelRevision);
+    expect(floor.courts).toEqual([[ax,ay,ax+w,ay+d]]);
+    const [gx,gy,gw,gd] = home.volumes[home.volumes.length - 1]!.rect;
+    expect(garage.box).toEqual([gx,gy,gx+gw,gy+gd]);
+    expect(garage.openings).toContainEqual({kind:'garage',axis:'y',y:x,x1:y-vehicle.width/2,x2:y+vehicle.width/2});
+    expect(floor.openings.some(o => o.kind === 'entry' && o.rear)).toBe(true);
   });
   it('places both Dogwood garage doors into the garage, without suggesting parking in the other concepts', () => {
     expect(PORTFOLIO_FLOOR_PLANS.mj01!.floors[0].openings.filter(o=>o.kind==='garage')).toHaveLength(2);
     expect(PORTFOLIO_FLOOR_PLANS.mj01!.floors[0].links).toContainEqual(['Mudroom','Two-bay garage']);
     expect(['br01','fr01','fr02'].flatMap(slug=>PORTFOLIO_FLOOR_PLANS[slug]!.floors[0].openings).some(o=>o.kind==='garage')).toBe(false);
   });
-  it('distinguishes a proposed opening on Conar from the modeled doors', () => {
-    expect(PORTFOLIO_FLOOR_PLANS.fr01!.floors[0].openings.filter(o=>o.kind==='proposed')).toHaveLength(1);
+  it('schedules Lockwood’s rear kitchen entry and keeps six rear panes at their model positions', () => {
+    const study = PORTFOLIO_FLOOR_PLANS.br01!;
+    const [main, upper] = study.floors;
+    expect(study.revision).toBe(2);
+    expect(main.openings).toContainEqual({ kind: 'entry', x1: 42.6, x2: 46.2, y: 36.1, rear: true });
+    for (const floor of [main, upper]) {
+      expect(floor.openings.filter(o => o.kind === 'window' && o.y > 30).map(o => o.y)).toEqual([31, 36.1, 38.15]);
+    }
+  });
+  it('draws both modeled Conar entries and two suites on the main floor', () => {
+    const study = PORTFOLIO_FLOOR_PLANS.fr01!;
+    const [main, upper] = study.floors;
+    expect(study.revision).toBe(2);
+    expect(main.openings.filter(o => o.kind === 'entry')).toEqual([
+      { kind: 'entry', x1: 29.65, x2: 33.45, y: -1.15 },
+      { kind: 'entry', x1: 20, x2: 23.55, y: 41, rear: true },
+    ]);
+    expect(main.rooms.filter(room => room[2] === 'sleep').map(room => room[0])).toEqual(['Guest suite', 'Primary bedroom']);
+    expect(upper.rooms.filter(room => room[2] === 'sleep').map(room => room[0])).toEqual(['Bedroom 3', 'Bedroom 4']);
+  });
+  it('matches Warwick’s single front garage opening and attaches it to the floor plan', () => {
+    const home = findHome('tn-middle-gh01-v1')!;
+    const layout = PORTFOLIO_FLOOR_PLANS.gh01!;
+    expect(home.modelRevision).toBe(String(layout.revision));
+    expect(home.parking).toBe('front');
+    const openings = layout.floors[0].openings.filter(o => o.kind === 'garage');
+    expect(openings).toHaveLength(1);
+    const {x1,x2,y} = openings[0]!;
+    expect(home.exteriorAsset?.garage).toEqual([{at:[(x1+x2)/2,y],width:x2-x1,face:'front'}]);
+    expect(layout.floors[0].links).toContainEqual(['Mudroom','Attached two-car garage']);
+    expect(layout.floors.map(f => f.rooms.filter(([, , kind]) => kind === 'sleep').length)).toEqual([2,3]);
+  });
+  it('keeps modeled main entries on the original studies', () => {
     expect(['br01','fr02','mj01'].every(slug=>PORTFOLIO_FLOOR_PLANS[slug]!.floors[0].openings.some(o=>o.kind==='entry'))).toBe(true);
   });
 });

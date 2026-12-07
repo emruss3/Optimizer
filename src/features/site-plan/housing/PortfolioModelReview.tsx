@@ -14,9 +14,12 @@ export function portfolioElevationUrl(slug: string, face: PortfolioFace, revisio
 }
 
 const PILOT_NOTES: Record<string, string> = {
+  gh02: 'No verified drawing set is available for the listing. Belmont revision 2 is an original two-bedroom layout with a separate front entry and two-car garage, and rear openings tied to the modeled floor plan.',
+  br01: 'The Witherspoon drawing set is not verified. Lockwood revision 2 uses an original plan with rear openings registered to this mesh and a separate two-car side-load garage.',
+  fr01: 'The listing describes the Sara Ann program, but no exact source floor plan was verified. Conar revision 2 is an original four-bedroom plan with two downstairs suites and a separate three-car alley garage.',
   fr02: 'The property sheets show the house and garage as part of the same plan. The listing states three-car parking, and the placed revision now also has three spaces, but in an original detached garage. The property plan cannot be used as this model’s floor plan.',
-  mj01: 'The builder’s Landon plans have configuration options. Dogwood revision 2 is an original four-bedroom design with a first-floor primary suite. Both modeled garage doors feed one driveway. The builder sheets are a reference, not the placed plan.',
-  gh01: 'The property sheets show an attached garage. The placed wing adds a separate alley-facing opening that is not on the property floor plan. The alley route shown here is for the placed variant only.',
+  mj01: 'The builder’s Landon plans have configuration options. Dogwood is an original four-bedroom design with a first-floor primary suite. Both modeled garage doors feed one driveway. The builder sheets are a reference, not the placed plan.',
+  gh01: 'The property sheets show an attached garage opening toward a court. The original revision 2 has a recessed attached garage facing the street, not the old alley opening. Its original room layout is not a tracing of the property drawings.',
 };
 
 export function PortfolioElevationReview({home}: {home: HomeDesign}) {
@@ -91,20 +94,22 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
   const slug=home.exteriorAsset?.slug;
   const source = slug ? (PORTFOLIO_PLAN_SOURCES as Record<string,PortfolioPlanSource|undefined>)[slug] : undefined;
   if (!slug || !source) return null;
+  const study = PORTFOLIO_FLOOR_PLANS[slug];
+  const currentStudy = study?.revision === Number(home.modelRevision ?? '1') ? study : undefined;
   return <section aria-label="Floor-plan match review">
     <p><strong>Not matched to the placed model.</strong>{' '}
-      {PILOT_NOTES[slug] ?? 'The live exterior does not contain a verified interior, and reference drawings are not treated as its floor plan.'}</p>
+      {(slug === 'gh01' && home.modelRevision !== '2' ? 'Archived Warwick has the original planner alley-facing garage opening.' : PILOT_NOTES[slug]) ?? 'The live exterior does not contain a verified interior, and reference drawings are not treated as its floor plan.'}</p>
     {source.status === 'property' ? source.levels.map(level => <p key={level.label}>
       <a href={level.url} target="_blank" rel="noopener noreferrer">Property drawing · {level.label}</a>
     </p>) : source.status === 'published' || source.status === 'variant' ? <p>
       <a href={source.plansUrl} target="_blank" rel="noopener noreferrer">Published builder plan · {source.model}</a>
     </p> : <p>No source-matched sheets verified for this home.</p>}
     <PortfolioAccessReview home={home} placement={placement} />
-    {(slug === 'fr02' || slug === 'mj01') && home.modelRevision === '2' && <details>
+    {currentStudy && <details>
       <summary>Original {home.name} layout study</summary>
-      <p>{PORTFOLIO_FLOOR_PLANS[slug]!.note}</p>
+      <p>{currentStudy.note}</p>
       <div className="portfolio-diagrams">
-        {PORTFOLIO_FLOOR_PLANS[slug]!.floors.map(floor => <figure key={floor.label}>
+        {currentStudy.floors.map(floor => <figure key={floor.label}>
           <figcaption>{floor.label} · original schematic</figcaption>
           <PortfolioPlanDiagram floor={floor} name={home.name} />
         </figure>)}

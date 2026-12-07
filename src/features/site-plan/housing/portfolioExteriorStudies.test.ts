@@ -41,7 +41,7 @@ describe('Middle Tennessee exterior-only studies', () => {
 
   it.each(studies)('$name ships its placement model (matching its recorded hash) and its 4K render', home => {
     const { slug, sha256 } = home.exteriorAsset!;
-    const glb = resolve(process.cwd(), 'public/home-designs/middle-tennessee/placement', `${slug}-v1.glb`);
+    const glb = resolve(process.cwd(), 'public/home-designs/middle-tennessee/placement', `${slug}-v${home.modelRevision ?? '1'}.glb`);
     expect(createHash('sha256').update(readFileSync(glb)).digest('hex')).toBe(sha256);
     expect(existsSync(resolve(process.cwd(), 'public/home-designs/middle-tennessee/4k', `${slug}.webp`))).toBe(true);
   });
