@@ -7,6 +7,9 @@ import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
 import referenceImages from './portfolioReferenceImages.json';
 import { PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPlanSources';
 
+// A current placement link requires a render receipt pinned to that model revision.
+const PLACEMENT_STREET_REVISIONS: Readonly<Record<string,string>> = { mj01: '3' };
+
 const DESIGNS = [
   ['br01','Lockwood Gables','Brentwood'], ['br02','Harpeth Manor','Brentwood'],
   ['gh01','Warwick Tudor','Green Hills'], ['gh02','Belmont Terrace','Green Hills'],
@@ -38,6 +41,8 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
           const referenceFull = `${base}/edited-reference/full/${id}.webp`;
           const referenceThumb = `${base}/edited-reference/thumb/${id}.webp`;
           const render = `${base}/4k/${id}.webp`;
+          const placedRevision = findHome(designId)?.modelRevision ?? '1';
+          const showsPlacedModel = PLACEMENT_STREET_REVISIONS[id] === placedRevision;
           return (
             <article className="published-plan-card" key={id} data-testid={`original-home-${id}`}>
               <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`Open edited reference for ${name}`}>
@@ -47,7 +52,7 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
               <h4>{name}</h4>
               <div className="portfolio-card-actions">
                 <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`View 4K-width reference for ${name}`}>4K-width reference</a>
-                <a href={render} target="_blank" rel="noopener noreferrer" aria-label={`View 3D render for ${name}`}>Earlier 4K study</a>
+                <a href={render} target="_blank" rel="noopener noreferrer" aria-label={`View 3D render for ${name}`}>{showsPlacedModel ? '4K placed-model render' : 'Earlier 4K study'}</a>
                 <a href={reference.source} target="_blank" rel="noopener noreferrer" aria-label={`Original source for ${name}`}>Source</a>
                 {designId && onChooseForLot && (
                   <button type="button" className="home-link" aria-label={`Choose ${name} for a lot`} onClick={() => onChooseForLot(designId)}>Choose for a lot…</button>
