@@ -896,7 +896,7 @@ function disclaimerSlide(audience: OmAudience, impressions = false): OmSlide {
       'It is not an offer to sell or a solicitation of an offer to buy any security. Any offer will be made only by definitive offering documents, which will govern in the event of any difference from this presentation.',
       'Rents, net operating income, values, internal rates of return and multiples shown here are projections. They rest on assumptions that may not be realised, and actual results may differ materially.',
       impressions
-        ? 'Site plans, building views and maps illustrate a proposed development that has not been surveyed, approved or built. Views marked AI impression were painted by an image model from the massing model: the layout is the plan\'s, while materials, planting, sky and surroundings are invented. They are not photographs or final architecture.'
+        ? 'Site plans, building views and maps illustrate a proposed development that has not been surveyed, approved or built. This deck includes AI-assisted renderings of the proposed plan. Materials, planting, sky and surroundings are illustrative. The renderings are not photographs or final architecture.'
         : 'Site plans, building views and maps illustrate a proposed development that has not been surveyed, approved or built. The building views are drawn from a massing model; they are not photographs or final architecture.',
       'Recipients should make their own investigation of the property and the market and consult their own legal, tax and financial advisers before making any investment decision.',
     ],

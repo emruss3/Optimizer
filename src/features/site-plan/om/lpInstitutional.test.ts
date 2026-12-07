@@ -139,7 +139,7 @@ describe('the institutional LP deck, 1710 Meharry Blvd', () => {
     expect(bare.slides.every(s => (s.prims?.length ?? 0) > 0)).toBe(true);
   });
 
-  it('names every AI impression where it is placed, and says what one is on the disclaimer', () => {
+  it('keeps the pictures clean and discloses the AI-assisted renderings once', () => {
     const paint = (s: OmShot): OmShot => ({ ...s, ai: true });
     const painted: OmHeroPack = {
       ...PACK, cover: paint(PACK.cover!), portrait: paint(PACK.portrait!), strip: paint(PACK.strip!), street: paint(PACK.street!),
@@ -148,30 +148,16 @@ describe('the institutional LP deck, 1710 Meharry Blvd', () => {
     const deck = buildOmDeckModel({ ...MEHARRY_INPUT, media: painted, planSvg: PLAN });
     const page = (kind: string) => allText(deck.slides.find(s => s.kind === kind)?.prims);
     expect(deck.slides.map(s => s.kind)).toEqual(full.slides.map(s => s.kind));
-    expect(page('title')).toContain('Cover: AI impression');
-    // a picture with no caption of its own carries the plate on the picture
-    for (const kind of ['property', 'budget']) expect(page(kind), kind).toContain('AI impression');
-    expect(page('site_today')).toContain('An AI impression of the current plan, not a photograph');
-    expect(page('site_today')).not.toContain('A view of the massing model');
-    expect(page('design')).toContain('AI impressions of the current plan, from four sides');
-    expect(page('design')).toContain('AI impressions, with invented finishes and surroundings. Not photographs or final design.');
-    expect(page('development_plan')).toContain('PROPOSED, AI IMPRESSION');
-    expect(page('development_plan')).toContain('The proposed view is an AI impression, not a photograph.');
-    expect(page('disclaimer')).toContain('Views marked AI impression were painted by an image model');
-    // the maps and the imagery are what they were: only model views are ever repainted
-    expect(page('location')).not.toContain('AI impression');
-    expect(page('rent_comps')).not.toContain('AI impression');
-    // a picture with the label painted into it is not given a second plate by the slide; the cover line and the disclaimer stay
-    const stamped = buildOmDeckModel({ ...MEHARRY_INPUT, media: { ...PACK, cover: { ...paint(PACK.cover!), stamped: true }, portrait: { ...paint(PACK.portrait!), stamped: true } }, planSvg: PLAN });
-    const stampedPage = (kind: string) => allText(stamped.slides.find(s => s.kind === kind)?.prims);
-    expect(stampedPage('property')).not.toContain('AI impression');
-    expect(stampedPage('title')).toContain('Cover: AI impression');
-    expect(stampedPage('disclaimer')).toContain('Views marked AI impression');
-    // some painted, some not: the page says so rather than calling them all one thing
+    expect(page('disclaimer')).toContain('This deck includes AI-assisted renderings of the proposed plan.');
+    expect(page('disclaimer')).toContain('The renderings are not photographs or final architecture.');
+    for (const slide of deck.slides.filter(s => s.kind !== 'disclaimer')) {
+      expect(allText(slide.prims), slide.kind).not.toMatch(/AI impression|AI-assisted/i);
+    }
+    expect(page('site_today')).toContain('An illustrative rendering of the current plan, not a photograph.');
+    expect(page('design')).toContain('Illustrative views of the current plan, from four sides');
     const mixed = buildOmDeckModel({ ...MEHARRY_INPUT, media: { ...PACK, views: PACK.views!.map((v, i) => (i < 2 ? paint(v) : v)) }, planSvg: PLAN });
-    expect(allText(mixed.slides.find(s => s.kind === 'design')?.prims)).toContain('some repainted as AI impressions');
-    // without any, the deck says nothing about them
-    expect(full.slides.map(s => allText(s.prims)).join(' ')).not.toMatch(/AI impression/);
+    expect(allText(mixed.slides.find(s => s.kind === 'disclaimer')?.prims)).toContain('AI-assisted renderings');
+    expect(full.slides.map(s => allText(s.prims)).join(' ')).not.toMatch(/AI impression|AI-assisted/i);
     // still on the sheet, and still no claim of a photograph of something built
     for (const s of deck.slides) for (const p of s.prims!) {
       const h = p.t === 'table' ? p.rowH * p.rows.length : p.h;
