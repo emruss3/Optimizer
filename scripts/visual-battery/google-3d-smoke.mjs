@@ -37,7 +37,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 820 }, acc
 const importantErrors = [];
 page.on('console', m => { if (/THREE.WebGLProgram|Shader Error|Failed to load tile|GoogleCloudAuth/.test(m.text())) importantErrors.push(m.text()); });
 page.on('pageerror', err => importantErrors.push(err.message));
-let rootRequests = 0, reject = false;
+let rootRequests = 0, exportImageryRequests = 0, reject = false;
 await page.route('https://tile.googleapis.com/**', async r => {
   const path = new URL(r.request().url()).pathname;
   if (path.endsWith('/root.json')) {
@@ -48,6 +48,7 @@ await page.route('https://tile.googleapis.com/**', async r => {
   await r.fulfill({ json: gltf });
 });
 await page.route('https://services.arcgisonline.com/**', async r => {
+  exportImageryRequests++;
   await r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect width="1024" height="1024" fill="#556648"/></svg>' });
 });
 try {
@@ -68,10 +69,8 @@ try {
   const selector = page.getByTestId('render-surroundings');
   assert.equal(rootRequests, 0);
   await scope.screenshot({path:shot('illustrated.png'), timeout:90000});
-  await selector.selectOption('satellite');
-  await page.waitForSelector('[data-testid="massing-3d"][data-satellite="true"]', {timeout:90000});
-  await scope.screenshot({path:shot('satellite.png'), timeout:90000});
-  assert.equal(rootRequests, 0);
+  assert.deepEqual(await selector.locator('option').allTextContents(), ['Illustrated', 'Google 3D']);
+  assert.equal(exportImageryRequests, 0);
   await selector.selectOption('google');
   await page.waitForSelector('[data-testid="massing-3d"][data-google-status="ready"]', {timeout:90000});
   assert.match(await page.getByTestId('google-3d-attribution').innerText(), /Synthetic test data/);
@@ -94,13 +93,16 @@ try {
   }
   assert.equal(rootRequests, 1);
   assert.deepEqual(importantErrors, []);
+  const exportRequestsBeforeRetry = exportImageryRequests;
   reject = true;
   await selector.selectOption('illustrated');
   await page.waitForSelector('[data-testid="massing-3d"][data-google-status="off"]');
   await selector.selectOption('google');
-  await page.waitForSelector('[data-testid="massing-3d"][data-google-status="error"][data-satellite="true"]', {timeout:90000});
+  await page.waitForSelector('[data-testid="massing-3d"][data-google-status="error"][data-satellite="off"]', {timeout:90000});
   // The auth plugin can retry a denied root once before falling back.
   assert.ok(rootRequests >= 2);
+  assert.equal(await selector.inputValue(), 'illustrated');
+  assert.equal(exportImageryRequests, exportRequestsBeforeRetry);
   console.log('PASS: Google request opt-in/reuse, synthetic aerial and street, tile attribution, export fallback, and denied-request fallback');
 } catch (error) {
   await page.screenshot({path:shot('browser-failure.png'), timeout:10000}).catch(() => {});

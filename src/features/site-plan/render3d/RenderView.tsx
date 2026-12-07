@@ -31,7 +31,7 @@ import { RENDER_ACTION_EVENT, type RenderAction } from './renderActions';
 import { pendingHomeFocus } from './homeFocus';
 import { HomeModelNotice } from '../ui/HomeModelNotice';
 import { MAPBOX_TOKEN } from '../../../lib/mapbox';
-import { loadSatelliteGround, type SatelliteGround } from './satelliteGround';
+import { loadSatelliteGround } from './satelliteGround';
 import type { createGoogleTiles } from './googleTiles';
 
 const UnitStudyView = React.lazy(() => import('./UnitStudyView'));
@@ -163,8 +163,6 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const [alleyPavers, setAlleyPavers] = useState(recordedPavers);
   useEffect(() => { setAlleyPavers(recordedPavers); }, [recordedPavers]);
   const usePavers = alleyPavers && hasMappedAlley;
-  // Opt-in Mapbox satellite under the scheme for neighbouring parcels (session preference).
-  const [satellitePreference, setSatelliteOnState] = useState(initialSatelliteSurroundings);
   const [googleOn, setGoogleOn] = useState(initialGoogleSurroundings);
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [googleCredits, setGoogleCredits] = useState<string | null>(null);
@@ -173,61 +171,14 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   googleSurvey.current = data.terrain;
   const googleRing = JSON.stringify(data.lawn[0]?.polygon[0] ?? []);
   const { latDeg: googleLat, lonDeg: googleLon } = data.origin;
-  const googleActive = !!(GOOGLE_KEY && googleOn && !googleError && (googleLat || googleLon));
-  const satelliteOn = googleOn ? !googleActive : satellitePreference;
+  const canGoogle = !!(googleLat || googleLon);
+  const googleActive = !!(GOOGLE_KEY && googleOn && !googleError && canGoogle);
   const selectSurroundings = (mode: string) => {
     setGoogleError(null);
     setGoogleCredits(null);
     setGoogleOn(mode === 'google');
     try { sessionStorage.setItem(GOOGLE_PREFERENCE, mode === 'google' ? '1' : '0'); } catch { /* not remembered */ }
-    if (mode !== 'google') setSatelliteOn(mode === 'satellite');
   };
-  const setSatelliteOn = useCallback((on: boolean) => { rememberSatelliteSurroundings(on); setSatelliteOnState(on); }, []);
-  const [satellite, setSatellite] = useState<SatelliteGround | null>(null);
-  const [satelliteStatus, setSatelliteStatus] = useState<'off' | 'loading' | 'ready' | 'error'>('off');
-  const [satelliteError, setSatelliteError] = useState<string | null>(null);
-  // Mapbox when configured; Esri World Imagery when Mapbox is missing or fails.
-  const canSatellite = !!(data.origin.latDeg || data.origin.lonDeg);
-  const satelliteKey = useMemo(() => {
-    const o = data.origin;
-    const b = data.contextPolygons.filter(c => c.elevation < 1).flatMap(c => c.polygon[0] ?? []);
-    let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
-    for (const p of b) {
-      w = Math.min(w, p[0] ?? 0); e = Math.max(e, p[0] ?? 0);
-      s = Math.min(s, p[1] ?? 0); n = Math.max(n, p[1] ?? 0);
-    }
-    return `${o.latDeg.toFixed(5)},${o.lonDeg.toFixed(5)}|${data.extent.toFixed(1)}|${Number.isFinite(w) ? `${w.toFixed(0)},${s.toFixed(0)},${e.toFixed(0)},${n.toFixed(0)}` : 'ring'}`;
-  }, [data.origin, data.extent, data.contextPolygons]);
-  useEffect(() => {
-    if (!satelliteOn || !canSatellite) {
-      setSatellite(prev => { prev?.dispose(); return null; });
-      setSatelliteStatus(satelliteOn && !canSatellite ? 'error' : 'off');
-      setSatelliteError(satelliteOn && !canSatellite ? 'Satellite surroundings need a real parcel origin.' : null);
-      return;
-    }
-    let live = true;
-    const ac = new AbortController();
-    setSatelliteStatus('loading');
-    setSatelliteError(null);
-    loadSatelliteGround({
-      origin: data.origin,
-      extent: data.extent,
-      contextPolygons: data.contextPolygons,
-      token: MAPBOX_TOKEN,
-      signal: ac.signal,
-    }).then(ground => {
-      if (!live) { ground.dispose(); return; }
-      setSatellite(prev => { prev?.dispose(); return ground; });
-      setSatelliteStatus('ready');
-      setSatelliteError(null);
-    }).catch((err: unknown) => {
-      if (!live || ac.signal.aborted) return;
-      setSatellite(prev => { prev?.dispose(); return null; });
-      setSatelliteStatus('error');
-      setSatelliteError(err instanceof Error ? err.message : 'Could not load satellite imagery for this site.');
-    });
-    return () => { live = false; ac.abort(); };
-  }, [satelliteOn, canSatellite, satelliteKey, data.origin, data.extent, data.contextPolygons]);
 
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -706,7 +657,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       const review = look === 'review' && !present;
       model = buildSiteModel(data, {
         light, interactive: true, review, planLines: planLines && !present, alleyPavers: usePavers,
-        ...(googleActive ? { photoSurroundings: true } : satelliteStatus === 'ready' && satellite ? { satelliteSurroundings: satellite } : {}),
+        ...(googleActive ? { photoSurroundings: true } : {}),
       });
       stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length,
         ...(progressive ? { waitForCameraIdle: () => waitForStillCamera() } : {}) });
@@ -988,7 +939,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       model.dispose();
       rig.current = null;
     };
-  }, [data, frame, lens, quality, look, present, planLines, usePavers, satellite, satelliteStatus, googleActive]);
+  }, [data, frame, lens, quality, look, present, planLines, usePavers, googleActive]);
 
   // Keep one tiles session through stage rebuilds (look, materials, quality) on this parcel.
   useEffect(() => {
@@ -1071,6 +1022,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const cv = canvas.current;
     if (!cv) throw new Error('Wait for the current scene before capturing.');
     if (!r.google) return capture(r.stage, cv);
+    // Google imagery is live-only. Preserve the independent capture fallback.
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 5000);
     const ground = await loadSatelliteGround({
@@ -1201,7 +1153,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     data.polygons.some(p => p.kind === 'driveway') && !data.polygons.some(p => p.kind === 'street' || p.mappedAlley);
 
   return (
-    <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-google-status={googleActive ? googleCredits === null ? 'loading' : 'ready' : googleError ? 'error' : 'off'} data-satellite={googleActive ? 'google' : satelliteStatus === 'ready' && satellite ? 'true' : satelliteOn ? satelliteStatus : 'off'} data-satellite-source={googleActive ? 'google' : satellite?.source ?? ''} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
+    <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-google-status={googleActive ? googleCredits === null ? 'loading' : 'ready' : googleError ? 'error' : 'off'} data-satellite={googleActive ? 'google' : 'off'} data-satellite-source={googleActive ? 'google' : ''} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
       {!painted && <div className="pointer-events-none absolute inset-0 z-10 grid place-content-center bg-slate-50/90 text-sm text-slate-700" role="status">
         Building 3D view…
       </div>}
@@ -1218,7 +1170,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       )}
       {showy && (
       <div className="absolute top-2 left-2 flex flex-wrap items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm max-w-[min(100%,42rem)]">
-        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Materials, planting, light and (unless satellite surroundings is on) the neighbours are illustration, not site data">{present ? 'Illustration · Present' : 'Illustration'}</span>
+        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Proposed materials, planting and light are illustrative. Neighbours are illustrated unless Google 3D is active.">{present ? 'Illustration · Present' : 'Illustration'}</span>
         {!planLines && data.polygons.some(p => p.stormwaterRole === 'basin-footprint' && !p.hazard) && (
           <span className="text-amber-900" title="Rain garden contours, rock and planting are illustrative. Use the civil plan for drainage details.">Illustrative rain gardens</span>
         )}
@@ -1245,29 +1197,11 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           {googleCredits && <span className="text-right">{googleCredits}</span>}
         </div>
       )}
-      {(googleError || (googleOn && !canSatellite) || exportError) && (
+      {(googleError || (googleOn && !canGoogle) || exportError) && (
         <div className="absolute bottom-16 right-2 z-20 max-w-[65%] rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-950 shadow-sm" role="status">
-          {exportError ?? (googleError || 'Google 3D requires a mapped parcel.') + ' Showing fallback surroundings.'}
+          {exportError ?? (googleError || 'Google 3D requires a mapped parcel.') + ' Showing illustrated surroundings.'}
           {exportError && <button className="ml-2 underline" onClick={() => setExportError(null)}>Dismiss</button>}
           {!exportError && googleError && <button className="ml-2 underline" onClick={() => selectSurroundings('google')}>Retry Google 3D</button>}
-        </div>
-      )}
-      {!googleActive && satelliteStatus === 'ready' && satellite?.source === 'esri' && (
-        <div
-          className="absolute bottom-8 right-2 max-w-[50%] rounded bg-white/85 px-2 py-0.5 text-[9px] leading-snug text-gray-600 shadow-sm"
-          data-testid="satellite-esri-attribution"
-          title="Surroundings imagery when Mapbox Static is unavailable"
-        >
-          Powered by Esri · Sources: Esri, Maxar, Earthstar Geographics, and the GIS User Community
-        </div>
-      )}
-      {satelliteOn && satelliteStatus === 'error' && satelliteError && (
-        <div
-          className="absolute bottom-8 right-2 max-w-[55%] rounded bg-amber-50/95 border border-amber-200 px-2 py-1 text-[10px] leading-snug text-amber-950 shadow-sm"
-          data-testid="satellite-load-error"
-          role="status"
-        >
-          Satellite surroundings unavailable: {satelliteError}
         </div>
       )}
       {!!referenceStudy?.views.length && (
@@ -1284,33 +1218,12 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         <button className={btn} onClick={() => frame('iso')} data-testid="camera-iso">Aerial</button>
         {!!GOOGLE_KEY && (
           <select aria-label="Surroundings" data-testid="render-surroundings" className={btn}
-            value={googleOn && !googleError && canSatellite ? 'google' : satelliteOn && satelliteStatus !== 'error' ? 'satellite' : 'illustrated'}
+            value={googleActive ? 'google' : 'illustrated'}
             onChange={e => selectSurroundings(e.target.value)}
             title="Google 3D is for the live view. Exports use satellite or illustrated surroundings.">
             <option value="illustrated">Illustrated</option>
-            <option value="satellite" disabled={!canSatellite}>Satellite</option>
-            <option value="google" disabled={!canSatellite}>Google 3D</option>
+            <option value="google" disabled={!canGoogle}>Google 3D</option>
           </select>
-        )}
-        {showy && !GOOGLE_KEY && (
-          <label
-            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-gray-200 bg-white text-gray-700 ${canSatellite ? 'hover:bg-gray-50' : 'opacity-50'}`}
-            title={canSatellite
-              ? (satelliteStatus === 'error'
-                ? (satelliteError ?? 'Could not load satellite imagery for this site.')
-                : 'Drape satellite imagery under neighbouring parcels (Mapbox when it works; otherwise Esri World Imagery). Aerial is only a camera angle — turn Satellite on for the photo ground. The scheme stays as the plan.')
-              : 'Satellite surroundings need a real parcel origin.'}
-          >
-            <input
-              type="checkbox"
-              checked={satelliteOn}
-              disabled={!canSatellite && !satelliteOn}
-              onChange={e => setSatelliteOn(e.target.checked)}
-              data-testid="render-satellite-surroundings"
-            />
-            Satellite
-            {satelliteOn && satelliteStatus === 'loading' ? '…' : satelliteOn && satelliteStatus === 'error' ? ' ✕' : ''}
-          </label>
         )}
         <button className={btn} onClick={() => frame('top')} data-testid="camera-top">Top</button>
         <button className={btn} onClick={() => frame('street')} data-testid="camera-street">Street</button>
@@ -1458,14 +1371,4 @@ export function initialPlanLines(): boolean {
 
 function rememberPlanLines(on: boolean): void {
   try { sessionStorage.setItem(PLAN_LINES_KEY, on ? '1' : '0'); } catch { /* not remembered */ }
-}
-
-const SATELLITE_KEY = 'pp.satelliteSurroundings';
-
-export function initialSatelliteSurroundings(): boolean {
-  try { return sessionStorage.getItem(SATELLITE_KEY) === '1'; } catch { return false; }
-}
-
-function rememberSatelliteSurroundings(on: boolean): void {
-  try { sessionStorage.setItem(SATELLITE_KEY, on ? '1' : '0'); } catch { /* not remembered */ }
 }
