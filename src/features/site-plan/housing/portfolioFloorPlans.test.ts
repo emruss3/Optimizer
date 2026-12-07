@@ -30,7 +30,9 @@ describe('exterior-linked schematic floor plans', () => {
       expect(Array.from(roomMap.keys()).filter(n=>!visited.has(n))).toEqual([]);
       for (const cut of floor.openings) {
         expect(cut.x2-cut.x1).toBeGreaterThan(2);
-        expect(floor.rooms.some(([,b])=>(cut.y===b[1] || cut.y===b[3]) && cut.x1>=b[0] && cut.x2<=b[2]), JSON.stringify(cut)).toBe(true);
+        expect(floor.rooms.some(([,b])=>cut.axis === 'y'
+          ? (cut.y===b[0] || cut.y===b[2]) && cut.x1>=b[1] && cut.x2<=b[3]
+          : (cut.y===b[1] || cut.y===b[3]) && cut.x1>=b[0] && cut.x2<=b[2]), JSON.stringify(cut)).toBe(true);
       }
     }
     const [a,b]=study.floors;

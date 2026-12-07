@@ -37,10 +37,10 @@ for entry in slugs:
     scene.camera = camera
     camera.data.type = 'ORTHO'
     scene.render.engine = 'CYCLES'
-    scene.cycles.samples = 8
+    scene.cycles.samples = 48
     scene.cycles.use_denoising = False
     scene.render.threads_mode = 'FIXED'
-    scene.render.threads = 2
+    scene.render.threads = 4
     scene.render.resolution_x, scene.render.resolution_y = 1100, 606
     scene.render.resolution_percentage = 100
     scene.render.film_transparent = True

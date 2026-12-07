@@ -15,7 +15,7 @@ export function portfolioElevationUrl(slug: string, face: PortfolioFace, revisio
 
 const PILOT_NOTES: Record<string, string> = {
   fr02: 'The property sheets show the house and garage as part of the same plan. The listing states three-car parking, and the placed revision now also has three spaces, but in an original detached garage. The property plan cannot be used as this model’s floor plan.',
-  mj01: 'The builder’s Landon plans have configuration options. Dogwood revision 2 is an original four-bedroom design with a first-floor primary suite. Both modeled garage doors feed one driveway. The builder sheets are a reference, not the placed plan.',
+  mj01: 'The builder’s Landon plans have configuration options. Dogwood is an original four-bedroom design with a first-floor primary suite. Both modeled garage doors feed one driveway. The builder sheets are a reference, not the placed plan.',
   gh01: 'The property sheets show an attached garage. The placed wing adds a separate alley-facing opening that is not on the property floor plan. The alley route shown here is for the placed variant only.',
 };
 
@@ -91,6 +91,8 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
   const slug=home.exteriorAsset?.slug;
   const source = slug ? (PORTFOLIO_PLAN_SOURCES as Record<string,PortfolioPlanSource|undefined>)[slug] : undefined;
   if (!slug || !source) return null;
+  const study = PORTFOLIO_FLOOR_PLANS[slug];
+  const currentStudy = study?.revision === Number(home.modelRevision ?? '1') ? study : undefined;
   return <section aria-label="Floor-plan match review">
     <p><strong>Not matched to the placed model.</strong>{' '}
       {PILOT_NOTES[slug] ?? 'The live exterior does not contain a verified interior, and reference drawings are not treated as its floor plan.'}</p>
@@ -100,11 +102,11 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
       <a href={source.plansUrl} target="_blank" rel="noopener noreferrer">Published builder plan · {source.model}</a>
     </p> : <p>No source-matched sheets verified for this home.</p>}
     <PortfolioAccessReview home={home} placement={placement} />
-    {(slug === 'fr02' || slug === 'mj01') && home.modelRevision === '2' && <details>
+    {currentStudy && <details>
       <summary>Original {home.name} layout study</summary>
-      <p>{PORTFOLIO_FLOOR_PLANS[slug]!.note}</p>
+      <p>{currentStudy.note}</p>
       <div className="portfolio-diagrams">
-        {PORTFOLIO_FLOOR_PLANS[slug]!.floors.map(floor => <figure key={floor.label}>
+        {currentStudy.floors.map(floor => <figure key={floor.label}>
           <figcaption>{floor.label} · original schematic</figcaption>
           <PortfolioPlanDiagram floor={floor} name={home.name} />
         </figure>)}

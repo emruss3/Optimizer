@@ -43,10 +43,11 @@ function opening(edge: Segment, width: number, swing: boolean, before: boolean) 
 
 function modelOpening(c: StudyOpening) {
   const { x1, x2, y } = c;
+  const side = c.axis === 'y';
   if (c.kind === 'entry') {
-    return opening({ horizontal: true, fixed: y, lo: x1 - .13, hi: x2 + .13 }, x2-x1, true, c.rear === true);
+    return opening({ horizontal: !side, fixed: y, lo: x1 - .13, hi: x2 + .13 }, x2-x1, true, c.rear === true);
   }
-  return <>
+  return <g transform={side ? 'matrix(0 1 1 0 0 0)' : undefined}>
     <line x1={x1} y1={y} x2={x2} y2={y} stroke={PAPER} strokeWidth=".55" />
     {c.kind === 'window'
       ? <g stroke="#4b878e" strokeWidth=".11">
@@ -55,7 +56,7 @@ function modelOpening(c: StudyOpening) {
       </g>
       : <line x1={x1} y1={y} x2={x2} y2={y} stroke={c.kind === 'proposed' ? '#aa5c2c' : '#65706c'}
         strokeWidth=".22" strokeDasharray={c.kind === 'proposed' ? '.47 .24' : undefined} />}
-  </>;
+  </g>;
 }
 
 const feet = (v: number) => {

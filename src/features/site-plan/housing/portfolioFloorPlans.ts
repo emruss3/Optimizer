@@ -13,6 +13,8 @@ export type StudyOpening = {
   x2: number;
   y: number;
   rear?: true;
+  /** With axis y, x1/x2 are depth coordinates and y is the fixed side-wall x. */
+  axis?: 'y';
 };
 export type StudyFloor = {
   label: string;
@@ -29,6 +31,8 @@ export type PortfolioFloorPlan = {
 };
 const r = (name: string, box: Box, kind: Kind = 'day'): StudyRoom => [name, box, kind];
 const o = (kind: StudyOpening['kind'], x1: number, x2: number, y: number): StudyOpening => ({ kind, x1, x2, y });
+
+const sideWindow = (y1: number, y2: number, x: number): StudyOpening => ({ ...o('window', y1, y2, x), axis: 'y' });
 
 const lock: Box[] = [[0,0,20,31],[20,4.6,26,39.6],[26,-.9,51.4,36.1],[51.4,2.15,63.6,38.15]];
 const con: Box[] = [[0,0,17,39],[17,3.08,24.85,40],[24.85,-1.15,44.85,40]];
@@ -136,14 +140,15 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
     }],
   },
   mj01: {
-    revision: 2,
-    note: 'Original four-bedroom layout with a main-level primary suite and three upstairs bedrooms. The widened garage, both front door openings, rear patio entry and rear windows use the same geometry as the revision 2 placement model. This is not a reproduction of the Landon floor plan.',
+    revision: 3,
+    note: 'Original four-bedroom layout with a main-level primary suite and three upstairs bedrooms. The two garage doors, recessed entry, porch, front glazing, rear patio entry and rear openings use the geometry of the revision 3 placement model. This is not a reproduction of the Landon floor plan.',
     floors: [{
       label: 'Main level', shell: dog,
-      porch: [[17.45,-5.4,26.65,1.955],[19.08,-6.78,25,-5.4],[19.6,43.355,27.4,46.8]],
+      porch: [[.22,-4.2,16.8,0],[18.45,-5.4,26.39,1.955],[19.65,-6.78,25.03,-5.4],[19.6,43.355,27.4,46.8]],
       openings: [
-        o('entry',18.84,25.34,1.955),o('garage',30.882,40.288,-.08),o('garage',42.246,51.699,-.08),o('window',3.19,12.54,0),
+        o('entry',20.22,24.6,1.955),o('garage',31.08,40.088,-.08),o('garage',42.446,51.499,-.08),o('window',4.6,12.3,0),
         o('window',4.3,11.3,43.7),{...o('entry',20.3,26.7,43.355),rear:true},o('window',36.3,46.3,43.608),
+        sideWindow(5.2,9.3,0),sideWindow(16.8,19.2,0),sideWindow(32.2,37.5,0),sideWindow(31.1,36.5,52.4),
       ],
       rooms: [
         r('Study',[0,0,12.6,13]),r('Entry gallery',[12.6,0,16.8,13],'circulation'),r('Primary bath',[0,13,12.4,21],'service'),r('Dressing',[0,21,12.4,28],'service'),
@@ -160,8 +165,9 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
     },{
       label: 'Upper level', shell: dog,
       openings: [
-        o('window',5.29,10.79,0),o('window',20.66,27.8,1.955),o('window',36.172,45.919,-.08),
+        o('window',6.47,10.72,0),o('window',20.3,27.87,1.955),o('window',36.5,45.8,-.08),
         o('window',4.6,11.6,43.7),o('window',20.3,26.7,43.355),o('window',37,45.2,43.608),
+        sideWindow(5.2,9.3,0),sideWindow(30.3,34.9,0),sideWindow(5.6,10.65,52.4),sideWindow(30.4,35.5,52.4),
       ],
       rooms: [
         r('Bedroom 2',[0,0,16.8,14],'sleep'),r('West hall',[0,14,16.8,20],'circulation'),

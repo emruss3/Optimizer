@@ -127,7 +127,7 @@ const GARAGE_V2: HomeDesign = {
   },
 };
 export const DOGWOOD_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'mj01')!;
-const DOGWOOD_V2: HomeDesign = {
+export const DOGWOOD_V2: HomeDesign = {
   ...DOGWOOD_V1,
   modelRevision: '2',
   description: 'Original four-bedroom layout study with a first-floor primary suite and widened two-bay garage. Beazer’s Landon drawings are a separate program reference.',
@@ -142,8 +142,22 @@ const DOGWOOD_V2: HomeDesign = {
     sha256: '9556811db1539ab958d0b24f0c070fec2d4b8c6f9e9c6135bea20cfeb86fd019',
   },
 };
+const DOGWOOD_V3: HomeDesign = {
+  ...DOGWOOD_V2,
+  modelRevision: '3',
+  description: 'Original four-bedroom design with the street massing and finishes informed by the selected Landon elevation. The builder’s drawings are a separate reference.',
+  exteriorAsset: {
+    ...DOGWOOD_V2.exteriorAsset!,
+    heightFt: 31.4,
+    screen: [-.82,-6.8,54.12,53.63],
+    entry: [22.34,-6.78],
+    garage: [{ at:[35.584,-.12],width:9.008 }, { at:[46.9725,-.12],width:9.053 }],
+    revisionNote: 'Revision 3 rebuilds the layered roof, limestone arch and full left porch, with proper window and garage recesses. Two front bays share the drive.',
+    sha256: '309e2a978a9be93ddf98b5101e8bb62521e88f9a8a5f36815c4b8d730c56c9a1',
+  },
+};
 export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h =>
-  h === HARDEMAN_GARAGE_V1 ? GARAGE_V2 : h === DOGWOOD_V1 ? DOGWOOD_V2 : h);
+  h === HARDEMAN_GARAGE_V1 ? GARAGE_V2 : h === DOGWOOD_V1 ? DOGWOOD_V3 : h);
 
 export const portfolioPlacementId = (slug: string) =>
   PORTFOLIO_PLACEMENT_DESIGNS.find(home => home.exteriorAsset?.slug === slug)?.id;
