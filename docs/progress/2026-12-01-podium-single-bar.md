@@ -322,3 +322,28 @@ makes the most sense." (ogc 594571, R8, 0.28 ac, one lot on a 53-ft frontage, a 
   with no crossings) skip most polygon clipping. Starter screening: Brittany Park 36 s → 21 s, Nashboro 4 s → 6 s (test
   runner, more positions tried). Picks there are now mostly two-story front-garage homes instead of Lantern on 6 of 10.
 - Test: `housing/frontageDriveway.test.ts` on the captured 594571 plan (`api/__fixtures__/brightwood-594571.json`).
+
+## 2026-12-07 — Homes on street lots: one driveway to the street, across the engine's 0.5-ft seam
+
+The suggested homes left most lots of large street plans empty. 667753 (R6, 30.7 ac, live plan: 114 lots on two
+loops, 55 x 110 ft) had 40 homes and 74 empty lots.
+
+- Cause 1: the engine draws every lot 0.5 ft back from the street right-of-way (all 114 lots, measured in its WKT). A
+  driveway from the garage to the street crossed that sliver, which lies outside both the lot and the right-of-way,
+  and was refused. Only homes that could drive onto the engine's own driveway (which bridges it) fitted, and that
+  driveway is drawn for the engine's narrow 21 x 40 ft pad.
+- Cause 2: a wider house sat across the engine's driveway or met it at an angle.
+- Fix, `housing/placement.ts`:
+  - A lot edge within 1 ft of the right-of-way or a street gets a 1-ft seam that driveways and walks may cross.
+  - The direct pass from 12-04 (frontage lots) now applies to garage homes on mapped streets too. The house gets its
+    own straight driveway to the street, replacing the engine's driveway for that lot. Positions are tried nearest the
+    street first, and the reversed hand is tried when the drawn hand finds no fit. The previous route stays as the
+    fallback.
+- 667753: 40 → 83 homes. Mostly two-story front-garage homes: Elm Bend 20, Crossfield 12, Stonegate 10, Marrow Glen 2;
+  Lantern 32 on the narrower lots.
+- The remaining 31 lots are mostly pie-shaped lots on the inside of the loops. The fit treats both angled back edges as
+  rear lines with the full 20-ft rear setback, which leaves a shallow, tapering envelope. Whether such a lot has two
+  rear lines or one short one is a code-definition question for the owner; it is not loosened here.
+- Delk: three lane lots now get Elm Bend (two-story, garage) instead of Court Cottage.
+- Screening time: Brittany Park 21 → 25 s, Nashboro 6 → 8 s (test runner), same picks.
+- Test: `housing/streetDriveway.test.ts` (fails without the seam).

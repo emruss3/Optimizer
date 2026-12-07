@@ -211,10 +211,11 @@ export function placeHome(
   if (maxHeightFt != null && maxHeightFt > 0 && roofHeight(h) > maxHeightFt)
     return { reason: `The roof height exceeds the recorded ${Number(maxHeightFt.toFixed(2))} ft limit.` };
   try {
-    // a garage home on a frontage lot first gets one driveway straight to the street frontage; when that finds no fit
-    // (a deep flag or access-strip lot), the house may still drive onto the engine's own driveway as before
+    // a garage home first gets its own driveway straight to the street (or, with no mapped street, to the frontage),
+    // in place of the engine's driveway for the lot; when that finds no fit (a deep flag or access-strip lot), the
+    // house may still drive onto the engine's own driveway as before
     const direct = fitHome(h, selected, elements, siteBoundary, maxHeightFt, true);
-    if (direct.placement || !frontageTried.has(direct)) return direct;
+    if (direct.placement || !directTried.has(direct)) return direct;
     const viaStub = fitHome(h, selected, elements, siteBoundary, maxHeightFt, false);
     return viaStub.placement ? viaStub : direct;
   } catch {
@@ -223,14 +224,14 @@ export function placeHome(
     };
   }
 }
-const frontageTried = new WeakSet<FitResult>();
+const directTried = new WeakSet<FitResult>();
 function fitHome(
   h: HomeDesign,
   selected: Element,
   elements: Element[],
   siteBoundary?: Element['geometry'] | null,
   maxHeightFt?: number | null,
-  frontagePass = false,
+  directPass = false,
 ): FitResult {
   if (Boolean(selected.properties.townhome) !== Boolean(h.attached))
     return { reason: h.attached ? 'Choose an attached row home.' : 'Choose a detached house lot.' };
@@ -318,7 +319,8 @@ function fitHome(
   // driveway that's contiguous with proper road frontage"). The parcel edges the stub meets become the vehicle
   // surface, the house's own driveway runs straight to them, and the stub for this lot is replaced.
   const frontageBands: Poly[] = [];
-  if (frontagePass && frontageApproaches.length && site && !requiresAlley && doorAnchors(h).some(a => a.kind === 'garage')) {
+  const garageHome = !h.attached && !requiresAlley && doorAnchors(h).some(a => a.kind === 'garage');
+  if (directPass && garageHome && !mappedStreets.length && frontageApproaches.length && site) {
     const ring = site[0]!;
     const ap = frontageApproaches.flatMap(d => d[0]!);
     const near = [Math.min(...ap.map(p => p[0])) - 2, Math.min(...ap.map(p => p[1])) - 2, Math.max(...ap.map(p => p[0])) + 2, Math.max(...ap.map(p => p[1])) + 2];
@@ -333,11 +335,29 @@ function fitHome(
       frontageBands.push([closed([a2, b2, add(b2, scale(out, 24)), add(a2, scale(out, 24))])]);
     }
   }
-  const frontageMode = frontageBands.length > 0;
-  const streets = mappedStreets.length ? mappedStreets : frontageMode ? frontageBands : frontageApproaches;
+  const streets = mappedStreets.length ? mappedStreets : frontageBands.length ? frontageBands : frontageApproaches;
+  // On mapped streets too (667753, a 114-lot loop plan: 74 lots got no home), the engine's driveway is drawn for its own
+  // narrow pad; a wider house either sat across it or met it at an angle. The direct pass gives the house its own
+  // straight driveway to the street instead.
+  const direct = directPass && garageHome && (mappedStreets.length > 0 || frontageBands.length > 0);
   if (!streets.length) return { reason: 'The scheme has no mapped vehicle approach for a driveway check.' };
   const frontStreets = requiresAlley ? rearLoadFrontStreets : streets;
-  const routeLimit = lot ? polygonClipping.union(snap(lot.poly), ...accessBands.map(snap)) : site ? [site] : null;
+  // The engine draws each lot 0.5 ft back from the street right-of-way (667753: every lot), so a driveway or walk
+  // from the house to the street crossed a sliver outside both and was refused; only homes that could ride onto the
+  // engine's own driveway (which bridges it) fitted. A lot edge within a foot of the right-of-way or a street gets a
+  // 1-ft seam the approaches may cross.
+  const seams: Poly[] = [];
+  if (lot) {
+    const ring = lot.poly[0]!, ways = [...accessBands, ...mappedStreets];
+    const signed = ring.reduce((s, a, i) => { const b = ring[(i + 1) % ring.length]!; return s + a[0] * b[1] - b[0] * a[1]; }, 0);
+    if (ways.length) for (let i = 1; i < ring.length; i++) {
+      const a = ring[i - 1]!, b = ring[i]!;
+      if (dist(a, b) < 0.5 || closest(scale(add(a, b), 0.5), ways).distance > 1) continue;
+      const out = scale(left(unit(diff(b, a))), signed >= 0 ? -1.05 : 1.05);
+      seams.push([closed([a, b, add(b, out), add(a, out)])]);
+    }
+  }
+  const routeLimit = lot ? polygonClipping.union(snap(lot.poly), ...accessBands.map(snap), ...seams.map(snap)) : site ? [site] : null;
   const allParts = local
     .filter(
       ({ el }) =>
@@ -358,7 +378,7 @@ function fitHome(
     .map(({ el, poly: d }) => ({ el, d, near: closest(centre, [d]).distance, recorded: (el.properties.lotId ?? el.properties.forLot) != null }))
     .sort((a, b) => Number(b.recorded) - Number(a.recorded) || a.near - b.near)[0];
   // in frontage mode the lot's stub is replaced by the house's own driveway to the frontage
-  const replacedDrive = frontageMode && ownerDrive && ownerDrive.near < 55 && frontageApproaches.includes(ownerDrive.d) ? ownerDrive : null;
+  const replacedDrive = direct && ownerDrive && ownerDrive.near < 55 ? ownerDrive : null;
   const own = ownerDrive && ownerDrive.near < 55 && !replacedDrive ? ownerDrive.d : null;
   const keptDrives = replacedDrive ? drives.filter(d => d !== replacedDrive.d) : drives;
   // A driveway ending in isolation cannot establish vehicle access.
@@ -412,7 +432,7 @@ function fitHome(
   // A builder flips a plan to suit the lot. On a frontage lot whose street edge is narrower than the buildable land
   // behind it, the garage must sit on the side the frontage is on (3004 Brightwood Ave: a 53-ft frontage on a wedge
   // lot), so the reversed hand is tried when the drawn hand finds no fit. A recorded hand is never flipped.
-  const hands = frontageMode && selected.properties.hand == null && !h.attached ? [recordedReflected, !recordedReflected] : [recordedReflected];
+  const hands = direct && selected.properties.hand == null && !h.attached ? [recordedReflected, !recordedReflected] : [recordedReflected];
   const mainPolys = h.volumes.filter((v) => v.first === 0).map((v) => rect(v.rect));
   const union = polygonClipping
     .union(mainPolys[0]!, ...mainPolys.slice(1))
@@ -439,13 +459,13 @@ function fitHome(
       const local = add(scale(axis, handX(g.point[0])), scale(depth, g.point[1]));
       for (const gap of [0.25, 2, 5, 9, 13, 18, 24]) origins.push(diff(diff(meet, local), scale(out, gap)));
     }
-    for (const offsetY of frontageMode ? depthPositions : positions)
+    for (const offsetY of direct ? depthPositions : positions)
       for (const offsetX of positions)
         origins.push(add(centreOrigin, add(scale(axis, offsetX), scale(depth, offsetY))));
-    // on a frontage lot the house is tried nearest the street first, so it sits at the front setback, not behind it
-    if (frontageMode) {
+    // in the direct pass the house is tried nearest the street first, so it sits at the front setback, not behind it
+    if (direct) {
       const mid = (o: Point) => add(o, add(scale(axis, handX(bx + bw / 2)), scale(depth, by + bd / 2)));
-      const keyed = origins.map(o => ({ o, d: closest(mid(o), frontageBands).distance }));
+      const keyed = origins.map(o => ({ o, d: closest(mid(o), frontStreets).distance }));
       keyed.sort((p, q) => p.d - q.d);
       origins.splice(0, origins.length, ...keyed.map(k => k.o));
     }
@@ -747,6 +767,6 @@ function fitHome(
         ? 'No full-size placement cleared the available footprint, setbacks, rear garage approach and separate front walk.'
         : 'No full-size placement cleared the available footprint, setbacks and mapped approaches. The base scheme is available.',
   };
-  if (frontageMode) frontageTried.add(failed);
+  if (direct) directTried.add(failed);
   return failed;
 }
