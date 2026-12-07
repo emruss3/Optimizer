@@ -4457,7 +4457,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const walls = retainingWallTakeoffQty
       ? { retainingWallSf: retainingWallTakeoffQty.face_sf, retainingWallLf: retainingWallTakeoffQty.length_ft }
       : {};
-    if (sfV1OnSheet && sfV1Summary) return { kind: 'sf' as const, units: sfV1Summary.lots, siteAcres: sfV1Summary.siteAcres, streetFt: sfV1Summary.streetFt, houseInventory: housePricingTakeoff(elements, sfV1Summary.lots), ...walls };
+    if (sfV1OnSheet && sfV1Summary) return { kind: 'sf' as const, units: sfV1Summary.lots, siteAcres: sfV1Summary.siteAcres, streetFt: sfV1Summary.streetFt, houseInventory: housePricingTakeoff(elements, sfV1Summary.lots), ...walls, ...(sfV1Summary.earthworkCy ? { earthworkCy: sfV1Summary.earthworkCy } : {}) };
     if (thV3OnSheet && thV3Summary) return { kind: 'th' as const, units: thV3Summary.homes, siteAcres: thV3Summary.siteAcres, streetFt: thV3Summary.streetFt, unitWidthFt: thV3Summary.unitWFt, houseInventory: housePricingTakeoff(elements, thV3Summary.homes), ...walls };
     // A lot of record can carry one drawn house without a subdivision lot.
     // Its seed reports gross floor area, not conditioned SF for for-sale pricing.

@@ -438,10 +438,54 @@ function referenceGrade(data: MassingData, controls: ReferenceGradeControls): Gr
   return { terrain, pads, padList: [], grading: null };
 }
 
+/** The engine's grading for the plan (fn_sf_v1_plan_core): finished pad elevations, feet, and retaining walls. */
+export interface EngineGrading {
+  padFt?: Readonly<Record<string, number>>;
+  walls?: ReadonlyArray<{ id?: string; path: number[][]; heightM: number }>;
+}
+
+/** A building's pad at the engine's finished elevation where it gave one (metres above the model's zero). */
+function enginePad(survey: Terrain, id: string, fallback: number, engine?: EngineGrading): number {
+  const ft = engine?.padFt?.[id];
+  return typeof ft === 'number' && Number.isFinite(ft) ? (ft - survey.zeroFt) * FT : fallback;
+}
+
+/**
+ * The engine's retaining walls on the finished ground: each face runs along the engine's line, from the lower finished
+ * grade to the higher one measured just either side of it, so the wall stands exactly where the ground steps. A line
+ * where the finished ground does not step (under a quarter metre) draws no wall.
+ */
+function wallsOnGround(shaped: (x: number, y: number) => number, walls: EngineGrading['walls']): GradeWall[] {
+  const out: GradeWall[] = [];
+  const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
+  for (const w of walls ?? []) {
+    const path = w.path.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]);
+    if (path.length < 2) continue;
+    let low = Infinity, high = -Infinity, step = 0;
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1]!, b = path[i]!, dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+      if (!(len > 0.05)) continue;
+      const nx = -dy / len, ny = dx / len, n = Math.max(1, Math.ceil(len / 2));
+      for (let k = 0; k <= n; k++) {
+        const x = a[0] + dx * (k / n), y = a[1] + dy * (k / n);
+        const z1 = shaped(x + nx * 0.6, y + ny * 0.6), z2 = shaped(x - nx * 0.6, y - ny * 0.6);
+        // the step across the line here; the face runs from the lowest foot of it to the highest top
+        const d = Math.abs(z1 - z2);
+        if (d >= 0.25) { step = Math.max(step, d); low = Math.min(low, z1, z2); high = Math.max(high, z1, z2); }
+      }
+    }
+    if (!(step >= 0.25)) continue;
+    const height_ft = tenth(high - low), length_ft = tenth(wallPathLengthM(path));
+    out.push({ path, bottomM: low, topM: high, height_ft, length_ft, face_sf: Math.round(length_ft * height_ft * 10) / 10 });
+  }
+  return out;
+}
+
 /** Shared grading inputs for the section, interactive model and render export. */
 export function gradeMassingSite(data: MassingData): Grade | null {
   if (data.referenceGrade) return referenceGrade(data, data.referenceGrade);
   if (!data.terrain) return null;
+  const engine: EngineGrading = { ...(data.padElevationFt ? { padFt: data.padElevationFt } : {}), ...(data.retainingWalls ? { walls: data.retainingWalls } : {}) };
   const footprints = new Map<string, Array<[number, number]>>();
   for (const slab of data.slabs) {
     if (slab.part === 'detail') continue;
@@ -473,9 +517,9 @@ export function gradeMassingSite(data: MassingData): Grade | null {
   if (lines.length) {
     const streets = data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3);
     const others = data.polygons.filter(q => graded(q) && !['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3);
-    return gradeDesigned(data.terrain, buildings, streets, others, lines);
+    return gradeDesigned(data.terrain, buildings, streets, others, lines, STREET_STANDARDS, engine);
   }
-  return gradeSite(data.terrain, buildings, paved, data.structures ?? []);
+  return gradeSite(data.terrain, buildings, paved, data.structures ?? [], engine);
 }
 
 /** The planting strip beyond a building's walk, level with it, metres: about one cell of the lattice the live view lays
@@ -511,7 +555,7 @@ function apronAt(buildings: Array<{ ring: Array<[number, number]>; apronM?: numb
 export function gradeDesigned(
   survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>,
   streets: Array<Array<[number, number]>>, others: Array<Array<[number, number]>>, lines: Array<{ id: string; line: Array<[number, number]>; privateLane?: boolean }>,
-  std = STREET_STANDARDS,
+  std = STREET_STANDARDS, engine?: EngineGrading,
 ): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
@@ -561,6 +605,9 @@ export function gradeDesigned(
     if (g >= rule) return Math.min(g, top);
     return rule - g <= std.padFillMaxM ? rule : g;
   });
+  // the engine graded the lots itself (its pads, drives at 12% or less, walls where tie-ins do not meet): its pad
+  // elevations stand where it gave them
+  buildings.forEach((b, i) => { level[i] = enginePad(survey, b.id, level[i]!, engine); });
   const pads = new Map<string, number>();
   buildings.forEach((b, i) => pads.set(b.id, level[i]!));
   const bboxes = buildings.map(b => [Math.min(...b.ring.map(q => q[0])), Math.max(...b.ring.map(q => q[0])), Math.min(...b.ring.map(q => q[1])), Math.max(...b.ring.map(q => q[1]))] as const);
@@ -591,26 +638,26 @@ export function gradeDesigned(
     }
     const apron = onApron(x, y);
     if (apron != null) return level[apron]!;
-    let lo = -Infinity, hi = Infinity;
+    // each finished surface within reach holds the ground to its tie-in; the nearest one is remembered for a conflict
+    let lo = -Infinity, hi = Infinity, nearZ = e, nearD = Infinity;
+    const hold = (z: number, d: number) => { lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run); if (d < nearD) { nearD = d; nearZ = z; } };
     if (ns && st.dOut <= std.verge.widthM) return ns.z + std.curbM + std.verge.slope * Math.max(0, st.dOut);
     for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
       const b = g.boxes[i]!;
       if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
       const d = awayFrom(x, y, g.rings[i]!);
-      if (d <= reach) { const z = g.z(x, y); lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run); }
+      if (d <= reach) hold(g.z(x, y), d);
     }
-    if (ns && st.dOut <= std.verge.widthM + reach) {
-      const top = ns.z + std.curbM + std.verge.slope * std.verge.widthM, d = st.dOut - std.verge.widthM;
-      lo = Math.max(lo, top - d / run); hi = Math.min(hi, top + d / run);
-    }
+    if (ns && st.dOut <= std.verge.widthM + reach) hold(ns.z + std.curbM + std.verge.slope * std.verge.widthM, st.dOut - std.verge.widthM);
     for (let i = 0; i < buildings.length; i++) {
       const b = bboxes[i]!;
       if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
       const d = Math.max(0, awayFrom(x, y, buildings[i]!.ring) - (buildings[i]!.apronM ?? 0));
-      if (d <= reach) { lo = Math.max(lo, level[i]! - d / run); hi = Math.min(hi, level[i]! + d / run); }
+      if (d <= reach) hold(level[i]!, d);
     }
-    // where two tie-ins disagree a wall would stand between them: the picture takes the middle
-    if (lo > hi) return (lo + hi) / 2;
+    // where two tie-ins cannot meet, a retaining wall stands between them: the ground follows the nearer finished surface
+    // on its tie-in and steps at the wall (it used to take the middle, which ran a slope through both pads)
+    if (lo > hi) return Math.min(nearZ + nearD / run, Math.max(nearZ - nearD / run, e));
     return Math.min(hi, Math.max(lo, e));
   };
   // the cut and fill, read on a 4 m lattice over the work and its tie-in reach (the surface itself is exact at each point)
@@ -640,8 +687,9 @@ export function gradeDesigned(
     deepest_cut_ft: tenth(Math.max(0, under[i]!.high - level[i]!)), deepest_fill_ft: tenth(Math.max(0, level[i]! - under[i]!.low)),
   }));
   const steepest = Math.max(0, ...profiles.map(p => p.maxGrade));
+  const walls = wallsOnGround(shaped, engine?.walls);
   return {
-    terrain, pads, padList, profiles,
+    terrain, pads, padList, profiles, ...(walls.length ? { walls } : {}),
     grading: {
       rule: `Assumed for the picture, not a construction drawing: each street is profiled along its centreline, no steeper than ${Math.round(std.maxGrade * 100)}%, with vertical curves of K ${std.kCrestFt} at crests and ${std.kSagFt} at sags (AASHTO, 30 mph); a ${Math.round(std.crownM / 0.0254)} in crown, a ${Math.round(std.curbM / 0.0254)} in curb and the walk at ${Math.round(std.verge.slope * 100)}% behind it; pads set ${Math.round(std.padRiseM / 0.0254)} in plus ${Math.round(std.padRisePct * 100)}% above the street at the frontage; the ground tied back at ${std.tieInRun}:1.`,
       existing_slope_pct: 0,
@@ -686,7 +734,7 @@ export function awayFrom(x: number, y: number, ring: Array<[number, number]>): n
  * the nearer finished surface wins, so the picture shows a retaining wall /
  * grade break instead of inventing a lawn ramp.
  */
-export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>, paved: Array<Array<[number, number]>>, structures: string[][] = []): Grade {
+export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>, paved: Array<Array<[number, number]>>, structures: string[][] = [], engine?: EngineGrading): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
   const under = buildings.map(b => {
@@ -737,6 +785,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     const shared = list.reduce((s, i) => s + under[i]!.mean, 0) / list.length;
     for (const i of list) level[i] = shared;
   }
+  buildings.forEach((bd, i) => { level[i] = enginePad(survey, bd.id, level[i]!, engine); });
   buildings.forEach((bd, i) => pads.set(bd.id, level[i]!));
   const padList = buildings.map((bd, i) => ({
     building: bd.id, pad_elevation_ft: el(level[i]!), lowest_ground_ft: el(under[i]!.low), highest_ground_ft: el(under[i]!.high),
@@ -773,7 +822,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     // paved, take only the pad-side band (zPad ∓ d/run), not the nearer of the
     // two surfaces (which jumped halfway and left the wall standing alone).
     let lo = -Infinity, hi = Infinity;
-    let padLo = -Infinity, padHi = Infinity, hasPad = false;
+    let padLo = -Infinity, padHi = Infinity, hasPad = false, nearZ = 0, nearD = Infinity;
     if (hasPlane) {
       for (let i = 0; i < pavedRings.length; i++) {
         const bb = pBoxes[i]!;
@@ -792,7 +841,11 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
       const z = level[i]!;
       lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run);
       padLo = Math.max(padLo, z - d / run); padHi = Math.min(padHi, z + d / run); hasPad = true;
+      if (d < nearD) { nearD = d; nearZ = z; }
     }
+    // two pads whose tie-ins cannot meet: the ground follows the nearer pad and steps on the line between them, where
+    // the retaining wall stands (it used to ramp from the lower pad and step at the higher pad's edge)
+    if (padLo > padHi) return Math.min(nearZ + nearD / run, Math.max(nearZ - nearD / run, e));
     if (lo > hi) return hasPad ? Math.min(padHi, Math.max(padLo, e)) : e;
     if (!(lo > -Infinity) && !(hi < Infinity)) return e;
     return Math.min(hi, Math.max(lo, e));
@@ -899,9 +952,10 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     },
     elevationFt: (x, y) => survey.zeroFt + shaped(x, y) / FT,
   };
+  const allWalls = [...walls, ...wallsOnGround(shaped, engine?.walls)];
   return {
     terrain, pads, padList,
-    ...(walls.length ? { walls } : {}),
+    ...(allWalls.length ? { walls: allWalls } : {}),
     grading: {
       rule: `Assumed for the picture, not a grading plan: paved areas stand on one even surface fitted to the existing ground, no steeper than ${Math.round(GRADE_MAX * 100)}%; each building's pad is level on the ground under it; the ground ties back at ${TIE_IN_RUN}:1, and where that will not fit a retaining wall / grade break stands at the paved edge.`,
       existing_slope_pct: Math.round(natural * 1000) / 10,

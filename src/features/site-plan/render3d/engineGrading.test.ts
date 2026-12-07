@@ -1,0 +1,40 @@
+/**
+ * The engine's grading in the 3D (owner, 12-07, 2601 Osage St: "I thought we had a cut/fill and retaining wall model site
+ * up in our site planner? ... You can't build a house like either of these"): each house pad at the engine's finished
+ * elevation, and the engine's retaining walls standing where the finished ground steps.
+ */
+import { describe, expect, it } from 'vitest';
+import { gradeSite, retainingWallTakeoff, type Terrain } from './terrain';
+
+const FT = 0.3048;
+// a hillside rising 1 m for every 5 m east (20%)
+const slope: Terrain = {
+  heightAt: (x: number) => x * 0.2, outside: () => 0, zeroFt: 400,
+  elevationFt: (x: number) => 400 + (x * 0.2) / FT, source: 'test', samples: 1, rangeFt: [380, 420],
+};
+const box = (x: number, y: number, w: number, d: number): Array<[number, number]> => [[x, y], [x + w, y], [x + w, y + d], [x, y + d]];
+
+describe('the engine grading in the 3D', () => {
+  it('seats each pad at the engine elevation instead of the mean of the ground under it', () => {
+    const plain = gradeSite(slope, [{ id: 'a', ring: box(0, 0, 10, 10) }], []);
+    const graded = gradeSite(slope, [{ id: 'a', ring: box(0, 0, 10, 10) }], [], [], { padFt: { a: 404 } });
+    expect(plain.pads.get('a')).toBeCloseTo(0.8, 1);
+    expect(graded.pads.get('a')).toBeCloseTo(4 * FT, 3);
+    expect(graded.terrain.heightAt(5, 5)).toBeCloseTo(4 * FT, 3);
+  });
+
+  it('stands an engine wall where two pads at different levels meet, and prices its face', () => {
+    // two pads 2 m apart, 2 m different in level: a 3:1 slope cannot join them, so a wall stands on the line between
+    const buildings = [{ id: 'low', ring: box(0, 0, 10, 10) }, { id: 'high', ring: box(12, 0, 10, 10) }];
+    const padFt = { low: 400, high: 400 + 2 / FT };
+    const wall = { path: [[11, -2], [11, 12]], heightM: 2 };
+    const g = gradeSite(slope, buildings, [], [], { padFt, walls: [wall] });
+    const engineWalls = (g.walls ?? []).filter(w => w.path[0]![0] === 11);
+    expect(engineWalls).toHaveLength(1);
+    expect(engineWalls[0]!.topM - engineWalls[0]!.bottomM).toBeGreaterThan(1);
+    expect(retainingWallTakeoff(g.walls).face_sf).toBeGreaterThan(0);
+    // where the ground does not step there is no wall
+    const flat = gradeSite(slope, buildings, [], [], { padFt: { low: 400, high: 400 }, walls: [wall] });
+    expect((flat.walls ?? []).filter(w => w.path[0]![0] === 11)).toHaveLength(0);
+  });
+});
