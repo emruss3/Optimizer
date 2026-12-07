@@ -156,8 +156,126 @@ const DOGWOOD_V3: HomeDesign = {
     sha256: '309e2a978a9be93ddf98b5101e8bb62521e88f9a8a5f36815c4b8d730c56c9a1',
   },
 };
-export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h =>
-  h === HARDEMAN_GARAGE_V1 ? GARAGE_V2 : h === DOGWOOD_V1 ? DOGWOOD_V3 : h);
+export const STATION_CREEK_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'ga02')!;
+const STATION_CREEK_V2: HomeDesign = {
+  ...STATION_CREEK_V1,
+  modelRevision: '2',
+  description: 'Original four-bedroom family home with a front two-car garage, open living space, and upstairs bedrooms. The Edmon floor plan is a separate reference.',
+  exteriorAsset: {
+    ...STATION_CREEK_V1.exteriorAsset!,
+    screen: [-.73,-6.9,35.1,54],
+    revisionNote: 'Revision 2 adds the modeled back windows, dining doors and patio landing shown on the original floor study.',
+    sha256: '7369df15fec8fa4eeccdeb69a83c7eebf74c4b9f042553402d680c1bc031be62',
+  },
+};
+export const GLADEVIEW_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'mj02')!;
+const GLADEVIEW_V2: HomeDesign = {
+  ...GLADEVIEW_V1,
+  modelRevision: '2',
+  description: 'Original layout with a main-level primary suite, attached front two-car garage, three upstairs bedrooms and a game room. The Calderwood brochure is a separate reference.',
+  exteriorAsset: {
+    ...GLADEVIEW_V1.exteriorAsset!,
+    screen: [-.92,-5,50.86,53.08],
+    revisionNote: 'Revision 2 adds new back windows, dining doors and patio landing to match the original schematic.',
+    sha256: '860c624254e70b63e7ac801b015791b76aae7c88c8f9897c5016b1012763c139',
+  },
+};
+export const BELMONT_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'gh02')!;
+const BELMONT_V2: HomeDesign = {
+  ...BELMONT_V1,
+  modelRevision: '2',
+  description: 'Original two-bedroom terrace home with a separate front entry, a two-car garage and rear windows serving the guest room, primary bedroom and galleries.',
+  exteriorAsset: {
+    ...BELMONT_V1.exteriorAsset!,
+    revisionNote: 'Placement revision 2 keeps the separate front entry and two-car driveway. Four rear windows follow the original two-level layout without expanding the placement envelope.',
+    sha256: 'c667c952ef5d184204fa027d4e0b1317e88a04215cbefb7227c4fd2acb0fd25c',
+  },
+};
+export const CONAR_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'fr01')!;
+const CONAR_V2: HomeDesign = {
+  ...CONAR_V1,
+  modelRevision: '2',
+  cars: 3,
+  description: 'Original four-bedroom concept with a working porch entry, rear mudroom door, and detached three-car alley garage. This is not the Sara Ann reference plan.',
+  volumes: CONAR_V1.volumes.map((v,i) => ({ ...v, rect: [
+    [0,0,17,39],[17,3,8,38],[25,-1.15,21,42.15],[12,45,34,24],
+  ][i]! as Rect })),
+  exteriorAsset: {
+    ...CONAR_V1.exteriorAsset!,
+    entry: [29.775,-11.768],
+    garage: [{ at:[23,69],width:16,face:'back' },{ at:[38,69],width:9,face:'back' }],
+    revisionNote: 'Placement revision 2 has the oak portico entry, rear mudroom access and a double plus single garage opening that both face the alley.',
+    sha256: '861b6fca04ffd34d3be603b2642d9798c6c526495e28f4370d530885dcc93513',
+  },
+};
+export const HARPETH_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'br02')!;
+export const PADDOCK_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'ga01')!;
+const HARPETH_V2: HomeDesign = {
+  ...HARPETH_V1,
+  modelRevision: '2',
+  description: 'Original five-bedroom schematic with both a primary and guest suite on the main floor. The detached garage is served by a side court.',
+  exteriorAsset: {
+    ...HARPETH_V1.exteriorAsset!,
+    revisionNote: 'Revision 2 adds garden exits, side and rear windows, and a pedestrian entry to the detached garage.',
+    sha256: '982b8e8b98af71f3886e25322a37f8ba39675d670115c298fe5630f6240e75fe',
+  },
+};
+const PADDOCK_V2: HomeDesign = {
+  ...PADDOCK_V1,
+  modelRevision: '2',
+  description: 'Original three-bedroom schematic with a rear garden entry. A detached two-car garage opens onto the side court.',
+  volumes: [PADDOCK_V1.volumes[0]!, { ...PADDOCK_V1.volumes[1]!, rect: [4,46,24,24] }],
+  exteriorAsset: {
+    ...PADDOCK_V1.exteriorAsset!,
+    screen: [-1.2,-10,30.6,80.7],
+    garage: [{ at:[28,58],width:16,face:'right' }],
+    court: { apron:[28,46,26,24],driveStart:[47,46],driveWidth:13 },
+    revisionNote: 'Revision 2 sets the garage back four feet for separate pedestrian access and adds side and rear openings.',
+    sha256: '4cb40a443ffdc23ebe5e2ef93dc80f8e744e37768beb94f221ff037ca2f3b80f',
+  },
+};
+export const LOCKWOOD_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'br01')!;
+const LOCKWOOD_V2: HomeDesign = {
+  ...LOCKWOOD_V1,
+  modelRevision: '2',
+  description: 'Original layout with an oak kitchen entry and rear windows that align with the room plan. A detached two-car garage retains its fitted side court.',
+  exteriorAsset: {
+    ...LOCKWOOD_V1.exteriorAsset!,
+    revisionNote: 'Placement revision 2 aligns the rear kitchen entry and rear window positions to the original schematic. The side-load garage and its court retain their tested positions.',
+    sha256: '6f43325761088dfaffa3d39ba7b0f11035201c52cf5e094b6ed96fa49f3586d6',
+  },
+};
+export const WARWICK_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'gh01')!;
+const WARWICK_V2: HomeDesign = {
+  ...WARWICK_V1,
+  modelRevision: '2',
+  parking: 'front',
+  access: 'An attached two-car garage sits behind the front gables, reached by a straight street driveway. The original entry walk is separate.',
+  description: 'Original five-bedroom Tudor with first-floor primary and guest rooms, and an attached recessed two-car garage. The original property drawings are separate references.',
+  volumes: [
+    [0,0,28,46], [28,7.6,9.2,35.1], [37.2,-9.6,26,41.1], [63.2,16,24,25.5],
+  ].map(rect => ({ ...WARWICK_V1.volumes[0]!, rect:rect as Rect })),
+  exteriorAsset: {
+    ...WARWICK_V1.exteriorAsset!,
+    screen: [-.83,-11.03,88.86,60.53],
+    garage: [{ at:[75.2,16],width:18,face:'front' }],
+    revisionNote: 'Revision 2 retains the glazed Tudor frontage and replaces the legacy side and alley openings with one recessed street-facing garage attached through the mudroom.',
+    sha256: 'e110624599bf7e5212aa8a80946e12e000ddab38b5c2ebc98e04ba24ad9846cb',
+  },
+};
+const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
+  [HARDEMAN_GARAGE_V1, GARAGE_V2],
+  [DOGWOOD_V1, DOGWOOD_V3],
+  [STATION_CREEK_V1, STATION_CREEK_V2],
+  [GLADEVIEW_V1, GLADEVIEW_V2],
+  [BELMONT_V1, BELMONT_V2],
+  [CONAR_V1, CONAR_V2],
+  [HARPETH_V1, HARPETH_V2],
+  [PADDOCK_V1, PADDOCK_V2],
+  [LOCKWOOD_V1, LOCKWOOD_V2],
+  [WARWICK_V1, WARWICK_V2],
+]);
+export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h => CURRENT_PORTFOLIO_RELEASES.get(h) ?? h);
 
 export const portfolioPlacementId = (slug: string) =>
   PORTFOLIO_PLACEMENT_DESIGNS.find(home => home.exteriorAsset?.slug === slug)?.id;

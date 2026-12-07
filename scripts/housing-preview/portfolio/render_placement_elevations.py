@@ -1,8 +1,10 @@
 """Render true orthographic elevations from the GLBs used in 3D lot placement.
 
 blender -b --python-exit-code 1 --python render_placement_elevations.py -- PLACEMENT_DIR SLUG [SLUG ...]
-Requires Blender with the Cycles CPU renderer. Writes WebP images
+Requires Blender with the Cycles CPU renderer. Writes WebP images. Set
+PORTFOLIO_ELEVATION_SAMPLES to use more Cycles samples.
 """
+import os
 import pathlib
 import sys
 import bpy
@@ -37,7 +39,7 @@ for entry in slugs:
     scene.camera = camera
     camera.data.type = 'ORTHO'
     scene.render.engine = 'CYCLES'
-    scene.cycles.samples = 48
+    scene.cycles.samples = int(os.environ.get('PORTFOLIO_ELEVATION_SAMPLES', '48'))
     scene.cycles.use_denoising = False
     scene.render.threads_mode = 'FIXED'
     scene.render.threads = 4

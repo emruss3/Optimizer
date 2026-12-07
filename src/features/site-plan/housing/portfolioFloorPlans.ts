@@ -1,8 +1,13 @@
+import { ESTATE_PORTFOLIO_FLOOR_PLANS } from './estatePortfolioFloorPlans';
+import { WARWICK_FLOOR_PLAN } from './warwickPortfolioFloorPlan';
+
 /**
  * Original schematic layouts drawn inside the authored exterior envelopes.
  * Coordinates are model feet, with street-to-rear along +y. These are not source plans.
  * Rooms represent wall centerline regions, not net clear dimensions.
  */
+import { BELMONT_FLOOR_PLAN } from './portfolioBelmontFloorPlan';
+
 export type Box = readonly [left: number, front: number, right: number, rear: number];
 type Kind = 'day' | 'sleep' | 'service' | 'circulation' | 'stair' | 'garage';
 export type StudyRoom = readonly [name: string, box: Box, kind: Kind];
@@ -12,9 +17,12 @@ export type StudyOpening = {
   x1: number;
   x2: number;
   y: number;
+  /** With axis y, the span is along y and y carries the fixed x. */
+  axis?: 'y';
   rear?: true;
   /** With axis y, x1/x2 are depth coordinates and y is the fixed side-wall x. */
   axis?: 'y';
+  motion?: 'slide';
 };
 export type StudyFloor = {
   label: string;
@@ -23,6 +31,9 @@ export type StudyFloor = {
   links: readonly Link[];
   openings: readonly StudyOpening[];
   porch?: readonly Box[];
+  stairLayout?: 'return';
+  courts?: readonly Box[];
+  accessory?: readonly { label: string; box: Box; openings: readonly StudyOpening[] }[];
 };
 export type PortfolioFloorPlan = {
   note: string;
@@ -35,23 +46,26 @@ const o = (kind: StudyOpening['kind'], x1: number, x2: number, y: number): Study
 const sideWindow = (y1: number, y2: number, x: number): StudyOpening => ({ ...o('window', y1, y2, x), axis: 'y' });
 
 const lock: Box[] = [[0,0,20,31],[20,4.6,26,39.6],[26,-.9,51.4,36.1],[51.4,2.15,63.6,38.15]];
-const con: Box[] = [[0,0,17,39],[17,3.08,24.85,40],[24.85,-1.15,44.85,40]];
+const con: Box[] = [[0,0,17,39],[17,3,25,41],[25,-1.15,46,41]];
 const hard: Box[] = [[0,0,31,38]];
 const dog: Box[] = [[0,0,16.8,43.7],[16.8,1.955,30.2,43.355],[30.2,-.08,52.4,43.608]];
 
 export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> = {
+  gh02: BELMONT_FLOOR_PLAN,
+  ...ESTATE_PORTFOLIO_FLOOR_PLANS,
   br01: {
-    revision: 1,
-    note: 'The entry lands in the rebuilt oak opening. The narrow connector links the west wing to the central rooms. The chimney wing stays single-story. Garage location is not established by the exterior model.',
+    revision: 2,
+    note: 'Original schematic, not the Witherspoon plan. The doors and rear window groups match the revision 2 house mesh, including the bedroom, flex room and privacy glazing. The chimney wing stays single-story. The detached two-car side-load garage and its court are shown in the access diagram.',
     floors: [{
       label: 'Main level', shell: [...lock,[63.6,4.1,76.2,28.1]],
-      porch: [[42.43,-4.55,49.7,-.9],[42.75,-5.93,48.9,-4.55]],
-      openings: [o('entry',42.43,46.1,-.9),o('window',27.61,39.34,-.9),o('window',5.86,15.94,0),o('window',53.21,61.92,2.15)],
+      porch: [[42.43,-4.55,49.7,-.9],[42.75,-5.93,48.9,-4.55],[42.09,36.1,46.71,38.35]],
+      openings: [o('entry',42.43,46.1,-.9),o('window',27.61,39.34,-.9),o('window',5.86,15.94,0),o('window',53.21,61.92,2.15),o('window',65.86,70.34,4.1),
+        o('window',5.4,14.6,31),o('window',30,38.2,36.1),{...o('entry',42.6,46.2,36.1),rear:true},o('window',53.4,61.6,38.15)],
       rooms: [
         r('Living',[0,0,20,17]),r('Dining',[0,17,20,31]),r('Coats',[20,4.6,26,10],'service'),
         r('West gallery',[20,10,26,25],'circulation'),r('Pantry',[20,25,26,33],'service'),r('Utility',[20,33,26,39.6],'service'),
-        r('Great room',[26,-.9,40,15]),r('Library',[26,15,40,25]),r('Kitchen',[26,25,51.4,36.1]),
-        r('Foyer',[40,-.9,51.4,12],'circulation'),r('Stair',[40,12,46,25],'stair'),r('Cross hall',[46,12,51.4,25],'circulation'),
+        r('Great room',[26,-.9,40.4,15]),r('Library',[26,15,40.4,25]),r('Kitchen',[26,25,51.4,36.1]),
+        r('Foyer',[40.4,-.9,51.4,12],'circulation'),r('Stair',[40.4,12,46,25],'stair'),r('Cross hall',[46,12,51.4,25],'circulation'),
         r('East gallery',[51.4,2.15,63.6,16],'circulation'),r('Study',[51.4,16,63.6,28.1]),r('Flex',[51.4,28.1,63.6,38.15]),
         r('Guest room',[63.6,4.1,76.2,20],'sleep'),r('Guest bath',[63.6,20,71.6,28.1],'service'),r('Closet',[71.6,20,76.2,28.1],'service'),
       ],
@@ -61,13 +75,14 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
         ['Study','Flex'],['Guest room','Guest bath'],['Guest room','Closet']],
     },{
       label: 'Upper level', shell: lock,
-      openings: [o('window',27.61,40,-.9),o('window',44.66,47.26,-.9),o('window',7.04,13.04,0),o('window',53.21,61.92,2.15)],
+      openings: [o('window',27.61,40.34,-.9),o('window',44.66,47.26,-.9),o('window',7.06,13.04,0),o('window',53.21,61.92,2.15),
+        o('window',5.4,14.6,31),o('window',43,48.8,36.1),o('window',54.4,60.6,38.15)],
       rooms: [
         r('Bedroom 2',[0,0,20,16],'sleep'),r('Bedroom 3',[0,20,20,31],'sleep'),r('West hall',[0,16,20,20],'circulation'),
         r('Bridge',[20,4.6,26,25],'circulation'),r('Shared bath',[20,25,26,33],'service'),r('Storage',[20,33,26,39.6],'service'),
-        r('Bedroom 4',[26,-.9,40,15],'sleep'),r('West landing',[26,15,40,25],'circulation'),r('Laundry',[26,25,34,36.1],'service'),
-        r('Bath 2',[34,25,40,36.1],'service'),r('Upper lounge',[40,-.9,51.4,12]),r('Stair',[40,12,46,25],'stair'),
-        r('Cross hall',[46,12,51.4,25],'circulation'),r('Rear landing',[40,25,51.4,36.1],'circulation'),
+        r('Bedroom 4',[26,-.9,40.4,15],'sleep'),r('West landing',[26,15,40.4,25],'circulation'),r('Laundry',[26,25,34,36.1],'service'),
+        r('Bath 2',[34,25,40.4,36.1],'service'),r('Upper lounge',[40.4,-.9,51.4,12]),r('Stair',[40.4,12,46,25],'stair'),
+        r('Cross hall',[46,12,51.4,25],'circulation'),r('Rear landing',[40.4,25,51.4,36.1],'circulation'),
         r('Primary suite',[51.4,2.15,63.6,21],'sleep'),r('Dressing',[51.4,21,63.6,28],'service'),r('Primary bath',[51.4,28,63.6,38.15],'service'),
       ],
       links: [['West hall','Bedroom 2'],['West hall','Bedroom 3'],['West hall','Bridge'],['Bridge','West landing'],['Bridge','Shared bath'],
@@ -77,36 +92,38 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
     }],
   },
   fr01: {
-    revision: 1,
-    note: 'The gallery and stairs are modeled. The proposed entry uses the existing tall glazing bay behind the portico. That opening still needs to become a door in the exterior model. No integrated garage is shown.',
+    revision: 2,
+    note: 'Original four-bedroom layout with two ground-floor suites. The oak entry, mudroom door and rear window sizes follow the placed model. Its detached three-car garage and alley thresholds appear in the access diagram. This is not the Sara Ann plan.',
     floors: [{
       label: 'Main level', shell: con,
-      porch: [[24.5,-9.7,52.3,-1.15],[44.85,-1.15,52.3,7.6],[26.1,-11.8,33.45,-9.7]],
-      openings: [o('proposed',30,33,-1.15),o('window',35.46,41.84,-1.15),o('window',6.16,12.14,0)],
+      porch: [[24.5,-9.7,52.3,-1.15],[46,-1.15,52.3,7.6],[26.1,-11.8,33.45,-9.7],[19.53,41,24.02,44]],
+      openings: [o('entry',29.65,33.45,-1.15),o('window',35.46,41.84,-1.15),o('window',6.16,12.14,0),
+        o('window',4.5,12.5,39),{...o('entry',20,23.55,41),rear:true},o('window',32,41,41)],
       rooms: [
-        r('Living',[0,0,17,18]),r('Dining',[0,18,17,28]),r('Kitchen',[0,28,17,39]),
-        r('Gallery hall',[17,3.08,24.85,25],'circulation'),r('Pantry',[17,25,24.85,32],'service'),r('Utility',[17,32,24.85,40],'service'),
-        r('Foyer',[24.85,-1.15,34,12],'circulation'),r('Study',[34,-1.15,44.85,12]),r('Stair',[24.85,12,30.5,25],'stair'),
-        r('Center hall',[30.5,12,36,25],'circulation'),r('Powder',[36,12,44.85,19],'service'),r('Coats',[36,19,44.85,25],'service'),
-        r('Family room',[24.85,25,44.85,40]),
+        r('Guest suite',[5.5,0,17,13.5],'sleep'),r('Guest bath',[0,0,5.5,8.5],'service'),r('Guest closet',[0,8.5,5.5,13.5],'service'),
+        r('Primary bath',[0,13.5,8,23],'service'),r('Primary dressing',[8,13.5,17,23],'service'),
+        r('Primary bedroom',[0,23,17,39],'sleep'),r('Gallery hall',[17,3,25,33],'circulation'),r('Mudroom',[17,33,25,41],'service'),
+        r('Foyer',[25,-1.15,35,11],'circulation'),r('Living room',[35,-1.15,46,11]),r('Stair',[25,11,31,24],'stair'),
+        r('Center hall',[31,11,37,24],'circulation'),r('Den',[37,11,46,24]),r('Kitchen and dining',[25,24,46,41]),
       ],
-      links: [['Foyer','Study'],['Foyer','Gallery hall'],['Foyer','Center hall'],['Center hall','Stair'],['Center hall','Powder'],
-        ['Center hall','Coats'],['Center hall','Family room'],['Gallery hall','Living'],['Gallery hall','Dining'],['Dining','Kitchen'],
-        ['Gallery hall','Pantry'],['Pantry','Kitchen'],['Kitchen','Utility'],['Pantry','Family room'],['Utility','Family room']],
+      links: [['Foyer','Living room'],['Foyer','Gallery hall'],['Foyer','Center hall'],['Center hall','Stair'],
+        ['Center hall','Den'],['Center hall','Kitchen and dining'],['Living room','Den'],['Gallery hall','Guest suite'],
+        ['Guest suite','Guest bath'],['Guest suite','Guest closet'],['Gallery hall','Primary bedroom'],
+        ['Primary bedroom','Primary dressing'],['Primary dressing','Primary bath'],['Gallery hall','Mudroom'],['Mudroom','Kitchen and dining']],
     },{
       label: 'Upper level', shell: con,
-      openings: [o('window',6.87,13.33,0),o('window',33.36,38.94,-1.15),o('window',21.75,24.85,3.08)],
+      openings: [o('window',6.87,13.33,0),o('window',33.36,38.94,-1.15),o('window',21.75,24.85,3),o('window',5,12,39),o('window',32,40,41)],
       rooms: [
-        r('Bedroom 2',[0,0,17,14],'sleep'),r('West hall',[0,14,17,19],'circulation'),r('Bedroom 3',[0,19,17,33],'sleep'),
-        r('Closets',[0,33,17,39],'service'),r('Gallery landing',[17,3.08,24.85,25],'circulation'),r('Shared bath',[17,25,24.85,32],'service'),
-        r('Laundry',[17,32,24.85,40],'service'),r('Bedroom 4',[24.85,-1.15,44.85,12],'sleep'),r('Stair',[24.85,12,30.5,25],'stair'),
-        r('Center landing',[30.5,12,36,25],'circulation'),r('Bath 2',[36,12,44.85,19],'service'),r('Linen',[36,19,44.85,25],'service'),
-        r('Rear hall',[24.85,25,35,40],'circulation'),r('Bedroom 5',[35,25,44.85,40],'sleep'),
+        r('Bedroom 3',[0,0,17,14],'sleep'),r('West hall',[0,14,17,19],'circulation'),r('Bath 3',[0,19,7,25],'service'),
+        r('Linen closet',[7,19,12.5,25],'service'),r('Loft hall',[12.5,19,17,25],'circulation'),r('Flex loft',[0,25,17,39]),
+        r('Gallery landing',[17,3,25,24],'circulation'),r('Laundry',[17,24,25,33],'service'),r('Storage',[17,33,25,41],'service'),
+        r('Upper lounge',[25,-1.15,46,11]),r('Stair',[25,11,31,24],'stair'),r('Center landing',[31,11,37,24],'circulation'),
+        r('Bath 4',[37,11,46,24],'service'),r('Dressing',[25,24,30,41],'service'),r('Bedroom 4',[30,24,46,41],'sleep'),
       ],
-      links: [['West hall','Bedroom 2'],['West hall','Bedroom 3'],['Bedroom 3','Closets'],['West hall','Gallery landing'],
-        ['Gallery landing','Bedroom 4'],['Gallery landing','Stair'],['Stair','Center landing'],['Center landing','Bedroom 4'],
-        ['Center landing','Bath 2'],['Center landing','Linen'],['Center landing','Rear hall'],['Rear hall','Shared bath'],
-        ['Rear hall','Laundry'],['Rear hall','Bedroom 5']],
+      links: [['West hall','Bedroom 3'],['West hall','Bath 3'],['West hall','Linen closet'],['West hall','Gallery landing'],['West hall','Loft hall'],['Loft hall','Flex loft'],
+        ['Gallery landing','Upper lounge'],['Gallery landing','Stair'],['Stair','Center landing'],['Center landing','Upper lounge'],
+        ['Center landing','Bath 4'],['Center landing','Bedroom 4'],['Bedroom 4','Dressing'],['Gallery landing','Laundry'],
+        ['Laundry','Storage']],
     }],
   },
   fr02: {
@@ -139,6 +156,7 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
         ['Upper hall','Landing'],['Bedroom 4','Landing'],['Landing','Flex room']],
     }],
   },
+  gh01: WARWICK_FLOOR_PLAN,
   mj01: {
     revision: 3,
     note: 'Original four-bedroom layout with a main-level primary suite and three upstairs bedrooms. The two garage doors, recessed entry, porch, front glazing, rear patio entry and rear openings use the geometry of the revision 3 placement model. This is not a reproduction of the Landon floor plan.',
@@ -179,6 +197,89 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
       links: [['West hall','Bedroom 2'],['West hall','Stair'],['West hall','Linen'],['West hall','West landing'],['West landing','Bedroom 3'],
         ['Stair','Center landing'],['Center landing','Reading nook'],['Center landing','Bedroom 4'],['Center landing','Shared bath'],
         ['Center landing','Upper loft'],['Upper loft','Flex room'],['Flex room','Laundry'],['Bedroom 4','Closet']],
+    }],
+  },
+  ga02: {
+    revision: 2,
+    note: 'The original four-bedroom Station Creek study puts all bedrooms upstairs. The front two-car garage connects indoors through a drop zone. Rear living glazing, dining doors, kitchen window and both rear bedroom windows are cut into the same revision 2 mesh. The Edmon source is design guidance, not this plan.',
+    floors: [{
+      label: 'Main level', shell: [[0,0,33.6,41]],
+      porch: [[.5,-6.88,10.01,0],[12.8,41,21.9,46.98]],
+      openings: [o('entry',3.48,7.46,0),o('garage',12.10,31.3,0),
+        o('window',2.75,10.75,41),{...o('entry',14,20.7,41),rear:true,motion:'slide'},o('window',25.1,30.9,41)],
+      rooms: [
+        r('Foyer',[0,0,11.2,9],'circulation'),r('Entry gallery',[0,9,5.7,27],'circulation'),r('Stair',[5.7,9,11.2,23],'stair'),
+        r('Two-car garage',[11.2,0,33.6,22.8],'garage'),r('Drop zone',[11.2,22.8,18.4,27],'service'),
+        r('Powder',[18.4,22.8,24.4,27],'service'),r('Pantry',[24.4,22.8,33.6,27],'service'),
+        r('Great room',[0,27,13.6,41]),r('Dining',[13.6,27,22.6,41]),r('Kitchen',[22.6,27,33.6,41]),
+        r('Cross hall',[5.7,23,11.2,27],'circulation'),
+      ],
+      links: [['Foyer','Entry gallery'],['Entry gallery','Stair'],['Entry gallery','Cross hall'],['Cross hall','Great room'],
+        ['Stair','Cross hall'],['Drop zone','Cross hall'],['Two-car garage','Drop zone'],['Drop zone','Dining'],
+        ['Dining','Powder'],['Great room','Dining'],['Dining','Kitchen'],['Kitchen','Pantry']],
+    },{
+      label: 'Upper level', shell: [[0,0,33.6,41]],
+      openings: [o('window',3.33,6.86,0),o('window',12.55,16.48,0),o('window',25.37,28.87,0),
+        o('window',3.8,9.3,41),o('window',24.2,30.15,41)],
+      rooms: [
+        r('Bedroom 2',[0,0,11.2,9],'sleep'),r('Reading loft',[11.2,0,19.6,9]),r('Primary bedroom',[19.6,0,33.6,14],'sleep'),
+        r('Window bay',[0,9,5.7,13]),r('West landing',[0,13,5.7,23],'circulation'),r('Stair',[5.7,9,11.2,23],'stair'),
+        r('Upper hall',[11.2,9,19.6,23],'circulation'),
+        r('Primary dressing',[19.6,14,25,22],'service'),r('Primary bath',[25,14,33.6,22],'service'),
+        r('Shared bath',[19.6,22,27.6,27],'service'),r('Laundry',[27.6,22,33.6,27],'service'),
+        r('Bedroom 3',[0,27,13.7,41],'sleep'),r('Bedroom 4',[13.7,30.5,33.6,41],'sleep'),
+        r('Cross landing',[0,23,19.6,27],'circulation'),r('Rear landing',[13.7,27,33.6,30.5],'circulation'),
+      ],
+      links: [['Bedroom 2','Window bay'],['Window bay','West landing'],['West landing','Stair'],['Stair','Upper hall'],['Upper hall','Reading loft'],
+        ['Upper hall','Primary bedroom'],['Primary bedroom','Primary dressing'],['Primary dressing','Primary bath'],
+        ['Rear landing','Shared bath'],['Upper hall','Cross landing'],['West landing','Cross landing'],
+        ['Cross landing','Bedroom 3'],['Cross landing','Rear landing'],['Rear landing','Bedroom 4'],['Rear landing','Laundry']],
+    }],
+  },
+  mj02: {
+    revision: 2,
+    note: 'Original Gladeview layout with a front primary suite, three bedrooms and a game room upstairs. The attached two-car garage opens to the street. The plan distinguishes the garage and covered stoop from the conditioned shell; rear patio and window locations come from the revision 2 model. This is not the builder’s Calderwood plan.',
+    floors: [{
+      label: 'Main level',
+      shell: [[0,-4.2,24.5,17.8],[2,17.8,24.5,42],[24.5,.08,32.7,36.3],[24.5,36.3,30,42],[32.7,-.97,49.05,38.03]],
+      porch: [[24.49,-4.88,32.81,.08],[12.9,42,22.1,47.99]],
+      openings: [o('garage',2.68,21.53,-4.2),o('entry',26.38,30.55,.08),o('window',37.72,44.83,-.97),
+        o('window',5.4,11.5,42),{...o('entry',14.2,21,42),rear:true,motion:'slide'},o('window',36.5,45.3,38.03)],
+      rooms: [
+        r('Two-car garage',[0,-4.2,24.5,17.8],'garage'),r('Foyer',[24.5,.08,32.7,9.25],'circulation'),
+        r('Mudroom',[24.5,9.25,28.25,17.8],'service'),r('Stair',[28.25,9.25,32.7,23.25],'stair'),
+        r('Owner’s hall',[24.5,17.8,28.25,27],'circulation'),r('Center hall',[28.25,23.25,32.7,29.75],'circulation'),
+        r('Pantry',[24.5,27,28.25,31],'service'),r('Powder',[28.25,29.75,32.7,36.3],'service'),
+        r('Utility',[24.5,31,28.25,36.3],'service'),r('All-season storage',[24.5,36.3,30,42],'service'),
+        r('Primary bedroom',[32.7,-.97,49.05,13.7],'sleep'),r('Primary bath',[32.7,13.7,42.3,22.5],'service'),
+        r('Dressing',[42.3,13.7,49.05,22.5],'service'),r('Family room',[32.7,22.5,49.05,38.03]),
+        r('Study',[2,17.8,15.5,26.5]),r('Breakfast',[15.5,17.8,24.5,26.5]),
+        r('Kitchen',[2,26.5,12.7,42]),r('Dining',[12.7,26.5,24.5,42]),
+      ],
+      links: [['Two-car garage','Mudroom'],['Foyer','Mudroom'],['Foyer','Stair'],['Foyer','Primary bedroom'],
+        ['Primary bedroom','Primary bath'],['Primary bath','Dressing'],['Mudroom','Owner’s hall'],['Owner’s hall','Breakfast'],
+        ['Owner’s hall','Stair'],['Owner’s hall','Center hall'],['Stair','Center hall'],['Center hall','Family room'],
+        ['Center hall','Powder'],['Owner’s hall','Pantry'],['Pantry','Dining'],['Dining','Utility'],['Dining','All-season storage'],
+        ['Breakfast','Study'],['Breakfast','Dining'],['Study','Kitchen'],['Kitchen','Dining']],
+    },{
+      label: 'Upper level',
+      shell: [[2,4,30,42],[24.4,4,32.7,36.3],[26.7,2.3,32.7,9.25],[32.7,-.97,49.05,38.03]],
+      openings: [o('window',5.07,9.03,4),o('window',19.47,23.43,4),o('window',29.72,32.65,2.3),
+        o('window',37.72,44.83,-.97),o('window',5.2,11.7,42),o('window',19.5,25.7,42),o('window',36.9,45,38.03)],
+      rooms: [
+        r('Bedroom 2',[2,4,15.5,18.5],'sleep'),r('Reading nook',[15.5,4,24.4,13.5]),
+        r('West hall',[15.5,13.5,24.4,22.5],'circulation'),r('Front landing',[26.7,2.3,32.7,9.25],'circulation'),
+        r('Stair',[28.25,9.25,32.7,23.25],'stair'),r('Stair hall',[24.4,9.25,28.25,23.25],'circulation'),
+        r('Game lounge',[32.7,-.97,49.05,20]),r('Game room',[32.7,20,49.05,38.03]),
+        r('Hall bath',[2,18.5,10.5,27],'service'),r('Laundry',[10.5,18.5,15.5,22.5],'service'),
+        r('Rear hall',[10.5,22.5,24.4,27],'circulation'),r('Linen',[24.4,23.25,32.7,27],'service'),
+        r('Bedroom 3',[2,27,15.5,42],'sleep'),r('Bedroom 4',[15.5,27,30,42],'sleep'),
+      ],
+      links: [['Bedroom 2','West hall'],['West hall','Reading nook'],['Reading nook','Stair hall'],
+        ['Front landing','Stair'],['Front landing','Game lounge'],['Game lounge','Game room'],
+        ['West hall','Stair hall'],['West hall','Laundry'],['Rear hall','Hall bath'],
+        ['West hall','Rear hall'],['Stair hall','Stair'],
+        ['Rear hall','Linen'],['Rear hall','Bedroom 4'],['Rear hall','Bedroom 3']],
     }],
   },
 };

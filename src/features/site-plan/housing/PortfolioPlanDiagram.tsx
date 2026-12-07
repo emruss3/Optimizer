@@ -44,6 +44,16 @@ function opening(edge: Segment, width: number, swing: boolean, before: boolean) 
 function modelOpening(c: StudyOpening) {
   const { x1, x2, y } = c;
   const side = c.axis === 'y';
+  if (c.kind === 'entry' && c.motion === 'slide') {
+    const mid=(x1+x2)/2;
+    return <g aria-label="Sliding door" transform={side ? 'matrix(0 1 1 0 0 0)' : undefined}>
+      <line x1={x1} y1={y} x2={x2} y2={y} stroke={PAPER} strokeWidth=".55" />
+      <g stroke="#3d625a" strokeWidth=".12" fill="none">
+        <path d={`M ${x1},${y-.12} H ${mid+.18} M ${mid-.18},${y+.12} H ${x2}`} />
+        <path d={`M ${mid+.55},${y+.51} H ${x2-.5} l -.36,-.23 m .36,.23 l -.36,.23`} />
+      </g>
+    </g>;
+  }
   if (c.kind === 'entry') {
     return opening({ horizontal: !side, fixed: y, lo: x1 - .13, hi: x2 + .13 }, x2-x1, true, c.rear === true);
   }
@@ -64,7 +74,7 @@ const feet = (v: number) => {
   return `${Math.floor(inches/12)}′ ${inches%12}″`;
 };
 export default function PortfolioPlanDiagram({ name, floor }: { name: string; floor: StudyFloor }) {
-  const outline = [...floor.shell, ...(floor.porch ?? [])];
+  const outline = [...floor.shell, ...(floor.porch ?? []), ...(floor.courts ?? []), ...(floor.accessory ?? []).map(a => a.box)];
   const x = Math.min(...outline.map(b => b[0])), y = Math.min(...outline.map(b => b[1]));
   const X = Math.max(...outline.map(b => b[2])), Y = Math.max(...outline.map(b => b[3]));
   const builtWidth = Math.max(...floor.shell.map(b => b[2])) - Math.min(...floor.shell.map(b => b[0]));
@@ -78,10 +88,31 @@ export default function PortfolioPlanDiagram({ name, floor }: { name: string; fl
       <rect x={x-3} y={y-5} width={X-x+6} height={Y-y+8} fill={PAPER} />
       <text x={(x+X)/2} y={y-2.7} textAnchor="middle" fontSize="1.05" letterSpacing=".28" fill="#41584f">STREET FRONT</text>
       {floor.porch?.map((p, i) => <g key={i}>{fillRect(p,'#eaddc6','#958563',.17)}</g>)}
+      {floor.courts?.map((p, i) => <g key={i}>
+        {fillRect(p,'#e5eaf0','#8797a2',.19)}
+        <text x={(p[0]+p[2])/2} y={(p[1]+p[3])/2} textAnchor="middle" fill="#435c6d" fontSize="1.05">Maneuvering court</text>
+      </g>)}
+      {floor.accessory?.map(({label,box:p,openings}, i) => <g key={i}>
+        {fillRect(p,COLORS.garage,WALL,.26)}
+        {openings.map((c,n) => <g key={n}>{modelOpening(c)}</g>)}
+        <text x={(p[0]+p[2])/2} y={(p[1]+p[3])/2-.5} textAnchor="middle" fill={WALL} fontSize="1.05">{label}</text>
+        <text x={(p[0]+p[2])/2} y={(p[1]+p[3])/2+.85} textAnchor="middle" fill={WALL} fontSize=".8">{feet(p[2]-p[0])} × {feet(p[3]-p[1])}</text>
+      </g>)}
       {floor.shell.map((b,i) => <g key={i}>{fillRect(b,WALL,WALL,.15)}</g>)}
       {floor.rooms.map(([n,b,k]) => <g key={n}>{fillRect(b,COLORS[k],WALL,.26)}</g>)}
       {floor.rooms.filter(v => v[2]==='stair').map(([n,[a,b,A,B]]) => {
         const side=(a+A)/2;
+        if (floor.stairLayout === 'return') return <g key={n} fill="none" stroke="#51796d" strokeWidth=".1">
+          <line x1={side} x2={side} y1={b+3.2} y2={B-.25} strokeWidth=".23" />
+          <line x1={a+.27} x2={A-.27} y1={b+3.2} y2={b+3.2} />
+          {Array.from({length:9},(_,i) => {
+            const y=b+3.2+(B-b-3.6)*i/9;
+            const Y=y+(B-b-3.6)/18;
+            return <path key={i} d={`M ${a+.27},${y} H ${side-.12} M ${side+.12},${Y} H ${A-.27}`} />;
+          })}
+          <path d={`M ${(a+side)/2},${B-.65} V ${b+1.5} H ${(side+A)/2} V ${B-.65}
+            l -.4,-.65 m .4,.65 l .4,-.65`} strokeWidth=".13" />
+        </g>;
         return <g key={n} stroke="#51796d" strokeWidth=".1" fill="none">
           {Array.from({length:14},(_,i) => {
             const v=b+.75+(B-b-1.5)*i/13;
