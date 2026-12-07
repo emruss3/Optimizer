@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: null } }) } } }));
 
-import { applyImpressions, impressionJobs, packHasImpressions, paintImpressions, selectImpressionJobs, stampBox, type Impression, type ImpressionJob } from './omImpressions';
+import { applyImpressions, impressionJobs, packHasImpressions, paintImpressions, selectImpressionJobs, type Impression, type ImpressionJob } from './omImpressions';
 import { OM_SHOT_PX, type OmHeroPack, type OmShot } from './omHero';
 import { PHOTOREAL_SHAPES, PhotorealError } from '../render3d/photoreal';
 
@@ -110,28 +110,12 @@ describe('the AI impressions of the deck', () => {
     expect(run.failed).toHaveLength(jobs.length - 2);
   });
 
-  it('paints the label inside every picture, clear of the slide\'s crop and sized to read on its slot', () => {
-    for (const j of impressionJobs(pack())) {
-      const { w, h } = PHOTOREAL_SHAPES[j.shape];
-      const b = stampBox(w, h, j.slotIn);
-      // the slide fills the slot from the picture's middle: at most 3% is cut from a side
-      expect(b.x, j.id).toBeGreaterThan(w * 0.03);
-      expect(b.x + b.w, j.id).toBeLessThan(w * 0.97);
-      expect(b.y + b.h, j.id).toBeLessThan(h * 0.97);
-      expect(b.y, j.id).toBeGreaterThan(h * 0.5);
-      // on the left: the design page's caption plate ("From the south-west", 2.2 in) covers its picture's lower right
-      expect(b.x, j.id).toBeLessThan(w * 0.1);
-      if (j.id.startsWith('view')) expect(((b.x + b.w) / w) * j.slotIn, j.id).toBeLessThan(j.slotIn - 2.2);
-      // about 10 pt on the slide, and never too small to read in the picture alone
-      const pt = (b.font / (w / j.slotIn)) * 72;
-      expect(pt, j.id).toBeGreaterThan(8);
-      expect(pt, j.id).toBeLessThan(12);
-      expect(b.font, j.id).toBeGreaterThanOrEqual(9);
-    }
-    // a picture that carries its label is not given a second one by the slide
+  it('keeps the original rendered image bytes, recording AI use as metadata only', () => {
     const p = pack();
-    const made = { cover: { from: p.cover!.src, ...painted(impressionJobs(p)[0]!), stamped: true } };
-    expect(applyImpressions(p, made).cover).toMatchObject({ ai: true, stamped: true });
+    const first = impressionJobs(p)[0]!;
+    const impression = painted(first);
+    expect(applyImpressions(p, { cover: { from: first.shot.src, ...impression } }).cover)
+      .toMatchObject({ src: impression.src, ai: true });
   });
 
   it('stops sending pictures once the account is refused, and never more than a few at a time', async () => {

@@ -5,7 +5,7 @@
  * back to the planner's own handler. No page fetches, prices or solves anything by itself. Mockup values are not used:
  * every figure is the plan's or the proforma's own, and a figure no model reports says so.
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowRight, Camera, ChevronDown, X } from 'lucide-react';
 import { PROJECT_TABS, nextProjectTab, type ProjectTab } from '../projectTabs';
 import { COMPLIANCE_LABEL, type ComplianceFinding, type ComplianceStatus } from '../api/complianceSummary';
@@ -26,6 +26,7 @@ import {
 } from '../om/audiences';
 import type { OmDeckInput, OmDeckModel } from '../om/deckModel';
 import type { OmImpressions } from '../om/omImpressions';
+import { impressionEta, type ImpressionTiming } from '../om/omImpressionEta';
 import { OmDeckPreviewModal, OmDeckThumb, useOmPreviewModel } from '../om/OmDeckPreview';
 
 /** The land values as the pages receive them: still solving, or the answer (which may say why there is none). */
@@ -896,6 +897,16 @@ const PART_CLASS: Record<PackageStatus, string> = {
   missing: 'bg-gray-100 text-gray-700',
 };
 
+const OmImpressionEta: React.FC<{ timing: ImpressionTiming }> = ({ timing }) => {
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    const tick = window.setInterval(() => setNow(performance.now()), 5_000);
+    return () => window.clearInterval(tick);
+  }, []);
+  const label = impressionEta(timing, now);
+  return label ? <span className="whitespace-nowrap font-medium text-gray-700 tabular-nums" data-testid="documents-om-ai-eta">{label}</span> : null;
+};
+
 /**
  * The deck's optional AI impressions: the user asks for them here, sees how many there are, and chooses whether the
  * deck uses them. Nothing is sent to the image model until the button is pressed.
@@ -908,7 +919,7 @@ const OmImpressionsPanel: React.FC<Pick<OmImpressions, 'state' | 'use' | 'setUse
       <p className="text-[13px] font-medium text-gray-900">AI impressions <span className="font-normal text-gray-500">· optional</span></p>
       <p className="mt-1 text-xs text-gray-600">
         An image model repaints the deck’s model views as photographs. The layout stays the plan’s; materials, planting, sky and
-        surroundings are invented, so the deck marks each one “AI impression”, on the picture itself and in the disclaimer.
+        surroundings are illustrative. The deck discloses the use of AI imagery in its disclaimer.
       </p>
       {state.waiting > 0 && !working && (
         <p className="mt-1 text-xs text-gray-800" data-testid="documents-om-ai-cost">
@@ -922,9 +933,15 @@ const OmImpressionsPanel: React.FC<Pick<OmImpressions, 'state' | 'use' | 'setUse
         </label>
       )}
       {working && (
-        <p className="mt-2 text-[13px] text-gray-700" role="status" data-testid="documents-om-ai-progress">
-          Painting {pictures(state.asked)}: {state.finished} of {state.asked} done. Keep this page open.
-        </p>
+        <div className="mt-2 text-[13px] text-gray-700">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span role="status" data-testid="documents-om-ai-progress">
+              Painting {pictures(state.asked)}: {state.finished} of {state.asked} done.
+            </span>
+            {state.timing && <OmImpressionEta timing={state.timing} />}
+          </div>
+          <p className="mt-0.5 text-xs text-gray-500">Keep this page open.</p>
+        </div>
       )}
       {state.message && !working && (
         <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-ai-message">{state.message}</p>

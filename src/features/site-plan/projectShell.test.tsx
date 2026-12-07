@@ -217,6 +217,24 @@ describe('the tab strip and Documents', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it('places the live impression estimate beside the batch count, then removes it when done', () => {
+    const docs = (status: 'working' | 'done') => <DocumentsPage
+      address="1710 Meharry Blvd" schemeName="Option 20" revision="abc" saved={false} parts={[]}
+      planSvg={null} blocked={null} choices={[]} omImpressions={{ use: true, setUse: vi.fn(), make: vi.fn(), state: {
+        status, waiting: 2, made: 7, finished: 6, asked: 8, message: null,
+        timing: { activeSince: [performance.now(), performance.now() - 5_000], successfulDurations: [60_000, 60_000], queued: 0 },
+      } }} />;
+    const { rerender } = render(docs('working'));
+    const count = screen.getByTestId('documents-om-ai-progress');
+    const eta = screen.getByTestId('documents-om-ai-eta');
+    expect(count.textContent).toContain('6 of 8 done');
+    expect(eta.textContent).toBe('About 1 min left');
+    expect(eta.parentElement).toBe(count.parentElement);
+    expect(screen.getByTestId('documents-om-ai').textContent).not.toContain('on the picture itself');
+    rerender(docs('done'));
+    expect(screen.queryByTestId('documents-om-ai-eta')).toBeNull();
+  });
+
   it('downloads an audience OM when Generate is wired and ready', async () => {
     const gen = vi.fn().mockResolvedValue({ gaps: ['Massing / aerial still not attached.'], slides: [], audience: 'lp', audienceLabel: 'LP Investor Deck', fileStem: 'x' });
     const parts: PackagePart[] = [
