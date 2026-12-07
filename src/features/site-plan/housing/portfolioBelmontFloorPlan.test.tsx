@@ -75,7 +75,8 @@ describe('Belmont Terrace revision 2', () => {
       fit.elements.filter(e=>e.name===name).some(e=>pointInPolygon(...at(x,y),e.geometry.coordinates.map(r=>r.map(p=>frame.toFeet(p)))));
     const [[gx,gy],[wx,wy]]=[asset.garage[0]!.at,asset.entry];
     expect(on('Driveway',gx,gy-.6)).toBe(true);
-    expect(on('Walk',wx,wy-.4)).toBe(true);
+    // the stoop under the door (12-07) begins the walk
+    expect(on('Walk',wx,wy-.4) || on('Stoop',wx,wy-.4)).toBe(true);
     expect(on('Driveway',wx,wy-.4)).toBe(false);
     const historic=commitConcept(id,house.id,[lot,house,street],site,49,'1');
     if (!historic.ok) throw new Error(historic.reason);

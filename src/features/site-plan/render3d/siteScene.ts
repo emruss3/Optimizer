@@ -17,7 +17,7 @@ import type { ForegroundObstacle, Subject } from './shots';
 import { buildArchitecture, hashId, type ArchStyle } from '../ui/architecture';
 import { buildingHeight } from '../scene/heights';
 import { pointInPolygon } from '../scene/frame';
-import { layeredFrontGarden } from './frontGarden';
+import { foundationBeds, layeredFrontGarden } from './frontGarden';
 import { CROWN_DRAWN } from '../scene/landscape';
 import { builtFocus, type Focus } from '../scene/builtFocus';
 import { METERS_PER_FOOT } from '../../../engine/units';
@@ -1547,10 +1547,11 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       put('concrete|solid', retainingWallFace(wall.path, wall.bottomM, wall.topM), [148, 146, 140, 255], true);
     }
   }
+  const gardenOccupied = [...data.polygons.filter(p => p.building || !!p.hazard || (!!p.kind && SITE[p.kind]?.surface !== 'grass')).map(p => p.polygon),
+    ...streetPavement.map(r => [r])];
   const garden = real && !opts.review && data.authoredHomes?.length ? layeredFrontGarden(
     approaches, new Set(data.authoredHomes), data.lots,
-    [...data.polygons.filter(p => p.building || !!p.hazard || (!!p.kind && SITE[p.kind]?.surface !== 'grass')).map(p => p.polygon),
-      ...streetPavement.map(r => [r])],
+    gardenOccupied,
     [...data.walks, ...data.roads.map(r => ({ path: r.path, widthM: 7.3 })),
       ...data.slabs.flatMap(s => s.approach ? [{ path: [s.approach.start, s.approach.end], widthM: s.approach.width }] : [])],
   ) : [];
@@ -1569,7 +1570,28 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         put('plain|sheet', entryGrass(x,y,z+0.038,radius,variant,i), color);
     }
   }
-  const plantedShrubs = [...data.shrubs, ...garden.filter(p => p.kind === 'shrub').map(p => p.spot)].filter(([x, y]) => onSite(x, y));
+  // foundation beds along the front of every placed home (authored plans and the Middle Tennessee studies alike)
+  const homeIds = new Set([...(data.authoredHomes ?? []), ...(data.portfolioExteriors ?? []).map(e => e.id)]);
+  const foundation = real && !opts.review && homeIds.size ? foundationBeds(
+    data.polygons.filter(p => p.building && p.id && homeIds.has(p.id)).flatMap(p => {
+      const walk = data.polygons.filter(q => q.kind === 'walk' && String(q.id ?? '').startsWith(`${p.id}-home-path`)).flatMap(q => q.polygon[0] ?? []);
+      if (!walk.length || !p.polygon[0]) return [];
+      const front: [number, number] = [walk.reduce((t, q) => t + (q[0] ?? 0), 0) / walk.length, walk.reduce((t, q) => t + (q[1] ?? 0), 0) / walk.length];
+      const driveRing = data.polygons.filter(q => (q.kind === 'driveway' || q.kind === 'drive') && String(q.id ?? '').startsWith(`${p.id}-home-path`)).flatMap(q => q.polygon[0] ?? []);
+      const drive: [number, number] | null = driveRing.length ? [driveRing.reduce((t, q) => t + (q[0] ?? 0), 0) / driveRing.length, driveRing.reduce((t, q) => t + (q[1] ?? 0), 0) / driveRing.length] : null;
+      return [{ ring: p.polygon[0], front, drive }];
+    }),
+    (x, y) => !onSite(x, y) || gardenOccupied.some(poly => pointInPolygon(x, y, poly as never)),
+  ) : { beds: [], shrubs: [], islands: [] };
+  foundation.beds.forEach((bed, k) => {
+    owner = `foundation-bed:${k}`;
+    put('mulch|flat', flatRegion([bed], (opts.flatDisplayGround ? groundZ : yardZ) + 0.02), [226, 214, 201, 255]);
+  });
+  foundation.islands.forEach(([x, y, r], k) => {
+    owner = `front-island:${k}`;
+    put('mulch|flat', mulchMound(x, y, r, 7919 * (k + 1), opts.flatDisplayGround ? groundZ : yardZ), [226, 214, 201, 255]);
+  });
+  const plantedShrubs = [...data.shrubs, ...garden.filter(p => p.kind === 'shrub').map(p => p.spot), ...foundation.shrubs].filter(([x, y]) => onSite(x, y));
   const foreground: ForegroundObstacle[] = opts.review ? [] : plantedShrubs.map(([x, y, r]) => [x, y, r * 1.7]);
   const parking = paved.filter(p => p.kind === 'parking' || p.kind === 'parking-bay' || p.kind === 'driveway');
   const supported = (x: number, y: number) => parking.some(p =>
