@@ -102,7 +102,7 @@ describe('complete authored housing catalog', () => {
       expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(17);
       const slug = home.exteriorAsset.slug;
       expect(home.cars).toBe(slug === 'mj01' ? 2 : 3);
-      expect(selected.properties.housingAssetVersion).toBe(slug === 'mj01' ? '4' : '2');
+      expect(selected.properties.housingAssetVersion).toBe(slug === 'mj01' ? '5' : '3');
       const origin = frame.toFeet(selected.properties.homeOrigin as number[]);
       const axis = frame.toFeet(selected.properties.homeAxis as number[]);
       const dx = axis[0] - origin[0], dy = axis[1] - origin[1], den = Math.hypot(dx,dy);
@@ -111,7 +111,7 @@ describe('complete authored housing catalog', () => {
         const q = [origin[0] + (dx*x-dy*y)/den, origin[1] + (dy*x+dx*y)/den];
         expect(pointInPolygon(q[0]!,q[1]!,drive[0]!.geometry.coordinates.map(r => r.map(p => frame.toFeet(p))))).toBe(true);
       }
-      if (slug === 'mj01') for (const revision of ['2','3']) {
+      for (const revision of slug === 'mj01' ? ['2','3','4'] : ['2']) {
         const archived = commitConcept(home.id, house.id, elements, boundary, 49, revision);
         if (!archived.ok) throw new Error(archived.reason);
         expect(buildMassingData(archived.elements).portfolioExteriors).toEqual([
@@ -142,7 +142,12 @@ describe('complete authored housing catalog', () => {
       expect(at(doorX+.3,doorY+width/2-.25,paths.filter(p => p.properties.homeManeuveringCourt))).toBe(true);
       expect(at(court!.driveStart[0],court!.driveStart[1]+.3,paths.filter(p => p.properties.homeManeuveringCourt))).toBe(true);
       expect(at(court!.driveStart[0],court!.driveStart[1]-.3,paths.filter(p => !p.properties.homeManeuveringCourt))).toBe(true);
-      expect(selected.properties.housingAssetVersion).toBe('2');
+      expect(selected.properties.housingAssetVersion).toBe('3');
+      const archived = commitConcept(home.id, house.id, elements, boundary, 49, '2');
+      if (!archived.ok) throw new Error(archived.reason);
+      expect(buildMassingData(archived.elements).portfolioExteriors).toEqual([
+        expect.objectContaining({id:house.id,slug,revision:'2'}),
+      ]);
       const original = commitConcept(home.id, house.id, elements, boundary, 49, '1');
       if (!original.ok) throw new Error(original.reason);
       expect(buildMassingData(original.elements).portfolioExteriors).toEqual([
@@ -165,7 +170,7 @@ describe('complete authored housing catalog', () => {
     expect(commitConcept(home.id, house.id, elements, tight, 35)).toMatchObject({ ok: false });
   });
 
-  it('uses the street for Warwick v2 and retains the archived alley variant', () => {
+  it('uses the street for Warwick v3 and retains the archived alley variant', () => {
     const lotId = 'warwick-lot', houseId = 'warwick-house';
     const lot = area(lotId, 'Lot 1', 'other', 0, 0, 102, 130, { homeSetbacksFt: setbacks });
     const house = area(houseId, 'House 1', 'building', 8, 17, 88, 64, { house: true, lotId });
@@ -186,6 +191,11 @@ describe('complete authored housing catalog', () => {
       expect(pointInPolygon(q[0],q[1],rings)).toBe(true);
     }
     expect(buildMassingData(current.elements).portfolioExteriors).toEqual([
+      expect.objectContaining({id:houseId,slug:'gh01',revision:'3'}),
+    ]);
+    const beforeDepth = commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40, '2');
+    if (!beforeDepth.ok) throw new Error(beforeDepth.reason);
+    expect(buildMassingData(beforeDepth.elements).portfolioExteriors).toEqual([
       expect.objectContaining({id:houseId,slug:'gh01',revision:'2'}),
     ]);
     const narrowLot = area(lotId, 'Lot 1', 'other', 0, 0, 90, 130, { homeSetbacksFt: setbacks });

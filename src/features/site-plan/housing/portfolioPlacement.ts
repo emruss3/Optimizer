@@ -112,7 +112,7 @@ const ORIGINAL_PLACEMENT_DESIGNS: HomeDesign[] = STUDIES.map(({ name, setting, f
 }));
 
 export const HARDEMAN_GARAGE_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'fr02')!;
-const GARAGE_V2: HomeDesign = {
+export const HARDEMAN_GARAGE_V2: HomeDesign = {
   ...HARDEMAN_GARAGE_V1,
   modelRevision: '2',
   cars: 3,
@@ -156,7 +156,7 @@ export const DOGWOOD_V3: HomeDesign = {
     sha256: '309e2a978a9be93ddf98b5101e8bb62521e88f9a8a5f36815c4b8d730c56c9a1',
   },
 };
-const DOGWOOD_V4: HomeDesign = {
+export const DOGWOOD_V4: HomeDesign = {
   ...DOGWOOD_V3,
   modelRevision: '4',
   exteriorAsset: {
@@ -165,8 +165,20 @@ const DOGWOOD_V4: HomeDesign = {
     sha256: '3a00d6da2b00b3027122e5ca065457be1ddf866fdb30f7877918d7d0f22d2a3d',
   },
 };
+const DOGWOOD_V5: HomeDesign = {
+  ...DOGWOOD_V4,
+  modelRevision: '5',
+  volumes: DOGWOOD_V4.volumes.map((volume, i) => i === 0
+    ? { ...volume, rect: [0,-.80,16.8,44.5] }
+    : volume),
+  exteriorAsset: {
+    ...DOGWOOD_V4.exteriorAsset!,
+    revisionNote: 'Revision 5 projects the upper study bay 2 feet, takes the stair wall over 5 feet behind it, and recesses both garage door leaves 10 inches into solid masonry openings. The drive still meets the original apron.',
+    sha256: 'b3abd92dda9d065ae1a679ba6fa109666698bb3fdf22f421253efda817ec3574',
+  },
+};
 export const STATION_CREEK_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'ga02')!;
-const STATION_CREEK_V2: HomeDesign = {
+export const STATION_CREEK_V2: HomeDesign = {
   ...STATION_CREEK_V1,
   modelRevision: '2',
   description: 'Original four-bedroom family home with a front two-car garage, open living space, and upstairs bedrooms. The Edmon floor plan is a separate reference.',
@@ -177,8 +189,17 @@ const STATION_CREEK_V2: HomeDesign = {
     sha256: '7369df15fec8fa4eeccdeb69a83c7eebf74c4b9f042553402d680c1bc031be62',
   },
 };
+const STATION_CREEK_V3: HomeDesign = {
+  ...STATION_CREEK_V2,
+  modelRevision: '3',
+  exteriorAsset: {
+    ...STATION_CREEK_V2.exteriorAsset!,
+    revisionNote: 'Revision 3 steps the right rake and upper wall ahead of the left volume, projects the reading loft, deepens the glazed returns and models real porch ribs. Garage and entry pins are unchanged.',
+    sha256: '40b00e65e30a3780eaef5c2f720e463b3f673180b81f1df45c4c8db36d78ed80',
+  },
+};
 export const GLADEVIEW_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'mj02')!;
-const GLADEVIEW_V2: HomeDesign = {
+export const GLADEVIEW_V2: HomeDesign = {
   ...GLADEVIEW_V1,
   modelRevision: '2',
   description: 'Original layout with a main-level primary suite, attached front two-car garage, three upstairs bedrooms and a game room. The Calderwood brochure is a separate reference.',
@@ -189,8 +210,17 @@ const GLADEVIEW_V2: HomeDesign = {
     sha256: '860c624254e70b63e7ac801b015791b76aae7c88c8f9897c5016b1012763c139',
   },
 };
+const GLADEVIEW_V3: HomeDesign = {
+  ...GLADEVIEW_V2,
+  modelRevision: '3',
+  exteriorAsset: {
+    ...GLADEVIEW_V2.exteriorAsset!,
+    revisionNote: 'Revision 3 gives the front gables a clean hierarchy, adds a stepped garage portal and boxed canopy, and deepens the window reveals. Entry, garage and floor-plan geometry are unchanged.',
+    sha256: '32b0e38a827873848a5ed124d6706cbc30236710d380ceb4caade2421e023414',
+  },
+};
 export const BELMONT_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'gh02')!;
-const BELMONT_V2: HomeDesign = {
+export const BELMONT_V2: HomeDesign = {
   ...BELMONT_V1,
   modelRevision: '2',
   description: 'Original two-bedroom terrace home with a separate front entry, a two-car garage and rear windows serving the guest room, primary bedroom and galleries.',
@@ -200,8 +230,17 @@ const BELMONT_V2: HomeDesign = {
     sha256: 'c667c952ef5d184204fa027d4e0b1317e88a04215cbefb7227c4fd2acb0fd25c',
   },
 };
+const BELMONT_V3: HomeDesign = {
+  ...BELMONT_V2,
+  modelRevision: '3',
+  exteriorAsset: {
+    ...BELMONT_V2.exteriorAsset!,
+    revisionNote: 'Revision 3 exposes the recessed terrace with layered fascia, timber cheek returns, lit soffits and a deeper garage frame. The published entry, driveway and rear openings are unchanged.',
+    sha256: '6d0c26dea1aa8649b9defa9623255b422cbc2c8c833807ee6a239ea631a94002',
+  },
+};
 export const CONAR_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'fr01')!;
-const CONAR_V2: HomeDesign = {
+export const CONAR_V2: HomeDesign = {
   ...CONAR_V1,
   modelRevision: '2',
   cars: 3,
@@ -219,7 +258,7 @@ const CONAR_V2: HomeDesign = {
 };
 export const HARPETH_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'br02')!;
 export const PADDOCK_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'ga01')!;
-const HARPETH_V2: HomeDesign = {
+export const HARPETH_V2: HomeDesign = {
   ...HARPETH_V1,
   modelRevision: '2',
   description: 'Original five-bedroom schematic with both a primary and guest suite on the main floor. The detached garage is served by a side court.',
@@ -229,7 +268,16 @@ const HARPETH_V2: HomeDesign = {
     sha256: '982b8e8b98af71f3886e25322a37f8ba39675d670115c298fe5630f6240e75fe',
   },
 };
-const PADDOCK_V2: HomeDesign = {
+const HARPETH_V3: HomeDesign = {
+  ...HARPETH_V2,
+  modelRevision: '3',
+  exteriorAsset: {
+    ...HARPETH_V2.exteriorAsset!,
+    revisionNote: 'Revision 3 models deep dormer cheeks under the steep roof, projecting limestone window surrounds and a supported entry portico. The original layout and side-load court are unchanged.',
+    sha256: 'ad04c5bacd381cbb0a28c820fd2a2a245ce1500de827fa824fe010dd21fcb10b',
+  },
+};
+export const PADDOCK_V2: HomeDesign = {
   ...PADDOCK_V1,
   modelRevision: '2',
   description: 'Original three-bedroom schematic with a rear garden entry. A detached two-car garage opens onto the side court.',
@@ -243,8 +291,17 @@ const PADDOCK_V2: HomeDesign = {
     sha256: '4cb40a443ffdc23ebe5e2ef93dc80f8e744e37768beb94f221ff037ca2f3b80f',
   },
 };
+const PADDOCK_V3: HomeDesign = {
+  ...PADDOCK_V2,
+  modelRevision: '3',
+  exteriorAsset: {
+    ...PADDOCK_V2.exteriorAsset!,
+    revisionNote: 'Revision 3 builds out the front and returned porch cornices, masonry piers, deeper glazing, and a projecting eyebrow above the gable window. The floor plan and side court are unchanged.',
+    sha256: '723cddae9fd53e0e75f7e7139509d4c9d06e00cb430e431a1723e62ec82b5bec',
+  },
+};
 export const LOCKWOOD_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'br01')!;
-const LOCKWOOD_V2: HomeDesign = {
+export const LOCKWOOD_V2: HomeDesign = {
   ...LOCKWOOD_V1,
   modelRevision: '2',
   description: 'Original layout with an oak kitchen entry and rear windows that align with the room plan. A detached two-car garage retains its fitted side court.',
@@ -254,8 +311,17 @@ const LOCKWOOD_V2: HomeDesign = {
     sha256: '6f43325761088dfaffa3d39ba7b0f11035201c52cf5e094b6ed96fa49f3586d6',
   },
 };
+const LOCKWOOD_V3: HomeDesign = {
+  ...LOCKWOOD_V2,
+  modelRevision: '3',
+  exteriorAsset: {
+    ...LOCKWOOD_V2.exteriorAsset!,
+    revisionNote: 'Revision 3 adds a projecting two-level stone bay, deep limestone window surrounds, and a supported entrance canopy without changing the original layout or side-load court.',
+    sha256: '016b7d12f0bc1138a52060ed3df067cdc4040ac464452b27fd7732087b282be4',
+  },
+};
 export const WARWICK_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'gh01')!;
-const WARWICK_V2: HomeDesign = {
+export const WARWICK_V2: HomeDesign = {
   ...WARWICK_V1,
   modelRevision: '2',
   parking: 'front',
@@ -272,17 +338,44 @@ const WARWICK_V2: HomeDesign = {
     sha256: 'e110624599bf7e5212aa8a80946e12e000ddab38b5c2ebc98e04ba24ad9846cb',
   },
 };
+const CONAR_V3: HomeDesign = {
+  ...CONAR_V2,
+  modelRevision: '3',
+  exteriorAsset: {
+    ...CONAR_V2.exteriorAsset!,
+    revisionNote: 'Revision 3 steps the upper gable forward and adds a folded wrap-porch roof with deeper real arches. The entry and two alley thresholds are unchanged.',
+    sha256: '41fd8be760c9c23a974bde237ca5409f46e9a4e51d2c1a409996e5fe921ecf2f',
+  },
+};
+const HARDEMAN_GARAGE_V3: HomeDesign = {
+  ...HARDEMAN_GARAGE_V2,
+  modelRevision: '3',
+  exteriorAsset: {
+    ...HARDEMAN_GARAGE_V2.exteriorAsset!,
+    revisionNote: 'Revision 3 projects the upper gabled bay and models deep arched porch headers, soffits and stair nosings. The porch landing and alley garage thresholds are unchanged.',
+    sha256: 'fbc4ebe0a01f2dbee4b07391ca1fea744ed8086d6637fdc16a4e0eddf50a3ac8',
+  },
+};
+const WARWICK_V3: HomeDesign = {
+  ...WARWICK_V2,
+  modelRevision: '3',
+  exteriorAsset: {
+    ...WARWICK_V2.exteriorAsset!,
+    revisionNote: 'Revision 3 gives both gables projected masonry oriels with deep window reveals and separate pitched hoods. The attached two-car garage keeps its tested street approach.',
+    sha256: '6f2e667589ee35e6020fc1cf2108e6e5f46286e8861527efcb744737dbfe536a',
+  },
+};
 const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
-  [HARDEMAN_GARAGE_V1, GARAGE_V2],
-  [DOGWOOD_V1, DOGWOOD_V4],
-  [STATION_CREEK_V1, STATION_CREEK_V2],
-  [GLADEVIEW_V1, GLADEVIEW_V2],
-  [BELMONT_V1, BELMONT_V2],
-  [CONAR_V1, CONAR_V2],
-  [HARPETH_V1, HARPETH_V2],
-  [PADDOCK_V1, PADDOCK_V2],
-  [LOCKWOOD_V1, LOCKWOOD_V2],
-  [WARWICK_V1, WARWICK_V2],
+  [HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V3],
+  [DOGWOOD_V1, DOGWOOD_V5],
+  [STATION_CREEK_V1, STATION_CREEK_V3],
+  [GLADEVIEW_V1, GLADEVIEW_V3],
+  [BELMONT_V1, BELMONT_V3],
+  [CONAR_V1, CONAR_V3],
+  [HARPETH_V1, HARPETH_V3],
+  [PADDOCK_V1, PADDOCK_V3],
+  [LOCKWOOD_V1, LOCKWOOD_V3],
+  [WARWICK_V1, WARWICK_V3],
 ]);
 export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h => CURRENT_PORTFOLIO_RELEASES.get(h) ?? h);
 

@@ -4,9 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import OriginalHomePortfolio from './OriginalHomePortfolio';
 
 afterEach(cleanup);
-describe('estate portfolio revision 2', () => {
-  it.each([['Harpeth','Harpeth Manor','br02'],['Paddock','Paddock Courtyard Villa','ga01']])(
-    'shows %s original diagram separate from the reference plans and reviews the placed elevations', (query, name, slug) => {
+describe('estate portfolio revisions', () => {
+  it.each([['Harpeth','Harpeth Manor','br02','3'],['Paddock','Paddock Courtyard Villa','ga01','3']])(
+    'shows %s original diagram separate from the reference plans and reviews the placed elevations', (query, name, slug, revision) => {
       const {container}=render(<OriginalHomePortfolio query={query} />);
       const dialog=container.querySelector('dialog')!;
       dialog.showModal=vi.fn(()=>dialog.setAttribute('open',''));
@@ -21,7 +21,7 @@ describe('estate portfolio revision 2', () => {
       fireEvent.click(screen.getByRole('button',{name:'Review placed model for '+name}));
       fireEvent.click(screen.getByRole('button',{name:'Rear'}));
       expect(screen.getByRole('img',{name:/rear elevation of the live placement mesh/i}))
-        .toHaveAttribute('src',expect.stringContaining('/elevations/'+slug+'-v2-back.webp'));
+        .toHaveAttribute('src',expect.stringContaining('/elevations/'+slug+'-v'+revision+'-back.webp'));
     },
   );
 });

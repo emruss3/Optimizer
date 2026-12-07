@@ -5,8 +5,8 @@ const o = (kind: StudyOpening['kind'], x1: number, x2: number, y: number): Study
 const side = (x: number, y1: number, y2: number): StudyOpening => ({kind:'window',x1:y1,x2:y2,y:x,axis:'y'});
 
 export const WARWICK_FLOOR_PLAN: PortfolioFloorPlan = {
-    revision: 2,
-    note: 'Original five-bedroom layout with two main-level bedrooms. A single street-facing garage door and attached mudroom replace the previous two vehicle openings. The streetside gable openings are retained. Rear garden windows and doors follow this layout. The garage and roof space over the right wing are not counted as living areas.',
+    revision: 3,
+    note: 'Original five-bedroom layout with two main-level bedrooms. A single street-facing garage door and attached mudroom replace the previous two vehicle openings. The streetside rough openings are retained behind the new projected stone and sash assemblies. Their cantilevers do not count as room area. Rear garden windows and doors follow this layout. The garage and roof space over the right wing are not counted as living areas.',
     floors: [{
       label: 'Main level',
       shell: [[0,0,28,46],[28,7.6,37.2,42.7],[37.2,-9.6,63.2,31.5],[63.2,16,87.2,41.5]],

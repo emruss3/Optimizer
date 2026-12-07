@@ -8,7 +8,7 @@ import referenceImages from './portfolioReferenceImages.json';
 import { PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPlanSources';
 
 // A current placement link requires a render receipt pinned to that model revision.
-const PLACEMENT_STREET_REVISIONS: Readonly<Record<string,string>> = { mj01: '4' };
+const PLACEMENT_STREET_REVISIONS: Readonly<Record<string,string>> = { mj01: '5' };
 
 const DESIGNS = [
   ['br01','Lockwood Gables','Brentwood'], ['br02','Harpeth Manor','Brentwood'],

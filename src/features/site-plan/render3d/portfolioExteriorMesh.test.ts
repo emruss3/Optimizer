@@ -72,7 +72,7 @@ it('checks all four elevation assets against their mesh revision and image hashe
 });
 
 it('ships Dogwood relief and glazing in the planner mesh, not only in the studio render', () => {
-  const file = readFileSync('public/home-designs/middle-tennessee/placement/mj01-v4.glb');
+  const file = readFileSync('public/home-designs/middle-tennessee/placement/mj01-v5.glb');
   const json = JSON.parse(file.toString('utf8', 20, 20 + file.readUInt32LE(12)));
   const named = (name: string) => json.materials.find((m: { name: string }) => m.name.startsWith(name));
   for (const name of ['Warm sand wire-cut brick','Cream coursed limestone','Weathered charcoal architectural shingles']) {

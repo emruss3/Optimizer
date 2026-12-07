@@ -20,6 +20,17 @@ function rect(
 }
 
 describe('Station Creek and Gladeview exact placement revisions', () => {
+  it('keeps real upper wall steps, the exact old garage pin, and saved revision 2 placements', () => {
+    const id=portfolioPlacementId('ga02')!;
+    const active=findAuthoredHome(id)!;
+    const archived=findAuthoredHome(id,'2')!;
+    expect(active.modelRevision).toBe('3');
+    expect(active.exteriorAsset?.sha256).not.toBe(archived.exteriorAsset?.sha256);
+    expect(active.exteriorAsset?.garage).toEqual(archived.exteriorAsset?.garage);
+    expect(active.exteriorAsset?.entry).toEqual(archived.exteriorAsset?.entry);
+    expect(active.exteriorAsset?.screen).toEqual(archived.exteriorAsset?.screen);
+    expect(PORTFOLIO_FLOOR_PLANS.ga02!.floors[1].openings.slice(0,3).map(o=>o.y)).toEqual([0,-2.65,-1.75]);
+  });
   it.each(['ga02','mj02'])('%s keeps the archived mesh and aligns the new floor plan with its curb approach', slug => {
     const id=portfolioPlacementId(slug)!;
     const home=findAuthoredHome(id)!;
@@ -38,7 +49,14 @@ describe('Station Creek and Gladeview exact placement revisions', () => {
     const result=commitConcept(id,house.id,[lot,house,road],lot.geometry,35);
     if (!result.ok) throw Error(result.reason);
     const selected=result.elements.find(e=>e.id===house.id)!;
-    expect(selected.properties.housingAssetVersion).toBe('2');
+    expect(selected.properties.housingAssetVersion).toBe(home.modelRevision);
+    if (slug === 'mj02') {
+      const archive = findAuthoredHome(id, '2')!;
+      expect(archive.modelRevision).toBe('2');
+      expect(archive.exteriorAsset?.garage).toEqual(home.exteriorAsset?.garage);
+      expect(archive.exteriorAsset?.entry).toEqual(home.exteriorAsset?.entry);
+      expect(archive.exteriorAsset?.sha256).not.toBe(home.exteriorAsset?.sha256);
+    }
     const drives=result.elements.filter(e=>e.name==='Driveway');
     expect(drives).toHaveLength(1);
     const rings=drives[0]!.geometry.coordinates.map(r=>r.map(p=>frame.toFeet(p)));

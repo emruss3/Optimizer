@@ -1,4 +1,5 @@
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
+import obliqueManifest from './portfolioObliqueReceipts.json';
 import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
 import { useState } from 'react';
 import { createGroundFrame } from '../scene/frame';
@@ -8,33 +9,52 @@ import { PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPla
 
 const FACES = { front: 'Street front', right: 'Right', back: 'Rear', left: 'Left' } as const;
 export type PortfolioFace = keyof typeof FACES;
+type ReviewView = PortfolioFace | 'oblique';
+type ObliqueReceipt = { meshSha256: string; width: number; height: number };
+const OBLIQUES: Readonly<Record<string, ObliqueReceipt>> = obliqueManifest;
+
+function obliqueFor(asset: NonNullable<HomeDesign['exteriorAsset']>, revision: string) {
+  const id = `${asset.slug}-v${revision}`;
+  const receipt = OBLIQUES[id];
+  if (!receipt || receipt.meshSha256 !== asset.sha256) return undefined;
+  return { ...receipt, url: `${import.meta.env.BASE_URL}home-designs/middle-tennessee/placement/obliques/${id}.webp` };
+}
 
 export function portfolioElevationUrl(slug: string, face: PortfolioFace, revision = '1') {
   return `${import.meta.env.BASE_URL}home-designs/middle-tennessee/placement/elevations/${slug}-v${revision}-${face}.webp`;
 }
 
 const PILOT_NOTES: Record<string, string> = {
-  gh02: 'No verified drawing set is available for the listing. Belmont revision 2 is an original two-bedroom layout with a separate front entry and two-car garage, and rear openings tied to the modeled floor plan.',
+  gh02: 'No verified drawing set is available for the listing. Belmont is an original two-bedroom layout with a separate front entry and two-car garage, and rear openings tied to the modeled floor plan.',
   br01: 'The Witherspoon drawing set is not verified. Lockwood revision 2 uses an original plan with rear openings registered to this mesh and a separate two-car side-load garage.',
   fr01: 'The listing describes the Sara Ann program, but no exact source floor plan was verified. Conar revision 2 is an original four-bedroom plan with two downstairs suites and a separate three-car alley garage.',
   fr02: 'The property sheets show the house and garage as part of the same plan. The listing states three-car parking, and the placed revision now also has three spaces, but in an original detached garage. The property plan cannot be used as this model’s floor plan.',
   mj01: 'The builder’s Landon plans have configuration options. Dogwood is an original four-bedroom design with a first-floor primary suite. Both modeled garage doors feed one driveway. The builder sheets are a reference, not the placed plan.',
-  gh01: 'The property sheets show an attached garage opening toward a court. The original revision 2 has a recessed attached garage facing the street, not the old alley opening. Its original room layout is not a tracing of the property drawings.',
+  gh01: 'The property sheets show an attached garage opening toward a court. The original design has a recessed attached garage facing the street, not the old alley opening. Its original room layout is not a tracing of the property drawings.',
 };
 
 export function PortfolioElevationReview({home}: {home: HomeDesign}) {
-  const [face,setFace] = useState<PortfolioFace>('front');
+  const [view,setView] = useState<ReviewView>('front');
   const asset = home.exteriorAsset;
   if (!asset) return null;
+  const oblique = obliqueFor(asset, home.modelRevision ?? '1');
+  const shown: ReviewView = view === 'oblique' && !oblique ? 'front' : view;
+  const picture = shown === 'oblique' ? oblique : undefined;
   return <section aria-label="Live model elevations">
     <div className="home-options" role="group" aria-label="Elevation face">
       {(Object.keys(FACES) as PortfolioFace[]).map(key => <button key={key} type="button"
-        aria-pressed={key===face} onClick={() => setFace(key)}>{FACES[key]}</button>)}
+        aria-pressed={key===shown} onClick={() => setView(key)}>{FACES[key]}</button>)}
+      {oblique && <button type="button" aria-pressed={shown==='oblique'}
+        onClick={() => setView('oblique')}>Street three-quarter</button>}
     </div>
     <figure>
-      <img src={portfolioElevationUrl(asset.slug,face,home.modelRevision)} width={1100} height={606} loading="lazy" decoding="async"
-        alt={`${home.name} · ${FACES[face].toLowerCase()} elevation of the live placement mesh`} />
-      <figcaption className="home-exterior-note">Orthographic view from the same building mesh the planner places. Site-specific driveways and grading are shown only on the lot.</figcaption>
+      {picture ? <img src={picture.url} width={picture.width} height={picture.height} loading="lazy" decoding="async"
+        alt={`${home.name} · street three-quarter of the live placement mesh`} />
+        : shown !== 'oblique' && <img src={portfolioElevationUrl(asset.slug,shown,home.modelRevision)} width={1100} height={606}
+          loading="lazy" decoding="async" alt={`${home.name} · ${FACES[shown].toLowerCase()} elevation of the live placement mesh`} />}
+      <figcaption className="home-exterior-note">{picture
+        ? 'Eye-level view of the same building mesh the planner places. The neutral ground is for review only.'
+        : 'Orthographic view from the same building mesh the planner places. Site-specific driveways and grading are shown only on the lot.'}</figcaption>
     </figure>
   </section>;
 }
@@ -98,7 +118,7 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
   const currentStudy = study?.revision === Number(home.modelRevision ?? '1') ? study : undefined;
   return <section aria-label="Floor-plan match review">
     <p><strong>Not matched to the placed model.</strong>{' '}
-      {(slug === 'gh01' && home.modelRevision !== '2' ? 'Archived Warwick has the original planner alley-facing garage opening.' : PILOT_NOTES[slug]) ?? 'The live exterior does not contain a verified interior, and reference drawings are not treated as its floor plan.'}</p>
+      {(slug === 'gh01' && (home.modelRevision ?? '1') === '1' ? 'Archived Warwick has the original planner alley-facing garage opening.' : PILOT_NOTES[slug]) ?? 'The live exterior does not contain a verified interior, and reference drawings are not treated as its floor plan.'}</p>
     {source.status === 'property' ? source.levels.map(level => <p key={level.label}>
       <a href={level.url} target="_blank" rel="noopener noreferrer">Property drawing · {level.label}</a>
     </p>) : source.status === 'published' || source.status === 'variant' ? <p>

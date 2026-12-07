@@ -196,5 +196,95 @@
       "back": "0c0f42290e17181ba21c8e32934e66bd1fcaefa566a68a3ff28730b94936dbd4",
       "left": "7f7c4d772a462d02859cec42bdd3d5bad2b175f7a28cbf9d75e236cbaeb4f0c7"
     }
+  },
+  "br01-v3": {
+    "meshSha256": "016b7d12f0bc1138a52060ed3df067cdc4040ac464452b27fd7732087b282be4",
+    "elevations": {
+      "front": "39f403ae40c043616cef0953b47148094a14f997acb2d49a8e28d09b47a21b43",
+      "right": "933b4259da7ae691790387706ad89b1d1040dfc4c0d3bf484ee838c3bf0f5f8f",
+      "back": "799de646c7deb9ac7992a4dfd570a86499c030db1a0a679db8e954610ebc6796",
+      "left": "9223129647a94f24683b6c1b24e1145138b01f5505dd6693acba7093465bbf45"
+    }
+  },
+  "br02-v3": {
+    "meshSha256": "ad04c5bacd381cbb0a28c820fd2a2a245ce1500de827fa824fe010dd21fcb10b",
+    "elevations": {
+      "front": "7c8c40f67ee4c07edf63c3951af03b9accc733ebc227b8129c7107d67d371d18",
+      "right": "374cf550aa17f7c0c1dddeed3c3486e4c0e71ef19f3473dde4c6dda8327537ef",
+      "back": "0dfc4f369a0f0e5585947d18e1a7159a157773cdb5700f12b344e548f3c8b6da",
+      "left": "7288d64b728e455689b071693389e6727137597fe2c46d3d414447456284a257"
+    }
+  },
+  "ga02-v3": {
+    "meshSha256": "40b00e65e30a3780eaef5c2f720e463b3f673180b81f1df45c4c8db36d78ed80",
+    "elevations": {
+      "front": "4900622fc8c873f8a3b4253301cc890870efffd9f692288636125f22d5452ed2",
+      "right": "c75c8d978685d50c25febd9093423d1e851c069d133b87d9678243d2c678342a",
+      "back": "84c75eebc54cd82a52760070f3eba2f5a11362d5bf25ca82420955de8148e927",
+      "left": "81cf4646d7393e4bdca1aecf38757cb18d09062e0324c035310d845b3d46f0b7"
+    }
+  },
+  "gh01-v3": {
+    "meshSha256": "6f2e667589ee35e6020fc1cf2108e6e5f46286e8861527efcb744737dbfe536a",
+    "elevations": {
+      "front": "9548e60a6eea084dbc6cb4a2cec75be65fc9df9335f5726d3332480360157aab",
+      "right": "3b4a2d81f8e6cfef628c5c928d6c829afc3ce0a1ae7a2fcea5600e362e74125b",
+      "back": "a924f0ffe5b52bfff8eceb263ff55bf039aea4ea19ba0ac43f6824fda62fcd7e",
+      "left": "e2cfe004f7a88968c3751cb3672db76412ef3fedfdcc3e22f37151ba19a6d7d0"
+    }
+  },
+  "gh02-v3": {
+    "meshSha256": "6d0c26dea1aa8649b9defa9623255b422cbc2c8c833807ee6a239ea631a94002",
+    "elevations": {
+      "front": "5caf93d51ea341ba76dbd0a26193e8ac9dd176668208b4f8a288831afc1d6087",
+      "right": "55b384fe475ca47833f983347ab84665d1e906548c53bb37cee48ddca7a58e64",
+      "back": "0c424dca5020cd63f52b263ebff2e368bd3640f31c1f81a2e3bdff854ed75b34",
+      "left": "35e634c723b6c56e524867d3a976298c2cf374f97f6adfcf02668501b3f9ec5e"
+    }
+  },
+  "mj01-v5": {
+    "meshSha256": "b3abd92dda9d065ae1a679ba6fa109666698bb3fdf22f421253efda817ec3574",
+    "elevations": {
+      "front": "9b3eb4a11f23b4e1a0f6b624c85dd8d464d522c176d8d90daa5cdfd9f5a04135",
+      "right": "fbfb66d2c2d6da3557a09dfd8032adfbed007fdbed276290c72147205431d665",
+      "back": "58af55914b81e175a88344fab4a437dccc763f405ac5fbf19c3b98f4829295d2",
+      "left": "41c53e6815de01550d155992aa9ba453a781e5d84485ba6a1850e232f769026c"
+    }
+  },
+  "fr01-v3": {
+    "meshSha256": "41fd8be760c9c23a974bde237ca5409f46e9a4e51d2c1a409996e5fe921ecf2f",
+    "elevations": {
+      "front": "b9ee155068dfde099ea518774fa559866a560616d41ca92b7c5d68a46dfdef54",
+      "right": "ed7afe29d373558b280488cfbf39923af2e1ec2ad82fd4e7f7abf43a93baab20",
+      "back": "95e3c16a3ec53bc2d89061b340f194525cf137b54e5cf5bb7f2368963349a60f",
+      "left": "e4bc70ddddce678f7725e1718e09063d65f0720aa13870932285df14d9b66b0c"
+    }
+  },
+  "fr02-v3": {
+    "meshSha256": "fbc4ebe0a01f2dbee4b07391ca1fea744ed8086d6637fdc16a4e0eddf50a3ac8",
+    "elevations": {
+      "front": "9a282483f7661081ccf8e8322783c7a6c983f2ee7eda4db1fcae99ec14d36b10",
+      "right": "6c60273b2e006a64870015e16eafdb04cf828ea3e20e892ab3b06c81e6348972",
+      "back": "0e0dde6c500c71f71f266deff1704d35a9e140dc22b8b63ac43bbbdecfd58d52",
+      "left": "eac5cbf92dc03f1b89083606511388683cb7ac37974a90631aba17aa9242f3cb"
+    }
+  },
+  "mj02-v3": {
+    "meshSha256": "32b0e38a827873848a5ed124d6706cbc30236710d380ceb4caade2421e023414",
+    "elevations": {
+      "front": "95208aa13d45abbe87d3180d1645becc6afba757e0cb581a5015477d753c8211",
+      "right": "b1465441401fcaac9af4eedb7a125e80fdfd7902f15fc8b6507edaebcd032185",
+      "back": "051a86af4f5b0e69b92cc0df479d09791384b2ab7c3eed5d0af841e249240e98",
+      "left": "a7f189ceaa8d3943a6921ab7afa06732561a82b353c78bf9344f865bf1ec4184"
+    }
+  },
+  "ga01-v3": {
+    "meshSha256": "723cddae9fd53e0e75f7e7139509d4c9d06e00cb430e431a1723e62ec82b5bec",
+    "elevations": {
+      "front": "92d9320471679aae68da57bb5f4019b5783447ffffbbbcd63f761b552ff1470e",
+      "right": "a7f18c2008a234931b2e56108bc397eb01c0456f026055dc57887df6f1c89d05",
+      "back": "5cdbf9618ba02a08f6afd9b9ce0da7cfd7e894e3d8c6e0f9fd6298d9fc19bde7",
+      "left": "5394f34c4470faf1d536b940dc0b22fcb9bfbf26a0b69675165aad8ea550bfcb"
+    }
   }
 }

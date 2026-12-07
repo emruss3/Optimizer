@@ -10,7 +10,7 @@ const harpethUpper: Box = [38.5,5,70.5,44];
 
 export const ESTATE_PORTFOLIO_FLOOR_PLANS: Record<'ga01'|'br02', PortfolioFloorPlan> = {
   ga01: {
-    revision: 2,
+    revision: 3,
     note: 'Original three-bedroom plan with a street study, rear garden doors and a detached two-car side-load garage. The revision 2 model moves the garage back four feet to allow clear stairs and separate pedestrian access from the garden. The Briley builder sheets illustrate a different configuration with an attached garage.',
     floors: [{
       label: 'Main level', shell: [paddockMain],
@@ -49,8 +49,8 @@ export const ESTATE_PORTFOLIO_FLOOR_PLANS: Record<'ga01'|'br02', PortfolioFloorP
     }],
   },
   br02: {
-    revision: 2,
-    note: 'Original five-bedroom arrangement with a main-floor primary and guest suite, three upper bedrooms in the central block, and low single-story wings. The detached garage opens onto a separate side court. Revision 2 adds rear windows, two garden exits and a garage service door. The Rosebrooke reference is not a verified floor plan for this design.',
+    revision: 3,
+    note: 'Original five-bedroom arrangement with a main-floor primary and guest suite, three upper bedrooms in the central block, and low single-story wings. The detached garage opens onto a separate side court. The modeled rear windows, garden exits and garage service door are unchanged in revision 3. The Rosebrooke reference is not a verified floor plan for this design.',
     floors: [{
       label: 'Main level', shell: harpethMain,
       porch: [[47.55,.12,59.15,5],[3.4,32,9.35,36.58],[48.9,44,59.25,48.63],[-36.05,41.65,-31.45,43]],
