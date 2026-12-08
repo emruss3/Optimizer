@@ -266,7 +266,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   massingRef.current = massingProg;
   const { status, envelope, rpcMetrics, edgeClassifications, error: envelopeError } = useBuildableEnvelope(parcel, frontage?.primary?.bearing_deg ?? null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
+  const [viewMode, setViewMode] = useState<'2d' | '3d' | 'grading'>('2d');
   const [violations, setViolations] = useState<FeasibilityViolation[]>([]);
   // Workspace shell (3b): the canvas is the workspace — parameters live in a
   // collapsible left rail, reporting in tabs docked under the canvas.
@@ -4259,7 +4259,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, [sceneSelectedIds, scene]);
   const feedbackPlan = useCallback(() => planForFeedback({
     address: parcel.address ?? null, zoning: feedbackZoning, generator: planLineage?.generatorVersion ?? null,
-    revision: scene?.identity.planRevision ?? null, view: viewMode, summary: sfV1Summary, options: sfV1OverrideRef.current,
+    revision: scene?.identity.planRevision ?? null, view: viewMode === '3d' ? '3d' : '2d', summary: sfV1Summary, options: sfV1OverrideRef.current,
     buildings: (scene?.buildings ?? []).map(b => ({ use: String(b.use), label: b.label ?? null, floors: b.floors?.value ?? null })),
     selected: feedbackSelection,
     cameraBasis: viewMode === '3d' ? (() => { try { return JSON.parse(document.querySelector('[data-testid="massing-3d"]')?.getAttribute('data-shot') ?? 'null')?.basis ?? null; } catch { return null; } })() : null,
@@ -4548,7 +4548,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return excavationCy != null && wallFaceSf != null ? { excavationCy, wallFaceSf } : undefined;
   }, [pricedFin]);
   useEffect(() => {
-    if (dockTab !== 'grading' || !dockOpen) return;
+    if (viewMode !== 'grading') return;
     if (!scene || !topo) { setGradingState({ status: 'error', reason: topo ? 'no plan on the sheet' : 'no survey of the ground for this parcel' }); return; }
     let live = true;
     setGradingState({ status: 'loading' });
@@ -4571,7 +4571,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       }
     })();
     return () => { live = false; };
-  }, [dockTab, dockOpen, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates]);
+  }, [viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates]);
   useEffect(() => {
     if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
     const fid = contextOgcFid;
@@ -5844,6 +5844,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               Building stack
             </button>
           )}
+          {!classicDrawing && scene && scene.buildings.length > 0 && (
+            // the cut/fill module, a view of its own beside 3D Massing and Section (owner, 12-08)
+            <button type="button" data-testid="view-grading" onClick={() => setViewMode('grading')} aria-pressed={viewMode === 'grading'}
+              title="Cut and fill, earthwork, walls, driveway and street grades, measured on the 3D's graded surface"
+              className={`px-4 py-1.5 border-l border-gray-300 ${viewMode === 'grading' ? 'bg-blue-50 text-blue-700 font-semibold' : 'bg-white text-gray-800 hover:bg-gray-50'}`}>
+              Grading
+            </button>
+          )}
           <div className="relative border-l border-gray-300">
             <button type="button" onClick={() => setLayersOpen(o => !o)} aria-expanded={layersOpen} data-testid="layers-menu"
               className={`px-4 py-1.5 rounded-r-lg ${showTopo || showSeed ? 'bg-blue-50 text-blue-700' : 'bg-white text-gray-800 hover:bg-gray-50'}`}>
@@ -5893,7 +5901,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           run={feedbackRun}
           generator={planLineage?.generatorVersion ?? null}
           revision={scene?.identity.planRevision ?? null}
-          view={viewMode}
+          view={viewMode === '3d' ? '3d' : '2d'}
           selection={feedbackSelection}
           plan={feedbackPlan}
           capture={feedbackCapture}
@@ -6463,7 +6471,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               <ProgressRing label="Redrawing the plan" typicalMs={12000} size={44} testid="canvas-progress" />
             </div>
           )}
-          {viewMode === '3d' ? (
+          {viewMode === 'grading' ? (
+            <div className="h-full overflow-auto bg-white pt-10" data-testid="grading-view"><GradingPanel state={gradingState} wide /></div>
+          ) : viewMode === '3d' ? (
             // its own key: React would otherwise keep the boundary instance
             // (and its caught error) across the 3D → 2D switch, so "Back to
             // 2D" landed on the same fallback under the 2D copy
@@ -6711,7 +6721,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 },
                 { key: 'results', label: 'Results', badge: null, alert: false },
                 { key: 'profile', label: 'Profile', badge: streetProfiles.length || null, alert: false },
-                { key: 'grading', label: 'Grading', badge: gradingState.status === 'done' ? (gradingState.report.checks.filter(c => !c.pass).length || null) : null, alert: gradingState.status === 'done' && gradingState.report.checks.some(c => !c.pass) },
                 { key: 'financials', label: 'Financials', badge: null, alert: false },
               ] as const).map(t => (
                 <button
@@ -6783,7 +6792,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               )}
               {dockTab === 'financials' && (<div><FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
-              {dockTab === 'grading' && <GradingPanel state={gradingState} />}
             </div>
           </div>
           </aside>

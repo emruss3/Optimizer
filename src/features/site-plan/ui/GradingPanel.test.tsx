@@ -10,6 +10,7 @@ const report: GradingReport = {
   pads: [{ id: 'h1', label: 'House 1', engineFt: 506.6, modelFt: 506.6, existingLowFt: 505, existingHighFt: 509, cutFt: 2.4, fillFt: 1.6 }],
   drives: [{ id: 'd1', label: 'House 1', lengthFt: 40, riseFt: 3, maxGradePct: 7.5, stations: [{ ft: 0, existingFt: 500, finishedFt: 500 }, { ft: 40, existingFt: 504, finishedFt: 503 }] }],
   walks: [], walls: [{ path: [[0, 0], [4, 0]], bottomM: 0, topM: 1.5, height_ft: 4.9, length_ft: 13.1, face_sf: 64.2, cost: 5457, engineering: true }],
+  wallGroups: [{ id: 'wall-0', source: 'engine', height_ft: 4.9, length_ft: 13.1, face_sf: 64.2, cost: 5457, engineering: true }],
   tieIn: { maxSlopePct: 30, steepShare: 0 }, streets: [],
   checks: [{ id: 'drive.grade', label: 'Driveway grade', value: '7.5% steepest of 1', limit: '12% max', pass: true }, { id: 'wall.height', label: 'Retaining walls over 4 ft', value: '1 of 1', limit: 'engineered design required', pass: false }],
   reconciliation: [{ label: 'Cut', engine: '1,100 CY', model: '1,200 CY', agrees: true }],

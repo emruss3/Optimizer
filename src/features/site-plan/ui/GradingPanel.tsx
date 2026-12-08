@@ -89,7 +89,7 @@ function DriveProfileChart({ stations }: { stations: GradingReport['drives'][num
   );
 }
 
-export function GradingPanel({ state }: { state: GradingState }) {
+export function GradingPanel({ state, wide = false }: { state: GradingState; wide?: boolean }) {
   const [drive, setDrive] = useState<string | null>(null);
   if (state.status === 'idle' || state.status === 'loading') return <p className="p-3 text-sm text-slate-600" data-testid="grading-loading">Measuring the grading…</p>;
   if (state.status === 'error') return <p className="p-3 text-sm text-amber-800" data-testid="grading-error">The grading could not be measured: {state.reason}</p>;
@@ -97,7 +97,8 @@ export function GradingPanel({ state }: { state: GradingState }) {
   const failed = r.checks.filter(c => !c.pass);
   const shownDrive = r.drives.find(d => d.id === drive) ?? r.drives.slice().sort((a, b) => b.maxGradePct - a.maxGradePct)[0];
   return (
-    <div className="space-y-4 p-3 text-sm" data-testid="grading-panel">
+    <div className={`p-3 text-sm ${wide ? 'grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]' : 'space-y-4'}`} data-testid="grading-panel">
+      <div className="space-y-4">
       <p className="text-xs text-slate-600">Finished ground against the survey, measured on the same surface the 3D draws. Assumed for the picture, not a grading plan: an engineer's grading plan governs.</p>
       <section className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="grading-totals">
         {([
@@ -106,14 +107,16 @@ export function GradingPanel({ state }: { state: GradingState }) {
           ['Net', r.earthwork.netCy === 0 ? 'balanced' : r.earthwork.netCy > 0 ? `${r.earthwork.netCy.toLocaleString()} CY import` : `${(-r.earthwork.netCy).toLocaleString()} CY export`],
           ['Disturbed', `${r.earthwork.disturbedAcres} ac`],
           ['Earthwork cost', money(r.costs.earthwork)],
-          ['Retaining walls', `${r.walls.length} · ${money(r.costs.walls)}`],
+          ['Retaining walls', `${r.wallGroups.length} · ${money(r.costs.walls)}`],
           ['Streets (cut / fill)', `${r.earthwork.streetCutCy.toLocaleString()} / ${r.earthwork.streetFillCy.toLocaleString()} CY`],
           ['Checks', failed.length ? `${failed.length} fail` : 'all pass'],
         ] as const).map(([k, v]) => (
           <div key={k} className="rounded border border-slate-200 px-2 py-1.5"><div className="text-[11px] text-slate-500">{k}</div><div className="font-semibold tabular-nums text-slate-900">{v}</div></div>
         ))}
       </section>
-      <CutFillMap report={r} />
+      <CutFillMap report={r} width={wide ? 900 : 520} />
+      </div>
+      <div className="space-y-4">
       <section>
         <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Checks</h4>
         <table className="w-full text-xs" data-testid="grading-checks"><tbody>
@@ -161,17 +164,18 @@ export function GradingPanel({ state }: { state: GradingState }) {
           </tbody></table>
         </section>
       )}
-      {r.walls.length > 0 && (
+      {r.wallGroups.length > 0 && (
         <section>
           <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Retaining walls</h4>
-          <table className="w-full text-xs" data-testid="grading-walls"><thead><tr className="text-left text-slate-500"><th className="py-1">Wall</th><th>Height</th><th>Length</th><th>Face</th><th>Cost</th></tr></thead><tbody>
-            {r.walls.map((w, i) => (
-              <tr key={i} className="border-t border-slate-100"><td className="py-1">Wall {i + 1}{w.engineering ? <span className="text-amber-700"> · engineered</span> : null}</td>
+          <table className="w-full text-xs" data-testid="grading-walls"><thead><tr className="text-left text-slate-500"><th className="py-1">Wall</th><th>Tallest</th><th>Length</th><th>Face</th><th>Cost</th></tr></thead><tbody>
+            {r.wallGroups.map((w, i) => (
+              <tr key={w.id} className="border-t border-slate-100"><td className="py-1">Wall {i + 1}<span className="text-slate-500"> · {w.source === 'engine' ? "engine's" : 'step in the grade'}</span>{w.engineering ? <span className="text-amber-700"> · engineered</span> : null}</td>
                 <td className="tabular-nums">{w.height_ft} ft</td><td className="tabular-nums">{w.length_ft} ft</td><td className="tabular-nums">{w.face_sf.toLocaleString()} SF</td><td className="tabular-nums">{money(w.cost)}</td></tr>
             ))}
           </tbody></table>
         </section>
       )}
+      </div>
     </div>
   );
 }

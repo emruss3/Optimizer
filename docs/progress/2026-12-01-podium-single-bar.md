@@ -476,3 +476,18 @@ the cut/fill. Should we add an entire cut/fill module/view ...?" — "yes, build
   - Still open: 3.2% of graded ground steeper than 3:1, and earthwork 3–4x the engine's on this override plan,
     because the 3D re-profiles its streets to code.
 - The engine's grading totals are on the plan summary (`engineGrading`).
+
+## 2026-12-08 — Grading as its own view; walls at every step in the finished ground
+
+- Grading is a view beside 3D Massing and Section / Building stack (owner: "Grading should be a module next to 3D
+  massing and Section / Building stack"), with a wide layout: the map and totals on the left, checks and tables on the
+  right. It is no longer a dock tab.
+- `render3d/terrain.ts stepWalls`: wherever the finished ground steps more than a 3:1 tie-in allows (1 m grid around
+  every house, drive and street), a wall stands on the edge, grouped into walls. Before, only the engine's walls were
+  drawn. On 2601 Osage the street fills (to 23 ft) cannot tie in within the 60-ft reach, and those edges are now walls:
+  tie-in slopes steeper than 3:1 3.2% → 1.1% (passes); 41 walls (2 the engine's, 39 at steps). They feed the wall
+  takeoff and its cost.
+- Tried and reverted: blending street heights between nearby segments at corners. At acute loop corners the two legs
+  are close in plan but far apart in profile, so it made the steps worse (3 → 10). The 3 corner steps remain on the tab.
+- The repo's `tsc --noEmit -p .` checks no files (the root tsconfig lists none). The real check,
+  `tsc -p tsconfig.app.json`, reports about 2,200 errors already on main. This work adds none; checked by diff.

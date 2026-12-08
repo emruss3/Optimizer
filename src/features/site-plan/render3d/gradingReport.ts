@@ -43,7 +43,10 @@ export interface GradingReport {
   pads: PadReading[];
   drives: DriveProfile[];
   walks: WalkReading[];
+  /** every wall piece, as drawn (the map) */
   walls: Array<GradeWall & { cost: number | null; engineering: boolean }>;
+  /** the walls, pieces of one wall together: what is listed, priced and checked */
+  wallGroups: Array<{ id: string; source: 'engine' | 'step'; height_ft: number; length_ft: number; face_sf: number; cost: number | null; engineering: boolean }>;
   tieIn: { maxSlopePct: number; steepShare: number };
   streets: Array<{ id: string; maxGradePct: number }>;
   checks: GradingCheck[];
@@ -167,15 +170,21 @@ export function gradingReport(input: GradingInput): GradingReport {
   const streetsOut = (input.grade.profiles ?? []).map(p => ({ id: p.id, maxGradePct: round1(p.maxGrade * 100) }));
   const rates = input.rates;
   const walls = (input.grade.walls ?? []).map(w => ({ ...w, cost: rates ? Math.round(w.face_sf * rates.wallFaceSf) : null, engineering: w.height_ft > 4 }));
+  const groups = new Map<string, Array<(typeof walls)[number]>>();
+  walls.forEach((w, n) => { const k = w.group != null ? `step-${w.group}` : `wall-${n}`; const l = groups.get(k); if (l) l.push(w); else groups.set(k, [w]); });
+  const wallGroups = [...groups.entries()].map(([id, ws]) => {
+    const face = round1(ws.reduce((t, w) => t + w.face_sf, 0)), height = Math.max(...ws.map(w => w.height_ft));
+    return { id, source: ws[0]!.source === 'step' ? 'step' as const : 'engine' as const, height_ft: height, length_ft: round1(ws.reduce((t, w) => t + w.length_ft, 0)), face_sf: face, cost: rates ? Math.round(face * rates.wallFaceSf) : null, engineering: height > 4 };
+  }).sort((a, b) => b.face_sf - a.face_sf);
   const moved = Math.max(earthwork.cutCy, earthwork.fillCy);
-  const costs = { earthwork: rates ? Math.round(moved * rates.excavationCy) : null, walls: rates ? walls.reduce((t, w) => t + (w.cost ?? 0), 0) : null };
+  const costs = { earthwork: rates ? Math.round(moved * rates.excavationCy) : null, walls: rates ? wallGroups.reduce((t, w) => t + (w.cost ?? 0), 0) : null };
 
   const worstDrive = drives.reduce((m, d) => Math.max(m, d.maxGradePct), 0);
   const worstStreet = streetsOut.reduce((m, s) => Math.max(m, s.maxGradePct), 0);
   const worstCross = walks.reduce((m, w) => Math.max(m, w.maxCrossPct), 0);
   const worstRun = walks.reduce((m, w) => Math.max(m, w.maxRunningPct), 0);
   const walkSteps = walks.reduce((t, w) => t + w.steps, 0);
-  const tall = walls.filter(w => w.engineering);
+  const tall = wallGroups.filter(w => w.engineering);
   const padMismatch = pads.filter(p => p.engineFt != null && Math.abs(p.engineFt - p.modelFt) > 0.15);
   const checks: GradingCheck[] = [
     { id: 'street.grade', label: 'Street grade', value: streetsOut.length ? `${worstStreet}% steepest` : 'no designed streets', limit: `${Math.round(std.maxGrade * 100)}% max`, pass: worstStreet <= std.maxGrade * 100 + 0.05 },
@@ -185,7 +194,7 @@ export function gradingReport(input: GradingInput): GradingReport {
     { id: 'walk.running', label: 'Sidewalk running grade', value: walks.length ? `${worstRun}% steepest` : 'no walks', limit: `${Math.round(std.maxGrade * 100)}% (the street's)`, pass: worstRun <= std.maxGrade * 100 + 0.5 },
     { id: 'walk.steps', label: 'Steps in walks and sidewalks', value: `${walkSteps} found`, limit: 'none', pass: walkSteps === 0 },
     { id: 'tie.slope', label: `Tie-in slopes (${std.tieInRun}:1)`, value: open ? `${Math.round((steep / open) * 1000) / 10}% of graded ground steeper` : 'no tie-ins', limit: 'none steeper, walls excepted', pass: open === 0 || steep / open < 0.02 },
-    { id: 'wall.height', label: 'Retaining walls over 4 ft', value: `${tall.length} of ${walls.length}`, limit: 'engineered design required', pass: tall.length === 0, detail: tall.length ? `tallest ${Math.max(...tall.map(w => w.height_ft))} ft` : undefined },
+    { id: 'wall.height', label: 'Retaining walls over 4 ft', value: `${tall.length} of ${wallGroups.length}`, limit: 'engineered design required', pass: tall.length === 0, detail: tall.length ? `tallest ${Math.max(...tall.map(w => w.height_ft))} ft` : undefined },
     { id: 'pad.engine', label: 'Pads at the engine elevation', value: pads.some(p => p.engineFt != null) ? `${pads.length - padMismatch.length} of ${pads.length}` : 'engine gave none', limit: 'within 0.15 ft', pass: padMismatch.length === 0,
       detail: padMismatch.length ? 'the rest are set from the street drawn here: the engine set them from its own street, and they would need driveways steeper than 12%' : undefined },
     { id: 'earth.balance', label: 'Earthwork balance', value: earthwork.netCy === 0 ? 'balanced' : earthwork.netCy > 0 ? `${earthwork.netCy.toLocaleString()} CY to import` : `${(-earthwork.netCy).toLocaleString()} CY to export`, limit: 'reported', pass: true },
@@ -203,9 +212,9 @@ export function gradingReport(input: GradingInput): GradingReport {
     { label: 'Fill', engine: fmt(e?.fillCy, 'CY'), model: fmt(earthwork.fillCy, 'CY'), agrees: near(e?.fillCy, earthwork.fillCy, 50) },
     { label: 'Deepest cut', engine: e?.maxCutFt == null ? '—' : `${e.maxCutFt} ft`, model: `${round1(maxCut)} ft`, agrees: near(e?.maxCutFt, maxCut, 1) },
     { label: 'Deepest fill', engine: e?.maxFillFt == null ? '—' : `${e.maxFillFt} ft`, model: `${round1(maxFill)} ft`, agrees: near(e?.maxFillFt, maxFill, 1) },
-    { label: 'Retaining walls', engine: e?.wallCount == null ? '—' : String(e.wallCount), model: String(walls.length), agrees: e?.wallCount == null ? null : walls.length <= e.wallCount },
+    { label: 'Retaining walls', engine: e?.wallCount == null ? '—' : String(e.wallCount), model: `${wallGroups.length} (${wallGroups.filter(w => w.source === 'engine').length} the engine's)`, agrees: e?.wallCount == null ? null : wallGroups.filter(w => w.source === 'engine').length === e.wallCount },
     { label: 'Pads at the engine elevation', engine: String(pads.filter(p => p.engineFt != null).length), model: String(pads.length - padMismatch.length), agrees: padMismatch.length === 0 },
   ];
   const outlines = work.map(p => ({ kind: (p.building ? 'building' : PAVED.has(p.kind ?? '') ? 'paved' : 'other') as 'building' | 'paved' | 'other', ring: ringOf(p) }));
-  return { outlines, map: { x0, y0, cellM, nx, ny, depthM }, earthwork, pads, drives, walks, walls, tieIn: { maxSlopePct: round1(maxSlope * 100), steepShare: open ? steep / open : 0 }, streets: streetsOut, checks, reconciliation, costs };
+  return { wallGroups, outlines, map: { x0, y0, cellM, nx, ny, depthM }, earthwork, pads, drives, walks, walls, tieIn: { maxSlopePct: round1(maxSlope * 100), steepShare: open ? steep / open : 0 }, streets: streetsOut, checks, reconciliation, costs };
 }

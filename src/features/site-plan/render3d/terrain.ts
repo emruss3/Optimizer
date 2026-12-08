@@ -353,6 +353,10 @@ export interface GradeWall {
   length_ft: number;
   /** Exposed face area, square feet (= length_ft × height_ft) for construction takeoff. */
   face_sf: number;
+  /** Pieces of one wall share a group (walls found from the finished ground's own steps). */
+  group?: number;
+  /** Where the wall comes from: the engine's grading, or a step in the finished ground here. */
+  source?: 'engine' | 'step';
 }
 
 /** Polyline length in metres. */
@@ -478,9 +482,59 @@ function wallsOnGround(shaped: (x: number, y: number) => number, walls: EngineGr
     }
     if (!(step >= 0.25)) continue;
     const height_ft = tenth(high - low), length_ft = tenth(wallPathLengthM(path));
-    out.push({ path, bottomM: low, topM: high, height_ft, length_ft, face_sf: Math.round(length_ft * height_ft * 10) / 10 });
+    out.push({ path, bottomM: low, topM: high, height_ft, length_ft, face_sf: Math.round(length_ft * height_ft * 10) / 10, source: 'engine' });
   }
   return out;
+}
+
+/**
+ * Walls wherever the finished ground steps (owner, 12-07: walls "where they cannot meet", and a module "so that we know
+ * ... it's actually working correctly"): on a 1 m grid around every house and drive, two neighbouring cells of open
+ * ground that differ by more than a 3:1 slope allows have a wall piece on the edge between them, from the lower grade
+ * to the higher. Pieces that touch are one wall (a group). Steps already walled by the engine are left to its wall.
+ */
+function stepWalls(
+  shaped: (x: number, y: number) => number,
+  around: ReadonlyArray<readonly [number, number, number, number]>,
+  onWork: (x: number, y: number) => boolean,
+  run: number, existing: GradeWall[],
+): GradeWall[] {
+  // the same limit the grading check holds a tie-in to (3:1 and 3% over): steeper open ground is a wall, not a slope
+  const c = 1, limit = c * (1 / run + 0.03);
+  const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
+  const cells = new Set<number>();
+  const key = (i: number, j: number) => (i + 50_000) * 100_003 + (j + 50_000);
+  for (const [x0, x1, y0, y1] of around) for (let i = Math.floor(x0); i <= Math.ceil(x1); i++) for (let j = Math.floor(y0); j <= Math.ceil(y1); j++) cells.add(key(i, j));
+  const z = new Map<number, number>(), work = new Map<number, boolean>();
+  const at = (i: number, j: number) => { const k = key(i, j); let v = z.get(k); if (v === undefined) { v = shaped(i + 0.5, j + 0.5); z.set(k, v); } return v; };
+  const paved = (i: number, j: number) => { const k = key(i, j); let v = work.get(k); if (v === undefined) { v = onWork(i + 0.5, j + 0.5); work.set(k, v); } return v; };
+  const segs = existing.flatMap(w => w.path.slice(1).map((b, n) => [w.path[n]!, b] as const));
+  const walled = (x: number, y: number) => segs.some(([a, b]) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+    return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) < 1.2;
+  });
+  const pieces: Array<{ a: [number, number]; b: [number, number]; lo: number; hi: number }> = [];
+  for (const k of cells) {
+    const i = Math.floor(k / 100_003) - 50_000, j = (k % 100_003) - 50_000;
+    if (paved(i, j)) continue;
+    for (const [di, dj] of [[1, 0], [0, 1]] as const) {
+      if (!cells.has(key(i + di, j + dj)) || paved(i + di, j + dj)) continue;
+      const z1 = at(i, j), z2 = at(i + di, j + dj);
+      if (Math.abs(z1 - z2) <= limit) continue;
+      const a: [number, number] = di ? [i + 1, j] : [i, j + 1], b: [number, number] = di ? [i + 1, j + 1] : [i + 1, j + 1];
+      if (walled((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) continue;
+      pieces.push({ a, b, lo: Math.min(z1, z2), hi: Math.max(z1, z2) });
+    }
+  }
+  // group the pieces that touch
+  const parent = pieces.map((_, n) => n);
+  const find = (n: number): number => (parent[n] === n ? n : (parent[n] = find(parent[n]!)));
+  const byPoint = new Map<string, number>();
+  pieces.forEach((p, n) => { for (const q of [p.a, p.b]) { const pk = `${q[0]},${q[1]}`; const m = byPoint.get(pk); if (m === undefined) byPoint.set(pk, n); else parent[find(n)] = find(m); } });
+  return pieces.map((p, n) => {
+    const height_ft = tenth(p.hi - p.lo), length_ft = tenth(c);
+    return { path: [p.a, p.b], bottomM: p.lo, topM: p.hi, height_ft, length_ft, face_sf: Math.round(height_ft * length_ft * 10) / 10, group: find(n), source: 'step' as const };
+  });
 }
 
 /** Shared grading inputs for the section, interactive model and render export. */
@@ -734,7 +788,15 @@ export function gradeDesigned(
     deepest_cut_ft: tenth(Math.max(0, under[i]!.high - level[i]!)), deepest_fill_ft: tenth(Math.max(0, level[i]! - under[i]!.low)),
   }));
   const steepest = Math.max(0, ...profiles.map(p => p.maxGrade));
-  const walls = wallsOnGround(shaped, engine?.walls);
+  const engineWalls = wallsOnGround(shaped, engine?.walls);
+  // the finished ground's own steps get walls too, around every house and drive
+  const onWork = (x: number, y: number) => street(x, y).inside || buildings.some((b, i) => { const bb = bboxes[i]!; return x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, b.ring); })
+    || ramps.some(r => r.z && x >= r.box[0] && x <= r.box[1] && y >= r.box[2] && y <= r.box[3] && within(x, y, r.ring))
+    || lots.some(g => g.rings.some((r, i) => { const bb = g.boxes[i]!; return x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, r); }));
+  // around the streets too: a deep street fill or cut whose 3:1 slope cannot reach the ground within the tie-in reach stops
+  // short of it, and that edge is a wall (2601 Osage: street fills to 23 ft)
+  const around = [...bboxes, ...ramps.map(r => [r.box[0], r.box[1], r.box[2], r.box[3]] as const), ...sbox].map(b => [b[0] - reach - 2, b[1] + reach + 2, b[2] - reach - 2, b[3] + reach + 2] as const);
+  const walls = [...engineWalls, ...stepWalls(shaped, around, onWork, run, engineWalls)];
   return {
     terrain, pads, padList, profiles, ...(walls.length ? { walls } : {}),
     grading: {
