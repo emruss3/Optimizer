@@ -20,6 +20,19 @@ const mix = [
 const SQFT_PER_SQM = 10.7639;
 
 describe('computeFloorplate', () => {
+  it('turns a link between two parallel bars across them, homes on its outside walls, not a block of back-of-house rooms', () => {
+    // 2622 W Heiman, Building A (owner, 12-08: "You designed way too many stairs or whatever those grey boxes"): two
+    // wings joined by a link 20 m along them and 12 m deep, both its long sides against the wings
+    const z = [[0, 0], [87, 0], [87, 20], [55, 20], [55, 32], [110, 32], [110, 52], [30, 52], [30, 32], [35, 32], [35, 20], [0, 20], [0, 0]];
+    const fp = computeFloorplate(z, mix, 5);
+    // back-of-house is the windowless junction pockets only: under a tenth of the floor (it was 17%)
+    const area = (r: number[][]) => Math.abs(r.reduce((t, p, i) => { const q = r[(i + 1) % r.length]!; return t + p[0]! * q[1]! - q[0]! * p[1]!; }, 0)) / 2;
+    const boh = fp.services.reduce((t, r) => t + area(r.ring), 0);
+    expect(boh / area(z)).toBeLessThan(0.1);
+    // homes in the link, on its outside walls
+    expect(fp.units.some(u => u.center[1] > 20.5 && u.center[1] < 31.5)).toBe(true);
+  });
+
   it('sets the elevators against a stair, with no room jammed between, and stacks no amenity on every floor', () => {
     // owner, 12-08 (2622 W Heiman, Building C): "You would also probably put the stairs next to the elevator, not try
     // and jam a room between" and "You wouldn't carry an amenity stack all the way through a building"
