@@ -5,6 +5,9 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { GradingReport } from '../render3d/gradingReport';
+import { contourSegments, gradingOverlay } from '../render3d/gradingOverlay';
+
+export { contourSegments };
 
 export type GradingState = { status: 'idle' | 'loading' } | { status: 'error'; reason: string } | { status: 'done'; report: GradingReport };
 
@@ -74,23 +77,6 @@ export function CutFillMap({ report, width = 520 }: { report: GradingReport; wid
   );
 }
 
-/** Contour segments of `level` through a grid of values at cell centres (marching squares), in grid units. */
-export function contourSegments(v: Float32Array, nx: number, ny: number, level: number, keep?: (i: number, j: number) => boolean): Array<[number, number, number, number]> {
-  const out: Array<[number, number, number, number]> = [];
-  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-    if (keep && !keep(i, j)) continue;
-    const a = v[j * nx + i]!, b = v[j * nx + i + 1]!, c = v[(j + 1) * nx + i + 1]!, d = v[(j + 1) * nx + i]!;
-    const pts: Array<[number, number]> = [];
-    const edge = (p: number, q: number, x1: number, y1: number, x2: number, y2: number) => {
-      if ((p - level) * (q - level) < 0) { const t = (level - p) / (q - p); pts.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]); }
-    };
-    edge(a, b, i, j, i + 1, j); edge(b, c, i + 1, j, i + 1, j + 1); edge(c, d, i + 1, j + 1, i, j + 1); edge(d, a, i, j + 1, i, j);
-    if (pts.length >= 2) out.push([pts[0]![0], pts[0]![1], pts[1]![0], pts[1]![1]]);
-    if (pts.length === 4) out.push([pts[2]![0], pts[2]![1], pts[3]![0], pts[3]![1]]);
-  }
-  return out;
-}
-
 /**
  * The grading plan, drawn the way a civil grading sheet is (owner, 12-08: "What do professional service firms use for
  * this? Let's mimic that view"): existing contours dashed and screened, proposed contours solid where the ground changes,
@@ -112,56 +98,48 @@ export function GradingPlanMap({ report, width = 520 }: { report: GradingReport;
     const ring = (r: Array<[number, number]>) => { ctx.beginPath(); r.forEach((p, k) => { const [x, y] = toPx(p); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); };
     for (const o of report.outlines) if (o.kind === 'paved' && o.ring.length >= 3) { ring(o.ring); ctx.fillStyle = '#eceff3'; ctx.fill(); ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 0.7; ctx.stroke(); }
     for (const o of report.outlines) if (o.kind === 'other' && o.ring.length >= 3) { ring(o.ring); ctx.strokeStyle = '#d1d5db'; ctx.lineWidth = 0.6; ctx.stroke(); }
+    // one reading of the graded surface for this sheet and the 2D plan's Grading layer
+    const overlay = gradingOverlay(report, p => { const [x, y] = toPx(p); return [x, y]; });
     const all = [...map.existingFt, ...map.finishedFt].filter(Number.isFinite);
     const lo = Math.floor(Math.min(...all)), hi = Math.ceil(Math.max(...all));
-    const step = hi - lo > 80 ? 2 : 1, index = step * 5;
-    const graded = (i: number, j: number) => [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]].some(([a, b]) => Math.abs(map.depthM[b! * map.nx + a!]!) >= 0.05);
+    const step = overlay.stepFt, index = overlay.indexFt;
     const labels: Array<{ x: number; y: number; text: string; colour: string }> = [];
-    const draw = (grid: Float32Array, proposed: boolean) => {
-      for (let L = Math.ceil(lo / step) * step; L <= hi; L += step) {
-        const segs = contourSegments(grid, map.nx, map.ny, L, proposed ? graded : undefined);
-        if (!segs.length) continue;
-        const isIndex = L % index === 0;
-        ctx.beginPath();
-        for (const [x1, y1, x2, y2] of segs) { const [a, b] = gridPx(x1, y1), [c, d] = gridPx(x2, y2); ctx.moveTo(a, b); ctx.lineTo(c, d); }
-        ctx.setLineDash(proposed ? [] : [4, 3]);
-        ctx.strokeStyle = proposed ? (isIndex ? '#5b2a0c' : '#9a4a1c') : (isIndex ? '#8b9099' : '#bfc3c9');
-        ctx.lineWidth = proposed ? (isIndex ? 1.6 : 0.8) : (isIndex ? 1 : 0.6);
-        ctx.stroke();
-        if (isIndex) for (let k = Math.floor(segs.length / 3); k < segs.length; k += 140) {
-          const [x1, y1, x2, y2] = segs[k]!; const [a, b] = gridPx((x1 + x2) / 2, (y1 + y2) / 2);
-          labels.push({ x: a, y: b, text: String(L), colour: proposed ? '#5b2a0c' : '#6b7280' });
-        }
-      }
+    const stroke = (segs: Array<[number, number, number, number]>, dashed: boolean, isIndex: boolean) => {
+      ctx.beginPath();
+      for (const [a, b, c, d] of segs) { ctx.moveTo(a, b); ctx.lineTo(c, d); }
+      ctx.setLineDash(dashed ? [4, 3] : []);
+      ctx.strokeStyle = dashed ? (isIndex ? '#8b9099' : '#bfc3c9') : (isIndex ? '#5b2a0c' : '#9a4a1c');
+      ctx.lineWidth = dashed ? (isIndex ? 1 : 0.6) : (isIndex ? 1.6 : 0.8);
+      ctx.stroke();
       ctx.setLineDash([]);
     };
-    draw(map.existingFt, false);
-    draw(map.finishedFt, true);
+    const labelAlong = (segs: Array<[number, number, number, number]>, text: string, colour: string) => {
+      for (let k = Math.floor(segs.length / 3); k < segs.length; k += 140) { const [x1, y1, x2, y2] = segs[k]!; labels.push({ x: (x1 + x2) / 2, y: (y1 + y2) / 2, text, colour }); }
+    };
+    for (let L = Math.ceil(lo / step) * step; L <= hi; L += step) {
+      const segs = contourSegments(map.existingFt, map.nx, map.ny, L).map(([x1, y1, x2, y2]) => { const [a, b] = gridPx(x1, y1), [c, d] = gridPx(x2, y2); return [a, b, c, d] as [number, number, number, number]; });
+      if (!segs.length) continue;
+      stroke(segs, true, L % index === 0);
+      if (L % index === 0) labelAlong(segs, String(L), '#6b7280');
+    }
+    for (const c of overlay.contours) {
+      const segs = c.lines.flatMap(l => l.slice(1).map((q, k) => [l[k]![0], l[k]![1], q[0], q[1]] as [number, number, number, number]));
+      stroke(segs, false, c.index);
+      if (c.index) labelAlong(segs, String(c.elevationFt), '#5b2a0c');
+    }
     // houses with their finished floor
-    const ffe = new Map(report.pads.map(p => [p.id, p.modelFt]));
-    for (const o of report.outlines) if (o.kind === 'building' && o.ring.length >= 3) {
-      ring(o.ring); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = '#111827'; ctx.lineWidth = 1.4; ctx.stroke();
-      const f = o.id ? ffe.get(o.id) : undefined;
-      if (f != null) { const c = o.ring.reduce((t, p) => [t[0] + p[0] / o.ring.length, t[1] + p[1] / o.ring.length], [0, 0]); const [x, y] = toPx(c as [number, number]); labels.push({ x, y, text: `FF ${f.toFixed(1)}`, colour: '#111827' }); }
-    }
+    for (const o of report.outlines) if (o.kind === 'building' && o.ring.length >= 3) { ring(o.ring); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = '#111827'; ctx.lineWidth = 1.4; ctx.stroke(); }
+    for (const f of overlay.floors) labels.push({ x: f.at[0], y: f.at[1], text: f.text, colour: '#111827' });
     // retaining walls: heavy, with top and bottom of wall
-    for (const wall of report.walls) { ctx.beginPath(); wall.path.forEach((p, k) => { const [x, y] = toPx(p); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 2.6; ctx.stroke(); }
-    for (const g of report.wallGroups) if (g.at && g.topFt != null && g.bottomFt != null && g.height_ft >= 1.5 && g.length_ft >= 10) {
-      const [x, y] = toPx(g.at); labels.push({ x, y: y - 6, text: `TW ${g.topFt.toFixed(1)} / BW ${g.bottomFt.toFixed(1)}`, colour: '#1f2937' });
-    }
+    for (const wall of overlay.walls) { ctx.beginPath(); wall.forEach(([x, y], k) => { if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.strokeStyle = '#1f2937'; ctx.lineWidth = 2.6; ctx.stroke(); }
+    for (const w of overlay.wallLabels) labels.push({ x: w.at[0], y: w.at[1] - 6, text: w.text, colour: '#1f2937' });
     // slope arrows, pointing downhill, with the grade
-    const arrow = (x: number, y: number, dx: number, dy: number, text: string, colour: string) => {
-      const L = 16, ex = x + dx * L, ey = y + dy * L;
+    for (const a of overlay.arrows) {
+      const [x, y] = a.at, [dx, dy] = a.down, L = 16, ex = x + dx * L, ey = y + dy * L, colour = a.over ? '#b91c1c' : '#1d4ed8';
       ctx.beginPath(); ctx.moveTo(x - dx * L, y - dy * L); ctx.lineTo(ex, ey); ctx.strokeStyle = colour; ctx.lineWidth = 1.2; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - dx * 6 - dy * 4, ey - dy * 6 + dx * 4); ctx.lineTo(ex - dx * 6 + dy * 4, ey - dy * 6 - dx * 4); ctx.closePath(); ctx.fillStyle = colour; ctx.fill();
-      labels.push({ x: x + dy * 10, y: y - dx * 10, text, colour });
-    };
-    for (const d of report.drives) if (d.from && d.to && d.stations.length >= 2) {
-      const [ax, ay] = toPx(d.from), [bx, by] = toPx(d.to); const up = d.stations[d.stations.length - 1]!.finishedFt >= d.stations[0]!.finishedFt;
-      const l = Math.hypot(bx - ax, by - ay) || 1; const dx = (up ? ax - bx : bx - ax) / l, dy = (up ? ay - by : by - ay) / l;
-      arrow((ax + bx) / 2, (ay + by) / 2, dx, dy, `${d.maxGradePct}%`, d.maxGradePct > 12.5 ? '#b91c1c' : '#1d4ed8');
+      labels.push({ x: x + dy * 10, y: y - dx * 10, text: a.text, colour });
     }
-    for (const a of report.streetArrows) { const [x, y] = toPx(a.at); arrow(x, y, a.down[0], -a.down[1], `${a.pct}%`, a.pct > 10.05 ? '#b91c1c' : '#374151'); }
     // labels on a white halo
     ctx.font = '10px ui-sans-serif, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const t of labels) { ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.strokeText(t.text, t.x, t.y); ctx.fillStyle = t.colour; ctx.fillText(t.text, t.x, t.y); }
