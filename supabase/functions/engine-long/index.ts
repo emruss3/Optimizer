@@ -1,4 +1,4 @@
-// engine-long v7 (2026-12-04). Runs a plan engine whose answer can take longer than the 20 s statement limit the
+// engine-long v8 (2026-12-07). Runs a plan engine whose answer can take longer than the 20 s statement limit the
 // app's database role has (0 Knight Dr, RS7.5, 57 ac: fn_sf_v1_plan_app took 34-41 s and the app showed no plan).
 // Any caller with the app's key, signed in or not (owner, 2026-11-27: "Don't make anything for signed in users only").
 // v6: the plan optimizer is open to every visitor too, as the proforma is (owner, 2026-12-01: "Don't have them behind
@@ -11,6 +11,8 @@
 // with their argument shapes checked, run here; each gets up to 140 s. The caller gets the function's JSON back unchanged.
 // v4: fn_mf_ai_design takes the context id the app is showing, so the pick is saved under the context the app redraws with.
 // v5: fn_plan_optimize (alternatives generated and priced, the homes / yield-on-cost frontier).
+// v8: fn_sf_ai_design_app (subdivisions: the street-layout model's layouts run through the engine; a model pick is cached
+// and fn_sf_v1_plan_app returns it on the redraw).
 // Deployed copy: Supabase edge function `engine-long` (this file is its source; deploy it from here).
 import postgres from "https://deno.land/x/postgresjs@v3.4.5/mod.js";
 
@@ -63,6 +65,8 @@ const FNS: Record<string, { signedIn?: boolean; run: (a: Record<string, unknown>
     ? sql`select public.fn_mf_ai_design_ctx(${a.p_ogc_fid as number}, ${(a.p_context_id as string) ?? null}::uuid, ${(a.p_n as number) ?? null}::int) r` : null },
   fn_th_ai_design: { run: (a) => isInt(a.p_ogc_fid)
     ? sql`select (public.fn_th_ai_design(${a.p_ogc_fid as number}, 'aor'))->'ai_pick' r` : null },
+  fn_sf_ai_design_app: { run: (a) => isInt(a.p_ogc_fid) && (a.p_opt == null || isObj(a.p_opt))
+    ? sql`select public.fn_sf_ai_design_app(${a.p_ogc_fid as number}, ${JSON.stringify(a.p_opt ?? {})}::text::jsonb) r` : null },
   fn_plan_optimize: { run: (a) => {
     const o = optimizeOpt(a.p_opt);
     return isInt(a.p_ogc_fid) && o ? sql`select public.fn_plan_optimize(${a.p_ogc_fid as number}, ${JSON.stringify(o)}::text::jsonb) r` : null;
