@@ -60,7 +60,7 @@ export function wrappedTwoBedroom({
     ...base, width:w+b, perimeter, outside:[[0,d],[w+b,d]],
     roomRects:[...base.roomRects,{name:'Bedroom 2',kind:'bed',box:[w,d-h,b,h]}],
     partitions:[
-      ...base.partitions.filter(([a,b])=>!(a[0]===w&&b[0]===w)),
+      ...base.partitions.filter(([a,b])=>!(Math.abs(a[0]-w)<.001&&Math.abs(b[0]-w)<.001)),
       [[w,0],[w,from]],[[w,to],[w,d]],[[w,d-h],[w+b,d-h]],[[w+b,d-h],[w+b,d]],
     ],
     openings:[...base.openings,{a:[w,from],b:[w,to],kind:'interior',pocket:true}],

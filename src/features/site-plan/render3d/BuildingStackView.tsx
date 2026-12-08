@@ -1,3 +1,6 @@
+import { modelSiteDischarge } from './siteDischargeStudy';
+import type { SectionGround } from '../scene/sheetSvg';
+import { pointInPolygon } from '../scene/frame';
 import { apartmentFloorArea, reconcileApartmentGross } from './apartmentFloorArea';
 import { apartmentStudyEgress } from './apartmentStudyEgress';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
@@ -50,8 +53,9 @@ interface Props {
   parkingFloorId?: string | null;
   onParkingFloorChange?: (id:string)=>void;
   onShowIn3D?: (id:string)=>void;
+  readEgressGround?: (()=>Promise<SectionGround|null>) | undefined;
 }
-export default function BuildingStackView({scene,elements,metrics,parcelRing,frontageLine,selectedId,title,onClose,reviewModel,parkingFloorId,onParkingFloorChange,onShowIn3D}: Props) {
+export default function BuildingStackView({scene,elements,metrics,parcelRing,frontageLine,selectedId,title,onClose,reviewModel,parkingFloorId,onParkingFloorChange,onShowIn3D,readEgressGround}: Props) {
   const {supply, garages} = useMemo(() => reviewModel??buildStackParking(scene,elements,metrics,parcelRing,frontageLine),[reviewModel,scene,elements,metrics,parcelRing,frontageLine]);
   const buildings = useMemo(() => scene.buildings.filter(b=>b.use==='apartments'),[scene.buildings]);
   const [id,setId]=useState(selectedId);
@@ -62,6 +66,8 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const [tryWrap,setTryWrap]=useState(false);
   const [tryRecovery,setTryRecovery]=useState(false);
   const [showDoorRoutes,setShowDoorRoutes]=useState(false);
+  const [showSiteRoutes,setShowSiteRoutes]=useState(false);
+  const [egressGround,setEgressGround]=useState<{status:'loading'|'done';data:SectionGround|null}|null>(null);
   const [showFacade,setShowFacade]=useState(false);
   const [unit,setUnit]=useState<number|null>(null);
   const [stall,setStall]=useState<string|null>(null);
@@ -101,6 +107,35 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const residentialIndex=levels.filter(l=>l.kind==='housing').indexOf(level!);
   const plate=compact?.floors[residentialIndex]??typicalPlate;
   const draftedRoutes=compact?.doorRoutes[residentialIndex];
+  const interiorRoutes=useMemo(()=>showDoorRoutes&&recovery?recovery.study.doorRoutes.map(f=>f?.checkUnitTravel()??null):[],
+    [showDoorRoutes,recovery]);
+  useEffect(()=>{
+    if(!showSiteRoutes||!recovery)return;
+    let current=true;
+    setEgressGround({status:'loading',data:null});
+    (readEgressGround?.()??Promise.resolve(null)).then(data=>{
+      if(current)setEgressGround({status:'done',data});
+    },()=>{if(current)setEgressGround({status:'done',data:null});});
+    return ()=>{current=false;};
+  },[showSiteRoutes,recovery,readEgressGround]);
+  const siteDischarge=useMemo(()=>{
+    if(!recovery||!building||!showSiteRoutes||!reviewModel?.frontageLine||reviewModel.frontageSource!=='mapped')return null;
+    const departures=recovery.study.doorRoutes[0]?.stairDoors.flatMap(d=>d.exterior?[d.exterior]:[])??[];
+    if(departures.length!==2)return null;
+    const obstacles=scene.features.filter(f=>f.role==='building'||f.role==='parking'||
+      /wetland|floodway|retaining wall|no.build/i.test(f.name)).flatMap(f=>f.polygons);
+    const drives=scene.features.filter(f=>f.role==='drive').flatMap(f=>f.polygons);
+    const input={parcel:scene.parcel?.polygons??[],obstacles:[...obstacles,...drives],
+      frontage:reviewModel.frontageLine.map(p=>scene.frame.toFeet(p)),departures,
+      ground:egressGround?.data??null,buildingId:building.id};
+    const study=modelSiteDischarge(input);
+    if(!study)return null;
+    // Show a design clue when the strict route is blocked. Only flag this
+    // alternative when it actually crosses a recorded drive. It cannot pass.
+    const alternate=study.routes.some(r=>!r.path.length)&&drives.length?modelSiteDischarge({...input,obstacles}):null;
+    return {...study,crossingCandidates:(alternate?.routes??[]).filter((r,i)=>
+      !study.routes[i]?.path.length&&r.stations.some(({at:[x,y]})=>drives.some(poly=>pointInPolygon(x,y,poly))))};
+  },[recovery,building,showSiteRoutes,reviewModel,scene,egressGround]);
   const [showAreaLedger,setShowAreaLedger]=useState(false);
   const floorAreas=useMemo(()=>{
     if(!showAreaLedger||!building)return [];
@@ -311,7 +346,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const stackFit:Pt[]=activeAnchor
     ? [...canvasPoints,[activeAnchor[0]+labelWidth+annotSize*2,activeAnchor[1]+annotSize]]
     : canvasPoints;
-  const planPoints=(level?.kind==='parking' && !tightPlan ? [...site.flat(2),...(level.polygons.flat(2)),...(facility?.accessPoints.filter(a=>a.atFt&&!a.assumed).map(a=>xy(a.atFt!))??[])] : (level?.polygons.flat(2)??[])).map(planProject);
+  const planPoints=(level?.kind==='parking' && !tightPlan ? [...site.flat(2),...(level.polygons.flat(2)),...(facility?.accessPoints.filter(a=>a.atFt&&!a.assumed).map(a=>xy(a.atFt!))??[])] : showSiteRoutes && siteDischarge ? [...site.flat(2),...siteDischarge.routes.flatMap(r=>r.path),...siteDischarge.crossingCandidates.flatMap(r=>r.path)] : (level?.polygons.flat(2)??[])).map(planProject);
   const planBounds=bounds(planPoints);
   const scaleFt=[200,100,50,25,10,5].find(n=>n<=planBounds.w*.22);
   const {x:sectionX,w:sectionWidth}=bounds(stackLevels.flatMap(l=>l.polygons.flat(2)));
@@ -412,7 +447,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
         <aside className="bs-rail" aria-label="Floor navigator">
           <h3 className="bs-rail-title">Choose a floor</h3>
           {buildings.length>1&&<label>Apartment building
-            <select className="bs-select" value={building?.id??''} onChange={e=>{setId(e.target.value);setCompareCompact(false);setTryWrap(false);setTryRecovery(false);setShowDoorRoutes(false);setShowFacade(false);setFloor(null);setUnit(null);setStall(null);setArrivalRoute(null);}}>
+            <select className="bs-select" value={building?.id??''} onChange={e=>{setId(e.target.value);setCompareCompact(false);setTryWrap(false);setTryRecovery(false);setShowDoorRoutes(false);setShowSiteRoutes(false);setShowFacade(false);setFloor(null);setUnit(null);setStall(null);setArrivalRoute(null);}}>
               {buildings.map(b=><option key={b.id} value={b.id}>{b.display.title}</option>)}
             </select>
           </label>}
@@ -492,15 +527,17 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
               </select>}
             </>}
             {level?.kind==='housing'&&canStudyCompact&&<button type="button" className={button}
-              aria-pressed={compareCompact} onClick={()=>{setCompareCompact(!compareCompact);setTryRecovery(false);setShowDoorRoutes(false);setShowFacade(false);setUnit(null);setTab('plan');}}>
+              aria-pressed={compareCompact} onClick={()=>{setCompareCompact(!compareCompact);setTryRecovery(false);setShowDoorRoutes(false);setShowSiteRoutes(false);setShowFacade(false);setUnit(null);setTab('plan');}}>
               {compareCompact?'Return to typical floor':'Study individual floors'}
             </button>}
             {compareCompact&&canStudyCompact&&level?.kind==='housing'&&<button type="button" className={button}
-              aria-pressed={tryRecovery} onClick={()=>{setTryRecovery(v=>!v);setUnit(null);setShowFacade(false);}}>
+              aria-pressed={tryRecovery} onClick={()=>{setTryRecovery(v=>!v);setShowSiteRoutes(false);setUnit(null);setShowFacade(false);}}>
               Separate mix and egress study
             </button>}
             {draftedRoutes&&<button type="button" className={button} aria-pressed={showDoorRoutes}
               onClick={()=>{setShowDoorRoutes(v=>!v);setShowFacade(false);setUnit(null);}}>Draw unit doors to stairs</button>}
+            {recovery&&level?.kind==='housing'&&<button type="button" className={button} aria-pressed={showSiteRoutes}
+              onClick={()=>{setShowSiteRoutes(v=>!v);setShowFacade(false);setUnit(null);}}>Model both exits to mapped frontage</button>}
             {studyDrawing&&<>
               <button type="button" className={button} aria-pressed={tryWrap}
                 onClick={()=>{setTryWrap(v=>!v);setUnit(null);}}>Test wraparound 2-beds</button>
@@ -563,6 +600,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                   {parkingPaths(planProject)}
                 </>}
                 {!isSection&&level?.kind==='housing'&&plate&&<>
+                  {showSiteRoutes&&siteDischarge&&renderSite(planProject)}
                   <path d={area(plate.footprint,planProject)} fillRule="evenodd" fill="#eae5d7" stroke="#49665a" strokeWidth="1"/>
                   {plate.units.map(u=>{
                     const b=bounds(u.ring.map(planProject));
@@ -587,6 +625,12 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                       <polyline points={points(d.doorEnds,planProject)} stroke="#305c92" strokeWidth="1.2" fill="none"/>
                     </g>)}
                   </g>}
+                  {showDoorRoutes&&interiorRoutes[residentialIndex]?.interior.map(u=>u.longest.length>1&&
+                    <polyline key={u.id} points={points(u.longest,planProject)} stroke="#804018" strokeWidth=".45" fill="none" pointerEvents="none"/>)}
+                  {showSiteRoutes&&siteDischarge?.routes.map(r=>r.path.length>1&&
+                    <polyline key={r.id} points={points(r.path,planProject)} stroke="#13725b" strokeWidth="1.5" fill="none" pointerEvents="none"/>)}
+                  {showSiteRoutes&&siteDischarge?.crossingCandidates.map(r=>
+                    <polyline key={r.id} points={points(r.path,planProject)} stroke="#b46b21" strokeWidth="1.5" strokeDasharray="4 2" fill="none" pointerEvents="none"/>)}
                   {apertures.map(o=><polyline key={o.key} data-plan-aperture={o.key} points={points(o.span,planProject)}
                     stroke={o.wrapped?'#226e77':'#76939a'} strokeWidth="1.5" fill="none" pointerEvents="none"><title>{o.label}</title></polyline>)}
                   {arrivalDetails&&residentDiagram(arrivalDetails,'residential corridor',planProject,level.baseFt)}
@@ -616,6 +660,19 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
               {level?.kind==='housing'&&tryRecovery&&compareCompact&&!recovery&&<p>No same-footprint alternate demonstrated the target count and two drawn stair approaches. Saved geometry is unchanged.</p>}
               {level?.kind==='housing'&&!tryRecovery&&compareCompact&&!compact&&<p>This four-floor study needs a supported rectangular plate and a complete unit mix. The typical floor is still shown.</p>}
               {studyDrawing&&recovery&&<p data-testid="apartment-recovery-release">Separate mix study · unpriced. {recovery.study.doorRoutes.reduce((n,f)=>n+(f?.connectedToBoth??0),0)} unit entries connect to both drafted stair doors across four stories. In-unit travel, finished accessibility clearances and exterior discharge remain unverified.</p>}
+              {showDoorRoutes&&interiorRoutes.length>0&&<p data-testid="interior-egress-study">
+                In-unit centerline study · {interiorRoutes.reduce((n,f)=>n+(f?.complete??0),0)} units have paths from every sampled room corner to their entry.
+                Finished clearances and obstructions are not verified.
+              </p>}
+              {showSiteRoutes&&recovery&&<div data-testid="site-egress-study">
+                {egressGround?.status==='loading'&&<p>Loading the planner’s terrain and designed grades…</p>}
+                {!siteDischarge&&<p>No route test. Two exterior departures and mapped frontage are required.</p>}
+                {siteDischarge?.routes.map((r,i)=><p key={r.id}>Exit {i+1} · {r.path.length>1?
+                  `Draft to mapped frontage. Running ${r.maxRunningPct==null?'unknown':r.maxRunningPct.toFixed(1)+'%'} · cross slope ${r.maxCrossPct==null?'unknown':r.maxCrossPct.toFixed(1)+'%'} · threshold tie ${r.thresholdDeltaFt==null?'unknown':r.thresholdDeltaFt.toFixed(2)+' ft'}. ${r.walkingSurfaceScreen==='needs-redesign'?'Grade or threshold needs redesign.':r.walkingSurfaceScreen==='unmeasured'?'Grade or threshold is unmeasured.':'Sampled walking-surface limits only.'}`
+                  :'No unobstructed route found on the available site geometry.'}</p>)}
+                {!!siteDischarge?.crossingCandidates.length&&<p>Dashed amber is a possible route across a drawn drive. A designed pedestrian crossing and grade tie are required. It is excluded from the exit pass.</p>}
+                <p>{siteDischarge?.groundSource??'Terrain unavailable'} · conceptual routes only. Frontage does not verify the public sidewalk, exit protection or finished grades.</p>
+              </div>}
               {studyDrawing&&compact&&<div data-testid="compact-apartment-summary">
                 <p><strong>Compact study · Floor {residentialIndex+1}</strong> · {plate?.units.filter(u=>u.fit).length??0} room fits on this floor. {compact.fitted} of {compact.target} scheduled units across all four floors.</p>
                 <p>{compact.schedule.filter(r=>r.target>0).map(r=>`${r.label} ${r.fit}/${r.target}`).join(' · ')}</p>

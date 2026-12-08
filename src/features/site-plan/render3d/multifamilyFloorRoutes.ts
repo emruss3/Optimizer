@@ -1,3 +1,5 @@
+import { traceUnitExitTravel } from './unitExitTravel';
+import { pointInPolygon } from '../scene/frame';
 import { buildEgressNetwork, type EgressLink, type EgressNetwork, type RouteNode } from '../code/egressNetwork';
 import type { Pt } from '../scene/frame';
 import type { StudyPlate } from './unitStudy';
@@ -87,7 +89,14 @@ export function draftMultifamilyFloorRoutes(plate:StudyPlate,input:FloorDraftInp
     const flights=[rect(jamb,dims.landingFt,dims.clearWidthFt,dims.runFt),
       rect(jamb+dims.clearWidthFt+input.criteria.dividerIn/12,dims.landingFt,dims.clearWidthFt,dims.runFt)];
     const rearLanding=rect(jamb,dims.landingFt+dims.runFt,width-2*jamb,dims.landingFt);
-    return [{id,door,doorEnds,frontLanding,rearLanding,flights,dimensions:dims}];
+    const inBuilding=(q:Pt)=>plate.footprint.some(poly=>pointInPolygon(q[0],q[1],poly));
+    const sideDoors=[{x:0,sign:-1},{x:width,sign:1}].flatMap(({x,sign})=>{
+      const door=add(add(low,v,x),inward,jamb+dims.landingFt/2);
+      const outside=add(door,v,sign*3);
+      return inBuilding(add(door,v,-sign*.5))&&!inBuilding(add(door,v,sign*.5))
+        ? [{id,door,outside}]:[];
+    });
+    return [{id,door,doorEnds,frontLanding,rearLanding,flights,dimensions:dims,exterior:sideDoors[0]??null}];
   });
   const unitDoors=plate.units.flatMap(u=>{
     const opening=u.fit?.openings.filter(o=>o.kind==='entry');
@@ -123,8 +132,17 @@ export function draftMultifamilyFloorRoutes(plate:StudyPlate,input:FloorDraftInp
   const graph=buildEgressNetwork(network);
   issues.push(...graph.issues);
   const routes=unitDoors.map(u=>({unitId:u.id,paths:graph.trace(u.id)}));
+  const checkUnitTravel=()=>{
+    const interior=plate.units.flatMap(u=>{
+      if(!u.fit||!u.roomToFloor)return [];
+      const route=traceUnitExitTravel(u.fit);
+      const locate=u.roomToFloor;
+      return [{id:`${input.floorId}:unit:${u.key}`, route, longest:route?.longest?.points.map(locate)??[]}];
+    });
+    return {interior,complete:interior.filter(r=>r.route?.samples.length&&r.route.unrouted===0).length};
+  };
   const hallEndBranchesFt=stairDoors.length===2?
     [Math.min(...stairDoors.map(s=>station(s.door))),corridorLengthFt-Math.max(...stairDoors.map(s=>station(s.door)))]:null;
-  return {network,routes,unitDoors,stairDoors,hallEndBranchesFt,issues,
+  return {network,routes,unitDoors,stairDoors,hallEndBranchesFt,issues,checkUnitTravel,
     connectedToBoth:routes.filter(u=>u.paths.length===2).length,verified:false as const};
 }

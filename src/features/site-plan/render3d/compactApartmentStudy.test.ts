@@ -122,3 +122,12 @@ it('drafts two routes from all 35 unit entries for an immutable separate Meharry
   expect(candidate.study.doorRoutes.every(f=>f?.network.publicWays.length===0&&f.verified===false)).toBe(true);
   expect(original.unitMix).toBe(mix);
 });
+
+it('audits the 35-unit alternate in the captured Meharry plate from occupiable-room corners',()=>{
+  const original={...plate(),polygons:[[meharryOption20.footprint.map(([x,y]):Pt=>[x!,y!])]]};
+  const candidate=compactApartmentRecoveryStudy(original,meharryOption20.revision)!;
+  const review=candidate.study.doorRoutes.map(f=>f!.checkUnitTravel());
+  expect(review.map(f=>f.complete)).toEqual([9,9,9,8]);
+  expect(review.reduce((n,r)=>n+r.interior.length,0)).toBe(35);
+  expect(candidate.study.doorRoutes[0]!.stairDoors.filter(s=>!!s.exterior)).toHaveLength(2);
+});
