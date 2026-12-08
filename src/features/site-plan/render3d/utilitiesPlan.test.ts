@@ -64,6 +64,31 @@ describe('the utilities plan', () => {
     expect(withPond.quantities.stormPipeLf).toBeGreaterThan(plan.quantities.stormPipeLf);
   });
 
+  it('lights the street at both ends and at most every 150 ft, alternating sides', () => {
+    expect(plan.quantities.lights).toBe(Math.ceil(200 / FT / 150) + 1);
+    const sides = plan.electric.lights.map(p => Math.sign(p[1]));
+    expect(sides.some(v => v > 0) && sides.some(v => v < 0)).toBe(true);
+  });
+
+  it('ties a home on an existing public street into the mains already in it', () => {
+    // one infill house beside an existing street running north at x = -20, and no new streets
+    const p = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes: [house('infill', -10, 0, 1)], existingStreets: [[[-20, -50], [-20, 50]]] });
+    expect(p.sewer.laterals).toHaveLength(1);
+    expect(p.sewer.laterals[0]!.existing).toBe(true);
+    expect(p.sewer.laterals[0]!.gravity).toBeNull();
+    expect(p.water.services[0]!.lengthFt).toBeCloseTo(10 / FT, 0);
+    expect(p.quantities.sewerMainLf).toBe(0);
+    expect(p.checks.find(c => c.id === 'water.hydrants')!.pass).toBe(true);
+    expect(p.checks.find(c => c.id === 'sewer.existing')!.value).toBe('1 of 1');
+  });
+
+  it('keeps a subdivision lot on its new street even when its back is nearer the public street', () => {
+    // the home's back corner is 5 m from a public street behind it; its front is 15 m from the new main
+    const p = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [house('lot', 40, 15, 4.5)], existingStreets: [[[0, 32], [200, 32]]] });
+    expect(p.sewer.laterals[0]!.existing).toBeUndefined();
+    expect(p.checks.find(c => c.id === 'sewer.existing')).toBeUndefined();
+  });
+
   it('flags a dip in the street profile the gravity main would have to cross', () => {
     const dip: StreetProfile = { ...street, id: 'dip', design: pts.map(p => Math.abs(p[0] - 100) * 0.03) };
     const p = utilitiesPlan({ profiles: [dip], streets: [pavement], zeroFt: 500, homes: [] });

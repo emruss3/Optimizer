@@ -19,7 +19,7 @@ export type SiteTakeoff = {
   pave_sf: number; curb_lf: number; sidewalk_sf: number;
   water_main_lf: number; water_service_lf: number; hydrants: number;
   sewer_main_lf: number; sewer_lateral_lf: number; manholes: number; conduit_lf: number;
-  storm_pipe_lf: number; inlets: number;
+  storm_pipe_lf: number; inlets: number; light_poles: number;
 };
 
 /** The homes the utilities serve: every house and every lot pad, provisional ones included. */
@@ -29,8 +29,9 @@ export function utilityHomes(data: MassingData, grade: Grade, label: (id: string
     .filter(h => h.ring.length >= 3);
 }
 
-/** The utilities layout of the graded plan. */
-export function planUtilities(data: MassingData, grade: Grade, label: (id: string) => string = id => id): UtilitiesPlan | null {
+/** The utilities layout of the graded plan. `frontage`: the property line along the public street (local metres), where an
+ *  infill home's services reach the public mains when the map carries no street centreline. */
+export function planUtilities(data: MassingData, grade: Grade, label: (id: string) => string = id => id, frontage: P[][] = []): UtilitiesPlan | null {
   if (!data.terrain) return null;
   return utilitiesPlan({
     profiles: grade.profiles ?? [],
@@ -38,13 +39,14 @@ export function planUtilities(data: MassingData, grade: Grade, label: (id: strin
     homes: utilityHomes(data, grade, label),
     zeroFt: data.terrain.zeroFt,
     ponds: data.polygons.filter(q => !q.building && (q.kind === 'pond' || q.stormwaterRole)).map(ringOf).filter(r => r.length >= 3),
+    existingStreets: [...(data.roads ?? []).map(r => r.path.map(p => [p[0] ?? 0, p[1] ?? 0] as P)), ...frontage].filter(l => l.length >= 2),
   });
 }
 
 /** The plan's site quantities, in feet: paving area (streets, alleys, drives, parking), curb along both sides of each
  *  public street, every walk drawn, and the utilities takeoff. Null without designed streets to lay utilities along. */
 export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan | null = planUtilities(data, grade)): SiteTakeoff | null {
-  if (!plan || !(grade.profiles?.length)) return null;
+  if (!plan || (!(grade.profiles?.length) && !plan.sewer.laterals.length)) return null;
   const paveM2 = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? '')).reduce((t, q) => t + area(ringOf(q)), 0);
   const curbM = (data.streetLines ?? []).filter(l => !l.privateLane).reduce((t, l) => t + 2 * pathLength(l.path), 0);
   const walkM2 = (data.walks ?? []).filter(w => !w.strip).reduce((t, w) => t + pathLength(w.path) * w.widthM, 0);
@@ -53,6 +55,6 @@ export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan
     pave_sf: Math.round(paveM2 * SQFT_PER_M2), curb_lf: Math.round(curbM / FT), sidewalk_sf: Math.round(walkM2 * SQFT_PER_M2),
     water_main_lf: q.waterMainLf, water_service_lf: q.waterServiceLf, hydrants: q.hydrants,
     sewer_main_lf: q.sewerMainLf, sewer_lateral_lf: q.sewerLateralLf, manholes: q.manholes, conduit_lf: q.conduitLf,
-    storm_pipe_lf: q.stormPipeLf, inlets: q.inlets,
+    storm_pipe_lf: q.stormPipeLf, inlets: q.inlets, light_poles: q.lights,
   };
 }

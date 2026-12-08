@@ -665,3 +665,28 @@ plan's own quantities: "Itemize from the plan".
 - Not rendered locally after the worker restart: since PR 415 (subdivisions run AI + engine) the app's context compile
   call no longer matches the recorded mock answers, so the local planner opens "Massing blocked". Covered by the
   utilities unit tests and the live engine test instead.
+
+## 2026-12-08 · Street lights from the plan; haul at 12 CY per load
+
+- The utilities layout lights each public street: a pole at both ends and at most every 150 ft between (the cost set's
+  rule_light_spacing_ft), alternating sides in the planting strip; drawn as yellow dots and priced as pole, foundation
+  and luminaire. The pro forma takes the plan's pole count (engine migration `site_cost_lights_from_plan`): every
+  itemized sitework quantity now comes from the plan.
+- Engine release `site_cost_from_plan_quantities_storm_lights` recorded once the other session had recorded its
+  release (drift empty before and after); it covers the itemized sitework, storm and lights changes.
+- Owner, 12-08: "assume its $500 per 12 CY". The cost set's rule_haul_cy_per_load is 12 (was 10, an estimating
+  constant): 6,000 CY of surplus is 500 loads, $250,000.
+
+## 2026-12-08 · Utilities checked across sites; infill homes tie into the public mains
+
+Owner: "You should be checking other sites too, not just this one."
+
+- Ran the Utilities view on eight sites. Subdivisions read correctly and surface real issues: Bowfield lot 25 sits 6 ft
+  too low for gravity sewer (grinder pump, a deeper main or a higher floor) and one street dips 7.8 ft; Hills Ln has two
+  dips (to 3.7 ft); Eatons Creek, Delk and Osage drain everywhere. 0-lot plans (Martingale, Hickory Bend) lay out nothing.
+- **Fixed:** infill homes on an existing street (3004 Brightwood, 4255 Brick Church) got no services at all: the layout
+  only ran along newly designed streets, and the neighbourhood roads layer is empty for these parcels (live too). They
+  now tie into the public mains at the parcel's street frontage (water, sewer and electric services to the property
+  line; the public main's depth is not on record, so their gravity check says so). A home uses its new street's mains
+  whenever one is within 150 ft; a first cut that compared distances put 14 of Osage's 24 lots on the public street
+  because their back corners were nearer the frontage, and was corrected before shipping.
