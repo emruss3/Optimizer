@@ -1,3 +1,4 @@
+import { meharryGradedDischarge } from './meharryGradedDischarge';
 import { modelSiteDischarge } from './siteDischargeStudy';
 import type { SectionGround } from '../scene/sheetSvg';
 import { pointInPolygon } from '../scene/frame';
@@ -133,7 +134,9 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
     // Show a design clue when the strict route is blocked. Only flag this
     // alternative when it actually crosses a recorded drive. It cannot pass.
     const alternate=study.routes.some(r=>!r.path.length)&&drives.length?modelSiteDischarge({...input,obstacles}):null;
-    return {...study,crossingCandidates:(alternate?.routes??[]).filter((r,i)=>
+    const authored=meharryGradedDischarge({parcelId:scene.identity.parcelId,revision:scene.identity.planRevision,
+      frame:scene.frame,parcel:input.parcel,frontage:input.frontage,footprintsAndParking:obstacles,drives,departures});
+    return {...study,authored,crossingCandidates:(alternate?.routes??[]).filter((r,i)=>
       !study.routes[i]?.path.length&&r.stations.some(({at:[x,y]})=>drives.some(poly=>pointInPolygon(x,y,poly))))};
   },[recovery,building,showSiteRoutes,reviewModel,scene,egressGround]);
   const [showAreaLedger,setShowAreaLedger]=useState(false);
@@ -346,7 +349,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const stackFit:Pt[]=activeAnchor
     ? [...canvasPoints,[activeAnchor[0]+labelWidth+annotSize*2,activeAnchor[1]+annotSize]]
     : canvasPoints;
-  const planPoints=(level?.kind==='parking' && !tightPlan ? [...site.flat(2),...(level.polygons.flat(2)),...(facility?.accessPoints.filter(a=>a.atFt&&!a.assumed).map(a=>xy(a.atFt!))??[])] : showSiteRoutes && siteDischarge ? [...site.flat(2),...siteDischarge.routes.flatMap(r=>r.path),...siteDischarge.crossingCandidates.flatMap(r=>r.path)] : (level?.polygons.flat(2)??[])).map(planProject);
+  const planPoints=(level?.kind==='parking' && !tightPlan ? [...site.flat(2),...(level.polygons.flat(2)),...(facility?.accessPoints.filter(a=>a.atFt&&!a.assumed).map(a=>xy(a.atFt!))??[])] : showSiteRoutes && siteDischarge ? [...site.flat(2),...siteDischarge.routes.flatMap(r=>r.path),...siteDischarge.crossingCandidates.flatMap(r=>r.path),...(siteDischarge.authored?.routes.flatMap(r=>r.path)??[])] : (level?.polygons.flat(2)??[])).map(planProject);
   const planBounds=bounds(planPoints);
   const scaleFt=[200,100,50,25,10,5].find(n=>n<=planBounds.w*.22);
   const {x:sectionX,w:sectionWidth}=bounds(stackLevels.flatMap(l=>l.polygons.flat(2)));
@@ -631,6 +634,14 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                     <polyline key={r.id} points={points(r.path,planProject)} stroke="#13725b" strokeWidth="1.5" fill="none" pointerEvents="none"/>)}
                   {showSiteRoutes&&siteDischarge?.crossingCandidates.map(r=>
                     <polyline key={r.id} points={points(r.path,planProject)} stroke="#b46b21" strokeWidth="1.5" strokeDasharray="4 2" fill="none" pointerEvents="none"/>)}
+                  {showSiteRoutes&&siteDischarge?.authored?.routes.map(r=><g key={`design-${r.id}`} pointerEvents="none">
+                    {r.crossing&&<path d={path([r.crossing],planProject)} fill="#baa6dd" fillOpacity=".65" stroke="#6e409d" strokeWidth=".5"/>}
+                    <polyline points={points(r.path,planProject)} stroke="#6e409d" strokeWidth="2" fill="none"/>
+                    {r.stations.map((n,i)=>{
+                      const [cx,cy]=planProject(n.at);
+                      return <circle key={i} cx={cx} cy={cy} r=".85" fill="#6e409d"><title>{n.elevationFt.toFixed(2)} ft NAVD88 · proposed</title></circle>;
+                    })}
+                  </g>)}
                   {apertures.map(o=><polyline key={o.key} data-plan-aperture={o.key} points={points(o.span,planProject)}
                     stroke={o.wrapped?'#226e77':'#76939a'} strokeWidth="1.5" fill="none" pointerEvents="none"><title>{o.label}</title></polyline>)}
                   {arrivalDetails&&residentDiagram(arrivalDetails,'residential corridor',planProject,level.baseFt)}
@@ -671,6 +682,14 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                   `Draft to mapped frontage. Running ${r.maxRunningPct==null?'unknown':r.maxRunningPct.toFixed(1)+'%'} · cross slope ${r.maxCrossPct==null?'unknown':r.maxCrossPct.toFixed(1)+'%'} · threshold tie ${r.thresholdDeltaFt==null?'unknown':r.thresholdDeltaFt.toFixed(2)+' ft'}. ${r.walkingSurfaceScreen==='needs-redesign'?'Grade or threshold needs redesign.':r.walkingSurfaceScreen==='unmeasured'?'Grade or threshold is unmeasured.':'Sampled walking-surface limits only.'}`
                   :'No unobstructed route found on the available site geometry.'}</p>)}
                 {!!siteDischarge?.crossingCandidates.length&&<p>Dashed amber is a possible route across a drawn drive. A designed pedestrian crossing and grade tie are required. It is excluded from the exit pass.</p>}
+                {siteDischarge?.authored&&<section data-testid="meharry-graded-discharge">
+                  <p><strong>Separate graded discharge concept · purple</strong> · Proposed shared floor elevation {siteDischarge.authored.ffe.toFixed(2)} ft NAVD88.</p>
+                  {siteDischarge.authored.routes.map(r=><p key={r.id}>{r.label} · {r.totalFt.toFixed(1)} ft · {r.clearWidthFt} ft proposed clear ·
+                    {' '}{r.maxRunningPct.toFixed(1)}% maximum running slope · {r.maxProposedCrossPct.toFixed(1)}% nominal crossfall · frontage tie {r.stations.at(-1)?.elevationFt.toFixed(2)} ft.
+                    {r.crossing?' Includes a regraded pedestrian crossing and a localized curb shift.':''}
+                    {!!r.issues.length&&` Recheck: ${r.issues.join('; ')}.`}</p>)}
+                  <p>Concept only. {siteDischarge.authored.remaining.join(' · ')}. Not used for underwriting.</p>
+                </section>}
                 <p>{siteDischarge?.groundSource??'Terrain unavailable'} · conceptual routes only. Frontage does not verify the public sidewalk, exit protection or finished grades.</p>
               </div>}
               {studyDrawing&&compact&&<div data-testid="compact-apartment-summary">
