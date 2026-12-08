@@ -106,3 +106,35 @@ Snapshot: `supabase/engine_snapshots/sf_ai_design_learning_cycle_2026-12-07.sql`
   (5 parcels each lose a lot that had no access). Cohort guard (80 of 110 parcels finished): passes 58 = 58, none lost.
 - Parallel-street layouts v2 (whole-site spacing, four directions): drawn and compared on two sites, worse than v1 on both;
   not used.
+
+## 2026-12-08: driveways to the street, houses square on curves
+
+- Correction: my first driveway patch only covered one branch of the finishing pass, so it fixed nothing on the case I tested
+  (692464: 2 drives still short). The drives that came up short were the ones crossing a common strip between the lot and
+  the road; the patch did not allow crossing it.
+- Correction: the check for crooked houses was partly noise. On a curved frontage (a cul-de-sac bulb) the frontage is many
+  short pieces, and the finishing pass and the check could pick different nearest pieces when two were the same distance.
+  Then the pass called a house square and the check called it 20 degrees off.
+- `fn_sf_v1_finish`, last pass over every drive: a drive that stops short of the paving or the street line is carried there
+  when the run stays on its own lot (any length; straight, or with one turn at a lot corner when a hole or bend is in the
+  way), or when the run is at most 4 driveway widths and crosses no other lot. It never goes through another house. The finish
+  output reports `drives_carried_to_paving`.
+- `training.fn_lot_front_dir`: the street direction a house faces is the frontage within `front_dir_window_ft` (25 ft) either
+  side of the point nearest the house, read as one chord. On a curve that is the local tangent. When that window still bends
+  past `front_chord_bend_max` (0.3), it is a corner, and the old nearest piece is used. The finishing pass and the check both
+  use it.
+- The check no longer counts the whole parcel as a leftover piece on plans that have no lots (the 5 "orphans").
+- Cohort layout checks, 105 plans, lc9_1208 -> lc12_1208:
+  - drives not reaching the street: 27 -> 5
+  - plans passing every check: 38 -> 55
+  - lots: 518 = 518
+  - crooked houses: 34 -> 17 by the new measure, but 34 -> 40 by the old nearest-piece measure (`fn_layout_checks_v1`, kept).
+    The two measures disagree on curves. I think the new one is the right reading, but this is a change of measure, not
+    proof the houses got squarer.
+- Cohort guard c28_finish_1208 vs c27_access_1208, 74 common parcels: lots 452 = 452, passes 54 = 54, none lost.
+- Still open:
+  - 5 drives that need more than one turn.
+  - One-lot plans on big parcels put the house far from the street. 675128 now gets a drive of about 1,500 ft. That one is
+    house placement, not the drive.
+  - 17 houses that cannot be turned square without leaving their setbacks.
+- Release `sf_finish_drives_and_front_dir_20261208`; drift empty. Source: `supabase/engine_snapshots/sf_finish_drives_front_dir_2026-12-08.sql`.
