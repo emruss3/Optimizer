@@ -175,7 +175,7 @@ Live 2026-12-08 after the owner approved it.
 - Checked as a signed-out user (`training.fn_anon_rpc`): 2622 W Heiman returns 129 homes, the `perpendicular:exact` scheme,
   153,010 sf. The plan notes "your notes gave 121 homes; this scheme gives 129".
 
-## 2026-12-08: apartment parking drawn as real stall rows (built, off)
+## 2026-12-08: apartment parking drawn as real stall rows (live)
 
 Owner, on 2622 W Heiman: "This parking plan isn't logical."
 
@@ -193,7 +193,8 @@ Owner, on 2622 W Heiman: "This parking plan isn't logical."
     them and the spine as far as they reach.
   - Bays are runs of 3 or more stalls in a row, each with its own count, and the plan's totals are the sum of the bays.
   - Gate: the swap is kept only when it fails no more layout rules than the plan it replaces.
-  - It is wired into the app function, but off (`mf_parking_field.live = false`).
+  - Wired into the app function. Live 2026-12-08 after the owner approved it. Checked as a signed-out user: 2622 W Heiman
+    gives 129 homes and 200 whole stalls.
 - Heiman (image `img/2026-12-08-heiman-parking-field.png`): 198 whole stalls on double-loaded aisles, 129 homes. Same 3 soft
   fails as before: pavement share, open land share, usable green.
 - Run `mo6_1208` against `mo2_1208` (53 apartment parcels, both with the most-homes setting on):
