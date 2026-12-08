@@ -4,7 +4,7 @@ const stairs: Box = [5.3,23.5,12.75,34.25];
 
 /** Independent compact dwelling study traced to the authored model, not the listing. */
 export const BELMONT_FLOOR_PLAN = {
-  revision: 5,
+  revision: 6,
   note: 'Original two-bedroom terrace home with an entry hall independent of the two-car garage. The main-level guest room and garden-facing gallery, upper primary suite and stair gallery use the retained rear openings. Both clear front glazing panels sit behind the original continuous timber-lined terrace. The closed right side and modeled roof and terrace drainage leave the footprint and openings unchanged. Room dimensions and stair geometry are schematic.',
   floors: [{
     label: 'Entry / guest level',

@@ -55,15 +55,16 @@ describe('Belmont Terrace reference-informed depth', () => {
     expect(glb.materials[primitive(glb,header).material]?.emissiveTexture).toBeDefined();
   });
 
-  it('retains archived v4 and preserves plan fit, paving and the modeled thresholds', () => {
+  it('retains archived v4 and v5 and preserves plan fit, paving and the modeled thresholds', () => {
     const id='tn-middle-gh02-v1';
     const old=findAuthoredHome(id,'4')!, current=findAuthoredHome(id)!;
     expect(old.modelRevision).toBe('4');
-    expect(current.modelRevision).toBe('5');
+    expect(findAuthoredHome(id,'5')?.modelRevision).toBe('5');
+    expect(current.modelRevision).toBe('6');
     expect(current.volumes).toEqual(old.volumes);
     for(const k of ['entry','garage','screen','court'] as const)
       expect(current.exteriorAsset?.[k]).toEqual(old.exteriorAsset?.[k]);
     for(const n of ['Recessed garage door','Separate recessed entry leaf','Recessed entry stoop'])
-      expect(bounds(read(5),n)).toEqual(bounds(read(4),n));
+      expect(bounds(read(6),n)).toEqual(bounds(read(4),n));
   });
 });

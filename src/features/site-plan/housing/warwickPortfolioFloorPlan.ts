@@ -5,7 +5,7 @@ const o = (kind: StudyOpening['kind'], x1: number, x2: number, y: number): Study
 const side = (x: number, y1: number, y2: number): StudyOpening => ({kind:'window',x1:y1,x2:y2,y:x,axis:'y'});
 
 export const WARWICK_FLOOR_PLAN: PortfolioFloorPlan = {
-    revision: 5,
+    revision: 6,
     note: 'Original reference-inspired five-bedroom study, not the reference property’s construction drawing. A court-facing garage now occupies the right gabled mass rather than an extra street-facing wing; the driveway turns in the paved forecourt. The lower connector and glazed front alcove retain a separate pedestrian entry. The garage and unused roof space are not counted as living areas.',
     floors: [{
       label: 'Main level',

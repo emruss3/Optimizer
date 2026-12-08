@@ -276,13 +276,22 @@ export const BELMONT_V4: HomeDesign = {
     sha256: '796c9e00848c458c9ac18c069f39b2b63005f53e8e756ea09a732c3984eeaba0',
   },
 };
-const BELMONT_V5: HomeDesign = {
+export const BELMONT_V5: HomeDesign = {
   ...BELMONT_V4,
   modelRevision: '5',
   exteriorAsset: {
     ...BELMONT_V4.exteriorAsset!,
     revisionNote: 'Revision 5 uses exposed gray concrete and longitudinal honey timber around the recessed terrace, with clear twin glazing, warm room returns and fixed downlight washes. The floor plan, thresholds, lot fit and paving are unchanged.',
     sha256: '4522e61dffccd624a6d124fa16966b939cf6d505af58f21b6cd48d5c997ca85f',
+  },
+};
+const BELMONT_V6: HomeDesign = {
+  ...BELMONT_V5,
+  modelRevision: '6',
+  exteriorAsset: {
+    ...BELMONT_V5.exteriorAsset!,
+    revisionNote: 'Revision 6 raises both terrace apertures and their frames, and models a continuous concrete nose, recessed lintel, flush sectional door and separate fixture trims. The garage and pedestrian thresholds, floor plan and fit are unchanged.',
+    sha256: 'b427c6a84d3ebb0a938690dee3354a3a17c0bf179432f42884c24edbb7b893fd',
   },
 };
 export const CONAR_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'fr01')!;
@@ -492,7 +501,7 @@ export const WARWICK_V4: HomeDesign = {
     sha256: '3f3174f5a66456f1684c7854c9572f950f2fa9ff31a41608456f633e14a5c84d',
   },
 };
-const WARWICK_V5: HomeDesign = {
+export const WARWICK_V5: HomeDesign = {
   ...WARWICK_V4,
   modelRevision: '5',
   parking: 'side',
@@ -510,17 +519,26 @@ const WARWICK_V5: HomeDesign = {
     sha256: 'd34d1fa7b305947d51cdefe87f4f9591d8cb5e622477368dc54bd90c9b90b808',
   },
 };
+const WARWICK_V6: HomeDesign = {
+  ...WARWICK_V5,
+  modelRevision: '6',
+  exteriorAsset: {
+    ...WARWICK_V5.exteriorAsset!,
+    revisionNote: 'Revision 6 raises the right gable, dormer and eaves by up to 4.55 feet while preserving the maximum roof height, inward garage, paved court, pedestrian entry and original schematic floor plan.',
+    sha256: '3890fada285c22a2122bc326e6022d269ea0f4cf6188407fcb19c004a5337af0',
+  },
+};
 const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
   [HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V4],
   [DOGWOOD_V1, DOGWOOD_V6],
   [STATION_CREEK_V1, STATION_CREEK_V4],
   [GLADEVIEW_V1, GLADEVIEW_V4],
-  [BELMONT_V1, BELMONT_V5],
+  [BELMONT_V1, BELMONT_V6],
   [CONAR_V1, CONAR_V5],
   [HARPETH_V1, HARPETH_V5],
   [PADDOCK_V1, PADDOCK_V4],
   [LOCKWOOD_V1, LOCKWOOD_V5],
-  [WARWICK_V1, WARWICK_V5],
+  [WARWICK_V1, WARWICK_V6],
 ]);
 export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h => CURRENT_PORTFOLIO_RELEASES.get(h) ?? h);
 

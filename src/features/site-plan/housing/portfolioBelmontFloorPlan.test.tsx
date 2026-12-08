@@ -18,23 +18,23 @@ function area(id: string, type: Element['type'], x: number, y: number, w: number
 }
 
 afterEach(cleanup);
-describe('Belmont Terrace revision 5', () => {
+describe('Belmont Terrace revision 6', () => {
   it('presents the two original plans and elevations from the same placed model', () => {
     const {container} = render(<OriginalHomePortfolio query="Belmont" />);
     const dialog=container.querySelector('dialog')!;
     dialog.showModal=vi.fn(()=>dialog.setAttribute('open',''));
     fireEvent.click(screen.getByRole('button',{name:'Review placed model for Belmont Terrace'}));
-    expect(screen.getByRole('img',{name:/street front elevation/}).getAttribute('src')).toContain('gh02-v5-front.webp');
+    expect(screen.getByRole('img',{name:/street front elevation/}).getAttribute('src')).toContain('gh02-v6-front.webp');
     fireEvent.click(screen.getByRole('button',{name:'Rear'}));
-    expect(screen.getByRole('img',{name:/rear elevation/}).getAttribute('src')).toContain('gh02-v5-back.webp');
+    expect(screen.getByRole('img',{name:/rear elevation/}).getAttribute('src')).toContain('gh02-v6-back.webp');
     expect(screen.getByText('Original Belmont Terrace layout study')).toBeTruthy();
     expect(screen.getByRole('img',{name:/entry \/ guest level, schematic/i, hidden:true})).toBeTruthy();
     expect(screen.getByRole('img',{name:/terrace \/ primary level, schematic/i, hidden:true})).toBeTruthy();
     expect(screen.getByText('No source-matched sheets verified for this home.')).toBeTruthy();
   });
 
-  it('registers the original terrace and four rear openings to the actual revision 5 mesh', () => {
-    const mesh=readFileSync('public/home-designs/middle-tennessee/placement/gh02-v5.glb');
+  it('registers the original terrace and four rear openings to the actual revision 6 mesh', () => {
+    const mesh=readFileSync('public/home-designs/middle-tennessee/placement/gh02-v6.glb');
     const json=JSON.parse(mesh.toString('utf8', 20, 20+mesh.readUInt32LE(12)));
     const expected = [
       'Lower gallery garden glazing recessed glazing',
@@ -65,7 +65,7 @@ describe('Belmont Terrace revision 5', () => {
     const fit=commitConcept(id,house.id,[lot,house,street],site,49);
     if (!fit.ok) throw new Error(fit.reason);
     const selected=fit.elements.find(e=>e.id===house.id)!;
-    expect(selected.properties.housingAssetVersion).toBe('5');
+    expect(selected.properties.housingAssetVersion).toBe('6');
     const origin=frame.toFeet(selected.properties.homeOrigin as number[]);
     const axis=frame.toFeet(selected.properties.homeAxis as number[]);
     const dx=axis[0]-origin[0],dy=axis[1]-origin[1],d=Math.hypot(dx,dy);
