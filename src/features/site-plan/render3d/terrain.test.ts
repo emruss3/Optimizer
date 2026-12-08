@@ -272,3 +272,23 @@ describe('the walk around a building is level (2700 Charlotte Ave, 12-03: "clean
     expect(atStreet).toBeLessThan(atMouth - 0.5);
   });
 });
+
+describe('a house on the public street (4701 Bowfield: drives at up to 29% from the property line)', () => {
+  // a 25% hillside rising north; the new street is far to the south, the house fronts the public street at y = 0
+  const hill = { heightAt: (_x: number, y: number) => 0.25 * y, outside: () => 0, zeroFt: 500, elevationFt: (_x: number, y: number) => 500 + (0.25 * y) / FT, source: 'test', samples: 100 } as unknown as Terrain;
+  const rect = (x0: number, y0: number, x1: number, y1: number) => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]];
+  const data = {
+    terrain: hill, structures: [], walks: [],
+    streetLines: [{ id: 's1:cl0', path: [[0, -116], [120, -116]] }],
+    slabs: [{ id: 'h1', part: 'wall', polygon: rect(10, 6.5, 20, 18) }],
+    polygons: [{ id: 's1', kind: 'street', polygon: rect(0, -120, 120, -112) }, { id: 'd1', kind: 'driveway', polygon: rect(13, 0, 17, 6.5) }],
+  } as unknown as MassingData;
+
+  it('sets the pad within the driveway limit of the drive\'s street end', () => {
+    const g = gradeMassingSite(data)!;
+    const pad = g.pads.get('h1')!, mouth = g.terrain.heightAt(15, 0.05);
+    // the ground under the house averages 3 m up; the 6.5 m drive allows 0.78 m at 12%
+    expect(pad - mouth).toBeLessThanOrEqual(0.12 * 6.5 + 0.02);
+    for (let y = 0.5; y < 6; y += 0.5) expect(Math.abs(g.terrain.heightAt(15, y + 0.5) - g.terrain.heightAt(15, y)) / 0.5).toBeLessThanOrEqual(0.125);
+  });
+});
