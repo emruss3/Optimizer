@@ -76,4 +76,8 @@ g3h did not help and was not promoted.
 - Decisions so far: `realism_sf_v2` promoted over v1; g2 + engine promoted over the engine alone (`sf_ai_design.live`);
   g3h rejected; g3c rejected by the cohort check (377 vs 390 code-clean lots) despite a slightly higher held-out share.
 
+2026-12-08, cycle 3: g4 (same settings as g2, 60 min, patience 8) held-out 0.511 vs 0.500, validation 0.416 vs 0.453;
+cohort 388 vs 392 code-clean lots on 49 paired parcels: not promoted. Longer training alone does not beat g2; the next gain
+needs new data (more traced plats, app runs) or a new input, not more steps.
+
 Snapshot: `supabase/engine_snapshots/sf_ai_design_learning_cycle_2026-12-07.sql`. Release recorded; drift empty.
