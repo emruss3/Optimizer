@@ -84,6 +84,9 @@ describe('the utilities plan', () => {
     expect(p.quantities.sewerMainLf).toBe(0);
     expect(p.checks.find(c => c.id === 'water.hydrants')!.pass).toBe(true);
     expect(p.checks.find(c => c.id === 'sewer.existing')!.value).toBe('1 of 1');
+    // the public street it ties into is on the sheet: with no new street there was nothing else to draw (2622 W Heiman)
+    expect(p.existingMains).toEqual([[[-20, -50], [-20, 50]]]);
+    expect(plan.existingMains).toEqual([]);
   });
 
   it('keeps a subdivision lot on its new street even when its back is nearer the public street', () => {
