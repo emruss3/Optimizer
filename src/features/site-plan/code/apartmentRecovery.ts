@@ -1,3 +1,4 @@
+import { screenCommonCorridor, type CommonCorridorEvidence } from './apartmentCorridor';
 import { screenApartmentCore, type ApartmentCoreInput } from './apartmentCore';
 
 export type UnitMix = Readonly<Record<string, number>>;
@@ -18,6 +19,8 @@ export interface ApartmentRecoveryCandidate {
    * width, travel/discharge, accessible routes, and required unit layouts. */
   circulationVerified: boolean | null;
   core: ApartmentCoreInput;
+  /** Every shared egress corridor segment on this candidate, not its nominal design width. */
+  commonCorridors?: readonly CommonCorridorEvidence[];
 }
 
 const total = (mix: UnitMix) => Object.values(mix).reduce((n, v) => n + v, 0);
@@ -48,6 +51,12 @@ export function rankApartmentRecovery(
     check(c.requiredStalls==null||c.reachableStalls==null?null:c.reachableStalls>=c.requiredStalls,'Reachable parking');
     check(c.roomFit,'Dimensioned room and façade fit');
     check(c.circulationVerified,'Verified egress and accessible circulation');
+    if (!c.commonCorridors?.length) check(null,'Measured common corridor widths');
+    for (const corridor of c.commonCorridors ?? []) {
+      const result=screenCommonCorridor(corridor);
+      result.failures.forEach(reason=>check(false,`${result.id} · ${reason}`));
+      result.pending.forEach(reason=>check(null,`${result.id} · ${reason}`));
+    }
     const core = screenApartmentCore(c.core);
     core.stories.forEach(s=>check(s.status==='reject'?false:s.status==='review'?null:true,`Exit count on story ${s.gradeStory}`));
     check(core.elevatorStatus==='reject'?false:core.elevatorStatus==='review'?null:true,'Elevator and vertical accessibility');
