@@ -1,0 +1,785 @@
+{
+  "seed": 1,
+  "flags": [
+    "mf_frontage_v2",
+    "drawn_to_layout_rules_v1",
+    "dead_end_aisle_over_150ft_turnaround_to_review",
+    "template_behind",
+    "homes_sized_to_market_v1",
+    "engine_default_replaced_by_frontage_plan_v1",
+    "unit_program_from_market_v1"
+  ],
+  "rules": {
+    "front_setback_ft": 27.5
+  },
+  "access": {
+    "side": "right",
+    "lane_ft": 24
+  },
+  "drives": [
+    {
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -86.804824972,
+              36.169287231
+            ],
+            [
+              -86.804863761,
+              36.169345173
+            ],
+            [
+              -86.804433365,
+              36.169534599
+            ],
+            [
+              -86.804394565,
+              36.169476662
+            ],
+            [
+              -86.804824972,
+              36.169287231
+            ]
+          ]
+        ]
+      },
+      "kind": "access",
+      "name": "Driveway",
+      "lane_ft": 24,
+      "area_sqft": 3469,
+      "geom_2274": {
+        "crs": {
+          "type": "name",
+          "properties": {
+            "name": "EPSG:2274"
+          }
+        },
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              1730943.837198909,
+              669278.822439115
+            ],
+            [
+              1730932.56156684,
+              669300.008758319
+            ],
+            [
+              1731060.163301845,
+              669367.920045857
+            ],
+            [
+              1731071.442165159,
+              669346.735446363
+            ],
+            [
+              1730943.837198909,
+              669278.822439115
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -86.804243133,
+              36.168418103
+            ],
+            [
+              -86.804824972,
+              36.169287231
+            ],
+            [
+              -86.804753511,
+              36.169318682
+            ],
+            [
+              -86.804171673,
+              36.168449554
+            ],
+            [
+              -86.804243133,
+              36.168418103
+            ]
+          ]
+        ]
+      },
+      "kind": "aisle",
+      "name": "Parking aisle",
+      "lane_ft": 24,
+      "area_sqft": 8640,
+      "geom_2274": {
+        "crs": {
+          "type": "name",
+          "properties": {
+            "name": "EPSG:2274"
+          }
+        },
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              1731112.971679953,
+              668961.027651049
+            ],
+            [
+              1730943.837198909,
+              669278.822439115
+            ],
+            [
+              1730965.023518114,
+              669290.098071185
+            ],
+            [
+              1731134.157999157,
+              668972.303283118
+            ],
+            [
+              1731112.971679953,
+              668961.027651049
+            ]
+          ]
+        ]
+      }
+    }
+  ],
+  "greens": [
+    {
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -86.804757711,
+              36.169152212
+            ],
+            [
+              -86.804246542,
+              36.168388645
+            ],
+            [
+              -86.804441895,
+              36.168304674
+            ],
+            [
+              -86.804793884,
+              36.169139346
+            ],
+            [
+              -86.804757711,
+              36.169152212
+            ]
+          ]
+        ]
+      },
+      "name": "Common green",
+      "role": "common_green",
+      "area_sqft": 12186,
+      "geom_2274": {
+        "crs": {
+          "type": "name",
+          "properties": {
+            "name": "EPSG:2274"
+          }
+        },
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              1730963.285549791,
+              669229.509108709
+            ],
+            [
+              1731111.877522523,
+              668950.312612576
+            ],
+            [
+              1731053.965534993,
+              668920.21924653
+            ],
+            [
+              1730952.570388858,
+              669224.913404673
+            ],
+            [
+              1730963.285549791,
+              669229.509108709
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -86.804468202,
+              36.169030696
+            ],
+            [
+              -86.804261886,
+              36.1691215
+            ],
+            [
+              -86.803910552,
+              36.168596552
+            ],
+            [
+              -86.803877827,
+              36.168546697
+            ],
+            [
+              -86.804084827,
+              36.168458021
+            ],
+            [
+              -86.804468202,
+              36.169030696
+            ]
+          ]
+        ]
+      },
+      "name": "Common green",
+      "role": "common_green",
+      "area_sqft": 16459,
+      "geom_2274": {
+        "crs": {
+          "type": "name",
+          "properties": {
+            "name": "EPSG:2274"
+          }
+        },
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              1731048.373216481,
+              669184.571985563
+            ],
+            [
+              1731109.540924401,
+              669217.126227874
+            ],
+            [
+              1731211.67037317,
+              669025.180809974
+            ],
+            [
+              1731221.180524683,
+              669006.953019574
+            ],
+            [
+              1731159.817024399,
+              668975.174935949
+            ],
+            [
+              1731048.373216481,
+              669184.571985563
+            ]
+          ]
+        ]
+      }
+    }
+  ],
+  "amenity": [],
+  "metrics": {
+    "far": 0.42,
+    "gsf": 32375,
+    "units": 35,
+    "stalls": 49,
+    "stories": 4,
+    "gfa_sqft": 32375,
+    "unit_gsf": 925,
+    "unit_mix": {
+      "1br": 21,
+      "2br": 8,
+      "3br": 1,
+      "studio": 5
+    },
+    "units_est": 35,
+    "capture_pct": 100,
+    "coverage_pct": 10.5,
+    "unit_program": {
+      "basis": "highest stabilized NOI on the plan net area within the comp share range, the plan parking and the legal unit cap",
+      "flags": [
+        "mix_share_range_is_a_proxy_for_demand: no absorption or vacancy by unit type is loaded",
+        "mix_objective_excludes_cost_differences_by_unit_type: kitchens, baths and capacity fees per unit are not in the objective"
+      ],
+      "units": 35,
+      "net_sf": 27519,
+      "binding": "legal unit cap",
+      "by_type": [
+        {
+          "share": 0.143,
+          "units": 5,
+          "net_sf": 524,
+          "share_cap": 0.216,
+          "unit_type": "studio",
+          "rent_month": 1602,
+          "share_floor": 0.092,
+          "parking_ratio": 1,
+          "noi_per_net_sf": 28.95
+        },
+        {
+          "share": 0.6,
+          "units": 21,
+          "net_sf": 695,
+          "share_cap": 0.604,
+          "unit_type": "1br",
+          "rent_month": 2032,
+          "share_floor": 0.558,
+          "parking_ratio": 1.25,
+          "noi_per_net_sf": 28.64
+        },
+        {
+          "share": 0.229,
+          "units": 8,
+          "net_sf": 1097,
+          "share_cap": 0.294,
+          "unit_type": "2br",
+          "rent_month": 3107,
+          "share_floor": 0.187,
+          "parking_ratio": 1.5,
+          "noi_per_net_sf": 28.92
+        },
+        {
+          "share": 0.029,
+          "units": 1,
+          "net_sf": 1501,
+          "share_cap": 0.037,
+          "unit_type": "3br",
+          "rent_month": 4905,
+          "share_floor": 0.005,
+          "parking_ratio": 1.75,
+          "noi_per_net_sf": 34.32
+        }
+      ],
+      "unit_mix": {
+        "1br": 21,
+        "2br": 8,
+        "3br": 1,
+        "studio": 5
+      },
+      "available": true,
+      "avg_net_sf": 786,
+      "efficiency": 0.85,
+      "rent_comps": {
+        "as_of": "2026-03-04",
+        "local": true,
+        "radius_mi": 3,
+        "nearest_mi": 1.8,
+        "properties": [
+          "Aspire Gulch",
+          "Broadstone Sobro",
+          "Haven at The Gulch",
+          "LUNA",
+          "Memoir WeHo",
+          "Queens WeHo",
+          "Standard Assembly",
+          "The Residence at The Finery"
+        ],
+        "n_properties": 8
+      },
+      "units_plan": 35,
+      "max_units_legal": 35,
+      "noi_before_taxes": 800137,
+      "parking_stalls_basis": 49,
+      "share_range_percentiles": [
+        0.25,
+        0.75
+      ],
+      "units_at_comp_average_mix": 35,
+      "noi_before_taxes_at_comp_average_mix": 797939
+    },
+    "units_engine": 35,
+    "impervious_sqft": 28141,
+    "parking_limited": false,
+    "stalls_required": 49,
+    "stalls_market_target": 49,
+    "pavement_sf_per_stall": 409
+  },
+  "parking": {
+    "bays": [
+      {
+        "geom": {
+          "type": "Polygon",
+          "coordinates": [
+            [
+              [
+                -86.804118078,
+                36.168473142
+              ],
+              [
+                -86.804171673,
+                36.168449554
+              ],
+              [
+                -86.804753511,
+                36.169318682
+              ],
+              [
+                -86.804699916,
+                36.169342271
+              ],
+              [
+                -86.804118078,
+                36.168473142
+              ]
+            ]
+          ]
+        },
+        "rows": 1,
+        "stalls": 40,
+        "area_sqft": 6480,
+        "geom_2274": {
+          "crs": {
+            "type": "name",
+            "properties": {
+              "name": "EPSG:2274"
+            }
+          },
+          "type": "Polygon",
+          "coordinates": [
+            [
+              [
+                1731150.04773856,
+                668980.760007171
+              ],
+              [
+                1731134.157999157,
+                668972.303283118
+              ],
+              [
+                1730965.023518114,
+                669290.098071185
+              ],
+              [
+                1730980.913257517,
+                669298.554795237
+              ],
+              [
+                1731150.04773856,
+                668980.760007171
+              ]
+            ]
+          ]
+        }
+      },
+      {
+        "geom": {
+          "type": "Polygon",
+          "coordinates": [
+            [
+              [
+                -86.804694057,
+                36.169091677
+              ],
+              [
+                -86.804747652,
+                36.169068089
+              ],
+              [
+                -86.804878567,
+                36.169263642
+              ],
+              [
+                -86.804824972,
+                36.169287231
+              ],
+              [
+                -86.804694057,
+                36.169091677
+              ]
+            ]
+          ]
+        },
+        "rows": 1,
+        "stalls": 9,
+        "area_sqft": 1458,
+        "geom_2274": {
+          "crs": {
+            "type": "name",
+            "properties": {
+              "name": "EPSG:2274"
+            }
+          },
+          "type": "Polygon",
+          "coordinates": [
+            [
+              [
+                1730981.892457144,
+                669207.3186118
+              ],
+              [
+                1730966.002717741,
+                669198.861887748
+              ],
+              [
+                1730927.947459506,
+                669270.365715063
+              ],
+              [
+                1730943.837198909,
+                669278.822439115
+              ],
+              [
+                1730981.892457144,
+                669207.3186118
+              ]
+            ]
+          ]
+        }
+      }
+    ],
+    "stalls": 49,
+    "strategy": "surface_behind_building",
+    "stalls_provided": 49,
+    "stalls_required": 49,
+    "stalls_market_target": 49
+  },
+  "receipts": {
+    "ms": 342,
+    "fronts_tried": 1,
+    "layouts_tried": 16
+  },
+  "typology": "multifamily",
+  "buildings": [
+    {
+      "gsf": 32375,
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -86.804277512,
+              36.169133376
+            ],
+            [
+              -86.804477899,
+              36.169045182
+            ],
+            [
+              -86.804672272,
+              36.169335528
+            ],
+            [
+              -86.804471885,
+              36.169423723
+            ],
+            [
+              -86.804277512,
+              36.169133376
+            ]
+          ]
+        ]
+      },
+      "role": "street_bar",
+      "units": 35,
+      "stories": 4,
+      "depth_ft": 67.3,
+      "unit_mix": {
+        "1br": 21,
+        "2br": 8,
+        "3br": 1,
+        "studio": 5
+      },
+      "geom_2274": {
+        "crs": {
+          "type": "name",
+          "properties": {
+            "name": "EPSG:2274"
+          }
+        },
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              1731104.964278566,
+              669221.48731696
+            ],
+            [
+              1731045.554308464,
+              669189.868565364
+            ],
+            [
+              1730989.052236236,
+              669296.032985288
+            ],
+            [
+              1731048.462206338,
+              669327.651736883
+            ],
+            [
+              1731104.964278566,
+              669221.48731696
+            ]
+          ]
+        ]
+      },
+      "length_ft": 120,
+      "structure_id": 1,
+      "footprint_sqft": 8094,
+      "is_single_polygon": true
+    }
+  ],
+  "home_size": {
+    "as_of": "2026-03-04",
+    "basis": "unit-weighted net size of 8 rent comps within 3 miles, as of 2026-03-04, over efficiency 0.85",
+    "local": true,
+    "market": "nashville",
+    "net_sf": 786,
+    "applied": true,
+    "gross_sf": 925,
+    "available": true,
+    "radius_mi": 3,
+    "efficiency": 0.85,
+    "n_properties": 8,
+    "gross_sf_used": 925,
+    "legal_unit_cap": 35,
+    "efficiency_is_proxy": true
+  },
+  "context_id": "cb853010-ab31-4eab-a254-f5b88f9f552e",
+  "plan_basis": "32375 GSF frontage plan @ 4 st · 100.0% of 32375 max · 1 structure(s) · 35 units @ ~925 GSF · 49/49 stalls · surface parking behind the building · access: right side driveway · generator: mf_frontage_v2",
+  "buildability": {
+    "reason": "164.5 ft width, 56637 sqft envelope",
+    "verdict": "buildable",
+    "typology": "multifamily",
+    "envelope_sqft": 56637,
+    "parcel_ogc_fid": 488278,
+    "max_inscribed_width_ft": 164.5
+  },
+  "plan_pattern": {
+    "pattern": "bar_on_frontage_rear_field",
+    "version": "plan_pattern_v1",
+    "typology": "multifamily",
+    "exemplars": [],
+    "alternates": [
+      "court_scheme_perpendicular_bars"
+    ],
+    "principles": [
+      "street-facing bar on the primary frontage with the entry drive from that frontage",
+      "double-loaded parking field behind the bar (rear field / end rows / side rows)",
+      "a connected S/C-form when depth allows a second bar — one structure, continuous units",
+      "parking reads as clear pavement between stall rows, never in front of the bar"
+    ],
+    "calibration": null,
+    "parcel_ogc_fid": 488278,
+    "selection_basis": {
+      "lot_acres": 1.76,
+      "corner_lot": false,
+      "landlocked": false,
+      "obb_aspect": 1.82,
+      "frontage_ft": 404.4,
+      "zoning_base": "RM20",
+      "obb_short_ft": 222,
+      "stories_allowed": 4,
+      "parking_strategy": "surface",
+      "uses_as_of_right": {
+        "commercial": false,
+        "industrial": false,
+        "two_family": true,
+        "multi_family": true,
+        "single_family": true,
+        "short_term_rental": false
+      },
+      "min_lot_area_sqft": 7500,
+      "subdivision_floor_sqft": 87120
+    },
+    "generator_alignment": {
+      "note": "frontage bar + rear field is the seed's default composition",
+      "aligned": true,
+      "generator": "seed_v2"
+    }
+  },
+  "design_source": "frontage drafter v2 (drawn to the layout rules)",
+  "parcel_ogc_fid": 488278,
+  "default_replaced": {
+    "rule": "homes counted as the plan's floor area and stalls carry them at the code parking ratio: at least as many homes, no more layout-rule breaks, and more homes or fewer failed checks",
+    "plan_fails": [],
+    "engine_fails": [
+      "usable_green"
+    ],
+    "engine_generator": "mf_max_gsf_v1",
+    "site_balance_swap": false,
+    "engine_units_parked": 17,
+    "engine_units_reported": 35,
+    "urban_zoning_overlay_no_parking_minimum": true
+  },
+  "generator_version": "mf_frontage_v2",
+  "unit_program_feedback": {
+    "units": 35,
+    "binding": "legal unit cap",
+    "by_type": {
+      "1br": {
+        "net_sf": 695,
+        "rent_month": 2032
+      },
+      "2br": {
+        "net_sf": 1097,
+        "rent_month": 3107
+      },
+      "3br": {
+        "net_sf": 1501,
+        "rent_month": 4905
+      },
+      "studio": {
+        "net_sf": 524,
+        "rent_month": 1602
+      }
+    },
+    "version": "unit_program_feedback_v2",
+    "unit_mix": {
+      "1br": 21,
+      "2br": 8,
+      "3br": 1,
+      "studio": 5
+    },
+    "home_size": {
+      "as_of": "2026-03-04",
+      "basis": "unit-weighted net size of 8 rent comps within 3 miles, as of 2026-03-04, over efficiency 0.85",
+      "local": true,
+      "market": "nashville",
+      "net_sf": 786,
+      "applied": true,
+      "gross_sf": 925,
+      "available": true,
+      "radius_mi": 3,
+      "efficiency": 0.85,
+      "n_properties": 8,
+      "gross_sf_used": 925,
+      "legal_unit_cap": 35,
+      "efficiency_is_proxy": true
+    },
+    "avg_net_sf": 786,
+    "rent_comps": {
+      "as_of": "2026-03-04",
+      "local": true,
+      "radius_mi": 3,
+      "nearest_mi": 1.8,
+      "properties": [
+        "Aspire Gulch",
+        "Broadstone Sobro",
+        "Haven at The Gulch",
+        "LUNA",
+        "Memoir WeHo",
+        "Queens WeHo",
+        "Standard Assembly",
+        "The Residence at The Finery"
+      ],
+      "n_properties": 8
+    },
+    "window_fit": {
+      "applied": false
+    },
+    "units_generator": 35
+  }
+}

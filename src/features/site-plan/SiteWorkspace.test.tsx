@@ -55,10 +55,12 @@ vi.mock('./api/designContext', async importOriginal => ({
   ...(await importOriginal<typeof import('./api/designContext')>()),
   fetchPermittedUses: () => permittedUsesMock(),
 }));
+const readArchiveMock = vi.fn(async (_fid: number, _candidate: MfCandidate): Promise<MfPlanResponse | null> => null);
 vi.mock('./api/generateMfPlan', async importOriginal => ({
   ...(await importOriginal<typeof import('./api/generateMfPlan')>()),
   generateMfSitePlanV2: (fid: number, ctxId: string, opts?: Record<string, unknown>) => genV2Mock(fid, ctxId, opts),
   generateMfSitePlan: () => genLegacyMock(),
+  readMfCandidateArchive: (fid: number, candidate: MfCandidate) => readArchiveMock(fid, candidate),
   listMfCandidates: () => listCandidatesMock(),
   fetchMfMoney: async () => null,
   enrichCandidatesWithMoney: async (_fid: number, cands: MfCandidate[]) => cands,
@@ -857,6 +859,46 @@ describe('SiteWorkspace: option opening is revision-safe', () => {
     { id: 'meharry', createdAt: '2026-07-11', seed: 20, pins: [], parentId: null, metrics: { units_est: 35, stalls: 49, gfa_sqft: 32375 }, contextId: null, contextHash: null },
     { id: 'latest', createdAt: '2026-07-12', seed: 21, pins: [], parentId: null, metrics: { units_est: 40, stalls: 60, gfa_sqft: 38430 }, contextId: 'ctx-latest', contextHash: null },
   ];
+  it('opens a stable Option 20 snapshot without re-solving and shares its revision across tabs', async () => {
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    const archived={...choices[1]!,archivedOptionNumber:20,contextId:'ctx-archive'};
+    listCandidatesMock.mockResolvedValue([...choices.filter(c=>c.id!==archived.id),archived]);
+    const payload=serverResp('ctx-archive');
+    readArchiveMock.mockResolvedValue({...payload,metrics:{...payload.metrics,units_est:35,gfa_sqft:32375,stalls:49}} as MfPlanResponse);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const select=await screen.findByTestId('project-option');
+    await waitFor(()=>expect(screen.getByTestId('project-revision-chip')).toBeTruthy());
+    const generationCalls=genV2Mock.mock.calls.length;
+    fireEvent.change(select,{target:{value:archived.id}});
+    await waitFor(()=>expect(screen.queryByTestId('option-replay-status')).toBeNull());
+    expect((select as HTMLSelectElement).value).toBe(archived.id);
+    expect((select as HTMLSelectElement).selectedOptions[0]!.label).toBe('Option 20');
+    expect(readArchiveMock).toHaveBeenCalledWith(669046,expect.objectContaining({id:archived.id}));
+    expect(genV2Mock).toHaveBeenCalledTimes(generationCalls);
+    const revision=screen.getByTestId('project-revision-chip').getAttribute('title');
+    for(const tab of ['financials','compliance','documents']){
+      fireEvent.click(screen.getByTestId(`project-tab-${tab}`));
+      expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(revision);
+    }
+  });
+
+  it('does not substitute a new design if the immutable drawing is temporarily unavailable', async () => {
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    const archived={...choices[1]!,archivedOptionNumber:20,contextId:'ctx-archive'};
+    listCandidatesMock.mockResolvedValue([archived,choices[0]!]);
+    readArchiveMock.mockResolvedValue(null);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const select=await screen.findByTestId('project-option');
+    await waitFor(()=>expect(screen.getByTestId('project-revision-chip')).toBeTruthy());
+    const revision=screen.getByTestId('project-revision-chip').getAttribute('title');
+    const callCount=genV2Mock.mock.calls.length;
+    fireEvent.change(select,{target:{value:archived.id}});
+    await waitFor(()=>expect(screen.getByTestId('option-replay-status').textContent).toContain('The saved drawing could not be read'));
+    expect((select as HTMLSelectElement).value).not.toBe(archived.id);
+    expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(revision);
+    expect(genV2Mock).toHaveBeenCalledTimes(callCount);
+  });
+
   it('keeps a 76-unit legacy replay off the archived 35-unit option', async () => {
     const legacy = deferred<MfPlanResponse>();
     compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
