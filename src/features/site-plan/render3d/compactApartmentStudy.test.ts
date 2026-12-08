@@ -5,6 +5,7 @@ import { apartmentWindowElevations, floorWindowSpans } from './apartmentWindowEl
 import { polygonArea, type Pt } from '../scene/frame';
 import type { SceneBuilding } from '../scene/types';
 import { compactApartmentStudy } from './compactApartmentStudy';
+import { apartmentMixTrials } from '../code/apartmentRecovery';
 
 const mix = [
   { type: 'studio', count: 5, avgSqft: 524 }, { type: '1br', count: 21, avgSqft: 695 },
@@ -94,4 +95,17 @@ it('rejects an interior-only wing and a wing that overlaps the shaft', () => {
   expect(wrappedTwoBedroom({...input,footprint:[[extended]]})).toBeNull();
   expect(wrappedTwoBedroom({...input,reserved:[[[25,0],[41,0],[41,12],[25,12]]]})).toBeNull();
   expect(wrappedTwoBedroom({...input,wingWidth:9})).toBeNull();
+});
+
+it('tries count-preserving mixes from the generic search at the measured envelope', ()=>{
+  const b=plate();
+  const target=Object.fromEntries(mix.map(m=>[m.type,m.count]));
+  const variants=apartmentMixTrials(target,{
+    '3br':{min:1,max:1}, '2br':{min:4,max:8}, 'studio':{min:5,max:9}, '1br':{min:21,max:26},
+  },4,45);
+  const studies=variants.map(m=>compactApartmentStudy({...b,unitMix:mix.map(x=>({...x,count:m[x.type]!}))},true)!);
+  expect(studies.every(s=>s.target===35&&s.schedule[3]!.target===1)).toBe(true);
+  expect(studies.find(s=>s.fitted===35)?.schedule.map(m=>m.fit)).toEqual([8,22,4,1]);
+  expect(compactApartmentStudy(plate(130),true)?.fitted).toBe(34);
+  expect(compactApartmentStudy(plate(132),true)?.schedule.map(m=>m.fit)).toEqual([5,21,8,1]);
 });
