@@ -42,6 +42,18 @@ describe('earthwork that does not balance (owner, 12-08)', () => {
   });
 });
 
+describe('sitework itemized from the plan (owner, 12-08: "Itemize from the plan")', () => {
+  it('sends the plan site quantities with the itemize switch', () => {
+    const plan = financialsPlan({ kind: 'sf', units: 24, streetFt: 1683, siteTakeoff: { pave_sf: 117307, curb_lf: 3365, sidewalk_sf: 16381, water_main_lf: 1697, water_service_lf: 1112, hydrants: 6, sewer_main_lf: 1675, sewer_lateral_lf: 1173, manholes: 10, conduit_lf: 1647 } })!;
+    expect(plan.site_takeoff).toBe('plan');
+    expect(plan.metrics).toMatchObject({ pave_sf: 117307, water_main_lf: 1697, manholes: 10, street_ft: 1683 });
+  });
+  it('keeps a plan without site quantities on the per-lot allowance, and an apartment plan off it', () => {
+    expect(financialsPlan({ kind: 'sf', units: 24 })!.site_takeoff).toBeUndefined();
+    expect(financialsPlan({ kind: 'mf', units: 100, gsf: 90000, siteTakeoff: { pave_sf: 1 } })!.site_takeoff).toBeUndefined();
+  });
+});
+
 describe('selected-house pricing', () => {
   const makePlan = (area: number, unassignedHomes = 4) => financialsPlan({
     kind: 'sf', units: 1 + unassignedHomes,

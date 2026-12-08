@@ -632,3 +632,22 @@ Owner: "We should add a utilities plan next to grading / cut/fill. For electric,
 - **Not yet in the pro forma:** for-sale plans price sitework as one allowance per lot ($39,097 on Osage, streets,
   grading and utilities together). The engine's itemized `fn_site_cost` only runs for plans that send `pave_wkt`.
   Switching to an itemized takeoff fed by the plan is the owner's call; the view says so.
+
+## 2026-12-08 · Sitework itemized from the plan
+
+Owner, asked whether the pro forma should switch from the per-lot sitework allowance to an itemized takeoff fed by the
+plan's own quantities: "Itemize from the plan".
+
+- Engine migration `site_cost_from_plan_quantities`: behind `p_plan.site_takeoff = 'plan'`, `fn_site_cost` takes the
+  plan's paving area, curb, sidewalk, water main and services, hydrants, sewer main and laterals, manholes and conduit
+  (storm and street lights stay on the takeoff rules), and prices the earthwork as cut, borrow and export loads;
+  `fn_plan_proforma` takes the itemized path for such plans. Tested through PostgREST, cold parcel included.
+- **Release not recorded:** `fn_engine_drift()` already listed `fn_sf_v1_plan` and `fn_sf_v1_plan_app` as changed since
+  the last release, by another session's migrations (`sf_ai_design_20261207`, `sf_ai_design_app_20261207`). Recording a
+  release now would bless those changes as well, so it is left for that session; this change is in the migration log.
+- The app sends the quantities (`render3d/siteTakeoff.ts`, the same layout the Utilities view draws). The Utilities
+  view confirms the tie-out when the pro forma priced the same water and sewer lengths.
+- Before / after on the live engine (site cost incl. walls and earthwork): Osage $1,740,693 -> $2,735,592; Bowfield
+  $2,335,597 -> $3,538,801; Eatons Creek $304,986 -> $884,360 (857 ft of street for 5 lots); Delk $223,819 -> $221,701.
+  The allowance understated sites with a lot of street per lot. Itemized sitework still excludes clearing, erosion
+  control, rock, landscaping, off-site work and contractor markup (the engine's own flag).

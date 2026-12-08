@@ -1,0 +1,55 @@
+/**
+ * The plan's own site quantities for the pro forma (owner, 12-08: asked whether the pro forma should itemize sitework
+ * from the plan instead of a per-lot allowance, "Itemize from the plan"): paving, curb, sidewalk and the utilities
+ * layout, all measured on the plan the 2D, the 3D, the Grading view and the Utilities view show. The engine prices them
+ * (fn_site_cost behind p_plan.site_takeoff = 'plan'); storm drainage and street lights stay on its takeoff rules.
+ */
+import type { MassingData } from '../ui/massingData';
+import { GRADED_KINDS, type Grade } from './terrain';
+import { utilitiesPlan, type UtilitiesPlan } from './utilitiesPlan';
+
+const SQFT_PER_M2 = 10.7639;
+const FT = 0.3048;
+type P = [number, number];
+const ringOf = (q: { polygon: number[][][] }): P[] => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as P);
+const area = (r: P[]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j]![0] * r[i]![1] - r[i]![0] * r[j]![1]; return Math.abs(a) / 2; };
+const pathLength = (p: number[][]) => p.slice(1).reduce((t, q, i) => t + Math.hypot((q[0] ?? 0) - (p[i]![0] ?? 0), (q[1] ?? 0) - (p[i]![1] ?? 0)), 0);
+
+export type SiteTakeoff = {
+  pave_sf: number; curb_lf: number; sidewalk_sf: number;
+  water_main_lf: number; water_service_lf: number; hydrants: number;
+  sewer_main_lf: number; sewer_lateral_lf: number; manholes: number; conduit_lf: number;
+};
+
+/** The homes the utilities serve: every house and every lot pad, provisional ones included. */
+export function utilityHomes(data: MassingData, grade: Grade, label: (id: string) => string) {
+  return data.polygons.filter(q => q.building && q.id && (!q.siteSurface || q.detached || /-pad-\d+$/.test(String(q.id))))
+    .map(q => ({ id: String(q.id), label: label(String(q.id)), ring: ringOf(q), floorM: grade.pads.get(String(q.id)) ?? null }))
+    .filter(h => h.ring.length >= 3);
+}
+
+/** The utilities layout of the graded plan. */
+export function planUtilities(data: MassingData, grade: Grade, label: (id: string) => string = id => id): UtilitiesPlan | null {
+  if (!data.terrain) return null;
+  return utilitiesPlan({
+    profiles: grade.profiles ?? [],
+    streets: data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ringOf).filter(r => r.length >= 3),
+    homes: utilityHomes(data, grade, label),
+    zeroFt: data.terrain.zeroFt,
+  });
+}
+
+/** The plan's site quantities, in feet: paving area (streets, alleys, drives, parking), curb along both sides of each
+ *  public street, every walk drawn, and the utilities takeoff. Null without designed streets to lay utilities along. */
+export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan | null = planUtilities(data, grade)): SiteTakeoff | null {
+  if (!plan || !(grade.profiles?.length)) return null;
+  const paveM2 = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? '')).reduce((t, q) => t + area(ringOf(q)), 0);
+  const curbM = (data.streetLines ?? []).filter(l => !l.privateLane).reduce((t, l) => t + 2 * pathLength(l.path), 0);
+  const walkM2 = (data.walks ?? []).filter(w => !w.strip).reduce((t, w) => t + pathLength(w.path) * w.widthM, 0);
+  const q = plan.quantities;
+  return {
+    pave_sf: Math.round(paveM2 * SQFT_PER_M2), curb_lf: Math.round(curbM / FT), sidewalk_sf: Math.round(walkM2 * SQFT_PER_M2),
+    water_main_lf: q.waterMainLf, water_service_lf: q.waterServiceLf, hydrants: q.hydrants,
+    sewer_main_lf: q.sewerMainLf, sewer_lateral_lf: q.sewerLateralLf, manholes: q.manholes, conduit_lf: q.conduitLf,
+  };
+}

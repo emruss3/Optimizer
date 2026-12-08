@@ -10,7 +10,9 @@ import { utilityCosts, SEWER_DEPTH_FT, HOUSE_DRAIN_FT, type SiteRates, type Util
 import { northAndScale, propertyLine, type GradingSheet } from './GradingPanel';
 
 export type UtilitiesState = { status: 'idle' | 'loading' } | { status: 'error'; reason: string }
-  | { status: 'done'; report: GradingReport; plan: UtilitiesPlan; rates: SiteRates | null; sitework?: { perLot: number; lots: number } | null };
+  | { status: 'done'; report: GradingReport; plan: UtilitiesPlan; rates: SiteRates | null; sitework?: { perLot: number; lots: number } | null;
+      /** what the pro forma priced: its water and sewer main lengths, when it itemizes sitework from the plan */
+      priced?: { waterMainLf: number | null; sewerMainLf: number | null; total: number | null } | null };
 
 const num = (v: number) => Math.round(v).toLocaleString();
 const money = (v: number | null | undefined) => v == null ? '—' : `$${Math.round(v).toLocaleString()}`;
@@ -83,7 +85,7 @@ const td = 'py-1.5 pr-3 tabular-nums';
 export function UtilitiesPanel({ state, wide = false, sheet }: { state: UtilitiesState; wide?: boolean; sheet?: GradingSheet }) {
   if (state.status === 'error') return <p className="p-3 text-sm text-amber-800" data-testid="utilities-error">The utilities could not be laid out: {state.reason}</p>;
   if (state.status !== 'done') return <p className="p-3 text-sm text-slate-600" data-testid="utilities-loading">Laying out the utilities…</p>;
-  const { report: r, plan, rates, sitework } = state;
+  const { report: r, plan, rates, sitework, priced } = state;
   const q = plan.quantities;
   const costs = utilityCosts(q, rates);
   const gravity = plan.sewer.laterals.filter(l => l.gravity !== false).length;
@@ -119,10 +121,18 @@ export function UtilitiesPanel({ state, wide = false, sheet }: { state: Utilitie
           </div>
         ))}
       </section>
-      <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="utilities-ties">
-        Same plan and graded surface as the 2D, 3D and Grading view{sheet?.revision ? ` (revision ${sheet.revision})` : ''}.
-        {' '}The pro forma does not itemize utilities yet: {sitework ? <>its sitework is <b>{money(sitework.perLot)} per lot</b> ({money(sitework.perLot * sitework.lots)} for {sitework.lots} lots), streets, grading and utilities together.</> : <>its sitework is one allowance per lot, streets, grading and utilities together.</>}
-      </p>
+      {priced && priced.waterMainLf != null && Math.abs(priced.waterMainLf - q.waterMainLf) <= 1 && priced.sewerMainLf != null && Math.abs(priced.sewerMainLf - q.sewerMainLf) <= 1 ? (
+        <p className="flex flex-wrap gap-x-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900" data-testid="utilities-ties">
+          <span className="font-semibold">One plan{sheet?.revision ? `, revision ${sheet.revision}` : ''}:</span>
+          <span>✓ 2D, 3D and Grading view</span>
+          <span>✓ Pro forma prices these quantities: water main {num(priced.waterMainLf)} LF, sewer main {num(priced.sewerMainLf)} LF, the services, hydrants, manholes and conduit</span>
+        </p>
+      ) : (
+        <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="utilities-ties">
+          Same plan and graded surface as the 2D, 3D and Grading view{sheet?.revision ? ` (revision ${sheet.revision})` : ''}.
+          {' '}{sitework ? <>The pro forma prices sitework as <b>{money(sitework.perLot)} per lot</b> ({money(sitework.perLot * sitework.lots)} for {sitework.lots} lots), streets, grading and utilities together.</> : <>The pro forma prices sitework from these quantities when it runs.</>}
+        </p>
+      )}
       <div className={wide ? 'grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]' : 'space-y-4'}>
         <section className="rounded-md border border-slate-200 bg-white">
           <h4 className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-600">Utility plan</h4>

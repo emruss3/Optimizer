@@ -15,13 +15,18 @@ const report = {
 } as unknown as GradingReport;
 
 describe('the Utilities view', () => {
-  it('shows the takeoff, the gravity check, the costs at the cost set prices, and says the pro forma does not itemize them yet', () => {
+  it('shows the takeoff, the gravity check, the costs at the cost set prices, and the per-lot allowance when the pro forma uses one', () => {
     render(<UtilitiesPanel state={{ status: 'done', report, plan, rates: { sewer_main_lf: { value: 125 } }, sitework: { perLot: 39097, lots: 24 } }} sheet={{ address: '2601 OSAGE ST', revision: 'd555fc98' }} />);
     expect(screen.getByTestId('utilities-totals').textContent).toMatch(/Sewer main.*328 LF/);
     expect(screen.getByTestId('utilities-checks').querySelector('[data-check="sewer.gravity"]')?.getAttribute('data-pass')).toBe('true');
     expect(screen.getByTestId('utilities-costs').textContent).toMatch(/\$41,000/);
     expect(screen.getByTestId('utilities-ties').textContent).toMatch(/\$39,097 per lot/);
     expect(screen.getByTestId('utilities-laterals').textContent).toMatch(/Belmont Terrace.*gravity/);
+  });
+
+  it('confirms the tie-out when the pro forma priced the same water and sewer quantities', () => {
+    render(<UtilitiesPanel state={{ status: 'done', report, plan, rates: null, priced: { waterMainLf: plan.quantities.waterMainLf, sewerMainLf: plan.quantities.sewerMainLf, total: null } }} />);
+    expect(screen.getByTestId('utilities-ties').textContent).toMatch(/Pro forma prices these quantities/);
   });
 
   it('says when the utilities cannot be laid out', () => {
