@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { SiteMetrics } from '../../../engine/types';
-import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingStallsUntraced, parkingSupplyForAdequacy } from './parkingCounts';
+import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingReviewParts, parkingStallsUntraced, parkingSupplyForAdequacy } from './parkingCounts';
 import { builtSummary } from './BuiltHeadline';
 import type { Element } from '../../../engine/types';
 
@@ -13,6 +13,14 @@ describe('one parking reading, named the same everywhere (audit 2026-11-26)', ()
     expect(parkingCountsDisagree(c)).toBe(true);
     expect(parkingCountsLine(c)).toBe('150 drawn · 64 in the engine summary · 0 reachable from the street · 115 required');
     expect(parkingSupplyForAdequacy(c)).toBe(0);
+  });
+
+  it('shows all three review stages even at parity, and separates an unchecked route from zero', () => {
+    expect(parkingReviewParts(parkingCounts({ stallsDrawn: 49, stallsReachable: 49, stallsRequired: 49 } as SiteMetrics)))
+      .toEqual(['49 drawn', '49 reachable', '49 required']);
+    expect(parkingReviewParts(parkingCounts(holt))).toEqual(['150 drawn', '64 reported', '0 reachable', '115 required']);
+    expect(parkingReviewParts(parkingCounts({ stallsDrawn: 49, stallsRequired: 49 } as SiteMetrics)))
+      .toContain('reachability not checked');
   });
 
   it('the headline says the same three counts, not "0 stalls"', () => {

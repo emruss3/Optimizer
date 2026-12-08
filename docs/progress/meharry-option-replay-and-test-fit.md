@@ -1,0 +1,29 @@
+# Meharry Option 20 — implementation checkpoint
+
+The observed 76-unit intermediate state and settled 35-unit state were distinct revisions. The settled reference in the production audit was 7328defd: 35 apartments, 32,375 GSF and 49 reachable stalls. The fixture battery's 488278 response is an older scenario (30 units / 54,244 GSF), not the Option 20 replay.
+
+## Revision integrity
+
+An archive record may carry only a seed, pins, old summary counts and, for later records, a stored context. It is not an immutable snapshot of the geometry. Previously the legacy replay could publish its returned geometry and the promise continuation would assign the requested archive ID, even when the result was degraded or the solve reported a handled refusal. A later context compile could also clear the draft flag before its replacement geometry arrived.
+
+This patch compares a replay with the archive's available counts and context, rejects a mismatch without replacing the drawing, keeps count-matching context-less replays visibly separate and unpriced, and lets the latest pending option selection own the result. It does not re-solve the archive on today's context behind the user's back. Saved options whose original geometry cannot be replayed need an original snapshot or an explicit regenerated alternative. Session marks record opening, accepted geometry revision and pricing completion for QA. They do not transmit data.
+
+Pricing and package state drop stale or mismatched results. An unpriced drawing is explicitly labeled, and a package may omit unavailable underwriting rather than borrowing it from another revision. A blocked archive replay leaves the previous drawing intact.
+
+The production retest also encountered a missing Building Stack bundle. The old tab's global error boundary took down the full workspace. The stack now uses a local boundary with a return to the unchanged plan, a scoped retry for recoverable failures, and the existing keep-a-copy route when a release replaced its files.
+
+## Room-level evidence
+
+The existing apartment stack is a dynamic **typical floor estimate**, repeated per residential story. It does not allocate the exact program between individual physical floors. A 35-unit program over four stories cannot be demonstrated by repeating one identical count on every story. The 24 fits are evidence of the current study, not proof that 11 more rooms cannot fit.
+
+The apartment panel now exposes the mix gap, the floor instances and their copied typical plate basis, footprint/module areas, and module rejection reasons. A priced room-fit view is explicitly a sensitivity with unchanged site geometry and parking, not a revised, verified 35-unit option. The OM flags a mismatch when present. The next design task remains to capture the exact Option 20 envelope and solve its four individual floor schedules, then compare gross area, circulation/core and the actual unit types before pricing a fit-backed option.
+
+The 3D Plan lines legend shows the same drawn, reported, reachable and required counts used by the planner. It does not upgrade an inferred grade, attach a new drive, or certify access. Exterior materials, frontage design and comparative performance targets remain separate work after source geometry is confirmed.
+
+## Meharry measurement after refreshing the production release
+
+Opened Building Stack on settled revision 7328defd and read the displayed representative plan in its feet-scaled vector drawing. The concept plate is approximately **120.27 × 67.30 ft** (8,094 SF). Its seven outlines are two studios, two one-bedrooms, two two-bedrooms, and one three-bedroom. Six demonstrate rooms. The failed three-bedroom outlines **48.69 × 30.78 ft**; the existing wide three-bedroom template requires at least 49.5 ft of frontage. Repeating the plate gives 28 outlines and 24 room fits. The site schedule is 5 / 21 / 8 / 1, so the repeated plate cannot establish the exact mix even if that one outline is fixed.
+
+The drawn corridor is 5.75 × 120.27 ft (about 692 SF). The two full-depth stair reservations are about 369 SF each, and the elevator bank reservation is about 404 SF, totaling about 1,143 SF in core blocks per floor. The scheduled average areas imply about 27,492 SF of unit modules across the building. With the current core and corridor reservations, the four identical plates leave only about 25,041 SF for all other uses before additional service rooms, assemblies or setbacks in the plan. That is an estimated **2,450 SF deficit under the current concept reservations**, not a determination that 35 can never fit in this envelope.
+
+Next pass: model dimensioned, vertically aligned stairs and a grouped elevator bank with real landing and lobby geometry. Study nonidentical floors with the three-bedroom on only one floor. Confirm or revise the module areas, daylight/frontage, accessible circulation and the ground-floor lobby allocation. If the complete 35-unit plan still does not fit, put the best supported schedule on a separate revision and reprice it instead of rescaling rooms or changing the source option in place.

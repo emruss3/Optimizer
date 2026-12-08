@@ -17,6 +17,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { PlannerContextResponse, PrecedentPriors } from './api/plannerContext';
 import { seedFamilyPlanToElements, type MfCandidate, type MfPlanResponse } from './api/generateMfPlan';
+import { ChunkLoadError } from '../../lib/staleBuild';
 import type { SavedSitePlan, SaveSitePlanInput } from '../../lib/sitePlanStorage';
 import { sfV1ToElements, type SfV1Response } from './api/sfV1Plan';
 import delk from './api/__fixtures__/delk-675423.json';
@@ -163,9 +164,13 @@ vi.mock('./state/useSitePlanState', async () => {
 vi.mock('../../components/EnterpriseSitePlannerShell', () => ({
   default: () => <div data-testid="planner-shell" />,
 }));
-vi.mock('../../components/ErrorBoundary', () => ({
+vi.mock('../../components/ErrorBoundary', async importOriginal => ({
+  ...await importOriginal<typeof import('../../components/ErrorBoundary')>(),
   ErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  SitePlannerErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+const stackError = vi.hoisted(() => ({ current: null as Error | null }));
+vi.mock('./render3d/BuildingStackView', () => ({
+  default: () => { if (stackError.current) throw stackError.current; return <div data-testid="test-stack-open" />; },
 }));
 vi.mock('./ui/Massing3D', () => ({ default: () => null }));
 vi.mock('./ui/KpiStrip', () => ({ default: () => null }));
@@ -317,6 +322,7 @@ beforeEach(() => {
   localStorage.setItem('pp.inspector', 'open');
   localStorage.setItem('pp.dock', 'open');
   vi.clearAllMocks();
+  stackError.current = null;
   savedPlansFixture.plans = [];
   savedPlansFixture.save.mockReset().mockResolvedValue(null);
   permittedUsesMock.mockResolvedValue(['multi_family', 'single_family']);
@@ -842,6 +848,85 @@ describe('SiteWorkspace: saved candidates keep their stored context', () => {
     fireEvent.click(regenBtn);
     await waitFor(() => expect(genV2Mock).toHaveBeenCalledWith(
       669046, 'ctx-mf', expect.objectContaining({ seed: 7, parentId: 'cand-older', persist: true })));
+  });
+});
+
+describe('SiteWorkspace: option opening is revision-safe', () => {
+  const choices = [
+    { id: 'first', createdAt: '2026-07-10', seed: 1, pins: [], parentId: null, metrics: { units_est: 40, stalls: 60, gfa_sqft: 38430 }, contextId: 'ctx-first', contextHash: null },
+    { id: 'meharry', createdAt: '2026-07-11', seed: 20, pins: [], parentId: null, metrics: { units_est: 35, stalls: 49, gfa_sqft: 32375 }, contextId: null, contextHash: null },
+    { id: 'latest', createdAt: '2026-07-12', seed: 21, pins: [], parentId: null, metrics: { units_est: 40, stalls: 60, gfa_sqft: 38430 }, contextId: 'ctx-latest', contextHash: null },
+  ];
+  it('keeps a 76-unit legacy replay off the archived 35-unit option', async () => {
+    const legacy = deferred<MfPlanResponse>();
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    listCandidatesMock.mockResolvedValue(choices);
+    genLegacyMock.mockImplementation(() => legacy.promise);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const select = await screen.findByTestId('project-option');
+    await waitFor(() => expect(screen.getByTestId('project-revision-chip')).toBeTruthy());
+    const previousRevision = screen.getByTestId('project-revision-chip').getAttribute('title');
+    fireEvent.change(select, { target: { value: 'meharry' } });
+    expect(screen.getByTestId('option-replay-status').textContent).toMatch(/Opening Option.*previous drawing/);
+    fireEvent.click(screen.getByTestId('project-tab-documents'));
+    expect((screen.getByTestId('documents-om-generate') as HTMLButtonElement).disabled).toBe(true);
+    const fallback = serverResp('legacy');
+    await act(async () => { legacy.resolve({ ...fallback, metrics: { ...fallback.metrics, units_est: 76, gfa_sqft: 72886, stalls: 29 } } as MfPlanResponse); });
+    expect(screen.getByTestId('option-replay-status').textContent).toContain('35 saved, 76 returned');
+    expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(previousRevision);
+    expect((select as HTMLSelectElement).value).not.toBe('meharry');
+  });
+
+  it('keeps even a count-matching legacy replay separate and unpriced', async () => {
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    listCandidatesMock.mockResolvedValue(choices);
+    const fallback = serverResp('legacy');
+    genLegacyMock.mockResolvedValue({ ...fallback, metrics: { ...fallback.metrics, units_est: 35, gfa_sqft: 32375, stalls: 49 } } as MfPlanResponse);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const select = await screen.findByTestId('project-option');
+    await waitFor(() => expect(screen.getByTestId('project-revision-chip')).toBeTruthy());
+    fireEvent.change(select, { target: { value: 'meharry' } });
+    await waitFor(() => expect(screen.getByTestId('option-replay-status').textContent).toContain('shown separately as an unpriced study'));
+    expect((select as HTMLSelectElement).value).toBe('');
+    expect(screen.getByTestId('project-footer').textContent).toContain('Unpriced study');
+    fireEvent.click(screen.getByTestId('project-tab-financials'));
+    expect(screen.getByTestId('financials-draw-plan').getAttribute('data-design')).toBe('incomplete');
+  });
+
+  it('contains a missing Building Stack chunk and keeps the plan revision open', async () => {
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    stackError.current = new ChunkLoadError('building stack', new Error('missing'), true, null);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      render(<SiteWorkspace parcel={PARCEL} />);
+      const trigger = await screen.findByTestId('open-building-stack');
+      const revision = screen.getByTestId('project-revision-chip').getAttribute('title');
+      fireEvent.click(trigger);
+      expect(await screen.findByTestId('planner-stale-release')).toBeTruthy();
+      expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(revision);
+      fireEvent.click(screen.getByTestId('planner-error-back-2d'));
+      expect(screen.queryByTestId('planner-stale-release')).toBeNull();
+      expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(revision);
+    } finally { log.mockRestore(); }
+  });
+
+  it('only publishes the newest selected option when responses arrive out of order', async () => {
+    const first = deferred<MfPlanResponse>();
+    const latest = deferred<MfPlanResponse>();
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    listCandidatesMock.mockResolvedValue(choices);
+    genV2Mock.mockImplementation(async (_fid, ctxId) => ctxId === 'ctx-first' ? first.promise : ctxId === 'ctx-latest' ? latest.promise : serverResp(ctxId));
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const select = await screen.findByTestId('project-option');
+    await waitFor(() => expect(screen.getByTestId('project-revision-chip')).toBeTruthy());
+    fireEvent.change(select, { target: { value: 'first' } });
+    fireEvent.change(select, { target: { value: 'latest' } });
+    await act(async () => { latest.resolve(serverResp('ctx-latest')); });
+    expect((select as HTMLSelectElement).value).toBe('latest');
+    const revision = screen.getByTestId('project-revision-chip').getAttribute('title');
+    await act(async () => { first.resolve(serverResp('ctx-first')); });
+    expect((select as HTMLSelectElement).value).toBe('latest');
+    expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(revision);
   });
 });
 

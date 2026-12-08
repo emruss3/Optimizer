@@ -15,6 +15,13 @@ it('prices only the room fits shown on residential stories and respects the site
   const draft=apartmentFitTakeoff(scene,1000)!;
   expect(draft.canPrice).toBe(true);
   expect(draft.units).toBeGreaterThan(0);
+  expect(draft.programGap).toBe(1000-draft.units);
+  expect(draft.ledger.reduce((sum, row) => sum + row.fitted, 0)).toBe(draft.units);
+  expect(new Set(draft.ledger.map(row => row.id)).size).toBe(draft.ledger.length);
+  expect(draft.ledger.every(row => row.basis === 'typical-floor-repeat' && row.fittedModuleSf <= row.footprintSf)).toBe(true);
+  expect(draft.ledger.every(row => row.fitted + Object.values(row.rejected).reduce((sum, n) => sum + n, 0) === row.outlines)).toBe(true);
+  const parking = {...scene,buildings:[{...scene.buildings[0]!,parkingLevels:scene.buildings[0]!.floors.value}]};
+  expect(apartmentFitTakeoff(parking,1000)).toMatchObject({ units: 0, ledger: [], canPrice: false });
   expect(draft.units).toBe(scene.buildings.reduce((n,b)=>n+residentialStoryCount(b)*(makeUnitStudy(b)?.units.filter(u=>u.fit).length??0),0));
   expect(Object.values(draft.mix).reduce((a,b)=>a+b,0)).toBe(draft.units);
   expect(financialsPlan({kind:'mf',units:draft.units,gsf:260000,stalls:119})).toMatchObject({metrics:{units:draft.units,stalls:119}});

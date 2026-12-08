@@ -58,6 +58,19 @@ export function parkingCounts(m: SiteMetrics | null | undefined): ParkingCounts 
   };
 }
 
+/** In geometry review, show each stage even when the counts happen to agree. */
+export function parkingReviewParts(c: ParkingCounts): string[] {
+  const info = [
+    c.structured == null ? null : `${c.structured.toLocaleString()} in garage`,
+    c.drawn == null ? null : `${c.drawn.toLocaleString()} drawn`,
+    c.reported == null || c.reported === c.drawn || c.reported === c.structured ? null : `${c.reported.toLocaleString()} reported`,
+    c.reachable == null ? null : `${c.reachable.toLocaleString()} reachable`,
+    c.required == null ? null : `${c.required.toLocaleString()} required`,
+  ].filter((v): v is string => v != null);
+  if (info.length && c.reachable == null) info.push('reachability not checked');
+  return info;
+}
+
 /** True when the counts do not all say the same supply. */
 export function parkingCountsDisagree(c: ParkingCounts): boolean {
   // A schematic/modeled claim with no authoritative supply is itself a split:
