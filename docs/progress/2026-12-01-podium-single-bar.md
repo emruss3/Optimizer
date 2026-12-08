@@ -446,3 +446,33 @@ the middle, which ran a slope through both pads and drew no wall.
 - **Planting:** `foundationBeds` lays a 1.2 m mulch bed with shrubs every 0.9 m along each home's front wall, returns
   of 3.2 m down the side walls, and a planted island in the front yard at the corner away from the drive. Beds stop at
   anything paved or built.
+
+## 2026-12-08 — Grading tab (cut/fill module), and the 3D graded the way it is built
+
+Owner: "You wouldn't build streets/driveways/sidewalks like this. You would grade them out, and the math needs to be in
+the cut/fill. Should we add an entire cut/fill module/view ...?" — "yes, build it".
+
+- **Grading tab** (Site Planner dock, `ui/GradingPanel.tsx`, `render3d/gradingReport.ts`). It measures the finished
+  surface the 3D draws against the survey:
+  - cut/fill map in 1-ft bands, with walls drawn on it;
+  - cut, fill, net and disturbed area; street cut and fill;
+  - earthwork and wall cost at the proforma's own rates once it has run;
+  - checks: street ≤10%, driveway ≤12%, sidewalk cross-slope ≤2% and running grade ≤ the street's, steps in walks,
+    3:1 tie-ins, walls over 4 ft, pads at the engine elevation, earthwork balance;
+  - the engine's figures beside the 3D's (cut, fill, deepest cut and fill, walls, pads);
+  - driveway profiles, pads and walls tables.
+- **What it found on 2601 Osage** (override plan, streets at 31.6% in the engine, at the 10% code limit here), and what
+  changed (`render3d/terrain.ts gradeDesigned`):
+  - Sidewalks: 33 steps and a 17% running grade. A driveway's own plane won over the sidewalk where it crossed it.
+    The curb, sidewalk and planting strip now hold their grade through every driveway. 3 steps remain, at sharp
+    corners of the loop; 10% running grade.
+  - Driveways: each is now one ramp from the back of the sidewalk to its house's pad, and the ground ties to it at
+    3:1. Steepest 12.2%. It had been a plane fitted to the ground.
+  - Pads: the engine set them from its own street. Where that would need a driveway over 12% to the street drawn
+    here, the pad is set from this street: 15 of 24 keep the engine elevation. The pad cap is now measured over the
+    driveway's real run, from the back of the sidewalk; it was measured from the centreline, about twice the drive.
+  - A lot far below the street is set below it, but no lower than a 12% driveway allows.
+  - Sidewalk cross-slope: 3.1% steepest (it read 86% at sharp bends, a sampling artifact, now skipped near bends).
+  - Still open: 3.2% of graded ground steeper than 3:1, and earthwork 3–4x the engine's on this override plan,
+    because the 3D re-profiles its streets to code.
+- The engine's grading totals are on the plan summary (`engineGrading`).

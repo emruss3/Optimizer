@@ -185,6 +185,11 @@ export interface SfV1Response {
     status?: string | null;
     cut_cy?: number | null;
     fill_cy?: number | null;
+    net_cy?: number | null;
+    max_cut_ft?: number | null;
+    max_fill_ft?: number | null;
+    wall_count?: number | null;
+    graded_area_ac?: number | null;
     pads?: Array<{ id?: number; elev_ft?: number | null; cut_ft?: number | null; fill_ft?: number | null; drive_pct?: number | null } | null> | null;
     walls?: Array<{ wkt?: string | null; height_ft?: number | null; length_ft?: number | null } | null> | null;
   } | null;
@@ -443,6 +448,8 @@ export interface SfV1Summary {
   pondSf: number | null;
   /** The engine grading's earth moved, cubic yards (the greater of cut and fill); null when not graded. */
   earthworkCy: number | null;
+  /** The engine grading's own totals, for reconciliation with the 3D surface (render3d/gradingReport). */
+  engineGrading: import('../render3d/gradingReport').EngineGradingSummary | null;
   lowPointFt: number | null;
   counts: { rings: number | null; crossStreets: number | null; culDeSacs: number | null; cornerLots: number | null; edgeLots: number | null; stubs: number | null; connections: number | null };
   floodplainBuiltOnAc: number | null;
@@ -1109,6 +1116,10 @@ export function sfV1ToElements(
     lowPointFt: num(m.low_point_ft),
     // the engine grading's earth moved (the greater of cut and fill), priced in the proforma (owner, 12-07)
     earthworkCy: resp.grading?.status === 'graded' ? (Math.max(num(resp.grading.cut_cy) ?? 0, num(resp.grading.fill_cy) ?? 0) || null) : null,
+    engineGrading: resp.grading?.status === 'graded' ? {
+      cutCy: num(resp.grading.cut_cy), fillCy: num(resp.grading.fill_cy), netCy: num(resp.grading.net_cy),
+      maxCutFt: num(resp.grading.max_cut_ft), maxFillFt: num(resp.grading.max_fill_ft), wallCount: num(resp.grading.wall_count), gradedAc: num(resp.grading.graded_area_ac),
+    } : null,
     counts: {
       rings: num(resp.rings), crossStreets: num(resp.cross_streets), culDeSacs: num(resp.cul_de_sacs),
       cornerLots: num(resp.corner_lots), edgeLots: num(resp.edge_lots), stubs: num(resp.stubs), connections: num(resp.connections),

@@ -89,10 +89,16 @@ describe('the site graded to the designed streets', () => {
     const rule = zs + S.padRiseM + S.padRisePct * 14;
     expect(ge.pads.get('h1')!).toBeGreaterThanOrEqual(rule - 0.08);
     expect(ge.pads.get('h1')!).toBeLessThan(rule + 0.6);
-    // a pad lying far below the street rule is set to its own ground, not filled up to the street
+    // a pad lying far below the street rule is set below the street, not filled up to it, but no lower than its
+    // driveway allows at 12% from the back of the sidewalk (owner-confirmed limit, 12-07: 3 m below on a 5 m run
+    // would have been a 60% drive)
     const low: Terrain = { ...hills, heightAt: (x: number, y: number) => 0.05 * x + (y < -10 ? -3 : 0) };
     const gl = gradeDesigned(low, [house], street, [], [{ id: 's', line: [[0, 0], [200, 0]] }]);
-    expect(gl.pads.get('h1')!).toBeLessThan(gl.profiles![0]!.design[Math.round(97 / S.stationM)]! - 1);
+    const zl = gl.profiles![0]!.design[Math.round(97 / S.stationM)]!;
+    const vergeTop = zl + S.curbM + S.verge.slope * S.verge.widthM, run = (24 - 14) / 2 + 14 - 4.6 - S.verge.widthM;
+    expect(gl.pads.get('h1')!).toBeLessThan(zl);
+    expect(gl.pads.get('h1')!).toBeGreaterThanOrEqual(vergeTop - S.driveMaxGrade * (14 - 4.6 - S.verge.widthM) - 0.05);
+    expect(run).toBeGreaterThan(0);
     // between the walk and the pad the ground changes no faster than 1 in 3
     for (let y = -13; y > -24; y -= 1) expect(Math.abs(g.terrain.heightAt(97, y + 1) - g.terrain.heightAt(97, y))).toBeLessThanOrEqual(1 / 3 + 0.15);
     expect(g.grading!.streets![0]!.max_grade_pct).toBeLessThanOrEqual(10.05);
