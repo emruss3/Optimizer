@@ -4,7 +4,7 @@ import { makeUnitStudy, residentialStoryCount } from './unitStudy';
 export type ApartmentFitMix = Record<string, number>;
 
 /** A typical-floor sensitivity from precisely the room fits shown in the stack.
- * Unfitted outlines, optional annexes and parking floors earn no units. */
+ * Unfitted outlines, back-of-house rooms and parking floors earn no units. */
 export function apartmentFitTakeoff(scene: DrawingScene, planUnits: number) {
   const buildings = scene.buildings.filter(b => b.use === 'apartments');
   if (!buildings.length || !Number.isSafeInteger(planUnits) || planUnits <= 0) return null;

@@ -512,3 +512,12 @@ view." / "All of these things need to communicate. The grading plan, 2d design, 
     assumption to confirm).
   - The tie-in check counts only slopes the grading made: a natural hillside left at its own grade is not a tie-in.
   - 2601 Osage: tie-ins 0.2% steeper than 3:1 (passes); 3 walls.
+
+## 2026-12-08 · No unused room on a floor plate
+
+Owner: "You wouldn't have unused room on a floorplate." (Building stack, 1710 Meharry, Building A.)
+
+- `computeFloorplate` (`unitLayout.ts`): each stretch of a bank between cores and junctions is re-packed with the scheme's own types (closest to nominal size, never fewer homes), then the homes widen evenly to meet the next core. No strip of window wall is left blank. A stretch too short for any home becomes a resident amenity room.
+- Windowless junction pockets (where a wing meets another) are now named back-of-house rooms, full bank deep, each with a door on the corridor: trash / recycling, electrical / telecom, mechanical, then storage, nearest the elevator first. Strips under 1.5 m are shafts. The old "service allowance" and "optional expansion" annexes are gone.
+- `fitStudyUnit`: an end module may trim up to 1.5 in from its side walls where the building end wall is slightly skewed (same tolerance as the window wall).
+- New test samples the slab, L, E and U plates on a 0.5 m grid: blank floor went from 3.5-11% to under 0.2%. Meharry fixture 12 -> 13 homes, 535 Main 54 -> 56, every module still fits a room template.

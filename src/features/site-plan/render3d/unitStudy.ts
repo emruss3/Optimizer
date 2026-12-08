@@ -11,7 +11,6 @@ export interface StudyUnit {
   key: number; type: string; label: string; ring: Pt[];
   fit: UnitFit | null;
   reason: string | null;
-  annexes: Pt[][];
   /** Room coordinates mapped back into the exact unit module. */
   roomToFloor?: (p: Pt) => Pt;
 }
@@ -34,6 +33,8 @@ export interface StudyPlate {
   cores: Pt[][];
   coreKinds: ConceptCoreKind[];
   services: Pt[][];
+  /** The use of each back-of-house room, parallel to services. */
+  serviceNames: string[];
 }
 const FT = 0.3048;
 const DEFAULT_CORRIDOR_FT = DEFAULT_CORRIDOR_M / FT;
@@ -152,14 +153,19 @@ export function fitStudyUnit(type: string, points: Pt[], corridors: Array<[Pt, P
     return [round(dx*tangent[0]+dy*tangent[1]),round(dx*norm[0]+dy*norm[1])];
   };
   const envelope=footprint.map(p=>p.map(r=>r.map(local)));
-  let inset: number|undefined;
+  // A module at the end of a bar can meet a building end wall with the same
+  // slight skew; trim its side walls by the same 1.5 in at most.
+  const steps=[0,1/32,2/32,3/32,4/32];
+  const trims=steps.flatMap(n=>steps.flatMap(l=>steps.map(r=>[n,l,r] as const))).sort((x,y)=>x[0]+x[1]+x[2]-(y[0]+y[1]+y[2]));
+  let trim: readonly [number,number,number]|undefined;
   try {
-    inset=[0,1/32,2/32,3/32,4/32].find(n=>{
-      const section:Pt[]=[[0,0],[round(w),0],[round(w),round(depth-n)],[0,round(depth-n)],[0,0]];
+    trim=trims.find(([n,l,r])=>{
+      const section:Pt[]=[[round(l),0],[round(w-r),0],[round(w-r),round(depth-n)],[round(l),round(depth-n)],[round(l),0]];
       return !clipping.difference([section],envelope).some(p=>polygonArea(p)>0.002);
     });
   } catch { return unavailable('Floor boundary could not be validated.'); }
-  if (inset == null) return unavailable('Part of the module falls outside its floor plate.');
+  if (trim == null) return unavailable('Part of the module falls outside its floor plate.');
+  const [inset,left,right]=trim;
   // Require near-full façade frontage. Sample both sides of the edge rather
   // than guessing which side of a rotated or mirrored courtyard is outdoors.
   const inside = (p: Pt) => footprint.some(poly=>pointInPolygon(p[0],p[1],poly));
@@ -167,8 +173,8 @@ export function fitStudyUnit(type: string, points: Pt[], corridors: Array<[Pt, P
     const [x,y]=lerp(d,c,s);
     return inside([x-norm[0]*0.4,y-norm[1]*0.4]) && !inside([x+norm[0]*1.1,y+norm[1]*1.1]);
   })) return unavailable('This module does not have a clear exterior side for the template.');
-  const fit=template(type,w,depth-inset);
-  return fit ? {fit:{...fit,facadeInsetFt:inset},reason:null,roomToFloor:([x,y])=>[a[0]+tangent[0]*x+norm[0]*y,a[1]+tangent[1]*x+norm[1]*y]} : unavailable('This footprint is too narrow or shallow for the template.');
+  const fit=template(type,w-left-right,depth-inset);
+  return fit ? {fit:{...fit,facadeInsetFt:inset},reason:null,roomToFloor:([x,y])=>[a[0]+tangent[0]*(x+left)+norm[0]*y,a[1]+tangent[1]*(x+left)+norm[1]*y]} : unavailable('This footprint is too narrow or shallow for the template.');
 }
 
 export function residentialStoryCount(building: SceneBuilding) {
@@ -194,8 +200,8 @@ function computeUnitStudy(building: SceneBuilding): StudyPlate | null {
   if (!plate.units.length) return null;
   const corridors=plate.corridors.map(([a,b]):[Pt,Pt]=>[f(a),f(b)]);
   const corridorFt=building.apartmentBrief?.corridorFt??DEFAULT_CORRIDOR_FT;
-  return {footprint,corridors,corridorFt,cores:plate.cores.map(c=>c.ring.map(f)),coreKinds:plate.cores.map(c=>c.kind),services:plate.services.map(c=>c.ring.map(f)),units:plate.units.map((u,key)=>{
+  return {footprint,corridors,corridorFt,cores:plate.cores.map(c=>c.ring.map(f)),coreKinds:plate.cores.map(c=>c.kind),services:plate.services.map(c=>c.ring.map(f)),serviceNames:plate.services.map(c=>c.name??'Service'),units:plate.units.map((u,key)=>{
     const ring=u.ring.map(f);
-    return {key,ring,annexes:(u.annexes??[]).map(r=>r.map(f)),type:u.type,label:u.label==='?'?u.type:u.label,...fitStudyUnit(u.type,ring,corridors,footprint,corridorFt)};
+    return {key,ring,type:u.type,label:u.label==='?'?u.type:u.label,...fitStudyUnit(u.type,ring,corridors,footprint,corridorFt)};
   })};
 }

@@ -83,9 +83,10 @@ describe('unit concept templates',()=>{
     expect(fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,36.85)]]).fit).toBeNull();
   });
 
+  // 2026-12-08: no unused room. Meharry 12 -> 13 and 535 Main 54 -> 56 homes, from leftover corners and strips.
   it('covers every module in the saved Meharry and 535 Main floor-plate fixtures',()=>{
     const store=JSON.parse(readFileSync(resolve(__dirname,'../../../../scripts/visual-battery/fixtures/mock_store.json'),'utf8')) as Record<string, SeedFamilyResponse|SeedFamilyResponse[]>;
-    for (const [parcelId,expected] of [['488278',12],['469303',54]] as const) {
+    for (const [parcelId,expected] of [['488278',13],['469303',56]] as const) {
       const record=store['rpc:fn_generate_mf_site_plan_v2:'+parcelId+':multifamily']!;
       const resp=Array.isArray(record)?record[0]!:record;
       const {elements}=seedFamilyPlanToElements(resp);
