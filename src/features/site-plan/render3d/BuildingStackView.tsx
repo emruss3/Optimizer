@@ -685,7 +685,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                 {siteDischarge?.authored&&<section data-testid="meharry-graded-discharge">
                   <p><strong>Separate graded discharge concept · purple</strong> · Proposed shared floor elevation {siteDischarge.authored.ffe.toFixed(2)} ft NAVD88.</p>
                   {siteDischarge.authored.routes.map(r=><p key={r.id}>{r.label} · {r.totalFt.toFixed(1)} ft · {r.clearWidthFt} ft proposed clear ·
-                    {' '}{r.maxRunningPct.toFixed(1)}% proposed maximum running slope · {r.maxProposedCrossPct.toFixed(1)}% assumed crossfall (not measured) · frontage tie {r.stations.at(-1)?.elevationFt.toFixed(2)} ft.
+                    {' '}{r.maxRunningPct.toFixed(1)}% proposed maximum running slope · {r.maxProposedCrossPct.toFixed(1)}% assumed crossfall (not measured) · {r.mappedStreetTie.street} tie {r.stations.at(-1)?.elevationFt.toFixed(2)} ft (public-way connection unverified).
                     {r.crossing?' The regraded pedestrian crossing and curb shift require off-site/curb approval.':''}
                     {!!r.issues.length&&` Recheck: ${r.issues.join('; ')}.`}</p>)}
                   <p>Concept only. {siteDischarge.authored.remaining.join(' · ')}. Not used for underwriting.</p>

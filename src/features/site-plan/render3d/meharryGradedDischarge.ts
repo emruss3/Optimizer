@@ -52,11 +52,11 @@ export function meharryGradedDischarge(input:Input) {
       station(-180,-74,501.40),station(-180,-80,501.31),station(-184.8,-80,501.31),
       station(-206.55,-80,500.34),station(-209.05,-80,500.34),station(-209.05,-82.5,500.34),
       station(-209.05,-90.40,500.00),
-    ],crossing:westCrossing,curbWork:westCurbWork},
+    ],crossing:westCrossing,curbWork:westCurbWork,centerlineId:15190},
     {id:east.id,label:'East exit',nodes:[
       {point:e,elevationFt:ffe},station(-51.5,e[1],ffe),station(-51.5,-28.4,ffe),
       station(-51.5,-72,503.36),station(-51.5,-90.78,503.67),
-    ],crossing:null,curbWork:null},
+    ],crossing:null,curbWork:null,centerlineId:7710},
   ];
   const routes=design.map(route=>{
     const path=route.nodes.map(x=>fromCivil(x.point));
@@ -89,7 +89,11 @@ export function meharryGradedDischarge(input:Input) {
     if(maxRunningPct>5||maxProposedCrossPct>100/48)issues.add('Proposed walking-surface slope exceeds screening limits');
     if(frontageGap(path.at(-1)!,input.frontage)>.3)issues.add('Street tie is not on the captured frontage');
     if(crossing&&!drivesEncountered)issues.add('Proposed crossing does not meet the captured driveway');
-    return {id:route.id,label:route.label,path,crossing,curbWork,clearWidthFt,totalFt,maxRunningPct,maxProposedCrossPct,
+    // The archived tie points match the edge facing 17th Ave N north of
+    // Meharry Blvd (Metro centerline records 15190 and 7710). A nearby
+    // mapped street does not verify the sidewalk, access rights, or grades.
+    const mappedStreetTie={street:'17th Avenue North',centerlineId:route.centerlineId,publicWayVerified:false as const};
+    return {id:route.id,label:route.label,path,crossing,curbWork,clearWidthFt,totalFt,maxRunningPct,maxProposedCrossPct,mappedStreetTie,
       stations:route.nodes.map((n,i)=>({at:path[i]!,elevationFt:n.elevationFt})),issues:[...issues]};
   });
   return {
@@ -98,7 +102,8 @@ export function meharryGradedDischarge(input:Input) {
     // Outdoor design proposals and DEM-based tie estimates cannot establish
     // actual public-way, crossing, civil, rated-stair or accessibility evidence.
     verified:false as const,
-    remaining:['Survey the public sidewalk and match both tie elevations','Design curb, vehicle profiles, crossing visibility and drainage',
+    remaining:['Survey the 17th Avenue North sidewalk and confirm both tie elevations and continuous public-way access',
+      'Design curb, vehicle profiles, crossing visibility and drainage',
       'Resolve west cut/east fill, retaining and foundation transitions','Verify rated stair continuity and accessible means of egress'],
   };
 }

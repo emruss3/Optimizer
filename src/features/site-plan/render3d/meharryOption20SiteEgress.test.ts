@@ -75,6 +75,9 @@ it('uses the captured Option 20 parcel and mapped frontage on its actual terrain
   expect(design.routes.map(r=>r.maxRunningPct)).toEqual([expect.closeTo(4.56,1),expect.closeTo(1.65,1)]);
   expect(design.routes.every(r=>r.stations[0]!.elevationFt===design.ffe)).toBe(true);
   expect(design.routes.map(r=>r.stations.at(-1)!.elevationFt)).toEqual([500,503.67]);
+  expect(design.routes.map(r=>r.mappedStreetTie)).toEqual([15190,7710].map(centerlineId=>({
+    street:'17th Avenue North',centerlineId,publicWayVerified:false,
+  })));
   expect(alt.study.doorRoutes.map(r=>r!.checkUnitTravel().complete)).toEqual([9,9,9,8]);
   expect(alt.study.doorRoutes.reduce((n,r)=>n+r!.connectedToBoth,0)).toBe(35);
   const demAt=([x,y]:Pt)=>dem.elevationFt(x*.3048,y*.3048);
