@@ -5,6 +5,7 @@
  * elevations, retaining walls and slope arrows. The Grading view draws it in its own frame; the 2D plan draws it in the
  * canvas frame through `toFrame`.
  */
+import { extent } from './extent';
 import type { GradingReport } from './gradingReport';
 
 /** Contour segments of `level` through a grid of values at cell centres (marching squares), in grid units. */
@@ -112,8 +113,8 @@ export interface GradingOverlay {
 export function gradingOverlay(report: GradingReport, toFrame: (p: P) => P): GradingOverlay {
   const { map } = report;
   const local = (gi: number, gj: number): P => [map.x0 + (gi + 0.5) * map.cellM, map.y0 + (gj + 0.5) * map.cellM];
-  const all = [...map.existingFt, ...map.finishedFt].filter(Number.isFinite);
-  const lo = all.length ? Math.floor(Math.min(...all)) : 0, hi = all.length ? Math.ceil(Math.max(...all)) : 0;
+  const [e0, e1] = extent(map.existingFt), [f0, f1] = extent(map.finishedFt);
+  const lo = Number.isFinite(Math.min(e0, f0)) ? Math.floor(Math.min(e0, f0)) : 0, hi = Number.isFinite(Math.max(e1, f1)) ? Math.ceil(Math.max(e1, f1)) : 0;
   const stepFt = hi - lo > 80 ? 2 : 1, indexFt = stepFt * 5;
   const graded = (i: number, j: number) => [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]
     .some(([a, b]) => a! < map.nx && b! < map.ny && Math.abs(map.depthM[b! * map.nx + a!]!) >= 0.05);

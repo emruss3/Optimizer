@@ -2,6 +2,7 @@
 // lines together, revisions and design assumptions, tie-in/junction checks and cut/fill limits. Match 3D and civil
 // profile on the same accepted geometry"). Read from the Grade the 3D view stands on (terrain gradeMassingSite), so the
 // Profile tab, the section and the 3D view are one design. Feet and NAVD88 feet; stations along each centre line.
+import { extent } from './extent';
 import { STREET_STANDARDS, type StreetProfile } from './streetDesign';
 import type { Terrain } from './terrain';
 
@@ -205,11 +206,14 @@ export function earthworkTakeoff(
   existing: Pick<Terrain, 'heightAt'>, graded: Pick<Terrain, 'heightAt'>,
   rings: Array<Array<[number, number]>>, streets: Array<Array<[number, number]>> = [],
   reachM = STREET_STANDARDS.tieInReachM, cellM = 2, minM = 0.02,
+  /** paved areas built on a structural section: the earth is measured to the bottom of it (the subgrade) */
+  sections: Array<{ ring: Array<[number, number]>; depthM: number }> = [],
 ): Earthwork {
   const pts = rings.flat();
   if (!pts.length) return { cutCy: 0, fillCy: 0, netCy: 0, streetCutCy: 0, streetFillCy: 0, disturbedAcres: 0, cellFt: Math.round(cellM / FT) };
-  const x0 = Math.min(...pts.map(p => p[0])) - reachM, x1 = Math.max(...pts.map(p => p[0])) + reachM;
-  const y0 = Math.min(...pts.map(p => p[1])) - reachM, y1 = Math.max(...pts.map(p => p[1])) + reachM;
+  const [ex0, ex1] = extent(pts.map(p => p[0])), [ey0, ey1] = extent(pts.map(p => p[1]));
+  const x0 = ex0 - reachM, x1 = ex1 + reachM;
+  const y0 = ey0 - reachM, y1 = ey1 + reachM;
   const inside = (x: number, y: number, r: Array<[number, number]>) => {
     let c = false;
     for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
@@ -221,8 +225,11 @@ export function earthworkTakeoff(
   const sbox = streets.map(r => [Math.min(...r.map(p => p[0])), Math.max(...r.map(p => p[0])), Math.min(...r.map(p => p[1])), Math.max(...r.map(p => p[1]))] as const);
   let cut = 0, fill = 0, sCut = 0, sFill = 0, changed = 0;
   const a = cellM * cellM;
+  const secBox = sections.map(s => { const [a, b] = extent(s.ring.map(p => p[0])), [c, e] = extent(s.ring.map(p => p[1])); return [a, b, c, e] as const; });
   for (let x = x0 + cellM / 2; x < x1; x += cellM) for (let y = y0 + cellM / 2; y < y1; y += cellM) {
-    const d = graded.heightAt(x, y) - existing.heightAt(x, y);
+    // under paving the ground is cut to the subgrade, the pavement section below the finished surface
+    const k = sections.findIndex((s, i) => { const b = secBox[i]!; return x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && inside(x, y, s.ring); });
+    const d = graded.heightAt(x, y) - existing.heightAt(x, y) - (k >= 0 ? sections[k]!.depthM : 0);
     if (Math.abs(d) < minM) continue;
     changed++;
     const inStreet = streets.some((r, i) => { const b = sbox[i]!; return x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && inside(x, y, r); });

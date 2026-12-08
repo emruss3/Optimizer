@@ -75,6 +75,16 @@ const cache = new Map<number, Promise<ParcelTopo | null>>();
 /** Fail-soft: null when the service, the DEM, or the RPC is unavailable. The
  *  first call for a parcel makes the database fetch the DEM (tens of seconds);
  *  later calls read the cache. */
+/**
+ * A survey the app can use, or null. The samples are the survey: the grading, sections and earthwork read them.
+ * Contour lines are drawing only, so a survey that comes without them (an older answer, a flat site) is kept with
+ * none, not thrown away (0 Delk Ave read "no survey of the ground" for want of the contour list).
+ */
+export function acceptTopo(t: ParcelTopo | null | undefined): ParcelTopo | null {
+  if (!t || t.error || !t.grid || !Array.isArray(t.samples) || t.samples.length === 0) return null;
+  return Array.isArray(t.contours) ? t : { ...t, contours: [] };
+}
+
 export function fetchParcelTopo(ogcFid: number): Promise<ParcelTopo | null> {
   const hit = cache.get(ogcFid);
   if (hit) return hit;
@@ -88,11 +98,8 @@ export function fetchParcelTopo(ogcFid: number): Promise<ParcelTopo | null> {
         return null;
       }
       const t = data as ParcelTopo | null;
-      if (!t || t.error || !t.grid || !Array.isArray(t.samples) || !Array.isArray(t.contours)) {
-        if (t?.error) console.info('[parcelTopo] unavailable:', t.error);
-        return null;
-      }
-      return t;
+      if (t?.error) console.info('[parcelTopo] unavailable:', t.error);
+      return acceptTopo(t);
     } catch (err) {
       console.warn('[parcelTopo] RPC threw:', err);
       return null;

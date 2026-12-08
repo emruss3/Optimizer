@@ -578,3 +578,38 @@ etc. Everything should work together and tie out." Asked how to size the homes: 
   19,107 -> 19,142 CY; the pro forma's house inventory 35,243 -> 33,442 heated SF (-1,801, Gladeview minus Belmont).
   The live engine, given both plans: vertical construction 48,837 -> 47,036 SF ($8,591,662 -> $8,274,821), earthwork
   $616,201 -> $617,330, gross sales $14,065,056 -> $13,546,368, profit $230,788 -> $95,223.
+
+## 2026-12-08 · Grading stays on the property; import and export priced
+
+Owner: "If you have to grade off the property, that means the site doesn't balance and we have to export fill away,
+which needs to be included in the Proforma." / "You can export excess material if you need to. You just have to pay
+per load." / "Use $500 / load as a place holder." / "It's a dump truck load."
+
+- Finished ground beyond the property line is the survey (except a street running out to the public road). A tie-in
+  cut off at the line is a step there, and the step becomes a priced wall. 2601 Osage: fill 19,107 -> 15,766 CY,
+  off-property 0.29 -> 0.01 ac, and a 21.5-ft wall where the north street's 23-ft fill meets the line (flagged for
+  engineering; the alternative is an easement). Bowfield 11 -> 18 walls; Eatons Creek and Delk off-property to 0.
+- Engine (releases `proforma_earthwork_cut_and_borrow`, `proforma_earthwork_export_per_load`; drift empty): behind
+  `p_plan.earthwork_pricing = 'cut_and_borrow'`, every CY cut at excavation (TDOT 203-01, $32.25), the net import at
+  borrow (TDOT 203-03, $14.70, added to the cost set), surplus cut as "Export surplus (haul off)" = loads x $500
+  (owner placeholder) with 10 CY in place per dump-truck load (about 12 loose CY; estimating constant). Plans that do
+  not send the switch are priced as before. Tested through PostgREST with the anon key, cold parcel included.
+- The app sends cut and fill with the switch. Osage: $508,454 of earthwork (15,766 CY at the excavation rate) becomes
+  $291,927 cut + $98,696 borrow. The Grading tab's cost and wording follow the same method.
+
+## 2026-12-08 · Pavement sections in the earthwork; the cut used on site before hauling
+
+Owner: "If you can use it on other areas of the site, we should try that. Make sure you're taking into account the cut /
+fill for the cross section of the roads, alleys, driveways."
+
+- Streets, alleys, drives and parking are measured to the subgrade under their pavement section, 11 in (3 in asphalt on
+  8 in stone base, the cost set's rule_asphalt_in / rule_base_in). One takeoff (`terrain.gradedEarthwork`) for the
+  Grading view, the street profiles and the pro forma. Osage net import 6,714 -> 2,814 CY; Bowfield 18,558 -> 12,809.
+- Balance on site: after grading, the open yards and open space are raised (surplus cut) or lowered (short of fill) by
+  the net over their area, at most 2 ft, fading to nothing within 20 ft of any building, paving or walk, the property
+  line and held-out land; one correction pass. What the cap leaves is imported or exported and priced. Results: Osage
+  2,814 -> 232 CY (yards lowered 1.3 ft), Delk 480 -> 55, Eatons Creek 1,599 -> 584, Bowfield 12,809 -> 7,276 (capped).
+  The Grading tab states the adjustment.
+- **Fixed a regression from the property hold:** a street running off the property kept its pavement but its curb, walk
+  and strip dropped to the survey (Osage sidewalk cross-slope 3.1% -> 20.3%, Bowfield 112%). The whole street section is
+  built now; the sidewalk checks are back to their earlier values, and the off-site check leaves the street out.

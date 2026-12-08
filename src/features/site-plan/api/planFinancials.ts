@@ -75,16 +75,23 @@ export function financialsPlan(sheet: {
   retainingWallLf?: number | null;
   /** The engine grading's earth moved, CY (priced as its own sitework line). */
   earthworkCy?: number | null;
+  /** The graded surface's cut and fill, CY: priced as excavation of the cut plus borrow for the net import. */
+  earthworkCutCy?: number | null;
+  earthworkFillCy?: number | null;
 }): Record<string, unknown> | null {
   const metrics: Record<string, number> = {};
   const put = (k: string, v: number | null | undefined) => { if (v != null && Number.isFinite(v) && v > 0) metrics[k] = v; };
   put('retaining_wall_sf', sheet.retainingWallSf);
   put('retaining_wall_lf', sheet.retainingWallLf);
   put('earthwork_cy', sheet.earthworkCy);
+  // cut and borrow (owner, 12-08: a site that does not balance imports or exports, and the pro forma pays for it)
+  const cutAndBorrow = sheet.earthworkCutCy != null && sheet.earthworkFillCy != null && Number.isFinite(sheet.earthworkCutCy) && Number.isFinite(sheet.earthworkFillCy);
+  if (cutAndBorrow) { metrics.earthwork_cut_cy = Math.max(0, sheet.earthworkCutCy!); metrics.earthwork_fill_cy = Math.max(0, sheet.earthworkFillCy!); }
+  const pricing = cutAndBorrow ? { earthwork_pricing: 'cut_and_borrow' } : {};
   if (sheet.kind === 'mf') {
     if (!sheet.units || !sheet.gsf) return null;
     put('units', sheet.units); put('gsf', sheet.gsf); put('stories', sheet.stories); put('stalls', sheet.stalls);
-    return { metrics, ...(sheet.generatorVersion ? { generator_version: sheet.generatorVersion } : {}), ...(sheet.planPattern ? { plan_pattern: sheet.planPattern } : {}) };
+    return { metrics, ...pricing, ...(sheet.generatorVersion ? { generator_version: sheet.generatorVersion } : {}), ...(sheet.planPattern ? { plan_pattern: sheet.planPattern } : {}) };
   }
   if (!sheet.units) return null;
   const housing = {
@@ -93,10 +100,10 @@ export function financialsPlan(sheet: {
   };
   if (sheet.kind === 'th') {
     put('units', sheet.units); put('unit_w_ft', sheet.unitWidthFt ?? 24); put('street_ft', sheet.streetFt);
-    return { product: 'th', metrics, ...(sheet.siteAcres ? { site_acres: sheet.siteAcres } : {}), ...housing };
+    return { product: 'th', metrics, ...pricing, ...(sheet.siteAcres ? { site_acres: sheet.siteAcres } : {}), ...housing };
   }
   put('street_ft', sheet.streetFt);
-  return { product: 'sfd', n_homes: sheet.units, metrics, ...(sheet.siteAcres ? { site_acres: sheet.siteAcres } : {}), ...housing };
+  return { product: 'sfd', n_homes: sheet.units, metrics, ...pricing, ...(sheet.siteAcres ? { site_acres: sheet.siteAcres } : {}), ...housing };
 }
 
 /** Said when no session can be had. */
