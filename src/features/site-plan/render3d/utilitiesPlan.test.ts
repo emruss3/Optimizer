@@ -52,6 +52,18 @@ describe('the utilities plan', () => {
     expect(costs.total).toBe(costs.lines.reduce((t, l) => t + (l.amount ?? 0), 0));
   });
 
+  it('drains the street to curb inlets in pairs, at the low end and every 300 ft, and to the pond when there is one', () => {
+    // the street falls east: inlets at the low (east) end and at the 300 ft breaks, on both curbs
+    expect(plan.quantities.inlets).toBe(2 * Math.ceil(200 / FT / 300));
+    expect(plan.storm.inlets.some(p => p[0] > 195)).toBe(true);
+    expect(plan.checks.find(c => c.id === 'storm.outfall')!.pass).toBe(false);
+    const pond: Array<[number, number]> = [[220, -20], [260, -20], [260, 20], [220, 20]];
+    const withPond = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [], ponds: [pond] });
+    expect(withPond.storm.outfall).not.toBeNull();
+    expect(withPond.checks.find(c => c.id === 'storm.outfall')!.pass).toBe(true);
+    expect(withPond.quantities.stormPipeLf).toBeGreaterThan(plan.quantities.stormPipeLf);
+  });
+
   it('flags a dip in the street profile the gravity main would have to cross', () => {
     const dip: StreetProfile = { ...street, id: 'dip', design: pts.map(p => Math.abs(p[0] - 100) * 0.03) };
     const p = utilitiesPlan({ profiles: [dip], streets: [pavement], zeroFt: 500, homes: [] });

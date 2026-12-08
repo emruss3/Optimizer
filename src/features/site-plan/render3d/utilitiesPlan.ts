@@ -25,9 +25,9 @@ export const HOUSE_DRAIN_FT = 2;
  *  smaller; a 4 in drain may run at 1/8 in per ft, so this is the safe side. */
 export const LATERAL_SLOPE = 0.25 / 12;
 
-export interface UtilityRules { manholeSpacingFt: number; hydrantSpacingFt: number }
-/** The cost set's takeoff rules (rule_manhole_spacing_ft, rule_hydrant_spacing_ft), used until the app reads them. */
-export const DEFAULT_RULES: UtilityRules = { manholeSpacingFt: 300, hydrantSpacingFt: 500 };
+export interface UtilityRules { manholeSpacingFt: number; hydrantSpacingFt: number; inletSpacingFt: number }
+/** The cost set's takeoff rules (rule_manhole_spacing_ft, rule_hydrant_spacing_ft, rule_inlet_spacing_ft). */
+export const DEFAULT_RULES: UtilityRules = { manholeSpacingFt: 300, hydrantSpacingFt: 500, inletSpacingFt: 300 };
 
 export interface UtilityHome { id: string; label: string; ring: P[]; floorM: number | null }
 export interface UtilitiesInput {
@@ -39,6 +39,8 @@ export interface UtilitiesInput {
   /** metres to feet of elevation: the survey's zero */
   zeroFt: number;
   rules?: UtilityRules;
+  /** detention ponds on the plan: where the storm system outfalls */
+  ponds?: P[][];
 }
 export interface Lateral { home: string; label: string; path: P[]; lengthFt: number }
 export interface SewerLateral extends Lateral { mainInvertFt: number; houseDrainFt: number | null; marginFt: number | null; gravity: boolean | null }
@@ -46,7 +48,9 @@ export interface UtilitiesPlan {
   sewer: { mains: P[][]; manholes: P[]; laterals: SewerLateral[] };
   water: { mains: P[][]; hydrants: P[]; services: Lateral[] };
   electric: { conduit: P[][]; services: Lateral[] };
-  quantities: { sewerMainLf: number; sewerLateralLf: number; manholes: number; waterMainLf: number; waterServiceLf: number; hydrants: number; conduitLf: number; electricServiceLf: number };
+  /** storm drainage: a trunk along each street, curb inlets in pairs, the crossings to them, and the outfall to the pond */
+  storm: { trunks: P[][]; inlets: P[]; crossings: P[][]; outfall: P[] | null };
+  quantities: { sewerMainLf: number; sewerLateralLf: number; manholes: number; waterMainLf: number; waterServiceLf: number; hydrants: number; conduitLf: number; electricServiceLf: number; stormPipeLf: number; inlets: number };
   checks: Array<{ id: string; label: string; value: string; limit: string; pass: boolean; detail?: string }>;
   /** the streets whose profile dips inside the site: a gravity main through a dip runs uphill unless deepened or pumped */
   sags: Array<{ street: string; at: P; depthFt: number }>;
@@ -130,6 +134,35 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
   const waterMains = centre.map((l, i) => offset(l, half[i]! * 0.5));
   const conduit = centre.map((l, i) => offset(l, -(half[i]! + STREET_STANDARDS.verge.widthM * 0.5)));
 
+  // storm: the trunk under the gutter on the conduit side; curb inlets in pairs at every low point of the street profile
+  // and at most every inlet spacing; a crossing from each far-side inlet; the outfall from the lowest inlet to the pond
+  const trunks = centre.map((l, i) => offset(l, -half[i]! * 0.8));
+  const inlets: P[] = [], crossings: P[][] = [];
+  let lowest: { at: P; z: number } | null = null;
+  const inStep = rules.inletSpacingFt * FT;
+  streets.forEach((pr, si) => {
+    const l = centre[si]!, L = lineLength(l), stations: number[] = [];
+    for (let i = 1; i < pr.design.length - 1; i++) if (pr.design[i]! < pr.design[i - 1]! && pr.design[i]! <= pr.design[i + 1]!) stations.push(pr.s[i]! - pr.s[0]!);
+    const ends = pr.design[0]! < pr.design[pr.design.length - 1]! ? [0] : [L];
+    const n = Math.max(1, Math.ceil(L / inStep));
+    for (let k = 1; k < n; k++) stations.push((L / n) * k);
+    for (const st of [...ends, ...stations]) {
+      const near = every(l, Math.max(L, 1), Math.min(Math.max(st, 0), L))[0];
+      if (!near) continue;
+      const nearIdx = nearestOn([l], near);
+      const seg = nearIdx ? nearIdx.seg : 1, a = l[seg - 1]!, b = l[seg]!, [dx, dy] = sub(b, a), nn = Math.hypot(dx, dy) || 1;
+      const side = (sgn: number): P => [near[0] - (dy / nn) * half[si]! * sgn, near[1] + (dx / nn) * half[si]! * sgn];
+      const curbTrunk = side(-0.8), curbFar = side(1);
+      inlets.push(side(-1), curbFar);
+      crossings.push([curbFar, curbTrunk]);
+      const z = nearIdx ? pr.design[seg - 1]! + (pr.design[seg]! - pr.design[seg - 1]!) * nearIdx.t : Infinity;
+      if (!lowest || z < lowest.z) lowest = { at: curbTrunk, z };
+    }
+  });
+  const pondCentre = (input.ponds ?? []).filter(r => r.length >= 3).map(r => r.reduce<P>((t, p) => [t[0] + p[0] / r.length, t[1] + p[1] / r.length], [0, 0]));
+  const low = lowest as { at: P; z: number } | null;
+  const outfall: P[] | null = low && pondCentre.length ? [low.at, pondCentre.reduce((b, c) => (len(c, low.at) < len(b, low.at) ? c : b))] : null;
+
   // manholes at both ends, at bends and at most every manhole spacing; hydrants at the hydrant spacing
   const mhStep = rules.manholeSpacingFt * FT, hyStep = rules.hydrantSpacingFt * FT;
   const manholes: P[] = [];
@@ -194,6 +227,8 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     hydrants: hydrants.length,
     conduitLf: ft(conduit.reduce((t, l) => t + lineLength(l), 0)),
     electricServiceLf: Math.round(electricServices.reduce((t, s) => t + s.lengthFt, 0)),
+    stormPipeLf: ft(trunks.reduce((t, l) => t + lineLength(l), 0) + crossings.reduce((t, l) => t + lineLength(l), 0) + (outfall ? lineLength(outfall) : 0)),
+    inlets: inlets.length,
   };
   const pumped = laterals.filter(s => s.gravity === false);
   // every home within the hydrant spacing of a hydrant (fire flow coverage, measured straight)
@@ -206,9 +241,12 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
       ...(pumped.length ? { detail: `${pumped.map(s => s.label).join(', ')}: a grinder pump, a deeper main or a higher floor` } : {}) },
     { id: 'sewer.sags', label: 'Street dips the sewer must cross', value: sags.length ? `${sags.length} (deepest ${Math.max(...sags.map(s => s.depthFt))} ft)` : 'none', limit: 'a gravity main runs downhill', pass: sags.length === 0,
       ...(sags.length ? { detail: 'deepen the main through the dip or pump from it' } : {}) },
+    { id: 'storm.outfall', label: 'Storm outfall', value: outfall ? `to the pond, ${Math.round(lineLength(outfall) / FT)} ft` : streets.length ? 'no pond on the plan' : 'no streets', limit: 'a detention pond or a public storm sewer', pass: !!outfall || !streets.length,
+      ...(!outfall && streets.length ? { detail: 'the street drainage needs somewhere to go: a detention pond or a connection to the public system' } : {}) },
     { id: 'water.hydrants', label: 'Farthest home from a hydrant', value: Number.isFinite(farthest) && input.homes.length ? `${Math.round(farthest / FT)} ft` : 'no homes', limit: `${rules.hydrantSpacingFt} ft`, pass: !input.homes.length || farthest / FT <= rules.hydrantSpacingFt },
   ];
-  return { sewer: { mains: sewerMains, manholes, laterals }, water: { mains: waterMains, hydrants, services: waterServices }, electric: { conduit, services: electricServices }, quantities, checks, sags };
+  return { sewer: { mains: sewerMains, manholes, laterals }, water: { mains: waterMains, hydrants, services: waterServices }, electric: { conduit, services: electricServices },
+    storm: { trunks, inlets, crossings, outfall }, quantities, checks, sags };
 }
 
 /** The cost set's site rates by key, as fn_site_rates_app returns them. */
@@ -224,6 +262,8 @@ export function utilityCosts(q: UtilitiesPlan['quantities'], rates: SiteRates | 
     { item: 'Water main', qty: q.waterMainLf, unit: 'LF', rate: r('water_main_lf'), key: 'water_main_lf' },
     { item: 'Water services', qty: q.waterServiceLf, unit: 'LF', rate: r('water_service_lf'), key: 'water_service_lf' },
     { item: 'Fire hydrants', qty: q.hydrants, unit: 'each', rate: r('hydrant_ea'), key: 'hydrant_ea' },
+    { item: 'Storm pipe', qty: q.stormPipeLf, unit: 'LF', rate: r('storm_pipe_lf'), key: 'storm_pipe_lf' },
+    { item: 'Storm inlets', qty: q.inlets, unit: 'each', rate: r('catch_basin_ea'), key: 'catch_basin_ea' },
     { item: 'Electric conduit (street)', qty: q.conduitLf, unit: 'LF', rate: r('conduit_lf'), key: 'conduit_lf' },
     { item: 'Electric services', qty: q.electricServiceLf, unit: 'LF', rate: null, key: '' },
   ];
