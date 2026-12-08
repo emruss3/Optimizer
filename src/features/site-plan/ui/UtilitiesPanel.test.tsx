@@ -30,7 +30,7 @@ describe('the Utilities view', () => {
   });
 
   it('says when the utilities cannot be laid out', () => {
-    render(<UtilitiesPanel state={{ status: 'error', reason: 'no survey of the ground for this parcel' }} />);
-    expect(screen.getByTestId('utilities-error').textContent).toMatch(/no survey/);
+    render(<UtilitiesPanel state={{ status: 'error', reason: 'terrain data is unavailable for this parcel' }} />);
+    expect(screen.getByTestId('utilities-error').textContent).toMatch(/terrain data is unavailable/);
   });
 });

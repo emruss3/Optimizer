@@ -1,7 +1,7 @@
 /**
  * The grading, measured (owner, 12-07: "Should we add an entire cut/fill module/view that shows this so that we know
  * what's happening and that it's actually working correctly?"). Everything here is read off the finished surface the
- * 3D draws (render3d/terrain gradeMassingSite) against the surveyed ground, so the numbers and the picture are one
+ * 3D draws (render3d/terrain gradeMassingSite) against the existing terrain model, so the numbers and the picture are one
  * thing; the engine's own figures (fn_sf_v1_plan_core grading) sit beside them for reconciliation.
  */
 import { extent } from './extent';

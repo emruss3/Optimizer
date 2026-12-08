@@ -4709,7 +4709,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   useEffect(() => {
     if (!gradingWanted) return;
     if (!scene || !topo) {
-      const reason = topo ? 'no plan on the sheet' : 'no survey of the ground for this parcel';
+      const reason = topo ? 'no plan on the sheet' : 'terrain data is unavailable for this parcel';
       setGradingLayer(null); setGradingState({ status: 'error', reason }); setUtilitiesState({ status: 'error', reason }); return;
     }
     let live = true;
@@ -4844,7 +4844,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const { requestPhotoreal, describeScene } = await import('./render3d/photoreal');
     return (await requestPhotoreal({ image, view: 'aerial', style: archStyle, ...describeScene(scene) })).image;
   }, [scene, archStyle]);
-  // true when the sheet's aerial picture stood on ground graded for it (the model says, not the survey's mere presence)
+  // true when the sheet's aerial picture stood on ground graded for it (the model says, not merely the presence of terrain data)
   const [sheetGraded, setSheetGraded] = useState(false);
   // the hero shot for the Overview and Renders (owner, 12-01: "more zoomed in"): the same model, the camera closer and lower
   const renderHeroView = useCallback(async (widthPx: number, heightPx: number): Promise<string> => {

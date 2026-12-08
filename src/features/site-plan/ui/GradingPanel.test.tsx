@@ -33,8 +33,8 @@ describe('the Grading tab', () => {
   });
 
   it('says when the grading cannot be measured', () => {
-    render(<GradingPanel state={{ status: 'error', reason: 'no survey of the ground for this parcel' }} />);
-    expect(screen.getByTestId('grading-error').textContent).toMatch(/no survey/);
+    render(<GradingPanel state={{ status: 'error', reason: 'terrain data is unavailable for this parcel' }} />);
+    expect(screen.getByTestId('grading-error').textContent).toMatch(/terrain data is unavailable/);
   });
 });
 

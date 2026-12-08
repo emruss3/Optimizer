@@ -271,12 +271,12 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
         </div>
         <div className="text-right">
           <span className="inline-block rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">Concept · not for construction</span>
-          <div className="mt-1 text-[11px] text-slate-500">Elevations in feet, NAVD88 · existing ground USGS 3DEP</div>
+          <div className="mt-1 text-[11px] text-slate-500">Elevations in feet, NAVD88 · existing ground modeled from USGS 3DEP</div>
         </div>
       </header>
       {r.pads.length === 0 && r.drives.length === 0 && ew.cutCy === 0 && ew.fillCy === 0 && (
         <p className="rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700" data-testid="grading-nothing">
-          Nothing is graded on this plan: it places no homes, streets or buildings. The map shows the ground as surveyed.
+          Nothing is graded on this plan: it places no homes, streets or buildings. The map shows existing ground from the terrain model.
         </p>
       )}
       <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" data-testid="grading-totals">
