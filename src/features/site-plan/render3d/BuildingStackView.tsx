@@ -1,3 +1,4 @@
+import { apartmentStudyEgress } from './apartmentStudyEgress';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import './buildingStackView.css';
 import type { Element, SiteMetrics } from '../../../engine/types';
@@ -93,6 +94,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const compact=useMemo(()=>building&&compareCompact&&canStudyCompact ? compactApartmentStudy(building,tryWrap):null,[building,compareCompact,canStudyCompact,tryWrap]);
   const residentialIndex=levels.filter(l=>l.kind==='housing').indexOf(level!);
   const plate=compact?.floors[residentialIndex]??typicalPlate;
+  const geometryEgress=useMemo(()=>compact?.egress[residentialIndex]??(plate?apartmentStudyEgress(plate):null),[compact,plate,residentialIndex]);
   const studyDrawing=!!compact&&level?.kind==='housing';
   const apertures=useMemo(()=>plate&&studyDrawing?floorWindowSpans(plate):[],[plate,studyDrawing]);
   const elevations=useMemo(()=>showFacade&&compact?apartmentWindowElevations(compact.floors):[],[showFacade,compact]);
@@ -590,6 +592,14 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                 <p>Blank areas are unassigned. Core and lobby boxes are reservations, not verified stairs, shafts or access. This study does not change the saved plan or its underwriting.</p>
               </div>}
               {level?.kind==='housing'&&!studyDrawing&&<p>{plate?(fit?'Concept room plan.':'Concept floor plan. Stairs and the grouped elevator bank are concept reservations. Every part of the floor is a home, a core, the corridor or a named back-of-house room (gray). Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
+              {level?.kind==='housing'&&geometryEgress&&<details data-testid="apartment-egress-evidence">
+                <summary>Egress geometry · not verified</summary>
+                <p>{geometryEgress.nominalWidthFt.toFixed(2)} ft nominal hall · {geometryEgress.connectedDoors} drawn unit entries connect to it.</p>
+                {geometryEgress.separationFt!=null&&<p>Stair reservation approaches are {geometryEgress.separationFt.toFixed(1)} ft apart. This is not a measurement between confirmed stair doors.</p>}
+                {geometryEgress.endBranchesFt&&<p>Hall beyond stair approaches: {geometryEgress.endBranchesFt.map(n=>n.toFixed(1)).join(' ft / ')} ft. Confirm the actual door locations before evaluating dead ends.</p>}
+                {geometryEgress.longestDoorToStairReservationFt!=null&&<p>Longest drawn unit-door approach to the nearer stair reservation: {geometryEgress.longestDoorToStairReservationFt.toFixed(1)} ft along the hall. Excludes travel inside units and through stairs.</p>}
+                <p>Needs verification: {geometryEgress.pending.join(' · ')}.</p>
+              </details>}
               {selectedStall&&<p>Selected stall · {selectedStall.reachable==null?'Reachability not evaluated':selectedStall.reachable?'Linked in the access graph':'Not linked in the access graph'}</p>}
             </>}
             {!garages.length&&<p>No garage modeled for this scheme{ supply.drawnSurface==null?'':` · ${count(supply.drawnSurface)} surface stalls reported as drawn`}.</p>}

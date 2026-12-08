@@ -46,6 +46,13 @@ it('ranks exact-count re-mix and expansion without silently counting speculative
   const mix={studio:5,'1br':21,'2br':8,'3br':1};
   const existing={ id:'current',mix,farAreaSf:32000,grossSf:32375,reachableStalls:49,requiredStalls:49,
     withinBuildableEnvelope:true,withinHeightAndCoverage:true,roomFit:false,circulationVerified:true,core,
+    authoredEgress:core.stories.map(s=>({
+      gradeStory:s.gradeStory,areaServed:[[0,0],[100,0],[100,60],[0,60]],
+      exits:[{id:'west',door:[0,30],stairAndLandingChecked:true,dischargeChecked:true},
+        {id:'east',door:[100,30],stairAndLandingChecked:true,dischargeChecked:true}],
+      units:Array.from({length:s.dwellings},(_,i)=>({id:`unit-${i}`,paths:[{exitId:'west',points:[[20+i,30],[0,30]]}]})),
+      deadEndsFt:[],limits:{exitTravelFt:200,deadEndFt:20,separationFraction:.5},routeGeometryChecked:true,
+    })),
     commonCorridors:[{id:'hall', occupantsServed:50,narrowestFinishedClearIn:72,
       qualifiesForReducedEgressCapacity:false,doorSwings:[],accessibleRouteGeometry:true}] } satisfies ApartmentRecoveryCandidate;
   const remix={...existing,id:'remix',roomFit:true,mix:{...mix,'1br':23,'2br':6}};
@@ -55,6 +62,9 @@ it('ranks exact-count re-mix and expansion without silently counting speculative
   expect(out.map(x=>[x.candidate.id,x.viable])).toEqual([['remix',true],['widen',true],['pending',false],['current',false]]);
   expect(rankApartmentRecovery(mix,32375,35500,[widen])[0]!.problems).toContain('Chargeable area within permitted FAR');
   expect(rankApartmentRecovery(mix,32375,null,[widen])[0]!.pending).toContain('Chargeable area within permitted FAR');
+  const {authoredEgress,...reservationOnly}=remix;
+  expect(rankApartmentRecovery(mix,32375,36500,[reservationOnly])[0]).toMatchObject({viable:false});
+  expect(authoredEgress).toHaveLength(4);
 });
 
 it('trials keep exactly the target count, respect locked units and test supplied alternate envelopes',()=>{

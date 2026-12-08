@@ -1,3 +1,4 @@
+import { apartmentStudyEgress } from './apartmentStudyEgress';
 import { polygonArea, type Pt } from '../scene/frame';
 import type { SceneBuilding } from '../scene/types';
 import { wrappedTwoBedroom } from './wrappedTwoBedroom';
@@ -16,6 +17,7 @@ const delta = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
 type Span = { x: number; end: number; bank: number; story: number };
 export interface CompactApartmentStudy {
   floors: StudyPlate[];
+  egress: ReturnType<typeof apartmentStudyEgress>[];
   schedule: { type: string; label: string; target: number; fit: number; moduleSf: number; frontageFt: number }[];
   target: number;
   fitted: number;
@@ -182,7 +184,7 @@ function compute(building: SceneBuilding, allowWrap: boolean): CompactApartmentS
   const reservedSf = floors.reduce((s, floor) =>
     s + length * corridorFt + [...floor.cores, ...floor.services].reduce((acc, p) => acc + polygonArea([p]), 0), 0);
   return {
-    floors,
+    floors, egress: floors.map(apartmentStudyEgress),
     schedule: TYPES.map((type, i) => ({
       type, label: LABELS[i]!, target: target[i]!, fit: placed.filter(u => u.type === type).length,
       moduleSf: area[i]!, frontageFt: width[i]!,

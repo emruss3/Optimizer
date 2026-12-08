@@ -1,3 +1,4 @@
+import { screenAuthoredFloorEgress, type AuthoredFloorEgress } from './apartmentEgressGeometry';
 import { screenCommonCorridor, type CommonCorridorEvidence } from './apartmentCorridor';
 import { screenApartmentCore, type ApartmentCoreInput } from './apartmentCore';
 
@@ -21,6 +22,7 @@ export interface ApartmentRecoveryCandidate {
   core: ApartmentCoreInput;
   /** Every shared egress corridor segment on this candidate, not its nominal design width. */
   commonCorridors?: readonly CommonCorridorEvidence[];
+  authoredEgress?: readonly AuthoredFloorEgress[];
 }
 
 const total = (mix: UnitMix) => Object.values(mix).reduce((n, v) => n + v, 0);
@@ -59,6 +61,13 @@ export function rankApartmentRecovery(
     }
     const core = screenApartmentCore(c.core);
     core.stories.forEach(s=>check(s.status==='reject'?false:s.status==='review'?null:true,`Exit count on story ${s.gradeStory}`));
+    core.stories.forEach((s,i)=>{
+      const matches=c.authoredEgress?.filter(f=>f.gradeStory===s.gradeStory)??[];
+      if (matches.length!==1) {check(null,`Authored exit routes on story ${s.gradeStory}`);return;}
+      const report=screenAuthoredFloorEgress(matches[0]!,c.core.stories[i]!.dwellings,s.minimumExits);
+      report.failures.forEach(issue=>check(false,`Story ${s.gradeStory} · ${issue}`));
+      report.pending.forEach(issue=>check(null,`Story ${s.gradeStory} · ${issue}`));
+    });
     check(core.elevatorStatus==='reject'?false:core.elevatorStatus==='review'?null:true,'Elevator and vertical accessibility');
     return {candidate:c, core, problems, pending, viable: !problems.length&&!pending.length,
       mixChange: delta(c.mix,preferred), extraGrossSf:Math.max(0,c.grossSf-currentGrossSf)};
