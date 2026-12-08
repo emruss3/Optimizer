@@ -9,6 +9,12 @@ import { buildDrawingScene } from '../scene/buildScene';
 import { apartmentFloorArea, reconcileApartmentGross } from '../render3d/apartmentFloorArea';
 import { apartmentWindowElevations } from '../render3d/apartmentWindowElevation';
 import { makeUnitStudy } from '../render3d/unitStudy';
+import { rectangularApartmentSchedule } from '../render3d/rectangularApartmentSchedule';
+import { ordinaryIbc2024ReturnStair } from '../render3d/multifamilyFloorRoutes';
+import { dischargeProfileStudy } from '../render3d/dischargeProfileStudy';
+import { modelSiteDischarge } from '../render3d/siteDischargeStudy';
+import { makeTerrain } from '../render3d/terrain';
+import { point2274To3857, type ParcelTopo } from './parcelTopo';
 import { apartmentFitTakeoff } from '../render3d/apartmentFitTakeoff';
 import replay from './fixtures/west-heiman-release-replay.json';
 
@@ -47,7 +53,7 @@ function screen(p:MfPlanResponse,id:string){
   });
   const areaReconciliation = reconcileApartmentGross(floorLedger.map(row=>row.area),metrics?.totalBuiltSF??null,
     scene.buildings.reduce((sum,b)=>sum+b.floors.value-b.parkingLevels,0));
-  return {metrics,road,receipt,fit,gap,strict,floorLedger,areaReconciliation};
+  return {metrics,road,receipt,fit,gap,strict,floorLedger,areaReconciliation,scene};
 }
 it('replays the recorded 64-unit case and checks alternative engine layouts without saving or repricing',()=>{
   expect(frontage.length).toBe(1);
@@ -68,7 +74,8 @@ it('replays the recorded 64-unit case and checks alternative engine layouts with
   expect(trial.strict.connected.length).toBeGreaterThan(0);
   expect(base.strict.eligible).toBe(0);
   expect(trial.floorLedger).toHaveLength(5);
-  expect(trial.areaReconciliation.status).toBe('unavailable');
+  expect(trial.areaReconciliation).toMatchObject({status:'within-tolerance',target:71630});
+  expect(trial.areaReconciliation.modeledSf).toBeCloseTo(71633.893,2);
   expect(base.areaReconciliation.status).toBe('mismatch');
   expect(base.floorLedger).toHaveLength(10);
   expect(trial.floorLedger.flatMap(f=>f.units).filter(u=>u.fitted)).toHaveLength(60);
@@ -82,4 +89,80 @@ it('replays the recorded 64-unit case and checks alternative engine layouts with
     expect(x.fit?.ledger.every(f=>f.basis==='typical-floor-repeat'||f.basis==='unavailable')).toBe(true);
 
   }
+});
+
+
+it('authors a separate floor schedule inside the unchanged frontage shell',()=>{
+  const trial=screen(replay.frontageTrial as unknown as MfPlanResponse,'frontageTrial');
+  const building=trial.scene.buildings[0]!;
+  const before=JSON.stringify(building);
+  const study=rectangularApartmentSchedule(building,{
+    parentRevision:trial.scene.identity.planRevision,
+    stair:ordinaryIbc2024ReturnStair,lobbyWidthFt:16,maxHomesPerFloor:14,
+  })!;
+  expect(study).toBeTruthy();
+  expect(JSON.stringify(building)).toBe(before);
+  const topo=store['rpc:fn_parcel_topo:553450:'] as ParcelTopo;
+  const frame=trial.scene.frame;
+  const terrain=makeTerrain(topo,p=>frame.toMeters(point2274To3857(p)))!;
+  const exits=study.routes[0]!.stairDoors.flatMap(d=>d.exterior?[d.exterior]:[]);
+  const blockers=trial.scene.features.filter(f=>['building','parking','drive'].includes(f.role)).flatMap(f=>f.polygons);
+  const dischargeInput={
+    parcel:trial.scene.parcel!.polygons, frontage:frontage[0]!.map(p=>frame.toFeet(p)), obstacles:blockers,
+    departures:exits,buildingId:building.id,ground:{source:topo.source,grading:null,padsFt:new Map(),
+      at:([x,y]:[number,number])=>terrain.outside(x*.3048,y*.3048)>0?null:{existing:terrain.elevationFt(x*.3048,y*.3048),assumed:null}},
+  };
+  const site=modelSiteDischarge(dischargeInput)!;
+  const crossings=modelSiteDischarge({...dischargeInput,obstacles:trial.scene.features
+    .filter(f=>['building','parking'].includes(f.role)).flatMap(f=>f.polygons)})!;
+  const mirror=rectangularApartmentSchedule(building,{parentRevision:trial.scene.identity.planRevision,
+    stair:ordinaryIbc2024ReturnStair,lobbyWidthFt:16,maxHomesPerFloor:14,mirrorBanks:true})!;
+  const mirrorExits=mirror.routes[0]!.stairDoors.flatMap(d=>d.exterior?[d.exterior]:[]);
+  const mirrorSite=modelSiteDischarge({...dischargeInput,departures:mirrorExits})!;
+  expect(mirror.studyId).not.toBe(study.studyId);
+  expect(mirror.modeledHomes).toBe(70);
+  expect(mirrorSite.verified).toBe(false);
+  expect(site.routes.map(r=>r.walkingSurfaceScreen)).toEqual(['no-route','needs-redesign']);
+  const profile=dischargeProfileStudy({
+    ...dischargeInput,
+    obstacles:trial.scene.features.filter(f=>['building','parking'].includes(f.role)).flatMap(f=>f.polygons),
+    drives:trial.scene.features.filter(f=>f.role==='drive').flatMap(f=>f.polygons),
+    walks:site.routes.map((r,i)=>({id:r.id,path:r.path.length?r.path:crossings.routes[i]!.path,allowCrossing:!r.path.length})),
+  })!;
+  expect(profile.verified).toBe(false);
+  expect(profile.pricingAllowed).toBe(false);
+  expect(profile.routes[0]!.crossing.length).toBeGreaterThan(0);
+  expect(profile.routes[1]!.crossing).toEqual([]);
+  expect(profile.routes.every(r=>r.stations.length>1&&r.terrainComplete&&!r.issues.length)).toBe(true);
+  expect(profile.commonFloorFt).toBeCloseTo(437.1224,3);
+  expect(profile.routes[0]!.maxRunningPct).toBeCloseTo(1.4615,3);
+  expect(profile.routes[1]!.maxRunningPct).toBeCloseTo(4.5,3);
+  expect(profile.routes.every(r=>r.stations[0]!.proposedFt===profile.commonFloorFt)).toBe(true);
+  console.info('West Heiman proposed profile',JSON.stringify({threshold:profile.commonFloorFt,
+    routes:profile.routes.map(r=>({length:r.lengthFt,tie:r.tieFt,slope:r.maxRunningPct,
+      terrain:r.terrainComplete,earthwork:r.largestSampleCutFillFt,crossing:r.crossing.length,issues:r.issues}))}));
+  expect(site.verified).toBe(false);
+  expect(site.routes).toHaveLength(2);
+  expect(study.status).toBe('unpriced-concept');
+  expect(study.siteDischargeVerified).toBe(false);
+  expect(study.targetHomes).toBe(95);
+  expect(study.floorAreas.every(a=>a!=null&&!a.issues.length)).toBe(true);
+  expect(study.gross.status).toBe('within-tolerance');
+  expect(study.unresolvedOpenings).toEqual([]);
+  expect(study.units.every(u=>u.fitted&&u.windows>0)).toBe(true);
+  expect(study.modeledHomes).toBe(70);
+  expect(study.floors.map(f=>f.units.length)).toEqual([14,14,14,14,14]);
+  expect(study.floors[0]!.services).toHaveLength(1);
+  expect(study.floors.slice(1).every(f=>!f.services.length)).toBe(true);
+  expect(study.routes.every(r=>r?.stairDoors.length===2&&r.connectedToBoth===r.unitDoors.length)).toBe(true);
+  console.info('West Heiman authored frontage schedule',JSON.stringify({
+    studyId:study.studyId,mix:study.units.reduce((m,u)=>(m[u.type]=(m[u.type]??0)+1,m),{} as Record<string,number>),
+    floors:study.floors.map(f=>f.units.length),gross:study.gross,stairRoutes:study.routes.map(r=>r?.connectedToBoth),
+    longestBranch:study.routes.map(r=>r?.hallEndBranchesFt),exteriorStairDoors:study.routes[0]?.stairDoors.filter(d=>d.exterior).length,
+    moduleSf:study.floorAreas.reduce((sum,a)=>sum+(a?.categories.unit??0),0),
+    inUnit:study.routes.map(r=>r?.checkUnitTravel().complete), controllingRiseFt:study.controllingRiseFt,
+    site:site.routes.map(r=>({screen:r.walkingSurfaceScreen,running:r.maxRunningPct,cross:r.maxCrossPct})),
+    crossingDiagnostic:crossings.routes.map(r=>r.walkingSurfaceScreen),
+    mirror:mirrorSite.routes.map(r=>({screen:r.walkingSurfaceScreen,running:r.maxRunningPct,cross:r.maxCrossPct})),
+  }));
 });

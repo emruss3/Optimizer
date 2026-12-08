@@ -4,7 +4,9 @@ import { resolve } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Element } from '../../../engine/types';
-import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/generateMfPlan';
+import { mfPlanToElements, isSeedFamilyResponse, parcelRingInCanvasMeters, seedFamilyPlanToElements, type MfPlanResponse, type SeedFamilyResponse } from '../api/generateMfPlan';
+import { frontageLinesInPlanFrame } from '../api/accessFinding';
+import replay from '../api/fixtures/west-heiman-release-replay.json';
 import { buildDrawingScene } from '../scene/buildScene';
 import BuildingStackView from './BuildingStackView';
 import type { ResidentRouteInput } from './residentCirculation';
@@ -35,6 +37,33 @@ function residentSite(...routes:ResidentRouteInput[]) {
   return site.map(e=>e.id==='garage'?{...e,properties:{...e.properties,stalls:0,garageResidentRoutes:routes}}:e);
 }
 describe('building stack shared parking and drawing',()=>{
+  it('opens the opt-in frontage study with five drawn floors and preserves the selected revision',()=>{
+    // Use the same local parcel reference frame as the recorded release fixture.
+    const store=JSON.parse(readFileSync(resolve(__dirname,'../../../../scripts/visual-battery/fixtures/mock_store.json'),'utf8'));
+    const geo=(store['rpc:get_parcel_by_id:553450:']??store['rpc:get_parcel_by_id:553450'])[0].geometry;
+    const response=replay.frontageTrial as unknown as MfPlanResponse;
+    const {elements}=isSeedFamilyResponse(response)?seedFamilyPlanToElements(response,{
+      parcelRing:parcelRingInCanvasMeters(geo)!,frontageLines:frontageLinesInPlanFrame(replay.frontage as Parameters<typeof frontageLinesInPlanFrame>[0]),
+    }):mfPlanToElements(response);
+    const scene=buildDrawingScene({parcelId:553450,schemeId:'frontageTrial',elements,parcelGeometry:geo,
+      apartmentBrief:{contextId:'beb8e900-86bd-49c0-ba3c-a9112b1fb829',corridorFt:5.75,coreWidthFt:12,coreLengthFt:25}})!;
+    const revision=scene.identity.planRevision;
+    Object.defineProperty(HTMLDialogElement.prototype,'showModal',{value:vi.fn(),configurable:true});
+    render(<BuildingStackView scene={scene} elements={elements} metrics={null} parcelRing={null} frontageLine={null}
+      title="Frontage study" onClose={()=>{}}/>);
+    const dialog=within(screen.getByRole('dialog',{hidden:true}));
+    expect(dialog.queryByTestId('frontage-apartment-summary')).toBeNull();
+    fireEvent.click(dialog.getByText('Study frontage floor schedule',{selector:'button'}));
+    const summary=dialog.getByTestId('frontage-apartment-summary');
+    expect(summary.textContent).toContain('Unpriced concept');
+    expect(summary.textContent).toContain(revision);
+    expect(summary.textContent).toContain('70 of 95');
+    fireEvent.click(dialog.getByText('Exterior window alignment',{selector:'button'}));
+    expect(screen.getByRole('dialog',{hidden:true}).querySelector('[data-facade-floor="5"]')).toBeTruthy();
+    fireEvent.click(dialog.getByText('Return to typical floor',{selector:'button'}));
+    expect(dialog.queryByTestId('frontage-apartment-summary')).toBeNull();
+    expect(scene.identity.planRevision).toBe(revision);
+  });
   it('keeps the saved Meharry 52-stall surface baseline out of the garage level list',()=>{
     const store=JSON.parse(readFileSync(resolve(__dirname,'../../../../scripts/visual-battery/fixtures/mock_store.json'),'utf8'));
     const entry=store['rpc:fn_generate_mf_site_plan_v2:488278:multifamily'];
