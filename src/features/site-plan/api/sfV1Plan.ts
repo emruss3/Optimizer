@@ -1250,6 +1250,20 @@ export async function fetchSfV1Plan(ogcFid: number, opt: SfV1Options = {}): Prom
   }
 }
 
+/** The street-layout model on a subdivision (owner 2026-12-07, "AI + Engine on all 3"): its layouts run through the
+ *  engine in the background (`fn_sf_ai_design_app`, up to 140 s); the pick is code first, then lots, then likeness to
+ *  built subdivisions. `picked: 'model'` means a model layout won and the next `fetchSfV1Plan` with the same options
+ *  returns it. Null when unreachable. */
+export interface SfAiDesign { picked?: string; cached?: boolean; lots?: number; default_lots?: number; model_version?: string }
+export async function fetchSfAiDesign(ogcFid: number, opt: SfV1Options = {}): Promise<SfAiDesign | null> {
+  try {
+    const res = await engineLong<SfAiDesign>('fn_sf_ai_design_app', { p_ogc_fid: ogcFid, p_opt: cleanOpt(opt) });
+    return res.error ? null : (res.data ?? null);
+  } catch {
+    return null;
+  }
+}
+
 /** The site the generator works on: the no-build land (wetlands, hatched on
  *  the sheet), the land the flood hold takes out, and the acres of each —
  *  `fn_sf_v1_site_app(ogc_fid, flood)`. Null when unavailable. */

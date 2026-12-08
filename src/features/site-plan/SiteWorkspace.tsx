@@ -72,7 +72,7 @@ import {
 } from './api/generateSubdivision';
 import { SubdivisionPanel, schemeParams, type SubdivisionScheme } from './ui/SubdivisionPanel';
 import {
-  fetchSfV1Plan, fetchSfV1Site, fetchPadFill, fetchBfeContour, earthworkHasFlood,
+  fetchSfV1Plan, fetchSfAiDesign, fetchSfV1Site, fetchPadFill, fetchBfeContour, earthworkHasFlood,
   sfV1ToElements, sfV1Route, isOverride, withoutPattern,
   fetchSfV1DeepSearch, deepSearchOpt, deepWinnerPrecedent,
   fetchSfV1Candidates, summarizeCandidates, competitionErrorText, patternPhrase,
@@ -2387,6 +2387,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
    * street face, courts, an amenity on request — never strips sliced across
    * the parcel. The pattern lookup is cached, so this costs no extra RPC.
    */
+  const sfAiAskedRef = useRef<Set<number>>(new Set());
   const handleGenerateLots = useCallback(async () => {
     planModeRef.current = 'sf';
     if (contextOgcFid == null) {
@@ -2429,6 +2430,21 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             setSfV1Competition({ state: 'idle', data: null, error: null });
           } else {
             runCompetition(contextOgcFid, opt);
+            // Owner 2026-12-07: subdivisions run AI + engine too. Once per parcel per session the street-layout model's
+            // layouts go through the engine in the background; a model pick redraws the plan (fn_sf_v1_plan_app returns it).
+            const fid = contextOgcFid;
+            if (!sfAiAskedRef.current.has(fid)) {
+              sfAiAskedRef.current.add(fid);
+              void fetchSfAiDesign(fid, opt).then(async ai => {
+                if (ai?.picked !== 'model') return;
+                if (!planRequests.isCurrent(ticket, fid)) return;
+                if (ownsPlan(planCommittedRef.current, engineElementsRef.current, elementsRef.current)) return;
+                const again = await fetchSfV1Plan(fid, opt);
+                if (!again || !planRequests.isCurrent(ticket, fid)) return;
+                sfV1DefaultRespRef.current = again;
+                await renderSfV1Answer(again, opt, 'loop');
+              });
+            }
           }
           return;
         }
