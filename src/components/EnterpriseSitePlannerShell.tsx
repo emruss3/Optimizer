@@ -114,6 +114,8 @@ interface EnterpriseSitePlannerProps {
   neighbors?: import('../features/site-plan/api/neighbors').PlannerNeighbors | null;
   /** Existing topography (USGS 3DEP contours), canvas-frame 3857 */
   topo?: import('../features/site-plan/api/parcelTopo').ParcelTopoView | null;
+  /** The grading plan in the canvas frame (render3d/gradingOverlay): proposed contours, FF, walls, slope arrows */
+  grading?: import('../features/site-plan/render3d/gradingOverlay').GradingOverlay | null;
   /** Civil-sheet callouts (stations, spot grades, R.O.W. / alley / radius) */
   annotations?: import('../features/site-plan/api/sheetAnnotations').SheetAnnotation[];
   /** Title block drawn in the sheet's corner */
@@ -151,6 +153,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
   suppressCurbCut,
   neighbors = null,
   topo = null,
+  grading = null,
   annotations,
   sheet = null,
   scene = null,
@@ -1415,6 +1418,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
             suppressCurbCut={suppressCurbCut}
             neighbors={neighbors}
             topo={topo}
+            grading={grading}
             annotations={annotations}
             sheet={sheet}
             scene={scene}

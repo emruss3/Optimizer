@@ -635,6 +635,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // only — no generator reads it yet.
   const [topo, setTopo] = useState<ParcelTopo | null>(null);
   const [showTopo, setShowTopo] = useState(true);
+  // the grading plan over the 2D drawing, from the same graded surface as the Grading view, the 3D and the pro forma (owner, 12-08)
+  const [showGrading, setShowGrading] = useState(false);
+  const [gradingLayer, setGradingLayer] = useState<import('./render3d/gradingOverlay').GradingOverlay | null>(null);
   // J1: the engine's buildability verdict — a refused parcel is a first-class
   // result (RefusalCard), fetched the moment the parcel opens.
   const [buildability, setBuildability] = useState<ParcelBuildability | null>(null);
@@ -4554,14 +4557,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const excavationCy = line(/earthwork/i), wallFaceSf = line(/retaining wall/i);
     return excavationCy != null && wallFaceSf != null ? { excavationCy, wallFaceSf } : undefined;
   }, [pricedFin]);
+  const gradingWanted = viewMode === 'grading' || (showGrading && viewMode === '2d');
   useEffect(() => {
-    if (viewMode !== 'grading') return;
-    if (!scene || !topo) { setGradingState({ status: 'error', reason: topo ? 'no plan on the sheet' : 'no survey of the ground for this parcel' }); return; }
+    if (!gradingWanted) return;
+    if (!scene || !topo) { setGradingLayer(null); setGradingState({ status: 'error', reason: topo ? 'no plan on the sheet' : 'no survey of the ground for this parcel' }); return; }
     let live = true;
     setGradingState({ status: 'loading' });
     (async () => {
       try {
-        const [{ gradeMassingSite }, { gradingReport }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/gradingReport'), sheetModelData()]);
+        const [{ gradeMassingSite }, { gradingReport }, { gradingOverlay }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/gradingReport'), import('./render3d/gradingOverlay'), sheetModelData()]);
         const grade = gradeMassingSite(data);
         if (!grade || !data.terrain) { if (live) setGradingState({ status: 'error', reason: 'the plan has no graded surface' }); return; }
         const report = gradingReport({
@@ -4573,12 +4577,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         });
         if (import.meta.env.DEV) (window as unknown as { __gradingReport?: unknown }).__gradingReport = report;
         if (live) setGradingState({ status: 'done', report });
+        const fromLocal = data.fromLocal;
+        if (live) setGradingLayer(fromLocal ? gradingOverlay(report, p => fromLocal(p)) : null);
       } catch (err) {
         if (live) setGradingState({ status: 'error', reason: err instanceof Error ? err.message : String(err) });
       }
     })();
     return () => { live = false; };
-  }, [viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates]);
+  }, [gradingWanted, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates]);
   useEffect(() => {
     if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
     const fid = contextOgcFid;
@@ -5861,7 +5867,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           )}
           <div className="relative border-l border-gray-300">
             <button type="button" onClick={() => setLayersOpen(o => !o)} aria-expanded={layersOpen} data-testid="layers-menu"
-              className={`px-4 py-1.5 rounded-r-lg ${showTopo || showSeed ? 'bg-blue-50 text-blue-700' : 'bg-white text-gray-800 hover:bg-gray-50'}`}>
+              className={`px-4 py-1.5 rounded-r-lg ${showTopo || showSeed || showGrading ? 'bg-blue-50 text-blue-700' : 'bg-white text-gray-800 hover:bg-gray-50'}`}>
               Layers
             </button>
             <div className={layersOpen ? 'absolute left-0 top-full z-50 mt-1 flex min-w-[12rem] flex-col overflow-hidden rounded-lg border border-gray-200 bg-white text-sm shadow-lg' : 'hidden'} data-testid="layers-panel">
@@ -5884,6 +5890,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               className={`px-3 py-2 text-left ${showTopo ? 'bg-amber-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
             >
               Topo
+            </button>
+          )}
+          {topo && scene && (
+            <button
+              data-testid="grading-layer-toggle"
+              onClick={() => setShowGrading(v => !v)}
+              aria-pressed={showGrading}
+              title="Grading plan: proposed contours, finished floors, retaining walls and slope arrows. The same graded surface as the Grading view, the 3D and the pro forma's earthwork."
+              className={`px-3 py-2 text-left ${showGrading ? 'bg-amber-900 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+            >
+              Grading
             </button>
           )}
               {!topo && !(quickMassingAvailable && seedDiagnostics) && <span className="px-3 py-2 text-gray-500">No extra layers for this parcel.</span>}
@@ -6533,6 +6550,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 suppressCurbCut={noStreetAccess}
                 neighbors={neighbors}
                 topo={showTopo ? topoCanvas : null}
+                grading={showGrading ? gradingLayer : null}
                 annotations={canvasAnnotations}
                 sheet={sheetTitle}
                 scene={scene}

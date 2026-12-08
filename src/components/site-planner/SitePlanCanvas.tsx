@@ -156,6 +156,9 @@ interface SitePlanCanvasProps {
   /** Existing topography (USGS 3DEP): contours in the canvas frame, drawn
    *  over the plan like a civil sheet's existing-conditions layer. */
   topo?: ParcelTopoView | null;
+  /** The grading plan in the canvas frame: proposed contours (solid), finished floors, retaining walls and slope
+   *  arrows, from the same graded surface as the Grading view. With it on, existing contours are drawn dashed. */
+  grading?: import('../../features/site-plan/render3d/gradingOverlay').GradingOverlay | null;
   /** Civil-sheet callouts: stations, spot grades, R.O.W. / alley / radius. */
   annotations?: SheetAnnotation[];
   /** Title block (screen-space, top-left). */
@@ -192,6 +195,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
   draftMode = false,
   neighbors = null,
   topo = null,
+  grading = null,
   annotations = NO_ANNOTATIONS,
   sheet = null,
   scene = null
@@ -1588,7 +1592,8 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
     if (hasLots && !isSubdivision) entries.push(['Lot line', '#F8FAFC']);
     // Existing contours are line work, keyed as a line (the 'contour' colour
     // token draws a sample stroke instead of a swatch).
-    if (topo && topo.contours.length > 0) entries.push(['Existing contour · 1 ft (index 5 ft)', 'contour']);
+    if (topo && topo.contours.length > 0) entries.push([grading ? 'Existing contour (dashed)' : 'Existing contour · 1 ft (index 5 ft)', 'contour']);
+    if (grading) entries.push([`Proposed contour · ${grading.stepFt} ft (index ${grading.indexFt} ft)`, 'proposed'], ['Retaining wall', 'wall']);
 
     const pad = 8;
     const rowH = 16;
@@ -1613,13 +1618,15 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
     ctx.textBaseline = 'middle';
     entries.forEach(([label, color], i) => {
       const rowY = y + pad + i * rowH + rowH / 2 - 2;
-      if (color === 'contour') {
-        ctx.strokeStyle = 'rgba(120, 72, 32, 0.75)';
-        ctx.lineWidth = 1.2;
+      if (color === 'contour' || color === 'proposed' || color === 'wall') {
+        ctx.strokeStyle = color === 'proposed' ? '#9a4a1c' : color === 'wall' ? '#1f2937' : grading ? 'rgba(107, 114, 128, 0.8)' : 'rgba(120, 72, 32, 0.75)';
+        ctx.lineWidth = color === 'wall' ? 3 : 1.2;
+        ctx.setLineDash(color === 'contour' && grading ? [3, 2] : []);
         ctx.beginPath();
         ctx.moveTo(x + pad, rowY + 3);
         ctx.quadraticCurveTo(x + pad + 5, rowY - 6, x + pad + 10, rowY - 2);
         ctx.stroke();
+        ctx.setLineDash([]);
       } else {
         ctx.fillStyle = color;
         ctx.strokeStyle = '#94A3B8';
@@ -1633,7 +1640,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
       ctx.fillText(label, x + pad + 16, rowY);
     });
     ctx.restore();
-  }, [elements, topo]);
+  }, [elements, topo, grading]);
 
   // Screen-space scale bar (drawn after the world transform is popped)
   const renderScaleBar = useCallback((ctx: CanvasRenderingContext2D, zoom: number, cssW: number, cssH: number) => {
@@ -1682,9 +1689,10 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
       if (!c.index && !drawMinor) continue;
       // The ground-at-BFE line (the by-right earthwork view): blue, dashed,
       // on top of the brown contours — where the flood plain's water would stand.
-      ctx.strokeStyle = c.bfe ? 'rgba(37, 99, 235, 0.9)' : c.index ? 'rgba(120, 72, 32, 0.55)' : 'rgba(120, 72, 32, 0.28)';
+      // under a grading plan the existing ground is screened and dashed, as on a civil grading sheet
+      ctx.strokeStyle = c.bfe ? 'rgba(37, 99, 235, 0.9)' : grading ? (c.index ? 'rgba(107, 114, 128, 0.6)' : 'rgba(107, 114, 128, 0.35)') : c.index ? 'rgba(120, 72, 32, 0.55)' : 'rgba(120, 72, 32, 0.28)';
       ctx.lineWidth = (c.bfe ? 1.8 : c.index ? 1.1 : 0.6) / zoom;
-      ctx.setLineDash(c.bfe ? [8 / zoom, 4 / zoom] : []);
+      ctx.setLineDash(c.bfe ? [8 / zoom, 4 / zoom] : grading ? [4 / zoom, 3 / zoom] : []);
       ctx.beginPath();
       for (const line of c.lines) {
         if (line.length < 2) continue;
@@ -1708,12 +1716,58 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
         if (!best || bestLen * zoom < 70) continue;
         const at = alongPolyline(best, bestLen / 2);
         drawSheetText(ctx, zoom, at.x, at.y, at.angle, c.bfe ? `BFE ${Math.round(c.elevationFt)}` : String(Math.round(c.elevationFt)), {
-          fontPx: c.bfe ? 10 : 9.5, weight: c.bfe ? 700 : 600, fill: c.bfe ? 'rgba(29, 78, 216, 0.98)' : 'rgba(120, 72, 32, 0.95)', halo: 'rgba(249, 250, 251, 0.95)',
+          fontPx: c.bfe ? 10 : 9.5, weight: c.bfe ? 700 : 600, fill: c.bfe ? 'rgba(29, 78, 216, 0.98)' : grading ? 'rgba(75, 85, 99, 0.95)' : 'rgba(120, 72, 32, 0.95)', halo: 'rgba(249, 250, 251, 0.95)',
         });
       }
     }
     ctx.restore();
-  }, [topo]);
+  }, [topo, grading]);
+
+  // The grading plan (render3d/gradingOverlay): proposed contours solid where the
+  // ground changes, index contours heavier and labelled, retaining walls heavy with
+  // top and bottom of wall, finished floors in the houses, slope arrows downhill.
+  const renderGrading = useCallback((ctx: CanvasRenderingContext2D, zoom: number) => {
+    if (!grading) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const c of grading.contours) {
+      ctx.strokeStyle = c.index ? 'rgba(91, 42, 12, 0.95)' : 'rgba(154, 74, 28, 0.85)';
+      ctx.lineWidth = (c.index ? 1.5 : 0.75) / zoom;
+      ctx.beginPath();
+      for (const l of c.lines) l.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#1f2937';
+    ctx.lineWidth = 3 / zoom;
+    for (const w of grading.walls) {
+      ctx.beginPath();
+      w.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+    }
+    for (const a of grading.arrows) {
+      const L = 16 / zoom, [x, y] = a.at, [dx, dy] = a.down, ex = x + dx * L, ey = y + dy * L, colour = a.over ? '#b91c1c' : '#1d4ed8';
+      ctx.strokeStyle = colour; ctx.fillStyle = colour; ctx.lineWidth = 1.3 / zoom;
+      ctx.beginPath(); ctx.moveTo(x - dx * L, y - dy * L); ctx.lineTo(ex, ey); ctx.stroke();
+      const h = 6 / zoom, s = 4 / zoom;
+      ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(ex - dx * h - dy * s, ey - dy * h + dx * s); ctx.lineTo(ex - dx * h + dy * s, ey - dy * h - dx * s); ctx.closePath(); ctx.fill();
+      drawSheetText(ctx, zoom, x - dy * 10 / zoom, y + dx * 10 / zoom, 0, a.text, { fontPx: 9.5, weight: 700, fill: colour, halo: 'rgba(255, 255, 255, 0.95)' });
+    }
+    // index elevations along their contour, at a middle piece
+    for (const c of grading.contours) {
+      if (!c.index) continue;
+      // the longest piece, labelled at its middle along the line, once it is long enough on screen
+      let best: number[][] | null = null, bestLen = 0;
+      for (const l of c.lines) { const len = polylineLength(l); if (len > bestLen) { bestLen = len; best = l; } }
+      if (!best || bestLen * zoom < 70) continue;
+      const at = alongPolyline(best, bestLen / 2);
+      drawSheetText(ctx, zoom, at.x, at.y, at.angle, String(c.elevationFt), {
+        fontPx: 9, weight: 700, fill: 'rgba(91, 42, 12, 0.98)', halo: 'rgba(255, 255, 255, 0.95)',
+      });
+    }
+    for (const w of grading.wallLabels) drawSheetText(ctx, zoom, w.at[0], w.at[1], 0, w.text, { fontPx: 9, weight: 700, fill: '#1f2937', halo: 'rgba(255, 255, 255, 0.95)', dy: -8 / zoom });
+    for (const f of grading.floors) drawSheetText(ctx, zoom, f.at[0], f.at[1], 0, f.text, { fontPx: 9.5, weight: 700, fill: '#111827', pill: 'rgba(255, 255, 255, 0.9)', dy: -27 / zoom });
+    ctx.restore();
+  }, [grading]);
 
   // Civil-sheet callouts: station ticks along each through-street with the
   // station above the line and the existing grade below it, the R.O.W. name
@@ -2050,6 +2104,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
     // Existing contours over the plan, under every callout (a civil sheet
     // screens existing conditions across the whole drawing).
     renderTopo(ctx, viewport.zoom);
+    renderGrading(ctx, viewport.zoom);
 
     // Per-bay stall counts over every element (a bay's label must never sit
     // under the building drawn after it); the held-out greenway is hatched and
@@ -2106,7 +2161,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
     if (draftMode) {
       renderDraftWatermark(ctx, canvas.width / dpr, canvas.height / dpr);
     }
-  }, [elements, selectedElements, viewport.zoom, viewport.panX, viewport.panY, processedGeometry, buildableEnvelope, isVertexEditing, selectedVertex, measurementState, gridState, hoveredElement, showLabels, draftMode, renderParcelBoundary, renderBuildableEnvelope, renderEdgeSetbacks, renderElement, renderBuildingDetail, renderBayCount, renderGreenwayCallout, renderDimensions, renderScaleBar, renderLegend, renderNorthArrow, renderDraftWatermark, renderNeighbors, renderLandscape, renderZoneLabel, renderParkingStripes, renderVertexHandles, renderResizeHandles, renderRotationHandle, renderGrid, renderMeasurement, renderElementLabel, renderTopo, renderAnnotations, renderLotTag, renderTitleBlock]);
+  }, [elements, selectedElements, viewport.zoom, viewport.panX, viewport.panY, processedGeometry, buildableEnvelope, isVertexEditing, selectedVertex, measurementState, gridState, hoveredElement, showLabels, draftMode, renderParcelBoundary, renderBuildableEnvelope, renderEdgeSetbacks, renderElement, renderBuildingDetail, renderBayCount, renderGreenwayCallout, renderDimensions, renderScaleBar, renderLegend, renderNorthArrow, renderDraftWatermark, renderNeighbors, renderLandscape, renderZoneLabel, renderParkingStripes, renderVertexHandles, renderResizeHandles, renderRotationHandle, renderGrid, renderMeasurement, renderElementLabel, renderTopo, renderGrading, renderAnnotations, renderLotTag, renderTitleBlock]);
 
   // Handle mouse move for hover detection
   const handleMouseMoveInternal = useCallback((event: React.MouseEvent<HTMLCanvasElement>) => {
