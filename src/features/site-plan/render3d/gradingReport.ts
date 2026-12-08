@@ -5,8 +5,8 @@
  * thing; the engine's own figures (fn_sf_v1_plan_core grading) sit beside them for reconciliation.
  */
 import { extent } from './extent';
-import type { Grade, GradeWall, Terrain } from './terrain';
-import { earthworkTakeoff, type Earthwork } from './streetProfileReport';
+import { gradedEarthwork, type Grade, type GradeWall, type Terrain } from './terrain';
+import type { Earthwork } from './streetProfileReport';
 import { STREET_STANDARDS } from './streetDesign';
 
 const FT = 0.3048;
@@ -14,7 +14,7 @@ const FT = 0.3048;
 type Ring = Array<[number, number]>;
 export interface GradingInput {
   existing: Pick<Terrain, 'heightAt' | 'zeroFt'>;
-  grade: Pick<Grade, 'terrain' | 'pads' | 'padList' | 'profiles' | 'walls'>;
+  grade: Pick<Grade, 'terrain' | 'pads' | 'padList' | 'profiles' | 'walls' | 'balance'>;
   polygons: ReadonlyArray<{ id?: string; kind?: string; building?: unknown; polygon: number[][][] }>;
   /** walk ribbons: street sidewalks and walks around buildings (local metres) */
   walks?: ReadonlyArray<{ id?: string; path: number[][]; widthM: number }>;
@@ -61,15 +61,12 @@ export interface GradingReport {
   outlines: Array<{ id?: string; kind: 'building' | 'paved' | 'other'; ring: Ring }>;
   /** the property line, its area, and the ground changed outside it (0.1 ft or more) */
   site?: { ring: Ring; acres: number; offsiteAcres: number };
+  /** the open ground raised or lowered to use the cut on the site before hauling */
+  balance?: { offsetFt: number; netBeforeCy: number; capped: boolean };
 }
 
-/** The earth moved on the graded surface: the one takeoff the Grading view and the proforma both use. */
-export function gradedEarthwork(existing: Pick<Terrain, 'heightAt'>, finished: Pick<Terrain, 'heightAt'>,
-  polygons: ReadonlyArray<{ kind?: string; building?: unknown; polygon: number[][][] }>): Earthwork {
-  const work = polygons.filter(p => (p.polygon[0]?.length ?? 0) >= 3);
-  return earthworkTakeoff(existing, finished, work.map(ringOf),
-    work.filter(p => !p.building && ['street', 'alley', 'road'].includes(p.kind ?? '')).map(ringOf));
-}
+/** The earth moved on the graded surface: the one takeoff the Grading view and the proforma both use (render3d/terrain). */
+export { gradedEarthwork };
 
 const inside = (x: number, y: number, r: Ring) => {
   let c = false;
@@ -78,6 +75,15 @@ const inside = (x: number, y: number, r: Ring) => {
     if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
   }
   return c;
+};
+const edgeDistance = (x: number, y: number, r: Ring) => {
+  let best = Infinity;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const a = r[j]!, b = r[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+    best = Math.min(best, Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t));
+  }
+  return best;
 };
 const ringOf = (p: { polygon: number[][][] }): Ring => (p.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
 const round1 = (v: number) => Math.round(v * 10) / 10;
@@ -218,10 +224,15 @@ export function gradingReport(input: GradingInput): GradingReport {
   if (siteRing) {
     let area2 = 0;
     for (let i = 0, j = siteRing.length - 1; i < siteRing.length; j = i++) area2 += siteRing[j]![0] * siteRing[i]![1] - siteRing[i]![0] * siteRing[j]![1];
+    // a street running out to the public road is built in its right-of-way, curb, walk and strip included: not off-site grading
+    const streetRings = input.polygons.filter(p => !p.building && ['street', 'alley', 'road'].includes(p.kind ?? '')).map(ringOf).filter(r => r.length >= 3);
+    const verge = STREET_STANDARDS.verge.widthM + 0.5;
+    const nearStreet = (x: number, y: number) => streetRings.some(r => inside(x, y, r) || edgeDistance(x, y, r) <= verge);
     let off = 0;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       if (Math.abs(depthM[j * nx + i]!) < 0.1 * FT) continue;
-      if (!inside(x0 + (i + 0.5) * cellM, y0 + (j + 0.5) * cellM, siteRing)) off++;
+      const x = x0 + (i + 0.5) * cellM, y = y0 + (j + 0.5) * cellM;
+      if (!inside(x, y, siteRing) && !nearStreet(x, y)) off++;
     }
     site = { ring: siteRing, acres: Math.round((Math.abs(area2) / 2 / 4046.8564224) * 100) / 100, offsiteAcres: Math.round(((off * cellM * cellM) / 4046.8564224) * 100) / 100 };
   }
@@ -268,5 +279,5 @@ export function gradingReport(input: GradingInput): GradingReport {
     }
   }
   const outlines = work.map(p => ({ ...(p.id ? { id: String(p.id) } : {}), kind: (p.building ? 'building' : PAVED.has(p.kind ?? '') ? 'paved' : 'other') as 'building' | 'paved' | 'other', ring: ringOf(p) }));
-  return { ...(site ? { site } : {}), streetArrows, wallGroups, outlines, map: { x0, y0, cellM, nx, ny, depthM, existingFt, finishedFt }, earthwork, pads, drives, walks, walls, tieIn: { maxSlopePct: round1(maxSlope * 100), steepShare: open ? steep / open : 0, steepAt }, streets: streetsOut, checks, reconciliation, costs };
+  return { ...(site ? { site } : {}), ...(input.grade.balance ? { balance: input.grade.balance } : {}), streetArrows, wallGroups, outlines, map: { x0, y0, cellM, nx, ny, depthM, existingFt, finishedFt }, earthwork, pads, drives, walks, walls, tieIn: { maxSlopePct: round1(maxSlope * 100), steepShare: open ? steep / open : 0, steepAt }, streets: streetsOut, checks, reconciliation, costs };
 }

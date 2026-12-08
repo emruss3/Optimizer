@@ -38,6 +38,18 @@ describe('rough grading stays on the property and off held-out land', () => {
   });
 });
 
+// owner, 12-08: "If you can use it on other areas of the site, we should try that"
+describe('balancing the cut and fill on the open ground', () => {
+  it('raises or lowers the open ground by the balance it is given, and leaves the rest of the rough grading as it was', () => {
+    const plain = roughGraded(survey, 0, 200, 0, 200);
+    const lowered = roughGraded(survey, 0, 200, 0, 200, undefined, undefined, (x: number) => (x > 100 ? -0.5 : 0));
+    expect(lowered(150, 100) - plain(150, 100)).toBeCloseTo(-0.5, 6);
+    expect(lowered(50, 100)).toBeCloseTo(plain(50, 100), 9);
+    // outside the graded window the survey stands, balance or not
+    expect(lowered(-10, 50)).toBe(bumpy(-10, 50));
+  });
+});
+
 describe('each connected paved area on one even surface', () => {
   const lot: Array<[number, number]> = [[10, 10], [60, 10], [60, 40], [10, 40]];
   const aisle: Array<[number, number]> = [[60, 20], [90, 20], [90, 28], [60, 28]];   // touches the lot

@@ -32,6 +32,11 @@ export const STREET_STANDARDS = {
   crownM: 4 * 0.0254,
   /** Curb height behind the gutter (a 6 in standard curb). */
   curbM: 6 * 0.0254,
+  /** The pavement section under streets, alleys, drives and parking: 3 in asphalt on 8 in stone base (the cost set's
+   *  rule_asphalt_in and rule_base_in, from the Classic Craft alley section on The Lanes). The ground is cut to the
+   *  bottom of it, so the earthwork is measured to that subgrade (owner, 12-08: "Make sure you're taking into account the
+   *  cut / fill for the cross section of the roads, alleys, driveways"). */
+  pavementSectionM: (3 + 8) * 0.0254,
   /** The walk and planting strip behind the curb, and their slope toward it (2%). */
   verge: { widthM: 15 * 0.3048, slope: 0.02 },
   /** Cut and fill slopes back to the existing ground: 3 horizontal to 1 vertical (engine grading_tie_in_slope_run). */

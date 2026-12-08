@@ -4399,15 +4399,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   type DesignedStreets = { revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[]; earthwork?: import('./render3d/streetProfileReport').Earthwork | null };
   const readDesignedStreets = useCallback(async (): Promise<DesignedStreets | null> => {
     if (!scene || !topo) return null;
-    const [{ gradeMassingSite }, { designedStreetReports, earthworkTakeoff }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/streetProfileReport'), sheetModelData()]);
+    const [{ gradeMassingSite }, { designedStreetReports }, { gradedEarthwork }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/streetProfileReport'), import('./render3d/gradingReport'), sheetModelData()]);
     const grade = gradeMassingSite(data);
     const lanes = new Set((data.streetLines ?? []).filter(l => l.privateLane).map(l => l.id));
     const names = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? 'Street');
-    // the earthwork of the same grading: finished minus existing, over the plan and its tie-in reach
-    const ring = (q: { polygon: number[][][] }) => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
-    const earthwork = grade && data.terrain ? earthworkTakeoff(data.terrain, grade.terrain,
-      data.polygons.map(ring).filter(r => r.length >= 3),
-      data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3)) : null;
+    // the earthwork of the same grading, from the one takeoff the Grading view and the pro forma use (pavement sections included)
+    const earthwork = grade && data.terrain ? gradedEarthwork(data.terrain, grade.terrain, data.polygons) : null;
     return {
       revision: scene.identity.planRevision ?? null,
       reports: grade?.profiles?.length && data.terrain ? designedStreetReports(grade.profiles, data.terrain.zeroFt, names, lanes) : [],

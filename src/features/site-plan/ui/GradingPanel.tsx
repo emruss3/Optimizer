@@ -312,6 +312,12 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
               <tr className="border-t border-slate-100"><td className="py-1.5 pr-3">Lots, pads and drives</td><td className={td}>{num(ew.cutCy - ew.streetCutCy)} CY</td><td className={td}>{num(ew.fillCy - ew.streetFillCy)} CY</td><td className={td}>{num(ew.netCy - (ew.streetFillCy - ew.streetCutCy))} CY</td></tr>
               <tr className="border-t-2 border-slate-300 font-semibold"><td className="py-1.5 pr-3">Total</td><td className={td}>{num(ew.cutCy)} CY</td><td className={td}>{num(ew.fillCy)} CY</td><td className={td}>{net}</td></tr>
             </tbody></table>
+            {r.balance && (
+              <p className="mt-2 text-xs text-slate-700" data-testid="grading-balance">
+                To use the cut on the site first, the open yards were {r.balance.offsetFt < 0 ? 'lowered' : 'raised'} {Math.abs(r.balance.offsetFt)} ft
+                (net {r.balance.netBeforeCy > 0 ? `${num(r.balance.netBeforeCy)} CY short of fill` : `${num(-r.balance.netBeforeCy)} CY of surplus cut`} before{r.balance.capped ? '; capped at 2 ft, the rest is hauled' : ''}).
+              </p>
+            )}
             <p className="mt-2 text-xs text-slate-700" data-testid="grading-haul">{ew.fillCy > ew.cutCy
               ? <>The site does not balance: <b>{num(ew.fillCy - ew.cutCy)} CY of fill is imported</b>, priced as borrow (TDOT 203-03) beside the cut (excavation, TDOT 203-01).</>
               : ew.cutCy > ew.fillCy

@@ -596,3 +596,20 @@ per load." / "Use $500 / load as a place holder." / "It's a dump truck load."
   not send the switch are priced as before. Tested through PostgREST with the anon key, cold parcel included.
 - The app sends cut and fill with the switch. Osage: $508,454 of earthwork (15,766 CY at the excavation rate) becomes
   $291,927 cut + $98,696 borrow. The Grading tab's cost and wording follow the same method.
+
+## 2026-12-08 · Pavement sections in the earthwork; the cut used on site before hauling
+
+Owner: "If you can use it on other areas of the site, we should try that. Make sure you're taking into account the cut /
+fill for the cross section of the roads, alleys, driveways."
+
+- Streets, alleys, drives and parking are measured to the subgrade under their pavement section, 11 in (3 in asphalt on
+  8 in stone base, the cost set's rule_asphalt_in / rule_base_in). One takeoff (`terrain.gradedEarthwork`) for the
+  Grading view, the street profiles and the pro forma. Osage net import 6,714 -> 2,814 CY; Bowfield 18,558 -> 12,809.
+- Balance on site: after grading, the open yards and open space are raised (surplus cut) or lowered (short of fill) by
+  the net over their area, at most 2 ft, fading to nothing within 20 ft of any building, paving or walk, the property
+  line and held-out land; one correction pass. What the cap leaves is imported or exported and priced. Results: Osage
+  2,814 -> 232 CY (yards lowered 1.3 ft), Delk 480 -> 55, Eatons Creek 1,599 -> 584, Bowfield 12,809 -> 7,276 (capped).
+  The Grading tab states the adjustment.
+- **Fixed a regression from the property hold:** a street running off the property kept its pavement but its curb, walk
+  and strip dropped to the survey (Osage sidewalk cross-slope 3.1% -> 20.3%, Bowfield 112%). The whole street section is
+  built now; the sidewalk checks are back to their earlier values, and the off-site check leaves the street out.
