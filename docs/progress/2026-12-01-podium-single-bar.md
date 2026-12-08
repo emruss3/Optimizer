@@ -724,3 +724,11 @@ take the Grading view's disturbed area and the Utilities view's main lengths. Th
 view and pro forma read is now built from exactly the 3D view's inputs (parcel ring, envelope, access break, front
 edges); the parcel-ring helper moved to `ui/parcelRing.ts` for both. Dev-only readouts (`__render3dEarthwork`,
 `__gradingModel`, `__utilitiesPlan`) make the audit repeatable.
+
+## 2026-12-08 · Apply the previewed homes
+
+Owner: "add the apply button". The 3D "preview only" banner now has **Apply these N homes**: each previewed catalog
+home is committed as a concept study where it passes the same placement check as a hand-picked home; lots whose home
+does not fit keep their pads and are named in the message. One undo step; locked homes and retired designs are left
+alone. Hills Ln: 15 of 16 applied (Lot 11 kept its pad), revision 397a5c9f -> f91526e6; the 3D, the Grading view and the
+pro forma then all read 4,151 CY cut / 4,349 CY fill, and the pro forma's house inventory reads 15 homes, 47,987 SF.

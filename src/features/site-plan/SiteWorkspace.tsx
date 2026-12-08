@@ -87,7 +87,7 @@ import { SfV1Panel } from './ui/SfV1Panel';
 import { EngineWorkingBar, engineWork } from './ui/EngineWorkingBar';
 import { fetchHeightLimitStories } from './api/heightLimit';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
-import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, restoreHomeAssignments, stampHomeAssignment, type HomeAssignment } from './housing/carry';
+import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment, type HomeAssignment } from './housing/carry';
 import { detachedHouses, houseEligibility, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './housing/catalogFit';
 import { isProvisionalPad, placeStarterHomesInBackground, placeStarterHomesWithReport, previewStarterHomesInBackground, type StarterReport, type StarterResult } from './housing/starterHomes';
@@ -4327,6 +4327,29 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       generator: planLineage?.generatorVersion ?? null,
     });
   }, [previewedHomeCount, screenedHomes, parcel.ogc_fid, parcel.geometry, sceneSchemeId, envelopeMeters, neighbors, planLineage?.generatorVersion]);
+  // the previewed catalog homes become the plan's: each re-placed and re-checked on its lot through the same path as a
+  // home picked by hand, all in one revision and one undo step; then the base plan (now carrying them) is shown
+  const applyHomePreview = () => {
+    if (!screenedHomes) return;
+    if (homeLockConflict || isGeneratingLots || elementsRef.current !== elements) { refuseHomeEdit('Let the current plan finish, then apply the preview again.'); return; }
+    const requests = screenedHomes.elements
+      .filter(e => e.properties.housingAssignmentSource === 'preview' && typeof e.properties.housingDesignId === 'string'
+        && !isRetiredHomeDesign(String(e.properties.housingDesignId)))
+      .map(e => ({ designId: String(e.properties.housingDesignId), houseId: e.id }))
+      .filter(r => elements.find(e => e.id === r.houseId)?.properties.housingAssignmentLocked !== true);
+    if (!requests.length) return;
+    const boundary = homeStudioBoundaryRef.current;
+    const height = plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft;
+    // every home that clears the full checks is placed; a lot that does not keeps its pad, and is named
+    const res = commitConceptsWhereTheyFit(requests, elements, boundary, height, ({ houseId, designId }, staged) =>
+      validateHomePlacement(designId, houseId, staged, boundary, height, 'study'));
+    if (!res.applied.length) { refuseHomeEdit(res.skipped.map(x => x.reason).join('; ') || 'No previewed home cleared the checks.'); return; }
+    setHouseStudy(null);
+    const kept = res.skipped.length ? ` ${res.skipped.length} lot${res.skipped.length === 1 ? '' : 's'} kept ${res.skipped.length === 1 ? 'its pad' : 'their pads'}: ${res.skipped.map(x => x.reason).join('; ')}` : '';
+    commitHomeStep(res.elements, res.applied.map(r => ({ ...r, kind: 'concept' as const, lock: false, intent: 'study' as const })),
+      `${res.applied.length} previewed home${res.applied.length === 1 ? '' : 's'} applied to the plan (concept studies).${kept}`);
+    setHomePreviewChoice({ parcel: parcelIdStr, enabled: false });
+  };
   const openHomePreview = () => {
     closeBuildablePlans();
     setPlansWorkspaceOpen(false);
@@ -6370,10 +6393,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             {showHomePreview && !previewComplete && previewedHomeCount > 0 && ' Checking remaining lots…'}
             {showHomePreview && previewedHomeCount > 0 && ` Existing assignments and site checks are unchanged.${!homeHeightKnown ? ' Parcel height limit not verified.' : ''}`}
           </span>
-          <button type="button" className="font-medium underline"
-            onClick={() => showHomePreview ? setHomePreviewChoice({ parcel: parcelIdStr, enabled: false }) : openHomePreview()}>
-            {showHomePreview ? 'Show base plan' : 'Preview compatible homes'}
-          </button>
+          <span className="flex items-center gap-3">
+            {/* make the previewed homes part of the plan, so the 2D, the 3D, the grading, the utilities and the pro forma
+                all carry them (owner, 12-08: "add the apply button") */}
+            {showHomePreview && previewComplete && previewedHomeCount > 0 && (
+              <button type="button" data-testid="apply-home-preview" className="rounded bg-sky-700 px-2 py-0.5 font-semibold text-white hover:bg-sky-800"
+                onClick={applyHomePreview}>
+                Apply these {previewedHomeCount} home{previewedHomeCount === 1 ? '' : 's'}
+              </button>
+            )}
+            <button type="button" className="font-medium underline"
+              onClick={() => showHomePreview ? setHomePreviewChoice({ parcel: parcelIdStr, enabled: false }) : openHomePreview()}>
+              {showHomePreview ? 'Show base plan' : 'Preview compatible homes'}
+            </button>
+          </span>
         </div>
       )}
       {!seedViewOn && !compact3d && <BuiltHeadline metrics={accessAwareMetrics} elements={elements} />}

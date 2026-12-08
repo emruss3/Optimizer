@@ -68,6 +68,32 @@ export function commitConceptBatch(requests: readonly { designId: string; houseI
   return { ok: true, elements: staged, names };
 }
 
+/**
+ * Like commitConceptBatch, but a lot whose home does not clear the full checks is skipped (and said why) instead of
+ * refusing the whole batch: applying a 3D preview places every home that passes (owner, 12-08: "add the apply button";
+ * on 0 Hills Ln one lot of 16 failed the stricter check and blocked the other 15). Each placement sees the homes placed
+ * before it.
+ */
+export function commitConceptsWhereTheyFit(requests: readonly { designId: string; houseId: string }[], elements: Element[],
+  siteBoundary?: Element['geometry'] | null, maxHeightFt?: number | null, validate?: (request: { designId: string; houseId: string }, staged: Element[]) => string | null):
+  { elements: Element[]; applied: Array<{ designId: string; houseId: string }>; names: string[]; skipped: Array<{ houseId: string; reason: string }> } {
+  const seen = new Set<string>();
+  let staged = elements;
+  const applied: Array<{ designId: string; houseId: string }> = [], names: string[] = [], skipped: Array<{ houseId: string; reason: string }> = [];
+  for (const request of requests) {
+    if (seen.has(request.houseId)) continue;
+    seen.add(request.houseId);
+    const reason = validate?.(request, staged);
+    if (reason) { skipped.push({ houseId: request.houseId, reason }); continue; }
+    const next = commitConcept(request.designId, request.houseId, staged, siteBoundary, maxHeightFt);
+    if (!next.ok) { skipped.push({ houseId: request.houseId, reason: next.reason }); continue; }
+    staged = next.elements;
+    applied.push(request);
+    names.push(next.name);
+  }
+  return { elements: staged, applied, names, skipped };
+}
+
 export interface HomeAssignment {
   /** stock: a publisher plan (housing catalogue); concept: an original concept study */
   kind?: 'stock' | 'concept';
