@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { roughGraded, pavedPlanes, GRADE_MAX, type Terrain } from './terrain';
+import { roughGraded, pavedPlanes, GRADE_MAX, LIMIT_BLEND_M, gradingLimitWeight, type Terrain } from './terrain';
 
 // a site sloping 3% east with 0.5 m hummocks every 8 m, the kind of texture a 1 m survey carries
 const bumpy = (x: number, y: number) => 0.03 * x + 0.5 * Math.sin(x / 8 * 2 * Math.PI) * Math.sin(y / 8 * 2 * Math.PI);
@@ -15,6 +15,26 @@ describe('rough grading between the built work (owner, 12-02: "The topography lo
   it('leaves the survey as it is outside the window, and meets it at the edge', () => {
     expect(g(-10, 50)).toBeCloseTo(bumpy(-10, 50), 9);
     expect(g(0.001, 50)).toBeCloseTo(bumpy(0.001, 50), 2);
+  });
+});
+
+// owner, 12-08: the cut/fill map showed grading across the neighbours' land and the held-out hillside
+describe('rough grading stays on the property and off held-out land', () => {
+  const site: Array<[number, number]> = [[20, 20], [180, 20], [180, 180], [20, 180]];
+  const hillside: Array<[number, number]> = [[120, 120], [160, 120], [160, 160], [120, 160]];
+  const g = roughGraded(survey, 0, 200, 0, 200, undefined, { site, keepOut: [hillside] });
+  it('leaves the survey untouched off the property and on the held-out hillside', () => {
+    for (const [x, y] of [[10, 100], [100, 190], [5, 5], [140, 140], [125, 155]] as const) expect(g(x, y)).toBe(bumpy(x, y));
+  });
+  it('still grades the hummocks out well inside the property', () => {
+    let worst = 0;
+    for (let x = 60; x <= 100; x += 2) for (let y = 60; y <= 100; y += 2) worst = Math.max(worst, Math.abs(g(x, y) - 0.03 * x));
+    expect(worst).toBeLessThan(0.1);
+  });
+  it('fades in over 20 ft inside each line, so nothing steps there', () => {
+    expect(gradingLimitWeight({ site }, 20 + LIMIT_BLEND_M / 2, 100)).toBeCloseTo(0.5, 2);
+    expect(gradingLimitWeight({ site }, 100, 100)).toBe(1);
+    expect(gradingLimitWeight({ site, keepOut: [hillside] }, 120 - LIMIT_BLEND_M / 4, 140)).toBeCloseTo(0.25, 2);
   });
 });
 

@@ -26,9 +26,26 @@ describe('the grading report', () => {
     expect(r.drives).toHaveLength(1);
     expect(r.drives[0]!.maxGradePct).toBeCloseTo(10, 0);
     expect(r.checks.find(c => c.id === 'drive.grade')!.pass).toBe(true);
-    expect(r.checks.find(c => c.id === 'pad.engine')!.pass).toBe(true);
+    // the engine's pad levels are a reconciliation between two models, not a design check
+    expect(r.checks.find(c => c.id === 'pad.engine')).toBeUndefined();
+    expect(r.reconciliation.find(x => x.label === 'Pads at the engine elevation')!.agrees).toBe(true);
     expect(r.costs.earthwork).toBe(Math.max(r.earthwork.cutCy, r.earthwork.fillCy) * 30);
     expect(r.map.depthM.some(v => v < -0.5)).toBe(true);
+  });
+
+  it('reports the ground graded off the property, and passes when it stays on it', () => {
+    const base = {
+      existing, grade: { terrain: plane(finishedH), pads: new Map([['h1', 2]]), padList: [], profiles: [], walls: [] },
+      polygons: [house, drive],
+    };
+    // a property line around all the work: nothing graded off it
+    const roomy = gradingReport({ ...base, site: [[-30, -30], [40, -30], [40, 60], [-30, 60], [-30, -30]] });
+    expect(roomy.site!.acres).toBeCloseTo((70 * 90) / 4046.86, 1);
+    expect(roomy.site!.offsiteAcres).toBe(0);
+    expect(roomy.checks.find(c => c.id === 'site.limit')!.pass).toBe(true);
+    // a property line through the house pad: the pad's cut past it is off-site grading
+    const tight = gradingReport({ ...base, site: [[-30, -30], [40, -30], [40, 24], [-30, 24], [-30, -30]] });
+    expect(tight.site!.offsiteAcres).toBeGreaterThan(0);
   });
 
   it('finds steps and steep cross-slopes in a sidewalk, and a driveway over 12%', () => {
