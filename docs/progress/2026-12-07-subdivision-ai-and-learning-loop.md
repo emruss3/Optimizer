@@ -174,3 +174,37 @@ Live 2026-12-08 after the owner approved it.
   security-definer function.
 - Checked as a signed-out user (`training.fn_anon_rpc`): 2622 W Heiman returns 129 homes, the `perpendicular:exact` scheme,
   153,010 sf. The plan notes "your notes gave 121 homes; this scheme gives 129".
+
+## 2026-12-08: apartment parking drawn as real stall rows (built, off)
+
+Owner, on 2622 W Heiman: "This parking plan isn't logical."
+
+- What was wrong: the engine draws parking as 18-ft ribbons that wrap around buildings and drives, then labels each one with
+  a stall count worked out from its area. The app's own stall check found 0 whole 9 x 18 stalls opening onto an aisle on
+  Heiman, against 193 claimed. Separately, `parking.stalls` held only the last bay's count, which is where "39 in the engine
+  summary" came from.
+- `fn_mf_parking_field`: the parking area is the parcel minus the side setback, the buildings plus a 6-ft walk, and the
+  amenity. It is filled with double-loaded modules (stall depth + aisle + stall depth, from the brief) and one spine aisle
+  from the old drive's street entry. Every stall is a whole 9 x 18 rectangle that opens onto the connected network. It tries
+  the frontage and building directions, turned 0 and 90 degrees, at 4 module offsets, and keeps the layout with the most
+  stalls.
+- `fn_mf_apply_parking_field`:
+  - Keeps the stalls nearest the buildings until the homes' requirement plus a 2% reserve is met, with the aisles that serve
+    them and the spine as far as they reach.
+  - Bays are runs of 3 or more stalls in a row, each with its own count, and the plan's totals are the sum of the bays.
+  - Gate: the swap is kept only when it fails no more layout rules than the plan it replaces.
+  - It is wired into the app function, but off (`mf_parking_field.live = false`).
+- Heiman (image `img/2026-12-08-heiman-parking-field.png`): 198 whole stalls on double-loaded aisles, 129 homes. Same 3 soft
+  fails as before: pavement share, open land share, usable green.
+- Run `mo6_1208` against `mo2_1208` (53 apartment parcels, both with the most-homes setting on):
+  - Field applied on 15 parcels.
+  - Gate refused it on 8.
+  - The rest were not eligible: structured parking, or no street entry on the old drive.
+  - Layout-rule fails: 15 = 15, none worse.
+  - Homes: 4,298 -> 4,320. 2 parcels gained, where the real field holds more stalls. 1 lost 3 homes (598004: 29 stalls
+    claimed, 24 real).
+- Not yet:
+  - Dead-end aisles get no turnaround.
+  - The 8 gated parcels: their fails are mostly pavement per stall on small sites and fire reach where the old drives
+    served the buildings.
+  - Parcels whose old drive has no street entry.
