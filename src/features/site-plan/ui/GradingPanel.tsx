@@ -127,7 +127,9 @@ export function GradingPlanMap({ report, width = 520 }: { report: GradingReport;
     const toPx = (p: [number, number]) => [(p[0] - map.x0) * scale, height - (p[1] - map.y0) * scale] as const;
     const gridPx = (gi: number, gj: number) => [(gi + 0.5) * map.cellM * scale, height - (gj + 0.5) * map.cellM * scale] as const;
     const ring = (r: Array<[number, number]>) => { ctx.beginPath(); r.forEach((p, k) => { const [x, y] = toPx(p); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); };
-    for (const o of report.outlines) if (o.kind === 'paved' && o.ring.length >= 3) { ring(o.ring); ctx.fillStyle = '#eceff3'; ctx.fill(); ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 0.7; ctx.stroke(); }
+    // a loop street's island is a hole in its paving: drawn with the paving, filled even-odd, so it stays ground
+    const shape = (o: { ring: Array<[number, number]>; holes?: Array<Array<[number, number]>> }) => { ring(o.ring); for (const hole of o.holes ?? []) hole.forEach((p, k) => { const [x, y] = toPx(p); if (k) ctx.lineTo(x, y); else { ctx.closePath(); ctx.moveTo(x, y); } }); ctx.closePath(); };
+    for (const o of report.outlines) if (o.kind === 'paved' && o.ring.length >= 3) { shape(o); ctx.fillStyle = '#eceff3'; ctx.fill('evenodd'); ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 0.7; ctx.stroke(); }
     for (const o of report.outlines) if (o.kind === 'other' && o.ring.length >= 3) { ring(o.ring); ctx.strokeStyle = '#d1d5db'; ctx.lineWidth = 0.6; ctx.stroke(); }
     // one reading of the graded surface for this sheet and the 2D plan's Grading layer
     const overlay = gradingOverlay(report, p => { const [x, y] = toPx(p); return [x, y]; });

@@ -35,7 +35,9 @@ export function UtilitiesMap({ report, plan, width = 860 }: { report: GradingRep
     const path = (pts: Array<[number, number]>, close = false) => { ctx.beginPath(); pts.forEach((p, k) => { const [x, y] = toPx(p); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); if (close) ctx.closePath(); };
     for (const o of report.outlines) if (o.ring.length >= 3) {
       path(o.ring, true);
-      if (o.kind === 'paved') { ctx.fillStyle = '#f1f5f9'; ctx.fill(); ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 0.7; ctx.stroke(); }
+      // a loop street's island is a hole in its paving (filled even-odd, so it stays ground)
+      for (const hole of o.holes ?? []) { hole.forEach((p, k) => { const [x, y] = toPx(p); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.closePath(); }
+      if (o.kind === 'paved') { ctx.fillStyle = '#f1f5f9'; ctx.fill('evenodd'); ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 0.7; ctx.stroke(); }
       else if (o.kind === 'building') { ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.1; ctx.stroke(); }
       else { ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 0.6; ctx.stroke(); }
     }

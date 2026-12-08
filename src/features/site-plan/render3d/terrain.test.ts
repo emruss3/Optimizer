@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, GRADE_MAX, TIE_IN_RUN, retainingWallTakeoff, type Terrain } from './terrain';
+import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, retainingWallTakeoff, type Terrain } from './terrain';
 import type { MassingData } from '../ui/massingData';
 import { FT } from './shots';
 import type { ParcelTopo } from '../api/parcelTopo';
@@ -290,5 +290,32 @@ describe('a house on the public street (4701 Bowfield: drives at up to 29% from 
     // the ground under the house averages 3 m up; the 6.5 m drive allows 0.78 m at 12%
     expect(pad - mouth).toBeLessThanOrEqual(0.12 * 6.5 + 0.02);
     for (let y = 0.5; y < 6; y += 0.5) expect(Math.abs(g.terrain.heightAt(15, y + 0.5) - g.terrain.heightAt(15, y)) / 0.5).toBeLessThanOrEqual(0.125);
+  });
+});
+
+describe('a loop street\'s island is ground, not pavement (4701 Bowfield: a 106,101 SF island graded and taken off as street)', () => {
+  // a 5% slope rising north; a loop: a 60 m square of paving with a 40 m island, its centreline round the middle of the ring
+  const slope = { heightAt: (_x: number, y: number) => 0.05 * y, outside: () => 0, zeroFt: 500, elevationFt: (_x: number, y: number) => 500 + (0.05 * y) / FT, source: 'test', samples: 100 } as unknown as Terrain;
+  const sq = (a: number, b: number) => [[a, a], [b, a], [b, b], [a, b], [a, a]];
+  const data = {
+    terrain: slope, structures: [], walks: [], slabs: [],
+    streetLines: [{ id: 'loop:cl0', path: [[5, 5], [55, 5], [55, 55], [5, 55], [5, 5]] }],
+    polygons: [{ id: 'loop', kind: 'street', polygon: [sq(0, 60), sq(10, 50)] }],
+  } as unknown as MassingData;
+
+  it('keeps the island\'s ground and gives it a curb, where the crowned street used to run across it', () => {
+    const g = gradeMassingSite(data)!;
+    // deep in the island, beyond the verge and its tie-in: the survey (it was swept with the street's section)
+    expect(g.terrain.heightAt(30, 30)).toBeCloseTo(slope.heightAt(30, 30), 1);
+    // just inside the island's edge, the verge stands a curb above the street beside it
+    expect(g.terrain.heightAt(30, 10.5) - g.terrain.heightAt(30, 9.5)).toBeGreaterThan(0.1);
+  });
+
+  it('measures the island as ground in the earthwork, not cut to the pavement section', () => {
+    const g = gradeMassingSite(data)!;
+    const holed = gradedEarthwork(slope, g.terrain, data.polygons);
+    const filled = gradedEarthwork(slope, g.terrain, [{ kind: 'street', polygon: [sq(0, 60)] }]);
+    // the 1,600 m² island under an 11 in section would add some 450 m³ (590 CY) of cut
+    expect(filled.cutCy - holed.cutCy).toBeGreaterThan(400);
   });
 });

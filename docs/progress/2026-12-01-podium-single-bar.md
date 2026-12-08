@@ -743,3 +743,21 @@ street end, as a lot on a new street is held to its sidewalk. Bowfield: steepest
 Tried and reverted: blending the street level through the inside of bends and junctions to remove the sidewalk steps
 (Hills Ln 2, Osage 3). Every variant made running grades or cross-slopes worse on Osage's 10% streets; the steps are the
 two legs' level difference at a corner, which wants a graded curb return, not a blend.
+
+## 2026-12-08 · A loop street's island is ground, not pavement
+
+The subdivision's loop streets come as one paving polygon with a hole: the island inside the loop, with its lots. The
+grading, the earthwork and the paving takeoff read only the outer ring, so the island was swept with the street's
+crowned section (its houses' ground included), cut to the 11 in pavement section and taken off as asphalt. They now
+respect the hole: the island keeps its ground behind a curb, its lots are graded as lots, and the Grading and Utilities
+sheets draw it as ground. Every drive's pad is also held within 12% of the drive's own street end (an island house took
+its pad from the leg of the loop nearest its middle, its drive climbing at up to 49% from the leg it meets).
+
+| | Island | Paving taken off | Asphalt line (live engine) |
+|---|---|---|---|
+| 4701 Bowfield | 106,101 SF | 172,536 -> 66,435 SF | $378,915 -> $145,901 |
+| 2601 Osage | 59,977 SF | 117,231 -> 57,254 SF | $257,457 -> $125,738 |
+
+Bowfield: steepest drive 12.2% (passes), import 8,227 CY. Osage: the engine's own retaining walls on the island (8.1 ft
+and 5.1 ft), hidden while the island was graded as street, now show: 9 walls over 4 ft (was 4), 5,515 SF of face.
+Hills Ln is unchanged; the Grading view and the pro forma still send identical cut, fill and walls.

@@ -5,7 +5,7 @@
  * (fn_site_cost behind p_plan.site_takeoff = 'plan'); storm drainage and street lights stay on its takeoff rules.
  */
 import type { MassingData } from '../ui/massingData';
-import { GRADED_KINDS, type Grade } from './terrain';
+import { GRADED_KINDS, holesOfPolygon, type Grade } from './terrain';
 import { utilitiesPlan, type UtilitiesPlan } from './utilitiesPlan';
 
 const SQFT_PER_M2 = 10.7639;
@@ -49,7 +49,8 @@ export function planUtilities(data: MassingData, grade: Grade, label: (id: strin
  *  public street, every walk drawn, and the utilities takeoff. Null without designed streets to lay utilities along. */
 export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan | null = planUtilities(data, grade)): SiteTakeoff | null {
   if (!plan || (!(grade.profiles?.length) && !plan.sewer.laterals.length)) return null;
-  const paveM2 = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? '')).reduce((t, q) => t + area(ringOf(q)), 0);
+  // less the holes: the island inside a loop street is lawn (4701 Bowfield: 106,101 SF taken off as paving)
+  const paveM2 = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? '')).reduce((t, q) => t + area(ringOf(q)) - holesOfPolygon(q).reduce((h, r) => h + area(r), 0), 0);
   const curbM = (data.streetLines ?? []).filter(l => !l.privateLane).reduce((t, l) => t + 2 * pathLength(l.path), 0);
   const walkM2 = (data.walks ?? []).filter(w => !w.strip).reduce((t, w) => t + pathLength(w.path) * w.widthM, 0);
   const q = plan.quantities;
