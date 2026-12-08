@@ -138,3 +138,32 @@ Snapshot: `supabase/engine_snapshots/sf_ai_design_learning_cycle_2026-12-07.sql`
     house placement, not the drive.
   - 17 houses that cannot be turned square without leaving their setbacks.
 - Release `sf_finish_drives_and_front_dir_20261208`; drift empty. Source: `supabase/engine_snapshots/sf_finish_drives_front_dir_2026-12-08.sql`.
+
+## 2026-12-08: apartments, most homes first (switch built, off)
+
+The owner's case is 2622 W Heiman (RM40, 3.25 ac, 129 homes legal). The app shows 102. Three things held it there:
+
+- `fn_mf_solve_core` builds the floor-area corner of the max-buildout frontier: 102 homes averaging 1,550 sf. The other corner is
+  129 homes averaging 950 sf.
+- `fn_mf_unit_mix` picks the mix with the highest NOI. It does not pick the mix with the most homes.
+- The owner's note (3 perpendicular bars, 65 ft deep) is realized through the cached model massing. That version tops out at
+  112,762 sf.
+
+The change sits behind `training.ai_config` `mf_objective` (`gsf` = current behavior; `units`), or guc `mf.objective`:
+
+- `fn_mf_solve_core`: build the units corner, using its parking ratio.
+- `fn_mf_unit_mix`: most homes first, then NOI.
+- `fn_mf_ai_realize`: try every step, and keep the most homes.
+- `fn_mf_units_first_pick`, new, called in the app function after the notes are applied: compare against the engine
+  schemes in `mf_units_regimes`. It never accepts more failed layout rules. A plan steered by notes stays when it is within
+  0.98 of the best.
+
+Measured with run `mo1_1208`: the app call both ways on the 58 cached apartment parcels.
+
+- 52 drew both ways; 6 failed both ways.
+- Homes: 4,384 -> 4,759. 30 parcels gained, none lost.
+- Layout-rule fails: 18 -> 16, none worse.
+- 2622 W Heiman: 105 -> 129.
+- Tries are not equal: the units path solves up to 4 more schemes.
+
+Still off: turning it on changes the homes shown on every apartment parcel and needs the owner's go-ahead.
