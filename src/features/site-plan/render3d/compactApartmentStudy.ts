@@ -154,7 +154,7 @@ function compute(building: SceneBuilding, allowWrap: boolean): CompactApartmentS
   }));
   let remaining = target, liftUsed=false;
   for (const [i, span] of spans.entries()) {
-    const row = memo[i]!.get(remainingKey(remaining)*2+Number(liftUsed))?.row;
+    const row: Row | undefined = memo[i]!.get(remainingKey(remaining)*2+Number(liftUsed))?.row;
     if (!row) break;
     remaining = remaining.map((n, t) => n - row.counts[t]!);
     liftUsed=i%3===0&&row.wrap;
