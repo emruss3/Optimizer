@@ -23,8 +23,25 @@ export function apartmentFloorArea(plate:StudyPlate, floorId:string) {
     ...plate.services.map((ring,i)=>({id:`${floorId}:service:${i}`,part:'service' as const,ring})),
   ];
   if(!plate.footprint.length)return null;
+  // Work in the building frame so numerically identical shared edges meet.
+  // Rotated bars can differ by a few ulps after the plan's round trip to feet.
+  // Millifoot precision remains well below the ledger's area tolerances.
+  const shell=plate.footprint[0]?.[0];
+  if(!shell?.length)return null;
+  const [ox,oy]=shell[0]!;
+  const edge=shell.reduce((longest,a,i)=>{
+    const b=shell[(i+1)%shell.length]!;
+    const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+    return length>longest.length?{dx,dy,length}:longest;
+  },{dx:0,dy:0,length:0});
+  if(!edge.length)return null;
+  const c=edge.dx/edge.length,s=edge.dy/edge.length;
+  const snap=(n:number)=>Math.round(n*1000)/1000;
+  const frame=([x,y]:Pt):Pt=>[snap((x-ox)*c+(y-oy)*s),snap((y-oy)*c-(x-ox)*s)];
   try{
-    const footprint=clipping.union(plate.footprint);
+    const footprint=clipping.union(plate.footprint.map(poly=>poly.map(r=>r.map(frame))));
+    const originalGross=area(plate.footprint);
+    if(Math.abs(originalGross-area(footprint))>Math.max(.1,originalGross*.00005))return null;
     const grossSf=area(footprint);
     if(!grossSf)return null;
     const issues:{id:string;reason:string;areaSf?:number}[]=plate.units.filter(u=>!u.fit)
@@ -33,8 +50,9 @@ export function apartmentFloorArea(plate:StudyPlate, floorId:string) {
     const clippedByPart:Record<Row['part'],MultiPolygon[]>={unit:[],corridor:[],core:[],service:[]};
     const unitShapes:{id:string;shape:MultiPolygon}[]=[];
     for(const row of rows) {
-      const shape=clipping.intersection(footprint,occupied(row.ring));
-      const outside=area(occupied(row.ring))-area(shape);
+      const framed=occupied(row.ring.map(frame));
+      const shape=clipping.intersection(footprint,framed);
+      const outside=area(framed)-area(shape);
       if(outside>.10)issues.push({id:row.id,reason:'Outside the gross floor boundary',areaSf:outside});
       if(shape.length) {
         clippedByPart[row.part].push(shape);

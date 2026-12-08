@@ -12,6 +12,8 @@ import type { Pt } from '../scene/frame';
 import { buildingLevels, buildStackParking, garageOverlaidBy, parkingStackLevel, type StackLevel } from './buildingStack';
 import { reviewLevelData, type GarageReviewModel } from './garageReview';
 import { makeUnitStudy } from './unitStudy';
+import { rectangularApartmentSchedule } from './rectangularApartmentSchedule';
+import { ordinaryIbc2024ReturnStair } from './multifamilyFloorRoutes';
 import { compactApartmentRecoveryStudy, compactApartmentStudy } from './compactApartmentStudy';
 import { apartmentWindowElevations, floorWindowSpans } from './apartmentWindowElevation';
 import { DimensionedUnitPlan } from './UnitStudyView';
@@ -66,6 +68,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const [compareCompact,setCompareCompact]=useState(false);
   const [tryWrap,setTryWrap]=useState(false);
   const [tryRecovery,setTryRecovery]=useState(false);
+  const [tryFrontage,setTryFrontage]=useState(false);
   const [showDoorRoutes,setShowDoorRoutes]=useState(false);
   const [showSiteRoutes,setShowSiteRoutes]=useState(false);
   const [egressGround,setEgressGround]=useState<{status:'loading'|'done';data:SectionGround|null}|null>(null);
@@ -105,23 +108,29 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
     ? compactApartmentRecoveryStudy(building,scene.identity.planRevision):null,[building,compareCompact,canStudyCompact,tryRecovery,scene.identity.planRevision]);
   const originalCompact=useMemo(()=>building&&compareCompact&&canStudyCompact ? compactApartmentStudy(building,tryWrap):null,[building,compareCompact,canStudyCompact,tryWrap]);
   const compact=tryRecovery?recovery?.study??null:originalCompact;
+  const canStudyFrontage=!!building?.unitMix?.length&&building.floors.value===5&&building.parkingLevels===0&&!garage;
+  const frontageStudy=useMemo(()=>building&&tryFrontage&&canStudyFrontage ? rectangularApartmentSchedule(building,{
+    parentRevision:scene.identity.planRevision,stair:ordinaryIbc2024ReturnStair,lobbyWidthFt:16,maxHomesPerFloor:14,
+  }):null,[building,tryFrontage,canStudyFrontage,scene.identity.planRevision]);
+  const studyFloors=frontageStudy?.floors??compact?.floors;
+  const siteDraft=frontageStudy?.routes??recovery?.study.doorRoutes;
   const residentialIndex=levels.filter(l=>l.kind==='housing').indexOf(level!);
-  const plate=compact?.floors[residentialIndex]??typicalPlate;
-  const draftedRoutes=compact?.doorRoutes[residentialIndex];
-  const interiorRoutes=useMemo(()=>showDoorRoutes&&recovery?recovery.study.doorRoutes.map(f=>f?.checkUnitTravel()??null):[],
-    [showDoorRoutes,recovery]);
+  const plate=studyFloors?.[residentialIndex]??typicalPlate;
+  const draftedRoutes=frontageStudy?.routes[residentialIndex]??compact?.doorRoutes[residentialIndex];
+  const interiorRoutes=useMemo(()=>showDoorRoutes&&siteDraft?siteDraft.map(f=>f?.checkUnitTravel()??null):[],
+    [showDoorRoutes,siteDraft]);
   useEffect(()=>{
-    if(!showSiteRoutes||!recovery)return;
+    if(!showSiteRoutes||!siteDraft)return;
     let current=true;
     setEgressGround({status:'loading',data:null});
     (readEgressGround?.()??Promise.resolve(null)).then(data=>{
       if(current)setEgressGround({status:'done',data});
     },()=>{if(current)setEgressGround({status:'done',data:null});});
     return ()=>{current=false;};
-  },[showSiteRoutes,recovery,readEgressGround]);
+  },[showSiteRoutes,siteDraft,readEgressGround]);
   const siteDischarge=useMemo(()=>{
-    if(!recovery||!building||!showSiteRoutes||!reviewModel?.frontageLine||reviewModel.frontageSource!=='mapped')return null;
-    const departures=recovery.study.doorRoutes[0]?.stairDoors.flatMap(d=>d.exterior?[d.exterior]:[])??[];
+    if(!siteDraft||!building||!showSiteRoutes||!reviewModel?.frontageLine||reviewModel.frontageSource!=='mapped')return null;
+    const departures=siteDraft[0]?.stairDoors.flatMap(d=>d.exterior?[d.exterior]:[])??[];
     if(departures.length!==2)return null;
     const obstacles=scene.features.filter(f=>f.role==='building'||f.role==='parking'||
       /wetland|floodway|retaining wall|no.build/i.test(f.name)).flatMap(f=>f.polygons);
@@ -134,27 +143,27 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
     // Show a design clue when the strict route is blocked. Only flag this
     // alternative when it actually crosses a recorded drive. It cannot pass.
     const alternate=study.routes.some(r=>!r.path.length)&&drives.length?modelSiteDischarge({...input,obstacles}):null;
-    const authored=meharryGradedDischarge({parcelId:scene.identity.parcelId,revision:scene.identity.planRevision,
-      frame:scene.frame,parcel:input.parcel,frontage:input.frontage,footprintsAndParking:obstacles,drives,departures});
+    const authored=recovery?meharryGradedDischarge({parcelId:scene.identity.parcelId,revision:scene.identity.planRevision,
+      frame:scene.frame,parcel:input.parcel,frontage:input.frontage,footprintsAndParking:obstacles,drives,departures}):null;
     return {...study,authored,crossingCandidates:(alternate?.routes??[]).filter((r,i)=>
       !study.routes[i]?.path.length&&r.stations.some(({at:[x,y]})=>drives.some(poly=>pointInPolygon(x,y,poly))))};
-  },[recovery,building,showSiteRoutes,reviewModel,scene,egressGround]);
+  },[siteDraft,recovery,building,showSiteRoutes,reviewModel,scene,egressGround]);
   const [showAreaLedger,setShowAreaLedger]=useState(false);
   const floorAreas=useMemo(()=>{
     if(!showAreaLedger||!building)return [];
     const housing=levels.filter(l=>l.kind==='housing');
     return housing.map((l,i)=>{
-      const floor=compact?.floors[i]??typicalPlate;
+      const floor=studyFloors?.[i]??typicalPlate;
       return floor?apartmentFloorArea(floor,l.id):null;
     });
-  },[showAreaLedger,building,levels,compact,typicalPlate]);
+  },[showAreaLedger,building,levels,studyFloors,typicalPlate]);
   const floorAreaLedger=floorAreas[residentialIndex];
   const grossCheck=building&&building.parkingLevels===0&&floorAreaLedger
     ? reconcileApartmentGross(floorAreas,building.grossSqFt?.value??null,building.floors.value):null;
   const geometryEgress=useMemo(()=>compact?.egress[residentialIndex]??(plate?apartmentStudyEgress(plate):null),[compact,plate,residentialIndex]);
-  const studyDrawing=!!compact&&level?.kind==='housing';
+  const studyDrawing=!!studyFloors&&level?.kind==='housing';
   const apertures=useMemo(()=>plate&&studyDrawing?floorWindowSpans(plate):[],[plate,studyDrawing]);
-  const elevations=useMemo(()=>showFacade&&compact?apartmentWindowElevations(compact.floors):[],[showFacade,compact]);
+  const elevations=useMemo(()=>showFacade&&studyFloors?apartmentWindowElevations(studyFloors):[],[showFacade,studyFloors]);
   const pick=(l:StackLevel)=>{setFloor(l.id);setUnit(null);setStall(null);setArrivalRoute(null);if(l.kind==='parking')onParkingFloorChange?.(l.id);};
   function floorKeys(event:KeyboardEvent<HTMLButtonElement>,id:string){
     const i=listed.findIndex(l=>l.id===id);
@@ -411,7 +420,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
     txt(stack?790:44,160,`${isSection?'Elevation diagram':defaultPlan} · ${titleLine}`,19,ink,true);
     drawing(active,stack?780:34,stack?704:1450);
     txt(28,827,`Scheme ${scene.identity.schemeId} · revision ${scene.identity.planRevision} · ${titleLine} · ${new Date().toISOString().slice(0,10)} UTC`,14,ink,true);
-    const status=parkingDetails?[...(parkingCountLine?[parkingCountLine.join('')]:[]),parkingDetails.status,...(walk?[parkingDetails.residentStatus]:[])]:[studyDrawing?`Compact geometry study · ${compact!.fitted} of ${compact!.target} scheduled units · unpriced.`:arrivalDetails?.status??(plate?'Representative plate · not a story-specific drawing.':'Floor plan not modeled.'),...(!garages.length?['No garage modeled for this scheme.']:[])];
+    const status=parkingDetails?[...(parkingCountLine?[parkingCountLine.join('')]:[]),parkingDetails.status,...(walk?[parkingDetails.residentStatus]:[])]:[frontageStudy?`Frontage floor study · ${frontageStudy.modeledHomes} of ${frontageStudy.targetHomes} scheduled units · unpriced.`:compact&&studyDrawing?`Compact geometry study · ${compact!.fitted} of ${compact!.target} scheduled units · unpriced.`:arrivalDetails?.status??(plate?'Representative plate · not a story-specific drawing.':'Floor plan not modeled.'),...(!garages.length?['No garage modeled for this scheme.']:[])];
     const coreNote=transferPoints?`${coreCaption(activeTransfer?.coreKind)} transfer shown between recorded landings.`:
       parkingDetails?'Apartment stair or elevator connection not modeled.':
       plate?.cores.length?'Concept core reservations. Connections to the garage are not assumed.':null;
@@ -530,8 +539,13 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
               </select>}
             </>}
             {level?.kind==='housing'&&canStudyCompact&&<button type="button" className={button}
-              aria-pressed={compareCompact} onClick={()=>{setCompareCompact(!compareCompact);setTryRecovery(false);setShowDoorRoutes(false);setShowSiteRoutes(false);setShowFacade(false);setUnit(null);setTab('plan');}}>
+              aria-pressed={compareCompact} onClick={()=>{setCompareCompact(!compareCompact);setTryFrontage(false);setTryRecovery(false);setShowDoorRoutes(false);setShowSiteRoutes(false);setShowFacade(false);setUnit(null);setTab('plan');}}>
               {compareCompact?'Return to typical floor':'Study individual floors'}
+            </button>}
+            {level?.kind==='housing'&&canStudyFrontage&&<button type="button" className={button}
+              aria-pressed={tryFrontage} onClick={()=>{setTryFrontage(v=>!v);setCompareCompact(false);setTryRecovery(false);
+                setShowDoorRoutes(false);setShowSiteRoutes(false);setShowFacade(false);setUnit(null);setTab('plan');}}>
+              {tryFrontage?'Return to typical floor':'Study frontage floor schedule'}
             </button>}
             {compareCompact&&canStudyCompact&&level?.kind==='housing'&&<button type="button" className={button}
               aria-pressed={tryRecovery} onClick={()=>{setTryRecovery(v=>!v);setShowSiteRoutes(false);setUnit(null);setShowFacade(false);}}>
@@ -539,11 +553,11 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
             </button>}
             {draftedRoutes&&<button type="button" className={button} aria-pressed={showDoorRoutes}
               onClick={()=>{setShowDoorRoutes(v=>!v);setShowFacade(false);setUnit(null);}}>Draw unit doors to stairs</button>}
-            {recovery&&level?.kind==='housing'&&<button type="button" className={button} aria-pressed={showSiteRoutes}
+            {siteDraft&&level?.kind==='housing'&&<button type="button" className={button} aria-pressed={showSiteRoutes}
               onClick={()=>{setShowSiteRoutes(v=>!v);setShowFacade(false);setUnit(null);}}>Model both exits to mapped frontage</button>}
             {studyDrawing&&<>
-              <button type="button" className={button} aria-pressed={tryWrap}
-                onClick={()=>{setTryWrap(v=>!v);setUnit(null);}}>Test wraparound 2-beds</button>
+              {compact&&<button type="button" className={button} aria-pressed={tryWrap}
+                onClick={()=>{setTryWrap(v=>!v);setUnit(null);}}>Test wraparound 2-beds</button>}
               <button type="button" className={button} aria-pressed={showFacade}
                 onClick={()=>{setShowFacade(v=>!v);setUnit(null);}}>Exterior window alignment</button>
             </>}
@@ -675,7 +689,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                 In-unit centerline study · {interiorRoutes.reduce((n,f)=>n+(f?.complete??0),0)} units have paths from every sampled room corner to their entry.
                 Finished clearances and obstructions are not verified.
               </p>}
-              {showSiteRoutes&&recovery&&<div data-testid="site-egress-study">
+              {showSiteRoutes&&siteDraft&&<div data-testid="site-egress-study">
                 {egressGround?.status==='loading'&&<p>Loading the planner’s terrain and designed grades…</p>}
                 {!siteDischarge&&<p>No route test. Two exterior departures and mapped frontage are required.</p>}
                 {siteDischarge?.routes.map((r,i)=><p key={r.id}>Exit {i+1} · {r.path.length>1?
@@ -691,6 +705,12 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                   <p>Concept only. {siteDischarge.authored.remaining.join(' · ')}. Not used for underwriting.</p>
                 </section>}
                 <p>{siteDischarge?.groundSource??'Terrain unavailable'} · conceptual routes only. Frontage does not verify the public sidewalk, exit protection or finished grades.</p>
+              </div>}
+              {tryFrontage&&canStudyFrontage&&!frontageStudy&&<p>This study needs a supported rectangular footprint, story heights and unit mix. The typical floor remains shown.</p>}
+              {studyDrawing&&frontageStudy&&<div data-testid="frontage-apartment-summary">
+                <p><strong>Separate frontage study</strong> · {frontageStudy.modeledHomes} of {frontageStudy.targetHomes} scheduled units fit across five drawn floors. This floor shows {plate?.units.filter(u=>u.fit).length??0} fits.</p>
+                <p>Revision {frontageStudy.parentRevision} · unchanged exterior footprint. Floor counts {frontageStudy.floors.map(f=>f.units.filter(u=>u.fit).length).join(' / ')}.</p>
+                <p>Unpriced concept. Draft stair approaches and window positions are modeled. Site discharge, wet-stack alignment, finished accessibility, height applicability and approvals are not verified.</p>
               </div>}
               {studyDrawing&&compact&&<div data-testid="compact-apartment-summary">
                 <p><strong>Compact study · Floor {residentialIndex+1}</strong> · {plate?.units.filter(u=>u.fit).length??0} room fits on this floor. {compact.fitted} of {compact.target} scheduled units across all four floors.</p>

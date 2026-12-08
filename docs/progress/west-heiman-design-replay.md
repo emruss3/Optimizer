@@ -50,3 +50,42 @@ a model screen, not a turning study or a curb-cut, grade or permit approval.
 The replay asserts these distinctions and generates per-building/story IDs,
 room/opening counts and gross-floor allocation status without saving metadata
 or treating repeated typical rooms as an authored project schedule.
+
+## Separate five-floor frontage study
+
+Building Stack now has an opt-in **Study frontage floor schedule** for the
+supported five-story rectangle. It leaves the selected site plan, program,
+exports used for underwriting, and prices unchanged. The study uses the
+same exterior footprint, sightline-aligned exterior openings, a ground
+lobby reservation, two vertically aligned stair boxes, and one elevator
+bank reservation. Story levels follow the scene's height assumptions.
+The area ledger now clips rotated plates in a millifoot-aligned building
+frame and rejects significant shell drift. The frontage gross sum is
+71,633.89 SF vs. 71,630 SF in the source schedule.
+
+Replay of 2600 W Heiman reproduced the original 122-stall geometry and
+modeled mapped-frontage access for vehicles. The authoring study compares
+bounded floor recipes inside that unchanged footprint:
+
+| Recipe | Room fits | Ground to top | Studio / 1BR / 2BR / 3BR |
+| --- | ---: | --- | --- |
+| Balanced, shown in Building Stack | 70 | 14 / 14 / 14 / 14 / 14 | 10 / 36 / 23 / 1 |
+| Higher count in this search | 71 | 15 / 15 / 15 / 15 / 11 | 10 / 38 / 22 / 1 |
+| Less balanced, default cap | 69 | 18 / 16 / 15 / 11 / 9 | 10 / 38 / 17 / 4 |
+
+The balanced candidate trades one modeled home for an even floor count.
+It does not claim aligned plumbing, a validated rent mix, independently
+required parking for the revised program, or optimal yield. All 70 entries
+connect to both drafted stair doors and all 70 have modeled centerline
+paths from sampled room corners. Every modeled window maps to the elevation.
+
+The pedestrian discharge replay uses the recorded parcel, primary mapped
+frontage, vehicle pavement, and existing-terrain samples. One exterior
+stair has no clear route without a possible designed drive crossing.
+The other route has about 3.43% modeled cross slope. Moving the cores to
+opposite banks does not clear those screens. An existing-terrain sample is
+not a designed curb, accessible path or public sidewalk tie. Rework both
+connections with the available terrain and proposed spot grades, check
+the finished doors/landings and service stacks, and only then reconcile
+the accepted revised program with the conditional pro forma. The 70-unit
+study is not a saved, priced, or permit-verified option.
