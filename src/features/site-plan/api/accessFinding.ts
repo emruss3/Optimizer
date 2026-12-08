@@ -114,8 +114,8 @@ export function accessFinding(input: {
       state: 'needs_verification',
       headline: PARKING_NOT_REACHABLE,
       why: drives.stallsServed != null && drives.stallsStriped != null
-        ? `${short} of ${drives.bays} parking bay${drives.bays === 1 ? '' : 's'} ${short === 1 ? 'has' : 'have'} no traversable drive to the street. Striped count stays visible; ${drives.stallsServed} of ${drives.stallsStriped} stalls count as usable.`
-        : `${short} of ${drives.bays} parking bay${drives.bays === 1 ? '' : 's'} ${short === 1 ? 'has' : 'have'} no traversable drive to the street. Striped count stays visible; only curb-reachable bays count toward usable supply.`,
+        ? `${short} of ${drives.bays} parking bay${drives.bays === 1 ? '' : 's'} ${short === 1 ? 'has' : 'have'} no traversable drive to the street. Striped count stays visible; ${drives.stallsServed} of ${drives.stallsStriped} striped stalls are on reachable bays.`
+        : `${short} of ${drives.bays} parking bay${drives.bays === 1 ? '' : 's'} ${short === 1 ? 'has' : 'have'} no traversable drive to the street. Striped count stays visible; only curb-reachable bays are included in this reachability count.`,
       clears: [JOIN, CURB],
     };
   }
@@ -137,8 +137,9 @@ export function accessFinding(input: {
  * corrected in place. Nothing changes when the access was not checked or some bay is reached.
  */
 export function reconcileBasisAccess(basis: string, access: { evaluated?: boolean; bays: number; served: number } | null): string {
-  if (!access || !access.evaluated || access.bays <= 0 || access.served > 0) return basis;
-  const note = `the drawn drives reach none of the ${access.bays} parking bays from the street`;
+  if (!access || !access.evaluated || access.bays <= 0 || access.served >= access.bays) return basis;
+  const note = access.served === 0 ? `the drawn drives reach none of the ${access.bays} parking bays from the street`
+    : `the drawn drive trace reaches only ${access.served} of ${access.bays} parking bays`;
   const claim = /\baccess\b[^·;.]*\bconnected\b|\bconnected\b[^·;.]*\baccess\b/i;
   return claim.test(basis) ? basis.replace(claim, m => `${m} (engine summary — ${note})`) : basis;
 }

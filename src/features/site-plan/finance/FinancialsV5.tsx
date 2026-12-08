@@ -1,3 +1,4 @@
+import { conditionalPricing, type PlanFeasibility } from '../api/planFeasibility';
 /**
  * The Financials tab (finance v5 mockup, 2026-12-01): multifamily rental development underwriting in nine views.
  * Every input shows where it comes from (the database row, the plan, the engine or the rent comps) and can be edited
@@ -58,6 +59,7 @@ export const FinancialsV5: React.FC<{
   stories?: number | null;
   stalls?: number | null;
   planLine?: string | null;
+  feasibility?: PlanFeasibility;
   planKey?: string | null;
   onReprice?: () => void;
   /** opens the current release when this tab's is gone, keeping the plan; a plain reload without it */
@@ -73,7 +75,7 @@ export const FinancialsV5: React.FC<{
   /** the selected view, kept by the workspace so it survives pricing */
   tab?: SubTab;
   onTab?: (t: SubTab) => void;
-}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, fittedMix, gsf, stories, stalls, planLine, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
+}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, fittedMix, gsf, stories, stalls, planLine, feasibility, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
   const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
   const src = ctl.sources ?? srcInner;
   const [tabInner, setTabInner] = useState<SubTab>('Summary');
@@ -195,7 +197,7 @@ export const FinancialsV5: React.FC<{
       {exportFailure && <WorkbookFailureNotice failure={exportFailure} onRefresh={onNewRelease} testId="fin5-export-failed" />}
 
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-[14px]" data-testid="fin5-program">
-        <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[12px] font-semibold text-blue-700">Plan-backed</span>
+        <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[12px] font-semibold text-blue-700">{feasibility ? conditionalPricing(feasibility) ?? 'Screened plan' : 'Plan-based estimate'}</span>
         <span className="font-semibold text-gray-900">{n0(units)} rental homes</span>
         <span className="text-gray-600">{basis.programNote}</span>
         {planLine && <span className="text-gray-500">· {planLine}</span>}

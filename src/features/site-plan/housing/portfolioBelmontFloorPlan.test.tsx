@@ -24,9 +24,9 @@ describe('Belmont Terrace coordinated release', () => {
     const dialog=container.querySelector('dialog')!;
     dialog.showModal=vi.fn(()=>dialog.setAttribute('open',''));
     fireEvent.click(screen.getByRole('button',{name:'Review placed model for Belmont Terrace'}));
-    expect(screen.getByRole('img',{name:/street front elevation/}).getAttribute('src')).toContain('gh02-v9-front.webp');
+    expect(screen.getByRole('img',{name:/street front elevation/}).getAttribute('src')).toContain('gh02-v8-front.webp');
     fireEvent.click(screen.getByRole('button',{name:'Rear'}));
-    expect(screen.getByRole('img',{name:/rear elevation/}).getAttribute('src')).toContain('gh02-v9-back.webp');
+    expect(screen.getByRole('img',{name:/rear elevation/}).getAttribute('src')).toContain('gh02-v8-back.webp');
     expect(screen.getByText('Original Belmont Terrace layout study')).toBeTruthy();
     expect(screen.getByRole('img',{name:/Entry and garden, schematic/i, hidden:true})).toBeTruthy();
     expect(screen.getByRole('img',{name:/Living and terrace, schematic/i, hidden:true})).toBeTruthy();
@@ -78,7 +78,7 @@ describe('Belmont Terrace coordinated release', () => {
     const fit=commitConcept(id,house.id,[lot,house,street],site,49);
     if (!fit.ok) throw new Error(fit.reason);
     const selected=fit.elements.find(e=>e.id===house.id)!;
-    expect(selected.properties.housingAssetVersion).toBe('9');
+    expect(selected.properties.housingAssetVersion).toBe('8');
     const origin=frame.toFeet(selected.properties.homeOrigin as number[]);
     const axis=frame.toFeet(selected.properties.homeAxis as number[]);
     const dx=axis[0]-origin[0],dy=axis[1]-origin[1],d=Math.hypot(dx,dy);

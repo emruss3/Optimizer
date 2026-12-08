@@ -1,17 +1,14 @@
-import { PortfolioRoomEnvelopeReview } from './PortfolioRoomEnvelopeReview';
-import { PortfolioElevationReview, PortfolioOpeningReview, PortfolioSourceReview } from './PortfolioModelReview';
+import { PortfolioElevationReview, PortfolioSourceReview } from './PortfolioModelReview';
 import { findHome } from './originalDesigns';
 import { portfolioPlacementId, portfolioPlacementRevisionNote } from './portfolioPlacement';
 import { useRef, useState } from 'react';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
-import { portfolioPlanForRevision } from './portfolioFloorPlans';
-import { portfolioMeasurement } from './portfolioMeasurement';
+import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
 import referenceImages from './portfolioReferenceImages.json';
-import streetRenders from './portfolioStreetRenderReceipts.json';
 import { hasReferenceSheets, PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPlanSources';
 
 // A current placement link requires a render receipt pinned to that model revision.
-const STREET_RENDER_RECEIPTS: Readonly<Record<string,{revision:string;meshSha256:string}>> = streetRenders;
+const PLACEMENT_STREET_REVISIONS: Readonly<Record<string,string>> = { mj01: '7', gh02: '8' };
 
 type SourceId = keyof typeof PORTFOLIO_PLAN_SOURCES;
 
@@ -23,35 +20,11 @@ const DESIGNS = [
   ['ga01','Paddock Courtyard Villa','Gallatin'], ['ga02','Station Creek Family Home','Gallatin'],
 ] as const;
 
-function ReferencePlanLinks({ source }: { source: PortfolioPlanSource }) {
-  if (source.status === 'missing') return <span>Source floor plan not verified</span>;
-  if (hasReferenceSheets(source)) return (
-    <div className="portfolio-card-actions" aria-label={source.status === 'model' ? 'Reference model floor plans' : 'Property drawings'}>
-      {source.levels.map(level => (
-        <a key={level.label} href={level.url} target="_blank" rel="noopener noreferrer">{level.label}{level.kind === 'elevation' ? ' drawing' : ' plan'}</a>
-      ))}
-    </div>
-  );
-  return <a href={source.plansUrl} target="_blank" rel="noopener noreferrer">
-    {source.status === 'variant' ? 'Builder plans for a different lot' : 'Published builder floor plans'}
-  </a>;
-}
-
-const portfolioImagesBase = `${import.meta.env.BASE_URL}home-designs/middle-tennessee`;
-const referenceFor = (id:SourceId) => ({
-  ...referenceImages[id],
-  thumb:`${portfolioImagesBase}/edited-reference/thumb/${id}.webp`,
-  full:`${portfolioImagesBase}/edited-reference/full/${id}.webp`,
-});
-const conditionedArea = (n:number) => n.toLocaleString('en-US', { maximumFractionDigits:2 });
-
 export default function OriginalHomePortfolio({ query, onChooseForLot }: { query: string; onChooseForLot?: (designId: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<{ id: SourceId; name: string; review?: true } | null>(null);
-  const selectedHome = selected && findHome(portfolioPlacementId(selected.id));
-  const active = selected && selectedHome && portfolioPlanForRevision(selected.id, selectedHome.modelRevision ?? '1');
-  const measured = active && selectedHome && portfolioMeasurement(selectedHome);
-  const review = selected?.review && selectedHome;
+  const active = selected && PORTFOLIO_FLOOR_PLANS[selected.id];
+  const review = selected?.review && findHome(portfolioPlacementId(selected.id));
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const designs = DESIGNS.filter(row => tokens.every(q => row.join(' ').toLowerCase().includes(q)));
   if (!designs.length) return null;
@@ -63,16 +36,15 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
         {designs.map(([id, name, market]) => {
           const designId = portfolioPlacementId(id);
           const placementNote = portfolioPlacementRevisionNote(id);
+          const plan = PORTFOLIO_FLOOR_PLANS[id];
           const planSource: PortfolioPlanSource = PORTFOLIO_PLAN_SOURCES[id];
-          const reference = referenceFor(id);
-          const referenceFull = reference.full;
-          const referenceThumb = reference.thumb;
-          const placed = findHome(designId);
-          const placedRevision = placed?.modelRevision ?? '1';
-          const plan = designId && portfolioPlanForRevision(id, placedRevision);
-          const receipt = STREET_RENDER_RECEIPTS[id];
-          const showsPlacedModel = !!receipt && receipt.revision === placedRevision && receipt.meshSha256 === placed?.exteriorAsset?.sha256;
-          const render = `${portfolioImagesBase}/4k/${id}.webp${showsPlacedModel ? `?v=${placedRevision}` : ''}`;
+          const base = `${import.meta.env.BASE_URL}home-designs/middle-tennessee`;
+          const reference = referenceImages[id];
+          const referenceFull = `${base}/edited-reference/full/${id}.webp`;
+          const referenceThumb = `${base}/edited-reference/thumb/${id}.webp`;
+          const placedRevision = findHome(designId)?.modelRevision ?? '1';
+          const showsPlacedModel = PLACEMENT_STREET_REVISIONS[id] === placedRevision;
+          const render = `${base}/4k/${id}.webp${showsPlacedModel ? `?v=${placedRevision}` : ''}`;
           return (
             <article className="published-plan-card" key={id} data-testid={`original-home-${id}`}>
               <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`Open edited reference for ${name}`}>
@@ -94,13 +66,25 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
                 {plan && <button type="button" className="home-link" aria-label={`Floor plans for ${name}`} onClick={() => {
                   setSelected({ id, name });
                   dialog.current?.showModal();
-                }}>Floor plans</button>}
+                }}>Concept layout</button>}
               </div>
               {!designId && <p className="home-exterior-note">Placement not available. The exterior’s fit and access geometry are not ready.</p>}
               {placementNote && <p className="home-exterior-note">{placementNote}</p>}
               <div className="portfolio-plan-source">
                 <strong>{planSource.model}</strong>
-                <ReferencePlanLinks source={planSource} />
+                {planSource.status === 'missing' ? (
+                  <span>Source floor plan not verified</span>
+                ) : hasReferenceSheets(planSource) ? (
+                  <div className="portfolio-card-actions" aria-label={planSource.status === 'model' ? 'Reference model floor plans' : 'Property drawings'}>
+                    {planSource.levels.map(level => (
+                      <a key={level.label} href={level.url} target="_blank" rel="noopener noreferrer">{level.label}{level.kind === 'elevation' ? ' drawing' : ' plan'}</a>
+                    ))}
+                  </div>
+                ) : (
+                  <a href={planSource.plansUrl} target="_blank" rel="noopener noreferrer">
+                    {planSource.status === 'variant' ? 'Builder plans for a different lot' : 'Published builder floor plans'}
+                  </a>
+                )}
                 <span>{planSource.note}</span>
                 {planSource.provenanceUrl !== reference.source && (
                   <a href={planSource.provenanceUrl} target="_blank" rel="noopener noreferrer">Match source</a>
@@ -117,7 +101,7 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
             <h3 id="portfolio-floor-heading">{selected.name} · placed model review</h3>
             <button type="button" className="home-link" onClick={() => dialog.current?.close()}>Close</button>
           </header>
-          <PortfolioElevationReview home={review} reference={referenceFor(selected.id)} />
+          <PortfolioElevationReview home={review} />
           <PortfolioSourceReview home={review} />
         </> : selected && active && <>
           <header>
@@ -127,25 +111,14 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
             </div>
             <button type="button" className="home-link" onClick={() => dialog.current?.close()}>Close</button>
           </header>
-          <section aria-label="Modeled floor plans">
-            <p>{active.note}</p>
-            {measured && <p><strong>{conditionedArea(measured.conditionedSf)} conditioned SF</strong>{' '}
-              used by the pro forma for revision {measured.revision}. Garage and outdoor areas are measured separately.</p>}
-            <div className="portfolio-diagrams">
-              {active.floors.map((floor, index) => <figure key={floor.label}>
-                <figcaption>{floor.label}{measured && ` · ${conditionedArea(measured.floors[index]!.conditionedSf)} conditioned SF`}</figcaption>
-                <PortfolioPlanDiagram name={selected.name} floor={floor} />
-              </figure>)}
-            </div>
-          </section>
-          {selectedHome && <PortfolioRoomEnvelopeReview home={selectedHome} />}
-          <PortfolioOpeningReview floors={active.floors} />
-          <section aria-label="Reference drawings" className="portfolio-plan-source">
-            <strong>Reference drawings · {PORTFOLIO_PLAN_SOURCES[selected.id].model}</strong>
-            <ReferencePlanLinks source={PORTFOLIO_PLAN_SOURCES[selected.id]} />
-            <span>{PORTFOLIO_PLAN_SOURCES[selected.id].note}</span>
-            <a href={PORTFOLIO_PLAN_SOURCES[selected.id].provenanceUrl} target="_blank" rel="noopener noreferrer">Reference source</a>
-          </section>
+          <p>{active.note}</p>
+          <p className="portfolio-plan-status">{PORTFOLIO_PLAN_SOURCES[selected.id].note}</p>
+          <div className="portfolio-diagrams">
+            {active.floors.map(floor => <figure key={floor.label}>
+              <figcaption>{floor.label}</figcaption>
+              <PortfolioPlanDiagram name={selected.name} floor={floor} />
+            </figure>)}
+          </div>
           <p className="portfolio-plan-status">Room labels mark uses, not walls. Dimensions follow the study geometry, not field measurements. Interiors are original concepts, not verified architectural drawings. Not for construction or lot placement.</p>
         </>}
       </dialog>

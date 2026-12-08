@@ -17,6 +17,16 @@ const formula = (c: ExcelJS.Cell) => (c.value as { formula?: string } | null)?.f
 const monthCol = (ws: ExcelJS.Worksheet, m: number) => { let col = ''; ws.getRow(6).eachCell(c => { if (!col && c.value === m && Number(c.col) > 8) col = c.address.replace(/\d+$/, ''); }); return col; };
 
 describe('the Excel export, in the reference pro forma format', () => {
+  it('writes the conditional revision to the first worksheet without changing the model',async()=>{
+    const wb=await buildWorkbook({basis,cases:cases(),current:'Base case',address:'2600 W Heiman St',zoning:'RM40',
+      planLine:'Conditional pricing · revision 507eacbc · Current plan',fin:VANTAGE_FIN});
+    const serialized=await wb.xlsx.writeBuffer();
+    const reopened=new ExcelJS.Workbook();
+    await reopened.xlsx.load(serialized);
+    const line=formula(reopened.getWorksheet('01 Deal Summary')!.getCell('B2'));
+    expect(line).toContain('Conditional pricing');
+    expect(line).toContain('507eacbc');
+  });
   it('has the reference\'s 19 tabs in its order, with no defined names', async () => {
     const wb = await build();
     expect(wb.worksheets.map(w => w.name)).toEqual([

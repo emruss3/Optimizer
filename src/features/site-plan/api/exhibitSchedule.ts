@@ -23,6 +23,9 @@ export interface ExhibitScheduleInput {
    * the Parking row names usable supply separately from the striped total.
    */
   stallsUsable?: number | null;
+  stallsFitted?: number | null;
+  stallsEligible?: number | null;
+  feasibilityNote?: string | null;
   /** stalls the placed program requires */
   stallsRequired?: number | null;
   /**
@@ -51,7 +54,8 @@ const n = (v: number, d = 0) => v.toLocaleString('en-US', { maximumFractionDigit
 /** Multifamily (or any counted) parking: drawn / reported / usable / required. */
 function parkingRow(i: ExhibitScheduleInput): ScheduleRow | null {
   const drawn = i.stallsDrawn ?? null, reported = i.stallsReported ?? null, required = i.stallsRequired ?? null;
-  const usable = i.stallsUsable ?? null;
+  const reachable = i.stallsUsable ?? null;
+  const eligible = i.stallsEligible ?? null;
   const hasDrawn = i.stallsDrawn != null;
   const hasReported = i.stallsReported != null;
   const hasRequired = required != null && required > 0;
@@ -59,15 +63,15 @@ function parkingRow(i: ExhibitScheduleInput): ScheduleRow | null {
   if (!hasDrawn && !hasReported && !hasRequired) return null;
 
   // Adequacy stands on curb-reachable supply when access excludes some striped bays.
-  const accessCuts = usable != null && drawn != null && usable < drawn;
-  const supplied = accessCuts ? usable : (drawn ?? reported);
+  const accessCuts = reachable != null && drawn != null && reachable < drawn;
+  const supplied = drawn ?? reported;
   const parts: string[] = [];
 
   if (supplied == null) {
     // absent supply carries a reason; the required count still prints
     parts.push('Unknown · supply not measured');
   } else if (accessCuts) {
-    parts.push(`${n(drawn!)} drawn`, `${n(usable!)} usable`);
+    parts.push(`${n(drawn!)} drawn`, `${n(reachable!)} reachable`);
     if (hasReported && reported !== drawn) parts.push(`${n(reported!)} reported`);
   } else if (hasDrawn && hasReported && drawn !== reported) {
     parts.push(`${n(drawn!)} drawn`, `${n(reported!)} reported`);
@@ -75,14 +79,18 @@ function parkingRow(i: ExhibitScheduleInput): ScheduleRow | null {
     parts.push(`${n(supplied)} ${hasDrawn ? 'drawn' : 'supplied'}`);
   }
 
+  if (!accessCuts && reachable != null) parts.push(`${n(reachable)} reachable`);
+  if (i.stallsFitted != null) parts.push(`${n(i.stallsFitted)} pass the stall/aisle screen on traced bays`);
+  if (eligible != null) parts.push(`${n(eligible)} eligible under the surface screen`);
   if (hasRequired) parts.push(`${n(required!)} required`);
 
-  const disagree = hasDrawn && hasReported && drawn !== reported && !accessCuts;
+  const disagree = hasDrawn && hasReported && drawn !== reported;
   // a per-home ratio needs one count to stand on: it is left off when the two disagree or supply is unknown
-  if (i.units && supplied != null && !disagree) parts.push(`${n(supplied / i.units, 2)} per home`);
+  if (i.units && supplied != null && !disagree && !accessCuts) parts.push(`${n(supplied / i.units, 2)} per home`);
 
   // a shortfall is said in words, so it reads on a grey print as well as in colour
-  if (hasRequired && supplied != null) {
+  if (hasRequired && eligible != null && eligible < required!) parts.push(`${n(required! - eligible)} eligible short of required`);
+  else if (hasRequired && supplied != null && !accessCuts && i.stallsFitted == null) {
     if (supplied < required!) parts.push(`${n(required! - supplied)} short of required`);
     else if (disagree && reported != null && reported < required!) parts.push(`reported count ${n(required! - reported)} short of required`);
   }
@@ -120,6 +128,7 @@ export function exhibitSchedule(i: ExhibitScheduleInput): ScheduleRow[] {
       value: 'Unresolved: no traversable drive from parking to the street',
     });
   }
+  if (i.feasibilityNote) rows.push({ label: 'Feasibility', value: i.feasibilityNote });
   if (i.contextUnverified) rows.push({ label: 'Context', value: 'Not verified' });
   return rows;
 }
