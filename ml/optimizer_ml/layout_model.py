@@ -1,6 +1,7 @@
 """Layout model v1: writes a subdivision's streets and the lots along each street.
 
-Input  : the site outline, the lot module (width, depth), a yield bucket, and the roads that already exist beside the site.
+Input  : the site outline, the lot module (width, depth), a yield bucket, the roads that already exist beside the site, and
+         (format 5, holds_ctx) the land the engine holds out: flood hazard area and wetland.
 Output : lots along the existing roads, then every new street as a line with the lots along each of its sides,
          each lot as (gap, width, depth). Lots written in order along one side of a street cannot overlap one another.
 
@@ -46,6 +47,10 @@ T0, NT, TBIN = A0 + NA, 72, 5.0     # turn from the anchor line's direction (fir
 L0, NL, LBIN = T0 + NT, 200, 10.0   # length of a straight piece: 10 ft bins
 END_FREE, END_ON = L0 + NL, L0 + NL + 1
 V = END_ON + 1
+# format 5 (holds_ctx): land the engine holds out of the plan (FEMA flood hazard area, mapped wetland) is given after the
+# outline, each piece as HOLD then its points. The token sits past the format-4 vocabulary so older checkpoints still load.
+HOLD = V
+V_HOLDS = V + 1
 
 # Settings. Model and training sizes are choices for this run. The lot standard is the one the rule engine is
 # replayed with (module width and depth from the plat, minimum area = the smaller of the plat's small-lot area and
@@ -85,6 +90,10 @@ CFG = dict(
     min_band_depth=20.0, min_lot_w=10.0,   # numerical guards: thinner pieces are not lots
     match_min=50,           # a recorded lot is used when at least this % of it matched its street band
     reach_tol=3.0,          # a kept lot must still reach its street to within this many feet
+    holds_ctx=False,        # format 5: the site's held land (flood hazard area, wetland) is given with the outline
+    max_holds=6,            # held pieces given, largest first
+    max_hold_pts=12,        # points per held piece
+    hold_min_sf=2000.0,     # smaller held pieces are left out (the engine also ignores slivers)
 )
 
 
@@ -166,6 +175,37 @@ def simplify_to(g, n, tols=(0, 20, 30, 45, 70, 100, 150)):
     return None
 
 
+def parse_polys_field(txt):
+    """Polygons written as 'x y,x y,...;x y,...' (one ring each)."""
+    out = []
+    for part in (txt or '').split(';'):
+        pts = [tuple(map(float, q.split())) for q in part.split(',') if q.strip()]
+        if len(pts) >= 3:
+            out.append(pts)
+    return out
+
+
+def holds_of(rings, P, cfg):
+    """Held pieces inside the site outline P, largest first, each simplified to at most max_hold_pts points."""
+    out = []
+    for r in rings:
+        try:
+            g = Polygon(r).buffer(0).intersection(P)
+        except Exception:
+            continue
+        for q in getattr(g, 'geoms', [g]):
+            if q.geom_type == 'Polygon' and q.area >= cfg['hold_min_sf']:
+                pts = simplify_to(q, cfg['max_hold_pts'], tols=(0, 10, 20, 30, 45, 70, 100, 150, 250))
+                if pts:
+                    out.append((q.area, pts))
+    out.sort(key=lambda t: -t[0])
+    return [pts for _, pts in out[:cfg['max_holds']]]
+
+
+def hold_frame(s, th=0.0, mir=False, sc=1.0):
+    return [[xf((x * sc, y * sc), th, mir) for x, y in h] for h in (s.get('holds') or [])]
+
+
 def context_lines(geoms, cfg, rw, front=None, kind=None):
     """Frontage runs and stubs as context roads: joined where they touch, simplified, longest first. Each carries
     its kind: 'front' (a public street runs along it) or 'stub' (vacant land beside it). front = the frontage lines,
@@ -235,13 +275,18 @@ def canon(s, th=0.0, mir=False, sc=1.0):
 
 
 # ---- encoding ---------------------------------------------------------------------------------------------------
-def prefix_tokens(s, b, y, cfg=None, clean=None, sc=1.0):
+def prefix_tokens(s, b, y, cfg=None, clean=None, sc=1.0, holds=None):
     seq = [BOS]
     if cfg and cfg.get('engine_labels'):
         seq.append(CLEAN_U if clean is None else CLEAN_Y if clean else CLEAN_N)
     seq += [ytok(y), wtok(s['w'] * sc), dtok(s['d'] * sc)]
     for x, yy in b:
         seq += [ctok(x), ctok(yy)]
+    if cfg and cfg.get('holds_ctx'):
+        for h in holds or []:
+            seq.append(HOLD)
+            for x, yy in h:
+                seq += [ctok(x), ctok(yy)]
     seq.append(SEP)
     return seq
 
@@ -257,7 +302,7 @@ def encode(s, cfg, th=0.0, mir=False, sc=1.0):
     if cfg.get('turtle'):
         return turtle_encode(s, cfg, th, mir, sc)[0]
     b, roads = canon(s, th, mir, sc)
-    seq = prefix_tokens(s, b, s['yield'], cfg, s.get('clean'), sc)
+    seq = prefix_tokens(s, b, s['yield'], cfg, s.get('clean'), sc, hold_frame(s, th, mir, sc))
     for r in roads:
         seq += road_tokens(r['ctx'], r['line'])
         if not cfg.get('lots', True):
@@ -380,6 +425,7 @@ def parse_site(p, cfg):
                 med = lambda v: sorted(v)[len(v) // 2] if v else rw / 2
                 roads.append({'ctx': q['ctx'], 'line': q['line'], 'len': q['g'].length,
                               'lots': {sd: sorted(q['lots'][sd]) for sd in (1, -1)}, 'front': {sd: med(q['f'][sd]) for sd in (1, -1)}})
+    holds = holds_of(parse_polys_field(p[14]), P_s, cfg) if cfg.get('holds_ctx') and len(p) >= 15 else []
     if cfg.get('frontage_ctx'):
         if len(p) < 14 or not (p[12] or p[13]):
             return 'no_frontage'
@@ -407,7 +453,7 @@ def parse_site(p, cfg):
     amin = float(p[5] or 0) or cfg['min_area_module_share'] * w * d
     s = {'split': p[0], 'key': p[1], 'w': w, 'd': d, 'rw': rw, 'min_sf': round(min(amin, cfg['min_area_module_share'] * w * d)),
          'b': b, 'roads': roads, 'n_fmt': n_fmt, 'n_total': int(p[9] or n_all), 'area': P.area, 'radius': max(math.hypot(*pt) for pt in b),
-         'plan': plan, 'dropped_ft': dropped_ft}
+         'plan': plan, 'dropped_ft': dropped_ft, 'holds': holds}
     s['yield'] = n_fmt / max(1.0, P.area / (w * d))
     if cfg.get('engine_labels'):
         if len(p) >= 12 and p[10] != '':
@@ -423,7 +469,7 @@ def parse_lines(lines, cfg):
     sites, drop = [], {}
     for line in lines:
         p = line.strip().split('|')
-        if len(p) not in (10, 12, 14) or not p[6] or not p[7] or not p[8]:
+        if len(p) not in (10, 12, 14, 15) or not p[6] or not p[7] or not p[8]:
             if line.strip():
                 drop['fields'] = drop.get('fields', 0) + 1
             continue
@@ -583,7 +629,7 @@ def turtle_street(line, a0, a1, placed):
 def turtle_encode(s, cfg, th=0.0, mir=False, sc=1.0):
     """Tokens of a site in format 4, and the streets a reader of the tokens rebuilds."""
     b, ctx, plan = turtle_frame(s, th, mir, sc)
-    seq = prefix_tokens(s, b, s['yield'], cfg, s.get('clean'), sc)
+    seq = prefix_tokens(s, b, s['yield'], cfg, s.get('clean'), sc, hold_frame(s, th, mir, sc))
     placed = [LineString(b + [b[0]])]
     for c, k in zip(ctx, ctx_kinds(s)):
         seq += ctx_tokens(cfg, k, c)
@@ -615,7 +661,7 @@ def turtle_generate(model, s, cfg, y, view=0):
     inside = P.buffer(5)
     ring = LineString(b + [b[0]])
     placed = [ring] + [LineString(c) for c in ctx]
-    toks = prefix_tokens(s, b, y, cfg, True)
+    toks = prefix_tokens(s, b, y, cfg, True, holds=hold_frame(s, th, mir))
     kinds = ctx_kinds(s)
     for c, k in zip(ctx, kinds):
         toks += ctx_tokens(cfg, k, c)
@@ -851,7 +897,7 @@ def generate(model, s, cfg, y, new_streets=None, view=0):
     b, roads = canon(s)
     P = poly_of(b)
     min_w = s['w'] if cfg['strict_width'] else 0.0
-    g = Gen(model, cfg, prefix_tokens(s, b, y, cfg, True))
+    g = Gen(model, cfg, prefix_tokens(s, b, y, cfg, True, holds=hold_frame(s)))
     out = []
 
     def sides(r):
@@ -1087,7 +1133,7 @@ def split_sites(sites, cfg):
 
 def train(minutes, lines, out_dir='.', cfg=None, log=print, eval_holdout=True):
     cfg = dict(CFG, **(cfg or {}))
-    cfg['vocab'] = V
+    cfg['vocab'] = V_HOLDS if cfg.get('holds_ctx') else V
     torch.manual_seed(0)
     random.seed(0)
     sites, drop = parse_lines(lines, cfg)
@@ -1095,7 +1141,7 @@ def train(minutes, lines, out_dir='.', cfg=None, log=print, eval_holdout=True):
     ys = sorted(s['yield'] for s in tr if s['yield'] is not None and (not cfg.get('engine_labels') or s.get('clean'))) or sorted(s['yield'] for s in tr if s['yield'] is not None)
     ytargets = [ys[min(len(ys) - 1, int(p * len(ys)))] for p in cfg['yield_pcts']]
     log(json.dumps({'device': str(DEV), 'sites': len(sites), 'dropped': drop, 'train': len(tr), 'val': len(va), 'dev': len(dv),
-                    'holdout': len(ho), 'vocab': V, 'yield_targets': [round(y, 2) for y in ytargets]}))
+                    'holdout': len(ho), 'vocab': cfg['vocab'], 'sites_with_holds': sum(1 for s in sites if s.get('holds')), 'yield_targets': [round(y, 2) for y in ytargets]}))
     model = LayoutModel(cfg).to(DEV)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg['lr'], weight_decay=cfg['weight_decay'])
     path = os.path.join(out_dir, 'layout_model_v1.pt')
@@ -1109,7 +1155,7 @@ def train(minutes, lines, out_dir='.', cfg=None, log=print, eval_holdout=True):
         return sum(parts) / max(1, len(parts))
 
     def save():
-        torch.save({'state': model.state_dict(), 'cfg': cfg, 'ytargets': ytargets, 'vocab': V}, path)
+        torch.save({'state': model.state_dict(), 'cfg': cfg, 'ytargets': ytargets, 'vocab': cfg['vocab']}, path)
 
     best = val_loss()
     save()                                           # a checkpoint always exists, however short the run
@@ -1195,7 +1241,8 @@ def site_from_request(d, cfg):
     if cfg.get('frontage_ctx'):
         to_lines = lambda key: [LineString([(x - ox, y - oy) for x, y in line]) for line in (d.get(key) or []) if len(line) >= 2]
         roads = access_context(to_lines('frontage'), to_lines('stubs'), cfg, rw)
-    return {'key': d.get('key'), 'split': 'request', 'w': float(d['w']), 'd': float(d['d']), 'rw': rw, 'min_sf': float(d['min_sf']),
+    holds = holds_of([[(x - ox, y - oy) for x, y in r] for r in (d.get('holds') or [])], poly_of(b), cfg) if cfg.get('holds_ctx') else []
+    return {'key': d.get('key'), 'split': 'request', 'holds': holds, 'w': float(d['w']), 'd': float(d['d']), 'rw': rw, 'min_sf': float(d['min_sf']),
             'b': b, 'roads': roads, 'n_fmt': 0, 'n_total': 0, 'area': P.area, 'yield': 0.0, 'origin': (ox, oy)}
 
 

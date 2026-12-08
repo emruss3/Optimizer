@@ -30,6 +30,13 @@ and never leaves it. The only secrets in the whole setup are the two Modal deplo
 | `POST /promote` | Make a trained version the live one |
 | `POST /generate` | Layouts for one site: model streets with model lots, and the same streets with module lots |
 
+## Held land (format 5, `holds_ctx`)
+
+With `holds_ctx` on, the model is shown the land the engine holds out of a plan (FEMA special flood hazard area and mapped
+wetland inside the site, from `training.fn_site_holds`) right after the outline, each piece as a `HOLD` token and its points.
+Training lines come from `training.fn_layout_export_v5` (field 15); requests carry `holds` from `training.fn_ml_site`.
+Steep-slope holds are not given yet: only 30 of 1,683 training sites have terrain. Older checkpoints load unchanged.
+
 ## Rules
 
 - Nothing is called AI unless the model makes the decision, and every result is reported against a control with no
