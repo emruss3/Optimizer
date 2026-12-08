@@ -741,6 +741,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           catch { setGoogleError('Google 3D could not be rendered on this device.'); }
         }
         stage.render(camera, moving);
+        if (dragging && orbitStartedAt != null && firstOrbitFrameAt == null) firstOrbitFrameAt = performance.now();
         if (!moving) settledLog.add(performance.now() - t);
         // the contact shadows fade in over a few frames after a stop
         if (!moving && stage.settling()) request();
@@ -766,8 +767,21 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       clearTimeout(settle);
       if (!dragging) settle = setTimeout(() => { moving = false; request(); }, progressive ? CAMERA_IDLE_MS : 160);
     };
-    const startMoving = () => { clearTimeout(settle); dragging = true; moving = true; controls.dampingFactor = ORBIT_DAMPING; };
-    const stopMoving = () => { dragging = false; scheduleSettle(); };
+    let orbitStartedAt: number | null = null;
+    let firstOrbitFrameAt: number | null = null;
+    const startMoving = () => {
+      clearTimeout(settle); dragging = true; moving = true; controls.dampingFactor = ORBIT_DAMPING;
+      orbitStartedAt = performance.now(); firstOrbitFrameAt = null; movingLog.clear(); lastFrameAt = null;
+    };
+    const stopMoving = () => {
+      dragging = false; scheduleSettle();
+      if (orbitStartedAt != null) mark('3d-orbit-sample',{
+        ...detail,durationMs:Math.round(performance.now()-orbitStartedAt),
+        responseMs:firstOrbitFrameAt==null?null:Math.round(firstOrbitFrameAt-orbitStartedAt),
+        frameTimes:movingLog.stats(),
+      });
+      orbitStartedAt=null;
+    };
     // ?debug=render: what is drawn, frame times, and the same pose through the moving and the settled pass (rendering brief 11-29)
     const debugRender = typeof window !== 'undefined' && (new URLSearchParams(window.location.search).get('debug') === 'render' || !!(window as unknown as { __renderDebug?: boolean }).__renderDebug);
     if (debugRender) {

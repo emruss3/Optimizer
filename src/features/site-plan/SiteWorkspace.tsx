@@ -7186,6 +7186,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               omBlockedReason={exportBlocked ?? (pricingInFlight ? 'Wait for pricing on this revision. Unavailable financial sections are omitted.' : null)}
               buildOmDeckInput={audience => omDeckInput(audience, stillState.status === 'done' ? stillState.src : null, omImpressions.apply(omHero.pack))}
               omMediaBusy={omHero.busy}
+              omModelUnavailable={omHero.modelUnavailable}
+              onRetryOmModel={omHero.retryModel}
               omImpressions={omImpressions}
               workbook={documentsWorkbook}
               onGenerateOmDeck={async audience => {
