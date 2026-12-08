@@ -24,3 +24,21 @@ it('does not make up grade samples or route through a full-width obstruction',()
   expect(blocked.routes.every(r=>r.path.length===0)).toBe(true);
   expect(modelSiteDischarge({...input,frontage:[]})).toBeNull();
 });
+
+it('leaves non-finite terrain and landing levels unmeasured',()=>{
+  const badGround={...grade,at:()=>({existing:NaN,assumed:NaN}),padsFt:new Map([['building',NaN]])};
+  expect(modelSiteDischarge({...input,ground:badGround})!.routes[0]).toMatchObject({
+    maxRunningPct:null,maxCrossPct:null,thresholdDeltaFt:null,walkingSurfaceScreen:'unmeasured',
+  });
+  expect(modelSiteDischarge({...input,ground:{...grade,padsFt:badGround.padsFt}})!.routes[0]).toMatchObject({
+    thresholdDeltaFt:null,walkingSurfaceScreen:'unmeasured',
+  });
+  expect(modelSiteDischarge({...input,frontage:[[0,0],[0,0]]})).toBeNull();
+});
+
+it('does not jump an obstruction between an exit door and its outdoor waypoint',()=>{
+  const obstacles=[...input.obstacles,[box(28,24,1,2)]];
+  const result=modelSiteDischarge({...input,obstacles})!;
+  expect(result.routes[0]!.walkingSurfaceScreen).toBe('no-route');
+  expect(result.routes[1]!.path.length).toBeGreaterThan(0);
+});

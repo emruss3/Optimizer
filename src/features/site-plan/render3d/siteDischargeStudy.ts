@@ -24,7 +24,7 @@ const sample=(a:Pt,b:Pt,step:number)=>{
  * public-way certification. No frontage/terrain is invented. */
 export function modelSiteDischarge(input:SiteDischargeInput) {
   const {parcel,obstacles,frontage,departures,ground,buildingId}=input;
-  if(!parcel.length||frontage.length<2)return null;
+  if(!parcel.length||!frontage.slice(1).some((p,i)=>d(p,frontage[i]!)>.01))return null;
   const coords=parcel.flat(2), step=4;
   const minX=Math.min(...coords.map(p=>p[0])), maxX=Math.max(...coords.map(p=>p[0]));
   const minY=Math.min(...coords.map(p=>p[1])), maxY=Math.max(...coords.map(p=>p[1]));
@@ -38,7 +38,8 @@ export function modelSiteDischarge(input:SiteDischargeInput) {
   };
   const z=(p:Pt)=>{
     const at=ground?.at(p);
-    return ground?.grading?at?.assumed??null:at?.existing??null;
+    const value=ground?.grading?at?.assumed:at?.existing;
+    return value!=null&&Number.isFinite(value)?value:null;
   };
   const weighted=(a:Pt,b:Pt)=>{
     const za=z(a),zb=z(b),span=d(a,b);
@@ -58,7 +59,10 @@ export function modelSiteDischarge(input:SiteDischargeInput) {
   }
   const terminalUsed:Pt[]=[];
   const routes=departures.map(exit=>{
-    const initial=[...graph].filter(([,p])=>d(p,exit.outside)<=8&&clear(exit.outside,p));
+    // The threshold itself may be on the footprint boundary. The remaining
+    // connector cannot jump a drive, wall, or another footprint to reach the grid.
+    const connector=sample(exit.door,exit.outside,.4).slice(1).every(usable);
+    const initial=connector?[...graph].filter(([,p])=>d(p,exit.outside)<=8&&clear(exit.outside,p)):[];
     const best=new Map(initial.map(([k,p])=>[k,d(p,exit.outside)]));
     const queue=new Set(best.keys());
     const prev=new Map<string,string>();
@@ -98,7 +102,7 @@ export function modelSiteDischarge(input:SiteDischargeInput) {
     }
     const pad=ground?.padsFt.get(buildingId), doorGrade=z(exit.door);
     return {id:exit.id,path,stations,maxRunningPct:complete?maxRunningPct:null,maxCrossPct:crossComplete?maxCrossPct:null,
-      thresholdDeltaFt:pad!=null&&doorGrade!=null?doorGrade-pad:null};
+      thresholdDeltaFt:pad!=null&&Number.isFinite(pad)&&doorGrade!=null?doorGrade-pad:null};
   });
   return {routes:routes.map(r=>({
     ...r,
