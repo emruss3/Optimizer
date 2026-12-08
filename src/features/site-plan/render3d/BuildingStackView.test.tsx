@@ -151,3 +151,29 @@ describe('building stack shared parking and drawing',()=>{
   });
 
 });
+
+it('shows the compact design floor by floor without substituting it for the typical floor or revision', () => {
+  const elements=[polygon('block','building',[rect(2,2,40,25)],{use:'residential',floors:4})];
+  const scene=sceneFor(elements);
+  const building=scene.buildings[0]!;
+  const measured: typeof building.polygons = [[[[0,0],[120.27,0],[120.27,67.3],[0,67.3],[0,0]]]];
+  const mix=[
+    {type:'studio',count:5,avgSqft:524}, {type:'1br',count:21,avgSqft:695},
+    {type:'2br',count:8,avgSqft:1097}, {type:'3br',count:1,avgSqft:1501},
+  ];
+  const studyScene={...scene,buildings:[{...building,polygons:measured,unitMix:mix}]};
+  Object.defineProperty(HTMLDialogElement.prototype,'showModal',{value:vi.fn(),configurable:true});
+  render(<BuildingStackView scene={studyScene} elements={elements} metrics={null} parcelRing={parcel} frontageLine={frontage} title="Option 20 dimensions" onClose={()=>{}}/>);
+  const scope=within(screen.getByRole('dialog',{hidden:true}));
+  expect(scope.getByLabelText('Representative residential floor plan')).toBeTruthy();
+  fireEvent.click(scope.getByText('Study individual floors',{selector:'button'}));
+  expect(scope.getByLabelText('Compact residential floor study')).toBeTruthy();
+  expect(scope.getByTestId('compact-apartment-summary').textContent).toContain('Floor 1 · 8 room fits');
+  expect(scope.getByTestId('compact-apartment-summary').textContent).toContain('31 of 35');
+  fireEvent.click(scope.getByRole('button',{name:'R2 · Apartments',hidden:true}));
+  expect(scope.getByTestId('compact-apartment-summary').textContent).toContain('Floor 2 · 7 room fits');
+  expect(scope.getByText(`Revision ${scene.identity.planRevision}`)).toBeTruthy();
+  fireEvent.click(scope.getByText('Return to typical floor',{selector:'button'}));
+  expect(scope.getByLabelText('Representative residential floor plan')).toBeTruthy();
+  expect(scope.queryByTestId('compact-apartment-summary')).toBeNull();
+});

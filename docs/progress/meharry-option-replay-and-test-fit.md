@@ -27,3 +27,21 @@ Opened Building Stack on settled revision 7328defd and read the displayed repres
 The drawn corridor is 5.75 × 120.27 ft (about 692 SF). The two full-depth stair reservations are about 369 SF each, and the elevator bank reservation is about 404 SF, totaling about 1,143 SF in core blocks per floor. The scheduled average areas imply about 27,492 SF of unit modules across the building. With the current core and corridor reservations, the four identical plates leave only about 25,041 SF for all other uses before additional service rooms, assemblies or setbacks in the plan. That is an estimated **2,450 SF deficit under the current concept reservations**, not a determination that 35 can never fit in this envelope.
 
 Next pass: model dimensioned, vertically aligned stairs and a grouped elevator bank with real landing and lobby geometry. Study nonidentical floors with the three-bedroom on only one floor. Confirm or revise the module areas, daylight/frontage, accessible circulation and the ground-floor lobby allocation. If the complete 35-unit plan still does not fit, put the best supported schedule on a separate revision and reprice it instead of rescaling rooms or changing the source option in place.
+
+## Four-floor compact-core study
+
+Open Building Stack, select an apartment floor, and choose **Study individual floors**. The study is opt-in and unpriced. The default typical-floor exhibit, saved scenario, access checks, Documents and underwriting remain unchanged. The compact study is limited to small four-story rectangular plates without garage levels. It refuses holes and unsupported shapes instead of flattening them into a rectangle.
+
+The regression fixture reconstructs the measured Option 20 envelope (120.27 × 67.30 ft). It does not replay production data. The search packs the actual scheduled module areas into separate window-facing runs with corridor entries. It reserves two 9 × 19 ft stair blocks, a 16 × 10 ft paired lift block and a 12 × 16 ft ground floor lobby, with a six-foot corridor (or the larger Planner Context width). Core blocks align on all four floors. These are concept reservations, not resolved structural, accessibility, stair/landing, fire or egress layouts. Blank areas are unassigned and may be fragmented or unusable as rectangular unit frontage.
+
+| Measure | Result |
+| --- | --- |
+| Rooms demonstrated by old repeated study | 24 |
+| Compact study by floor, ground to top | 8 / 7 / 8 / 8 |
+| Compact study mix, studio / 1BR / 2BR / 3BR | 5 / 21 / 4 / 1 |
+| Scheduled mix | 5 / 21 / 8 / 1 |
+| Required vs. available unit frontage | 904.35 ft vs. 814.16 ft across the four floors |
+
+Preserving the three-bedroom matters. A different fixed lift location demonstrated 32 outlines with rooms but dropped the only 3BR and two 2BRs. It was not adopted. The 31-unit concept shown preserves each requested type. It is a geometry study, not a revised or priced site option. The additional 7 room fits versus the 24 reported by the old repeated floor are not a claim of a 31-unit approved design.
+
+As a control, the same model draws all 35 module plans in a 138 × 67.30 ft rectangle at the original sizes. That is roughly 4,770 extra gross SF over four floors, and it is a dimension sensitivity rather than a proposal to expand the site building. To keep the current envelope and original program, the next design would need additional usable frontage or custom non-rectangular unit bays around cores and at ends. Verify façade openings, vertical alignment, core/landing details, accessible circulation, structure, risers and service spaces before promoting or pricing any candidate. Site access and parking must be rechecked if building geometry or program changes.

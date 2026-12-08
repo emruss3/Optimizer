@@ -6,6 +6,7 @@ import type { Pt } from '../scene/frame';
 import { buildingLevels, buildStackParking, garageOverlaidBy, parkingStackLevel, type StackLevel } from './buildingStack';
 import { reviewLevelData, type GarageReviewModel } from './garageReview';
 import { makeUnitStudy } from './unitStudy';
+import { compactApartmentStudy } from './compactApartmentStudy';
 import { DimensionedUnitPlan } from './UnitStudyView';
 
 const ink = '#274039';
@@ -54,6 +55,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const [floor,setFloor]=useState<string|null>(parkingFloorId??null);
   const [tab,setTab]=useState<'stack'|'plan'|'section'>(parkingFloorId?'plan':'stack');
   const [gap,setGap]=useState(defaultGap);
+  const [compareCompact,setCompareCompact]=useState(false);
   const [unit,setUnit]=useState<number|null>(null);
   const [stall,setStall]=useState<string|null>(null);
   const [routes,setRoutes]=useState(false);
@@ -83,7 +85,12 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const listed=groups.flatMap(g=>g.levels);
   const firstEntry=[...levels,...separate].find(l=>l.garage?.facility.levels.some(p=>p.id===l.id&&(p.streetEntry??p.index===1)));
   const level=listed.find(l=>l.id===floor)??firstEntry??levels.find(l=>l.kind==='housing')??listed[0];
-  const plate=useMemo(()=>building ? makeUnitStudy(building):null,[building]);
+  const typicalPlate=useMemo(()=>building ? makeUnitStudy(building):null,[building]);
+  const canStudyCompact=!!building?.unitMix?.length&&building.floors.value===4&&building.parkingLevels===0&&!garage;
+  const compact=useMemo(()=>building&&compareCompact&&canStudyCompact ? compactApartmentStudy(building):null,[building,compareCompact,canStudyCompact]);
+  const residentialIndex=levels.filter(l=>l.kind==='housing').indexOf(level!);
+  const plate=compact?.floors[residentialIndex]??typicalPlate;
+  const studyDrawing=!!compact&&level?.kind==='housing';
   const pick=(l:StackLevel)=>{setFloor(l.id);setUnit(null);setStall(null);setArrivalRoute(null);if(l.kind==='parking')onParkingFloorChange?.(l.id);};
   function floorKeys(event:KeyboardEvent<HTMLButtonElement>,id:string){
     const i=listed.findIndex(l=>l.id===id);
@@ -340,7 +347,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
     txt(stack?790:44,160,`${isSection?'Elevation diagram':defaultPlan} · ${titleLine}`,19,ink,true);
     drawing(active,stack?780:34,stack?704:1450);
     txt(28,827,`Scheme ${scene.identity.schemeId} · revision ${scene.identity.planRevision} · ${titleLine} · ${new Date().toISOString().slice(0,10)} UTC`,14,ink,true);
-    const status=parkingDetails?[...(parkingCountLine?[parkingCountLine.join('')]:[]),parkingDetails.status,...(walk?[parkingDetails.residentStatus]:[])]:[arrivalDetails?.status??(plate?'Representative plate · not a story-specific drawing.':'Floor plan not modeled.'),...(!garages.length?['No garage modeled for this scheme.']:[])];
+    const status=parkingDetails?[...(parkingCountLine?[parkingCountLine.join('')]:[]),parkingDetails.status,...(walk?[parkingDetails.residentStatus]:[])]:[studyDrawing?`Compact geometry study · ${compact!.fitted} of ${compact!.target} scheduled units · unpriced.`:arrivalDetails?.status??(plate?'Representative plate · not a story-specific drawing.':'Floor plan not modeled.'),...(!garages.length?['No garage modeled for this scheme.']:[])];
     const coreNote=transferPoints?`${coreCaption(activeTransfer?.coreKind)} transfer shown between recorded landings.`:
       parkingDetails?'Apartment stair or elevator connection not modeled.':
       plate?.cores.length?'Concept core reservations. Connections to the garage are not assumed.':null;
@@ -379,7 +386,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
         <aside className="bs-rail" aria-label="Floor navigator">
           <h3 className="bs-rail-title">Choose a floor</h3>
           {buildings.length>1&&<label>Apartment building
-            <select className="bs-select" value={building?.id??''} onChange={e=>{setId(e.target.value);setFloor(null);setUnit(null);setStall(null);setArrivalRoute(null);}}>
+            <select className="bs-select" value={building?.id??''} onChange={e=>{setId(e.target.value);setCompareCompact(false);setFloor(null);setUnit(null);setStall(null);setArrivalRoute(null);}}>
               {buildings.map(b=><option key={b.id} value={b.id}>{b.display.title}</option>)}
             </select>
           </label>}
@@ -458,6 +465,10 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                 <option value="">All stalls</option>{stalls.map((s,i)=><option key={s.id} value={s.id}>Stall {i+1}</option>)}
               </select>}
             </>}
+            {level?.kind==='housing'&&canStudyCompact&&<button type="button" className={button}
+              aria-pressed={compareCompact} onClick={()=>{setCompareCompact(!compareCompact);setUnit(null);setTab('plan');}}>
+              {compareCompact?'Return to typical floor':'Study individual floors'}
+            </button>}
             {level?.kind==='housing'&&plate&&<select className="bs-btn" aria-label="Apartment module" value={unit??''} onChange={e=>setUnit(e.target.value===''?null:+e.target.value)}>
                 <option value="">Full floor plate</option>{plate.units.map(u=><option key={u.key} value={u.key}>{u.label} · {u.key+1}{u.fit?'':' · No fit'}</option>)}
             </select>}
@@ -469,7 +480,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
           </div>}
           <div className="bs-canvas">
             {!isSection&&level?.kind==='housing'&&unit!=null ? (fit?<div ref={unitFigure} className="bs-unit"><DimensionedUnitPlan fit={fit} showFixtures={false}/></div>:<p className="p-4 text-sm">{plate?.units.find(u=>u.key===unit)?.reason??'Room fit not available.'}</p>) :
-              <svg ref={figure} className="h-full w-full" role="img" aria-label={isSection?'Building level elevation diagram':level?.kind==='parking'?'Selected garage plan':'Representative residential floor plan'}
+              <svg ref={figure} className="h-full w-full" role="img" aria-label={isSection?'Building level elevation diagram':level?.kind==='parking'?'Selected garage plan':studyDrawing?'Compact residential floor study':'Representative residential floor plan'}
                 viewBox={boxFor(isSection?sectionPoints:planPoints)} fill={ink}>
                 {tab==='section'&&<>
                   <line x1={sectionX-8} y1="0" x2={sectionRight+4} y2="0" stroke="#476458" strokeDasharray="3 2"/>
@@ -529,7 +540,16 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
           </div>
           <div className="bs-status" aria-live="polite">
             {isSection?<p>Relative elevation diagram, not a surveyed section. Transfer structure and vehicle clearance are not verified.</p>:<>
-              {level?.kind==='housing'&&<p>{plate?(fit?'Concept room plan.':'Concept floor plan. Stairs and the grouped elevator bank are concept reservations. Every part of the floor is a home, a core, the corridor or a named back-of-house room (gray). Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
+              {level?.kind==='housing'&&compareCompact&&!compact&&<p>This four-floor study needs a supported rectangular plate and a complete unit mix. The typical floor is still shown.</p>}
+              {studyDrawing&&compact&&<div data-testid="compact-apartment-summary">
+                <p><strong>Compact study · Floor {residentialIndex+1}</strong> · {plate?.units.filter(u=>u.fit).length??0} room fits on this floor. {compact.fitted} of {compact.target} scheduled units across all four floors.</p>
+                <p>{compact.schedule.filter(r=>r.target>0).map(r=>`${r.label} ${r.fit}/${r.target}`).join(' · ')}</p>
+                {compact.frontageRequiredFt>compact.frontageAvailableFt&&<p>
+                  This layout is short about {Math.round(compact.frontageRequiredFt-compact.frontageAvailableFt)} ft of usable rectangular unit frontage at the scheduled module areas.
+                </p>}
+                <p>Blank areas are unassigned. Core and lobby boxes are reservations, not verified stairs, shafts or access. This study does not change the saved plan or its underwriting.</p>
+              </div>}
+              {level?.kind==='housing'&&!studyDrawing&&<p>{plate?(fit?'Concept room plan.':'Concept floor plan. Stairs and the grouped elevator bank are concept reservations. Every part of the floor is a home, a core, the corridor or a named back-of-house room (gray). Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
               {selectedStall&&<p>Selected stall · {selectedStall.reachable==null?'Reachability not evaluated':selectedStall.reachable?'Linked in the access graph':'Not linked in the access graph'}</p>}
             </>}
             {!garages.length&&<p>No garage modeled for this scheme{ supply.drawnSurface==null?'':` · ${count(supply.drawnSurface)} surface stalls reported as drawn`}.</p>}
