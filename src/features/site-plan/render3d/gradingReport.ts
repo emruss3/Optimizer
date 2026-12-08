@@ -5,7 +5,7 @@
  * thing; the engine's own figures (fn_sf_v1_plan_core grading) sit beside them for reconciliation.
  */
 import { extent } from './extent';
-import { gradedEarthwork, type Grade, type GradeWall, type Terrain } from './terrain';
+import { gradedEarthwork, holesOfPolygon, type Grade, type GradeWall, type Terrain } from './terrain';
 import type { Earthwork } from './streetProfileReport';
 import { STREET_STANDARDS } from './streetDesign';
 
@@ -58,7 +58,7 @@ export interface GradingReport {
   reconciliation: Array<{ label: string; engine: string; model: string; agrees: boolean | null }>;
   costs: { earthwork: number | null; walls: number | null };
   /** the plan drawn over the map: buildings, paving and the rest */
-  outlines: Array<{ id?: string; kind: 'building' | 'paved' | 'other'; ring: Ring }>;
+  outlines: Array<{ id?: string; kind: 'building' | 'paved' | 'other'; ring: Ring; holes?: Ring[] }>;
   /** the property line, its area, and the ground changed outside it (0.1 ft or more) */
   site?: { ring: Ring; acres: number; offsiteAcres: number };
   /** the open ground raised or lowered to use the cut on the site before hauling */
@@ -98,7 +98,7 @@ export function gradingReport(input: GradingInput): GradingReport {
   const work = input.polygons.filter(p => (p.polygon[0]?.length ?? 0) >= 3);
   const rings = work.map(ringOf);
   const buildings = work.filter(p => p.building).map(p => ({ id: String(p.id ?? ''), ring: ringOf(p) }));
-  const paved = work.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(ringOf);
+  const paved = work.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(p => ({ ring: ringOf(p), holes: holesOfPolygon(p) }));
   const pts = rings.flat();
   const reach = std.tieInReachM;
 
@@ -182,7 +182,7 @@ export function gradingReport(input: GradingInput): GradingReport {
     const k = j * nx + i;
     if (Math.abs(depthM[k]!) < 0.05) continue; // untouched ground is not a tie-in
     const x = x0 + (i + 0.5) * cellM, y = y0 + (j + 0.5) * cellM;
-    if (buildings.some(b => inside(x, y, b.ring)) || paved.some(r => inside(x, y, r)) || nearWall(x, y)) continue;
+    if (buildings.some(b => inside(x, y, b.ring)) || paved.some(p => inside(x, y, p.ring) && !p.holes.some(h => inside(x, y, h))) || nearWall(x, y)) continue;
     const gx = (fz(x + cellM, y) - fz(x - cellM, y)) / (2 * cellM), gy = (fz(x, y + cellM) - fz(x, y - cellM)) / (2 * cellM);
     const slope = Math.hypot(gx, gy);
     // a slope the grading made: steeper than 3:1 and steeper than the ground was (a natural hillside left at its own
@@ -278,6 +278,6 @@ export function gradingReport(input: GradingInput): GradingReport {
       streetArrows.push({ at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], down: [sgn * (b[0] - a[0]) / l, sgn * (b[1] - a[1]) / l], pct: round1(Math.abs(dz / l) * 100) });
     }
   }
-  const outlines = work.map(p => ({ ...(p.id ? { id: String(p.id) } : {}), kind: (p.building ? 'building' : PAVED.has(p.kind ?? '') ? 'paved' : 'other') as 'building' | 'paved' | 'other', ring: ringOf(p) }));
+  const outlines = work.map(p => { const holes = holesOfPolygon(p); return { ...(p.id ? { id: String(p.id) } : {}), kind: (p.building ? 'building' : PAVED.has(p.kind ?? '') ? 'paved' : 'other') as 'building' | 'paved' | 'other', ring: ringOf(p), ...(holes.length ? { holes } : {}) }; });
   return { ...(site ? { site } : {}), ...(input.grade.balance ? { balance: input.grade.balance } : {}), streetArrows, wallGroups, outlines, map: { x0, y0, cellM, nx, ny, depthM, existingFt, finishedFt }, earthwork, pads, drives, walks, walls, tieIn: { maxSlopePct: round1(maxSlope * 100), steepShare: open ? steep / open : 0, steepAt }, streets: streetsOut, checks, reconciliation, costs };
 }

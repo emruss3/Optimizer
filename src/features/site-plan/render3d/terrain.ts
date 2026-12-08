@@ -469,14 +469,18 @@ export interface Grade {
 export const GRADED_KINDS = ['drive', 'parking-aisle', 'circulation', 'parking', 'parking-bay', 'driveway', 'street', 'alley', 'road'];
 
 const ringOfPolygon = (p: { polygon: number[][][] }): Array<[number, number]> => (p.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
+/** A polygon's holes: the island inside a loop street is ground, not pavement (4701 Bowfield: a 106,101 SF island inside
+ *  the loop was graded to the street's crown, cut to the pavement section and taken off as paving). */
+export const holesOfPolygon = (p: { polygon: number[][][] }): Array<Array<[number, number]>> =>
+  p.polygon.slice(1).map(h => h.map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number])).filter(h => h.length >= 3);
 /** The earth moved on the graded surface: the one takeoff the Grading view, the street profiles and the pro forma use.
  *  Streets, alleys, drives and parking are measured to the subgrade under their pavement section. */
 export function gradedEarthwork(existing: Pick<Terrain, 'heightAt'>, finished: Pick<Terrain, 'heightAt'>,
   polygons: ReadonlyArray<{ kind?: string; building?: unknown; polygon: number[][][] }>): Earthwork {
   const work = polygons.filter(p => (p.polygon[0]?.length ?? 0) >= 3);
-  const sections = work.filter(p => !p.building && GRADED_KINDS.includes(p.kind ?? '')).map(p => ({ ring: ringOfPolygon(p), depthM: STREET_STANDARDS.pavementSectionM }));
-  return earthworkTakeoff(existing, finished, work.map(ringOfPolygon),
-    work.filter(p => !p.building && ['street', 'alley', 'road'].includes(p.kind ?? '')).map(ringOfPolygon), undefined, undefined, undefined, sections);
+  const sections = work.filter(p => !p.building && GRADED_KINDS.includes(p.kind ?? '')).map(p => ({ ring: ringOfPolygon(p), depthM: STREET_STANDARDS.pavementSectionM, holes: holesOfPolygon(p) }));
+  const streets = work.filter(p => !p.building && ['street', 'alley', 'road'].includes(p.kind ?? ''));
+  return earthworkTakeoff(existing, finished, work.map(ringOfPolygon), streets.map(ringOfPolygon), undefined, undefined, undefined, sections, streets.map(holesOfPolygon));
 }
 
 /** An interpolated design surface with independently controlled garage floors.
@@ -652,11 +656,12 @@ export function gradeMassingSite(data: MassingData): Grade | null {
   // crowned section swept along it, pads set from the street, and 3:1 tie-ins to the existing ground
   const lines = (data.streetLines ?? []).filter(l => l.path.length >= 2).map(l => ({ id: l.id, line: l.path.map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]), ...(l.privateLane ? { privateLane: true } : {}) }));
   if (lines.length) {
-    const streets = data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3);
+    const streetPolys = data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '') && (q.polygon[0]?.length ?? 0) >= 3);
+    const streets = streetPolys.map(ring), streetHoles = streetPolys.map(holesOfPolygon);
     const isDrive = (q: { kind?: string }) => q.kind === 'driveway' || q.kind === 'drive';
     const others = data.polygons.filter(q => graded(q) && !['street', 'alley', 'road'].includes(q.kind ?? '') && !isDrive(q)).map(ring).filter(r => r.length >= 3);
     const drives = data.polygons.filter(q => graded(q) && isDrive(q)).map(ring).filter(r => r.length >= 3);
-    return balanced(data, limits, offset => gradeDesigned(data.terrain!, buildings, streets, others, lines, STREET_STANDARDS, engine, drives, limits, offset));
+    return balanced(data, limits, offset => gradeDesigned(data.terrain!, buildings, streets, others, lines, STREET_STANDARDS, engine, drives, limits, offset, streetHoles));
   }
   return balanced(data, limits, offset => gradeSite(data.terrain!, buildings, paved, data.structures ?? [], engine, limits, offset));
 }
@@ -778,6 +783,8 @@ export function gradeDesigned(
   survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>,
   streets: Array<Array<[number, number]>>, others: Array<Array<[number, number]>>, lines: Array<{ id: string; line: Array<[number, number]>; privateLane?: boolean }>,
   std = STREET_STANDARDS, engine?: EngineGrading, drives: Array<Array<[number, number]>> = [], limits?: GradingLimits, balanceM: number | ((x: number, y: number) => number) = 0,
+  /** each street's holes, by index: the island inside a loop is graded as ground behind its curb, not as pavement */
+  streetHoles: Array<Array<Array<[number, number]>>> = [],
 ): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
@@ -799,8 +806,10 @@ export function gradeDesigned(
     for (let i = 0; i < streets.length; i++) {
       const b = sbox[i]!, reach = std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * std.tieInReachM;
       if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
-      const r = streets[i]!;
-      if (within(x, y, r)) { inside = true; dOut = Math.min(dOut, -edgeDist(x, y, r)); } else dOut = Math.min(dOut, edgeDist(x, y, r));
+      const r = streets[i]!, holes = streetHoles[i] ?? [];
+      let edge = edgeDist(x, y, r);
+      for (const h of holes) edge = Math.min(edge, edgeDist(x, y, h));
+      if (within(x, y, r) && !holes.some(h => within(x, y, h))) { inside = true; dOut = Math.min(dOut, -edge); } else dOut = Math.min(dOut, edge);
     }
     return { inside, dOut };
   };
@@ -873,10 +882,11 @@ export function gradeDesigned(
     // the ramp starts at the back of the sidewalk (the drive's first stretch is the verge's, held at its grade)
     const sStart = Math.min(s1 - 0.5, s0 + (ns && Number.isFinite(st.dOut) ? Math.max(0, std.verge.widthM - Math.max(0, st.dOut)) : 0));
     const len = Math.max(0.5, s1 - sStart);
-    // a house on the public street (no street drawn at its drive's end) took its pad from the ground under it, and its
-    // drive climbed to it from the property line at up to 29% (4701 Bowfield, the lots on Bowfield Dr): its pad is held
-    // within the driveway limit of the drive's street end, as a house on a new street is held to its sidewalk
-    if (!(ns && st.dOut <= std.verge.widthM + 1)) {
+    // the pad is held within the driveway limit of the drive's own street end. A house on the public street (no street
+    // drawn at its drive's end) took its pad from the ground under it, its drive climbing from the property line at up
+    // to 29% (4701 Bowfield, the lots on Bowfield Dr); a house on a loop's island took it from the street nearest its
+    // middle, another leg of the loop, its drive climbing at up to 49% from the leg it meets
+    {
       const lim = std.driveMaxGrade * len, held = Math.max(zA - lim, Math.min(zA + lim, zB));
       if (held !== zB) { level[bi] = held; pads.set(hb.id, held); zB = held; }
     }

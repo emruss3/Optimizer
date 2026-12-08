@@ -207,7 +207,9 @@ export function earthworkTakeoff(
   rings: Array<Array<[number, number]>>, streets: Array<Array<[number, number]>> = [],
   reachM = STREET_STANDARDS.tieInReachM, cellM = 2, minM = 0.02,
   /** paved areas built on a structural section: the earth is measured to the bottom of it (the subgrade) */
-  sections: Array<{ ring: Array<[number, number]>; depthM: number }> = [],
+  sections: Array<{ ring: Array<[number, number]>; depthM: number; holes?: Array<Array<[number, number]>> }> = [],
+  /** each street's holes, by index (the island inside a loop is not street) */
+  streetHoles: Array<Array<Array<[number, number]>>> = [],
 ): Earthwork {
   const pts = rings.flat();
   if (!pts.length) return { cutCy: 0, fillCy: 0, netCy: 0, streetCutCy: 0, streetFillCy: 0, disturbedAcres: 0, cellFt: Math.round(cellM / FT) };
@@ -228,11 +230,11 @@ export function earthworkTakeoff(
   const secBox = sections.map(s => { const [a, b] = extent(s.ring.map(p => p[0])), [c, e] = extent(s.ring.map(p => p[1])); return [a, b, c, e] as const; });
   for (let x = x0 + cellM / 2; x < x1; x += cellM) for (let y = y0 + cellM / 2; y < y1; y += cellM) {
     // under paving the ground is cut to the subgrade, the pavement section below the finished surface
-    const k = sections.findIndex((s, i) => { const b = secBox[i]!; return x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && inside(x, y, s.ring); });
+    const k = sections.findIndex((s, i) => { const b = secBox[i]!; return x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && inside(x, y, s.ring) && !(s.holes ?? []).some(h => inside(x, y, h)); });
     const d = graded.heightAt(x, y) - existing.heightAt(x, y) - (k >= 0 ? sections[k]!.depthM : 0);
     if (Math.abs(d) < minM) continue;
     changed++;
-    const inStreet = streets.some((r, i) => { const b = sbox[i]!; return x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && inside(x, y, r); });
+    const inStreet = streets.some((r, i) => { const b = sbox[i]!; return x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && inside(x, y, r) && !(streetHoles[i] ?? []).some(h => inside(x, y, h)); });
     if (d > 0) { fill += d * a; if (inStreet) sFill += d * a; } else { cut -= d * a; if (inStreet) sCut -= d * a; }
   }
   const cy = (m3: number) => Math.round(m3 / CY);
