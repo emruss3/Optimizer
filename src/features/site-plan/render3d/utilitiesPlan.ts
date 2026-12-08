@@ -1,0 +1,232 @@
+/**
+ * The utilities plan (owner, 12-08: "We should add a utilities plan next to grading / cut/fill. For electric, water and
+ * sewer."): water, sanitary sewer and electric laid out from the plan's own streets and homes, on the same graded
+ * surface as the Grading view, with quantities, a gravity check for every home's sewer, and costs at the cost set's
+ * unit prices. A concept layout for feasibility and the takeoff, not a utility design: the utility providers and an
+ * engineer set the real alignments.
+ *
+ * Layout: the sanitary main in the street centreline, gravity, SEWER_DEPTH_FT below the finished street; the water
+ * main under the pavement on one side; electric conduit in the planting strip on the other. Each home gets a sewer
+ * lateral, a water service and an electric service from the nearest main. Manholes at every end, every bend and at
+ * most every manhole spacing; hydrants at the hydrant spacing (both from the cost set's takeoff rules).
+ */
+import type { StreetProfile } from './streetDesign';
+import { STREET_STANDARDS } from './streetDesign';
+
+type P = [number, number];
+const FT = 0.3048;
+
+/** Depth to the invert of a residential gravity sewer main below the finished street, ft: a design assumption (mains
+ *  are commonly 6 to 10 ft deep for cover, frost and to pass under the water main). Shown on the sheet. */
+export const SEWER_DEPTH_FT = 8;
+/** A house drain leaves the house this far below its finished floor, ft (under-slab plumbing). */
+export const HOUSE_DRAIN_FT = 2;
+/** The least slope of a 4 in building sewer, 1/4 in per ft (2.08%), International Plumbing Code 704.1 for 3 in and
+ *  smaller; a 4 in drain may run at 1/8 in per ft, so this is the safe side. */
+export const LATERAL_SLOPE = 0.25 / 12;
+
+export interface UtilityRules { manholeSpacingFt: number; hydrantSpacingFt: number }
+/** The cost set's takeoff rules (rule_manhole_spacing_ft, rule_hydrant_spacing_ft), used until the app reads them. */
+export const DEFAULT_RULES: UtilityRules = { manholeSpacingFt: 300, hydrantSpacingFt: 500 };
+
+export interface UtilityHome { id: string; label: string; ring: P[]; floorM: number | null }
+export interface UtilitiesInput {
+  /** the designed streets: centreline stations and finished elevations (render3d/streetDesign) */
+  profiles: StreetProfile[];
+  /** street pavement rings, to read each street's width */
+  streets: P[][];
+  homes: UtilityHome[];
+  /** metres to feet of elevation: the survey's zero */
+  zeroFt: number;
+  rules?: UtilityRules;
+}
+export interface Lateral { home: string; label: string; path: P[]; lengthFt: number }
+export interface SewerLateral extends Lateral { mainInvertFt: number; houseDrainFt: number | null; marginFt: number | null; gravity: boolean | null }
+export interface UtilitiesPlan {
+  sewer: { mains: P[][]; manholes: P[]; laterals: SewerLateral[] };
+  water: { mains: P[][]; hydrants: P[]; services: Lateral[] };
+  electric: { conduit: P[][]; services: Lateral[] };
+  quantities: { sewerMainLf: number; sewerLateralLf: number; manholes: number; waterMainLf: number; waterServiceLf: number; hydrants: number; conduitLf: number; electricServiceLf: number };
+  checks: Array<{ id: string; label: string; value: string; limit: string; pass: boolean; detail?: string }>;
+  /** the streets whose profile dips inside the site: a gravity main through a dip runs uphill unless deepened or pumped */
+  sags: Array<{ street: string; at: P; depthFt: number }>;
+}
+
+const sub = (a: P, b: P): P => [a[0] - b[0], a[1] - b[1]];
+const len = (a: P, b: P) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const lineLength = (l: P[]) => l.slice(1).reduce((t, q, i) => t + len(l[i]!, q), 0);
+function nearestOn(lines: P[][], p: P): { at: P; line: number; seg: number; t: number; d: number } | null {
+  let best: { at: P; line: number; seg: number; t: number; d: number } | null = null;
+  lines.forEach((l, li) => {
+    for (let i = 1; i < l.length; i++) {
+      const a = l[i - 1]!, b = l[i]!, [dx, dy] = sub(b, a), l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+      const at: P = [a[0] + dx * t, a[1] + dy * t], d = len(at, p);
+      if (!best || d < best.d) best = { at, line: li, seg: i, t, d };
+    }
+  });
+  return best;
+}
+/** A polyline offset sideways by `off` metres (positive to its left). */
+function offset(l: P[], off: number): P[] {
+  return l.map((p, i) => {
+    const a = l[Math.max(0, i - 1)]!, b = l[Math.min(l.length - 1, i + 1)]!, [dx, dy] = sub(b, a), n = Math.hypot(dx, dy) || 1;
+    return [p[0] - (dy / n) * off, p[1] + (dx / n) * off] as P;
+  });
+}
+const edgeDistance = (p: P, r: P[]) => {
+  let best = Infinity;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const a = r[j]!, b = r[i]!, [dx, dy] = sub(b, a), l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+    best = Math.min(best, Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t));
+  }
+  return best;
+};
+const insideRing = (p: P, r: P[]) => {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, yi] = r[i]!, [xj, yj] = r[j]!;
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
+/** Points along a polyline every `step` metres, from `start` metres in. */
+function every(l: P[], step: number, start: number): P[] {
+  const out: P[] = [];
+  let next = start, run = 0;
+  for (let i = 1; i < l.length; i++) {
+    const a = l[i - 1]!, b = l[i]!, s = len(a, b);
+    while (next <= run + s + 1e-9) { const t = s ? (next - run) / s : 0; out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); next += step; }
+    run += s;
+  }
+  return out;
+}
+/** Where the line turns by more than `deg` degrees. */
+function bends(l: P[], deg = 10): P[] {
+  const out: P[] = [];
+  for (let i = 1; i < l.length - 1; i++) {
+    const [ax, ay] = sub(l[i]!, l[i - 1]!), [bx, by] = sub(l[i + 1]!, l[i]!);
+    const turn = Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by)) * 180 / Math.PI;
+    if (turn > deg) out.push(l[i]!);
+  }
+  return out;
+}
+
+/** The utilities plan of a graded plan. */
+export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
+  const rules = input.rules ?? DEFAULT_RULES;
+  const toFt = (m: number) => input.zeroFt + m / FT;
+  const streets = input.profiles.filter(p => p.pts.length >= 2);
+  const centre = streets.map(p => p.pts.map(q => [q[0], q[1]] as P));
+  // each street's half width, read at its middle station from the pavement it runs in
+  const half = centre.map(l => {
+    const mid = l[Math.floor(l.length / 2)]!;
+    const ring = input.streets.find(r => insideRing(mid, r));
+    const w = ring ? edgeDistance(mid, ring) : NaN;
+    return Number.isFinite(w) && w > 1 ? w : 3.6;
+  });
+  const sewerMains = centre;
+  const waterMains = centre.map((l, i) => offset(l, half[i]! * 0.5));
+  const conduit = centre.map((l, i) => offset(l, -(half[i]! + STREET_STANDARDS.verge.widthM * 0.5)));
+
+  // manholes at both ends, at bends and at most every manhole spacing; hydrants at the hydrant spacing
+  const mhStep = rules.manholeSpacingFt * FT, hyStep = rules.hydrantSpacingFt * FT;
+  const manholes: P[] = [];
+  const addMh = (p: P) => { if (!manholes.some(q => len(q, p) < 3)) manholes.push(p); };
+  for (const l of sewerMains) {
+    addMh(l[0]!); addMh(l[l.length - 1]!); bends(l).forEach(addMh);
+    const L = lineLength(l), n = Math.ceil(L / mhStep);
+    for (let k = 1; k < n; k++) every(l, L / n, (L / n) * k).slice(0, 1).forEach(addMh);
+  }
+  const hydrants: P[] = [];
+  // as many hydrants as the hydrant spacing calls for (the cost set counts ceil(length / spacing)), spread evenly
+  for (const l of waterMains) { const L = lineLength(l), n = Math.max(1, Math.ceil(L / hyStep)); every(l, L / n, L / n / 2).slice(0, n).forEach(p => hydrants.push(p)); }
+
+  // services and laterals: from the home's nearest corner to the nearest main
+  const service = (home: UtilityHome, mains: P[][]): Lateral | null => {
+    let best: { from: P; to: P; d: number } | null = null;
+    for (const c of home.ring) {
+      const n = nearestOn(mains, c);
+      if (n && (!best || n.d < best.d)) best = { from: c, to: n.at, d: n.d };
+    }
+    return best ? { home: home.id, label: home.label, path: [best.from, best.to], lengthFt: Math.round((best.d / FT) * 10) / 10 } : null;
+  };
+  // the finished street elevation along a sewer main at a point (its nearest station)
+  const streetAt = (p: P): number | null => {
+    const n = nearestOn(sewerMains, p);
+    if (!n) return null;
+    const pr = streets[n.line]!, i = n.seg;
+    return pr.design[i - 1]! + (pr.design[i]! - pr.design[i - 1]!) * n.t;
+  };
+  const laterals: SewerLateral[] = [];
+  for (const h of input.homes) {
+    const s = service(h, sewerMains);
+    if (!s) continue;
+    const street = streetAt(s.path[1]!);
+    const mainInvertFt = street == null ? NaN : toFt(street) - SEWER_DEPTH_FT;
+    const houseDrainFt = h.floorM == null ? null : toFt(h.floorM) - HOUSE_DRAIN_FT;
+    const marginFt = houseDrainFt == null || !Number.isFinite(mainInvertFt) ? null : Math.round((houseDrainFt - s.lengthFt * LATERAL_SLOPE - mainInvertFt) * 10) / 10;
+    laterals.push({ ...s, mainInvertFt: Math.round(mainInvertFt * 10) / 10, houseDrainFt: houseDrainFt == null ? null : Math.round(houseDrainFt * 10) / 10, marginFt, gravity: marginFt == null ? null : marginFt >= 0 });
+  }
+  const waterServices = input.homes.map(h => service(h, waterMains)).filter((s): s is Lateral => !!s);
+  const electricServices = input.homes.map(h => service(h, conduit)).filter((s): s is Lateral => !!s);
+
+  // a dip in a street's profile inside the site: the gravity main would run uphill out of it
+  const sags: UtilitiesPlan['sags'] = [];
+  streets.forEach(pr => {
+    for (let i = 1; i < pr.design.length - 1; i++) {
+      const z = pr.design[i]!;
+      if (z < pr.design[i - 1]! && z <= pr.design[i + 1]!) {
+        const rise = Math.min(Math.max(...pr.design.slice(0, i)), Math.max(...pr.design.slice(i + 1))) - z;
+        if (rise / FT >= 0.5) sags.push({ street: pr.id, at: pr.pts[i] as P, depthFt: Math.round((rise / FT) * 10) / 10 });
+      }
+    }
+  });
+
+  const ft = (m: number) => Math.round(m / FT);
+  const quantities = {
+    sewerMainLf: ft(sewerMains.reduce((t, l) => t + lineLength(l), 0)),
+    sewerLateralLf: Math.round(laterals.reduce((t, s) => t + s.lengthFt, 0)),
+    manholes: manholes.length,
+    waterMainLf: ft(waterMains.reduce((t, l) => t + lineLength(l), 0)),
+    waterServiceLf: Math.round(waterServices.reduce((t, s) => t + s.lengthFt, 0)),
+    hydrants: hydrants.length,
+    conduitLf: ft(conduit.reduce((t, l) => t + lineLength(l), 0)),
+    electricServiceLf: Math.round(electricServices.reduce((t, s) => t + s.lengthFt, 0)),
+  };
+  const pumped = laterals.filter(s => s.gravity === false);
+  // every home within the hydrant spacing of a hydrant (fire flow coverage, measured straight)
+  const farthest = input.homes.reduce((m, h) => {
+    const c = h.ring.reduce<P>((t, p) => [t[0] + p[0] / h.ring.length, t[1] + p[1] / h.ring.length], [0, 0]);
+    return Math.max(m, hydrants.reduce((d, q) => Math.min(d, len(q, c)), Infinity));
+  }, 0);
+  const checks: UtilitiesPlan['checks'] = [
+    { id: 'sewer.gravity', label: 'Homes that drain to the sewer by gravity', value: `${laterals.length - pumped.length} of ${laterals.length}`, limit: `drain ${HOUSE_DRAIN_FT} ft below the floor at 1/4 in per ft to a main ${SEWER_DEPTH_FT} ft deep`, pass: pumped.length === 0,
+      ...(pumped.length ? { detail: `${pumped.map(s => s.label).join(', ')}: a grinder pump, a deeper main or a higher floor` } : {}) },
+    { id: 'sewer.sags', label: 'Street dips the sewer must cross', value: sags.length ? `${sags.length} (deepest ${Math.max(...sags.map(s => s.depthFt))} ft)` : 'none', limit: 'a gravity main runs downhill', pass: sags.length === 0,
+      ...(sags.length ? { detail: 'deepen the main through the dip or pump from it' } : {}) },
+    { id: 'water.hydrants', label: 'Farthest home from a hydrant', value: Number.isFinite(farthest) && input.homes.length ? `${Math.round(farthest / FT)} ft` : 'no homes', limit: `${rules.hydrantSpacingFt} ft`, pass: !input.homes.length || farthest / FT <= rules.hydrantSpacingFt },
+  ];
+  return { sewer: { mains: sewerMains, manholes, laterals }, water: { mains: waterMains, hydrants, services: waterServices }, electric: { conduit, services: electricServices }, quantities, checks, sags };
+}
+
+/** The cost set's site rates by key, as fn_site_rates_app returns them. */
+export type SiteRates = Record<string, { value?: number | string | null; unit?: string; basis?: string; note?: string } | undefined>;
+/** Costs of the utilities takeoff at the cost set's unit prices. Electric services are left unpriced: the cost set
+ *  carries conduit only (no conductors, transformers or utility charges). */
+export function utilityCosts(q: UtilitiesPlan['quantities'], rates: SiteRates | null) {
+  const r = (k: string) => { const v = Number(rates?.[k]?.value); return Number.isFinite(v) ? v : null; };
+  const rows: Array<{ item: string; qty: number; unit: string; rate: number | null; key: string }> = [
+    { item: 'Sewer main', qty: q.sewerMainLf, unit: 'LF', rate: r('sewer_main_lf'), key: 'sewer_main_lf' },
+    { item: 'Sewer laterals', qty: q.sewerLateralLf, unit: 'LF', rate: r('sewer_lateral_lf'), key: 'sewer_lateral_lf' },
+    { item: 'Sewer manholes', qty: q.manholes, unit: 'each', rate: r('manhole_ea'), key: 'manhole_ea' },
+    { item: 'Water main', qty: q.waterMainLf, unit: 'LF', rate: r('water_main_lf'), key: 'water_main_lf' },
+    { item: 'Water services', qty: q.waterServiceLf, unit: 'LF', rate: r('water_service_lf'), key: 'water_service_lf' },
+    { item: 'Fire hydrants', qty: q.hydrants, unit: 'each', rate: r('hydrant_ea'), key: 'hydrant_ea' },
+    { item: 'Electric conduit (street)', qty: q.conduitLf, unit: 'LF', rate: r('conduit_lf'), key: 'conduit_lf' },
+    { item: 'Electric services', qty: q.electricServiceLf, unit: 'LF', rate: null, key: '' },
+  ];
+  const lines = rows.map(x => ({ ...x, amount: x.rate == null ? null : Math.round(x.qty * x.rate) }));
+  return { lines, total: lines.reduce((t, l) => t + (l.amount ?? 0), 0) };
+}

@@ -30,7 +30,7 @@ const colourFor = (dM: number) => {
 const money = (v: number | null | undefined) => v == null ? '—' : `$${Math.round(v).toLocaleString()}`;
 
 /** The property line, dash-dot as a civil sheet draws it. */
-function propertyLine(ctx: CanvasRenderingContext2D, report: GradingReport, toPx: (p: [number, number]) => readonly [number, number]) {
+export function propertyLine(ctx: CanvasRenderingContext2D, report: GradingReport, toPx: (p: [number, number]) => readonly [number, number]) {
   const ring = report.site?.ring;
   if (!ring || ring.length < 3) return;
   ctx.beginPath();
@@ -39,7 +39,7 @@ function propertyLine(ctx: CanvasRenderingContext2D, report: GradingReport, toPx
   ctx.setLineDash([10, 3, 2, 3]); ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.4; ctx.stroke(); ctx.setLineDash([]);
 }
 /** North arrow and a scale bar in feet. */
-function northAndScale(ctx: CanvasRenderingContext2D, cv: HTMLCanvasElement, scale: number) {
+export function northAndScale(ctx: CanvasRenderingContext2D, cv: HTMLCanvasElement, scale: number) {
   ctx.fillStyle = '#111827'; ctx.beginPath(); ctx.moveTo(cv.width - 22, 14); ctx.lineTo(cv.width - 28, 30); ctx.lineTo(cv.width - 16, 30); ctx.closePath(); ctx.fill();
   ctx.font = '10px ui-sans-serif, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', cv.width - 22, 40);
   const barFt = [50, 100, 200, 500].find(f => f * FT * scale > 60) ?? 500, barPx = barFt * FT * scale;
