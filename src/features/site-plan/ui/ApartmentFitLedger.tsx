@@ -27,6 +27,7 @@ export const ApartmentFitLedger: React.FC<{ fit: Fit }> = ({ fit }) => (
           <li key={floor.id}>
             <span className="font-semibold">{floor.building} · Floor {floor.story}</span>
             {floor.basis === 'unavailable' ? ' · No study plate' : ` · ${floor.fitted} room fits of ${floor.outlines} outlines · ${n(floor.fittedModuleSf)} SF modules of ${n(floor.footprintSf)} SF floor`}
+            {floor.basis === 'ground-floor' ? ' · ground floor: lobby and resident spaces in place of the homes nearest the elevators' : ''}
             {Object.entries(floor.rejected).map(([reason, count]) => <p key={reason} className="pl-2">{count} × {reason}</p>)}
           </li>
         ))}

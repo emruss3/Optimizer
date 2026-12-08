@@ -213,3 +213,64 @@ function computeUnitStudy(building: SceneBuilding): StudyPlate | null {
     return {key,ring,type:u.type,label:u.label==='?'?u.type:u.label,...fitStudyUnit(u.type,ring,corridors,footprint,corridorFt)};
   })};
 }
+
+/** The ground floor's resident spaces (owner, 12-08: "You would only have one larger amenity space on one floor, or
+ *  multiple on the 1st floor + leasing office, etc. You wouldn't carry an amenity stack all the way through a building").
+ *  Every building's lobby and mail room take the home nearest its elevators; the building with the leasing office also
+ *  gives its next homes to one resident amenity space, about 20 SF a home on the site (1,000 to 5,000 SF). Upper floors
+ *  are all homes. A concept programme, not a leasing or amenity study. */
+export const AMENITY_SF_PER_HOME = 20;
+export const AMENITY_MIN_SF = 1000;
+export const AMENITY_MAX_SF = 5000;
+export const LOBBY_ROOM = 'Lobby / mail';
+export const LEASING_ROOM = 'Lobby / leasing office';
+export const AMENITY_ROOM = 'Resident amenity';
+export const RESIDENT_ROOMS = new Set([LOBBY_ROOM, LEASING_ROOM, AMENITY_ROOM]);
+
+const centreOf = (ring: Pt[]): Pt => { const open = ring.length > 1 && ring[0]![0] === ring[ring.length - 1]![0] && ring[0]![1] === ring[ring.length - 1]![1] ? ring.slice(0, -1) : ring; return open.reduce<Pt>((t, p) => [t[0] + p[0] / open.length, t[1] + p[1] / open.length], [0, 0]); };
+
+/** The apartment building that holds the leasing office: the largest by footprint. */
+export function leasingBuildingId(buildings: readonly SceneBuilding[]): string | null {
+  let best: { id: string; sf: number } | null = null;
+  for (const b of buildings) if (b.use === 'apartments') { const sf = b.polygons.reduce((t, rings) => t + polygonArea(rings), 0); if (!best || sf > best.sf) best = { id: b.id, sf }; }
+  return best?.id ?? null;
+}
+
+/** The homes the site schedules across its apartment buildings: the amenity is sized on them. */
+export function scheduledHomes(buildings: readonly SceneBuilding[]): number {
+  return buildings.filter(b => b.use === 'apartments').reduce((t, b) => t + (b.unitMix ?? []).reduce((s, m) => s + (Number.isFinite(m.count) ? m.count : 0), 0), 0);
+}
+
+export function groundFloorPlate(plate: StudyPlate, opts: { leasing: boolean; siteHomes: number }): StudyPlate {
+  if (!plate.units.length) return plate;
+  const core = plate.cores[plate.coreKinds.indexOf('elevator-bank')] ?? plate.cores[0];
+  const anchor = core ? centreOf(core) : centreOf(plate.footprint[0]![0]!);
+  const near = [...plate.units].sort((a, b) => distance(centreOf(a.ring), anchor) - distance(centreOf(b.ring), anchor));
+  const rooms: Array<{ unit: StudyUnit; name: string }> = [{ unit: near[0]!, name: opts.leasing ? LEASING_ROOM : LOBBY_ROOM }];
+  if (opts.leasing) {
+    const target = Math.min(AMENITY_MAX_SF, Math.max(AMENITY_MIN_SF, AMENITY_SF_PER_HOME * opts.siteHomes));
+    // at least half the floor stays homes
+    const most = Math.max(0, Math.floor(plate.units.length / 2) - 1);
+    let sf = 0;
+    for (const unit of near.slice(1, 1 + most)) {
+      if (sf >= target) break;
+      rooms.push({ unit, name: AMENITY_ROOM }); sf += polygonArea([unit.ring]);
+    }
+  }
+  const taken = new Set(rooms.map(r => r.unit.key));
+  return { ...plate, units: plate.units.filter(u => !taken.has(u.key)),
+    services: [...plate.services, ...rooms.map(r => r.unit.ring)], serviceNames: [...plate.serviceNames, ...rooms.map(r => r.name)] };
+}
+
+const groundCache = new WeakMap<SceneBuilding, Map<string, StudyPlate | null>>();
+/** The ground residential floor of a building, its resident spaces in place of the homes nearest the elevators. */
+export function makeGroundFloorStudy(building: SceneBuilding, opts: { leasing: boolean; siteHomes: number }): StudyPlate | null {
+  const key = `${opts.leasing}:${opts.siteHomes}`;
+  let m = groundCache.get(building);
+  if (!m) { m = new Map(); groundCache.set(building, m); }
+  if (m.has(key)) return m.get(key)!;
+  const typical = makeUnitStudy(building);
+  const plate = typical ? groundFloorPlate(typical, opts) : null;
+  m.set(key, plate);
+  return plate;
+}
