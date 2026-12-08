@@ -786,3 +786,13 @@ holds the leasing office (with its lobby) and one resident amenity space, sized 
 resident spaces draw green, the back-of-house rooms gray. The room-fit takeoff counts the ground floor's lost homes
 (West Heiman base: 60 -> 56 of 64; Building A gives one home to its lobby, Building B three to its lobby, the leasing
 office and the amenity). The engine's unit count, which the pro forma prices, is unchanged.
+
+## 2026-12-08 · A link between two wings: homes, not a block of back-of-house rooms
+
+Owner, Heiman Building A: "You designed way too many stairs or whatever those grey boxes." The link between the two
+wings (67 by 40 ft) was laid out along the wings, so both its window banks were buried against them and 20 back-of-house
+rooms (6,473 SF, a fifth of the floor) filled it. A link between two parallel bars now runs across them up to 3:1, its
+corridor joining both wings' corridors and homes on its outside walls. Exit stairs at its two junctions would stand
+nearer than a third of the building's diagonal (IBC 1007.1.1), so they stay set in from the bars' ends and the elevators
+take a junction. Building A: 22 -> 24 homes a floor, 12 -> 15 room fits, back-of-house 20 rooms / 6,473 SF -> 6 rooms /
+2,866 SF (the windowless junction pockets). 535 Main and Meharry are unchanged.

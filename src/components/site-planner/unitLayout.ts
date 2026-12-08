@@ -294,7 +294,10 @@ function layoutFloorplate(
     const axis=longAxisX(r);
     const [lo,hi]=span(r,!axis);
     const [a,b]=span(r,axis);
-    if(b-a>(hi-lo)*1.35)return [r,axis] as const;
+    // a link between two parallel bars runs across them even when it is longer than deep (2622 W Heiman, Building A: a
+    // 67 by 40 ft link set along the bars buried both its banks, and 20 back-of-house rooms filled it; owner, 12-08: "You
+    // designed way too many stairs or whatever those grey boxes"); a bar more than three times its depth stays a bar
+    if(b-a>(hi-lo)*3)return [r,axis] as const;
     const center=(a+b)/2;
     const joins=(edge:number,side:number)=>rects.some(o=>{
       if(o===r||longAxisX(o)!==axis)return false;
@@ -363,6 +366,14 @@ function layoutFloorplate(
     selected.set(a.key,'stair');
     selected.set(b.key,'stair');
   }
+  // two exit stairs at least a third of the building's diagonal apart (IBC 1007.1.1, sprinklered): junction stairs
+  // nearer than that (a short link between two wings puts both its junctions near the middle) give way to stairs set
+  // in from the bars' ends
+  const xsAll=rects.flatMap(r=>[r.x1,r.x2]), ysAll=rects.flatMap(r=>[r.y1,r.y2]);
+  const diagonal=Math.hypot(Math.max(...xsAll)-Math.min(...xsAll),Math.max(...ysAll)-Math.min(...ysAll));
+  const stairPicks=candidates.filter(c=>selected.get(c.key)==='stair');
+  if(stairPicks.length===2&&Math.hypot(stairPicks[0]!.x-stairPicks[1]!.x,stairPicks[0]!.y-stairPicks[1]!.y)<diagonal/3)
+    for(const c of stairPicks)selected.delete(c.key);
   let inboardQuota=stairTarget-selected.size;
   const centerX=rects.reduce((sum,r)=>sum+(r.x1+r.x2)/2,0)/(rects.length||1);
   const centerY=rects.reduce((sum,r)=>sum+(r.y1+r.y2)/2,0)/(rects.length||1);
