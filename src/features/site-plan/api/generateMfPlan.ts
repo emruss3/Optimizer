@@ -1902,8 +1902,42 @@ export interface MfCandidate {
   contextHash: string | null;
   /** Generator lineage for the rail's version tag (tolerant read) */
   generatorVersion?: string | null;
+  /** Revision-locked recovery of a named historical option. */
+  archivedOptionNumber?: number | null;
+  expectedDrawingRevision?: string | null;
   /** Local-sales margin on cost (A3 ranking) — enriched client-side */
   marginOnCost?: number | null;
+}
+
+// A legacy rail number changed whenever automatic runs added candidates. This
+// receipt pins the confirmed saved record, not an equivalent-looking fresh solve.
+const RECOVERED_OPTIONS: Readonly<Record<number,{id:string;option:number;revision:string;producer:string}>> = {
+  488278:{id:'2b9a28c9-c163-4082-a2f7-bf67ff569e38',option:20,revision:'7328defd',producer:'mf_frontage_v2'},
+};
+
+/** Work within the existing authenticated archive permissions. The old rail
+ * RPC drops context_id for frontage entries, even though the row has it. */
+async function readRecoveredOption(ogcFid:number):Promise<MfCandidate|null> {
+  const receipt=RECOVERED_OPTIONS[ogcFid];
+  if(!receipt||!supabase)return null;
+  const {data,error}=await supabase.from('siteplanner_candidate')
+    .select('id,created_at,parent_candidate_id,context_id,generator_version,metrics,siteplanner_session!inner(parcel_id)')
+    .eq('id',receipt.id).eq('siteplanner_session.parcel_id',String(ogcFid)).maybeSingle();
+  if(error||!data||data.generator_version!==receipt.producer||!data.context_id)return null;
+  const m=data.metrics as Record<string,number|string|null>;
+  return {id:data.id,createdAt:data.created_at,seed:Number(m.seed)||1,pins:[],parentId:data.parent_candidate_id,
+    metrics:m,contextId:data.context_id,contextHash:null,generatorVersion:data.generator_version,
+    archivedOptionNumber:receipt.option,expectedDrawingRevision:receipt.revision};
+}
+
+/** Rehydrate only from the saved context. Callers must prove the exact
+ * drawing revision after mapping, before publishing the recovered option. */
+export async function readMfCandidateArchive(ogcFid: number, candidate: MfCandidate): Promise<MfPlanResponse | null> {
+  if(!candidate.archivedOptionNumber||!candidate.contextId||RECOVERED_OPTIONS[ogcFid]?.id!==candidate.id)return null;
+  const plan=await generateMfSitePlanV2(ogcFid,candidate.contextId,{seed:candidate.seed,pins:candidate.pins,
+    parentId:candidate.parentId,persist:false});
+  return plan&&!plan.error&&plan.context_id===candidate.contextId&&plan.parcel_ogc_fid===ogcFid
+    &&plan.generator_version===candidate.generatorVersion ? plan : null;
 }
 
 /** Enrich candidates with their local-sales margin so the rail can rank. */
@@ -1926,12 +1960,12 @@ export async function enrichCandidatesWithMoney(
 export async function listMfCandidates(ogcFid: number, limit = 20): Promise<MfCandidate[]> {
   try {
     if (!supabase) return [];
-    const { data, error } = await supabase.rpc('fn_list_mf_candidates', {
-      p_ogc_fid: ogcFid,
-      p_limit: limit,
-    });
-    if (error || !Array.isArray(data)) return [];
-    return (data as Record<string, unknown>[]).map(r => {
+    const [{data,error},recovered]=await Promise.all([
+      supabase.rpc('fn_list_mf_candidates',{p_ogc_fid:ogcFid,p_limit:limit}),
+      readRecoveredOption(ogcFid).catch(()=>null),
+    ]);
+    if (error || !Array.isArray(data)) return recovered?[recovered]:[];
+    const listed=(data as Record<string, unknown>[]).map(r => {
       const metrics = (r.metrics as Record<string, number | string | null>) ?? {};
       // Context lineage reads tolerantly: v2 candidates persist context_hash
       // (and, on newer list RPCs, context_id) in/next to their metrics;
@@ -1949,6 +1983,7 @@ export async function listMfCandidates(ogcFid: number, limit = 20): Promise<MfCa
         generatorVersion: str(r.generator_version) ?? str(metrics.generator_version),
       };
     });
+    return recovered?[recovered,...listed.filter(c=>c.id!==recovered.id).slice(0,Math.max(0,limit-1))]:listed;
   } catch {
     return [];
   }

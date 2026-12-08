@@ -565,7 +565,7 @@ function stepWalls(
   shaped: (x: number, y: number) => number,
   around: ReadonlyArray<readonly [number, number, number, number]>,
   onWork: (x: number, y: number) => boolean,
-  run: number, existing: GradeWall[], survey?: (x: number, y: number) => number, siteRing?: ReadonlyArray<[number, number]> | null,
+  run: number, existing: GradeWall[], survey?: (x: number, y: number) => number,
 ): GradeWall[] {
   // a real step: the ground jumping 0.6 m (2 ft) or more between neighbouring metres. Ground steeper than 3:1 but continuous
   // stays a slope, reported by the grading check, not a band of wall pieces a metre apart
@@ -589,10 +589,7 @@ function stepWalls(
     for (const [di, dj] of [[1, 0], [0, 1]] as const) {
       if (!cells.has(key(i + di, j + dj)) || paved(i + di, j + dj)) continue;
       const z1 = at(i, j), z2 = at(i + di, j + dj);
-      // at the property line a tie-in cut off by the line is a step there: anything steeper than the tie-in slope is a
-      // short wall at the line, not over-steep ground (4255 Brick Church read 4.2% steeper than 3:1)
-      const atLine = !!siteRing && ringInside(i + 0.5, j + 0.5, siteRing) !== ringInside(i + di + 0.5, j + dj + 0.5, siteRing);
-      if (Math.abs(z1 - z2) <= (atLine ? c / run + 0.03 : limit)) continue;
+      if (Math.abs(z1 - z2) <= limit) continue;
       // a wall stands where the grading made the step: natural ground this steep, left as it is (a held-out hillside),
       // is not one (it read as 20 walls on 2601 Osage's hillside once the rough grading stayed off it)
       if (survey && Math.abs(z1 - z2) <= Math.abs(survey(i + 0.5, j + 0.5) - survey(i + di + 0.5, j + dj + 0.5)) + 0.03) continue;
@@ -970,7 +967,7 @@ export function gradeDesigned(
   // around the streets too: a deep street fill or cut whose 3:1 slope cannot reach the ground within the tie-in reach stops
   // short of it, and that edge is a wall (2601 Osage: street fills to 23 ft)
   const around = [...bboxes, ...ramps.map(r => [r.box[0], r.box[1], r.box[2], r.box[3]] as const), ...sbox].map(b => [b[0] - reach - 2, b[1] + reach + 2, b[2] - reach - 2, b[3] + reach + 2] as const);
-  const walls = [...engineWalls, ...stepWalls(shaped, around, onWork, run, engineWalls, (x, y) => survey.heightAt(x, y), siteRing)];
+  const walls = [...engineWalls, ...stepWalls(shaped, around, onWork, run, engineWalls, (x, y) => survey.heightAt(x, y))];
   return {
     terrain, pads, padList, profiles, ...(walls.length ? { walls } : {}),
     grading: {

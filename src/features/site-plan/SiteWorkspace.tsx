@@ -104,7 +104,7 @@ import { LayoutChoicePanel } from './ui/LayoutChoicePanel';
 import { line2274To3857 } from './api/parcelTopo';
 import { engineLong } from './api/engineLong';
 import { maximizeCandidates, searchMaxUnits } from './api/mfMaximize';
-import { generateMfSitePlan, generateMfSitePlanV2, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
+import { generateMfSitePlan, generateMfSitePlanV2, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
 import { fetchSfSeed } from './api/sfSeed';
 import { validatePlanElements } from '../../engine/validatePlan';
 import TabulationPanel from './ui/TabulationPanel';
@@ -260,12 +260,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // maps it; until then this direct fetch powers street-edge-first massing,
   // the landlocked banner, and curb-cut suppression.
   const [frontage, setFrontage] = useState<ParcelFrontage | null>(null);
-  // the parcel's street frontage in the 3D model's local metres: where an infill home's services meet the public mains
-  const frontageLocal = useCallback((data: { toLocal: (p: number[]) => number[] }): Array<Array<[number, number]>> => {
-    const g = frontage?.primary?.geom_2274 as { type?: string; coordinates?: number[][] } | undefined;
-    if (!g || g.type !== 'LineString' || !g.coordinates || g.coordinates.length < 2) return [];
-    try { return [line2274To3857(g.coordinates as never).map(p => { const q = data.toLocal(p as number[]); return [q[0] ?? 0, q[1] ?? 0] as [number, number]; })]; } catch { return []; }
-  }, [frontage]);
   const frontageRef = useRef<ParcelFrontage | null>(null);
   frontageRef.current = frontage;
   // WO3: the massing program (composition directive + rationale). Brief-first
@@ -1090,7 +1084,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return false;
     }
     let actionNote = opts.action;
-    let resp = effectiveContextId && opts.feedback && effectiveProduct !== 'townhomes'
+    const archived = opts.optionReplay?.archivedOptionNumber ? opts.optionReplay : null;
+    let resp = archived ? await readMfCandidateArchive(contextOgcFid, archived)
+      : effectiveContextId && opts.feedback && effectiveProduct !== 'townhomes'
       ? await (async () => {
           if (opts.maximize && !podiumOnSheetRef.current) {
             const found = await searchMaxUnits(maximizeCandidates(opts.feedback!, opts.maximize.patterns),
@@ -1125,6 +1121,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       : null;
     // A newer run or another parcel has taken over: this answer is nobody's.
     if (stale()) return false;
+    if (archived && !resp) {
+      if (optionReplayRef.current?.id === archived.id)
+        optionReplayRef.current.error = 'The saved drawing could not be read. The current drawing was kept.';
+      return false;
+    }
     // 1710 Meharry Blvd, 2026-11-27: the redraw came back with the engine's own plan and the sheet said "the design
     // model found a better layout". A redraw that does not carry the saved pick changes nothing and says nothing.
     if (opts.expectAiPick && !resp?.ai_pick) return false;
@@ -1200,6 +1201,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         : 'The massing service did not respond.';
       return false;
     }
+    const recoveredFrontage=archived && !frontageRef.current ? await fetchParcelFrontage(contextOgcFid) : null;
+    if (stale()) return false;
     // Two payload families render here: the default seed generator (native
     // EPSG:2274 structures[], dual parking ratios) and the legacy search
     // core at *_search (4326 geoms, full metrics). Family-aware mapping.
@@ -1208,7 +1211,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           // a single-family answer (the server hands one-house parcels the house plan) is drawn as a house, not an apartment bar
           house: (resp as { typology?: string }).typology === 'single_family',
           parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
-          frontageLines: frontageLinesInPlanFrame(frontageRef.current),
+          frontageLines: frontageLinesInPlanFrame(frontageRef.current ?? recoveredFrontage),
         })
       : mfPlanToElements(resp);
 
@@ -1271,6 +1274,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         gsf: serverMetrics?.totalBuiltSF ?? null, buildings: generated.filter(el => el.type === 'building').length,
       }, { contextId: resp.context_id, contextHash: resp.context_hash });
       if (drift) { current.error = `Replay differs from the archived option (${drift}). The current drawing was kept.`; return false; }
+    }
+    if (archived?.expectedDrawingRevision
+      && planRevision(generated,savedSchedule(serverMetrics)) !== archived.expectedDrawingRevision) {
+      if (optionReplayRef.current?.id === archived.id)
+        optionReplayRef.current.error = 'The recovered drawing does not match the saved revision. The current drawing was kept.';
+      return false;
     }
     const isDraft = degraded || !effectiveContextId;
     setServerPlanError(null);
@@ -2499,10 +2508,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               void fetchSfAiDesign(fid, opt).then(async ai => {
                 if (ai?.picked !== 'model') return;
                 if (!planRequests.isCurrent(ticket, fid)) return;
-                // only over the engine's default plan: a pattern the competition put on the sheet (0 24th Ave N: a
-                // 20-lot neighborhood plan over a 15-lot default) or the user's own choice is never replaced by fewer lots
-                if (sfV1ShownRef.current !== 'loop') return;
-                if ((ai.lots ?? 0) < (sfV1DefaultRespRef.current?.lots ?? 0)) return;
                 if (ownsPlan(planCommittedRef.current, engineElementsRef.current, elementsRef.current)) return;
                 const again = await fetchSfV1Plan(fid, opt);
                 if (!again || !planRequests.isCurrent(ticket, fid)) return;
@@ -3763,13 +3768,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     refreshCandidates();
   }, [refreshCandidates]);
 
-  /** View a saved scheme: deterministic re-render from its seed + pins (no
+  /** View a saved scheme from its archive, or replay its stored seed + pins (no
    *  new candidate row); future variations descend from the viewed scheme.
    *  The render uses the candidate's STORED context id (or the legacy path
    *  when it predates the contract) — never silently today's context, so the
    *  scheme stays explainable from the context that produced it. */
   const handleViewCandidate = useCallback((c: MfCandidate) => {
-    if (mfRegenInFlightRef.current && !optionReplayRef.current) return;
+    if (mfRegenInFlightRef.current && !optionReplayRef.current && !c.archivedOptionNumber) return;
     const opening = { id: c.id, error: null as string | null };
     optionReplayRef.current = opening;
     mfRegenInFlightRef.current = true;
@@ -4529,7 +4534,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     let live = true;
     (async () => {
       try {
-        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, { siteTakeoff, planUtilities }, data] = await Promise.all([
+        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, { siteTakeoff }, data] = await Promise.all([
           import('./render3d/terrain'),
           import('./render3d/gradingReport'),
           import('./render3d/siteTakeoff'),
@@ -4543,7 +4548,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         if (import.meta.env.DEV) (window as unknown as { __proformaEarthwork?: unknown }).__proformaEarthwork = { revision: scene.identity.planRevision ?? null, earthworkCy: moved, wallFaceSf: takeoff.face_sf, earth };
         // cut and fill go separately: the pro forma prices the cut as excavation and the net import as borrow (owner, 12-08)
         // the plan's own site quantities: the pro forma itemizes sitework from them (owner, 12-08: "Itemize from the plan")
-        const site = grade ? siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontageLocal(data))) : null;
+        const site = grade ? siteTakeoff(data, grade) : null;
         if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 || site ? { face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
           ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) } : null);
       } catch (err) {
@@ -4552,7 +4557,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       }
     })();
     return () => { live = false; };
-  }, [scene, topo, sheetModelData, frontageLocal]);
+  }, [scene, topo, sheetModelData]);
   // The proforma of the plan on the sheet (platform financials, 11-30): priced by the engine on request, again when the
   // options change; the plan's own count is the drawn one, the panel shows the financed count beside it
   const [fittedPricingKey, setFittedPricingKey]=useState<string|null>(null);
@@ -4727,7 +4732,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         if (viewMode === 'utilities') {
           const [{ planUtilities }, { fetchSiteRates }] = await Promise.all([import('./render3d/siteTakeoff'), import('./api/siteRates')]);
           const label = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, '');
-          const plan = planUtilities(data, grade, label, frontageLocal(data));
+          const plan = planUtilities(data, grade, label);
           const rates = await fetchSiteRates();
           if (live && plan) setUtilitiesState({ status: 'done', report, plan, rates: rates?.rates ?? null, sitework: siteworkAllowance, priced: pricedUtilities });
         }
@@ -4739,7 +4744,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       }
     })();
     return () => { live = false; };
-  }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities, frontageLocal]);
+  }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities]);
   useEffect(() => {
     if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
     const fid = contextOgcFid;
