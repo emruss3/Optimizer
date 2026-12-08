@@ -52,7 +52,8 @@ for x in range(-60,71,2):
     light.pad('concrete',(189,183,172),x,walk_y-1.32,1.988,1.32,.026)
     if not dogwood_v4:
         light.pad('concrete',(178,174,163),x,road,1.987,.24,.038)
-garage_nodes=[bb(o) for o in nodes if ('front garage face' in o.name.lower() or
+coordinated=bool(scene.get('coordinatedPlanFingerprint'))
+garage_nodes=[bb(o) for o in nodes if (o.get('openingKind')=='garage' or 'front garage face' in o.name.lower() or
               (slug=='gh02' and o.name=='Recessed garage door') or
               o.name.startswith('Dogwood bay') and 'recessed header' in o.name)]
 # Build a driveway only for garage doors that actually face the street.
@@ -72,7 +73,9 @@ elif garage_nodes:
     gx2=max(b[0][1] for b in garage_nodes)+.06
     gy=min(b[1][0] for b in garage_nodes)
     gz=min(b[2][0] for b in garage_nodes)
-    if slug=='mj01':
+    if coordinated:
+        gz=.06
+    elif slug=='mj01':
         gz=.199
     elif gz>.42:
         gz=.18
@@ -82,6 +85,12 @@ if stairs:
     ent=min(stairs,key=lambda b:b[1][0])
     a,b=ent[0]; y=ent[1][0]
     light.pad('concrete',(196,189,177),a,walk_y,b-a,max(.7,y-walk_y),.029,.037)
+elif coordinated:
+    frontEntries=[bb(o) for o in nodes if o.get('openingKind')=='entry' and o.get('floor')==0 and o.get('wallSide')=='front']
+    if frontEntries:
+        e=min(frontEntries,key=lambda b:b[1][0])
+        a,b=e[0]
+        light.pad('concrete',(196,189,177),a-.06,walk_y,b-a+.12,e[1][0]-walk_y,.026,.036)
 elif slug=='mj02':
     light.pad('concrete',(190,181,170),8.07,walk_y,1.36,-.09-walk_y,.027,.181)
 else:

@@ -10,11 +10,13 @@ import { utilityCosts, SEWER_DEPTH_FT, HOUSE_DRAIN_FT, type SiteRates, type Util
 import { northAndScale, propertyLine, type GradingSheet } from './GradingPanel';
 
 export type UtilitiesState = { status: 'idle' | 'loading' } | { status: 'error'; reason: string }
-  | { status: 'done'; report: GradingReport; plan: UtilitiesPlan; rates: SiteRates | null; sitework?: { perLot: number; lots: number } | null };
+  | { status: 'done'; report: GradingReport; plan: UtilitiesPlan; rates: SiteRates | null; sitework?: { perLot: number; lots: number } | null;
+      /** what the pro forma priced: its water and sewer main lengths, when it itemizes sitework from the plan */
+      priced?: { waterMainLf: number | null; sewerMainLf: number | null; total: number | null } | null };
 
 const num = (v: number) => Math.round(v).toLocaleString();
 const money = (v: number | null | undefined) => v == null ? '—' : `$${Math.round(v).toLocaleString()}`;
-const COLOURS = { sewer: '#15803d', water: '#1d4ed8', electric: '#dc2626' };
+const COLOURS = { sewer: '#15803d', water: '#1d4ed8', electric: '#dc2626', storm: '#92400e' };
 const lotOf = (id: string) => { const m = /(?:^|-)(?:pad|drive|lot)-(\d+)/.exec(id) ?? /(\d+)(?!.*\d)/.exec(id); return m ? Number(m[1]) : null; };
 
 /** The utility plan sheet: the plan's outlines and property line, sewer (green) with manholes, water (blue) with
@@ -50,8 +52,12 @@ export function UtilitiesMap({ report, plan, width = 860 }: { report: GradingRep
       for (const l of ls) { path(l); ctx.stroke(); }
       ctx.setLineDash([]);
     };
+    mains(plan.storm.trunks, COLOURS.storm, [2, 3]); ctx.lineWidth = 1.2;
+    for (const c of [...plan.storm.crossings, ...(plan.storm.outfall ? [plan.storm.outfall] : [])]) { ctx.setLineDash([2, 3]); ctx.strokeStyle = COLOURS.storm; path(c); ctx.stroke(); ctx.setLineDash([]); }
+    for (const p of plan.storm.inlets) { const [x, y] = toPx(p); ctx.fillStyle = COLOURS.storm; ctx.fillRect(x - 3, y - 3, 6, 6); }
     mains(plan.electric.conduit, COLOURS.electric, [7, 4]); mains(plan.water.mains, COLOURS.water); mains(plan.sewer.mains, COLOURS.sewer);
     for (const m of plan.sewer.manholes) { const [x, y] = toPx(m); ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = COLOURS.sewer; ctx.lineWidth = 1.6; ctx.stroke(); }
+    for (const li of plan.electric.lights) { const [x, y] = toPx(li); ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fillStyle = '#facc15'; ctx.fill(); ctx.strokeStyle = '#a16207'; ctx.lineWidth = 1; ctx.stroke(); }
     for (const hy of plan.water.hydrants) { const [x, y] = toPx(hy); ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x + 4.5, y + 3.5); ctx.lineTo(x - 4.5, y + 3.5); ctx.closePath(); ctx.fillStyle = '#b91c1c'; ctx.fill(); }
     // homes that cannot drain by gravity, ringed
     const ids = new Set(plan.sewer.laterals.filter(l => l.gravity === false).map(l => l.home));
@@ -64,7 +70,8 @@ export function UtilitiesMap({ report, plan, width = 860 }: { report: GradingRep
       <figcaption className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
         <span><span className="mr-1 inline-block w-6 border-t-[3px] align-middle" style={{ borderColor: COLOURS.sewer }} />sanitary sewer · ○ manhole</span>
         <span><span className="mr-1 inline-block w-6 border-t-[3px] align-middle" style={{ borderColor: COLOURS.water }} />water · <span style={{ color: '#b91c1c' }}>▲</span> hydrant</span>
-        <span><span className="mr-1 inline-block w-6 border-t-[3px] border-dashed align-middle" style={{ borderColor: COLOURS.electric }} />electric conduit</span>
+        <span><span className="mr-1 inline-block w-6 border-t-[3px] border-dashed align-middle" style={{ borderColor: COLOURS.electric }} />electric conduit · <span style={{ color: '#ca8a04' }}>●</span> street light</span>
+        <span><span className="mr-1 inline-block w-6 border-t-[3px] border-dotted align-middle" style={{ borderColor: COLOURS.storm }} />storm · <span style={{ color: COLOURS.storm }}>■</span> inlet</span>
         <span>thin lines: services to each home · amber outline: needs a grinder pump</span>
       </figcaption>
     </figure>
@@ -83,7 +90,7 @@ const td = 'py-1.5 pr-3 tabular-nums';
 export function UtilitiesPanel({ state, wide = false, sheet }: { state: UtilitiesState; wide?: boolean; sheet?: GradingSheet }) {
   if (state.status === 'error') return <p className="p-3 text-sm text-amber-800" data-testid="utilities-error">The utilities could not be laid out: {state.reason}</p>;
   if (state.status !== 'done') return <p className="p-3 text-sm text-slate-600" data-testid="utilities-loading">Laying out the utilities…</p>;
-  const { report: r, plan, rates, sitework } = state;
+  const { report: r, plan, rates, sitework, priced } = state;
   const q = plan.quantities;
   const costs = utilityCosts(q, rates);
   const gravity = plan.sewer.laterals.filter(l => l.gravity !== false).length;
@@ -101,7 +108,7 @@ export function UtilitiesPanel({ state, wide = false, sheet }: { state: Utilitie
     <div className="mx-auto max-w-[1500px] space-y-4 p-4 text-sm text-slate-800" data-testid="utilities-panel">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-300 pb-3">
         <div>
-          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Utilities: water, sewer, electric</div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Utilities: water, sewer, storm, electric</div>
           <h2 className="text-lg font-semibold text-slate-900">{sheet?.address ?? 'Current plan'}</h2>
           <div className="text-xs text-slate-500">{[sheet?.zoning, r.site ? `${r.site.acres} ac` : null, sheet?.revision ? `Revision ${sheet.revision}` : null].filter(Boolean).join(' · ')}</div>
         </div>
@@ -119,10 +126,18 @@ export function UtilitiesPanel({ state, wide = false, sheet }: { state: Utilitie
           </div>
         ))}
       </section>
-      <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="utilities-ties">
-        Same plan and graded surface as the 2D, 3D and Grading view{sheet?.revision ? ` (revision ${sheet.revision})` : ''}.
-        {' '}The pro forma does not itemize utilities yet: {sitework ? <>its sitework is <b>{money(sitework.perLot)} per lot</b> ({money(sitework.perLot * sitework.lots)} for {sitework.lots} lots), streets, grading and utilities together.</> : <>its sitework is one allowance per lot, streets, grading and utilities together.</>}
-      </p>
+      {priced && priced.waterMainLf != null && Math.abs(priced.waterMainLf - q.waterMainLf) <= 1 && priced.sewerMainLf != null && Math.abs(priced.sewerMainLf - q.sewerMainLf) <= 1 ? (
+        <p className="flex flex-wrap gap-x-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900" data-testid="utilities-ties">
+          <span className="font-semibold">One plan{sheet?.revision ? `, revision ${sheet.revision}` : ''}:</span>
+          <span>✓ 2D, 3D and Grading view</span>
+          <span>✓ Pro forma prices these quantities: water main {num(priced.waterMainLf)} LF, sewer main {num(priced.sewerMainLf)} LF, the services, hydrants, manholes and conduit</span>
+        </p>
+      ) : (
+        <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900" data-testid="utilities-ties">
+          Same plan and graded surface as the 2D, 3D and Grading view{sheet?.revision ? ` (revision ${sheet.revision})` : ''}.
+          {' '}{sitework ? <>The pro forma prices sitework as <b>{money(sitework.perLot)} per lot</b> ({money(sitework.perLot * sitework.lots)} for {sitework.lots} lots), streets, grading and utilities together.</> : <>The pro forma prices sitework from these quantities when it runs.</>}
+        </p>
+      )}
       <div className={wide ? 'grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]' : 'space-y-4'}>
         <section className="rounded-md border border-slate-200 bg-white">
           <h4 className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-600">Utility plan</h4>
@@ -162,7 +177,7 @@ export function UtilitiesPanel({ state, wide = false, sheet }: { state: Utilitie
                   <td className={td}>{lotOf(l.home) ?? '—'}</td><td className="py-1.5 pr-3">{l.label}</td><td className={td}>{l.lengthFt} ft</td>
                   <td className={td}>{l.houseDrainFt == null ? '—' : `${l.houseDrainFt} ft`}</td><td className={td}>{Number.isFinite(l.mainInvertFt) ? `${l.mainInvertFt} ft` : '—'}</td>
                   <td className={`${td} ${l.gravity === false ? 'font-semibold text-red-700' : ''}`}>{l.marginFt == null ? '—' : `${l.marginFt > 0 ? '+' : ''}${l.marginFt} ft`}</td>
-                  <td className={td}>{l.gravity == null ? '—' : l.gravity ? 'gravity' : 'grinder pump'}</td>
+                  <td className={td}>{l.existing ? 'public main' : l.gravity == null ? '—' : l.gravity ? 'gravity' : 'grinder pump'}</td>
                 </tr>
               ))}
             </tbody></table>
@@ -170,7 +185,7 @@ export function UtilitiesPanel({ state, wide = false, sheet }: { state: Utilitie
           <p className="mt-1 text-[11px] text-slate-500">House drain {HOUSE_DRAIN_FT} ft below the finished floor, falling at 1/4 in per ft to the main, {SEWER_DEPTH_FT} ft below the finished street. Margin is the fall to spare.</p>
         </Section>
       )}
-      <p className="text-[11px] text-slate-500">Concept layout: sewer in the street centreline, water under one side of the pavement, electric conduit in the planting strip; manholes at every end, bend and 300 ft, hydrants every 500 ft (the cost set's takeoff rules). Storm drainage is not shown.</p>
+      <p className="text-[11px] text-slate-500">Concept layout: sewer in the street centreline, water under one side of the pavement, storm under the far gutter with curb inlets in pairs at low points and every 300 ft, electric conduit in the planting strip; manholes at every end, bend and 300 ft, hydrants every 500 ft (the cost set's takeoff rules). Pipe sizes and detention volumes are an engineer's design.</p>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { portfolioMeasurement } from './portfolioMeasurement';
 import type { Face, HomeDesign, Point, Rect, Room, RoomProgram } from './originalDesigns';
 
 export interface Cut {
@@ -53,12 +54,13 @@ export function roomProgram(room: Pick<Room, 'name' | 'program'>): RoomProgram {
 }
 
 export function program(h: HomeDesign) {
+  const measured = portfolioMeasurement(h);
   const rooms = h.levels.flatMap((l) => l.rooms),
     uses = rooms.map(roomProgram);
   const beds = h.sourceProgram?.beds ?? uses.filter((use) => use === 'bedroom').length;
   const baths = h.sourceProgram?.baths ??
     uses.reduce((n, use) => n + (use === 'full-bath' ? 1 : use === 'half-bath' ? 0.5 : 0), 0);
-  return { beds, baths, heated: h.levels.reduce((sum, _, i) => sum + floorArea(h, i, true), 0) };
+  return { beds: measured?.beds ?? beds, baths, heated: measured?.conditionedSf ?? h.levels.reduce((sum, _, i) => sum + floorArea(h, i, true), 0) };
 }
 function edges({ name, rect: [x, y, w, d] }: Room): WallRun[] {
   return [

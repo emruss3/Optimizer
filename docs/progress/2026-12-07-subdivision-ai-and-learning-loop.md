@@ -1,0 +1,108 @@
+# Subdivisions on AI + engine, the realism check, and the learning loop (2026-12-07)
+
+Owner, 2026-12-07: "We need to do AI + Engine on all 3." and "Do all of them" (steps 2–5 of the self-improving plan).
+Design rule from the owner the same day (general, not lot-specific): lots share a common rear line and touch their
+neighbours on the sides; only the front meets the street, unless a side or rear meets amenity or green space.
+
+## Corrections first
+
+- The first two grammar-competition cohort runs (`c24`/`c25`) were invalid: a variable named `C` clashed with a CTE named
+  `c`, the competition errored on every parcel and the cohort fell back silently. Fixed; `c26` is the valid run.
+- Letting every street grammar compete looked like +33% lots on recorded-plat sites, but those runs skip terrain. With
+  terrain read (110-parcel cohort, 99 finished) it changed nothing: 678 = 678 lots, 73 = 73 passes, +39% time. Left off.
+- Steep-slope land is not in the model's input yet: only 30 of 1,683 training sites have terrain.
+
+## Step 2: realism check for subdivisions
+
+| Model | Features | Score |
+|---|---|---|
+| `realism_sf_v1` | lot shape, ROW share, corner share, lot-size spread | dev AUC 0.97; holdout AUC 0.92 (n = 10, aggregate) |
+| `realism_sf_v2` (live) | v1 + clean 4-sided lots, lots on leftover land, lot-to-lot contact (`fn_sf_edge_features`) | leave-one-site-out AUC 0.946 vs 0.865 for v1 on the same 93 rows |
+
+The owner's rule, measured on 44 plat sites vs the engine on the same sites:
+
+| | Built plats | Engine |
+|---|---|---|
+| Clean 4-sided lots | 64% | 19% |
+| Typical corners per lot | ~5 | ~9 |
+| Lots with a side or rear on leftover land | 0.5% | 4.8% |
+| Lot edges touching other lots | 63% | 57% |
+
+Two fixes tried, both off (`training.layout_check_params`): a common rear line at 1.21 × lot depth with the land behind
+as common open space (lots 571 = 571, clean lots 24% → 25%), and a nearest-frontage rebuild of each block (wedges at
+block corners). The odd lots come from street layouts that are not parallel, so the fix belongs in the street layout.
+
+## Step 4: AI + engine on subdivisions
+
+`public.fn_sf_ai_design(fid, opt, arm)`: the engine's plan plus 4 layouts from the live street-layout model (g2), each
+run through the sf_v1 engine; pick = code gates, then most lots, then the realism check among plans tied on lots.
+Control arm: the same number of random rule-pattern designs.
+
+45 cohort parcels with a plan (all picks code-clean):
+
+| | Lots | Parcels gained | Parcels lower |
+|---|---|---|---|
+| Engine default | 435 | | |
+| + model (4 tries) | 460 | 10 | 0 |
+| + control (4 random designs) | 446 | 6 | 0 |
+
+18 s average, 86 s max. g2 run twice on the same 40 parcels: 375 and 374 lots.
+
+App path: `fn_sf_ai_design_app` through `engine-long` v8 (deployed); a model pick is cached in `training.sf_ai_cache`
+and `fn_sf_v1_plan_app` returns it on the redraw with grading as before. Checked as a signed-out browser: 309819 went
+from 12 to 15 lots with 14 houses, no code fails. The app change is PR #415.
+
+## Step 3: the model sees held land
+
+Layout model format 5 (`holds_ctx`, PR #413, deployed): flood hazard area and wetland inside the site follow the
+outline. Training data `training.fn_layout_export_v5`; requests carry `holds` from `training.fn_ml_site`.
+
+Same data, same 20-minute training:
+
+| | Held-out share (85 sites, aggregate) | Validation share | Validation loss |
+|---|---|---|---|
+| g2 (live) | 0.500 | 0.453 | 3.388 |
+| g3h (held land) | 0.476 | 0.402 | 3.408 |
+| g3c (no held land) | 0.512 | 0.447 | 3.389 |
+
+g3h did not help and was not promoted.
+
+## Step 5: promotion gate and learning cycle
+
+- `training.fn_model_promote(kind, candidate, incumbent, metric, cand, inc, n, evidence, hard_ok)` records every
+  decision in `training.model_promotion` and moves the live pointer only when the candidate wins.
+- `training.fn_learning_cycle_start(candidate)` / `fn_learning_cycle_step(id)`: fresh data → train → held-out check →
+  cohort check at equal tries against the live model → gate → promote on the model service. No schedule is set up.
+- Decisions so far: `realism_sf_v2` promoted over v1; g2 + engine promoted over the engine alone (`sf_ai_design.live`);
+  g3h rejected; g3c rejected by the cohort check (377 vs 390 code-clean lots) despite a slightly higher held-out share.
+
+2026-12-08, cycle 3: g4 (same settings as g2, 60 min, patience 8) held-out 0.511 vs 0.500, validation 0.416 vs 0.453;
+cohort 388 vs 392 code-clean lots on 49 paired parcels: not promoted. Longer training alone does not beat g2; the next gain
+needs new data (more traced plats, app runs) or a new input, not more steps.
+
+Snapshot: `supabase/engine_snapshots/sf_ai_design_learning_cycle_2026-12-07.sql`. Release recorded; drift empty.
+
+## 2026-12-08: parallel streets, trail fix
+
+- `training.fn_sf_parallel_layouts(fid, lot_d, row)`: two street layouts per site, spaced 2 x lot depth + row width
+  (parallel to the frontage with an entry street; perpendicular to the frontage joined by a cross street at the far end).
+  The engine cuts and tests them like model layouts.
+- Equal tries, same cohort: default + 2 parallel layouts 357 lots vs default + 2 random rule designs 353 (default 345; 39
+  parcels). Model 4 + parallel 2 vs model 6: 356 vs 349 lots, realism of the pick 0.386 vs 0.294 (38 parcels; 7 parcels
+  more, 4 fewer from model sampling). Promoted: the app now runs model + parallel (`sf_ai_design.app_arm`).
+- The greenway trail ran past the site line and across lots (0 24th Ave N: 83 ft outside the parcel, 410 ft inside
+  lots). `fn_sf_v1_plan` now keeps the trail to open land on the site and notes what it dropped.
+- App guard: a background pick redraws only over the engine's default plan and never with fewer lots, so a pattern the
+  competition chose (20-lot neighborhood plan over a 15-lot default on 0 24th Ave N) stays.
+
+## 2026-12-08: every lot reaches a street
+
+- Correction: the finishing pass joined leftover pieces to the neighbour with the longest shared line. A flag lot's pole is
+  drawn as its own piece, so the pole went to the lot in front and the lot behind lost its way to the street.
+- `fn_sf_v1_fix_access` (before the finishing pass, live via `layout_check_params.fix_access_live`): a pole piece joins the
+  lot behind it; a lot still under `flag_min_frontage_ft` on a street gets a 20-ft pole cut through one or two lots in front
+  when each keeps the minimum area and its frontage; otherwise it joins a neighbour. One house per lot is kept.
+- Cohort layout checks (103 plans): lots with no street access 22 -> 2; plans passing every check 34 -> 38; lots 514 -> 509
+  (5 parcels each lose a lot that had no access). Cohort guard (80 of 110 parcels finished): passes 58 = 58, none lost.
+- Parallel-street layouts v2 (whole-site spacing, four directions): drawn and compared on two sites, worse than v1 on both;
+  not used.

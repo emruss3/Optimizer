@@ -1,0 +1,82 @@
+{
+  "br01-v5": {
+    "sha256": "c4e1c0f2560e53d7e2d88ca98184a0fff30460fedab378b55f098e187a78d17e",
+    "storyCount": 2,
+    "openingCount": 17,
+    "seen": 17,
+    "partial": 0,
+    "review": 0
+  },
+  "br02-v5": {
+    "sha256": "705554a689976b1d9c6f3afa95cd56b1a6e905cfaf0bf7c81005765d81f29654",
+    "storyCount": 2,
+    "openingCount": 29,
+    "seen": 29,
+    "partial": 0,
+    "review": 0
+  },
+  "gh01-v7": {
+    "sha256": "de9d1b148693f0fef0df024b1c6123c8d360f1afc16fff2654da8c3972ba3b1c",
+    "storyCount": 2,
+    "openingCount": 24,
+    "seen": 24,
+    "partial": 0,
+    "review": 0
+  },
+  "gh02-v8": {
+    "sha256": "0d40658a0c19941553f66ecf7f8afdac10bfc44ebbc79ebd68dbb330f75437bc",
+    "storyCount": 3,
+    "openingCount": 20,
+    "seen": 20,
+    "partial": 0,
+    "review": 0
+  },
+  "fr01-v5": {
+    "sha256": "75b7777503ae481d658dd9384ef37505f82123ed26c45b8db6c953d10cbb3f69",
+    "storyCount": 2,
+    "openingCount": 14,
+    "seen": 14,
+    "partial": 0,
+    "review": 0
+  },
+  "fr02-v4": {
+    "sha256": "672b06a01119ef40d8af117365133b34a2fefd102a6220a7a750e5fd81d7949c",
+    "storyCount": 2,
+    "openingCount": 11,
+    "seen": 11,
+    "partial": 0,
+    "review": 0
+  },
+  "ga01-v4": {
+    "sha256": "8704a7851054aae7036466a6b9ea075a36176512bcb03c8284c1bb3daed16f35",
+    "storyCount": 2,
+    "openingCount": 17,
+    "seen": 17,
+    "partial": 0,
+    "review": 0
+  },
+  "mj01-v7": {
+    "sha256": "63cfef3faf8e1e5f101b68e591be375766e5c74ee2714458f5965f4ab1b30b70",
+    "storyCount": 2,
+    "openingCount": 19,
+    "seen": 19,
+    "partial": 0,
+    "review": 0
+  },
+  "mj02-v4": {
+    "sha256": "f2143a556a9e54ddf2b330fa25ec07c9b9aee313352dc248b5f6b69611c9c481",
+    "storyCount": 2,
+    "openingCount": 21,
+    "seen": 21,
+    "partial": 0,
+    "review": 0
+  },
+  "ga02-v4": {
+    "sha256": "0343ac5233d4b96916b1fa526ffb5fca3f07fc0547e4f26bd1857495a3685b29",
+    "storyCount": 2,
+    "openingCount": 18,
+    "seen": 18,
+    "partial": 0,
+    "review": 0
+  }
+}

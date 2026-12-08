@@ -9,7 +9,15 @@ const n = (v: unknown): number | null =>
  *  arrives newest first. */
 export function schemeNames(candidates: MfCandidate[]): Map<string, string> {
   const names = new Map<string, string>();
-  candidates.forEach((c, i) => names.set(c.id, `Option ${candidates.length - i}`));
+  const reserved = new Set(candidates.flatMap(c => c.archivedOptionNumber ? [c.archivedOptionNumber] : []));
+  let next = 1;
+  for (const c of [...candidates].reverse()) {
+    if (c.archivedOptionNumber) names.set(c.id, `Option ${c.archivedOptionNumber}`);
+    else {
+      while (reserved.has(next)) next++;
+      names.set(c.id, `Option ${next++}`);
+    }
+  }
   return names;
 }
 

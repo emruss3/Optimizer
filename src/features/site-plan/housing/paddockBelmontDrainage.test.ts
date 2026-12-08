@@ -59,9 +59,9 @@ describe('Paddock and Belmont physical roof-to-grade detail', () => {
 
   it.each(['ga01','gh02'])('preserves %s doors, lot fit and saved V3 identity', slug=>{
     const id=`tn-middle-${slug}-v1`;
-    const current=findAuthoredHome(id)!;
+    const current=findAuthoredHome(id,slug==='gh02'?'7':undefined)!;
     const old=findAuthoredHome(id,'3')!;
-    expect(current.modelRevision).toBe(slug === 'gh02' ? '6' : '4');
+    expect(current.modelRevision).toBe(slug === 'gh02' ? '7' : '4');
     expect(old.modelRevision).toBe('3');
     expect(current.volumes).toEqual(old.volumes);
     for(const key of ['entry','garage','screen','court'] as const)

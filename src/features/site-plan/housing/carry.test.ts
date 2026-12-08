@@ -6,7 +6,7 @@ import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import { buildableStockPlans } from './catalogue';
 import { applyStockDesignToHouse } from './apply';
 import { houseEligibility } from './eligibility';
-import { assignmentFor, assignmentsFromElements, carryAssignments, commitConcept, commitConceptBatch, restoreHomeAssignments, stampHomeAssignment } from './carry';
+import { assignmentFor, assignmentsFromElements, carryAssignments, commitConcept, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment } from './carry';
 import { HOME_DESIGNS } from './originalDesigns';
 import { designsFittingHouse } from './homeDesignsGate';
 
@@ -253,5 +253,19 @@ describe('transactional neighborhood assignments', () => {
     if (!res.ok) throw new Error(res.reason);
     expect(ids.map(id => res.elements.find(e => e.id === id)?.properties.housingDesignId)).toEqual([same.id, same.id]);
     expect(res.elements.find(e => e.id === 'sfv1-pad-3')).toBe(fresh.find(e => e.id === 'sfv1-pad-3'));
+  });
+
+  it('applies the previewed homes that fit and keeps the pads of the lots that refuse (the Apply button)', () => {
+    const fresh = plan('deep');
+    const houseId = 'sfv1-pad-1';
+    const design = designsFittingHouse(HOME_DESIGNS, fresh.find(e => e.id === houseId)!, fresh)[0]!;
+    const res = commitConceptsWhereTheyFit([{ designId: design.id, houseId }, { designId: design.id, houseId: 'missing' }], fresh);
+    expect(res.applied).toEqual([{ designId: design.id, houseId }]);
+    expect(res.skipped.map(s => s.houseId)).toEqual(['missing']);
+    expect(res.elements.find(e => e.id === houseId)?.properties.housingDesignId).toBe(design.id);
+    const vetoed = commitConceptsWhereTheyFit([{ designId: design.id, houseId }], fresh, null, null, () => 'too tall');
+    expect(vetoed.applied).toEqual([]);
+    expect(vetoed.skipped).toEqual([{ houseId, reason: 'too tall' }]);
+    expect(vetoed.elements).toBe(fresh);
   });
 });

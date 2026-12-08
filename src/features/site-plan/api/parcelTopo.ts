@@ -76,9 +76,9 @@ const cache = new Map<number, Promise<ParcelTopo | null>>();
  *  first call for a parcel makes the database fetch the DEM (tens of seconds);
  *  later calls read the cache. */
 /**
- * A survey the app can use, or null. The samples are the survey: the grading, sections and earthwork read them.
- * Contour lines are drawing only, so a survey that comes without them (an older answer, a flat site) is kept with
- * none, not thrown away (0 Delk Ave read "no survey of the ground" for want of the contour list).
+ * Parcel terrain samples, or null. Grading, sections and earthwork use the elevation model.
+ * Contour lines are for display only. Terrain samples without contours (an older result or a flat site) are kept with
+ * an empty contour list instead of being discarded.
  */
 export function acceptTopo(t: ParcelTopo | null | undefined): ParcelTopo | null {
   if (!t || t.error || !t.grid || !Array.isArray(t.samples) || t.samples.length === 0) return null;

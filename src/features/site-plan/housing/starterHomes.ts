@@ -3,6 +3,7 @@ import { WEST_HEIMAN_DESIGNS, WEST_HEIMAN_TYPE_DESIGNS } from './westHeimanDesig
 import { parentLotOf } from './eligibility';
 import { roofHeight } from './drawings';
 import { findHome } from './originalDesigns';
+import { BELMONT_V7 } from './portfolioPlacement';
 import { placeHome, residentialHomes } from './placement';
 
 // These are authored, dimensioned-in-the-model concepts, NOT architect-issued plans. Keep the automatic
@@ -65,10 +66,16 @@ function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, 
   if (!siteBoundary) return { skipped: 'the parcel boundary is not a single polygon, so no lot could be screened' };
   // the height limit is required data: without it nothing is suggested (manual choice still works)
   if (height == null && stories == null && mode === 'starter') return { skipped: 'no height limit is recorded for this parcel yet, so no home was suggested automatically' };
+  const fitsHeight=(design:NonNullable<ReturnType<typeof findHome>>) =>
+    (height===null || roofHeight(design)<=height) && (stories===null || design.levels.length<=stories);
   const candidates = STARTERS.flatMap(id => {
     const design = findHome(id);
-    return design && (height === null || roofHeight(design) <= height) && (stories === null || design.levels.length <= stories) ? [design] : [];
+    return design && fitsHeight(design) ? [design] : [];
   });
+  // Keep the older small-lot geometry available only as a separately labeled
+  // screened fallback, after trying every current design. Its ID stays pinned
+  // to revision 7 so placement, drawings and pricing cannot jump to the estate.
+  if (fitsHeight(BELMONT_V7)) candidates.push(BELMONT_V7);
   return { houses: residentialHomes(elements), height, candidates };
 }
 
@@ -89,13 +96,16 @@ function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: {
     // the engine's own pick for this lot first (it chose it for the lot's size), then the tiers, least used first
     const engineId = typeof house.properties.engineDesignId === 'string' ? house.properties.engineDesignId : null;
     const order = [...candidates].sort((a, b) =>
-      (a.id === engineId ? -1 : 0) - (b.id === engineId ? -1 : 0)
+      Number(a===BELMONT_V7) - Number(b===BELMONT_V7)
+      || (a.id === engineId ? -1 : 0) - (b.id === engineId ? -1 : 0)
       || tierOf(a.id) - tierOf(b.id)
       || (used.get(a.id) ?? 0) - (used.get(b.id) ?? 0)
       || STARTERS.indexOf(a.id) - STARTERS.indexOf(b.id));
     for (const design of order) {
+      const compact=design===BELMONT_V7;
+      const designName=compact?'Compact Terrace (two-story)':design.name;
       const fit = placeHome(design, house, plan, siteBoundary, height);
-      if (!fit.placement) { first ??= `${design.name}: ${fit.reason}`; continue; }
+      if (!fit.placement) { first ??= `${designName}: ${fit.reason}`; continue; }
       // placeHome requires a mapped approach; the permit gate alone requires explicit frontage evidence.
       const evidence = fit.placement.evidence;
       if (mode === 'preview' && !(evidence?.setbacksRecorded && evidence.siteBoundaryChecked)) {
@@ -106,6 +116,7 @@ function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: {
         ...e,
         properties: {
           ...e.properties,
+          ...(compact ? {housePlan:designName} : {}),
           housingAssignmentSource: mode === 'preview' ? 'preview' : 'starter',
           ...(mode === 'preview' ? { housingAssignmentIntent: 'study' } : {}),
           housingFitReason: mode === 'preview'
@@ -114,7 +125,7 @@ function* screen(elements: Element[], siteBoundary: Element['geometry'], prep: {
           housingPreviousEnginePlan: house.properties.housePlan,
         },
       });
-      placed = design.name;
+      placed = designName;
       used.set(design.id, (used.get(design.id) ?? 0) + 1);
       break;
     }

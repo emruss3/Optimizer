@@ -439,5 +439,41 @@
       "back": "46dafc1c2cfaed5bc2c382eb14f1eae2eb98ade3f2fd9fdf0b511fd5c505034b",
       "left": "70b87599bcadd8532e9270cae49700bc5a346b16d611153dccd81365ec59f89f"
     }
+  },
+  "gh01-v7": {
+    "meshSha256": "de9d1b148693f0fef0df024b1c6123c8d360f1afc16fff2654da8c3972ba3b1c",
+    "elevations": {
+      "front": "f584016668847bf34355be6526743cbf4c004329f1205a188e0a632175e5011c",
+      "right": "9ec07deeeb59a3748e0e62c489c59b3437e5807012cac61013a643a9f7ce83dd",
+      "back": "c9f44609d04279c261967311f2420c23b945ced0c6372b73838cb57268b617ea",
+      "left": "85e6b5788ff9d974d1fd1b7a56aeb2b53b3b96e4ce867a3104fdb9dead85e4c5"
+    }
+  },
+  "gh02-v7": {
+    "meshSha256": "ce1de4e6312af9b2c431ecbd9c68f21924e25c5849e8921f48ef12a61b0719ab",
+    "elevations": {
+      "front": "6307af28c54beb228967770b7d52d4a5eeb746490c91fe4919a2e2f534e3f5ea",
+      "right": "669e53d3b193a4278f38f5ec8ea1d2848f678c3c9611f15f1c49c09ab3a91505",
+      "back": "9e0f573758ab27082d68a9046259ae44043f4eeaef7b1b4f4610c45cd14313f1",
+      "left": "8de0048b228d17c0649b6ab22e662672aae6a3167d90d025d7a9e804b8b9e2a0"
+    }
+  },
+  "gh02-v8": {
+    "meshSha256": "0d40658a0c19941553f66ecf7f8afdac10bfc44ebbc79ebd68dbb330f75437bc",
+    "elevations": {
+      "front": "5314db934dbacc35be9f5699d8bab75d265dffb4e60a731622949718a01fd7c3",
+      "right": "498e1d29a46b67c77ec98ef54da729d9bf6639d9643eea0a52b06933c3d8ae2e",
+      "back": "60a1fc1cdf3837146b707e6b0d5821af682cb346bbec042d6a51f46b02ba91bd",
+      "left": "88748ced40091cd5b356e8453d7d5616a182619efb4d3a654bb822ad56162e65"
+    }
+  },
+  "mj01-v7": {
+    "meshSha256": "63cfef3faf8e1e5f101b68e591be375766e5c74ee2714458f5965f4ab1b30b70",
+    "elevations": {
+      "front": "c763f0701a4d3ca3f1e6626d883d631156bed68b1533d9014806c10c536b537f",
+      "right": "c7ea35cc10abdaec826a3f887df22936343a456aa334a381fcad410e04f80f82",
+      "back": "d9d06eb56004e070a29ef0c7b9227a8f85499d955c7636ff4d179759ff780e81",
+      "left": "9a7380b35b228b11133bf1aa0c61959fa391f410aabfd93d07d97d5270c2a600"
+    }
   }
 }

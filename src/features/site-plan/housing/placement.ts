@@ -6,6 +6,7 @@ import { createGroundFrame, type GroundFrame } from '../scene/frame';
 import { type HomeDesign, type Point, type Rect, type Face } from './originalDesigns';
 import { corners, designBounds, doorAnchors, floorArea, floorBase, normal, program, roofHeight } from './drawings';
 import { isMappedHomeExclusion, lotGeometry } from './lotFit';
+import { portfolioMeasurement } from './portfolioMeasurement';
 import { authoredHomeRevision } from '../scene/homeRenderIdentity';
 
 type Ring = Point[];
@@ -629,7 +630,7 @@ function fitHome(
         coordinates: g.map((r) => r.map((p) => frame.fromFeet(p))),
       });
       const detachedGarage = h.exteriorAsset?.detachedGarage || h.id === 'tn-garden-infill-v1';
-      const info = program(h),
+      const info = program(h), measured = portfolioMeasurement(h),
         houseName = h.name + ' · concept';
       const accessory = union.slice(1);
       const placed: Element = {
@@ -653,11 +654,13 @@ function fitHome(
           housingElevation: 'Original',
           housingMirror: reflected ? 'left-right' : 'none',
           housingRotationDeg: (Math.atan2(axis[1], axis[0]) * 180) / Math.PI,
-          housingBeds: h.exteriorAsset ? h.sourceProgram?.beds : info.beds,
+          housingBeds: h.exteriorAsset ? measured?.beds ?? h.sourceProgram?.beds : info.beds,
           housingBaths: h.exteriorAsset ? h.sourceProgram?.baths : info.baths,
-          // an authored exterior has no floor plan: its area is measured from the model (owner, 12-08: "Measure from 3D")
-          housingHeatedSf: h.exteriorAsset ? measuredHeatedSf(h) ?? undefined : info.heated,
-          housingHeatedSfBasis: h.exteriorAsset ? (measuredHeatedSf(h) != null ? 'measured from the 3D model' : undefined) : 'drawn floor plan',
+          housingHeatedSf: h.exteriorAsset ? measured?.conditionedSf ?? measuredHeatedSf(h) ?? undefined : info.heated,
+          housingHeatedSfBasis: h.exteriorAsset ? (measured ? 'measured from the revision-linked plan' : measuredHeatedSf(h) != null ? 'measured from the 3D model' : undefined) : 'drawn floor plan',
+          housingAreaBasis: measured ? 'revision-linked-schematic' : undefined,
+          housingGarageSf: measured ? measured.attachedGarageSf + measured.detachedGarageSf : undefined,
+          housingOutdoorSf: measured?.outdoorSf,
           housingStories: h.levels.length,
           housingSource: h.rearLoadPrecedent?.source ?? 'Parcel Proforma original schematic design',
           housingVerification: 'provisional',
@@ -678,11 +681,11 @@ function fitHome(
           floorplanId: undefined,
           houseSource: h.rearLoadPrecedent?.source ?? 'Parcel Proforma original design',
           houseGarage: garages.length > 0 && !detachedGarage,
-          houseBeds: h.exteriorAsset ? undefined : info.beds,
+          houseBeds: h.exteriorAsset ? measured?.beds : info.beds,
           houseBaths: h.exteriorAsset ? undefined : info.baths,
           houseFootprintSf: h.exteriorAsset ? area([union[0]!]) : floorArea(h, 0),
           areaSqFt: area([union[0]!]),
-          homeGrossSf: h.exteriorAsset ? undefined : h.levels.reduce((sum, level, i) => sum + floorArea(h, i)
+          homeGrossSf: h.exteriorAsset ? measured?.enclosedHouseSf : h.levels.reduce((sum, level, i) => sum + floorArea(h, i)
             - level.rooms.filter(r => r.name === 'Covered balcony').reduce((out, r) => out + r.rect[2] * r.rect[3], 0), 0),
           label: h.name,
         },
@@ -762,7 +765,7 @@ function fitHome(
                   ...el,
                   properties: {
                     ...el.properties,
-                    houseBeds: h.exteriorAsset ? undefined : info.beds,
+                    houseBeds: h.exteriorAsset ? measured?.beds : info.beds,
                     houseBaths: h.exteriorAsset ? undefined : info.baths,
                     houseLabel: h.exteriorAsset ? h.name + ' · exterior study' : h.name + ' · ' + info.beds + ' bed',
                     houseFootprintSf: h.exteriorAsset ? area([union[0]!]) : floorArea(h, 0),

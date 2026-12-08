@@ -74,7 +74,7 @@ import {
 } from './api/generateSubdivision';
 import { SubdivisionPanel, schemeParams, type SubdivisionScheme } from './ui/SubdivisionPanel';
 import {
-  fetchSfV1Plan, fetchSfV1Site, fetchPadFill, fetchBfeContour, earthworkHasFlood,
+  fetchSfV1Plan, fetchSfAiDesign, fetchSfV1Site, fetchPadFill, fetchBfeContour, earthworkHasFlood,
   sfV1ToElements, sfV1Route, isOverride, withoutPattern,
   fetchSfV1DeepSearch, deepSearchOpt, deepWinnerPrecedent,
   fetchSfV1Candidates, summarizeCandidates, competitionErrorText, patternPhrase,
@@ -87,7 +87,7 @@ import { SfV1Panel } from './ui/SfV1Panel';
 import { EngineWorkingBar, engineWork } from './ui/EngineWorkingBar';
 import { fetchHeightLimitStories } from './api/heightLimit';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
-import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, restoreHomeAssignments, stampHomeAssignment, type HomeAssignment } from './housing/carry';
+import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment, type HomeAssignment } from './housing/carry';
 import { detachedHouses, houseEligibility, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './housing/catalogFit';
 import { isProvisionalPad, placeStarterHomesInBackground, placeStarterHomesWithReport, previewStarterHomesInBackground, type StarterReport, type StarterResult } from './housing/starterHomes';
@@ -104,7 +104,7 @@ import { LayoutChoicePanel } from './ui/LayoutChoicePanel';
 import { line2274To3857 } from './api/parcelTopo';
 import { engineLong } from './api/engineLong';
 import { maximizeCandidates, searchMaxUnits } from './api/mfMaximize';
-import { generateMfSitePlan, generateMfSitePlanV2, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
+import { generateMfSitePlan, generateMfSitePlanV2, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
 import { fetchSfSeed } from './api/sfSeed';
 import { validatePlanElements } from '../../engine/validatePlan';
 import TabulationPanel from './ui/TabulationPanel';
@@ -175,6 +175,7 @@ import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTa
 import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, OVERVIEW_PLAN_ASPECT, type DocumentsWorkbook, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
 import { BUILD_SHA, BUILD_STAMP } from '../../lib/buildInfo';
 import { FinancialsV5 } from './finance/FinancialsV5';
+import { assessPlanFeasibility, conditionalPricing } from './api/planFeasibility';
 import { currentResult, designStateOf, pricingIdentity, takeoffGaps, type TakeoffSheet } from './api/designGate';
 import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
@@ -260,6 +261,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // maps it; until then this direct fetch powers street-edge-first massing,
   // the landlocked banner, and curb-cut suppression.
   const [frontage, setFrontage] = useState<ParcelFrontage | null>(null);
+  // the access break the 3D view draws (set where it is computed, below): the shared model reads it at build time
+  const routeBreakRef = useRef<ReturnType<typeof accessBreak> | null>(null);
+  // the parcel's street frontage in the 3D model's local metres: where an infill home's services meet the public mains
+  const frontageLocal = useCallback((data: { toLocal: (p: number[]) => number[] }): Array<Array<[number, number]>> => {
+    const g = frontage?.primary?.geom_2274 as { type?: string; coordinates?: number[][] } | undefined;
+    if (!g || g.type !== 'LineString' || !g.coordinates || g.coordinates.length < 2) return [];
+    try { return [line2274To3857(g.coordinates as never).map(p => { const q = data.toLocal(p as number[]); return [q[0] ?? 0, q[1] ?? 0] as [number, number]; })]; } catch { return []; }
+  }, [frontage]);
   const frontageRef = useRef<ParcelFrontage | null>(null);
   frontageRef.current = frontage;
   // WO3: the massing program (composition directive + rationale). Brief-first
@@ -741,7 +750,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // gradeSite retaining-wall face takeoff (length × height) for sitework construction cost
   // and the earth moved on that same graded surface: the Grading view, the 3D and the proforma read one takeoff (owner,
   // 12-08: "All of these things need to communicate. The grading plan, 2d design, 3d design, and financials.")
-  const [retainingWallTakeoffQty, setRetainingWallTakeoffQty] = useState<{ face_sf: number; length_ft: number; earthwork_cy?: number; cut_cy?: number; fill_cy?: number } | null>(null);
+  const [retainingWallTakeoffQty, setRetainingWallTakeoffQty] = useState<{ face_sf: number; length_ft: number; earthwork_cy?: number; cut_cy?: number; fill_cy?: number; site?: import('./render3d/siteTakeoff').SiteTakeoff | null } | null>(null);
   const [solverReady, setSolverReady] = useState(false);
   const hasAutoGeneratedRef = useRef(false);
   const lastParcelIdRef = useRef<string | number | null>(null);
@@ -1084,7 +1093,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return false;
     }
     let actionNote = opts.action;
-    let resp = effectiveContextId && opts.feedback && effectiveProduct !== 'townhomes'
+    const archived = opts.optionReplay?.archivedOptionNumber ? opts.optionReplay : null;
+    let resp = archived ? await readMfCandidateArchive(contextOgcFid, archived)
+      : effectiveContextId && opts.feedback && effectiveProduct !== 'townhomes'
       ? await (async () => {
           if (opts.maximize && !podiumOnSheetRef.current) {
             const found = await searchMaxUnits(maximizeCandidates(opts.feedback!, opts.maximize.patterns),
@@ -1119,6 +1130,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       : null;
     // A newer run or another parcel has taken over: this answer is nobody's.
     if (stale()) return false;
+    if (archived && !resp) {
+      if (optionReplayRef.current?.id === archived.id)
+        optionReplayRef.current.error = 'The saved drawing could not be read. The current drawing was kept.';
+      return false;
+    }
     // 1710 Meharry Blvd, 2026-11-27: the redraw came back with the engine's own plan and the sheet said "the design
     // model found a better layout". A redraw that does not carry the saved pick changes nothing and says nothing.
     if (opts.expectAiPick && !resp?.ai_pick) return false;
@@ -1194,6 +1210,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         : 'The massing service did not respond.';
       return false;
     }
+    const recoveredFrontage=archived && !frontageRef.current ? await fetchParcelFrontage(contextOgcFid) : null;
+    if (stale()) return false;
     // Two payload families render here: the default seed generator (native
     // EPSG:2274 structures[], dual parking ratios) and the legacy search
     // core at *_search (4326 geoms, full metrics). Family-aware mapping.
@@ -1202,7 +1220,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           // a single-family answer (the server hands one-house parcels the house plan) is drawn as a house, not an apartment bar
           house: (resp as { typology?: string }).typology === 'single_family',
           parcelRing: parcelRingInCanvasMeters(parcel.geometry as Polygon | MultiPolygon | undefined),
-          frontageLines: frontageLinesInPlanFrame(frontageRef.current),
+          frontageLines: frontageLinesInPlanFrame(frontageRef.current ?? recoveredFrontage),
         })
       : mfPlanToElements(resp);
 
@@ -1265,6 +1283,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         gsf: serverMetrics?.totalBuiltSF ?? null, buildings: generated.filter(el => el.type === 'building').length,
       }, { contextId: resp.context_id, contextHash: resp.context_hash });
       if (drift) { current.error = `Replay differs from the archived option (${drift}). The current drawing was kept.`; return false; }
+    }
+    if (archived?.expectedDrawingRevision
+      && planRevision(generated,savedSchedule(serverMetrics)) !== archived.expectedDrawingRevision) {
+      if (optionReplayRef.current?.id === archived.id)
+        optionReplayRef.current.error = 'The recovered drawing does not match the saved revision. The current drawing was kept.';
+      return false;
     }
     const isDraft = degraded || !effectiveContextId;
     setServerPlanError(null);
@@ -2442,6 +2466,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
    * street face, courts, an amenity on request — never strips sliced across
    * the parcel. The pattern lookup is cached, so this costs no extra RPC.
    */
+  const sfAiAskedRef = useRef<Set<number>>(new Set());
   const handleGenerateLots = useCallback(async () => {
     planModeRef.current = 'sf';
     if (contextOgcFid == null) {
@@ -2484,6 +2509,25 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             setSfV1Competition({ state: 'idle', data: null, error: null });
           } else {
             runCompetition(contextOgcFid, opt);
+            // Owner 2026-12-07: subdivisions run AI + engine too. Once per parcel per session the street-layout model's
+            // layouts go through the engine in the background; a model pick redraws the plan (fn_sf_v1_plan_app returns it).
+            const fid = contextOgcFid;
+            if (!sfAiAskedRef.current.has(fid)) {
+              sfAiAskedRef.current.add(fid);
+              void fetchSfAiDesign(fid, opt).then(async ai => {
+                if (ai?.picked !== 'model') return;
+                if (!planRequests.isCurrent(ticket, fid)) return;
+                // only over the engine's default plan: a pattern the competition put on the sheet (0 24th Ave N: a
+                // 20-lot neighborhood plan over a 15-lot default) or the user's own choice is never replaced by fewer lots
+                if (sfV1ShownRef.current !== 'loop') return;
+                if ((ai.lots ?? 0) < (sfV1DefaultRespRef.current?.lots ?? 0)) return;
+                if (ownsPlan(planCommittedRef.current, engineElementsRef.current, elementsRef.current)) return;
+                const again = await fetchSfV1Plan(fid, opt);
+                if (!again || !planRequests.isCurrent(ticket, fid)) return;
+                sfV1DefaultRespRef.current = again;
+                await renderSfV1Answer(again, opt, 'loop');
+              });
+            }
           }
           return;
         }
@@ -3737,13 +3781,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     refreshCandidates();
   }, [refreshCandidates]);
 
-  /** View a saved scheme: deterministic re-render from its seed + pins (no
+  /** View a saved scheme from its archive, or replay its stored seed + pins (no
    *  new candidate row); future variations descend from the viewed scheme.
    *  The render uses the candidate's STORED context id (or the legacy path
    *  when it predates the contract) — never silently today's context, so the
    *  scheme stays explainable from the context that produced it. */
   const handleViewCandidate = useCallback((c: MfCandidate) => {
-    if (mfRegenInFlightRef.current && !optionReplayRef.current) return;
+    if (mfRegenInFlightRef.current && !optionReplayRef.current && !c.archivedOptionNumber) return;
     const opening = { id: c.id, error: null as string | null };
     optionReplayRef.current = opening;
     mfRegenInFlightRef.current = true;
@@ -4284,6 +4328,29 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       generator: planLineage?.generatorVersion ?? null,
     });
   }, [previewedHomeCount, screenedHomes, parcel.ogc_fid, parcel.geometry, sceneSchemeId, envelopeMeters, neighbors, planLineage?.generatorVersion]);
+  // the previewed catalog homes become the plan's: each re-placed and re-checked on its lot through the same path as a
+  // home picked by hand, all in one revision and one undo step; then the base plan (now carrying them) is shown
+  const applyHomePreview = () => {
+    if (!screenedHomes) return;
+    if (homeLockConflict || isGeneratingLots || elementsRef.current !== elements) { refuseHomeEdit('Let the current plan finish, then apply the preview again.'); return; }
+    const requests = screenedHomes.elements
+      .filter(e => e.properties.housingAssignmentSource === 'preview' && typeof e.properties.housingDesignId === 'string'
+        && !isRetiredHomeDesign(String(e.properties.housingDesignId)))
+      .map(e => ({ designId: String(e.properties.housingDesignId), houseId: e.id }))
+      .filter(r => elements.find(e => e.id === r.houseId)?.properties.housingAssignmentLocked !== true);
+    if (!requests.length) return;
+    const boundary = homeStudioBoundaryRef.current;
+    const height = plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft;
+    // every home that clears the full checks is placed; a lot that does not keeps its pad, and is named
+    const res = commitConceptsWhereTheyFit(requests, elements, boundary, height, ({ houseId, designId }, staged) =>
+      validateHomePlacement(designId, houseId, staged, boundary, height, 'study'));
+    if (!res.applied.length) { refuseHomeEdit(res.skipped.map(x => x.reason).join('; ') || 'No previewed home cleared the checks.'); return; }
+    setHouseStudy(null);
+    const kept = res.skipped.length ? ` ${res.skipped.length} lot${res.skipped.length === 1 ? '' : 's'} kept ${res.skipped.length === 1 ? 'its pad' : 'their pads'}: ${res.skipped.map(x => x.reason).join('; ')}` : '';
+    commitHomeStep(res.elements, res.applied.map(r => ({ ...r, kind: 'concept' as const, lock: false, intent: 'study' as const })),
+      `${res.applied.length} previewed home${res.applied.length === 1 ? '' : 's'} applied to the plan (concept studies).${kept}`);
+    setHomePreviewChoice({ parcel: parcelIdStr, enabled: false });
+  };
   const openHomePreview = () => {
     closeBuildablePlans();
     setPlansWorkspaceOpen(false);
@@ -4458,17 +4525,26 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const archStyle = useArchStyle();
   const sheetModelData = useCallback(async () => {
     if (!scene) throw new Error('no scene');
-    const { buildMassingData } = await import('./ui/massingData');
+    const [{ buildMassingData }, { ringIn3857 }] = await Promise.all([import('./ui/massingData'), import('./ui/parcelRing')]);
+    // the same inputs the 3D view builds its model from (Massing3D -> RenderView), so the Grading view, the Utilities
+    // view and the pro forma read the very ground the 3D draws (owner, 12-08: "Is everything working together and
+    // tieing out?"; 0 Hills Ln's 3D earthwork read 3% off the Grading view's without the front edges and access break)
+    const parcelRing = ringIn3857((isValidParcel(parcel) ? parcel.geometry : undefined) as import('geojson').Polygon | import('geojson').MultiPolygon | undefined)
+      ?? (scene.parcel?.polygons[0]?.[0] ? scene.parcel.polygons[0][0].map(p => scene.frame.fromFeet(p)) : undefined);
+    const envelopeRing = envelopeMeters?.coordinates?.[0];
     return buildMassingData(displayElements, {
       style: archStyle,
-      ...(scene.parcel?.polygons[0]?.[0] ? { parcelRing: scene.parcel.polygons[0][0].map(p => scene.frame.fromFeet(p)) } : {}),
+      ...(parcelRing ? { parcelRing } : {}),
+      ...(envelopeRing ? { envelopeRing } : {}),
+      ...(routeBreakRef.current ? { accessBreak: routeBreakRef.current } : {}),
       ...(neighbors?.buildings ? { contextBuildings: neighbors.buildings } : {}),
       ...(neighbors?.parcels ? { contextParcels: neighbors.parcels } : {}),
       ...(neighbors?.roads ? { contextRoads: neighbors.roads } : {}),
+      frontEdges: (edgeClassifications ?? []).filter(e => e.type === 'front' && e.edge.length >= 2).map(e => [e.edge[0], e.edge[1]] as never),
       treePoints: scene.landscape.trees.map(t => ({ at: scene.frame.fromFeet(t.at), radiusM: t.radiusFt * 0.3048 })),
       ...(topo ? { topo } : {}),
     });
-  }, [scene, displayElements, neighbors, archStyle, topo]);
+  }, [scene, displayElements, neighbors, archStyle, topo, parcel, envelopeMeters, edgeClassifications]);
   // The Profile tab's designed streets (audit 99ebcc9, item 3): the same grading the 3D view and the section stand on
   // (terrain gradeMassingSite on this model), listed station by station with its checks, for this plan revision.
   const [designedStreets, setDesignedStreets] = useState<{ revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[]; earthwork?: import('./render3d/streetProfileReport').Earthwork | null } | null>(null);
@@ -4503,9 +4579,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     let live = true;
     (async () => {
       try {
-        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, data] = await Promise.all([
+        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, { siteTakeoff, planUtilities }, data] = await Promise.all([
           import('./render3d/terrain'),
           import('./render3d/gradingReport'),
+          import('./render3d/siteTakeoff'),
           sheetModelData(),
         ]);
         const grade = gradeMassingSite(data);
@@ -4515,15 +4592,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         // dev only: the quantity the pro forma is sent, to check it against the Grading view's
         if (import.meta.env.DEV) (window as unknown as { __proformaEarthwork?: unknown }).__proformaEarthwork = { revision: scene.identity.planRevision ?? null, earthworkCy: moved, wallFaceSf: takeoff.face_sf, earth };
         // cut and fill go separately: the pro forma prices the cut as excavation and the net import as borrow (owner, 12-08)
-        if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 ? { face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
-          ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}) } : null);
+        // the plan's own site quantities: the pro forma itemizes sitework from them (owner, 12-08: "Itemize from the plan")
+        const siteQ = grade ? siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontageLocal(data))) : null;
+        // the disturbed area of the same earthwork takeoff: the grading permit fee is priced on it
+        const site = siteQ && earth ? { ...siteQ, disturbed_sf: Math.round(earth.disturbedAcres * 43560) } : siteQ;
+        if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 || site ? { face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
+          ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) } : null);
       } catch (err) {
         console.warn('[financials] retaining-wall takeoff from gradeSite failed', err);
         if (live) setRetainingWallTakeoffQty(null);
       }
     })();
     return () => { live = false; };
-  }, [scene, topo, sheetModelData]);
+  }, [scene, topo, sheetModelData, frontageLocal]);
   // The proforma of the plan on the sheet (platform financials, 11-30): priced by the engine on request, again when the
   // options change; the plan's own count is the drawn one, the panel shows the financed count beside it
   const fitBasisKey=scene&&!seedViewOn&&!activeHome&&!apartmentBriefLoading
@@ -4543,7 +4624,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const walls = retainingWallTakeoffQty
       ? { ...(retainingWallTakeoffQty.face_sf > 0 ? { retainingWallSf: retainingWallTakeoffQty.face_sf, retainingWallLf: retainingWallTakeoffQty.length_ft } : {}),
           ...(retainingWallTakeoffQty.earthwork_cy ? { earthworkCy: retainingWallTakeoffQty.earthwork_cy } : {}),
-          ...(retainingWallTakeoffQty.cut_cy != null && retainingWallTakeoffQty.fill_cy != null ? { earthworkCutCy: retainingWallTakeoffQty.cut_cy, earthworkFillCy: retainingWallTakeoffQty.fill_cy } : {}) }
+          ...(retainingWallTakeoffQty.cut_cy != null && retainingWallTakeoffQty.fill_cy != null ? { earthworkCutCy: retainingWallTakeoffQty.cut_cy, earthworkFillCy: retainingWallTakeoffQty.fill_cy } : {}),
+          ...(retainingWallTakeoffQty.site ? { siteTakeoff: retainingWallTakeoffQty.site } : {}) }
       : {};
     if (sfV1OnSheet && sfV1Summary) return { kind: 'sf' as const, units: sfV1Summary.lots, siteAcres: sfV1Summary.siteAcres, streetFt: sfV1Summary.streetFt, houseInventory: housePricingTakeoff(elements, sfV1Summary.lots), ...(sfV1Summary.earthworkCy ? { earthworkCy: sfV1Summary.earthworkCy } : {}), ...walls };
     if (thV3OnSheet && thV3Summary) return { kind: 'th' as const, units: thV3Summary.homes, siteAcres: thV3Summary.siteAcres, streetFt: thV3Summary.streetFt, unitWidthFt: thV3Summary.unitWFt, houseInventory: housePricingTakeoff(elements, thV3Summary.homes), ...walls };
@@ -4656,10 +4738,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const line = pricedFin?.budget?.find(l => /^sitework$/i.test(l.line));
     return line?.rate != null && line.qty ? { perLot: line.rate, lots: line.qty } : null;
   }, [pricedFin]);
+  // what the pro forma priced from the plan's utilities (itemized sitework), to tie the Utilities view to it
+  const pricedUtilities = useMemo(() => {
+    const qty = (re: RegExp) => { const l = pricedFin?.budget?.find(b => re.test(b.line)); return l?.qty != null ? Number(l.qty) : null; };
+    const water = qty(/^water main$/i), sewer = qty(/^sewer main$/i);
+    return water != null || sewer != null ? { waterMainLf: water, sewerMainLf: sewer, total: null } : null;
+  }, [pricedFin]);
   useEffect(() => {
     if (!gradingWanted) return;
     if (!scene || !topo) {
-      const reason = topo ? 'no plan on the sheet' : 'no survey of the ground for this parcel';
+      const reason = topo ? 'no plan on the sheet' : 'terrain data is unavailable for this parcel';
       setGradingLayer(null); setGradingState({ status: 'error', reason }); setUtilitiesState({ status: 'error', reason }); return;
     }
     let live = true;
@@ -4678,20 +4766,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           name: (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, ''),
           ...(gradingRates ? { rates: gradingRates } : {}),
         });
-        if (import.meta.env.DEV) (window as unknown as { __gradingReport?: unknown }).__gradingReport = report;
+        if (import.meta.env.DEV) {
+          const kinds: Record<string, number> = {};
+          for (const q of data.polygons) { const k = (q.building ? 'building' : q.kind ?? '?'); kinds[k] = (kinds[k] ?? 0) + 1; }
+          Object.assign(window as unknown as Record<string, unknown>, { __gradingReport: report,
+            __gradingModel: { polygons: data.polygons.length, kinds, walks: data.walks?.length ?? 0, streetLines: data.streetLines?.length ?? 0, parcel: data.parcelRing?.length ?? 0, drawn: displayElements.length } });
+        }
         if (live) setGradingState({ status: 'done', report });
         if (viewMode === 'utilities') {
-          const [{ utilitiesPlan }, { fetchSiteRates }] = await Promise.all([import('./render3d/utilitiesPlan'), import('./api/siteRates')]);
-          const ringOf = (q: { polygon: number[][][] }) => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
+          const [{ planUtilities }, { fetchSiteRates }] = await Promise.all([import('./render3d/siteTakeoff'), import('./api/siteRates')]);
           const label = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, '');
-          const plan = utilitiesPlan({
-            profiles: grade.profiles ?? [],
-            streets: data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ringOf).filter(r => r.length >= 3),
-            homes: data.polygons.filter(q => q.building && q.id && (!q.siteSurface || q.detached || /-pad-\d+$/.test(String(q.id)))).map(q => ({ id: String(q.id), label: label(String(q.id)), ring: ringOf(q), floorM: grade.pads.get(String(q.id)) ?? null })).filter(h => h.ring.length >= 3),
-            zeroFt: data.terrain.zeroFt,
-          });
+          const plan = planUtilities(data, grade, label, frontageLocal(data));
           const rates = await fetchSiteRates();
-          if (live) setUtilitiesState({ status: 'done', report, plan, rates: rates?.rates ?? null, sitework: siteworkAllowance });
+          if (import.meta.env.DEV) (window as unknown as { __utilitiesPlan?: unknown }).__utilitiesPlan = plan ? { revision: scene.identity.planRevision ?? null, quantities: plan.quantities } : null;
+          if (live && plan) setUtilitiesState({ status: 'done', report, plan, rates: rates?.rates ?? null, sitework: siteworkAllowance, priced: pricedUtilities });
         }
         const fromLocal = data.fromLocal;
         if (live) setGradingLayer(fromLocal ? gradingOverlay(report, p => fromLocal(p)) : null);
@@ -4701,7 +4789,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       }
     })();
     return () => { live = false; };
-  }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance]);
+  }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities, frontageLocal]);
   useEffect(() => {
     if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
     const fid = contextOgcFid;
@@ -4800,7 +4888,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const { requestPhotoreal, describeScene } = await import('./render3d/photoreal');
     return (await requestPhotoreal({ image, view: 'aerial', style: archStyle, ...describeScene(scene) })).image;
   }, [scene, archStyle]);
-  // true when the sheet's aerial picture stood on ground graded for it (the model says, not the survey's mere presence)
+  // true when the sheet's aerial picture stood on ground graded for it (the model says, not merely the presence of terrain data)
   const [sheetGraded, setSheetGraded] = useState(false);
   // the hero shot for the Overview and Renders (owner, 12-01: "more zoomed in"): the same model, the camera closer and lower
   const renderHeroView = useCallback(async (widthPx: number, heightPx: number): Promise<string> => {
@@ -4881,7 +4969,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const y = parcelRing3857.reduce((a, p) => a + (p[1] ?? 0), 0) / parcelRing3857.length;
     const lat = 2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2;
     const buildings = displayElements.filter(e => e.type === 'building').map(ringOf).filter((r): r is number[][] => r != null);
-    return stallTakeoff(bays, collectDrives(displayElements), buildings, parcelRing3857, Math.cos(lat) / 0.3048);
+    return stallTakeoff(bays, collectDrives(displayElements), buildings, parcelRing3857, Math.cos(lat) / 0.3048, mfAccess.tracedDriveRings);
   }, [mfAccess, displayElements, parcelRing3857]);
   // The engine's basis line stands beside the drawn plan's measured access: where the drawn drives
   // reach no bay from the street, a "connected" claim in the basis is corrected in place (audit
@@ -4923,6 +5011,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       : null),
     [access, displayElements, parcelRing3857, scene, frontageIsPlaceholder],
   );
+  routeBreakRef.current = routeBreak;
   // Curb-reachable stalls for KPIs / headline / A-01 when access cuts striped supply.
   const stallsUsable = useMemo(() => {
     if (!displayElements.some(e => e.id.startsWith('mfgen-'))) return null;
@@ -5004,6 +5093,34 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       .flatMap(e => (e.properties!.garageEntries as number[][]).filter(p => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]))),
     [displayElements],
   );
+  const facilityOnSheet = displayElements.some(e => e.type === 'parking'
+    && (e.properties?.structured === true || e.properties?.schematic === true));
+  const hasApartmentBuildings = !!scene?.buildings.some(b => b.use === 'apartments');
+  const omGeometryType = hasApartmentBuildings
+    ? scene?.buildings.some(b => b.use === 'apartments' && b.parkingLevels > 0) && facilityOnSheet
+      && displayElements.some(e => e.type === 'building' && e.properties?.overGarage === true)
+      ? 'podium multifamily'
+      : !facilityOnSheet && (metrics?.stallsDrawn ?? 0) > 0 ? 'multifamily with surface parking' : 'multifamily'
+    : financialsSheet?.kind === 'sf' ? 'single-family residential' : financialsSheet?.kind === 'th' ? 'townhome' : null;
+  const capacityHeight = rezoneOptions?.fid === contextOgcFid && !rezoneDrawDistrict ? rezoneOptions.data?.options.find(o => o.current || o.district === rezoneOptions.data?.district)?.height_ft : null;
+  const screenHeight = sectionHeightControl?.maxHeightFt ?? null;
+  const heightConflict = capacityHeight != null && screenHeight != null && capacityHeight !== screenHeight;
+  const usableSurface = !facilityOnSheet && streetEdgeForAccess && mfAccess.tracedDriveRings ? stallTake?.usable ?? null : null;
+  const feasibility = assessPlanFeasibility({
+    revision: planRevisionForPricing, drawing: designDrawing,
+    multifamily: financialsSheet?.kind === 'mf',
+    access: financialsSheet?.kind !== 'mf' ? 'unknown'
+      : streetEdgeForAccess && mfAccess.evaluated && mfAccess.bays > 0 && mfAccess.served === 0 ? 'failed'
+      : routeBreak ? 'unresolved'
+      : streetEdgeForAccess && mfAccess.evaluated && mfAccess.bays > 0 && mfAccess.served === mfAccess.bays ? 'clear' : 'unknown',
+    contextReview: contextState !== 'applied' && contextState !== 'standards-direct',
+    heightConflict, planRejected: !!solveRejected, openChecks: violations.length > 0 || (planLineage?.flags ?? []).some(isActionableFlag),
+    parkingRequired: metrics?.stallsRequired ?? null, parkingEligible: usableSurface,
+    parkingDisagrees: metrics?.parkingStatus === 'needs_verification'
+      || (metrics?.stallsReported != null && metrics.stallsDrawn != null && metrics.stallsReported !== metrics.stallsDrawn),
+    fit: apartmentFit ? { demonstrated: apartmentFit.units, scheduled: apartmentFit.planUnits } : null,
+  });
+  const pricingCaveat = conditionalPricing(feasibility);
   // The decision figures a sheet has to carry out of the app (api/exhibitSchedule): drawn against
   // required parking, what the floor area is a share of, the parking and residential stack, and
   // whether a car can reach the street. They replace the single "Parking" row.
@@ -5019,6 +5136,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       stallsDrawn: metrics?.stallsDrawn ?? null,
       stallsReported: metrics?.stallsReported ?? metrics?.stallsProvided ?? null,
       stallsUsable,
+      stallsFitted: stallTake?.usable ?? null,
+      stallsEligible: usableSurface,
+      feasibilityNote: pricingCaveat ? `${pricingCaveat}. ${feasibility.reasons.join(' ')}` : null,
       stallsRequired: metrics?.stallsRequired ?? null,
       builtGsf: metrics?.totalBuiltSF ?? null,
       capture: captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy),
@@ -5059,7 +5179,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       builtGsf: metrics?.totalBuiltSF ?? null,
       maxGsf: maxBuildout?.max_gsf ?? null,
     });
-  }, [displayElements, metrics, maxBuildout, contextState, seedViewOn, activeHome, detachedSfOnSheet, thV3OnSheet, thV3Summary, routeBreak, scene?.identity.planRevision, stallsUsable]);
+  }, [displayElements, metrics, maxBuildout, contextState, seedViewOn, activeHome, detachedSfOnSheet, thV3OnSheet, thV3Summary, routeBreak, scene?.identity.planRevision, stallsUsable, stallTake, usableSurface, pricingCaveat, feasibility.fingerprint]);
   const sheetsTitleWithAccess = useMemo(() => {
     const schedule = layoutDecision.rows;
     // the one "Parking" row gives way to the decision figures, which name each count
@@ -5074,8 +5194,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         ? {
             notes: [
               routeBreak.gapFt != null
-                ? `Access unresolved: no drive on this plan reaches the street (${formatGapFt(routeBreak.gapFt)} ft short). The break is marked in red.`
-                : 'Access unresolved: no drive on this plan reaches the street. The break is marked in red.',
+                ? `Access unresolved: the public-street route is incomplete (${formatGapFt(routeBreak.gapFt)} ft short). The break is marked in red.`
+                : 'Access unresolved: not all parking has a confirmed public-street route. The break is marked in red.',
               ...(sheetsTitle.notes ?? []),
             ],
             routeBreak: {
@@ -5518,6 +5638,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       zoning: (parcel.zoning as string | undefined) ?? layoutZoningBase ?? null,
       acres: mappedAcres ?? parcel.deeded_acres ?? null,
       marketLabel: omMarketLabel,
+      designProductLabel: omGeometryType,
+      feasibility,
       planSvg: shellPlanSvg,
       stillDataUrl: still,
       floorPlans: homeMedia.floorPlans,
@@ -5560,6 +5682,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               : draftMode || compileBlocked
                 ? 'Exports are only produced from context-verified plans'
                 : null;
+  const financialPlanLine = [pricingCaveat, planRevisionForPricing ? `revision ${planRevisionForPricing}` : null,
+    rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null;
   const exportChoices: ExportChoice[] = [
             ...(!classicDrawing
               ? [
@@ -5751,7 +5875,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const finSrc = sourcesForParcel?.status === 'done' ? sourcesForParcel.data : null;
     const sheet = financialsSheet;
     const address = parcel.address ?? `Parcel ${parcelIdStr}`;
-    const planLine = [rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null;
+    const planLine = financialPlanLine;
     const blocked = !sheet ? 'Draw a plan first.'
       : !designReady ? 'This plan cannot be priced yet. Open Financials to see why.'
       : pricedFin && finSrc ? null
@@ -5811,6 +5935,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           }}>Retry option</button>}
         </div>
       )}
+      {(pricingCaveat || heightConflict) && designReady &&
+        <div data-testid="plan-feasibility" data-state={feasibility.state} data-revision={feasibility.revision} className="border-b bg-amber-50 px-6 py-2 text-sm text-amber-900">
+          <strong>{pricingCaveat ?? 'Height needs review'}.</strong>{' '}
+          {feasibility.reasons.join(' ')}
+          {heightConflict && ` District capacity table: ${capacityHeight} ft. Compiled screening plane: ${screenHeight} ft. Applicability not confirmed.`}
+        </div>}
       <div className="relative flex-1 min-h-0">
       {/* the planner stays mounted under the other tabs: its view, selection, edits and history are kept */}
       <div className="absolute inset-0 flex flex-col" data-testid="planner-tab" aria-hidden={projectTab !== 'planner' || undefined} {...(projectTab !== 'planner' ? { inert: '' } : {})}>
@@ -6296,10 +6426,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             {showHomePreview && !previewComplete && previewedHomeCount > 0 && ' Checking remaining lots…'}
             {showHomePreview && previewedHomeCount > 0 && ` Existing assignments and site checks are unchanged.${!homeHeightKnown ? ' Parcel height limit not verified.' : ''}`}
           </span>
-          <button type="button" className="font-medium underline"
-            onClick={() => showHomePreview ? setHomePreviewChoice({ parcel: parcelIdStr, enabled: false }) : openHomePreview()}>
-            {showHomePreview ? 'Show base plan' : 'Preview compatible homes'}
-          </button>
+          <span className="flex items-center gap-3">
+            {/* make the previewed homes part of the plan, so the 2D, the 3D, the grading, the utilities and the pro forma
+                all carry them (owner, 12-08: "add the apply button") */}
+            {showHomePreview && previewComplete && previewedHomeCount > 0 && (
+              <button type="button" data-testid="apply-home-preview" className="rounded bg-sky-700 px-2 py-0.5 font-semibold text-white hover:bg-sky-800"
+                onClick={applyHomePreview}>
+                Apply these {previewedHomeCount} home{previewedHomeCount === 1 ? '' : 's'}
+              </button>
+            )}
+            <button type="button" className="font-medium underline"
+              onClick={() => showHomePreview ? setHomePreviewChoice({ parcel: parcelIdStr, enabled: false }) : openHomePreview()}>
+              {showHomePreview ? 'Show base plan' : 'Preview compatible homes'}
+            </button>
+          </span>
         </div>
       )}
       {!seedViewOn && !compact3d && <BuiltHeadline metrics={accessAwareMetrics} elements={elements} />}
@@ -7038,10 +7178,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               zoning={parcel.zoning ?? null}
               acres={mappedAcres ?? null}
               drawnUnits={financialsSheet.units ?? null}
+              feasibility={feasibility}
               gsf={financialsSheet.gsf ?? null}
               stories={financialsSheet.stories ?? null}
               stalls={financialsSheet.stalls ?? null}
-              planLine={[rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
+              planLine={financialPlanLine}
               planKey={scenarioPlanKey}
               onReprice={runFinancials}
               onNewRelease={moveToNewRelease}
@@ -7058,7 +7199,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               address={parcel.address ?? `Parcel ${parcelIdStr}`}
               homes={financialsSheet.units ?? 0}
               kind={financialsSheet.kind}
-              planLine={[rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
+              planLine={financialPlanLine}
               onNewRelease={moveToNewRelease}
             />
           )}
@@ -7075,7 +7216,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               onRun={runFinancials}
               drawnUnits={financialsSheet?.units ?? null}
               drawnMix={financialsDrawnMix}
-              planLine={[rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
+              planLine={financialPlanLine}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
               panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} />}

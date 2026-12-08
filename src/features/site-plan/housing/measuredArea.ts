@@ -3,10 +3,9 @@
  * changes a house plan for example, that should roll through the grading plan, 3d model, Proforma, etc. Everything
  * should work together and tie out", and, asked how to size the homes, "Measure from 3D").
  *
- * The Middle Tennessee pack models carry no registered floor plan, so no stated conditioned area. Each released model
- * file is measured once (scripts/housing/measure-home-areas.ts): roof heights on a 1-ft grid; the ground floor is the
- * house footprint covered 8 ft or more, less an attached garage (each door's width by GARAGE_DEPTH_FT); the upper floor
- * is the footprint with 17.5 ft or more under the roof. A measurement of the model, not an architect's area schedule.
+ * Plan-coordinated releases are measured directly from their labeled, exported
+ * floor slabs. Earlier releases use a mesh roof-height estimate where no slab
+ * schedule was modeled. Each measurement is pinned to the file's exact hash.
  */
 import type { HomeDesign } from './originalDesigns';
 import { authoredHomeRevision } from '../scene/homeRenderIdentity';

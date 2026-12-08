@@ -1,3 +1,4 @@
+import { conditionalPricing, type PlanFeasibility } from '../api/planFeasibility';
 /**
  * Audience-aware OM / investment-deck content model.
  * Each audience gets its own slide map and framing — not a relabeled shared pack.
@@ -32,6 +33,8 @@ export interface OmProgramFacts {
 }
 
 export interface OmDeckInput {
+  designProductLabel?: string | null;
+  feasibility?: PlanFeasibility;
   audience: OmAudience;
   address: string;
   schemeName: string;
@@ -190,7 +193,7 @@ function seniorAttach(f: FinancialsResult | null): number | null {
 
 function titleSlide(input: OmDeckInput): OmSlide {
   const units = input.financials?.units ?? input.financials?.unit_program?.units;
-  const product = humanizeProduct(input.financials?.product ?? input.financials?.model);
+  const product = input.designProductLabel ?? humanizeProduct(input.financials?.product ?? input.financials?.model);
   const scheme = formatOmSchemeName(input.schemeName);
   // Callington title is full-bleed photography + display address — still rides along when present.
   const placeBits = [
@@ -198,6 +201,8 @@ function titleSlide(input: OmDeckInput): OmSlide {
     input.acres != null ? `${input.acres.toFixed(2)} ac` : null,
     units != null ? `${units} units` : null,
     scheme,
+    input.revision ? `Rev ${input.revision}` : null,
+    input.feasibility ? conditionalPricing(input.feasibility) : null,
   ].filter(Boolean).join(' · ');
 
   // Stack the street address Callington-style when possible ("1710" / "Meharry Blvd").

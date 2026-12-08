@@ -26,7 +26,16 @@ export interface BayTakeoff {
   reason: string | null;
 }
 
+export interface StallReceipt {
+  id: string;
+  bayId: string;
+  dimensionAndAisle: boolean;
+  tracedAisle: boolean;
+  center: Pt;
+}
+
 export interface StallTakeoff {
+  receipts: StallReceipt[];
   bays: BayTakeoff[];
   labelled: number;
   fitted: number;
@@ -76,8 +85,9 @@ function rectangleOf(ring: Ring): { p0: Pt; p1: Pt; q0: Pt; q1: Pt; long: number
  */
 export function stallTakeoff(
   bays: Array<{ id: string; ring: Ring; stalls: number | null; served: boolean }>,
-  drives: Ring[], buildings: Ring[], parcel: Ring | null, ftPerUnit: number,
+  drives: Ring[], buildings: Ring[], parcel: Ring | null, ftPerUnit: number, tracedDrives?: Ring[],
 ): StallTakeoff {
+  const receipts: StallReceipt[] = [];
   const out: BayTakeoff[] = bays.map(bay => {
     const base = { id: bay.id, label: bay.stalls, served: bay.served };
     const rect = rectangleOf(bay.ring);
@@ -102,13 +112,26 @@ export function stallTakeoff(
       // row 0 fronts on the p edge, the last row on the q edge; a single row may front on either
       const onP = opensOnAisle(rect.p0, rect.p1, rect.q0), onQ = opensOnAisle(rect.q0, rect.q1, rect.p0);
       const fronts = rows === 1 ? onP || onQ : r === 0 ? onP : onQ;
-      if (!fronts) { reasons.add('a row does not open onto a drive aisle'); continue; }
+      if (!fronts) reasons.add('a row does not open onto a drive aisle');
       const u0 = mix(rect.p0, rect.q0, r / rows), u1 = mix(rect.p1, rect.q1, r / rows), v0 = mix(rect.p0, rect.q0, (r + 1) / rows), v1 = mix(rect.p1, rect.q1, (r + 1) / rows);
       for (let i = 0; i < perRow; i++) {
         const t = (i + 0.5) / perRow, c0 = mix(u0, u1, t), c1 = mix(v0, v1, t), c: Pt = [(c0[0] + c1[0]) / 2, (c0[1] + c1[1]) / 2];
-        if (parcel && !inside(c[0], c[1], parcel)) { reasons.add('stalls outside the parcel'); continue; }
-        if (buildings.some(b => inside(c[0], c[1], b))) { reasons.add('stalls under a building'); continue; }
-        usable++;
+        const insideParcel = !parcel || inside(c[0], c[1], parcel);
+        const offBuildings = !buildings.some(b => inside(c[0], c[1], b));
+        if (!insideParcel) reasons.add('stalls outside the parcel');
+        if (!offBuildings) reasons.add('stalls under a building');
+        const atDrive = (p: Pt, opposite: Pt) => {
+          if (!tracedDrives) return bay.served;
+          const dx = p[0] - opposite[0], dy = p[1] - opposite[1];
+          const length = Math.hypot(dx,dy) || 1;
+          const probe: Pt = [p[0] + dx / length * reach * 0.6, p[1] + dy / length * reach * 0.6];
+          return tracedDrives.some(drive => nearRing(probe, drive, reach * 0.5));
+        };
+        const dimensionAndAisle = fronts && insideParcel && offBuildings;
+        const tracedAisle = bay.served && ((rows === 1 || r === 0) && atDrive(c0,c1)
+          || (rows === 1 || r === rows-1) && atDrive(c1,c0));
+        receipts.push({ id: `${bay.id}:r${r}:s${i}`, bayId:bay.id, dimensionAndAisle, tracedAisle, center:c });
+        if (dimensionAndAisle && tracedAisle) usable++;
       }
     }
     if (!bay.served) reasons.add('its drive does not reach the street');
@@ -116,6 +139,7 @@ export function stallTakeoff(
   });
   return {
     bays: out,
+    receipts,
     labelled: out.reduce((s, b) => s + (b.label ?? 0), 0),
     fitted: out.reduce((s, b) => s + b.fitted, 0),
     usable: out.reduce((s, b) => s + b.usable, 0),

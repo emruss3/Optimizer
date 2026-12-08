@@ -1,3 +1,4 @@
+import { findAuthoredHome } from '../scene/homeRenderIdentity';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { findHome } from './originalDesigns';
@@ -38,7 +39,7 @@ describe('Green Hills exterior depth is authored into the placed meshes', () => 
     expect(wood.min[2]).toBeLessThan(-8.35);
     expect(wood.max[2]).toBeGreaterThan(-.42);
     expect(bounds(m,'Belmont recessed warm diffuser 2900K depth assembly').max[1]).toBeGreaterThan(23.55);
-    expect(findHome('tn-middle-gh02-v1')?.exteriorAsset?.garage).toEqual([
+    expect(findAuthoredHome('tn-middle-gh02-v1','3')?.exteriorAsset?.garage).toEqual([
       {at:[14.6,1.34],width:18},
     ]);
   });

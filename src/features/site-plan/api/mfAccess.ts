@@ -40,6 +40,8 @@ export interface MfAccessSummary {
    */
   evaluated?: boolean;
   /** Each bay's result, for marking it on the plan: reached from the street or not. */
+  /** Drawn drives participating in a route to the selected curb edge. */
+  tracedDriveRings?: number[][][];
   bayChecks?: Array<{ id: string; ring: number[][]; stalls: number | null; served: boolean }>;
 }
 
@@ -272,6 +274,7 @@ export function mfAccessSummary(
   return {
     curb, bays: bays.length, served, drives: drives.length, ...totals,
     evaluated: true,
+    tracedDriveRings: drives.filter((_, i) => curbRoots.has(comps[i]!)),
     bayChecks: bays.map((b, i) => ({ id: b.id, ring: b.ring, stalls: b.stalls, served: servedMask[i]! })),
   };
 }

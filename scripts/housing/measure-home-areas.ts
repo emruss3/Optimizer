@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PORTFOLIO_PLACEMENT_DESIGNS } from '../../src/features/site-plan/housing/portfolioPlacement';
 import { authoredHomeRevision } from '../../src/features/site-plan/scene/homeRenderIdentity';
+import { readCoordinatedGlb } from '../housing-preview/portfolio/readCoordinatedGlb';
 import { GARAGE_DEPTH_FT } from '../../src/features/site-plan/housing/measuredArea';
 
 const FT = 0.3048;
@@ -86,7 +87,11 @@ function heightField(tris: V3[][]) {
   return { x0, y0, nx, ny, top, base };
 }
 
-const results: Record<string, unknown> = {};
+const out = resolve('src/features/site-plan/housing/measuredHomeAreas.json');
+// Preserve historic measured revisions. A new release must never reprice a
+// saved placement by replacing the area of its prior asset.
+const results: Record<string, unknown> = JSON.parse(readFileSync(out,'utf8')).models;
+const rounded=(n:number)=>Math.round(n*100)/100;
 for (const h of PORTFOLIO_PLACEMENT_DESIGNS) {
   const ext = h.exteriorAsset;
   if (!ext) continue;
@@ -95,6 +100,15 @@ for (const h of PORTFOLIO_PLACEMENT_DESIGNS) {
   const file = resolve('public/home-designs/middle-tennessee/placement', `${key}.glb`);
   const bytes = readFileSync(file);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const coordinated=readCoordinatedGlb(bytes);
+  if (coordinated) {
+    const groundSf=coordinated.floors[0]!.conditionedSf;
+    const upperSf=rounded(coordinated.floors.slice(1).reduce((sum,f)=>sum+f.conditionedSf,0));
+    const garageSf=rounded(coordinated.floors.reduce((sum,f)=>sum+f.garageSf,0));
+    results[key]={design:h.name,sha256,matchesRelease:sha256===ext.sha256,method:'mesh-slabs',
+      groundSf,upperSf,heatedSf:rounded(groundSf+upperSf),garageSf};
+    continue;
+  }
   const field = heightField(triangles(file));
   const rects = h.volumes.map(v => v.rect);
   const holds = (px: number, py: number, [x, y, w, d]: readonly number[]) => px >= x! - 0.5 && px <= x! + w! + 0.5 && py >= y! - 0.5 && py <= y! + d! + 0.5;
@@ -114,9 +128,8 @@ for (const h of PORTFOLIO_PLACEMENT_DESIGNS) {
   results[key] = { design: h.name, sha256, matchesRelease: sha256 === ext.sha256, groundSf, upperSf, heatedSf: groundSf + upperSf, garageSf: Math.round(garage) };
   console.log(key.padEnd(9), h.name.padEnd(26), 'ground', groundSf, 'upper', upperSf, 'heated', groundSf + upperSf, sha256 === ext.sha256 ? '' : '(sha differs from release)');
 }
-const out = resolve('src/features/site-plan/housing/measuredHomeAreas.json');
 writeFileSync(out, JSON.stringify({
-  method: `Measured from each placement model: roof heights on a ${CELL_FT}-ft grid; ground floor = house footprint covered ${COVERED_FT} ft or more, less an attached garage (door width x ${GARAGE_DEPTH_FT} ft); upper floor = footprint ${UPPER_CLEAR_FT} ft or more under the roof.`,
+  method: `Coordinated releases are measured from the exported slab geometry by use and story. Earlier placement models use roof heights on a ${CELL_FT}-ft grid; ground floor = house footprint covered ${COVERED_FT} ft or more, less an attached garage (door width x ${GARAGE_DEPTH_FT} ft); upper floor = footprint ${UPPER_CLEAR_FT} ft or more under the roof.`,
   models: results,
 }, null, 2) + '\n');
 console.log('wrote', out);

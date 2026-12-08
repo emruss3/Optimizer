@@ -144,7 +144,8 @@ export const ProjectContextRow: React.FC<{
    *  allows only lots, which the lot engine still draws under the current zoning */
   rezone?: { district: string; maxHomes: number; summary: string; status?: 'drawn' | 'pending' | 'lotsOnly' } | null;
 }> = ({ address, zoning, acres, optionLabel, options, activeOptionId, pendingOptionId, onOption, revision, facts = [], rezone = null }) => {
-  const choosable = !!onOption && options.length > 1;
+  const listedActive = options.some(o => o.id === activeOptionId) ? activeOptionId : null;
+  const choosable = !!onOption && (options.length > 1 || (options.length === 1 && !listedActive));
   return (
     <div className="flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-200 bg-white px-6 py-3" data-testid="project-context">
       <span className="text-xl font-semibold text-gray-900">{address}</span>
@@ -173,9 +174,9 @@ export const ProjectContextRow: React.FC<{
         {choosable ? (
           <label className="relative">
             <span className="sr-only">Option on the sheet</span>
-            <select value={pendingOptionId ?? activeOptionId ?? ''} onChange={e => onOption?.(e.target.value)} data-testid="project-option"
+            <select value={pendingOptionId ?? listedActive ?? ''} onChange={e => onOption?.(e.target.value)} data-testid="project-option"
               className="min-w-[16rem] appearance-none rounded-md border border-gray-300 bg-white py-1.5 pl-3 pr-9 text-[15px] text-gray-900 hover:border-gray-400">
-              {activeOptionId == null && <option value="">{optionLabel}</option>}
+              {listedActive == null && <option value="">{optionLabel}</option>}
               {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-600" />

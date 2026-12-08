@@ -6,7 +6,7 @@ import { createGroundFrame, pointInPolygon } from '../scene/frame';
 import { buildMassingData } from '../ui/massingData';
 import { commitConcept } from './carry';
 import OriginalHomePortfolio from './OriginalHomePortfolio';
-import { BELMONT_FLOOR_PLAN } from './portfolioBelmontFloorPlan';
+import { BELMONT_FLOOR_PLAN, BELMONT_THREE_STORY_PLAN } from './portfolioBelmontFloorPlan';
 import { findHome } from './originalDesigns';
 
 const id = 'tn-middle-gh02-v1';
@@ -18,19 +18,32 @@ function area(id: string, type: Element['type'], x: number, y: number, w: number
 }
 
 afterEach(cleanup);
-describe('Belmont Terrace revision 6', () => {
-  it('presents the two original plans and elevations from the same placed model', () => {
+describe('Belmont Terrace coordinated release', () => {
+  it('presents all three original plans and elevations from the same placed model', () => {
     const {container} = render(<OriginalHomePortfolio query="Belmont" />);
     const dialog=container.querySelector('dialog')!;
     dialog.showModal=vi.fn(()=>dialog.setAttribute('open',''));
     fireEvent.click(screen.getByRole('button',{name:'Review placed model for Belmont Terrace'}));
-    expect(screen.getByRole('img',{name:/street front elevation/}).getAttribute('src')).toContain('gh02-v6-front.webp');
+    expect(screen.getByRole('img',{name:/street front elevation/}).getAttribute('src')).toContain('gh02-v8-front.webp');
     fireEvent.click(screen.getByRole('button',{name:'Rear'}));
-    expect(screen.getByRole('img',{name:/rear elevation/}).getAttribute('src')).toContain('gh02-v6-back.webp');
+    expect(screen.getByRole('img',{name:/rear elevation/}).getAttribute('src')).toContain('gh02-v8-back.webp');
     expect(screen.getByText('Original Belmont Terrace layout study')).toBeTruthy();
-    expect(screen.getByRole('img',{name:/entry \/ guest level, schematic/i, hidden:true})).toBeTruthy();
-    expect(screen.getByRole('img',{name:/terrace \/ primary level, schematic/i, hidden:true})).toBeTruthy();
+    expect(screen.getByRole('img',{name:/Entry and garden, schematic/i, hidden:true})).toBeTruthy();
+    expect(screen.getByRole('img',{name:/Living and terrace, schematic/i, hidden:true})).toBeTruthy();
+    expect(screen.getByRole('img',{name:/Primary and bedrooms, schematic/i, hidden:true})).toBeTruthy();
     expect(screen.getByText('No source-matched sheets verified for this home.')).toBeTruthy();
+    expect(screen.getByText(/Reference listing reports 4,683 finished SF.*within 1 SF.*does not feed the pro forma/)).toBeInTheDocument();
+  });
+
+  it('retains a window or exterior slider in each bedroom and named living space', () => {
+    for (const floor of BELMONT_THREE_STORY_PLAN.floors) {
+      for(const [name,[l,f,r,b],kind] of floor.rooms) {
+        if(kind!=='sleep' && kind!=='day') continue;
+        expect(floor.openings.some(o => (o.kind==='window' || ('motion' in o && o.motion==='slide')) &&
+          (('axis' in o && o.axis==='y') ? (o.y===l || o.y===r) && o.x1>=f && o.x2<=b
+            : (o.y===f || o.y===b) && o.x1>=l && o.x2<=r)),name).toBe(true);
+      }
+    }
   });
 
   it('registers the original terrace and four rear openings to the actual revision 6 mesh', () => {
@@ -57,7 +70,7 @@ describe('Belmont Terrace revision 6', () => {
     expect(upper.openings.filter(o => o.kind === 'entry' && o.motion === 'slide')).toHaveLength(2);
   });
 
-  it('routes the retained front garage and separate walk and continues to render saved revision 1', () => {
+  it('routes the wider front garage and separate walk and continues to render saved revision 1', () => {
     const lot=area('test-lot','other',0,0,90,124,{homeSetbacksFt:{front:12,rear:12,side:3}});
     const house=area('test-pad','building',8,17,74,90,{house:true,lotId:lot.id});
     const street=area('road','road',-21,-16,132,16);
@@ -65,7 +78,7 @@ describe('Belmont Terrace revision 6', () => {
     const fit=commitConcept(id,house.id,[lot,house,street],site,49);
     if (!fit.ok) throw new Error(fit.reason);
     const selected=fit.elements.find(e=>e.id===house.id)!;
-    expect(selected.properties.housingAssetVersion).toBe('6');
+    expect(selected.properties.housingAssetVersion).toBe('8');
     const origin=frame.toFeet(selected.properties.homeOrigin as number[]);
     const axis=frame.toFeet(selected.properties.homeAxis as number[]);
     const dx=axis[0]-origin[0],dy=axis[1]-origin[1],d=Math.hypot(dx,dy);
@@ -78,6 +91,9 @@ describe('Belmont Terrace revision 6', () => {
     // the stoop under the door (12-07) begins the walk
     expect(on('Walk',wx,wy-.4) || on('Stoop',wx,wy-.4)).toBe(true);
     expect(on('Driveway',wx,wy-.4)).toBe(false);
+    expect(commitConcept(id,house.id,[lot,house,street],site,30)).toMatchObject({ok:false,reason:expect.stringMatching(/height/)});
+    const narrow=area(lot.id,'other',0,0,42,124,{homeSetbacksFt:{front:12,rear:12,side:3}});
+    expect(commitConcept(id,house.id,[narrow,house,street],narrow.geometry,49)).toMatchObject({ok:false});
     const previous=commitConcept(id,house.id,[lot,house,street],site,49,'2');
     if (!previous.ok) throw new Error(previous.reason);
     expect(buildMassingData(previous.elements).portfolioExteriors).toEqual([

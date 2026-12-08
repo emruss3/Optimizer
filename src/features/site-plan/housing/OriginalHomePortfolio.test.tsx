@@ -19,10 +19,18 @@ describe('original home portfolio', () => {
   });
   it('distinguishes published builder plans, exact listing drawings, and unverified sheets', () => {
     render(<OriginalHomePortfolio query="" />);
-    expect(screen.getAllByRole('link',{name:'Published builder floor plans'})).toHaveLength(4);
-    expect(screen.getAllByRole('link',{name:'Main level plan'})).toHaveLength(2);
-    expect(screen.getAllByRole('link',{name:'Upper level plan'})).toHaveLength(2);
-    expect(screen.getAllByText('Source floor plan not verified')).toHaveLength(4);
+    expect(screen.getByRole('link',{name:'Builder plans for a different lot'})).toHaveAttribute('href',expect.stringContaining('Briley-KF.pdf'));
+    expect(screen.getAllByRole('link',{name:'Main level plan'})).toHaveLength(5);
+    expect(screen.getAllByRole('link',{name:'Upper level plan'})).toHaveLength(4);
+    expect(screen.getAllByText('Source floor plan not verified')).toHaveLength(3);
+    expect(screen.getByRole('link',{name:'Front elevation drawing'})).toHaveAttribute('href',expect.stringContaining('2289297_2.jpg'));
+    expect(screen.getByText('4502B Belmont Park Terrace · Unit B')).toBeInTheDocument();
+  });
+  it('shows the exact Conar main level without presenting its upstairs interpretation as a source drawing', () => {
+    render(<OriginalHomePortfolio query="Conar" />);
+    expect(screen.getByRole('link',{name:'Main level plan'})).toHaveAttribute('href',expect.stringContaining('2289297_1.jpg'));
+    expect(screen.queryByRole('link',{name:'Upper level plan'})).not.toBeInTheDocument();
+    expect(screen.getByText(/The exact upper level was not recovered/)).toBeInTheDocument();
   });
   it('links both address-specific Warwick plans to the exact listing gallery', () => {
     render(<OriginalHomePortfolio query="Warwick" />);
@@ -38,7 +46,7 @@ describe('original home portfolio', () => {
     dialog.showModal = vi.fn(() => dialog.setAttribute('open',''));
     fireEvent.click(screen.getByRole('button',{name:'Review placed model for Warwick Tudor'}));
     expect(screen.getByRole('img',{name:/street front elevation of the live placement mesh/i}))
-      .toHaveAttribute('src',expect.stringContaining('/elevations/gh01-v6-front.webp'));
+      .toHaveAttribute('src',expect.stringContaining('/elevations/gh01-v7-front.webp'));
     expect(screen.getByText('Original Warwick Tudor layout study')).toBeInTheDocument();
     expect(screen.getByText(/inward-facing door inside the right gabled mass/)).toBeInTheDocument();
     expect(screen.getByRole('link',{name:'Property drawing · Main level'})).toHaveAttribute('href',expect.stringContaining('/RTC3642336/'));
@@ -59,7 +67,9 @@ describe('original home portfolio', () => {
     fireEvent.click(screen.getByRole('button',{name:'Rear'}));
     expect(screen.getByRole('img',{name:/rear elevation of the live placement mesh/i}))
       .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v4-back.webp'));
-    expect(screen.getByText(/Not matched to the placed model/)).toBeInTheDocument();
+    expect(screen.getByText(/Inspiration drawings are not the planner’s floor plan/)).toBeInTheDocument();
+    expect(screen.getByRole('region',{name:'Measured plan areas'})).toBeInTheDocument();
+    expect(screen.getAllByText(/conditioned SF · wall dimensions/)).toHaveLength(2);
     expect(screen.getByText(/the placed revision now also has three spaces/i)).toBeInTheDocument();
   });
   it('opens two schematic levels and identifies the modeled Conar entries', () => {
