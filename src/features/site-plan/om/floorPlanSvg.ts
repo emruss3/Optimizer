@@ -1,9 +1,10 @@
 /**
- * Pure SVG floor-plan plate for OM decks — schematic rooms + walls, no React.
+ * Pure SVG floor-plan plate for OM decks — schematic room geometry with illustrative fittings, no React.
  * Geometry comes from the same HomeDesign levels used by Home Studio.
  */
 import type { HomeDesign, Point, Rect } from '../housing/originalDesigns';
 import { bounds, wallsFor, wallSegments, pointOn, normal } from '../housing/drawings';
+import { homePlanAccessClearances, roomFurnishingSvg } from './homePlanFixtures';
 
 function zone(name: string): string {
   if (/garage/i.test(name)) return '#dedfd7';
@@ -53,7 +54,8 @@ export function floorPlanSvg(home: HomeDesign, level = 0): string | null {
   const rooms = floor.rooms;
   const walls = wallsFor(home, level, home.attached ? ['left'] : []);
   const porches = home.porches.filter(p => (p.level ?? 0) === level);
-  const [x, y, width, depth] = bounds([...rooms, ...porches].map(r => r.rect));
+  // One frame for the whole house so setbacks and floor sizes compare at the same scale.
+  const [x, y, width, depth] = bounds([...home.levels.flatMap(l=>l.rooms), ...home.porches].map(r => r.rect));
   const sy = (v: number) => y + depth - v;
 
   const parts: string[] = [];
@@ -63,6 +65,8 @@ export function floorPlanSvg(home: HomeDesign, level = 0): string | null {
   for (const r of rooms) {
     parts.push(rectSvg(r.rect, sy, zone(r.name)));
   }
+  const clearances=homePlanAccessClearances(walls);
+  for (const r of rooms) parts.push(roomFurnishingSvg(home, level, r, sy, clearances));
   for (const w of walls) {
     for (const [a, b] of wallSegments(w)) {
       const p = pointOn(w, a);
@@ -101,11 +105,12 @@ export function floorPlanSvg(home: HomeDesign, level = 0): string | null {
   }
   for (const r of rooms) {
     const [a, b, w, d] = r.rect;
+    if(home.levels.length>1 && /\bstairs?\b/i.test(r.name) && Math.min(w,d)>=2.5 && Math.max(w,d)>=4.5)continue;
     const label = planRoomLabel(r.name, w, d);
     const font = Math.max(0.95, Math.min(1.45, w / (label.length * 0.52 + 1), d * 0.28));
     parts.push(
       `<text x="${a + w / 2}" y="${sy(b + d / 2)}" text-anchor="middle" dominant-baseline="middle"`
-      + ` font-family="Arial, sans-serif" font-size="${font}" fill="#344339">${esc(label)}</text>`,
+      + ` font-family="Arial, sans-serif" font-size="${font}" fill="#344339" stroke="${zone(r.name)}" stroke-width=".22" paint-order="stroke">${esc(label)}</text>`,
     );
   }
   parts.push(

@@ -1703,10 +1703,10 @@ function termsSlide(k: Facts): OmSlide {
 
 function platesSlide(
   kind: 'floor_plans' | 'elevations', index: number, statement: string,
-  plates: Array<{ label: string; pic: Pic }>, note: string,
+  plates: Array<{ label: string; pic: Pic }>, note: string, singleRow = false,
 ): OmSlide {
   const n = plates.length;
-  const cols = n <= 2 ? n : n <= 4 ? 2 : 3;
+  const cols = singleRow ? n : n <= 2 ? n : n <= 4 ? 2 : 3;
   const rowsN = Math.ceil(n / cols);
   const x0 = 0.61, y0 = 2.16, areaW = 12.11, areaH = 4.5, gap = 0.2;
   const cw = (areaW - gap * (cols - 1)) / cols;
@@ -1793,10 +1793,22 @@ export function buildLpInstitutionalSlides(
   ];
   let appendix = 0;
   if (input.floorPlans?.length) {
-    slides.push(platesSlide('floor_plans', ++appendix,
-      'Representative floor plans for the homes proposed on this site.',
-      input.floorPlans.slice(0, 6).map(pl => ({ label: pl.label, pic: { src: pl.svg } })),
-      'Schematic floor plans, not construction documents.'));
+    const groups = new Map<string, NonNullable<OmDeckInput['floorPlans']>>();
+    for (const pl of input.floorPlans) {
+      const key=pl.home?.id ?? '';
+      const group=groups.get(key);
+      if(group)group.push(pl); else groups.set(key,[pl]);
+    }
+    for(const group of groups.values()) {
+      const name=group[0]?.home?.name;
+      const perSlide=name?3:6;
+      for(let i=0;i<group.length;i+=perSlide) {
+        slides.push(platesSlide('floor_plans', ++appendix,
+          name ? `${name} | Floor plans` : 'Representative floor plans for the homes proposed on this site.',
+          group.slice(i,i+perSlide).map(pl => ({ label: pl.home ? `Level ${pl.home.level+1} · ${pl.home.levelName}` : pl.label, pic: { src: pl.svg } })),
+          name ? 'Illustrative furnishings and cabinetry. Schematic plans only.' : 'Schematic floor plans, not construction documents.',!!name));
+      }
+    }
   }
   if (input.elevations?.length) {
     slides.push(platesSlide('elevations', ++appendix,
