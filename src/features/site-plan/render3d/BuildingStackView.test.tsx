@@ -176,4 +176,14 @@ it('shows the compact design floor by floor without substituting it for the typi
   fireEvent.click(scope.getByText('Return to typical floor',{selector:'button'}));
   expect(scope.getByLabelText('Representative residential floor plan')).toBeTruthy();
   expect(scope.queryByTestId('compact-apartment-summary')).toBeNull();
+  fireEvent.click(scope.getByText('Study individual floors',{selector:'button'}));
+  fireEvent.click(scope.getByText('Test wraparound 2-beds',{selector:'button'}));
+  expect(scope.getByTestId('compact-apartment-summary').textContent).toContain('33 of 35');
+  const interior=scope.getByLabelText('Compact residential floor study');
+  const ids=[...interior.querySelectorAll('[data-plan-aperture]')].map(w=>w.getAttribute('data-plan-aperture'));
+  fireEvent.click(scope.getByText('Exterior window alignment',{selector:'button'}));
+  const facade=scope.getByLabelText('Apartment exterior window alignment');
+  const outside=[...facade.querySelectorAll('[data-facade-floor="2"] [data-aperture]')].map(w=>w.getAttribute('data-aperture'));
+  expect(ids.length).toBeGreaterThan(3);
+  expect(outside.sort()).toEqual(ids.sort());
 });

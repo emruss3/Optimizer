@@ -1,5 +1,6 @@
 import { polygonArea, type Pt } from '../scene/frame';
 import type { SceneBuilding } from '../scene/types';
+import { wrappedTwoBedroom } from './wrappedTwoBedroom';
 import { fitStudyUnit, type StudyPlate } from './unitStudy';
 
 const TYPES = ['studio', '1br', '2br', '3br'] as const;
@@ -18,6 +19,7 @@ export interface CompactApartmentStudy {
   schedule: { type: string; label: string; target: number; fit: number; moduleSf: number; frontageFt: number }[];
   target: number;
   fitted: number;
+  wrapped: number;
   frontageRequiredFt: number;
   frontageAvailableFt: number;
   grossSf: number;
@@ -27,15 +29,16 @@ export interface CompactApartmentStudy {
 
 /** Four-story, double-loaded concept only. Never substitute it for a saved plan or
  * use it to infer egress, shaft sizing, accessibility, rentable SF or pricing. */
-const cache = new WeakMap<SceneBuilding, CompactApartmentStudy | null>();
-export function compactApartmentStudy(building: SceneBuilding) {
+const caches = [new WeakMap<SceneBuilding, CompactApartmentStudy | null>(), new WeakMap<SceneBuilding, CompactApartmentStudy | null>()];
+export function compactApartmentStudy(building: SceneBuilding, allowWrap = false) {
+  const cache = caches[Number(allowWrap)]!;
   if (cache.has(building)) return cache.get(building) ?? null;
-  const study = compute(building);
+  const study = compute(building, allowWrap);
   cache.set(building, study);
   return study;
 }
 
-function compute(building: SceneBuilding): CompactApartmentStudy | null {
+function compute(building: SceneBuilding, allowWrap: boolean): CompactApartmentStudy | null {
   const { polygons, unitMix } = building;
   if (building.use !== 'apartments' || building.parkingLevels !== 0 || building.floors.value !== 4 ||
       polygons.length !== 1 || polygons[0]?.length !== 1 || !unitMix?.length) return null;
@@ -75,7 +78,7 @@ function compute(building: SceneBuilding): CompactApartmentStudy | null {
   // keeps widths at template minima from passing on floating-point luck.
   const width = tuple(i => ft(Math.max(MIN_W[i]!, area[i]! / (bankDepth - .1)) + .1));
   const fitsDepth = tuple(i => bankDepth - .1 >= MIN_D[i]! ? target[i]! : 0);
-  const stairW = 9, stairD = 19, liftW = 16, liftD = 10, liftX = length * .40;
+  const stairW = 9, stairD = 19, liftW = 16, liftD = 10, liftX = length * (allowWrap ? .46 : .40);
   const lobbyW = 12;
   const cores = [
     box(0, bankDepth - stairD, stairW, stairD),
@@ -104,24 +107,40 @@ function compute(building: SceneBuilding): CompactApartmentStudy | null {
     optionsByWidth.set(capacity, rows);
     return rows;
   };
-  const spanOptions = spans.map(s => options(s.end - s.x));
+  const wingDepth = bankDepth - liftD;
+  const wrapWidth = ft(Math.max(23.15, (area[2]! - liftW * wingDepth) / bankDepth + .05));
+  const wrapAt = (right: boolean) => allowWrap && target[2]! > 0
+    ? wrappedTwoBedroom({
+      bodyWidth:wrapWidth, depth:bankDepth, wingWidth:liftW, wingDepth,
+      toFloor:([x,y])=>xy(right?liftX+liftW+wrapWidth-x:liftX-wrapWidth+x,bankDepth-y),
+      footprint:polygons, corridors, corridorFt, reserved:cores, areaSf:area[2]!,
+    }) : null;
+  const wraps = [wrapAt(false),wrapAt(true)];
+  type Row = { counts: number[]; regular: number[]; wrap: boolean };
+  const spanOptions = spans.map((s,i):Row[] => [
+    ...(i%3<2 && wraps[i%3] && !(s.story===0 && i%3===1)
+      ? options(s.end-s.x-wrapWidth).map(regular=>({counts:regular.map((n,t)=>t===2?n+1:n),regular,wrap:true}))
+      : []),
+    ...options(s.end-s.x).map(regular=>({counts:regular,regular,wrap:false})),
+  ]);
   // Exact bounded search over counts, not a typical unit mix multiplied by four.
-  // Among equal unit totals, preserve every requested type if possible, then match the target mix.
+  // The wrap scenario keeps the scheduled 3BR before maximizing count. Among equal totals, preserve
+  // the requested types where possible, then match the mix.
   const remainingKey = (r: number[]) => r.reduce((key, n, i) => key * (target[i]! + 1) + n, 0);
-  type Choice = { row: number[]; score: number };
+  type Choice = { row: Row; score: number };
   const memo = spans.map(() => new Map<number, Choice>());
   const penalty = (r: number[]) => r.reduce((s, n, i) => s + n * n / (target[i] || 1), 0);
-  const score = (r: number[]) => -sum(r) * 1e6 - r.filter((n, i) => n > 0 && n === target[i]).length * 1e4 - penalty(r) * 100 - r.reduce((s, n, i) => s + n * area[i]!, 0) / 1e4;
-  const search = (i: number, remaining: number[]): number => {
+  const score = (r: number[]) => -(allowWrap?(r[3]??0)*2e6:0) -sum(r) * 1e6 - r.filter((n, i) => n > 0 && n === target[i]).length * 1e4 - penalty(r) * 100 - r.reduce((s, n, i) => s + n * area[i]!, 0) / 1e4;
+  const search = (i: number, remaining: number[], liftUsed = false): number => {
     if (i === spans.length || !sum(remaining)) return score(remaining);
-    const key = remainingKey(remaining), found = memo[i]!.get(key);
+    const key = remainingKey(remaining)*2+Number(liftUsed), found = memo[i]!.get(key);
     if (found) return found.score;
     let best: Choice | undefined;
     for (const row of spanOptions[i]!) {
-      if (row.some((n, t) => n > remaining[t]!)) continue;
-      const next = search(i + 1, remaining.map((n, t) => n - row[t]!));
+      if ((row.wrap&&liftUsed) || row.counts.some((n, t) => n > remaining[t]!)) continue;
+      const next = search(i + 1, remaining.map((n, t) => n - row.counts[t]!), i%3===0&&row.wrap) + Number(row.wrap) * .001;
       if (!best || next > best.score) best = { row, score: next };
-      if (next === 0) break;
+      if (next >= 0) break;
     }
     memo[i]!.set(key, best!);
     return best!.score;
@@ -133,15 +152,18 @@ function compute(building: SceneBuilding): CompactApartmentStudy | null {
     units: [], services: story === 0 ? [box(liftX + liftW, bankDepth - 16, lobbyW, 16)] : [],
     serviceNames: story === 0 ? ['Entry lobby'] : [],
   }));
-  let remaining = target;
+  let remaining = target, liftUsed=false;
   for (const [i, span] of spans.entries()) {
-    const row = memo[i]!.get(remainingKey(remaining))?.row;
+    const row = memo[i]!.get(remainingKey(remaining)*2+Number(liftUsed))?.row;
     if (!row) break;
-    remaining = remaining.map((n, t) => n - row[t]!);
-    let x = span.x;
+    remaining = remaining.map((n, t) => n - row.counts[t]!);
+    liftUsed=i%3===0&&row.wrap;
+    let x = span.x+(row.wrap&&i%3===1?wrapWidth:0);
     const floor = floors[span.story]!;
+    const wrap=wraps[i%3];
+    if (row.wrap && wrap) floor.units.push({...wrap,key:floor.units.length});
     for (const t of [3, 2, 1, 0]) {
-      for (let n = 0; n < row[t]!; n++) {
+      for (let n = 0; n < row.regular[t]!; n++) {
         const outline = box(x, span.bank === 0 ? 0 : startB, width[t]!, bankDepth);
         const fit = fitStudyUnit(TYPES[t]!, outline, corridors, polygons, corridorFt);
         const validated = fit.fit && fit.fit.width * fit.fit.depth + .001 >= area[t]!;
@@ -165,7 +187,7 @@ function compute(building: SceneBuilding): CompactApartmentStudy | null {
       type, label: LABELS[i]!, target: target[i]!, fit: placed.filter(u => u.type === type).length,
       moduleSf: area[i]!, frontageFt: width[i]!,
     })),
-    target: sum(target), fitted: placed.length, grossSf, assignedModuleSf,
+    target: sum(target), fitted: placed.length, wrapped: placed.filter(u=>u.fit?.perimeter).length, grossSf, assignedModuleSf,
     frontageRequiredFt: sum(width.map((w, i) => w * target[i]!)),
     frontageAvailableFt: sum(spans.map(s => s.end - s.x)),
     unassignedSf: grossSf - assignedModuleSf - reservedSf,

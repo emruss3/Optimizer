@@ -1,4 +1,7 @@
 import { expect, it } from 'vitest';
+import clipping from 'polygon-clipping';
+import { roomWindowAccess, wrappedTwoBedroom } from './wrappedTwoBedroom';
+import { apartmentWindowElevations, floorWindowSpans } from './apartmentWindowElevation';
 import { polygonArea, type Pt } from '../scene/frame';
 import type { SceneBuilding } from '../scene/types';
 import { compactApartmentStudy } from './compactApartmentStudy';
@@ -50,3 +53,45 @@ it('does not invent geometry for holes, podium stories or missing area', () => {
   expect(compactApartmentStudy({...b,unitMix:[{...mix[0]!,avgSqft:0}]})).toBeNull();
 });
 
+
+it('test fits lift wraps inside Option 20 without double-counting the wing as a second unit', () => {
+  const model=compactApartmentStudy(plate(),true)!;
+  const wraps=model.floors.flatMap(f=>f.units.filter(u=>u.fit?.perimeter));
+  expect(model.fitted).toBe(33);
+  expect(model.wrapped).toBe(4);
+  expect(model.schedule.map(x=>x.fit)).toEqual([5,21,6,1]);
+  expect(model.floors.map(f=>f.units.length)).toEqual([6,9,9,9]);
+  expect(model.wrapped).toBe(wraps.length);
+  expect(wraps.every(u=>u.fit?.windows?.length===3&&u.fit.roomRects.filter(r=>r.kind==='bed').length===2)).toBe(true);
+  expect(model.floors.every(f=>f.units.filter(u=>u.fit?.perimeter).length<=1)).toBe(true);
+  expect(model.schedule.every(r=>r.fit<=r.target)).toBe(true);
+  const elevations=apartmentWindowElevations(model.floors);
+  for (const [story,f] of model.floors.entries()) {
+    const close=(ring:Pt[])=>[[...ring,ring[0]!]];
+    for (const a of f.units.filter(u=>u.fit?.perimeter)) {
+      for (const ring of [...f.cores,...f.services,...f.units.filter(u=>u!==a).map(u=>u.ring)])
+        expect(clipping.intersection(close(a.ring),close(ring)).some(p=>polygonArea(p)>.001)).toBe(false);
+      expect(polygonArea([a.ring])).toBeGreaterThanOrEqual(1097);
+      const access=roomWindowAccess(a.fit!);
+      expect(access.map(r=>r.kind).sort()).toEqual(['bed','bed','living']);
+      expect(access.every(r=>!!r.window)).toBe(true);
+      expect(new Set(access.map(r=>r.window)).size).toBe(3);
+    }
+    const inPlan=floorWindowSpans(f).filter(o=>o.wrapped).map(o=>o.key).sort();
+    const outside=elevations.flatMap(e=>e.byFloor[story]!).filter(o=>o.wrapped).map(o=>o.key).sort();
+    expect(inPlan).toHaveLength(3);
+    expect(outside).toEqual(inPlan);
+  }
+});
+
+it('rejects an interior-only wing and a wing that overlaps the shaft', () => {
+  const outer: Pt[] = [[0,-7],[41,-7],[41,31],[0,31],[0,-7]];
+  const input = { bodyWidth:25,depth:31,wingWidth:16,wingDepth:21,toFloor:(p:Pt)=>p,
+    footprint:[[outer]],corridors:[[[-2,-3],[43,-3]]] as [Pt,Pt][],
+    corridorFt:6,reserved:[],areaSf:1097 };
+  expect(wrappedTwoBedroom(input)).not.toBeNull();
+  const extended: Pt[] = [[0,-7],[41,-7],[41,34],[26,34],[26,31],[0,31],[0,-7]];
+  expect(wrappedTwoBedroom({...input,footprint:[[extended]]})).toBeNull();
+  expect(wrappedTwoBedroom({...input,reserved:[[[25,0],[41,0],[41,12],[25,12]]]})).toBeNull();
+  expect(wrappedTwoBedroom({...input,wingWidth:9})).toBeNull();
+});

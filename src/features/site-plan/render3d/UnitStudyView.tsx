@@ -38,7 +38,7 @@ export function DimensionedUnitPlan({fit, showFixtures = true}:{fit:UnitFit;show
       <path d={`M-1.55 0V${d}M-2 0h.9M-2 ${d}h.9`}/>
     </g>
     <g fill={gray} fontSize=".65" textAnchor="middle"><text x={w/2} y={d+1.37}>{fmt(w)} ft</text><text x="-1.95" y={d/2} transform={`rotate(-90,-1.95,${d/2})`}>{fmt(d)} ft</text></g>
-    <rect x="0" y="0" width={w} height={d} fill="#fff"/>
+    {fit.perimeter?<path d={path(fit.perimeter)} fill="#fff"/>:<rect x="0" y="0" width={w} height={d} fill="#fff"/>}
     {/* Context only. Fixed kitchens and utility fixtures use a faint line;
         movable furniture never appears in the drawing. */}
     <g fill="#f3f6f6" stroke="#91a1a6" strokeWidth=".055" aria-hidden="true">
@@ -76,7 +76,7 @@ export default function UnitStudyView({buildings,selectedId,onClose}:{buildings:
   const [requested,setRequested]=useState<number|null>(null);
   const [view,setView]=useState<'plan'|'cutaway'>('plan');
   const current=plate?.units.find(u=>u.key===requested)??plate?.units.find(u=>u.fit)??plate?.units[0];
-  const cutaway=!!current?.fit?.windows?.length&&view==='cutaway';
+  const cutaway=current?.type==='3br'&&!!current.fit?.windows?.length&&view==='cutaway';
   const supported=plate?.units.filter(u=>u.fit).length??0;
   const dlg=useRef<HTMLDialogElement>(null), title=useId();
   useEffect(()=>{const el=dlg.current;el?.showModal();return ()=>{if(el?.open)el.close();};},[]);
@@ -113,7 +113,7 @@ export default function UnitStudyView({buildings,selectedId,onClose}:{buildings:
               </p>}
               {!!current?.fit?.facadeInsetFt&&<p className="mt-0.5 text-[11px] text-[#52635a]">Exterior inset {fmt(current.fit.facadeInsetFt*12)} in to stay inside the modeled plate.</p>}</div>
             {current?.fit&&<div className="flex flex-wrap gap-2">
-              {!!current.fit.windows?.length&&<button type="button" className="rounded border border-[#a3afa2] px-2.5 py-1.5 text-xs font-semibold hover:bg-[#e0eadd]" aria-pressed={cutaway} onClick={()=>setView(cutaway?'plan':'cutaway')}>{cutaway?'Dimensioned plan':'Room cutaway'}</button>}
+              {current.type==='3br'&&!!current.fit.windows?.length&&<button type="button" className="rounded border border-[#a3afa2] px-2.5 py-1.5 text-xs font-semibold hover:bg-[#e0eadd]" aria-pressed={cutaway} onClick={()=>setView(cutaway?'plan':'cutaway')}>{cutaway?'Dimensioned plan':'Room cutaway'}</button>}
             </div>}
           </div>
           <div className="relative min-h-0 flex-1">

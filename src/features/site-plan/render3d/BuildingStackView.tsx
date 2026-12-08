@@ -7,6 +7,7 @@ import { buildingLevels, buildStackParking, garageOverlaidBy, parkingStackLevel,
 import { reviewLevelData, type GarageReviewModel } from './garageReview';
 import { makeUnitStudy } from './unitStudy';
 import { compactApartmentStudy } from './compactApartmentStudy';
+import { apartmentWindowElevations, floorWindowSpans } from './apartmentWindowElevation';
 import { DimensionedUnitPlan } from './UnitStudyView';
 
 const ink = '#274039';
@@ -56,6 +57,8 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const [tab,setTab]=useState<'stack'|'plan'|'section'>(parkingFloorId?'plan':'stack');
   const [gap,setGap]=useState(defaultGap);
   const [compareCompact,setCompareCompact]=useState(false);
+  const [tryWrap,setTryWrap]=useState(false);
+  const [showFacade,setShowFacade]=useState(false);
   const [unit,setUnit]=useState<number|null>(null);
   const [stall,setStall]=useState<string|null>(null);
   const [routes,setRoutes]=useState(false);
@@ -87,10 +90,12 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const level=listed.find(l=>l.id===floor)??firstEntry??levels.find(l=>l.kind==='housing')??listed[0];
   const typicalPlate=useMemo(()=>building ? makeUnitStudy(building):null,[building]);
   const canStudyCompact=!!building?.unitMix?.length&&building.floors.value===4&&building.parkingLevels===0&&!garage;
-  const compact=useMemo(()=>building&&compareCompact&&canStudyCompact ? compactApartmentStudy(building):null,[building,compareCompact,canStudyCompact]);
+  const compact=useMemo(()=>building&&compareCompact&&canStudyCompact ? compactApartmentStudy(building,tryWrap):null,[building,compareCompact,canStudyCompact,tryWrap]);
   const residentialIndex=levels.filter(l=>l.kind==='housing').indexOf(level!);
   const plate=compact?.floors[residentialIndex]??typicalPlate;
   const studyDrawing=!!compact&&level?.kind==='housing';
+  const apertures=useMemo(()=>plate&&studyDrawing?floorWindowSpans(plate):[],[plate,studyDrawing]);
+  const elevations=useMemo(()=>showFacade&&compact?apartmentWindowElevations(compact.floors):[],[showFacade,compact]);
   const pick=(l:StackLevel)=>{setFloor(l.id);setUnit(null);setStall(null);setArrivalRoute(null);if(l.kind==='parking')onParkingFloorChange?.(l.id);};
   function floorKeys(event:KeyboardEvent<HTMLButtonElement>,id:string){
     const i=listed.findIndex(l=>l.id===id);
@@ -386,7 +391,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
         <aside className="bs-rail" aria-label="Floor navigator">
           <h3 className="bs-rail-title">Choose a floor</h3>
           {buildings.length>1&&<label>Apartment building
-            <select className="bs-select" value={building?.id??''} onChange={e=>{setId(e.target.value);setCompareCompact(false);setFloor(null);setUnit(null);setStall(null);setArrivalRoute(null);}}>
+            <select className="bs-select" value={building?.id??''} onChange={e=>{setId(e.target.value);setCompareCompact(false);setTryWrap(false);setShowFacade(false);setFloor(null);setUnit(null);setStall(null);setArrivalRoute(null);}}>
               {buildings.map(b=><option key={b.id} value={b.id}>{b.display.title}</option>)}
             </select>
           </label>}
@@ -466,9 +471,15 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
               </select>}
             </>}
             {level?.kind==='housing'&&canStudyCompact&&<button type="button" className={button}
-              aria-pressed={compareCompact} onClick={()=>{setCompareCompact(!compareCompact);setUnit(null);setTab('plan');}}>
+              aria-pressed={compareCompact} onClick={()=>{setCompareCompact(!compareCompact);setShowFacade(false);setUnit(null);setTab('plan');}}>
               {compareCompact?'Return to typical floor':'Study individual floors'}
             </button>}
+            {studyDrawing&&<>
+              <button type="button" className={button} aria-pressed={tryWrap}
+                onClick={()=>{setTryWrap(v=>!v);setUnit(null);}}>Test wraparound 2-beds</button>
+              <button type="button" className={button} aria-pressed={showFacade}
+                onClick={()=>{setShowFacade(v=>!v);setUnit(null);}}>Exterior window alignment</button>
+            </>}
             {level?.kind==='housing'&&plate&&<select className="bs-btn" aria-label="Apartment module" value={unit??''} onChange={e=>setUnit(e.target.value===''?null:+e.target.value)}>
                 <option value="">Full floor plate</option>{plate.units.map(u=><option key={u.key} value={u.key}>{u.label} · {u.key+1}{u.fit?'':' · No fit'}</option>)}
             </select>}
@@ -479,7 +490,32 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
             }}>Show residential arrival</button>}
           </div>}
           <div className="bs-canvas">
-            {!isSection&&level?.kind==='housing'&&unit!=null ? (fit?<div ref={unitFigure} className="bs-unit"><DimensionedUnitPlan fit={fit} showFixtures={false}/></div>:<p className="p-4 text-sm">{plate?.units.find(u=>u.key===unit)?.reason??'Room fit not available.'}</p>) :
+            {!isSection&&studyDrawing&&showFacade&&unit==null&&elevations.length>0 ? (
+              <svg ref={figure} className="h-full w-full" role="img" aria-label="Apartment exterior window alignment"
+                viewBox={`-7 -3 ${Math.max(...elevations.map(e=>e.length))+14} ${(building!.height.aboveGradeFt+14)*elevations.length}`}>
+                {elevations.map((face,fi)=>{
+                  const h=building!.height.aboveGradeFt;
+                  const baseY=(h+14)*fi+h+5;
+                  const y=(z:number)=>baseY-z;
+                  return <g key={face.wall}>
+                    <text x={0} y={y(h+2)} fontSize="3.7" fill={ink}>Residential façade {fi+1}</text>
+                    <rect x={0} y={y(h)} width={face.length} height={h} fill="#ddd3bc" stroke="#4f695e" strokeWidth=".7"/>
+                    {face.byFloor.map((list,i)=>{
+                      const z=resLevels[i]?.baseFt??0;
+                      const storyTop=resLevels[i+1]?.baseFt??h;
+                      const head=Math.min(storyTop-.65,z+7.15);
+                      const sill=Math.min(head-.2,z+2.65);
+                      return <g key={i} data-facade-floor={i+1}>
+                        {i===residentialIndex&&<rect x={0} y={y(storyTop)} width={face.length} height={storyTop-z} fill="#efe2c4"/>}
+                        <path d={`M0 ${y(z)}H${face.length}`} stroke="#879387" strokeWidth=".4"/>
+                        {list.map(o=><rect key={o.key} data-aperture={o.key} x={o.x} y={y(head)} width={o.w} height={head-sill}
+                          fill={o.wrapped?'#226e77':'#76939a'} stroke="#fff" strokeWidth=".28"><title>{o.label} · unit {o.unit+1}{o.wrapped?' · wraparound two-bedroom':''}</title></rect>)}
+                      </g>;
+                    })}
+                  </g>;
+                })}
+              </svg>
+            ) : !isSection&&level?.kind==='housing'&&unit!=null ? (fit?<div ref={unitFigure} className="bs-unit"><DimensionedUnitPlan fit={fit} showFixtures={false}/></div>:<p className="p-4 text-sm">{plate?.units.find(u=>u.key===unit)?.reason??'Room fit not available.'}</p>) :
               <svg ref={figure} className="h-full w-full" role="img" aria-label={isSection?'Building level elevation diagram':level?.kind==='parking'?'Selected garage plan':studyDrawing?'Compact residential floor study':'Representative residential floor plan'}
                 viewBox={boxFor(isSection?sectionPoints:planPoints)} fill={ink}>
                 {tab==='section'&&<>
@@ -516,6 +552,8 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                     </g>;
                   })}
                   {plateCirculation(planProject,true)}
+                  {apertures.map(o=><polyline key={o.key} data-plan-aperture={o.key} points={points(o.span,planProject)}
+                    stroke={o.wrapped?'#226e77':'#76939a'} strokeWidth="1.5" fill="none" pointerEvents="none"><title>{o.label}</title></polyline>)}
                   {arrivalDetails&&residentDiagram(arrivalDetails,'residential corridor',planProject,level.baseFt)}
                   {transferMark(planProject,1)}
                 </>}
@@ -544,9 +582,11 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
               {studyDrawing&&compact&&<div data-testid="compact-apartment-summary">
                 <p><strong>Compact study · Floor {residentialIndex+1}</strong> · {plate?.units.filter(u=>u.fit).length??0} room fits on this floor. {compact.fitted} of {compact.target} scheduled units across all four floors.</p>
                 <p>{compact.schedule.filter(r=>r.target>0).map(r=>`${r.label} ${r.fit}/${r.target}`).join(' · ')}</p>
-                {compact.frontageRequiredFt>compact.frontageAvailableFt&&<p>
+                {tryWrap&&<p>{compact.wrapped} wraparound two-bedrooms have an exterior window in each bedroom and the living room. Teal marks their windows in plan and elevation.</p>}
+                {!tryWrap&&compact.frontageRequiredFt>compact.frontageAvailableFt&&<p>
                   This layout is short about {Math.round(compact.frontageRequiredFt-compact.frontageAvailableFt)} ft of usable rectangular unit frontage at the scheduled module areas.
                 </p>}
+                {showFacade&&<p>Elevations use the floor plans’ exact window locations. Sill and head heights are illustrative. Doors have not been designed.</p>}
                 <p>Blank areas are unassigned. Core and lobby boxes are reservations, not verified stairs, shafts or access. This study does not change the saved plan or its underwriting.</p>
               </div>}
               {level?.kind==='housing'&&!studyDrawing&&<p>{plate?(fit?'Concept room plan.':'Concept floor plan. Stairs and the grouped elevator bank are concept reservations. Every part of the floor is a home, a core, the corridor or a named back-of-house room (gray). Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}

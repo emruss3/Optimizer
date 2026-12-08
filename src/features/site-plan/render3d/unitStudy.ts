@@ -17,6 +17,8 @@ export interface StudyUnit {
 export interface UnitFit {
   width: number; depth: number; entry: Pt; outside: [Pt, Pt];
   facadeInsetFt: number;
+  /** Nonrectangular modules retain their actual room-plan perimeter. */
+  perimeter?: Pt[];
   roomRects: Array<{ name: string; kind: RoomKind; box: Rect }>;
   partitions: Array<[Pt, Pt]>;
   openings: Array<{ a: Pt; b: Pt; kind: 'entry' | 'interior'; swing?: 'left' | 'right' | 'up' | 'down'; pocket?: boolean }>;
@@ -103,7 +105,13 @@ function template(type: string, w: number, d: number): UnitFit | null {
     furniture.push({ kind:'bed', box:[w-5.8,d-7.2,5,6.65] }, {kind:'sofa',box:[0.55,d-7.6,2.6,5.6]});
     furniture.push({kind:'kitchen',box:[0.5,bathD+1.4,2,Math.min(7,d-bathD-4)]});
   }
-  return {width:w,depth:d,facadeInsetFt:0, roomRects:rooms,partitions,openings,furniture,
+  const exteriorRooms = rooms.filter(({kind,box}) =>
+    (kind==='living'||kind==='bed') && Math.abs(box[1]+box[3]-d)<.001);
+  const windows: Array<[Pt,Pt]> = exteriorRooms.map(({box:[x,,roomW]}) => {
+    const windowW=Math.min(6,roomW-2);
+    return [[x+(roomW-windowW)/2,d],[x+(roomW+windowW)/2,d]];
+  });
+  return {width:w,depth:d,facadeInsetFt:0, windows, roomRects:rooms,partitions,openings,furniture,
     entry:[frontHall,0],outside:[[0,d],[w,d]],path:[[frontHall,0],[frontHall,bathD-1],[frontHall,beds ? far-1.6 : Math.min(d-8,bathD+5)],...(beds ? [[(west+east)/2,far-1.6],[(west+east)/2,far+1.6]] as Pt[] : [])]};
 }
 
