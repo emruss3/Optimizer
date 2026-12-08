@@ -20,6 +20,20 @@ const mix = [
 const SQFT_PER_SQM = 10.7639;
 
 describe('computeFloorplate', () => {
+  it('sets the elevators against a stair, with no room jammed between, and stacks no amenity on every floor', () => {
+    // owner, 12-08 (2622 W Heiman, Building C): "You would also probably put the stairs next to the elevator, not try
+    // and jam a room between" and "You wouldn't carry an amenity stack all the way through a building"
+    for (const len of [40, 61, 80, 100]) {
+      const fp = computeFloorplate(bar(len), mix, 5);
+      const bank = fp.cores.find(c => c.kind === 'elevator-bank')!;
+      const xs = (c: { ring: number[][] }) => [Math.min(...c.ring.map(p => p[0]!)), Math.max(...c.ring.map(p => p[0]!))];
+      const [b0, b1] = xs(bank);
+      const touching = fp.cores.filter(c => c.kind === 'stair').some(c => { const [s0, s1] = xs(c); return Math.abs(s1! - b0!) < 1e-6 || Math.abs(s0! - b1!) < 1e-6; });
+      expect(touching).toBe(true);
+      expect(fp.services.some(r => r.name === 'Resident amenity')).toBe(false);
+    }
+  });
+
   it('slices a bar into typed units on two banks with two inboard cores', () => {
     const fp = computeFloorplate(bar(), mix, 3);
     expect(fp.cores.every(c=>c.location==='inboard')).toBe(true);

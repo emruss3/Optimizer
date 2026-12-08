@@ -226,6 +226,25 @@ export function computeFloorplate(
   holes: number[][][] = [],
   circulation?: { corridorFt: number; coreWidthFt: number | null; coreLengthFt: number | null } | null,
 ): Floorplate {
+  // the elevators against a stair, one core (owner, 12-08: "put the stairs next to the elevator, not try and jam a room
+  // between"), unless the bar holds more homes with the elevators at its middle and homes between them and the stairs
+  // (a strip too short for a home there, the jammed room, never holds more)
+  const beside = layoutFloorplate(coords, unitMix, floors, holes, circulation, true);
+  if (!beside.grouped) return beside.plate;
+  const middle = layoutFloorplate(coords, unitMix, floors, holes, circulation, false);
+  return middle.plate.units.length > beside.plate.units.length ? middle.plate : beside.plate;
+}
+
+function layoutFloorplate(
+  coords: number[][],
+  unitMix: Mix[] | undefined,
+  floors: number,
+  holes: number[][][],
+  circulation: { corridorFt: number; coreWidthFt: number | null; coreLengthFt: number | null } | null | undefined,
+  besideStair: boolean,
+): { plate: Floorplate; grouped: boolean } {
+  let grouped = false;
+  const plate = ((): Floorplate => {
   const corridorM = circulation ? circulation.corridorFt*.3048 : DEFAULT_CORRIDOR_M;
   const stairWidthM = circulation?.coreWidthFt != null ? circulation.coreWidthFt*.3048 : CORE_M;
   const stairDepthM = (circulation?.coreLengthFt ?? 0)*.3048;
@@ -347,8 +366,11 @@ export function computeFloorplate(
   let inboardQuota=stairTarget-selected.size;
   const centerX=rects.reduce((sum,r)=>sum+(r.x1+r.x2)/2,0)/(rects.length||1);
   const centerY=rects.reduce((sum,r)=>sum+(r.y1+r.y2)/2,0)/(rects.length||1);
+  // the elevators beside a stair, one core (owner, 12-08: "You would also probably put the stairs next to the elevator,
+  // not try and jam a room between"): a pocket at a stair's junction first, then the one nearest the middle
+  const stairJunctions=new Set(candidates.filter(c=>selected.get(c.key)==='stair').map(c=>c.junction));
   const elevator=f>1?candidates.filter(c=>!selected.has(c.key)&&c.width>=bankWidthM)
-    .sort((a,b)=>Math.hypot(a.x-centerX,a.y-centerY)-Math.hypot(b.x-centerX,b.y-centerY)||b.width-a.width)[0]:undefined;
+    .sort((a,b)=>Number(stairJunctions.has(b.junction))-Number(stairJunctions.has(a.junction))||Math.hypot(a.x-centerX,a.y-centerY)-Math.hypot(b.x-centerX,b.y-centerY)||b.width-a.width)[0]:undefined;
   if(elevator)selected.set(elevator.key,'elevator-bank');
   let needsElevator=f>1&&!elevator;
 
@@ -431,17 +453,20 @@ export function computeFloorplate(
       // corners open for homes and set the fallback core one bay in.
       const corner = Math.max(MIN_FRONTAGE_M['1br']!,550/SQFT_PER_SQM/(bank.v2-bank.v1));
       const end = bankIdx===0 ? u1+corner : u2-corner-stairWidthM;
+      let stairHere=false;
       if(doubleLoaded&&inboardQuota>0&&bank.v2-bank.v1>=stairDepthM&&u2-u1>=2*corner+stairWidthM&&!junctions.some(j=>end<j.b&&end+stairWidthM>j.a)){
-        out.push([end,end+stairWidthM]); reserve(end,end+stairWidthM,'inboard'); inboardQuota--;
+        out.push([end,end+stairWidthM]); reserve(end,end+stairWidthM,'inboard'); inboardQuota--; stairHere=true;
       }
-      // Straight bars need a single bank, not distributed elevator symbols.
+      // Straight bars need a single bank, not distributed elevator symbols: set against this bank's stair on its inboard
+      // side, one core, where the middle of the bar left a strip between them too short for a home (owner, 12-08: "put
+      // the stairs next to the elevator, not try and jam a room between"); at the middle where the bank has no stair.
       const bankWidth=bankWidthM;
-      const midpoint=(u1+u2-bankWidth)/2;
-      if(doubleLoaded&&needsElevator&&u2-u1>=2*corner+bankWidth&&
-        !out.some(([a,b])=>midpoint<b&&midpoint+bankWidth>a)){
-        out.push([midpoint,midpoint+bankWidth]);
-        reserve(midpoint,midpoint+bankWidth,'inboard','elevator-bank');
-        needsElevator=false;
+      const atStair=besideStair&&stairHere, at=atStair ? (bankIdx===0 ? end+stairWidthM : end-bankWidth) : (u1+u2-bankWidth)/2;
+      if(doubleLoaded&&needsElevator&&u2-u1>=2*corner+bankWidth+(atStair?stairWidthM:0)&&
+        !out.some(([a,b])=>at<b-1e-6&&at+bankWidth>a+1e-6)){
+        out.push([at,at+bankWidth]);
+        reserve(at,at+bankWidth,'inboard','elevator-bank');
+        needsElevator=false; if(atStair)grouped=true;
       }
       return out.sort((a,b)=>a[0]-b[0]);
     });
@@ -559,7 +584,8 @@ export function computeFloorplate(
       if(cursor<u2)fill(u2);
       // No unused room on a floor: the homes in each stretch between cores and
       // junctions widen evenly to meet them, so no strip of window wall is left
-      // over. A stretch too short for any home becomes a resident amenity room.
+      // over. A stretch too short for any home becomes a back-of-house room (an amenity is not stacked through every
+      // floor; owner, 12-08: "You would only have one larger amenity space on one floor").
       const room=(a:number,b:number,name?:string)=>{
         if(b-a<=.05)return;
         // A strip too narrow for a room is a vertical shaft for pipes and ducts.
@@ -592,7 +618,7 @@ export function computeFloorplate(
               o.unit.ring=rect(o.a,bank.v1,o.b,bank.v2);
               o.unit.center=centerOf(o.a,bank.v1,o.b,bank.v2);
             }
-          }else room(lo,hi,'Resident amenity');
+          }else room(lo,hi);
         }
         lo=Math.max(lo,b);
       }
@@ -609,4 +635,6 @@ export function computeFloorplate(
     .sort((a,b)=>Math.hypot(a.center[0]-anchor[0],a.center[1]-anchor[1])-Math.hypot(b.center[0]-anchor[0],b.center[1]-anchor[1]))
     .forEach((room,k)=>{room.name=SERVICE_PROGRAM[k]??'Resident storage';});
   return { units, cores, services, corridors, bars };
+  })();
+  return { plate, grouped };
 }
