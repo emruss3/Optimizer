@@ -732,3 +732,14 @@ home is committed as a concept study where it passes the same placement check as
 does not fit keep their pads and are named in the message. One undo step; locked homes and retired designs are left
 alone. Hills Ln: 15 of 16 applied (Lot 11 kept its pad), revision 397a5c9f -> f91526e6; the 3D, the Grading view and the
 pro forma then all read 4,151 CY cut / 4,349 CY fill, and the pro forma's house inventory reads 15 homes, 47,987 SF.
+
+## 2026-12-08 · Pads on the public street held to the driveway limit
+
+4701 Bowfield: the lots facing Bowfield Dr (no new street at their drives) took their pads from the ground under the
+house, and their drives climbed from the property line at up to 29.3%. Their pads are now held within 12% of the drive's
+street end, as a lot on a new street is held to its sidewalk. Bowfield: steepest drive 29.3% -> 12.2% (passes), import
+7,276 -> 6,473 CY, wall face 2,360 -> 1,881 SF, walls over 4 ft 3 -> 2. Hills Ln, Osage and Brightwood unchanged.
+
+Tried and reverted: blending the street level through the inside of bends and junctions to remove the sidewalk steps
+(Hills Ln 2, Osage 3). Every variant made running grades or cross-slopes worse on Osage's 10% streets; the steps are the
+two legs' level difference at a corner, which wants a graded curb return, not a blend.
