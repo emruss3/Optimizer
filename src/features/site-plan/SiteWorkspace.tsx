@@ -5862,8 +5862,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               Building stack
             </button>
           )}
-          {!classicDrawing && scene && scene.buildings.length > 0 && (
-            // the cut/fill module, a view of its own beside 3D Massing and Section (owner, 12-08)
+          {!classicDrawing && scene && (scene.buildings.length > 0 || topo) && (
+            // the cut/fill module, a view of its own beside 3D Massing and Section (owner, 12-08); on a plan with no lots it
+            // reads the ground as it is (0 Martingale Dr, owner 12-08: "maringale should have a grading button")
             <button type="button" data-testid="view-grading" onClick={() => setViewMode('grading')} aria-pressed={viewMode === 'grading'}
               title="Cut and fill, earthwork, walls, driveway and street grades, measured on the 3D's graded surface"
               className={`px-4 py-1.5 border-l border-gray-300 ${viewMode === 'grading' ? 'bg-blue-50 text-blue-700 font-semibold' : 'bg-white text-gray-800 hover:bg-gray-50'}`}>

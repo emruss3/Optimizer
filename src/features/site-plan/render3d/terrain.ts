@@ -6,6 +6,7 @@
 // the survey left out takes its nearest sampled neighbour. Past the grid there
 // is no data: the edge height is held and eased to one level over a short
 // distance, and that is said in the job file. Nothing here is a design grade.
+import { extent } from './extent';
 import * as THREE from 'three';
 import type { ParcelTopo } from '../api/parcelTopo';
 import type { MassingData } from '../ui/massingData';
@@ -744,8 +745,9 @@ export function gradeDesigned(
   // the graded window, the rough-graded ground in it, and the parking lots and drives each on one even surface
   const allWork = [...streets, ...others, ...buildings.map(b => b.ring)].flat();
   const winPad = std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * reach + 4;
-  const wx0 = allWork.length ? Math.min(...allWork.map(q => q[0])) - winPad : 0, wx1 = allWork.length ? Math.max(...allWork.map(q => q[0])) + winPad : 0;
-  const wy0 = allWork.length ? Math.min(...allWork.map(q => q[1])) - winPad : 0, wy1 = allWork.length ? Math.max(...allWork.map(q => q[1])) + winPad : 0;
+  const [ax0, ax1] = extent(allWork.map(q => q[0])), [ay0, ay1] = extent(allWork.map(q => q[1]));
+  const wx0 = allWork.length ? ax0 - winPad : 0, wx1 = allWork.length ? ax1 + winPad : 0;
+  const wy0 = allWork.length ? ay0 - winPad : 0, wy1 = allWork.length ? ay1 + winPad : 0;
   const ground = allWork.length ? roughGraded(survey, wx0, wx1, wy0, wy1, ROUGH_GRADE_RADIUS_M, limits) : (x: number, y: number) => survey.heightAt(x, y);
   const lots = pavedPlanes(ground, others);
   const onApron = apronAt(buildings, bboxes);
@@ -829,8 +831,9 @@ export function gradeDesigned(
   const all = [...streets, ...others, ...buildings.map(b => b.ring)].flat();
   if (!all.length) return { terrain: survey, pads, padList: [], grading: null, profiles };
   const pad = std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * reach + 4, step = 4;
-  const gx0 = Math.min(...all.map(q => q[0])) - pad, gx1 = Math.max(...all.map(q => q[0])) + pad;
-  const gy0 = Math.min(...all.map(q => q[1])) - pad, gy1 = Math.max(...all.map(q => q[1])) + pad;
+  const [gxa, gxb] = extent(all.map(q => q[0])), [gya, gyb] = extent(all.map(q => q[1]));
+  const gx0 = gxa - pad, gx1 = gxb + pad;
+  const gy0 = gya - pad, gy1 = gyb + pad;
   const nx = Math.ceil((gx1 - gx0) / step) + 1, ny = Math.ceil((gy1 - gy0) / step) + 1;
   let cut = 0, fill = 0;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {

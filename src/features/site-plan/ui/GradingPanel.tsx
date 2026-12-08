@@ -3,6 +3,7 @@
  * with the engine's own figures beside it (owner, 12-07: "Should we add an entire cut/fill module/view that shows this so
  * that we know what's happening and that it's actually working correctly?" ... "yes, build it").
  */
+import { extent } from '../render3d/extent';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GradingReport } from '../render3d/gradingReport';
 import { contourSegments, gradingOverlay } from '../render3d/gradingOverlay';
@@ -130,8 +131,8 @@ export function GradingPlanMap({ report, width = 520 }: { report: GradingReport;
     for (const o of report.outlines) if (o.kind === 'other' && o.ring.length >= 3) { ring(o.ring); ctx.strokeStyle = '#d1d5db'; ctx.lineWidth = 0.6; ctx.stroke(); }
     // one reading of the graded surface for this sheet and the 2D plan's Grading layer
     const overlay = gradingOverlay(report, p => { const [x, y] = toPx(p); return [x, y]; });
-    const all = [...map.existingFt, ...map.finishedFt].filter(Number.isFinite);
-    const lo = Math.floor(Math.min(...all)), hi = Math.ceil(Math.max(...all));
+    const [e0, e1] = extent(map.existingFt), [f0, f1] = extent(map.finishedFt);
+    const lo = Math.floor(Math.min(e0, f0)), hi = Math.ceil(Math.max(e1, f1));
     const step = overlay.stepFt, index = overlay.indexFt;
     const labels: Array<{ x: number; y: number; text: string; colour: string }> = [];
     const stroke = (segs: Array<[number, number, number, number]>, dashed: boolean, isIndex: boolean) => {
@@ -274,6 +275,11 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
           <div className="mt-1 text-[11px] text-slate-500">Elevations in feet, NAVD88 · existing ground USGS 3DEP</div>
         </div>
       </header>
+      {r.pads.length === 0 && r.drives.length === 0 && ew.cutCy === 0 && ew.fillCy === 0 && (
+        <p className="rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-700" data-testid="grading-nothing">
+          Nothing is graded on this plan: it places no homes, streets or buildings. The map shows the ground as surveyed.
+        </p>
+      )}
       <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" data-testid="grading-totals">
         {tiles.map(([k, v, sub]) => (
           <div key={k} className="rounded-md border border-slate-200 bg-white px-3 py-2">

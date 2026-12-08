@@ -4,6 +4,7 @@
  * 3D draws (render3d/terrain gradeMassingSite) against the surveyed ground, so the numbers and the picture are one
  * thing; the engine's own figures (fn_sf_v1_plan_core grading) sit beside them for reconciliation.
  */
+import { extent } from './extent';
 import type { Grade, GradeWall, Terrain } from './terrain';
 import { earthworkTakeoff, type Earthwork } from './streetProfileReport';
 import { STREET_STANDARDS } from './streetDesign';
@@ -96,8 +97,9 @@ export function gradingReport(input: GradingInput): GradingReport {
   const reach = std.tieInReachM;
 
   // the cut/fill map: finished minus existing over the work and its tie-in reach, at most ~160k cells
-  const x0 = pts.length ? Math.min(...pts.map(p => p[0])) - reach : 0, x1 = pts.length ? Math.max(...pts.map(p => p[0])) + reach : 0;
-  const y0 = pts.length ? Math.min(...pts.map(p => p[1])) - reach : 0, y1 = pts.length ? Math.max(...pts.map(p => p[1])) + reach : 0;
+  const [px0, px1] = extent(pts.map(p => p[0])), [py0, py1] = extent(pts.map(p => p[1]));
+  const x0 = pts.length ? px0 - reach : 0, x1 = pts.length ? px1 + reach : 0;
+  const y0 = pts.length ? py0 - reach : 0, y1 = pts.length ? py1 + reach : 0;
   const cellM = Math.max(2, Math.sqrt(((x1 - x0) * (y1 - y0)) / 160_000));
   const nx = Math.max(1, Math.ceil((x1 - x0) / cellM)), ny = Math.max(1, Math.ceil((y1 - y0) / cellM));
   const depthM = new Float32Array(nx * ny), existingFt = new Float32Array(nx * ny), finishedFt = new Float32Array(nx * ny);
