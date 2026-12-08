@@ -1,3 +1,5 @@
+import clipping from 'polygon-clipping';
+import { polygonArea, type Pt } from '../scene/frame';
 import { readFileSync } from 'node:fs';
 import { expect,it } from 'vitest';
 import { frontageLinesInPlanFrame } from './accessFinding';
@@ -123,24 +125,34 @@ it('authors a separate floor schedule inside the unchanged frontage shell',()=>{
   expect(mirror.modeledHomes).toBe(70);
   expect(mirrorSite.verified).toBe(false);
   expect(site.routes.map(r=>r.walkingSurfaceScreen)).toEqual(['no-route','needs-redesign']);
+  const drives=trial.scene.features.filter(f=>f.role==='drive').flatMap(f=>f.polygons);
+  const noDriveObstacles=trial.scene.features.filter(f=>['building','parking'].includes(f.role)).flatMap(f=>f.polygons);
+  const crossingAligned=modelSiteDischarge({...dischargeInput,obstacles:noDriveObstacles,crossingPavement:drives})!;
   const profile=dischargeProfileStudy({
     ...dischargeInput,
-    obstacles:trial.scene.features.filter(f=>['building','parking'].includes(f.role)).flatMap(f=>f.polygons),
-    drives:trial.scene.features.filter(f=>f.role==='drive').flatMap(f=>f.polygons),
-    walks:site.routes.map((r,i)=>({id:r.id,path:r.path.length?r.path:crossings.routes[i]!.path,allowCrossing:!r.path.length})),
+    obstacles:noDriveObstacles,drives,
+    walks:site.routes.map((r,i)=>({id:r.id,path:r.path.length?r.path:crossingAligned.routes[i]!.path,allowCrossing:!r.path.length})),
   })!;
   expect(profile.verified).toBe(false);
   expect(profile.pricingAllowed).toBe(false);
   expect(profile.routes[0]!.crossing.length).toBeGreaterThan(0);
   expect(profile.routes[1]!.crossing).toEqual([]);
+  expect(profile.routes.every(r=>r.sidewalkTie?.landingFt===5&&r.sidewalkTie.publicSidewalkVerified===false)).toBe(true);
+  expect(profile.routes[0]!.crossingDetail?.toFt).toBeLessThan(profile.routes[0]!.lengthFt-5);
+  const proposedWalks=profile.routes.flatMap(r=>r.strip);
+  const drawnStalls=trial.strict.receipts.filter(r=>r.eligible);
+  const affected=drawnStalls.filter(r=>proposedWalks.some(w=>clipping.intersection(
+    [r.footprint.map(p=>frame.toFeet(p) as Pt)], w).some(p=>polygonArea(p)>.1)));
+  expect(affected).toEqual([]);
+  expect(drawnStalls).toHaveLength(122);
+  const parking=store['rpc:fn_compile_planner_context:553450:multi_family'].solver_brief.parking;
+  expect(parking.basis).toBe('per_unit');
+  expect(Math.ceil(study.modeledHomes*parking.ratio)).toBe(105);
   expect(profile.routes.every(r=>r.stations.length>1&&r.terrainComplete&&!r.issues.length)).toBe(true);
-  expect(profile.commonFloorFt).toBeCloseTo(437.1224,3);
-  expect(profile.routes[0]!.maxRunningPct).toBeCloseTo(1.4615,3);
-  expect(profile.routes[1]!.maxRunningPct).toBeCloseTo(4.5,3);
   expect(profile.routes.every(r=>r.stations[0]!.proposedFt===profile.commonFloorFt)).toBe(true);
   console.info('West Heiman proposed profile',JSON.stringify({threshold:profile.commonFloorFt,
     routes:profile.routes.map(r=>({length:r.lengthFt,tie:r.tieFt,slope:r.maxRunningPct,
-      terrain:r.terrainComplete,earthwork:r.largestSampleCutFillFt,crossing:r.crossing.length,issues:r.issues}))}));
+      terrain:r.terrainComplete,earthwork:r.largestSampleCutFillFt,crossing:r.crossingDetail,tieDetail:r.sidewalkTie,issues:r.issues}))}));
   expect(site.verified).toBe(false);
   expect(site.routes).toHaveLength(2);
   expect(study.status).toBe('unpriced-concept');

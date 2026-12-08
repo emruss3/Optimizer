@@ -1,6 +1,8 @@
 import { meharryGradedDischarge } from './meharryGradedDischarge';
 import { modelSiteDischarge } from './siteDischargeStudy';
 import { dischargeProfileStudy } from './dischargeProfileStudy';
+import { priceFrontageStudy } from '../api/frontageStudyPricing';
+import type { Financials } from '../api/planFinancials';
 import type { SectionGround } from '../scene/sheetSvg';
 import { pointInPolygon } from '../scene/frame';
 import { apartmentFloorArea, reconcileApartmentGross } from './apartmentFloorArea';
@@ -58,8 +60,9 @@ interface Props {
   onParkingFloorChange?: (id:string)=>void;
   onShowIn3D?: (id:string)=>void;
   readEgressGround?: (()=>Promise<SectionGround|null>) | undefined;
+  surfaceParkingRatio?: number | null;
 }
-export default function BuildingStackView({scene,elements,metrics,parcelRing,frontageLine,selectedId,title,onClose,reviewModel,parkingFloorId,onParkingFloorChange,onShowIn3D,readEgressGround}: Props) {
+export default function BuildingStackView({scene,elements,metrics,parcelRing,frontageLine,selectedId,title,onClose,reviewModel,parkingFloorId,onParkingFloorChange,onShowIn3D,readEgressGround,surfaceParkingRatio}: Props) {
   const {supply, garages} = useMemo(() => reviewModel??buildStackParking(scene,elements,metrics,parcelRing,frontageLine),[reviewModel,scene,elements,metrics,parcelRing,frontageLine]);
   const buildings = useMemo(() => scene.buildings.filter(b=>b.use==='apartments'),[scene.buildings]);
   const [id,setId]=useState(selectedId);
@@ -148,12 +151,37 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
       frame:scene.frame,parcel:input.parcel,frontage:input.frontage,footprintsAndParking:obstacles,drives,departures}):null;
     const crossingCandidates=(alternate?.routes??[]).filter((r,i)=>
       !study.routes[i]?.path.length&&r.stations.some(({at:[x,y]})=>drives.some(poly=>pointInPolygon(x,y,poly))));
+    const aligned=frontageStudy&&crossingCandidates.length?modelSiteDischarge({...input,obstacles,crossingPavement:drives}):null;
     const frontageProfile=frontageStudy?dischargeProfileStudy({...input,obstacles,drives,
-      walks:study.routes.map(r=>({id:r.id,path:r.path.length?r.path:crossingCandidates.find(c=>c.id===r.id)?.path??[],
+      walks:study.routes.map(r=>({id:r.id,path:r.path.length?r.path:aligned?.routes.find(c=>c.id===r.id)?.path??[],
         allowCrossing:!r.path.length&&crossingCandidates.some(c=>c.id===r.id)})),
     }):null;
     return {...study,authored,crossingCandidates,frontageProfile};
   },[siteDraft,recovery,frontageStudy,building,showSiteRoutes,reviewModel,scene,egressGround]);
+  const [studyPrice,setStudyPrice]=useState<{ studyKey:string; value:Financials|null }|null>(null);
+  const priceRequest=useRef(0);
+  useEffect(()=>()=>{priceRequest.current++;},[]);
+  const profile=siteDischarge?.frontageProfile;
+  const studyStalls=metrics?.stallsEligibleSurface??null;
+  const studyTarget=frontageStudy&&surfaceParkingRatio!=null&&surfaceParkingRatio>0
+    ?Math.ceil(frontageStudy.modeledHomes*surfaceParkingRatio):null;
+  const canPrice=frontageStudy&&profile?.commonFloorFt!=null&&profile.routes.every(r=>r.terrainComplete&&!r.issues.length)
+    &&frontageStudy.gross.status==='within-tolerance'&&frontageStudy.floorAreas.every(a=>a&&!a.issues.length)
+    &&frontageStudy.units.every(u=>u.fitted)&&!frontageStudy.unresolvedOpenings.length
+    &&studyStalls!=null&&studyTarget!=null&&studyStalls>=studyTarget;
+  const studyKey=canPrice?JSON.stringify([frontageStudy.studyId,studyStalls,studyTarget,profile.commonFloorFt,
+    profile.routes.map(r=>[r.lengthFt,r.tieFt])]):null;
+  const currentStudyPrice=studyKey&&studyPrice?.studyKey===studyKey?studyPrice:null;
+  const priceStudy=async()=>{
+    if(!studyKey||!frontageStudy||studyStalls==null||studyTarget==null)return;
+    const call=++priceRequest.current;
+    setStudyPrice({studyKey,value:null});
+    const units=frontageStudy.units.reduce<Record<string,number>>((m,u)=>(m[u.type]=(m[u.type]??0)+1,m),{});
+    const value=await priceFrontageStudy({fid:Number(scene.identity.parcelId),studyId:frontageStudy.studyId,
+      sourceRevision:frontageStudy.parentRevision,grossSf:frontageStudy.gross.modeledSf,stories:frontageStudy.floors.length,
+      units,stalls:studyStalls,parkingTarget:studyTarget}).catch(()=>({available:false,reason:'Study pricing could not complete.'} as const));
+    if(call===priceRequest.current)setStudyPrice({studyKey,value});
+  };
   const [showAreaLedger,setShowAreaLedger]=useState(false);
   const floorAreas=useMemo(()=>{
     if(!showAreaLedger||!building)return [];
@@ -713,10 +741,20 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                     ?'Common threshold not established.':`Common threshold ${siteDischarge.frontageProfile.commonFloorFt.toFixed(2)} ft in model datum.`}</p>
                   {siteDischarge.frontageProfile.routes.map((r,i)=><p key={r.id}>
                     Exit {i+1} · {r.lengthFt.toFixed(1)} ft · {r.maxRunningPct==null?'running grade unknown':`${r.maxRunningPct.toFixed(2)}% proposed running grade`}
-                    {r.crossing.length?' · driveway crossing needs vehicle, curb and drainage design':''}
+                    {r.crossingDetail?` · ${r.crossingDetail.surfaceSf.toFixed(1)} SF overlap with drawn drive`:''}
+                    {r.sidewalkTie?.modelElevationFt!=null?` · ${r.sidewalkTie.landingFt.toFixed(1)} ft nominal landing at ${r.sidewalkTie.modelElevationFt.toFixed(2)} ft`:''}
                     {!!r.issues.length&&` · ${r.issues.join('; ')}`}.
                   </p>)}
-                  <p>Crossfall is a design assumption. Footpath bends, sidewalk tie, driveway grades and finished clearances remain unverified. This study does not feed pricing.</p>
+                  <p>Crossfall is a design assumption. Footpath bends, sidewalk tie, driveway grades and finished clearances remain unverified. The original underwriting is unchanged.</p>
+                  {studyStalls!=null&&studyTarget!=null&&<p>{studyStalls} stalls pass the modeled vehicle screen vs. {studyTarget} under the project’s per-unit parking assumption.</p>}
+                  {studyKey&&<button className={button} type="button" disabled={currentStudyPrice?.value===null} onClick={()=>void priceStudy()}>
+                    {currentStudyPrice?.value===null?'Pricing study…':'Price separate study'}
+                  </button>}
+                  {currentStudyPrice?.value?.available===false&&<p role="status">{currentStudyPrice.value.reason}</p>}
+                  {currentStudyPrice?.value?.available&&<p data-testid="frontage-conditional-price">
+                    <strong>Conditional 5-year scenario</strong> · {currentStudyPrice.value.units} homes · total cost {count(currentStudyPrice.value.uses?.total_uses??null)} USD ·
+                    {' '}stabilized NOI {count(currentStudyPrice.value.revenue?.stabilized_noi??null)} USD. Crossing, curb and grading work have no separate priced takeoff.
+                  </p>}
                 </section>}
                 {siteDischarge?.authored&&<section data-testid="meharry-graded-discharge">
                   <p><strong>Separate graded discharge concept · purple</strong> · Proposed shared floor elevation {siteDischarge.authored.ffe.toFixed(2)} ft NAVD88.</p>
