@@ -183,6 +183,8 @@ export function buildMassingData(
   toLocal: (p: number[]) => number[];
   /** Local metres back to the plan's frame (EPSG:3857): where the 2D canvas draws what this model positioned. */
   fromLocal?: (p: number[]) => [number, number];
+  /** The property line in local metres: the grading's limit (no rough grading off the property). */
+  parcelRing?: number[][];
   /** Spandrel rings at every floor line + parapet — the massing reads as a
    *  building with real floors, not an extruded slab. */
   floorLines: Array<{ path: number[][] }>;
@@ -918,7 +920,7 @@ export function buildMassingData(
     if (line.length < 2 || !line.every(q => Array.isArray(q) && typeof q[0] === 'number')) continue;
     retainingWalls.push({ id: el.id, path: line.map(q => m(point2274To3857(q))), heightM: p.wallHeightFt * 0.3048 });
   }
-  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, fromLocal: (p: number[]) => frame.fromFeet([p[0]! / 0.3048, p[1]! / 0.3048]), origin: { latDeg, lonDeg }, structures, terrain, ...(referenceGrade ? { referenceGrade } : {}),
+  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, fromLocal: (p: number[]) => frame.fromFeet([p[0]! / 0.3048, p[1]! / 0.3048]), ...(ground?.parcelRing && ground.parcelRing.length >= 3 ? { parcelRing: ground.parcelRing.map(m) } : {}), origin: { latDeg, lonDeg }, structures, terrain, ...(referenceGrade ? { referenceGrade } : {}),
     ...(Object.keys(padElevationFt).length ? { padElevationFt } : {}), ...(retainingWalls.length ? { retainingWalls } : {}),
     ...(referenceCurbRuns.length ? { referenceCurbRuns } : {}),
     ...(referenceLawnRing ? { referenceLawnRing } : {}),

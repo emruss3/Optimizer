@@ -537,3 +537,23 @@ Owner: "All of these things need to communicate. The grading plan, 2d design, 3d
   build grid) and smoothed. Earthwork and the checks are untouched: on 2601 Osage the Grading view still reads 14,503 CY cut /
   25,069 CY fill with the same checks.
 - Also fixed: the FF label centre averaged the ring's closing vertex, pulling it off the house.
+
+## 2026-12-08 · Grading tab cleaned up; grading held to the property
+
+Owner: "Did we clean that up and make it institutional. Does everything move together - 2d, 3d, grade, financials."
+
+- **Found and fixed:** rough grading (the survey smoothed over 39 ft between the work) ran over a rectangle around the
+  work, across the neighbours' land and the held-out hillside. On 2601 Osage 93% of the map read as cut or fill.
+  Rough grading now stays inside the property and off held-out land (hillside, wetland, flood holds), fading in over
+  20 ft. 2601 Osage: cut 14,503 -> 9,055 CY, fill 25,069 -> 19,107 CY, disturbed 14.84 -> 7.01 ac (7.92-ac parcel).
+  The pro forma's earthwork quantity drops with it (25,069 -> 19,107 CY).
+- Walls stand only where the grading made the step: natural ground steeper than 60% left untouched is no longer a wall
+  (it read as 20 walls on the Osage hillside once the smoothing stopped flattening it). Osage: 5 walls, all under 4 ft.
+- New check: grading stays on the property (Osage 0.29 ac off it, from tie-ins at the line: an easement or a wall).
+- The tab is laid out as a sheet: title block (address, zoning, acres, plan revision, concept stamp), key figures, a
+  tie-out line (2D plan, 3D model, pro forma quantity), earthwork split streets / lots, Pass / Review checks, wall
+  schedule, one lot schedule (pad + driveway per lot, with the profile), the engine comparison collapsed as a
+  reconciliation note. Property line on both maps; the cut/fill map is smoothed and white where unchanged.
+- Five sites checked in the app: the pro forma is sent exactly the Grading tab's quantity (larger of cut and fill) and
+  wall face, on the same revision: Brightwood 32 CY, Bowfield 31,633 CY / 975 SF, Eatons Creek 3,669 CY, Osage 19,107 CY
+  / 196 SF.

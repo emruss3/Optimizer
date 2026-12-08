@@ -4438,6 +4438,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         const takeoff = retainingWallTakeoff(grade?.walls);
         const earth = grade && data.terrain ? gradedEarthwork(data.terrain, grade.terrain, data.polygons) : null;
         const moved = earth ? Math.max(earth.cutCy, earth.fillCy) : 0;
+        // dev only: the quantity the pro forma is sent, to check it against the Grading view's
+        if (import.meta.env.DEV) (window as unknown as { __proformaEarthwork?: unknown }).__proformaEarthwork = { revision: scene.identity.planRevision ?? null, earthworkCy: moved, wallFaceSf: takeoff.face_sf, earth };
         if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 ? { face_sf: takeoff.face_sf, length_ft: takeoff.length_ft, ...(moved > 0 ? { earthwork_cy: moved } : {}) } : null);
       } catch (err) {
         console.warn('[financials] retaining-wall takeoff from gradeSite failed', err);
@@ -4570,6 +4572,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         if (!grade || !data.terrain) { if (live) setGradingState({ status: 'error', reason: 'the plan has no graded surface' }); return; }
         const report = gradingReport({
           existing: data.terrain, grade, polygons: data.polygons, walks: data.walks,
+          ...(data.parcelRing ? { site: data.parcelRing } : {}),
           ...(data.padElevationFt ? { enginePadFt: data.padElevationFt } : {}),
           engine: sfV1OnSheet ? sfV1Summary?.engineGrading ?? null : null,
           name: (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, ''),
@@ -6496,7 +6499,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             </div>
           )}
           {viewMode === 'grading' ? (
-            <div className="h-full overflow-auto bg-white pt-10" data-testid="grading-view"><GradingPanel state={gradingState} wide /></div>
+            <div className="h-full overflow-auto bg-white pt-10" data-testid="grading-view"><GradingPanel state={gradingState} wide sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null }} /></div>
           ) : viewMode === '3d' ? (
             // its own key: React would otherwise keep the boundary instance
             // (and its caught error) across the 3D → 2D switch, so "Back to

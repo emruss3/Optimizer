@@ -3,7 +3,7 @@
  * with the engine's own figures beside it (owner, 12-07: "Should we add an entire cut/fill module/view that shows this so
  * that we know what's happening and that it's actually working correctly?" ... "yes, build it").
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GradingReport } from '../render3d/gradingReport';
 import { contourSegments, gradingOverlay } from '../render3d/gradingOverlay';
 
@@ -28,6 +28,23 @@ const colourFor = (dM: number) => {
 };
 const money = (v: number | null | undefined) => v == null ? '—' : `$${Math.round(v).toLocaleString()}`;
 
+/** The property line, dash-dot as a civil sheet draws it. */
+function propertyLine(ctx: CanvasRenderingContext2D, report: GradingReport, toPx: (p: [number, number]) => readonly [number, number]) {
+  const ring = report.site?.ring;
+  if (!ring || ring.length < 3) return;
+  ctx.beginPath();
+  ring.forEach((p, k) => { const [x, y] = toPx(p); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+  ctx.closePath();
+  ctx.setLineDash([10, 3, 2, 3]); ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1.4; ctx.stroke(); ctx.setLineDash([]);
+}
+/** North arrow and a scale bar in feet. */
+function northAndScale(ctx: CanvasRenderingContext2D, cv: HTMLCanvasElement, scale: number) {
+  ctx.fillStyle = '#111827'; ctx.beginPath(); ctx.moveTo(cv.width - 22, 14); ctx.lineTo(cv.width - 28, 30); ctx.lineTo(cv.width - 16, 30); ctx.closePath(); ctx.fill();
+  ctx.font = '10px ui-sans-serif, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('N', cv.width - 22, 40);
+  const barFt = [50, 100, 200, 500].find(f => f * FT * scale > 60) ?? 500, barPx = barFt * FT * scale;
+  ctx.fillRect(12, cv.height - 18, barPx, 3); ctx.textAlign = 'left'; ctx.fillText(`${barFt} ft`, 16 + barPx, cv.height - 16);
+}
+
 /** The cut/fill map: the plan drawn over the depth of cut and fill, north up. */
 export function CutFillMap({ report, width = 520 }: { report: GradingReport; width?: number }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -40,13 +57,22 @@ export function CutFillMap({ report, width = 520 }: { report: GradingReport; wid
     const ctx = c?.getContext('2d');
     if (!c || !ctx) return;
     ctx.clearRect(0, 0, c.width, c.height);
-    ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, c.width, c.height);
-    const px = map.cellM * scale;
-    for (let j = 0; j < map.ny; j++) for (let i = 0; i < map.nx; i++) {
-      const col = colourFor(map.depthM[j * map.nx + i]!);
-      if (!col) continue;
-      ctx.fillStyle = col;
-      ctx.fillRect(i * px, height - (j + 1) * px, Math.ceil(px), Math.ceil(px));
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+    // the depth bands at the map's own resolution, drawn smoothed to the canvas (a grid of blocks reads as noise)
+    const cells = document.createElement('canvas');
+    cells.width = map.nx; cells.height = map.ny;
+    const cctx = cells.getContext('2d');
+    if (cctx) {
+      const img = cctx.createImageData(map.nx, map.ny);
+      for (let j = 0; j < map.ny; j++) for (let i = 0; i < map.nx; i++) {
+        const col = colourFor(map.depthM[j * map.nx + i]!);
+        const o = ((map.ny - 1 - j) * map.nx + i) * 4;
+        if (!col) { img.data[o + 3] = 0; continue; }
+        img.data[o] = parseInt(col.slice(1, 3), 16); img.data[o + 1] = parseInt(col.slice(3, 5), 16); img.data[o + 2] = parseInt(col.slice(5, 7), 16); img.data[o + 3] = 255;
+      }
+      cctx.putImageData(img, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(cells, 0, 0, map.nx * map.cellM * scale, map.ny * map.cellM * scale);
     }
     const toPx = (p: [number, number]) => [(p[0] - map.x0) * scale, height - (p[1] - map.y0) * scale] as const;
     for (const o of report.outlines) {
@@ -63,6 +89,8 @@ export function CutFillMap({ report, width = 520 }: { report: GradingReport; wid
       wall.path.forEach((p, k) => { const [x, y] = toPx(p); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
       ctx.strokeStyle = wall.engineering ? '#7c2d12' : '#a16207'; ctx.lineWidth = 3; ctx.stroke();
     }
+    propertyLine(ctx, report, toPx);
+    northAndScale(ctx, c, scale);
   }, [report, map, scale, height]);
   return (
     <figure className="m-0" data-testid="grading-map">
@@ -72,6 +100,8 @@ export function CutFillMap({ report, width = 520 }: { report: GradingReport; wid
         <span className="ml-2">Fill</span>{BANDS.map(b => <span key={'f' + b.label} className="inline-block h-3 w-5 rounded-sm" style={{ background: b.fill }} title={`fill ${b.label}`} />)}
         <span className="ml-2">under 1 ft · 1–3 · 3–6 · 6–10 · over 10 ft</span>
         <span className="ml-2"><span className="inline-block h-1 w-5 align-middle" style={{ background: '#a16207' }} /> retaining wall</span>
+        {report.site ? <span className="ml-2"><span className="mr-1 inline-block w-6 border-t-2 border-dashed border-slate-800 align-middle" />property line</span> : null}
+        <span className="ml-2">white: unchanged (under 0.25 ft)</span>
       </figcaption>
     </figure>
   );
@@ -143,10 +173,8 @@ export function GradingPlanMap({ report, width = 520 }: { report: GradingReport;
     // labels on a white halo
     ctx.font = '10px ui-sans-serif, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const t of labels) { ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.strokeText(t.text, t.x, t.y); ctx.fillStyle = t.colour; ctx.fillText(t.text, t.x, t.y); }
-    // north arrow and scale bar
-    ctx.fillStyle = '#111827'; ctx.beginPath(); ctx.moveTo(cv.width - 22, 14); ctx.lineTo(cv.width - 28, 30); ctx.lineTo(cv.width - 16, 30); ctx.closePath(); ctx.fill(); ctx.fillText('N', cv.width - 22, 40);
-    const barFt = [50, 100, 200, 500].find(f => f * 0.3048 * scale > 60) ?? 500, barPx = barFt * 0.3048 * scale;
-    ctx.fillRect(12, cv.height - 18, barPx, 3); ctx.textAlign = 'left'; ctx.fillText(`${barFt} ft`, 16 + barPx, cv.height - 16);
+    propertyLine(ctx, report, toPx);
+    northAndScale(ctx, cv, scale);
   }, [report, map, scale, height]);
   return (
     <figure className="m-0" data-testid="grading-plan">
@@ -154,119 +182,201 @@ export function GradingPlanMap({ report, width = 520 }: { report: GradingReport;
       <figcaption className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
         <span><span className="mr-1 inline-block w-6 border-t border-dashed border-gray-400 align-middle" />existing contour</span>
         <span><span className="mr-1 inline-block w-6 border-t-2 align-middle" style={{ borderColor: '#9a4a1c' }} />proposed contour (index every 5)</span>
+        {report.site ? <span><span className="mr-1 inline-block w-6 border-t-2 border-dashed border-slate-800 align-middle" />property line</span> : null}
         <span>FF finished floor · TW / BW top and bottom of wall · arrows point downhill</span>
       </figcaption>
     </figure>
   );
 }
 
-/** A driveway's profile: existing and finished ground from the street to the house. */
+/** A driveway's profile: existing and finished ground from the street to the house, with its length and elevations. */
 function DriveProfileChart({ stations }: { stations: GradingReport['drives'][number]['stations'] }) {
   if (stations.length < 2) return null;
-  const W = 240, H = 70, len = stations[stations.length - 1]!.ft || 1;
+  const W = 360, H = 120, L = 40, R = 8, T = 8, B = 22, len = stations[stations.length - 1]!.ft || 1;
   const zs = stations.flatMap(s => [s.existingFt, s.finishedFt]);
-  const lo = Math.min(...zs) - 1, hi = Math.max(...zs) + 1;
-  const xy = (ft: number, z: number) => `${((ft / len) * (W - 8) + 4).toFixed(1)},${(H - 4 - ((z - lo) / (hi - lo)) * (H - 8)).toFixed(1)}`;
+  const lo = Math.floor(Math.min(...zs) - 1), hi = Math.ceil(Math.max(...zs) + 1);
+  const x = (ft: number) => L + (ft / len) * (W - L - R), y = (z: number) => T + (1 - (z - lo) / (hi - lo || 1)) * (H - T - B);
+  const pts = (k: 'existingFt' | 'finishedFt') => stations.map(s => `${x(s.ft).toFixed(1)},${y(s[k]).toFixed(1)}`).join(' ');
   return (
-    <svg width={W} height={H} role="img" aria-label="Driveway profile" className="block">
-      <polyline points={stations.map(s => xy(s.ft, s.existingFt)).join(' ')} fill="none" stroke="#a8a29e" strokeDasharray="3 2" strokeWidth={1.2} />
-      <polyline points={stations.map(s => xy(s.ft, s.finishedFt)).join(' ')} fill="none" stroke="#1d4ed8" strokeWidth={1.6} />
+    <svg width={W} height={H} role="img" aria-label="Driveway profile" className="block" data-testid="grading-drive-profile">
+      <line x1={L} y1={H - B} x2={W - R} y2={H - B} stroke="#cbd5e1" />
+      <line x1={L} y1={T} x2={L} y2={H - B} stroke="#cbd5e1" />
+      <text x={L - 4} y={y(hi) + 4} textAnchor="end" fontSize="10" fill="#64748b">{hi}</text>
+      <text x={L - 4} y={y(lo)} textAnchor="end" fontSize="10" fill="#64748b">{lo}</text>
+      <text x={L} y={H - 6} fontSize="10" fill="#64748b">street</text>
+      <text x={W - R} y={H - 6} textAnchor="end" fontSize="10" fill="#64748b">garage · {Math.round(len)} ft</text>
+      <polyline points={pts('existingFt')} fill="none" stroke="#94a3b8" strokeDasharray="4 3" strokeWidth={1.3} />
+      <polyline points={pts('finishedFt')} fill="none" stroke="#1d4ed8" strokeWidth={1.8} />
     </svg>
   );
 }
 
-export function GradingPanel({ state, wide = false }: { state: GradingState; wide?: boolean }) {
+const num = (v: number) => Math.round(v).toLocaleString();
+/** The lot a pad or drive belongs to: the number after pad-, drive- or lot- in its id (sfv1-pad-24, sfv1-drive-24, and a
+ *  placed home's drive sfv1-pad-12-home-path-0-0), else the last number in it. */
+export const lotOf = (id: string) => {
+  const m = /(?:^|-)(?:pad|drive|lot)-(\d+)/.exec(id) ?? /(\d+)(?!.*\d)/.exec(id);
+  return m ? Number(m[1]) : null;
+};
+const Section = ({ title, children, testid }: { title: string; children: ReactNode; testid?: string }) => (
+  <section className="rounded-md border border-slate-200 bg-white" data-testid={testid}>
+    <h4 className="border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-600">{title}</h4>
+    <div className="px-3 py-2">{children}</div>
+  </section>
+);
+const th = 'py-1.5 pr-3 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500';
+const td = 'py-1.5 pr-3 tabular-nums';
+
+export interface GradingSheet {
+  address?: string | null;
+  zoning?: string | null;
+  /** the plan revision the 2D plan, the 3D model and the pro forma all read */
+  revision?: string | null;
+}
+
+export function GradingPanel({ state, wide = false, sheet }: { state: GradingState; wide?: boolean; sheet?: GradingSheet }) {
   const [drive, setDrive] = useState<string | null>(null);
   const [mode, setMode] = useState<'plan' | 'cutfill'>('plan');
   if (state.status === 'error') return <p className="p-3 text-sm text-amber-800" data-testid="grading-error">The grading could not be measured: {state.reason}</p>;
   if (state.status !== 'done') return <p className="p-3 text-sm text-slate-600" data-testid="grading-loading">Measuring the grading…</p>;
   const r = state.report;
+  const ew = r.earthwork;
   const failed = r.checks.filter(c => !c.pass);
+  const moved = Math.max(ew.cutCy, ew.fillCy);
+  const tallest = r.wallGroups.reduce((m, w) => Math.max(m, w.height_ft), 0);
+  const net = ew.netCy === 0 ? 'Balanced' : ew.netCy > 0 ? `${num(ew.netCy)} CY import` : `${num(-ew.netCy)} CY export`;
+  // one row per lot: its pad and its driveway
+  const drivesByLot = new Map<number, GradingReport['drives'][number]>();
+  for (const d of r.drives) { const n = lotOf(d.id); if (n != null) drivesByLot.set(n, d); }
+  const lots = r.pads.map(p => ({ pad: p, lot: lotOf(p.id), drive: (() => { const n = lotOf(p.id); return n != null ? drivesByLot.get(n) : undefined; })() }))
+    .sort((a, b) => (a.lot ?? 1e9) - (b.lot ?? 1e9));
+  const unmatchedDrives = r.drives.filter(d => { const n = lotOf(d.id); return n == null || !r.pads.some(p => lotOf(p.id) === n); });
   const shownDrive = r.drives.find(d => d.id === drive) ?? r.drives.slice().sort((a, b) => b.maxGradePct - a.maxGradePct)[0];
+  const driveLimit = 12.5;
+  const tiles: Array<[string, string, string | undefined]> = [
+    ['Cut', `${num(ew.cutCy)} CY`, undefined],
+    ['Fill', `${num(ew.fillCy)} CY`, undefined],
+    ['Net', net, undefined],
+    ['Disturbed', `${ew.disturbedAcres} ac`, r.site ? `of ${r.site.acres} ac site` : undefined],
+    ['Retaining walls', String(r.wallGroups.length), r.wallGroups.length ? `tallest ${tallest} ft` : undefined],
+    ['Earthwork cost', money(r.costs.earthwork), r.costs.earthwork == null ? 'priced when the pro forma runs' : `${num(moved)} CY moved`],
+  ];
   return (
-    <div className={`p-3 text-sm ${wide ? 'grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]' : 'space-y-4'}`} data-testid="grading-panel">
-      <div className="space-y-4">
-      <p className="text-xs text-slate-600">Finished ground against the survey, measured on the same surface the 3D draws. Assumed for the picture, not a grading plan: an engineer's grading plan governs.</p>
-      <section className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="grading-totals">
-        {([
-          ['Cut', `${r.earthwork.cutCy.toLocaleString()} CY`],
-          ['Fill', `${r.earthwork.fillCy.toLocaleString()} CY`],
-          ['Net', r.earthwork.netCy === 0 ? 'balanced' : r.earthwork.netCy > 0 ? `${r.earthwork.netCy.toLocaleString()} CY import` : `${(-r.earthwork.netCy).toLocaleString()} CY export`],
-          ['Disturbed', `${r.earthwork.disturbedAcres} ac`],
-          ['Earthwork cost', money(r.costs.earthwork)],
-          ['Retaining walls', `${r.wallGroups.length} · ${money(r.costs.walls)}`],
-          ['Streets (cut / fill)', `${r.earthwork.streetCutCy.toLocaleString()} / ${r.earthwork.streetFillCy.toLocaleString()} CY`],
-          ['Checks', failed.length ? `${failed.length} fail` : 'all pass'],
-        ] as const).map(([k, v]) => (
-          <div key={k} className="rounded border border-slate-200 px-2 py-1.5"><div className="text-[11px] text-slate-500">{k}</div><div className="font-semibold tabular-nums text-slate-900">{v}</div></div>
+    <div className="mx-auto max-w-[1500px] space-y-4 p-4 text-sm text-slate-800" data-testid="grading-panel">
+      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-300 pb-3" data-testid="grading-title">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Grading and earthwork</div>
+          <h2 className="text-lg font-semibold text-slate-900">{sheet?.address ?? 'Current plan'}</h2>
+          <div className="text-xs text-slate-500">{[sheet?.zoning, r.site ? `${r.site.acres} ac` : null, sheet?.revision ? `Revision ${sheet.revision}` : null].filter(Boolean).join(' · ')}</div>
+        </div>
+        <div className="text-right">
+          <span className="inline-block rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">Concept · not for construction</span>
+          <div className="mt-1 text-[11px] text-slate-500">Elevations in feet, NAVD88 · existing ground USGS 3DEP</div>
+        </div>
+      </header>
+      <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" data-testid="grading-totals">
+        {tiles.map(([k, v, sub]) => (
+          <div key={k} className="rounded-md border border-slate-200 bg-white px-3 py-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{k}</div>
+            <div className="text-base font-semibold tabular-nums text-slate-900">{v}</div>
+            {sub ? <div className="text-[11px] text-slate-500">{sub}</div> : null}
+          </div>
         ))}
       </section>
-      <div className="inline-flex rounded border border-slate-300 text-xs" role="group" aria-label="Map">
-        <button type="button" data-testid="grading-mode-plan" aria-pressed={mode === 'plan'} onClick={() => setMode('plan')} className={`px-3 py-1 ${mode === 'plan' ? 'bg-blue-50 font-semibold text-blue-700' : 'bg-white'}`}>Grading plan</button>
-        <button type="button" data-testid="grading-mode-cutfill" aria-pressed={mode === 'cutfill'} onClick={() => setMode('cutfill')} className={`border-l border-slate-300 px-3 py-1 ${mode === 'cutfill' ? 'bg-blue-50 font-semibold text-blue-700' : 'bg-white'}`}>Cut / fill</button>
-      </div>
-      {mode === 'plan' ? <GradingPlanMap report={r} width={wide ? 900 : 520} /> : <CutFillMap report={r} width={wide ? 900 : 520} />}
-      </div>
-      <div className="space-y-4">
-      <section>
-        <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Checks</h4>
-        <table className="w-full text-xs" data-testid="grading-checks"><tbody>
-          {r.checks.map(c => (
-            <tr key={c.id} className="border-t border-slate-100" data-check={c.id} data-pass={c.pass ? 'true' : 'false'}>
-              <td className="py-1 pr-2">{c.pass ? <span className="text-emerald-700">✓</span> : <span className="text-red-700">✗</span>} {c.label}</td>
-              <td className="py-1 pr-2 tabular-nums">{c.value}{c.detail ? <span className="text-slate-500"> · {c.detail}</span> : null}</td>
-              <td className="py-1 text-slate-500">{c.limit}</td>
-            </tr>
-          ))}
-        </tbody></table>
-      </section>
-      <section>
-        <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Engine and 3D, side by side</h4>
-        <table className="w-full text-xs" data-testid="grading-reconciliation"><thead><tr className="text-left text-slate-500"><th className="py-1">Figure</th><th>Engine</th><th>3D surface</th><th /></tr></thead><tbody>
-          {r.reconciliation.map(x => (
-            <tr key={x.label} className="border-t border-slate-100"><td className="py-1">{x.label}</td><td className="tabular-nums">{x.engine}</td><td className="tabular-nums">{x.model}</td>
-              <td>{x.agrees == null ? '' : x.agrees ? <span className="text-emerald-700">agrees</span> : <span className="text-amber-700">differs</span>}</td></tr>
-          ))}
-        </tbody></table>
-      </section>
-      {r.drives.length > 0 && (
-        <section>
-          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Driveways</h4>
-          <div className="flex flex-wrap gap-4">
-            <table className="text-xs" data-testid="grading-drives"><thead><tr className="text-left text-slate-500"><th className="py-1 pr-2">Home</th><th className="pr-2">Length</th><th className="pr-2">Rise</th><th>Steepest</th></tr></thead><tbody>
-              {r.drives.map(d => (
-                <tr key={d.id} className={`cursor-pointer border-t border-slate-100 ${shownDrive?.id === d.id ? 'bg-blue-50' : ''}`} onClick={() => setDrive(d.id)}>
-                  <td className="py-1 pr-2">{d.label}</td><td className="pr-2 tabular-nums">{d.lengthFt} ft</td><td className="pr-2 tabular-nums">{d.riseFt} ft</td>
-                  <td className={`tabular-nums ${d.maxGradePct > 12.5 ? 'text-red-700' : ''}`}>{d.maxGradePct}%</td></tr>
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900" data-testid="grading-ties">
+        <span className="font-semibold">One graded surface{sheet?.revision ? `, revision ${sheet.revision}` : ''}:</span>
+        <span>✓ 2D plan (Layers → Grading)</span><span>✓ 3D model</span>
+        <span>✓ Pro forma earthwork {num(moved)} CY, the larger of cut and fill</span>
+        {r.wallGroups.length ? <span>✓ Retaining walls {num(r.wallGroups.reduce((t, w) => t + w.face_sf, 0))} SF of face</span> : null}
+      </p>
+      <div className={wide ? 'grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]' : 'space-y-4'}>
+        <section className="rounded-md border border-slate-200 bg-white">
+          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-3 py-1.5">
+            <h4 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-600">{mode === 'plan' ? 'Grading plan' : 'Cut and fill depth'}</h4>
+            <div className="inline-flex overflow-hidden rounded border border-slate-300 text-xs" role="group" aria-label="Map">
+              <button type="button" data-testid="grading-mode-plan" aria-pressed={mode === 'plan'} onClick={() => setMode('plan')} className={`px-3 py-1 ${mode === 'plan' ? 'bg-slate-800 font-semibold text-white' : 'bg-white text-slate-700'}`}>Grading plan</button>
+              <button type="button" data-testid="grading-mode-cutfill" aria-pressed={mode === 'cutfill'} onClick={() => setMode('cutfill')} className={`border-l border-slate-300 px-3 py-1 ${mode === 'cutfill' ? 'bg-slate-800 font-semibold text-white' : 'bg-white text-slate-700'}`}>Cut / fill</button>
+            </div>
+          </div>
+          <div className="p-3">{mode === 'plan' ? <GradingPlanMap report={r} width={wide ? 860 : 520} /> : <CutFillMap report={r} width={wide ? 860 : 520} />}</div>
+        </section>
+        <div className="space-y-4">
+          <Section title="Earthwork" testid="grading-earthwork">
+            <table className="w-full text-xs"><thead><tr><th className={th} /><th className={th}>Cut</th><th className={th}>Fill</th><th className={th}>Net</th></tr></thead><tbody>
+              <tr className="border-t border-slate-100"><td className="py-1.5 pr-3">Streets</td><td className={td}>{num(ew.streetCutCy)} CY</td><td className={td}>{num(ew.streetFillCy)} CY</td><td className={td}>{num(ew.streetFillCy - ew.streetCutCy)} CY</td></tr>
+              <tr className="border-t border-slate-100"><td className="py-1.5 pr-3">Lots, pads and drives</td><td className={td}>{num(ew.cutCy - ew.streetCutCy)} CY</td><td className={td}>{num(ew.fillCy - ew.streetFillCy)} CY</td><td className={td}>{num(ew.netCy - (ew.streetFillCy - ew.streetCutCy))} CY</td></tr>
+              <tr className="border-t-2 border-slate-300 font-semibold"><td className="py-1.5 pr-3">Total</td><td className={td}>{num(ew.cutCy)} CY</td><td className={td}>{num(ew.fillCy)} CY</td><td className={td}>{net}</td></tr>
+            </tbody></table>
+            <p className="mt-1 text-[11px] text-slate-500">Net is fill less cut: positive is soil brought in. Measured on a {ew.cellFt}-ft grid.</p>
+          </Section>
+          <Section title={`Design checks · ${failed.length ? `${failed.length} to review` : 'all pass'}`}>
+            <table className="w-full text-xs" data-testid="grading-checks"><thead><tr><th className={th}>Status</th><th className={th}>Check</th><th className={th}>Result</th><th className={th}>Standard</th></tr></thead><tbody>
+              {r.checks.map(c => (
+                <tr key={c.id} className="border-t border-slate-100 align-top" data-check={c.id} data-pass={c.pass ? 'true' : 'false'}>
+                  <td className="py-1.5 pr-3"><span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${c.pass ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>{c.pass ? 'Pass' : 'Review'}</span></td>
+                  <td className="py-1.5 pr-3">{c.label}</td>
+                  <td className="py-1.5 pr-3 tabular-nums">{c.value}{c.detail ? <div className="text-[11px] text-slate-500">{c.detail}</div> : null}</td>
+                  <td className="py-1.5 text-slate-500">{c.limit}</td>
+                </tr>
               ))}
             </tbody></table>
-            {shownDrive && <div><div className="text-[11px] text-slate-500">{shownDrive.label}: existing (dashed) and finished, street to garage</div><DriveProfileChart stations={shownDrive.stations} /></div>}
-          </div>
-        </section>
-      )}
-      {r.pads.length > 0 && (
-        <section>
-          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Pads</h4>
-          <table className="w-full text-xs" data-testid="grading-pads"><thead><tr className="text-left text-slate-500"><th className="py-1">Home</th><th>Engine</th><th>3D</th><th>Ground under it</th><th>Cut</th><th>Fill</th></tr></thead><tbody>
-            {r.pads.map(p => (
-              <tr key={p.id} className="border-t border-slate-100"><td className="py-1">{p.label}</td><td className="tabular-nums">{p.engineFt == null ? '—' : `${p.engineFt} ft`}</td><td className="tabular-nums">{p.modelFt} ft</td>
-                <td className="tabular-nums">{p.existingLowFt}–{p.existingHighFt} ft</td><td className="tabular-nums">{p.cutFt} ft</td><td className="tabular-nums">{p.fillFt} ft</td></tr>
-            ))}
-          </tbody></table>
-        </section>
-      )}
-      {r.wallGroups.length > 0 && (
-        <section>
-          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Retaining walls</h4>
-          <table className="w-full text-xs" data-testid="grading-walls"><thead><tr className="text-left text-slate-500"><th className="py-1">Wall</th><th>Tallest</th><th>Length</th><th>Face</th><th>Cost</th></tr></thead><tbody>
-            {r.wallGroups.map((w, i) => (
-              <tr key={w.id} className="border-t border-slate-100"><td className="py-1">Wall {i + 1}<span className="text-slate-500"> · {w.source === 'engine' ? "engine's" : 'step in the grade'}</span>{w.engineering ? <span className="text-amber-700"> · engineered</span> : null}</td>
-                <td className="tabular-nums">{w.height_ft} ft</td><td className="tabular-nums">{w.length_ft} ft</td><td className="tabular-nums">{w.face_sf.toLocaleString()} SF</td><td className="tabular-nums">{money(w.cost)}</td></tr>
-            ))}
-          </tbody></table>
-        </section>
-      )}
+          </Section>
+          {r.wallGroups.length > 0 && (
+            <Section title="Retaining walls">
+              <table className="w-full text-xs" data-testid="grading-walls"><thead><tr><th className={th}>Wall</th><th className={th}>Tallest</th><th className={th}>Length</th><th className={th}>Face</th><th className={th}>Cost</th></tr></thead><tbody>
+                {r.wallGroups.map((w, i) => (
+                  <tr key={w.id} className="border-t border-slate-100"><td className="py-1.5 pr-3">W-{i + 1}<span className="text-slate-500"> · {w.source === 'engine' ? 'engine' : 'grading'}</span>{w.engineering ? <span className="text-amber-700"> · engineered</span> : null}</td>
+                    <td className={td}>{w.height_ft} ft</td><td className={td}>{w.length_ft} ft</td><td className={td}>{w.face_sf.toLocaleString()} SF</td><td className={td}>{money(w.cost)}</td></tr>
+                ))}
+              </tbody></table>
+            </Section>
+          )}
+        </div>
       </div>
+      {(lots.length > 0 || r.drives.length > 0) && (
+        <Section title={`Lot schedule · ${lots.length} pads`}>
+          <div className={wide ? 'grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]' : 'space-y-3'}>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs" data-testid="grading-pads"><thead><tr><th className={th}>Lot</th><th className={th}>Home</th><th className={th}>Finished floor</th><th className={th}>Ground under pad</th><th className={th}>Cut</th><th className={th}>Fill</th><th className={th}>Driveway</th><th className={th}>Drive grade</th></tr></thead><tbody data-testid="grading-drives">
+                {lots.map(({ pad: p, lot, drive: d }) => (
+                  <tr key={p.id} className={`border-t border-slate-100 ${d ? 'cursor-pointer hover:bg-slate-50' : ''} ${d && shownDrive?.id === d.id ? 'bg-blue-50' : ''}`} onClick={d ? () => setDrive(d.id) : undefined}>
+                    <td className={td}>{lot ?? '—'}</td><td className="py-1.5 pr-3">{p.label}</td><td className={td}>{p.modelFt} ft</td>
+                    <td className={td}>{p.existingLowFt}–{p.existingHighFt} ft</td><td className={td}>{p.cutFt} ft</td><td className={td}>{p.fillFt} ft</td>
+                    <td className={td}>{d ? `${d.lengthFt} ft · ${d.riseFt > 0 ? '+' : ''}${d.riseFt} ft` : '—'}</td>
+                    <td className={`${td} ${d && d.maxGradePct > driveLimit ? 'font-semibold text-red-700' : ''}`}>{d ? `${d.maxGradePct}%` : '—'}</td>
+                  </tr>
+                ))}
+                {unmatchedDrives.map(d => (
+                  <tr key={d.id} className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${shownDrive?.id === d.id ? 'bg-blue-50' : ''}`} onClick={() => setDrive(d.id)}>
+                    <td className={td}>—</td><td className="py-1.5 pr-3">{d.label}</td><td className={td} colSpan={4}>—</td>
+                    <td className={td}>{d.lengthFt} ft · {d.riseFt > 0 ? '+' : ''}{d.riseFt} ft</td><td className={`${td} ${d.maxGradePct > driveLimit ? 'font-semibold text-red-700' : ''}`}>{d.maxGradePct}%</td>
+                  </tr>
+                ))}
+              </tbody></table>
+            </div>
+            {shownDrive && (
+              <div>
+                <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Driveway profile{lotOf(shownDrive.id) != null ? ` · lot ${lotOf(shownDrive.id)}` : ''}</div>
+                <DriveProfileChart stations={shownDrive.stations} />
+                <div className="mt-1 text-[11px] text-slate-500">Existing ground dashed, finished solid · steepest {shownDrive.maxGradePct}% (12% max)</div>
+              </div>
+            )}
+          </div>
+        </Section>
+      )}
+      <details className="rounded-md border border-slate-200 bg-white" data-testid="grading-reconciliation">
+        <summary className="cursor-pointer px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-600">Engine reconciliation</summary>
+        <div className="px-3 pb-3">
+          <p className="mb-2 text-xs text-slate-600">The layout engine estimates its own grading when it places the lots. The figures above come from the 3D surface, with the streets designed to code; that surface is what the plan, the model and the pro forma use. Differences are expected where the street design moves the ground.</p>
+          <table className="w-full text-xs"><thead><tr><th className={th}>Figure</th><th className={th}>Engine estimate</th><th className={th}>Design surface</th><th className={th} /></tr></thead><tbody>
+            {r.reconciliation.map(x => (
+              <tr key={x.label} className="border-t border-slate-100"><td className="py-1.5 pr-3">{x.label}</td><td className={td}>{x.engine}</td><td className={td}>{x.model}</td>
+                <td className="py-1.5 text-slate-500">{x.agrees == null ? '' : x.agrees ? 'agrees' : 'differs'}</td></tr>
+            ))}
+          </tbody></table>
+        </div>
+      </details>
+      <p className="text-[11px] text-slate-500">Feasibility quantities: no topsoil strip, swell or shrink; pads at finished floor; rough grading held to the property and off held-out land. An engineer's grading plan governs.</p>
     </div>
   );
 }

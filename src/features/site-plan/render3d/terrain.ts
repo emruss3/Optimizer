@@ -262,11 +262,54 @@ export const TIE_IN_REACH_M = 60 * 0.3048;
  *  hummocks are graded out over about this radius; beyond the graded window the survey is left as it is. */
 export const ROUGH_GRADE_RADIUS_M = 12;
 
+/** Where the ground may be rough graded (owner, 12-08): inside the property, and never on land held out (steep hillside,
+ *  wetland, floodplain). Rings in the model's local metres. */
+export interface GradingLimits { site?: Array<[number, number]>; keepOut?: Array<Array<[number, number]>> }
+/** Rough grading fades to the untouched survey over this distance inside the property line and outside a held-out area
+ *  (20 ft), so nothing steps at either line. */
+export const LIMIT_BLEND_M = 20 * FT;
+
+const ringInside = (x: number, y: number, r: ReadonlyArray<[number, number]>) => {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, yi] = r[i]!, [xj, yj] = r[j]!;
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
+const ringEdgeDistance = (x: number, y: number, r: ReadonlyArray<[number, number]>) => {
+  let best = Infinity;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const a = r[j]!, b = r[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+    best = Math.min(best, Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)));
+  }
+  return best;
+};
+/** How much of the rough grading a point may take, 0 to 1: 0 off the property or inside a held-out area, 1 once it is
+ *  LIMIT_BLEND_M inside the line. */
+export function gradingLimitWeight(limits: GradingLimits | undefined, x: number, y: number, band = LIMIT_BLEND_M): number {
+  if (!limits) return 1;
+  let w = 1;
+  const site = limits.site && limits.site.length >= 3 ? limits.site : null;
+  if (site) {
+    if (!ringInside(x, y, site)) return 0;
+    w = Math.min(w, ringEdgeDistance(x, y, site) / band);
+  }
+  for (const k of limits.keepOut ?? []) {
+    if (k.length < 3) continue;
+    if (ringInside(x, y, k)) return 0;
+    w = Math.min(w, ringEdgeDistance(x, y, k) / band);
+  }
+  return Math.max(0, Math.min(1, w));
+}
+
 /**
  * The finished ground between the built work: the survey smoothed over ROUGH_GRADE_RADIUS_M (a box filter on a 3 m grid),
- * blended back to the raw survey across a band at the edge of the graded window so nothing steps there.
+ * blended back to the raw survey across a band at the edge of the graded window so nothing steps there, and held to the
+ * survey off the property and on held-out land (`limits`).
  */
-export function roughGraded(survey: Terrain, x0: number, x1: number, y0: number, y1: number, radiusM = ROUGH_GRADE_RADIUS_M): (x: number, y: number) => number {
+export function roughGraded(survey: Terrain, x0: number, x1: number, y0: number, y1: number, radiusM = ROUGH_GRADE_RADIUS_M, limits?: GradingLimits): (x: number, y: number) => number {
   const step = 3;
   const nx = Math.max(2, Math.ceil((x1 - x0) / step) + 1), ny = Math.max(2, Math.ceil((y1 - y0) / step) + 1);
   if (nx * ny > 400_000) return (x, y) => survey.heightAt(x, y);
@@ -286,20 +329,26 @@ export function roughGraded(survey: Terrain, x0: number, x1: number, y0: number,
     return out;
   };
   const smooth = pass(pass(raw, true), false);
-  const at = (x: number, y: number): number => {
+  const lerpGrid = (grid: Float64Array, x: number, y: number): number => {
     const fx = Math.min(nx - 1.000001, Math.max(0, (x - x0) / step)), fy = Math.min(ny - 1.000001, Math.max(0, (y - y0) / step));
     const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
-    const q = (ii: number, jj: number) => smooth[jj * nx + ii]!;
+    const q = (ii: number, jj: number) => grid[jj * nx + ii]!;
     return (q(i, j) * (1 - u) + q(i + 1, j) * u) * (1 - v) + (q(i, j + 1) * (1 - u) + q(i + 1, j + 1) * u) * v;
   };
+  // the share of the rough grading each lattice point may take (1 everywhere without limits)
+  let allowed: Float64Array | null = null;
+  if (limits && ((limits.site?.length ?? 0) >= 3 || (limits.keepOut ?? []).some(k => k.length >= 3))) {
+    allowed = new Float64Array(nx * ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) allowed[j * nx + i] = gradingLimitWeight(limits, x0 + i * step, y0 + j * step);
+  }
   const band = 2 * radiusM;
   return (x, y) => {
     if (x < x0 || x > x1 || y < y0 || y > y1) return survey.heightAt(x, y);
     const d = Math.min(x - x0, x1 - x, y - y0, y1 - y);
-    const sm = at(x, y);
-    if (d >= band) return sm;
-    const w = d / band;
-    return sm * w + survey.heightAt(x, y) * (1 - w);
+    const w = Math.min(1, d / band) * (allowed ? lerpGrid(allowed, x, y) : 1);
+    if (w <= 0) return survey.heightAt(x, y);
+    const sm = lerpGrid(smooth, x, y);
+    return w >= 1 ? sm : sm * w + survey.heightAt(x, y) * (1 - w);
   };
 }
 
@@ -500,7 +549,7 @@ function stepWalls(
   shaped: (x: number, y: number) => number,
   around: ReadonlyArray<readonly [number, number, number, number]>,
   onWork: (x: number, y: number) => boolean,
-  run: number, existing: GradeWall[],
+  run: number, existing: GradeWall[], survey?: (x: number, y: number) => number,
 ): GradeWall[] {
   // a real step: the ground jumping 0.6 m (2 ft) or more between neighbouring metres. Ground steeper than 3:1 but continuous
   // stays a slope, reported by the grading check, not a band of wall pieces a metre apart
@@ -525,6 +574,9 @@ function stepWalls(
       if (!cells.has(key(i + di, j + dj)) || paved(i + di, j + dj)) continue;
       const z1 = at(i, j), z2 = at(i + di, j + dj);
       if (Math.abs(z1 - z2) <= limit) continue;
+      // a wall stands where the grading made the step: natural ground this steep, left as it is (a held-out hillside),
+      // is not one (it read as 20 walls on 2601 Osage's hillside once the rough grading stayed off it)
+      if (survey && Math.abs(z1 - z2) <= Math.abs(survey(i + 0.5, j + 0.5) - survey(i + di + 0.5, j + dj + 0.5)) + 0.03) continue;
       const a: [number, number] = di ? [i + 1, j] : [i, j + 1], b: [number, number] = di ? [i + 1, j + 1] : [i + 1, j + 1];
       if (walled((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) continue;
       pieces.push({ a, b, lo: Math.min(z1, z2), hi: Math.max(z1, z2) });
@@ -546,6 +598,12 @@ export function gradeMassingSite(data: MassingData): Grade | null {
   if (data.referenceGrade) return referenceGrade(data, data.referenceGrade);
   if (!data.terrain) return null;
   const engine: EngineGrading = { ...(data.padElevationFt ? { padFt: data.padElevationFt } : {}), ...(data.retainingWalls ? { walls: data.retainingWalls } : {}) };
+  // rough grading stays on the property and off held-out land: the hillside, wetland and flood holds
+  const asRing = (r: number[][]) => r.map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
+  const limits: GradingLimits = {
+    ...(data.parcelRing && data.parcelRing.length >= 3 ? { site: asRing(data.parcelRing) } : {}),
+    keepOut: data.polygons.filter(q => !q.building && q.hazard).map(q => asRing(q.polygon[0] ?? [])).filter(r => r.length >= 3),
+  };
   const footprints = new Map<string, Array<[number, number]>>();
   for (const slab of data.slabs) {
     if (slab.part === 'detail') continue;
@@ -579,9 +637,9 @@ export function gradeMassingSite(data: MassingData): Grade | null {
     const isDrive = (q: { kind?: string }) => q.kind === 'driveway' || q.kind === 'drive';
     const others = data.polygons.filter(q => graded(q) && !['street', 'alley', 'road'].includes(q.kind ?? '') && !isDrive(q)).map(ring).filter(r => r.length >= 3);
     const drives = data.polygons.filter(q => graded(q) && isDrive(q)).map(ring).filter(r => r.length >= 3);
-    return gradeDesigned(data.terrain, buildings, streets, others, lines, STREET_STANDARDS, engine, drives);
+    return gradeDesigned(data.terrain, buildings, streets, others, lines, STREET_STANDARDS, engine, drives, limits);
   }
-  return gradeSite(data.terrain, buildings, paved, data.structures ?? [], engine);
+  return gradeSite(data.terrain, buildings, paved, data.structures ?? [], engine, limits);
 }
 
 /** The planting strip beyond a building's walk, level with it, metres: about one cell of the lattice the live view lays
@@ -617,7 +675,7 @@ function apronAt(buildings: Array<{ ring: Array<[number, number]>; apronM?: numb
 export function gradeDesigned(
   survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>,
   streets: Array<Array<[number, number]>>, others: Array<Array<[number, number]>>, lines: Array<{ id: string; line: Array<[number, number]>; privateLane?: boolean }>,
-  std = STREET_STANDARDS, engine?: EngineGrading, drives: Array<Array<[number, number]>> = [],
+  std = STREET_STANDARDS, engine?: EngineGrading, drives: Array<Array<[number, number]>> = [], limits?: GradingLimits,
 ): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
@@ -688,7 +746,7 @@ export function gradeDesigned(
   const winPad = std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * reach + 4;
   const wx0 = allWork.length ? Math.min(...allWork.map(q => q[0])) - winPad : 0, wx1 = allWork.length ? Math.max(...allWork.map(q => q[0])) + winPad : 0;
   const wy0 = allWork.length ? Math.min(...allWork.map(q => q[1])) - winPad : 0, wy1 = allWork.length ? Math.max(...allWork.map(q => q[1])) + winPad : 0;
-  const ground = allWork.length ? roughGraded(survey, wx0, wx1, wy0, wy1) : (x: number, y: number) => survey.heightAt(x, y);
+  const ground = allWork.length ? roughGraded(survey, wx0, wx1, wy0, wy1, ROUGH_GRADE_RADIUS_M, limits) : (x: number, y: number) => survey.heightAt(x, y);
   const lots = pavedPlanes(ground, others);
   const onApron = apronAt(buildings, bboxes);
   // Each driveway is one ramp, from the back of the sidewalk at its street end to its house's pad (owner, 12-07: "You
@@ -802,7 +860,7 @@ export function gradeDesigned(
   // around the streets too: a deep street fill or cut whose 3:1 slope cannot reach the ground within the tie-in reach stops
   // short of it, and that edge is a wall (2601 Osage: street fills to 23 ft)
   const around = [...bboxes, ...ramps.map(r => [r.box[0], r.box[1], r.box[2], r.box[3]] as const), ...sbox].map(b => [b[0] - reach - 2, b[1] + reach + 2, b[2] - reach - 2, b[3] + reach + 2] as const);
-  const walls = [...engineWalls, ...stepWalls(shaped, around, onWork, run, engineWalls)];
+  const walls = [...engineWalls, ...stepWalls(shaped, around, onWork, run, engineWalls, (x, y) => survey.heightAt(x, y))];
   return {
     terrain, pads, padList, profiles, ...(walls.length ? { walls } : {}),
     grading: {
@@ -849,7 +907,7 @@ export function awayFrom(x: number, y: number, ring: Array<[number, number]>): n
  * the nearer finished surface wins, so the picture shows a retaining wall /
  * grade break instead of inventing a lawn ramp.
  */
-export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>, paved: Array<Array<[number, number]>>, structures: string[][] = [], engine?: EngineGrading): Grade {
+export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>, paved: Array<Array<[number, number]>>, structures: string[][] = [], engine?: EngineGrading, limits?: GradingLimits): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
   const under = buildings.map(b => {
@@ -914,7 +972,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   for (const r of work) for (const q of r) { gx0 = Math.min(gx0, q[0]); gx1 = Math.max(gx1, q[0]); gy0 = Math.min(gy0, q[1]); gy1 = Math.max(gy1, q[1]); }
   gx0 -= reach; gx1 += reach; gy0 -= reach; gy1 += reach;
 
-  const ground = roughGraded(survey, gx0, gx1, gy0, gy1);
+  const ground = roughGraded(survey, gx0, gx1, gy0, gy1, ROUGH_GRADE_RADIUS_M, limits);
   const onApron = apronAt(buildings, bBoxes);
   const shaped = (x: number, y: number): number => {
     const e = ground(x, y);

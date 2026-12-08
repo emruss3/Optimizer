@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import GradingPanel, { contourSegments } from './GradingPanel';
+import GradingPanel, { contourSegments, lotOf } from './GradingPanel';
 import type { GradingReport } from '../render3d/gradingReport';
 
 const report: GradingReport = {
@@ -35,6 +35,15 @@ describe('the Grading tab', () => {
   it('says when the grading cannot be measured', () => {
     render(<GradingPanel state={{ status: 'error', reason: 'no survey of the ground for this parcel' }} />);
     expect(screen.getByTestId('grading-error').textContent).toMatch(/no survey/);
+  });
+});
+
+describe('the lot schedule', () => {
+  it('joins each driveway to its lot, including the drive of a placed home named after its pad', () => {
+    expect(lotOf('sfv1-pad-24')).toBe(24);
+    expect(lotOf('sfv1-drive-19')).toBe(19);
+    expect(lotOf('sfv1-pad-12-home-path-0-0')).toBe(12);
+    expect(lotOf('house')).toBeNull();
   });
 });
 

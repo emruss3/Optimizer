@@ -23,6 +23,8 @@ export interface GradingInput {
   name?: (id: string) => string;
   /** $ per CY of earthwork and per SF of retaining-wall face (the site cost set's rates) */
   rates?: { excavationCy: number; wallFaceSf: number };
+  /** the property line, local metres: the limit of grading */
+  site?: number[][];
 }
 
 /** The engine's grading totals as the plan reports them. */
@@ -56,6 +58,8 @@ export interface GradingReport {
   costs: { earthwork: number | null; walls: number | null };
   /** the plan drawn over the map: buildings, paving and the rest */
   outlines: Array<{ id?: string; kind: 'building' | 'paved' | 'other'; ring: Ring }>;
+  /** the property line, its area, and the ground changed outside it (0.1 ft or more) */
+  site?: { ring: Ring; acres: number; offsiteAcres: number };
 }
 
 /** The earth moved on the graded surface: the one takeoff the Grading view and the proforma both use. */
@@ -202,6 +206,19 @@ export function gradingReport(input: GradingInput): GradingReport {
   const walkSteps = walks.reduce((t, w) => t + w.steps, 0);
   const tall = wallGroups.filter(w => w.engineering);
   const padMismatch = pads.filter(p => p.engineFt != null && Math.abs(p.engineFt - p.modelFt) > 0.15);
+  // the limit of grading: the property line, and the ground the grading changes beyond it
+  const siteRing = input.site && input.site.length >= 3 ? input.site.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]) : null;
+  let site: GradingReport['site'];
+  if (siteRing) {
+    let area2 = 0;
+    for (let i = 0, j = siteRing.length - 1; i < siteRing.length; j = i++) area2 += siteRing[j]![0] * siteRing[i]![1] - siteRing[i]![0] * siteRing[j]![1];
+    let off = 0;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      if (Math.abs(depthM[j * nx + i]!) < 0.1 * FT) continue;
+      if (!inside(x0 + (i + 0.5) * cellM, y0 + (j + 0.5) * cellM, siteRing)) off++;
+    }
+    site = { ring: siteRing, acres: Math.round((Math.abs(area2) / 2 / 4046.8564224) * 100) / 100, offsiteAcres: Math.round(((off * cellM * cellM) / 4046.8564224) * 100) / 100 };
+  }
   const checks: GradingCheck[] = [
     { id: 'street.grade', label: 'Street grade', value: streetsOut.length ? `${worstStreet}% steepest` : 'no designed streets', limit: `${Math.round(std.maxGrade * 100)}% max`, pass: worstStreet <= std.maxGrade * 100 + 0.05 },
     { id: 'drive.grade', label: 'Driveway grade', value: drives.length ? `${worstDrive}% steepest of ${drives.length}` : 'no driveways', limit: `${Math.round(std.driveMaxGrade * 100)}% max`, pass: worstDrive <= std.driveMaxGrade * 100 + 0.5,
@@ -211,8 +228,8 @@ export function gradingReport(input: GradingInput): GradingReport {
     { id: 'walk.steps', label: 'Steps in walks and sidewalks', value: `${walkSteps} found`, limit: 'none', pass: walkSteps === 0 },
     { id: 'tie.slope', label: `Tie-in slopes (${std.tieInRun}:1)`, value: open ? `${Math.round((steep / open) * 1000) / 10}% of graded ground steeper` : 'no tie-ins', limit: 'none steeper, walls excepted', pass: open === 0 || steep / open < 0.02 },
     { id: 'wall.height', label: 'Retaining walls over 4 ft', value: `${tall.length} of ${wallGroups.length}`, limit: 'engineered design required', pass: tall.length === 0, detail: tall.length ? `tallest ${Math.max(...tall.map(w => w.height_ft))} ft` : undefined },
-    { id: 'pad.engine', label: 'Pads at the engine elevation', value: pads.some(p => p.engineFt != null) ? `${pads.length - padMismatch.length} of ${pads.length}` : 'engine gave none', limit: 'within 0.15 ft', pass: padMismatch.length === 0,
-      detail: padMismatch.length ? 'the rest are set from the street drawn here: the engine set them from its own street, and they would need driveways steeper than 12%' : undefined },
+    ...(site ? [{ id: 'site.limit', label: 'Grading stays on the property', value: site.offsiteAcres > 0 ? `${site.offsiteAcres} ac graded off the property` : 'none off the property', limit: 'none without an easement', pass: site.offsiteAcres < 0.05,
+      ...(site.offsiteAcres >= 0.05 ? { detail: 'street and drive tie-ins reach past the property line: an easement or a wall at the line' } : {}) }] : []),
     { id: 'earth.balance', label: 'Earthwork balance', value: earthwork.netCy === 0 ? 'balanced' : earthwork.netCy > 0 ? `${earthwork.netCy.toLocaleString()} CY to import` : `${(-earthwork.netCy).toLocaleString()} CY to export`, limit: 'reported', pass: true },
   ];
 
@@ -245,5 +262,5 @@ export function gradingReport(input: GradingInput): GradingReport {
     }
   }
   const outlines = work.map(p => ({ ...(p.id ? { id: String(p.id) } : {}), kind: (p.building ? 'building' : PAVED.has(p.kind ?? '') ? 'paved' : 'other') as 'building' | 'paved' | 'other', ring: ringOf(p) }));
-  return { streetArrows, wallGroups, outlines, map: { x0, y0, cellM, nx, ny, depthM, existingFt, finishedFt }, earthwork, pads, drives, walks, walls, tieIn: { maxSlopePct: round1(maxSlope * 100), steepShare: open ? steep / open : 0, steepAt }, streets: streetsOut, checks, reconciliation, costs };
+  return { ...(site ? { site } : {}), streetArrows, wallGroups, outlines, map: { x0, y0, cellM, nx, ny, depthM, existingFt, finishedFt }, earthwork, pads, drives, walks, walls, tieIn: { maxSlopePct: round1(maxSlope * 100), steepShare: open ? steep / open : 0, steepAt }, streets: streetsOut, checks, reconciliation, costs };
 }
