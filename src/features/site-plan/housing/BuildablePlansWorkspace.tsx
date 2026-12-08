@@ -322,7 +322,7 @@ export default function BuildablePlansWorkspace({
                       {d.setting} · {catalogEvidenceFor(d.id).label}
                     </span>
                     <span style={{ display: 'block', fontSize: 12, color: '#4a5c50' }}>
-                      {info.beds} beds · {info.heated.toLocaleString('en-US')} SF conditioned study area · {d.levels.length} {d.levels.length === 1 ? 'story' : 'stories'} · {ACCESS_LABEL[d.parking]} · {Math.round(width)} × {Math.round(depth)} ft model envelope
+                      {info.beds} beds · {Math.round(info.heated).toLocaleString('en-US')} SF conditioned study area · {d.levels.length} {d.levels.length === 1 ? 'story' : 'stories'} · {ACCESS_LABEL[d.parking]} · {Math.round(width)} × {Math.round(depth)} ft model envelope
                     </span>
                     <button
                       type="button"

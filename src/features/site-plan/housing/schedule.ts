@@ -7,6 +7,7 @@
 import type { Element } from '../../../engine/types';
 import { housingDesignById } from './catalogue';
 import { detachedHouses, parentLotOf } from './eligibility';
+import { resolvePlacedPortfolioMeasurement } from '../scene/homeRenderIdentity';
 import { HOME_DESIGNS } from './originalDesigns';
 import { PROVISIONAL_PAD } from './starterHomes';
 
@@ -44,8 +45,10 @@ export function homesSchedule(elements: Element[]): { rows: HomeRow[]; totals: D
     const design = concept ? p.housingAssignmentSource === 'starter' ? `${concept.name} (starter concept)` : `${concept.name} (concept)` : stock ? stock.planNumber : PROVISIONAL_PAD;
     const kind: HomeRow['kind'] = concept ? 'concept' : stock ? 'stock' : 'engine';
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
-    const heatedSf = concept ? num(p.housingHeatedSf) : stock ? num(p.housingHeatedSf) ?? stock.heatedSf : null;
-    return { houseId: h.id, lot: parentLotOf(h, elements)?.name ?? h.name ?? h.id, design, kind, beds: kind === 'engine' ? null : num(p.houseBeds), footprintSf: num(p.houseFootprintSf) ?? num(p.areaSqFt), heatedSf };
+    const measured = concept?.exteriorAsset ? resolvePlacedPortfolioMeasurement(p) : null;
+    const heatedSf = concept?.exteriorAsset ? measured?.conditionedSf ?? null
+      : concept ? num(p.housingHeatedSf) : stock ? num(p.housingHeatedSf) ?? stock.heatedSf : null;
+    return { houseId: h.id, lot: parentLotOf(h, elements)?.name ?? h.name ?? h.id, design, kind, beds: kind === 'engine' ? null : measured?.beds ?? num(p.houseBeds), footprintSf: num(p.houseFootprintSf) ?? num(p.areaSqFt), heatedSf };
   });
   const order = (s: string) => Number(/(\d+)/.exec(s)?.[1] ?? 0);
   rows.sort((a, b) => order(a.lot) - order(b.lot));

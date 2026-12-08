@@ -46,9 +46,9 @@ describe('house pricing takeoff from the committed scheme', () => {
 
   it('sizes an authored-exterior home placed before its model was measured from the model', () => {
     const elements = result.elements.map(e => e.id !== 'sfv1-pad-2' ? e : { ...e, properties: { ...assignment(e, 'starter', 1, 3).properties,
-      housingAssignmentSource: 'starter', housingDesignId: 'tn-middle-gh02-v1', housingHeatedSf: undefined } });
+      housingAssignmentSource: 'starter', housingDesignId: 'tn-middle-gh02-v1', housingAssetVersion:'7', housingHeatedSf: undefined } });
     const takeoff = housePricingTakeoff(elements, result.summary.lots)!;
-    expect(takeoff.assignedHeatedSf).toBe(1676);
+    expect(takeoff.assignedHeatedSf).toBe(1363.78);
   });
 
   it('prices and rehydrates a manual replacement on a recorded lot, without changing the lot provenance', () => {

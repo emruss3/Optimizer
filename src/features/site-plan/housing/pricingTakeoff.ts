@@ -1,4 +1,5 @@
 import type { Element } from '../../../engine/types';
+import { findAuthoredHome, resolvePlacedPortfolioMeasurement } from '../scene/homeRenderIdentity';
 import { residentialHomes } from './placement';
 import { findHome } from './originalDesigns';
 import { measuredHeatedSf } from './measuredArea';
@@ -10,6 +11,7 @@ export interface PricedHouseGroup {
   beds: number | null;
   heatedSf: number;
   homes: number;
+  basis?: 'revision-linked-schematic';
 }
 
 export interface HousePricingTakeoff {
@@ -40,17 +42,21 @@ export function housePricingTakeoff(elements: Element[], units: number): HousePr
         p.housingAssignmentSource === 'recorded' || p.housingPlacementKind === 'recorded' ||
         p.housingNeedsRecheck === true) continue;
     const designId = typeof p.housingDesignId === 'string' ? p.housingDesignId : null;
-    const authored = designId ? findHome(designId) : undefined;
-    const heatedSf = positive(p.housingHeatedSf) ?? (authored ? measuredHeatedSf(authored) : null);
+    const version = typeof p.housingAssetVersion === 'string' ? p.housingAssetVersion : null;
+    const catalog = designId ? findHome(designId) : undefined;
+    const measured = catalog?.exteriorAsset ? resolvePlacedPortfolioMeasurement(p) : null;
+    const archived = catalog?.exteriorAsset && version ? findAuthoredHome(designId,version) : undefined;
+    const heatedSf = catalog?.exteriorAsset
+      ? measured?.conditionedSf ?? (archived ? measuredHeatedSf(archived) : null)
+      : positive(p.housingHeatedSf);
     if (!designId || !heatedSf) continue;
     const lotId = typeof p.lotId === 'string' ? p.lotId : home.id;
     if (seen.has(lotId)) return null; // ambiguous assignments are not priced as a reconciled takeoff
     seen.add(lotId);
-    const version = typeof p.housingAssetVersion === 'string' ? p.housingAssetVersion : null;
     const design = typeof p.housePlan === 'string' && p.housePlan ? p.housePlan : home.name ?? designId;
-    const beds = positive(p.housingBeds ?? p.houseBeds);
+    const beds = measured?.beds ?? positive(p.housingBeds ?? p.houseBeds);
     const key = JSON.stringify([designId, version, beds, heatedSf]);
-    const group = groups.get(key) ?? { designId, version, design, beds, heatedSf, homes: 0 };
+    const group = groups.get(key) ?? { designId, version, design, beds, heatedSf, homes: 0, ...(measured ? { basis: 'revision-linked-schematic' as const } : {}) };
     group.homes += 1;
     groups.set(key, group);
     assignedHomes += 1;

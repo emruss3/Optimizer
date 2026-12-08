@@ -5,10 +5,12 @@ import { useRef, useState } from 'react';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
 import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
 import referenceImages from './portfolioReferenceImages.json';
-import { PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPlanSources';
+import { hasReferenceSheets, PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPlanSources';
 
 // A current placement link requires a render receipt pinned to that model revision.
 const PLACEMENT_STREET_REVISIONS: Readonly<Record<string,string>> = { mj01: '6' };
+
+type SourceId = keyof typeof PORTFOLIO_PLAN_SOURCES;
 
 const DESIGNS = [
   ['br01','Lockwood Gables','Brentwood'], ['br02','Harpeth Manor','Brentwood'],
@@ -20,7 +22,7 @@ const DESIGNS = [
 
 export default function OriginalHomePortfolio({ query, onChooseForLot }: { query: string; onChooseForLot?: (designId: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [selected, setSelected] = useState<{ id: string; name: string; review?: true } | null>(null);
+  const [selected, setSelected] = useState<{ id: SourceId; name: string; review?: true } | null>(null);
   const active = selected && PORTFOLIO_FLOOR_PLANS[selected.id];
   const review = selected?.review && findHome(portfolioPlacementId(selected.id));
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -72,10 +74,10 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
                 <strong>{planSource.model}</strong>
                 {planSource.status === 'missing' ? (
                   <span>Source floor plan not verified</span>
-                ) : planSource.status === 'property' ? (
-                  <div className="portfolio-card-actions" aria-label="Property floor plans">
+                ) : hasReferenceSheets(planSource) ? (
+                  <div className="portfolio-card-actions" aria-label={planSource.status === 'model' ? 'Reference model floor plans' : 'Property drawings'}>
                     {planSource.levels.map(level => (
-                      <a key={level.label} href={level.url} target="_blank" rel="noopener noreferrer">{level.label} plan</a>
+                      <a key={level.label} href={level.url} target="_blank" rel="noopener noreferrer">{level.label}{level.kind === 'elevation' ? ' drawing' : ' plan'}</a>
                     ))}
                   </div>
                 ) : (
@@ -110,13 +112,14 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
             <button type="button" className="home-link" onClick={() => dialog.current?.close()}>Close</button>
           </header>
           <p>{active.note}</p>
+          <p className="portfolio-plan-status">{PORTFOLIO_PLAN_SOURCES[selected.id].note}</p>
           <div className="portfolio-diagrams">
             {active.floors.map(floor => <figure key={floor.label}>
               <figcaption>{floor.label}</figcaption>
               <PortfolioPlanDiagram name={selected.name} floor={floor} />
             </figure>)}
           </div>
-          <p className="portfolio-plan-status">Dimensions follow the study geometry, not field measurements. Interiors are original concepts, not verified architectural drawings. Not for construction or lot placement.</p>
+          <p className="portfolio-plan-status">Room labels mark uses, not walls. Dimensions follow the study geometry, not field measurements. Interiors are original concepts, not verified architectural drawings. Not for construction or lot placement.</p>
         </>}
       </dialog>
     </section>

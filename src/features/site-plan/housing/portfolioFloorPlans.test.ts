@@ -31,7 +31,8 @@ describe('exterior-linked schematic floor plans', () => {
       }
       expect(Array.from(roomMap.keys()).filter(n=>!visited.has(n))).toEqual([]);
       for (const cut of floor.openings) {
-        expect(cut.x2-cut.x1).toBeGreaterThan(2);
+        // A modeled sidelight or a partially screened pane can be narrower than a door.
+        expect(cut.x2-cut.x1).toBeGreaterThan(cut.kind==='window' ? 1 : 2);
         expect(floor.rooms.some(([,b])=>cut.axis === 'y'
           ? (cut.y===b[0] || cut.y===b[2]) && cut.x1>=b[1] && cut.x2<=b[3]
           : (cut.y===b[1] || cut.y===b[3]) && cut.x1>=b[0] && cut.x2<=b[2]), JSON.stringify(cut)).toBe(true);
@@ -87,7 +88,7 @@ describe('exterior-linked schematic floor plans', () => {
       { kind: 'entry', x1: 20, x2: 23.55, y: 41, rear: true },
     ]);
     expect(main.rooms.filter(room => room[2] === 'sleep').map(room => room[0])).toEqual(['Guest suite', 'Primary bedroom']);
-    expect(upper.rooms.filter(room => room[2] === 'sleep').map(room => room[0])).toEqual(['Bedroom 3', 'Bedroom 4']);
+    expect(upper.rooms.filter(room => room[2] === 'sleep').map(room => room[0])).toEqual(['Bedroom 3', 'Bedroom 5', 'Bedroom 4']);
   });
   it('matches Warwick’s inward-facing garage and the measured turning court', () => {
     const home = findHome('tn-middle-gh01-v1')!;
@@ -124,4 +125,28 @@ it('draws the projecting Dogwood bay and recessed stair on their actual wall dat
     expect.objectContaining({kind:'window',y:leftBay[1]}),
     expect.objectContaining({kind:'window',y:stairBay[1]}),
   ]));
+});
+
+describe('recreated reference programs', () => {
+  it.each([
+    ['fr01', 2, 3], ['fr02', 1, 3], ['ga01', 1, 2], ['ga02', 0, 4],
+    ['gh01', 2, 3], ['mj01', 1, 3], ['mj02', 1, 3],
+  ] as const)('keeps %s bedroom placement and glazing on the modeled envelope', (slug, main, upper) => {
+    const plan = PORTFOLIO_FLOOR_PLANS[slug]!;
+    expect(plan.floors.map(f => f.rooms.filter(([, , kind]) => kind === 'sleep').length)).toEqual([main, upper]);
+    for (const floor of plan.floors) {
+      for (const [name,[x,y,X,Y],kind] of floor.rooms) {
+        if (kind!=='sleep') continue;
+        expect(floor.openings.some(o => o.kind==='window' && (o.axis==='y'
+          ? (o.y===x || o.y===X) && o.x1>=y && o.x2<=Y
+          : (o.y===y || o.y===Y) && o.x1>=x && o.x2<=X)), name).toBe(true);
+      }
+    }
+  });
+
+  it('gives the Gladeview owner’s suite rear glazing and the study the source-inspired front bay', () => {
+    const [main] = PORTFOLIO_FLOOR_PLANS.mj02!.floors;
+    expect(main.rooms.find(([name])=>name==='Rear primary')?.[1]).toEqual([2,27,14,42]);
+    expect(main.rooms.find(([name])=>name==='Street study')?.[1][1]).toBe(-.97);
+  });
 });

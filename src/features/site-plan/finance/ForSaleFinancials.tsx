@@ -339,7 +339,7 @@ export const ForSaleFinancials: React.FC<{
           <Table cols={['Design on the plan', 'Beds', 'Homes', 'Heated SF each', 'Total heated SF']}
             rows={[
               ...fin.house_pricing.byDesign.map(group => [
-                group.design, group.beds == null ? '—' : n0(group.beds), n0(group.homes),
+                group.basis === 'revision-linked-schematic' ? `${group.design} · measured schematic V${group.version}` : group.design, group.beds == null ? '—' : n0(group.beds), n0(group.homes),
                 n0(group.heatedSf), n0(group.heatedSf * group.homes),
               ]),
               ...(fin.house_pricing.unassignedHomes > 0 && fin.house_pricing.allowanceHomeSf != null ? [[

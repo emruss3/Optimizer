@@ -1,3 +1,4 @@
+import { WARWICK_COORDINATED_PLAN } from './warwickCoordinatedFloorPlan';
 import type { HomeDesign, Point, Rect } from './originalDesigns';
 
 export type PortfolioExterior = {
@@ -285,7 +286,7 @@ export const BELMONT_V5: HomeDesign = {
     sha256: '4522e61dffccd624a6d124fa16966b939cf6d505af58f21b6cd48d5c997ca85f',
   },
 };
-const BELMONT_V6: HomeDesign = {
+export const BELMONT_V6: HomeDesign = {
   ...BELMONT_V5,
   modelRevision: '6',
   exteriorAsset: {
@@ -432,6 +433,7 @@ export const CONAR_V4: HomeDesign = {
 const CONAR_V5: HomeDesign = {
   ...CONAR_V4,
   modelRevision: '5',
+  description: 'Original five-bedroom design with a formal dining room, two main-level suites and an independent three-car alley garage. This is a Sara Ann–informed adaptation, not the source plan.',
   exteriorAsset: {
     ...CONAR_V4.exteriorAsset!,
     revisionNote: 'Revision 5 models the rounded left-bay crown, tall paired street sash, recessed stair and forward attic windows, larger wrapped veranda pediment and deeper white casing. Entry and garage approach are unchanged.',
@@ -519,7 +521,7 @@ export const WARWICK_V5: HomeDesign = {
     sha256: 'd34d1fa7b305947d51cdefe87f4f9591d8cb5e622477368dc54bd90c9b90b808',
   },
 };
-const WARWICK_V6: HomeDesign = {
+export const WARWICK_V6: HomeDesign = {
   ...WARWICK_V5,
   modelRevision: '6',
   exteriorAsset: {
@@ -528,17 +530,42 @@ const WARWICK_V6: HomeDesign = {
     sha256: '3890fada285c22a2122bc326e6022d269ea0f4cf6188407fcb19c004a5337af0',
   },
 };
+const BELMONT_V7: HomeDesign = {
+  ...BELMONT_V6,
+  modelRevision: '7',
+  heights: [11.7,10.8],
+  exteriorAsset: {
+    ...BELMONT_V6.exteriorAsset!,
+    heightFt: 25.6,
+    revisionNote: 'Revision 7 is built from the original two-storey floor plan: recessed independent entry and front two-car garage below, twin terrace sliders above, and two rear windows at each level.',
+    sha256: 'ce1de4e6312af9b2c431ecbd9c68f21924e25c5849e8921f48ef12a61b0719ab',
+  },
+};
+const WARWICK_V7: HomeDesign = {
+  ...WARWICK_V6,
+  modelRevision: '7',
+  heights: [10.6,10],
+  volumes: WARWICK_COORDINATED_PLAN.floors[0].shell.map(([x,y,X,Y]) => ({
+    ...WARWICK_V6.volumes[0]!, rect: [x,y,X-x,Y-y],
+  })),
+  exteriorAsset: {
+    ...WARWICK_V6.exteriorAsset!,
+    screen: [-.86,-18.09,82.34,76.3],
+    revisionNote: 'Revision 7 builds the larger west wing and two-storey rear connector from the floor plans. The east gable has no occupied upper floor. The inward 18-foot garage and separate entry keep their original thresholds.',
+    sha256: 'de9d1b148693f0fef0df024b1c6123c8d360f1afc16fff2654da8c3972ba3b1c',
+  },
+};
 const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
   [HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V4],
   [DOGWOOD_V1, DOGWOOD_V6],
   [STATION_CREEK_V1, STATION_CREEK_V4],
   [GLADEVIEW_V1, GLADEVIEW_V4],
-  [BELMONT_V1, BELMONT_V6],
+  [BELMONT_V1, BELMONT_V7],
   [CONAR_V1, CONAR_V5],
   [HARPETH_V1, HARPETH_V5],
   [PADDOCK_V1, PADDOCK_V4],
   [LOCKWOOD_V1, LOCKWOOD_V5],
-  [WARWICK_V1, WARWICK_V6],
+  [WARWICK_V1, WARWICK_V7],
 ]);
 export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h => CURRENT_PORTFOLIO_RELEASES.get(h) ?? h);
 

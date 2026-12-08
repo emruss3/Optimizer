@@ -6,9 +6,10 @@ const side = (x: number, y1: number, y2: number): StudyOpening => ({kind:'window
 
 export const WARWICK_FLOOR_PLAN: PortfolioFloorPlan = {
     revision: 6,
-    note: 'Original reference-inspired five-bedroom study, not the reference property’s construction drawing. A court-facing garage now occupies the right gabled mass rather than an extra street-facing wing; the driveway turns in the paved forecourt. The lower connector and glazed front alcove retain a separate pedestrian entry. The garage and unused roof space are not counted as living areas.',
+    note: 'Original five-bedroom study informed by the Warfield listing sheets, not their reproduction. The placed upper floor is limited to the left wing. The listing’s 5,393 SF is a reference only. A court-facing garage now occupies the right gabled mass rather than an extra street-facing wing; the driveway turns in the paved forecourt. The lower connector and glazed front alcove retain a separate pedestrian entry. The garage and unused roof space are not counted as living areas.',
     floors: [{
       label: 'Main level',
+      openConnections: [['Dining bay','Garden room'],['Great room','Kitchen'],['Kitchen','Breakfast room']],
       shell: [[0,0,28,46],[28,11.3,54.6,42.7],[54.6,-16.2,80.6,38]],
       porch: [[21.5,-1.34,26.7,5.58],[19.75,46,27,49.45]],
       courts: [[28.8,-13.6,54.6,10.46]],
@@ -28,7 +29,7 @@ export const WARWICK_FLOOR_PLAN: PortfolioFloorPlan = {
         r('Garden room',[16,35,28,46]),r('Entry gallery',[28,11.3,44,17],'circulation'),
         r('Center hall',[44,11.3,54.6,20],'circulation'),
         r('Pantry',[42,20,54.6,31],'service'),r('Dining bay',[28,20,42,42.7]),
-        r('Utility',[42,31,54.6,42.7],'service'),
+        r('Rear laundry',[42,31,49.6,42.7],'service'),r('Powder room',[49.6,31,54.6,42.7],'service'),
         r('Attached two-car garage',[54.6,-16.2,80.6,11.3],'garage'),
         r('Mudroom',[54.6,11.3,67,17.5],'service'),
         r('Great room',[54.6,17.5,67,38]),
@@ -38,7 +39,7 @@ export const WARWICK_FLOOR_PLAN: PortfolioFloorPlan = {
         ['Stair','East hall'],['East hall','Foyer'],['East hall','Garden hall'],['Garden hall','Primary bedroom'],
         ['Primary bedroom','Primary bath'],['Primary bedroom','Dressing'],['Garden hall','Garden room'],
         ['Foyer','Entry gallery'],['Entry gallery','Center hall'],['Center hall','Pantry'],['Pantry','Dining bay'],
-        ['Dining bay','Garden room'],['Dining bay','Utility'],['Center hall','Mudroom'],
+        ['Dining bay','Garden room'],['Dining bay','Rear laundry'],['Rear laundry','Powder room'],['Center hall','Mudroom'],
         ['Mudroom','Attached two-car garage'],['Mudroom','Great room'],['Great room','Kitchen'],['Kitchen','Breakfast room']],
     },{
       label: 'Upper level', shell: [[0,0,28,46]],

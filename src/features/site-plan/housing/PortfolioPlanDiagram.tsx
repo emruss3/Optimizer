@@ -1,26 +1,29 @@
 import type { Box, StudyFloor, StudyOpening } from './portfolioFloorPlans';
+import { planWalls } from './portfolioMeasurement';
+import { portfolioPartitions, privateRoomReturns, type PartitionRun as Segment } from './portfolioPartitions';
+export { sharedEdge } from './portfolioPartitions';
 
 const PAPER = '#fffdf7';
 const WALL = '#273632';
 const COLORS = {
   day: '#fbf0d9', sleep: '#e9ece0', service: '#e8e9ed', circulation: '#faf7ef', stair: '#dbe7e4', garage: '#e5e4df',
 };
-type Segment = { horizontal: boolean; fixed: number; lo: number; hi: number };
-const near = (a: number, b: number) => Math.abs(a - b) < .011;
+function wallRun({ horizontal, fixed, lo, hi }: Segment, w: number) {
+  return <line x1={horizontal ? lo : fixed} y1={horizontal ? fixed : lo}
+    x2={horizontal ? hi : fixed} y2={horizontal ? fixed : hi}
+    stroke={WALL} strokeWidth={w} />;
+}
 
-/** Only common edges longer than a nominal door can receive an opening. */
-export function sharedEdge(a: Box, b: Box): Segment | null {
-  const [x, y, X, Y] = a;
-  const [u, v, U, V] = b;
-  const h = near(Y, v) || near(y, V);
-  if (h && Math.min(X, U) - Math.max(x, u) > 3.25) {
-    return { horizontal: true, fixed: near(Y, v) ? Y : y, lo: Math.max(x, u), hi: Math.min(X, U) };
-  }
-  const vert = near(X, u) || near(x, U);
-  if (vert && Math.min(Y, V) - Math.max(y, v) > 3.25) {
-    return { horizontal: false, fixed: near(X, u) ? X : x, lo: Math.max(y, v), hi: Math.min(Y, V) };
-  }
-  return null;
+function doorSwing(edge: Segment, before: boolean) {
+  const {horizontal,fixed,lo,hi}=edge;
+  const w=hi-lo;
+  const p=(along:number,across:number)=>horizontal ? [along,across] : [across,along];
+  const [x,y]=p(lo,fixed), [X,Y]=p(hi,fixed), [tipX,tipY]=p(lo,fixed+(before ? -w : w));
+  const turn=horizontal ? (before ? 0 : 1) : (before ? 1 : 0);
+  return <g aria-label="Hinged door" fill="none">
+    <line x1={x} y1={y} x2={tipX} y2={tipY} stroke="#3d625a" strokeWidth=".12" />
+    <path d={`M ${X},${Y} A ${w},${w} 0 0,${turn} ${tipX},${tipY}`} stroke="#65877e" strokeWidth=".095" />
+  </g>;
 }
 
 function opening(edge: Segment, width: number, swing: boolean, before: boolean) {
@@ -30,14 +33,9 @@ function opening(edge: Segment, width: number, swing: boolean, before: boolean) 
   const p = (u: number, v: number): [number, number] => edge.horizontal ? [u,v] : [v,u];
   const [x,y] = p(a,edge.fixed);
   const [X,Y] = p(b,edge.fixed);
-  const [tipX,tipY] = p(a,edge.fixed + (before ? -w : w));
-  const turn = edge.horizontal ? (before ? 0 : 1) : (before ? 1 : 0);
   return <>
-    <line x1={x} y1={y} x2={X} y2={Y} stroke={PAPER} strokeWidth=".55" />
-    {swing && <>
-      <line x1={x} y1={y} x2={tipX} y2={tipY} stroke="#3d625a" strokeWidth=".12" />
-      <path d={`M ${X},${Y} A ${w},${w} 0 0,${turn} ${tipX},${tipY}`} fill="none" stroke="#65877e" strokeWidth=".095" />
-    </>}
+    <line x1={x} y1={y} x2={X} y2={Y} stroke={PAPER} strokeWidth=".65" />
+    {swing && doorSwing({ ...edge, lo:a, hi:b },before)}
   </>;
 }
 
@@ -78,15 +76,18 @@ export default function PortfolioPlanDiagram({ name, floor }: { name: string; fl
   const x = Math.min(...outline.map(b => b[0])), y = Math.min(...outline.map(b => b[1]));
   const X = Math.max(...outline.map(b => b[2])), Y = Math.max(...outline.map(b => b[3]));
   const builtWidth = Math.max(...floor.shell.map(b => b[2])) - Math.min(...floor.shell.map(b => b[0]));
-  const roomMap = new Map(floor.rooms.map(r => [r[0], r]));
+  const exterior = planWalls(floor.shell, floor.porch);
+  const partitions = portfolioPartitions(floor);
   const fillRect = ([a,b,A,B]: Box, fill: string, stroke: string, w: number) =>
     <rect x={a} y={b} width={A-a} height={B-b} fill={fill} stroke={stroke} strokeWidth={w} />;
   const labelSize = (w: number, title: string) => Math.min(1.13, Math.max(.65, (w-.42)/(title.length*.57)));
   return (
     <svg role="img" aria-label={`${name}, ${floor.label}, schematic layout`}
       viewBox={`${x-3} ${y-5} ${X-x+6} ${Y-y+8}`} xmlns="http://www.w3.org/2000/svg">
+      <desc>Dark lines are drawn walls. Separate labels can describe activities within the same open room.</desc>
       <rect x={x-3} y={y-5} width={X-x+6} height={Y-y+8} fill={PAPER} />
       <text x={(x+X)/2} y={y-2.7} textAnchor="middle" fontSize="1.05" letterSpacing=".28" fill="#41584f">STREET FRONT</text>
+      {floor.shell.map((b,i) => <g key={i}>{fillRect(b,'#efede5','none',0)}</g>)}
       {floor.porch?.map((p, i) => <g key={i}>{fillRect(p,'#eaddc6','#958563',.17)}</g>)}
       {floor.courts?.map((p, i) => <g key={i}>
         {fillRect(p,'#e5eaf0','#8797a2',.19)}
@@ -98,8 +99,7 @@ export default function PortfolioPlanDiagram({ name, floor }: { name: string; fl
         <text x={(p[0]+p[2])/2} y={(p[1]+p[3])/2-.5} textAnchor="middle" fill={WALL} fontSize="1.05">{label}</text>
         <text x={(p[0]+p[2])/2} y={(p[1]+p[3])/2+.85} textAnchor="middle" fill={WALL} fontSize=".8">{feet(p[2]-p[0])} × {feet(p[3]-p[1])}</text>
       </g>)}
-      {floor.shell.map((b,i) => <g key={i}>{fillRect(b,WALL,WALL,.15)}</g>)}
-      {floor.rooms.map(([n,b,k]) => <g key={n}>{fillRect(b,COLORS[k],WALL,.26)}</g>)}
+      {floor.rooms.map(([n,b,k]) => <g key={n}>{fillRect(b,COLORS[k],'none',0)}</g>)}
       {floor.rooms.filter(v => v[2]==='stair').map(([n,[a,b,A,B]]) => {
         const side=(a+A)/2;
         if (floor.stairLayout === 'return') return <g key={n} fill="none" stroke="#51796d" strokeWidth=".1">
@@ -122,16 +122,19 @@ export default function PortfolioPlanDiagram({ name, floor }: { name: string; fl
           <path d={`M ${side-.45},${b+1.72} L ${side},${b+.95} L ${side+.45},${b+1.72}`} />
         </g>;
       })}
-      {floor.links.map(([a,b]) => {
-        const from=roomMap.get(a), to=roomMap.get(b);
-        if (!from || !to) return null;
-        const edge=sharedEdge(from[1],to[1]);
-        if (!edge) return null;
-        const target=to[1];
-        const before=near(edge.fixed,edge.horizontal ? target[3] : target[2]);
-        const swing=['sleep','service','garage'].includes(to[2]) || ['sleep','service','garage'].includes(from[2]);
-        return <g key={`${a}/${b}`}>{opening(edge,swing ? 3 : 4.25,swing,before)}</g>;
-      })}
+      <g aria-label="Exterior walls">
+        {exterior.map(({axis,at,start,end},i) => <g key={i}>
+          {wallRun({horizontal:axis==='x',fixed:at,lo:start,hi:end},.36)}
+        </g>)}
+      </g>
+      <g aria-label="Interior partitions">
+        {privateRoomReturns(floor).map((run,i) => <g key={i} data-partition-kind="wall-return">{wallRun(run,.22)}</g>)}
+        {partitions.filter(p=>p.kind!=='open').map(p=><g key={JSON.stringify(p.rooms)}
+          data-partition-kind={p.kind} data-between={p.rooms.join(' / ')}>
+          {p.walls.map((run,i)=><g key={i}>{wallRun(run,.22)}</g>)}
+          {p.kind==='door' && p.opening && doorSwing(p.opening,p.swingBefore===true)}
+        </g>)}
+      </g>
       {floor.openings.map((c,i) => <g key={i}>{modelOpening(c)}</g>)}
       {floor.rooms.map(([n,[a,b,A,B],k]) => {
         const w=A-a, h=B-b, font=labelSize(w,n), cy=(b+B)/2;
@@ -142,7 +145,7 @@ export default function PortfolioPlanDiagram({ name, floor }: { name: string; fl
           {dims && <text x={(a+A)/2} y={cy+.97} fontSize={Math.min(.8,w*.106)} opacity=".83">{feet(w)} × {feet(h)}</text>}
         </g>;
       })}
-      <text x={x} y={Y+1.88} fontSize=".77" fill="#435b52">ENVELOPE WIDTH {feet(builtWidth)} · DIAGRAM DIMENSIONS</text>
+      <text x={x} y={Y+1.88} fontSize=".77" fill="#435b52">ENVELOPE WIDTH {feet(builtWidth)} · SCHEMATIC DIMENSIONS</text>
     </svg>
   );
 }

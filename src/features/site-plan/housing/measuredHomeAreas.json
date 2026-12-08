@@ -1,5 +1,5 @@
 {
-  "method": "Measured from each placement model: roof heights on a 1-ft grid; ground floor = house footprint covered 8 ft or more, less an attached garage (door width x 22 ft); upper floor = footprint 17.5 ft or more under the roof.",
+  "method": "Coordinated releases are measured from the exported slab geometry by use and story. Earlier placement models use roof heights on a 1-ft grid; ground floor = house footprint covered 8 ft or more, less an attached garage (door width x 22 ft); upper floor = footprint 17.5 ft or more under the roof.",
   "models": {
     "br01-v5": {
       "design": "Lockwood Gables",
@@ -90,6 +90,26 @@
       "upperSf": 1394,
       "heatedSf": 2366,
       "garageSf": 422
+    },
+    "gh01-v7": {
+      "design": "Warwick Tudor",
+      "sha256": "de9d1b148693f0fef0df024b1c6123c8d360f1afc16fff2654da8c3972ba3b1c",
+      "matchesRelease": true,
+      "method": "mesh-slabs",
+      "groundSf": 3153.4,
+      "upperSf": 2238.18,
+      "heatedSf": 5391.58,
+      "garageSf": 715
+    },
+    "gh02-v7": {
+      "design": "Belmont Terrace",
+      "sha256": "ce1de4e6312af9b2c431ecbd9c68f21924e25c5849e8921f48ef12a61b0719ab",
+      "matchesRelease": true,
+      "method": "mesh-slabs",
+      "groundSf": 491.87,
+      "upperSf": 871.91,
+      "heatedSf": 1363.78,
+      "garageSf": 518.1
     }
   }
 }

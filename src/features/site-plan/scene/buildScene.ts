@@ -10,7 +10,7 @@ import { buildingHeight, cleanFloors, type BuildingUse } from './heights';
 import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
 import { poolSeating } from '../ui/architecture/pool';
 import { assessPools, poolReserved, poolWaterSf } from '../ui/architecture/poolPlanning';
-import { homeMirrorValue, resolveHomeRender } from './homeRenderIdentity';
+import { homeMirrorValue, resolveHomeRender, resolvePlacedPortfolioMeasurement } from './homeRenderIdentity';
 import type {
   BuildingDisplay, DrawingScene, FeatureRole, FrameCheck, SceneBuilding, SceneFeature, SceneIdentity,
   ScenePolygons, Sourced, StyleRole,
@@ -336,8 +336,11 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
     const fp = num(p.areaSqFt);
     const footprintSqFt: Sourced<number> | null = fp != null && fp > 0 ? { value: fp, authority: authored ? 'estimated' : 'engine' } : null;
     // Outdoor decks: pad area only. Placed stock: heated sf. Else footprint × floors.
+    const portfolio = authored?.exteriorAsset ? resolvePlacedPortfolioMeasurement(p) : null;
     const stockHeated = !authored && p.housingPlacementStatus === 'placed' ? num(p.housingHeatedSf) : null;
-    const grossSqFt: Sourced<number> | null = footprintSqFt
+    const grossSqFt: Sourced<number> | null = authored?.exteriorAsset
+      ? (portfolio ? { value: portfolio.enclosedHouseSf, authority: 'estimated' } : null)
+      : footprintSqFt
       ? {
           value:
             (authored ? num(p.homeGrossSf) : null) ??

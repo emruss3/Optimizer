@@ -4,6 +4,8 @@ blender -b --python-exit-code 1 --python render_placement_elevations.py -- PLACE
 Requires Blender with the Cycles CPU renderer. Writes WebP images. Set
 PORTFOLIO_ELEVATION_SAMPLES to use more Cycles samples.
 """
+import hashlib
+import json
 import os
 import pathlib
 import sys
@@ -14,6 +16,9 @@ root, *slugs = sys.argv[sys.argv.index('--') + 1:]
 root = pathlib.Path(root)
 output = root / 'elevations'
 output.mkdir(exist_ok=True)
+manifest=output/'manifest.json'
+entries=json.loads(manifest.read_text()) if manifest.exists() else {}
+digest=lambda path:hashlib.sha256(path.read_bytes()).hexdigest()
 faces = {'front': (0, -1), 'right': (1, 0), 'back': (0, 1), 'left': (-1, 0)}
 
 for entry in slugs:
@@ -58,3 +63,8 @@ for entry in slugs:
         key.rotation_euler = Vector((-x - y*.45, -y + x*.45, -.8)).to_track_quat('-Z', 'Y').to_euler()
         scene.render.filepath = str(output / f'{stem}-{face}.webp')
         bpy.ops.render.render(write_still=True)
+    entries[stem]={
+        'meshSha256':digest(root/f'{stem}.glb'),
+        'elevations':{face:digest(output/f'{stem}-{face}.webp') for face in faces},
+    }
+    manifest.write_text(json.dumps(entries,indent=2)+'\n')

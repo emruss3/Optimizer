@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Element } from '../../../engine/types';
+import { fetchPlanFinancials, financialsPlan } from '../api/planFinancials';
 import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import fixture from '../api/__fixtures__/delk-675423.json';
 import { createGroundFrame, pointInPolygon } from '../scene/frame';
@@ -10,6 +11,8 @@ import { MIDDLE_TENNESSEE_IDS } from './middleTennesseeDesigns';
 import { findHome, HOME_DESIGNS } from './originalDesigns';
 import { doorAnchors, wallsFor } from './drawings';
 import { PORTFOLIO_PLACEMENT_DESIGNS } from './portfolioPlacement';
+import { portfolioMeasurement } from './portfolioMeasurement';
+import { housePricingTakeoff } from './pricingTakeoff';
 import { homesSchedule } from './schedule';
 
 const frame = createGroundFrame(-9679825, 4334090);
@@ -76,7 +79,7 @@ describe('complete authored housing catalog', () => {
     }
   });
 
-  it.each(PORTFOLIO_PLACEMENT_DESIGNS)('places $name with its own mesh and refuses undersized or inaccessible lots', home => {
+  it.each(PORTFOLIO_PLACEMENT_DESIGNS)('places $name with its own mesh and refuses undersized or inaccessible lots', async home => {
     const side = home.parking === 'side';
     const rear = home.parking === 'rear';
     const width = home.id.includes('br02') ? 186 : home.id.includes('br01') ? 150 : side || home.exteriorAsset?.slug === 'gh01' ? 98 : 90;
@@ -91,9 +94,30 @@ describe('complete authored housing catalog', () => {
     const applied = commitConcept(home.id, house.id, elements, boundary, 49);
     if (!applied.ok) throw new Error(applied.reason);
     const selected = applied.elements.find(el => el.id === house.id)!;
-    // no registered floor plan: the area is measured from the released model (owner, 12-08: "Measure from 3D")
-    expect(selected.properties.housingHeatedSf).toBeGreaterThan(1000);
-    expect(selected.properties.housingHeatedSfBasis).toBe('measured from the 3D model');
+    const measure = portfolioMeasurement(home)!;
+    expect(selected.properties).toMatchObject({
+      housingHeatedSf: measure.conditionedSf,
+      homeGrossSf: measure.enclosedHouseSf,
+      housingGarageSf: expect.closeTo(measure.attachedGarageSf + measure.detachedGarageSf),
+      housingAreaBasis: 'revision-linked-schematic',
+    });
+    const reopened = applied.elements.map(el => el.id === selected.id
+      ? { ...el, properties: { ...el.properties, housingHeatedSf: 9999 } } : el);
+    expect(homesSchedule(reopened).all.heatedSf).toBe(measure.conditionedSf);
+    const inventory = housePricingTakeoff(reopened, 1);
+    expect(inventory).toMatchObject({
+      assignedHomes: 1, assignedHeatedSf: measure.conditionedSf, unassignedHomes: 0,
+      byDesign: [{ designId: home.id, version: home.modelRevision, basis: 'revision-linked-schematic' }],
+    });
+    const fin = financialsPlan({kind:'sf',units:1,houseInventory:inventory});
+    const priced = await fetchPlanFinancials(675423, fin!, {}, async (_fid, plan, options) => {
+      expect(options.home_sf).toBe(measure.conditionedSf);
+      return { available:true, units:1, budget:[{line:'Vertical construction',qty:Number(plan.home_sf)}] };
+    });
+    expect(priced).toMatchObject({available:true,budget:[{qty:measure.conditionedSf}]});
+    const archived = reopened.map(el => el.id === selected.id
+      ? { ...el, properties: { ...el.properties, housingAssetVersion: '1' } } : el);
+    expect(housePricingTakeoff(archived, 1)).toBeNull();
     expect(selected.properties.homeVehicle3857).toBeDefined();
     expect(applied.elements.some(e => e.name === 'Driveway' && e.id.startsWith(house.id + '-home-'))).toBe(true);
     expect(applied.elements.some(e => e.name === 'Walk' && e.id.startsWith(house.id + '-home-'))).toBe(true);
@@ -175,7 +199,7 @@ describe('complete authored housing catalog', () => {
   it('uses Warwick’s width-checked inward court, keeps its front drive, and retains older refits', () => {
     const lotId = 'warwick-lot', houseId = 'warwick-house';
     const lot = area(lotId, 'Lot 1', 'other', 0, 0, 102, 130, { homeSetbacksFt: setbacks });
-    const house = area(houseId, 'House 1', 'building', 8, 17, 88, 64, { house: true, lotId });
+    const house = area(houseId, 'House 1', 'building', 8, 17, 88, 79, { house: true, lotId });
     const road = area('warwick-street', 'Street', 'road', -10, -16, 122, 16);
     const alley = area('warwick-alley', 'Rear alley', 'road', -10, 130, 122, 16, {kind:'alley'});
     const connection = area('warwick-connector', 'Paved link', 'circulation', -10, -4, 8, 138);
@@ -198,7 +222,7 @@ describe('complete authored housing catalog', () => {
     expect(covers(40,-13.5,court)).toBe(true);
     expect(covers(40,-13.7,driveway)).toBe(true);
     expect(buildMassingData(current.elements).portfolioExteriors).toEqual([
-      expect.objectContaining({id:houseId,slug:'gh01',revision:'6'}),
+      expect.objectContaining({id:houseId,slug:'gh01',revision:'7'}),
     ]);
     const originalFront = commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40, '4');
     expect(originalFront.ok).toBe(true);

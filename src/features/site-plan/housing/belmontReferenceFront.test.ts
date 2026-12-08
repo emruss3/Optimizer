@@ -60,7 +60,8 @@ describe('Belmont Terrace reference-informed depth', () => {
     const old=findAuthoredHome(id,'4')!, current=findAuthoredHome(id)!;
     expect(old.modelRevision).toBe('4');
     expect(findAuthoredHome(id,'5')?.modelRevision).toBe('5');
-    expect(current.modelRevision).toBe('6');
+    expect(findAuthoredHome(id,'6')?.modelRevision).toBe('6');
+    expect(current.modelRevision).toBe('7');
     expect(current.volumes).toEqual(old.volumes);
     for(const k of ['entry','garage','screen','court'] as const)
       expect(current.exteriorAsset?.[k]).toEqual(old.exteriorAsset?.[k]);

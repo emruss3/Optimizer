@@ -36,7 +36,7 @@ it('raises the right Tudor roof but keeps the existing maximum height and exact 
   expect(current.right).toBeLessThan(current.left);
   const id = 'tn-middle-gh01-v1';
   const previous = findAuthoredHome(id, '5')!;
-  const active = findAuthoredHome(id)!;
+  const active = findAuthoredHome(id,'6')!;
   expect(active.modelRevision).toBe('6');
   expect(active.volumes).toEqual(previous.volumes);
   for (const key of ['entry', 'garage', 'court', 'screen', 'heightFt'] as const)
