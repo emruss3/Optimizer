@@ -178,8 +178,20 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     }
   });
   const pondCentre = (input.ponds ?? []).filter(r => r.length >= 3).map(r => r.reduce<P>((t, p) => [t[0] + p[0] / r.length, t[1] + p[1] / r.length], [0, 0]));
-  const low = lowest as { at: P; z: number } | null;
-  const outfall: P[] | null = low && pondCentre.length ? [low.at, pondCentre.reduce((b, c) => (len(c, low.at) < len(b, low.at) ? c : b))] : null;
+  // the outfall leaves the storm trunk where it passes nearest a pond and runs to the pond's edge: the pipe stays in the
+  // streets as long as it can (a run from the lowest inlet straight to the pond's middle crossed lots). The trunk is laid
+  // to fall toward that point; its depth is the engineer's.
+  void lowest;
+  let outfall: P[] | null = null, outfallLen = Infinity;
+  (input.ponds ?? []).filter(r => r.length >= 3).forEach((ring, k) => {
+    const n = nearestOn(trunks, pondCentre[k]!);
+    if (!n) return;
+    const closed = [...ring, ring[0]!];
+    const edge = nearestOn([closed], n.at);
+    if (!edge) return;
+    const d = len(n.at, edge.at);
+    if (d < outfallLen) { outfallLen = d; outfall = [n.at, edge.at]; }
+  });
 
   // manholes at both ends, at bends and at most every manhole spacing; hydrants at the hydrant spacing
   const mhStep = rules.manholeSpacingFt * FT, hyStep = rules.hydrantSpacingFt * FT;

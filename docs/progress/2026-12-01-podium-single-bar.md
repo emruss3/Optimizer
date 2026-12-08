@@ -690,3 +690,15 @@ Owner: "You should be checking other sites too, not just this one."
   line; the public main's depth is not on record, so their gravity check says so). A home uses its new street's mains
   whenever one is within 150 ft; a first cut that compared distances put 14 of Osage's 24 lots on the public street
   because their back corners were nearer the frontage, and was corrected before shipping.
+
+## 2026-12-08 · Short walls at the property line; storm outfall from the nearest trunk point
+
+- At the property line a tie-in cut off by the line is now a short wall wherever the step is steeper than the tie-in
+  slope (it was left as over-steep ground under the 2-ft wall threshold). Osage: 8 -> 15 walls, the new ones short.
+  4255 Brick Church still reads 4.2% steeper than 3:1: its steep cells sit where the held-out hillside (natural ground
+  to 78%) meets the line, where the wall finder and the tie-in check measure "steeper than natural" differently. Open.
+- The storm outfall leaves the trunk at its point nearest the pond and runs to the pond's edge (it ran from the lowest
+  inlet straight to the pond's middle, across lots). Osage 655 -> 35 ft, Bowfield 723 -> 117, Hills 252 -> 76, Eatons
+  Creek 382 -> 302.
+- Grading view re-checked on eight sites: nothing graded off the property, the disturbed area inside each parcel, and
+  the pro forma sent exactly the Grading view's quantities on every one.

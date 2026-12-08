@@ -62,6 +62,10 @@ describe('the utilities plan', () => {
     expect(withPond.storm.outfall).not.toBeNull();
     expect(withPond.checks.find(c => c.id === 'storm.outfall')!.pass).toBe(true);
     expect(withPond.quantities.stormPipeLf).toBeGreaterThan(plan.quantities.stormPipeLf);
+    // the outfall leaves the trunk at its point nearest the pond and stops at the pond's edge (x = 220)
+    const [from, to] = withPond.storm.outfall!;
+    expect(from![0]).toBeCloseTo(200, 0);
+    expect(to![0]).toBeCloseTo(220, 6);
   });
 
   it('lights the street at both ends and at most every 150 ft, alternating sides', () => {
