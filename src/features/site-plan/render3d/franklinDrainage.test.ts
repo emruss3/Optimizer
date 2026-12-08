@@ -106,7 +106,9 @@ describe('Franklin V4 drainage and material geometry', () => {
       expect(selected?.normalTexture).toBeTruthy();
       expect(selected?.pbrMetallicRoughness?.baseColorTexture).toBeTruthy();
     }
-    const current = findHome(`tn-middle-${slug}-v1`)!;
+    // the release this check was written for, kept as an archived identity once a later release became current
+    // (0d08073 moved Conar to v7 and Hardeman to v5); its drainage and footprint are what is checked here
+    const current = findAuthoredHome(findHome(`tn-middle-${slug}-v1`)!.id, String(version))!;
     const archived = findAuthoredHome(current.id,'3')!;
     expect(current.modelRevision).toBe(String(version));
     expect(archived.modelRevision).toBe('3');

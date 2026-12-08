@@ -260,6 +260,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // maps it; until then this direct fetch powers street-edge-first massing,
   // the landlocked banner, and curb-cut suppression.
   const [frontage, setFrontage] = useState<ParcelFrontage | null>(null);
+  // the parcel's street frontage in the 3D model's local metres: where an infill home's services meet the public mains
+  const frontageLocal = useCallback((data: { toLocal: (p: number[]) => number[] }): Array<Array<[number, number]>> => {
+    const g = frontage?.primary?.geom_2274 as { type?: string; coordinates?: number[][] } | undefined;
+    if (!g || g.type !== 'LineString' || !g.coordinates || g.coordinates.length < 2) return [];
+    try { return [line2274To3857(g.coordinates as never).map(p => { const q = data.toLocal(p as number[]); return [q[0] ?? 0, q[1] ?? 0] as [number, number]; })]; } catch { return []; }
+  }, [frontage]);
   const frontageRef = useRef<ParcelFrontage | null>(null);
   frontageRef.current = frontage;
   // WO3: the massing program (composition directive + rationale). Brief-first
@@ -2508,6 +2514,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               void fetchSfAiDesign(fid, opt).then(async ai => {
                 if (ai?.picked !== 'model') return;
                 if (!planRequests.isCurrent(ticket, fid)) return;
+                // only over the engine's default plan: a pattern the competition put on the sheet (0 24th Ave N: a
+                // 20-lot neighborhood plan over a 15-lot default) or the user's own choice is never replaced by fewer lots
+                if (sfV1ShownRef.current !== 'loop') return;
+                if ((ai.lots ?? 0) < (sfV1DefaultRespRef.current?.lots ?? 0)) return;
                 if (ownsPlan(planCommittedRef.current, engineElementsRef.current, elementsRef.current)) return;
                 const again = await fetchSfV1Plan(fid, opt);
                 if (!again || !planRequests.isCurrent(ticket, fid)) return;
@@ -4534,7 +4544,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     let live = true;
     (async () => {
       try {
-        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, { siteTakeoff }, data] = await Promise.all([
+        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, { siteTakeoff, planUtilities }, data] = await Promise.all([
           import('./render3d/terrain'),
           import('./render3d/gradingReport'),
           import('./render3d/siteTakeoff'),
@@ -4548,7 +4558,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         if (import.meta.env.DEV) (window as unknown as { __proformaEarthwork?: unknown }).__proformaEarthwork = { revision: scene.identity.planRevision ?? null, earthworkCy: moved, wallFaceSf: takeoff.face_sf, earth };
         // cut and fill go separately: the pro forma prices the cut as excavation and the net import as borrow (owner, 12-08)
         // the plan's own site quantities: the pro forma itemizes sitework from them (owner, 12-08: "Itemize from the plan")
-        const site = grade ? siteTakeoff(data, grade) : null;
+        const site = grade ? siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontageLocal(data))) : null;
         if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 || site ? { face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
           ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) } : null);
       } catch (err) {
@@ -4557,7 +4567,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       }
     })();
     return () => { live = false; };
-  }, [scene, topo, sheetModelData]);
+  }, [scene, topo, sheetModelData, frontageLocal]);
   // The proforma of the plan on the sheet (platform financials, 11-30): priced by the engine on request, again when the
   // options change; the plan's own count is the drawn one, the panel shows the financed count beside it
   const [fittedPricingKey, setFittedPricingKey]=useState<string|null>(null);
@@ -4732,7 +4742,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         if (viewMode === 'utilities') {
           const [{ planUtilities }, { fetchSiteRates }] = await Promise.all([import('./render3d/siteTakeoff'), import('./api/siteRates')]);
           const label = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, '');
-          const plan = planUtilities(data, grade, label);
+          const plan = planUtilities(data, grade, label, frontageLocal(data));
           const rates = await fetchSiteRates();
           if (live && plan) setUtilitiesState({ status: 'done', report, plan, rates: rates?.rates ?? null, sitework: siteworkAllowance, priced: pricedUtilities });
         }
@@ -4744,7 +4754,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       }
     })();
     return () => { live = false; };
-  }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities]);
+  }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities, frontageLocal]);
   useEffect(() => {
     if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
     const fid = contextOgcFid;
