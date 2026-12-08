@@ -1,0 +1,211 @@
+/**
+ * The grading, measured (owner, 12-07: "Should we add an entire cut/fill module/view that shows this so that we know
+ * what's happening and that it's actually working correctly?"). Everything here is read off the finished surface the
+ * 3D draws (render3d/terrain gradeMassingSite) against the surveyed ground, so the numbers and the picture are one
+ * thing; the engine's own figures (fn_sf_v1_plan_core grading) sit beside them for reconciliation.
+ */
+import type { Grade, GradeWall, Terrain } from './terrain';
+import { earthworkTakeoff, type Earthwork } from './streetProfileReport';
+import { STREET_STANDARDS } from './streetDesign';
+
+const FT = 0.3048;
+
+type Ring = Array<[number, number]>;
+export interface GradingInput {
+  existing: Pick<Terrain, 'heightAt' | 'zeroFt'>;
+  grade: Pick<Grade, 'terrain' | 'pads' | 'padList' | 'profiles' | 'walls'>;
+  polygons: ReadonlyArray<{ id?: string; kind?: string; building?: unknown; polygon: number[][][] }>;
+  /** walk ribbons: street sidewalks and walks around buildings (local metres) */
+  walks?: ReadonlyArray<{ id?: string; path: number[][]; widthM: number }>;
+  /** the engine's finished pad elevations, feet, by building id */
+  enginePadFt?: Readonly<Record<string, number>>;
+  engine?: EngineGradingSummary | null;
+  name?: (id: string) => string;
+  /** $ per CY of earthwork and per SF of retaining-wall face (the site cost set's rates) */
+  rates?: { excavationCy: number; wallFaceSf: number };
+}
+
+/** The engine's grading totals as the plan reports them. */
+export interface EngineGradingSummary {
+  cutCy: number | null; fillCy: number | null; netCy: number | null;
+  maxCutFt: number | null; maxFillFt: number | null; wallCount: number | null; gradedAc: number | null;
+}
+
+export interface GradingCheck { id: string; label: string; value: string; limit: string; pass: boolean; detail?: string }
+export interface DriveProfile { id: string; label: string; lengthFt: number; riseFt: number; maxGradePct: number; stations: Array<{ ft: number; existingFt: number; finishedFt: number }> }
+export interface WalkReading { id: string; maxRunningPct: number; maxCrossPct: number; steps: number; worstCrossAt?: [number, number]; stepsAt?: Array<[number, number]> }
+export interface PadReading { id: string; label: string; engineFt: number | null; modelFt: number; existingLowFt: number; existingHighFt: number; cutFt: number; fillFt: number }
+
+export interface GradingReport {
+  /** finished minus existing on a regular grid, metres (NaN outside the work) */
+  map: { x0: number; y0: number; cellM: number; nx: number; ny: number; depthM: Float32Array };
+  earthwork: Earthwork;
+  pads: PadReading[];
+  drives: DriveProfile[];
+  walks: WalkReading[];
+  walls: Array<GradeWall & { cost: number | null; engineering: boolean }>;
+  tieIn: { maxSlopePct: number; steepShare: number };
+  streets: Array<{ id: string; maxGradePct: number }>;
+  checks: GradingCheck[];
+  reconciliation: Array<{ label: string; engine: string; model: string; agrees: boolean | null }>;
+  costs: { earthwork: number | null; walls: number | null };
+  /** the plan drawn over the map: buildings, paving and the rest */
+  outlines: Array<{ kind: 'building' | 'paved' | 'other'; ring: Ring }>;
+}
+
+const inside = (x: number, y: number, r: Ring) => {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [xi, yi] = r[i]!, [xj, yj] = r[j]!;
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+};
+const ringOf = (p: { polygon: number[][][] }): Ring => (p.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
+const round1 = (v: number) => Math.round(v * 10) / 10;
+const PAVED = new Set(['street', 'alley', 'road', 'driveway', 'drive', 'walk', 'parking', 'parking-aisle', 'parking-bay', 'circulation']);
+
+export function gradingReport(input: GradingInput): GradingReport {
+  const std = STREET_STANDARDS;
+  const finished = input.grade.terrain, existing = input.existing;
+  const fz = (x: number, y: number) => finished.heightAt(x, y), ez = (x: number, y: number) => existing.heightAt(x, y);
+  const toFt = (m: number) => existing.zeroFt + m / FT;
+  const name = input.name ?? ((id: string) => id);
+  const work = input.polygons.filter(p => (p.polygon[0]?.length ?? 0) >= 3);
+  const rings = work.map(ringOf);
+  const buildings = work.filter(p => p.building).map(p => ({ id: String(p.id ?? ''), ring: ringOf(p) }));
+  const paved = work.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(ringOf);
+  const streets = work.filter(p => !p.building && ['street', 'alley', 'road'].includes(p.kind ?? '')).map(ringOf);
+  const pts = rings.flat();
+  const reach = std.tieInReachM;
+
+  // the cut/fill map: finished minus existing over the work and its tie-in reach, at most ~160k cells
+  const x0 = pts.length ? Math.min(...pts.map(p => p[0])) - reach : 0, x1 = pts.length ? Math.max(...pts.map(p => p[0])) + reach : 0;
+  const y0 = pts.length ? Math.min(...pts.map(p => p[1])) - reach : 0, y1 = pts.length ? Math.max(...pts.map(p => p[1])) + reach : 0;
+  const cellM = Math.max(2, Math.sqrt(((x1 - x0) * (y1 - y0)) / 160_000));
+  const nx = Math.max(1, Math.ceil((x1 - x0) / cellM)), ny = Math.max(1, Math.ceil((y1 - y0) / cellM));
+  const depthM = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const x = x0 + (i + 0.5) * cellM, y = y0 + (j + 0.5) * cellM;
+    depthM[j * nx + i] = fz(x, y) - ez(x, y);
+  }
+
+  const earthwork = earthworkTakeoff(existing, finished, rings, streets);
+
+  // pads: the 3D's level against the engine's
+  const pads: PadReading[] = input.grade.padList.map(p => ({
+    id: p.building, label: name(p.building), engineFt: input.enginePadFt?.[p.building] ?? null, modelFt: p.pad_elevation_ft,
+    existingLowFt: p.lowest_ground_ft, existingHighFt: p.highest_ground_ft, cutFt: p.deepest_cut_ft, fillFt: p.deepest_fill_ft,
+  }));
+
+  // driveways: along each drive from its street end to the house it serves, on the finished surface
+  const drives: DriveProfile[] = [];
+  work.filter(p => !p.building && (p.kind === 'driveway' || p.kind === 'drive') && !String(p.id ?? '').startsWith('illustration:')).forEach(p => {
+    const r = ringOf(p);
+    const cx = r.reduce((t, q) => t + q[0], 0) / r.length, cy = r.reduce((t, q) => t + q[1], 0) / r.length;
+    const house = buildings.map(b => ({ b, d: Math.min(...b.ring.map(q => Math.hypot(q[0] - cx, q[1] - cy))) })).sort((a, b) => a.d - b.d)[0];
+    if (!house) return;
+    const hx = house.b.ring.reduce((t, q) => t + q[0], 0) / house.b.ring.length, hy = house.b.ring.reduce((t, q) => t + q[1], 0) / house.b.ring.length;
+    let ux = hx - cx, uy = hy - cy; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+    const s = r.map(q => (q[0] - cx) * ux + (q[1] - cy) * uy);
+    const s0 = Math.min(...s), s1 = Math.max(...s), len = s1 - s0;
+    if (len < 2) return;
+    const stations: DriveProfile['stations'] = [];
+    for (let t = 0.5; t <= len - 0.5 + 1e-6; t += 1) {
+      const x = cx + ux * (s0 + t), y = cy + uy * (s0 + t);
+      stations.push({ ft: round1(t / FT), existingFt: round1(toFt(ez(x, y))), finishedFt: round1(toFt(fz(x, y))) });
+    }
+    let maxG = 0;
+    for (let k = 3; k < stations.length; k++) maxG = Math.max(maxG, Math.abs(stations[k]!.finishedFt - stations[k - 3]!.finishedFt) / Math.max(0.1, stations[k]!.ft - stations[k - 3]!.ft));
+    if (stations.length >= 2 && stations.length < 4) maxG = Math.abs(stations[stations.length - 1]!.finishedFt - stations[0]!.finishedFt) / Math.max(0.1, stations[stations.length - 1]!.ft - stations[0]!.ft);
+    drives.push({ id: String(p.id ?? ''), label: name(house.b.id), lengthFt: round1(len / FT), riseFt: round1(stations.length ? stations[stations.length - 1]!.finishedFt - stations[0]!.finishedFt : 0), maxGradePct: round1(maxG * 100), stations });
+  });
+
+  // walks: running grade along, cross-slope across, and steps (a jump of 10 cm or more in half a metre)
+  const walks: WalkReading[] = (input.walks ?? []).flatMap((w, wi) => {
+    const path = w.path.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]);
+    if (path.length < 2 || !(w.widthM > 0.6)) return [];
+    let run = 0, cross = 0, steps = 0, worstCrossAt: [number, number] | undefined; const stepsAt: Array<[number, number]> = [];
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1]!, b = path[i]!, dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+      if (len < 0.5) continue;
+      const ux = dx / len, uy = dy / len, half = w.widthM / 2 - 0.1;
+      let prev: number | null = null;
+      for (let t = 0; t <= len + 1e-6; t += 0.5) {
+        const x = a[0] + ux * t, y = a[1] + uy * t, z = fz(x, y);
+        if (prev != null) { const dz = Math.abs(z - prev); if (dz >= 0.1) { steps++; if (stepsAt.length < 8) stepsAt.push([x, y]); } else run = Math.max(run, dz / 0.5); }
+        prev = z;
+        const zl = fz(x - uy * half, y + ux * half), zr = fz(x + uy * half, y - ux * half);
+        // across the walk, away from a bend (at a sharp corner the line across lands on the street, not the walk)
+        if (t < w.widthM || t > len - w.widthM) continue;
+        const c = Math.abs(zl - zr) / (2 * half);
+        if (c > cross) { cross = c; worstCrossAt = [x, y]; }
+      }
+    }
+    return [{ id: String(w.id ?? `walk-${wi}`), maxRunningPct: round1(run * 100), maxCrossPct: round1(cross * 100), steps, ...(worstCrossAt ? { worstCrossAt } : {}), ...(stepsAt.length ? { stepsAt } : {}) }];
+  });
+
+  // the tie-in slopes: the finished ground off the paving and the pads, steeper than 3:1 (walls excepted)
+  const wallSegs = (input.grade.walls ?? []).flatMap(w => w.path.slice(1).map((b, i) => [w.path[i]!, b] as const));
+  const nearWall = (x: number, y: number) => wallSegs.some(([a, b]) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+    return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t) < 1.5;
+  });
+  let steep = 0, open = 0, maxSlope = 0;
+  const limit = 1 / std.tieInRun + 0.03;
+  for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const k = j * nx + i;
+    if (Math.abs(depthM[k]!) < 0.05) continue; // untouched ground is not a tie-in
+    const x = x0 + (i + 0.5) * cellM, y = y0 + (j + 0.5) * cellM;
+    if (buildings.some(b => inside(x, y, b.ring)) || paved.some(r => inside(x, y, r)) || nearWall(x, y)) continue;
+    const gx = (fz(x + cellM, y) - fz(x - cellM, y)) / (2 * cellM), gy = (fz(x, y + cellM) - fz(x, y - cellM)) / (2 * cellM);
+    const slope = Math.hypot(gx, gy);
+    open++; if (slope > limit) steep++;
+    maxSlope = Math.max(maxSlope, slope);
+  }
+
+  const streetsOut = (input.grade.profiles ?? []).map(p => ({ id: p.id, maxGradePct: round1(p.maxGrade * 100) }));
+  const rates = input.rates;
+  const walls = (input.grade.walls ?? []).map(w => ({ ...w, cost: rates ? Math.round(w.face_sf * rates.wallFaceSf) : null, engineering: w.height_ft > 4 }));
+  const moved = Math.max(earthwork.cutCy, earthwork.fillCy);
+  const costs = { earthwork: rates ? Math.round(moved * rates.excavationCy) : null, walls: rates ? walls.reduce((t, w) => t + (w.cost ?? 0), 0) : null };
+
+  const worstDrive = drives.reduce((m, d) => Math.max(m, d.maxGradePct), 0);
+  const worstStreet = streetsOut.reduce((m, s) => Math.max(m, s.maxGradePct), 0);
+  const worstCross = walks.reduce((m, w) => Math.max(m, w.maxCrossPct), 0);
+  const worstRun = walks.reduce((m, w) => Math.max(m, w.maxRunningPct), 0);
+  const walkSteps = walks.reduce((t, w) => t + w.steps, 0);
+  const tall = walls.filter(w => w.engineering);
+  const padMismatch = pads.filter(p => p.engineFt != null && Math.abs(p.engineFt - p.modelFt) > 0.15);
+  const checks: GradingCheck[] = [
+    { id: 'street.grade', label: 'Street grade', value: streetsOut.length ? `${worstStreet}% steepest` : 'no designed streets', limit: `${Math.round(std.maxGrade * 100)}% max`, pass: worstStreet <= std.maxGrade * 100 + 0.05 },
+    { id: 'drive.grade', label: 'Driveway grade', value: drives.length ? `${worstDrive}% steepest of ${drives.length}` : 'no driveways', limit: `${Math.round(std.driveMaxGrade * 100)}% max`, pass: worstDrive <= std.driveMaxGrade * 100 + 0.5,
+      detail: drives.filter(d => d.maxGradePct > std.driveMaxGrade * 100 + 0.5).map(d => `${d.label} ${d.maxGradePct}%`).join(', ') || undefined },
+    { id: 'walk.cross', label: 'Sidewalk cross-slope', value: walks.length ? `${worstCross}% steepest` : 'no walks', limit: '2% max', pass: worstCross <= 2.5 },
+    { id: 'walk.running', label: 'Sidewalk running grade', value: walks.length ? `${worstRun}% steepest` : 'no walks', limit: `${Math.round(std.maxGrade * 100)}% (the street's)`, pass: worstRun <= std.maxGrade * 100 + 0.5 },
+    { id: 'walk.steps', label: 'Steps in walks and sidewalks', value: `${walkSteps} found`, limit: 'none', pass: walkSteps === 0 },
+    { id: 'tie.slope', label: `Tie-in slopes (${std.tieInRun}:1)`, value: open ? `${Math.round((steep / open) * 1000) / 10}% of graded ground steeper` : 'no tie-ins', limit: 'none steeper, walls excepted', pass: open === 0 || steep / open < 0.02 },
+    { id: 'wall.height', label: 'Retaining walls over 4 ft', value: `${tall.length} of ${walls.length}`, limit: 'engineered design required', pass: tall.length === 0, detail: tall.length ? `tallest ${Math.max(...tall.map(w => w.height_ft))} ft` : undefined },
+    { id: 'pad.engine', label: 'Pads at the engine elevation', value: pads.some(p => p.engineFt != null) ? `${pads.length - padMismatch.length} of ${pads.length}` : 'engine gave none', limit: 'within 0.15 ft', pass: padMismatch.length === 0,
+      detail: padMismatch.length ? 'the rest are set from the street drawn here: the engine set them from its own street, and they would need driveways steeper than 12%' : undefined },
+    { id: 'earth.balance', label: 'Earthwork balance', value: earthwork.netCy === 0 ? 'balanced' : earthwork.netCy > 0 ? `${earthwork.netCy.toLocaleString()} CY to import` : `${(-earthwork.netCy).toLocaleString()} CY to export`, limit: 'reported', pass: true },
+  ];
+
+  const e = input.engine;
+  const fmt = (v: number | null | undefined, unit: string) => v == null ? '—' : `${Math.round(v).toLocaleString()} ${unit}`;
+  const near = (a: number | null | undefined, b: number, tol: number) => a == null ? null : Math.abs(a - b) <= Math.max(tol, Math.abs(b) * 0.25);
+  // the deepest cut and fill anywhere on the finished surface (the engine reports its own the same way)
+  let lowest = 0, highest = 0;
+  for (const v of depthM) { if (v < lowest) lowest = v; if (v > highest) highest = v; }
+  const maxCut = -lowest / FT, maxFill = highest / FT;
+  const reconciliation = [
+    { label: 'Cut', engine: fmt(e?.cutCy, 'CY'), model: fmt(earthwork.cutCy, 'CY'), agrees: near(e?.cutCy, earthwork.cutCy, 50) },
+    { label: 'Fill', engine: fmt(e?.fillCy, 'CY'), model: fmt(earthwork.fillCy, 'CY'), agrees: near(e?.fillCy, earthwork.fillCy, 50) },
+    { label: 'Deepest cut', engine: e?.maxCutFt == null ? '—' : `${e.maxCutFt} ft`, model: `${round1(maxCut)} ft`, agrees: near(e?.maxCutFt, maxCut, 1) },
+    { label: 'Deepest fill', engine: e?.maxFillFt == null ? '—' : `${e.maxFillFt} ft`, model: `${round1(maxFill)} ft`, agrees: near(e?.maxFillFt, maxFill, 1) },
+    { label: 'Retaining walls', engine: e?.wallCount == null ? '—' : String(e.wallCount), model: String(walls.length), agrees: e?.wallCount == null ? null : walls.length <= e.wallCount },
+    { label: 'Pads at the engine elevation', engine: String(pads.filter(p => p.engineFt != null).length), model: String(pads.length - padMismatch.length), agrees: padMismatch.length === 0 },
+  ];
+  const outlines = work.map(p => ({ kind: (p.building ? 'building' : PAVED.has(p.kind ?? '') ? 'paved' : 'other') as 'building' | 'paved' | 'other', ring: ringOf(p) }));
+  return { outlines, map: { x0, y0, cellM, nx, ny, depthM }, earthwork, pads, drives, walks, walls, tieIn: { maxSlopePct: round1(maxSlope * 100), steepShare: open ? steep / open : 0 }, streets: streetsOut, checks, reconciliation, costs };
+}

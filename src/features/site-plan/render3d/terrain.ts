@@ -444,6 +444,8 @@ export interface EngineGrading {
   walls?: ReadonlyArray<{ id?: string; path: number[][]; heightM: number }>;
 }
 
+const centroidOf = (r: Array<[number, number]>): [number, number] => [r.reduce((t, q) => t + q[0], 0) / r.length, r.reduce((t, q) => t + q[1], 0) / r.length];
+
 /** A building's pad at the engine's finished elevation where it gave one (metres above the model's zero). */
 function enginePad(survey: Terrain, id: string, fallback: number, engine?: EngineGrading): number {
   const ft = engine?.padFt?.[id];
@@ -516,8 +518,10 @@ export function gradeMassingSite(data: MassingData): Grade | null {
   const lines = (data.streetLines ?? []).filter(l => l.path.length >= 2).map(l => ({ id: l.id, line: l.path.map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]), ...(l.privateLane ? { privateLane: true } : {}) }));
   if (lines.length) {
     const streets = data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3);
-    const others = data.polygons.filter(q => graded(q) && !['street', 'alley', 'road'].includes(q.kind ?? '')).map(ring).filter(r => r.length >= 3);
-    return gradeDesigned(data.terrain, buildings, streets, others, lines, STREET_STANDARDS, engine);
+    const isDrive = (q: { kind?: string }) => q.kind === 'driveway' || q.kind === 'drive';
+    const others = data.polygons.filter(q => graded(q) && !['street', 'alley', 'road'].includes(q.kind ?? '') && !isDrive(q)).map(ring).filter(r => r.length >= 3);
+    const drives = data.polygons.filter(q => graded(q) && isDrive(q)).map(ring).filter(r => r.length >= 3);
+    return gradeDesigned(data.terrain, buildings, streets, others, lines, STREET_STANDARDS, engine, drives);
   }
   return gradeSite(data.terrain, buildings, paved, data.structures ?? [], engine);
 }
@@ -555,7 +559,7 @@ function apronAt(buildings: Array<{ ring: Array<[number, number]>; apronM?: numb
 export function gradeDesigned(
   survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>,
   streets: Array<Array<[number, number]>>, others: Array<Array<[number, number]>>, lines: Array<{ id: string; line: Array<[number, number]>; privateLane?: boolean }>,
-  std = STREET_STANDARDS, engine?: EngineGrading,
+  std = STREET_STANDARDS, engine?: EngineGrading, drives: Array<Array<[number, number]>> = [],
 ): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
@@ -601,13 +605,22 @@ export function gradeDesigned(
     if (d > std.tieInReachM * 2) return g;
     const front = { z: at.z, d };
     const rule = front.z + std.padRiseM + std.padRisePct * front.d;
-    const top = front.z + std.driveMaxGrade * Math.max(front.d, 1);
-    if (g >= rule) return Math.min(g, top);
-    return rule - g <= std.padFillMaxM ? rule : g;
+    // the driveway runs from the back of the sidewalk to the house, not from the centreline: the steepest pad it serves
+    // at 12% is measured over that run (it was measured from the centreline, about twice the drive)
+    const edge = Math.min(...b.ring.map(v => street(v[0], v[1]).dOut).filter(Number.isFinite));
+    const run = Math.max(1, (Number.isFinite(edge) ? edge : front.d) - std.verge.widthM);
+    const vergeTop = front.z + std.curbM + std.verge.slope * std.verge.widthM;
+    const top = vergeTop + std.driveMaxGrade * run, bottom = vergeTop - std.driveMaxGrade * run;
+    const own = Math.max(bottom, g >= rule ? Math.min(g, top) : rule - g <= std.padFillMaxM ? rule : g);
+    // the engine graded the lots itself (its pads, drives at 12% or less, walls where tie-ins do not meet): its pad
+    // stands where it gave one, as long as the driveway from the street built here stays within the 12% limit. The engine
+    // set it from its own street, which can be far steeper than the profile drawn here (2601 Osage, an override plan:
+    // streets at 31.6% in the engine, 10% here, driveways at up to 32% to the engine's pads)
+    const eng = enginePad(survey, b.id, Number.NaN, engine);
+    return Number.isFinite(eng) && eng <= top + 0.05 && eng >= bottom - 0.05 ? eng : own;
   });
-  // the engine graded the lots itself (its pads, drives at 12% or less, walls where tie-ins do not meet): its pad
-  // elevations stand where it gave them
-  buildings.forEach((b, i) => { level[i] = enginePad(survey, b.id, level[i]!, engine); });
+  // a house with no street in reach keeps the engine's pad where it gave one
+  buildings.forEach((b, i) => { if (!nearestStation(profiles, ...centroidOf(b.ring))) level[i] = enginePad(survey, b.id, level[i]!, engine); });
   const pads = new Map<string, number>();
   buildings.forEach((b, i) => pads.set(b.id, level[i]!));
   const bboxes = buildings.map(b => [Math.min(...b.ring.map(q => q[0])), Math.max(...b.ring.map(q => q[0])), Math.min(...b.ring.map(q => q[1])), Math.max(...b.ring.map(q => q[1]))] as const);
@@ -620,6 +633,28 @@ export function gradeDesigned(
   const ground = allWork.length ? roughGraded(survey, wx0, wx1, wy0, wy1) : (x: number, y: number) => survey.heightAt(x, y);
   const lots = pavedPlanes(ground, others);
   const onApron = apronAt(buildings, bboxes);
+  // Each driveway is one ramp, from the back of the sidewalk at its street end to its house's pad (owner, 12-07: "You
+  // wouldn't build streets/driveways/sidewalks like this. You would grade them out"): it used to be a plane fitted to the
+  // ground under it, which stood above or below the sidewalk where it crossed it.
+  const verge = (ns: { z: number } | null, dOut: number) => ns ? ns.z + std.curbM + std.verge.slope * Math.max(0, Math.min(dOut, std.verge.widthM)) : null;
+  const ramps = drives.map(r => {
+    const cx = r.reduce((t, q) => t + q[0], 0) / r.length, cy = r.reduce((t, q) => t + q[1], 0) / r.length;
+    let bi = -1, bd = Infinity;
+    buildings.forEach((b, i) => { const d = awayFrom(cx, cy, b.ring); if (d < bd) { bd = d; bi = i; } });
+    const box = [Math.min(...r.map(q => q[0])), Math.max(...r.map(q => q[0])), Math.min(...r.map(q => q[1])), Math.max(...r.map(q => q[1]))] as const;
+    if (bi < 0 || bd > reach) return { ring: r, box, z: null as ((x: number, y: number) => number) | null };
+    const hb = buildings[bi]!, hx = hb.ring.reduce((t, q) => t + q[0], 0) / hb.ring.length, hy = hb.ring.reduce((t, q) => t + q[1], 0) / hb.ring.length;
+    let ux = hx - cx, uy = hy - cy; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+    const s = r.map(q => (q[0] - cx) * ux + (q[1] - cy) * uy), s0 = Math.min(...s), s1 = Math.max(...s);
+    // the street end: the verge's back edge there, else the ground
+    const fx = cx + ux * s0, fy = cy + uy * s0, st = street(fx, fy);
+    const ns = Number.isFinite(st.dOut) ? nearestStation(profiles, fx, fy) : null;
+    const zA = (ns && st.dOut <= std.verge.widthM + 1 ? verge(ns, std.verge.widthM) : null) ?? ground(fx, fy), zB = level[bi]!;
+    // the ramp starts at the back of the sidewalk (the drive's first stretch is the verge's, held at its grade)
+    const sStart = Math.min(s1 - 0.5, s0 + (ns && Number.isFinite(st.dOut) ? Math.max(0, std.verge.widthM - Math.max(0, st.dOut)) : 0));
+    const len = Math.max(0.5, s1 - sStart);
+    return { ring: r, box, z: (x: number, y: number) => zA + (zB - zA) * Math.max(0, Math.min(1, ((x - cx) * ux + (y - cy) * uy - sStart) / len)) };
+  });
   const designed = (x: number, y: number): number => {
     const e = ground(x, y);
     const st = street(x, y);
@@ -631,6 +666,12 @@ export function gradeDesigned(
     for (let i = 0; i < buildings.length; i++) {
       const b = bboxes[i]!;
       if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, buildings[i]!.ring)) return level[i]!;
+    }
+    // the curb, the sidewalk and the planting strip hold their grade through every driveway that crosses them
+    if (ns && st.dOut <= std.verge.widthM) return verge(ns, st.dOut)!;
+    for (const d of ramps) {
+      const b = d.box;
+      if (d.z && x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, d.ring)) return d.z(x, y);
     }
     for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
       const b = g.boxes[i]!;
@@ -647,6 +688,12 @@ export function gradeDesigned(
       if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
       const d = awayFrom(x, y, g.rings[i]!);
       if (d <= reach) hold(g.z(x, y), d);
+    }
+    for (const r of ramps) {
+      const b = r.box;
+      if (!r.z || x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
+      const d = awayFrom(x, y, r.ring);
+      if (d <= reach) hold(r.z(x, y), d);
     }
     if (ns && st.dOut <= std.verge.widthM + reach) hold(ns.z + std.curbM + std.verge.slope * std.verge.widthM, st.dOut - std.verge.widthM);
     for (let i = 0; i < buildings.length; i++) {

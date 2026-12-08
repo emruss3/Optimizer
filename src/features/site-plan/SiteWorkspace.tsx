@@ -1,3 +1,4 @@
+import GradingPanel, { type GradingState } from './ui/GradingPanel';
 import { apartmentFloorplateBrief, type ApartmentFloorplateBrief } from './api/apartmentFloorplateBrief';
 import { apartmentFitTakeoff } from './render3d/apartmentFitTakeoff';
 import { unitCap, rezoneUnitCap } from './ui/overviewLimits';
@@ -4538,6 +4539,39 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const { restoreLegacy, current: v5Current, rental: v5Overrides, sale: fsOverrides, setCurrent: setV5Current,
     setRental: setV5Overrides, setSale: setFsOverrides } = usePlanScenario(contextOgcFid, scenarioPlanKey, financialsSheet?.kind === 'mf');
   const pricedFin = financialsCurrent.status === 'done' && financialsCurrent.data?.available ? financialsCurrent.data : null;
+  // The Grading tab: the cut/fill measured on the 3D's own finished surface, with the engine's figures beside it, priced at the
+  // pro forma's earthwork and wall rates when it has run (owner, 12-07: "build it")
+  const [gradingState, setGradingState] = useState<GradingState>({ status: 'idle' });
+  const gradingRates = useMemo(() => {
+    const line = (re: RegExp) => pricedFin?.budget?.find(l => re.test(l.line))?.rate;
+    const excavationCy = line(/earthwork/i), wallFaceSf = line(/retaining wall/i);
+    return excavationCy != null && wallFaceSf != null ? { excavationCy, wallFaceSf } : undefined;
+  }, [pricedFin]);
+  useEffect(() => {
+    if (dockTab !== 'grading' || !dockOpen) return;
+    if (!scene || !topo) { setGradingState({ status: 'error', reason: topo ? 'no plan on the sheet' : 'no survey of the ground for this parcel' }); return; }
+    let live = true;
+    setGradingState({ status: 'loading' });
+    (async () => {
+      try {
+        const [{ gradeMassingSite }, { gradingReport }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/gradingReport'), sheetModelData()]);
+        const grade = gradeMassingSite(data);
+        if (!grade || !data.terrain) { if (live) setGradingState({ status: 'error', reason: 'the plan has no graded surface' }); return; }
+        const report = gradingReport({
+          existing: data.terrain, grade, polygons: data.polygons, walks: data.walks,
+          ...(data.padElevationFt ? { enginePadFt: data.padElevationFt } : {}),
+          engine: sfV1OnSheet ? sfV1Summary?.engineGrading ?? null : null,
+          name: (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, ''),
+          ...(gradingRates ? { rates: gradingRates } : {}),
+        });
+        if (import.meta.env.DEV) (window as unknown as { __gradingReport?: unknown }).__gradingReport = report;
+        if (live) setGradingState({ status: 'done', report });
+      } catch (err) {
+        if (live) setGradingState({ status: 'error', reason: err instanceof Error ? err.message : String(err) });
+      }
+    })();
+    return () => { live = false; };
+  }, [dockTab, dockOpen, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates]);
   useEffect(() => {
     if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
     const fid = contextOgcFid;
@@ -6677,6 +6711,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 },
                 { key: 'results', label: 'Results', badge: null, alert: false },
                 { key: 'profile', label: 'Profile', badge: streetProfiles.length || null, alert: false },
+                { key: 'grading', label: 'Grading', badge: gradingState.status === 'done' ? (gradingState.report.checks.filter(c => !c.pass).length || null) : null, alert: gradingState.status === 'done' && gradingState.report.checks.some(c => !c.pass) },
                 { key: 'financials', label: 'Financials', badge: null, alert: false },
               ] as const).map(t => (
                 <button
@@ -6748,6 +6783,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               )}
               {dockTab === 'financials' && (<div><FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
+              {dockTab === 'grading' && <GradingPanel state={gradingState} />}
             </div>
           </div>
           </aside>
