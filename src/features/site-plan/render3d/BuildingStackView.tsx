@@ -14,7 +14,7 @@ import type { DrawingScene, ScenePolygons } from '../scene/types';
 import type { Pt } from '../scene/frame';
 import { buildingLevels, buildStackParking, garageOverlaidBy, parkingStackLevel, type StackLevel } from './buildingStack';
 import { reviewLevelData, type GarageReviewModel } from './garageReview';
-import { makeUnitStudy } from './unitStudy';
+import { makeGroundFloorStudy, makeUnitStudy, leasingBuildingId, scheduledHomes, RESIDENT_ROOMS } from './unitStudy';
 import { rectangularApartmentSchedule } from './rectangularApartmentSchedule';
 import { ordinaryIbc2024ReturnStair } from './multifamilyFloorRoutes';
 import { compactApartmentRecoveryStudy, compactApartmentStudy } from './compactApartmentStudy';
@@ -29,7 +29,7 @@ const path = (rings: Pt[][], project: Project) => rings.map(r => r.length ? 'M'+
 const coreInk = '#5b3380';
 const coreCaption = (kind: 'stair'|'elevator'|undefined) => kind==='stair'?'Stair':kind==='elevator'?'Elevator':'Core';
 const ringCenter = (r: Pt[]): Pt => {const b=bounds(r); return [b.x+b.w/2,b.y+b.h/2];};
-const SERVICE_SHORT: Record<string,string> = {'Trash / recycling':'Trash','Electrical / telecom':'Elec.','Mechanical':'Mech.','Resident storage':'Storage','Bike storage':'Bikes','Resident amenity':'Amenity','Shaft / chase':'Shaft'};
+const SERVICE_SHORT: Record<string,string> = {'Trash / recycling':'Trash','Electrical / telecom':'Elec.','Mechanical':'Mech.','Resident storage':'Storage','Bike storage':'Bikes','Resident amenity':'Amenity','Lobby / mail':'Lobby','Lobby / leasing office':'Leasing','Shaft / chase':'Shaft'};
 const shortService = (name?: string) => (name && SERVICE_SHORT[name]) ?? name ?? 'Service';
 const points = (pts: Pt[], project: Project) => pts.map(p => project(p).join(',')).join(' ');
 const bearing = 25*Math.PI/180;
@@ -107,6 +107,8 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const firstEntry=[...levels,...separate].find(l=>l.garage?.facility.levels.some(p=>p.id===l.id&&(p.streetEntry??p.index===1)));
   const level=listed.find(l=>l.id===floor)??firstEntry??levels.find(l=>l.kind==='housing')??listed[0];
   const typicalPlate=useMemo(()=>building ? makeUnitStudy(building):null,[building]);
+  // the ground floor holds the lobby, and in one building the leasing office and the resident amenity (owner, 12-08)
+  const groundPlate=useMemo(()=>building ? makeGroundFloorStudy(building,{leasing:leasingBuildingId(scene.buildings)===building.id,siteHomes:scheduledHomes(scene.buildings)}):null,[building,scene.buildings]);
   const canStudyCompact=!!building?.unitMix?.length&&building.floors.value===4&&building.parkingLevels===0&&!garage;
   const recovery=useMemo(()=>building&&compareCompact&&canStudyCompact&&tryRecovery
     ? compactApartmentRecoveryStudy(building,scene.identity.planRevision):null,[building,compareCompact,canStudyCompact,tryRecovery,scene.identity.planRevision]);
@@ -119,7 +121,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const studyFloors=frontageStudy?.floors??compact?.floors;
   const siteDraft=frontageStudy?.routes??recovery?.study.doorRoutes;
   const residentialIndex=levels.filter(l=>l.kind==='housing').indexOf(level!);
-  const plate=studyFloors?.[residentialIndex]??typicalPlate;
+  const plate=studyFloors?.[residentialIndex]??(residentialIndex===0?groundPlate:typicalPlate);
   const draftedRoutes=frontageStudy?.routes[residentialIndex]??compact?.doorRoutes[residentialIndex];
   const interiorRoutes=useMemo(()=>showDoorRoutes&&siteDraft?siteDraft.map(f=>f?.checkUnitTravel()??null):[],
     [showDoorRoutes,siteDraft]);
@@ -251,9 +253,9 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
     {plate?.services.map((ring,i)=>{
       const [x,y]=project(ringCenter(ring));
       return <g key={i} data-testid={showLabels?"interior-service-space":undefined}>
-        <path d={path([ring],project)} fill="#c4cbd3" stroke="#526276" strokeWidth=".9"/>
-        {showLabels&&<text x={x} y={y+1.4} textAnchor="middle" fontSize="3.6" fontWeight="700" fill="#34445b">{shortService(plate.serviceNames[i])}</text>}
-        <title>{plate.serviceNames[i]??'Service'} · back-of-house room off the corridor</title>
+        <path d={path([ring],project)} fill={RESIDENT_ROOMS.has(plate.serviceNames[i]??'')?'#cfe3d3':'#c4cbd3'} stroke={RESIDENT_ROOMS.has(plate.serviceNames[i]??'')?'#3f6b4c':'#526276'} strokeWidth=".9"/>
+        {showLabels&&<text x={x} y={y+1.4} textAnchor="middle" fontSize="3.6" fontWeight="700" fill={RESIDENT_ROOMS.has(plate.serviceNames[i]??'')?'#2c4d36':'#34445b'}>{shortService(plate.serviceNames[i])}</text>}
+        <title>{plate.serviceNames[i]??'Service'} · {RESIDENT_ROOMS.has(plate.serviceNames[i]??'')?'resident space on the ground floor, in place of homes':'back-of-house room off the corridor'}</title>
       </g>;
     })}
     {plate?.cores.map((ring,i)=>{
@@ -454,7 +456,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
     txt(stack?790:44,160,`${isSection?'Elevation diagram':defaultPlan} · ${titleLine}`,19,ink,true);
     drawing(active,stack?780:34,stack?704:1450);
     txt(28,827,`Scheme ${scene.identity.schemeId} · revision ${scene.identity.planRevision} · ${titleLine} · ${new Date().toISOString().slice(0,10)} UTC`,14,ink,true);
-    const status=parkingDetails?[...(parkingCountLine?[parkingCountLine.join('')]:[]),parkingDetails.status,...(walk?[parkingDetails.residentStatus]:[])]:[frontageStudy?`Frontage floor study · ${frontageStudy.modeledHomes} of ${frontageStudy.targetHomes} scheduled units · unpriced.`:compact&&studyDrawing?`Compact geometry study · ${compact!.fitted} of ${compact!.target} scheduled units · unpriced.`:arrivalDetails?.status??(plate?'Representative plate · not a story-specific drawing.':'Floor plan not modeled.'),...(!garages.length?['No garage modeled for this scheme.']:[])];
+    const status=parkingDetails?[...(parkingCountLine?[parkingCountLine.join('')]:[]),parkingDetails.status,...(walk?[parkingDetails.residentStatus]:[])]:[frontageStudy?`Frontage floor study · ${frontageStudy.modeledHomes} of ${frontageStudy.targetHomes} scheduled units · unpriced.`:compact&&studyDrawing?`Compact geometry study · ${compact!.fitted} of ${compact!.target} scheduled units · unpriced.`:arrivalDetails?.status??(plate&&plate===groundPlate&&typicalPlate&&groundPlate.units.length<typicalPlate.units.length?`Ground floor · ${[...new Set(groundPlate.serviceNames.filter(n=>RESIDENT_ROOMS.has(n)))].join(', ').toLowerCase()} in place of ${typicalPlate.units.length-groundPlate.units.length} homes; the floors above repeat the typical plate.`:plate?'Representative plate · not a story-specific drawing.':'Floor plan not modeled.'),...(!garages.length?['No garage modeled for this scheme.']:[])];
     const coreNote=transferPoints?`${coreCaption(activeTransfer?.coreKind)} transfer shown between recorded landings.`:
       parkingDetails?'Apartment stair or elevator connection not modeled.':
       plate?.cores.length?'Concept core reservations. Connections to the garage are not assumed.':null;
@@ -782,7 +784,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                 {showFacade&&<p>Elevations use the floor plans’ exact window locations. Sill and head heights are illustrative. Doors have not been designed.</p>}
                 <p>Blank areas are unassigned. Core and lobby boxes are reservations, not verified stairs, shafts or access. This study does not change the saved plan or its underwriting.</p>
               </div>}
-              {level?.kind==='housing'&&!studyDrawing&&<p>{plate?(fit?'Concept room plan.':'Concept floor plan. Stairs and the grouped elevator bank are concept reservations. Every part of the floor is a home, a core, the corridor or a named back-of-house room (gray). Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
+              {level?.kind==='housing'&&!studyDrawing&&<p>{plate?(fit?'Concept room plan.':'Concept floor plan. Stairs and the grouped elevator bank are concept reservations. Every part of the floor is a home, a core, the corridor or a named back-of-house room (gray)'+(plate===groundPlate&&typicalPlate&&groundPlate.units.length<typicalPlate.units.length?`; on the ground floor the lobby${groundPlate.serviceNames.includes('Lobby / leasing office')?', the leasing office and the resident amenity':''} (green) take the ${typicalPlate.units.length-groundPlate.units.length} homes nearest the elevators, and the floors above are all homes`:'')+'. Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
               {level?.kind==='housing'&&plate&&<details onToggle={event=>setShowAreaLedger(event.currentTarget.open)} data-testid="apartment-area-ledger">
                 <summary>Floor area and placement ledger</summary>
                 {floorAreaLedger?<><p>{Math.round(floorAreaLedger.grossSf).toLocaleString()} gross SF from the drawn footprint · {Math.round(floorAreaLedger.categories.unit).toLocaleString()} SF fitted modules · {Math.round(floorAreaLedger.categories.corridor).toLocaleString()} SF corridor · {Math.round(floorAreaLedger.categories.core).toLocaleString()} SF core including shaft reservations · {Math.round(floorAreaLedger.categories.service).toLocaleString()} SF common/service · {Math.round(floorAreaLedger.unassignedSf).toLocaleString()} SF unassigned.</p>

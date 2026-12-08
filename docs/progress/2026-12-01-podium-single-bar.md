@@ -776,3 +776,13 @@ the middle of a bar and the stair one bay from its end; a strip between them too
 amenity" on every floor. The bank now sits against the stair, one core, unless the bar holds more homes with it at the
 middle (laying out both ways keeps 535 Main at 56 homes a plate). A strip too short for a home is back-of-house, not an
 amenity stacked through the building. Still to do: one amenity and the leasing office on the ground floor.
+
+## 2026-12-08 · The ground floor: lobby, leasing office and one resident amenity
+
+Owner: "add the ground floor amenity and leasing". The building stack's ground residential floor is now its own plate:
+every building's lobby and mail room take the home nearest its elevators, and the largest building's ground floor also
+holds the leasing office (with its lobby) and one resident amenity space, sized at about 20 SF a home on the site
+(1,000 to 5,000 SF), in the homes next to them, never more than half the floor. The floors above are all homes. The
+resident spaces draw green, the back-of-house rooms gray. The room-fit takeoff counts the ground floor's lost homes
+(West Heiman base: 60 -> 56 of 64; Building A gives one home to its lobby, Building B three to its lobby, the leasing
+office and the amenity). The engine's unit count, which the pro forma prices, is unchanged.

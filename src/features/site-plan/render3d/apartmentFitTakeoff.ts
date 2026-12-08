@@ -1,6 +1,6 @@
 import { polygonArea } from '../scene/frame';
 import type { DrawingScene } from '../scene/types';
-import { makeUnitStudy } from './unitStudy';
+import { makeGroundFloorStudy, makeUnitStudy, leasingBuildingId, scheduledHomes, type StudyPlate } from './unitStudy';
 
 export type ApartmentFitMix = Record<string, number>;
 
@@ -8,7 +8,7 @@ export interface ApartmentFitFloor {
   id: string;
   building: string;
   story: number;
-  basis: 'typical-floor-repeat' | 'unavailable';
+  basis: 'typical-floor-repeat' | 'ground-floor' | 'unavailable';
   footprintSf: number;
   fittedModuleSf: number;
   mix: ApartmentFitMix;
@@ -28,36 +28,35 @@ export function apartmentFitTakeoff(scene: DrawingScene, planUnits: number) {
   const ledger: ApartmentFitFloor[] = [];
   const unavailableBuildings: string[] = [];
   let units = 0, outlines = 0;
+  const leasingId = leasingBuildingId(buildings), siteHomes = scheduledHomes(buildings);
   for (const building of buildings) {
     for (const m of building.unitMix ?? []) {
       if (Number.isSafeInteger(m.count) && m.count > 0) add(scheduled, m.type, m.count);
     }
     const residential = Math.max(0, building.floors.value - building.parkingLevels);
-    const plate = residential ? makeUnitStudy(building) : null;
-    const fitted = plate?.units.filter(u => !!u.fit) ?? [];
-    if (!fitted.length) unavailableBuildings.push(building.tag || building.id);
-    const perFloorMix: ApartmentFitMix = {};
-    for (const unit of fitted) {
-      add(perFloorMix, unit.type, 1);
-      add(mix, unit.type, residential);
-    }
-    const rejected: Record<string, number> = {};
-    for (const unit of plate?.units ?? []) {
-      if (!unit.fit) add(rejected, unit.reason ?? 'Room plan not verified', 1);
-    }
-    const outlineCount = plate?.units.length ?? 0;
+    const typical = residential ? makeUnitStudy(building) : null;
+    // the ground floor gives the homes nearest the elevators to the lobby, and in one building to the leasing office and
+    // the resident amenity; the floors above repeat the typical plate
+    const ground = residential ? makeGroundFloorStudy(building, { leasing: building.id === leasingId, siteHomes }) : null;
     const footprintSf = building.polygons.reduce((sum, rings) => sum + polygonArea(rings), 0);
-    const fittedModuleSf = fitted.reduce((sum, unit) => sum + polygonArea([unit.ring]), 0);
+    if (!(typical?.units.some(u => !!u.fit))) unavailableBuildings.push(building.tag || building.id);
     for (let index = 0; index < residential; index++) {
+      const plate: StudyPlate | null = index === 0 && ground ? ground : typical;
+      const fitted = plate?.units.filter(u => !!u.fit) ?? [];
+      const perFloorMix: ApartmentFitMix = {};
+      for (const unit of fitted) { add(perFloorMix, unit.type, 1); add(mix, unit.type, 1); }
+      const rejected: Record<string, number> = {};
+      for (const unit of plate?.units ?? []) if (!unit.fit) add(rejected, unit.reason ?? 'Room plan not verified', 1);
       const story = building.parkingLevels + index + 1;
       ledger.push({
         id: `${building.id}:story:${story}`, building: building.tag || building.id, story,
-        basis: plate ? 'typical-floor-repeat' : 'unavailable', footprintSf, fittedModuleSf,
-        mix: perFloorMix, fitted: fitted.length, outlines: outlineCount, rejected,
+        basis: !plate ? 'unavailable' : plate === ground && ground !== typical ? 'ground-floor' : 'typical-floor-repeat', footprintSf,
+        fittedModuleSf: fitted.reduce((sum, unit) => sum + polygonArea([unit.ring]), 0),
+        mix: perFloorMix, fitted: fitted.length, outlines: plate?.units.length ?? 0, rejected,
       });
+      units += fitted.length;
+      outlines += plate?.units.length ?? 0;
     }
-    units += fitted.length * residential;
-    outlines += outlineCount * residential;
   }
   const counts = [...new Set([...Object.keys(scheduled), ...Object.keys(mix)])].map(type => ({
     type, scheduled: scheduled[type] ?? 0, fitted: mix[type] ?? 0,

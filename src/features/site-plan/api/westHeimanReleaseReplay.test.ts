@@ -82,13 +82,14 @@ it('replays the recorded 64-unit case and checks alternative engine layouts with
   expect(base.floorLedger).toHaveLength(10);
   expect(trial.floorLedger.flatMap(f=>f.units).filter(u=>u.fitted)).toHaveLength(65);
   expect(new Set(trial.floorLedger.flatMap(f=>f.units).map(u=>u.id)).size).toBe(trial.floorLedger.flatMap(f=>f.units).length);
-  expect(base.fit).toMatchObject({units:60,planUnits:64,programGap:4});
-  expect(base.fit?.ledger.filter(f=>f.story===1).map(f=>[f.building,f.fitted])).toEqual([['A',6],['B',6]]);
-  expect(trial.fit).toMatchObject({units:65,planUnits:95,programGap:30});
+  // the ground floor gives homes to each lobby, and in the larger building to the leasing office and the amenity
+  expect(base.fit).toMatchObject({units:56,planUnits:64,programGap:8});
+  expect(base.fit?.ledger.filter(f=>f.story===1).map(f=>[f.building,f.fitted])).toEqual([['A',5],['B',3]]);
+  expect(trial.fit).toMatchObject({units:62,planUnits:95,programGap:33});
   for(const [,x] of plans){
     expect(new Set(x.receipt.receipts.map(r=>r.id)).size).toBe(x.receipt.receipts.length);
     expect(x.receipt.usable).toBe(x.receipt.receipts.filter(r=>r.dimensionAndAisle&&r.tracedAisle).length);
-    expect(x.fit?.ledger.every(f=>f.basis==='typical-floor-repeat'||f.basis==='unavailable')).toBe(true);
+    expect(x.fit?.ledger.every(f=>f.basis==='typical-floor-repeat'||f.basis==='ground-floor'||f.basis==='unavailable')).toBe(true);
 
   }
 });

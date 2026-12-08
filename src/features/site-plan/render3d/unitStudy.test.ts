@@ -3,8 +3,9 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/generateMfPlan';
 import { buildDrawingScene } from '../scene/buildScene';
+import { polygonArea } from '../scene/frame';
 import type { Pt } from '../scene/frame';
-import { fitStudyUnit, makeUnitStudy } from './unitStudy';
+import { AMENITY_MAX_SF, AMENITY_MIN_SF, AMENITY_ROOM, AMENITY_SF_PER_HOME, LEASING_ROOM, LOBBY_ROOM, fitStudyUnit, leasingBuildingId, makeGroundFloorStudy, makeUnitStudy, scheduledHomes } from './unitStudy';
 
 const rect=(x:number,y:number,w:number,d:number):Pt[]=>[[x,y],[x+w,y],[x+w,y+d],[x,y+d],[x,y]];
 const sample=(type:string,w:number,d:number)=>fitStudyUnit(type,rect(0,0,w,d),[[[-12,-2.79],[w+15,-2.79]]],[[rect(-12,-9,w+27,d+9)]]);
@@ -96,6 +97,34 @@ describe('unit concept templates',()=>{
       expect(modules.filter(u=>!u.fit).map(u=>[u.key,u.reason])).toEqual([]);
       expect(modules.every(u=>(u.fit?.facadeInsetFt??Infinity)<=0.125)).toBe(true);
       if(parcelId==='488278') expect(modules.some(u=>(u.fit?.facadeInsetFt??0)>0)).toBe(true);
+    }
+  });
+});
+
+describe('the ground floor\'s resident spaces (owner, 12-08: one amenity on one floor, or the 1st floor + leasing office)', () => {
+  it('gives every building a lobby by its elevators, and one building the leasing office and the amenity', () => {
+    const store=JSON.parse(readFileSync(resolve(__dirname,'../../../../scripts/visual-battery/fixtures/mock_store.json'),'utf8')) as Record<string, SeedFamilyResponse|SeedFamilyResponse[]>;
+    const record=store['rpc:fn_generate_mf_site_plan_v2:469303:multifamily']!;
+    const {elements}=seedFamilyPlanToElements(Array.isArray(record)?record[0]!:record);
+    const scene=buildDrawingScene({parcelId:'469303',schemeId:'test',elements})!;
+    const leasing=leasingBuildingId(scene.buildings), homes=scheduledHomes(scene.buildings);
+    const apartments=scene.buildings.filter(b=>makeUnitStudy(b));
+    expect(apartments.length).toBeGreaterThan(1);
+    for (const b of apartments) {
+      const typical=makeUnitStudy(b)!, ground=makeGroundFloorStudy(b,{leasing:b.id===leasing,siteHomes:homes})!;
+      const added=ground.serviceNames.slice(typical.serviceNames.length);
+      if (b.id===leasing) {
+        expect(added[0]).toBe(LEASING_ROOM);
+        const amenitySf=ground.services.slice(typical.services.length).filter((_,i)=>added[i]===AMENITY_ROOM).reduce((t,r)=>t+polygonArea([r]),0);
+        // the amenity reaches its size (20 SF a home, 1,000 to 5,000 SF) unless half the floor would go
+        const target=Math.min(AMENITY_MAX_SF,Math.max(AMENITY_MIN_SF,AMENITY_SF_PER_HOME*homes));
+        const capped=added.length-1>=Math.max(0,Math.floor(typical.units.length/2)-1);
+        expect(amenitySf>=target||capped).toBe(true);
+        expect(added.filter(n=>n===AMENITY_ROOM).length).toBeGreaterThan(0);
+      } else expect(added).toEqual([LOBBY_ROOM]);
+      // the homes given up are the ones the rooms took, and at least half the floor stays homes
+      expect(ground.units.length).toBe(typical.units.length-added.length);
+      expect(ground.units.length).toBeGreaterThanOrEqual(Math.floor(typical.units.length/2));
     }
   });
 });
