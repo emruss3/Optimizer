@@ -177,7 +177,7 @@ export function UtilitiesPanel({ state, wide = false, sheet }: { state: Utilitie
                   <td className={td}>{lotOf(l.home) ?? '—'}</td><td className="py-1.5 pr-3">{l.label}</td><td className={td}>{l.lengthFt} ft</td>
                   <td className={td}>{l.houseDrainFt == null ? '—' : `${l.houseDrainFt} ft`}</td><td className={td}>{Number.isFinite(l.mainInvertFt) ? `${l.mainInvertFt} ft` : '—'}</td>
                   <td className={`${td} ${l.gravity === false ? 'font-semibold text-red-700' : ''}`}>{l.marginFt == null ? '—' : `${l.marginFt > 0 ? '+' : ''}${l.marginFt} ft`}</td>
-                  <td className={td}>{l.gravity == null ? '—' : l.gravity ? 'gravity' : 'grinder pump'}</td>
+                  <td className={td}>{l.existing ? 'public main' : l.gravity == null ? '—' : l.gravity ? 'gravity' : 'grinder pump'}</td>
                 </tr>
               ))}
             </tbody></table>

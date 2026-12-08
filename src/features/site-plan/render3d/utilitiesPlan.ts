@@ -25,6 +25,8 @@ export const HOUSE_DRAIN_FT = 2;
  *  smaller; a 4 in drain may run at 1/8 in per ft, so this is the safe side. */
 export const LATERAL_SLOPE = 0.25 / 12;
 
+/** The longest service run from a new main before a home is taken to front another street, ft. */
+export const MAX_SERVICE_FT = 150;
 export interface UtilityRules { manholeSpacingFt: number; hydrantSpacingFt: number; inletSpacingFt: number; lightSpacingFt: number }
 /** The cost set's takeoff rules (rule_manhole_spacing_ft, rule_hydrant_spacing_ft, rule_inlet_spacing_ft, rule_light_spacing_ft). */
 export const DEFAULT_RULES: UtilityRules = { manholeSpacingFt: 300, hydrantSpacingFt: 500, inletSpacingFt: 300, lightSpacingFt: 150 };
@@ -41,9 +43,11 @@ export interface UtilitiesInput {
   rules?: UtilityRules;
   /** detention ponds on the plan: where the storm system outfalls */
   ponds?: P[][];
+  /** existing public streets' centrelines: a home that faces one ties into the mains already in it */
+  existingStreets?: P[][];
 }
 export interface Lateral { home: string; label: string; path: P[]; lengthFt: number }
-export interface SewerLateral extends Lateral { mainInvertFt: number; houseDrainFt: number | null; marginFt: number | null; gravity: boolean | null }
+export interface SewerLateral extends Lateral { mainInvertFt: number; houseDrainFt: number | null; marginFt: number | null; gravity: boolean | null; existing?: boolean }
 export interface UtilitiesPlan {
   sewer: { mains: P[][]; manholes: P[]; laterals: SewerLateral[] };
   water: { mains: P[][]; hydrants: P[]; services: Lateral[] };
@@ -206,8 +210,22 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     const pr = streets[n.line]!, i = n.seg;
     return pr.design[i - 1]! + (pr.design[i]! - pr.design[i - 1]!) * n.t;
   };
+  // a home ties into the existing public street only when no new main is within a service length of it: a subdivision
+  // lot fronts its new street even where its back corner is nearer the parcel's frontage (2601 Osage read 14 of 24)
+  const existing = (input.existingStreets ?? []).filter(l => l.length >= 2);
+  const onExisting = new Set(input.homes.filter(h => {
+    if (!existing.length) return false;
+    const nw = sewerMains.length ? service(h, sewerMains) : null;
+    return !!service(h, existing) && (!nw || nw.lengthFt > MAX_SERVICE_FT);
+  }).map(h => h.id));
   const laterals: SewerLateral[] = [];
   for (const h of input.homes) {
+    if (onExisting.has(h.id)) {
+      const s = service(h, existing);
+      // the public main's depth is not on record: the gravity check cannot be made
+      if (s) laterals.push({ ...s, mainInvertFt: NaN, houseDrainFt: h.floorM == null ? null : Math.round((toFt(h.floorM) - HOUSE_DRAIN_FT) * 10) / 10, marginFt: null, gravity: null, existing: true });
+      continue;
+    }
     const s = service(h, sewerMains);
     if (!s) continue;
     const street = streetAt(s.path[1]!);
@@ -216,8 +234,8 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     const marginFt = houseDrainFt == null || !Number.isFinite(mainInvertFt) ? null : Math.round((houseDrainFt - s.lengthFt * LATERAL_SLOPE - mainInvertFt) * 10) / 10;
     laterals.push({ ...s, mainInvertFt: Math.round(mainInvertFt * 10) / 10, houseDrainFt: houseDrainFt == null ? null : Math.round(houseDrainFt * 10) / 10, marginFt, gravity: marginFt == null ? null : marginFt >= 0 });
   }
-  const waterServices = input.homes.map(h => service(h, waterMains)).filter((s): s is Lateral => !!s);
-  const electricServices = input.homes.map(h => service(h, conduit)).filter((s): s is Lateral => !!s);
+  const waterServices = input.homes.map(h => service(h, onExisting.has(h.id) ? existing : waterMains)).filter((s): s is Lateral => !!s);
+  const electricServices = input.homes.map(h => service(h, onExisting.has(h.id) ? existing : conduit)).filter((s): s is Lateral => !!s);
 
   // a dip in a street's profile inside the site: the gravity main would run uphill out of it
   const sags: UtilitiesPlan['sags'] = [];
@@ -247,7 +265,8 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
   };
   const pumped = laterals.filter(s => s.gravity === false);
   // every home within the hydrant spacing of a hydrant (fire flow coverage, measured straight)
-  const farthest = input.homes.reduce((m, h) => {
+  const servedNew = input.homes.filter(h => !onExisting.has(h.id));
+  const farthest = servedNew.reduce((m, h) => {
     const c = h.ring.reduce<P>((t, p) => [t[0] + p[0] / h.ring.length, t[1] + p[1] / h.ring.length], [0, 0]);
     return Math.max(m, hydrants.reduce((d, q) => Math.min(d, len(q, c)), Infinity));
   }, 0);
@@ -258,7 +277,8 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
       ...(sags.length ? { detail: 'deepen the main through the dip or pump from it' } : {}) },
     { id: 'storm.outfall', label: 'Storm outfall', value: outfall ? `to the pond, ${Math.round(lineLength(outfall) / FT)} ft` : streets.length ? 'no pond on the plan' : 'no streets', limit: 'a detention pond or a public storm sewer', pass: !!outfall || !streets.length,
       ...(!outfall && streets.length ? { detail: 'the street drainage needs somewhere to go: a detention pond or a connection to the public system' } : {}) },
-    { id: 'water.hydrants', label: 'Farthest home from a hydrant', value: Number.isFinite(farthest) && input.homes.length ? `${Math.round(farthest / FT)} ft` : 'no homes', limit: `${rules.hydrantSpacingFt} ft`, pass: !input.homes.length || farthest / FT <= rules.hydrantSpacingFt },
+    { id: 'water.hydrants', label: 'Farthest home from a hydrant', value: servedNew.length && Number.isFinite(farthest) ? `${Math.round(farthest / FT)} ft` : input.homes.length ? 'on the public street (hydrants not on record)' : 'no homes', limit: `${rules.hydrantSpacingFt} ft`, pass: !servedNew.length || farthest / FT <= rules.hydrantSpacingFt },
+    ...(onExisting.size ? [{ id: 'sewer.existing', label: 'Homes on the existing public mains', value: `${onExisting.size} of ${input.homes.length}`, limit: 'confirm the main depth and capacity with Metro Water Services', pass: true }] : []),
   ];
   return { sewer: { mains: sewerMains, manholes, laterals }, water: { mains: waterMains, hydrants, services: waterServices }, electric: { conduit, services: electricServices, lights },
     storm: { trunks, inlets, crossings, outfall }, quantities, checks, sags };
