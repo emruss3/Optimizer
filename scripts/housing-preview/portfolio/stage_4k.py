@@ -56,12 +56,3 @@ for house in selected:
     manifest[house]=receipt
 if manifest.keys() >= set(homes):
     manifest_path.write_text(json.dumps({h:manifest[h] for h in homes},indent=2)+'\n')
-
-    # The application only labels a still "placed-model" when its SHA and
-    # revision match the selected mesh. Skip the app manifest for ad hoc stages.
-    repo = pathlib.Path(__file__).resolve().parents[3]
-    if destination.resolve() == repo/'public/home-designs/middle-tennessee':
-        exact = {slug: {'revision': r['placement_revision'], 'meshSha256': r['model_sha256']}
-                 for slug, r in manifest.items() if 'placement_revision' in r}
-        client = repo/'src/features/site-plan/housing/portfolioStreetRenderReceipts.json'
-        client.write_text(json.dumps(exact, indent=2)+'\n')

@@ -57,85 +57,6 @@ def make_gable(name,x,y,X,Y,eave,ridge,wall,cover,metal,drain_to_ground=False):
             box(f'{name} heel drop {i}',v,Y+.14,.20,v+.115,Y+.26,eave-.04,metal)
             box(f'{name} shoe {i}',v-.015,Y+.13,.19,v+.13,Y+.48,.33,metal)
 
-def warwick_garage_roof(spec, mat):
-    x,y,X,Y = spec['box']
-    e,r = spec['eave'],spec['ridge']
-    mid=(y+Y)/2
-    d = spec['dormer']
-    a,b=d['span']
-    front,back,head,sill=(d[k] for k in ('front','back','head','sill'))
-    light=spec['courtLight']
-    lo,hi=light['span']
-    def slope(v):
-        return e+(r-e)*(1-abs(v-mid)/(Y-mid))
-    def strip(name,l,L,f,F,h0,h1,material):
-        p=[(l,f,h0),(L,f,h0),(L,F,h1),(l,F,h1)]
-        return mesh(name,p+[(a,b,z+.19) for a,b,z in p],FACES,material)
-    def gable_slice(name,f,F,low=0,high=None):
-        z,Z=slope(f),slope(F)
-        if high is not None: z=Z=high
-        return mesh(name,[(l,v,h) for l in (x,x+.52) for v,h in ((f,low),(F,low),(F,Z),(f,z))],
-                    FACES,mat['wall'])
-    # Split the real west gable into masonry and an attic light. The glass is
-    # in a physical hole, not stuck on top of a solid triangular facade.
-    gable_slice('Warwick court gable fore rake',y+.001,lo,e-.04)
-    gable_slice('Warwick court gable aft rake',hi,Y-.001,e-.04)
-    gable_slice('Warwick court gable attic light sill',lo,hi,e-.04,light['sill'])
-    gable_slice('Warwick court gable attic light lintel',lo,mid,light['head'])
-    gable_slice('Warwick court gable attic light lintel return',mid,hi,light['head'])
-    box('Warwick court attic window glazing',x+.23,lo,light['sill'],x+.31,hi,light['head'],mat['glass'])
-    for q in (lo,(lo+hi)/2,hi):
-        box('Warwick court attic window bronze stile',x-.03,q-.045,light['sill'],x+.24,q+.045,light['head'],mat['frame'])
-    for h in (light['sill'],light['head']):
-        box('Warwick court attic window bronze rail',x-.03,lo,h-.05,x+.24,hi,h+.05,mat['frame'])
-    mesh('Warwick east garage blank attic end',
-         [(q,v,z) for q in (X-.48,X) for v,z in ((y,e-.05),(mid,r),(Y,e-.05))],
-         [(0,2,1),(3,4,5),(0,1,4,3),(1,2,5,4),(2,0,3,5)],mat['wall'])
-    # The dormer actually interrupts the front roof. Its sloped head, side
-    # cheeks and glass close a single volume above the unconditioned garage.
-    strip('Warwick garage rear pitch',x-.55,X+.55,mid,Y+.5,r,e-.55,mat['roof'])
-    for name,l,L,f,F in (
-        ('left',x-.55,a,y-.52,mid),('right',b,X+.55,y-.52,mid),
-        ('sill',a,b,y-.52,front),('ridge',a,b,back,mid)):
-        strip('Warwick garage front pitch '+name,l,L,f,F,slope(f),slope(F),mat['roof'])
-    top_back=slope(back)+.055
-    strip('Warwick shed dormer standing seam cap',a-.25,b+.25,front-.32,back,head+.49,top_back,mat['roof'])
-    for q,travel in ((a,.26),(b,-.26)):
-        pts=[(q,front,slope(front)),(q,back,slope(back)),(q,back,top_back),(q,front,head+.50)]
-        mesh('Warwick dormer tapered cheek',pts+[(u+travel,v,z) for u,v,z in pts],FACES,mat['trim'])
-    box('Warwick dormer lower apron',a,front,slope(front)-.08,b,front+.38,sill,mat['trim'])
-    box('Warwick dormer head fascia',a-.12,front-.03,head,b+.12,front+.38,head+.50,mat['trim'])
-    box('Warwick dormer wide attic glazing',a+.26,front+.28,sill,b-.26,front+.35,head,mat['glass'])
-    for k in range(7):
-        q=a+.22+(b-a-.44)*k/6
-        box('Warwick dormer divided black frame',q-.065,front-.06,sill,q+.065,front+.29,head,mat['frame'])
-    for h in (sill,sill+(head-sill)*.61,head):
-        box('Warwick dormer continuous horizontal rail',a+.15,front-.075,h-.06,b-.15,front+.29,h+.06,mat['frame'])
-    for f in (y,Y):
-        box('Warwick garage eave masonry band',x,f-.015,10.58,X,f+.33,e,mat['wall'])
-        g=f-.49 if f==y else f+.38
-        box('Warwick garage folded gutter',x-.47,g,e-.58,X+.47,g+.14,e-.39,mat['metal'])
-        box('Warwick garage connected leader',X+.36,g,.14,X+.49,g+.14,e-.39,mat['metal'])
-    for q in (x,X-.42):
-        box('Warwick end eave masonry band',q,y,10.58,q+.42,Y,e,mat['wall'])
-    box('Warwick unfinished roof deck',x+.44,y+.35,11.92,X-.40,Y-.34,12.16,mat['slab'])
-    make_gable('Low rear living wing',x,Y,X,38,10.56,18.6,mat['wall'],mat['roof'],mat['metal'])
-
-
-def warwick_front_trim(mat):
-    for label,lo,hi,y,bottom,top in (
-        ('West guest bay',6.1,13.6,0,2.55,8.55),
-        ('Garage street window',63.7,72.1,-16.2,2.55,8.45),
-    ):
-        for x,X in ((lo-.49,lo-.07),(hi+.07,hi+.49)):
-            box(label+' projecting limestone jamb',x,y-.39,bottom-.20,X,y+.08,top,mat['trim'])
-        box(label+' deep limestone cornice',lo-.65,y-.51,top,hi+.65,y+.15,top+.39,mat['trim'])
-        box(label+' slate hood drip',lo-.73,y-.62,top+.38,hi+.73,y+.14,top+.51,mat['metal'])
-    for x,X in ((21.52,21.91),(26.24,26.65)):
-        box('Recessed entrance limestone pilaster',x,5.29,.04,X,5.71,8.90,mat['trim'])
-    box('Recessed entrance limestone head',21.50,5.21,8.67,26.67,5.71,9.10,mat['trim'])
-
-
 def materials(slug):
     get=bpy.data.materials.__getitem__
     if slug=='gh01':
@@ -194,8 +115,7 @@ def build(slug, plan):
                 def detail(suffix,a,b,bottom,peak,off,depth,material):
                     return sortedrun(axis,tag+' '+suffix,a,b,at+inward*off,at+inward*(off+depth),bottom,peak,material)
                 color=mat['glass'] if o['kind']=='window' or o.get('motion')=='slide' else mat[o['kind']]
-                pocket=.33 if slug=='mj01' and int(plan['revision'])>=8 and o['kind']=='window' else .27
-                closure=detail('panel',lo,hi,sill,head,pocket,.085,color)
+                closure=detail('panel',lo,hi,sill,head,.27,.085,color)
                 closure['floor']=level
                 closure['opening']=n
                 closure['openingKind']=o['kind']
@@ -211,9 +131,9 @@ def build(slug, plan):
                     for k in range(1,divisions):
                         x=lo+(hi-lo)*k/divisions
                         detail('vertical muntin',x-.044,x+.044,sill,head,.21,.14,mat['frame'])
-                    if slug=='gh01' or (slug=='mj01' and int(plan['revision'])>=8 and o['kind']=='window'):
+                    if slug=='gh01':
                         h=sill+(head-sill)*.60
-                        detail('horizontal muntin',lo,hi,h-.055,h+.055,.21,.19,mat['frame'])
+                        detail('horizontal muntin',lo,hi,h-.044,h+.044,.21,.14,mat['frame'])
                 elif o['kind']=='garage':
                     for k in range(1,5):
                         h=sill+(head-sill)*k/5
@@ -243,11 +163,8 @@ def build(slug, plan):
 
     if slug=='gh01':
         make_gable('West two-storey limestone gable',0,0,28,54,20.56,33.06,mat['wall'],mat['roof'],mat['metal'],True)
-        if 'garageRoof' in plan:
-            warwick_garage_roof(plan['garageRoof'],mat)
-            warwick_front_trim(mat)
-        else:
-            make_gable('East single-level garage gable',54.6,-16.2,80.6,38,10.54,27.12,mat['wall'],mat['roof'],mat['metal'],True)
+        # The right garage peak is tall but has no upper slab or upper windows.
+        make_gable('East single-level garage gable',54.6,-16.2,80.6,38,10.54,27.12,mat['wall'],mat['roof'],mat['metal'],True)
         make_gable('Set-back two-storey connector',28,16.5,54.6,43.8,20.54,26.75,mat['wall'],mat['roof'],mat['metal'])
         for k,(y,Y) in enumerate(((11.3,16.5),(43.8,48))):
             box(f'Lower connector metal roof {k}',27.95,y-.13,10.53,54.65,Y+.14,10.79,mat['metal'])
@@ -329,51 +246,9 @@ def build(slug, plan):
         box('Rear rainwater leader',28.79,38.29,.30,28.97,38.48,23.54,mat['metal'])
         box('Entry concrete stoop edge',1.04,-.04,-.42,4.87,.17,-.095,mat['trim'])
 
-    if slug=='mj01' and int(plan['revision'])>=8:
-        # Depth is geometry: pale rakes, real truss timbers and jointed masonry
-        # at the entry. Keep all trim exterior to the conditioned shell.
-        def timber(name,a,b,depth=.16,width=.20,material=None):
-            v=Vector(b)-Vector(a)
-            side=Vector((-v.z,0,v.x)).normalized()*width/2 if (v.x or v.z) else Vector((width/2,0,0))
-            n=Vector((0,depth/2,0))
-            A,B=Vector(a),Vector(b)
-            return mesh(name,[A-side-n,B-side-n,B+side-n,A+side-n,
-                              A-side+n,B-side+n,B+side+n,A+side+n],FACES,material or mat['trim'])
-        for label, x, X, y, eave, peak in (
-            ('Study wing',0,13.2,-2.77,20.52,29.73),('Garage wing',21.4,43.6,-.07,20.49,28.8),
-        ):
-            mid=(x+X)/2
-            timber(label+' shadowed left rake',(x-.44,y-.49,eave+.03),(mid,y-.49,peak+.04))
-            timber(label+' shadowed right rake',(mid,y-.49,peak+.04),(X+.44,y-.49,eave+.03))
-            z=eave+(peak-eave)*.47
-            delta=(X-x)*.238
-            timber(label+' gable truss left rafter',(mid-delta,y,z),(mid,y,peak-.51))
-            timber(label+' gable truss right rafter',(mid,y,peak-.51),(mid+delta,y,z))
-            timber(label+' gable truss tie',(mid-delta,y,z),(mid+delta,y,z),width=.24)
-            timber(label+' gable truss kingpost',(mid,y,z),(mid,y,peak-.51),width=.25)
-            for hand in (-1,1):
-                timber(label+' gable truss diagonal',(mid+hand*delta*.35,y,z),
-                       (mid+hand*delta*.52,y,z+(peak-z)*.31),width=.13)
-        # Gabled front portico sits below the upper loft glazing. Its own
-        # fascia, soffit, return and columns make the walk-up a separate bay.
-        make_gable('Entry portico hood',13.12,-2.42,21.41,.98,9.35,12.25,
-                   mat['trim'],mat['roof'],mat['metal'])
-        for j,(x,X) in enumerate(((13.27,13.90),(20.71,21.34))):
-            for k in range(12):
-                zz=.38+k*.665
-                reveal=.038 if k%2==0 else 0
-                box(f'Entry portico coursed limestone {j} {k}',x-reveal,-2.155-reveal,zz,
-                    X+reveal,-1.48,zz+.635,mat['trim'])
-        box('Front portico gutter outlet',21.88,-2.46,9.21,22.05,-1.86,9.36,mat['metal'])
-        box('Front portico connected rain leader',21.88,-2.00,.18,22.05,-1.85,9.34,mat['metal'])
-
     bpy.context.view_layer.update()
     scene=bpy.context.scene
     scene['coordinatedPlanFingerprint']=plan['planFingerprint']
-    if 'garageRoof' in plan:
-        scene['driveCourtFt']=list(plan['garageRoof']['approach']['court'])
-        scene['driveCenterFt']=plan['garageRoof']['approach']['driveCenter']
-        scene['driveWidthFt']=plan['garageRoof']['approach']['driveWidth']
     scene['stories']=len(plan['floors'])
     scene['conditionedSf']=round(sum(f['conditionedSf'] for f in plan['floors']),2)
     scene['garageSf']=round(sum(f['garageSf'] for f in plan['floors']),2)

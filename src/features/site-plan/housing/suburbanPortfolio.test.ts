@@ -24,8 +24,7 @@ describe('Station Creek and Gladeview exact placement revisions', () => {
     const id=portfolioPlacementId('ga02')!;
     const active=findAuthoredHome(id)!;
     const archived=findAuthoredHome(id,'2')!;
-    expect(active.modelRevision).toBe('6');
-    expect(findAuthoredHome(id,'4')?.exteriorAsset?.sha256).not.toBe(active.exteriorAsset?.sha256);
+    expect(active.modelRevision).toBe('4');
     expect(active.exteriorAsset?.sha256).not.toBe(archived.exteriorAsset?.sha256);
     expect(active.exteriorAsset?.garage).toEqual(archived.exteriorAsset?.garage);
     expect(active.exteriorAsset?.entry).toEqual(archived.exteriorAsset?.entry);

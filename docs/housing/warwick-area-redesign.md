@@ -24,31 +24,6 @@ Previous V6 placements resolve their own plan and mesh rather than changing
 when reopened. The current planner and underwriting use V7 only on a V7
 placement. Garage, service and covered outdoor areas are separate from heated SF.
 
-## Warwick revision 8 street elevation
-
-Both published Warfield plans were checked again. The upper sheet labels a
-separate section "Expandable" above the garage. The listing plans are useful
-for the disposition of rooms, but show no dimension strings, roof pitch,
-eave or ridge heights, or window heads. The accompanying exterior is an
-illustration. Our measurements are authored design dimensions, not a survey
-or a reproduction of the source.
-
-Revision 7 built the layout and price area from one plan but generated the
-garage roof separately as a generic front-facing gable. Revision 8 rotates
-that garage ridge 90 degrees to face the motor court, creates a real opening
-for a narrow gable window and a street-facing shed dormer, and articulates
-the main street windows and entry. The 26 by 27.5 ft roof base, 13.05 ft eave
-and 31.55 ft ridge are specified together with the opening geometry. The
-dormer is over unfinished roof space and is not a habitable or priced floor.
-The two finished floor plates, 5,391.58 conditioned SF, 715 SF garage and
-18-foot inward door are unchanged. Revision 7 placements retain their original
-asset. The new street still uses the planner's 15 ft approach and forecourt
-dimensions at an illustrative grade.
-
-The roof check casts through the dormer and narrow gable light, checks the
-crosswise ridge, and probes the unchanged garage panel. The street render
-does not verify grading or turns on a particular parcel.
-
 ## Rebuild and verification
 
 1. From the repo root, use `npx vite-node scripts/housing-preview/portfolio/exportCoordinatedGeometry.ts /tmp/plans.json`.

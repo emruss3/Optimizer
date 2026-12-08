@@ -18,9 +18,9 @@ describe('the figures a sheet must carry', () => {
   });
 
   // Field audit 32a264a / Herman: inaccessible supply excluded from usable; striped total still visible
-  it('names curb-reachable usable stalls beside the striped total', () => {
+  it('keeps reachability distinct from eligible stalls', () => {
     const rows = exhibitSchedule({ units: 70, stallsDrawn: 127, stallsUsable: 90, stallsRequired: 122 });
-    expect(rows.find(r => r.label === 'Parking')?.value).toBe('127 drawn · 90 usable · 122 required · 1.29 per home · 32 short of required');
+    expect(rows.find(r => r.label === 'Parking')?.value).toBe('127 drawn · 90 reachable · 122 required');
   });
 
   it('Main St: supplied against required, the structured ceiling, and the 2 + 3 stack', () => {

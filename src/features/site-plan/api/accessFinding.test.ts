@@ -62,7 +62,7 @@ describe('accessFinding', () => {
     const f = accessFinding({ frontage: frontage(), engineAccess: null, flags: [], drives: { curb: true, bays: 4, served: 1, drives: 2, stallsServed: 12, stallsStriped: 40 } });
     expect(f?.headline).toBe('Parking is drawn without a route to the street');
     expect(f?.why).toMatch(/3 of 4/);
-    expect(f?.why).toMatch(/12 of 40 stalls count as usable/);
+    expect(f?.why).toMatch(/12 of 40 striped stalls are on reachable bays/);
     expect(f?.clears[0]).toMatch(/joins the parking network/);
   });
 
@@ -79,7 +79,7 @@ describe('reconcileBasisAccess (audit 9379472 F2: 2611 W Heiman)', () => {
   });
   it('leaves the line alone when some bay is reached or nothing was checked', async () => {
     const { reconcileBasisAccess } = await import('./accessFinding');
-    expect(reconcileBasisAccess('access connected', { evaluated: true, bays: 4, served: 1 })).toBe('access connected');
+    expect(reconcileBasisAccess('access connected', { evaluated: true, bays: 4, served: 1 })).toContain('only 1 of 4 parking bays');
     expect(reconcileBasisAccess('access connected', { evaluated: false, bays: 4, served: 0 })).toBe('access connected');
   });
 });

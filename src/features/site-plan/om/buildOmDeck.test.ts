@@ -35,6 +35,20 @@ describe('omDeckArrayBuffer', () => {
     expect(bytes[1]).toBe(0x4b); // K
   });
 
+  it('carries the surface design and conditional status onto the actual West Heiman PPTX cover',async()=>{
+    const revision='507eacbc';
+    const {buffer}=await omDeckArrayBuffer({audience:'lp',address:'2600 W Heiman St',
+      schemeName:'Current draft',revision,zoning:'RM40',acres:2.77,
+      financials:{...FIN,units:64,product:'mf_podium'},designProductLabel:'multifamily with surface parking',
+      feasibility:{revision,fingerprint:'west-heiman-audit',state:'conditional',reasons:['Public-street access is not resolved.']}});
+    const zip=await (await import('jszip')).default.loadAsync(buffer);
+    const xml=await zip.file('ppt/slides/slide1.xml')!.async('string');
+    expect(xml).toMatch(/multifamily with surface parking/);
+    expect(xml).not.toMatch(/podium multifamily/);
+    expect(xml).toMatch(/Conditional pricing/);
+    expect(xml).toMatch(/507eacbc/);
+  });
+
   it('uses Callington typefaces and accent colors in the PPTX XML', async () => {
     const { buffer } = await omDeckArrayBuffer({
       audience: 'lp',

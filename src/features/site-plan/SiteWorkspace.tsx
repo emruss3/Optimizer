@@ -175,6 +175,7 @@ import { initialProjectTab, writeProjectTab, type ProjectTab } from './projectTa
 import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, OverviewPage, CompliancePage, RendersPage, FinancialsPage, DocumentsPage, OpenCheckBanner, assumptionsLabel, OVERVIEW_PLAN_ASPECT, type DocumentsWorkbook, type PlanState, type StillState, type OverviewFact, type FindingEvidence, type PackagePart } from './ui/ProjectPages';
 import { BUILD_SHA, BUILD_STAMP } from '../../lib/buildInfo';
 import { FinancialsV5 } from './finance/FinancialsV5';
+import { assessPlanFeasibility, conditionalPricing } from './api/planFeasibility';
 import { currentResult, designStateOf, pricingIdentity, takeoffGaps, type TakeoffSheet } from './api/designGate';
 import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
@@ -4924,7 +4925,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const y = parcelRing3857.reduce((a, p) => a + (p[1] ?? 0), 0) / parcelRing3857.length;
     const lat = 2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2;
     const buildings = displayElements.filter(e => e.type === 'building').map(ringOf).filter((r): r is number[][] => r != null);
-    return stallTakeoff(bays, collectDrives(displayElements), buildings, parcelRing3857, Math.cos(lat) / 0.3048);
+    return stallTakeoff(bays, collectDrives(displayElements), buildings, parcelRing3857, Math.cos(lat) / 0.3048, mfAccess.tracedDriveRings);
   }, [mfAccess, displayElements, parcelRing3857]);
   // The engine's basis line stands beside the drawn plan's measured access: where the drawn drives
   // reach no bay from the street, a "connected" claim in the basis is corrected in place (audit
@@ -5047,6 +5048,34 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       .flatMap(e => (e.properties!.garageEntries as number[][]).filter(p => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]))),
     [displayElements],
   );
+  const facilityOnSheet = displayElements.some(e => e.type === 'parking'
+    && (e.properties?.structured === true || e.properties?.schematic === true));
+  const hasApartmentBuildings = !!scene?.buildings.some(b => b.use === 'apartments');
+  const omGeometryType = hasApartmentBuildings
+    ? scene?.buildings.some(b => b.use === 'apartments' && b.parkingLevels > 0) && facilityOnSheet
+      && displayElements.some(e => e.type === 'building' && e.properties?.overGarage === true)
+      ? 'podium multifamily'
+      : !facilityOnSheet && (metrics?.stallsDrawn ?? 0) > 0 ? 'multifamily with surface parking' : 'multifamily'
+    : financialsSheet?.kind === 'sf' ? 'single-family residential' : financialsSheet?.kind === 'th' ? 'townhome' : null;
+  const capacityHeight = rezoneOptions?.fid === contextOgcFid && !rezoneDrawDistrict ? rezoneOptions.data?.options.find(o => o.current || o.district === rezoneOptions.data?.district)?.height_ft : null;
+  const screenHeight = sectionHeightControl?.maxHeightFt ?? null;
+  const heightConflict = capacityHeight != null && screenHeight != null && capacityHeight !== screenHeight;
+  const usableSurface = !facilityOnSheet && streetEdgeForAccess && mfAccess.tracedDriveRings ? stallTake?.usable ?? null : null;
+  const feasibility = assessPlanFeasibility({
+    revision: planRevisionForPricing, drawing: designDrawing,
+    multifamily: financialsSheet?.kind === 'mf',
+    access: financialsSheet?.kind !== 'mf' ? 'unknown'
+      : streetEdgeForAccess && mfAccess.evaluated && mfAccess.bays > 0 && mfAccess.served === 0 ? 'failed'
+      : routeBreak ? 'unresolved'
+      : streetEdgeForAccess && mfAccess.evaluated && mfAccess.bays > 0 && mfAccess.served === mfAccess.bays ? 'clear' : 'unknown',
+    contextReview: contextState !== 'applied' && contextState !== 'standards-direct',
+    heightConflict, planRejected: !!solveRejected, openChecks: violations.length > 0 || (planLineage?.flags ?? []).some(isActionableFlag),
+    parkingRequired: metrics?.stallsRequired ?? null, parkingEligible: usableSurface,
+    parkingDisagrees: metrics?.parkingStatus === 'needs_verification'
+      || (metrics?.stallsReported != null && metrics.stallsDrawn != null && metrics.stallsReported !== metrics.stallsDrawn),
+    fit: apartmentFit ? { demonstrated: apartmentFit.units, scheduled: apartmentFit.planUnits } : null,
+  });
+  const pricingCaveat = conditionalPricing(feasibility);
   // The decision figures a sheet has to carry out of the app (api/exhibitSchedule): drawn against
   // required parking, what the floor area is a share of, the parking and residential stack, and
   // whether a car can reach the street. They replace the single "Parking" row.
@@ -5062,6 +5091,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       stallsDrawn: metrics?.stallsDrawn ?? null,
       stallsReported: metrics?.stallsReported ?? metrics?.stallsProvided ?? null,
       stallsUsable,
+      stallsFitted: stallTake?.usable ?? null,
+      stallsEligible: usableSurface,
+      feasibilityNote: pricingCaveat ? `${pricingCaveat}. ${feasibility.reasons.join(' ')}` : null,
       stallsRequired: metrics?.stallsRequired ?? null,
       builtGsf: metrics?.totalBuiltSF ?? null,
       capture: captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy),
@@ -5102,7 +5134,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       builtGsf: metrics?.totalBuiltSF ?? null,
       maxGsf: maxBuildout?.max_gsf ?? null,
     });
-  }, [displayElements, metrics, maxBuildout, contextState, seedViewOn, activeHome, detachedSfOnSheet, thV3OnSheet, thV3Summary, routeBreak, scene?.identity.planRevision, stallsUsable]);
+  }, [displayElements, metrics, maxBuildout, contextState, seedViewOn, activeHome, detachedSfOnSheet, thV3OnSheet, thV3Summary, routeBreak, scene?.identity.planRevision, stallsUsable, stallTake, usableSurface, pricingCaveat, feasibility.fingerprint]);
   const sheetsTitleWithAccess = useMemo(() => {
     const schedule = layoutDecision.rows;
     // the one "Parking" row gives way to the decision figures, which name each count
@@ -5117,8 +5149,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         ? {
             notes: [
               routeBreak.gapFt != null
-                ? `Access unresolved: no drive on this plan reaches the street (${formatGapFt(routeBreak.gapFt)} ft short). The break is marked in red.`
-                : 'Access unresolved: no drive on this plan reaches the street. The break is marked in red.',
+                ? `Access unresolved: the public-street route is incomplete (${formatGapFt(routeBreak.gapFt)} ft short). The break is marked in red.`
+                : 'Access unresolved: not all parking has a confirmed public-street route. The break is marked in red.',
               ...(sheetsTitle.notes ?? []),
             ],
             routeBreak: {
@@ -5562,6 +5594,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       zoning: (parcel.zoning as string | undefined) ?? layoutZoningBase ?? null,
       acres: mappedAcres ?? parcel.deeded_acres ?? null,
       marketLabel: omMarketLabel,
+      designProductLabel: omGeometryType,
+      feasibility,
       planSvg: shellPlanSvg,
       stillDataUrl: still,
       floorPlans: homeMedia.floorPlans,
@@ -5604,6 +5638,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               : draftMode || compileBlocked
                 ? 'Exports are only produced from context-verified plans'
                 : null;
+  const financialPlanLine = [pricingCaveat, planRevisionForPricing ? `revision ${planRevisionForPricing}` : null,
+    rezoneLine, planHeadline, exportSchemeName, useApartmentFit ? 'Room-fit sensitivity' : null].filter(Boolean).join(' · ') || null;
   const exportChoices: ExportChoice[] = [
             ...(!classicDrawing
               ? [
@@ -5795,7 +5831,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const finSrc = sourcesForParcel?.status === 'done' ? sourcesForParcel.data : null;
     const sheet = financialsSheet;
     const address = parcel.address ?? `Parcel ${parcelIdStr}`;
-    const planLine = [rezoneLine, planHeadline, exportSchemeName, useApartmentFit ? 'Room-fit sensitivity' : null].filter(Boolean).join(' · ') || null;
+    const planLine = financialPlanLine;
     const blocked = !sheet ? 'Draw a plan first.'
       : !designReady ? 'This plan cannot be priced yet. Open Financials to see why.'
       : pricedFin && finSrc ? null
@@ -5855,6 +5891,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           }}>Retry option</button>}
         </div>
       )}
+      {(pricingCaveat || heightConflict) && designReady &&
+        <div data-testid="plan-feasibility" data-state={feasibility.state} data-revision={feasibility.revision} className="border-b bg-amber-50 px-6 py-2 text-sm text-amber-900">
+          <strong>{pricingCaveat ?? 'Height needs review'}.</strong>{' '}
+          {feasibility.reasons.join(' ')}
+          {heightConflict && ` District capacity table: ${capacityHeight} ft. Compiled screening plane: ${screenHeight} ft. Applicability not confirmed.`}
+        </div>}
       <div className="relative flex-1 min-h-0">
       {/* the planner stays mounted under the other tabs: its view, selection, edits and history are kept */}
       <div className="absolute inset-0 flex flex-col" data-testid="planner-tab" aria-hidden={projectTab !== 'planner' || undefined} {...(projectTab !== 'planner' ? { inert: '' } : {})}>
@@ -7082,11 +7124,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               zoning={parcel.zoning ?? null}
               acres={mappedAcres ?? null}
               drawnUnits={financialsSheet.units ?? null}
+              feasibility={feasibility}
               fittedMix={fittedMix}
               gsf={financialsSheet.gsf ?? null}
               stories={financialsSheet.stories ?? null}
               stalls={financialsSheet.stalls ?? null}
-              planLine={[rezoneLine, planHeadline, exportSchemeName, useApartmentFit ? 'Room-fit sensitivity' : null].filter(Boolean).join(' · ') || null}
+              planLine={financialPlanLine}
               planKey={scenarioPlanKey}
               onReprice={runFinancials}
               onNewRelease={moveToNewRelease}
@@ -7103,7 +7146,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               address={parcel.address ?? `Parcel ${parcelIdStr}`}
               homes={financialsSheet.units ?? 0}
               kind={financialsSheet.kind}
-              planLine={[rezoneLine, planHeadline, exportSchemeName, useApartmentFit ? 'Room-fit sensitivity' : null].filter(Boolean).join(' · ') || null}
+              planLine={financialPlanLine}
               onNewRelease={moveToNewRelease}
             />
           )}
@@ -7120,7 +7163,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               onRun={runFinancials}
               drawnUnits={financialsSheet?.units ?? null}
               drawnMix={financialsDrawnMix}
-              planLine={[rezoneLine, planHeadline, exportSchemeName, useApartmentFit ? 'Room-fit sensitivity' : null].filter(Boolean).join(' · ') || null}
+              planLine={financialPlanLine}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
               panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} />}

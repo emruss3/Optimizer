@@ -1,7 +1,7 @@
-import { DOGWOOD_COORDINATED_PLAN, DOGWOOD_COORDINATED_PLAN_V7 } from './dogwoodCoordinatedFloorPlan';
+import { DOGWOOD_COORDINATED_PLAN } from './dogwoodCoordinatedFloorPlan';
 import { ESTATE_PORTFOLIO_FLOOR_PLANS } from './estatePortfolioFloorPlans';
 import { WARWICK_FLOOR_PLAN } from './warwickPortfolioFloorPlan';
-import { WARWICK_COORDINATED_PLAN, WARWICK_ROOF_COORDINATED_PLAN } from './warwickCoordinatedFloorPlan';
+import { WARWICK_COORDINATED_PLAN } from './warwickCoordinatedFloorPlan';
 import { BELMONT_COORDINATED_PLAN, BELMONT_FLOOR_PLAN, BELMONT_THREE_STORY_PLAN } from './portfolioBelmontFloorPlan';
 
 /**
@@ -99,7 +99,7 @@ const DOGWOOD_LEGACY_PLAN: PortfolioFloorPlan = {
     }],
   };
 
-const SHARED_PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> = {
+export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> = {
   gh02: BELMONT_THREE_STORY_PLAN,
   ...ESTATE_PORTFOLIO_FLOOR_PLANS,
   br01: {
@@ -220,7 +220,7 @@ const SHARED_PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
         ['Upper hall','Rear landing'],['Rear landing','Bedroom 3'],['Rear landing','Bedroom 4'],['Rear landing','Bath landing'],['Bath landing','Hall bath']],
     }],
   },
-  gh01: WARWICK_ROOF_COORDINATED_PLAN,
+  gh01: WARWICK_COORDINATED_PLAN,
   mj01: DOGWOOD_COORDINATED_PLAN,
   ga02: {
     revision: 4,
@@ -314,66 +314,11 @@ const SHARED_PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
   },
 };
 
-const HARPETH_PLAN_V5 = SHARED_PORTFOLIO_FLOOR_PLANS.br02!;
-const STATION_CREEK_PLAN_V4 = SHARED_PORTFOLIO_FLOOR_PLANS.ga02!;
-const [stationMain, stationUpper] = STATION_CREEK_PLAN_V4.floors;
-const alcoveName = (name:string) => name === 'Window bay' ? 'Landing alcove' : name;
-const PRIOR_PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> = {
-  ...SHARED_PORTFOLIO_FLOOR_PLANS,
-  br02: { ...HARPETH_PLAN_V5, revision:6,
-    note: 'Original five-bedroom design with the primary and guest suites on the main level and three upstairs bedrooms in the central block. The side wings are single-story. The detached garage and porch are outside the conditioned area.',
-  },
-  ga02: {
-    ...STATION_CREEK_PLAN_V4,
-    revision:5,
-    floors: [stationMain, {
-      ...stationUpper,
-      rooms: stationUpper.rooms.map(([name,box,kind]):StudyRoom => [
-        alcoveName(name), box, name === 'Window bay' ? 'circulation' : kind,
-      ]),
-      links: stationUpper.links.map(([a,b]):Link => [alcoveName(a),alcoveName(b)]),
-    }],
-  } satisfies PortfolioFloorPlan,
-};
-
-const REFINEMENT_REVISIONS: Readonly<Record<string, number>> = {br01:6,br02:7,gh01:9,gh02:9,fr01:6,mj02:5,ga01:5};
-const PLATE_REVISIONS: Readonly<Record<string, number>> = {br01:7,fr01:7,fr02:5,ga01:6,mj02:6,ga02:6};
-function currentPlan(slug: string, prior: PortfolioFloorPlan | undefined): PortfolioFloorPlan | undefined {
-  const revision=REFINEMENT_REVISIONS[slug];
-  if (!prior || !revision) return prior;
-  if (slug==='mj02') {
-    const [main,...upper]=prior.floors;
-    // Snap the drawn outdoor pad to the adjoining wall datums. The prior
-    // diagram overlapped the garage and study by a sliver at either end.
-    return {...prior,revision,floors:[{
-      ...main,porch:[[24.5,-4.88,32.7,.08],[12.9,42,22.1,47.99]],
-    },...upper]};
-  }
-  return {...prior,revision};
-}
-const REFINED_PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> = Object.fromEntries(
-  Object.entries(PRIOR_PORTFOLIO_FLOOR_PLANS).map(([slug,plan]) => [slug,currentPlan(slug,plan)] as const),
-);
-export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> = Object.fromEntries(
-  Object.entries(REFINED_PORTFOLIO_FLOOR_PLANS).map(([slug,plan]) => {
-    const revision=PLATE_REVISIONS[slug];
-    return [slug,plan && revision ? {...plan,revision} : plan] as const;
-  }),
-);
-
 export function portfolioPlanForRevision(slug: string, revision: string): PortfolioFloorPlan | undefined {
-  if (revision==='5' && slug==='br02') return HARPETH_PLAN_V5;
-  if (revision==='4' && slug==='ga02') return STATION_CREEK_PLAN_V4;
-  if (revision==='7' && slug==='gh01') return WARWICK_COORDINATED_PLAN;
   if (revision==='6' && slug==='gh01') return WARWICK_FLOOR_PLAN;
   if (revision==='6' && slug==='gh02') return BELMONT_FLOOR_PLAN;
   if (revision==='7' && slug==='gh02') return BELMONT_COORDINATED_PLAN;
   if (revision==='6' && slug==='mj01') return DOGWOOD_LEGACY_PLAN;
-  if (revision==='7' && slug==='mj01') return DOGWOOD_COORDINATED_PLAN_V7;
   const plan=PORTFOLIO_FLOOR_PLANS[slug];
-  if (plan && String(plan.revision)===revision) return plan;
-  const refined=REFINED_PORTFOLIO_FLOOR_PLANS[slug];
-  if (refined && String(refined.revision)===revision) return refined;
-  const prior=PRIOR_PORTFOLIO_FLOOR_PLANS[slug];
-  return prior && String(prior.revision)===revision ? prior : undefined;
+  return plan && String(plan.revision)===revision ? plan : undefined;
 }

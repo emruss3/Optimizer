@@ -1,12 +1,7 @@
-import { PortfolioRoomEnvelopeReview } from './PortfolioRoomEnvelopeReview';
 import apertureReceipts from './portfolioApertureReceipts.json';
-import wallReceipts from './portfolioWallReceipts.json';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
 import obliqueManifest from './portfolioObliqueReceipts.json';
 import { portfolioMeasurement } from './portfolioMeasurement';
-import { hasMeasuredFloorPlates } from './measuredArea';
-import { portfolioOpeningCoordination } from './portfolioOpeningCoordination';
-import type { StudyFloor } from './portfolioFloorPlans';
 import { portfolioPlanForRevision } from './portfolioFloorPlans';
 import { useState } from 'react';
 import { createGroundFrame } from '../scene/frame';
@@ -40,8 +35,7 @@ const PILOT_NOTES: Record<string, string> = {
   gh01: 'The property sheets show an attached garage opening toward a court. The current original concept follows that visible approach, with an 18-foot inward-facing door inside the right gabled mass, not a separate street-facing wing. The reference drawings are separate from this original design.',
 };
 
-type ElevationReference = {thumb:string;full:string;width:number;height:number};
-export function PortfolioElevationReview({home, reference}: {home: HomeDesign; reference?: ElevationReference}) {
+export function PortfolioElevationReview({home}: {home: HomeDesign}) {
   const [view,setView] = useState<ReviewView>('front');
   const asset = home.exteriorAsset;
   if (!asset) return null;
@@ -55,14 +49,6 @@ export function PortfolioElevationReview({home, reference}: {home: HomeDesign; r
       {oblique && <button type="button" aria-pressed={shown==='oblique'}
         onClick={() => setView('oblique')}>Street three-quarter</button>}
     </div>
-    <div className={reference ? 'portfolio-exterior-comparison' : undefined}>
-    {reference && <figure>
-      <a href={reference.full} target="_blank" rel="noopener noreferrer">
-        <img src={reference.thumb} width={reference.width} height={reference.height}
-          loading="lazy" decoding="async" alt={`${home.name} · inspiration reference`} />
-      </a>
-      <figcaption className="home-exterior-note">Edited inspiration image. This is the design reference, not a planner render.</figcaption>
-    </figure>}
     <figure>
       {picture ? <img src={picture.url} width={picture.width} height={picture.height} loading="lazy" decoding="async"
         alt={`${home.name} · street three-quarter of the live placement mesh`} />
@@ -72,7 +58,6 @@ export function PortfolioElevationReview({home, reference}: {home: HomeDesign; r
         ? 'Eye-level view of the same building mesh the planner places. The neutral ground is for review only.'
         : 'Orthographic view from the same building mesh the planner places. Site-specific driveways and grading are shown only on the lot.'}</figcaption>
     </figure>
-    </div>
   </section>;
 }
 
@@ -127,30 +112,6 @@ export function PortfolioAccessReview({home, placement}: {home:HomeDesign;placem
   </section>;
 }
 
-export function PortfolioOpeningReview({ floors }: { floors: readonly StudyFloor[] }) {
-  const checks = floors.map(portfolioOpeningCoordination);
-  const count = checks.reduce((n,c) => n+c.assigned.length, 0);
-  const assigned = checks.reduce((n,c) => n+c.assigned.filter(a => a.room).length, 0);
-  const bedrooms = checks.reduce((n,c) => n+c.bedroomCount, 0);
-  const unglazed = checks.flatMap(c => c.bedroomsWithoutWindow);
-  return <details>
-    <summary>Room-by-room exterior opening schedule</summary>
-    <p>{assigned} of {count} modeled openings map to an interior room or detached garage.{' '}
-      {bedrooms-unglazed.length} of {bedrooms} bedrooms have a directly scheduled exterior window.
-      {' '}This is a design check, not a code or sash-operation check.</p>
-    {floors.map((floor,i) => <section key={floor.label} aria-label={floor.label}>
-      <h5>{floor.label}</h5>
-      <table aria-label={`${floor.label} exterior openings`}>
-        <thead><tr><th>Room</th><th>Opening</th><th>Wall face</th><th>Span (ft)</th></tr></thead>
-        <tbody>{checks[i]!.assigned.map(({opening,room,side}, index) => <tr key={index}>
-          <td>{room ?? 'Review needed'}</td><td>{opening.motion === 'slide' ? 'Sliding door' : opening.kind}</td>
-          <td>{side ?? 'Not registered'}</td><td>{(opening.x2-opening.x1).toFixed(2)}</td>
-        </tr>)}</tbody>
-      </table>
-    </section>)}
-  </details>;
-}
-
 export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placement?:HomePlacement|undefined}) {
   const slug=home.exteriorAsset?.slug;
   const source = slug ? (PORTFOLIO_PLAN_SOURCES as Record<string,PortfolioPlanSource|undefined>)[slug] : undefined;
@@ -161,8 +122,6 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
   const auditKey=`${slug}-v${home.modelRevision ?? '1'}` as keyof typeof apertureReceipts;
   const apertureAudit=apertureReceipts[auditKey];
   const alignedAudit=apertureAudit?.sha256===home.exteriorAsset?.sha256 ? apertureAudit : undefined;
-  const wallAudit=wallReceipts[auditKey as keyof typeof wallReceipts];
-  const checkedWalls=wallAudit?.sha256===home.exteriorAsset?.sha256 ? wallAudit : undefined;
   return <section aria-label="Floor-plan match review">
     <p><strong>Inspiration drawings are not the planner’s floor plan.</strong>{' '}
       {(slug === 'gh01' && Number(home.modelRevision ?? '1') < 5
@@ -178,17 +137,12 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
       <a href={source.plansUrl} target="_blank" rel="noopener noreferrer">Published builder plan · {source.model}</a>
     </p> : <p>No source-matched sheets verified for this home.</p>}
     <p>{source.note}</p>
-    {hasMeasuredFloorPlates(home) && <p>
-      The placed model has physical floor plates measured independently of the plan takeoff.
+    {((['gh01','mj01'].includes(slug) && home.modelRevision==='7') || (slug==='gh02' && Number(home.modelRevision)>=7)) && <p>
+      The placed mesh, its exterior openings and the floor-area schedule use this exact floor-plan revision.
     </p>}
     {alignedAudit && <p>
       Exterior mesh spot check found {alignedAudit.seen} of {alignedAudit.openingCount} scheduled window, entry and garage openings.
       {alignedAudit.partial+alignedAudit.review>0 && ' Remaining openings need a closer review.'}
-    </p>}
-    {checkedWalls && <p>
-      Mesh sampling found a surface at {checkedWalls.supported} of {checkedWalls.runCount} scheduled exterior wall runs.
-      {' '}This checks wall positions, not finish thickness or interior construction.
-      {(checkedWalls.review+checkedWalls.notSampled)>0 && ' Remaining runs need manual review.'}
     </p>}
     {measured && <section aria-label="Measured plan areas">
       <p><strong>{sf(measured.conditionedSf)} conditioned SF</strong>{' · '}
@@ -219,8 +173,6 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
         <p>Feet from the model’s origin. The street is at the front. These wall lengths include doors and windows and do not specify wall thickness.</p>
       </details>)}
     </section>}
-    <PortfolioRoomEnvelopeReview home={home} />
-    {currentStudy && <PortfolioOpeningReview floors={currentStudy.floors} />}
     <PortfolioAccessReview home={home} placement={placement} />
     {currentStudy && <details>
       <summary>Original {home.name} layout study</summary>

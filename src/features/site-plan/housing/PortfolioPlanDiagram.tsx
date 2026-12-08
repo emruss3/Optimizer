@@ -76,7 +76,6 @@ export default function PortfolioPlanDiagram({ name, floor }: { name: string; fl
   const x = Math.min(...outline.map(b => b[0])), y = Math.min(...outline.map(b => b[1]));
   const X = Math.max(...outline.map(b => b[2])), Y = Math.max(...outline.map(b => b[3]));
   const builtWidth = Math.max(...floor.shell.map(b => b[2])) - Math.min(...floor.shell.map(b => b[0]));
-  const builtDepth = Math.max(...floor.shell.map(b => b[3])) - Math.min(...floor.shell.map(b => b[1]));
   const exterior = planWalls(floor.shell, floor.porch);
   const partitions = portfolioPartitions(floor);
   const fillRect = ([a,b,A,B]: Box, fill: string, stroke: string, w: number) =>
@@ -146,7 +145,7 @@ export default function PortfolioPlanDiagram({ name, floor }: { name: string; fl
           {dims && <text x={(a+A)/2} y={cy+.97} fontSize={Math.min(.8,w*.106)} opacity=".83">{feet(w)} × {feet(h)}</text>}
         </g>;
       })}
-      <text x={x} y={Y+1.88} fontSize=".77" fill="#435b52">ENVELOPE {feet(builtWidth)} × {feet(builtDepth)} · SCHEMATIC</text>
+      <text x={x} y={Y+1.88} fontSize=".77" fill="#435b52">ENVELOPE WIDTH {feet(builtWidth)} · SCHEMATIC DIMENSIONS</text>
     </svg>
   );
 }

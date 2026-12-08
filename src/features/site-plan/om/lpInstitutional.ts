@@ -180,7 +180,7 @@ function gatherFacts(input: OmDeckInput, f: FinancialsResult | null): Facts {
   const rentFlag = flags.find(x => /^rents_from_rent_comps:/i.test(x))?.replace(/^rents_from_rent_comps:\s*/i, '').trim() ?? null;
   return {
     input, f, src, units,
-    product: humanizeProduct(f?.product ?? f?.model),
+    product: input.designProductLabel ?? humanizeProduct(f?.product ?? f?.model),
     noun: /town|single|detached|attached|house|\bsf\b|\bth\b/i.test(`${f?.product ?? ''} ${f?.model ?? ''}`) ? 'home' : 'apartment',
     address: formatOmAddress(input.address),
     acres, zoning: input.zoning,
