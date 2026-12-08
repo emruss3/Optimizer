@@ -73,3 +73,12 @@ it('labels any separate surface takeoff so it cannot be read as the garage count
   expect(parkingCountsLine(parkingCounts({ stallsStructured: 238, stallsReachable: 176, stallsFitted: 0 } as SiteMetrics)))
     .toBe('238 in a garage (structured parking) · 176 reachable from the street · 0 usable surface stalls at 9 × 18 ft on an aisle');
 });
+
+
+it('does not describe the preliminary bay-fit estimate as usable beside a modeled receipt', () => {
+  const counts = parkingCounts({stallsDrawn:126,stallsFitted:128,stallsEligibleSurface:0,stallsRequired:126} as SiteMetrics);
+  const line = parkingCountsLine(counts);
+  expect(line).toContain('128 in the preliminary bay-fit estimate');
+  expect(line).toContain('0 meet the modeled surface screen');
+  expect(line).not.toContain('128 usable');
+});
