@@ -41,6 +41,7 @@ export function conceptReturnStair(flightRiseFt:number, c:ConceptReturnStairCrit
 interface FloorDraftInput {
   floorId:string;
   levelFt:number;
+  isDischargeFloor:boolean;
   controllingRiseFt:number;
   criteria:ConceptReturnStairCriteria;
 }
@@ -90,7 +91,7 @@ export function draftMultifamilyFloorRoutes(plate:StudyPlate,input:FloorDraftInp
       rect(jamb+dims.clearWidthFt+input.criteria.dividerIn/12,dims.landingFt,dims.clearWidthFt,dims.runFt)];
     const rearLanding=rect(jamb,dims.landingFt+dims.runFt,width-2*jamb,dims.landingFt);
     const inBuilding=(q:Pt)=>plate.footprint.some(poly=>pointInPolygon(q[0],q[1],poly));
-    const sideDoors=[{x:0,sign:-1},{x:width,sign:1}].flatMap(({x,sign})=>{
+    const sideDoors=(input.isDischargeFloor?[{x:0,sign:-1},{x:width,sign:1}]:[]).flatMap(({x,sign})=>{
       const door=add(add(low,v,x),inward,jamb+dims.landingFt/2);
       const outside=add(door,v,sign*3);
       return inBuilding(add(door,v,-sign*.5))&&!inBuilding(add(door,v,sign*.5))

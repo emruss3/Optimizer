@@ -186,12 +186,18 @@ function compute(building: SceneBuilding, allowWrap: boolean): CompactApartmentS
   const grossSf = polygonArea(polygons[0]) * floors.length;
   const reservedSf = floors.reduce((s, floor) =>
     s + length * corridorFt + [...floor.cores, ...floor.services].reduce((acc, p) => acc + polygonArea([p]), 0), 0);
-  const levels=building.height?.levelsFt??[];
-  const controllingRiseFt=levels.length===4 ? Math.max(...levels.slice(0,3).map((z,i)=>z-(levels[i-1]??0))) : NaN;
+  // SceneHeight holds story tops, including the roof. Stair departures sit
+  // at the floor bases and the roof is not an occupied egress level.
+  const storyTops=building.height?.levelsFt??[];
+  const floorBases=[0,...storyTops.slice(0,-1)];
+  const hasStoryStack=storyTops.length===floors.length&&
+    storyTops.every((z,i)=>Number.isFinite(z)&&z>floorBases[i]!);
+  const controllingRiseFt=hasStoryStack
+    ? Math.max(...floorBases.slice(1).map((z,i)=>z-floorBases[i]!)) : NaN;
   return {
     floors, egress: floors.map(apartmentStudyEgress),
-    doorRoutes:floors.map((p,i)=>draftMultifamilyFloorRoutes(p,{floorId:`${building.id}:study:${i+1}`,
-      levelFt:levels[i-1]??0,controllingRiseFt,criteria:ordinaryIbc2024ReturnStair})),
+    doorRoutes:floors.map((p,i)=>hasStoryStack?draftMultifamilyFloorRoutes(p,{floorId:`${building.id}:study:${i+1}`,
+      levelFt:floorBases[i]!,isDischargeFloor:i===0,controllingRiseFt,criteria:ordinaryIbc2024ReturnStair}):null),
     schedule: TYPES.map((type, i) => ({
       type, label: LABELS[i]!, target: target[i]!, fit: placed.filter(u => u.type === type).length,
       moduleSf: area[i]!, frontageFt: width[i]!,

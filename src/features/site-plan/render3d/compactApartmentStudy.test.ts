@@ -130,4 +130,17 @@ it('audits the 35-unit alternate in the captured Meharry plate from occupiable-r
   expect(review.map(f=>f.complete)).toEqual([9,9,9,8]);
   expect(review.reduce((n,r)=>n+r.interior.length,0)).toBe(35);
   expect(candidate.study.doorRoutes[0]!.stairDoors.filter(s=>!!s.exterior)).toHaveLength(2);
+  expect(candidate.study.doorRoutes.slice(1).every(f=>f?.stairDoors.every(s=>s.exterior===null))).toBe(true);
+});
+
+it('drafts each floor at its own base and refuses to invent missing or invalid story elevations',()=>{
+  const original=plate(138);
+  const withTops=(levelsFt:number[]):SceneBuilding=>({
+    ...original,height:{...original.height!,levelsFt},
+  });
+  const study=compactApartmentStudy(withTops([12,22,32,48]))!;
+  expect(study.doorRoutes.map(f=>[...new Set(f?.network.nodes.map(n=>n.at[2]))])).toEqual([[0],[12],[22],[32]]);
+  for(const invalid of [[0,12,22,32],[12,22],[12,22,22,48],[12,NaN,32,48]]){
+    expect(compactApartmentStudy(withTops(invalid))!.doorRoutes).toEqual([null,null,null,null]);
+  }
 });
