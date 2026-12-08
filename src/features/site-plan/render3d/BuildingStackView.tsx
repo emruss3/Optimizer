@@ -16,6 +16,8 @@ const path = (rings: Pt[][], project: Project) => rings.map(r => r.length ? 'M'+
 const coreInk = '#5b3380';
 const coreCaption = (kind: 'stair'|'elevator'|undefined) => kind==='stair'?'Stair':kind==='elevator'?'Elevator':'Core';
 const ringCenter = (r: Pt[]): Pt => {const b=bounds(r); return [b.x+b.w/2,b.y+b.h/2];};
+const SERVICE_SHORT: Record<string,string> = {'Trash / recycling':'Trash','Electrical / telecom':'Elec.','Mechanical':'Mech.','Resident storage':'Storage','Bike storage':'Bikes','Resident amenity':'Amenity','Shaft / chase':'Shaft'};
+const shortService = (name?: string) => (name && SERVICE_SHORT[name]) ?? name ?? 'Service';
 const points = (pts: Pt[], project: Project) => pts.map(p => project(p).join(',')).join(' ');
 const bearing = 25*Math.PI/180;
 const east = Math.cos(bearing), north = Math.sin(bearing);
@@ -136,8 +138,8 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
       const [x,y]=project(ringCenter(ring));
       return <g key={i} data-testid={showLabels?"interior-service-space":undefined}>
         <path d={path([ring],project)} fill="#c4cbd3" stroke="#526276" strokeWidth=".9"/>
-        {showLabels&&<text x={x} y={y+1.4} textAnchor="middle" fontSize="4.7" fontWeight="700" fill="#34445b">Service</text>}
-        <title>Service or mechanical space reservation</title>
+        {showLabels&&<text x={x} y={y+1.4} textAnchor="middle" fontSize="3.6" fontWeight="700" fill="#34445b">{shortService(plate.serviceNames[i])}</text>}
+        <title>{plate.serviceNames[i]??'Service'} · back-of-house room off the corridor</title>
       </g>;
     })}
     {plate?.cores.map((ring,i)=>{
@@ -493,8 +495,6 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                     const locate=u.roomToFloor;
                     const roomProject=locate?(p:Pt)=>planProject(locate(p)):null;
                     return <g key={u.key} className="cursor-pointer" onClick={()=>setUnit(u.key)}>
-                      {u.annexes.map((ring,i)=><path key={i} d={path([ring],planProject)} data-testid="unit-annex"
-                        fill="#ebd5ad" stroke="#9a713d" strokeWidth="1" strokeDasharray="2 1"><title>Optional non-habitable expansion area · not included in the room plan or unit area</title></path>)}
                       <path d={path([u.ring],planProject)} fill={u.fit?'#f4dfbb':'#f1ede1'} stroke="#867961" strokeWidth=".76"/>
                       {u.fit&&roomProject&&<g data-testid="in-place-apartment-walls">
                         {u.fit.partitions.map((wall,i)=><polyline key={i} points={points(wall,roomProject)} stroke="#a38258" strokeWidth=".5" fill="none"/>)}
@@ -529,7 +529,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
           </div>
           <div className="bs-status" aria-live="polite">
             {isSection?<p>Relative elevation diagram, not a surveyed section. Transfer structure and vehicle clearance are not verified.</p>:<>
-              {level?.kind==='housing'&&<p>{plate?(fit?'Concept room plan. Optional expansion areas are not included.':'Concept floor plan. Stairs and the grouped elevator bank are concept reservations. Gray shows the service allowance. Dashed tan pockets show optional unit expansion. Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
+              {level?.kind==='housing'&&<p>{plate?(fit?'Concept room plan.':'Concept floor plan. Stairs and the grouped elevator bank are concept reservations. Every part of the floor is a home, a core, the corridor or a named back-of-house room (gray). Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
               {selectedStall&&<p>Selected stall · {selectedStall.reachable==null?'Reachability not evaluated':selectedStall.reachable?'Linked in the access graph':'Not linked in the access graph'}</p>}
             </>}
             {!garages.length&&<p>No garage modeled for this scheme{ supply.drawnSurface==null?'':` · ${count(supply.drawnSurface)} surface stalls reported as drawn`}.</p>}

@@ -52,9 +52,11 @@ describe('computeFloorplate', () => {
         (Math.max(...xs) - Math.min(...xs)) *
         (Math.max(...ys) - Math.min(...ys)) *
         SQFT_PER_SQM;
-      // Within 10% of the type's nominal size (MIN_UNIT_W can pad narrow types)
+      // Near the type's nominal size. Homes in a stretch widen to meet the
+      // next core so no window wall is left over; a short corner stretch that
+      // fits only one studio can make it up to a quarter larger.
       expect(areaSqft).toBeGreaterThan(bySqft[u.type] * 0.9);
-      expect(areaSqft).toBeLessThan(bySqft[u.type] * 1.1);
+      expect(areaSqft).toBeLessThan(bySqft[u.type] * 1.25);
     }
   });
 
@@ -122,6 +124,48 @@ describe('computeFloorplate', () => {
   });
 });
 
+const SERVICE_MAX_W = 6;
+
+// Owner, 2026-12-08: "You wouldn't have unused room on a floorplate." Every
+// point of the plate is a home, a core, a named room or the corridor.
+describe('computeFloorplate — no unused room', () => {
+  const inRing = (x: number, y: number, ring: number[][]) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i]!, [xj, yj] = ring[j]!;
+      if ((yi! > y) !== (yj! > y) && x < (xj! - xi!) * (y - yi!) / (yj! - yi!) + xi!) inside = !inside;
+    }
+    return inside;
+  };
+  const nearSegment = (x: number, y: number, [a, b]: [number[], number[]], r: number) => {
+    const dx = b[0]! - a[0]!, dy = b[1]! - a[1]!, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((x - a[0]!) * dx + (y - a[1]!) * dy) / l2)) : 0;
+    return Math.hypot(x - a[0]! - t * dx, y - a[1]! - t * dy) <= r + 1e-6;
+  };
+  const shapes: Record<string, number[][]> = {
+    slab: bar(),
+    L: [[0, 0], [80, 0], [80, 20], [20, 20], [20, 70], [0, 70], [0, 0]],
+    E: [[0, 0], [100, 0], [100, 20], [20, 20], [20, 40], [80, 40], [80, 60], [20, 60], [20, 80], [90, 80], [90, 100], [0, 100], [0, 0]],
+    U: [[0, 0], [90, 0], [90, 70], [70, 70], [70, 20], [20, 20], [20, 70], [0, 70], [0, 0]],
+  };
+  for (const [name, ring] of Object.entries(shapes)) {
+    it(`leaves no blank floor in a ${name} plate`, () => {
+      const fp = computeFloorplate(ring, mix, 4);
+      const rooms = [...fp.units.map(u => u.ring), ...fp.cores.map(c => c.ring), ...fp.services.map(s => s.ring)];
+      let total = 0, blank = 0;
+      const xs = ring.map(p => p[0]!), ys = ring.map(p => p[1]!);
+      for (let x = Math.min(...xs) + .25; x < Math.max(...xs); x += .5) for (let y = Math.min(...ys) + .25; y < Math.max(...ys); y += .5) {
+        if (!inRing(x, y, ring)) continue;
+        total++;
+        if (rooms.some(r => inRing(x, y, r)) || fp.corridors.some(c => nearSegment(x, y, c, .85))) continue;
+        blank++;
+      }
+      expect(total).toBeGreaterThan(1000);
+      expect(blank / total).toBeLessThan(.002);
+    });
+  }
+});
+
 // 2026-09-04 (Eric, 2622 W Heiman): the plate is the BARS of the footprint,
 // not the bounding box of the whole shape.
 describe('computeFloorplate — bars of an L, E, or slab', () => {
@@ -145,18 +189,16 @@ describe('computeFloorplate — bars of an L, E, or slab', () => {
     expect(fp.cores.map(c=>c.kind).sort()).toEqual(['elevator-bank','stair','stair']);
     const stairs=fp.cores.filter(c=>c.kind==='stair').map(c=>c.center[1]);
     expect(Math.max(...stairs)-Math.min(...stairs)).toBeGreaterThan(60);
-    expect(fp.services).toHaveLength(1);
-    const [serviceW,serviceD]=dims(fp.services[0]!);
-    expect(serviceW*serviceD).toBeLessThanOrEqual(7.2+1e-6);
-    const allAnnexes=fp.units.flatMap(u=>(u.annexes??[]).map(ring=>({unit:u,ring})));
-    expect(allAnnexes.length).toBeGreaterThan(0);
+    // The inside pockets beside the cores are named back-of-house rooms, each
+    // full bank deep with a door on the corridor.
+    expect(fp.services.length).toBeGreaterThan(0);
+    expect(fp.services.every(r=>!!r.name)).toBe(true);
+    expect(fp.services.map(r=>r.name)).toContain('Trash / recycling');
     const bounds=(ring:number[][])=>[0,1].map(i=>[Math.min(...ring.map(p=>p[i]!)),Math.max(...ring.map(p=>p[i]!))] as const);
-    for(const {unit,ring} of allAnnexes){
-      const a=bounds(ring), b=bounds(unit.ring);
-      const overlaps=a.map(([lo,hi],i)=>Math.min(hi,b[i]![1])-Math.max(lo,b[i]![0]));
-      expect(overlaps.some(v=>Math.abs(v)<1e-6)).toBe(true);
-      expect(overlaps.some(v=>v>1.4)).toBe(true);
-      for(const other of [...fp.units.map(u=>u.ring),...fp.cores.map(c=>c.ring),...fp.services.map(c=>c.ring)]){
+    for(const room of fp.services){
+      const a=bounds(room.ring);
+      expect(Math.min(a[0]![1]-a[0]![0],a[1]![1]-a[1]![0])).toBeLessThanOrEqual(SERVICE_MAX_W);
+      for(const other of [...fp.units.map(u=>u.ring),...fp.cores.map(c=>c.ring),...fp.services.filter(o=>o!==room).map(c=>c.ring)]){
         const c=bounds(other);
         expect(a.every(([lo,hi],i)=>Math.min(hi,c[i]![1])-Math.max(lo,c[i]![0])>1e-6)).toBe(false);
       }

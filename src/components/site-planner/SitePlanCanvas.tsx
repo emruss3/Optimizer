@@ -874,7 +874,6 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
       for(const u of plate.units){
         u.ring=toCanvas(u.ring);
         u.center=toCanvas([u.center])[0] as [number,number];
-        if(u.annexes)u.annexes=u.annexes.map(toCanvas);
       }
       for(const shape of [...plate.services,...plate.cores])shape.ring=toCanvas(shape.ring);
       plate.corridors=plate.corridors.map(c=>toCanvas(c) as [number[],number[]]);
@@ -909,15 +908,6 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
           ctx.stroke();
         }
 
-        for (const unit of plate.units) for(const ring of unit.annexes??[]){
-          ctx.fillStyle = '#EBD5AD';
-          ctx.globalAlpha = 0.8;
-          ctx.beginPath();
-          ctx.moveTo(ring[0]![0]!,ring[0]![1]!);
-          for(const [x,y] of ring.slice(1))ctx.lineTo(x!,y!);
-          ctx.closePath();
-          ctx.fill();
-        }
         for (const room of plate.services) {
           ctx.fillStyle = '#ABB7C3';
           ctx.globalAlpha = 0.9;
