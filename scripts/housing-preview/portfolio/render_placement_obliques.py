@@ -36,16 +36,19 @@ out.mkdir(exist_ok=True)
 manifest = Path(os.environ.get('PORTFOLIO_OBLIQUE_MANIFEST', str(out / 'manifest.json')))
 entries = json.loads(manifest.read_text()) if manifest.exists() else {}
 width, height = 1100, 606
-azimuth = 32
 samples = 20
 recipe = 'street-oblique-v1'
 digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
 
 for stem in stems:
+    # The inward-facing Warwick garage is hidden from the standard east approach.
+    # For the courtyard arrangement, face its west door from the actual approach.
+    slug, rev = pattern.fullmatch(stem).groups()
+    azimuth = -32 if slug == 'gh01' and int(rev) >= 5 else 32
     model, image = root / (stem + '.glb'), out / (stem + '.webp')
     mesh_sha = digest(model)
     previous = entries.get(stem, {})
-    if (previous.get('meshSha256') == mesh_sha and previous.get('recipe') == recipe
+    if (previous.get('meshSha256') == mesh_sha and previous.get('recipe') == recipe and previous.get('azimuthDeg') == azimuth
             and image.exists() and digest(image) == previous.get('imageSha256')):
         continue
     bpy.ops.wm.read_factory_settings(use_empty=True)

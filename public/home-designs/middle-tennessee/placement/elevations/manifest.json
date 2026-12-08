@@ -376,5 +376,50 @@
       "back": "0a8fac7fba88df3ffb9651a6a868769bfb7dcd1076d94212c83bebe0d10cc127",
       "left": "9d52effd83821c9f8ddf9fdc4a4dffa72b3a764e69176208f8fc65706d0eea04"
     }
+  },
+  "br01-v5": {
+    "meshSha256": "c4e1c0f2560e53d7e2d88ca98184a0fff30460fedab378b55f098e187a78d17e",
+    "elevations": {
+      "front": "cfc6a0dc12f5c2451917cc8d499a31718fa4fb27957496164b88628ec618815d",
+      "right": "11b336ff92660e6ca437558896dc3b21c11c486845ede9dca2c08af36b172798",
+      "back": "922f3cab5e2e703d480679bd2070baeecf9761cc6f7cf52a4a80d9e07e711aea",
+      "left": "7e459da3923dd53d058f08201323ed26b9df7a7524ec1e7ca8f3e0057467ca3f"
+    }
+  },
+  "fr01-v5": {
+    "meshSha256": "75b7777503ae481d658dd9384ef37505f82123ed26c45b8db6c953d10cbb3f69",
+    "elevations": {
+      "front": "c98a88dd2e4509d2e154c6bc105c649524be31e9a80f6030efd6436cc4fa562c",
+      "right": "016c7c8c13772693bfe5a5411d841107332d8f68125f2f115b349bb712c20cb5",
+      "back": "b56e61ce1e76493d34043ddc4c6678ec9d0107b61dcde5464da333beefcc8b4d",
+      "left": "d6574bcc3f6007a33e3fe68f42e327c926a4258a4242d4ce72b9bae17862d0e7"
+    }
+  },
+  "gh01-v5": {
+    "meshSha256": "d34d1fa7b305947d51cdefe87f4f9591d8cb5e622477368dc54bd90c9b90b808",
+    "elevations": {
+      "front": "878e6513a03044273380dfca51daaa56b874fa8465708dc7378e164181b905d7",
+      "right": "2277a10254b97d75e79369362072c8d5538f7c1eec90b0d76cfe324b481d453e",
+      "back": "512622d23fa9ca557d134c84e18d2e9cab6a99fbe5d9d6a9e6d037b3918f9bc3",
+      "left": "1a7aebfea8207d479f57389e58e7c78fd74ce5d1531831b3320699861aa608ca"
+    }
+  },
+  "gh02-v5": {
+    "meshSha256": "4522e61dffccd624a6d124fa16966b939cf6d505af58f21b6cd48d5c997ca85f",
+    "elevations": {
+      "front": "dac3b5c679575c8b8c8fccccf857653e235d69351ddff3b8b5cf49b2e74a9c64",
+      "right": "4ba17ecc225b20d1b3e4fcd9616fc5f10f952405b60ae0e5b9926de5b6c8b874",
+      "back": "fe0e9a4134973140fd36ca4ebfc5638aff35c80ad246e7b205e8670861a353dc",
+      "left": "3710a1e17715faf0b5d919ecd4aaee419ef6fad539544f94ea3a0d8d904bd5e1"
+    }
+  },
+  "br02-v5": {
+    "meshSha256": "705554a689976b1d9c6f3afa95cd56b1a6e905cfaf0bf7c81005765d81f29654",
+    "elevations": {
+      "front": "07d6c77bd61c3b5f10caf74d34c1be45ad1a4774ff91f4e41e16c44a26d45c07",
+      "right": "2a600bf28b4e07307558bc8a6626ed9f93486d6a26da0e037cf128b2c1b8bf41",
+      "back": "204605b8ad30658cfc8a601b87946b91795f33aeb8f9c2960573075b7a3eeb3e",
+      "left": "f12dbecf3a5d0fdeb74f0c9621ecd20291343c17b0f046993dd87ac9c733a655"
+    }
   }
 }

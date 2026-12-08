@@ -12,8 +12,8 @@ type Asset = {
   bufferViews: {byteOffset?: number; byteStride?: number}[];
   materials: {name: string; normalTexture?: unknown; pbrMetallicRoughness?: {baseColorTexture?: unknown}}[];
 };
-function model(slug: string) {
-  const file = readFileSync(`public/home-designs/middle-tennessee/placement/${slug}-v4.glb`);
+function model(slug: string, version: number) {
+  const file = readFileSync(`public/home-designs/middle-tennessee/placement/${slug}-v${version}.glb`);
   const jsonEnd = 20 + file.readUInt32LE(12);
   return {
     asset: JSON.parse(file.subarray(20, jsonEnd).toString('utf8')) as Asset,
@@ -73,7 +73,8 @@ describe('Franklin V4 drainage and material geometry', () => {
     {slug:'fr01',house:'Conar',runs:6,spouts:7,returns:3},
     {slug:'fr02',house:'Hardeman',runs:4,spouts:6,returns:2},
   ])('joins the $house turns and seats every leader at a gutter', ({slug,house,runs,spouts,returns}) => {
-    const mesh = model(slug);
+    const version = slug === 'fr01' ? 5 : 4;
+    const mesh = model(slug, version);
     const channels = components(mesh,'Coordinated gutter channels');
     const leaders = components(mesh,'Connected rain leaders');
     expect(channels).toHaveLength(runs);
@@ -107,7 +108,7 @@ describe('Franklin V4 drainage and material geometry', () => {
     }
     const current = findHome(`tn-middle-${slug}-v1`)!;
     const archived = findAuthoredHome(current.id,'3')!;
-    expect(current.modelRevision).toBe('4');
+    expect(current.modelRevision).toBe(String(version));
     expect(archived.modelRevision).toBe('3');
     expect(current.volumes).toEqual(archived.volumes);
     expect(current.exteriorAsset?.entry).toEqual(archived.exteriorAsset?.entry);

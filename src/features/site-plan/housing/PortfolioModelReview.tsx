@@ -26,11 +26,11 @@ export function portfolioElevationUrl(slug: string, face: PortfolioFace, revisio
 
 const PILOT_NOTES: Record<string, string> = {
   gh02: 'No verified drawing set is available for the listing. Belmont is an original two-bedroom layout with a separate front entry and two-car garage, and rear openings tied to the modeled floor plan.',
-  br01: 'The Witherspoon drawing set is not verified. Lockwood revision 2 uses an original plan with rear openings registered to this mesh and a separate two-car side-load garage.',
+  br01: 'The Witherspoon drawing set is not verified. Lockwood uses an original plan with rear openings registered to this mesh and a separate two-car side-load garage.',
   fr01: 'The listing describes the Sara Ann program, but no exact source floor plan was verified. Conar revision 2 is an original four-bedroom plan with two downstairs suites and a separate three-car alley garage.',
   fr02: 'The property sheets show the house and garage as part of the same plan. The listing states three-car parking, and the placed revision now also has three spaces, but in an original detached garage. The property plan cannot be used as this model’s floor plan.',
   mj01: 'The builder’s Landon plans have configuration options. Dogwood is an original four-bedroom design with a first-floor primary suite. Both modeled garage doors feed one driveway. The builder sheets are a reference, not the placed plan.',
-  gh01: 'The property sheets show an attached garage opening toward a court. The original design has a recessed attached garage facing the street, not the old alley opening. Its original room layout is not a tracing of the property drawings.',
+  gh01: 'The property sheets show an attached garage opening toward a court. The current original concept follows that visible approach, with an 18-foot inward-facing door inside the right gabled mass, not a separate street-facing wing. The floor plans are different.',
 };
 
 export function PortfolioElevationReview({home}: {home: HomeDesign}) {
@@ -99,7 +99,7 @@ export function PortfolioAccessReview({home, placement}: {home:HomeDesign;placem
         height={asset.court.apron[3]} fill="#c8d3df" stroke="#8392a1" strokeDasharray="1 .65" strokeWidth={.2} />}
       {home.volumes.map(({rect:[a,b,c,f]},i)=><rect key={i} x={a} y={b} width={c} height={f} fill="#eee4d4" stroke="#3d5048" strokeWidth={.28} />)}
       <rect x={x} y={y} width={w} height={d} fill="none" stroke="#83968c" strokeDasharray="1 .65" strokeWidth={.2} />
-      {asset.garage.map(({at:[a,b],width,face},i)=>face==='right'
+      {asset.garage.map(({at:[a,b],width,face},i)=>(face==='right' || face==='left')
         ? <line key={i} x1={a} x2={a} y1={b-width/2} y2={b+width/2} stroke="#345e80" strokeWidth={.68} />
         : <line key={i} x1={a-width/2} x2={a+width/2} y1={b} y2={b} stroke="#345e80" strokeWidth={.68} />)}
       <circle cx={asset.entry[0]} cy={asset.entry[1]} r={.84} fill="#4e7138" />
@@ -118,7 +118,11 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
   const currentStudy = study?.revision === Number(home.modelRevision ?? '1') ? study : undefined;
   return <section aria-label="Floor-plan match review">
     <p><strong>Not matched to the placed model.</strong>{' '}
-      {(slug === 'gh01' && (home.modelRevision ?? '1') === '1' ? 'Archived Warwick has the original planner alley-facing garage opening.' : PILOT_NOTES[slug]) ?? 'The live exterior does not contain a verified interior, and reference drawings are not treated as its floor plan.'}</p>
+      {(slug === 'gh01' && Number(home.modelRevision ?? '1') < 5
+        ? Number(home.modelRevision ?? '1') === 1
+          ? 'Archived Warwick has the original planner alley-facing garage opening.'
+          : 'This archived Warwick revision has a separate street-facing garage wing, not the source-inspired forecourt.'
+        : PILOT_NOTES[slug]) ?? 'The live exterior does not contain a verified interior, and reference drawings are not treated as its floor plan.'}</p>
     {source.status === 'property' ? source.levels.map(level => <p key={level.label}>
       <a href={level.url} target="_blank" rel="noopener noreferrer">Property drawing · {level.label}</a>
     </p>) : source.status === 'published' || source.status === 'variant' ? <p>

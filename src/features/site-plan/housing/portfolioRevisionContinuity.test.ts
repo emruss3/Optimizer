@@ -35,10 +35,19 @@ describe('Middle Tennessee model publication continuity', () => {
   it.each(PORTFOLIO_PLACEMENT_DESIGNS)('keeps previously checked plans and lot access for $name', home => {
     const asset = home.exteriorAsset!;
     const depth = findAuthoredHome(home.id, asset.slug === 'mj01' ? '5' : '3')!;
-    expect(home.volumes).toEqual(depth.volumes);
-    expect(home.parking).toBe(depth.parking);
     expect(home.cars).toBe(depth.cars);
     expect(asset.entry).toEqual(depth.exteriorAsset?.entry);
+    if (asset.slug === 'gh01') {
+      // Warwick V5 intentionally replaces the front-loading wing with the reference-facing court.
+      // The full geometric, positive-fit, and archived-drive assertions live in catalogCompletion.
+      expect(home.parking).toBe('side');
+      expect(asset.garage).toEqual([{ at: [54.6, .4], width: 18, face: 'left' }]);
+      expect(asset.court).toBeDefined();
+      expect(findAuthoredHome(home.id, '4')?.exteriorAsset?.garage).toEqual(depth.exteriorAsset?.garage);
+      return;
+    }
+    expect(home.volumes).toEqual(depth.volumes);
+    expect(home.parking).toBe(depth.parking);
     expect(asset.garage).toEqual(depth.exteriorAsset?.garage);
     expect(asset.court).toEqual(depth.exteriorAsset?.court);
   });

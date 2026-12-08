@@ -53,7 +53,7 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
   gh02: BELMONT_FLOOR_PLAN,
   ...ESTATE_PORTFOLIO_FLOOR_PLANS,
   br01: {
-    revision: 4,
+    revision: 5,
     note: 'Original schematic, not the Witherspoon plan. The doors and rear window groups match the house mesh, including the bedroom, flex room and privacy glazing. The chimney wing stays single-story. The detached two-car side-load garage and its court are shown in the access diagram.',
     floors: [{
       label: 'Main level', shell: [...lock,[63.6,4.1,76.2,28.1]],
@@ -91,7 +91,7 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
     }],
   },
   fr01: {
-    revision: 4,
+    revision: 5,
     note: 'Original four-bedroom layout with two ground-floor suites. The oak entry, mudroom door and rear window sizes follow the placed model. Its detached three-car garage and alley thresholds appear in the access diagram. This is not the Sara Ann plan.',
     floors: [{
       label: 'Main level', shell: con,
@@ -111,7 +111,7 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
         ['Primary bedroom','Primary dressing'],['Primary dressing','Primary bath'],['Gallery hall','Mudroom'],['Mudroom','Kitchen and dining']],
     },{
       label: 'Upper level', shell: con,
-      openings: [o('window',6.87,13.33,0),o('window',33.36,38.94,-1.15),o('window',21.75,24.85,3),o('window',5,12,39),o('window',32,40,41)],
+      openings: [o('window',6.86,13.34,0),o('window',26.90,29.20,-1.15),o('window',33.36,38.94,-1.15),o('window',21.75,24.85,3),o('window',5,12,39),o('window',32,40,41)],
       rooms: [
         r('Bedroom 3',[0,0,17,14],'sleep'),r('West hall',[0,14,17,19],'circulation'),r('Bath 3',[0,19,7,25],'service'),
         r('Linen closet',[7,19,12.5,25],'service'),r('Loft hall',[12.5,19,17,25],'circulation'),r('Flex loft',[0,25,17,39]),

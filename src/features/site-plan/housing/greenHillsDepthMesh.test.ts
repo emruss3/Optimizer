@@ -29,7 +29,7 @@ describe('Green Hills exterior depth is authored into the placed meshes', () => 
     expect(glazing.max[2]).toBeGreaterThan(10.15);
     expect(bounds(m,'Tudor charcoal standing seam depth assembly').max[2]).toBeGreaterThan(10.8);
     expect(findHome('tn-middle-gh01-v1')?.exteriorAsset?.garage).toEqual([
-      {at:[75.2,16],width:18,face:'front'},
+      {at:[54.6,.4],width:18,face:'left'},
     ]);
   });
   it('runs Belmont lining through the depth of the actual upper terrace', () => {

@@ -49,7 +49,7 @@ export const ESTATE_PORTFOLIO_FLOOR_PLANS: Record<'ga01'|'br02', PortfolioFloorP
     }],
   },
   br02: {
-    revision: 4,
+    revision: 5,
     note: 'Original five-bedroom arrangement with a main-floor primary and guest suite, three upper bedrooms in the central block, and low single-story wings. The detached garage opens onto a separate side court. The modeled rear windows, garden exits and garage service door are unchanged in revision 3. The Rosebrooke reference is not a verified floor plan for this design.',
     floors: [{
       label: 'Main level', shell: harpethMain,

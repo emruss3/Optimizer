@@ -102,7 +102,7 @@ describe('complete authored housing catalog', () => {
       expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(17);
       const slug = home.exteriorAsset.slug;
       expect(home.cars).toBe(slug === 'mj01' ? 2 : 3);
-      expect(selected.properties.housingAssetVersion).toBe(slug === 'mj01' ? '6' : '4');
+      expect(selected.properties.housingAssetVersion).toBe(slug === 'mj01' ? '6' : slug === 'fr01' ? '5' : '4');
       const origin = frame.toFeet(selected.properties.homeOrigin as number[]);
       const axis = frame.toFeet(selected.properties.homeAxis as number[]);
       const dx = axis[0] - origin[0], dy = axis[1] - origin[1], den = Math.hypot(dx,dy);
@@ -111,7 +111,7 @@ describe('complete authored housing catalog', () => {
         const q = [origin[0] + (dx*x-dy*y)/den, origin[1] + (dy*x+dx*y)/den];
         expect(pointInPolygon(q[0]!,q[1]!,drive[0]!.geometry.coordinates.map(r => r.map(p => frame.toFeet(p))))).toBe(true);
       }
-      for (const revision of slug === 'mj01' ? ['2','3','4'] : ['2','3']) {
+      for (const revision of slug === 'mj01' || slug === 'fr01' ? ['2','3','4'] : ['2','3']) {
         const archived = commitConcept(home.id, house.id, elements, boundary, 49, revision);
         if (!archived.ok) throw new Error(archived.reason);
         expect(buildMassingData(archived.elements).portfolioExteriors).toEqual([
@@ -170,7 +170,7 @@ describe('complete authored housing catalog', () => {
     expect(commitConcept(home.id, house.id, elements, tight, 35)).toMatchObject({ ok: false });
   });
 
-  it('uses the street for Warwick v3 and retains the archived alley variant', () => {
+  it('uses Warwick’s width-checked inward court, keeps its front drive, and retains older refits', () => {
     const lotId = 'warwick-lot', houseId = 'warwick-house';
     const lot = area(lotId, 'Lot 1', 'other', 0, 0, 102, 130, { homeSetbacksFt: setbacks });
     const house = area(houseId, 'House 1', 'building', 8, 17, 88, 64, { house: true, lotId });
@@ -181,24 +181,32 @@ describe('complete authored housing catalog', () => {
     const current = commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40);
     if (!current.ok) throw new Error(current.reason);
     const houseShape = current.elements.find(e => e.id === houseId)!;
-    const driveway = current.elements.find(e => e.id.startsWith(houseId+'-home-') && e.name === 'Driveway')!;
+    const driveway = current.elements.find(e => e.id.startsWith(houseId+'-home-') && e.name === 'Driveway' && !e.properties.homeManeuveringCourt)!;
+    const court = current.elements.find(e => e.id.startsWith(houseId+'-home-') && e.properties.homeManeuveringCourt)!;
+    expect(court).toBeDefined();
+    expect(driveway).toBeDefined();
     const origin = frame.toFeet(houseShape.properties.homeOrigin as number[]);
     const axis = frame.toFeet(houseShape.properties.homeAxis as number[]);
     const dx = axis[0]-origin[0], dy = axis[1]-origin[1], den = Math.hypot(dx,dy);
-    const rings = driveway.geometry.coordinates.map(r => r.map(p => frame.toFeet(p)));
-    for (const x of [67.2,75.2,83.2]) {
-      const y = 15.4, q: [number, number] = [origin[0]+(dx*x-dy*y)/den,origin[1]+(dy*x+dx*y)/den];
-      expect(pointInPolygon(q[0],q[1],rings)).toBe(true);
-    }
+    const covers = (x: number,y: number, e: typeof court) => {
+      const q: [number, number] = [origin[0]+(dx*x-dy*y)/den,origin[1]+(dy*x+dx*y)/den];
+      return pointInPolygon(q[0],q[1],e.geometry.coordinates.map(r => r.map(p => frame.toFeet(p))));
+    };
+    for (const y of [-8.2,.4,9.0]) expect(covers(54.25,y,court)).toBe(true);
+    expect(covers(40,-13.5,court)).toBe(true);
+    expect(covers(40,-13.7,driveway)).toBe(true);
     expect(buildMassingData(current.elements).portfolioExteriors).toEqual([
-      expect.objectContaining({id:houseId,slug:'gh01',revision:'4'}),
+      expect.objectContaining({id:houseId,slug:'gh01',revision:'5'}),
     ]);
+    const originalFront = commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40, '4');
+    expect(originalFront.ok).toBe(true);
+    if (originalFront.ok) expect(buildMassingData(originalFront.elements).portfolioExteriors[0]?.revision).toBe('4');
     const beforeDepth = commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40, '2');
     if (!beforeDepth.ok) throw new Error(beforeDepth.reason);
     expect(buildMassingData(beforeDepth.elements).portfolioExteriors).toEqual([
       expect.objectContaining({id:houseId,slug:'gh01',revision:'2'}),
     ]);
-    const narrowLot = area(lotId, 'Lot 1', 'other', 0, 0, 90, 130, { homeSetbacksFt: setbacks });
+    const narrowLot = area(lotId, 'Lot 1', 'other', 0, 0, 85, 130, { homeSetbacksFt: setbacks });
     expect(commitConcept(homeId, houseId, [narrowLot,house,road], narrowLot.geometry, 40)).toMatchObject({ok:false});
     expect(commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40, '1')).toMatchObject({ok:false,reason:expect.stringMatching(/alley/)});
     const old = commitConcept(homeId, houseId, [lot,house,road,alley,connection], lot.geometry, 40, '1');

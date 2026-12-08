@@ -6,7 +6,7 @@ export type PortfolioExterior = {
   heightFt: number;
   screen: Rect;
   entry: Point;
-  garage: Array<{ at: Point; width: number; face?: 'front' | 'back' | 'right' }>;
+  garage: Array<{ at: Point; width: number; face?: 'front' | 'back' | 'right' | 'left' }>;
   /** Width-checked turn pad and drive centre for a side-facing vehicle door. */
   court?: { apron: Rect; driveStart: Point; driveWidth: number };
   revisionNote?: string;
@@ -267,13 +267,22 @@ export const BELMONT_V3: HomeDesign = {
     sha256: '6d0c26dea1aa8649b9defa9623255b422cbc2c8c833807ee6a239ea631a94002',
   },
 };
-const BELMONT_V4: HomeDesign = {
+export const BELMONT_V4: HomeDesign = {
   ...BELMONT_V3,
   modelRevision: '4',
   exteriorAsset: {
     ...BELMONT_V3.exteriorAsset!,
     revisionNote: 'Revision 4 joins the modern parapet coping, with concealed roof drainage into a rear rain leader and a recessed terrace slot drain. A new fiber-cement wall closes the missing right upper envelope at the existing floor-plan edge.',
     sha256: '796c9e00848c458c9ac18c069f39b2b63005f53e8e756ea09a732c3984eeaba0',
+  },
+};
+const BELMONT_V5: HomeDesign = {
+  ...BELMONT_V4,
+  modelRevision: '5',
+  exteriorAsset: {
+    ...BELMONT_V4.exteriorAsset!,
+    revisionNote: 'Revision 5 uses exposed gray concrete and longitudinal honey timber around the recessed terrace, with clear twin glazing, warm room returns and fixed downlight washes. The floor plan, thresholds, lot fit and paving are unchanged.',
+    sha256: '4522e61dffccd624a6d124fa16966b939cf6d505af58f21b6cd48d5c997ca85f',
   },
 };
 export const CONAR_V1 = ORIGINAL_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === 'fr01')!;
@@ -402,13 +411,22 @@ export const HARDEMAN_GARAGE_V3: HomeDesign = {
     sha256: 'fbc4ebe0a01f2dbee4b07391ca1fea744ed8086d6637fdc16a4e0eddf50a3ac8',
   },
 };
-const CONAR_V4: HomeDesign = {
+export const CONAR_V4: HomeDesign = {
   ...CONAR_V3,
   modelRevision: '4',
   exteriorAsset: {
     ...CONAR_V3.exteriorAsset!,
     revisionNote: 'Revision 4 models continuous hip and porch gutters with roof-level returns and joined rain leaders, plus clay foundations and textured lap siding. The front walk and rear alley approach are unchanged.',
     sha256: '286468014da196090534da6f80cbdb49c18d0b645fbd3d8ed4b508589d6911dd',
+  },
+};
+const CONAR_V5: HomeDesign = {
+  ...CONAR_V4,
+  modelRevision: '5',
+  exteriorAsset: {
+    ...CONAR_V4.exteriorAsset!,
+    revisionNote: 'Revision 5 models the rounded left-bay crown, tall paired street sash, recessed stair and forward attic windows, larger wrapped veranda pediment and deeper white casing. Entry and garage approach are unchanged.',
+    sha256: '75b7777503ae481d658dd9384ef37505f82123ed26c45b8db6c953d10cbb3f69',
   },
 };
 const HARDEMAN_GARAGE_V4: HomeDesign = {
@@ -429,7 +447,7 @@ export const WARWICK_V3: HomeDesign = {
     sha256: '6f2e667589ee35e6020fc1cf2108e6e5f46286e8861527efcb744737dbfe536a',
   },
 };
-const LOCKWOOD_V4: HomeDesign = {
+export const LOCKWOOD_V4: HomeDesign = {
   ...LOCKWOOD_V3,
   modelRevision: '4',
   exteriorAsset: {
@@ -438,7 +456,16 @@ const LOCKWOOD_V4: HomeDesign = {
     sha256: '633d45945279c24b1c178db3edef6e9dc24f21ebc923811ea62f30369287cdd7',
   },
 };
-const HARPETH_V4: HomeDesign = {
+const LOCKWOOD_V5: HomeDesign = {
+  ...LOCKWOOD_V4,
+  modelRevision: '5',
+  exteriorAsset: {
+    ...LOCKWOOD_V4.exteriorAsset!,
+    revisionNote: 'Revision 5 restores the near-white facade, charcoal window frames, banded upper bay, thin Juliet guard, and glazed attic accent visible in the design reference. The original schematic floor plan and side-load garage are unchanged.',
+    sha256: 'c4e1c0f2560e53d7e2d88ca98184a0fff30460fedab378b55f098e187a78d17e',
+  },
+};
+export const HARPETH_V4: HomeDesign = {
   ...HARPETH_V3,
   modelRevision: '4',
   exteriorAsset: {
@@ -447,7 +474,16 @@ const HARPETH_V4: HomeDesign = {
     sha256: '25a015de60dc1ce27d1e5624e3f23de033e1644d46a6e99527adab01c22f0abd',
   },
 };
-const WARWICK_V4: HomeDesign = {
+const HARPETH_V5: HomeDesign = {
+  ...HARPETH_V4,
+  modelRevision: '5',
+  exteriorAsset: {
+    ...HARPETH_V4.exteriorAsset!,
+    revisionNote: 'Revision 5 restores an ivory masonry facade, charcoal roof and iron windows, and a layered projecting limestone entry cornice. The original schematic floor plan and detached garage court are unchanged.',
+    sha256: '705554a689976b1d9c6f3afa95cd56b1a6e905cfaf0bf7c81005765d81f29654',
+  },
+};
+export const WARWICK_V4: HomeDesign = {
   ...WARWICK_V3,
   modelRevision: '4',
   exteriorAsset: {
@@ -456,17 +492,35 @@ const WARWICK_V4: HomeDesign = {
     sha256: '3f3174f5a66456f1684c7854c9572f950f2fa9ff31a41608456f633e14a5c84d',
   },
 };
+const WARWICK_V5: HomeDesign = {
+  ...WARWICK_V4,
+  modelRevision: '5',
+  parking: 'side',
+  access: 'The west-facing two-car garage opens inward to a width-checked turning court. A single front drive reaches the street, and the original front entry remains separate.',
+  description: 'Original five-bedroom courtyard Tudor with first-floor primary and guest rooms. The inward garage is built into the right gabled mass, not an added wing. Original property drawings are separate references.',
+  volumes: [
+    [0,0,28,46],[28,11.3,26.6,31.4],[54.6,-16.2,26,54.2],
+  ].map(rect => ({ ...WARWICK_V1.volumes[0]!, rect: rect as Rect })),
+  exteriorAsset: {
+    ...WARWICK_V4.exteriorAsset!,
+    screen: [-.86,-18.09,82.34,72.65],
+    garage: [{ at:[54.6,.4],width:18,face:'left' }],
+    court: { apron:[28.8,-13.6,25.8,24.06],driveStart:[40,-13.6],driveWidth:15 },
+    revisionNote: 'Revision 5 removes the extra street-facing garage wing and rebuilds the right gabled mass with an inward garage opening, a lowered rear connector and a single drive to a measured forecourt.',
+    sha256: 'd34d1fa7b305947d51cdefe87f4f9591d8cb5e622477368dc54bd90c9b90b808',
+  },
+};
 const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
   [HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V4],
   [DOGWOOD_V1, DOGWOOD_V6],
   [STATION_CREEK_V1, STATION_CREEK_V4],
   [GLADEVIEW_V1, GLADEVIEW_V4],
-  [BELMONT_V1, BELMONT_V4],
-  [CONAR_V1, CONAR_V4],
-  [HARPETH_V1, HARPETH_V4],
+  [BELMONT_V1, BELMONT_V5],
+  [CONAR_V1, CONAR_V5],
+  [HARPETH_V1, HARPETH_V5],
   [PADDOCK_V1, PADDOCK_V4],
-  [LOCKWOOD_V1, LOCKWOOD_V4],
-  [WARWICK_V1, WARWICK_V4],
+  [LOCKWOOD_V1, LOCKWOOD_V5],
+  [WARWICK_V1, WARWICK_V5],
 ]);
 export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h => CURRENT_PORTFOLIO_RELEASES.get(h) ?? h);
 

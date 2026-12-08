@@ -49,7 +49,8 @@ it.each(cases)('embeds %s bulk-material relief and all %s physically coupled roo
 
 describe('hill homes current vs. archived fit', () => {
   it.each(cases)('keeps %s exterior screens, anchors and volumes unchanged from v3', slug => {
-    const current = PORTFOLIO_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === slug)!;
+    const release = PORTFOLIO_PLACEMENT_DESIGNS.find(h => h.exteriorAsset?.slug === slug)!;
+    const current = findAuthoredHome(release.id, '4')!;
     const previous = findAuthoredHome(current.id, '3')!;
     expect(previous.modelRevision).toBe('3');
     expect(current.modelRevision).toBe('4');

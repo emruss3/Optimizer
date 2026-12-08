@@ -38,9 +38,9 @@ describe('original home portfolio', () => {
     dialog.showModal = vi.fn(() => dialog.setAttribute('open',''));
     fireEvent.click(screen.getByRole('button',{name:'Review placed model for Warwick Tudor'}));
     expect(screen.getByRole('img',{name:/street front elevation of the live placement mesh/i}))
-      .toHaveAttribute('src',expect.stringContaining('/elevations/gh01-v4-front.webp'));
+      .toHaveAttribute('src',expect.stringContaining('/elevations/gh01-v5-front.webp'));
     expect(screen.getByText('Original Warwick Tudor layout study')).toBeInTheDocument();
-    expect(screen.getByText(/a recessed attached garage facing the street/)).toBeInTheDocument();
+    expect(screen.getByText(/inward-facing door inside the right gabled mass/)).toBeInTheDocument();
     expect(screen.getByRole('link',{name:'Property drawing · Main level'})).toHaveAttribute('href',expect.stringContaining('/RTC3642336/'));
   });
   it('replaces the Hazel different-lot variant with both Hardeman listing drawings', () => {

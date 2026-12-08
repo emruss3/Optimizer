@@ -20,7 +20,7 @@ describe('street three-quarter model review', () => {
     const stem = `${asset.slug}-v${home.modelRevision ?? '1'}`;
     const receipt = receipts[stem];
     expect(receipt).toMatchObject({
-      meshSha256: asset.sha256, recipe: 'street-oblique-v1', azimuthDeg: 32, eyeHeightM: 1.76, width: 1100, height: 606,
+      meshSha256: asset.sha256, recipe: 'street-oblique-v1', azimuthDeg: asset.slug === 'gh01' ? -32 : 32, eyeHeightM: 1.76, width: 1100, height: 606,
     });
     expect(digest(readFileSync(`${dir}/${stem}.glb`))).toBe(receipt!.meshSha256);
     const file = readFileSync(`${dir}/obliques/${stem}.webp`);

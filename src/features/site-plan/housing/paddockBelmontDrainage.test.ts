@@ -61,7 +61,7 @@ describe('Paddock and Belmont physical roof-to-grade detail', () => {
     const id=`tn-middle-${slug}-v1`;
     const current=findAuthoredHome(id)!;
     const old=findAuthoredHome(id,'3')!;
-    expect(current.modelRevision).toBe('4');
+    expect(current.modelRevision).toBe(slug === 'gh02' ? '5' : '4');
     expect(old.modelRevision).toBe('3');
     expect(current.volumes).toEqual(old.volumes);
     for(const key of ['entry','garage','screen','court'] as const)

@@ -71,7 +71,7 @@ describe('exterior-linked schematic floor plans', () => {
   it('schedules Lockwood’s rear kitchen entry and keeps six rear panes at their model positions', () => {
     const study = PORTFOLIO_FLOOR_PLANS.br01!;
     const [main, upper] = study.floors;
-    expect(study.revision).toBe(4);
+    expect(study.revision).toBe(5);
     expect(main.openings).toContainEqual({ kind: 'entry', x1: 42.6, x2: 46.2, y: 36.1, rear: true });
     for (const floor of [main, upper]) {
       expect(floor.openings.filter(o => o.kind === 'window' && o.y > 30).map(o => o.y)).toEqual([31, 36.1, 38.15]);
@@ -80,7 +80,8 @@ describe('exterior-linked schematic floor plans', () => {
   it('draws both modeled Conar entries and two suites on the main floor', () => {
     const study = PORTFOLIO_FLOOR_PLANS.fr01!;
     const [main, upper] = study.floors;
-    expect(study.revision).toBe(4);
+    expect(study.revision).toBe(5);
+    expect(upper.openings).toContainEqual({ kind: 'window', x1: 26.9, x2: 29.2, y: -1.15 });
     expect(main.openings.filter(o => o.kind === 'entry')).toEqual([
       { kind: 'entry', x1: 29.65, x2: 33.45, y: -1.15 },
       { kind: 'entry', x1: 20, x2: 23.55, y: 41, rear: true },
@@ -88,15 +89,22 @@ describe('exterior-linked schematic floor plans', () => {
     expect(main.rooms.filter(room => room[2] === 'sleep').map(room => room[0])).toEqual(['Guest suite', 'Primary bedroom']);
     expect(upper.rooms.filter(room => room[2] === 'sleep').map(room => room[0])).toEqual(['Bedroom 3', 'Bedroom 4']);
   });
-  it('matches Warwick’s single front garage opening and attaches it to the floor plan', () => {
+  it('matches Warwick’s inward-facing garage and the measured turning court', () => {
     const home = findHome('tn-middle-gh01-v1')!;
     const layout = PORTFOLIO_FLOOR_PLANS.gh01!;
     expect(home.modelRevision).toBe(String(layout.revision));
-    expect(home.parking).toBe('front');
+    expect(home.parking).toBe('side');
     const openings = layout.floors[0].openings.filter(o => o.kind === 'garage');
     expect(openings).toHaveLength(1);
-    const {x1,x2,y} = openings[0]!;
-    expect(home.exteriorAsset?.garage).toEqual([{at:[(x1+x2)/2,y],width:x2-x1,face:'front'}]);
+    const {x1,x2,y,axis} = openings[0]!;
+    expect(axis).toBe('y');
+    const [vehicle] = home.exteriorAsset!.garage;
+    expect(vehicle!.at[0]).toBeCloseTo(y);
+    expect(vehicle!.at[1]).toBeCloseTo((x1+x2)/2);
+    expect(vehicle!.width).toBeCloseTo(x2-x1);
+    expect(vehicle!.face).toBe('left');
+    const [cx,cy,cw,cd]=home.exteriorAsset!.court!.apron;
+    layout.floors[0].courts![0]!.forEach((v,i) => expect(v).toBeCloseTo([cx,cy,cx+cw,cy+cd][i]!));
     expect(layout.floors[0].links).toContainEqual(['Mudroom','Attached two-car garage']);
     expect(layout.floors.map(f => f.rooms.filter(([, , kind]) => kind === 'sleep').length)).toEqual([2,3]);
   });
