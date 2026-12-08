@@ -868,10 +868,18 @@ export function gradeDesigned(
     // the street end: the verge's back edge there, else the ground
     const fx = cx + ux * s0, fy = cy + uy * s0, st = street(fx, fy);
     const ns = Number.isFinite(st.dOut) ? nearestStation(profiles, fx, fy) : null;
-    const zA = (ns && st.dOut <= std.verge.widthM + 1 ? verge(ns, std.verge.widthM) : null) ?? ground(fx, fy), zB = level[bi]!;
+    const zA = (ns && st.dOut <= std.verge.widthM + 1 ? verge(ns, std.verge.widthM) : null) ?? ground(fx, fy);
+    let zB = level[bi]!;
     // the ramp starts at the back of the sidewalk (the drive's first stretch is the verge's, held at its grade)
     const sStart = Math.min(s1 - 0.5, s0 + (ns && Number.isFinite(st.dOut) ? Math.max(0, std.verge.widthM - Math.max(0, st.dOut)) : 0));
     const len = Math.max(0.5, s1 - sStart);
+    // a house on the public street (no street drawn at its drive's end) took its pad from the ground under it, and its
+    // drive climbed to it from the property line at up to 29% (4701 Bowfield, the lots on Bowfield Dr): its pad is held
+    // within the driveway limit of the drive's street end, as a house on a new street is held to its sidewalk
+    if (!(ns && st.dOut <= std.verge.widthM + 1)) {
+      const lim = std.driveMaxGrade * len, held = Math.max(zA - lim, Math.min(zA + lim, zB));
+      if (held !== zB) { level[bi] = held; pads.set(hb.id, held); zB = held; }
+    }
     return { ring: r, box, z: (x: number, y: number) => zA + (zB - zA) * Math.max(0, Math.min(1, ((x - cx) * ux + (y - cy) * uy - sStart) / len)) };
   });
   const designed = (x: number, y: number): number => {
