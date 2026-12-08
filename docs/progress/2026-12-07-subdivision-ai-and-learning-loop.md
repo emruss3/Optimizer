@@ -81,3 +81,16 @@ cohort 388 vs 392 code-clean lots on 49 paired parcels: not promoted. Longer tra
 needs new data (more traced plats, app runs) or a new input, not more steps.
 
 Snapshot: `supabase/engine_snapshots/sf_ai_design_learning_cycle_2026-12-07.sql`. Release recorded; drift empty.
+
+## 2026-12-08: parallel streets, trail fix
+
+- `training.fn_sf_parallel_layouts(fid, lot_d, row)`: two street layouts per site, spaced 2 x lot depth + row width
+  (parallel to the frontage with an entry street; perpendicular to the frontage joined by a cross street at the far end).
+  The engine cuts and tests them like model layouts.
+- Equal tries, same cohort: default + 2 parallel layouts 357 lots vs default + 2 random rule designs 353 (default 345; 39
+  parcels). Model 4 + parallel 2 vs model 6: 356 vs 349 lots, realism of the pick 0.386 vs 0.294 (38 parcels; 7 parcels
+  more, 4 fewer from model sampling). Promoted: the app now runs model + parallel (`sf_ai_design.app_arm`).
+- The greenway trail ran past the site line and across lots (0 24th Ave N: 83 ft outside the parcel, 410 ft inside
+  lots). `fn_sf_v1_plan` now keeps the trail to open land on the site and notes what it dropped.
+- App guard: a background pick redraws only over the engine's default plan and never with fewer lots, so a pattern the
+  competition chose (20-lot neighborhood plan over a 15-lot default on 0 24th Ave N) stays.
