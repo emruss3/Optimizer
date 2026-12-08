@@ -159,10 +159,15 @@ const pause = () => new Promise<void>(resolve => setTimeout(resolve, 0));
  */
 export async function renderHeroShots(data: MassingData, opts: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void } = {}): Promise<HeroModelViews> {
   const light = renderQuality() === 'light';
+  if (opts.signal?.aborted) return {};
   await loadTreeKit();
+  if (opts.signal?.aborted) return {};
   const model = buildSiteModel(data, { light, markSite: true });
   const first = OM_SHOT_PX.cover;
-  const stage = createStage(undefined, model, { width: first.w, height: first.h, pixelRatio: 1, preserve: true, light });
+  const stage = (() => {
+    try { return createStage(undefined, model, { width: first.w, height: first.h, pixelRatio: 1, preserve: true, light }); }
+    catch (error) { model.dispose(); throw error; }
+  })();
   try {
     await Promise.all([model.ready, stage.ready]);
     const takes = heroTakes(model, data);

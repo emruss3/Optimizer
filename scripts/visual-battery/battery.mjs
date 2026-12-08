@@ -9,6 +9,9 @@
 //   ONE_PARCEL=1    first parcel only (debug)
 //   ALL_CONSOLE=1   capture all console output, not just errors
 //   LIVE_RANDOM=1   append one random cohort parcel (advisory: never asserted)
+//   BATTERY_URL    app origin, default http://localhost:5199
+//   ORBIT_SAMPLE=1 take street/overview captures and a fixed orbit sample
+//   SOFTWARE_WEBGL=1 explicitly label a fixture-only software renderer run
 //   CHROMIUM_PATH   explicit chromium binary (sandbox); default = playwright's
 import { chromium } from 'playwright';
 import fs from 'node:fs';
@@ -25,6 +28,9 @@ const ONE = process.env.ONE_PARCEL === '1';
 // ONLY_FID=<ogc_fid>[,<ogc_fid>...] runs just those battery parcels (iteration on a fixture, or the review baselines)
 const ONLY = process.env.ONLY_FID ? String(process.env.ONLY_FID).split(',').map(x => x.trim()).filter(Boolean) : null;
 const ASSERT = process.env.ASSERT === '1';
+const ORBIT_SAMPLE = process.env.ORBIT_SAMPLE === '1';
+const SOFTWARE_WEBGL = process.env.SOFTWARE_WEBGL === '1';
+const APP = new URL('/?projectTab=planner', process.env.BATTERY_URL || 'http://localhost:5199').href;
 
 const PARCELS = [
   { ogc_fid: 553450, address: '2600 W HEIMAN ST', zoning: 'RM40' },
@@ -101,7 +107,8 @@ if (ASSERT) {
 const consoleErrors = {};
 const results = {};
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined,
+  args: SOFTWARE_WEBGL ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [] });
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
 // the workspace opens on the drawing alone; the battery reads the inspector and the schedule, so it opens both
 await ctx.addInitScript(() => { try { localStorage.setItem('pp.inspector', 'open'); localStorage.setItem('pp.dock', 'open'); } catch {} });
@@ -458,7 +465,7 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
   });
   page.on('requestfailed', r => { if (callStart.has(r)) calls.push({ fn: r.url().split('/v1/')[1]?.split('?')[0], status: 0, failure: r.failure()?.errorText, ms: Date.now() - callStart.get(r) }); });
   try {
-    await page.goto('http://localhost:5199/?projectTab=planner', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.goto(APP, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForTimeout(2500);
     // Past the landing page into the app shell.
     const trial = page.locator('[data-testid="landing-start"]').first();
@@ -683,6 +690,34 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
       return timeline.filter(m => m.atMs >= lastOpen && /^3d-(view-open|building|first-frame|materials-settled|context-lost|unavailable)$/.test(m.name)).slice(-12);
     }).catch(() => []);
 
+    let orbitSample = null;
+    if (ORBIT_SAMPLE && state3d === 'ready') {
+      const canvas = page.getByTestId('massing-3d').locator('canvas').first();
+      const box = await canvas.boundingBox({ timeout:2500 }).catch(() => null);
+      if (box) {
+        const start = await page.evaluate(() => (window.__ppTimeline ?? []).length);
+        const x = box.x + box.width * 0.5, y = box.y + box.height * 0.55;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        try {
+          for (let i = 1; i <= 28; i++) {
+            await page.mouse.move(x + i * box.width * .007, y - i * box.height * .001);
+            await page.waitForTimeout(16);
+          }
+        } finally {
+          await page.mouse.up();
+        }
+        orbitSample = await page.evaluate(i => (window.__ppTimeline ?? []).slice(i)
+          .findLast(m => m.name === '3d-orbit-sample') ?? null,start);
+      }
+      const street = page.getByTestId('camera-street');
+      if (await street.isVisible()) {
+        await street.click();
+        await page.waitForTimeout(700);
+        await shot('street-arrival');
+      }
+    }
+
     const verdictErrs = p.advisory ? [] : judge(expectations[String(p.ogc_fid)], evidence);
     if (renderFinding && !p.advisory) verdictErrs.push(renderFinding);
     console.log(`  3D ${state3d ?? 'NOT READY'} after ${(ready3dMs / 1000).toFixed(1)} s — ${p.ogc_fid}`);
@@ -693,7 +728,7 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
       evidence,
       shotsSkipped,
       violations: verdictErrs,
-      view3d: { state: state3d, readyMs: ready3dMs, quality: quality3d, milestones: milestones3d },
+      view3d: { state: state3d, readyMs: ready3dMs, quality: quality3d, milestones: milestones3d, orbitSample, softwareWebgl: SOFTWARE_WEBGL },
       viewport: { width: 1600, height: 1000 },
     };
     console.log(

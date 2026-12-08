@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { blockers, clearAzimuth, closer, holdsRoof, shotAzimuth, sunOverShoulder, VIEW_AZIMUTHS } from './heroShots';
+import { blockers, clearAzimuth, closer, holdsRoof, renderHeroShots, shotAzimuth, sunOverShoulder, VIEW_AZIMUTHS } from './heroShots';
 import { aerialShot, type Shot, type Subject } from './shots';
 import { compassSide } from '../om/omHero';
 
 const focus = { x: 10, y: -5, radius: 40 };
 
 describe('hero shots', () => {
+  it('does not allocate a scene for a cancelled deck capture',async()=>{
+    const controller = new AbortController();
+    controller.abort();
+    await expect(renderHeroShots({} as never,{signal:controller.signal})).resolves.toEqual({});
+  });
+
   it('moves the camera closer without moving its aim', () => {
     const shot = aerialShot(focus, 30, 16 / 9, 0);
     const near = closer(shot, 2);
