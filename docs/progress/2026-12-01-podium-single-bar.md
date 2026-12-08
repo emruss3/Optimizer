@@ -518,9 +518,9 @@ view." / "All of these things need to communicate. The grading plan, 2d design, 
 Owner: "You wouldn't have unused room on a floorplate." (Building stack, 1710 Meharry, Building A.)
 
 - `computeFloorplate` (`unitLayout.ts`): each stretch of a bank between cores and junctions is re-packed with the scheme's own types (closest to nominal size, never fewer homes), then the homes widen evenly to meet the next core. No strip of window wall is left blank. A stretch too short for any home becomes a resident amenity room.
-- Windowless junction pockets (where a wing meets another) are now named back-of-house rooms, full bank deep, each with a door on the corridor: trash / recycling, electrical / telecom, mechanical, then storage, nearest the elevator first. Strips under 1.5 m are shafts. The old "service allowance" and "optional expansion" annexes are gone.
+- Windowless junction pockets (where a wing meets another) are now named back-of-house rooms, full bank deep, each with a door on the corridor: trash / recycling, electrical / telecom, mechanical, then storage, nearest the elevator first. Strips under 5 ft are shafts. The old "service allowance" and "optional expansion" annexes are gone.
 - `fitStudyUnit`: an end module may trim up to 1.5 in from its side walls where the building end wall is slightly skewed (same tolerance as the window wall).
-- New test samples the slab, L, E and U plates on a 0.5 m grid: blank floor went from 3.5-11% to under 0.2%. Meharry fixture 12 -> 13 homes, 535 Main 54 -> 56, every module still fits a room template.
+- New test samples the slab, L, E and U plates on a 1.6-ft grid: blank floor went from 3.5-11% to under 0.2%. Meharry fixture 12 -> 13 homes, 535 Main 54 -> 56, every module still fits a room template.
 
 ## 2026-12-08 · The grading plan on the 2D drawing
 
@@ -533,7 +533,7 @@ Owner: "All of these things need to communicate. The grading plan, 2d design, 3d
 - 2D plan: Layers → Grading. Proposed contours solid (index every 5 ft, labelled), existing contours turn gray and dashed
   as on a civil grading sheet, legend rows for both and for walls. `massingData.fromLocal` places the 3D's local metres
   on the canvas.
-- Contours are joined into lines, simplified within 0.75 of a map cell (the graded surface steps along its build grid)
-  and smoothed. Earthwork and the checks are untouched: on 2601 Osage the Grading view still reads 14,503 CY cut /
+- Contours are joined into lines, simplified within 5 ft (0.75 of the 6.6-ft map cell; the graded surface steps along its
+  build grid) and smoothed. Earthwork and the checks are untouched: on 2601 Osage the Grading view still reads 14,503 CY cut /
   25,069 CY fill with the same checks.
 - Also fixed: the FF label centre averaged the ring's closing vertex, pulling it off the house.
