@@ -613,3 +613,22 @@ fill for the cross section of the roads, alleys, driveways."
 - **Fixed a regression from the property hold:** a street running off the property kept its pavement but its curb, walk
   and strip dropped to the survey (Osage sidewalk cross-slope 3.1% -> 20.3%, Bowfield 112%). The whole street section is
   built now; the sidewalk checks are back to their earlier values, and the off-site check leaves the street out.
+
+## 2026-12-08 · Utilities plan (water, sewer, electric)
+
+Owner: "We should add a utilities plan next to grading / cut/fill. For electric, water and sewer."
+
+- New Utilities view beside Grading (`render3d/utilitiesPlan.ts`, `ui/UtilitiesPanel.tsx`), laid out on the same graded
+  surface in the same pass as the Grading report: sanitary sewer in the street centreline (gravity, 8 ft below the
+  finished street), water under one side of the pavement, electric conduit in the planting strip; a lateral, a water
+  service and an electric service to every home; manholes at ends, bends and every 300 ft, hydrants by the 500-ft rule
+  (the cost set's takeoff rules).
+- Checks: every home drains by gravity (drain 2 ft below the floor at 1/4 in per ft, IPC 704.1, to the main), street
+  dips the gravity main must cross, farthest home from a hydrant.
+- Costs at the cost set's unit prices, read through a new read-only `fn_site_rates_app` (public works averages; anon
+  execute). Electric is conduit only (the cost set carries no conductors, transformers or utility charges).
+- 2601 Osage: 1,675 LF sewer, 1,697 LF water, 1,647 LF conduit, 10 manholes, 6 hydrants, 24 homes all on gravity
+  (3.5 to 9.7 ft to spare), one 0.6-ft street dip; $796,921 at cost set prices.
+- **Not yet in the pro forma:** for-sale plans price sitework as one allowance per lot ($39,097 on Osage, streets,
+  grading and utilities together). The engine's itemized `fn_site_cost` only runs for plans that send `pave_wkt`.
+  Switching to an itemized takeoff fed by the plan is the owner's call; the view says so.

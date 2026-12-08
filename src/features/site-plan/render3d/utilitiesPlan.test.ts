@@ -1,0 +1,61 @@
+/** The utilities plan (owner, 12-08: "We should add a utilities plan next to grading / cut/fill. For electric, water
+ *  and sewer."). */
+import { describe, expect, it } from 'vitest';
+import { utilitiesPlan, utilityCosts, SEWER_DEPTH_FT, type UtilityHome } from './utilitiesPlan';
+import type { StreetProfile } from './streetDesign';
+
+const FT = 0.3048;
+// a 200 m street running east, falling 4 m (2%), in a 10 m pavement
+const pts: Array<[number, number]> = Array.from({ length: 21 }, (_, i) => [i * 10, 0]);
+const street: StreetProfile = { id: 's1', pts, s: pts.map(p => p[0]), ground: pts.map(p => 4 - p[0] * 0.02), design: pts.map(p => 4 - p[0] * 0.02), maxGrade: 0.02, minK: null, flatM: 0, junctions: [] };
+const pavement: Array<[number, number]> = [[0, -5], [200, -5], [200, 5], [0, 5]];
+const house = (id: string, x: number, y: number, floorM: number | null): UtilityHome => ({ id, label: id, floorM, ring: [[x, y], [x + 10, y], [x + 10, y + 12], [x, y + 12]] });
+
+describe('the utilities plan', () => {
+  const plan = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500,
+    homes: [house('above', 40, 15, 4.5), house('below', 120, 15, -2.0)] });
+
+  it('runs the mains along the street and takes off their lengths in feet', () => {
+    expect(plan.quantities.sewerMainLf).toBe(Math.round(200 / FT));
+    expect(plan.quantities.waterMainLf).toBe(Math.round(200 / FT));
+    expect(plan.quantities.conduitLf).toBe(Math.round(200 / FT));
+    // the water main runs under the pavement, off the centreline; the conduit beyond the curb
+    expect(plan.water.mains[0]![0]![1]).toBeCloseTo(2.5, 1);
+    expect(plan.electric.conduit[0]![0]![1]).toBeLessThan(-5);
+  });
+
+  it('sets manholes at both ends and at most every 300 ft, and hydrants every 500 ft', () => {
+    expect(plan.sewer.manholes.length).toBe(Math.ceil(200 / FT / 300) + 1);
+    expect(plan.water.hydrants.length).toBe(Math.ceil(200 / FT / 500));
+  });
+
+  it('gives each home a lateral, a water service and an electric service', () => {
+    expect(plan.sewer.laterals).toHaveLength(2);
+    expect(plan.water.services).toHaveLength(2);
+    expect(plan.electric.services).toHaveLength(2);
+    expect(plan.sewer.laterals[0]!.lengthFt).toBeCloseTo(15 / FT, 0);
+  });
+
+  it('finds the home whose floor sits too low to drain to the main by gravity', () => {
+    const above = plan.sewer.laterals.find(l => l.home === 'above')!, below = plan.sewer.laterals.find(l => l.home === 'below')!;
+    // the main under the street at x = 40 m: (4 − 0.8) m above zero, then 8 ft deep
+    expect(above.mainInvertFt).toBeCloseTo(500 + 3.2 / FT - SEWER_DEPTH_FT, 0);
+    expect(above.gravity).toBe(true);
+    expect(below.gravity).toBe(false);
+    expect(plan.checks.find(c => c.id === 'sewer.gravity')!.pass).toBe(false);
+  });
+
+  it('prices the takeoff at the cost set rates, leaving the electric services unpriced', () => {
+    const costs = utilityCosts(plan.quantities, { sewer_main_lf: { value: 125 }, water_main_lf: { value: 160.94 }, manhole_ea: { value: 6344.54 } });
+    expect(costs.lines.find(l => l.item === 'Sewer main')!.amount).toBe(Math.round(plan.quantities.sewerMainLf * 125));
+    expect(costs.lines.find(l => l.item === 'Electric services')!.amount).toBeNull();
+    expect(costs.total).toBe(costs.lines.reduce((t, l) => t + (l.amount ?? 0), 0));
+  });
+
+  it('flags a dip in the street profile the gravity main would have to cross', () => {
+    const dip: StreetProfile = { ...street, id: 'dip', design: pts.map(p => Math.abs(p[0] - 100) * 0.03) };
+    const p = utilitiesPlan({ profiles: [dip], streets: [pavement], zeroFt: 500, homes: [] });
+    expect(p.sags).toHaveLength(1);
+    expect(p.checks.find(c => c.id === 'sewer.sags')!.pass).toBe(false);
+  });
+});
