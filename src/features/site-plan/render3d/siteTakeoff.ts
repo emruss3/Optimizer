@@ -19,7 +19,7 @@ export type SiteTakeoff = {
   pave_sf: number; curb_lf: number; sidewalk_sf: number;
   water_main_lf: number; water_service_lf: number; hydrants: number;
   sewer_main_lf: number; sewer_lateral_lf: number; manholes: number; conduit_lf: number;
-  storm_pipe_lf: number; inlets: number;
+  storm_pipe_lf: number; inlets: number; light_poles: number;
 };
 
 /** The homes the utilities serve: every house and every lot pad, provisional ones included. */
@@ -53,6 +53,6 @@ export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan
     pave_sf: Math.round(paveM2 * SQFT_PER_M2), curb_lf: Math.round(curbM / FT), sidewalk_sf: Math.round(walkM2 * SQFT_PER_M2),
     water_main_lf: q.waterMainLf, water_service_lf: q.waterServiceLf, hydrants: q.hydrants,
     sewer_main_lf: q.sewerMainLf, sewer_lateral_lf: q.sewerLateralLf, manholes: q.manholes, conduit_lf: q.conduitLf,
-    storm_pipe_lf: q.stormPipeLf, inlets: q.inlets,
+    storm_pipe_lf: q.stormPipeLf, inlets: q.inlets, light_poles: q.lights,
   };
 }

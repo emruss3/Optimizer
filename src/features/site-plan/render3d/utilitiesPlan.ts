@@ -25,9 +25,9 @@ export const HOUSE_DRAIN_FT = 2;
  *  smaller; a 4 in drain may run at 1/8 in per ft, so this is the safe side. */
 export const LATERAL_SLOPE = 0.25 / 12;
 
-export interface UtilityRules { manholeSpacingFt: number; hydrantSpacingFt: number; inletSpacingFt: number }
-/** The cost set's takeoff rules (rule_manhole_spacing_ft, rule_hydrant_spacing_ft, rule_inlet_spacing_ft). */
-export const DEFAULT_RULES: UtilityRules = { manholeSpacingFt: 300, hydrantSpacingFt: 500, inletSpacingFt: 300 };
+export interface UtilityRules { manholeSpacingFt: number; hydrantSpacingFt: number; inletSpacingFt: number; lightSpacingFt: number }
+/** The cost set's takeoff rules (rule_manhole_spacing_ft, rule_hydrant_spacing_ft, rule_inlet_spacing_ft, rule_light_spacing_ft). */
+export const DEFAULT_RULES: UtilityRules = { manholeSpacingFt: 300, hydrantSpacingFt: 500, inletSpacingFt: 300, lightSpacingFt: 150 };
 
 export interface UtilityHome { id: string; label: string; ring: P[]; floorM: number | null }
 export interface UtilitiesInput {
@@ -47,10 +47,10 @@ export interface SewerLateral extends Lateral { mainInvertFt: number; houseDrain
 export interface UtilitiesPlan {
   sewer: { mains: P[][]; manholes: P[]; laterals: SewerLateral[] };
   water: { mains: P[][]; hydrants: P[]; services: Lateral[] };
-  electric: { conduit: P[][]; services: Lateral[] };
+  electric: { conduit: P[][]; services: Lateral[]; lights: P[] };
   /** storm drainage: a trunk along each street, curb inlets in pairs, the crossings to them, and the outfall to the pond */
   storm: { trunks: P[][]; inlets: P[]; crossings: P[][]; outfall: P[] | null };
-  quantities: { sewerMainLf: number; sewerLateralLf: number; manholes: number; waterMainLf: number; waterServiceLf: number; hydrants: number; conduitLf: number; electricServiceLf: number; stormPipeLf: number; inlets: number };
+  quantities: { sewerMainLf: number; sewerLateralLf: number; manholes: number; waterMainLf: number; waterServiceLf: number; hydrants: number; conduitLf: number; electricServiceLf: number; stormPipeLf: number; inlets: number; lights: number };
   checks: Array<{ id: string; label: string; value: string; limit: string; pass: boolean; detail?: string }>;
   /** the streets whose profile dips inside the site: a gravity main through a dip runs uphill unless deepened or pumped */
   sags: Array<{ street: string; at: P; depthFt: number }>;
@@ -159,6 +159,20 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
       if (!lowest || z < lowest.z) lowest = { at: curbTrunk, z };
     }
   });
+  // street lights: one at each end of a street and at most every light spacing between, alternating sides in the strip
+  const lights: P[] = [];
+  const liStep = rules.lightSpacingFt * FT;
+  streets.forEach((_, si) => {
+    const l = centre[si]!, L = lineLength(l), n = Math.max(1, Math.ceil(L / liStep));
+    for (let k = 0; k <= n; k++) {
+      const at = every(l, Math.max(L, 1), Math.min(L, (L / n) * k))[0];
+      if (!at) continue;
+      const ni = nearestOn([l], at), seg = ni ? ni.seg : 1, a = l[seg - 1]!, b = l[seg]!, [dx, dy] = sub(b, a), nn = Math.hypot(dx, dy) || 1;
+      const off = (half[si]! + STREET_STANDARDS.verge.widthM * 0.3) * (k % 2 ? 1 : -1);
+      const p: P = [at[0] - (dy / nn) * off, at[1] + (dx / nn) * off];
+      if (!lights.some(q => len(q, p) < 10)) lights.push(p);
+    }
+  });
   const pondCentre = (input.ponds ?? []).filter(r => r.length >= 3).map(r => r.reduce<P>((t, p) => [t[0] + p[0] / r.length, t[1] + p[1] / r.length], [0, 0]));
   const low = lowest as { at: P; z: number } | null;
   const outfall: P[] | null = low && pondCentre.length ? [low.at, pondCentre.reduce((b, c) => (len(c, low.at) < len(b, low.at) ? c : b))] : null;
@@ -229,6 +243,7 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     electricServiceLf: Math.round(electricServices.reduce((t, s) => t + s.lengthFt, 0)),
     stormPipeLf: ft(trunks.reduce((t, l) => t + lineLength(l), 0) + crossings.reduce((t, l) => t + lineLength(l), 0) + (outfall ? lineLength(outfall) : 0)),
     inlets: inlets.length,
+    lights: lights.length,
   };
   const pumped = laterals.filter(s => s.gravity === false);
   // every home within the hydrant spacing of a hydrant (fire flow coverage, measured straight)
@@ -245,7 +260,7 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
       ...(!outfall && streets.length ? { detail: 'the street drainage needs somewhere to go: a detention pond or a connection to the public system' } : {}) },
     { id: 'water.hydrants', label: 'Farthest home from a hydrant', value: Number.isFinite(farthest) && input.homes.length ? `${Math.round(farthest / FT)} ft` : 'no homes', limit: `${rules.hydrantSpacingFt} ft`, pass: !input.homes.length || farthest / FT <= rules.hydrantSpacingFt },
   ];
-  return { sewer: { mains: sewerMains, manholes, laterals }, water: { mains: waterMains, hydrants, services: waterServices }, electric: { conduit, services: electricServices },
+  return { sewer: { mains: sewerMains, manholes, laterals }, water: { mains: waterMains, hydrants, services: waterServices }, electric: { conduit, services: electricServices, lights },
     storm: { trunks, inlets, crossings, outfall }, quantities, checks, sags };
 }
 
@@ -265,6 +280,7 @@ export function utilityCosts(q: UtilitiesPlan['quantities'], rates: SiteRates | 
     { item: 'Storm pipe', qty: q.stormPipeLf, unit: 'LF', rate: r('storm_pipe_lf'), key: 'storm_pipe_lf' },
     { item: 'Storm inlets', qty: q.inlets, unit: 'each', rate: r('catch_basin_ea'), key: 'catch_basin_ea' },
     { item: 'Electric conduit (street)', qty: q.conduitLf, unit: 'LF', rate: r('conduit_lf'), key: 'conduit_lf' },
+    { item: 'Street lights (pole, foundation, luminaire)', qty: q.lights, unit: 'each', rate: [r('light_pole_ea'), r('light_found_ea'), r('luminaire_ea')].every(v => v != null) ? r('light_pole_ea')! + r('light_found_ea')! + r('luminaire_ea')! : null, key: 'light_pole_ea' },
     { item: 'Electric services', qty: q.electricServiceLf, unit: 'LF', rate: null, key: '' },
   ];
   const lines = rows.map(x => ({ ...x, amount: x.rate == null ? null : Math.round(x.qty * x.rate) }));

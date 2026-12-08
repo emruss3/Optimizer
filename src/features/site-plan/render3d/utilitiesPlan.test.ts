@@ -64,6 +64,12 @@ describe('the utilities plan', () => {
     expect(withPond.quantities.stormPipeLf).toBeGreaterThan(plan.quantities.stormPipeLf);
   });
 
+  it('lights the street at both ends and at most every 150 ft, alternating sides', () => {
+    expect(plan.quantities.lights).toBe(Math.ceil(200 / FT / 150) + 1);
+    const sides = plan.electric.lights.map(p => Math.sign(p[1]));
+    expect(sides.some(v => v > 0) && sides.some(v => v < 0)).toBe(true);
+  });
+
   it('flags a dip in the street profile the gravity main would have to cross', () => {
     const dip: StreetProfile = { ...street, id: 'dip', design: pts.map(p => Math.abs(p[0] - 100) * 0.03) };
     const p = utilitiesPlan({ profiles: [dip], streets: [pavement], zeroFt: 500, homes: [] });

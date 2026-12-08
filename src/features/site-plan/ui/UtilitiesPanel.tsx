@@ -57,6 +57,7 @@ export function UtilitiesMap({ report, plan, width = 860 }: { report: GradingRep
     for (const p of plan.storm.inlets) { const [x, y] = toPx(p); ctx.fillStyle = COLOURS.storm; ctx.fillRect(x - 3, y - 3, 6, 6); }
     mains(plan.electric.conduit, COLOURS.electric, [7, 4]); mains(plan.water.mains, COLOURS.water); mains(plan.sewer.mains, COLOURS.sewer);
     for (const m of plan.sewer.manholes) { const [x, y] = toPx(m); ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = COLOURS.sewer; ctx.lineWidth = 1.6; ctx.stroke(); }
+    for (const li of plan.electric.lights) { const [x, y] = toPx(li); ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fillStyle = '#facc15'; ctx.fill(); ctx.strokeStyle = '#a16207'; ctx.lineWidth = 1; ctx.stroke(); }
     for (const hy of plan.water.hydrants) { const [x, y] = toPx(hy); ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x + 4.5, y + 3.5); ctx.lineTo(x - 4.5, y + 3.5); ctx.closePath(); ctx.fillStyle = '#b91c1c'; ctx.fill(); }
     // homes that cannot drain by gravity, ringed
     const ids = new Set(plan.sewer.laterals.filter(l => l.gravity === false).map(l => l.home));
@@ -69,7 +70,7 @@ export function UtilitiesMap({ report, plan, width = 860 }: { report: GradingRep
       <figcaption className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
         <span><span className="mr-1 inline-block w-6 border-t-[3px] align-middle" style={{ borderColor: COLOURS.sewer }} />sanitary sewer · ○ manhole</span>
         <span><span className="mr-1 inline-block w-6 border-t-[3px] align-middle" style={{ borderColor: COLOURS.water }} />water · <span style={{ color: '#b91c1c' }}>▲</span> hydrant</span>
-        <span><span className="mr-1 inline-block w-6 border-t-[3px] border-dashed align-middle" style={{ borderColor: COLOURS.electric }} />electric conduit</span>
+        <span><span className="mr-1 inline-block w-6 border-t-[3px] border-dashed align-middle" style={{ borderColor: COLOURS.electric }} />electric conduit · <span style={{ color: '#ca8a04' }}>●</span> street light</span>
         <span><span className="mr-1 inline-block w-6 border-t-[3px] border-dotted align-middle" style={{ borderColor: COLOURS.storm }} />storm · <span style={{ color: COLOURS.storm }}>■</span> inlet</span>
         <span>thin lines: services to each home · amber outline: needs a grinder pump</span>
       </figcaption>
