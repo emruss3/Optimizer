@@ -128,7 +128,7 @@ describe('complete authored housing catalog', () => {
       expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(17);
       const slug = home.exteriorAsset.slug;
       expect(home.cars).toBe(slug === 'mj01' ? 2 : 3);
-      expect(selected.properties.housingAssetVersion).toBe(slug === 'mj01' ? '6' : slug === 'fr01' ? '5' : '4');
+      expect(selected.properties.housingAssetVersion).toBe(slug === 'mj01' ? '7' : slug === 'fr01' ? '5' : '4');
       const origin = frame.toFeet(selected.properties.homeOrigin as number[]);
       const axis = frame.toFeet(selected.properties.homeAxis as number[]);
       const dx = axis[0] - origin[0], dy = axis[1] - origin[1], den = Math.hypot(dx,dy);

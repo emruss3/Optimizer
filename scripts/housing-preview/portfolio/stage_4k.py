@@ -46,6 +46,13 @@ for house in selected:
     (folder/'asset.receipt.json').write_text(json.dumps(receipt,indent=2)+'\n')
     print(house, full.stat().st_size, preview.stat().st_size, flush=True)
 
-if all((source/h/'asset.receipt.json').exists() for h in homes):
-    manifest={h:json.loads((source/h/'asset.receipt.json').read_text()) for h in homes}
-    (destination/'4k'/'render-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+manifest_path=destination/'4k'/'render-manifest.json'
+manifest=json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+for house in selected:
+    receipt=json.loads((source/house/'asset.receipt.json').read_text())
+    name=receipt['model']
+    if name.startswith(house+'-v') and name.endswith('.glb') and name[len(house)+2:-4].isdigit():
+        receipt['placement_revision']=name[len(house)+2:-4]
+    manifest[house]=receipt
+if manifest.keys() >= set(homes):
+    manifest_path.write_text(json.dumps({h:manifest[h] for h in homes},indent=2)+'\n')

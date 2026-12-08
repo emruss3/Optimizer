@@ -1,7 +1,8 @@
+import { DOGWOOD_COORDINATED_PLAN } from './dogwoodCoordinatedFloorPlan';
 import { ESTATE_PORTFOLIO_FLOOR_PLANS } from './estatePortfolioFloorPlans';
 import { WARWICK_FLOOR_PLAN } from './warwickPortfolioFloorPlan';
 import { WARWICK_COORDINATED_PLAN } from './warwickCoordinatedFloorPlan';
-import { BELMONT_COORDINATED_PLAN, BELMONT_FLOOR_PLAN } from './portfolioBelmontFloorPlan';
+import { BELMONT_COORDINATED_PLAN, BELMONT_FLOOR_PLAN, BELMONT_THREE_STORY_PLAN } from './portfolioBelmontFloorPlan';
 
 /**
  * Original schematic layouts drawn inside the authored exterior envelopes.
@@ -41,7 +42,7 @@ export type StudyFloor = {
 export type PortfolioFloorPlan = {
   note: string;
   revision: number;
-  floors: readonly [StudyFloor, StudyFloor];
+  floors: readonly [StudyFloor, StudyFloor, ...StudyFloor[]];
 };
 const r = (name: string, box: Box, kind: Kind = 'day'): StudyRoom => [name, box, kind];
 const o = (kind: StudyOpening['kind'], x1: number, x2: number, y: number): StudyOpening => ({ kind, x1, x2, y });
@@ -54,8 +55,52 @@ const hard: Box[] = [[0,0,31,38]];
 const dogMain: Box[] = [[0,-.80,16.8,43.7],[16.8,1.955,30.2,43.355],[30.2,-.08,52.4,43.608]];
 const dogUpper: Box[] = [[0,-2.80,16.8,43.7],[16.8,2.55,30.2,43.355],[30.2,-.08,52.4,43.608]];
 
+const DOGWOOD_LEGACY_PLAN: PortfolioFloorPlan = {
+    revision: 6,
+    note: 'Original Landon-inspired option with a front study, rear main-level primary, great room and morning dining, plus three bedrooms, two baths and a loft upstairs. The modeled garage doors, recessed entry and exterior wall openings are retained. Landon options shown on the source sheet are not combined.',
+    floors: [{
+      label: 'Main level', shell: dogMain,
+      porch: [[.22,-4.2,16.8,-.80],[18.45,-5.4,26.39,1.955],[19.65,-6.78,25.03,-5.4],[19.6,43.355,27.4,46.8]],
+      openings: [
+        o('entry',20.22,24.6,1.955),o('garage',31.08,40.088,-.08),o('garage',42.446,51.499,-.08),o('window',4.6,12.3,-.80),
+        o('window',4.3,11.3,43.7),{...o('entry',20.3,26.7,43.355),rear:true},o('window',36.3,46.3,43.608),
+        sideWindow(5.2,9.3,0),sideWindow(16.8,19.2,0),sideWindow(32.2,37.5,0),sideWindow(31.1,36.5,52.4),
+      ],
+      openConnections: [['Kitchen','Morning dining'],['Kitchen','Great room'],['Morning dining','Great room']],
+      rooms: [
+        r('Study',[0,-.80,12.6,13]),r('Entry gallery',[12.6,-.80,16.8,13],'circulation'),r('Primary bath',[0,13,12.4,21],'service'),r('Dressing',[0,21,12.4,28],'service'),
+        r('Primary hall',[12.4,13,16.8,28],'circulation'),r('Primary bedroom',[0,28,16.8,43.7],'sleep'),
+        r('Foyer',[16.8,1.955,30.2,12],'circulation'),r('Stair',[16.8,12,23.3,24.5],'stair'),r('Center hall',[23.3,12,30.2,24.5],'circulation'),
+        r('Kitchen',[16.8,24.5,30.2,34]),r('Morning dining',[16.8,34,30.2,43.355]),
+        r('Two-bay garage',[30.2,-.08,52.4,22],'garage'),r('Mudroom',[30.2,22,39,28],'service'),
+        r('Laundry',[39,22,46.5,28],'service'),r('Powder',[46.5,22,52.4,28],'service'),r('Great room',[30.2,28,52.4,43.608]),
+      ],
+      links: [['Foyer','Entry gallery'],['Entry gallery','Study'],['Foyer','Center hall'],['Entry gallery','Primary hall'],['Primary hall','Primary bedroom'],
+        ['Primary bedroom','Dressing'],['Dressing','Primary bath'],['Center hall','Stair'],['Center hall','Kitchen'],
+        ['Kitchen','Morning dining'],['Kitchen','Great room'],['Morning dining','Great room'],['Great room','Mudroom'],['Mudroom','Two-bay garage'],
+        ['Mudroom','Laundry'],['Great room','Powder']],
+    },{
+      label: 'Upper level', shell: dogUpper,
+      openings: [
+        o('window',6.47,10.72,-2.80),o('window',20.3,27.87,2.55),o('window',36.5,45.8,-.08),
+        o('window',4.6,11.6,43.7),o('window',20.3,26.7,43.355),o('window',37,45.2,43.608),
+        sideWindow(5.2,9.3,0),sideWindow(30.3,34.9,0),sideWindow(5.6,10.65,52.4),sideWindow(30.4,35.5,52.4),
+      ],
+      rooms: [
+        r('Bedroom 2',[0,-2.80,16.8,14],'sleep'),r('West hall',[0,14,16.8,20],'circulation'),
+        r('Bath 3',[0,20,10,25],'service'),r('West landing',[10,20,16.8,25],'circulation'),r('Bedroom 3',[0,25,16.8,43.7],'sleep'),
+        r('Reading nook',[16.8,2.55,30.2,12]),r('Stair',[16.8,12,23.3,24.5],'stair'),r('Center landing',[23.3,12,30.2,24.5],'circulation'),
+        r('Upper loft',[16.8,24.5,30.2,43.355]),r('Bedroom 4',[30.2,-.08,52.4,18],'sleep'),r('Shared bath',[30.2,18,39,25],'service'),
+        r('Closet',[39,18,45,25],'service'),r('Laundry',[45,18,52.4,25],'service'),r('Bonus room',[30.2,25,52.4,43.608]),
+      ],
+      links: [['West hall','Bedroom 2'],['West hall','Stair'],['West hall','Bath 3'],['West hall','West landing'],['West landing','Bedroom 3'],
+        ['Stair','Center landing'],['Center landing','Reading nook'],['Center landing','Bedroom 4'],['Center landing','Shared bath'],
+        ['Center landing','Upper loft'],['Upper loft','Bonus room'],['Bonus room','Laundry'],['Bedroom 4','Closet']],
+    }],
+  };
+
 export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> = {
-  gh02: BELMONT_COORDINATED_PLAN,
+  gh02: BELMONT_THREE_STORY_PLAN,
   ...ESTATE_PORTFOLIO_FLOOR_PLANS,
   br01: {
     revision: 5,
@@ -176,49 +221,7 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
     }],
   },
   gh01: WARWICK_COORDINATED_PLAN,
-  mj01: {
-    revision: 6,
-    note: 'Original Landon-inspired option with a front study, rear main-level primary, great room and morning dining, plus three bedrooms, two baths and a loft upstairs. The modeled garage doors, recessed entry and exterior wall openings are retained. Landon options shown on the source sheet are not combined.',
-    floors: [{
-      label: 'Main level', shell: dogMain,
-      porch: [[.22,-4.2,16.8,-.80],[18.45,-5.4,26.39,1.955],[19.65,-6.78,25.03,-5.4],[19.6,43.355,27.4,46.8]],
-      openings: [
-        o('entry',20.22,24.6,1.955),o('garage',31.08,40.088,-.08),o('garage',42.446,51.499,-.08),o('window',4.6,12.3,-.80),
-        o('window',4.3,11.3,43.7),{...o('entry',20.3,26.7,43.355),rear:true},o('window',36.3,46.3,43.608),
-        sideWindow(5.2,9.3,0),sideWindow(16.8,19.2,0),sideWindow(32.2,37.5,0),sideWindow(31.1,36.5,52.4),
-      ],
-      openConnections: [['Kitchen','Morning dining'],['Kitchen','Great room'],['Morning dining','Great room']],
-      rooms: [
-        r('Study',[0,-.80,12.6,13]),r('Entry gallery',[12.6,-.80,16.8,13],'circulation'),r('Primary bath',[0,13,12.4,21],'service'),r('Dressing',[0,21,12.4,28],'service'),
-        r('Primary hall',[12.4,13,16.8,28],'circulation'),r('Primary bedroom',[0,28,16.8,43.7],'sleep'),
-        r('Foyer',[16.8,1.955,30.2,12],'circulation'),r('Stair',[16.8,12,23.3,24.5],'stair'),r('Center hall',[23.3,12,30.2,24.5],'circulation'),
-        r('Kitchen',[16.8,24.5,30.2,34]),r('Morning dining',[16.8,34,30.2,43.355]),
-        r('Two-bay garage',[30.2,-.08,52.4,22],'garage'),r('Mudroom',[30.2,22,39,28],'service'),
-        r('Laundry',[39,22,46.5,28],'service'),r('Powder',[46.5,22,52.4,28],'service'),r('Great room',[30.2,28,52.4,43.608]),
-      ],
-      links: [['Foyer','Entry gallery'],['Entry gallery','Study'],['Foyer','Center hall'],['Entry gallery','Primary hall'],['Primary hall','Primary bedroom'],
-        ['Primary bedroom','Dressing'],['Dressing','Primary bath'],['Center hall','Stair'],['Center hall','Kitchen'],
-        ['Kitchen','Morning dining'],['Kitchen','Great room'],['Morning dining','Great room'],['Great room','Mudroom'],['Mudroom','Two-bay garage'],
-        ['Mudroom','Laundry'],['Great room','Powder']],
-    },{
-      label: 'Upper level', shell: dogUpper,
-      openings: [
-        o('window',6.47,10.72,-2.80),o('window',20.3,27.87,2.55),o('window',36.5,45.8,-.08),
-        o('window',4.6,11.6,43.7),o('window',20.3,26.7,43.355),o('window',37,45.2,43.608),
-        sideWindow(5.2,9.3,0),sideWindow(30.3,34.9,0),sideWindow(5.6,10.65,52.4),sideWindow(30.4,35.5,52.4),
-      ],
-      rooms: [
-        r('Bedroom 2',[0,-2.80,16.8,14],'sleep'),r('West hall',[0,14,16.8,20],'circulation'),
-        r('Bath 3',[0,20,10,25],'service'),r('West landing',[10,20,16.8,25],'circulation'),r('Bedroom 3',[0,25,16.8,43.7],'sleep'),
-        r('Reading nook',[16.8,2.55,30.2,12]),r('Stair',[16.8,12,23.3,24.5],'stair'),r('Center landing',[23.3,12,30.2,24.5],'circulation'),
-        r('Upper loft',[16.8,24.5,30.2,43.355]),r('Bedroom 4',[30.2,-.08,52.4,18],'sleep'),r('Shared bath',[30.2,18,39,25],'service'),
-        r('Closet',[39,18,45,25],'service'),r('Laundry',[45,18,52.4,25],'service'),r('Bonus room',[30.2,25,52.4,43.608]),
-      ],
-      links: [['West hall','Bedroom 2'],['West hall','Stair'],['West hall','Bath 3'],['West hall','West landing'],['West landing','Bedroom 3'],
-        ['Stair','Center landing'],['Center landing','Reading nook'],['Center landing','Bedroom 4'],['Center landing','Shared bath'],
-        ['Center landing','Upper loft'],['Upper loft','Bonus room'],['Bonus room','Laundry'],['Bedroom 4','Closet']],
-    }],
-  },
+  mj01: DOGWOOD_COORDINATED_PLAN,
   ga02: {
     revision: 4,
     note: 'Original Edmon-MS–informed plan with a distinct entry, front two-car garage, rear living and kitchen, and four bedrooms upstairs. The primary suite is on the quiet rear side. The upper front projections, modeled apertures and garage threshold remain in their original positions.',
@@ -314,6 +317,8 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
 export function portfolioPlanForRevision(slug: string, revision: string): PortfolioFloorPlan | undefined {
   if (revision==='6' && slug==='gh01') return WARWICK_FLOOR_PLAN;
   if (revision==='6' && slug==='gh02') return BELMONT_FLOOR_PLAN;
+  if (revision==='7' && slug==='gh02') return BELMONT_COORDINATED_PLAN;
+  if (revision==='6' && slug==='mj01') return DOGWOOD_LEGACY_PLAN;
   const plan=PORTFOLIO_FLOOR_PLANS[slug];
   return plan && String(plan.revision)===revision ? plan : undefined;
 }

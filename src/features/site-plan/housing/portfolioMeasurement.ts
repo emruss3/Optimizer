@@ -2,7 +2,7 @@ import type { HomeDesign } from './originalDesigns';
 import { portfolioPlanForRevision, type Box, type StudyFloor, type StudyOpening } from './portfolioFloorPlans';
 
 export type PlanWall = { axis: 'x' | 'y'; at: number; start: number; end: number; lengthFt: number; side: 'front' | 'rear' | 'left' | 'right' };
-const rounded = (n: number) => Math.round(n * 100) / 100;
+const rounded = (n: number) => Math.round(n * 100) / 100 || 0;
 const inside = (x: number, y: number, boxes: readonly Box[]) =>
   boxes.some(([a,b,c,d]) => a < x && x < c && b < y && y < d);
 const cuts = (boxes: readonly Box[], i: 0 | 1) => [...new Set(boxes.flatMap(b => [b[i], b[i + 2]!]).map(rounded))].sort((a,b) => a-b);

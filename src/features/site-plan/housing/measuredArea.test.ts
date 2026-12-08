@@ -16,10 +16,10 @@ describe('heated area measured from each released home model', () => {
     expect(measuredHeatedSf({ ...h, exteriorAsset: { ...h.exteriorAsset!, sha256: '0'.repeat(64) } })).toBeNull();
   });
 
-  it('measures the narrow Belmont Terrace below the large Warwick Tudor', () => {
+  it('measures both coordinated estates from their own released mesh', () => {
     const area = (name: string) => measuredHeatedSf(PORTFOLIO_PLACEMENT_DESIGNS.find(h => h.name === name)!)!;
-    expect(area('Belmont Terrace')).toBe(1363.78);
+    expect(area('Belmont Terrace')).toBe(4682.84);
     expect(area('Warwick Tudor')).toBe(5391.58);
-    expect(area('Warwick Tudor')).toBeGreaterThan(area('Belmont Terrace') * 3);
+    expect(area('Warwick Tudor')).toBeGreaterThan(area('Belmont Terrace'));
   });
 });

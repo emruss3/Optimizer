@@ -110,6 +110,26 @@
       "upperSf": 871.91,
       "heatedSf": 1363.78,
       "garageSf": 518.1
+    },
+    "gh02-v8": {
+      "design": "Belmont Terrace",
+      "sha256": "0d40658a0c19941553f66ecf7f8afdac10bfc44ebbc79ebd68dbb330f75437bc",
+      "matchesRelease": true,
+      "method": "mesh-slabs",
+      "groundSf": 1378,
+      "upperSf": 3304.84,
+      "heatedSf": 4682.84,
+      "garageSf": 528
+    },
+    "mj01-v7": {
+      "design": "Dogwood Craftsman",
+      "sha256": "63cfef3faf8e1e5f101b68e591be375766e5c74ee2714458f5965f4ab1b30b70",
+      "matchesRelease": true,
+      "method": "mesh-slabs",
+      "groundSf": 1179.9,
+      "upperSf": 1703.94,
+      "heatedSf": 2883.84,
+      "garageSf": 488.4
     }
   }
 }

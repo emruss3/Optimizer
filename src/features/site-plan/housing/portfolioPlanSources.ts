@@ -1,4 +1,6 @@
 type PublishedPlan = {
+  reportedFinishedSf?: number;
+  referenceAreaBasis?: 'builder model' | 'property listing';
   status: 'published' | 'variant';
   model: string;
   plansUrl: string;
@@ -18,6 +20,7 @@ type SheetPlan = {
   provenanceUrl: string;
   levels: readonly { label: string; url: string; kind?: 'elevation' }[];
   reportedFinishedSf?: number;
+  referenceAreaBasis?: 'builder model' | 'property listing';
   note: string;
 };
 export type PortfolioPlanSource = PublishedPlan | MissingPlan | SheetPlan;
@@ -62,6 +65,7 @@ export const PORTFOLIO_PLAN_SOURCES = {
   },
   fr02: {
     status: 'property', model: '1043 Southbrooke Boulevard · Hazel by Ford Classic Homes',
+    reportedFinishedSf: 2847, referenceAreaBasis: 'property listing',
     provenanceUrl: 'https://www.redfin.com/TN/Franklin/1043-Southbrooke-Blvd-37064/home/182774779',
     levels: [
       { label: 'Main level', url: 'https://ssl.cdn-redfin.com/photo/145/bigphoto/968/3545968_52_1.jpg' },
@@ -71,6 +75,7 @@ export const PORTFOLIO_PLAN_SOURCES = {
   },
   mj01: {
     status: 'model', model: 'Landon · Beazer Homes',
+    reportedFinishedSf: 2884, referenceAreaBasis: 'builder model',
     provenanceUrl: 'https://www.newhomeguide.com/plans/landon/33606',
     levels: [
       { label: 'Main level', url: 'https://images.newhomeguide.com/ba89da4a793cb1d1238bd04977664d12.gif' },
@@ -80,6 +85,7 @@ export const PORTFOLIO_PLAN_SOURCES = {
   },
   mj02: {
     status: 'property', model: '8531 Turnbull Drive, Lot 33 · Century Communities Calderwood',
+    reportedFinishedSf: 2641, referenceAreaBasis: 'property listing',
     provenanceUrl: 'https://www.zillow.com/homedetails/8531-Turnbull-Dr-LOT-33-Pleasant-View-TN-37146/447958502_zpid/',
     levels: [
       { label: 'Main level', url: 'https://photos.zillowstatic.com/fp/8c1d709e3dfdf488db446ff97ac84a69-cc_ft_1536.jpg' },
@@ -89,12 +95,14 @@ export const PORTFOLIO_PLAN_SOURCES = {
   },
   ga01: {
     status: 'variant', model: 'Briley · Southeastern Building',
+    reportedFinishedSf: 2000, referenceAreaBasis: 'property listing',
     provenanceUrl: 'https://www.redfin.com/TN/Gallatin/1215-Kennesaw-Blvd-37066/home/194247247',
     plansUrl: 'https://southeasternbuilding.net/wp-content/uploads/2021/06/Briley-KF.pdf#page=2',
     note: 'The listing identifies the Briley. These are the builder’s first- and second-floor drawings for elevation A. The option set on Lot 187 is not verified.',
   },
   ga02: {
     status: 'model', model: 'Edmon-MS · D.R. Horton',
+    reportedFinishedSf: 1821, referenceAreaBasis: 'builder model',
     provenanceUrl: 'https://www.nexustennessee.com/Nexus-Tennessee-Master-Planned-Community-p2.php?pagename=Homes-and-Builders-DRHorton',
     levels: [{ label: 'Both levels', url: 'https://nexustennessee.com/images/D.R.Horton-Edmon-Floorplan_Nexus-TN.jpg' }],
     note: 'The reference matches the community’s Edmon-MS illustration. The community publishes the main and upper levels together.',

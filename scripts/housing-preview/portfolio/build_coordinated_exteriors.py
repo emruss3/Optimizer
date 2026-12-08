@@ -64,6 +64,13 @@ def materials(slug):
           roof=get('roof'), frame=get('darkbronze'), glass=get('Glazing • varied sky/interior return'),
           entry=get('oak'), garage=get('Court door painted bronze'), slab=get('Garage and landing honed concrete'),
           metal=get('Folded rainwater metal • Graphite'), timber=get('oak'), warm=get('cream'))
+    if slug=='mj01':
+        return dict(wall=get('Warm sand wire-cut brick'), trim=get('Cream coursed limestone'),
+          roof=get('Weathered charcoal architectural shingles'), frame=get('Ivory painted trim'),
+          glass=get('Clear reflective glazing with mixed sky and interior'),
+          entry=get('Honey walnut front door'), garage=get('Ivory carriage garage paint'),
+          slab=get('Dogwood broom finish concrete'), metal=get('Dogwood satin charcoal coated aluminum'),
+          timber=get('Warm flax vertical gable board'), warm=get('Oil-rubbed bronze fixtures'))
     return dict(wall=get('Belmont articulated side cement panel 0'), trim=get('Belmont warm mineral cast surround'),
       roof=get('Belmont graphite concealed membrane channel'), frame=get('Belmont charcoal anodized door metal'),
       glass=get('Belmont terrace thin clear room-view glazing'), entry=get('Entry oak'),
@@ -164,6 +171,59 @@ def build(slug, plan):
         box('Low link rear scupper drop',54.58,47.86,.10,54.75,48.05,10.69,mat['metal'])
         # Small lintel hood at the separate pedestrian recess, below the upper window.
         box('Entry bronze drip cap',21.41,-.23,9.03,26.79,3.62,9.22,mat['metal'])
+    elif slug=='mj01':
+        make_gable('Prominent left bedroom gable',0,-2.7,13.2,38.64,20.52,29.73,mat['timber'],mat['roof'],mat['metal'],True)
+        make_gable('Set-back entry gable',13.2,2,21.4,38.64,20.51,25.0,mat['trim'],mat['roof'],mat['metal'],True)
+        make_gable('Garage-wing main gable',21.4,0,43.6,38.64,20.49,28.8,mat['wall'],mat['roof'],mat['metal'],True)
+        # The study porch and recessed entrance stay two separate street bays.
+        box('Study canopy',-.14,-4.0,9.01,13.15,.21,9.22,mat['roof'])
+        box('Garage brow canopy',21.56,-1.05,9.15,43.46,.16,9.43,mat['roof'])
+        box('Study porch gutter',-.14,-4.18,9.04,13.15,-4.0,9.31,mat['metal'])
+        box('Study porch continuous rain lead',.37,-4.06,.13,.52,-3.90,9.14,mat['metal'])
+        for i,(x,y) in enumerate(((.48,-3.95),(12.19,-3.95),(13.31,-2.05),(20.69,-2.05))):
+            box(f'Limestone porch column {i}',x,y,.08,x+.53,y+.52,8.99,mat['trim'])
+            box(f'Porch column base {i}',x-.11,y-.10,.05,x+.64,y+.60,.54,mat['trim'])
+            box(f'Porch square cap {i}',x-.07,y-.07,8.71,x+.61,y+.60,9.12,mat['trim'])
+        box('Recessed entry limestone canopy',13.07,-2.36,8.94,21.55,2.0,9.37,mat['trim'])
+        for i,x in enumerate((14.3,20.05,22.0,42.74)):
+            box(f'Wrought entry lantern {i}',x,-.2,6.05,x+.23,.10,7.12,mat['warm'])
+        # Decorative front window shutters sit outside, never inside the glazed aperture.
+        for index,lo,hi,y,z0,z1 in ((0,3.7,9.5,-2.7,12.95,18.71),(2,25.2,33.95,0,12.95,18.71)):
+            box(f'Bronze plank shutter {index} left',lo-.96,y-.12,z0,lo-.17,y-.015,z1,mat['warm'])
+            box(f'Bronze plank shutter {index} right',hi+.17,y-.12,z0,hi+.96,y-.015,z1,mat['warm'])
+    elif plan['revision']=='8':
+        # The terrace frame belongs to level two. The third-storey façade
+        # physically steps back behind it instead of pretending to be parapet.
+        box('Cantilevered concrete terrace nose',-.18,-.03,10.49,37.18,6.18,10.98,mat['trim'])
+        box('Terrace frame spandrel',-.18,-.05,20.43,37.18,6.23,21.43,mat['trim'])
+        box('Cedar soffit return',.83,.10,20.24,36.14,5.98,20.45,mat['timber'])
+        for x,X in ((-.18,1),(36,37.18)):
+            box('Recessed terrace mineral jamb',x,-.05,10.95,X,6.18,21.43,mat['trim'])
+        for i in range(7):
+            x=3.4+4.91*i
+            box('Trimmed terrace downlight',x,1.70,20.197,x+.31,2.01,20.26,mat['frame'])
+            box('Warm terrace diffuser',x+.047,1.748,20.190,x+.266,1.964,20.206,mat['warm'])
+        for i in range(37):
+            x=1.06+i*.955
+            box('Wrought bronze terrace upright',x,.13,11,x+.075,.215,14.33,mat['frame'])
+        box('Continuous bronze terrace handrail',1,.105,14.27,36,.24,14.43,mat['frame'])
+        box('Continuous concealed terrace drain',1.025,5.77,10.94,35.975,5.87,10.99,mat['metal'])
+        box('Terrace lateral drain into podium cheek',35.88,5.78,10.89,36.17,5.92,10.98,mat['metal'])
+        box('Terrace rain leader',36.06,5.74,.19,36.20,5.90,10.95,mat['metal'])
+        box('Setback lower roof over terrace frame',-.13,6.16,21.31,37.13,8.68,21.49,mat['roof'])
+        box('Third-storey closed roof deck',-.12,8.63,31.72,37.12,52.16,32.13,mat['roof'])
+        for i,(x,y,X,Y) in enumerate(((0,8.62,37,9.04),(0,51.60,37,52.10),(0,9.04,.39,51.60),(36.61,9.04,37,51.60))):
+            box(f'Upper parapet wall {i}',x,y,31.78,X,Y,33.60,mat['trim'])
+            box(f'Folded zinc coping {i}',x-.08,y-.075,33.55,X+.08,Y+.075,33.73,mat['metal'])
+        box('Parapet rear roof scupper',36.55,51.62,31.94,37.06,52.26,32.15,mat['metal'])
+        box('Continuous rear rain leader',36.73,52.02,.20,36.90,52.24,32.10,mat['metal'])
+        box('Recessed entry timber ceiling',1.05,.07,9.55,6.95,2.97,9.72,mat['timber'])
+        for x in (7.39,12.46):
+            box('Street entry slim bronze fixture',x,-.16,5.33,x+.15,.03,7.11,mat['frame'])
+            box('Street entry warm sconce diffuser',x+.034,-.17,5.53,x+.118,-.15,6.91,mat['warm'])
+        # Extra garage canopy is a head detail, not a second opening.
+        box('Mineral garage head drip',15.69,-.35,8.29,34.31,.37,8.55,mat['trim'])
+        box('Garage apron threshold',15.87,-.31,-.075,34.13,.29,.09,mat['slab'])
     else:
         box('Terrace continuous concrete nose',-.085,.07,11.36,29.31,8.48,11.67,mat['trim'])
         box('Terrace canopy structure',-.09,.08,22.29,29.29,8.48,23.29,mat['trim'])
@@ -192,8 +252,8 @@ def build(slug, plan):
     scene['stories']=len(plan['floors'])
     scene['conditionedSf']=round(sum(f['conditionedSf'] for f in plan['floors']),2)
     scene['garageSf']=round(sum(f['garageSf'] for f in plan['floors']),2)
-    bpy.ops.export_scene.gltf(filepath=str(root/f'{slug}-v7.glb'),export_format='GLB',export_extras=True,export_texcoords=True,export_normals=True)
-    print(f'{slug} two floors and {scene["conditionedSf"]} conditioned SF')
+    bpy.ops.export_scene.gltf(filepath=str(root/f'{slug}-v{plan["revision"]}.glb'),export_format='GLB',export_extras=True,export_texcoords=True,export_normals=True)
+    print(f'{slug} {len(plan["floors"])} floors and {scene["conditionedSf"]} conditioned SF')
 
 for slug, payload in json.loads(schedules.read_text()).items():
     build(slug,payload)

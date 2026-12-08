@@ -8,12 +8,13 @@ import { planArea, portfolioMeasurement } from './portfolioMeasurement';
 import { measuredHeatedSf } from './measuredArea';
 
 describe('plan-coordinated placement geometry and pricing quantities',()=>{
-  it.each([['gh01',5391.58,715],['gh02',1363.78,518.1]] as const)('%s has the physical story slabs and aperture schedule of the priced plan',(slug,expectedSf,expectedGarage)=>{
+  it.each([['gh01',5391.58,715],['gh02',4682.84,528],['mj01',2883.84,488.4]] as const)('%s has the physical story slabs and aperture schedule of the priced plan',(slug,expectedSf,expectedGarage)=>{
     const home=findAuthoredHome(`tn-middle-${slug}-v1`)!;
-    expect(home.modelRevision).toBe('7');
-    const floorPlan=portfolioPlanForRevision(slug,'7')!;
+    const revision=slug==='gh02'?'8':'7';
+    expect(home.modelRevision).toBe(revision);
+    const floorPlan=portfolioPlanForRevision(slug,revision)!;
     const designed=coordinatedGeometry(slug);
-    const mesh=readCoordinatedGlb(readFileSync(`public/home-designs/middle-tennessee/placement/${slug}-v7.glb`))!;
+    const mesh=readCoordinatedGlb(readFileSync(`public/home-designs/middle-tennessee/placement/${slug}-v${revision}.glb`))!;
     const takeoff=portfolioMeasurement(home)!;
     expect(mesh.meshSha256).toBe(home.exteriorAsset!.sha256);
     expect(mesh.provenance.coordinatedPlanFingerprint).toBe(designed.planFingerprint);
@@ -53,7 +54,9 @@ describe('plan-coordinated placement geometry and pricing quantities',()=>{
             `floor ${floor} opening ${index} ${opening.kind}`).toEqual([]);
         }
         if(opening.kind==='garage'){
-          const garage=home.exteriorAsset!.garage[0]!;
+          const center=(panel.min[axis]+panel.max[axis])/2;
+          const garage=home.exteriorAsset!.garage.find(g=>Math.abs(center-g.at[axis]!)<.01)!;
+          expect(garage).toBeDefined();
           expect((panel.min[axis]+panel.max[axis])/2).toBeCloseTo(garage.at[axis]!,2);
           expect(panel.max[axis]-panel.min[axis]).toBeCloseTo(garage.width,2);
           expect(floor).toBe(0);
@@ -62,7 +65,18 @@ describe('plan-coordinated placement geometry and pricing quantities',()=>{
     }
     expect(Math.max(...mesh.meshes.map(m=>m.max[2]))).toBeLessThan(home.exteriorAsset!.heightFt);
     if(slug==='gh01') expect(mesh.floors[1]!.slabBoxes.every(b=>b[2]<=54.601)).toBe(true);
-    else expect(mesh.apertures.filter(o=>o.floor===1&&o.openingKind==='entry')).toHaveLength(2);
+    else if (slug==='gh02') {
+      expect(mesh.floors).toHaveLength(3);
+      expect(mesh.apertures.filter(o=>o.floor===1&&o.openingKind==='entry')).toHaveLength(2);
+      expect(portfolioMeasurement(findAuthoredHome(home.id,'7')!)?.conditionedSf).toBe(1363.78);
+      expect(Math.abs(takeoff.conditionedSf-4683)).toBeLessThan(1);
+      expect(takeoff.beds).toBe(5);
+    }
+    if (slug==='mj01') {
+      expect(mesh.apertures.filter(a=>a.openingKind==='garage')).toHaveLength(2);
+      expect(takeoff.beds).toBe(4);
+      expect(Math.abs(takeoff.conditionedSf-2884)).toBeLessThan(1);
+    }
     expect(portfolioMeasurement(findAuthoredHome(home.id,'6')!)?.revision).toBe('6');
   });
 });

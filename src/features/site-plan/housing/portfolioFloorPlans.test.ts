@@ -66,7 +66,7 @@ describe('exterior-linked schematic floor plans', () => {
   });
   it('places both Dogwood garage doors into the garage, without suggesting parking in the other concepts', () => {
     expect(PORTFOLIO_FLOOR_PLANS.mj01!.floors[0].openings.filter(o=>o.kind==='garage')).toHaveLength(2);
-    expect(PORTFOLIO_FLOOR_PLANS.mj01!.floors[0].links).toContainEqual(['Mudroom','Two-bay garage']);
+    expect(PORTFOLIO_FLOOR_PLANS.mj01!.floors[0].links).toContainEqual(['Mudroom','Two-car garage']);
     expect(['br01','fr01','fr02'].flatMap(slug=>PORTFOLIO_FLOOR_PLANS[slug]!.floors[0].openings).some(o=>o.kind==='garage')).toBe(false);
   });
   it('schedules Lockwood’s rear kitchen entry and keeps six rear panes at their model positions', () => {
@@ -117,10 +117,10 @@ describe('exterior-linked schematic floor plans', () => {
 it('draws the projecting Dogwood bay and recessed stair on their actual wall datums', () => {
   const [entry, upper] = PORTFOLIO_FLOOR_PLANS.mj01!.floors;
   const leftBay = upper.rooms.find(([label])=>label==='Bedroom 2')![1];
-  const stairBay = upper.rooms.find(([label])=>label==='Reading nook')![1];
-  const mainBay = entry.rooms.find(([label])=>label==='Study')![1];
-  expect(mainBay[1] - leftBay[1]).toBeCloseTo(2);
-  expect(stairBay[1] - leftBay[1]).toBeCloseTo(5.35);
+  const stairBay = upper.rooms.find(([label])=>label==='Front study loft')![1];
+  const mainBay = entry.rooms.find(([label])=>label==='Front study')![1];
+  expect(mainBay[1] - leftBay[1]).toBeCloseTo(2.7);
+  expect(stairBay[1] - leftBay[1]).toBeCloseTo(4.7);
   expect(upper.openings).toEqual(expect.arrayContaining([
     expect.objectContaining({kind:'window',y:leftBay[1]}),
     expect.objectContaining({kind:'window',y:stairBay[1]}),

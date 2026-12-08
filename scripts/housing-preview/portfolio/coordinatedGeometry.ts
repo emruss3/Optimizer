@@ -24,11 +24,13 @@ export function coordinatedSlabs(floor:StudyFloor) {
 export const COORDINATED_FLOOR_LEVELS={
   gh01:[0,10.6,20.6],
   gh02:[0,11.7,22.5],
+  mj01:[0,10.4,20.55],
 } as const;
 
-export function coordinatedGeometry(slug:keyof typeof COORDINATED_FLOOR_LEVELS) {
-  const plan=portfolioPlanForRevision(slug,'7')!;
-  const bands=COORDINATED_FLOOR_LEVELS[slug];
+export function coordinatedGeometry(slug:keyof typeof COORDINATED_FLOOR_LEVELS, revision = slug==='gh02'?'8':'7') {
+  const plan=portfolioPlanForRevision(slug,revision);
+  if (!plan) throw Error(`No floor plan for ${slug} revision ${revision}`);
+  const bands=slug==='gh02' && revision==='8' ? [0,11,21.4,31.8] as const : COORDINATED_FLOOR_LEVELS[slug];
   const floors=plan.floors.map((floor,i)=>{
     const {walls,unregisteredOpenings,conditionedSf,garageSf,otherUnconditionedSf}=measureStudyFloor(floor);
     if (unregisteredOpenings.length) throw Error(JSON.stringify({slug,i,unregisteredOpenings}));
@@ -38,6 +40,6 @@ export function coordinatedGeometry(slug:keyof typeof COORDINATED_FLOOR_LEVELS) 
     }
     return {z:bands[i]!,top:bands[i+1]!,walls,slabs,openings:floor.openings,porches:floor.porch??[],conditionedSf,garageSf,otherUnconditionedSf};
   });
-  const geo={slug,revision:'7',floors};
+  const geo={slug,revision,floors};
   return {...geo,planFingerprint:createHash('sha256').update(JSON.stringify(geo)).digest('hex')};
 }

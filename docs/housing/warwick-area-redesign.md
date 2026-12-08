@@ -1,4 +1,4 @@
-# Warwick and Belmont plan-coordinated release
+# Warwick and the archived compact Belmont release
 
 The revision 7 floor plans are the source for the exterior wall runs, aperture
 locations and floor slabs. The exported mesh is independently measured from
@@ -15,7 +15,7 @@ windows. The inward 18-foot overhead door, motor court, and separate
 pedestrian landing retain their previous site anchors. The Warfield listing
 reports 5,393 SF, but its sheets are not an as-built measurement of our design.
 
-Belmont remains the original compact two-storey design. It has one separate
+Belmont revision 7 is the archived compact two-storey design. The three-storey replacement at revision 8 is documented in the Middle Tennessee coordination review. It has one separate
 pedestrian entry, one front two-car garage, two recessed terrace sliders, and
 four rear windows registered to their levels. The 4,683 SF Unit B listing is
 inspiration, not the source of our plan or pricing.

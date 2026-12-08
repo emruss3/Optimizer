@@ -36,6 +36,20 @@ describe('Middle Tennessee model publication continuity', () => {
     const asset = home.exteriorAsset!;
     const depth = findAuthoredHome(home.id, asset.slug === 'mj01' ? '5' : '3')!;
     expect(home.cars).toBe(depth.cars);
+    if(asset.slug==='mj01'){
+      expect(home.levels).toHaveLength(2);
+      expect(asset.entry).toEqual([17.3,-5.8]);
+      expect(asset.garage).toEqual([{at:[26.85,0],width:8.7},{at:[38.1,0],width:8.7}]);
+      expect(findAuthoredHome(home.id,'6')?.exteriorAsset?.garage).toEqual(depth.exteriorAsset?.garage);
+      return;
+    }
+    if(asset.slug==='gh02'){
+      expect(home.levels).toHaveLength(3);
+      expect(asset.entry).toEqual([4,-2.4]);
+      expect(asset.garage).toEqual([{at:[25,0],width:18}]);
+      expect(findAuthoredHome(home.id,'7')?.exteriorAsset?.garage).toEqual(depth.exteriorAsset?.garage);
+      return;
+    }
     expect(asset.entry).toEqual(depth.exteriorAsset?.entry);
     if (asset.slug === 'gh01') {
       // Warwick V5 intentionally replaces the front-loading wing with the reference-facing court.

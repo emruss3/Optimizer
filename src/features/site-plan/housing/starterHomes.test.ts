@@ -27,9 +27,11 @@ describe('starter homes on the captured Delk five-lot layout', () => {
     const houses = residentialHomes(placed);
     expect(houses).toHaveLength(residentialHomes(base).length);
     // Only the Middle Tennessee portfolio and West Heiman homes are suggested (owner, 12-07); on the lane's first lot
-    // the narrowest two-story front-garage home of the pack fits.
+    // only the separately labeled compact fallback fits the first narrow lot.
     expect(houses[0]!.properties.housingDesignId).toBe('tn-middle-gh02-v1');
     expect(houses[0]!.properties.housingAssignmentSource).toBe('starter');
+    expect(houses[0]!.properties.housingAssetVersion).toBe('7');
+    expect(houses[0]!.properties.housePlan).toBe('Compact Terrace (two-story)');
     expect(isGeometryBackedHome(houses[0]!)).toBe(true);
     expect(placed.filter(e => e.id.startsWith('sfv1-lot-')).map(e => e.geometry))
       .toEqual(base.filter(e => e.id.startsWith('sfv1-lot-')).map(e => e.geometry));

@@ -1,3 +1,5 @@
+import { DOGWOOD_COORDINATED_PLAN } from './dogwoodCoordinatedFloorPlan';
+import { BELMONT_THREE_STORY_PLAN } from './portfolioBelmontFloorPlan';
 import { WARWICK_COORDINATED_PLAN } from './warwickCoordinatedFloorPlan';
 import type { HomeDesign, Point, Rect } from './originalDesigns';
 
@@ -178,7 +180,7 @@ export const DOGWOOD_V5: HomeDesign = {
     sha256: 'b3abd92dda9d065ae1a679ba6fa109666698bb3fdf22f421253efda817ec3574',
   },
 };
-const DOGWOOD_V6: HomeDesign = {
+export const DOGWOOD_V6: HomeDesign = {
   ...DOGWOOD_V5,
   modelRevision: '6',
   exteriorAsset: {
@@ -530,7 +532,7 @@ export const WARWICK_V6: HomeDesign = {
     sha256: '3890fada285c22a2122bc326e6022d269ea0f4cf6188407fcb19c004a5337af0',
   },
 };
-const BELMONT_V7: HomeDesign = {
+export const BELMONT_V7: HomeDesign = {
   ...BELMONT_V6,
   modelRevision: '7',
   heights: [11.7,10.8],
@@ -539,6 +541,25 @@ const BELMONT_V7: HomeDesign = {
     heightFt: 25.6,
     revisionNote: 'Revision 7 is built from the original two-storey floor plan: recessed independent entry and front two-car garage below, twin terrace sliders above, and two rear windows at each level.',
     sha256: 'ce1de4e6312af9b2c431ecbd9c68f21924e25c5849e8921f48ef12a61b0719ab',
+  },
+};
+const BELMONT_V8: HomeDesign = {
+  ...BELMONT_V7,
+  modelRevision: '8',
+  description: 'Original three-story, five-bedroom terrace home with a private guest level, open timber-lined terrace level, upper primary suite and an independently accessed two-car garage.',
+  heights: [11,10.4,10.4],
+  levels: BELMONT_THREE_STORY_PLAN.floors.map(({label}) => ({name:label,rooms:[],links:[]})),
+  volumes: BELMONT_THREE_STORY_PLAN.floors[0].shell.map(([x,y,X,Y]) => ({
+    ...BELMONT_V7.volumes[0]!, rect:[x,y,X-x,Y-y],
+  })),
+  exteriorAsset: {
+    ...BELMONT_V7.exteriorAsset!,
+    heightFt:34.4,
+    screen:[-.30,-2.5,37.6,58.6],
+    entry:[4,-2.4],
+    garage:[{at:[25,0],width:18}],
+    revisionNote:'Revision 8 replaces the compact concept with an original three-storey, five-bedroom house. The framed main terrace and recessed third storey follow the plan, with separate pedestrian and garage thresholds.',
+    sha256:'0d40658a0c19941553f66ecf7f8afdac10bfc44ebbc79ebd68dbb330f75437bc',
   },
 };
 const WARWICK_V7: HomeDesign = {
@@ -555,12 +576,30 @@ const WARWICK_V7: HomeDesign = {
     sha256: 'de9d1b148693f0fef0df024b1c6123c8d360f1afc16fff2654da8c3972ba3b1c',
   },
 };
+const DOGWOOD_V7: HomeDesign = {
+  ...DOGWOOD_V6,
+  modelRevision:'7',
+  heights:[10.4,10.15],
+  description:'Original four-bedroom, main-level primary Craftsman sized to the Landon reference. It retains three distinct street bays, a recessed entry and two independent garage doors.',
+  volumes:DOGWOOD_COORDINATED_PLAN.floors[0].shell.map(([x,y,X,Y])=>({
+    ...DOGWOOD_V6.volumes[0]!, rect:[x,y,X-x,Y-y],
+  })),
+  exteriorAsset:{
+    ...DOGWOOD_V6.exteriorAsset!,
+    screen:[-.76,-5.93,45.17,49.6],
+    heightFt:30.05,
+    entry:[17.3,-5.8],
+    garage:[{at:[26.85,0],width:8.7},{at:[38.1,0],width:8.7}],
+    revisionNote:'Revision 7 resizes the house to the Landon program. The floor plan controls the stepped bays, apertures and both driveway thresholds.',
+    sha256:'63cfef3faf8e1e5f101b68e591be375766e5c74ee2714458f5965f4ab1b30b70',
+  },
+};
 const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
   [HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V4],
-  [DOGWOOD_V1, DOGWOOD_V6],
+  [DOGWOOD_V1, DOGWOOD_V7],
   [STATION_CREEK_V1, STATION_CREEK_V4],
   [GLADEVIEW_V1, GLADEVIEW_V4],
-  [BELMONT_V1, BELMONT_V7],
+  [BELMONT_V1, BELMONT_V8],
   [CONAR_V1, CONAR_V5],
   [HARPETH_V1, HARPETH_V5],
   [PADDOCK_V1, PADDOCK_V4],

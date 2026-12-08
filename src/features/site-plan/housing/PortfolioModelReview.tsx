@@ -1,3 +1,4 @@
+import apertureReceipts from './portfolioApertureReceipts.json';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
 import obliqueManifest from './portfolioObliqueReceipts.json';
 import { portfolioMeasurement } from './portfolioMeasurement';
@@ -26,7 +27,7 @@ export function portfolioElevationUrl(slug: string, face: PortfolioFace, revisio
 }
 
 const PILOT_NOTES: Record<string, string> = {
-  gh02: 'No verified drawings are available for Unit B. Belmont is a smaller two-level original design with a separate entry and two-car garage. This model does not recreate the reference home’s full area or floor count.',
+  gh02: 'No verified drawings are available for Unit B. The current original design follows the reference’s three stories and five-bedroom program, but the layout is drawn independently.',
   br01: 'The Witherspoon drawing set is not verified. Lockwood uses an original plan with rear openings registered to this mesh and a separate two-car side-load garage.',
   fr01: 'The exact Sara Ann first floor and front elevation informed this original five-bedroom layout. The exact upper drawing was not found. The designer kept a detached three-car alley garage rather than copying the source’s attached garage.',
   fr02: 'The property sheets show the house and garage as part of the same plan. The listing states three-car parking, and the placed revision now also has three spaces, but in an original detached garage. The property plan cannot be used as this model’s floor plan.',
@@ -118,31 +119,42 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
   const measured=portfolioMeasurement(home);
   const sf=(n:number)=>Math.round(n).toLocaleString('en-US');
   const currentStudy = portfolioPlanForRevision(slug,home.modelRevision ?? '1');
+  const auditKey=`${slug}-v${home.modelRevision ?? '1'}` as keyof typeof apertureReceipts;
+  const apertureAudit=apertureReceipts[auditKey];
+  const alignedAudit=apertureAudit?.sha256===home.exteriorAsset?.sha256 ? apertureAudit : undefined;
   return <section aria-label="Floor-plan match review">
     <p><strong>Inspiration drawings are not the planner’s floor plan.</strong>{' '}
       {(slug === 'gh01' && Number(home.modelRevision ?? '1') < 5
         ? Number(home.modelRevision ?? '1') === 1
           ? 'Archived Warwick has the original planner alley-facing garage opening.'
           : 'This archived Warwick revision has a separate street-facing garage wing, not the source-inspired forecourt.'
-        : PILOT_NOTES[slug]) ?? 'Compare the original planner layout with the published reference separately.'}</p>
+        : slug==='gh02' && Number(home.modelRevision ?? '1')<8
+          ? 'This saved revision is the original compact two-level Belmont, not the current three-storey design.'
+          : PILOT_NOTES[slug]) ?? 'Compare the original planner layout with the published reference separately.'}</p>
     {hasReferenceSheets(source) ? source.levels.map(level => <p key={level.label}>
       <a href={level.url} target="_blank" rel="noopener noreferrer">{source.status === 'model' ? 'Reference model drawing' : 'Property drawing'} · {level.label}</a>
     </p>) : source.status === 'published' || source.status === 'variant' ? <p>
       <a href={source.plansUrl} target="_blank" rel="noopener noreferrer">Published builder plan · {source.model}</a>
     </p> : <p>No source-matched sheets verified for this home.</p>}
     <p>{source.note}</p>
-    {['gh01','gh02'].includes(slug) && home.modelRevision==='7' && <p>
+    {((['gh01','mj01'].includes(slug) && home.modelRevision==='7') || (slug==='gh02' && Number(home.modelRevision)>=7)) && <p>
       The placed mesh, its exterior openings and the floor-area schedule use this exact floor-plan revision.
+    </p>}
+    {alignedAudit && <p>
+      Exterior mesh spot check found {alignedAudit.seen} of {alignedAudit.openingCount} scheduled window, entry and garage openings.
+      {alignedAudit.partial+alignedAudit.review>0 && ' Remaining openings need a closer review.'}
     </p>}
     {measured && <section aria-label="Measured plan areas">
       <p><strong>{sf(measured.conditionedSf)} conditioned SF</strong>{' · '}
         {sf(measured.totalEnclosedSf)} total enclosed SF{' · '}
         {sf(measured.attachedGarageSf+measured.detachedGarageSf)} garage SF{' · '}
         {sf(measured.outdoorSf)} drawn outdoor floor SF</p>
-      {'reportedFinishedSf' in source && source.reportedFinishedSf !== undefined && <p>
-        Reference listing reports {sf(source.reportedFinishedSf)} finished SF. The original model differs by {sf(Math.abs(source.reportedFinishedSf-measured.conditionedSf))} SF.
-        The listing figure does not feed the pro forma.
-      </p>}
+      {'reportedFinishedSf' in source && source.reportedFinishedSf !== undefined ? <p>
+        Reference {'referenceAreaBasis' in source && source.referenceAreaBasis==='builder model' ? 'builder model' : 'listing'} reports {sf(source.reportedFinishedSf)} finished SF.
+        {' '}The original model is {Math.abs(source.reportedFinishedSf-measured.conditionedSf)<1 ? 'within 1 SF of that target' :
+          `${sf(Math.abs(source.reportedFinishedSf-measured.conditionedSf))} SF ${measured.conditionedSf>source.reportedFinishedSf?'larger':'smaller'}`}.
+        {' '}The reference figure does not feed the pro forma.
+      </p> : <p>There is no verified source square footage to compare with this concept.</p>}
       <p>Conditioned area from revision {measured.revision} is used in the pro forma. These are schematic measurements, not permit or appraisal dimensions. Garages and open porches and terraces are not counted as conditioned space.</p>
       {measured.footprintDifferenceSf > .5 && <p role="status">
         The floor outline and the model’s ground pad differ by {sf(measured.footprintDifferenceSf)} SF in plan. Review that difference before certifying the footprint.

@@ -8,7 +8,7 @@ import referenceImages from './portfolioReferenceImages.json';
 import { hasReferenceSheets, PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPlanSources';
 
 // A current placement link requires a render receipt pinned to that model revision.
-const PLACEMENT_STREET_REVISIONS: Readonly<Record<string,string>> = { mj01: '6' };
+const PLACEMENT_STREET_REVISIONS: Readonly<Record<string,string>> = { mj01: '7', gh02: '8' };
 
 type SourceId = keyof typeof PORTFOLIO_PLAN_SOURCES;
 
