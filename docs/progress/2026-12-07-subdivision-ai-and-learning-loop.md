@@ -94,3 +94,15 @@ Snapshot: `supabase/engine_snapshots/sf_ai_design_learning_cycle_2026-12-07.sql`
   lots). `fn_sf_v1_plan` now keeps the trail to open land on the site and notes what it dropped.
 - App guard: a background pick redraws only over the engine's default plan and never with fewer lots, so a pattern the
   competition chose (20-lot neighborhood plan over a 15-lot default on 0 24th Ave N) stays.
+
+## 2026-12-08: every lot reaches a street
+
+- Correction: the finishing pass joined leftover pieces to the neighbour with the longest shared line. A flag lot's pole is
+  drawn as its own piece, so the pole went to the lot in front and the lot behind lost its way to the street.
+- `fn_sf_v1_fix_access` (before the finishing pass, live via `layout_check_params.fix_access_live`): a pole piece joins the
+  lot behind it; a lot still under `flag_min_frontage_ft` on a street gets a 20-ft pole cut through one or two lots in front
+  when each keeps the minimum area and its frontage; otherwise it joins a neighbour. One house per lot is kept.
+- Cohort layout checks (103 plans): lots with no street access 22 -> 2; plans passing every check 34 -> 38; lots 514 -> 509
+  (5 parcels each lose a lot that had no access). Cohort guard (80 of 110 parcels finished): passes 58 = 58, none lost.
+- Parallel-street layouts v2 (whole-site spacing, four directions): drawn and compared on two sites, worse than v1 on both;
+  not used.
