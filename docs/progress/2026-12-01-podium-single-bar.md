@@ -491,3 +491,24 @@ the cut/fill. Should we add an entire cut/fill module/view ...?" — "yes, build
   are close in plan but far apart in profile, so it made the steps worse (3 → 10). The 3 corner steps remain on the tab.
 - The repo's `tsc --noEmit -p .` checks no files (the root tsconfig lists none). The real check,
   `tsc -p tsconfig.app.json`, reports about 2,200 errors already on main. This work adds none; checked by diff.
+
+## 2026-12-08 — A grading plan sheet, one earthwork takeoff for the view and the proforma
+
+Owner: "Is there a better visual map for grading? What do professional service firms use for this? Let's mimic that
+view." / "All of these things need to communicate. The grading plan, 2d design, 3d design, and financials."
+
+- **Grading plan** (default map in the Grading view), drawn as a civil grading sheet:
+  - existing contours dashed and screened; proposed contours solid where the ground changes; 5-ft index contours
+    heavier and labelled;
+  - finished-floor elevations (FF) in the houses; top and bottom of wall elevations (TW / BW);
+  - downhill slope arrows with the grade on every driveway and along the streets (red over the limit);
+  - north arrow and scale bar. The cut/fill isopach map is one press away.
+- **One takeoff:** the proforma's earthwork now comes from the same graded surface as the Grading view and the 3D
+  (`gradedEarthwork`), with the engine's figure only as a fallback. The wall area already did.
+- **Grading changes:**
+  - A wall stands only at a real step (2 ft within a metre). Bands of steep but continuous ground stay slopes and are
+    checked; they had become clusters of 1 m wall pieces.
+  - A street's 3:1 slope may run up to 120 ft to meet the ground (twice the 60-ft lot tie-in reach, itself an
+    assumption to confirm).
+  - The tie-in check counts only slopes the grading made: a natural hillside left at its own grade is not a tie-in.
+  - 2601 Osage: tie-ins 0.2% steeper than 3:1 (passes); 3 walls.
