@@ -21,6 +21,7 @@ export interface ParkingCounts {
   reachable: number | null;
   /** usable in a stall-by-stall takeoff at 9 x 18 ft (api/stallTakeoff) */
   fitted: number | null;
+  eligibleSurface?: number | null;
   /** stalls inside a parking structure (podium or wrap garage), not drawn as bays */
   structured: number | null;
   required: number | null;
@@ -50,6 +51,7 @@ export function parkingCounts(m: SiteMetrics | null | undefined): ParkingCounts 
     reported,
     reachable: num(m?.stallsReachable),
     fitted: num(m?.stallsFitted),
+    ...(m?.stallsEligibleSurface !== undefined ? { eligibleSurface: m.stallsEligibleSurface } : {}),
     structured,
     required: num(m?.stallsRequired) && (m?.stallsRequired as number) > 0 ? num(m?.stallsRequired) : null,
     requiredEvaluated: m?.parkingStatus !== 'not_evaluated',
@@ -67,12 +69,14 @@ export function parkingReviewParts(c: ParkingCounts): string[] {
     c.reachable == null ? null : `${c.reachable.toLocaleString()} reachable`,
     c.required == null ? null : `${c.required.toLocaleString()} required`,
   ].filter((v): v is string => v != null);
+  if (c.eligibleSurface != null) info.push(`${c.eligibleSurface.toLocaleString()} meet the modeled surface screen`);
   if (info.length && c.reachable == null) info.push('reachability not checked');
   return info;
 }
 
 /** True when the counts do not all say the same supply. */
 export function parkingCountsDisagree(c: ParkingCounts): boolean {
+  if (c.eligibleSurface !== undefined) return true;
   // A schematic/modeled claim with no authoritative supply is itself a split:
   // the sheet must not collapse it into "0 / required" (535 Main P0).
   if (c.schematicClaim != null && c.structured == null && c.drawn == null) return true;
@@ -99,8 +103,10 @@ export function parkingSupplyParts(c: ParkingCounts): string[] {
   if (c.reachable != null && c.reachable !== c.drawn && c.reachable !== c.structured) {
     parts.push(`${c.reachable.toLocaleString()} reachable from the street`);
   }
-  if (c.fitted != null && c.structured != null) parts.push(`${c.fitted.toLocaleString()} usable surface stalls at 9 × 18 ft on an aisle`);
+  if (c.fitted != null && c.eligibleSurface !== undefined) parts.push(`${c.fitted.toLocaleString()} in the preliminary bay-fit estimate`);
+  else if (c.fitted != null && c.structured != null) parts.push(`${c.fitted.toLocaleString()} usable surface stalls at 9 × 18 ft on an aisle`);
   else if (c.fitted != null && c.fitted !== (c.reachable ?? c.drawn)) parts.push(`${c.fitted.toLocaleString()} usable at 9 × 18 ft on an aisle`);
+  if (c.eligibleSurface != null) parts.push(`${c.eligibleSurface.toLocaleString()} meet the modeled surface screen`);
   if (!parts.length && c.reported != null) parts.push(`${c.reported.toLocaleString()} in the engine summary`);
   return parts;
 }
@@ -118,6 +124,7 @@ export function parkingCountsLine(c: ParkingCounts): string | null {
  * authoritative structured + drawn. Schematic claims never count.
  */
 export function parkingSupplyForAdequacy(c: ParkingCounts): number | null {
+  if (c.eligibleSurface !== undefined) return c.eligibleSurface;
   if (c.reachable != null) return c.reachable;
   if (c.structured != null) return c.structured + (c.drawn ?? 0);
   if (c.drawn != null) return c.drawn;

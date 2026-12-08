@@ -141,6 +141,8 @@ export interface SiteMetrics {
   /** Stalls a stall-by-stall takeoff fits at 9 × 18 ft in rows opening onto an aisle, inside the parcel, off the
    *  buildings, on bays whose drive reaches the street (site-plan api/stallTakeoff). */
   stallsFitted?: number;
+  /** Surface-only fit/access intersection. Null = frontage not established. */
+  stallsEligibleSurface?: number | null;
   /** Stalls inside a parking structure (a podium or wrap garage) that the plan reports but does not draw as bays. */
   stallsStructured?: number;
   /**

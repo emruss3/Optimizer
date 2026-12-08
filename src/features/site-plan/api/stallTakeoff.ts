@@ -32,6 +32,9 @@ export interface StallReceipt {
   dimensionAndAisle: boolean;
   tracedAisle: boolean;
   center: Pt;
+  /** Nominal cell from the drawn bay, not an individually surveyed stripe. */
+  footprint: Pt[];
+  fronts: Array<[Pt, Pt]>;
 }
 
 export interface StallTakeoff {
@@ -130,7 +133,12 @@ export function stallTakeoff(
         const dimensionAndAisle = fronts && insideParcel && offBuildings;
         const tracedAisle = bay.served && ((rows === 1 || r === 0) && atDrive(c0,c1)
           || (rows === 1 || r === rows-1) && atDrive(c1,c0));
-        receipts.push({ id: `${bay.id}:r${r}:s${i}`, bayId:bay.id, dimensionAndAisle, tracedAisle, center:c });
+        const a = mix(u0, u1, i / perRow), b = mix(u0, u1, (i + 1) / perRow);
+        const d = mix(v0, v1, i / perRow), e = mix(v0, v1, (i + 1) / perRow);
+        const frontEdges: Array<[Pt, Pt]> = [];
+        if (rows === 1 || r === 0) frontEdges.push([a,b]);
+        if (rows === 1 || r === rows - 1) frontEdges.push([d,e]);
+        receipts.push({ id: `${bay.id}:r${r}:s${i}`, bayId:bay.id, dimensionAndAisle, tracedAisle, center:c, footprint:[a,b,e,d,a], fronts:frontEdges });
         if (dimensionAndAisle && tracedAisle) usable++;
       }
     }

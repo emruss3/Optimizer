@@ -147,6 +147,7 @@ import ContextLineage, { resolveContextApplication, contextStateLabel, type Plan
 import { PlanBasisDisclosure, type BasisTone } from './ui/PlanBasisDisclosure';
 import { accessBreak, collectDrives, formatGapFt, mfAccessSummary, ringOf } from './api/mfAccess';
 import { stallTakeoff, surfaceBayChecks } from './api/stallTakeoff';
+import { surfaceParkingEvidence } from './api/surfaceParkingEvidence';
 import SchemesRail, { schemeNames } from './ui/SchemesRail';
 import SchemeCompare from './ui/SchemeCompare';
 import ExportMenu from './ui/ExportMenu';
@@ -5022,6 +5023,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Display metrics: reachable is its own figure. Do not overwrite provided with
   // 0 when a schematic garage or incomplete drive graph fails curb reach —
   // that produced the live 535 Main "0/0" header over a modeled claim (P0).
+  const facilityOnSheet = displayElements.some(e => e.type === 'parking'
+    && (e.properties?.structured === true || e.properties?.schematic === true));
+  const surfaceReceipt = useMemo(() => {
+    if (facilityOnSheet || !stallTake || !parcelRing3857?.length) return null;
+    const y = parcelRing3857.reduce((sum,p) => sum + (p[1] ?? 0), 0) / parcelRing3857.length;
+    const ftPerUnit = Math.cos(2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2) / 0.3048;
+    return surfaceParkingEvidence({ takeoff: stallTake, elements: displayElements, parcel: parcelRing3857,
+      mappedFrontage: streetEdgeForAccess, ftPerUnit });
+  }, [facilityOnSheet, stallTake, parcelRing3857, displayElements, streetEdgeForAccess]);
   const accessAwareMetrics = useMemo(() => {
     if (!metrics) return metrics;
     const structuredOrSchematic = displayElements.some(e =>
@@ -5034,15 +5044,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       // 9379472: Main's 252 stalls cannot read verified until routes prove them)
       const traced = !structuredOrSchematic && displayElements.some(e => e.id.startsWith('mfgen-')) && mfAccess.evaluated && mfAccess.stallsServed != null && mfAccess.served >= mfAccess.bays;
       const fitted = stallTake ? { stallsFitted: stallTake.usable } : {};
-      return traced ? { ...metrics, stallsReachable: mfAccess.stallsServed as number, ...fitted } : { ...metrics, ...fitted };
+      const screened = surfaceReceipt ? { stallsEligibleSurface: surfaceReceipt.eligible } : {};
+      return traced ? { ...metrics, stallsReachable: mfAccess.stallsServed as number, ...fitted, ...screened } : { ...metrics, ...fitted, ...screened };
     }
     if (structuredOrSchematic) {
       // keep provided/modeled/schematic distinct; only attach reachable
       return { ...metrics, stallsReachable: stallsUsable };
     }
     // surface plans: adequacy stands on the reachable supply; the count keeps its own name
-    return { ...metrics, stallsProvided: stallsUsable, stallsReachable: stallsUsable, ...(stallTake ? { stallsFitted: stallTake.usable } : {}) };
-  }, [metrics, stallsUsable, displayElements, mfAccess, stallTake]);
+    return { ...metrics, stallsProvided: stallsUsable, stallsReachable: stallsUsable, ...(stallTake ? { stallsFitted: stallTake.usable } : {}),
+      ...(surfaceReceipt ? { stallsEligibleSurface: surfaceReceipt.eligible } : {}) };
+  }, [metrics, stallsUsable, displayElements, mfAccess, stallTake, surfaceReceipt]);
   const stackEnabled = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('buildingStack') !== '0';
   const reviewContextId = planLineage?.contextId ?? plannerCtx?.context_id ?? null;
   const reviewFrontage = planLineage?.contextId && plannerCtx?.context_id && planLineage.contextId!==plannerCtx.context_id
@@ -5093,8 +5105,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       .flatMap(e => (e.properties!.garageEntries as number[][]).filter(p => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]))),
     [displayElements],
   );
-  const facilityOnSheet = displayElements.some(e => e.type === 'parking'
-    && (e.properties?.structured === true || e.properties?.schematic === true));
   const hasApartmentBuildings = !!scene?.buildings.some(b => b.use === 'apartments');
   const omGeometryType = hasApartmentBuildings
     ? scene?.buildings.some(b => b.use === 'apartments' && b.parkingLevels > 0) && facilityOnSheet
@@ -5105,13 +5115,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const capacityHeight = rezoneOptions?.fid === contextOgcFid && !rezoneDrawDistrict ? rezoneOptions.data?.options.find(o => o.current || o.district === rezoneOptions.data?.district)?.height_ft : null;
   const screenHeight = sectionHeightControl?.maxHeightFt ?? null;
   const heightConflict = capacityHeight != null && screenHeight != null && capacityHeight !== screenHeight;
-  const usableSurface = !facilityOnSheet && streetEdgeForAccess && mfAccess.tracedDriveRings ? stallTake?.usable ?? null : null;
+  const usableSurface = surfaceReceipt?.eligible ?? null;
   const feasibility = assessPlanFeasibility({
     revision: planRevisionForPricing, drawing: designDrawing,
     multifamily: financialsSheet?.kind === 'mf',
     access: financialsSheet?.kind !== 'mf' ? 'unknown'
       : streetEdgeForAccess && mfAccess.evaluated && mfAccess.bays > 0 && mfAccess.served === 0 ? 'failed'
-      : routeBreak ? 'unresolved'
+      : routeBreak || (surfaceReceipt?.frontage === 'mapped-model' && !surfaceReceipt.connected.length) ? 'unresolved'
       : streetEdgeForAccess && mfAccess.evaluated && mfAccess.bays > 0 && mfAccess.served === mfAccess.bays ? 'clear' : 'unknown',
     contextReview: contextState !== 'applied' && contextState !== 'standards-direct',
     heightConflict, planRejected: !!solveRejected, openChecks: violations.length > 0 || (planLineage?.flags ?? []).some(isActionableFlag),
@@ -7124,6 +7134,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               onPrice={runFinancials}
             />
           )}
+          {projectTab === 'compliance' && designReady && surfaceReceipt && (
+            <details data-testid="surface-parking-receipt" className="mx-6 mt-4 rounded border bg-white p-3 text-sm">
+              <summary className="cursor-pointer font-semibold">Surface parking evidence · {surfaceReceipt.eligible == null
+                ? 'street connection not established' : `${surfaceReceipt.eligible} meet the modeled fit and access screen`}</summary>
+              <p className="my-2 text-gray-600">Revision {planRevisionForPricing}. {surfaceReceipt.geometryPass} stalls meet the local footprint and aisle screen.
+                The street check uses drawn connections to mapped frontage. It does not verify turn paths, finished grades or approvals.</p>
+              <ul className="max-h-48 overflow-auto font-mono text-xs">
+                {surfaceReceipt.receipts.map(stall => <li key={stall.id + ':' + stall.footprint[0]?.join(',')}>
+                  {stall.id} · {stall.eligible ? 'meets model screen' : stall.reasons.join(', ')}
+                </li>)}
+              </ul>
+            </details>
+          )}
           {projectTab === 'compliance' && (
             <CompliancePage
               findings={complianceList}
@@ -7239,6 +7262,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               omBlockedReason={exportBlocked ?? (pricingInFlight ? 'Wait for pricing on this revision. Unavailable financial sections are omitted.' : null)}
               buildOmDeckInput={audience => omDeckInput(audience, stillState.status === 'done' ? stillState.src : null, omImpressions.apply(omHero.pack))}
               omMediaBusy={omHero.busy}
+              omModelUnavailable={omHero.modelUnavailable}
+              onRetryOmModel={omHero.retryModel}
               omImpressions={omImpressions}
               workbook={documentsWorkbook}
               onGenerateOmDeck={async audience => {

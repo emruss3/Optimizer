@@ -1,3 +1,4 @@
+import { mark } from '../../../lib/timeline';
 /**
  * Takes the pictures a deck is laid out around (om/omHero) for the project on the sheet: the model views from the
  * plan's own 3D model, and the maps from the parcel's own location and its own rent comps. Each picture is taken on
@@ -81,6 +82,9 @@ export interface OmHeroPackState {
   busy: boolean;
   /** Pictures taken so far out of those being taken (model views and maps together); null when nothing is running. */
   progress: { done: number; total: number } | null;
+  /** No model view could be produced for the active revision. */
+  modelUnavailable: boolean;
+  retryModel(): void;
   /** Start whatever has not been taken, wait for it up to `ms`, and return what there is. */
   ensure(ms: number): Promise<OmHeroPack>;
 }
@@ -104,9 +108,10 @@ export function useOmHeroPack(opts: {
   const [model, setModel] = useState<{ key: string; shots: OmHeroPack } | null>(null);
   const [maps, setMaps] = useState<{ key: string; shots: MapShots } | null>(null);
   const [running, setRunning] = useState(0);
+  const [failedModelKey, setFailedModelKey] = useState<string | null>(null);
   const [modelProgress, setModelProgress] = useState<{ done: number; total: number } | null>(null);
   const [mapProgress, setMapProgress] = useState<{ done: number; total: number } | null>(null);
-  const modelRun = useRef<{ key: string; done: Promise<OmHeroPack> } | null>(null);
+  const modelRun = useRef<{ key: string; done: Promise<OmHeroPack>; controller: AbortController; settled: boolean } | null>(null);
   const mapRun = useRef<{ key: string; done: Promise<MapShots> } | null>(null);
   const latest = useRef({ revision, mapKey, modelData, site, sources });
   latest.current = { revision, mapKey, modelData, site, sources };
@@ -115,24 +120,42 @@ export function useOmHeroPack(opts: {
     const { revision: key, modelData: data } = latest.current;
     if (!key || inJsdom()) return Promise.resolve({});
     if (modelRun.current?.key === key) return modelRun.current.done;
+    modelRun.current?.controller.abort();
+    const controller = new AbortController();
+    const started = performance.now();
+    let outcome = 'cancelled';
+    setFailedModelKey(null);
     setRunning(n => n + 1);
     const done = (async () => {
       try {
         const [{ renderHeroShots }, massing] = await Promise.all([import('../render3d/heroShots'), data()]);
-        const shots: OmHeroPack = await renderHeroShots(massing, { onProgress: (done, total) => setModelProgress({ done, total }) });
-        setModel(prev => (latest.current.revision === key ? { key, shots } : prev));
-        // nothing taken: the next ask tries again rather than remembering the failure
-        if (!heroPackHasAny(shots) && modelRun.current?.key === key) modelRun.current = null;
+        if (controller.signal.aborted) return {};
+        const shots: OmHeroPack = await renderHeroShots(massing, { signal: controller.signal, onProgress: (done, total) => {
+          if (!controller.signal.aborted && latest.current.revision === key) setModelProgress({ done, total });
+        } });
+        if (controller.signal.aborted || latest.current.revision !== key) return {};
+        setModel({ key, shots });
+        outcome = heroPackHasAny(shots) ? 'ready' : 'unavailable';
+        if (outcome === 'unavailable') {
+          setFailedModelKey(key);
+          if (modelRun.current?.controller === controller) modelRun.current = null;
+        }
         return shots;
       } catch {
-        if (modelRun.current?.key === key) modelRun.current = null;
+        if (!controller.signal.aborted && latest.current.revision === key) {
+          outcome = 'unavailable';
+          setFailedModelKey(key);
+        }
+        if (modelRun.current?.controller === controller) modelRun.current = null;
         return {};
       } finally {
+        mark('deck-model-capture-settled',{ revision:key, outcome, ms:Math.round(performance.now()-started) });
         setRunning(n => n - 1);
-        setModelProgress(null);
+        if (modelRun.current?.controller === controller) modelRun.current.settled = true;
+        if (latest.current.revision === key && (!modelRun.current || modelRun.current.controller === controller)) setModelProgress(null);
       }
     })();
-    modelRun.current = { key, done };
+    modelRun.current = { key, done, controller, settled:false };
     return done;
   }, []);
 
@@ -167,7 +190,14 @@ export function useOmHeroPack(opts: {
   useEffect(() => {
     if (!active || !revision) return;
     const t = window.setTimeout(() => { void startModel(); }, 900);
-    return () => window.clearTimeout(t);
+    return () => {
+      window.clearTimeout(t);
+      if (modelRun.current?.key === revision && !modelRun.current.settled && !modelRun.current.controller.signal.aborted) {
+        modelRun.current.controller.abort();
+        modelRun.current = null;
+        setModelProgress(null);
+      }
+    };
   }, [active, revision, startModel]);
 
   const pack = useMemo<OmHeroPack>(() => ({
@@ -178,13 +208,15 @@ export function useOmHeroPack(opts: {
   const taken = useRef(pack);
   taken.current = pack;
   const ensure = useCallback(async (ms: number): Promise<OmHeroPack> => {
+    const requested = latest.current;
     const [m, g] = await Promise.all([within(startModel(), ms), within(startMaps(), ms)]);
-    // what ran out of time is not lost: the pictures already taken for this plan still go in
+    if (latest.current.revision !== requested.revision || latest.current.mapKey !== requested.mapKey)
+      throw new Error('The selected revision changed while its views were taken. Download the current plan again.');
     return { ...taken.current, ...(m ?? {}), ...(g ?? {}) };
   }, [startModel, startMaps]);
 
   const progress = modelProgress || mapProgress
     ? { done: (modelProgress?.done ?? 0) + (mapProgress?.done ?? 0), total: (modelProgress?.total ?? 0) + (mapProgress?.total ?? 0) }
     : null;
-  return { pack, busy: running > 0, progress, ensure };
+  return { pack, busy: running > 0, progress, ensure, modelUnavailable: !!revision && failedModelKey === revision, retryModel: () => { void startModel(); } };
 }

@@ -32,7 +32,7 @@ export function assessPlanFeasibility(i: Evidence): PlanFeasibility {
     if (i.parkingDisagrees) reasons.push('Engine and drawn parking counts disagree.');
     if (i.parkingRequired != null && i.parkingEligible == null) reasons.push('Eligible parking supply has not been demonstrated.');
     if (i.parkingRequired != null && i.parkingEligible != null && i.parkingEligible < i.parkingRequired)
-      reasons.push(`${i.parkingEligible} eligible surface stalls against ${i.parkingRequired} required.`);
+      reasons.push(`${i.parkingEligible} surface stalls meeting the modeled access and fit screen against ${i.parkingRequired} required.`);
     if (i.parkingRequired == null) reasons.push('The applicable parking requirement is not established.');
     if (!i.fit) reasons.push('Room-fit evidence is unavailable.');
     else if (i.fit.demonstrated < i.fit.scheduled) reasons.push(`Room-fit study shows ${i.fit.demonstrated} of ${i.fit.scheduled} scheduled units.`);
