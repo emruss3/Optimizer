@@ -78,6 +78,8 @@ export function financialsPlan(sheet: {
   /** The graded surface's cut and fill, CY: priced as excavation of the cut plus borrow for the net import. */
   earthworkCutCy?: number | null;
   earthworkFillCy?: number | null;
+  /** The plan's own site quantities (render3d/siteTakeoff): sitework itemized from the plan instead of a per-lot allowance. */
+  siteTakeoff?: Record<string, number> | null;
 }): Record<string, unknown> | null {
   const metrics: Record<string, number> = {};
   const put = (k: string, v: number | null | undefined) => { if (v != null && Number.isFinite(v) && v > 0) metrics[k] = v; };
@@ -87,7 +89,10 @@ export function financialsPlan(sheet: {
   // cut and borrow (owner, 12-08: a site that does not balance imports or exports, and the pro forma pays for it)
   const cutAndBorrow = sheet.earthworkCutCy != null && sheet.earthworkFillCy != null && Number.isFinite(sheet.earthworkCutCy) && Number.isFinite(sheet.earthworkFillCy);
   if (cutAndBorrow) { metrics.earthwork_cut_cy = Math.max(0, sheet.earthworkCutCy!); metrics.earthwork_fill_cy = Math.max(0, sheet.earthworkFillCy!); }
-  const pricing = cutAndBorrow ? { earthwork_pricing: 'cut_and_borrow' } : {};
+  // sitework itemized from the plan's own quantities (owner, 12-08: "Itemize from the plan")
+  const site = sheet.siteTakeoff && sheet.kind !== 'mf' ? sheet.siteTakeoff : null;
+  if (site) for (const [k, v] of Object.entries(site)) if (Number.isFinite(v) && v > 0) metrics[k] = v;
+  const pricing = { ...(cutAndBorrow ? { earthwork_pricing: 'cut_and_borrow' } : {}), ...(site ? { site_takeoff: 'plan' } : {}) };
   if (sheet.kind === 'mf') {
     if (!sheet.units || !sheet.gsf) return null;
     put('units', sheet.units); put('gsf', sheet.gsf); put('stories', sheet.stories); put('stalls', sheet.stalls);
