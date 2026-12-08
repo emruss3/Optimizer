@@ -845,6 +845,68 @@ describe('SiteWorkspace: saved candidates keep their stored context', () => {
   });
 });
 
+describe('SiteWorkspace: option opening is revision-safe', () => {
+  const choices = [
+    { id: 'first', createdAt: '2026-07-10', seed: 1, pins: [], parentId: null, metrics: { units_est: 40, stalls: 60, gfa_sqft: 38430 }, contextId: 'ctx-first', contextHash: null },
+    { id: 'meharry', createdAt: '2026-07-11', seed: 20, pins: [], parentId: null, metrics: { units_est: 35, stalls: 49, gfa_sqft: 32375 }, contextId: null, contextHash: null },
+    { id: 'latest', createdAt: '2026-07-12', seed: 21, pins: [], parentId: null, metrics: { units_est: 40, stalls: 60, gfa_sqft: 38430 }, contextId: 'ctx-latest', contextHash: null },
+  ];
+  it('keeps a 76-unit legacy replay off the archived 35-unit option', async () => {
+    const legacy = deferred<MfPlanResponse>();
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    listCandidatesMock.mockResolvedValue(choices);
+    genLegacyMock.mockImplementation(() => legacy.promise);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const select = await screen.findByTestId('project-option');
+    await waitFor(() => expect(screen.getByTestId('project-revision-chip')).toBeTruthy());
+    const previousRevision = screen.getByTestId('project-revision-chip').getAttribute('title');
+    fireEvent.change(select, { target: { value: 'meharry' } });
+    expect(screen.getByTestId('option-replay-status').textContent).toMatch(/Opening Option.*previous drawing/);
+    fireEvent.click(screen.getByTestId('project-tab-documents'));
+    expect((screen.getByTestId('documents-om-generate') as HTMLButtonElement).disabled).toBe(true);
+    const fallback = serverResp('legacy');
+    await act(async () => { legacy.resolve({ ...fallback, metrics: { ...fallback.metrics, units_est: 76, gfa_sqft: 72886, stalls: 29 } } as MfPlanResponse); });
+    expect(screen.getByTestId('option-replay-status').textContent).toContain('35 saved, 76 returned');
+    expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(previousRevision);
+    expect((select as HTMLSelectElement).value).not.toBe('meharry');
+  });
+
+  it('keeps even a count-matching legacy replay separate and unpriced', async () => {
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    listCandidatesMock.mockResolvedValue(choices);
+    const fallback = serverResp('legacy');
+    genLegacyMock.mockResolvedValue({ ...fallback, metrics: { ...fallback.metrics, units_est: 35, gfa_sqft: 32375, stalls: 49 } } as MfPlanResponse);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const select = await screen.findByTestId('project-option');
+    await waitFor(() => expect(screen.getByTestId('project-revision-chip')).toBeTruthy());
+    fireEvent.change(select, { target: { value: 'meharry' } });
+    await waitFor(() => expect(screen.getByTestId('option-replay-status').textContent).toContain('shown separately as an unpriced study'));
+    expect((select as HTMLSelectElement).value).toBe('');
+    expect(screen.getByTestId('project-footer').textContent).toContain('Unpriced study');
+    fireEvent.click(screen.getByTestId('project-tab-financials'));
+    expect(screen.getByTestId('financials-draw-plan').getAttribute('data-design')).toBe('incomplete');
+  });
+
+  it('only publishes the newest selected option when responses arrive out of order', async () => {
+    const first = deferred<MfPlanResponse>();
+    const latest = deferred<MfPlanResponse>();
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    listCandidatesMock.mockResolvedValue(choices);
+    genV2Mock.mockImplementation(async (_fid, ctxId) => ctxId === 'ctx-first' ? first.promise : ctxId === 'ctx-latest' ? latest.promise : serverResp(ctxId));
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const select = await screen.findByTestId('project-option');
+    await waitFor(() => expect(screen.getByTestId('project-revision-chip')).toBeTruthy());
+    fireEvent.change(select, { target: { value: 'first' } });
+    fireEvent.change(select, { target: { value: 'latest' } });
+    await act(async () => { latest.resolve(serverResp('ctx-latest')); });
+    expect((select as HTMLSelectElement).value).toBe('latest');
+    const revision = screen.getByTestId('project-revision-chip').getAttribute('title');
+    await act(async () => { first.resolve(serverResp('ctx-first')); });
+    expect((select as HTMLSelectElement).value).toBe('latest');
+    expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(revision);
+  });
+});
+
 describe('SiteWorkspace: a permitted use no engine draws stops before the compiler (the scope\'s P0.3, 2026-11-09)', () => {
   it('1360 Brick Church Pike (CL): picking commercial shows the capacity card and the unsupported-use note; nothing compiles or solves for it', async () => {
     permittedUsesMock.mockResolvedValue(['multi_family', 'commercial', 'industrial']);

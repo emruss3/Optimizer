@@ -1,3 +1,4 @@
+import { parkingReviewParts, type ParkingCounts } from '../ui/parkingCounts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -72,6 +73,7 @@ export interface RenderViewProps {
   onGarageReviewToggle?: (()=>void) | undefined;
   onOpenBuildingStack?: (()=>void) | undefined;
   accessBreak?: { from: number[]; to: number[] } | null | undefined;
+  parkingReview?: ParkingCounts | null | undefined;
   /** Home-design study: frame this building when focusHomeToken changes. */
   focusHomeId?: string | null | undefined;
   focusHomeToken?: number | undefined;
@@ -116,7 +118,7 @@ function placePool<T extends { building: string; threshold: number[] }>(anchors:
   return rest.sort((a, b) => Math.hypot((a.threshold[0] ?? 0) - (mine[0] ?? 0), (a.threshold[1] ?? 0) - (mine[1] ?? 0)) - Math.hypot((b.threshold[0] ?? 0) - (mine[0] ?? 0), (b.threshold[1] ?? 0) - (mine[1] ?? 0)));
 }
 
-export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, accessBreak, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
+export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
   // Two ways to see the plan. Review, the default, is for reading it: the proposal stands out, the
   // parcel, the envelope and the access are marked. Rendering is for showing it, and Present uses it.
   // The look 3D opens on: the user's explicit choice this session, else the default (handoff 11-27).
@@ -1312,7 +1314,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{graded === 'streets' ? ' · streets profiled to code (10% max, AASHTO vertical curves), pads set from the street: assumed, not a construction drawing' : graded ? ' · paved graded to 4% or less, pads on existing grade with 3:1 tie-ins (walls where they do not meet): assumed, not a grading plan' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
       </div>
       {planLines && !present && (
-        <div className="absolute bottom-9 left-2 flex items-center gap-3 text-[11px] text-gray-700 bg-white/90 rounded px-2 py-1 pointer-events-none" data-testid="review-legend">
+        <div className="absolute bottom-9 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 text-[11px] text-gray-700 bg-white/90 rounded px-2 py-1 pointer-events-none" data-testid="review-legend">
           <span className="flex items-center gap-1"><i className="inline-block w-4 border-t-2 border-slate-600" />Parcel</span>
           {envelopeRing && <span className="flex items-center gap-1"><i className="inline-block w-4 border-t-2 border-blue-600" />Buildable envelope</span>}
           {data.curbs.length > 0 && <span className="flex items-center gap-1" data-testid="legend-access"><i className="inline-block w-4 border-t-2 border-amber-500" />Access</span>}
@@ -1320,6 +1322,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           {data.polygons.some(p => p.privateDrive) && <span className="flex items-center gap-1"><i className="inline-block h-2 w-3 rounded-sm bg-slate-700" />Shared private drive</span>}
           {hazards.has('wetland') && <span className="flex items-center gap-1" data-testid="legend-wetland"><i className="inline-block h-2 w-3 bg-teal-200 border border-teal-600" />Wetland / water buffer</span>}
           {(hazards.has('floodplain') || hazards.has('floodway')) && <span className="flex items-center gap-1"><i className="inline-block h-2 w-3 bg-blue-200 border border-blue-600" />Flood hazard area</span>}
+          {parkingReview && parkingReviewParts(parkingReview).length > 0 && (
+            <span className="font-medium tabular-nums" data-testid="3d-parking-checks">{parkingReviewParts(parkingReview).join(' · ')} · concept check</span>
+          )}
           {hazards.has('slope') && <span className="flex items-center gap-1"><i className="inline-block h-2 w-3 bg-amber-200 border border-amber-600" />Hillside</span>}
         </div>
       )}

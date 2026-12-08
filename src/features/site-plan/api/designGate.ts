@@ -54,7 +54,7 @@ export type PricedState<T> = { status: 'idle' | 'loading' | 'done' | 'error'; da
 /** What any surface may show: the result priced for exactly this identity on a completed design, else nothing */
 export function currentResult<T>(state: PricedState<T>, identity: string, design: DesignState, wanted: boolean): PricedState<T> {
   if (design !== 'ready') return { status: 'idle', data: null };
-  if (state.status === 'done' && state.key === identity) return state;
-  if (state.status === 'loading' || wanted) return { status: 'loading', data: null };
+  if (state.key === identity && (state.status === 'done' || state.status === 'error')) return state;
+  if ((state.status === 'loading' && state.key === identity) || wanted) return { status: 'loading', data: null };
   return { status: 'idle', data: null };
 }

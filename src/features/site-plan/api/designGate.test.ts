@@ -29,6 +29,13 @@ describe('design-first underwriting (owner, 12-01)', () => {
     expect(currentResult(done(here), here, 'none', true)).toEqual({ status: 'idle', data: null });
   });
 
+  it('returns a current terminal error for retry, never a stale one or stale loading state', () => {
+    const failed = { status: 'error' as const, data: null, key: 'A', error: 'pricing did not respond' };
+    expect(currentResult(failed, 'A', 'ready', true)).toEqual(failed);
+    expect(currentResult(failed, 'B', 'ready', true)).toEqual({ status: 'loading', data: null });
+    expect(currentResult({ status: 'loading', data: null, key: 'A' }, 'B', 'ready', false)).toEqual({ status: 'idle', data: null });
+  });
+
   it('validates the takeoff for its product: missing quantities stop pricing instead of counting as zero', () => {
     expect(takeoffGaps({ kind: 'mf', units: 185, gsf: 190911 })).toEqual([]);
     expect(takeoffGaps({ kind: 'mf', units: 185, gsf: 0 })).toEqual(['gross floor area']);
