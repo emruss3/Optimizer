@@ -5,6 +5,7 @@
  * and caveats as `caveat:`. Owner rulings, 11-30: yield on cost decides the best-return plan; the drawing keeps the
  * generator's unit count and the panel shows the financed count beside it; any signed-in user may see it.
  */
+import { rankApartmentRecovery, type ApartmentRecoveryCandidate, type UnitMix } from '../code/apartmentRecovery';
 import { supabase } from '../../../lib/supabase';
 import type { HousePricingTakeoff } from '../housing/pricingTakeoff';
 
@@ -153,6 +154,34 @@ export async function fetchPlanFinancials(
     return { available: false, reason: 'The pricing engine did not reconcile the selected house sizes and lot allowances with its vertical construction takeoff.' };
   }
   return { ...result, house_pricing: { ...inventory, homeSf, allowanceHomeSf } };
+}
+
+export interface FitBackedPricingRequest {
+  fid:number;
+  /** Must be a separate saved candidate, not the base option or a transient room count. */
+  candidate:ApartmentRecoveryCandidate;
+  sourceRevision:string;
+  candidateRevision:string;
+  activeRevision:string;
+  preferred:UnitMix;
+  currentGrossSf:number;
+  allowedFarAreaSf:number|null;
+}
+
+export async function fetchFitBackedApartmentFinancials(
+  request:FitBackedPricingRequest, options:FinancialsOptions={}, fetcher:PricingFetcher=fetchFinancialsRpc,
+):Promise<Financials>{
+  const {fid,candidate,sourceRevision,candidateRevision,activeRevision,preferred,currentGrossSf,allowedFarAreaSf}=request;
+  if(!candidateRevision||candidateRevision===sourceRevision||candidateRevision!==activeRevision||candidate.id!==candidateRevision)
+    return {available:false,reason:'Fit-backed option does not match the active separate revision.'};
+  const report=rankApartmentRecovery(preferred,currentGrossSf,allowedFarAreaSf,[candidate])[0]!;
+  if(!report.viable){
+    return {available:false,reason:[...report.problems,...report.pending].join(' · ')||'Fit-backed evidence is incomplete.'};
+  }
+  const plan=financialsPlan({kind:'mf',units:Object.values(candidate.mix).reduce((a,b)=>a+b,0),
+    gsf:candidate.grossSf,stories:candidate.core.storiesAboveGrade,stalls:candidate.reachableStalls});
+  if(!plan)return {available:false,reason:'Fit-backed pricing quantities are unavailable.'};
+  return fetchPlanFinancials(fid,{...plan, plan_revision:candidateRevision},options,fetcher);
 }
 
 /** One residual land solve (fn_plan_land_residual): the land price at which the plan meets the proforma's target. */

@@ -4607,13 +4607,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   }, [scene, topo, sheetModelData, frontageLocal]);
   // The proforma of the plan on the sheet (platform financials, 11-30): priced by the engine on request, again when the
   // options change; the plan's own count is the drawn one, the panel shows the financed count beside it
-  const [fittedPricingKey, setFittedPricingKey]=useState<string|null>(null);
   const fitBasisKey=scene&&!seedViewOn&&!activeHome&&!apartmentBriefLoading
     ? `${scene.identity.key}|${scene.identity.planRevision}|${apartmentBriefKey}` : null;
   const apartmentFit=useMemo(()=>fitBasisKey&&scene&&metrics?.totalUnits
     ? apartmentFitTakeoff(scene,metrics.totalUnits) : null,[fitBasisKey,scene,metrics?.totalUnits]);
-  const useApartmentFit=fitBasisKey!=null&&fittedPricingKey===fitBasisKey&&apartmentFit?.canPrice===true;
-  const fittedMix=useApartmentFit?apartmentFit.mix:undefined;
   const fitPriceControl=apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing">
     <p className="font-semibold text-slate-800">Apartment test fit</p>
     <p className="text-xs text-slate-600">{apartmentFit.units.toLocaleString()} room-fit units across repeated residential floors · {metrics?.totalUnits?.toLocaleString()} in the site program. Concept floorplans only.</p>
@@ -4621,11 +4618,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     <p className="text-xs text-slate-600">{apartmentBrief
       ? `Planner Context · ${apartmentBrief.corridorFt} ft hallway`
       : 'Concept circulation defaults · no matching compiled dimensions'}</p>
-    {apartmentFit.canPrice&&<button type="button" className="mt-1 font-semibold text-blue-700 underline" onClick={()=>setFittedPricingKey(useApartmentFit?null:fitBasisKey)}>
-      {useApartmentFit?'Return to site-program underwriting':'Price room-fit sensitivity'}
-    </button>}
-    {useApartmentFit&&<p className="mt-1 text-xs font-medium text-amber-800">Room-fit sensitivity only. The site drawing, gross SF and parking are unchanged.</p>}
-    {!apartmentFit.canPrice&&<p className="mt-1 text-xs text-slate-600">Test fit cannot replace the current site program.</p>}
+    <p className="mt-1 text-xs text-slate-600">Room-fit studies do not replace the site program in underwriting. A separate fit-backed option requires measured circulation, access and parking evidence.</p>
   </section>;
   const financialsSheet = useMemo(() => {
     const walls = retainingWallTakeoffQty
@@ -4641,16 +4634,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (elements.some(e => e.id.startsWith('sfseed-bldg-') && e.type === 'building' && e.properties.singleFamilyHouse === true)) {
       return { kind: 'sf' as const, units: 1, siteAcres: mappedAcres, houseInventory: housePricingTakeoff(elements, 1), ...walls };
     }
-    if (metrics?.totalUnits && metrics.totalBuiltSF) return { kind: 'mf' as const, units: useApartmentFit ? apartmentFit.units : metrics.totalUnits, ...(fittedMix ? { fittedMix, fittedContextKey: apartmentBriefKey } : {}), gsf: metrics.totalBuiltSF, stories: planLineage?.floors ?? null, stalls: metrics.stallsProvided ?? null, generatorVersion: planLineage?.generatorVersion ?? null, ...walls };
+    if (metrics?.totalUnits && metrics.totalBuiltSF) return { kind: 'mf' as const, units: metrics.totalUnits, gsf: metrics.totalBuiltSF, stories: planLineage?.floors ?? null, stalls: metrics.stallsProvided ?? null, generatorVersion: planLineage?.generatorVersion ?? null, ...walls };
     return null;
-  }, [sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, metrics, planLineage, retainingWallTakeoffQty, elements, mappedAcres, useApartmentFit, apartmentFit, fittedMix, apartmentBriefKey]);
+  }, [sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, metrics, planLineage, retainingWallTakeoffQty, elements, mappedAcres]);
   // the mix the buildings carry, as the headline reads it, beside the mix the proforma finances
   const financialsDrawnMix = useMemo(() => {
     if (financialsSheet?.kind !== 'mf') return null;
-    if (fittedMix) return fittedMix;
     const rows = reconcileUnitMix(elements.filter(el => el.type === 'building'), metrics?.totalUnits).rows.filter(r => r.units > 0);
     return rows.length ? Object.fromEntries(rows.map(r => [r.type, r.units])) as Record<string, number> : null;
-  }, [financialsSheet, elements, metrics, fittedMix]);
+  }, [financialsSheet, elements, metrics]);
   const [financials, setFinancials] = useState<{ status: 'idle' | 'loading' | 'done' | 'error'; data: Financials | null; error?: string | null; key?: string }>({ status: 'idle', data: null });
   const [financialsOpt, setFinancialsOpt] = useState<FinancialsOptions>({ hold_years: 5, refinance: true, use_market_stats: true });
   // Design-first (owner, 12-01): only a completed design is priced, and a result belongs to one revision. Two designs
@@ -4722,7 +4714,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // One financial answer (audit db04c14): the detailed model the Financials tab runs, computed here on the same
   // database inputs and the same case edits, feeds Overview and the Financial impact panel too
   const [finSources, setFinSources] = useState<{ fid: number; state: SourcesState } | null>(null);
-  const scenarioPlanKey = (useApartmentFit ? `${planRevisionForPricing}|typical-floor-fit|${apartmentBriefKey}` : planRevisionForPricing) ?? (financialsSheet ? pricingIdentity({ ogcFid: contextOgcFid, revision: sceneSchemeId, takeoff: financialsSheet, options: {} }) : null);
+  const scenarioPlanKey = planRevisionForPricing ?? (financialsSheet ? pricingIdentity({ ogcFid: contextOgcFid, revision: sceneSchemeId, takeoff: financialsSheet, options: {} }) : null);
   const { restoreLegacy, current: v5Current, rental: v5Overrides, sale: fsOverrides, setCurrent: setV5Current,
     setRental: setV5Overrides, setSale: setFsOverrides } = usePlanScenario(contextOgcFid, scenarioPlanKey, financialsSheet?.kind === 'mf');
   const pricedFin = financialsCurrent.status === 'done' && financialsCurrent.data?.available ? financialsCurrent.data : null;
@@ -5631,7 +5623,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       .map(f => f.label)
       .slice(0, 12);
     if (apartmentFit?.programGap) diligence.unshift(`Typical-floor room fit shows ${apartmentFit.units} units vs ${apartmentFit.planUnits} in the site program. Confirm the actual per-floor schedule.`);
-    if (useApartmentFit) diligence.unshift('Economics use a room-fit sensitivity. The site geometry, gross SF and site parking are unchanged.');
     const assigned = [
       ...designIdsFromElements(displayElements),
       ...(homeAssignmentsRef.current.parcel === parcelIdStr
@@ -5642,7 +5633,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return {
       audience,
       address: parcel.address ?? `Parcel ${parcelIdStr}`,
-      schemeName: useApartmentFit ? `${exportSchemeName} · Room-fit sensitivity` : exportSchemeName,
+      schemeName: exportSchemeName,
       revision: scene?.identity.planRevision ?? null,
       zoning: (parcel.zoning as string | undefined) ?? layoutZoningBase ?? null,
       acres: mappedAcres ?? parcel.deeded_acres ?? null,
@@ -5692,7 +5683,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 ? 'Exports are only produced from context-verified plans'
                 : null;
   const financialPlanLine = [pricingCaveat, planRevisionForPricing ? `revision ${planRevisionForPricing}` : null,
-    rezoneLine, planHeadline, exportSchemeName, useApartmentFit ? 'Room-fit sensitivity' : null].filter(Boolean).join(' · ') || null;
+    rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null;
   const exportChoices: ExportChoice[] = [
             ...(!classicDrawing
               ? [
@@ -7188,7 +7179,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               acres={mappedAcres ?? null}
               drawnUnits={financialsSheet.units ?? null}
               feasibility={feasibility}
-              fittedMix={fittedMix}
               gsf={financialsSheet.gsf ?? null}
               stories={financialsSheet.stories ?? null}
               stalls={financialsSheet.stalls ?? null}
@@ -7307,6 +7297,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           <React.Suspense fallback={<div role="status" className="fixed right-5 top-20 z-50 rounded bg-white px-4 py-2 shadow">Loading building stack…</div>}>
             <BuildingStackView key={scene.identity.key + stackRevision} scene={scene} elements={displayElements}
               metrics={accessAwareMetrics ?? null} parcelRing={parcelRing3857} frontageLine={streetEdgeForAccess}
+              readEgressGround={readSectionGround}
               reviewModel={garageReview} parkingFloorId={sharedFloorId} onParkingFloorChange={setSharedFloor}
               onShowIn3D={(id)=>{setSharedFloor(id);setGarageReviewKey(garageModelKey);setStackRevision(null);setViewMode('3d');}}
               selectedId={sceneSelectedIds.length === 1 ? sceneSelectedIds[0] : null}
