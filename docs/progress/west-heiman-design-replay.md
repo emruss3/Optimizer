@@ -101,3 +101,30 @@ are about 2.14 and 1.80 ft, so curb transitions, drainage, retaining and
 vehicle movements need design together. The flat-end lengths and crossfall
 are assumptions. This is not an accessible route or public-way verification
 and cannot unlock pricing.
+
+## Crossing, sidewalk ties and separate conditional pricing
+
+The original west route ran along vehicle pavement and put its frontage
+landing in the drive. The crossing study now penalizes travel on vehicle
+pavement and places the final five-foot landing outside the mapped drive.
+It draws both proposed tie approaches and the drive overlap separately.
+On the fixed replay the west and east walks are 74.2 and 62.8 ft. Their
+proposed centerline grades are 1.30% and 4.50%, from the shared model
+threshold at 437.12 ft to mapped ties at 436.29 and 439.50 ft. The west
+four-foot walk strip overlaps about 18.34 SF of drawn driveway. No modeled
+eligible stall polygon overlaps either walk, leaving 122 stalls against
+105 under the recorded project parking assumption of 1.5 per home.
+Pavement profiles, vehicle turns and sightlines, drainage and off-site
+sidewalk geometry are still unverified. This does not establish legal
+parking compliance or an approved pedestrian crossing.
+
+A live read-only five-year pro forma on the separate 70-home study
+returned $24,203,588 total uses, $1,437,018 stabilized NOI, 5.94% yield on
+cost and 10.6% modeled IRR. The operating lines were checked against the
+drawn 10 studios, 36 one-bedrooms, 23 two-bedrooms and one three-bedroom.
+The price uses the then-current cost model and rents. The crossing and
+curb/grading work have no itemized price, and financing, land and permit
+assumptions remain conditional. Building Stack permits an explicit study
+price only when the same modeled profile, mix and parking checks reconcile.
+It does not save, change the baseline, replace the active underwriting or
+mark the design verified.

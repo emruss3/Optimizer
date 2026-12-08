@@ -13,6 +13,8 @@ interface SiteDischargeInput {
   departures:readonly {id:string;door:Pt;outside:Pt}[];
   ground:SectionGround|null;
   buildingId:string;
+  /** Optional crossing concept: keep the final landing out of the drive and discourage walking along it. */
+  crossingPavement?:ScenePolygons;
 }
 const sample=(a:Pt,b:Pt,step:number)=>{
   const count=Math.max(1,Math.ceil(d(a,b)/step));
@@ -43,7 +45,9 @@ export function modelSiteDischarge(input:SiteDischargeInput) {
   };
   const weighted=(a:Pt,b:Pt)=>{
     const za=z(a),zb=z(b),span=d(a,b);
-    return za==null||zb==null?span:span+15*Math.max(0,Math.abs(za-zb)-span*.05);
+    const onPavement=input.crossingPavement?.length
+      ? sample(a,b,1).filter(p=>inAreas(p,input.crossingPavement!)).length/sample(a,b,1).length : 0;
+    return span+(za==null||zb==null?0:15*Math.max(0,Math.abs(za-zb)-span*.05))+span*onPavement*4;
   };
   const graph=new Map<string,Pt>();
   for(let x=minX+2;x<maxX;x+=step)for(let y=minY+2;y<maxY;y+=step){
@@ -53,8 +57,15 @@ export function modelSiteDischarge(input:SiteDischargeInput) {
   const finish=new Map<string,Pt>();
   for(const [k,p] of graph){
     // Near the mapped frontage, allow the final short tie across the parcel line.
-    const q=targets.filter(q=>d(p,q)<=7).sort((a,b)=>d(p,a)-d(p,b)).find(q=>
-      sample(p,q,.8).every((s,i,arr)=>!inAreas(s,obstacles)&&(i>=arr.length-2||inAreas(s,parcel))));
+    const q=targets.filter(q=>d(p,q)<=(input.crossingPavement?.length?10:7)).sort((a,b)=>d(p,a)-d(p,b)).find(q=>{
+      if(!sample(p,q,.8).every((s,i,arr)=>!inAreas(s,obstacles)&&(i>=arr.length-2||inAreas(s,parcel))))return false;
+      if(!input.crossingPavement?.length)return true;
+      const dist=d(p,q);
+      if(dist<5)return false;
+      const dx=(q[1]-p[1])/dist*2,dy=(p[0]-q[0])/dist*2;
+      return sample(lerp(q,p,5/dist),q,.5).every(s=>[s,[s[0]+dx,s[1]+dy],[s[0]-dx,s[1]-dy]]
+        .every(t=>!inAreas(t as Pt,input.crossingPavement!)));
+    });
     if(q)finish.set(k,q);
   }
   const terminalUsed:Pt[]=[];

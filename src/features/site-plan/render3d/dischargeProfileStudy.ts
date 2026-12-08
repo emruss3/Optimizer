@@ -97,19 +97,56 @@ export function dischargeProfileStudy(i:Input) {
   const desired=known?(pad!=null&&Number.isFinite(pad)?pad:models.reduce((n,r)=>n+r.doorFt!,0)/models.length):null;
   const ffe=low!=null&&high!=null&&desired!=null&&low<=high?Math.max(low,Math.min(high,desired)):null;
   const routes=models.map(r=>{
-    if(!known)r.errors.add('Ground coverage does not establish a shared threshold');
-    else if(ffe==null)r.errors.add('One shared threshold cannot tie both routes within the trial slope');
-    const proposed=(s:number)=>{
-      if(ffe==null||r.tieFt==null)return null;
+    const heightAt=(s:number)=>{
+      if(ffe==null||r.tieFt==null||r.lengthFt<=2*levelLength)return null;
       const t=Math.max(0,Math.min(1,(s-levelLength)/(r.lengthFt-2*levelLength)));
       return ffe+(r.tieFt-ffe)*t;
     };
-    const stations:Station[]=r.points.map(p=>({at:p.at,distanceFt:p.s,existingFt:existing(p.at),proposedFt:proposed(p.s)}));
+    const stationAt=(s:number):Pt|null=>{
+      const head=r.points[0],tail=r.points.at(-1);
+      if(!head||!tail)return null;
+      if(s<=0)return head.at;
+      if(s>=tail.s)return tail.at;
+      const j=r.points.findIndex(p=>p.s>=s);
+      const a=r.points[j-1]!, b=r.points[j]!;
+      return xy(a.at,b.at,(s-a.s)/(b.s-a.s));
+    };
+    const nearestStation=(p:Pt)=>{
+      let best={s:0,gap:Infinity};
+      for(let i=1;i<r.points.length;i++){
+        const a=r.points[i-1]!,b=r.points[i]!;
+        const dx=b.at[0]-a.at[0],dy=b.at[1]-a.at[1];
+        const t=Math.max(0,Math.min(1,((p[0]-a.at[0])*dx+(p[1]-a.at[1])*dy)/(dx*dx+dy*dy)));
+        const gap=distance(p,xy(a.at,b.at,t));
+        if(gap<best.gap)best={s:a.s+t*(b.s-a.s),gap};
+      }
+      return best.s;
+    };
+    const landingStart=Math.max(0,r.lengthFt-levelLength);
+    const tieApproach=stationAt(landingStart);
+    const sidewalkTie=r.tie&&tieApproach?{
+      at:r.tie, approach:tieApproach, landingFt:r.lengthFt-landingStart, modelElevationFt:r.tieFt,
+      publicSidewalkVerified:false as const,
+    }:null;
+    const crossStations=r.crossing.flat(2).map(nearestStation);
+    const crossingDetail=crossStations.length?{
+      fromFt:Math.min(...crossStations),toFt:Math.max(...crossStations),
+      surfaceSf:sumArea(r.crossing),
+      entryFt:heightAt(Math.min(...crossStations)),exitFt:heightAt(Math.max(...crossStations)),
+      vehicleProfileVerified:false as const,
+    }:null;
+    if(crossingDetail&&crossingDetail.toFt>landingStart-.1)
+      r.errors.add('Crossing overlaps the nominal frontage landing');
+
+    if(!known)r.errors.add('Ground coverage does not establish a shared threshold');
+    else if(ffe==null)r.errors.add('One shared threshold cannot tie both routes within the trial slope');
+
+    const stations:Station[]=r.points.map(p=>({at:p.at,distanceFt:p.s,existingFt:existing(p.at),proposedFt:heightAt(p.s)}));
     const terrainComplete=stations.length>1&&stations.every(p=>p.existingFt!=null);
     if(!terrainComplete)r.errors.add('Ground coverage is incomplete along this walk');
     const worstDelta=stations.reduce<number|null>((n,p)=>p.existingFt==null||p.proposedFt==null?n:
       Math.max(n??0,Math.abs(p.existingFt-p.proposedFt)),null);
-    return {id:r.id,path:r.path,strip:r.strip,crossing:r.crossing,lengthFt:r.lengthFt,stations,tieFt:r.tieFt,
+    return {id:r.id,path:r.path,strip:r.strip,crossing:r.crossing,crossingDetail,sidewalkTie,lengthFt:r.lengthFt,stations,tieFt:r.tieFt,
       maxRunningPct:ffe==null||r.tieFt==null||r.lengthFt<=2*levelLength?null:
         100*Math.abs(r.tieFt-ffe)/(r.lengthFt-2*levelLength),
       largestSampleCutFillFt:worstDelta,terrainComplete,

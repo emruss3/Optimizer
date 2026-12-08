@@ -7323,6 +7323,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             <BuildingStackView key={scene.identity.key + stackRevision} scene={scene} elements={displayElements}
               metrics={accessAwareMetrics ?? null} parcelRing={parcelRing3857} frontageLine={streetEdgeForAccess}
               readEgressGround={readSectionGround}
+              surfaceParkingRatio={plannerCtx?.solver_brief.parking?.basis==='per_unit'
+                && (!planLineage?.contextId || planLineage.contextId===plannerCtx.context_id)
+                ? plannerCtx.solver_brief.parking.ratio : null}
               reviewModel={garageReview} parkingFloorId={sharedFloorId} onParkingFloorChange={setSharedFloor}
               onShowIn3D={(id)=>{setSharedFloor(id);setGarageReviewKey(garageModelKey);setStackRevision(null);setViewMode('3d');}}
               selectedId={sceneSelectedIds.length === 1 ? sceneSelectedIds[0] : null}
