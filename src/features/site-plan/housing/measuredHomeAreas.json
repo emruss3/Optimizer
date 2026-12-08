@@ -1,0 +1,95 @@
+{
+  "method": "Measured from each placement model: roof heights on a 1-ft grid; ground floor = house footprint covered 8 ft or more, less an attached garage (door width x 22 ft); upper floor = footprint 17.5 ft or more under the roof.",
+  "models": {
+    "br01-v5": {
+      "design": "Lockwood Gables",
+      "sha256": "c4e1c0f2560e53d7e2d88ca98184a0fff30460fedab378b55f098e187a78d17e",
+      "matchesRelease": true,
+      "groundSf": 2511,
+      "upperSf": 2275,
+      "heatedSf": 4786,
+      "garageSf": 0
+    },
+    "br02-v5": {
+      "design": "Harpeth Manor",
+      "sha256": "705554a689976b1d9c6f3afa95cd56b1a6e905cfaf0bf7c81005765d81f29654",
+      "matchesRelease": true,
+      "groundSf": 3342,
+      "upperSf": 3081,
+      "heatedSf": 6423,
+      "garageSf": 0
+    },
+    "gh01-v6": {
+      "design": "Warwick Tudor",
+      "sha256": "3890fada285c22a2122bc326e6022d269ea0f4cf6188407fcb19c004a5337af0",
+      "matchesRelease": true,
+      "groundSf": 3160,
+      "upperSf": 2929,
+      "heatedSf": 6089,
+      "garageSf": 396
+    },
+    "gh02-v6": {
+      "design": "Belmont Terrace",
+      "sha256": "b427c6a84d3ebb0a938690dee3354a3a17c0bf179432f42884c24edbb7b893fd",
+      "matchesRelease": true,
+      "groundSf": 640,
+      "upperSf": 1036,
+      "heatedSf": 1676,
+      "garageSf": 396
+    },
+    "fr01-v5": {
+      "design": "Conar Corner House",
+      "sha256": "75b7777503ae481d658dd9384ef37505f82123ed26c45b8db6c953d10cbb3f69",
+      "matchesRelease": true,
+      "groundSf": 1849,
+      "upperSf": 1849,
+      "heatedSf": 3698,
+      "garageSf": 0
+    },
+    "fr02-v4": {
+      "design": "Hardeman Revival",
+      "sha256": "672b06a01119ef40d8af117365133b34a2fefd102a6220a7a750e5fd81d7949c",
+      "matchesRelease": true,
+      "groundSf": 1178,
+      "upperSf": 1178,
+      "heatedSf": 2356,
+      "garageSf": 0
+    },
+    "ga01-v4": {
+      "design": "Paddock Courtyard Villa",
+      "sha256": "8704a7851054aae7036466a6b9ea075a36176512bcb03c8284c1bb3daed16f35",
+      "matchesRelease": true,
+      "groundSf": 1064,
+      "upperSf": 1064,
+      "heatedSf": 2128,
+      "garageSf": 0
+    },
+    "mj01-v6": {
+      "design": "Dogwood Craftsman",
+      "sha256": "016cfa96b54d7941a7a822c535d16f9e924abf9bba6b0968b6e60c3b165cf12e",
+      "matchesRelease": true,
+      "groundSf": 1869,
+      "upperSf": 2266,
+      "heatedSf": 4135,
+      "garageSf": 397
+    },
+    "mj02-v4": {
+      "design": "Gladeview Colonial",
+      "sha256": "f2143a556a9e54ddf2b330fa25ec07c9b9aee313352dc248b5f6b69611c9c481",
+      "matchesRelease": true,
+      "groundSf": 1629,
+      "upperSf": 1848,
+      "heatedSf": 3477,
+      "garageSf": 415
+    },
+    "ga02-v4": {
+      "design": "Station Creek Family Home",
+      "sha256": "0343ac5233d4b96916b1fa526ffb5fca3f07fc0547e4f26bd1857495a3685b29",
+      "matchesRelease": true,
+      "groundSf": 972,
+      "upperSf": 1394,
+      "heatedSf": 2366,
+      "garageSf": 422
+    }
+  }
+}

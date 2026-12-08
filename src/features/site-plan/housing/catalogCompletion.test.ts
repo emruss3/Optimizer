@@ -91,7 +91,9 @@ describe('complete authored housing catalog', () => {
     const applied = commitConcept(home.id, house.id, elements, boundary, 49);
     if (!applied.ok) throw new Error(applied.reason);
     const selected = applied.elements.find(el => el.id === house.id)!;
-    expect(selected.properties.housingHeatedSf).toBeUndefined();
+    // no registered floor plan: the area is measured from the released model (owner, 12-08: "Measure from 3D")
+    expect(selected.properties.housingHeatedSf).toBeGreaterThan(1000);
+    expect(selected.properties.housingHeatedSfBasis).toBe('measured from the 3D model');
     expect(selected.properties.homeVehicle3857).toBeDefined();
     expect(applied.elements.some(e => e.name === 'Driveway' && e.id.startsWith(house.id + '-home-'))).toBe(true);
     expect(applied.elements.some(e => e.name === 'Walk' && e.id.startsWith(house.id + '-home-'))).toBe(true);

@@ -36,8 +36,8 @@ describe('the for-sale Financials tab', () => {
       byDesign: [{ designId: 'front', design: 'Front-load study', version: '1', beds: 3, heatedSf: 1600, homes: 1 }],
     } }} ogcFid={554126} address="2700 W HEIMAN ST" homes={148} kind="sf" initialSources={{ status: 'done', data: SRC }} />);
     expect(within(screen.getByTestId('fs-house-mix')).getByText('Front-load study')).toBeTruthy();
-    expect(within(screen.getByTestId('fs-house-mix')).getByText(/Without a selected plan or stated area/)).toBeTruthy();
-    expect(screen.getByTestId('fs-inputs').textContent).toContain('Weighted from the selected houses and the engine allowance');
+    expect(within(screen.getByTestId('fs-house-mix')).getByText(/Lots without a home design/)).toBeTruthy();
+    expect(screen.getByTestId('fs-inputs').textContent).toContain('Weighted from the homes drawn on the plan and the engine allowance');
   });
   it('the annual cash flow adds up to the equity profit', () => {
     view();

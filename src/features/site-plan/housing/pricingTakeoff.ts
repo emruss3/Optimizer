@@ -1,5 +1,7 @@
 import type { Element } from '../../../engine/types';
 import { residentialHomes } from './placement';
+import { findHome } from './originalDesigns';
+import { measuredHeatedSf } from './measuredArea';
 
 export interface PricedHouseGroup {
   designId: string;
@@ -23,7 +25,10 @@ function positive(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null;
 }
 
-/** Read committed drawing elements, not previews or the engine's size-only suggestions. */
+/** Read the homes drawn on the plan: what the 2D, the 3D and the grading show is what is priced (owner, 12-08:
+ *  "Everything should work together and tie out"). The homes the app placed itself count with the ones chosen by
+ *  hand; previews, recorded existing homes and homes waiting on a recheck do not. An authored exterior without a
+ *  recorded area (a home placed before its model was measured) takes the model's measurement. */
 export function housePricingTakeoff(elements: Element[], units: number): HousePricingTakeoff | null {
   const groups = new Map<string, PricedHouseGroup>();
   const seen = new Set<string>();
@@ -31,11 +36,12 @@ export function housePricingTakeoff(elements: Element[], units: number): HousePr
   let assignedHeatedSf = 0;
   for (const home of residentialHomes(elements)) {
     const p = home.properties;
-    if (p.housingPlacementStatus !== 'placed' || p.housingAssignmentSource === 'starter' ||
+    if (p.housingPlacementStatus !== 'placed' ||
         p.housingAssignmentSource === 'recorded' || p.housingPlacementKind === 'recorded' ||
         p.housingNeedsRecheck === true) continue;
     const designId = typeof p.housingDesignId === 'string' ? p.housingDesignId : null;
-    const heatedSf = positive(p.housingHeatedSf);
+    const authored = designId ? findHome(designId) : undefined;
+    const heatedSf = positive(p.housingHeatedSf) ?? (authored ? measuredHeatedSf(authored) : null);
     if (!designId || !heatedSf) continue;
     const lotId = typeof p.lotId === 'string' ? p.lotId : home.id;
     if (seen.has(lotId)) return null; // ambiguous assignments are not priced as a reconciled takeoff
