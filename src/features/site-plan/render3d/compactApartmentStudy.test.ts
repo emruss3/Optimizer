@@ -4,7 +4,9 @@ import { roomWindowAccess, wrappedTwoBedroom } from './wrappedTwoBedroom';
 import { apartmentWindowElevations, floorWindowSpans } from './apartmentWindowElevation';
 import { polygonArea, type Pt } from '../scene/frame';
 import type { SceneBuilding } from '../scene/types';
-import { compactApartmentStudy } from './compactApartmentStudy';
+import { buildingHeight } from '../scene/heights';
+import meharryOption20 from '../code/__fixtures__/meharry-option20-egress.json';
+import { compactApartmentRecoveryStudy, compactApartmentStudy } from './compactApartmentStudy';
 import { apartmentMixTrials } from '../code/apartmentRecovery';
 
 const mix = [
@@ -14,7 +16,7 @@ const mix = [
 function plate(w = 120.27, d = 67.30, angle = 0): SceneBuilding {
   const rotate = ([x,y]: Pt): Pt => [130 + x*Math.cos(angle) - y*Math.sin(angle), 65 + x*Math.sin(angle) + y*Math.cos(angle)];
   return {
-    id: 'meharry-measured-envelope', use: 'apartments', floors: { value: 4 }, parkingLevels: 0,
+    id: 'meharry-measured-envelope', use: 'apartments', floors: { value: 4 }, parkingLevels: 0, height:buildingHeight('apartments',4),
     polygons: [[([[0,0],[w,0],[w,d],[0,d],[0,0]] as Pt[]).map(rotate)]], unitMix: mix,
   } as SceneBuilding;
 }
@@ -108,4 +110,15 @@ it('tries count-preserving mixes from the generic search at the measured envelop
   expect(studies.find(s=>s.fitted===35)?.schedule.map(m=>m.fit)).toEqual([8,22,4,1]);
   expect(compactApartmentStudy(plate(130),true)?.fitted).toBe(34);
   expect(compactApartmentStudy(plate(132),true)?.schedule.map(m=>m.fit)).toEqual([5,21,8,1]);
+});
+
+it('drafts two routes from all 35 unit entries for an immutable separate Meharry mix study',()=>{
+  const original={...plate(),polygons:[[meharryOption20.footprint.map(([x,y]):Pt=>[x!,y!])]]};
+  const candidate=compactApartmentRecoveryStudy(original,meharryOption20.revision)!;
+  expect(candidate.id).toContain('7328defd');
+  expect(candidate.mix).toEqual({studio:8,'1br':22,'2br':4,'3br':1});
+  expect(candidate.study.doorRoutes.reduce((n,f)=>n+(f?.connectedToBoth??0),0)).toBe(35);
+  expect(candidate.study.doorRoutes.every(f=>f?.stairDoors.every(d=>d.dimensions.riserIn<=7&&d.flights.length===2))).toBe(true);
+  expect(candidate.study.doorRoutes.every(f=>f?.network.publicWays.length===0&&f.verified===false)).toBe(true);
+  expect(original.unitMix).toBe(mix);
 });

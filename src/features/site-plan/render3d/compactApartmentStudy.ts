@@ -1,3 +1,5 @@
+import { apartmentMixTrials } from '../code/apartmentRecovery';
+import { draftMultifamilyFloorRoutes, ordinaryIbc2024ReturnStair } from './multifamilyFloorRoutes';
 import { apartmentStudyEgress } from './apartmentStudyEgress';
 import { polygonArea, type Pt } from '../scene/frame';
 import type { SceneBuilding } from '../scene/types';
@@ -18,6 +20,7 @@ type Span = { x: number; end: number; bank: number; story: number };
 export interface CompactApartmentStudy {
   floors: StudyPlate[];
   egress: ReturnType<typeof apartmentStudyEgress>[];
+  doorRoutes: ReturnType<typeof draftMultifamilyFloorRoutes>[];
   schedule: { type: string; label: string; target: number; fit: number; moduleSf: number; frontageFt: number }[];
   target: number;
   fitted: number;
@@ -183,8 +186,12 @@ function compute(building: SceneBuilding, allowWrap: boolean): CompactApartmentS
   const grossSf = polygonArea(polygons[0]) * floors.length;
   const reservedSf = floors.reduce((s, floor) =>
     s + length * corridorFt + [...floor.cores, ...floor.services].reduce((acc, p) => acc + polygonArea([p]), 0), 0);
+  const levels=building.height?.levelsFt??[];
+  const controllingRiseFt=levels.length===4 ? Math.max(...levels.slice(0,3).map((z,i)=>z-(levels[i-1]??0))) : NaN;
   return {
     floors, egress: floors.map(apartmentStudyEgress),
+    doorRoutes:floors.map((p,i)=>draftMultifamilyFloorRoutes(p,{floorId:`${building.id}:study:${i+1}`,
+      levelFt:levels[i-1]??0,controllingRiseFt,criteria:ordinaryIbc2024ReturnStair})),
     schedule: TYPES.map((type, i) => ({
       type, label: LABELS[i]!, target: target[i]!, fit: placed.filter(u => u.type === type).length,
       moduleSf: area[i]!, frontageFt: width[i]!,
@@ -194,4 +201,29 @@ function compute(building: SceneBuilding, allowWrap: boolean): CompactApartmentS
     frontageAvailableFt: sum(spans.map(s => s.end - s.x)),
     unassignedSf: grossSf - assignedModuleSf - reservedSf,
   };
+}
+
+/** Explicit opt-in alternate. Stable slot IDs stay under a separate study
+ * identity. The saved building and its economic case are never edited. */
+export function compactApartmentRecoveryStudy(building:SceneBuilding, revision:string) {
+  const original=building.unitMix;
+  if(!original?.length)return null;
+  const mix=Object.fromEntries(original.map(m=>[m.type,m.count]));
+  const fixed=Object.fromEntries(Object.keys(mix).map(k=>[k,{min:mix[k]!,max:mix[k]!}]));
+  const ranges={...fixed};
+  if(mix['2br']!=null&&mix['1br']!=null&&mix.studio!=null) {
+    ranges['2br']={min:Math.max(1,mix['2br']!-4),max:mix['2br']!};
+    ranges['1br']={min:mix['1br']!,max:mix['1br']!+4};
+    ranges.studio={min:mix.studio,max:mix.studio+4};
+  }
+  const trials=apartmentMixTrials(mix,ranges,4,32);
+  for(const trial of trials.slice(1)){
+    const id=`${building.id}:recovery:${revision}:${Object.keys(trial).sort().map(k=>`${k}=${trial[k]}`).join(',')}`;
+    const candidate={...building,id,unitMix:original.map(m=>({...m,count:trial[m.type]??0}))};
+    const result=compactApartmentStudy(candidate,true);
+    if(result&&result.fitted===result.target&&result.doorRoutes.every(f=>f&&f.connectedToBoth===f.unitDoors.length)&&
+      result.doorRoutes.reduce((n,f)=>n+(f?.connectedToBoth??0),0)===result.target)
+      return {id,mix:trial,study:result,releaseStatus:'unverified' as const};
+  }
+  return null;
 }

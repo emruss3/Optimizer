@@ -8,7 +8,7 @@ import type { Pt } from '../scene/frame';
 import { buildingLevels, buildStackParking, garageOverlaidBy, parkingStackLevel, type StackLevel } from './buildingStack';
 import { reviewLevelData, type GarageReviewModel } from './garageReview';
 import { makeUnitStudy } from './unitStudy';
-import { compactApartmentStudy } from './compactApartmentStudy';
+import { compactApartmentRecoveryStudy, compactApartmentStudy } from './compactApartmentStudy';
 import { apartmentWindowElevations, floorWindowSpans } from './apartmentWindowElevation';
 import { DimensionedUnitPlan } from './UnitStudyView';
 
@@ -60,6 +60,8 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const [gap,setGap]=useState(defaultGap);
   const [compareCompact,setCompareCompact]=useState(false);
   const [tryWrap,setTryWrap]=useState(false);
+  const [tryRecovery,setTryRecovery]=useState(false);
+  const [showDoorRoutes,setShowDoorRoutes]=useState(false);
   const [showFacade,setShowFacade]=useState(false);
   const [unit,setUnit]=useState<number|null>(null);
   const [stall,setStall]=useState<string|null>(null);
@@ -92,9 +94,13 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const level=listed.find(l=>l.id===floor)??firstEntry??levels.find(l=>l.kind==='housing')??listed[0];
   const typicalPlate=useMemo(()=>building ? makeUnitStudy(building):null,[building]);
   const canStudyCompact=!!building?.unitMix?.length&&building.floors.value===4&&building.parkingLevels===0&&!garage;
-  const compact=useMemo(()=>building&&compareCompact&&canStudyCompact ? compactApartmentStudy(building,tryWrap):null,[building,compareCompact,canStudyCompact,tryWrap]);
+  const recovery=useMemo(()=>building&&compareCompact&&canStudyCompact&&tryRecovery
+    ? compactApartmentRecoveryStudy(building,scene.identity.planRevision):null,[building,compareCompact,canStudyCompact,tryRecovery,scene.identity.planRevision]);
+  const originalCompact=useMemo(()=>building&&compareCompact&&canStudyCompact ? compactApartmentStudy(building,tryWrap):null,[building,compareCompact,canStudyCompact,tryWrap]);
+  const compact=tryRecovery?recovery?.study??null:originalCompact;
   const residentialIndex=levels.filter(l=>l.kind==='housing').indexOf(level!);
   const plate=compact?.floors[residentialIndex]??typicalPlate;
+  const draftedRoutes=compact?.doorRoutes[residentialIndex];
   const [showAreaLedger,setShowAreaLedger]=useState(false);
   const floorAreas=useMemo(()=>{
     if(!showAreaLedger||!building)return [];
@@ -406,7 +412,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
         <aside className="bs-rail" aria-label="Floor navigator">
           <h3 className="bs-rail-title">Choose a floor</h3>
           {buildings.length>1&&<label>Apartment building
-            <select className="bs-select" value={building?.id??''} onChange={e=>{setId(e.target.value);setCompareCompact(false);setTryWrap(false);setShowFacade(false);setFloor(null);setUnit(null);setStall(null);setArrivalRoute(null);}}>
+            <select className="bs-select" value={building?.id??''} onChange={e=>{setId(e.target.value);setCompareCompact(false);setTryWrap(false);setTryRecovery(false);setShowDoorRoutes(false);setShowFacade(false);setFloor(null);setUnit(null);setStall(null);setArrivalRoute(null);}}>
               {buildings.map(b=><option key={b.id} value={b.id}>{b.display.title}</option>)}
             </select>
           </label>}
@@ -486,9 +492,15 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
               </select>}
             </>}
             {level?.kind==='housing'&&canStudyCompact&&<button type="button" className={button}
-              aria-pressed={compareCompact} onClick={()=>{setCompareCompact(!compareCompact);setShowFacade(false);setUnit(null);setTab('plan');}}>
+              aria-pressed={compareCompact} onClick={()=>{setCompareCompact(!compareCompact);setTryRecovery(false);setShowDoorRoutes(false);setShowFacade(false);setUnit(null);setTab('plan');}}>
               {compareCompact?'Return to typical floor':'Study individual floors'}
             </button>}
+            {compareCompact&&canStudyCompact&&level?.kind==='housing'&&<button type="button" className={button}
+              aria-pressed={tryRecovery} onClick={()=>{setTryRecovery(v=>!v);setUnit(null);setShowFacade(false);}}>
+              Separate mix and egress study
+            </button>}
+            {draftedRoutes&&<button type="button" className={button} aria-pressed={showDoorRoutes}
+              onClick={()=>{setShowDoorRoutes(v=>!v);setShowFacade(false);setUnit(null);}}>Draw unit doors to stairs</button>}
             {studyDrawing&&<>
               <button type="button" className={button} aria-pressed={tryWrap}
                 onClick={()=>{setTryWrap(v=>!v);setUnit(null);}}>Test wraparound 2-beds</button>
@@ -567,6 +579,14 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                     </g>;
                   })}
                   {plateCirculation(planProject,true)}
+                  {showDoorRoutes&&draftedRoutes&&<g aria-label="Draft door-to-stair routes" pointerEvents="none">
+                    {draftedRoutes.routes.flatMap(route=>route.paths.map(p=><polyline key={`${route.unitId}:${p.target}`}
+                      points={points(p.points.map(([x,y]):Pt=>[x,y]),planProject)} stroke="#305c92" strokeWidth=".4" opacity=".55" fill="none"/>))}
+                    {draftedRoutes.stairDoors.map(d=><g key={d.id}>
+                      {[d.frontLanding,d.rearLanding,...d.flights].map((ring,i)=><path key={i} d={path([ring],planProject)} fill="#eee8f4" stroke="#554378" strokeWidth=".45"/>)}
+                      <polyline points={points(d.doorEnds,planProject)} stroke="#305c92" strokeWidth="1.2" fill="none"/>
+                    </g>)}
+                  </g>}
                   {apertures.map(o=><polyline key={o.key} data-plan-aperture={o.key} points={points(o.span,planProject)}
                     stroke={o.wrapped?'#226e77':'#76939a'} strokeWidth="1.5" fill="none" pointerEvents="none"><title>{o.label}</title></polyline>)}
                   {arrivalDetails&&residentDiagram(arrivalDetails,'residential corridor',planProject,level.baseFt)}
@@ -593,7 +613,9 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
           </div>
           <div className="bs-status" aria-live="polite">
             {isSection?<p>Relative elevation diagram, not a surveyed section. Transfer structure and vehicle clearance are not verified.</p>:<>
-              {level?.kind==='housing'&&compareCompact&&!compact&&<p>This four-floor study needs a supported rectangular plate and a complete unit mix. The typical floor is still shown.</p>}
+              {level?.kind==='housing'&&tryRecovery&&compareCompact&&!recovery&&<p>No same-footprint alternate demonstrated the target count and two drawn stair approaches. Saved geometry is unchanged.</p>}
+              {level?.kind==='housing'&&!tryRecovery&&compareCompact&&!compact&&<p>This four-floor study needs a supported rectangular plate and a complete unit mix. The typical floor is still shown.</p>}
+              {studyDrawing&&recovery&&<p data-testid="apartment-recovery-release">Separate mix study · unpriced. {recovery.study.doorRoutes.reduce((n,f)=>n+(f?.connectedToBoth??0),0)} unit entries connect to both drafted stair doors across four stories. In-unit travel, finished accessibility clearances and exterior discharge remain unverified.</p>}
               {studyDrawing&&compact&&<div data-testid="compact-apartment-summary">
                 <p><strong>Compact study · Floor {residentialIndex+1}</strong> · {plate?.units.filter(u=>u.fit).length??0} room fits on this floor. {compact.fitted} of {compact.target} scheduled units across all four floors.</p>
                 <p>{compact.schedule.filter(r=>r.target>0).map(r=>`${r.label} ${r.fit}/${r.target}`).join(' · ')}</p>
