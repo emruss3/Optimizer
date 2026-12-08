@@ -651,3 +651,17 @@ plan's own quantities: "Itemize from the plan".
   $2,335,597 -> $3,538,801; Eatons Creek $304,986 -> $884,360 (857 ft of street for 5 lots); Delk $223,819 -> $221,701.
   The allowance understated sites with a lot of street per lot. Itemized sitework still excludes clearing, erosion
   control, rock, landscaping, off-site work and contractor markup (the engine's own flag).
+
+## 2026-12-08 · Storm drainage in the Utilities plan
+
+- The utilities layout adds storm: a trunk under the far gutter of each street, curb inlets in pairs at every low point of
+  the street profile and at most every 300 ft (the cost set's rule_inlet_spacing_ft), a crossing from each far-side
+  inlet, and the outfall from the lowest inlet to the plan's pond. New check: a storm outfall exists (a pond or a public
+  storm sewer). Drawn in brown with square inlets; priced at the cost set's storm pipe and catch basin prices.
+- Engine migration `site_cost_storm_from_plan`: behind `site_takeoff = 'plan'`, fn_site_cost takes the plan's storm pipe
+  LF and inlet count in place of the one-trunk-per-street rule (street lights stay by rule). Tested through PostgREST.
+  Release again not recorded: `fn_sf_v1_plan` / `fn_sf_v1_plan_app` still show as changed by another session's
+  unrecorded migrations.
+- Not rendered locally after the worker restart: since PR 415 (subdivisions run AI + engine) the app's context compile
+  call no longer matches the recorded mock answers, so the local planner opens "Massing blocked". Covered by the
+  utilities unit tests and the live engine test instead.
