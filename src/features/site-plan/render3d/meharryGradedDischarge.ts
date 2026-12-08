@@ -102,7 +102,7 @@ export function meharryGradedDischarge(input:Input) {
     // Outdoor design proposals and DEM-based tie estimates cannot establish
     // actual public-way, crossing, civil, rated-stair or accessibility evidence.
     verified:false as const,
-    remaining:['Survey the 17th Avenue North sidewalk and confirm both tie elevations and continuous public-way access',
+    remaining:['Model both sidewalk tie-ins to 17th Avenue North from the standard parcel terrain and frontage; keep unknown connections unverified',
       'Design curb, vehicle profiles, crossing visibility and drainage',
       'Resolve west cut/east fill, retaining and foundation transitions','Verify rated stair continuity and accessible means of egress'],
   };
