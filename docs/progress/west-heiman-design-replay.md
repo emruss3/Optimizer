@@ -89,3 +89,15 @@ connections with the available terrain and proposed spot grades, check
 the finished doors/landings and service stacks, and only then reconcile
 the accepted revised program with the conditional pro forma. The 70-unit
 study is not a saved, priced, or permit-verified option.
+
+The next Building Stack step overlays an explicit driveway crossing and two
+proposed spot-grade profiles using the recorded terrain. On this replay the
+shared modeled threshold is 437.12 ft. Route lengths are about 72.2 and
+62.8 ft, with 1.46% and 4.50% proposed centerline slopes respectively. The
+nominal walk strips avoid drawn buildings and parking, so the recorded
+vehicle layout remains unchanged. The crossing still occupies drawn
+drive pavement. The largest sampled proposed-vs-existing elevation changes
+are about 2.14 and 1.80 ft, so curb transitions, drainage, retaining and
+vehicle movements need design together. The flat-end lengths and crossfall
+are assumptions. This is not an accessible route or public-way verification
+and cannot unlock pricing.

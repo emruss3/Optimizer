@@ -11,6 +11,7 @@ import { apartmentWindowElevations } from '../render3d/apartmentWindowElevation'
 import { makeUnitStudy } from '../render3d/unitStudy';
 import { rectangularApartmentSchedule } from '../render3d/rectangularApartmentSchedule';
 import { ordinaryIbc2024ReturnStair } from '../render3d/multifamilyFloorRoutes';
+import { dischargeProfileStudy } from '../render3d/dischargeProfileStudy';
 import { modelSiteDischarge } from '../render3d/siteDischargeStudy';
 import { makeTerrain } from '../render3d/terrain';
 import { point2274To3857, type ParcelTopo } from './parcelTopo';
@@ -122,6 +123,24 @@ it('authors a separate floor schedule inside the unchanged frontage shell',()=>{
   expect(mirror.modeledHomes).toBe(70);
   expect(mirrorSite.verified).toBe(false);
   expect(site.routes.map(r=>r.walkingSurfaceScreen)).toEqual(['no-route','needs-redesign']);
+  const profile=dischargeProfileStudy({
+    ...dischargeInput,
+    obstacles:trial.scene.features.filter(f=>['building','parking'].includes(f.role)).flatMap(f=>f.polygons),
+    drives:trial.scene.features.filter(f=>f.role==='drive').flatMap(f=>f.polygons),
+    walks:site.routes.map((r,i)=>({id:r.id,path:r.path.length?r.path:crossings.routes[i]!.path,allowCrossing:!r.path.length})),
+  })!;
+  expect(profile.verified).toBe(false);
+  expect(profile.pricingAllowed).toBe(false);
+  expect(profile.routes[0]!.crossing.length).toBeGreaterThan(0);
+  expect(profile.routes[1]!.crossing).toEqual([]);
+  expect(profile.routes.every(r=>r.stations.length>1&&r.terrainComplete&&!r.issues.length)).toBe(true);
+  expect(profile.commonFloorFt).toBeCloseTo(437.1224,3);
+  expect(profile.routes[0]!.maxRunningPct).toBeCloseTo(1.4615,3);
+  expect(profile.routes[1]!.maxRunningPct).toBeCloseTo(4.5,3);
+  expect(profile.routes.every(r=>r.stations[0]!.proposedFt===profile.commonFloorFt)).toBe(true);
+  console.info('West Heiman proposed profile',JSON.stringify({threshold:profile.commonFloorFt,
+    routes:profile.routes.map(r=>({length:r.lengthFt,tie:r.tieFt,slope:r.maxRunningPct,
+      terrain:r.terrainComplete,earthwork:r.largestSampleCutFillFt,crossing:r.crossing.length,issues:r.issues}))}));
   expect(site.verified).toBe(false);
   expect(site.routes).toHaveLength(2);
   expect(study.status).toBe('unpriced-concept');

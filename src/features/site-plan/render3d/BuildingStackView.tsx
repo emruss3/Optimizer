@@ -1,5 +1,6 @@
 import { meharryGradedDischarge } from './meharryGradedDischarge';
 import { modelSiteDischarge } from './siteDischargeStudy';
+import { dischargeProfileStudy } from './dischargeProfileStudy';
 import type { SectionGround } from '../scene/sheetSvg';
 import { pointInPolygon } from '../scene/frame';
 import { apartmentFloorArea, reconcileApartmentGross } from './apartmentFloorArea';
@@ -145,9 +146,14 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
     const alternate=study.routes.some(r=>!r.path.length)&&drives.length?modelSiteDischarge({...input,obstacles}):null;
     const authored=recovery?meharryGradedDischarge({parcelId:scene.identity.parcelId,revision:scene.identity.planRevision,
       frame:scene.frame,parcel:input.parcel,frontage:input.frontage,footprintsAndParking:obstacles,drives,departures}):null;
-    return {...study,authored,crossingCandidates:(alternate?.routes??[]).filter((r,i)=>
-      !study.routes[i]?.path.length&&r.stations.some(({at:[x,y]})=>drives.some(poly=>pointInPolygon(x,y,poly))))};
-  },[siteDraft,recovery,building,showSiteRoutes,reviewModel,scene,egressGround]);
+    const crossingCandidates=(alternate?.routes??[]).filter((r,i)=>
+      !study.routes[i]?.path.length&&r.stations.some(({at:[x,y]})=>drives.some(poly=>pointInPolygon(x,y,poly))));
+    const frontageProfile=frontageStudy?dischargeProfileStudy({...input,obstacles,drives,
+      walks:study.routes.map(r=>({id:r.id,path:r.path.length?r.path:crossingCandidates.find(c=>c.id===r.id)?.path??[],
+        allowCrossing:!r.path.length&&crossingCandidates.some(c=>c.id===r.id)})),
+    }):null;
+    return {...study,authored,crossingCandidates,frontageProfile};
+  },[siteDraft,recovery,frontageStudy,building,showSiteRoutes,reviewModel,scene,egressGround]);
   const [showAreaLedger,setShowAreaLedger]=useState(false);
   const floorAreas=useMemo(()=>{
     if(!showAreaLedger||!building)return [];
@@ -648,6 +654,12 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                     <polyline key={r.id} points={points(r.path,planProject)} stroke="#13725b" strokeWidth="1.5" fill="none" pointerEvents="none"/>)}
                   {showSiteRoutes&&siteDischarge?.crossingCandidates.map(r=>
                     <polyline key={r.id} points={points(r.path,planProject)} stroke="#b46b21" strokeWidth="1.5" strokeDasharray="4 2" fill="none" pointerEvents="none"/>)}
+                  {showSiteRoutes&&siteDischarge?.frontageProfile?.routes.map(r=><g key={`frontage-profile-${r.id}`} pointerEvents="none">
+                    {r.crossing.map((p,i)=><path key={i} d={path(p,planProject)} fill="#ecc36f" fillOpacity=".65"
+                      stroke="#955707" strokeWidth="1" fillRule="evenodd"><title>Proposed driveway crossing, not verified</title></path>)}
+                    {r.path.length>1&&<polyline points={points(r.path,planProject)} fill="none" stroke="#7838a7" strokeWidth="1.4"
+                      strokeDasharray="5 3"><title>Proposed walk profile, not a verified exit</title></polyline>}
+                  </g>)}
                   {showSiteRoutes&&siteDischarge?.authored?.routes.map(r=><g key={`design-${r.id}`} pointerEvents="none">
                     {r.crossing&&<path d={path([r.crossing],planProject)} fill="#baa6dd" fillOpacity=".65" stroke="#6e409d" strokeWidth=".5"/>}
                     <polyline points={points(r.path,planProject)} stroke="#6e409d" strokeWidth="2" fill="none"/>
@@ -696,6 +708,16 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                   `Draft to mapped frontage. Running ${r.maxRunningPct==null?'unknown':r.maxRunningPct.toFixed(1)+'%'} · cross slope ${r.maxCrossPct==null?'unknown':r.maxCrossPct.toFixed(1)+'%'} · threshold tie ${r.thresholdDeltaFt==null?'unknown':r.thresholdDeltaFt.toFixed(2)+' ft'}. ${r.walkingSurfaceScreen==='needs-redesign'?'Grade or threshold needs redesign.':r.walkingSurfaceScreen==='unmeasured'?'Grade or threshold is unmeasured.':'Sampled walking-surface limits only.'}`
                   :'No unobstructed route found on the available site geometry.'}</p>)}
                 {!!siteDischarge?.crossingCandidates.length&&<p>Dashed amber is a possible route across a drawn drive. A designed pedestrian crossing and grade tie are required. It is excluded from the exit pass.</p>}
+                {siteDischarge?.frontageProfile&&<section data-testid="frontage-grade-profile">
+                  <p><strong>Proposed walk profiles · purple</strong> · {siteDischarge.frontageProfile.commonFloorFt==null
+                    ?'Common threshold not established.':`Common threshold ${siteDischarge.frontageProfile.commonFloorFt.toFixed(2)} ft in model datum.`}</p>
+                  {siteDischarge.frontageProfile.routes.map((r,i)=><p key={r.id}>
+                    Exit {i+1} · {r.lengthFt.toFixed(1)} ft · {r.maxRunningPct==null?'running grade unknown':`${r.maxRunningPct.toFixed(2)}% proposed running grade`}
+                    {r.crossing.length?' · driveway crossing needs vehicle, curb and drainage design':''}
+                    {!!r.issues.length&&` · ${r.issues.join('; ')}`}.
+                  </p>)}
+                  <p>Crossfall is a design assumption. Footpath bends, sidewalk tie, driveway grades and finished clearances remain unverified. This study does not feed pricing.</p>
+                </section>}
                 {siteDischarge?.authored&&<section data-testid="meharry-graded-discharge">
                   <p><strong>Separate graded discharge concept · purple</strong> · Proposed shared floor elevation {siteDischarge.authored.ffe.toFixed(2)} ft NAVD88.</p>
                   {siteDischarge.authored.routes.map(r=><p key={r.id}>{r.label} · {r.totalFt.toFixed(1)} ft · {r.clearWidthFt} ft proposed clear ·
