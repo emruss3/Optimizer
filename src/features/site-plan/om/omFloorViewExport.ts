@@ -45,7 +45,7 @@ export async function embedApartmentFloorView(model: OmDeckModel, rasterize?: Po
   const cache = new Map<string, OmImagePrim>();
   const slides: OmDeckModel['slides'] = [];
   for (const slide of model.slides) {
-    if (slide.title !== 'Apartment floor views' || !slide.prims?.some(p=>p.t==='img' && !portable.test(p.src))) { slides.push(slide); continue; }
+    if (slide.kind !== 'floor_plans' || !slide.prims?.some(p=>p.t==='img' && !portable.test(p.src))) { slides.push(slide); continue; }
     const prims = [];
     for (const p of slide.prims) {
       if (p.t!=='img' || portable.test(p.src)) { prims.push(p); continue; }

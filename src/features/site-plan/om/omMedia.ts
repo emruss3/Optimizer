@@ -12,6 +12,7 @@ export interface OmFloorPlanPlate {
   label: string;
   /** Raw SVG markup (not a data URL). */
   svg: string;
+  home?: { id: string; name: string; level: number; levelName: string };
 }
 
 export interface OmElevationPlate {
@@ -44,14 +45,14 @@ export function collectOmHomeMedia(input: OmMediaCollectInput): {
     if (!home) continue;
     seen.add(raw);
 
-    // Ground floor always; upper when present (one plate per level, up to 2).
-    for (let level = 0; level < Math.min(2, home.levels.length); level++) {
+    for (let level = 0; level < home.levels.length; level++) {
       const svg = floorPlanSvg(home, level);
       if (!svg) continue;
       const levelName = home.levels[level]?.name ?? `Level ${level + 1}`;
       floorPlans.push({
         label: home.levels.length > 1 ? `${home.name} · ${levelName}` : home.name,
         svg,
+        home: { id:home.id, name:home.name, level, levelName },
       });
     }
 
