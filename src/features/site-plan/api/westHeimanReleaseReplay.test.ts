@@ -80,11 +80,11 @@ it('replays the recorded 64-unit case and checks alternative engine layouts with
   expect(trial.areaReconciliation.modeledSf).toBeCloseTo(71633.893,2);
   expect(base.areaReconciliation.status).toBe('mismatch');
   expect(base.floorLedger).toHaveLength(10);
-  expect(trial.floorLedger.flatMap(f=>f.units).filter(u=>u.fitted)).toHaveLength(60);
+  expect(trial.floorLedger.flatMap(f=>f.units).filter(u=>u.fitted)).toHaveLength(65);
   expect(new Set(trial.floorLedger.flatMap(f=>f.units).map(u=>u.id)).size).toBe(trial.floorLedger.flatMap(f=>f.units).length);
   expect(base.fit).toMatchObject({units:60,planUnits:64,programGap:4});
   expect(base.fit?.ledger.filter(f=>f.story===1).map(f=>[f.building,f.fitted])).toEqual([['A',6],['B',6]]);
-  expect(trial.fit).toMatchObject({units:60,planUnits:95,programGap:35});
+  expect(trial.fit).toMatchObject({units:65,planUnits:95,programGap:30});
   for(const [,x] of plans){
     expect(new Set(x.receipt.receipts.map(r=>r.id)).size).toBe(x.receipt.receipts.length);
     expect(x.receipt.usable).toBe(x.receipt.receipts.filter(r=>r.dimensionAndAisle&&r.tracedAisle).length);

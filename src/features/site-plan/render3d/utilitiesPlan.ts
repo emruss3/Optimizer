@@ -58,6 +58,8 @@ export interface UtilitiesPlan {
   checks: Array<{ id: string; label: string; value: string; limit: string; pass: boolean; detail?: string }>;
   /** the streets whose profile dips inside the site: a gravity main through a dip runs uphill unless deepened or pumped */
   sags: Array<{ street: string; at: P; depthFt: number }>;
+  /** the existing public streets the homes tie into, where the public mains run (not taken off: they are there) */
+  existingMains: P[][];
 }
 
 const sub = (a: P, b: P): P => [a[0] - b[0], a[1] - b[1]];
@@ -293,7 +295,8 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     ...(onExisting.size ? [{ id: 'sewer.existing', label: 'Homes on the existing public mains', value: `${onExisting.size} of ${input.homes.length}`, limit: 'confirm the main depth and capacity with Metro Water Services', pass: true }] : []),
   ];
   return { sewer: { mains: sewerMains, manholes, laterals }, water: { mains: waterMains, hydrants, services: waterServices }, electric: { conduit, services: electricServices, lights },
-    storm: { trunks, inlets, crossings, outfall }, quantities, checks, sags };
+    storm: { trunks, inlets, crossings, outfall }, quantities, checks, sags,
+    existingMains: onExisting.size ? existing.filter((_, li) => [...laterals, ...waterServices].some(s => onExisting.has(s.home) && nearestOn([existing[li]!], s.path[1]!)!.d < 0.05)) : [] };
 }
 
 /** The cost set's site rates by key, as fn_site_rates_app returns them. */

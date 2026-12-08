@@ -42,13 +42,29 @@ export function UtilitiesMap({ report, plan, width = 860 }: { report: GradingRep
       else { ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 0.6; ctx.stroke(); }
     }
     propertyLine(ctx, report, toPx);
-    // services first, thin, under the mains
-    const services = (ls: Array<{ path: Array<[number, number]> }>, colour: string, dash: number[] = []) => {
-      ctx.setLineDash(dash); ctx.strokeStyle = colour; ctx.lineWidth = 0.9;
-      for (const s of ls) { path(s.path); ctx.stroke(); }
+    // the public mains in the existing street the homes tie into (2622 W Heiman, owner 12-08: "The utilities aren't
+    // showing up": with no new street the sheet had no mains, only services hidden under one another)
+    for (const l of plan.existingMains ?? []) {
+      ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(148,163,184,0.35)'; ctx.lineWidth = 14; path(l); ctx.stroke(); ctx.lineCap = 'butt';
+      for (const [colour, off] of [[COLOURS.sewer, -3], [COLOURS.water, 3]] as const) {
+        ctx.setLineDash([8, 4]); ctx.strokeStyle = colour; ctx.lineWidth = 2;
+        ctx.beginPath(); l.forEach((p, k) => { const [x, y] = toPx(p), q = l[Math.min(l.length - 1, k + 1)]!, o = l[Math.max(0, k - 1)]!, [ax, ay] = toPx(o), [bx, by] = toPx(q), n = Math.hypot(bx - ax, by - ay) || 1;
+          const px = x - ((by - ay) / n) * off, py = y + ((bx - ax) / n) * off; if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py); });
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+    // services under the mains, side by side (one path each would hide the sewer and water under the electric), with
+    // the tap at the main
+    const services = (ls: Array<{ path: Array<[number, number]> }>, colour: string, off: number, dash: number[] = []) => {
+      ctx.setLineDash(dash); ctx.strokeStyle = colour; ctx.lineWidth = 1.6;
+      for (const s of ls) {
+        const [x0, y0] = toPx(s.path[0]!), [x1, y1] = toPx(s.path[s.path.length - 1]!), n = Math.hypot(x1 - x0, y1 - y0) || 1, ox = (-(y1 - y0) / n) * off, oy = ((x1 - x0) / n) * off;
+        ctx.beginPath(); ctx.moveTo(x0 + ox, y0 + oy); ctx.lineTo(x1 + ox, y1 + oy); ctx.stroke();
+        ctx.setLineDash([]); ctx.beginPath(); ctx.arc(x1 + ox, y1 + oy, 2.2, 0, Math.PI * 2); ctx.fillStyle = colour; ctx.fill(); ctx.setLineDash(dash);
+      }
       ctx.setLineDash([]);
     };
-    services(plan.sewer.laterals, COLOURS.sewer); services(plan.water.services, COLOURS.water); services(plan.electric.services, COLOURS.electric, [3, 2]);
+    services(plan.sewer.laterals, COLOURS.sewer, 0); services(plan.water.services, COLOURS.water, 3.5); services(plan.electric.services, COLOURS.electric, -3.5, [3, 2]);
     const mains = (ls: Array<Array<[number, number]>>, colour: string, dash: number[] = []) => {
       ctx.setLineDash(dash); ctx.strokeStyle = colour; ctx.lineWidth = 2.4;
       for (const l of ls) { path(l); ctx.stroke(); }
@@ -74,7 +90,7 @@ export function UtilitiesMap({ report, plan, width = 860 }: { report: GradingRep
         <span><span className="mr-1 inline-block w-6 border-t-[3px] align-middle" style={{ borderColor: COLOURS.water }} />water · <span style={{ color: '#b91c1c' }}>▲</span> hydrant</span>
         <span><span className="mr-1 inline-block w-6 border-t-[3px] border-dashed align-middle" style={{ borderColor: COLOURS.electric }} />electric conduit · <span style={{ color: '#ca8a04' }}>●</span> street light</span>
         <span><span className="mr-1 inline-block w-6 border-t-[3px] border-dotted align-middle" style={{ borderColor: COLOURS.storm }} />storm · <span style={{ color: COLOURS.storm }}>■</span> inlet</span>
-        <span>thin lines: services to each home · amber outline: needs a grinder pump</span>
+        <span>thin lines: services to each home, ● the tap at the main · grey band: existing public street, its mains dashed (on record, not taken off) · amber outline: needs a grinder pump</span>
       </figcaption>
     </figure>
   );

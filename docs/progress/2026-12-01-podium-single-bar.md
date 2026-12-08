@@ -761,3 +761,18 @@ its pad from the leg of the loop nearest its middle, its drive climbing at up to
 Bowfield: steepest drive 12.2% (passes), import 8,227 CY. Osage: the engine's own retaining walls on the island (8.1 ft
 and 5.1 ft), hidden while the island was graded as street, now show: 9 walls over 4 ft (was 4), 5,515 SF of face.
 Hills Ln is unchanged; the Grading view and the pro forma still send identical cut, fill and walls.
+
+## 2026-12-08 · Utilities on a site with no new street; the elevators beside a stair
+
+**Utilities (2622 W Heiman, owner: "The utilities aren't showing up").** A multifamily site with no new street ties
+each building into the existing public mains. The sheet had no mains to draw, and each building's sewer, water and
+electric services ran along one path, the dashed electric hiding the other two as hairlines. The sheet now draws the
+public street the services tap into (a grey band, its sewer and water mains dashed: on record, not taken off) and the
+three services side by side, each with its tap at the main.
+
+**Floor plates (owner, Heiman Building C: "You wouldn't carry an amenity stack all the way through a building. You
+would also probably put the stairs next to the elevator, not try and jam a room between").** The elevator bank sat at
+the middle of a bar and the stair one bay from its end; a strip between them too short for a home became a "Resident
+amenity" on every floor. The bank now sits against the stair, one core, unless the bar holds more homes with it at the
+middle (laying out both ways keeps 535 Main at 56 homes a plate). A strip too short for a home is back-of-house, not an
+amenity stacked through the building. Still to do: one amenity and the leasing office on the ground floor.
