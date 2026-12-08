@@ -702,3 +702,25 @@ Owner: "You should be checking other sites too, not just this one."
   Creek 382 -> 302.
 - Grading view re-checked on eight sites: nothing graded off the property, the disturbed area inside each parcel, and
   the pro forma sent exactly the Grading view's quantities on every one.
+
+## 2026-12-08 · Tie-out audit: 2D, 3D, Grading, Utilities, pro forma
+
+Owner: "Is everything working together and tieing out? 2d, 3d, proforma, site plan, utilities, etc."
+
+Audited in the app on five sites (Osage, Bowfield, Hills Ln, Eatons Creek, Brightwood), then the live engine:
+- One revision on the plan footer, the Grading sheet, the Utilities sheet and the pro forma takeoff: all five.
+- Cut, fill and retaining-wall face: the Grading view equals what the pro forma is sent, to the CY and SF: all five.
+- All ten utility quantities (water, sewer, storm, electric, lights): the Utilities view equals what is sent: all five.
+- Homes: the plan's home count equals the pro forma's; placed designs carry their measured heated SF.
+- Live engine (Osage, Bowfield): every itemized line prices exactly the quantity sent; borrow = fill - cut.
+- 3D: the base plan's earthwork equals the Grading view's on Osage, Brightwood, Hills Ln and Eatons Creek. With the
+  labelled "preview only" catalog homes on unassigned lots (on by default where the height limit is unverified), the
+  3D draws homes that are not in the plan, so its ground differs slightly (Hills 4,163 / 4,364 vs 4,266 / 4,498 CY).
+  The pro forma rightly prices the plan, not the preview.
+
+**Fixed in the audit:** the Metro fee lines took proxies: the grading permit on the whole site area and the subdivision
+water and sewer line fees on street length. Behind `site_takeoff = 'plan'` (release `fees_from_plan_quantities`) they
+take the Grading view's disturbed area and the Utilities view's main lengths. The model the Grading view, Utilities
+view and pro forma read is now built from exactly the 3D view's inputs (parcel ring, envelope, access break, front
+edges); the parcel-ring helper moved to `ui/parcelRing.ts` for both. Dev-only readouts (`__render3dEarthwork`,
+`__gradingModel`, `__utilitiesPlan`) make the audit repeatable.

@@ -159,6 +159,21 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     [elements, parcelRing, envelopeRing, accessBreak, neighbors, edgeClassifications, scene, archStyle, topo, referenceStudy, suppressIllustrativeGarageRamps],
   );
 
+  // dev only: the 3D's own earthwork, to check it against the Grading view and the pro forma (owner, 12-08: tie-out)
+  useEffect(() => {
+    if (!import.meta.env.DEV || !data.terrain) return;
+    let live = true;
+    void import('./terrain').then(({ gradeMassingSite, gradedEarthwork }) => {
+      const g = gradeMassingSite(data);
+      if (!live || !g || !data.terrain) return;
+      const ew = gradedEarthwork(data.terrain, g.terrain, data.polygons);
+      const kinds: Record<string, number> = {};
+      for (const q of data.polygons) { const k = (q.building ? 'building' : q.kind ?? '?'); kinds[k] = (kinds[k] ?? 0) + 1; }
+      (window as unknown as { __render3dEarthwork?: unknown }).__render3dEarthwork = { cut: ew.cutCy, fill: ew.fillCy, walls: g.walls?.length ?? 0, pads: g.pads.size,
+        model: { polygons: data.polygons.length, kinds, walks: data.walks?.length ?? 0, streetLines: data.streetLines?.length ?? 0, parcel: data.parcelRing?.length ?? 0, drawn: elements.length } };
+    });
+    return () => { live = false; };
+  }, [data]);
   const hasMappedAlley = data.polygons.some(p => p.mappedAlley);
   // a plan that records its alley as pavers opens with them; elsewhere they are a try-on finish
   const recordedPavers = data.polygons.some(p => p.mappedAlley && p.alleyPavers);

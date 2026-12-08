@@ -20,6 +20,8 @@ export type SiteTakeoff = {
   water_main_lf: number; water_service_lf: number; hydrants: number;
   sewer_main_lf: number; sewer_lateral_lf: number; manholes: number; conduit_lf: number;
   storm_pipe_lf: number; inlets: number; light_poles: number;
+  /** the Grading view's disturbed area, SF, when the earthwork is known: the grading permit fee is priced on it */
+  disturbed_sf?: number;
 };
 
 /** The homes the utilities serve: every house and every lot pad, provisional ones included. */

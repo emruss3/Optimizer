@@ -260,6 +260,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // maps it; until then this direct fetch powers street-edge-first massing,
   // the landlocked banner, and curb-cut suppression.
   const [frontage, setFrontage] = useState<ParcelFrontage | null>(null);
+  // the access break the 3D view draws (set where it is computed, below): the shared model reads it at build time
+  const routeBreakRef = useRef<ReturnType<typeof accessBreak> | null>(null);
   // the parcel's street frontage in the 3D model's local metres: where an infill home's services meet the public mains
   const frontageLocal = useCallback((data: { toLocal: (p: number[]) => number[] }): Array<Array<[number, number]>> => {
     const g = frontage?.primary?.geom_2274 as { type?: string; coordinates?: number[][] } | undefined;
@@ -4499,17 +4501,26 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const archStyle = useArchStyle();
   const sheetModelData = useCallback(async () => {
     if (!scene) throw new Error('no scene');
-    const { buildMassingData } = await import('./ui/massingData');
+    const [{ buildMassingData }, { ringIn3857 }] = await Promise.all([import('./ui/massingData'), import('./ui/parcelRing')]);
+    // the same inputs the 3D view builds its model from (Massing3D -> RenderView), so the Grading view, the Utilities
+    // view and the pro forma read the very ground the 3D draws (owner, 12-08: "Is everything working together and
+    // tieing out?"; 0 Hills Ln's 3D earthwork read 3% off the Grading view's without the front edges and access break)
+    const parcelRing = ringIn3857((isValidParcel(parcel) ? parcel.geometry : undefined) as import('geojson').Polygon | import('geojson').MultiPolygon | undefined)
+      ?? (scene.parcel?.polygons[0]?.[0] ? scene.parcel.polygons[0][0].map(p => scene.frame.fromFeet(p)) : undefined);
+    const envelopeRing = envelopeMeters?.coordinates?.[0];
     return buildMassingData(displayElements, {
       style: archStyle,
-      ...(scene.parcel?.polygons[0]?.[0] ? { parcelRing: scene.parcel.polygons[0][0].map(p => scene.frame.fromFeet(p)) } : {}),
+      ...(parcelRing ? { parcelRing } : {}),
+      ...(envelopeRing ? { envelopeRing } : {}),
+      ...(routeBreakRef.current ? { accessBreak: routeBreakRef.current } : {}),
       ...(neighbors?.buildings ? { contextBuildings: neighbors.buildings } : {}),
       ...(neighbors?.parcels ? { contextParcels: neighbors.parcels } : {}),
       ...(neighbors?.roads ? { contextRoads: neighbors.roads } : {}),
+      frontEdges: (edgeClassifications ?? []).filter(e => e.type === 'front' && e.edge.length >= 2).map(e => [e.edge[0], e.edge[1]] as never),
       treePoints: scene.landscape.trees.map(t => ({ at: scene.frame.fromFeet(t.at), radiusM: t.radiusFt * 0.3048 })),
       ...(topo ? { topo } : {}),
     });
-  }, [scene, displayElements, neighbors, archStyle, topo]);
+  }, [scene, displayElements, neighbors, archStyle, topo, parcel, envelopeMeters, edgeClassifications]);
   // The Profile tab's designed streets (audit 99ebcc9, item 3): the same grading the 3D view and the section stand on
   // (terrain gradeMassingSite on this model), listed station by station with its checks, for this plan revision.
   const [designedStreets, setDesignedStreets] = useState<{ revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[]; earthwork?: import('./render3d/streetProfileReport').Earthwork | null } | null>(null);
@@ -4558,7 +4569,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         if (import.meta.env.DEV) (window as unknown as { __proformaEarthwork?: unknown }).__proformaEarthwork = { revision: scene.identity.planRevision ?? null, earthworkCy: moved, wallFaceSf: takeoff.face_sf, earth };
         // cut and fill go separately: the pro forma prices the cut as excavation and the net import as borrow (owner, 12-08)
         // the plan's own site quantities: the pro forma itemizes sitework from them (owner, 12-08: "Itemize from the plan")
-        const site = grade ? siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontageLocal(data))) : null;
+        const siteQ = grade ? siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontageLocal(data))) : null;
+        // the disturbed area of the same earthwork takeoff: the grading permit fee is priced on it
+        const site = siteQ && earth ? { ...siteQ, disturbed_sf: Math.round(earth.disturbedAcres * 43560) } : siteQ;
         if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 || site ? { face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
           ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) } : null);
       } catch (err) {
@@ -4737,13 +4750,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           name: (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, ''),
           ...(gradingRates ? { rates: gradingRates } : {}),
         });
-        if (import.meta.env.DEV) (window as unknown as { __gradingReport?: unknown }).__gradingReport = report;
+        if (import.meta.env.DEV) {
+          const kinds: Record<string, number> = {};
+          for (const q of data.polygons) { const k = (q.building ? 'building' : q.kind ?? '?'); kinds[k] = (kinds[k] ?? 0) + 1; }
+          Object.assign(window as unknown as Record<string, unknown>, { __gradingReport: report,
+            __gradingModel: { polygons: data.polygons.length, kinds, walks: data.walks?.length ?? 0, streetLines: data.streetLines?.length ?? 0, parcel: data.parcelRing?.length ?? 0, drawn: displayElements.length } });
+        }
         if (live) setGradingState({ status: 'done', report });
         if (viewMode === 'utilities') {
           const [{ planUtilities }, { fetchSiteRates }] = await Promise.all([import('./render3d/siteTakeoff'), import('./api/siteRates')]);
           const label = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, '');
           const plan = planUtilities(data, grade, label, frontageLocal(data));
           const rates = await fetchSiteRates();
+          if (import.meta.env.DEV) (window as unknown as { __utilitiesPlan?: unknown }).__utilitiesPlan = plan ? { revision: scene.identity.planRevision ?? null, quantities: plan.quantities } : null;
           if (live && plan) setUtilitiesState({ status: 'done', report, plan, rates: rates?.rates ?? null, sitework: siteworkAllowance, priced: pricedUtilities });
         }
         const fromLocal = data.fromLocal;
@@ -4976,6 +4995,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       : null),
     [access, displayElements, parcelRing3857, scene, frontageIsPlaceholder],
   );
+  routeBreakRef.current = routeBreak;
   // Curb-reachable stalls for KPIs / headline / A-01 when access cuts striped supply.
   const stallsUsable = useMemo(() => {
     if (!displayElements.some(e => e.id.startsWith('mfgen-'))) return null;

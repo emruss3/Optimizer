@@ -8,8 +8,7 @@ import type { EdgeClassification } from '../../../engine/setbacks';
 import { buildMassingData, SITE_MATERIALS, type MassingPolygon } from './massingData';
 import { groundShadow, type RenderSlab, type RenderWindow } from './renderModel';
 import { sunPosition, SUN_DATES } from './sunPosition';
-import { feature4326To3857 } from '../../../utils/reproject';
-import { normalizeToPolygon } from '../../../engine/geometry';
+import { ringIn3857 } from './parcelRing';
 import type { DrawingScene } from '../scene/types';
 import { SceneInspector } from './SceneInspector';
 import { RenderView } from '../render3d/RenderView';
@@ -25,19 +24,6 @@ const ORBIT_VIEW = new OrbitView({ orbitAxis: 'Z' });
  *  buffer cannot tell them apart and the sidewalk showed through the grass (owner note, 2400 W Heiman, 12-01). They draw
  *  in a fixed order without the depth test, the last one on top at any distance; everything that stands up still tests. */
 const GROUND_PAINT = { depthCompare: 'always', depthWriteEnabled: false } as const;
-
-/** Parcel geometry arrives in either frame; the massing frame is 3857. */
-function ringIn3857(geom: Polygon | MultiPolygon | undefined | null): number[][] | undefined {
-  if (!geom) return undefined;
-  try {
-    const coords = geom.type === 'Polygon' ? geom.coordinates[0] : geom.coordinates[0][0];
-    const is3857 = Math.abs(coords?.[0]?.[0] ?? 0) > 1000 || Math.abs(coords?.[0]?.[1] ?? 0) > 1000;
-    const reprojected = is3857 ? geom : (feature4326To3857(geom) as Polygon | MultiPolygon);
-    return normalizeToPolygon(reprojected).coordinates[0];
-  } catch {
-    return undefined;
-  }
-}
 
 interface Disc { polygon: number[][]; elevation: number; color: [number, number, number, number] }
 /** A crown in five discs: height above the canopy's base and radius, both as a share of its radius. */
