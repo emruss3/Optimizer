@@ -557,3 +557,24 @@ Owner: "Did we clean that up and make it institutional. Does everything move tog
 - Five sites checked in the app: the pro forma is sent exactly the Grading tab's quantity (larger of cut and fill) and
   wall face, on the same revision: Brightwood 32 CY, Bowfield 31,633 CY / 975 SF, Eatons Creek 3,669 CY, Osage 19,107 CY
   / 196 SF.
+
+## 2026-12-08 · A house plan change rolls through to the pro forma
+
+Owner: "If a user changes a house plan for example, that should roll through the grading plan, 3d model, Proforma,
+etc. Everything should work together and tie out." Asked how to size the homes: "Measure from 3D".
+
+- **Found:** the pro forma never saw which homes were on the lots. The Middle Tennessee pack designs carried no heated
+  area (authored exteriors, no registered floor plan), and homes the app placed itself were left out of pricing, so
+  every home was priced at the engine's generic allowance and a plan swap moved only the earthwork.
+- Each released placement model is measured once (`scripts/housing/measure-home-areas.ts`, saved with each file's
+  sha256 in `housing/measuredHomeAreas.json`): roof heights on a 1-ft grid; ground floor = house footprint covered
+  8 ft or more, less an attached garage (door width x 22 ft); upper floor = footprint with 17.5 ft or more under the
+  roof. Belmont Terrace 1,676 SF, Paddock 2,128, Hardeman 2,356, Station Creek 2,366, Gladeview 3,477, Conar 3,698,
+  Dogwood 4,135, Lockwood 4,786, Warwick 6,089, Harpeth 6,423. A test fails if a model is released without measuring.
+- Placement records the area (`housingHeatedSfBasis: 'measured from the 3D model'`); the pricing takeoff counts every
+  home drawn on the plan, the app-placed ones included, and fills older homes from the measurement.
+- **Checked end to end** on 2601 Osage, swapping Lot 5 from Gladeview Colonial to Belmont Terrace in the app:
+  revision d555fc98 -> cfa58714 on the plan, Grading sheet and pro forma takeoff; Lot 5 pad cut 2.6 -> 0.1 ft; earthwork
+  19,107 -> 19,142 CY; the pro forma's house inventory 35,243 -> 33,442 heated SF (-1,801, Gladeview minus Belmont).
+  The live engine, given both plans: vertical construction 48,837 -> 47,036 SF ($8,591,662 -> $8,274,821), earthwork
+  $616,201 -> $617,330, gross sales $14,065,056 -> $13,546,368, profit $230,788 -> $95,223.

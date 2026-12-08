@@ -56,7 +56,7 @@ export function forSaleSpecs(fin: FinancialsResult, src: ProformaSources, homes:
   const starts = val('fin_res', 'starts_per_month', 4);
   return [
     { key: 'homes', label: kind === 'th' ? 'Townhomes' : 'Homes (one per lot)', group: 'Program and price', unit: 'homes', value: homes, source: 'The plan on the sheet', ref: 'plan', locked: true },
-    { key: 'home_sf', label: 'Home size', group: 'Program and price', unit: 'sf', value: homeSf, source: fin.house_pricing ? (fin.house_pricing.unassignedHomes > 0 ? 'Weighted from the selected houses and the engine allowance for remaining lots' : 'Weighted from the selected houses on the plan') : flag(/^home_size/)?.replace(/^home_size_from_local_homes: /, '') ?? 'The engine\'s home size for the plan', ref: 'fn_plan_financials · vertical qty / homes' },
+    { key: 'home_sf', label: 'Home size', group: 'Program and price', unit: 'sf', value: homeSf, source: fin.house_pricing ? (fin.house_pricing.unassignedHomes > 0 ? 'Weighted from the homes drawn on the plan and the engine allowance for lots without one' : 'Weighted from the homes drawn on the plan') : flag(/^home_size/)?.replace(/^home_size_from_local_homes: /, '') ?? 'The engine\'s home size for the plan', ref: 'fn_plan_financials · vertical qty / homes' },
     { key: 'price_per_home', label: 'Sale price per home', group: 'Program and price', unit: 'usd', value: price, source: flag(/^price_from|resale/)?.replace(/^price_from_new_home_sales: /, 'New-home sales: ') ?? 'The engine\'s sale price for the plan', ref: 'fn_plan_financials · gross sales / homes', chosen: !flag(/^price_from_new_home_sales/) },
     { key: 'price_growth', label: 'Sale price growth', group: 'Program and price', unit: 'pct', value: 0, source: 'Untrended, as the engine prices recorded sales', ref: 'none loaded', chosen: true },
     { key: 'land', label: 'Land', group: 'Cost', unit: 'usd', value: 0, source: 'Seller ask or design-supported estimate unless manually locked', ref: 'Rolling monthly model' },
@@ -335,15 +335,15 @@ export const ForSaleFinancials: React.FC<{
       </>}
       {fin.house_pricing && (
         <Card title="House mix from the drawing" testid="fs-house-mix"
-          subtitle="The model uses one vertical cost rate and one sale rate per square foot. This schedule supplies the home count and conditioned area. It does not set bespoke rates by design.">
-          <Table cols={['Selected design', 'Beds', 'Homes', 'Heated SF each', 'Total heated SF']}
+          subtitle="The homes drawn on the plan, the same ones the 3D and the grading show. An authored-exterior design's heated area is measured from its released 3D model; a drawn plan's from its rooms. The model uses one vertical cost rate and one sale rate per square foot; this schedule supplies the home count and conditioned area.">
+          <Table cols={['Design on the plan', 'Beds', 'Homes', 'Heated SF each', 'Total heated SF']}
             rows={[
               ...fin.house_pricing.byDesign.map(group => [
                 group.design, group.beds == null ? '—' : n0(group.beds), n0(group.homes),
                 n0(group.heatedSf), n0(group.heatedSf * group.homes),
               ]),
               ...(fin.house_pricing.unassignedHomes > 0 && fin.house_pricing.allowanceHomeSf != null ? [[
-                'Without a selected plan or stated area · allowance', '—', n0(fin.house_pricing.unassignedHomes),
+                'Lots without a home design · engine allowance', '—', n0(fin.house_pricing.unassignedHomes),
                 n0(fin.house_pricing.allowanceHomeSf), n0(fin.house_pricing.allowanceHomeSf * fin.house_pricing.unassignedHomes),
               ]] : []),
             ]}

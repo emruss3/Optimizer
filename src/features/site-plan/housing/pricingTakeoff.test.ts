@@ -31,13 +31,24 @@ describe('house pricing takeoff from the committed scheme', () => {
     expect(after).toMatchObject({ assignedHomes: 2, assignedHeatedSf: 2941, unassignedHomes: 3, byDesign: [{ beds: 3 }, { beds: 3 }] });
   });
 
-  it('keeps reference and starter houses out of committed pricing', () => {
+  it('keeps recorded existing houses out, and prices the homes the app placed itself (owner, 12-08: everything ties out)', () => {
     const elements = result.elements.map(e => {
       if (e.id === 'sfv1-pad-1') return { ...assignment(e, 'reference', 1200, 2), properties: { ...assignment(e, 'reference', 1200, 2).properties, housingPlacementKind: 'recorded' } };
       if (e.id === 'sfv1-pad-2') return { ...assignment(e, 'starter', 1400, 3), properties: { ...assignment(e, 'starter', 1400, 3).properties, housingAssignmentSource: 'starter' } };
       return e;
     });
-    expect(housePricingTakeoff(elements, result.summary.lots)).toBeNull();
+    const takeoff = housePricingTakeoff(elements, result.summary.lots)!;
+    // the recorded house stays out; the starter home drawn on lot 2 is priced at its 1,400 SF
+    expect(takeoff.assignedHomes).toBe(1);
+    expect(takeoff.assignedHeatedSf).toBe(1400);
+    expect(takeoff.unassignedHomes).toBe(result.summary.lots - 1);
+  });
+
+  it('sizes an authored-exterior home placed before its model was measured from the model', () => {
+    const elements = result.elements.map(e => e.id !== 'sfv1-pad-2' ? e : { ...e, properties: { ...assignment(e, 'starter', 1, 3).properties,
+      housingAssignmentSource: 'starter', housingDesignId: 'tn-middle-gh02-v1', housingHeatedSf: undefined } });
+    const takeoff = housePricingTakeoff(elements, result.summary.lots)!;
+    expect(takeoff.assignedHeatedSf).toBe(1676);
   });
 
   it('prices and rehydrates a manual replacement on a recorded lot, without changing the lot provenance', () => {

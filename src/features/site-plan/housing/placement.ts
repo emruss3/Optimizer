@@ -1,4 +1,5 @@
 import polygonClipping from 'polygon-clipping';
+import { measuredHeatedSf } from './measuredArea';
 import type { Element } from '../../../engine/types';
 import { isMappedAlley } from '../scene/mappedAlley';
 import { createGroundFrame, type GroundFrame } from '../scene/frame';
@@ -652,9 +653,11 @@ function fitHome(
           housingElevation: 'Original',
           housingMirror: reflected ? 'left-right' : 'none',
           housingRotationDeg: (Math.atan2(axis[1], axis[0]) * 180) / Math.PI,
-          housingBeds: h.exteriorAsset ? undefined : info.beds,
-          housingBaths: h.exteriorAsset ? undefined : info.baths,
-          housingHeatedSf: h.exteriorAsset ? undefined : info.heated,
+          housingBeds: h.exteriorAsset ? h.sourceProgram?.beds : info.beds,
+          housingBaths: h.exteriorAsset ? h.sourceProgram?.baths : info.baths,
+          // an authored exterior has no floor plan: its area is measured from the model (owner, 12-08: "Measure from 3D")
+          housingHeatedSf: h.exteriorAsset ? measuredHeatedSf(h) ?? undefined : info.heated,
+          housingHeatedSfBasis: h.exteriorAsset ? (measuredHeatedSf(h) != null ? 'measured from the 3D model' : undefined) : 'drawn floor plan',
           housingStories: h.levels.length,
           housingSource: h.rearLoadPrecedent?.source ?? 'Parcel Proforma original schematic design',
           housingVerification: 'provisional',

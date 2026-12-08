@@ -4503,6 +4503,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const financialsSeq = useRef(0);
   const runFinancials = useCallback(() => {
     const plan = financialsSheet && designReady ? financialsPlan(financialsSheet) : null;
+    // dev only: the plan the pro forma is priced on (house inventory included), to check that edits reach it
+    if (import.meta.env.DEV) (window as unknown as { __proformaPlan?: unknown }).__proformaPlan = plan;
     // no completed design (or no units and GSF in it): nothing is priced and no request is made
     if (contextOgcFid == null || !plan) { ++financialsSeq.current; setFinancials({ status: 'done', data: { available: false, reason: 'plan_required' }, key: financialsKey }); return; }
     const seq = ++financialsSeq.current, key = financialsKey;
