@@ -1,3 +1,4 @@
+import { buildEgressNetwork, routeLengthFt, type EgressNetwork } from './egressNetwork';
 import type { Pt } from '../scene/frame';
 
 export interface StraightHallGeometry {
@@ -62,6 +63,9 @@ export interface AuthoredFloorEgress {
   units: readonly { id:string; paths:readonly { exitId:string; points:readonly Pt[] }[] }[];
   /** Actual corridor ends measured on the egress network, excluding non-egress spurs. */
   deadEndsFt: readonly number[] | null;
+  /** Optional drawn graph. When supplied it takes precedence over hand-entered paths. */
+  network?: EgressNetwork;
+  unitOriginNodes?: Readonly<Record<string,string>>;
   /** Code authority supplies limits for the occupancy, sprinklers and configuration. */
   limits: { exitTravelFt:number; deadEndFt:number; separationFraction:number } | null;
   /** Includes path obstruction, common path, distinct paths, correct door basis,
@@ -81,9 +85,16 @@ export function screenAuthoredFloorEgress(floor:AuthoredFloorEgress, expectedUni
   fact(minimumExits==null?null:byId.size>=minimumExits,'Required number of exits');
   fact(floor.units.length===expectedUnits&&new Set(floor.units.map(u=>u.id)).size===expectedUnits,'Complete unit route inventory');
   fact(floor.routeGeometryChecked,'Continuous routes, common path and accessible egress');
+  const graph=floor.network?buildEgressNetwork(floor.network):null;
+  if(graph?.issues.length) failures.push(...graph.issues);
   for (const exit of usableExits) {
     fact(exit.stairAndLandingChecked,`${exit.id} stair and landing`);
     fact(exit.dischargeChecked,`${exit.id} discharge to the public way`);
+    if(graph) {
+      const node=floor.network!.nodes.find(n=>n.id===exit.id);
+      const aligned=node&&dist([node.at[0],node.at[1]],exit.door)<=.05;
+      fact(!!aligned&&graph.trace(exit.id,true).length>0,`${exit.id} drawn path to a public way`);
+    }
   }
   if (!limit || !Object.values(limit).every(n=>Number.isFinite(n)&&n>0)) pending.push('Adopted exit-travel, dead-end and remoteness limits');
   else {
@@ -97,10 +108,11 @@ export function screenAuthoredFloorEgress(floor:AuthoredFloorEgress, expectedUni
     } else if ((minimumExits??0)>2) pending.push('Three-or-more exit separation geometry');
   }
   for (const u of floor.units) {
-    const lengths=u.paths.flatMap(({exitId,points})=>{
+    const origin=floor.unitOriginNodes?.[u.id];
+    const lengths=graph?(origin?graph.trace(origin).filter(p=>byId.has(p.target)).map(p=>p.distanceFt):[]):u.paths.flatMap(({exitId,points})=>{
       const exit=byId.get(exitId);
       if (!exit || points.length<2 || !points.every(finitePoint) || dist(points.at(-1)!,exit.door)>.05) return [];
-      return [points.slice(1).reduce((n,p,i)=>n+dist(p,points[i]!),0)];
+      const length=routeLengthFt(points); return length==null?[]:[length];
     });
     if (!lengths.length) pending.push(`${u.id} path to an authored exit`);
     else if (limit) fact(Math.min(...lengths)<=limit.exitTravelFt,`${u.id} exit access travel`);
