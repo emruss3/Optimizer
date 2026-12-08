@@ -16,11 +16,12 @@ const view=collectOmApartmentFloorView(scene,buildStackParking(scene,elements,me
 const input:OmDeckInput={audience:'lp',address:'Example Apartments',schemeName:'Wrap fixture',revision:scene.identity.planRevision,zoning:null,acres:null,financials:null};
 
 describe('one apartment floor slide in the original OM',()=>{
-  it('draws the modeled floor plate, a representative apartment and the garage level',()=>{
-    expect(view?.svg).toContain('Typical residential floor');
-    expect(view?.svg).toContain('Garage ·');
-    expect(view?.svg.match(/<svg /g)).toHaveLength(4);
-    expect(view?.label).toContain('E elevator');
+  it('draws and identifies each physical residential floor without putting the separate garage under the tower',()=>{
+    expect(view?.residential).toBe(5);
+    expect(view?.svg.match(/data-floor="R[1-5] · Apartments"/g)).toHaveLength(5);
+    expect(view?.svg).not.toContain('data-floor="P1');
+    expect(view?.separateParking).toBeGreaterThan(0);
+    expect(view?.label).toContain('Exploded floor-by-floor view');
   });
 
   it.each(['lp','bank','ic','mezz','pref'] as const)('adds exactly one slide and never alters the original %s deck',audience=>{

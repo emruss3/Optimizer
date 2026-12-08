@@ -10,6 +10,7 @@
 import type { FinancialsResult } from '../api/planFinancials';
 import type { ProformaSources, RentComp } from '../finance/sources';
 import type { OmDeckInput, OmSlide } from './deckModel';
+import type { OmApartmentFloorView } from './apartmentFloorView';
 import {
   formatOmAddress, humanizeProduct, humanizeUnitType, marketShortName,
 } from './omCopy';
@@ -1733,9 +1734,34 @@ function platesSlide(
   };
 }
 
-export function apartmentFloorViewSlide(index: number, plate: {label:string;svg:string}): OmSlide {
-  return { ...platesSlide('floor_plans', index, 'Representative apartment floor views.',
-    [{label:plate.label,pic:{src:plate.svg}}], 'Concept layouts, not construction documents.'), title:'Apartment floor views' };
+export function apartmentFloorViewSlide(index: number, floor: OmApartmentFloorView): OmSlide {
+  const narrative = `Building ${floor.building}, shown floor by floor from the current site plan.`;
+  const note = floor.hasTestFit ? 'Typical apartment layouts repeat. Separation is illustrative.' : 'Floor plates only. Separation is illustrative.';
+  const x=9.15,w=3.57,l=x+.24,inner=w-.48;
+  const p:OmPrim[]=[
+    text(.61,.42,10,.25,`APPENDIX A${index} | FLOOR PLANS`,12,{bold:true,color:OM_ACCENT,track:1}),
+    headline(.61,.70,12.10,.86,48,'Exploded floor views'),
+    text(.61,1.58,12.10,.26,narrative,15,{bold:true}),
+    rect(.61,1.96,12.11,.025,OM_INK),
+    image(.61,2.10,8.35,4.60,{src:floor.svg},'contain'),
+    rect(x,2.14,w,4.48,OM_INK),
+    text(l,2.39,inner,.22,'THE BUILDING STACK',11,{bold:true,color:OM_GOLD,track:1}),
+    text(l,2.75,inner,.80,num(floor.residential),46,{face:'display',bold:true,color:OM_GOLD}),
+    text(l,3.54,inner,.32,'Residential levels',15,{bold:true,color:OM_WHITE}),
+    rect(l,4.02,inner,.012,OM_WHITE,.35),
+    ...((floor.parking||floor.separateParking) ? [
+      text(l,4.18,inner,.61,num(floor.parking||floor.separateParking),33,{face:'display',bold:true,color:OM_GOLD}),
+      text(l,4.80,inner,.31,floor.parking?'Parking levels in stack':'Parking levels in separate garage',13,{bold:true,color:OM_WHITE}),
+    ]:[]),
+    rect(l,5.36,.16,.16,'E9D9B8'),text(l+.26,5.31,inner-.26,.25,'Residential floor',12,{color:OM_WHITE}),
+    ...(floor.hasTestFit ? [rect(l,5.68,.16,.16,'AE8D75'),text(l+.26,5.63,inner-.26,.25,'Stair core',12,{color:OM_WHITE}),
+      rect(l,6.00,.16,.16,'768679'),text(l+.26,5.95,inner-.26,.25,'Elevator core',12,{color:OM_WHITE})]:[]),
+    ...(floor.parking ? [rect(l,6.29,.16,.16,'DBE5DE'),text(l+.26,6.24,inner-.26,.25,'Modeled parking slab',12,{color:OM_WHITE})]:[]),
+    rect(.61,6.87,12.11,.012,OM_GRID),
+    text(.61,6.96,9.2,.30,note,12,{color:OM_MUTED_TEXT}),
+    firmLine(),
+  ];
+  return {kind:'floor_plans',title:'Apartment floor views',narrative,plates:[floor],note,prims:p};
 }
 
 /** Full institutional LP slide list after the shared title slide. */

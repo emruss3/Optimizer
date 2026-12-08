@@ -17,6 +17,7 @@ import {
 import type { ProformaSources } from '../finance/sources';
 import { packHasImpressions, type OmHeroPack } from './omHero';
 import type { OmElevationPlate, OmFloorPlanPlate } from './omMedia';
+import type { OmApartmentFloorView } from './apartmentFloorView';
 import type { OmPrim } from './omPrims';
 
 /** What the plan on the sheet holds, for the property pages: every figure is the drawing's own. */
@@ -44,7 +45,7 @@ export interface OmDeckInput {
   stillDataUrl?: string | null;
   /** Schematic floor-plan plates from assigned concept homes (optional). */
   floorPlans?: OmFloorPlanPlate[] | null;
-  apartmentFloorView?: OmFloorPlanPlate | null;
+  apartmentFloorView?: OmApartmentFloorView | null;
   /** Catalogue elevation stills for assigned concept homes (optional). */
   elevations?: OmElevationPlate[] | null;
   financials: FinancialsResult | null;
