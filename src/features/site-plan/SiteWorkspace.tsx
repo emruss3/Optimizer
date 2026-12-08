@@ -2445,6 +2445,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               void fetchSfAiDesign(fid, opt).then(async ai => {
                 if (ai?.picked !== 'model') return;
                 if (!planRequests.isCurrent(ticket, fid)) return;
+                // only over the engine's default plan: a pattern the competition put on the sheet (0 24th Ave N: a
+                // 20-lot neighborhood plan over a 15-lot default) or the user's own choice is never replaced by fewer lots
+                if (sfV1ShownRef.current !== 'loop') return;
+                if ((ai.lots ?? 0) < (sfV1DefaultRespRef.current?.lots ?? 0)) return;
                 if (ownsPlan(planCommittedRef.current, engineElementsRef.current, elementsRef.current)) return;
                 const again = await fetchSfV1Plan(fid, opt);
                 if (!again || !planRequests.isCurrent(ticket, fid)) return;
