@@ -30,6 +30,21 @@ describe('the grading report', () => {
     expect(r.checks.find(c => c.id === 'pad.engine')).toBeUndefined();
     expect(r.reconciliation.find(x => x.label === 'Pads at the engine elevation')!.agrees).toBe(true);
     expect(r.costs.earthwork).toBe(Math.max(r.earthwork.cutCy, r.earthwork.fillCy) * 30);
+    // with a borrow rate, priced as the pro forma prices it: the cut as excavation, the net import as borrow
+    const priced = gradingReport({
+      existing, grade: { terrain: plane(finishedH), pads: new Map([['h1', 2]]), padList: [], profiles: [], walls: [] },
+      polygons: [house, drive], rates: { excavationCy: 30, wallFaceSf: 80, borrowCy: 15 },
+    });
+    const imported = Math.max(0, priced.earthwork.fillCy - priced.earthwork.cutCy);
+    expect(priced.costs.earthwork).toBe(Math.round(priced.earthwork.cutCy * 30 + imported * 15));
+    // a site with surplus cut pays per dump-truck load to export it
+    const cutHeavy = gradingReport({
+      existing: plane((_x, y) => y * 0.1 + 3), grade: { terrain: plane(finishedH), pads: new Map([['h1', 2]]), padList: [], profiles: [], walls: [] },
+      polygons: [house, drive], rates: { excavationCy: 30, wallFaceSf: 80, borrowCy: 15, haulLoad: 500, haulCyPerLoad: 10 },
+    });
+    const surplus = cutHeavy.earthwork.cutCy - cutHeavy.earthwork.fillCy;
+    expect(surplus).toBeGreaterThan(0);
+    expect(cutHeavy.costs.earthwork).toBe(Math.round(cutHeavy.earthwork.cutCy * 30 + Math.ceil(surplus / 10) * 500));
     expect(r.map.depthM.some(v => v < -0.5)).toBe(true);
   });
 

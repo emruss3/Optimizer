@@ -23,7 +23,7 @@ export interface GradingInput {
   engine?: EngineGradingSummary | null;
   name?: (id: string) => string;
   /** $ per CY of earthwork and per SF of retaining-wall face (the site cost set's rates) */
-  rates?: { excavationCy: number; wallFaceSf: number };
+  rates?: { excavationCy: number; wallFaceSf: number; borrowCy?: number; haulLoad?: number; haulCyPerLoad?: number };
   /** the property line, local metres: the limit of grading */
   site?: number[][];
 }
@@ -199,7 +199,11 @@ export function gradingReport(input: GradingInput): GradingReport {
       at: [(mid[0] + prev[0]) / 2, (mid[1] + prev[1]) / 2] as [number, number], topFt: round1(toFt(Math.max(...ws.map(w => w.topM)))), bottomFt: round1(toFt(Math.min(...ws.map(w => w.bottomM)))) };
   }).sort((a, b) => b.face_sf - a.face_sf);
   const moved = Math.max(earthwork.cutCy, earthwork.fillCy);
-  const costs = { earthwork: rates ? Math.round(moved * rates.excavationCy) : null, walls: rates ? wallGroups.reduce((t, w) => t + (w.cost ?? 0), 0) : null };
+  // as the pro forma prices it: the cut as excavation, the net import as borrow, surplus cut exported by the truckload
+  // (owner, 12-08: "You can export excess material if you need to. You just have to pay per load.")
+  const importCy = Math.max(0, earthwork.fillCy - earthwork.cutCy), exportCy = Math.max(0, earthwork.cutCy - earthwork.fillCy);
+  const exportCost = rates?.haulLoad != null && (rates.haulCyPerLoad ?? 0) > 0 ? Math.ceil(exportCy / rates.haulCyPerLoad!) * rates.haulLoad : 0;
+  const costs = { earthwork: rates ? Math.round(rates.borrowCy != null || rates.haulLoad != null ? earthwork.cutCy * rates.excavationCy + importCy * (rates.borrowCy ?? 0) + exportCost : moved * rates.excavationCy) : null, walls: rates ? wallGroups.reduce((t, w) => t + (w.cost ?? 0), 0) : null };
 
   const worstDrive = drives.reduce((m, d) => Math.max(m, d.maxGradePct), 0);
   const worstStreet = streetsOut.reduce((m, s) => Math.max(m, s.maxGradePct), 0);

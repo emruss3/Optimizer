@@ -842,8 +842,13 @@ export function gradeDesigned(
   }
   // exact at each point (a lattice would blend the curb into the gutter), remembered once asked
   const memo = new Map<number, number>();
+  // no grading off the property (owner, 12-08: "If you have to grade off the property, that means the site doesn't
+  // balance"): beyond the line the ground is the survey, except the street where it runs out to the public road; a
+  // tie-in cut off at the line is a step there, and the step becomes a wall
+  const siteRing = limits?.site && limits.site.length >= 3 ? limits.site : null;
   const shaped = (x: number, y: number): number => {
     if (x < gx0 || y < gy0 || x > gx1 || y > gy1) return survey.heightAt(x, y);
+    if (siteRing && !ringInside(x, y, siteRing) && !street(x, y).inside) return survey.heightAt(x, y);
     const key = Math.round(x * 100) * 4_000_037 + Math.round(y * 100);
     let h = memo.get(key);
     if (h === undefined) { h = designed(x, y); if (memo.size < 3_000_000) memo.set(key, h); }
@@ -977,9 +982,12 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
 
   const ground = roughGraded(survey, gx0, gx1, gy0, gy1, ROUGH_GRADE_RADIUS_M, limits);
   const onApron = apronAt(buildings, bBoxes);
+  const siteRing = limits?.site && limits.site.length >= 3 ? limits.site : null;
   const shaped = (x: number, y: number): number => {
     const e = ground(x, y);
     if (x < gx0 || x > gx1 || y < gy0 || y > gy1) return e;
+    // no grading off the property, except paving that runs out to the public road
+    if (siteRing && !ringInside(x, y, siteRing) && !pavedRings.some((r, i) => { const bb = pBoxes[i]!; return x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, r); })) return survey.heightAt(x, y);
     // Finished surfaces first: paved plane and level pads.
     if (hasPlane) {
       for (let i = 0; i < pavedRings.length; i++) {

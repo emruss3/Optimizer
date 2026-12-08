@@ -243,7 +243,6 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
   const r = state.report;
   const ew = r.earthwork;
   const failed = r.checks.filter(c => !c.pass);
-  const moved = Math.max(ew.cutCy, ew.fillCy);
   const tallest = r.wallGroups.reduce((m, w) => Math.max(m, w.height_ft), 0);
   const net = ew.netCy === 0 ? 'Balanced' : ew.netCy > 0 ? `${num(ew.netCy)} CY import` : `${num(-ew.netCy)} CY export`;
   // one row per lot: its pad and its driveway
@@ -260,7 +259,7 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
     ['Net', net, undefined],
     ['Disturbed', `${ew.disturbedAcres} ac`, r.site ? `of ${r.site.acres} ac site` : undefined],
     ['Retaining walls', String(r.wallGroups.length), r.wallGroups.length ? `tallest ${tallest} ft` : undefined],
-    ['Earthwork cost', money(r.costs.earthwork), r.costs.earthwork == null ? 'priced when the pro forma runs' : `${num(moved)} CY moved`],
+    ['Earthwork cost', money(r.costs.earthwork), r.costs.earthwork == null ? 'priced when the pro forma runs' : ew.fillCy > ew.cutCy ? 'cut + imported fill' : ew.cutCy > ew.fillCy ? 'cut + export loads' : 'cut, balanced'],
   ];
   return (
     <div className="mx-auto max-w-[1500px] space-y-4 p-4 text-sm text-slate-800" data-testid="grading-panel">
@@ -292,7 +291,7 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900" data-testid="grading-ties">
         <span className="font-semibold">One graded surface{sheet?.revision ? `, revision ${sheet.revision}` : ''}:</span>
         <span>✓ 2D plan (Layers → Grading)</span><span>✓ 3D model</span>
-        <span>✓ Pro forma earthwork {num(moved)} CY, the larger of cut and fill</span>
+        <span>✓ Pro forma earthwork: {num(ew.cutCy)} CY cut{ew.fillCy > ew.cutCy ? ` + ${num(ew.fillCy - ew.cutCy)} CY imported fill` : ew.cutCy > ew.fillCy ? ` + ${num(ew.cutCy - ew.fillCy)} CY exported by the truckload` : ', balanced'}</span>
         {r.wallGroups.length ? <span>✓ Retaining walls {num(r.wallGroups.reduce((t, w) => t + w.face_sf, 0))} SF of face</span> : null}
       </p>
       <div className={wide ? 'grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]' : 'space-y-4'}>
@@ -313,7 +312,12 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
               <tr className="border-t border-slate-100"><td className="py-1.5 pr-3">Lots, pads and drives</td><td className={td}>{num(ew.cutCy - ew.streetCutCy)} CY</td><td className={td}>{num(ew.fillCy - ew.streetFillCy)} CY</td><td className={td}>{num(ew.netCy - (ew.streetFillCy - ew.streetCutCy))} CY</td></tr>
               <tr className="border-t-2 border-slate-300 font-semibold"><td className="py-1.5 pr-3">Total</td><td className={td}>{num(ew.cutCy)} CY</td><td className={td}>{num(ew.fillCy)} CY</td><td className={td}>{net}</td></tr>
             </tbody></table>
-            <p className="mt-1 text-[11px] text-slate-500">Net is fill less cut: positive is soil brought in. Measured on a {ew.cellFt}-ft grid.</p>
+            <p className="mt-2 text-xs text-slate-700" data-testid="grading-haul">{ew.fillCy > ew.cutCy
+              ? <>The site does not balance: <b>{num(ew.fillCy - ew.cutCy)} CY of fill is imported</b>, priced as borrow (TDOT 203-03) beside the cut (excavation, TDOT 203-01).</>
+              : ew.cutCy > ew.fillCy
+                ? <>The site does not balance: <b>{num(ew.cutCy - ew.fillCy)} CY of surplus cut is exported</b> by dump truck, priced per load in the pro forma, beside the cut (excavation, TDOT 203-01).</>
+                : <>The cut and fill balance on the site.</>}</p>
+            <p className="mt-1 text-[11px] text-slate-500">Net is fill less cut: positive is soil brought in. Grading stays on the property. Measured on a {ew.cellFt}-ft grid.</p>
           </Section>
           <Section title={`Design checks · ${failed.length ? `${failed.length} to review` : 'all pass'}`}>
             <table className="w-full text-xs" data-testid="grading-checks"><thead><tr><th className={th}>Status</th><th className={th}>Check</th><th className={th}>Result</th><th className={th}>Standard</th></tr></thead><tbody>

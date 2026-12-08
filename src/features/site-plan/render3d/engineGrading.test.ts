@@ -38,3 +38,18 @@ describe('the engine grading in the 3D', () => {
     expect((flat.walls ?? []).filter(w => w.path[0]![0] === 11)).toHaveLength(0);
   });
 });
+
+// owner, 12-08: "If you have to grade off the property, that means the site doesn't balance"
+describe('grading stays on the property', () => {
+  it('leaves the ground beyond the property line as surveyed, even beside a pad set at the line', () => {
+    const site = box(-20, -20, 30, 40); // the property line runs along the pad's east wall (x = 10)
+    const open = gradeSite(slope, [{ id: 'a', ring: box(0, 0, 10, 10) }], [], [], { padFt: { a: 404 } });
+    const held = gradeSite(slope, [{ id: 'a', ring: box(0, 0, 10, 10) }], [], [], { padFt: { a: 404 } }, { site });
+    // without the limit the pad's tie-in reaches past the line; with it the ground there is the survey
+    expect(Math.abs(open.terrain.heightAt(12, 5) - slope.heightAt(12, 5))).toBeGreaterThan(0.05);
+    expect(held.terrain.heightAt(12, 5)).toBe(slope.heightAt(12, 5));
+    expect(held.terrain.heightAt(30, 5)).toBe(slope.heightAt(30, 5));
+    // the pad itself is still level inside the property
+    expect(held.terrain.heightAt(5, 5)).toBeCloseTo(open.terrain.heightAt(5, 5), 6);
+  });
+});

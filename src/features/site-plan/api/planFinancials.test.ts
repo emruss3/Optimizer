@@ -29,6 +29,19 @@ describe('financialsPlan retaining-wall metrics', () => {
   });
 });
 
+describe('earthwork that does not balance (owner, 12-08)', () => {
+  it('sends the cut and fill with the cut-and-borrow switch, so the import or export is priced', () => {
+    const plan = financialsPlan({ kind: 'sf', units: 24, streetFt: 1683, earthworkCy: 15766, earthworkCutCy: 9052, earthworkFillCy: 15766 })!;
+    expect(plan.earthwork_pricing).toBe('cut_and_borrow');
+    expect(plan.metrics).toMatchObject({ earthwork_cy: 15766, earthwork_cut_cy: 9052, earthwork_fill_cy: 15766 });
+  });
+  it('leaves a plan without cut and fill priced as before', () => {
+    const plan = financialsPlan({ kind: 'sf', units: 24, earthworkCy: 15766 })!;
+    expect(plan.earthwork_pricing).toBeUndefined();
+    expect(plan.metrics).not.toHaveProperty('earthwork_cut_cy');
+  });
+});
+
 describe('selected-house pricing', () => {
   const makePlan = (area: number, unassignedHomes = 4) => financialsPlan({
     kind: 'sf', units: 1 + unassignedHomes,
