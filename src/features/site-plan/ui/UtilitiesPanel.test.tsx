@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import UtilitiesPanel from './UtilitiesPanel';
+import type { GradingReport } from '../render3d/gradingReport';
+import { utilitiesPlan } from '../render3d/utilitiesPlan';
+import type { StreetProfile } from '../render3d/streetDesign';
+
+const pts: Array<[number, number]> = Array.from({ length: 11 }, (_, i) => [i * 10, 0]);
+const street: StreetProfile = { id: 's1', pts, s: pts.map(p => p[0]), ground: pts.map(() => 2), design: pts.map(p => 2 - p[0] * 0.02), maxGrade: 0.02, minK: null, flatM: 0, junctions: [] };
+const plan = utilitiesPlan({ profiles: [street], streets: [[[0, -5], [100, -5], [100, 5], [0, 5]]], zeroFt: 500,
+  homes: [{ id: 'sfv1-pad-1', label: 'Belmont Terrace', floorM: 2.5, ring: [[20, 15], [30, 15], [30, 27], [20, 27]] }] });
+const report = {
+  map: { x0: -10, y0: -20, cellM: 2, nx: 70, ny: 30, depthM: new Float32Array(2100), existingFt: new Float32Array(2100), finishedFt: new Float32Array(2100) },
+  outlines: [], walls: [], wallGroups: [], streetArrows: [],
+} as unknown as GradingReport;
+
+describe('the Utilities view', () => {
+  it('shows the takeoff, the gravity check, the costs at the cost set prices, and says the pro forma does not itemize them yet', () => {
+    render(<UtilitiesPanel state={{ status: 'done', report, plan, rates: { sewer_main_lf: { value: 125 } }, sitework: { perLot: 39097, lots: 24 } }} sheet={{ address: '2601 OSAGE ST', revision: 'd555fc98' }} />);
+    expect(screen.getByTestId('utilities-totals').textContent).toMatch(/Sewer main.*328 LF/);
+    expect(screen.getByTestId('utilities-checks').querySelector('[data-check="sewer.gravity"]')?.getAttribute('data-pass')).toBe('true');
+    expect(screen.getByTestId('utilities-costs').textContent).toMatch(/\$41,000/);
+    expect(screen.getByTestId('utilities-ties').textContent).toMatch(/\$39,097 per lot/);
+    expect(screen.getByTestId('utilities-laterals').textContent).toMatch(/Belmont Terrace.*gravity/);
+  });
+
+  it('says when the utilities cannot be laid out', () => {
+    render(<UtilitiesPanel state={{ status: 'error', reason: 'no survey of the ground for this parcel' }} />);
+    expect(screen.getByTestId('utilities-error').textContent).toMatch(/no survey/);
+  });
+});

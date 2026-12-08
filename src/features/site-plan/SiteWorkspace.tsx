@@ -1,4 +1,5 @@
 import GradingPanel, { type GradingState } from './ui/GradingPanel';
+import UtilitiesPanel, { type UtilitiesState } from './ui/UtilitiesPanel';
 import { apartmentFloorplateBrief, type ApartmentFloorplateBrief } from './api/apartmentFloorplateBrief';
 import { apartmentFitTakeoff } from './render3d/apartmentFitTakeoff';
 import { unitCap, rezoneUnitCap } from './ui/overviewLimits';
@@ -266,7 +267,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   massingRef.current = massingProg;
   const { status, envelope, rpcMetrics, edgeClassifications, error: envelopeError } = useBuildableEnvelope(parcel, frontage?.primary?.bearing_deg ?? null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [viewMode, setViewMode] = useState<'2d' | '3d' | 'grading'>('2d');
+  const [viewMode, setViewMode] = useState<'2d' | '3d' | 'grading' | 'utilities'>('2d');
   const [violations, setViolations] = useState<FeasibilityViolation[]>([]);
   // Workspace shell (3b): the canvas is the workspace — parameters live in a
   // collapsible left rail, reporting in tabs docked under the canvas.
@@ -4566,12 +4567,22 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return excavationCy != null && wallFaceSf != null ? { excavationCy, wallFaceSf, ...(borrowCy != null ? { borrowCy } : {}),
       ...(haul?.rate != null && haulCyPerLoad ? { haulLoad: haul.rate, haulCyPerLoad } : {}) } : undefined;
   }, [pricedFin]);
-  const gradingWanted = viewMode === 'grading' || (showGrading && viewMode === '2d');
+  const gradingWanted = viewMode === 'grading' || viewMode === 'utilities' || (showGrading && viewMode === '2d');
+  // the Utilities view: water, sewer and electric laid out on the same graded surface (owner, 12-08)
+  const [utilitiesState, setUtilitiesState] = useState<UtilitiesState>({ status: 'idle' });
+  const siteworkAllowance = useMemo(() => {
+    const line = pricedFin?.budget?.find(l => /^sitework$/i.test(l.line));
+    return line?.rate != null && line.qty ? { perLot: line.rate, lots: line.qty } : null;
+  }, [pricedFin]);
   useEffect(() => {
     if (!gradingWanted) return;
-    if (!scene || !topo) { setGradingLayer(null); setGradingState({ status: 'error', reason: topo ? 'no plan on the sheet' : 'no survey of the ground for this parcel' }); return; }
+    if (!scene || !topo) {
+      const reason = topo ? 'no plan on the sheet' : 'no survey of the ground for this parcel';
+      setGradingLayer(null); setGradingState({ status: 'error', reason }); setUtilitiesState({ status: 'error', reason }); return;
+    }
     let live = true;
     setGradingState({ status: 'loading' });
+    if (viewMode === 'utilities') setUtilitiesState({ status: 'loading' });
     (async () => {
       try {
         const [{ gradeMassingSite }, { gradingReport }, { gradingOverlay }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/gradingReport'), import('./render3d/gradingOverlay'), sheetModelData()]);
@@ -4587,14 +4598,28 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         });
         if (import.meta.env.DEV) (window as unknown as { __gradingReport?: unknown }).__gradingReport = report;
         if (live) setGradingState({ status: 'done', report });
+        if (viewMode === 'utilities') {
+          const [{ utilitiesPlan }, { fetchSiteRates }] = await Promise.all([import('./render3d/utilitiesPlan'), import('./api/siteRates')]);
+          const ringOf = (q: { polygon: number[][][] }) => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
+          const label = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, '');
+          const plan = utilitiesPlan({
+            profiles: grade.profiles ?? [],
+            streets: data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ringOf).filter(r => r.length >= 3),
+            homes: data.polygons.filter(q => q.building && q.id && (!q.siteSurface || q.detached || /-pad-\d+$/.test(String(q.id)))).map(q => ({ id: String(q.id), label: label(String(q.id)), ring: ringOf(q), floorM: grade.pads.get(String(q.id)) ?? null })).filter(h => h.ring.length >= 3),
+            zeroFt: data.terrain.zeroFt,
+          });
+          const rates = await fetchSiteRates();
+          if (live) setUtilitiesState({ status: 'done', report, plan, rates: rates?.rates ?? null, sitework: siteworkAllowance });
+        }
         const fromLocal = data.fromLocal;
         if (live) setGradingLayer(fromLocal ? gradingOverlay(report, p => fromLocal(p)) : null);
       } catch (err) {
-        if (live) setGradingState({ status: 'error', reason: err instanceof Error ? err.message : String(err) });
+        const reason = err instanceof Error ? err.message : String(err);
+        if (live) { setGradingState({ status: 'error', reason }); setUtilitiesState({ status: 'error', reason }); }
       }
     })();
     return () => { live = false; };
-  }, [gradingWanted, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates]);
+  }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance]);
   useEffect(() => {
     if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
     const fid = contextOgcFid;
@@ -5876,6 +5901,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               Grading
             </button>
           )}
+          {!classicDrawing && scene && topo && (
+            // water, sewer and electric beside the grading (owner, 12-08: "We should add a utilities plan next to grading")
+            <button type="button" data-testid="view-utilities" onClick={() => setViewMode('utilities')} aria-pressed={viewMode === 'utilities'}
+              title="Water, sanitary sewer and electric laid out from the plan's streets and homes, with a gravity check and quantities"
+              className={`px-4 py-1.5 border-l border-gray-300 ${viewMode === 'utilities' ? 'bg-blue-50 text-blue-700 font-semibold' : 'bg-white text-gray-800 hover:bg-gray-50'}`}>
+              Utilities
+            </button>
+          )}
           <div className="relative border-l border-gray-300">
             <button type="button" onClick={() => setLayersOpen(o => !o)} aria-expanded={layersOpen} data-testid="layers-menu"
               className={`px-4 py-1.5 rounded-r-lg ${showTopo || showSeed || showGrading ? 'bg-blue-50 text-blue-700' : 'bg-white text-gray-800 hover:bg-gray-50'}`}>
@@ -6506,7 +6539,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               <ProgressRing label="Redrawing the plan" typicalMs={12000} size={44} testid="canvas-progress" />
             </div>
           )}
-          {viewMode === 'grading' ? (
+          {viewMode === 'utilities' ? (
+            <div className="h-full overflow-auto bg-white pt-10" data-testid="utilities-view"><UtilitiesPanel state={utilitiesState} wide sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null }} /></div>
+          ) : viewMode === 'grading' ? (
             <div className="h-full overflow-auto bg-white pt-10" data-testid="grading-view"><GradingPanel state={gradingState} wide sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null }} /></div>
           ) : viewMode === '3d' ? (
             // its own key: React would otherwise keep the boundary instance
