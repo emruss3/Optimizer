@@ -423,3 +423,26 @@ the middle, which ran a slope through both pads and drew no wall.
 - Not recorded as an engine release: `fn_plan_proforma` is not in the release recorder's set. `fn_sf_v1_finish` shows
   as changed since its release; that is another session's work, left for it to record.
 - Tests: `render3d/engineGrading.test.ts`, `api/sfV1Grading.test.ts`.
+
+## 2026-12-07 — Rear setback in the engine's house fit; stoop, walk and front planting
+
+- **Engine (live, release `sf-house-rear-setback-1`):** `fn_sf_v1_house_fit` held one clearance (4.5 ft in R6) from every
+  lot edge, so a deep house could run into the rear yard. With `house_rear_setback` (now default on) the house keeps the
+  rear setback minus 0.5 ft from each rear lot line.
+  - Rear lines are judged from the street: lot edges facing away from the direction from the driveway's street end to
+    the pad, and beyond the pad. Judged from the house's front, a side line was taken for the rear on 594571, and it
+    lost its house.
+  - 667753: houses 112 → 112; houses closer than 19.5 ft to the rear line on the 52 four-sided lots 13 → 0.
+  - 594571 keeps Elm Bend; 675423 keeps its 3 houses. Checked through PostgREST with the anon key.
+  - The release also records `fn_sf_v1_finish` as another session left it: its changes came in through its own
+    migrations (`sf_v1_finish_pass_live`, `sf_v1_finish_anon_access`). Drift is empty.
+- **Stoop and walk:**
+  - A home whose model carries no porch floor (the Middle Tennessee exterior studies) gets a concrete stoop under its
+    door: 8 ft wide across the porch, or 5 x 4 ft.
+  - The entry walk is 4 ft wide, straight out from the door, then square across to the drive. It was 3.5 ft, on the
+    diagonal from a short stub.
+  - A placed home's stoop, walk or drive is no longer read as a street by the next home's fit. It had been, and it cut
+    Brittany Park from 9 homes to 1 in testing.
+- **Planting:** `foundationBeds` lays a 1.2 m mulch bed with shrubs every 0.9 m along each home's front wall, returns
+  of 3.2 m down the side walls, and a planted island in the front yard at the corner away from the drive. Beds stop at
+  anything paved or built.

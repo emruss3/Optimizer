@@ -270,7 +270,8 @@ function fitHome(
   const pavedWays = local.filter(
     ({ el }) =>
       el.type === 'road' ||
-      (el.type === 'circulation' && !/walk|sidewalk|driveway/i.test(el.name)) ||
+      // a house's own stoop, walk or drive is not a street
+      (el.type === 'circulation' && !/walk|sidewalk|driveway|stoop/i.test(el.name) && el.properties.kind !== 'walk' && el.properties.kind !== 'driveway') ||
       el.type === 'parking-aisle',
   );
   const mappedStreets = pavedWays.map((o) => o.poly);
@@ -295,7 +296,7 @@ function fitHome(
     rearLanes = alleys.filter((lane) => connectedWays.has(lane));
     if (!rearLanes.length) return { reason: 'No drawn alley connects to the street for this rear-load study.' };
   }
-  const walks = local.filter(({ el }) => /^(walk|sidewalk|footpath)/i.test(el.name)).map((o) => o.poly);
+  const walks = local.filter(({ el }) => /^(walk|sidewalk|footpath|stoop)/i.test(el.name)).map((o) => o.poly);
   const accessBands = local
     .filter(
       ({ el }) => el.properties.kind === 'row' || el.name === 'Access easement' || el.name === 'Right-of-way',
@@ -496,7 +497,7 @@ function fitHome(
       if (site && occupied.some((p) => !footprintInside(p, site))) continue;
       if (occupied.some((p) => conflicts(p, [...allParts, ...accessBands, ...streets]))) continue;
       if ([...accessSolids, ...porches].some((p) => conflicts(p, keptDrives))) continue;
-      const paths: Array<{ poly: Poly; kind: 'driveway' | 'walk' | 'pad' | 'court' }> = [];
+      const paths: Array<{ poly: Poly; kind: 'driveway' | 'walk' | 'pad' | 'court' | 'stoop' }> = [];
       const blocked = (path: Poly) =>
         (routeLimit && area(polygonClipping.difference(path, routeLimit)) > 0.09) ||
         conflicts(path, [...routeObstacles, ...accessSolids]);
@@ -592,18 +593,36 @@ function fitHome(
       const porch = h.porches.find(
         (p) => en[0] >= p.rect[0] && en[0] <= p.rect[0] + p.rect[2] && en[1] === p.rect[1] + p.rect[3],
       );
-      const threshold = pt([en[0], porch ? porch.rect[1] : en[1]]),
+      // A home whose model carries no porch floor (the Middle Tennessee exterior studies) gets a concrete stoop under its
+      // door: across the porch, 8 ft wide, where the entry stands out in front of the house, else a 5 x 4 ft stoop (owner,
+      // 12-07: "the stoop/sidewalk doesn't match" - the porch posts stood on the lawn and the walk began short of them).
+      const deepPorch = en[1] < -0.5;
+      const stoopFrontY = deepPorch ? en[1] : -4;
+      const stoopW = deepPorch && -en[1] > 5 ? 8 : 5;
+      let stoop: Poly | null = h.exteriorAsset && !porch ? poly(rect([en[0] - stoopW / 2, stoopFrontY, stoopW, -stoopFrontY])) : null;
+      // steps and a stoop may stand in the front yard; only the lot, the route obstacles and the house's own walls bar one
+      if (stoop && blocked(stoop)) stoop = null;
+      const threshold = pt([en[0], stoop ? stoopFrontY : porch ? porch.rect[1] : en[1]]),
         front = direction(axis, entry.face),
         landing = add(threshold, scale(front, 2.4));
       const nearestWalk = closest(landing, requiresAlley ? walkTarget : [...walkTarget, ...paths.map((p) => p.poly)]);
       if (nearestWalk.distance > 90) continue;
       const target = nearestWalk.point;
       if (requiresAlley && dot(diff(target, landing), front) < -0.06) continue;
-      const walk = segmentRect(threshold, landing, 3.5);
-      const end = dist(landing, target) > 0.5 ? segmentRect(landing, target, 3.5) : null;
-      if (blocked(walk) || (end && blocked(end))) continue;
-      paths.push({ poly: walk, kind: 'walk' });
-      if (end) paths.push({ poly: end, kind: 'walk' });
+      // a 4-ft walk straight out from the door, then square across to the drive or walk it meets (it used to run 3.5 ft
+      // wide on the diagonal from a short stub)
+      const WALK_FT = 4;
+      const out = dot(diff(target, threshold), front);
+      const corner = out > 2.4 ? add(threshold, scale(front, out)) : landing;
+      const squared = [
+        segmentRect(threshold, add(corner, scale(front, WALK_FT / 2)), WALK_FT),
+        ...(dist(corner, target) > 0.5 ? [segmentRect(corner, add(target, scale(unit(diff(target, corner)), 0.5)), WALK_FT)] : []),
+      ];
+      const direct = [segmentRect(threshold, landing, 3.5), ...(dist(landing, target) > 0.5 ? [segmentRect(landing, target, 3.5)] : [])];
+      const legs = squared.every(l => !blocked(l)) ? squared : direct;
+      if (legs.some(blocked)) continue;
+      if (stoop) paths.push({ poly: stoop, kind: 'stoop' });
+      for (const leg of legs) paths.push({ poly: leg, kind: 'walk' });
       const geometry = (g: Poly): Element['geometry'] => ({
         type: 'Polygon',
         coordinates: g.map((r) => r.map((p) => frame.fromFeet(p))),
@@ -716,9 +735,9 @@ function fitHome(
           : [path.poly];
         for (const [j, part] of pieces.entries())
           if (area([part]) > 0.2) {
-            const walk = path.kind === 'walk';
+            const walk = path.kind === 'walk' || path.kind === 'stoop';
             additions.push(
-              extra('path-' + i + '-' + j, walk ? 'Walk' : 'Driveway', 'circulation', part, {
+              extra('path-' + i + '-' + j, path.kind === 'stoop' ? 'Stoop' : walk ? 'Walk' : 'Driveway', 'circulation', part, {
                 kind: walk ? 'walk' : 'driveway',
                 ...(path.kind === 'court' ? { homeManeuveringCourt: true } : {}),
                 styleOverride: true,

@@ -11,6 +11,7 @@ import fixture from '../api/__fixtures__/brightwood-594571.json';
 import { sfV1ToElements, type SfV1Response } from '../api/sfV1Plan';
 import { placeStarterHomesWithReport } from './starterHomes';
 import { residentialHomes } from './placement';
+import { findHome } from './originalDesigns';
 import { createGroundFrame } from '../scene/frame';
 
 const plan = () => sfV1ToElements(fixture as unknown as SfV1Response).elements;
@@ -52,5 +53,19 @@ describe('one lot on a public frontage (3004 Brightwood Ave)', () => {
     const nearest = Math.min(...house.map(p => segDist(p, edge[0], edge[1])));
     expect(nearest).toBeGreaterThanOrEqual(20);
     expect(nearest).toBeLessThan(36);
+  });
+});
+
+describe('the entry of a home whose model carries no porch floor (owner, 12-07: "the stoop/sidewalk doesn\'t match")', () => {
+  it('gets a concrete stoop under its door and a 4-ft walk from it to the drive', () => {
+    const base = plan();
+    const lot = base.find(e => e.id.startsWith('sfv1-lot-'))!;
+    const res = placeStarterHomesWithReport(base, lot.geometry, { stories: 3 });
+    const house = residentialHomes(res.elements)[0]!;
+    expect(findHome(house.properties.housingDesignId)?.exteriorAsset).toBeTruthy();
+    const stoop = res.elements.find(e => e.name === 'Stoop' && e.id.startsWith(house.id));
+    expect(stoop?.properties.kind).toBe('walk');
+    const walks = res.elements.filter(e => e.name === 'Walk' && e.id.startsWith(house.id));
+    expect(walks.length).toBeGreaterThan(0);
   });
 });
