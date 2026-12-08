@@ -76,3 +76,21 @@ export const WARWICK_COORDINATED_PLAN: PortfolioFloorPlan = {
   note:'Original five-bedroom Tudor. The two-storey west wing and upper rear connector follow this plan; the right garage gable is single-storey with an unoccupied roof volume. Vehicle access opens inward to the court. The entry walk is separate. The Warfield listing is a design reference, not an as-built drawing.',
   floors:[main,upper],
 };
+
+/** Source-informed roof geometry over the garage bay, not an occupied story.
+ * The listing shows an optional expandable room here, but gives no elevations.
+ * These are authored roof dimensions in feet, not surveyed source dimensions. */
+export const WARWICK_GARAGE_ROOF = {
+  box: [54.6,-16.2,80.6,11.3],
+  eave: 13.05,
+  ridge: 31.55,
+  dormer: { span: [58.0,77.1], front: -11.7, back: -3.15, head: 26.7, sill: 21.05 },
+  courtLight: { span: [-4.7,-2.4], sill: 17.8, head: 23.05 },
+  approach: { court: [28.8,-13.6,54.6,10.46], driveCenter:40, driveWidth:15 },
+} as const;
+
+export const WARWICK_ROOF_COORDINATED_PLAN: PortfolioFloorPlan = {
+  ...WARWICK_COORDINATED_PLAN,
+  revision: 8,
+  note: 'Original five-bedroom Tudor. The garage wing has a court-facing cross-gable and a street-facing shed dormer over unfinished roof space. Neither the garage nor its roof space is counted as conditioned floor area. The finished floor plans, inward garage opening and separate entry keep their dimensions.',
+};

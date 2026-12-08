@@ -15,13 +15,22 @@ import measured from './measuredHomeAreas.json';
 export const GARAGE_DEPTH_FT = 22;
 
 /** The model measurements (scripts/housing/measure-home-areas.ts), by model file, with each file's sha256. */
-const MEASURED = (measured as { models: Record<string, { sha256: string; heatedSf: number; groundSf: number; upperSf: number }> }).models;
+const MEASURED = (measured as { models: Record<string, { sha256: string; heatedSf: number; groundSf: number; upperSf: number; method?: string }> }).models;
 
 /** Heated SF measured from an authored-exterior home's model (its released file, checked by sha256), or null for a
  *  home that has none: a drawn home's area comes from its rooms instead. */
-export function measuredHeatedSf(h: HomeDesign): number | null {
+function measurementForMesh(h: HomeDesign) {
   const ext = h.exteriorAsset;
   if (!ext) return null;
   const m = MEASURED[`${ext.slug}-v${authoredHomeRevision(h)}`];
-  return m && m.sha256 === ext.sha256 && m.heatedSf > 0 ? m.heatedSf : null;
+  return m && m.sha256 === ext.sha256 && m.heatedSf > 0 ? m : null;
+}
+
+export function measuredHeatedSf(h: HomeDesign): number | null {
+  return measurementForMesh(h)?.heatedSf ?? null;
+}
+
+/** An estimate from roof coverage is not evidence of a physical floor plate. */
+export function hasMeasuredFloorPlates(h: HomeDesign): boolean {
+  return measurementForMesh(h)?.method === 'mesh-slabs';
 }

@@ -5,7 +5,7 @@ const o=(kind:'window'|'entry'|'garage',x1:number,x2:number,y:number)=>({kind,x1
 const side=(x:number,y1:number,y2:number)=>({...o('window',y1,y2,x),axis:'y'} as const);
 const rear=38.64;
 const stairs:Box=[13.2,12,17.35,24];
-export const DOGWOOD_COORDINATED_PLAN:PortfolioFloorPlan={
+export const DOGWOOD_COORDINATED_PLAN_V7:PortfolioFloorPlan={
   revision:7,
   note:'Original two-story, four-bedroom design resized around the Landon model’s published area. A study and quiet main-level primary suite sit beside an open kitchen, dining and family room. The stair aligns with three windowed bedrooms and two lofts upstairs. The recessed entry and two independent garage doors preserve the traditional three-bay street composition.',
   floors:[{
@@ -57,3 +57,6 @@ export const DOGWOOD_COORDINATED_PLAN:PortfolioFloorPlan={
     ],
   }],
 };
+
+/** Street finish update. Floor outline, rooms, windows and drive access are unchanged. */
+export const DOGWOOD_COORDINATED_PLAN: PortfolioFloorPlan = { ...DOGWOOD_COORDINATED_PLAN_V7, revision: 8 };

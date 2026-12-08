@@ -1,5 +1,7 @@
 /** Export current model coordinates for the independent Blender aperture probe. */
 import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { roomEnvelopeSchedule } from './roomEnvelopeSchedule';
 import { PORTFOLIO_PLACEMENT_DESIGNS } from '../../../src/features/site-plan/housing/portfolioPlacement';
 import { portfolioPlanForRevision, type StudyOpening } from '../../../src/features/site-plan/housing/portfolioFloorPlans';
 import { planWalls, portfolioMeasurement, type PlanWall } from '../../../src/features/site-plan/housing/portfolioMeasurement';
@@ -22,7 +24,14 @@ const all=PORTFOLIO_PLACEMENT_DESIGNS.map(home=>{
       ...(floor.accessory??[]).flatMap(a=>a.openings.map((o,index)=>aperture(o,planWalls([a.box]),index,a.label))),
     ];
   });
+  const roomFloors=roomEnvelopeSchedule(home,plan);
   return {slug:asset.slug,revision,name:home.name,sha256:asset.sha256,conditionedSf:takeoff.conditionedSf,
-    storyCount:plan.floors.length,openingCount:openings.length,openings};
+    storyCount:plan.floors.length,openingCount:openings.length,openings,
+    roomFloors,
+    roomScheduleSha256:createHash('sha256').update(JSON.stringify(roomFloors)).digest('hex'),
+    wallRuns:takeoff.floors.flatMap((floor,i)=>floor.walls.map(wall=>({
+      ...wall,i,z:home.heights.slice(0,i).reduce((sum,h)=>sum+h,0),height:home.heights[i],
+    }))),
+  };
 });
 writeFileSync(output,JSON.stringify(all,null,2)+'\n');

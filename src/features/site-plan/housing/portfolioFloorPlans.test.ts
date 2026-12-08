@@ -72,7 +72,7 @@ describe('exterior-linked schematic floor plans', () => {
   it('schedules Lockwood’s rear kitchen entry and keeps six rear panes at their model positions', () => {
     const study = PORTFOLIO_FLOOR_PLANS.br01!;
     const [main, upper] = study.floors;
-    expect(study.revision).toBe(5);
+    expect(study.revision).toBe(7);
     expect(main.openings).toContainEqual({ kind: 'entry', x1: 42.6, x2: 46.2, y: 36.1, rear: true });
     for (const floor of [main, upper]) {
       expect(floor.openings.filter(o => o.kind === 'window' && o.y > 30).map(o => o.y)).toEqual([31, 36.1, 38.15]);
@@ -81,7 +81,7 @@ describe('exterior-linked schematic floor plans', () => {
   it('draws both modeled Conar entries and two suites on the main floor', () => {
     const study = PORTFOLIO_FLOOR_PLANS.fr01!;
     const [main, upper] = study.floors;
-    expect(study.revision).toBe(5);
+    expect(study.revision).toBe(7);
     expect(upper.openings).toContainEqual({ kind: 'window', x1: 26.9, x2: 29.2, y: -1.15 });
     expect(main.openings.filter(o => o.kind === 'entry')).toEqual([
       { kind: 'entry', x1: 29.65, x2: 33.45, y: -1.15 },

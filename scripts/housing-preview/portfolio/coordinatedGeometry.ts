@@ -1,6 +1,7 @@
 /** Export the exact plan geometry consumed by the Blender builder. Run with vite-node. */
 import { createHash } from 'node:crypto';
 import { portfolioPlanForRevision, type Box, type StudyFloor } from '../../../src/features/site-plan/housing/portfolioFloorPlans';
+import { WARWICK_GARAGE_ROOF } from '../../../src/features/site-plan/housing/warwickCoordinatedFloorPlan';
 import { measureStudyFloor, planArea } from '../../../src/features/site-plan/housing/portfolioMeasurement';
 
 const inside=(x:number,y:number,rects:readonly Box[]) => rects.some(([a,b,c,d])=>x>a&&x<c&&y>b&&y<d);
@@ -27,10 +28,10 @@ export const COORDINATED_FLOOR_LEVELS={
   mj01:[0,10.4,20.55],
 } as const;
 
-export function coordinatedGeometry(slug:keyof typeof COORDINATED_FLOOR_LEVELS, revision = slug==='gh02'?'8':'7') {
+export function coordinatedGeometry(slug:keyof typeof COORDINATED_FLOOR_LEVELS, revision = '8') {
   const plan=portfolioPlanForRevision(slug,revision);
   if (!plan) throw Error(`No floor plan for ${slug} revision ${revision}`);
-  const bands=slug==='gh02' && revision==='8' ? [0,11,21.4,31.8] as const : COORDINATED_FLOOR_LEVELS[slug];
+  const bands=slug==='gh02' && Number(revision)>=8 ? [0,11,21.4,31.8] as const : COORDINATED_FLOOR_LEVELS[slug];
   const floors=plan.floors.map((floor,i)=>{
     const {walls,unregisteredOpenings,conditionedSf,garageSf,otherUnconditionedSf}=measureStudyFloor(floor);
     if (unregisteredOpenings.length) throw Error(JSON.stringify({slug,i,unregisteredOpenings}));
@@ -40,6 +41,6 @@ export function coordinatedGeometry(slug:keyof typeof COORDINATED_FLOOR_LEVELS, 
     }
     return {z:bands[i]!,top:bands[i+1]!,walls,slabs,openings:floor.openings,porches:floor.porch??[],conditionedSf,garageSf,otherUnconditionedSf};
   });
-  const geo={slug,revision,floors};
+  const geo={slug,revision,floors,...(slug==='gh01' && Number(revision)>=8?{garageRoof:WARWICK_GARAGE_ROOF}:{})};
   return {...geo,planFingerprint:createHash('sha256').update(JSON.stringify(geo)).digest('hex')};
 }

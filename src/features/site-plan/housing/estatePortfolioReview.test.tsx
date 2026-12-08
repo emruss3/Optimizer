@@ -5,7 +5,7 @@ import OriginalHomePortfolio from './OriginalHomePortfolio';
 
 afterEach(cleanup);
 describe('estate portfolio revisions', () => {
-  it.each([['Harpeth','Harpeth Manor','br02','5'],['Paddock','Paddock Courtyard Villa','ga01','4']])(
+  it.each([['Harpeth','Harpeth Manor','br02','7'],['Paddock','Paddock Courtyard Villa','ga01','6']])(
     'shows %s original diagram separate from the reference plans and reviews the placed elevations', (query, name, slug, revision) => {
       const {container}=render(<OriginalHomePortfolio query={query} />);
       const dialog=container.querySelector('dialog')!;

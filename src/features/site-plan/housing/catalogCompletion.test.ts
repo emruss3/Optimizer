@@ -128,7 +128,7 @@ describe('complete authored housing catalog', () => {
       expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(17);
       const slug = home.exteriorAsset.slug;
       expect(home.cars).toBe(slug === 'mj01' ? 2 : 3);
-      expect(selected.properties.housingAssetVersion).toBe(slug === 'mj01' ? '7' : slug === 'fr01' ? '5' : '4');
+      expect(selected.properties.housingAssetVersion).toBe(slug === 'mj01' ? '8' : slug === 'fr01' ? '7' : '5');
       const origin = frame.toFeet(selected.properties.homeOrigin as number[]);
       const axis = frame.toFeet(selected.properties.homeAxis as number[]);
       const dx = axis[0] - origin[0], dy = axis[1] - origin[1], den = Math.hypot(dx,dy);
@@ -222,7 +222,7 @@ describe('complete authored housing catalog', () => {
     expect(covers(40,-13.5,court)).toBe(true);
     expect(covers(40,-13.7,driveway)).toBe(true);
     expect(buildMassingData(current.elements).portfolioExteriors).toEqual([
-      expect.objectContaining({id:houseId,slug:'gh01',revision:'7'}),
+      expect.objectContaining({id:houseId,slug:'gh01',revision:'9'}),
     ]);
     const originalFront = commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40, '4');
     expect(originalFront.ok).toBe(true);

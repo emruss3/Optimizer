@@ -1,0 +1,72 @@
+{
+  "br01-v7": {
+    "sha256": "af33cc09ffe5b31486416207c3eb400d12adcd25c8ce396fd4fabcbfdd16dee2",
+    "runCount": 36,
+    "supported": 36,
+    "review": 0,
+    "notSampled": 0
+  },
+  "br02-v7": {
+    "sha256": "2de1e84644638f526932a7905478774d4b2685d5b43566ccf9ed0cfec6f9f0af",
+    "runCount": 32,
+    "supported": 32,
+    "review": 0,
+    "notSampled": 0
+  },
+  "gh01-v9": {
+    "sha256": "0c969788875148c32ec1940731cf037bc03092259c8d816cfbc89a8d6950381b",
+    "runCount": 24,
+    "supported": 24,
+    "review": 0,
+    "notSampled": 0
+  },
+  "gh02-v9": {
+    "sha256": "a4794d1ff3356ff8f964a88c127c4529d096b043f9bdbe8f1b37f16ac9065c0d",
+    "runCount": 16,
+    "supported": 16,
+    "review": 0,
+    "notSampled": 0
+  },
+  "fr01-v7": {
+    "sha256": "fb3e984eb8ab0342f9f6403c002a91d9141ac74a39236967545f6b0b51a27a95",
+    "runCount": 20,
+    "supported": 20,
+    "review": 0,
+    "notSampled": 0
+  },
+  "fr02-v5": {
+    "sha256": "e2e13c90ffe47839bd75cb11516b99ed429b8c366566fe71b0114e5d787da8a4",
+    "runCount": 8,
+    "supported": 8,
+    "review": 0,
+    "notSampled": 0
+  },
+  "ga01-v6": {
+    "sha256": "6045786b04150038faa95024ff177f87cb7c2814516a41774c768a67bce05b0d",
+    "runCount": 10,
+    "supported": 10,
+    "review": 0,
+    "notSampled": 0
+  },
+  "mj01-v8": {
+    "sha256": "d311306c14ce873b2652163cd918d7dd9e2d3fe2c6171cecd0eb61aa52913bf7",
+    "runCount": 16,
+    "supported": 16,
+    "review": 0,
+    "notSampled": 0
+  },
+  "mj02-v6": {
+    "sha256": "4f81986c6885b5805174c51ec8a43504142d522512edcc1f90072d8926ffc4be",
+    "runCount": 26,
+    "supported": 26,
+    "review": 0,
+    "notSampled": 0
+  },
+  "ga02-v6": {
+    "sha256": "5afe5358b5e265e3672c2c800ecbed0747826faa60ff6b153dcec8be393c18da",
+    "runCount": 12,
+    "supported": 12,
+    "review": 0,
+    "notSampled": 0
+  }
+}
