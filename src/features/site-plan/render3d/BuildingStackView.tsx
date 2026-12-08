@@ -1,3 +1,4 @@
+import { apartmentFloorArea, reconcileApartmentGross } from './apartmentFloorArea';
 import { apartmentStudyEgress } from './apartmentStudyEgress';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import './buildingStackView.css';
@@ -94,6 +95,18 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
   const compact=useMemo(()=>building&&compareCompact&&canStudyCompact ? compactApartmentStudy(building,tryWrap):null,[building,compareCompact,canStudyCompact,tryWrap]);
   const residentialIndex=levels.filter(l=>l.kind==='housing').indexOf(level!);
   const plate=compact?.floors[residentialIndex]??typicalPlate;
+  const [showAreaLedger,setShowAreaLedger]=useState(false);
+  const floorAreas=useMemo(()=>{
+    if(!showAreaLedger||!building)return [];
+    const housing=levels.filter(l=>l.kind==='housing');
+    return housing.map((l,i)=>{
+      const floor=compact?.floors[i]??typicalPlate;
+      return floor?apartmentFloorArea(floor,l.id):null;
+    });
+  },[showAreaLedger,building,levels,compact,typicalPlate]);
+  const floorAreaLedger=floorAreas[residentialIndex];
+  const grossCheck=building&&building.parkingLevels===0&&floorAreaLedger
+    ? reconcileApartmentGross(floorAreas,building.grossSqFt?.value??null,building.floors.value):null;
   const geometryEgress=useMemo(()=>compact?.egress[residentialIndex]??(plate?apartmentStudyEgress(plate):null),[compact,plate,residentialIndex]);
   const studyDrawing=!!compact&&level?.kind==='housing';
   const apertures=useMemo(()=>plate&&studyDrawing?floorWindowSpans(plate):[],[plate,studyDrawing]);
@@ -592,6 +605,13 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                 <p>Blank areas are unassigned. Core and lobby boxes are reservations, not verified stairs, shafts or access. This study does not change the saved plan or its underwriting.</p>
               </div>}
               {level?.kind==='housing'&&!studyDrawing&&<p>{plate?(fit?'Concept room plan.':'Concept floor plan. Stairs and the grouped elevator bank are concept reservations. Every part of the floor is a home, a core, the corridor or a named back-of-house room (gray). Select a unit to read its rooms.'):arrivalDetails?'Only the documented arrival is shown. The rest of this floor is not modeled.':'Floor plan not modeled.'}</p>}
+              {level?.kind==='housing'&&plate&&<details onToggle={event=>setShowAreaLedger(event.currentTarget.open)} data-testid="apartment-area-ledger">
+                <summary>Floor area and placement ledger</summary>
+                {floorAreaLedger?<><p>{Math.round(floorAreaLedger.grossSf).toLocaleString()} gross SF from the drawn footprint · {Math.round(floorAreaLedger.categories.unit).toLocaleString()} SF fitted modules · {Math.round(floorAreaLedger.categories.corridor).toLocaleString()} SF corridor · {Math.round(floorAreaLedger.categories.core).toLocaleString()} SF core including shaft reservations · {Math.round(floorAreaLedger.categories.service).toLocaleString()} SF common/service · {Math.round(floorAreaLedger.unassignedSf).toLocaleString()} SF unassigned.</p>
+                  <p>These are gross allocations, not rentable area. Wall thickness and any undrawn shafts remain unresolved.</p>
+                  {grossCheck?.deltaSf!=null&&<p>{Math.round(grossCheck.modeledSf).toLocaleString()} gross SF across drawn floors vs. {Math.round(grossCheck.target!).toLocaleString()} SF scheduled. Difference {Math.round(grossCheck.deltaSf).toLocaleString()} SF · {grossCheck.status==='within-tolerance'?'Within':'Outside'} {Math.round(grossCheck.toleranceSf!).toLocaleString()} SF tolerance.</p>}
+                  {floorAreaLedger.issues.map((row,i)=><p key={`${row.id}:${i}`}>{row.id} · {row.reason}{row.areaSf!=null?` · ${row.areaSf.toFixed(1)} SF`:''}</p>)}</>:<p>No area allocation available.</p>}
+              </details>}
               {level?.kind==='housing'&&geometryEgress&&<details data-testid="apartment-egress-evidence">
                 <summary>Egress geometry · not verified</summary>
                 <p>{geometryEgress.nominalWidthFt.toFixed(2)} ft nominal hall · {geometryEgress.connectedDoors} drawn unit entries connect to it.</p>
