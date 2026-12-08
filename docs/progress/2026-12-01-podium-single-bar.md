@@ -651,3 +651,84 @@ plan's own quantities: "Itemize from the plan".
   $2,335,597 -> $3,538,801; Eatons Creek $304,986 -> $884,360 (857 ft of street for 5 lots); Delk $223,819 -> $221,701.
   The allowance understated sites with a lot of street per lot. Itemized sitework still excludes clearing, erosion
   control, rock, landscaping, off-site work and contractor markup (the engine's own flag).
+
+## 2026-12-08 · Storm drainage in the Utilities plan
+
+- The utilities layout adds storm: a trunk under the far gutter of each street, curb inlets in pairs at every low point of
+  the street profile and at most every 300 ft (the cost set's rule_inlet_spacing_ft), a crossing from each far-side
+  inlet, and the outfall from the lowest inlet to the plan's pond. New check: a storm outfall exists (a pond or a public
+  storm sewer). Drawn in brown with square inlets; priced at the cost set's storm pipe and catch basin prices.
+- Engine migration `site_cost_storm_from_plan`: behind `site_takeoff = 'plan'`, fn_site_cost takes the plan's storm pipe
+  LF and inlet count in place of the one-trunk-per-street rule (street lights stay by rule). Tested through PostgREST.
+  Release again not recorded: `fn_sf_v1_plan` / `fn_sf_v1_plan_app` still show as changed by another session's
+  unrecorded migrations.
+- Not rendered locally after the worker restart: since PR 415 (subdivisions run AI + engine) the app's context compile
+  call no longer matches the recorded mock answers, so the local planner opens "Massing blocked". Covered by the
+  utilities unit tests and the live engine test instead.
+
+## 2026-12-08 · Street lights from the plan; haul at 12 CY per load
+
+- The utilities layout lights each public street: a pole at both ends and at most every 150 ft between (the cost set's
+  rule_light_spacing_ft), alternating sides in the planting strip; drawn as yellow dots and priced as pole, foundation
+  and luminaire. The pro forma takes the plan's pole count (engine migration `site_cost_lights_from_plan`): every
+  itemized sitework quantity now comes from the plan.
+- Engine release `site_cost_from_plan_quantities_storm_lights` recorded once the other session had recorded its
+  release (drift empty before and after); it covers the itemized sitework, storm and lights changes.
+- Owner, 12-08: "assume its $500 per 12 CY". The cost set's rule_haul_cy_per_load is 12 (was 10, an estimating
+  constant): 6,000 CY of surplus is 500 loads, $250,000.
+
+## 2026-12-08 · Utilities checked across sites; infill homes tie into the public mains
+
+Owner: "You should be checking other sites too, not just this one."
+
+- Ran the Utilities view on eight sites. Subdivisions read correctly and surface real issues: Bowfield lot 25 sits 6 ft
+  too low for gravity sewer (grinder pump, a deeper main or a higher floor) and one street dips 7.8 ft; Hills Ln has two
+  dips (to 3.7 ft); Eatons Creek, Delk and Osage drain everywhere. 0-lot plans (Martingale, Hickory Bend) lay out nothing.
+- **Fixed:** infill homes on an existing street (3004 Brightwood, 4255 Brick Church) got no services at all: the layout
+  only ran along newly designed streets, and the neighbourhood roads layer is empty for these parcels (live too). They
+  now tie into the public mains at the parcel's street frontage (water, sewer and electric services to the property
+  line; the public main's depth is not on record, so their gravity check says so). A home uses its new street's mains
+  whenever one is within 150 ft; a first cut that compared distances put 14 of Osage's 24 lots on the public street
+  because their back corners were nearer the frontage, and was corrected before shipping.
+
+## 2026-12-08 · Short walls at the property line; storm outfall from the nearest trunk point
+
+- At the property line a tie-in cut off by the line is now a short wall wherever the step is steeper than the tie-in
+  slope (it was left as over-steep ground under the 2-ft wall threshold). Osage: 8 -> 15 walls, the new ones short.
+  4255 Brick Church still reads 4.2% steeper than 3:1: its steep cells sit where the held-out hillside (natural ground
+  to 78%) meets the line, where the wall finder and the tie-in check measure "steeper than natural" differently. Open.
+- The storm outfall leaves the trunk at its point nearest the pond and runs to the pond's edge (it ran from the lowest
+  inlet straight to the pond's middle, across lots). Osage 655 -> 35 ft, Bowfield 723 -> 117, Hills 252 -> 76, Eatons
+  Creek 382 -> 302.
+- Grading view re-checked on eight sites: nothing graded off the property, the disturbed area inside each parcel, and
+  the pro forma sent exactly the Grading view's quantities on every one.
+
+## 2026-12-08 · Tie-out audit: 2D, 3D, Grading, Utilities, pro forma
+
+Owner: "Is everything working together and tieing out? 2d, 3d, proforma, site plan, utilities, etc."
+
+Audited in the app on five sites (Osage, Bowfield, Hills Ln, Eatons Creek, Brightwood), then the live engine:
+- One revision on the plan footer, the Grading sheet, the Utilities sheet and the pro forma takeoff: all five.
+- Cut, fill and retaining-wall face: the Grading view equals what the pro forma is sent, to the CY and SF: all five.
+- All ten utility quantities (water, sewer, storm, electric, lights): the Utilities view equals what is sent: all five.
+- Homes: the plan's home count equals the pro forma's; placed designs carry their measured heated SF.
+- Live engine (Osage, Bowfield): every itemized line prices exactly the quantity sent; borrow = fill - cut.
+- 3D: the base plan's earthwork equals the Grading view's on Osage, Brightwood, Hills Ln and Eatons Creek. With the
+  labelled "preview only" catalog homes on unassigned lots (on by default where the height limit is unverified), the
+  3D draws homes that are not in the plan, so its ground differs slightly (Hills 4,163 / 4,364 vs 4,266 / 4,498 CY).
+  The pro forma rightly prices the plan, not the preview.
+
+**Fixed in the audit:** the Metro fee lines took proxies: the grading permit on the whole site area and the subdivision
+water and sewer line fees on street length. Behind `site_takeoff = 'plan'` (release `fees_from_plan_quantities`) they
+take the Grading view's disturbed area and the Utilities view's main lengths. The model the Grading view, Utilities
+view and pro forma read is now built from exactly the 3D view's inputs (parcel ring, envelope, access break, front
+edges); the parcel-ring helper moved to `ui/parcelRing.ts` for both. Dev-only readouts (`__render3dEarthwork`,
+`__gradingModel`, `__utilitiesPlan`) make the audit repeatable.
+
+## 2026-12-08 · Apply the previewed homes
+
+Owner: "add the apply button". The 3D "preview only" banner now has **Apply these N homes**: each previewed catalog
+home is committed as a concept study where it passes the same placement check as a hand-picked home; lots whose home
+does not fit keep their pads and are named in the message. One undo step; locked homes and retired designs are left
+alone. Hills Ln: 15 of 16 applied (Lot 11 kept its pad), revision 397a5c9f -> f91526e6; the 3D, the Grading view and the
+pro forma then all read 4,151 CY cut / 4,349 CY fill, and the pro forma's house inventory reads 15 homes, 47,987 SF.

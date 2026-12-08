@@ -87,7 +87,7 @@ import { SfV1Panel } from './ui/SfV1Panel';
 import { EngineWorkingBar, engineWork } from './ui/EngineWorkingBar';
 import { fetchHeightLimitStories } from './api/heightLimit';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
-import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, restoreHomeAssignments, stampHomeAssignment, type HomeAssignment } from './housing/carry';
+import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment, type HomeAssignment } from './housing/carry';
 import { detachedHouses, houseEligibility, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './housing/catalogFit';
 import { isProvisionalPad, placeStarterHomesInBackground, placeStarterHomesWithReport, previewStarterHomesInBackground, type StarterReport, type StarterResult } from './housing/starterHomes';
@@ -261,6 +261,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // maps it; until then this direct fetch powers street-edge-first massing,
   // the landlocked banner, and curb-cut suppression.
   const [frontage, setFrontage] = useState<ParcelFrontage | null>(null);
+  // the access break the 3D view draws (set where it is computed, below): the shared model reads it at build time
+  const routeBreakRef = useRef<ReturnType<typeof accessBreak> | null>(null);
+  // the parcel's street frontage in the 3D model's local metres: where an infill home's services meet the public mains
+  const frontageLocal = useCallback((data: { toLocal: (p: number[]) => number[] }): Array<Array<[number, number]>> => {
+    const g = frontage?.primary?.geom_2274 as { type?: string; coordinates?: number[][] } | undefined;
+    if (!g || g.type !== 'LineString' || !g.coordinates || g.coordinates.length < 2) return [];
+    try { return [line2274To3857(g.coordinates as never).map(p => { const q = data.toLocal(p as number[]); return [q[0] ?? 0, q[1] ?? 0] as [number, number]; })]; } catch { return []; }
+  }, [frontage]);
   const frontageRef = useRef<ParcelFrontage | null>(null);
   frontageRef.current = frontage;
   // WO3: the massing program (composition directive + rationale). Brief-first
@@ -2509,6 +2517,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               void fetchSfAiDesign(fid, opt).then(async ai => {
                 if (ai?.picked !== 'model') return;
                 if (!planRequests.isCurrent(ticket, fid)) return;
+                // only over the engine's default plan: a pattern the competition put on the sheet (0 24th Ave N: a
+                // 20-lot neighborhood plan over a 15-lot default) or the user's own choice is never replaced by fewer lots
+                if (sfV1ShownRef.current !== 'loop') return;
+                if ((ai.lots ?? 0) < (sfV1DefaultRespRef.current?.lots ?? 0)) return;
                 if (ownsPlan(planCommittedRef.current, engineElementsRef.current, elementsRef.current)) return;
                 const again = await fetchSfV1Plan(fid, opt);
                 if (!again || !planRequests.isCurrent(ticket, fid)) return;
@@ -4316,6 +4328,29 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       generator: planLineage?.generatorVersion ?? null,
     });
   }, [previewedHomeCount, screenedHomes, parcel.ogc_fid, parcel.geometry, sceneSchemeId, envelopeMeters, neighbors, planLineage?.generatorVersion]);
+  // the previewed catalog homes become the plan's: each re-placed and re-checked on its lot through the same path as a
+  // home picked by hand, all in one revision and one undo step; then the base plan (now carrying them) is shown
+  const applyHomePreview = () => {
+    if (!screenedHomes) return;
+    if (homeLockConflict || isGeneratingLots || elementsRef.current !== elements) { refuseHomeEdit('Let the current plan finish, then apply the preview again.'); return; }
+    const requests = screenedHomes.elements
+      .filter(e => e.properties.housingAssignmentSource === 'preview' && typeof e.properties.housingDesignId === 'string'
+        && !isRetiredHomeDesign(String(e.properties.housingDesignId)))
+      .map(e => ({ designId: String(e.properties.housingDesignId), houseId: e.id }))
+      .filter(r => elements.find(e => e.id === r.houseId)?.properties.housingAssignmentLocked !== true);
+    if (!requests.length) return;
+    const boundary = homeStudioBoundaryRef.current;
+    const height = plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft;
+    // every home that clears the full checks is placed; a lot that does not keeps its pad, and is named
+    const res = commitConceptsWhereTheyFit(requests, elements, boundary, height, ({ houseId, designId }, staged) =>
+      validateHomePlacement(designId, houseId, staged, boundary, height, 'study'));
+    if (!res.applied.length) { refuseHomeEdit(res.skipped.map(x => x.reason).join('; ') || 'No previewed home cleared the checks.'); return; }
+    setHouseStudy(null);
+    const kept = res.skipped.length ? ` ${res.skipped.length} lot${res.skipped.length === 1 ? '' : 's'} kept ${res.skipped.length === 1 ? 'its pad' : 'their pads'}: ${res.skipped.map(x => x.reason).join('; ')}` : '';
+    commitHomeStep(res.elements, res.applied.map(r => ({ ...r, kind: 'concept' as const, lock: false, intent: 'study' as const })),
+      `${res.applied.length} previewed home${res.applied.length === 1 ? '' : 's'} applied to the plan (concept studies).${kept}`);
+    setHomePreviewChoice({ parcel: parcelIdStr, enabled: false });
+  };
   const openHomePreview = () => {
     closeBuildablePlans();
     setPlansWorkspaceOpen(false);
@@ -4490,17 +4525,26 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const archStyle = useArchStyle();
   const sheetModelData = useCallback(async () => {
     if (!scene) throw new Error('no scene');
-    const { buildMassingData } = await import('./ui/massingData');
+    const [{ buildMassingData }, { ringIn3857 }] = await Promise.all([import('./ui/massingData'), import('./ui/parcelRing')]);
+    // the same inputs the 3D view builds its model from (Massing3D -> RenderView), so the Grading view, the Utilities
+    // view and the pro forma read the very ground the 3D draws (owner, 12-08: "Is everything working together and
+    // tieing out?"; 0 Hills Ln's 3D earthwork read 3% off the Grading view's without the front edges and access break)
+    const parcelRing = ringIn3857((isValidParcel(parcel) ? parcel.geometry : undefined) as import('geojson').Polygon | import('geojson').MultiPolygon | undefined)
+      ?? (scene.parcel?.polygons[0]?.[0] ? scene.parcel.polygons[0][0].map(p => scene.frame.fromFeet(p)) : undefined);
+    const envelopeRing = envelopeMeters?.coordinates?.[0];
     return buildMassingData(displayElements, {
       style: archStyle,
-      ...(scene.parcel?.polygons[0]?.[0] ? { parcelRing: scene.parcel.polygons[0][0].map(p => scene.frame.fromFeet(p)) } : {}),
+      ...(parcelRing ? { parcelRing } : {}),
+      ...(envelopeRing ? { envelopeRing } : {}),
+      ...(routeBreakRef.current ? { accessBreak: routeBreakRef.current } : {}),
       ...(neighbors?.buildings ? { contextBuildings: neighbors.buildings } : {}),
       ...(neighbors?.parcels ? { contextParcels: neighbors.parcels } : {}),
       ...(neighbors?.roads ? { contextRoads: neighbors.roads } : {}),
+      frontEdges: (edgeClassifications ?? []).filter(e => e.type === 'front' && e.edge.length >= 2).map(e => [e.edge[0], e.edge[1]] as never),
       treePoints: scene.landscape.trees.map(t => ({ at: scene.frame.fromFeet(t.at), radiusM: t.radiusFt * 0.3048 })),
       ...(topo ? { topo } : {}),
     });
-  }, [scene, displayElements, neighbors, archStyle, topo]);
+  }, [scene, displayElements, neighbors, archStyle, topo, parcel, envelopeMeters, edgeClassifications]);
   // The Profile tab's designed streets (audit 99ebcc9, item 3): the same grading the 3D view and the section stand on
   // (terrain gradeMassingSite on this model), listed station by station with its checks, for this plan revision.
   const [designedStreets, setDesignedStreets] = useState<{ revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[]; earthwork?: import('./render3d/streetProfileReport').Earthwork | null } | null>(null);
@@ -4535,7 +4579,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     let live = true;
     (async () => {
       try {
-        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, { siteTakeoff }, data] = await Promise.all([
+        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, { siteTakeoff, planUtilities }, data] = await Promise.all([
           import('./render3d/terrain'),
           import('./render3d/gradingReport'),
           import('./render3d/siteTakeoff'),
@@ -4549,7 +4593,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         if (import.meta.env.DEV) (window as unknown as { __proformaEarthwork?: unknown }).__proformaEarthwork = { revision: scene.identity.planRevision ?? null, earthworkCy: moved, wallFaceSf: takeoff.face_sf, earth };
         // cut and fill go separately: the pro forma prices the cut as excavation and the net import as borrow (owner, 12-08)
         // the plan's own site quantities: the pro forma itemizes sitework from them (owner, 12-08: "Itemize from the plan")
-        const site = grade ? siteTakeoff(data, grade) : null;
+        const siteQ = grade ? siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontageLocal(data))) : null;
+        // the disturbed area of the same earthwork takeoff: the grading permit fee is priced on it
+        const site = siteQ && earth ? { ...siteQ, disturbed_sf: Math.round(earth.disturbedAcres * 43560) } : siteQ;
         if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 || site ? { face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
           ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) } : null);
       } catch (err) {
@@ -4558,7 +4604,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       }
     })();
     return () => { live = false; };
-  }, [scene, topo, sheetModelData]);
+  }, [scene, topo, sheetModelData, frontageLocal]);
   // The proforma of the plan on the sheet (platform financials, 11-30): priced by the engine on request, again when the
   // options change; the plan's own count is the drawn one, the panel shows the financed count beside it
   const [fittedPricingKey, setFittedPricingKey]=useState<string|null>(null);
@@ -4728,13 +4774,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           name: (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, ''),
           ...(gradingRates ? { rates: gradingRates } : {}),
         });
-        if (import.meta.env.DEV) (window as unknown as { __gradingReport?: unknown }).__gradingReport = report;
+        if (import.meta.env.DEV) {
+          const kinds: Record<string, number> = {};
+          for (const q of data.polygons) { const k = (q.building ? 'building' : q.kind ?? '?'); kinds[k] = (kinds[k] ?? 0) + 1; }
+          Object.assign(window as unknown as Record<string, unknown>, { __gradingReport: report,
+            __gradingModel: { polygons: data.polygons.length, kinds, walks: data.walks?.length ?? 0, streetLines: data.streetLines?.length ?? 0, parcel: data.parcelRing?.length ?? 0, drawn: displayElements.length } });
+        }
         if (live) setGradingState({ status: 'done', report });
         if (viewMode === 'utilities') {
           const [{ planUtilities }, { fetchSiteRates }] = await Promise.all([import('./render3d/siteTakeoff'), import('./api/siteRates')]);
           const label = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, '');
-          const plan = planUtilities(data, grade, label);
+          const plan = planUtilities(data, grade, label, frontageLocal(data));
           const rates = await fetchSiteRates();
+          if (import.meta.env.DEV) (window as unknown as { __utilitiesPlan?: unknown }).__utilitiesPlan = plan ? { revision: scene.identity.planRevision ?? null, quantities: plan.quantities } : null;
           if (live && plan) setUtilitiesState({ status: 'done', report, plan, rates: rates?.rates ?? null, sitework: siteworkAllowance, priced: pricedUtilities });
         }
         const fromLocal = data.fromLocal;
@@ -4745,7 +4797,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       }
     })();
     return () => { live = false; };
-  }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities]);
+  }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities, frontageLocal]);
   useEffect(() => {
     if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
     const fid = contextOgcFid;
@@ -4967,6 +5019,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       : null),
     [access, displayElements, parcelRing3857, scene, frontageIsPlaceholder],
   );
+  routeBreakRef.current = routeBreak;
   // Curb-reachable stalls for KPIs / headline / A-01 when access cuts striped supply.
   const stallsUsable = useMemo(() => {
     if (!displayElements.some(e => e.id.startsWith('mfgen-'))) return null;
@@ -6382,10 +6435,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             {showHomePreview && !previewComplete && previewedHomeCount > 0 && ' Checking remaining lots…'}
             {showHomePreview && previewedHomeCount > 0 && ` Existing assignments and site checks are unchanged.${!homeHeightKnown ? ' Parcel height limit not verified.' : ''}`}
           </span>
-          <button type="button" className="font-medium underline"
-            onClick={() => showHomePreview ? setHomePreviewChoice({ parcel: parcelIdStr, enabled: false }) : openHomePreview()}>
-            {showHomePreview ? 'Show base plan' : 'Preview compatible homes'}
-          </button>
+          <span className="flex items-center gap-3">
+            {/* make the previewed homes part of the plan, so the 2D, the 3D, the grading, the utilities and the pro forma
+                all carry them (owner, 12-08: "add the apply button") */}
+            {showHomePreview && previewComplete && previewedHomeCount > 0 && (
+              <button type="button" data-testid="apply-home-preview" className="rounded bg-sky-700 px-2 py-0.5 font-semibold text-white hover:bg-sky-800"
+                onClick={applyHomePreview}>
+                Apply these {previewedHomeCount} home{previewedHomeCount === 1 ? '' : 's'}
+              </button>
+            )}
+            <button type="button" className="font-medium underline"
+              onClick={() => showHomePreview ? setHomePreviewChoice({ parcel: parcelIdStr, enabled: false }) : openHomePreview()}>
+              {showHomePreview ? 'Show base plan' : 'Preview compatible homes'}
+            </button>
+          </span>
         </div>
       )}
       {!seedViewOn && !compact3d && <BuiltHeadline metrics={accessAwareMetrics} elements={elements} />}

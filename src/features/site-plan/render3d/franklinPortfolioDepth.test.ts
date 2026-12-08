@@ -28,7 +28,9 @@ it.each([
   const next = asset(slug, version);
   expect((frontEdge(next, node) - frontEdge(old, node)) / .3048).toBeCloseTo(feet, 2);
   expect(next.nodes.some(n => n.name.endsWith(millwork))).toBe(true);
-  const home = findHome(`tn-middle-${slug}-v1`)!;
+  // the release this check was written for, kept as an archived identity once a later release became current
+  // (0d08073 moved Conar to v7 and Hardeman to v5); its facade and arrival are what is checked here
+  const home = findAuthoredHome(findHome(`tn-middle-${slug}-v1`)!.id, String(version))!;
   const archive = findAuthoredHome(home.id, '2')!;
   expect(home.modelRevision).toBe(String(version));
   expect(archive.modelRevision).toBe('2');
