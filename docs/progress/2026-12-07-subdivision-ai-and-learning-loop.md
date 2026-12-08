@@ -166,4 +166,11 @@ Measured with run `mo1_1208`: the app call both ways on the 58 cached apartment 
 - 2622 W Heiman: 105 -> 129.
 - Tries are not equal: the units path solves up to 4 more schemes.
 
-Still off: turning it on changes the homes shown on every apartment parcel and needs the owner's go-ahead.
+Live 2026-12-08 after the owner approved it.
+
+- Correction: my first version read `training.ai_config` directly inside `fn_mf_solve_core`, which runs with the caller's
+  role. The app's signed-out role cannot read that table. For about an hour, every apartment plan requested while signed out
+  failed with "permission denied for table ai_config". The setting is now read through `public.fn_mf_objective()`, a
+  security-definer function.
+- Checked as a signed-out user (`training.fn_anon_rpc`): 2622 W Heiman returns 129 homes, the `perpendicular:exact` scheme,
+  153,010 sf. The plan notes "your notes gave 121 homes; this scheme gives 129".
