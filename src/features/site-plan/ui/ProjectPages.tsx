@@ -133,6 +133,7 @@ export const ProjectContextRow: React.FC<{
   optionLabel: string;
   options: ProjectOption[];
   activeOptionId: string | null;
+  pendingOptionId?: string | null;
   onOption?: (id: string) => void;
   /** e.g. "Draft revision" or "Saved revision", with the revision id in the title */
   revision: { label: string; id: string; saved: boolean } | null;
@@ -142,7 +143,7 @@ export const ProjectContextRow: React.FC<{
   /** drawn: the plan on the sheet was compiled under the district; pending: it is being redrawn; lotsOnly: the district
    *  allows only lots, which the lot engine still draws under the current zoning */
   rezone?: { district: string; maxHomes: number; summary: string; status?: 'drawn' | 'pending' | 'lotsOnly' } | null;
-}> = ({ address, zoning, acres, optionLabel, options, activeOptionId, onOption, revision, facts = [], rezone = null }) => {
+}> = ({ address, zoning, acres, optionLabel, options, activeOptionId, pendingOptionId, onOption, revision, facts = [], rezone = null }) => {
   const choosable = !!onOption && options.length > 1;
   return (
     <div className="flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-200 bg-white px-6 py-3" data-testid="project-context">
@@ -172,7 +173,7 @@ export const ProjectContextRow: React.FC<{
         {choosable ? (
           <label className="relative">
             <span className="sr-only">Option on the sheet</span>
-            <select value={activeOptionId ?? ''} onChange={e => onOption?.(e.target.value)} data-testid="project-option"
+            <select value={pendingOptionId ?? activeOptionId ?? ''} onChange={e => onOption?.(e.target.value)} data-testid="project-option"
               className="min-w-[16rem] appearance-none rounded-md border border-gray-300 bg-white py-1.5 pl-3 pr-9 text-[15px] text-gray-900 hover:border-gray-400">
               {activeOptionId == null && <option value="">{optionLabel}</option>}
               {options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}

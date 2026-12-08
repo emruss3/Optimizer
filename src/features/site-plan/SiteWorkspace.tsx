@@ -2,6 +2,7 @@ import GradingPanel, { type GradingState } from './ui/GradingPanel';
 import UtilitiesPanel, { type UtilitiesState } from './ui/UtilitiesPanel';
 import { apartmentFloorplateBrief, type ApartmentFloorplateBrief } from './api/apartmentFloorplateBrief';
 import { apartmentFitTakeoff } from './render3d/apartmentFitTakeoff';
+import { ApartmentFitLedger } from './ui/ApartmentFitLedger';
 import { unitCap, rezoneUnitCap } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
 import { fetchRezoneOptions, rezoneSummary, type RezoneOptions } from './api/rezoneOptions';
@@ -163,6 +164,7 @@ import { accessFinding, frontageLinesInPlanFrame, NO_DRIVE_TO_STREET, PARKING_NO
 import { layoutDecisionFacts, resolveExhibitProduct } from './api/exhibitSchedule';
 import { createRequestGeneration } from './api/requestGeneration';
 import { loadSchemeDrawing } from './api/schemeDrawing';
+import { optionReplayMismatch } from './api/optionReplay';
 import { useSitePlans } from '../../hooks/useSitePlans';
 import type { SavedSitePlan } from '../../lib/sitePlanStorage';
 import { buildDrawingScene, sceneEvidence, planRevision, selectionFor, type SelectionCache } from './scene/buildScene';
@@ -234,7 +236,7 @@ function savedSchedule(m: { totalUnits?: number | null; stallsDrawn?: number | n
 }
 
 const HomeStudio = React.lazy(() => loadChunk('home studio', () => import('./housing/HomeStudio')));
-const BuildingStackView = React.lazy(() => loadChunk('building stack', () => import('./render3d/BuildingStackView')));
+const lazyBuildingStackView = () => React.lazy(() => loadChunk('building stack', () => import('./render3d/BuildingStackView')));
 const BuildablePlansWorkspace = React.lazy(() => loadChunk('buildable plans workspace', () => import('./housing/BuildablePlansWorkspace')));
 
 const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialTab }) => {
@@ -384,6 +386,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // a combined site (an assemblage) carries a negative id
     return Number.isInteger(n) && n !== 0 ? n : null;
   }, [parcel.ogc_fid]);
+  const activeSiteRef = useRef(contextOgcFid);
+  activeSiteRef.current = contextOgcFid;
   // Initial use is a placeholder — the workspace corrects it to the parcel's
   // highest-intensity as-of-right use unless the user picked one.
   const [contextUse, setContextUse] = useState('single_family');
@@ -512,6 +516,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const [massing3dTry, setMassing3dTry] = useState(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const Massing3D = useMemo(lazyMassing3D, [massing3dTry]);
+  const [stackTry, retryStack] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const BuildingStackView = useMemo(lazyBuildingStackView, [stackTry]);
   const homeSetbacksRef = useRef<{ front: number; side: number; rear: number }>({ front: 20, side: 5, rear: 20 });
   const homeStudioBoundaryRef = useRef<Element['geometry'] | null>(null);
   const homeFitContextRef = useRef({ governingRulesLoaded: false });
@@ -682,16 +689,28 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   } | null>(null);
   // A3: local-sales valuation of the CURRENT scheme — ticks during drags
   const [serverMoney, setServerMoney] = useState<MfMoney | null>(null);
-  const moneyInFlightRef = useRef(false);
+  const moneyRunSeq = useRef(0);
   const loadMoney = useCallback((gfaSqft?: number, units?: number) => {
-    if (contextOgcFid == null || !gfaSqft || moneyInFlightRef.current) return;
-    moneyInFlightRef.current = true;
+    const seq = ++moneyRunSeq.current;
+    setServerMoney(null);
+    if (contextOgcFid == null || !gfaSqft) return;
     fetchMfMoney(contextOgcFid, gfaSqft, units)
-      .then(m => { if (m) setServerMoney(m); })
-      .catch(() => undefined)
-      .finally(() => { moneyInFlightRef.current = false; });
+      .then(m => { if (seq === moneyRunSeq.current && contextOgcFid === activeSiteRef.current) setServerMoney(m); })
+      .catch(() => undefined);
   }, [contextOgcFid]);
   const [activeCandidateId, setActiveCandidateId] = useState<string | null>(null);
+  const optionReplayRef = useRef<{ id: string; error: string | null } | null>(null);
+  const [optionOpening, setOptionOpening] = useState<string | null>(null);
+  const [optionIssue, setOptionIssue] = useState<{ id: string; message: string; retry: boolean } | null>(null);
+  const [automaticMassing, setAutomaticMassing] = useState(false);
+  const candidateListSeq = useRef(0);
+  const commitNeighborhoodBasis = useCallback(() => {
+    setActiveCandidateId(null);
+    setOptionIssue(null);
+    moneyRunSeq.current += 1;
+    setServerMoney(null);
+    markDraft(false);
+  }, [markDraft]);
   const [mfCandidates, setMfCandidates] = useState<MfCandidate[]>([]);
   const ctxSettledRef = useRef<DesignContext | null | 'pending'>('pending');
 
@@ -859,6 +878,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // Saved alternatives are independent. Invalidate the old sheet and replace its complete assignment ledger.
     planRequests.invalidate();
     mfRunSeqRef.current += 1;
+    if (optionReplayRef.current) { optionReplayRef.current = null; mfRegenInFlightRef.current = false; setIsGenerating(false); }
+    setOptionOpening(null);
+    setOptionIssue(null);
+    setAutomaticMassing(false);
+    markDraft(false);
     planCommittedRef.current = true;
     engineElementsRef.current = null;
     solveFromRef.current = null;
@@ -893,7 +917,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setPlanOutput(next, plan.metrics ?? null);
     setViolations(plan.violations ?? []);
     setInvestmentAnalysis(plan.investment ?? null);
-  }, [parcelIdStr, planRequests, setPlanOutput]);
+  }, [parcelIdStr, planRequests, setPlanOutput, markDraft]);
 
   const envelopeMeters = useMemo(() => {
     // Step 1: Get the parcel polygon in EPSG:3857 (needed for all paths)
@@ -986,12 +1010,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const refreshCandidates = useCallback(() => {
     if (contextOgcFid == null) return;
     const fid = contextOgcFid;
+    const seq = ++candidateListSeq.current;
     listMfCandidates(fid)
       .then(cands => {
+        if (seq !== candidateListSeq.current || fid !== activeSiteRef.current) return null;
         setMfCandidates(cands); // show immediately…
         return enrichCandidatesWithMoney(fid, cands); // …then rank by market margin
       })
-      .then(setMfCandidates)
+      .then(cands => { if (cands && seq === candidateListSeq.current && fid === activeSiteRef.current) setMfCandidates(cands); })
       .catch(() => undefined);
   }, [contextOgcFid]);
 
@@ -1024,6 +1050,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     fromHistory?: boolean;
     /** The saved option this replay is (view, undo); a new save reports its own. */
     candidateId?: string | null;
+    /** An archived option is committed only by a successful, matching replay. */
+    optionReplay?: MfCandidate;
     /** What the user did, for the note that says what changed. */
     action?: string;
     /** A replay: the figures this plan had when the user last saw it. */
@@ -1034,7 +1062,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (contextOgcFid == null) return false;
     serverRejectRef.current = null;
     const run = ++mfRunSeqRef.current;
-    const stale = () => run !== mfRunSeqRef.current;
+    const stale = () => run !== mfRunSeqRef.current || contextOgcFid !== activeSiteRef.current;
     const snapshot = plannerCtxRef.current;
     const effectiveContextId = opts.contextId !== undefined
       ? opts.contextId
@@ -1102,13 +1130,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (opts.expectAiPick && !resp?.ai_pick) return false;
     // what the engine applied from plan feedback to this parcel's apartment plan (release feedback-steer-mf-1); a plan
     // shaped by hand (pins, another option) or by the sheet's own changes carries none, and the line says nothing
-    if (!opts.preview && !opts.feedback && effectiveProduct !== 'townhomes') {
+    if (!opts.optionReplay && !opts.preview && !opts.feedback && effectiveProduct !== 'townhomes') {
       setSfEngineFeedback({ fid: contextOgcFid, line: engineFeedbackLine(resp?.feedback) });
     }
     // Townhomes have no legacy fallback: silently rendering apartments in
     // their place would misrepresent the selected product.
     if (!resp && effectiveProduct === 'townhomes') {
       serverFailCauseRef.current = 'The townhome service did not respond.';
+      return false;
+    }
+    if (opts.optionReplay && resp?.error) {
+      if (optionReplayRef.current?.id === opts.optionReplay.id) {
+        optionReplayRef.current.error = 'The archived design could not be replayed under its stored context.';
+      }
       return false;
     }
     if (resp?.error === 'planner_generation_not_allowed') {
@@ -1183,6 +1217,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // with a different seed; if that also fails it is REJECTED, not rendered.
     const validation = validatePlanElements(mapped.elements);
     if (!validation.ok) {
+      // An archived option cannot be replayed with a different seed after a rejection.
+      if (opts.optionReplay) {
+        if (optionReplayRef.current?.id === opts.optionReplay.id) optionReplayRef.current.error = `Replay failed the geometry check: ${validation.reason}.`;
+        return false;
+      }
       if (!serverGeoRetryRef.current) {
         serverGeoRetryRef.current = true;
         setPlanBasis(`Plan rejected: ${validation.reason} — re-solving`);
@@ -1206,9 +1245,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     serverGeoRetryRef.current = false;
     serverFailCauseRef.current = null;
-    setServerPlanError(null);
-    markDraft(degraded || !effectiveContextId);
-
     // Post-solve assertion: the generator's declared typology must match the
     // product that was requested. This can only diverge on a server bug —
     // scream, never silently render it as something it isn't.
@@ -1227,10 +1263,22 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       );
     }
     if (generated.length === 0) return false;
+    if (opts.optionReplay) {
+      const current = optionReplayRef.current;
+      if (current?.id !== opts.optionReplay.id) return false;
+      const drift = optionReplayMismatch(opts.optionReplay, {
+        units: serverMetrics?.totalUnits ?? null, stalls: serverMetrics?.stallsProvided ?? null,
+        gsf: serverMetrics?.totalBuiltSF ?? null, buildings: generated.filter(el => el.type === 'building').length,
+      }, { contextId: resp.context_id, contextHash: resp.context_hash });
+      if (drift) { current.error = `Replay differs from the archived option (${drift}). The current drawing was kept.`; return false; }
+    }
+    const isDraft = degraded || !effectiveContextId;
+    setServerPlanError(null);
+    markDraft(isDraft);
     planModeRef.current = 'mf-server';
     mfSeedRef.current = opts.seed;
     mfPinsRef.current = resp.pins ?? [];
-    if (resp.candidate_id) setActiveCandidateId(resp.candidate_id);
+    if (!opts.preview) setActiveCandidateId(isDraft ? null : opts.optionReplay?.id ?? resp.candidate_id ?? opts.candidateId ?? null);
     if (!opts.preview) {
       const buildingsNow = generated.filter(el => el.type === 'building');
       const lockedNow = buildingsNow.filter(el => el.properties?.pinned).length;
@@ -1255,7 +1303,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         product: effectiveProduct,
         // the context this plan was actually solved under, so a replay uses the same one
         contextId: opts.contextId !== undefined ? opts.contextId : (effectiveContextId ?? undefined),
-        candidateId: resp.candidate_id ?? opts.candidateId ?? (step ? null : before?.candidateId ?? null),
+        candidateId: isDraft ? null : opts.optionReplay?.id ?? resp.candidate_id ?? opts.candidateId ?? (step ? null : before?.candidateId ?? null),
         summary,
       };
       setLockCounts({ locked: lockedNow, free: buildingsNow.length - lockedNow });
@@ -1273,7 +1321,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       );
     }
     const base = elements.filter(el => !isMfPlanElement(el) && !isSfPlanElement(el));
-    setPlanOutput([...base, ...generated], serverMetrics ?? metrics);
+    setPlanOutput([...base, ...generated], opts.preview ? serverMetrics ?? metrics : serverMetrics);
     // The multifamily side of the layout choice is the plan last drawn here;
     // a neighborhood plan's panels leave the sheet with the neighborhood.
     const mfHomes = { homes: serverMetrics?.totalUnits ?? null, product: effectiveProduct, failed: false };
@@ -1348,8 +1396,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       ? ` · ${aiWho}: ${pick.winner.n_fail ?? '?'} design flags vs ${pick.engine.n_fail ?? '?'} for the first layout, ${pick.winner.units ?? '?'} vs ${pick.engine.units ?? '?'} homes`
       : '';
     setPlanBasis(`${basis ?? 'Server-generated site plan'}${scoreNote}${clampNote}${parkingNote}${relaxNote}${aiNote}`);
+    if (!opts.preview) mark('design-output-settled', {
+      optionId: isDraft ? null : opts.optionReplay?.id ?? resp.candidate_id ?? opts.candidateId ?? null,
+      state: isDraft ? 'study' : 'ready',
+      revision: planRevision([...base, ...generated], savedSchedule(serverMetrics)),
+    });
     // A3: value the scheme against local sales — the margin ticks live
-    loadMoney(serverMetrics?.totalBuiltSF, serverMetrics?.totalUnits);
+    if (!opts.preview) loadMoney(isDraft ? undefined : serverMetrics?.totalBuiltSF, serverMetrics?.totalUnits);
     if (opts.persist !== false) {
       refreshCandidates();
       if (resp.candidate_id) {
@@ -1856,7 +1909,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       expected: state.summary,
       action,
     })
-      .then(ok => { if (ok) setActiveCandidateId(state.candidateId); return ok; })
       .catch(() => false)
       .finally(() => {
         mfRegenInFlightRef.current = false;
@@ -2090,6 +2142,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         setHomeLockConflict(locked.length && before ? { before, lost: locked } : null);
       }
       solveFromRef.current = null;
+      commitNeighborhoodBasis();
       setPlanOutput([...base0, ...context], {
         totalBuiltSF: 0, siteCoveragePct: 0, achievedFAR: 0, parkingRatio: 0, openSpacePct: 0,
         totalUnits: 0, unitMixSummary: s.status === 'skipped' ? 'skipped' : '0 lots', zoningCompliant: true,
@@ -2209,6 +2262,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const starters = placeStarterHomesWithReport(planElements, boundary, { ft: plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft, stories: heightStoriesRef.current });
     planElements = starters.elements;
     setStarterReport({ parcel: parcelIdStr, report: starters.report, skipped: starters.skipped, pending: starters.deferred ? planElements : undefined });
+    commitNeighborhoodBasis();
     setPlanOutput(planElements, answerMetrics);
     engineElementsRef.current = planElements;
     setSubdivisionSummary(null);
@@ -2230,7 +2284,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setPlanBasis(answer.basisLine);
     setLotFitSummary(answer.basisLine);
     return { accepted: true, revision: planRevision(planElements) };
-  }, [contextOgcFid, elements, setPlanOutput, gateNonGesturePlan, parcel?.geometry, parcelIdStr, allowStockPlacement, validateHomePlacement]);
+  }, [contextOgcFid, elements, setPlanOutput, commitNeighborhoodBasis, gateNonGesturePlan, parcel?.geometry, parcelIdStr, allowStockPlacement, validateHomePlacement]);
   renderSfV1Ref.current = renderSfV1Answer;
   elementsRef.current = elements;
   metricsRef.current = metrics;
@@ -2499,6 +2553,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           warnings: subSummary.flags,
           optimizationStatus: sub.generator_version ?? 'subdivision_v1',
         } as NonNullable<typeof metrics>;
+        commitNeighborhoodBasis();
         setPlanOutput([...base, ...drawn], subMetrics);
         setSubdivisionSummary(subSummary);
         setViolations([]);
@@ -2552,6 +2607,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         optimizationStatus: 'legacy_lot_fit_provisional',
       } as NonNullable<typeof metrics>;
       planModeRef.current = 'sf';
+      commitNeighborhoodBasis();
       setPlanOutput([...base, ...generated], legacyMetrics);
       setPlanBasis(`Legacy lot generator · ${summary.lots} lots · provisional: drawn while the by-right generator was unreachable, no code tests ran`);
       const flagsNote = summary.flags.length > 0 ? ` · ⚠ ${summary.flags.join(', ')}` : '';
@@ -2563,7 +2619,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     } finally {
       setIsGeneratingLots(false);
     }
-  }, [contextOgcFid, elements, metrics, setPlanOutput, gateNonGesturePlan, parcel.zoning, renderSfV1Answer, runCompetition]);
+  }, [contextOgcFid, elements, metrics, setPlanOutput, commitNeighborhoodBasis, gateNonGesturePlan, parcel.zoning, renderSfV1Answer, runCompetition]);
 
   /** Scheme switch on the neighbourhood panel: re-draws with the scheme's
    *  parameters (district lots / SP 25-ft townhomes / SP + amenity 10%). */
@@ -2798,6 +2854,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       const before = sfSnapshotRef.current;
       setHomeLockConflict(before && lost.length ? { before, lost } : null);
     }
+    commitNeighborhoodBasis();
     setPlanOutput(carried?.elements ?? fresh, thMetrics);
     engineElementsRef.current = carried?.elements ?? fresh;
     setThV3Error(null);
@@ -2841,7 +2898,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       });
     }
     return true;
-  }, [contextOgcFid, gateNonGesturePlan, setPlanOutput, planRequests, allowStockPlacement, validateHomePlacement]);
+  }, [contextOgcFid, gateNonGesturePlan, setPlanOutput, commitNeighborhoodBasis, planRequests, allowStockPlacement, validateHomePlacement]);
   renderThV3PlanRef.current = renderThV3Plan;
 
   /** One neighborhood plan of the competition on the sheet: the townhome
@@ -3025,6 +3082,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         : metrics
           ? ({ ...metrics, conditional } as NonNullable<typeof metrics>)
           : metrics;
+      commitNeighborhoodBasis();
       setPlanOutput([...base, ...mapped.elements], houseMetrics);
       setViolations([]);
       setPlanLineage({
@@ -3046,7 +3104,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     } finally {
       setIsGenerating(false);
     }
-  }, [contextOgcFid, elements, metrics, setPlanOutput, gateNonGesturePlan, sfV1Summary]);
+  }, [contextOgcFid, elements, metrics, setPlanOutput, commitNeighborhoodBasis, gateNonGesturePlan, sfV1Summary]);
   drawSfSeedRef.current = handleDrawSfSeed;
 
   const handleAddBuilding = useCallback(async () => {
@@ -3261,9 +3319,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       setSolveRejected(null);
       setMaxBuildout(null);
       setActiveCandidateId(null);
+      if (optionReplayRef.current) { optionReplayRef.current = null; mfRegenInFlightRef.current = false; setIsGenerating(false); }
+      setOptionOpening(null);
+      setOptionIssue(null);
+      setAutomaticMassing(false);
+      candidateListSeq.current += 1;
       setMfCandidates([]);
       ctxSettledRef.current = 'pending';
       userPickedUseRef.current = false;
+      moneyRunSeq.current += 1;
       setServerMoney(null);
       plannerCtxRef.current = null;
       setPlannerCtx(null);
@@ -3409,7 +3473,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
    *  never stands in for it again. Distinct failures now look distinct. */
   const autoPlanMf = useCallback((ctx: DesignContext | null) => {
     planModeRef.current = 'mf';
+    setAutomaticMassing(true);
     void (async () => {
+      const seq = mfRunSeqRef.current + 1;
       // User pins carry through a re-plan (use switch, context refresh) —
       // same parcel, so they remain valid until geometry says otherwise.
       const ok = await runServerMfPlan({ seed: 1, pins: mfPinsRef.current }).catch(e => {
@@ -3422,6 +3488,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       // runServerMfPlan returns true for HANDLED rejections (generation
       // blocked, context-contract error, compile blocked) — those screens
       // already name themselves. false = the card-worthy failures.
+      if (optionReplayRef.current || (!ok && mfRunSeqRef.current !== seq && !serverFailCauseRef.current)) return;
+      setAutomaticMassing(false);
       if (!ok && !generationBlockedRef.current && !compileBlockedRef.current) {
         setServerPlanError(serverFailCauseRef.current ?? 'The massing service did not respond.');
         const failed = { homes: null, product: productRef.current, failed: true };
@@ -3447,7 +3515,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
    * "SF vs MF" is how an RM40 parcel once got tiled with house pads.
    */
   const autoPlan = useCallback((ctx: DesignContext | null) => {
-    if (hasAutoGeneratedRef.current || !envelopeMeters || !hasValidGeometry) return;
+    if (optionReplayRef.current || hasAutoGeneratedRef.current || !envelopeMeters || !hasValidGeometry) return;
     // Defense in depth: while massing is blocked (no compiled context), no
     // auto-path may lay anything out. Retry / a late settle re-arms.
     if (compileBlockedRef.current) return;
@@ -3529,15 +3597,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       markCompileBlocked(null);
       hasAutoGeneratedRef.current = false;
     }
-    // A LATE compile settle must REPLACE any degraded draft that rendered
-    // while it was in flight — "Context unavailable" beside a fully compiled
-    // panel shipped a degraded solve wearing authoritative reporting.
-    if (resp && draftModeRef.current) {
-      markDraft(false);
-      hasAutoGeneratedRef.current = false;
-    }
+    // A successful compile can start a new drawing, but cannot make the
+    // old draft authoritative. Only the accepted geometry swap clears draftMode.
+    if (resp && draftModeRef.current) hasAutoGeneratedRef.current = false;
     autoPlan(ctx);
-  }, [autoPlan, markDraft, markCompileBlocked, parcel.zoning, handleGenerateLots]);
+  }, [autoPlan, markCompileBlocked, parcel.zoning, handleGenerateLots]);
 
   // Resolve the parcel's as-of-right uses once; correct the default use
   // BEFORE compiling so the first snapshot is for the right use.
@@ -3705,42 +3769,53 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
    *  when it predates the contract) — never silently today's context, so the
    *  scheme stays explainable from the context that produced it. */
   const handleViewCandidate = useCallback((c: MfCandidate) => {
-    if (mfRegenInFlightRef.current) return;
+    if (mfRegenInFlightRef.current && !optionReplayRef.current) return;
+    const opening = { id: c.id, error: null as string | null };
+    optionReplayRef.current = opening;
     mfRegenInFlightRef.current = true;
+    setAutomaticMassing(false);
+    setOptionOpening(c.id);
+    mark('option-replay-started', { optionId: c.id });
+    setOptionIssue(null);
     setIsGenerating(true);
     void recordPlannerFeedback(plannerCtxRef.current?.context_id, 'candidate_viewed', c.id);
-    // Townhome candidates are recognized by their unit-form metrics (only
-    // th_context_v1 writes unit_w_ft) so a replay re-runs the SAME product,
-    // and later edits stay in that product.
-    const candidateProduct: 'apartments' | 'townhomes' =
-      c.metrics.unit_w_ft != null ? 'townhomes' : 'apartments';
-    if (productRef.current !== candidateProduct) {
+    const candidateProduct = c.metrics.unit_w_ft != null ? 'townhomes' : 'apartments';
+    void runServerMfPlan({
+      seed: c.seed, pins: c.pins, parentId: c.parentId, persist: false,
+      contextId: c.contextId ?? null, product: candidateProduct, undoStep: true,
+      candidateId: c.id, optionReplay: c, action: 'Opened a saved option',
+    }).then(ok => {
+      if (optionReplayRef.current !== opening) return;
+      mark('option-replay-settled', { optionId: c.id, state: !ok ? 'failed' : draftModeRef.current ? 'study' : 'ready' });
+      if (!ok) {
+        setOptionIssue({ id: c.id, message: opening.error ?? 'The archived design could not be opened. The current drawing was kept.', retry: true });
+        return;
+      }
+      hasAutoGeneratedRef.current = true;
+      layoutUserChoseRef.current = true;
       productRef.current = candidateProduct;
       setProduct(candidateProduct);
-    }
-    runServerMfPlan({
-      seed: c.seed,
-      pins: c.pins,
-      parentId: c.parentId,
-      persist: false,
-      contextId: c.contextId ?? null,
-      product: candidateProduct,
-      undoStep: true,
-      candidateId: c.id,
-      action: 'Opened a saved option',
-    })
-      .then(ok => {
-        if (ok) {
-          setActiveCandidateId(c.id);
-          void recordPlannerFeedback(plannerCtxRef.current?.context_id, 'candidate_selected', c.id);
-        }
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        mfRegenInFlightRef.current = false;
-        setIsGenerating(false);
-      });
-  }, [runServerMfPlan]);
+      if (draftModeRef.current) {
+        setOptionIssue({ id: c.id, message: 'This replay predates stored design context. The drawing is shown separately as an unpriced study.', retry: false });
+      } else {
+        void recordPlannerFeedback(plannerCtxRef.current?.context_id, 'candidate_selected', c.id);
+      }
+    }).catch(() => {
+      if (optionReplayRef.current === opening) setOptionIssue({ id: c.id, message: 'The archived design could not be opened. The current drawing was kept.', retry: true });
+    }).finally(() => {
+      if (optionReplayRef.current !== opening) return;
+      optionReplayRef.current = null;
+      mfRegenInFlightRef.current = false;
+      setOptionOpening(null);
+      setIsGenerating(false);
+      // If the context settled while the replay was pending and there is
+      // no drawing, let the normal default run, without attaching this option's name.
+      if (!serverStateRef.current && ctxSettledRef.current !== 'pending' && !generationBlockedRef.current) {
+        hasAutoGeneratedRef.current = false;
+        autoPlan(ctxSettledRef.current);
+      }
+    });
+  }, [runServerMfPlan, autoPlan]);
 
   /** Underwrite a saved scheme: put it on the sheet if it is not there
    *  already, then open its pro forma. The figures follow the sheet. */
@@ -4376,7 +4451,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // a save refused for want of an account: the planner offers sign-in where the user is
   const needsSignIn = !!versionSaved && !versionSaved.ok && saveVersionAskedRef.current && savedPlansError === SIGN_IN_REQUIRED_MSG;
   // what the Export menu and the sheets call the scheme on screen
-  const exportSchemeName = (activeCandidateId && schemeNames(mfCandidates).get(activeCandidateId)) || 'Current plan (not a saved option)';
+  const exportSchemeName = draftMode ? 'Unpriced study (default assumptions)'
+    : (activeCandidateId && schemeNames(mfCandidates).get(activeCandidateId)) || 'Current plan (not a saved option)';
   const sheetsTitle = useMemo(() => {
     // the site data table: the scheme's own figures, as the header states them
     const acres = mappedAcres ?? (typeof parcel.deeded_acres === 'number' ? parcel.deeded_acres : null);
@@ -4486,15 +4562,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     ? apartmentFitTakeoff(scene,metrics.totalUnits) : null,[fitBasisKey,scene,metrics?.totalUnits]);
   const useApartmentFit=fitBasisKey!=null&&fittedPricingKey===fitBasisKey&&apartmentFit?.canPrice===true;
   const fittedMix=useApartmentFit?apartmentFit.mix:undefined;
-  const fitPriceControl=apartmentFit&&apartmentFit.units>0&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing">
+  const fitPriceControl=apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing">
     <p className="font-semibold text-slate-800">Apartment test fit</p>
     <p className="text-xs text-slate-600">{apartmentFit.units.toLocaleString()} room-fit units across repeated residential floors · {metrics?.totalUnits?.toLocaleString()} in the site program. Concept floorplans only.</p>
+    <ApartmentFitLedger fit={apartmentFit} />
     <p className="text-xs text-slate-600">{apartmentBrief
       ? `Planner Context · ${apartmentBrief.corridorFt} ft hallway`
       : 'Concept circulation defaults · no matching compiled dimensions'}</p>
     {apartmentFit.canPrice&&<button type="button" className="mt-1 font-semibold text-blue-700 underline" onClick={()=>setFittedPricingKey(useApartmentFit?null:fitBasisKey)}>
-      {useApartmentFit?'Return to site-program underwriting':'Price fitted unit schedule'}
+      {useApartmentFit?'Return to site-program underwriting':'Price room-fit sensitivity'}
     </button>}
+    {useApartmentFit&&<p className="mt-1 text-xs font-medium text-amber-800">Room-fit sensitivity only. The site drawing, gross SF and parking are unchanged.</p>}
     {!apartmentFit.canPrice&&<p className="mt-1 text-xs text-slate-600">Test fit cannot replace the current site program.</p>}
   </section>;
   const financialsSheet = useMemo(() => {
@@ -4526,12 +4604,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Design-first (owner, 12-01): only a completed design is priced, and a result belongs to one revision. Two designs
   // with the same units and GSF but different geometry are different revisions, so they never share a result.
   const planRevisionForPricing = scene?.identity.planRevision ?? null;
-  const designDrawing = isGenerating || isGeneratingLots || plannerLoading;
-  const takeoffMissing = takeoffGaps(financialsSheet as TakeoffSheet | null);
+  const designDrawing = isGenerating || isGeneratingLots || plannerLoading || automaticMassing || !!optionOpening;
+  const takeoffMissing = draftMode ? ['verified design context'] : takeoffGaps(financialsSheet as TakeoffSheet | null);
   const designState = designStateOf({ hasTakeoff: !!financialsSheet, drawing: designDrawing, revision: planRevisionForPricing, gaps: takeoffMissing });
   const designReady = designState === 'ready';
   const financialsKey = pricingIdentity({ ogcFid: contextOgcFid, revision: planRevisionForPricing, takeoff: financialsSheet, options: financialsOpt });
   const financialsSeq = useRef(0);
+  const activePricingKey = useRef<string | null>(null);
+  activePricingKey.current = designReady ? financialsKey : null;
   const runFinancials = useCallback(() => {
     const plan = financialsSheet && designReady ? financialsPlan(financialsSheet) : null;
     // dev only: the plan the pro forma is priced on (house inventory included), to check that edits reach it
@@ -4539,11 +4619,21 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // no completed design (or no units and GSF in it): nothing is priced and no request is made
     if (contextOgcFid == null || !plan) { ++financialsSeq.current; setFinancials({ status: 'done', data: { available: false, reason: 'plan_required' }, key: financialsKey }); return; }
     const seq = ++financialsSeq.current, key = financialsKey;
-    setFinancials(f => ({ ...f, status: 'loading' }));
+    setFinancials({ status: 'loading', data: null, key });
     fetchPlanFinancials(contextOgcFid, plan, financialsOpt)
-      .then(data => { if (seq === financialsSeq.current) setFinancials({ status: 'done', data, key }); })
-      .catch(err => { if (seq === financialsSeq.current) setFinancials({ status: 'error', data: null, error: String(err) }); });
-  }, [contextOgcFid, financialsSheet, financialsOpt, financialsKey, designReady]);
+      .then(data => {
+        if (seq !== financialsSeq.current || activePricingKey.current !== key) return;
+        mark('design-pricing-settled', { revision: planRevisionForPricing, state: data.available ? 'ready' : 'unavailable' });
+        setFinancials({ status: 'done', data, key });
+      })
+      .catch(err => { if (seq === financialsSeq.current && activePricingKey.current === key) setFinancials({ status: 'error', data: null, error: String(err), key }); });
+  }, [contextOgcFid, financialsSheet, financialsOpt, financialsKey, designReady, planRevisionForPricing]);
+  useEffect(() => {
+    if (!designReady) {
+      ++financialsSeq.current;
+      setFinancials(prev => prev.status === 'loading' ? { status: 'idle', data: null } : prev);
+    }
+  }, [designReady]);
   financialsSheetRef.current = financialsSheet as FinancialsSheet | null;
   // Priced when someone is looking at the figures: the dock's Financials tab, the Financials or Overview tab, or the
   // Financial impact card beside the plan. Again when the plan or the options change while they are shown, once the
@@ -4556,7 +4646,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // the result any surface may show: priced for this exact design revision and these options, else nothing
   const financialsCurrent = currentResult(financials, financialsKey, designState, pricingWanted);
   useEffect(() => {
-    if (!pricingWanted || financials.status === 'loading' || financials.key === financialsKey) return;
+    if (!pricingWanted || financials.key === financialsKey) return;
     // the first look prices at once; a change while shown waits for the edits to settle
     const t = setTimeout(runFinancials, financials.status === 'idle' ? 0 : 900);
     return () => clearTimeout(t);
@@ -4684,8 +4774,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const [v5Tab, setV5Tab] = useState<SubTab>('Summary');
   useEffect(() => { setV5Tab('Summary'); }, [contextOgcFid]);
   const impactState: ImpactState = !financialsSheet || !designReady ? { status: 'none' }
-    : financials.status === 'loading' ? { status: 'loading' }
-    : financials.status === 'error' ? { status: 'error', error: financials.error ?? 'unknown error' }
+    : financialsCurrent.status === 'loading' ? { status: 'loading' }
+    : financialsCurrent.status === 'error' ? { status: 'error', error: financialsCurrent.error ?? 'unknown error' }
     : financials.status === 'done' && financials.key === financialsKey && financials.data
       ? (financials.data.available ? { status: 'done', result: financials.data } : { status: 'unavailable', reason: financials.data.reason })
     : pricingWanted && financials.status === 'done' ? { status: 'loading' }
@@ -5427,7 +5517,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     [parcel.address, parcelRing3857, omSources?.parcel],
   );
   const omHero = useOmHeroPack({
-    active: projectTab === 'documents' && stillState.status !== 'loading',
+    active: projectTab === 'documents' && !optionOpening && !draftMode && stillState.status !== 'loading',
     revision: scene?.buildings.length && !classicDrawing ? stillIdentity({ ...scene.identity, style: archStyle }) : null,
     modelData: sheetModelData,
     site: omSite,
@@ -5450,6 +5540,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
       .map(f => f.label)
       .slice(0, 12);
+    if (apartmentFit?.programGap) diligence.unshift(`Typical-floor room fit shows ${apartmentFit.units} units vs ${apartmentFit.planUnits} in the site program. Confirm the actual per-floor schedule.`);
+    if (useApartmentFit) diligence.unshift('Economics use a room-fit sensitivity. The site geometry, gross SF and site parking are unchanged.');
     const assigned = [
       ...designIdsFromElements(displayElements),
       ...(homeAssignmentsRef.current.parcel === parcelIdStr
@@ -5460,7 +5552,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return {
       audience,
       address: parcel.address ?? `Parcel ${parcelIdStr}`,
-      schemeName: exportSchemeName,
+      schemeName: useApartmentFit ? `${exportSchemeName} · Room-fit sensitivity` : exportSchemeName,
       revision: scene?.identity.planRevision ?? null,
       zoning: (parcel.zoning as string | undefined) ?? layoutZoningBase ?? null,
       acres: mappedAcres ?? parcel.deeded_acres ?? null,
@@ -5498,7 +5590,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return parts.length ? parts.join(' · ') : null;
   }, [thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, planLineage?.floors]);
   // the ways a plan leaves the app: one list, read by the Export menu and the Documents tab alike
-  const exportBlocked: string | null = !metrics
+  const exportBlocked: string | null = optionOpening ? 'Wait for the selected option to finish opening.' : !metrics
               ? (spOrdinance
                   ? `Export waits until Specific Plan ordinance ${spOrdinance.ordinance ?? 'for this parcel'}${spOrdinance.caseNo ? ` (${spOrdinance.caseNo})` : ''} is loaded and a plan produces metrics`
                   : residentialHomes(baseElements).length
@@ -5698,7 +5790,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const finSrc = sourcesForParcel?.status === 'done' ? sourcesForParcel.data : null;
     const sheet = financialsSheet;
     const address = parcel.address ?? `Parcel ${parcelIdStr}`;
-    const planLine = [rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null;
+    const planLine = [rezoneLine, planHeadline, exportSchemeName, useApartmentFit ? 'Room-fit sensitivity' : null].filter(Boolean).join(' · ') || null;
     const blocked = !sheet ? 'Draw a plan first.'
       : !designReady ? 'This plan cannot be priced yet. Open Financials to see why.'
       : pricedFin && finSrc ? null
@@ -5743,9 +5835,21 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         optionLabel={exportSchemeName}
         options={shellOptions}
         activeOptionId={activeCandidateId}
+        pendingOptionId={optionOpening}
         onOption={id => { const c = mfCandidates.find(x => x.id === id); if (c) handleViewCandidate(c); }}
-        revision={scene && shellRevision ? { label: shellSaved ? 'Saved revision' : 'Draft revision', id: shellRevision, saved: !!shellSaved } : null}
+        revision={scene && shellRevision ? { label: optionOpening ? 'Previous revision' : shellSaved ? 'Saved revision' : 'Draft revision', id: shellRevision, saved: !!shellSaved } : null}
       />
+      {(optionOpening || optionIssue || draftMode) && (
+        <div role="status" data-testid="option-replay-status" className="flex flex-wrap items-center gap-x-3 border-b bg-amber-50 px-6 py-2 text-sm text-amber-900">
+          {optionOpening ? `Opening ${shellOptions.find(o => o.id === optionOpening)?.label ?? 'selected option'}… The sheet still shows the previous drawing, if any.`
+            : optionIssue ? `${shellOptions.find(o => o.id === optionIssue.id)?.label ?? 'Selected option'}: ${optionIssue.message}`
+            : 'Unpriced study using default assumptions. This is not a saved option.'}
+          {!optionOpening && optionIssue?.retry && <button type="button" className="font-semibold underline" onClick={() => {
+            const candidate = mfCandidates.find(c => c.id === optionIssue.id);
+            if (candidate) handleViewCandidate(candidate);
+          }}>Retry option</button>}
+        </div>
+      )}
       <div className="relative flex-1 min-h-0">
       {/* the planner stays mounted under the other tabs: its view, selection, edits and history are kept */}
       <div className="absolute inset-0 flex flex-col" data-testid="planner-tab" aria-hidden={projectTab !== 'planner' || undefined} {...(projectTab !== 'planner' ? { inert: '' } : {})}>
@@ -6549,7 +6653,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 type="button"
                 className="px-2 py-0.5 rounded bg-amber-600 text-white hover:bg-amber-700"
                 onClick={() => {
-                  markDraft(false);
                   hasAutoGeneratedRef.current = false;
                   setCompileNonce(n => n + 1);
                 }}
@@ -6604,6 +6707,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 }) : undefined}
                 topo={topo}
                 accessBreak={routeBreak}
+                parkingReview={metrics && !draftMode && !optionOpening && !homePreviewScene && !seedViewOn ? parkingCounts(accessAwareMetrics) : null}
                 garageReview={garageReviewOn && !homePreviewScene && !activeHome ? garageReview : null}
                 parkingFloorId={sharedFloorId}
                 onParkingFloorChange={setSharedFloor}
@@ -6977,7 +7081,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               gsf={financialsSheet.gsf ?? null}
               stories={financialsSheet.stories ?? null}
               stalls={financialsSheet.stalls ?? null}
-              planLine={[rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
+              planLine={[rezoneLine, planHeadline, exportSchemeName, useApartmentFit ? 'Room-fit sensitivity' : null].filter(Boolean).join(' · ') || null}
               planKey={scenarioPlanKey}
               onReprice={runFinancials}
               onNewRelease={moveToNewRelease}
@@ -6994,7 +7098,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               address={parcel.address ?? `Parcel ${parcelIdStr}`}
               homes={financialsSheet.units ?? 0}
               kind={financialsSheet.kind}
-              planLine={[rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
+              planLine={[rezoneLine, planHeadline, exportSchemeName, useApartmentFit ? 'Room-fit sensitivity' : null].filter(Boolean).join(' · ') || null}
               onNewRelease={moveToNewRelease}
             />
           )}
@@ -7011,7 +7115,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               onRun={runFinancials}
               drawnUnits={financialsSheet?.units ?? null}
               drawnMix={financialsDrawnMix}
-              planLine={[rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null}
+              planLine={[rezoneLine, planHeadline, exportSchemeName, useApartmentFit ? 'Room-fit sensitivity' : null].filter(Boolean).join(' · ') || null}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
               panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} />}
@@ -7030,8 +7134,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               // the AI impression and the 4K pack act on the 3D view itself: they stay under Export in that view (Renders says so)
               choices={exportChoices.filter(c => c.key !== 'impression' && c.key !== 'render-4k')}
               blocked={exportBlocked}
-              omReady={!!metrics}
-              omBlockedReason={exportBlocked}
+              omReady={designReady && !pricingInFlight}
+              omBlockedReason={exportBlocked ?? (pricingInFlight ? 'Wait for pricing on this revision. Unavailable financial sections are omitted.' : null)}
               buildOmDeckInput={audience => omDeckInput(audience, stillState.status === 'done' ? stillState.src : null, omImpressions.apply(omHero.pack))}
               omMediaBusy={omHero.busy}
               omImpressions={omImpressions}
@@ -7080,15 +7184,25 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         />
       )}
       {stackOpenForPlan && scene && garageReview && (
-        <React.Suspense fallback={<div role="status" className="fixed right-5 top-20 z-50 rounded bg-white px-4 py-2 shadow">Loading building stack…</div>}>
-          <BuildingStackView key={scene.identity.key + stackRevision} scene={scene} elements={displayElements}
-            metrics={accessAwareMetrics ?? null} parcelRing={parcelRing3857} frontageLine={streetEdgeForAccess}
-            reviewModel={garageReview} parkingFloorId={sharedFloorId} onParkingFloorChange={setSharedFloor}
-            onShowIn3D={(id)=>{setSharedFloor(id);setGarageReviewKey(garageModelKey);setStackRevision(null);setViewMode('3d');}}
-            selectedId={sceneSelectedIds.length === 1 ? sceneSelectedIds[0] : null}
-            title={parcel.address ?? parcelIdStr}
-            onClose={() => { setStackRevision(null); requestAnimationFrame(() => stackTrigger.current?.focus()); }} />
-        </React.Suspense>
+        <SitePlannerErrorBoundary
+          key={scene.identity.key + stackRevision}
+          title="The building stack could not open"
+          description="Your plan is still open. Return to the 2D drawing or retry just the floor stack."
+          retryLabel="Retry building stack"
+          onBackTo2D={() => { setStackRevision(null); setViewMode('2d'); requestAnimationFrame(() => stackTrigger.current?.focus()); }}
+          onRetry={() => retryStack(n => n + 1)}
+          onMoveToNewRelease={moveToNewRelease}
+        >
+          <React.Suspense fallback={<div role="status" className="fixed right-5 top-20 z-50 rounded bg-white px-4 py-2 shadow">Loading building stack…</div>}>
+            <BuildingStackView key={scene.identity.key + stackRevision} scene={scene} elements={displayElements}
+              metrics={accessAwareMetrics ?? null} parcelRing={parcelRing3857} frontageLine={streetEdgeForAccess}
+              reviewModel={garageReview} parkingFloorId={sharedFloorId} onParkingFloorChange={setSharedFloor}
+              onShowIn3D={(id)=>{setSharedFloor(id);setGarageReviewKey(garageModelKey);setStackRevision(null);setViewMode('3d');}}
+              selectedId={sceneSelectedIds.length === 1 ? sceneSelectedIds[0] : null}
+              title={parcel.address ?? parcelIdStr}
+              onClose={() => { setStackRevision(null); requestAnimationFrame(() => stackTrigger.current?.focus()); }} />
+          </React.Suspense>
+        </SitePlannerErrorBoundary>
       )}
       {sheetsOpen && scene && (
         <ExhibitSheets scene={scene} title={sheetsTitleWithAccess} onClose={() => setSheetsOpen(false)} renderUnderlay={renderSheetUnderlay} renderView={renderSheetView} groundGraded={sheetGraded} photoreal={paintSheetView} look={archStyle} initial={sheetsAsk.initial} printSetOnOpen={sheetsAsk.printSet} schemeName={exportSchemeName} heightControl={sectionHeightControl} readSectionGround={topo && scene.buildings.length > 0 ? readSectionGround : undefined} readStreetProfiles={topo ? readDesignedStreets : undefined} />
