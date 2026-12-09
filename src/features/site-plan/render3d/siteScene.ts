@@ -75,7 +75,8 @@ export interface SiteModel {
   surfaces: Surfaces;
   /** Settles when the pictures the trees are made of have arrived (or after a few seconds without them): a still waits for it. */
   ready: Promise<void>;
-  portfolioMeshFailures?: string[];
+  portfolioReady: Promise<void>;
+  portfolioMeshFailures: string[];
   /** Refine only the planting after the detailed tree assets arrive. */
   refreshVegetation(mayApply?: () => Promise<boolean>): Promise<boolean>;
   hasDetailedVegetation(): boolean;
@@ -1608,11 +1609,21 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   let releasePortfolio: (() => void) | undefined;
   const portfolioMeshFailures: string[] = [];
   const portfolioFallback = new Map<string, THREE.Mesh>();
+  const portfolioSupport = new Map<string, THREE.Mesh>();
   const approachCounts = new Map<string, number>();
   for (const s of slabs) {
     owner = `building:${s.id}`;
     if (!s.approach) {
-      put(portfolioIds.has(s.id) && !opts.keepParts ? `plain|solid|portfolio:${s.id}` : `${s.surface ?? 'plain'}|solid`, prism(s.polygon, s.elevation), s.color, false,
+      if (s.homeFootprint) {
+        const ring = s.polygon[0];
+        if (ring?.length) {
+          const key = portfolioIds.has(s.id) && !opts.keepParts ? `plain|flat|portfolio:${s.id}` : 'plain|flat';
+          put(key, ribbon([...ring, ring[0]!], 0.14, 0.025), [188, 150, 81, 255], false, undefined, false,
+            (x, y) => groundAt(x, y) + yardZ);
+        }
+        continue;
+      }
+      put(`${s.surface ?? 'plain'}|solid`, prism(s.polygon, s.elevation), s.color, false,
         s.surface === 'pool-water' ? s.polygon[0] : undefined);
       continue;
     }
@@ -1638,7 +1649,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     for (const sl of data.slabs as RenderSlab[]) {
       const ring = sl.polygon[0];
       const pad = grade.pads.get(String(sl.id));
-      if (pad == null || !ring || ring.length < 3 || (ring[0]?.[2] ?? 0) > 0.05 || sl.elevation < 1.5 || sl.part === 'detail') continue;
+      if (pad == null || !ring || ring.length < 3 || sl.homeFootprint || (ring[0]?.[2] ?? 0) > 0.05 || sl.elevation < 1.5 || sl.part === 'detail') continue;
       const key = JSON.stringify([sl.id, ring]);
       if (contacts.has(key)) continue;
       contacts.add(key);
@@ -1658,7 +1669,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const pad = grade.pads.get(at.id);
       if (pad == null || opts.keepParts) continue;
       owner = 'portfolio-grade-contact:' + at.id;
-      put('concrete|solid', portfolioGradeContact(at,pad,(x,y)=>groundAt(x,y) + (opts.flatDisplayGround ? 0 : yardZ)),
+      put(`concrete|solid|portfolio-support:${at.id}`, portfolioGradeContact(at,pad,(x,y)=>groundAt(x,y) + (opts.flatDisplayGround ? 0 : yardZ)),
         [172,149,111,255],true);
     }
     // Retaining walls where gradeSite could not tie paved work to a pad at 3:1:
@@ -1769,6 +1780,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     mesh.receiveShadow = true;
     mesh.name = key;
     if (layer?.startsWith('portfolio:')) portfolioFallback.set(layer.slice(10), mesh);
+    if (layer?.startsWith('portfolio-support:')) {
+      mesh.visible = false;
+      portfolioSupport.set(layer.slice('portfolio-support:'.length), mesh);
+    }
     root.add(mesh);
   }
 
@@ -2058,7 +2073,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   root.add(whereTrees.group);
   const waits: Array<Promise<unknown>> = [whereTrees.ready];
   const portfolio = data.portfolioExteriors ?? [];
-  if (portfolio.length && !opts.keepParts) waits.push(import('./portfolioExteriorMesh').then(async mesh => {
+  const portfolioReady = portfolio.length && !opts.keepParts ? import('./portfolioExteriorMesh').then(async mesh => {
     releasePortfolio = () => mesh.disposePortfolioMeshes(loadedPortfolio);
     const bySlug = new Map<string, typeof portfolio>();
     for (const at of portfolio) {
@@ -2076,14 +2091,17 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
           root.add(building);
           const fallback = portfolioFallback.get(at.id);
           if (fallback) fallback.visible = false;
+          const support = portfolioSupport.get(at.id);
+          if (support) support.visible = true;
         }
       } catch (err) {
         portfolioMeshFailures.push(...placements.map(at => at.id));
-        console.warn('[render] Exterior mesh unavailable; showing its fit envelope.', err);
+        console.warn('[render] Exterior mesh unavailable; showing only its pad.', placements[0]?.slug, placements[0]?.revision, err);
       }
     }));
     if (!disposed) root.updateMatrixWorld(true);
-  }).catch(() => portfolioMeshFailures.push(...portfolio.map(at => at.id))));
+  }).catch(() => { portfolioMeshFailures.push(...portfolio.map(at => at.id)); }) : Promise.resolve();
+  waits.push(portfolioReady);
 
   if (nearby.length) waits.push(import('./vehicles').then(({ parkedVehicles }) => parkedVehicles(nearby)).then(group => {
     if (disposed) {
@@ -2179,7 +2197,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const byId = new Map<string, THREE.BufferGeometry[]>();
   for (const s of data.slabs as RenderSlab[]) {
     if (s.part === 'detail') continue;
-    const g = prism(s.polygon, s.elevation);
+    const g = prism(s.polygon, s.homeFootprint && !portfolioIds.has(s.id) ? 0.15 : s.elevation);
     if (!g) continue;
     const list = byId.get(s.id);
     if (list) list.push(g);
@@ -2213,6 +2231,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     groundAt,
     parts,
     surfaces,
+    portfolioReady,
     portfolioMeshFailures,
     ready: Promise.all(waits).then(() => Promise.all(surfaces.pending)).then(() => undefined),
     hasDetailedVegetation: () => whereTrees.detailed,

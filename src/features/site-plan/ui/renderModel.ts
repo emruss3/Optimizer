@@ -49,6 +49,8 @@ export interface RenderSlab {
   surface?: Surface;
   part: 'base' | 'body' | 'parapet' | 'detail';
   label: string;
+  /** Site grading and picking footprint only. Never extrude it into a house. */
+  homeFootprint?: true;
   /** An entrance walk or apron from its threshold to the plan's pavement. Metres, relative to the pad. */
   approach?: { start: [number, number]; end: [number, number]; width: number; threshold: number; pavement: number; kind: 'walk' | 'apron'; facing?: [number, number]; privateLanding?: true };
 }
