@@ -855,3 +855,11 @@ for the largest building (sewer 6 in, water a 6 in fire service main, NFPA 24). 
 2 in and over water or fire lines, so those are priced at the main rates (10 in PVC, 12 in DI), with the takeoff the pro
 forma sends kept identical to the sheet. Heiman: 348 ft each of sewer, water and electric, 6 manholes, $141,432 (was
 474 ft of house services at $61,981, understated for three 43-unit buildings).
+
+## 2026-12-09 · The Utilities sheet says how an apartment plan is priced
+
+The sheet said "The pro forma prices sitework from these quantities when it runs" on every plan. On an apartment plan
+the engine prices one all-in hard cost per GSF ("GC contract, all in", sitework included) and adds no itemized sitework
+(rightly: it would count twice), so the claim was not true there. The sheet now says so: 2622 W Heiman, "the pro forma
+prices one all-in hard cost, $277 per GSF on 120,345 GSF, sitework included: these quantities are a check on that
+allowance, not added to it." Subdivisions keep their itemized tie-out.

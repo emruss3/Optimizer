@@ -29,6 +29,13 @@ describe('the Utilities view', () => {
     expect(screen.getByTestId('utilities-ties').textContent).toMatch(/Pro forma prices these quantities/);
   });
 
+  it('says an apartment plan\'s all-in hard cost includes the sitework, instead of claiming these quantities are priced', () => {
+    render(<UtilitiesPanel state={{ status: 'done', report, plan, rates: null, allInHardCost: { perGsf: 277, gsf: 120345 } }} />);
+    const ties = screen.getByTestId('utilities-ties').textContent!;
+    expect(ties).toMatch(/\$277 per GSF on 120,345 GSF, sitework included/);
+    expect(ties).not.toMatch(/prices sitework from these quantities/);
+  });
+
   it('says when the utilities cannot be laid out', () => {
     render(<UtilitiesPanel state={{ status: 'error', reason: 'terrain data is unavailable for this parcel' }} />);
     expect(screen.getByTestId('utilities-error').textContent).toMatch(/terrain data is unavailable/);
