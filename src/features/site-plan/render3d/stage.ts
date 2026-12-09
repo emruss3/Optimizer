@@ -84,7 +84,7 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
   renderer.toneMapping = opts.studio ? THREE.ACESFilmicToneMapping : THREE.NeutralToneMapping;
   renderer.toneMappingExposure = opts.studio ? 0.8 : 0.99;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = progressive && opts.light ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
 
