@@ -1,7 +1,7 @@
 /** The utilities plan (owner, 12-08: "We should add a utilities plan next to grading / cut/fill. For electric, water
  *  and sewer."). */
 import { describe, expect, it } from 'vitest';
-import { utilitiesPlan, utilityCosts, SEWER_DEPTH_FT, SEWER_MIN_SLOPE, type UtilityHome } from './utilitiesPlan';
+import { serviceSizes, utilitiesPlan, utilityCosts, SEWER_DEPTH_FT, SEWER_MIN_SLOPE, type UtilityHome } from './utilitiesPlan';
 import type { StreetProfile } from './streetDesign';
 
 const FT = 0.3048;
@@ -96,6 +96,49 @@ describe('the utilities plan', () => {
     // the public street it ties into is on the sheet: with no new street there was nothing else to draw (2622 W Heiman)
     expect(p.existingMains).toEqual([[[-20, -50], [-20, 50]]]);
     expect(plan.existingMains).toEqual([]);
+  });
+
+  it('gives buildings on the public street one private line per utility from a single tap, not a long service each', () => {
+    // three buildings stacked north of a public street along y = 0 (2622 W Heiman: 285, 158 and 31 ft services)
+    const homes = [house('b1', 0, 70, 1), house('b2', 0, 40, 1), house('b3', 0, 10, 1)];
+    const p = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes, existingStreets: [[[-100, 0], [100, 0]]] });
+    // every building's services are at the building: the private line reaches it
+    expect(p.sewer.laterals.every(l => l.lengthFt === 0 && l.existing)).toBe(true);
+    expect(p.water.services.every(l => l.lengthFt === 0)).toBe(true);
+    // one tree of runs from the tap: as many runs as buildings, shorter than three separate services
+    const separate = homes.reduce((t, h) => t + Math.min(...h.ring.map(q => q[1])), 0) / FT;
+    expect(p.sewer.mains).toHaveLength(3);
+    expect(p.quantities.sewerMainLf).toBeLessThan(separate);
+    expect(p.quantities.sewerLateralLf).toBe(0);
+    // the water line runs beside the sewer, a little longer or shorter round the turns
+    expect(Math.abs(p.quantities.waterMainLf - p.quantities.sewerMainLf) / p.quantities.sewerMainLf).toBeLessThan(0.05);
+    // the public street it taps is still drawn, and the check says what was laid
+    expect(p.existingMains).toHaveLength(1);
+    expect(p.checks.find(c => c.id === 'site.private')!.pass).toBe(true);
+    expect(p.sewer.manholes.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('sizes an apartment building\'s services larger than a house\'s (owner, 12-09)', () => {
+    expect(serviceSizes(null)).toMatchObject({ units: 1, sewerIn: 4, waterIn: 1, fireIn: null });
+    // 40 dwellings: 480 fixture units, past a 4 in building drain's 216: 6 in; 3 in water; sprinklered, a 6 in fire line
+    expect(serviceSizes(40)).toMatchObject({ sewerIn: 6, waterIn: 3, fireIn: 6 });
+    expect(serviceSizes(124)).toMatchObject({ sewerIn: 8, waterIn: 4, fireIn: 6 });
+    expect(serviceSizes(2).fireIn).toBeNull();
+  });
+
+  it('prices a large building\'s sewer, water service and fire line at the main rates, keeping the sheet and the takeoff together', () => {
+    const apt = { ...house('apt', 40, 15, 4.5), units: 40 };
+    const p = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [apt, house('h', 120, 15, 4.5)] });
+    const aptLf = p.sewer.laterals.find(l => l.home === 'apt')!.lengthFt, houseLf = p.sewer.laterals.find(l => l.home === 'h')!.lengthFt;
+    expect(p.quantities.buildingSewerLf).toBe(Math.round(aptLf));
+    expect(p.quantities.sewerLateralLf).toBe(Math.round(aptLf + houseLf) - Math.round(aptLf));
+    // the apartment's 3 in domestic service and its fire line both count with the water main
+    const aptWater = p.water.services.find(l => l.home === 'apt')!.lengthFt;
+    expect(p.quantities.fireLineLf).toBe(Math.round(aptWater));
+    expect(p.quantities.largeWaterServiceLf).toBe(Math.round(aptWater));
+    expect(p.sizing.find(z => z.home === 'apt')).toMatchObject({ sewerIn: 6, waterIn: 3, fireIn: 6 });
+    const costs = utilityCosts(p.quantities, { sewer_main_lf: { value: 125 }, sewer_lateral_lf: { value: 87.71 } });
+    expect(costs.lines.find(l => l.key === 'sewer_main_lf')!.item).toMatch(/building sewers/);
   });
 
   it('keeps a subdivision lot on its new street even when its back is nearer the public street', () => {

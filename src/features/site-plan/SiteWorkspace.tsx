@@ -4618,7 +4618,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         if (import.meta.env.DEV) (window as unknown as { __proformaEarthwork?: unknown }).__proformaEarthwork = { revision: scene.identity.planRevision ?? null, earthworkCy: moved, wallFaceSf: takeoff.face_sf, earth };
         // cut and fill go separately: the pro forma prices the cut as excavation and the net import as borrow (owner, 12-08)
         // the plan's own site quantities: the pro forma itemizes sitework from them (owner, 12-08: "Itemize from the plan")
-        const siteQ = grade ? siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontageLocal(data))) : null;
+        const siteQ = grade ? siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontageLocal(data), (id: string) => scene?.buildings.find(b => b.id === id && b.use === 'apartments')?.units?.value ?? null)) : null;
         // the disturbed area of the same earthwork takeoff: the grading permit fee is priced on it
         const site = siteQ && earth ? { ...siteQ, disturbed_sf: Math.round(earth.disturbedAcres * 43560) } : siteQ;
         if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 || site ? { face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
@@ -4803,7 +4803,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         if (viewMode === 'utilities') {
           const [{ planUtilities }, { fetchSiteRates }] = await Promise.all([import('./render3d/siteTakeoff'), import('./api/siteRates')]);
           const label = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? id).replace(/ · .*$/, '');
-          const plan = planUtilities(data, grade, label, frontageLocal(data));
+          const plan = planUtilities(data, grade, label, frontageLocal(data), (id: string) => scene?.buildings.find(b => b.id === id && b.use === 'apartments')?.units?.value ?? null);
           const rates = await fetchSiteRates();
           if (import.meta.env.DEV) (window as unknown as { __utilitiesPlan?: unknown }).__utilitiesPlan = plan ? { revision: scene.identity.planRevision ?? null, quantities: plan.quantities } : null;
           if (live && plan) setUtilitiesState({ status: 'done', report, plan, rates: rates?.rates ?? null, sitework: siteworkAllowance, priced: pricedUtilities });

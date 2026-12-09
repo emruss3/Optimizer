@@ -186,6 +186,22 @@ export function UtilitiesPanel({ state, wide = false, sheet }: { state: Utilitie
           </Section>
         </div>
       </div>
+      {(plan.sizing ?? []).some(z => z.units > 1) && (
+        // apartment buildings take larger services than a house (owner, 12-09); the sizes behind the takeoff
+        <Section title="Service sizes">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs" data-testid="utilities-sizing"><thead><tr><th className={th}>Building</th><th className={th}>Dwellings</th><th className={th}>Building sewer</th><th className={th}>Domestic water</th><th className={th}>Fire line</th><th className={th}>Electric</th></tr></thead><tbody>
+              {(plan.sizing ?? []).filter(z => z.units > 1).map(z => (
+                <tr key={z.home} className="border-t border-slate-100">
+                  <td className="py-1.5 pr-3">{z.label}</td><td className={td}>{z.units}</td><td className={td}>{z.sewerIn} in</td><td className={td}>{z.waterIn} in</td>
+                  <td className={td}>{z.fireIn == null ? '—' : `${z.fireIn} in (sprinklered)`}</td><td className="py-1.5 pr-3">{z.electric}</td>
+                </tr>
+              ))}
+            </tbody></table>
+          </div>
+          <p className="mt-2 text-[11px] text-slate-500">Concept sizing for the engineer to confirm: the building sewer on about 12 drainage fixture units a dwelling (IPC 709.1, 710.1), domestic water on fixture units and peak demand (IPC Appendix E, AWWA M22), a separate fire line where the building is sprinklered (IBC 903.2.8, three or more dwellings). Building sewers of 6 in and over, domestic services of 2 in and over and fire lines are priced at the main rates; the cost set has no rate for those sizes.</p>
+        </Section>
+      )}
       {lats.length > 0 && (
         <Section title={`Sewer laterals · ${lats.length} homes`}>
           <div className="overflow-x-auto">
