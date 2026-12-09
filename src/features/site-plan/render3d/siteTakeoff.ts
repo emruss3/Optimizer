@@ -27,7 +27,14 @@ export type SiteTakeoff = {
   /** sod on the disturbed ground that is neither paved, walk nor building, SY; silt fence round the property, LF
    *  (owner, 12-09: sitework priced separately, so landscaping and erosion control are in the takeoff) */
   sod_sy?: number; silt_fence_lf?: number;
+  /** water-quality bioretention media where the plan draws no pond, CY; the plan's pools (allowances, apartment plans) */
+  bioretention_cy?: number; pools?: number;
 };
+
+/** A bioretention cell about this share of the impervious area it treats (the cost set's rule_bioretention_share), its
+ *  media at the pond media depth (rule_pond_media_depth_ft, 2 ft). A water-quality allowance, not a detention design. */
+export const BIORETENTION_SHARE = 0.05;
+export const POND_MEDIA_DEPTH_FT = 2;
 
 /** The parking lots and their aisles (an apartment plan's drives are its aisles; a house's driveway is not a lot). */
 export const PARKING_KINDS = ['parking', 'parking-aisle', 'parking-bay', 'circulation', 'drive'];
@@ -35,6 +42,12 @@ export const PARKING_KINDS = ['parking', 'parking-aisle', 'parking-bay', 'circul
 /** Sod and silt fence from the disturbed area: what is not paved, walk or building is planted. */
 export function plantingTakeoff(site: SiteTakeoff, disturbedSf: number, footprintSf: number, perimeterFt: number): Pick<SiteTakeoff, 'sod_sy' | 'silt_fence_lf'> {
   return { sod_sy: Math.round(Math.max(0, disturbedSf - site.pave_sf - site.sidewalk_sf - footprintSf) / 9), silt_fence_lf: Math.round(perimeterFt) };
+}
+
+/** Bioretention media for the impervious area (paving, walks and roofs) where the plan draws no pond, CY. */
+export function bioretentionTakeoff(site: SiteTakeoff, footprintSf: number, pondDrawn: boolean): number {
+  if (pondDrawn) return 0;
+  return Math.round(((site.pave_sf + site.sidewalk_sf + footprintSf) * BIORETENTION_SHARE * POND_MEDIA_DEPTH_FT) / 27);
 }
 
 /** The homes the utilities serve: every house and every lot pad, provisional ones included. */
@@ -78,5 +91,7 @@ export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan
     sewer_main_lf: q.sewerMainLf, sewer_lateral_lf: q.sewerLateralLf, manholes: q.manholes, conduit_lf: q.conduitLf,
     storm_pipe_lf: q.stormPipeLf, inlets: q.inlets, light_poles: q.lights,
     footprint_sf: Math.round(footprintM2 * SQFT_PER_M2), perimeter_ft: Math.round(perimeterM / FT),
+    bioretention_cy: bioretentionTakeoff({ pave_sf: Math.round(paveM2 * SQFT_PER_M2), sidewalk_sf: Math.round(walkM2 * SQFT_PER_M2) } as SiteTakeoff, footprintM2 * SQFT_PER_M2,
+      data.polygons.some(q => !q.building && (q.kind === 'pond' || !!q.stormwaterRole))),
   };
 }
