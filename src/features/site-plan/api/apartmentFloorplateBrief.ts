@@ -1,4 +1,5 @@
 import type { SolverBrief } from './plannerContext';
+import { interiorRulesFrom, type InteriorRules } from '../../../components/site-planner/interiorRules';
 
 /** Geometry allowances from the plan's own compiled context. Concept inputs only. */
 export interface ApartmentFloorplateBrief {
@@ -6,6 +7,8 @@ export interface ApartmentFloorplateBrief {
   corridorFt: number;
   coreWidthFt: number | null;
   coreLengthFt: number | null;
+  /** The interior rulebook the engine counted homes with (fn_unit_program); the plates draw with the same values. */
+  rules?: InteriorRules;
 }
 
 const dimension = (value: unknown, min: number, max: number): number | null =>
@@ -25,5 +28,6 @@ export function apartmentFloorplateBrief(
     contextId: selected.contextId, corridorFt,
     coreWidthFt: dimension(p?.core?.width_ft, 3, 45),
     coreLengthFt: dimension(p?.core?.length_ft, 3, 65),
+    rules: interiorRulesFrom(p),
   };
 }

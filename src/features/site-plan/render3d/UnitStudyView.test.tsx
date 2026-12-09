@@ -6,7 +6,8 @@ import { createGroundFrame, type Pt } from '../scene/frame';
 import UnitStudyView from './UnitStudyView';
 
 const frame=createGroundFrame(-9679825,4334090);
-const ring=([[0,0],[250,0],[250,64],[0,64],[0,0]] as Pt[]).map(p=>frame.fromFeet(p));
+// 58 ft deep: two 26 ft banks hold the 1-bed template (25 ft) but not the 3-bed (28.5 ft), so one module is unavailable
+const ring=([[0,0],[250,0],[250,58],[0,58],[0,0]] as Pt[]).map(p=>frame.fromFeet(p));
 const rectangle: Element={
   id:'apts', type:'building', name:'Multifamily study',
   geometry:{type:'Polygon',coordinates:[ring]},
