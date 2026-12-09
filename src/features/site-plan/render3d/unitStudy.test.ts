@@ -5,7 +5,7 @@ import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/genera
 import { buildDrawingScene } from '../scene/buildScene';
 import { polygonArea } from '../scene/frame';
 import type { Pt } from '../scene/frame';
-import { AMENITY_MAX_SF, AMENITY_MIN_SF, AMENITY_ROOM, AMENITY_SF_PER_HOME, LEASING_ROOM, LOBBY_ROOM, fitStudyUnit, leasingBuildingId, makeGroundFloorStudy, makeUnitStudy, scheduledHomes } from './unitStudy';
+import { AMENITY_MAX_SF, AMENITY_MIN_SF, AMENITY_ROOM, AMENITY_SF_PER_HOME, LEASING_ROOM, LOBBY_MECHANICAL_ROOM, LOBBY_ROOM, fitStudyUnit, leasingBuildingId, makeGroundFloorStudy, makeUnitStudy, scheduledHomes } from './unitStudy';
 
 const rect=(x:number,y:number,w:number,d:number):Pt[]=>[[x,y],[x+w,y],[x+w,y+d],[x,y+d],[x,y]];
 const sample=(type:string,w:number,d:number)=>fitStudyUnit(type,rect(0,0,w,d),[[[-12,-2.79],[w+15,-2.79]]],[[rect(-12,-9,w+27,d+9)]]);
@@ -87,7 +87,8 @@ describe('unit concept templates',()=>{
   // 2026-12-08: no unused room. Meharry 12 -> 13 and 535 Main 54 -> 56 homes, from leftover corners and strips.
   it('covers every module in the saved Meharry and 535 Main floor-plate fixtures',()=>{
     const store=JSON.parse(readFileSync(resolve(__dirname,'../../../../scripts/visual-battery/fixtures/mock_store.json'),'utf8')) as Record<string, SeedFamilyResponse|SeedFamilyResponse[]>;
-    for (const [parcelId,expected] of [['488278',13],['469303',56]] as const) {
+    // 535 Main 56 -> 59: its corners hold homes and its three-story walk-ups no elevator (owner, 12-09)
+    for (const [parcelId,expected] of [['488278',13],['469303',59]] as const) {
       const record=store['rpc:fn_generate_mf_site_plan_v2:'+parcelId+':multifamily']!;
       const resp=Array.isArray(record)?record[0]!:record;
       const {elements}=seedFamilyPlanToElements(resp);
@@ -102,7 +103,7 @@ describe('unit concept templates',()=>{
 });
 
 describe('the ground floor\'s resident spaces (owner, 12-08: one amenity on one floor, or the 1st floor + leasing office)', () => {
-  it('gives every building a lobby by its elevators, and one building the leasing office and the amenity', () => {
+  it('gives an elevator building a lobby, a walk-up none, and one building the leasing office and the amenity', () => {
     const store=JSON.parse(readFileSync(resolve(__dirname,'../../../../scripts/visual-battery/fixtures/mock_store.json'),'utf8')) as Record<string, SeedFamilyResponse|SeedFamilyResponse[]>;
     const record=store['rpc:fn_generate_mf_site_plan_v2:469303:multifamily']!;
     const {elements}=seedFamilyPlanToElements(Array.isArray(record)?record[0]!:record);
@@ -121,7 +122,11 @@ describe('the ground floor\'s resident spaces (owner, 12-08: one amenity on one 
         const capped=added.length-1>=Math.max(0,Math.floor(typical.units.length/2)-1);
         expect(amenitySf>=target||capped).toBe(true);
         expect(added.filter(n=>n===AMENITY_ROOM).length).toBeGreaterThan(0);
-      } else expect(added).toEqual([LOBBY_ROOM]);
+      } else if (typical.coreKinds.includes('elevator-bank')) expect([LOBBY_ROOM, LOBBY_MECHANICAL_ROOM]).toContain(added[0]);
+      // a three-story walk-up has no elevators to wait for: no lobby (owner, 12-09)
+      else expect(added).toEqual([]);
+      // no back-of-house room on the floors above the ground floor but tenant storage in a strip no home fits
+      expect(typical.serviceNames.every(n => n === 'Resident storage')).toBe(true);
       // the homes given up are the ones the rooms took, and at least half the floor stays homes
       expect(ground.units.length).toBe(typical.units.length-added.length);
       expect(ground.units.length).toBeGreaterThanOrEqual(Math.floor(typical.units.length/2));
@@ -145,12 +150,12 @@ describe('ground floor along buried wall (owner 12-09: "you just can\'t have uni
     expect(wallAlongBuried(sq(75, 0, 100, 30), buried)).toBe(0);
   });
 
-  it('turns the homes along it into below-grade rooms before the lobby takes one', () => {
+  it('turns the homes along it into below-grade rooms before the resident rooms are chosen', () => {
     const g = groundFloorPlate(plate, { leasing: false, siteHomes: 4, buriedWallFt: buried });
     const below = g.serviceNames.filter(n => n === BELOW_GRADE_ROOM).length;
     // homes 0 and 1 run along it; home 2 has 5 ft of it (50..55), past the 4 ft bay; home 3 none
     expect(below).toBe(3);
-    expect(g.units.length).toBe(0); // the last home became the lobby
+    expect(g.units.length).toBe(1); // a walk-up (no elevators) keeps its last home: no lobby to wait in
     expect(groundFloorPlate(plate, { leasing: false, siteHomes: 4 }).serviceNames.filter(n => n === BELOW_GRADE_ROOM)).toHaveLength(0);
   });
 });

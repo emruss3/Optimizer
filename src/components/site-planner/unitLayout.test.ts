@@ -42,15 +42,18 @@ describe('computeFloorplate', () => {
       const xs = (c: { ring: number[][] }) => [Math.min(...c.ring.map(p => p[0]!)), Math.max(...c.ring.map(p => p[0]!))];
       const [b0, b1] = xs(bank);
       const touching = fp.cores.filter(c => c.kind === 'stair').some(c => { const [s0, s1] = xs(c); return Math.abs(s1! - b0!) < 1e-6 || Math.abs(s0! - b1!) < 1e-6; });
-      expect(touching).toBe(true);
+      // beside a stair, or at the middle where that holds more homes: never with a leftover room jammed between
+      expect(touching || fp.services.length === 0).toBe(true);
       expect(fp.services.some(r => r.name === 'Resident amenity')).toBe(false);
     }
   });
 
   it('slices a bar into typed units on two banks with two inboard cores', () => {
-    const fp = computeFloorplate(bar(), mix, 3);
+    const fp = computeFloorplate(bar(), mix, 4);
     expect(fp.cores.every(c=>c.location==='inboard')).toBe(true);
     expect(fp.cores.map(c=>c.kind).sort()).toEqual(['elevator-bank','stair','stair']);
+    // a three-story walk-up has its stairs and no elevator (owner, 12-09)
+    expect(computeFloorplate(bar(), mix, 3).cores.map(c=>c.kind)).toEqual(['stair','stair']);
     expect(fp.cores.every(c=>c.ring.every(([x])=>x>7&&x<54))).toBe(true);
     expect(fp.units.length).toBeGreaterThan(6);
     // Only known types, each with a color + label
@@ -151,7 +154,6 @@ describe('computeFloorplate', () => {
   });
 });
 
-const SERVICE_MAX_W = 6;
 
 // Owner, 2026-12-08: "You wouldn't have unused room on a floorplate." Every
 // point of the plate is a home, a core, a named room or the corridor.
@@ -209,7 +211,7 @@ describe('computeFloorplate — bars of an L, E, or slab', () => {
   const L = [[0, 0], [80, 0], [80, 20], [20, 20], [20, 70], [0, 70], [0, 0]];
 
   it('reads an E as a spine and three arms, each with its own corridor', () => {
-    const fp = computeFloorplate(E, mix, 3);
+    const fp = computeFloorplate(E, mix, 4);
     expect(fp.bars).toHaveLength(4);
     expect(fp.corridors).toHaveLength(4);
     expect(fp.cores.map(c=>c.location)).toEqual(['junction','junction','junction']);
@@ -220,11 +222,13 @@ describe('computeFloorplate — bars of an L, E, or slab', () => {
     // full bank deep with a door on the corridor.
     expect(fp.services.length).toBeGreaterThan(0);
     expect(fp.services.every(r=>!!r.name)).toBe(true);
-    expect(fp.services.map(r=>r.name)).toContain('Trash / recycling');
+    // the typical floor keeps only tenant storage in its windowless pockets: the trash and mechanical rooms are the ground
+    // floor's (owner, 12-09)
+    expect(fp.services.every(r=>r.name==='Resident storage')).toBe(true);
     const bounds=(ring:number[][])=>[0,1].map(i=>[Math.min(...ring.map(p=>p[i]!)),Math.max(...ring.map(p=>p[i]!))] as const);
     for(const room of fp.services){
+      // one room a pocket (it used to be split into a row of rooms no building would give up)
       const a=bounds(room.ring);
-      expect(Math.min(a[0]![1]-a[0]![0],a[1]![1]-a[1]![0])).toBeLessThanOrEqual(SERVICE_MAX_W);
       for(const other of [...fp.units.map(u=>u.ring),...fp.cores.map(c=>c.ring),...fp.services.filter(o=>o!==room).map(c=>c.ring)]){
         const c=bounds(other);
         expect(a.every(([lo,hi],i)=>Math.min(hi,c[i]![1])-Math.max(lo,c[i]![0])>1e-6)).toBe(false);
@@ -243,7 +247,7 @@ describe('computeFloorplate — bars of an L, E, or slab', () => {
   });
 
   it('reads an L as two bars and uses the buried corner by the junction', () => {
-    const fp = computeFloorplate(L, mix, 3);
+    const fp = computeFloorplate(L, mix, 4);
     expect(fp.bars).toHaveLength(2);
     expect(fp.corridors).toHaveLength(2);
     expect(fp.cores.filter(c=>c.kind==='stair').map(c=>c.location).sort()).toEqual(['inboard','junction']);
