@@ -150,7 +150,7 @@ export const ProjectContextRow: React.FC<{
     <div className="flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-200 bg-white px-6 py-3" data-testid="project-context">
       <span className="text-xl font-semibold text-gray-900">{address}</span>
       <span className="h-6 w-px bg-gray-200" aria-hidden />
-      <span className="text-[15px] text-gray-700">{[zoning, acres != null ? `${acres.toFixed(2)} acres` : null].filter(Boolean).join(' · ')}</span>
+      <span className="text-[15px] text-gray-700">{[zoning, acres != null ? `${acres.toFixed(2)} acres · planner basis` : null].filter(Boolean).join(' · ')}</span>
       {rezone && (
         <span className="rounded-md border border-violet-300 bg-violet-50 px-2 py-0.5 text-[13px] font-semibold text-violet-900" title={rezone.summary} data-testid="project-rezone">
           Rezoning scenario · {rezone.district}: up to {Math.round(rezone.maxHomes).toLocaleString('en-US')} homes
@@ -886,7 +886,7 @@ export const FinancialsPage: React.FC<{
 
 /* ── Documents ─────────────────────────────────────────────────────────── */
 
-export type PackageStatus = 'included' | 'pending' | 'missing';
+export type PackageStatus = 'included' | 'pending' | 'missing' | 'partial';
 export interface PackagePart {
   key: string; label: string; status: PackageStatus; detail: string;
   /** Still being made (the renderings, owner 12-04: "a progress bar that shows how far along they are in the 'included'
@@ -894,6 +894,7 @@ export interface PackagePart {
   progress?: { done: number; total: number; label: string } | null;
 }
 const PART_CLASS: Record<PackageStatus, string> = {
+  partial: 'bg-amber-50 text-amber-800',
   included: 'bg-emerald-50 text-emerald-800',
   pending: 'bg-amber-100 text-amber-900',
   missing: 'bg-gray-100 text-gray-700',
@@ -1023,11 +1024,13 @@ export const DocumentsPage: React.FC<{
   onGenerateOmDeck?: (audience: OmAudience) => Promise<OmDeckModel | void>;
   /** Same input the PPTX uses — drives the Callington-styled preview. */
   buildOmDeckInput?: (audience: OmAudience) => OmDeckInput;
+  onFreezePreview?: () => void;
   omReady?: boolean;
   omBlockedReason?: string | null;
   /** True while this project's pictures for the deck (model views, maps) are still being taken. */
   omMediaBusy?: boolean;
   omModelUnavailable?: boolean;
+  omModelPartial?: boolean;
   onRetryOmModel?: () => void;
   /** The optional AI impressions of the deck's model views (om/omImpressions): asked for here, never automatic. */
   omImpressions?: Pick<OmImpressions, 'state' | 'use' | 'setUse' | 'make'>;
@@ -1036,7 +1039,7 @@ export const DocumentsPage: React.FC<{
   stillDataUrl?: string | null;
 }> = ({
   address, schemeName, revision, saved, parts, planSvg, choices, blocked,
-  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null, omMediaBusy = false, omModelUnavailable = false, onRetryOmModel, omImpressions, workbook,
+  onGenerateOmDeck, buildOmDeckInput, onFreezePreview, omReady = false, omBlockedReason = null, omMediaBusy = false, omModelUnavailable = false, omModelPartial = false, onRetryOmModel, omImpressions, workbook,
   stillDataUrl = null,
 }) => {
   const set = choices.find(c => c.key === 'set');
@@ -1050,6 +1053,7 @@ export const DocumentsPage: React.FC<{
   const omWhy = omBlockedReason ?? (!onGenerateOmDeck ? 'OM export is not wired for this revision.' : null);
   const canOm = !!onGenerateOmDeck && omReady && !omWhy && !omBusy;
   const previewModel = useOmPreviewModel(buildOmDeckInput, audience);
+  const openPreview = () => { onFreezePreview?.(); setOmPreviewOpen(true); };
 
   async function runOm() {
     if (!onGenerateOmDeck || !canOm) return;
@@ -1080,7 +1084,7 @@ export const DocumentsPage: React.FC<{
                 <li key={p.key} className="flex items-center justify-between gap-3 py-3" data-testid={`documents-part-${p.key}`} data-status={p.status}>
                   <span className="min-w-0"><span className="block text-[16px] text-gray-900">{p.label}</span><span className="block text-xs text-gray-500">{p.detail}</span></span>
                   {p.progress ? <PartProgress {...p.progress} /> : (
-                    <span className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[14px] ${PART_CLASS[p.status]}`}>{p.status === 'included' ? 'Included' : p.status === 'pending' ? 'Pending' : 'Not in the app yet'}</span>
+                    <span className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[14px] ${PART_CLASS[p.status]}`}>{p.status === 'included' ? 'Included' : p.status === 'pending' ? 'Pending' : p.key === 'renderings' ? 'Unavailable for this revision' : 'Not in the app yet'}</span>
                   )}
                 </li>
               ))}
@@ -1143,7 +1147,7 @@ export const DocumentsPage: React.FC<{
               <button
                 type="button"
                 className="block w-full text-left"
-                onClick={() => setOmPreviewOpen(true)}
+                onClick={openPreview}
                 title="Open full deck preview (matches PPTX / print PDF)"
               >
                 <OmDeckThumb model={previewModel} planSvg={planSvg} stillDataUrl={stillDataUrl} />
@@ -1160,6 +1164,10 @@ export const DocumentsPage: React.FC<{
             Model views unavailable for this revision. The deck can omit them.{' '}
             {onRetryOmModel && <button type="button" className="font-semibold underline" onClick={onRetryOmModel}>Retry model views</button>}
           </p>}
+          {omModelPartial && <p data-testid="documents-om-model-partial" className="mt-2 text-sm text-amber-900">
+            Some model views could not be captured. The deck keeps the views already taken.{' '}
+            {onRetryOmModel && <button type="button" className="font-semibold underline" onClick={onRetryOmModel}>Retry missing views</button>}
+          </p>}
           {omMediaBusy && !omBusy && (
             <p className="mt-2 text-center text-[13px] text-gray-500" data-testid="documents-om-media-busy">Taking this project’s views and maps for the deck…</p>
           )}
@@ -1170,6 +1178,7 @@ export const DocumentsPage: React.FC<{
           </p>
           {omImpressions && <OmImpressionsPanel {...omImpressions} disabled={omBusy} />}
           {omWhy && <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-blocked">{omWhy}</p>}
+          {previewModel?.mediaManifest && <p className="mt-2 text-xs text-gray-600" data-testid="documents-media-manifest">{previewModel.mediaManifest}</p>}
           {omError && <p className="mt-2 rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800" data-testid="documents-om-error">{omError}</p>}
           {omGaps && omGaps.length > 0 && (
             <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-gray-600" data-testid="documents-om-gaps">
@@ -1193,7 +1202,7 @@ export const DocumentsPage: React.FC<{
             <button
               type="button"
               disabled={!previewModel || !!blocked || omBusy}
-              onClick={() => setOmPreviewOpen(true)}
+              onClick={openPreview}
               data-testid="documents-preview-draft"
               className="rounded-lg border border-gray-300 bg-white py-2 text-[15px] text-gray-900 hover:bg-gray-50 disabled:opacity-40"
               title="Opens the OM deck preview — same Callington formatting as the PPTX / print PDF"

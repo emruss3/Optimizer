@@ -130,6 +130,15 @@
       "upperSf": 1703.94,
       "heatedSf": 2883.84,
       "garageSf": 488.4
+    },
+    "fr02-v5": {
+      "design": "Hardeman Revival",
+      "sha256": "9a69276d782a7af2f91ce5ca08f211bd08104f923e3e3ff4fd63cca0b5336158",
+      "matchesRelease": true,
+      "groundSf": 1178,
+      "upperSf": 1178,
+      "heatedSf": 2356,
+      "garageSf": 0
     }
   }
 }

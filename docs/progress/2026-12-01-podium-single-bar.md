@@ -796,3 +796,62 @@ corridor joining both wings' corridors and homes on its outside walls. Exit stai
 nearer than a third of the building's diagonal (IBC 1007.1.1), so they stay set in from the bars' ends and the elevators
 take a junction. Building A: 22 -> 24 homes a floor, 12 -> 15 room fits, back-of-house 20 rooms / 6,473 SF -> 6 rooms /
 2,866 SF (the windowless junction pockets). 535 Main and Meharry are unchanged.
+
+## 2026-12-09 · The 3D builds in half the time on large plans
+
+The fixture gate's 0 Martingale Dr floodway plan (147 lots) timed out opening the 3D on two of four PRs. Measured locally
+on the gate itself: the model took 60 s to build, half of it grading, and the grading's time went to the street polygon's
+edge distance and the property line's inside test, each scanning every vertex for every metre of ground read. Large rings
+are now indexed (rows of crossing edges; per-cell candidate edges for the distance, exact to 64 m, "at least 64 m"
+beyond, where the grading only reads "far"); a street's island holes are skipped when their box is farther than the
+nearest edge; the street level is read only within its section and tie-in reach (the only place it is used); and one
+model is graded once. Martingale: model build 60 -> 27 s, a grading pass 9 -> 3.5 s, 3D ready in 56 s (it failed the
+120 s gate at 126 s). Hills Ln, Osage and Bowfield read identical cut, fill, walls and checks.
+
+## 2026-12-09 · No steps on a public sidewalk
+
+Owner: "You can't have steps on a public sidewalk." Behind the curb the ground takes its level from the street's nearest
+centreline station; at the inside of a corner, or where streets meet, that station leaps from one leg to the other and
+the sidewalk stepped (Hills Ln 2, Osage 3, Bowfield 4). Each public sidewalk's level is now read along its own
+centreline every half metre; each leap (located by halving, snapped to the walk's corner when it falls on one, and kept
+only if it is a true leap, not a bend in the street's grade) is spread over a ramp centred on it, long enough to add no
+more than 3% grade, fading out across the strip beside the walk. Blending the street's level through the corners
+(tried 12-08) changed every grade; this changes only the sidewalk at its corners.
+
+| | Steps | Steepest running grade | Wall face |
+|---|---|---|---|
+| Hills Ln | 2 -> 0 | 8.5% -> 7.9% | 195 SF, unchanged |
+| Osage | 3 -> 0 | 10% -> 13% | 5,515 -> 5,415 SF |
+| Bowfield | 4 -> 0 | 18.7% -> 11.9% | 2,472 -> 2,407 SF |
+
+Osage's corners on its 10% streets now run briefly at up to 13%; the cross-slopes are unchanged everywhere.
+
+## 2026-12-09 · The sewer main has its own profile
+
+The sanitary main ran 8 ft under the street everywhere, so through a dip in the street it would run uphill, and a home
+lower than the main at 8 ft was read as a grinder pump. Each main now falls at least 0.40% (Ten States Standards, 8 in
+main) toward its street's lower end, running deeper through a dip, and is lowered where a home needs it to drain by
+gravity, as long as it stays within 20 ft of the street; past that the home is pumped. Bowfield: the 7.8 ft dip is
+crossed with the main at most 17.4 ft deep, and all 35 homes drain by gravity (Houses 25 and 33 were grinder pumps).
+Hills Ln and Osage: every sewer check passes. The deeper trench is not priced extra (the cost set's sewer main is a
+rate per foot).
+
+Tried and reverted the same day: flatter street approaches (5% for 50 ft) through junctions, to ease the sidewalk
+corners. On Osage's 10% streets it cut the steepest corner only from 13% to 12.2% while adding 1,440 CY of import and
+1,470 SF of wall; Bowfield's worst cross-slope rose from 18% to 28.5%.
+
+## 2026-12-09 · On-site lines and service sizes for apartment buildings
+
+Checked on the live site (2622 W Heiman): each of three apartment buildings ran its own house-size services to the
+public street, 285, 158 and 31 ft, all converging on one corner. Buildings that tie into the existing public street now
+share one private line per utility from a single tap at the street: each building joins by the shortest run that crosses
+no building, turning once round a building's corner where it must; manholes at the tap, the turns and the buildings.
+Owner: "Make sure that you're using the right utility sizing. an apartment building will need larger capacity/service
+than a single family home." Each building's services are sized on its dwellings (concept, engineer to confirm): building
+sewer on about 12 fixture units a dwelling against IPC 710.1 (4 in to 18 dwellings, 6 in to 60, 8 in beyond); domestic
+water 1 in a house, 1.5 / 2 / 3 / 4 in by dwellings (IPC Appendix E, AWWA M22); a 6 in fire line for a building of three
+or more dwellings (IBC 903.2.8, sprinklered); three-phase power from a pad-mounted transformer. The shared lines are sized
+for the largest building (sewer 6 in, water a 6 in fire service main, NFPA 24). The cost set has no rate for 6 in sewer,
+2 in and over water or fire lines, so those are priced at the main rates (10 in PVC, 12 in DI), with the takeoff the pro
+forma sends kept identical to the sheet. Heiman: 348 ft each of sewer, water and electric, 6 manholes, $141,432 (was
+474 ft of house services at $61,981, understated for three 43-unit buildings).

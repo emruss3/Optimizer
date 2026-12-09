@@ -670,6 +670,7 @@ describe('SiteWorkspace: the layout choice on multifamily land (the owner, 2026-
     expect(screen.getByTestId('layout-option-neighborhood').textContent).toContain('32 homes');
     expect(screen.getByTestId('layout-sentence').textContent).toContain('40 apartments against the neighborhood\'s best of 32 townhomes');
     expect(thV3Mock).not.toHaveBeenCalled();
+    const initialRevision = screen.getByTestId('project-footer').textContent;
     fireEvent.click(screen.getByTestId('layout-option-neighborhood'));
     await waitFor(() => expect(screen.getByTestId('layout-choice').getAttribute('data-shown')).toBe('neighborhood'));
     expect(screen.getByTestId('layout-thv3').textContent).toContain('3 townhomes on a mews');
@@ -677,9 +678,9 @@ describe('SiteWorkspace: the layout choice on multifamily land (the owner, 2026-
     const before = genV2Mock.mock.calls.length;
     fireEvent.click(screen.getByTestId('layout-option-multifamily'));
     await waitFor(() => expect(screen.getByTestId('layout-choice').getAttribute('data-shown')).toBe('multifamily'));
-    expect(genV2Mock.mock.calls.length).toBe(before + 1);
-    // the same plan again, not a new saved scheme
-    expect(genV2Mock.mock.calls.at(-1)?.[2]).toMatchObject({ persist: false });
+    // Restore the previously drawn revision without solving or saving again.
+    expect(genV2Mock.mock.calls.length).toBe(before);
+    expect(screen.getByTestId('project-footer').textContent).toBe(initialRevision);
   });
 
   it('5525 Mt View Rd: the neighborhood places more homes, so it takes the sheet by itself, with the way back', async () => {
@@ -917,6 +918,26 @@ describe('SiteWorkspace: option opening is revision-safe', () => {
     expect(screen.getByTestId('option-replay-status').textContent).toContain('35 saved, 76 returned');
     expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(previousRevision);
     expect((select as HTMLSelectElement).value).not.toBe('meharry');
+  });
+
+  it('retains the same unsaved identity on the 49 to 56 stall audit replay', async () => {
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    listCandidatesMock.mockResolvedValue(choices);
+    const replay=serverResp('legacy');
+    genLegacyMock.mockResolvedValue({ ...replay, metrics: { ...replay.metrics, units_est: 35, gfa_sqft: 32375, stalls: 56 } } as MfPlanResponse);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const select=await screen.findByTestId('project-option') as HTMLSelectElement;
+    await screen.findByTestId('project-revision-chip');
+    const rev=screen.getByTestId('project-revision-chip').getAttribute('title');
+    const initial=select.value;
+    fireEvent.change(select,{target:{value:'meharry'}});
+    await waitFor(()=>expect(screen.getByTestId('option-replay-status').textContent).toMatch(/49 saved, 56 returned/));
+    for (const tab of ['financials','compliance','documents']) {
+      fireEvent.click(screen.getByTestId(`project-tab-${tab}`));
+      expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(rev);
+      expect(select.value).toBe(initial);
+      expect(screen.getByTestId('project-footer').textContent).toContain('Current plan (not a saved option)');
+    }
   });
 
   it('keeps even a count-matching legacy replay separate and unpriced', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAMERA_IDLE_MS, elapsedDamping, isMotionFrame, motionBuffer, ORBIT_DAMPING } from './interactionBudget';
+import { CAMERA_IDLE_MS, budgetViewport, elapsedDamping, isMotionFrame, motionBuffer, ORBIT_DAMPING } from './interactionBudget';
 
 describe('large-site viewport interaction budget', () => {
   it.each([[800, 535], [1600, 1070], [3840, 2160], [2, 2]])('fits a %sx%s drawing buffer without changing the aspect materially', (w, h) => {
@@ -8,6 +8,15 @@ describe('large-site viewport interaction budget', () => {
     expect(moving.width).toBeLessThan(w);
     expect(moving.height).toBeLessThan(h);
     expect(Math.abs(moving.width - moving.height * w / h)).toBeLessThanOrEqual(Math.max(1, w / h));
+  });
+
+  it('uses the cheaper moving path on software even for a 27-home parcel', () => {
+    expect(budgetViewport(27, true, false)).toBe(true);
+    expect(budgetViewport(27, false, false)).toBe(false);
+    expect(budgetViewport(80, false, true)).toBe(false);
+    expect(budgetViewport(80, false, false)).toBe(true);
+    const size = motionBuffer(1000, 700, true);
+    expect(size.width * size.height).toBeLessThanOrEqual(80_000);
   });
 
   it('decays equally at 15 and 60 frames per second and caps a suspended frame', () => {

@@ -27,13 +27,20 @@ const tieRows = (out: ExcelJS.Workbook) => {
 };
 
 describe('the for-sale Excel export', () => {
+  it('rules out an NPV tie-out only when no numeric IRR exists', async () => {
+    const wb = await build({ price_per_home: 100 });
+    const s = wb.getWorksheet('12 Tie-Out')!;
+    const npv = s.getRows(1, 35)!.find(row => row.getCell('A').text.startsWith('IRR on 04'))!;
+    expect(npv.getCell('E').formula).toContain('IF(ret_irr="n/a","N/A",IF(ABS(calc_irr_check)<1');
+  });
   it('has the firm\'s tab format with every input named and sourced on 07 Assumptions', async () => {
     const wb = await build();
-    expect(wb.worksheets.map(w => w.name)).toEqual(['01 Deal Summary', '02 Input Sources', '03 Proforma', '04 Returns', '05 Budget & Basis', '07 Assumptions', '11 Pricing', '12 Tie-Out']);
+    expect(wb.getWorksheet('IRR Calculation')?.state).toBe('hidden');
+    expect(wb.worksheets.filter(w => w.state === 'visible').map(w => w.name)).toEqual(['01 Deal Summary', '02 Input Sources', '03 Proforma', '04 Returns', '05 Budget & Basis', '07 Assumptions', '11 Pricing', '12 Tie-Out']);
     const names = (wb.definedNames as unknown as { model: Array<{ name: string }> }).model.map(n => n.name);
     for (const s of specs) expect(names, s.key).toContain(`in_${s.key}`);
     const issues: string[] = [];
-    for (const ws of wb.worksheets) {
+    for (const ws of wb.worksheets.filter(w => w.state === 'visible')) {
       const v = ws.views[0] as { showGridLines?: boolean; zoomScale?: number; state?: string };
       if (v?.showGridLines !== false || v?.state !== 'frozen' || v?.zoomScale !== (ws.name === '03 Proforma' ? 100 : 115)) issues.push(`${ws.name}: view`);
       ws.eachRow(row => row.eachCell(c => {

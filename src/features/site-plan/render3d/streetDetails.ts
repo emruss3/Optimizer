@@ -298,7 +298,7 @@ function clearSpans(l: number, r: number, length: number, covered: (t: number) =
 }
 
 /** Geometric gutters, curb faces and scored concrete drawn around mapped road lines. */
-export function streetDetails(path: number[][], covered: Covered): Array<{ geometry: THREE.BufferGeometry; color: RGBA; part: 'asphalt' | 'curb' | 'walk' | 'joint' }> {
+export function streetDetails(path: number[][], covered: Covered, continueWalk?: Covered): Array<{ geometry: THREE.BufferGeometry; color: RGBA; part: 'asphalt' | 'curb' | 'walk' | 'joint' }> {
   const road = new Faces(true), gutter = new Faces(true), walks = new Faces(true), joints = new Faces();
   let distance = 0;
   for (let i = 1; i < path.length; i++) {
@@ -327,12 +327,12 @@ export function streetDetails(path: number[][], covered: Covered): Array<{ geome
         const [a, za, ca] = section[k - 1]!, [b, zb, cb] = section[k]!;
         strip(road, 0, 1, a, b, za, zb, za, zb, ca, cb);
       }
-      const cut = (t: number, offsets: readonly number[]) => offsets.some(d => {
+      const cut = (t: number, offsets: readonly number[], except?: Covered) => offsets.some(d => {
         const [x, y] = p(t, d, 0);
-        return covered(x, y);
+        return covered(x, y) && !except?.(x, y);
       });
       const blocksCurb = (t: number) => cut(t, [3.72, 4.05]);
-      const blocksWalk = (t: number) => cut(t, [5.30, 5.92, 6.54]);
+      const blocksWalk = (t: number) => cut(t, [5.30, 5.92, 6.54], continueWalk);
       const curbTop = (t: number) => blocksCurb(t - 0.23 / length) || blocksCurb(t + 0.23 / length) ? 0.181 : 0.255;
       for (let j = 0; j < div; j++) {
         const start = j / div, end = (j + 1) / div;
@@ -350,7 +350,8 @@ export function streetDetails(path: number[][], covered: Covered): Array<{ geome
         const panel = Math.floor((distance + (start + end) * length / 2) / 1.52);
         const t = 0.96 + (Math.sin(panel * 3.873 + side * 2.24) + 1) * 0.047;
         const grit = 0.82 + 0.14 * (0.5 + 0.5 * Math.sin(panel * 1.43 + side));
-        // Sidewalk continuity across an access point comes from the existing driveway.
+        // Keep the concrete through a validated flush crossing. At other
+        // drive overlaps continuity still comes from the existing pavement.
         // Runoff tint hugs the contact, rather than painting a black outline.
         for (const [l, r] of clearSpans(start, end, length, blocksWalk)) {
           strip(walks, l, r, 5.25, 5.36, wn, walkZ(5.36), wn, walkZ(5.36), t * grit, t);

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { clearRecovery, loadRecovery, openOnNextLoad, saveRecovery, takeOpenOnLoad } from './planRecovery';
+import { clearRecovery, loadRecovery, openOnNextLoad, saveRecovery, takeOpenOnLoad, takeOpenRequestOnLoad } from './planRecovery';
 
 describe('a copy of the plan kept across a move to a new release', () => {
   beforeEach(() => localStorage.clear());
@@ -25,5 +25,10 @@ describe('a copy of the plan kept across a move to a new release', () => {
     openOnNextLoad(675423);
     expect(takeOpenOnLoad()).toBe('675423');
     expect(takeOpenOnLoad()).toBeNull();
+  });
+  it('does not turn a parcel drawer request into a planner request after reload', () => {
+    openOnNextLoad('488278', localStorage, { openPlanner: false });
+    expect(takeOpenRequestOnLoad()).toEqual({ id: '488278', openPlanner: false });
+    expect(takeOpenRequestOnLoad()).toBeNull();
   });
 });

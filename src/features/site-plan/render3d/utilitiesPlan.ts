@@ -19,6 +19,12 @@ const FT = 0.3048;
 /** Depth to the invert of a residential gravity sewer main below the finished street, ft: a design assumption (mains
  *  are commonly 6 to 10 ft deep for cover, frost and to pass under the water main). Shown on the sheet. */
 export const SEWER_DEPTH_FT = 8;
+/** The least slope of an 8 in sanitary main, 0.40% (Recommended Standards for Wastewater Facilities, "Ten States
+ *  Standards", 33.41): the main falls at least this much toward its outlet even where the street rises. */
+export const SEWER_MIN_SLOPE = 0.004;
+/** The deepest a gravity main is taken before a dip calls for a pump station or another route, ft: a design assumption
+ *  (beyond about 20 ft trench costs and safety requirements climb steeply). */
+export const SEWER_MAX_DEPTH_FT = 20;
 /** A house drain leaves the house this far below its finished floor, ft (under-slab plumbing). */
 export const HOUSE_DRAIN_FT = 2;
 /** The least slope of a 4 in building sewer, 1/4 in per ft (2.08%), International Plumbing Code 704.1 for 3 in and
@@ -31,7 +37,29 @@ export interface UtilityRules { manholeSpacingFt: number; hydrantSpacingFt: numb
 /** The cost set's takeoff rules (rule_manhole_spacing_ft, rule_hydrant_spacing_ft, rule_inlet_spacing_ft, rule_light_spacing_ft). */
 export const DEFAULT_RULES: UtilityRules = { manholeSpacingFt: 300, hydrantSpacingFt: 500, inletSpacingFt: 300, lightSpacingFt: 150 };
 
-export interface UtilityHome { id: string; label: string; ring: P[]; floorM: number | null }
+export interface UtilityHome { id: string; label: string; ring: P[]; floorM: number | null;
+  /** dwelling units in an apartment building (its services are sized on them); absent for a house or a townhome */
+  units?: number | null }
+
+/**
+ * Service sizes for a building (owner, 12-09: "an apartment building will need larger capacity/service than a single
+ * family home"). Concept sizing for the sheet and the takeoff, for the engineer to confirm:
+ * - building sewer: about 12 drainage fixture units a dwelling (a bathroom group 6, kitchen sink 2, dishwasher 2, washer 3;
+ *   IPC Table 709.1), against the building-drain capacities at 1/4 in per ft of IPC Table 710.1(2): 4 in 216 DFU, 6 in 720,
+ *   8 in 2,640;
+ * - domestic water: steps on the dwelling count, from fixture units and the peak-demand curve (IPC Appendix E, AWWA M22):
+ *   1 in a house, 1.5 in to 8 units, 2 in to 24, 3 in to 80, 4 in beyond;
+ * - fire: a building of three or more dwellings is sprinklered (IBC 903.2.8, Group R-2), fed by its own 6 in fire line;
+ * - electric: a 200 A single-phase service a house; an apartment building a three-phase service from a pad-mounted
+ *   transformer (the utility sizes it).
+ */
+export const DFU_PER_DWELLING = 12;
+export function serviceSizes(units: number | null | undefined): { units: number; sewerIn: number; waterIn: number; fireIn: number | null; electric: string } {
+  const n = Math.max(1, Math.round(units ?? 1)), dfu = n * DFU_PER_DWELLING;
+  const sewerIn = dfu <= 216 ? 4 : dfu <= 720 ? 6 : 8;
+  const waterIn = n <= 1 ? 1 : n <= 8 ? 1.5 : n <= 24 ? 2 : n <= 80 ? 3 : 4;
+  return { units: n, sewerIn, waterIn, fireIn: n >= 3 ? 6 : null, electric: n >= 3 ? 'three-phase, pad-mounted transformer' : '200 A single-phase' };
+}
 export interface UtilitiesInput {
   /** the designed streets: centreline stations and finished elevations (render3d/streetDesign) */
   profiles: StreetProfile[];
@@ -54,12 +82,18 @@ export interface UtilitiesPlan {
   electric: { conduit: P[][]; services: Lateral[]; lights: P[] };
   /** storm drainage: a trunk along each street, curb inlets in pairs, the crossings to them, and the outfall to the pond */
   storm: { trunks: P[][]; inlets: P[]; crossings: P[][]; outfall: P[] | null };
-  quantities: { sewerMainLf: number; sewerLateralLf: number; manholes: number; waterMainLf: number; waterServiceLf: number; hydrants: number; conduitLf: number; electricServiceLf: number; stormPipeLf: number; inlets: number; lights: number };
+  quantities: { sewerMainLf: number; sewerLateralLf: number; manholes: number; waterMainLf: number; waterServiceLf: number; hydrants: number; conduitLf: number; electricServiceLf: number; stormPipeLf: number; inlets: number; lights: number;
+    /** of the sewer main LF: building sewers of 6 in and over (priced as main) */
+    buildingSewerLf?: number;
+    /** of the water main LF: domestic services of 2 in and over and the fire lines (priced as main) */
+    largeWaterServiceLf?: number; fireLineLf?: number };
   checks: Array<{ id: string; label: string; value: string; limit: string; pass: boolean; detail?: string }>;
   /** the streets whose profile dips inside the site: a gravity main through a dip runs uphill unless deepened or pumped */
   sags: Array<{ street: string; at: P; depthFt: number }>;
   /** the existing public streets the homes tie into, where the public mains run (not taken off: they are there) */
   existingMains: P[][];
+  /** each building's services, sized on its dwellings */
+  sizing: Array<{ home: string; label: string; units: number; sewerIn: number; waterIn: number; fireIn: number | null; electric: string }>;
 }
 
 const sub = (a: P, b: P): P => [a[0] - b[0], a[1] - b[1]];
@@ -217,12 +251,20 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     }
     return best ? { home: home.id, label: home.label, path: [best.from, best.to], lengthFt: Math.round((best.d / FT) * 10) / 10 } : null;
   };
-  // the finished street elevation along a sewer main at a point (its nearest station)
-  const streetAt = (p: P): number | null => {
+  // each main's invert, metres: SEWER_DEPTH_FT under the street, falling at least SEWER_MIN_SLOPE toward the street's
+  // lower end, so through a dip the main runs deeper instead of uphill (4701 Bowfield: a 7.8 ft dip in the street)
+  const inverts = streets.map(pr => {
+    const n = pr.design.length, inv = pr.design.map(z => z - SEWER_DEPTH_FT * FT);
+    if (pr.design[0]! >= pr.design[n - 1]!) for (let i = 1; i < n; i++) inv[i] = Math.min(inv[i]!, inv[i - 1]! - SEWER_MIN_SLOPE * (pr.s[i]! - pr.s[i - 1]!));
+    else for (let i = n - 2; i >= 0; i--) inv[i] = Math.min(inv[i]!, inv[i + 1]! - SEWER_MIN_SLOPE * (pr.s[i + 1]! - pr.s[i]!));
+    return inv;
+  });
+  // the main's invert at a point on it (its nearest station)
+  const invertAt = (p: P): number | null => {
     const n = nearestOn(sewerMains, p);
     if (!n) return null;
-    const pr = streets[n.line]!, i = n.seg;
-    return pr.design[i - 1]! + (pr.design[i]! - pr.design[i - 1]!) * n.t;
+    const inv = inverts[n.line]!, i = n.seg;
+    return inv[i - 1]! + (inv[i]! - inv[i - 1]!) * n.t;
   };
   // a home ties into the existing public street only when no new main is within a service length of it: a subdivision
   // lot fronts its new street even where its back corner is nearer the parcel's frontage (2601 Osage read 14 of 24)
@@ -232,24 +274,110 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     const nw = sewerMains.length ? service(h, sewerMains) : null;
     return !!service(h, existing) && (!nw || nw.lengthFt > MAX_SERVICE_FT);
   }).map(h => h.id));
+  // a home too low for the main at 8 ft: the main is lowered where it connects (and on downstream, still falling) so it
+  // drains by gravity, as long as the main stays within SEWER_MAX_DEPTH_FT; past that it is pumped (4701 Bowfield,
+  // Houses 25 and 33 were read as grinder pumps)
+  for (const h of input.homes) {
+    if (onExisting.has(h.id) || h.floorM == null) continue;
+    const sv = service(h, sewerMains), n = sv ? nearestOn(sewerMains, sv.path[1]!) : null;
+    if (!sv || !n) continue;
+    const need = h.floorM - HOUSE_DRAIN_FT * FT - sv.lengthFt * FT * LATERAL_SLOPE;
+    const pr = streets[n.line]!, inv = inverts[n.line]!;
+    const street = pr.design[n.seg - 1]! + (pr.design[n.seg]! - pr.design[n.seg - 1]!) * n.t;
+    if (street - need > SEWER_MAX_DEPTH_FT * FT) continue;
+    // both stations of the segment it ties into, then the fall carried on toward the outlet
+    for (const i of [n.seg - 1, n.seg]) inv[i] = Math.min(inv[i]!, need);
+    const len = inv.length;
+    if (pr.design[0]! >= pr.design[len - 1]!) for (let i = 1; i < len; i++) inv[i] = Math.min(inv[i]!, inv[i - 1]! - SEWER_MIN_SLOPE * (pr.s[i]! - pr.s[i - 1]!));
+    else for (let i = len - 2; i >= 0; i--) inv[i] = Math.min(inv[i]!, inv[i + 1]! - SEWER_MIN_SLOPE * (pr.s[i + 1]! - pr.s[i]!));
+  }
+  // buildings that tie into the existing public street share one private line per utility from a single tap there, the
+  // shortest tree of straight runs from the tap to each building, with a short service at the building (2622 W Heiman:
+  // three buildings ran 948 ft of separate services to the street, 285 ft for one)
+  const onSite = input.homes.filter(h => onExisting.has(h.id));
+  const privateRuns: P[][] = [];
+  const privateAt = new Map<string, P>();
+  let tapAt: P | null = null;
+  if (onSite.length >= 2) {
+    const all = onSite.flatMap(h => h.ring);
+    const centre: P = [all.reduce((t, q) => t + q[0], 0) / all.length, all.reduce((t, q) => t + q[1], 0) / all.length];
+    const tap = nearestOn(existing, centre)!.at;
+    tapAt = tap;
+    // each building joins the network by the shortest run that crosses no building, from the tap or anywhere along the
+    // runs laid so far, the nearest building first (straight from wall to wall ran through the buildings between)
+    const rings = input.homes.map(h => h.ring);
+    const crosses = (a: P, b: P) => {
+      const L = len(a, b), n = Math.ceil(L / 0.5);
+      for (let k = 1; k < n; k++) {
+        const t = k / n, q: P = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        if (len(q, a) < 0.3 || len(q, b) < 0.3) continue;
+        if (rings.some(r => insideRing(q, r) && edgeDistance(q, r) > 0.05)) return true;
+      }
+      return false;
+    };
+    // a run may also turn once, round a building's corner 2 m off its walls, where no straight one is clear
+    const waypoints: P[] = input.homes.flatMap(h => {
+      const c: P = [h.ring.reduce((t, q) => t + q[0], 0) / h.ring.length, h.ring.reduce((t, q) => t + q[1], 0) / h.ring.length];
+      return h.ring.map(q => { const d = len(q, c) || 1; return [q[0] + ((q[0] - c[0]) / d) * 2.8, q[1] + ((q[1] - c[1]) / d) * 2.8] as P; });
+    }).filter(w => !rings.some(r => insideRing(w, r)));
+    const left = new Set(onSite.map(h => h.id));
+    const network: P[] = [tap];
+    while (left.size) {
+      let best: { id: string; path: P[]; d: number; clear: boolean } | null = null;
+      const consider = (id: string, path: P[], clear: boolean) => {
+        const d = path.slice(1).reduce((t, q, i) => t + len(path[i]!, q), 0);
+        // a clear run always beats a crossing one; among the same kind the shorter
+        if (!best || (clear && !best.clear) || (clear === best.clear && d < best.d)) best = { id, path, d, clear };
+      };
+      for (const h of onSite) {
+        if (!left.has(h.id)) continue;
+        const closed = [...h.ring, h.ring[0]!];
+        for (const from of network) {
+          for (const to of [nearestOn([closed], from)!.at, ...h.ring]) {
+            const clear = !crosses(from, to);
+            consider(h.id, [from, to], clear);
+            if (clear) continue;
+            for (const w of waypoints) if (!crosses(from, w) && !crosses(w, to)) consider(h.id, [from, w, to], true);
+          }
+        }
+      }
+      if (!best) break;
+      const chosen: { id: string; path: P[] } = best;
+      left.delete(chosen.id);
+      privateAt.set(chosen.id, chosen.path[chosen.path.length - 1]!);
+      privateRuns.push(chosen.path);
+      for (let i = 1; i < chosen.path.length; i++) {
+        const a = chosen.path[i - 1]!, b = chosen.path[i]!, n = Math.max(1, Math.ceil(len(a, b) / 2));
+        for (let k = 1; k <= n; k++) network.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+      }
+    }
+  }
+  const privateSewer = privateRuns, privateWater = privateRuns.map(l => offset(l, 1.5)), privateConduit = privateRuns.map(l => offset(l, -1.5));
+  // the private sewer's manholes: at the tap, at each junction and building, and at most every manhole spacing
+  for (const l of privateSewer) {
+    addMh(l[0]!); addMh(l[l.length - 1]!); l.slice(1, -1).forEach(addMh);
+    const L = lineLength(l), n = Math.ceil(L / mhStep);
+    for (let k = 1; k < n; k++) every(l, L / n, (L / n) * k).slice(0, 1).forEach(addMh);
+  }
+  const atBuilding = (h: UtilityHome): Lateral | null => { const at = privateAt.get(h.id); return at ? { home: h.id, label: h.label, path: [at, at], lengthFt: 0 } : null; };
   const laterals: SewerLateral[] = [];
   for (const h of input.homes) {
     if (onExisting.has(h.id)) {
-      const s = service(h, existing);
+      const s = atBuilding(h) ?? service(h, existing);
       // the public main's depth is not on record: the gravity check cannot be made
       if (s) laterals.push({ ...s, mainInvertFt: NaN, houseDrainFt: h.floorM == null ? null : Math.round((toFt(h.floorM) - HOUSE_DRAIN_FT) * 10) / 10, marginFt: null, gravity: null, existing: true });
       continue;
     }
     const s = service(h, sewerMains);
     if (!s) continue;
-    const street = streetAt(s.path[1]!);
-    const mainInvertFt = street == null ? NaN : toFt(street) - SEWER_DEPTH_FT;
+    const invert = invertAt(s.path[1]!);
+    const mainInvertFt = invert == null ? NaN : toFt(invert);
     const houseDrainFt = h.floorM == null ? null : toFt(h.floorM) - HOUSE_DRAIN_FT;
     const marginFt = houseDrainFt == null || !Number.isFinite(mainInvertFt) ? null : Math.round((houseDrainFt - s.lengthFt * LATERAL_SLOPE - mainInvertFt) * 10) / 10;
     laterals.push({ ...s, mainInvertFt: Math.round(mainInvertFt * 10) / 10, houseDrainFt: houseDrainFt == null ? null : Math.round(houseDrainFt * 10) / 10, marginFt, gravity: marginFt == null ? null : marginFt >= 0 });
   }
-  const waterServices = input.homes.map(h => service(h, onExisting.has(h.id) ? existing : waterMains)).filter((s): s is Lateral => !!s);
-  const electricServices = input.homes.map(h => service(h, onExisting.has(h.id) ? existing : conduit)).filter((s): s is Lateral => !!s);
+  const waterServices = input.homes.map(h => (onExisting.has(h.id) ? atBuilding(h) ?? service(h, existing) : service(h, waterMains))).filter((s): s is Lateral => !!s);
+  const electricServices = input.homes.map(h => (onExisting.has(h.id) ? atBuilding(h) ?? service(h, existing) : service(h, conduit))).filter((s): s is Lateral => !!s);
 
   // a dip in a street's profile inside the site: the gravity main would run uphill out of it
   const sags: UtilitiesPlan['sags'] = [];
@@ -263,15 +391,25 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     }
   });
 
+  // the deepest the mains run under the street, ft
+  const deepestMainFt = Math.round(Math.max(SEWER_DEPTH_FT * FT, ...streets.flatMap((pr, si) => pr.design.map((z, i) => z - inverts[si]![i]!))) / FT * 10) / 10;
   const ft = (m: number) => Math.round(m / FT);
+  // the services sized on each building's dwellings: a 4 in lateral and a 1 to 1.5 in water service are priced as services;
+  // a larger building sewer, a domestic service of 2 in and over and a fire line are priced at the main rates
+  const sizes = new Map(input.homes.map(h => [h.id, serviceSizes(h.units)]));
+  const sizeOf = (id: string) => sizes.get(id) ?? serviceSizes(1);
+  const buildingSewerLf = Math.round(laterals.filter(l => sizeOf(l.home).sewerIn > 4).reduce((t, l) => t + l.lengthFt, 0));
+  const largeWaterServiceLf = Math.round(waterServices.filter(l => sizeOf(l.home).waterIn >= 2).reduce((t, l) => t + l.lengthFt, 0));
+  const fireLineLf = Math.round(waterServices.filter(l => sizeOf(l.home).fireIn != null).reduce((t, l) => t + l.lengthFt, 0));
   const quantities = {
-    sewerMainLf: ft(sewerMains.reduce((t, l) => t + lineLength(l), 0)),
-    sewerLateralLf: Math.round(laterals.reduce((t, s) => t + s.lengthFt, 0)),
+    sewerMainLf: ft([...sewerMains, ...privateSewer].reduce((t, l) => t + lineLength(l), 0)) + buildingSewerLf,
+    sewerLateralLf: Math.round(laterals.reduce((t, s) => t + s.lengthFt, 0)) - buildingSewerLf,
+    buildingSewerLf, largeWaterServiceLf, fireLineLf,
     manholes: manholes.length,
-    waterMainLf: ft(waterMains.reduce((t, l) => t + lineLength(l), 0)),
-    waterServiceLf: Math.round(waterServices.reduce((t, s) => t + s.lengthFt, 0)),
+    waterMainLf: ft([...waterMains, ...privateWater].reduce((t, l) => t + lineLength(l), 0)) + largeWaterServiceLf + fireLineLf,
+    waterServiceLf: Math.round(waterServices.reduce((t, s) => t + s.lengthFt, 0)) - largeWaterServiceLf,
     hydrants: hydrants.length,
-    conduitLf: ft(conduit.reduce((t, l) => t + lineLength(l), 0)),
+    conduitLf: ft([...conduit, ...privateConduit].reduce((t, l) => t + lineLength(l), 0)),
     electricServiceLf: Math.round(electricServices.reduce((t, s) => t + s.lengthFt, 0)),
     stormPipeLf: ft(trunks.reduce((t, l) => t + lineLength(l), 0) + crossings.reduce((t, l) => t + lineLength(l), 0) + (outfall ? lineLength(outfall) : 0)),
     inlets: inlets.length,
@@ -285,18 +423,23 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     return Math.max(m, hydrants.reduce((d, q) => Math.min(d, len(q, c)), Infinity));
   }, 0);
   const checks: UtilitiesPlan['checks'] = [
-    { id: 'sewer.gravity', label: 'Homes that drain to the sewer by gravity', value: `${laterals.length - pumped.length} of ${laterals.length}`, limit: `drain ${HOUSE_DRAIN_FT} ft below the floor at 1/4 in per ft to a main ${SEWER_DEPTH_FT} ft deep`, pass: pumped.length === 0,
+    { id: 'sewer.gravity', label: 'Homes that drain to the sewer by gravity', value: `${laterals.length - pumped.length} of ${laterals.length}`, limit: `drain ${HOUSE_DRAIN_FT} ft below the floor at 1/4 in per ft to a main ${SEWER_DEPTH_FT} ft deep or deeper, falling ${SEWER_MIN_SLOPE * 100}% to its outlet`, pass: pumped.length === 0,
       ...(pumped.length ? { detail: `${pumped.map(s => s.label).join(', ')}: a grinder pump, a deeper main or a higher floor` } : {}) },
-    { id: 'sewer.sags', label: 'Street dips the sewer must cross', value: sags.length ? `${sags.length} (deepest ${Math.max(...sags.map(s => s.depthFt))} ft)` : 'none', limit: 'a gravity main runs downhill', pass: sags.length === 0,
-      ...(sags.length ? { detail: 'deepen the main through the dip or pump from it' } : {}) },
+    { id: 'sewer.sags', label: 'Street dips the sewer crosses', value: sags.length ? `${sags.length} (deepest ${Math.max(...sags.map(s => s.depthFt))} ft): main deepened, ${deepestMainFt} ft at most` : 'none',
+      limit: `the main falls ${SEWER_MIN_SLOPE * 100}% or more, no deeper than ${SEWER_MAX_DEPTH_FT} ft`, pass: deepestMainFt <= SEWER_MAX_DEPTH_FT,
+      ...(sags.length ? { detail: deepestMainFt <= SEWER_MAX_DEPTH_FT ? `the main runs deeper through the dip, down to ${deepestMainFt} ft under the street` : `the main would run ${deepestMainFt} ft deep: a pump station or another route` } : {}) },
     { id: 'storm.outfall', label: 'Storm outfall', value: outfall ? `to the pond, ${Math.round(lineLength(outfall) / FT)} ft` : streets.length ? 'no pond on the plan' : 'no streets', limit: 'a detention pond or a public storm sewer', pass: !!outfall || !streets.length,
       ...(!outfall && streets.length ? { detail: 'the street drainage needs somewhere to go: a detention pond or a connection to the public system' } : {}) },
     { id: 'water.hydrants', label: 'Farthest home from a hydrant', value: servedNew.length && Number.isFinite(farthest) ? `${Math.round(farthest / FT)} ft` : input.homes.length ? 'on the public street (hydrants not on record)' : 'no homes', limit: `${rules.hydrantSpacingFt} ft`, pass: !servedNew.length || farthest / FT <= rules.hydrantSpacingFt },
     ...(onExisting.size ? [{ id: 'sewer.existing', label: 'Homes on the existing public mains', value: `${onExisting.size} of ${input.homes.length}`, limit: 'confirm the main depth and capacity with Metro Water Services', pass: true }] : []),
+    ...(privateRuns.length ? [{ id: 'site.private', label: 'On-site private lines', value: `${ft(privateRuns.reduce((t, l) => t + lineLength(l), 0))} ft each of sewer, water and electric`, limit: 'one tap at the public street, a run to each building', pass: true,
+      detail: `${onSite.length} buildings share one line per utility from a single tap at the street: sewer ${Math.max(6, ...onSite.map(h => sizeOf(h.id).sewerIn))} in, water ${onSite.some(h => sizeOf(h.id).fireIn != null) ? `${Math.max(6, ...onSite.map(h => sizeOf(h.id).waterIn))} in, a fire service main (NFPA 24, 6 in minimum)` : `${Math.max(...onSite.map(h => sizeOf(h.id).waterIn))} in`}` }] : []),
   ];
-  return { sewer: { mains: sewerMains, manholes, laterals }, water: { mains: waterMains, hydrants, services: waterServices }, electric: { conduit, services: electricServices, lights },
+  return { sewer: { mains: [...sewerMains, ...privateSewer], manholes, laterals }, water: { mains: [...waterMains, ...privateWater], hydrants, services: waterServices }, electric: { conduit: [...conduit, ...privateConduit], services: electricServices, lights },
     storm: { trunks, inlets, crossings, outfall }, quantities, checks, sags,
-    existingMains: onExisting.size ? existing.filter((_, li) => [...laterals, ...waterServices].some(s => onExisting.has(s.home) && nearestOn([existing[li]!], s.path[1]!)!.d < 0.05)) : [] };
+    sizing: input.homes.map(h => ({ home: h.id, label: h.label, ...sizeOf(h.id) })),
+    existingMains: onExisting.size ? existing.filter((_, li) => [...laterals, ...waterServices].some(s => onExisting.has(s.home) && nearestOn([existing[li]!], s.path[1]!)!.d < 0.05)
+      || (tapAt != null && nearestOn([existing[li]!], tapAt)!.d < 0.05)) : [] };
 }
 
 /** The cost set's site rates by key, as fn_site_rates_app returns them. */
@@ -306,10 +449,10 @@ export type SiteRates = Record<string, { value?: number | string | null; unit?: 
 export function utilityCosts(q: UtilitiesPlan['quantities'], rates: SiteRates | null) {
   const r = (k: string) => { const v = Number(rates?.[k]?.value); return Number.isFinite(v) ? v : null; };
   const rows: Array<{ item: string; qty: number; unit: string; rate: number | null; key: string }> = [
-    { item: 'Sewer main', qty: q.sewerMainLf, unit: 'LF', rate: r('sewer_main_lf'), key: 'sewer_main_lf' },
+    { item: q.buildingSewerLf ? `Sewer main (with ${q.buildingSewerLf.toLocaleString()} LF of 6–8 in building sewers)` : 'Sewer main', qty: q.sewerMainLf, unit: 'LF', rate: r('sewer_main_lf'), key: 'sewer_main_lf' },
     { item: 'Sewer laterals', qty: q.sewerLateralLf, unit: 'LF', rate: r('sewer_lateral_lf'), key: 'sewer_lateral_lf' },
     { item: 'Sewer manholes', qty: q.manholes, unit: 'each', rate: r('manhole_ea'), key: 'manhole_ea' },
-    { item: 'Water main', qty: q.waterMainLf, unit: 'LF', rate: r('water_main_lf'), key: 'water_main_lf' },
+    { item: q.largeWaterServiceLf || q.fireLineLf ? `Water main (with ${((q.largeWaterServiceLf ?? 0) + (q.fireLineLf ?? 0)).toLocaleString()} LF of 2 in and larger services and fire lines)` : 'Water main', qty: q.waterMainLf, unit: 'LF', rate: r('water_main_lf'), key: 'water_main_lf' },
     { item: 'Water services', qty: q.waterServiceLf, unit: 'LF', rate: r('water_service_lf'), key: 'water_service_lf' },
     { item: 'Fire hydrants', qty: q.hydrants, unit: 'each', rate: r('hydrant_ea'), key: 'hydrant_ea' },
     { item: 'Storm pipe', qty: q.stormPipeLf, unit: 'LF', rate: r('storm_pipe_lf'), key: 'storm_pipe_lf' },

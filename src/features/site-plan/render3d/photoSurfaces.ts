@@ -3,7 +3,7 @@ import type * as THREE from 'three';
 /** Small, world-stable variation over the photographed materials. Coordinates
  * are in metres so the effect is continuous across street, apron and lawn pieces. */
 const GROUND_LOOK = {
-  grass: { tileBlend: 0.84, variation: 0.10, tone: [0.88, 1.0, 0.84] },
+  grass: { tileBlend: 0.84, variation: 0.08, tone: [0.93, 1.0, 0.89] },
   asphalt: { tileBlend: 0.45, variation: 0.15, tone: [1.01, 1.00, 0.98] },
   'fresh-asphalt': { tileBlend: 0.57, variation: 0.17, tone: [1.01, 0.99, 0.96] },
   concrete: { tileBlend: 0.23, variation: 0.075, tone: [1.02, 1.00, 0.96] },
@@ -14,9 +14,9 @@ const GROUND_LOOK = {
 
 export type PhotoGround = keyof typeof GROUND_LOOK;
 
-export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: PhotoGround): void {
+export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: PhotoGround, light = false): void {
   const { tileBlend, variation, tone } = GROUND_LOOK[kind];
-  material.customProgramCacheKey = () => 'pp-photo-ground-v6-' + kind;
+  material.customProgramCacheKey = () => 'pp-photo-ground-v7-' + kind + (light ? '-light' : '');
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 ppGround;')
@@ -36,6 +36,12 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
       .replace('#include <map_fragment>', `
         #ifdef USE_MAP
           vec2 p = ${kind === 'grass' ? 'ppGround * vec2(mapTransform[0][0], mapTransform[1][1])' : 'vMapUv'};
+          ${light ? `
+            vec4 shown = texture2D(map, p);
+            float field = ppField(ppGround * 0.18) - 0.5;
+            diffuseColor *= vec4(shown.rgb * (1.0 + field * ${(variation * 2).toFixed(3)})
+              * vec3(${tone.map(v => v.toFixed(3)).join(', ')}), shown.a);
+          ` : `
           vec2 drift = vec2(ppField(ppGround * 0.075 + 48.3), ppField(ppGround * 0.075 - 16.1));
           vec2 patchPoint = ppGround + 3.4 * (drift - 0.5);
           float coarse = ppField(patchPoint * 0.19);
@@ -53,7 +59,7 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
             float growth = 0.62 * ppField(patchPoint * 0.27 + 22.4)
                            + 0.38 * ppField(ppGround * 1.65 + 8.1);
             float thatch = smoothstep(0.25, 0.72, growth);
-            balance *= mix(vec3(0.67, 0.81, 0.64), vec3(1.15, 1.12, 0.87), thatch);
+            balance *= mix(vec3(0.81, 0.90, 0.76), vec3(1.12, 1.08, 0.94), thatch);
             float turfFade = 1.0 - smoothstep(0.014, 0.050, length(fwidth(ppGround)));
             float blades = ppField(ppGround * 44.0) - 0.5;
             brightness *= 1.0 + turfFade * blades * 0.26;
@@ -68,6 +74,7 @@ export function groundPhotoFinish(material: THREE.MeshStandardMaterial, kind: Ph
             brightness *= 1.0 + grainFade * (grain - 0.36) * 0.54;
           ` : ''}
           diffuseColor *= vec4(base * brightness * balance, primary.a);
+          `}
         #endif`);
   };
 }

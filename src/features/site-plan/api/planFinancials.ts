@@ -26,6 +26,8 @@ export interface FinancialsResult {
   product?: string;
   units?: number;
   months?: number;
+  active_case?: string;
+  capital?: { peakDebt: number; peakEquity: number; investedEquity: number };
   uses?: FinancialsUses;
   sources?: { equity?: number; senior_debt_peak?: number; debt_share_of_cost?: number; all_in_rate?: number };
   revenue?: { stabilized_noi?: number; exit_noi?: number; sale_value?: number; hold_years?: number; lease_up_months?: number; concessions?: number; net_proceeds_and_income?: number; gdv?: number; [k: string]: number | undefined };

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, ENTRY_RISE_FT, retainingWallTakeoff, type Terrain } from './terrain';
+import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, ENTRY_RISE_FT, retainingWallTakeoff, ringEdgeDistance, RING_DISTANCE_EXACT_M, sidewalkRamps, SIDEWALK_RAMP_GRADE, within, type Terrain } from './terrain';
 import type { MassingData } from '../ui/massingData';
 import { FT } from './shots';
 import type { ParcelTopo } from '../api/parcelTopo';
@@ -118,6 +118,8 @@ describe('grading carries the streets (owner, 11-30: roads at grade, through the
   } as unknown as MassingData;
   it('lays the street on the graded surface: no swell along it, at most 4% end to end', () => {
     const g = gradeMassingSite(data)!;
+    expect(gradeMassingSite(data)).toBe(g);
+    expect(gradeMassingSite({ ...data })).not.toBe(g);
     const along = Array.from({ length: 41 }, (_, i) => g.terrain.heightAt(i * 3, 4));
     const fit = (x: number) => along[0]! + ((along[40]! - along[0]!) * x) / 120;
     // flat: every point on one straight profile (the raw ground swells 1.5 m either side of it)
@@ -344,5 +346,48 @@ describe('a loop street\'s island is ground, not pavement (4701 Bowfield: a 106,
     const filled = gradedEarthwork(slope, g.terrain, [{ kind: 'street', polygon: [sq(0, 60)] }]);
     // the 1,600 m² island under an 11 in section would add some 450 m³ (590 CY) of cut
     expect(filled.cutCy - holed.cutCy).toBeGreaterThan(400);
+  });
+});
+
+describe('the ring index answers exactly as the full scan (0 Martingale Dr: a 147-lot 3D built in a minute)', () => {
+  // a 120-vertex star, its arms 40 to 140 m out, and points over and around it
+  const star: Array<[number, number]> = Array.from({ length: 120 }, (_, i) => { const a = (i / 120) * Math.PI * 2, r = i % 2 ? 40 : 140 + 20 * Math.sin(i); return [r * Math.cos(a), r * Math.sin(a)]; });
+  const scanInside = (x: number, y: number) => { let c = false; for (let i = 0, j = star.length - 1; i < star.length; j = i++) { const [xi, yi] = star[i]!, [xj, yj] = star[j]!; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  const scanDistance = (x: number, y: number) => { let best = Infinity; for (let i = 0, j = star.length - 1; i < star.length; j = i++) { const a = star[j]!, b = star[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)); best = Math.min(best, Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t)); } return best; };
+  it('inside and edge distance match at 4,000 points; beyond the exact range the distance reads at least that range', () => {
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let n = 0; n < 4000; n++) {
+      const x = (rnd() - 0.5) * 500, y = (rnd() - 0.5) * 500;
+      expect(within(x, y, star)).toBe(scanInside(x, y));
+      const exact = scanDistance(x, y), got = ringEdgeDistance(x, y, star);
+      if (exact <= RING_DISTANCE_EXACT_M) expect(got).toBeCloseTo(exact, 9);
+      else expect(got).toBeGreaterThanOrEqual(RING_DISTANCE_EXACT_M);
+    }
+  });
+});
+
+describe('no steps on a public sidewalk (owner, 12-09: "You can\'t have steps on a public sidewalk")', () => {
+  // a straight 40 m walk along x; the street's level rises 5% and leaps 0.3 m at x = 20 (the nearest station changing legs)
+  const walk = [{ path: [[0, 0], [40, 0]] as Array<[number, number]>, half: 0.76 }];
+  const base = (x: number) => 0.05 * x + (x > 20 ? 0.3 : 0);
+  it('spreads the leap over a ramp centred on it, adding no more than the ramp grade', () => {
+    const fix = sidewalkRamps(walk, x => base(x));
+    let worst = 0;
+    for (let x = 0.1; x < 39.9; x += 0.05) {
+      const d = (base(x + 0.05) + fix(x + 0.05, 0) - base(x) - fix(x, 0)) / 0.05;
+      worst = Math.max(worst, d);
+    }
+    expect(worst).toBeLessThanOrEqual(0.05 + SIDEWALK_RAMP_GRADE + 1e-6);
+    // the ramp runs over the jump divided by the ramp grade, centred on it; outside it nothing changes
+    expect(fix(20 - 0.3 / SIDEWALK_RAMP_GRADE / 2 - 0.1, 0)).toBe(0);
+    expect(fix(20 + 0.3 / SIDEWALK_RAMP_GRADE / 2 + 0.1, 0)).toBe(0);
+    // across the walk the same; it fades out across the strip
+    expect(fix(19, 0.7)).toBeCloseTo(fix(19, 0), 9);
+    expect(fix(19, 3)).toBe(0);
+  });
+  it('leaves a bend in the street\'s grade alone', () => {
+    const bend = (x: number) => (x < 20 ? 0.08 * x : 1.6 + 0.01 * (x - 20));
+    const fix = sidewalkRamps(walk, x => bend(x));
+    for (let x = 0; x <= 40; x += 0.5) expect(fix(x, 0)).toBe(0);
   });
 });

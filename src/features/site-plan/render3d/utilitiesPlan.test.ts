@@ -1,7 +1,7 @@
 /** The utilities plan (owner, 12-08: "We should add a utilities plan next to grading / cut/fill. For electric, water
  *  and sewer."). */
 import { describe, expect, it } from 'vitest';
-import { utilitiesPlan, utilityCosts, SEWER_DEPTH_FT, type UtilityHome } from './utilitiesPlan';
+import { serviceSizes, utilitiesPlan, utilityCosts, SEWER_DEPTH_FT, SEWER_MIN_SLOPE, type UtilityHome } from './utilitiesPlan';
 import type { StreetProfile } from './streetDesign';
 
 const FT = 0.3048;
@@ -13,7 +13,7 @@ const house = (id: string, x: number, y: number, floorM: number | null): Utility
 
 describe('the utilities plan', () => {
   const plan = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500,
-    homes: [house('above', 40, 15, 4.5), house('below', 120, 15, -2.0)] });
+    homes: [house('above', 40, 15, 4.5), house('below', 120, 15, -6.0)] });
 
   it('runs the mains along the street and takes off their lengths in feet', () => {
     expect(plan.quantities.sewerMainLf).toBe(Math.round(200 / FT));
@@ -43,6 +43,15 @@ describe('the utilities plan', () => {
     expect(above.gravity).toBe(true);
     expect(below.gravity).toBe(false);
     expect(plan.checks.find(c => c.id === 'sewer.gravity')!.pass).toBe(false);
+  });
+
+  it('lowers the main for a home a little too low, while it stays within 20 ft, instead of pumping it', () => {
+    // a floor 2 m below zero at x = 120 m, where the street is 1.6 m up: the main at 8 ft is too high for its drain
+    const low = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [house('low', 120, 15, -2.0)] });
+    const l = low.sewer.laterals[0]!;
+    expect(l.gravity).toBe(true);
+    expect(l.mainInvertFt).toBeLessThan(500 + 1.6 / FT - SEWER_DEPTH_FT - 5);
+    expect(low.checks.find(c => c.id === 'sewer.gravity')!.pass).toBe(true);
   });
 
   it('prices the takeoff at the cost set rates, leaving the electric services unpriced', () => {
@@ -89,6 +98,49 @@ describe('the utilities plan', () => {
     expect(plan.existingMains).toEqual([]);
   });
 
+  it('gives buildings on the public street one private line per utility from a single tap, not a long service each', () => {
+    // three buildings stacked north of a public street along y = 0 (2622 W Heiman: 285, 158 and 31 ft services)
+    const homes = [house('b1', 0, 70, 1), house('b2', 0, 40, 1), house('b3', 0, 10, 1)];
+    const p = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes, existingStreets: [[[-100, 0], [100, 0]]] });
+    // every building's services are at the building: the private line reaches it
+    expect(p.sewer.laterals.every(l => l.lengthFt === 0 && l.existing)).toBe(true);
+    expect(p.water.services.every(l => l.lengthFt === 0)).toBe(true);
+    // one tree of runs from the tap: as many runs as buildings, shorter than three separate services
+    const separate = homes.reduce((t, h) => t + Math.min(...h.ring.map(q => q[1])), 0) / FT;
+    expect(p.sewer.mains).toHaveLength(3);
+    expect(p.quantities.sewerMainLf).toBeLessThan(separate);
+    expect(p.quantities.sewerLateralLf).toBe(0);
+    // the water line runs beside the sewer, a little longer or shorter round the turns
+    expect(Math.abs(p.quantities.waterMainLf - p.quantities.sewerMainLf) / p.quantities.sewerMainLf).toBeLessThan(0.05);
+    // the public street it taps is still drawn, and the check says what was laid
+    expect(p.existingMains).toHaveLength(1);
+    expect(p.checks.find(c => c.id === 'site.private')!.pass).toBe(true);
+    expect(p.sewer.manholes.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('sizes an apartment building\'s services larger than a house\'s (owner, 12-09)', () => {
+    expect(serviceSizes(null)).toMatchObject({ units: 1, sewerIn: 4, waterIn: 1, fireIn: null });
+    // 40 dwellings: 480 fixture units, past a 4 in building drain's 216: 6 in; 3 in water; sprinklered, a 6 in fire line
+    expect(serviceSizes(40)).toMatchObject({ sewerIn: 6, waterIn: 3, fireIn: 6 });
+    expect(serviceSizes(124)).toMatchObject({ sewerIn: 8, waterIn: 4, fireIn: 6 });
+    expect(serviceSizes(2).fireIn).toBeNull();
+  });
+
+  it('prices a large building\'s sewer, water service and fire line at the main rates, keeping the sheet and the takeoff together', () => {
+    const apt = { ...house('apt', 40, 15, 4.5), units: 40 };
+    const p = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [apt, house('h', 120, 15, 4.5)] });
+    const aptLf = p.sewer.laterals.find(l => l.home === 'apt')!.lengthFt, houseLf = p.sewer.laterals.find(l => l.home === 'h')!.lengthFt;
+    expect(p.quantities.buildingSewerLf).toBe(Math.round(aptLf));
+    expect(p.quantities.sewerLateralLf).toBe(Math.round(aptLf + houseLf) - Math.round(aptLf));
+    // the apartment's 3 in domestic service and its fire line both count with the water main
+    const aptWater = p.water.services.find(l => l.home === 'apt')!.lengthFt;
+    expect(p.quantities.fireLineLf).toBe(Math.round(aptWater));
+    expect(p.quantities.largeWaterServiceLf).toBe(Math.round(aptWater));
+    expect(p.sizing.find(z => z.home === 'apt')).toMatchObject({ sewerIn: 6, waterIn: 3, fireIn: 6 });
+    const costs = utilityCosts(p.quantities, { sewer_main_lf: { value: 125 }, sewer_lateral_lf: { value: 87.71 } });
+    expect(costs.lines.find(l => l.key === 'sewer_main_lf')!.item).toMatch(/building sewers/);
+  });
+
   it('keeps a subdivision lot on its new street even when its back is nearer the public street', () => {
     // the home's back corner is 5 m from a public street behind it; its front is 15 m from the new main
     const p = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [house('lot', 40, 15, 4.5)], existingStreets: [[[0, 32], [200, 32]]] });
@@ -96,10 +148,22 @@ describe('the utilities plan', () => {
     expect(p.checks.find(c => c.id === 'sewer.existing')).toBeUndefined();
   });
 
-  it('flags a dip in the street profile the gravity main would have to cross', () => {
+  it('runs the main deeper through a dip in the street, falling all the way to its outlet', () => {
+    // the street falls 3% to x = 100 and climbs 3% back: the main keeps falling 0.40% toward the far end
     const dip: StreetProfile = { ...street, id: 'dip', design: pts.map(p => Math.abs(p[0] - 100) * 0.03) };
-    const p = utilitiesPlan({ profiles: [dip], streets: [pavement], zeroFt: 500, homes: [] });
+    const home = house('h', 160, 15, 1.5);
+    const p = utilitiesPlan({ profiles: [dip], streets: [pavement], zeroFt: 500, homes: [home] });
     expect(p.sags).toHaveLength(1);
-    expect(p.checks.find(c => c.id === 'sewer.sags')!.pass).toBe(false);
+    const check = p.checks.find(c => c.id === 'sewer.sags')!;
+    expect(check.pass).toBe(true);
+    // at x = 160 the street is 1.8 m up; the main is 8 ft under the bottom of the dip (x = 100) and 0.4% lower for 60 m,
+    // 13.9 ft under the street there instead of running uphill out of the dip at 8 ft
+    const invert = 500 + (0 - SEWER_DEPTH_FT * FT - SEWER_MIN_SLOPE * 60) / FT;
+    expect(500 + 1.8 / FT - invert).toBeGreaterThan(13);
+    expect(p.sewer.laterals[0]!.mainInvertFt).toBeCloseTo(invert, 0);
+    // a dip too deep to cross by gravity: a pump station or another route
+    const deep: StreetProfile = { ...street, id: 'deep', design: pts.map(p => Math.abs(p[0] - 100) * 0.1) };
+    const q = utilitiesPlan({ profiles: [deep], streets: [pavement], zeroFt: 500, homes: [] });
+    expect(q.checks.find(c => c.id === 'sewer.sags')!.pass).toBe(false);
   });
 });

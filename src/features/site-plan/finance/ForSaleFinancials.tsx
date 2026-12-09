@@ -232,6 +232,7 @@ export const ForSaleFinancials: React.FC<{
   /** the workspace's sources and edits, so Overview shows this tab's answer (audit db04c14) */
   sources?: SourcesState | undefined;
   overrides?: ForSaleEdits;
+  selected?: (ReturnType<typeof forSaleCase> & { specs: ReturnType<typeof forSaleSpecs>; result: ForSaleResult }) | undefined;
   onOverrides?: React.Dispatch<React.SetStateAction<ForSaleEdits>>;
   /** for tests: sale comps already fetched */
   initialComps?: SaleCompSet;
@@ -257,11 +258,11 @@ export const ForSaleFinancials: React.FC<{
       client_save_id: crypto.randomUUID() });
     setToast(error ? `Could not save: ${error.message}` : 'Saved for this parcel.');
   }
-  const specs = useMemo(() => (src.status === 'done' && fin ? forSaleSpecs(fin, src.data, homes, kind) : null), [src, fin, homes, kind]);
-  const acquisition = useMemo(() => specs ? forSaleCase(specs, over) : null, [specs, over]);
+  const specs = useMemo(() => ctl.selected?.specs ?? (src.status === 'done' && fin ? forSaleSpecs(fin, src.data, homes, kind) : null), [src, fin, homes, kind, ctl.selected]);
+  const acquisition = useMemo(() => ctl.selected ?? (specs ? forSaleCase(specs, over) : null), [specs, over, ctl.selected]);
   const values = acquisition?.values;
   const limit = acquisition?.limit ?? null;
-  const r = useMemo(() => (values ? runForSale(values) : null), [values]);
+  const r = useMemo(() => ctl.selected?.result ?? (values ? runForSale(values) : null), [values, ctl.selected]);
   if (src.status === 'error') return <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">The database inputs did not load: {src.error}</p>;
   if (!fin || !specs || !values || !r) {
     const steps: Array<[string, 'done' | 'running' | 'waiting']> = [

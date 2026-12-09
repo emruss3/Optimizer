@@ -50,6 +50,22 @@ describe('street geometry', () => {
     }
   });
 
+  it('keeps one crossfall on a flush crossing but does not run a curb across the drive', () => {
+    const opening = (x: number, y: number) => x > 6 && x < 12 && y > 0;
+    const pieces = streetDetails([[0, 0], [18, 0]], opening, opening);
+    const walk = pieces.find(p => p.part === 'walk')!.geometry.getAttribute('position');
+    let near = -Infinity, far = -Infinity;
+    for (let i = 0; i < walk.count; i++) {
+      if (walk.getX(i) < 7 || walk.getX(i) > 11) continue;
+      if (Math.abs(walk.getY(i) - 5.25) < 1e-4) near = Math.max(near, walk.getZ(i));
+      if (Math.abs(walk.getY(i) - 6.6) < 1e-4) far = Math.max(far, walk.getZ(i));
+    }
+    expect(near).toBeCloseTo(.22,5);
+    expect(far).toBeCloseTo(.24,5);
+    const curb = pieces.find(p => p.part === 'curb')!.geometry.getAttribute('position');
+    for (let i = 0; i < curb.count; i++) expect(opening(curb.getX(i),curb.getY(i)) && curb.getX(i) > 6.02 && curb.getX(i) < 11.98).toBe(false);
+  });
+
   it('ends the sidewalk at the driveway footprint, not at the next full concrete panel', () => {
     const lo = 3.83, hi = 6.16;
     const parts = streetDetails([[0, 0], [11, 0]], (x, y) => x >= lo && x <= hi && y > 0 && y < 7);

@@ -167,7 +167,7 @@ function gatherFacts(input: OmDeckInput, f: FinancialsResult | null): Facts {
   const hardLine = f?.budget?.find(b => /gsf/i.test(b.qty_unit ?? ''));
   const gsf = input.program?.gsf ?? hardLine?.qty ?? null;
   const acres = input.acres;
-  const base = f?.scenarios?.find(s => /base/i.test(s.case));
+  const base = f?.scenarios?.find(s => f.active_case ? s.case === f.active_case : /base/i.test(s.case));
   const m = input.media ?? {};
   const still: Pic | null = input.stillDataUrl ? { src: input.stillDataUrl } : null;
   const flags = f?.flags ?? [];
@@ -333,10 +333,37 @@ export function omDisclaimerPrims(s: OmSlide): OmPrim[] {
     prims.push(text(1.04, y, 11.59, h + 0.05, p, 13.5, { leading: 1.42, align: 'justify' }));
     y += h + line * 0.95;
   });
+  if (s.note) prims.push(text(1.04, 6.4, 11.2, 0.34, s.note, 9, { italic: true, leading: 1.18 }));
   return prims;
 }
 
 // ── 2. Investment overview ──────────────────────────────────────────────────
+
+function additiveRows(values: Array<number | null | undefined>, total: number | null) {
+  if (total == null || !(total > 0) || values.some(v => v == null || !Number.isFinite(v) || v < 0)
+    || Math.abs(values.reduce<number>((s, v) => s + (v ?? 0), 0) - total) > .01) return null;
+  const apportion = (v: number[], sum: number) => {
+    const floors = v.map(Math.floor);
+    const rank = v.map((x,i) => [i,x-floors[i]!] as const).sort((a,b)=>b[1]-a[1]);
+    const remaining = sum - floors.reduce((a,b)=>a+b,0);
+    for (let i = 0; i < remaining; i++) { const j = rank[i]![0]; floors[j] = floors[j]! + 1; }
+    return floors;
+  };
+  const parts = values as number[];
+  return { dollars: apportion(parts, Math.round(total)), shares: apportion(parts.map(v => v * 100 / total), 100) };
+}
+
+function accessEvidence(input: OmDeckInput): string[] {
+  const a = input.siteAccess;
+  if (!a) return [];
+  return [
+    a.required != null && a.modeled != null
+      ? `${a.modeled} of ${a.required} stalls meet modeled fit and access${a.modeled < a.required ? ` (${a.required-a.modeled} short)` : ''}.`
+      : a.drawn != null ? `${a.drawn} drawn stalls, modeled eligibility not established.` : null,
+    a.driveway ? `Concept driveway ${a.driveway.maxPct}% vs ${a.driveway.limitPct}% benchmark.` : null,
+    !a.continuousRouteVerified ? 'Continuous pedestrian and emergency access not verified.' : null,
+  ].filter((x): x is string => !!x);
+}
 
 function overviewSlide(k: Facts): OmSlide {
   const { f, input, units, product } = k;
@@ -356,17 +383,21 @@ function overviewSlide(k: Facts): OmSlide {
         ])
       : [{ text: 'The proforma is not priced yet. Figures below show dashes until underwriting completes.' }];
 
+  const sourceParts = [f?.sources?.senior_debt_peak, f?.sources?.equity];
+  const totalSources = sumKnown(...sourceParts);
+  const displaySources = additiveRows(sourceParts, total);
   const sources = [
-    ['Senior loan', usdM(f?.sources?.senior_debt_peak), f?.sources?.debt_share_of_cost != null ? pct(f.sources.debt_share_of_cost, 0) : share(f?.sources?.senior_debt_peak)],
-    ['LP & sponsor equity', usdM(f?.sources?.equity), share(f?.sources?.equity)],
-    ['Total sources', usdM(sumKnown(f?.sources?.equity, f?.sources?.senior_debt_peak) ?? total), f ? '100%' : '—'],
+    ...['Senior loan', 'LP & sponsor equity'].map((name, i) =>
+      [name, usd(displaySources?.dollars[i] ?? sourceParts[i]), displaySources ? `${displaySources.shares[i]}%` : share(sourceParts[i])]),
+    ['Total sources', usd(totalSources), displaySources ? '100%' : share(totalSources)],
   ];
   const softAndReserves = sumKnown(k.softFees, k.reserves, k.otherUses);
+  const useParts = [f?.uses?.land, f?.uses?.building, softAndReserves];
+  const displayUses = additiveRows(useParts, total);
   const uses = [
-    ['Land', usdM(f?.uses?.land), share(f?.uses?.land)],
-    ['Construction', usdM(f?.uses?.building), share(f?.uses?.building)],
-    ['Soft costs, fees & reserves', usdM(softAndReserves), share(softAndReserves)],
-    ['Total budget', usdM(total), f ? '100%' : '—'],
+    ...['Land', 'Construction', 'Soft costs, fees & reserves'].map((name, i) =>
+      [name, usd(displayUses?.dollars[i] ?? useParts[i]), displayUses ? `${displayUses.shares[i]}%` : share(useParts[i])]),
+    ['Total budget', usd(total), f ? '100%' : '—'],
   ];
   const t = k.timeline;
   const steps = [
@@ -389,12 +420,12 @@ function overviewSlide(k: Facts): OmSlide {
     cap(product) + (k.stories != null ? `, ${k.stories} ${k.stories === 1 ? 'story' : 'stories'}` : ''),
     mixLine,
     k.gsf != null ? `${num(k.gsf)} gross square feet` : null,
-    k.stalls != null ? `${plural(k.stalls, 'parking space')} on site` : null,
+    k.stalls != null ? `${plural(k.stalls, 'drawn stall')}; ${accessEvidence(input)[0] ?? 'Not verified'}` : null,
     f?.unit_program?.n_comps != null ? `Rents from ${plural(f.unit_program.n_comps, 'nearby comp')}` : null,
   ].filter((x): x is string => !!x).slice(0, 4);
   const ret: Array<[string, string]> = [
     ['All-in basis', k.allInPu != null ? `${usd(k.allInPu)} / unit` : '—'],
-    ['Stabilized NOI', usdM(f?.revenue?.stabilized_noi)],
+    ['Stabilized NOI', usd(f?.revenue?.stabilized_noi)],
     ['Yield on cost', pct(f?.yield_and_coverage?.stabilized_yield_on_cost, 2)],
     ['Deal IRR, before promote', pct(f?.returns?.irr_annual, 1)],
     ['Deal multiple', mult(f?.returns?.equity_multiple)],
@@ -407,14 +438,14 @@ function overviewSlide(k: Facts): OmSlide {
     text(M, 1.09, 8.58, 1.15, narrative, 15.5, { leading: 1.3, align: 'justify' }),
     rect(M, 2.42, 8.58, 0.03, OM_INK),
     sectionLabel(M, 2.65, 3, 'Sources'),
-    table({ x: 0.45, y: 3.0, w: 4.15, colW: [2.32, 1.08, 0.75], rowH: 0.4, size: 13.5, body: sources, accentCells: [[2, 1]] }),
+    table({ x: 0.45, y: 3.0, w: 4.15, colW: [2.12, 1.39, 0.64], rowH: 0.4, size: 13, body: sources, accentCells: [[2, 1]] }),
     sectionLabel(4.87, 2.65, 3, 'Uses'),
-    table({ x: 4.88, y: 3.0, w: 4.15, colW: [2.32, 1.08, 0.75], rowH: 0.4, size: 13.5, body: uses, accentCells: [[3, 1]] }),
+    table({ x: 4.88, y: 3.0, w: 4.15, colW: [2.12, 1.39, 0.64], rowH: 0.4, size: 13, body: uses, accentCells: [[3, 1]] }),
     rect(M, 4.82, 8.58, 0.03, OM_INK),
     sectionLabel(M, 5.05, 4, 'Business plan'),
   ];
   steps.forEach((s, i) => p.push(...timelineStep(M + i * 2.147, 5.56, 2.147, s)));
-  p.push(footnote(M, 7.06, 8.58, 'All financials are preliminary and subject to change.'));
+  p.push(footnote(M, 7.01, 8.58, accessEvidence(input).slice(1).join(' ') || 'All financials are preliminary and subject to change.'));
 
   // right rail
   const rx = 9.61, rw = 3.34;
@@ -600,7 +631,7 @@ function propertySlide(k: Facts): OmSlide {
     ['Stories', k.stories != null ? num(k.stories) : null],
     ['Gross building area, sq ft', k.gsf != null ? num(k.gsf) : null],
     ['Avg unit sq ft', k.avgSf != null ? num(k.avgSf) : null],
-    ['Parking spaces', k.stalls != null
+    ['Drawn parking stalls', k.stalls != null
       ? `${num(k.stalls)}${units ? ` (${(k.stalls / units).toFixed(2)} per unit)` : ''}` : null],
     ['Zoning', k.zoning],
   ] as Array<[string, string | null]>).filter((r): r is [string, string] => !!r[1]).slice(0, 9);
@@ -613,7 +644,7 @@ function propertySlide(k: Facts): OmSlide {
     tbl,
     ...card(M, cardY, 3.79, 1.17, 'dark', 'Unit mix', mix || 'The unit mix follows the priced program.', 12, 11.5),
     ...card(4.38, cardY, 3.79, 1.17, 'wash', 'Product',
-      `${cap(product)}${k.stories != null ? `, ${k.stories} ${k.stories === 1 ? 'story' : 'stories'}` : ''}${k.stalls != null ? `, ${plural(k.stalls, 'parking space')}` : ''}.`, 16, 13),
+      `${cap(product)}${k.stories != null ? `, ${k.stories} ${k.stories === 1 ? 'story' : 'stories'}` : ''}${k.stalls != null ? `, ${plural(k.stalls, 'drawn parking stall')}` : ''}.`, 16, 13),
     ...slot(8.61, 0, W - 8.61, H, firstPic(k.pics.portrait, k.pics.cover), 'Aerial view of the plan'),
   ];
   return {
@@ -713,14 +744,14 @@ function siteTodaySlide(k: Facts): OmSlide | null {
     k.zoning ? ` is zoned ${k.zoning}.` : ' is shown as it is today.',
     units != null ? ` The plan delivers ${plural(units, k.noun)}` : '',
     units != null && k.buildings != null ? ` in ${plural(k.buildings, 'building')}` : '',
-    units != null && k.stalls != null ? ` with ${plural(k.stalls, 'parking space')}` : '',
+    units != null && k.stalls != null ? ` with ${plural(k.stalls, 'drawn parking stall')}` : '',
     units != null ? '.' : '',
   ].join('');
   const tiles = ([
     [`${cap(k.noun)}s proposed`, units != null ? num(units) : null],
     ['Acres of land', k.acres != null ? k.acres.toFixed(2) : null],
     ['Units per acre', k.density != null ? num(k.density, 1) : null],
-    ['Parking spaces', k.stalls != null ? num(k.stalls) : null],
+    ['Drawn parking stalls', k.stalls != null ? num(k.stalls) : null],
     ['Gross square feet', k.gsf != null ? num(k.gsf) : null],
     ['Stories', k.stories != null ? num(k.stories) : null],
     ['Zoning', k.zoning],
@@ -800,7 +831,7 @@ function designSlide(k: Facts): OmSlide | null {
       detail: [k.stories != null ? `${k.stories} ${k.stories === 1 ? 'story' : 'stories'}` : null,
         k.avgSf != null ? `${num(k.avgSf)} sq ft average ${k.noun}` : null].filter(Boolean).join(', ') || 'From the plan on the sheet.' });
   } else if (k.stalls != null) {
-    stats.push({ figure: num(k.stalls), label: 'Parking spaces', detail: units ? `${(k.stalls / units).toFixed(2)} per ${k.noun}.` : 'Drawn on the plan.' });
+    stats.push({ figure: num(k.stalls), label: 'Drawn parking stalls', detail: units ? `${(k.stalls / units).toFixed(2)} per ${k.noun}.` : 'Drawn on the plan.' });
   }
   p.push(rect(px, 2.04, pw, 5.07, OM_INK));
   let y = 2.3;
@@ -841,14 +872,14 @@ function developmentPlanSlide(k: Facts): OmSlide | null {
     units != null ? `${plural(units, k.noun)}` : cap(k.product),
     k.acres != null ? ` on ${k.acres.toFixed(2)} acres` : '',
     k.buildings != null || k.stalls != null ? ': ' : '',
-    [k.buildings != null ? plural(k.buildings, 'building') : null, k.stalls != null ? plural(k.stalls, 'parking space') : null].filter(Boolean).join(' and '),
+    [k.buildings != null ? plural(k.buildings, 'building') : null, k.stalls != null ? plural(k.stalls, 'drawn parking stall') : null].filter(Boolean).join(' and '),
     k.zoning ? `, under ${k.zoning} zoning` : '',
     '.',
   ].join('');
   const scope = [
     k.zoning ? `Advance site plan approvals under ${k.zoning}` : 'Advance site plan approvals',
     units != null ? `Deliver ${plural(units, k.noun)}${k.gsf != null ? `, ${num(k.gsf)} gross square feet` : ''}` : null,
-    k.stalls != null ? `Build ${plural(k.stalls, 'parking space')} on site` : null,
+    k.stalls != null ? `Build ${plural(k.stalls, 'drawn parking stall')} on site` : null,
   ].filter((x): x is string => !!x);
   const note = 'Preliminary site plan, not a survey or a stamped civil set. Scope is subject to verification.';
   const p: OmPrim[] = [
@@ -1458,9 +1489,10 @@ function returnsSlide(k: Facts): OmSlide {
     { label: 'LP net multiple', value: mult(lp?.equity_multiple) },
   ];
   const scen = [...(f?.scenarios ?? [])].sort((a, b) => (a.exit_cap ?? 0) - (b.exit_cap ?? 0)).slice(0, 4);
-  const baseIdx = scen.findIndex(s => /base/i.test(s.case));
+  const active = (c: string) => f?.active_case ? c === f.active_case : /base/i.test(c);
+  const baseIdx = scen.findIndex(s => active(s.case));
   const body = scen.map(s => [
-    `${pct(s.exit_cap, 2)}${/base/i.test(s.case) ? ' base' : ''}`,
+    `${pct(s.exit_cap, 2)}${active(s.case) ? ' selected' : ''}`,
     usdM(s.sale_value, 1),
     usd(s.value_per_unit),
     s.sale_value != null && total ? mult(s.sale_value / total) : '—',
@@ -1530,6 +1562,9 @@ function returnsSlide(k: Facts): OmSlide {
 function riskRows(k: Facts, diligence: string[]): { rows: Array<[string, string, string]>; alsoOpen: string[] } {
   const { f } = k;
   const rows: Array<[string, string, string]> = [];
+  const siteAccess = accessEvidence(k.input);
+  if (siteAccess.length) rows.push(['Parking and access', siteAccess.join(' '),
+    'Verify the built route, usable stalls and street tie before commitment.']);
   if (f) {
     rows.push([
       'Leasing pace',
@@ -1556,7 +1591,7 @@ function riskRows(k: Facts, diligence: string[]): { rows: Array<[string, string,
       'Exit value',
       `${k.baseCap != null ? `${pct(k.baseCap, 2)} exit cap` : 'Projected exit'} in ${yearLabel(k.timeline.exit)}`,
       bear && bear.exit_cap != null && bear.exit_cap !== k.baseCap
-        ? `At a ${pct(bear.exit_cap, 2)} cap the deal IRR is ${pct(bear.irr_annual, 1)}; see the sensitivity table`
+        ? `Downside case uses a ${pct(bear.exit_cap, 2)} cap and its own land basis. Deal IRR ${pct(bear.irr_annual, 1)}.`
         : 'See the exit cap sensitivity on the returns page',
     ]);
     rows.push([
@@ -1642,14 +1677,11 @@ function termsSlide(k: Facts): OmSlide {
   const lp = f?.waterfall?.lp;
   const t = k.timeline;
   const narrative = f
-    ? `The total equity requirement is approximately ${usdWords(f.sources?.equity)}`
-      + (lp?.equity != null ? `, including approximately ${usdWords(lp.equity)} of LP equity` : '')
-      + (lp?.equity != null && f.sources?.equity != null && f.sources.equity > lp.equity
-        ? ` and a ${usdWords(f.sources.equity - lp.equity)} sponsor contribution.` : '.')
+    ? `Budget equity: ${usdWords(f.sources?.equity)}. Modeled peak funded equity: ${usdWords(f.capital?.peakEquity)}.`
     : 'Terms summarize the capital stack once underwriting is complete.';
   const steps = [
     { n: '01', title: 'Diligence', when: 'Before commitment', detail: 'Title, survey, environmental, zoning' },
-    { n: '02', title: 'Close', when: 'At closing', detail: `${usdM(f?.sources?.equity)} of equity; senior loan closed` },
+    { n: '02', title: 'Close', when: 'At closing', detail: 'Close senior loan and fund the initial equity call' },
     { n: '03', title: 'Build', when: t.build ? (t.build[0] === t.build[1] ? `Year ${t.build[0]}` : `Years ${t.build[0]} – ${t.build[1]}`) : 'Construction',
       detail: k.units != null ? `Deliver ${plural(k.units, k.noun)}` : 'Deliver the building' },
     { n: '04', title: 'Stabilize', when: t.firstIncome != null ? `From Year ${t.firstIncome}` : 'Lease-up',
@@ -1657,7 +1689,7 @@ function termsSlide(k: Facts): OmSlide {
     { n: '05', title: 'Exit', when: yearLabel(t.exit), detail: 'Sale or refinance' },
   ];
   const tiles = [
-    { label: 'Total equity', value: usdTile(f?.sources?.equity) },
+    { label: 'Budget equity', value: usdTile(f?.sources?.equity) },
     { label: 'Senior loan to cost', value: pct(f?.sources?.debt_share_of_cost, 0) },
     { label: 'Lease-up from delivery', value: k.leaseUp != null ? `${k.leaseUp} mo` : '—' },
     { label: 'Projected hold', value: k.holdYears != null ? `${k.holdYears} yrs` : '—' },

@@ -1,3 +1,4 @@
+import { createWorkbookIrr } from './workbookIrr';
 /**
  * The Financials tab as a workbook in the owner's reference pro forma format (2026-12-04; inventory in
  * docs/progress/2026-12-04-excel-format-inventory.md): the same 19 tabs in the same order, the same section letters,
@@ -243,6 +244,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     s16: mk(wb, SHEETS.s16, [2.5, 46, 14, 14, 14, 13, 13, 13, 70], 100),
     s14: mk(wb, SHEETS.s14, [2.5, 44, 12, 10, 11, 12, 11, 11, 11, 11, 58]),
   };
+  const workbookIrr = createWorkbookIrr(wb);
 
   /* ---------------------------------------------------------------- 03 Proforma columns */
   const G = 7;                                  // T0
@@ -302,8 +304,8 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   naRow('Price is all-in of the tax liens and back taxes  (1 = seller clears them from proceeds, 0 = buyer pays)', 'Not in the app: a land purchase carries no recorded liens in its sources');
   L7.push({ t: 'row', key: 'closing_date', label: 'Closing date (month 1 of the projection)', v: () => null, fmt: MY, k: 'in', unit: 'date', note: 'Not in the app. Type a date to label the 03 Proforma months; left blank they read M0, M1, M2 …' });
   inRow('exit_cap', 'Exit cap — Base (the selected case)');
-  fxRow('cap_bear', 'Exit cap — Bear', () => `${IN('exit_cap')}+${IN('bear_spread')}`, P2, { note: 'Base plus the bear spread (section K)', unit: '%' });
-  fxRow('cap_bull', 'Exit cap — Bull', () => `${IN('exit_cap')}+${IN('bull_spread')}`, P2, { note: 'Base plus the bull spread (section K)', unit: '%' });
+  fxRow('cap_bear', 'Exit cap — Bear (fixed land)', () => `${IN('exit_cap')}+${IN('bear_spread')}`, P2, { note: 'Base plus the bear spread (section K)', unit: '%' });
+  fxRow('cap_bull', 'Exit cap — Bull (fixed land)', () => `${IN('exit_cap')}+${IN('bull_spread')}`, P2, { note: 'Base plus the bull spread (section K)', unit: '%' });
   inRow('sale_cost_pct', 'Sale costs, % of gross price');
   inRow('target_value_to_cost', 'Target value-to-cost multiple');
   naRow('Real estate tax case', 'One basis in the app: the assessor\'s appraisal as a share of direct cost (section H)');
@@ -493,7 +495,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   {
     const s = ws.s05;
     title(s, 2, 'CAPITAL BUDGET AND TOTAL PROJECT BASIS', 11);
-    note(s, 'B3', 'Cost inputs are typed on this tab (blue): hard cost per GSF, contingency, soft cost and development fee rates, and the permits figure. Line items are shares (blue) of the hard and soft totals, so the detail always ties. Units, GSF, the land price and the financing come from 07 Assumptions.', { i: true });
+    note(s, 'B3', 'Cost inputs are typed on this tab (blue): hard cost per GSF, contingency, soft cost and development fee rates, and the permits figure. Line items, including rental earthwork, are comparable shares of the hard and soft budgets, not measured excavation or haul quantities. Units, GSF, the land price and the financing come from 07 Assumptions.', { i: true });
     s.mergeCells('C5:E5'); s.mergeCells('F5:H5'); s.mergeCells('I5:J5');
     cell(s, 'C5', 'BUILD-UP', { b: true, al: 'center' }); cell(s, 'F5', 'SHARE', { b: true, al: 'center' }); cell(s, 'I5', 'PROJECT', { b: true, al: 'center' });
     const heads = { 2: 'Item', 3: 'Qty', 4: 'Unit cost', 5: 'Total', 6: '$ / GSF', 7: '% of line', 8: '% of basis', 9: 'Total', 10: '$ / unit', 11: 'Basis / note' };
@@ -889,11 +891,11 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     const ret = (row: number, label: string, inF: string, profit: string, irr: string, mult: string, b = false) => {
       lbl(s, row, label, { b, ind: b ? 0 : 0 });
       cell(s, `C${row}`, fx(inF), { fmt: ACC, b }); cell(s, `D${row}`, fx(profit), { fmt: ACC, b });
-      cell(s, `E${row}`, fx(`IFERROR((1+IRR(${irr},0.005))^12-1,"n/a")`), { fmt: P1, b }); cell(s, `F${row}`, fx(`IFERROR(${mult}/C${row},"n/a")`), { fmt: X2, b });
+      cell(s, `E${row}`, fx(workbookIrr(label, irr)), { fmt: P1, b }); cell(s, `F${row}`, fx(`IFERROR(${mult}/C${row},"n/a")`), { fmt: X2, b });
     };
-    ret(R.retTotal, 'Total equity, net of the asset-management fee', `-SUMIF(${rg(R.cf)},"<0")`, `SUM(${rg(R.cf)})`, rg(R.cf), `SUMIF(${rg(R.cf)},">0")`);
-    ret(R.retLp, 'LP', `SUM(${rg(R.lpIn)})`, `SUM(${rg(R.lpNet)})`, rg(R.lpNet), `SUM(${rg(R.lpOut)})`, true);
-    ret(R.retGp, 'GP co-invest', `SUM(${rg(R.gpIn)})`, `SUM(${rg(R.gpCoNet)})`, rg(R.gpCoNet), `SUM(${rg(R.gpCoOut)})`);
+    ret(R.retTotal, 'Total equity, net of the asset-management fee', `-SUMIF(${rg(R.cf)},"<0")`, `SUM(${rg(R.cf)})`, MRp(R.cf), `SUMIF(${rg(R.cf)},">0")`);
+    ret(R.retLp, 'LP', `SUM(${rg(R.lpIn)})`, `SUM(${rg(R.lpNet)})`, MRp(R.lpNet), `SUM(${rg(R.lpOut)})`, true);
+    ret(R.retGp, 'GP co-invest', `SUM(${rg(R.gpIn)})`, `SUM(${rg(R.gpCoNet)})`, MRp(R.gpCoNet), `SUM(${rg(R.gpCoOut)})`);
     const one = (row: number, label: string, formula: string, fmt = ACC, b = false) => { lbl(s, row, label, { b, ind: b ? 0 : 0 }); cell(s, `C${row}`, fx(formula), { fmt, b }); };
     one(R.retPromote, `GP promote, ${N} years`, `${TOT}${R.promote}`);
     one(R.retFees, `Fees to the GP, ${N} years`, `${TOT}${R.feeTotal}`);
@@ -989,7 +991,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `G${row}`, fx(`D${row}+E${row}+F${row}`), { fmt: ACC });
       cell(s, `H${row}`, fx(`IF(${IN('units')}>0,D${row}/${IN('units')},0)`), { fmt: ACC });
     }
-    cell(s, 'B34', 'EQUITY CASH FLOWS AND RETURNS  (sale year = operating cash flow + net reversion; bear and bull change only the sale)', { b: true });
+    cell(s, 'B34', 'EQUITY CASH FLOWS AND RETURNS — FIXED-LAND EXIT-CAP SENSITIVITY', { b: true });
     const eh: Record<number, string> = { 2: 'Scenario', 3: 'T0' }; for (let y = 1; y <= N; y++) eh[3 + y] = `Y${y}`; eh[4 + N] = 'IRR / multiple below';
     bandRow(s, 35, eh, 4 + N);
     const eqRows: Array<[number, string, number]> = [[36, 'Bear', R.cfBear], [37, 'Base', R.cf], [38, 'Bull', R.cfBull]];
@@ -1001,12 +1003,12 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       lbl(s, row, l, { ind: 0 });
       cell(s, `C${row}`, fx(`-SUMIF(${MRp(src)},"<0")`), { fmt: ACC });
       cell(s, `D${row}`, fx(`SUM(${MRp(src)})`), { fmt: ACC });
-      cell(s, `E${row}`, fx(`IFERROR((1+IRR(${MRp(src)},0.005))^12-1,"total loss")`), { fmt: P1, b });
+      cell(s, `E${row}`, fx(workbookIrr(l, MRp(src))), { fmt: P1, b });
       cell(s, `F${row}`, fx(`IFERROR(SUMIF(${MRp(src)},">0")/C${row},0)`), { fmt: X2, b });
       cell(s, `G${row}`, fx(`IFERROR(${p11(abs('E', R11.noiS))}/$C$${C4.uses},0)`), { fmt: P1 });
     }
-    cell(s, 'B46', 'DOWNSIDE CASES — the app\'s cases, recorded at export (values; the live workbook runs the selected case on 07)', { b: true });
-    bandRow(s, 47, { 2: 'Case', 3: 'Equity', 4: 'Project IRR', 5: 'Project multiple', 6: 'LP IRR', 7: 'LP multiple', 8: 'Reserve', 9: 'DSCR (stabilized)', 10: 'Max land @ target' }, 10);
+    cell(s, 'B46', 'WEB CASE SNAPSHOTS — each case uses its own recorded purchase basis (values at export)', { b: true });
+    bandRow(s, 47, { 2: 'Case', 3: 'Equity', 4: 'Project IRR', 5: 'Project multiple', 6: 'LP IRR', 7: 'LP multiple', 8: 'Reserve', 9: 'DSCR (stabilized)', 10: 'Max land @ target', 11: 'Purchase price', 12: 'Development cost', 13: 'Stabilized NOI', 14: 'Gross sale' }, 14);
     runs.forEach((x, k) => {
       const row = 48 + k, b = x.c === i.current, rl = residualLand(basis.program, x.v);
       const num = (val: number) => (Number.isFinite(val) ? val : null);
@@ -1015,8 +1017,12 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `E${row}`, num(x.r.returns.multiple), { fmt: X2, k: 'in', b }); cell(s, `F${row}`, num(x.r.waterfall.lp.irr), { fmt: P1, k: 'in', b });
       cell(s, `G${row}`, num(x.r.waterfall.lp.multiple), { fmt: X2, k: 'in', b }); note(s, `H${row}`, 'none');
       cell(s, `I${row}`, num(x.r.returns.dscr), { fmt: X2, k: 'in', b }); cell(s, `J${row}`, rl.supported ? rl.land : null, { fmt: ACC, k: 'in', b });
+      cell(s, `K${row}`, x.v.land, { fmt: ACC, k: 'in', b });
+      cell(s, `L${row}`, x.r.budget.total, { fmt: ACC, k: 'in', b });
+      cell(s, `M${row}`, x.r.stabilized.noi, { fmt: ACC, k: 'in', b });
+      cell(s, `N${row}`, x.r.exit.gross, { fmt: ACC, k: 'in', b });
     });
-    note(s, 'B52', 'Each case is the app\'s own (bear and bull move the exit cap by the registry spreads; any other edit is per case). Re-export after changing a case.');
+    note(s, 'B52', 'These frozen web cases can rebid land. The live sensitivity above holds the selected purchase price fixed and flexes the exit cap only. Re-export after changing a web case.');
     const blankTable = (row: number, head: string, cols: string[], n: string) => {
       cell(s, `B${row}`, head, { b: true });
       const h: Record<number, string> = {}; cols.forEach((c2, k) => { h[2 + k] = c2; }); bandRow(s, row + 1, h, 1 + cols.length);
@@ -1275,18 +1281,18 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `B${row}`, n++, { grey: true, fmt: N0, k: 'fx' }); s.getCell(`B${row}`).font = { name: FONT, size: 9, color: { argb: GREY } };
       cell(s, `C${row}`, label, { ind: 1, wrap: true });
       if (model) cell(s, `D${row}`, fx(model), { fmt });
-      if (control !== null && control !== undefined) cell(s, `E${row}`, typeof control === 'string' ? fx(control) : (Number.isFinite(control) ? control : 0), { fmt, k: typeof control === 'string' ? undefined : 'in' });
+      if (control !== null && control !== undefined) cell(s, `E${row}`, typeof control === 'string' ? fx(control) : (Number.isFinite(control) ? control : 'n/a'), { fmt, k: typeof control === 'string' ? undefined : 'in' });
       if (model && control !== null) {
-        cell(s, `F${row}`, fx(`D${row}-E${row}`), { fmt });
-        cell(s, `G${row}`, fx(`IF(ABS(F${row})<=${tol},"PASS","FAIL")`), { b: true, al: 'center' });
+        cell(s, `F${row}`, fx(`IF(AND(D${row}="n/a",E${row}="n/a"),"n/a",D${row}-E${row})`), { fmt });
+        cell(s, `G${row}`, fx(`IFERROR(IF(AND(D${row}="n/a",E${row}="n/a"),"N/A",IF(ABS(F${row})<=${tol},"PASS","FAIL")),"FAIL")`), { b: true, al: 'center' });
       }
       note(s, `H${row}`, noteText, { wrap: true });
       rows.push(row); row++;
     };
-    const test = (label: string, cond: string, noteText = '') => {
+    const test = (label: string, cond: string, noteText = '', notApplicable = 'FALSE') => {
       cell(s, `B${row}`, n++, { k: 'fx' }); s.getCell(`B${row}`).font = { name: FONT, size: 9, color: { argb: GREY } };
       cell(s, `C${row}`, label, { ind: 1, wrap: true });
-      cell(s, `G${row}`, fx(`IF(${cond},"PASS","FAIL")`), { b: true, al: 'center' });
+      cell(s, `G${row}`, fx(`IFERROR(IF(${notApplicable},"N/A",IF(${cond},"PASS","FAIL")),"FAIL")`), { b: true, al: 'center' });
       note(s, `H${row}`, noteText, { wrap: true });
       rows.push(row); row++;
     };
@@ -1316,13 +1322,24 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     sec('F.  DASHBOARD CASH FLOWS vs WATERFALL');
     chk('Waterfall tiers sum to distributions', `${TOTabs(R.tier1)}+${TOTabs(R.tier2)}+${TOTabs(R.tier3)}`, TOTabs(R.distr), ACC, 1);
     chk('LP + GP co-invest + promote = distributions', `${TOTabs(R.lpOut)}+${TOTabs(R.gpCoOut)}+${TOTabs(R.promote)}`, TOTabs(R.distr), ACC, 1);
-    chk('Project IRR (04) discounts the 03 equity cash flow to zero', `${p3(abs(MC(0), R.cf))}+NPV((1+${p04('$E$42')})^(1/12)-1,${p3(`$${MC(1)}$${R.cf}:$${LASTM}$${R.cf}`)})`, 0, ACC, 1, 'NPV at the monthly equivalent of the IRR');
+    const projectIrr = p04('$E$42');
+    const projectNpv = `${p3(abs(MC(0), R.cf))}+NPV((1+${projectIrr})^(1/12)-1,${p3(`$${MC(1)}$${R.cf}:$${LASTM}$${R.cf}`)})`;
+    test('Project IRR (04) discounts the 03 equity cash flow to zero', `ABS(${projectNpv})<=1`,
+      'NPV at the monthly equivalent of the IRR. No discount check is applicable when the cash flows have no numeric IRR.',
+      `${projectIrr}="n/a"`);
     chk('Annual equity cash flow (03 annual columns) = monthly total', `SUM(${p3(`$${YC(0)}$${R.cf}:$${YC(N)}$${R.cf}`)})`, `SUM(${cf})`, ACC, 1);
     chk('Dashboard LP IRR (01) = waterfall LP IRR (03)', at(SHEETS.s01, '$E$45'), p3(abs('E', R.retLp)), P2, 0.000001);
     sec('G.  TAX AND VALUATION CONSISTENCY');
     chk('Gross sale on 03 = gross sale on 04 (base)', TOTabs(R.gross), p04(abs('D', C4.base)), ACC, 1);
     chk('Stabilized opex: 07A line build = 11 Pricing', p07a(abs('L', R7A.sTotal)), `-${p11(abs('E', R11.opex))}`, ACC, 1);
-    test('Bear ≤ base ≤ bull IRR (04)', `AND(${p04('$E$41')}<=${p04('$E$42')}+0.000001,${p04('$E$42')}<=${p04('$E$43')}+0.000001)`);
+    const returnCells = [p04('$E$41'), p04('$E$42'), p04('$E$43')];
+    const ordered = [[0,1], [1,2], [0,2]].map(([a,b]) => {
+      const lo = returnCells[a!]!, hi = returnCells[b!]!;
+      return `IF(AND(ISNUMBER(${lo}),ISNUMBER(${hi})),${lo}<=${hi}+0.000001,TRUE)`;
+    });
+    test('Available exit-scenario IRRs are ordered (04)', `AND(${ordered.join(',')})`,
+      'A case with no annualizable return has no numeric IRR. Every available pair is still compared.',
+      `COUNT(${returnCells.join(',')})<2`);
     chk('Exit cap: 04 base = 07 = 11 Pricing', p04(abs('C', C4.base)), p11(abs('C', R11.cap)), P2, 0.000001);
     sec('H.  OPERATING PLAN');
     chk('Lease-up months = units ÷ absorption (rounded up)', IN('leaseup'), r.timeline.leaseUp, N0, 0.5, 'Control: the app\'s timeline');

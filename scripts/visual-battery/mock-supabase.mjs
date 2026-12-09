@@ -41,6 +41,8 @@ const keyFor = (path, body) => {
   // is that context's answer when the store holds one for it (rezoned plans), else the parcel's
   const intent = args.p_user_intent && typeof args.p_user_intent === 'object' && args.p_user_intent.rezone_district ? `:rezone=${String(args.p_user_intent.rezone_district).toUpperCase()}` : '';
   const base = `rpc:${fn}:${fid}:${use}${opt}${flood}${intent}`;
+  const product = fn === 'fn_plan_financials_app' ? args.p_plan?.product ?? 'mf' : null;
+  if (product && `${base}:product=${product}` in store) return `${base}:product=${product}`;
   if (args.p_context_id && `${base}:ctx=${args.p_context_id}` in store) return `${base}:ctx=${args.p_context_id}`;
   return base;
 };
@@ -90,7 +92,7 @@ http.createServer((req, res) => {
       }
       // A test proforma, labelled as one: figures follow from the plan's own units and floor area, so a change
       // to the plan moves them. Not the engine's model; it exists to drive the screens locally.
-      if (req.url.startsWith('/rest/v1/rpc/fn_plan_financials_app')) {
+      if (req.url.startsWith('/rest/v1/rpc/fn_plan_financials_app') && !(keyFor(req.url, body) in store)) {
         let a = {};
         try { a = JSON.parse(body || '{}'); } catch { /* noop */ }
         const m = a.p_plan?.metrics ?? {};

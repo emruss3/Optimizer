@@ -47,17 +47,24 @@ export function clearRecovery(storage: Storage = localStorage): void {
 }
 
 /** Open this parcel's plan straight away on the next load (the tab is moving to the new release). */
-export function openOnNextLoad(ogcFid: string | number, storage: Storage = localStorage): void {
-  try { storage.setItem(OPEN_KEY, String(ogcFid)); } catch { /* the start page offers Resume last plan */ }
+export function openOnNextLoad(ogcFid: string | number, storage: Storage = localStorage, to = { openPlanner: true }): void {
+  try { storage.setItem(OPEN_KEY, JSON.stringify({ id: String(ogcFid), openPlanner: to.openPlanner })); } catch { /* the start page offers Resume last plan */ }
+}
+
+export function takeOpenRequestOnLoad(storage: Storage = localStorage): { id: string; openPlanner: boolean } | null {
+  try {
+    const value = storage.getItem(OPEN_KEY);
+    storage.removeItem(OPEN_KEY);
+    if (!value) return null;
+    if (/^\d+$/.test(value)) return { id: value, openPlanner: true };
+    const v = JSON.parse(value);
+    return v && typeof v.id === 'string' && typeof v.openPlanner === 'boolean' ? v : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The parcel to open on this load, read once. */
 export function takeOpenOnLoad(storage: Storage = localStorage): string | null {
-  try {
-    const v = storage.getItem(OPEN_KEY);
-    storage.removeItem(OPEN_KEY);
-    return v;
-  } catch {
-    return null;
-  }
+  return takeOpenRequestOnLoad(storage)?.id ?? null;
 }

@@ -159,6 +159,7 @@ interface SitePlanCanvasProps {
   /** The grading plan in the canvas frame: proposed contours (solid), finished floors, retaining walls and slope
    *  arrows, from the same graded surface as the Grading view. With it on, existing contours are drawn dashed. */
   grading?: import('../../features/site-plan/render3d/gradingOverlay').GradingOverlay | null;
+  cameraView?: { at: [number, number]; target: [number, number]; label: string } | null;
   /** Civil-sheet callouts: stations, spot grades, R.O.W. / alley / radius. */
   annotations?: SheetAnnotation[];
   /** Title block (screen-space, top-left). */
@@ -196,6 +197,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
   neighbors = null,
   topo = null,
   grading = null,
+  cameraView = null,
   annotations = NO_ANNOTATIONS,
   sheet = null,
   scene = null
@@ -2145,6 +2147,19 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
       renderLotTag(ctx, element, viewport.zoom);
     }
     renderAnnotations(ctx, viewport.zoom);
+    if (cameraView) {
+      const [x, y] = cameraView.at, [tx, ty] = cameraView.target, z = viewport.zoom;
+      ctx.save();
+      ctx.strokeStyle = '#7c3aed';
+      ctx.lineWidth = 1.5 / z;
+      ctx.setLineDash([5 / z, 3 / z]);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#7c3aed';
+      ctx.beginPath(); ctx.arc(x, y, 5 / z, 0, 2 * Math.PI); ctx.fill();
+      drawSheetText(ctx, z, x + 8 / z, y, 0, cameraView.label, { fontPx: 10, weight: 700, fill: '#5b21b6', halo: '#fff' });
+      ctx.restore();
+    }
 
     // Render measurement line
     if (measurementState?.isMeasuring && measurementState.startPoint && measurementState.endPoint) {
@@ -2161,7 +2176,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
     if (draftMode) {
       renderDraftWatermark(ctx, canvas.width / dpr, canvas.height / dpr);
     }
-  }, [elements, selectedElements, viewport.zoom, viewport.panX, viewport.panY, processedGeometry, buildableEnvelope, isVertexEditing, selectedVertex, measurementState, gridState, hoveredElement, showLabels, draftMode, renderParcelBoundary, renderBuildableEnvelope, renderEdgeSetbacks, renderElement, renderBuildingDetail, renderBayCount, renderGreenwayCallout, renderDimensions, renderScaleBar, renderLegend, renderNorthArrow, renderDraftWatermark, renderNeighbors, renderLandscape, renderZoneLabel, renderParkingStripes, renderVertexHandles, renderResizeHandles, renderRotationHandle, renderGrid, renderMeasurement, renderElementLabel, renderTopo, renderGrading, renderAnnotations, renderLotTag, renderTitleBlock]);
+  }, [elements, selectedElements, viewport.zoom, viewport.panX, viewport.panY, processedGeometry, buildableEnvelope, isVertexEditing, selectedVertex, measurementState, gridState, hoveredElement, showLabels, draftMode, renderParcelBoundary, renderBuildableEnvelope, renderEdgeSetbacks, renderElement, renderBuildingDetail, renderBayCount, renderGreenwayCallout, renderDimensions, renderScaleBar, renderLegend, renderNorthArrow, renderDraftWatermark, renderNeighbors, renderLandscape, renderZoneLabel, renderParkingStripes, renderVertexHandles, renderResizeHandles, renderRotationHandle, renderGrid, renderMeasurement, renderElementLabel, renderTopo, renderGrading, renderAnnotations, renderLotTag, renderTitleBlock, cameraView]);
 
   // Handle mouse move for hover detection
   const handleMouseMoveInternal = useCallback((event: React.MouseEvent<HTMLCanvasElement>) => {

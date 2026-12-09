@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import type { MassingData } from '../ui/massingData';
 import { sunPosition } from '../ui/sunPosition';
 import { compassSide, OM_SHOT_PX, type OmHeroPack, type OmShot } from '../om/omHero';
-import { renderQuality } from './quality';
+import { renderQuality, webGL2Available } from './quality';
 import { aerialShot, isArchitecturalSubject, streetShots, type Shot, type Subject } from './shots';
 import { buildSiteModel, loadTreeKit, type SiteModel } from './siteScene';
 import { createStage } from './stage';
@@ -157,9 +157,9 @@ const pause = () => new Promise<void>(resolve => setTimeout(resolve, 0));
  * Take the model views for a plan. One model and one renderer serve every picture; each is drawn at its slot's own
  * size, so nothing is cropped from a picture taken for another place.
  */
-export async function renderHeroShots(data: MassingData, opts: { signal?: AbortSignal; onProgress?: (done: number, total: number) => void } = {}): Promise<HeroModelViews> {
+export async function renderHeroShots(data: MassingData, opts: { signal?: AbortSignal; existing?: OmHeroPack | undefined; onProgress?: (done: number, total: number) => void; onShots?: (shots: HeroModelViews, partial: boolean) => void } = {}): Promise<HeroModelViews> {
   const light = renderQuality() === 'light';
-  if (opts.signal?.aborted) return {};
+  if (webGL2Available() === false || opts.signal?.aborted) return {};
   await loadTreeKit();
   if (opts.signal?.aborted) return {};
   const model = buildSiteModel(data, { light, markSite: true });
@@ -172,18 +172,21 @@ export async function renderHeroShots(data: MassingData, opts: { signal?: AbortS
     await Promise.all([model.ready, stage.ready]);
     const takes = heroTakes(model, data);
     // how far along the views are, for the Documents page (owner, 12-04: "a progress bar that shows how far along they are")
-    const total = 6 + takes.views.length;
+    const slots = ['cover', 'street', 'concept', 'portrait', 'strip', 'approach'] as const;
+    const total = slots.filter(k => !!takes[k].shot).length + takes.views.filter(v => !!v.shot).length;
     let done = 0;
     opts.onProgress?.(0, total);
     const [dx, dy, dz] = sunPosition(172, 9, data.origin.latDeg).direction;
     const modelSun: [number, number, number] = [-dx, -dy, -dz];
     const take = async (t: Take): Promise<OmShot | null> => {
-      if (!t.shot || opts.signal?.aborted) { opts.onProgress?.(++done, total); return null; }
+      if (!t.shot || opts.signal?.aborted) return null;
       try {
         stage.setSize(t.w, t.h);
         stage.setSun(t.modelSun ? modelSun : sunOverShoulder(t.shot));
         stage.render(cameraFor(t.shot, t.w, t.h, model.extent, !!t.eyeLevel));
+        if (stage.renderer.getContext().isContextLost()) throw new Error('3D context lost');
         const src = stage.renderer.domElement.toDataURL('image/jpeg', 0.88);
+        if (!src.startsWith('data:image/')) throw new Error('Empty still');
         await pause();
         opts.onProgress?.(++done, total);
         return { src, w: t.w, h: t.h, ...(t.caption ? { caption: t.caption } : {}), ...(t.eyeLevel ? { eyeLevel: true } : {}) };
@@ -192,19 +195,28 @@ export async function renderHeroShots(data: MassingData, opts: { signal?: AbortS
         return null;
       }
     };
-    const out: HeroModelViews = {};
-    out.cover = await take(takes.cover);
-    out.street = await take(takes.street);
-    out.concept = await take(takes.concept);
-    out.portrait = await take(takes.portrait);
-    out.strip = await take(takes.strip);
-    out.approach = await take(takes.approach);
-    const views: OmShot[] = [];
-    for (const v of takes.views) {
-      const s = await take(v);
-      if (s) views.push(s);
+    const { existing } = opts;
+    // Seed every completed slot before retrying so progress snapshots never drop a good image.
+    const out: HeroModelViews = Object.fromEntries(slots.map(k => [k, existing?.[k] ?? null]));
+    const views = new Map((existing?.views ?? []).map(v => [v.caption, v]));
+    out.views = [...views.values()];
+    const report = () => opts.onShots?.({ ...out, views: [...views.values()] },
+      slots.filter(k => !!out[k]).length + views.size < total);
+    for (const k of slots) {
+      if (out[k] && takes[k].shot) opts.onProgress?.(++done, total);
+      else out[k] = await take(takes[k]);
+      report();
     }
-    out.views = views;
+    for (const v of takes.views) {
+      if (views.has(v.caption)) opts.onProgress?.(++done, total);
+      else {
+        const shot = await take(v);
+        if (shot) views.set(shot.caption, shot);
+      }
+      report();
+    }
+    out.views = takes.views.flatMap(v => { const shot = views.get(v.caption); return shot ? [shot] : []; });
+    report();
     return out;
   } finally {
     stage.dispose();

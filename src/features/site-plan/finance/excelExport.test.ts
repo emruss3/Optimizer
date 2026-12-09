@@ -27,14 +27,24 @@ describe('the Excel export, in the reference pro forma format', () => {
     expect(line).toContain('Conditional pricing');
     expect(line).toContain('507eacbc');
   });
+  it('does not subtract or discount an undefined levered IRR', async () => {
+    const wb = await build({ hard_cost_psf: 750, land: 200_000_000, rent_studio: 0, rent_1br: 0, rent_2br: 0, rent_3br: 0 });
+    const rows = wb.getWorksheet('12 Checks')!.getRows(8, 55)!;
+    const npv = rows.find(row => row.getCell('C').text.startsWith('Project IRR (04)'))!;
+    const tie = rows.find(row => row.getCell('C').text === 'Levered IRR, before promote')!;
+    expect(formula(npv.getCell('G'))).toMatch(/="n\/a","N\/A",IF\(ABS\(.*NPV/);
+    expect(tie.getCell('E').value).toBe('n/a');
+    expect(formula(tie.getCell('F'))).toMatch(/"n\/a",.*-E/);
+  });
   it('has the reference\'s 19 tabs in its order, with no defined names', async () => {
     const wb = await build();
-    expect(wb.worksheets.map(w => w.name)).toEqual([
+    expect(wb.getWorksheet('IRR Calculation')?.state).toBe('hidden');
+    expect(wb.worksheets.filter(w => w.state === 'visible').map(w => w.name)).toEqual([
       '01 Deal Summary', '02 Audit Findings', '03 Proforma', '04 Returns', '05 Capex & Basis', '06 Tax Sensitivity', '07 Assumptions', '07A Opex Build',
       '08 Rent Roll Audit', '08B Resident Schedule', '09 Rent Comps', '10 T12 Normalization', '11 Pricing', '12 Checks', '13 Month 1 Cash Actuals',
       '13B Month 2 Cash Actuals', '15 Cash Ledger', '16 Historical Performance', '14 Market & Sale Comps',
     ]);
-    expect(SHEET_ORDER).toEqual(wb.worksheets.map(w => w.name));
+    expect(SHEET_ORDER).toEqual(wb.worksheets.filter(w => w.state === 'visible').map(w => w.name));
     // EXCEL_SAMPLE=path writes this export (the fixture's base case, as the app would download it) for review
     if (process.env.EXCEL_SAMPLE) writeFileSync(process.env.EXCEL_SAMPLE, Buffer.from(await wb.xlsx.writeBuffer()));
     expect(((wb.definedNames as unknown as { model: unknown[] }).model ?? []).length).toBe(0);
@@ -98,7 +108,7 @@ describe('the Excel export, in the reference pro forma format', () => {
     expect(s03.getCell(`${m1}32`).numFmt).toBe(ACC);
     expect(formula(s03.getCell(`${m1}32`))!.startsWith('-')).toBe(true);
     const freeze: Record<string, [number, number] | null> = { '03 Proforma': [2, 7], '05 Capex & Basis': [2, 6], '07 Assumptions': [2, 4], '07A Opex Build': [2, 4], '08B Resident Schedule': [2, 37], '12 Checks': [2, 7], '13B Month 2 Cash Actuals': [2, 7], '15 Cash Ledger': [3, 5] };
-    for (const ws of wb.worksheets) {
+    for (const ws of wb.worksheets.filter(w => w.state === 'visible')) {
       const view = ws.views[0] as { state?: string; xSplit?: number; ySplit?: number; zoomScale?: number; showGridLines?: boolean };
       const want = freeze[ws.name] ?? null;
       expect(view.state, ws.name).toBe(want ? 'frozen' : 'normal');

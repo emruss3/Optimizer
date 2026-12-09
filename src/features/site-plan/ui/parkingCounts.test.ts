@@ -82,3 +82,11 @@ it('does not describe the preliminary bay-fit estimate as usable beside a modele
   expect(line).toContain('0 meet the modeled surface screen');
   expect(line).not.toContain('128 usable');
 });
+
+it('does not flag Mt View when the modeled surface screen equals the drawn supply', () => {
+  const supplied = { stallsDrawn: 48, stallsReported: 48, stallsReachable: 48,
+    stallsFitted: 48, stallsEligibleSurface: 48, stallsRequired: 48 } as SiteMetrics;
+  expect(parkingCountsDisagree(parkingCounts(supplied))).toBe(false);
+  expect(parkingCountsDisagree(parkingCounts({ ...supplied, stallsEligibleSurface: 47 }))).toBe(true);
+  expect(parkingSupplyForAdequacy(parkingCounts({ ...supplied, stallsEligibleSurface: null }))).toBe(null);
+});

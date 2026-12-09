@@ -3,6 +3,7 @@ import type { DrawingScene } from '../scene/types';
 import { makeGroundFloorStudy, makeUnitStudy, leasingBuildingId, scheduledHomes, type StudyPlate } from './unitStudy';
 
 export type ApartmentFitMix = Record<string, number>;
+export const APARTMENT_FIT_METHOD = 'ground-plus-repeated-typical-v1';
 
 export interface ApartmentFitFloor {
   id: string;
