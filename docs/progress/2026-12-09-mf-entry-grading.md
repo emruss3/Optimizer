@@ -302,3 +302,38 @@ The other 53 parcels have no building over the limit, so leveling doesn't run on
 
 **Still to build:** the upper parking court, for 660274 and 660366. The engine would then compare it with leveling by
 homes and value and keep the better one.
+
+## Upper parking court at the building's level
+
+Release `mf_terrace_plan_2026-12-09` (snapshot `supabase/engine_snapshots/mf_terrace_plan_2026-12-09.sql`).
+
+- **`fn_mf_terrace_plan`** builds a parking terrace for each building over the climb limit:
+  - The paving within `terrace_radius_ft` (30 ft) of its entrance is set level with its floor, less the 0.5 ft entry
+    rise, with a retaining wall around it.
+  - The largest piece of drive aisle leaving the terrace becomes its ramp back to the court. The ramp is no steeper than
+    `terrace_drive_grade_max`, which is 12% (an engineering assumption; the Metro text is still to be confirmed), with
+    the court's own 4% included.
+  - Stalls opening onto the ramp are lost, because a stall can't stand on more than 5%.
+  - The plan is regraded with the terraces. `fn_mf_entry_grading_core` now reads every paving elevation through
+    `fn_mf_terrace_z`, and without terraces its results are identical to before (checked on 4 parcels, buildings and
+    grading byte for byte).
+- **`fn_mf_level_site`** tries the terrace first. It keeps it only when every climb is fixed, no more layout rules
+  fail, and parking still meets the requirement, so no homes are lost. Otherwise it records the terrace's figures in
+  `leveling.tried` and goes on to lay the site out again.
+- **3D:** `terracedPlane` in `render3d/terrain.ts` paves each terrace at its level and its ramp, using the same rule as
+  the engine (`parkingTerraces2274` on the buildings). The 2D outline of the paving is unchanged.
+
+**Measured:** the terrace fixes every climb it serves, but its ramps run 165 to 211 ft (11 to 18 ft of rise at 8% net),
+and the stalls along them leave the parking short on every test parcel:
+
+| Parcel | Ramp | Stalls lost | Short of the requirement |
+|---|---|---|---|
+| 660274 | 211 ft | 23 | 21 |
+| 660366 | 165 ft | 46 | 36 |
+| 660125 Mt View | | 36 | 36 |
+| 669448 | | 34 | 26 |
+| 701867 Athens (2 terraces; one climb still over) | | 79 | 79 |
+
+So on these sites the engine keeps laying the site out again: Athens, Mt View and 669448 are fixed with no homes lost.
+660274 and 660366 still carry the `entry_climb` check. Making the terrace pay needs the parking re-laid around its
+ramp, so the lost stalls are found elsewhere on the site. That is the parking field's job, and the next step.

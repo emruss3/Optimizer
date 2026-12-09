@@ -90,6 +90,18 @@ export function engineEntryProps(b: Record<string, unknown>, plan?: { entry_grad
   if (Array.isArray(court) && court.length === 3 && court.every(q => Array.isArray(q) && q.length === 3 && q.every(v => typeof v === 'number' && Number.isFinite(v)))) {
     out.courtPlanePts2274 = court as number[][];
   }
+  // parking terraces (fn_mf_terrace_plan): paving level with a building's floor near its entrance, ramped back to the court
+  const terr = (plan?.entry_grading as { parking_terraces?: unknown } | undefined)?.parking_terraces;
+  if (Array.isArray(terr) && terr.length) {
+    const list = terr.flatMap(t => {
+      const q = t as { x?: unknown; y?: unknown; z_ft?: unknown; r_ft?: unknown; ramp_ft?: unknown; ramp_geom_2274?: { type?: string; coordinates?: unknown } };
+      const x = n(q.x), y = n(q.y), zFt = n(q.z_ft), rFt = n(q.r_ft), rampFt = n(q.ramp_ft);
+      if (x == null || y == null || zFt == null || rFt == null || rampFt == null) return [];
+      const ring = q.ramp_geom_2274?.type === 'Polygon' && Array.isArray(q.ramp_geom_2274.coordinates) ? (q.ramp_geom_2274.coordinates as number[][][])[0] : undefined;
+      return [{ x, y, zFt, rFt, rampFt, ...(ring && ring.length >= 4 ? { ramp2274: ring } : {}) }];
+    });
+    if (list.length) out.parkingTerraces2274 = list;
+  }
   return out;
 }
 

@@ -4,7 +4,7 @@
  * elevation, and the engine's retaining walls standing where the finished ground steps.
  */
 import { describe, expect, it } from 'vitest';
-import { engineCourtPlane, gradeSite, retainingWallTakeoff, type Terrain } from './terrain';
+import { engineCourtPlane, gradeSite, terracedPlane, retainingWallTakeoff, type Terrain } from './terrain';
 
 const FT = 0.3048;
 // a hillside rising 1 m for every 5 m east (20%)
@@ -73,5 +73,24 @@ describe('the 3D paves the engine court', () => {
     expect(engine.terrain.heightAt(10, 10)).toBeCloseTo((zMid - 400) * FT, 2);
     expect(engine.terrain.heightAt(18, 10)).toBeCloseTo((zMid - 400) * FT, 2);
     expect(Math.abs(fit.terrain.heightAt(10, 10) - engine.terrain.heightAt(10, 10))).toBeGreaterThan(0.5);
+  });
+});
+
+describe('terracedPlane (fn_mf_terrace_z): parking at the level of the building it serves', () => {
+  const survey = { zeroFt: 500 };
+  const court = () => 0; // the court at the model's zero (500 ft)
+  const terrace = { center: [0, 0] as [number, number], zFt: 510, radiusM: 9, rampM: 50, ramp: [[0, -5], [100, -5], [100, 5], [0, 5], [0, -5]] as Array<[number, number]> };
+  it('is level at the terrace elevation within its radius', () => {
+    const z = terracedPlane(survey, court, [terrace]);
+    expect(z(3, 4)).toBeCloseTo(10 * 0.3048, 6);
+  });
+  it('blends back to the court along its ramp only', () => {
+    const z = terracedPlane(survey, court, [terrace]);
+    expect(z(9 + 25, 0)).toBeCloseTo(5 * 0.3048, 6); // halfway down the ramp
+    expect(z(9 + 60, 0)).toBe(0);                    // past the ramp
+    expect(z(0, 20)).toBe(0);                        // beside the terrace, off the ramp: the court (behind its wall)
+  });
+  it('is the court when there are no terraces', () => {
+    expect(terracedPlane(survey, court, undefined)).toBe(court);
   });
 });

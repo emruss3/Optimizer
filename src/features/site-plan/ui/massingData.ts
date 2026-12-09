@@ -9,6 +9,7 @@ import { isEntryRouteKind } from '../scene/entryRoute';
 import { on, wallsOf, type ModeledEntry } from './architecture/kit';
 import type { XY } from '../render3d/walkGrading';
 import { point2274To3857 } from '../api/parcelTopo';
+import type { ParkingTerrace } from '../render3d/terrain';
 import type { Element } from '../../../engine/types';
 import { isConstraintSource, type ConstraintSource } from '../api/sfV1Plan';
 import { METERS_PER_FOOT } from '../../../engine/units';
@@ -177,6 +178,8 @@ export function buildMassingData(
   /** The engine's parking court (fn_mf_entry_grading court_plane_pts_2274): three points on its plane, local metres with the
    *  elevation in feet. The 3D paves this plane rather than fitting its own, so it matches the engine's floors and entries. */
   courtPlane?: Array<[number, number, number]>;
+  /** The engine's parking terraces (fn_mf_terrace_plan entry_grading.parking_terraces), local metres. */
+  parkingTerraces?: ParkingTerrace[];
   conceptDriveTie?: import('../render3d/conceptDriveTie').ConceptDriveTie;
   /** The engine's retaining walls: the line in local metres and the exposed height. */
   retainingWalls?: Array<{ id: string; path: number[][]; heightM: number }>;
@@ -969,6 +972,20 @@ export function buildMassingData(
     const pts = (c as number[][]).map(q => { const l = m(point2274To3857([q[0]!, q[1]!])); return [l[0] ?? 0, l[1] ?? 0, q[2]!] as [number, number, number]; });
     if (pts.every(q => q.every(Number.isFinite))) { courtPlane = pts; break; }
   }
+  // the engine's parking terraces (fn_mf_terrace_plan), in local metres: centre, level (ft), level radius and ramp length (m)
+  let parkingTerraces: ParkingTerrace[] | undefined;
+  for (const el of elements) {
+    const list = el.type === 'building' ? el.properties?.parkingTerraces2274 : undefined;
+    if (!Array.isArray(list) || !list.length) continue;
+    const loc = (q: number[]): [number, number] => { const l = m(point2274To3857([q[0]!, q[1]!])); return [l[0] ?? 0, l[1] ?? 0]; };
+    parkingTerraces = (list as Array<{ x: number; y: number; zFt: number; rFt: number; rampFt: number; ramp2274?: number[][] }>).map(t => {
+      const c = loc([t.x, t.y]);
+      // local metres per foot, measured on the projection here rather than assumed
+      const e = loc([t.x + 100, t.y]); const perFt = Math.hypot(e[0] - c[0], e[1] - c[1]) / 100;
+      return { center: c, zFt: t.zFt, radiusM: t.rFt * perFt, rampM: t.rampFt * perFt, ...(t.ramp2274 ? { ramp: t.ramp2274.map(loc) } : {}) };
+    });
+    break;
+  }
   const retainingWalls: Array<{ id: string; path: number[][]; heightM: number }> = [];
   for (const el of elements) {
     const p = el.properties as { kind?: unknown; wallPath2274?: unknown; wallHeightFt?: unknown } | undefined;
@@ -988,7 +1005,7 @@ export function buildMassingData(
       vehicles:inPolygons(polygons.filter(p=>!p.building&&!p.hazard&&GRADED_KINDS.includes(p.kind??'')
         &&(!p.id?.startsWith('illustration:street-connection')||p.ramp?.toward))),
     }} : {}), ...(referenceGrade ? { referenceGrade } : {}), ...(conceptDriveTie ? { conceptDriveTie } : {}),
-    ...(Object.keys(padElevationFt).length ? { padElevationFt } : {}), ...(retainingWalls.length ? { retainingWalls } : {}), ...(courtPlane ? { courtPlane } : {}),
+    ...(Object.keys(padElevationFt).length ? { padElevationFt } : {}), ...(retainingWalls.length ? { retainingWalls } : {}), ...(courtPlane ? { courtPlane } : {}), ...(parkingTerraces ? { parkingTerraces } : {}),
     ...(referenceCurbRuns.length ? { referenceCurbRuns } : {}),
     ...(referenceLawnRing ? { referenceLawnRing } : {}),
     aerialAzimuth: clearestAzimuth(
