@@ -6056,6 +6056,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               <button type="button" className="ml-1 font-semibold underline" onClick={() => setProjectTab('compliance')}>Open checks</button></dd></div>
           </dl>
         </details>}
+      {/* above every tab, not only the planner: while the engine works, the numbers on Overview, Financials and the rest can
+          still change (owner, 12-09: "If you click on another tab, the engine bar should stay if it's still running") */}
+      <EngineWorkingBar work={engineWorkNow} />
       <div className="relative flex-1 min-h-0">
       {/* the planner stays mounted under the other tabs: its view, selection, edits and history are kept */}
       <div className="absolute inset-0 flex flex-col" data-testid="planner-tab" aria-hidden={projectTab !== 'planner' || undefined} {...(projectTab !== 'planner' ? { inert: '' } : {})}>
@@ -6493,7 +6496,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           <button type="button" className="underline disabled:opacity-40 disabled:no-underline" disabled={!homeHistory.past.length} onClick={() => stepHomeHistory('undo')}>Undo home change</button>
           <button type="button" className="underline disabled:opacity-40 disabled:no-underline" disabled={!homeHistory.future.length} onClick={() => stepHomeHistory('redo')}>Redo</button>
         </span></div>}
-      <EngineWorkingBar work={engineWorkNow} />
       {recovery && !isGenerating && !isGeneratingLots && <div role="status" data-testid="plan-recovery" className="flex flex-wrap items-center justify-between gap-2 border-y border-sky-200 bg-sky-50 px-4 py-1.5 text-xs text-sky-950">
         <span><strong>A copy of this plan from before the update is kept in this browser</strong> (taken {new Date(recovery.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}{recovery.revision ? `, revision ${recovery.revision.slice(0, 8)}` : ''}). The plan on screen is a fresh solve.</span>
         <span className="flex gap-3">
@@ -6935,8 +6937,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 onParkingFloorChange={setSharedFloor}
                 onGarageReviewToggle={stackEnabled && !homePreviewScene && !activeHome && displayElements.some(e=>e.type==='parking'&&e.properties?.structured===true) ? toggleGarageReview : undefined}
                 onOpenBuildingStack={stackEnabled && !homePreviewScene && !activeHome ? openStack : undefined}
-                onOpenSection={!classicDrawing && !homePreviewScene && !draftMode && !compileBlocked && scene?.buildings.length
-                  ? () => { setSheetsAsk({ initial: 'section', printSet: false }); setSheetsOpen(true); } : undefined}
                 onLocateCamera={scene && !homePreviewScene ? point => {
                   setLocatedCamera({ ...point, revision: scene.identity.planRevision });
                   setViewMode('2d');
