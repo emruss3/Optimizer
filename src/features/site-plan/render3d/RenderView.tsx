@@ -168,7 +168,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     void import('./terrain').then(({ gradeMassingSite, gradedEarthwork }) => {
       const g = gradeMassingSite(data);
       if (!live || !g || !data.terrain) return;
-      const ew = gradedEarthwork(data.terrain, g.terrain, data.polygons);
+      const ew = gradedEarthwork(data.terrain, g.terrain, data.polygons, g);
       const kinds: Record<string, number> = {};
       for (const q of data.polygons) { const k = (q.building ? 'building' : q.kind ?? '?'); kinds[k] = (kinds[k] ?? 0) + 1; }
       (window as unknown as { __render3dEarthwork?: unknown }).__render3dEarthwork = { cut: ew.cutCy, fill: ew.fillCy, walls: g.walls?.length ?? 0, pads: g.pads.size,
@@ -1214,6 +1214,34 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     data.polygons.some(p => p.kind === 'driveway') && !data.polygons.some(p => p.kind === 'street' || p.mappedAlley);
 
   const gradeModel = painted ? rig.current?.model.grade : null;
+  const frontageDrive = gradeModel?.frontage?.drives[0];
+  const frameFrontage = () => {
+    const r = rig.current;
+    if (!r || !frontageDrive || groundBasis !== 'proposed') return;
+    const { from, to, lengthM } = frontageDrive;
+    const ux = (to[0] - from[0]) / lengthM, uy = (to[1] - from[1]) / lengthM;
+    const x = (from[0] + to[0]) / 2, y = (from[1] + to[1]) / 2;
+    const z = frontageDrive.heightAt(x, y);
+    const span = Math.max(lengthM, 10);
+    const eye: [number, number, number] = [x - ux * span - uy * span * .6, y - uy * span + ux * span * .6, z + span * .9];
+    pushPose();
+    checkToken.current++;
+    r.camera.fov = 42;
+    lift.current = 1;
+    const cv = canvas.current;
+    if (cv) lens(r.camera, cv.clientWidth, cv.clientHeight);
+    r.controls.minDistance = 3;
+    r.controls.maxPolarAngle = Math.PI / 2;
+    r.camera.position.set(eye[0], eye[2], -eye[1]);
+    r.controls.target.set(x, z, -y);
+    lastShot.current = { shot: 'frontage', basis: 'Grading detail: mapped street, sidewalk crossing and modeled driveway throat',
+      position: eye, target: [x, y, z], fovDeg: 42 };
+    setSightNote(null);
+    setShotNote('Concept frontage grades only. The continuous route to the building entry is not evaluated.');
+    setShotStamp(s => s + 1);
+    r.controls.update();
+    r.request();
+  };
   const ft = (n: number) => `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })} ft`;
   return (
     <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-google-status={googleActive ? googleCredits === null ? 'loading' : 'ready' : googleError ? 'error' : 'off'} data-satellite={googleActive ? 'google' : 'off'} data-satellite-source={googleActive ? 'google' : ''} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
@@ -1295,6 +1323,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         {showy && waterSlabs.length > 0 && <button className={btn} onClick={framePool} disabled={!painted} data-testid="camera-pool" title="Eye level at the modeled pool deck">Pool deck</button>}
         {!previewOnly && !present && <button className={btn} type="button" onClick={() => setGradeOpen(v => !v)}
           aria-expanded={gradeOpen} aria-controls="massing-grade-evidence" data-testid="camera-grade-evidence">Grade evidence</button>}
+        {!previewOnly && !present && frontageDrive && groundBasis === 'proposed' &&
+          <button className={btn} type="button" onClick={frameFrontage} data-testid="camera-frontage" title="Show the modeled sidewalk crossing and nearby driveway. Not the building entrance.">Driveway crossing</button>}
         <button className={btn} onClick={() => frame('fit')} data-testid="camera-fit" title="The whole parcel and what is built on it, from above, facing the way you face now">Fit site</button>
         <button className={btn} onClick={focusSelected} disabled={!selectedId} data-testid="camera-focus" title={selectedId ? 'Frame the selected building and orbit around it' : 'Select a building to focus on it'}>Focus</button>
         {!previewOnly && !referenceStudy && scene.buildings.some(b => b.use === 'apartments' && b.unitMix?.length) &&
@@ -1331,6 +1361,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
             </tr>)}</tbody>
           </table>}
           {gradeModel.grading && <p className="mt-2">Concept maximum cut {ft(gradeModel.grading.deepest_cut_ft)} · fill {ft(gradeModel.grading.deepest_fill_ft)} · {gradeModel.walls?.length ?? 0} modeled wall segments.</p>}
+          {gradeModel.pavementHeightAt && gradeModel.grading && groundBasis === 'proposed' &&
+            data.polygons.some(p => !p.building && (p.kind === 'parking' || p.kind === 'parking-bay')) &&
+            <p className="mt-2" data-testid="court-grade-evidence">Parking court: {gradeModel.grading.graded_slope_pct}% modeled drainage slope before any street transition. The paving, stall markings and vehicles use that same finished surface. Accessible stalls and routes have not been checked for grade.</p>}
+          {frontageDrive && groundBasis === 'proposed' && <p className="mt-2">Mapped frontage crossing: {Math.round(frontageDrive.maxGrade * 1000) / 10}% maximum on the modeled driveway segment. The building entry route has not been checked.</p>}
           <p className="mt-1 text-slate-600">Use Section and Grading for the terrain profiles and takeoffs.</p>
         </>}
       </aside>}
@@ -1359,14 +1393,14 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         // the camera as it stands, named, with any fallback kept beside it (PR 221 audit)
         <div className="absolute bottom-8 left-2 max-w-[60%] rounded bg-white/90 border border-gray-300 px-2 py-0.5 text-[10.5px] text-gray-700 shadow-sm" data-testid="camera-label" data-camera={lastShot.current.shot} data-fallback={shotNote?.includes('showing the aerial instead') ? 'true' : 'false'}>
           Camera: {lastShot.current.basis}{shotNote?.includes('showing the aerial instead') ? ' · fallback' : ''}
-          {!present && data.fromLocal && onLocateCamera && ['street', 'site-drive', 'approach', 'garage'].includes(lastShot.current.shot) && (
+          {!present && data.fromLocal && onLocateCamera && ['street', 'site-drive', 'approach', 'garage', 'frontage'].includes(lastShot.current.shot) && (
             <button type="button" className="ml-2 font-semibold underline" data-testid="camera-locate-plan" onClick={() => {
               const shot = lastShot.current, active = rig.current;
               if (!shot || !active || !data.fromLocal) return;
               const at: [number, number] = [active.camera.position.x, -active.camera.position.z];
               const target: [number, number] = [active.controls.target.x, -active.controls.target.z];
               onLocateCamera({ at: data.fromLocal(at), target: data.fromLocal(target),
-                label: shot.shot === 'street' ? 'Public street viewpoint' : shot.shot === 'site-drive' ? 'Site drive viewpoint' : 'Entry viewpoint' });
+                label: shot.shot === 'street' ? 'Public street viewpoint' : shot.shot === 'site-drive' ? 'Site drive viewpoint' : shot.shot === 'frontage' ? 'Driveway crossing viewpoint' : 'Entry viewpoint' });
             }}>Locate on plan</button>
           )}
         </div>

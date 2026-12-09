@@ -30,13 +30,14 @@ import AppGrid from './layout/AppGrid';
 import DrawerOverlay from './components/DrawerOverlay';
 import RealtimeComments from './components/RealtimeComments';
 import MapPanel from './components/MapPanel';
-import { takeOpenOnLoad } from './lib/planRecovery';
+import { openOnNextLoad, takeOpenRequestOnLoad } from './lib/planRecovery';
+import { isChunkLoadError, loadChunk } from './lib/staleBuild';
 
 // Shell-first performance (order-5 item 1): the landing page and header
 // paint from the light shell; mapbox+deck (~650 KB gz) and every workflow
 // island load on demand. The map chunk preloads on idle so entering the
 // app stays instant.
-const ParcelDrawer = React.lazy(() => import('./components/ParcelDrawer'));
+const ParcelDrawer = React.lazy(() => loadChunk('parcel drawer', () => import('./components/ParcelDrawer')));
 const UnifiedWorkspace = React.lazy(() => import('./components/UnifiedWorkspace').then(m => ({ default: m.UnifiedWorkspace })));
 const ProjectWorkflow = React.lazy(() => import('./components/ProjectWorkflow').then(m => ({ default: m.ProjectWorkflow })));
 const SimpleProjectManager = React.lazy(() => import('./components/SimpleProjectManager').then(m => ({ default: m.SimpleProjectManager })));
@@ -202,8 +203,8 @@ function App() {
     const listener = (event: Event) => { void handleOpenParcelDrawer(event as CustomEvent); };
     document.addEventListener('openParcelDrawer', listener);
     // the tab moved to a new release with a copy of its plan kept: open that plan again at once
-    const reopen = takeOpenOnLoad();
-    if (reopen) document.dispatchEvent(new CustomEvent('openParcelDrawer', { detail: { ogc_fid: reopen, openPlanner: true } }));
+    const reopen = takeOpenRequestOnLoad();
+    if (reopen) document.dispatchEvent(new CustomEvent('openParcelDrawer', { detail: { ogc_fid: reopen.id, openPlanner: reopen.openPlanner } }));
     return () => document.removeEventListener('openParcelDrawer', listener);
   }, []);
 
@@ -430,7 +431,17 @@ function App() {
       )}
       
       {/* Parcel Drawer */}
-      <ParcelDrawer 
+      {isDrawerOpen && <ErrorBoundary key={String(selectedParcel?.ogc_fid ?? '')} fallback={error => (
+        <aside role="alert" className="fixed right-4 top-24 z-[110] w-80 rounded border bg-white p-4 shadow">
+          <p className="font-semibold">{isChunkLoadError(error) ? 'The parcel drawer could not load its release files' : 'The parcel drawer could not open'}</p>
+          <p className="my-2 text-sm">The map remains available. Reloading keeps the parcel and requested destination if possible.</p>
+          <button type="button" className="mr-3 underline" onClick={() => {
+            if (selectedParcel?.ogc_fid != null) openOnNextLoad(selectedParcel.ogc_fid, localStorage, { openPlanner: plannerOnOpen });
+            window.location.reload();
+          }}>Reload this parcel</button>
+          <button type="button" className="underline" onClick={handleCloseDrawer}>Back to map</button>
+        </aside>
+      )}><ParcelDrawer
         parcel={selectedParcel}
         isOpen={isDrawerOpen}
         onClose={handleCloseDrawer}
@@ -438,7 +449,7 @@ function App() {
         onAddToProject={handleAddToProject}
         hasActiveProject={!!project}
         onCreateProjectFromParcel={handleCreateProjectFromParcel}
-      />
+      /></ErrorBoundary>}
 
       {/* User Onboarding */}
       <UserOnboarding

@@ -1,3 +1,4 @@
+import { tiePublicFrontage, type FrontageGrade } from './frontageGrade';
 // The real ground under the model: the parcel's sampled elevations (USGS 3DEP,
 // a 20 ft grid over the parcel and a 100 ft margin, NAVD88 feet) as a surface
 // the model's flat parts are laid over and its buildings are seated on.
@@ -151,7 +152,7 @@ export function latticeHeight(terrain: Terrain, x: number, y: number, d = LATTIC
  * triangle of the ground. Past the easing distance the ground is level and
  * nothing is cut.
  */
-export function drape(g: THREE.BufferGeometry, terrain: Terrain, d = LATTICE_M): THREE.BufferGeometry {
+export function drape(g: THREE.BufferGeometry, terrain: Terrain, d = LATTICE_M, exact = false): THREE.BufferGeometry {
   const src = g.index ? g.toNonIndexed() : g.clone();
   const names = Object.keys(src.attributes);
   const sizes = names.map(nm => (src.getAttribute(nm) as THREE.BufferAttribute).itemSize);
@@ -237,7 +238,7 @@ export function drape(g: THREE.BufferGeometry, terrain: Terrain, d = LATTICE_M):
   const h = 0.5;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i);
-    p.setZ(i, p.getZ(i) + latticeHeight(terrain, x, y, d, nodes));
+    p.setZ(i, p.getZ(i) + (exact ? terrain.heightAt(x, y) : latticeHeight(terrain, x, y, d, nodes)));
     // a face that lay flat now leans with the ground; walls and kerb faces keep their own
     if (nrm && nrm.getZ(i) > 0.9) {
       const gx = (terrain.heightAt(x + h, y) - terrain.heightAt(x - h, y)) / (2 * h);
@@ -532,6 +533,10 @@ export interface Grade {
   } | null;
   /** the designed street profiles, when the plan carries its street centrelines */
   profiles?: StreetProfile[];
+  frontage?: FrontageGrade;
+  /** Exact pavement plane and its street tie. Never interpolate this surface
+   * from off-pavement terrain cells or use it beyond the drawn pavement. */
+  pavementHeightAt?: (x: number, y: number) => number;
   /** Retaining walls / grade breaks where a 3:1 tie-in between paved work and a pad will not fit. */
   walls?: GradeWall[];
   /** The open ground raised (+) or lowered (−) to use the cut on the site before any is hauled, and the net it started from. */
@@ -542,6 +547,16 @@ export interface Grade {
  *  (owner, 11-30: "The roads should be flat. The developer will need to make these at grade, and they need to render
  *  and flow through the cut/fill"). A street left out drapes the raw survey beside graded lots and drives. */
 export const GRADED_KINDS = ['drive', 'parking-aisle', 'circulation', 'parking', 'parking-bay', 'driveway', 'street', 'alley', 'road'];
+export const COURT_PAVEMENT = new Set(['drive', 'parking-aisle', 'circulation', 'parking', 'parking-bay']);
+export const conceptCourt = (grade: Pick<Grade, 'pavementHeightAt'> | null | undefined,
+  polygons: ReadonlyArray<{ kind?: string; building?: unknown }>) => !!grade?.pavementHeightAt &&
+  polygons.some(p => !p.building && (p.kind === 'parking' || p.kind === 'parking-bay'));
+export function gradingWorkPolygons<P extends { id?: string; kind?: string; building?: unknown }>(polygons: readonly P[],
+  grade?: Pick<Grade, 'frontage' | 'pavementHeightAt'>) {
+  if (!conceptCourt(grade, polygons)) return polygons;
+  const ties = new Set(grade?.frontage?.drives.map(d => d.id));
+  return polygons.filter(p => !p.id?.startsWith('illustration:street-connection') || ties.has(p.id));
+}
 
 const ringOfPolygon = (p: { polygon: number[][][] }): Array<[number, number]> => (p.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
 /** A polygon's holes: the island inside a loop street is ground, not pavement (4701 Bowfield: a 106,101 SF island inside
@@ -551,8 +566,9 @@ export const holesOfPolygon = (p: { polygon: number[][][] }): Array<Array<[numbe
 /** The earth moved on the graded surface: the one takeoff the Grading view, the street profiles and the pro forma use.
  *  Streets, alleys, drives and parking are measured to the subgrade under their pavement section. */
 export function gradedEarthwork(existing: Pick<Terrain, 'heightAt'>, finished: Pick<Terrain, 'heightAt'>,
-  polygons: ReadonlyArray<{ kind?: string; building?: unknown; polygon: number[][][] }>): Earthwork {
-  const work = polygons.filter(p => (p.polygon[0]?.length ?? 0) >= 3);
+  polygons: ReadonlyArray<{ id?: string; kind?: string; building?: unknown; polygon: number[][][] }>,
+  grade?: Pick<Grade, 'frontage' | 'pavementHeightAt'>): Earthwork {
+  const work = gradingWorkPolygons(polygons, grade).filter(p => (p.polygon[0]?.length ?? 0) >= 3);
   const sections = work.filter(p => !p.building && GRADED_KINDS.includes(p.kind ?? '')).map(p => ({ ring: ringOfPolygon(p), depthM: STREET_STANDARDS.pavementSectionM, holes: holesOfPolygon(p) }));
   const streets = work.filter(p => !p.building && ['street', 'alley', 'road'].includes(p.kind ?? ''));
   return earthworkTakeoff(existing, finished, work.map(ringOfPolygon), streets.map(ringOfPolygon), undefined, undefined, undefined, sections, streets.map(holesOfPolygon));
@@ -753,7 +769,14 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
     const drives = data.polygons.filter(q => graded(q) && isDrive(q)).map(ring).filter(r => r.length >= 3);
     return balanced(data, limits, offset => gradeDesigned(data.terrain!, buildings, streets, others, lines, STREET_STANDARDS, engine, drives, limits, offset, streetHoles, publicWalks));
   }
-  return balanced(data, limits, offset => gradeSite(data.terrain!, buildings, paved, data.structures ?? [], engine, limits, offset));
+  // MF surface parking generally has no designed street centerlines. Its
+  // mapped public frontage still receives a distinct concept driveway tie.
+  const aprons = data.vehicleAccessBreak ? [] : (data.polygons ?? []).flatMap(p => p.id && p.ramp?.toward
+    ? [{ id: p.id, mouth: p.ramp.mouth, lengthM: p.ramp.lengthM, toward: p.ramp.toward }] : []);
+  return balanced(data, limits, offset => gradeSite(data.terrain!, buildings, paved, data.structures ?? [], engine, limits, offset,
+    aprons.length ? { roads: data.roads ?? [], aprons,
+      driveRings: data.polygons.filter(p => !p.ramp && !p.building && (p.kind === 'drive' || p.kind === 'driveway' || p.kind === 'parking-aisle')).map(ring)
+    } : undefined));
 }
 
 /** Rough grading raises or lowers the open ground by at most this much to balance the cut and fill on the site, ft: yards
@@ -819,7 +842,7 @@ function balanceField(data: MassingData, limits: GradingLimits): { at: (x: numbe
 function balanced(data: MassingData, limits: GradingLimits, grade: (offset: number | ((x: number, y: number) => number)) => Grade): Grade {
   const first = grade(0);
   if (!data.terrain || !limits.site) return first;
-  const before = gradedEarthwork(data.terrain, first.terrain, data.polygons);
+  const before = gradedEarthwork(data.terrain, first.terrain, data.polygons, first);
   if (Math.abs(before.netCy) < BALANCE_MIN_CY) return first;
   const field = balanceField(data, limits);
   if (!field || field.areaM2 <= 0) return first;
@@ -833,7 +856,7 @@ function balanced(data: MassingData, limits: GradingLimits, grade: (offset: numb
     offset = next;
     const o = offset;
     best = grade((x, y) => o * field.at(x, y));
-    net = gradedEarthwork(data.terrain, best.terrain, data.polygons).netCy;
+    net = gradedEarthwork(data.terrain, best.terrain, data.polygons, best).netCy;
     if (capped) break;
   }
   return best === first ? first : { ...best, balance: { offsetFt: Math.round((offset / FT) * 100) / 100, netBeforeCy: before.netCy, capped } };
@@ -1240,7 +1263,7 @@ export function awayFrom(x: number, y: number, ring: Array<[number, number]>): n
  * the nearer finished surface wins, so the picture shows a retaining wall /
  * grade break instead of inventing a lawn ramp.
  */
-export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>, paved: Array<Array<[number, number]>>, structures: string[][] = [], engine?: EngineGrading, limits?: GradingLimits, balanceM: number | ((x: number, y: number) => number) = 0): Grade {
+export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>, paved: Array<Array<[number, number]>>, structures: string[][] = [], engine?: EngineGrading, limits?: GradingLimits, balanceM: number | ((x: number, y: number) => number) = 0, publicFrontage?: { roads: Parameters<typeof tiePublicFrontage>[1]; aprons: Parameters<typeof tiePublicFrontage>[2]; driveRings?: Array<Array<[number, number]>> }): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
   const under = buildings.map(b => {
@@ -1282,6 +1305,16 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     }
   }
 
+  let frontage: FrontageGrade | undefined;
+  if (publicFrontage && hasPlane) {
+    const tied = tiePublicFrontage(survey, publicFrontage.roads, publicFrontage.aprons, plane, STREET_STANDARDS.driveMaxGrade, (x,y) =>
+      (!limits?.site || within(x,y,limits.site)) &&
+      !limits?.keepOut?.some(ring => within(x,y,ring)) &&
+      !!publicFrontage.driveRings?.some(ring => within(x,y,ring)));
+    frontage = tied.frontage;
+    plane = tied.plane;
+  }
+
   // Pads follow the existing ground under each footprint (mean), not the paved
   // plane. One structure stays on one floor.
   const level = buildings.map((_, i) => under[i]!.mean);
@@ -1308,7 +1341,12 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   const ground = roughGraded(survey, gx0, gx1, gy0, gy1, ROUGH_GRADE_RADIUS_M, limits, balanceM);
   const onApron = apronAt(buildings, bBoxes);
   const siteRing = limits?.site && limits.site.length >= 3 ? limits.site : null;
+  const pavementHeightAt = (x: number, y: number) => frontage?.apronAt(x, y)?.heightAt(x, y) ?? plane(x, y);
   const shaped = (x: number, y: number): number => {
+    const tied = frontage?.apronAt(x, y);
+    if (tied) return tied.heightAt(x, y);
+    const street = frontage?.roadSurface(x, y);
+    if (street != null) return street;
     const e = ground(x, y);
     if (x < gx0 || x > gx1 || y < gy0 || y > gy1) return e;
     // no grading off the property, except paving that runs out to the public road
@@ -1317,7 +1355,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     if (hasPlane) {
       for (let i = 0; i < pavedRings.length; i++) {
         const bb = pBoxes[i]!;
-        if (x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, pavedRings[i]!)) return plane(x, y);
+        if (x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, pavedRings[i]!)) return pavementHeightAt(x, y);
       }
     }
     for (let i = 0; i < buildings.length; i++) {
@@ -1464,6 +1502,8 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   const allWalls = [...walls, ...wallsOnGround(shaped, engine?.walls)];
   return {
     terrain, pads, padList,
+    ...(hasPlane ? { pavementHeightAt } : {}),
+    ...(frontage ? { frontage } : {}),
     ...(allWalls.length ? { walls: allWalls } : {}),
     grading: {
       rule: `Assumed for the picture, not a grading plan: paved areas stand on one even surface fitted to the existing ground, no steeper than ${Math.round(GRADE_MAX * 100)}%; each building's pad is level on the ground under it; the ground ties back at ${TIE_IN_RUN}:1, and where that will not fit a retaining wall / grade break stands at the paved edge.`,

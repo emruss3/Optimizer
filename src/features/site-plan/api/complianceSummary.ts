@@ -34,6 +34,7 @@ export function complianceFindings(input: {
   openItems: string[];
   parking: ParkingCounts | null;
   routeUnresolved: boolean;
+  drivewayGrade?: { maxPct: number; limitPct: number } | null;
   /** surveyed contours are loaded for the parcel */
   hasTopo: boolean;
   /** a plan is on the sheet */
@@ -71,7 +72,12 @@ export function complianceFindings(input: {
       status: errors ? 'unresolved' : warnings || asks ? 'review' : 'met',
     });
     const p = input.parking;
-    const supply = p ? (p.reachable ?? p.fitted ?? null) : null;
+    const surface = p?.eligibleSurface;
+    const grade = input.drivewayGrade;
+    const highGrade = !!grade && grade.maxPct > grade.limitPct;
+    // When the detailed surface screen is present, use that exact basis.
+    // Null is not eligible supply, and a coarse route trace cannot upgrade it.
+    const supply = surface !== undefined ? surface : (p?.reachable ?? p?.fitted ?? null);
     const counted = p ? (p.drawn ?? p.structured ?? p.reported ?? null) : null;
     const untraced = input.openItems.some(s => /routes to the .* stalls not checked/.test(s));
     out.push({
@@ -79,13 +85,17 @@ export function complianceFindings(input: {
       label: 'Parking & access',
       finding: input.routeUnresolved ? 'The drive does not reach the street'
         : !p || (counted == null && p.required == null) ? 'No parking counted for this plan'
+        : surface != null && p.required != null ? `${surface} modeled fit and access of ${p.required} required${highGrade ? ` · driveway ${grade!.maxPct}% vs ${grade!.limitPct}% concept limit` : ''}`
+        : highGrade ? `Driveway ${grade!.maxPct}% vs ${grade!.limitPct}% concept limit`
+        : surface === null ? 'Modeled surface fit and access not evaluated'
         : untraced ? `${counted ?? '—'} stalls counted; routes to them not checked`
         : p.required != null && supply != null ? `${supply} reachable of ${p.required} required`
         : p.required != null ? `${counted ?? '—'} counted against ${p.required} required`
         : `${counted} counted; requirement not evaluated`,
-      status: input.routeUnresolved ? 'unresolved'
+      status: input.routeUnresolved || highGrade ? 'unresolved'
         : !p || (counted == null && p.required == null) ? 'not-verified'
-        : untraced ? 'review'
+        : surface === null ? 'not-verified'
+        : untraced && surface === undefined ? 'review'
         : p.required != null && supply != null ? (supply >= p.required ? 'met' : 'unresolved')
         : 'review',
     });

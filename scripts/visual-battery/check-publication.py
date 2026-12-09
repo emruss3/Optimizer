@@ -78,10 +78,17 @@ def check_pptx(deck, pdf_cover, pdf_last, revision, pages, receipt, rental, metr
         loan = metrics[loan_key]
         dollars("Senior loan", loan)
         dollars("LP & sponsor equity", cost - loan)
-        for label, share in (("Senior loan", loan / cost), ("LP & sponsor equity", (cost - loan) / cost),
-                             ("Total sources", 1), ("Total budget", 1)):
-            if after(label, 2)[1] != f"{share:.0%}":
-                raise ValueError(f"PPTX {label} percent does not match the balanced budget")
+        uses_header = overview.index("USES")
+        for parts, total_label, tokens in (
+            (("Senior loan", "LP & sponsor equity"), "Total sources", overview[:uses_header]),
+            (("Land", "Construction", "Soft costs, fees & reserves"), "Total budget", overview[uses_header:overview.index("BUSINESS PLAN")]),
+        ):
+            rows = [after(label, 2, tokens) for label in parts]
+            total_value, total_share = after(total_label, 2, tokens)
+            if sum(displayed_dollars(value)[0] for value, _ in rows) != displayed_dollars(total_value)[0]:
+                raise ValueError(f"PPTX displayed dollars do not add to {total_label}")
+            if total_share != "100%" or sum(int(share.removesuffix("%")) for _, share in rows) != 100:
+                raise ValueError(f"PPTX displayed shares do not add to {total_label}")
     else:
         dollars("Total development cost", cost)
         dollars("Gross sales", metrics["Sales revenue"])

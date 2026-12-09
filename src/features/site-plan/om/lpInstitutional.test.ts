@@ -117,6 +117,18 @@ describe('the institutional LP deck, 1710 Meharry Blvd', () => {
     expect(comps.prims!.some(p => p.t === 'img' && p.src === PACK.compMap!.src)).toBe(true);
   });
 
+  it('uses the Meharry modeled parking shortfall and concept access in both investor decision slides', () => {
+    const deck = buildOmDeckModel({ ...MEHARRY_INPUT, siteAccess: {
+      drawn: 56, modeled: 1, required: 49, driveway: { maxPct: 10.4, limitPct: 12 }, continuousRouteVerified: false
+    } });
+    for (const kind of ['overview', 'risks']) {
+      const page = allText(deck.slides.find(s => s.kind === kind)?.prims);
+      expect(page).toContain('1 of 49 stalls meet modeled fit and access (48 short)');
+      expect(page).toContain('10.4% vs 12%');
+      expect(page).toContain('Continuous pedestrian and emergency access not verified');
+    }
+  });
+
   it('never prints a field name, a zero-dollar figure or a claim it cannot support', () => {
     const blob = full.slides.map(s => allText(s.prims)).join(' ');
     expect(blob).not.toMatch(/\b[a-z]+_[a-z_]+\b/);

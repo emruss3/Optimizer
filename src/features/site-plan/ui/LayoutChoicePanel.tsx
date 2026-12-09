@@ -98,7 +98,11 @@ export function LayoutChoicePanel({
     setRetained(prior => retainLayoutFacts(prior, shown, shownFacts, factsRevision ?? null));
   }, [shown, shownFacts, factsRevision]);
   const loading = competition?.state === 'loading';
-  const nb = choice?.neighborhood ?? null;
+  const estimate = choice?.neighborhood ?? null;
+  const settled = shown === 'neighborhood' && shownRequested === 'townhome' ? thV3 : null;
+  const nb = estimate && settled && estimate.requested === 'townhome'
+    ? { ...estimate, homes: settled.homes, buildable: settled.requiredFails.length === 0 }
+    : estimate;
   const mf = choice?.multifamilyHomes ?? null;
   const def = choice?.defaultKind ?? 'multifamily';
   const product = choice?.multifamilyProduct ?? 'apartments';
@@ -146,7 +150,7 @@ export function LayoutChoicePanel({
           <span className="text-[11px] font-semibold text-slate-800">Neighborhood</span>
           <span className="text-base font-semibold leading-tight text-slate-900">{nb ? `${nb.homes} home${nb.homes === 1 ? '' : 's'}` : loading ? '…' : '—'}</span>
           {/* a timeout or an error is not an answer: "no pattern places a home" only once the patterns were compared (audit cf4f0e8: 211 N 7th) */}
-          <span className="text-[10px] text-slate-500" data-testid="layout-neighborhood-state">{nb ? nb.label : loading ? 'comparing the patterns…' : competition?.state === 'error' ? 'not compared · the server did not answer' : competition?.state === 'done' ? 'no pattern places a home' : 'not compared yet'}</span>
+          <span className="text-[10px] text-slate-500" data-testid="layout-neighborhood-state">{nb ? `${nb.label}${nb.requested === 'townhome' ? settled ? ' · drawn' : ' · candidate estimate' : ''}` : loading ? 'comparing the patterns…' : competition?.state === 'error' ? 'not compared · the server did not answer' : competition?.state === 'done' ? 'no pattern places a home' : 'not compared yet'}</span>
           {choice && def === 'neighborhood' && badge('default', 'bg-emerald-100 text-emerald-800')}
           {nb && !nb.buildable && badge('fails a code test', 'bg-red-100 text-red-800')}
         </button>
@@ -227,7 +231,7 @@ export function LayoutChoicePanel({
           {onRetry && <button type="button" onClick={onRetry} disabled={busy} className="font-semibold underline disabled:opacity-60">Try again</button>}
         </p>
       ) : choice ? (
-        <p data-testid="layout-sentence" className="mt-1.5 leading-snug text-slate-700">{choice.sentence}</p>
+        <p data-testid="layout-sentence" className="mt-1.5 leading-snug text-slate-700">{settled && estimate && settled.homes !== estimate.homes ? `Candidate estimated ${estimate.homes} homes. The settled drawing and pricing use ${settled.homes} homes. The default badge reflects the original candidate comparison.` : choice.sentence}</p>
       ) : null}
       {choice?.densityCap != null && (
         <p data-testid="layout-density" className="mt-0.5 text-[10px] text-slate-500">

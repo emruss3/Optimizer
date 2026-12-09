@@ -407,7 +407,7 @@ const SummaryView: React.FC<{ all: Array<{ c: CaseName; v: ModelValues; r: Model
   const ticks: number[] = []; for (let t = bottom; t <= top + 1e-6; t += step) ticks.push(t);
   return (
     <>
-      <Card title="Scenario comparison" subtitle="Each case runs on the same plan and database inputs; the downside and upside move the exit cap by the registry's spreads, plus any edits made in that case." action={<button type="button" className="text-[13px] font-semibold text-blue-700" onClick={() => go('GP / LP Waterfall')}>Open GP / LP Waterfall →</button>} testid="fin5-summary">
+      <Card title="Scenario comparison" subtitle="Each case runs on the same drawing. Exit assumptions and case edits can change the design-supported land bid unless the purchase price is fixed. This is not the workbook’s fixed-land exit-cap sensitivity." action={<button type="button" className="text-[13px] font-semibold text-blue-700" onClick={() => go('GP / LP Waterfall')}>Open GP / LP Waterfall →</button>} testid="fin5-summary">
         <Table cols={['Metric', ...all.map(a => <span key={a.c} className="font-semibold text-blue-700">{a.c}</span>)]} rows={[['Underwritten purchase price', ...all.map(a => usd(a.v.land))], ['Value / cost at purchase price', ...all.map(a => mult(a.r.returns.valueToCost))],
           ['Maximum supported bid', ...all.map(a => a.limit.supported ? usd(a.limit.land) : 'No supported bid')], ...rows.map(([label, f]) => [label, ...all.map(a => <span key={a.c} className={a.c === current ? 'font-semibold' : ''}>{f(a.r, a.v)}</span>)])]} sumRows={rows.map((x, i) => (x[2] ? i + 3 : -1)).filter(i => i >= 0)} />
       </Card>

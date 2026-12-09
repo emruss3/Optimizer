@@ -57,7 +57,7 @@ export interface MassingPolygon {
   alleyPavers?: boolean;
   /** A drawn apron from a drive's mouth out to the street: the mouth's edge and how far the apron runs from it. The
    *  scene ramps its top from the site's pavement at the mouth down to the street's at the far end. */
-  ramp?: { mouth: [[number, number], [number, number]]; lengthM: number };
+  ramp?: { mouth: [[number, number], [number, number]]; lengthM: number; toward?: [number, number] };
   /** Polygon rings in local metres, centred on the plan's bbox centre */
   polygon: number[][][];
   /** Extrusion height in metres */
@@ -836,7 +836,8 @@ export function buildMassingData(
     }
     for (const polygon of parts) {
       polygons.push({ id: apronN ? `illustration:street-connection:${apronN}` : 'illustration:street-connection', kind: authoredHomes.length ? 'driveway' : 'drive', polygon,
-        ...(!authoredHomes.length && mouth.length >= 4 ? { ramp: { mouth: [mouth[0]!, mouth[1]!] as [[number, number], [number, number]], lengthM: Math.hypot(mouth[3]![0] - mouth[0]![0], mouth[3]![1] - mouth[0]![1]) } } : {}),
+        ...(!authoredHomes.length && mouth.length >= 4 ? { ramp: { mouth: [mouth[0]!, mouth[1]!] as [[number, number], [number, number]], lengthM: Math.hypot(mouth[3]![0] - mouth[0]![0], mouth[3]![1] - mouth[0]![1]),
+          ...(roadLines.length ? { toward: [(mouth[3]![0] - mouth[0]![0]) / Math.hypot(mouth[3]![0] - mouth[0]![0], mouth[3]![1] - mouth[0]![1]), (mouth[3]![1] - mouth[0]![1]) / Math.hypot(mouth[3]![0] - mouth[0]![0], mouth[3]![1] - mouth[0]![1])] as [number, number] } : {}) } } : {}),
         elevation: 0.15, color: TYPE_COLORS.circulation ?? [150, 150, 150, 255], label: 'Drive apron (illustration)' });
       apronN++;
     }

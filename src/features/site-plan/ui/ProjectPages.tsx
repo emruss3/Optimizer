@@ -150,7 +150,7 @@ export const ProjectContextRow: React.FC<{
     <div className="flex flex-shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-gray-200 bg-white px-6 py-3" data-testid="project-context">
       <span className="text-xl font-semibold text-gray-900">{address}</span>
       <span className="h-6 w-px bg-gray-200" aria-hidden />
-      <span className="text-[15px] text-gray-700">{[zoning, acres != null ? `${acres.toFixed(2)} acres` : null].filter(Boolean).join(' · ')}</span>
+      <span className="text-[15px] text-gray-700">{[zoning, acres != null ? `${acres.toFixed(2)} acres · planner basis` : null].filter(Boolean).join(' · ')}</span>
       {rezone && (
         <span className="rounded-md border border-violet-300 bg-violet-50 px-2 py-0.5 text-[13px] font-semibold text-violet-900" title={rezone.summary} data-testid="project-rezone">
           Rezoning scenario · {rezone.district}: up to {Math.round(rezone.maxHomes).toLocaleString('en-US')} homes
@@ -1084,7 +1084,7 @@ export const DocumentsPage: React.FC<{
                 <li key={p.key} className="flex items-center justify-between gap-3 py-3" data-testid={`documents-part-${p.key}`} data-status={p.status}>
                   <span className="min-w-0"><span className="block text-[16px] text-gray-900">{p.label}</span><span className="block text-xs text-gray-500">{p.detail}</span></span>
                   {p.progress ? <PartProgress {...p.progress} /> : (
-                    <span className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[14px] ${PART_CLASS[p.status]}`}>{p.status === 'included' ? 'Included' : p.status === 'pending' ? 'Pending' : 'Not in the app yet'}</span>
+                    <span className={`whitespace-nowrap rounded-md px-2.5 py-1 text-[14px] ${PART_CLASS[p.status]}`}>{p.status === 'included' ? 'Included' : p.status === 'pending' ? 'Pending' : p.key === 'renderings' ? 'Unavailable for this revision' : 'Not in the app yet'}</span>
                   )}
                 </li>
               ))}

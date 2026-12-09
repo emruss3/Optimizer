@@ -920,6 +920,26 @@ describe('SiteWorkspace: option opening is revision-safe', () => {
     expect((select as HTMLSelectElement).value).not.toBe('meharry');
   });
 
+  it('retains the same unsaved identity on the 49 to 56 stall audit replay', async () => {
+    compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+    listCandidatesMock.mockResolvedValue(choices);
+    const replay=serverResp('legacy');
+    genLegacyMock.mockResolvedValue({ ...replay, metrics: { ...replay.metrics, units_est: 35, gfa_sqft: 32375, stalls: 56 } } as MfPlanResponse);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const select=await screen.findByTestId('project-option') as HTMLSelectElement;
+    await screen.findByTestId('project-revision-chip');
+    const rev=screen.getByTestId('project-revision-chip').getAttribute('title');
+    const initial=select.value;
+    fireEvent.change(select,{target:{value:'meharry'}});
+    await waitFor(()=>expect(screen.getByTestId('option-replay-status').textContent).toMatch(/49 saved, 56 returned/));
+    for (const tab of ['financials','compliance','documents']) {
+      fireEvent.click(screen.getByTestId(`project-tab-${tab}`));
+      expect(screen.getByTestId('project-revision-chip').getAttribute('title')).toBe(rev);
+      expect(select.value).toBe(initial);
+      expect(screen.getByTestId('project-footer').textContent).toContain('Current plan (not a saved option)');
+    }
+  });
+
   it('keeps even a count-matching legacy replay separate and unpriced', async () => {
     compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
     listCandidatesMock.mockResolvedValue(choices);

@@ -235,6 +235,7 @@ export interface GradingSheet {
   zoning?: string | null;
   /** the plan revision the 2D plan, the 3D model and the pro forma all read */
   revision?: string | null;
+  pricingBasis?: string | null;
 }
 
 export function GradingPanel({ state, wide = false, sheet }: { state: GradingState; wide?: boolean; sheet?: GradingSheet }) {
@@ -244,7 +245,7 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
   if (state.status !== 'done') return <p className="p-3 text-sm text-slate-600" data-testid="grading-loading">Measuring the grading…</p>;
   const r = state.report;
   const ew = r.earthwork;
-  const failed = r.checks.filter(c => !c.pass);
+  const failed = r.checks.filter(c => !c.pass && !c.notEvaluated);
   const tallest = r.wallGroups.reduce((m, w) => Math.max(m, w.height_ft), 0);
   const net = ew.netCy === 0 ? 'Balanced' : ew.netCy > 0 ? `${num(ew.netCy)} CY import` : `${num(-ew.netCy)} CY export`;
   // one row per lot: its pad and its driveway
@@ -261,7 +262,7 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
     ['Net', net, undefined],
     ['Disturbed', `${ew.disturbedAcres} ac`, r.site ? `of ${r.site.acres} ac site` : undefined],
     ['Retaining walls', String(r.wallGroups.length), r.wallGroups.length ? `tallest ${tallest} ft` : undefined],
-    ['Earthwork cost', money(r.costs.earthwork), r.costs.earthwork == null ? 'priced when the pro forma runs' : ew.fillCy > ew.cutCy ? 'cut + imported fill' : ew.cutCy > ew.fillCy ? 'cut + export loads' : 'cut, balanced'],
+    ['Earthwork cost', money(r.costs.earthwork), r.costs.earthwork == null ? 'no quantity-based price applied' : ew.fillCy > ew.cutCy ? 'cut + imported fill' : ew.cutCy > ew.fillCy ? 'cut + export loads' : 'cut, balanced'],
   ];
   return (
     <div className="mx-auto max-w-[1500px] space-y-4 p-4 text-sm text-slate-800" data-testid="grading-panel">
@@ -292,8 +293,13 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
       </section>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-900" data-testid="grading-ties">
         <span className="font-semibold">One graded surface{sheet?.revision ? `, revision ${sheet.revision}` : ''}:</span>
+        {r.courtSlopePct != null && <span className="basis-full" data-testid="grading-court-evidence">Parking court: {r.courtSlopePct}% modeled drainage slope before any street transition. Accessible stalls and routes have not been checked for grade.</span>}
         <span>✓ 2D plan (Layers → Grading)</span><span>✓ 3D model</span>
-        <span>✓ Pro forma earthwork: {num(ew.cutCy)} CY cut{ew.fillCy > ew.cutCy ? ` + ${num(ew.fillCy - ew.cutCy)} CY imported fill` : ew.cutCy > ew.fillCy ? ` + ${num(ew.cutCy - ew.fillCy)} CY exported by the truckload` : ', balanced'}</span>
+        <span>Modeled earthwork: {num(ew.cutCy)} CY cut{ew.fillCy > ew.cutCy ? ` + ${num(ew.fillCy - ew.cutCy)} CY imported fill` : ew.cutCy > ew.fillCy ? ` + ${num(ew.cutCy - ew.fillCy)} CY exported by the truckload` : ', balanced'}</span>
+        {r.pavingDatumShiftFt != null && Math.abs(r.pavingDatumShiftFt) >= 0.1 && <span className="basis-full">
+          The public-street tie changes the concept paved court datum by {Math.abs(r.pavingDatumShiftFt)} ft {r.pavingDatumShiftFt < 0 ? 'down' : 'up'}. Building pads are unchanged. Review cut, walls and the route to the entry.
+        </span>}
+        <span className="basis-full">{sheet?.pricingBasis ?? 'Pricing from quantities is not confirmed for this case.'}</span>
         {r.wallGroups.length ? <span>✓ Retaining walls {num(r.wallGroups.reduce((t, w) => t + w.face_sf, 0))} SF of face</span> : null}
       </p>
       <div className={wide ? 'grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]' : 'space-y-4'}>
@@ -321,17 +327,17 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
               </p>
             )}
             <p className="mt-2 text-xs text-slate-700" data-testid="grading-haul">{ew.fillCy > ew.cutCy
-              ? <>The site does not balance: <b>{num(ew.fillCy - ew.cutCy)} CY of fill is imported</b>, priced as borrow (TDOT 203-03) beside the cut (excavation, TDOT 203-01).</>
+              ? <>The site does not balance: <b>{num(ew.fillCy - ew.cutCy)} CY of fill is imported</b>, to be priced as borrow in a quantity-based budget.</>
               : ew.cutCy > ew.fillCy
-                ? <>The site does not balance: <b>{num(ew.cutCy - ew.fillCy)} CY of surplus cut is exported</b> by dump truck, priced per load in the pro forma, beside the cut (excavation, TDOT 203-01).</>
+                ? <>The site does not balance: <b>{num(ew.cutCy - ew.fillCy)} CY of surplus cut is exported</b> by dump truck. A quantity-based budget prices the haul by load separately from excavation.</>
                 : <>The cut and fill balance on the site.</>}</p>
-            <p className="mt-1 text-[11px] text-slate-500">Net is fill less cut: positive is soil brought in. Grading stays on the property. Measured on a {ew.cellFt}-ft grid.</p>
+            <p className="mt-1 text-[11px] text-slate-500">Net is fill less cut: positive is soil brought in. Site cut and fill use a {ew.cellFt}-ft grid. The modeled frontage tie is not a surveyed right-of-way or permission to grade outside the parcel.</p>
           </Section>
           <Section title={`Design checks · ${failed.length ? `${failed.length} to review` : 'all pass'}`}>
             <table className="w-full text-xs" data-testid="grading-checks"><thead><tr><th className={th}>Status</th><th className={th}>Check</th><th className={th}>Result</th><th className={th}>Standard</th></tr></thead><tbody>
               {r.checks.map(c => (
-                <tr key={c.id} className="border-t border-slate-100 align-top" data-check={c.id} data-pass={c.pass ? 'true' : 'false'}>
-                  <td className="py-1.5 pr-3"><span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${c.pass ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>{c.pass ? 'Pass' : 'Review'}</span></td>
+                <tr key={c.id} className="border-t border-slate-100 align-top" data-check={c.id} data-pass={c.notEvaluated ? undefined : c.pass ? 'true' : 'false'}>
+                  <td className="py-1.5 pr-3"><span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${c.notEvaluated ? 'bg-slate-100 text-slate-700' : c.pass ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>{c.notEvaluated ? 'Not evaluated' : c.pass ? 'Pass (modeled)' : 'Review'}</span></td>
                   <td className="py-1.5 pr-3">{c.label}</td>
                   <td className="py-1.5 pr-3 tabular-nums">{c.value}{c.detail ? <div className="text-[11px] text-slate-500">{c.detail}</div> : null}</td>
                   <td className="py-1.5 text-slate-500">{c.limit}</td>
@@ -376,7 +382,8 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
               <div>
                 <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Driveway profile{lotOf(shownDrive.id) != null ? ` · lot ${lotOf(shownDrive.id)}` : ''}</div>
                 <DriveProfileChart stations={shownDrive.stations} />
-                <div className="mt-1 text-[11px] text-slate-500">Existing ground dashed, finished solid · steepest {shownDrive.maxGradePct}% (12% max)</div>
+                <div className="mt-1 text-[11px] text-slate-500">Existing ground dashed, finished solid · steepest {shownDrive.maxGradePct}% (12% concept benchmark).
+                  {shownDrive.basis === 'mapped-frontage' && shownDrive.worstFromFt != null ? ` Steepest sampled centerline interval ${shownDrive.worstFromFt}–${shownDrive.worstToFt} ft from the street. Not a verified vehicle or pedestrian route.` : ' Interior axis only. The complete turn-by-turn approach is not traced.'}</div>
               </div>
             )}
           </div>

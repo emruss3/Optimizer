@@ -779,7 +779,7 @@ export default function BuildingStackView({scene,elements,metrics,parcelRing,fro
                 <p>{compact.schedule.filter(r=>r.target>0).map(r=>`${r.label} ${r.fit}/${r.target}`).join(' · ')}</p>
                 {tryWrap&&<p>{compact.wrapped} wraparound two-bedrooms have an exterior window in each bedroom and the living room. Teal marks their windows in plan and elevation.</p>}
                 {!tryWrap&&compact.frontageRequiredFt>compact.frontageAvailableFt&&<p>
-                  This layout is short about {Math.round(compact.frontageRequiredFt-compact.frontageAvailableFt)} ft of usable rectangular unit frontage at the scheduled module areas.
+                  The rectangular module area heuristic calls for {Math.round(compact.frontageRequiredFt-compact.frontageAvailableFt)} ft more frontage. This is independent of the drawn unit count and flags a separate layout review.
                 </p>}
                 {showFacade&&<p>Elevations use the floor plans’ exact window locations. Sill and head heights are illustrative. Doors have not been designed.</p>}
                 <p>Blank areas are unassigned. Core and lobby boxes are reservations, not verified stairs, shafts or access. This study does not change the saved plan or its underwriting.</p>

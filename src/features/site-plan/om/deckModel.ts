@@ -56,6 +56,8 @@ export interface OmDeckInput {
   pricingBasis?: string | null;
   /** Open compliance / diligence labels for the IC deck. */
   openDiligence?: string[];
+  siteAccess?: { drawn: number | null; modeled: number | null; required: number | null;
+    driveway: { maxPct: number; limitPct: number } | null; continuousRouteVerified: boolean };
   /** Extra free-text notes (deal thesis) — optional. */
   thesis?: string | null;
   /** The pictures taken for this project (om/omHero): model views and location maps. */

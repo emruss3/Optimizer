@@ -207,8 +207,8 @@ const TabulationPanel: React.FC<{
       {mixOverNote && <p data-testid="tab-mix-over" className="mt-1 text-[11px] text-amber-800">{mixOverNote}</p>}
       <div className="mt-1.5 grid grid-cols-3 gap-x-3 gap-y-0.5 text-[11px] text-gray-700 tabular-nums">
         {efficiency != null && (
-          <span title="Net leasable / gross, from corridor geometry (computed)">
-            Efficiency <b>{efficiency.toFixed(0)}%</b>
+          <span title="Corridor-only geometry estimate. Does not represent the weighted rent roll or a full net-to-gross takeoff.">
+            Corridor-only ratio <b>{efficiency.toFixed(0)}%</b>
           </span>
         )}
         {/* A zero here is a figure the engine did not report, not a measured zero: a plan

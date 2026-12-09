@@ -304,8 +304,8 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   naRow('Price is all-in of the tax liens and back taxes  (1 = seller clears them from proceeds, 0 = buyer pays)', 'Not in the app: a land purchase carries no recorded liens in its sources');
   L7.push({ t: 'row', key: 'closing_date', label: 'Closing date (month 1 of the projection)', v: () => null, fmt: MY, k: 'in', unit: 'date', note: 'Not in the app. Type a date to label the 03 Proforma months; left blank they read M0, M1, M2 …' });
   inRow('exit_cap', 'Exit cap — Base (the selected case)');
-  fxRow('cap_bear', 'Exit cap — Bear', () => `${IN('exit_cap')}+${IN('bear_spread')}`, P2, { note: 'Base plus the bear spread (section K)', unit: '%' });
-  fxRow('cap_bull', 'Exit cap — Bull', () => `${IN('exit_cap')}+${IN('bull_spread')}`, P2, { note: 'Base plus the bull spread (section K)', unit: '%' });
+  fxRow('cap_bear', 'Exit cap — Bear (fixed land)', () => `${IN('exit_cap')}+${IN('bear_spread')}`, P2, { note: 'Base plus the bear spread (section K)', unit: '%' });
+  fxRow('cap_bull', 'Exit cap — Bull (fixed land)', () => `${IN('exit_cap')}+${IN('bull_spread')}`, P2, { note: 'Base plus the bull spread (section K)', unit: '%' });
   inRow('sale_cost_pct', 'Sale costs, % of gross price');
   inRow('target_value_to_cost', 'Target value-to-cost multiple');
   naRow('Real estate tax case', 'One basis in the app: the assessor\'s appraisal as a share of direct cost (section H)');
@@ -495,7 +495,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   {
     const s = ws.s05;
     title(s, 2, 'CAPITAL BUDGET AND TOTAL PROJECT BASIS', 11);
-    note(s, 'B3', 'Cost inputs are typed on this tab (blue): hard cost per GSF, contingency, soft cost and development fee rates, and the permits figure. Line items are shares (blue) of the hard and soft totals, so the detail always ties. Units, GSF, the land price and the financing come from 07 Assumptions.', { i: true });
+    note(s, 'B3', 'Cost inputs are typed on this tab (blue): hard cost per GSF, contingency, soft cost and development fee rates, and the permits figure. Line items, including rental earthwork, are comparable shares of the hard and soft budgets, not measured excavation or haul quantities. Units, GSF, the land price and the financing come from 07 Assumptions.', { i: true });
     s.mergeCells('C5:E5'); s.mergeCells('F5:H5'); s.mergeCells('I5:J5');
     cell(s, 'C5', 'BUILD-UP', { b: true, al: 'center' }); cell(s, 'F5', 'SHARE', { b: true, al: 'center' }); cell(s, 'I5', 'PROJECT', { b: true, al: 'center' });
     const heads = { 2: 'Item', 3: 'Qty', 4: 'Unit cost', 5: 'Total', 6: '$ / GSF', 7: '% of line', 8: '% of basis', 9: 'Total', 10: '$ / unit', 11: 'Basis / note' };
@@ -991,7 +991,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `G${row}`, fx(`D${row}+E${row}+F${row}`), { fmt: ACC });
       cell(s, `H${row}`, fx(`IF(${IN('units')}>0,D${row}/${IN('units')},0)`), { fmt: ACC });
     }
-    cell(s, 'B34', 'EQUITY CASH FLOWS AND RETURNS  (sale year = operating cash flow + net reversion; bear and bull change only the sale)', { b: true });
+    cell(s, 'B34', 'EQUITY CASH FLOWS AND RETURNS — FIXED-LAND EXIT-CAP SENSITIVITY', { b: true });
     const eh: Record<number, string> = { 2: 'Scenario', 3: 'T0' }; for (let y = 1; y <= N; y++) eh[3 + y] = `Y${y}`; eh[4 + N] = 'IRR / multiple below';
     bandRow(s, 35, eh, 4 + N);
     const eqRows: Array<[number, string, number]> = [[36, 'Bear', R.cfBear], [37, 'Base', R.cf], [38, 'Bull', R.cfBull]];
@@ -1007,8 +1007,8 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `F${row}`, fx(`IFERROR(SUMIF(${MRp(src)},">0")/C${row},0)`), { fmt: X2, b });
       cell(s, `G${row}`, fx(`IFERROR(${p11(abs('E', R11.noiS))}/$C$${C4.uses},0)`), { fmt: P1 });
     }
-    cell(s, 'B46', 'DOWNSIDE CASES — the app\'s cases, recorded at export (values; the live workbook runs the selected case on 07)', { b: true });
-    bandRow(s, 47, { 2: 'Case', 3: 'Equity', 4: 'Project IRR', 5: 'Project multiple', 6: 'LP IRR', 7: 'LP multiple', 8: 'Reserve', 9: 'DSCR (stabilized)', 10: 'Max land @ target' }, 10);
+    cell(s, 'B46', 'WEB CASE SNAPSHOTS — each case uses its own recorded purchase basis (values at export)', { b: true });
+    bandRow(s, 47, { 2: 'Case', 3: 'Equity', 4: 'Project IRR', 5: 'Project multiple', 6: 'LP IRR', 7: 'LP multiple', 8: 'Reserve', 9: 'DSCR (stabilized)', 10: 'Max land @ target', 11: 'Purchase price', 12: 'Development cost', 13: 'Stabilized NOI', 14: 'Gross sale' }, 14);
     runs.forEach((x, k) => {
       const row = 48 + k, b = x.c === i.current, rl = residualLand(basis.program, x.v);
       const num = (val: number) => (Number.isFinite(val) ? val : null);
@@ -1017,8 +1017,12 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `E${row}`, num(x.r.returns.multiple), { fmt: X2, k: 'in', b }); cell(s, `F${row}`, num(x.r.waterfall.lp.irr), { fmt: P1, k: 'in', b });
       cell(s, `G${row}`, num(x.r.waterfall.lp.multiple), { fmt: X2, k: 'in', b }); note(s, `H${row}`, 'none');
       cell(s, `I${row}`, num(x.r.returns.dscr), { fmt: X2, k: 'in', b }); cell(s, `J${row}`, rl.supported ? rl.land : null, { fmt: ACC, k: 'in', b });
+      cell(s, `K${row}`, x.v.land, { fmt: ACC, k: 'in', b });
+      cell(s, `L${row}`, x.r.budget.total, { fmt: ACC, k: 'in', b });
+      cell(s, `M${row}`, x.r.stabilized.noi, { fmt: ACC, k: 'in', b });
+      cell(s, `N${row}`, x.r.exit.gross, { fmt: ACC, k: 'in', b });
     });
-    note(s, 'B52', 'Each case is the app\'s own (bear and bull move the exit cap by the registry spreads; any other edit is per case). Re-export after changing a case.');
+    note(s, 'B52', 'These frozen web cases can rebid land. The live sensitivity above holds the selected purchase price fixed and flexes the exit cap only. Re-export after changing a web case.');
     const blankTable = (row: number, head: string, cols: string[], n: string) => {
       cell(s, `B${row}`, head, { b: true });
       const h: Record<number, string> = {}; cols.forEach((c2, k) => { h[2 + k] = c2; }); bandRow(s, row + 1, h, 1 + cols.length);
