@@ -333,6 +333,13 @@ describe('identity, tags and selection', () => {
     expect(section.drawn).toBe(2);
     expect(renderSitePlanSheet(pair, { project: 'Two buildings', date: '2026-12-08' }).svg)
       .toContain('data-role="section-cut"');
+    const graded = renderSectionSheet(pair, { project: 'Two buildings', date: '2026-12-08' }, 'slide', { maxHeightFt: 35 }, {
+      at: ([x]) => ({ existing: x / 20, assumed: x / 20 }),
+      padsFt: new Map([['b-1', 0], ['b-2', 12]]), source: 'test DEM', grading: null,
+    });
+    expect(graded.svg).toContain('data-role="height-limit-by-pad"');
+    expect(graded.svg).toContain('Screening height 35 ft above each concept pad');
+    expect(graded.overLimit).toBe(false);
   });
 
   it('letters the buildings in plan order and leaves houses to their lots', () => {

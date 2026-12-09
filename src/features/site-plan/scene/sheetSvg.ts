@@ -950,7 +950,9 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
     }) : [];
     const grades = samples.flatMap(({ z }) => z ? [z.existing, z.assumed ?? z.existing] : []);
     const bottom = Math.min(reference, ...grades, ...cuts.map(c => pad(c.b.id)));
-    const top = Math.max(reference + Math.max(10, limit ?? 0, control?.plane?.heightAtSetbackFt ?? 0), ...grades, ...cuts.map(c => pad(c.b.id) + c.b.height.aboveGradeFt));
+    const splitDatums = !!profile && cuts.some(c => Math.abs(pad(c.b.id) - reference) > 0.5);
+    const top = Math.max(reference + Math.max(10, limit ?? 0, control?.plane?.heightAtSetbackFt ?? 0), ...grades,
+      ...cuts.map(c => pad(c.b.id) + Math.max(c.b.height.aboveGradeFt, splitDatums ? limit ?? 0 : 0)));
     // the setback lines the cut crosses: the buildable envelope, nearest each property line
     const envCuts = scene.envelope?.polygons[0]?.[0] ? crossings(scene.envelope.polygons[0][0], at, dir) : [];
     const setLeft = envCuts.filter(t => t < 0)[0], setRight = envCuts.filter(t => t > 0).pop();
@@ -983,6 +985,14 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
       const run = (cap - pl.heightAtSetbackFt) * (pl.slopeHorizontal / pl.slopeVertical);
       out.push(`<g data-role="height-plane"><polyline points="${x(from)},${heightY(pl.heightAtSetbackFt)} ${x(from + run)},${heightY(cap)} ${x(to - run)},${heightY(cap)} ${x(to)},${heightY(pl.heightAtSetbackFt)}" fill="none" stroke="#b4232a" stroke-width="0.9" stroke-dasharray="6 3"/>`
         + `<text x="${r2(x(from) - 4)}" y="${r2(heightY(pl.heightAtSetbackFt) + 2)}" font-size="5.8" text-anchor="end" fill="#b4232a">${esc(`${Math.round(pl.heightAtSetbackFt)} ft at the setback line, then ${pl.slopeHorizontal}H:${pl.slopeVertical}V`)}</text></g>`);
+      if (splitDatums) out.push(`<text x="${x(from)}" y="${r2(y(top + 12))}" font-size="6.2" fill="#b4232a">Screening plane drawn from the first building’s concept pad. Confirm the legal datum.</text>`);
+    } else if (limit != null && splitDatums) {
+      out.push(`<g data-role="height-limit-by-pad" stroke="#b4232a" stroke-width="0.9" stroke-dasharray="6 3">`);
+      for (const { b, hits } of cuts) {
+        const datum = y(pad(b.id) + limit);
+        out.push(`<line x1="${x(hits[0]!)}" y1="${datum}" x2="${x(hits.at(-1)!)}" y2="${datum}" data-building="${esc(b.id)}"/>`);
+      }
+      out.push(`</g><text x="${x(lo)}" y="${r2(y(top + 12))}" font-size="6.2" fill="#b4232a">${esc(`Screening height ${Math.round(limit)} ft above each concept pad. Confirm the applicable height and datum.`)}</text>`);
     } else if (limit != null) {
       out.push(`<g data-role="height-limit"><line x1="${x(from)}" y1="${heightY(limit)}" x2="${x(to)}" y2="${heightY(limit)}" stroke="#b4232a" stroke-width="0.9" stroke-dasharray="6 3"/>`
         + `<text x="${r2(x(to) - 4)}" y="${r2(heightY(limit) - 4)}" font-size="5.8" text-anchor="end" fill="#b4232a">${esc(`Screening height ${Math.round(limit)} ft`)}</text></g>`);
@@ -1028,8 +1038,10 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
         }
       }
     }
-    for (const { b, hits } of cuts) {
+    const orderedCuts = [...cuts].sort((a, b) => a.hits[0]! - b.hits[0]!);
+    for (const [index, { b, hits }] of orderedCuts.entries()) {
       const a = hits[0] as number, z = hits[hits.length - 1] as number;
+      const labeled = orderedCuts.length <= 6 || index === 0 || index === Math.floor(orderedCuts.length / 2) || index === orderedCuts.length - 1;
       const allow = [allowedAt(a), allowedAt(z)].filter((v): v is number => v != null);
       if (allow.length && b.height.aboveGradeFt > Math.min(...allow) + 0.5) {
         overLimit = true;
@@ -1044,17 +1056,18 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
         const use = !garageOnPlan ? '' : parking ? ` · Parking P${i + 1}` : b.use === 'amenity' ? ' · Amenity' : ' · Residential';
         if (parking) {
           out.push(`<rect x="${x(a)}" y="${y(seat + top)}" width="${r2((z - a) * k)}" height="${r2((top - base) * k)}" fill="#d3d4d2" stroke="${INK}" stroke-width="0.8" data-level="${i + 1}" data-level-use="parking" data-building="${esc(b.id)}"/>`);
-          if ((top - base) * k >= 9) out.push(`<text x="${r2(x(a) + 5)}" y="${r2(y(seat + (top + base) / 2) + 2.4)}" font-size="6.2" fill="#3f4347">${esc(`Level ${i + 1}${use} · ${Math.round(top - base)} ft`)}</text>`);
+          if (labeled && (top - base) * k >= 9) out.push(`<text x="${r2(x(a) + 5)}" y="${r2(y(seat + (top + base) / 2) + 2.4)}" font-size="6.2" fill="#3f4347">${esc(`Level ${i + 1}${use} · ${Math.round(top - base)} ft`)}</text>`);
           return;
         }
         out.push(`<rect x="${x(a)}" y="${y(seat + top)}" width="${r2((z - a) * k)}" height="${r2((top - base) * k)}" fill="${i % 2 ? '#f4f1ea' : '#ebe7de'}" stroke="${INK}" stroke-width="0.8" data-level="${i + 1}"/>`);
-        if ((top - base) * k >= 9) out.push(`<text x="${r2(x(a) + 5)}" y="${r2(y(seat + (top + base) / 2) + 2.4)}" font-size="6.2" fill="#4b5158">${esc(`Level ${i + 1}${use} · ${Math.round(top - base)} ft`)}</text>`);
+        if (labeled && (top - base) * k >= 9) out.push(`<text x="${r2(x(a) + 5)}" y="${r2(y(seat + (top + base) / 2) + 2.4)}" font-size="6.2" fill="#4b5158">${esc(`Level ${i + 1}${use} · ${Math.round(top - base)} ft`)}</text>`);
       });
+      drawn++;
+      if (!labeled) continue;
       const heightFt = b.height.aboveGradeFt, topY = y(seat + heightFt), dx = x(z) + 12;
       out.push(`<g data-role="height" data-building="${esc(b.id)}"><line x1="${dx}" y1="${seatY}" x2="${dx}" y2="${topY}" stroke="${INK}" stroke-width="0.6"/><line x1="${r2(dx - 3)}" y1="${seatY}" x2="${r2(dx + 3)}" y2="${seatY}" stroke="${INK}" stroke-width="0.6"/><line x1="${r2(dx - 3)}" y1="${topY}" x2="${r2(dx + 3)}" y2="${topY}" stroke="${INK}" stroke-width="0.6"/>`
         + `<text x="${r2(dx + 6)}" y="${r2((seatY + topY) / 2 + 2.4)}" font-size="6.6" fill="${INK}">${esc(`${b.height.basis === 'estimated' ? 'est. ' : ''}${Math.round(heightFt)} ft`)}</text></g>`);
       out.push(`<text x="${r2((x(a) + x(z)) / 2)}" y="${r2(topY - 6)}" font-size="8" font-weight="700" text-anchor="middle" fill="${INK}">${esc(`${b.display.title} · ${levels.length} ${levels.length === 1 ? 'story' : 'stories'}`)}</text>`);
-      drawn++;
     }
     if (profile) {
       for (const kind of ['existing', 'assumed'] as const) {
@@ -1094,7 +1107,7 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
   const groundNote = profile?.grading ? 'Existing elevations and illustrative grading share the 3D model datum.'
     : profile ? 'Existing elevations share the 3D model datum.' : 'Schematic level ground. Terrain is unavailable for this section.';
   const heightNote = subject?.height.basis === 'reported' ? '' : ' Heights are estimated from story counts.';
-  out.push(`<text x="${tx}" y="${r2(H - M - 5)}" font-size="5.4" fill="#7a8087" data-role="section-note">${esc(`${groundNote}${heightNote} Floor levels shown. Graphic scale only.`)}</text>`);
+  out.push(`<text x="${tx}" y="${r2(H - M - 5)}" font-size="5.4" fill="#7a8087" data-role="section-note">${esc(`${groundNote}${heightNote} ${drawn > 6 ? 'Representative buildings labeled.' : 'Floor levels shown.'} Graphic scale only.`)}</text>`);
   out.push('</svg>');
   return { svg: out.join('\n'), widthPt: W, heightPt: H, drawn, overLimit };
 }
