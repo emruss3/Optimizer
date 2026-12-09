@@ -1,5 +1,5 @@
 import clipping from 'polygon-clipping';
-import { computeFloorplate, DEFAULT_CORRIDOR_M, type ConceptCoreKind } from '../../../components/site-planner/unitLayout';
+import { computeFloorplate, DEFAULT_CORRIDOR_M, SERVICE_PROGRAM, type ConceptCoreKind } from '../../../components/site-planner/unitLayout';
 import { pointInPolygon, polygonArea, type Pt } from '../scene/frame';
 import { fitThreeBedroom } from './threeBedroomStudy';
 import type { SceneBuilding, ScenePolygons } from '../scene/types';
@@ -224,8 +224,12 @@ export const AMENITY_MIN_SF = 1000;
 export const AMENITY_MAX_SF = 5000;
 export const LOBBY_ROOM = 'Lobby / mail';
 export const LEASING_ROOM = 'Lobby / leasing office';
+/** A walk-up has no lobby: its stairs open off the corridor or a breezeway; the leasing office is a room of its own. */
+export const LEASING_WALKUP_ROOM = 'Leasing office';
+/** An elevator building whose ground floor has no strip for them keeps its mechanical and electrical with the lobby. */
+export const LOBBY_MECHANICAL_ROOM = 'Lobby / mail / mechanical';
 export const AMENITY_ROOM = 'Resident amenity';
-export const RESIDENT_ROOMS = new Set([LOBBY_ROOM, LEASING_ROOM, AMENITY_ROOM]);
+export const RESIDENT_ROOMS = new Set([LOBBY_ROOM, LEASING_ROOM, LEASING_WALKUP_ROOM, LOBBY_MECHANICAL_ROOM, AMENITY_ROOM]);
 
 const centreOf = (ring: Pt[]): Pt => { const open = ring.length > 1 && ring[0]![0] === ring[ring.length - 1]![0] && ring[0]![1] === ring[ring.length - 1]![1] ? ring.slice(0, -1) : ring; return open.reduce<Pt>((t, p) => [t[0] + p[0] / open.length, t[1] + p[1] / open.length], [0, 0]); };
 
@@ -243,23 +247,32 @@ export function scheduledHomes(buildings: readonly SceneBuilding[]): number {
 
 export function groundFloorPlate(plate: StudyPlate, opts: { leasing: boolean; siteHomes: number }): StudyPlate {
   if (!plate.units.length) return plate;
+  const elevatorBuilding = plate.coreKinds.includes('elevator-bank');
   const core = plate.cores[plate.coreKinds.indexOf('elevator-bank')] ?? plate.cores[0];
   const anchor = core ? centreOf(core) : centreOf(plate.footprint[0]![0]!);
+  // the back-of-house rooms are the ground floor's (owner, 12-09: "use the first floor space for mechanical"): the strips
+  // the typical floor keeps as tenant storage take the trash, electrical and mechanical program here, nearest the core
+  const strips = plate.services.map((ring, i) => ({ i, d: distance(centreOf(ring), anchor) })).filter(x => plate.serviceNames[x.i] === 'Resident storage').sort((a, b) => a.d - b.d);
+  const serviceNames = [...plate.serviceNames];
+  strips.forEach((x, k) => { serviceNames[x.i] = SERVICE_PROGRAM[k] ?? 'Resident storage'; });
   const near = [...plate.units].sort((a, b) => distance(centreOf(a.ring), anchor) - distance(centreOf(b.ring), anchor));
-  const rooms: Array<{ unit: StudyUnit; name: string }> = [{ unit: near[0]!, name: opts.leasing ? LEASING_ROOM : LOBBY_ROOM }];
+  const rooms: Array<{ unit: StudyUnit; name: string }> = [];
+  // a lobby where there are elevators to wait for; a walk-up's stairs need none
+  if (elevatorBuilding) rooms.push({ unit: near[0]!, name: opts.leasing ? LEASING_ROOM : strips.length ? LOBBY_ROOM : LOBBY_MECHANICAL_ROOM });
+  else if (opts.leasing) rooms.push({ unit: near[0]!, name: LEASING_WALKUP_ROOM });
   if (opts.leasing) {
     const target = Math.min(AMENITY_MAX_SF, Math.max(AMENITY_MIN_SF, AMENITY_SF_PER_HOME * opts.siteHomes));
     // at least half the floor stays homes
     const most = Math.max(0, Math.floor(plate.units.length / 2) - 1);
     let sf = 0;
-    for (const unit of near.slice(1, 1 + most)) {
+    for (const unit of near.slice(rooms.length, rooms.length + most)) {
       if (sf >= target) break;
       rooms.push({ unit, name: AMENITY_ROOM }); sf += polygonArea([unit.ring]);
     }
   }
   const taken = new Set(rooms.map(r => r.unit.key));
   return { ...plate, units: plate.units.filter(u => !taken.has(u.key)),
-    services: [...plate.services, ...rooms.map(r => r.unit.ring)], serviceNames: [...plate.serviceNames, ...rooms.map(r => r.name)] };
+    services: [...plate.services, ...rooms.map(r => r.unit.ring)], serviceNames: [...serviceNames, ...rooms.map(r => r.name)] };
 }
 
 const groundCache = new WeakMap<SceneBuilding, Map<string, StudyPlate | null>>();

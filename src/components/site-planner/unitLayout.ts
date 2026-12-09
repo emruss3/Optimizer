@@ -70,9 +70,16 @@ export const DEFAULT_CORRIDOR_M = 1.7; // ~5.5 ft double-loaded corridor
  */
 const MIN_FRONTAGE_M: Record<string, number> = { studio: 14 * 0.3048, '1br': 24 * 0.3048, '2br': 34 * 0.3048, '3br': 44 * 0.3048 };
 /** Back-of-house rooms are split to about this width along the corridor, each with its own door on it. */
-const SERVICE_ROOM_M = 4.0;
+/** An elevator hoistway's width, m: one 3,500 lb car that takes a stretcher (IBC 3002.4, required at four stories and
+ *  more), about 8 ft 6 in clear (owner, 12-09: "The elevators in this are way too big, measure to size"). */
+const ELEVATOR_HOISTWAY_M = 8.5 * 0.3048;
+/** A building of this many stories or more gets an elevator; a three-story walk-up does not (owner, 12-09: "You don't
+ *  need an elevator if you only have 3 stories"; the Fair Housing Act then asks for accessible ground-floor homes). */
+export const ELEVATOR_MIN_STORIES = 4;
+/** Dwellings one car serves before a second is added (a concept count, not a traffic study). */
+const DWELLINGS_PER_CAR = 120;
 /** Uses given to windowless back-of-house rooms, nearest the elevator first. A concept programme, not a systems calculation. */
-const SERVICE_PROGRAM = ['Trash / recycling', 'Electrical / telecom', 'Mechanical', 'Resident storage', 'Bike storage'];
+export const SERVICE_PROGRAM = ['Trash / recycling', 'Electrical / telecom', 'Mechanical', 'Resident storage', 'Bike storage'];
 const CORE_M = 3.0; // minimum frontage for a concept core reservation
 const MIN_UNIT_W = 3.0;
 const MIN_BANK_D = 4.0; // a bank shallower than this is not a dwelling
@@ -248,7 +255,8 @@ function layoutFloorplate(
   const corridorM = circulation ? circulation.corridorFt*.3048 : DEFAULT_CORRIDOR_M;
   const stairWidthM = circulation?.coreWidthFt != null ? circulation.coreWidthFt*.3048 : CORE_M;
   const stairDepthM = (circulation?.coreLengthFt ?? 0)*.3048;
-  const bankWidthM = CORE_M+1; // a shared concept allowance, not a car count
+  const dwellings = (unitMix ?? []).reduce((t, m) => t + (Number.isFinite(m.count) ? m.count : 0), 0);
+  const bankWidthM = ELEVATOR_HOISTWAY_M * (dwellings > DWELLINGS_PER_CAR ? 2 : 1); // measured to the cars it holds
   const empty: Floorplate = { units: [], cores: [], services: [], corridors: [], bars: [] };
   if (!coords || coords.length < 4 || !unitMix || unitMix.length === 0) return empty;
 
@@ -380,10 +388,10 @@ function layoutFloorplate(
   // the elevators beside a stair, one core (owner, 12-08: "You would also probably put the stairs next to the elevator,
   // not try and jam a room between"): a pocket at a stair's junction first, then the one nearest the middle
   const stairJunctions=new Set(candidates.filter(c=>selected.get(c.key)==='stair').map(c=>c.junction));
-  const elevator=f>1?candidates.filter(c=>!selected.has(c.key)&&c.width>=bankWidthM)
+  const elevator=f>=ELEVATOR_MIN_STORIES?candidates.filter(c=>!selected.has(c.key)&&c.width>=bankWidthM)
     .sort((a,b)=>Number(stairJunctions.has(b.junction))-Number(stairJunctions.has(a.junction))||Math.hypot(a.x-centerX,a.y-centerY)-Math.hypot(b.x-centerX,b.y-centerY)||b.width-a.width)[0]:undefined;
   if(elevator)selected.set(elevator.key,'elevator-bank');
-  let needsElevator=f>1&&!elevator;
+  let needsElevator=f>=ELEVATOR_MIN_STORIES&&!elevator;
 
   const bars: number[][][] = [];
   const MAX_UNITS = 400;
@@ -462,7 +470,9 @@ function layoutFloorplate(
       }
       // A straight wing may not have a buried junction. Keep the façade
       // corners open for homes and set the fallback core one bay in.
-      const corner = Math.max(MIN_FRONTAGE_M['1br']!,550/SQFT_PER_SQM/(bank.v2-bank.v1));
+      // the corner is a home (owner, 12-09: "You should never use an exterior corner unit space to put those things"):
+      // it is as wide as the narrowest home this building's mix holds, so one always fits outboard of the stair
+      const corner = Math.max(MIN_FRONTAGE_M['1br']!, Math.min(...(unitMix ?? []).map(m => Math.max(MIN_UNIT_W, MIN_FRONTAGE_M[m.type] ?? 0, m.avgSqft/SQFT_PER_SQM/(bank.v2-bank.v1)))));
       const end = bankIdx===0 ? u1+corner : u2-corner-stairWidthM;
       let stairHere=false;
       if(doubleLoaded&&inboardQuota>0&&bank.v2-bank.v1>=stairDepthM&&u2-u1>=2*corner+stairWidthM&&!junctions.some(j=>end<j.b&&end+stairWidthM>j.a)){
@@ -601,7 +611,8 @@ function layoutFloorplate(
         if(b-a<=.05)return;
         // A strip too narrow for a room is a vertical shaft for pipes and ducts.
         if(b-a<1.5)name='Shaft / chase';
-        const n=Math.max(1,Math.round((b-a)/SERVICE_ROOM_M));
+        // one room a strip: a run of back-of-house rooms down a whole bank is space no building gives up
+        const n=1;
         for(let k=0;k<n;k++){
           const x=a+(b-a)*k/n, y=a+(b-a)*(k+1)/n;
           services.push({ring:rect(x,bank.v1,y,bank.v2),center:centerOf(x,bank.v1,y,bank.v2),...(name?{name}:{})});
@@ -644,7 +655,9 @@ function layoutFloorplate(
   const anchor=cores.find(c=>c.kind==='elevator-bank')?.center??cores[0]?.center??[0,0];
   services.filter(room=>!room.name)
     .sort((a,b)=>Math.hypot(a.center[0]-anchor[0],a.center[1]-anchor[1])-Math.hypot(b.center[0]-anchor[0],b.center[1]-anchor[1]))
-    .forEach((room,k)=>{room.name=SERVICE_PROGRAM[k]??'Resident storage';});
+    // the typical floor keeps only tenant storage in a strip no home fits; the trash, electrical and mechanical rooms are
+    // the ground floor's (owner, 12-09: "You also probably wouldn't need them on every floor"), named there
+    .forEach(room=>{room.name='Resident storage';});
   return { units, cores, services, corridors, bars };
   })();
   return { plate, grouped };

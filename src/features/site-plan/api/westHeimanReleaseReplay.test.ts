@@ -80,12 +80,12 @@ it('replays the recorded 64-unit case and checks alternative engine layouts with
   expect(trial.areaReconciliation.modeledSf).toBeCloseTo(71633.893,2);
   expect(base.areaReconciliation.status).toBe('mismatch');
   expect(base.floorLedger).toHaveLength(10);
-  expect(trial.floorLedger.flatMap(f=>f.units).filter(u=>u.fitted)).toHaveLength(65);
+  expect(trial.floorLedger.flatMap(f=>f.units).filter(u=>u.fitted)).toHaveLength(70);
   expect(new Set(trial.floorLedger.flatMap(f=>f.units).map(u=>u.id)).size).toBe(trial.floorLedger.flatMap(f=>f.units).length);
   // the ground floor gives homes to each lobby, and in the larger building to the leasing office and the amenity
   expect(base.fit).toMatchObject({units:56,planUnits:64,programGap:8});
   expect(base.fit?.ledger.filter(f=>f.story===1).map(f=>[f.building,f.fitted])).toEqual([['A',5],['B',3]]);
-  expect(trial.fit).toMatchObject({units:62,planUnits:95,programGap:33});
+  expect(trial.fit).toMatchObject({units:66,planUnits:95,programGap:29});
   for(const [,x] of plans){
     expect(new Set(x.receipt.receipts.map(r=>r.id)).size).toBe(x.receipt.receipts.length);
     expect(x.receipt.usable).toBe(x.receipt.receipts.filter(r=>r.dimensionAndAisle&&r.tracedAisle).length);
