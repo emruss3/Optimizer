@@ -69,8 +69,14 @@ def check_pptx(deck, pdf_cover, pdf_last, revision, pages, receipt, rental, metr
     if (irr is None and irr_value != "—") or (irr is not None and irr_value != f"{irr:.1%}"):
         raise ValueError(f"PPTX {irr_label} does not match the recalculated IRR")
     unit_label = "Units" if rental else ("Townhomes priced" if "Townhomes priced" in overview else "Homes priced")
-    if units is not None and after(unit_label)[0] != f"{units:,}":
-        raise ValueError("PPTX program does not have the expected number of homes")
+    if units is not None:
+        expected = f"{units:,}"
+        # Rental uses a label/value row. The neighborhood uses a value/label KPI tile.
+        units_match = after(unit_label)[0] == expected if rental else (
+            unit_label in overview and overview.index(unit_label) > 0 and overview[overview.index(unit_label) - 1] == expected
+        )
+        if not units_match:
+            raise ValueError("PPTX program does not have the expected number of homes")
 
     if rental:
         dollars("Total budget", cost)

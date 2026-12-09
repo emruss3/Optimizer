@@ -145,7 +145,7 @@ describe('the Excel export, in the reference pro forma format', () => {
     const src = join(dir, 'in.xlsx');
     const buf = Buffer.from(await wb.xlsx.writeBuffer());
     writeFileSync(src, buf);
-    execFileSync(soffice!, ['--headless', '--calc', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), src], { timeout: 180000, stdio: 'pipe' });
+    execFileSync(soffice!, [`-env:UserInstallation=file://${join(dir, 'profile')}`, '--headless', '--norestore', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), src], { timeout: 180000, stdio: 'pipe' });
     const out = new ExcelJS.Workbook();
     await out.xlsx.load(readFileSync(join(dir, 'out', 'in.xlsx')));
     const t = out.getWorksheet('12 Checks')!;

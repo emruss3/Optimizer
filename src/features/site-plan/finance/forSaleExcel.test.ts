@@ -17,7 +17,7 @@ const soffice = [process.env.TEST_SOFFICE, '/usr/bin/soffice', '/usr/bin/libreof
 async function recalc(wb: ExcelJS.Workbook) {
   const dir = mkdtempSync(join(tmpdir(), 'fs-xl-'));
   writeFileSync(join(dir, 'in.xlsx'), Buffer.from(await wb.xlsx.writeBuffer()));
-  execFileSync(soffice!, ['--headless', '--calc', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), join(dir, 'in.xlsx')], { timeout: 240000, stdio: 'pipe', env: { ...process.env, MAX_CONCURRENCY: '1', SAL_USE_VCLPLUGIN: 'svp' } });
+  execFileSync(soffice!, [`-env:UserInstallation=file://${join(dir, 'profile')}`, '--headless', '--norestore', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), join(dir, 'in.xlsx')], { timeout: 240000, stdio: 'pipe', env: { ...process.env, MAX_CONCURRENCY: '1', SAL_USE_VCLPLUGIN: 'svp' } });
   const out = new ExcelJS.Workbook(); await out.xlsx.load(readFileSync(join(dir, 'out', 'in.xlsx'))); return out;
 }
 const tieRows = (out: ExcelJS.Workbook) => {

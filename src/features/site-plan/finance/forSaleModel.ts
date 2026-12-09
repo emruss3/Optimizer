@@ -141,7 +141,7 @@ export function saleProgramIssue(v: ForSaleValues): string | null {
         || !amount(p.startsPerMonth, .01) || (p.releasePerHome != null && !amount(p.releasePerHome))) return 'Complete each phase with valid prices, costs, dates and paces';
       const finish = p.startMonth + p.buildMonths - 1 + p.closingLag
         + Math.floor((p.homes - 1) / Math.min(p.startsPerMonth, p.closesPerMonth) + 1e-9);
-      if (finish + Math.max(0, Math.round(v.site_months) + 1 - p.startMonth) > 600) return 'The selected phase schedule exceeds the 600-month workbook horizon';
+      if (finish + Math.max(0, Math.round(v.site_months) + 1 - p.startMonth) > 900) return 'The selected phase schedule exceeds the 900-month model horizon';
     }
   }
   if (v.facility) {

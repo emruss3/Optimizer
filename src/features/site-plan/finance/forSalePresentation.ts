@@ -4,6 +4,7 @@ import { missingSaleBasis, runForSale, type ForSaleResult, type ForSaleValues } 
 export function salePublicationBlock(v: ForSaleValues, r: ForSaleResult): string | null {
   const basis = missingSaleBasis(v);
   if (basis) return basis;
+  if (r.timeline.duration > 600) return 'The selected schedule exceeds the 600-month export horizon';
   if (!((v.phases?.length || (v.home_sf > 0 && v.vertical_psf > 0)) && Number.isFinite(r.totals.totalCost) && Number.isFinite(r.totals.revenue))) {
     return 'Enter a valid home area and construction cost before publishing financials';
   }
