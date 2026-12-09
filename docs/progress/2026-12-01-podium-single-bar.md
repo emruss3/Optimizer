@@ -880,3 +880,13 @@ catch basins (one per 10,000 SF, piped to the pond, the street drainage or the p
 6,400 SF), both new proxy takeoff rules. Heiman: building $29.11M + sitework $1.04M (17 lines) against $33.37M all-in;
 budget $38.43M against $42.37M. Still excluded and flagged: clearing, detention, trees and shrubs, fencing, the pool and
 amenity hardscape (no price source in the cost set).
+
+## 2026-12-09 · Allowances for the sitework still unpriced
+
+Owner chose to price the remaining apartment sitework. From the loaded actuals (engine release
+`site_cost_amenity_allowances`, each a proxy until a project price replaces it): landscaping and irrigation $1,483 a
+dwelling and fencing $1,277 a dwelling (DELUX final cost with change orders, 134 units); the pool and equipment $226,295 a
+pool (DELUX base contract); water-quality bioretention where the plan draws no pond, media sized at 5% of the impervious
+area 2 ft deep and priced at the biopond media rate (The Lanes). Heiman: allowances $692,791, sitework about $1.74M,
+budget $39.27M (all-in $42.37M). Still excluded: clearing (no per-acre source), rock, walls (priced separately),
+peak-flow detention beyond the bioretention, amenity hardscape beyond the pool, off-site work, contractor markup.

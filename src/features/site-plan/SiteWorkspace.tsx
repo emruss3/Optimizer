@@ -4625,7 +4625,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         // the disturbed area of the same earthwork takeoff: the grading permit fee is priced on it
         const disturbedSf = earth ? Math.round(earth.disturbedAcres * 43560) : null;
         // sod on the planted part of the disturbed ground, silt fence round the property (sitework priced separately)
-        const site = siteQ && disturbedSf != null ? { ...siteQ, disturbed_sf: disturbedSf, ...plantingTakeoff(siteQ, disturbedSf, siteQ.footprint_sf ?? 0, siteQ.perimeter_ft ?? 0) } : siteQ;
+        // the plan's pools (an apartment plan's pool allowance)
+        const pools = new Set((scene?.buildings ?? []).flatMap(b => (b.pool?.status === 'included' ? [b.pool.id] : []))).size;
+        const site = siteQ && disturbedSf != null ? { ...siteQ, disturbed_sf: disturbedSf, ...plantingTakeoff(siteQ, disturbedSf, siteQ.footprint_sf ?? 0, siteQ.perimeter_ft ?? 0), pools } : siteQ;
         if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 || site ? { face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
           ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) } : null);
       } catch (err) {

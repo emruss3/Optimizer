@@ -99,12 +99,14 @@ export function financialsPlan(sheet: {
   const site = sheet.siteTakeoff ?? null;
   // (footprint and perimeter only feed the planting takeoff: not priced themselves; sod and silt fence are the apartment
   // plan's landscaping and erosion-control allowances, which a subdivision's builder carries with each home for now)
-  const apartmentOnly = new Set(['sod_sy', 'silt_fence_lf']);
+  const apartmentOnly = new Set(['sod_sy', 'silt_fence_lf', 'bioretention_cy', 'pools']);
   if (site) for (const [k, v] of Object.entries(site)) if (Number.isFinite(v) && v >= 0 && k !== 'footprint_sf' && k !== 'perimeter_ft' && (sheet.kind === 'mf' || !apartmentOnly.has(k))) metrics[k] = v;
   const pricing = { ...(cutAndBorrow ? { earthwork_pricing: 'cut_and_borrow' } : {}), ...(site ? { site_takeoff: 'plan' } : {}) };
   if (sheet.kind === 'mf') {
     if (!sheet.units || !sheet.gsf) return null;
     put('units', sheet.units); put('gsf', sheet.gsf); put('stories', sheet.stories); put('stalls', sheet.stalls);
+    // the dwellings the landscaping and fencing allowances are priced on, with the plan's own sitework
+    if (site) put('site_units', sheet.units);
     return { metrics, ...pricing, ...(sheet.generatorVersion ? { generator_version: sheet.generatorVersion } : {}), ...(sheet.planPattern ? { plan_pattern: sheet.planPattern } : {}) };
   }
   if (!sheet.units) return null;

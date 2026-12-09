@@ -64,6 +64,13 @@ describe('sitework itemized from the plan (owner, 12-08: "Itemize from the plan"
     expect(sf.sod_sy).toBeUndefined();
     expect(mf.footprint_sf ?? sf.footprint_sf ?? mf.perimeter_ft).toBeUndefined();
   });
+  it('sends an apartment plan\'s allowance quantities: its dwellings, pools and bioretention media', () => {
+    const takeoff = { pave_sf: 1000, bioretention_cy: 400, pools: 1 };
+    const mf = financialsPlan({ kind: 'mf', units: 129, gsf: 120345, siteTakeoff: takeoff })!.metrics as Record<string, number>;
+    const sf = financialsPlan({ kind: 'sf', units: 24, siteTakeoff: takeoff })!.metrics as Record<string, number>;
+    expect(mf).toMatchObject({ site_units: 129, pools: 1, bioretention_cy: 400 });
+    expect(sf.site_units ?? sf.pools ?? sf.bioretention_cy).toBeUndefined();
+  });
 });
 
 describe('selected-house pricing', () => {
