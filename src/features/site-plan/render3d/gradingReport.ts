@@ -14,7 +14,7 @@ const FT = 0.3048;
 type Ring = Array<[number, number]>;
 export interface GradingInput {
   existing: Pick<Terrain, 'heightAt' | 'zeroFt'>;
-  grade: Pick<Grade, 'terrain' | 'pads' | 'padList' | 'profiles' | 'walls' | 'balance' | 'frontage' | 'pavementHeightAt'> & Partial<Pick<Grade, 'grading'>>;
+  grade: Pick<Grade, 'terrain' | 'pads' | 'padList' | 'profiles' | 'walls' | 'balance' | 'frontage' | 'pavementHeightAt' | 'entries' | 'finishedWalks' | 'frontageWalkGaps'> & Partial<Pick<Grade, 'grading'>>;
   polygons: ReadonlyArray<{ id?: string; kind?: string; building?: unknown; polygon: number[][][] }>;
   /** walk ribbons: street sidewalks and walks around buildings (local metres) */
   walks?: ReadonlyArray<{ id?: string; path: number[][]; widthM: number }>;
@@ -169,7 +169,11 @@ export function gradingReport(input: GradingInput): GradingReport {
   });
 
   // walks: running grade along, cross-slope across, and steps (a jump of 10 cm or more in half a metre)
-  const walks: WalkReading[] = [...(input.walks ?? []).filter(w => !('strip' in w) || !w.strip), ...(input.grade.frontage?.walks ?? [])].flatMap((w, wi) => {
+  const exactWalks = input.grade.finishedWalks ?? [];
+  const exactIds = new Set(exactWalks.map(w=>w.id));
+  const entryIds = new Set(input.grade.entries?.map(e=>e.id)??[]);
+  const walks: WalkReading[] = [...(input.walks ?? []).filter(w => (!('strip' in w) || !w.strip)
+    && !exactIds.has(w.id??'') && !entryIds.has(String(w.id).replace(/:\d+$/,''))), ...(input.grade.frontage?.walks ?? [])].flatMap((w, wi) => {
     const path = w.path.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]);
     if (path.length < 2 || !(w.widthM > 0.6)) return [];
     let run = 0, cross = 0, steps = 0, worstCrossAt: [number, number] | undefined; const stepsAt: Array<[number, number]> = [];
@@ -191,6 +195,8 @@ export function gradingReport(input: GradingInput): GradingReport {
     }
     return [{ id: String(w.id ?? `walk-${wi}`), maxRunningPct: round1(run * 100), maxCrossPct: round1(cross * 100), steps, ...(worstCrossAt ? { worstCrossAt } : {}), ...(stepsAt.length ? { stepsAt } : {}) }];
   });
+
+  for(const walk of exactWalks)walks.push({id:walk.id,maxRunningPct:round1(walk.maxRunningPct),maxCrossPct:round1(walk.maxCrossPct),steps:0});
 
   // the tie-in slopes: the finished ground off the paving and the pads, steeper than 3:1 (walls excepted)
   const wallSegs = (input.grade.walls ?? []).flatMap(w => w.path.slice(1).map((b, i) => [w.path[i]!, b] as const));
@@ -263,8 +269,16 @@ export function gradingReport(input: GradingInput): GradingReport {
     { id: 'drive.grade', label: 'Driveway grade', value: drives.length ? `${worstDrive}% steepest of ${drives.length} modeled segments` : 'No driveway profile measured', notEvaluated: !drives.length, limit: `${Math.round(std.driveMaxGrade * 100)}% max`, pass: worstDrive <= std.driveMaxGrade * 100 + 0.5,
       detail: drives.filter(d => d.maxGradePct > std.driveMaxGrade * 100 + 0.5).map(d => `${d.label} ${d.maxGradePct}%`).join(', ') || undefined },
     { id: 'access.continuity', label: 'Continuous pedestrian and emergency access', value: 'Not evaluated', limit: 'Route and entry geometry required', pass: false, notEvaluated: true },
-    { id: 'walk.cross', label: 'Sidewalk cross-slope', notEvaluated: !walks.length, value: walks.length ? `${worstCross}% steepest` : 'No walk profile measured', limit: '2% max', pass: worstCross <= 2.5 },
-    { id: 'walk.running', label: 'Sidewalk running grade', notEvaluated: !walks.length, value: walks.length ? `${worstRun}% steepest` : 'No walk profile measured', limit: `${Math.round(std.maxGrade * 100)}% (the street's)`, pass: worstRun <= std.maxGrade * 100 + 0.5 },
+    ...(input.grade.entries?.length ? [{
+      id:'entry.protected',label:'Protected modeled door-to-frontage walks',
+      value:`${input.grade.entries.filter(e=>e.state==='connected').length} of ${input.grade.entries.length} connected`,
+      limit:'All modeled entrances',pass:input.grade.entries.every(e=>e.state==='connected'),
+      detail:input.grade.entries.filter(e=>e.state==='blocked').map(e=>`${name(e.id)} — ${e.reason}`).join(' ')||undefined,
+    }]:[]),
+    ...(input.grade.frontageWalkGaps ? [{id:'walk.frontage-gaps',label:'Mapped frontage sidewalk',value:'Gap remains',
+      limit:'Continuous along the street',pass:false,detail:'Missing or incompatible vehicle/sidewalk tie. The model does not bridge it.'}]:[]),
+    { id: 'walk.cross', label: 'Sidewalk cross-slope', notEvaluated: !walks.length, value: walks.length ? `${worstCross}% steepest` : 'No walk profile measured', limit: '2% max', pass: worstCross <= 2.05 },
+    { id: 'walk.running', label: 'Sidewalk running grade', notEvaluated: !walks.length, value: walks.length ? `${worstRun}% steepest` : 'No walk profile measured', limit: `${Math.round(std.maxGrade * 100)}% (the street's)`, pass: worstRun <= std.maxGrade * 100 + 0.05 },
     { id: 'walk.steps', label: 'Steps in walks and sidewalks', notEvaluated: !walks.length, value: walks.length ? `${walkSteps} found` : 'No walk profile measured', limit: 'none', pass: walkSteps === 0 },
     { id: 'tie.slope', label: `Tie-in slopes (${std.tieInRun}:1)`, value: open ? `${Math.round((steep / open) * 1000) / 10}% of graded ground steeper` : 'no tie-ins', limit: 'none steeper, walls excepted', pass: open === 0 || steep / open < 0.02 },
     { id: 'wall.height', label: 'Retaining walls over 4 ft', value: `${tall.length} of ${wallGroups.length}`, limit: 'engineered design required', pass: tall.length === 0, detail: tall.length ? `tallest ${Math.max(...tall.map(w => w.height_ft))} ft` : undefined },
@@ -302,6 +316,10 @@ export function gradingReport(input: GradingInput): GradingReport {
     }
   }
   const outlines = work.map(p => { const holes = holesOfPolygon(p); return { ...(p.id ? { id: String(p.id) } : {}), kind: (p.building ? 'building' : PAVED.has(p.kind ?? '') ? 'paved' : 'other') as 'building' | 'paved' | 'other', ring: ringOf(p), ...(holes.length ? { holes } : {}) }; });
+  for(const walk of exactWalks)for(const tri of walk.triangles){
+    const points=tri.pts.map(p=>[p[0],p[1]] as [number,number]);
+    outlines.push({id:walk.id,kind:'paved',ring:[...points,points[0]!]});
+  }
   return { ...(input.grade.frontage ? { pavingDatumShiftFt: round1(input.grade.frontage.pavingDatumShiftM / FT) } : {}),
     ...(input.grade.grading && conceptCourt(input.grade,input.polygons) ? { courtSlopePct: input.grade.grading.graded_slope_pct } : {}),
     ...(site ? { site } : {}), ...(input.grade.balance ? { balance: input.grade.balance } : {}), streetArrows, wallGroups, outlines, map: { x0, y0, cellM, nx, ny, depthM, existingFt, finishedFt }, earthwork, pads, drives, walks, walls, tieIn: { maxSlopePct: round1(maxSlope * 100), steepShare: open ? steep / open : 0, steepAt }, streets: streetsOut, checks, reconciliation, costs };

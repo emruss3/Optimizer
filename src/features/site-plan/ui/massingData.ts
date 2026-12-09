@@ -2,7 +2,10 @@ import type { PlacedExterior } from '../render3d/portfolioExteriorMesh';
 import polygonClipping from 'polygon-clipping';
 import { isProvisionalPad } from '../housing/starterHomes';
 import { placedArchitecture } from '../housing/architecture';
-import { makeTerrain } from '../render3d/terrain';
+import { GRADED_KINDS, makeTerrain } from '../render3d/terrain';
+import { chooseEntryFace, type EntrySite } from '../render3d/entryWalk';
+import { on, wallsOf, type ModeledEntry } from './architecture/kit';
+import type { XY } from '../render3d/walkGrading';
 import { point2274To3857 } from '../api/parcelTopo';
 import type { Element } from '../../../engine/types';
 import { isConstraintSource, type ConstraintSource } from '../api/sfV1Plan';
@@ -122,6 +125,7 @@ export function buildMassingData(
     /** The parcel's surveyed elevations (api/parcelTopo): the scene stands on them. */
     topo?: import('../api/parcelTopo').ParcelTopo | null;
     parcelRing?: number[][];
+    pedestrianFrontage?: number[][];
     suppressIllustrativeGarageRamps?: boolean;
     envelopeRing?: number[][];
     /** Where the route to the street breaks: the end of the drive and the street edge it does not reach (EPSG:3857). */
@@ -206,6 +210,7 @@ export function buildMassingData(
   /** The surveyed ground under the plan, in this model's frame; null or absent where the parcel has no survey. */
   /** Buildings that are one structure and so stand on one floor level, by id. */
   structures?: string[][];
+  entrySite?: EntrySite;
   terrain?: import('../render3d/terrain').Terrain | null;
   /** Explicit proposed surface and controls for a reference render. Never a solver input. */
   referenceGrade?: import('../render3d/terrain').ReferenceGradeControls;
@@ -456,8 +461,25 @@ export function buildMassingData(
       else structures.push([b.id, big[j]!.id]);
     }
   });
+  const asXY=(p:number[]):XY=>[p[0]!,p[1]!];
+  const parcelLocal = (ground?.parcelRing??[]).map(p=>asXY(m(p)));
+  const mappedFrontage = (ground?.pedestrianFrontage??[]).map(p=>asXY(m(p)));
+  const inPolygons = (ps:MassingPolygon[])=>ps.map(p=>({polygon:p.polygon.map(r=>r.map(asXY)),...(p.kind?{kind:p.kind}:{})}));
+  const builtPolys=inPolygons(polygons.filter(p=>p.building&&!p.siteSurface));
+  const hazardPolys=inPolygons(polygons.filter(p=>p.hazard||p.stormwaterRole));
+  const vehiclePolys=inPolygons(polygons.filter(p=>!p.building&&!p.hazard&&GRADED_KINDS.includes(p.kind??'')));
+  const wantsEntry = !!ground?.topo && mappedFrontage.length>=2 && parcelLocal.length>=3;
+  const entryFaces = new Map(wantsEntry?buildings.flatMap(el=>{
+    if(buildingUse(el)!=='apartments'||garageOf(el)||deckUnder(el))return [];
+    const r=el.geometry.coordinates[0]?.map(m);
+    if(!r)return [];
+    const faces=wallsOf([r]).map((w,index)=>({index,at:on(w,w.len/2),normal:w.n,length:w.len}));
+    const face=chooseEntryFace(faces,parcelLocal,mappedFrontage,[...builtPolys,...hazardPolys,...vehiclePolys]);
+    return face==null?[]:[[el.id,face] as const];
+  }):[]);
   const draw = (scale: number) => {
     const slabs: RenderSlab[] = [], windows: RenderWindow[] = [], roofs: RenderWindow[] = [];
+    const entries: { id:string;door:ModeledEntry }[]=[];
     const shrubs: Array<[number, number, number]> = [];
     const authoredHomes: string[] = [];
     const portfolioExteriors: PlacedExterior[] = [];
@@ -509,7 +531,9 @@ export function buildMassingData(
             ...buildings.filter(b => buildingUse(b) === 'amenity' && !propertiesOutdoor(b) &&
               (deckUnder(b)?.id ?? null) === pool.garageId).flatMap(outlinePoints),
             ...hostedPoolFaces.filter(b => b.deck === pool.garageId).flatMap(b => b.points)] : clubhouses,
+          ...(entryFaces.has(el.id) ? { siteEntryFace: entryFaces.get(el.id)! } : {}),
           hosted: properties?.groundFloorUse === 'amenity' });
+      if (use==='apartments'&&!garage&&!deck&&'entry' in a&&a.entry) entries.push({id:el.id,door:a.entry});
       if (deck) {
         // it stands on the garage's deck, not on the ground under it
         for (const sl of a.slabs) for (const r of sl.polygon) for (const q of r) q[2] = (q[2] ?? 0) + deck.deckM;
@@ -696,14 +720,14 @@ export function buildMassingData(
         }
       }
     }
-    return { slabs, windows, roofs, shrubs, authoredHomes, portfolioExteriors, homeModelIssues };
+    return { slabs, windows, roofs, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, entries };
   };
   const debug = typeof window !== 'undefined' && !!(window as unknown as { __renderDebug?: boolean }).__renderDebug;
   const t0 = debug ? performance.now() : 0;
   let model = draw(1);
   if (debug) console.info(`[time] buildings drawn once in ${Math.round(performance.now() - t0)} ms: ${model.slabs.length} solids, ${model.roofs.length} flats, ${model.windows.length} panes, ${buildings.length} buildings`);
   for (let scale = 1.5; model.windows.length + model.roofs.length + model.slabs.length > MAX_WINDOWS * 4 && scale <= 6; scale *= 1.5) model = draw(scale);
-  const { slabs, windows, roofs, shrubs, authoredHomes, portfolioExteriors, homeModelIssues } = model;
+  const { slabs, windows, roofs, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, entries: apartmentEntries } = model;
   if (debug) console.info(`[time] buildings settled at ${Math.round(performance.now() - t0)} ms: ${slabs.length} solids, ${roofs.length} flats, ${windows.length} panes`);
   // walks and curbs follow the plan's own shapes
   const walks: Array<{ id: string; path: number[][]; widthM: number; strip: boolean }> = [];
@@ -921,7 +945,12 @@ export function buildMassingData(
     if (line.length < 2 || !line.every(q => Array.isArray(q) && typeof q[0] === 'number')) continue;
     retainingWalls.push({ id: el.id, path: line.map(q => m(point2274To3857(q))), heightM: p.wallHeightFt * 0.3048 });
   }
-  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, fromLocal: (p: number[]) => frame.fromFeet([p[0]! / 0.3048, p[1]! / 0.3048]), ...(ground?.parcelRing && ground.parcelRing.length >= 3 ? { parcelRing: ground.parcelRing.map(m) } : {}), origin: { latDeg, lonDeg }, structures, terrain, ...(referenceGrade ? { referenceGrade } : {}),
+  return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, fromLocal: (p: number[]) => frame.fromFeet([p[0]! / 0.3048, p[1]! / 0.3048]), ...(ground?.parcelRing && ground.parcelRing.length >= 3 ? { parcelRing: ground.parcelRing.map(m) } : {}), origin: { latDeg, lonDeg }, structures, terrain,
+    ...(terrain && parcelLocal.length>=3 && (mappedFrontage.length>=2||apartmentEntries.length) ? { entrySite: {
+      parcel:parcelLocal,frontage:mappedFrontage,entries:apartmentEntries,buildings:builtPolys,hazards:hazardPolys,
+      vehicles:inPolygons(polygons.filter(p=>!p.building&&!p.hazard&&GRADED_KINDS.includes(p.kind??'')
+        &&(!p.id?.startsWith('illustration:street-connection')||p.ramp?.toward))),
+    }} : {}), ...(referenceGrade ? { referenceGrade } : {}),
     ...(Object.keys(padElevationFt).length ? { padElevationFt } : {}), ...(retainingWalls.length ? { retainingWalls } : {}),
     ...(referenceCurbRuns.length ? { referenceCurbRuns } : {}),
     ...(referenceLawnRing ? { referenceLawnRing } : {}),

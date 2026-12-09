@@ -117,7 +117,10 @@ export interface WindowSpec {
   daylightRecess?: { wall?: Mat; mullionWidth: number; setback: number };
 }
 
+export interface ModeledEntry { at: V2; normal: V2; z: number }
+
 export interface Architecture {
+  entry?: ModeledEntry;
   /** Extruded parts: walls, foundations, frames, porches, balconies, posts. */
   slabs: RenderSlab[];
   /** Glass. */
@@ -149,6 +152,8 @@ const GARAGE_VOID = mat(34, 36, 40);
 const GARAGE_CONCRETE = mat(172, 170, 164, 'concrete');
 
 export class Kit {
+  entry?: ModeledEntry;
+  markSiteEntry(w: Wall, s: number, z: number) { this.entry = { at: on(w, s), normal: w.n, z }; }
   slabs: RenderSlab[] = [];
   glass: RenderWindow[] = [];
   flats: RenderWindow[] = [];
@@ -659,7 +664,7 @@ export class Kit {
   }
 
   done(): Architecture {
-    return { slabs: this.slabs, glass: this.glass, flats: this.flats, shrubs: this.shrubs };
+    return { slabs: this.slabs, glass: this.glass, flats: this.flats, shrubs: this.shrubs, ...(this.entry ? { entry: this.entry } : {}) };
   }
 }
 

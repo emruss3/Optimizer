@@ -72,12 +72,31 @@ export function cutGround(geometry: THREE.BufferGeometry, cuts: SurfaceCut[]): T
   };
   const crosses = (a: Pick<SurfaceCut, 'x0' | 'x1' | 'y0' | 'y1'>, b: SurfaceCut) =>
     a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+  // Street walks can contribute hundreds of narrow cut pieces. Query
+  // nearby pieces for each ground triangle, preserving the clipping order.
+  const size=6, buckets = cuts.length < 48 ? null : new Map<number,number[]>();
+  const key = (x:number,y:number) => x*100003+y;
+  if(buckets) cuts.forEach((c,idx)=>{
+    for(let x=Math.floor(c.x0/size);x<=Math.floor(c.x1/size);x++)
+      for(let y=Math.floor(c.y0/size);y<=Math.floor(c.y1/size);y++){
+        const k=key(x,y), row=buckets.get(k);
+        if(row)row.push(idx);else buckets.set(k,[idx]);
+      }
+  });
+  const near = (b:Pick<SurfaceCut,'x0'|'x1'|'y0'|'y1'>)=>{
+    if(!buckets)return cuts;
+    const out=new Set<number>();
+    for(let x=Math.floor(b.x0/size);x<=Math.floor(b.x1/size);x++)
+      for(let y=Math.floor(b.y0/size);y<=Math.floor(b.y1/size);y++)
+        for(const i of buckets.get(key(x,y))??[])out.add(i);
+    return [...out].sort((a,b)=>a-b).map(i=>cuts[i]!);
+  };
   const count = index?.count ?? pos.count;
   for (let n = 0; n + 2 < count; n += 3) {
     const vs = [n, n + 1, n + 2].map(i => index?.getX(i) ?? i);
     const triangle = bounded(vs.map((v, i) => [...xy(v), Number(i === 0), Number(i === 1), Number(i === 2)]));
     let polygons = [triangle];
-    for (const cut of cuts) {
+    for (const cut of near(triangle)) {
       if (!polygons.length) break;
       if (!crosses(triangle, cut)) continue;
       const remain: typeof polygons = [];

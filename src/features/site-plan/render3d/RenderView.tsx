@@ -58,6 +58,7 @@ export interface RenderViewProps {
   parcelRing?: number[][] | undefined;
   neighbors?: import('../api/neighbors').PlannerNeighbors | null | undefined;
   edgeClassifications?: EdgeClassification[] | undefined;
+  pedestrianFrontage?: number[][] | undefined;
   scene: DrawingScene;
   /** The buildable envelope, EPSG:3857: drawn on the ground in the review view. */
   envelopeRing?: number[][] | undefined;
@@ -120,7 +121,7 @@ function placePool<T extends { building: string; threshold: number[] }>(anchors:
   return rest.sort((a, b) => Math.hypot((a.threshold[0] ?? 0) - (mine[0] ?? 0), (a.threshold[1] ?? 0) - (mine[1] ?? 0)) - Math.hypot((b.threshold[0] ?? 0) - (mine[0] ?? 0), (b.threshold[1] ?? 0) - (mine[1] ?? 0)));
 }
 
-export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onOpenSection, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
+export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, pedestrianFrontage, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onOpenSection, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
   // Two ways to see the plan. Review, the default, is for reading it: the proposal stands out, the
   // parcel, the envelope and the access are marked. Rendering is for showing it, and Present uses it.
   // The look 3D opens on: the user's explicit choice this session, else the default (handoff 11-27).
@@ -145,6 +146,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     () => {
       const massing = buildMassingData(elements, {
         ...(parcelRing ? { parcelRing } : {}),
+        ...(pedestrianFrontage ? { pedestrianFrontage } : {}),
         ...(envelopeRing ? { envelopeRing } : {}),
         ...(accessBreak ? { accessBreak } : {}),
         ...(neighbors?.buildings ? { contextBuildings: neighbors.buildings } : {}),
@@ -158,7 +160,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       });
       return referenceStudy?.decorate(massing) ?? massing;
     },
-    [elements, parcelRing, envelopeRing, accessBreak, neighbors, edgeClassifications, scene, archStyle, topo, referenceStudy, suppressIllustrativeGarageRamps],
+    [elements, parcelRing, envelopeRing, accessBreak, neighbors, edgeClassifications, pedestrianFrontage, scene, archStyle, topo, referenceStudy, suppressIllustrativeGarageRamps],
   );
 
   // dev only: the 3D's own earthwork, to check it against the Grading view and the pro forma (owner, 12-08: tie-out)
@@ -1237,10 +1239,29 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     lastShot.current = { shot: 'frontage', basis: 'Grading detail: mapped street, sidewalk crossing and modeled driveway throat',
       position: eye, target: [x, y, z], fovDeg: 42 };
     setSightNote(null);
-    setShotNote('Concept frontage grades only. The continuous route to the building entry is not evaluated.');
+    setShotNote('Modeled driveway crossing. See Grade evidence for the separate protected building walks.');
     setShotStamp(s => s + 1);
     r.controls.update();
     r.request();
+  };
+  const frameWalk = (walk: import('./walkGrading').FinishedWalk) => {
+    const r=rig.current;
+    const a=walk.stations[0], b=walk.stations[Math.min(walk.stations.length-1, Math.max(1, Math.floor(walk.stations.length/4)))];
+    if(!r||!a||!b||groundBasis!=='proposed')return;
+    const span=Math.max(5,Math.min(18,Math.hypot(b.at[0]-a.at[0],b.at[1]-a.at[1])));
+    const dx=b.at[0]-a.at[0],dy=b.at[1]-a.at[1],len=Math.hypot(dx,dy)||1;
+    const target:[number,number,number]=[(a.at[0]+b.at[0])/2,(a.at[1]+b.at[1])/2,(a.z+b.z)/2];
+    const [x,y,z]=target;
+    const eye:[number,number,number]=[x+span*(dx*.75-dy*.55)/len,y+span*(dy*.75+dx*.55)/len,z+span*.8];
+    pushPose();
+    checkToken.current++;
+    r.camera.fov=42;lift.current=1;
+    if(canvas.current)lens(r.camera,canvas.current.clientWidth,canvas.current.clientHeight);
+    r.camera.position.set(eye[0],eye[2],-eye[1]);r.controls.target.set(x,z,-y);
+    r.controls.minDistance=2;r.controls.maxPolarAngle=Math.PI/2;r.controls.update();
+    lastShot.current={shot:walk.kind==='entry'?'approach':'frontage',basis:'Graded concept walk',position:eye,target,fovDeg:42};
+    setSightNote(null);setShotNote(walk.id.startsWith('landing-')?'Door landing only · no continuous route shown.':'Finished concept walk on the shared grading surface.');
+    setShotStamp(s=>s+1);r.request();
   };
   const ft = (n: number) => `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })} ft`;
   return (
@@ -1363,8 +1384,16 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           {gradeModel.grading && <p className="mt-2">Concept maximum cut {ft(gradeModel.grading.deepest_cut_ft)} · fill {ft(gradeModel.grading.deepest_fill_ft)} · {gradeModel.walls?.length ?? 0} modeled wall segments.</p>}
           {gradeModel.pavementHeightAt && gradeModel.grading && groundBasis === 'proposed' &&
             data.polygons.some(p => !p.building && (p.kind === 'parking' || p.kind === 'parking-bay')) &&
-            <p className="mt-2" data-testid="court-grade-evidence">Parking court: {gradeModel.grading.graded_slope_pct}% modeled drainage slope before any street transition. The paving, stall markings and vehicles use that same finished surface. Accessible stalls and routes have not been checked for grade.</p>}
-          {frontageDrive && groundBasis === 'proposed' && <p className="mt-2">Mapped frontage crossing: {Math.round(frontageDrive.maxGrade * 1000) / 10}% maximum on the modeled driveway segment. The building entry route has not been checked.</p>}
+            <p className="mt-2" data-testid="court-grade-evidence">Parking court: {gradeModel.grading.graded_slope_pct}% modeled drainage slope before any street transition. The paving, stall markings and vehicles use that same finished surface. Accessible stalls are not evaluated by this court measurement.</p>}
+          {frontageDrive && groundBasis === 'proposed' && <p className="mt-2">Mapped frontage crossing: {Math.round(frontageDrive.maxGrade * 1000) / 10}% maximum on the modeled driveway segment.</p>}
+          {groundBasis === 'proposed' && (gradeModel.finishedWalks?.length || gradeModel.entries?.length || gradeModel.frontageWalkGaps) ? <section className="mt-2 border-t pt-2" data-testid="finished-walking-surfaces">
+            <p className="font-semibold">Graded walks · concept</p>
+            {gradeModel.entries?.map(e=><p key={e.id}>{buildingLabel(e.id)} · {e.state==='connected' && e.walk
+              ? `Protected route to mapped frontage · ${e.walk.maxRunningPct.toFixed(1)}% running · ${e.walk.maxCrossPct.toFixed(1)}% cross`
+              : e.reason}{(e.walk??e.landing)&&<> <button type="button" className="underline" data-testid="camera-graded-entry" onClick={()=>frameWalk((e.walk??e.landing)!)}>View {e.walk?'walk':'landing'}</button></>}</p>)}
+            {gradeModel.finishedWalks?.filter(w=>w.kind!=='entry').map(w=><p key={w.id}>{w.kind==='public'?'Street sidewalk':'Mapped frontage sidewalk'} · {w.maxRunningPct.toFixed(1)}% running · {w.maxCrossPct.toFixed(1)}% cross · no modeled steps <button type="button" className="underline" data-testid="camera-graded-sidewalk" onClick={()=>frameWalk(w)}>View sidewalk</button></p>)}
+            {!!gradeModel.frontageWalkGaps&&<p className="font-medium text-amber-900">Frontage gap remains at an unsupported tie.</p>}
+          </section>:null}
           <p className="mt-1 text-slate-600">Use Section and Grading for the terrain profiles and takeoffs.</p>
         </>}
       </aside>}

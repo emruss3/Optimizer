@@ -11,7 +11,7 @@ const COPING = 0.06;
 
 /** Infill apartment elevations. The shell follows the plan rings, including courtyards. */
 export function infillBlock(
-  k: Kit, rings: number[][][], height: SceneHeight, access: V2[], frontage: V2[], masonry: boolean, bayScale: number, hostedAmenity = false,
+  k: Kit, rings: number[][][], height: SceneHeight, access: V2[], frontage: V2[], masonry: boolean, bayScale: number, hostedAmenity = false, siteEntryFace?: number,
 ): boolean {
   const outer = rings[0];
   const loops = rings.map((ring, i) => ringWalls(ring, i > 0));
@@ -21,7 +21,7 @@ export function infillBlock(
   if (!outer || !streetWalls || streetWalls.length < 3 || top < 2.6 || levels.some((z, i) => z - (levels[i - 1] ?? 0) < 2.35)) return false;
   const p = blockPalette(masonry ? 'urban-brick' : 'infill', k.seed);
   const onStreet = frontage.length ? frontOf(streetWalls, frontage) : null;
-  const entry = onStreet?.dist != null ? onStreet.index : frontOf(streetWalls, access).index;
+  const entry = siteEntryFace ?? (onStreet?.dist != null ? onStreet.index : frontOf(streetWalls, access).index);
   const parapet = 0.62;
   const roof = top - parapet - COPING;
   k.lite = bayScale > 1.6;
@@ -84,7 +84,8 @@ export function infillBlock(
           section(first, last, openingTop, head, finish);
           if (lobby) {
             const fit = [2.8, 1.8].find(depth => roomViewFits(w, { left: first, right: last, depth }, rings));
-            storefront(k, w, first, last, bottom, openingTop, p, fit ?? 0.32, reachOf(w, access, s));
+            k.markSiteEntry(w, s, bottom);
+            storefront(k, w, first, last, bottom, openingTop, p, fit ?? 0.32, siteEntryFace == null ? reachOf(w, access, s) : null, siteEntryFace != null);
           } else {
             const paired = !masonry && !balcony && !amenityBay && width >= 1.9;
             const pier = 0.18;
@@ -158,7 +159,7 @@ export function infillBlock(
   return true;
 }
 
-function storefront(k: Kit, w: Wall, a: number, b: number, z0: number, z1: number, p: BlockPalette, depth: number, walkTo: number | null): void {
+function storefront(k: Kit, w: Wall, a: number, b: number, z0: number, z1: number, p: BlockPalette, depth: number, walkTo: number | null, protectedEntry = false): void {
   const s = (a + b) / 2, f = 0.055;
   const frame = FRAME_SETBACK;
   const transom = Math.min(z0 + 2.15, z1 - 0.26);
@@ -177,7 +178,7 @@ function storefront(k: Kit, w: Wall, a: number, b: number, z0: number, z1: numbe
   for (const offset of [-0.14, 0.14]) k.post(w, s + offset, frame + 0.11, z0 + 0.88, 0.46, 0.027, mat(189, 181, 166));
   k.box(w, a - 0.1, b + 0.1, 0, 0.69, 0.02, z0 - 0.02, p.slab);
   const pavedApproach = walkTo != null && walkTo > 1.9 && walkTo <= 14;
-  k.approach(w, s, 0.69, pavedApproach ? walkTo : 1.93, Math.min(1.85, b - a), z0, 'walk', p.slab, pavedApproach ? 0.305 : 0.211);
+  if (!protectedEntry) k.approach(w, s, 0.69, pavedApproach ? walkTo : 1.93, Math.min(1.85, b - a), z0, 'walk', p.slab, pavedApproach ? 0.305 : 0.211);
   // Flush stone threshold, door hardware, and a metal fascia return at the canopy.
   k.box(w, a, b, -0.16, 0.08, z0 - 0.025, 0.025, p.slab);
   k.box(w, a - 0.24, b + 0.24, 1.385, 1.445, z1 + 0.039, 0.24, p.cap);

@@ -267,11 +267,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // the access break the 3D view draws (set where it is computed, below): the shared model reads it at build time
   const routeBreakRef = useRef<ReturnType<typeof accessBreak> | null>(null);
   // the parcel's street frontage in the 3D model's local metres: where an infill home's services meet the public mains
-  const frontageLocal = useCallback((data: { toLocal: (p: number[]) => number[] }): Array<Array<[number, number]>> => {
+  const pedestrianFrontage = useMemo(() => {
     const g = frontage?.primary?.geom_2274 as { type?: string; coordinates?: number[][] } | undefined;
-    if (!g || g.type !== 'LineString' || !g.coordinates || g.coordinates.length < 2) return [];
-    try { return [line2274To3857(g.coordinates as never).map(p => { const q = data.toLocal(p as number[]); return [q[0] ?? 0, q[1] ?? 0] as [number, number]; })]; } catch { return []; }
+    if (frontage?.landlocked || !g || g.type !== 'LineString' || !g.coordinates || g.coordinates.length < 2) return undefined;
+    try { return line2274To3857(g.coordinates as never) as number[][]; } catch { return undefined; }
   }, [frontage]);
+  const frontageLocal = useCallback((data: { toLocal: (p: number[]) => number[] }): Array<Array<[number, number]>> =>
+    pedestrianFrontage ? [pedestrianFrontage.map(p => { const q = data.toLocal(p); return [q[0]!, q[1]!]; })] : [], [pedestrianFrontage]);
   const frontageRef = useRef<ParcelFrontage | null>(null);
   frontageRef.current = frontage;
   // WO3: the massing program (composition directive + rationale). Brief-first
@@ -4554,6 +4556,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const envelopeRing = envelopeMeters?.coordinates?.[0];
     return buildMassingData(displayElements, {
       style: archStyle,
+      ...(pedestrianFrontage ? { pedestrianFrontage } : {}),
       ...(parcelRing ? { parcelRing } : {}),
       ...(envelopeRing ? { envelopeRing } : {}),
       ...(routeBreakRef.current ? { accessBreak: routeBreakRef.current } : {}),
@@ -4564,7 +4567,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       treePoints: scene.landscape.trees.map(t => ({ at: scene.frame.fromFeet(t.at), radiusM: t.radiusFt * 0.3048 })),
       ...(topo ? { topo } : {}),
     });
-  }, [scene, displayElements, neighbors, archStyle, topo, parcel, envelopeMeters, edgeClassifications]);
+  }, [scene, displayElements, neighbors, archStyle, topo, parcel, envelopeMeters, edgeClassifications, pedestrianFrontage]);
   // The Profile tab's designed streets (audit 99ebcc9, item 3): the same grading the 3D view and the section stand on
   // (terrain gradeMassingSite on this model), listed station by station with its checks, for this plan revision.
   const [designedStreets, setDesignedStreets] = useState<{ revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[]; earthwork?: import('./render3d/streetProfileReport').Earthwork | null } | null>(null);
@@ -6906,6 +6909,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 envelope={envelopeMeters ?? undefined}
                 neighbors={neighbors}
                 edgeClassifications={edgeClassifications}
+                pedestrianFrontage={pedestrianFrontage}
                 scene={homePreviewScene ?? scene}
                 selectedId={sceneSelectedIds.length === 1 ? sceneSelectedIds[0] : null}
                 onSelect={scene ? (id => {

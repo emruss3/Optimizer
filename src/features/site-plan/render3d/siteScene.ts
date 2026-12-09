@@ -808,6 +808,14 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // (render3d/terrain), each building level on its pad. A building, a neighbour's building and a
   // car are raised whole; every other part is laid over the ground point by point.
   const grade = gradeMassingSite(data);
+  const walks = !opts.existingGround && !opts.flatDisplayGround ? grade?.finishedWalks ?? [] : [];
+  const onGradedWalk = (x:number,y:number,clearance=0) => walks.some(w=>{
+    const [a,b,c,d]=w.bounds;
+    if(x<a-clearance||x>b+clearance||y<c-clearance||y>d+clearance)return false;
+    return w.heightAt(x,y)!=null||(w.near(x,y)?.distanceM??Infinity)<w.widthM/2+clearance;
+  });
+  const builtWalks = new Set(walks.filter(w=>w.kind==='public').map(w=>w.id));
+  const managedEntries = new Set(grade?.entries?.map(e=>e.id)??[]);
   const frontage = !opts.existingGround && !opts.flatDisplayGround ? grade?.frontage : undefined;
   const courtAt = !opts.existingGround && !opts.flatDisplayGround &&
     data.polygons.some(p => !p.building && (p.kind === 'parking' || p.kind === 'parking-bay')) ? grade?.pavementHeightAt : undefined;
@@ -927,6 +935,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       return { ...s, approach: { ...approach, pavement: GROUND.pavement } };
     return approach === s.approach ? s : { ...s, approach };
   });
+  const walkCuts = walks.flatMap(w => w.triangles.map(t => {
+    const [x0,x1,y0,y1]=t.bounds;
+    return {x0,x1,y0,y1,edges:t.pts.map((a,i)=>{
+      const b=t.pts[(i+1)%3]!;
+      return (x:number,y:number)=>(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);
+    })};
+  }));
   const cuts = slabs.flatMap(s => {
     const cut = s.approach && approachCut(s.approach, joinedWalks.has(s) || joinedAprons.has(s) ? 0 : undefined);
     return cut ? [cut] : [];
@@ -978,8 +993,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // under an approach slab nothing else is drawn: the lawn, a driveway, or the plan's own walk at the same height
     // (two coincident surfaces shadow each other black in Cycles: The Lanes front entry, 11-30)
     const groundSheet = owner === 'ground' || key === 'grass|flat' || key === 'soil|flat' || (key === 'mulch|flat' && owner.startsWith('stormwater:')) || key.endsWith('|fringe');
-    if ((cuts.length || poolCuts.length) && (groundSheet || owner.startsWith('driveway:') || walkSurface || /^pavement:.*(path|walk)/i.test(owner))) {
-      const clipped = cutGround(painted, groundSheet ? [...cuts, ...poolCuts] : owner.startsWith('driveway:') ? apronCuts : cuts);
+    if ((cuts.length || poolCuts.length || walkCuts.length) && (groundSheet || owner.startsWith('driveway:') || walkSurface || /^pavement:.*(path|walk)/i.test(owner))) {
+      const clipped = cutGround(painted, groundSheet ? [...cuts, ...poolCuts, ...walkCuts] : owner.startsWith('driveway:') ? apronCuts : cuts);
       if (clipped !== painted) painted.dispose();
       painted = clipped;
       if (!painted.getAttribute('position').count) { painted.dispose(); return; }
@@ -1099,7 +1114,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const standing: Array<[number, number, number]> = data.trees
     .map(t => [t.position[0] ?? 0, t.position[1] ?? 0, t.radiusM ?? 2.8] as [number, number, number])
     // the site's own trees never stand on a drive, a parking area or a street
-    .filter(([x, y]) => onSite(x, y) && !onPavement(x, y));
+    .filter(([x, y]) => onSite(x, y) && !onPavement(x, y) && !onGradedWalk(x,y,.45));
   // how far from the middle of the site a neighbour is still drawn with its windows and roof
   const detailReach = Math.max(110, data.extent * 0.95);
   const FAR_WALLS: RGBA[] = [[206, 196, 176, 255], [186, 180, 170, 255], [150, 104, 88, 255], [198, 192, 184, 255], [164, 170, 172, 255], [214, 206, 188, 255]];
@@ -1329,7 +1344,17 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       }
     });
   }
+  for (const walk of walks) {
+    owner = `graded-walk:${walk.id}`;
+    const xyz=walk.triangles.flatMap(t=>t.pts.flat());
+    const mesh=new THREE.BufferGeometry();
+    mesh.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+    mesh.setAttribute('uv',new THREE.Float32BufferAttribute(walk.triangles.flatMap(t=>t.pts.flatMap(p=>[p[0],p[1]])),2));
+    mesh.computeVertexNormals();
+    put('concrete|flat',mesh,WALK,true);
+  }
   for (const [index, w] of data.walks.entries()) {
+    if (builtWalks.has(w.id??'') || (managedEntries.has(String(w.id).replace(/:\d+$/, '')) && walks.length)) continue;
     owner = `walk:${w.id ?? index}`;
     // the walk around a building is laid level with its floor, not over the ground's lattice (owner, 12-03, 2700
     // Charlotte Ave: "We need to clean up the sidwalks so that they are flat"); terrain gradeMassingSite levels the
@@ -1687,7 +1712,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     owner = `front-island:${k}`;
     put('mulch|flat', mulchMound(x, y, r, 7919 * (k + 1), opts.flatDisplayGround ? groundZ : yardZ), [226, 214, 201, 255]);
   });
-  const plantedShrubs = [...data.shrubs, ...garden.filter(p => p.kind === 'shrub').map(p => p.spot), ...foundation.shrubs].filter(([x, y]) => onSite(x, y));
+  const plantedShrubs = [...data.shrubs, ...garden.filter(p => p.kind === 'shrub').map(p => p.spot), ...foundation.shrubs].filter(([x,y,r]) => onSite(x,y)&&!onGradedWalk(x,y,r*1.3));
   const foreground: ForegroundObstacle[] = opts.review ? [] : plantedShrubs.map(([x, y, r]) => [x, y, r * 1.7]);
   const parking = paved.filter(p => p.kind === 'parking' || p.kind === 'parking-bay' || p.kind === 'driveway');
   const supported = (x: number, y: number) => parking.some(p =>
@@ -1873,12 +1898,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const crownG = crown();
       const leavesM = surfaces.foliage(opacity) as THREE.MeshStandardMaterial;
       leavesM.vertexColors = true;
-      const canopy = new THREE.InstancedMesh(crownG, leavesM, Math.max(1, data.trees.length));
-      canopy.count = data.trees.length;
-      data.trees.forEach((t, i) => {
-        const R = (t.radiusM ?? 2.8) * 0.84;
+      const canopy = new THREE.InstancedMesh(crownG, leavesM, Math.max(1, standing.length));
+      canopy.count = standing.length;
+      standing.forEach(([x,y,r],i) => {
+        const R = r * 0.84;
         q.setFromAxisAngle(up, (i * 2.399) % (Math.PI * 2));
-        canopy.setMatrixAt(i, m4.compose(new THREE.Vector3(t.position[0], t.position[1], R * 1.7), q, new THREE.Vector3(R, R, R * 1.05)));
+        canopy.setMatrixAt(i, m4.compose(new THREE.Vector3(x,y,R * 1.7), q, new THREE.Vector3(R, R, R * 1.05)));
         canopy.setColorAt(i, linear([100, 140, 70]));
       });
       canopy.castShadow = true;

@@ -67,7 +67,7 @@ export function buildArchitecture(
   // an existing house the record draws with more corners than four
   if (use === 'existing') { cottage(plain, rings, height); return plain.done(); }
   if (use === 'apartments' && (style === 'infill' || style === 'urban-brick')) {
-    if (infillBlock(plain, rings, height, pavement, frontage, style === 'urban-brick', bayScale, amenity?.hosted)) return plain.done();
+    if (infillBlock(plain, rings, height, pavement, frontage, style === 'urban-brick', bayScale, amenity?.hosted, amenity?.siteEntryFace)) return plain.done();
   }
   block(plain, rings, use === 'house' || use === 'townhome' ? 'other' : use, height, pavement, style, bayScale, { ...amenity, frontage });
   return plain.done();

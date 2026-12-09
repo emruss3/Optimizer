@@ -1,0 +1,236 @@
+import polygonClipping from 'polygon-clipping';
+import { pointInPolygon } from '../scene/frame';
+import type { ModeledEntry } from '../ui/architecture/kit';
+import { distance, fitSidewalk, PROTECTED_WALK_M, sampleWalk, sectionWalk, SITE_WALK_GRADE, towards, WALK_CROSS_GRADE,
+  type FinishedWalk, type XY } from './walkGrading';
+
+type Polygon = polygonClipping.Polygon;
+type Paving = { polygon: Polygon; kind?: string };
+export interface EntryCheck { id: string; state: 'connected' | 'blocked'; reason: string; walk?: FinishedWalk; landing?: FinishedWalk }
+export interface EntryWalkingPlan { walks: FinishedWalk[]; entries: EntryCheck[]; frontageGaps: number }
+export interface EntrySite {
+  parcel: XY[];
+  frontage: XY[];
+  entries: { id: string; door: ModeledEntry }[];
+  buildings: Paving[];
+  hazards: Paving[];
+  vehicles: Paving[];
+}
+const half=PROTECTED_WALK_M/2, landingM=PROTECTED_WALK_M+.06;
+const axis=(p:XY,n:XY,t:number,b=0):XY=>[p[0]+n[0]*t-n[1]*b,p[1]+n[1]*t+n[0]*b];
+const contains=(p:XY,polys:readonly Paving[])=>polys.some(o=>pointInPolygon(...p,o.polygon));
+const area=(p: Polygon) => p.reduce((s,r,i)=>s+(i?-1:1)*Math.abs(r.reduce((a,q,j)=>{
+  const b=r[(j+1)%r.length]!;
+  return a+q[0]*b[1]-q[1]*b[0];
+},0))/2,0);
+const ring=(pts:XY[])=>[...pts,pts[0]!];
+const landArea=(door:ModeledEntry):Polygon=>[ring([axis(door.at,door.normal,.02,-half),axis(door.at,door.normal,landingM,-half),
+  axis(door.at,door.normal,landingM,half),axis(door.at,door.normal,.02,half)])];
+const overlaps=(a:Polygon,b:Polygon)=>polygonClipping.intersection(a,b).some(p=>area(p)>.004);
+
+/** Verify the *whole* concrete footprint, including the outside of bends;
+ * a clear centerline is not a protected walk. */
+const clearMesh=(walk:FinishedWalk, parcel:Polygon, obstacles:readonly Paving[]) =>
+  walk.triangles.every(t=>{
+    const [a,b,c]=t.pts.map(p=>[p[0],p[1]] as XY) as [XY,XY,XY];
+    const shape=[ring([a,b,c])];
+    return !polygonClipping.difference(shape,parcel).some(p=>area(p)>.004)
+      && obstacles.every(o=>!overlaps(shape,o.polygon));
+  });
+
+/** Door illustration may favour the mapped street-facing facade only if its
+ * landing fits outside the drive. Indices match the building's outside ring. */
+export function chooseEntryFace(
+  walls: readonly { at: XY; normal: XY; length: number; index: number }[], parcel: XY[], frontage: XY[], obstacles: Paving[],
+) {
+  if(parcel.length<3||frontage.length<2)return undefined;
+  const targets=sampleWalk(frontage,4).map(p=>p.at);
+  return walls.flatMap(w=>{
+    if(w.length<3.9)return [];
+    const candidates=targets.filter(t=>(t[0]-w.at[0])*w.normal[0]+(t[1]-w.at[1])*w.normal[1]>2);
+    if(!candidates.length)return [];
+    // The shown door can be offset within its middle bay. Test a wider
+    // envelope than the minimum clear width before choosing the face.
+    const clear=[-.85,0,.85].every(i=> {
+      const landing=landArea({at:axis(w.at,w.normal,0,i),normal:w.normal,z:0});
+      return !polygonClipping.difference(landing,[parcel]).some(p=>area(p)>.004)&&!obstacles.some(o=>overlaps(landing,o.polygon));
+    });
+    return clear?[{ index:w.index, distance:Math.min(...candidates.map(t=>distance(t,w.at))) }]:[];
+  }).sort((a,b)=>a.distance-b.distance)[0]?.index;
+}
+
+function frontageWalks(site:EntrySite, baseline:(x:number,y:number)=>number,
+  crossing:(x:number,y:number)=>number|null):{walks:FinishedWalk[];gaps:number}{
+  const {parcel,frontage,vehicles,buildings,hazards}=site;
+  const points=sampleWalk(frontage,1);
+  if(points.length<2||parcel.length<3)return {walks:[],gaps:0};
+  // Reserve the strip just inside the mapped frontage. No sidewalk is drawn
+  // in a road lane or on a parcel selected merely because it was nearby.
+  const doc=(at:XY,i:number)=>{
+    const a=points[Math.max(0,i-1)]!.at,b=points[Math.min(points.length-1,i+1)]!.at;
+    const length=distance(a,b);
+    const n:XY=[(a[1]-b[1])/length,(b[0]-a[0])/length];
+    const contours=[axis(at,n,1.15), axis(at,n,-1.15)];
+    return contours.find(q=>pointInPolygon(...q,[parcel]))??null;
+  };
+  const line=points.map((p,i)=>doc(p.at,i));
+  const groups:XY[][]=[];let group:XY[]=[];
+  const accepted=(q:XY)=>{
+    if(!pointInPolygon(...q,[parcel])||contains(q,[...buildings,...hazards]))return false;
+    return !contains(q,vehicles) || crossing(...q)!=null;
+  };
+  const emit=()=>{if(group.length>1)groups.push(group);group=[];};
+  for(let i=0;i<line.length;i++){
+    const q=line[i];
+    const p=i?line[i-1]:null;
+    if(!q||!accepted(q)|| (p&&contains(towards(p,q,.5),vehicles)&&crossing(...towards(p,q,.5))==null)){emit();continue;}
+    group.push(q);
+  }
+  emit();
+  let unsupported=groups.length===1&&groups[0]?.length===line.length?0:Math.max(1,groups.length-1);
+  const walks=groups.flatMap((g,i)=>{
+    const datum=(x:number,y:number)=>crossing(x,y)??baseline(x,y);
+    const profile=fitSidewalk(g,datum);
+    const w=sectionWalk(`mapped-frontage-${i+1}`,'frontage',profile,PROTECTED_WALK_M,datum);
+    if(!w)return [];
+    // Never use profile smoothing to sneak a walk across an incompatible
+    // driveway. Retain the good portion on either side of a missing tie.
+    const segments:boolean[]=[];
+    for(let j=0;j<w.triangles.length;j+=2){
+      segments.push(w.triangles.slice(j,j+2).every(t=>{
+        const pts=t.pts.map(p=>[p[0],p[1]] as XY) as [XY,XY,XY],shape=[ring(pts)];
+        if(polygonClipping.difference(shape,[parcel]).some(p=>area(p)>.025))return false;
+        if([...hazards,...buildings].some(o=>overlaps(shape,o.polygon)))return false;
+        return !vehicles.some(v=>polygonClipping.intersection(shape,v.polygon).some(poly=>area(poly)>.005&&
+          poly[0]!.some(p=>{const old=crossing(...p), proposed=w.heightAt(...p);return old==null||proposed==null||Math.abs(old-proposed)>.022;})));
+      }));
+    }
+    if(segments.every(Boolean))return [w];
+    unsupported++;
+    const parts:FinishedWalk[]=[];
+    for(let j=0;j<segments.length;){
+      if(!segments[j]){j++;continue;}
+      let k=j+1;while(segments[k])k++;
+      // Retest the open ends, whose cross sections may have changed.
+      const part=sectionWalk(`${w.id}-${j}`,'frontage',profile.slice(j,k+1),PROTECTED_WALK_M,datum);
+      if(part&&clearMesh(part,[parcel],[...buildings,...hazards])&&part.stations.length>=3)parts.push(part);
+      j=k;
+    }
+    return parts;
+  });
+  return {walks,gaps:unsupported};
+}
+
+class Queue {
+  a:{i:number;cost:number}[]=[];
+  push(i:number,cost:number){let n=this.a.length;this.a.push({i,cost});while(n){const p=(n-1)>>1;if(this.a[p]!.cost<=cost)break;this.a[n]=this.a[p]!;n=p;}this.a[n]={i,cost};}
+  pop(){const at=this.a[0], last=this.a.pop();if(!last||!this.a.length)return at;let i=0;while(i*2+1<this.a.length){let c=i*2+1;if(c+1<this.a.length&&this.a[c+1]!.cost<this.a[c]!.cost)c++;if(this.a[c]!.cost>=last.cost)break;this.a[i]=this.a[c]!;i=c;}this.a[i]=last;return at;}
+}
+const offsets=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]] as const;
+
+function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(x:number,y:number)=>number, receiving: FinishedWalk) {
+  const stations=sampleWalk(path,.65);
+  const last=stations[stations.length-1];
+  if(!last)return null;
+  const turns=stations.filter(p=>p.turn).map(p=>p.s);
+  const allowance=[0];
+  for(let i=1;i<stations.length;i++){
+    const a=stations[i-1]!.s,b=stations[i]!.s;
+    const flat=b<=landingM+.001 || a>=last.s-.85 || turns.some(s=>a<s+.75&&b>s-.75);
+    allowance.push(allowance[i-1]!+(flat?0:(b-a)));
+  }
+  const run=allowance[allowance.length-1]!;
+  if(Math.abs(entryZ-endZ)>SITE_WALK_GRADE*.97*run)return null;
+  const profile=stations.map((p,i)=>({at:p.at,z:entryZ+(endZ-entryZ)*(run?allowance[i]!/run:0)}));
+  const w=sectionWalk(id,'entry',profile,PROTECTED_WALK_M,ground,receiving.heightAt);
+  if(!w||w.maxCrossPct>WALK_CROSS_GRADE*100+.02||w.maxRunningPct>SITE_WALK_GRADE*100+.02||w.maxAdjustmentM>1.8)return null;
+  // A crossing of continuous triangles can still hide a tiny lip if two
+  // independent profiles meet. Reject a join that doesn't share the finished
+  // datum to within 10 mm throughout the connection.
+  for(const t of w.triangles.slice(-10)){
+    for(const p of [...t.pts, t.pts.reduce((a,b)=>[a[0]+b[0]/3,a[1]+b[1]/3,a[2]+b[2]/3],[0,0,0])]){
+      const z=receiving.heightAt(p[0]!,p[1]!);
+      if(z!=null&&Math.abs(z-p[2]!)>.01)return null;
+    }
+  }
+  return w;
+}
+
+/** Grades the concept only when it can fit between actual model thresholds
+ * and mapped frontage without borrowing the drive or inventing a crossing. */
+export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number>,ground:(x:number,y:number)=>number,
+  publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null):EntryWalkingPlan{
+  const {walks:front, gaps:frontageGaps}=frontageWalks(site,publicGround,crossing);
+  const walks=[...front], entries:EntryCheck[]=[];
+  const {parcel,buildings,hazards,vehicles}=site;
+  if(parcel.length<3||!site.entries.length)return {walks,entries,frontageGaps};
+  const barriers=[...buildings,...hazards,...vehicles], limit=[parcel];
+  const pointFree=(p:XY)=>pointInPolygon(...p,limit)&&!contains(p,barriers);
+  const clearance=half+.12;
+  const wideFree=(p:XY)=>pointFree(p)&&Array.from({length:8},(_,i)=>i*Math.PI/4).every(a=>
+    pointFree([p[0]+clearance*Math.cos(a),p[1]+clearance*Math.sin(a)]));
+  const spanClear=(a:XY,b:XY)=>Array.from({length:Math.max(2,Math.ceil(distance(a,b)/.54))+1},(_,i)=>
+    towards(a,b,i/Math.max(2,Math.ceil(distance(a,b)/.54)))).every(wideFree);
+  const minX=Math.min(...parcel.map(p=>p[0])),minY=Math.min(...parcel.map(p=>p[1]));
+  const step=1.9, nx=Math.ceil((Math.max(...parcel.map(p=>p[0]))-minX)/step)+1, ny=Math.ceil((Math.max(...parcel.map(p=>p[1]))-minY)/step)+1;
+  const graph: XY[] = front.length&&nx*ny<18000?Array.from({length:nx*ny},(_,i)=>[minX+(i%nx)*step,minY+Math.floor(i/nx)*step]):[];
+  const free=graph.map(wideFree);
+  const terminal=front.flatMap(w=>w.stations.filter((_,i)=>i%3===1&&i>1&&i<w.stations.length-2).filter(p=>wideFree(p.at)).map(p=>({...p,receiving:w})));
+  for(const {id,door} of site.entries) {
+    const startZ=pads.get(id);
+    const reject=(reason:string,landing?:FinishedWalk)=>entries.push({id,state:'blocked',reason,...(landing?{landing}:{})});
+    if(startZ==null){reject('No model threshold elevation.');continue;}
+    const z=startZ+door.z, start=axis(door.at,door.normal,landingM);
+    const landing=sectionWalk(`landing-${id}`,'entry',[{at:door.at,z},{at:start,z}],PROTECTED_WALK_M);
+    if(!landing||!clearMesh(landing,limit,barriers)){reject('The door landing intersects vehicle pavement, a building or the site limit.');continue;}
+    const fail=(reason:string)=>{reject(reason,landing);walks.push(landing);};
+    if(!terminal.length||!graph.length){fail('No clear tie to a modeled walk along mapped public frontage.');continue;}
+    const scores=new Float64Array(graph.length).fill(Infinity), from=new Int32Array(graph.length).fill(-1), q=new Queue();
+    for(let i=0;i<graph.length;i++)if(free[i]&&distance(start,graph[i]!)<step*2.1&&spanClear(start,graph[i]!)){
+      scores[i]=distance(start,graph[i]!);q.push(i,scores[i]!);
+    }
+    let found:FinishedWalk|null=null;
+    for(let v=q.pop();v&&!found;v=q.pop()){
+      const {i,cost}=v;
+      if(cost!==scores[i])continue;
+      const here=graph[i]!;
+      for(const t of terminal){
+        if(distance(here,t.at)>step*1.7||!spanClear(here,t.at))continue;
+        const path:XY[]=[];
+        for(let j=i;j>=0;j=from[j]!)path.push(graph[j]!);
+        path.push(start);path.reverse();
+        path.push(t.at);
+        if(path.reduce((s,p,k)=>s+(k?distance(path[k-1]!,p):0),0)*SITE_WALK_GRADE<Math.abs(t.z-z))continue;
+        // Open stretches can run straight. Keep mandatory landing and
+        // preserve extra run where the grade budget needs it.
+        const shortcut:XY[]=[start];
+        for(let a=0;a<path.length-1;){
+          let b=path.length-1;
+          while(b>a+1&&!spanClear(path[a]!,path[b]!))b--;
+          shortcut.push(path[b]!);a=b;
+        }
+        for(const p of [shortcut,path.filter((b,j)=>j===0||j===path.length-1||Math.abs(
+          (b[0]-path[j-1]![0])*(path[j+1]![1]-b[1])-(b[1]-path[j-1]![1])*(path[j+1]![0]-b[0]))>.015)]){
+          const w=designRoute(`protected-${id}`,[door.at,...p],z,t.z,ground,t.receiving);
+          if(w&&clearMesh(w,limit,barriers)){found=w;break;}
+        }
+        if(found)break;
+      }
+      if(found)break;
+      const ix=i%nx,iy=Math.floor(i/nx);
+      for(const [dx,dy] of offsets){
+        const x=ix+dx,y=iy+dy;
+        if(x<0||x>=nx||y<0||y>=ny)continue;
+        const j=x+y*nx,p=graph[j]!;
+        if(!free[j]||!spanClear(here,p))continue;
+        const run=distance(here,p), rise=Math.max(0,Math.abs(ground(...here)-ground(...p))-run*SITE_WALK_GRADE);
+        const score=cost+run+rise*7;
+        if(score>=scores[j]!)continue;
+        scores[j]=score;from[j]=i;q.push(j,score);
+      }
+    }
+    if(found){walks.push(found);entries.push({id,state:'connected',reason:'Protected concept walk from the modeled door to the mapped frontage walk.',walk:found});}
+    else fail('No continuous gradeable walk fits from this threshold without using the drive. Rework the entry level, footprint or vehicle layout.');
+  }
+  return {walks,entries,frontageGaps};
+}

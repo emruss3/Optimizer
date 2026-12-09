@@ -58,6 +58,7 @@ type Massing3DProps = {
   neighbors?: import('../api/neighbors').PlannerNeighbors | null;
   /** Front-edge classifications (3857) — street trees plant along fronts */
   edgeClassifications?: EdgeClassification[];
+  pedestrianFrontage?: number[][] | undefined;
   /** The drawing scene of the plan on the sheet: the model's buildings carry
    *  its ids, and the inspector shows its values. */
   scene?: DrawingScene | null;
@@ -712,6 +713,7 @@ const Massing3D: React.FC<Massing3DProps> = props => {
         envelopeRing={props.envelope?.coordinates?.[0]}
         neighbors={props.neighbors}
         edgeClassifications={props.edgeClassifications}
+        pedestrianFrontage={props.pedestrianFrontage}
         scene={props.scene}
         selectedId={props.selectedId}
         onSelect={props.onSelect}

@@ -107,7 +107,7 @@ export function cottage(k: Kit, rings: number[][][], height: SceneHeight): void 
 }
 
 /** An apartment building, or any larger building. */
-export function block(k: Kit, rings: number[][][], use: BuildingUse, height: SceneHeight, pavement: V2[], style: ArchStyle, bayScale: number, amenity?: { pools?: V2[]; frontage?: V2[]; hosted?: boolean }): void {
+export function block(k: Kit, rings: number[][][], use: BuildingUse, height: SceneHeight, pavement: V2[], style: ArchStyle, bayScale: number, amenity?: { pools?: V2[]; frontage?: V2[]; hosted?: boolean; siteEntryFace?: number }): void {
   const p = blockPalette(style, k.seed);
   const lv = levelsM(height), n = lv.length, top = lv[n - 1] ?? 4, first = lv[0] ?? top;
   if (use === 'amenity' && n === 1 && pavilion(k, rings, top, p, style,
@@ -116,7 +116,7 @@ export function block(k: Kit, rings: number[][][], use: BuildingUse, height: Sce
   k.lite = lite;
   const outer = rings[0] ?? [];
   const walls = wallsOf(rings);
-  const entry = frontOf(walls, pavement).index;
+  const entry = amenity?.siteEntryFace ?? frontOf(walls, pavement).index;
   // the mansard style gives its top story to the mansard, where the building has the height for one
   const crowned = style === 'mansard' && n >= 3;
   const zB = crowned ? lv[n - 2] ?? top : top;
@@ -219,6 +219,7 @@ export function block(k: Kit, rings: number[][][], use: BuildingUse, height: Sce
       // the ground story: the entrance under a canopy, and tall windows
       const gTop = Math.min(first - 0.75, 3.15);
       if (b === entryBay && use !== 'amenity') {
+        if (use === 'apartments' && !k.shut?.(w, s - .55, .06)) k.markSiteEntry(w, s - .55, .06);
         k.door(w, s - 0.55, 1.1, 0.06, 2.35, { frame: p.frame, leaf: p.frame, lite: true, sidelight: 1.1, transom: true });
         holes.push([s - 1.2, s + 1.2, 0, 2.95]);
         k.box(w, s - 2.3, s + 2.3, 0, 1.9, Math.min(first - 0.55, 3.2), 0.14, p.cap);

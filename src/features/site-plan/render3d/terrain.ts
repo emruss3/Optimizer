@@ -1,3 +1,5 @@
+import { designEntryWalking, type EntrySite, type EntryWalkingPlan } from './entryWalk';
+import { fitSidewalk, sectionWalk, walkGround, type FinishedWalk } from './walkGrading';
 import { tiePublicFrontage, type FrontageGrade } from './frontageGrade';
 // The real ground under the model: the parcel's sampled elevations (USGS 3DEP,
 // a 20 ft grid over the parcel and a 100 ft margin, NAVD88 feet) as a surface
@@ -551,6 +553,10 @@ export interface Grade {
   /** the designed street profiles, when the plan carries its street centrelines */
   profiles?: StreetProfile[];
   frontage?: FrontageGrade;
+  /** Shared finished elevations for the physical walks, cut/fill and the grade report. */
+  finishedWalks?: FinishedWalk[];
+  entries?: EntryWalkingPlan['entries'];
+  frontageWalkGaps?: number;
   /** Exact pavement plane and its street tie. Never interpolate this surface
    * from off-pavement terrain cells or use it beyond the drawn pavement. */
   pavementHeightAt?: (x: number, y: number) => number;
@@ -780,7 +786,7 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
     // the sidewalks along the streets (a building's own walk is its terrace; planting strips are not walks)
     const buildingIds = new Set(buildings.map(b => b.id));
     const publicWalks = (data.walks ?? []).filter(w => !w.strip && w.path.length >= 2 && !buildingIds.has(String(w.id ?? '').replace(/:\d+$/, '')))
-      .map(w => ({ path: w.path.map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]), half: w.widthM / 2 }));
+      .map(w => ({ id: w.id, path: w.path.map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]), half: w.widthM / 2 }));
     const isDrive = (q: { kind?: string }) => q.kind === 'driveway' || q.kind === 'drive';
     const others = data.polygons.filter(q => graded(q) && !['street', 'alley', 'road'].includes(q.kind ?? '') && !isDrive(q)).map(ring).filter(r => r.length >= 3);
     const drives = data.polygons.filter(q => graded(q) && isDrive(q)).map(ring).filter(r => r.length >= 3);
@@ -793,7 +799,7 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
   return balanced(data, limits, offset => gradeSite(data.terrain!, buildings, paved, data.structures ?? [], engine, limits, offset,
     aprons.length ? { roads: data.roads ?? [], aprons,
       driveRings: data.polygons.filter(p => !p.ramp && !p.building && (p.kind === 'drive' || p.kind === 'driveway' || p.kind === 'parking-aisle')).map(ring)
-    } : undefined));
+    } : undefined, data.entrySite));
 }
 
 /** Rough grading raises or lowers the open ground by at most this much to balance the cut and fill on the site, ft: yards
@@ -1016,7 +1022,7 @@ export function gradeDesigned(
   /** each street's holes, by index: the island inside a loop is graded as ground behind its curb, not as pavement */
   streetHoles: Array<Array<Array<[number, number]>>> = [],
   /** the public sidewalks (centreline and half width): their level runs on without a step through the street's corners */
-  walks: Array<{ path: Array<[number, number]>; half: number }> = [],
+  walks: Array<{ id?: string | undefined; path: Array<[number, number]>; half: number }> = [],
 ): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
@@ -1095,10 +1101,13 @@ export function gradeDesigned(
   // wouldn't build streets/driveways/sidewalks like this. You would grade them out"): it used to be a plane fitted to the
   // ground under it, which stood above or below the sidewalk where it crossed it.
   const verge = (ns: { z: number } | null, dOut: number) => ns ? ns.z + std.curbM + std.verge.slope * Math.max(0, Math.min(dOut, std.verge.widthM)) : null;
-  const walkRamps = sidewalkRamps(walks, (x, y) => {
+  const walkDatum = (x: number, y: number) => {
     const st = street(x, y);
-    if (st.inside || !(st.dOut <= std.verge.widthM)) return null;
-    return verge(nearestStation(profiles, x, y), st.dOut);
+    return verge(nearestStation(profiles, x, y), st.dOut) ?? ground(x, y);
+  };
+  const finishedWalks = walks.flatMap((w, i) => {
+    const deck = sectionWalk(w.id ?? `public-${i}`, 'public', fitSidewalk(w.path, walkDatum), w.half * 2, walkDatum);
+    return deck ? [deck] : [];
   });
   const ramps = drives.map(r => {
     const cx = r.reduce((t, q) => t + q[0], 0) / r.length, cy = r.reduce((t, q) => t + q[1], 0) / r.length;
@@ -1112,10 +1121,13 @@ export function gradeDesigned(
     // the street end: the verge's back edge there, else the ground
     const fx = cx + ux * s0, fy = cy + uy * s0, st = street(fx, fy);
     const ns = Number.isFinite(st.dOut) ? nearestStation(profiles, fx, fy) : null;
-    const zA = (ns && st.dOut <= std.verge.widthM + 1 ? verge(ns, std.verge.widthM) : null) ?? ground(fx, fy);
     let zB = level[bi]!;
-    // the ramp starts at the back of the sidewalk (the drive's first stretch is the verge's, held at its grade)
+    // The vehicle transition begins behind the through sidewalk. Read the
+    // finished back edge, not a second datum from the road centerline.
     const sStart = Math.min(s1 - 0.5, s0 + (ns && Number.isFinite(st.dOut) ? Math.max(0, std.verge.widthM - Math.max(0, st.dOut)) : 0));
+    const startX=cx+ux*sStart, startY=cy+uy*sStart;
+    const streetEnd = (ns && st.dOut <= std.verge.widthM + 1 ? verge(ns, std.verge.widthM) : null) ?? ground(fx, fy);
+    const zA=walkGround(finishedWalks,startX,startY,streetEnd,true);
     const len = Math.max(0.5, s1 - sStart);
     // the pad is held within the driveway limit of the drive's own street end. A house on the public street (no street
     // drawn at its drive's end) took its pad from the ground under it, its drive climbing from the property line at up
@@ -1142,7 +1154,9 @@ export function gradeDesigned(
     }
     // the curb, the sidewalk and the planting strip hold their grade through every driveway that crosses them; a
     // public sidewalk ramps through a corner where the street's level jumps from one leg to the other
-    if (ns && st.dOut <= std.verge.widthM) return verge(ns, st.dOut)! + walkRamps(x, y);
+    const through = finishedWalks.length ? walkGround(finishedWalks, x, y, NaN, false) : NaN;
+    if (Number.isFinite(through)) return through;
+    if (ns && st.dOut <= std.verge.widthM) return walkGround(finishedWalks, x, y, verge(ns, st.dOut)!, true);
     for (const d of ramps) {
       const b = d.box;
       if (d.z && x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, d.ring)) return d.z(x, y);
@@ -1156,7 +1170,7 @@ export function gradeDesigned(
     // each finished surface within reach holds the ground to its tie-in; the nearest one is remembered for a conflict
     let lo = -Infinity, hi = Infinity, nearZ = e, nearD = Infinity;
     const hold = (z: number, d: number) => { lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run); if (d < nearD) { nearD = d; nearZ = z; } };
-    if (ns && st.dOut <= std.verge.widthM) return ns.z + std.curbM + std.verge.slope * Math.max(0, st.dOut) + walkRamps(x, y);
+
     for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
       const b = g.boxes[i]!;
       if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
@@ -1181,7 +1195,7 @@ export function gradeDesigned(
     // where two tie-ins cannot meet, a retaining wall stands between them: the ground follows the nearer finished surface
     // on its tie-in and steps at the wall (it used to take the middle, which ran a slope through both pads)
     if (lo > hi) return Math.min(nearZ + nearD / run, Math.max(nearZ - nearD / run, e));
-    return Math.min(hi, Math.max(lo, e));
+    return walkGround(finishedWalks, x, y, Math.min(hi, Math.max(lo, e)), true);
   };
   // the cut and fill, read on a 4 m lattice over the work and its tie-in reach (the surface itself is exact at each point)
   const all = [...streets, ...others, ...buildings.map(b => b.ring)].flat();
@@ -1227,7 +1241,7 @@ export function gradeDesigned(
   const around = [...bboxes, ...ramps.map(r => [r.box[0], r.box[1], r.box[2], r.box[3]] as const), ...sbox].map(b => [b[0] - reach - 2, b[1] + reach + 2, b[2] - reach - 2, b[3] + reach + 2] as const);
   const walls = [...engineWalls, ...stepWalls(shaped, around, onWork, run, engineWalls, (x, y) => survey.heightAt(x, y), siteRing)];
   return {
-    terrain, pads, padList, profiles, ...(walls.length ? { walls } : {}),
+    terrain, pads, padList, profiles, ...(finishedWalks.length ? { finishedWalks } : {}), ...(walls.length ? { walls } : {}),
     grading: {
       rule: `Assumed for the picture, not a construction drawing: each street is profiled along its centreline, no steeper than ${Math.round(std.maxGrade * 100)}%, with vertical curves of K ${std.kCrestFt} at crests and ${std.kSagFt} at sags (AASHTO, 30 mph); a ${Math.round(std.crownM / 0.0254)} in crown, a ${Math.round(std.curbM / 0.0254)} in curb and the walk at ${Math.round(std.verge.slope * 100)}% behind it; pads set ${Math.round(std.padRiseM / 0.0254)} in plus ${Math.round(std.padRisePct * 100)}% above the street at the frontage; the ground tied back at ${std.tieInRun}:1.`,
       existing_slope_pct: 0,
@@ -1280,7 +1294,7 @@ export function awayFrom(x: number, y: number, ring: Array<[number, number]>): n
  * the nearer finished surface wins, so the picture shows a retaining wall /
  * grade break instead of inventing a lawn ramp.
  */
-export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>, paved: Array<Array<[number, number]>>, structures: string[][] = [], engine?: EngineGrading, limits?: GradingLimits, balanceM: number | ((x: number, y: number) => number) = 0, publicFrontage?: { roads: Parameters<typeof tiePublicFrontage>[1]; aprons: Parameters<typeof tiePublicFrontage>[2]; driveRings?: Array<Array<[number, number]>> }): Grade {
+export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>, paved: Array<Array<[number, number]>>, structures: string[][] = [], engine?: EngineGrading, limits?: GradingLimits, balanceM: number | ((x: number, y: number) => number) = 0, publicFrontage?: { roads: Parameters<typeof tiePublicFrontage>[1]; aprons: Parameters<typeof tiePublicFrontage>[2]; driveRings?: Array<Array<[number, number]>> }, entrySite?: EntrySite): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
   const under = buildings.map(b => {
@@ -1347,7 +1361,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   // front of the door. A structure's bars share the highest such floor.
   const entryFloor: Array<number | null> = [];
   if (hasPlane) {
-    const tied = buildings.map((bd, i) => {
+    const tied = buildings.map(bd => {
       const reachM = Math.max(bd.apronM ?? 0, ENTRY_WALK_M);
       let best = Infinity, at: [number, number] | null = null;
       for (const r of pavedRings) for (let k = 1; k < r.length; k++) {
@@ -1390,6 +1404,10 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   const onApron = apronAt(buildings, bBoxes);
   const siteRing = limits?.site && limits.site.length >= 3 ? limits.site : null;
   const pavementHeightAt = (x: number, y: number) => frontage?.apronAt(x, y)?.heightAt(x, y) ?? plane(x, y);
+  const walking = entrySite ? designEntryWalking(entrySite, pads, (x,y) => survey.heightAt(x,y), (x,y) => survey.heightAt(x,y),
+    (x,y) => frontage?.apronAt(x,y)?.heightAt(x,y) ?? null) : null;
+  const finishedWalks = walking?.walks ?? [];
+
   const shaped = (x: number, y: number): number => {
     const tied = frontage?.apronAt(x, y);
     if (tied) return tied.heightAt(x, y);
@@ -1399,6 +1417,8 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     if (x < gx0 || x > gx1 || y < gy0 || y > gy1) return e;
     // no grading off the property, except paving that runs out to the public road
     if (siteRing && !ringInside(x, y, siteRing) && !pavedRings.some((r, i) => { const bb = pBoxes[i]!; return x >= bb[0] && x <= bb[1] && y >= bb[2] && y <= bb[3] && within(x, y, r); })) return survey.heightAt(x, y);
+    const walk = finishedWalks.length ? walkGround(finishedWalks, x, y, NaN, false) : NaN;
+    if (Number.isFinite(walk)) return walk;
     // Finished surfaces first: paved plane and level pads.
     if (hasPlane) {
       for (let i = 0; i < pavedRings.length; i++) {
@@ -1440,10 +1460,10 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     }
     // two pads whose tie-ins cannot meet: the ground follows the nearer pad and steps on the line between them, where
     // the retaining wall stands (it used to ramp from the lower pad and step at the higher pad's edge)
-    if (padLo > padHi) return Math.min(nearZ + nearD / run, Math.max(nearZ - nearD / run, e));
-    if (lo > hi) return hasPad ? Math.min(padHi, Math.max(padLo, e)) : e;
-    if (!(lo > -Infinity) && !(hi < Infinity)) return e;
-    return Math.min(hi, Math.max(lo, e));
+    const shapedGround = padLo > padHi ? Math.min(nearZ + nearD / run, Math.max(nearZ - nearD / run, e))
+      : lo > hi ? hasPad ? Math.min(padHi, Math.max(padLo, e)) : e
+      : !(lo > -Infinity) && !(hi < Infinity) ? e : Math.min(hi, Math.max(lo, e));
+    return walkGround(finishedWalks, x, y, shapedGround, true);
   };
 
   let cut = 0, fill = 0;
@@ -1552,6 +1572,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     terrain, pads, padList,
     ...(hasPlane ? { pavementHeightAt } : {}),
     ...(frontage ? { frontage } : {}),
+    ...(walking ? { finishedWalks, entries: walking.entries, frontageWalkGaps:walking.frontageGaps } : {}),
     ...(allWalls.length ? { walls: allWalls } : {}),
     grading: {
       rule: `Assumed for the picture, not a grading plan: paved areas stand on one even surface fitted to the existing ground, no steeper than ${Math.round(GRADE_MAX * 100)}%; each building's pad is level on the ground under it; the ground ties back at ${TIE_IN_RUN}:1, and where that will not fit a retaining wall / grade break stands at the paved edge.`,
