@@ -211,3 +211,16 @@ The three elevator buildings (469303, 488614, 668663) already pass on today's pl
 
 The test function `fn_mf_entry_grading_v2t` is still in the database, because dropping it asked for a confirmation
 that nobody answered. Nothing calls it.
+
+## One entrance on every view; entry ramps and stairs built in 3D
+
+- **The facade door is placed at the engine's door.** When a building carries the engine's entrance route, the 3D
+  facade puts its door on the wall where the route starts, in the bay at that point (`engineDoorWall` in
+  `ui/massingData.ts`, `siteEntryAlong` in `architecture/block.ts`). This replaces the street-facing choice
+  (`chooseEntryFace`) for those buildings.
+- The frontend's entry walk and the sheet's entry marker both start from the facade door. So the 3D door, the entry
+  walk, the sheet marker and the engine's ramp or stairs now start at the same place.
+- **Ramps and stairs in 3D.** `render3d/entrySteps.ts` builds the engine's route as solid concrete, measured from the
+  building's pad: one tread per riser the engine counted, or a ramp in 0.3 m slices. It runs from the door down (or up)
+  to the engine's court. A walk is still laid by the walk grading.
+- One fewer type error than main: the architecture options type now declares `siteEntryFace`.
