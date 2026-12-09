@@ -1,4 +1,5 @@
 {
+  "clipRoofEnvelope": true,
   "project": "Dogwood Craftsman",
   "sources": {
     "exterior": "fd53e4e1356a450b4a221fd79f03cfcd70fa5737d850350ccee35a71ab1b1427",
@@ -539,7 +540,8 @@
       ],
       "eave": 20.3,
       "ridge": 26.7,
-      "truss": true
+      "truss": true,
+      "frontBearingWall": 0
     },
     {
       "kind": "frontGable",
@@ -570,7 +572,8 @@
       ],
       "eave": 20.35,
       "ridge": 26.17,
-      "truss": true
+      "truss": true,
+      "frontBearingWall": 2
     },
     {
       "kind": "frontGable",
@@ -595,11 +598,11 @@
       6.1
     ],
     "targetFt": [
-      18.6,
+      18.8,
       3.5,
-      12.8
+      12.7
     ],
-    "lensMm": 37
+    "lensMm": 44
   },
   "materials": {
     "siding": [
@@ -668,7 +671,73 @@
     "x0": 18.2,
     "x1": 37.7,
     "y0": -31.2,
-    "y1": 0.04
+    "y1": 0.04,
+    "entryCurve": [
+      [
+        18.2,
+        -0.04
+      ],
+      [
+        37.7,
+        -0.04
+      ],
+      [
+        38.0,
+        -7.5
+      ],
+      [
+        41,
+        -14.8
+      ],
+      [
+        46.4,
+        -26.4
+      ],
+      [
+        46.4,
+        -34.8
+      ],
+      [
+        20.75,
+        -34.8
+      ],
+      [
+        21.45,
+        -31.4
+      ],
+      [
+        23.0,
+        -27.0
+      ],
+      [
+        22.7,
+        -24.4
+      ],
+      [
+        20.4,
+        -17.1
+      ],
+      [
+        18.3,
+        -12.7
+      ],
+      [
+        18.2,
+        -7.72
+      ],
+      [
+        13.75,
+        -7.72
+      ],
+      [
+        13.75,
+        -10.74
+      ],
+      [
+        17.9,
+        -10.74
+      ]
+    ]
   },
   "photoMaterialPatches": {
     "roof": [
@@ -723,5 +792,13 @@
       13.7,
       "stone"
     ]
+  ],
+  "miterWallCorners": true,
+  "woodlandPresentation": true,
+  "brickHeads": [
+    "Left gable bedroom sash",
+    "Center loft sash",
+    "Right gable bedroom sash",
+    "Front flex room sash"
   ]
 }

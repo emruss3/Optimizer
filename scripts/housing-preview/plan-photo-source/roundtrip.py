@@ -8,8 +8,11 @@ from xml.etree import ElementTree as ET
 import bpy
 from mathutils import Vector
 from mathutils.geometry import intersect_point_line
+import math
 
 HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE))
+from wall_join import miter_slopes,unit,outward
 sys.path.insert(0,str(HERE.parent/'gladeview-source'))
 from verify_ifc import check
 
@@ -42,6 +45,7 @@ for k,level in enumerate(d['levels']):
         'grossTraceOutlineSf':round(level['grossStudySf'],1)})
 checked=0
 panes=0
+centers=[]
 for w in d['elevations']:
     start=Vector((*w['a'],0))
     u=(Vector((*w['b'],0))-start).normalized()
@@ -67,6 +71,10 @@ for w in d['elevations']:
             assert len(lights)==o['cols']*o['rows'], oid
             for light in lights:
                 assert all(s-.001 <= (p-start).dot(u) <= t+.001 and z-.001 <= p.z <= Z+.001 for p in light), oid
+            balance=abs((min((p-start).dot(u) for v in lights for p in v)
+                         +max((p-start).dot(u) for v in lights for p in v)-s-t)/2)
+            assert balance<.003, (oid,balance)
+            centers.append(balance)
             panes+=len(lights)
         checked+=1
 assert checked==sum(map(len,sheets))==ifc['hostedOpenings']
@@ -110,11 +118,55 @@ for name in sorted(roof_shells):
                 incidences[tuple(sorted((points[a],points[b])))]+=1
     assert incidences and all(n==2 for n in incidences.values()), f'Open or doubled roof shell: {name}'
 joins=json.loads((out/'roof-coordination.json').read_text())
+verified_valleys=0
+for valley in joins.get('builtValleys',[]):
+    P,Q=map(Vector,valley['lineFt'])
+    for name in valley['roofPair']:
+        for t in (0,.25,.5,.75,1):
+            assert on_roof_edge(name,P.lerp(Q,t)), ('unjoined valley',name,t)
+    for wing in valley['flashing']:
+        for p in (P,Q):
+            assert min((v-(p+Vector((0,0,.009)))).length for v in meshes[wing])<.002
+    verified_valleys+=1
+bearings=0
+for interface in roof:
+    if interface.get('planWall') is None:
+        continue
+    w=next(w for w in d['elevations'] if (w['story'],w['wall'])==tuple(interface['planWall']))
+    a,b=map(lambda v:Vector((*v,0)),(w['a'],w['b']))
+    u=(b-a).normalized()
+    for pos in interface['bearing']:
+        p=Vector((pos[0],pos[1],0))
+        assert (p-a).cross(u).length<.002
+        assert -.002<=(p-a).dot(u)<=(b-a).length+.002
+        z=interface['wallTopFt']
+        assert min((v-Vector((p.x,p.y,z))).length for v in meshes[interface['wall']])<.002
+    bearings+=1
+mitered=0
+if d.get('miterWallCorners'):
+    def nearest(pts,x,y):
+        return min(math.hypot(v.x-x,v.y-y) for v in pts)
+    for i,level in enumerate(d['levels']):
+        ring=level['outlineFt']
+        cw=sum(x*Y-y*X for (x,y),(X,Y) in zip(ring,ring[1:]+ring[:1]))<0
+        for k,(x,y) in enumerate(ring):
+            p=(k-1)%len(ring)
+            u=unit(ring[k],ring[(k+1)%len(ring)]); n=outward(u,cw)
+            inside=[]
+            for face in (p,k):
+                pts=[v for key,vv in meshes.items() if key.startswith(f'L{i}:wall:{face}:') for v in vv]
+                assert nearest(pts,x,y)<.001
+                depth=-d['wallFt']
+                t=miter_slopes(ring,k)[0]*depth
+                assert nearest(pts,x+n[0]*depth+u[0]*t,y+n[1]*depth+u[1]*t)<.001
+            mitered+=1
 (out/'audit.json').write_text(json.dumps({
     'status':'PASS','checkedFloorPlans':len(sheets),'checkedOpenings':checked,
     'checkedWindowPanes':panes,'checkedRoofInterfaces':len(roof),'watertightRoofShells':len(roof_shells),'ifc':ifc,
     'verifiedPlanEnvelope':registered,
     'identifiedRoofPlaneCrossings':len(joins['planeCrossings']),
+    'verifiedBuiltValleys':verified_valleys,'verifiedPlanWallSoffitConnections':bearings,
+    'miteredPlanWallCorners':mitered,'maxWindowStationDeviationFt':round(max(centers,default=0),6),
     'buriedTrimRemovedFt':round(sum(r['lengthFt']-r['exposedFt'] for r in joins['runs']),3),
     'assumptions':d['notes'],'visualParity':'not scored by geometry checks',
 },indent=2)+'\n')

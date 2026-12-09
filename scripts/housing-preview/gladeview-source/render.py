@@ -224,7 +224,7 @@ def stage(sc,j,out,w,s,L):
  # A broad front bounce keeps sunlit board faces neutral while giving real
  # directional contact shadows under the porch, junipers and garage trim.
  panel=bpy.data.lights.new('Diffuse sky over driveway','AREA')
- panel.energy=1440;panel.shape='DISK';panel.size=16;panel.color=(.88,.95,1)
+ panel.energy=1240;panel.shape='DISK';panel.size=16;panel.color=(.88,.95,1)
  light=bpy.data.objects.new(panel.name,panel);sc.collection.objects.link(light)
  light.location=(3.8,-11.8,10.2)
  light.rotation_euler=Vector((.1,.67,-.64)).to_track_quat('-Z','Y').to_euler()
@@ -254,9 +254,17 @@ def stage(sc,j,out,w,s,L):
  cd.lens=cd.sensor_width*c['focalPixels']/W;cd.shift_x=(W/2-x)/W;cd.shift_y=(y-H/2)/W;cd.clip_end=228
  co.location=Vector(c['locationFt'])*.3048
  co.rotation_euler=Vector((math.cos(yaw)*math.cos(pitch),math.sin(yaw)*math.cos(pitch),math.sin(pitch))).to_track_quat('-Z','Y').to_euler()
- sc.camera=co;sc.render.engine='CYCLES';sc.cycles.samples=s;sc.cycles.use_denoising=False;sc.cycles.adaptive_threshold=.028;sc.cycles.max_bounces=5
- sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast';sc.view_settings.exposure=.55
+ sc.camera=co;sc.render.engine='CYCLES';sc.cycles.samples=s;sc.cycles.use_denoising=False;sc.cycles.adaptive_threshold=.022;sc.cycles.max_bounces=5
+ sc.view_settings.view_transform='AgX';sc.view_settings.look='AgX - Medium High Contrast';sc.view_settings.exposure=.48
  sc.render.resolution_x=w;sc.render.resolution_y=round(w*H/W);sc.render.resolution_percentage=100
  sc.render.image_settings.file_format='JPEG';sc.render.image_settings.quality=96
  sc.render.filepath=str(out)
+ bpy.ops.render.render(write_still=True)
+ # Second real render from an eye-height sidewalk viewpoint, same model and materials.
+ co.location=Vector((16.4,-39.5,5.55))*.3048
+ co.rotation_euler=(Vector((19.2,1.9,11.05))*.3048-co.location).to_track_quat('-Z','Y').to_euler()
+ cd.lens=27.5;cd.shift_x=0;cd.shift_y=0
+ sc.cycles.samples=min(s,35)
+ sc.render.resolution_x=min(w,960);sc.render.resolution_y=round(min(w,960)*.75)
+ sc.render.filepath=str(out.with_name('Gladeview-eye-height.jpg'))
  bpy.ops.render.render(write_still=True)

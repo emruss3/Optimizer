@@ -44,3 +44,31 @@ class SourceGeometryTests(unittest.TestCase):
         self.assertAlmostEqual(vertices[9][1],7.49)
         with self.assertRaises(ValueError):
             segmental_arch(12,2,6,8)
+
+    def test_upper_envelope_splits_a_valley_and_preserves_closed_shells(self):
+        from collections import Counter
+        from roof_seams import exposed_faces, visible_join, watertight_skin
+        low=patch_box('rising from left',lambda x,y:4-x/5)
+        high=patch_box('rising from right',lambda x,y:2+x/5)
+        sides=exposed_faces([low,high])
+        self.assertEqual(max(p[0] for poly in sides[0] for p in poly),5.)
+        self.assertEqual(min(p[0] for poly in sides[1] for p in poly),5.)
+        self.assertEqual(visible_join(low,high,[low,high])[0][3],'valley')
+        for side in sides:
+            _,faces=watertight_skin(side)
+            counts=Counter(tuple(sorted((a,b))) for f in faces for a,b in zip(f,f[1:]+f[:1]))
+            self.assertTrue(all(c==2 for c in counts.values()))
+
+    def test_upper_envelope_resolves_coplanar_ownership_without_doubling(self):
+        from roof_seams import exposed_faces
+        a,b=patch_box('first',4),patch_box('second',4,x0=3,x1=14)
+        self.assertEqual(min(pt[0] for poly in exposed_faces([a,b])[1] for pt in poly),10.)
+
+    def test_inner_wall_corner_meets_both_source_offsets_without_shifting_outer_corner(self):
+        from wall_join import miter_slopes
+        ring=[(0,0),(10,0),(10,7),(0,7)]
+        a0,a1=miter_slopes(ring,0)
+        b0,b1=miter_slopes(ring,1)
+        self.assertEqual((a0,a1,b0,b1),(-1.,1.,-1.,1.))
+        d=-.56
+        self.assertEqual((10+a1*d,-d),(10+d,b0*d))

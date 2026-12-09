@@ -190,6 +190,16 @@ def main():
         with (a.out/f'{script}.log').open('w') as log:
             subprocess.run(['blender','-b','-t','4','--python-exit-code','1','--python',str(HERE/script),'--',
                             str(a.out.resolve()),*map(str,args)],check=True,stdout=log,stderr=subprocess.STDOUT)
+    if a.render:
+        from PIL import Image
+        expected={'facade.jpg':a.width}
+        if j.get('woodlandPresentation'):
+            expected['facade-eye-height.jpg']=min(a.width,1000)
+        for name,width in expected.items():
+            with Image.open(a.out/name) as view:
+                if view.width!=width or view.height<16 or view.getbbox() is None:
+                    raise ValueError(f'Invalid rendered size/content: {name}: {view.size}')
+
 
 if __name__=='__main__':
     main()

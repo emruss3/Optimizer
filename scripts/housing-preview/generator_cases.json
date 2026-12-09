@@ -52,6 +52,8 @@
       "bim": "Gladeview.ifc",
       "model": "Gladeview.glb",
       "facade": "Gladeview-render.jpg",
+      "eyeHeight": "Gladeview-eye-height.jpg",
+      "roofInterfaces": "Gladeview-roof-interfaces.json",
       "mainPlan": "Gladeview-main-plan.svg",
       "upperPlan": "Gladeview-upper-plan.svg",
       "audit": "Gladeview-audit.json"
@@ -62,6 +64,7 @@
       "roundtripHostedOpenings"
     ],
     "catalogIsSourceOutput": false,
+    "sharedSourceCode": ["plan-photo-source/roof_seams.py","plan-photo-source/wall_join.py"],
     "stages": [
       "gladeview-source/roof_edges.py",
       "gladeview-source/model.py",
@@ -222,6 +225,7 @@
       "bim": "model.ifc",
       "model": "model.glb",
       "facade": "facade.jpg",
+      "eyeHeight": "facade-eye-height.jpg",
       "mainPlan": "main-plan.svg",
       "upperPlan": "upper-plan.svg",
       "audit": "audit.json",
