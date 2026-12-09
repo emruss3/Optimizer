@@ -40,7 +40,7 @@ export function buildArchitecture(
   pavement: V2[] = [], bayScale = 1, style: ArchStyle = DEFAULT_STYLE, neighbours: number[][][] = [], frontage: V2[] = [], houseAccess?: HouseAccess,
   /** The parking structure this building stands round or over: its footprint, and how high its deck is. */
   garage?: { ring: number[][]; deckM: number; over: boolean } | null,
-  amenity?: { outdoor?: 'deck' | 'pool'; clubhouses?: V2[]; pools?: V2[]; hosted?: boolean; poolFit?: PoolFit | null },
+  amenity?: { outdoor?: 'deck' | 'pool'; clubhouses?: V2[]; pools?: V2[]; hosted?: boolean; poolFit?: PoolFit | null; siteEntryFace?: number; siteEntryAlong?: number },
 ): Architecture {
   const kit = new Kit(id, label);
   kit.lite = bayScale > 1.6;

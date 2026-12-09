@@ -4,6 +4,8 @@ import { isProvisionalPad } from '../housing/starterHomes';
 import { placedArchitecture } from '../housing/architecture';
 import { GRADED_KINDS, makeTerrain } from '../render3d/terrain';
 import { chooseEntryFace, type EntrySite } from '../render3d/entryWalk';
+import { entryStepSlabs } from '../render3d/entrySteps';
+import { isEntryRouteKind } from '../scene/entryRoute';
 import { on, wallsOf, type ModeledEntry } from './architecture/kit';
 import type { XY } from '../render3d/walkGrading';
 import { point2274To3857 } from '../api/parcelTopo';
@@ -480,6 +482,19 @@ export function buildMassingData(
     const face=chooseEntryFace(faces,parcelLocal,mappedFrontage,[...builtPolys,...hazardPolys,...vehiclePolys]);
     return face==null?[]:[[el.id,face] as const];
   }):[]);
+  // the engine's door (fn_mf_entry_grading_core: the first point of the structure's entrance route) wins: the facade puts
+  // its door on that wall, in the bay at that point, so the 3D door, the entry walk, the sheet's entry marker and the
+  // engine's ramp or stairs all start at one place (owner, 12-09: "The 3d, 2D, grading and Proforma always need to work
+  // in tangent")
+  const entryAlong = new Map<string, number>();
+  for (const el of buildings) {
+    const route = el.properties?.entryRoute3857;
+    if (buildingUse(el)!=='apartments'||garageOf(el)||deckUnder(el)||!Array.isArray(route)||!Array.isArray(route[0])) continue;
+    const r=el.geometry.coordinates[0]?.map(m);
+    if(!r)continue;
+    const hit=engineDoorWall(wallsOf([r]), asXY(m(route[0] as number[])));
+    if(hit){ entryFaces.set(el.id,hit.index); entryAlong.set(el.id,hit.along); }
+  }
   const draw = (scale: number) => {
     const slabs: RenderSlab[] = [], windows: RenderWindow[] = [], roofs: RenderWindow[] = [];
     const entries: { id:string;door:ModeledEntry }[]=[];
@@ -535,6 +550,7 @@ export function buildMassingData(
               (deckUnder(b)?.id ?? null) === pool.garageId).flatMap(outlinePoints),
             ...hostedPoolFaces.filter(b => b.deck === pool.garageId).flatMap(b => b.points)] : clubhouses,
           ...(entryFaces.has(el.id) ? { siteEntryFace: entryFaces.get(el.id)! } : {}),
+          ...(entryAlong.has(el.id) ? { siteEntryAlong: entryAlong.get(el.id)! } : {}),
           hosted: properties?.groundFloorUse === 'amenity' });
       if (use==='apartments'&&!garage&&!deck&&'entry' in a&&a.entry) entries.push({id:el.id,door:a.entry});
       if (deck) {
@@ -544,6 +560,11 @@ export function buildMassingData(
         a.shrubs.length = 0;
       }
       slabs.push(...a.slabs);
+      // the engine's entry ramp or stairs, door to court, the same route the plan and sheet draw
+      const route = use === 'apartments' && !garage && !deck ? properties?.entryRoute3857 : undefined;
+      if (Array.isArray(route) && route.length >= 2 && isEntryRouteKind(properties?.entryRouteKind) && typeof properties?.entryRiseFt === 'number')
+        slabs.push(...entryStepSlabs(el.id, (route as number[][]).map(q => asXY(m(q))), properties.entryRouteKind, properties.entryRiseFt * METERS_PER_FOOT,
+          typeof properties.entryRisers === 'number' ? properties.entryRisers : null, typeof properties.entryRampRuns === 'number' ? properties.entryRampRuns : null));
       windows.push(...a.glass);
       roofs.push(...a.flats);
       shrubs.push(...a.shrubs);
@@ -1127,4 +1148,17 @@ export function offsetRingAway(ring: number[][], rings: number[][][], d: number)
     return [(p[0] ?? 0) + bx * r, (p[1] ?? 0) + by * r, ...p.slice(2)];
   });
   return [...out, out[0]!];
+}
+
+/** The wall a door point stands on (the nearest wall at least 3 m long, within 2 m) and how far along it, metres. */
+export function engineDoorWall(walls: ReadonlyArray<{ a: number[] | readonly number[]; t: number[] | readonly number[]; len: number }>, door: XY): { index: number; along: number } | null {
+  let best: { index: number; along: number } | null = null, bestD = 2;
+  walls.forEach((w, index) => {
+    if (w.len < 3) return;
+    const vx = door[0] - (w.a[0] ?? 0), vy = door[1] - (w.a[1] ?? 0);
+    const s = Math.max(0, Math.min(w.len, vx * (w.t[0] ?? 0) + vy * (w.t[1] ?? 0)));
+    const d = Math.hypot(vx - (w.t[0] ?? 0) * s, vy - (w.t[1] ?? 0) * s);
+    if (d < bestD) { bestD = d; best = { index, along: s }; }
+  });
+  return best;
 }

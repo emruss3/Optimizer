@@ -107,7 +107,7 @@ export function cottage(k: Kit, rings: number[][][], height: SceneHeight): void 
 }
 
 /** An apartment building, or any larger building. */
-export function block(k: Kit, rings: number[][][], use: BuildingUse, height: SceneHeight, pavement: V2[], style: ArchStyle, bayScale: number, amenity?: { pools?: V2[]; frontage?: V2[]; hosted?: boolean; siteEntryFace?: number }): void {
+export function block(k: Kit, rings: number[][][], use: BuildingUse, height: SceneHeight, pavement: V2[], style: ArchStyle, bayScale: number, amenity?: { pools?: V2[]; frontage?: V2[]; hosted?: boolean; siteEntryFace?: number; siteEntryAlong?: number }): void {
   const p = blockPalette(style, k.seed);
   const lv = levelsM(height), n = lv.length, top = lv[n - 1] ?? 4, first = lv[0] ?? top;
   if (use === 'amenity' && n === 1 && pavilion(k, rings, top, p, style,
@@ -159,7 +159,9 @@ export function block(k: Kit, rings: number[][][], use: BuildingUse, height: Sce
   walls.forEach((w, wi) => {
     if (w.len < 2.6) return;
     const nb = Math.max(1, Math.floor((w.len - 0.6) / BAY)), step = w.len / nb;
-    const entryBay = wi === entry ? Math.floor(nb / 2) : -1;
+    // the engine's door (siteEntryAlong, metres along the entry wall) picks its bay; otherwise the middle bay
+    const entryBay = wi !== entry ? -1 : amenity?.siteEntryAlong != null && amenity.siteEntryFace === wi
+      ? Math.min(nb - 1, Math.max(0, Math.floor(amenity.siteEntryAlong / step))) : Math.floor(nb / 2);
     const mods = Math.max(1, Math.round(nb / p.module)), per = nb / mods;
     const modOf = (b: number) => Math.min(mods - 1, Math.floor(b / per));
     // the second cladding on alternate stretches, standing a little proud, and what each style puts on top of one
