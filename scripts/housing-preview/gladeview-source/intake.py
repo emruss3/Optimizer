@@ -68,7 +68,10 @@ def generate(paths,profile=HERE/'profile.json'):
  return dict(project='Gladeview',source=d['reference'],camera=d['camera'],photoMarks=marks,levels=levels,elevations=elev,
              openings=opens,partitions=parts,labels=labels,wallFt=.54,slabFt=.52,
              status='source-based-design-study',sourceNotes=d['stationNotes'],sourceHashes=d['sources'],
-             panePatterns={},leftRoof=left_roof,roofEdges=fit_roof_edges(view,marks['roofEdges'],plan(0,(233,809))[1],screen,left_roof),
+             panePatterns={},leftRoof=left_roof,roofEdges=fit_roof_edges(
+                 view,marks['roofEdges'],plan(0,(233,809))[1],screen,left_roof,
+                 {key:next(e['a'][1] for e in elev if (e['story'],e['wall'])==(1,wall))+.015
+                  for key,wall in (('front',2),('rear',4))}),
              requiredRoofNames=['Garage clipped gable roof','Right front gable roof','Main long hipped roof',
                                 'Back overlapping front gable roof','Main rear right hipped roof',
                                 'Continuous entry roof','Inferred single-story rear roof','Rear patio roof'],

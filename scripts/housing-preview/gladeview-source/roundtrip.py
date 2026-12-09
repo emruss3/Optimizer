@@ -119,9 +119,16 @@ roof_manifest=json.loads((p/'Gladeview-roof-interfaces.json').read_text())
 interfaces=roof_manifest['runs']
 assert {run['roof'] for run in interfaces}==set(j['requiredRoofNames'])
 seams=0;corners={}
+plumb_walls=set()
 for run in interfaces:
- for key,left,right in (('top','roof','fascia'),('lip','fascia','soffit'),('inner','soffit','wall')):
+ for key,left,right in (('top','roof','fascia'),('lip','fascia','soffit'),('wallRail','soffit','wall')):
   n=check_rail(run[left],run[key]);check_rail(run[right],run[key]);seams+=n
+ check_rail(run['soffit'],run['inner'])
+ wall=ob[run['wall']]
+ for face in wall.data.polygons:
+  normal=(wall.matrix_world.to_3x3()@face.normal).normalized()
+  assert abs(normal.z)<.002,(run['wall'],'wall is not plumb',tuple(normal))
+ plumb_walls.add(run['wall'])
  for i in (0,-1):
   key=(run['roof'],tuple(run['top'][i]))
   for lip,inner in corners.setdefault(key,[]):
@@ -137,6 +144,7 @@ for crest in roof_manifest['ridges']:
                     for pt in pair) for face in roof_obj.data.polygons)
  assert face_count==2,(name,crest['kind'],'not a shared edge between two roof faces',face_count)
 a['roofInterfaceRoundtrip']={'runs':len(interfaces),'continuousSeams':seams,
+                             'plumbWallReturns':len(plumb_walls),
                              'threeDimensionalToleranceFt':tol,
                              'ridgeAndValleyJoins':len(roof_manifest['ridges']),
                              'sharedCorners':sum(len(v)-1 for v in corners.values())}

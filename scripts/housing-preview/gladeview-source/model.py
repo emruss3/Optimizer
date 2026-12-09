@@ -206,8 +206,10 @@ screen_end=cam.at(marks['roofJunctions']['screenRight'],1,front_y+.031)[0]
 for x,X,z,Z in ((0,gl,10.05,roof_screen),(gr,screen_end,10.05,roof_screen),(gl,gr,10.05,low),(gl,gr,top,roof_screen)):
  box('shake','Over-garage shingle elevation screen',x,X,front_y+.031,front_y+.14,z,Z)
 box('fascia','Left eave junction vertical trim',screen_end-.07,screen_end+.30,front_y-.054,front_y+.21,9.18,roof_screen)
-patch('lap','Left eave junction siding return',[(screen_end+.28,front_y+.16,9.18),(screen_end+.28,front_y+.16,roof_screen),
-      (20.4511,1.97,roof_screen),(20.4511,1.97,9.18)])
+return_x=screen_end+.28
+wing_x,wing_y=next(e['a'] for e in j['elevations'] if (e['story'],e['wall'])==(1,5))
+box('lap','Left eave junction square side return',return_x-.045,return_x,front_y+.16,wing_y,9.18,roof_screen)
+box('lap','Left eave junction square back return',return_x-.045,wing_x,wing_y-.045,wing_y,9.18,roof_screen)
 box('shake','Over-garage screen left return',0,.16,front_y,front[6][1],10.05,roof_screen)
 
 # Level slabs stay within source polygons. The upper slab has the actual stair access hole.
@@ -254,16 +256,20 @@ def roof_trim(name,edge,roof_name=None,wall_name=None,wall_material=None,bearing
  for i in ends:
   a,c,e=(edge[k][i] for k in ('top','lip','inner'))
   patch('fascia',name+' end returns',[a,c,e,offset(e,dz=.22)])
+ wall_rail=edge['inner']
  if bearing is not None:
-  # The last line of the soffit is also the first edge of the wall/ledger
-  # closure. Bearing points connect it back to the registered envelope.
+  # The wall is plumb above its registered bearing. Any depth difference
+  # belongs to the underside of the roof, never to an outward-leaning wall.
   wall_name=wall_name or name+' wall return'
-  for (a,b),(c,d) in zip(pairs(edge['inner']),pairs(bearing)):
-   patch(wall_material or 'lap',wall_name,[a,b,d,c])
+  wall_rail=[(x,y,z) for (x,y,_),(_,_,z) in zip(bearing,edge['inner'])]
+  for (a,b),(c,d),(e,f) in zip(pairs(edge['inner']),pairs(wall_rail),pairs(bearing)):
+   if max(math.dist(a,c),math.dist(b,d))>.001:
+    patch('soffit',name+' soffit',[a,b,d,c])
+   patch(wall_material or 'lap',wall_name,[c,d,f,e])
  roof_interfaces.append({'run':name,'roof':roof_name or name,'fascia':name+' fascia',
                          'soffit':name+' soffit','wall':wall_name,
                          'top':edge['top'],'lip':edge['lip'],'inner':edge['inner'],
-                         'bearing':bearing})
+                         'bearing':bearing,'wallRail':wall_rail})
 
 def hidden_eave(roof_name,name,run,bearing,join=None):
  lip=[offset(p,dz=-.23) for p in run]
@@ -290,7 +296,7 @@ def gable(name,edge,depth,right_hidden=None):
   E=[*E[:2],right_hidden]
   edge={**edge,'top':[*edge['top'],right_hidden],
         'lip':[*edge['lip'],offset(right_hidden,dz=-.28)],
-        'inner':[*I,offset(right_hidden,dx=-.5,dz=-.28,dy=1.0)]}
+        'inner':[*I,(right_hidden[0]-.5,I[-1][1],right_hidden[2]-.28)]}
   I=edge['inner']
  left,apex,right=E
  A=(apex[0],depth,apex[2]);B=(left[0],depth+1,left[2]);C=(right[0],depth+1,right[2])
@@ -390,7 +396,7 @@ for side,a,b,x,i in [('left',p[0],garage_back_l,0,0),('right',p[3],garage_back_r
 hidden_eave('Garage clipped gable roof','Garage clipped gable roof rear transition',[garage_back_l,garage_back_r],
             [(0,ey2-.32,8.63),(g1,ey2-.32,8.63)])
 p=garage_edge['inner']
-patch('lap','Garage clipped gable roof siding',[*p,(g1,gy+.012,9.10),(0,gy+.012,9.10)])
+patch('lap','Garage clipped gable roof siding',[*p,(g1,p[0][1],9.10),(0,p[0][1],9.10)])
 for i in range(8):
  z=9.15+i*.46;Z=min(z+.435,12.595)
  Z=min(Z,p[1][2],p[2][2])
