@@ -796,3 +796,14 @@ corridor joining both wings' corridors and homes on its outside walls. Exit stai
 nearer than a third of the building's diagonal (IBC 1007.1.1), so they stay set in from the bars' ends and the elevators
 take a junction. Building A: 22 -> 24 homes a floor, 12 -> 15 room fits, back-of-house 20 rooms / 6,473 SF -> 6 rooms /
 2,866 SF (the windowless junction pockets). 535 Main and Meharry are unchanged.
+
+## 2026-12-09 · The 3D builds in half the time on large plans
+
+The fixture gate's 0 Martingale Dr floodway plan (147 lots) timed out opening the 3D on two of four PRs. Measured locally
+on the gate itself: the model took 60 s to build, half of it grading, and the grading's time went to the street polygon's
+edge distance and the property line's inside test, each scanning every vertex for every metre of ground read. Large rings
+are now indexed (rows of crossing edges; per-cell candidate edges for the distance, exact to 64 m, "at least 64 m"
+beyond, where the grading only reads "far"); a street's island holes are skipped when their box is farther than the
+nearest edge; the street level is read only within its section and tie-in reach (the only place it is used); and one
+model is graded once. Martingale: model build 60 -> 27 s, a grading pass 9 -> 3.5 s, 3D ready in 56 s (it failed the
+120 s gate at 126 s). Hills Ln, Osage and Bowfield read identical cut, fill, walls and checks.

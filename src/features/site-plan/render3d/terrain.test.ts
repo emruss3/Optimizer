@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, retainingWallTakeoff, type Terrain } from './terrain';
+import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, retainingWallTakeoff, ringEdgeDistance, RING_DISTANCE_EXACT_M, within, type Terrain } from './terrain';
 import type { MassingData } from '../ui/massingData';
 import { FT } from './shots';
 import type { ParcelTopo } from '../api/parcelTopo';
@@ -317,5 +317,22 @@ describe('a loop street\'s island is ground, not pavement (4701 Bowfield: a 106,
     const filled = gradedEarthwork(slope, g.terrain, [{ kind: 'street', polygon: [sq(0, 60)] }]);
     // the 1,600 m² island under an 11 in section would add some 450 m³ (590 CY) of cut
     expect(filled.cutCy - holed.cutCy).toBeGreaterThan(400);
+  });
+});
+
+describe('the ring index answers exactly as the full scan (0 Martingale Dr: a 147-lot 3D built in a minute)', () => {
+  // a 120-vertex star, its arms 40 to 140 m out, and points over and around it
+  const star: Array<[number, number]> = Array.from({ length: 120 }, (_, i) => { const a = (i / 120) * Math.PI * 2, r = i % 2 ? 40 : 140 + 20 * Math.sin(i); return [r * Math.cos(a), r * Math.sin(a)]; });
+  const scanInside = (x: number, y: number) => { let c = false; for (let i = 0, j = star.length - 1; i < star.length; j = i++) { const [xi, yi] = star[i]!, [xj, yj] = star[j]!; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+  const scanDistance = (x: number, y: number) => { let best = Infinity; for (let i = 0, j = star.length - 1; i < star.length; j = i++) { const a = star[j]!, b = star[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)); best = Math.min(best, Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t)); } return best; };
+  it('inside and edge distance match at 4,000 points; beyond the exact range the distance reads at least that range', () => {
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let n = 0; n < 4000; n++) {
+      const x = (rnd() - 0.5) * 500, y = (rnd() - 0.5) * 500;
+      expect(within(x, y, star)).toBe(scanInside(x, y));
+      const exact = scanDistance(x, y), got = ringEdgeDistance(x, y, star);
+      if (exact <= RING_DISTANCE_EXACT_M) expect(got).toBeCloseTo(exact, 9);
+      else expect(got).toBeGreaterThanOrEqual(RING_DISTANCE_EXACT_M);
+    }
   });
 });
