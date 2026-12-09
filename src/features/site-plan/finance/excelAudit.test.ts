@@ -9,7 +9,7 @@ import { buildWorkbook } from './excelExport';
 import { buildBasis, caseValues, CASES } from './inputs';
 import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
 
-const soffice = ['/usr/bin/soffice', '/usr/bin/libreoffice'].find(existsSync);
+const soffice = [process.env.TEST_SOFFICE, '/usr/bin/soffice', '/usr/bin/libreoffice'].find((p): p is string => !!p && existsSync(p));
 // the owner's reference format (docs/progress/2026-12-04-excel-format-inventory.md): blue typed inputs, black formulas,
 // green links to another tab (01 Deal Summary shows its links black); and no error value anywhere once a spreadsheet recalculates
 it.runIf(!!soffice)('every tab follows the colour rules and recalculates without an error value', async () => {
@@ -37,7 +37,7 @@ it.runIf(!!soffice)('every tab follows the colour rules and recalculates without
   }
   const dir = mkdtempSync(join(tmpdir(), 'xa-'));
   writeFileSync(join(dir, 'in.xlsx'), Buffer.from(await wb.xlsx.writeBuffer()));
-  execFileSync(soffice!, ['--headless', '--calc', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), join(dir, 'in.xlsx')], { stdio: 'pipe', timeout: 180000 });
+  execFileSync(soffice!, [`-env:UserInstallation=file://${join(dir, 'profile')}`, '--headless', '--norestore', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), join(dir, 'in.xlsx')], { stdio: 'pipe', timeout: 180000 });
   const out = new ExcelJS.Workbook(); await out.xlsx.load(readFileSync(join(dir, 'out', 'in.xlsx')));
   for (const ws of out.worksheets) {
     let errs = 0; const ex: string[] = [];

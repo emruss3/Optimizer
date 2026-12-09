@@ -31,7 +31,9 @@ describe('sale comps on the for-sale Financials (owner, 12-02)', () => {
     expect(screen.getByTestId('fs-comps-summary').textContent).toContain('$500/SF');
     expect(screen.getByTestId('map').getAttribute('data-in')).toBe('3');
     fireEvent.click(screen.getByTestId('fs-comps-use'));
-    expect(use).toHaveBeenCalledWith(1000000);
+    expect(use).toHaveBeenCalledWith(1000000, expect.objectContaining({
+      source: 'Recorded sales', medianPsf: 500, heatedSf: 2000, price: 1000000, sales: SET.comps.slice(0, 3),
+    }));
   });
 
   it('warns when fewer sales are counted than the engine needs', () => {

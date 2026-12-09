@@ -78,3 +78,25 @@ it('applies the single-house GC percentage to its direct construction scope once
       .toBeCloseTo(hard + (hard + 25000) * rate, 4);
   }
 });
+
+it('matches the draw count, totals and payoffs for overlapping phases with a capped facility', () => {
+  const v: ForSaleValues = { ...HEIMAN, homes: 5, site_months: 0, sitework: 100000, city_fees: 15000,
+    land: 50000, cost_growth: .02,
+    phases: [
+      { label: 'First release', homes: 2, heatedSf: 1850, price: 560000, verticalPsf: 170, startMonth: 1, buildMonths: 4, closingLag: 1, startsPerMonth: 1.5, closesPerMonth: 1.5, releasePerHome: 110000 },
+      { label: 'Second release', homes: 3, heatedSf: 2300, price: 720000, verticalPsf: 180, startMonth: 3, buildMonths: 6, closingLag: 2, startsPerMonth: 1.5, closesPerMonth: 1 },
+    ],
+    facility: { cap: 460000, advance: .72, interestReserve: 17000, maturityMonth: 3, extensionMonths: 2, extensionFee: 3000, basis: 'modeled', reference: '' },
+  };
+  const r = runForSale(v);
+  expect(r.phaseSchedule?.map(p => p.lastClosing)).toEqual([5, 12]);
+  expect(r.totals.revenue).toBe(2 * 560000 + 3 * 720000);
+  expect(r.months.every((m, idx) => (r.months[idx - 1]?.balance ?? 0) + m.draw <= 460000.01)).toBe(true);
+  expect(r.facility?.debtBeyondTerm).toBe(true);
+  expect(r.months[4]?.facilityExtensionFee).toBe(3000);
+  expect(r.months[5]?.repay).toBe(220000);
+  expect(r.months[r.months.length - 1]?.reserveBalance).toBe(0);
+  expect(r.months[r.months.length - 1]?.balance).toBe(0);
+  expect(r.returns.profit).toBeCloseTo(r.totals.profit, 5);
+  expect(forSaleLand({ ...v, homes: 4 })).toBeNull();
+});

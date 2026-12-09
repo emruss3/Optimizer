@@ -5,6 +5,7 @@
  * Never invent marketing photography — only catalogue / revision assets.
  */
 import { findHome } from '../housing/originalDesigns';
+import { authoredHomeRevision, findAuthoredHome } from '../scene/homeRenderIdentity';
 import { hasPhotorealElevation, photorealElevationSrc } from '../housing/elevationAssets';
 import { floorPlanSvg } from './floorPlanSvg';
 
@@ -21,7 +22,11 @@ export interface OmElevationPlate {
   src: string;
 }
 
+interface PlacedHomeRef { id: string; revision?: string }
+
 export interface OmMediaCollectInput {
+  /** Committed placements can name a previous catalog version. */
+  designs?: PlacedHomeRef[];
   /** Unique home design ids assigned on the sheet (concept catalogue). */
   designIds?: string[] | null;
   /** Cap plates so the deck stays readable. */
@@ -38,12 +43,14 @@ export function collectOmHomeMedia(input: OmMediaCollectInput): {
   const floorPlans: OmFloorPlanPlate[] = [];
   const elevations: OmElevationPlate[] = [];
 
-  for (const raw of input.designIds ?? []) {
-    if (!raw || seen.has(raw)) continue;
+  const designs: PlacedHomeRef[] = input.designs ?? (input.designIds ?? []).map(id => ({ id }));
+  for (const { id, revision } of designs) {
     if (seen.size >= max) break;
-    const home = findHome(raw);
+    const home = findAuthoredHome(id, revision);
     if (!home) continue;
-    seen.add(raw);
+    const key = `${id}@${authoredHomeRevision(home)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
 
     for (let level = 0; level < home.levels.length; level++) {
       const svg = floorPlanSvg(home, level);
@@ -52,11 +59,11 @@ export function collectOmHomeMedia(input: OmMediaCollectInput): {
       floorPlans.push({
         label: home.levels.length > 1 ? `${home.name} · ${levelName}` : home.name,
         svg,
-        home: { id:home.id, name:home.name, level, levelName },
+        home: { id: revision ? key : home.id, name: revision ? `${home.name} · V${revision}` : home.name, level, levelName },
       });
     }
 
-    if (hasPhotorealElevation(home.id)) {
+    if (hasPhotorealElevation(home.id) && (!revision || home === findHome(home.id))) {
       elevations.push({
         label: `${home.name} · front`,
         src: photorealElevationSrc(home.id, 'front'),
@@ -65,6 +72,19 @@ export function collectOmHomeMedia(input: OmMediaCollectInput): {
   }
 
   return { floorPlans, elevations };
+}
+
+/** Only active, committed placements contribute illustrations. */
+export function placedOmHomeRefs(elements: Array<{ properties?: Record<string, unknown> }>): PlacedHomeRef[] {
+  const refs = new Map<string, PlacedHomeRef>();
+  for (const { properties: p } of elements) {
+    const id = p?.housingDesignId;
+    if (typeof id !== 'string' || !id || p?.housingPlacementStatus !== 'placed' || p.housingNeedsRecheck === true
+      || p.housingAssignmentSource === 'recorded' || p.housingPlacementKind === 'recorded') continue;
+    const revision = typeof p.housingAssetVersion === 'string' ? p.housingAssetVersion : undefined;
+    refs.set(`${id}@${revision ?? ''}`, revision ? { id, revision } : { id });
+  }
+  return [...refs.values()];
 }
 
 /** Unique design ids from element `housingDesignId` properties. */

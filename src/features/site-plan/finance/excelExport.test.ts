@@ -137,7 +137,7 @@ describe('the Excel export, in the reference pro forma format', () => {
     expect(formula(s.getCell(`E${rowOf('Architecture and engineering')}`))).toMatch(/\*G\d+$/);
   });
 
-  const soffice = ['/usr/bin/soffice', '/usr/bin/libreoffice'].find(existsSync);
+  const soffice = [process.env.TEST_SOFFICE, '/usr/bin/soffice', '/usr/bin/libreoffice'].find((p): p is string => !!p && existsSync(p));
   it.runIf(!!soffice)('recalculated by a spreadsheet, the formulas reproduce the app (12 Checks has no FAIL)', async () => {
     const o: Partial<ModelValues> = { land: 5_000_000, exit_cap: 0.045 }; // a deal with promote, so every tier is exercised
     const wb = await build(o);
@@ -145,7 +145,7 @@ describe('the Excel export, in the reference pro forma format', () => {
     const src = join(dir, 'in.xlsx');
     const buf = Buffer.from(await wb.xlsx.writeBuffer());
     writeFileSync(src, buf);
-    execFileSync(soffice!, ['--headless', '--calc', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), src], { timeout: 180000, stdio: 'pipe' });
+    execFileSync(soffice!, [`-env:UserInstallation=file://${join(dir, 'profile')}`, '--headless', '--norestore', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), src], { timeout: 180000, stdio: 'pipe' });
     const out = new ExcelJS.Workbook();
     await out.xlsx.load(readFileSync(join(dir, 'out', 'in.xlsx')));
     const t = out.getWorksheet('12 Checks')!;

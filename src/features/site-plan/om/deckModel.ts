@@ -7,7 +7,8 @@ import { conditionalPricing, type PlanFeasibility } from '../api/planFeasibility
  */
 import type { FinancialsResult } from '../api/planFinancials';
 import type { OmAudience } from './audiences';
-import { OM_AUDIENCE_LABEL } from './audiences';
+import { OM_AUDIENCE_LABEL, OM_SALE_AUDIENCE_DETAIL } from './audiences';
+import { buildNeighborhoodSlides, type OmSaleCase } from './neighborhoodDeck';
 import { apartmentFloorViewSlide, buildLpInstitutionalSlides, omDisclaimerPrims, omTitlePrims } from './lpInstitutional';
 import {
   formatOmAddress,
@@ -33,6 +34,9 @@ export interface OmProgramFacts {
 }
 
 export interface OmDeckInput {
+  productKind?: 'sf' | 'th' | 'mf' | null;
+  saleCase?: OmSaleCase | null;
+  saleBlockReason?: string | null;
   designProductLabel?: string | null;
   feasibility?: PlanFeasibility;
   audience: OmAudience;
@@ -48,6 +52,7 @@ export interface OmDeckInput {
   stillDataUrl?: string | null;
   /** Schematic floor-plan plates from assigned concept homes (optional). */
   floorPlans?: OmFloorPlanPlate[] | null;
+  homeAppendixLimited?: boolean;
   apartmentFloorView?: OmApartmentFloorView | null;
   /** Catalogue elevation stills for assigned concept homes (optional). */
   elevations?: OmElevationPlate[] | null;
@@ -198,7 +203,12 @@ function seniorAttach(f: FinancialsResult | null): number | null {
   return null;
 }
 
+export function isForSaleOm(input: OmDeckInput) {
+  return input.productKind === 'sf' || input.productKind === 'th' || input.financials?.model === 'detailed rolling for-sale';
+}
+
 function titleSlide(input: OmDeckInput): OmSlide {
+  const forSale = isForSaleOm(input);
   const pricedUnits = input.financials?.units ?? input.financials?.unit_program?.units;
   const units = input.program?.units ?? pricedUnits;
   const product = input.designProductLabel ?? humanizeProduct(input.financials?.product ?? input.financials?.model);
@@ -207,7 +217,7 @@ function titleSlide(input: OmDeckInput): OmSlide {
   const placeBits = [
     input.zoning ? `Zoning ${input.zoning}` : null,
     input.acres != null ? `${input.acres.toFixed(2)} ac` : null,
-    units != null ? `${units} proposed units` : null,
+    units != null ? `${units} proposed ${forSale ? (input.productKind === 'th' ? 'townhomes' : 'homes') : 'units'}` : null,
     pricedUnits != null && pricedUnits !== units ? `${pricedUnits} priced` : null,
     scheme,
     input.revision ? `Rev ${input.revision}` : null,
@@ -221,7 +231,7 @@ function titleSlide(input: OmDeckInput): OmSlide {
   const addrParts = addr.split(/\s+/);
   let title = addr;
   let titleLine2: string | undefined;
-  if (addrParts.length >= 2 && /^\d/.test(addrParts[0])) {
+  if (addrParts.length >= 2 && addrParts[0] && /^\d/.test(addrParts[0])) {
     title = addrParts[0];
     titleLine2 = addrParts.slice(1).join(' ');
   }
@@ -255,7 +265,10 @@ function titleSlide(input: OmDeckInput): OmSlide {
     },
   };
 
-  const f = framing[input.audience];
+  const f = forSale ? {
+    eyebrow: `${units === 1 ? 'For-sale home' : 'For-sale neighborhood'} / ${OM_AUDIENCE_LABEL[input.audience]}`,
+    thesis: input.thesis?.trim() || (input.saleCase ? OM_SALE_AUDIENCE_DETAIL[input.audience] : 'Proposed for-sale plan. Underwriting is not included.'),
+  } : framing[input.audience];
   const slide: OmSlide = {
     kind: 'title',
     title,
@@ -905,7 +918,7 @@ function risksSlide(audience: OmAudience, f: FinancialsResult | null, openDilige
   };
 }
 
-function disclaimerSlide(audience: OmAudience, impressions = false, mediaManifest?: string): OmSlide {
+function disclaimerSlide(audience: OmAudience, impressions = false, mediaManifest?: string, forSale = false): OmSlide {
   const slide: OmSlide = {
     kind: 'disclaimer',
     title: 'Confidentiality and disclaimer',
@@ -913,7 +926,9 @@ function disclaimerSlide(audience: OmAudience, impressions = false, mediaManifes
     bullets: [
       `This ${OM_AUDIENCE_LABEL[audience]} was prepared by Parcel Proforma for discussion with the recipient only. It is confidential and may not be reproduced or passed on without the sponsor's consent.`,
       'It is not an offer to sell or a solicitation of an offer to buy any security. Any offer will be made only by definitive offering documents, which will govern in the event of any difference from this presentation.',
-      'Rents, net operating income, values, internal rates of return and multiples shown here are projections. They rest on assumptions that may not be realised, and actual results may differ materially.',
+      forSale
+        ? 'Sales prices, closings, costs, funding and returns shown here are projections. They depend on assumptions that may not be realized, and actual results may differ materially.'
+        : 'Rents, net operating income, values, internal rates of return and multiples shown here are projections. They rest on assumptions that may not be realised, and actual results may differ materially.',
       impressions
         ? 'Site plans, building views and maps illustrate a proposed development that has not been surveyed, approved or built. This deck includes AI-assisted renderings of the proposed plan. Materials, planting, sky and surroundings are illustrative. The renderings are not photographs or final architecture.'
         : 'Site plans, building views and maps illustrate a proposed development that has not been surveyed, approved or built. The building views are drawn from a massing model; they are not photographs or final architecture.',
@@ -923,38 +938,34 @@ function disclaimerSlide(audience: OmAudience, impressions = false, mediaManifes
   return { ...slide, prims: omDisclaimerPrims(slide) };
 }
 
-/** Build the ordered slide list for an audience from revision inputs. */
-/** For-sale is a rolling disposition, not a rental hold or a simultaneous capital stack. */
-function rollingSaleSlides(f: FinancialsResult): OmSlide[] {
-  return [{
-    kind: 'overview', title: 'For-sale underwriting', subtitle: f.active_case,
-    rows: [
-      ['Homes priced', String(f.units ?? '—')], ['Total development cost', money(f.uses?.total_uses)],
-      ['Gross sales', money(f.revenue?.gdv)], ['Selling costs', money(f.revenue?.selling_costs)],
-      ['Net sales', money(f.revenue?.net_sales)], ['Profit', money(f.returns?.profit)],
-      ['Profit on cost', pct(f.returns?.margin_on_cost)], ['Levered deal IRR', pct(f.returns?.irr_annual)],
-      ['Deal equity multiple', mult(f.returns?.equity_multiple)],
-    ],
-  }, {
-    kind: 'cashflow', title: 'Rolling build and sell', subtitle: 'Annual cash flow',
-    tables: [{ head: ['Year', 'Closings', 'Net sales', 'Debt drawn', 'Debt repaid', 'Equity cash flow'],
-      body: (f.by_year ?? []).map(y => [String(y.year), String(y.closings ?? '—'), money(y.revenue),
-        money(y.debt_draw), money(y.debt_repay), money(y.equity_cash_flow)]) }],
-  }, {
-    kind: 'returns', title: 'Capital and distributions',
-    rows: [
-      ['Peak debt balance', money(f.capital?.peakDebt)], ['Peak equity outstanding', money(f.capital?.peakEquity)],
-      ['Total equity contributed over time', money(f.capital?.investedEquity)],
-      ['LP IRR after promote', pct(f.waterfall?.lp?.irr_annual)], ['LP multiple', mult(f.waterfall?.lp?.equity_multiple)],
-      ['GP promote', money(f.waterfall?.gp_promote)],
-    ],
-    note: 'The revolving balance, peak equity and cumulative contributions occur at different times and are not added into a sources total.',
-  }];
-}
-
 export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
   const f = input.financials?.available ? input.financials : null;
   const gaps: string[] = [];
+  if (isForSaleOm(input)) {
+    if (!input.saleCase) gaps.push(input.saleBlockReason ?? 'No selected for-sale proforma. The design package excludes projections.');
+    if (!input.planSvg) gaps.push('No site-plan plate for this revision.');
+    if (input.homeAppendixLimited) gaps.push('Floor-plan appendix is limited to four representative assigned designs.');
+    if (!input.media?.cover && !input.stillDataUrl) gaps.push('No cover render. The deck uses a text cover.');
+    const pages = buildNeighborhoodSlides(input);
+    // Describe only pictures actually published. In particular this is never the rental comp map.
+    const used = new Set(pages.flatMap(page => (page.prims ?? []).flatMap(p => p.t === 'img' ? [p.src] : [])));
+    const shown = {
+      cover: input.media?.cover ?? null,
+      street: input.media?.street && used.has(input.media.street.src) ? input.media.street : null,
+      approach: input.media?.approach && used.has(input.media.approach.src) ? input.media.approach : null,
+      locator: input.media?.locator && used.has(input.media.locator.src) ? input.media.locator : null,
+    };
+    const mediaManifest = omMediaManifest(shown, !!input.stillDataUrl);
+    return {
+      audience: input.audience, audienceLabel: OM_AUDIENCE_LABEL[input.audience],
+      fileStem: fileStem(input.address, input.audience, input.revision, input.pricingReceipt),
+      slides: [
+        titleSlide(input), ...pages,
+        disclaimerSlide(input.audience, packHasImpressions(shown), mediaManifest, true),
+      ],
+      gaps, mediaManifest,
+    };
+  }
   if (!f) gaps.push('Proforma is not priced — figures show dashes until underwriting is complete.');
   if (!input.planSvg) gaps.push('Site plan drawing is not yet included.');
   if (!input.stillDataUrl && !input.media?.cover) gaps.push('Aerial massing still is not yet included.');
@@ -981,11 +992,7 @@ export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
   const diligence = input.openDiligence ?? [];
   const slides: OmSlide[] = [titleSlide(input)];
 
-  if (f?.model === 'detailed rolling for-sale') {
-    slides.push(...rollingSaleSlides(f));
-    slides.push(...buildLpInstitutionalSlides(input, f, diligence).filter(s =>
-      ['location', 'site_today', 'design', 'development_plan', 'floor_plans', 'elevations', 'hero_media'].includes(s.kind)));
-  } else if (input.audience === 'ic') {
+  if (input.audience === 'ic') {
     slides.push(icMemoSlide(input, f));
     slides.push(overviewSlide(input, f));
     slides.push(sensitivitySlide(f));

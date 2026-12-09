@@ -10,6 +10,7 @@ const view = () => { const result = render(<ForSaleFinancials fin={FIN} ogcFid={
   fireEvent.change(field, { target: { value: '879900' } }); fireEvent.blur(field);
   return result;
 };
+const go = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const kpi = (label: string) => within(screen.getByTestId('fs-kpis')).getByText(label).nextElementSibling!.textContent;
 
 describe('the for-sale Financials tab', () => {
@@ -17,16 +18,23 @@ describe('the for-sale Financials tab', () => {
     view();
     expect(kpi('Peak equity')).toBe('$5.40M');
     expect(kpi('Peak debt')).toBe('$10.99M');
+    expect(screen.queryByTestId('fs-cashflow')).toBeNull();
+    go('Financing & Cadence');
     expect(screen.getByTestId('fs-capital').textContent).toContain('Peak equity');
     expect(screen.getByTestId('fs-inputs').textContent).toContain('The Lanes delivery pace');
+    go('Home Mix & Sales');
     expect(screen.getByTestId('fs-inputs').textContent).toContain('50 recorded new-home sales');
   });
   it('a slower sales pace than starts holds homes in inventory and raises peak debt; reset restores it', () => {
     view();
+    go('Financing & Cadence');
     const field = screen.getByTestId('fs-input-sales_per_month');
     fireEvent.change(field, { target: { value: '3' } }); fireEvent.blur(field);
+    go('Summary');
     expect(kpi('Peak debt')).toBe('$17.04M');
+    go('Financing & Cadence');
     fireEvent.click(screen.getByTestId('fs-reset-sales_per_month'));
+    go('Summary');
     expect(kpi('Peak debt')).toBe('$10.99M');
   });
   it('discloses where the drawn design ends and the lot allowance begins', () => {
@@ -35,12 +43,14 @@ describe('the for-sale Financials tab', () => {
       homeSf: 2196, allowanceHomeSf: 2200,
       byDesign: [{ designId: 'front', design: 'Front-load study', version: '1', beds: 3, heatedSf: 1600, homes: 1 }],
     } }} ogcFid={554126} address="2700 W HEIMAN ST" homes={148} kind="sf" initialSources={{ status: 'done', data: SRC }} />);
+    go('Home Mix & Sales');
     expect(within(screen.getByTestId('fs-house-mix')).getByText('Front-load study')).toBeTruthy();
     expect(within(screen.getByTestId('fs-house-mix')).getByText(/Lots without a home design/)).toBeTruthy();
     expect(screen.getByTestId('fs-inputs').textContent).toContain('Weighted from the homes drawn on the plan and the engine allowance');
   });
   it('the annual cash flow adds up to the equity profit', () => {
     view();
+    go('Cash Flow');
     const rows = [...screen.getByTestId('fs-cashflow').querySelectorAll('tbody tr')];
     expect(rows[rows.length - 1]!.textContent).toContain('148');
   });
@@ -58,12 +68,16 @@ it('keeps the negotiated basis while repricing, and falls back to the ask when u
   expect(card.getByRole('button', { name: 'Lock purchase price' })).toBeTruthy();
   fireEvent.click(card.getByRole('button', { name: 'Lock purchase price' }));
   edit(card.getByLabelText('Seller asking price'), '700000');
+  go('Financing & Cadence');
   edit(screen.getByTestId('fs-input-sales_per_month'), '2');
-  expect(input.value).toBe(initial);
-  fireEvent.click(card.getByRole('button', { name: 'Reset purchase price' }));
-  expect(input.value).toBe('700,000');
-  edit(card.getByLabelText('Seller asking price'), '');
-  expect(input.value).not.toBe(initial);
+  go('Summary');
+  const summary = within(screen.getByRole('region', { name: 'Land acquisition' }));
+  const land = screen.getByTestId('fs-input-land') as HTMLInputElement;
+  expect(land.value).toBe(initial);
+  fireEvent.click(summary.getByRole('button', { name: 'Reset purchase price' }));
+  expect(land.value).toBe('700,000');
+  edit(summary.getByLabelText('Seller asking price'), '');
+  expect(land.value).not.toBe(initial);
 });
 
 it('prices a single house at the negotiated lot and seller ask with one timeline', () => {
@@ -99,4 +113,13 @@ it('compares a sourced closing and allows editing or excluding it without repric
   fireEvent.click(screen.getByLabelText('Include 12 Test Street'));
   expect(screen.queryByText(/1 included/)).toBeNull();
   expect(kpi('Profit')).toBe(before);
+});
+
+it('keeps the sale inputs editable but does not publish a zero-resale case', () => {
+  render(<ForSaleFinancials fin={FIN} ogcFid={2} address="Townhome draft" homes={18} kind="th"
+    initialSources={{ status: 'done', data: SRC }} overrides={{ price_per_home: 0 }} />);
+  expect((screen.getByTestId('fs-export') as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByTestId('fs-kpis')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open sale assumptions' }));
+  expect(screen.getByTestId('fs-input-price_per_home')).toBeTruthy();
 });
