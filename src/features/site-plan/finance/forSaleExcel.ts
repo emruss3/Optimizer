@@ -1,3 +1,4 @@
+import { createWorkbookIrr } from './workbookIrr';
 /**
  * The for-sale Financials as a workbook in the firm's tab format (owner, 2026-12-01). Every input sits once on 07
  * Assumptions as a blue typed cell with a defined name and its source; 03 Proforma lays the rolling cadence out by
@@ -68,6 +69,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   const s07 = sheet(wb, '07 Assumptions', 'Assumptions · blue = typed input, every one sourced', [30, 36, 16, 18, 70, 44]);
   const pricing = sheet(wb, '11 Pricing', 'Supported land price at the target profit on cost', [46, 24, 54]);
   const s12 = sheet(wb, '12 Tie-Out', 'Tie-Out · workbook formulas against the app', [46, 20, 20, 16, 10, 16]);
+  const workbookIrr = createWorkbookIrr(wb);
 
   /* ---------- 07 Assumptions ---------- */
   band(s07, 3, ['Key', 'Assumption', 'Value', 'Unit', 'Source', 'Reference']);
@@ -207,12 +209,12 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     ['ret_equity_out', 'Equity distributed', `SUM(${P(R.distr)})`, ACCT],
     ['ret_peak_equity', 'Peak equity', `MAX(${P(R.eqOut)})`, ACCT],
     ['ret_peak_equity_month', 'Peak equity · month', `INDEX(${P(R.m)},MATCH(ret_peak_equity,${P(R.eqOut)},0))`, '0'],
-    ['ret_irr', 'Levered IRR, before promote', `(1+IRR(${P(R.cf)},0.01))^12-1`, PCT],
+    ['ret_irr', 'Levered IRR, before promote', workbookIrr('Levered IRR', P(R.cf)), PCT],
     ['ret_multiple', 'Equity multiple', 'IF(ret_equity_in>0,ret_equity_out/ret_equity_in,0)', MULT],
     ['ret_last_closing', 'Last closing · month', `INDEX(${P(R.m)},MATCH(calc_N,${P(R.cc)},0))`, '0'],
     ['ret_lp_in', 'LP equity', `SUM(${P(R.lpIn)})`, ACCT],
     ['ret_lp_out', 'LP distributions', `SUM(${P(R.lpOut)})`, ACCT],
-    ['ret_lp_irr', 'LP IRR, after promote', `(1+IRR(${P(R.lpNet)},0.01))^12-1`, PCT],
+    ['ret_lp_irr', 'LP IRR, after promote', workbookIrr('LP IRR', P(R.lpNet)), PCT],
     ['ret_lp_mult', 'LP equity multiple', 'IF(ret_lp_in>0,ret_lp_out/ret_lp_in,0)', MULT],
     ['ret_promote', 'GP promote', `SUM(${P(R.promote)})`, ACCT],
     ['ret_tier1', 'Tier 1 · capital and pref', `SUM(${P(R.tier1)})`, ACCT],
@@ -287,8 +289,8 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   ];
   ties.forEach(([l, app, ref, tol, fmt], k) => {
     const rw = 4 + k;
-    text(s12, `A${rw}`, l); put(s12, `B${rw}`, Number.isFinite(app) ? app : 0, fmt, 'input'); put(s12, `C${rw}`, f(ref), fmt, 'link');
-    put(s12, `D${rw}`, f(`C${rw}-B${rw}`), fmt); put(s12, `E${rw}`, f(`IF(ABS(D${rw})<=F${rw},"TIE","CHECK")`), '@'); put(s12, `F${rw}`, tol, fmt, 'input');
+    text(s12, `A${rw}`, l); put(s12, `B${rw}`, Number.isFinite(app) ? app : 'n/a', fmt, 'input'); put(s12, `C${rw}`, f(ref), fmt, 'link');
+    put(s12, `D${rw}`, f(`C${rw}-B${rw}`), fmt); put(s12, `E${rw}`, f(`IFERROR(IF(AND(B${rw}="n/a",C${rw}="n/a"),"N/A",IF(ABS(D${rw})<=F${rw},"TIE","CHECK")),"CHECK")`), '@'); put(s12, `F${rw}`, tol, fmt, 'input');
   });
   const tEnd = 4 + ties.length;
   const appBid = forSaleLand(i.values) ?? missingSaleBasis(i.values) ?? 'No supported bid';
@@ -307,7 +309,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     ['Annual cash flow on 04 sums to the 03 total', `ABS(calc_cf_annual_sum-SUM(${P(R.cf)}))<1`],
     ['Budget lines add up to total cost', `ABS('05 Budget & Basis'!B${ut}-ret_total_cost)<1`],
   ];
-  internal.forEach(([l, fx], k) => { const rw = tEnd + 2 + k; text(s12, `A${rw}`, l); put(s12, `E${rw}`, f(`IF(${fx},"TIE","CHECK")`), '@'); });
+  internal.forEach(([l, fx], k) => { const rw = tEnd + 2 + k; text(s12, `A${rw}`, l); put(s12, `E${rw}`, f(`IFERROR(IF(${fx},"TIE","CHECK"),"CHECK")`), '@'); });
   const fr = tEnd + 2 + internal.length + 1;
   text(s12, `A${fr}`, 'Failures (must be 0)', { bold: true }); put(s12, `E${fr}`, f(`COUNTIF(E4:E${fr - 1},"CHECK")`), '0');
   text(s12, `A${fr + 2}`, `App figures as computed in the app on ${new Date().toLocaleDateString()}. Change an input on 07 and the workbook recomputes; the app column stays as exported.`, { note: true });

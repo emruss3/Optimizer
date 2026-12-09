@@ -20,7 +20,7 @@ import { aerialShot, aimedSubject, approachShots, prominentSubject, shotUnavaila
 import { FrameLog, pixelDiff, pixelMeans } from './renderDiagnostics';
 import { customFrom } from './cameraLabel';
 import { choosePlace, CLOSE_BARS, measureSeen, PARTIAL_FRAME_BARS, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
-import { CAMERA_IDLE_MS, elapsedDamping, LARGE_SITE_BUILDINGS, ORBIT_DAMPING, isMotionFrame } from './interactionBudget';
+import { CAMERA_IDLE_MS, elapsedDamping, budgetViewport, ORBIT_DAMPING, isMotionFrame } from './interactionBudget';
 import { webGL2Available, renderQuality } from './quality';
 import { poolDeckShot } from './poolDeckShot';
 import { ArchStylePicker } from '../ui/ArchStylePicker';
@@ -671,7 +671,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     let pendingModel: SiteModel | undefined;
     const light = quality === 'light';
     const reviewLook = look === 'review' && !present;
-    const progressive = !reviewLook && scene.buildings.length >= LARGE_SITE_BUILDINGS;
+    const progressive = budgetViewport(scene.buildings.length, light, reviewLook);
     const started = performance.now();
     const detail = { build: BUILD_SHA, revision: scene.identity.planRevision, quality,
       buildings: scene.buildings.length, features: elements.length };

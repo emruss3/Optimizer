@@ -144,7 +144,12 @@ export function block(k: Kit, rings: number[][][], use: BuildingUse, height: Sce
     k.parapet(rings, top, PARAPET, { wall: p.body, coping: p.cap, roof: MEMBRANE });
   }
 
-  const win: WindowSpec = { frame: p.frame, grid: lite ? undefined : p.grid, glazed: use === 'apartments' };
+  const isMasonry = p.body.surface === 'brick' || p.base.surface === 'brick';
+  const win: WindowSpec = {
+    frame: p.frame, grid: lite ? undefined : p.grid, glazed: use === 'apartments',
+    ...(use === 'apartments' && !lite ? { photoGlass: true as const } : {}),
+    ...(isMasonry && !lite ? { sill: tone(p.trim, 0.94) } : {}),
+  };
   const door: WindowSpec = { ...win, grid: lite ? undefined : [2, 1] };
   const BAY = (style === 'heritage' ? 4.0 : 3.6) * bayScale;
   /** How far an upper story's cladding stands proud of its windows, metres (about 5 1/2 in): the reveal. */

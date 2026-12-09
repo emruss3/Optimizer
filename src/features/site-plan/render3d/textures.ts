@@ -398,7 +398,7 @@ export function vehicleGlass(): THREE.MeshPhysicalMaterial {
 
 /** The materials of one render. Made once, shared by every mesh, disposed together. */
 export class Surfaces {
-  constructor(private readonly photographic = false) {}
+  constructor(private readonly photographic = false, private readonly light = false) {}
   private made = new Map<string, THREE.Material>();
   private tiles = new Map<string, Tile>();
   private photos: THREE.Texture[] = [];
@@ -511,7 +511,7 @@ export class Surfaces {
       const map = finish(c, 3.6, 3.6, true), bump = finish(b, 3.6, 3.6, false);
       this.tiles.set(kind, { map, bump, bumpScale: 0.005, roughness: 0.83 });
       const deck = new THREE.MeshStandardMaterial({ vertexColors: true, map, bumpMap: bump, bumpScale: 0.005, roughness: 0.83 });
-      if (this.photographic) groundPhotoFinish(deck, 'pool-deck');
+      if (this.photographic) groundPhotoFinish(deck, 'pool-deck', this.light);
       m = deck;
     } else if (kind === 'pool-tile') {
       const size = 128, random = rng(441);
@@ -591,7 +591,7 @@ export class Surfaces {
         drawn.polygonOffsetFactor = 1;
         drawn.polygonOffsetUnits = 1;
       }
-      if (this.photographic && (kind === 'grass' || kind === 'asphalt' || kind === 'fresh-asphalt' || kind === 'concrete')) groundPhotoFinish(drawn, kind);
+      if (this.photographic && (kind === 'grass' || kind === 'asphalt' || kind === 'fresh-asphalt' || kind === 'concrete')) groundPhotoFinish(drawn, kind, this.light);
       else if (kind === 'grass') drawn.onBeforeCompile = shader => {
         shader.fragmentShader = shader.fragmentShader
           .replace('#include <common>', `#include <common>
