@@ -207,7 +207,7 @@ function computeUnitStudy(building: SceneBuilding): StudyPlate | null {
   if (building.use!=='apartments' || !building.unitMix?.length || footprint.length!==1 || !first) return null;
   const m=(ring:Pt[])=>ring.map(([x,y])=>[x*FT,y*FT]);
   const f=(p:number[]):Pt=>[p[0]!/FT,p[1]!/FT];
-  const plate=computeFloorplate(m(first),building.unitMix,residentialStoryCount(building),footprint[0]!.slice(1).map(m),building.apartmentBrief);
+  const plate=computeFloorplate(m(first),building.unitMix,residentialStoryCount(building),footprint[0]!.slice(1).map(m),building.apartmentBrief,building.buildingCode);
   if (!plate.units.length) return null;
   const corridors=plate.corridors.map(([a,b]):[Pt,Pt]=>[f(a),f(b)]);
   const corridorFt=building.apartmentBrief?.corridorFt??DEFAULT_CORRIDOR_FT;

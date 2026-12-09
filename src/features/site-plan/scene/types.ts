@@ -102,6 +102,9 @@ export interface ScenePoolStatus {
   reason: string | null;
 }
 
+/** Exit stairs and elevator for one apartment building, from the engine's building code (IBC 1006.3.3/1006.3.4). */
+export interface BuildingCode { exitStairs: number; elevator: boolean; elevatorCars: number | null }
+
 export interface SceneBuilding extends SceneFeature {
   role: 'building';
   /** A, B, C on the sheet; H1 or T1 for a house or a townhome. */
@@ -122,6 +125,9 @@ export interface SceneBuilding extends SceneFeature {
   pool?: ScenePoolStatus;
   /** The building's unit mix as the plan gives it, or null. Drives the floor plate on the sheet. */
   apartmentBrief?: ApartmentFloorplateBrief;
+  /** The engine's code program for the building (fn_mf_building_code): exit stairs, whether it has an elevator and how many
+   *  cars its structure needs. The floor plates draw these instead of their own defaults. */
+  buildingCode?: BuildingCode;
   /** First-floor wall below the ground outside it (engine fn_mf_entry_grading, owner 12-09: no homes along the underground
    *  area), local feet polylines. The ground-floor study turns the homes along it into below-grade rooms. */
   buriedWallFt?: Pt[][];

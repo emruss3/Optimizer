@@ -364,3 +364,21 @@ describe('one corridor system, a window wall for every unit (owner, 12-04)', () 
     for (const u of spineUnits) { const b = bbox(u.ring); expect((b.x2 - b.x1) / 0.3048).toBeGreaterThanOrEqual(need[u.type]! - 0.01); }
   });
 });
+
+describe('engine building code', () => {
+  const ring = (w: number, d: number) => [[0, 0], [w, 0], [w, d], [0, d], [0, 0]];
+  const mix = [{ type: '1br', count: 60, avgSqft: 700 }, { type: '2br', count: 30, avgSqft: 1000 }];
+  it('draws the engine\'s exit stairs and no elevator on a 3-story walk-up', () => {
+    const plate = computeFloorplate(ring(60, 20), mix, 3, [], null, { exitStairs: 2, elevator: false });
+    expect(plate.cores.filter(c => c.kind === 'stair')).toHaveLength(2);
+    expect(plate.cores.some(c => c.kind === 'elevator-bank')).toBe(false);
+  });
+  it('keeps one stair where the engine allows a single exit', () => {
+    const plate = computeFloorplate(ring(60, 20), mix, 3, [], null, { exitStairs: 1, elevator: false });
+    expect(plate.cores.filter(c => c.kind === 'stair').length).toBeLessThanOrEqual(1);
+  });
+  it('follows the engine on the elevator, not the story count', () => {
+    const plate = computeFloorplate(ring(60, 20), mix, 4, [], null, { exitStairs: 2, elevator: false });
+    expect(plate.cores.some(c => c.kind === 'elevator-bank')).toBe(false);
+  });
+});
