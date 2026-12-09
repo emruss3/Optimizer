@@ -137,7 +137,7 @@ describe('the Excel export, in the reference pro forma format', () => {
     expect(formula(s.getCell(`E${rowOf('Architecture and engineering')}`))).toMatch(/\*G\d+$/);
   });
 
-  const soffice = ['/usr/bin/soffice', '/usr/bin/libreoffice'].find(existsSync);
+  const soffice = [process.env.TEST_SOFFICE, '/usr/bin/soffice', '/usr/bin/libreoffice'].find((p): p is string => !!p && existsSync(p));
   it.runIf(!!soffice)('recalculated by a spreadsheet, the formulas reproduce the app (12 Checks has no FAIL)', async () => {
     const o: Partial<ModelValues> = { land: 5_000_000, exit_cap: 0.045 }; // a deal with promote, so every tier is exercised
     const wb = await build(o);

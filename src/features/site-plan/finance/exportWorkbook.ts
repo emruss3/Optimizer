@@ -3,7 +3,7 @@
  * Financials tab's Export Excel, the Documents tab), so both hand over the same file for the same case and edits.
  * The writer (exceljs and the sheet builders) is fetched here, on the first export.
  */
-import type { FinancialsResult } from '../api/planFinancials';
+import type { FinancialsResult, HousePricingBasis } from '../api/planFinancials';
 import type { CaseName, FinanceBasis } from './inputs';
 import { selectedRentalScenario } from './publishScenario';
 import { landBasisLabel, type LandTerms } from './supportedLand';
@@ -12,6 +12,8 @@ import type { Overrides } from './FinancialsV5';
 import type { ForSaleResult, ForSaleValues } from './forSaleModel';
 import type { ForSaleSpecLike } from './forSaleExcel';
 import type { ClosedHouseSale } from './HouseSaleEvidence';
+import { activeSaleEvidence, type AppliedSaleEvidence } from './SaleComps';
+import { salePublicationBlock } from './forSalePresentation';
 
 const fileStem = (address: string) => address.replace(/[^\w ]+/g, '').trim();
 const revisionSuffix = (line: string | null) => {
@@ -59,7 +61,9 @@ export async function exportRentalWorkbook(a: RentalWorkbookAsk): Promise<void> 
 
 export interface ForSaleWorkbookAsk {
   specs: ForSaleSpecLike[];
-  edits: LandTerms & { land?: number; closedSales?: ClosedHouseSale[] };
+  edits: LandTerms & Partial<ForSaleValues> & { closedSales?: ClosedHouseSale[]; appliedSaleEvidence?: AppliedSaleEvidence };
+  housePricing?: HousePricingBasis | undefined;
+  zoning?: string | null;
   values: ForSaleValues;
   result: ForSaleResult;
   address: string;
@@ -68,10 +72,19 @@ export interface ForSaleWorkbookAsk {
 
 /** The for-sale proforma (houses, townhomes): the rolling build-and-sell cadence as live formulas. */
 export async function exportForSaleWorkbook(a: ForSaleWorkbookAsk): Promise<void> {
+  const reason = salePublicationBlock(a.values, a.result);
+  if (reason) throw new Error(reason);
   const [{ buildForSaleWorkbook }, { downloadWorkbook }] = await Promise.all([import('./forSaleExcel'), import('./excelExport')]);
+  const evidence = a.values.phases?.length ? undefined
+    : activeSaleEvidence(a.edits.appliedSaleEvidence, a.values.price_per_home, a.values.home_sf);
   const wb = await buildForSaleWorkbook({
-    specs: a.specs, closedSales: a.edits.closedSales ?? [], landBasis: landBasisLabel(a.edits.land !== undefined, a.edits.askingPrice), askingPrice: a.edits.askingPrice,
-    values: a.values, result: a.result, address: a.address, zoning: null, planLine: a.planLine,
+    specs: a.specs.map(s => a.edits[s.key] !== undefined && !s.locked
+      ? { ...s, chosen: false, source: s.key === 'price_per_home' && evidence ? 'Selected recorded sales' : 'Edited in the app',
+        ref: s.key === 'price_per_home' && evidence ? '14 Pricing Evidence' : `Original basis: ${s.source}` } : s),
+    appliedSaleEvidence: evidence,
+    housePricing: a.housePricing, closedSales: a.edits.closedSales ?? [], landBasis: a.edits.land == null && a.edits.askingPrice == null && a.result.totals.land === 0
+      ? 'Modeled at zero land cost' : landBasisLabel(a.edits.land !== undefined, a.edits.askingPrice), askingPrice: a.edits.askingPrice,
+    values: a.values, result: a.result, address: a.address, zoning: a.zoning ?? null, planLine: a.planLine,
   });
   await downloadWorkbook(wb, `${fileStem(a.address)} For-Sale Proforma${revisionSuffix(a.planLine)}.xlsx`);
 }

@@ -18,6 +18,17 @@ export interface SaleCompSet {
   basis: string; caveat: string; comps: SaleComp[];
 }
 
+export interface AppliedSaleEvidence {
+  source: string;
+  medianPsf: number;
+  heatedSf: number;
+  price: number;
+  sales: SaleComp[];
+}
+export function activeSaleEvidence(e: AppliedSaleEvidence | undefined, price: number, sf: number) {
+  return e?.price === price && e.heatedSf === sf ? e : undefined;
+}
+
 export async function fetchSaleComps(ogcFid: number): Promise<SaleCompSet> {
   if (!supabase) throw new Error('No database connection');
   const { data, error } = await supabase.rpc('fn_new_home_comps', { p_ogc_fid: ogcFid });
@@ -43,7 +54,7 @@ export const SaleComps: React.FC<{
   homeSf: number;
   /** the price per home the model uses now */
   pricePerHome: number;
-  onUsePrice: (price: number) => void;
+  onUsePrice: (price: number, evidence: AppliedSaleEvidence) => void;
   /** for tests */
   initial?: SaleCompSet;
 }> = ({ ogcFid, homeSf, pricePerHome, onUsePrice, initial }) => {
@@ -75,8 +86,8 @@ export const SaleComps: React.FC<{
         {' '}The model uses {usd0(pricePerHome)} a home now.
       </p>
       {few && <p className="mb-2 rounded-md bg-amber-50 px-2 py-1 text-[12.5px] text-amber-900" data-testid="fs-comps-few">Fewer than {set.min_n} sales counted: the engine would price from resale comps instead.</p>}
-      {implied != null && Math.abs(implied - pricePerHome) >= 1000 && (
-        <button type="button" data-testid="fs-comps-use" onClick={() => onUsePrice(implied)}
+      {implied != null && psf != null && (
+        <button type="button" data-testid="fs-comps-use" onClick={() => onUsePrice(implied, { source: set.basis, medianPsf: psf, heatedSf: homeSf, price: implied, sales: kept })}
           className="mb-3 rounded-md border border-blue-300 bg-blue-50 px-3 py-1.5 text-[13px] font-semibold text-blue-700 hover:bg-blue-100">
           Use {usd0(implied)} a home
         </button>

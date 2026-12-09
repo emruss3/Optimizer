@@ -6,9 +6,12 @@ const dollars = (n: number) => n.toLocaleString('en-US', { style: 'currency', cu
 export function LandAcquisition(p: {
   missing?: string | undefined; shortfall?: string | undefined;
   limit: number | null; target: string; price: number; ask?: number | undefined; locked: boolean;
-  homes: number; onAsk: (ask: number | undefined) => void; onLock: (price: number) => void; onReset: () => void;
+  homes: number; editablePurchase?: boolean; onAsk: (ask: number | undefined) => void; onLock: (price: number) => void; onReset: () => void;
 }) {
   const [ask, setAsk] = useState(String(p.ask ?? ''));
+  const displayPrice = p.price.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const [purchase, setPurchase] = useState(displayPrice);
+  useEffect(() => setPurchase(displayPrice), [displayPrice, p.locked]);
   useEffect(() => setAsk(String(p.ask ?? '')), [p.ask]);
   function commitAsk() {
     const clean = ask.replace(/[$,\s]/g, '');
@@ -23,8 +26,18 @@ export function LandAcquisition(p: {
     </div>
     <label>Seller asking price<input aria-label="Seller asking price" placeholder="Unknown" className="block w-36 rounded border px-2 py-1" inputMode="decimal"
       value={ask} onChange={e => setAsk(e.target.value)} onBlur={commitAsk} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
-    <div><strong>{dollars(p.price)}</strong> · {landBasisLabel(p.locked, p.ask)}
-      {p.limit === null && !p.locked && p.ask == null && <p>Returns shown at zero land cost.</p>}
+    <div>{p.editablePurchase ? <label>Underwritten land price
+      <input aria-label="Underwritten land price" data-testid="fs-input-land" className="block w-36 rounded border px-2 py-1"
+        inputMode="decimal" value={purchase} onChange={e => setPurchase(e.target.value)}
+        onBlur={() => {
+          const raw = purchase.replace(/[$,\s]/g, '');
+          const price = Number(raw);
+          if (raw && Number.isFinite(price) && price >= 0 && price !== p.price) p.onLock(price);
+          else setPurchase(displayPrice);
+        }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+      </label> : <strong>{dollars(p.price)} · </strong>}
+      {p.limit === null && !p.locked && p.ask == null ? 'No supported purchase basis' : landBasisLabel(p.locked, p.ask)}
+      {!p.missing && p.limit === null && !p.locked && p.ask == null && <p>Returns shown at zero land cost.</p>}
       {p.ask != null && p.limit !== null && <p>{dollars(Math.abs(p.limit - p.ask))} {p.ask > p.limit ? 'above' : 'below'} the supported price at the seller’s ask.</p>}
     </div>
     {p.locked ? <button className="text-blue-700 underline" onClick={p.onReset}>Reset purchase price</button>

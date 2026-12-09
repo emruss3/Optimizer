@@ -13,11 +13,11 @@ import { HEIMAN_FIN, HEIMAN_SRC } from './__fixtures__/heimanForSale';
 const specs = forSaleSpecs(HEIMAN_FIN, HEIMAN_SRC, 148, 'sf');
 const base = Object.fromEntries(specs.map(s => [s.key, s.value])) as unknown as ForSaleValues;
 const build = (o: Partial<ForSaleValues> = {}) => { const values = { ...base, ...o }; return buildForSaleWorkbook({ specs, values, result: runForSale(values), address: '2700 W HEIMAN ST', zoning: 'R6', planLine: '148 lots' }); };
-const soffice = ['/usr/bin/soffice', '/usr/bin/libreoffice'].find(existsSync);
+const soffice = [process.env.TEST_SOFFICE, '/usr/bin/soffice', '/usr/bin/libreoffice'].find((path): path is string => !!path && existsSync(path));
 async function recalc(wb: ExcelJS.Workbook) {
   const dir = mkdtempSync(join(tmpdir(), 'fs-xl-'));
   writeFileSync(join(dir, 'in.xlsx'), Buffer.from(await wb.xlsx.writeBuffer()));
-  execFileSync(soffice!, ['--headless', '--calc', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), join(dir, 'in.xlsx')], { timeout: 240000, stdio: 'pipe' });
+  execFileSync(soffice!, ['--headless', '--calc', '--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', join(dir, 'out'), join(dir, 'in.xlsx')], { timeout: 240000, stdio: 'pipe', env: { ...process.env, MAX_CONCURRENCY: '1', SAL_USE_VCLPLUGIN: 'svp' } });
   const out = new ExcelJS.Workbook(); await out.xlsx.load(readFileSync(join(dir, 'out', 'in.xlsx'))); return out;
 }
 const tieRows = (out: ExcelJS.Workbook) => {
@@ -36,7 +36,7 @@ describe('the for-sale Excel export', () => {
   it('has the firm\'s tab format with every input named and sourced on 07 Assumptions', async () => {
     const wb = await build();
     expect(wb.getWorksheet('IRR Calculation')?.state).toBe('hidden');
-    expect(wb.worksheets.filter(w => w.state === 'visible').map(w => w.name)).toEqual(['01 Deal Summary', '02 Input Sources', '03 Proforma', '04 Returns', '05 Budget & Basis', '07 Assumptions', '11 Pricing', '12 Tie-Out']);
+    expect(wb.worksheets.filter(w => w.state === 'visible').map(w => w.name)).toEqual(['01 Deal Summary', '02 Input Sources', '03 Proforma', '04 Returns', '05 Budget & Basis', '07 Assumptions', '10 Sensitivity', '11 Pricing', '12 Tie-Out']);
     const names = (wb.definedNames as unknown as { model: Array<{ name: string }> }).model.map(n => n.name);
     for (const s of specs) expect(names, s.key).toContain(`in_${s.key}`);
     const issues: string[] = [];
@@ -58,7 +58,10 @@ describe('the for-sale Excel export', () => {
     const out = await recalc(await build());
     const rows = tieRows(out);
     expect(rows.filter(r => r[1] === 'CHECK'), JSON.stringify(rows, null, 1)).toEqual([]);
-    expect(rows.filter(r => r[1] === 'TIE').length).toBe(21);
+    expect(rows.filter(r => r[1] === 'TIE').length).toBe(28);
+    const months = out.getWorksheet('03 Proforma')!;
+    expect(months.getCell(25, 4 + 56).result).toBe(0);
+    expect(months.getCell(34, 4 + 57).result).toBe(0);
     const errs: string[] = [];
     for (const ws of out.worksheets) ws.eachRow(row => row.eachCell(c => { const res = (c.value as { result?: unknown } | null)?.result as { error?: string } | undefined; if (res && typeof res === 'object' && 'error' in res) errs.push(`${ws.name}!${c.address}`); }));
     expect(errs.slice(0, 10)).toEqual([]);
@@ -116,3 +119,47 @@ it.runIf(!!soffice).each([0, 1])('ties each single-house stress to monthly cash 
     expect(sheet.getCell(row, 2).result, label).toBeCloseTo(expected, 2);
   }
 }, 300000);
+
+it('publishes drawing evidence separately from underwriting and the stress snapshot', async () => {
+  const values = { ...base, home_sf: 2100 };
+  const result = runForSale(values);
+  const wb = await buildForSaleWorkbook({ specs, values, result, address: '2700 W HEIMAN ST', zoning: 'R6', planLine: 'Pricing 12345678',
+    housePricing: { assignedHomes: 1, unassignedHomes: 147, assignedHeatedSf: 1800, homeSf: 2196, allowanceHomeSf: 2200,
+      byDesign: [{ designId: 'qa', design: 'Fixture design', version: null, homes: 1, beds: 3, heatedSf: 1800 }] },
+  });
+  const mix = wb.getWorksheet('06 Home Mix')!;
+  expect(mix.getCell('D4').value).toBe(1800);
+  expect(mix.getCell('C5').value).toBe(147);
+  expect(mix.getCell('D8').formula).toBe('in_home_sf');
+  expect(wb.getWorksheet('10 Sensitivity')!.getCell('B4').value).toBe(result.totals.profit);
+  expect(wb.getWorksheet('01 Deal Summary')!.getCell('B3').value).toBe('R6 · Pricing 12345678');
+});
+
+it.runIf(!!soffice)('recalculates phased inventory and capped facility from editable inputs', async () => {
+  const values: ForSaleValues = { ...base, homes: 6, land: 100000, site_months: 1, sitework: 75000, city_fees: 15000,
+    phases: [
+      { label: 'Small', homes: 2, heatedSf: 1400, price: 440000, verticalPsf: 165, startMonth: 2, buildMonths: 4, closingLag: 1, startsPerMonth: 2, closesPerMonth: 1, releasePerHome: 120000 },
+      { label: 'Large', homes: 4, heatedSf: 1850, price: 580000, verticalPsf: 170, startMonth: 3, buildMonths: 5, closingLag: 2, startsPerMonth: 1.5, closesPerMonth: 1 },
+    ],
+    facility: { basis: 'modeled', reference: '', cap: 500000, advance: .65, interestReserve: 30000, maturityMonth: 6, extensionMonths: 6, extensionFee: 5000 },
+  };
+  const s = forSaleSpecs(HEIMAN_FIN, HEIMAN_SRC, values.homes, 'sf');
+  const result = runForSale(values);
+  const wb = await buildForSaleWorkbook({ specs: s, values, result, address: 'Phased QA', zoning: 'R6', planLine: '6 drawn lots' });
+  const raw = await recalc(wb);
+  const issues = tieRows(raw).filter(row => row[1] === 'CHECK');
+  expect(issues, JSON.stringify(issues)).toEqual([]);
+  const proforma = raw.getWorksheet('03 Proforma')!;
+  expect(proforma.getCell(61, 4).result).toBeCloseTo(result.months[0]!.reserveBalance, 2);
+  for (const row of result.months) {
+    expect(proforma.getCell(25, 4 + row.m).result).toBeCloseTo(row.balance, 2);
+    expect(proforma.getCell(34, 4 + row.m).result).toBeCloseTo(row.cf, 2);
+  }
+  wb.getWorksheet('09 Phase Inputs')!.getCell('E4').value = 475000;
+  wb.getWorksheet('08 Facility')!.getCell('B4').value = 450000;
+  const edited = await recalc(wb);
+  const next = runForSale({ ...values, phases: values.phases!.map((p, i) => i === 0 ? { ...p, price: 475000 } : p),
+    facility: { ...values.facility!, cap: 450000 } });
+  expect(edited.getWorksheet('03 Proforma')!.getCell('C15').result).toBeCloseTo(next.totals.revenue, 2);
+  next.months.forEach(m => expect(edited.getWorksheet('03 Proforma')!.getCell(25, 4 + m.m).result).toBeCloseTo(m.balance, 2));
+}, 180000);

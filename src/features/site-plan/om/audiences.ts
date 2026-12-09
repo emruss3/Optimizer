@@ -29,3 +29,11 @@ export const OM_AUDIENCE_DETAIL: Record<OmAudience, string> = {
 export function isOmAudience(v: string): v is OmAudience {
   return (OM_AUDIENCES as readonly string[]).includes(v);
 }
+
+export const OM_SALE_AUDIENCE_DETAIL: Record<OmAudience, string> = {
+  lp: 'A build-and-sell case with equity funding, closing proceeds and modeled LP returns.',
+  bank: 'Revolving construction funding, peak exposure and repayment from home closings.',
+  mezz: 'Senior funding and closing proceeds as context for junior debt. No junior terms are modeled.',
+  pref: 'Senior funding and closing proceeds as context for preferred equity. No separate preference is modeled.',
+  ic: 'The land bid, projected profit, funding peaks and open diligence for the investment decision.',
+};
