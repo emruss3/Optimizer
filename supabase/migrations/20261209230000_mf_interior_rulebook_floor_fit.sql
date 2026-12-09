@@ -274,4 +274,4 @@ end $function$
 
 revoke all on function public.fn_mf_floor_fit(jsonb) from public;
 grant execute on function public.fn_mf_floor_fit(jsonb) to anon, authenticated, service_role;
-update training.ai_config set value = value || jsonb_build_object('floor_fit', true) where key = 'mf_unit_program';
+-- the floor-fit cap was switched off again the same day (20261209233000_mf_rework_to_fit): a shortfall re-works the site instead
