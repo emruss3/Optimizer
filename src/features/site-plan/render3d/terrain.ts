@@ -634,6 +634,38 @@ export interface EngineGrading {
   walls?: ReadonlyArray<{ id?: string; path: number[][]; heightM: number }>;
   /** The engine's parking court: three points on its plane, model metres with the elevation in feet. */
   courtPlane?: ReadonlyArray<readonly [number, number, number]>;
+  /** The engine's parking terraces on that court (fn_mf_terrace_plan). */
+  terraces?: ReadonlyArray<ParkingTerrace>;
+}
+
+/** A parking terrace (fn_mf_terrace_plan): level at zFt within radiusM of its centre; on its ramp it blends back to the court. */
+export interface ParkingTerrace {
+  center: [number, number];
+  zFt: number;
+  radiusM: number;
+  rampM: number;
+  ramp?: Array<[number, number]>;
+}
+
+/**
+ * The court with the engine's parking terraces, the same rule as fn_mf_terrace_z: within a terrace's radius the paving is
+ * level at its elevation (a retaining wall around it); on its ramp it blends linearly back to the court over the ramp
+ * length; everywhere else the court. The nearest terrace wins.
+ */
+export function terracedPlane(survey: Pick<Terrain, 'zeroFt'>, plane: (x: number, y: number) => number, terraces: ReadonlyArray<ParkingTerrace> | undefined): (x: number, y: number) => number {
+  if (!terraces?.length) return plane;
+  return (x, y) => {
+    let best: { d: number; t: ParkingTerrace } | null = null;
+    for (const t of terraces) {
+      const d = Math.hypot(x - t.center[0], y - t.center[1]);
+      const onRamp = d < t.radiusM + t.rampM && !!t.ramp && within(x, y, t.ramp);
+      if ((d <= t.radiusM || onRamp) && (!best || d < best.d)) best = { d, t };
+    }
+    if (!best) return plane(x, y);
+    const zt = (best.t.zFt - survey.zeroFt) * FT;
+    if (best.d <= best.t.radiusM) return zt;
+    return zt + (plane(x, y) - zt) * (best.d - best.t.radiusM) / Math.max(best.t.rampM, 0.3);
+  };
 }
 
 /**
@@ -765,7 +797,7 @@ export function gradeMassingSite(data: MassingData): Grade | null {
 function gradeMassingSiteOnce(data: MassingData): Grade | null {
   if (data.referenceGrade) return referenceGrade(data, data.referenceGrade);
   if (!data.terrain) return null;
-  const engine: EngineGrading = { ...(data.conceptDriveTie ? { conceptDriveTie: data.conceptDriveTie } : {}), ...(data.padElevationFt ? { padFt: data.padElevationFt } : {}), ...(data.retainingWalls ? { walls: data.retainingWalls } : {}), ...(data.courtPlane ? { courtPlane: data.courtPlane } : {}) };
+  const engine: EngineGrading = { ...(data.conceptDriveTie ? { conceptDriveTie: data.conceptDriveTie } : {}), ...(data.padElevationFt ? { padFt: data.padElevationFt } : {}), ...(data.retainingWalls ? { walls: data.retainingWalls } : {}), ...(data.courtPlane ? { courtPlane: data.courtPlane } : {}), ...(data.parkingTerraces ? { terraces: data.parkingTerraces } : {}) };
   // rough grading stays on the property and off held-out land: the hillside, wetland and flood holds
   const asRing = (r: number[][]) => r.map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
   const limits: GradingLimits = {
@@ -1358,6 +1390,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   // the engine's court when the plan carries it (the floors, entrances and pro forma were all worked out on it)
   const court = hasPlane ? engineCourtPlane(survey, engine?.courtPlane) : null;
   if (court) plane = court;
+  if (court && engine?.terraces?.length) plane = terracedPlane(survey, plane, engine.terraces);
 
   let frontage: FrontageGrade | undefined;
   if (publicFrontage && hasPlane) {

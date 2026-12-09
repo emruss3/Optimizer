@@ -286,6 +286,15 @@ describe('generateMfSitePlanV2 (context-driven generation)', () => {
   });
 });
 
+describe('parking terraces reach the 3D (fn_mf_terrace_plan)', () => {
+  it('maps entry_grading.parking_terraces onto the building, ramp ring included', () => {
+    const p = engineEntryProps({}, { entry_grading: { parking_terraces: [{ x: 1, y: 2, z_ft: 510, r_ft: 30, ramp_ft: 165,
+      ramp_geom_2274: { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] } }, { x: 'bad' }] } });
+    expect(p.parkingTerraces2274).toEqual([{ x: 1, y: 2, zFt: 510, rFt: 30, rampFt: 165, ramp2274: [[0, 0], [1, 0], [1, 1], [0, 0]] }]);
+    expect(engineEntryProps({}, { entry_grading: {} }).parkingTerraces2274).toBeUndefined();
+  });
+});
+
 describe('generateMfSitePlanV2 leveling (parking at the level of the buildings)', () => {
   it('asks for the leveling pass in a second request when the first plan says it is pending', async () => {
     const first = { parcel_ogc_fid: 1, buildings: [{ id: 'a' }], leveling: { pending: true } };
