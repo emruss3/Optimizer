@@ -807,3 +807,21 @@ beyond, where the grading only reads "far"); a street's island holes are skipped
 nearest edge; the street level is read only within its section and tie-in reach (the only place it is used); and one
 model is graded once. Martingale: model build 60 -> 27 s, a grading pass 9 -> 3.5 s, 3D ready in 56 s (it failed the
 120 s gate at 126 s). Hills Ln, Osage and Bowfield read identical cut, fill, walls and checks.
+
+## 2026-12-09 · No steps on a public sidewalk
+
+Owner: "You can't have steps on a public sidewalk." Behind the curb the ground takes its level from the street's nearest
+centreline station; at the inside of a corner, or where streets meet, that station leaps from one leg to the other and
+the sidewalk stepped (Hills Ln 2, Osage 3, Bowfield 4). Each public sidewalk's level is now read along its own
+centreline every half metre; each leap (located by halving, snapped to the walk's corner when it falls on one, and kept
+only if it is a true leap, not a bend in the street's grade) is spread over a ramp centred on it, long enough to add no
+more than 3% grade, fading out across the strip beside the walk. Blending the street's level through the corners
+(tried 12-08) changed every grade; this changes only the sidewalk at its corners.
+
+| | Steps | Steepest running grade | Wall face |
+|---|---|---|---|
+| Hills Ln | 2 -> 0 | 8.5% -> 7.9% | 195 SF, unchanged |
+| Osage | 3 -> 0 | 10% -> 13% | 5,515 -> 5,415 SF |
+| Bowfield | 4 -> 0 | 18.7% -> 11.9% | 2,472 -> 2,407 SF |
+
+Osage's corners on its 10% streets now run briefly at up to 13%; the cross-slopes are unchanged everywhere.
