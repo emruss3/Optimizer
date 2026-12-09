@@ -48,9 +48,21 @@ describe('sitework itemized from the plan (owner, 12-08: "Itemize from the plan"
     expect(plan.site_takeoff).toBe('plan');
     expect(plan.metrics).toMatchObject({ pave_sf: 117307, water_main_lf: 1697, manholes: 10, street_ft: 1683 });
   });
-  it('keeps a plan without site quantities on the per-lot allowance, and an apartment plan off it', () => {
+  it('keeps a plan without site quantities on the per-lot allowance', () => {
     expect(financialsPlan({ kind: 'sf', units: 24 })!.site_takeoff).toBeUndefined();
-    expect(financialsPlan({ kind: 'mf', units: 100, gsf: 90000, siteTakeoff: { pave_sf: 1 } })!.site_takeoff).toBeUndefined();
+  });
+  it('itemizes an apartment plan\'s sitework too, sending its zeros so no per-lot rule fills them (owner, 12-09)', () => {
+    const plan = financialsPlan({ kind: 'mf', units: 124, gsf: 120345, siteTakeoff: { pave_sf: 60000, water_main_lf: 341, water_service_lf: 0, sewer_lateral_lf: 0 } })!;
+    expect(plan.site_takeoff).toBe('plan');
+    expect(plan.metrics).toMatchObject({ units: 124, gsf: 120345, pave_sf: 60000, water_main_lf: 341, water_service_lf: 0, sewer_lateral_lf: 0 });
+  });
+  it('sends sod and silt fence for an apartment plan only, and never the planting takeoff\'s inputs', () => {
+    const takeoff = { pave_sf: 1000, sod_sy: 200, silt_fence_lf: 900, footprint_sf: 5000, perimeter_ft: 900 };
+    const mf = financialsPlan({ kind: 'mf', units: 10, gsf: 9000, siteTakeoff: takeoff })!.metrics as Record<string, number>;
+    const sf = financialsPlan({ kind: 'sf', units: 10, siteTakeoff: takeoff })!.metrics as Record<string, number>;
+    expect(mf).toMatchObject({ sod_sy: 200, silt_fence_lf: 900 });
+    expect(sf.sod_sy).toBeUndefined();
+    expect(mf.footprint_sf ?? sf.footprint_sf ?? mf.perimeter_ft).toBeUndefined();
   });
 });
 
