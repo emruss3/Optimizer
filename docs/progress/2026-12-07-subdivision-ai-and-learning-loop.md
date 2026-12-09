@@ -209,3 +209,19 @@ Owner, on 2622 W Heiman: "This parking plan isn't logical."
   - The 8 gated parcels: their fails are mostly pavement per stall on small sites and fire reach where the old drives
     served the buildings.
   - Parcels whose old drive has no street entry.
+
+### Parking field v2 (live, 2026-12-08 evening)
+
+- Correction: my edit introduced a geometry error on parcel 659510 (603 homes). For about 20 minutes, the app returned an
+  error instead of a plan for that parcel. The redraw now runs inside a wrapper: on any error the plan comes back unchanged,
+  with the reason in `parking_field.reason`. 659510 again returns its 603-home plan.
+- No stalls in the front zone between a building and its street. The zone uses the same geometry and thresholds as the
+  `no_pavement_in_front` check, and the spine aisle may still cross it.
+- Trim fix: the trim kept only aisle pieces right next to the kept stalls. That cut the aisle between the spine and the
+  stalls, so the trim gave up and kept every stall (587 stalls for 79 needed on 553073). It now keeps each serving aisle from
+  the spine out to its kept stalls.
+- Run `mo7_1208` vs `mo2_1208` (58 parcels):
+  - Applied on 22 (was 15). The gate refused 1 (was 8).
+  - Layout-rule fails: 16 -> 15, none worse.
+  - Homes: 4,156 -> 4,178 on the 51 that drew both ways.
+- Still open: no turnaround at the end of dead-end aisles; parcels whose old drive has no street entry.
