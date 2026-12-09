@@ -290,3 +290,26 @@ Owner, on 2622 W Heiman: "This parking plan isn't logical."
   - Layout-rule fails: 16 -> 13, none worse.
   - Homes: 4,759 -> 4,794, none fewer.
 - Source: `supabase/engine_snapshots/mf_parking_field_v6_2026-12-08.sql`.
+
+## 2026-12-09: building floors set from the paving they open onto (3D grading)
+
+Owner, 5525 Mt View Rd (parcel 660125): "You have the building looking directly into the wall, and the door exits into a
+drive aisle, but the door is 3 ft. below grade."
+
+- Cause: the 3D grading for apartment plans (`render3d/terrain.ts`, `gradeSite`) set each building's pad from the mean of
+  the existing ground under it. It set the court as one plane of at most 4%. Nothing tied the two together.
+- Change: a building whose walk meets the paving (within a 12 ft entry walk, or its level apron if wider) takes its floor
+  from the paving where the two meet, `ENTRY_RISE_FT` (0.5 ft, a 6 in curb) above it. The building takes up a difference of
+  up to `WALKOUT_MAX_FT` (10 ft, one story) between that floor and its ground as a walk-out. Past that it stays on its ground,
+  and the gap is reported as `padList[].entry_step_ft` instead of being graded away. A structure's bars share the highest
+  tied floor.
+- On the captured Mt View plan (fixture `mt-view-dec08-court.json`):
+  - Building 1 (ground 607.6 to 616.2 ft, court about 620 ft): the floor moves from its ground (about 612 ft, roughly 8 ft
+    below the court it opens onto) to 619.9 ft, level with the court. Its walk now runs level to the curb.
+  - Building 2 (ground 636.5 to 647.2 ft): the court beside it is about 624 ft, so its floor would have to drop about 17 ft
+    to meet it. That is more than one story, so it stays at 641.6 ft and reports a 17 ft entry step. The site still shows
+    12 wall groups, up to 17.4 ft (the figure the 12-08 court audit also reported).
+  - This is a layout problem: one court cannot serve a building that far up the slope. It needs a second, upper court or
+    drive, a moved building, or a stepped building. The engine places buildings without terrain today.
+- Tests: two added to `terrain.test.ts`. All site-plan tests passed before the merge with main. After the merge,
+  `terrain`, `engineGrading`, `mtViewDec08Court`, `gradingReport` and `referenceGrade` pass.

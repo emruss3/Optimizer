@@ -256,6 +256,16 @@ export const GRADE_MAX = 0.04;
 /** Cut and fill slopes between paved work, pads and existing ground: 3 horizontal to 1 vertical
  *  (same as STREET_STANDARDS.tieInRun / engine grading_tie_in_slope_run). */
 export const TIE_IN_RUN = 3;
+/** A building's finished floor stands this far above the paving it enters from, ft: a 6 in curb, the walk running level
+ *  from the door to the back of curb (planning practice, assumption; Metro to confirm). */
+export const ENTRY_RISE_FT = 0.5;
+/** The most a building takes up between the paving it opens onto and the ground under it, ft: one story as a walk-out, its
+ *  own wall retaining the ground behind it (assumption; a taller difference needs a different placement or a stepped
+ *  building, and is reported rather than graded away). */
+export const WALKOUT_MAX_FT = 10;
+/** A building enters from paving within this distance of its wall, metres: a 12 ft entry walk. A building with a wider
+ *  level apron uses the apron instead, since that apron stands at the floor and would otherwise collide with the paving. */
+export const ENTRY_WALK_M = 12 * 0.3048;
 /** How far a tie-in is searched before the ground is left as it is, metres
  *  (same as STREET_STANDARDS.tieInReachM / engine grading_tie_in_reach_max_ft). */
 export const TIE_IN_REACH_M = 60 * 0.3048;
@@ -525,7 +535,10 @@ export interface Grade {
   /** Each building's level pad, metres above the model's zero. */
   pads: Map<string, number>;
   /** The same, for a reader: elevations in feet, and the cut and fill at each pad. */
-  padList: Array<{ building: string; pad_elevation_ft: number; lowest_ground_ft: number; highest_ground_ft: number; deepest_cut_ft: number; deepest_fill_ft: number }>;
+  padList: Array<{ building: string; pad_elevation_ft: number; lowest_ground_ft: number; highest_ground_ft: number; deepest_cut_ft: number; deepest_fill_ft: number;
+    /** Floor minus the paving it opens onto, ft, for a building whose walk meets paving: ENTRY_RISE_FT when it meets it, more
+     *  (or less) when the ground under it is more than WALKOUT_MAX_FT from that paving and it stays on its ground. */
+    entry_step_ft?: number }>;
   grading: {
     rule: string; existing_slope_pct: number; graded_slope_pct: number; deepest_cut_ft: number; deepest_fill_ft: number;
     /** each designed street: its steepest grade, its tightest vertical curve (K, ft per %), and its runs flatter than the drainage minimum */
@@ -1324,11 +1337,42 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     const shared = list.reduce((s, i) => s + under[i]!.mean, 0) / list.length;
     for (const i of list) level[i] = shared;
   }
+  // A building whose walk meets the paving enters from it (owner, 12-09, 5525 Mt View Rd: "the door exits into a drive
+  // aisle, but the door is 3 ft. below grade"): its floor is set from the paving where the two meet, ENTRY_RISE_FT above
+  // it, so the walk runs level from the door to the curb and the step to the ground falls behind the building, not in
+  // front of the door. A structure's bars share the highest such floor.
+  const entryFloor: Array<number | null> = [];
+  if (hasPlane) {
+    const tied = buildings.map((bd, i) => {
+      const reachM = Math.max(bd.apronM ?? 0, ENTRY_WALK_M);
+      let best = Infinity, at: [number, number] | null = null;
+      for (const r of pavedRings) for (let k = 1; k < r.length; k++) {
+        const p0 = r[k - 1]!, p1 = r[k]!, len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), n = Math.max(1, Math.ceil(len / 1));
+        for (let t = 0; t <= n; t++) {
+          const q: [number, number] = [p0[0] + ((p1[0] - p0[0]) * t) / n, p0[1] + ((p1[1] - p0[1]) * t) / n];
+          const d = awayFrom(q[0], q[1], bd.ring);
+          if (d < best) { best = d; at = q; }
+        }
+      }
+      return at && best <= reachM ? plane(at[0], at[1]) + ENTRY_RISE_FT * FT : null;
+    });
+    entryFloor.push(...tied);
+    // the building takes up the difference as a walk-out (its own wall retains the ground behind it) up to one story; past
+    // that it stays on its ground and its entry step is reported (padList.entry_step_ft), not hidden in a wall or a cut
+    tied.forEach((z, i) => { if (z != null && Math.abs(z - under[i]!.mean) <= WALKOUT_MAX_FT * FT) level[i] = z; else tied[i] = null; });
+    for (const ids of structures) {
+      const list = buildings.map((bd, i) => (ids.includes(bd.id) && tied[i] != null ? i : -1)).filter(i => i >= 0);
+      if (!list.length) continue;
+      const floor = Math.max(...list.map(i => tied[i]!));
+      buildings.forEach((bd, i) => { if (ids.includes(bd.id)) level[i] = floor; });
+    }
+  }
   buildings.forEach((bd, i) => { level[i] = enginePad(survey, bd.id, level[i]!, engine); });
   buildings.forEach((bd, i) => pads.set(bd.id, level[i]!));
   const padList = buildings.map((bd, i) => ({
     building: bd.id, pad_elevation_ft: el(level[i]!), lowest_ground_ft: el(under[i]!.low), highest_ground_ft: el(under[i]!.high),
     deepest_cut_ft: tenth(Math.max(0, under[i]!.high - level[i]!)), deepest_fill_ft: tenth(Math.max(0, level[i]! - under[i]!.low)),
+    ...(entryFloor[i] != null ? { entry_step_ft: tenth(level[i]! - (entryFloor[i]! - ENTRY_RISE_FT * FT)) } : {}),
   }));
 
   const run = TIE_IN_RUN, reach = TIE_IN_REACH_M;

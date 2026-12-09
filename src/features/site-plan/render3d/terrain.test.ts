@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, retainingWallTakeoff, ringEdgeDistance, RING_DISTANCE_EXACT_M, sidewalkRamps, SIDEWALK_RAMP_GRADE, within, type Terrain } from './terrain';
+import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, ENTRY_RISE_FT, retainingWallTakeoff, ringEdgeDistance, RING_DISTANCE_EXACT_M, sidewalkRamps, SIDEWALK_RAMP_GRADE, within, type Terrain } from './terrain';
 import type { MassingData } from '../ui/massingData';
 import { FT } from './shots';
 import type { ParcelTopo } from '../api/parcelTopo';
@@ -237,6 +237,33 @@ describe('gradeSite retaining walls at steep paved-to-adjacent drops', () => {
       [['a', 'b']],
     );
     expect(g.pads.get('a')).toBe(g.pads.get('b'));
+  });
+});
+
+describe('a building that enters from the paving sits on it (5525 Mt View Rd, 12-09: "the door is 3 ft. below grade")', () => {
+  const survey = (slope: number): Terrain => ({
+    heightAt: (_x, y) => slope * y, outside: () => 0, zeroFt: 500, elevationFt: (_x, y) => 500 + (slope * y) / FT,
+    source: 'test', samples: 100, rangeFt: [480, 520],
+  });
+  const rect = (x0: number, y0: number, x1: number, y1: number): Array<[number, number]> => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+
+  it('sets the floor ENTRY_RISE_FT above the paving where its walk meets it, with no wall between door and curb', () => {
+    const slope = 0.12;
+    // parking below, building uphill with its wall 2 m from the curb (inside a 12 ft walk)
+    const g = gradeSite(survey(slope), [{ id: 'b1', ring: rect(0, 12, 20, 26) }], [rect(0, 0, 20, 10)]);
+    const pad = g.pads.get('b1')!;
+    const curb = g.terrain.heightAt(10, 9.9);
+    expect(pad - curb).toBeGreaterThan(0);
+    expect(pad - curb).toBeLessThan(ENTRY_RISE_FT * FT + GRADE_MAX * 2 + 0.05);
+    // no wall stands along the paved edge the door opens onto
+    const front = (g.walls ?? []).filter(w => w.path.some(p => p[1] > 9 && p[1] < 12.5 && p[0] > 1 && p[0] < 19));
+    expect(front.filter(w => w.height_ft > 1)).toHaveLength(0);
+  });
+
+  it('leaves a building far from the paving on its own ground', () => {
+    const slope = 0.12;
+    const g = gradeSite(survey(slope), [{ id: 'b1', ring: rect(0, 30, 20, 44) }], [rect(0, 0, 20, 10)]);
+    expect(Math.abs(g.pads.get('b1')! - slope * 37)).toBeLessThan(0.2);
   });
 });
 
