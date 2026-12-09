@@ -1,0 +1,55 @@
+{
+  "sources": {
+    "exterior":"ed64ba03fdde8123fbf4527f3b22c2f434bbd342135bb1a05127289aa82cea6c",
+    "main":"a3cc4a79717de511ad46e8bcc0e3aca54af4ed20bec699199dc1b62cf50825f7",
+    "upper":"3d6b2316bf0a9f8ca9fc699e0b9492a1809600282f3f4aeb9d04ad5799566da3"
+  },
+  "reference":"https://www.zillow.com/homedetails/8531-Turnbull-Dr-LOT-33-Pleasant-View-TN-37146/447958502_zpid/",
+  "camera":{"locationFt":[20.95426,-32,2.84240],"focalPixels":492.69165,"yawRad":1.62132239,"pitchRad":0.01549142,"principalPixels":[480,479.402],"referenceSizePixels":[960,720]},
+  "mainRasterHeight":810,
+  "mainCoordAnchor":[2,708],
+  "upperCoordAnchors":[[239,360],[706,360]],
+  "garageScale":{"widthPx":180,"widthFt":16},
+  "levels":[
+    {"id":"main","baseFt":0,"wallTopFt":9.36,"outline":[[2,161],[437,161],[437,708],[233,708],[233,809],[2,809]],
+     "labels":[["Owner’s suite",77,245],["Great room",230,249],["Dining",369,241],["Owner’s bath",64,375],["Walk-in closet",63,488],["Laundry",104,522],["Kitchen",362,414],["Pantry",403,486],["Powder",378,538],["Study",361,639],["Foyer",258,628],["Two-bay garage",114,686]],
+     "partitions":[[159,162,159,304],[2,328,130,328],[153,328,159,328],[85,327,85,389],[85,395,151,395],[151,371,234,371],[234,371,234,492],[151,371,151,520],[1,438,49,438],[75,438,151,438],[73,479,151,479],[73,479,73,557],[3,557,195,557],[231,557,233,557],[233,557,233,708],[294,557,342,557],[369,557,379,557],[411,557,437,557],[294,557,294,604],[294,661,294,708],[294,468,334,468],[334,468,334,494],[385,495,437,495],[385,495,385,469],[385,440,385,419],[385,419,437,419]],
+     "openings":[[0,45,80,"window","Primary rear left",2.2,4.45],[0,83,116,"window","Primary rear right",2.2,4.45],[0,199,234,"window","Great room rear left",2,4.65],[0,236,271,"window","Great room rear right",2,4.65],[0,349,411,"door","Dining slider",0,6.8],[2,381,347,"window","Study front",3.27,5.24],[2,288,254,"door","Front swing door",0.28,7.25],[4,208,28,"door","Garage overhead",0,6.80]]
+    },
+    {"id":"upper","baseFt":10.05,"wallTopFt":20.08,"outline":[[239,1],[706,1],[706,360],[552,360],[552,336],[486,336],[486,315],[239,315]],
+     "labels":[["Bedroom 2",293,77],["Game room",596,90],["Bedroom 3",298,235],["Bath",434,215],["Storage",520,278],["Bedroom 4",640,291]],
+     "partitions":[[240,157,356,157],[356,157,356,130],[356,131,363,131],[392,131,400,131],[400,0,400,131],[487,0,487,134],[356,157,356,184],[356,184,365,184],[393,184,463,184],[463,184,463,315],[400,184,400,313],[363,231,400,231],[369,232,369,265],[369,294,369,315],[464,225,505,225],[536,225,551,225],[551,180,551,196],[551,220,551,335],[551,180,706,180],[597,181,597,210],[597,210,627,210],[679,210,706,210]],
+     "openings":[[1,16,53,"window","Game room right rear",2.3,4.6],[1,132,168,"window","Game room right front",2.3,4.6],[2,646,609,"window","Bedroom 4 front",3.29,5.28],[4,531,507,"window","Storage front",4.7,3.05],[6,277,252,"window","Bedroom 3 front",4.65,2.60],[7,252,217,"window","Bedroom 3 left",2.45,4.1],[7,99,62,"window","Bedroom 2 left",2.45,4.1]]
+    }
+  ],
+  "stationNotes":{
+    "scale":"Main floor traced from a 16-foot nominal two-car opening. Upper width registration matches exterior sidewalls. Aligning upper bedroom 4 to the main study also aligns the two stair runs in depth.",
+    "door":"Original entry location, orientation and width control. Photo apron and trim may project, but the entry opening is not moved to the edge of the porch.",
+    "roof":"Garage clipped-gable, overlapping right gables and the left low roof are taken from the published exterior photo. Side/rear roof junctions remain review assumptions.",
+    "source":"The camera is fitted to garage and house corners, not a survey. Unseen openings are drawn only where marked on the plans."
+  },
+  "photoMarks":{
+    "garage":[[124,412],[125,550],[447,550],[447,411]],
+    "entry":[[512,413],[512,523],[562,523],[560,413]],
+    "study":[[652,392],[653,473],[697,472],[697,392]],
+    "bedroom4":[[652,242],[653,323],[697,324],[697,244]],
+    "storage":[[510,249],[511,296],[538,296],[538,249]],
+    "bedroom3":[[180,249],[180,278],[213,277],[213,249]],
+    "garageRoof":[[72,355],[192,281],[379,281],[497,355],[303,245]],
+    "rightGable":[[568,212],[681,141],[786,216]],
+    "rearGable":[[475,222],[629,126],[665,150]],
+    "leftRoof":{"eaveLeft":[139,226],"ridgeLeft":[251,186],"ridgeMerge":[516,188],"eaveMerge":[460,229]},
+    "roofEdges":{
+      "garage":{"top":[[70,351],[181,276],[382,278],[499,351]],"lip":[[70,359],[182,287],[382,289],[499,360]],"inner":[[82,359],[187,290],[378,292],[487,359]],"ridge":[302,245]},
+      "front":{"top":[[552,213],[682,140],[807,211]],"lip":[[552,219],[682,149],[807,218]],"inner":[[576,214],[682,165],[783,214]]},
+      "rear":{"top":[[460,222],[629,126],[660,143]],"lip":[[461,228],[629,134],[660,151]],"inner":[[482,220],[629,150],[650,156]]},
+      "left":{"top":[[139,226],[460,229]],"lip":[[139,234],[461,236]],"inner":[[145,242],[458,243]]},
+      "porch":{"top":[[512,360],[633,359]],"lip":[[512,368],[636,367]],"inner":[[515,373],[631,374]]}
+    },
+    "canopyTops":[[236,126],[425,112],[804,105]],
+    "eastLawnShadow":[[795,548],[956,576]],
+    "driveControlJoint":[[27,717],[287,553]],
+    "porch":[[497,367],[641,367]],
+    "drive":[[122,552],[447,551],[446,621],[444,719],[0,719],[0,629],[47,583]]
+  }
+}
