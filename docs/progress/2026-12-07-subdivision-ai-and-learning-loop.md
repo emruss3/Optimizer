@@ -224,4 +224,18 @@ Owner, on 2622 W Heiman: "This parking plan isn't logical."
   - Applied on 22 (was 15). The gate refused 1 (was 8).
   - Layout-rule fails: 16 -> 15, none worse.
   - Homes: 4,156 -> 4,178 on the 51 that drew both ways.
-- Still open: no turnaround at the end of dead-end aisles; parcels whose old drive has no street entry.
+- Still open: no turnaround at the end of dead-end aisles.
+
+### Parking field v3: a new street entry (live)
+
+- When the old drive stops short of the street, the redraw now draws a new entrance, one aisle wide. It runs square from the
+  frontage to the old drive, or to the parking area when there is no old drive inside the setbacks.
+- Run `mo8_1208` vs `mo2_1208` (58 parcels):
+  - Applied on 29 (v2: 22). The gate refused 2.
+  - Layout-rule fails: 16 -> 14, none worse.
+  - Homes: 4,759 -> 4,777.
+  - 2 parcels lose homes because fewer stalls fit than the old drawing claimed: 428668 (20 claimed, 13 real, 16 -> 12 homes)
+    and 598004 (29 claimed, 24 real, 23 -> 20 homes).
+- Still not applied on: structured-parking plans; 2 parcels where the redraw hits a geometry error (the wrapper returns the old
+  parking); and a few parcels with no usable frontage line.
+- Source: `supabase/engine_snapshots/mf_units_and_parking_field_2026-12-08.sql`.
