@@ -45,3 +45,22 @@ it('distinguishes a drive cutting off frontage from a walk that needs more run',
   expect(steep.reason).toMatch(/sampled protected corridors are too short.*more ft of sloped run/);
   expect(steep.walk).toBeUndefined();
 });
+
+it('finishes the protected-walk search on a large steep site within its time budget', () => {
+  // 451 Ponder Pl (12-09): every corridor failed the slope check, so each door searched the full grid and the page froze
+  const doors = Array.from({ length: 12 }, (_, k) => ({ id: `door-${k}`, door: { at: [20 + k * 15, 150.5] as XY, normal: [0, -1] as XY, z: 0 } }));
+  const site: EntrySite = {
+    parcel: [[0,0],[220,0],[220,220],[0,220],[0,0]],
+    frontage: [[2,0],[218,0]],
+    entries: doors,
+    buildings: doors.map(d => ({ polygon: [[[d.door.at[0] - 5, 150.5], [d.door.at[0] + 5, 150.5], [d.door.at[0] + 5, 165], [d.door.at[0] - 5, 165], [d.door.at[0] - 5, 150.5]]] as XY[][] })),
+    hazards: [], vehicles: [],
+  };
+  const flat = () => 0, noCrossing = () => null;
+  const t0 = performance.now();
+  // the doors sit 30 m above the street walk: no corridor fits the slope, so the search would explore everything
+  const plan = designEntryWalking(site, new Map(doors.map(d => [d.id, 30])), flat, flat, noCrossing, 800);
+  expect(performance.now() - t0).toBeLessThan(4000);
+  expect(plan.entries).toHaveLength(12);
+  expect(plan.entries.every(e => e.state === 'blocked')).toBe(true);
+}, 20000);
