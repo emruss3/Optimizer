@@ -63,10 +63,10 @@ describe('original home portfolio', () => {
     dialog.showModal = vi.fn(() => dialog.setAttribute('open',''));
     fireEvent.click(screen.getByRole('button',{name:'Review placed model for Hardeman Revival'}));
     expect(screen.getByRole('img',{name:/street front elevation of the live placement mesh/i}))
-      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v4-front.webp'));
+      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v5-front.webp'));
     fireEvent.click(screen.getByRole('button',{name:'Rear'}));
     expect(screen.getByRole('img',{name:/rear elevation of the live placement mesh/i}))
-      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v4-back.webp'));
+      .toHaveAttribute('src',expect.stringContaining('/elevations/fr02-v5-back.webp'));
     expect(screen.getByText(/Inspiration drawings are not the planner’s floor plan/)).toBeInTheDocument();
     expect(screen.getByRole('region',{name:'Measured plan areas'})).toBeInTheDocument();
     expect(screen.getAllByText(/conditioned SF · wall dimensions/)).toHaveLength(2);

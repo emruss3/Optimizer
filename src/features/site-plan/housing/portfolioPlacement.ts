@@ -442,13 +442,22 @@ const CONAR_V5: HomeDesign = {
     sha256: '75b7777503ae481d658dd9384ef37505f82123ed26c45b8db6c953d10cbb3f69',
   },
 };
-const HARDEMAN_GARAGE_V4: HomeDesign = {
+export const HARDEMAN_GARAGE_V4: HomeDesign = {
   ...HARDEMAN_GARAGE_V3,
   modelRevision: '4',
   exteriorAsset: {
     ...HARDEMAN_GARAGE_V3.exteriorAsset!,
     revisionNote: 'Revision 4 joins the primary roof, porch and garage gutters to physical rain leaders and adds board, brick and shingle finish. The porch steps and alley garage approach are unchanged.',
     sha256: '672b06a01119ef40d8af117365133b34a2fefd102a6220a7a750e5fd81d7949c',
+  },
+};
+const HARDEMAN_GARAGE_V5: HomeDesign = {
+  ...HARDEMAN_GARAGE_V4,
+  modelRevision: '5',
+  exteriorAsset: {
+    ...HARDEMAN_GARAGE_V4.exteriorAsset!,
+    revisionNote: 'Revision 5 restores plumb front walls and coordinates their windows and roof edge. Porch, stairs and garage thresholds are unchanged.',
+    sha256: '9a69276d782a7af2f91ce5ca08f211bd08104f923e3e3ff4fd63cca0b5336158',
   },
 };
 export const WARWICK_V3: HomeDesign = {
@@ -595,7 +604,7 @@ const DOGWOOD_V7: HomeDesign = {
   },
 };
 const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
-  [HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V4],
+  [HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V5],
   [DOGWOOD_V1, DOGWOOD_V7],
   [STATION_CREEK_V1, STATION_CREEK_V4],
   [GLADEVIEW_V1, GLADEVIEW_V4],

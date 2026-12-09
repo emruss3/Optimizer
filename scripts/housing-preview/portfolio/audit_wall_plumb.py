@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 import bpy
 
-RELEASES = ('br01-v5','br02-v5','fr01-v5','fr02-v4','ga01-v4','ga02-v4',
+RELEASES = ('br01-v5','br02-v5','fr01-v5','fr02-v5','ga01-v4','ga02-v4',
             'gh01-v7','gh02-v8','mj01-v7','mj02-v4')
 # Placement assets predate semantic per-face tags. Use the authoring names,
 # and do not count glazing, trim profiles, interior planes or roof surfaces.

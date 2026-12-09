@@ -78,5 +78,13 @@
     "seen": 18,
     "partial": 0,
     "review": 0
+  },
+  "fr02-v5": {
+    "sha256": "9a69276d782a7af2f91ce5ca08f211bd08104f923e3e3ff4fd63cca0b5336158",
+    "storyCount": 2,
+    "openingCount": 11,
+    "seen": 11,
+    "partial": 0,
+    "review": 0
   }
 }
