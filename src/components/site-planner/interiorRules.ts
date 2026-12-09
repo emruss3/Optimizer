@@ -24,6 +24,8 @@ export interface InteriorRules {
   elevatorHoistwayFt: number;
   /** Dwellings one car serves before a second is added. */
   dwellingsPerCar: number;
+  /** A bar too shallow for two rows of homes may hold one row entered from an open-air breezeway (owner, 12-09). */
+  singleLoadedAllowed: boolean;
 }
 
 export const DEFAULT_INTERIOR_RULES: InteriorRules = {
@@ -35,6 +37,7 @@ export const DEFAULT_INTERIOR_RULES: InteriorRules = {
   elevatorMinStories: 4,
   elevatorHoistwayFt: 8.5,
   dwellingsPerCar: 120,
+  singleLoadedAllowed: true,
 };
 
 const num = (v: unknown, min: number, max: number): number | null =>
@@ -46,6 +49,7 @@ export interface PublishedUnitProgram {
   min_bank_depth_ft?: unknown;
   stairs_per_building?: unknown;
   elevator?: { min_stories?: unknown; hoistway_ft?: unknown; dwellings_per_car?: unknown } | null;
+  single_loaded?: { allowed?: unknown } | null;
 }
 
 export function interiorRulesFrom(program: PublishedUnitProgram | null | undefined): InteriorRules {
@@ -69,5 +73,6 @@ export function interiorRulesFrom(program: PublishedUnitProgram | null | undefin
     elevatorMinStories: num(program.elevator?.min_stories, 2, 20) ?? d.elevatorMinStories,
     elevatorHoistwayFt: num(program.elevator?.hoistway_ft, 5, 20) ?? d.elevatorHoistwayFt,
     dwellingsPerCar: num(program.elevator?.dwellings_per_car, 20, 1000) ?? d.dwellingsPerCar,
+    singleLoadedAllowed: typeof program.single_loaded?.allowed === 'boolean' ? program.single_loaded.allowed : d.singleLoadedAllowed,
   };
 }

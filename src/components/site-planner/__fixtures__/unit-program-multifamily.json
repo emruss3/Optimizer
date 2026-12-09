@@ -1,16 +1,62 @@
 {
-  "recorded": "2026-12-09, select public.fn_unit_program('multifamily') (rulebook fields)",
-  "core": { "width_ft": 12, "length_ft": 25, "max_spacing_ft": 250 },
+  "recorded": "2026-12-09, select public.fn_unit_program('multifamily') (rulebook fields), mf_interior_rulebook_v2",
+  "core": {
+    "width_ft": 12,
+    "length_ft": 25,
+    "max_spacing_ft": 250
+  },
   "units": [
-    { "type": "1br", "min_frontage_ft": 24, "template_min_depth_ft": 25, "template_min_width_ft": 22.5 },
-    { "type": "2br", "min_frontage_ft": 34, "template_min_depth_ft": 25, "template_min_width_ft": 33 },
-    { "type": "3br", "min_frontage_ft": 49.5, "template_min_depth_ft": 28.5, "template_min_width_ft": 49.5 },
-    { "type": "studio", "min_frontage_ft": 14, "template_min_depth_ft": 21, "template_min_width_ft": 13.5 }
+    {
+      "type": "1br",
+      "min_frontage_ft": 24,
+      "template_min_depth_ft": 25,
+      "template_min_width_ft": 22.5
+    },
+    {
+      "type": "2br",
+      "min_frontage_ft": 34,
+      "template_min_depth_ft": 25,
+      "template_min_width_ft": 33
+    },
+    {
+      "type": "3br",
+      "min_frontage_ft": 49.5,
+      "template_min_depth_ft": 28.5,
+      "template_min_width_ft": 49.5
+    },
+    {
+      "type": "studio",
+      "min_frontage_ft": 14,
+      "template_min_depth_ft": 21,
+      "template_min_width_ft": 13.5
+    }
   ],
-  "elevator": { "hoistway_ft": 8.5, "min_stories": 4, "dwellings_per_car": 120 },
-  "rulebook": "mf_interior_rulebook_v1",
-  "back_of_house": { "floor": "ground", "lobby": "elevator buildings only", "rooms": ["Trash / recycling", "Electrical / telecom", "Mechanical", "Resident storage", "Bike storage"], "typical_floor_rooms": ["Resident storage"] },
+  "elevator": {
+    "hoistway_ft": 8.5,
+    "min_stories": 4,
+    "dwellings_per_car": 120
+  },
+  "rulebook": "mf_interior_rulebook_v2",
+  "back_of_house": {
+    "floor": "ground",
+    "lobby": "elevator buildings only",
+    "rooms": [
+      "Trash / recycling",
+      "Electrical / telecom",
+      "Mechanical",
+      "Resident storage",
+      "Bike storage"
+    ],
+    "typical_floor_rooms": [
+      "Resident storage"
+    ]
+  },
   "corridor_clear_ft": 5.75,
   "min_bank_depth_ft": 13.1,
-  "stairs_per_building": 2
+  "stairs_per_building": 2,
+  "single_loaded": {
+    "form": "one row of homes off an open-air breezeway",
+    "allowed": true,
+    "walkway_ft": 5.75
+  }
 }

@@ -287,6 +287,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   massingRef.current = massingProg;
   const { status, envelope, rpcMetrics, edgeClassifications, error: envelopeError } = useBuildableEnvelope(parcel, frontage?.primary?.bearing_deg ?? null);
   const [isGenerating, setIsGenerating] = useState(false);
+  // the automatic first apartment plan on opening a parcel (autoPlanMf) runs outside isGenerating; while it runs the page
+  // says the planner is working (owner, 12-09, 451 Ponder Pl: "We need the loading circle here that shows the site planner
+  // is working"): 20 s of "No plan on the sheet" read as nothing happening
+  const [autoMfDrawing, setAutoMfDrawing] = useState(false);
   const [viewMode, setViewMode] = useState<'2d' | '3d' | 'grading' | 'utilities'>('2d');
   const [violations, setViolations] = useState<FeasibilityViolation[]>([]);
   // Workspace shell (3b): the canvas is the workspace — parameters live in a
@@ -3520,7 +3524,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const autoPlanMf = useCallback((ctx: DesignContext | null) => {
     planModeRef.current = 'mf';
     setAutomaticMassing(true);
+    setAutoMfDrawing(true);
     void (async () => {
+      try {
       const seq = mfRunSeqRef.current + 1;
       // User pins carry through a re-plan (use switch, context refresh) —
       // same parcel, so they remain valid until geometry says otherwise.
@@ -3550,6 +3556,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         && sfV1Route(zoningBase) === 'th' && !layoutCompetitionRanRef.current) {
         runLayoutCompetitionRef.current?.(contextOgcFid);
       }
+      } finally { setAutoMfDrawing(false); }
     })();
   }, [runServerMfPlan, contextOgcFid, parcel.zoning]);
 
@@ -4015,7 +4022,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // what the engine is still doing to the layout, shown above the drawing (owner, 12-04)
   const sfEngineBusy = sfV1Competition?.state === 'loading' || sfAutoPlacing != null;
   const engineWorkNow = engineWork({
-    drawing: isGenerating || isGeneratingLots,
+    drawing: isGenerating || isGeneratingLots || autoMfDrawing,
     competition: sfV1Competition?.state ?? null,
     placing: sfAutoPlacing,
     deep: sfV1Deep,
@@ -5608,7 +5615,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // what the plan says when nothing usable is drawn: the KPI strip and the Overview read the same answer
   // a slow context compile is a wait, not a block (audit db04c14: Vantage read 'generation is blocked' and then drew)
   const compileSlow = compileBlocked === 'The zoning context compile is not responding.' && plannerLoading;
-  const kpiEmpty: PlanState = isGenerating || isGeneratingLots
+  const kpiEmpty: PlanState = isGenerating || isGeneratingLots || autoMfDrawing
               ? { state: 'generating' }
               : compileSlow
                 ? { state: 'context', reason: 'This one is taking longer than usual; the plan draws as soon as it arrives.' }
@@ -5629,7 +5636,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // opening the parcel until the first plan is on the sheet, or the planner says why there is none
   const [firstPassDone, setFirstPassDone] = useState(false);
   const sawWorkRef = useRef(false);
-  const working = plannerLoading || isGenerating || isGeneratingLots || status === 'loading';
+  const working = plannerLoading || isGenerating || isGeneratingLots || autoMfDrawing || status === 'loading';
   useEffect(() => {
     if (working) sawWorkRef.current = true;
     else if (sawWorkRef.current) setFirstPassDone(true);
@@ -5637,7 +5644,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   useEffect(() => { if (displayElements.length > 0 || kpiEmpty.state !== 'none') setFirstPassDone(true); }, [displayElements.length, kpiEmpty.state]);
   useEffect(() => { const t = window.setTimeout(() => setFirstPassDone(true), 120000); return () => window.clearTimeout(t); }, []);
   const projectThinking = displayElements.length === 0 && (kpiEmpty.state === 'none' || kpiEmpty.state === 'generating') && (working || !firstPassDone);
-  const thinkingLabel = plannerLoading ? `Compiling context${parcel.address ? ` for ${parcel.address}` : ''}` : isGenerating || isGeneratingLots ? 'Drawing the plan' : 'Reading the parcel';
+  const thinkingLabel = plannerLoading ? `Compiling context${parcel.address ? ` for ${parcel.address}` : ''}` : isGenerating || isGeneratingLots || autoMfDrawing ? 'Drawing the plan' : 'Reading the parcel';
   // the project tabs' readings, from the planner's own state (2026-12-01)
   const openChecksCount = violations.length + (planLineage?.flags ?? []).filter(isActionableFlag).length + (solveRejected ? 1 : 0);
   const complianceList = useMemo(() => complianceFindings({
