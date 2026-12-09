@@ -271,15 +271,90 @@ export interface GradingLimits { site?: Array<[number, number]>; keepOut?: Array
  *  (20 ft), so nothing steps at either line. */
 export const LIMIT_BLEND_M = 20 * FT;
 
+/**
+ * A large ring's edges, indexed (0 Martingale Dr, the 147-lot floodway plan: its 3D took a minute to build, half of it in
+ * the street polygon's edge distance and the property line's inside test, each scanning every vertex for every metre of
+ * ground the grading reads). Bands of rows hold the edges that cross them, for the inside test. For the distance, each
+ * cell of a grid keeps, once asked, the edges that can be nearest to some point in it: those no farther from its centre
+ * than the nearest edge plus the cell's diagonal. The answers are exactly the full scan's within RING_DISTANCE_EXACT_M.
+ */
+const INDEX_MIN_VERTICES = 32, INDEX_BAND_M = 4, INDEX_CELL_M = 4;
+/** The distance the grading reads exactly, metres: beyond the street's 3:1 tie-in reach (about 41 m) a point is only ever
+ *  "far". A point farther than this from every edge reads at least this. */
+export const RING_DISTANCE_EXACT_M = 64;
+interface RingIndex { x0: number; y0: number; x1: number; y1: number; bands: number[][]; gx0: number; gy0: number; nx: number; ny: number; cells: Map<number, number[] | number> }
+const ringIndexes = new WeakMap<object, RingIndex>();
+type AnyRing = ReadonlyArray<readonly [number, number] | [number, number]>;
+const edgeFrom = (r: AnyRing, e: number) => r[e === 0 ? r.length - 1 : e - 1]!;
+const segmentDistance = (x: number, y: number, a: readonly [number, number], b: readonly [number, number]) => {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
+  return Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t));
+};
+function ringIndex(r: AnyRing): RingIndex | null {
+  if (r.length < INDEX_MIN_VERTICES) return null;
+  const known = ringIndexes.get(r);
+  if (known) return known;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of r) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  const bands: number[][] = Array.from({ length: Math.floor((y1 - y0) / INDEX_BAND_M) + 1 }, () => []);
+  // edge e runs from vertex e - 1 (the last for e = 0) to vertex e, as the scans pair them
+  for (let e = 0; e < r.length; e++) {
+    const a = edgeFrom(r, e), b = r[e]!;
+    for (let k = Math.floor((Math.min(a[1], b[1]) - y0) / INDEX_BAND_M); k <= Math.floor((Math.max(a[1], b[1]) - y0) / INDEX_BAND_M); k++) bands[k]!.push(e);
+  }
+  const gx0 = x0 - RING_DISTANCE_EXACT_M, gy0 = y0 - RING_DISTANCE_EXACT_M;
+  const index = { x0, y0, x1, y1, bands, gx0, gy0, nx: Math.ceil((x1 + RING_DISTANCE_EXACT_M - gx0) / INDEX_CELL_M), ny: Math.ceil((y1 + RING_DISTANCE_EXACT_M - gy0) / INDEX_CELL_M), cells: new Map() };
+  ringIndexes.set(r, index);
+  return index;
+}
+/** The edges of a ring a horizontal ray at y can cross, or null to scan them all. */
+function crossingEdges(r: AnyRing, y: number): number[] | null {
+  const ix = ringIndex(r);
+  if (!ix) return null;
+  if (y < ix.y0 || y > ix.y1) return [];
+  return ix.bands[Math.min(ix.bands.length - 1, Math.floor((y - ix.y0) / INDEX_BAND_M))]!;
+}
+/** The shortest distance from a point to a ring's edges through its index: exact within RING_DISTANCE_EXACT_M, and at
+ *  least that beyond it. */
+function indexedEdgeDistance(x: number, y: number, r: AnyRing, ix: RingIndex): number {
+  const i = Math.floor((x - ix.gx0) / INDEX_CELL_M), j = Math.floor((y - ix.gy0) / INDEX_CELL_M);
+  // outside the grid, a margin of RING_DISTANCE_EXACT_M round the ring, every edge is at least that far
+  if (i < 0 || j < 0 || i >= ix.nx || j >= ix.ny) return RING_DISTANCE_EXACT_M;
+  const key = i * 100_003 + j;
+  let cell = ix.cells.get(key);
+  if (cell === undefined) {
+    const cx = ix.gx0 + (i + 0.5) * INDEX_CELL_M, cy = ix.gy0 + (j + 0.5) * INDEX_CELL_M, diag = INDEX_CELL_M * Math.SQRT2;
+    const d = Array.from({ length: r.length }, (_, e) => segmentDistance(cx, cy, edgeFrom(r, e), r[e]!));
+    const nearest = Math.min(...d);
+    // a cell whose every point is farther than the exact range reads that range
+    cell = nearest - diag / 2 > RING_DISTANCE_EXACT_M ? nearest - diag / 2 : d.flatMap((v, e) => (v <= nearest + diag + 1e-9 ? [e] : []));
+    ix.cells.set(key, cell);
+  }
+  if (typeof cell === 'number') return cell;
+  let best = Infinity;
+  for (const e of cell) best = Math.min(best, segmentDistance(x, y, edgeFrom(r, e), r[e]!));
+  return best;
+}
 const ringInside = (x: number, y: number, r: ReadonlyArray<[number, number]>) => {
   let c = false;
+  const edges = crossingEdges(r, y);
+  if (edges) {
+    for (const i of edges) {
+      const j = i === 0 ? r.length - 1 : i - 1, [xi, yi] = r[i]!, [xj, yj] = r[j]!;
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  }
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
     const [xi, yi] = r[i]!, [xj, yj] = r[j]!;
     if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
   }
   return c;
 };
-const ringEdgeDistance = (x: number, y: number, r: ReadonlyArray<[number, number]>) => {
+export const ringEdgeDistance = (x: number, y: number, r: ReadonlyArray<[number, number]>) => {
+  const ix = ringIndex(r);
+  if (ix) return indexedEdgeDistance(x, y, r, ix);
   let best = Infinity;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
     const a = r[j]!, b = r[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
@@ -616,20 +691,19 @@ function stepWalls(
   });
 }
 
-/** Shared grading inputs for the section, interactive model and render export. */
-const gradingByModel = new WeakMap<MassingData, Grade | null>();
+/** One grading per model: the 3D view, the Grading and Utilities views and the pro forma read the same object, and a
+ *  rebuild of the same model (a quality change, React's development remount) does not grade it again. */
+const gradedModels = new WeakMap<MassingData, Grade | null>();
 
+/** Shared grading inputs for the section, interactive model and render export. */
 export function gradeMassingSite(data: MassingData): Grade | null {
-  // Massing data is replaced whenever geometry, constraints or the DEM changes.
-  // Reuse the realized surface across render passes and measurements of that snapshot.
-  const cached = gradingByModel.get(data);
-  if (cached !== undefined) return cached;
-  const grade = computeMassingGrade(data);
-  gradingByModel.set(data, grade);
+  if (gradedModels.has(data)) return gradedModels.get(data)!;
+  const grade = gradeMassingSiteOnce(data);
+  gradedModels.set(data, grade);
   return grade;
 }
 
-function computeMassingGrade(data: MassingData): Grade | null {
+function gradeMassingSiteOnce(data: MassingData): Grade | null {
   if (data.referenceGrade) return referenceGrade(data, data.referenceGrade);
   if (!data.terrain) return null;
   const engine: EngineGrading = { ...(data.padElevationFt ? { padFt: data.padElevationFt } : {}), ...(data.retainingWalls ? { walls: data.retainingWalls } : {}) };
@@ -803,25 +877,23 @@ export function gradeDesigned(
   const profiles = designStreets(survey, lines, std);
   const nearestStation = ((near) => (_p: StreetProfile[], x: number, y: number) => near(x, y))(stationIndex(profiles));
   const sbox = streets.map(r => [Math.min(...r.map(q => q[0])), Math.max(...r.map(q => q[0])), Math.min(...r.map(q => q[1])), Math.max(...r.map(q => q[1]))] as const);
-  const edgeDist = (x: number, y: number, r: Array<[number, number]>) => {
-    let best = Infinity;
-    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-      const a = r[j]!, b = r[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
-      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2));
-      best = Math.min(best, Math.hypot(x - (a[0] + dx * t), y - (a[1] + dy * t)));
-    }
-    return best;
-  };
+  const edgeDist = (x: number, y: number, r: Array<[number, number]>) => ringEdgeDistance(x, y, r);
   /** inside the pavement: the crowned section; d to its edge from inside (negative) or outside (positive) */
+  const holeBoxes = streetHoles.map(hs => hs.map(h => [Math.min(...h.map(q => q[0])), Math.max(...h.map(q => q[0])), Math.min(...h.map(q => q[1])), Math.max(...h.map(q => q[1]))] as const));
   const street = (x: number, y: number): { inside: boolean; dOut: number } => {
     let dOut = Infinity, inside = false;
     for (let i = 0; i < streets.length; i++) {
       const b = sbox[i]!, reach = std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * std.tieInReachM;
       if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
-      const r = streets[i]!, holes = streetHoles[i] ?? [];
-      let edge = edgeDist(x, y, r);
-      for (const h of holes) edge = Math.min(edge, edgeDist(x, y, h));
-      if (within(x, y, r) && !holes.some(h => within(x, y, h))) { inside = true; dOut = Math.min(dOut, -edge); } else dOut = Math.min(dOut, edge);
+      const r = streets[i]!, holes = streetHoles[i] ?? [], hb = holeBoxes[i] ?? [];
+      let edge = edgeDist(x, y, r), inHole = false;
+      // a hole whose box is farther than the nearest edge found holds no nearer edge, and a point outside it is not in it
+      for (let k = 0; k < holes.length; k++) {
+        const bb = hb[k]!, away = Math.hypot(Math.max(bb[0] - x, 0, x - bb[1]), Math.max(bb[2] - y, 0, y - bb[3]));
+        if (away < edge) edge = Math.min(edge, edgeDist(x, y, holes[k]!));
+        if (!inHole && away === 0 && within(x, y, holes[k]!)) inHole = true;
+      }
+      if (!inHole && within(x, y, r)) { inside = true; dOut = Math.min(dOut, -edge); } else dOut = Math.min(dOut, edge);
     }
     return { inside, dOut };
   };
@@ -907,7 +979,8 @@ export function gradeDesigned(
   const designed = (x: number, y: number): number => {
     const e = ground(x, y);
     const st = street(x, y);
-    const ns = Number.isFinite(st.dOut) ? nearestStation(profiles, x, y) : null;
+    // the street's level is read only where its section or its 3:1 tie-in reaches (beyond, the station is never used)
+    const ns = Number.isFinite(st.dOut) && (st.inside || st.dOut <= std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * std.tieInReachM) ? nearestStation(profiles, x, y) : null;
     if (st.inside && ns) {
       const toEdge = -st.dOut, half = toEdge + ns.d;
       return ns.z + std.crownM * Math.max(0, Math.min(1, half > 0 ? toEdge / half : 0));
@@ -1016,6 +1089,14 @@ export function gradeDesigned(
 /** Whether a point lies inside a ring. */
 export function within(x: number, y: number, ring: Array<[number, number]>): boolean {
   let inside = false;
+  const edges = crossingEdges(ring, y);
+  if (edges) {
+    for (const i of edges) {
+      const a = ring[i]!, b = ring[i === 0 ? ring.length - 1 : i - 1]!;
+      if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+    }
+    return inside;
+  }
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const a = ring[i]!, b = ring[j]!;
     if ((a[1] > y) !== (b[1] > y) && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;

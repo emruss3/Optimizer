@@ -1,0 +1,2694 @@
+{
+  "schema": 1,
+  "description": "Reviewed pixel annotations of the original listing images. No output model or output plan required. Floor-pad transforms and elevations are assumptions.",
+  "images": [
+    {
+      "role": "main",
+      "sha256": "b560f823a25b8340902f58e314c6b11d08a42d57da7f64f61e111e1b730b6d9a",
+      "size": [
+        1536,
+        1024
+      ]
+    },
+    {
+      "role": "upper",
+      "sha256": "e381a1de759dae7ad52fca40c74a8e7af34535237a653bae962422f89465c1d2",
+      "size": [
+        1557,
+        1010
+      ]
+    },
+    {
+      "role": "photo",
+      "sha256": "873ee67e42636f98f981de34def853dae42969843da1b0cfdbe130196b437f1b",
+      "size": [
+        576,
+        429
+      ]
+    }
+  ],
+  "outlinePx": [
+    [
+      [
+        242,
+        154
+      ],
+      [
+        1454,
+        154
+      ],
+      [
+        1454,
+        234
+      ],
+      [
+        1469,
+        234
+      ],
+      [
+        1469,
+        392
+      ],
+      [
+        1454,
+        392
+      ],
+      [
+        1454,
+        473
+      ],
+      [
+        1098,
+        473
+      ],
+      [
+        1098,
+        448
+      ],
+      [
+        1005,
+        448
+      ],
+      [
+        1005,
+        637
+      ],
+      [
+        1027,
+        637
+      ],
+      [
+        1027,
+        862
+      ],
+      [
+        331,
+        862
+      ],
+      [
+        331,
+        850
+      ],
+      [
+        106,
+        850
+      ],
+      [
+        106,
+        600
+      ],
+      [
+        444,
+        600
+      ],
+      [
+        444,
+        354
+      ],
+      [
+        242,
+        354
+      ]
+    ],
+    [
+      [
+        347,
+        126
+      ],
+      [
+        791,
+        126
+      ],
+      [
+        791,
+        569
+      ],
+      [
+        1001,
+        569
+      ],
+      [
+        1001,
+        932
+      ],
+      [
+        201,
+        932
+      ],
+      [
+        201,
+        632
+      ],
+      [
+        347,
+        632
+      ]
+    ]
+  ],
+  "registration": {
+    "mainScale": {
+      "a": [
+        1141,
+        472
+      ],
+      "b": [
+        1403,
+        472
+      ],
+      "feet": 18,
+      "kind": "estimate",
+      "evidence": "Nominal two-car opening from listing image."
+    },
+    "upperAnchors": [
+      [
+        347,
+        673
+      ],
+      [
+        347,
+        735
+      ]
+    ],
+    "mainAnchors": [
+      [
+        446,
+        634.27
+      ],
+      [
+        446,
+        685.73
+      ]
+    ]
+  },
+  "datumsFt": [
+    0,
+    10,
+    20.05
+  ],
+  "wallFt": 0.48,
+  "slabFt": 0.72,
+  "planOpenings": [
+    {
+      "id": "M-0-268",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 26.0,
+      "spanPx": 41.0
+    },
+    {
+      "id": "M-0-390",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 148.0,
+      "spanPx": 41.0
+    },
+    {
+      "id": "M-0-503",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 261.0,
+      "spanPx": 39.0
+    },
+    {
+      "id": "M-0-618",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 376.0,
+      "spanPx": 41.0
+    },
+    {
+      "id": "M-0-745",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 503.0,
+      "spanPx": 40.0
+    },
+    {
+      "id": "M-0-876",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 634.0,
+      "spanPx": 41.0
+    },
+    {
+      "id": "M-0-1066",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 824.0,
+      "spanPx": 41.0
+    },
+    {
+      "id": "M-0-1296",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 1054.0,
+      "spanPx": 41.0
+    },
+    {
+      "id": "M-3-292",
+      "wall": 3,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 58.0,
+      "spanPx": 58.0
+    },
+    {
+      "id": "M-6-1141",
+      "wall": 6,
+      "sillFt": 0,
+      "heightFt": 7.8,
+      "kind": "door",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 51.0,
+      "spanPx": 262.0
+    },
+    {
+      "id": "M-9-499",
+      "wall": 9,
+      "sillFt": 0.57,
+      "heightFt": 7.87,
+      "kind": "window",
+      "evidence": "Three-line glazing mark on the main plan. Sill and head are photo-guided study dimensions, not measured heights.",
+      "story": 0,
+      "alongWallPx": 51.0,
+      "spanPx": 58.99999999999999
+    },
+    {
+      "id": "M-11-672",
+      "wall": 11,
+      "sillFt": 2.25,
+      "heightFt": 5.7,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 35.0,
+      "spanPx": 109.0
+    },
+    {
+      "id": "M-12-859",
+      "wall": 12,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 122.00000000000001,
+      "spanPx": 46.0
+    },
+    {
+      "id": "M-12-642",
+      "wall": 12,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 341.0,
+      "spanPx": 44.0
+    },
+    {
+      "id": "M-12-520",
+      "wall": 12,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 452.0,
+      "spanPx": 55.0
+    },
+    {
+      "id": "M-12-436",
+      "wall": 12,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 543.0,
+      "spanPx": 48.0
+    },
+    {
+      "id": "M-12-366",
+      "wall": 12,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 621.0,
+      "spanPx": 40.0
+    },
+    {
+      "id": "M-14-130",
+      "wall": 14,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 155.0,
+      "spanPx": 46.0
+    },
+    {
+      "id": "M-14-273",
+      "wall": 14,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 14.0,
+      "spanPx": 44.0
+    },
+    {
+      "id": "M-15-673",
+      "wall": 15,
+      "sillFt": 2.2,
+      "heightFt": 5.4,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 65.0,
+      "spanPx": 112.0
+    },
+    {
+      "id": "M-16-128",
+      "wall": 16,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 22.0,
+      "spanPx": 46.0
+    },
+    {
+      "id": "M-16-345",
+      "wall": 16,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 239.00000000000003,
+      "spanPx": 40.0
+    },
+    {
+      "id": "M-17-458",
+      "wall": 17,
+      "sillFt": 0,
+      "heightFt": 7.6,
+      "kind": "door",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 91.0,
+      "spanPx": 51.0
+    },
+    {
+      "id": "M-17-518",
+      "wall": 17,
+      "sillFt": 2.4,
+      "heightFt": 5.35,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 11.0,
+      "spanPx": 71.0
+    },
+    {
+      "id": "M-19-205",
+      "wall": 19,
+      "sillFt": 2.4,
+      "heightFt": 5.35,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 41.0,
+      "spanPx": 108.0
+    },
+    {
+      "id": "U-0-390",
+      "wall": 0,
+      "sillFt": 2.4,
+      "heightFt": 5,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 35.690000000000005,
+      "spanPx": 46.48
+    },
+    {
+      "id": "U-0-499",
+      "wall": 0,
+      "sillFt": 2.4,
+      "heightFt": 5,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 126.16,
+      "spanPx": 45.65
+    },
+    {
+      "id": "U-3-681",
+      "wall": 3,
+      "sillFt": 2.1,
+      "heightFt": 5.1,
+      "kind": "window",
+      "evidence": "Proposed upper court-facing window from exterior photo. Not drawn on this face in the listing plan.",
+      "story": 1,
+      "alongWallPx": 92.96,
+      "spanPx": 83.83,
+      "sourcePhotoOnly": true
+    },
+    {
+      "id": "U-4-460",
+      "wall": 4,
+      "sillFt": 2.5,
+      "heightFt": 4.7,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 402.55,
+      "spanPx": 46.48
+    },
+    {
+      "id": "U-4-591",
+      "wall": 4,
+      "sillFt": 2.5,
+      "heightFt": 4.7,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 294.65000000000003,
+      "spanPx": 45.65
+    },
+    {
+      "id": "U-4-810",
+      "wall": 4,
+      "sillFt": 2.5,
+      "heightFt": 4.7,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 112.88,
+      "spanPx": 45.65
+    },
+    {
+      "id": "U-5-767",
+      "wall": 5,
+      "sillFt": 3,
+      "heightFt": 4,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 95.45,
+      "spanPx": 41.5
+    },
+    {
+      "id": "U-7-416",
+      "wall": 7,
+      "sillFt": 2.7,
+      "heightFt": 4.8,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 97.11,
+      "spanPx": 82.17
+    },
+    {
+      "id": "M-8-1062",
+      "wall": 8,
+      "sillFt": 0,
+      "heightFt": 8.1,
+      "kind": "door",
+      "story": 0,
+      "alongWallPx": 36,
+      "spanPx": 40,
+      "evidence": "Inward swing on the perpendicular return of the main plan, traced at x1022\u20131062 against the y448 wall line."
+    }
+  ],
+  "interiorLinesPx": [
+    [
+      [
+        [
+          457.0,
+          155.0
+        ],
+        [
+          457.0,
+          209.0
+        ]
+      ],
+      [
+        [
+          457.0,
+          319.0
+        ],
+        [
+          457.0,
+          354.0
+        ]
+      ],
+      [
+        [
+          242.0,
+          354.0
+        ],
+        [
+          444.0,
+          354.0
+        ]
+      ],
+      [
+        [
+          719.0,
+          155.0
+        ],
+        [
+          719.0,
+          203.0
+        ]
+      ],
+      [
+        [
+          719.0,
+          237.0
+        ],
+        [
+          719.0,
+          420.0
+        ]
+      ],
+      [
+        [
+          719.0,
+          420.0
+        ],
+        [
+          836.0,
+          420.0
+        ]
+      ],
+      [
+        [
+          837.0,
+          155.0
+        ],
+        [
+          837.0,
+          204.0
+        ]
+      ],
+      [
+        [
+          780.0,
+          246.0
+        ],
+        [
+          837.0,
+          246.0
+        ]
+      ],
+      [
+        [
+          837.0,
+          246.0
+        ],
+        [
+          837.0,
+          436.0
+        ]
+      ],
+      [
+        [
+          837.0,
+          303.0
+        ],
+        [
+          861.0,
+          303.0
+        ]
+      ],
+      [
+        [
+          898.0,
+          303.0
+        ],
+        [
+          1002.0,
+          303.0
+        ]
+      ],
+      [
+        [
+          837.0,
+          436.0
+        ],
+        [
+          1004.0,
+          436.0
+        ]
+      ],
+      [
+        [
+          872.0,
+          436.0
+        ],
+        [
+          872.0,
+          494.0
+        ]
+      ],
+      [
+        [
+          872.0,
+          539.0
+        ],
+        [
+          872.0,
+          634.0
+        ]
+      ],
+      [
+        [
+          907.0,
+          303.0
+        ],
+        [
+          907.0,
+          246.0
+        ]
+      ],
+      [
+        [
+          907.0,
+          246.0
+        ],
+        [
+          1068.0,
+          246.0
+        ]
+      ],
+      [
+        [
+          1068.0,
+          246.0
+        ],
+        [
+          1068.0,
+          448.0
+        ]
+      ],
+      [
+        [
+          958.0,
+          155.0
+        ],
+        [
+          958.0,
+          196.0
+        ]
+      ],
+      [
+        [
+          330.0,
+          600.0
+        ],
+        [
+          330.0,
+          636.0
+        ]
+      ],
+      [
+        [
+          330.0,
+          636.0
+        ],
+        [
+          387.0,
+          636.0
+        ]
+      ],
+      [
+        [
+          387.0,
+          603.0
+        ],
+        [
+          387.0,
+          637.0
+        ]
+      ],
+      [
+        [
+          330.0,
+          675.0
+        ],
+        [
+          330.0,
+          744.0
+        ]
+      ],
+      [
+        [
+          330.0,
+          780.0
+        ],
+        [
+          330.0,
+          850.0
+        ]
+      ],
+      [
+        [
+          330.0,
+          692.0
+        ],
+        [
+          529.088888888889,
+          692.0
+        ]
+      ],
+      [
+        [
+          444.0,
+          600.0
+        ],
+        [
+          444.0,
+          636.0
+        ]
+      ],
+      [
+        [
+          444.0,
+          636.0
+        ],
+        [
+          530.0,
+          636.0
+        ]
+      ],
+      [
+        [
+          675.0,
+          636.0
+        ],
+        [
+          770.0,
+          636.0
+        ]
+      ],
+      [
+        [
+          592.0,
+          692.9111111111112
+        ],
+        [
+          592.0,
+          742.0
+        ]
+      ],
+      [
+        [
+          592.0,
+          789.0
+        ],
+        [
+          592.0,
+          862.0
+        ]
+      ],
+      [
+        [
+          732.0,
+          600.0
+        ],
+        [
+          732.0,
+          862.0
+        ]
+      ],
+      [
+        [
+          732.0,
+          702.0
+        ],
+        [
+          769.0,
+          702.0
+        ]
+      ],
+      [
+        [
+          833.0,
+          637.0
+        ],
+        [
+          833.0,
+          661.0
+        ]
+      ],
+      [
+        [
+          833.0,
+          699.0
+        ],
+        [
+          833.0,
+          785.0
+        ]
+      ],
+      [
+        [
+          732.0,
+          789.0
+        ],
+        [
+          833.0,
+          789.0
+        ]
+      ],
+      [
+        [
+          833.0,
+          826.0
+        ],
+        [
+          833.0,
+          862.0
+        ]
+      ],
+      [
+        [
+          336.0,
+          798.0
+        ],
+        [
+          373.0,
+          798.0
+        ]
+      ],
+      [
+        [
+          400.0,
+          798.0
+        ],
+        [
+          409.0,
+          798.0
+        ]
+      ],
+      [
+        [
+          409.0,
+          798.0
+        ],
+        [
+          409.0,
+          862.0
+        ]
+      ],
+      [
+        [
+          509.0,
+          790.0
+        ],
+        [
+          509.0,
+          862.0
+        ]
+      ],
+      [
+        [
+          509.0,
+          799.0
+        ],
+        [
+          592.0,
+          799.0
+        ]
+      ],
+      [
+        [
+          760.0,
+          420.0
+        ],
+        [
+          760.0,
+          470.0
+        ]
+      ]
+    ],
+    [
+      [
+        [
+          641.88,
+          180.26000000000005
+        ],
+        [
+          641.88,
+          254.13
+        ]
+      ],
+      [
+        [
+          641.88,
+          254.13
+        ],
+        [
+          653.5,
+          254.13
+        ]
+      ],
+      [
+        [
+          689.19,
+          254.13
+        ],
+        [
+          743.1400000000001,
+          254.13
+        ]
+      ],
+      [
+        [
+          743.1400000000001,
+          254.13
+        ],
+        [
+          743.1400000000001,
+          180.26000000000005
+        ]
+      ],
+      [
+        [
+          641.88,
+          304.76
+        ],
+        [
+          641.88,
+          320.53000000000003
+        ]
+      ],
+      [
+        [
+          641.88,
+          310.57
+        ],
+        [
+          757.25,
+          310.57
+        ]
+      ],
+      [
+        [
+          784.64,
+          310.57
+        ],
+        [
+          814.52,
+          310.57
+        ]
+      ],
+      [
+        [
+          729.86,
+          310.57
+        ],
+        [
+          729.86,
+          438.39
+        ]
+      ],
+      [
+        [
+          729.86,
+          366.18
+        ],
+        [
+          446.0,
+          366.18
+        ]
+      ],
+      [
+        [
+          714.0899999999999,
+          367.01
+        ],
+        [
+          714.0899999999999,
+          390.25
+        ]
+      ],
+      [
+        [
+          714.0899999999999,
+          421.79
+        ],
+        [
+          714.0899999999999,
+          630.95
+        ]
+      ],
+      [
+        [
+          446.0,
+          630.95
+        ],
+        [
+          729.86,
+          630.95
+        ]
+      ],
+      [
+        [
+          729.86,
+          630.95
+        ],
+        [
+          729.86,
+          586.13
+        ]
+      ],
+      [
+        [
+          446.0,
+          600.24
+        ],
+        [
+          446.0,
+          791.14
+        ]
+      ],
+      [
+        [
+          446.0,
+          833.47
+        ],
+        [
+          446.0,
+          848.41
+        ]
+      ],
+      [
+        [
+          514.89,
+          630.95
+        ],
+        [
+          514.89,
+          707.31
+        ]
+      ],
+      [
+        [
+          514.89,
+          740.51
+        ],
+        [
+          514.89,
+          788.65
+        ]
+      ],
+      [
+        [
+          514.89,
+          821.85
+        ],
+        [
+          514.89,
+          848.41
+        ]
+      ],
+      [
+        [
+          446.83,
+          754.62
+        ],
+        [
+          514.89,
+          754.62
+        ]
+      ],
+      [
+        [
+          714.0899999999999,
+          685.73
+        ],
+        [
+          714.0899999999999,
+          708.14
+        ]
+      ],
+      [
+        [
+          714.0899999999999,
+          735.53
+        ],
+        [
+          714.0899999999999,
+          849.24
+        ]
+      ],
+      [
+        [
+          814.52,
+          547.12
+        ],
+        [
+          814.52,
+          557.08
+        ]
+      ],
+      [
+        [
+          814.52,
+          587.79
+        ],
+        [
+          814.52,
+          643.4
+        ]
+      ],
+      [
+        [
+          814.52,
+          637.59
+        ],
+        [
+          988.8199999999999,
+          637.59
+        ]
+      ],
+      [
+        [
+          814.52,
+          673.28
+        ],
+        [
+          814.52,
+          733.04
+        ]
+      ],
+      [
+        [
+          814.52,
+          760.43
+        ],
+        [
+          814.52,
+          789.48
+        ]
+      ],
+      [
+        [
+          814.52,
+          821.85
+        ],
+        [
+          814.52,
+          847.5799999999999
+        ]
+      ],
+      [
+        [
+          750.61,
+          693.2
+        ],
+        [
+          814.52,
+          693.2
+        ]
+      ],
+      [
+        [
+          759.74,
+          693.2
+        ],
+        [
+          759.74,
+          780.35
+        ]
+      ],
+      [
+        [
+          714.0899999999999,
+          780.35
+        ],
+        [
+          814.52,
+          780.35
+        ]
+      ]
+    ]
+  ],
+  "labelsPx": [
+    [
+      [
+        "Primary bedroom",
+        [
+          215.0,
+          742.0
+        ]
+      ],
+      [
+        "Primary bath",
+        [
+          461.0,
+          742.0
+        ]
+      ],
+      [
+        "Dressing",
+        [
+          650.0,
+          806.0
+        ]
+      ],
+      [
+        "Study / guest bedroom",
+        [
+          928.0,
+          737.0
+        ]
+      ],
+      [
+        "Great room",
+        [
+          605.0,
+          489.0
+        ]
+      ],
+      [
+        "Kitchen",
+        [
+          588.0,
+          321.0
+        ]
+      ],
+      [
+        "Informal dining",
+        [
+          346.0,
+          267.0
+        ]
+      ],
+      [
+        "Pantry",
+        [
+          774.0,
+          290.0
+        ]
+      ],
+      [
+        "Utility",
+        [
+          922.0,
+          377.0
+        ]
+      ],
+      [
+        "Mudroom",
+        [
+          897.0,
+          207.0
+        ]
+      ],
+      [
+        "Garage",
+        [
+          1275.0,
+          324.0
+        ]
+      ],
+      [
+        "Rear covered porch",
+        [
+          343.0,
+          474.0
+        ]
+      ],
+      [
+        "Entry / hall",
+        [
+          919.0,
+          527.0
+        ]
+      ]
+    ],
+    [
+      [
+        "Bedroom 3",
+        [
+          546.43,
+          254.13
+        ]
+      ],
+      [
+        "Bath 3",
+        [
+          697.49,
+          213.46000000000004
+        ]
+      ],
+      [
+        "Recreation",
+        [
+          589.59,
+          469.1
+        ]
+      ],
+      [
+        "Mechanical",
+        [
+          377.94,
+          719.76
+        ]
+      ],
+      [
+        "Bath 4",
+        [
+          484.18,
+          685.73
+        ]
+      ],
+      [
+        "Bedroom 4",
+        [
+          618.64,
+          765.41
+        ]
+      ],
+      [
+        "Bath 5",
+        [
+          767.21,
+          822.68
+        ]
+      ],
+      [
+        "Bedroom 5",
+        [
+          909.14,
+          747.15
+        ]
+      ],
+      [
+        "Utility",
+        [
+          907.48,
+          580.32
+        ]
+      ],
+      [
+        "Upper hall",
+        [
+          768.87,
+          466.61
+        ]
+      ]
+    ]
+  ],
+  "porchPx": [
+    [
+      242.0,
+      355.0
+    ],
+    [
+      444.0,
+      355.0
+    ],
+    [
+      444.0,
+      598.0
+    ],
+    [
+      242.0,
+      598.0
+    ]
+  ],
+  "loftOptionPx": [
+    [
+      908.0,
+      246.0
+    ],
+    [
+      1133.76,
+      246.0
+    ],
+    [
+      1133.76,
+      160.51
+    ],
+    [
+      1294.78,
+      160.51
+    ],
+    [
+      1294.78,
+      203.67000000000002
+    ],
+    [
+      1349.56,
+      203.67000000000002
+    ],
+    [
+      1349.56,
+      418.64
+    ],
+    [
+      1294.78,
+      418.64
+    ],
+    [
+      1294.78,
+      453.5
+    ],
+    [
+      1133.76,
+      453.5
+    ],
+    [
+      1133.76,
+      394.57
+    ],
+    [
+      999.3,
+      394.57
+    ],
+    [
+      999.3,
+      311.57
+    ],
+    [
+      908.0,
+      311.57
+    ]
+  ],
+  "stair": {
+    "originPx": [
+      532.0,
+      690.0
+    ],
+    "runPx": 142.0,
+    "widthPx": 51.0,
+    "risers": 16
+  },
+  "photoMarks": {
+    "livingLower": [
+      185,
+      269,
+      248,
+      350
+    ],
+    "livingUpper": [
+      192,
+      188,
+      251,
+      242
+    ],
+    "garageSide": [
+      575,
+      281,
+      625,
+      351
+    ],
+    "dormerGlass": [
+      532,
+      177,
+      629,
+      236
+    ],
+    "dormerFace": [
+      526,
+      159,
+      637,
+      249
+    ],
+    "garageSideEave": [
+      518,
+      247,
+      660,
+      263
+    ],
+    "livingPeak": [
+      234,
+      108
+    ],
+    "garagePeak": [
+      430,
+      145
+    ],
+    "popoutFeatures": [
+      "livingLower",
+      "garageSide"
+    ],
+    "livingLowerSurround": [
+      168,
+      246,
+      276,
+      360
+    ],
+    "garageSideSurround": [
+      543,
+      251,
+      643,
+      360
+    ],
+    "entryCanopy": [
+      277,
+      266,
+      333,
+      285
+    ],
+    "entryDoor": [
+      290,
+      281,
+      325,
+      358
+    ],
+    "entryEave": [
+      335,
+      227,
+      379,
+      241
+    ],
+    "drivewayApproach": [
+      [
+        109,
+        571
+      ],
+      [
+        475,
+        571
+      ],
+      [
+        337,
+        418
+      ],
+      [
+        332,
+        408
+      ],
+      [
+        364,
+        390
+      ],
+      [
+        479,
+        389
+      ],
+      [
+        389,
+        367
+      ],
+      [
+        151,
+        385
+      ]
+    ],
+    "drivewayStations": {
+      "approachLeft": [
+        [
+          87,
+          668
+        ],
+        [
+          102,
+          600
+        ],
+        [
+          117,
+          542
+        ],
+        [
+          133,
+          488
+        ],
+        [
+          148,
+          437
+        ],
+        [
+          151,
+          413
+        ],
+        [
+          155,
+          398
+        ],
+        [
+          159,
+          388
+        ]
+      ],
+      "approachRight": [
+        [
+          557,
+          668
+        ],
+        [
+          510,
+          600
+        ],
+        [
+          460,
+          542
+        ],
+        [
+          402,
+          488
+        ],
+        [
+          346,
+          437
+        ],
+        [
+          331,
+          413
+        ],
+        [
+          342,
+          399
+        ],
+        [
+          370,
+          391
+        ]
+      ]
+    },
+    "entryBrickLintelPx": [
+      [
+        275,
+        275
+      ],
+      [
+        337,
+        277
+      ]
+    ],
+    "entryDoorQuadPx": [
+      [
+        290,
+        283
+      ],
+      [
+        287,
+        359
+      ],
+      [
+        322,
+        358
+      ],
+      [
+        324,
+        284
+      ]
+    ],
+    "entryReturnRoofPx": [
+      [
+        354,
+        269
+      ],
+      [
+        374,
+        272
+      ],
+      [
+        386,
+        243
+      ]
+    ],
+    "dormerLowerSkirtPx": [
+      [
+        516,
+        240
+      ],
+      [
+        650,
+        253
+      ]
+    ],
+    "dormerEavePx": [
+      [
+        529,
+        160
+      ],
+      [
+        640,
+        183
+      ]
+    ],
+    "livingRakeTailPx": [
+      352,
+      267
+    ]
+  },
+  "facadeProfile": {
+    "livingLower": {
+      "opening": "M-11-672",
+      "storyHeightShare": 0.801,
+      "photoAspectCorrection": 0.99,
+      "popoutDepthFt": 1.48,
+      "sashColumns": 3,
+      "transom": 0.76,
+      "surround": "livingLowerSurround",
+      "sillTargetFt": 1.3
+    },
+    "livingUpper": {
+      "opening": "U-3-681",
+      "storyHeightShare": 0.5751243781094527,
+      "photoAspectCorrection": 0.95,
+      "popoutDepthFt": 0,
+      "sashColumns": 3,
+      "transom": 0.56,
+      "sillTargetFt": 3.91,
+      "sashRows": 3,
+      "sashMullionFt": 0.175
+    },
+    "garageSide": {
+      "opening": "M-3-292",
+      "storyHeightShare": 0.7133620689655173,
+      "photoAspectCorrection": 1.31,
+      "popoutDepthFt": 1.65,
+      "sashColumns": 3,
+      "transom": 0.74,
+      "surround": "garageSideSurround",
+      "sillTargetFt": 1.58
+    },
+    "dormer": {
+      "gableCapDropFt": 7.47,
+      "flankSetbackFromEaveFt": 1.68,
+      "nearCheekMarginFt": 1.73,
+      "rearCheekMarginFt": 0.28,
+      "bankColumns": 5,
+      "spanCompensation": 1.306,
+      "shedSlope": 0.115,
+      "shingleApronFt": 0.29,
+      "nearTrimFt": 0.38,
+      "farTrimFt": 0.38,
+      "skirtEaveXOverhangFt": 1.42
+    },
+    "entry": {
+      "opening": "M-8-1062",
+      "canopyDepthFt": 1.45,
+      "sideAllowanceFt": 0.63,
+      "brickReturnFt": 0.58,
+      "doorHeightLimitFt": 9.04,
+      "frontGlazing": "M-9-499",
+      "glazingReview": {
+        "returnDoor": "A single divided-light leaf and separate transom. Joinery is a study assumption because the return is oblique in the original.",
+        "frontFixed": "Two fixed sashes and aligned transom; not a second door.",
+        "jambDepthFt": 0.31,
+        "pullCenterAboveThresholdFt": 3.34,
+        "pullLengthFt": 0.83
+      }
+    },
+    "camera": {
+      "locationFt": [
+        118.0704,
+        -57.7288,
+        5.0306
+      ],
+      "yawRad": 2.3911,
+      "pitchRad": 0.1752,
+      "focalPixels": 522.6934,
+      "principalPixels": [
+        487.1609,
+        224.7485
+      ],
+      "referenceSizePixels": [
+        768,
+        572
+      ]
+    },
+    "windowBand": {
+      "tuckFlashing": true,
+      "frontStackFit": {
+        "livingLower": {
+          "headFt": 9.16
+        },
+        "livingUpper": {
+          "sillFt": 3.42
+        }
+      }
+    },
+    "roofConnector": {
+      "lowerRectInPlanPx": [
+        814.52,
+        258,
+        1011,
+        521
+      ],
+      "highFt": 16.52,
+      "lowFt": 11.35,
+      "sideCladdingStartFt": 15.55,
+      "soffitDepthFt": 0.43,
+      "garageRiseFt": 16.45,
+      "livingRidgeFt": 31.02,
+      "secondaryRidgeFt": 28.5
+    },
+    "panePatterns": {
+      "M-11-672": {
+        "confidence": "readable in source",
+        "bands": [
+          {
+            "sashes": 3,
+            "litesAcross": 2,
+            "litesHigh": 3,
+            "low": 0,
+            "high": 0.75
+          },
+          {
+            "sashes": 3,
+            "litesAcross": 2,
+            "litesHigh": 1,
+            "low": 0.75,
+            "high": 1
+          }
+        ],
+        "muntinFt": 0.045,
+        "meetingStileFt": 0.409,
+        "sourceQuadPx": [
+          [
+            186,
+            269
+          ],
+          [
+            186,
+            348
+          ],
+          [
+            254,
+            349
+          ],
+          [
+            253,
+            270
+          ]
+        ],
+        "sourceMeetingStileWidthShare": 0.084
+      },
+      "U-3-681": {
+        "confidence": "readable in source",
+        "bands": [
+          {
+            "sashes": 3,
+            "litesAcross": 2,
+            "litesHigh": 3,
+            "low": 0,
+            "high": 1
+          }
+        ],
+        "muntinFt": 0.042,
+        "meetingStileFt": 0.482,
+        "sourceQuadPx": [
+          [
+            193,
+            189
+          ],
+          [
+            192,
+            241
+          ],
+          [
+            249,
+            246
+          ],
+          [
+            251,
+            193
+          ]
+        ],
+        "sourceMeetingStileWidthShare": 0.0945
+      },
+      "M-3-292": {
+        "confidence": "readable in source",
+        "bands": [
+          {
+            "sashes": 3,
+            "litesAcross": 2,
+            "litesHigh": 3,
+            "low": 0,
+            "high": 1
+          }
+        ],
+        "muntinFt": 0.045,
+        "meetingStileFt": 0.355,
+        "sourceQuadPx": [
+          [
+            577,
+            283
+          ],
+          [
+            575,
+            354
+          ],
+          [
+            625,
+            353
+          ],
+          [
+            626,
+            285
+          ]
+        ],
+        "sourceMeetingStileWidthShare": 0.0675
+      },
+      "garage-dormer": {
+        "confidence": "readable in source",
+        "bands": [
+          {
+            "sashes": 5,
+            "litesAcross": 2,
+            "litesHigh": 3,
+            "low": 0,
+            "high": 1,
+            "rowBreaks": [
+              0.32,
+              0.56
+            ]
+          }
+        ],
+        "muntinFt": 0.043,
+        "meetingStileFt": 0.85,
+        "sourceQuadPx": [
+          [
+            533,
+            175
+          ],
+          [
+            533,
+            226
+          ],
+          [
+            628,
+            239
+          ],
+          [
+            628,
+            197
+          ]
+        ],
+        "sourceMeetingStileWidthShare": 0.0575
+      },
+      "court-gable-light": {
+        "confidence": "Three horizontal levels in the photographic garage gable light; front gable quad explicitly marked",
+        "bands": [
+          {
+            "sashes": 1,
+            "litesAcross": 2,
+            "litesHigh": 3,
+            "low": 0,
+            "high": 1
+          }
+        ],
+        "muntinFt": 0.038,
+        "meetingStileFt": 0.13,
+        "sourceQuadPx": [
+          [
+            424,
+            193
+          ],
+          [
+            424,
+            242
+          ],
+          [
+            438,
+            239
+          ],
+          [
+            438,
+            188
+          ]
+        ]
+      },
+      "M-8-1062": {
+        "confidence": "Location and orientation traced from main plan; photo does not show the return door joinery directly",
+        "bands": [
+          {
+            "sashes": 1,
+            "litesAcross": 1,
+            "litesHigh": 1,
+            "low": 0,
+            "high": 0.22,
+            "solid": true
+          },
+          {
+            "sashes": 1,
+            "litesAcross": 2,
+            "litesHigh": 3,
+            "low": 0.22,
+            "high": 0.803
+          },
+          {
+            "sashes": 1,
+            "litesAcross": 2,
+            "litesHigh": 1,
+            "low": 0.803,
+            "high": 1
+          }
+        ],
+        "muntinFt": 0.041,
+        "meetingStileFt": 0.12
+      },
+      "M-9-499": {
+        "confidence": "Plan-traced front glazing; pane pattern is a fa\u00e7ade adaptation",
+        "muntinFt": 0.042,
+        "meetingStileFt": 0.104,
+        "bands": [
+          {
+            "sashes": 2,
+            "litesAcross": 1,
+            "litesHigh": 3,
+            "low": 0,
+            "high": 0.79
+          },
+          {
+            "sashes": 2,
+            "litesAcross": 1,
+            "litesHigh": 1,
+            "low": 0.79,
+            "high": 1
+          }
+        ]
+      }
+    },
+    "presentation": {
+      "sunTravel": [
+        -0.72,
+        1.34,
+        -1.66
+      ],
+      "sunPower": 3.66,
+      "ambientPower": 0.96,
+      "skyPower": 1.07,
+      "exposure": 0.54,
+      "turfTint": [
+        0.266,
+        0.405,
+        0.052
+      ],
+      "materialTargets": {
+        "brick": {
+          "median": 155,
+          "contrast": 1.31,
+          "grain": 0,
+          "rgbOffsets": [
+            8,
+            1.8,
+            -5.5
+          ],
+          "scanTint": [
+            0.23,
+            0.21,
+            0.27
+          ]
+        },
+        "pavers": {
+          "median": 174,
+          "contrast": 1.35,
+          "grain": 2.1,
+          "rgbOffsets": [
+            1.5,
+            0,
+            1.2
+          ],
+          "scanTint": [
+            0,
+            0,
+            0
+          ]
+        },
+        "shingle": {
+          "median": 52,
+          "contrast": 0.83,
+          "grain": 1,
+          "rgbOffsets": [
+            -1,
+            0,
+            4
+          ],
+          "scanTint": [
+            0.1,
+            0.15,
+            0.2
+          ]
+        }
+      },
+      "foregroundBloomsPx": [
+        [
+          13,
+          518,
+          0.52
+        ],
+        [
+          32,
+          540,
+          0.6
+        ],
+        [
+          3,
+          556,
+          0.54
+        ],
+        [
+          24,
+          561,
+          0.45
+        ],
+        [
+          48,
+          567,
+          0.55
+        ],
+        [
+          53,
+          521,
+          0.38
+        ],
+        [
+          5,
+          476,
+          0.48
+        ],
+        [
+          65,
+          551,
+          0.43
+        ]
+      ],
+      "bounceFillWatts": 360,
+      "mulchDriftsPx": [
+        [
+          [
+            0,
+            565
+          ],
+          [
+            9,
+            506
+          ],
+          [
+            39,
+            466
+          ],
+          [
+            66,
+            482
+          ],
+          [
+            63,
+            518
+          ],
+          [
+            52,
+            570
+          ]
+        ],
+        [
+          [
+            34,
+            388
+          ],
+          [
+            55,
+            369
+          ],
+          [
+            83,
+            360
+          ],
+          [
+            117,
+            358
+          ],
+          [
+            145,
+            374
+          ],
+          [
+            138,
+            404
+          ],
+          [
+            94,
+            421
+          ],
+          [
+            35,
+            417
+          ]
+        ],
+        [
+          [
+            477,
+            390
+          ],
+          [
+            488,
+            380
+          ],
+          [
+            519,
+            366
+          ],
+          [
+            571,
+            363
+          ],
+          [
+            623,
+            368
+          ],
+          [
+            665,
+            365
+          ],
+          [
+            708,
+            370
+          ],
+          [
+            746,
+            371
+          ],
+          [
+            767,
+            389
+          ],
+          [
+            765,
+            408
+          ],
+          [
+            729,
+            403
+          ],
+          [
+            681,
+            398
+          ],
+          [
+            625,
+            398
+          ],
+          [
+            570,
+            400
+          ],
+          [
+            509,
+            404
+          ]
+        ]
+      ],
+      "plantingPx": [
+        [
+          19,
+          544,
+          0.52,
+          "white"
+        ],
+        [
+          35,
+          532,
+          0.47,
+          "white"
+        ],
+        [
+          11,
+          523,
+          0.34,
+          "green"
+        ],
+        [
+          52,
+          551,
+          0.33,
+          "pink"
+        ],
+        [
+          6,
+          499,
+          0.39,
+          "grass"
+        ],
+        [
+          41,
+          394,
+          0.39,
+          "grass"
+        ],
+        [
+          60,
+          393,
+          0.38,
+          "pink"
+        ],
+        [
+          86,
+          394,
+          0.44,
+          "grass"
+        ],
+        [
+          107,
+          393,
+          0.41,
+          "white"
+        ],
+        [
+          127,
+          389,
+          0.61,
+          "white"
+        ],
+        [
+          145,
+          379,
+          0.46,
+          "white"
+        ],
+        [
+          162,
+          374,
+          0.37,
+          "green"
+        ],
+        [
+          183,
+          375,
+          0.34,
+          "green"
+        ],
+        [
+          206,
+          375,
+          0.37,
+          "green"
+        ],
+        [
+          222,
+          376,
+          0.37,
+          "white"
+        ],
+        [
+          247,
+          373,
+          0.31,
+          "green"
+        ],
+        [
+          157,
+          373,
+          0.47,
+          "fir"
+        ],
+        [
+          275,
+          369,
+          0.41,
+          "fir"
+        ],
+        [
+          342,
+          373,
+          0.45,
+          "fir"
+        ],
+        [
+          366,
+          376,
+          0.49,
+          "white"
+        ],
+        [
+          483,
+          394,
+          0.55,
+          "pink"
+        ],
+        [
+          502,
+          393,
+          0.6,
+          "grass"
+        ],
+        [
+          524,
+          394,
+          0.6,
+          "pink"
+        ],
+        [
+          542,
+          391,
+          0.68,
+          "white"
+        ],
+        [
+          560,
+          392,
+          0.69,
+          "white"
+        ],
+        [
+          577,
+          390,
+          0.56,
+          "white"
+        ],
+        [
+          598,
+          389,
+          0.41,
+          "green"
+        ],
+        [
+          617,
+          390,
+          0.53,
+          "pink"
+        ],
+        [
+          638,
+          389,
+          0.54,
+          "grass"
+        ],
+        [
+          662,
+          392,
+          0.62,
+          "white"
+        ],
+        [
+          681,
+          387,
+          0.51,
+          "white"
+        ],
+        [
+          704,
+          391,
+          0.58,
+          "pink"
+        ],
+        [
+          729,
+          390,
+          0.48,
+          "white"
+        ],
+        [
+          747,
+          388,
+          0.53,
+          "green"
+        ],
+        [
+          515,
+          380,
+          0.62,
+          "fir"
+        ],
+        [
+          665,
+          377,
+          0.56,
+          "fir"
+        ],
+        [
+          92,
+          399,
+          0.37,
+          "green"
+        ],
+        [
+          114,
+          400,
+          0.41,
+          "white"
+        ],
+        [
+          510,
+          397,
+          0.48,
+          "pink"
+        ],
+        [
+          551,
+          400,
+          0.52,
+          "white"
+        ],
+        [
+          586,
+          398,
+          0.38,
+          "green"
+        ],
+        [
+          648,
+          397,
+          0.54,
+          "white"
+        ],
+        [
+          695,
+          393,
+          0.39,
+          "white"
+        ],
+        [
+          760,
+          402,
+          0.38,
+          "grass"
+        ]
+      ],
+      "ornamentalTreesPx": [
+        [
+          93,
+          377,
+          3.1,
+          1.1
+        ],
+        [
+          729,
+          378,
+          3.25,
+          1.16
+        ]
+      ],
+      "mowingStripeReferencePx": [
+        [
+          488,
+          444
+        ],
+        [
+          720,
+          419
+        ]
+      ],
+      "reflectionSkyRotation": 1.52
+    }
+  },
+  "sourceEvidence": {
+    "entry": {
+      "id": "M-9-499",
+      "mainPlanGlazingPx": [
+        [
+          1005,
+          499
+        ],
+        [
+          1005,
+          558
+        ]
+      ],
+      "mainPlanSwingDoorPx": [
+        [
+          1022,
+          448
+        ],
+        [
+          1062,
+          448
+        ]
+      ],
+      "photoEntranceQuadPx": [
+        [
+          290,
+          283
+        ],
+        [
+          287,
+          359
+        ],
+        [
+          322,
+          358
+        ],
+        [
+          324,
+          284
+        ]
+      ],
+      "note": "The original plan shows front glazing and a separate inward door swing on the perpendicular return. The coordinated model retains both plan locations and adapts the photographic portal and roof around them."
+    },
+    "garageSide": {
+      "id": "M-3-292",
+      "note": "The approximately four-foot opening traced on the main plan is retained in the host wall. The wider three-sash assembly projects outside it, with boxed sidelights backed by the original wall. Neither source establishes the actual joinery; the bay is a design-study reconciliation."
+    },
+    "upperLiving": {
+      "id": "U-3-681",
+      "note": "The stacked upper front window is visible in the exterior photograph but there is no window mark at that face on the upper listing plan. The study adds it on the registered wall without changing room or floor boundaries."
+    },
+    "lowerLiving": {
+      "id": "M-11-672",
+      "note": "The plan rough opening is retained. Two narrow closures behind the projecting siding trim fit the slightly narrower photographed sash within that host opening."
+    }
+  }
+}

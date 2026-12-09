@@ -224,4 +224,69 @@ Owner, on 2622 W Heiman: "This parking plan isn't logical."
   - Applied on 22 (was 15). The gate refused 1 (was 8).
   - Layout-rule fails: 16 -> 15, none worse.
   - Homes: 4,156 -> 4,178 on the 51 that drew both ways.
-- Still open: no turnaround at the end of dead-end aisles; parcels whose old drive has no street entry.
+- Still open: no turnaround at the end of dead-end aisles.
+
+### Parking field v3: a new street entry (live)
+
+- When the old drive stops short of the street, the redraw now draws a new entrance, one aisle wide. It runs square from the
+  frontage to the old drive, or to the parking area when there is no old drive inside the setbacks.
+- Run `mo8_1208` vs `mo2_1208` (58 parcels):
+  - Applied on 29 (v2: 22). The gate refused 2.
+  - Layout-rule fails: 16 -> 14, none worse.
+  - Homes: 4,759 -> 4,777.
+  - 2 parcels lose homes because fewer stalls fit than the old drawing claimed: 428668 (20 claimed, 13 real, 16 -> 12 homes)
+    and 598004 (29 claimed, 24 real, 23 -> 20 homes).
+- Still not applied on: structured-parking plans; 2 parcels where the redraw hits a geometry error (the wrapper returns the old
+  parking); and a few parcels with no usable frontage line.
+- Source: `supabase/engine_snapshots/mf_units_and_parking_field_2026-12-08.sql`.
+
+### Parking field v4: spine out of the front zone; cross aisles tested and kept off (live)
+
+- Correction: my first try at cross aisles went live on its first test. For a few minutes it sent 2622 W Heiman back to its
+  old parking: the new layout put a drive along the street front, the gate refused it, and the plan fell back. I turned the
+  cross aisles off (`max_dead_end_ft = 0`) and Heiman again gets the redrawn parking.
+- The spine aisle now stays out of the front zone, except where it is the entry itself. One orientation had laid it along the
+  frontage.
+- Cross aisles every `max_dead_end_ft` either side of the spine, so no aisle dead-ends farther than that. This is built, and
+  can be switched on through `mf_parking_field.max_dead_end_ft` or guc `mf.dead_end_ft`. The 150 ft figure is the IFC 503.2.5
+  dead-end limit for fire apparatus roads, applied to parking aisles as an assumption.
+- Measured against `mo2_1208` (58 parcels):
+
+| | Field applied | Gate refused | Layout-rule fails (16 before) | Homes (4,759 before) |
+|---|---|---|---|---|
+| v4, cross aisles off (`mo10_1208`), live | 28 | 1 | 11 | 4,777 |
+| v4, cross aisles at 150 ft (`mo9_1208`) | 21 | 8 | 12 | 4,792 |
+
+- Cross aisles stay off. With them on, the gate refuses 7 more parcels, and those keep the old drawn parking. Their higher
+  home count comes partly from those 7 keeping their claimed (not fitted) stalls.
+- Source: `supabase/engine_snapshots/mf_parking_field_v4_2026-12-08.sql`.
+
+### Parking field v5: cross aisles on, with a fallback (live)
+
+- Cross aisles every 150 ft are now on (`mf_parking_field.max_dead_end_ft = 150`).
+- When the gate refuses the layout with cross aisles, the wrapper retries without them. A parcel gets the dead-end-limited
+  field where it passes, the plain field where only that passes, and the old parking only when neither passes.
+  `parking_field.cross_aisles` says which one the plan got.
+- Run `mo11_1208` vs `mo2_1208` (58 parcels):
+  - Applied on 28: 21 with cross aisles, 7 without. The gate refused 1.
+  - Layout-rule fails: 16 -> 12, none worse.
+  - Homes: 4,759 -> 4,792, none fewer.
+- Compared with v4 without cross aisles (11 fails): one more layout-rule fail overall, in exchange for no dead-end aisle over
+  150 ft on the 21 parcels that take them.
+- Checked as a signed-out user: 2622 W Heiman gives 129 homes, 204 stalls, cross aisles every 150 ft.
+- Average app call on the cohort: 6.9 s (max 27 s).
+
+### Parking field v6: geometry hardening (live)
+
+- 5 parcels were falling back to the old parking because of geometry errors: GEOS topology exceptions and one plan element
+  with GeoJSON that would not parse. Plan elements are now read through `fn_try_geojson_2274` (a bad element is skipped), and
+  the working geometries are snapped to 0.01 ft and made valid.
+- Correction: my first version also ran "make valid" on the stall cells. That merged touching stalls into one shape and broke
+  the stall count. For about 15 minutes, 14 cohort parcels fell back to the old parking (nothing errored). Fixed: the stall
+  cells stay separate shapes.
+- Run `mo13_1208` vs `mo2_1208` (58 parcels):
+  - Applied on 32 (v5: 28), 22 of them with cross aisles.
+  - Redraw errors: 1 (v5: 5). The gate refused 1.
+  - Layout-rule fails: 16 -> 13, none worse.
+  - Homes: 4,759 -> 4,794, none fewer.
+- Source: `supabase/engine_snapshots/mf_parking_field_v6_2026-12-08.sql`.
