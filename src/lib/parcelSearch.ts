@@ -37,13 +37,26 @@ export function assessorStyle(term: string): string {
 export async function searchParcels(query: string, limit = 10, signal?: AbortSignal): Promise<ParcelHit[]> {
   const term = query.replace(/[,()"\\*%_]/g, ' ').replace(/\s+/g, ' ').trim();
   if (term.length < 2) return [];
-  const byId = /^\d{4,8}$/.test(term) ? await parcelById(Number(term), signal).catch(() => null) : null;
+  if (/^\d{4,8}$/.test(term)) {
+    // These are independent indexed reads. The numeric ID must not stall the
+    // APN search or lose a confirmed hit if the other search fails.
+    const [id, other] = await Promise.allSettled([parcelById(Number(term), signal), searchTerm(term, limit, signal)]);
+    signal?.throwIfAborted();
+    const hit = id.status === 'fulfilled' ? id.value : null;
+    if (other.status === 'rejected') {
+      if (hit) return [hit].slice(0, limit);
+      throw other.reason;
+    }
+    if (hit) return [hit, ...other.value.filter(row => row.ogcFid !== hit.ogcFid)].slice(0, limit);
+    if (!other.value.length && id.status === 'rejected') throw id.reason;
+    return other.value;
+  }
   let rows = await searchTerm(term, limit, signal);
   if (!rows.length) {
     const alt = assessorStyle(term);
     if (alt !== term.toUpperCase()) rows = await searchTerm(alt, limit, signal);
   }
-  return byId ? [byId, ...rows.filter(r => r.ogcFid !== byId.ogcFid)].slice(0, limit) : rows;
+  return rows;
 }
 
 /**
@@ -74,10 +87,12 @@ export function sameStreet(addressStreet: string, street: string): boolean {
 /** The parcel with this app ID (ogc_fid), or null. */
 async function parcelById(id: number, signal?: AbortSignal): Promise<ParcelHit | null> {
   if (!supabase || !Number.isFinite(id)) return null;
-  let q = supabase.from('parcels').select('ogc_fid, parcelnumb, address, zoning').eq('ogc_fid', id).limit(1);
-  if (signal) q = q.abortSignal(signal);
-  const { data, error } = await q;
-  if (error || !data?.length) return null;
+  const client = supabase;
+  const { data, error } = await withRpcDeadline(requestSignal =>
+    client.from('parcels').select('ogc_fid, parcelnumb, address, zoning').eq('ogc_fid', id).limit(1).abortSignal(requestSignal),
+  SEARCH_TIMEOUT_MS, `no ID answer after ${SEARCH_TIMEOUT_MS / 1000} seconds`, signal);
+  if (error) throw new Error(error.message ?? 'The parcel ID lookup failed');
+  if (!data?.length) return null;
   const p = data[0] as ParcelSearchRow;
   mark('search-by-id', { ogcFid: p.ogc_fid });
   return { ogcFid: p.ogc_fid, address: p.address || 'Unknown Address', parcelNumber: p.parcelnumb, zoning: p.zoning };
