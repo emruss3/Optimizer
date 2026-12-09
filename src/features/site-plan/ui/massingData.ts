@@ -877,12 +877,11 @@ export function buildMassingData(
   for (const mouth of mouths) {
     const drawn = polygons.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(p => p.polygon);
     const parts = exposedApron(mouth, drawn);
-    if (authoredHomes.length) {
-      // A display tie-in cannot cross a known hold or any building footprint.
-      const keepOut = polygons.filter(p => p.building || !!p.hazard).map(p => p.polygon);
-      const cleared = exposedApron(mouth, [...drawn, ...keepOut]);
-      if (parts.reduce((a,p) => a + polygonArea(p), 0) - cleared.reduce((a,p) => a + polygonArea(p), 0) > 0.01) continue;
-    }
+    // A display tie-in cannot cross a known hold, a building footprint or a stormwater pond, on any plan (owner, 12-09,
+    // 451 Ponder Pl: "You have a random road going into the bio pond"); it was checked only where catalogue homes stood.
+    const keepOut = polygons.filter(p => p.building || !!p.hazard || p.kind === 'pond').map(p => p.polygon);
+    const cleared = exposedApron(mouth, [...drawn, ...keepOut]);
+    if (parts.reduce((a,p) => a + polygonArea(p), 0) - cleared.reduce((a,p) => a + polygonArea(p), 0) > 0.01) continue;
     for (const polygon of parts) {
       polygons.push({ id: apronN ? `illustration:street-connection:${apronN}` : 'illustration:street-connection', kind: authoredHomes.length ? 'driveway' : 'drive', polygon,
         ...(!authoredHomes.length && mouth.length >= 4 ? { ramp: { mouth: [mouth[0]!, mouth[1]!] as [[number, number], [number, number]], lengthM: Math.hypot(mouth[3]![0] - mouth[0]![0], mouth[3]![1] - mouth[0]![1]),
