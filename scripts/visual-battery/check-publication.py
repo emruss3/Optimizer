@@ -16,6 +16,7 @@ from openpyxl import load_workbook
 
 
 DRAWING_TEXT = "{http://schemas.openxmlformats.org/drawingml/2006/main}t"
+IC_SNAPSHOT = "DEAL SNAPSHOT FOR IC"
 
 
 def pptx_text(deck, pages):
@@ -40,6 +41,47 @@ def displayed_dollars(value):
     scale = {"": 1, "K": 1000, "M": 1000000}[suffix]
     number = Decimal(number.replace(",", ""))
     return (-number if value.startswith("(") else number) * scale, Decimal(10) ** number.as_tuple().exponent * scale / 2
+
+
+def check_ic_rental(sections, slides, metrics, cost, irr, units):
+    """The internal rental memo has a different, fixed KPI layout from the LP OM."""
+    def one(pages, predicate, heading):
+        matches = [page for page in pages if predicate(page)]
+        if len(matches) != 1:
+            raise ValueError(f"Expected exactly one internal memo exhibit for {heading}")
+        return matches[0]
+
+    pdf_snapshot = one(sections, lambda page: page.lstrip().startswith(IC_SNAPSHOT), IC_SNAPSHOT)
+    senior = metrics["Loan repaid at the sale = loan commitment (direct cost × loan-to-cost)"]
+    expected = (
+        ("TOTAL USES", f"${cost:,.0f}"),
+        ("EQUITY", f"${cost - senior:,.0f}"),
+        ("SENIOR PEAK", f"${senior:,.0f}"),
+        ("YIELD ON COST", f'{metrics["Stabilized NOI (untrended)"] / cost:.2%}'),
+        ("DEAL IRR", "—" if irr is None else f"{irr:.1%}"),
+    )
+
+    # PDF layout aligns label and value rows in columns rather than pairing them
+    # as PPTX does. Read the value at the label's index on the next nonblank row.
+    rows = [re.split(r"\s{2,}", line.strip()) for line in pdf_snapshot.replace("−", "-").splitlines() if line.strip()]
+    snapshot = one(slides, lambda page: page and page[0] == IC_SNAPSHOT, IC_SNAPSHOT) if slides else None
+    for label, value in expected:
+        matches = [i for i, row in enumerate(rows) if label in row]
+        if len(matches) != 1:
+            raise ValueError(f"Expected exactly one internal memo PDF row for {label}")
+        idx = matches[0]
+        col = rows[idx].index(label)
+        pdf_values = rows[idx + 1] if idx + 1 < len(rows) else []
+        if col >= len(pdf_values) or pdf_values[col] != value:
+            raise ValueError(f"PDF internal memo {label} does not match {value}")
+        if snapshot:
+            label_index = snapshot.index(label) if label in snapshot else len(snapshot)
+            if snapshot[label_index + 1:label_index + 2] != [value]:
+                raise ValueError(f"PPTX internal memo {label} does not match {value}")
+    if units is not None:
+        program = f"{units:,} proposed units"
+        if program not in sections[0] or (slides and program not in " ".join(slides[0])):
+            raise ValueError("Internal memo program does not have the expected number of units")
 
 
 def check_pptx(deck, pdf_cover, pdf_last, revision, pages, receipt, rental, metrics, cost, irr, units):
@@ -144,6 +186,13 @@ def check(workbook, report, revision, pages, deck=None, units=None):
     if cost_key not in metrics or (irr_key not in metrics and irr_key not in undefined):
         raise ValueError("A recalculated cost and an IRR result did not pass the workbook checks")
     cost, irr = metrics[cost_key], metrics.get(irr_key)
+    if rental and "Internal investment committee memo" in sections[0]:
+        slides = pptx_text(deck, pages) if deck else None
+        if slides and not all(stamp in " ".join(slides[0]) for stamp in ("Internal investment committee memo", revision, receipt[1])):
+            raise ValueError("Internal memo PPTX cover did not match the PDF and workbook")
+        check_ic_rental(sections, slides, metrics, cost, irr, units)
+        return receipt[1], cost, irr
+
     formatted_costs = [f"${cost:,.0f}", f"${cost/1e6:,.2f}M", f"${cost/1e6:,.2f} million"]
     report_text = " ".join(sections[1].replace("−", "-").split())
     cost_text = report_text if rental else " ".join(next(p for p in sections if "Development budget" in p).split())

@@ -35,6 +35,16 @@ describe('searchParcels', () => {
     abortSignal.mockResolvedValue({ data: null, error: { code: '57014', message: 'statement timeout' } });
     await expect(searchParcels('12 Main St')).rejects.toThrow('statement timeout');
     expect(from).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers an indexed lookup after a transient statement timeout', async () => {
+    abortSignal.mockResolvedValueOnce({ data: null, error: { code: '57014' } })
+      .mockResolvedValueOnce({ data: [{ ogc_fid: 1, address: '7610 CHIPMUNK LN', parcelnumb: '01', zoning: 'RS5' }], error: null });
+    await expect(searchParcels('7610 Chipmunk Ln')).resolves.toMatchObject([{ ogcFid: 1 }]);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(abortSignal.mock.calls[0]?.[0]).toBe(abortSignal.mock.calls[1]?.[0]);
+    expect(from).not.toHaveBeenCalled();
   });
 
   it('returns both parcels that share an address', async () => {

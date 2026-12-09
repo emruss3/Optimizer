@@ -7,6 +7,7 @@
  */
 import { rankApartmentRecovery, type ApartmentRecoveryCandidate, type UnitMix } from '../code/apartmentRecovery';
 import { supabase } from '../../../lib/supabase';
+import { withRpcDeadline, withRpcRetry } from '../../../lib/rpcRetry';
 import type { HousePricingTakeoff } from '../housing/pricingTakeoff';
 
 export interface HousePricingBasis extends HousePricingTakeoff {
@@ -139,19 +140,42 @@ export function financialsPlan(sheet: {
 /** Said when no session can be had. */
 export const FINANCIALS_NO_SESSION = 'The proforma goes with your account: sign in to see it.';
 
-async function fetchFinancialsRpc(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions): Promise<Financials> {
+export const PRICING_TIMEOUT_MS = 24_000;
+
+async function pricingRpc<T extends Financials | PlanLandValue>(
+  name: 'fn_plan_financials_app' | 'fn_plan_land_value_app',
+  ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions, signal: AbortSignal,
+): Promise<T | { available: false; reason: string }> {
   if (!supabase) return { available: false, reason: 'the plan service is not configured' };
+  const client = supabase;
   // open to every visitor, signed in or not (owner, 2026-12-01: "Don't have them behind a sign in right now")
-  const { data, error } = await supabase.rpc('fn_plan_financials_app', { p_ogc_fid: ogcFid, p_plan: plan, p_opt: opt });
-  if (error) return { available: false, reason: String(error.message ?? error) };
-  const d = data as Financials | null;
+  const { data, error } = await withRpcRetry(async () => {
+    const response = await client.rpc(name, { p_ogc_fid: ogcFid, p_plan: plan, p_opt: opt }).abortSignal(signal);
+    return { data: response.data, error: response.error && { ...response.error, status: response.status } };
+  }, { signal, waitMs: 500 });
+  if (error) return {
+    available: false,
+    reason: /statement timeout/i.test(error.message ?? '') || error.code === '57014'
+      ? 'The pricing database timed out. Retry pricing for this plan.'
+      : String(error.message ?? error),
+  };
+  const d = data as T | null;
   return d && typeof d === 'object' ? d : { available: false, reason: 'the engine returned nothing' };
 }
 
 export type PricingFetcher = (fid: number, plan: Record<string, unknown>, opts: FinancialsOptions) => Promise<Financials>;
 
 export async function fetchPlanFinancials(
-  ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}, fetcher: PricingFetcher = fetchFinancialsRpc,
+  ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}, fetcher?: PricingFetcher, signal?: AbortSignal,
+): Promise<Financials> {
+  return withRpcDeadline(requestSignal => priceInventory(ogcFid, plan, opt, async (fid, takeoff, options) => {
+    requestSignal.throwIfAborted();
+    return fetcher ? fetcher(fid, takeoff, options) : pricingRpc<Financials>('fn_plan_financials_app', fid, takeoff, options, requestSignal);
+  }), PRICING_TIMEOUT_MS, 'The pricing service did not respond in 24 seconds. Retry pricing for this plan.', signal);
+}
+
+async function priceInventory(
+  ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions, fetcher: PricingFetcher,
 ): Promise<Financials> {
   const { house_inventory: raw, ...rpcPlan } = plan;
   const inventory = raw as HousePricingTakeoff | null | undefined;
@@ -193,7 +217,7 @@ export interface FitBackedPricingRequest {
 }
 
 export async function fetchFitBackedApartmentFinancials(
-  request:FitBackedPricingRequest, options:FinancialsOptions={}, fetcher:PricingFetcher=fetchFinancialsRpc,
+  request:FitBackedPricingRequest, options:FinancialsOptions={}, fetcher?:PricingFetcher,
 ):Promise<Financials>{
   const {fid,candidate,sourceRevision,candidateRevision,activeRevision,preferred,currentGrossSf,allowedFarAreaSf}=request;
   if(!candidateRevision||candidateRevision===sourceRevision||candidateRevision!==activeRevision||candidate.id!==candidateRevision)
@@ -226,18 +250,13 @@ export type PlanLandValue =
   | { available: false; reason: string };
 
 /** The land values for the plan, priced under the same options as its proforma. Open to every visitor. */
-export async function fetchPlanLandValue(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}, basis?: HousePricingBasis): Promise<PlanLandValue> {
-  if (!supabase) return { available: false, reason: 'the plan service is not configured' };
+export async function fetchPlanLandValue(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}, basis?: HousePricingBasis, signal?: AbortSignal): Promise<PlanLandValue> {
   const { house_inventory, ...rpcPlan } = plan;
   if (house_inventory && !basis) return { available: false, reason: 'Price the design before calculating residual land value.' };
-  const { data, error } = await supabase.rpc('fn_plan_land_value_app', {
-    p_ogc_fid: ogcFid,
-    p_plan: basis ? { ...rpcPlan, home_sf: basis.homeSf } : rpcPlan,
-    p_opt: basis ? { ...opt, home_sf: basis.homeSf } : opt,
-  });
-  if (error) return { available: false, reason: String(error.message ?? error) };
-  const d = data as PlanLandValue | null;
-  return d && typeof d === 'object' ? d : { available: false, reason: 'the engine returned nothing' };
+  return withRpcDeadline(requestSignal => pricingRpc<PlanLandValue>('fn_plan_land_value_app', ogcFid,
+    basis ? { ...rpcPlan, home_sf: basis.homeSf } : rpcPlan,
+    basis ? { ...opt, home_sf: basis.homeSf } : opt, requestSignal),
+  PRICING_TIMEOUT_MS, 'The land value service did not respond in 24 seconds. Retry pricing for this plan.', signal);
 }
 
 /** A land solve in words: the price, $0 with the shortfall when the plan cannot carry land, or a dash. */

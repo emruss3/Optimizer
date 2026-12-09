@@ -21,11 +21,58 @@ export function isRetryableRpcError(error: RpcError | null | undefined): boolean
 
 export async function withRpcRetry<T>(
   call: () => PromiseLike<RpcResult<T>>,
-  opts: { label?: string; waitMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+  opts: { label?: string; waitMs?: number; sleep?: (ms: number) => Promise<void>; signal?: AbortSignal } = {},
 ): Promise<RpcResult<T>> {
+  opts.signal?.throwIfAborted();
   const first = await call();
+  opts.signal?.throwIfAborted();
   if (!isRetryableRpcError(first.error)) return first;
   if (opts.label) console.info(`[${opts.label}] ${first.error?.message ?? 'timed out'}; trying once more`);
-  await (opts.sleep ?? (ms => new Promise(r => setTimeout(r, ms))))(opts.waitMs ?? 1500);
-  return call();
+  const ms = opts.waitMs ?? 1500;
+  if (opts.sleep) await opts.sleep(ms);
+  else await retryPause(ms, opts.signal);
+  opts.signal?.throwIfAborted();
+  const second = await call();
+  opts.signal?.throwIfAborted();
+  return second;
+}
+
+function retryPause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const abort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
+/** Bound an entire read, including any retry, and cancel its HTTP work when the caller moves on. */
+export async function withRpcDeadline<T>(
+  run: (signal: AbortSignal) => PromiseLike<T>,
+  timeoutMs: number,
+  timeoutMessage: string,
+  signal?: AbortSignal,
+): Promise<T> {
+  signal?.throwIfAborted();
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal?.reason);
+  signal?.addEventListener('abort', cancel, { once: true });
+  const deadline = setTimeout(() => controller.abort(new Error(timeoutMessage)), timeoutMs);
+  let onAbort: () => void = () => {};
+  const cancelled = new Promise<never>((_, reject) => {
+    onAbort = () => reject(controller.signal.reason);
+    controller.signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([cancelled, run(controller.signal)]);
+  } finally {
+    clearTimeout(deadline);
+    signal?.removeEventListener('abort', cancel);
+    controller.signal.removeEventListener('abort', onAbort);
+  }
 }

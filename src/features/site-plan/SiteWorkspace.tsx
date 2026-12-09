@@ -4720,24 +4720,35 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const designReady = designState === 'ready';
   const financialsKey = pricingIdentity({ ogcFid: contextOgcFid, revision: planRevisionForPricing, takeoff: financialsSheet, options: financialsOpt });
   const financialsSeq = useRef(0);
+  const pricingRequest = useRef<{ key: string; controller: AbortController } | null>(null);
   const activePricingKey = useRef<string | null>(null);
   activePricingKey.current = designReady ? financialsKey : null;
   const runFinancials = useCallback(() => {
+    pricingRequest.current?.controller.abort();
+    pricingRequest.current = null;
     const plan = financialsSheet && designReady ? financialsPlan(financialsSheet) : null;
     // dev only: the plan the pro forma is priced on (house inventory included), to check that edits reach it
     if (import.meta.env.DEV) (window as unknown as { __proformaPlan?: unknown }).__proformaPlan = plan;
     // no completed design (or no units and GSF in it): nothing is priced and no request is made
     if (contextOgcFid == null || !plan) { ++financialsSeq.current; setFinancials({ status: 'done', data: { available: false, reason: 'plan_required' }, key: financialsKey }); return; }
     const seq = ++financialsSeq.current, key = financialsKey;
+    const controller = new AbortController();
+    pricingRequest.current = { key, controller };
     setFinancials({ status: 'loading', data: null, key });
-    fetchPlanFinancials(contextOgcFid, plan, financialsOpt)
+    fetchPlanFinancials(contextOgcFid, plan, financialsOpt, undefined, controller.signal)
       .then(data => {
         if (seq !== financialsSeq.current || activePricingKey.current !== key) return;
         mark('design-pricing-settled', { revision: planRevisionForPricing, state: data.available ? 'ready' : 'unavailable' });
         setFinancials({ status: 'done', data, key });
       })
-      .catch(err => { if (seq === financialsSeq.current && activePricingKey.current === key) setFinancials({ status: 'error', data: null, error: String(err), key }); });
+      .catch(err => {
+        if (!controller.signal.aborted && seq === financialsSeq.current && activePricingKey.current === key) setFinancials({ status: 'error', data: null, error: String(err), key });
+      })
+      .finally(() => { if (pricingRequest.current?.controller === controller) pricingRequest.current = null; });
   }, [contextOgcFid, financialsSheet, financialsOpt, financialsKey, designReady, planRevisionForPricing]);
+  useEffect(() => () => {
+    if (pricingRequest.current?.key === financialsKey) pricingRequest.current.controller.abort();
+  }, [financialsKey, designReady]);
   useEffect(() => {
     if (!designReady) {
       ++financialsSeq.current;
@@ -4756,7 +4767,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // the result any surface may show: priced for this exact design revision and these options, else nothing
   const financialsCurrent = currentResult(financials, financialsKey, designState, pricingWanted);
   useEffect(() => {
-    if (!pricingWanted || financials.key === financialsKey) return;
+    const pending = pricingRequest.current;
+    const interrupted = financials.status === 'loading' && (pending?.key !== financialsKey || pending.controller.signal.aborted);
+    if (!pricingWanted || (financials.key === financialsKey && !interrupted)) return;
     // the first look prices at once; a change while shown waits for the edits to settle
     const t = setTimeout(runFinancials, financials.status === 'idle' ? 0 : 900);
     return () => clearTimeout(t);
@@ -4765,17 +4778,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // same options; a result for an older plan or options is dropped
   const [landValue, setLandValue] = useState<{ key: string; status: 'loading' | 'done'; data: PlanLandValue | null } | null>(null);
   useEffect(() => {
-    if (financials.status !== 'done' || financials.key !== financialsKey || !financials.data?.available) return;
-    if (landValue?.key === financialsKey) return;
+    if (!designReady || financials.status !== 'done' || financials.key !== financialsKey || !financials.data?.available) return;
     const plan = financialsSheet ? financialsPlan(financialsSheet) : null;
     if (!plan || contextOgcFid == null) return;
     const key = financialsKey;
+    const controller = new AbortController();
     setLandValue({ key, status: 'loading', data: null });
-    fetchPlanLandValue(contextOgcFid, plan, financialsOpt, financials.data.house_pricing)
-      .then(data => setLandValue(p => (p?.key === key ? { key, status: 'done', data } : p)))
-      .catch(err => setLandValue(p => (p?.key === key ? { key, status: 'done', data: { available: false, reason: String(err) } } : p)));
-  }, [financials.status, financials.key, financials.data, financialsKey, landValue?.key, financialsSheet, contextOgcFid, financialsOpt]);
-  const landState = landValue?.key === financialsKey ? landValue : null;
+    fetchPlanLandValue(contextOgcFid, plan, financialsOpt, financials.data.house_pricing, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setLandValue({ key, status: 'done', data }); })
+      .catch(err => { if (!controller.signal.aborted) setLandValue({ key, status: 'done', data: { available: false, reason: String(err) } }); });
+    return () => controller.abort();
+  }, [designReady, financials.status, financials.key, financials.data, financialsKey, financialsSheet, contextOgcFid, financialsOpt]);
+  const landState = designReady && financials.status === 'done' && landValue?.key === financialsKey ? landValue : null;
   // the result the impact card and Overview may show: only one that belongs to the plan on the sheet now
   // One financial answer (audit db04c14): the detailed model the Financials tab runs, computed here on the same
   // database inputs and the same case edits, feeds Overview and the Financial impact panel too
@@ -4925,21 +4939,21 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // figures share one set of assumptions. Its own request; a response for an older baseline or options is dropped.
   useEffect(() => { setImpactBaseline(readBaseline(parcelIdStr)); }, [parcelIdStr]);
   const [baselineFin, setBaselineFin] = useState<{ key: string; status: 'loading' | 'done' | 'error'; data: Financials | null; error?: string }>();
-  const baselineSeq = useRef(0);
   const baselineKey = impactBaseline ? pricingKey(contextOgcFid, impactBaseline.sheet, financialsOpt) : null;
   const baselineSame = !!impactBaseline && sameSheet(impactBaseline.sheet, financialsSheet as FinancialsSheet | null);
   const baselineGapWhy = baselineGap(impactBaseline, financialsSheet as FinancialsSheet | null);
   useEffect(() => {
     if (!pricingWanted || impactState.status !== 'done' || !impactBaseline || !baselineKey || baselineSame || baselineGapWhy || contextOgcFid == null) return;
-    if (baselineFin?.key === baselineKey) return;
     const plan = financialsPlan(impactBaseline.sheet as Parameters<typeof financialsPlan>[0]);
     if (!plan) return;
-    const seq = ++baselineSeq.current, key = baselineKey;
+    const key = baselineKey;
+    const controller = new AbortController();
     setBaselineFin({ key, status: 'loading', data: null });
-    fetchPlanFinancials(contextOgcFid, plan, financialsOpt)
-      .then(data => { if (seq === baselineSeq.current) setBaselineFin({ key, status: 'done', data }); })
-      .catch(err => { if (seq === baselineSeq.current) setBaselineFin({ key, status: 'error', data: null, error: String(err) }); });
-  }, [pricingWanted, impactState.status, impactBaseline, baselineKey, baselineSame, baselineGapWhy, contextOgcFid, financialsOpt, baselineFin?.key]);
+    fetchPlanFinancials(contextOgcFid, plan, financialsOpt, undefined, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setBaselineFin({ key, status: 'done', data }); })
+      .catch(err => { if (!controller.signal.aborted) setBaselineFin({ key, status: 'error', data: null, error: String(err) }); });
+    return () => controller.abort();
+  }, [pricingWanted, impactState.status, impactBaseline, baselineKey, baselineSame, baselineGapWhy, contextOgcFid, financialsOpt]);
   const baselineState: BaselineState = baselineGapWhy ? { status: 'none', why: baselineGapWhy }
     : baselineSame ? { status: 'same' }
     : !baselineFin || baselineFin.key !== baselineKey || baselineFin.status === 'loading' ? { status: 'loading' }
