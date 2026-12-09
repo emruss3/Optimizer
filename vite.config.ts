@@ -16,6 +16,10 @@ export default defineConfig({
   define: {
     __BUILD_SHA__: JSON.stringify(buildSha),
     __BUILD_TIME__: JSON.stringify(buildTime),
+    // Static/non-Vercel builds can keep direct Data API reads. Vercel serves
+    // the narrow planner read function beside the app bundle.
+    ...(process.env.VERCEL === '1' && process.env.VITE_PUBLIC_PLANNER_GATEWAY == null
+      ? { 'import.meta.env.VITE_PUBLIC_PLANNER_GATEWAY': JSON.stringify('1') } : {}),
     // Vercel can keep the existing non-prefixed name. Forward only this
     // browser-restricted key, never all of the server's environment.
     ...(!process.env.VITE_GOOGLE_MAPS_API_KEY?.trim() && process.env.GOOGLE_MAPS_API_KEY?.trim() ? {

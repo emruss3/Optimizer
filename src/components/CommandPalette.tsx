@@ -5,7 +5,7 @@ import {
   TrendingUp, Settings, ArrowRight,
   Clock, Star, Zap
 } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { fetchPlannerParcelRecord, publicPlannerDb } from '../lib/publicPlannerDb';
 import { searchParcels } from '../lib/parcelSearch';
 
 interface CommandItem {
@@ -107,16 +107,14 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
    * once the drawer has what it needs; a failed fetch stays on screen.
    */
   const openParcel = async (ogcFid: number, address: string) => {
-    if (!supabase) {
+    if (!publicPlannerDb) {
       setOpenError(`Could not open ${address}: the database client is not configured.`);
       return;
     }
     setOpening(address);
     setOpenError(null);
     try {
-      const { data, error } = await supabase.rpc('get_parcel_by_id', { p_ogc_fid: ogcFid });
-      if (error) throw new Error(error.message ?? String(error));
-      const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null | undefined;
+      const row = await fetchPlannerParcelRecord(ogcFid);
       const geometry = row?.geometry as { coordinates?: unknown[] } | undefined;
       if (!row || !geometry || !Array.isArray(geometry.coordinates) || geometry.coordinates.length === 0) {
         throw new Error('the parcel record has no geometry');
@@ -163,7 +161,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     try {
       const results: CommandItem[] = [];
       
-      if (supabase) {
+      if (publicPlannerDb) {
         const parcels = (await searchParcels(searchQuery, 10, signal)).map(h => ({ ogc_fid: h.ogcFid, parcelnumb: h.parcelNumber, address: h.address, zoning: h.zoning }));
         if (signal.aborted) return;
 

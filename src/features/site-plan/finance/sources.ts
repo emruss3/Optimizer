@@ -3,7 +3,8 @@
  * registry (cost.assumption, resolved through the cost library v_uw_input), market statistics, tax rates, the staffing
  * and ancillary-income library, metro rents and the rent comps around the parcel. Open to every visitor.
  */
-import { supabase } from '../../../lib/supabase';
+import { publicPlannerDb } from '../../../lib/publicPlannerDb';
+import { withRpcDeadline, withRpcRetry } from '../../../lib/rpcRetry';
 
 export interface AssumptionRow {
   product: string; key: string; value: number | null; unit?: string | null; proxy?: boolean | null;
@@ -42,9 +43,13 @@ export interface ProformaSources {
 
 export type SourcesState = { status: 'idle' | 'loading' } | { status: 'done'; data: ProformaSources } | { status: 'error'; error: string };
 
-export async function fetchProformaSources(ogcFid: number): Promise<ProformaSources> {
-  if (!supabase) throw new Error('the database is not configured');
-  const { data, error } = await supabase.rpc('fn_proforma_sources_app', { p_ogc_fid: ogcFid });
+export async function fetchProformaSources(ogcFid: number, signal?: AbortSignal): Promise<ProformaSources> {
+  const client = publicPlannerDb;
+  if (!client) throw new Error('the database is not configured');
+  const { data, error } = await withRpcDeadline(requestSignal => withRpcRetry(async () => {
+    const r = await client.rpc('fn_proforma_sources_app', { p_ogc_fid: ogcFid }).abortSignal(requestSignal);
+    return { data: r.data, error: r.error && { ...r.error, status: r.status } };
+  }, { signal: requestSignal, waitMs: 500 }), 24_000, 'the underwriting sources did not respond in 24 seconds', signal);
   if (error) throw new Error(String(error.message ?? error));
   const d = (data ?? {}) as Partial<ProformaSources>;
   return {

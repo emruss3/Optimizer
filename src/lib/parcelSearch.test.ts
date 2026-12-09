@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const { from, or, rpc, abortSignal, legacyAbortSignal } = vi.hoisted(() => ({
   from: vi.fn(), or: vi.fn(), rpc: vi.fn(), abortSignal: vi.fn(), legacyAbortSignal: vi.fn(),
 }));
-vi.mock('./supabase', () => ({ supabase: { from, rpc } }));
+vi.mock('./publicPlannerDb', () => ({ publicPlannerDb: { parcels: () => from('parcels').select(), rpc } }));
 import { nearestOnStreet, sameStreet, searchParcels, SEARCH_TIMEOUT_MS } from './parcelSearch';
 
 describe('searchParcels', () => {
@@ -95,6 +95,49 @@ describe('searchParcels: app parcel ID and assessor-style street words (audit 93
     from.mockReset().mockReturnValue({ select: () => ({ eq: () => ({ limit: eqLimit }) }) });
     const hits = await searchParcels('675423', 10, new AbortController().signal);
     expect(hits[0]).toMatchObject({ ogcFid: 675423, address: '0 DELK AVE', parcelNumber: '08110007300' });
+  });
+
+  it('starts the APN lookup during a stalled exact ID request and returns its answer at the bound', async () => {
+    vi.useFakeTimers();
+    try {
+      const exact = vi.fn().mockReturnValue(new Promise(() => {}));
+      from.mockReset().mockReturnValue({ select: () => ({ eq: () => ({ limit: () => ({ abortSignal: exact }) }) }) });
+      abortSignal.mockResolvedValue({ data: [{ ogc_fid: 2, address: '0 MAIN ST', parcelnumb: '662597', zoning: 'R80' }], error: null });
+      const result = expect(searchParcels('662597')).resolves.toMatchObject([{ ogcFid: 2, parcelNumber: '662597' }]);
+      expect(rpc).toHaveBeenCalledWith('find_planner_parcels', { p_query: '662597', p_limit: 10 });
+      await vi.advanceTimersByTimeAsync(SEARCH_TIMEOUT_MS);
+      await result;
+      expect(exact.mock.calls[0]?.[0].aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a confirmed exact ID even if the broader numeric lookup times out', async () => {
+    vi.useFakeTimers();
+    try {
+      const exact = vi.fn().mockResolvedValue({ data: [{ ogc_fid: 662597, address: '7610 CHIPMUNK LN', parcelnumb: '113140A00400CO', zoning: 'R80' }], error: null });
+      from.mockReset().mockReturnValue({ select: () => ({ eq: () => ({ limit: () => ({ abortSignal: exact }) }) }) });
+      abortSignal.mockReturnValue(new Promise(() => {}));
+      const result = expect(searchParcels('662597')).resolves.toMatchObject([{ ogcFid: 662597 }]);
+      await vi.advanceTimersByTimeAsync(SEARCH_TIMEOUT_MS);
+      await result;
+      expect(abortSignal.mock.calls[0]?.[0].aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels both numeric paths when the query is replaced', async () => {
+    const exact = vi.fn().mockReturnValue(new Promise(() => {}));
+    from.mockReset().mockReturnValue({ select: () => ({ eq: () => ({ limit: () => ({ abortSignal: exact }) }) }) });
+    abortSignal.mockReturnValue(new Promise(() => {}));
+    const ctl = new AbortController();
+    const result = expect(searchParcels('662597', 10, ctl.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    ctl.abort();
+    await result;
+    expect(exact.mock.calls[0]?.[0].aborted).toBe(true);
+    expect(abortSignal.mock.calls[0]?.[0].aborted).toBe(true);
   });
 
   it('retries once with street words abbreviated when the words as typed find nothing', async () => {
