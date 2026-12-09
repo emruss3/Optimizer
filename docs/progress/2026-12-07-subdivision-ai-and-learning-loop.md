@@ -275,3 +275,18 @@ Owner, on 2622 W Heiman: "This parking plan isn't logical."
   150 ft on the 21 parcels that take them.
 - Checked as a signed-out user: 2622 W Heiman gives 129 homes, 204 stalls, cross aisles every 150 ft.
 - Average app call on the cohort: 6.9 s (max 27 s).
+
+### Parking field v6: geometry hardening (live)
+
+- 5 parcels were falling back to the old parking because of geometry errors: GEOS topology exceptions and one plan element
+  with GeoJSON that would not parse. Plan elements are now read through `fn_try_geojson_2274` (a bad element is skipped), and
+  the working geometries are snapped to 0.01 ft and made valid.
+- Correction: my first version also ran "make valid" on the stall cells. That merged touching stalls into one shape and broke
+  the stall count. For about 15 minutes, 14 cohort parcels fell back to the old parking (nothing errored). Fixed: the stall
+  cells stay separate shapes.
+- Run `mo13_1208` vs `mo2_1208` (58 parcels):
+  - Applied on 32 (v5: 28), 22 of them with cross aisles.
+  - Redraw errors: 1 (v5: 5). The gate refused 1.
+  - Layout-rule fails: 16 -> 13, none worse.
+  - Homes: 4,759 -> 4,794, none fewer.
+- Source: `supabase/engine_snapshots/mf_parking_field_v6_2026-12-08.sql`.
