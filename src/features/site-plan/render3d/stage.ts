@@ -76,7 +76,8 @@ export interface StageOptions {
 export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteModel, opts: StageOptions): Stage {
   const progressive = !!opts.waitForCameraIdle;
   const renderer = new THREE.WebGLRenderer({ ...(canvas ? { canvas } : {}), antialias: true, preserveDrawingBuffer: !!opts.preserve, powerPreference: 'high-performance' });
-  const fullRatio = opts.pixelRatio ?? Math.min(2, window.devicePixelRatio || 1);
+  // Only the interactive viewport is scaled. Export stages and native captures retain their own resolution.
+  const fullRatio = opts.pixelRatio ?? Math.min(progressive && opts.light ? 1 : 2, window.devicePixelRatio || 1);
   renderer.setPixelRatio(fullRatio);
   renderer.setSize(opts.width, opts.height, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -142,7 +143,8 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
   const hemi = new THREE.HemisphereLight(0xdbe8f7, opts.studio ? 0x9a9c86 : 0xb3a896, opts.studio ? 1.0 : 0.85);
   const sun = new THREE.DirectionalLight(0xfff1dd, opts.studio ? 4.2 : 4.6);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(opts.light ? 2048 : 4096, opts.light ? 2048 : 4096);
+  const shadowSize = opts.light ? (progressive ? 1024 : 2048) : 4096;
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   const focus = opts.studio ? { x: 0, y: 0, radius: E } : model.built;
   // A single house does not need its shadow texels spread across a whole subdivision.
   const closeResidential = !!opts.residential && !opts.studio && focus.radius < 32;
@@ -242,7 +244,7 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
   const passNames = (c: EffectComposer | null) => (c ? c.passes.map(p => p.constructor.name) : []);
   const sized = () => renderer.getDrawingBufferSize(new THREE.Vector2());
   const fullSize = () => renderer.getSize(new THREE.Vector2()).multiplyScalar(fullRatio).floor();
-  const motionSize = (px: THREE.Vector2) => progressive ? motionBuffer(px.x, px.y) : { width: px.x, height: px.y };
+  const motionSize = (px: THREE.Vector2) => progressive ? motionBuffer(px.x, px.y, !!opts.light) : { width: px.x, height: px.y };
   const build = (camera: THREE.Camera) => {
     if (opts.occlusion === false || opts.light) return;
     // built into locals and assigned only when both chains exist: a failure part way frees what it made and leaves the
@@ -308,23 +310,31 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
         // renderers. Scale its canvas only at transitions, never per frame.
         const directMotion = moving && (movingPath !== 'composer' || !motion);
         const size = directMotion ? fullSize() : null;
-        const ratio = size ? fullRatio * motionBuffer(size.x, size.y).width / size.x : fullRatio;
+        const ratio = size ? fullRatio * motionBuffer(size.x, size.y, !!opts.light).width / size.x : fullRatio;
         if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
       }
       if (!moving && !composer && !buildFailed && opts.occlusion !== false && !opts.light) build(camera);
       lastMode = moving ? 'moving' : 'settled';
       settledFrames = moving ? 0 : settledFrames + 1;
-      if (!moving && composer && renderPass && ao) {
-        renderPass.camera = camera;
-        ao.camera = camera;
-        // the contact shadows come in over a few frames after a stop (the moving pass draws none)
-        ao.blendIntensity = movingPath === 'composer' ? Math.min(1, settledFrames / AO_FADE_FRAMES) : 1;
-        composer.render();
-      } else if (moving && movingPath === 'composer' && motion && motionPass) {
-        motionPass.camera = camera;
-        motion.render();
-      } else {
-        renderer.render(scene, camera);
+      // Keep the existing shadow texture while the camera moves. A refined mesh or
+      // a new sun still invalidates it for the first stationary frame.
+      const deferShadows = progressive && moving && renderer.shadowMap.needsUpdate;
+      if (deferShadows) renderer.shadowMap.needsUpdate = false;
+      try {
+        if (!moving && composer && renderPass && ao) {
+          renderPass.camera = camera;
+          ao.camera = camera;
+          // the contact shadows come in over a few frames after a stop (the moving pass draws none)
+          ao.blendIntensity = movingPath === 'composer' ? Math.min(1, settledFrames / AO_FADE_FRAMES) : 1;
+          composer.render();
+        } else if (moving && movingPath === 'composer' && motion && motionPass) {
+          motionPass.camera = camera;
+          motion.render();
+        } else {
+          renderer.render(scene, camera);
+        }
+      } finally {
+        if (deferShadows) renderer.shadowMap.needsUpdate = true;
       }
     },
     capture4k(camera) {
@@ -352,6 +362,7 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
           const px = sized();
           if (px.x !== width || px.y !== height || gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height)
             throw new Error('The graphics device did not allocate 3840 × 2160.');
+          renderer.shadowMap.needsUpdate = true;
           renderer.render(scene, still);
           renderer.domElement.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not encode the 4K still.')), 'image/png');
         } finally {

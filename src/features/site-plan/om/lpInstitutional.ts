@@ -167,7 +167,7 @@ function gatherFacts(input: OmDeckInput, f: FinancialsResult | null): Facts {
   const hardLine = f?.budget?.find(b => /gsf/i.test(b.qty_unit ?? ''));
   const gsf = input.program?.gsf ?? hardLine?.qty ?? null;
   const acres = input.acres;
-  const base = f?.scenarios?.find(s => /base/i.test(s.case));
+  const base = f?.scenarios?.find(s => f.active_case ? s.case === f.active_case : /base/i.test(s.case));
   const m = input.media ?? {};
   const still: Pic | null = input.stillDataUrl ? { src: input.stillDataUrl } : null;
   const flags = f?.flags ?? [];
@@ -333,6 +333,7 @@ export function omDisclaimerPrims(s: OmSlide): OmPrim[] {
     prims.push(text(1.04, y, 11.59, h + 0.05, p, 13.5, { leading: 1.42, align: 'justify' }));
     y += h + line * 0.95;
   });
+  if (s.note) prims.push(text(1.04, 6.4, 11.2, 0.34, s.note, 9, { italic: true, leading: 1.18 }));
   return prims;
 }
 
@@ -357,16 +358,16 @@ function overviewSlide(k: Facts): OmSlide {
       : [{ text: 'The proforma is not priced yet. Figures below show dashes until underwriting completes.' }];
 
   const sources = [
-    ['Senior loan', usdM(f?.sources?.senior_debt_peak), f?.sources?.debt_share_of_cost != null ? pct(f.sources.debt_share_of_cost, 0) : share(f?.sources?.senior_debt_peak)],
-    ['LP & sponsor equity', usdM(f?.sources?.equity), share(f?.sources?.equity)],
-    ['Total sources', usdM(sumKnown(f?.sources?.equity, f?.sources?.senior_debt_peak) ?? total), f ? '100%' : '—'],
+    ['Senior loan', usd(f?.sources?.senior_debt_peak), f?.sources?.debt_share_of_cost != null ? pct(f.sources.debt_share_of_cost, 0) : share(f?.sources?.senior_debt_peak)],
+    ['LP & sponsor equity', usd(f?.sources?.equity), share(f?.sources?.equity)],
+    ['Total sources', usd(sumKnown(f?.sources?.equity, f?.sources?.senior_debt_peak)), f?.sources ? '100%' : '—'],
   ];
   const softAndReserves = sumKnown(k.softFees, k.reserves, k.otherUses);
   const uses = [
-    ['Land', usdM(f?.uses?.land), share(f?.uses?.land)],
-    ['Construction', usdM(f?.uses?.building), share(f?.uses?.building)],
-    ['Soft costs, fees & reserves', usdM(softAndReserves), share(softAndReserves)],
-    ['Total budget', usdM(total), f ? '100%' : '—'],
+    ['Land', usd(f?.uses?.land), share(f?.uses?.land)],
+    ['Construction', usd(f?.uses?.building), share(f?.uses?.building)],
+    ['Soft costs, fees & reserves', usd(softAndReserves), share(softAndReserves)],
+    ['Total budget', usd(total), f ? '100%' : '—'],
   ];
   const t = k.timeline;
   const steps = [
@@ -394,7 +395,7 @@ function overviewSlide(k: Facts): OmSlide {
   ].filter((x): x is string => !!x).slice(0, 4);
   const ret: Array<[string, string]> = [
     ['All-in basis', k.allInPu != null ? `${usd(k.allInPu)} / unit` : '—'],
-    ['Stabilized NOI', usdM(f?.revenue?.stabilized_noi)],
+    ['Stabilized NOI', usd(f?.revenue?.stabilized_noi)],
     ['Yield on cost', pct(f?.yield_and_coverage?.stabilized_yield_on_cost, 2)],
     ['Deal IRR, before promote', pct(f?.returns?.irr_annual, 1)],
     ['Deal multiple', mult(f?.returns?.equity_multiple)],
@@ -407,9 +408,9 @@ function overviewSlide(k: Facts): OmSlide {
     text(M, 1.09, 8.58, 1.15, narrative, 15.5, { leading: 1.3, align: 'justify' }),
     rect(M, 2.42, 8.58, 0.03, OM_INK),
     sectionLabel(M, 2.65, 3, 'Sources'),
-    table({ x: 0.45, y: 3.0, w: 4.15, colW: [2.32, 1.08, 0.75], rowH: 0.4, size: 13.5, body: sources, accentCells: [[2, 1]] }),
+    table({ x: 0.45, y: 3.0, w: 4.15, colW: [2.12, 1.39, 0.64], rowH: 0.4, size: 13, body: sources, accentCells: [[2, 1]] }),
     sectionLabel(4.87, 2.65, 3, 'Uses'),
-    table({ x: 4.88, y: 3.0, w: 4.15, colW: [2.32, 1.08, 0.75], rowH: 0.4, size: 13.5, body: uses, accentCells: [[3, 1]] }),
+    table({ x: 4.88, y: 3.0, w: 4.15, colW: [2.12, 1.39, 0.64], rowH: 0.4, size: 13, body: uses, accentCells: [[3, 1]] }),
     rect(M, 4.82, 8.58, 0.03, OM_INK),
     sectionLabel(M, 5.05, 4, 'Business plan'),
   ];
@@ -1458,9 +1459,10 @@ function returnsSlide(k: Facts): OmSlide {
     { label: 'LP net multiple', value: mult(lp?.equity_multiple) },
   ];
   const scen = [...(f?.scenarios ?? [])].sort((a, b) => (a.exit_cap ?? 0) - (b.exit_cap ?? 0)).slice(0, 4);
-  const baseIdx = scen.findIndex(s => /base/i.test(s.case));
+  const active = (c: string) => f?.active_case ? c === f.active_case : /base/i.test(c);
+  const baseIdx = scen.findIndex(s => active(s.case));
   const body = scen.map(s => [
-    `${pct(s.exit_cap, 2)}${/base/i.test(s.case) ? ' base' : ''}`,
+    `${pct(s.exit_cap, 2)}${active(s.case) ? ' selected' : ''}`,
     usdM(s.sale_value, 1),
     usd(s.value_per_unit),
     s.sale_value != null && total ? mult(s.sale_value / total) : '—',

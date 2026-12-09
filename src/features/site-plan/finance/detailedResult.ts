@@ -5,9 +5,10 @@
  * build-and-sell model for lots and townhomes. The engine's annual screen is only a preliminary estimate, shown as such
  * until the detailed model is ready.
  */
-import { buildBasis, caseValues, editedBasis, CASES, type CaseName, type FinanceBasis } from './inputs';
-import { runModel, residualLand } from './devModel';
-import { missingSaleBasis, forSaleLand, runForSale, type ForSaleValues } from './forSaleModel';
+import { buildBasis, type CaseName, type FinanceBasis } from './inputs';
+import { selectedRentalScenario } from './publishScenario';
+import { residualLand } from './devModel';
+import { missingSaleBasis, forSaleLand, runForSale, type ForSaleValues, type ForSaleResult } from './forSaleModel';
 import { usd, mm, pc, type Overrides } from './FinancialsV5';
 import type { FinancialsResult } from '../api/planFinancials';
 import type { ProformaSources } from './sources';
@@ -36,12 +37,13 @@ export function rentalBasis(fin: FinancialsResult, src: ProformaSources, sheet: 
 }
 
 export function rentalHeadline(planBasis: FinanceBasis, current: CaseName, overrides: Overrides): DetailedHeadline {
-  // the program as edited on the Financials tab, so Overview and the impact panel read the same figures
-  const basis = editedBasis(planBasis, overrides.program);
-  const v = caseValues(basis, current, overrides);
-  const r = runModel(basis.program, v);
+  return selectedRentalHeadline(selectedRentalScenario(planBasis, current, overrides), current);
+}
+
+export function selectedRentalHeadline({ basis, cases, model: r }: ReturnType<typeof selectedRentalScenario>, current: CaseName): DetailedHeadline {
+  const v = cases[current];
   const land = residualLand(basis.program, v);
-  const down = residualLand(basis.program, caseValues(basis, CASES.includes('Downside') ? 'Downside' : current, overrides));
+  const down = residualLand(basis.program, cases.Downside);
   return {
     kind: 'rental', landTarget: `${v.target_value_to_cost.toFixed(2)}× value / cost`, caseName: current, total: r.budget.total, noi: r.stabilized.noi, yoc: r.returns.yieldOnCost, irr: r.returns.irr,
     profit: r.returns.profit, marginOnCost: null, peakEquity: r.returns.peakEquity, netSales: null,
@@ -49,8 +51,7 @@ export function rentalHeadline(planBasis: FinanceBasis, current: CaseName, overr
   };
 }
 
-export function forSaleHeadline(values: ForSaleValues, limit = forSaleLand(values)): DetailedHeadline {
-  const r = runForSale(values);
+export function forSaleHeadline(values: ForSaleValues, limit = forSaleLand(values), r: ForSaleResult = runForSale(values)): DetailedHeadline {
   return {
     kind: 'for_sale', missingLandInput: missingSaleBasis(values), landTarget: `${pc(values.target_margin_on_cost)} profit on cost`, caseName: 'Rolling build and sell', total: r.totals.totalCost, noi: null, yoc: null, irr: r.returns.irr,
     profit: r.totals.profit, marginOnCost: r.totals.marginOnCost, peakEquity: r.capital.peakEquity, netSales: r.totals.netSales,

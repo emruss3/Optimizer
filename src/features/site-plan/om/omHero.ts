@@ -87,3 +87,19 @@ export function heroPackHasAny(pack: OmHeroPack | null | undefined): boolean {
   return !!(pack.cover || pack.portrait || pack.strip || pack.street || pack.approach || pack.concept
     || pack.today || pack.locator || pack.compMap || pack.views?.length);
 }
+
+/** What was attached to the published package, including an optional stand-in. */
+const MODEL_SLOTS = ['cover', 'portrait', 'strip', 'street', 'approach', 'concept'] as const;
+export function omModelViewCount(pack: OmHeroPack | null | undefined) {
+  return MODEL_SLOTS.filter(k => !!pack?.[k]).length + (pack?.views?.length ?? 0);
+}
+
+export function omMediaManifest(pack: OmHeroPack | null | undefined, fallback: boolean) {
+  const modelSlots = MODEL_SLOTS.filter(k => !!pack?.[k]);
+  const maps = (['today', 'locator', 'compMap'] as const).filter(k => !!pack?.[k]);
+  const angles = pack?.views?.length ?? 0;
+  const basis = packHasImpressions(pack) ? 'including illustrative AI views' : 'model-derived';
+  const views = modelSlots.length || angles ? `${modelSlots.join(', ') || 'no primary views'} · ${angles} side angles (${basis})`
+    : fallback ? 'one fallback model still' : 'no model views';
+  return `Media manifest · ${views} · maps: ${maps.join(', ') || 'none'}.`;
+}

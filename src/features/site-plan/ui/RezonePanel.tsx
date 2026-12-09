@@ -19,7 +19,7 @@ export const RezonePanel: React.FC<{
   return (
     <section className="rounded-lg border border-violet-200 bg-white px-4 py-3" data-testid="rezone-panel">
       <h3 className="text-[17px] font-semibold text-gray-900">Rezoning scenario</h3>
-      <p className="mb-2 text-[12px] text-gray-600">What another district would allow on this {options.acres ?? ''}-acre parcel. A rezoning is a scenario, not by right.</p>
+      <p className="mb-2 text-[12px] text-gray-600">What another district could allow. A rezoning is a scenario, not by right.{options.acres != null && <> The zoning screen uses {options.acres.toFixed(2)} acres. This calculation basis may differ from deeded or mapped acreage.</>}</p>
       <label className="mb-2 block text-[13px] text-gray-700">
         Test a district
         <select value={target ?? ''} onChange={e => onTarget(e.target.value || null)} data-testid="rezone-select"

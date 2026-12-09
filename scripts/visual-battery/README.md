@@ -153,3 +153,53 @@ reads return `[]`; auth returns no session.
 
 Outputs: screenshots, `console_errors.json`, and `results.json` (the gate
 verdict per parcel).
+
+### Mt View publication and browser recovery
+
+The historical layout fixture for parcel 660125 is unchanged. It covers the
+24-apartment / 27-neighborhood replay, not the later live 32-apartment and
+30-townhome observations. The latter are recorded separately in
+`fixtures/mt-view-dec08-publication.json`.
+
+The crash on build `78af063` was reproduced with WebGL disabled and the
+sale-comps map enabled. The source-mapped stack starts at the Mapbox
+constructor in `finance/CompsMap.tsx`, mounted by `SaleComps` inside
+`ForSaleFinancials`. The earlier 3D fallback and the search basemap are
+separate surfaces. The comparable-sales table must outlive its map.
+
+- Run `ONLY_FID=660125 ASSERT=1 NO_WEBGL=1 node scripts/visual-battery/battery.mjs`
+  against the fixture app for the explicit 3D fallback and same-revision
+  Financials, Documents, Compliance, and Planner navigation. This run checks
+  fallback, independently of the historical layout-switch expectations.
+- Run `ONLY_FID=660125 ASSERT=1 CONTEXT_LOSS=1 node scripts/visual-battery/battery.mjs`
+  in a separate WebGL session. It loses the actual 3D canvas context after
+  the first frame, verifies the interrupted state, then runs the same 2D and
+  tab recovery checks. An unsupported renderer does not count as a pass.
+- Run `ONLY_FID=660125 ASSERT=1 ORBIT_SAMPLE=1 node scripts/visual-battery/battery.mjs`
+  on reference desktop GPU for initial readiness and a warm orbit sample.
+  Use `SOFTWARE_WEBGL=1` only for a software-rendered replay. Do not report
+  that timing as desktop GPU performance.
+- Run `npm test -- src/features/site-plan/finance/publishScenario.test.ts` to
+  parse PPTX slide XML and XLSX formula controls from the same detailed case.
+  Its recorded takeoff quantities use local market fixtures, not a live
+  finance RPC response. The file checks do not recalculate Excel formulas.
+- Recalculate the downloaded workbooks and use `check-publication.py` with
+  the matching PDF, `--pptx`, `--revision`, `--pages` and `--units` for
+  each option. The PPTX check also validates the exported rental budget,
+  senior loan, equity and displayed funding shares on one basis.
+
+Before rollout, repeat the audit against a pinned candidate deployment.
+Compare the current apartment and townhome revisions, test a changed
+underwriting input, recalculate the downloaded workbooks, and test partial
+or failed 3D under the same revision. Preserve the old fixture separately.
+
+For the full current-program workflow use `node scripts/visual-battery/mt-view-release.mjs`
+with `BATTERY_URL` set to the pinned candidate. Run `MT_WEBGL=disabled` at the
+default 1366×900 and with `MT_VIEWPORT=wide` at 1920×1080. Add
+`MT_VERIFY_OVERRIDE=1` to edit and restore the rental construction assumption
+without saving it. `MT_WEBGL=context-loss` checks a real lost WebGL context.
+`MT_WEBGL=hardware` records cold and warm intervals on an identified GPU,
+rejects software renderers, and checks the 8-second p95 and 1-second warm
+frame limits. `MT_WEBGL=software` is a separate advisory baseline. Keep each
+run in a distinct `SHOTS_DIR` and compare the downloaded files with
+`check-publication.py` after recalculation.

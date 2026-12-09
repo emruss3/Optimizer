@@ -72,7 +72,9 @@ export async function captureOmMaps(site: OmSiteLocation, sources: ProformaSourc
 const inJsdom = () => typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
 
 function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
-  return Promise.race([p, new Promise<null>(resolve => { setTimeout(() => resolve(null), ms); })]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([p, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), ms); })])
+    .finally(() => { if (timer != null) clearTimeout(timer); });
 }
 
 export interface OmHeroPackState {
@@ -84,6 +86,7 @@ export interface OmHeroPackState {
   progress: { done: number; total: number } | null;
   /** No model view could be produced for the active revision. */
   modelUnavailable: boolean;
+  modelPartial: boolean;
   retryModel(): void;
   /** Start whatever has not been taken, wait for it up to `ms`, and return what there is. */
   ensure(ms: number): Promise<OmHeroPack>;
@@ -103,9 +106,10 @@ export function useOmHeroPack(opts: {
 }): OmHeroPackState {
   const { active, revision, modelData, site, sources } = opts;
   const pins = useMemo(() => omCompPins(sources), [sources]);
-  const mapKey = site ? `${site.lat.toFixed(5)},${site.lon.toFixed(5)}|${site.ring?.length ?? 0}|${pins.map(p => p.n).join('.')}` : null;
+  const mapKey = site ? `${site.lat.toFixed(5)},${site.lon.toFixed(5)}|${JSON.stringify(site.ring)}|${pins.map(p => `${p.n},${p.lat},${p.lon}`).join('|')}` : null;
 
-  const [model, setModel] = useState<{ key: string; shots: OmHeroPack } | null>(null);
+  const [model, setModel] = useState<{ key: string; shots: OmHeroPack; partial: boolean } | null>(null);
+  const captured = useRef<typeof model>(null);
   const [maps, setMaps] = useState<{ key: string; shots: MapShots } | null>(null);
   const [running, setRunning] = useState(0);
   const [failedModelKey, setFailedModelKey] = useState<string | null>(null);
@@ -123,6 +127,7 @@ export function useOmHeroPack(opts: {
     modelRun.current?.controller.abort();
     const controller = new AbortController();
     const started = performance.now();
+    const existing = captured.current?.key === key ? captured.current.shots : undefined;
     let outcome = 'cancelled';
     setFailedModelKey(null);
     setRunning(n => n + 1);
@@ -130,21 +135,28 @@ export function useOmHeroPack(opts: {
       try {
         const [{ renderHeroShots }, massing] = await Promise.all([import('../render3d/heroShots'), data()]);
         if (controller.signal.aborted) return {};
-        const shots: OmHeroPack = await renderHeroShots(massing, { signal: controller.signal, onProgress: (done, total) => {
-          if (!controller.signal.aborted && latest.current.revision === key) setModelProgress({ done, total });
-        } });
+        let partial = false;
+        const shots: OmHeroPack = await renderHeroShots(massing, { signal: controller.signal, existing,
+          onProgress: (done, total) => {
+            if (!controller.signal.aborted && latest.current.revision === key) setModelProgress({ done, total });
+          },
+          onShots: (shots, incomplete) => {
+            partial = incomplete;
+            if (!controller.signal.aborted && latest.current.revision === key) {
+              captured.current = { key, shots, partial: incomplete };
+              setModel(captured.current);
+            }
+          },
+        });
         if (controller.signal.aborted || latest.current.revision !== key) return {};
-        setModel({ key, shots });
-        outcome = heroPackHasAny(shots) ? 'ready' : 'unavailable';
-        if (outcome === 'unavailable') {
-          setFailedModelKey(key);
-          if (modelRun.current?.controller === controller) modelRun.current = null;
-        }
+        outcome = heroPackHasAny(shots) ? partial ? 'partial' : 'ready' : 'unavailable';
+        if (outcome === 'unavailable') setFailedModelKey(key);
         return shots;
-      } catch {
+      } catch (error) {
         if (!controller.signal.aborted && latest.current.revision === key) {
-          outcome = 'unavailable';
-          setFailedModelKey(key);
+          console.warn('Deck model capture could not finish', error);
+          outcome = heroPackHasAny(captured.current?.key === key ? captured.current.shots : existing) ? 'partial' : 'unavailable';
+          if (outcome === 'unavailable') setFailedModelKey(key);
         }
         if (modelRun.current?.controller === controller) modelRun.current = null;
         return {};
@@ -212,11 +224,17 @@ export function useOmHeroPack(opts: {
     const [m, g] = await Promise.all([within(startModel(), ms), within(startMaps(), ms)]);
     if (latest.current.revision !== requested.revision || latest.current.mapKey !== requested.mapKey)
       throw new Error('The selected revision changed while its views were taken. Download the current plan again.');
-    return { ...taken.current, ...(m ?? {}), ...(g ?? {}) };
+    const capturedHere = captured.current?.key === requested.revision ? captured.current?.shots : null;
+    return { ...taken.current, ...(capturedHere ?? {}), ...(m ?? {}), ...(g ?? {}) };
   }, [startModel, startMaps]);
 
   const progress = modelProgress || mapProgress
     ? { done: (modelProgress?.done ?? 0) + (mapProgress?.done ?? 0), total: (modelProgress?.total ?? 0) + (mapProgress?.total ?? 0) }
     : null;
-  return { pack, busy: running > 0, progress, ensure, modelUnavailable: !!revision && failedModelKey === revision, retryModel: () => { void startModel(); } };
+  return { pack, busy: running > 0, progress, ensure, modelUnavailable: !!revision && failedModelKey === revision,
+    modelPartial: !running && !!model && model.key === revision && model.partial && heroPackHasAny(model.shots),
+    retryModel: () => {
+      if (modelRun.current?.settled) modelRun.current = null;
+      void startModel();
+    } };
 }

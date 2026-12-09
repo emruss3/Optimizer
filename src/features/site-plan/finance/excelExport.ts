@@ -1,3 +1,4 @@
+import { createWorkbookIrr } from './workbookIrr';
 /**
  * The Financials tab as a workbook in the owner's reference pro forma format (2026-12-04; inventory in
  * docs/progress/2026-12-04-excel-format-inventory.md): the same 19 tabs in the same order, the same section letters,
@@ -243,6 +244,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     s16: mk(wb, SHEETS.s16, [2.5, 46, 14, 14, 14, 13, 13, 13, 70], 100),
     s14: mk(wb, SHEETS.s14, [2.5, 44, 12, 10, 11, 12, 11, 11, 11, 11, 58]),
   };
+  const workbookIrr = createWorkbookIrr(wb);
 
   /* ---------------------------------------------------------------- 03 Proforma columns */
   const G = 7;                                  // T0
@@ -889,11 +891,11 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     const ret = (row: number, label: string, inF: string, profit: string, irr: string, mult: string, b = false) => {
       lbl(s, row, label, { b, ind: b ? 0 : 0 });
       cell(s, `C${row}`, fx(inF), { fmt: ACC, b }); cell(s, `D${row}`, fx(profit), { fmt: ACC, b });
-      cell(s, `E${row}`, fx(`IFERROR((1+IRR(${irr},0.005))^12-1,"n/a")`), { fmt: P1, b }); cell(s, `F${row}`, fx(`IFERROR(${mult}/C${row},"n/a")`), { fmt: X2, b });
+      cell(s, `E${row}`, fx(workbookIrr(label, irr)), { fmt: P1, b }); cell(s, `F${row}`, fx(`IFERROR(${mult}/C${row},"n/a")`), { fmt: X2, b });
     };
-    ret(R.retTotal, 'Total equity, net of the asset-management fee', `-SUMIF(${rg(R.cf)},"<0")`, `SUM(${rg(R.cf)})`, rg(R.cf), `SUMIF(${rg(R.cf)},">0")`);
-    ret(R.retLp, 'LP', `SUM(${rg(R.lpIn)})`, `SUM(${rg(R.lpNet)})`, rg(R.lpNet), `SUM(${rg(R.lpOut)})`, true);
-    ret(R.retGp, 'GP co-invest', `SUM(${rg(R.gpIn)})`, `SUM(${rg(R.gpCoNet)})`, rg(R.gpCoNet), `SUM(${rg(R.gpCoOut)})`);
+    ret(R.retTotal, 'Total equity, net of the asset-management fee', `-SUMIF(${rg(R.cf)},"<0")`, `SUM(${rg(R.cf)})`, MRp(R.cf), `SUMIF(${rg(R.cf)},">0")`);
+    ret(R.retLp, 'LP', `SUM(${rg(R.lpIn)})`, `SUM(${rg(R.lpNet)})`, MRp(R.lpNet), `SUM(${rg(R.lpOut)})`, true);
+    ret(R.retGp, 'GP co-invest', `SUM(${rg(R.gpIn)})`, `SUM(${rg(R.gpCoNet)})`, MRp(R.gpCoNet), `SUM(${rg(R.gpCoOut)})`);
     const one = (row: number, label: string, formula: string, fmt = ACC, b = false) => { lbl(s, row, label, { b, ind: b ? 0 : 0 }); cell(s, `C${row}`, fx(formula), { fmt, b }); };
     one(R.retPromote, `GP promote, ${N} years`, `${TOT}${R.promote}`);
     one(R.retFees, `Fees to the GP, ${N} years`, `${TOT}${R.feeTotal}`);
@@ -1001,7 +1003,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       lbl(s, row, l, { ind: 0 });
       cell(s, `C${row}`, fx(`-SUMIF(${MRp(src)},"<0")`), { fmt: ACC });
       cell(s, `D${row}`, fx(`SUM(${MRp(src)})`), { fmt: ACC });
-      cell(s, `E${row}`, fx(`IFERROR((1+IRR(${MRp(src)},0.005))^12-1,"total loss")`), { fmt: P1, b });
+      cell(s, `E${row}`, fx(workbookIrr(l, MRp(src))), { fmt: P1, b });
       cell(s, `F${row}`, fx(`IFERROR(SUMIF(${MRp(src)},">0")/C${row},0)`), { fmt: X2, b });
       cell(s, `G${row}`, fx(`IFERROR(${p11(abs('E', R11.noiS))}/$C$${C4.uses},0)`), { fmt: P1 });
     }
@@ -1275,18 +1277,18 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `B${row}`, n++, { grey: true, fmt: N0, k: 'fx' }); s.getCell(`B${row}`).font = { name: FONT, size: 9, color: { argb: GREY } };
       cell(s, `C${row}`, label, { ind: 1, wrap: true });
       if (model) cell(s, `D${row}`, fx(model), { fmt });
-      if (control !== null && control !== undefined) cell(s, `E${row}`, typeof control === 'string' ? fx(control) : (Number.isFinite(control) ? control : 0), { fmt, k: typeof control === 'string' ? undefined : 'in' });
+      if (control !== null && control !== undefined) cell(s, `E${row}`, typeof control === 'string' ? fx(control) : (Number.isFinite(control) ? control : 'n/a'), { fmt, k: typeof control === 'string' ? undefined : 'in' });
       if (model && control !== null) {
-        cell(s, `F${row}`, fx(`D${row}-E${row}`), { fmt });
-        cell(s, `G${row}`, fx(`IF(ABS(F${row})<=${tol},"PASS","FAIL")`), { b: true, al: 'center' });
+        cell(s, `F${row}`, fx(`IF(AND(D${row}="n/a",E${row}="n/a"),"n/a",D${row}-E${row})`), { fmt });
+        cell(s, `G${row}`, fx(`IFERROR(IF(AND(D${row}="n/a",E${row}="n/a"),"N/A",IF(ABS(F${row})<=${tol},"PASS","FAIL")),"FAIL")`), { b: true, al: 'center' });
       }
       note(s, `H${row}`, noteText, { wrap: true });
       rows.push(row); row++;
     };
-    const test = (label: string, cond: string, noteText = '') => {
+    const test = (label: string, cond: string, noteText = '', notApplicable = 'FALSE') => {
       cell(s, `B${row}`, n++, { k: 'fx' }); s.getCell(`B${row}`).font = { name: FONT, size: 9, color: { argb: GREY } };
       cell(s, `C${row}`, label, { ind: 1, wrap: true });
-      cell(s, `G${row}`, fx(`IF(${cond},"PASS","FAIL")`), { b: true, al: 'center' });
+      cell(s, `G${row}`, fx(`IFERROR(IF(${notApplicable},"N/A",IF(${cond},"PASS","FAIL")),"FAIL")`), { b: true, al: 'center' });
       note(s, `H${row}`, noteText, { wrap: true });
       rows.push(row); row++;
     };
@@ -1316,13 +1318,24 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     sec('F.  DASHBOARD CASH FLOWS vs WATERFALL');
     chk('Waterfall tiers sum to distributions', `${TOTabs(R.tier1)}+${TOTabs(R.tier2)}+${TOTabs(R.tier3)}`, TOTabs(R.distr), ACC, 1);
     chk('LP + GP co-invest + promote = distributions', `${TOTabs(R.lpOut)}+${TOTabs(R.gpCoOut)}+${TOTabs(R.promote)}`, TOTabs(R.distr), ACC, 1);
-    chk('Project IRR (04) discounts the 03 equity cash flow to zero', `${p3(abs(MC(0), R.cf))}+NPV((1+${p04('$E$42')})^(1/12)-1,${p3(`$${MC(1)}$${R.cf}:$${LASTM}$${R.cf}`)})`, 0, ACC, 1, 'NPV at the monthly equivalent of the IRR');
+    const projectIrr = p04('$E$42');
+    const projectNpv = `${p3(abs(MC(0), R.cf))}+NPV((1+${projectIrr})^(1/12)-1,${p3(`$${MC(1)}$${R.cf}:$${LASTM}$${R.cf}`)})`;
+    test('Project IRR (04) discounts the 03 equity cash flow to zero', `ABS(${projectNpv})<=1`,
+      'NPV at the monthly equivalent of the IRR. No discount check is applicable when the cash flows have no numeric IRR.',
+      `${projectIrr}="n/a"`);
     chk('Annual equity cash flow (03 annual columns) = monthly total', `SUM(${p3(`$${YC(0)}$${R.cf}:$${YC(N)}$${R.cf}`)})`, `SUM(${cf})`, ACC, 1);
     chk('Dashboard LP IRR (01) = waterfall LP IRR (03)', at(SHEETS.s01, '$E$45'), p3(abs('E', R.retLp)), P2, 0.000001);
     sec('G.  TAX AND VALUATION CONSISTENCY');
     chk('Gross sale on 03 = gross sale on 04 (base)', TOTabs(R.gross), p04(abs('D', C4.base)), ACC, 1);
     chk('Stabilized opex: 07A line build = 11 Pricing', p07a(abs('L', R7A.sTotal)), `-${p11(abs('E', R11.opex))}`, ACC, 1);
-    test('Bear ≤ base ≤ bull IRR (04)', `AND(${p04('$E$41')}<=${p04('$E$42')}+0.000001,${p04('$E$42')}<=${p04('$E$43')}+0.000001)`);
+    const returnCells = [p04('$E$41'), p04('$E$42'), p04('$E$43')];
+    const ordered = [[0,1], [1,2], [0,2]].map(([a,b]) => {
+      const lo = returnCells[a!]!, hi = returnCells[b!]!;
+      return `IF(AND(ISNUMBER(${lo}),ISNUMBER(${hi})),${lo}<=${hi}+0.000001,TRUE)`;
+    });
+    test('Available exit-scenario IRRs are ordered (04)', `AND(${ordered.join(',')})`,
+      'A case with no annualizable return has no numeric IRR. Every available pair is still compared.',
+      `COUNT(${returnCells.join(',')})<2`);
     chk('Exit cap: 04 base = 07 = 11 Pricing', p04(abs('C', C4.base)), p11(abs('C', R11.cap)), P2, 0.000001);
     sec('H.  OPERATING PLAN');
     chk('Lease-up months = units ÷ absorption (rounded up)', IN('leaseup'), r.timeline.leaseUp, N0, 0.5, 'Control: the app\'s timeline');

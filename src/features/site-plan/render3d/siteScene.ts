@@ -18,6 +18,7 @@ import type { ForegroundObstacle, Subject } from './shots';
 import { buildArchitecture, hashId, type ArchStyle } from '../ui/architecture';
 import { buildingHeight } from '../scene/heights';
 import { pointInPolygon } from '../scene/frame';
+import { gradeContactTriangles } from './gradeContact';
 import { foundationBeds, layeredFrontGarden } from './frontGarden';
 import { CROWN_DRAWN } from '../scene/landscape';
 import { builtFocus, type Focus } from '../scene/builtFocus';
@@ -62,7 +63,7 @@ export interface SiteModel {
   /** The built part of the plan, where it is much smaller than the parcel; otherwise the parcel. */
   built: Focus;
   /** What a street camera needs (render3d/shots): the scheme's buildings, the neighbours that can stand in the way, and the street lines. */
-  ground: { roadKind: 'street' | 'drive'; subjects: Subject[]; obstacles: number[][][]; roads: number[][][]; trees: Array<[number, number, number]>; foreground: ForegroundObstacle[]; approaches: ApproachAnchor[]; garagePavementAt: (x: number, y: number) => boolean };
+  ground: { roadKind: 'street' | 'drive'; subjects: Subject[]; obstacles: number[][][]; roads: number[][][]; streetRoads: number[][][]; driveRoads: number[][][]; trees: Array<[number, number, number]>; foreground: ForegroundObstacle[]; approaches: ApproachAnchor[]; garagePavementAt: (x: number, y: number) => boolean };
   plants: ModelPlant[];
   /** The height of the ground the model is drawn on at a point, metres: 0 everywhere on flat ground. */
   groundAt(x: number, y: number): number;
@@ -329,6 +330,8 @@ export interface SiteModelOptions {
   omitParkedCars?: boolean;
   /** Single continuous synthetic yard in an off-site catalog view; never use on a parcel. */
   flatDisplayGround?: boolean;
+  /** Comparison only. Retain the concept footprints and pad datums over the existing DEM. */
+  existingGround?: boolean;
   /** Staged catalog finishes, in local metres. Not applied to real-parcel or Review views. */
   displayStreetFinish?: { curbs: number[][][]; joints: number[][][] };
   /** Show the existing buildings as plain white solids on a bare ground: for
@@ -791,7 +794,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const t0 = debug ? performance.now() : 0;
   const lap = (what: string) => { if (debug) console.info(`[time] model: ${what} at ${Math.round(performance.now() - t0)} ms`); };
   const real = !opts.clayContext && !opts.review;
-  const surfaces = new Surfaces(real);
+  const surfaces = new Surfaces(real, !!opts.light);
   const root = new THREE.Group();
   root.rotation.x = -Math.PI / 2;          // z up in the model, y up on the stage
   const bins = new Map<string, THREE.BufferGeometry[]>();
@@ -807,7 +810,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // The proposed contours describe finished elevation, not the bottom of
   // the display pavement prism. Remove the display offset from the drape
   // surface so a 0.32 m skin never raises a designed road or apron a foot.
-  const laid = grade && data.referenceGrade ? {
+  const laid = opts.existingGround ? data.terrain : grade && data.referenceGrade ? {
     ...grade.terrain,
     heightAt: (x: number, y: number) => grade.terrain.heightAt(x, y) - GROUND.pavement,
   } : grade?.terrain;
@@ -1004,7 +1007,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     if (!bedCuts.length) { put('grass|flat', turfSheet(ring, z), color); return; }
     for (const patch of openAroundBeds(clipPoly([ring]))) put('grass|flat', turfPatch(patch, z), color);
   };
-  const walkCrossings = fitSurfaceJoins ? paved.filter(p => p.kind === 'driveway').map(p => ({ ...p, clip: clipPoly(p.rings) })) : [];
+  const walkCrossings = real ? paved.filter(p => p.kind === 'driveway' || p.kind === 'drive').map(p => ({ ...p, clip: clipPoly(p.rings) })) : [];
   // Keep planting off pedestrian pavement too, but only vehicle pavement
   // can open a driveway crossing in street curbs and verge details.
   const drives = paved.filter(p => p.kind !== 'walk');
@@ -1398,7 +1401,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
       return walkCrossings.filter(d => x0 < d.x1 && x1 > d.x0 && y0 < d.y1 && y1 > d.y0);
     })() : [];
-    if (real && data.referenceGrade && p.kind === 'walk') {
+    if (real && (data.referenceGrade || !opts.light) && p.kind === 'walk') {
       const originalOwner = owner;
       owner = `walk-joints:${p.id ?? p.label}`;
       const walk = clipPoly(p.polygon);
@@ -1529,15 +1532,26 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     owner = `building:${w.id}`;
     put(w.residentialGlass ? 'residential-glazing|sheet' : w.photoGlass ? 'glazing-photo|sheet' : w.clear ? 'glazing|sheet' : 'glass|sheet', plane(w.polygon), w.color);
   }
-  // a plain foundation: the foot of each building's walls carried a little below its pad
+  // Ground the visible face on the same surface as the surrounding lawn.
+  // This is a render contact, not a structural or civil design.
   if (grade) {
+    const contacts = new Set<string>();
     for (const sl of data.slabs as RenderSlab[]) {
       const ring = sl.polygon[0];
       const pad = grade.pads.get(String(sl.id));
       if (pad == null || !ring || ring.length < 3 || (ring[0]?.[2] ?? 0) > 0.05 || sl.elevation < 1.5 || sl.part === 'detail') continue;
+      const key = JSON.stringify([sl.id, ring]);
+      if (contacts.has(key)) continue;
+      contacts.add(key);
+      const positions = gradeContactTriangles(ring, pad, (x, y) => groundAt(x, y) + yardZ);
+      if (!positions.length) continue;
       owner = `plinth:${sl.id}`;
-      seat.set(owner, pad - 0.6);
-      put('concrete|solid', prism([ring.map(q => [q[0] ?? 0, q[1] ?? 0, 0])], 0.6), [150, 148, 142, 255]);
+      const face = new THREE.BufferGeometry();
+      face.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      face.computeVertexNormals();
+      const uv = positions.flatMap((_, i) => i % 3 ? [] : [positions[i]! + positions[i + 1]!, positions[i + 2]!]);
+      face.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      put('concrete|solid', face, [150, 148, 142, 255], true);
     }
     // Authored porch bases can extend beyond the plan's conditioned rings.
     // Close only the slope-induced void beneath their measured support faces.
@@ -1550,7 +1564,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     // Retaining walls where gradeSite could not tie paved work to a pad at 3:1:
     // a concrete face from the lower finished grade to the higher, not a lawn ramp.
-    for (let wi = 0; wi < (grade.walls?.length ?? 0); wi++) {
+    for (let wi = 0; !opts.existingGround && wi < (grade.walls?.length ?? 0); wi++) {
       const wall = grade.walls![wi]!;
       if (wall.path.length < 2 || wall.topM - wall.bottomM < 0.2) continue;
       owner = `retaining:${wi}`;
@@ -1559,8 +1573,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }
   const gardenOccupied = [...data.polygons.filter(p => p.building || !!p.hazard || (!!p.kind && SITE[p.kind]?.surface !== 'grass')).map(p => p.polygon),
     ...streetPavement.map(r => [r])];
-  const garden = real && !opts.review && data.authoredHomes?.length ? layeredFrontGarden(
-    approaches, new Set(data.authoredHomes), data.lots,
+  const entryBuildings = new Set(approaches.filter(a => a.kind === 'walk').map(a => a.building));
+  const garden = real && !opts.review && entryBuildings.size ? layeredFrontGarden(
+    approaches, entryBuildings, data.lots.length ? data.lots : data.parcelRing ? [data.parcelRing] : [],
     gardenOccupied,
     [...data.walks, ...data.roads.map(r => ({ path: r.path, widthM: 7.3 })),
       ...data.slabs.flatMap(s => s.approach ? [{ path: [s.approach.start, s.approach.end], widthM: s.approach.width }] : [])],
@@ -2012,18 +2027,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // Audit 99ebcc9 (1710 Meharry Blvd): the street camera measured "the nearest street" to the site's own parking
   // aisle and stood in the lot. A street camera stands on a public street: the mapped streets and the plan's own
   // streets. The site's drives and aisles count only where no street is mapped at all.
-  const publicStreets = [
-    ...data.roads.map(r => r.path),
-    ...data.polygons.flatMap(p => p.kind === 'street' ? p.polygon.slice(0, 1) : []),
-  ];
-  const siteDrives = data.polygons.flatMap(p => p.kind && ['drive', 'circulation', 'parking-aisle'].includes(p.kind) ? p.polygon.slice(0, 1) : []);
+  const publicStreets = data.roads.map(r => r.path);
+  const siteDrives = data.polygons.flatMap(p => p.kind && ['street', 'drive', 'circulation', 'parking-aisle'].includes(p.kind) ? p.polygon.slice(0, 1) : []);
   // the side a building presents to its street: a detached house's front walk; any other building, the direction
   // to the nearest public street within 90 m (an apartment bar on its frontage, a townhome row on its street)
-  const toStreet = (pts: Array<[number, number]>): [number, number] | null => {
-    if (!publicStreets.length || pts.length < 3) return null;
+  const toStreet = (pts: Array<[number, number]>, streets = publicStreets): [number, number] | null => {
+    if (!streets.length || pts.length < 3) return null;
     const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
     let best = Infinity, at: [number, number] | null = null;
-    for (const path of publicStreets) for (let i = 0; i + 1 < path.length; i++) {
+    for (const path of streets) for (let i = 0; i + 1 < path.length; i++) {
       const ax = path[i]![0] ?? 0, ay = path[i]![1] ?? 0, dx = (path[i + 1]![0] ?? 0) - ax, dy = (path[i + 1]![1] ?? 0) - ay;
       const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / (dx * dx + dy * dy || 1)));
       const qx = ax + dx * t, qy = ay + dy * t, d = Math.hypot(cx - qx, cy - qy);
@@ -2034,9 +2046,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   };
   // no public street mapped within 90 m of any building (the record's streets stop short of the site): the camera
   // stands on the site's own drive, and its receipt says so (roadKind)
-  const streetBeside = [...byBuilding.entries()].some(([id, pts]) => !siteSurfaces.has(id) && toStreet(convexHull(pts)) != null);
-  const roadKind: 'street' | 'drive' = streetBeside || !siteDrives.length ? 'street' : 'drive';
-  const cameraRoads = roadKind === 'drive' ? siteDrives : publicStreets.length ? publicStreets : siteDrives;
+  const subjectHulls = [...byBuilding.entries()].flatMap(([id, pts]) => siteSurfaces.has(id) ? [] : [convexHull(pts)]);
+  const streetRoads = publicStreets.filter(path => subjectHulls.some(hull => toStreet(hull, [path]) != null));
+  const roadKind: 'street' | 'drive' = !streetRoads.length && siteDrives.length ? 'drive' : 'street';
+  const cameraRoads = roadKind === 'drive' ? siteDrives : streetRoads;
   const ground = {
     roadKind,
     subjects: [...byBuilding.entries()].map(([id, pts]) => {
@@ -2051,6 +2064,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }),
     obstacles: [...neighbours.map(n => n.ring), ...fences],
     roads: cameraRoads,
+    streetRoads,
+    driveRoads: siteDrives,
     // each crown as large as it is drawn: a camera's line of sight is judged against what it will see
     trees: opts.review ? [] : whereTrees.standing.map(([x, y, r]) => [x, y, r * CROWN_DRAWN] as [number, number, number]),
     foreground,

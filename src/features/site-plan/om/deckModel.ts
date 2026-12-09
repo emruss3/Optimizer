@@ -16,7 +16,7 @@ import {
   omFilePlace,
 } from './omCopy';
 import type { ProformaSources } from '../finance/sources';
-import { packHasImpressions, type OmHeroPack } from './omHero';
+import { omMediaManifest, packHasImpressions, type OmHeroPack } from './omHero';
 import type { OmElevationPlate, OmFloorPlanPlate } from './omMedia';
 import type { OmApartmentFloorView } from './apartmentFloorView';
 import type { OmPrim } from './omPrims';
@@ -52,6 +52,8 @@ export interface OmDeckInput {
   /** Catalogue elevation stills for assigned concept homes (optional). */
   elevations?: OmElevationPlate[] | null;
   financials: FinancialsResult | null;
+  pricingReceipt?: string | null;
+  pricingBasis?: string | null;
   /** Open compliance / diligence labels for the IC deck. */
   openDiligence?: string[];
   /** Extra free-text notes (deal thesis) — optional. */
@@ -151,6 +153,7 @@ export interface OmDeckModel {
   fileStem: string;
   slides: OmSlide[];
   gaps: string[];
+  mediaManifest?: string;
 }
 
 const money = (n: number | null | undefined): string =>
@@ -172,8 +175,10 @@ function flagLines(flags: string[] | undefined): string[] {
     .slice(0, 8);
 }
 
-function fileStem(address: string, audience: OmAudience): string {
-  return `${omFilePlace(address)}-${audience}-OM`;
+function fileStem(address: string, audience: OmAudience, revision?: string | null, receipt?: string | null): string {
+  const rev = revision?.replace(/[^A-Za-z0-9_-]/g, '');
+  const hash = receipt?.replace(/[^A-Za-z0-9_-]/g, '');
+  return [`${omFilePlace(address)}-${audience}-OM`, rev && `rev-${rev}`, hash && `case-${hash}`].filter(Boolean).join('-');
 }
 
 /** Residual equity after senior peak — used as mezz/pref cushion proxy until stack fields exist. */
@@ -192,16 +197,20 @@ function seniorAttach(f: FinancialsResult | null): number | null {
 }
 
 function titleSlide(input: OmDeckInput): OmSlide {
-  const units = input.financials?.units ?? input.financials?.unit_program?.units;
+  const pricedUnits = input.financials?.units ?? input.financials?.unit_program?.units;
+  const units = input.program?.units ?? pricedUnits;
   const product = input.designProductLabel ?? humanizeProduct(input.financials?.product ?? input.financials?.model);
   const scheme = formatOmSchemeName(input.schemeName);
   // Callington title is full-bleed photography + display address — still rides along when present.
   const placeBits = [
     input.zoning ? `Zoning ${input.zoning}` : null,
     input.acres != null ? `${input.acres.toFixed(2)} ac` : null,
-    units != null ? `${units} units` : null,
+    units != null ? `${units} proposed units` : null,
+    pricedUnits != null && pricedUnits !== units ? `${pricedUnits} priced` : null,
     scheme,
     input.revision ? `Rev ${input.revision}` : null,
+    input.financials?.active_case ?? null,
+    input.pricingReceipt ? `Pricing ${input.pricingReceipt}` : null,
     input.feasibility ? conditionalPricing(input.feasibility) : null,
   ].filter(Boolean).join(' · ');
 
@@ -250,7 +259,7 @@ function titleSlide(input: OmDeckInput): OmSlide {
     title,
     ...(titleLine2 ? { titleLine2 } : {}),
     subtitle: [input.marketLabel?.trim() || null, placeBits].filter(Boolean).join(' · ') || placeBits,
-    narrative: f.thesis,
+    narrative: [f.thesis, input.pricingBasis].filter(Boolean).join(' '),
     bullets: [f.eyebrow, 'All figures are preliminary and subject to change.'],
     includeStill: true,
   };
@@ -894,10 +903,11 @@ function risksSlide(audience: OmAudience, f: FinancialsResult | null, openDilige
   };
 }
 
-function disclaimerSlide(audience: OmAudience, impressions = false): OmSlide {
+function disclaimerSlide(audience: OmAudience, impressions = false, mediaManifest?: string): OmSlide {
   const slide: OmSlide = {
     kind: 'disclaimer',
     title: 'Confidentiality and disclaimer',
+    ...(mediaManifest ? { note: mediaManifest } : {}),
     bullets: [
       `This ${OM_AUDIENCE_LABEL[audience]} was prepared by Parcel Proforma for discussion with the recipient only. It is confidential and may not be reproduced or passed on without the sponsor's consent.`,
       'It is not an offer to sell or a solicitation of an offer to buy any security. Any offer will be made only by definitive offering documents, which will govern in the event of any difference from this presentation.',
@@ -912,6 +922,34 @@ function disclaimerSlide(audience: OmAudience, impressions = false): OmSlide {
 }
 
 /** Build the ordered slide list for an audience from revision inputs. */
+/** For-sale is a rolling disposition, not a rental hold or a simultaneous capital stack. */
+function rollingSaleSlides(f: FinancialsResult): OmSlide[] {
+  return [{
+    kind: 'overview', title: 'For-sale underwriting', subtitle: f.active_case,
+    rows: [
+      ['Homes priced', String(f.units ?? '—')], ['Total development cost', money(f.uses?.total_uses)],
+      ['Gross sales', money(f.revenue?.gdv)], ['Selling costs', money(f.revenue?.selling_costs)],
+      ['Net sales', money(f.revenue?.net_sales)], ['Profit', money(f.returns?.profit)],
+      ['Profit on cost', pct(f.returns?.margin_on_cost)], ['Levered deal IRR', pct(f.returns?.irr_annual)],
+      ['Deal equity multiple', mult(f.returns?.equity_multiple)],
+    ],
+  }, {
+    kind: 'cashflow', title: 'Rolling build and sell', subtitle: 'Annual cash flow',
+    tables: [{ head: ['Year', 'Closings', 'Net sales', 'Debt drawn', 'Debt repaid', 'Equity cash flow'],
+      body: (f.by_year ?? []).map(y => [String(y.year), String(y.closings ?? '—'), money(y.revenue),
+        money(y.debt_draw), money(y.debt_repay), money(y.equity_cash_flow)]) }],
+  }, {
+    kind: 'returns', title: 'Capital and distributions',
+    rows: [
+      ['Peak debt balance', money(f.capital?.peakDebt)], ['Peak equity outstanding', money(f.capital?.peakEquity)],
+      ['Total equity contributed over time', money(f.capital?.investedEquity)],
+      ['LP IRR after promote', pct(f.waterfall?.lp?.irr_annual)], ['LP multiple', mult(f.waterfall?.lp?.equity_multiple)],
+      ['GP promote', money(f.waterfall?.gp_promote)],
+    ],
+    note: 'The revolving balance, peak equity and cumulative contributions occur at different times and are not added into a sources total.',
+  }];
+}
+
 export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
   const f = input.financials?.available ? input.financials : null;
   const gaps: string[] = [];
@@ -941,7 +979,11 @@ export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
   const diligence = input.openDiligence ?? [];
   const slides: OmSlide[] = [titleSlide(input)];
 
-  if (input.audience === 'ic') {
+  if (f?.model === 'detailed rolling for-sale') {
+    slides.push(...rollingSaleSlides(f));
+    slides.push(...buildLpInstitutionalSlides(input, f, diligence).filter(s =>
+      ['location', 'site_today', 'design', 'development_plan', 'floor_plans', 'elevations', 'hero_media'].includes(s.kind)));
+  } else if (input.audience === 'ic') {
     slides.push(icMemoSlide(input, f));
     slides.push(overviewSlide(input, f));
     slides.push(sensitivitySlide(f));
@@ -981,13 +1023,15 @@ export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
     const nextAppendix = slides.filter(s=>s.kind==='floor_plans'||s.kind==='elevations').length+1;
     slides.push(apartmentFloorViewSlide(nextAppendix,input.apartmentFloorView));
   }
-  slides.push(disclaimerSlide(input.audience, packHasImpressions(input.media)));
+  const mediaManifest = omMediaManifest(input.media, !!input.stillDataUrl);
+  slides.push(disclaimerSlide(input.audience, packHasImpressions(input.media), mediaManifest));
 
   return {
     audience: input.audience,
     audienceLabel: OM_AUDIENCE_LABEL[input.audience],
-    fileStem: fileStem(input.address, input.audience),
+    fileStem: fileStem(input.address, input.audience, input.revision, input.pricingReceipt),
     slides,
     gaps,
+    mediaManifest,
   };
 }

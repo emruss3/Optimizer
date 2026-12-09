@@ -1,7 +1,7 @@
 import GradingPanel, { type GradingState } from './ui/GradingPanel';
 import UtilitiesPanel, { type UtilitiesState } from './ui/UtilitiesPanel';
 import { apartmentFloorplateBrief, type ApartmentFloorplateBrief } from './api/apartmentFloorplateBrief';
-import { apartmentFitTakeoff } from './render3d/apartmentFitTakeoff';
+import { APARTMENT_FIT_METHOD, apartmentFitTakeoff } from './render3d/apartmentFitTakeoff';
 import { ApartmentFitLedger } from './ui/ApartmentFitLedger';
 import { unitCap, rezoneUnitCap } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
@@ -9,7 +9,9 @@ import { fetchRezoneOptions, rezoneSummary, type RezoneOptions } from './api/rez
 import RezonePanel from './ui/RezonePanel';
 import { usePlanScenario } from './finance/usePlanScenario';
 import ForSaleFinancials, { forSaleCase, forSaleSpecs } from './finance/ForSaleFinancials';
-import { rentalBasis, rentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
+import { createPublicationReceipt, publishForSale, publishRental, selectedRentalScenario } from './finance/publishScenario';
+import { webGL2Available } from './render3d/quality';
+import { rentalBasis, selectedRentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
 import { exportRentalWorkbook, exportForSaleWorkbook } from './finance/exportWorkbook';
 import { runForSale } from './finance/forSaleModel';
 import type { SubTab } from './finance/FinancialsV5';
@@ -30,7 +32,7 @@ import { collectOmHomeMedia, designIdsFromElements } from './om/omMedia';
 import { dealMarketLabel } from './om/omCopy';
 import { omSiteLocation, useOmHeroPack } from './om/omHeroCapture';
 import { useOmImpressions } from './om/omImpressions';
-import type { OmHeroPack } from './om/omHero';
+import { omModelViewCount, type OmHeroPack } from './om/omHero';
 import type { OmAudience } from './om/audiences';
 import type { OmDeckInput } from './om/deckModel';
 import {
@@ -573,6 +575,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // engine; `layoutAuto` = the neighborhood went on the sheet by itself.
   const [mfLayoutHomes, setMfLayoutHomes] = useState<{ homes: number | null; product: 'apartments' | 'townhomes'; failed: boolean } | null>(null);
   const mfLayoutHomesRef = useRef<{ homes: number | null; product: 'apartments' | 'townhomes'; failed: boolean } | null>(null);
+  const lastMfLayout = useRef<{ key: string; response: NonNullable<Awaited<ReturnType<typeof generateMfSitePlanV2>>> } | null>(null);
   const [layoutAuto, setLayoutAuto] = useState(false);
   const layoutUserChoseRef = useRef(false);
   const layoutCompetitionRanRef = useRef(false);
@@ -1062,6 +1065,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     expected?: PlanSummary;
     /** The background redraw after a saved pick: if the server does not return that pick, the sheet is left as it is. */
     expectAiPick?: boolean;
+    /** The comparison should restore the drawn layout rather than ask a moving solver for a new one. */
+    reuseLayout?: boolean;
   }): Promise<boolean> => {
     if (contextOgcFid == null) return false;
     serverRejectRef.current = null;
@@ -1095,7 +1100,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     let actionNote = opts.action;
     const archived = opts.optionReplay?.archivedOptionNumber ? opts.optionReplay : null;
-    let resp = archived ? await readMfCandidateArchive(contextOgcFid, archived)
+    const comparisonKey = (pins: MfPin[]) => JSON.stringify([contextOgcFid, effectiveContextId, snapshot?.context_hash ?? null, effectiveProduct, opts.seed, pins]);
+    const remembered = opts.reuseLayout && lastMfLayout.current?.key === comparisonKey(opts.pins ?? []) ? lastMfLayout.current.response : null;
+    let resp = remembered ?? (archived ? await readMfCandidateArchive(contextOgcFid, archived)
       : effectiveContextId && opts.feedback && effectiveProduct !== 'townhomes'
       ? await (async () => {
           if (opts.maximize && !podiumOnSheetRef.current) {
@@ -1128,7 +1135,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             persist: opts.persist,
             typology: snapshot?.context.typology,
           })
-      : null;
+      : null);
     // A newer run or another parcel has taken over: this answer is nobody's.
     if (stale()) return false;
     if (archived && !resp) {
@@ -1292,6 +1299,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return false;
     }
     const isDraft = degraded || !effectiveContextId;
+    if (!isDraft && !opts.preview && !opts.optionReplay && !opts.feedback && !opts.parentId && opts.dropPinIndex == null) {
+      lastMfLayout.current = { key: comparisonKey(resp.pins ?? []), response: resp };
+    }
     setServerPlanError(null);
     markDraft(isDraft);
     planModeRef.current = 'mf-server';
@@ -3008,7 +3018,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     if (generationBlockedRef.current) return;
     setIsGenerating(true);
-    runServerMfPlan({ seed: mfSeedRef.current, pins: mfPinsRef.current, persist: false, product: mfLayoutHomesRef.current?.product ?? productRef.current })
+    runServerMfPlan({ seed: mfSeedRef.current, pins: mfPinsRef.current, persist: false, reuseLayout: true, product: mfLayoutHomesRef.current?.product ?? productRef.current })
       .then(ok => {
         if (!ok && !generationBlockedRef.current && !compileBlockedRef.current) {
           setServerPlanError(serverFailCauseRef.current ?? 'The massing service did not respond.');
@@ -3998,7 +4008,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const noStreetAccess = engineAccess ? isNoStreetAccess(engineAccess) : frontage?.landlocked === true;
   const accessNote = accessBanner(engineAccess, frontage?.landlocked === true);
   // The layout choice on multifamily land: what the sheet shows, and which side the default is.
-  const thV3OnSheet = !!thV3Summary && displayElements.some(e => e.id.startsWith('thv3-home-'));
+  const townhomeGeometryOnSheet = displayElements.some(e => e.id.startsWith('thv3-home-'));
+  const thV3OnSheet = !!thV3Summary && townhomeGeometryOnSheet;
   // The legacy lot generator's lots (gen-lot-N): on the sheet only when the
   // by-right generator was unreachable; the strip labels them provisional.
   const legacyLotCount = displayElements.filter(e => e.id.startsWith('gen-lot-')).length;
@@ -4473,6 +4484,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // other parcels"): every engine applies the parcel's own notes and the lessons that reach it itself (releases
   // feedback-steer-sf-1, -th-1 and -mf-1) and reports what it applied; the 'feedback-engine' line shows that report.
   const sceneKey = scene?.identity.key ?? null;
+  const [locatedCamera, setLocatedCamera] = useState<{
+    revision: string; at: [number, number]; target: [number, number]; label: string;
+  } | null>(null);
   const handleSceneSelection = useCallback((ids: string[]) => {
     if (!sceneKey) return;
     setSceneSelection(prev => (prev && prev.key === sceneKey && prev.ids.length === ids.length && prev.ids.every((id, i) => id === ids[i])
@@ -4612,10 +4626,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     ? `${scene.identity.key}|${scene.identity.planRevision}|${apartmentBriefKey}` : null;
   const apartmentFit=useMemo(()=>fitBasisKey&&scene&&metrics?.totalUnits
     ? apartmentFitTakeoff(scene,metrics.totalUnits) : null,[fitBasisKey,scene,metrics?.totalUnits]);
-  const fitPriceControl=apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing">
+  const fitPriceControl=apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing" data-fit-build={BUILD_SHA} data-fit-revision={scene?.identity.planRevision ?? undefined} data-fit-method={APARTMENT_FIT_METHOD}>
     <p className="font-semibold text-slate-800">Apartment test fit</p>
-    <p className="text-xs text-slate-600">{apartmentFit.units.toLocaleString()} room-fit units across repeated residential floors · {metrics?.totalUnits?.toLocaleString()} in the site program. Concept floorplans only.</p>
+    <p className="text-xs text-slate-600">{apartmentFit.planUnits.toLocaleString()} proposed · {apartmentFit.units.toLocaleString()} shown to fit in the concept study. Repeated typical floors are not a verified floor-by-floor schedule.</p>
     <ApartmentFitLedger fit={apartmentFit} />
+    <p className="text-[11px] text-slate-500">Fit basis · {APARTMENT_FIT_METHOD} · plan {scene?.identity.planRevision ?? 'draft'} · build {BUILD_SHA}</p>
     <p className="text-xs text-slate-600">{apartmentBrief
       ? `Planner Context · ${apartmentBrief.corridorFt} ft hallway`
       : 'Concept circulation defaults · no matching compiled dimensions'}</p>
@@ -4635,9 +4650,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (elements.some(e => e.id.startsWith('sfseed-bldg-') && e.type === 'building' && e.properties.singleFamilyHouse === true)) {
       return { kind: 'sf' as const, units: 1, siteAcres: mappedAcres, houseInventory: housePricingTakeoff(elements, 1), ...walls };
     }
+    if (townhomeGeometryOnSheet || productOf(planLineage?.generatorVersion) === 'townhome') return null;
     if (metrics?.totalUnits && metrics.totalBuiltSF) return { kind: 'mf' as const, units: metrics.totalUnits, gsf: metrics.totalBuiltSF, stories: planLineage?.floors ?? null, stalls: metrics.stallsProvided ?? null, generatorVersion: planLineage?.generatorVersion ?? null, ...walls };
     return null;
-  }, [sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, metrics, planLineage, retainingWallTakeoffQty, elements, mappedAcres]);
+  }, [sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, townhomeGeometryOnSheet, metrics, planLineage, retainingWallTakeoffQty, elements, mappedAcres]);
   // the mix the buildings carry, as the headline reads it, beside the mix the proforma finances
   const financialsDrawnMix = useMemo(() => {
     if (financialsSheet?.kind !== 'mf') return null;
@@ -4809,15 +4825,32 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       metro: src?.market?.[0]?.market ?? src?.market_rent?.[0]?.market ?? null,
     });
   }, [parcel.municipality_name, parcel.address, sourcesForParcel]);
-  const detailed = useMemo((): DetailedHeadline | null => {
-    if (!pricedFin || !financialsSheet || sourcesForParcel?.status !== 'done') return null;
+  const selectedModel = useMemo(() => {
+    if (!pricedFin || !financialsSheet?.units || !planRevisionForPricing || sourcesForParcel?.status !== 'done') return null;
+    const identity = {
+      parcelId: parcelIdStr, revision: planRevisionForPricing,
+      optionId: savedRenderPlan?.parcel === parcelIdStr && savedRenderPlan.revision === planRevisionForPricing ? savedRenderPlan.id : null,
+      product: financialsSheet.kind, takeoff: financialsSheet, engineVersion: pricedFin.version,
+    };
     try {
-      if (financialsSheet.kind === 'mf') return rentalHeadline(rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null), v5Current, v5Overrides);
-      const specs = forSaleSpecs(pricedFin, sourcesForParcel.data, financialsSheet.units ?? 0, financialsSheet.kind);
+      if (financialsSheet.kind === 'mf') {
+        const planBasis = rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null);
+        const selected = selectedRentalScenario(planBasis, v5Current, v5Overrides);
+        const receipt = createPublicationReceipt({ ...identity, modelVersion: `rental/${BUILD_SHA}`, scenario: v5Current },
+          [selected.basis.program, selected.cases, v5Overrides]);
+        return { kind: 'rental' as const, planBasis, selected, caseName: v5Current, receipt };
+      }
+      const specs = forSaleSpecs(pricedFin, sourcesForParcel.data, financialsSheet.units, financialsSheet.kind);
       const { values, limit } = forSaleCase(specs, fsOverrides);
-      return forSaleHeadline(values, limit);
+      const receipt = createPublicationReceipt({ ...identity, modelVersion: `for-sale/${BUILD_SHA}`, scenario: 'Rolling build and sell' }, [values, fsOverrides]);
+      return { kind: 'sale' as const, specs, values, limit, result: runForSale(values), receipt };
     } catch { return null; }
-  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, v5Current, v5Overrides, fsOverrides]);
+  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan]);
+  const detailed = useMemo((): DetailedHeadline | null => {
+    if (!selectedModel) return null;
+    return selectedModel.kind === 'rental' ? selectedRentalHeadline(selectedModel.selected, selectedModel.caseName)
+      : forSaleHeadline(selectedModel.values, selectedModel.limit, selectedModel.result);
+  }, [selectedModel]);
   const detailedPending = !!pricedFin && !detailed && sourcesForParcel?.status !== 'error';
   // the Financials view for a priced product shows from the moment pricing starts, so its tabs never swap (audit db04c14)
   const pricingInFlight = designReady && (financialsCurrent.status === 'loading' || financialsCurrent.status === 'idle');
@@ -5572,6 +5605,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (!force && stillRunRef.current?.key === rev) return;
     const attempt = { key: rev };
     stillRunRef.current = attempt;
+    // Documents and Overview don't need a renderer to show the plan or publish.
+    // Do not retry a constructor on a device already known to lack WebGL 2.
+    if (webGL2Available() === false) {
+      setAerialStill({ rev, state: { status: 'error' } });
+      return;
+    }
     setAerialStill({ rev, state: { status: 'loading' } });
     renderHeroView(1280, 640)
       .then(src => {
@@ -5627,6 +5666,28 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (projectTab!=='documents' || !scene || !scene.buildings.some(b=>b.use==='apartments')) return null;
     return collectOmApartmentFloorView(scene, garageReview ?? buildStackParking(scene, displayElements, accessAwareMetrics??null, parcelRing3857, reviewFrontage));
   }, [projectTab, scene, garageReview, displayElements, accessAwareMetrics, parcelRing3857, reviewFrontage]);
+  const omFinancials = useMemo(() => {
+    if (projectTab !== 'documents' || !selectedModel || !pricedFin) return null;
+    return selectedModel.kind === 'rental' ? publishRental(pricedFin, selectedModel.caseName, selectedModel.selected)
+      : publishForSale(pricedFin, selectedModel.values, selectedModel.result);
+  }, [projectTab, pricedFin, selectedModel]);
+  const pricingReceipt = selectedModel?.receipt.runId ?? null;
+  const landIsLocked = selectedModel?.kind === 'rental'
+    ? v5Overrides[selectedModel.caseName]?.land != null || v5Overrides.purchasePrice != null || v5Overrides['Base case']?.land != null
+    : fsOverrides.land != null;
+  const sellerAsk = selectedModel?.kind === 'rental' ? v5Overrides.askingPrice : fsOverrides.askingPrice;
+  const landSource = landIsLocked ? 'locked land price' : sellerAsk != null ? 'seller asking price'
+    : detailed?.residualLand == null ? 'no supported land bid' : 'design-supported land estimate';
+  const pricingBasis = selectedModel?.kind === 'rental' ? `Detailed monthly proforma with senior construction financing and ${landSource}.`
+    : selectedModel?.kind === 'sale' ? `Rolling build-and-sell, with a revolving loan repaid at closings and ${landSource}.`
+    : 'Unpriced design package. No reference-case projections are included.';
+  const publishingKey = JSON.stringify([parcelIdStr, scene?.identity.planRevision, projectTab, pricingReceipt, financialsKey, archStyle, omImpressions.use]);
+  const activePublishingKey = useRef(publishingKey);
+  activePublishingKey.current = publishingKey;
+  const [frozenMedia, setFrozenMedia] = useState<{ key: string; still: string | null; pack: OmHeroPack } | null>(null);
+  const packageMedia = frozenMedia?.key === publishingKey ? frozenMedia : null;
+  const currentMedia = () => ({ key: publishingKey,
+    still: stillState.status === 'done' ? stillState.src : null, pack: omImpressions.apply(omHero.pack) });
   const omDeckInput = (audience: OmAudience, still: string | null, media: OmHeroPack): OmDeckInput => {
     const diligence = complianceList
       .filter(f => f.status === 'unresolved' || f.status === 'review' || f.status === 'not-verified')
@@ -5655,7 +5716,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       floorPlans: homeMedia.floorPlans,
       apartmentFloorView,
       elevations: homeMedia.elevations,
-      financials: pricedFin,
+      financials: omFinancials,
+      pricingReceipt,
+      pricingBasis,
       openDiligence: diligence,
       media,
       sources: omSources,
@@ -5676,12 +5739,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const planHeadline = useMemo(() => {
     const parts: string[] = [];
     if (thV3OnSheet && thV3Summary) parts.push(`${thV3Summary.homes} townhomes`);
+    else if (townhomeGeometryOnSheet || productOf(planLineage?.generatorVersion) === 'townhome') return 'Townhome layout · program takeoff unavailable';
     else if (sfV1OnSheet && sfV1Summary) parts.push(`${sfV1Summary.lots} lot${sfV1Summary.lots === 1 ? '' : 's'}`);
     else if (metrics?.totalUnits) parts.push(`${metrics.totalUnits.toLocaleString()} apartments`);
     if (planLineage?.floors && !(sfV1OnSheet && sfV1Summary)) parts.push(`${planLineage.floors} stories`);
     if (metrics?.totalBuiltSF && !(sfV1OnSheet && sfV1Summary)) parts.push(`${Math.round(metrics.totalBuiltSF).toLocaleString()} gross SF`);
     return parts.length ? parts.join(' · ') : null;
-  }, [thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, planLineage?.floors]);
+  }, [thV3OnSheet, thV3Summary, townhomeGeometryOnSheet, sfV1OnSheet, sfV1Summary, metrics, planLineage?.floors, planLineage?.generatorVersion]);
   // the ways a plan leaves the app: one list, read by the Export menu and the Documents tab alike
   const exportBlocked: string | null = optionOpening ? 'Wait for the selected option to finish opening.' : !metrics
               ? (spOrdinance
@@ -5692,7 +5756,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               : draftMode || compileBlocked
                 ? 'Exports are only produced from context-verified plans'
                 : null;
-  const financialPlanLine = [pricingCaveat, planRevisionForPricing ? `revision ${planRevisionForPricing}` : null,
+  const financialPlanLine = [pricingCaveat, pricingReceipt && `Pricing ${pricingReceipt}`, planRevisionForPricing ? `revision ${planRevisionForPricing}` : null,
     rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null;
   const exportChoices: ExportChoice[] = [
             ...(!classicDrawing
@@ -5842,7 +5906,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           ...(pk.structured != null ? [{ label: 'Drawn in garage', value: n(pk.structured) }] : []),
           ...(pk.drawn != null ? [{ label: 'Drawn as stalls', value: n(pk.drawn) }] : []),
           ...(pk.reachable != null ? [{ label: 'Reachable from street', value: n(pk.reachable) }] : []),
-          ...(pk.fitted != null ? [{ label: 'Meet stall & aisle check', value: n(pk.fitted) }] : []),
+          ...(pk.fitted != null ? [{ label: pk.eligibleSurface !== undefined ? 'Preliminary bay fit' : 'Meet stall & aisle check', value: n(pk.fitted) }] : []),
+          ...(pk.eligibleSurface !== undefined ? [{ label: 'Modeled surface fit and access', value: pk.eligibleSurface == null ? 'Not evaluated' : n(pk.eligibleSurface) }] : []),
         ],
         note: 'Drawn stalls are not verified stalls.',
         action: { label: 'Inspect parking on the plan', onClick: goChecksOnPlan },
@@ -5871,24 +5936,23 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     { key: 'summary', label: 'Executive summary', status: scene ? 'included' : 'pending', detail: scene ? 'Generated inside the audience OM deck (investment overview).' : 'Draw a plan first.' },
     { key: 'market', label: 'Site & market', status: impactState.status === 'done' ? 'included' : 'pending', detail: impactState.status === 'done' ? 'Rent comps feed the proforma and the OM program slide; full CoStar-style market pages are not written yet.' : 'Price the plan so rent comps can feed the OM.' },
     { key: 'plans', label: 'Site plan & sections', status: scene ? 'included' : 'pending', detail: scene ? 'The exhibit set: site plan, aerial view, section and street profiles.' : 'Draw a plan first.' },
-    { key: 'renders', label: 'Renderings', status: stillState.status === 'done' && !omHero.busy ? 'included' : 'pending', detail: stillState.status === 'done' ? 'Hero massing still, site plan, and assigned home floor plans / elevations attach to the OM when available.' : 'Hero massing pending — floor plans and elevations attach when concept homes are assigned.',
+    { key: 'renders', label: 'Renderings', status: packageMedia ? (packageMedia.pack.cover && packageMedia.pack.views?.length === 4 ? 'included' : packageMedia.still || omModelViewCount(packageMedia.pack) ? 'partial' : 'missing') : omHero.busy ? 'pending' : omHero.modelPartial ? 'partial' : omHero.pack.cover || stillState.status === 'done' ? 'included' : omHero.modelUnavailable || stillState.status === 'error' || stillState.status === 'none' ? 'missing' : 'pending', detail: packageMedia ? 'The attached views are pinned to the preview and download for this revision.' : omHero.modelPartial ? 'Completed views are available. Retry to capture the missing model views.' : omHero.modelUnavailable ? 'The model views are unavailable. Export can use the site plan instead.' : stillState.status === 'done' ? 'Hero massing still, site plan, and assigned home floor plans / elevations attach to the OM when available.' : 'Hero massing pending — floor plans and elevations attach when concept homes are assigned.',
       // how far along the pictures are (owner, 12-04: "The renderings seem to take the longest")
-      progress: omHero.busy
+      progress: !packageMedia && omHero.busy
         ? { done: omHero.progress?.done ?? 0, total: omHero.progress?.total ?? 0, label: 'Taking views' }
         : stillState.status === 'loading' ? { done: 0, total: 0, label: 'Rendering the still' } : null },
-    { key: 'financials', label: 'Financials & sensitivity', status: impactState.status === 'done' ? 'included' : 'pending', detail: impactState.status === 'done' ? `The proforma for this revision (${assumptionsLabel(financialsOpt)}).` : 'Price the plan in Financials.' },
+    { key: 'financials', label: 'Financials & sensitivity', status: selectedModel ? 'included' : sourcesForParcel?.status === 'error' ? 'missing' : 'pending', detail: selectedModel ? `${selectedModel.receipt.scenario} · Pricing ${selectedModel.receipt.runId}` : 'The detailed proforma has not been published for this revision.' },
     { key: 'diligence', label: 'Open diligence', status: displayElements.length ? 'included' : 'pending', detail: displayElements.length ? 'The Code Compliance findings and their evidence.' : 'Nothing is checked until a plan is drawn.' },
   ];
   // The Excel workbook from Documents (owner, 12-02: "the option to export it in the documents section as well"): the
   // file the Financials tab writes, from the same priced plan, database inputs, case and edits.
   const documentsWorkbook: DocumentsWorkbook = (() => {
-    const finSrc = sourcesForParcel?.status === 'done' ? sourcesForParcel.data : null;
     const sheet = financialsSheet;
     const address = parcel.address ?? `Parcel ${parcelIdStr}`;
     const planLine = financialPlanLine;
     const blocked = !sheet ? 'Draw a plan first.'
       : !designReady ? 'This plan cannot be priced yet. Open Financials to see why.'
-      : pricedFin && finSrc ? null
+      : selectedModel ? null
       : sourcesForParcel?.status === 'error' ? 'The database inputs did not load. Open Financials to retry.'
       : financialsCurrent.status === 'done' || financialsCurrent.status === 'error' ? 'This plan has no proforma yet. Open Financials to see why.'
       : 'The plan is being priced. The workbook is ready when that finishes.';
@@ -5900,17 +5964,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       blocked,
       onNewRelease: moveToNewRelease,
       run: async () => {
-        if (!sheet || !pricedFin || !finSrc) return;
-        if (sheet.kind === 'mf') {
+        if (!pricedFin || !selectedModel) return;
+        if (selectedModel.kind === 'rental') {
           await exportRentalWorkbook({
-            fin: pricedFin, planBasis: rentalBasis(pricedFin, finSrc, sheet, mappedAcres ?? null), overrides: v5Overrides, current: v5Current,
-            address: parcel.address ?? parcelIdStr, zoning: parcel.zoning ?? null, planLine,
+            fin: pricedFin, planBasis: selectedModel.planBasis, selected: selectedModel.selected, overrides: v5Overrides,
+            current: selectedModel.caseName, address, zoning: parcel.zoning ?? null, planLine,
           });
           return;
         }
-        const specs = forSaleSpecs(pricedFin, finSrc, sheet.units ?? 0, sheet.kind);
-        const { values } = forSaleCase(specs, fsOverrides);
-        await exportForSaleWorkbook({ specs, edits: fsOverrides, values, result: runForSale(values), address, planLine });
+        await exportForSaleWorkbook({ specs: selectedModel.specs, edits: fsOverrides,
+          values: selectedModel.values, result: selectedModel.result, address, planLine });
       },
     };
   })();
@@ -5946,11 +6009,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         </div>
       )}
       {(pricingCaveat || heightConflict) && designReady &&
-        <div data-testid="plan-feasibility" data-state={feasibility.state} data-revision={feasibility.revision} className="border-b bg-amber-50 px-6 py-2 text-sm text-amber-900">
-          <strong>{pricingCaveat ?? 'Height needs review'}.</strong>{' '}
-          {feasibility.reasons.join(' ')}
-          {heightConflict && ` District capacity table: ${capacityHeight} ft. Compiled screening plane: ${screenHeight} ft. Applicability not confirmed.`}
-        </div>}
+        <details data-testid="plan-feasibility" data-state={feasibility.state} data-revision={feasibility.revision} className="border-b bg-amber-50 px-6 py-2 text-sm text-amber-900">
+          <summary className="cursor-pointer font-semibold">{pricingCaveat ?? 'Height needs review'} <span className="font-normal">· Known, modeled and needs verification</span></summary>
+          <dl className="mt-2 grid gap-2 md:grid-cols-3">
+            <div><dt className="font-semibold">Known</dt><dd>{parcel.address} · {parcel.zoning ?? 'district not loaded'} as displayed.
+              {mappedAcres != null && ` Mapped ${mappedAcres.toFixed(2)} ac.`}
+              {typeof parcel.deeded_acres === 'number' && ` Deeded ${parcel.deeded_acres.toFixed(2)} ac.`}</dd></div>
+            <div><dt className="font-semibold">Modeled</dt><dd>{planHeadline ?? 'Program unsettled'}.
+              {apartmentFit && ` Concept room fit demonstrates ${apartmentFit.units} of ${apartmentFit.planUnits} scheduled homes with repeated floors.`}
+              {selectedModel && ` Pricing uses the ${selectedModel.receipt.scenario} detailed scenario, not a verified unit ledger.`}</dd></div>
+            <div><dt className="font-semibold">Needs verification</dt><dd>{feasibility.reasons.join(' ')}
+              {heightConflict && ` District capacity table ${capacityHeight} ft versus the compiled screening plane ${screenHeight} ft${plannerCtx?.context_version ? ` (context ${plannerCtx.context_version})` : ''}. Neither establishes the controlling height.`}
+              <button type="button" className="ml-1 font-semibold underline" onClick={() => setProjectTab('compliance')}>Open checks</button></dd></div>
+          </dl>
+        </details>}
       <div className="relative flex-1 min-h-0">
       {/* the planner stays mounted under the other tabs: its view, selection, edits and history are kept */}
       <div className="absolute inset-0 flex flex-col" data-testid="planner-tab" aria-hidden={projectTab !== 'planner' || undefined} {...(projectTab !== 'planner' ? { inert: '' } : {})}>
@@ -6563,6 +6635,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                     source: 'the by-right subdivision generator (sf_v1), from the district\'s own standards',
                     chip: `${sfV1Summary.basis === 'override' ? 'drawn as an override' : 'drawn by right'}${sfV1Summary.fails.length ? ` · ${sfV1Summary.fails.length} check${sfV1Summary.fails.length === 1 ? '' : 's'} fail` : ''}`,
                   }
+                : townhomeGeometryOnSheet || productOf(planLineage?.generatorVersion) === 'townhome'
+                ? { label: 'Townhome layout', source: 'The geometry is present, but its townhome takeoff has not been loaded.', chip: 'program unavailable' }
                 : (() => {
                     // 535 Main: pattern said Texas wrap "generator follows this" while
                     // the sheet was podium — name what was drawn (P0 2026-11-30).
@@ -6824,6 +6898,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 onParkingFloorChange={setSharedFloor}
                 onGarageReviewToggle={stackEnabled && !homePreviewScene && !activeHome && displayElements.some(e=>e.type==='parking'&&e.properties?.structured===true) ? toggleGarageReview : undefined}
                 onOpenBuildingStack={stackEnabled && !homePreviewScene && !activeHome ? openStack : undefined}
+                onOpenSection={!classicDrawing && !homePreviewScene && !draftMode && !compileBlocked && scene?.buildings.length
+                  ? () => { setSheetsAsk({ initial: 'section', printSet: false }); setSheetsOpen(true); } : undefined}
+                onLocateCamera={scene && !homePreviewScene ? point => {
+                  setLocatedCamera({ ...point, revision: scene.identity.planRevision });
+                  setViewMode('2d');
+                } : undefined}
                 homeCompare={!!activeHome || !!homePreviewScene}
                 previewOnly={!!homePreviewScene}
                 {...(activeHome && houseStudy?.focusToken ? { focusHomeId: activeHome.house, focusHomeToken: houseStudy.focusToken } : {})}
@@ -6842,6 +6922,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 neighbors={neighbors}
                 topo={showTopo ? topoCanvas : null}
                 grading={showGrading ? gradingLayer : null}
+                cameraView={locatedCamera?.revision === scene?.identity.planRevision ? locatedCamera : null}
                 annotations={canvasAnnotations}
                 sheet={sheetTitle}
                 scene={scene}
@@ -6933,7 +7014,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         </div>
 
         {/* the plan in one line and its figures, under the canvas (handoff mockup 02) */}
-        <div className="mt-2 flex-shrink-0 overflow-x-auto rounded-lg border border-gray-200 bg-white px-3 py-2" data-testid="planner-summary">
+        <div className="mt-2 min-w-0 flex-shrink-0 rounded-lg border border-gray-200 bg-white px-3 py-2" data-testid="planner-summary">
           {planHeadline && <p className="mb-1 text-[15px] text-gray-900" data-testid="planner-headline">{planHeadline}</p>}
         <KpiStrip
           metrics={accessAwareMetrics}
@@ -6943,6 +7024,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           proforma={detailed?.kind === 'rental' ? { yieldOnCost: detailed.yoc, model: 'detailed monthly model' } : financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: `${financialsCurrent.data.model ?? 'proforma'} (preliminary estimate)` } : null}
           strategy={financialsSheet?.kind === 'mf' ? 'rental' : financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th' ? 'for_sale' : metrics?.totalUnits ? 'rental' : null}
           pricing={designReady && (pricingInFlight || detailedPending)}
+          pricingStatus={designReady ? pricingCaveat ?? (selectedModel ? 'Detailed' : null) : null}
+          demonstratedFit={apartmentFit && !seedViewOn && !optionOpening ? { units: apartmentFit.units, total: apartmentFit.planUnits } : null}
           planFlags={planLineage?.flags ?? []}
           onOpenChecks={() => { setDockTab('flags'); setDockOpen(true); if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review')); }}
           unverified={contextState === 'unavailable' || contextState === 'stale' ? contextStateLabel(contextState) : contextState === 'compiling' ? 'context still compiling' : null}
@@ -7191,6 +7274,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               tab={v5Tab}
               onTab={setV5Tab}
               sources={sourcesForParcel}
+              selected={selectedModel?.kind === 'rental' ? selectedModel.selected : undefined}
               current={v5Current}
               onCurrent={setV5Current}
               overrides={v5Overrides}
@@ -7215,6 +7299,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             <ForSaleFinancials
               sources={sourcesForParcel}
               planKey={scenarioPlanKey}
+              selected={selectedModel?.kind === 'sale' ? selectedModel : undefined}
               overrides={fsOverrides}
               onOverrides={setFsOverrides}
               fin={pricedFin}
@@ -7258,12 +7343,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               // the AI impression and the 4K pack act on the 3D view itself: they stay under Export in that view (Renders says so)
               choices={exportChoices.filter(c => c.key !== 'impression' && c.key !== 'render-4k')}
               blocked={exportBlocked}
-              omReady={designReady && !pricingInFlight}
-              omBlockedReason={exportBlocked ?? (pricingInFlight ? 'Wait for pricing on this revision. Unavailable financial sections are omitted.' : null)}
-              buildOmDeckInput={audience => omDeckInput(audience, stillState.status === 'done' ? stillState.src : null, omImpressions.apply(omHero.pack))}
+              omReady={designReady && !pricingInFlight && (!pricedFin || sourcesForParcel?.status === 'done' || sourcesForParcel?.status === 'error')}
+              omBlockedReason={exportBlocked ?? (pricingInFlight || (pricedFin && sourcesForParcel?.status !== 'done' && sourcesForParcel?.status !== 'error')
+                ? 'Wait for the detailed proforma on this revision. The preliminary screen is not exported as the selected scenario.' : null)}
+              buildOmDeckInput={audience => {
+                const media = packageMedia ?? currentMedia();
+                return omDeckInput(audience, media.still, media.pack);
+              }}
+              onFreezePreview={() => { if (!packageMedia) setFrozenMedia(currentMedia()); }}
               omMediaBusy={omHero.busy}
               omModelUnavailable={omHero.modelUnavailable}
-              onRetryOmModel={omHero.retryModel}
+              omModelPartial={omHero.modelPartial}
+              onRetryOmModel={() => { setFrozenMedia(null); omHero.retryModel(); }}
               omImpressions={omImpressions}
               workbook={documentsWorkbook}
               onGenerateOmDeck={async audience => {
@@ -7279,18 +7370,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 }
                 // The deck is laid out around pictures of this project: wait for the ones still being taken, but
                 // never so long that a stalled capture blocks the download (a missing picture's slide falls back).
-                const media = omImpressions.apply(await omHero.ensure(OM_MEDIA_WAIT_MS).catch(() => omHero.pack));
-                let still = stillState.status === 'done' ? stillState.src : null;
-                if (!still && !media.cover && scene?.buildings.length && !classicDrawing) {
-                  try {
-                    const HERO_STILL_MS = 4_000;
-                    still = await Promise.race([
-                      renderHeroView(1600, 900),
-                      new Promise<null>(resolve => { setTimeout(() => resolve(null), HERO_STILL_MS); }),
-                    ]);
-                  } catch { /* leave null; deck still builds */ }
+                const media = packageMedia ?? { ...currentMedia(), pack: omImpressions.apply(await omHero.ensure(OM_MEDIA_WAIT_MS)) };
+                if (activePublishingKey.current !== publishingKey) {
+                  throw new Error('The plan or pricing case changed while the deck was preparing. Download the current revision again.');
                 }
-                return downloadOmDeck(omDeckInput(audience, still, media));
+                setFrozenMedia(media);
+                return downloadOmDeck(omDeckInput(audience, media.still, media.pack));
               }}
             />
           )}

@@ -37,7 +37,7 @@ export function plantTrees(features: SceneFeature[], parcel: ScenePolygons | nul
  *  carries so a render says which planting it drew. */
 export function plantLandscape(features: SceneFeature[], parcel: ScenePolygons | null): { trees: SceneTree[]; kit: { version: string; hash: string } } {
   const masks: ExclusionMask[] = features.flatMap(f => {
-    const kind = f.role === 'building' ? 'building' : f.role === 'parking' || f.role === 'drive' || f.role === 'street' ? 'paving' : null;
+    const kind = f.role === 'building' ? 'building' : f.role === 'parking' || f.role === 'drive' || f.role === 'street' || f.styleRole === 'walk' || f.styleRole === 'driveway' ? 'paving' : null;
     return kind ? f.polygons.flatMap((poly, i) => poly[0] ? [{ id: `${f.id}#${i}`, kind, ring: m(poly[0]), holes: poly.slice(1).map(m) } as ExclusionMask] : []) : [];
   });
   const kit: KitFeature[] = [];

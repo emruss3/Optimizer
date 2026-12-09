@@ -3,6 +3,7 @@
  * Used for the Documents card thumbnail and the full “Preview report” modal / print-to-PDF.
  */
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { OmAudience } from './audiences';
 import { buildOmDeckModel, type OmDeckInput, type OmDeckModel, type OmSlide } from './deckModel';
 import { PrimSlideView } from './OmPrimSlide';
@@ -683,7 +684,8 @@ export const OmDeckPreviewModal: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose, total]);
 
-  return (
+  if (typeof document === 'undefined') return null;
+  return createPortal(
     <div
       className="om-deck-preview-modal fixed inset-0 z-50 flex flex-col"
       data-testid="documents-om-preview-modal"
@@ -691,18 +693,26 @@ export const OmDeckPreviewModal: React.FC<{
     >
       <style>{`
         @media print {
-          body * { visibility: hidden !important; }
-          .om-deck-preview-modal, .om-deck-preview-modal * { visibility: visible !important; }
-          .om-deck-preview-modal { position: absolute !important; inset: 0; background: white !important; }
+          html, body { margin: 0 !important; width: auto !important; height: auto !important; overflow: visible !important; }
+          body > :not(.om-deck-preview-modal) { display: none !important; }
+          .om-deck-preview-modal {
+            position: static !important;
+            display: block !important;
+            overflow: visible !important;
+            background: white !important;
+            print-color-adjust: exact;
+            -webkit-print-color-adjust: exact;
+          }
           .om-no-print { display: none !important; }
           .om-print-stack { display: block !important; }
-          .om-print-stack .om-slide {
-            page-break-after: always;
-            break-after: page;
-            width: 100% !important;
-            max-width: none !important;
+          .om-print-page {
+            width: 13.333in;
+            height: 7.5in;
+            overflow: hidden;
+            break-inside: avoid;
           }
-          @page { size: landscape; margin: 0; }
+          .om-print-page:not(:last-child) { break-after: page; }
+          @page { size: 13.333in 7.5in; margin: 0; }
         }
       `}</style>
 
@@ -765,14 +775,14 @@ export const OmDeckPreviewModal: React.FC<{
       {/* Print stack: all slides, hidden on screen */}
       <div className="om-print-stack" style={{ display: 'none' }}>
         {model.slides.map((s, i) => (
-          <OmSlideView
-            key={`${s.kind}-${i}`}
-            model={model} slide={s} index={i} total={total}
-            planSvg={planSvg} stillDataUrl={stillDataUrl}
-          />
+          <div className="om-print-page" key={`${s.kind}-${i}`}>
+            <OmSlideView model={model} slide={s} index={i} total={total}
+              planSvg={planSvg} stillDataUrl={stillDataUrl} />
+          </div>
         ))}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

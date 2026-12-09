@@ -11,6 +11,8 @@
 //   LIVE_RANDOM=1   append one random cohort parcel (advisory: never asserted)
 //   BATTERY_URL    app origin, default http://localhost:5199
 //   ORBIT_SAMPLE=1 take street/overview captures and a fixed orbit sample
+//   NO_WEBGL=1       assert 2D recovery and tab navigation instead of a hardware render
+//   CONTEXT_LOSS=1   lose the actual WebGL context after the first usable frame, then test recovery
 //   SOFTWARE_WEBGL=1 explicitly label a fixture-only software renderer run
 //   CHROMIUM_PATH   explicit chromium binary (sandbox); default = playwright's
 import { chromium } from 'playwright';
@@ -30,6 +32,10 @@ const ONLY = process.env.ONLY_FID ? String(process.env.ONLY_FID).split(',').map(
 const ASSERT = process.env.ASSERT === '1';
 const ORBIT_SAMPLE = process.env.ORBIT_SAMPLE === '1';
 const SOFTWARE_WEBGL = process.env.SOFTWARE_WEBGL === '1';
+const NO_WEBGL = process.env.NO_WEBGL === '1';
+const CONTEXT_LOSS = process.env.CONTEXT_LOSS === '1';
+if (NO_WEBGL && CONTEXT_LOSS) throw new Error('Run NO_WEBGL and CONTEXT_LOSS in separate browser sessions');
+const RECOVERY = NO_WEBGL || CONTEXT_LOSS;
 const APP = new URL('/?projectTab=planner', process.env.BATTERY_URL || 'http://localhost:5199').href;
 
 const PARCELS = [
@@ -108,8 +114,9 @@ const consoleErrors = {};
 const results = {};
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined,
-  args: SOFTWARE_WEBGL ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [] });
-const ctx = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+  args: NO_WEBGL ? ['--disable-webgl'] : SOFTWARE_WEBGL ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [] });
+const viewport = NO_WEBGL ? { width: 1366, height: 900 } : { width: 1600, height: 1000 };
+const ctx = await browser.newContext({ viewport });
 // the workspace opens on the drawing alone; the battery reads the inspector and the schedule, so it opens both
 await ctx.addInitScript(() => { try { localStorage.setItem('pp.inspector', 'open'); localStorage.setItem('pp.dock', 'open'); } catch {} });
 
@@ -590,7 +597,7 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
     }
     // 2026-11-04 the layout choice: switch to the other layout, read the sheet,
     // and come back to the default.
-    if (evidence && expectations[String(p.ogc_fid)]?.requireLayout?.switchAndBack && evidence.layout) {
+    if (!RECOVERY && evidence && expectations[String(p.ogc_fid)]?.requireLayout?.switchAndBack && evidence.layout) {
       const first = evidence.layout.shown;
       const other = first === 'multifamily' ? 'neighborhood' : 'multifamily';
       const btn = page.getByTestId(`layout-option-${other}`);
@@ -680,8 +687,10 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
       .then(h => h.jsonValue()).catch(() => null);
     const ready3dMs = Date.now() - t3d;
     const renderFinding = describe3dFailure(state3d, ready3dMs);
-    if (!renderFinding) await page.waitForTimeout(state3d === 'ready' ? 1500 : 5000);
-    await shot('3d');
+    if (!CONTEXT_LOSS) {
+      if (!renderFinding) await page.waitForTimeout(state3d === 'ready' ? 1500 : 5000);
+      await shot('3d');
+    }
     const quality3d = await page.evaluate(() => document.querySelector('[data-testid="massing-3d"]')?.getAttribute('data-quality') ?? null).catch(() => null);
     const milestones3d = await page.evaluate(() => {
       const timeline = Array.isArray(window.__ppTimeline) ? window.__ppTimeline : [];
@@ -718,8 +727,41 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
       }
     }
 
-    const verdictErrs = p.advisory ? [] : judge(expectations[String(p.ogc_fid)], evidence);
-    if (renderFinding && !p.advisory) verdictErrs.push(renderFinding);
+    if (CONTEXT_LOSS && state3d === 'ready') {
+      const canvas = page.getByTestId('massing-3d').locator('canvas').first();
+      const triggered = await canvas.evaluate(node => {
+        const extension = node.getContext('webgl2')?.getExtension('WEBGL_lose_context');
+        if (!extension) return false;
+        extension.loseContext();
+        return true;
+      });
+      if (!triggered) throw new Error('The device did not expose context loss on the active renderer');
+      await page.getByTestId('massing-unavailable').waitFor({ timeout: 15000 });
+      await shot('3d-context-lost');
+    }
+
+    let fallbackTabs = null;
+    if (RECOVERY && (NO_WEBGL || state3d === 'ready')) {
+      const shell = page.getByTestId('site-workspace');
+      const revisionBefore = await page.getByTestId('project-footer').innerText().catch(() => null);
+      const fallback = page.getByTestId('massing-no-webgl').or(page.getByTestId('massing-unavailable')).first();
+      await fallback.getByRole('button', { name: /back to 2d/i }).click({ timeout: 5000 });
+      await page.waitForSelector('canvas[data-export="site-plan"]');
+      fallbackTabs = [];
+      for (const tab of ['financials', 'documents', 'compliance', 'planner']) {
+        await page.getByTestId(`project-tab-${tab}`).click({ timeout: 8000 });
+        await page.waitForFunction(t => document.querySelector('[data-testid="site-workspace"]')?.getAttribute('data-project-tab') === t, tab);
+        await shell.waitFor();
+        const actual = await page.getByTestId('project-footer').innerText().catch(() => null);
+        if (!revisionBefore || actual !== revisionBefore) throw new Error(`Revision changed during renderer recovery on ${tab}`);
+        fallbackTabs.push(tab);
+      }
+    }
+    const verdictErrs = p.advisory || RECOVERY ? [] : judge(expectations[String(p.ogc_fid)], evidence);
+    if (RECOVERY && (!evidence || evidence._domPlannerError)) verdictErrs.push('The underlying 2D plan did not settle');
+    if (renderFinding && !p.advisory && !NO_WEBGL) verdictErrs.push(renderFinding);
+    if (NO_WEBGL && state3d !== 'no-webgl') verdictErrs.push(`No-WebGL run had unexpected 3D status ${state3d}`);
+    if (CONTEXT_LOSS && state3d !== 'ready') verdictErrs.push('Context-loss test did not reach a usable WebGL frame');
     console.log(`  3D ${state3d ?? 'NOT READY'} after ${(ready3dMs / 1000).toFixed(1)} s — ${p.ogc_fid}`);
     if (evidence && shotsSkipped.length) evidence.shotsSkipped = shotsSkipped;
     results[p.ogc_fid] = {
@@ -728,8 +770,9 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
       evidence,
       shotsSkipped,
       violations: verdictErrs,
-      view3d: { state: state3d, readyMs: ready3dMs, quality: quality3d, milestones: milestones3d, orbitSample, softwareWebgl: SOFTWARE_WEBGL },
-      viewport: { width: 1600, height: 1000 },
+      view3d: { state: state3d, readyMs: ready3dMs, quality: quality3d, milestones: milestones3d, orbitSample, softwareWebgl: SOFTWARE_WEBGL, contextLossVerified: CONTEXT_LOSS && !!fallbackTabs },
+      viewport,
+      fallbackTabs,
     };
     console.log(
       `${verdictErrs.length === 0 ? 'OK' : 'GATE-FAIL'} ${p.ogc_fid} (${p.address})` +

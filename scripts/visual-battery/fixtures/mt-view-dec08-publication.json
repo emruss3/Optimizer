@@ -1,0 +1,16 @@
+{
+  "observedOn": "2026-12-08",
+  "parcel": { "address": "5525 Mt View Rd", "assessorId": "16300013600", "plannerId": 660125, "zoning": "RM15", "mappedAcres": 2.15 },
+  "captureBuild": "5a64d321134b0ec7504cacd14bd6b34471da94be",
+  "scope": "Publication outputs from the read-only browser replay using the live parcel backend. This is an output fixture, not a replacement for the historical layout/RPC replay.",
+  "apartment": {
+    "revision": "c2129126",
+    "program": { "units": 32, "gsf": 34560, "stories": 3, "stalls": 48, "fittedMix": { "1br": 17, "2br": 11, "3br": 4 } },
+    "publication": { "pricingReceipt": "ce3b78b8", "pages": 20, "developmentCost": 8016385.26, "noi": 231348.36, "dealIRR": -0.304169173640263 }
+  },
+  "townhome": {
+    "revision": "43592e21",
+    "program": { "units": 30 },
+    "publication": { "pricingReceipt": "3e3ffedc", "pages": 8, "developmentCostBeforeSelling": 11742920.67, "grossSales": 9084240, "dealIRR": -0.998719745439474 }
+  }
+}

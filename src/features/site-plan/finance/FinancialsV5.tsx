@@ -12,12 +12,13 @@ import { fetchProformaSources, type SourcesState } from './sources';
 import { buildBasis, caseValues, compRecommendations, editedBasis, programEditCount, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit, type ProgramEdits } from './inputs';
 import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
 import { supabase } from '../../../lib/supabase';
+import { webGL2Available } from '../render3d/quality';
+import type { selectedRentalScenario } from './publishScenario';
 
 /** The comps map (mapbox-gl) loads only when it can draw: a map token and a browser with WebGL; otherwise the sketch stays */
 const CompsMapLazy = React.lazy(() => import('./CompsMap'));
 function compsMapAvailable(): boolean {
-  if (!import.meta.env.VITE_MAPBOX_TOKEN || typeof document === 'undefined') return false;
-  try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
+  return !!import.meta.env.VITE_MAPBOX_TOKEN && webGL2Available() === true;
 }
 
 export const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Development Budget', 'Operating Expenses', 'Financing & Carry', 'Cash Flow', 'GP / LP Waterfall', 'Sensitivity'] as const;
@@ -71,6 +72,7 @@ export const FinancialsV5: React.FC<{
   current?: CaseName;
   onCurrent?: React.Dispatch<React.SetStateAction<CaseName>>;
   overrides?: Overrides;
+  selected?: ReturnType<typeof selectedRentalScenario> | undefined;
   onOverrides?: React.Dispatch<React.SetStateAction<Overrides>>;
   /** the selected view, kept by the workspace so it survives pricing */
   tab?: SubTab;
@@ -98,11 +100,14 @@ export const FinancialsV5: React.FC<{
 
   const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null, fittedMix }) : null), [src, fin, drawnUnits, fittedMix, gsf, stories, stalls, acres]);
   // every figure below reads the program as edited here; the plan's program stays the source a reset returns to
-  const basis = useMemo(() => (planBasis ? editedBasis(planBasis, overrides.program) : null), [planBasis, overrides.program]);
-  const values = useMemo(() => (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides]);
+  const basis = useMemo(() => ctl.selected?.basis ?? (planBasis ? editedBasis(planBasis, overrides.program) : null), [planBasis, overrides.program, ctl.selected]);
+  const values = useMemo(() => ctl.selected?.cases[current] ?? (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides, ctl.selected]);
   const limit = useMemo(() => basis && values ? residualLand(basis.program, values) : null, [basis, values]);
-  const model = useMemo(() => (basis && values ? runModel(basis.program, values) : null), [basis, values]);
-  const allCases = useMemo(() => (basis ? CASES.map(c => { const v = caseValues(basis, c, overrides); return { c, v, r: runModel(basis.program, v), limit: residualLand(basis.program, v) }; }) : []), [basis, overrides]);
+  const model = useMemo(() => ctl.selected?.model ?? (basis && values ? runModel(basis.program, values) : null), [basis, values, ctl.selected]);
+  const allCases = useMemo(() => (basis ? CASES.map(c => {
+    const v = ctl.selected?.cases[c] ?? caseValues(basis, c, overrides);
+    return { c, v, r: (c === current ? model : null) ?? runModel(basis.program, v), limit: residualLand(basis.program, v) };
+  }) : []), [basis, overrides, current, model, ctl.selected]);
 
   const flash = (m: string) => { setToast(m); window.setTimeout(() => setToast(null), 3500); };
   const setValue = (k: ModelKey, v: number) => k === 'land' ? setDealPrice(v) : setOverrides(o => ({ ...o, [current]: { ...(o[current] ?? {}), [k]: v } }));
@@ -138,7 +143,7 @@ export const FinancialsV5: React.FC<{
     setExportFailure(null);
     flash('Building the workbook…');
     try {
-      await exportRentalWorkbook({ fin, planBasis, overrides, current, address, zoning: zoning ?? null, planLine: planLine ?? null });
+      await exportRentalWorkbook({ fin, planBasis, overrides, selected: ctl.selected, current, address, zoning: zoning ?? null, planLine: planLine ?? null });
       flash('Workbook downloaded: 17-tab format, live formulas, every input sourced on 07 Assumptions.');
     } catch (e) { setToast(null); setExportFailure(await workbookFailure(e)); }
   };
