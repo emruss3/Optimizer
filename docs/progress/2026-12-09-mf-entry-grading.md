@@ -91,7 +91,37 @@ Results, one try each on 58 parcels, against a report-only control (`ec2_1209`):
 
 Snapshot: `supabase/engine_snapshots/mf_entry_rule_measured_2026-12-09.sql`. Release recorded; drift empty.
 
+## Afternoon: joined bars, entries per structure, buried wall in the ground-floor plan
+
+**Corrections first.**
+- The engine graded every bar on its own, but the 3D puts bars that touch (within 1.5 m) on one floor. With engine
+  floors overriding the 3D, an L or a wrap could have shown a step between its legs. The engine now uses the same
+  grouping: one floor per structure, the highest floor any bar's walk gives, otherwise the mean of the bars' ground.
+- Buried wall was only checked on buildings tied to the paving. It is now checked on every building, since the
+  no-homes rule applies to all.
+- With shared floors, accessibility checked bar by bar flagged 4 more parcels. They were all wraps: one bar meets the
+  paving and the others face paving 3–7 ft lower. A wrap is one building inside, so `entry_reachable` is now judged per
+  structure (at least one accessible entrance), and each bar keeps `door_reachable`. IBC 1105.1 asks for 60% of public
+  entrances, so this is the minimum, not the full test.
+
+**Measured** (`eg3_1209` vs `ec2_1209`, full app, one try each): homes went from 4,789 to 4,788 (660004: 57 → 56);
+failed layout rules stayed at 13; errors stayed at 6.
+
+**Cohort grading** (`eg4_1209`): 24 unreachable structures on 15 parcels, 26 bar doors, 14 bars with buried wall,
+51,091 sf without homes. The space without homes rose from 20,358 sf because buried wall is now checked on untied
+buildings too.
+
+**Interior plan.**
+- The engine writes the buried stretches as lines (`buried_wall_geom_2274`; length equals `buried_wall_ft` on the
+  test buildings).
+- `generateMfPlan` projects them to the canvas (`buriedWall3857`), and the scene carries them in local feet
+  (`buriedWallFt`).
+- `groundFloorPlate` turns any ground-floor home with at least 4 ft of wall along a buried line into "Storage /
+  mechanical (below grade)", before the lobby and amenity rooms are chosen. Only wall running alongside the line
+  counts: a party wall meeting it end-on does not.
+- Tests cover the mapping and the ground floor. `portfolioExteriorMesh.test.ts` fails on clean main as well; it is
+  not from this change.
+
 ## Open
-- The interior test fit (floorplate) does not yet draw the non-unit strip along the buried wall; the counts already
-  match, but the drawing does not.
-- The engine does not share one floor across bars of the same structure; the 3D does.
+- The 2D site sheet does not mark buried wall yet; the 3D ground floor and the counts do.
+- A layout that reacts to terrain is still the fix for unreachable buildings like Mt View building 2.

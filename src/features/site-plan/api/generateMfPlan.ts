@@ -61,6 +61,15 @@ export function engineEntryProps(b: Record<string, unknown>): Record<string, unk
   const gap = n(b.entry_gap_ft); if (gap != null) out.entryGapFt = gap;
   const bw = n(b.buried_wall_ft); if (bw != null && bw > 0) out.buriedWallFt = bw;
   const nu = n(b.nonunit_sf); if (nu != null && nu > 0) out.nonunitSf = nu;
+  // the buried stretches of first-floor wall, canvas EPSG:3857: the ground-floor plan puts no homes along them
+  const bl = b.buried_wall_geom_2274 as { type?: string; coordinates?: unknown } | undefined;
+  if (bl && Array.isArray(bl.coordinates) && (bl.type === 'LineString' || bl.type === 'MultiLineString')) {
+    const lines = (bl.type === 'LineString' ? [bl.coordinates] : bl.coordinates) as number[][][];
+    try {
+      const w = lines.filter(l => Array.isArray(l) && l.length >= 2).map(l => (seedTo3857({ type: 'LineString', coordinates: l } as LineString)).coordinates as number[][]);
+      if (w.length) out.buriedWall3857 = w;
+    } catch { /* a line that will not project is left off; the counts still carry the buried wall */ }
+  }
   return out;
 }
 
