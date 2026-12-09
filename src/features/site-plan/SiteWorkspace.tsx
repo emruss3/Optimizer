@@ -6862,7 +6862,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             </div>
           )}
           {access && !draftMode && (accessNote || access.state === 'needs_verification') && (
-            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20" data-testid="landlocked-banner" data-access-type={engineAccess?.type ?? 'frontage-layer'} title={accessNote?.detail ?? undefined}>
+            <div className={`absolute ${viewMode === '3d' ? 'top-28' : 'top-14'} left-1/2 -translate-x-1/2 z-20`} data-testid="landlocked-banner" data-access-type={engineAccess?.type ?? 'frontage-layer'} title={accessNote?.detail ?? undefined}>
               <AccessCard finding={accessNote ? { ...access, headline: accessNote.text } : access} highlighted={showFrontage} onHighlight={setShowFrontage} />
             </div>
           )}

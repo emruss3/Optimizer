@@ -872,7 +872,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const slabs = data.slabs.map(s => {
     if (!s.approach) return s;
     if (!data.referenceGrade) {
-      if (!fittedResidentialPaving || !data.authoredHomes?.includes(s.id)) return s;
+      // Every house's garage apron and front walk ends at the height its driveway is drawn at, the generic fitted
+      // houses as well as the catalogue homes: they kept a 0.3 m slab over a 0.169 m drive, a 5 in ledge at the garage
+      // and the stoop (owner, 12-09, 2400 W Heiman: "The stoops and garage aprons need to meet the driveway correctly").
+      if (!fittedResidentialPaving) return s;
       const pavement = s.approach.privateLanding
         ? (opts.flatDisplayGround ? 0.052 : GROUND.lotLawn + 0.025)
         : housePavement;
