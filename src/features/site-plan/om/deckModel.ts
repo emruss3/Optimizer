@@ -173,8 +173,10 @@ function flagLines(flags: string[] | undefined): string[] {
     .slice(0, 8);
 }
 
-function fileStem(address: string, audience: OmAudience): string {
-  return `${omFilePlace(address)}-${audience}-OM`;
+function fileStem(address: string, audience: OmAudience, revision?: string | null, receipt?: string | null): string {
+  const rev = revision?.replace(/[^A-Za-z0-9_-]/g, '');
+  const hash = receipt?.replace(/[^A-Za-z0-9_-]/g, '');
+  return [`${omFilePlace(address)}-${audience}-OM`, rev && `rev-${rev}`, hash && `case-${hash}`].filter(Boolean).join('-');
 }
 
 /** Residual equity after senior peak — used as mezz/pref cushion proxy until stack fields exist. */
@@ -1023,7 +1025,7 @@ export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
   return {
     audience: input.audience,
     audienceLabel: OM_AUDIENCE_LABEL[input.audience],
-    fileStem: fileStem(input.address, input.audience),
+    fileStem: fileStem(input.address, input.audience, input.revision, input.pricingReceipt),
     slides,
     gaps,
   };

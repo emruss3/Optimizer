@@ -10,6 +10,7 @@ import RezonePanel from './ui/RezonePanel';
 import { usePlanScenario } from './finance/usePlanScenario';
 import ForSaleFinancials, { forSaleCase, forSaleSpecs } from './finance/ForSaleFinancials';
 import { publishForSale, publishRental, publishingReceipt, selectedRentalScenario } from './finance/publishScenario';
+import { webGL2Available } from './render3d/quality';
 import { rentalBasis, rentalHeadline, forSaleHeadline, type DetailedHeadline } from './finance/detailedResult';
 import { exportRentalWorkbook, exportForSaleWorkbook } from './finance/exportWorkbook';
 import { runForSale } from './finance/forSaleModel';
@@ -5576,6 +5577,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (!force && stillRunRef.current?.key === rev) return;
     const attempt = { key: rev };
     stillRunRef.current = attempt;
+    // Documents and Overview don't need a renderer to show the plan or publish.
+    // Do not retry a constructor on a device already known to lack WebGL 2.
+    if (webGL2Available() === false) {
+      setAerialStill({ rev, state: { status: 'error' } });
+      return;
+    }
     setAerialStill({ rev, state: { status: 'loading' } });
     renderHeroView(1280, 640)
       .then(src => {

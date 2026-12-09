@@ -8,6 +8,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { MAPBOX_TOKEN, MAP_STYLE } from '../../../lib/mapbox';
+import { webGL2Available } from '../render3d/quality';
 
 export interface CompPin { id: number; n: number; lat: number; lon: number; label: string; inSet: boolean }
 
@@ -19,9 +20,10 @@ export const CompsMap: React.FC<{ subject: { lat: number; lon: number; label: st
   const markers = useRef<mapboxgl.Marker[]>([]);
   const [satellite, setSatellite] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const supported = !!MAPBOX_TOKEN && webGL2Available() !== false;
 
   useEffect(() => {
-    if (unavailable || !box.current || !MAPBOX_TOKEN) return;
+    if (unavailable || !supported || !box.current || !MAPBOX_TOKEN) return;
     mapboxgl.accessToken = MAPBOX_TOKEN;
     let m: mapboxgl.Map | undefined;
     try {
@@ -42,7 +44,7 @@ export const CompsMap: React.FC<{ subject: { lat: number; lon: number; label: st
       container.removeEventListener('webglcontextlost', onContextLost, true);
       markers.current.forEach(x => x.remove()); markers.current = []; m.remove(); map.current = null;
     };
-  }, [subject.lat, subject.lon, unavailable]);
+  }, [subject.lat, subject.lon, unavailable, supported]);
 
   useEffect(() => {
     const m = map.current;
@@ -62,7 +64,7 @@ export const CompsMap: React.FC<{ subject: { lat: number; lon: number; label: st
 
   useEffect(() => { map.current?.setStyle(satellite ? SATELLITE_STYLE : MAP_STYLE); }, [satellite]);
 
-  if (unavailable || !MAPBOX_TOKEN) return (
+  if (unavailable || !supported) return (
     <p role="status" className="mb-3 rounded border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700" data-testid="fin5-comps-map-unavailable">
       Map unavailable. You can still use the comparable properties in the table below.
     </p>

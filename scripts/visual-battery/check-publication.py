@@ -8,11 +8,84 @@ import argparse
 import math
 import re
 import subprocess
+from decimal import Decimal
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from openpyxl import load_workbook
 
 
-def check(workbook, report, revision, pages):
+DRAWING_TEXT = "{http://schemas.openxmlformats.org/drawingml/2006/main}t"
+
+
+def pptx_text(deck, pages):
+    with ZipFile(deck) as pptx:
+        corrupt = pptx.testzip()
+        if corrupt:
+            raise ValueError(f"Corrupt PPTX entry: {corrupt}")
+        slides = [name for name in pptx.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)]
+        if len(slides) != pages:
+            raise ValueError(f"Expected {pages} PPTX slides, got {len(slides)}")
+        return [
+            [n.text for n in ElementTree.fromstring(pptx.read(f"ppt/slides/slide{i}.xml")).iter(DRAWING_TEXT) if n.text]
+            for i in (1, 2)
+        ]
+
+
+def displayed_dollars(value):
+    match = re.fullmatch(r"\$([\d,.]+)([KM]?)", value)
+    if not match:
+        raise ValueError(f"Expected a dollar amount on the exported slide, got {value!r}")
+    number, suffix = match.groups()
+    scale = {"": 1, "K": 1000, "M": 1000000}[suffix]
+    number = Decimal(number.replace(",", ""))
+    return number * scale, Decimal(10) ** number.as_tuple().exponent * scale / 2
+
+
+def check_pptx(deck, pdf_cover, revision, pages, receipt, rental, metrics, cost, irr, units):
+    cover, overview = pptx_text(deck, pages)
+    cover_text = " ".join(cover)
+    for stamp in (revision, receipt):
+        if stamp not in cover_text or stamp not in pdf_cover:
+            raise ValueError(f"PPTX and PDF covers lack the shared stamp {stamp}")
+
+    def after(label, count=1, tokens=overview):
+        if label not in tokens:
+            raise ValueError(f"PPTX is missing {label!r}")
+        start = tokens.index(label) + 1
+        return tokens[start:start + count]
+
+    def dollars(label, expected):
+        value, precision = displayed_dollars(after(label)[0])
+        if abs(value - Decimal(str(expected))) > precision:
+            raise ValueError(f"PPTX {label} is {value}, does not match {expected} at published precision")
+
+    irr_label = "Deal IRR, before promote" if rental else "Levered deal IRR"
+    if after(irr_label)[0].replace("−", "-") != f"{irr:.1%}":
+        raise ValueError(f"PPTX {irr_label} does not match the recalculated IRR")
+    if units is not None and after("Units" if rental else "Homes priced")[0] != f"{units:,}":
+        raise ValueError("PPTX program does not have the expected number of homes")
+
+    if rental:
+        dollars("Total budget", cost)
+        dollars("Total sources", cost)
+        dollars("Stabilized NOI", metrics["Stabilized NOI (untrended)"])
+        loan_key = "Loan repaid at the sale = loan commitment (direct cost × loan-to-cost)"
+        loan = metrics[loan_key]
+        dollars("Senior loan", loan)
+        dollars("LP & sponsor equity", cost - loan)
+        for label, share in (("Senior loan", loan / cost), ("LP & sponsor equity", (cost - loan) / cost),
+                             ("Total sources", 1), ("Total budget", 1)):
+            if after(label, 2)[1] != f"{share:.0%}":
+                raise ValueError(f"PPTX {label} percent does not match the balanced budget")
+    else:
+        dollars("Total development cost", cost)
+        dollars("Gross sales", metrics["Sales revenue"])
+        if "Total sources" in overview or "Stabilized NOI" in overview:
+            raise ValueError("For-sale PPTX uses the rental capital or operating basis")
+
+
+def check(workbook, report, revision, pages, deck=None, units=None):
     wb = load_workbook(workbook, data_only=True)
     pdf = subprocess.check_output(["pdftotext", "-layout", str(report), "-"], text=True)
     sections = [p for p in pdf.split("\f") if p.strip()]
@@ -46,6 +119,8 @@ def check(workbook, report, revision, pages):
     report_text = " ".join(sections[1].replace("−", "-").split())
     if not any(x in report_text for x in formatted_costs) or f"{irr:.1%}" not in report_text:
         raise ValueError(f"PDF overview does not match workbook cost {cost:,.2f} or IRR {irr:.3%}")
+    if deck:
+        check_pptx(deck, sections[0], revision, pages, receipt[1], rental, metrics, cost, irr, units)
     return receipt[1], cost, irr
 
 
@@ -55,6 +130,8 @@ if __name__ == "__main__":
     p.add_argument("report")
     p.add_argument("--revision", required=True)
     p.add_argument("--pages", required=True, type=int)
+    p.add_argument("--pptx", help="Download from the same option and case as the workbook and PDF")
+    p.add_argument("--units", type=int, help="Expected homes on the downloaded PPTX")
     a = p.parse_args()
-    receipt, cost, irr = check(a.workbook, a.report, a.revision, a.pages)
+    receipt, cost, irr = check(a.workbook, a.report, a.revision, a.pages, a.pptx, a.units)
     print(f"{a.revision} · Pricing {receipt} · {a.pages} pages · ${cost:,.2f} · IRR {irr:.2%}")

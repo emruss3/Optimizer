@@ -12,12 +12,12 @@ import { fetchProformaSources, type SourcesState } from './sources';
 import { buildBasis, caseValues, compRecommendations, editedBasis, programEditCount, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit, type ProgramEdits } from './inputs';
 import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
 import { supabase } from '../../../lib/supabase';
+import { webGL2Available } from '../render3d/quality';
 
 /** The comps map (mapbox-gl) loads only when it can draw: a map token and a browser with WebGL; otherwise the sketch stays */
 const CompsMapLazy = React.lazy(() => import('./CompsMap'));
 function compsMapAvailable(): boolean {
-  if (!import.meta.env.VITE_MAPBOX_TOKEN || typeof document === 'undefined') return false;
-  try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
+  return !!import.meta.env.VITE_MAPBOX_TOKEN && webGL2Available() === true;
 }
 
 export const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Development Budget', 'Operating Expenses', 'Financing & Carry', 'Cash Flow', 'GP / LP Waterfall', 'Sensitivity'] as const;

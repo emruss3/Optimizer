@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
-const calls = vi.hoisted(() => ({ styles: [] as string[], markers: [] as Array<{ html: string; cls: string; at: [number, number] }>, fit: 0, controls: 0, fail: false }));
+const calls = vi.hoisted(() => ({ styles: [] as string[], markers: [] as Array<{ html: string; cls: string; at: [number, number] }>, fit: 0, controls: 0, removes: 0, fail: false, webgl: true }));
 
 vi.mock('../../../lib/mapbox', () => ({ MAPBOX_TOKEN: 'test-token', MAP_STYLE: 'mapbox://styles/mapbox/light-v11' }));
+vi.mock('../render3d/quality', () => ({ webGL2Available: () => calls.webgl }));
 vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
 vi.mock('mapbox-gl', () => {
   class Map {
@@ -11,7 +12,7 @@ vi.mock('mapbox-gl', () => {
     addControl() { calls.controls++; return this; }
     fitBounds() { calls.fit++; }
     setStyle(s: string) { calls.styles.push(s); }
-    remove() {}
+    remove() { calls.removes++; }
   }
   class Marker {
     el: HTMLElement;
@@ -32,7 +33,7 @@ vi.mock('mapbox-gl', () => {
 import { CompsMap } from './CompsMap';
 
 describe('the market comps map (owner, 12-01: zoom and satellite)', () => {
-  beforeEach(() => { calls.styles = []; calls.markers = []; calls.fit = 0; calls.controls = 0; calls.fail = false; });
+  beforeEach(() => { calls.styles = []; calls.markers = []; calls.fit = 0; calls.controls = 0; calls.removes = 0; calls.fail = false; calls.webgl = true; });
 
   it('pins the subject and every comp, numbered as the table, blue when it counts', () => {
     render(<CompsMap subject={{ lat: 36.15, lon: -86.78, label: 'Subject parcel' }} radiusMi={3}
@@ -54,6 +55,25 @@ describe('the market comps map (owner, 12-01: zoom and satellite)', () => {
       expect(screen.getByTestId('fin5-comps-map-unavailable').textContent).toContain('Map unavailable');
       expect(screen.getByText('Comparable properties table')).toBeTruthy();
     } finally { warning.mockRestore(); }
+  });
+
+  it('uses the table fallback without constructing Mapbox when the device has no WebGL', () => {
+    calls.webgl = false;
+    render(<CompsMap subject={{ lat: 36.15, lon: -86.78, label: 'Subject parcel' }} radiusMi={3} comps={[]} />);
+    expect(screen.getByTestId('fin5-comps-map-unavailable')).toBeTruthy();
+    expect(calls.styles).toEqual([]);
+  });
+
+  it('cleans up the failed map once and leaves the comp table mounted after context loss', () => {
+    render(<><CompsMap subject={{ lat: 36.15, lon: -86.78, label: 'Subject parcel' }} radiusMi={3} comps={[]} />
+      <div>Comparable properties table</div></>);
+    const container = screen.getByRole('region');
+    const canvas = document.createElement('canvas');
+    container.appendChild(canvas);
+    fireEvent(canvas, new Event('webglcontextlost', { cancelable: true }));
+    expect(screen.getByTestId('fin5-comps-map-unavailable')).toBeTruthy();
+    expect(screen.getByText('Comparable properties table')).toBeTruthy();
+    expect(calls.removes).toBe(1);
   });
 
   it('switches between the street map and satellite', () => {
