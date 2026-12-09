@@ -265,6 +265,14 @@ describe('a building that enters from the paving sits on it (5525 Mt View Rd, 12
     const g = gradeSite(survey(slope), [{ id: 'b1', ring: rect(0, 30, 20, 44) }], [rect(0, 0, 20, 10)]);
     expect(Math.abs(g.pads.get('b1')! - slope * 37)).toBeLessThan(0.2);
   });
+
+  it('takes the engine floor (fn_mf_entry_grading) over its own, so the view and the pro forma use one floor (owner 12-09)', () => {
+    const slope = 0.12;
+    // the engine says 503.5 ft; the view would otherwise put this far building on its own ground (~514.6 ft)
+    const g = gradeSite(survey(slope), [{ id: 'b1', ring: rect(0, 30, 20, 44) }], [rect(0, 0, 20, 10)], [], { padFt: { b1: 503.5 } });
+    expect(g.pads.get('b1')!).toBeCloseTo((503.5 - 500) * FT, 6);
+    expect(g.padList[0]!.pad_elevation_ft).toBeCloseTo(503.5, 1);
+  });
 });
 
 describe('the walk around a building is level (2700 Charlotte Ave, 12-03: "clean up the sidwalks so that they are flat")', () => {

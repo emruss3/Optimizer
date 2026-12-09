@@ -46,6 +46,24 @@ function planarArea(rings: Position[][]): number {
 }
 
 /** Share of an amenity covered by planned residential buildings, and the building covering most of it. */
+
+/**
+ * The engine's grading for one apartment building (fn_mf_entry_grading, owner 2026-12-09: "the 3D, 2D, grading and
+ * Proforma always need to work in tandem"). The floor travels as padElevationFt, which the 3D grading takes as the pad
+ * (render3d/terrain enginePad) instead of fitting its own, so the view, the unit count and the pro forma use one floor.
+ */
+export function engineEntryProps(b: Record<string, unknown>): Record<string, unknown> {
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  const out: Record<string, unknown> = {};
+  const pad = n(b.pad_elevation_ft); if (pad != null) out.padElevationFt = pad;
+  if (typeof b.entry_tied === 'boolean') out.entryTied = b.entry_tied;
+  if (typeof b.entry_reachable === 'boolean') out.entryReachable = b.entry_reachable;
+  const gap = n(b.entry_gap_ft); if (gap != null) out.entryGapFt = gap;
+  const bw = n(b.buried_wall_ft); if (bw != null && bw > 0) out.buriedWallFt = bw;
+  const nu = n(b.nonunit_sf); if (nu != null && nu > 0) out.nonunitSf = nu;
+  return out;
+}
+
 export function amenityHost(amenity: Polygon, buildings: Element[]): { index: number; share: number } | null {
   const a = planarArea(amenity.coordinates as Position[][]);
   if (!(a > 0)) return null;
@@ -269,6 +287,7 @@ export function mfPlanToElements(resp: MfPlanResponse): {
         color: b.pinned ? '#2563EB' : '#3B82F6',
         pinned: b.pinned ?? false,
         pinIndex: b.pin_index,
+        ...engineEntryProps(b as unknown as Record<string, unknown>),
       },
       metadata: meta,
     });
@@ -1057,6 +1076,7 @@ export function seedFamilyPlanToElements(
         ...(!isWrapBar && b.over_garage === true ? { overGarage: true } : {}),
         ...(typeof b.residential_levels === 'number' ? { residentialLevels: b.residential_levels } : {}),
         ...(typeof b.podium_levels === 'number' ? { podiumLevels: b.podium_levels } : {}),
+        ...engineEntryProps(b as unknown as Record<string, unknown>),
       },
       metadata: meta,
     } as Element);
