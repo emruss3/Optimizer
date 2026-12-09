@@ -224,3 +224,38 @@ that nobody answered. Nothing calls it.
   building's pad: one tread per riser the engine counted, or a ramp in 0.3 m slices. It runs from the door down (or up)
   to the engine's court. A walk is still laid by the walk grading.
 - One fewer type error than main: the architecture options type now declares `siteEntryFace`.
+
+## Parking at the level of the building it serves (owner, 12-09, 330 Athens Way)
+
+Owner: "People don't want to park at the bottom of a hill and then walk up to their apartment building." · "You can have
+a few steps up to your building, but not 20'."
+
+**330 Athens Way (701867, RM15, 4 buildings, 88 homes).** Building C's entrance is 20.7 ft above its parking and 56 ft
+away. The ground under it falls 44 ft (431.6–476.0). Grading can't fix that: a floor tied to the court would be buried
+more than three stories at the back. An earlier generation of the same parcel (scratch `live_1209`) drew 3 buildings,
+all within 0.4 ft of their parking.
+
+**Engine** (release `mf_entry_climb_2026-12-09`, snapshot `supabase/engine_snapshots/mf_entry_climb_2026-12-09.sql`):
+- `entry_climb_ft` on each structure: the rise between its primary entrance and its arrival point on the parking,
+  either way. `entry_climb_ok` compares it with `mf_entry_grading.entry_climb_max_ft`, which is 3 ft: "a few steps",
+  five 7 in risers. It is a setting.
+- `entry_grading.climb_fails` counts the structures over the limit.
+- The court shift now tries every shift from −5 to +5 ft. It keeps the one with the fewest inaccessible entrances, then
+  the fewest climbs over the limit, then the smallest move.
+- New design check `entry_climb` names each building over the limit ("a building 20.7 ft above its parking (limit 3
+  ft): needs parking at its level"). It is reported on every graded plan but is not a layout rule. Layout rules are
+  compared by count, and the generator's other schemes don't fix it (below), so making it a rule would only trade it
+  for other failures.
+
+**Measured** (58 fresh live plans regraded, `climb0_1209` → `climb1_1209`):
+- Over the limit: 7 structures on 6 parcels → 4 structures on 4 parcels: 660125 (17.6 ft, Mt View building 2),
+  660274 (11.6), 660366 (11.8) and 669448 (14.7). 674370 (court −5 ft) and 679632 (court −3 ft) now meet it; on 660366
+  a −1 ft shift fixed its 3.6 ft entrance.
+- Accessible entrances unchanged (none fail); space without homes unchanged on every parcel.
+
+**The generator's other schemes don't fix it** (660125, `training.mf_climb_candidates`): perpendicular, L and street-bar
+all give 32 homes with the same 16.2 ft climb. Free-pack fixes the climb but gives 18 homes and fails 6 layout rules.
+
+**The real fix is not built yet:** an upper parking court at the building's level, reached by its own drive from the
+main court, kept under the drive grade limit. The paving then becomes several surfaces instead of one plane, in the
+engine and in the 3D grading.
