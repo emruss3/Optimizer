@@ -1,4 +1,4 @@
-import { DOGWOOD_COORDINATED_PLAN } from './dogwoodCoordinatedFloorPlan';
+import { DOGWOOD_COORDINATED_PLAN, DOGWOOD_REFERENCE_PLAN } from './dogwoodCoordinatedFloorPlan';
 import { ESTATE_PORTFOLIO_FLOOR_PLANS } from './estatePortfolioFloorPlans';
 import { WARWICK_FLOOR_PLAN } from './warwickPortfolioFloorPlan';
 import { WARWICK_COORDINATED_PLAN } from './warwickCoordinatedFloorPlan';
@@ -221,7 +221,7 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
     }],
   },
   gh01: WARWICK_COORDINATED_PLAN,
-  mj01: DOGWOOD_COORDINATED_PLAN,
+  mj01: DOGWOOD_REFERENCE_PLAN,
   ga02: {
     revision: 4,
     note: 'Original Edmon-MS–informed plan with a distinct entry, front two-car garage, rear living and kitchen, and four bedrooms upstairs. The primary suite is on the quiet rear side. The upper front projections, modeled apertures and garage threshold remain in their original positions.',
@@ -315,6 +315,7 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
 };
 
 export function portfolioPlanForRevision(slug: string, revision: string): PortfolioFloorPlan | undefined {
+  if (slug==='mj01' && revision==='7') return DOGWOOD_COORDINATED_PLAN;
   if (slug==='br01' && revision==='5') {
     const plan=PORTFOLIO_FLOOR_PLANS.br01!;
     return { ...plan, revision: 5, floors: plan.floors.map((floor,i)=>i===0

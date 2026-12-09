@@ -57,3 +57,19 @@ export const DOGWOOD_COORDINATED_PLAN:PortfolioFloorPlan={
     ],
   }],
 };
+
+/** Photo-coordinated openings for the v8 exterior and IFC. The room layout,
+ * envelope and the two garage door cuts are the existing coordinated plan. */
+const referenceUpperWindows = [
+  o('window',5.05,8.15,-2.7),
+  o('window',15.20,19.40,2),
+  o('window',29.20,35.80,0),
+] as const;
+export const DOGWOOD_REFERENCE_PLAN: PortfolioFloorPlan = {
+  ...DOGWOOD_COORDINATED_PLAN,
+  revision: 8,
+  note: DOGWOOD_COORDINATED_PLAN.note+' The street-facing upstairs windows are coordinated to the reference façade.',
+  floors: DOGWOOD_COORDINATED_PLAN.floors.map((floor,i)=>i!==1 ? floor : {
+    ...floor,openings:[...referenceUpperWindows,...floor.openings.slice(3)],
+  }),
+};

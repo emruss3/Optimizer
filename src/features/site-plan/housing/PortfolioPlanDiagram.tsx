@@ -75,6 +75,8 @@ export default function PortfolioPlanDiagram({ name, floor }: { name: string; fl
   const outline = [...floor.shell, ...(floor.porch ?? []), ...(floor.courts ?? []), ...(floor.accessory ?? []).map(a => a.box)];
   const x = Math.min(...outline.map(b => b[0])), y = Math.min(...outline.map(b => b[1]));
   const X = Math.max(...outline.map(b => b[2])), Y = Math.max(...outline.map(b => b[3]));
+  // Reflect geometry in display space only. Keep label text upright and the BIM axes unchanged.
+  const displayY = (v: number) => y + Y - v;
   const builtWidth = Math.max(...floor.shell.map(b => b[2])) - Math.min(...floor.shell.map(b => b[0]));
   const exterior = planWalls(floor.shell, floor.porch);
   const partitions = portfolioPartitions(floor);
@@ -83,21 +85,19 @@ export default function PortfolioPlanDiagram({ name, floor }: { name: string; fl
   const labelSize = (w: number, title: string) => Math.min(1.13, Math.max(.65, (w-.42)/(title.length*.57)));
   return (
     <svg role="img" aria-label={`${name}, ${floor.label}, schematic layout`}
-      viewBox={`${x-3} ${y-5} ${X-x+6} ${Y-y+8}`} xmlns="http://www.w3.org/2000/svg">
+      viewBox={`${x-3} ${y-3} ${X-x+6} ${Y-y+8}`} xmlns="http://www.w3.org/2000/svg">
       <desc>Dark lines are drawn walls. Separate labels can describe activities within the same open room.</desc>
-      <rect x={x-3} y={y-5} width={X-x+6} height={Y-y+8} fill={PAPER} />
-      <text x={(x+X)/2} y={y-2.7} textAnchor="middle" fontSize="1.05" letterSpacing=".28" fill="#41584f">STREET FRONT</text>
+      <rect x={x-3} y={y-3} width={X-x+6} height={Y-y+8} fill={PAPER} />
+      <text x={(x+X)/2} y={Y+2.7} textAnchor="middle" fontSize="1.05" letterSpacing=".28" fill="#41584f">STREET FRONT</text>
+      <g data-testid="street-bottom-geometry" transform={`translate(0 ${y+Y}) scale(1 -1)`}>
       {floor.shell.map((b,i) => <g key={i}>{fillRect(b,'#efede5','none',0)}</g>)}
       {floor.porch?.map((p, i) => <g key={i}>{fillRect(p,'#eaddc6','#958563',.17)}</g>)}
       {floor.courts?.map((p, i) => <g key={i}>
         {fillRect(p,'#e5eaf0','#8797a2',.19)}
-        <text x={(p[0]+p[2])/2} y={(p[1]+p[3])/2} textAnchor="middle" fill="#435c6d" fontSize="1.05">Maneuvering court</text>
       </g>)}
-      {floor.accessory?.map(({label,box:p,openings}, i) => <g key={i}>
+      {floor.accessory?.map(({box:p,openings}, i) => <g key={i}>
         {fillRect(p,COLORS.garage,WALL,.26)}
         {openings.map((c,n) => <g key={n}>{modelOpening(c)}</g>)}
-        <text x={(p[0]+p[2])/2} y={(p[1]+p[3])/2-.5} textAnchor="middle" fill={WALL} fontSize="1.05">{label}</text>
-        <text x={(p[0]+p[2])/2} y={(p[1]+p[3])/2+.85} textAnchor="middle" fill={WALL} fontSize=".8">{feet(p[2]-p[0])} × {feet(p[3]-p[1])}</text>
       </g>)}
       {floor.rooms.map(([n,b,k]) => <g key={n}>{fillRect(b,COLORS[k],'none',0)}</g>)}
       {floor.rooms.filter(v => v[2]==='stair').map(([n,[a,b,A,B]]) => {
@@ -136,8 +136,16 @@ export default function PortfolioPlanDiagram({ name, floor }: { name: string; fl
         </g>)}
       </g>
       {floor.openings.map((c,i) => <g key={i}>{modelOpening(c)}</g>)}
+      </g>
+      {floor.courts?.map((p,i) =>
+        <text key={i} x={(p[0]+p[2])/2} y={displayY((p[1]+p[3])/2)}
+          textAnchor="middle" fill="#435c6d" fontSize="1.05">Maneuvering court</text>)}
+      {floor.accessory?.map(({label,box:p},i) => <g key={i} textAnchor="middle" fill={WALL}>
+        <text x={(p[0]+p[2])/2} y={displayY((p[1]+p[3])/2)-.5} fontSize="1.05">{label}</text>
+        <text x={(p[0]+p[2])/2} y={displayY((p[1]+p[3])/2)+.85} fontSize=".8">{feet(p[2]-p[0])} × {feet(p[3]-p[1])}</text>
+      </g>)}
       {floor.rooms.map(([n,[a,b,A,B],k]) => {
-        const w=A-a, h=B-b, font=labelSize(w,n), cy=(b+B)/2;
+        const w=A-a, h=B-b, font=labelSize(w,n), cy=displayY((b+B)/2);
         const dims=k!=='stair' && k!=='circulation' && h>5 && w>6;
         return <g key={n} textAnchor="middle" fontFamily="system-ui, sans-serif" fill={WALL}>
           <text x={(a+A)/2} y={cy-(dims ? .30 : -.20)} fontSize={font} fontWeight="600"
@@ -145,7 +153,7 @@ export default function PortfolioPlanDiagram({ name, floor }: { name: string; fl
           {dims && <text x={(a+A)/2} y={cy+.97} fontSize={Math.min(.8,w*.106)} opacity=".83">{feet(w)} × {feet(h)}</text>}
         </g>;
       })}
-      <text x={x} y={Y+1.88} fontSize=".77" fill="#435b52">ENVELOPE WIDTH {feet(builtWidth)} · SCHEMATIC DIMENSIONS</text>
+      <text x={x} y={y-1.45} fontSize=".77" fill="#435b52">ENVELOPE WIDTH {feet(builtWidth)} · SCHEMATIC DIMENSIONS</text>
     </svg>
   );
 }

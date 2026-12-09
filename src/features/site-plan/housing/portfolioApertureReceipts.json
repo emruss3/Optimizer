@@ -102,5 +102,13 @@
     "seen": 19,
     "partial": 0,
     "review": 0
+  },
+  "mj01-v8": {
+    "sha256": "b963271f52f6283803616c69bc32062a1afab0ac6024bb52ede03c866a3854da",
+    "storyCount": 2,
+    "openingCount": 19,
+    "seen": 19,
+    "partial": 0,
+    "review": 0
   }
 }

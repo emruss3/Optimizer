@@ -10,10 +10,10 @@ import { measuredHeatedSf } from './measuredArea';
 describe('plan-coordinated placement geometry and pricing quantities',()=>{
   it.each([['gh01',5391.58,715],['gh02',4682.84,528],['mj01',2883.84,488.4]] as const)('%s has the physical story slabs and aperture schedule of the priced plan',(slug,expectedSf,expectedGarage)=>{
     const home=findAuthoredHome(`tn-middle-${slug}-v1`)!;
-    const revision=slug==='gh02'?'8':'7';
+    const revision=slug==='gh01'?'7':'8';
     expect(home.modelRevision).toBe(revision);
     const floorPlan=portfolioPlanForRevision(slug,revision)!;
-    const designed=coordinatedGeometry(slug);
+    const designed=coordinatedGeometry(slug,revision);
     const mesh=readCoordinatedGlb(readFileSync(`public/home-designs/middle-tennessee/placement/${slug}-v${revision}.glb`))!;
     const takeoff=portfolioMeasurement(home)!;
     expect(mesh.meshSha256).toBe(home.exteriorAsset!.sha256);
