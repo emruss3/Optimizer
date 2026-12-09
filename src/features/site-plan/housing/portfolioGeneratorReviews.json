@@ -1,0 +1,108 @@
+{
+  "gh01": {
+    "artifacts": {
+      "audit": {
+        "file": "Warwick-generation-checks.json",
+        "sha256": "09fa60cd01bef523e2ff00766fd1741d7d9332f6bbfe444678a54bc84fdf1ea8"
+      },
+      "bim": {
+        "file": "Warwick-model.ifc",
+        "sha256": "442ad358061838ade4205fc8a77a0785fa91119735e183553f0c0c7469f2d5b7"
+      },
+      "facade": {
+        "file": "Warwick-generated.jpg",
+        "sha256": "9aa9314fbe8ed2a18f9d26fd019269686fa39492cb9b907496509af50480d678"
+      },
+      "geometry": {
+        "file": "Warwick-generated-geometry.json",
+        "sha256": "f6834471a2d91cb11a12beff232917fe4f7bf9dd23a2caf8711fde5a884b1834"
+      },
+      "mainPlan": {
+        "file": "Warwick-main-plan.svg",
+        "sha256": "0d2102f4fa5b3a9cd41e8a44ccf0a67fa9226532bfcd777a96ef08817d50e457"
+      },
+      "model": {
+        "file": "Warwick-generated.glb",
+        "sha256": "b6bf47c4359dfa413d8ea432977cbe260f9ffbb6be5d564553949c2257a9a742"
+      },
+      "upperPlan": {
+        "file": "Warwick-upper-plan.svg",
+        "sha256": "cae6d863401027a6f216be8a17266dd7b6ca4e71f6d42e00b77774aebb68ee62"
+      }
+    },
+    "checkedOpenings": 34,
+    "grossStudyPlatesSf": 4724.2,
+    "inputSha256": {
+      "exterior": "660094e8584502831e27a9f1a8a33d5251892c06798c352dba7e2f6685ccd78f",
+      "main": "b560f823a25b8340902f58e314c6b11d08a42d57da7f64f61e111e1b730b6d9a",
+      "upper": "e381a1de759dae7ad52fca40c74a8e7af34535237a653bae962422f89465c1d2"
+    },
+    "legacyPlacement": "gh01-v7",
+    "matchesArchived": {
+      "bim": true,
+      "mainPlan": true,
+      "model": true,
+      "upperPlan": true
+    },
+    "revision": "source-b6bf47c4359d-708929e0c56f",
+    "sourceSha256": {
+      "exterior": "873ee67e42636f98f981de34def853dae42969843da1b0cfdbe130196b437f1b",
+      "main": "b560f823a25b8340902f58e314c6b11d08a42d57da7f64f61e111e1b730b6d9a",
+      "upper": "e381a1de759dae7ad52fca40c74a8e7af34535237a653bae962422f89465c1d2"
+    },
+    "workflow": "fresh-source-run"
+  },
+  "mj02": {
+    "artifacts": {
+      "audit": {
+        "file": "Gladeview-audit.json",
+        "sha256": "7b9af32572bc1f67b2e3d7df6dfd1a0cdae17e563f113547ca8ca20542230bfe"
+      },
+      "bim": {
+        "file": "Gladeview.ifc",
+        "sha256": "6731033e5e525ef0948e8230196285167fc3007b51bc91c4c5061b92bc619740"
+      },
+      "facade": {
+        "file": "Gladeview-render.jpg",
+        "sha256": "615311456d81c56f46b64ec899a6eed913ca65ad35f30ff70e9f1555e2d3f3a6"
+      },
+      "geometry": {
+        "file": "Gladeview-geometry.json",
+        "sha256": "27b43d7072f312af9825fee16fa4646d9540bb86d36896b19f813225fc6860dc"
+      },
+      "mainPlan": {
+        "file": "Gladeview-main-plan.svg",
+        "sha256": "27c7a86ba4236ad1143f2f84eb003bad2a72b40aba491b0afa8dc8e912bdc6f9"
+      },
+      "model": {
+        "file": "Gladeview.glb",
+        "sha256": "90eac743244b58b7fbe38bfe697e41fdc2ba18750c3bbee3720640f367908af6"
+      },
+      "upperPlan": {
+        "file": "Gladeview-upper-plan.svg",
+        "sha256": "ef5d6f237016d66d655e103aef96b9094f36eed922808302bdcd1e0e9b8c577f"
+      }
+    },
+    "checkedOpenings": 15,
+    "grossStudyPlatesSf": 3126.7,
+    "inputSha256": {
+      "exterior": "ed64ba03fdde8123fbf4527f3b22c2f434bbd342135bb1a05127289aa82cea6c",
+      "main": "a3cc4a79717de511ad46e8bcc0e3aca54af4ed20bec699199dc1b62cf50825f7",
+      "upper": "3d6b2316bf0a9f8ca9fc699e0b9492a1809600282f3f4aeb9d04ad5799566da3"
+    },
+    "legacyPlacement": "mj02-v4",
+    "matchesArchived": {
+      "bim": true,
+      "mainPlan": true,
+      "model": true,
+      "upperPlan": true
+    },
+    "revision": "source-90eac743244b-f22dea78b4ec",
+    "sourceSha256": {
+      "exterior": "ed64ba03fdde8123fbf4527f3b22c2f434bbd342135bb1a05127289aa82cea6c",
+      "main": "a3cc4a79717de511ad46e8bcc0e3aca54af4ed20bec699199dc1b62cf50825f7",
+      "upper": "3d6b2316bf0a9f8ca9fc699e0b9492a1809600282f3f4aeb9d04ad5799566da3"
+    },
+    "workflow": "fresh-source-run"
+  }
+}

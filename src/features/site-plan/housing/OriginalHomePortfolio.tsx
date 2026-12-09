@@ -1,3 +1,4 @@
+import PortfolioGeneratorReview, { portfolioGeneratorReview } from './PortfolioGeneratorReview';
 import { PortfolioElevationReview, PortfolioSourceReview } from './PortfolioModelReview';
 import { findHome } from './originalDesigns';
 import { portfolioPlacementId, portfolioPlacementRevisionNote } from './portfolioPlacement';
@@ -22,7 +23,7 @@ const DESIGNS = [
 
 export default function OriginalHomePortfolio({ query, onChooseForLot }: { query: string; onChooseForLot?: (designId: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [selected, setSelected] = useState<{ id: SourceId; name: string; review?: true } | null>(null);
+  const [selected, setSelected] = useState<{ id: SourceId; name: string; review?: true; generator?: true } | null>(null);
   const active = selected && PORTFOLIO_FLOOR_PLANS[selected.id];
   const review = selected?.review && findHome(portfolioPlacementId(selected.id));
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -56,6 +57,10 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
                 <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`View 4K-width reference for ${name}`}>4K-width reference</a>
                 <a href={render} target="_blank" rel="noopener noreferrer" aria-label={`View 3D render for ${name}`}>{showsPlacedModel ? '4K placed-model render' : 'Earlier 4K study'}</a>
                 <a href={reference.source} target="_blank" rel="noopener noreferrer" aria-label={`Original source for ${name}`}>Source</a>
+                {portfolioGeneratorReview(id) && <button type="button" className="home-link" aria-label={`View generator outputs for ${name}`} onClick={() => {
+                  setSelected({ id, name, generator: true });
+                  dialog.current?.showModal();
+                }}>Verified generator outputs</button>}
                 {designId && onChooseForLot && (
                   <button type="button" className="home-link" aria-label={`Choose ${name} for a lot`} onClick={() => onChooseForLot(designId)}>Choose for a lot…</button>
                 )}
@@ -96,7 +101,13 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
         })}
       </div>
       <dialog className="portfolio-floor-dialog" ref={dialog} aria-labelledby="portfolio-floor-heading">
-        {selected && review ? <>
+        {selected?.generator ? <>
+          <header>
+            <h3 id="portfolio-floor-heading">{selected.name} · verified generator outputs</h3>
+            <button type="button" className="home-link" onClick={() => dialog.current?.close()}>Close</button>
+          </header>
+          <PortfolioGeneratorReview slug={selected.id} name={selected.name} />
+        </> : selected && review ? <>
           <header>
             <h3 id="portfolio-floor-heading">{selected.name} · placed model review</h3>
             <button type="button" className="home-link" onClick={() => dialog.current?.close()}>Close</button>

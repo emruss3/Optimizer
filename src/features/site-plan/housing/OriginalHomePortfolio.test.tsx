@@ -51,6 +51,24 @@ describe('original home portfolio', () => {
     expect(screen.getByText(/inward-facing door inside the right gabled mass/)).toBeInTheDocument();
     expect(screen.getByRole('link',{name:'Property drawing · Main level'})).toHaveAttribute('href',expect.stringContaining('/RTC3642336/'));
   });
+  it.each([
+    ['Warwick', 'Warwick Tudor', 'gh01', 'Warwick-generated.jpg', 'Warwick-model.ifc', 'gh01-v7'],
+    ['Gladeview', 'Gladeview Colonial', 'mj02', 'Gladeview-render.jpg', 'Gladeview.ifc', 'mj02-v4'],
+  ])('opens one verified generator revision for %s without changing placement', (query,name,slug,renderFile,ifc,legacy) => {
+    const {container} = render(<OriginalHomePortfolio query={query} />);
+    const dialog=container.querySelector('dialog')!;
+    dialog.showModal=vi.fn(() => dialog.setAttribute('open',''));
+    fireEvent.click(screen.getByRole('button',{name:`View generator outputs for ${name}`}));
+    const src=screen.getByRole('img',{name:`${name} façade from the source generator`}).getAttribute('src')!;
+    expect(src).toMatch(new RegExp(`/generator-reviews/${slug}/(?:archive|source)-[a-f0-9]+-[a-f0-9]+/${renderFile}$`));
+    const prefix=src.slice(0,src.lastIndexOf('/')+1);
+    expect(screen.getByRole('link',{name:'Download BIM (IFC)'})).toHaveAttribute('href',prefix+ifc);
+    expect(screen.getByRole('link',{name:'Download 3D model (GLB)'}).getAttribute('href')).toMatch(new RegExp(`^${prefix}.*\\.glb$`));
+    for(const floor of ['main','upper']) {
+      expect(screen.getByRole('img',{name:`${name} ${floor} floor plan from the source generator`}).getAttribute('src')).toContain(prefix);
+    }
+    expect(screen.getByText(new RegExp(`lot placement still uses ${legacy}`))).toBeInTheDocument();
+  });
   it('replaces the Hazel different-lot variant with both Hardeman listing drawings', () => {
     render(<OriginalHomePortfolio query="Hardeman" />);
     expect(screen.getByRole('link',{name:'Main level plan'})).toHaveAttribute('href',expect.stringContaining('3545968_52_1.jpg'));

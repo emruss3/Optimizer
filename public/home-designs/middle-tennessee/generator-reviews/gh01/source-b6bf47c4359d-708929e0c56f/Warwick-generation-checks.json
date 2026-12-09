@@ -1,0 +1,612 @@
+{
+  "status": "PASS",
+  "originalSourceResolution": "plan-entry-and-garage-aperture-kept-photo-only-upper-window",
+  "bim": {
+    "storeys": 2,
+    "hostedOpenings": 34,
+    "roofObjects": 13,
+    "tessellatedRepresentations": 205
+  },
+  "planEntry": {
+    "door": "M-8-1062",
+    "frontGlazing": "M-9-499",
+    "stoop": {
+      "wallYFt": -20.198473282442748,
+      "spanXFt": [
+        53.04778625954199,
+        56.875877862595416
+      ],
+      "depthFt": 2.92
+    },
+    "photoAdaptation": {
+      "part": "plan-front-glazing-vs-photo-entry",
+      "sourcePx": [
+        [
+          290,
+          283
+        ],
+        [
+          287,
+          359
+        ],
+        [
+          322,
+          358
+        ],
+        [
+          324,
+          284
+        ]
+      ],
+      "meshPx": [
+        [
+          310.51,
+          290.74
+        ],
+        [
+          306.88,
+          352.7
+        ],
+        [
+          336.21,
+          351.31
+        ],
+        [
+          339.13,
+          291.76
+        ]
+      ],
+      "rmsPx": 19.05,
+      "maxPx": 21.92,
+      "intentionalDifference": "Kept the photographed entry bay as fixed glazing per the governing floor plan; door turns onto the perpendicular return."
+    }
+  },
+  "originalPlanOpeningConflicts": [],
+  "photoOnlyOpenings": [
+    {
+      "id": "U-3-681",
+      "modeledWidthFt": 6.429155575349462,
+      "note": "Photo proportions fitted to the registered wall host. Depth and perspective correction are assumptions."
+    }
+  ],
+  "garageWindowAssembly": {
+    "roughWidthFt": 3.984732824427481,
+    "sashWidthFt": 8.79756333404439
+  },
+  "originalSourceEvidence": {
+    "entry": {
+      "id": "M-9-499",
+      "mainPlanGlazingPx": [
+        [
+          1005,
+          499
+        ],
+        [
+          1005,
+          558
+        ]
+      ],
+      "mainPlanSwingDoorPx": [
+        [
+          1022,
+          448
+        ],
+        [
+          1062,
+          448
+        ]
+      ],
+      "photoEntranceQuadPx": [
+        [
+          290,
+          283
+        ],
+        [
+          287,
+          359
+        ],
+        [
+          322,
+          358
+        ],
+        [
+          324,
+          284
+        ]
+      ],
+      "note": "The original plan shows front glazing and a separate inward door swing on the perpendicular return. The coordinated model retains both plan locations and adapts the photographic portal and roof around them."
+    },
+    "garageSide": {
+      "id": "M-3-292",
+      "note": "The approximately four-foot opening traced on the main plan is retained in the host wall. The wider three-sash assembly projects outside it, with boxed sidelights backed by the original wall. Neither source establishes the actual joinery; the bay is a design-study reconciliation."
+    },
+    "upperLiving": {
+      "id": "U-3-681",
+      "note": "The stacked upper front window is visible in the exterior photograph but there is no window mark at that face on the upper listing plan. The study adds it on the registered wall without changing room or floor boundaries."
+    },
+    "lowerLiving": {
+      "id": "M-11-672",
+      "note": "The plan rough opening is retained. Two narrow closures behind the projecting siding trim fit the slightly narrower photographed sash within that host opening."
+    }
+  },
+  "sourceLandmarkFits": [
+    {
+      "part": "M-11-672",
+      "sourcePx": [
+        [
+          186,
+          269
+        ],
+        [
+          186,
+          348
+        ],
+        [
+          254,
+          349
+        ],
+        [
+          253,
+          270
+        ]
+      ],
+      "meshPx": [
+        [
+          190.15,
+          267.77
+        ],
+        [
+          182.0,
+          349.99
+        ],
+        [
+          250.68,
+          347.42
+        ],
+        [
+          256.51,
+          271.56
+        ]
+      ],
+      "rmsPx": 4.09,
+      "maxPx": 4.47,
+      "unobstructedPaneCenters": 24,
+      "testedPaneCenters": 24
+    },
+    {
+      "part": "U-3-681",
+      "sourcePx": [
+        [
+          193,
+          189
+        ],
+        [
+          192,
+          241
+        ],
+        [
+          249,
+          246
+        ],
+        [
+          251,
+          193
+        ]
+      ],
+      "meshPx": [
+        [
+          191.05,
+          187.66
+        ],
+        [
+          185.69,
+          240.43
+        ],
+        [
+          244.2,
+          245.59
+        ],
+        [
+          248.23,
+          196.23
+        ]
+      ],
+      "rmsPx": 4.66,
+      "maxPx": 6.33,
+      "unobstructedPaneCenters": 18,
+      "testedPaneCenters": 18
+    },
+    {
+      "part": "M-3-292",
+      "sourcePx": [
+        [
+          577,
+          283
+        ],
+        [
+          575,
+          354
+        ],
+        [
+          625,
+          353
+        ],
+        [
+          626,
+          285
+        ]
+      ],
+      "meshPx": [
+        [
+          574.97,
+          282.01
+        ],
+        [
+          577.11,
+          355.4
+        ],
+        [
+          627.01,
+          351.43
+        ],
+        [
+          624.02,
+          285.61
+        ]
+      ],
+      "rmsPx": 2.36,
+      "maxPx": 2.55,
+      "unobstructedPaneCenters": 18,
+      "testedPaneCenters": 18
+    },
+    {
+      "part": "garage-dormer",
+      "sourcePx": [
+        [
+          533,
+          175
+        ],
+        [
+          533,
+          226
+        ],
+        [
+          628,
+          239
+        ],
+        [
+          628,
+          197
+        ]
+      ],
+      "meshPx": [
+        [
+          532.57,
+          172.54
+        ],
+        [
+          533.37,
+          223.89
+        ],
+        [
+          629.11,
+          240.98
+        ],
+        [
+          627.08,
+          198.66
+        ]
+      ],
+      "rmsPx": 2.21,
+      "maxPx": 2.5,
+      "unobstructedPaneCenters": 30,
+      "testedPaneCenters": 30
+    },
+    {
+      "part": "court-gable-light",
+      "sourcePx": [
+        [
+          424,
+          193
+        ],
+        [
+          424,
+          242
+        ],
+        [
+          438,
+          239
+        ],
+        [
+          438,
+          188
+        ]
+      ],
+      "meshPx": [
+        [
+          424.53,
+          192.38
+        ],
+        [
+          423.47,
+          241.82
+        ],
+        [
+          437.56,
+          239.36
+        ],
+        [
+          438.42,
+          188.37
+        ]
+      ],
+      "rmsPx": 0.63,
+      "maxPx": 0.82
+    },
+    {
+      "part": "brick-lintel",
+      "sourcePx": [
+        [
+          275,
+          275
+        ],
+        [
+          337,
+          277
+        ]
+      ],
+      "meshPx": [
+        [
+          275.05,
+          274.27
+        ],
+        [
+          348.59,
+          278.31
+        ]
+      ],
+      "rmsPx": 8.26,
+      "maxPx": 11.66
+    },
+    {
+      "part": "entry-return-roof",
+      "sourcePx": [
+        [
+          354,
+          269
+        ],
+        [
+          374,
+          272
+        ],
+        [
+          386,
+          243
+        ]
+      ],
+      "meshPx": [
+        [
+          354.0,
+          269.0
+        ],
+        [
+          374.0,
+          272.0
+        ],
+        [
+          386.0,
+          243.0
+        ]
+      ],
+      "rmsPx": 0.0,
+      "maxPx": 0.0
+    },
+    {
+      "part": "living-ridge-and-eave",
+      "sourcePx": [
+        [
+          234,
+          108
+        ],
+        [
+          352,
+          267
+        ]
+      ],
+      "meshPx": [
+        [
+          234.0,
+          108.0
+        ],
+        [
+          352.0,
+          267.0
+        ]
+      ],
+      "rmsPx": 0.0,
+      "maxPx": 0.0
+    },
+    {
+      "part": "garage-ridge",
+      "sourcePx": [
+        [
+          430,
+          145
+        ]
+      ],
+      "meshPx": [
+        [
+          430.0,
+          145.0
+        ]
+      ],
+      "rmsPx": 0.0,
+      "maxPx": 0.0
+    }
+  ],
+  "entryRoofSpanFt": 9.843490983368337,
+  "stackedClearGapFt": 3.438,
+  "projectedStackedGapPx": 22.12,
+  "sourceStackedGapPx": 23,
+  "checkedOpenings": 34,
+  "checkedFloorPlans": 2,
+  "upperOutsideMainSf": 0,
+  "dormer": {
+    "glassWidthFt": 17.951736410009108,
+    "glassHeightFt": 5.463924933606247
+  },
+  "dormerFaceSpanFt": 18.587346824231254,
+  "roofPeaksFt": {
+    "living": 30.784610062446493,
+    "garage": 25.298967761943345
+  },
+  "popouts": [
+    {
+      "opening": "M-3-292",
+      "depthFt": 1.6499976455282734
+    },
+    {
+      "opening": "M-11-672",
+      "depthFt": 1.480002298454643
+    }
+  ],
+  "entryCanopyDepthFt": 1.4499983449238272,
+  "drivewayAtGarageFt": [
+    58.88916030534351,
+    83.1671755725191
+  ],
+  "verifiedSashes": [
+    {
+      "id": "M-11-672",
+      "style": "divided-light casement",
+      "columns": 3,
+      "roughWidthFt": 7.4885496183206115,
+      "widthFt": 6.938618096154492,
+      "heightFt": 8.608086561640908
+    },
+    {
+      "id": "U-3-681",
+      "style": "divided-light casement",
+      "columns": 3,
+      "roughWidthFt": 6.429155575349462,
+      "widthFt": 6.429155575349462,
+      "heightFt": 6.222750125594276
+    },
+    {
+      "id": "M-3-292",
+      "style": "divided-light casement",
+      "columns": 3,
+      "roughWidthFt": 3.984732824427481,
+      "widthFt": 8.79756333404439,
+      "heightFt": 7.111522338347111
+    }
+  ],
+  "centerReturnRiseFt": 5.17,
+  "dormerProjectedWidthPx": 97.04,
+  "dormerSourceWidthPx": 95,
+  "individuallyVerifiedGlazing": [
+    {
+      "id": "M-3-292",
+      "individualGlassPanes": 18,
+      "sourceConfidence": "readable in source"
+    },
+    {
+      "id": "M-8-1062",
+      "individualGlassPanes": 8,
+      "sourceConfidence": "Location and orientation traced from main plan; photo does not show the return door joinery directly"
+    },
+    {
+      "id": "M-9-499",
+      "individualGlassPanes": 8,
+      "sourceConfidence": "Plan-traced front glazing; pane pattern is a fa\u00e7ade adaptation"
+    },
+    {
+      "id": "M-11-672",
+      "individualGlassPanes": 24,
+      "sourceConfidence": "readable in source"
+    },
+    {
+      "id": "U-3-681",
+      "individualGlassPanes": 18,
+      "sourceConfidence": "readable in source"
+    },
+    {
+      "id": "garage-dormer",
+      "individualGlassPanes": 30,
+      "sourceConfidence": "readable in source"
+    },
+    {
+      "id": "court-gable-light",
+      "individualGlassPanes": 6,
+      "sourceConfidence": "Three horizontal levels in the photographic garage gable light; front gable quad explicitly marked"
+    }
+  ],
+  "photoProjection": [
+    {
+      "feature": "livingLower",
+      "sourceBoxPx": [
+        186,
+        269,
+        254,
+        349
+      ],
+      "projectedBoxPx": [
+        181.82,
+        267.77,
+        256.51,
+        349.99
+      ],
+      "centroidOffsetPx": 0.84
+    },
+    {
+      "feature": "livingUpper",
+      "sourceBoxPx": [
+        192,
+        189,
+        251,
+        246
+      ],
+      "projectedBoxPx": [
+        185.52,
+        187.66,
+        248.23,
+        245.65
+      ],
+      "centroidOffsetPx": 4.7
+    },
+    {
+      "feature": "garageSide",
+      "sourceBoxPx": [
+        575,
+        283,
+        626,
+        354
+      ],
+      "projectedBoxPx": [
+        574.36,
+        282.01,
+        627.01,
+        355.4
+      ],
+      "centroidOffsetPx": 0.28
+    },
+    {
+      "feature": "dormerGlass",
+      "sourceBoxPx": [
+        533,
+        175,
+        628,
+        239
+      ],
+      "projectedBoxPx": [
+        532.07,
+        172.54,
+        629.11,
+        241.04
+      ],
+      "centroidOffsetPx": 0.23
+    }
+  ],
+  "garageDepthFt": 21.916030534351147,
+  "statement": "Verification uses re-imported GLB mesh and fresh SVG outputs. Source is a registered design study, not a survey."
+}

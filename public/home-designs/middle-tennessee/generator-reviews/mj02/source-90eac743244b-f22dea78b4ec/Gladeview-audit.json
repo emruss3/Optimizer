@@ -1,0 +1,243 @@
+{
+  "status": "PASS",
+  "ifc": {
+    "storeys": 2,
+    "hostedOpenings": 15,
+    "roofObjects": 8,
+    "roofInterfaceLinks": 90,
+    "tessellatedRepresentations": 216
+  },
+  "planOpeningCount": 15,
+  "garageDoorPlanWidthFt": 16,
+  "sourceFits": {
+    "study": {
+      "mesh": [
+        [
+          657.83,
+          702.84
+        ],
+        [
+          393.99,
+          470.74
+        ]
+      ],
+      "photo": [
+        [
+          652,
+          697
+        ],
+        [
+          392,
+          473
+        ]
+      ],
+      "edgesRmsPx": 4.39
+    },
+    "bedroom4": {
+      "mesh": [
+        [
+          656.51,
+          701.95
+        ],
+        [
+          245.18,
+          322.85
+        ]
+      ],
+      "photo": [
+        [
+          652,
+          697
+        ],
+        [
+          242,
+          324
+        ]
+      ],
+      "edgesRmsPx": 3.75
+    },
+    "storage": {
+      "mesh": [
+        [
+          524.24,
+          549.66
+        ],
+        [
+          251.01,
+          295.29
+        ]
+      ],
+      "photo": [
+        [
+          510,
+          538
+        ],
+        [
+          249,
+          296
+        ]
+      ],
+      "edgesRmsPx": 9.26
+    },
+    "bedroom3": {
+      "mesh": [
+        [
+          191.09,
+          219.94
+        ],
+        [
+          250.2,
+          275.97
+        ]
+      ],
+      "photo": [
+        [
+          180,
+          213
+        ],
+        [
+          249,
+          278
+        ]
+      ],
+      "edgesRmsPx": 6.65
+    },
+    "garageRoof": {
+      "mesh": [
+        302.0,
+        245.0
+      ],
+      "photo": [
+        303,
+        245
+      ],
+      "rmsPeakPx": 1.0
+    },
+    "rightGable": {
+      "mesh": [
+        682.0,
+        140.0
+      ],
+      "photo": [
+        681,
+        141
+      ],
+      "rmsPeakPx": 1.41
+    },
+    "rearGable": {
+      "mesh": [
+        629.0,
+        126.0
+      ],
+      "photo": [
+        629,
+        126
+      ],
+      "rmsPeakPx": 0.0
+    },
+    "leftRoofReimported": {
+      "eaveLeft": {
+        "meshPx": [
+          139.0,
+          226.0
+        ],
+        "photoPx": [
+          139,
+          226
+        ],
+        "residualPx": 0.0
+      },
+      "eaveMerge": {
+        "meshPx": [
+          460.0,
+          229.0
+        ],
+        "photoPx": [
+          460,
+          229
+        ],
+        "residualPx": 0.0
+      },
+      "ridgeLeft": {
+        "meshPx": [
+          251.0,
+          186.0
+        ],
+        "photoPx": [
+          251,
+          186
+        ],
+        "residualPx": 0.0
+      },
+      "ridgeMerge": {
+        "meshPx": [
+          516.0,
+          188.0
+        ],
+        "photoPx": [
+          516,
+          188
+        ],
+        "residualPx": 0.0
+      }
+    },
+    "trimEdgesReimported": {
+      "garage": {
+        "checkedLandmarks": 12,
+        "maxProjectionErrorPx": 0.0
+      },
+      "front": {
+        "checkedLandmarks": 9,
+        "maxProjectionErrorPx": 0.0
+      },
+      "rear": {
+        "checkedLandmarks": 9,
+        "maxProjectionErrorPx": 0.0
+      },
+      "left": {
+        "checkedLandmarks": 6,
+        "maxProjectionErrorPx": 0.0
+      },
+      "porch": {
+        "checkedLandmarks": 6,
+        "maxProjectionErrorPx": 0.0
+      }
+    },
+    "roofVisibilityReimported": {
+      "Main long hipped roof front gutter": 3,
+      "Back overlapping front gable roof fascia": 5,
+      "Right front gable roof corner rain leader": 2,
+      "Right front gable roof rake peak trim": 1,
+      "Right front gable roof soffit": 4
+    }
+  },
+  "sourceNotes": {
+    "scale": "Main floor traced from a 16-foot nominal two-car opening. Upper width registration matches exterior sidewalls. Aligning upper bedroom 4 to the main study also aligns the two stair runs in depth.",
+    "door": "Original entry location, orientation and width control. Photo apron and trim may project, but the entry opening is not moved to the edge of the porch.",
+    "roof": "Garage clipped-gable, overlapping right gables and the left low roof are taken from the published exterior photo. Side/rear roof junctions remain review assumptions.",
+    "source": "The camera is fitted to garage and house corners, not a survey. Unseen openings are drawn only where marked on the plans."
+  },
+  "roofInterfaceRoundtrip": {
+    "runs": 30,
+    "continuousSeams": 105,
+    "plumbWallReturns": 30,
+    "threeDimensionalToleranceFt": 0.003,
+    "ridgeAndValleyJoins": 6,
+    "sharedCorners": 28
+  },
+  "glbRoundtrip": "PASS",
+  "registeredFloorPlans": 2,
+  "roundtripHostedOpenings": 15,
+  "sourceFiles": {
+    "exterior": "ed64ba03fdde8123fbf4527f3b22c2f434bbd342135bb1a05127289aa82cea6c",
+    "main": "a3cc4a79717de511ad46e8bcc0e3aca54af4ed20bec699199dc1b62cf50825f7",
+    "upper": "3d6b2316bf0a9f8ca9fc699e0b9492a1809600282f3f4aeb9d04ad5799566da3"
+  },
+  "areaStudy": {
+    "grossPlatesSf": 3126.7,
+    "garagePlateSf": 459.9,
+    "grossLessGarageSf": 2666.7,
+    "listingFinishedSf": 2641,
+    "method": "Scaled exterior plates less nominal garage; no measurement certification or option reconciliation."
+  }
+}

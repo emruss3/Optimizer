@@ -1,0 +1,70 @@
+{
+  "warwick": {
+    "name": "Warwick Tudor",
+    "catalog": "gh01-v7",
+    "source": "warwick-source/warwick-source-annotations.json",
+    "intake": "warwick-source/intake.py",
+    "renderOptions": ["--render-width", "--render-samples"],
+    "outputs": {
+      "geometry": "Warwick-generated-geometry.json",
+      "bim": "Warwick-model.ifc",
+      "model": "Warwick-generated.glb",
+      "facade": "Warwick-generated.jpg",
+      "mainPlan": "Warwick-main-plan.svg",
+      "upperPlan": "Warwick-upper-plan.svg",
+      "audit": "Warwick-generation-checks.json"
+    },
+    "auditFields": ["status", "checkedFloorPlans", "checkedOpenings"],
+    "catalogIsSourceOutput": false,
+    "stages": ["warwick-source/glazing_layout.py", "warwick-source/model.py", "warwick-source/verify.py", "warwick-source/render_warwick.py", "warwick-source/warwick_finish.py"],
+    "regressions": ["plan-controlled return entry", "dormer span and reflections", "independent projecting sashes", "divided lights", "roof, material, and driveway continuity"]
+  },
+  "gladeview": {
+    "name": "Gladeview Colonial",
+    "catalog": "mj02-v4",
+    "source": "gladeview-source/profile.json",
+    "intake": "gladeview-source/intake.py",
+    "renderOptions": ["--width", "--samples"],
+    "outputs": {
+      "geometry": "Gladeview-geometry.json",
+      "bim": "Gladeview.ifc",
+      "model": "Gladeview.glb",
+      "facade": "Gladeview-render.jpg",
+      "mainPlan": "Gladeview-main-plan.svg",
+      "upperPlan": "Gladeview-upper-plan.svg",
+      "audit": "Gladeview-audit.json"
+    },
+    "auditFields": ["glbRoundtrip", "registeredFloorPlans", "roundtripHostedOpenings"],
+    "catalogIsSourceOutput": false,
+    "stages": ["gladeview-source/roof_edges.py", "gladeview-source/model.py", "gladeview-source/roundtrip.py", "gladeview-source/landscape.py"],
+    "regressions": ["roof, ridge, fascia, soffit, and wall edge connections", "plumb walls", "sectional garage door", "site-view light and landscape"]
+  },
+  "harpeth": {
+    "name": "Harpeth Manor",
+    "catalog": "br02-v9",
+    "baseline": "br02-v5",
+    "stages": ["portfolio/build_cross_gable_roof.py", "portfolio/harpeth_cross_gables.json", "portfolio/build_street_joinery.py", "portfolio/harpeth_street_joinery.json", "portfolio/build_harpeth_front_details.py", "portfolio/harpeth_front_details.json", "portfolio/verify_harpeth_front_details.py"],
+    "regressions": ["shared roof and soffit edges", "three upper openings with six sashes and 36 panes", "full-depth entry", "right gable brick motif"]
+  },
+  "hardeman": {
+    "name": "Hardeman Revival",
+    "catalog": "fr02-v5",
+    "baseline": "fr02-v4",
+    "stages": ["portfolio/rebuild_hardeman_plumb.py", "portfolio/audit_wall_plumb.py"],
+    "regressions": ["plumb front walls", "unchanged porch, rear garage, and thresholds"]
+  },
+  "conar": {
+    "name": "Conar Corner House",
+    "catalog": "fr01-v5",
+    "baseline": "fr01-v4",
+    "stages": ["portfolio/rebuild_conar.py", "portfolio/refine_conar_reference.py", "portfolio/conar_plumb_replay.py"],
+    "regressions": ["front entry canopy", "sash and casement details", "upper gable rakes and soffits", "plumb-wall trial separate from the published v5"]
+  },
+  "lockwood": {
+    "name": "Lockwood Gables",
+    "catalog": "br01-v6",
+    "baseline": "br01-v5",
+    "stages": ["portfolio/lockwood_reference_profile.json", "portfolio/replay_lockwood_reference.py", "portfolio/verify_lockwood_reference.py"],
+    "regressions": ["reference-matched panes", "both gable-to-soffit returns", "centered covered two-leaf entry"]
+  }
+}

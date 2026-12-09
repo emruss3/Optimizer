@@ -1,0 +1,4145 @@
+{
+  "schema": 1,
+  "project": "Warwick",
+  "status": "assumption-based-design-study",
+  "sourceManifest": [
+    {
+      "role": "main",
+      "sha256": "b560f823a25b8340902f58e314c6b11d08a42d57da7f64f61e111e1b730b6d9a",
+      "size": [
+        1536,
+        1024
+      ]
+    },
+    {
+      "role": "upper",
+      "sha256": "e381a1de759dae7ad52fca40c74a8e7af34535237a653bae962422f89465c1d2",
+      "size": [
+        1557,
+        1010
+      ]
+    },
+    {
+      "role": "photo",
+      "sha256": "873ee67e42636f98f981de34def853dae42969843da1b0cfdbe130196b437f1b",
+      "size": [
+        576,
+        429
+      ]
+    }
+  ],
+  "levels": [
+    {
+      "id": "main",
+      "outlineFt": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          83.2671755725191,
+          0.0
+        ],
+        [
+          83.2671755725191,
+          -5.4961832061068705
+        ],
+        [
+          84.29770992366413,
+          -5.4961832061068705
+        ],
+        [
+          84.29770992366413,
+          -16.35114503816794
+        ],
+        [
+          83.2671755725191,
+          -16.35114503816794
+        ],
+        [
+          83.2671755725191,
+          -21.916030534351147
+        ],
+        [
+          58.80916030534351,
+          -21.916030534351147
+        ],
+        [
+          58.80916030534351,
+          -20.198473282442748
+        ],
+        [
+          52.41984732824428,
+          -20.198473282442748
+        ],
+        [
+          52.41984732824428,
+          -33.18320610687023
+        ],
+        [
+          53.93129770992367,
+          -33.18320610687023
+        ],
+        [
+          53.93129770992367,
+          -48.641221374045806
+        ],
+        [
+          6.114503816793894,
+          -48.641221374045806
+        ],
+        [
+          6.114503816793894,
+          -47.81679389312977
+        ],
+        [
+          -9.34351145038168,
+          -47.81679389312977
+        ],
+        [
+          -9.34351145038168,
+          -30.641221374045802
+        ],
+        [
+          13.877862595419849,
+          -30.641221374045802
+        ],
+        [
+          13.877862595419849,
+          -13.740458015267176
+        ],
+        [
+          0.0,
+          -13.740458015267176
+        ]
+      ],
+      "baseFt": 0,
+      "topFt": 10,
+      "wallTopFt": 9.28,
+      "grossStudySf": 3170.2855311462044
+    },
+    {
+      "id": "upper",
+      "outlineFt": [
+        [
+          14.01526717557252,
+          -1.8041221374045562
+        ],
+        [
+          39.333435114503835,
+          -1.8041221374045562
+        ],
+        [
+          39.333435114503835,
+          -27.065267175572515
+        ],
+        [
+          51.30824427480919,
+          -27.065267175572515
+        ],
+        [
+          51.30824427480919,
+          -47.76458015267177
+        ],
+        [
+          5.689923664122134,
+          -47.76458015267177
+        ],
+        [
+          5.689923664122134,
+          -30.657709923664125
+        ],
+        [
+          14.01526717557252,
+          -30.657709923664125
+        ]
+      ],
+      "baseFt": 10,
+      "topFt": 20.05,
+      "wallTopFt": 20.05,
+      "grossStudySf": 1553.9254882932255
+    }
+  ],
+  "datumPolicy": "Main listing plan scaled by nominal 18 ft two-car garage opening. Upper fit by reviewed stair landmarks. Photo is uncalibrated.",
+  "wallFt": 0.48,
+  "slabFt": 0.72,
+  "openingSourceConflicts": [],
+  "photoOnlyOpenings": [
+    {
+      "id": "U-3-681",
+      "modeledWidthFt": 6.429155575349462,
+      "note": "Photo proportions fitted to the registered wall host. Depth and perspective correction are assumptions."
+    }
+  ],
+  "sourceEvidence": {
+    "entry": {
+      "id": "M-9-499",
+      "mainPlanGlazingPx": [
+        [
+          1005,
+          499
+        ],
+        [
+          1005,
+          558
+        ]
+      ],
+      "mainPlanSwingDoorPx": [
+        [
+          1022,
+          448
+        ],
+        [
+          1062,
+          448
+        ]
+      ],
+      "photoEntranceQuadPx": [
+        [
+          290,
+          283
+        ],
+        [
+          287,
+          359
+        ],
+        [
+          322,
+          358
+        ],
+        [
+          324,
+          284
+        ]
+      ],
+      "note": "The original plan shows front glazing and a separate inward door swing on the perpendicular return. The coordinated model retains both plan locations and adapts the photographic portal and roof around them."
+    },
+    "garageSide": {
+      "id": "M-3-292",
+      "note": "The approximately four-foot opening traced on the main plan is retained in the host wall. The wider three-sash assembly projects outside it, with boxed sidelights backed by the original wall. Neither source establishes the actual joinery; the bay is a design-study reconciliation."
+    },
+    "upperLiving": {
+      "id": "U-3-681",
+      "note": "The stacked upper front window is visible in the exterior photograph but there is no window mark at that face on the upper listing plan. The study adds it on the registered wall without changing room or floor boundaries."
+    },
+    "lowerLiving": {
+      "id": "M-11-672",
+      "note": "The plan rough opening is retained. Two narrow closures behind the projecting siding trim fit the slightly narrower photographed sash within that host opening."
+    }
+  },
+  "openingAuthority": "plan-entry-photo-window-study",
+  "openings": [
+    {
+      "id": "M-0-268",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 26.0,
+      "spanPx": 41.0,
+      "offsetFt": 1.786259541984733,
+      "widthFt": 2.816793893129771,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-0-390",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 148.0,
+      "spanPx": 41.0,
+      "offsetFt": 10.16793893129771,
+      "widthFt": 2.816793893129771,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-0-503",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 261.0,
+      "spanPx": 39.0,
+      "offsetFt": 17.931297709923665,
+      "widthFt": 2.6793893129770994,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-0-618",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 376.0,
+      "spanPx": 41.0,
+      "offsetFt": 25.83206106870229,
+      "widthFt": 2.816793893129771,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-0-745",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 503.0,
+      "spanPx": 40.0,
+      "offsetFt": 34.55725190839695,
+      "widthFt": 2.7480916030534353,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-0-876",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 634.0,
+      "spanPx": 41.0,
+      "offsetFt": 43.55725190839695,
+      "widthFt": 2.816793893129771,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-0-1066",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 824.0,
+      "spanPx": 41.0,
+      "offsetFt": 56.61068702290076,
+      "widthFt": 2.816793893129771,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-0-1296",
+      "wall": 0,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 1054.0,
+      "spanPx": 41.0,
+      "offsetFt": 72.41221374045801,
+      "widthFt": 2.816793893129771,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-3-292",
+      "wall": 3,
+      "sillFt": 1.378586078921554,
+      "heightFt": 7.111522338347111,
+      "kind": "window",
+      "evidence": "Plan-traced rough opening with a separate projecting sash assembly fitted to the reference photo.",
+      "story": 0,
+      "alongWallPx": 58.0,
+      "spanPx": 58.0,
+      "offsetFt": 3.984732824427481,
+      "widthFt": 3.984732824427481,
+      "projectionFt": 1.65,
+      "sash": {
+        "style": "divided-light casement",
+        "columns": 3,
+        "rows": null,
+        "mullionFt": 0.108,
+        "railFraction": 0.74
+      },
+      "referenceFeature": "garageSide",
+      "apparentPhotoRatio": 0.7142857142857143,
+      "popout": {
+        "depthFt": 1.65,
+        "sideTrimFt": 0.5156204839012518,
+        "baseFt": 0.28,
+        "capFromOpeningHeadFt": 2.567478250019276,
+        "capProjectionFt": 2.01,
+        "finish": "siding"
+      },
+      "projectingSash": {
+        "offsetFt": 1.381778014115426,
+        "widthFt": 8.79756333404439,
+        "heightFt": 7.111522338347111,
+        "sillFt": 1.378586078921554
+      }
+    },
+    {
+      "id": "M-6-1141",
+      "wall": 6,
+      "sillFt": 0,
+      "heightFt": 7.8,
+      "kind": "door",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 51.0,
+      "spanPx": 262.0,
+      "offsetFt": 3.50381679389313,
+      "widthFt": 18.0,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-9-499",
+      "wall": 9,
+      "sillFt": 0.57,
+      "heightFt": 7.87,
+      "kind": "window",
+      "evidence": "Three-line glazing mark on the main plan. Sill and head are photo-guided study dimensions, not measured heights.",
+      "story": 0,
+      "alongWallPx": 51.0,
+      "spanPx": 58.99999999999999,
+      "offsetFt": 3.50381679389313,
+      "widthFt": 4.0534351145038165,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-11-672",
+      "wall": 11,
+      "sillFt": 1.6609261481513482,
+      "heightFt": 8.608086561640908,
+      "kind": "window",
+      "evidence": "Plan-traced rough opening with a separate projecting sash assembly fitted to the reference photo.",
+      "story": 0,
+      "alongWallPx": 35.0,
+      "spanPx": 109.0,
+      "offsetFt": 2.404580152671756,
+      "widthFt": 7.4885496183206115,
+      "projectionFt": 1.48,
+      "raisedHostTopFt": 10.649012709792258,
+      "sash": {
+        "style": "divided-light casement",
+        "columns": 3,
+        "rows": null,
+        "mullionFt": 0.108,
+        "railFraction": 0.76
+      },
+      "referenceFeature": "livingLower",
+      "apparentPhotoRatio": 0.7777777777777778,
+      "popout": {
+        "depthFt": 1.48,
+        "sideTrimFt": 2.478077891483747,
+        "baseFt": 0.28,
+        "capFromOpeningHeadFt": 1.785916773237032,
+        "capProjectionFt": 1.8399999999999999,
+        "finish": "siding"
+      },
+      "projectingSash": {
+        "offsetFt": 2.6795459137548114,
+        "widthFt": 6.938618096154492,
+        "heightFt": 8.608086561640908,
+        "sillFt": 1.6609261481513482
+      }
+    },
+    {
+      "id": "M-12-859",
+      "wall": 12,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 122.00000000000001,
+      "spanPx": 46.0,
+      "offsetFt": 8.381679389312978,
+      "widthFt": 3.1603053435114505,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-12-642",
+      "wall": 12,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 341.0,
+      "spanPx": 44.0,
+      "offsetFt": 23.427480916030536,
+      "widthFt": 3.0229007633587788,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-12-520",
+      "wall": 12,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 452.0,
+      "spanPx": 55.0,
+      "offsetFt": 31.05343511450382,
+      "widthFt": 3.7786259541984735,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-12-436",
+      "wall": 12,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 543.0,
+      "spanPx": 48.0,
+      "offsetFt": 37.30534351145038,
+      "widthFt": 3.2977099236641223,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-12-366",
+      "wall": 12,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 621.0,
+      "spanPx": 40.0,
+      "offsetFt": 42.66412213740458,
+      "widthFt": 2.7480916030534353,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-14-130",
+      "wall": 14,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 155.0,
+      "spanPx": 46.0,
+      "offsetFt": 10.648854961832061,
+      "widthFt": 3.1603053435114505,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-14-273",
+      "wall": 14,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 14.0,
+      "spanPx": 44.0,
+      "offsetFt": 0.9618320610687023,
+      "widthFt": 3.0229007633587788,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-15-673",
+      "wall": 15,
+      "sillFt": 2.2,
+      "heightFt": 5.4,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 65.0,
+      "spanPx": 112.0,
+      "offsetFt": 4.465648854961833,
+      "widthFt": 7.694656488549619,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-16-128",
+      "wall": 16,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 22.0,
+      "spanPx": 46.0,
+      "offsetFt": 1.5114503816793894,
+      "widthFt": 3.1603053435114505,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-16-345",
+      "wall": 16,
+      "sillFt": 3,
+      "heightFt": 4.3,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 239.00000000000003,
+      "spanPx": 40.0,
+      "offsetFt": 16.419847328244277,
+      "widthFt": 2.7480916030534353,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-17-458",
+      "wall": 17,
+      "sillFt": 0,
+      "heightFt": 7.6,
+      "kind": "door",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 91.0,
+      "spanPx": 51.0,
+      "offsetFt": 6.251908396946565,
+      "widthFt": 3.50381679389313,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-17-518",
+      "wall": 17,
+      "sillFt": 2.4,
+      "heightFt": 5.35,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 11.0,
+      "spanPx": 71.0,
+      "offsetFt": 0.7557251908396947,
+      "widthFt": 4.877862595419847,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-19-205",
+      "wall": 19,
+      "sillFt": 2.4,
+      "heightFt": 5.35,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 0,
+      "alongWallPx": 41.0,
+      "spanPx": 108.0,
+      "offsetFt": 2.816793893129771,
+      "widthFt": 7.419847328244275,
+      "projectionFt": 0
+    },
+    {
+      "id": "U-0-390",
+      "wall": 0,
+      "sillFt": 2.4,
+      "heightFt": 5,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 35.690000000000005,
+      "spanPx": 46.48,
+      "offsetFt": 2.4519847328244277,
+      "widthFt": 3.1932824427480915,
+      "projectionFt": 0
+    },
+    {
+      "id": "U-0-499",
+      "wall": 0,
+      "sillFt": 2.4,
+      "heightFt": 5,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 126.16,
+      "spanPx": 45.65,
+      "offsetFt": 8.667480916030534,
+      "widthFt": 3.136259541984733,
+      "projectionFt": 0
+    },
+    {
+      "id": "U-3-681",
+      "wall": 3,
+      "sillFt": 3.7072498744057256,
+      "heightFt": 6.222750125594276,
+      "kind": "window",
+      "evidence": "Photo proportions fitted to the registered wall host. Depth and perspective correction are assumptions.",
+      "story": 1,
+      "alongWallPx": 92.96,
+      "spanPx": 83.83,
+      "sourcePhotoOnly": true,
+      "offsetFt": 9.052216105455042,
+      "widthFt": 6.429155575349462,
+      "projectionFt": 0,
+      "sash": {
+        "style": "divided-light casement",
+        "columns": 3,
+        "rows": 3,
+        "mullionFt": 0.175,
+        "railFraction": 0.56
+      },
+      "referenceFeature": "livingUpper",
+      "apparentPhotoRatio": 1.0925925925925926
+    },
+    {
+      "id": "U-4-460",
+      "wall": 4,
+      "sillFt": 2.5,
+      "heightFt": 4.7,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 402.55,
+      "spanPx": 46.48,
+      "offsetFt": 27.65610687022901,
+      "widthFt": 3.1932824427480915,
+      "projectionFt": 0
+    },
+    {
+      "id": "U-4-591",
+      "wall": 4,
+      "sillFt": 2.5,
+      "heightFt": 4.7,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 294.65000000000003,
+      "spanPx": 45.65,
+      "offsetFt": 20.24312977099237,
+      "widthFt": 3.136259541984733,
+      "projectionFt": 0
+    },
+    {
+      "id": "U-4-810",
+      "wall": 4,
+      "sillFt": 2.5,
+      "heightFt": 4.7,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 112.88,
+      "spanPx": 45.65,
+      "offsetFt": 7.755114503816794,
+      "widthFt": 3.136259541984733,
+      "projectionFt": 0
+    },
+    {
+      "id": "U-5-767",
+      "wall": 5,
+      "sillFt": 3,
+      "heightFt": 4,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 95.45,
+      "spanPx": 41.5,
+      "offsetFt": 6.55763358778626,
+      "widthFt": 2.851145038167939,
+      "projectionFt": 0
+    },
+    {
+      "id": "U-7-416",
+      "wall": 7,
+      "sillFt": 2.7,
+      "heightFt": 4.8,
+      "kind": "window",
+      "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+      "story": 1,
+      "alongWallPx": 97.11,
+      "spanPx": 82.17,
+      "offsetFt": 6.6716793893129775,
+      "widthFt": 5.64526717557252,
+      "projectionFt": 0
+    },
+    {
+      "id": "M-8-1062",
+      "wall": 8,
+      "sillFt": 0,
+      "heightFt": 8.1,
+      "kind": "door",
+      "story": 0,
+      "alongWallPx": 36,
+      "spanPx": 40,
+      "evidence": "Inward swing on the perpendicular return of the main plan, traced at x1022\u20131062 against the y448 wall line.",
+      "offsetFt": 2.4732824427480917,
+      "widthFt": 2.7480916030534353,
+      "projectionFt": 0,
+      "sash": {
+        "style": "recessed glazed door with fixed transom",
+        "columns": 2,
+        "railFraction": 0.78
+      }
+    }
+  ],
+  "elevations": [
+    {
+      "story": 0,
+      "wall": 0,
+      "a": [
+        0.0,
+        0.0
+      ],
+      "b": [
+        83.2671755725191,
+        0.0
+      ],
+      "lengthFt": 83.2671755725191,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-0-268",
+          "wall": 0,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 26.0,
+          "spanPx": 41.0,
+          "offsetFt": 1.786259541984733,
+          "widthFt": 2.816793893129771,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-0-390",
+          "wall": 0,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 148.0,
+          "spanPx": 41.0,
+          "offsetFt": 10.16793893129771,
+          "widthFt": 2.816793893129771,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-0-503",
+          "wall": 0,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 261.0,
+          "spanPx": 39.0,
+          "offsetFt": 17.931297709923665,
+          "widthFt": 2.6793893129770994,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-0-618",
+          "wall": 0,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 376.0,
+          "spanPx": 41.0,
+          "offsetFt": 25.83206106870229,
+          "widthFt": 2.816793893129771,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-0-745",
+          "wall": 0,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 503.0,
+          "spanPx": 40.0,
+          "offsetFt": 34.55725190839695,
+          "widthFt": 2.7480916030534353,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-0-876",
+          "wall": 0,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 634.0,
+          "spanPx": 41.0,
+          "offsetFt": 43.55725190839695,
+          "widthFt": 2.816793893129771,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-0-1066",
+          "wall": 0,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 824.0,
+          "spanPx": 41.0,
+          "offsetFt": 56.61068702290076,
+          "widthFt": 2.816793893129771,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-0-1296",
+          "wall": 0,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 1054.0,
+          "spanPx": 41.0,
+          "offsetFt": 72.41221374045801,
+          "widthFt": 2.816793893129771,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 0,
+      "wall": 1,
+      "a": [
+        83.2671755725191,
+        0.0
+      ],
+      "b": [
+        83.2671755725191,
+        -5.4961832061068705
+      ],
+      "lengthFt": 5.4961832061068705,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": []
+    },
+    {
+      "story": 0,
+      "wall": 2,
+      "a": [
+        83.2671755725191,
+        -5.4961832061068705
+      ],
+      "b": [
+        84.29770992366413,
+        -5.4961832061068705
+      ],
+      "lengthFt": 1.030534351145036,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": []
+    },
+    {
+      "story": 0,
+      "wall": 3,
+      "a": [
+        84.29770992366413,
+        -5.4961832061068705
+      ],
+      "b": [
+        84.29770992366413,
+        -16.35114503816794
+      ],
+      "lengthFt": 10.854961832061068,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-3-292",
+          "wall": 3,
+          "sillFt": 1.378586078921554,
+          "heightFt": 7.111522338347111,
+          "kind": "window",
+          "evidence": "Plan-traced rough opening with a separate projecting sash assembly fitted to the reference photo.",
+          "story": 0,
+          "alongWallPx": 58.0,
+          "spanPx": 58.0,
+          "offsetFt": 3.984732824427481,
+          "widthFt": 3.984732824427481,
+          "projectionFt": 1.65,
+          "sash": {
+            "style": "divided-light casement",
+            "columns": 3,
+            "rows": null,
+            "mullionFt": 0.108,
+            "railFraction": 0.74
+          },
+          "referenceFeature": "garageSide",
+          "apparentPhotoRatio": 0.7142857142857143,
+          "popout": {
+            "depthFt": 1.65,
+            "sideTrimFt": 0.5156204839012518,
+            "baseFt": 0.28,
+            "capFromOpeningHeadFt": 2.567478250019276,
+            "capProjectionFt": 2.01,
+            "finish": "siding"
+          },
+          "projectingSash": {
+            "offsetFt": 1.381778014115426,
+            "widthFt": 8.79756333404439,
+            "heightFt": 7.111522338347111,
+            "sillFt": 1.378586078921554
+          }
+        }
+      ]
+    },
+    {
+      "story": 0,
+      "wall": 4,
+      "a": [
+        84.29770992366413,
+        -16.35114503816794
+      ],
+      "b": [
+        83.2671755725191,
+        -16.35114503816794
+      ],
+      "lengthFt": 1.030534351145036,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": []
+    },
+    {
+      "story": 0,
+      "wall": 5,
+      "a": [
+        83.2671755725191,
+        -16.35114503816794
+      ],
+      "b": [
+        83.2671755725191,
+        -21.916030534351147
+      ],
+      "lengthFt": 5.564885496183209,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": []
+    },
+    {
+      "story": 0,
+      "wall": 6,
+      "a": [
+        83.2671755725191,
+        -21.916030534351147
+      ],
+      "b": [
+        58.80916030534351,
+        -21.916030534351147
+      ],
+      "lengthFt": 24.458015267175583,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-6-1141",
+          "wall": 6,
+          "sillFt": 0,
+          "heightFt": 7.8,
+          "kind": "door",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 51.0,
+          "spanPx": 262.0,
+          "offsetFt": 3.50381679389313,
+          "widthFt": 18.0,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 0,
+      "wall": 7,
+      "a": [
+        58.80916030534351,
+        -21.916030534351147
+      ],
+      "b": [
+        58.80916030534351,
+        -20.198473282442748
+      ],
+      "lengthFt": 1.7175572519083993,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": []
+    },
+    {
+      "story": 0,
+      "wall": 8,
+      "a": [
+        58.80916030534351,
+        -20.198473282442748
+      ],
+      "b": [
+        52.41984732824428,
+        -20.198473282442748
+      ],
+      "lengthFt": 6.38931297709923,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-8-1062",
+          "wall": 8,
+          "sillFt": 0,
+          "heightFt": 8.1,
+          "kind": "door",
+          "story": 0,
+          "alongWallPx": 36,
+          "spanPx": 40,
+          "evidence": "Inward swing on the perpendicular return of the main plan, traced at x1022\u20131062 against the y448 wall line.",
+          "offsetFt": 2.4732824427480917,
+          "widthFt": 2.7480916030534353,
+          "projectionFt": 0,
+          "sash": {
+            "style": "recessed glazed door with fixed transom",
+            "columns": 2,
+            "railFraction": 0.78
+          }
+        }
+      ]
+    },
+    {
+      "story": 0,
+      "wall": 9,
+      "a": [
+        52.41984732824428,
+        -20.198473282442748
+      ],
+      "b": [
+        52.41984732824428,
+        -33.18320610687023
+      ],
+      "lengthFt": 12.984732824427482,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-9-499",
+          "wall": 9,
+          "sillFt": 0.57,
+          "heightFt": 7.87,
+          "kind": "window",
+          "evidence": "Three-line glazing mark on the main plan. Sill and head are photo-guided study dimensions, not measured heights.",
+          "story": 0,
+          "alongWallPx": 51.0,
+          "spanPx": 58.99999999999999,
+          "offsetFt": 3.50381679389313,
+          "widthFt": 4.0534351145038165,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 0,
+      "wall": 10,
+      "a": [
+        52.41984732824428,
+        -33.18320610687023
+      ],
+      "b": [
+        53.93129770992367,
+        -33.18320610687023
+      ],
+      "lengthFt": 1.5114503816793885,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": []
+    },
+    {
+      "story": 0,
+      "wall": 11,
+      "a": [
+        53.93129770992367,
+        -33.18320610687023
+      ],
+      "b": [
+        53.93129770992367,
+        -48.641221374045806
+      ],
+      "lengthFt": 15.458015267175576,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-11-672",
+          "wall": 11,
+          "sillFt": 1.6609261481513482,
+          "heightFt": 8.608086561640908,
+          "kind": "window",
+          "evidence": "Plan-traced rough opening with a separate projecting sash assembly fitted to the reference photo.",
+          "story": 0,
+          "alongWallPx": 35.0,
+          "spanPx": 109.0,
+          "offsetFt": 2.404580152671756,
+          "widthFt": 7.4885496183206115,
+          "projectionFt": 1.48,
+          "raisedHostTopFt": 10.649012709792258,
+          "sash": {
+            "style": "divided-light casement",
+            "columns": 3,
+            "rows": null,
+            "mullionFt": 0.108,
+            "railFraction": 0.76
+          },
+          "referenceFeature": "livingLower",
+          "apparentPhotoRatio": 0.7777777777777778,
+          "popout": {
+            "depthFt": 1.48,
+            "sideTrimFt": 2.478077891483747,
+            "baseFt": 0.28,
+            "capFromOpeningHeadFt": 1.785916773237032,
+            "capProjectionFt": 1.8399999999999999,
+            "finish": "siding"
+          },
+          "projectingSash": {
+            "offsetFt": 2.6795459137548114,
+            "widthFt": 6.938618096154492,
+            "heightFt": 8.608086561640908,
+            "sillFt": 1.6609261481513482
+          }
+        }
+      ]
+    },
+    {
+      "story": 0,
+      "wall": 12,
+      "a": [
+        53.93129770992367,
+        -48.641221374045806
+      ],
+      "b": [
+        6.114503816793894,
+        -48.641221374045806
+      ],
+      "lengthFt": 47.81679389312978,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-12-859",
+          "wall": 12,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 122.00000000000001,
+          "spanPx": 46.0,
+          "offsetFt": 8.381679389312978,
+          "widthFt": 3.1603053435114505,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-12-642",
+          "wall": 12,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 341.0,
+          "spanPx": 44.0,
+          "offsetFt": 23.427480916030536,
+          "widthFt": 3.0229007633587788,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-12-520",
+          "wall": 12,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 452.0,
+          "spanPx": 55.0,
+          "offsetFt": 31.05343511450382,
+          "widthFt": 3.7786259541984735,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-12-436",
+          "wall": 12,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 543.0,
+          "spanPx": 48.0,
+          "offsetFt": 37.30534351145038,
+          "widthFt": 3.2977099236641223,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-12-366",
+          "wall": 12,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 621.0,
+          "spanPx": 40.0,
+          "offsetFt": 42.66412213740458,
+          "widthFt": 2.7480916030534353,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 0,
+      "wall": 13,
+      "a": [
+        6.114503816793894,
+        -48.641221374045806
+      ],
+      "b": [
+        6.114503816793894,
+        -47.81679389312977
+      ],
+      "lengthFt": 0.8244274809160359,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": []
+    },
+    {
+      "story": 0,
+      "wall": 14,
+      "a": [
+        6.114503816793894,
+        -47.81679389312977
+      ],
+      "b": [
+        -9.34351145038168,
+        -47.81679389312977
+      ],
+      "lengthFt": 15.458015267175574,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-14-273",
+          "wall": 14,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 14.0,
+          "spanPx": 44.0,
+          "offsetFt": 0.9618320610687023,
+          "widthFt": 3.0229007633587788,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-14-130",
+          "wall": 14,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 155.0,
+          "spanPx": 46.0,
+          "offsetFt": 10.648854961832061,
+          "widthFt": 3.1603053435114505,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 0,
+      "wall": 15,
+      "a": [
+        -9.34351145038168,
+        -47.81679389312977
+      ],
+      "b": [
+        -9.34351145038168,
+        -30.641221374045802
+      ],
+      "lengthFt": 17.175572519083968,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-15-673",
+          "wall": 15,
+          "sillFt": 2.2,
+          "heightFt": 5.4,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 65.0,
+          "spanPx": 112.0,
+          "offsetFt": 4.465648854961833,
+          "widthFt": 7.694656488549619,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 0,
+      "wall": 16,
+      "a": [
+        -9.34351145038168,
+        -30.641221374045802
+      ],
+      "b": [
+        13.877862595419849,
+        -30.641221374045802
+      ],
+      "lengthFt": 23.22137404580153,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-16-128",
+          "wall": 16,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 22.0,
+          "spanPx": 46.0,
+          "offsetFt": 1.5114503816793894,
+          "widthFt": 3.1603053435114505,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-16-345",
+          "wall": 16,
+          "sillFt": 3,
+          "heightFt": 4.3,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 239.00000000000003,
+          "spanPx": 40.0,
+          "offsetFt": 16.419847328244277,
+          "widthFt": 2.7480916030534353,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 0,
+      "wall": 17,
+      "a": [
+        13.877862595419849,
+        -30.641221374045802
+      ],
+      "b": [
+        13.877862595419849,
+        -13.740458015267176
+      ],
+      "lengthFt": 16.900763358778626,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-17-518",
+          "wall": 17,
+          "sillFt": 2.4,
+          "heightFt": 5.35,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 11.0,
+          "spanPx": 71.0,
+          "offsetFt": 0.7557251908396947,
+          "widthFt": 4.877862595419847,
+          "projectionFt": 0
+        },
+        {
+          "id": "M-17-458",
+          "wall": 17,
+          "sillFt": 0,
+          "heightFt": 7.6,
+          "kind": "door",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 91.0,
+          "spanPx": 51.0,
+          "offsetFt": 6.251908396946565,
+          "widthFt": 3.50381679389313,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 0,
+      "wall": 18,
+      "a": [
+        13.877862595419849,
+        -13.740458015267176
+      ],
+      "b": [
+        0.0,
+        -13.740458015267176
+      ],
+      "lengthFt": 13.877862595419849,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": []
+    },
+    {
+      "story": 0,
+      "wall": 19,
+      "a": [
+        0.0,
+        -13.740458015267176
+      ],
+      "b": [
+        0.0,
+        0.0
+      ],
+      "lengthFt": 13.740458015267176,
+      "bottomFt": 0,
+      "topFt": 9.28,
+      "openings": [
+        {
+          "id": "M-19-205",
+          "wall": 19,
+          "sillFt": 2.4,
+          "heightFt": 5.35,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 0,
+          "alongWallPx": 41.0,
+          "spanPx": 108.0,
+          "offsetFt": 2.816793893129771,
+          "widthFt": 7.419847328244275,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 1,
+      "wall": 0,
+      "a": [
+        14.01526717557252,
+        -1.8041221374045562
+      ],
+      "b": [
+        39.333435114503835,
+        -1.8041221374045562
+      ],
+      "lengthFt": 25.318167938931317,
+      "bottomFt": 10,
+      "topFt": 20.05,
+      "openings": [
+        {
+          "id": "U-0-390",
+          "wall": 0,
+          "sillFt": 2.4,
+          "heightFt": 5,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 1,
+          "alongWallPx": 35.690000000000005,
+          "spanPx": 46.48,
+          "offsetFt": 2.4519847328244277,
+          "widthFt": 3.1932824427480915,
+          "projectionFt": 0
+        },
+        {
+          "id": "U-0-499",
+          "wall": 0,
+          "sillFt": 2.4,
+          "heightFt": 5,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 1,
+          "alongWallPx": 126.16,
+          "spanPx": 45.65,
+          "offsetFt": 8.667480916030534,
+          "widthFt": 3.136259541984733,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 1,
+      "wall": 1,
+      "a": [
+        39.333435114503835,
+        -1.8041221374045562
+      ],
+      "b": [
+        39.333435114503835,
+        -27.065267175572515
+      ],
+      "lengthFt": 25.26114503816796,
+      "bottomFt": 10,
+      "topFt": 20.05,
+      "openings": []
+    },
+    {
+      "story": 1,
+      "wall": 2,
+      "a": [
+        39.333435114503835,
+        -27.065267175572515
+      ],
+      "b": [
+        51.30824427480919,
+        -27.065267175572515
+      ],
+      "lengthFt": 11.974809160305355,
+      "bottomFt": 10,
+      "topFt": 20.05,
+      "openings": [],
+      "topSlope": {
+        "ridgeYFt": -38.73338586008714,
+        "peakFt": 30.784608555247466,
+        "eaveYFt": -21.502764999625505,
+        "eaveFt": 12.003266460606445
+      }
+    },
+    {
+      "story": 1,
+      "wall": 3,
+      "a": [
+        51.30824427480919,
+        -27.065267175572515
+      ],
+      "b": [
+        51.30824427480919,
+        -47.76458015267177
+      ],
+      "lengthFt": 20.699312977099254,
+      "bottomFt": 10,
+      "topFt": 20.05,
+      "openings": [
+        {
+          "id": "U-3-681",
+          "wall": 3,
+          "sillFt": 3.7072498744057256,
+          "heightFt": 6.222750125594276,
+          "kind": "window",
+          "evidence": "Photo proportions fitted to the registered wall host. Depth and perspective correction are assumptions.",
+          "story": 1,
+          "alongWallPx": 92.96,
+          "spanPx": 83.83,
+          "sourcePhotoOnly": true,
+          "offsetFt": 9.052216105455042,
+          "widthFt": 6.429155575349462,
+          "projectionFt": 0,
+          "sash": {
+            "style": "divided-light casement",
+            "columns": 3,
+            "rows": 3,
+            "mullionFt": 0.175,
+            "railFraction": 0.56
+          },
+          "referenceFeature": "livingUpper",
+          "apparentPhotoRatio": 1.0925925925925926
+        }
+      ],
+      "topSlope": {
+        "ridgeYFt": -38.73338586008714,
+        "peakFt": 30.784608555247466,
+        "eaveYFt": -21.502764999625505,
+        "eaveFt": 12.003266460606445
+      }
+    },
+    {
+      "story": 1,
+      "wall": 4,
+      "a": [
+        51.30824427480919,
+        -47.76458015267177
+      ],
+      "b": [
+        5.689923664122134,
+        -47.76458015267177
+      ],
+      "lengthFt": 45.61832061068706,
+      "bottomFt": 10,
+      "topFt": 20.05,
+      "openings": [
+        {
+          "id": "U-4-810",
+          "wall": 4,
+          "sillFt": 2.5,
+          "heightFt": 4.7,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 1,
+          "alongWallPx": 112.88,
+          "spanPx": 45.65,
+          "offsetFt": 7.755114503816794,
+          "widthFt": 3.136259541984733,
+          "projectionFt": 0
+        },
+        {
+          "id": "U-4-591",
+          "wall": 4,
+          "sillFt": 2.5,
+          "heightFt": 4.7,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 1,
+          "alongWallPx": 294.65000000000003,
+          "spanPx": 45.65,
+          "offsetFt": 20.24312977099237,
+          "widthFt": 3.136259541984733,
+          "projectionFt": 0
+        },
+        {
+          "id": "U-4-460",
+          "wall": 4,
+          "sillFt": 2.5,
+          "heightFt": 4.7,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 1,
+          "alongWallPx": 402.55,
+          "spanPx": 46.48,
+          "offsetFt": 27.65610687022901,
+          "widthFt": 3.1932824427480915,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 1,
+      "wall": 5,
+      "a": [
+        5.689923664122134,
+        -47.76458015267177
+      ],
+      "b": [
+        5.689923664122134,
+        -30.657709923664125
+      ],
+      "lengthFt": 17.106870229007644,
+      "bottomFt": 10,
+      "topFt": 20.05,
+      "openings": [
+        {
+          "id": "U-5-767",
+          "wall": 5,
+          "sillFt": 3,
+          "heightFt": 4,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 1,
+          "alongWallPx": 95.45,
+          "spanPx": 41.5,
+          "offsetFt": 6.55763358778626,
+          "widthFt": 2.851145038167939,
+          "projectionFt": 0
+        }
+      ]
+    },
+    {
+      "story": 1,
+      "wall": 6,
+      "a": [
+        5.689923664122134,
+        -30.657709923664125
+      ],
+      "b": [
+        14.01526717557252,
+        -30.657709923664125
+      ],
+      "lengthFt": 8.325343511450386,
+      "bottomFt": 10,
+      "topFt": 20.05,
+      "openings": []
+    },
+    {
+      "story": 1,
+      "wall": 7,
+      "a": [
+        14.01526717557252,
+        -30.657709923664125
+      ],
+      "b": [
+        14.01526717557252,
+        -1.8041221374045562
+      ],
+      "lengthFt": 28.85358778625957,
+      "bottomFt": 10,
+      "topFt": 20.05,
+      "openings": [
+        {
+          "id": "U-7-416",
+          "wall": 7,
+          "sillFt": 2.7,
+          "heightFt": 4.8,
+          "kind": "window",
+          "evidence": "Plan-traced opening location. Sill and head proposed from photo and typical proportions.",
+          "story": 1,
+          "alongWallPx": 97.11,
+          "spanPx": 82.17,
+          "offsetFt": 6.6716793893129775,
+          "widthFt": 5.64526717557252,
+          "projectionFt": 0
+        }
+      ]
+    }
+  ],
+  "partitions": [
+    [
+      [
+        [
+          14.770992366412214,
+          -0.32
+        ],
+        [
+          14.770992366412214,
+          -3.7786259541984735
+        ]
+      ],
+      [
+        [
+          14.770992366412214,
+          -11.33587786259542
+        ],
+        [
+          14.770992366412214,
+          -13.740458015267176
+        ]
+      ],
+      [
+        [
+          0.0,
+          -13.740458015267176
+        ],
+        [
+          13.877862595419849,
+          -13.740458015267176
+        ]
+      ],
+      [
+        [
+          32.770992366412216,
+          -0.32
+        ],
+        [
+          32.770992366412216,
+          -3.366412213740458
+        ]
+      ],
+      [
+        [
+          32.770992366412216,
+          -5.702290076335878
+        ],
+        [
+          32.770992366412216,
+          -18.274809160305345
+        ]
+      ],
+      [
+        [
+          32.770992366412216,
+          -18.274809160305345
+        ],
+        [
+          40.80916030534351,
+          -18.274809160305345
+        ]
+      ],
+      [
+        [
+          40.87786259541985,
+          -0.32
+        ],
+        [
+          40.87786259541985,
+          -3.435114503816794
+        ]
+      ],
+      [
+        [
+          36.961832061068705,
+          -6.320610687022901
+        ],
+        [
+          40.87786259541985,
+          -6.320610687022901
+        ]
+      ],
+      [
+        [
+          40.87786259541985,
+          -6.320610687022901
+        ],
+        [
+          40.87786259541985,
+          -19.37404580152672
+        ]
+      ],
+      [
+        [
+          40.87786259541985,
+          -10.236641221374047
+        ],
+        [
+          42.526717557251914,
+          -10.236641221374047
+        ]
+      ],
+      [
+        [
+          45.06870229007634,
+          -10.236641221374047
+        ],
+        [
+          52.213740458015266,
+          -10.236641221374047
+        ]
+      ],
+      [
+        [
+          40.87786259541985,
+          -19.37404580152672
+        ],
+        [
+          52.35114503816794,
+          -19.37404580152672
+        ]
+      ],
+      [
+        [
+          43.282442748091604,
+          -19.37404580152672
+        ],
+        [
+          43.282442748091604,
+          -23.3587786259542
+        ]
+      ],
+      [
+        [
+          43.282442748091604,
+          -26.450381679389313
+        ],
+        [
+          43.282442748091604,
+          -32.97709923664122
+        ]
+      ],
+      [
+        [
+          45.68702290076336,
+          -10.236641221374047
+        ],
+        [
+          45.68702290076336,
+          -6.320610687022901
+        ]
+      ],
+      [
+        [
+          45.68702290076336,
+          -6.320610687022901
+        ],
+        [
+          56.74809160305344,
+          -6.320610687022901
+        ]
+      ],
+      [
+        [
+          56.74809160305344,
+          -6.320610687022901
+        ],
+        [
+          56.74809160305344,
+          -19.878473282442748
+        ]
+      ],
+      [
+        [
+          49.19083969465649,
+          -0.32
+        ],
+        [
+          49.19083969465649,
+          -2.885496183206107
+        ]
+      ],
+      [
+        [
+          6.0458015267175576,
+          -30.9612213740458
+        ],
+        [
+          6.0458015267175576,
+          -33.11450381679389
+        ]
+      ],
+      [
+        [
+          6.0458015267175576,
+          -33.11450381679389
+        ],
+        [
+          9.961832061068703,
+          -33.11450381679389
+        ]
+      ],
+      [
+        [
+          9.961832061068703,
+          -30.84732824427481
+        ],
+        [
+          9.961832061068703,
+          -33.18320610687023
+        ]
+      ],
+      [
+        [
+          6.0458015267175576,
+          -35.79389312977099
+        ],
+        [
+          6.0458015267175576,
+          -40.53435114503817
+        ]
+      ],
+      [
+        [
+          6.0458015267175576,
+          -43.00763358778626
+        ],
+        [
+          6.0458015267175576,
+          -47.49679389312977
+        ]
+      ],
+      [
+        [
+          6.0458015267175576,
+          -36.961832061068705
+        ],
+        [
+          19.72366412213741,
+          -36.961832061068705
+        ]
+      ],
+      [
+        [
+          13.877862595419849,
+          -30.961221374045802
+        ],
+        [
+          13.877862595419849,
+          -33.11450381679389
+        ]
+      ],
+      [
+        [
+          13.877862595419849,
+          -33.11450381679389
+        ],
+        [
+          19.786259541984734,
+          -33.11450381679389
+        ]
+      ],
+      [
+        [
+          29.748091603053435,
+          -33.11450381679389
+        ],
+        [
+          36.274809160305345,
+          -33.11450381679389
+        ]
+      ],
+      [
+        [
+          24.045801526717558,
+          -37.02442748091604
+        ],
+        [
+          24.045801526717558,
+          -40.396946564885496
+        ]
+      ],
+      [
+        [
+          24.045801526717558,
+          -43.62595419847329
+        ],
+        [
+          24.045801526717558,
+          -48.32122137404581
+        ]
+      ],
+      [
+        [
+          33.66412213740458,
+          -30.641221374045802
+        ],
+        [
+          33.66412213740458,
+          -48.321221374045805
+        ]
+      ],
+      [
+        [
+          33.66412213740458,
+          -37.648854961832065
+        ],
+        [
+          36.20610687022901,
+          -37.648854961832065
+        ]
+      ],
+      [
+        [
+          40.603053435114504,
+          -33.18320610687023
+        ],
+        [
+          40.603053435114504,
+          -34.832061068702295
+        ]
+      ],
+      [
+        [
+          40.603053435114504,
+          -37.44274809160306
+        ],
+        [
+          40.603053435114504,
+          -43.35114503816794
+        ]
+      ],
+      [
+        [
+          33.66412213740458,
+          -43.62595419847329
+        ],
+        [
+          40.603053435114504,
+          -43.62595419847329
+        ]
+      ],
+      [
+        [
+          40.603053435114504,
+          -46.16793893129771
+        ],
+        [
+          40.603053435114504,
+          -48.321221374045805
+        ]
+      ],
+      [
+        [
+          6.458015267175573,
+          -44.24427480916031
+        ],
+        [
+          9.0,
+          -44.24427480916031
+        ]
+      ],
+      [
+        [
+          10.854961832061068,
+          -44.24427480916031
+        ],
+        [
+          11.473282442748092,
+          -44.24427480916031
+        ]
+      ],
+      [
+        [
+          11.473282442748092,
+          -44.24427480916031
+        ],
+        [
+          11.473282442748092,
+          -48.32122137404581
+        ]
+      ],
+      [
+        [
+          18.34351145038168,
+          -43.69465648854962
+        ],
+        [
+          18.34351145038168,
+          -48.321221374045805
+        ]
+      ],
+      [
+        [
+          18.34351145038168,
+          -44.31297709923664
+        ],
+        [
+          24.045801526717558,
+          -44.31297709923664
+        ]
+      ],
+      [
+        [
+          35.587786259541986,
+          -18.274809160305345
+        ],
+        [
+          35.587786259541986,
+          -21.709923664122137
+        ]
+      ]
+    ],
+    [
+      [
+        [
+          27.47267175572519,
+          -2.124122137404556
+        ],
+        [
+          27.47267175572519,
+          -6.879160305343511
+        ]
+      ],
+      [
+        [
+          27.47267175572519,
+          -6.879160305343511
+        ],
+        [
+          28.270992366412216,
+          -6.879160305343511
+        ]
+      ],
+      [
+        [
+          30.722977099236648,
+          -6.879160305343511
+        ],
+        [
+          34.42946564885497,
+          -6.879160305343511
+        ]
+      ],
+      [
+        [
+          34.42946564885497,
+          -6.879160305343511
+        ],
+        [
+          34.42946564885497,
+          -2.124122137404556
+        ]
+      ],
+      [
+        [
+          27.47267175572519,
+          -10.357557251908396
+        ],
+        [
+          27.47267175572519,
+          -11.440992366412216
+        ]
+      ],
+      [
+        [
+          27.47267175572519,
+          -10.756717557251909
+        ],
+        [
+          35.398854961832065,
+          -10.756717557251909
+        ]
+      ],
+      [
+        [
+          37.2806106870229,
+          -10.756717557251909
+        ],
+        [
+          39.013435114503835,
+          -10.756717557251909
+        ]
+      ],
+      [
+        [
+          33.51709923664122,
+          -10.756717557251909
+        ],
+        [
+          33.51709923664122,
+          -19.53824427480916
+        ]
+      ],
+      [
+        [
+          33.51709923664122,
+          -14.577251908396947
+        ],
+        [
+          14.33526717557252,
+          -14.577251908396947
+        ]
+      ],
+      [
+        [
+          32.4336641221374,
+          -14.634274809160306
+        ],
+        [
+          32.4336641221374,
+          -16.230916030534353
+        ]
+      ],
+      [
+        [
+          32.4336641221374,
+          -18.397786259541988
+        ],
+        [
+          32.4336641221374,
+          -32.7675572519084
+        ]
+      ],
+      [
+        [
+          14.01526717557252,
+          -32.7675572519084
+        ],
+        [
+          33.51709923664122,
+          -32.7675572519084
+        ]
+      ],
+      [
+        [
+          33.51709923664122,
+          -32.7675572519084
+        ],
+        [
+          33.51709923664122,
+          -29.688320610687025
+        ]
+      ],
+      [
+        [
+          14.01526717557252,
+          -30.977709923664126
+        ],
+        [
+          14.01526717557252,
+          -43.77297709923664
+        ]
+      ],
+      [
+        [
+          14.01526717557252,
+          -46.68114503816794
+        ],
+        [
+          14.01526717557252,
+          -47.44458015267177
+        ]
+      ],
+      [
+        [
+          18.7481679389313,
+          -32.7675572519084
+        ],
+        [
+          18.7481679389313,
+          -38.0136641221374
+        ]
+      ],
+      [
+        [
+          18.7481679389313,
+          -40.294580152671756
+        ],
+        [
+          18.7481679389313,
+          -43.60190839694656
+        ]
+      ],
+      [
+        [
+          18.7481679389313,
+          -45.88282442748092
+        ],
+        [
+          18.7481679389313,
+          -47.44458015267177
+        ]
+      ],
+      [
+        [
+          14.072290076335877,
+          -41.263969465648856
+        ],
+        [
+          18.7481679389313,
+          -41.263969465648856
+        ]
+      ],
+      [
+        [
+          32.4336641221374,
+          -36.53106870229008
+        ],
+        [
+          32.4336641221374,
+          -38.07068702290076
+        ]
+      ],
+      [
+        [
+          32.4336641221374,
+          -39.952442748091606
+        ],
+        [
+          32.4336641221374,
+          -47.44458015267177
+        ]
+      ],
+      [
+        [
+          39.333435114503814,
+          -27.00824427480916
+        ],
+        [
+          39.333435114503814,
+          -27.69251908396947
+        ]
+      ],
+      [
+        [
+          39.333435114503814,
+          -29.80236641221374
+        ],
+        [
+          39.333435114503814,
+          -33.62290076335878
+        ]
+      ],
+      [
+        [
+          39.333435114503814,
+          -33.22374045801527
+        ],
+        [
+          50.98824427480919,
+          -33.22374045801527
+        ]
+      ],
+      [
+        [
+          39.333435114503814,
+          -35.67572519083969
+        ],
+        [
+          39.333435114503814,
+          -39.78137404580153
+        ]
+      ],
+      [
+        [
+          39.333435114503814,
+          -41.66312977099236
+        ],
+        [
+          39.333435114503814,
+          -43.65893129770993
+        ]
+      ],
+      [
+        [
+          39.333435114503814,
+          -45.88282442748092
+        ],
+        [
+          39.333435114503814,
+          -47.44458015267177
+        ]
+      ],
+      [
+        [
+          34.94267175572519,
+          -37.044274809160314
+        ],
+        [
+          39.333435114503814,
+          -37.044274809160314
+        ]
+      ],
+      [
+        [
+          35.56992366412214,
+          -37.044274809160314
+        ],
+        [
+          35.56992366412214,
+          -43.031679389312984
+        ]
+      ],
+      [
+        [
+          32.4336641221374,
+          -43.031679389312984
+        ],
+        [
+          39.333435114503814,
+          -43.031679389312984
+        ]
+      ]
+    ]
+  ],
+  "partitionEndTrims": 23,
+  "porch": [
+    [
+      0.0,
+      -13.809160305343513
+    ],
+    [
+      13.877862595419849,
+      -13.809160305343513
+    ],
+    [
+      13.877862595419849,
+      -30.50381679389313
+    ],
+    [
+      0.0,
+      -30.50381679389313
+    ]
+  ],
+  "loftOption": [
+    [
+      45.7557251908397,
+      -6.320610687022901
+    ],
+    [
+      61.26595419847329,
+      -6.320610687022901
+    ],
+    [
+      61.26595419847329,
+      -0.44725190839694595
+    ],
+    [
+      72.3283969465649,
+      -0.44725190839694595
+    ],
+    [
+      72.3283969465649,
+      -3.412442748091604
+    ],
+    [
+      76.09190839694656,
+      -3.412442748091604
+    ],
+    [
+      76.09190839694656,
+      -18.181374045801526
+    ],
+    [
+      72.3283969465649,
+      -18.181374045801526
+    ],
+    [
+      72.3283969465649,
+      -20.576335877862597
+    ],
+    [
+      61.26595419847329,
+      -20.576335877862597
+    ],
+    [
+      61.26595419847329,
+      -16.527709923664123
+    ],
+    [
+      52.02824427480916,
+      -16.527709923664123
+    ],
+    [
+      52.02824427480916,
+      -10.825419847328245
+    ],
+    [
+      45.7557251908397,
+      -10.825419847328245
+    ]
+  ],
+  "stair": {
+    "x": 19.923664122137406,
+    "y": -36.82442748091603,
+    "runFt": 9.755725190839694,
+    "widthFt": 3.50381679389313,
+    "risers": 16,
+    "riseFt": 10
+  },
+  "labels": [
+    [
+      [
+        "Primary bedroom",
+        [
+          -1.8549618320610688,
+          -40.396946564885496
+        ]
+      ],
+      [
+        "Primary bath",
+        [
+          15.045801526717558,
+          -40.396946564885496
+        ]
+      ],
+      [
+        "Dressing",
+        [
+          28.03053435114504,
+          -44.79389312977099
+        ]
+      ],
+      [
+        "Study / guest bedroom",
+        [
+          47.12977099236642,
+          -40.05343511450382
+        ]
+      ],
+      [
+        "Great room",
+        [
+          24.938931297709924,
+          -23.01526717557252
+        ]
+      ],
+      [
+        "Kitchen",
+        [
+          23.770992366412216,
+          -11.473282442748092
+        ]
+      ],
+      [
+        "Informal dining",
+        [
+          7.145038167938932,
+          -7.763358778625955
+        ]
+      ],
+      [
+        "Pantry",
+        [
+          36.54961832061069,
+          -9.34351145038168
+        ]
+      ],
+      [
+        "Utility",
+        [
+          46.7175572519084,
+          -15.320610687022901
+        ]
+      ],
+      [
+        "Mudroom",
+        [
+          45.0,
+          -3.6412213740458017
+        ]
+      ],
+      [
+        "Garage",
+        [
+          70.96946564885496,
+          -11.6793893129771
+        ]
+      ],
+      [
+        "Rear covered porch",
+        [
+          6.9389312977099245,
+          -21.984732824427482
+        ]
+      ],
+      [
+        "Entry / hall",
+        [
+          46.51145038167939,
+          -25.625954198473284
+        ]
+      ]
+    ],
+    [
+      [
+        "Bedroom 3",
+        [
+          20.915038167938928,
+          -6.879160305343511
+        ]
+      ],
+      [
+        "Bath 3",
+        [
+          31.29320610687023,
+          -4.085038167938934
+        ]
+      ],
+      [
+        "Recreation",
+        [
+          23.88022900763359,
+          -21.648091603053437
+        ]
+      ],
+      [
+        "Mechanical",
+        [
+          9.339389312977099,
+          -38.869007633587785
+        ]
+      ],
+      [
+        "Bath 4",
+        [
+          16.638320610687025,
+          -36.53106870229008
+        ]
+      ],
+      [
+        "Bedroom 4",
+        [
+          25.876030534351145,
+          -42.00526717557252
+        ]
+      ],
+      [
+        "Bath 5",
+        [
+          36.08312977099237,
+          -45.93984732824428
+        ]
+      ],
+      [
+        "Bedroom 5",
+        [
+          45.83404580152672,
+          -40.75076335877863
+        ]
+      ],
+      [
+        "Utility",
+        [
+          45.720000000000006,
+          -29.289160305343515
+        ]
+      ],
+      [
+        "Upper hall",
+        [
+          36.197175572519086,
+          -21.477022900763362
+        ]
+      ]
+    ]
+  ],
+  "dormer": {
+    "shedSlope": 0.115,
+    "faceSpanFt": 18.587346824231254,
+    "cheekSpanYFt": [
+      -18.507346824231256,
+      0.08
+    ],
+    "glassWidthFt": 17.951736948835997,
+    "glassHeightFt": 5.463925392007161,
+    "glassHeadFt": 19.96049124143415,
+    "glassSillFt": 14.496565849426988,
+    "capTopFt": 20.51049124143415,
+    "yardCenterFt": -9.151478349813258,
+    "frontXFt": 82.61770992366412,
+    "backXFt": 73.48013177197566,
+    "apronBottomFt": 14.206565849426989,
+    "skirtXFt": 85.71770992366413,
+    "skirtEaveFt": 12.268437839208026,
+    "mainPeakFt": 25.298968047675242,
+    "sideEaveFt": 11,
+    "bankColumns": 5,
+    "apparentPhotoRatio": 1.6440677966101696,
+    "sourceSpanShare": 0.7816901408450704,
+    "evidence": "Four photographed glass corners fitted to a plan-constrained flank plane. The roof depths remain study assumptions."
+  },
+  "roofBays": [
+    [
+      {
+        "id": "garage",
+        "x": [
+          52.41984732824428,
+          84.29770992366413
+        ],
+        "y": [
+          -21.916030534351147,
+          0.0
+        ],
+        "axis": "x",
+        "riseFt": 14.298968047675242,
+        "eaveFt": 11,
+        "ridgeFt": 69.65178395640503
+      },
+      {
+        "id": "south-wing",
+        "x": [
+          -9.34351145038168,
+          14.01526717557252
+        ],
+        "y": [
+          -48.641221374045806,
+          -30.641221374045802
+        ],
+        "axis": "x",
+        "riseFt": 8.1,
+        "eaveFt": 10.25
+      },
+      {
+        "id": "living-low",
+        "x": [
+          13.877862595419849,
+          52.41984732824428
+        ],
+        "y": [
+          -48.641221374045806,
+          0.0
+        ],
+        "axis": "x",
+        "riseFt": 4.6,
+        "eaveFt": 10.05
+      },
+      {
+        "id": "back",
+        "x": [
+          0.0,
+          14.01526717557252
+        ],
+        "y": [
+          -13.740458015267176,
+          0.0
+        ],
+        "axis": "x",
+        "riseFt": 7.4,
+        "eaveFt": 10.25
+      },
+      {
+        "id": "center-shed-return",
+        "x": [
+          39.333435114503814,
+          52.832061068702295
+        ],
+        "y": [
+          -25.21374045801527,
+          -7.145038167938932
+        ],
+        "axis": "shed",
+        "riseFt": 5.17,
+        "eaveFt": 11.35,
+        "lapStartFt": 15.55,
+        "soffitDepthFt": 0.43
+      }
+    ],
+    [
+      {
+        "id": "upper-main",
+        "x": [
+          13.946564885496183,
+          39.70992366412214
+        ],
+        "y": [
+          -39.57251908396947,
+          0.0
+        ],
+        "axis": "x",
+        "riseFt": 8.45,
+        "eaveFt": 20.05
+      },
+      {
+        "id": "living-gable",
+        "x": [
+          5.4961832061068705,
+          51.7575572519084
+        ],
+        "y": [
+          -48.50381679389313,
+          -21.502764999625505
+        ],
+        "axis": "y",
+        "riseFt": 10.734608555247465,
+        "eaveFt": 20.05,
+        "ridgeFt": -38.73338586008714,
+        "rightEaveFt": 12.003266460606445,
+        "frontTailStartsYFt": -27.065267175572515
+      },
+      {
+        "id": "upper-wing",
+        "x": [
+          5.564885496183207,
+          14.15267175572519
+        ],
+        "y": [
+          -48.50381679389313,
+          -30.641221374045802
+        ],
+        "axis": "x",
+        "riseFt": 6,
+        "eaveFt": 20.05
+      }
+    ]
+  ],
+  "centerRoof": {
+    "id": "center-shed-return",
+    "x": [
+      39.333435114503814,
+      52.832061068702295
+    ],
+    "y": [
+      -25.21374045801527,
+      -7.145038167938932
+    ],
+    "axis": "shed",
+    "riseFt": 5.17,
+    "eaveFt": 11.35,
+    "lapStartFt": 15.55,
+    "soffitDepthFt": 0.43
+  },
+  "panePatterns": {
+    "M-11-672": {
+      "confidence": "readable in source",
+      "bands": [
+        {
+          "sashes": 3,
+          "litesAcross": 2,
+          "litesHigh": 3,
+          "low": 0,
+          "high": 0.75
+        },
+        {
+          "sashes": 3,
+          "litesAcross": 2,
+          "litesHigh": 1,
+          "low": 0.75,
+          "high": 1
+        }
+      ],
+      "muntinFt": 0.045,
+      "meetingStileFt": 0.409,
+      "sourceQuadPx": [
+        [
+          186,
+          269
+        ],
+        [
+          186,
+          348
+        ],
+        [
+          254,
+          349
+        ],
+        [
+          253,
+          270
+        ]
+      ],
+      "sourceMeetingStileWidthShare": 0.084
+    },
+    "U-3-681": {
+      "confidence": "readable in source",
+      "bands": [
+        {
+          "sashes": 3,
+          "litesAcross": 2,
+          "litesHigh": 3,
+          "low": 0,
+          "high": 1
+        }
+      ],
+      "muntinFt": 0.042,
+      "meetingStileFt": 0.482,
+      "sourceQuadPx": [
+        [
+          193,
+          189
+        ],
+        [
+          192,
+          241
+        ],
+        [
+          249,
+          246
+        ],
+        [
+          251,
+          193
+        ]
+      ],
+      "sourceMeetingStileWidthShare": 0.0945
+    },
+    "M-3-292": {
+      "confidence": "readable in source",
+      "bands": [
+        {
+          "sashes": 3,
+          "litesAcross": 2,
+          "litesHigh": 3,
+          "low": 0,
+          "high": 1
+        }
+      ],
+      "muntinFt": 0.045,
+      "meetingStileFt": 0.355,
+      "sourceQuadPx": [
+        [
+          577,
+          283
+        ],
+        [
+          575,
+          354
+        ],
+        [
+          625,
+          353
+        ],
+        [
+          626,
+          285
+        ]
+      ],
+      "sourceMeetingStileWidthShare": 0.0675
+    },
+    "garage-dormer": {
+      "confidence": "readable in source",
+      "bands": [
+        {
+          "sashes": 5,
+          "litesAcross": 2,
+          "litesHigh": 3,
+          "low": 0,
+          "high": 1,
+          "rowBreaks": [
+            0.32,
+            0.56
+          ]
+        }
+      ],
+      "muntinFt": 0.043,
+      "meetingStileFt": 0.85,
+      "sourceQuadPx": [
+        [
+          533,
+          175
+        ],
+        [
+          533,
+          226
+        ],
+        [
+          628,
+          239
+        ],
+        [
+          628,
+          197
+        ]
+      ],
+      "sourceMeetingStileWidthShare": 0.0575
+    },
+    "court-gable-light": {
+      "confidence": "Three horizontal levels in the photographic garage gable light; front gable quad explicitly marked",
+      "bands": [
+        {
+          "sashes": 1,
+          "litesAcross": 2,
+          "litesHigh": 3,
+          "low": 0,
+          "high": 1
+        }
+      ],
+      "muntinFt": 0.038,
+      "meetingStileFt": 0.13,
+      "sourceQuadPx": [
+        [
+          424,
+          193
+        ],
+        [
+          424,
+          242
+        ],
+        [
+          438,
+          239
+        ],
+        [
+          438,
+          188
+        ]
+      ]
+    },
+    "M-8-1062": {
+      "confidence": "Location and orientation traced from main plan; photo does not show the return door joinery directly",
+      "bands": [
+        {
+          "sashes": 1,
+          "litesAcross": 1,
+          "litesHigh": 1,
+          "low": 0,
+          "high": 0.22,
+          "solid": true
+        },
+        {
+          "sashes": 1,
+          "litesAcross": 2,
+          "litesHigh": 3,
+          "low": 0.22,
+          "high": 0.803
+        },
+        {
+          "sashes": 1,
+          "litesAcross": 2,
+          "litesHigh": 1,
+          "low": 0.803,
+          "high": 1
+        }
+      ],
+      "muntinFt": 0.041,
+      "meetingStileFt": 0.12
+    },
+    "M-9-499": {
+      "confidence": "Plan-traced front glazing; pane pattern is a fa\u00e7ade adaptation",
+      "muntinFt": 0.042,
+      "meetingStileFt": 0.104,
+      "bands": [
+        {
+          "sashes": 2,
+          "litesAcross": 1,
+          "litesHigh": 3,
+          "low": 0,
+          "high": 0.79
+        },
+        {
+          "sashes": 2,
+          "litesAcross": 1,
+          "litesHigh": 1,
+          "low": 0.79,
+          "high": 1
+        }
+      ]
+    }
+  },
+  "garageDepthFt": 21.916030534351147,
+  "referenceMarks": {
+    "livingLower": [
+      185,
+      269,
+      248,
+      350
+    ],
+    "livingUpper": [
+      192,
+      188,
+      251,
+      242
+    ],
+    "garageSide": [
+      575,
+      281,
+      625,
+      351
+    ],
+    "dormerGlass": [
+      532,
+      177,
+      629,
+      236
+    ],
+    "dormerFace": [
+      526,
+      159,
+      637,
+      249
+    ],
+    "garageSideEave": [
+      518,
+      247,
+      660,
+      263
+    ],
+    "livingPeak": [
+      234,
+      108
+    ],
+    "garagePeak": [
+      430,
+      145
+    ],
+    "popoutFeatures": [
+      "livingLower",
+      "garageSide"
+    ],
+    "livingLowerSurround": [
+      168,
+      246,
+      276,
+      360
+    ],
+    "garageSideSurround": [
+      543,
+      251,
+      643,
+      360
+    ],
+    "entryCanopy": [
+      277,
+      266,
+      333,
+      285
+    ],
+    "entryDoor": [
+      290,
+      281,
+      325,
+      358
+    ],
+    "entryEave": [
+      335,
+      227,
+      379,
+      241
+    ],
+    "drivewayApproach": [
+      [
+        109,
+        571
+      ],
+      [
+        475,
+        571
+      ],
+      [
+        337,
+        418
+      ],
+      [
+        332,
+        408
+      ],
+      [
+        364,
+        390
+      ],
+      [
+        479,
+        389
+      ],
+      [
+        389,
+        367
+      ],
+      [
+        151,
+        385
+      ]
+    ],
+    "drivewayStations": {
+      "approachLeft": [
+        [
+          87,
+          668
+        ],
+        [
+          102,
+          600
+        ],
+        [
+          117,
+          542
+        ],
+        [
+          133,
+          488
+        ],
+        [
+          148,
+          437
+        ],
+        [
+          151,
+          413
+        ],
+        [
+          155,
+          398
+        ],
+        [
+          159,
+          388
+        ]
+      ],
+      "approachRight": [
+        [
+          557,
+          668
+        ],
+        [
+          510,
+          600
+        ],
+        [
+          460,
+          542
+        ],
+        [
+          402,
+          488
+        ],
+        [
+          346,
+          437
+        ],
+        [
+          331,
+          413
+        ],
+        [
+          342,
+          399
+        ],
+        [
+          370,
+          391
+        ]
+      ]
+    },
+    "entryBrickLintelPx": [
+      [
+        275,
+        275
+      ],
+      [
+        337,
+        277
+      ]
+    ],
+    "entryDoorQuadPx": [
+      [
+        290,
+        283
+      ],
+      [
+        287,
+        359
+      ],
+      [
+        322,
+        358
+      ],
+      [
+        324,
+        284
+      ]
+    ],
+    "entryReturnRoofPx": [
+      [
+        354,
+        269
+      ],
+      [
+        374,
+        272
+      ],
+      [
+        386,
+        243
+      ]
+    ],
+    "dormerLowerSkirtPx": [
+      [
+        516,
+        240
+      ],
+      [
+        650,
+        253
+      ]
+    ],
+    "dormerEavePx": [
+      [
+        529,
+        160
+      ],
+      [
+        640,
+        183
+      ]
+    ],
+    "livingRakeTailPx": [
+      352,
+      267
+    ]
+  },
+  "portico": {
+    "wallXFt": 52.41984732824428,
+    "depthFt": 1.45,
+    "sideReturnFt": 0.58,
+    "spanYFt": [
+      -28.385725190839697,
+      -23.07229007633588
+    ],
+    "soffitFt": 10.185634797944676,
+    "roofSpanYFt": [
+      -33.165781059704216,
+      -23.32229007633588
+    ],
+    "roofBackXFt": 52.31984732824428,
+    "roofFrontXFt": 53.86984732824428,
+    "connectorEaveFt": [
+      [
+        49.7387753981907,
+        -20.318473282442746,
+        11.899340902108992
+      ],
+      [
+        55.28810928369183,
+        -20.318473282442746,
+        11.120039137079818
+      ],
+      [
+        58.07826081026019,
+        -20.318473282442746,
+        14.830011558058494
+      ]
+    ],
+    "hostOpening": "M-9-499",
+    "entryOpening": "M-8-1062",
+    "glazingReview": {
+      "returnDoor": "A single divided-light leaf and separate transom. Joinery is a study assumption because the return is oblique in the original.",
+      "frontFixed": "Two fixed sashes and aligned transom; not a second door.",
+      "jambDepthFt": 0.31,
+      "pullCenterAboveThresholdFt": 3.34,
+      "pullLengthFt": 0.83
+    },
+    "frontGlazingYFt": [
+      -27.755725190839694,
+      -23.702290076335878
+    ],
+    "doorStoop": {
+      "wallYFt": -20.198473282442748,
+      "spanXFt": [
+        53.04778625954199,
+        56.875877862595416
+      ],
+      "depthFt": 2.92
+    },
+    "stepWidthFt": 3.8280916030534353,
+    "maxStepProjectionFt": 2.92,
+    "courtWalkFt": [
+      [
+        53.04778625954199,
+        -23.04847328244275
+      ],
+      [
+        56.875877862595416,
+        -23.04847328244275
+      ],
+      [
+        58.88916030534351,
+        -21.996030534351146
+      ],
+      [
+        58.88916030534351,
+        -26.05847328244275
+      ],
+      [
+        56.65587786259542,
+        -26.698473282442748
+      ],
+      [
+        53.04778625954199,
+        -24.30847328244275
+      ]
+    ]
+  },
+  "driveway": {
+    "garageYFt": -21.916030534351147,
+    "basis": "Photo ground-ray approach plus threshold-anchored court. Design grade, not surveyed.",
+    "pointsFt": [
+      [
+        58.88916030534351,
+        -21.916030534351147
+      ],
+      [
+        83.1671755725191,
+        -21.916030534351147
+      ],
+      [
+        83.62717557251909,
+        -31.4
+      ],
+      [
+        85.0,
+        -39.0
+      ],
+      [
+        84.67886414804212,
+        -37.79278327774128
+      ],
+      [
+        86.67850715777581,
+        -40.9760568825736
+      ],
+      [
+        90.76939889629737,
+        -43.769770809623516
+      ],
+      [
+        96.55081625198706,
+        -45.97270165447273
+      ],
+      [
+        103.93617503471354,
+        -48.06467554804983
+      ],
+      [
+        108.08204966960815,
+        -49.26648267161069
+      ],
+      [
+        110.61809595967077,
+        -50.20994677173121
+      ],
+      [
+        112.40672568998119,
+        -51.043624343003785
+      ],
+      [
+        107.6949439210572,
+        -56.0963807881454
+      ],
+      [
+        105.54410848973447,
+        -55.651120439913065
+      ],
+      [
+        102.71549718413009,
+        -55.02139323177921
+      ],
+      [
+        98.3962155190266,
+        -54.005541980644246
+      ],
+      [
+        90.73608538707829,
+        -52.20822364918965
+      ],
+      [
+        84.1579812611858,
+        -50.85963292668031
+      ],
+      [
+        78.1530039455975,
+        -49.51031322941601
+      ],
+      [
+        72.80090969071404,
+        -48.22172146817982
+      ],
+      [
+        64.45,
+        -46.4
+      ],
+      [
+        61.1,
+        -43.15
+      ],
+      [
+        57.35,
+        -41.0
+      ],
+      [
+        54.6,
+        -38.65
+      ],
+      [
+        54.7,
+        -33.75
+      ],
+      [
+        57.15,
+        -30.3
+      ],
+      [
+        58.88916030534351,
+        -27.3
+      ]
+    ]
+  },
+  "camera": {
+    "locationFt": [
+      118.0704,
+      -57.7288,
+      5.0306
+    ],
+    "yawRad": 2.3911,
+    "pitchRad": 0.1752,
+    "focalPixels": 522.6934,
+    "principalPixels": [
+      487.1609,
+      224.7485
+    ],
+    "referenceSizePixels": [
+      768,
+      572
+    ]
+  },
+  "presentation": {
+    "sunTravel": [
+      -0.72,
+      1.34,
+      -1.66
+    ],
+    "sunPower": 3.66,
+    "ambientPower": 0.96,
+    "skyPower": 1.07,
+    "exposure": 0.54,
+    "turfTint": [
+      0.266,
+      0.405,
+      0.052
+    ],
+    "materialTargets": {
+      "brick": {
+        "median": 155,
+        "contrast": 1.31,
+        "grain": 0,
+        "rgbOffsets": [
+          8,
+          1.8,
+          -5.5
+        ],
+        "scanTint": [
+          0.23,
+          0.21,
+          0.27
+        ]
+      },
+      "pavers": {
+        "median": 174,
+        "contrast": 1.35,
+        "grain": 2.1,
+        "rgbOffsets": [
+          1.5,
+          0,
+          1.2
+        ],
+        "scanTint": [
+          0,
+          0,
+          0
+        ]
+      },
+      "shingle": {
+        "median": 52,
+        "contrast": 0.83,
+        "grain": 1,
+        "rgbOffsets": [
+          -1,
+          0,
+          4
+        ],
+        "scanTint": [
+          0.1,
+          0.15,
+          0.2
+        ]
+      }
+    },
+    "foregroundBloomsPx": [
+      [
+        13,
+        518,
+        0.52
+      ],
+      [
+        32,
+        540,
+        0.6
+      ],
+      [
+        3,
+        556,
+        0.54
+      ],
+      [
+        24,
+        561,
+        0.45
+      ],
+      [
+        48,
+        567,
+        0.55
+      ],
+      [
+        53,
+        521,
+        0.38
+      ],
+      [
+        5,
+        476,
+        0.48
+      ],
+      [
+        65,
+        551,
+        0.43
+      ]
+    ],
+    "bounceFillWatts": 360,
+    "mulchDriftsPx": [
+      [
+        [
+          0,
+          565
+        ],
+        [
+          9,
+          506
+        ],
+        [
+          39,
+          466
+        ],
+        [
+          66,
+          482
+        ],
+        [
+          63,
+          518
+        ],
+        [
+          52,
+          570
+        ]
+      ],
+      [
+        [
+          34,
+          388
+        ],
+        [
+          55,
+          369
+        ],
+        [
+          83,
+          360
+        ],
+        [
+          117,
+          358
+        ],
+        [
+          145,
+          374
+        ],
+        [
+          138,
+          404
+        ],
+        [
+          94,
+          421
+        ],
+        [
+          35,
+          417
+        ]
+      ],
+      [
+        [
+          477,
+          390
+        ],
+        [
+          488,
+          380
+        ],
+        [
+          519,
+          366
+        ],
+        [
+          571,
+          363
+        ],
+        [
+          623,
+          368
+        ],
+        [
+          665,
+          365
+        ],
+        [
+          708,
+          370
+        ],
+        [
+          746,
+          371
+        ],
+        [
+          767,
+          389
+        ],
+        [
+          765,
+          408
+        ],
+        [
+          729,
+          403
+        ],
+        [
+          681,
+          398
+        ],
+        [
+          625,
+          398
+        ],
+        [
+          570,
+          400
+        ],
+        [
+          509,
+          404
+        ]
+      ]
+    ],
+    "plantingPx": [
+      [
+        19,
+        544,
+        0.52,
+        "white"
+      ],
+      [
+        35,
+        532,
+        0.47,
+        "white"
+      ],
+      [
+        11,
+        523,
+        0.34,
+        "green"
+      ],
+      [
+        52,
+        551,
+        0.33,
+        "pink"
+      ],
+      [
+        6,
+        499,
+        0.39,
+        "grass"
+      ],
+      [
+        41,
+        394,
+        0.39,
+        "grass"
+      ],
+      [
+        60,
+        393,
+        0.38,
+        "pink"
+      ],
+      [
+        86,
+        394,
+        0.44,
+        "grass"
+      ],
+      [
+        107,
+        393,
+        0.41,
+        "white"
+      ],
+      [
+        127,
+        389,
+        0.61,
+        "white"
+      ],
+      [
+        145,
+        379,
+        0.46,
+        "white"
+      ],
+      [
+        162,
+        374,
+        0.37,
+        "green"
+      ],
+      [
+        183,
+        375,
+        0.34,
+        "green"
+      ],
+      [
+        206,
+        375,
+        0.37,
+        "green"
+      ],
+      [
+        222,
+        376,
+        0.37,
+        "white"
+      ],
+      [
+        247,
+        373,
+        0.31,
+        "green"
+      ],
+      [
+        157,
+        373,
+        0.47,
+        "fir"
+      ],
+      [
+        275,
+        369,
+        0.41,
+        "fir"
+      ],
+      [
+        342,
+        373,
+        0.45,
+        "fir"
+      ],
+      [
+        366,
+        376,
+        0.49,
+        "white"
+      ],
+      [
+        483,
+        394,
+        0.55,
+        "pink"
+      ],
+      [
+        502,
+        393,
+        0.6,
+        "grass"
+      ],
+      [
+        524,
+        394,
+        0.6,
+        "pink"
+      ],
+      [
+        542,
+        391,
+        0.68,
+        "white"
+      ],
+      [
+        560,
+        392,
+        0.69,
+        "white"
+      ],
+      [
+        577,
+        390,
+        0.56,
+        "white"
+      ],
+      [
+        598,
+        389,
+        0.41,
+        "green"
+      ],
+      [
+        617,
+        390,
+        0.53,
+        "pink"
+      ],
+      [
+        638,
+        389,
+        0.54,
+        "grass"
+      ],
+      [
+        662,
+        392,
+        0.62,
+        "white"
+      ],
+      [
+        681,
+        387,
+        0.51,
+        "white"
+      ],
+      [
+        704,
+        391,
+        0.58,
+        "pink"
+      ],
+      [
+        729,
+        390,
+        0.48,
+        "white"
+      ],
+      [
+        747,
+        388,
+        0.53,
+        "green"
+      ],
+      [
+        515,
+        380,
+        0.62,
+        "fir"
+      ],
+      [
+        665,
+        377,
+        0.56,
+        "fir"
+      ],
+      [
+        92,
+        399,
+        0.37,
+        "green"
+      ],
+      [
+        114,
+        400,
+        0.41,
+        "white"
+      ],
+      [
+        510,
+        397,
+        0.48,
+        "pink"
+      ],
+      [
+        551,
+        400,
+        0.52,
+        "white"
+      ],
+      [
+        586,
+        398,
+        0.38,
+        "green"
+      ],
+      [
+        648,
+        397,
+        0.54,
+        "white"
+      ],
+      [
+        695,
+        393,
+        0.39,
+        "white"
+      ],
+      [
+        760,
+        402,
+        0.38,
+        "grass"
+      ]
+    ],
+    "ornamentalTreesPx": [
+      [
+        93,
+        377,
+        3.1,
+        1.1
+      ],
+      [
+        729,
+        378,
+        3.25,
+        1.16
+      ]
+    ],
+    "mowingStripeReferencePx": [
+      [
+        488,
+        444
+      ],
+      [
+        720,
+        419
+      ]
+    ],
+    "reflectionSkyRotation": 1.52
+  },
+  "tuckFacingFlashing": true,
+  "gableLight": {
+    "x": [
+      68.62280118927046,
+      71.31302442992735
+    ],
+    "y": -21.916030534351147,
+    "recessFt": 0.095,
+    "bottomFt": 13.73562566965829,
+    "topFt": 19.684220548756233
+  }
+}

@@ -1,6 +1,16 @@
 {
   "schema": 1,
   "description": "Reviewed pixel annotations of the original listing images. No output model or output plan required. Floor-pad transforms and elevations are assumptions.",
+  "sourceAliases": {
+    "photo": [
+      {
+        "sha256": "660094e8584502831e27a9f1a8a33d5251892c06798c352dba7e2f6685ccd78f",
+        "size": [576, 429],
+        "url": "https://images-listings.coldwellbanker.com/NASHVILLE/36/42/33/6/_P/3642336_P00.jpg?width=576&height=429",
+        "registration": "Same reference exposure and crop as the archived comparison, in a different JPEG encoding. Twelve facade patches were checked against the archived source panel. Best alignment was within one pixel on each axis. Both source plans must still match byte for byte."
+      }
+    ]
+  },
   "images": [
     {
       "role": "main",

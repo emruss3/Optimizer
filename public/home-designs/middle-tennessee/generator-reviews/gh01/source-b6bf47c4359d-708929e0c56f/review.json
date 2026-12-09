@@ -1,0 +1,53 @@
+{
+  "revision": "source-b6bf47c4359d-708929e0c56f",
+  "workflow": "fresh-source-run",
+  "legacyPlacement": "gh01-v7",
+  "checkedOpenings": 34,
+  "grossStudyPlatesSf": 4724.2,
+  "sourceSha256": {
+    "main": "b560f823a25b8340902f58e314c6b11d08a42d57da7f64f61e111e1b730b6d9a",
+    "upper": "e381a1de759dae7ad52fca40c74a8e7af34535237a653bae962422f89465c1d2",
+    "exterior": "873ee67e42636f98f981de34def853dae42969843da1b0cfdbe130196b437f1b"
+  },
+  "artifacts": {
+    "geometry": {
+      "file": "Warwick-generated-geometry.json",
+      "sha256": "f6834471a2d91cb11a12beff232917fe4f7bf9dd23a2caf8711fde5a884b1834"
+    },
+    "bim": {
+      "file": "Warwick-model.ifc",
+      "sha256": "442ad358061838ade4205fc8a77a0785fa91119735e183553f0c0c7469f2d5b7"
+    },
+    "model": {
+      "file": "Warwick-generated.glb",
+      "sha256": "b6bf47c4359dfa413d8ea432977cbe260f9ffbb6be5d564553949c2257a9a742"
+    },
+    "facade": {
+      "file": "Warwick-generated.jpg",
+      "sha256": "9aa9314fbe8ed2a18f9d26fd019269686fa39492cb9b907496509af50480d678"
+    },
+    "mainPlan": {
+      "file": "Warwick-main-plan.svg",
+      "sha256": "0d2102f4fa5b3a9cd41e8a44ccf0a67fa9226532bfcd777a96ef08817d50e457"
+    },
+    "upperPlan": {
+      "file": "Warwick-upper-plan.svg",
+      "sha256": "cae6d863401027a6f216be8a17266dd7b6ca4e71f6d42e00b77774aebb68ee62"
+    },
+    "audit": {
+      "file": "Warwick-generation-checks.json",
+      "sha256": "09fa60cd01bef523e2ff00766fd1741d7d9332f6bbfe444678a54bc84fdf1ea8"
+    }
+  },
+  "matchesArchived": {
+    "model": true,
+    "bim": true,
+    "mainPlan": true,
+    "upperPlan": true
+  },
+  "inputSha256": {
+    "main": "b560f823a25b8340902f58e314c6b11d08a42d57da7f64f61e111e1b730b6d9a",
+    "upper": "e381a1de759dae7ad52fca40c74a8e7af34535237a653bae962422f89465c1d2",
+    "exterior": "660094e8584502831e27a9f1a8a33d5251892c06798c352dba7e2f6685ccd78f"
+  }
+}

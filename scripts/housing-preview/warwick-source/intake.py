@@ -23,9 +23,10 @@ def distance_to_ring(p,poly):
 def generate(paths,recipe=RECIPE):
     data=json.loads(recipe.read_text())
     observed={hash_bytes(p):p for p in paths}
-    expected={i['sha256'] for i in data['images']}
-    if len(paths)!=3 or set(observed)!=expected:
-        raise ValueError('This reviewed profile requires the exact original main plan, upper plan, and exterior JPG. An unreviewed source needs its own annotations.')
+    choices=[{i['sha256'],*(a['sha256'] for a in data.get('sourceAliases',{}).get(i['role'],[]))}
+             for i in data['images']]
+    if len(paths)!=3 or len(observed)!=3 or any(len(set(observed)&allowed)!=1 for allowed in choices):
+        raise ValueError('This reviewed profile requires the exact original main plan, upper plan, and exterior JPG. Only pinned, registered alternate encodings are accepted.')
     reg=data['registration']; scale=reg['mainScale']['feet']/dist(reg['mainScale']['a'],reg['mainScale']['b'])
     ax,ay=data['outlinePx'][0][0]
     def ft(p):return [(p[0]-ax)*scale,(ay-p[1])*scale]

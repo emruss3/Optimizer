@@ -1,0 +1,53 @@
+{
+  "revision": "source-90eac743244b-f22dea78b4ec",
+  "workflow": "fresh-source-run",
+  "legacyPlacement": "mj02-v4",
+  "checkedOpenings": 15,
+  "grossStudyPlatesSf": 3126.7,
+  "sourceSha256": {
+    "exterior": "ed64ba03fdde8123fbf4527f3b22c2f434bbd342135bb1a05127289aa82cea6c",
+    "main": "a3cc4a79717de511ad46e8bcc0e3aca54af4ed20bec699199dc1b62cf50825f7",
+    "upper": "3d6b2316bf0a9f8ca9fc699e0b9492a1809600282f3f4aeb9d04ad5799566da3"
+  },
+  "artifacts": {
+    "geometry": {
+      "file": "Gladeview-geometry.json",
+      "sha256": "27b43d7072f312af9825fee16fa4646d9540bb86d36896b19f813225fc6860dc"
+    },
+    "bim": {
+      "file": "Gladeview.ifc",
+      "sha256": "6731033e5e525ef0948e8230196285167fc3007b51bc91c4c5061b92bc619740"
+    },
+    "model": {
+      "file": "Gladeview.glb",
+      "sha256": "90eac743244b58b7fbe38bfe697e41fdc2ba18750c3bbee3720640f367908af6"
+    },
+    "facade": {
+      "file": "Gladeview-render.jpg",
+      "sha256": "615311456d81c56f46b64ec899a6eed913ca65ad35f30ff70e9f1555e2d3f3a6"
+    },
+    "mainPlan": {
+      "file": "Gladeview-main-plan.svg",
+      "sha256": "27c7a86ba4236ad1143f2f84eb003bad2a72b40aba491b0afa8dc8e912bdc6f9"
+    },
+    "upperPlan": {
+      "file": "Gladeview-upper-plan.svg",
+      "sha256": "ef5d6f237016d66d655e103aef96b9094f36eed922808302bdcd1e0e9b8c577f"
+    },
+    "audit": {
+      "file": "Gladeview-audit.json",
+      "sha256": "7b9af32572bc1f67b2e3d7df6dfd1a0cdae17e563f113547ca8ca20542230bfe"
+    }
+  },
+  "matchesArchived": {
+    "model": true,
+    "bim": true,
+    "mainPlan": true,
+    "upperPlan": true
+  },
+  "inputSha256": {
+    "exterior": "ed64ba03fdde8123fbf4527f3b22c2f434bbd342135bb1a05127289aa82cea6c",
+    "main": "a3cc4a79717de511ad46e8bcc0e3aca54af4ed20bec699199dc1b62cf50825f7",
+    "upper": "3d6b2316bf0a9f8ca9fc699e0b9492a1809600282f3f4aeb9d04ad5799566da3"
+  }
+}
