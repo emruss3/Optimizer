@@ -69,7 +69,9 @@ def generate(paths,profile=HERE/'profile.json'):
              openings=opens,partitions=parts,labels=labels,wallFt=.54,slabFt=.52,
              status='source-based-design-study',sourceNotes=d['stationNotes'],sourceHashes=d['sources'],
              panePatterns={},leftRoof=left_roof,roofEdges=fit_roof_edges(view,marks['roofEdges'],plan(0,(233,809))[1],screen,left_roof),
-             requiredRoofNames=['Garage clipped gable roof','Right front gable roof','Main long hipped roof'],
+             requiredRoofNames=['Garage clipped gable roof','Right front gable roof','Main long hipped roof',
+                                'Back overlapping front gable roof','Main rear right hipped roof',
+                                'Continuous entry roof','Inferred single-story rear roof','Rear patio roof'],
              stair={'x':stair0[0],'y':stair0[1],'widthFt':stair1[0]-stair0[0],'runFt':stair1[1]-stair0[1]},
              garage={'x0':0,'x1':plan(0,(233,809))[0],'y0':plan(0,(233,809))[1],'y1':plan(0,(233,557))[1]},
              driveway=driveway,patio=patio)

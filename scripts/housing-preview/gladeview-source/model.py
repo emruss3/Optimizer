@@ -54,7 +54,7 @@ cols={'lap':((220,224,221),.68,None),'white':((225,229,224),.56,None),
       'shake':((98,131,151),.84,('shake-study.jpg','shake-study-normal.jpg',1.2)),
       'stone':((168,172,175),.86,('gladeview-gray-ashlar.jpg','ashlar-study-normal.jpg',(1.02,.57))),
       'shingle':((122,113,99),.89,('shingle.jpg','shingle_n.jpg',2.0)),
-      'soffit':((218,209,186),.78,None),'soffit-seam':((146,142,127),.84,None),
+      'soffit':((218,214,197),.78,None),'soffit-seam':((157,153,141),.84,None),
       'fascia':((226,222,205),.59,None),'drip':((42,51,58),.57,None),
       'roofdark':((52,56,52),.80,None),'doorblue':((30,68,95),.52,None),
       'shutter':((37,51,58),.72,None),'garagedoor':((220,227,229),.46,None),
@@ -201,9 +201,13 @@ g=next(o for o in j['openings'] if o['label']=='Bedroom 3 front')
 u=e=[e for e in j['elevations'] if (e['story'],e['wall'])==(1,6)][0]
 front_y=e['a'][1]-5.80;gl=e['a'][0]-g['offsetFt']-g['widthFt'];gr=gl+g['widthFt']
 low=lev[1]['baseFt']+g['sillFt'];top=low+g['heightFt']
-roof_screen=j['leftRoof']['eaveLeft'][2]+.34
-for x,X,z,Z in ((0,gl,10.05,roof_screen),(gr,20.45,10.05,roof_screen),(gl,gr,10.05,low),(gl,gr,top,roof_screen)):
+roof_screen=j['leftRoof']['eaveLeft'][2]+.09
+screen_end=cam.at(marks['roofJunctions']['screenRight'],1,front_y+.031)[0]
+for x,X,z,Z in ((0,gl,10.05,roof_screen),(gr,screen_end,10.05,roof_screen),(gl,gr,10.05,low),(gl,gr,top,roof_screen)):
  box('shake','Over-garage shingle elevation screen',x,X,front_y+.031,front_y+.14,z,Z)
+box('fascia','Left eave junction vertical trim',screen_end-.07,screen_end+.30,front_y-.054,front_y+.21,9.18,roof_screen)
+patch('lap','Left eave junction siding return',[(screen_end+.28,front_y+.16,9.18),(screen_end+.28,front_y+.16,roof_screen),
+      (20.4511,1.97,roof_screen),(20.4511,1.97,9.18)])
 box('shake','Over-garage screen left return',0,.16,front_y,front[6][1],10.05,roof_screen)
 
 # Level slabs stay within source polygons. The upper slab has the actual stair access hole.
@@ -228,7 +232,9 @@ box('floor','shared-main-stair',sx,sx+W,sy+run-2.1,sy+run,0,10.05*8/17)
 def pairs(chain):return zip(chain,chain[1:])
 def lerp(a,b,t):return tuple(x+(y-x)*t for x,y in zip(a,b))
 def offset(p,dx=0,dy=0,dz=0):return (p[0]+dx,p[1]+dy,p[2]+dz)
-def roof_trim(name,edge):
+roof_interfaces=[]
+roof_ridges=[]
+def roof_trim(name,edge,roof_name=None,wall_name=None,wall_material=None,bearing=None):
  # Separate roof edge, fascia drop, and raked soffit returning to the wall.
  # The soffit's typically visible underside cannot be imitated by a white line.
  for (a,b),(c,d),(e,f) in zip(pairs(edge['top']),pairs(edge['lip']),pairs(edge['inner'])):
@@ -239,12 +245,40 @@ def roof_trim(name,edge):
   # Narrow seams at the panel joints follow the plane of the soffit.
   n=max(1,round(math.dist(c,d)/.46))
   for i in range(1,n):
-   t=i/n;l=t-.022/ max(.5,math.dist(c,d));r=t+.022/max(.5,math.dist(c,d))
+   t=i/n;l=t-.012/ max(.5,math.dist(c,d));r=t+.012/max(.5,math.dist(c,d))
    patch('soffit-seam',name+' soffit seams',[offset(lerp(c,d,l),dz=-.012),offset(lerp(e,f,l),dz=-.012),
           offset(lerp(e,f,r),dz=-.012),offset(lerp(c,d,r),dz=-.012)])
+ # Close the exposed section at each eave end. Without this, the first
+ # overhang reads like a floating dark wedge by the adjoining wall.
+ ends=(0,) if name.startswith('Back overlapping') else (0,-1)
+ for i in ends:
+  a,c,e=(edge[k][i] for k in ('top','lip','inner'))
+  patch('fascia',name+' end returns',[a,c,e,offset(e,dz=.22)])
+ if bearing is not None:
+  # The last line of the soffit is also the first edge of the wall/ledger
+  # closure. Bearing points connect it back to the registered envelope.
+  wall_name=wall_name or name+' wall return'
+  for (a,b),(c,d) in zip(pairs(edge['inner']),pairs(bearing)):
+   patch(wall_material or 'lap',wall_name,[a,b,d,c])
+ roof_interfaces.append({'run':name,'roof':roof_name or name,'fascia':name+' fascia',
+                         'soffit':name+' soffit','wall':wall_name,
+                         'top':edge['top'],'lip':edge['lip'],'inner':edge['inner'],
+                         'bearing':bearing})
+
+def hidden_eave(roof_name,name,run,bearing,join=None):
+ lip=[offset(p,dz=-.23) for p in run]
+ inner=[(x,y,c[2]) for c,(x,y,_) in zip(lip,bearing)]
+ for i,edge,k in join or ():
+  lip[i],inner[i]=edge['lip'][k],edge['inner'][k]
+ roof_trim(name,{'top':run,'lip':lip,'inner':inner},roof_name=roof_name,bearing=bearing)
+
+def plan_bounds(level):
+ ring=lev[level]['outlineFt']
+ return min(x for x,y in ring),max(x for x,y in ring),min(y for x,y in ring),max(y for x,y in ring)
 
 def ridge_cap(name,a,b):
  # Ridge tile profile has a crown, not a rectangular white cap.
+ roof_ridges.append({'roof':name,'kind':'ridge','line':[a,b]})
  for side in (-1,1):
   patch('shingle',name+' ridge cap',[offset(a,dx=.13*side,dz=-.075),
         offset(b,dx=.13*side,dz=-.075),offset(b,dz=.036),offset(a,dz=.036)])
@@ -253,18 +287,32 @@ def gable(name,edge,depth,right_hidden=None):
  E=edge['top'];I=edge['inner']
  if right_hidden is not None:
   # This return is behind the front gable and is not photo-measured.
-  E=[*E[:2],right_hidden];I=[*I,offset(right_hidden,dz=-.25,dy=1.0)]
+  E=[*E[:2],right_hidden]
+  edge={**edge,'top':[*edge['top'],right_hidden],
+        'lip':[*edge['lip'],offset(right_hidden,dz=-.28)],
+        'inner':[*I,offset(right_hidden,dx=-.5,dz=-.28,dy=1.0)]}
+  I=edge['inner']
  left,apex,right=E
  A=(apex[0],depth,apex[2]);B=(left[0],depth+1,left[2]);C=(right[0],depth+1,right[2])
- for pts in ((left,apex,A,B),(apex,right,C,A),(B,A,C)):
+ right_rake=edge['top'][2:-1] if right_hidden is not None else []
+ for pts in ((left,apex,A,B),(apex,*right_rake,right,C,A),(B,A,C)):
   patch('shingle',name,pts)
- for a,b in ((left,B),(right,C),(B,C)):
-  patch('fascia',name+' side fascia',[a,b,offset(b,dz=-.23),offset(a,dz=-.23)])
- wall_profile=[(x,y+.014,z-.035) for x,y,z in I]
- base=min(q[2] for q in I)-.03
- patch('shake',name+' facing',[*wall_profile,(I[-1][0],I[-1][1]+.014,base),(I[0][0],I[0][1]+.014,base)])
- roof_trim(name,edge)
+ x0,x1,_,_=plan_bounds(1)
+ wall_profile=list(I)
+ base=min(min(q[2] for q in I)-.03,lev[1]['wallTopFt']-.006)
+ patch('shake',name+' facing',[*wall_profile,(I[-1][0],I[-1][1],base),(I[0][0],I[0][1],base)])
+ roof_trim(name,edge,wall_name=name+' facing')
+ ledge_l=(max(x0,I[0][0]),B[1]-.24,base)
+ ledge_r=(min(x1,I[-1][0]),C[1]-.24,base)
+ hidden_eave(name,name+' left return',[left,B],[(max(x0,I[0][0]),I[0][1],base),ledge_l],[(0,edge,0)])
+ hidden_eave(name,name+' right return',[right,C],[(min(x1,I[-1][0]),I[-1][1],base),ledge_r],[(0,edge,-1)])
+ # The back edge turns onto the underlying roof, not a new exterior wall.
+ hidden_eave(name,name+' rear transition',[B,C],[ledge_l,ledge_r])
  ridge_cap(name,apex,A)
+ if 'peakTail' in edge:
+  p,q=edge['peakTail']
+  patch('fascia',name+' rake peak trim',[offset(p,dx=-.105),offset(q,dx=-.105),
+        offset(q,dx=.105),offset(p,dx=.105)])
 def hip_roof(name,x0,x1,y0,y1,e,rz,front):
  a,b=x0+(x1-x0)*.15,x1-(x1-x0)*.11
  core=[(x0,y0,e),(x1,y0,e),(x1,y1,e),(x0,y1,e)]
@@ -272,8 +320,13 @@ def hip_roof(name,x0,x1,y0,y1,e,rz,front):
  A,B=(a,mid,rz),(b,mid,rz)
  for pts in ([core[0],core[1],B,A],[core[1],core[2],B],[core[2],core[3],A,B],[core[3],core[0],A]):
   patch('shingle',name,pts)
- for p,q in edges(core):
-  patch('white',name+' fascia',[p,q,(q[0],q[1],q[2]-.23),(p[0],p[1],p[2]-.23)])
+ roof_ridges.append({'roof':name,'kind':'ridge','line':[A,B]})
+ xa,xb,ya,yb=plan_bounds(1)
+ anchors=[(max(x0+.35,xa),y0+.38),(min(x1-.34,xb),y0+.38),
+          (min(x1-.34,xb),min(y1-.32,yb)),(max(x0+.35,xa),min(y1-.32,yb))]
+ for i,(p,q) in enumerate(edges(core)):
+  bearing=[(*xy,min(e-.3,lev[1]['wallTopFt']-.012)) for xy in (anchors[i],anchors[(i+1)%4])]
+  hidden_eave(name,name+' return '+str(i+1),[p,q],bearing)
   if abs(p[1]-y0)<.03 and abs(q[1]-y0)<.03:
    box('roofdark',name+' front gutter',min(p[0],q[0]),max(p[0],q[0]),y0-.095,y0+.03,e-.31,e-.17)
 
@@ -287,14 +340,20 @@ B=(E[0],30.2,E[2]);C=(R[0]+.7,30.2,E[2])
 name='Main long hipped roof'
 for q in ((E,V,R,A),(B,E,A),(C,B,A,R)):
  patch('shingle',name,q)
-P=(bl[0]+.16,bl[1]+.21,back_gable_z(bl[0]+.16)-.07)
-Q=(max(R[0]+.85,bl[0]+4.82),max(R[1]+.85,bl[1]+.24),0)
-Q=(*Q[:2],back_gable_z(Q[0])-.07)
-for q in ((V,P,Q),(V,Q,R),(R,Q,C)):
- patch('shingle',name,q)
-for p,q in ((B,E),(C,B)):
- patch('white',name+' fascia',[p,q,(q[0],q[1],q[2]-.23),(p[0],p[1],p[2]-.23)])
-roof_trim(name,edge['left'])
+# Keep flashing below the visible rake, instead of laying an extra shingle
+# apron across the front that masks the rake and the last run of gutter.
+Q=(R[0]+.65,R[1]+.38,back_gable_z(R[0]+.65)-.21)
+# Break at the wall plane. A direct quad from the gutter nose to the deep
+# rear corner cuts in front of the recessed siding, even with correct endpoints.
+S=cam.at((457,228),1,7.45)
+patch('shingle',name,[V,R,Q,S])
+patch('shingle',name,[S,Q,R,C])
+roof_ridges.extend(({'roof':name,'kind':'ridge','line':[A,R]},
+                     {'roof':name,'kind':'valley','line':[V,R]}))
+hidden_eave(name,name+' west return',[B,E],[(0,front[0][1],E[2]-.42),(0,front_y,E[2]-.42)],[(1,edge['left'],0)])
+hidden_eave(name,name+' rear return',[C,B],[(C[0],front[0][1],E[2]-.42),(0,front[0][1],E[2]-.42)])
+roof_trim(name,edge['left'],wall_material='shake',
+          bearing=[(max(0,min(screen_end,x)),front_y+.08,min(18.12,h-.04)) for x,_,h in edge['left']['inner']])
 # Dark metal gutter sits in front of the fascia, not behind the shingles.
 for y0,y1,depth in ((0,2,-.11),(2,5,-.12),(5,7,-.07)):
  g=marks['roofEdges']['left']['top']
@@ -302,8 +361,16 @@ for y0,y1,depth in ((0,2,-.11),(2,5,-.12),(5,7,-.07)):
  low_a,low_b=[cam.at((u,v+y1+1),1,q[1]+depth) for (u,v),q in zip(g,(E,V))]
  patch('drip',name+' front gutter',[edge_a,low_a,low_b,edge_b])
 hip_roof('Main rear right hipped roof',20.55,east+.34,10.9,30.2,20.14,23.66,False)
-gable('Back overlapping front gable roof',edge['rear'],16.92,(38.2,bl[1],bl[2]))
+# The photographed forward socket belongs only to the left rake. Keep the
+# concealed right heel set back, or it crosses the front gable's soffit.
+gable('Back overlapping front gable roof',edge['rear'],16.92,(38.2,edge['rear']['top'][2][1],21.16))
 gable('Right front gable roof',edge['front'],17.77)
+# Kickout and dark leader at the inside corner visible in the source.
+leader=[cam.at(k,1,y) for k,y in zip(marks['roofJunctions']['cornerLeader'],
+                                  [-.9,-.85,-.63,-.14,-.14])]
+for a,b in pairs(leader):
+ patch('drip','Right front gable roof corner rain leader',[offset(a,dx=-.105),offset(b,dx=-.105),
+       offset(b,dx=.105),offset(a,dx=.105)])
 box('lap','Inset gable spandrel',20.08,26.05,1.86,2.10,19.93,21.02)
 box('white','Inset gable soffit',20.08,26.05,1.79,1.97,20.91,21.03)
 
@@ -311,13 +378,19 @@ box('white','Inset gable soffit',20.08,26.05,1.79,1.97,20.91,21.03)
 # Clipped upper end of the garage-facing gable.
 garage_edge=edge['garage'];ey2=6.2
 p=garage_edge['top'];t0=garage_edge['ridge'];t1=(t0[0],ey2,t0[2])
-for v in ([p[0],p[1],t0,t1,(p[0][0],ey2,p[0][2])],[p[1],p[2],t0],
-          [p[2],p[3],(p[3][0],ey2,p[3][2]),t1,t0]):
+garage_back_l=(p[0][0],ey2,p[0][2]);garage_back_r=(p[3][0],ey2,p[3][2])
+for v in ([p[0],p[1],t0,t1,garage_back_l],[p[1],p[2],t0],
+          [p[2],p[3],garage_back_r,t1,t0],[garage_back_l,t1,garage_back_r]):
  patch('shingle','Garage clipped gable roof',v)
 ridge_cap('Garage clipped gable roof',t0,t1)
-roof_trim('Garage clipped gable roof',garage_edge)
+roof_trim('Garage clipped gable roof',garage_edge,wall_name='Garage clipped gable roof siding')
+for side,a,b,x,i in [('left',p[0],garage_back_l,0,0),('right',p[3],garage_back_r,g1,-1)]:
+ hidden_eave('Garage clipped gable roof','Garage clipped gable roof '+side+' return',[a,b],
+             [(x,gy,8.63),(x,b[1]-.32,8.63)],[(0,garage_edge,i)])
+hidden_eave('Garage clipped gable roof','Garage clipped gable roof rear transition',[garage_back_l,garage_back_r],
+            [(0,ey2-.32,8.63),(g1,ey2-.32,8.63)])
 p=garage_edge['inner']
-patch('lap','Garage clipped gable roof siding',[(x,gy+.012,z) for x,y,z in p]+[(g1,gy+.012,9.10),(0,gy+.012,9.10)])
+patch('lap','Garage clipped gable roof siding',[*p,(g1,gy+.012,9.10),(0,gy+.012,9.10)])
 for i in range(8):
  z=9.15+i*.46;Z=min(z+.435,12.595)
  Z=min(Z,p[1][2],p[2][2])
@@ -330,8 +403,14 @@ for i in range(8):
 # Porch: blue entry in shadow behind the actual lean-to and square support.
 x=20.53;X=28.3;y=-2.67
 a,b=edge['porch']['top']
-patch('shingle','Continuous entry roof',[a,b,(b[0],.22,12.0),(a[0],.22,12.0)])
-roof_trim('entry-canopy',edge['porch'])
+A,B=(a[0],.22,12.0),(b[0],.22,12.0)
+patch('shingle','Continuous entry roof',[a,b,B,A])
+roof_trim('entry-canopy',edge['porch'],roof_name='Continuous entry roof',wall_material='soffit',
+          bearing=[(x,.02,11.68) for x,_,_ in edge['porch']['inner']])
+for side,p,q,i in [('left',a,A,0),('right',b,B,-1)]:
+ shift=.13 if side=='left' else -.13
+ hidden_eave('Continuous entry roof','entry-canopy '+side+' return',[p,q],
+             [offset(p,dx=shift,dz=-.28),offset(q,dx=shift,dz=-.28)],[(0,edge['porch'],i)])
 patch('drip','entry-canopy gutter',[offset(a,dy=-.10),offset(b,dy=-.10),
         offset(b,dy=-.08,dz=-.24),offset(a,dy=-.08,dz=-.24)])
 box('white','Porch square column',X-.74,X-.17,y+.43,y+1.02,.0,9.65)
@@ -354,7 +433,23 @@ box('doorblue','Garage number plaque',lx-.36,lx+.33,gy-.104,gy-.045,z-1.59,z-1.1
 p=j['patio'];px=min(v[0] for v in p);PX=max(v[0] for v in p);py=min(v[1] for v in p);PY=max(v[1] for v in p)
 box('concrete','Rear covered patio',px,PX,py,PY,-.27,.02)
 for xx in (px+.29,PX-.29):box('white','Rear patio pier',xx-.15,xx+.15,PY-.59,PY-.28,0,8.6)
-patch('shingle','Rear patio roof',[(px-.3,py,9.6),(PX+.28,py,9.6),(PX+.28,PY+.34,8.68),(px-.3,PY+.34,8.68)])
+# The original photo does not show these two assemblies. Close the exposed
+# main-floor plate behind the upper story and tie both shed roofs into the
+# actual plan perimeter rather than leaving an uncapped rear envelope.
+x0,x1,_,rear=plan_bounds(0)
+upper_rear=plan_bounds(1)[3]
+rear_roof=[(x0-.43,upper_rear-.06,12.72),(x1+.42,upper_rear-.06,12.72),
+           (x1+.42,rear+.36,9.72),(x0-.43,rear+.36,9.72)]
+patch('shingle','Inferred single-story rear roof',rear_roof)
+supports=[(x0,upper_rear,9.32),(x1,upper_rear,9.32),(x1,rear,9.32),(x0,rear,9.32)]
+for i,(a,b) in enumerate(edges(rear_roof)):
+ hidden_eave('Inferred single-story rear roof','Inferred single-story rear roof eave '+str(i+1),
+             [a,b],[supports[i],supports[(i+1)%4]])
+patio_roof=[(px-.3,py,9.6),(PX+.28,py,9.6),(PX+.28,PY+.34,8.68),(px-.3,PY+.34,8.68)]
+patch('shingle','Rear patio roof',patio_roof)
+supports=[(px,py-.02,9.32),(PX,py-.02,9.32),(PX-.135,PY-.28,8.36),(px+.135,PY-.28,8.36)]
+for i,(a,b) in enumerate(edges(patio_roof)):
+ hidden_eave('Rear patio roof','Rear patio roof eave '+str(i+1),[a,b],[supports[i],supports[(i+1)%4]])
 # Same plan-scale clear opening touches the drive slab.
 dr=j['driveway']
 patch('concrete','Garage drive slab',[(x,y,-.035) for x,y in dr])
@@ -379,9 +474,10 @@ def emit(batch):
     uv.data[idx].uv=((x if z>.55 or abs(face.normal.y)>abs(face.normal.x) else y)/tu,
                      (y if z>.55 else h)/tv)
 emit(batch)
+(out/'Gladeview-roof-interfaces.json').write_text(json.dumps({'runs':roof_interfaces,'ridges':roof_ridges},indent=2)+'\n')
 bpy.ops.export_scene.gltf(filepath=str(out/'Gladeview.glb'),export_format='GLB')
-write_scene(out/'Gladeview.ifc',j,sc)
-ifc=check_ifc(out/'Gladeview.ifc',j)
+write_scene(out/'Gladeview.ifc',j,sc,roof_interfaces)
+ifc=check_ifc(out/'Gladeview.ifc',j,roof_interfaces)
 # Exterior objects are read from the scene that is baked into both exports.
 o=lambda name:bpy.data.objects[name]
 def pts(name):return [tuple(c/m for c in (o(name).matrix_world@v.co)) for v in o(name).data.vertices]

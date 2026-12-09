@@ -47,7 +47,7 @@ class Step:
         path.write_text(header + '\n'.join(self.rows) + '\nENDSEC;\nEND-ISO-10303-21;\n')
 
 
-def write_scene(path, model, scene):
+def write_scene(path, model, scene, roof_interfaces=()):
     f = Step()
 
     def axes(z=0):
@@ -118,6 +118,12 @@ def write_scene(path, model, scene):
                      [tuple(t.vertices) for t in me.loop_triangles])
 
     opening_map = {o['id']: (e, o) for e in model['elevations'] for o in e['openings']}
+    def roof_story(name):
+        return 0 if name in ('Continuous entry roof','Rear patio roof','Inferred single-story rear roof') else 1
+    roof_assemblies = sorted({run['roof'] for run in roof_interfaces},key=len,reverse=True)
+    roof_covers = {run[k]: roof_story(run['roof'])
+                   for run in roof_interfaces for k in ('fascia','soffit')}
+    roof_walls = {run['wall']: roof_story(run['roof']) for run in roof_interfaces}
     objects = collections.defaultdict(list)
     for ob in sorted(scene.objects, key=lambda el: el.name):
         n = ob.name
@@ -130,8 +136,14 @@ def write_scene(path, model, scene):
             kind = 'IfcDoor' if name in opening_map and opening_map[name][1]['kind'] == 'door' else 'IfcWindow'
         elif n.startswith(('L0:', 'L1:', 'L0-', 'L1-')):
             name, story, kind = n, int(n[1]), 'IfcSlab' if ':slab' in n else 'IfcWall'
+        elif n in roof_covers:
+            name, story, kind = n, roof_covers[n], 'IfcCovering'
+        elif n in roof_walls:
+            name, story, kind = n, roof_walls[n], 'IfcWall' if not n.startswith('entry-canopy') else 'IfcCovering'
         elif n.startswith('entry-canopy') or n=='Continuous entry roof':
             name, story, kind = 'Continuous entry roof', 0, 'IfcRoof'
+        elif parent := next((r for r in roof_assemblies if n==r or n.startswith(r+' ')),None):
+            name, story, kind = parent, roof_story(parent), 'IfcRoof'
         elif n.startswith(('architectural-dormer-cap', 'dormer-', 'dormer:')):
             name, story, kind = 'Dormer envelope', 1, 'IfcRoof'
         elif 'roof' in n.lower() or 'rake' in n.lower() or n.startswith(('center-return', 'center-shed')):
@@ -168,6 +180,11 @@ def write_scene(path, model, scene):
                                      **({'RoughOpeningWidthFeet':str(round(opening_map[name][1]['widthFt'],3)),
                                          'SashAssemblyWidthFeet':str(round(opening_map[name][1]['projectingSash']['widthFt'],3))}
                                         if name in opening_map and 'projectingSash' in opening_map[name][1] else {})})
+
+    for run in roof_interfaces:
+        for a, b in zip(('roof','fascia','soffit'),('fascia','soffit','wall')):
+            key = run['run'] + ' ' + a + '-' + b
+            f.root('IfcRelConnectsElements', key, key, '$', refs[run[a]], refs[run[b]])
 
     for name, (e, o) in sorted(opening_map.items()):
         a, b, length = e['a'], e['b'], e['lengthFt']

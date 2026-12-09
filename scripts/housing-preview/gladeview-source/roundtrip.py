@@ -91,10 +91,59 @@ for key,name in ROOF_NAMES.items():
  assert ob[name+' soffit seams'].data.polygons
  trim[key]={'checkedLandmarks':len(fit),'maxProjectionErrorPx':max(fit)}
 a['sourceFits']['trimEdgesReimported']=trim
+# An accurately projected vertex can still be blocked by another roof plane.
+# Require the same trim faces visible in the photo to be the first ray hit.
+scene=bpy.context.scene;deps=bpy.context.evaluated_depsgraph_get()
+origin=Vector(camera.location)*.3048
+visible={}
+for surface,marks in j['photoMarks']['roofJunctions']['firstHit'].items():
+ for uv in marks:
+  vector=Vector(camera.at(uv,1,0))*.3048-origin
+  hit,_,_,_,obj,_=scene.ray_cast(deps,origin,vector.normalized())
+  assert hit and obj.name==surface,(uv,surface,obj.name if hit else 'background')
+ visible[surface]=len(marks)
+a['sourceFits']['roofVisibilityReimported']=visible
+
+# Verify actual mesh edges, not just anchor coordinates. Each boundary must
+# occur on both objects as a continuous edge in the reimported model.
+edge_cache={}
+def check_rail(name,rail):
+ if name not in edge_cache:
+  obj=ob[name];verts=points(obj)
+  edge_cache[name]=[(verts[e.vertices[0]],verts[e.vertices[1]]) for e in obj.data.edges]
+ for p,q in zip(rail,rail[1:]):
+  def match(x,y):return max(math.dist(x,p),math.dist(y,q))<tol
+  assert any(match(x,y) or match(y,x) for x,y in edge_cache[name]),(name,p,q,'open or split seam')
+ return len(rail)-1
+roof_manifest=json.loads((p/'Gladeview-roof-interfaces.json').read_text())
+interfaces=roof_manifest['runs']
+assert {run['roof'] for run in interfaces}==set(j['requiredRoofNames'])
+seams=0;corners={}
+for run in interfaces:
+ for key,left,right in (('top','roof','fascia'),('lip','fascia','soffit'),('inner','soffit','wall')):
+  n=check_rail(run[left],run[key]);check_rail(run[right],run[key]);seams+=n
+ for i in (0,-1):
+  key=(run['roof'],tuple(run['top'][i]))
+  for lip,inner in corners.setdefault(key,[]):
+   assert math.dist(lip,run['lip'][i])<tol and math.dist(inner,run['inner'][i])<tol,(key,'open corner')
+  corners[key].append((run['lip'][i],run['inner'][i]))
+ if run['bearing'] is not None:
+  check_rail(run['wall'],run['bearing'])
+for crest in roof_manifest['ridges']:
+ name=crest['roof'];pair=crest['line']
+ check_rail(name,pair)
+ roof_obj=ob[name];verts=points(roof_obj)
+ face_count=sum(all(any(math.dist(verts[i],pt)<tol for i in face.vertices)
+                    for pt in pair) for face in roof_obj.data.polygons)
+ assert face_count==2,(name,crest['kind'],'not a shared edge between two roof faces',face_count)
+a['roofInterfaceRoundtrip']={'runs':len(interfaces),'continuousSeams':seams,
+                             'threeDimensionalToleranceFt':tol,
+                             'ridgeAndValleyJoins':len(roof_manifest['ridges']),
+                             'sharedCorners':sum(len(v)-1 for v in corners.values())}
 garage_opening=next(o for o in j['openings'] if o['label']=='Garage overhead')
 assert garage_opening['id']+':flush-sections' in ob and garage_opening['id']+':bottom-seal' in ob
 assert garage_opening['id']+':raised-panels' not in ob
-assert check(p/'Gladeview.ifc',j)['hostedOpenings']==mesh_pass
+assert check(p/'Gladeview.ifc',j,interfaces)['hostedOpenings']==mesh_pass
 a.update(glbRoundtrip='PASS',registeredFloorPlans=2,roundtripHostedOpenings=mesh_pass,sourceFiles=j['sourceHashes'])
 garage=j['garage'];gross=sum(l['grossStudySf'] for l in j['levels'])
 g=(garage['x1']-garage['x0'])*(garage['y1']-garage['y0'])

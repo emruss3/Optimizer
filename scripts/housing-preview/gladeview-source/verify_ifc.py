@@ -2,7 +2,7 @@
 import re
 
 
-def check(path, model):
+def check(path, model, roof_interfaces=()):
     rows = {}
     for line in path.read_text().splitlines():
         if match := re.fullmatch(r'#(\d+)=(\w+)\((.*)\);', line):
@@ -44,6 +44,15 @@ def check(path, model):
             assert abs(h-unit['heightFt']*.3048) < 1e-6 and abs(w-unit['widthFt']*.3048) < 1e-6
     roof_ids = {product_id(k) for k in by_type('IFCROOF')}
     assert set(model['requiredRoofNames']) <= roof_ids
+    if roof_interfaces:
+        assert roof_ids == {run['roof'] for run in roof_interfaces}
+    connected = {(product_id(a), product_id(b)) for a,b in links('IFCRELCONNECTSELEMENTS')}
+    expected = {(run[a],run[b]) for run in roof_interfaces
+                for a,b in zip(('roof','fascia','soffit'),('fascia','soffit','wall'))}
+    assert expected <= connected
+    cover_ids = {product_id(k) for k in by_type('IFCCOVERING')}
+    assert {run[k] for run in roof_interfaces for k in ('fascia','soffit')} <= cover_ids
     assert len(by_type('IFCSTAIR')) == 1
     return {'storeys':2, 'hostedOpenings':len(fills), 'roofObjects':len(roof_ids),
+            'roofInterfaceLinks':len(expected),
             'tessellatedRepresentations':len(by_type('IFCSHAPEREPRESENTATION'))}
