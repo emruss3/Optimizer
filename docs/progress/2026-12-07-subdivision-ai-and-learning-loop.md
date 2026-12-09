@@ -290,3 +290,23 @@ Owner, on 2622 W Heiman: "This parking plan isn't logical."
   - Layout-rule fails: 16 -> 13, none worse.
   - Homes: 4,759 -> 4,794, none fewer.
 - Source: `supabase/engine_snapshots/mf_parking_field_v6_2026-12-08.sql`.
+
+## 2026-12-09: building floors set from the paving they open onto (3D grading)
+
+Owner, 5525 Mt View Rd (parcel 660125): "You have the building looking directly into the wall, and the door exits into a
+drive aisle, but the door is 3 ft. below grade."
+
+- Cause: the 3D grading for apartment plans (`render3d/terrain.ts`, `gradeSite`) set each building's pad from the mean of
+  the existing ground under it. It set the parking as one plane of at most 4%. Nothing tied the two together. On a slope the
+  pad and the paving disagreed by feet, and the retaining wall that resolves the step stood on the paved edge, right in front
+  of the door. On this parcel building 1's wall is 6 ft from the paving and building 2's is 24 ft.
+- Change: a building whose walk meets the paving (within a 12 ft entry walk, or its level apron if wider) now takes its floor
+  from the paving where the two meet, `ENTRY_RISE_FT` (0.5 ft, a 6 in curb) above it. The walk runs level from the door to
+  the curb, and the step to natural ground falls behind or beside the building. A structure's bars share the highest such
+  floor. Buildings farther from the paving keep their own ground.
+- Tests: two added to `terrain.test.ts`. The floor sits within 0.5 ft plus the cross-fall of the curb, with no wall over 1 ft
+  along the edge the door opens onto, and a building far from the paving keeps its own ground. All 263 site-plan test files
+  pass (2,048 tests).
+- Not yet checked on the live 3D view of 660125 (I cannot open the app from here). On a steep site this moves the cut and the
+  walls to the uphill side of the building and can make them taller. That is where a civil would put them, but the earthwork
+  and wall cost lines will move.
