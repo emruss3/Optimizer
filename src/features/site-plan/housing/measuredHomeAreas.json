@@ -149,6 +149,24 @@
       "upperSf": 1703.94,
       "heatedSf": 2883.84,
       "garageSf": 488.4
+    },
+    "br01-v6": {
+      "design": "Lockwood Gables",
+      "sha256": "2f1c1d8776b9647f73ddbcddd14efc5f7689e0e819c81ef114d12236741e57ef",
+      "matchesRelease": true,
+      "groundSf": 2511,
+      "upperSf": 2275,
+      "heatedSf": 4786,
+      "garageSf": 0
+    },
+    "br02-v9": {
+      "design": "Harpeth Manor",
+      "sha256": "4376f3f38dbec934e500bc2a586f8739ff6845c72349a00b06a65f9cc629c680",
+      "matchesRelease": true,
+      "groundSf": 3342,
+      "upperSf": 3081,
+      "heatedSf": 6423,
+      "garageSf": 0
     }
   }
 }
