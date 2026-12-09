@@ -505,6 +505,15 @@ const HARPETH_V5: HomeDesign = {
     sha256: '705554a689976b1d9c6f3afa95cd56b1a6e905cfaf0bf7c81005765d81f29654',
   },
 };
+const HARPETH_V9: HomeDesign = {
+  ...HARPETH_V5,
+  modelRevision: '9',
+  exteriorAsset: {
+    ...HARPETH_V5.exteriorAsset!,
+    revisionNote: 'Revision 9 models the full covered entry with masonry returns, landing and steps. It preserves the catalog plan, three upper twin-sash windows, original garage court and the coordinated roof.',
+    sha256: '4376f3f38dbec934e500bc2a586f8739ff6845c72349a00b06a65f9cc629c680',
+  },
+};
 export const WARWICK_V4: HomeDesign = {
   ...WARWICK_V3,
   modelRevision: '4',
@@ -610,7 +619,7 @@ const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
   [GLADEVIEW_V1, GLADEVIEW_V4],
   [BELMONT_V1, BELMONT_V8],
   [CONAR_V1, CONAR_V5],
-  [HARPETH_V1, HARPETH_V5],
+  [HARPETH_V1, HARPETH_V9],
   [PADDOCK_V1, PADDOCK_V4],
   [LOCKWOOD_V1, LOCKWOOD_V5],
   [WARWICK_V1, WARWICK_V7],

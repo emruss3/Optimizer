@@ -1,0 +1,230 @@
+{
+  "sourceSha256": "e1c15ad5b2f1d3b482b618bd05c787b0e0ac0e84d22cf91c6bb131fe8a0e0844",
+  "referenceSha256": "aa9f7b1c5990e6d4fb0238403a32c012f1a0baebd5f4b1f35f5cad41e0e81fc5",
+  "glassMesh": "Far left low wing front window glazing",
+  "frameMesh": "Far left low wing front frame mullion",
+  "frameMaterial": "Harpeth graphite iron windows",
+  "windows": [
+    {
+      "id": "west-gable",
+      "level": 0,
+      "columns": 3,
+      "boundsFt": [
+        4.66,
+        8.84,
+        7,
+        3.07,
+        11.235
+      ],
+      "rowBreaks": [
+        0,
+        0.46,
+        0.79,
+        1
+      ],
+      "evidence": "Pane layout read from the illustration; existing rough opening held to catalog plan."
+    },
+    {
+      "id": "entry-flank-west",
+      "level": 0,
+      "columns": 3,
+      "boundsFt": [
+        41.36,
+        46.89,
+        5,
+        2.27,
+        11.135
+      ],
+      "rowBreaks": [
+        0,
+        0.46,
+        0.79,
+        1
+      ],
+      "evidence": "Pane layout read from the illustration; existing rough opening held to catalog plan."
+    },
+    {
+      "id": "entry-flank-east",
+      "level": 0,
+      "columns": 3,
+      "boundsFt": [
+        61.61,
+        67.04,
+        5,
+        2.27,
+        11.135
+      ],
+      "rowBreaks": [
+        0,
+        0.46,
+        0.79,
+        1
+      ],
+      "evidence": "Pane layout read from the illustration; existing rough opening held to catalog plan."
+    },
+    {
+      "id": "east-gable-west",
+      "level": 0,
+      "columns": 2,
+      "boundsFt": [
+        73.06,
+        76.94,
+        1.45,
+        2.82,
+        12.235
+      ],
+      "rowBreaks": [
+        0,
+        0.46,
+        0.79,
+        1
+      ],
+      "evidence": "Pane layout read from the illustration; existing rough opening held to catalog plan."
+    },
+    {
+      "id": "east-gable-east",
+      "level": 0,
+      "columns": 2,
+      "boundsFt": [
+        81.86,
+        85.84,
+        1.45,
+        2.82,
+        12.235
+      ],
+      "rowBreaks": [
+        0,
+        0.46,
+        0.79,
+        1
+      ],
+      "evidence": "Pane layout read from the illustration; existing rough opening held to catalog plan."
+    },
+    {
+      "id": "upper-west",
+      "level": 1,
+      "columns": 4,
+      "boundsFt": [
+        41.84,
+        46.89,
+        5,
+        16.57,
+        21.935
+      ],
+      "rowBreaks": [
+        0,
+        0.44,
+        0.77,
+        1
+      ],
+      "evidence": "Two equally wide sashes with a thick central meeting stile; each sash has two panes across and three high in the cropped reference.",
+      "sashColumns": [
+        2,
+        2
+      ]
+    },
+    {
+      "id": "upper-center",
+      "level": 1,
+      "columns": 4,
+      "boundsFt": [
+        50.56,
+        55.84,
+        5,
+        16.57,
+        21.935
+      ],
+      "rowBreaks": [
+        0,
+        0.44,
+        0.77,
+        1
+      ],
+      "evidence": "Two equally wide sashes with a thick central meeting stile; each sash has two panes across and three high in the cropped reference.",
+      "sashColumns": [
+        2,
+        2
+      ]
+    },
+    {
+      "id": "upper-east",
+      "level": 1,
+      "columns": 4,
+      "boundsFt": [
+        61.61,
+        67.04,
+        5,
+        16.57,
+        21.935
+      ],
+      "rowBreaks": [
+        0,
+        0.44,
+        0.77,
+        1
+      ],
+      "evidence": "Two equally wide sashes with a thick central meeting stile; each sash has two panes across and three high in the cropped reference.",
+      "sashColumns": [
+        2,
+        2
+      ]
+    }
+  ],
+  "entry": {
+    "id": "front-entry",
+    "level": 0,
+    "boundsFt": [
+      48.86,
+      57.44,
+      5,
+      0.87,
+      10.735
+    ],
+    "evidence": "Solid vertical-plank leaf and a visible narrow sidelight. Symmetry of the opposite sidelight is inferred. Existing rough opening retained."
+  },
+  "exceptions": [
+    "Three west-wing windows remain unchanged. The illustrated paired narrow windows do not map one-to-one to the west-wing schematic openings.",
+    "The concealed rear, side and garage panes are outside this reference."
+  ],
+  "blankPanels": [
+    {
+      "id": "upper-band-1",
+      "legacyBoundsFt": [
+        41.18,
+        46.58,
+        4.45,
+        24.64,
+        26.025
+      ],
+      "faceY": 4.2025,
+      "trimPrefix": "Harpeth upper window 1 limestone depth ",
+      "trimHeadZ": 22.12
+    },
+    {
+      "id": "upper-band-2",
+      "legacyBoundsFt": [
+        50.75,
+        56.15,
+        4.45,
+        24.64,
+        26.025
+      ],
+      "faceY": 4.2025,
+      "trimPrefix": "Harpeth upper window 2 limestone depth ",
+      "trimHeadZ": 22.12
+    },
+    {
+      "id": "upper-band-3",
+      "legacyBoundsFt": [
+        61.55,
+        66.95,
+        4.45,
+        24.64,
+        26.025
+      ],
+      "faceY": 4.2025,
+      "trimPrefix": "Harpeth upper window 3 limestone depth ",
+      "trimHeadZ": 22.12
+    }
+  ]
+}

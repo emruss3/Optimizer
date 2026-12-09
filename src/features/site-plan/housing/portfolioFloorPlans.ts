@@ -315,6 +315,7 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
 };
 
 export function portfolioPlanForRevision(slug: string, revision: string): PortfolioFloorPlan | undefined {
+  if (slug==='br02' && revision==='5') return { ...PORTFOLIO_FLOOR_PLANS.br02!, revision: 5 };
   if (slug==='fr02' && revision==='5') return { ...PORTFOLIO_FLOOR_PLANS.fr02!, revision: 5 };
   if (revision==='6' && slug==='gh01') return WARWICK_FLOOR_PLAN;
   if (revision==='6' && slug==='gh02') return BELMONT_FLOOR_PLAN;
