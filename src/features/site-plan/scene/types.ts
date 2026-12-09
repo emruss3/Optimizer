@@ -122,6 +122,9 @@ export interface SceneBuilding extends SceneFeature {
   pool?: ScenePoolStatus;
   /** The building's unit mix as the plan gives it, or null. Drives the floor plate on the sheet. */
   apartmentBrief?: ApartmentFloorplateBrief;
+  /** First-floor wall below the ground outside it (engine fn_mf_entry_grading, owner 12-09: no homes along the underground
+   *  area), local feet polylines. The ground-floor study turns the homes along it into below-grade rooms. */
+  buriedWallFt?: Pt[][];
   unitMix: Array<{ type: string; count: number; avgSqft: number }> | null;
   /**
    * One placement identity for every view (SF adapter → scene → A-01 / section /

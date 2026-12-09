@@ -1276,3 +1276,16 @@ describe('engine grading travels on the apartment building (owner 12-09: 3D, 2D,
     expect(engineEntryProps({})).toEqual({});
   });
 });
+
+describe('the buried wall line travels to the canvas', () => {
+  it('projects the engine line (EPSG:2274) to canvas coordinates', () => {
+    const p = engineEntryProps({ buried_wall_geom_2274: { type: 'LineString', coordinates: [[1779900, 622800], [1779950, 622800]] } });
+    const w = p.buriedWall3857 as number[][][];
+    expect(w).toHaveLength(1);
+    expect(w[0]).toHaveLength(2);
+    // about 50 ft (15 m) apart on the canvas, scaled by the Mercator factor at Nashville (~1.24)
+    const d = Math.hypot(w[0]![1]![0]! - w[0]![0]![0]!, w[0]![1]![1]! - w[0]![0]![1]!);
+    expect(d).toBeGreaterThan(15); expect(d).toBeLessThan(22);
+    expect(engineEntryProps({ buried_wall_geom_2274: { type: 'Polygon', coordinates: [] } }).buriedWall3857).toBeUndefined();
+  });
+});

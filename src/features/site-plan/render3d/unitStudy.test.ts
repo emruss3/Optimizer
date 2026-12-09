@@ -128,3 +128,29 @@ describe('the ground floor\'s resident spaces (owner, 12-08: one amenity on one 
     }
   });
 });
+
+import { BELOW_GRADE_ROOM, groundFloorPlate, wallAlongBuried, type StudyPlate } from './unitStudy';
+describe('ground floor along buried wall (owner 12-09: "you just can\'t have units along the underground area")', () => {
+  const sq = (x0: number, y0: number, x1: number, y1: number): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+  // a single-loaded strip of four 25 ft homes along y = 0; the back wall (y = 0) is buried for x 0..55
+  const plate = {
+    footprint: [[sq(0, 0, 100, 40)]], corridors: [], corridorFt: 6, cores: [], coreKinds: [], services: [], serviceNames: [],
+    units: [0, 1, 2, 3].map(i => ({ key: i, ring: sq(i * 25, 0, i * 25 + 25, 30), type: '1br', label: '1BR' })),
+  } as unknown as StudyPlate;
+  const buried: Pt[][] = [[[0, 0], [55, 0]]];
+
+  it('measures the wall along the buried line', () => {
+    expect(wallAlongBuried(sq(0, 0, 25, 30), buried)).toBeCloseTo(25, 0);
+    expect(wallAlongBuried(sq(50, 0, 75, 30), buried)).toBeCloseTo(5, 0); // its party wall at x = 50 meets the line end-on: not counted
+    expect(wallAlongBuried(sq(75, 0, 100, 30), buried)).toBe(0);
+  });
+
+  it('turns the homes along it into below-grade rooms before the lobby takes one', () => {
+    const g = groundFloorPlate(plate, { leasing: false, siteHomes: 4, buriedWallFt: buried });
+    const below = g.serviceNames.filter(n => n === BELOW_GRADE_ROOM).length;
+    // homes 0 and 1 run along it; home 2 has 5 ft of it (50..55), past the 4 ft bay; home 3 none
+    expect(below).toBe(3);
+    expect(g.units.length).toBe(0); // the last home became the lobby
+    expect(groundFloorPlate(plate, { leasing: false, siteHomes: 4 }).serviceNames.filter(n => n === BELOW_GRADE_ROOM)).toHaveLength(0);
+  });
+});

@@ -226,6 +226,40 @@ export const LOBBY_ROOM = 'Lobby / mail';
 export const LEASING_ROOM = 'Lobby / leasing office';
 export const AMENITY_ROOM = 'Resident amenity';
 export const RESIDENT_ROOMS = new Set([LOBBY_ROOM, LEASING_ROOM, AMENITY_ROOM]);
+/** A ground-floor home along buried first-floor wall becomes this room (owner, 12-09: "you just can't have units along the
+ *  underground area"); the engine already counts the floor area without homes (nonunit_sf). */
+export const BELOW_GRADE_ROOM = 'Storage / mechanical (below grade)';
+/** A home loses its place when at least this much of its wall runs along buried wall, ft: about one window bay
+ *  (assumption). Wall within BURIED_WALL_NEAR_FT of the engine's buried line counts as along it. */
+export const BURIED_WALL_MIN_FT = 4;
+const BURIED_WALL_NEAR_FT = 2.5;
+const segDist = (p: Pt, a: Pt, b: Pt) => {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+};
+/** Feet of a ring's edges that run along a buried line: within BURIED_WALL_NEAR_FT of it and within 45° of its direction,
+ *  so a party wall meeting the buried wall end-on does not count (sampled every foot). */
+export function wallAlongBuried(ring: Pt[], buried: Pt[][]): number {
+  let ft = 0;
+  for (let i = 1; i < ring.length; i++) {
+    const a = ring[i - 1]!, b = ring[i]!, len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(len));
+    if (len < 1e-6) continue;
+    const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
+    for (let k = 0; k < n; k++) {
+      const f = (k + 0.5) / n, q: Pt = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+      if (buried.some(l => l.some((v, j) => {
+        if (j === 0) return false;
+        const w = l[j - 1]!, sl = Math.hypot(v[0] - w[0], v[1] - w[1]);
+        if (sl <= 1e-6 || Math.abs((ux * (v[0] - w[0]) + uy * (v[1] - w[1])) / sl) < Math.SQRT1_2) return false;
+        // alongside the buried stretch, not just near its end
+        const t = ((q[0] - w[0]) * (v[0] - w[0]) + (q[1] - w[1]) * (v[1] - w[1])) / (sl * sl);
+        return t >= 0 && t <= 1 && segDist(q, w, v) <= BURIED_WALL_NEAR_FT;
+      }))) ft += len / n;
+    }
+  }
+  return ft;
+}
 
 const centreOf = (ring: Pt[]): Pt => { const open = ring.length > 1 && ring[0]![0] === ring[ring.length - 1]![0] && ring[0]![1] === ring[ring.length - 1]![1] ? ring.slice(0, -1) : ring; return open.reduce<Pt>((t, p) => [t[0] + p[0] / open.length, t[1] + p[1] / open.length], [0, 0]); };
 
@@ -241,8 +275,19 @@ export function scheduledHomes(buildings: readonly SceneBuilding[]): number {
   return buildings.filter(b => b.use === 'apartments').reduce((t, b) => t + (b.unitMix ?? []).reduce((s, m) => s + (Number.isFinite(m.count) ? m.count : 0), 0), 0);
 }
 
-export function groundFloorPlate(plate: StudyPlate, opts: { leasing: boolean; siteHomes: number }): StudyPlate {
+export function groundFloorPlate(plate: StudyPlate, opts: { leasing: boolean; siteHomes: number; buriedWallFt?: Pt[][] }): StudyPlate {
   if (!plate.units.length) return plate;
+  // homes along buried first-floor wall come off first: that floor area is below grade
+  const buried = (opts.buriedWallFt ?? []).filter(l => l.length >= 2);
+  if (buried.length) {
+    const below = plate.units.filter(u => wallAlongBuried(u.ring, buried) >= BURIED_WALL_MIN_FT);
+    if (below.length) {
+      const gone = new Set(below.map(u => u.key));
+      plate = { ...plate, units: plate.units.filter(u => !gone.has(u.key)),
+        services: [...plate.services, ...below.map(u => u.ring)], serviceNames: [...plate.serviceNames, ...below.map(() => BELOW_GRADE_ROOM)] };
+      if (!plate.units.length) return plate;
+    }
+  }
   const core = plate.cores[plate.coreKinds.indexOf('elevator-bank')] ?? plate.cores[0];
   const anchor = core ? centreOf(core) : centreOf(plate.footprint[0]![0]!);
   const near = [...plate.units].sort((a, b) => distance(centreOf(a.ring), anchor) - distance(centreOf(b.ring), anchor));
@@ -270,7 +315,7 @@ export function makeGroundFloorStudy(building: SceneBuilding, opts: { leasing: b
   if (!m) { m = new Map(); groundCache.set(building, m); }
   if (m.has(key)) return m.get(key)!;
   const typical = makeUnitStudy(building);
-  const plate = typical ? groundFloorPlate(typical, opts) : null;
+  const plate = typical ? groundFloorPlate(typical, { ...opts, ...(building.buriedWallFt ? { buriedWallFt: building.buriedWallFt } : {}) }) : null;
   m.set(key, plate);
   return plate;
 }
