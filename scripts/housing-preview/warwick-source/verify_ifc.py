@@ -40,7 +40,8 @@ def check(path, model):
             assert kind == ('IFCDOOR' if o['kind'] == 'door' else 'IFCWINDOW')
             parts = args.split(',')
             h, w = map(float, parts[-5:-3])
-            assert abs(h-o['heightFt']*.3048) < 1e-6 and abs(w-o['widthFt']*.3048) < 1e-6
+            unit=o.get('projectingSash',o)
+            assert abs(h-unit['heightFt']*.3048) < 1e-6 and abs(w-unit['widthFt']*.3048) < 1e-6
     roof_ids = {product_id(k) for k in by_type('IFCROOF')}
     assert {'Continuous entry roof', 'Dormer envelope'} <= roof_ids
     assert len(by_type('IFCSTAIR')) == 1

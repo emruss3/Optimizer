@@ -148,7 +148,8 @@ def write_scene(path, model, scene):
         if kind in ('IfcDoor', 'IfcWindow'):
             if name in opening_map:
                 _, o = opening_map[name]
-                width, height = o['widthFt'], o['heightFt']
+                unit=o.get('projectingSash',o)
+                width, height = unit['widthFt'], unit['heightFt']
             elif name == 'garage-dormer':
                 d = model['dormer']
                 width, height = d['glassWidthFt'], d['glassHeightFt']
@@ -163,7 +164,10 @@ def write_scene(path, model, scene):
         if name in model['panePatterns']:
             panes = sum(ob.name.startswith(name + ':lite:') for ob in obs)
             props(refs[name], name, {'SourceConfidence': model['panePatterns'][name]['confidence'],
-                                     'IndividualPanes': str(panes)})
+                                     'IndividualPanes': str(panes),
+                                     **({'RoughOpeningWidthFeet':str(round(opening_map[name][1]['widthFt'],3)),
+                                         'SashAssemblyWidthFeet':str(round(opening_map[name][1]['projectingSash']['widthFt'],3))}
+                                        if name in opening_map and 'projectingSash' in opening_map[name][1] else {})})
 
     for name, (e, o) in sorted(opening_map.items()):
         a, b, length = e['a'], e['b'], e['lengthFt']

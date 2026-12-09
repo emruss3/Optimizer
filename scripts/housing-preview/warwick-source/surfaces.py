@@ -3,10 +3,10 @@ from pathlib import Path
 import bpy
 ASSETS=Path(__file__).resolve().parent/'textures'
 SCANS={
- 'stone':('warwick-brick-natural.jpg','brick_n.jpg',(1.016,.948),.82,.68),
- 'roof':('warwick-shingle-natural.jpg','shingle_n.jpg',(2.2,2.2),.79,.71),
- 'siding':('warwick-lap-natural.jpg','lap-cladding-normal.jpg',(1.21,1.23),.71,.54),
- 'paver':('warwick-pavers-natural.jpg','warwick-pavers-joint-normal.jpg',(1.55,1.55),.85,.62),
+ 'stone':('warwick-brick-match.jpg','brick_n.jpg',(1.19,1.06),.86,.86),
+ 'roof':('warwick-shingle-match.jpg','shingle_n.jpg',(2.2,2.2),.81,.83),
+ 'siding':('warwick-lap-natural.jpg','lap-cladding-normal.jpg',(1.15,1.12),.74,.73),
+ 'paver':('warwick-pavers-match.jpg','warwick-pavers-joint-normal.jpg',(1.55,1.55),.85,.62),
 }
 def image(name,raw=False):
  img=bpy.data.images.load(str(ASSETS/name),check_existing=True)
@@ -20,6 +20,8 @@ def setup(mat,key):
  albedo=nodes.new('ShaderNodeTexImage');albedo.image=image(color)
  relief=nodes.new('ShaderNodeTexImage');relief.image=image(normal,True)
  norm=nodes.new('ShaderNodeNormalMap');norm.inputs['Strength'].default_value=strength
+ # Export the adjusted image directly; Blender GLB does not export
+ # arbitrary shader graphs reliably for base color.
  L.new(albedo.outputs['Color'],bs.inputs['Base Color'])
  L.new(relief.outputs['Color'],norm.inputs['Color']);L.new(norm.outputs['Normal'],bs.inputs['Normal'])
  bs.inputs['Roughness'].default_value=rough

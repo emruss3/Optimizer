@@ -61,3 +61,39 @@ The combined sash meeting-stile widths are based on the dark bands in the rectif
 - IFC bodies are tessellated. Source parameters are changed in the module,
   not by editing the IFC. This is a concept exchange, not native parametric
   Revit content or verified survey and construction geometry.
+
+## Landmark-driven front elevation and finish pass
+
+The four corners of each visible glazed assembly are projected back into the
+host wall plane using the reviewed camera. The garage flank receives a
+perspective correction, and the living windows stay on one common plan axis.
+The lower projecting bay's raised head is checked outside the upper slab,
+rather than moving either floor datum. Both gable peaks, the living rake tail,
+the masonry entry lintel, the door and its adjacent shingle return, and the
+dormer glazing are checked from the reimported GLB. Window pane centers are
+also ray-tested from the reference viewpoint for obstruction.
+
+The photographed dormer has a shallow apron above a separate sloped shingle
+skirt. Both are built as model geometry. The entry return is shown on the
+main-level SVG and modeled as its own IFC roof. The measured image view
+does not establish concealed assemblies, framing or permit dimensions.
+
+The GLB and render use the same calibrated scan maps for brick, paving and
+shingles. If the map parameters change, use `python prepare_photo_materials.py`
+with NumPy and Pillow. Only project texture pixels are used, not pixels
+copied from the original photo. The rendered vegetation and daylight are a
+presentation scene, separate from the coordinated architectural model.
+
+For visual QA, run `python compare_reference.py original.jpg previous.jpg
+replay.jpg` with NumPy and Pillow to compare fixed same-camera material
+swatches. This diagnostic does not substitute for comparing the full images.
+
+The generated source-conflicts note separately lists opening changes relative to the raster plan. The main floor plan governs the inward swing door on the perpendicular return and the front fixed glazing. The stoop turns to face the swing door. The marked garage and lower living rough openings retain their plan widths and centers. The projecting units have independent photographed sash dimensions. The upper front window is a photo-only addition and is identified as such. The coordination pass means the **generated** SVG and exchange agree, not that those provisional opening dimensions are verified originals.
+
+Use `--render-width` and `--render-samples` for a quicker preview or a larger review still.
+
+### Optical and landscaping review
+
+The garage-gable light is reprojected from its four annotated photo corners into the registered garage wall plane. The entry swing and jamb locations stay anchored to the main plan. The return leaf has a kick panel, divided lights, a transom and dark metal pull. The adjacent glazed opening is fixed, not a second door. Add `--entry-view` to render the true entry from a closer angle.
+
+The dormer uses a directional reflection finish based on the existing daylight environment and off-camera foliage. Its review material is assigned to actual panes, not an overlay from the reference JPG. Mow direction and planting drifts come from the photo camera's ground rays, and planted centers avoid the building, drive and entry stoop. Run `review_glazing.py` on the source and comparison renders to check the warm canopy and cool sky separation; this color read is not a photorealism score.

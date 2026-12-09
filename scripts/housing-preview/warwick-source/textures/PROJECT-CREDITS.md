@@ -32,3 +32,5 @@ on the same catalog version.
 `daylight.hdr` is a 1K derivative of [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal and Jarod Guest (CC0). The solar hotspot is capped. The app supplies the directional sun at the selected study time.
 
 `/models/site/sedan.glb` and `/models/site/suv.glb` are from the [Innerscene sedan](https://www.innerscene.com/tools/library/3d-parts/sedan-car-42109739) and [Innerscene SUV](https://www.innerscene.com/tools/library/3d-parts/suv-dc972cab) models (CC0).
+
+The Warwick `*-match.jpg` maps are tonal derivatives of the local project scan maps with published numerical targets from the presentation profile. No listing-photo pixels are embedded in these textures.

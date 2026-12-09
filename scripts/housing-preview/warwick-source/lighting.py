@@ -51,10 +51,10 @@ def patch(s,c,a):
 def pad(s,c,x,y,w,d,z=.003,z2=None,thick=.055):
  if z2==None:z2=z
  slab(s,c,[(x,y,z-thick),(x+w,y,z-thick),(x+w,y+d,z2-thick),(x,y+d,z2-thick)],thick)
-def leaves(x,y,z,r,count,l):
+def leaves(x,y,z,r,count,l,palette=None):
  # Curved blades with a softly folded midrib. Tilt and hue vary per leaf,
  # avoiding the billboard look of identical flat, dark diamonds.
- palette=[(65,90,44),(77,105,49),(111,136,61),(95,119,47),(76,103,39),(118,142,62),(56,77,41)]
+ palette=palette or [(65,90,44),(77,105,49),(111,136,61),(95,119,47),(76,103,39),(118,142,62),(56,77,41)]
  for j in range(int(count*.74)):
   a=rng.random()*2*pi;u=rng.uniform(-1,1);t=r*rng.random()**.40
   v=math.sqrt(1-u*u)*t; A=x+v*cos(a);B=y+v*sin(a);Z=z+t*u*.83
@@ -68,14 +68,19 @@ def leaves(x,y,z,r,count,l):
      (A,B,Z+fold)]
   tone=rng.choice(palette)
   add('leaf',tone,V,[(0,1,2,6),(2,3,6),(3,4,5,6),(5,0,6)])
-def taper(a,b,r0,r1):
+def taper(a,b,r0,r1,material='wood',tone=(91,76,61)):
  a=Vector(a);b=Vector(b);d=b-a;u=d.normalized().cross(Vector((0,1,0))).normalized()*1.0; v=d.normalized().cross(u)
  rings=[tuple(q+r*(cos(i*pi/4)*u+sin(i*pi/4)*v)) for q,r in [(a,r0),(b,r1)] for i in range(8)]
- add('wood',(91,76,61),rings,[(i,(i+1)%8,(i+1)%8+8,i+8) for i in range(8)])
-def finish_scene(sc,fields,rich=False):
+ add(material,tone,rings,[(i,(i+1)%8,(i+1)%8+8,i+8) for i in range(8)])
+def emit_meshes(sc,fields):
+ objects=[]
  for material,(v,f) in fields.items():
   m=bpy.data.meshes.new(material.name); m.from_pydata(v,[],f); m.update()
   ob=bpy.data.objects.new(material.name,m); sc.collection.objects.link(ob); ob.data.materials.append(material)
+  objects.append(ob)
+ return objects
+def finish_scene(sc,fields,rich=False):
+ emit_meshes(sc,fields)
  world=bpy.data.worlds.new('Daylight');world.use_nodes=True;sc.world=world; n=world.node_tree.nodes;L=world.node_tree.links
  sky=n.new('ShaderNodeTexSky');sky.sky_type='NISHITA';sky.sun_disc=False;sky.sun_elevation=.59;sky.sun_rotation=4.0;sky.dust_density=.45
  b=n.get('Background');L.new(sky.outputs[0],b.inputs[0]); b.inputs[1].default_value=.44 if rich else .46

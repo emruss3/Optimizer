@@ -20,10 +20,10 @@ for name,color in colors.items():
  bs.inputs['Roughness'].default_value=.16 if name=='glass' else .7
  if name in surfaces.SCANS:surfaces.setup(mat,name)
  if name=='glass':
-  bs.inputs['Base Color'].default_value=(.89,.929,.94,1)
+  bs.inputs['Base Color'].default_value=(.65,.71,.56,1)
   bs.inputs['Transmission Weight'].default_value=.84
   bs.inputs['Metallic'].default_value=0
-  bs.inputs['Roughness'].default_value=.045
+  bs.inputs['Roughness'].default_value=.033
   bs.inputs['IOR'].default_value=1.495
  mats[name]=mat
 batch=defaultdict(lambda:([],[]))
@@ -43,11 +43,23 @@ sign=[-1 if sum(a[0]*b[1]-a[1]*b[0] for a,b in edges(r))<0 else 1 for r in rings
 for e in j['elevations']:
  i,L,A,B,Z,H=(e[k] for k in ('story','lengthFt','a','b','bottomFt','topFt'))
  u=[(B[0]-A[0])/L,(B[1]-A[1])/L];n=[sign[i]*u[1],-sign[i]*u[0]]
- def put(mat,s,t,v,w,z,h,name=None):
+ def put(mat,s,t,v,w,z,h,name=None, split=True):
   if name and ':wall:' in name and v==-wall and w==0 and t-s>1e-8 and h-z>1e-8:
    # Wrap corners as mitered masonry instead of two touching square end
    # faces. There is no interior boundary face at a story corner.
    index=e['wall'];poly=rings[i];before=poly[index-1];after=poly[(index+2)%len(poly)]
+   profile=e.get('topSlope') if abs(h-H)<1e-6 else None
+   def height(y):
+    if not profile:return h
+    f=max(0,(y-profile['ridgeYFt'])/(profile['eaveYFt']-profile['ridgeYFt']))
+    return min(h,profile['peakFt']+(profile['eaveFt']-profile['peakFt'])*f)
+   if profile and split and abs(u[1])>.99:
+    hy=profile['ridgeYFt']+(H-profile['peakFt'])*(profile['eaveYFt']-profile['ridgeYFt'])/(profile['eaveFt']-profile['peakFt'])
+    q=(hy-A[1])/u[1]
+    if s+1e-5<q<t-1e-5:
+     put(mat,s,q,v,w,z,h,name,False)
+     put(mat,q,t,v,w,z,h,name,False)
+     return
    def normal(p,q):
     lg=math.dist(p,q)
     return (sign[i]*(q[1]-p[1])/lg,-sign[i]*(q[0]-p[0])/lg)
@@ -57,7 +69,7 @@ for e in j['elevations']:
    def point(q,side,adj=(0,0)):
     return (A[0]+u[0]*q+side*(n[0]+adj[0]),A[1]+u[1]*q+side*(n[1]+adj[1]))
    shape=(point(s,v,before_n),point(t,v,after_n),point(t,0),point(s,0))
-   solid(mat,[(x,y,F) for F in (z,h) for x,y in shape],name,
+   solid(mat,[(x,y,z if bottom else height(y)) for bottom in (True,False) for x,y in shape],name,
          ([3] if at_end else [])+([5] if at_start else []))
   else:wallbox(mat,A,u,n,s,t,v,w,z,h,name)
  prev=0
@@ -66,8 +78,23 @@ for e in j['elevations']:
   id=o['id'];s=o['offsetFt'];t=s+o['widthFt'];bot=Z+o['sillFt'];top=bot+o['heightFt'];d=o['projectionFt']
   put('stone',prev,s,-wall,0,Z,H,p+'segment-'+id)
   put('stone',s,t,-wall,0,Z,bot,p+'sill-'+id)
-  put('stone',s,t,-wall,0,top,H,p+'head-'+id)
-  surface=d-.16 if d else -.22
+  put('stone',s,t,-wall,0,top,max(H,o.get('raisedHostTopFt',0)),p+'head-'+id)
+  if 'raisedHostTopFt' in o:
+   htop=o['raisedHostTopFt']
+   put('stone',s-.33,s,-wall,0,H,htop,p+'raised-bay-left-'+id)
+   put('stone',t,t+.33,-wall,0,H,htop,p+'raised-bay-right-'+id)
+  host_end=t
+  if unit:=o.get('projectingSash'):
+   structural_s,structural_t=s,t
+   s=unit['offsetFt'];t=s+unit['widthFt']
+   for left,right in ((s,structural_s),(structural_t,t)):
+    put('metal',left,right,.025,.155,bot+.04,top-.04,id+':boxed-sidelight-back')
+   for left,right in ((structural_s,s),(t,structural_t)):
+    put('siding',left,right,-.03,d-.13,bot,top,id+':recessed-jamb-closure')
+  entry=j['portico']
+  entry_leaf=id==entry['entryOpening']
+  entry_fixed=id==entry['hostOpening']
+  surface=-entry['glazingReview']['jambDepthFt'] if (entry_leaf or entry_fixed) else (d-.16 if d else -.22)
   door=o['kind']=='door';garage=(door and o['widthFt']>12)
   pattern=j['panePatterns'].get(id)
   if pattern:
@@ -83,6 +110,19 @@ for e in j['elevations']:
   put('metal',s-.02,s+.105,surface,surface+.15,bot-.03,top+.03)
   put('metal',t-.105,t+.02,surface,surface+.15,bot-.03,top+.03)
   for z in (bot,top-.11):put('metal',s,t,surface,surface+.15,z,z+.11)
+  if entry_leaf or entry_fixed:
+   # A secondary inner rebate gives the opening a shadow line, not a
+   # coplanar colored grid. Only the actual return leaf gets hardware.
+   for u0,u1 in ((s,s+.133),(t-.133,t)):
+    put('metal',u0,u1,surface-.05,-.023,bot,top,id+':rebated-jamb')
+   put('metal',s,t,surface-.045,.028,bot,bot+.09,id+':threshold')
+   if entry_leaf:
+    height=bot+entry['glazingReview']['pullCenterAboveThresholdFt']
+    half=entry['glazingReview']['pullLengthFt']/2
+    u0=s+.265;u1=u0+.045
+    put('metal',u0,u1,surface+.19,surface+.245,height-half,height+half,id+':bronze-pull')
+    for mark in (height-half+.05,height+half-.05):
+     put('metal',u0,u1,surface+.10,surface+.20,mark-.022,mark+.022,id+':pull-standoff')
   if garage:
    # Recessed, panelized overhead doors need more than flat black glazing.
    W=t-s;ht=top-bot
@@ -127,9 +167,11 @@ for e in j['elevations']:
    put(mat,s,t,0,P,bottom,bot-.02,id+':popout')
    put(mat,s,t,0,P,top+.02,c,id+':popout')
    put('trim',s-ext-.07,t+ext+.07,0,P+.11,bottom-.1,bottom+.12,id+':plinth')
-   put('trim',s-ext-.12,t+ext+.12,-.02,q['capProjectionFt'],c-.12,c+.07,id+':cap')
-   put('roof',s-ext-.14,t+ext+.14,0,q['capProjectionFt']+.035,c+.07,c+.12,id+':cap-flashing')
-  prev=t
+   put('trim',s-ext-.065,t+ext+.065,-.025,q['capProjectionFt']-.06,c-.31,c-.16,id+':cap-neck')
+   put('trim',s-ext-.12,t+ext+.12,-.02,q['capProjectionFt'],c-.17,c+.045,id+':cap')
+   put('roof',s-ext-.16,t+ext+.16,0,q['capProjectionFt']+.075,c+.025,c+.135,id+':cap-flashing')
+   put('metal',s-ext-.155,t+ext+.155,q['capProjectionFt']+.018,q['capProjectionFt']+.088,c-.03,c+.061,id+':cap-drip')
+  prev=host_end
  if i==1 and e['wall']==1 and not e['openings']:
   split=j['centerRoof']['lapStartFt']
   put('stone',prev,L,-wall,0,Z,split,p+'stone-base')
@@ -158,21 +200,29 @@ p=j['porch'];x=min(a[0] for a in p);X=max(a[0] for a in p);y=min(a[1] for a in p
 rect('paving',x,X,y,Y,-.44,0,'rear-porch')
 for V in (y+.66,Y-.66):rect('stone',x+.15,x+.61,V-.26,V+.26,0,8.1,'rear-porch-pillars')
 patch('roof',[(x-.22,y-.2,8.12),(x-.22,Y+.2,8.12),(X,Y+.2,9.76),(X,y-.2,9.76)],'rear-porch-roof')
-# Front approach and covered front entry are part of the generated geometry.
-P=j['portico'];a,b=P['spanYFt'];x=P['wallXFt'];d=P['depthFt'];z=P['soffitFt'];r=P['sideReturnFt']
-rect('stone',x-.07,x+d-.34,a,a+r,.18,z,'entry-return-left')
-rect('stone',x-.07,x+d-.34,b-r,b,.18,z,'entry-return-right')
+# The brick portal is a recessed opening across a narrow projection.
+# The small sloped shingle connector runs on the garage side, not over
+# the whole recessed wall as a detached awning.
+P=j['portico'];a,b=P['spanYFt'];x=P['wallXFt'];z=P['soffitFt'];r=P['sideReturnFt']
 lo,hi=P['roofSpanYFt'];back,front=P['roofBackXFt'],P['roofFrontXFt']
-rect('trim',back,front,lo,hi,z,z+.27,'entry-canopy-soffit')
-patch('roof',[(back,lo,z+1.65),(front,lo,z+.37),(front,hi,z+.37),(back,hi,z+1.65)],'entry-canopy-roof')
-for y in (lo,hi):
- patch('trim',[(back,y,z+.26),(front,y,z+.26),(front,y,z+.37),(back,y,z+1.65)],'entry-canopy-fascia')
-rect('roof',front-.11,front+.04,lo,hi,z+.28,z+.425,'entry-canopy-drip')
-step=(a+b)/2
+glo,ghi=P['frontGlazingYFt']
+rect('stone',back,front,lo,glo-.25,.0,z,'entry-return-left')
+rect('stone',back,front,ghi+.12,hi,.0,z,'entry-return-right')
+rect('stone',back,front,lo,hi,z,z+.83,'entry-canopy-soffit')
+patch('roof',[(back,lo,z+1.09),(front,lo,z+.83),(front,hi,z+.83),(back,hi,z+1.09)],'entry-canopy-roof')
+rect('roof',front-.085,front+.025,lo,hi,z+.79,z+.87,'entry-canopy-drip')
+p,q,t=P['connectorEaveFt']
+# A tied shingle plane and shallow drip join the right return to the garage.
+ridge=(t[0]-.47,t[1]+1.95,t[2]+.42)
+patch('roof',[p,q,t,ridge,(p[0],p[1]+1.85,p[2]+1.2)],'entry-connector-roof')
+patch('roof',[p,q,(q[0],q[1],q[2]-.11),(p[0],p[1],p[2]-.11)],'entry-connector-drip')
+patch('trim',[p,(p[0],p[1],p[2]-.18),(q[0],q[1],q[2]-.18),q],'entry-connector-fascia')
+stoop=P['doorStoop'];sx0,sx1=stoop['spanXFt'];wy=stoop['wallYFt']
 for k in range(3):
- thickness=P['maxStepProjectionFt']-k*.78
- rect('trim',x,x+thickness,step-P['stepWidthFt']/2,step+P['stepWidthFt']/2,
-      -.075+k*.065,-.01+k*.065,'entry-treads')
+ thickness=stoop['depthFt']-k*.61
+ rect('trim',sx0,sx1,wy-thickness,wy+.025,-.075+k*.08,-.01+k*.08,'entry-treads')
+walk=P['courtWalkFt']
+patch('paver',[(a,b,-.046) for a,b in reversed(walk)],'entry-court-walk')
 poly=j['driveway']['pointsFt']
 patch('paver',[(x,y,-.046) for x,y in reversed(poly)],'garage-court-pavers')
 for a,b in edges(poly):
@@ -180,16 +230,19 @@ for a,b in edges(poly):
 # Roof envelope over source walls. Profile changes are applied while building
 # polygonal roof plates and gable closures, not to a previously exported GLB.
 D=j['dormer'];G=j['gableLight'];dY=D['yardCenterFt'];hW=D['faceSpanFt']/2
-dl,dr=dY-hW,dY+hW;back,front=D['backXFt'],D['frontXFt']
+dl,dr=D['cheekSpanYFt'];back,front=D['backXFt'],D['frontXFt']
 def z_at(b,x,y):
  if b['axis']=='shed':
   a,c=b['x'];return b['eaveFt']+b['riseFt']*(c-x)/(c-a)
- p,q=b[b['axis']];mid=(p+q)/2
- return b['eaveFt']+b['riseFt']*max(0,1-abs((x if b['axis']=='x' else y)-mid)/((q-p)/2))
+ p,q=b[b['axis']];mid=b.get('ridgeFt',(p+q)/2)
+ v=x if b['axis']=='x' else y
+ end,h=(p,b['eaveFt']) if v<mid else (q,b.get('rightEaveFt',b['eaveFt']))
+ top=b['eaveFt']+b['riseFt']
+ return top+(h-top)*min(1,abs(v-mid)/abs(end-mid))
 bays=j['roofBays'];gg=bays[0][0]
 def covers(b,x,y):return b['x'][0]-1e-6<=x<=b['x'][1]+1e-6 and b['y'][0]-1e-6<=y<=b['y'][1]+1e-6
-bx=[v for l in bays for b in l for v in (*b['x'], *([(b['x'][0]+b['x'][1])/2] if b['axis']=='x' else []))]
-by=[v for l in bays for b in l for v in (*b['y'], *([(b['y'][0]+b['y'][1])/2] if b['axis']=='y' else []))]
+bx=[v for l in bays for b in l for v in (*b['x'], *([b.get('ridgeFt',(b['x'][0]+b['x'][1])/2)] if b['axis']=='x' else []))]
+by=[v for l in bays for b in l for v in (*b['y'], *([b.get('ridgeFt',(b['y'][0]+b['y'][1])/2)] if b['axis']=='y' else []))]
 xs,ys=grid(rings[0]+rings[1],(*bx,*G['x'],back,front),(*by,dl,dr))
 cells={}
 for i,(x,X) in enumerate(zip(xs,xs[1:])):
@@ -209,7 +262,8 @@ for i,(x,X) in enumerate(zip(xs,xs[1:])):
   cells[i,k]=(l,f,base,chosen and chosen['id']=='center-shed-return')
 for (i,k),(l,f,base,is_connector) in cells.items():
  x,X=xs[i:i+2];y,Y=ys[k:k+2];verts=[(x,y),(X,y),(X,Y),(x,Y)]
- if not (l==0 and back<(x+X)/2<front and dl<(y+Y)/2<dr):
+ if not (l==0 and ((back<(x+X)/2<front and dl<(y+Y)/2<dr)
+             or (front<(x+X)/2 and dl<(y+Y)/2<dr))):
   patch('roof',[(a,b,f(a,b)) for a,b in verts],'center-return-shingles' if is_connector else 'architectural-roof')
  for step,(p,q) in enumerate(edges(verts)):
   near=cells.get(((i,k-1),(i+1,k),(i,k+1),(i-1,k))[step])
@@ -242,11 +296,12 @@ for (i,k),(l,f,base,is_connector) in cells.items():
 g0,g1=G['x']
 p0,q0=G['bottomFt'],G['topFt']
 panes,bars=layout(g0,g1-g0,p0,q0-p0,j['panePatterns']['court-gable-light'])
-for lite,a,b,c,d in panes:rect('glass',a,b,G['y'],G['y']+.053,c,d,'court-gable-light:lite:'+lite)
-for name,a,b,c,d in bars:rect('metal',a,b,G['y']-.07,G['y']+.019,c,d,'court-gable-light:'+name)
-for x in (g0,g1):rect('metal',x-.065,x+.065,G['y']-.055,G['y']+.033,p0,q0,'court-gable-light:frame')
-for z in (p0,q0):rect('metal',g0,g1,G['y']-.056,G['y']+.035,z-.067,z+.067,'court-gable-light:frame')
-rect('trim',g0-.10,g1+.10,G['y']-.15,G['y']+.06,p0-.15,p0-.02,'court-gable-light:sill')
+gy0=G['y'];recess=G['recessFt']
+for lite,a,b,c,d in panes:rect('glass',a,b,gy0+recess,gy0+recess+.045,c,d,'court-gable-light:lite:'+lite)
+for name,a,b,c,d in bars:rect('metal',a,b,gy0+recess-.055,gy0+recess+.014,c,d,'court-gable-light:'+name)
+for x in (g0,g1):rect('metal',x-.094,x+.094,gy0-.012,gy0+recess+.033,p0,q0,'court-gable-light:frame')
+for z in (p0,q0):rect('metal',g0,g1,gy0-.015,gy0+recess+.034,z-.084,z+.084,'court-gable-light:frame')
+rect('trim',g0-.14,g1+.14,gy0-.18,gy0+recess+.047,p0-.16,p0-.035,'court-gable-light:sill')
 # Prominent street-facing gable rakes. The upper gable at the step in
 # floor plates has a neighbor below, so an outer-cell-only fascia misses it.
 def rake(mat,name,A,B,width,depth):
@@ -257,28 +312,47 @@ def rake(mat,name,A,B,width,depth):
  patch(mat,[(xa,ya,za),(xb,yb,zb),(xb+u,yb+v,zb),(xa+u,ya+v,za)],name)
  patch(mat,[(xa+u,ya+v,za),(xb+u,yb+v,zb),(xb+u,yb+v,zb-depth),(xa+u,ya+v,za-depth)],name)
 live=next(b for b in bays[1] if b['id']=='living-gable')
-lx=max(p[0] for p in rings[1]);ll,lr=live['y'];lm=(ll+lr)/2
+lx=max(p[0] for p in rings[1]);ll,lr=live['y'];lm=live['ridgeFt']
+tail0=live['frontTailStartsYFt']
+patch('roof',[(lx-3.3,tail0,z_at(live,lx,tail0)),(lx+.44,tail0,z_at(live,lx,tail0)),
+              (lx+.44,lr,z_at(live,lx,lr)),(lx-3.3,lr,z_at(live,lx,lr))],'living-entry-rake-tail-roof')
+patch('stone',[(lx-.05,tail0,z_at(live,lx,tail0)),(lx-.05,lr,z_at(live,lx,lr)),
+               (lx-.05,lr,lev[0]['wallTopFt']),(lx-.05,tail0,lev[0]['wallTopFt'])],'living-tail-masonry-return')
+# The source has a closed side return at the rake/connector seam.
+# Fold masonry back to the parent roof to avoid a small open black slit.
+patch('stone',[(lx,tail0,z_at(live,lx,tail0)),(lx-3.35,tail0,z_at(live,lx,tail0)),
+               (lx-3.35,tail0,13.9),(lx,tail0,13.9)],'living-rake-closure')
+
 for y,Y in ((ll,lm),(lm,lr)):
  A=(lx,y,z_at(live,lx,y));B=(lx,Y,z_at(live,lx,Y))
  rake('roof','living-front-rake',A,B,.44,.15)
  rake('trim','living-front-bargeboard',(A[0],A[1],A[2]-.15),(B[0],B[1],B[2]-.15),.31,.17)
 gy=G['y'];lgr=min(p[0] for p in rings[0] if abs(p[1]-gy)<.01);rgr=max(p[0] for p in rings[0] if abs(p[1]-gy)<.01)
-rg=sum(gg['x'])/2
+rg=gg['ridgeFt']
 for x,X in ((lgr,rg),(rg,rgr)):
  A=(x,gy,z_at(gg,x,gy));B=(X,gy,z_at(gg,X,gy))
  rake('roof','garage-front-rake',A,B,.47,.15)
  rake('trim','garage-front-bargeboard',(A[0],A[1],A[2]-.15),(B[0],B[1],B[2]-.15),.36,.15)
 # Dormer cheeks, shallow apron and continuous hood. The face and glazing
 # widths come from the garage-eave and dormer landmarks in the source image.
-cap=D['capTopFt'];roof_front=z_at(gg,front,dl);roof_back=z_at(gg,back,dl)
+cap=D['capTopFt'];roof_front=D['apronBottomFt'];roof_back=z_at(gg,back,dl)
 gl,gr=dY-D['glassWidthFt']/2,dY+D['glassWidthFt']/2
 gs,gh=D['glassSillFt'],D['glassHeadFt']
 assert gs>roof_front+.12,(gs,roof_front)
+skirt_x,skirt_z=D['skirtXFt'],D['skirtEaveFt']
+# Make the continuous shingles below the dormer real sloped geometry.
+# Valleys taper the skirt into the original garage roof outside the cheeks.
+edge0,edge1=dl-.38,dr+.27
+patch('roof',[(front,edge0,roof_front),(skirt_x,edge0,skirt_z),
+              (skirt_x,edge1,skirt_z),(front,edge1,roof_front)],'dormer-shingle-skirt')
+rect('trim',skirt_x-.18,skirt_x+.07,edge0,edge1,skirt_z-.22,skirt_z-.07,'dormer-skirt-fascia')
+rect('roof',skirt_x-.085,skirt_x+.09,edge0,edge1,skirt_z-.069,skirt_z+.04,'dormer-skirt-drip')
+
 back_cap=cap+(front-back)*D['shedSlope']
 for b in (dl,dr):
  patch('siding',[(back,b,min(roof_back,back_cap-.04)),(front,b,roof_front),(front,b,cap-.12),(back,b,back_cap-.03)],'dormer-cheeks')
 patch('roof',[(back-.19,dl-.44,back_cap+.03),(front+.61,dl-.44,cap),(front+.61,dr+.44,cap),(back-.19,dr+.44,back_cap+.03)],'architectural-dormer-cap')
-rect('trim',front-.14,front+.58,dl-.42,dr+.42,cap-.25,cap-.065,'dormer-eave-fascia')
+rect('trim',front-.14,front+.58,dl-.42,dr+.42,cap-.28,cap-.07,'dormer-eave-fascia')
 rect('roof',front+.45,front+.63,dl-.45,dr+.45,cap-.085,cap+.009,'dormer-eave-drip')
 rect('siding',front-.13,front,dl,dr,roof_front,gs,'dormer-apron')
 rect('trim',front-.13,front+.12,dl,dr,gh,cap-.08,'dormer-head')
