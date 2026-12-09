@@ -18,6 +18,7 @@ import { interiorPoint, type Pt } from './frame';
 import { computeFloorplate, DEFAULT_CORRIDOR_M } from '../../../components/site-planner/unitLayout';
 import { LABEL_PRIORITY, placeLabels, type LabelCandidate, type PlacedLabel } from './labels';
 import { formatGapFt } from '../api/mfAccess';
+import { buriedWallTicks, BURIED_WALL_COLOR, BURIED_WALL_LABEL } from './buriedWall';
 
 export type SheetSize = 'letter' | 'tabloid' | 'slide';
 
@@ -351,6 +352,17 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
       + `<path d="${plate.corridors.map(([u, v]) => `M${pt(u)}L${pt(v)}`).join('')}" fill="none" stroke="#ffffff" stroke-width="${r2(Math.max(1.2, (b.apartmentBrief?.corridorFt ?? DEFAULT_CORRIDOR_M/FT) * k))}"/>`
       + `<path d="${plate.corridors.map(([u, v]) => `M${pt(u)}L${pt(v)}`).join('')}" fill="none" stroke="${C.roofEdge}" stroke-opacity="0.6" stroke-width="0.5" stroke-dasharray="3 2"/>`
       + '</g>');
+  }
+  // first-floor wall below grade (engine fn_mf_entry_grading): the wall line, ticks on the ground side
+  for (const b of scene.buildings) {
+    const lines = (b.buriedWallFt ?? []).filter(l => l.length >= 2);
+    const ring = b.polygons[0]?.[0];
+    if (!lines.length || !ring?.length) continue;
+    const inside: [number, number] = [ring.reduce((t, q) => t + q[0], 0) / ring.length, ring.reduce((t, q) => t + q[1], 0) / ring.length];
+    const ticks = buriedWallTicks(lines, inside, 6, 3);
+    out.push(`<g data-role="buried-wall" data-for="${esc(b.id)}"><title>${BURIED_WALL_LABEL}</title>`
+      + `<path d="${lines.map(l => `M${l.map(q => P(q).join(' ')).join('L')}`).join('')}" fill="none" stroke="${BURIED_WALL_COLOR}" stroke-width="1.4"/>`
+      + `<path d="${ticks.map(([u, v]) => `M${P(u).join(' ')}L${P(v).join(' ')}`).join('')}" fill="none" stroke="${BURIED_WALL_COLOR}" stroke-width="0.6"/></g>`);
   }
   // party walls: a row of homes with a unit count is cut into its homes
   const divided: SheetModel['divided'] = [];

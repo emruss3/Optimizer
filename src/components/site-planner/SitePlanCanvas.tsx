@@ -8,6 +8,7 @@ import { ElementService } from '../../services/elementService';
 import { feetToMeters, metersToFeet } from '../../engine/units';
 import { computeUnitTicks, corridorLine, edgeDimensions, pickScaleBarFt, longestEdgeAngle, sortByZOrder, setbackLabelIndices, pointsAlongSegment, computeCurbCut, townhomeSlices } from './planRendering';
 import { computeFloorplate, DEFAULT_CORRIDOR_M, UNIT_COLORS } from './unitLayout';
+import { buriedWallTicks, BURIED_WALL_COLOR, BURIED_WALL_LABEL } from '../../features/site-plan/scene/buriedWall';
 import type { EdgeClassification } from '../../engine/setbacks';
 import type { ParcelTopoView } from '../../features/site-plan/api/parcelTopo';
 import type { SheetAnnotation, SheetTitleBlock } from '../../features/site-plan/api/sheetAnnotations';
@@ -2061,6 +2062,34 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
       // Unit ticks + corridor line make buildings read as apartments
       if (element.type === 'building') {
         renderBuildingDetail(ctx, element, viewport.zoom);
+      }
+      // First-floor wall below grade (engine): the wall line with ticks on the ground side, so the plan shows why the
+      // ground floor has no homes along it (same line the 3D ground floor and the home count use)
+      if (element.type === 'building' && Array.isArray(element.properties?.buriedWall3857)) {
+        const lines = (element.properties!.buriedWall3857 as number[][][]).filter(l => Array.isArray(l) && l.length >= 2);
+        const ring = (element.geometry?.coordinates?.[0] ?? []) as number[][];
+        if (lines.length && ring.length >= 3) {
+          const cx = ring.reduce((t, q) => t + (q[0] ?? 0), 0) / ring.length, cy = ring.reduce((t, q) => t + (q[1] ?? 0), 0) / ring.length;
+          const z = viewport.zoom;
+          ctx.save();
+          ctx.strokeStyle = BURIED_WALL_COLOR; ctx.lineCap = 'butt';
+          ctx.lineWidth = 3 / z;
+          ctx.beginPath();
+          for (const l of lines) { ctx.moveTo(l[0]![0]!, l[0]![1]!); for (let i = 1; i < l.length; i++) ctx.lineTo(l[i]![0]!, l[i]![1]!); }
+          ctx.stroke();
+          ctx.lineWidth = 1.5 / z;
+          ctx.beginPath();
+          for (const [p0, p1] of buriedWallTicks(lines, [cx, cy], 8 / z, 6 / z)) { ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); }
+          ctx.stroke();
+          // name it on the longest stretch when it is long enough on screen to carry the words
+          const longest = lines.map(l => ({ l, len: l.reduce((t, q, i) => i ? t + Math.hypot(q[0]! - l[i - 1]![0]!, q[1]! - l[i - 1]![1]!) : 0, 0) })).sort((a2, b2) => b2.len - a2.len)[0]!;
+          if (longest.len * z > 120) {
+            const m = longest.l[Math.floor(longest.l.length / 2)]!;
+            ctx.fillStyle = BURIED_WALL_COLOR; ctx.font = `${11 / z}px sans-serif`; ctx.textAlign = 'center';
+            ctx.fillText(BURIED_WALL_LABEL, m[0]! + (m[0]! - cx) * 0.08, m[1]! + (m[1]! - cy) * 0.08);
+          }
+          ctx.restore();
+        }
       }
 
       // Stall dividers on parking (from the solver); the per-bay counts draw
