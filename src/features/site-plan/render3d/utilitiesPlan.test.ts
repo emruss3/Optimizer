@@ -141,6 +141,19 @@ describe('the utilities plan', () => {
     expect(costs.lines.find(l => l.key === 'sewer_main_lf')!.item).toMatch(/building sewers/);
   });
 
+  it('drains and lights a parking lot: a basin per 10,000 SF piped to the public street, a pole per 6,400 SF', () => {
+    // a 60 by 40 m lot (about 25,800 SF) north of a public street along y = 0
+    const lot: Array<[number, number]> = [[0, 10], [60, 10], [60, 50], [0, 50]];
+    const p = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes: [house('b', 70, 10, 1)], existingStreets: [[[-100, 0], [200, 0]]], parking: [lot] });
+    const check = p.checks.find(c => c.id === 'storm.parking')!;
+    expect(check.pass).toBe(true);
+    expect(p.quantities.inlets).toBeGreaterThanOrEqual(2);
+    expect(p.quantities.inlets).toBeLessThanOrEqual(4);
+    expect(p.quantities.stormPipeLf).toBeGreaterThan(30);
+    expect(p.quantities.lights).toBeGreaterThanOrEqual(3);
+    expect(check.value).toMatch(/to the public street/);
+  });
+
   it('keeps a subdivision lot on its new street even when its back is nearer the public street', () => {
     // the home's back corner is 5 m from a public street behind it; its front is 15 m from the new main
     const p = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [house('lot', 40, 15, 4.5)], existingStreets: [[[0, 32], [200, 32]]] });

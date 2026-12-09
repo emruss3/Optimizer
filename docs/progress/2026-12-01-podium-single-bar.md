@@ -863,3 +863,20 @@ the engine prices one all-in hard cost per GSF ("GC contract, all in", sitework 
 (rightly: it would count twice), so the claim was not true there. The sheet now says so: 2622 W Heiman, "the pro forma
 prices one all-in hard cost, $277 per GSF on 120,345 GSF, sitework included: these quantities are a check on that
 allowance, not added to it." Subdivisions keep their itemized tie-out.
+
+## 2026-12-09 · Apartment sitework priced separately from the building
+
+Owner: "Sitework and hard costs should be priced separately." An apartment plan priced one all-in GC rate per GSF
+(MF-01, DELUX actual, sitework included). Engine release `mf_sitework_priced_separately`: when the plan sends its own
+quantities (`site_takeoff = 'plan'`), the building takes the vertical share of the rate, MF-06 / (MF-05 + MF-06) = 87.25%
+(new cost assumption `vertical_share`), and the site is priced from the plan through fn_site_cost as a subdivision's is.
+The app now sends an apartment plan's takeoff, every quantity including its zeros (a quantity left out fell back to the
+per-lot service rule: 124 apartments read as 124 house laterals).
+
+Measured on 2622 W Heiman, the itemized site left out scope the all-in contract carried. Owner chose allowances:
+release `site_cost_planting_and_erosion_from_plan` adds sod on the planted part of the disturbed ground (TDOT 803-01) and
+silt fence round the property (TDOT 209-08.02), apartments only for now; the Utilities plan drains each parking lot to
+catch basins (one per 10,000 SF, piped to the pond, the street drainage or the public street) and lights it (a pole per
+6,400 SF), both new proxy takeoff rules. Heiman: building $29.11M + sitework $1.04M (17 lines) against $33.37M all-in;
+budget $38.43M against $42.37M. Still excluded and flagged: clearing, detention, trees and shrubs, fencing, the pool and
+amenity hardscape (no price source in the cost set).

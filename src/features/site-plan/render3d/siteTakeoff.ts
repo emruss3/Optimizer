@@ -20,9 +20,22 @@ export type SiteTakeoff = {
   water_main_lf: number; water_service_lf: number; hydrants: number;
   sewer_main_lf: number; sewer_lateral_lf: number; manholes: number; conduit_lf: number;
   storm_pipe_lf: number; inlets: number; light_poles: number;
+  /** building footprints, SF, and the property line's length, ft: for the planting takeoff (not priced themselves) */
+  footprint_sf?: number; perimeter_ft?: number;
   /** the Grading view's disturbed area, SF, when the earthwork is known: the grading permit fee is priced on it */
   disturbed_sf?: number;
+  /** sod on the disturbed ground that is neither paved, walk nor building, SY; silt fence round the property, LF
+   *  (owner, 12-09: sitework priced separately, so landscaping and erosion control are in the takeoff) */
+  sod_sy?: number; silt_fence_lf?: number;
 };
+
+/** The parking lots and their aisles (an apartment plan's drives are its aisles; a house's driveway is not a lot). */
+export const PARKING_KINDS = ['parking', 'parking-aisle', 'parking-bay', 'circulation', 'drive'];
+
+/** Sod and silt fence from the disturbed area: what is not paved, walk or building is planted. */
+export function plantingTakeoff(site: SiteTakeoff, disturbedSf: number, footprintSf: number, perimeterFt: number): Pick<SiteTakeoff, 'sod_sy' | 'silt_fence_lf'> {
+  return { sod_sy: Math.round(Math.max(0, disturbedSf - site.pave_sf - site.sidewalk_sf - footprintSf) / 9), silt_fence_lf: Math.round(perimeterFt) };
+}
 
 /** The homes the utilities serve: every house and every lot pad, provisional ones included. */
 export function utilityHomes(data: MassingData, grade: Grade, label: (id: string) => string, unitsOf: (id: string) => number | null = () => null) {
@@ -44,6 +57,7 @@ export function planUtilities(data: MassingData, grade: Grade, label: (id: strin
     zeroFt: data.terrain.zeroFt,
     ponds: data.polygons.filter(q => !q.building && (q.kind === 'pond' || q.stormwaterRole)).map(ringOf).filter(r => r.length >= 3),
     existingStreets: [...(data.roads ?? []).map(r => r.path.map(p => [p[0] ?? 0, p[1] ?? 0] as P)), ...frontage].filter(l => l.length >= 2),
+    parking: data.polygons.filter(q => !q.building && PARKING_KINDS.includes(q.kind ?? '')).map(ringOf).filter(r => r.length >= 3),
   });
 }
 
@@ -51,6 +65,8 @@ export function planUtilities(data: MassingData, grade: Grade, label: (id: strin
  *  public street, every walk drawn, and the utilities takeoff. Null without designed streets to lay utilities along. */
 export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan | null = planUtilities(data, grade)): SiteTakeoff | null {
   if (!plan || (!(grade.profiles?.length) && !plan.sewer.laterals.length)) return null;
+  const footprintM2 = data.polygons.filter(q => q.building).reduce((t, q) => t + area(ringOf(q)), 0);
+  const perimeterM = data.parcelRing && data.parcelRing.length >= 3 ? data.parcelRing.reduce((t, p, i, r) => { const q = r[(i + 1) % r.length]!; return t + Math.hypot((q[0] ?? 0) - (p[0] ?? 0), (q[1] ?? 0) - (p[1] ?? 0)); }, 0) : 0;
   // less the holes: the island inside a loop street is lawn (4701 Bowfield: 106,101 SF taken off as paving)
   const paveM2 = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? '')).reduce((t, q) => t + area(ringOf(q)) - holesOfPolygon(q).reduce((h, r) => h + area(r), 0), 0);
   const curbM = (data.streetLines ?? []).filter(l => !l.privateLane).reduce((t, l) => t + 2 * pathLength(l.path), 0);
@@ -61,5 +77,6 @@ export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan
     water_main_lf: q.waterMainLf, water_service_lf: q.waterServiceLf, hydrants: q.hydrants,
     sewer_main_lf: q.sewerMainLf, sewer_lateral_lf: q.sewerLateralLf, manholes: q.manholes, conduit_lf: q.conduitLf,
     storm_pipe_lf: q.stormPipeLf, inlets: q.inlets, light_poles: q.lights,
+    footprint_sf: Math.round(footprintM2 * SQFT_PER_M2), perimeter_ft: Math.round(perimeterM / FT),
   };
 }

@@ -4599,7 +4599,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     let live = true;
     (async () => {
       try {
-        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, { siteTakeoff, planUtilities }, data] = await Promise.all([
+        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, { siteTakeoff, planUtilities, plantingTakeoff }, data] = await Promise.all([
           import('./render3d/terrain'),
           import('./render3d/gradingReport'),
           import('./render3d/siteTakeoff'),
@@ -4620,7 +4620,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         // the plan's own site quantities: the pro forma itemizes sitework from them (owner, 12-08: "Itemize from the plan")
         const siteQ = grade ? siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontageLocal(data), (id: string) => scene?.buildings.find(b => b.id === id && b.use === 'apartments')?.units?.value ?? null)) : null;
         // the disturbed area of the same earthwork takeoff: the grading permit fee is priced on it
-        const site = siteQ && earth ? { ...siteQ, disturbed_sf: Math.round(earth.disturbedAcres * 43560) } : siteQ;
+        const disturbedSf = earth ? Math.round(earth.disturbedAcres * 43560) : null;
+        // sod on the planted part of the disturbed ground, silt fence round the property (sitework priced separately)
+        const site = siteQ && disturbedSf != null ? { ...siteQ, disturbed_sf: disturbedSf, ...plantingTakeoff(siteQ, disturbedSf, siteQ.footprint_sf ?? 0, siteQ.perimeter_ft ?? 0) } : siteQ;
         if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 || site ? { face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
           ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) } : null);
       } catch (err) {

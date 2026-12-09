@@ -92,9 +92,15 @@ export function financialsPlan(sheet: {
   // cut and borrow (owner, 12-08: a site that does not balance imports or exports, and the pro forma pays for it)
   const cutAndBorrow = sheet.earthworkCutCy != null && sheet.earthworkFillCy != null && Number.isFinite(sheet.earthworkCutCy) && Number.isFinite(sheet.earthworkFillCy);
   if (cutAndBorrow) { metrics.earthwork_cut_cy = Math.max(0, sheet.earthworkCutCy!); metrics.earthwork_fill_cy = Math.max(0, sheet.earthworkFillCy!); }
-  // sitework itemized from the plan's own quantities (owner, 12-08: "Itemize from the plan")
-  const site = sheet.siteTakeoff && sheet.kind !== 'mf' ? sheet.siteTakeoff : null;
-  if (site) for (const [k, v] of Object.entries(site)) if (Number.isFinite(v) && v > 0) metrics[k] = v;
+  // sitework itemized from the plan's own quantities (owner, 12-08: "Itemize from the plan"); an apartment plan too, its
+  // building then priced at the vertical share of the all-in GC rate (owner, 12-09: "Sitework and hard costs should be
+  // priced separately"; engine release mf_sitework_priced_separately). A zero is sent as a zero: a quantity left out falls
+  // back to the per-lot service rule, which priced 124 apartments as 124 house laterals
+  const site = sheet.siteTakeoff ?? null;
+  // (footprint and perimeter only feed the planting takeoff: not priced themselves; sod and silt fence are the apartment
+  // plan's landscaping and erosion-control allowances, which a subdivision's builder carries with each home for now)
+  const apartmentOnly = new Set(['sod_sy', 'silt_fence_lf']);
+  if (site) for (const [k, v] of Object.entries(site)) if (Number.isFinite(v) && v >= 0 && k !== 'footprint_sf' && k !== 'perimeter_ft' && (sheet.kind === 'mf' || !apartmentOnly.has(k))) metrics[k] = v;
   const pricing = { ...(cutAndBorrow ? { earthwork_pricing: 'cut_and_borrow' } : {}), ...(site ? { site_takeoff: 'plan' } : {}) };
   if (sheet.kind === 'mf') {
     if (!sheet.units || !sheet.gsf) return null;
