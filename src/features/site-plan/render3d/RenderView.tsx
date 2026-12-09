@@ -28,6 +28,7 @@ import { Render4kPanel } from './Render4kPanel';
 import type { RenderCameraId } from './exportJob';
 import { mark, markOnce } from '../../../lib/timeline';
 import { BUILD_SHA } from '../../../lib/buildInfo';
+import * as sv from './streetWalk';
 import { RENDER_ACTION_EVENT, type RenderAction } from './renderActions';
 import { pendingHomeFocus } from './homeFocus';
 import { HomeModelNotice } from '../ui/HomeModelNotice';
@@ -73,7 +74,6 @@ export interface RenderViewProps {
   onParkingFloorChange?: ((id:string)=>void) | undefined;
   onGarageReviewToggle?: (()=>void) | undefined;
   onOpenBuildingStack?: (()=>void) | undefined;
-  onOpenSection?: (() => void) | undefined;
   onLocateCamera?: ((view: { at: [number, number]; target: [number, number]; label: string }) => void) | undefined;
   accessBreak?: { from: number[]; to: number[] } | null | undefined;
   parkingReview?: ParkingCounts | null | undefined;
@@ -121,7 +121,7 @@ function placePool<T extends { building: string; threshold: number[] }>(anchors:
   return rest.sort((a, b) => Math.hypot((a.threshold[0] ?? 0) - (mine[0] ?? 0), (a.threshold[1] ?? 0) - (mine[1] ?? 0)) - Math.hypot((b.threshold[0] ?? 0) - (mine[0] ?? 0), (b.threshold[1] ?? 0) - (mine[1] ?? 0)));
 }
 
-export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, pedestrianFrontage, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onOpenSection, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
+export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, pedestrianFrontage, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
   // Two ways to see the plan. Review, the default, is for reading it: the proposal stands out, the
   // parcel, the envelope and the access are marked. Rendering is for showing it, and Present uses it.
   // The look 3D opens on: the user's explicit choice this session, else the default (handoff 11-27).
@@ -275,7 +275,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   // the label follows the camera: once it is moved by hand it is a custom view, named from the preset it left
   const adjusted = useCallback((how: string) => {
     const r = rig.current, was = lastShot.current;
-    if (!r || !was) return;
+    // in street view the person moves the camera by design: the label names where they stand, not a custom view
+    if (!r || !was || was.shot === 'walk') return;
     // the preset this view left, kept by name: parsing it back out of the label added a "from" on every move
     const from = customFrom(was, was.shot === MANUAL);
     lastShot.current = {
@@ -331,6 +332,154 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     }
     camera.updateProjectionMatrix();
   }, []);
+  // Street view (streetWalk.ts): a person dropped on the ground, the camera at their eye. The orbit controls rest
+  // while walking; a drag looks around, a click walks there, the arrow keys step and turn, the wheel zooms, Esc leaves.
+  const [walkMode, setWalkMode] = useState<'off' | 'dropping' | 'walking'>('off');
+  const [walkFacing, setWalkFacing] = useState(0);
+  const walker = useRef<sv.Walker | null>(null);
+  const walkKept = useRef<{ minDistance: number; maxDistance: number; minPolarAngle: number; maxPolarAngle: number; enableDamping: boolean } | null>(null);
+  const walkControls = useCallback((r: Rig, on: boolean) => {
+    const c = r.controls;
+    if (on) {
+      walkKept.current ??= { minDistance: c.minDistance, maxDistance: c.maxDistance, minPolarAngle: c.minPolarAngle, maxPolarAngle: c.maxPolarAngle, enableDamping: c.enableDamping };
+      // the target stands 1 m ahead of the eye: the orbit limits must not push the eye away from it or level the gaze
+      Object.assign(c, { enabled: false, enableDamping: false, minDistance: 0.05, maxDistance: 5, minPolarAngle: 0, maxPolarAngle: Math.PI });
+    } else {
+      if (walkKept.current) Object.assign(c, walkKept.current);
+      c.enabled = true;
+      walkKept.current = null;
+    }
+  }, []);
+  const showWalker = useCallback(() => {
+    const r = rig.current, w = walker.current;
+    if (!r || !w) return;
+    const { eye, target } = sv.walkerView(w, r.model.groundAt);
+    r.camera.position.set(eye[0], eye[2], -eye[1]);
+    r.controls.target.set(target[0], target[2], -target[1]);
+    r.controls.update();
+    lastShot.current = { shot: 'walk', basis: `Street view: standing at eye level (${Math.round(sv.EYE_M / FT * 12)} in), facing ${sv.compassPoint(w.heading)}`, position: eye, target, fovDeg: r.camera.fov };
+    setWalkFacing(Math.round(w.heading));
+    setShotStamp(n => n + 1);
+    r.request();
+  }, []);
+  const wallAhead = useCallback((r: Rig): sv.WallAhead => (x, y, dx, dy, reach) => {
+    // at waist height, so a low wall or a step does not stop the person but a building does
+    const z = r.model.groundAt(x, y) + 1;
+    const hit = new THREE.Raycaster(new THREE.Vector3(x, z, -y), new THREE.Vector3(dx, 0, -dy), 0, reach).intersectObjects(r.model.pick, false)[0];
+    return hit ? hit.distance : null;
+  }, []);
+  const exitWalk = useCallback(() => {
+    const r = rig.current;
+    setWalkMode('off');
+    if (!walker.current) return;
+    walker.current = null;
+    if (r) walkControls(r, false);
+    backToPrevious();
+  }, [walkControls, backToPrevious]);
+  const walkMoveRef = useRef<{ mode: 'off' | 'dropping' | 'walking'; pointAt: (x: number, y: number) => void; look: (dx: number, dy: number) => void; zoom: (dy: number) => void; resume: () => void }>(null!);
+  walkMoveRef.current = {
+    mode: walkMode,
+    // a click (or a drop) on the view: while dropping, stand the person there; while walking, walk there
+    pointAt: (clientX, clientY) => {
+      const r = rig.current, cv = canvas.current;
+      if (!r || !cv) return;
+      const b = cv.getBoundingClientRect();
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2(((clientX - b.left) / b.width) * 2 - 1, -((clientY - b.top) / b.height) * 2 + 1), r.camera);
+      const o = ray.ray.origin, d = ray.ray.direction;
+      const hit = sv.groundHit([o.x, -o.z, o.y], [d.x, -d.z, d.y], r.model.groundAt);
+      const building = ray.intersectObjects(r.model.pick, false)[0];
+      const groundDistance = hit ? Math.hypot(hit[0] - o.x, hit[1] + o.z, r.model.groundAt(hit[0], hit[1]) - o.y) : Infinity;
+      const onBuilding = !!building && building.distance < groundDistance;
+      if (walkMode === 'dropping') {
+        // dropped on a building, as is easy from the aerial: stand on the ground in front of the wall it landed on,
+        // facing the building, the way Street View puts you on the street in front of the place you picked
+        let at: [number, number] | null = hit, facing: number | null = null;
+        if (onBuilding) {
+          const wall: [number, number] = [building!.point.x, -building!.point.z];
+          const back = Math.hypot(o.x - wall[0], -o.z - wall[1]);
+          // about 25 ft out, so the house fills the view without the wall filling it; closer where that is in another building
+          at = null;
+          for (const out of [7.5, 5, 3, 1.5]) {
+            if (back < 1e-6) break;
+            const p: [number, number] = [wall[0] + ((o.x - wall[0]) / back) * out, wall[1] + ((-o.z - wall[1]) / back) * out];
+            const clear = wallAhead(r)(p[0], p[1], (wall[0] - p[0]) / out, (wall[1] - p[1]) / out, out);
+            if (clear == null || clear > out - 0.3) { at = p; break; }
+          }
+          facing = at ? sv.headingToward(at, wall) : null;
+        }
+        if (!at) { setShotNote('Drop the person on open ground: a street, a walk or a yard.'); return; }
+        const ahead = r.controls.target.clone().sub(r.camera.position);
+        pushPose();
+        walker.current = { x: at[0], y: at[1], heading: facing ?? sv.headingToward([0, 0], [ahead.x, -ahead.z]), pitch: 0 };
+        walkControls(r, true);
+        lift.current = 1;
+        r.camera.fov = sv.WALK_FOV;
+        lens(r.camera, cv.clientWidth, cv.clientHeight);
+        setShotNote(null);
+        setSightNote(null);
+        setWalkMode('walking');
+        showWalker();
+        mark('camera', { requested: 'walk', shown: 'walk', revision: scene.identity.planRevision });
+        return;
+      }
+      if (walkMode !== 'walking' || !walker.current) return;
+      const to: [number, number] | null = onBuilding ? [building!.point.x, -building!.point.z] : hit;
+      if (!to) return;
+      walker.current = sv.walkTo(walker.current, to, wallAhead(r));
+      showWalker();
+    },
+    // Street View's drag: the scene follows the cursor, so a drag to the right turns the person to the left
+    look: (dx, dy) => {
+      const r = rig.current, cv = canvas.current;
+      if (walkMode !== 'walking' || !r || !cv || !walker.current) return;
+      const perPixel = r.camera.fov / Math.max(1, cv.clientHeight);
+      walker.current = sv.look(walker.current, -dx * perPixel, dy * perPixel);
+      showWalker();
+    },
+    zoom: dy => {
+      const r = rig.current, cv = canvas.current;
+      if (walkMode !== 'walking' || !r || !cv) return;
+      r.camera.fov = sv.zoomFov(r.camera.fov, dy);
+      lens(r.camera, cv.clientWidth, cv.clientHeight);
+      showWalker();
+    },
+    // the model was rebuilt (a look or quality change): the new controls rest again and the person stays put
+    resume: () => {
+      const r = rig.current;
+      if (walkMode !== 'walking' || !r || !walker.current) return;
+      walkKept.current = null;
+      walkControls(r, true);
+      showWalker();
+    },
+  };
+  useEffect(() => {
+    if (walkMode === 'off') return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (walkMode === 'walking') exitWalk(); else setWalkMode('off');
+        return;
+      }
+      const r = rig.current, w = walker.current;
+      if (walkMode !== 'walking' || !r || !w) return;
+      const k = e.key.toLowerCase();
+      const next = k === 'arrowup' || k === 'w' ? sv.step(w, 1, wallAhead(r))
+        : k === 'arrowdown' || k === 's' ? sv.step(w, -1, wallAhead(r))
+        : k === 'arrowleft' || k === 'a' ? sv.turn(w, -sv.TURN_DEG)
+        : k === 'arrowright' || k === 'd' ? sv.turn(w, sv.TURN_DEG)
+        : null;
+      if (!next) return;
+      e.preventDefault();
+      walker.current = next;
+      showWalker();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [walkMode, exitWalk, showWalker, wallAhead]);
   const sceneNow = useRef(scene);
   sceneNow.current = scene;
   /** A pending check of an eye-level camera: a newer camera request makes it stale. */
@@ -897,11 +1046,26 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       request();
     });
     ro.observe(el);
-    // a click that is not a drag picks a building
+    // a click that is not a drag picks a building; in street view a drag looks around and a click walks
     let down: [number, number] | null = null;
-    const onDown = (e: PointerEvent) => { down = [e.clientX, e.clientY]; };
+    let lookFrom: [number, number] | null = null;
+    const onDown = (e: PointerEvent) => { down = [e.clientX, e.clientY]; lookFrom = [e.clientX, e.clientY]; };
+    const onWalkMove = (e: PointerEvent) => {
+      if (walkMoveRef.current.mode !== 'walking' || !lookFrom || !down || !(e.buttons & 1)) return;
+      if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 4) return;
+      walkMoveRef.current.look(e.clientX - lookFrom[0], e.clientY - lookFrom[1]);
+      lookFrom = [e.clientX, e.clientY];
+    };
+    const onWalkWheel = (e: WheelEvent) => {
+      if (walkMoveRef.current.mode !== 'walking') return;
+      e.preventDefault();
+      walkMoveRef.current.zoom(e.deltaY);
+    };
     const onUp = (e: PointerEvent) => {
-      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || !select.current) return;
+      const click = !!down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 4;
+      lookFrom = null;
+      if (walkMoveRef.current.mode !== 'off') { if (click) walkMoveRef.current.pointAt(e.clientX, e.clientY); return; }
+      if (!down || !click || !select.current) return;
       const b = cv.getBoundingClientRect();
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1), camera);
@@ -910,6 +1074,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     };
     cv.addEventListener('pointerdown', onDown);
     cv.addEventListener('pointerup', onUp);
+    cv.addEventListener('pointermove', onWalkMove);
+    cv.addEventListener('wheel', onWalkWheel, { passive: false });
     rig.current = { lit: false, review: look === 'review' && !present, stage, model, camera, controls, request, highlight: null, google: googleActive };
     const displayingExisting = groundBasis === 'existing' && !!data.terrain;
     setGraded(!displayingExisting && model.grade?.grading ? (model.grade.grading.streets?.length ? 'streets' : 'site') : false);
@@ -954,6 +1120,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     } else {
       frame('iso', { record: false });
     }
+    walkMoveRef.current.resume();
     setReady(true);
     setBuilt(n => n + 1);
     const refresh = () => { if (active) request(); };
@@ -993,6 +1160,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       cv.removeEventListener('webglcontextlost', loseContext);
       cv.removeEventListener('pointerdown', onDown);
       cv.removeEventListener('pointerup', onUp);
+      cv.removeEventListener('pointermove', onWalkMove);
+      cv.removeEventListener('wheel', onWalkWheel);
       controls.dispose();
       window.removeEventListener('keydown', spaceDown);
       window.removeEventListener('keyup', spaceUp);
@@ -1265,7 +1434,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   };
   const ft = (n: number) => `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })} ft`;
   return (
-    <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-google-status={googleActive ? googleCredits === null ? 'loading' : 'ready' : googleError ? 'error' : 'off'} data-satellite={googleActive ? 'google' : 'off'} data-satellite-source={googleActive ? 'google' : ''} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
+    <div ref={host} data-testid="massing-3d" data-walk={walkMode} onDragOver={e => { if (walkMode === 'dropping') { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }} onDrop={e => { if (walkMode !== 'dropping') return; e.preventDefault(); walkMoveRef.current.pointAt(e.clientX, e.clientY); }} data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-google-status={googleActive ? googleCredits === null ? 'loading' : 'ready' : googleError ? 'error' : 'off'} data-satellite={googleActive ? 'google' : 'off'} data-satellite-source={googleActive ? 'google' : ''} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={`${present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}${walkMode === 'dropping' ? ' cursor-crosshair' : ''}`}>
       {!painted && <div className="pointer-events-none absolute inset-0 z-10 grid place-content-center bg-slate-50/90 text-sm text-slate-700" role="status">
         Building 3D view…
       </div>}
@@ -1323,6 +1492,16 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           className={`mr-1 px-1.5 py-0.5 rounded border ${planLines ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>
           Plan lines
         </button>
+        <button type="button" draggable={walkMode === 'off'} data-testid="camera-walk" aria-pressed={walkMode !== 'off'}
+          onDragStart={e => { e.dataTransfer.setData('text/plain', 'street-view-person'); e.dataTransfer.effectAllowed = 'move'; setWalkMode('dropping'); }}
+          onDragEnd={() => setWalkMode(m => (m === 'dropping' ? 'off' : m))}
+          onClick={() => (walkMode === 'walking' ? exitWalk() : setWalkMode(m => (m === 'dropping' ? 'off' : 'dropping')))}
+          title={walkMode === 'walking' ? 'Leave street view and go back to the view before (Esc)' : 'Drag the person onto a street, walk or yard, or click here and then click the ground, to look around at eye level'}
+          className={`${btn} inline-flex items-center gap-1 ${walkMode !== 'off' ? 'bg-amber-100 text-amber-950' : ''} ${walkMode === 'off' ? 'cursor-grab' : ''}`}>
+          <svg aria-hidden="true" width="11" height="14" viewBox="0 0 11 14" className="shrink-0"><circle cx="5.5" cy="2.2" r="2.1" fill="#d97706" /><path d="M2.4 5.2h6.2l.9 4.4H8.1L7.6 14H3.4l-.5-4.4H1.5z" fill="#d97706" /></svg>
+          {walkMode === 'walking' ? 'Exit street view' : 'Street view'}
+        </button>
+        {walkMode !== 'walking' && <>
         <button className={btn} onClick={() => frame('iso')} data-testid="camera-iso">Aerial</button>
         {!!GOOGLE_KEY && (
           <select aria-label="Surroundings" data-testid="render-surroundings" className={btn}
@@ -1340,7 +1519,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         {showy && data.slabs.some(s => s.approach?.kind === 'walk') && <button className={btn} onClick={() => frame('approach')} data-testid="camera-approach" title="Eye level on the front walk, at the door">Front entry</button>}
         {/* a rear-load home: the garage approach is its own camera, never stood in for by the front or the aerial */}
         {showy && data.slabs.some(s => s.approach?.kind === 'apron') && <button className={btn} onClick={() => frame('garage')} data-testid="camera-garage" title="Eye level on the drive, at the garage">Garage</button>}
-        {!present && onOpenSection && <button className={btn} onClick={onOpenSection} data-testid="camera-section">Section</button>}
+        {/* no Section button here: the Section tab above the view is the one place for it (owner, 12-09) */}
         {showy && waterSlabs.length > 0 && <button className={btn} onClick={framePool} disabled={!painted} data-testid="camera-pool" title="Eye level at the modeled pool deck">Pool deck</button>}
         {!previewOnly && !present && <button className={btn} type="button" onClick={() => setGradeOpen(v => !v)}
           aria-expanded={gradeOpen} aria-controls="massing-grade-evidence" data-testid="camera-grade-evidence">Grade evidence</button>}
@@ -1355,6 +1534,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         <button className={btn} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶</button>
         <button className={btn} onClick={() => turn(-45)} data-testid="camera-turn-left" aria-label="Turn left 45 degrees" title="Turn left 45°">⟲</button>
         <button className={btn} onClick={() => turn(45)} data-testid="camera-turn-right" aria-label="Turn right 45 degrees" title="Turn right 45°">⟳</button>
+        </>}
         <button className={btn} onClick={() => setPresent(p => !p)} data-testid="render-present" aria-pressed={present} title={present ? 'Back to the workspace (Esc)' : 'Fill the window with the rendering'}>{present ? 'Exit' : 'Present'}</button>
       </div>
       {!!referenceStudy?.views.length && (
@@ -1363,6 +1543,20 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       </div>
+      {walkMode === 'dropping' && (
+        <div className="pointer-events-none absolute top-11 left-1/2 -translate-x-1/2 z-20 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-950 shadow-sm" data-testid="walk-drop-hint" role="status">
+          Click a street, walk or yard to stand there, or drop the person on it. Esc cancels.
+        </div>
+      )}
+      {walkMode === 'walking' && (
+        <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20 flex max-w-[calc(100%-1rem)] items-center gap-3 overflow-x-auto rounded-lg bg-gray-900/80 px-3 py-1.5 text-[11px] text-white shadow" data-testid="walk-help" role="status">
+          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap font-semibold" data-testid="walk-facing" data-heading={walkFacing}>
+            <span aria-hidden="true" className="inline-block" style={{ transform: `rotate(${walkFacing}deg)` }}>↑</span>Facing {sv.compassPoint(walkFacing)}
+          </span>
+          <span className="whitespace-nowrap">Drag to look around · click the ground or press ↑ ↓ to walk · ← → to turn · scroll to zoom</span>
+          <button type="button" className="rounded bg-white/15 px-2 py-0.5 font-semibold hover:bg-white/25" data-testid="walk-exit" onClick={exitWalk}><span className="whitespace-nowrap">Exit (Esc)</span></button>
+        </div>
+      )}
       {!present && !previewOnly && gradeOpen && <aside id="massing-grade-evidence" aria-label="Grade evidence"
         className="absolute bottom-24 right-2 z-10 max-h-[45%] max-w-[min(90%,24rem)] overflow-auto rounded bg-white/95 p-3 text-xs text-slate-800 shadow">
         <div className="flex justify-between gap-3"><p className="font-semibold">Grade evidence</p>
@@ -1422,14 +1616,14 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         // the camera as it stands, named, with any fallback kept beside it (PR 221 audit)
         <div className="absolute bottom-8 left-2 max-w-[60%] rounded bg-white/90 border border-gray-300 px-2 py-0.5 text-[10.5px] text-gray-700 shadow-sm" data-testid="camera-label" data-camera={lastShot.current.shot} data-fallback={shotNote?.includes('showing the aerial instead') ? 'true' : 'false'}>
           Camera: {lastShot.current.basis}{shotNote?.includes('showing the aerial instead') ? ' · fallback' : ''}
-          {!present && data.fromLocal && onLocateCamera && ['street', 'site-drive', 'approach', 'garage', 'frontage'].includes(lastShot.current.shot) && (
+          {!present && data.fromLocal && onLocateCamera && ['street', 'site-drive', 'approach', 'garage', 'frontage', 'walk'].includes(lastShot.current.shot) && (
             <button type="button" className="ml-2 font-semibold underline" data-testid="camera-locate-plan" onClick={() => {
               const shot = lastShot.current, active = rig.current;
               if (!shot || !active || !data.fromLocal) return;
               const at: [number, number] = [active.camera.position.x, -active.camera.position.z];
               const target: [number, number] = [active.controls.target.x, -active.controls.target.z];
               onLocateCamera({ at: data.fromLocal(at), target: data.fromLocal(target),
-                label: shot.shot === 'street' ? 'Public street viewpoint' : shot.shot === 'site-drive' ? 'Site drive viewpoint' : shot.shot === 'frontage' ? 'Driveway crossing viewpoint' : 'Entry viewpoint' });
+                label: shot.shot === 'walk' ? 'Street view position' : shot.shot === 'street' ? 'Public street viewpoint' : shot.shot === 'site-drive' ? 'Site drive viewpoint' : shot.shot === 'frontage' ? 'Driveway crossing viewpoint' : 'Entry viewpoint' });
             }}>Locate on plan</button>
           )}
         </div>
@@ -1467,7 +1661,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       <div className="absolute bottom-2 left-2 text-[11px] text-gray-600 bg-white/85 rounded px-2 py-1 pointer-events-none">
-        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{groundBasis === 'existing' && data.terrain ? ' · existing elevations with proposed geometry retained' : graded === 'streets' ? ' · concept street profiles and building pads on a modeled surface, not verified grades' : graded ? ' · concept pavement, pads, and tie-ins on a modeled surface, not verified grades' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
+        {walkMode === 'walking' ? 'Street view at eye level' : <>Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}</>}{groundBasis === 'existing' && data.terrain ? ' · existing elevations with proposed geometry retained' : graded === 'streets' ? ' · concept street profiles and building pads on a modeled surface, not verified grades' : graded ? ' · concept pavement, pads, and tie-ins on a modeled surface, not verified grades' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
       </div>
       {planLines && !present && (
         <div className="absolute bottom-9 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 text-[11px] text-gray-700 bg-white/90 rounded px-2 py-1 pointer-events-none" data-testid="review-legend">
