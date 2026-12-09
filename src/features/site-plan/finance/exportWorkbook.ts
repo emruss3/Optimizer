@@ -14,6 +14,11 @@ import type { ForSaleSpecLike } from './forSaleExcel';
 import type { ClosedHouseSale } from './HouseSaleEvidence';
 
 const fileStem = (address: string) => address.replace(/[^\w ]+/g, '').trim();
+const revisionSuffix = (line: string | null) => {
+  const revision = line?.match(/\brevision ([a-f0-9]{8})\b/i)?.[1];
+  const pricing = line?.match(/\bPricing ([a-f0-9]{8})\b/)?.[1];
+  return revision && pricing ? ` - rev-${revision}-case-${pricing}` : '';
+};
 
 export interface RentalWorkbookAsk {
   fin: FinancialsResult;
@@ -24,13 +29,14 @@ export interface RentalWorkbookAsk {
   address: string;
   zoning: string | null;
   planLine: string | null;
+  selected?: ReturnType<typeof selectedRentalScenario> | undefined;
 }
 
 /** The multifamily rental proforma: the workbook for the selected case, with every case's values on it. */
 export async function exportRentalWorkbook(a: RentalWorkbookAsk): Promise<void> {
   const { buildWorkbook, downloadWorkbook } = await import('./excelExport');
   const { overrides, current } = a;
-  const { basis, cases, model } = selectedRentalScenario(a.planBasis, current, overrides);
+  const { basis, cases, model } = a.selected ?? selectedRentalScenario(a.planBasis, current, overrides);
   const landEdited = overrides[current]?.land !== undefined || (overrides.purchasePrice ?? overrides['Base case']?.land) !== undefined;
   // the Development Budget's line items; the workbook is written without them when the template does not load
   const budgetDetail = await fetchBudgetTemplate().then(t => {
@@ -48,7 +54,7 @@ export async function exportRentalWorkbook(a: RentalWorkbookAsk): Promise<void> 
     cases,
     current, address: a.address, zoning: a.zoning, planLine: a.planLine, fin: a.fin,
   });
-  await downloadWorkbook(wb, `${fileStem(a.address)} Proforma - ${current}.xlsx`);
+  await downloadWorkbook(wb, `${fileStem(a.address)} Proforma - ${current}${revisionSuffix(a.planLine)}.xlsx`);
 }
 
 export interface ForSaleWorkbookAsk {
@@ -67,5 +73,5 @@ export async function exportForSaleWorkbook(a: ForSaleWorkbookAsk): Promise<void
     specs: a.specs, closedSales: a.edits.closedSales ?? [], landBasis: landBasisLabel(a.edits.land !== undefined, a.edits.askingPrice), askingPrice: a.edits.askingPrice,
     values: a.values, result: a.result, address: a.address, zoning: null, planLine: a.planLine,
   });
-  await downloadWorkbook(wb, `${fileStem(a.address)} For-Sale Proforma.xlsx`);
+  await downloadWorkbook(wb, `${fileStem(a.address)} For-Sale Proforma${revisionSuffix(a.planLine)}.xlsx`);
 }

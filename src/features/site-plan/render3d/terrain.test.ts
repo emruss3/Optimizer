@@ -118,6 +118,8 @@ describe('grading carries the streets (owner, 11-30: roads at grade, through the
   } as unknown as MassingData;
   it('lays the street on the graded surface: no swell along it, at most 4% end to end', () => {
     const g = gradeMassingSite(data)!;
+    expect(gradeMassingSite(data)).toBe(g);
+    expect(gradeMassingSite({ ...data })).not.toBe(g);
     const along = Array.from({ length: 41 }, (_, i) => g.terrain.heightAt(i * 3, 4));
     const fit = (x: number) => along[0]! + ((along[40]! - along[0]!) * x) / 120;
     // flat: every point on one straight profile (the raw ground swells 1.5 m either side of it)

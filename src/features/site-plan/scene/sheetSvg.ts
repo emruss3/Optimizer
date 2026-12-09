@@ -880,9 +880,9 @@ export interface SectionGround {
 }
 
 /**
- * Where section A–A cuts the plan: through the first tagged building's label point, at right
- * angles to its longest wall, from one property line to the other. Sheet A-01 marks the same line
- * that sheet A-03 draws, so a reader can find the cut on the plan.
+ * Where section A–A cuts the plan. A two-building apartment site takes a
+ * shared line through the buildings when they both intersect it. Otherwise
+ * use the first building's transverse cut. A-01 and A-03 use this same line.
  */
 export function sectionCut(scene: DrawingScene): { at: Pt; dir: Pt; lo: number; hi: number } | null {
   const subject = scene.buildings.find(b => b.tagOnPlan) ?? scene.buildings[0];
@@ -895,14 +895,25 @@ export function sectionCut(scene: DrawingScene): { at: Pt; dir: Pt; lo: number; 
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (len > best) { best = len; long = [(b[0] - a[0]) / len, (b[1] - a[1]) / len]; }
   }
-  const dir: Pt = [-long[1], long[0]], at = subject.labelPoint;
+  let dir: Pt = [-long[1], long[0]];
+  const at = subject.labelPoint;
+  const apartmentBuildings = scene.buildings.filter(b => b.use === 'apartments');
+  if (apartmentBuildings.length === 2 && apartmentBuildings.some(b => b.id === subject.id)) {
+    const other = apartmentBuildings.find(b => b.id !== subject.id)!;
+    const dx = other.labelPoint[0] - at[0], dy = other.labelPoint[1] - at[1];
+    const len = Math.hypot(dx, dy);
+    if (len > 0.1) {
+      const candidate: Pt = [dx / len, dy / len];
+      if (apartmentBuildings.every(b => crossings(b.polygons[0]?.[0] ?? [], at, candidate).length >= 2)) dir = candidate;
+    }
+  }
   const lot = scene.parcel?.polygons[0]?.[0];
   const lotCuts = lot ? crossings(lot, at, dir) : [];
-  const before = lotCuts.filter(t => t < 0), after = lotCuts.filter(t => t > 0);
   const hits = scene.buildings.flatMap(b => { const h = crossings(b.polygons[0]?.[0] ?? [], at, dir); return h.length >= 2 ? h : []; });
   if (!hits.length) return null;
-  const lo = Math.min(before.length ? (before[before.length - 1] as number) : Infinity, ...hits);
-  const hi = Math.max(after.length ? (after[0] as number) : -Infinity, ...hits);
+  const first = Math.min(...hits), last = Math.max(...hits);
+  const lo = lotCuts.filter(t => t <= first).at(-1) ?? first;
+  const hi = lotCuts.find(t => t >= last) ?? last;
   return { at, dir, lo, hi };
 }
 
@@ -921,22 +932,14 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
   const ring = subject?.polygons[0]?.[0];
   let drawn = 0;
   let overLimit = false, limitNote: string | null = null;
-  if (subject && ring && ring.length >= 3) {
-    // the cut runs at right angles to the building's longest wall, through its label point
-    let long: Pt = [1, 0], best = 0;
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i], b = ring[(i + 1) % ring.length];
-      if (!a || !b) continue;
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (len > best) { best = len; long = [(b[0] - a[0]) / len, (b[1] - a[1]) / len]; }
-    }
-    const dir: Pt = [-long[1], long[0]], at = subject.labelPoint;
+  const cut = sectionCut(scene);
+  if (subject && ring && cut) {
+    const { dir, at } = cut;
     const lot = scene.parcel?.polygons[0]?.[0];
     const lotCuts = lot ? crossings(lot, at, dir) : [];
-    const before = lotCuts.filter(t => t < 0), after = lotCuts.filter(t => t > 0);
+    const lo = cut.lo - 12, hi = cut.hi + 12;
+    const before = lotCuts.filter(t => t <= cut.lo), after = lotCuts.filter(t => t >= cut.hi);
     const cuts = scene.buildings.map(b => ({ b, hits: crossings(b.polygons[0]?.[0] ?? [], at, dir) })).filter(c => c.hits.length >= 2);
-    const lo = Math.min(before.length ? (before[before.length - 1] as number) : Infinity, ...cuts.flatMap(c => c.hits)) - 12;
-    const hi = Math.max(after.length ? (after[0] as number) : -Infinity, ...cuts.flatMap(c => c.hits)) + 12;
     const limit = control?.maxHeightFt != null && control.maxHeightFt > 0 ? control.maxHeightFt : null;
     const pad = (id: string) => profile?.padsFt.get(id) ?? 0;
     const reference = pad(subject.id);

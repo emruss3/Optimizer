@@ -13,7 +13,7 @@ import {
   pointInPolygon, polygonArea, renderSitePlanSheet, sceneEvidence, sceneRevision, selectionFor, LABEL_PRIORITY,
   STORY_ASSUMPTIONS, type Pt,
 } from './index';
-import { crossings, renderSectionSheet, unitDividers } from './sheetSvg';
+import { crossings, renderSectionSheet, sectionCut, unitDividers } from './sheetSvg';
 
 // The engine draws in EPSG:2274 (Tennessee state plane, feet): a true ground
 // frame. The app reprojects that to EPSG:3857 for the canvas. These tests take
@@ -323,6 +323,17 @@ describe('identity, tags and selection', () => {
   const club = el('club', 'building', to3857(rect2274(40, 40, 0, X0 + 400)), { floors: 1, use: 'amenity', areaSqFt: 1600 });
   const house = el('h', 'building', to3857(rect2274(40, 30, 0, X0, Y0 + 300)), { floors: 2, house: true });
   const scene = buildDrawingScene({ parcelId: 7, schemeId: 'cand-1', elements: [a, b, club, house] })!;
+
+  it('uses the same section cut on the site plan and through both apartment buildings', () => {
+    const pair = buildDrawingScene({ parcelId: '660125', schemeId: 'hillside', elements: [a, b],
+      parcelGeometry: to3857(rect2274(520, 200, 0, X0 + 100)) })!;
+    const cut = must(sectionCut(pair));
+    for (const building of pair.buildings) expect(crossings(building.polygons[0]![0]!, cut.at, cut.dir)).toHaveLength(2);
+    const section = renderSectionSheet(pair, { project: 'Two buildings', date: '2026-12-08' }, 'slide');
+    expect(section.drawn).toBe(2);
+    expect(renderSitePlanSheet(pair, { project: 'Two buildings', date: '2026-12-08' }).svg)
+      .toContain('data-role="section-cut"');
+  });
 
   it('letters the buildings in plan order and leaves houses to their lots', () => {
     expect(scene.buildings.map(x => [x.id, x.tag, x.tagOnPlan])).toEqual([['b-1', 'A', true], ['b-2', 'B', true], ['club', 'C', true], ['h', 'H1', false]]);

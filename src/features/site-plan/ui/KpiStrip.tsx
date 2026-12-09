@@ -81,6 +81,8 @@ const KpiStrip: React.FC<{
   strategy?: 'rental' | 'for_sale' | null;
   /** the rental design is being priced: its yield on cost is on the way */
   pricing?: boolean;
+  pricingStatus?: string | null;
+  demonstratedFit?: { units: number; total: number } | null;
   /**
    * What the plan's basis has not established, in a few words ("context not
    * verified"), or null when it stands. A plan whose own checks pass still
@@ -94,7 +96,7 @@ const KpiStrip: React.FC<{
   openItems?: string[];
   /** Opens the checks behind the status: the status is a door, not a verdict to take on trust. */
   onOpenChecks?: () => void;
-}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks, strategy = null, pricing = false }) => {
+}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks, strategy = null, pricing = false, pricingStatus, demonstratedFit }) => {
   if (!metrics) {
     const state = empty?.state ?? 'generating';
     const text = state === 'context'
@@ -143,10 +145,11 @@ const KpiStrip: React.FC<{
           ? `Checks covered: ${checks.join(', ')}. Not evaluated: survey and legal access, utility capacity, stormwater detention sizing, geotechnical, street and driveway permits.`
           : undefined;
     return (
-      <div data-testid="kpi-subdivision" className="flex items-center gap-5 overflow-x-auto">
+      <div data-testid="kpi-subdivision" className="flex flex-wrap items-center gap-x-5 gap-y-1">
         <Stat label={subdivision.label ?? 'Lots'} value={`${subdivision.lots}`} />
         {subdivision.densityDuAc != null && subdivision.lots > 0 && <Stat label={subdivision.densityLabel ?? 'du / ac'} value={`${subdivision.densityDuAc}`} />}
         {(metrics.openSpacePct ?? 0) > 0 && <Stat label="Open" value={`${metrics.openSpacePct.toFixed(0)}%`} />}
+        {pricingStatus && <Stat label="Price basis" value={pricingStatus.replace(/ pricing$/i, '')} />}
         <div
           data-testid="kpi-subdivision-verdict"
           title={title}
@@ -195,6 +198,9 @@ const KpiStrip: React.FC<{
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 min-w-0 max-w-full">
       <Stat label="Units" value={`${metrics.totalUnits ?? 0}`} />
+      {metrics.totalBuiltSF > 0 && <Stat label="Gross SF" value={Math.round(metrics.totalBuiltSF).toLocaleString()} />}
+      {demonstratedFit && <span title="Concept room geometry with repeated typical floors. Not an approved schedule."><Stat label="Concept fit" value={`${demonstratedFit.units} / ${demonstratedFit.total}`} /></span>}
+      {pricingStatus && <Stat label="Price basis" value={pricingStatus.replace(/ pricing$/i, '')} />}
       {/* FAR/Coverage/Open at exactly 0 mean "not reported by this engine"
           (the seed payload carries none and the client never re-measures) —
           hide them rather than display fabricated zeros. */}
@@ -220,7 +226,7 @@ const KpiStrip: React.FC<{
             counts.eligibleSurface !== undefined && counts.structured == null
               ? `${counts.eligibleSurface ?? '—'} / ${counts.required ?? 'not evaluated'} modeled`
               : parkingCountsDisagree(counts)
-              ? parkingCountsLine(counts) ?? `${hasAuthoritativeSupply ? stallsProvided : '—'} / ${stallsRequired}`
+            ? counts.drawn == null ? `— / ${counts.required ?? 'not evaluated'}` : `${counts.drawn} drawn · ${counts.required ?? '—'} req.`
               : parkingNotEvaluated
                 ? `${hasAuthoritativeSupply ? stallsProvided : '—'} / not evaluated`
                 // Modeled/schematic-only (or unknown) supply must not coerce to "0 / N"

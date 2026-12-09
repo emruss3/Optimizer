@@ -4,6 +4,34 @@ import { forSaleByYear, type ForSaleResult, type ForSaleValues } from './forSale
 import { CASES, caseValues, editedBasis, type CaseName, type FinanceBasis } from './inputs';
 import type { Overrides } from './FinancialsV5';
 
+type ReceiptJSON = null | boolean | number | string | ReceiptJSON[] | { [key: string]: ReceiptJSON };
+
+/** A frozen publication identity. Missing measurements remain null or absent. */
+export function createPublicationReceipt(identity: {
+  parcelId: string;
+  optionId: string | null;
+  revision: string;
+  product: string;
+  modelVersion: string;
+  engineVersion?: string | null | undefined;
+  scenario: string;
+  takeoff: object;
+}, assumptions: unknown) {
+  function freeze(value: ReceiptJSON): ReceiptJSON {
+    if (value && typeof value === 'object') {
+      Object.values(value).forEach(freeze);
+      Object.freeze(value);
+    }
+    return value;
+  }
+  const takeoff = freeze(JSON.parse(JSON.stringify(identity.takeoff)) as ReceiptJSON);
+  const assumptionsHash = publishingReceipt('assumptions', identity.modelVersion, identity.scenario, assumptions);
+  const runId = publishingReceipt(identity.revision, identity.modelVersion, identity.scenario, [
+    identity.parcelId, identity.optionId, identity.product, identity.engineVersion ?? null, takeoff, assumptionsHash,
+  ]);
+  return Object.freeze({ ...identity, takeoff, assumptionsHash, runId, basis: 'selected detailed' as const });
+}
+
 export function selectedRentalScenario(plan: FinanceBasis, current: CaseName, overrides: Overrides) {
   const basis = editedBasis(plan, overrides.program);
   const cases = Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ReturnType<typeof caseValues>>;

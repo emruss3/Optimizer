@@ -72,6 +72,8 @@ export interface RenderViewProps {
   onParkingFloorChange?: ((id:string)=>void) | undefined;
   onGarageReviewToggle?: (()=>void) | undefined;
   onOpenBuildingStack?: (()=>void) | undefined;
+  onOpenSection?: (() => void) | undefined;
+  onLocateCamera?: ((view: { at: [number, number]; target: [number, number]; label: string }) => void) | undefined;
   accessBreak?: { from: number[]; to: number[] } | null | undefined;
   parkingReview?: ParkingCounts | null | undefined;
   /** Home-design study: frame this building when focusHomeToken changes. */
@@ -118,7 +120,7 @@ function placePool<T extends { building: string; threshold: number[] }>(anchors:
   return rest.sort((a, b) => Math.hypot((a.threshold[0] ?? 0) - (mine[0] ?? 0), (a.threshold[1] ?? 0) - (mine[1] ?? 0)) - Math.hypot((b.threshold[0] ?? 0) - (mine[0] ?? 0), (b.threshold[1] ?? 0) - (mine[1] ?? 0)));
 }
 
-export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
+export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onOpenSection, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
   // Two ways to see the plan. Review, the default, is for reading it: the proposal stands out, the
   // parcel, the envelope and the access are marked. Rendering is for showing it, and Present uses it.
   // The look 3D opens on: the user's explicit choice this session, else the default (handoff 11-27).
@@ -209,6 +211,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const [graded, setGraded] = useState<false | 'site' | 'streets'>(false);
   const [ground, setGround] = useState<Record<string, unknown>>({ kind: 'flat' });
   const [gradeOpen, setGradeOpen] = useState(false);
+  const [groundBasis, setGroundBasis] = useState<'existing' | 'proposed'>('proposed');
   // counts the models built: a new one needs its sun and its selection set again
   const [built, setBuilt] = useState(0);
   const [present, setPresent] = useState(false);
@@ -401,7 +404,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const basis = arrival.subject ? arrival.basis.replace(arrival.subject, name) : arrival.basis;
     const cameraBasis = shot === 'site-drive'
       ? basis.replace(/^Street arrival/, 'Site drive').replace(/street line/g, 'drive edge').replace(/on the sidewalk/g, 'by the drive')
-      : basis;
+      : shot === 'street' ? `${basis.replace(/^Street arrival/, 'Public street viewpoint')}. Viewpoint only, not proof of ingress.` : basis;
     lastShot.current = {
       shot, ...arrival,
       basis: `${padOnly.current ? 'Site context at eye level: the houses here are provisional pads (engine footprints), not home designs. ' : ''}${cameraBasis}${seenLine}`,
@@ -684,7 +687,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     try {
       const review = look === 'review' && !present;
       model = pendingModel = buildSiteModel(data, {
-        light, interactive: true, review, planLines: planLines && !present, alleyPavers: usePavers,
+        light, interactive: true, review, planLines: planLines && !present, alleyPavers: usePavers, existingGround: groundBasis === 'existing',
         ...(googleActive ? { photoSurroundings: true } : {}),
       });
       stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length,
@@ -994,7 +997,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       model.dispose();
       rig.current = null;
     };
-  }, [data, frame, lens, quality, look, present, planLines, usePavers, googleActive]);
+  }, [data, frame, lens, quality, look, present, planLines, usePavers, googleActive, groundBasis]);
 
   // Keep one tiles session through stage rebuilds (look, materials, quality) on this parcel.
   useEffect(() => {
@@ -1087,7 +1090,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     let model: SiteModel | undefined, stage: Stage | undefined;
     try {
       model = buildSiteModel(data, {
-        light: quality === 'light', review: r.review, planLines: planLines && !present, alleyPavers: usePavers,
+        light: quality === 'light', review: r.review, planLines: planLines && !present, alleyPavers: usePavers, existingGround: groundBasis === 'existing',
         ...(ground ? { satelliteSurroundings: ground } : {}),
       });
       stage = createStage(undefined, model, {
@@ -1105,7 +1108,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       model?.dispose();
       ground?.dispose();
     }
-  }, [data, planLines, present, quality, sun, usePavers]);
+  }, [data, planLines, present, quality, sun, usePavers, groundBasis]);
 
   async function captureComparison() {
     const r = rig.current, cv = canvas.current;
@@ -1279,12 +1282,13 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           </select>
         )}
         <button className={btn} onClick={() => frame('top')} data-testid="camera-top">Top</button>
-        <button className={btn} onClick={() => frame('street')} data-testid="camera-street" title="Show a mapped street viewpoint when one is available">Street</button>
+        <button className={btn} onClick={() => frame('street')} data-testid="camera-street" title="A viewpoint on a mapped public street, not proof of ingress">Public street</button>
         {data.polygons.some(p => p.kind && ['drive', 'circulation', 'parking-aisle'].includes(p.kind)) &&
           <button className={btn} onClick={() => frame('site-drive')} data-testid="camera-site-drive" title="Eye level on the modeled site drive, not evidence of public access">Site drive</button>}
         {showy && data.slabs.some(s => s.approach?.kind === 'walk') && <button className={btn} onClick={() => frame('approach')} data-testid="camera-approach" title="Eye level on the front walk, at the door">Front entry</button>}
         {/* a rear-load home: the garage approach is its own camera, never stood in for by the front or the aerial */}
         {showy && data.slabs.some(s => s.approach?.kind === 'apron') && <button className={btn} onClick={() => frame('garage')} data-testid="camera-garage" title="Eye level on the drive, at the garage">Garage</button>}
+        {!present && onOpenSection && <button className={btn} onClick={onOpenSection} data-testid="camera-section">Section</button>}
         {showy && waterSlabs.length > 0 && <button className={btn} onClick={framePool} disabled={!painted} data-testid="camera-pool" title="Eye level at the modeled pool deck">Pool deck</button>}
         {!previewOnly && !present && <button className={btn} type="button" onClick={() => setGradeOpen(v => !v)}
           aria-expanded={gradeOpen} aria-controls="massing-grade-evidence" data-testid="camera-grade-evidence">Grade evidence</button>}
@@ -1310,7 +1314,11 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         <div className="flex justify-between gap-3"><p className="font-semibold">Grade evidence</p>
           <button type="button" className="underline" onClick={() => setGradeOpen(false)}>Close</button></div>
         {!gradeModel ? <p>No elevation surface loaded. This view cannot demonstrate grades.</p> : <>
-          <p className="mt-1">{gradeModel.grading ? 'Proposed grading concept over existing elevations.' : 'Existing elevation surface. No proposed grading is shown.'} This is not a survey, civil grading plan, or accessible route check.</p>
+          {gradeModel.grading && <div className="mt-2 flex gap-1" role="group" aria-label="Ground surface">
+            <button className={btn} type="button" aria-pressed={groundBasis === 'existing'} data-testid="ground-existing" onClick={() => setGroundBasis('existing')}>Existing ground</button>
+            <button className={btn} type="button" aria-pressed={groundBasis === 'proposed'} data-testid="ground-proposed" onClick={() => setGroundBasis('proposed')}>Concept grade</button>
+          </div>}
+          <p className="mt-1">{groundBasis === 'existing' || !gradeModel.grading ? 'Existing elevations with the proposed layout and pad datums held for comparison.' : 'Proposed grading concept over existing elevations.'} This is not a survey, civil grading plan, or accessible route check.</p>
           {gradeModel.padList.length > 0 && <table className="mt-2 w-full text-left">
             <thead><tr><th className="pr-2">Building</th><th className="pr-2">Existing at pad</th><th>Concept pad</th></tr></thead>
             <tbody>{gradeModel.padList.map(p => <tr key={p.building}>
@@ -1348,6 +1356,16 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         // the camera as it stands, named, with any fallback kept beside it (PR 221 audit)
         <div className="absolute bottom-8 left-2 max-w-[60%] rounded bg-white/90 border border-gray-300 px-2 py-0.5 text-[10.5px] text-gray-700 shadow-sm" data-testid="camera-label" data-camera={lastShot.current.shot} data-fallback={shotNote?.includes('showing the aerial instead') ? 'true' : 'false'}>
           Camera: {lastShot.current.basis}{shotNote?.includes('showing the aerial instead') ? ' · fallback' : ''}
+          {!present && data.fromLocal && onLocateCamera && ['street', 'site-drive', 'approach', 'garage'].includes(lastShot.current.shot) && (
+            <button type="button" className="ml-2 font-semibold underline" data-testid="camera-locate-plan" onClick={() => {
+              const shot = lastShot.current, active = rig.current;
+              if (!shot || !active || !data.fromLocal) return;
+              const at: [number, number] = [active.camera.position.x, -active.camera.position.z];
+              const target: [number, number] = [active.controls.target.x, -active.controls.target.z];
+              onLocateCamera({ at: data.fromLocal(at), target: data.fromLocal(target),
+                label: shot.shot === 'street' ? 'Public street viewpoint' : shot.shot === 'site-drive' ? 'Site drive viewpoint' : 'Entry viewpoint' });
+            }}>Locate on plan</button>
+          )}
         </div>
       )}
       {!painted && (

@@ -1279,7 +1279,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       if (model) cell(s, `D${row}`, fx(model), { fmt });
       if (control !== null && control !== undefined) cell(s, `E${row}`, typeof control === 'string' ? fx(control) : (Number.isFinite(control) ? control : 'n/a'), { fmt, k: typeof control === 'string' ? undefined : 'in' });
       if (model && control !== null) {
-        cell(s, `F${row}`, fx(`D${row}-E${row}`), { fmt });
+        cell(s, `F${row}`, fx(`IF(AND(D${row}="n/a",E${row}="n/a"),"n/a",D${row}-E${row})`), { fmt });
         cell(s, `G${row}`, fx(`IFERROR(IF(AND(D${row}="n/a",E${row}="n/a"),"N/A",IF(ABS(F${row})<=${tol},"PASS","FAIL")),"FAIL")`), { b: true, al: 'center' });
       }
       note(s, `H${row}`, noteText, { wrap: true });
@@ -1318,7 +1318,11 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     sec('F.  DASHBOARD CASH FLOWS vs WATERFALL');
     chk('Waterfall tiers sum to distributions', `${TOTabs(R.tier1)}+${TOTabs(R.tier2)}+${TOTabs(R.tier3)}`, TOTabs(R.distr), ACC, 1);
     chk('LP + GP co-invest + promote = distributions', `${TOTabs(R.lpOut)}+${TOTabs(R.gpCoOut)}+${TOTabs(R.promote)}`, TOTabs(R.distr), ACC, 1);
-    chk('Project IRR (04) discounts the 03 equity cash flow to zero', `${p3(abs(MC(0), R.cf))}+NPV((1+${p04('$E$42')})^(1/12)-1,${p3(`$${MC(1)}$${R.cf}:$${LASTM}$${R.cf}`)})`, 0, ACC, 1, 'NPV at the monthly equivalent of the IRR');
+    const projectIrr = p04('$E$42');
+    const projectNpv = `${p3(abs(MC(0), R.cf))}+NPV((1+${projectIrr})^(1/12)-1,${p3(`$${MC(1)}$${R.cf}:$${LASTM}$${R.cf}`)})`;
+    test('Project IRR (04) discounts the 03 equity cash flow to zero', `ABS(${projectNpv})<=1`,
+      'NPV at the monthly equivalent of the IRR. No discount check is applicable when the cash flows have no numeric IRR.',
+      `${projectIrr}="n/a"`);
     chk('Annual equity cash flow (03 annual columns) = monthly total', `SUM(${p3(`$${YC(0)}$${R.cf}:$${YC(N)}$${R.cf}`)})`, `SUM(${cf})`, ACC, 1);
     chk('Dashboard LP IRR (01) = waterfall LP IRR (03)', at(SHEETS.s01, '$E$45'), p3(abs('E', R.retLp)), P2, 0.000001);
     sec('G.  TAX AND VALUATION CONSISTENCY');

@@ -5,7 +5,7 @@ import { forSaleCase, forSaleSpecs } from './ForSaleFinancials';
 import { rentalBasis, rentalHeadline } from './detailedResult';
 import { buildWorkbook } from './excelExport';
 import { runForSale } from './forSaleModel';
-import { publishForSale, publishRental, publishingReceipt, selectedRentalScenario } from './publishScenario';
+import { createPublicationReceipt, publishForSale, publishRental, publishingReceipt, selectedRentalScenario } from './publishScenario';
 import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
 import { HEIMAN_FIN, HEIMAN_SRC } from './__fixtures__/heimanForSale';
 import capture from '../../../../scripts/visual-battery/fixtures/mt-view-dec08-publication.json';
@@ -47,6 +47,7 @@ describe('Mt View publication regression', () => {
     expect(cover).toContain(receipt);
     expect(cover).toContain('Downside');
     expect(overview).toContain(`${(h.irr * 100).toFixed(1)}%`);
+    expect(overview).toContain(`$${Math.round(h.total).toLocaleString('en-US')}`);
     expect(overview).not.toMatch(/\$10\.17M|-13\.7%/);
     const workbook = await buildWorkbook({ ...parcel, basis: selected.basis, cases: selected.cases, current: 'Downside',
       planLine: `Rev ${revision} · Pricing ${receipt}`, fin });
@@ -82,5 +83,19 @@ describe('Mt View publication regression', () => {
     const key = (v: unknown) => publishingReceipt('c2129126', 'rental/test', 'Base case', v);
     expect(key({ a: 1, b: 2 })).toBe(key({ b: 2, a: 1 }));
     expect(key({ a: 1, b: 2 })).not.toBe(key({ a: 1, b: 3 }));
+  });
+
+  it('freezes the original takeoff and binds the run to the option, model and assumptions', () => {
+    const takeoff = { units: 32, parking: { drawn: 48, accessible: null } };
+    const identity = { parcelId: '660125', optionId: null, revision: 'c2129126', product: 'mf',
+      modelVersion: 'rental/test', engineVersion: 'engine/test', scenario: 'Base case', takeoff };
+    const one = createPublicationReceipt(identity, { cap: 0.055 });
+    expect(one.runId).toBe(createPublicationReceipt(identity, { cap: 0.055 }).runId);
+    expect(one.runId).not.toBe(createPublicationReceipt({ ...identity, optionId: 'later-save' }, { cap: 0.055 }).runId);
+    expect(one.runId).not.toBe(createPublicationReceipt(identity, { cap: 0.06 }).runId);
+    takeoff.parking.drawn = 31;
+    expect(one.takeoff).toEqual({ units: 32, parking: { drawn: 48, accessible: null } });
+    expect(Object.isFrozen(one)).toBe(true);
+    expect(Object.isFrozen((one.takeoff as typeof takeoff).parking)).toBe(true);
   });
 });

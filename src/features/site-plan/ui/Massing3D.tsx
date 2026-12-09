@@ -72,6 +72,8 @@ type Massing3DProps = {
   onParkingFloorChange?: ((id:string)=>void) | undefined;
   onGarageReviewToggle?: (()=>void) | undefined;
   onOpenBuildingStack?: (()=>void) | undefined;
+  onOpenSection?: (() => void) | undefined;
+  onLocateCamera?: import('../render3d/RenderView').RenderViewProps['onLocateCamera'];
   /** Where the route to the street breaks, in the plan's frame; marked in the review view. */
   accessBreak?: { from: number[]; to: number[] } | null | undefined;
   parkingReview?: import('./parkingCounts').ParkingCounts | null | undefined;
@@ -723,6 +725,8 @@ const Massing3D: React.FC<Massing3DProps> = props => {
         onParkingFloorChange={props.onParkingFloorChange}
         onGarageReviewToggle={props.onGarageReviewToggle}
         onOpenBuildingStack={props.onOpenBuildingStack}
+        onOpenSection={props.onOpenSection}
+        onLocateCamera={props.onLocateCamera}
         focusHomeId={props.focusHomeId}
         focusHomeToken={props.focusHomeToken}
         homeCompare={props.homeCompare}

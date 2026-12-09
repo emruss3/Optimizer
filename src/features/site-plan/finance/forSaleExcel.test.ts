@@ -27,6 +27,12 @@ const tieRows = (out: ExcelJS.Workbook) => {
 };
 
 describe('the for-sale Excel export', () => {
+  it('rules out an NPV tie-out only when no numeric IRR exists', async () => {
+    const wb = await build({ price_per_home: 100 });
+    const s = wb.getWorksheet('12 Tie-Out')!;
+    const npv = s.getRows(1, 35)!.find(row => row.getCell('A').text.startsWith('IRR on 04'))!;
+    expect(npv.getCell('E').formula).toContain('IF(ret_irr="n/a","N/A",IF(ABS(calc_irr_check)<1');
+  });
   it('has the firm\'s tab format with every input named and sourced on 07 Assumptions', async () => {
     const wb = await build();
     expect(wb.getWorksheet('IRR Calculation')?.state).toBe('hidden');

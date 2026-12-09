@@ -28,7 +28,7 @@ def pptx_text(deck, pages):
             raise ValueError(f"Expected {pages} PPTX slides, got {len(slides)}")
         return [
             [n.text for n in ElementTree.fromstring(pptx.read(f"ppt/slides/slide{i}.xml")).iter(DRAWING_TEXT) if n.text]
-            for i in (1, 2)
+            for i in (1, 2, pages)
         ]
 
 
@@ -42,12 +42,15 @@ def displayed_dollars(value):
     return number * scale, Decimal(10) ** number.as_tuple().exponent * scale / 2
 
 
-def check_pptx(deck, pdf_cover, revision, pages, receipt, rental, metrics, cost, irr, units):
-    cover, overview = pptx_text(deck, pages)
+def check_pptx(deck, pdf_cover, pdf_last, revision, pages, receipt, rental, metrics, cost, irr, units):
+    cover, overview, last = pptx_text(deck, pages)
     cover_text = " ".join(cover)
     for stamp in (revision, receipt):
         if stamp not in cover_text or stamp not in pdf_cover:
             raise ValueError(f"PPTX and PDF covers lack the shared stamp {stamp}")
+    manifest = next((x for x in last if x.startswith("Media manifest")), None)
+    if (manifest or "Media manifest" in pdf_last) and (not manifest or " ".join(manifest.split()) not in " ".join(pdf_last.split())):
+        raise ValueError("The published PPTX and PDF do not carry the same media manifest")
 
     def after(label, count=1, tokens=overview):
         if label not in tokens:
@@ -61,7 +64,8 @@ def check_pptx(deck, pdf_cover, revision, pages, receipt, rental, metrics, cost,
             raise ValueError(f"PPTX {label} is {value}, does not match {expected} at published precision")
 
     irr_label = "Deal IRR, before promote" if rental else "Levered deal IRR"
-    if after(irr_label)[0].replace("−", "-") != f"{irr:.1%}":
+    irr_value = after(irr_label)[0].replace("−", "-")
+    if (irr is None and irr_value != "—") or (irr is not None and irr_value != f"{irr:.1%}"):
         raise ValueError(f"PPTX {irr_label} does not match the recalculated IRR")
     if units is not None and after("Units" if rental else "Homes priced")[0] != f"{units:,}":
         raise ValueError("PPTX program does not have the expected number of homes")
@@ -86,7 +90,10 @@ def check_pptx(deck, pdf_cover, revision, pages, receipt, rental, metrics, cost,
 
 
 def check(workbook, report, revision, pages, deck=None, units=None):
-    wb = load_workbook(workbook, data_only=True)
+    wb = load_workbook(workbook, data_only=True, read_only=True)
+    errors = [(ws.title, cell.coordinate, cell.value) for ws in wb for row in ws for cell in row if cell.data_type == "e"]
+    if errors:
+        raise ValueError(f"Workbook formula errors: {errors[:12]}")
     pdf = subprocess.check_output(["pdftotext", "-layout", str(report), "-"], text=True)
     sections = [p for p in pdf.split("\f") if p.strip()]
     if len(sections) != pages:
@@ -106,21 +113,26 @@ def check(workbook, report, revision, pages, deck=None, units=None):
     if failed:
         raise ValueError(f"Workbook tie-out failures: {failed}")
     metrics = {}
+    undefined = set()
     for row in tab.values:
         label, actual, expected, status = (row[2], row[3], row[4], row[6]) if rental else (row[0], row[2], row[1], row[4])
         if label and status in {"PASS", "TIE"} and isinstance(actual, (int, float)) and isinstance(expected, (int, float)) and math.isfinite(actual):
             metrics[label] = actual
+        elif label and status == "N/A" and actual == expected == "n/a":
+            undefined.add(label)
     cost_key = "Total development cost" if rental else "Total cost before selling costs"
     irr_key = "Levered IRR, before promote" if rental else "Levered IRR"
-    if cost_key not in metrics or irr_key not in metrics:
-        raise ValueError("A usable recalculated cost and IRR did not pass the workbook checks")
-    cost, irr = metrics[cost_key], metrics[irr_key]
+    if cost_key not in metrics or (irr_key not in metrics and irr_key not in undefined):
+        raise ValueError("A recalculated cost and an IRR result did not pass the workbook checks")
+    cost, irr = metrics[cost_key], metrics.get(irr_key)
     formatted_costs = [f"${cost:,.0f}", f"${cost/1e6:,.2f}M", f"${cost/1e6:,.2f} million"]
     report_text = " ".join(sections[1].replace("−", "-").split())
-    if not any(x in report_text for x in formatted_costs) or f"{irr:.1%}" not in report_text:
-        raise ValueError(f"PDF overview does not match workbook cost {cost:,.2f} or IRR {irr:.3%}")
+    irr_label = "Deal IRR, before promote" if rental else "Levered deal IRR"
+    expected_irr = "—" if irr is None else f"{irr:.1%}"
+    if not any(x in report_text for x in formatted_costs) or not re.search(re.escape(f"{irr_label} {expected_irr}"), report_text):
+        raise ValueError(f"PDF overview does not match workbook cost {cost:,.2f} or IRR {expected_irr}")
     if deck:
-        check_pptx(deck, sections[0], revision, pages, receipt[1], rental, metrics, cost, irr, units)
+        check_pptx(deck, sections[0], sections[-1], revision, pages, receipt[1], rental, metrics, cost, irr, units)
     return receipt[1], cost, irr
 
 
@@ -134,4 +146,4 @@ if __name__ == "__main__":
     p.add_argument("--units", type=int, help="Expected homes on the downloaded PPTX")
     a = p.parse_args()
     receipt, cost, irr = check(a.workbook, a.report, a.revision, a.pages, a.pptx, a.units)
-    print(f"{a.revision} · Pricing {receipt} · {a.pages} pages · ${cost:,.2f} · IRR {irr:.2%}")
+    print(f"{a.revision} · Pricing {receipt} · {a.pages} pages · ${cost:,.2f} · IRR " + ("undefined" if irr is None else f"{irr:.2%}"))

@@ -241,7 +241,7 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'].forEach(col => put(s04, `${col}${ar}`, f(`SUM(${col}${a0}:${col}${ar - 1})`), col === 'B' || col === 'C' ? NUM : ACCT));
   ar += 2;
   text(s04, `A${ar}`, 'IRR cross-check: NPV of the 03 equity cash flow at the IRR (should be 0)');
-  put(s04, `B${ar}`, f(`'03 Proforma'!${MC(0)}${R.cf}+NPV((1+ret_irr)^(1/12)-1,'03 Proforma'!${MC(1)}${R.cf}:${LAST}${R.cf})`));
+  put(s04, `B${ar}`, f(`IF(ret_irr="n/a","n/a",'03 Proforma'!${MC(0)}${R.cf}+NPV((1+ret_irr)^(1/12)-1,'03 Proforma'!${MC(1)}${R.cf}:${LAST}${R.cf}))`));
   name('calc_irr_check', `'04 Returns'!$B$${ar}`);
 
   /* ---------- 05 Budget & Basis ---------- */
@@ -290,14 +290,14 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
   ties.forEach(([l, app, ref, tol, fmt], k) => {
     const rw = 4 + k;
     text(s12, `A${rw}`, l); put(s12, `B${rw}`, Number.isFinite(app) ? app : 'n/a', fmt, 'input'); put(s12, `C${rw}`, f(ref), fmt, 'link');
-    put(s12, `D${rw}`, f(`C${rw}-B${rw}`), fmt); put(s12, `E${rw}`, f(`IFERROR(IF(AND(B${rw}="n/a",C${rw}="n/a"),"N/A",IF(ABS(D${rw})<=F${rw},"TIE","CHECK")),"CHECK")`), '@'); put(s12, `F${rw}`, tol, fmt, 'input');
+    put(s12, `D${rw}`, f(`IF(AND(B${rw}="n/a",C${rw}="n/a"),"n/a",C${rw}-B${rw})`), fmt); put(s12, `E${rw}`, f(`IFERROR(IF(AND(B${rw}="n/a",C${rw}="n/a"),"N/A",IF(ABS(D${rw})<=F${rw},"TIE","CHECK")),"CHECK")`), '@'); put(s12, `F${rw}`, tol, fmt, 'input');
   });
   const tEnd = 4 + ties.length;
   const appBid = forSaleLand(i.values) ?? missingSaleBasis(i.values) ?? 'No supported bid';
   text(s12, `A${tEnd}`, 'Supported land price');
   put(s12, `B${tEnd}`, appBid, ACCT, 'input'); put(s12, `C${tEnd}`, f('ret_supported_land'));
   put(s12, `E${tEnd}`, f(`IF(B${tEnd}=C${tEnd},"TIE","CHECK")`), '@');
-  const internal: Array<[string, string]> = [
+  const internal: Array<[string, string, string?]> = [
     ['Every home closes within the modelled months', `INDEX(${P(R.cc)},1,COLUMNS(${P(R.cc)}))=calc_N`],
     ['The loan is repaid', `ABS(INDEX(${P(R.balance)},1,COLUMNS(${P(R.balance)})))<1`],
     ['Loan drawn equals loan repaid', `ABS(SUM(${P(R.draw)})-SUM(${P(R.repay)}))<1`],
@@ -305,11 +305,11 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
     ['No cash left held at the end', `ABS(INDEX(${P(R.held)},1,COLUMNS(${P(R.held)})))<1`],
     ['Equity profit equals project profit', 'ABS(ret_equity_out-ret_equity_in-ret_profit)<1'],
     ['Tiers add up to distributions', 'ABS(ret_tier1+ret_tier2+ret_tier3-ret_equity_out)<1'],
-    ['IRR on 04 discounts the 03 cash flow to zero', 'ABS(calc_irr_check)<1'],
+    ['IRR on 04 discounts the 03 cash flow to zero', 'ABS(calc_irr_check)<1', 'ret_irr="n/a"'],
     ['Annual cash flow on 04 sums to the 03 total', `ABS(calc_cf_annual_sum-SUM(${P(R.cf)}))<1`],
     ['Budget lines add up to total cost', `ABS('05 Budget & Basis'!B${ut}-ret_total_cost)<1`],
   ];
-  internal.forEach(([l, fx], k) => { const rw = tEnd + 2 + k; text(s12, `A${rw}`, l); put(s12, `E${rw}`, f(`IFERROR(IF(${fx},"TIE","CHECK"),"CHECK")`), '@'); });
+  internal.forEach(([l, fx, na = 'FALSE'], k) => { const rw = tEnd + 2 + k; text(s12, `A${rw}`, l); put(s12, `E${rw}`, f(`IFERROR(IF(${na},"N/A",IF(${fx},"TIE","CHECK")),"CHECK")`), '@'); });
   const fr = tEnd + 2 + internal.length + 1;
   text(s12, `A${fr}`, 'Failures (must be 0)', { bold: true }); put(s12, `E${fr}`, f(`COUNTIF(E4:E${fr - 1},"CHECK")`), '0');
   text(s12, `A${fr + 2}`, `App figures as computed in the app on ${new Date().toLocaleDateString()}. Change an input on 07 and the workbook recomputes; the app column stays as exported.`, { note: true });

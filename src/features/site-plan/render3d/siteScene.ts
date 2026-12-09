@@ -330,6 +330,8 @@ export interface SiteModelOptions {
   omitParkedCars?: boolean;
   /** Single continuous synthetic yard in an off-site catalog view; never use on a parcel. */
   flatDisplayGround?: boolean;
+  /** Comparison only. Retain the concept footprints and pad datums over the existing DEM. */
+  existingGround?: boolean;
   /** Staged catalog finishes, in local metres. Not applied to real-parcel or Review views. */
   displayStreetFinish?: { curbs: number[][][]; joints: number[][][] };
   /** Show the existing buildings as plain white solids on a bare ground: for
@@ -808,7 +810,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // The proposed contours describe finished elevation, not the bottom of
   // the display pavement prism. Remove the display offset from the drape
   // surface so a 0.32 m skin never raises a designed road or apron a foot.
-  const laid = grade && data.referenceGrade ? {
+  const laid = opts.existingGround ? data.terrain : grade && data.referenceGrade ? {
     ...grade.terrain,
     heightAt: (x: number, y: number) => grade.terrain.heightAt(x, y) - GROUND.pavement,
   } : grade?.terrain;
@@ -1562,7 +1564,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     // Retaining walls where gradeSite could not tie paved work to a pad at 3:1:
     // a concrete face from the lower finished grade to the higher, not a lawn ramp.
-    for (let wi = 0; wi < (grade.walls?.length ?? 0); wi++) {
+    for (let wi = 0; !opts.existingGround && wi < (grade.walls?.length ?? 0); wi++) {
       const wall = grade.walls![wi]!;
       if (wall.path.length < 2 || wall.topM - wall.bottomM < 0.2) continue;
       owner = `retaining:${wi}`;
@@ -2025,18 +2027,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // Audit 99ebcc9 (1710 Meharry Blvd): the street camera measured "the nearest street" to the site's own parking
   // aisle and stood in the lot. A street camera stands on a public street: the mapped streets and the plan's own
   // streets. The site's drives and aisles count only where no street is mapped at all.
-  const publicStreets = [
-    ...data.roads.map(r => r.path),
-    ...data.polygons.flatMap(p => p.kind === 'street' ? p.polygon.slice(0, 1) : []),
-  ];
-  const siteDrives = data.polygons.flatMap(p => p.kind && ['drive', 'circulation', 'parking-aisle'].includes(p.kind) ? p.polygon.slice(0, 1) : []);
+  const publicStreets = data.roads.map(r => r.path);
+  const siteDrives = data.polygons.flatMap(p => p.kind && ['street', 'drive', 'circulation', 'parking-aisle'].includes(p.kind) ? p.polygon.slice(0, 1) : []);
   // the side a building presents to its street: a detached house's front walk; any other building, the direction
   // to the nearest public street within 90 m (an apartment bar on its frontage, a townhome row on its street)
-  const toStreet = (pts: Array<[number, number]>): [number, number] | null => {
-    if (!publicStreets.length || pts.length < 3) return null;
+  const toStreet = (pts: Array<[number, number]>, streets = publicStreets): [number, number] | null => {
+    if (!streets.length || pts.length < 3) return null;
     const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
     let best = Infinity, at: [number, number] | null = null;
-    for (const path of publicStreets) for (let i = 0; i + 1 < path.length; i++) {
+    for (const path of streets) for (let i = 0; i + 1 < path.length; i++) {
       const ax = path[i]![0] ?? 0, ay = path[i]![1] ?? 0, dx = (path[i + 1]![0] ?? 0) - ax, dy = (path[i + 1]![1] ?? 0) - ay;
       const t = Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / (dx * dx + dy * dy || 1)));
       const qx = ax + dx * t, qy = ay + dy * t, d = Math.hypot(cx - qx, cy - qy);
@@ -2047,8 +2046,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   };
   // no public street mapped within 90 m of any building (the record's streets stop short of the site): the camera
   // stands on the site's own drive, and its receipt says so (roadKind)
-  const streetBeside = [...byBuilding.entries()].some(([id, pts]) => !siteSurfaces.has(id) && toStreet(convexHull(pts)) != null);
-  const streetRoads = streetBeside ? publicStreets : [];
+  const subjectHulls = [...byBuilding.entries()].flatMap(([id, pts]) => siteSurfaces.has(id) ? [] : [convexHull(pts)]);
+  const streetRoads = publicStreets.filter(path => subjectHulls.some(hull => toStreet(hull, [path]) != null));
   const roadKind: 'street' | 'drive' = !streetRoads.length && siteDrives.length ? 'drive' : 'street';
   const cameraRoads = roadKind === 'drive' ? siteDrives : streetRoads;
   const ground = {

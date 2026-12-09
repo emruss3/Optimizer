@@ -27,6 +27,15 @@ describe('the Excel export, in the reference pro forma format', () => {
     expect(line).toContain('Conditional pricing');
     expect(line).toContain('507eacbc');
   });
+  it('does not subtract or discount an undefined levered IRR', async () => {
+    const wb = await build({ hard_cost_psf: 750, land: 200_000_000, rent_studio: 0, rent_1br: 0, rent_2br: 0, rent_3br: 0 });
+    const rows = wb.getWorksheet('12 Checks')!.getRows(8, 55)!;
+    const npv = rows.find(row => row.getCell('C').text.startsWith('Project IRR (04)'))!;
+    const tie = rows.find(row => row.getCell('C').text === 'Levered IRR, before promote')!;
+    expect(formula(npv.getCell('G'))).toMatch(/="n\/a","N\/A",IF\(ABS\(.*NPV/);
+    expect(tie.getCell('E').value).toBe('n/a');
+    expect(formula(tie.getCell('F'))).toMatch(/"n\/a",.*-E/);
+  });
   it('has the reference\'s 19 tabs in its order, with no defined names', async () => {
     const wb = await build();
     expect(wb.getWorksheet('IRR Calculation')?.state).toBe('hidden');

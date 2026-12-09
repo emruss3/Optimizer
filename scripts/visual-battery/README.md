@@ -192,3 +192,14 @@ Before rollout, repeat the audit against a pinned candidate deployment.
 Compare the current apartment and townhome revisions, test a changed
 underwriting input, recalculate the downloaded workbooks, and test partial
 or failed 3D under the same revision. Preserve the old fixture separately.
+
+For the full current-program workflow use `node scripts/visual-battery/mt-view-release.mjs`
+with `BATTERY_URL` set to the pinned candidate. Run `MT_WEBGL=disabled` at the
+default 1366×900 and with `MT_VIEWPORT=wide` at 1920×1080. Add
+`MT_VERIFY_OVERRIDE=1` to edit and restore the rental construction assumption
+without saving it. `MT_WEBGL=context-loss` checks a real lost WebGL context.
+`MT_WEBGL=hardware` records cold and warm intervals on an identified GPU,
+rejects software renderers, and checks the 8-second p95 and 1-second warm
+frame limits. `MT_WEBGL=software` is a separate advisory baseline. Keep each
+run in a distinct `SHOTS_DIR` and compare the downloaded files with
+`check-publication.py` after recalculation.

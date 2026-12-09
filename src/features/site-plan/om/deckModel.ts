@@ -16,7 +16,7 @@ import {
   omFilePlace,
 } from './omCopy';
 import type { ProformaSources } from '../finance/sources';
-import { packHasImpressions, type OmHeroPack } from './omHero';
+import { omMediaManifest, packHasImpressions, type OmHeroPack } from './omHero';
 import type { OmElevationPlate, OmFloorPlanPlate } from './omMedia';
 import type { OmApartmentFloorView } from './apartmentFloorView';
 import type { OmPrim } from './omPrims';
@@ -53,6 +53,7 @@ export interface OmDeckInput {
   elevations?: OmElevationPlate[] | null;
   financials: FinancialsResult | null;
   pricingReceipt?: string | null;
+  pricingBasis?: string | null;
   /** Open compliance / diligence labels for the IC deck. */
   openDiligence?: string[];
   /** Extra free-text notes (deal thesis) — optional. */
@@ -152,6 +153,7 @@ export interface OmDeckModel {
   fileStem: string;
   slides: OmSlide[];
   gaps: string[];
+  mediaManifest?: string;
 }
 
 const money = (n: number | null | undefined): string =>
@@ -257,7 +259,7 @@ function titleSlide(input: OmDeckInput): OmSlide {
     title,
     ...(titleLine2 ? { titleLine2 } : {}),
     subtitle: [input.marketLabel?.trim() || null, placeBits].filter(Boolean).join(' · ') || placeBits,
-    narrative: f.thesis,
+    narrative: [f.thesis, input.pricingBasis].filter(Boolean).join(' '),
     bullets: [f.eyebrow, 'All figures are preliminary and subject to change.'],
     includeStill: true,
   };
@@ -901,10 +903,11 @@ function risksSlide(audience: OmAudience, f: FinancialsResult | null, openDilige
   };
 }
 
-function disclaimerSlide(audience: OmAudience, impressions = false): OmSlide {
+function disclaimerSlide(audience: OmAudience, impressions = false, mediaManifest?: string): OmSlide {
   const slide: OmSlide = {
     kind: 'disclaimer',
     title: 'Confidentiality and disclaimer',
+    ...(mediaManifest ? { note: mediaManifest } : {}),
     bullets: [
       `This ${OM_AUDIENCE_LABEL[audience]} was prepared by Parcel Proforma for discussion with the recipient only. It is confidential and may not be reproduced or passed on without the sponsor's consent.`,
       'It is not an offer to sell or a solicitation of an offer to buy any security. Any offer will be made only by definitive offering documents, which will govern in the event of any difference from this presentation.',
@@ -1020,7 +1023,8 @@ export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
     const nextAppendix = slides.filter(s=>s.kind==='floor_plans'||s.kind==='elevations').length+1;
     slides.push(apartmentFloorViewSlide(nextAppendix,input.apartmentFloorView));
   }
-  slides.push(disclaimerSlide(input.audience, packHasImpressions(input.media)));
+  const mediaManifest = omMediaManifest(input.media, !!input.stillDataUrl);
+  slides.push(disclaimerSlide(input.audience, packHasImpressions(input.media), mediaManifest));
 
   return {
     audience: input.audience,
@@ -1028,5 +1032,6 @@ export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
     fileStem: fileStem(input.address, input.audience, input.revision, input.pricingReceipt),
     slides,
     gaps,
+    mediaManifest,
   };
 }

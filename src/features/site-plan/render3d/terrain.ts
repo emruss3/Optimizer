@@ -617,7 +617,19 @@ function stepWalls(
 }
 
 /** Shared grading inputs for the section, interactive model and render export. */
+const gradingByModel = new WeakMap<MassingData, Grade | null>();
+
 export function gradeMassingSite(data: MassingData): Grade | null {
+  // Massing data is replaced whenever geometry, constraints or the DEM changes.
+  // Reuse the realized surface across render passes and measurements of that snapshot.
+  const cached = gradingByModel.get(data);
+  if (cached !== undefined) return cached;
+  const grade = computeMassingGrade(data);
+  gradingByModel.set(data, grade);
+  return grade;
+}
+
+function computeMassingGrade(data: MassingData): Grade | null {
   if (data.referenceGrade) return referenceGrade(data, data.referenceGrade);
   if (!data.terrain) return null;
   const engine: EngineGrading = { ...(data.padElevationFt ? { padFt: data.padElevationFt } : {}), ...(data.retainingWalls ? { walls: data.retainingWalls } : {}) };

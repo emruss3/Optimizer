@@ -1024,6 +1024,7 @@ export const DocumentsPage: React.FC<{
   onGenerateOmDeck?: (audience: OmAudience) => Promise<OmDeckModel | void>;
   /** Same input the PPTX uses — drives the Callington-styled preview. */
   buildOmDeckInput?: (audience: OmAudience) => OmDeckInput;
+  onFreezePreview?: () => void;
   omReady?: boolean;
   omBlockedReason?: string | null;
   /** True while this project's pictures for the deck (model views, maps) are still being taken. */
@@ -1038,7 +1039,7 @@ export const DocumentsPage: React.FC<{
   stillDataUrl?: string | null;
 }> = ({
   address, schemeName, revision, saved, parts, planSvg, choices, blocked,
-  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null, omMediaBusy = false, omModelUnavailable = false, omModelPartial = false, onRetryOmModel, omImpressions, workbook,
+  onGenerateOmDeck, buildOmDeckInput, onFreezePreview, omReady = false, omBlockedReason = null, omMediaBusy = false, omModelUnavailable = false, omModelPartial = false, onRetryOmModel, omImpressions, workbook,
   stillDataUrl = null,
 }) => {
   const set = choices.find(c => c.key === 'set');
@@ -1052,6 +1053,7 @@ export const DocumentsPage: React.FC<{
   const omWhy = omBlockedReason ?? (!onGenerateOmDeck ? 'OM export is not wired for this revision.' : null);
   const canOm = !!onGenerateOmDeck && omReady && !omWhy && !omBusy;
   const previewModel = useOmPreviewModel(buildOmDeckInput, audience);
+  const openPreview = () => { onFreezePreview?.(); setOmPreviewOpen(true); };
 
   async function runOm() {
     if (!onGenerateOmDeck || !canOm) return;
@@ -1145,7 +1147,7 @@ export const DocumentsPage: React.FC<{
               <button
                 type="button"
                 className="block w-full text-left"
-                onClick={() => setOmPreviewOpen(true)}
+                onClick={openPreview}
                 title="Open full deck preview (matches PPTX / print PDF)"
               >
                 <OmDeckThumb model={previewModel} planSvg={planSvg} stillDataUrl={stillDataUrl} />
@@ -1176,6 +1178,7 @@ export const DocumentsPage: React.FC<{
           </p>
           {omImpressions && <OmImpressionsPanel {...omImpressions} disabled={omBusy} />}
           {omWhy && <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-blocked">{omWhy}</p>}
+          {previewModel?.mediaManifest && <p className="mt-2 text-xs text-gray-600" data-testid="documents-media-manifest">{previewModel.mediaManifest}</p>}
           {omError && <p className="mt-2 rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-800" data-testid="documents-om-error">{omError}</p>}
           {omGaps && omGaps.length > 0 && (
             <ul className="mt-2 list-disc space-y-0.5 pl-5 text-xs text-gray-600" data-testid="documents-om-gaps">
@@ -1199,7 +1202,7 @@ export const DocumentsPage: React.FC<{
             <button
               type="button"
               disabled={!previewModel || !!blocked || omBusy}
-              onClick={() => setOmPreviewOpen(true)}
+              onClick={openPreview}
               data-testid="documents-preview-draft"
               className="rounded-lg border border-gray-300 bg-white py-2 text-[15px] text-gray-900 hover:bg-gray-50 disabled:opacity-40"
               title="Opens the OM deck preview — same Callington formatting as the PPTX / print PDF"
