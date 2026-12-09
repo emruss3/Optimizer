@@ -41,4 +41,19 @@ describe('sale comps on the for-sale Financials (owner, 12-02)', () => {
     fireEvent.click(screen.getByLabelText('Count 2 B ST'));
     expect(screen.getByTestId('fs-comps-few')).toBeTruthy();
   });
+
+  it('states the window used and why it was widened (owner, 12-09)', () => {
+    const base = { ...SET, lookback_months: 12, since: '2025-12-09', search_step: 'base' as const };
+    const { unmount } = render(<SaleComps ogcFid={1} homeSf={2000} pricePerHome={1000000} onUsePrice={() => {}} initial={base} />);
+    expect(screen.getByTestId('fs-comps-summary').textContent).toContain('within 1 mi in the last 12 months');
+    expect(screen.queryByTestId('fs-comps-search')).toBeNull();
+    unmount();
+    const dense = { ...base, lookback_months: 18, search_step: 'dense_area_longer_window' as const, density_sales_1mi_12m: 202 };
+    const r2 = render(<SaleComps ogcFid={1} homeSf={2000} pricePerHome={1000000} onUsePrice={() => {}} initial={dense} />);
+    expect(screen.getByTestId('fs-comps-search').textContent).toContain('extended to 18 months');
+    r2.unmount();
+    const sparse = { ...base, radius_mi: 2, search_step: 'less_dense_area_wider_radius' as const, density_sales_1mi_12m: 40 };
+    render(<SaleComps ogcFid={1} homeSf={2000} pricePerHome={1000000} onUsePrice={() => {}} initial={sparse} />);
+    expect(screen.getByTestId('fs-comps-search').textContent).toContain('widened to 2 mi');
+  });
 });
