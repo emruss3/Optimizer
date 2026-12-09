@@ -1783,6 +1783,15 @@ export async function realizeMfFeedback(
   }
 }
 
+/** Most follow-up requests the app makes for the engine's leveling passes (training.ai_config mf_entry_grading.level_max_passes is 2). */
+export const LEVELING_MAX_REQUESTS = 3;
+
+/** True when the engine asks for (more of) its leveling pass in another request (fn_mf_level_site ran out of time). */
+export function needsLeveling(plan: unknown): boolean {
+  const lv = (plan as { leveling?: { pending?: unknown } } | null)?.leveling;
+  return lv?.pending === true;
+}
+
 /**
  * Context-driven generation (mf_context_v2): all planning values come from
  * the verified solver brief behind p_context_id. Contract errors surface in
@@ -1818,7 +1827,26 @@ export async function generateMfSitePlanV2(
       console.warn('[generateMfPlan] v2 RPC failed:', error.message ?? error);
       return null;
     }
-    return (data as MfPlanResponse) ?? null;
+    let plan = (data as MfPlanResponse) ?? null;
+    // a building whose entrance sits more than a few steps above or below its parking: the engine lays the site out again
+    // without it (fn_mf_level_site). Each request stays inside its time limit; while the engine reports leveling.pending the
+    // plan goes back for the next pass, at most LEVELING_MAX_REQUESTS times
+    for (let i = 0; plan && needsLeveling(plan) && i < LEVELING_MAX_REQUESTS; i++) {
+      const leveled = await supabase.rpc('fn_mf_level_site_app', {
+        p_ogc_fid: ogcFid,
+        p_plan: plan,
+        p_typology: opts.typology ?? 'multifamily',
+        p_seed: opts.seed ?? 1,
+        p_persist: opts.persist ?? true,
+        p_context_id: contextId,
+      });
+      if (leveled.error || !leveled.data) {
+        console.warn('[generateMfPlan] leveling RPC failed, keeping the plan so far:', leveled.error?.message ?? leveled.error);
+        break;
+      }
+      plan = leveled.data as MfPlanResponse;
+    }
+    return plan;
   } catch (err) {
     console.warn('[generateMfPlan] v2 RPC threw:', err);
     return null;
