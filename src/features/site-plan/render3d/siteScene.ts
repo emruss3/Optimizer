@@ -1399,7 +1399,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
       return walkCrossings.filter(d => x0 < d.x1 && x1 > d.x0 && y0 < d.y1 && y1 > d.y0);
     })() : [];
-    if (real && !opts.light && p.kind === 'walk') {
+    if (real && (data.referenceGrade || !opts.light) && p.kind === 'walk') {
       const originalOwner = owner;
       owner = `walk-joints:${p.id ?? p.label}`;
       const walk = clipPoly(p.polygon);
