@@ -122,6 +122,12 @@ buildings too.
 - Tests cover the mapping and the ground floor. `portfolioExteriorMesh.test.ts` fails on clean main as well; it is
   not from this change.
 
+## 2D plan and sheet mark the buried wall
+
+The site plan canvas and the printed sheet draw the engine's buried first-floor wall with the civil symbol: a heavy
+line with ticks on the ground side. The canvas adds the label "Below grade · no homes" when the stretch is long enough
+on screen. It is the same line the 3D ground floor and the home count use. The helper is
+`scene/buriedWall.ts` (`buriedWallTicks`), with tests.
+
 ## Open
-- The 2D site sheet does not mark buried wall yet; the 3D ground floor and the counts do.
 - A layout that reacts to terrain is still the fix for unreachable buildings like Mt View building 2.
