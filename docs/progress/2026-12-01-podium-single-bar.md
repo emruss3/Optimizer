@@ -825,3 +825,17 @@ more than 3% grade, fading out across the strip beside the walk. Blending the st
 | Bowfield | 4 -> 0 | 18.7% -> 11.9% | 2,472 -> 2,407 SF |
 
 Osage's corners on its 10% streets now run briefly at up to 13%; the cross-slopes are unchanged everywhere.
+
+## 2026-12-09 · The sewer main has its own profile
+
+The sanitary main ran 8 ft under the street everywhere, so through a dip in the street it would run uphill, and a home
+lower than the main at 8 ft was read as a grinder pump. Each main now falls at least 0.40% (Ten States Standards, 8 in
+main) toward its street's lower end, running deeper through a dip, and is lowered where a home needs it to drain by
+gravity, as long as it stays within 20 ft of the street; past that the home is pumped. Bowfield: the 7.8 ft dip is
+crossed with the main at most 17.4 ft deep, and all 35 homes drain by gravity (Houses 25 and 33 were grinder pumps).
+Hills Ln and Osage: every sewer check passes. The deeper trench is not priced extra (the cost set's sewer main is a
+rate per foot).
+
+Tried and reverted the same day: flatter street approaches (5% for 50 ft) through junctions, to ease the sidewalk
+corners. On Osage's 10% streets it cut the steepest corner only from 13% to 12.2% while adding 1,440 CY of import and
+1,470 SF of wall; Bowfield's worst cross-slope rose from 18% to 28.5%.

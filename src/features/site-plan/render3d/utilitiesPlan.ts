@@ -19,6 +19,12 @@ const FT = 0.3048;
 /** Depth to the invert of a residential gravity sewer main below the finished street, ft: a design assumption (mains
  *  are commonly 6 to 10 ft deep for cover, frost and to pass under the water main). Shown on the sheet. */
 export const SEWER_DEPTH_FT = 8;
+/** The least slope of an 8 in sanitary main, 0.40% (Recommended Standards for Wastewater Facilities, "Ten States
+ *  Standards", 33.41): the main falls at least this much toward its outlet even where the street rises. */
+export const SEWER_MIN_SLOPE = 0.004;
+/** The deepest a gravity main is taken before a dip calls for a pump station or another route, ft: a design assumption
+ *  (beyond about 20 ft trench costs and safety requirements climb steeply). */
+export const SEWER_MAX_DEPTH_FT = 20;
 /** A house drain leaves the house this far below its finished floor, ft (under-slab plumbing). */
 export const HOUSE_DRAIN_FT = 2;
 /** The least slope of a 4 in building sewer, 1/4 in per ft (2.08%), International Plumbing Code 704.1 for 3 in and
@@ -217,12 +223,20 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     }
     return best ? { home: home.id, label: home.label, path: [best.from, best.to], lengthFt: Math.round((best.d / FT) * 10) / 10 } : null;
   };
-  // the finished street elevation along a sewer main at a point (its nearest station)
-  const streetAt = (p: P): number | null => {
+  // each main's invert, metres: SEWER_DEPTH_FT under the street, falling at least SEWER_MIN_SLOPE toward the street's
+  // lower end, so through a dip the main runs deeper instead of uphill (4701 Bowfield: a 7.8 ft dip in the street)
+  const inverts = streets.map(pr => {
+    const n = pr.design.length, inv = pr.design.map(z => z - SEWER_DEPTH_FT * FT);
+    if (pr.design[0]! >= pr.design[n - 1]!) for (let i = 1; i < n; i++) inv[i] = Math.min(inv[i]!, inv[i - 1]! - SEWER_MIN_SLOPE * (pr.s[i]! - pr.s[i - 1]!));
+    else for (let i = n - 2; i >= 0; i--) inv[i] = Math.min(inv[i]!, inv[i + 1]! - SEWER_MIN_SLOPE * (pr.s[i + 1]! - pr.s[i]!));
+    return inv;
+  });
+  // the main's invert at a point on it (its nearest station)
+  const invertAt = (p: P): number | null => {
     const n = nearestOn(sewerMains, p);
     if (!n) return null;
-    const pr = streets[n.line]!, i = n.seg;
-    return pr.design[i - 1]! + (pr.design[i]! - pr.design[i - 1]!) * n.t;
+    const inv = inverts[n.line]!, i = n.seg;
+    return inv[i - 1]! + (inv[i]! - inv[i - 1]!) * n.t;
   };
   // a home ties into the existing public street only when no new main is within a service length of it: a subdivision
   // lot fronts its new street even where its back corner is nearer the parcel's frontage (2601 Osage read 14 of 24)
@@ -232,6 +246,23 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     const nw = sewerMains.length ? service(h, sewerMains) : null;
     return !!service(h, existing) && (!nw || nw.lengthFt > MAX_SERVICE_FT);
   }).map(h => h.id));
+  // a home too low for the main at 8 ft: the main is lowered where it connects (and on downstream, still falling) so it
+  // drains by gravity, as long as the main stays within SEWER_MAX_DEPTH_FT; past that it is pumped (4701 Bowfield,
+  // Houses 25 and 33 were read as grinder pumps)
+  for (const h of input.homes) {
+    if (onExisting.has(h.id) || h.floorM == null) continue;
+    const sv = service(h, sewerMains), n = sv ? nearestOn(sewerMains, sv.path[1]!) : null;
+    if (!sv || !n) continue;
+    const need = h.floorM - HOUSE_DRAIN_FT * FT - sv.lengthFt * FT * LATERAL_SLOPE;
+    const pr = streets[n.line]!, inv = inverts[n.line]!;
+    const street = pr.design[n.seg - 1]! + (pr.design[n.seg]! - pr.design[n.seg - 1]!) * n.t;
+    if (street - need > SEWER_MAX_DEPTH_FT * FT) continue;
+    // both stations of the segment it ties into, then the fall carried on toward the outlet
+    for (const i of [n.seg - 1, n.seg]) inv[i] = Math.min(inv[i]!, need);
+    const len = inv.length;
+    if (pr.design[0]! >= pr.design[len - 1]!) for (let i = 1; i < len; i++) inv[i] = Math.min(inv[i]!, inv[i - 1]! - SEWER_MIN_SLOPE * (pr.s[i]! - pr.s[i - 1]!));
+    else for (let i = len - 2; i >= 0; i--) inv[i] = Math.min(inv[i]!, inv[i + 1]! - SEWER_MIN_SLOPE * (pr.s[i + 1]! - pr.s[i]!));
+  }
   const laterals: SewerLateral[] = [];
   for (const h of input.homes) {
     if (onExisting.has(h.id)) {
@@ -242,8 +273,8 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     }
     const s = service(h, sewerMains);
     if (!s) continue;
-    const street = streetAt(s.path[1]!);
-    const mainInvertFt = street == null ? NaN : toFt(street) - SEWER_DEPTH_FT;
+    const invert = invertAt(s.path[1]!);
+    const mainInvertFt = invert == null ? NaN : toFt(invert);
     const houseDrainFt = h.floorM == null ? null : toFt(h.floorM) - HOUSE_DRAIN_FT;
     const marginFt = houseDrainFt == null || !Number.isFinite(mainInvertFt) ? null : Math.round((houseDrainFt - s.lengthFt * LATERAL_SLOPE - mainInvertFt) * 10) / 10;
     laterals.push({ ...s, mainInvertFt: Math.round(mainInvertFt * 10) / 10, houseDrainFt: houseDrainFt == null ? null : Math.round(houseDrainFt * 10) / 10, marginFt, gravity: marginFt == null ? null : marginFt >= 0 });
@@ -263,6 +294,8 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     }
   });
 
+  // the deepest the mains run under the street, ft
+  const deepestMainFt = Math.round(Math.max(SEWER_DEPTH_FT * FT, ...streets.flatMap((pr, si) => pr.design.map((z, i) => z - inverts[si]![i]!))) / FT * 10) / 10;
   const ft = (m: number) => Math.round(m / FT);
   const quantities = {
     sewerMainLf: ft(sewerMains.reduce((t, l) => t + lineLength(l), 0)),
@@ -285,10 +318,11 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     return Math.max(m, hydrants.reduce((d, q) => Math.min(d, len(q, c)), Infinity));
   }, 0);
   const checks: UtilitiesPlan['checks'] = [
-    { id: 'sewer.gravity', label: 'Homes that drain to the sewer by gravity', value: `${laterals.length - pumped.length} of ${laterals.length}`, limit: `drain ${HOUSE_DRAIN_FT} ft below the floor at 1/4 in per ft to a main ${SEWER_DEPTH_FT} ft deep`, pass: pumped.length === 0,
+    { id: 'sewer.gravity', label: 'Homes that drain to the sewer by gravity', value: `${laterals.length - pumped.length} of ${laterals.length}`, limit: `drain ${HOUSE_DRAIN_FT} ft below the floor at 1/4 in per ft to a main ${SEWER_DEPTH_FT} ft deep or deeper, falling ${SEWER_MIN_SLOPE * 100}% to its outlet`, pass: pumped.length === 0,
       ...(pumped.length ? { detail: `${pumped.map(s => s.label).join(', ')}: a grinder pump, a deeper main or a higher floor` } : {}) },
-    { id: 'sewer.sags', label: 'Street dips the sewer must cross', value: sags.length ? `${sags.length} (deepest ${Math.max(...sags.map(s => s.depthFt))} ft)` : 'none', limit: 'a gravity main runs downhill', pass: sags.length === 0,
-      ...(sags.length ? { detail: 'deepen the main through the dip or pump from it' } : {}) },
+    { id: 'sewer.sags', label: 'Street dips the sewer crosses', value: sags.length ? `${sags.length} (deepest ${Math.max(...sags.map(s => s.depthFt))} ft): main deepened, ${deepestMainFt} ft at most` : 'none',
+      limit: `the main falls ${SEWER_MIN_SLOPE * 100}% or more, no deeper than ${SEWER_MAX_DEPTH_FT} ft`, pass: deepestMainFt <= SEWER_MAX_DEPTH_FT,
+      ...(sags.length ? { detail: deepestMainFt <= SEWER_MAX_DEPTH_FT ? `the main runs deeper through the dip, down to ${deepestMainFt} ft under the street` : `the main would run ${deepestMainFt} ft deep: a pump station or another route` } : {}) },
     { id: 'storm.outfall', label: 'Storm outfall', value: outfall ? `to the pond, ${Math.round(lineLength(outfall) / FT)} ft` : streets.length ? 'no pond on the plan' : 'no streets', limit: 'a detention pond or a public storm sewer', pass: !!outfall || !streets.length,
       ...(!outfall && streets.length ? { detail: 'the street drainage needs somewhere to go: a detention pond or a connection to the public system' } : {}) },
     { id: 'water.hydrants', label: 'Farthest home from a hydrant', value: servedNew.length && Number.isFinite(farthest) ? `${Math.round(farthest / FT)} ft` : input.homes.length ? 'on the public street (hydrants not on record)' : 'no homes', limit: `${rules.hydrantSpacingFt} ft`, pass: !servedNew.length || farthest / FT <= rules.hydrantSpacingFt },
