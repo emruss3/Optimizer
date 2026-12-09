@@ -86,5 +86,13 @@
     "seen": 11,
     "partial": 0,
     "review": 0
+  },
+  "br02-v9": {
+    "sha256": "4376f3f38dbec934e500bc2a586f8739ff6845c72349a00b06a65f9cc629c680",
+    "storyCount": 2,
+    "openingCount": 29,
+    "seen": 29,
+    "partial": 0,
+    "review": 0
   }
 }

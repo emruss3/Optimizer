@@ -1,0 +1,69 @@
+{
+  "scope": "Harpeth Manor main front plane and three photo-visible cross-gables. Concealed roof and house plans are schematic.",
+  "sourceSha256": "705554a689976b1d9c6f3afa95cd56b1a6e905cfaf0bf7c81005765d81f29654",
+  "host": {
+    "mesh": "Far left low wing slope",
+    "x": [
+      37.87,
+      71.13
+    ],
+    "y": [
+      4.37,
+      24.5
+    ],
+    "z": [
+      25.8008,
+      42.71
+    ]
+  },
+  "fasciaMaterial": "Harpeth ivory painted brick with shallow mineral relief",
+  "expectedLegacyFaces": 74,
+  "gables": [
+    {
+      "id": "Harpeth dormer 1",
+      "center": 43.88,
+      "halfSpan": 4.08,
+      "peakZ": 30.56,
+      "frontY": 1.67,
+      "wallY": 1.83,
+      "wallInset": 0.36,
+      "wallEaveZ": 25.44,
+      "wallPeakZ": 29.96,
+      "wallNode": "Harpeth dormer 1 solid projecting gable cheek"
+    },
+    {
+      "id": "Harpeth dormer 2",
+      "center": 53.45,
+      "halfSpan": 4.08,
+      "peakZ": 30.56,
+      "frontY": 1.67,
+      "wallY": 1.83,
+      "wallInset": 0.36,
+      "wallEaveZ": 25.44,
+      "wallPeakZ": 29.96,
+      "wallNode": "Harpeth dormer 2 solid projecting gable cheek"
+    },
+    {
+      "id": "Harpeth dormer 3",
+      "center": 64.25,
+      "halfSpan": 4.08,
+      "peakZ": 30.56,
+      "frontY": 1.67,
+      "wallY": 1.83,
+      "wallInset": 0.36,
+      "wallEaveZ": 25.44,
+      "wallPeakZ": 29.96,
+      "wallNode": "Harpeth dormer 3 solid projecting gable cheek"
+    }
+  ],
+  "legacyDormerBand": {
+    "y": [
+      3.81,
+      15.49
+    ],
+    "z": [
+      25.56,
+      30.31
+    ]
+  }
+}

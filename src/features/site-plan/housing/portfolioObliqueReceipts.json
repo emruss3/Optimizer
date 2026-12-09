@@ -318,5 +318,15 @@
     "meshSha256": "9a69276d782a7af2f91ce5ca08f211bd08104f923e3e3ff4fd63cca0b5336158",
     "recipe": "street-oblique-v1",
     "width": 1100
+  },
+  "br02-v9": {
+    "azimuthDeg": 32,
+    "eyeHeightM": 1.76,
+    "height": 606,
+    "imageSha256": "e3447b68dcd857ca40eed528fead361985bd4c2b6e0899e713ca2f4760f0a4bb",
+    "lensMm": 48,
+    "meshSha256": "4376f3f38dbec934e500bc2a586f8739ff6845c72349a00b06a65f9cc629c680",
+    "recipe": "street-oblique-v1",
+    "width": 1100
   }
 }
