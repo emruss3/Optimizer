@@ -13,8 +13,9 @@ import {
 } from './generateMfPlan';
 
 const rpcMock = vi.fn();
+const invokeMock = vi.fn();
 vi.mock('../../../lib/supabase', () => ({
-  supabase: { rpc: (...args: unknown[]) => rpcMock(...args) },
+  supabase: { rpc: (...args: unknown[]) => rpcMock(...args), functions: { invoke: (...args: unknown[]) => invokeMock(...args) } },
 }));
 
 beforeEach(() => {
@@ -310,6 +311,24 @@ describe('generateMfSitePlanV2 leveling (parking at the level of the buildings)'
     rpcMock.mockResolvedValue({ data: pending, error: null });
     await generateMfSitePlanV2(1, 'ctx-1');
     expect(rpcMock).toHaveBeenCalledTimes(1 + LEVELING_MAX_REQUESTS);
+  });
+});
+
+describe('generateMfSitePlanV2 past the 20 s limit', () => {
+  // 451 Ponder Pl (12-09): the plan took 16-23 s, the direct call was cancelled and the sheet said the solve failed
+  it('asks the long-running engine path for the same plan, unsaved, when the direct call times out', async () => {
+    rpcMock.mockResolvedValue({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    invokeMock.mockResolvedValue({ data: { data: { parcel_ogc_fid: 659512, metrics: { units: 156 } } }, error: null });
+    const plan = await generateMfSitePlanV2(659512, 'ctx-9', { seed: 1 });
+    expect(invokeMock).toHaveBeenCalledWith('engine-long', { body: { fn: 'fn_generate_mf_site_plan_v2_app', args: expect.objectContaining({ p_ogc_fid: 659512, p_context_id: 'ctx-9', p_persist: false }) } });
+    expect((plan as { metrics?: { units?: number } } | null)?.metrics?.units).toBe(156);
+  });
+
+  it('does not retry other failures', async () => {
+    invokeMock.mockReset();
+    rpcMock.mockResolvedValue({ data: null, error: { message: '500' } });
+    expect(await generateMfSitePlanV2(659512, 'ctx-9')).toBeNull();
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 });
 

@@ -8,6 +8,7 @@
  * re-measure or re-plan. Geometry converts 4326 → 3857 with the SAME function
  * the parcel outline uses, so alignment is guaranteed by construction.
  */
+import { engineLong, isStatementTimeout } from './engineLong';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import type { LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import { generateUnitMixForCount, UNIT_TYPE_DEFS, PARKING_RATIO_DEFAULTS, type UnitMixEntry } from '../../../engine/model';
@@ -1806,7 +1807,7 @@ export async function generateMfSitePlanV2(
     if (!supabase) return null;
     // the app's call (release feedback-steer-mf-1): the engine's plan, with the parcel's stored notes and the lessons
     // that reach it applied to its default plan; fn_generate_mf_site_plan_v2 itself stays the engine without notes
-    const { data, error } = await supabase.rpc('fn_generate_mf_site_plan_v2_app', {
+    const args = {
       p_ogc_fid: ogcFid,
       p_typology: opts.typology ?? 'multifamily',
       p_seed: opts.seed ?? 1,
@@ -1814,7 +1815,14 @@ export async function generateMfSitePlanV2(
       p_parent: opts.parentId ?? null,
       p_persist: opts.persist ?? true,
       p_context_id: contextId,
-    });
+    };
+    let { data, error } = await supabase.rpc('fn_generate_mf_site_plan_v2_app', args);
+    // a large parcel's plan can outlast the app role's 20 s statement limit (451 Ponder Pl, 12-09: 16-23 s, then "the solve
+    // failed"): the same plan through the long-running engine path (140 s; it does not save, the plan is drawn unsaved)
+    if (error && isStatementTimeout(error)) {
+      const long = await engineLong<MfPlanResponse>('fn_generate_mf_site_plan_v2_app', { ...args, p_persist: false });
+      data = long.data as typeof data; error = long.error as typeof error;
+    }
     if (error) {
       console.warn('[generateMfPlan] v2 RPC failed:', error.message ?? error);
       return null;
