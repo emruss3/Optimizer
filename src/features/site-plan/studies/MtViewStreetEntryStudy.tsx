@@ -147,7 +147,10 @@ export default function MtViewStreetEntryStudy({ onClose }: { onClose: () => voi
           <span className="text-sm" data-testid="mt-view-draft-count">{connected} of 2 entrances connect to the modeled frontage sidewalk.</span>
         </div>
         <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-          Existing public sidewalk and driveway crossing are unverified. The draft shows no off-site tie. Existing grades come from the captured DEM, not a survey.
+          Existing public sidewalk and driveway crossing are unverified. Metro&rsquo;s sidewalk inventory returned no segments near this parcel on Dec 9, 2026.
+          The draft shows a proposed frontage walk, not an off-site connection. Existing grades come from the captured DEM, not a survey.{' '}
+          <a className="font-semibold underline" href="https://services2.arcgis.com/HdTo6HJqh92wn4D8/arcgis/rest/services/Sidewalks_View/FeatureServer/0"
+            target="_blank" rel="noreferrer">Metro sidewalk inventory</a>
         </p>
         {view === '3d' ? (
           <div className="relative h-[min(29rem,60vh)] min-h-72 overflow-hidden rounded-lg border bg-white">

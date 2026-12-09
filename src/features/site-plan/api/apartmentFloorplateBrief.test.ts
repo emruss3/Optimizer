@@ -1,3 +1,4 @@
+import { DEFAULT_INTERIOR_RULES } from '../../../components/site-planner/interiorRules';
 import { describe, expect, it } from 'vitest';
 import { apartmentFloorplateBrief } from './apartmentFloorplateBrief';
 import type { SolverBrief } from './plannerContext';
@@ -12,7 +13,7 @@ const selected={contextId:'selected',brief:{parcel_ogc_fid:488614,typology:'mult
 describe('compiled apartment floorplate allowances',()=>{
   it('only reads the snapshot attached to this scheme and parcel',()=>{
     expect(apartmentFloorplateBrief(selected,'selected',488614)).toEqual({
-      contextId:'selected',corridorFt:5.75,coreWidthFt:12,coreLengthFt:25,
+      contextId:'selected',corridorFt:5.75,coreWidthFt:12,coreLengthFt:25,rules:DEFAULT_INTERIOR_RULES,
     });
     expect(apartmentFloorplateBrief(selected,'other-scheme',488614)).toBeNull();
     expect(apartmentFloorplateBrief(selected,'selected',469303)).toBeNull();

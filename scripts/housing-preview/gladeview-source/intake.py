@@ -108,6 +108,12 @@ def main():
  drawings(j,out)
  with (out/'compile.log').open('w') as log:
   subprocess.run(['blender','-b','-t','4','--python-exit-code','1','--python',str(HERE/'model.py'),'--',str(out),str(a.width),str(a.samples),str(int(a.render))],check=True,stdout=log,stderr=subprocess.STDOUT)
+ if a.render:
+  from PIL import Image
+  for name,width in (('Gladeview-render.jpg',a.width),('Gladeview-eye-height.jpg',min(a.width,960))):
+   with Image.open(out/name) as view:
+    if view.width!=width or view.height<16 or view.getbbox() is None:
+     raise ValueError(f'Invalid rendered size/content: {name}: {view.size}')
  with (out/'roundtrip.log').open('w') as log:
   subprocess.run(['blender','-b','-t','4','--python-exit-code','1','--python',str(HERE/'roundtrip.py'),'--',str(out)],check=True,stdout=log,stderr=subprocess.STDOUT)
  print(f"Wrote coordinated source study with {len(j['openings'])} plan-hosted openings")

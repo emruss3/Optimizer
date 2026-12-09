@@ -1,7 +1,7 @@
 import type { EngineBudgetLine, FinancialsResult } from '../api/planFinancials';
 
 type Category = 'vertical' | 'all-in' | 'sitework' | 'permit' | 'soft' | 'financing' | 'developer' | 'land' | 'unclassified';
-export const RENTAL_LEDGER_VERSION = 'rental-cost-ledger-v1';
+export const RENTAL_LEDGER_VERSION = 'rental-cost-ledger-v2';
 
 export interface CostLine extends EngineBudgetLine {
   category: Category;
@@ -18,6 +18,11 @@ const exactPermits = new Set([
   'water technology fee', 'stormwater review fee', 'sewer tap', 'sewer connection permit',
 ]);
 const siteLabels = /^(?:sitework\b|asphalt paving\b|stone base\b|curb and gutter\b|sidewalk\b|water main\b|water services\b|fire hydrants\b|sewer main\b|sewer laterals\b|sewer manholes\b|storm pipe\b|storm inlets\b|bioretention\b|electric conduit\b|street light\b|retaining wall\b|sod\b|silt fence\b|fencing\b|pool\b|earthwork\b|import fill\b|export surplus\b)/i;
+// The public pricing RPC can return only the display label. Match the known
+// capital allowance exactly so operating landscaping isn't swept into capex.
+const isSiteLandscaping = (row: EngineBudgetLine) =>
+  row.cost_code === 'site:landscape_unit' || row.cost_code === 'landscape_unit' ||
+  row.input === 'landscape_unit' || row.line.trim().toLowerCase() === 'landscaping and irrigation (allowance)';
 const isWall = (row: EngineBudgetLine) => /(?:^|:)retaining_wall_sf$/.test(row.input ?? '') || /^retaining wall\b/i.test(row.line);
 const legacyGradeExtra = (line: CostLine) => isWall(line) || /^(earthwork\b|import fill\b|export surplus\b)/i.test(line.line);
 
@@ -30,7 +35,7 @@ function category(row: EngineBudgetLine): Category {
   const { line, input = '' } = row;
   if (/^Building hard cost\b|^Vertical construction\b/i.test(line) || input === 'vertical_psf') return 'vertical';
   if (/^Hard cost\b/i.test(line) || input === 'hard_cost_psf') return 'all-in';
-  if (/^site:/.test(input) || isWall(row) || siteLabels.test(line)) return 'sitework';
+  if (/^site:/.test(input) || isSiteLandscaping(row) || isWall(row) || siteLabels.test(line)) return 'sitework';
   if (/^(fees?:|mws_|codes_|ndot_|metro_fee_)/.test(input) || exactPermits.has(line.trim().toLowerCase())) return 'permit';
   if (/^Soft costs\b/i.test(line) || input === 'soft_pct') return 'soft';
   if (/^Developer fee\b/i.test(line) || input === 'dev_fee_pct') return 'developer';

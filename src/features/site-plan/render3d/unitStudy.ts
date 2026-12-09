@@ -49,6 +49,9 @@ function project(p: Pt, a: Pt, b: Pt) {
   return l2 ? ((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l2 : NaN;
 }
 
+/** Whether the concept room template for a home type fits a module this wide and deep (ft); the rulebook's template minimums must match it. */
+export function templateFits(type: string, w: number, d: number): boolean { return !!template(type, w, d); }
+
 function template(type: string, w: number, d: number): UnitFit | null {
   if (type === '3br') return fitThreeBedroom(w,d);
   const beds = type === 'studio' ? 0 : type === '1br' ? 1 : type === '2br' ? 2 : -1;

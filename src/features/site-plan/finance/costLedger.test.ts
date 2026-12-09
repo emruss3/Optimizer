@@ -83,3 +83,30 @@ it('does not add broad site quantities to a legacy all-in basis but carries expl
   expect(ledger.cityFees).toBe(126865);
   expect(ledger.issues.join(' ')).toMatch(/overlapping scope/);
 });
+
+it('includes the Meharry capital landscape allowance in separate sitework but holds the repeated wall and unresolved engine control', () => {
+  const wall = { line: 'Retaining wall (CIP construction)', qty: 73.3, qty_unit: 'SF face', rate: 85, amount: 6231 };
+  const landscaping = { line: 'Landscaping and irrigation (allowance)', qty: 35, qty_unit: 'unit', rate: 1483, amount: 51905 };
+  const fin: FinancialsResult = { available: true, uses: { city_fees: 141622, sitework: 529770 }, budget: [
+    { ...split, qty: 52706, amount: 8047547 },
+    { line: 'Sitework remainder', amount: 465403 }, wall, landscaping, { ...wall },
+    { line: 'City fee subtotal', category: 'permit', amount: 141622 },
+  ] };
+  const ledger = rentalCostLedger(fin);
+  expect(ledger.sitework).toBe(523539);
+  expect(ledger.cityFees).toBe(141622);
+  expect(ledger.siteLines.find(row => row.line === landscaping.line)?.phase).toBe('construction');
+  expect(ledger.siteLines.filter(row => row.line === wall.line)).toHaveLength(1);
+  expect(ledger.issues).toEqual([
+    expect.stringMatching(/Repeated construction charge/),
+    expect.stringMatching(/engine site subtotal/),
+  ]);
+  const typed = rentalCostLedger({ available: true, budget: [split,
+    { ...landscaping, line: 'Installs planting and irrigation', cost_code: 'site:landscape_unit' },
+    { line: 'Landscaping maintenance', category: 'soft', amount: 200 },
+  ] });
+  expect(typed.sitework).toBe(51905);
+  const allIn = rentalCostLedger({ available: true, budget: [mt.budget![0]!, landscaping] });
+  expect(allIn.sitework).toBe(0);
+  expect(allIn.issues.join(' ')).toMatch(/overlapping scope/);
+});

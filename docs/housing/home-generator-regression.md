@@ -82,3 +82,69 @@ priced on the actual source geometry before a source model becomes the default.
 - **Hardeman.** The exact address [exterior](https://ssl.cdn-redfin.com/photo/145/bigphoto/968/3545968_1.jpg), [main plan](https://ssl.cdn-redfin.com/photo/145/bigphoto/968/3545968_52_1.jpg) and [upper plan](https://ssl.cdn-redfin.com/photo/145/bigphoto/968/3545968_53_1.jpg) were recovered. Next, register those images in a source profile and port the existing porch and plumb-wall checks into that route. The fixture replay is not a substitute for that intake.
 - **Conar.** The exact 2289297 photo set has the exterior, first floor and the front elevation. No second-floor sheet was verified in that listing set.
 - **Harpeth and Lockwood.** The Rosebrooke illustration and Witherspoon gallery are reference leads. A matching pair of floor plans still has not been verified for either image.
+
+## Fresh ten-home batch
+
+The same entry point now lists all ten homes. Use `generate` with the pinned
+images for Warwick and Gladeview. The other eight use their documented catalog
+baselines and construction or refinement recipes. Each replay writes its own
+GLB and exports the corresponding revision's plan data and SVG sheets. Use
+`replay-feature --render` for a fresh façade in the same run, or
+`render-replay` to render an already verified replay without rebuilding its
+geometry again. The renderer checks the local rebuilt GLB before use and binds
+the image bytes to it. It rejects a symlink to the published GLB.
+
+Belmont rebuilds the three-storey coordinated plan. Dogwood uses the verified
+front reference, catalog plans and v7 baseline to regenerate v8. Paddock and
+Station Creek reapply the drainage and side-façade builders from their v3
+baselines. These are all catalog replays, not independent original-image
+intakes. The Dogwood IFC exporter can optionally create an exterior coordination
+file from the rebuilt mesh and opening schedule. It is not an interior IFC.
+
+A successful replay writes a receipt; no command here activates or replaces a
+placement. A different model digest must be reviewed rather than silently
+promoted. See the original-input status above for the remaining porting work.
+
+## Original-input batch and visual gate
+
+Use `generate-original-batch --manifest collected-originals.json --out NEW_DIRECTORY`
+to run the whole portfolio from original uploads. The manifest must list all ten
+home keys. For each key supply either `{"inputs":["exterior.jpg","main.jpg","upper.jpg"]}`
+or an explicit `{"blocked":"Missing upper floor from the pictured home"}`. Paths
+are relative to the manifest. Station Creek accepts the original combined
+floor-plan sheet with the elevation image and emits separate coordinated sheets.
+The process returns a failing exit status if any house is blocked or fails and
+writes a per-home report. It never invokes a catalog replay.
+
+Hardeman, Dogwood and Station Creek now also run through a shared
+plan/photo-trace compiler. The reviewed profile is generator input data, not a
+prebuilt house. It records labeled floor-plan scale and feature annotations,
+projects all opening stations into the same model used for SVG, IFC and GLB, and
+samples registered surface colors from the uploaded exterior image. The new
+generator imports no placement GLB. It reimports its own output to test
+wall openings, window panes, plumb wall thickness and declared roof/soffit
+interfaces. The four side-specific SVGs document opening coordination and do not
+claim complete architectural elevations.
+
+- Hardeman uses the exact listing photo and both original sheets. The source
+  shows two rear overhead openings, while the catalog study authored a three-car
+  arrangement. Do not regress the source BIM merely to match the old catalog.
+- Dogwood uses the exact Landon marketing view and the two builder-model
+  sheets on its source page. The authorized photo alignment controls the
+  façade's window detailing. This is not an exact-property as-built.
+- Station Creek uses the matching Edmon-MS marketing elevation and published
+  combined Edmon sheet. The left front opening is on the WIC wall, not an extra
+  bedroom window. This is a builder-model study rather than a specific lot.
+- For Conar, the main floor and a front elevation are known, not the upper
+  floor. Belmont's 55 agent photos show the three-level house but no sheets.
+  Harpeth and Lockwood have original exterior references, not a matched plan
+  set. Paddock has a published Briley variant, not a confirmed exact plan for the
+  photographed house and its catalog's different side garage.
+
+A successful source receipt establishes input provenance and geometry
+coordination, not appearance parity. Compare the new render independently
+against both the original and prior reviewed render. Check roof silhouette,
+recesses and visible projection first, then glazing, material edges and context.
+Do not auto-publish a study with inferred dimensional assumptions, missing
+source levels, or a visual score below the release target. The CLI's reviewed
+source profiles do not yet infer BIM automatically for unregistered uploads.

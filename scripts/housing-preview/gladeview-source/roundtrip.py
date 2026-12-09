@@ -23,6 +23,7 @@ glade_door=next(o for o in j['openings'] if o['label']=='Front swing door')
 door=e=next(e for e in j['elevations'] if glade_door in e['openings'])
 assert e['story']==0 and abs(e['a'][1])<tol
 mesh_pass=0
+max_window_station=0
 for i,level in enumerate(j['levels']):
  sheet=ET.parse(p/f'Gladeview-{level["id"]}-plan.svg')
  lines={t.attrib['data-opening']:t for t in sheet.iter() if 'data-opening' in t.attrib}
@@ -62,6 +63,10 @@ for i,level in enumerate(j['levels']):
    assert fillings,id
    R=[pos(p) for obj in fillings for p in points(obj)]
    assert min(R)>=s-.02 and max(R)<=t+.02 and max(R)-min(R)>.36*(t-s),id
+   if o['kind']=='window':
+    dev=abs((min(R)+max(R)-s-t)/2)
+    assert dev<tol,(id,dev)
+    max_window_station=max(max_window_station,dev)
    mesh_pass+=1
 assert mesh_pass==len(j['openings'])
 camera=PhotoCamera(j['camera'])
@@ -143,7 +148,22 @@ for crest in roof_manifest['ridges']:
  face_count=sum(all(any(math.dist(verts[i],pt)<tol for i in face.vertices)
                     for pt in pair) for face in roof_obj.data.polygons)
  assert face_count==2,(name,crest['kind'],'not a shared edge between two roof faces',face_count)
-a['roofInterfaceRoundtrip']={'runs':len(interfaces),'continuousSeams':seams,
+for name in roof_manifest['builtValley']['flashing']:
+ check_rail(name,roof_manifest['builtValley']['centerRail'])
+ap=next(o for o in j['openings'] if o['label']=='Bedroom 3 front')
+host=next(w for w in j['elevations'] if ap in w['openings'])
+depth=[]
+for name in (ap['id']+':plan-to-screen jamb',ap['id']+':plan-to-screen head and sill'):
+ members=[o for o in ob if o.name.startswith(name)]
+ assert members,name
+ for element in members:
+  ys=[p[1] for p in points(element)]
+  assert abs(max(ys)-host['a'][1]-.06)<tol
+  depth.append(max(ys)-min(ys))
+a['windowAlignment']={'maxPlanToGlassHorizontalStationFt':round(max_window_station,6),
+                      'bedroom3PlanToPhotoScreenRevealDepthFt':round(min(depth),3),
+                      'bedroom3Assumption':'Source plan wall and floor stay fixed. The photographed front screen has a modeled reveal; no habitable area added.'}
+a['roofInterfaceRoundtrip']={'runs':len(interfaces),'continuousSeams':seams,'verifiedBuiltValleys':1,
                              'plumbWallReturns':len(plumb_walls),
                              'threeDimensionalToleranceFt':tol,
                              'ridgeAndValleyJoins':len(roof_manifest['ridges']),

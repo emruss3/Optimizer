@@ -7,8 +7,8 @@ FT = .3048
 DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_$'
 
 
-def guid(name):
-    val = uuid.uuid5(uuid.NAMESPACE_URL, 'parcel-proforma/gladeview/' + name).int
+def guid(name, project='Gladeview'):
+    val = uuid.uuid5(uuid.NAMESPACE_URL, 'parcel-proforma/' + project.lower() + '/' + name).int
     return ''.join(DIGITS[(val >> (6 * i)) & 63] for i in reversed(range(22)))
 
 
@@ -25,7 +25,8 @@ def agg(items):
 
 
 class Step:
-    def __init__(self):
+    def __init__(self, project):
+        self.project = project
         self.rows = []
 
     def add(self, kind, *args):
@@ -34,21 +35,21 @@ class Step:
         return f'#{n}'
 
     def root(self, kind, key, name, *args):
-        return self.add(kind, s(guid(key)), '$', s(name), '$', *args)
+        return self.add(kind, s(guid(key, self.project)), '$', s(name), '$', *args)
 
     def write(self, path):
         header = (
             "ISO-10303-21;\nHEADER;\n"
-            "FILE_DESCRIPTION(('Gladeview source-derived study'),'2;1');\n"
-            "FILE_NAME('Gladeview-model.ifc','2026-12-08T00:00:00',('Parcel Proforma'),"
-            "('Parcel Proforma'),'Gladeview source compiler','Parcel Proforma','');\n"
+            f"FILE_DESCRIPTION(({s(self.project + ' source-derived study')}),'2;1');\n"
+            f"FILE_NAME({s(self.project + '-model.ifc')},'2026-12-08T00:00:00',('Parcel Proforma'),"
+            f"('Parcel Proforma'),{s(self.project + ' source compiler')},'Parcel Proforma','');\n"
             "FILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n"
         )
         path.write_text(header + '\n'.join(self.rows) + '\nENDSEC;\nEND-ISO-10303-21;\n')
 
 
-def write_scene(path, model, scene, roof_interfaces=()):
-    f = Step()
+def write_scene(path, model, scene, roof_interfaces=(), project='Gladeview'):
+    f = Step(project)
 
     def axes(z=0):
         point = f.add('IfcCartesianPoint', agg(map(real, (0, 0, z))))
@@ -62,12 +63,12 @@ def write_scene(path, model, scene, roof_interfaces=()):
     area = f.add('IfcSIUnit', '*', '.AREAUNIT.', '$', '.SQUARE_METRE.')
     volume = f.add('IfcSIUnit', '*', '.VOLUMEUNIT.', '$', '.CUBIC_METRE.')
     units = f.add('IfcUnitAssignment', agg((metre, area, volume)))
-    proj = f.root('IfcProject', 'project', 'Gladeview source study', '$', '$', '$', agg([ctx]), units)
+    proj = f.root('IfcProject', 'project', project + ' source study', '$', '$', '$', agg([ctx]), units)
     site_place = f.add('IfcLocalPlacement', '$', origin)
-    site = f.root('IfcSite', 'site', 'Gladeview site study', '$', site_place, '$', '$',
+    site = f.root('IfcSite', 'site', project + ' site study', '$', site_place, '$', '$',
                   '.ELEMENT.', '$', '$', '$', '$', '$')
     building_place = f.add('IfcLocalPlacement', site_place, origin)
-    building = f.root('IfcBuilding', 'building', 'Gladeview', '$', building_place, '$', '$',
+    building = f.root('IfcBuilding', 'building', project, '$', building_place, '$', '$',
                       '.ELEMENT.', '$', '$', '$')
 
     def link(kind, key, parent, children):
@@ -75,7 +76,7 @@ def write_scene(path, model, scene, roof_interfaces=()):
 
     link('IfcRelAggregates', 'project-site', proj, [site])
     link('IfcRelAggregates', 'site-building', site, [building])
-    datum, place, storeys, contents = [], [], [], [[], []]
+    datum, place, storeys, contents = [], [], [], [[] for _ in model['levels']]
     for i, lev in enumerate(model['levels']):
         z = lev['baseFt'] * FT
         datum.append(z)
@@ -107,7 +108,7 @@ def write_scene(path, model, scene, roof_interfaces=()):
             f.add('IfcPropertySingleValue', s(k), '$', 'IFCLABEL(' + s(v) + ')', '$')
             for k, v in values.items()
         ]
-        pset = f.root('IfcPropertySet', name + '-pset', 'Gladeview_SourceStudy', agg(attrs))
+        pset = f.root('IfcPropertySet', name + '-pset', project + '_SourceStudy', agg(attrs))
         f.root('IfcRelDefinesByProperties', name + '-props', name + ' source evidence', agg([ref]), pset)
 
     def mesh(ob, story):
@@ -118,7 +119,12 @@ def write_scene(path, model, scene, roof_interfaces=()):
                      [tuple(t.vertices) for t in me.loop_triangles])
 
     opening_map = {o['id']: (e, o) for e in model['elevations'] for o in e['openings']}
+    roof_storeys = {r['name']:r['story'] for r in model.get('roofs', [])}
+    if roof_storeys:
+        roof_storeys['Porch roof'] = 0
     def roof_story(name):
+        if roof_storeys:
+            return roof_storeys[name]
         return 0 if name in ('Continuous entry roof','Rear patio roof','Inferred single-story rear roof') else 1
     roof_assemblies = sorted({run['roof'] for run in roof_interfaces},key=len,reverse=True)
     roof_covers = {run[k]: roof_story(run['roof'])

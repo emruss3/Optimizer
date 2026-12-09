@@ -1,0 +1,811 @@
+{
+  "project": "Hardeman",
+  "sources": {
+    "exterior": "2276d3fd36e6a3f6b08c1175131c0b2c1358f238aa354c0d9b6894806bcbbba6",
+    "main": "86de5129e9746c454b991a3ffd2303705e6154fab1ae9a0629d9a3a6c74a5346",
+    "upper": "97c04fd50db5230ac8a755d8c261d9432602dbca8e0b9bdeb28088cc5e73ab9e"
+  },
+  "sourceUrls": {
+    "exterior": "https://ssl.cdn-redfin.com/photo/145/bigphoto/968/3545968_1.jpg",
+    "main": "https://ssl.cdn-redfin.com/photo/145/bigphoto/968/3545968_52_1.jpg",
+    "upper": "https://ssl.cdn-redfin.com/photo/145/bigphoto/968/3545968_53_1.jpg"
+  },
+  "notes": {
+    "scale": "Listing sheets are not dimensioned. Main 0.145 ft/px trace uses the two rear garage bays as a nominal scale. Upper coordinates register to the west wall and front facade of the main plan. Wall heights, plate depth and roof depths are inferred.",
+    "layout": "This models the original listing, not the catalog redesign. The original rear-load garage has two overhead openings, not the catalog's authored three-car layout. Street is at the bottom of both plans.",
+    "photo": "Front supports, main cornice, right cross gable, shuttered upper sashes, porch stairs and sidelighted entry follow the original exterior. Side and rear finishes and roof eaves are inferred."
+  },
+  "levels": [
+    {
+      "id": "main",
+      "origin": [
+        367,
+        584
+      ],
+      "ftPerPx": 0.145,
+      "baseFt": 0,
+      "wallTopFt": 10.05,
+      "outline": [
+        [
+          367,
+          580
+        ],
+        [
+          422,
+          580
+        ],
+        [
+          422,
+          584
+        ],
+        [
+          537,
+          584
+        ],
+        [
+          537,
+          452
+        ],
+        [
+          546,
+          452
+        ],
+        [
+          546,
+          334
+        ],
+        [
+          458,
+          334
+        ],
+        [
+          458,
+          229
+        ],
+        [
+          533,
+          229
+        ],
+        [
+          533,
+          152
+        ],
+        [
+          552,
+          152
+        ],
+        [
+          552,
+          22
+        ],
+        [
+          367,
+          22
+        ]
+      ],
+      "partitions": [
+        [
+          367,
+          152,
+          508,
+          152
+        ],
+        [
+          507,
+          152,
+          507,
+          228
+        ],
+        [
+          367,
+          215,
+          458,
+          215
+        ],
+        [
+          367,
+          312,
+          424,
+          312
+        ],
+        [
+          367,
+          344,
+          425,
+          344
+        ],
+        [
+          425,
+          312,
+          425,
+          394
+        ],
+        [
+          367,
+          397,
+          425,
+          397
+        ],
+        [
+          367,
+          429,
+          426,
+          429
+        ],
+        [
+          367,
+          453,
+          437,
+          453
+        ],
+        [
+          367,
+          478,
+          425,
+          478
+        ],
+        [
+          367,
+          506,
+          404,
+          506
+        ],
+        [
+          421,
+          524,
+          421,
+          580
+        ]
+      ],
+      "labels": [
+        [
+          "Foyer",
+          391,
+          553
+        ],
+        [
+          "Kitchen",
+          478,
+          553
+        ],
+        [
+          "Dining",
+          485,
+          479
+        ],
+        [
+          "Living room",
+          485,
+          396
+        ],
+        [
+          "Covered patio",
+          497,
+          284
+        ],
+        [
+          "Primary bedroom",
+          410,
+          264
+        ],
+        [
+          "Primary bath",
+          418,
+          187
+        ],
+        [
+          "Laundry",
+          395,
+          372
+        ],
+        [
+          "Garage",
+          465,
+          92
+        ],
+        [
+          "Pantry",
+          394,
+          494
+        ]
+      ],
+      "openings": [
+        [
+          0,
+          382,
+          403,
+          "door",
+          "Sidelighted front door",
+          0,
+          8.15,
+          2,
+          3,
+          "entry"
+        ],
+        [
+          2,
+          455,
+          481,
+          "window",
+          "Front kitchen west sash",
+          3.15,
+          5.15,
+          2,
+          3,
+          "front"
+        ],
+        [
+          2,
+          489,
+          514,
+          "window",
+          "Front kitchen east sash",
+          3.15,
+          5.15,
+          2,
+          3,
+          "front"
+        ],
+        [
+          3,
+          460,
+          513,
+          "window",
+          "Dining side",
+          2.7,
+          5.5,
+          3,
+          2,
+          ""
+        ],
+        [
+          5,
+          419,
+          444,
+          "window",
+          "Living side south",
+          2.7,
+          5.5,
+          2,
+          2,
+          ""
+        ],
+        [
+          5,
+          343,
+          365,
+          "window",
+          "Living side north",
+          2.7,
+          5.5,
+          2,
+          2,
+          ""
+        ],
+        [
+          6,
+          477,
+          529,
+          "door",
+          "Living to patio",
+          0,
+          7.5,
+          3,
+          3,
+          "glazed"
+        ],
+        [
+          7,
+          242,
+          269,
+          "window",
+          "Primary patio north",
+          2.45,
+          5.3,
+          2,
+          2,
+          ""
+        ],
+        [
+          7,
+          278,
+          298,
+          "window",
+          "Primary patio south",
+          2.45,
+          5.3,
+          2,
+          2,
+          ""
+        ],
+        [
+          8,
+          511,
+          530,
+          "door",
+          "Garage passage to patio",
+          0,
+          7,
+          1,
+          1,
+          ""
+        ],
+        [
+          12,
+          486,
+          546,
+          "door",
+          "Rear single overhead",
+          0,
+          7.6,
+          1,
+          1,
+          "garage"
+        ],
+        [
+          12,
+          378,
+          476,
+          "door",
+          "Rear double overhead",
+          0,
+          7.6,
+          1,
+          1,
+          "garage"
+        ],
+        [
+          13,
+          167,
+          190,
+          "window",
+          "Bath west",
+          4,
+          3.6,
+          2,
+          2,
+          ""
+        ],
+        [
+          13,
+          224,
+          246,
+          "window",
+          "Primary bedroom west north",
+          2.55,
+          5.3,
+          2,
+          2,
+          ""
+        ],
+        [
+          13,
+          279,
+          303,
+          "window",
+          "Primary bedroom west south",
+          2.55,
+          5.3,
+          2,
+          2,
+          ""
+        ],
+        [
+          13,
+          401,
+          419,
+          "window",
+          "Powder west",
+          4.25,
+          3.05,
+          2,
+          2,
+          ""
+        ]
+      ]
+    },
+    {
+      "id": "upper",
+      "origin": [
+        278,
+        584
+      ],
+      "originFt": [
+        0,
+        0.12
+      ],
+      "ftPerPx": 0.0715,
+      "baseFt": 10.62,
+      "wallTopFt": 20.58,
+      "outline": [
+        [
+          278,
+          23
+        ],
+        [
+          464,
+          23
+        ],
+        [
+          464,
+          69
+        ],
+        [
+          642,
+          69
+        ],
+        [
+          642,
+          310
+        ],
+        [
+          625,
+          310
+        ],
+        [
+          625,
+          584
+        ],
+        [
+          390,
+          584
+        ],
+        [
+          390,
+          573
+        ],
+        [
+          278,
+          573
+        ]
+      ],
+      "partitions": [
+        [
+          278,
+          198,
+          464,
+          198
+        ],
+        [
+          464,
+          69,
+          464,
+          379
+        ],
+        [
+          464,
+          139,
+          642,
+          139
+        ],
+        [
+          464,
+          310,
+          625,
+          310
+        ],
+        [
+          278,
+          266,
+          410,
+          266
+        ],
+        [
+          410,
+          198,
+          410,
+          266
+        ],
+        [
+          278,
+          364,
+          407,
+          364
+        ],
+        [
+          464,
+          379,
+          511,
+          379
+        ],
+        [
+          511,
+          379,
+          511,
+          427
+        ],
+        [
+          464,
+          427,
+          625,
+          427
+        ],
+        [
+          464,
+          427,
+          464,
+          584
+        ],
+        [
+          558,
+          310,
+          558,
+          427
+        ],
+        [
+          550,
+          69,
+          550,
+          139
+        ]
+      ],
+      "labels": [
+        [
+          "Bedroom",
+          370,
+          116
+        ],
+        [
+          "Bedroom",
+          541,
+          229
+        ],
+        [
+          "Bath",
+          361,
+          230
+        ],
+        [
+          "Hall",
+          436,
+          288
+        ],
+        [
+          "Family room",
+          371,
+          474
+        ],
+        [
+          "Primary bedroom",
+          542,
+          508
+        ],
+        [
+          "Bath",
+          590,
+          369
+        ],
+        [
+          "W.I.C.",
+          536,
+          372
+        ],
+        [
+          "W.I.C.",
+          497,
+          108
+        ],
+        [
+          "W.I.C.",
+          596,
+          108
+        ]
+      ],
+      "openings": [
+        [
+          3,
+          162,
+          215,
+          "window",
+          "Bedroom east",
+          2.65,
+          5.3,
+          2,
+          2,
+          ""
+        ],
+        [
+          5,
+          330,
+          423,
+          "window",
+          "Bath east",
+          4.5,
+          3.55,
+          2,
+          2,
+          ""
+        ],
+        [
+          6,
+          475,
+          557,
+          "window",
+          "Front double sash",
+          2.15,
+          6.15,
+          4,
+          3,
+          "shutters"
+        ],
+        [
+          8,
+          315,
+          358,
+          "window",
+          "Front family sash",
+          2.15,
+          6.15,
+          2,
+          3,
+          "shutters"
+        ],
+        [
+          9,
+          487,
+          536,
+          "window",
+          "Family west",
+          2.65,
+          5.3,
+          2,
+          2,
+          ""
+        ],
+        [
+          9,
+          96,
+          147,
+          "window",
+          "Bedroom west",
+          2.65,
+          5.3,
+          2,
+          2,
+          ""
+        ]
+      ]
+    }
+  ],
+  "stair": {
+    "x": 2.0,
+    "y": 15.8,
+    "widthFt": 4.0,
+    "runFt": 9.3
+  },
+  "porch": {
+    "x0": -0.6,
+    "x1": 25.0,
+    "y0": -7.8,
+    "y1": 0.59,
+    "deck": -0.18,
+    "eave": 8.97,
+    "ridge": 10.14,
+    "stepX0": 0.85,
+    "stepX1": 6.65
+  },
+  "roofs": [
+    {
+      "kind": "hip",
+      "name": "Main hipped roof",
+      "story": 1,
+      "x": [
+        -0.85,
+        26.9
+      ],
+      "y": [
+        -0.8,
+        40.9
+      ],
+      "eave": 20.58,
+      "ridge": 26.05
+    },
+    {
+      "kind": "frontGable",
+      "name": "Front cross gable roof",
+      "story": 1,
+      "x": [
+        7.6,
+        25.55
+      ],
+      "y": [
+        -1.1,
+        12.6
+      ],
+      "eave": 20.58,
+      "ridge": 27.85,
+      "vent": true
+    },
+    {
+      "kind": "hip",
+      "name": "Rear garage roof",
+      "story": 0,
+      "x": [
+        -0.65,
+        27.6
+      ],
+      "y": [
+        61.2,
+        82.1
+      ],
+      "eave": 10.05,
+      "ridge": 15.1
+    }
+  ],
+  "camera": {
+    "locationFt": [
+      10.15,
+      -48.5,
+      9.1
+    ],
+    "targetFt": [
+      12.3,
+      4.3,
+      11.3
+    ],
+    "lensMm": 31
+  },
+  "materials": {
+    "siding": [
+      157,
+      147,
+      133
+    ],
+    "trim": [
+      202,
+      194,
+      175
+    ],
+    "roof": [
+      37,
+      42,
+      42
+    ],
+    "brick": [
+      108,
+      77,
+      54
+    ],
+    "shutter": [
+      29,
+      30,
+      29
+    ]
+  },
+  "photoMaterialPatches": {
+    "roof": [
+      0.391,
+      0.18,
+      0.414,
+      0.195
+    ],
+    "siding": [
+      0.46,
+      0.333,
+      0.48,
+      0.351
+    ],
+    "brick": [
+      0.373,
+      0.812,
+      0.396,
+      0.826
+    ],
+    "trim": [
+      0.566,
+      0.768,
+      0.573,
+      0.787
+    ],
+    "shutter": [
+      0.618,
+      0.302,
+      0.626,
+      0.338
+    ]
+  },
+  "windowHeaders": {
+    "Front double sash": 0.43,
+    "Front family sash": 0.25
+  }
+}

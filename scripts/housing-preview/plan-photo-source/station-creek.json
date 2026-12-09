@@ -1,0 +1,560 @@
+{
+  "project": "Station Creek",
+  "sources": {
+    "exterior": "07c426e7f1075c3f2a3836a642961b4906fabbb3d9d36bc0ed44f770879ebc29",
+    "plans": "ca9ce385dfe7b20bf5412bed0abce3758772488924c5d8b46cea661931325a3c"
+  },
+  "notes": {
+    "scale": "The published Edmon model sheet supplies both plans. Scale from the labeled 20 ft 1 in by 22 ft garage.",
+    "photo": "Edmon-MS original elevation illustration from the same community page. Exact materials, height and hidden roof depths are not provided.",
+    "front": "The WIC window anchors the left assembly. Bedroom 2 and 3 anchor the center and right assemblies. The projecting center casing is exterior trim, not an extra opening."
+  },
+  "sourceUrls": {
+    "exterior": "https://www.nexustennessee.com/images/D.R.Horton-Edmon-MS-Model-Home-Elevation_Nexus-TN.jpg",
+    "plans": "https://nexustennessee.com/images/D.R.Horton-Edmon-Floorplan_Nexus-TN.jpg"
+  },
+  "levels": [
+    {
+      "id": "main",
+      "origin": [
+        50,
+        547
+      ],
+      "ftPerPx": 0.1074,
+      "baseFt": 0,
+      "wallTopFt": 9.25,
+      "outline": [
+        [
+          50,
+          484
+        ],
+        [
+          125,
+          484
+        ],
+        [
+          125,
+          547
+        ],
+        [
+          312,
+          547
+        ],
+        [
+          312,
+          112
+        ],
+        [
+          187,
+          112
+        ],
+        [
+          187,
+          186
+        ],
+        [
+          50,
+          186
+        ]
+      ],
+      "partitions": [
+        [
+          125,
+          346,
+          125,
+          483
+        ],
+        [
+          97,
+          346,
+          312,
+          346
+        ],
+        [
+          97,
+          346,
+          97,
+          417
+        ],
+        [
+          97,
+          417,
+          125,
+          417
+        ],
+        [
+          97,
+          311,
+          97,
+          346
+        ],
+        [
+          97,
+          311,
+          253,
+          311
+        ],
+        [
+          253,
+          311,
+          253,
+          345
+        ]
+      ],
+      "labels": [
+        [
+          "Living",
+          106,
+          247
+        ],
+        [
+          "Kitchen",
+          248,
+          270
+        ],
+        [
+          "Breakfast",
+          246,
+          155
+        ],
+        [
+          "Foyer",
+          72,
+          430
+        ],
+        [
+          "Garage",
+          216,
+          431
+        ],
+        [
+          "Powder",
+          110,
+          377
+        ]
+      ],
+      "openings": [
+        [
+          0,
+          69,
+          99,
+          "door",
+          "Recessed front door",
+          0,
+          7.12,
+          1,
+          1,
+          "solid-lite"
+        ],
+        [
+          2,
+          146,
+          293,
+          "door",
+          "Two-car sectional overhead",
+          0,
+          7.15,
+          1,
+          1,
+          "garage-stack"
+        ],
+        [
+          4,
+          222,
+          275,
+          "window",
+          "Breakfast rear",
+          3.0,
+          4.2,
+          2,
+          1,
+          ""
+        ],
+        [
+          5,
+          135,
+          171,
+          "door",
+          "Breakfast side to patio",
+          0,
+          7.2,
+          2,
+          2,
+          "glazed"
+        ],
+        [
+          6,
+          65,
+          158,
+          "window",
+          "Living rear assembly",
+          2.45,
+          5,
+          3,
+          1,
+          ""
+        ]
+      ]
+    },
+    {
+      "id": "upper",
+      "origin": [
+        445,
+        539
+      ],
+      "originFt": [
+        0,
+        0.43
+      ],
+      "ftPerPx": 0.1074,
+      "baseFt": 9.8,
+      "wallTopFt": 18.87,
+      "outline": [
+        [
+          445,
+          476
+        ],
+        [
+          521,
+          476
+        ],
+        [
+          521,
+          539
+        ],
+        [
+          706,
+          539
+        ],
+        [
+          706,
+          179
+        ],
+        [
+          445,
+          179
+        ]
+      ],
+      "partitions": [
+        [
+          445,
+          304,
+          576,
+          304
+        ],
+        [
+          576,
+          179,
+          576,
+          275
+        ],
+        [
+          576,
+          275,
+          650,
+          275
+        ],
+        [
+          651,
+          275,
+          651,
+          395
+        ],
+        [
+          651,
+          395,
+          706,
+          395
+        ],
+        [
+          445,
+          403,
+          521,
+          403
+        ],
+        [
+          521,
+          399,
+          521,
+          476
+        ],
+        [
+          522,
+          399,
+          578,
+          399
+        ],
+        [
+          619,
+          399,
+          619,
+          539
+        ]
+      ],
+      "labels": [
+        [
+          "Bedroom 1",
+          514,
+          230
+        ],
+        [
+          "Bedroom 4",
+          651,
+          238
+        ],
+        [
+          "Bath 1",
+          496,
+          338
+        ],
+        [
+          "Bath 2",
+          681,
+          336
+        ],
+        [
+          "Bedroom 2",
+          568,
+          467
+        ],
+        [
+          "Bedroom 3",
+          658,
+          467
+        ],
+        [
+          "W.I.C.",
+          478,
+          444
+        ],
+        [
+          "Laundry",
+          562,
+          366
+        ]
+      ],
+      "openings": [
+        [
+          0,
+          468,
+          495,
+          "window",
+          "Left WIC front sash",
+          2.43,
+          4.85,
+          1,
+          2,
+          "front"
+        ],
+        [
+          2,
+          555,
+          581,
+          "window",
+          "Center bay sash",
+          2.28,
+          5.15,
+          1,
+          2,
+          "bay"
+        ],
+        [
+          2,
+          646,
+          671,
+          "window",
+          "Right bedroom sash",
+          2.28,
+          5.15,
+          1,
+          2,
+          "front"
+        ],
+        [
+          4,
+          666,
+          695,
+          "window",
+          "Bedroom 4 rear",
+          2.8,
+          4.8,
+          1,
+          2,
+          ""
+        ],
+        [
+          4,
+          455,
+          482,
+          "window",
+          "Bedroom 1 rear",
+          2.8,
+          4.8,
+          1,
+          2,
+          ""
+        ],
+        [
+          5,
+          268,
+          295,
+          "window",
+          "Bedroom 1 side",
+          2.7,
+          4.8,
+          1,
+          2,
+          ""
+        ],
+        [
+          5,
+          360,
+          377,
+          "window",
+          "Bath side",
+          4.25,
+          3,
+          1,
+          2,
+          ""
+        ]
+      ]
+    }
+  ],
+  "stair": {
+    "x": 5.16,
+    "y": 21.7,
+    "widthFt": 3.61,
+    "runFt": 11.7,
+    "axis": "x"
+  },
+  "porch": {
+    "kind": "covered-entry",
+    "x0": -0.08,
+    "x1": 8.17,
+    "y0": 0.5,
+    "y1": 6.8,
+    "deck": -0.07,
+    "eave": 8.24,
+    "ridge": 9.15,
+    "stepX0": 0.45,
+    "stepX1": 6.7
+  },
+  "roofs": [
+    {
+      "kind": "offsetGable",
+      "name": "Primary front gable roof",
+      "story": 1,
+      "x": [
+        -0.62,
+        28.64
+      ],
+      "y": [
+        -0.95,
+        39.78
+      ],
+      "eave": 18.87,
+      "ridge": 25.65,
+      "step": {
+        "x": 14.8,
+        "y": 1.01,
+        "eave": 23.92
+      }
+    }
+  ],
+  "camera": {
+    "locationFt": [
+      -13.42,
+      -48.7,
+      5.1
+    ],
+    "targetFt": [
+      15.1,
+      8.4,
+      11.5
+    ],
+    "lensMm": 36
+  },
+  "materials": {
+    "siding": [
+      148,
+      139,
+      121
+    ],
+    "trim": [
+      214,
+      209,
+      189
+    ],
+    "roof": [
+      53,
+      52,
+      51
+    ],
+    "brick": [
+      162,
+      153,
+      142
+    ],
+    "shutter": [
+      31,
+      29,
+      26
+    ]
+  },
+  "gradeFt": -0.32,
+  "frontMaterialBands": [
+    [
+      0,
+      2,
+      "brick",
+      0,
+      9.25
+    ],
+    [
+      1,
+      2,
+      "brick",
+      9.8,
+      12.15
+    ]
+  ],
+  "driveway": {
+    "x0": 9.5,
+    "x1": 28,
+    "y0": -29,
+    "y1": 0.04
+  },
+  "photoMaterialPatches": {
+    "siding": [
+      0.581,
+      0.25,
+      0.608,
+      0.29
+    ],
+    "brick": [
+      0.624,
+      0.552,
+      0.653,
+      0.576
+    ],
+    "trim": [
+      0.632,
+      0.392,
+      0.639,
+      0.42
+    ]
+  },
+  "windowBay": {
+    "frameProjectionFt": 0.79,
+    "sideFt": 1.22,
+    "depthFt": 0.62,
+    "baseAboveFloorFt": 0.02,
+    "hoodAboveHeadFt": 1.8,
+    "cladding": [
+      107,
+      103,
+      98
+    ]
+  }
+}

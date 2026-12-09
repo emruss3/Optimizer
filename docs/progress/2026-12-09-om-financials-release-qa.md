@@ -27,3 +27,44 @@ The implementation recovers the prior neighborhood shell, leaves the multifamily
 3. Keep the saved Meharry Option 20 and original Mt View option unchanged. Reproduce the Meharry parking mismatch from the same replay inputs before promoting a separate draft.
 4. Investigate solver cases `480089` (returns `unbuildable_depth` instead of the expected `unbuildable_area`) and `553450` (76.3% capture against a 96% floor) separately. Do not lower the floors or call them green on the basis of a client retry.
 5. Keep marketing fields unverified until actual sales records, property condition/photos, permit and utility evidence, and lender documentation are available. Sign off external release only after all live case, calculation and visual checks pass.
+
+## Additional live captures — build 402b9e9
+
+The original XLSX and PPTX were downloaded from Documents. The PDF was printed from the same live preview's print layout and CSS. Recalculated copies, rather than the download events, were tested. No plan, case assumptions, saved option or production data changed.
+
+| Case | Drawing / price receipt | Recalculation | Published result |
+| --- | --- | --- | --- |
+| 1710 Meharry rental, 35 apartments | `9d778b2c` / `793f27a2` | 28 PASS, 4 N/A; no formula errors | $10,872,617.62 uses; 5.46% yield on cost; 8.37% deal IRR; eight PDF pages and PPTX slides |
+| 5525 Mt View for sale, 30 lane townhomes | `43592e21` / `e37f5d5d` | 28 TIE; no formula errors | $11,385,471.13 development cost before selling costs; $8,308,396.80 net sales; −99.87% levered deal IRR; eleven PDF pages and PPTX slides |
+| 2700 W Heiman neighborhood | No frozen receipt | Not verified | Lot generation did not return a readable Financials result |
+| 3004 Brightwood single-house | No frozen receipt | Not verified | Exact-address search reported no answer after the 12-second deadline on retry |
+
+Both comparisons are internal-draft only. Both downloadable decks reported the same no-model-view manifest as their PDFs. Numeric parity did not verify design or underwriting inputs.
+
+- Meharry's $141,622 fees are fee lines only. The priced site feed includes a $51,905 landscaping and irrigation allowance (35 units at $1,483). The current published ledger omits it from the $471,634 construction subtotal. The candidate app classifier recognizes the exact sitework code and legacy label without treating landscaping operating costs as capital costs. The duplicate wall and engine reconciliation holds remain. The $523,539 sum is a classification bridge on displayed lines, not a repriced budget.
+- The deployed cost pipeline puts the same parcel-level wall into `fn_site_cost` and also the apartment branch of `fn_plan_proforma`. The public projection `fn_plan_financials_app` strips the input/source fields. Fix the engine in a staged replay: have one owner of the wall charge for each cost path, keep the explicit wall in the all-in path when sitework did not price it, and confirm the legacy/reference cash-flow reader still carries one wall. Verify the allowance does not overlap the existing vertical or sod allowances. Run both split and all-in cases before promoting a new receipt.
+- Live Mt View independent review `8108ff30` verified both sections to the **modeled** frontage. The cloud browser had no WebGL, fell back to the sections, and returned to the same selected townhome revision `43592e21`. This is not the 3D desktop visual pass. The separate draft is unpriced and does not verify the public sidewalk or driveway crossing. The current Meharry rental reported 0/1 door-to-frontage routes on `9d778b2c`; fixtures for Meharry and Bowfield do not resolve that live finding.
+
+## Upstream funding and public-frontage follow-up
+
+- A read-only Meharry-shaped database replay reproduced a separate reference-case defect. The $8,047,547 vertical line was counted in `uses.sitework` but not funded in the monthly schedule, and the 73.3 SF wall at $85/SF was charged twice. The deployed frontend ledger classification addresses the allowance label, not either upstream defect. The replay is a control, not the earlier receipt `793f27a2`.
+- The proposed database migration gives the typed site-cost line ownership of the wall in a split takeoff and retains the standalone fallback when no site line priced it. It funds the vertical building and itemized site rows in the same reference cash flow, versions the rental reference model, and exposes budget input codes without exposing internal source metadata. The local PostgreSQL replay used deployed financial function bodies and current rates with fixture stubs for other inputs. Split, split-without-wall and all-in monthly controls passed. Single-house and townhome engine results, function ownership and privileges were unchanged. Reapplying the migration yielded identical results. Production was not changed and no investor hold was lifted.
+- Brightwood resolved in connected Chrome. Financials produced one home, 2,291.24 heated SF, geometry `22c13f12`, pricing `615daf44`, and $953,530 cost before selling. Documents showed the same case. The workbook download did not return a retrievable file, and address and assessor-ID search both timed out in the export-capable browser. Do not mark Excel, PDF or PowerPoint as tied. West Heiman remained in lot fitting and no live priced case was captured.
+
+### Public sidewalk inventory
+
+The [Metro Nashville sidewalk line inventory](https://services2.arcgis.com/HdTo6HJqh92wn4D8/arcgis/rest/services/Sidewalks_View/FeatureServer/0) was queried on December 9. The test window was the captured parcel's bounds expanded by 0.002 degrees longitude and 0.0016 degrees latitude. Distances are planimetric straight-line distances to the captured primary parcel frontage in EPSG:2274, not walk length or vertical clearance.
+
+| Parcel | Inventory result | Meaning for design |
+| --- | --- | --- |
+| 5525 Mt View | No returned segments in the entire query window. Bounds approximately −86.6400495, 36.0406995 to −86.6351265, 36.0451180. | Both entries lead to a proposed frontage walk. Show a proposed continuation, not a connection to existing public infrastructure. The original option remains untouched. |
+| 1710 Meharry | Metro record 2053 on the west side of 17th Ave N, approximately 4.0 ft from the captured frontage. Metro record 13618 on Meharry Blvd, south side, approximately 24.7 ft from the captured frontage. | Candidate targets, not interchangeable. Confirm the actual departure landing and slope along the intended path to the correct street side. |
+| 4701 Bowfield | Metro record 11517, west side of Bowfield Rd, approximately 6.7 ft from frontage. Record 12712, Richards Rd south side, approximately 3.5 ft from frontage. The adjacent school segment is not a street frontage. | Use the matching street-side record per route. Do not join a route to the nearest line if that line is internal to the school. |
+
+The inventory has no elevations. It does not close the sidewalk-grade, crossing or survey evidence gaps. Existing and proposed geometry, and route grades measured on them, still need a live desktop review. Keep the independent Mt View concept unpriced until it is a separately accepted plan. A production migration should be followed by a pinned new receipt, worksheet recalculation, a preview/PDF/PPTX comparison and confirmation that the operating assumptions do not double-count planting allowances.
+
+### Production rollout
+
+App commit `89d96c3` deployed successfully. Supabase recorded the funding migration as `20261209212303`; the repository filename now matches that applied version. The migration and its SQL smoke test ran atomically. The exact three touched definitions changed and their grants, ownership and volatility were unchanged. The site-cost function was unchanged.
+
+The live Meharry-shaped split-cost control returned `fin_v4` with $8,047,547 vertical building cost, one $6,231 wall, $275,365 itemized sitework and $9,647,540 funded direct uses after excluding the flat financing allowance. The no-wall split and all-in controls also balanced. The all-in economics and the complete townhome and single-house control outputs were unchanged. The public application RPC returned 35 units, the same building and wall amounts, and the $51,905 landscape allowance. These are diagnostic inputs, not a replacement for the previously pinned live design package. A fresh investor-facing underwriting/export tie-out, actual pedestrian crossing elevations and the West Heiman and Brightwood export checks remain open.

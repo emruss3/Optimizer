@@ -21,6 +21,8 @@ it('uses the draft geometry for both sections and 3D and keeps the section usabl
   expect(sections()[0]).toHaveTextContent('Threshold 603.89 ft → frontage 603.70 ft');
   expect(sections()[1]).toHaveTextContent('Threshold 605.21 ft → frontage 604.76 ft');
   expect(dialog.getByText(/Existing public sidewalk and driveway crossing are unverified/)).toBeInTheDocument();
+  expect(dialog.getByText(/The draft shows a proposed frontage walk, not an off-site connection/)).toBeInTheDocument();
+  expect(dialog.getByText('Metro sidewalk inventory', { selector: 'a' })).toHaveAttribute('href', expect.stringContaining('/Sidewalks_View/FeatureServer/0'));
   fireEvent.click(dialog.getByTestId('mt-view-draft-3d'));
   const renderer = await dialog.findByTestId('study-renderer');
   expect(renderer).toHaveAttribute('data-scene', '660125|street-entry-study:8108ff30');

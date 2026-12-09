@@ -6,6 +6,7 @@
  * audited public RPC contract; planner.* tables remain private.
  */
 import { supabase } from '../../../lib/supabase';
+import type { PublishedUnitProgram } from '../../../components/site-planner/interiorRules';
 import { withRpcRetry } from '../../../lib/rpcRetry';
 import { normalizeSetbacksOrdinance, normalizeHeightPlane, type DesignContext } from './designContext';
 
@@ -198,7 +199,7 @@ export interface SolverBrief {
   unit_program?: {
     corridor_clear_ft?: number | null;
     core?: { width_ft?: number | null; length_ft?: number | null; max_spacing_ft?: number | null };
-  };
+  } & PublishedUnitProgram;
   program_prior_version: string | null;
   max_buildout?: MaxBuildoutBrief;
   entitlement_capacity?: Record<string, unknown>;

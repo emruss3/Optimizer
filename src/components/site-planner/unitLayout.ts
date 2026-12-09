@@ -21,6 +21,7 @@
  * deep as the bar's bank — the plan a civil would recognise.
  */
 import { longestEdgeAngle } from './planRendering';
+import { DEFAULT_INTERIOR_RULES, type HomeType, type InteriorRules } from './interiorRules';
 
 export interface UnitPoly {
   /** Closed ring, world metres */
@@ -61,6 +62,8 @@ const UNIT_LABELS: Record<string, string> = {
   '3br': '3 Bed',
 };
 
+/** The plan's corridor and core sizes and its interior rulebook (apartmentFloorplateBrief). */
+export interface Circulation { corridorFt: number; coreWidthFt: number | null; coreLengthFt: number | null; rules?: InteriorRules }
 const SQFT_PER_SQM = 10.7639;
 export const DEFAULT_CORRIDOR_M = 1.7; // ~5.5 ft double-loaded corridor
 /**
@@ -68,16 +71,15 @@ export const DEFAULT_CORRIDOR_M = 1.7; // ~5.5 ft double-loaded corridor
  * bedroom(s)"). Every habitable room needs exterior glazing of at least 8% of its floor area (IBC 1204.2), so the living
  * room (~12-14 ft) and each bedroom (~10-11 ft) sit side by side on the window wall: about 14 / 24 / 34 / 44 ft.
  */
-const MIN_FRONTAGE_M: Record<string, number> = { studio: 14 * 0.3048, '1br': 24 * 0.3048, '2br': 34 * 0.3048, '3br': 44 * 0.3048 };
+// The frontages, the elevator rule and the bank depth come from the shared interior rulebook (interiorRules.ts), the
+// same values the site engine counts homes with; a plan's brief carries them, DEFAULT_INTERIOR_RULES otherwise.
 /** Back-of-house rooms are split to about this width along the corridor, each with its own door on it. */
 /** An elevator hoistway's width, m: one 3,500 lb car that takes a stretcher (IBC 3002.4, required at four stories and
  *  more), about 8 ft 6 in clear (owner, 12-09: "The elevators in this are way too big, measure to size"). */
-const ELEVATOR_HOISTWAY_M = 8.5 * 0.3048;
 /** A building of this many stories or more gets an elevator; a three-story walk-up does not (owner, 12-09: "You don't
  *  need an elevator if you only have 3 stories"; the Fair Housing Act then asks for accessible ground-floor homes). */
-export const ELEVATOR_MIN_STORIES = 4;
+export const ELEVATOR_MIN_STORIES = DEFAULT_INTERIOR_RULES.elevatorMinStories;
 /** Dwellings one car serves before a second is added (a concept count, not a traffic study). */
-const DWELLINGS_PER_CAR = 120;
 /** Uses given to windowless back-of-house rooms, nearest the elevator first. A concept programme, not a systems calculation. */
 export const SERVICE_PROGRAM = ['Trash / recycling', 'Electrical / telecom', 'Mechanical', 'Resident storage', 'Bike storage'];
 const CORE_M = 3.0; // minimum frontage for a concept core reservation
@@ -231,7 +233,7 @@ export function computeFloorplate(
   unitMix: Mix[] | undefined,
   floors: number,
   holes: number[][][] = [],
-  circulation?: { corridorFt: number; coreWidthFt: number | null; coreLengthFt: number | null } | null,
+  circulation?: Circulation | null,
 ): Floorplate {
   // the elevators against a stair, one core (owner, 12-08: "put the stairs next to the elevator, not try and jam a room
   // between"), unless the bar holds more homes with the elevators at its middle and homes between them and the stairs
@@ -247,7 +249,7 @@ function layoutFloorplate(
   unitMix: Mix[] | undefined,
   floors: number,
   holes: number[][][],
-  circulation: { corridorFt: number; coreWidthFt: number | null; coreLengthFt: number | null } | null | undefined,
+  circulation: Circulation | null | undefined,
   besideStair: boolean,
 ): { plate: Floorplate; grouped: boolean } {
   let grouped = false;
@@ -256,7 +258,10 @@ function layoutFloorplate(
   const stairWidthM = circulation?.coreWidthFt != null ? circulation.coreWidthFt*.3048 : CORE_M;
   const stairDepthM = (circulation?.coreLengthFt ?? 0)*.3048;
   const dwellings = (unitMix ?? []).reduce((t, m) => t + (Number.isFinite(m.count) ? m.count : 0), 0);
-  const bankWidthM = ELEVATOR_HOISTWAY_M * (dwellings > DWELLINGS_PER_CAR ? 2 : 1); // measured to the cars it holds
+  const rules = circulation?.rules ?? DEFAULT_INTERIOR_RULES;
+  const minFrontageM = (type: string) => (rules.minFrontageFt[type as HomeType] ?? 0) * 0.3048;
+  const minBankM = rules.minBankDepthFt * 0.3048;
+  const bankWidthM = rules.elevatorHoistwayFt * 0.3048 * (dwellings > rules.dwellingsPerCar ? 2 : 1); // measured to the cars it holds
   const empty: Floorplate = { units: [], cores: [], services: [], corridors: [], bars: [] };
   if (!coords || coords.length < 4 || !unitMix || unitMix.length === 0) return empty;
 
@@ -317,7 +322,7 @@ function layoutFloorplate(
   const isAlongX = (r:Rect)=>orientations.get(r)??longAxisX(r);
   const hasBanks = (r: Rect) => {
     const [lo, hi] = span(r, !isAlongX(r));
-    return hi - lo >= 2 * MIN_BANK_D + corridorM;
+    return hi - lo >= 2 * minBankM + corridorM;
   };
   // Interior stretches where a perpendicular wing takes away the window wall.
   // Keep the entire width of its connecting hall clear, not just its centerline.
@@ -388,10 +393,10 @@ function layoutFloorplate(
   // the elevators beside a stair, one core (owner, 12-08: "You would also probably put the stairs next to the elevator,
   // not try and jam a room between"): a pocket at a stair's junction first, then the one nearest the middle
   const stairJunctions=new Set(candidates.filter(c=>selected.get(c.key)==='stair').map(c=>c.junction));
-  const elevator=f>=ELEVATOR_MIN_STORIES?candidates.filter(c=>!selected.has(c.key)&&c.width>=bankWidthM)
+  const elevator=f>=rules.elevatorMinStories?candidates.filter(c=>!selected.has(c.key)&&c.width>=bankWidthM)
     .sort((a,b)=>Number(stairJunctions.has(b.junction))-Number(stairJunctions.has(a.junction))||Math.hypot(a.x-centerX,a.y-centerY)-Math.hypot(b.x-centerX,b.y-centerY)||b.width-a.width)[0]:undefined;
   if(elevator)selected.set(elevator.key,'elevator-bank');
-  let needsElevator=f>=ELEVATOR_MIN_STORIES&&!elevator;
+  let needsElevator=f>=rules.elevatorMinStories&&!elevator;
 
   const bars: number[][][] = [];
   const MAX_UNITS = 400;
@@ -428,7 +433,7 @@ function layoutFloorplate(
     if (queue.length === 0) continue;
 
     // Banks: double-loaded when deep enough, otherwise one full-depth bank.
-    const doubleLoaded = v2 - v1 >= 2 * MIN_BANK_D + corridorM;
+    const doubleLoaded = v2 - v1 >= 2 * minBankM + corridorM;
     const banks: Array<{ v1: number; v2: number }> = doubleLoaded
       ? [
           { v1: vm + corridorM / 2, v2 },
@@ -472,7 +477,7 @@ function layoutFloorplate(
       // corners open for homes and set the fallback core one bay in.
       // the corner is a home (owner, 12-09: "You should never use an exterior corner unit space to put those things"):
       // it is as wide as the narrowest home this building's mix holds, so one always fits outboard of the stair
-      const corner = Math.max(MIN_FRONTAGE_M['1br']!, Math.min(...(unitMix ?? []).map(m => Math.max(MIN_UNIT_W, MIN_FRONTAGE_M[m.type] ?? 0, m.avgSqft/SQFT_PER_SQM/(bank.v2-bank.v1)))));
+      const corner = Math.max(minFrontageM('1br'), Math.min(...(unitMix ?? []).map(m => Math.max(MIN_UNIT_W, minFrontageM(m.type), m.avgSqft/SQFT_PER_SQM/(bank.v2-bank.v1)))));
       const end = bankIdx===0 ? u1+corner : u2-corner-stairWidthM;
       let stairHere=false;
       if(doubleLoaded&&inboardQuota>0&&bank.v2-bank.v1>=stairDepthM&&u2-u1>=2*corner+stairWidthM&&!junctions.some(j=>end<j.b&&end+stairWidthM>j.a)){
@@ -497,7 +502,7 @@ function layoutFloorplate(
     // nowhere — a full cycle of misses means even the narrowest is out of room.
     const cursors = banks.map(() => usable1);
     const widthIn = (m: Mix, bank: { v1: number; v2: number }) =>
-      Math.max(MIN_UNIT_W, MIN_FRONTAGE_M[m.type] ?? 0, m.avgSqft / SQFT_PER_SQM / (bank.v2 - bank.v1));
+      Math.max(MIN_UNIT_W, minFrontageM(m.type), m.avgSqft / SQFT_PER_SQM / (bank.v2 - bank.v1));
     // the first place along the bank a unit this wide fits clear of the stretches with no outside wall
     const clearAt = (bankIdx: number, uw: number): number => {
       let c = cursors[bankIdx];
@@ -544,7 +549,7 @@ function layoutFloorplate(
       misses++;
     }
     // The least a home of a type may be: its window wall, or 97% of its floor area.
-    const narrowest=(m:Mix,bank:{v1:number;v2:number})=>Math.max(MIN_UNIT_W,MIN_FRONTAGE_M[m.type]??0,.97*m.avgSqft/SQFT_PER_SQM/(bank.v2-bank.v1));
+    const narrowest=(m:Mix,bank:{v1:number;v2:number})=>Math.max(MIN_UNIT_W,minFrontageM(m.type),.97*m.avgSqft/SQFT_PER_SQM/(bank.v2-bank.v1));
     const repack=(run:Array<{a:number;b:number;unit:UnitPoly}>,lo:number,hi:number,bank:{v1:number;v2:number})=>{
       const length=hi-lo, types=perFloor, had=types.map(t=>run.filter(o=>o.unit.type===t.type).length);
       const nominal=types.map(t=>widthIn(t,bank)), least=types.map(t=>narrowest(t,bank));

@@ -6,6 +6,7 @@ cannot be run against uploaded images until they have a source intake.
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -35,8 +36,9 @@ def source_hashes(case):
 def generator_hashes(case):
     folder = (HERE / case['intake']).parent
     extensions = {'.py', '.json', '.jpg', '.png', '.hdr'}
-    return {p.relative_to(HERE).as_posix(): digest(p) for p in sorted(folder.rglob('*'))
-            if p.is_file() and p.suffix.lower() in extensions}
+    files = [p for p in folder.rglob('*') if p.is_file() and p.suffix.lower() in extensions]
+    files.extend(HERE / p for p in case.get('sharedSourceCode', []))
+    return {p.relative_to(HERE).as_posix(): digest(p) for p in sorted(files)}
 
 
 def match_source_hashes(case, observed):
@@ -48,7 +50,7 @@ def match_source_hashes(case, observed):
         for role, sha in canonical.items()
     }
     matches = {role: observed & choices for role, choices in registered.items()}
-    if len(observed) != 3 or any(len(values) != 1 for values in matches.values()):
+    if len(observed) != len(canonical) or any(len(values) != 1 for values in matches.values()):
         return None
     return {role: next(iter(values)) for role, values in matches.items()}
 
@@ -56,9 +58,11 @@ def match_source_hashes(case, observed):
 def route(inputs, home=None):
     if home is not None and 'source' not in CASES[home]:
         raise ValueError(f'{CASES[home]["name"]} has feature replays but no original-image intake yet.')
-    if len(inputs) != 3:
-        raise ValueError('Supply exactly one exterior photo and both floor plans.')
+    if len(inputs) < 2:
+        raise ValueError('Supply an exterior image and every floor-plan sheet (or the original combined sheet).')
     observed = {digest(path) for path in inputs}
+    if len(observed) != len(inputs):
+        raise ValueError('Repeated source file. These files do not match the reviewed source set.')
     options = [key for key, case in CASES.items()
                if 'source' in case and match_source_hashes(case, observed)]
     if len(options) != 1 or (home and home != options[0]):
@@ -95,6 +99,8 @@ def produce(inputs, out, home=None, width=None, samples=None):
     input_hashes = match_source_hashes(case, {digest(p) for p in inputs})
     command = [sys.executable, str(HERE / case['intake']), '--inputs',
                *(str(p.resolve()) for p in inputs), '--out', str(out), '--render']
+    if case.get('intakeProfile'):
+        command.extend(['--profile', str(HERE / case['source'])])
     for option, value in zip(case['renderOptions'], (width, samples)):
         if value is not None:
             command.extend([option, str(value)])
@@ -107,6 +113,8 @@ def produce(inputs, out, home=None, width=None, samples=None):
         'sourceSha256': source_hashes(case), 'inputSha256': input_hashes, 'generatorSha256': code,
         'checkedOpenings': count, 'artifacts': files,
     }
+    if case.get('sourceQualification'):
+        receipt['sourceQualification'] = case['sourceQualification']
     (out / 'generator-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
     return receipt
 
@@ -119,6 +127,8 @@ def check_bundle(out, home=None):
             or 'source' not in case or (home and key != home)):
         raise ValueError('This bundle is not a source-first run for the requested home.')
     accepted = receipt.get('inputSha256', receipt.get('sourceSha256', {}))
+    if receipt.get('sourceQualification') != case.get('sourceQualification'):
+        raise ValueError('Source qualification differs from the registered case.')
     if (receipt.get('sourceSha256') != source_hashes(case)
             or match_source_hashes(case, set(accepted.values())) != accepted):
         raise ValueError('Source set does not match the reviewed generator profile.')
@@ -130,11 +140,43 @@ def check_bundle(out, home=None):
     return receipt
 
 
-def replay_feature(home, out):
+def run_original_batch(manifest, out, width=None, samples=None):
+    """Run the reviewed original uploads and explicitly account for every home."""
+    request = json.loads(manifest.read_text())
+    if set(request) != set(CASES):
+        raise ValueError('List all ten home IDs with source files or an explicit blocked reason.')
+    jobs = {}
+    for key, item in request.items():
+        if set(item) == {'blocked'} and isinstance(item['blocked'], str) and item['blocked'].strip():
+            jobs[key] = item
+        elif set(item) == {'inputs'} and isinstance(item['inputs'], list) and all(isinstance(a, str) for a in item['inputs']):
+            jobs[key] = {'inputs': [manifest.parent / p for p in item['inputs']]}
+        else:
+            raise ValueError(f'Invalid original-input job for {key}.')
+    out = out.resolve()
+    out.mkdir(parents=True, exist_ok=False)
+    report = {}
+    for key, item in jobs.items():
+        if 'blocked' in item:
+            report[key] = {'status': 'blocked', 'detail': item['blocked']}
+        else:
+            try:
+                receipt = produce(item['inputs'], out / key, key, width, samples)
+                check_bundle(out / key, key)
+                report[key] = {'status': 'generated', 'workflow': receipt['workflow'],
+                               'receipt': f'{key}/generator-receipt.json',
+                               'checkedOpenings': receipt['checkedOpenings']}
+            except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+                report[key] = {'status': 'failed', 'detail': str(exc)}
+        (out / 'original-batch-report.json').write_text(json.dumps(report, indent=2) + '\n')
+    return report
+
+
+def replay_feature(home, out, render=False):
     """Rebuild a published feature fixture from its pinned catalog inputs."""
     case = CASES[home]
-    if 'source' in case:
-        raise ValueError('This home already has an original-image intake. Use generate.')
+    if 'baseline' not in case:
+        raise ValueError('No catalog replay is registered for this home. Use generate for the originals.')
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     base = PLACEMENT / (case['baseline'] + '.glb')
@@ -142,16 +184,17 @@ def replay_feature(home, out):
     candidate = out / published.name
     folder = HERE / 'portfolio'
 
-    def run(script, *args):
+    def run(script, *args, env=None):
         with (out / (script + '.log')).open('w') as log:
             subprocess.run(['blender', '-b', '-t', '2', '--python-exit-code', '1',
                             '--python', str(folder / script), '--', *map(str, args)],
-                           check=True, stdout=log, stderr=subprocess.STDOUT)
+                           check=True, stdout=log, stderr=subprocess.STDOUT, env=env)
     def plan(slug):
         filename = out / 'catalog-plan.json'
+        revision = case['catalog'].rsplit('-v', 1)[1]
         subprocess.run([str(ROOT / 'node_modules/.bin/vite-node'),
                         str(HERE / 'export_generator_regression_plan.ts'), slug,
-                        str(filename)], cwd=ROOT, check=True)
+                        str(filename), revision], cwd=ROOT, check=True)
         return filename
 
     if home == 'harpeth':
@@ -174,14 +217,73 @@ def replay_feature(home, out):
         run('replay_lockwood_reference.py', folder / 'lockwood_reference_profile.json',
             base, plan('br01'), candidate)
         run('verify_lockwood_reference.py', candidate)
+    elif home in ('paddock', 'station-creek'):
+        (out / base.name).symlink_to(base)
+        slug = case['catalog'].split('-v')[0]
+        script = ('refine_paddock_belmont_drainage.py' if home == 'paddock'
+                  else 'refine_suburban_sides.py')
+        run(script, out, slug)
+    elif home in ('belmont', 'dogwood'):
+        coord = out / 'coordinated-geometry.json'
+        subprocess.run([str(ROOT / 'node_modules/.bin/vite-node'),
+                        str(folder / 'exportCoordinatedGeometry.ts'),
+                        str(coord), '--dogwood-reference'], cwd=ROOT, check=True)
+        if home == 'belmont':
+            geometry = json.loads(coord.read_text())
+            coord.write_text(json.dumps({'gh02': geometry['gh02']}) + '\n')
+            (out / base.name).symlink_to(base)
+            run('build_coordinated_exteriors.py', coord, out)
+        else:
+            sheet = plan('mj01')
+            run('replay_dogwood_reference.py', folder / 'dogwood_reference_profile.json',
+                base, sheet, candidate, coord)
+            run('verify_dogwood_reference.py', base, sheet,
+                PLACEMENT.parent / 'edited-reference/full/mj01.webp', candidate)
     else:
         raise ValueError('No feature replay is implemented for this case.')
+    sheet = out / 'catalog-plan.json'
+    if not sheet.is_file():
+        sheet = plan(case['catalog'].split('-v')[0])
     actual = digest(candidate)
     if actual != digest(published):
         raise ValueError('Replay differs from the published fixture. Review the changed geometry or exporter before replacing it.')
     rec = {'home': home, 'workflow': 'catalog-feature-replay', 'catalogRevision': case['catalog'],
-           'baselineSha256': digest(base), 'modelSha256': actual, 'matchesPublished': True}
+           'baselineSha256': digest(base), 'modelSha256': actual, 'matchesPublished': True,
+           'plans': {p.name: digest(p) for p in (sheet, *sorted(out.glob('floor-*.svg')))}}
     (out / 'feature-replay-receipt.json').write_text(json.dumps(rec, indent=2) + '\n')
+    return render_replay(home, out) if render else rec
+
+
+def render_replay(home, out):
+    '''Render a freshly replayed catalog fixture, never substitute the catalog GLB.'''
+    case = CASES[home]
+    out = out.resolve()
+    path = out / 'feature-replay-receipt.json'
+    rec = json.loads(path.read_text())
+    if ('baseline' not in case or rec.get('home') != home or
+            rec.get('workflow') != 'catalog-feature-replay' or
+            rec.get('catalogRevision') != case['catalog'] or not rec.get('matchesPublished')):
+        raise ValueError('A verified feature replay is required before rendering.')
+    filename = case['catalog'] + '.glb'
+    glb = out / filename
+    actual = digest(glb)
+    if glb.is_symlink() or actual != rec.get('modelSha256') or actual != digest(PLACEMENT / filename):
+        raise ValueError('The local rebuilt model does not match the replay receipt.')
+    slug = case['catalog'].split('-v')[0]
+    script = HERE / 'portfolio/render_4k.py'
+    with (out / 'render_4k.py.log').open('w') as log:
+        subprocess.run(['blender', '-b', '-t', '2', '--python-exit-code', '1',
+                        '--python', str(script), '--', str(out / 'preview'), slug, str(glb)],
+                       check=True, stdout=log, stderr=subprocess.STDOUT,
+                       env={**os.environ, 'PORTFOLIO_THREADS': '2', 'PORTFOLIO_SAMPLES': '20',
+                            'PORTFOLIO_RESOLUTION_PERCENT': '32', 'PORTFOLIO_SITE_STYLE': 'reference-daylight'})
+    street = out / 'preview' / slug / 'street-3840.jpg'
+    rendered = json.loads(street.with_suffix('.receipt.json').read_text())
+    if rendered['model_sha256'] != actual or not street.is_file():
+        raise ValueError('The rendered exterior does not match the freshly rebuilt model.')
+    rec['facade'] = {'file': street.relative_to(out).as_posix(),
+                     'sha256': digest(street), 'width': rendered['width'], 'height': rendered['height']}
+    path.write_text(json.dumps(rec, indent=2) + '\n')
     return rec
 
 
@@ -205,13 +307,22 @@ def main():
     cmds.add_parser('inventory')
     gen = cmds.add_parser('generate')
     gen.add_argument('--home', choices=CASES)
-    gen.add_argument('--inputs', type=Path, nargs=3, required=True)
+    gen.add_argument('--inputs', type=Path, nargs='+', required=True)
     gen.add_argument('--out', type=Path, required=True)
     gen.add_argument('--width', type=int)
     gen.add_argument('--samples', type=int)
+    batch = cmds.add_parser('generate-original-batch')
+    batch.add_argument('--manifest', type=Path, required=True)
+    batch.add_argument('--out', type=Path, required=True)
+    batch.add_argument('--width', type=int)
+    batch.add_argument('--samples', type=int)
     replay = cmds.add_parser('replay-feature')
     replay.add_argument('--home', choices=CASES, required=True)
     replay.add_argument('--out', type=Path, required=True)
+    replay.add_argument('--render', action='store_true', help='Produce a new street render from the rebuilt GLB')
+    rerender = cmds.add_parser('render-replay')
+    rerender.add_argument('--home', choices=CASES, required=True)
+    rerender.add_argument('--out', type=Path, required=True)
     verify = cmds.add_parser('verify-bundle')
     verify.add_argument('--home', choices=CASES)
     verify.add_argument('--out', type=Path, required=True)
@@ -221,13 +332,19 @@ def main():
             result = inventory()
         elif args.command == 'generate':
             result = produce(args.inputs, args.out, args.home, args.width, args.samples)
+        elif args.command == 'generate-original-batch':
+            result = run_original_batch(args.manifest, args.out, args.width, args.samples)
         elif args.command == 'replay-feature':
-            result = replay_feature(args.home, args.out)
+            result = replay_feature(args.home, args.out, args.render)
+        elif args.command == 'render-replay':
+            result = render_replay(args.home, args.out)
         else:
             result = check_bundle(args.out, args.home)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         cli.exit(1, f'Home generation stopped: {error}\n')
     print(json.dumps(result, indent=2))
+    if args.command == 'generate-original-batch' and any(job['status'] != 'generated' for job in result.values()):
+        cli.exit(1, 'Original-input batch incomplete. See original-batch-report.json for each home.\n')
 
 
 if __name__ == '__main__':

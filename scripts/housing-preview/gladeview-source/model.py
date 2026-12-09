@@ -4,7 +4,9 @@ from pathlib import Path
 import bpy
 from mathutils import Vector
 HERE=Path(__file__).resolve().parent
-sys.path.insert(0,str(HERE))
+sys.path[:0]=[str(HERE),str(HERE.parent/'plan-photo-source')]
+from wall_join import miter_slopes
+from roof_seams import plane as roof_plane, eval_plane
 from intake import edges,inside
 from photo_fit import PhotoCamera
 from bim_ifc import write_scene
@@ -59,8 +61,8 @@ cols={'lap':((220,224,221),.68,None),'white':((225,229,224),.56,None),
       'roofdark':((52,56,52),.80,None),'doorblue':((30,68,95),.52,None),
       'shutter':((37,51,58),.72,None),'garagedoor':((220,227,229),.46,None),
       'garageseal':((91,99,99),.72,None),'garagereveal':((174,183,184),.52,None),
-      'panelshadow':((208,211,207),.78,None),'metal':((42,47,47),.45,None),
-      'glass':((141,176,194),.038,None),'room':((57,58,48),.89,None),
+      'panelshadow':((208,211,207),.78,None),'valley-metal':((79,82,75),.58,None),'metal':((42,47,47),.45,None),
+      'glass':((202,210,203),.034,None),'room':((57,58,48),.89,None),
       'floor':((168,150,125),.79,None),'plaster':((220,212,193),.89,None),
       'concrete':((221,217,205),.78,('concrete.jpg','concrete_n.jpg',2.5))}
 mats={k:mat(k,*v) for k,v in cols.items()}
@@ -79,8 +81,9 @@ bead=nt.nodes.new('ShaderNodeBump');bead.inputs['Strength'].default_value=.24;be
 nt.links.new(wave.outputs['Fac'],bead.inputs['Height']);nt.links.new(bump.outputs['Normal'],bead.inputs['Normal'])
 nt.links.new(bead.outputs['Normal'],bs.inputs['Normal']);bs.inputs['Coat Weight'].default_value=.13
 bs=mats['glass'].node_tree.nodes.get('Principled BSDF')
-bs.inputs['Transmission Weight'].default_value=.77;bs.inputs['IOR'].default_value=1.49
-bs.inputs['Coat Weight'].default_value=.22
+bs.inputs['Transmission Weight'].default_value=.985;bs.inputs['IOR'].default_value=1.49
+bs.inputs['Coat Weight'].default_value=.025
+bs.inputs['Specular IOR Level'].default_value=.30
 
 def add(k,name,V,F):
  v,f=batch[(k,name)];o=len(v);v.extend(tuple(q*m for q in p) for p in V);f.extend(tuple(o+i for i in t) for t in F)
@@ -90,9 +93,14 @@ def box(k,n,x0,x1,y0,y1,z0,z1):
  if x1-x0<1e-6 or y1-y0<1e-6 or z1-z0<1e-6:return
  v=[(x,y,z) for z in (z0,z1) for x,y in ((x0,y0),(x1,y0),(x1,y1),(x0,y1))]
  add(k,n,v,[(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)])
-def oblique_box(k,n,A,u,no,s,t,lo,hi,z,Z):
+def oblique_box(k,n,A,u,no,s,t,lo,hi,z,Z,corner=None):
  if t-s<1e-7 or hi-lo<1e-7 or Z-z<1e-7:return
- vs=[(A[0]+u[0]*q+no[0]*d,A[1]+u[1]*q+no[1]*d,e) for e in (z,Z) for q,d in ((s,lo),(t,lo),(t,hi),(s,hi))]
+ def adj(q,d):
+  if not corner:return q
+  a,b,L=corner
+  return q+d*(a if abs(q)<1e-6 else b if abs(q-L)<1e-6 else 0.)
+ vs=[(A[0]+u[0]*adj(q,d)+no[0]*d,A[1]+u[1]*adj(q,d)+no[1]*d,e)
+     for e in (z,Z) for q,d in ((s,lo),(t,lo),(t,hi),(s,hi))]
  add(k,n,vs,[(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)])
 def boards(put,s,t,z,Z,skin,n):
  if skin=='shake':
@@ -114,8 +122,9 @@ def segment(put,s,t,z,Z,story,skin,name):
 for e in j['elevations']:
  A,B=e['a'],e['b'];S=e['story'];i=e['wall'];ln=e['lengthFt']
  u=((B[0]-A[0])/ln,(B[1]-A[1])/ln);no=(-u[1],u[0])
- put=lambda k,s,t,lo,hi,z,Z,n:oblique_box(k,n,A,u,no,s,t,lo,hi,z,Z)
  n=f'L{S}:wall:{i}:body';skin='shake' if S and i==6 else 'lap'
+ corners=(*miter_slopes(lev[S]['outlineFt'],i),ln)
+ put=lambda k,s,t,lo,hi,z,Z,name:oblique_box(k,name,A,u,no,s,t,lo,hi,z,Z,corners if name==n else None)
  z=e['bottomFt'];Z=(18.84 if S and i==6 else e['topFt']);start=0
  if S:boards(put,0,ln,lev[0]['wallTopFt'],lev[1]['baseFt'],skin,n)
  if not S and i in (1,2,5):
@@ -161,10 +170,29 @@ for e in j['elevations']:
    put('white',s1-.27,s1-.19,-.036,.043,low+2.68,low+3.17,id+':hardware')
   else:
    if not door and o['reference']:
-    # Dark depth behind each photographed sash; the leaf is not an
-    # opaque grey plane and stays within its plan rough opening.
-    put('room',s0-.07,s1+.07,placement-1.24,placement-1.10,low-.36,high+.45,id+':interior-reveal')
-   put('glass',s0+.12,s1-.12,placement-.035,placement+.014,low+.12,high-.12,id+':lite:unit')
+    # Give the eye room depth behind the sash, not a slab of gray frosting.
+    put('room',s0-.12,s1+.12,-2.30,-2.20,low-.44,high+.42,id+':interior-reveal')
+   if left_upper:
+    # The photographed screen sits in front of this plan opening. Connect it
+    # with a full-depth boxed reveal, not a detached exterior window prop or
+    # an invented extension of the habitable floor plate.
+    for L0,L1 in ((s0,s0+.075),(s1-.075,s1)):
+     put('white',L0,L1,-.06,placement-.024,low,high,id+':plan-to-screen jamb')
+    for H0,H1 in ((low,low+.078),(high-.078,high)):
+     put('white',s0+.075,s1-.075,-.06,placement-.024,H0,H1,id+':plan-to-screen head and sill')
+   if door:
+    put('glass',s0+.12,s1-.12,placement-.035,placement+.014,low+.12,high-.12,id+':lite:unit')
+   else:
+    mid=(low+high)/2
+    panes=[(s0+.12,s1-.12,low+.12,mid-.055)]
+    for L0,L1 in ((s0+.12,(s0+s1)/2-.035),((s0+s1)/2+.035,s1-.12)):
+     if o.get('reference'):
+      split=mid+(high-mid)*.53
+      panes.extend(((L0,L1,mid+.055,split-.027),(L0,L1,split+.027,high-.12)))
+     else:
+      panes.append((L0,L1,mid+.055,high-.12))
+    for a0,a1,b0,b1 in panes:
+     put('glass',a0,a1,placement-.027,placement+.007,b0,b1,id+':lite:unit')
    if not door:
     mid=(low+high)/2
     put('white',s0,s1,placement,placement+.15,mid-.055,mid+.055,id+':meeting-rail')
@@ -344,7 +372,7 @@ back_gable_z=lambda x:bl[2]+(x-bl[0])*(bp[2]-bl[2])/(bp[0]-bl[0])
 E,V,R,A=(j['leftRoof'][k] for k in ('eaveLeft','eaveMerge','ridgeMerge','ridgeLeft'))
 B=(E[0],30.2,E[2]);C=(R[0]+.7,30.2,E[2])
 name='Main long hipped roof'
-for q in ((E,V,R,A),(B,E,A),(C,B,A,R)):
+for q in ((E,V,A),(V,R,A),(B,E,A),(C,B,A,R)):
  patch('shingle',name,q)
 # Keep flashing below the visible rake, instead of laying an extra shingle
 # apron across the front that masks the rake and the last run of gutter.
@@ -352,10 +380,26 @@ Q=(R[0]+.65,R[1]+.38,back_gable_z(R[0]+.65)-.21)
 # Break at the wall plane. A direct quad from the gutter nose to the deep
 # rear corner cuts in front of the recessed siding, even with correct endpoints.
 S=cam.at((457,228),1,7.45)
-patch('shingle',name,[V,R,Q,S])
+patch('shingle',name,[V,R,Q])
+patch('shingle',name,[V,Q,S])
 patch('shingle',name,[S,Q,R,C])
 roof_ridges.extend(({'roof':name,'kind':'ridge','line':[A,R]},
                      {'roof':name,'kind':'valley','line':[V,R]}))
+# Fold flashing into the two actual draining faces from their common 3D seam.
+va,vr=lerp(V,R,.027),lerp(V,R,.94)
+t=Vector((R[0]-V[0],R[1]-V[1],0)).normalized()
+n=(-t.y,t.x)
+flashing=[]
+for i,wing in enumerate((A,Q)):
+ f=roof_plane([V,R,wing])
+ sense=1 if (wing[0]-V[0])*n[0]+(wing[1]-V[1])*n[1]>0 else -1
+ wing_width=.16*sense
+ def valley_edge(p):
+  xy=(p[0]+wing_width*n[0],p[1]+wing_width*n[1])
+  return (*xy,eval_plane(f,xy)+.017)
+ label=name+' valley flashing '+str(i+1)
+ patch('valley-metal',label,[offset(va,dz=.017),offset(vr,dz=.017),valley_edge(vr),valley_edge(va)])
+ flashing.append(label)
 hidden_eave(name,name+' west return',[B,E],[(0,front[0][1],E[2]-.42),(0,front_y,E[2]-.42)],[(1,edge['left'],0)])
 hidden_eave(name,name+' rear return',[C,B],[(C[0],front[0][1],E[2]-.42),(0,front[0][1],E[2]-.42)])
 roof_trim(name,edge['left'],wall_material='shake',
@@ -480,7 +524,9 @@ def emit(batch):
     uv.data[idx].uv=((x if z>.55 or abs(face.normal.y)>abs(face.normal.x) else y)/tu,
                      (y if z>.55 else h)/tv)
 emit(batch)
-(out/'Gladeview-roof-interfaces.json').write_text(json.dumps({'runs':roof_interfaces,'ridges':roof_ridges},indent=2)+'\n')
+(out/'Gladeview-roof-interfaces.json').write_text(json.dumps({'runs':roof_interfaces,'ridges':roof_ridges,
+ 'builtValley':{'roof':'Main long hipped roof','flashing':flashing,
+                'centerRail':[offset(va,dz=.017),offset(vr,dz=.017)]}},indent=2)+'\n')
 bpy.ops.export_scene.gltf(filepath=str(out/'Gladeview.glb'),export_format='GLB')
 write_scene(out/'Gladeview.ifc',j,sc,roof_interfaces)
 ifc=check_ifc(out/'Gladeview.ifc',j,roof_interfaces)
