@@ -58,6 +58,11 @@ export function engineEntryProps(b: Record<string, unknown>, plan?: { entry_grad
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
   const out: Record<string, unknown> = {};
   const pad = n(b.pad_elevation_ft); if (pad != null) out.padElevationFt = pad;
+  // the building's code program (engine fn_mf_building_code, owner 2026-12-09: two exit stairs where required, an elevator
+  // only where height and homes justify it): the floor plates draw these stairs and this elevator, not their own count
+  const stairs = n(b.exit_stairs); if (stairs != null) out.engineExitStairs = stairs;
+  if (typeof b.elevator === 'boolean' && stairs != null) out.engineElevator = b.elevator;
+  const cars = n((b.building_code as { elevator_cars?: unknown } | undefined)?.elevator_cars); if (cars != null && stairs != null) out.engineElevatorCars = cars;
   if (typeof b.entry_tied === 'boolean') out.entryTied = b.entry_tied;
   if (typeof b.entry_reachable === 'boolean') out.entryReachable = b.entry_reachable;
   const gap = n(b.entry_gap_ft); if (gap != null) out.entryGapFt = gap;

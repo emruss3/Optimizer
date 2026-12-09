@@ -47,7 +47,12 @@ export interface Floorplate {
   breezeways?: boolean[];
   /** the bars the footprint was read as (closed world rings) */
   bars: number[][][];
+  /** exit stairs the building's code program asks for that the plate could not place (0 or absent: all placed) */
+  stairsShort?: number;
 }
+
+/** The engine's code program for one building (fn_mf_building_code): the plate draws these, not its own defaults. */
+export interface FloorplateCode { exitStairs: number; elevator: boolean; elevatorCars?: number | null }
 
 export const UNIT_COLORS: Record<string, string> = {
   studio: '#C4B5FD', // violet
@@ -236,13 +241,14 @@ export function computeFloorplate(
   floors: number,
   holes: number[][][] = [],
   circulation?: Circulation | null,
+  code?: FloorplateCode | null,
 ): Floorplate {
   // the elevators against a stair, one core (owner, 12-08: "put the stairs next to the elevator, not try and jam a room
   // between"), unless the bar holds more homes with the elevators at its middle and homes between them and the stairs
   // (a strip too short for a home there, the jammed room, never holds more)
-  const beside = layoutFloorplate(coords, unitMix, floors, holes, circulation, true);
+  const beside = layoutFloorplate(coords, unitMix, floors, holes, circulation, true, code);
   if (!beside.grouped) return beside.plate;
-  const middle = layoutFloorplate(coords, unitMix, floors, holes, circulation, false);
+  const middle = layoutFloorplate(coords, unitMix, floors, holes, circulation, false, code);
   return middle.plate.units.length > beside.plate.units.length ? middle.plate : beside.plate;
 }
 
@@ -253,6 +259,7 @@ function layoutFloorplate(
   holes: number[][][],
   circulation: Circulation | null | undefined,
   besideStair: boolean,
+  code?: FloorplateCode | null,
 ): { plate: Floorplate; grouped: boolean } {
   let grouped = false;
   const plate = ((): Floorplate => {
@@ -267,7 +274,10 @@ function layoutFloorplate(
   // fn_mf_floor_fit uses the same test)
   const mixTemplateDepths = (unitMix ?? []).map(m => rules.templateMinDepthFt[m.type as HomeType]).filter((d): d is number => Number.isFinite(d));
   const minBankM = Math.max(rules.minBankDepthFt, mixTemplateDepths.length ? Math.min(...mixTemplateDepths) : 0) * 0.3048;
-  const bankWidthM = rules.elevatorHoistwayFt * 0.3048 * (dwellings > rules.dwellingsPerCar ? 2 : 1); // measured to the cars it holds
+  // measured to the cars it holds: the engine's car count for the structure where it gives one, else one per dwellingsPerCar
+  const cars = code?.elevatorCars != null && code.elevatorCars > 0 ? Math.round(code.elevatorCars) : (dwellings > rules.dwellingsPerCar ? 2 : 1);
+  const bankWidthM = rules.elevatorHoistwayFt * 0.3048 * cars;
+  const wantsElevator = (f: number) => (code ? code.elevator : f >= rules.elevatorMinStories);
   const empty: Floorplate = { units: [], cores: [], services: [], corridors: [], breezeways: [], bars: [] };
   if (!coords || coords.length < 4 || !unitMix || unitMix.length === 0) return empty;
 
@@ -352,7 +362,9 @@ function layoutFloorplate(
   }
   // This is a concept placement brief, not an egress or elevator count
   // calculation. Keep the building-wide intent independent of bar count.
-  const stairTarget=2;
+  // the engine's exit count where the plan carries its building code (IBC 1006.3.3/1006.3.4: one exit at three stories and
+  // four homes a floor or fewer, else two), so the plate and the engine agree; two otherwise
+  const stairTarget=code ? Math.max(0,Math.round(code.exitStairs)) : 2;
   const pocketKey=(r:Rect,side:number,a:number,b:number)=>[rects.indexOf(r),side,a,b].join(':');
   const candidates=rects.flatMap(r=>{
     if(!hasBanks(r))return [];
@@ -394,16 +406,18 @@ function layoutFloorplate(
   const stairPicks=candidates.filter(c=>selected.get(c.key)==='stair');
   if(stairPicks.length===2&&Math.hypot(stairPicks[0]!.x-stairPicks[1]!.x,stairPicks[0]!.y-stairPicks[1]!.y)<diagonal/3)
     for(const c of stairPicks)selected.delete(c.key);
+  // never more stairs than the building's exits
+  for(const c of candidates.filter(c=>selected.get(c.key)==='stair').slice(stairTarget))selected.delete(c.key);
   let inboardQuota=stairTarget-selected.size;
   const centerX=rects.reduce((sum,r)=>sum+(r.x1+r.x2)/2,0)/(rects.length||1);
   const centerY=rects.reduce((sum,r)=>sum+(r.y1+r.y2)/2,0)/(rects.length||1);
   // the elevators beside a stair, one core (owner, 12-08: "You would also probably put the stairs next to the elevator,
   // not try and jam a room between"): a pocket at a stair's junction first, then the one nearest the middle
   const stairJunctions=new Set(candidates.filter(c=>selected.get(c.key)==='stair').map(c=>c.junction));
-  const elevator=f>=rules.elevatorMinStories?candidates.filter(c=>!selected.has(c.key)&&c.width>=bankWidthM)
+  const elevator=wantsElevator(f)?candidates.filter(c=>!selected.has(c.key)&&c.width>=bankWidthM)
     .sort((a,b)=>Number(stairJunctions.has(b.junction))-Number(stairJunctions.has(a.junction))||Math.hypot(a.x-centerX,a.y-centerY)-Math.hypot(b.x-centerX,b.y-centerY)||b.width-a.width)[0]:undefined;
   if(elevator)selected.set(elevator.key,'elevator-bank');
-  let needsElevator=f>=rules.elevatorMinStories&&!elevator;
+  let needsElevator=wantsElevator(f)&&!elevator;
 
   const bars: number[][][] = [];
   const MAX_UNITS = 400;
@@ -678,7 +692,8 @@ function layoutFloorplate(
     // the typical floor keeps only tenant storage in a strip no home fits; the trash, electrical and mechanical rooms are
     // the ground floor's (owner, 12-09: "You also probably wouldn't need them on every floor"), named there
     .forEach(room=>{room.name='Resident storage';});
-  return { units, cores, services, corridors, breezeways, bars };
+  const stairsShort = Math.max(0, stairTarget - cores.filter(c => c.kind === 'stair').length);
+  return { units, cores, services, corridors, breezeways, bars, ...(stairsShort > 0 && units.length > 0 ? { stairsShort } : {}) };
   })();
   return { plate, grouped };
 }

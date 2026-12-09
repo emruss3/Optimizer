@@ -378,6 +378,9 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
       unitMix: mix ? mix.filter((m): m is { type: string; count: number; avgSqft: number } => typeof (m as { type?: unknown }).type === 'string' && num(m.count) != null && num((m as { avgSqft?: unknown }).avgSqft) != null) : null,
       housing,
       ...(use==='apartments'&&input.apartmentBrief?{apartmentBrief:input.apartmentBrief}:{}),
+      ...(use==='apartments'&&typeof p.engineExitStairs==='number'&&Number.isFinite(p.engineExitStairs)?{buildingCode:{
+        exitStairs:p.engineExitStairs as number, elevator:p.engineElevator===true,
+        elevatorCars:typeof p.engineElevatorCars==='number'&&Number.isFinite(p.engineElevatorCars)?p.engineElevatorCars as number:null}}:{}),
       ...(use==='apartments'&&Array.isArray(p.buriedWall3857)&&p.buriedWall3857.length?{buriedWallFt:(p.buriedWall3857 as number[][][]).map(l=>l.map(q=>frame.toFeet(q)))}:{}),
       ...(use==='apartments'&&Array.isArray(p.entryRoute3857)&&p.entryRoute3857.length>=2&&isEntryRouteKind(p.entryRouteKind)?{entryRoute:{
         path:(p.entryRoute3857 as number[][]).map(q=>frame.toFeet(q)), kind:p.entryRouteKind,

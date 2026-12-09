@@ -351,7 +351,7 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
     const ring = b.polygons.length === 1 ? b.polygons[0]?.[0] : undefined;
     if (b.use !== 'apartments' || !b.unitMix?.length || !ring) continue;
     const holes = (b.polygons[0] ?? []).slice(1).map(h => h.map(p => [p[0] * FT, p[1] * FT]));
-    const plate = computeFloorplate(ring.map(p => [p[0] * FT, p[1] * FT]), b.unitMix, Math.max(1,b.floors.value-b.parkingLevels), holes, b.apartmentBrief);
+    const plate = computeFloorplate(ring.map(p => [p[0] * FT, p[1] * FT]), b.unitMix, Math.max(1,b.floors.value-b.parkingLevels), holes, b.apartmentBrief, b.buildingCode);
     if (!plate.units.length) continue;
     const pt = (m: ArrayLike<number>) => P([(m[0] ?? 0) / FT, (m[1] ?? 0) / FT]).join(' ');
     const ringPath = (r: number[][]) => `M${r.map(pt).join('L')}Z`;
