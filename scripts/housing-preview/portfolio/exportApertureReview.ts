@@ -1,12 +1,25 @@
 /** Export current model coordinates for the independent Blender aperture probe. */
-import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { PORTFOLIO_PLACEMENT_DESIGNS } from '../../../src/features/site-plan/housing/portfolioPlacement';
 import { portfolioPlanForRevision, type StudyOpening } from '../../../src/features/site-plan/housing/portfolioFloorPlans';
 import { planWalls, portfolioMeasurement, type PlanWall } from '../../../src/features/site-plan/housing/portfolioMeasurement';
 
-const output=process.argv.slice(2).find(arg=>arg.endsWith('.json'));
-if (!output) throw Error('Usage: vite-node scripts/housing-preview/portfolio/exportApertureReview.ts OUTPUT.json');
-const all=PORTFOLIO_PLACEMENT_DESIGNS.map(home=>{
+const args=process.argv.slice(2);
+const [output,flag,slug,candidateRevision,mesh]=args;
+if (!output?.endsWith('.json') || (args.length!==1 && (args.length!==5 || flag!=='--candidate'))) {
+  throw Error('Usage: exportApertureReview.ts OUTPUT.json [--candidate SLUG REVISION MODEL.glb]');
+}
+const homes=flag
+  ? PORTFOLIO_PLACEMENT_DESIGNS.filter(h=>h.exteriorAsset?.slug===slug).map(h=>({
+      ...h, modelRevision:candidateRevision,
+      exteriorAsset:{...h.exteriorAsset!,sha256:createHash('sha256').update(readFileSync(mesh)).digest('hex')},
+    }))
+  : PORTFOLIO_PLACEMENT_DESIGNS;
+if (flag && (homes.length!==1 || !portfolioPlanForRevision(slug,candidateRevision))) {
+  throw Error(`Candidate ${slug} revision ${candidateRevision} has no registered plan`);
+}
+const all=homes.map(home=>{
   const asset=home.exteriorAsset!, revision=home.modelRevision??'1';
   const plan=portfolioPlanForRevision(asset.slug,revision)!;
   const takeoff=portfolioMeasurement(home)!;

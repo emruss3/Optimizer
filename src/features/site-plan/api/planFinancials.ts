@@ -19,6 +19,20 @@ export interface FinancialsUses {
   interest_reserve?: number; operating_deficit?: number; interest_paid_from_operations?: number; total_uses?: number; per_unit?: number;
   [k: string]: number | undefined;
 }
+export interface EngineBudgetLine {
+  line: string;
+  qty?: number;
+  qty_unit?: string;
+  rate?: number;
+  amount?: number;
+  input?: string;
+  category?: string;
+  cost_code?: string;
+  feature_id?: string;
+  source?: string;
+  basis?: string;
+  proxy?: boolean;
+}
 export interface FinancialsResult {
   available: true;
   version?: string;
@@ -47,7 +61,7 @@ export interface FinancialsResult {
     expenses?: Array<{ line: string; amount?: number; per_unit?: number }>;
     gross_potential_rent?: number; egi?: number; total_expenses?: number; noi?: number; noi_margin?: number; rent_basis?: string;
   };
-  budget?: Array<{ line: string; qty?: number; qty_unit?: string; rate?: number; amount?: number }>;
+  budget?: EngineBudgetLine[];
   options?: { hold_years?: number; refinance?: boolean };
   flags?: string[];
   house_pricing?: HousePricingBasis;

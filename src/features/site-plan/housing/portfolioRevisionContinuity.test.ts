@@ -14,6 +14,8 @@ describe('Middle Tennessee model publication continuity', () => {
     expect(latest).toBeGreaterThanOrEqual(3);
 
     for (let version = 1; version <= latest; version += 1) {
+      // Harpeth v6–v8 were working studies, never published as placements.
+      if (asset.slug === 'br02' && version >= 6 && version <= 8) continue;
       const revision = String(version);
       const pinned = findAuthoredHome(home.id, revision);
       expect(pinned?.exteriorAsset?.slug, `${asset.slug} v${version}`).toBe(asset.slug);

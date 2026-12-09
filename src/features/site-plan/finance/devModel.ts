@@ -26,7 +26,7 @@ export interface Program {
 export interface ModelValues {
   rent_studio: number; rent_1br: number; rent_2br: number; rent_3br: number;
   land: number; closing_pct: number; acq_fee_pct: number; city_fees: number;
-  hard_cost_psf: number; hard_contingency_pct: number; soft_pct: number; dev_fee_pct: number;
+  hard_cost_psf: number; sitework: number; hard_contingency_pct: number; soft_pct: number; dev_fee_pct: number;
   construction_months: number; absorption_units_per_month: number;
   vacancy: number; credit_loss_pct: number; bad_debt_pct: number; concession_months: number;
   other_income_per_occupied_unit: number; rent_growth: number; expense_growth: number;
@@ -52,7 +52,7 @@ export interface MonthRow {
 
 export interface Budget {
   land: number; closing: number; acqFee: number; cityFees: number;
-  hard: number; contingency: number; soft: number; devFee: number;
+  hard: number; sitework: number; contingency: number; soft: number; devFee: number;
   direct: number; loanCommitment: number; loanFee: number; carry: number; interestToStabilization: number; total: number;
 }
 
@@ -80,13 +80,26 @@ export interface ModelResult {
 
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
-/** Monthly IRR by bisection, annualized; NaN when there is no sign change */
+/** Tolerance in dollars for binary floating-point noise, not a cash-flow rounding rule. */
+export const CASH_NOISE = 1e-6;
+
+/** Monthly IRR by bisection, annualized; NaN without a material bracketed sign change. */
 export function irrAnnual(flows: number[]): number {
-  if (!flows.some(x => x > 0) || !flows.some(x => x < 0)) return NaN;
-  const npv = (r: number) => flows.reduce((acc, x, i) => acc + x / (1 + r) ** i, 0);
+  if (!flows.some(x => x > CASH_NOISE) || !flows.some(x => x < -CASH_NOISE)) return NaN;
+  let last = flows.length - 1;
+  while (Math.abs(flows[last]!) <= CASH_NOISE) last--;
+  // Scale negative-rate NPV by a positive common factor before evaluating.
+  // Trailing zeros are irrelevant to the root and must not cause underflow.
+  const npv = (r: number) => flows.reduce((acc, x, i) =>
+    Math.abs(x) <= CASH_NOISE ? acc : acc + x * (1 + r) ** (r < 0 ? last - i : -i), 0);
   let lo = -0.99, hi = 1;
-  if (npv(lo) * npv(hi) > 0) return NaN;
-  for (let i = 0; i < 200; i++) { const mid = (lo + hi) / 2; if (npv(mid) > 0) lo = mid; else hi = mid; }
+  const lowSign = Math.sign(npv(lo));
+  if (!Number.isFinite(lowSign) || lowSign === Math.sign(npv(hi))) return NaN;
+  for (let i = 0; i < 64; i++) {
+    const mid = (lo + hi) / 2;
+    if (Math.sign(npv(mid)) === lowSign) lo = mid;
+    else hi = mid;
+  }
   return (1 + (lo + hi) / 2) ** 12 - 1;
 }
 export const monthlyRate = (annual: number) => (1 + annual) ** (1 / 12) - 1;
@@ -98,12 +111,13 @@ export function leaseUpMonths(p: Program, v: Pick<ModelValues, 'absorption_units
 
 export function budgetOf(p: Program, v: ModelValues) {
   const hard = p.gsf * v.hard_cost_psf;
-  const contingency = hard * v.hard_contingency_pct;
-  const soft = hard * v.soft_pct;
-  const devFee = hard * v.dev_fee_pct;
+  const construction = hard + v.sitework;
+  const contingency = construction * v.hard_contingency_pct;
+  const soft = construction * v.soft_pct;
+  const devFee = construction * v.dev_fee_pct;
   const closing = v.land * v.closing_pct;
   const acqFee = v.land * v.acq_fee_pct;
-  const direct = v.land + closing + acqFee + v.city_fees + hard + contingency + soft + devFee;
+  const direct = v.land + closing + acqFee + v.city_fees + construction + contingency + soft + devFee;
   const loanCommitment = direct * v.loan_ltc;
   return { hard, contingency, soft, devFee, closing, acqFee, direct, loanCommitment, loanFee: loanCommitment * v.loan_fee_pct };
 }
@@ -123,7 +137,7 @@ export function runModel(p: Program, v: ModelValues): ModelResult {
   const appraised = b.direct * v.tax_appraisal_share_of_cost;
   const taxAnnual = appraised * v.assessment_ratio * v.tax_rate_per_100 / 100;
   const landTaxMonthly = v.land * v.assessment_ratio * v.tax_rate_per_100 / 100 / 12;
-  const verticalMonthly = (b.hard + b.contingency + b.soft + b.devFee) / C;
+  const constructionMonthly = (b.hard + v.sitework + b.contingency + b.soft + b.devFee) / C;
   const upfront = v.land + b.closing + b.acqFee + v.city_fees;
 
   // leased share after month m (continuous in m, so a fractional concession period works)
@@ -131,7 +145,7 @@ export function runModel(p: Program, v: ModelValues): ModelResult {
   const rows: MonthRow[] = [];
   let balance = 0;
   for (let m = 0; m <= X + 12; m++) {
-    const spend = m === 0 ? upfront : m <= C ? verticalMonthly : 0;
+    const spend = m === 0 ? upfront : m <= C ? constructionMonthly : 0;
     const loanFee = m === 0 ? b.loanFee : 0;
     const carry = m >= 1 && m <= C ? landTaxMonthly : 0;
     const open = m >= D;
@@ -194,7 +208,7 @@ export function runModel(p: Program, v: ModelValues): ModelResult {
 
   const wf = waterfall(months, v);
   const checks = [
-    { label: 'Direct cost equals the sum of its lines', ok: Math.abs(b.direct - (v.land + b.closing + b.acqFee + v.city_fees + b.hard + b.contingency + b.soft + b.devFee)) < 1, detail: 'land, closing, acquisition fee, city fees, hard cost, contingency, soft costs and developer fee' },
+    { label: 'Direct cost equals the sum of its lines', ok: Math.abs(b.direct - (v.land + b.closing + b.acqFee + v.city_fees + b.hard + v.sitework + b.contingency + b.soft + b.devFee)) < 1, detail: 'land, closing, acquisition fee, city fees, building, separate site construction, contingency, soft costs and developer fee' },
     { label: 'Every month of spend is funded', ok: months.every(r => r.spend + r.loanFee + r.carry <= r.draw + Math.max(0, -r.cf) + Math.max(0, r.noi) + 1e-6 || r.m === X), detail: 'loan draw plus equity covers each month' },
     { label: 'Loan drawn equals its share of direct cost', ok: Math.abs(payoff - b.direct * v.loan_ltc) < 1, detail: `${Math.round(payoff)} vs ${Math.round(b.direct * v.loan_ltc)}` },
     { label: 'Waterfall tiers add up to the cash distributed', ok: Math.abs(wf.tier1 + wf.tier2 + wf.tier3 - distributions) < 1, detail: 'tier 1 + tier 2 + tier 3 = distributions' },
@@ -204,7 +218,7 @@ export function runModel(p: Program, v: ModelValues): ModelResult {
   return {
     program: { ...p, totalUnits: units, netSfTotal: sum(UNIT_TYPES.map(t => (p.units[t] ?? 0) * (p.netSf[t] ?? 0))), avgRent, gprMonthly: gprBase },
     timeline: { construction: C, leaseUp: L, delivery: D, stabilization: S, exit: X },
-    budget: { land: v.land, closing: b.closing, acqFee: b.acqFee, cityFees: v.city_fees, hard: b.hard, contingency: b.contingency, soft: b.soft, devFee: b.devFee,
+    budget: { land: v.land, closing: b.closing, acqFee: b.acqFee, cityFees: v.city_fees, hard: b.hard, sitework: v.sitework, contingency: b.contingency, soft: b.soft, devFee: b.devFee,
       direct: b.direct, loanCommitment: b.loanCommitment, loanFee: b.loanFee, carry, interestToStabilization, total },
     rate,
     months: rows,

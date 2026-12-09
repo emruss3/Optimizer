@@ -16,6 +16,9 @@ from mathutils import Vector
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import lighting as light
+import portfolio_daylight
+
+rich_site = os.environ.get('PORTFOLIO_SITE_STYLE') == 'reference-daylight'
 
 directory, slug, *exact = sys.argv[sys.argv.index('--')+1:]
 folder = pathlib.Path(directory) / slug
@@ -140,7 +143,11 @@ for x,y,z,r in trees:
         X=x+q*light.cos(t);Y=y+q*light.sin(t);Z=z*light.rng.uniform(.51,1.03)
         light.taper((x+.09,y+.11,z*light.rng.uniform(.44,.71)),(X,Y,Z),.104,.023)
         light.leaves(X,Y,Z,r*(.47 if dogwood_v4 else .52),750 if dogwood_v4 else 690,.137 if dogwood_v4 else .113)
-light.finish_scene(scene,light.fields,rich=dogwood_v4)
+if rich_site:
+    portfolio_daylight.landscape(light,xmin,xmax,max(b[1][1] for b in bounds))
+light.finish_scene(scene,light.fields,rich=dogwood_v4 or rich_site)
+if rich_site:
+    portfolio_daylight.use_environment(scene,light)
 for ob in ([] if exact else nodes):
     if ob.data.materials and ob.data.materials[0].name=='roof':
         ob.data.materials[0]=mat('residential-shingle',(69,70,69))
@@ -152,7 +159,7 @@ for ob in ([] if exact else nodes):
             kk,*rgb=authored.groups()
             ob.data.materials[0]=mat(kk,tuple(map(int,rgb)))
 sun=bpy.data.lights.new('Daylight key','SUN')
-sun.energy=3.65 if dogwood_v4 else 2.55
+sun.energy=3.65 if dogwood_v4 else 3.05 if rich_site else 2.55
 sun.color=(1,.952,.895)
 sun.angle=.041 if dogwood_v4 else .052
 ob=bpy.data.objects.new('Daylight key',sun);scene.collection.objects.link(ob)
@@ -194,4 +201,5 @@ bpy.ops.render.render(write_still=True)
     'width': scene.render.resolution_x*scene.render.resolution_percentage//100,
     'height': scene.render.resolution_y*scene.render.resolution_percentage//100,
     'renderer': 'Blender Cycles',
+    'site_style': 'reference-daylight' if rich_site else 'catalog-daylight',
 }, indent=2)+'\n')

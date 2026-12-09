@@ -1,4 +1,5 @@
 import type { Workbook } from 'exceljs';
+import { CASH_NOISE } from './devModel';
 
 const STEPS = 64;
 
@@ -23,17 +24,21 @@ export function createWorkbookIrr(wb: Workbook) {
     // For negative rates multiply the NPV by a positive common factor so
     // the sign is unchanged and no power can overflow a long horizon.
     const j = `(COLUMN(${range})-COLUMN(INDEX(${range},1,1)))`;
-    const n = `(COLUMNS(${range})-1)`;
-    const npv = (rate: string) => `SUMPRODUCT(${range},(1+${rate})^IF(${rate}<0,${n}-${j},-${j}))`;
+    // Normalize to the last nonzero month, not the reserved worksheet horizon.
+    // Padding can otherwise underflow the low endpoint or even reverse its
+    // computed sign when the spreadsheet discards tiny products.
+    put(1, 3, `IFERROR(LOOKUP(2,1/(ABS(${range})>${CASH_NOISE}),${j}),0)`);
+    const n = addr(1, 3);
+    const npv = (rate: string) => `SUMPRODUCT(${range},--(ABS(${range})>${CASH_NOISE}),(1+${rate})^IF(${rate}<0,IF(${j}>${n},0,${n}-${j}),-${j}))`;
     put(2, 2, npv(addr(2, 0)));
     put(2, 3, npv(addr(2, 1)));
     for (let i = 3; i < STEPS + 3; i++) {
       const lo = addr(i - 1, 0), hi = addr(i - 1, 1), middle = `((${lo}+${hi})/2)`;
       put(i, 2, npv(middle));
-      put(i, 0, `IF(${addr(i, 2)}>0,${middle},${lo})`);
-      put(i, 1, `IF(${addr(i, 2)}>0,${hi},${middle})`);
+      put(i, 0, `IF(SIGN(${addr(i, 2)})=SIGN(${addr(2, 2)}),${middle},${lo})`);
+      put(i, 1, `IF(SIGN(${addr(i, 2)})=SIGN(${addr(2, 2)}),${hi},${middle})`);
     }
-    put(resultRow, 0, `IFERROR(IF(AND(MAX(${range})>0,MIN(${range})<0,SIGN(${addr(2, 2)})*SIGN(${addr(2, 3)})<=0),(1+AVERAGE(${addr(STEPS + 2, 0)}:${addr(STEPS + 2, 1)}))^12-1,"n/a"),"n/a")`);
+    put(resultRow, 0, `IFERROR(IF(AND(MAX(${range})>${CASH_NOISE},MIN(${range})<-${CASH_NOISE},SIGN(${addr(2, 2)})*SIGN(${addr(2, 3)})<=0),(1+AVERAGE(${addr(STEPS + 2, 0)}:${addr(STEPS + 2, 1)}))^12-1,"n/a"),"n/a")`);
     const ref = `'IRR Calculation'!${addr(resultRow, 0)}`;
     sources.set(range, ref);
     return ref;

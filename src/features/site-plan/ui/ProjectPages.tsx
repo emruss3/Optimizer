@@ -20,7 +20,7 @@ import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
 import { financialsReasonText, FINANCIALS_NO_SESSION, landText, pct, readFlag, usd, type Financials, type FinancialsOptions, type FinancialsResult, type PlanLandValue } from '../api/planFinancials';
 import {
   OM_AUDIENCES,
-  OM_AUDIENCE_DETAIL,
+  OM_AUDIENCE_DETAIL, OM_SALE_AUDIENCE_DETAIL,
   OM_AUDIENCE_LABEL,
   type OmAudience,
 } from '../om/audiences';
@@ -1021,11 +1021,13 @@ export const DocumentsPage: React.FC<{
   choices: ExportChoice[];
   blocked: string | null;
   /** Builds and downloads an audience OM PPTX from this revision. */
+  underwritingHold?: string | null;
   onGenerateOmDeck?: (audience: OmAudience) => Promise<OmDeckModel | void>;
   /** Same input the PPTX uses — drives the Callington-styled preview. */
   buildOmDeckInput?: (audience: OmAudience) => OmDeckInput;
   onFreezePreview?: () => void;
   omReady?: boolean;
+  forSale?: boolean;
   omBlockedReason?: string | null;
   /** True while this project's pictures for the deck (model views, maps) are still being taken. */
   omMediaBusy?: boolean;
@@ -1039,7 +1041,7 @@ export const DocumentsPage: React.FC<{
   stillDataUrl?: string | null;
 }> = ({
   address, schemeName, revision, saved, parts, planSvg, choices, blocked,
-  onGenerateOmDeck, buildOmDeckInput, onFreezePreview, omReady = false, omBlockedReason = null, omMediaBusy = false, omModelUnavailable = false, omModelPartial = false, onRetryOmModel, omImpressions, workbook,
+  onGenerateOmDeck, buildOmDeckInput, onFreezePreview, forSale = false, omReady = false, omBlockedReason = null, omMediaBusy = false, omModelUnavailable = false, omModelPartial = false, onRetryOmModel, omImpressions, workbook, underwritingHold,
   stillDataUrl = null,
 }) => {
   const set = choices.find(c => c.key === 'set');
@@ -1050,7 +1052,7 @@ export const DocumentsPage: React.FC<{
   const [omGaps, setOmGaps] = useState<string[] | null>(null);
   const [omPreviewOpen, setOmPreviewOpen] = useState(false);
 
-  const omWhy = omBlockedReason ?? (!onGenerateOmDeck ? 'OM export is not wired for this revision.' : null);
+  const omWhy = omBlockedReason ?? (audience !== 'ic' ? underwritingHold : null) ?? (!onGenerateOmDeck ? 'OM export is not wired for this revision.' : null);
   const canOm = !!onGenerateOmDeck && omReady && !omWhy && !omBusy;
   const previewModel = useOmPreviewModel(buildOmDeckInput, audience);
   const openPreview = () => { onFreezePreview?.(); setOmPreviewOpen(true); };
@@ -1127,7 +1129,7 @@ export const DocumentsPage: React.FC<{
             </select>
             <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-500" />
           </div>
-          <p className="mt-1.5 text-[13px] text-gray-600" data-testid="documents-om-audience-detail">{OM_AUDIENCE_DETAIL[audience]}</p>
+          <p className="mt-1.5 text-[13px] text-gray-600" data-testid="documents-om-audience-detail">{(forSale ? OM_SALE_AUDIENCE_DETAIL : OM_AUDIENCE_DETAIL)[audience]}</p>
           <p className="mt-2 text-[14px] text-gray-600">{schemeName} · {saved ? 'Saved' : 'Draft'} revision{revision ? <span className="font-mono"> {revision}</span> : null}</p>
           <div className="mx-auto mt-3 w-full max-w-[22rem]">
             {omBusy ? (
@@ -1172,9 +1174,10 @@ export const DocumentsPage: React.FC<{
             <p className="mt-2 text-center text-[13px] text-gray-500" data-testid="documents-om-media-busy">Taking this project’s views and maps for the deck…</p>
           )}
           <p className="mt-3 text-sm text-gray-700">
-            Builds a PPTX investment deck from this revision’s plan and proforma, with views of its 3D model and maps of its location.
-            The preview uses the same Callington layout, type, and colors as the download.
-            Figures are model output and preliminary — not verified SP, G3/G4, or photoreal.
+            {forSale
+              ? 'Builds a for-sale deck from this layout and the selected rolling proforma. If pricing is incomplete, the deck shows the design without projections.'
+              : 'Builds an investment deck from this revision’s plan and proforma, with views of its 3D model and maps of its location.'}{' '}
+            Preview, print PDF and PowerPoint share the same slide layout. Figures and designs are preliminary.
           </p>
           {omImpressions && <OmImpressionsPanel {...omImpressions} disabled={omBusy} />}
           {omWhy && <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-900" data-testid="documents-om-blocked">{omWhy}</p>}

@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { render, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
 import { PORTFOLIO_FLOOR_PLANS, type StudyFloor } from './portfolioFloorPlans';
@@ -20,6 +20,22 @@ describe('physical walls in portfolio plan views',()=>{
     expect(container.querySelector('[data-between="Dining / Bedroom"] [aria-label="Hinged door"]')).toBeTruthy();
     const outer=container.querySelector('[aria-label="Exterior walls"]')!;
     expect(outer.querySelectorAll('line')).toHaveLength(4);
+  });
+
+  it('places the street at the bottom without mirroring text or changing opening coordinates', () => {
+    const floor: StudyFloor={
+      label:'Main',shell:[[0,0,20,16]],openings:[{ kind:'window',x1:3,x2:7,y:0 }],
+      rooms:[['Front study',[0,0,20,8],'day'],['Rear lounge',[0,8,20,16],'day']],links:[],
+    };
+    const {container}=render(<PortfolioPlanDiagram name="Display orientation" floor={floor} />);
+    const {getByText,getByTestId}=within(container);
+    const geometry=getByTestId('street-bottom-geometry');
+    expect(geometry.getAttribute('transform')).toBe('translate(0 16) scale(1 -1)');
+    expect(geometry.querySelector('line[x1="3"][x2="7"][y1="0"]')).not.toBeNull();
+    expect(Number(getByText('STREET FRONT').getAttribute('y'))).toBeGreaterThan(16);
+    expect(Number(getByText('Front study').getAttribute('y'))).toBeGreaterThan(Number(getByText('Rear lounge').getAttribute('y')));
+    expect(getByText('Front study').closest('[data-testid]')).toBeNull();
+    expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('-3 -3 26 24');
   });
 
   it('keeps shared service walls and supports a cased but not full-width passage',()=>{

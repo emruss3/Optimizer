@@ -219,7 +219,7 @@ export const FinancialsV5: React.FC<{
 
       <Kpis r={model} hold={values.hold_years} />
 
-      {tab === 'Summary' && <LandAcquisition limit={limit?.supported ? limit.land : null} target={`${mult(values.target_value_to_cost)} value / cost`}
+      {tab === 'Summary' && <LandAcquisition limit={limit?.supported ? limit.land : null} target={`${mult(values.target_value_to_cost)} value / cost target`}
         price={values.land} ask={overrides.askingPrice} locked={isOverridden('land')} homes={units}
         onAsk={askingPrice => setOverrides(o => ({ ...o, askingPrice }))} onLock={price => setValue('land', price)} onReset={() => resetValue('land')} />}
       {tab === 'Summary' && overrides.purchasePrice !== undefined && <details className="px-4 text-sm">
@@ -367,7 +367,7 @@ const Kpis: React.FC<{ r: ModelResult; hold: number }> = ({ r, hold }) => (
       ['Total development cost', mm(r.budget.total), `${usd(r.budget.total / Math.max(1, r.program.totalUnits))} / unit`],
       ['Stabilized NOI', mm(r.stabilized.noi), 'Annual · untrended'],
       ['Yield on cost', pc(r.returns.yieldOnCost, 2), 'Stabilized NOI / total cost'],
-      ['Levered IRR', pc(r.returns.irr), `${hold}-year hold after construction · before promote`],
+      ['Levered IRR', Number.isFinite(r.returns.irr) ? pc(r.returns.irr) : 'No modeled IRR', Number.isFinite(r.returns.irr) ? `${hold}-year hold after construction · before promote` : 'No rate bracketed by the modeled cash flows'],
       ['Peak equity', mm(r.returns.peakEquity), `${mult(r.returns.multiple)} equity multiple`],
     ] as const).map(([k, v, s]) => (
       <div key={k} className="p-4"><div className="text-[13px] text-gray-600">{k}</div><div className="text-[28px] font-semibold tabular-nums text-gray-900">{v}</div><div className="text-[12px] text-gray-500">{s}</div></div>
@@ -429,15 +429,17 @@ const SummaryView: React.FC<{ all: Array<{ c: CaseName; v: ModelValues; r: Model
         <div className="flex gap-4 text-[12px] text-gray-600"><span className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-sm bg-gray-400" />Equity outflow</span><span className="flex items-center gap-1.5"><i className="inline-block h-2 w-2 rounded-sm bg-blue-600" />Net inflow</span></div>
         <div className="mt-2 flex justify-between border-t border-gray-100 pt-2 text-[12px] text-gray-500"><span>First delivery · month {r.timeline.delivery}</span><span>Stabilization · month {r.timeline.stabilization}</span><span>Exit · month {r.timeline.exit}</span></div>
       </Card>
-      <Card title="Reconciliation to the engine's screen" subtitle="The plan list and the Overview price plans with the engine's annual screen (fin_v3). This model is monthly and adds the lines the screen leaves out.">
+      <details className="rounded-lg border border-gray-200 bg-white p-3">
+        <summary className="cursor-pointer text-sm font-semibold">Compare with the reference-only annual screen</summary>
+        <Card title="Different underwriting bases" subtitle="The engine's annual screen is not the selected monthly case and is not carried into its exports.">
         <Table testid="fin5-reconcile" cols={['', 'This model', 'Engine screen']} rows={[
           ['Total development cost', mm(r.budget.total), mm(fin.uses?.total_uses ?? NaN)],
           ['Stabilized NOI', mm(r.stabilized.noi), mm(fin.revenue?.stabilized_noi ?? NaN)],
           ['Sale value', mm(r.exit.gross), mm(fin.revenue?.sale_value ?? NaN)],
           ['Levered IRR', pc(r.returns.irr), pc(fin.returns?.irr_annual ?? NaN)],
         ]} />
-        <p className="mt-2 text-[12.5px] text-gray-600">Differences: this model carries a hard-cost contingency, closing costs and an acquisition fee, draws the loan pro rata with interest paid monthly, and leases up from the absorption rate. The engine screen budgets financing as a share of hard cost.</p>
-      </Card>
+        <p className="mt-2 text-[12.5px] text-gray-600">The detailed case also applies closing costs, contingencies and monthly loan draws, interest and lease-up. Differences may include acquisition price, timing and inputs. Compare the cost lines before interpreting the result.</p>
+      </Card></details>
     </>
   );
 };
@@ -532,13 +534,16 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
   return (
     <>
       <Card title="Project uses" subtitle="Every line is a formula over the inputs below; the total reconciles to Financing & Carry and the monthly cash flow." testid="fin5-uses">
-        <Table cols={['Project uses', 'Cost', '$ / unit']} sumRows={[11]} rows={[
+        <Table cols={['Project uses', 'Cost', '$ / unit']} sumRows={[12]} rows={[
           ['Land', b.land], ['Closing costs', b.closing], ['Acquisition fee', b.acqFee], ['Permits, capacity and taps', b.cityFees],
-          [`Hard cost (${n0(r.program.gsf)} GSF × $${n0(values.hard_cost_psf, 2)})`, b.hard], ['Hard cost contingency', b.contingency], ['Soft costs and design', b.soft], ['Developer fee', b.devFee],
+          [`${basis.inputs.hard_cost_psf.label} (${n0(r.program.gsf)} GSF × $${n0(values.hard_cost_psf, 2)})`, b.hard], ['Separate site construction', b.sitework], ['Hard cost contingency', b.contingency], ['Soft costs and design', b.soft], ['Developer fee', b.devFee],
           ['Pre-opening land tax carry', b.carry], ['Loan origination fee', b.loanFee], ['Interest to stabilization', b.interestToStabilization], ['Total development cost', b.total],
         ].map(([l, v]) => [l as string, usd(v as number), usd((v as number) / Math.max(1, r.program.totalUnits))])} />
       </Card>
-      <Card title="Budget detail" subtitle="Hard and soft costs line by line. Click a group to open it; edit any line and the case's hard cost per GSF or soft-cost share follows." testid="fin5-budget-detail-card">
+      {!!basis.costLedger.issues.length && <Card title="Budget basis needs review" testid="fin5-budget-evidence">
+        <ul className="list-disc space-y-1 pl-5 text-sm text-amber-950">{basis.costLedger.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul>
+      </Card>}
+      <Card title="Budget detail" subtitle="The building and soft-cost templates are editable allocations. A separate site takeoff is shown below." testid="fin5-budget-detail-card">
         <BudgetDetail hardTotal={b.hard} softTotal={b.soft} contingency={b.contingency} devFee={b.devFee} gsf={r.program.gsf} units={r.program.totalUnits} edits={budgetEdits} onEdit={onBudgetEdit} />
       </Card>
       <Card title="Acquisition, construction and soft costs">
@@ -547,9 +552,15 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
           <CellField value={r.program.gsf} source={pc_.plan.gsf} edited={pc_.edits.gsf != null} label="Gross building area (GSF)" testid="fin5-gsf" width="w-28" onSet={v => pc_.setGsf(v)} onReset={() => pc_.setGsf(null)} />
           <span className="text-[12px] text-gray-500">GSF · from the plan unless edited; hard cost is GSF × the $/GSF below, for every case</span>
         </div>
-        {rows(['land', 'closing_pct', 'acq_fee_pct', 'hard_cost_psf', 'hard_contingency_pct', 'soft_pct', 'dev_fee_pct', 'construction_months', 'city_fees'], {
-          land: usd(b.land), closing_pct: usd(b.closing), acq_fee_pct: usd(b.acqFee), hard_cost_psf: usd(b.hard), hard_contingency_pct: usd(b.contingency), soft_pct: usd(b.soft), dev_fee_pct: usd(b.devFee), city_fees: usd(b.cityFees),
+        {rows(['land', 'closing_pct', 'acq_fee_pct', 'hard_cost_psf', 'sitework', 'hard_contingency_pct', 'soft_pct', 'dev_fee_pct', 'construction_months', 'city_fees'], {
+          land: usd(b.land), closing_pct: usd(b.closing), acq_fee_pct: usd(b.acqFee), hard_cost_psf: usd(b.hard), sitework: usd(b.sitework), hard_contingency_pct: usd(b.contingency), soft_pct: usd(b.soft), dev_fee_pct: usd(b.devFee), city_fees: usd(b.cityFees),
         })}
+      </Card>
+      <Card title="Separate site construction" subtitle="Detail behind the selected site budget. Costs are drawn during construction, not charged as fees." testid="fin5-sitework">
+        <Table cols={['Cost item', 'Quantity', 'Amount']} rows={basis.costLedger.siteLines.map(line => [
+          line.line, line.qty != null ? `${n0(line.qty, 1)} ${line.qty_unit ?? ''}` : '—', usd(line.amount),
+        ])} />
+        {!basis.costLedger.siteLines.length && <p className="text-sm text-gray-600">No separate itemized site figures on this basis.</p>}
       </Card>
       <Card title="Permits, capacity and taps" subtitle="Metro Nashville fee schedule (cost.fee_schedule), priced on the plan by the engine. Edit the total above to change it for this case." testid="fin5-fees">
         <Table cols={['Fee', 'Quantity', 'Rate', 'Amount']} sumRows={[basis.feeLines.length]} rows={[...basis.feeLines.map(f => [f.line, f.qty != null ? `${n0(f.qty, f.qty < 10 ? 0 : 0)} ${f.qty_unit ?? ''}` : '', f.rate != null ? (f.rate < 1 ? pc(f.rate) : usd(f.rate)) : '', usd(f.amount)]),

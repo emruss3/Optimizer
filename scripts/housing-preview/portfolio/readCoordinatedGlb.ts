@@ -6,10 +6,11 @@ const ft=.3048;
 type Vec3=readonly [number,number,number];
 type AreaUse='conditioned'|'garage'|'service';
 type NodeExtras={areaUse?:AreaUse;floor?:number;opening?:number;openingKind?:string;wallSide?:string};
+type DetailedAperture={floor:number;opening:number;openingKind:string;wallSide:string;min:Vec3;max:Vec3};
 type Node={name:string;mesh?:number;extras?:NodeExtras;matrix?:number[];transform?:number[];translation?:number[];rotation?:number[];scale?:number[];children?:number[]};
 type Glb={
   scene?:number;
-  scenes:{nodes:number[];extras?:{coordinatedPlanFingerprint?:string;stories?:number;conditionedSf?:number;garageSf?:number}}[];
+  scenes:{nodes:number[];extras?:{coordinatedPlanFingerprint?:string;stories?:number;conditionedSf?:number;garageSf?:number;detailedApertures?:string}}[];
   nodes:Node[];
   meshes:{primitives:{attributes:{POSITION:number}}[]}[];
   accessors:{bufferView:number;byteOffset?:number;count:number;type:string;componentType:number}[];
@@ -60,9 +61,11 @@ export function readCoordinatedGlb(bytes:Buffer) {
   if(floors.some(f=>f.z===undefined)||slabs.some(s=>s.floor===undefined||s.floor>=floors.length)) {
     throw Error('Mesh floor geometry is missing');
   }
+  const detailed:DetailedAperture[]=provenance.detailedApertures ? JSON.parse(provenance.detailedApertures) : [];
+  const apertures=[...meshes.filter(m=>m.openingKind!==undefined),...detailed];
+  if(new Set(apertures.map(a=>`${a.floor}:${a.opening}`)).size!==apertures.length) throw Error('Duplicate mesh aperture');
   return {
-    provenance,floors,meshes,
-    apertures:meshes.filter(m=>m.openingKind!==undefined),
+    provenance,floors,meshes,apertures,
     meshSha256:createHash('sha256').update(bytes).digest('hex'),
   };
 }

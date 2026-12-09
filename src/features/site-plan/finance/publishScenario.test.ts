@@ -64,14 +64,16 @@ describe('Mt View publication regression', () => {
   it('publishes the rolling townhome case without making up a rental hold or a sources total', async () => {
     const { revision, program } = capture.townhome;
     const specs = forSaleSpecs(HEIMAN_FIN, HEIMAN_SRC, program.units, 'th');
-    const { values } = forSaleCase(specs, { price_per_home: 355_000 });
+    const { values, limit } = forSaleCase(specs, { price_per_home: 355_000 });
     const result = runForSale(values);
     const f = publishForSale(HEIMAN_FIN, values, result);
     expect(f.units).toBe(30);
     expect(f.revenue?.net_sales).toBe(result.totals.netSales);
     expect(f.sources).toBeUndefined();
     expect(f.by_year?.reduce((n, y) => n + (y.closings ?? 0), 0)).toBe(30);
-    const { buffer, model } = await omDeckArrayBuffer({ ...parcel, program, revision, financials: f });
+    const { buffer, model } = await omDeckArrayBuffer({ ...parcel, program, revision, financials: f, productKind: 'th',
+      saleCase: { values, result, supportedLand: limit, askingPrice: null, landBasis: 'Modeled basis',
+        resaleSource: 'Edited sale assumption.' } });
     expect(model.fileStem).toContain(`-rev-${revision}`);
     const pptx = await JSZip.loadAsync(buffer);
     const overview = await pptx.file('ppt/slides/slide2.xml')!.async('string');

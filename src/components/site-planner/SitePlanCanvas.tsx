@@ -124,6 +124,10 @@ function drawSheetText(
   ctx.restore();
 }
 
+export interface PedestrianDrawing {
+  walks: { id: string; kind: 'entry' | 'frontage' | 'public'; rings: [number, number][][] }[];
+  entries: { id: string; at: [number, number]; connected: boolean; reason: string }[];
+}
 interface SitePlanCanvasProps {
   elements: Element[];
   selectedElements: Set<string>;
@@ -160,6 +164,9 @@ interface SitePlanCanvasProps {
   topo?: ParcelTopoView | null;
   /** The grading plan in the canvas frame: proposed contours (solid), finished floors, retaining walls and slope
    *  arrows, from the same graded surface as the Grading view. With it on, existing contours are drawn dashed. */
+  analysis?: boolean;
+  editing?: boolean;
+  walking?: PedestrianDrawing | null;
   grading?: import('../../features/site-plan/render3d/gradingOverlay').GradingOverlay | null;
   cameraView?: { at: [number, number]; target: [number, number]; label: string } | null;
   /** Civil-sheet callouts: stations, spot grades, R.O.W. / alley / radius. */
@@ -199,6 +206,9 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
   neighbors = null,
   topo = null,
   grading = null,
+  analysis = true,
+  editing = true,
+  walking = null,
   cameraView = null,
   annotations = NO_ANNOTATIONS,
   sheet = null,
@@ -1360,9 +1370,9 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
       ctx.moveTo(ring[0][0], ring[0][1]);
       for (let i = 1; i < ring.length; i++) ctx.lineTo(ring[i][0], ring[i][1]);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(241, 245, 249, 0.75)';
+      ctx.fillStyle = analysis ? 'rgba(241, 245, 249, 0.75)' : 'rgba(241, 245, 249, 0.38)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(203, 213, 225, 0.9)';
+      ctx.strokeStyle = analysis ? 'rgba(203, 213, 225, 0.9)' : 'rgba(203, 213, 225, 0.45)';
       ctx.lineWidth = 1 / zoom;
       ctx.stroke();
     }
@@ -1374,14 +1384,14 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
       ctx.moveTo(ring[0][0], ring[0][1]);
       for (let i = 1; i < ring.length; i++) ctx.lineTo(ring[i][0], ring[i][1]);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+      ctx.fillStyle = analysis ? 'rgba(226, 232, 240, 0.85)' : 'rgba(226, 232, 240, 0.35)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.8)';
+      ctx.strokeStyle = analysis ? 'rgba(148, 163, 184, 0.8)' : 'rgba(148, 163, 184, 0.4)';
       ctx.lineWidth = 1 / zoom;
       ctx.stroke();
     }
     ctx.restore();
-  }, [neighbors, processedGeometry]);
+  }, [neighbors, processedGeometry, analysis]);
 
   // Perimeter landscape strip + street trees along the classified front
   // edge(s), plus a curb-cut apron where the drive meets the street — the
@@ -2040,14 +2050,14 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
     }
 
     // Render buildable envelope (subtle background)
-    if (buildableEnvelope) {
+    if (buildableEnvelope && analysis) {
       renderBuildableEnvelope(ctx, buildableEnvelope, viewport.zoom);
     }
 
     // Neighborhood first (bottom of the stack), then landscape, then the plan
     renderNeighbors(ctx, viewport.zoom);
     // Perimeter planting + street trees sit under the plan elements
-    renderLandscape(ctx, viewport.zoom);
+    if (analysis) renderLandscape(ctx, viewport.zoom);
 
     // The z-order CONTRACT (PLAN_Z_ORDER in planRendering.ts): every path —
     // server plan, worker fallback, degraded defaults — renders through this
@@ -2061,7 +2071,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
       renderElement(ctx, element, isSelected, isHovered, viewport.zoom);
 
       // Unit ticks + corridor line make buildings read as apartments
-      if (element.type === 'building') {
+      if (element.type === 'building' && (analysis || isSelected)) {
         renderBuildingDetail(ctx, element, viewport.zoom);
       }
       // First-floor wall below grade (engine): the wall line with ticks on the ground side, so the plan shows why the
@@ -2148,14 +2158,14 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
 
       // Selected buildings get square resize handles; other shapes keep
       // round vertex-editing handles.
-      if (isSelected && element.type === 'building') {
+      if (editing && isSelected && element.type === 'building') {
         renderResizeHandles(ctx, element, viewport.zoom);
-      } else if (isSelected) {
+      } else if (editing && isSelected) {
         renderVertexHandles(ctx, element, isSelected, isVertexEditing, selectedVertex, viewport.zoom);
       }
 
       // Render rotation handle if single element selected
-      if (isSelected && selectedElements.size === 1) {
+      if (editing && isSelected && selectedElements.size === 1) {
         const center = ElementService.calculateElementCenter(element);
         const bounds = ElementService.getElementBounds(element);
         const handleDistance = 30 / viewport.zoom;
@@ -2168,13 +2178,45 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
     // Existing contours over the plan, under every callout (a civil sheet
     // screens existing conditions across the whole drawing).
     renderTopo(ctx, viewport.zoom);
+
     renderGrading(ctx, viewport.zoom);
+    if (walking) {
+      ctx.save();
+      ctx.lineWidth = 1.2 / viewport.zoom;
+      for (const w of walking.walks) {
+        ctx.beginPath();
+        for (const r of w.rings) {
+          if (!r[0]) continue;
+          ctx.moveTo(...r[0]);
+          for (const p of r.slice(1)) ctx.lineTo(...p);
+          ctx.closePath();
+        }
+        ctx.fillStyle = w.kind === 'entry' ? '#99f6e4' : '#f8fafc';
+        ctx.strokeStyle = w.kind === 'entry' ? '#0f766e' : '#64748b';
+        ctx.fill('evenodd');
+        ctx.stroke();
+      }
+      for (const e of walking.entries) {
+        const r = 4 / viewport.zoom;
+        ctx.fillStyle = e.connected ? '#0f766e' : '#b45309';
+        ctx.strokeStyle = '#fff';
+        ctx.beginPath();
+        if (e.connected) ctx.arc(...e.at, r, 0, 2 * Math.PI);
+        else {
+          const [x,y] = e.at;
+          ctx.moveTo(x,y+r*1.4); ctx.lineTo(x-r,y-r); ctx.lineTo(x+r,y-r); ctx.closePath();
+        }
+        ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
 
     // Per-bay stall counts over every element (a bay's label must never sit
     // under the building drawn after it); the held-out greenway is hatched and
     // named in the same pass so a lot or a street drawn later never hides it.
     for (const element of sortedElements) {
-      if (element.type === 'parking' || element.type === 'parking-bay') {
+      if ((analysis || selectedElements.has(element.id)) && (element.type === 'parking' || element.type === 'parking-bay')) {
         renderBayCount(ctx, element, viewport.zoom);
       }
       if (element.type === 'greenspace') {
@@ -2188,7 +2230,7 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
     }
 
     // Color-coded front/side/rear edges with setback labels
-    renderEdgeSetbacks(ctx, viewport.zoom);
+    if (analysis) renderEdgeSetbacks(ctx, viewport.zoom);
 
     // Render building labels on top of everything
     if (showLabels) {
@@ -2232,13 +2274,13 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
 
     // Screen-space chrome (after the world transform is popped)
     renderScaleBar(ctx, viewport.zoom, canvas.width / dpr, canvas.height / dpr);
-    renderLegend(ctx, canvas.height / dpr, elements.some(e => e.type === 'other'));
+    if (analysis) renderLegend(ctx, canvas.height / dpr, elements.some(e => e.type === 'other'));
     renderNorthArrow(ctx, canvas.width / dpr);
     renderTitleBlock(ctx, viewport.zoom, canvas.width / dpr);
     if (draftMode) {
       renderDraftWatermark(ctx, canvas.width / dpr, canvas.height / dpr);
     }
-  }, [elements, selectedElements, viewport.zoom, viewport.panX, viewport.panY, processedGeometry, buildableEnvelope, isVertexEditing, selectedVertex, measurementState, gridState, hoveredElement, showLabels, draftMode, renderParcelBoundary, renderBuildableEnvelope, renderEdgeSetbacks, renderElement, renderBuildingDetail, renderBayCount, renderGreenwayCallout, renderDimensions, renderScaleBar, renderLegend, renderNorthArrow, renderDraftWatermark, renderNeighbors, renderLandscape, renderZoneLabel, renderParkingStripes, renderVertexHandles, renderResizeHandles, renderRotationHandle, renderGrid, renderMeasurement, renderElementLabel, renderTopo, renderGrading, renderAnnotations, renderLotTag, renderTitleBlock, cameraView]);
+  }, [analysis, editing, walking, elements, selectedElements, viewport.zoom, viewport.panX, viewport.panY, processedGeometry, buildableEnvelope, isVertexEditing, selectedVertex, measurementState, gridState, hoveredElement, showLabels, draftMode, renderParcelBoundary, renderBuildableEnvelope, renderEdgeSetbacks, renderElement, renderBuildingDetail, renderBayCount, renderGreenwayCallout, renderDimensions, renderScaleBar, renderLegend, renderNorthArrow, renderDraftWatermark, renderNeighbors, renderLandscape, renderZoneLabel, renderParkingStripes, renderVertexHandles, renderResizeHandles, renderRotationHandle, renderGrid, renderMeasurement, renderElementLabel, renderTopo, renderGrading, renderAnnotations, renderLotTag, renderTitleBlock, cameraView]);
 
   // Handle mouse move for hover detection
   const handleMouseMoveInternal = useCallback((event: React.MouseEvent<HTMLCanvasElement>) => {

@@ -47,6 +47,7 @@ try {
   await page.mouse.wheel(0,-740);
   await page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   await viewport.screenshot({path:join(out,'mt-view-court-close.png'),timeout});
+  if (!await t('camera-turn-right').isVisible()) await page.getByText('Orbit tools', {exact:true}).click({timeout});
   await t('camera-turn-right').click({timeout});
   await t('camera-turn-right').click({timeout});
   await page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));

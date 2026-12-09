@@ -28,22 +28,23 @@ def pptx_text(deck, pages):
             raise ValueError(f"Expected {pages} PPTX slides, got {len(slides)}")
         return [
             [n.text for n in ElementTree.fromstring(pptx.read(f"ppt/slides/slide{i}.xml")).iter(DRAWING_TEXT) if n.text]
-            for i in (1, 2, pages)
+            for i in range(1, pages + 1)
         ]
 
 
 def displayed_dollars(value):
-    match = re.fullmatch(r"\$([\d,.]+)([KM]?)", value)
+    match = re.fullmatch(r"\$([\d,.]+)([KM]?)", value.removeprefix('(').removesuffix(')'))
     if not match:
         raise ValueError(f"Expected a dollar amount on the exported slide, got {value!r}")
     number, suffix = match.groups()
     scale = {"": 1, "K": 1000, "M": 1000000}[suffix]
     number = Decimal(number.replace(",", ""))
-    return number * scale, Decimal(10) ** number.as_tuple().exponent * scale / 2
+    return (-number if value.startswith("(") else number) * scale, Decimal(10) ** number.as_tuple().exponent * scale / 2
 
 
 def check_pptx(deck, pdf_cover, pdf_last, revision, pages, receipt, rental, metrics, cost, irr, units):
-    cover, overview, last = pptx_text(deck, pages)
+    content = pptx_text(deck, pages)
+    cover, overview, last = content[0], content[1], content[-1]
     cover_text = " ".join(cover)
     for stamp in (revision, receipt):
         if stamp not in cover_text or stamp not in pdf_cover:
@@ -58,17 +59,24 @@ def check_pptx(deck, pdf_cover, pdf_last, revision, pages, receipt, rental, metr
         start = tokens.index(label) + 1
         return tokens[start:start + count]
 
-    def dollars(label, expected):
-        value, precision = displayed_dollars(after(label)[0])
+    def dollars(label, expected, tokens=overview):
+        value, precision = displayed_dollars(after(label, tokens=tokens)[0])
         if abs(value - Decimal(str(expected))) > precision:
             raise ValueError(f"PPTX {label} is {value}, does not match {expected} at published precision")
 
-    irr_label = "Deal IRR, before promote" if rental else "Levered deal IRR"
-    irr_value = after(irr_label)[0].replace("−", "-")
+    irr_label = "Deal IRR, before promote" if rental else "Levered deal IRR / LP IRR"
+    irr_value = after(irr_label)[0].replace("−", "-").split(" / ")[0]
     if (irr is None and irr_value != "—") or (irr is not None and irr_value != f"{irr:.1%}"):
         raise ValueError(f"PPTX {irr_label} does not match the recalculated IRR")
-    if units is not None and after("Units" if rental else "Homes priced")[0] != f"{units:,}":
-        raise ValueError("PPTX program does not have the expected number of homes")
+    unit_label = "Units" if rental else ("Townhomes priced" if "Townhomes priced" in overview else "Homes priced")
+    if units is not None:
+        expected = f"{units:,}"
+        # Rental uses a label/value row. The neighborhood uses a value/label KPI tile.
+        units_match = after(unit_label)[0] == expected if rental else (
+            unit_label in overview and overview.index(unit_label) > 0 and overview[overview.index(unit_label) - 1] == expected
+        )
+        if not units_match:
+            raise ValueError("PPTX program does not have the expected number of homes")
 
     if rental:
         dollars("Total budget", cost)
@@ -90,8 +98,12 @@ def check_pptx(deck, pdf_cover, pdf_last, revision, pages, receipt, rental, metr
             if total_share != "100%" or sum(int(share.removesuffix("%")) for _, share in rows) != 100:
                 raise ValueError(f"PPTX displayed shares do not add to {total_label}")
     else:
-        dollars("Total development cost", cost)
-        dollars("Gross sales", metrics["Sales revenue"])
+        budget = next(page for page in content if "Development budget" in page)
+        sales = next(page for page in content if "Sales assumptions and proceeds" in page)
+        dollars("Total development cost", cost, budget)
+        dollars("Gross sales at modeled closings", metrics["Sales revenue"], sales)
+        dollars("Net sales", metrics["Net sales"], sales)
+        dollars("Profit after selling costs", metrics["Profit"])
         if "Total sources" in overview or "Stabilized NOI" in overview:
             raise ValueError("For-sale PPTX uses the rental capital or operating basis")
 
@@ -134,9 +146,10 @@ def check(workbook, report, revision, pages, deck=None, units=None):
     cost, irr = metrics[cost_key], metrics.get(irr_key)
     formatted_costs = [f"${cost:,.0f}", f"${cost/1e6:,.2f}M", f"${cost/1e6:,.2f} million"]
     report_text = " ".join(sections[1].replace("−", "-").split())
-    irr_label = "Deal IRR, before promote" if rental else "Levered deal IRR"
+    cost_text = report_text if rental else " ".join(next(p for p in sections if "Development budget" in p).split())
+    irr_label = "Deal IRR, before promote" if rental else "Levered deal IRR / LP IRR"
     expected_irr = "—" if irr is None else f"{irr:.1%}"
-    if not any(x in report_text for x in formatted_costs) or not re.search(re.escape(f"{irr_label} {expected_irr}"), report_text):
+    if not any(x in cost_text for x in formatted_costs) or not re.search(re.escape(f"{irr_label} {expected_irr}"), report_text):
         raise ValueError(f"PDF overview does not match workbook cost {cost:,.2f} or IRR {expected_irr}")
     if deck:
         check_pptx(deck, sections[0], sections[-1], revision, pages, receipt[1], rental, metrics, cost, irr, units)

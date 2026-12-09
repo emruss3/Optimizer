@@ -20,6 +20,7 @@ export interface FinishedWalk {
   kind: 'entry' | 'frontage' | 'public';
   widthM: number;
   stations: Sample[];
+  sections: [XYZ, XYZ][];
   triangles: Triangle[];
   bounds: ReturnType<typeof bounds>;
   maxRunningPct: number;
@@ -142,7 +143,7 @@ export function sectionWalk(id: string, kind: FinishedWalk['kind'], raw: Sample[
     }
     return result;
   };
-  return {id,kind,widthM,stations,triangles,bounds:box,maxRunningPct,maxCrossPct,
+  return {id,kind,widthM,stations,sections:section,triangles,bounds:box,maxRunningPct,maxCrossPct,
     maxAdjustmentM:baseline?Math.max(...stations.map(p=>Math.abs(p.z-baseline(...p.at)))):0,
     near:(x,y)=>edge(x,y,widthM/2+3),
     heightAt(x,y){
@@ -175,4 +176,46 @@ export function walkGround(walks: FinishedWalk[], x: number, y: number, base: nu
     if(weight>0){nearest=q.distanceM;result=base+(q.z-base)*weight;}
   }
   return topZ??result??base;
+}
+
+/** The perimeter of the exact 3D deck in plan coordinates, including a loop's interior void. */
+export function finishedWalkRings(walk: FinishedWalk): XY[][] {
+  const left = walk.sections.map(([p]) => [p[0], p[1]] as XY);
+  const right = walk.sections.map(([,p]) => [p[0], p[1]] as XY);
+  const closed = walk.stations.length > 3 && distance(walk.stations[0]!.at, walk.stations[walk.stations.length - 1]!.at) < .04;
+  const close = (r: XY[]) => distance(r[0]!,r[r.length-1]!) < 1e-6 ? r : [...r,r[0]!];
+  if (!closed) return [close([...left, ...right.reverse()])];
+  const area = (r: XY[]) => Math.abs(r.reduce((a,[x,y],i) => {
+    const p = r[(i+1)%r.length]!;
+    return a + x*p[1] - y*p[0];
+  },0));
+  return area(left) >= area(right) ? [close(left),close(right)] : [close(right),close(left)];
+}
+
+/** Fit an existing-grade datum inside fixed threshold/frontage elevations.
+ * Allowed rise is measured along the route. Repeated allowance at the
+ * entry and corners holds those sections level. */
+export function fitAnchoredWalk(datum: readonly number[], allowance: readonly number[], startZ: number, endZ: number, maxGrade: number): number[] | null {
+  if (datum.length < 2 || datum.length !== allowance.length || !datum.every(Number.isFinite)) return null;
+  const length = allowance[allowance.length - 1]!;
+  if (Math.abs(startZ - endZ) > maxGrade * length + 1e-8) return null;
+  const low: number[] = [], high: number[] = [];
+  for (let i = 0; i < datum.length; i++) {
+    const fromStart = allowance[i]! * maxGrade, fromEnd = (length - allowance[i]!) * maxGrade;
+    const floor = Math.max(startZ - fromStart, endZ - fromEnd);
+    const ceil = Math.min(startZ + fromStart, endZ + fromEnd);
+    const clipped = Math.max(floor, Math.min(ceil, datum[i]!));
+    low.push(clipped); high.push(clipped);
+  }
+  for (let i = 1; i < datum.length; i++) {
+    const rise = (allowance[i]! - allowance[i-1]!) * maxGrade;
+    low[i] = Math.min(low[i]!, low[i-1]! + rise);
+    high[i] = Math.max(high[i]!, high[i-1]! - rise);
+  }
+  for (let i = datum.length - 2; i >= 0; i--) {
+    const rise = (allowance[i+1]! - allowance[i]!) * maxGrade;
+    low[i] = Math.min(low[i]!, low[i+1]! + rise);
+    high[i] = Math.max(high[i]!, high[i+1]! - rise);
+  }
+  return low.map((v,i) => (v + high[i]!) / 2);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectOmHomeMedia, designIdsFromElements } from './omMedia';
+import { collectOmHomeMedia, designIdsFromElements, placedOmHomeRefs } from './omMedia';
 import { floorPlanSvg } from './floorPlanSvg';
 import { findHome } from '../housing/originalDesigns';
 import { buildOmDeckModel } from './deckModel';
@@ -25,6 +25,20 @@ describe('collectOmHomeMedia', () => {
     expect(floorPlans.length).toBeGreaterThanOrEqual(1);
     expect(floorPlans[0]!.svg).toContain('<svg');
     expect(elevations.some(e => /elevation-front/.test(e.src))).toBe(true);
+  });
+
+  it('uses only committed placement revisions and never substitutes an unavailable one', () => {
+    const id = 'tn-west-heiman-e2-study-v1';
+    const refs = placedOmHomeRefs([
+      { properties: { housingDesignId: id, housingAssetVersion: '2', housingPlacementStatus: 'placed' } },
+      { properties: { housingDesignId: id, housingAssetVersion: '999', housingPlacementStatus: 'placed' } },
+      { properties: { housingDesignId: 'tn-alley-row-v1', housingPlacementStatus: 'placed', housingNeedsRecheck: true } },
+      { properties: { housingDesignId: 'tn-court-cottage-v1', housingPlacementStatus: 'placed', housingPlacementKind: 'recorded' } },
+    ]);
+    expect(refs.map(r => r.revision)).toEqual(['2', '999']);
+    const pack = collectOmHomeMedia({ designs: refs });
+    expect(pack.floorPlans).toHaveLength(3);
+    expect(pack.floorPlans.every(p => p.home?.id === id + '@2')).toBe(true);
   });
 
   it('reads unique design ids from elements', () => {

@@ -1,3 +1,4 @@
+import { rentalCostLedger, type CostLine } from './costLedger';
 /**
  * Where each Financials input comes from (finance v5, 2026-12-01). Every model input is built from a database row,
  * the plan, or the engine's proforma for the plan, and keeps that source: the table and key, the note and caveat
@@ -29,13 +30,13 @@ export interface InputSpec { key: ModelKey; label: string; group: InputGroup; un
 /** a sourced input the workbook's scenario and lender tabs use that the monthly model does not (exit cap spreads, the permanent loan, lender tests) */
 export interface WorkbookSpec { key: string; label: string; group: InputGroup; unit: InputUnit | 'ratio'; value: number; source: Source }
 
-export interface FeeLine { line: string; amount: number; qty?: number; qty_unit?: string; rate?: number }
 export interface CompRecommendation { unitType: UnitType; rent: number | null; n: number; properties: string[] }
 export interface FinanceBasis {
   program: Program;
   programNote: string;
   inputs: Record<ModelKey, InputSpec>;
-  feeLines: FeeLine[];
+  feeLines: CostLine[];
+  costLedger: ReturnType<typeof rentalCostLedger>;
   comps: RentComp[];
   compRadius: number;
   recommendations: CompRecommendation[];
@@ -47,8 +48,6 @@ export interface FinanceBasis {
 }
 export const CASES = ['Base case', 'Downside', 'Upside'] as const;
 export type CaseName = (typeof CASES)[number];
-
-const NON_FEE_LINES = /^(Hard cost|Developer fee|Soft costs|Financing|Land)/i;
 
 function median(xs: number[]): number | null {
   const a = xs.filter(Number.isFinite).sort((x, y) => x - y);
@@ -68,7 +67,9 @@ export function compRecommendations(comps: RentComp[], radius: number, excluded:
 
 export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; drawnUnits?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null; siteAcres?: number | null; fittedMix?: Record<string,number> | undefined }): FinanceBasis {
   const { fin, src } = i;
-  const flags = fin.flags ?? [];
+  const costLedger = rentalCostLedger(fin);
+  const { hardLine, hardRate, feeLines, sitework, cityFees } = costLedger;
+  const flags = [...(fin.flags ?? []), ...costLedger.issues.map(issue => `caveat: budget · ${issue}`)];
   const A = (product: string, key: string): AssumptionRow | undefined => src.assumptions.find(a => a.product === product && a.key === key);
   const fromA = (product: string, key: string): Source => {
     const a = A(product, key);
@@ -93,7 +94,7 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
   const program: Program = {
     units: Object.fromEntries(UNIT_TYPES.map(t => [t, useFittedMix ? i.fittedMix?.[t] ?? 0 : byType.get(t)?.units ?? 0])) as Record<UnitType, number>,
     netSf: Object.fromEntries(UNIT_TYPES.map(t => [t, byType.get(t)?.net_sf ?? metro(t)?.net_sf ?? 0])) as Record<UnitType, number>,
-    gsf: i.gsf ?? (fin.budget ?? []).find(b => /^Hard cost/i.test(b.line))?.qty ?? 0,
+    gsf: i.gsf ?? hardLine?.qty ?? 0,
     stories: i.stories ?? null, stalls: i.stalls ?? null, siteAcres: i.siteAcres ?? null,
   };
   const financed = fin.unit_program?.units ?? null;
@@ -108,12 +109,8 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
     : { kind: 'Market data', ref: `cost.market_rent · metro.${t}`, text: metro(t)?.source ?? 'Metro average rent', asOf: metro(t)?.as_of ?? null, proxy: true };
   const rentValue = (t: UnitType) => byType.get(t)?.rent_month ?? metro(t)?.rent_month ?? 0;
 
-  const hardLine = (fin.budget ?? []).find(b => /^Hard cost/i.test(b.line));
   const hardProduct = ['mf_podium', 'mf_garden'].find(p => Math.abs((A(p, 'hard_cost_psf')?.value ?? -1) - (hardLine?.rate ?? -2)) < 0.01) ?? 'mf_garden';
   const pctProduct = (key: string) => ['mf_podium', 'mf_garden'].find(p => { const r = (fin.budget ?? []).find(b => (key === 'soft_pct' ? /^Soft/i : /^Developer fee/i).test(b.line))?.rate; return r != null && Math.abs((A(p, key)?.value ?? -1) - r) < 0.001; }) ?? hardProduct;
-  const feeLines: FeeLine[] = (fin.budget ?? []).filter(b => !NON_FEE_LINES.test(b.line) && (b.amount ?? 0) > 0).map(b => ({ line: b.line, amount: b.amount ?? 0, ...(b.qty != null ? { qty: b.qty } : {}), ...(b.qty_unit ? { qty_unit: b.qty_unit } : {}), ...(b.rate != null ? { rate: b.rate } : {}) }));
-  const cityFees = feeLines.reduce((s, f) => s + f.amount, 0);
-
   const tax = src.tax.find(t => t.district === (src.parcel?.taxdist ?? '')) ?? src.tax[0];
   const taxSource: Source = tax
     ? { kind: 'Database', ref: `cost.tax_rate · ${tax.district} ${tax.tax_year}`, text: `${tax.district} district, $${tax.rate_per_100} per $100 of assessed value${src.parcel?.taxdist === tax.district ? ' (the parcel\'s district)' : ''}. ${tax.evidence ?? ''}`.trim(), asOf: String(tax.tax_year) }
@@ -150,7 +147,14 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
     spec('closing_pct', 'Closing costs', 'Budget', 'pct', val('fin_mf', 'closing_pct', 0.0037), fromA('fin_mf', 'closing_pct')),
     spec('acq_fee_pct', 'Acquisition fee', 'Budget', 'pct', val('fin_mf', 'acq_fee_pct', 0.01), fromA('fin_mf', 'acq_fee_pct')),
     spec('city_fees', 'Permits, capacity and taps', 'Budget', 'usd', cityFees, { kind: 'Database', ref: 'cost.fee_schedule · fn_dev_fees', text: `${feeLines.length} Metro fee lines priced on the plan (detail on the Development Budget tab)`, caveat: flags.filter(f => /^fees_/.test(f)).join('; ') || null }),
-    spec('hard_cost_psf', 'Hard cost', 'Budget', 'psf', hardLine?.rate ?? val(hardProduct, 'hard_cost_psf', 175), fromA(hardProduct, 'hard_cost_psf')),
+    spec('hard_cost_psf', costLedger.basis === 'vertical + separate sitework' ? 'Vertical construction' : 'Building allowance', 'Budget', 'psf', hardRate ?? val(hardProduct, 'hard_cost_psf', 175),
+      costLedger.basis === 'vertical + separate sitework' && hardLine
+        ? { kind: 'Engine', ref: hardLine.input ?? 'fn_plan_financials_app · budget', text: hardLine.line, proxy: hardLine.proxy ?? false }
+        : fromA(hardProduct, 'hard_cost_psf')),
+    spec('sitework', 'Separate site construction', 'Budget', 'usd', sitework, {
+      kind: 'Engine', ref: 'fn_plan_financials_app · construction ledger', text: costLedger.basis,
+      caveat: costLedger.issues.join(' ') || null,
+    }),
     spec('hard_contingency_pct', 'Hard cost contingency', 'Budget', 'pct', val('fin_mf', 'hard_contingency_pct', 0.05), fromA('fin_mf', 'hard_contingency_pct')),
     spec('soft_pct', 'Soft costs and design', 'Budget', 'pct', val(pctProduct('soft_pct'), 'soft_pct', 0.1), fromA(pctProduct('soft_pct'), 'soft_pct')),
     spec('dev_fee_pct', 'Developer fee', 'Budget', 'pct', val(pctProduct('dev_fee_pct'), 'dev_fee_pct', 0.045), fromA(pctProduct('dev_fee_pct'), 'dev_fee_pct')),
@@ -189,7 +193,7 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
   const exitCap = inputs.exit_cap.value;
   const radius = src.comp_radius_mi ?? 3;
   return {
-    program, programNote, inputs, feeLines, comps: src.comps, compRadius: radius,
+    program, programNote, inputs, feeLines, costLedger, comps: src.comps, compRadius: radius,
     recommendations: compRecommendations(src.comps, radius),
     sources: src,
     // the downside and upside move the exit cap by the registry's spreads; other changes are the user's, per case

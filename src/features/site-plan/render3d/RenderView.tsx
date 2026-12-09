@@ -122,17 +122,14 @@ function placePool<T extends { building: string; threshold: number[] }>(anchors:
 }
 
 export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, pedestrianFrontage, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
-  // Two ways to see the plan. Review, the default, is for reading it: the proposal stands out, the
-  // parcel, the envelope and the access are marked. Rendering is for showing it, and Present uses it.
-  // The look 3D opens on: the user's explicit choice this session, else the default (handoff 11-27).
-  // One 3D view, the rendering (owner, 11-27: "The 3D model should be the Render. We don't need both").
-  // The plan's lines (parcel, envelope, access, hazards) draw over it when asked.
-  const look = 'rendering' as 'review' | 'rendering';
+  // One model, two display treatments. Open parcel scenes in Review.
+  const [look, setLook] = useState<'review' | 'rendering'>(() =>
+    previewOnly || referenceStudy || homeCompare ? 'rendering' : 'review');
   const [planLines, setPlanLinesState] = useState<boolean>(initialPlanLines);
   const setPlanLines = useCallback((on: boolean) => { rememberPlanLines(on); setPlanLinesState(on); }, []);
   // the feasibility badge asks for Review: the finding is read there, with its object marked (handoff 11-27)
   useEffect(() => {
-    const toReview = () => { setPlanLinesState(true); setPresent(false); };
+    const toReview = () => { setLook('review'); setPlanLinesState(true); setPresent(false); };
     window.addEventListener(LOOK_REVIEW_EVENT, toReview);
     return () => window.removeEventListener(LOOK_REVIEW_EVENT, toReview);
   }, []);
@@ -1386,6 +1383,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
 
   const gradeModel = painted ? rig.current?.model.grade : null;
   const frontageDrive = gradeModel?.frontage?.drives[0];
+  const gradeEntry = gradeModel?.entries?.find(e => e.id === selectedId)
+    ?? gradeModel?.entries?.find(e => e.walk || e.landing);
+  const gradedApproach = gradeEntry?.walk ?? gradeEntry?.landing;
   const frameFrontage = () => {
     const r = rig.current;
     if (!r || !frontageDrive || groundBasis !== 'proposed') return;
@@ -1458,12 +1458,6 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start gap-1.5" data-testid="render-toolbar">
-      {/* Review reads the site data; light, style and photoreal belong to showing it */}
-      {!showy && (
-        <div className="pointer-events-auto bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm" data-testid="look-note">
-          Review · the plan's footprints, parcel, envelope and access
-        </div>
-      )}
       {showy && (
       <div className="pointer-events-auto flex flex-wrap items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm max-w-full">
         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Proposed materials, planting and light are illustrative. Neighbours are illustrated unless Google 3D is active.">{present ? 'Illustration · Present' : 'Illustration'}</span>
@@ -1487,6 +1481,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       </div>
       )}
       <div className="pointer-events-auto flex flex-wrap items-center gap-1 bg-white/90 rounded-lg px-1.5 py-1 text-[11px] shadow-sm max-w-full">
+        {!present && !previewOnly && !referenceStudy && <select aria-label="3D display mode" data-testid="render-display-mode" value={look}
+          onChange={e => setLook(e.target.value === 'rendering' ? 'rendering' : 'review')} className="rounded border bg-white px-1 py-0.5">
+          <option value="review">Review</option><option value="rendering">Illustrated</option>
+        </select>}
         <button type="button" aria-pressed={planLines} onClick={() => setPlanLines(!planLines)} data-testid="plan-lines"
           title={planLines ? 'Hide the parcel line, buildable envelope, access and hazard areas' : 'Draw the parcel line, buildable envelope, access and hazard areas on the model'}
           className={`mr-1 px-1.5 py-0.5 rounded border ${planLines ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>
@@ -1516,7 +1514,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         <button className={btn} onClick={() => frame('street')} data-testid="camera-street" title="A viewpoint on a mapped public street, not proof of ingress">Public street</button>
         {data.polygons.some(p => p.kind && ['drive', 'circulation', 'parking-aisle'].includes(p.kind)) &&
           <button className={btn} onClick={() => frame('site-drive')} data-testid="camera-site-drive" title="Eye level on the modeled site drive, not evidence of public access">Site drive</button>}
-        {showy && data.slabs.some(s => s.approach?.kind === 'walk') && <button className={btn} onClick={() => frame('approach')} data-testid="camera-approach" title="Eye level on the front walk, at the door">Front entry</button>}
+        {groundBasis === 'proposed' && gradedApproach
+          ? <button className={btn} onClick={() => frameWalk(gradedApproach)} data-testid="camera-approach"
+              title={gradeEntry?.state === 'connected' ? 'Show the graded path from the door' : 'Show the landing. There is no modeled connection from it to the street.'}>Front entry</button>
+          : data.slabs.some(s => s.approach?.kind === 'walk') && <button className={btn} onClick={() => frame('approach')} data-testid="camera-approach" title="Show the modeled front approach">Front entry</button>}
         {/* a rear-load home: the garage approach is its own camera, never stood in for by the front or the aerial */}
         {showy && data.slabs.some(s => s.approach?.kind === 'apron') && <button className={btn} onClick={() => frame('garage')} data-testid="camera-garage" title="Eye level on the drive, at the garage">Garage</button>}
         {/* no Section button here: the Section tab above the view is the one place for it (owner, 12-09) */}
@@ -1526,14 +1527,19 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         {!previewOnly && !present && frontageDrive && groundBasis === 'proposed' &&
           <button className={btn} type="button" onClick={frameFrontage} data-testid="camera-frontage" title="Show the modeled sidewalk crossing and nearby driveway. Not the building entrance.">Driveway crossing</button>}
         <button className={btn} onClick={() => frame('fit')} data-testid="camera-fit" title="The whole parcel and what is built on it, from above, facing the way you face now">Fit site</button>
-        <button className={btn} onClick={focusSelected} disabled={!selectedId} data-testid="camera-focus" title={selectedId ? 'Frame the selected building and orbit around it' : 'Select a building to focus on it'}>Focus</button>
+        {selectedId && <button className={btn} onClick={focusSelected} data-testid="camera-focus" title={selectedId ? 'Frame the selected building and orbit around it' : 'Select a building to focus on it'}>Focus</button>}
         {!previewOnly && !referenceStudy && scene.buildings.some(b => b.use === 'apartments' && b.unitMix?.length) &&
           <button ref={unitStudyButton} className={btn} type="button" aria-haspopup="dialog" data-testid="open-unit-study"
             onClick={() => setUnitStudyKey(scene.identity.key)} title="Review test-fit interiors for a typical apartment floor">Unit test fit</button>}
         {!previewOnly&&!referenceStudy&&onGarageReviewToggle&&<button type="button" className={btn} data-testid="render-garage-review" onClick={onGarageReviewToggle} aria-pressed={!!garageReview}>Garage review</button>}
-        <button className={btn} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶</button>
+        <details className="relative">
+          <summary className="cursor-pointer rounded px-1.5 py-0.5 hover:bg-gray-100">Orbit tools</summary>
+          <div className="absolute right-0 top-full z-20 flex whitespace-nowrap rounded border bg-white p-1 shadow-sm">
+            <button className={btn} onClick={backToPrevious} disabled={previousCount === 0} data-testid="camera-previous" title="Back to the view before the last camera move (the plan's undo is separate)" aria-label="Previous view">↶</button>
         <button className={btn} onClick={() => turn(-45)} data-testid="camera-turn-left" aria-label="Turn left 45 degrees" title="Turn left 45°">⟲</button>
         <button className={btn} onClick={() => turn(45)} data-testid="camera-turn-right" aria-label="Turn right 45 degrees" title="Turn right 45°">⟳</button>
+          </div>
+        </details>
         </>}
         <button className={btn} onClick={() => setPresent(p => !p)} data-testid="render-present" aria-pressed={present} title={present ? 'Back to the workspace (Esc)' : 'Fill the window with the rendering'}>{present ? 'Exit' : 'Present'}</button>
       </div>

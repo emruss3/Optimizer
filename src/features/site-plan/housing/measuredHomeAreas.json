@@ -139,6 +139,16 @@
       "upperSf": 1178,
       "heatedSf": 2356,
       "garageSf": 0
+    },
+    "mj01-v8": {
+      "design": "Dogwood Craftsman",
+      "sha256": "b963271f52f6283803616c69bc32062a1afab0ac6024bb52ede03c866a3854da",
+      "matchesRelease": true,
+      "method": "mesh-slabs",
+      "groundSf": 1179.9,
+      "upperSf": 1703.94,
+      "heatedSf": 2883.84,
+      "garageSf": 488.4
     }
   }
 }

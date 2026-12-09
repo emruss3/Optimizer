@@ -16,7 +16,7 @@ export const COMPLIANCE_LABEL: Record<ComplianceStatus, string> = {
 };
 
 export interface ComplianceFinding {
-  key: 'context' | 'checks' | 'parking' | 'capacity' | 'terrain';
+  key: 'context' | 'checks' | 'parking' | 'pedestrian' | 'capacity' | 'terrain';
   label: string;
   finding: string;
   status: ComplianceStatus;
@@ -37,6 +37,8 @@ export function complianceFindings(input: {
   drivewayGrade?: { maxPct: number; limitPct: number } | null;
   /** surveyed contours are loaded for the parcel */
   hasTopo: boolean;
+  conceptGrade?: boolean;
+  pedestrian?: { total: number; connected: number; frontageGaps: number };
   /** a plan is on the sheet */
   planDrawn: boolean;
   /** the plan carries floor area and there is an upper bound to hold it to */
@@ -65,10 +67,10 @@ export function complianceFindings(input: {
     const asks = input.actionableFlags + input.rejected;
     out.push({
       key: 'checks',
-      label: 'Plan checks',
+      label: 'Plan geometry checks',
       finding: errors ? `${errors} failing check${errors === 1 ? '' : 's'}${warnings ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}`
         : warnings || asks ? `${warnings + asks} item${warnings + asks === 1 ? '' : 's'} to review`
-        : 'No failing check reported',
+        : 'No failing check reported in this group',
       status: errors ? 'unresolved' : warnings || asks ? 'review' : 'met',
     });
     const p = input.parking;
@@ -99,6 +101,13 @@ export function complianceFindings(input: {
         : p.required != null && supply != null ? (supply >= p.required ? 'met' : 'unresolved')
         : 'review',
     });
+    const w = input.pedestrian;
+    if (w && (w.total || w.frontageGaps)) out.push({
+      key: 'pedestrian', label: 'Pedestrian grade & frontage',
+      finding: [w.total ? `${w.connected} of ${w.total} modeled door-to-frontage walks` : null,
+        w.frontageGaps ? 'Frontage sidewalk gap remains' : null, 'Public tie-in not verified'].filter(Boolean).join(' · '),
+      status: w.connected < w.total || w.frontageGaps ? 'unresolved' : 'review',
+    });
     const over = input.openItems.find(s => /upper bound|ceiling|exceeds|over the/i.test(s));
     // only where there is a bound to hold the floor area to: a lot subdivision has none, so no row claims it was met
     if (over || input.hasUpperBound) out.push({
@@ -111,7 +120,7 @@ export function complianceFindings(input: {
   out.push({
     key: 'terrain',
     label: 'Terrain & grading',
-    finding: input.hasTopo ? 'Existing contours loaded; no grading plan' : 'Contours unavailable',
+    finding: input.conceptGrade ? 'Existing terrain and concept grading modeled; no civil grading plan verified' : input.hasTopo ? 'Existing contours loaded; no concept grading evaluated' : 'Contours unavailable',
     status: input.hasTopo ? 'review' : 'not-verified',
   });
   return out;

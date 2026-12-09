@@ -79,6 +79,44 @@ http.createServer((req, res) => {
       res.end(JSON.stringify({ session: null, user: null }));
       return;
     }
+    // Opt-in synthetic financing so the artifact audit can exercise real downloads
+    // without pricing from production or changing the historical capture.
+    if (process.env.AUDIT_MOCK_FINANCE === '1' && !(keyFor(req.url, body) in store)) {
+      const rpc = req.url.match(/^\/rest\/v1\/rpc\/(fn_plan_financials_app|fn_proforma_sources_app)$/)?.[1];
+      if (rpc) {
+        const { p_ogc_fid: fid, p_plan: plan, p_opt: opt } = JSON.parse(body || '{}');
+        const send = data => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify(data));
+        };
+        if (rpc === 'fn_proforma_sources_app') {
+          send({ version: 'synthetic-audit-v1',
+            parcel: { ogc_fid: fid, county: 'Fixture County' },
+            assumptions: [], market: [], tax: [], staffing: [], income: [], comps: [],
+            market_rent: [{ market: 'Fixture', area: 'metro', unit_type: '1br', rent_month: 1450, net_sf: 770, source: 'Synthetic export fixture' }],
+          });
+        } else {
+          const sale = ['th', 'sfd'].includes(plan?.product);
+          const units = Number(plan?.metrics?.units ?? plan?.n_homes ?? 0);
+          if (units <= 0) { send({ available: false, reason: 'plan_required' }); return; }
+          const gsf = Number(sale ? (opt?.home_sf ?? plan?.home_sf ?? 1800) * units : plan?.metrics?.gsf ?? units * 1100);
+          const vertical = Math.round(gsf * 175), sitework = units * 19000, fees = units * 1100;
+          send({
+            available: true, version: 'synthetic-audit-v1', model: 'Synthetic audit only', units,
+            uses: { land: 0, city_fees: fees, sitework, total_uses: vertical + sitework + fees },
+            revenue: sale ? { gross_sales: units * 430000 } : { hold_years: 5 },
+            budget: [
+              { line: 'Vertical construction', category: 'vertical', qty: gsf, rate: 175, amount: vertical },
+              { line: 'Sitework', category: 'sitework', amount: sitework },
+              { line: 'Permit and capacity fees', category: 'permit', amount: fees },
+            ],
+            unit_program: { units, by_type: [{ unit_type: '1br', units, net_sf: 770, rent_month: 1450 }] },
+            flags: ['test_fixture_not_the_engine_model'],
+          });
+        }
+        return;
+      }
+    }
     if (process.env.MOCK_SESSION) {
       // a saved plan comes back as stored, with an id (sitePlanStorage reads the row it inserted)
       if (req.method === 'POST' && req.url.startsWith('/rest/v1/site_plans')) {
@@ -147,4 +185,4 @@ http.createServer((req, res) => {
     res.writeHead(404, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ message: `mock miss: ${key}` }));
   });
-}).listen(54321, () => console.log('mock supabase on :54321'));
+}).listen(Number(process.env.MOCK_PORT ?? 54321), () => console.log(`mock supabase on :${process.env.MOCK_PORT ?? 54321}`));

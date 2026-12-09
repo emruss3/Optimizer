@@ -61,15 +61,15 @@
     "placement_revision": "8"
   },
   "mj01": {
-    "model": "mj01-v7.glb",
-    "model_sha256": "63cfef3faf8e1e5f101b68e591be375766e5c74ee2714458f5965f4ab1b30b70",
+    "model": "mj01-v8.glb",
+    "model_sha256": "b963271f52f6283803616c69bc32062a1afab0ac6024bb52ede03c866a3854da",
     "width": 3840,
     "height": 2160,
     "renderer": "Blender Cycles",
-    "image_sha256": "46f7a801061dc6969bf6cc1bdbbd2237148f267d2ffcdd957a5ad406c654607d",
-    "image_bytes": 675088,
-    "thumbnail_sha256": "478f2bfb7e526c295abf5889c066b738bf869b5570d837b25568d4635f147aeb",
-    "placement_revision": "7"
+    "placement_revision": "8",
+    "image_sha256": "b0c5f2dbab8e89c5bef85b5eb8af1325c52d6c036ed069b286883ecf4b7f128a",
+    "image_bytes": 2323582,
+    "thumbnail_sha256": "8f29b7b58e3c79ea4584c8bc760779dbca9b7cc3f0dd2efc75ce690d56627950"
   },
   "mj02": {
     "model": "revision-2.glb",

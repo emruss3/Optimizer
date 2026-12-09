@@ -1,0 +1,85 @@
+import { expect, it } from 'vitest';
+import JSZip from 'jszip';
+import { omDeckArrayBuffer } from '../om/buildOmDeck';
+import { MEHARRY_INPUT } from '../om/__fixtures__/meharry';
+import { buildBasis } from './inputs';
+import { publishRental, selectedRentalScenario } from './publishScenario';
+import { rentalCostLedger } from './costLedger';
+import { VANTAGE_FIN, VANTAGE_SOURCES } from './__fixtures__/vantage';
+import { buildWorkbook } from './excelExport';
+import type { EngineBudgetLine, FinancialsResult } from '../api/planFinancials';
+
+const fees: Array<[string, number]> = [
+  ['Water capacity fee', 34375], ['Sewer capacity fee', 57500], ['Water tap', 7500], ['Sewer connection', 360],
+  ['Building permit', 18280], ['Zoning examination', 25], ['Plan review', 2267], ['Water and sewer availability study', 800],
+  ['Grading permit', 3500], ['Codes technology fee', 1828], ['Metro Water technology fee', 430],
+];
+const site: Array<[string, number]> = [
+  ['Asphalt paving', 44057], ['Stone base', 27462], ['Sidewalk', 111112], ['Water main', 37499],
+  ['Sewer main', 29125], ['Sewer manholes', 19034], ['Storm pipe', 36449], ['Storm inlets', 28482],
+  ['Electric conduit', 3262], ['Street light poles', 17248], ['Street light foundations', 10800],
+  ['Street light luminaires', 5435], ['Retaining wall (CIP construction)', 100139],
+  ['Sod (planted area)', 33500], ['Silt fence (erosion control)', 6665], ['Fencing (allowance)', 40864],
+  ['Bioretention, water quality (allowance)', 39177], ['Earthwork excavation (cut, placed as fill on site)', 134805],
+  ['Import fill (borrow)', 67738], ['Retaining wall (CIP construction)', 100139],
+];
+const split: EngineBudgetLine = { line: 'Building hard cost (vertical; sitework priced separately)', qty: 34560, amount: 5276880, rate: 152.69 };
+// Captured Mt View line amounts only. The other underwriting assumptions are from a separate test fixture.
+const mt: FinancialsResult = { ...VANTAGE_FIN,
+  uses: { ...VANTAGE_FIN.uses, city_fees: 126865 }, budget: [
+    { line: 'Hard cost (GC contract, all in)', qty: 34560, amount: 6048000, rate: 175 },
+    split, ...[...fees, ...site].map(([line, amount]) => ({ line, amount })),
+  ],
+};
+
+it('replays the 32 budget lines and holds the repeated parcel wall without double counting construction or fees', async () => {
+  expect([split, ...(mt.budget ?? []).slice(2)].reduce((s, l) => s + (l.amount ?? 0), 0)).toBe(6296737);
+  const basis = buildBasis({ fin: mt, src: VANTAGE_SOURCES, gsf: 34560 });
+  const selected = selectedRentalScenario(basis, 'Base case', { purchasePrice: 0 });
+  const { budget, months } = selected.model;
+  expect(basis.costLedger.basis).toBe('vertical + separate sitework');
+  expect(basis.costLedger.issues).toEqual([expect.stringMatching(/Repeated.*Retaining wall/)]);
+  expect(budget.cityFees).toBe(126865);
+  expect(budget.hard).toBeCloseTo(5276880, 2);
+  expect(budget.sitework).toBe(792853);
+  expect(months[0]?.spend).toBe(126865);
+  expect(months.slice(1).reduce((s, m) => s + m.spend, 0)).toBeCloseTo(budget.direct - 126865, 2);
+  const f = publishRental(mt, 'Base case', selected);
+  expect(f.uses?.sitework).toBe(budget.sitework);
+  expect((f.sources?.equity ?? NaN) + (f.sources?.senior_debt_peak ?? NaN)).toBeCloseTo(budget.total, 2);
+  expect(f.budget?.reduce((s, row) => s + (row.amount ?? 0), 0)).toBeCloseTo(budget.total, 2);
+  const wb = await buildWorkbook({ basis, cases: selected.cases, current: 'Base case', address: 'Mt View ledger replay', zoning: 'RM15', planLine: 'c2129126 · capture analysis', fin: mt });
+  const rows = wb.getWorksheet('05 Capex & Basis')!.getRows(1, 130)!.map(row => [row.getCell('B').value, row.getCell('E').value]);
+  expect(rows.find(r => r[0] === 'Separate site construction')?.[1]).toBe(792853);
+  expect(rows.find(r => String(r[0]).includes('paid at closing (detail'))?.[1]).toBe(126865);
+  expect(rows.filter(r => r[0] === 'Retaining wall (CIP construction)')).toHaveLength(1);
+  const { buffer } = await omDeckArrayBuffer({ ...MEHARRY_INPUT, address: '5525 MT VIEW RD', revision: 'c2129126',
+    pricingReceipt: 'fixture01', financials: f, internalDraft: true, program: { units: 32, gsf:34560, buildings:2 } });
+  const pptx = await JSZip.loadAsync(buffer);
+  const cover = await pptx.file('ppt/slides/slide1.xml')!.async('string');
+  const overview = await pptx.file('ppt/slides/slide2.xml')!.async('string');
+  const usd = (v: number) => '$' + Math.round(v).toLocaleString('en-US');
+  expect(cover).toContain('Internal draft');
+  expect(overview).toContain(usd(budget.total));
+  expect(overview).toContain(usd(f.sources!.equity!));
+  expect(overview).toContain(usd(f.sources!.senior_debt_peak!));
+});
+
+it('honors typed rows, reports uncoded costs, and does not conflate distinct walls', () => {
+  const ledger = rentalCostLedger({ available: true, budget: [split,
+    { line: 'Same-size retaining element', category: 'sitework', cost_code: 'retaining_wall_sf', feature_id: 'wall-1', amount: 100 },
+    { line: 'Same-size retaining element', category: 'sitework', cost_code: 'retaining_wall_sf', feature_id: 'wall-2', amount: 100 },
+    { line: 'One-off charge', amount: 245 }, { line: 'Recorded city assessment', category: 'permit', amount: 20 },
+  ] });
+  expect(ledger.cityFees).toBe(20);
+  expect(ledger.sitework).toBe(200);
+  expect(ledger.issues.join(' ')).toContain('One-off charge');
+});
+
+it('does not add broad site quantities to a legacy all-in basis but carries explicitly priced grading extra', () => {
+  const ledger = rentalCostLedger({ ...mt, budget: [mt.budget![0]!, { line: 'Sidewalk', amount: 300 },
+    { line: 'Retaining wall', amount: 900 }] });
+  expect(ledger.sitework).toBe(900);
+  expect(ledger.cityFees).toBe(126865);
+  expect(ledger.issues.join(' ')).toMatch(/overlapping scope/);
+});

@@ -67,7 +67,8 @@ export function publishRental(fin: FinancialsResult, current: CaseName, selected
   const comps = fin.unit_program?.n_comps;
   return {
     ...projectIdentity(fin), model: 'detailed monthly rental', units, months: r.timeline.exit, active_case: current,
-    uses: { land: b.land, building: b.hard + b.contingency, soft_costs: b.soft + b.closing + b.acqFee + b.carry,
+    flags: [...(projectIdentity(fin).flags ?? []), ...basis.costLedger.issues.map(issue => `caveat: budget · ${issue}`)],
+    uses: { land: b.land, building: b.hard + b.contingency, sitework: b.sitework, soft_costs: b.soft + b.closing + b.acqFee + b.carry,
       city_fees: b.cityFees, developer_fee: b.devFee, financing_fee: b.loanFee, interest_reserve: b.interestToStabilization,
       total_uses: b.total, ...(units ? { per_unit: b.total / units } : {}) },
     ...(sources ? { sources } : {}),
@@ -86,11 +87,12 @@ export function publishRental(fin: FinancialsResult, current: CaseName, selected
     operations: { gross_potential_rent: r.stabilized.gpr, egi: r.stabilized.egi, total_expenses: r.stabilized.opex,
       noi: r.stabilized.noi, expenses: r.stabilized.byLine.map(l => ({ line: l.label.replace(/_/g, ' '), amount: l.amount })) },
     budget: [
-      { line: 'Vertical construction', qty: r.program.gsf, qty_unit: 'GSF', rate: v.hard_cost_psf, amount: b.hard },
+      { line: basis.inputs.hard_cost_psf.label, qty: r.program.gsf, qty_unit: 'GSF', rate: v.hard_cost_psf, amount: b.hard },
+      { line: 'Separate site construction', amount: b.sitework },
       { line: 'Construction contingency', amount: b.contingency }, { line: 'Soft costs', amount: b.soft },
       { line: 'Developer fee', amount: b.devFee }, { line: 'Permits and taps', amount: b.cityFees },
       { line: 'Closing and acquisition fee', amount: b.closing + b.acqFee }, { line: 'Financing fee', amount: b.loanFee },
-      { line: 'Land tax carry', amount: b.carry }, { line: 'Interest through stabilization', amount: b.interestToStabilization },
+      { line: 'Land', amount: b.land }, { line: 'Land tax carry', amount: b.carry }, { line: 'Interest through stabilization', amount: b.interestToStabilization },
     ],
     by_year: byYear(r).map(y => ({ year: y.year, costs: y.spend, revenue: y.noi + y.net, equity_cash_flow: y.cf, noi: y.noi })),
   };

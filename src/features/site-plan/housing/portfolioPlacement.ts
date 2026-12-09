@@ -603,7 +603,7 @@ const WARWICK_V7: HomeDesign = {
     sha256: 'de9d1b148693f0fef0df024b1c6123c8d360f1afc16fff2654da8c3972ba3b1c',
   },
 };
-const DOGWOOD_V7: HomeDesign = {
+export const DOGWOOD_V7: HomeDesign = {
   ...DOGWOOD_V6,
   modelRevision:'7',
   heights:[10.4,10.15],
@@ -621,9 +621,19 @@ const DOGWOOD_V7: HomeDesign = {
     sha256:'63cfef3faf8e1e5f101b68e591be375766e5c74ee2714458f5965f4ab1b30b70',
   },
 };
+const DOGWOOD_V8: HomeDesign = {
+  ...DOGWOOD_V7,
+  modelRevision: '8',
+  exteriorAsset: {
+    ...DOGWOOD_V7.exteriorAsset!,
+    heightFt: 31.90,
+    revisionNote: 'Revision 8 coordinates the upper divided-light windows, clear recessed glazing, stone entry and layered gables with the catalog plan.',
+    sha256: 'b963271f52f6283803616c69bc32062a1afab0ac6024bb52ede03c866a3854da',
+  },
+};
 const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
   [HARDEMAN_GARAGE_V1, HARDEMAN_GARAGE_V5],
-  [DOGWOOD_V1, DOGWOOD_V7],
+  [DOGWOOD_V1, DOGWOOD_V8],
   [STATION_CREEK_V1, STATION_CREEK_V4],
   [GLADEVIEW_V1, GLADEVIEW_V4],
   [BELMONT_V1, BELMONT_V8],
