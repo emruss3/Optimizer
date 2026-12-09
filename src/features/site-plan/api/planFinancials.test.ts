@@ -1,5 +1,60 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fetchPlanFinancials, financialsPlan, type PricingFetcher } from './planFinancials';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fetchPlanFinancials, fetchPlanLandValue, financialsPlan, PRICING_TIMEOUT_MS, type PricingFetcher } from './planFinancials';
+
+const { rpc, abortSignal } = vi.hoisted(() => ({ rpc: vi.fn(), abortSignal: vi.fn() }));
+vi.mock('../../../lib/supabase', () => ({ supabase: { rpc } }));
+
+describe('reader recovery on unchanged parcel and design inputs', () => {
+  const plan = { product: 'sfd', n_homes: 1 };
+  const opt = { hold_years: 5 };
+  const unavailable = { data: null, error: { code: '57014', message: 'statement timeout' } };
+  beforeEach(() => {
+    rpc.mockReset().mockReturnValue({ abortSignal });
+    abortSignal.mockReset();
+    vi.useFakeTimers();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('retries a statement timeout with exactly the same takeoff and pricing options', async () => {
+    const data = { available: true, units: 1, program: 'sfd' };
+    abortSignal.mockResolvedValueOnce(unavailable).mockResolvedValueOnce({ data, error: null });
+    const confirmed = expect(fetchPlanFinancials(100, plan, opt)).resolves.toEqual(data);
+    await vi.advanceTimersByTimeAsync(500);
+    await confirmed;
+    expect(rpc.mock.calls).toEqual(Array(2).fill(['fn_plan_financials_app', { p_ogc_fid: 100, p_plan: plan, p_opt: opt }]));
+  });
+
+  it('fails closed if pricing still times out and does not retry invalid land inputs', async () => {
+    abortSignal.mockResolvedValue(unavailable);
+    const result = expect(fetchPlanFinancials(100, plan)).resolves.toMatchObject({ available: false, reason: expect.stringMatching(/timed out/) });
+    await vi.advanceTimersByTimeAsync(500);
+    await result;
+    abortSignal.mockResolvedValue({ data: null, error: { code: '22023', message: 'invalid plan' } });
+    await expect(fetchPlanLandValue(100, plan)).resolves.toEqual({ available: false, reason: 'invalid plan' });
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(['fn_plan_financials_app', 'fn_plan_financials_app', 'fn_plan_land_value_app']);
+  });
+
+  it('bounds a stalled read and passes cancellation to the HTTP request', async () => {
+    abortSignal.mockReturnValue(new Promise(() => {}));
+    const result = expect(fetchPlanFinancials(100, plan)).rejects.toThrow('did not respond');
+    await vi.advanceTimersByTimeAsync(PRICING_TIMEOUT_MS);
+    await result;
+    expect(abortSignal.mock.calls[0]?.[0].aborted).toBe(true);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start a retry for a superseded revision', async () => {
+    abortSignal.mockResolvedValue(unavailable);
+    const controller = new AbortController();
+    const result = expect(fetchPlanFinancials(100, plan, opt, undefined, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort();
+    await result;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(abortSignal.mock.calls[0]?.[0].aborted).toBe(true);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('financialsPlan retaining-wall metrics', () => {
   it('carries gradeSite wall face SF into metrics for MF sitework construction', () => {
