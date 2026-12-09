@@ -129,5 +129,43 @@ line with ticks on the ground side. The canvas adds the label "Below grade · no
 on screen. It is the same line the 3D ground floor and the home count use. The helper is
 `scene/buriedWall.ts` (`buriedWallTicks`), with tests.
 
+## Accessible entrance: the governing rule, not a ramp test
+
+**Correction.** I had been testing entrances against an ADA ramp slope (1:12 over the straight walk to the nearest
+paving). That is not the rule for private apartments.
+- The Fair Housing Accessibility Guidelines (24 CFR 100, Requirement 1) govern, and Metro enforces IBC 2024 with
+  Chapter 11 unamended (BL2025-898; project doc `strategy/metro-adopted-codes-2026-11-16.md`).
+- My test was too strict on steep walk-ups and ignored elevators. The engine now applies the rule as written.
+
+**The rule as now applied.**
+- **Accessible:** a bar's planned entrance (its point nearest the paving) has a walk no steeper than 8.33% to some
+  arrival point within 50 ft (or to the nearest one if none is within 50 ft).
+- **Exempt for terrain (IBC 1107.7.4):** only all of these together:
+  - the site has two or more structures without elevators;
+  - the entrance is at least 10% from every arrival point within 50 ft (item 2);
+  - the accessible share of those structures' ground floors, by footprint, is at least the share of the site under
+    10% slope before development, and never under 20% (item 1).
+- **Not exempt:** elevator buildings (four or more residential stories, the same rule as the floor plate) and
+  single-walk-up sites.
+- Each structure carries `entry_access` and `entry_access_reason`. The plan carries the site figures
+  (`site_flat_share`, `site_accessible_share`, `site_accessible_share_required`).
+- **Source caveat:** I read 1107.7.4 from an adopting jurisdiction's text (Chicago 18-11-1107.7.4) and HUD guidance,
+  not from the 2024 model code itself. Confirm it with the code official.
+
+**Cohort** (`eg5_1209`, cached plans): 105 structures accessible (51 parcels), 13 exempt for terrain (5 parcels),
+6 not accessible. Under the ADA ramp test it was 24. The 6:
+- **Elevator buildings on steep ground:** 469303 (finished slope 20.5%), 488614 (23.9%) and 668663 (37.6%).
+- **Single walk-up, no reduction allowed:** 674370 (70.7%) and 679632 (13.5%).
+- **Entrance at 8.8%, between the 8.33% walk limit and 10%, so it must be made accessible:** 660004. A small
+  regrade fixes this one.
+- **Mt View (660125):** building 2 is now a legitimate terrain exemption. The site was 16% under 10% slope before
+  development, so 20% applies, and building 1 gives 77%. It still needs stairs from the court to its door: about
+  17 ft of rise.
+
+Homes do not change; this changes the classification only. Snapshot:
+`supabase/engine_snapshots/mf_entry_access_ibc_2026-12-09.sql`. Release recorded; drift empty.
+
 ## Open
-- A layout that reacts to terrain is still the fix for unreachable buildings like Mt View building 2.
+- The 6 not-accessible structures above need a layout fix (an elevator building on steep ground needs an entry court at
+  its floor level), or a regrade for 660004.
+- Stairs and walks from the paving to exempt or stepped entrances are not drawn yet.
