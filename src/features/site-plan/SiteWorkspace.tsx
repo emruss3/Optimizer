@@ -242,6 +242,7 @@ function savedSchedule(m: { totalUnits?: number | null; stallsDrawn?: number | n
   return m ? { units: m.totalUnits ?? null, stalls: m.stallsDrawn ?? m.stallsProvided ?? null, status: m.parkingStatus ?? null } : null;
 }
 
+const MtViewStreetEntryStudy = React.lazy(() => loadChunk('street-entry draft', () => import('./studies/MtViewStreetEntryStudy')));
 const HomeStudio = React.lazy(() => loadChunk('home studio', () => import('./housing/HomeStudio')));
 const lazyBuildingStackView = () => React.lazy(() => loadChunk('building stack', () => import('./render3d/BuildingStackView')));
 const BuildablePlansWorkspace = React.lazy(() => loadChunk('buildable plans workspace', () => import('./housing/BuildablePlansWorkspace')));
@@ -339,6 +340,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     try { return new URLSearchParams(window.location.search).get('drawing') === 'classic'; } catch { return false; }
   }, []);
   const [sheetsOpen, setSheetsOpen] = useState(false);
+  const [mtViewStudyOpen, setMtViewStudyOpen] = useState(false);
   const [stackRevision, setStackRevision] = useState<string | null>(null);
   const [garageReviewKey, setGarageReviewKey] = useState<string | null>(null);
   const [parkingFloor, setParkingFloor] = useState<{key:string;id:string}|null>(null);
@@ -6405,6 +6407,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           blocked={exportBlocked}
           choices={exportChoices}
         />
+        {parcelIdStr === '660125' && (
+          <button type="button" data-testid="mt-view-street-entry-draft" aria-haspopup="dialog" onClick={() => setMtViewStudyOpen(true)}
+            className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-900 hover:bg-gray-50">
+            Street-entry draft
+          </button>
+        )}
         <button type="button" data-testid="plan-compare" onClick={() => { setDockTab('schemes'); setDockOpen(true); }}
           title="Compare the options drawn for this parcel"
           className="rounded-lg border border-gray-300 bg-white px-4 py-1.5 text-[15px] text-gray-900 hover:bg-gray-50">
@@ -6982,7 +6990,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               pricingBasis: selectedModel?.kind === 'rental'
                 ? `Cost basis · ${selectedModel.selected.basis.costLedger.basis}. Compare quantities and separate construction rates in Financials.`
                 : 'Confirm the priced earthwork quantities and rates in Financials before relying on costs.' }} /></div>
-          ) : viewMode === '3d' && projectTab !== 'planner' ? null : viewMode === '3d' ? (
+          ) : viewMode === '3d' && (projectTab !== 'planner' || (parcelIdStr === '660125' && mtViewStudyOpen)) ? null : viewMode === '3d' ? (
             // its own key: React would otherwise keep the boundary instance
             // (and its caught error) across the 3D → 2D switch, so "Back to
             // 2D" landed on the same fallback under the 2D copy
@@ -7542,6 +7550,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               selectedId={sceneSelectedIds.length === 1 ? sceneSelectedIds[0] : null}
               title={parcel.address ?? parcelIdStr}
               onClose={() => { setStackRevision(null); requestAnimationFrame(() => stackTrigger.current?.focus()); }} />
+          </React.Suspense>
+        </SitePlannerErrorBoundary>
+      )}
+      {parcelIdStr === '660125' && projectTab === 'planner' && mtViewStudyOpen && (
+        <SitePlannerErrorBoundary key="mt-view-draft" title="The street-entry draft could not open"
+          description="The current plan and its pricing are unchanged." onBackTo2D={() => setMtViewStudyOpen(false)}>
+          <React.Suspense fallback={<div role="status" className="fixed right-5 top-20 z-50 rounded bg-white px-4 py-2 shadow">Loading street-entry draft…</div>}>
+            <MtViewStreetEntryStudy onClose={() => setMtViewStudyOpen(false)} />
           </React.Suspense>
         </SitePlannerErrorBoundary>
       )}

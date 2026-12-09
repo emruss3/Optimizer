@@ -72,6 +72,55 @@ try {
       assert.ok(item.scroll.document <= viewport.width + 2, 'Document overflows horizontally');
       assert.ok((item.scroll.workspace ?? 0) <= 2, 'Workspace overflows horizontally');
       await shot(page, p, 'review-2d');
+      if (p.key === 'mt-view' && process.env.AUDIT_MT_VIEW_DRAFT === '1') {
+        await t('mt-view-street-entry-draft').click({ timeout });
+        const dialog = t('mt-view-draft-dialog');
+        const d = id => dialog.getByTestId(id);
+        await dialog.waitFor({ timeout });
+        assert.equal(await dialog.getAttribute('data-draft'), '8108ff30');
+        assert.match(await d('mt-view-draft-count').innerText(), /^2 of 2 entrances/);
+        assert.match(await dialog.innerText(), /Existing public sidewalk and driveway crossing are unverified/);
+        const sections = await d('mt-view-draft-entry-section').allTextContents();
+        assert.equal(sections.length, 2);
+        assert.match(sections[0], /1.53% running.*0.33% cross/);
+        assert.match(sections[1], /3.72% running.*1.46% cross/);
+        item.draft = { sections };
+        await shot(page, p, 'street-entry-sections');
+        await d('mt-view-draft-3d').click({ timeout });
+        if (mode === 'disabled') {
+          await d('mt-view-draft-no-3d').getByRole('button', { name: /back to plan/i }).click({ timeout });
+        } else {
+          const draft3d = dialog.locator('[data-testid="massing-3d"][data-ready="true"]');
+          await draft3d.waitFor({ timeout });
+          assert.match(await draft3d.getAttribute('data-scene-key'), /660125\|street-entry-study:8108ff30$/);
+          const both = dialog.getByRole('button', { name: 'Both entries', exact: true });
+          await both.click({ timeout });
+          await shot(page, p, 'street-entry-3d');
+          await d('camera-grade-evidence').click({ timeout });
+          const evidence = d('finished-walking-surfaces');
+          assert.equal((await evidence.innerText()).match(/Protected route to mapped frontage/g)?.length, 2);
+          assert.match(await evidence.innerText(), /Frontage gap remains/);
+          item.draft.model = await evidence.innerText();
+          if (mode === 'context-loss') {
+            assert.equal(await draft3d.locator('canvas').first().evaluate(cv => {
+              const ext = cv.getContext('webgl2')?.getExtension('WEBGL_lose_context');
+              ext?.loseContext(); return !!ext;
+            }), true);
+            await d('mt-view-draft-no-3d').getByRole('button', { name: /back to plan/i }).click({ timeout });
+          } else await d('mt-view-draft-section').click({ timeout });
+        }
+        assert.equal(await d('mt-view-draft-entry-section').count(), 2);
+        await d('mt-view-draft-close').click({ timeout });
+        await dialog.waitFor({ state: 'detached', timeout });
+        assert.equal(await footer(), item.revision, 'Reviewing the concept changed the active option');
+        assert.equal(await t('planner-headline').innerText(), item.defaultPlan);
+        if (process.env.AUDIT_MT_VIEW_DRAFT_ONLY === '1') {
+          assert.deepEqual(item.errors, []);
+          console.log(p.key, 'street-entry draft passed');
+          await writeFile(join(out, 'audit.json'), JSON.stringify(report, null, 2));
+          continue;
+        }
+      }
       const start = Date.now();
       await view3d();
       if (mode === 'disabled') {

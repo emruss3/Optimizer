@@ -12,6 +12,7 @@ import { ringIn3857 } from '../ui/parcelRing';
 import meharryBoundary from '../code/__fixtures__/meharry-option20-site.json';
 import meharry from './__fixtures__/meharry-dec08-frontage.json';
 import mt from './__fixtures__/mt-view-dec08-court.json';
+import mtDraft from '../studies/mtViewStreetEntryDraft.json';
 import { gradingReport } from './gradingReport';
 import { buildSiteModel } from './siteScene';
 import { gradeMassingSite, type Grade } from './terrain';
@@ -47,7 +48,7 @@ it('moves the Mt View entry off the aisle and shows landings but never invents t
   const parcelRing=ringIn3857(mt.parcelGeometry as Polygon|MultiPolygon)!;
   const {elements,metrics}=seedFamilyPlanToElements(mt.plan as unknown as SeedFamilyResponse,{parcelRing});
   expect(metrics).toMatchObject({totalUnits:32,totalBuiltSF:34560,stallsDrawn:48});
-  const data=buildMassingData(elements,{parcelRing,style:'modern',topo:mt.topo as ParcelTopo,pedestrianFrontage:frontage(660125)});
+  const data=buildMassingData(elements,{parcelRing,style:'modern',topo:mt.topo as unknown as ParcelTopo,pedestrianFrontage:frontage(660125)});
   data.trees=[];
   const grade=gradeMassingSite(data)!;
   expect(grade.entries?.map(e=>e.state)).toEqual(['blocked','blocked']);
@@ -64,7 +65,7 @@ it('moves the Mt View entry off the aisle and shows landings but never invents t
 it('grades the real Meharry door to its frontage sidewalk on one surface, separate from the drive',()=>{
   const {elements}=mfPlanToElements(meharry.plan as unknown as MfPlanResponse);
   const data=buildMassingData(elements,{parcelRing:meharryBoundary.parcel3857[0]![0]!,pedestrianFrontage:frontage(488278),
-    topo:meharry.topo as ParcelTopo,style:'modern',
+    topo:meharry.topo as unknown as ParcelTopo,style:'modern',
     contextRoads:meharry.roads.map(q=>({line:feature4326To3857(q.geom as LineString) as LineString}))});
   data.trees=[];
   const grade=gradeMassingSite(data)!, entry=grade.entries![0]!, walk=entry.walk!;
@@ -97,4 +98,32 @@ it('builds continuous streetside sidewalk sections on the Bowfield subdivision c
   const report=gradingReport({existing:data.terrain!,grade,polygons:data.polygons,walks:data.walks});
   expect(report.checks.find(c=>c.id==='walk.steps')).toMatchObject({value:'0 found',pass:true});
   meshMatchesGrade(data,grade,walks[0]!);
+},20_000);
+
+it('checks both Mt View street-entry draft walks against the same graded frontage and 3D mesh',()=>{
+  const parcelRing=ringIn3857(mt.parcelGeometry as Polygon|MultiPolygon)!;
+  const data=buildMassingData(mtDraft.elements as Parameters<typeof buildMassingData>[0],{
+    parcelRing, topo:mt.topo as unknown as ParcelTopo, pedestrianFrontage:frontage(660125),style:'modern',
+  });
+  data.trees=[];
+  const grade=gradeMassingSite(data)!;
+  expect(grade.entries?.map(e=>e.state)).toEqual(['connected','connected']);
+  expect(grade.frontageWalkGaps).toBeGreaterThan(0);
+  expect(grade.conceptDrive?.maxGradePct).toBeLessThan(12);
+  const approach=grade.conceptDrive!.profile[0]!;
+  expect(approach.existingM).toBeCloseTo(approach.finishedM,5);
+  const ties=new Set<string>();
+  for(const entry of grade.entries!){
+    const w=entry.walk!, start=w.stations[0]!, end=w.stations[w.stations.length - 1]!;
+    const door=data.entrySite!.entries.find(e=>e.id===entry.id)!.door;
+    expect(w.maxRunningPct).toBeLessThan(5);
+    expect(w.maxCrossPct).toBeLessThan(2);
+    expect(w.stations.slice(0,4).every(p=>p.z===start.z)).toBe(true);
+    expect(start.z).toBeCloseTo(grade.pads.get(entry.id)!+door.z,5);
+    const joined=grade.finishedWalks!.find(p=>p.kind==='frontage'&&p.heightAt(...end.at)!=null)!;
+    expect(joined.heightAt(...end.at)).toBeCloseTo(end.z,4);
+    ties.add(joined.id);
+    meshMatchesGrade(data,grade,w,99);
+  }
+  expect(ties.size).toBe(1);
 },20_000);

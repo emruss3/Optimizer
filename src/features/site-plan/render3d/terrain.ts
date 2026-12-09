@@ -1,3 +1,4 @@
+import { fitConceptDriveTie, type ConceptDriveTie, type ConceptDriveResult } from './conceptDriveTie';
 import { designEntryWalking, type EntrySite, type EntryWalkingPlan } from './entryWalk';
 import { fitSidewalk, sectionWalk, walkGround, type FinishedWalk } from './walkGrading';
 import { tiePublicFrontage, type FrontageGrade } from './frontageGrade';
@@ -553,6 +554,7 @@ export interface Grade {
   /** the designed street profiles, when the plan carries its street centrelines */
   profiles?: StreetProfile[];
   frontage?: FrontageGrade;
+  conceptDrive?: ConceptDriveResult;
   /** Shared finished elevations for the physical walks, cut/fill and the grade report. */
   finishedWalks?: FinishedWalk[];
   entries?: EntryWalkingPlan['entries'];
@@ -628,6 +630,7 @@ function referenceGrade(data: MassingData, controls: ReferenceGradeControls): Gr
 /** The engine's grading for the plan (fn_sf_v1_plan_core): finished pad elevations, feet, and retaining walls. */
 export interface EngineGrading {
   padFt?: Readonly<Record<string, number>>;
+  conceptDriveTie?: ConceptDriveTie;
   walls?: ReadonlyArray<{ id?: string; path: number[][]; heightM: number }>;
   /** The engine's parking court: three points on its plane, model metres with the elevation in feet. */
   courtPlane?: ReadonlyArray<readonly [number, number, number]>;
@@ -762,7 +765,7 @@ export function gradeMassingSite(data: MassingData): Grade | null {
 function gradeMassingSiteOnce(data: MassingData): Grade | null {
   if (data.referenceGrade) return referenceGrade(data, data.referenceGrade);
   if (!data.terrain) return null;
-  const engine: EngineGrading = { ...(data.padElevationFt ? { padFt: data.padElevationFt } : {}), ...(data.retainingWalls ? { walls: data.retainingWalls } : {}), ...(data.courtPlane ? { courtPlane: data.courtPlane } : {}) };
+  const engine: EngineGrading = { ...(data.conceptDriveTie ? { conceptDriveTie: data.conceptDriveTie } : {}), ...(data.padElevationFt ? { padFt: data.padElevationFt } : {}), ...(data.retainingWalls ? { walls: data.retainingWalls } : {}), ...(data.courtPlane ? { courtPlane: data.courtPlane } : {}) };
   // rough grading stays on the property and off held-out land: the hillside, wetland and flood holds
   const asRing = (r: number[][]) => r.map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
   const limits: GradingLimits = {
@@ -1366,6 +1369,11 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     plane = tied.plane;
   }
 
+  const control = hasPlane && !frontage && !engine?.courtPlane ? engine?.conceptDriveTie : undefined;
+  const conceptDrive = control ? fitConceptDriveTie(control,survey.heightAt,plane,STREET_STANDARDS.driveMaxGrade) : null;
+  if(conceptDrive) plane=conceptDrive.court;
+  const driveAt = (x:number,y:number) => control && conceptDrive && awayFrom(x,y,control.ring)<.065 ? conceptDrive.height(x,y) : null;
+
   // Pads follow the existing ground under each footprint (mean), not the paved
   // plane. One structure stays on one floor.
   const level = buildings.map((_, i) => under[i]!.mean);
@@ -1423,7 +1431,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
   const ground = roughGraded(survey, gx0, gx1, gy0, gy1, ROUGH_GRADE_RADIUS_M, limits, balanceM);
   const onApron = apronAt(buildings, bBoxes);
   const siteRing = limits?.site && limits.site.length >= 3 ? limits.site : null;
-  const pavementHeightAt = (x: number, y: number) => frontage?.apronAt(x, y)?.heightAt(x, y) ?? plane(x, y);
+  const pavementHeightAt = (x: number, y: number) => frontage?.apronAt(x, y)?.heightAt(x, y) ?? driveAt(x,y) ?? plane(x, y);
   const walking = entrySite ? designEntryWalking(entrySite, pads, (x,y) => survey.heightAt(x,y), (x,y) => survey.heightAt(x,y),
     (x,y) => frontage?.apronAt(x,y)?.heightAt(x,y) ?? null) : null;
   const finishedWalks = walking?.walks ?? [];
@@ -1464,7 +1472,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
         if (x < bb[0] - reach || x > bb[1] + reach || y < bb[2] - reach || y > bb[3] + reach) continue;
         const d = awayFrom(x, y, pavedRings[i]!);
         if (d > reach) continue;
-        const z = plane(x, y);
+        const z = driveAt(x,y) ?? plane(x, y);
         lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run);
       }
     }
@@ -1550,7 +1558,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
             if (d < bestD) { bestD = d; bestI = bi; }
           }
           if (bestI < 0 || !(bestD < reach)) { flush(); continue; }
-          const zPave = plane(xm, ym);
+          const zPave = driveAt(xm, ym) ?? plane(xm, ym);
           const zPad = level[bestI]!;
           const dz = Math.abs(zPad - zPave);
           if (dz < minWallM || dz <= bestD / run + 0.05) { flush(); continue; }
@@ -1592,10 +1600,11 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     terrain, pads, padList,
     ...(hasPlane ? { pavementHeightAt } : {}),
     ...(frontage ? { frontage } : {}),
+    ...(conceptDrive ? {conceptDrive:conceptDrive.receipt} : {}),
     ...(walking ? { finishedWalks, entries: walking.entries, frontageWalkGaps:walking.frontageGaps } : {}),
     ...(allWalls.length ? { walls: allWalls } : {}),
     grading: {
-      rule: `Assumed for the picture, not a grading plan: paved areas stand on one even surface fitted to the existing ground, no steeper than ${Math.round(GRADE_MAX * 100)}%; each building's pad is level on the ground under it; the ground ties back at ${TIE_IN_RUN}:1, and where that will not fit a retaining wall / grade break stands at the paved edge.`,
+      rule: `Assumed for the picture, not a grading plan: ${conceptDrive ? 'the private approach runs from a DEM frontage datum to the parking court; the court stands on one plane' : 'paved areas stand on one even surface fitted to the existing ground'}, no steeper than ${Math.round(GRADE_MAX * 100)}%; each building's pad is level on the ground under it; the ground ties back at ${TIE_IN_RUN}:1, and where that will not fit a retaining wall / grade break stands at the paved edge.`,
       existing_slope_pct: Math.round(natural * 1000) / 10,
       graded_slope_pct: Math.round(Math.hypot(a, b) * 1000) / 10,
       deepest_cut_ft: tenth(cut), deepest_fill_ft: tenth(fill),

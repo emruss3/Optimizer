@@ -82,6 +82,8 @@ export interface RenderViewProps {
   focusHomeToken?: number | undefined;
   homeCompare?: boolean | undefined;
   previewOnly?: boolean;
+  /** Prepared concept scene shared by the study's sections and model. Skip the current option's controls. */
+  studyData?: MassingData;
   /** Opt-in geometry and camera presets for controlled visual studies. The
    * study cannot masquerade as a planner scheme or generate its deliverables. */
   referenceStudy?: { decorate: (data: MassingData) => MassingData; views: readonly RenderReferenceView[] };
@@ -121,12 +123,12 @@ function placePool<T extends { building: string; threshold: number[] }>(anchors:
   return rest.sort((a, b) => Math.hypot((a.threshold[0] ?? 0) - (mine[0] ?? 0), (a.threshold[1] ?? 0) - (mine[1] ?? 0)) - Math.hypot((b.threshold[0] ?? 0) - (mine[0] ?? 0), (b.threshold[1] ?? 0) - (mine[1] ?? 0)));
 }
 
-export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, pedestrianFrontage, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, referenceStudy, onFail }) => {
+export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, pedestrianFrontage, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, studyData, referenceStudy, onFail }) => {
   // One model, two display treatments. Open parcel scenes in Review.
   const [look, setLook] = useState<'review' | 'rendering'>(() =>
-    previewOnly || referenceStudy || homeCompare ? 'rendering' : 'review');
+    !studyData && (previewOnly || referenceStudy || homeCompare) ? 'rendering' : 'review');
   const [planLines, setPlanLinesState] = useState<boolean>(initialPlanLines);
-  const setPlanLines = useCallback((on: boolean) => { rememberPlanLines(on); setPlanLinesState(on); }, []);
+  const setPlanLines = useCallback((on: boolean) => { if (!studyData) rememberPlanLines(on); setPlanLinesState(on); }, [studyData]);
   // the feasibility badge asks for Review: the finding is read there, with its object marked (handoff 11-27)
   useEffect(() => {
     const toReview = () => { setLook('review'); setPlanLinesState(true); setPresent(false); };
@@ -141,6 +143,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const suppressIllustrativeGarageRamps=!!onGarageReviewToggle;
   const data = useMemo(
     () => {
+      if (studyData) return studyData;
       const massing = buildMassingData(elements, {
         ...(parcelRing ? { parcelRing } : {}),
         ...(pedestrianFrontage ? { pedestrianFrontage } : {}),
@@ -157,7 +160,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       });
       return referenceStudy?.decorate(massing) ?? massing;
     },
-    [elements, parcelRing, envelopeRing, accessBreak, neighbors, edgeClassifications, pedestrianFrontage, scene, archStyle, topo, referenceStudy, suppressIllustrativeGarageRamps],
+    [elements, parcelRing, envelopeRing, accessBreak, neighbors, edgeClassifications, pedestrianFrontage, scene, archStyle, topo, studyData, referenceStudy, suppressIllustrativeGarageRamps],
   );
 
   // dev only: the 3D's own earthwork, to check it against the Grading view and the pro forma (owner, 12-08: tie-out)
@@ -181,7 +184,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const [alleyPavers, setAlleyPavers] = useState(recordedPavers);
   useEffect(() => { setAlleyPavers(recordedPavers); }, [recordedPavers]);
   const usePavers = alleyPavers && hasMappedAlley;
-  const [googleOn, setGoogleOn] = useState(initialGoogleSurroundings);
+  const [googleOn, setGoogleOn] = useState(() => !studyData && initialGoogleSurroundings());
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [googleCredits, setGoogleCredits] = useState<string | null>(null);
   const google = useRef<ReturnType<typeof createGoogleTiles> | null>(null);
@@ -189,7 +192,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   googleSurvey.current = data.terrain;
   const googleRing = JSON.stringify(data.lawn[0]?.polygon[0] ?? []);
   const { latDeg: googleLat, lonDeg: googleLon } = data.origin;
-  const canGoogle = !!(googleLat || googleLon);
+  const canGoogle = !studyData && !!(googleLat || googleLon);
   const googleActive = !!(GOOGLE_KEY && googleOn && !googleError && canGoogle);
   const selectSurroundings = (mode: string) => {
     setGoogleError(null);
@@ -1367,7 +1370,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   useEffect(() => {
     const act = (e: Event) => {
       const what = (e as CustomEvent<RenderAction>).detail;
-      if (previewOnly || referenceStudy || unitStudyOpen || !ready || scene.buildings.length === 0) return;
+      if (previewOnly || studyData || referenceStudy || unitStudyOpen || !ready || scene.buildings.length === 0) return;
       if (what === 'impression' && photo.status !== 'working') void makePhotoreal();
       if (what === '4k') {
         const shot = lastShot.current?.shot;
@@ -1376,7 +1379,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     };
     window.addEventListener(RENDER_ACTION_EVENT, act);
     return () => window.removeEventListener(RENDER_ACTION_EVENT, act);
-  }, [previewOnly, referenceStudy, unitStudyOpen, ready, scene.buildings.length, photo.status, makePhotoreal]);
+  }, [previewOnly, studyData, referenceStudy, unitStudyOpen, ready, scene.buildings.length, photo.status, makePhotoreal]);
   const hazards = new Set(data.polygons.map(p => p.hazard));
   const missingHouseStreet = !!data.authoredHomes?.length && !data.roads.length &&
     data.polygons.some(p => p.kind === 'driveway') && !data.polygons.some(p => p.kind === 'street' || p.mappedAlley);
@@ -1458,7 +1461,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start gap-1.5" data-testid="render-toolbar">
-      {showy && (
+      {!studyData && showy && (
       <div className="pointer-events-auto flex flex-wrap items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm max-w-full">
         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Proposed materials, planting and light are illustrative. Neighbours are illustrated unless Google 3D is active.">{present ? 'Illustration · Present' : 'Illustration'}</span>
         {!planLines && data.polygons.some(p => p.stormwaterRole === 'basin-footprint' && !p.hazard) && (
@@ -1481,7 +1484,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       </div>
       )}
       <div className="pointer-events-auto flex flex-wrap items-center gap-1 bg-white/90 rounded-lg px-1.5 py-1 text-[11px] shadow-sm max-w-full">
-        {!present && !previewOnly && !referenceStudy && <select aria-label="3D display mode" data-testid="render-display-mode" value={look}
+        {!present && !previewOnly && !studyData && !referenceStudy && <select aria-label="3D display mode" data-testid="render-display-mode" value={look}
           onChange={e => setLook(e.target.value === 'rendering' ? 'rendering' : 'review')} className="rounded border bg-white px-1 py-0.5">
           <option value="review">Review</option><option value="rendering">Illustrated</option>
         </select>}
@@ -1501,7 +1504,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </button>
         {walkMode !== 'walking' && <>
         <button className={btn} onClick={() => frame('iso')} data-testid="camera-iso">Aerial</button>
-        {!!GOOGLE_KEY && (
+        {!studyData && !!GOOGLE_KEY && (
           <select aria-label="Surroundings" data-testid="render-surroundings" className={btn}
             value={googleActive ? 'google' : 'illustrated'}
             onChange={e => selectSurroundings(e.target.value)}
@@ -1511,7 +1514,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           </select>
         )}
         <button className={btn} onClick={() => frame('top')} data-testid="camera-top">Top</button>
-        <button className={btn} onClick={() => frame('street')} data-testid="camera-street" title="A viewpoint on a mapped public street, not proof of ingress">Public street</button>
+        {!studyData && <button className={btn} onClick={() => frame('street')} data-testid="camera-street" title="A viewpoint on a mapped public street, not proof of ingress">Public street</button>}
         {data.polygons.some(p => p.kind && ['drive', 'circulation', 'parking-aisle'].includes(p.kind)) &&
           <button className={btn} onClick={() => frame('site-drive')} data-testid="camera-site-drive" title="Eye level on the modeled site drive, not evidence of public access">Site drive</button>}
         {groundBasis === 'proposed' && gradedApproach
@@ -1528,7 +1531,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           <button className={btn} type="button" onClick={frameFrontage} data-testid="camera-frontage" title="Show the modeled sidewalk crossing and nearby driveway. Not the building entrance.">Driveway crossing</button>}
         <button className={btn} onClick={() => frame('fit')} data-testid="camera-fit" title="The whole parcel and what is built on it, from above, facing the way you face now">Fit site</button>
         {selectedId && <button className={btn} onClick={focusSelected} data-testid="camera-focus" title={selectedId ? 'Frame the selected building and orbit around it' : 'Select a building to focus on it'}>Focus</button>}
-        {!previewOnly && !referenceStudy && scene.buildings.some(b => b.use === 'apartments' && b.unitMix?.length) &&
+        {!previewOnly && !studyData && !referenceStudy && scene.buildings.some(b => b.use === 'apartments' && b.unitMix?.length) &&
           <button ref={unitStudyButton} className={btn} type="button" aria-haspopup="dialog" data-testid="open-unit-study"
             onClick={() => setUnitStudyKey(scene.identity.key)} title="Review test-fit interiors for a typical apartment floor">Unit test fit</button>}
         {!previewOnly&&!referenceStudy&&onGarageReviewToggle&&<button type="button" className={btn} data-testid="render-garage-review" onClick={onGarageReviewToggle} aria-pressed={!!garageReview}>Garage review</button>}
@@ -1541,7 +1544,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           </div>
         </details>
         </>}
-        <button className={btn} onClick={() => setPresent(p => !p)} data-testid="render-present" aria-pressed={present} title={present ? 'Back to the workspace (Esc)' : 'Fill the window with the rendering'}>{present ? 'Exit' : 'Present'}</button>
+        {!studyData && <button className={btn} onClick={() => setPresent(p => !p)} data-testid="render-present" aria-pressed={present} title={present ? 'Back to the workspace (Esc)' : 'Fill the window with the rendering'}>{present ? 'Exit' : 'Present'}</button>}
       </div>
       {!!referenceStudy?.views.length && (
         <div className="pointer-events-auto flex flex-wrap gap-1 rounded-md bg-white/90 p-1 text-xs shadow-sm" aria-label="Reference camera presets">

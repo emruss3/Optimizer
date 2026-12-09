@@ -177,6 +177,7 @@ export function buildMassingData(
   /** The engine's parking court (fn_mf_entry_grading court_plane_pts_2274): three points on its plane, local metres with the
    *  elevation in feet. The 3D paves this plane rather than fitting its own, so it matches the engine's floors and entries. */
   courtPlane?: Array<[number, number, number]>;
+  conceptDriveTie?: import('../render3d/conceptDriveTie').ConceptDriveTie;
   /** The engine's retaining walls: the line in local metres and the exposed height. */
   retainingWalls?: Array<{ id: string; path: number[][]; heightM: number }>;
   /** Stall stripes, where a bay's reported count divides into whole stalls. */
@@ -976,12 +977,17 @@ export function buildMassingData(
     if (line.length < 2 || !line.every(q => Array.isArray(q) && typeof q[0] === 'number')) continue;
     retainingWalls.push({ id: el.id, path: line.map(q => m(point2274To3857(q))), heightM: p.wallHeightFt * 0.3048 });
   }
+  const authoredDrive = drawable.find(e => e.type==='circulation' && Array.isArray(e.properties?.conceptDriveTie));
+  const tie = authoredDrive?.properties?.conceptDriveTie as XY[]|undefined;
+  const tieRing = authoredDrive?.geometry.coordinates[0];
+  const conceptDriveTie = tie?.length===2 && tie.every(q=>Array.isArray(q)&&q.length===2&&q.every(Number.isFinite)) && (tieRing?.length??0)>=4 ?
+    { from:m(tie[0]!) as XY,to:m(tie[1]!) as XY,ring:tieRing!.map(q=>m(q) as XY) } : undefined;
   return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, fromLocal: (p: number[]) => frame.fromFeet([p[0]! / 0.3048, p[1]! / 0.3048]), ...(ground?.parcelRing && ground.parcelRing.length >= 3 ? { parcelRing: ground.parcelRing.map(m) } : {}), origin: { latDeg, lonDeg }, structures, terrain,
     ...(terrain && parcelLocal.length>=3 && (mappedFrontage.length>=2||apartmentEntries.length) ? { entrySite: {
       parcel:parcelLocal,frontage:mappedFrontage,entries:apartmentEntries,buildings:builtPolys,hazards:hazardPolys,
       vehicles:inPolygons(polygons.filter(p=>!p.building&&!p.hazard&&GRADED_KINDS.includes(p.kind??'')
         &&(!p.id?.startsWith('illustration:street-connection')||p.ramp?.toward))),
-    }} : {}), ...(referenceGrade ? { referenceGrade } : {}),
+    }} : {}), ...(referenceGrade ? { referenceGrade } : {}), ...(conceptDriveTie ? { conceptDriveTie } : {}),
     ...(Object.keys(padElevationFt).length ? { padElevationFt } : {}), ...(retainingWalls.length ? { retainingWalls } : {}), ...(courtPlane ? { courtPlane } : {}),
     ...(referenceCurbRuns.length ? { referenceCurbRuns } : {}),
     ...(referenceLawnRing ? { referenceLawnRing } : {}),

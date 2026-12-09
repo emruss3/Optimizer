@@ -1,0 +1,489 @@
+{
+  "name": "Mt View · Street-entry study",
+  "status": "Concept, not saved to the live project or priced",
+  "localRevision": "8108ff30",
+  "sourceParcel": 660125,
+  "sourceAssessorParcel": "16300013600",
+  "sourceRevision": "c2129126",
+  "crs": "EPSG:3857",
+  "elements": [
+    {
+      "id": "mfgen-bldg-1",
+      "type": "building",
+      "name": "Bldg A · 3 stories · 16 units",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -9644477.175686846,
+              4306469.889071317
+            ],
+            [
+              -9644469.584761761,
+              4306500.572779317
+            ],
+            [
+              -9644444.408884417,
+              4306494.289443175
+            ],
+            [
+              -9644451.999809504,
+              4306463.605735176
+            ],
+            [
+              -9644477.175686846,
+              4306469.889071317
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "areaSqFt": 5760,
+        "floors": 3,
+        "stories": 3,
+        "storiesBasis": "building",
+        "planUnits": 16,
+        "unitMix": [
+          {
+            "type": "1br",
+            "count": 9,
+            "avgSqft": 1100,
+            "rentPerMonth": 0,
+            "parkingRatio": 1.5
+          },
+          {
+            "type": "2br",
+            "count": 5,
+            "avgSqft": 1100,
+            "rentPerMonth": 0,
+            "parkingRatio": 1.5
+          },
+          {
+            "type": "3br",
+            "count": 2,
+            "avgSqft": 1100,
+            "rentPerMonth": 0,
+            "parkingRatio": 1.5
+          }
+        ],
+        "use": "residential",
+        "color": "#3B82F6",
+        "padElevationFt": 603.3326473571981
+      },
+      "metadata": {
+        "source": "manual",
+        "createdAt": "2026-12-09T19:04:00Z",
+        "updatedAt": "2026-12-09T19:04:00Z"
+      }
+    },
+    {
+      "id": "mfgen-bldg-2",
+      "type": "building",
+      "name": "Bldg B · 3 stories · 16 units",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -9644448.403255597,
+              4306462.708115728
+            ],
+            [
+              -9644440.812330512,
+              4306493.391823727
+            ],
+            [
+              -9644415.636453168,
+              4306487.108487586
+            ],
+            [
+              -9644423.227378255,
+              4306456.424779586
+            ],
+            [
+              -9644448.403255597,
+              4306462.708115728
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "areaSqFt": 5760,
+        "floors": 3,
+        "stories": 3,
+        "storiesBasis": "building",
+        "planUnits": 16,
+        "unitMix": [
+          {
+            "type": "1br",
+            "count": 8,
+            "avgSqft": 1100,
+            "rentPerMonth": 0,
+            "parkingRatio": 1.5
+          },
+          {
+            "type": "2br",
+            "count": 6,
+            "avgSqft": 1100,
+            "rentPerMonth": 0,
+            "parkingRatio": 1.5
+          },
+          {
+            "type": "3br",
+            "count": 2,
+            "avgSqft": 1100,
+            "rentPerMonth": 0,
+            "parkingRatio": 1.5
+          }
+        ],
+        "use": "residential",
+        "color": "#3B82F6",
+        "padElevationFt": 604.6531936454601
+      },
+      "metadata": {
+        "source": "manual",
+        "createdAt": "2026-12-09T19:04:00Z",
+        "updatedAt": "2026-12-09T19:04:00Z"
+      }
+    },
+    {
+      "id": "mfgen-park-1",
+      "type": "parking",
+      "name": "Parking · ~17 stalls",
+      "geometry": {
+        "crs": {
+          "type": "name",
+          "properties": {
+            "name": "EPSG:2274"
+          }
+        },
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -9644470.102609517,
+              4306508.911635162
+            ],
+            [
+              -9644468.468183925,
+              4306515.518288359
+            ],
+            [
+              -9644412.558043158,
+              4306501.564312422
+            ],
+            [
+              -9644414.19250042,
+              4306494.957675998
+            ],
+            [
+              -9644470.102609517,
+              4306508.911635162
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "stalls": 17,
+        "parkingSpaces": 17,
+        "color": "#CBD5E1",
+        "parkingFacilityId": "facility:mfgen-park-1",
+        "parkingFacilityVersion": "parking_facility_v1",
+        "parkingFacilitySchematic": false,
+        "parkingFacilityPlaced": 48,
+        "parkingFacilityReachable": 0,
+        "parkingFacilityCandidate": 48
+      },
+      "metadata": {
+        "source": "manual",
+        "createdAt": "2026-12-09T19:04:00Z",
+        "updatedAt": "2026-12-09T19:04:00Z"
+      }
+    },
+    {
+      "id": "mfgen-park-2",
+      "type": "parking",
+      "name": "Parking · ~16 stalls",
+      "geometry": {
+        "crs": {
+          "type": "name",
+          "properties": {
+            "name": "EPSG:2274"
+          }
+        },
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -9644466.288946737,
+              4306524.327165059
+            ],
+            [
+              -9644464.654516539,
+              4306530.933826904
+            ],
+            [
+              -9644412.03313408,
+              4306517.800643732
+            ],
+            [
+              -9644413.667594086,
+              4306511.193997671
+            ],
+            [
+              -9644466.288946737,
+              4306524.327165059
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "stalls": 16,
+        "parkingSpaces": 16,
+        "color": "#CBD5E1"
+      },
+      "metadata": {
+        "source": "manual",
+        "createdAt": "2026-12-09T19:04:00Z",
+        "updatedAt": "2026-12-09T19:04:00Z"
+      }
+    },
+    {
+      "id": "mfgen-park-3",
+      "type": "parking",
+      "name": "Parking · ~15 stalls",
+      "geometry": {
+        "crs": {
+          "type": "name",
+          "properties": {
+            "name": "EPSG:2274"
+          }
+        },
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -9644464.654516539,
+              4306530.933826904
+            ],
+            [
+              -9644463.020084372,
+              4306537.54049246
+            ],
+            [
+              -9644413.687506668,
+              4306525.228125451
+            ],
+            [
+              -9644415.321966786,
+              4306518.621474702
+            ],
+            [
+              -9644464.654516539,
+              4306530.933826904
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "stalls": 15,
+        "parkingSpaces": 15,
+        "color": "#CBD5E1"
+      },
+      "metadata": {
+        "source": "manual",
+        "createdAt": "2026-12-09T19:04:00Z",
+        "updatedAt": "2026-12-09T19:04:00Z"
+      }
+    },
+    {
+      "id": "mfgen-drive-1",
+      "type": "circulation",
+      "name": "Access drive",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -9644491.331583856,
+              4306460.739773304
+            ],
+            [
+              -9644489.471746845,
+              4306460.076100138
+            ],
+            [
+              -9644482.714974197,
+              4306457.930120192
+            ],
+            [
+              -9644470.10259341,
+              4306508.911631143
+            ],
+            [
+              -9644470.102609517,
+              4306508.911635162
+            ],
+            [
+              -9644468.468183925,
+              4306515.518288359
+            ],
+            [
+              -9644468.46816834,
+              4306515.51828447
+            ],
+            [
+              -9644466.28893339,
+              4306524.327161728
+            ],
+            [
+              -9644466.288946737,
+              4306524.327165059
+            ],
+            [
+              -9644464.654516539,
+              4306530.933826904
+            ],
+            [
+              -9644463.020084372,
+              4306537.54049246
+            ],
+            [
+              -9644463.020077705,
+              4306537.540490797
+            ],
+            [
+              -9644460.840838408,
+              4306546.349385631
+            ],
+            [
+              -9644469.611092692,
+              4306548.538232327
+            ],
+            [
+              -9644491.331583856,
+              4306460.739773304
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "styleOverride": true,
+        "color": "#9AA8B8",
+        "opacity": 0.9,
+        "strokeColor": "#7B8794",
+        "kind": "access",
+        "widthFt": 24,
+        "accessSide": "left",
+        "conceptDriveTie": [
+          [
+            -9644486.883087702,
+            4306459.463083492
+          ],
+          [
+            -9644474.058755863,
+            4306511.301041185
+          ]
+        ]
+      },
+      "metadata": {
+        "source": "manual",
+        "createdAt": "2026-12-09T19:04:00Z",
+        "updatedAt": "2026-12-09T19:04:00Z"
+      }
+    },
+    {
+      "id": "mfgen-drive-2",
+      "type": "circulation",
+      "name": "Drive 2",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -9644468.468183925,
+              4306515.518288359
+            ],
+            [
+              -9644412.558043158,
+              4306501.564312422
+            ],
+            [
+              -9644410.378763739,
+              4306510.373166752
+            ],
+            [
+              -9644466.288946737,
+              4306524.327165059
+            ],
+            [
+              -9644468.468183925,
+              4306515.518288359
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "styleOverride": true,
+        "color": "#94A3B8",
+        "opacity": 0.9,
+        "strokeColor": "#7B8794",
+        "kind": "aisle",
+        "widthFt": 24,
+        "accessSide": "left"
+      },
+      "metadata": {
+        "source": "manual",
+        "createdAt": "2026-12-09T19:04:00Z",
+        "updatedAt": "2026-12-09T19:04:00Z"
+      }
+    },
+    {
+      "id": "mfgen-drive-3",
+      "type": "circulation",
+      "name": "Drive 3",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -9644463.020084372,
+              4306537.54049246
+            ],
+            [
+              -9644413.687506668,
+              4306525.228125451
+            ],
+            [
+              -9644411.508223448,
+              4306534.0369988885
+            ],
+            [
+              -9644460.840838408,
+              4306546.349385631
+            ],
+            [
+              -9644463.020084372,
+              4306537.54049246
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "styleOverride": true,
+        "color": "#94A3B8",
+        "opacity": 0.9,
+        "strokeColor": "#7B8794",
+        "kind": "aisle",
+        "widthFt": 24,
+        "accessSide": "left"
+      },
+      "metadata": {
+        "source": "manual",
+        "createdAt": "2026-12-09T19:04:00Z",
+        "updatedAt": "2026-12-09T19:04:00Z"
+      }
+    }
+  ]
+}
