@@ -18,16 +18,31 @@ export const CompsMap: React.FC<{ subject: { lat: number; lon: number; label: st
   const map = useRef<mapboxgl.Map | null>(null);
   const markers = useRef<mapboxgl.Marker[]>([]);
   const [satellite, setSatellite] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
-    if (!box.current || !MAPBOX_TOKEN) return;
+    if (unavailable || !box.current || !MAPBOX_TOKEN) return;
     mapboxgl.accessToken = MAPBOX_TOKEN;
-    const m = new mapboxgl.Map({ container: box.current, style: MAP_STYLE, center: [subject.lon, subject.lat], zoom: 13, attributionControl: true, cooperativeGestures: true });
-    m.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
-    m.addControl(new mapboxgl.ScaleControl({ unit: 'imperial' }), 'bottom-left');
+    let m: mapboxgl.Map | undefined;
+    try {
+      m = new mapboxgl.Map({ container: box.current, style: MAP_STYLE, center: [subject.lon, subject.lat], zoom: 13, attributionControl: true, cooperativeGestures: true });
+      m.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'top-right');
+      m.addControl(new mapboxgl.ScaleControl({ unit: 'imperial' }), 'bottom-left');
+    } catch (error) {
+      m?.remove();
+      console.warn('Comparable map could not initialize', error);
+      setUnavailable(true);
+      return;
+    }
     map.current = m;
-    return () => { markers.current.forEach(x => x.remove()); markers.current = []; m.remove(); map.current = null; };
-  }, [subject.lat, subject.lon]);
+    const onContextLost = () => setUnavailable(true);
+    const container = box.current;
+    container.addEventListener('webglcontextlost', onContextLost, true);
+    return () => {
+      container.removeEventListener('webglcontextlost', onContextLost, true);
+      markers.current.forEach(x => x.remove()); markers.current = []; m.remove(); map.current = null;
+    };
+  }, [subject.lat, subject.lon, unavailable]);
 
   useEffect(() => {
     const m = map.current;
@@ -46,6 +61,12 @@ export const CompsMap: React.FC<{ subject: { lat: number; lon: number; label: st
   }, [comps, subject.lat, subject.lon, subject.label]);
 
   useEffect(() => { map.current?.setStyle(satellite ? SATELLITE_STYLE : MAP_STYLE); }, [satellite]);
+
+  if (unavailable || !MAPBOX_TOKEN) return (
+    <p role="status" className="mb-3 rounded border border-gray-200 bg-gray-50 p-3 text-sm text-gray-700" data-testid="fin5-comps-map-unavailable">
+      Map unavailable. You can still use the comparable properties in the table below.
+    </p>
+  );
 
   return (
     <div className="relative mb-3 overflow-hidden rounded-lg border border-gray-200" data-testid="fin5-comps-map">

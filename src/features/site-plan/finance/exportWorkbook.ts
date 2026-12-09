@@ -4,8 +4,8 @@
  * The writer (exceljs and the sheet builders) is fetched here, on the first export.
  */
 import type { FinancialsResult } from '../api/planFinancials';
-import { caseValues, editedBasis, CASES, type CaseName, type FinanceBasis } from './inputs';
-import { runModel, type ModelValues } from './devModel';
+import type { CaseName, FinanceBasis } from './inputs';
+import { selectedRentalScenario } from './publishScenario';
 import { landBasisLabel, type LandTerms } from './supportedLand';
 import { fetchBudgetTemplate, allocate, lineId } from './BudgetDetail';
 import type { Overrides } from './FinancialsV5';
@@ -30,8 +30,7 @@ export interface RentalWorkbookAsk {
 export async function exportRentalWorkbook(a: RentalWorkbookAsk): Promise<void> {
   const { buildWorkbook, downloadWorkbook } = await import('./excelExport');
   const { overrides, current } = a;
-  const basis = editedBasis(a.planBasis, overrides.program);
-  const model = runModel(basis.program, caseValues(basis, current, overrides));
+  const { basis, cases, model } = selectedRentalScenario(a.planBasis, current, overrides);
   const landEdited = overrides[current]?.land !== undefined || (overrides.purchasePrice ?? overrides['Base case']?.land) !== undefined;
   // the Development Budget's line items; the workbook is written without them when the template does not load
   const budgetDetail = await fetchBudgetTemplate().then(t => {
@@ -46,7 +45,7 @@ export async function exportRentalWorkbook(a: RentalWorkbookAsk): Promise<void> 
   }).catch(() => undefined);
   const wb = await buildWorkbook({
     budgetDetail, basis, landBasis: landBasisLabel(landEdited, overrides.askingPrice), askingPrice: overrides.askingPrice,
-    cases: Object.fromEntries(CASES.map(c => [c, caseValues(basis, c, overrides)])) as Record<CaseName, ModelValues>,
+    cases,
     current, address: a.address, zoning: a.zoning, planLine: a.planLine, fin: a.fin,
   });
   await downloadWorkbook(wb, `${fileStem(a.address)} Proforma - ${current}.xlsx`);

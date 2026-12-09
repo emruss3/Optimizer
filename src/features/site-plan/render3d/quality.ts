@@ -6,6 +6,13 @@
 export type RenderQuality = 'full' | 'light';
 
 let found: RenderQuality | null = null;
+let webGL2: boolean | null = null;
+
+/** Shares the quality probe with offscreen rendering. Unknown is left to the renderer. */
+export function webGL2Available(): boolean | null {
+  renderQuality();
+  return webGL2;
+}
 
 /** The quality this device is given. `window.__renderQuality` overrides it, for a capture that must be at full quality. */
 export function renderQuality(): RenderQuality {
@@ -16,7 +23,8 @@ export function renderQuality(): RenderQuality {
   found = 'full';
   try {
     const canvas = document.createElement('canvas');
-    const gl = (canvas.getContext('webgl2') ?? canvas.getContext('webgl')) as WebGLRenderingContext | null;
+    const gl = canvas.getContext('webgl2');
+    webGL2 = !!gl;
     const info = gl?.getExtension('WEBGL_debug_renderer_info');
     const name = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
     if (isSoftwareRenderer(name)) found = 'light';

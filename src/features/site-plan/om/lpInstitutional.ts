@@ -167,7 +167,7 @@ function gatherFacts(input: OmDeckInput, f: FinancialsResult | null): Facts {
   const hardLine = f?.budget?.find(b => /gsf/i.test(b.qty_unit ?? ''));
   const gsf = input.program?.gsf ?? hardLine?.qty ?? null;
   const acres = input.acres;
-  const base = f?.scenarios?.find(s => /base/i.test(s.case));
+  const base = f?.scenarios?.find(s => f.active_case ? s.case === f.active_case : /base/i.test(s.case));
   const m = input.media ?? {};
   const still: Pic | null = input.stillDataUrl ? { src: input.stillDataUrl } : null;
   const flags = f?.flags ?? [];
@@ -359,7 +359,7 @@ function overviewSlide(k: Facts): OmSlide {
   const sources = [
     ['Senior loan', usdM(f?.sources?.senior_debt_peak), f?.sources?.debt_share_of_cost != null ? pct(f.sources.debt_share_of_cost, 0) : share(f?.sources?.senior_debt_peak)],
     ['LP & sponsor equity', usdM(f?.sources?.equity), share(f?.sources?.equity)],
-    ['Total sources', usdM(sumKnown(f?.sources?.equity, f?.sources?.senior_debt_peak) ?? total), f ? '100%' : '—'],
+    ['Total sources', usdM(sumKnown(f?.sources?.equity, f?.sources?.senior_debt_peak)), f?.sources ? '100%' : '—'],
   ];
   const softAndReserves = sumKnown(k.softFees, k.reserves, k.otherUses);
   const uses = [
@@ -1458,9 +1458,10 @@ function returnsSlide(k: Facts): OmSlide {
     { label: 'LP net multiple', value: mult(lp?.equity_multiple) },
   ];
   const scen = [...(f?.scenarios ?? [])].sort((a, b) => (a.exit_cap ?? 0) - (b.exit_cap ?? 0)).slice(0, 4);
-  const baseIdx = scen.findIndex(s => /base/i.test(s.case));
+  const active = (c: string) => f?.active_case ? c === f.active_case : /base/i.test(c);
+  const baseIdx = scen.findIndex(s => active(s.case));
   const body = scen.map(s => [
-    `${pct(s.exit_cap, 2)}${/base/i.test(s.case) ? ' base' : ''}`,
+    `${pct(s.exit_cap, 2)}${active(s.case) ? ' selected' : ''}`,
     usdM(s.sale_value, 1),
     usd(s.value_per_unit),
     s.sale_value != null && total ? mult(s.sale_value / total) : '—',

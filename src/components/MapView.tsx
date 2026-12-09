@@ -70,23 +70,30 @@ const MapView = React.memo(function MapView({
     if (mapRef.current) return; // prevent re-creation
     if (!mapContainerRef.current) return;
     
-    const map = new mapboxgl.Map({
-      container: mapContainerRef.current,
-      style: MAP_STYLE,
-      // a remount (Retry map) comes back to the view the user had
-      center: lastCamera()?.center ?? [NASHVILLE_CENTER.longitude, NASHVILLE_CENTER.latitude],
-      zoom: lastCamera()?.zoom ?? NASHVILLE_CENTER.zoom,
-      bearing: lastCamera()?.bearing ?? 0,
-      pitch: lastCamera()?.pitch ?? 0,
-      maxZoom: 17,
-      transformRequest: (url) => {
-        // NO headers on tile requests → no OPTIONS storms
-        if (url.includes('/functions/v1/mvt-parcels')) {
-          return { url }; // no headers -> no preflight
+    let map: mapboxgl.Map;
+    try {
+      map = new mapboxgl.Map({
+        container: mapContainerRef.current,
+        style: MAP_STYLE,
+        // a remount (Retry map) comes back to the view the user had
+        center: lastCamera()?.center ?? [NASHVILLE_CENTER.longitude, NASHVILLE_CENTER.latitude],
+        zoom: lastCamera()?.zoom ?? NASHVILLE_CENTER.zoom,
+        bearing: lastCamera()?.bearing ?? 0,
+        pitch: lastCamera()?.pitch ?? 0,
+        maxZoom: 17,
+        transformRequest: (url) => {
+          // NO headers on tile requests → no OPTIONS storms
+          if (url.includes('/functions/v1/mvt-parcels')) {
+            return { url }; // no headers -> no preflight
+          }
+          return undefined;
         }
-        return undefined;
-      }
-    });
+      });
+    } catch (error) {
+      console.warn('Parcel map could not initialize', error);
+      setMapError('general-error');
+      return;
+    }
 
     // On-screen zoom buttons: parcels only render at zoom ≥ 14, and without
     // these the only way in is scroll-wheel — undiscoverable and unavailable

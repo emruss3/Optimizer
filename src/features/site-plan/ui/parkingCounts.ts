@@ -76,7 +76,11 @@ export function parkingReviewParts(c: ParkingCounts): string[] {
 
 /** True when the counts do not all say the same supply. */
 export function parkingCountsDisagree(c: ParkingCounts): boolean {
-  if (c.eligibleSurface !== undefined) return true;
+  if (c.eligibleSurface !== undefined && c.structured == null) {
+    if (c.eligibleSurface == null) return false; // not checked is not a conflicting count
+    const stages = [c.eligibleSurface, c.drawn, c.reported, c.fitted, c.reachable].filter(v => v != null);
+    return new Set(stages).size > 1;
+  }
   // A schematic/modeled claim with no authoritative supply is itself a split:
   // the sheet must not collapse it into "0 / required" (535 Main P0).
   if (c.schematicClaim != null && c.structured == null && c.drawn == null) return true;

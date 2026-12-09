@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 
-const calls = vi.hoisted(() => ({ styles: [] as string[], markers: [] as Array<{ html: string; cls: string; at: [number, number] }>, fit: 0, controls: 0 }));
+const calls = vi.hoisted(() => ({ styles: [] as string[], markers: [] as Array<{ html: string; cls: string; at: [number, number] }>, fit: 0, controls: 0, fail: false }));
 
 vi.mock('../../../lib/mapbox', () => ({ MAPBOX_TOKEN: 'test-token', MAP_STYLE: 'mapbox://styles/mapbox/light-v11' }));
 vi.mock('mapbox-gl/dist/mapbox-gl.css', () => ({}));
 vi.mock('mapbox-gl', () => {
   class Map {
-    constructor(o: { style: string }) { calls.styles.push(o.style); }
+    constructor(o: { style: string }) { if (calls.fail) throw new Error('Failed to initialize WebGL'); calls.styles.push(o.style); }
     addControl() { calls.controls++; return this; }
     fitBounds() { calls.fit++; }
     setStyle(s: string) { calls.styles.push(s); }
@@ -32,7 +32,7 @@ vi.mock('mapbox-gl', () => {
 import { CompsMap } from './CompsMap';
 
 describe('the market comps map (owner, 12-01: zoom and satellite)', () => {
-  beforeEach(() => { calls.styles = []; calls.markers = []; calls.fit = 0; calls.controls = 0; });
+  beforeEach(() => { calls.styles = []; calls.markers = []; calls.fit = 0; calls.controls = 0; calls.fail = false; });
 
   it('pins the subject and every comp, numbered as the table, blue when it counts', () => {
     render(<CompsMap subject={{ lat: 36.15, lon: -86.78, label: 'Subject parcel' }} radiusMi={3}
@@ -43,6 +43,17 @@ describe('the market comps map (owner, 12-01: zoom and satellite)', () => {
     expect(calls.markers[2]!.at).toEqual([-86.78, 36.15]);
     expect(calls.fit).toBe(1);
     expect(calls.controls).toBe(2); // zoom buttons and a scale
+  });
+
+  it('keeps Financials mounted when the browser cannot initialize WebGL', () => {
+    calls.fail = true;
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      render(<><CompsMap subject={{ lat: 36.15, lon: -86.78, label: 'Subject parcel' }} radiusMi={3} comps={[]} />
+        <div>Comparable properties table</div></>);
+      expect(screen.getByTestId('fin5-comps-map-unavailable').textContent).toContain('Map unavailable');
+      expect(screen.getByText('Comparable properties table')).toBeTruthy();
+    } finally { warning.mockRestore(); }
   });
 
   it('switches between the street map and satellite', () => {

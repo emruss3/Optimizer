@@ -52,6 +52,7 @@ export interface OmDeckInput {
   /** Catalogue elevation stills for assigned concept homes (optional). */
   elevations?: OmElevationPlate[] | null;
   financials: FinancialsResult | null;
+  pricingReceipt?: string | null;
   /** Open compliance / diligence labels for the IC deck. */
   openDiligence?: string[];
   /** Extra free-text notes (deal thesis) — optional. */
@@ -192,16 +193,20 @@ function seniorAttach(f: FinancialsResult | null): number | null {
 }
 
 function titleSlide(input: OmDeckInput): OmSlide {
-  const units = input.financials?.units ?? input.financials?.unit_program?.units;
+  const pricedUnits = input.financials?.units ?? input.financials?.unit_program?.units;
+  const units = input.program?.units ?? pricedUnits;
   const product = input.designProductLabel ?? humanizeProduct(input.financials?.product ?? input.financials?.model);
   const scheme = formatOmSchemeName(input.schemeName);
   // Callington title is full-bleed photography + display address — still rides along when present.
   const placeBits = [
     input.zoning ? `Zoning ${input.zoning}` : null,
     input.acres != null ? `${input.acres.toFixed(2)} ac` : null,
-    units != null ? `${units} units` : null,
+    units != null ? `${units} proposed units` : null,
+    pricedUnits != null && pricedUnits !== units ? `${pricedUnits} priced` : null,
     scheme,
     input.revision ? `Rev ${input.revision}` : null,
+    input.financials?.active_case ?? null,
+    input.pricingReceipt ? `Pricing ${input.pricingReceipt}` : null,
     input.feasibility ? conditionalPricing(input.feasibility) : null,
   ].filter(Boolean).join(' · ');
 
@@ -912,6 +917,34 @@ function disclaimerSlide(audience: OmAudience, impressions = false): OmSlide {
 }
 
 /** Build the ordered slide list for an audience from revision inputs. */
+/** For-sale is a rolling disposition, not a rental hold or a simultaneous capital stack. */
+function rollingSaleSlides(f: FinancialsResult): OmSlide[] {
+  return [{
+    kind: 'overview', title: 'For-sale underwriting', subtitle: f.active_case,
+    rows: [
+      ['Homes priced', String(f.units ?? '—')], ['Total development cost', money(f.uses?.total_uses)],
+      ['Gross sales', money(f.revenue?.gdv)], ['Selling costs', money(f.revenue?.selling_costs)],
+      ['Net sales', money(f.revenue?.net_sales)], ['Profit', money(f.returns?.profit)],
+      ['Profit on cost', pct(f.returns?.margin_on_cost)], ['Levered deal IRR', pct(f.returns?.irr_annual)],
+      ['Deal equity multiple', mult(f.returns?.equity_multiple)],
+    ],
+  }, {
+    kind: 'cashflow', title: 'Rolling build and sell', subtitle: 'Annual cash flow',
+    tables: [{ head: ['Year', 'Closings', 'Net sales', 'Debt drawn', 'Debt repaid', 'Equity cash flow'],
+      body: (f.by_year ?? []).map(y => [String(y.year), String(y.closings ?? '—'), money(y.revenue),
+        money(y.debt_draw), money(y.debt_repay), money(y.equity_cash_flow)]) }],
+  }, {
+    kind: 'returns', title: 'Capital and distributions',
+    rows: [
+      ['Peak debt balance', money(f.capital?.peakDebt)], ['Peak equity outstanding', money(f.capital?.peakEquity)],
+      ['Total equity contributed over time', money(f.capital?.investedEquity)],
+      ['LP IRR after promote', pct(f.waterfall?.lp?.irr_annual)], ['LP multiple', mult(f.waterfall?.lp?.equity_multiple)],
+      ['GP promote', money(f.waterfall?.gp_promote)],
+    ],
+    note: 'The revolving balance, peak equity and cumulative contributions occur at different times and are not added into a sources total.',
+  }];
+}
+
 export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
   const f = input.financials?.available ? input.financials : null;
   const gaps: string[] = [];
@@ -941,7 +974,11 @@ export function buildOmDeckModel(input: OmDeckInput): OmDeckModel {
   const diligence = input.openDiligence ?? [];
   const slides: OmSlide[] = [titleSlide(input)];
 
-  if (input.audience === 'ic') {
+  if (f?.model === 'detailed rolling for-sale') {
+    slides.push(...rollingSaleSlides(f));
+    slides.push(...buildLpInstitutionalSlides(input, f, diligence).filter(s =>
+      ['location', 'site_today', 'design', 'development_plan', 'floor_plans', 'elevations', 'hero_media'].includes(s.kind)));
+  } else if (input.audience === 'ic') {
     slides.push(icMemoSlide(input, f));
     slides.push(overviewSlide(input, f));
     slides.push(sensitivitySlide(f));

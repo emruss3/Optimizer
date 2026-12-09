@@ -62,7 +62,7 @@ export interface SiteModel {
   /** The built part of the plan, where it is much smaller than the parcel; otherwise the parcel. */
   built: Focus;
   /** What a street camera needs (render3d/shots): the scheme's buildings, the neighbours that can stand in the way, and the street lines. */
-  ground: { roadKind: 'street' | 'drive'; subjects: Subject[]; obstacles: number[][][]; roads: number[][][]; trees: Array<[number, number, number]>; foreground: ForegroundObstacle[]; approaches: ApproachAnchor[]; garagePavementAt: (x: number, y: number) => boolean };
+  ground: { roadKind: 'street' | 'drive'; subjects: Subject[]; obstacles: number[][][]; roads: number[][][]; streetRoads: number[][][]; driveRoads: number[][][]; trees: Array<[number, number, number]>; foreground: ForegroundObstacle[]; approaches: ApproachAnchor[]; garagePavementAt: (x: number, y: number) => boolean };
   plants: ModelPlant[];
   /** The height of the ground the model is drawn on at a point, metres: 0 everywhere on flat ground. */
   groundAt(x: number, y: number): number;
@@ -2035,8 +2035,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // no public street mapped within 90 m of any building (the record's streets stop short of the site): the camera
   // stands on the site's own drive, and its receipt says so (roadKind)
   const streetBeside = [...byBuilding.entries()].some(([id, pts]) => !siteSurfaces.has(id) && toStreet(convexHull(pts)) != null);
-  const roadKind: 'street' | 'drive' = streetBeside || !siteDrives.length ? 'street' : 'drive';
-  const cameraRoads = roadKind === 'drive' ? siteDrives : publicStreets.length ? publicStreets : siteDrives;
+  const streetRoads = streetBeside ? publicStreets : [];
+  const roadKind: 'street' | 'drive' = !streetRoads.length && siteDrives.length ? 'drive' : 'street';
+  const cameraRoads = roadKind === 'drive' ? siteDrives : streetRoads;
   const ground = {
     roadKind,
     subjects: [...byBuilding.entries()].map(([id, pts]) => {
@@ -2051,6 +2052,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }),
     obstacles: [...neighbours.map(n => n.ring), ...fences],
     roads: cameraRoads,
+    streetRoads,
+    driveRoads: siteDrives,
     // each crown as large as it is drawn: a camera's line of sight is judged against what it will see
     trees: opts.review ? [] : whereTrees.standing.map(([x, y, r]) => [x, y, r * CROWN_DRAWN] as [number, number, number]),
     foreground,

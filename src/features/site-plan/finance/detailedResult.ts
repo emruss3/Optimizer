@@ -5,8 +5,9 @@
  * build-and-sell model for lots and townhomes. The engine's annual screen is only a preliminary estimate, shown as such
  * until the detailed model is ready.
  */
-import { buildBasis, caseValues, editedBasis, CASES, type CaseName, type FinanceBasis } from './inputs';
-import { runModel, residualLand } from './devModel';
+import { buildBasis, type CaseName, type FinanceBasis } from './inputs';
+import { selectedRentalScenario } from './publishScenario';
+import { residualLand } from './devModel';
 import { missingSaleBasis, forSaleLand, runForSale, type ForSaleValues } from './forSaleModel';
 import { usd, mm, pc, type Overrides } from './FinancialsV5';
 import type { FinancialsResult } from '../api/planFinancials';
@@ -37,11 +38,10 @@ export function rentalBasis(fin: FinancialsResult, src: ProformaSources, sheet: 
 
 export function rentalHeadline(planBasis: FinanceBasis, current: CaseName, overrides: Overrides): DetailedHeadline {
   // the program as edited on the Financials tab, so Overview and the impact panel read the same figures
-  const basis = editedBasis(planBasis, overrides.program);
-  const v = caseValues(basis, current, overrides);
-  const r = runModel(basis.program, v);
+  const { basis, cases, model: r } = selectedRentalScenario(planBasis, current, overrides);
+  const v = cases[current];
   const land = residualLand(basis.program, v);
-  const down = residualLand(basis.program, caseValues(basis, CASES.includes('Downside') ? 'Downside' : current, overrides));
+  const down = residualLand(basis.program, cases.Downside);
   return {
     kind: 'rental', landTarget: `${v.target_value_to_cost.toFixed(2)}× value / cost`, caseName: current, total: r.budget.total, noi: r.stabilized.noi, yoc: r.returns.yieldOnCost, irr: r.returns.irr,
     profit: r.returns.profit, marginOnCost: null, peakEquity: r.returns.peakEquity, netSales: null,

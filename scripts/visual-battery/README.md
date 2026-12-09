@@ -153,3 +153,27 @@ reads return `[]`; auth returns no session.
 
 Outputs: screenshots, `console_errors.json`, and `results.json` (the gate
 verdict per parcel).
+
+### Mt View publication and browser recovery
+
+The historical layout fixture for parcel 660125 is unchanged. It covers the
+24-apartment / 27-neighborhood replay, not the later live 32-apartment and
+30-townhome observations.
+
+- Run `ONLY_FID=660125 ASSERT=1 NO_WEBGL=1 node scripts/visual-battery/battery.mjs`
+  against the fixture app for the explicit 3D fallback and same-revision
+  Financials, Documents, Compliance, and Planner navigation. This run checks
+  fallback, independently of the historical layout-switch expectations.
+- Run `ONLY_FID=660125 ASSERT=1 ORBIT_SAMPLE=1 node scripts/visual-battery/battery.mjs`
+  on reference desktop GPU for initial readiness and a warm orbit sample.
+  Use `SOFTWARE_WEBGL=1` only for a software-rendered replay. Do not report
+  that timing as desktop GPU performance.
+- Run `npm test -- src/features/site-plan/finance/publishScenario.test.ts` to
+  parse PPTX slide XML and XLSX formula controls from the same detailed case.
+  Its recorded takeoff quantities use local market fixtures, not a live
+  finance RPC response. The file checks do not recalculate Excel formulas.
+
+Before rollout, repeat the audit against a pinned candidate deployment.
+Compare the current apartment and townhome revisions, test a changed
+underwriting input, recalculate the downloaded workbooks, and test partial
+or failed 3D under the same revision. Preserve the old fixture separately.

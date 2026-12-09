@@ -886,7 +886,7 @@ export const FinancialsPage: React.FC<{
 
 /* ── Documents ─────────────────────────────────────────────────────────── */
 
-export type PackageStatus = 'included' | 'pending' | 'missing';
+export type PackageStatus = 'included' | 'pending' | 'missing' | 'partial';
 export interface PackagePart {
   key: string; label: string; status: PackageStatus; detail: string;
   /** Still being made (the renderings, owner 12-04: "a progress bar that shows how far along they are in the 'included'
@@ -894,6 +894,7 @@ export interface PackagePart {
   progress?: { done: number; total: number; label: string } | null;
 }
 const PART_CLASS: Record<PackageStatus, string> = {
+  partial: 'bg-amber-50 text-amber-800',
   included: 'bg-emerald-50 text-emerald-800',
   pending: 'bg-amber-100 text-amber-900',
   missing: 'bg-gray-100 text-gray-700',
@@ -1028,6 +1029,7 @@ export const DocumentsPage: React.FC<{
   /** True while this project's pictures for the deck (model views, maps) are still being taken. */
   omMediaBusy?: boolean;
   omModelUnavailable?: boolean;
+  omModelPartial?: boolean;
   onRetryOmModel?: () => void;
   /** The optional AI impressions of the deck's model views (om/omImpressions): asked for here, never automatic. */
   omImpressions?: Pick<OmImpressions, 'state' | 'use' | 'setUse' | 'make'>;
@@ -1036,7 +1038,7 @@ export const DocumentsPage: React.FC<{
   stillDataUrl?: string | null;
 }> = ({
   address, schemeName, revision, saved, parts, planSvg, choices, blocked,
-  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null, omMediaBusy = false, omModelUnavailable = false, onRetryOmModel, omImpressions, workbook,
+  onGenerateOmDeck, buildOmDeckInput, omReady = false, omBlockedReason = null, omMediaBusy = false, omModelUnavailable = false, omModelPartial = false, onRetryOmModel, omImpressions, workbook,
   stillDataUrl = null,
 }) => {
   const set = choices.find(c => c.key === 'set');
@@ -1159,6 +1161,10 @@ export const DocumentsPage: React.FC<{
           {omModelUnavailable && <p data-testid="documents-om-model-unavailable" className="mt-2 text-sm text-amber-900">
             Model views unavailable for this revision. The deck can omit them.{' '}
             {onRetryOmModel && <button type="button" className="font-semibold underline" onClick={onRetryOmModel}>Retry model views</button>}
+          </p>}
+          {omModelPartial && <p data-testid="documents-om-model-partial" className="mt-2 text-sm text-amber-900">
+            Some model views could not be captured. The deck keeps the views already taken.{' '}
+            {onRetryOmModel && <button type="button" className="font-semibold underline" onClick={onRetryOmModel}>Retry missing views</button>}
           </p>}
           {omMediaBusy && !omBusy && (
             <p className="mt-2 text-center text-[13px] text-gray-500" data-testid="documents-om-media-busy">Taking this project’s views and maps for the deck…</p>

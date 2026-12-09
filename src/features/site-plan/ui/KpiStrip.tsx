@@ -193,7 +193,7 @@ const KpiStrip: React.FC<{
   const pctMax = metrics.parkingPctOfMaxNeed;
 
   return (
-    <div className="flex flex-wrap xl:flex-nowrap items-center gap-x-5 gap-y-1 overflow-x-auto min-w-0 max-w-full">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 min-w-0 max-w-full">
       <Stat label="Units" value={`${metrics.totalUnits ?? 0}`} />
       {/* FAR/Coverage/Open at exactly 0 mean "not reported by this engine"
           (the seed payload carries none and the client never re-measures) —
@@ -210,14 +210,16 @@ const KpiStrip: React.FC<{
             ? `Parking needs verification: ${metrics.parkingStatusReason ?? 'the drawn bays and the engine\'s summary disagree'}.`
             : parkingNotEvaluated
               ? `Parking requirement not evaluated: ${metrics.parkingStatusReason ?? 'no requirement was computed for this sketch'}.`
-              : undefined
+              : parkingCountsLine(counts) ?? undefined
         }
         className="flex items-center"
       >
         <Stat
           label="Stalls"
           value={
-            parkingCountsDisagree(counts)
+            counts.eligibleSurface !== undefined && counts.structured == null
+              ? `${counts.eligibleSurface ?? '—'} / ${counts.required ?? 'not evaluated'} modeled`
+              : parkingCountsDisagree(counts)
               ? parkingCountsLine(counts) ?? `${hasAuthoritativeSupply ? stallsProvided : '—'} / ${stallsRequired}`
               : parkingNotEvaluated
                 ? `${hasAuthoritativeSupply ? stallsProvided : '—'} / not evaluated`

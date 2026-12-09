@@ -21,7 +21,7 @@ import { FrameLog, pixelDiff, pixelMeans } from './renderDiagnostics';
 import { customFrom } from './cameraLabel';
 import { choosePlace, CLOSE_BARS, measureSeen, PARTIAL_FRAME_BARS, seenOk, seenWords, unseenReason, WHOLE_BARS, type Seen } from './visibility';
 import { CAMERA_IDLE_MS, elapsedDamping, LARGE_SITE_BUILDINGS, ORBIT_DAMPING, isMotionFrame } from './interactionBudget';
-import { renderQuality } from './quality';
+import { webGL2Available, renderQuality } from './quality';
 import { poolDeckShot } from './poolDeckShot';
 import { ArchStylePicker } from '../ui/ArchStylePicker';
 import { Render4kPanel } from './Render4kPanel';
@@ -86,7 +86,7 @@ export interface RenderViewProps {
   onFail: (err: Error) => void;
 }
 
-type Shot = 'iso' | 'top' | 'street' | 'approach' | 'garage';
+type Shot = 'iso' | 'top' | 'street' | 'site-drive' | 'approach' | 'garage';
 // a camera moved by hand after a preset: the label says so instead of naming the preset (navigation audit 11-27)
 const MANUAL = 'custom';
 
@@ -208,6 +208,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   // true when the model stands on surveyed ground that was graded for the picture: the view says so
   const [graded, setGraded] = useState<false | 'site' | 'streets'>(false);
   const [ground, setGround] = useState<Record<string, unknown>>({ kind: 'flat' });
+  const [gradeOpen, setGradeOpen] = useState(false);
   // counts the models built: a new one needs its sun and its selection set again
   const [built, setBuilt] = useState(0);
   const [present, setPresent] = useState(false);
@@ -397,10 +398,13 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const name = buildingLabel(arrival.subject);
     const seenLine = checked?.seen ? `; ${seenWords(checked.seen, name)} (${checked.tried} place${checked.tried === 1 ? '' : 's'} checked)`
       : checked?.unchecked ? '; not checked against the drawn picture' : `; checking what the picture shows of ${name}`;
-    const onDrive = shot === 'street' && r.model.ground.roadKind === 'drive' ? 'No public street is mapped beside the buildings: from the site\'s own drive. ' : '';
+    const basis = arrival.subject ? arrival.basis.replace(arrival.subject, name) : arrival.basis;
+    const cameraBasis = shot === 'site-drive'
+      ? basis.replace(/^Street arrival/, 'Site drive').replace(/street line/g, 'drive edge').replace(/on the sidewalk/g, 'by the drive')
+      : basis;
     lastShot.current = {
       shot, ...arrival,
-      basis: `${onDrive}${padOnly.current ? 'Site context at eye level: the houses here are provisional pads (engine footprints), not home designs. ' : ''}${arrival.subject ? arrival.basis.replace(arrival.subject, name) : arrival.basis}${seenLine}`,
+      basis: `${padOnly.current ? 'Site context at eye level: the houses here are provisional pads (engine footprints), not home designs. ' : ''}${cameraBasis}${seenLine}`,
       ...(checked?.seen ? { seen: { ...checked.seen, tried: checked.tried, quality: checked.quality } } : {}),
     };
   };
@@ -510,13 +514,14 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       // (render3d/shots). Where no such place is found the view says so and keeps the aerial.
       const cv = canvas.current;
       const picture = cv ? cv.clientWidth / Math.max(1, cv.clientHeight) : r.camera.aspect;
-      const { subjects, obstacles, roads, trees, approaches, foreground, garagePavementAt } = r.model.ground;
+      const { subjects, obstacles, streetRoads, driveRoads, trees, approaches, foreground, garagePavementAt } = r.model.ground;
+      const roads = shot === 'site-drive' ? driveRoads : streetRoads;
       const chosen = opts.subjectId ?? selectedRef.current;
       const house = chosen && subjects.some(s => s.id === chosen) ? chosen : previewHouse.current;
       let entranceWalks = house ? approaches.filter(a => a.building === house) : approaches;
       const placesFor = (walks: typeof approaches) => shot === 'approach' ? approachShots(walks, subjects, obstacles, trees, r.model.groundAt, foreground, picture)
         : shot === 'garage' ? approachShots(walks, subjects, obstacles, trees, r.model.groundAt, foreground, picture, 'apron', garagePavementAt)
-        : shot === 'street' ? streetShots(subjects, obstacles, roads, picture, trees, r.model.groundAt, foreground, house) : [];
+        : (shot === 'street' || shot === 'site-drive') ? streetShots(subjects, obstacles, roads, picture, trees, r.model.groundAt, foreground, house) : [];
       let candidates = placesFor(entranceWalks);
       // The Lanes on its master parcel (audit 99ebcc9): the house in view had its entry hidden from every point on its
       // walk, and the view fell back to the aerial although twelve other homes had a clear entry. The view now shows
@@ -534,10 +539,10 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       const close = shot === 'approach' || shot === 'garage';
       r.controls.minDistance = first && close ? 0.55 : 8;
       r.controls.maxPolarAngle = first && close ? 2.05 : Math.PI / 2;
-      const asked = shot === 'street' ? 'Street view' : shot === 'garage' ? 'Garage view' : 'Front entry view';
+      const asked = shot === 'site-drive' ? 'Site drive view' : shot === 'street' ? 'Mapped street view' : shot === 'garage' ? 'Garage view' : 'Front entry view';
       setSightNote(null);
-      setShotNote((shot === 'street' || close) && !first
-        ? `${asked} requested · showing the aerial instead: ${shotUnavailableReason(shot, subjects, roads, entranceWalks)}.`
+      setShotNote((shot === 'street' || shot === 'site-drive' || close) && !first
+        ? `${asked} requested · showing the aerial instead: ${shot === 'site-drive' ? 'no clear eye-level view was found along the modeled drive' : shotUnavailableReason(shot, subjects, roads, entranceWalks)}.`
         : null);
       const token = ++checkToken.current;
       if (first) {
@@ -663,22 +668,29 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     // Paint the fallback crowns first. The detailed trees arrive later without replacing the
     // renderer, camera, tile layer, or the rest of the site model.
     let model: SiteModel, stage: Stage;
+    let pendingModel: SiteModel | undefined;
     const light = quality === 'light';
     const reviewLook = look === 'review' && !present;
     const progressive = !reviewLook && scene.buildings.length >= LARGE_SITE_BUILDINGS;
     const started = performance.now();
     const detail = { build: BUILD_SHA, revision: scene.identity.planRevision, quality,
       buildings: scene.buildings.length, features: elements.length };
+    if (webGL2Available() === false) {
+      mark('3d-unavailable', { ...detail, phase: 'capability' });
+      fail.current(new Error('WebGL is unavailable'));
+      return;
+    }
     mark('3d-building', detail);
     try {
       const review = look === 'review' && !present;
-      model = buildSiteModel(data, {
+      model = pendingModel = buildSiteModel(data, {
         light, interactive: true, review, planLines: planLines && !present, alleyPavers: usePavers,
         ...(googleActive ? { photoSurroundings: true } : {}),
       });
       stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length,
         ...(progressive ? { waitForCameraIdle: () => waitForStillCamera() } : {}) });
     } catch (err) {
+      pendingModel?.dispose();
       mark('3d-unavailable', { ...detail, phase: 'initialization' });
       fail.current(err instanceof Error ? err : new Error(String(err)));
       return;
@@ -922,7 +934,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       // A look change keeps the camera, as the user left it (handoff 11-27). What it now sees is
       // measured against this model: Review plants no trees, Rendering does. The stated basis says
       // so, and a clear view is offered rather than taken.
-      if (was.review !== reviewNow && (placed === 'street' || placed === 'approach' || placed === 'garage') && lastShot.current) {
+      if (was.review !== reviewNow && (placed === 'street' || placed === 'site-drive' || placed === 'approach' || placed === 'garage') && lastShot.current) {
         const eye: [number, number] = [camera.position.x, -camera.position.z];
         const aim = aimedSubject([controls.target.x, -controls.target.z], model.ground.subjects);
         const seen = aim ? sightReport(eye, aim, model.ground.trees) : { trees: 0, clearShare: 1 };
@@ -944,11 +956,16 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       request();
       // the planted model with its pictures arrived: the first full Rendering frame (Review is marked above)
       if (look !== 'review' || present) markOnce(`render|${scene.identity.revision}|${quality}`, 'rendering-frame', { revision: scene.identity.revision, quality, present });
-    });
+    }).catch(() => { if (active) setExteriorMeshes('failed'); });
     void Promise.all([stage.ready, model.ready]).then(() => {
       if (!active) return;
       mark('3d-materials-settled', { ...detail, ms: Math.round(performance.now() - started) });
       refresh();
+    }).catch(error => {
+      if (active) {
+        console.warn('[3D] Material refinement failed. Keeping the usable geometry.', error);
+        refresh();
+      }
     });
     return () => {
       active = false;
@@ -1190,6 +1207,8 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const missingHouseStreet = !!data.authoredHomes?.length && !data.roads.length &&
     data.polygons.some(p => p.kind === 'driveway') && !data.polygons.some(p => p.kind === 'street' || p.mappedAlley);
 
+  const gradeModel = painted ? rig.current?.model.grade : null;
+  const ft = (n: number) => `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })} ft`;
   return (
     <div ref={host} data-testid="massing-3d" data-rendered="pbr" data-ready={ready && painted ? 'true' : 'false'} data-initialized={ready ? 'true' : 'false'} data-scene-key={scene.identity.key} data-present={present ? 'true' : 'false'} data-quality={quality} data-look={look === 'review' && !present ? 'review' : 'rendering'} data-google-status={googleActive ? googleCredits === null ? 'loading' : 'ready' : googleError ? 'error' : 'off'} data-satellite={googleActive ? 'google' : 'off'} data-satellite-source={googleActive ? 'google' : ''} data-buildings={scene.buildings.length} data-ground={JSON.stringify(ground)} data-shot={lastShot.current ? JSON.stringify({ ...lastShot.current, units: 'ft', frame: 'local east, north, up', position: lastShot.current.position.map(v => Math.round((v / FT) * 100) / 100), target: lastShot.current.target.map(v => Math.round((v / FT) * 100) / 100), revision: scene.identity.revision, style: archStyle, sunKey, sunHour }) : undefined} className={present ? 'fixed inset-0 z-50 bg-[#dfe7ee]' : 'relative w-full h-full rounded-lg overflow-hidden border border-gray-200 bg-[#dfe7ee]'}>
       {!painted && <div className="pointer-events-none absolute inset-0 z-10 grid place-content-center bg-slate-50/90 text-sm text-slate-700" role="status">
@@ -1200,14 +1219,29 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         {exteriorMeshes === 'failed' ? 'An exterior model did not load. Its fit envelope is shown instead.' : 'Loading Middle Tennessee exterior models…'}
       </p>}
       {photo.status !== 'done' && <HomeModelNotice issues={data.homeModelIssues} selectedId={selectedId} />}
+      {googleActive && (
+        <div className="absolute bottom-16 left-2 right-2 z-20 flex items-center justify-between gap-3 rounded bg-white px-2.5 pt-2.5 pb-1.5 text-[10px] leading-snug text-gray-800 shadow-sm" data-testid="google-3d-attribution">
+          <img className="h-[17px] w-auto shrink-0" src="/attribution/google-maps.svg" alt="Google Maps" />
+          <span>{googleCredits === null ? 'Loading Google 3D surroundings…' : 'Surroundings from Google Maps · Proposed site and grading from Parcel Proforma.'}</span>
+          {googleCredits && <span className="text-right">{googleCredits}</span>}
+        </div>
+      )}
+      {(googleError || (googleOn && !canGoogle) || exportError) && (
+        <div className="absolute bottom-16 right-2 z-20 max-w-[65%] rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-950 shadow-sm" role="status">
+          {exportError ?? (googleError || 'Google 3D requires a mapped parcel.') + ' Showing illustrated surroundings.'}
+          {exportError && <button className="ml-2 underline" onClick={() => setExportError(null)}>Dismiss</button>}
+          {!exportError && googleError && <button className="ml-2 underline" onClick={() => selectSurroundings('google')}>Retry Google 3D</button>}
+        </div>
+      )}
+      <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start gap-1.5" data-testid="render-toolbar">
       {/* Review reads the site data; light, style and photoreal belong to showing it */}
       {!showy && (
-        <div className="absolute top-2 left-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm" data-testid="look-note">
+        <div className="pointer-events-auto bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm" data-testid="look-note">
           Review · the plan's footprints, parcel, envelope and access
         </div>
       )}
       {showy && (
-      <div className="absolute top-2 left-2 flex flex-wrap items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm max-w-[min(100%,42rem)]">
+      <div className="pointer-events-auto flex flex-wrap items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm max-w-full">
         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Proposed materials, planting and light are illustrative. Neighbours are illustrated unless Google 3D is active.">{present ? 'Illustration · Present' : 'Illustration'}</span>
         {!planLines && data.polygons.some(p => p.stormwaterRole === 'basin-footprint' && !p.hazard) && (
           <span className="text-amber-900" title="Rain garden contours, rock and planting are illustrative. Use the civil plan for drainage details.">Illustrative rain gardens</span>
@@ -1228,26 +1262,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         )}
       </div>
       )}
-      {googleActive && (
-        <div className="absolute bottom-16 left-2 right-2 z-20 flex items-center justify-between gap-3 rounded bg-white px-2.5 pt-2.5 pb-1.5 text-[10px] leading-snug text-gray-800 shadow-sm" data-testid="google-3d-attribution">
-          <img className="h-[17px] w-auto shrink-0" src="/attribution/google-maps.svg" alt="Google Maps" />
-          <span>{googleCredits === null ? 'Loading Google 3D surroundings…' : 'Surroundings from Google Maps · Proposed site and grading from Parcel Proforma.'}</span>
-          {googleCredits && <span className="text-right">{googleCredits}</span>}
-        </div>
-      )}
-      {(googleError || (googleOn && !canGoogle) || exportError) && (
-        <div className="absolute bottom-16 right-2 z-20 max-w-[65%] rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-950 shadow-sm" role="status">
-          {exportError ?? (googleError || 'Google 3D requires a mapped parcel.') + ' Showing illustrated surroundings.'}
-          {exportError && <button className="ml-2 underline" onClick={() => setExportError(null)}>Dismiss</button>}
-          {!exportError && googleError && <button className="ml-2 underline" onClick={() => selectSurroundings('google')}>Retry Google 3D</button>}
-        </div>
-      )}
-      {!!referenceStudy?.views.length && (
-        <div className="absolute top-11 left-2 flex flex-wrap gap-1 rounded-md bg-white/90 p-1 text-xs shadow-sm" aria-label="Reference camera presets">
-          {referenceStudy.views.map(view => <button key={view.label} className="rounded border px-2 py-1 disabled:opacity-50" type="button" disabled={!painted} onClick={() => frameStudy(view)}>{view.label}</button>)}
-        </div>
-      )}
-      <div className="absolute top-2 right-2 flex flex-wrap items-center justify-end gap-1 bg-white/90 rounded-lg px-1.5 py-1 text-[11px] shadow-sm max-w-[min(100%,36rem)]">
+      <div className="pointer-events-auto flex flex-wrap items-center gap-1 bg-white/90 rounded-lg px-1.5 py-1 text-[11px] shadow-sm max-w-full">
         <button type="button" aria-pressed={planLines} onClick={() => setPlanLines(!planLines)} data-testid="plan-lines"
           title={planLines ? 'Hide the parcel line, buildable envelope, access and hazard areas' : 'Draw the parcel line, buildable envelope, access and hazard areas on the model'}
           className={`mr-1 px-1.5 py-0.5 rounded border ${planLines ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>
@@ -1264,11 +1279,15 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           </select>
         )}
         <button className={btn} onClick={() => frame('top')} data-testid="camera-top">Top</button>
-        <button className={btn} onClick={() => frame('street')} data-testid="camera-street">Street</button>
+        <button className={btn} onClick={() => frame('street')} data-testid="camera-street" title="Show a mapped street viewpoint when one is available">Street</button>
+        {data.polygons.some(p => p.kind && ['drive', 'circulation', 'parking-aisle'].includes(p.kind)) &&
+          <button className={btn} onClick={() => frame('site-drive')} data-testid="camera-site-drive" title="Eye level on the modeled site drive, not evidence of public access">Site drive</button>}
         {showy && data.slabs.some(s => s.approach?.kind === 'walk') && <button className={btn} onClick={() => frame('approach')} data-testid="camera-approach" title="Eye level on the front walk, at the door">Front entry</button>}
         {/* a rear-load home: the garage approach is its own camera, never stood in for by the front or the aerial */}
         {showy && data.slabs.some(s => s.approach?.kind === 'apron') && <button className={btn} onClick={() => frame('garage')} data-testid="camera-garage" title="Eye level on the drive, at the garage">Garage</button>}
         {showy && waterSlabs.length > 0 && <button className={btn} onClick={framePool} disabled={!painted} data-testid="camera-pool" title="Eye level at the modeled pool deck">Pool deck</button>}
+        {!previewOnly && !present && <button className={btn} type="button" onClick={() => setGradeOpen(v => !v)}
+          aria-expanded={gradeOpen} aria-controls="massing-grade-evidence" data-testid="camera-grade-evidence">Grade evidence</button>}
         <button className={btn} onClick={() => frame('fit')} data-testid="camera-fit" title="The whole parcel and what is built on it, from above, facing the way you face now">Fit site</button>
         <button className={btn} onClick={focusSelected} disabled={!selectedId} data-testid="camera-focus" title={selectedId ? 'Frame the selected building and orbit around it' : 'Select a building to focus on it'}>Focus</button>
         {!previewOnly && !referenceStudy && scene.buildings.some(b => b.use === 'apartments' && b.unitMix?.length) &&
@@ -1280,6 +1299,30 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         <button className={btn} onClick={() => turn(45)} data-testid="camera-turn-right" aria-label="Turn right 45 degrees" title="Turn right 45°">⟳</button>
         <button className={btn} onClick={() => setPresent(p => !p)} data-testid="render-present" aria-pressed={present} title={present ? 'Back to the workspace (Esc)' : 'Fill the window with the rendering'}>{present ? 'Exit' : 'Present'}</button>
       </div>
+      {!!referenceStudy?.views.length && (
+        <div className="pointer-events-auto flex flex-wrap gap-1 rounded-md bg-white/90 p-1 text-xs shadow-sm" aria-label="Reference camera presets">
+          {referenceStudy.views.map(view => <button key={view.label} className="rounded border px-2 py-1 disabled:opacity-50" type="button" disabled={!painted} onClick={() => frameStudy(view)}>{view.label}</button>)}
+        </div>
+      )}
+      </div>
+      {!present && !previewOnly && gradeOpen && <aside id="massing-grade-evidence" aria-label="Grade evidence"
+        className="absolute bottom-24 right-2 z-10 max-h-[45%] max-w-[min(90%,24rem)] overflow-auto rounded bg-white/95 p-3 text-xs text-slate-800 shadow">
+        <div className="flex justify-between gap-3"><p className="font-semibold">Grade evidence</p>
+          <button type="button" className="underline" onClick={() => setGradeOpen(false)}>Close</button></div>
+        {!gradeModel ? <p>No elevation surface loaded. This view cannot demonstrate grades.</p> : <>
+          <p className="mt-1">{gradeModel.grading ? 'Proposed grading concept over existing elevations.' : 'Existing elevation surface. No proposed grading is shown.'} This is not a survey, civil grading plan, or accessible route check.</p>
+          {gradeModel.padList.length > 0 && <table className="mt-2 w-full text-left">
+            <thead><tr><th className="pr-2">Building</th><th className="pr-2">Existing at pad</th><th>Concept pad</th></tr></thead>
+            <tbody>{gradeModel.padList.map(p => <tr key={p.building}>
+              <td className="pr-2">{buildingLabel(p.building)}</td>
+              <td className="pr-2">{ft(p.lowest_ground_ft)}–{ft(p.highest_ground_ft)}</td>
+              <td>{ft(p.pad_elevation_ft)}</td>
+            </tr>)}</tbody>
+          </table>}
+          {gradeModel.grading && <p className="mt-2">Concept maximum cut {ft(gradeModel.grading.deepest_cut_ft)} · fill {ft(gradeModel.grading.deepest_fill_ft)} · {gradeModel.walls?.length ?? 0} modeled wall segments.</p>}
+          <p className="mt-1 text-slate-600">Use Section and Grading for the terrain profiles and takeoffs.</p>
+        </>}
+      </aside>}
       {!present&&!previewOnly&&!referenceStudy&&garageReview&&<aside aria-label="Garage review" data-testid="garage-review-legend"
         data-context-id={garageReview.contextId??undefined} data-garage-level={reviewLevel?.level.id}
         className="absolute left-2 top-14 z-10 max-w-xs rounded border border-emerald-900/30 bg-white/95 p-3 text-xs text-slate-800 shadow">
@@ -1340,7 +1383,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       <div className="absolute bottom-2 left-2 text-[11px] text-gray-600 bg-white/85 rounded px-2 py-1 pointer-events-none">
-        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{graded === 'streets' ? ' · streets profiled to code (10% max, AASHTO vertical curves), pads set from the street: assumed, not a construction drawing' : graded ? ' · paved graded to 4% or less, pads on existing grade with 3:1 tie-ins (walls where they do not meet): assumed, not a grading plan' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
+        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{graded === 'streets' ? ' · concept street profiles and building pads on a modeled surface, not verified grades' : graded ? ' · concept pavement, pads, and tie-ins on a modeled surface, not verified grades' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
       </div>
       {planLines && !present && (
         <div className="absolute bottom-9 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 text-[11px] text-gray-700 bg-white/90 rounded px-2 py-1 pointer-events-none" data-testid="review-legend">
