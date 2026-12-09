@@ -744,10 +744,14 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
   if (lines.length) {
     const streetPolys = data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '') && (q.polygon[0]?.length ?? 0) >= 3);
     const streets = streetPolys.map(ring), streetHoles = streetPolys.map(holesOfPolygon);
+    // the sidewalks along the streets (a building's own walk is its terrace; planting strips are not walks)
+    const buildingIds = new Set(buildings.map(b => b.id));
+    const publicWalks = (data.walks ?? []).filter(w => !w.strip && w.path.length >= 2 && !buildingIds.has(String(w.id ?? '').replace(/:\d+$/, '')))
+      .map(w => ({ path: w.path.map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]), half: w.widthM / 2 }));
     const isDrive = (q: { kind?: string }) => q.kind === 'driveway' || q.kind === 'drive';
     const others = data.polygons.filter(q => graded(q) && !['street', 'alley', 'road'].includes(q.kind ?? '') && !isDrive(q)).map(ring).filter(r => r.length >= 3);
     const drives = data.polygons.filter(q => graded(q) && isDrive(q)).map(ring).filter(r => r.length >= 3);
-    return balanced(data, limits, offset => gradeDesigned(data.terrain!, buildings, streets, others, lines, STREET_STANDARDS, engine, drives, limits, offset, streetHoles));
+    return balanced(data, limits, offset => gradeDesigned(data.terrain!, buildings, streets, others, lines, STREET_STANDARDS, engine, drives, limits, offset, streetHoles, publicWalks));
   }
   return balanced(data, limits, offset => gradeSite(data.terrain!, buildings, paved, data.structures ?? [], engine, limits, offset));
 }
@@ -859,6 +863,106 @@ function apronAt(buildings: Array<{ ring: Array<[number, number]>; apronM?: numb
   };
 }
 
+/** The longest a sidewalk ramp's added grade may be, a fraction: a jump is spread over its height divided by this. */
+export const SIDEWALK_RAMP_GRADE = 0.03;
+/** The shortest sidewalk ramp, metres (10 ft). */
+export const SIDEWALK_RAMP_MIN_M = 3;
+/** How far beyond the sidewalk's edge its ramp fades out across the planting strip, metres. */
+const SIDEWALK_RAMP_FADE_M = 1.5;
+/** A jump between neighbouring half-metre readings of a sidewalk's level beyond what the street's own grade gives: a step. */
+const SIDEWALK_STEP_M = 0.03;
+
+/**
+ * Ramps on the public sidewalks where the level read from the street jumps (owner, 12-09: "You can't have steps on a
+ * public sidewalk"). Behind the curb the ground takes its level from the street's nearest station; at the inside of a
+ * corner the nearest station leaps from one leg to the other, and the sidewalk stepped (0 Hills Ln, 2601 Osage). Each
+ * sidewalk's level is read along its centreline every half metre; each jump is spread over a ramp centred on it, long
+ * enough to add no more than SIDEWALK_RAMP_GRADE, and the ramp fades out across the strip beside the walk. Returns the
+ * correction to add to the level at a point (0 away from every ramp).
+ */
+export function sidewalkRamps(walks: ReadonlyArray<{ path: ReadonlyArray<[number, number]>; half: number }>,
+  levelAt: (x: number, y: number) => number | null): (x: number, y: number) => number {
+  const STEP = 0.5;
+  type Ramp = { path: Array<[number, number]>; s: number[]; half: number; at: number; jump: number; length: number; box: readonly [number, number, number, number];
+    /** which side of the leap a point right at it is on: the level the street gives the walk there, nearer the level before or after */
+    after: (along: number) => boolean };
+  const ramps: Ramp[] = [];
+  for (const w of walks) {
+    const path = w.path.map(p => [p[0], p[1]] as [number, number]);
+    const s = [0];
+    for (let i = 1; i < path.length; i++) s.push(s[i - 1]! + Math.hypot(path[i]![0] - path[i - 1]![0], path[i]![1] - path[i - 1]![1]));
+    const total = s[s.length - 1]!;
+    if (!(total > 2 * STEP)) continue;
+    const pointAt = (d: number): [number, number] => {
+      let i = 1; while (i < s.length - 1 && s[i]! < d) i++;
+      const t = (d - s[i - 1]!) / ((s[i]! - s[i - 1]!) || 1), a = path[i - 1]!, b = path[i]!;
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    };
+    const n = Math.floor(total / STEP);
+    const z = Array.from({ length: n + 1 }, (_, k) => { const [x, y] = pointAt(k * STEP); return levelAt(x, y); });
+    for (let k = 1; k < n; k++) {
+      const a = z[k - 1], b = z[k], c = z[k + 1];
+      if (a == null || b == null || c == null) continue;
+      // the street's own grade over a half metre: the median of the neighbouring steps (a nearby jump is an outlier, and
+      // two jumps close together are each found)
+      const near: number[] = [];
+      for (let m = Math.max(1, k - 4); m <= Math.min(n, k + 5); m++) if (m !== k + 1 && z[m] != null && z[m - 1] != null) near.push(z[m]! - z[m - 1]!);
+      near.sort((p, q) => p - q);
+      const grade = near.length ? near[Math.floor(near.length / 2)]! : 0;
+      const jump = (c - b) - grade;
+      if (Math.abs(jump) <= SIDEWALK_STEP_M) continue;
+      const length = Math.max(SIDEWALK_RAMP_MIN_M, Math.abs(jump) / SIDEWALK_RAMP_GRADE);
+      // where between the two readings the level leaps: halve the interval, keeping the half the leap is in (the step
+      // taken out anywhere else leaves two half steps)
+      let lo = k * STEP, hi = (k + 1) * STEP, zlo = b, zhi = c;
+      for (let it = 0; it < 12; it++) {
+        const mid = (lo + hi) / 2, [mx, my] = pointAt(mid), zm = levelAt(mx, my);
+        if (zm == null) break;
+        if (Math.abs(zm - zlo - grade * (mid - lo) / STEP) > Math.abs(zhi - zm - grade * (hi - mid) / STEP)) { hi = mid; zhi = zm; } else { lo = mid; zlo = zm; }
+      }
+      // a bend in the street's grade is not a step: the level must still leap across the last few millimetres
+      if (Math.abs(zhi - zlo) < SIDEWALK_STEP_M / 2) continue;
+      // a leap at a corner of the walk sits on the corner itself: the ramp turns there (taking the step out a hair to one
+      // side left a spike on the corner)
+      const corner = s.findIndex(v => v >= lo - 0.02 && v <= hi + 0.02);
+      const at = corner > 0 && corner < s.length - 1 ? s[corner]! : (lo + hi) / 2;
+      // right at the leap a point keeps whichever side's level the street gives the walk there
+      const [l0, h0, zl, zh] = [lo, hi, zlo, zhi];
+      const after = (along: number) => {
+        const [x, y] = pointAt(along), z = levelAt(x, y);
+        return z == null ? along > at : Math.abs(z - (zh + grade * (along - h0) / STEP)) < Math.abs(z - (zl + grade * (along - l0) / STEP));
+      };
+      const reach = w.half + SIDEWALK_RAMP_FADE_M + length / 2;
+      const [cx, cy] = pointAt(at);
+      ramps.push({ path, s, half: w.half, at, jump, length, box: [cx - reach, cx + reach, cy - reach, cy + reach], after });
+    }
+  }
+  if (!ramps.length) return () => 0;
+  return (x, y) => {
+    let fix = 0;
+    for (const r of ramps) {
+      if (x < r.box[0] || x > r.box[1] || y < r.box[2] || y > r.box[3]) continue;
+      // the walk's station nearest the point, and how far across from its centreline
+      let best = Infinity, along = 0;
+      // over the whole walk: a loop that passes close to itself must not read the ramp from its other stretch
+      for (let i = 1; i < r.path.length; i++) {
+        const a = r.path[i - 1]!, b = r.path[i]!, dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)), d = Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t);
+        if (d < best) { best = d; along = r.s[i - 1]! + t * Math.sqrt(l2); }
+      }
+      if (best > r.half + SIDEWALK_RAMP_FADE_M) continue;
+      const u = along - r.at;
+      if (Math.abs(u) >= r.length / 2) continue;
+      // the step is taken out and the same rise spread over the ramp: half the jump down to one side, half up the other
+      const past = Math.abs(u) < 0.01 ? r.after(along) : u > 0;
+      const correction = r.jump * ((u + r.length / 2) / r.length - (past ? 1 : 0));
+      const fade = best <= r.half ? 1 : 1 - (best - r.half) / SIDEWALK_RAMP_FADE_M;
+      fix += correction * fade;
+    }
+    return fix;
+  };
+}
+
 /**
  * Streets designed the way they are built, and the site graded to them (owner, 11-30). The profile along each centreline
  * holds the code limits (render3d/streetDesign STREET_STANDARDS); inside the pavement the crown is swept across it; behind
@@ -871,6 +975,8 @@ export function gradeDesigned(
   std = STREET_STANDARDS, engine?: EngineGrading, drives: Array<Array<[number, number]>> = [], limits?: GradingLimits, balanceM: number | ((x: number, y: number) => number) = 0,
   /** each street's holes, by index: the island inside a loop is graded as ground behind its curb, not as pavement */
   streetHoles: Array<Array<Array<[number, number]>>> = [],
+  /** the public sidewalks (centreline and half width): their level runs on without a step through the street's corners */
+  walks: Array<{ path: Array<[number, number]>; half: number }> = [],
 ): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
@@ -949,6 +1055,11 @@ export function gradeDesigned(
   // wouldn't build streets/driveways/sidewalks like this. You would grade them out"): it used to be a plane fitted to the
   // ground under it, which stood above or below the sidewalk where it crossed it.
   const verge = (ns: { z: number } | null, dOut: number) => ns ? ns.z + std.curbM + std.verge.slope * Math.max(0, Math.min(dOut, std.verge.widthM)) : null;
+  const walkRamps = sidewalkRamps(walks, (x, y) => {
+    const st = street(x, y);
+    if (st.inside || !(st.dOut <= std.verge.widthM)) return null;
+    return verge(nearestStation(profiles, x, y), st.dOut);
+  });
   const ramps = drives.map(r => {
     const cx = r.reduce((t, q) => t + q[0], 0) / r.length, cy = r.reduce((t, q) => t + q[1], 0) / r.length;
     let bi = -1, bd = Infinity;
@@ -989,8 +1100,9 @@ export function gradeDesigned(
       const b = bboxes[i]!;
       if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, buildings[i]!.ring)) return level[i]!;
     }
-    // the curb, the sidewalk and the planting strip hold their grade through every driveway that crosses them
-    if (ns && st.dOut <= std.verge.widthM) return verge(ns, st.dOut)!;
+    // the curb, the sidewalk and the planting strip hold their grade through every driveway that crosses them; a
+    // public sidewalk ramps through a corner where the street's level jumps from one leg to the other
+    if (ns && st.dOut <= std.verge.widthM) return verge(ns, st.dOut)! + walkRamps(x, y);
     for (const d of ramps) {
       const b = d.box;
       if (d.z && x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, d.ring)) return d.z(x, y);
@@ -1004,7 +1116,7 @@ export function gradeDesigned(
     // each finished surface within reach holds the ground to its tie-in; the nearest one is remembered for a conflict
     let lo = -Infinity, hi = Infinity, nearZ = e, nearD = Infinity;
     const hold = (z: number, d: number) => { lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run); if (d < nearD) { nearD = d; nearZ = z; } };
-    if (ns && st.dOut <= std.verge.widthM) return ns.z + std.curbM + std.verge.slope * Math.max(0, st.dOut);
+    if (ns && st.dOut <= std.verge.widthM) return ns.z + std.curbM + std.verge.slope * Math.max(0, st.dOut) + walkRamps(x, y);
     for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
       const b = g.boxes[i]!;
       if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, retainingWallTakeoff, ringEdgeDistance, RING_DISTANCE_EXACT_M, within, type Terrain } from './terrain';
+import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, retainingWallTakeoff, ringEdgeDistance, RING_DISTANCE_EXACT_M, sidewalkRamps, SIDEWALK_RAMP_GRADE, within, type Terrain } from './terrain';
 import type { MassingData } from '../ui/massingData';
 import { FT } from './shots';
 import type { ParcelTopo } from '../api/parcelTopo';
@@ -334,5 +334,31 @@ describe('the ring index answers exactly as the full scan (0 Martingale Dr: a 14
       if (exact <= RING_DISTANCE_EXACT_M) expect(got).toBeCloseTo(exact, 9);
       else expect(got).toBeGreaterThanOrEqual(RING_DISTANCE_EXACT_M);
     }
+  });
+});
+
+describe('no steps on a public sidewalk (owner, 12-09: "You can\'t have steps on a public sidewalk")', () => {
+  // a straight 40 m walk along x; the street's level rises 5% and leaps 0.3 m at x = 20 (the nearest station changing legs)
+  const walk = [{ path: [[0, 0], [40, 0]] as Array<[number, number]>, half: 0.76 }];
+  const base = (x: number) => 0.05 * x + (x > 20 ? 0.3 : 0);
+  it('spreads the leap over a ramp centred on it, adding no more than the ramp grade', () => {
+    const fix = sidewalkRamps(walk, x => base(x));
+    let worst = 0;
+    for (let x = 0.1; x < 39.9; x += 0.05) {
+      const d = (base(x + 0.05) + fix(x + 0.05, 0) - base(x) - fix(x, 0)) / 0.05;
+      worst = Math.max(worst, d);
+    }
+    expect(worst).toBeLessThanOrEqual(0.05 + SIDEWALK_RAMP_GRADE + 1e-6);
+    // the ramp runs over the jump divided by the ramp grade, centred on it; outside it nothing changes
+    expect(fix(20 - 0.3 / SIDEWALK_RAMP_GRADE / 2 - 0.1, 0)).toBe(0);
+    expect(fix(20 + 0.3 / SIDEWALK_RAMP_GRADE / 2 + 0.1, 0)).toBe(0);
+    // across the walk the same; it fades out across the strip
+    expect(fix(19, 0.7)).toBeCloseTo(fix(19, 0), 9);
+    expect(fix(19, 3)).toBe(0);
+  });
+  it('leaves a bend in the street\'s grade alone', () => {
+    const bend = (x: number) => (x < 20 ? 0.08 * x : 1.6 + 0.01 * (x - 20));
+    const fix = sidewalkRamps(walk, x => bend(x));
+    for (let x = 0; x <= 40; x += 0.5) expect(fix(x, 0)).toBe(0);
   });
 });
