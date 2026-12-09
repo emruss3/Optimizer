@@ -909,9 +909,12 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     cv.addEventListener('pointerdown', onDown);
     cv.addEventListener('pointerup', onUp);
     rig.current = { lit: false, review: look === 'review' && !present, stage, model, camera, controls, request, highlight: null, google: googleActive };
-    setGraded(model.grade?.grading ? (model.grade.grading.streets?.length ? 'streets' : 'site') : false);
+    const displayingExisting = groundBasis === 'existing' && !!data.terrain;
+    setGraded(!displayingExisting && model.grade?.grading ? (model.grade.grading.streets?.length ? 'streets' : 'site') : false);
     // what ground this model stands on, for a reader of the page and for the regression runner
-    setGround(model.grade ? { kind: model.grade.grading ? 'graded' : 'survey', ...(model.grade.grading ?? {}), pads: model.grade.padList.length } : { kind: 'flat' });
+    setGround(displayingExisting
+      ? { kind: 'existing', source: data.terrain?.source, conceptPadsRetained: true }
+      : model.grade ? { kind: model.grade.grading ? 'graded' : 'survey', ...(model.grade.grading ?? {}), pads: model.grade.padList.length } : { kind: 'flat' });
     const modelRevision = revision.current;
     // back from 2D: the camera the user left on this parcel (navigation audit 11-27)
     if (!stood.current) {
@@ -1314,7 +1317,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         <div className="flex justify-between gap-3"><p className="font-semibold">Grade evidence</p>
           <button type="button" className="underline" onClick={() => setGradeOpen(false)}>Close</button></div>
         {!gradeModel ? <p>No elevation surface loaded. This view cannot demonstrate grades.</p> : <>
-          {gradeModel.grading && <div className="mt-2 flex gap-1" role="group" aria-label="Ground surface">
+          {gradeModel.grading && data.terrain && <div className="mt-2 flex gap-1" role="group" aria-label="Ground surface">
             <button className={btn} type="button" aria-pressed={groundBasis === 'existing'} data-testid="ground-existing" onClick={() => setGroundBasis('existing')}>Existing ground</button>
             <button className={btn} type="button" aria-pressed={groundBasis === 'proposed'} data-testid="ground-proposed" onClick={() => setGroundBasis('proposed')}>Concept grade</button>
           </div>}
@@ -1401,7 +1404,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         </div>
       )}
       <div className="absolute bottom-2 left-2 text-[11px] text-gray-600 bg-white/85 rounded px-2 py-1 pointer-events-none">
-        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{graded === 'streets' ? ' · concept street profiles and building pads on a modeled surface, not verified grades' : graded ? ' · concept pavement, pads, and tie-ins on a modeled surface, not verified grades' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
+        Drag to orbit · right-drag or Space+drag to pan · scroll zooms toward the cursor{onSelect && tagged.length > 0 ? ' · click a building' : ''}{groundBasis === 'existing' && data.terrain ? ' · existing elevations with proposed geometry retained' : graded === 'streets' ? ' · concept street profiles and building pads on a modeled surface, not verified grades' : graded ? ' · concept pavement, pads, and tie-ins on a modeled surface, not verified grades' : ''}{quality === 'light' ? ' · drawn simply: this device has no graphics acceleration' : ''}
       </div>
       {planLines && !present && (
         <div className="absolute bottom-9 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 text-[11px] text-gray-700 bg-white/90 rounded px-2 py-1 pointer-events-none" data-testid="review-legend">

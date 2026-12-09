@@ -149,7 +149,7 @@ for (let i = 0; i < repetitions; i++) {
               await t('camera-section').click();
               await page.locator('svg[data-sheet="A-03"]').first().waitFor({ timeout });
               await page.screenshot({ path: path.join(out, `${i + 1}-${name}-section.png`), timeout });
-              await page.keyboard.press('Escape');
+              await t('exhibit-sheets').getByRole('button', { name: 'Close sheets', exact: true }).click();
             }
           }
           await page.getByRole('button', { name: '2D Plan', exact: true }).click({ timeout });
