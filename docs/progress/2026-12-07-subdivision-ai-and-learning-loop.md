@@ -239,3 +239,24 @@ Owner, on 2622 W Heiman: "This parking plan isn't logical."
 - Still not applied on: structured-parking plans; 2 parcels where the redraw hits a geometry error (the wrapper returns the old
   parking); and a few parcels with no usable frontage line.
 - Source: `supabase/engine_snapshots/mf_units_and_parking_field_2026-12-08.sql`.
+
+### Parking field v4: spine out of the front zone; cross aisles tested and kept off (live)
+
+- Correction: my first try at cross aisles went live on its first test. For a few minutes it sent 2622 W Heiman back to its
+  old parking: the new layout put a drive along the street front, the gate refused it, and the plan fell back. I turned the
+  cross aisles off (`max_dead_end_ft = 0`) and Heiman again gets the redrawn parking.
+- The spine aisle now stays out of the front zone, except where it is the entry itself. One orientation had laid it along the
+  frontage.
+- Cross aisles every `max_dead_end_ft` either side of the spine, so no aisle dead-ends farther than that. This is built, and
+  can be switched on through `mf_parking_field.max_dead_end_ft` or guc `mf.dead_end_ft`. The 150 ft figure is the IFC 503.2.5
+  dead-end limit for fire apparatus roads, applied to parking aisles as an assumption.
+- Measured against `mo2_1208` (58 parcels):
+
+| | Field applied | Gate refused | Layout-rule fails (16 before) | Homes (4,759 before) |
+|---|---|---|---|---|
+| v4, cross aisles off (`mo10_1208`), live | 28 | 1 | 11 | 4,777 |
+| v4, cross aisles at 150 ft (`mo9_1208`) | 21 | 8 | 12 | 4,792 |
+
+- Cross aisles stay off. With them on, the gate refuses 7 more parcels, and those keep the old drawn parking. Their higher
+  home count comes partly from those 7 keeping their claimed (not fitted) stalls.
+- Source: `supabase/engine_snapshots/mf_parking_field_v4_2026-12-08.sql`.
