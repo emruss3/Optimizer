@@ -41,8 +41,10 @@ export interface Floorplate {
   cores: Array<{ ring: number[][]; center: [number, number]; location: 'junction' | 'inboard'; kind: ConceptCoreKind }>;
   /** Back-of-house rooms: every pocket of the plate that holds no home, core or corridor gets a named use. */
   services: Array<{ ring: number[][]; center: [number, number]; name?: string }>;
-  /** one corridor centreline per double-loaded bar, world metres */
+  /** one corridor centreline per double-loaded bar, or walkway centreline per single-loaded bar, world metres */
   corridors: Array<[number[], number[]]>;
+  /** parallel to corridors: true where it is an open-air breezeway along one side of a single-loaded bar */
+  breezeways?: boolean[];
   /** the bars the footprint was read as (closed world rings) */
   bars: number[][][];
 }
@@ -260,9 +262,13 @@ function layoutFloorplate(
   const dwellings = (unitMix ?? []).reduce((t, m) => t + (Number.isFinite(m.count) ? m.count : 0), 0);
   const rules = circulation?.rules ?? DEFAULT_INTERIOR_RULES;
   const minFrontageM = (type: string) => (rules.minFrontageFt[type as HomeType] ?? 0) * 0.3048;
-  const minBankM = rules.minBankDepthFt * 0.3048;
+  // a row of homes is as deep as the shallowest room template the building's mix holds (and never under the bare bank
+  // minimum): two 13 ft banks in a 33 ft bar held no home, where one 27 ft row off a breezeway holds them (the engine's
+  // fn_mf_floor_fit uses the same test)
+  const mixTemplateDepths = (unitMix ?? []).map(m => rules.templateMinDepthFt[m.type as HomeType]).filter((d): d is number => Number.isFinite(d));
+  const minBankM = Math.max(rules.minBankDepthFt, mixTemplateDepths.length ? Math.min(...mixTemplateDepths) : 0) * 0.3048;
   const bankWidthM = rules.elevatorHoistwayFt * 0.3048 * (dwellings > rules.dwellingsPerCar ? 2 : 1); // measured to the cars it holds
-  const empty: Floorplate = { units: [], cores: [], services: [], corridors: [], bars: [] };
+  const empty: Floorplate = { units: [], cores: [], services: [], corridors: [], breezeways: [], bars: [] };
   if (!coords || coords.length < 4 || !unitMix || unitMix.length === 0) return empty;
 
   const f = Math.max(1, Math.floor(floors || 1));
@@ -297,6 +303,7 @@ function layoutFloorplate(
   const units: UnitPoly[] = [];
   const cores: Floorplate['cores'] = [];
   const corridors: Floorplate['corridors'] = [];
+  const breezeways: boolean[] = [];
   const services: Floorplate['services'] = [];
   const longAxisX = (r: Rect) => r.x2 - r.x1 >= r.y2 - r.y1;
   const span = (r: Rect, x: boolean): [number, number] => x ? [r.x1, r.x2] : [r.y1, r.y2];
@@ -432,14 +439,21 @@ function layoutFloorplate(
     const usable1 = u1, usable2 = u2;
     if (queue.length === 0) continue;
 
-    // Banks: double-loaded when deep enough, otherwise one full-depth bank.
+    // Banks: double-loaded when deep enough; a bar too shallow for two rows but deep enough for one is single-loaded, its
+    // homes entered from an open-air breezeway along one side (owner, 12-09: allow breezeways, the garden walk-up form);
+    // otherwise one full-depth bank, which no home template can enter.
     const doubleLoaded = v2 - v1 >= 2 * minBankM + corridorM;
+    const singleLoaded = !doubleLoaded && rules.singleLoadedAllowed && v2 - v1 >= minBankM + corridorM;
     const banks: Array<{ v1: number; v2: number }> = doubleLoaded
       ? [
           { v1: vm + corridorM / 2, v2 },
           { v1, v2: vm - corridorM / 2 },
         ]
-      : [{ v1, v2 }];
+      : singleLoaded ? [{ v1: v1 + corridorM, v2 }] : [{ v1, v2 }];
+    if (singleLoaded) {
+      corridors.push([toWorld(...toLocal(u1, v1 + corridorM / 2)), toWorld(...toLocal(u2, v1 + corridorM / 2))]);
+      breezeways.push(true);
+    }
     if (doubleLoaded) {
       // a bar that runs into another runs its corridor on to that bar's corridor (owner, 12-04: "All corridors need to
       // connect"): one corridor system, not separate buildings inside one building
@@ -453,6 +467,7 @@ function layoutFloorplate(
       const cu1 = abutsStart ? meet(u1 - 0.6) : u1;
       const cu2 = abutsEnd ? meet(u2 + 0.6) : u2;
       corridors.push([toWorld(...toLocal(cu1, vm)), toWorld(...toLocal(cu2, vm))]);
+      breezeways.push(false);
     }
     // where another bar meets this one's side, that stretch of the bank has no outside wall: no unit there (its
     // window would face the inside of the building), and the meeting bar's corridor comes through it
@@ -488,7 +503,7 @@ function layoutFloorplate(
       // the stairs next to the elevator, not try and jam a room between"); at the middle where the bank has no stair.
       const bankWidth=bankWidthM;
       const atStair=besideStair&&stairHere, at=atStair ? (bankIdx===0 ? end+stairWidthM : end-bankWidth) : (u1+u2-bankWidth)/2;
-      if(doubleLoaded&&needsElevator&&u2-u1>=2*corner+bankWidth+(atStair?stairWidthM:0)&&
+      if((doubleLoaded||singleLoaded)&&needsElevator&&u2-u1>=2*corner+bankWidth+(atStair?stairWidthM:0)&&
         !out.some(([a,b])=>at<b-1e-6&&at+bankWidth>a+1e-6)){
         out.push([at,at+bankWidth]);
         reserve(at,at+bankWidth,'inboard','elevator-bank');
@@ -663,7 +678,7 @@ function layoutFloorplate(
     // the typical floor keeps only tenant storage in a strip no home fits; the trash, electrical and mechanical rooms are
     // the ground floor's (owner, 12-09: "You also probably wouldn't need them on every floor"), named there
     .forEach(room=>{room.name='Resident storage';});
-  return { units, cores, services, corridors, bars };
+  return { units, cores, services, corridors, breezeways, bars };
   })();
   return { plate, grouped };
 }

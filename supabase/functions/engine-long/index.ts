@@ -1,4 +1,4 @@
-// engine-long v8 (2026-12-07). Runs a plan engine whose answer can take longer than the 20 s statement limit the
+// engine-long v9 (2026-12-09). Runs a plan engine whose answer can take longer than the 20 s statement limit the
 // app's database role has (0 Knight Dr, RS7.5, 57 ac: fn_sf_v1_plan_app took 34-41 s and the app showed no plan).
 // Any caller with the app's key, signed in or not (owner, 2026-11-27: "Don't make anything for signed in users only").
 // v6: the plan optimizer is open to every visitor too, as the proforma is (owner, 2026-12-01: "Don't have them behind
@@ -13,6 +13,9 @@
 // v5: fn_plan_optimize (alternatives generated and priced, the homes / yield-on-cost frontier).
 // v8: fn_sf_ai_design_app (subdivisions: the street-layout model's layouts run through the engine; a model pick is cached
 // and fn_sf_v1_plan_app returns it on the redraw).
+// v9 (2026-12-09): fn_generate_mf_site_plan_v2_app, the apartment plan, when the direct call passes the 20 s limit
+// (451 Ponder Pl: 16-23 s and the sheet said "the solve failed"). It never saves here (p_persist is forced false): this
+// connection is not the caller's role, so a saved plan would bypass row security. The app saves through its own role.
 // Deployed copy: Supabase edge function `engine-long` (this file is its source; deploy it from here).
 import postgres from "https://deno.land/x/postgresjs@v3.4.5/mod.js";
 
@@ -37,6 +40,7 @@ const isObj = (v: unknown) => v != null && typeof v === "object" && !Array.isArr
 const isInt = (v: unknown) => Number.isInteger(v) && Math.abs(v as number) < 2 ** 31;
 const isUuid = (v: unknown) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const OBJECTIVES = new Set(["yield_on_cost", "profit", "irr", "margin_on_cost"]);
+const MF_TYPOLOGIES = new Set(["multifamily", "apartment", "townhome", "townhomes"]);
 const ALTS = new Set(["mf_garden", "mf_garden_fewer_stories", "mf_seed", "mf_podium", "mf_wrap", "townhomes", "single_family"]);
 // the optimizer's options: the objective, a subset of the alternatives and the hold; nothing else reaches the engine
 function optimizeOpt(o: unknown): Record<string, unknown> | null {
@@ -67,6 +71,11 @@ const FNS: Record<string, { signedIn?: boolean; run: (a: Record<string, unknown>
     ? sql`select (public.fn_th_ai_design(${a.p_ogc_fid as number}, 'aor'))->'ai_pick' r` : null },
   fn_sf_ai_design_app: { run: (a) => isInt(a.p_ogc_fid) && (a.p_opt == null || isObj(a.p_opt))
     ? sql`select public.fn_sf_ai_design_app(${a.p_ogc_fid as number}, ${JSON.stringify(a.p_opt ?? {})}::text::jsonb) r` : null },
+  fn_generate_mf_site_plan_v2_app: { run: (a) => isInt(a.p_ogc_fid) && MF_TYPOLOGIES.has(String(a.p_typology ?? "multifamily"))
+      && (a.p_seed == null || isInt(a.p_seed)) && (a.p_pins == null || (Array.isArray(a.p_pins) && a.p_pins.length <= 200 && a.p_pins.every(isObj)))
+      && (a.p_parent == null || isUuid(a.p_parent)) && (a.p_context_id == null || isUuid(a.p_context_id))
+    ? sql`select public.fn_generate_mf_site_plan_v2_app(${a.p_ogc_fid as number}, ${String(a.p_typology ?? "multifamily")}, ${(a.p_seed as number) ?? 1}::int,
+        ${a.p_pins == null ? null : JSON.stringify(a.p_pins)}::text::jsonb, ${(a.p_parent as string) ?? null}::uuid, false, ${(a.p_context_id as string) ?? null}::uuid) r` : null },
   fn_plan_optimize: { run: (a) => {
     const o = optimizeOpt(a.p_opt);
     return isInt(a.p_ogc_fid) && o ? sql`select public.fn_plan_optimize(${a.p_ogc_fid as number}, ${JSON.stringify(o)}::text::jsonb) r` : null;
