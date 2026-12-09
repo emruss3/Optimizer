@@ -5,6 +5,8 @@ import {
   isContextContractError,
   listMfCandidates,
   generateMfSitePlanV2,
+  needsLeveling,
+  LEVELING_MAX_REQUESTS,
   generateThSitePlan,
   type MfPlanResponse,
   explainStallCounts, parkingStatusOf,
@@ -280,6 +282,34 @@ describe('generateMfSitePlanV2 (context-driven generation)', () => {
     expect(rejected?.error).toBe('planner_context_parcel_mismatch');
     rpcMock.mockResolvedValue({ data: null, error: { message: '500' } });
     expect(await generateMfSitePlanV2(669046, 'ctx-1')).toBeNull();
+  });
+});
+
+describe('generateMfSitePlanV2 leveling (parking at the level of the buildings)', () => {
+  it('asks for the leveling pass in a second request when the first plan says it is pending', async () => {
+    const first = { parcel_ogc_fid: 1, buildings: [{ id: 'a' }], leveling: { pending: true } };
+    const leveled = { parcel_ogc_fid: 1, buildings: [{ id: 'b' }], leveling: { pending: false, applied: true } };
+    rpcMock.mockResolvedValueOnce({ data: first, error: null }).mockResolvedValueOnce({ data: leveled, error: null });
+    const out = await generateMfSitePlanV2(701867, 'ctx-1', { persist: false });
+    expect(rpcMock).toHaveBeenNthCalledWith(2, 'fn_mf_level_site_app', expect.objectContaining({ p_ogc_fid: 701867, p_plan: first, p_context_id: 'ctx-1' }));
+    expect(out).toEqual(leveled);
+  });
+
+  it('keeps the first plan when nothing is pending or the second request fails', async () => {
+    rpcMock.mockResolvedValueOnce({ data: { parcel_ogc_fid: 1, leveling: { pending: false } }, error: null });
+    await generateMfSitePlanV2(1, 'ctx-1');
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+    const first = { parcel_ogc_fid: 1, leveling: { pending: true } };
+    rpcMock.mockResolvedValueOnce({ data: first, error: null }).mockResolvedValueOnce({ data: null, error: { message: 'timeout' } });
+    expect(await generateMfSitePlanV2(1, 'ctx-1')).toEqual(first);
+    expect(needsLeveling(null)).toBe(false);
+  });
+
+  it('keeps sending the plan back while the engine still has passes pending, up to the cap', async () => {
+    const pending = { parcel_ogc_fid: 1, leveling: { pending: true } };
+    rpcMock.mockResolvedValue({ data: pending, error: null });
+    await generateMfSitePlanV2(1, 'ctx-1');
+    expect(rpcMock).toHaveBeenCalledTimes(1 + LEVELING_MAX_REQUESTS);
   });
 });
 
