@@ -13,6 +13,7 @@ import type { ParcelTopo } from '../api/parcelTopo';
 import type { MassingData } from '../ui/massingData';
 import { convexHull } from '../ui/renderModel';
 import { FT } from './shots';
+import { STORY_ASSUMPTIONS } from '../scene/heights';
 import { GROUND } from './groundLayers';
 import { designStreets, stationIndex, STREET_STANDARDS, type StreetProfile } from './streetDesign';
 import { earthworkTakeoff, type Earthwork } from './streetProfileReport';
@@ -259,10 +260,13 @@ export const TIE_IN_RUN = 3;
 /** A building's finished floor stands this far above the paving it enters from, ft: a 6 in curb, the walk running level
  *  from the door to the back of curb (planning practice, assumption; Metro to confirm). */
 export const ENTRY_RISE_FT = 0.5;
-/** The most a building takes up between the paving it opens onto and the ground under it, ft: one story as a walk-out, its
- *  own wall retaining the ground behind it (assumption; a taller difference needs a different placement or a stepped
- *  building, and is reported rather than graded away). */
-export const WALKOUT_MAX_FT = 10;
+/** How far into the ground a building's first floor may sit where it opens onto paving below the ground behind it, ft:
+ *  the first floor may be partly underground, with no homes along the buried wall (engine fn_mf_entry_grading owns that
+ *  count and the 3D cuts the ground back at TIE_IN_RUN:1 like it does) (owner, 12-09: "You can have a building
+ *  where the first floor is partly underground, you just can't have units along the underground area"). The depth is the
+ *  apartment ground story (scene/heights STORY_ASSUMPTIONS); deeper than that the second floor is buried too, so the
+ *  building stays on its ground and its entry step is reported. */
+export const WALKOUT_MAX_FT = STORY_ASSUMPTIONS.apartments.groundFt;
 /** A building enters from paving within this distance of its wall, metres: a 12 ft entry walk. A building with a wider
  *  level apron uses the apron instead, since that apron stands at the floor and would otherwise collide with the paving. */
 export const ENTRY_WALK_M = 12 * 0.3048;
@@ -1359,7 +1363,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     entryFloor.push(...tied);
     // the building takes up the difference as a walk-out (its own wall retains the ground behind it) up to one story; past
     // that it stays on its ground and its entry step is reported (padList.entry_step_ft), not hidden in a wall or a cut
-    tied.forEach((z, i) => { if (z != null && Math.abs(z - under[i]!.mean) <= WALKOUT_MAX_FT * FT) level[i] = z; else tied[i] = null; });
+    tied.forEach((z, i) => { if (z != null && under[i]!.high - z <= WALKOUT_MAX_FT * FT && z - under[i]!.low <= WALKOUT_MAX_FT * FT) level[i] = z; else tied[i] = null; });
     for (const ids of structures) {
       const list = buildings.map((bd, i) => (ids.includes(bd.id) && tied[i] != null ? i : -1)).filter(i => i >= 0);
       if (!list.length) continue;

@@ -1265,3 +1265,14 @@ describe('seedFamilyPlanToElements — Ocala/Gallatin entry re-anchor', () => {
     });
   }
 });
+
+import { engineEntryProps } from './generateMfPlan';
+describe('engine grading travels on the apartment building (owner 12-09: 3D, 2D, grading and pro forma in tandem)', () => {
+  it('maps the engine floor and entry fields, and drops empty ones', () => {
+    expect(engineEntryProps({ pad_elevation_ft: 620.5, entry_tied: true, entry_reachable: true, entry_gap_ft: 0, buried_wall_ft: 0, nonunit_sf: 0 }))
+      .toEqual({ padElevationFt: 620.5, entryTied: true, entryReachable: true, entryGapFt: 0 });
+    expect(engineEntryProps({ pad_elevation_ft: '641.6', entry_tied: false, entry_reachable: false, entry_gap_ft: 16.9, buried_wall_ft: 120, nonunit_sf: 3720 }))
+      .toEqual({ padElevationFt: 641.6, entryTied: false, entryReachable: false, entryGapFt: 16.9, buriedWallFt: 120, nonunitSf: 3720 });
+    expect(engineEntryProps({})).toEqual({});
+  });
+});
