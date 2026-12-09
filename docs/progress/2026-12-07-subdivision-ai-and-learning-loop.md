@@ -260,3 +260,18 @@ Owner, on 2622 W Heiman: "This parking plan isn't logical."
 - Cross aisles stay off. With them on, the gate refuses 7 more parcels, and those keep the old drawn parking. Their higher
   home count comes partly from those 7 keeping their claimed (not fitted) stalls.
 - Source: `supabase/engine_snapshots/mf_parking_field_v4_2026-12-08.sql`.
+
+### Parking field v5: cross aisles on, with a fallback (live)
+
+- Cross aisles every 150 ft are now on (`mf_parking_field.max_dead_end_ft = 150`).
+- When the gate refuses the layout with cross aisles, the wrapper retries without them. A parcel gets the dead-end-limited
+  field where it passes, the plain field where only that passes, and the old parking only when neither passes.
+  `parking_field.cross_aisles` says which one the plan got.
+- Run `mo11_1208` vs `mo2_1208` (58 parcels):
+  - Applied on 28: 21 with cross aisles, 7 without. The gate refused 1.
+  - Layout-rule fails: 16 -> 12, none worse.
+  - Homes: 4,759 -> 4,792, none fewer.
+- Compared with v4 without cross aisles (11 fails): one more layout-rule fail overall, in exchange for no dead-end aisle over
+  150 ft on the 21 parcels that take them.
+- Checked as a signed-out user: 2622 W Heiman gives 129 homes, 204 stalls, cross aisles every 150 ft.
+- Average app call on the cohort: 6.9 s (max 27 s).
