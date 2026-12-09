@@ -125,6 +125,9 @@ export interface SceneBuilding extends SceneFeature {
   /** First-floor wall below the ground outside it (engine fn_mf_entry_grading, owner 12-09: no homes along the underground
    *  area), local feet polylines. The ground-floor study turns the homes along it into below-grade rooms. */
   buriedWallFt?: Pt[][];
+  /** The structure's entrance route from the door to the paving (engine fn_mf_entry_grading_core), local feet, with what it
+   *  is (walk, ramp or entry stairs) and how much it climbs (door minus paving, ft). Only on the bar that carries it. */
+  entryRoute?: { path: Pt[]; kind: 'walk' | 'ramp' | 'stairs'; riseFt: number | null; risers: number | null; rampRuns: number | null };
   unitMix: Array<{ type: string; count: number; avgSqft: number }> | null;
   /**
    * One placement identity for every view (SF adapter → scene → A-01 / section /

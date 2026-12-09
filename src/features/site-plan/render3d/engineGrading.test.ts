@@ -4,7 +4,7 @@
  * elevation, and the engine's retaining walls standing where the finished ground steps.
  */
 import { describe, expect, it } from 'vitest';
-import { gradeSite, retainingWallTakeoff, type Terrain } from './terrain';
+import { engineCourtPlane, gradeSite, retainingWallTakeoff, type Terrain } from './terrain';
 
 const FT = 0.3048;
 // a hillside rising 1 m for every 5 m east (20%)
@@ -51,5 +51,27 @@ describe('grading stays on the property', () => {
     expect(held.terrain.heightAt(30, 5)).toBe(slope.heightAt(30, 5));
     // the pad itself is still level inside the property
     expect(held.terrain.heightAt(5, 5)).toBeCloseTo(open.terrain.heightAt(5, 5), 6);
+  });
+});
+
+// owner, 12-09: "The 3d, 2D, grading and Proforma always need to work in tangent": the engine may set the court above or
+// below its best fit so an entrance works; the 3D paves the engine's court, not a refit of the ground
+describe('the 3D paves the engine court', () => {
+  it('reads the plane through the engine points', () => {
+    const plane = engineCourtPlane(slope, [[0, 0, 400], [10, 0, 401], [0, 10, 402]])!;
+    expect(plane(0, 0)).toBeCloseTo(0, 6);
+    expect(plane(10, 0)).toBeCloseTo(1 * FT, 6);
+    expect(plane(5, 5)).toBeCloseTo(1.5 * FT, 6);
+    expect(engineCourtPlane(slope, [[0, 0, 400], [10, 0, 401], [20, 0, 402]])).toBeNull();
+  });
+  it('puts the paving on the engine court, 3 ft below the ground fit', () => {
+    const lot = box(0, 0, 20, 20);
+    const fit = gradeSite(slope, [], [lot]);
+    // a level court 3 ft below the ground at the middle of the lot (the slope there is 2 m = 6.56 ft above 400)
+    const zMid = 400 + 2 / FT - 3;
+    const engine = gradeSite(slope, [], [lot], [], { courtPlane: [[0, 0, zMid], [20, 0, zMid], [0, 20, zMid]] });
+    expect(engine.terrain.heightAt(10, 10)).toBeCloseTo((zMid - 400) * FT, 2);
+    expect(engine.terrain.heightAt(18, 10)).toBeCloseTo((zMid - 400) * FT, 2);
+    expect(Math.abs(fit.terrain.heightAt(10, 10) - engine.terrain.heightAt(10, 10))).toBeGreaterThan(0.5);
   });
 });

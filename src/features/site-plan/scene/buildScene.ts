@@ -8,6 +8,7 @@ import { plantLandscape, referenceLandscape } from './landscape';
 import { frameForRings, interiorPoint, polygonArea, type GroundFrame, type Pt } from './frame';
 import { buildingHeight, cleanFloors, type BuildingUse } from './heights';
 import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
+import { isEntryRouteKind } from './entryRoute';
 import { poolSeating } from '../ui/architecture/pool';
 import { assessPools, poolReserved, poolWaterSf } from '../ui/architecture/poolPlanning';
 import { homeMirrorValue, resolveHomeRender, resolvePlacedPortfolioMeasurement } from './homeRenderIdentity';
@@ -378,6 +379,9 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
       housing,
       ...(use==='apartments'&&input.apartmentBrief?{apartmentBrief:input.apartmentBrief}:{}),
       ...(use==='apartments'&&Array.isArray(p.buriedWall3857)&&p.buriedWall3857.length?{buriedWallFt:(p.buriedWall3857 as number[][][]).map(l=>l.map(q=>frame.toFeet(q)))}:{}),
+      ...(use==='apartments'&&Array.isArray(p.entryRoute3857)&&p.entryRoute3857.length>=2&&isEntryRouteKind(p.entryRouteKind)?{entryRoute:{
+        path:(p.entryRoute3857 as number[][]).map(q=>frame.toFeet(q)), kind:p.entryRouteKind,
+        riseFt:num(p.entryRiseFt), risers:num(p.entryRisers), rampRuns:num(p.entryRampRuns)}}:{}),
     };
     const full: SceneBuilding = { ...b, display: describe(b), ...(pool ? { pool } : {}) };
     // the engine's clubhouse on this building's ground floor (amenity_program_ground_floor_v1) is part of the building

@@ -26,6 +26,7 @@ import {
   parkingFacilityFromElements,
   type ParkingFacility,
 } from './parkingFacility';
+import { isEntryRouteKind } from '../scene/entryRoute';
 import {
   anchorSiteEntry,
   curbSpurPolygon,
@@ -52,7 +53,7 @@ function planarArea(rings: Position[][]): number {
  * Proforma always need to work in tandem"). The floor travels as padElevationFt, which the 3D grading takes as the pad
  * (render3d/terrain enginePad) instead of fitting its own, so the view, the unit count and the pro forma use one floor.
  */
-export function engineEntryProps(b: Record<string, unknown>): Record<string, unknown> {
+export function engineEntryProps(b: Record<string, unknown>, plan?: { entry_grading?: unknown } | null): Record<string, unknown> {
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
   const out: Record<string, unknown> = {};
   const pad = n(b.pad_elevation_ft); if (pad != null) out.padElevationFt = pad;
@@ -69,6 +70,24 @@ export function engineEntryProps(b: Record<string, unknown>): Record<string, unk
       const w = lines.filter(l => Array.isArray(l) && l.length >= 2).map(l => (seedTo3857({ type: 'LineString', coordinates: l } as LineString)).coordinates as number[][]);
       if (w.length) out.buriedWall3857 = w;
     } catch { /* a line that will not project is left off; the counts still carry the buried wall */ }
+  }
+  // the structure's entrance route, door to paving (on the bar the engine picked as its primary entrance): a walk, a ramp or
+  // entry stairs, the same line on the 2D plan, the sheet and the 3D
+  const route = b.entry_route_geom_2274 as { type?: string; coordinates?: unknown } | undefined;
+  if (b.entry_primary === true && route?.type === 'LineString' && Array.isArray(route.coordinates) && route.coordinates.length >= 2) {
+    try {
+      out.entryRoute3857 = (seedTo3857({ type: 'LineString', coordinates: route.coordinates } as LineString)).coordinates as number[][];
+      if (isEntryRouteKind(b.entry_route_kind)) out.entryRouteKind = b.entry_route_kind;
+      const rise = n(b.entry_rise_ft); if (rise != null) out.entryRiseFt = rise;
+      const risers = n(b.entry_risers); if (risers != null) out.entryRisers = risers;
+      const runs = n(b.entry_ramp_runs); if (runs != null) out.entryRampRuns = runs;
+      if (typeof b.entry_access === 'string') out.entryAccess = b.entry_access;
+    } catch { /* a route that will not project is left off */ }
+  }
+  // the engine's parking court (three points on its plane, EPSG:2274 ft): the 3D paves this plane, not a fit of its own
+  const court = (plan?.entry_grading as { court_plane_pts_2274?: unknown } | undefined)?.court_plane_pts_2274;
+  if (Array.isArray(court) && court.length === 3 && court.every(q => Array.isArray(q) && q.length === 3 && q.every(v => typeof v === 'number' && Number.isFinite(v)))) {
+    out.courtPlanePts2274 = court as number[][];
   }
   return out;
 }
@@ -296,7 +315,7 @@ export function mfPlanToElements(resp: MfPlanResponse): {
         color: b.pinned ? '#2563EB' : '#3B82F6',
         pinned: b.pinned ?? false,
         pinIndex: b.pin_index,
-        ...engineEntryProps(b as unknown as Record<string, unknown>),
+        ...engineEntryProps(b as unknown as Record<string, unknown>, resp as { entry_grading?: unknown }),
       },
       metadata: meta,
     });
@@ -1085,7 +1104,7 @@ export function seedFamilyPlanToElements(
         ...(!isWrapBar && b.over_garage === true ? { overGarage: true } : {}),
         ...(typeof b.residential_levels === 'number' ? { residentialLevels: b.residential_levels } : {}),
         ...(typeof b.podium_levels === 'number' ? { podiumLevels: b.podium_levels } : {}),
-        ...engineEntryProps(b as unknown as Record<string, unknown>),
+        ...engineEntryProps(b as unknown as Record<string, unknown>, resp as { entry_grading?: unknown }),
       },
       metadata: meta,
     } as Element);

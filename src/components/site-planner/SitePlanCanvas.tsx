@@ -9,6 +9,7 @@ import { feetToMeters, metersToFeet } from '../../engine/units';
 import { computeUnitTicks, corridorLine, edgeDimensions, pickScaleBarFt, longestEdgeAngle, sortByZOrder, setbackLabelIndices, pointsAlongSegment, computeCurbCut, townhomeSlices } from './planRendering';
 import { computeFloorplate, DEFAULT_CORRIDOR_M, UNIT_COLORS } from './unitLayout';
 import { buriedWallTicks, BURIED_WALL_COLOR, BURIED_WALL_LABEL } from '../../features/site-plan/scene/buriedWall';
+import { entryRouteLabel, entryRouteMarks, ENTRY_ROUTE_COLOR, isEntryRouteKind, type EntryRouteKind } from '../../features/site-plan/scene/entryRoute';
 import type { EdgeClassification } from '../../engine/setbacks';
 import type { ParcelTopoView } from '../../features/site-plan/api/parcelTopo';
 import type { SheetAnnotation, SheetTitleBlock } from '../../features/site-plan/api/sheetAnnotations';
@@ -2084,9 +2085,41 @@ export const SitePlanCanvas: React.FC<SitePlanCanvasProps> = ({
           // name it on the longest stretch when it is long enough on screen to carry the words
           const longest = lines.map(l => ({ l, len: l.reduce((t, q, i) => i ? t + Math.hypot(q[0]! - l[i - 1]![0]!, q[1]! - l[i - 1]![1]!) : 0, 0) })).sort((a2, b2) => b2.len - a2.len)[0]!;
           if (longest.len * z > 120) {
-            const m = longest.l[Math.floor(longest.l.length / 2)]!;
-            ctx.fillStyle = BURIED_WALL_COLOR; ctx.font = `${11 / z}px sans-serif`; ctx.textAlign = 'center';
-            ctx.fillText(BURIED_WALL_LABEL, m[0]! + (m[0]! - cx) * 0.08, m[1]! + (m[1]! - cy) * 0.08);
+            // world frame is y-up: drawSheetText keeps the words upright and along the wall
+            const k = Math.max(1, Math.floor(longest.l.length / 2)), m = longest.l[k]!, m0 = longest.l[k - 1]!;
+            drawSheetText(ctx, z, (m[0]! + m0[0]!) / 2 + ((m[0]! + m0[0]!) / 2 - cx) * 0.08, (m[1]! + m0[1]!) / 2 + ((m[1]! + m0[1]!) / 2 - cy) * 0.08,
+              Math.atan2(m[1]! - m0[1]!, m[0]! - m0[0]!), BURIED_WALL_LABEL, { fontPx: 11, weight: 600, fill: BURIED_WALL_COLOR, halo: '#ffffff' });
+          }
+          ctx.restore();
+        }
+      }
+
+      // The building's entrance route (engine): door to paving as a walk, a ramp (chevrons up the slope) or entry stairs
+      // (treads), the same line the sheet draws and the engine's accessibility check measured
+      if (element.type === 'building' && Array.isArray(element.properties?.entryRoute3857) && isEntryRouteKind(element.properties?.entryRouteKind)) {
+        const line = (element.properties!.entryRoute3857 as number[][]).filter(q => Array.isArray(q) && q.length >= 2);
+        if (line.length >= 2) {
+          const z = viewport.zoom, kind = element.properties!.entryRouteKind as EntryRouteKind;
+          const rise = typeof element.properties!.entryRiseFt === 'number' ? element.properties!.entryRiseFt as number : 0;
+          ctx.save();
+          ctx.strokeStyle = ENTRY_ROUTE_COLOR; ctx.lineCap = 'round';
+          ctx.lineWidth = 2 / z;
+          if (kind === 'walk') ctx.setLineDash([6 / z, 4 / z]);
+          ctx.beginPath(); ctx.moveTo(line[0]![0]!, line[0]![1]!); for (let i = 1; i < line.length; i++) ctx.lineTo(line[i]![0]!, line[i]![1]!); ctx.stroke();
+          ctx.setLineDash([]);
+          // the route is 5 ft wide: marks 2.5 ft (0.76 m) either side; treads every 2 ft, chevrons every 6 ft (in canvas metres)
+          const marks = entryRouteMarks(line, kind, kind === 'stairs' ? 0.61 : 1.83, 0.76, rise > 0);
+          if (marks.length) {
+            ctx.lineWidth = 1.2 / z; ctx.beginPath();
+            for (const [p0, p1] of marks) { ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); }
+            ctx.stroke();
+          }
+          const len = line.reduce((t, q, i) => i ? t + Math.hypot(q[0]! - line[i - 1]![0]!, q[1]! - line[i - 1]![1]!) : 0, 0);
+          if (len * z > 90 && kind !== 'walk') {
+            const m = line[line.length - 1]!, s = line[0]!;
+            drawSheetText(ctx, z, (m[0]! + s[0]!) / 2, (m[1]! + s[1]!) / 2, Math.atan2(m[1]! - s[1]!, m[0]! - s[0]!),
+              entryRouteLabel(kind, { riseFt: rise, risers: element.properties!.entryRisers as number | null, rampRuns: element.properties!.entryRampRuns as number | null }),
+              { fontPx: 11, weight: 600, fill: ENTRY_ROUTE_COLOR, halo: '#ffffff', dy: -9 / z });
           }
           ctx.restore();
         }

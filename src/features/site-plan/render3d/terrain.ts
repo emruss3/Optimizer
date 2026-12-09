@@ -629,6 +629,23 @@ function referenceGrade(data: MassingData, controls: ReferenceGradeControls): Gr
 export interface EngineGrading {
   padFt?: Readonly<Record<string, number>>;
   walls?: ReadonlyArray<{ id?: string; path: number[][]; heightM: number }>;
+  /** The engine's parking court: three points on its plane, model metres with the elevation in feet. */
+  courtPlane?: ReadonlyArray<readonly [number, number, number]>;
+}
+
+/**
+ * The engine's court plane in model terms, (x, y) metres to model height, or null when the three points do not span a
+ * plane. The engine may set the court above or below its best fit so an entrance works (fn_mf_entry_grading
+ * court_shift_ft), so the 3D takes the engine's plane rather than refitting the ground.
+ */
+export function engineCourtPlane(survey: Pick<Terrain, 'zeroFt'>, pts: EngineGrading['courtPlane']): ((x: number, y: number) => number) | null {
+  if (!pts || pts.length !== 3) return null;
+  const [p0, p1, p2] = pts.map(q => [q[0], q[1], (q[2] - survey.zeroFt) * FT] as const) as [readonly [number, number, number], readonly [number, number, number], readonly [number, number, number]];
+  const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2], vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+  const nz = ux * vy - uy * vx;
+  if (!Number.isFinite(nz) || Math.abs(nz) < 1e-6) return null;
+  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz;
+  return (x, y) => p0[2] - (nx * (x - p0[0]) + ny * (y - p0[1])) / nz;
 }
 
 /** How far a street's 3:1 slope may run to meet the ground, as a multiple of the lot tie-in reach (60 ft). */
@@ -745,7 +762,7 @@ export function gradeMassingSite(data: MassingData): Grade | null {
 function gradeMassingSiteOnce(data: MassingData): Grade | null {
   if (data.referenceGrade) return referenceGrade(data, data.referenceGrade);
   if (!data.terrain) return null;
-  const engine: EngineGrading = { ...(data.padElevationFt ? { padFt: data.padElevationFt } : {}), ...(data.retainingWalls ? { walls: data.retainingWalls } : {}) };
+  const engine: EngineGrading = { ...(data.padElevationFt ? { padFt: data.padElevationFt } : {}), ...(data.retainingWalls ? { walls: data.retainingWalls } : {}), ...(data.courtPlane ? { courtPlane: data.courtPlane } : {}) };
   // rough grading stays on the property and off held-out land: the hillside, wetland and flood holds
   const asRing = (r: number[][]) => r.map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
   const limits: GradingLimits = {
@@ -1335,6 +1352,9 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
       hasPlane = true;
     }
   }
+  // the engine's court when the plan carries it (the floors, entrances and pro forma were all worked out on it)
+  const court = hasPlane ? engineCourtPlane(survey, engine?.courtPlane) : null;
+  if (court) plane = court;
 
   let frontage: FrontageGrade | undefined;
   if (publicFrontage && hasPlane) {
