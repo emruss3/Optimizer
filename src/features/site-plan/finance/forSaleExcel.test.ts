@@ -13,7 +13,7 @@ import { HEIMAN_FIN, HEIMAN_SRC } from './__fixtures__/heimanForSale';
 const specs = forSaleSpecs(HEIMAN_FIN, HEIMAN_SRC, 148, 'sf');
 const base = Object.fromEntries(specs.map(s => [s.key, s.value])) as unknown as ForSaleValues;
 const build = (o: Partial<ForSaleValues> = {}) => { const values = { ...base, ...o }; return buildForSaleWorkbook({ specs, values, result: runForSale(values), address: '2700 W HEIMAN ST', zoning: 'R6', planLine: '148 lots' }); };
-const soffice = [process.env.TEST_SOFFICE, '/usr/bin/soffice', '/usr/bin/libreoffice'].find((path): path is string => !!path && existsSync(path));
+const soffice = [process.env.TEST_SOFFICE, process.env.PP_SOFFICE_PATH, '/usr/bin/soffice', '/usr/bin/libreoffice'].find((path): path is string => !!path && existsSync(path));
 async function recalc(wb: ExcelJS.Workbook) {
   const dir = mkdtempSync(join(tmpdir(), 'fs-xl-'));
   writeFileSync(join(dir, 'in.xlsx'), Buffer.from(await wb.xlsx.writeBuffer()));

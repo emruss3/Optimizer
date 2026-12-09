@@ -1,4 +1,5 @@
 import { createWorkbookIrr } from './workbookIrr';
+import { CASH_NOISE } from './devModel';
 /**
  * The for-sale Financials as a workbook in the firm's tab format (owner, 2026-12-01). Every input sits once on 07
  * Assumptions as a blue typed cell with a defined name and its source; 03 Proforma lays the rolling cadence out by
@@ -235,7 +236,8 @@ export async function buildForSaleWorkbook(i: ForSaleWorkbookInput): Promise<Exc
       ? `MAX(0,MIN(${c}${R.spend}*${advance},in_debt_cap-${prev(R.balance)}))` : `${c}${R.spend}*${advance}`));
     put(s03, `${c}${R.interest}`, f(`(${prev(R.balance)}+${c}${R.draw}/2)*calc_rate/12`));
     put(s03, `${c}${R.repay}`, f(`IF(AND(${c}${R.closings}>0,${c}${R.cc}=calc_N),${prev(R.balance)}+${c}${R.draw},MIN(${prev(R.balance)}+${c}${R.draw},${c}${R.relCum}-${prev(R.relCum)}))`));
-    put(s03, `${c}${R.balance}`, f(`${prev(R.balance)}+${c}${R.draw}-${c}${R.repay}`));
+    const remainingDebt = `${prev(R.balance)}+${c}${R.draw}-${c}${R.repay}`;
+    put(s03, `${c}${R.balance}`, f(`IF(ABS(${remainingDebt})<${CASH_NOISE},0,${remainingDebt})`));
     put(s03, `${c}${R.fee}`, f(m === 0 ? (facility ? 'in_loan_fee_pct*in_debt_cap' : `in_loan_fee_pct*MAX(${MC(0)}${R.balance}:${LAST}${R.balance})`) : '0'));
     if (facility) {
       put(s03, `${c}${R.intReserve}`, f(`IF(${c}${R.cc}=calc_N,0,MAX(0,${m ? prev(R.intReserve) : 'in_interest_reserve'}-${c}${R.interest}))`));

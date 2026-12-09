@@ -1021,6 +1021,7 @@ export const DocumentsPage: React.FC<{
   choices: ExportChoice[];
   blocked: string | null;
   /** Builds and downloads an audience OM PPTX from this revision. */
+  underwritingHold?: string | null;
   onGenerateOmDeck?: (audience: OmAudience) => Promise<OmDeckModel | void>;
   /** Same input the PPTX uses — drives the Callington-styled preview. */
   buildOmDeckInput?: (audience: OmAudience) => OmDeckInput;
@@ -1040,7 +1041,7 @@ export const DocumentsPage: React.FC<{
   stillDataUrl?: string | null;
 }> = ({
   address, schemeName, revision, saved, parts, planSvg, choices, blocked,
-  onGenerateOmDeck, buildOmDeckInput, onFreezePreview, forSale = false, omReady = false, omBlockedReason = null, omMediaBusy = false, omModelUnavailable = false, omModelPartial = false, onRetryOmModel, omImpressions, workbook,
+  onGenerateOmDeck, buildOmDeckInput, onFreezePreview, forSale = false, omReady = false, omBlockedReason = null, omMediaBusy = false, omModelUnavailable = false, omModelPartial = false, onRetryOmModel, omImpressions, workbook, underwritingHold,
   stillDataUrl = null,
 }) => {
   const set = choices.find(c => c.key === 'set');
@@ -1051,7 +1052,7 @@ export const DocumentsPage: React.FC<{
   const [omGaps, setOmGaps] = useState<string[] | null>(null);
   const [omPreviewOpen, setOmPreviewOpen] = useState(false);
 
-  const omWhy = omBlockedReason ?? (!onGenerateOmDeck ? 'OM export is not wired for this revision.' : null);
+  const omWhy = omBlockedReason ?? (audience !== 'ic' ? underwritingHold : null) ?? (!onGenerateOmDeck ? 'OM export is not wired for this revision.' : null);
   const canOm = !!onGenerateOmDeck && omReady && !omWhy && !omBusy;
   const previewModel = useOmPreviewModel(buildOmDeckInput, audience);
   const openPreview = () => { onFreezePreview?.(); setOmPreviewOpen(true); };

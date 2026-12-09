@@ -59,6 +59,7 @@ export interface OmDeckInput {
   financials: FinancialsResult | null;
   pricingReceipt?: string | null;
   pricingBasis?: string | null;
+  internalDraft?: boolean;
   /** Open compliance / diligence labels for the IC deck. */
   openDiligence?: string[];
   siteAccess?: { drawn: number | null; modeled: number | null; required: number | null;
@@ -406,6 +407,7 @@ function overviewSlide(input: OmDeckInput, f: FinancialsResult | null): OmSlide 
         body: [
           ['Land', money(f?.uses?.land)],
           ['Building', money(f?.uses?.building)],
+    ...(f?.uses?.sitework != null ? [['Separate site construction', money(f.uses.sitework)] as [string, string]] : []),
           ['Soft + fees', money(
             f?.uses
               ? (f.uses.soft_costs ?? 0) + (f.uses.city_fees ?? 0) + (f.uses.developer_fee ?? 0) + (f.uses.financing_fee ?? 0)
@@ -427,7 +429,7 @@ function overviewSlide(input: OmDeckInput, f: FinancialsResult | null): OmSlide 
       },
       {
         n: '02', title: 'Build', when: 'Construction',
-        detail: `Deliver ${units != null ? `${units}-unit` : 'the'} program against the budgeted uses.`,
+        detail: `Evaluate delivery of ${units != null ? `the proposed ${units}-unit` : 'the proposed'} program against the budgeted uses.`,
       },
       {
         n: '03', title: 'Lease',
@@ -486,6 +488,7 @@ function equityAskSlide(f: FinancialsResult | null): OmSlide {
     rows: [
       ['Land', money(f?.uses?.land)],
       ['Building', money(f?.uses?.building)],
+    ...(f?.uses?.sitework != null ? [['Separate site construction', money(f.uses.sitework)] as [string, string]] : []),
       ['Soft costs', money(f?.uses?.soft_costs)],
       ['Interest reserve', money(f?.uses?.interest_reserve)],
       ['Operating deficit', money(f?.uses?.operating_deficit)],
@@ -605,6 +608,7 @@ function sourcesUsesSlide(audience: OmAudience, f: FinancialsResult | null): OmS
   const uses: Array<[string, string]> = [
     ['Land', money(f?.uses?.land)],
     ['Building', money(f?.uses?.building)],
+    ...(f?.uses?.sitework != null ? [['Separate site construction', money(f.uses.sitework)] as [string, string]] : []),
     ['Soft costs', money(f?.uses?.soft_costs)],
     ['City fees', money(f?.uses?.city_fees)],
     ['Developer fee', money(f?.uses?.developer_fee)],

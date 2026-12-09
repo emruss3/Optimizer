@@ -174,7 +174,7 @@ function gatherFacts(input: OmDeckInput, f: FinancialsResult | null): Facts {
   const softFees = sumKnown(f?.uses?.soft_costs, f?.uses?.city_fees, f?.uses?.developer_fee, f?.uses?.financing_fee);
   const reserves = sumKnown(f?.uses?.interest_reserve, f?.uses?.operating_deficit);
   const totalUses = f?.uses?.total_uses;
-  const named = sumKnown(f?.uses?.land, f?.uses?.building, softFees, reserves);
+  const named = sumKnown(f?.uses?.land, f?.uses?.building, f?.uses?.sitework, softFees, reserves);
   const rest = totalUses != null && named != null && (softFees != null || reserves != null) ? totalUses - named : null;
   const otherUses = rest != null && rest > Math.max(1, totalUses! * 0.0005) ? rest : null;
   const rentFlag = flags.find(x => /^rents_from_rent_comps:/i.test(x))?.replace(/^rents_from_rent_comps:\s*/i, '').trim() ?? null;
@@ -313,7 +313,7 @@ export function omTitlePrims(s: OmSlide, input: OmDeckInput): { prims: OmPrim[];
   prims.push(text(1.0, 5.03 + drop, W - 2, 0.28, 'Presented by', 12, { color: OM_GOLD, align: 'center', track: 2 }));
   prims.push(text(1.0, 5.45 + drop, W - 2, 0.5, FIRM.toUpperCase(), 24, { ...white, face: 'display', bold: true, valign: 'middle', track: 2 }));
   const place = (s.subtitle ?? '').split(' · ').filter(p => p && p !== market).join('  ·  ');
-  prims.push(text(1.0, 6.86, W - 2, 0.24, [place, 'Preliminary', 'Confidential'].filter(Boolean).join('  ·  '), 10.5,
+  prims.push(text(1.0, 6.86, W - 2, 0.24, [place, input.internalDraft ? 'Internal draft · do not distribute' : 'Preliminary', 'Confidential'].filter(Boolean).join('  ·  '), 10.5,
     { color: OM_MUTED, align: 'center' }));
   return { prims, bg: OM_INK };
 }
@@ -392,7 +392,7 @@ function overviewSlide(k: Facts): OmSlide {
     ['Total sources', usd(totalSources), displaySources ? '100%' : share(totalSources)],
   ];
   const softAndReserves = sumKnown(k.softFees, k.reserves, k.otherUses);
-  const useParts = [f?.uses?.land, f?.uses?.building, softAndReserves];
+  const useParts = [f?.uses?.land, sumKnown(f?.uses?.building, f?.uses?.sitework), softAndReserves];
   const displayUses = additiveRows(useParts, total);
   const uses = [
     ...['Land', 'Construction', 'Soft costs, fees & reserves'].map((name, i) =>
@@ -1278,13 +1278,13 @@ function budgetSlide(k: Facts): OmSlide | null {
   const body = rows.map(r => [r.scope, r.basis, r.qty, r.rate, r.amount != null && r.amount < 0 ? `(${usd(-r.amount)})` : usd(r.amount)]);
   body.push(['Total development budget', '', k.units != null ? num(k.units) : '—', k.allInPu != null ? usd(k.allInPu) : '—', usd(total)]);
   const narrative = `The ${usdWords(total)} budget covers land, vertical construction, soft costs, fees and reserves for this ground-up development.`
-    + (f.uses?.building != null && total ? ` Vertical construction is ${pct(f.uses.building / total, 0)} of the budget.` : '');
+    + (f.uses?.building != null && total ? ` Building and contingency are ${pct(f.uses.building / total, 0)} of the budget.` : '');
   const tbl = table({
     x: 4.06, y: 1.76, w: 8.83, colW: [3.0, 2.2, 1.0, 1.13, 1.5], rowH: 0.31, size: 10.3,
     head: ['Scope', 'Basis', 'Quantity', 'Rate', 'Amount'], body, leftCols: [0, 1], washRows: [body.length - 1],
   });
   const tiles = [
-    { tone: 'dark' as TileTone, value: usdTile(f.uses?.building), label: `Vertical construction${k.hardPu != null ? `, ${usdK(k.hardPu)} a unit` : ''}` },
+    { tone: 'dark' as TileTone, value: usdTile(f.uses?.building), label: `Building and contingency${k.hardPu != null ? `, ${usdK(k.hardPu)} a unit` : ''}` },
     { tone: 'dark' as TileTone, value: usdTile(k.softFees), label: 'Soft costs, fees and financing' },
     { tone: 'wash' as TileTone, value: f.uses?.land != null && total ? pct(f.uses.land / total, 0) : '—', label: 'Of the budget is land' },
   ];
@@ -1324,7 +1324,8 @@ function sourcesUsesSlide(k: Facts): OmSlide {
   const line = (label: string, v: number | null | undefined): string[] => [label, usdM(v), pu(v), psf(v)];
   const uses = [
     line('Land', f?.uses?.land),
-    line('Vertical construction', f?.uses?.building),
+    line('Building and contingency', f?.uses?.building),
+    ...(f?.uses?.sitework != null ? [line('Separate site construction', f.uses.sitework)] : []),
     line('Soft costs & design', f?.uses?.soft_costs),
     line('Fees: city, developer, financing', fees),
     line('Interest & operating reserve', k.reserves),
@@ -1583,7 +1584,7 @@ function riskRows(k: Facts, diligence: string[]): { rows: Array<[string, string,
       'Construction cost',
       hard?.rate != null && hard.qty != null
         ? `Hard cost of ${usd(hard.rate)} a square foot across ${num(hard.qty)} gross square feet`
-        : `Vertical construction of ${usdM(f.uses?.building)}`,
+        : `Building and contingency of ${usdM(f.uses?.building)}`,
       'Model allowance, not a bid: confirm with a contractor price before commitment',
     ]);
     const bear = [...(f.scenarios ?? [])].sort((a, b) => (b.exit_cap ?? 0) - (a.exit_cap ?? 0))[0];

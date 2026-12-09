@@ -1,0 +1,99 @@
+import type { EngineBudgetLine, FinancialsResult } from '../api/planFinancials';
+
+type Category = 'vertical' | 'all-in' | 'sitework' | 'permit' | 'soft' | 'financing' | 'developer' | 'land' | 'unclassified';
+export const RENTAL_LEDGER_VERSION = 'rental-cost-ledger-v1';
+
+export interface CostLine extends EngineBudgetLine {
+  category: Category;
+  amount: number;
+  code: string;
+  phase: 'closing' | 'construction' | 'separate model';
+}
+
+const exactPermits = new Set([
+  'water capacity fee', 'sewer capacity fee', 'water tap', 'sewer connection', 'building permit',
+  'zoning examination', 'plan review', 'water and sewer availability study', 'grading permit',
+  'codes technology fee', 'metro water technology fee', 'stormwater capacity fee', 'stormwater review',
+  'stormwater management permit', 'stormwater capacity charge', 'stormwater capacity',
+  'water technology fee', 'stormwater review fee', 'sewer tap', 'sewer connection permit',
+]);
+const siteLabels = /^(?:sitework\b|asphalt paving\b|stone base\b|curb and gutter\b|sidewalk\b|water main\b|water services\b|fire hydrants\b|sewer main\b|sewer laterals\b|sewer manholes\b|storm pipe\b|storm inlets\b|bioretention\b|electric conduit\b|street light\b|retaining wall\b|sod\b|silt fence\b|fencing\b|pool\b|earthwork\b|import fill\b|export surplus\b)/i;
+const isWall = (row: EngineBudgetLine) => /(?:^|:)retaining_wall_sf$/.test(row.input ?? '') || /^retaining wall\b/i.test(row.line);
+const legacyGradeExtra = (line: CostLine) => isWall(line) || /^(earthwork\b|import fill\b|export surplus\b)/i.test(line.line);
+
+function category(row: EngineBudgetLine): Category {
+  // A section/category from the engine takes precedence over old display labels.
+  switch (row.category) {
+    case 'vertical': case 'all-in': case 'sitework': case 'permit': case 'soft':
+    case 'financing': case 'developer': case 'land': return row.category;
+  }
+  const { line, input = '' } = row;
+  if (/^Building hard cost\b|^Vertical construction\b/i.test(line) || input === 'vertical_psf') return 'vertical';
+  if (/^Hard cost\b/i.test(line) || input === 'hard_cost_psf') return 'all-in';
+  if (/^site:/.test(input) || isWall(row) || siteLabels.test(line)) return 'sitework';
+  if (/^(fees?:|mws_|codes_|ndot_|metro_fee_)/.test(input) || exactPermits.has(line.trim().toLowerCase())) return 'permit';
+  if (/^Soft costs\b/i.test(line) || input === 'soft_pct') return 'soft';
+  if (/^Developer fee\b/i.test(line) || input === 'dev_fee_pct') return 'developer';
+  if (/^Financing\b/i.test(line) || input === 'financing_pct') return 'financing';
+  if (/^Land\b/i.test(line)) return 'land';
+  return 'unclassified';
+}
+
+const sum = (rows: CostLine[]) => rows.reduce((n, row) => n + row.amount, 0);
+const priced = (v: number | undefined): v is number => v != null && Number.isFinite(v) && v >= 0;
+
+export function rentalCostLedger(fin: FinancialsResult) {
+  const lines: CostLine[] = (fin.budget ?? []).flatMap(row => {
+    if (!priced(row.amount) || row.amount === 0) return [];
+    const bucket = category(row);
+    return [{ ...row, category: bucket, amount: row.amount,
+      code: row.cost_code ?? row.input ?? row.line,
+      phase: bucket === 'permit' || bucket === 'land' ? 'closing' as const
+        : bucket === 'sitework' || bucket === 'all-in' || bucket === 'vertical' ? 'construction' as const : 'separate model' as const }];
+  });
+  const verticals = lines.filter(row => row.category === 'vertical');
+  const allIn = lines.filter(row => row.category === 'all-in');
+  const hardLine = verticals[0] ?? allIn[0];
+  const basis = verticals.length ? 'vertical + separate sitework' as const : allIn.length ? 'legacy all-in + explicit grading extras' as const : 'allowance only' as const;
+  const issues: string[] = [];
+  if (!hardLine) issues.push('No priced building line is identified. The building rate is an allowance.');
+  if (verticals.length > 1 || (!verticals.length && allIn.length > 1)) issues.push('More than one building pricing line was supplied; verify the base building rate.');
+  const rawSite = lines.filter(row => row.category === 'sitework' && (verticals.length || legacyGradeExtra(row)));
+  const seen = new Set<string>();
+  const siteLines = rawSite.filter(row => {
+    // The existing engine emits one parcel-level retaining face total twice via
+    // separate code paths. Do not dedupe distinct feature-scoped rows.
+    const wall = isWall(row);
+    const key = row.feature_id ? JSON.stringify([wall ? 'retaining_wall_sf' : row.code, row.feature_id, row.qty, row.rate, row.amount])
+      : wall ? JSON.stringify(['parcel-retaining-face', row.qty, row.qty_unit, row.rate, row.amount]) : null;
+    if (key == null) return true;
+    if (!seen.has(key)) { seen.add(key); return true; }
+    issues.push(`Repeated construction charge held for review: ${row.line}.`);
+    return false;
+  });
+  const unclassified = lines.filter(row => row.category === 'unclassified');
+  if (unclassified.length) issues.push(`Confirm accounting category for: ${[...new Set(unclassified.map(row => row.line))].join(', ')}.`);
+  if (!verticals.length && lines.some(row => row.category === 'sitework' && !legacyGradeExtra(row))) {
+    issues.push('Site takeoff detail is not added to an all-in building allowance; confirm overlapping scope.');
+  }
+  if (verticals.length && !rawSite.length && !priced(fin.uses?.sitework)) issues.push('A separate site construction basis has not been priced.');
+  const feeLines = lines.filter(row => row.category === 'permit');
+  const measuredFees = sum(feeLines);
+  const control = fin.uses?.city_fees;
+  const cityFees = priced(control) ? control : measuredFees;
+  if (!priced(control) && !feeLines.length) issues.push('No permit total or priced permit lines were supplied.');
+  else if (priced(control) && Math.abs(measuredFees - control) > Math.max(1, feeLines.length * 0.5 + 0.5)) {
+    issues.push('Itemized permits do not reconcile to the engine permit subtotal. Review fee detail before external use.');
+  }
+  const siteControl = fin.uses?.sitework;
+  const sitework = verticals.length && !rawSite.length && priced(siteControl) ? siteControl : sum(siteLines);
+  if (verticals.length && rawSite.length && priced(siteControl) && Math.abs(sitework - siteControl) > Math.max(1, siteLines.length * 0.5 + 0.5)) {
+    issues.push('Itemized construction does not reconcile to the engine site subtotal. Review scope and repeated charges.');
+  }
+  if ((fin.budget ?? []).some(row => typeof row.amount === 'number' && (!Number.isFinite(row.amount) || row.amount < 0))) {
+    issues.push('The cost feed supplied an unsupported negative or nonnumeric budget amount.');
+  }
+  const hardRate = hardLine?.qty && hardLine.qty > 0 ? hardLine.amount / hardLine.qty
+    : priced(hardLine?.rate) && hardLine.rate > 0 ? hardLine.rate : undefined;
+  return { version: RENTAL_LEDGER_VERSION, basis, hardLine, hardRate, lines, siteLines, feeLines, sitework, cityFees, issues };
+}

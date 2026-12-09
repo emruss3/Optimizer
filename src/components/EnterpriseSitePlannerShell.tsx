@@ -115,6 +115,8 @@ interface EnterpriseSitePlannerProps {
   /** Existing topography (USGS 3DEP contours), canvas-frame 3857 */
   topo?: import('../features/site-plan/api/parcelTopo').ParcelTopoView | null;
   /** The grading plan in the canvas frame (render3d/gradingOverlay): proposed contours, FF, walls, slope arrows */
+  analysis?: boolean;
+  walking?: import('./site-planner/SitePlanCanvas').PedestrianDrawing | null;
   grading?: import('../features/site-plan/render3d/gradingOverlay').GradingOverlay | null;
   cameraView?: { at: [number, number]; target: [number, number]; label: string } | null;
   /** Civil-sheet callouts (stations, spot grades, R.O.W. / alley / radius) */
@@ -147,6 +149,8 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
   onBuildingUpdate,
   onAddBuilding,
   editing = true,
+  analysis = true,
+  walking = null,
   onDeleteBuildings,
   onCloneBuildings,
   staticPlan = false,
@@ -544,6 +548,20 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
     const rect = canvas.getBoundingClientRect();
     const worldX = (event.clientX - rect.left - viewport.viewport.panX) / viewport.viewport.zoom;
     const worldY = -(event.clientY - rect.top - viewport.viewport.panY) / viewport.viewport.zoom;
+    if (!editing) {
+      if (event.button !== 0) return;
+      const clicked = ElementService.findElementAtPoint(elements, worldX, worldY);
+      if (clicked) {
+        if (event.ctrlKey || event.metaKey) selection.toggleSelection(clicked.id);
+        else selection.selectElement(clicked.id);
+      } else if (!event.ctrlKey && !event.metaKey) {
+        selection.clearSelection();
+        userMovedViewRef.current = true;
+        setIsPanning(true);
+        setLastPanPoint({ x: event.clientX, y: event.clientY });
+      }
+      return;
+    }
     const snapped = grid.snapPoint(worldX, worldY);
 
     // Measurement tool
@@ -670,7 +688,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
         setLastPanPoint({ x: event.clientX, y: event.clientY });
       }
     }
-  }, [elements, viewport.viewport, handTool, drawingTools, selection, drag, grid, measurement, vertexEditing, rotation, onBuildingUpdate, findBuildingCorner, startCornerResize]);
+  }, [editing, elements, viewport.viewport, handTool, drawingTools, selection, drag, grid, measurement, vertexEditing, rotation, onBuildingUpdate, findBuildingCorner, startCornerResize]);
 
   // Handle mouse move
   const handleMouseMove = useCallback((event: React.MouseEvent<HTMLCanvasElement>) => {
@@ -1017,7 +1035,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
 
   /** Manual floors change: same authoritative pipe as drag/resize. */
   const handleFloorsChange = useCallback((delta: number) => {
-    if (!selectedBuilding || !onBuildingUpdate) return;
+    if (!editing || !selectedBuilding || !onBuildingUpdate) return;
     const current = Math.max(
       1,
       Math.round(
@@ -1044,7 +1062,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
         ? { ...el, properties: { ...el.properties, floors: next, stories: next } }
         : el
     ));
-  }, [selectedBuilding, onBuildingUpdate, getElementDimensions, getElementRotationRad, queueBuildingUpdate]);
+  }, [editing, selectedBuilding, onBuildingUpdate, getElementDimensions, getElementRotationRad, queueBuildingUpdate]);
 
   // Alignment tools
   const handleAlign = useCallback((alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => {
@@ -1115,9 +1133,10 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (canvasContainerRef.current?.closest('[inert]')) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]')) return;
 
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selection.selectedCount > 0) {
+      if (editing && (e.key === 'Delete' || e.key === 'Backspace') && selection.selectedCount > 0) {
         e.preventDefault();
         handleDelete();
       }
@@ -1127,7 +1146,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
         handleCopy();
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key === 'v' && copiedElements.length > 0) {
+      if (editing && (e.ctrlKey || e.metaKey) && e.key === 'v' && copiedElements.length > 0) {
         e.preventDefault();
         handlePaste();
       }
@@ -1155,7 +1174,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selection.selectedCount, copiedElements.length, handleDelete, handleCopy, handlePaste, requestFit, zoomInCentered, zoomOutCentered, focusSelection]);
+  }, [editing, selection.selectedCount, copiedElements.length, handleDelete, handleCopy, handlePaste, requestFit, zoomInCentered, zoomOutCentered, focusSelection]);
 
   // Guard placed AFTER all hooks so hook order stays stable across renders.
   if (!parcel) {
@@ -1421,6 +1440,9 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
             neighbors={neighbors}
             topo={topo}
             grading={grading}
+            analysis={analysis}
+            editing={editing}
+            walking={walking}
             cameraView={cameraView}
             annotations={annotations}
             sheet={sheet}
@@ -1448,7 +1470,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
       </div>
 
       {/* Status Bar */}
-      <StatusBar
+      {editing && <StatusBar
         metrics={displayMetrics}
         activeTool={drawingTools.activeTool}
         selectedCount={selection.selectedCount}
@@ -1457,7 +1479,7 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
         gridEnabled={grid.gridState.enabled}
         snapToGridEnabled={grid.gridState.snapToGrid}
         measurementDistance={measurement.getDistance()}
-      />
+      />}
     </div>
   );
 };

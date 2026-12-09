@@ -137,9 +137,9 @@ describe('the Excel export, in the reference pro forma format', () => {
     expect(formula(s.getCell(`E${rowOf('Architecture and engineering')}`))).toMatch(/\*G\d+$/);
   });
 
-  const soffice = [process.env.TEST_SOFFICE, '/usr/bin/soffice', '/usr/bin/libreoffice'].find((p): p is string => !!p && existsSync(p));
+  const soffice = [process.env.TEST_SOFFICE, process.env.PP_SOFFICE_PATH, '/usr/bin/soffice', '/usr/bin/libreoffice'].find((p): p is string => !!p && existsSync(p));
   it.runIf(!!soffice)('recalculated by a spreadsheet, the formulas reproduce the app (12 Checks has no FAIL)', async () => {
-    const o: Partial<ModelValues> = { land: 5_000_000, exit_cap: 0.045 }; // a deal with promote, so every tier is exercised
+    const o: Partial<ModelValues> = { land: 5_000_000, exit_cap: 0.045, sitework: 792_853 }; // a deal with nonzero sitework and promote, so every tier is exercised
     const wb = await build(o);
     const dir = mkdtempSync(join(tmpdir(), 'fin5-'));
     const src = join(dir, 'in.xlsx');

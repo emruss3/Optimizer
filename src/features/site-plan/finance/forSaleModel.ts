@@ -15,7 +15,7 @@
  *    and equity peaks once.
  * Rates are fractions; money is dollars.
  */
-import { irrAnnual, waterfall, type ModelValues, type Position } from './devModel';
+import { CASH_NOISE, irrAnnual, waterfall, type ModelValues, type Position } from './devModel';
 
 import { solveLand } from './supportedLand';
 
@@ -233,6 +233,7 @@ export function runForSale(v: ForSaleValues): ForSaleResult {
     bal += r.draw;
     r.repay = n && r.m === T ? bal : Math.min(bal, loanRelease[r.m]!);
     bal -= r.repay;
+    if (Math.abs(bal) < CASH_NOISE) bal = 0;
     r.balance = bal;
     const prior = reserveBal;
     const funded = r.m === 0 ? (f?.interestReserve ?? 0) : prior;

@@ -495,7 +495,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   {
     const s = ws.s05;
     title(s, 2, 'CAPITAL BUDGET AND TOTAL PROJECT BASIS', 11);
-    note(s, 'B3', 'Cost inputs are typed on this tab (blue): hard cost per GSF, contingency, soft cost and development fee rates, and the permits figure. Line items, including rental earthwork, are comparable shares of the hard and soft budgets, not measured excavation or haul quantities. Units, GSF, the land price and the financing come from 07 Assumptions.', { i: true });
+    note(s, 'B3', 'Blue cells are editable building and site costs, markups and permit inputs. Building and soft-cost template shares are illustrative. Separate site takeoff lines are memo detail and are carried through the site budget once. Units, GSF, land and financing come from 07 Assumptions.', { i: true });
     s.mergeCells('C5:E5'); s.mergeCells('F5:H5'); s.mergeCells('I5:J5');
     cell(s, 'C5', 'BUILD-UP', { b: true, al: 'center' }); cell(s, 'F5', 'SHARE', { b: true, al: 'center' }); cell(s, 'I5', 'PROJECT', { b: true, al: 'center' });
     const heads = { 2: 'Item', 3: 'Qty', 4: 'Unit cost', 5: 'Total', 6: '$ / GSF', 7: '% of line', 8: '% of basis', 9: 'Total', 10: '$ / unit', 11: 'Basis / note' };
@@ -523,7 +523,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     // A. hard cost: GSF × the typed rate, then the template's line items as shares of it
     cell(s, `B${row}`, 'A.  HARD COSTS — BUILDING AND SITE', { b: true }); row++;
     const hardRow = row;
-    lineRow('Hard cost — building and site (GSF × hard cost per GSF)', { qty: fx(gsf), unit: v.hard_cost_psf, total: `C${hardRow}*D${hardRow}`, key: 'hardA', noteText: srcText(spec('hard_cost_psf').source) });
+    lineRow(`${spec('hard_cost_psf').label} (GSF × rate)`, { qty: fx(gsf), unit: v.hard_cost_psf, total: `C${hardRow}*D${hardRow}`, key: 'hardA', noteText: srcText(spec('hard_cost_psf').source) });
     green(`C${hardRow}`);
     s.getCell(`D${hardRow}`).font = { name: FONT, size: 10, color: { argb: BLUE } };
     A.hard_cost_psf = p05(abs('D', hardRow));
@@ -544,9 +544,18 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `G${row}`, fx(`SUM(G${first}:G${row - 1})`), { fmt: P1, grey: true });
       row++;
     }
+    const siteRow = row;
+    lineRow('Separate site construction', { total: String(v.sitework), inTotal: true, key: 'sitework', noteText: srcText(spec('sitework').source) });
+    A.sitework = p05(abs('E', siteRow));
+    for (const line of basis.costLedger.siteLines) {
+      lineRow(line.line, { qty: line.qty ?? null, unit: line.rate ?? null, total: String(line.amount), ind: 2,
+        noteText: [line.qty_unit, line.code, 'Memo only · included in separate site construction'].filter(Boolean).join(' · ') });
+    }
+    for (const issue of basis.costLedger.issues) naLine('Budget evidence to verify', issue);
+    lineRow('Building and site construction subtotal', { total: `${local('hardA')}+${local('sitework')}`, key: 'hardBasis', b: true });
     row++;
     // B. permits and fee lines (detail; paid at closing, carried in section H)
-    cell(s, `B${row}`, 'B.  EXTERIOR, SITE AND AMENITIES — permits, capacity and tap fees (fee schedule priced on the plan; paid at closing, section H)', { b: true }); row++;
+    cell(s, `B${row}`, 'B.  PERMITS, CAPACITY AND TAP FEES (closed separately from construction in section H)', { b: true }); row++;
     const feeFirst = row;
     for (const fl of basis.feeLines) {
       lbl(s, row, fl.line);
@@ -564,7 +573,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     row += 2;
     // C. hard costs incl. contingency
     cell(s, `B${row}`, 'C.  HARD COSTS', { b: true }); row++;
-    lineRow('Hard costs — A', { total: local('hardA'), noteText: 'Section A' });
+    lineRow('Building and site construction — A', { total: local('hardBasis'), noteText: 'Section A' });
     const contRow = row;
     lineRow('Contingency on hard costs', { total: `E${contRow - 1}*G${contRow}`, share: v.hard_contingency_pct, key: 'cont', noteText: srcText(spec('hard_contingency_pct').source) });
     A.hard_contingency_pct = p05(abs('G', contRow));
@@ -577,7 +586,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     lbl(s, row, 'Soft cost rate — % of hard cost (before contingency)');
     cell(s, `G${row}`, v.soft_pct, { fmt: P1, k: 'in' }); note(s, `K${row}`, srcText(spec('soft_pct').source));
     A.soft_pct = p05(abs('G', row)); row++;
-    const softExpr = `${local('hardA')}*$G$${softRateRow}`;
+    const softExpr = `${local('hardBasis')}*$G$${softRateRow}`;
     const softFirst = row;
     if (bd && bd.soft.length) {
       const sum = bd.soft.reduce((t, x) => t + x.amount, 0) || 1;
@@ -595,7 +604,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     naLine('Cases — delinquent residents evicted', 'Not applicable: no residents at closing'); row++;
     // F. development fee
     cell(s, `B${row}`, 'F.  DEVELOPMENT FEE TO THE GP', { b: true }); row++;
-    { const rw = row; lineRow('Development fee — % of hard cost (before contingency)', { total: `${local('hardA')}*G${rw}`, share: v.dev_fee_pct, key: 'devfee', noteText: srcText(spec('dev_fee_pct').source) });
+    { const rw = row; lineRow('Development fee — % of hard cost (before contingency)', { total: `${local('hardBasis')}*G${rw}`, share: v.dev_fee_pct, key: 'devfee', noteText: srcText(spec('dev_fee_pct').source) });
       A.dev_fee_pct = p05(abs('G', rw)); }
     row++;
     // G. total capital program
@@ -824,10 +833,10 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
       cell(s, `D${row}`, fx(IN('cw')), { fmt: N0, k: 'ln', al: 'center' });
       if (noteText) note(s, `E${row}`, noteText);
     };
-    rowDef(R.drawShare, '  Capital program — cumulative share drawn', c => `IFERROR(-(SUM($${MC(0)}$${R.hard}:${c}$${R.hard})+SUM($${MC(0)}$${R.cont}:${c}$${R.devfee}))/${IN5('capProgram')},0)`, { agg: 'end', fmt: P1 });
-    capLine(R.hard, 'Hard costs — building and site (05 section A)', IN5('hardA'));
+    rowDef(R.drawShare, '  Capital program — cumulative share drawn', c => `IFERROR(-(SUM($${MC(0)}$${R.hard}:${c}$${R.hard})+SUM($${MC(0)}$${R.exterior}:${c}$${R.exterior})+SUM($${MC(0)}$${R.cont}:${c}$${R.devfee}))/${IN5('capProgram')},0)`, { agg: 'end', fmt: P1 });
+    capLine(R.hard, 'Building construction (05 section A)', IN5('hardA'));
     rowDef(R.interiors, 'Interiors and finishes', null, { noteText: 'inside row 49 (05 section A)' });
-    rowDef(R.exterior, 'Exterior, site and amenities', null, { noteText: 'inside row 49' });
+    capLine(R.exterior, 'Separate site construction (05 section A)', IN5('sitework'));
     rowDef(R.haz, 'Hazardous-material survey and abatement', null, { noteText: 'not in a ground-up budget' });
     rowDef(R.demo, 'Demolition', null, { noteText: 'not in the app\'s budget' });
     rowDef(R.carry, 'Land tax carry during construction (07 section H)', c => `-IF(AND(${m6(c)}>=1,${m6(c)}<=${IN('cw')}),${IN('land_tax_mo')},0)`);
@@ -836,7 +845,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     capLine(R.soft, 'Soft costs', IN5('soft'));
     capLine(R.devfee, 'Development fee (pro rata with the construction draw)', IN5('devfee'));
     rowDef(R.check, '  Check: capital program fully drawn by the end of construction (zero)', null, { ind: 2, grey: true });
-    cell(s, `${TOT}${R.check}`, fx(`${TOT}${R.hard}+${TOT}${R.cont}+${TOT}${R.soft}+${TOT}${R.devfee}+${IN5('capProgram')}`), { fmt: ACC, grey: true });
+    cell(s, `${TOT}${R.check}`, fx(`${TOT}${R.hard}+${TOT}${R.exterior}+${TOT}${R.cont}+${TOT}${R.soft}+${TOT}${R.devfee}+${IN5('capProgram')}`), { fmt: ACC, grey: true });
     rowDef(R.capTotal, 'TOTAL CAPITAL PROGRAM DRAW (incl. land tax carry)', c => `SUM(${c}${R.hard}:${c}${R.devfee})`, { b: true, top: true });
     rowDef(R.cumFund, 'Cumulative development spend — closing uses (04) plus the capital program to date', (c, p) => p ? `${p}${R.cumFund}-${c}${R.capTotal}` : `${p04(abs('C', C4.closingUses))}-${c}${R.capTotal}`, { agg: 'end', top: true });
     rowDef(R.balance, 'Senior loan balance, end of month — draws to date', (c, p) => p ? `${p}${R.balance}+${c}${R.draw}` : `${c}${R.draw}`, { agg: 'end' });
@@ -844,7 +853,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     rowDef(R.am, 'Asset-management fee to the GP', c => `-MAX(0,${c}${R.egi})*${IN('am_fee_pct')}`);
     rowDef(R.cfads, 'CASH FLOW AFTER DEBT SERVICE AND FEES', c => `${c}${R.noi}+${c}${R.interest}+${c}${R.am}`, { b: true, top: true });
     rowDef(R.reserve, 'Shortfall paid from the interest reserve account', null, { noteText: 'none: the app pays shortfalls with equity' });
-    rowDef(R.draw, 'Loan draw — loan-to-cost share of development spend (closing land and fees at T0, construction monthly)', c => `IF(${m6(c)}=0,${IN5('land')}+${IN5('acq')}+${IN5('closing')}+${IN5('fees')},-(${c}${R.hard}+${c}${R.cont}+${c}${R.soft}+${c}${R.devfee}))*${IN('loan_ltc')}*${hold(c)}`);
+    rowDef(R.draw, 'Loan draw — loan-to-cost share of development spend (closing land and fees at T0, construction monthly)', c => `IF(${m6(c)}=0,${IN5('land')}+${IN5('acq')}+${IN5('closing')}+${IN5('fees')},-(${c}${R.hard}+${c}${R.exterior}+${c}${R.cont}+${c}${R.soft}+${c}${R.devfee}))*${IN('loan_ltc')}*${hold(c)}`);
     rowDef(R.dscr, '  DSCR (NOI / interest)', c => `IFERROR(${c}${R.noi}/-${c}${R.interest},0)`, { agg: 'none', fmt: X2 });
     for (let y = 0; y <= N; y++) cell(s, `${YC(y)}${R.dscr}`, fx(`IFERROR(${YC(y)}${R.noi}/-${YC(y)}${R.interest},0)`), { fmt: X2 });
     // E. EXIT AND EQUITY CASH FLOW
@@ -1312,7 +1321,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     chk('Underwritten units (07) = unit mix (08)', IN('units'), units, ACC, 0.5, 'Control: the app\'s program');
     chk('Stabilized GPR on 11 = 08 rents × units × 12', p11(abs('E', R11.gpr)), r.stabilized.gpr, ACC, 1, 'Control: the app\'s stabilized GPR');
     sec('D.  CAPITAL BUDGET AND MONTHLY DRAWS');
-    chk('Capital program on 05 = sum of monthly draws on 03', `-(${TOTabs(R.hard)}+${TOTabs(R.cont)}+${TOTabs(R.soft)}+${TOTabs(R.devfee)})`, IN5('capProgram'), ACC, 1, '03 rows 49, 56-58 against 05 section G');
+    chk('Capital program on 05 = sum of monthly draws on 03', `-(${TOTabs(R.hard)}+${TOTabs(R.exterior)}+${TOTabs(R.cont)}+${TOTabs(R.soft)}+${TOTabs(R.devfee)})`, IN5('capProgram'), ACC, 1, '03 rows 49, 51 and 56–58 against 05 section G');
     chk('Capex in uses (04) = capital program + permits (05)', p04(abs('C', C4.capex)), `${IN5('capProgram')}+${IN5('fees')}`, ACC, 1);
     chk('Total project basis (05) = total uses (04)', IN5('basis'), p04(abs('C', C4.uses)), ACC, 1);
     chk('Loan repaid at the sale = loan commitment (direct cost × loan-to-cost)', `-${TOTabs(R.payoff)}`, p04(abs('C', C4.loan)), ACC, 1);

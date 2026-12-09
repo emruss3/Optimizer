@@ -1,3 +1,5 @@
+import polygonClipping from 'polygon-clipping';
+import { finishedWalkRings } from './walkGrading';
 /**
  * The plan's own site quantities for the pro forma (owner, 12-08: asked whether the pro forma should itemize sitework
  * from the plan instead of a per-lot allowance, "Itemize from the plan"): paving, curb, sidewalk and the utilities
@@ -83,7 +85,17 @@ export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan
   // less the holes: the island inside a loop street is lawn (4701 Bowfield: 106,101 SF taken off as paving)
   const paveM2 = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? '')).reduce((t, q) => t + area(ringOf(q)) - holesOfPolygon(q).reduce((h, r) => h + area(r), 0), 0);
   const curbM = (data.streetLines ?? []).filter(l => !l.privateLane).reduce((t, l) => t + 2 * pathLength(l.path), 0);
-  const walkM2 = (data.walks ?? []).filter(w => !w.strip).reduce((t, w) => t + pathLength(w.path) * w.widthM, 0);
+  const finished = grade.finishedWalks ?? [];
+  const finishedIds = new Set(finished.map(w => w.id));
+  const managedEntries = new Set(grade.entries?.map(e => e.id) ?? []);
+  const exact = finished.map(finishedWalkRings);
+  // Landings can overlap at their receiving sidewalk. Union the modeled deck footprints
+  // so the tie-in is not bought twice. Legacy ribbons that remain rendered still carry area.
+  const union = exact[0] ? polygonClipping.union(exact[0], ...exact.slice(1)) : [];
+  const gradedWalkM2 = union.reduce((total, poly) => total + poly.reduce((s, r, i) => s + (i ? -1 : 1) * area(r), 0), 0);
+  const walkM2 = gradedWalkM2 + (data.walks ?? [])
+    .filter(w => !w.strip && !finishedIds.has(w.id ?? '') && !(finished.length && managedEntries.has(String(w.id).replace(/:\d+$/, ''))))
+    .reduce((t, w) => t + pathLength(w.path) * w.widthM, 0);
   const q = plan.quantities;
   return {
     pave_sf: Math.round(paveM2 * SQFT_PER_M2), curb_lf: Math.round(curbM / FT), sidewalk_sf: Math.round(walkM2 * SQFT_PER_M2),

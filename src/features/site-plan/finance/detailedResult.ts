@@ -45,7 +45,7 @@ export function selectedRentalHeadline({ basis, cases, model: r }: ReturnType<ty
   const land = residualLand(basis.program, v);
   const down = residualLand(basis.program, cases.Downside);
   return {
-    kind: 'rental', landTarget: `${v.target_value_to_cost.toFixed(2)}× value / cost`, caseName: current, total: r.budget.total, noi: r.stabilized.noi, yoc: r.returns.yieldOnCost, irr: r.returns.irr,
+    kind: 'rental', landTarget: `${v.target_value_to_cost.toFixed(2)}× value / cost target`, caseName: current, total: r.budget.total, noi: r.stabilized.noi, yoc: r.returns.yieldOnCost, irr: r.returns.irr,
     profit: r.returns.profit, marginOnCost: null, peakEquity: r.returns.peakEquity, netSales: null,
     residualLand: land.supported ? land.land : null, downsideLand: down.supported ? down.land : null,
   };
@@ -67,16 +67,16 @@ export function headlineRows(h: DetailedHeadline): Array<{ key: string; label: s
         { key: 'cost', label: 'Total development cost', current: mm(h.total) },
         { key: 'noi', label: 'Stabilized NOI', current: mm(h.noi ?? NaN) },
         { key: 'yoc', label: 'Yield on cost', current: pc(h.yoc ?? NaN, 2) },
-        { key: 'irr', label: 'Levered IRR', current: pc(h.irr) },
+        { key: 'irr', label: 'Levered IRR', current: Number.isFinite(h.irr) ? pc(h.irr) : 'No modeled IRR' },
         { key: 'land', label: 'Supported land price', current: h.missingLandInput ?? limitText(h.residualLand) },
         { key: 'downside', label: 'Downside land value', current: limitText(h.downsideLand) },
       ]
     : [
-        { key: 'cost', label: 'Total cost', current: mm(h.total) },
+        { key: 'cost', label: 'Cost before selling', current: mm(h.total) },
         { key: 'land', label: 'Supported land price', current: h.missingLandInput ?? limitText(h.residualLand) },
         { key: 'sales', label: 'Net sales', current: mm(h.netSales ?? NaN) },
         { key: 'profit', label: 'Profit', current: `${mm(h.profit)}${h.marginOnCost != null ? ` · ${pc(h.marginOnCost)} on cost` : ''}` },
         { key: 'equity', label: 'Peak equity', current: mm(h.peakEquity) },
-        { key: 'irr', label: 'Levered IRR', current: pc(h.irr) },
+        { key: 'irr', label: 'Levered IRR', current: Number.isFinite(h.irr) ? pc(h.irr) : 'No modeled IRR' },
       ];
 }

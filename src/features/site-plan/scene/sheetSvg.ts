@@ -40,6 +40,10 @@ export interface SheetTitle {
   routeBreak?: { from: Pt; to: Pt; gapFt?: number } | null | undefined;
   /** Where a car enters a parking structure, scene feet, as the engine places it. */
   garageEntries?: Pt[] | undefined;
+  review?: boolean;
+  pedestrian?: { walks: { id: string; kind: 'entry' | 'frontage' | 'public'; rings: Pt[][] }[];
+    entries: { id: string; at: Pt; connected: boolean; reason: string }[] };
+
   /** The figures a decision turns on (api/exhibitSchedule): printed under the headline numbers on every sheet size. */
   decision?: Array<{ label: string; value: string }> | undefined;
   /** The site data table: figures of the scheme, as the workspace states them. */
@@ -241,8 +245,8 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
   const roadW = Math.max(3, 24 * k);
   const roadLine = (road: { path: Pt[] }, color: string, w: number, role?: string) =>
     `<polyline points="${road.path.map(p => P(p).join(',')).join(' ')}" fill="none" stroke="${color}" stroke-width="${r2(w)}" stroke-linecap="round" stroke-linejoin="round"${role ? ` data-role="${role}"` : ''}/>`;
-  for (const road of scene.context.roads) out.push(roadLine(road, C.walkEdge, roadW + 22 * k + 0.8));
-  for (const road of scene.context.roads) out.push(roadLine(road, C.walk, roadW + 22 * k, 'context-walk'));
+  if (!title.pedestrian) for (const road of scene.context.roads) out.push(roadLine(road, C.walkEdge, roadW + 22 * k + 0.8));
+  if (!title.pedestrian) for (const road of scene.context.roads) out.push(roadLine(road, C.walk, roadW + 22 * k, 'context-walk'));
   for (const road of scene.context.roads) out.push(roadLine(road, '#e3e6d6', roadW + 11 * k));
   for (const road of scene.context.roads) out.push(roadLine(road, C.roadEdge, roadW + 1.2));
   for (const road of scene.context.roads) out.push(roadLine(road, C.road, roadW, 'context-street'));
@@ -269,8 +273,8 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
   // round each tagged building, drawn as strokes under what they follow
   const walk = (polys: ScenePolygons, widthFt: number, color: string, role?: string) =>
     `<path d="${path(polys)}" fill="none" stroke="${color}" stroke-width="${r2(Math.max(0.8, widthFt * 2 * k))}" stroke-linejoin="round"${role ? ` data-role="${role}" data-illustration="true"` : ''}/>`;
-  const streets = scene.features.filter(f => f.styleRole === 'street');
-  const walked = scene.buildings.filter(b => b.tagOnPlan);
+  const streets = scene.features.filter(f => f.styleRole === 'street' && !title.pedestrian?.walks.some(w => w.kind === 'public'));
+  const walked = scene.buildings.filter(b => b.tagOnPlan && !title.pedestrian?.entries.some(e => e.id === b.id));
   let walks = 0;
   for (const f of streets) { out.push(walk(f.polygons, 11.6, C.walkEdge)); walks++; }
   for (const f of streets) out.push(walk(f.polygons, 11, C.walk, 'walk'));
@@ -287,6 +291,7 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
       if (!stripes || f.stalls == null) continue;
       striped.push({ id: f.id, stalls: f.stalls });
       out.push(`<path d="${stripes.lines.map(([u, v]) => `M${P(u).join(' ')}L${P(v).join(' ')}`).join('')}" fill="none" stroke="${C.stripe}" stroke-width="${r2(Math.max(0.35, 0.5 * k))}" data-role="stall-stripes" data-for="${esc(f.id)}"/>`);
+      if (title.review) continue;
       // a car in each lined stall: illustration, so a row of stalls reads as parking
       const at = (q: [Pt, Pt, Pt, Pt], u: number, v: number): string => {
         const top: Pt = [q[0][0] + (q[1][0] - q[0][0]) * u, q[0][1] + (q[1][1] - q[0][1]) * u];
@@ -298,6 +303,11 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
     }
   }
 
+  for (const w of title.pedestrian?.walks ?? []) {
+    const fill = w.kind === 'entry' ? '#99f6e4' : '#f8fafc';
+    const line = w.kind === 'entry' ? '#0f766e' : '#64748b';
+    out.push(`<path d="${w.rings.map(ringPath).join('')}" fill="${fill}" stroke="${line}" stroke-width="0.6" fill-rule="evenodd" data-role="graded-walk" data-feature-id="${esc(w.id)}"/>`);
+  }
   // shadows: illustration. Each building's footprint swept down and to the
   // right by a length that grows with its height, drawn once under one opacity.
   const shadow: string[] = [];
@@ -314,7 +324,7 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
       }
     }
   }
-  const trees = scene.landscape.trees;
+  const trees = title.review ? [] : scene.landscape.trees;
   const rOf = (t: { radiusFt: number }) => Math.max(1.8, t.radiusFt * k);
   for (const t of trees) {
     const [x, y] = P(t.at);
@@ -323,7 +333,7 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
   }
   // one path a piece: pieces wound opposite ways would cancel inside one path,
   // and the group's single opacity keeps overlaps from darkening twice
-  if (shadow.length) out.push(`<g opacity="0.2" fill="${C.shadow}" data-role="shadows" data-illustration="true">${shadow.map(d => `<path d="${d}"/>`).join('')}</g>`);
+  if (shadow.length && !title.review) out.push(`<g opacity="0.2" fill="${C.shadow}" data-role="shadows" data-illustration="true">${shadow.map(d => `<path d="${d}"/>`).join('')}</g>`);
 
   for (const role of ['house', 'amenity', 'building'] as const) {
     for (const f of scene.features) {
@@ -336,7 +346,7 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
   // (the same layout the plan view draws). A typical floor, not a survey.
   const plated: SheetModel['plated'] = [];
   const FT = 0.3048;
-  for (const b of scene.buildings) {
+  for (const b of title.review ? [] : scene.buildings) {
     const ring = b.polygons.length === 1 ? b.polygons[0]?.[0] : undefined;
     if (b.use !== 'apartments' || !b.unitMix?.length || !ring) continue;
     const holes = (b.polygons[0] ?? []).slice(1).map(h => h.map(p => [p[0] * FT, p[1] * FT]));
@@ -363,6 +373,12 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
     out.push(`<g data-role="buried-wall" data-for="${esc(b.id)}"><title>${BURIED_WALL_LABEL}</title>`
       + `<path d="${lines.map(l => `M${l.map(q => P(q).join(' ')).join('L')}`).join('')}" fill="none" stroke="${BURIED_WALL_COLOR}" stroke-width="1.4"/>`
       + `<path d="${ticks.map(([u, v]) => `M${P(u).join(' ')}L${P(v).join(' ')}`).join('')}" fill="none" stroke="${BURIED_WALL_COLOR}" stroke-width="0.6"/></g>`);
+  }
+  for (const entry of title.pedestrian?.entries ?? []) {
+    const [x,y] = P(entry.at);
+    out.push(entry.connected
+      ? `<circle cx="${x}" cy="${y}" r="2.8" fill="#0f766e" stroke="#fff" data-role="modeled-entry"><title>${esc(entry.reason)}</title></circle>`
+      : `<path d="M${x} ${y-4} L${x-3} ${y+2} L${x+3} ${y+2}Z" fill="#b45309" stroke="#fff" data-role="blocked-entry"><title>${esc(entry.reason)}</title></path>`);
   }
   // party walls: a row of homes with a unit count is cut into its homes
   const divided: SheetModel['divided'] = [];
@@ -731,7 +747,8 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
   if ((title.notes?.length || trees.length || shadow.length) && y < blockTop - 30) {
     rule(2, 12);
     const notes = [...(title.notes ?? [])];
-    if (trees.length || shadow.length || walks) notes.push(lined ? 'Rendered from the plan. Facades, walks, planting, cars and shadows are illustration.' : 'Walks, trees, cars and shadows are illustration.');
+    if (title.pedestrian?.walks.length) notes.push('Graded sidewalk sections are modeled. Off-site ties and accessible routes are not verified.');
+    if (!title.review && (trees.length || shadow.length || walks)) notes.push(lined ? 'Rendered from the plan. Facades, walks, planting, cars and shadows are illustration.' : 'Walks, trees, cars and shadows are illustration.');
     for (const n of notes) {
       if (y > blockTop - 14) break;
       line(n, 5.8, 400, '#7a8087', 2.5);

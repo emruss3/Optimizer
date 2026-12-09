@@ -108,7 +108,7 @@ const MapView = React.memo(function MapView({
     map.on('moveend', noteCamera);
     map.on('load', noteCamera);
 
-    map.on("load", async () => {
+    const loadParcelLayers = async () => {
       // Which parcel tiles to read: the live edge tiles (legacy, the default) or a
       // published release of static tiles (candidate). See src/lib/parcelTiles.ts.
       const manifestUrl = import.meta.env.VITE_PARCEL_TILES_MANIFEST || defaultManifestUrl(SUPABASE_URL);
@@ -301,7 +301,18 @@ const MapView = React.memo(function MapView({
           }
         });
       }
-    })
+    };
+    map.on('load', () => {
+      void loadParcelLayers().catch(error => {
+        if (mapRef.current !== map) return;
+        console.warn('Parcel map layers could not be prepared', error);
+        setMapError('general-error');
+      });
+    });
+    const onMapContextLost = () => {
+      if (mapRef.current === map) setMapError('general-error');
+    };
+    map.getCanvas().addEventListener('webglcontextlost', onMapContextLost);
 
     map.on('error', (e) => {
       if (isMissingParcelTile(e as never)) return; // an empty tile in the release, not a failure
@@ -316,10 +327,9 @@ const MapView = React.memo(function MapView({
     mapRef.current = map;
 
     return () => {
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
-      }
+      map.getCanvas().removeEventListener('webglcontextlost', onMapContextLost);
+      if (mapRef.current === map) mapRef.current = null;
+      try { map.remove(); } catch (error) { console.warn('Parcel map could not finish cleanup', error); }
     };
   }, []); // Remove onParcelClick dependency to prevent map recreation
 

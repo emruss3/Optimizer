@@ -178,7 +178,10 @@ export function useOmHeroPack(opts: {
     setRunning(n => n + 1);
     const done = (async () => {
       try {
-        const shots = await captureOmMaps(where, src, (done, total) => setMapProgress({ done, total }));
+        const shots = await captureOmMaps(where, src, (done, total) => {
+          if (latest.current.mapKey === key) setMapProgress({ done, total });
+        });
+        if (latest.current.mapKey !== key) return {};
         setMaps(prev => (latest.current.mapKey === key ? { key, shots } : prev));
         if (!heroPackHasAny(shots) && mapRun.current?.key === key) mapRun.current = null;
         return shots;
@@ -187,7 +190,7 @@ export function useOmHeroPack(opts: {
         return {};
       } finally {
         setRunning(n => n - 1);
-        setMapProgress(null);
+        if (latest.current.mapKey === key) setMapProgress(null);
       }
     })();
     mapRun.current = { key, done };
