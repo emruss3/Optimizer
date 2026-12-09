@@ -1,0 +1,694 @@
+{
+  "project": "Dogwood Craftsman",
+  "sources": {
+    "exterior": "fd53e4e1356a450b4a221fd79f03cfcd70fa5737d850350ccee35a71ab1b1427",
+    "main": "e6d58104edcf7160b1b58274331b2e3d980db721b792a2c87345801e0df738f7",
+    "upper": "64fe93b3e6f4726984fa233a4cfd17fa97bcaa310058b8000eb9440fc15ecf0b"
+  },
+  "sourceUrls": {
+    "exterior": "https://images.newhomeguide.com/29361740d3739eaea3ecb554a25d250e.gif",
+    "main": "https://images.newhomeguide.com/ba89da4a793cb1d1238bd04977664d12.gif",
+    "upper": "https://images.newhomeguide.com/73468a7aaa041d20415dbac2c3ef9af4.gif"
+  },
+  "notes": {
+    "scale": "Garage plan label drives main raster scale. Upper level is aligned to the main outside walls and front street edge.",
+    "layout": "Builder model option sheets, not construction documents or a catalog mesh. Original loft and bedroom organization controls.",
+    "photo": "Matched Landon front elevation photograph/view. The facade controls upper sash alignment, per the owner decision. Wall returns, trim depths and invisible roof surfaces are inferred."
+  },
+  "levels": [
+    {
+      "id": "main",
+      "origin": [
+        219,
+        477
+      ],
+      "ftPerPx": 0.125,
+      "baseFt": 0,
+      "wallTopFt": 9.9,
+      "outline": [
+        [
+          219,
+          490
+        ],
+        [
+          319,
+          490
+        ],
+        [
+          319,
+          477
+        ],
+        [
+          522,
+          477
+        ],
+        [
+          522,
+          85
+        ],
+        [
+          383,
+          85
+        ],
+        [
+          383,
+          23
+        ],
+        [
+          219,
+          23
+        ]
+      ],
+      "partitions": [
+        [
+          219,
+          85,
+          383,
+          85
+        ],
+        [
+          383,
+          85,
+          383,
+          173
+        ],
+        [
+          383,
+          173,
+          522,
+          173
+        ],
+        [
+          361,
+          173,
+          361,
+          477
+        ],
+        [
+          363,
+          299,
+          522,
+          299
+        ],
+        [
+          219,
+          283,
+          327,
+          283
+        ],
+        [
+          326,
+          281,
+          326,
+          362
+        ],
+        [
+          219,
+          393,
+          316,
+          393
+        ],
+        [
+          262,
+          345,
+          262,
+          391
+        ],
+        [
+          264,
+          315,
+          325,
+          315
+        ]
+      ],
+      "labels": [
+        [
+          "Morning room",
+          298,
+          49
+        ],
+        [
+          "Great room",
+          285,
+          138
+        ],
+        [
+          "Kitchen",
+          279,
+          238
+        ],
+        [
+          "Primary suite",
+          456,
+          139
+        ],
+        [
+          "Primary bath",
+          466,
+          213
+        ],
+        [
+          "Laundry",
+          393,
+          219
+        ],
+        [
+          "Pantry",
+          242,
+          308
+        ],
+        [
+          "Garage",
+          441,
+          390
+        ],
+        [
+          "Foyer",
+          338,
+          440
+        ],
+        [
+          "Flex room",
+          265,
+          437
+        ],
+        [
+          "Powder",
+          244,
+          370
+        ]
+      ],
+      "openings": [
+        [
+          0,
+          245,
+          295,
+          "window",
+          "Front flex room sash",
+          2.7,
+          5.6,
+          3,
+          3,
+          "front"
+        ],
+        [
+          2,
+          329,
+          352,
+          "door",
+          "Entry leaf",
+          0,
+          7.62,
+          1,
+          1,
+          "solid-lite"
+        ],
+        [
+          2,
+          373,
+          435,
+          "door",
+          "Garage left bay",
+          0,
+          7.34,
+          1,
+          1,
+          "garage"
+        ],
+        [
+          2,
+          449,
+          512,
+          "door",
+          "Garage right bay",
+          0,
+          7.34,
+          1,
+          1,
+          "garage"
+        ],
+        [
+          4,
+          403,
+          425,
+          "window",
+          "Primary rear west",
+          2.65,
+          5.15,
+          2,
+          2,
+          ""
+        ],
+        [
+          4,
+          475,
+          499,
+          "window",
+          "Primary rear east",
+          2.65,
+          5.15,
+          2,
+          2,
+          ""
+        ],
+        [
+          5,
+          47,
+          65,
+          "door",
+          "Morning room to terrace",
+          0,
+          7.22,
+          1,
+          3,
+          "glazed"
+        ],
+        [
+          6,
+          261,
+          348,
+          "window",
+          "Morning room rear group",
+          2.32,
+          5.2,
+          4,
+          2,
+          ""
+        ],
+        [
+          7,
+          29,
+          74,
+          "window",
+          "Morning room west",
+          2.45,
+          5.15,
+          2,
+          2,
+          ""
+        ]
+      ]
+    },
+    {
+      "id": "upper",
+      "origin": [
+        98,
+        540
+      ],
+      "originFt": [
+        0,
+        -0.7
+      ],
+      "ftPerPx": 0.0694,
+      "baseFt": 10.53,
+      "wallTopFt": 20.3,
+      "outline": [
+        [
+          98,
+          540
+        ],
+        [
+          277,
+          540
+        ],
+        [
+          277,
+          516
+        ],
+        [
+          643,
+          516
+        ],
+        [
+          643,
+          196
+        ],
+        [
+          438,
+          196
+        ],
+        [
+          438,
+          10
+        ],
+        [
+          98,
+          10
+        ]
+      ],
+      "partitions": [
+        [
+          175,
+          166,
+          175,
+          313
+        ],
+        [
+          175,
+          166,
+          351,
+          166
+        ],
+        [
+          299,
+          10,
+          299,
+          114
+        ],
+        [
+          360,
+          114,
+          360,
+          166
+        ],
+        [
+          438,
+          222,
+          358,
+          222
+        ],
+        [
+          460,
+          196,
+          460,
+          516
+        ],
+        [
+          98,
+          313,
+          277,
+          313
+        ],
+        [
+          277,
+          313,
+          277,
+          516
+        ],
+        [
+          463,
+          272,
+          643,
+          272
+        ],
+        [
+          464,
+          329,
+          643,
+          329
+        ]
+      ],
+      "labels": [
+        [
+          "Bedroom 2",
+          172,
+          433
+        ],
+        [
+          "Loft",
+          369,
+          416
+        ],
+        [
+          "Bedroom 3",
+          548,
+          424
+        ],
+        [
+          "Bedroom 4",
+          224,
+          83
+        ],
+        [
+          "Bath 3",
+          340,
+          61
+        ],
+        [
+          "Bath 2",
+          516,
+          246
+        ],
+        [
+          "Closet",
+          585,
+          307
+        ]
+      ],
+      "openings": [
+        [
+          0,
+          153,
+          225,
+          "window",
+          "Left gable bedroom sash",
+          2.65,
+          5.42,
+          2,
+          4,
+          "shutters"
+        ],
+        [
+          2,
+          330,
+          406,
+          "window",
+          "Center loft sash",
+          2.75,
+          5.03,
+          4,
+          3,
+          "front"
+        ],
+        [
+          2,
+          518,
+          593,
+          "window",
+          "Right gable bedroom sash",
+          2.7,
+          5.18,
+          4,
+          3,
+          "shutters"
+        ],
+        [
+          7,
+          118,
+          162,
+          "window",
+          "Bedroom 4 west",
+          3.0,
+          4.6,
+          2,
+          2,
+          ""
+        ]
+      ]
+    }
+  ],
+  "stair": {
+    "x": 6.0,
+    "y": 14.5,
+    "widthFt": 3.4,
+    "runFt": 7.6
+  },
+  "porch": {
+    "kind": "covered-entry",
+    "x0": -0.15,
+    "x1": 17.6,
+    "y0": -7.85,
+    "y1": 0.24,
+    "deck": -0.08,
+    "eave": 8.92,
+    "ridge": 10.15,
+    "stepX0": 13.72,
+    "stepX1": 17.5,
+    "columns": [
+      0.32,
+      12.85
+    ]
+  },
+  "roofs": [
+    {
+      "kind": "hip",
+      "name": "Main hipped roof",
+      "story": 1,
+      "x": [
+        -0.65,
+        38.32
+      ],
+      "y": [
+        -1.5,
+        37.45
+      ],
+      "eave": 20.3,
+      "ridge": 26.35
+    },
+    {
+      "kind": "frontGable",
+      "name": "Left front gable roof",
+      "story": 1,
+      "x": [
+        -0.61,
+        12.95
+      ],
+      "y": [
+        -1.46,
+        10.73
+      ],
+      "eave": 20.3,
+      "ridge": 26.7,
+      "truss": true
+    },
+    {
+      "kind": "frontGable",
+      "name": "Rear left peak roof",
+      "story": 1,
+      "x": [
+        3.15,
+        16.97
+      ],
+      "y": [
+        1.5,
+        20.2
+      ],
+      "eave": 20.52,
+      "ridge": 28.34
+    },
+    {
+      "kind": "frontGable",
+      "name": "Right front gable roof",
+      "story": 1,
+      "x": [
+        26.16,
+        38.38
+      ],
+      "y": [
+        -0.2,
+        13.9
+      ],
+      "eave": 20.35,
+      "ridge": 26.17,
+      "truss": true
+    },
+    {
+      "kind": "frontGable",
+      "name": "Entry awning roof",
+      "story": 0,
+      "x": [
+        11.86,
+        19.4
+      ],
+      "y": [
+        -8.47,
+        0.6
+      ],
+      "eave": 8.89,
+      "ridge": 12.65
+    }
+  ],
+  "camera": {
+    "locationFt": [
+      17.1,
+      -69.3,
+      6.1
+    ],
+    "targetFt": [
+      18.6,
+      3.5,
+      12.8
+    ],
+    "lensMm": 37
+  },
+  "materials": {
+    "siding": [
+      155,
+      143,
+      128
+    ],
+    "trim": [
+      208,
+      202,
+      189
+    ],
+    "roof": [
+      44,
+      45,
+      43
+    ],
+    "brick": [
+      163,
+      137,
+      103
+    ],
+    "shutter": [
+      109,
+      82,
+      62
+    ]
+  },
+  "gradeFt": -0.35,
+  "frontMaterialBands": [
+    [
+      0,
+      0,
+      "brick",
+      0,
+      9.9
+    ],
+    [
+      0,
+      2,
+      "brick",
+      0,
+      9.9
+    ],
+    [
+      1,
+      0,
+      "brick",
+      10.53,
+      20.3
+    ],
+    [
+      1,
+      2,
+      "brick",
+      10.53,
+      20.3
+    ]
+  ],
+  "driveway": {
+    "x0": 18.2,
+    "x1": 37.7,
+    "y0": -31.2,
+    "y1": 0.04
+  },
+  "photoMaterialPatches": {
+    "roof": [
+      0.53,
+      0.292,
+      0.568,
+      0.307
+    ],
+    "brick": [
+      0.71,
+      0.477,
+      0.735,
+      0.491
+    ],
+    "siding": [
+      0.488,
+      0.378,
+      0.506,
+      0.398
+    ],
+    "trim": [
+      0.249,
+      0.631,
+      0.26,
+      0.636
+    ]
+  }
+}

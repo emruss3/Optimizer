@@ -1,0 +1,399 @@
+"""Build a single source-trace BIM scene and render it without a base mesh."""
+import json
+import math
+from pathlib import Path
+import sys
+
+import bpy
+from mathutils import Vector
+from mathutils.geometry import tessellate_polygon
+
+HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE.parent/'gladeview-source'))
+from bim_ifc import write_scene
+from verify_ifc import check
+
+FT=.3048
+out,width,samples,render=sys.argv[sys.argv.index('--')+1:]
+out=Path(out)
+j=json.loads((out/'geometry.json').read_text())
+bpy.ops.wm.read_factory_settings(use_empty=True)
+
+def material(name,rgb,rough=.6,trans=0,grain=None):
+    m=bpy.data.materials.new(name)
+    col=tuple((a/255)**2.2 for a in rgb)
+    m.diffuse_color=(*col,1)
+    m.use_nodes=True
+    nt=m.node_tree
+    shader=nt.nodes.get('Principled BSDF')
+    for k,v in {'Base Color':(*col,1),'Roughness':rough,'Transmission Weight':trans}.items():
+        shader.inputs[k].default_value=v
+    if grain:
+        coord=nt.nodes.new('ShaderNodeTexCoord')
+        if grain=='shingle':
+            noise=nt.nodes.new('ShaderNodeTexNoise');noise.inputs['Scale'].default_value=44
+            nt.links.new(coord.outputs['Object'], noise.inputs['Vector'])
+            height=noise.outputs['Fac']
+        elif grain=='turf':
+            noise=nt.nodes.new('ShaderNodeTexNoise');noise.inputs['Scale'].default_value=21
+            nt.links.new(coord.outputs['Object'],noise.inputs['Vector'])
+            ramp=nt.nodes.new('ShaderNodeValToRGB')
+            for n,c in zip(ramp.color_ramp.elements, (.49,1.35)):
+                n.color=(*(min(a*c,1) for a in col),1)
+            nt.links.new(noise.outputs['Fac'],ramp.inputs['Fac'])
+            nt.links.new(ramp.outputs['Color'],shader.inputs['Base Color'])
+            height=noise.outputs['Fac']
+        elif grain=='brick':
+            sep=nt.nodes.new('ShaderNodeSeparateXYZ')
+            combine=nt.nodes.new('ShaderNodeCombineXYZ')
+            nt.links.new(coord.outputs['Object'],sep.inputs['Vector'])
+            nt.links.new(sep.outputs['X'],combine.inputs['X'])
+            nt.links.new(sep.outputs['Z'],combine.inputs['Y'])
+            tex=nt.nodes.new('ShaderNodeTexBrick')
+            tex.inputs['Color1'].default_value=(*col,1)
+            tex.inputs['Color2'].default_value=(*(a*.65 for a in col),1)
+            tex.inputs['Mortar'].default_value=(.32,.29,.23,1)
+            tex.inputs['Mortar Size'].default_value=.0075
+            tex.inputs['Scale'].default_value=3.2
+            tex.inputs['Brick Width'].default_value=.63
+            tex.inputs['Row Height'].default_value=.195
+            nt.links.new(combine.outputs['Vector'],tex.inputs['Vector'])
+            nt.links.new(tex.outputs['Color'],shader.inputs['Base Color'])
+            height=tex.outputs['Fac']
+        else:
+            tex=nt.nodes.new('ShaderNodeTexWave');tex.bands_direction='Z'
+            tex.wave_profile='SAW';tex.inputs['Scale'].default_value=3.5
+            nt.links.new(coord.outputs['Object'],tex.inputs['Vector'])
+            height=tex.outputs['Fac']
+        bump=nt.nodes.new('ShaderNodeBump')
+        bump.inputs['Strength'].default_value=.24
+        bump.inputs['Distance'].default_value=.017 if grain=='brick' else .008
+        nt.links.new(height,bump.inputs['Height'])
+        nt.links.new(bump.outputs['Normal'],shader.inputs['Normal'])
+    return m
+
+c=j['materials']; mats={}
+for k,color,rough,tr,grain in [
+    ('siding',c['siding'],.66,0,'lap'),('trim',c['trim'],.49,0,None),('roof',c['roof'],.94,0,'shingle'),
+    ('brick',c['brick'],.8,0,'brick'),('shutter',c['shutter'],.57,0,None),
+    ('glass',(179,198,202),.071,.80,None),('inside',(88,78,63),.8,0,None),
+    ('door',(39,38,34),.46,0,None),('walk',(163,151,130),.9,0,'shingle'),
+    ('lawn',(81,108,50),.96,0,'turf'),('leaf',(55,81,29),.82,0,None)]:
+    mats[k]=material(k,color,rough,tr,grain)
+
+BOX=[(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)]
+def mesh(name, vertices, faces, mat):
+    data=bpy.data.meshes.new(name)
+    data.from_pydata([tuple(v*FT for v in pt) for pt in vertices],[],faces)
+    data.update()
+    ob=bpy.data.objects.new(name,data)
+    bpy.context.collection.objects.link(ob)
+    ob.data.materials.append(mats[mat])
+    return ob
+
+def box(name,mat,x,X,y,Y,z,Z):
+    if X-x<.00001 or Y-y<.00001 or Z-z<.00001: return None
+    return mesh(name,[(a,b,h) for h in (z,Z) for a,b in ((x,y),(X,y),(X,Y),(x,Y))],BOX,mat)
+
+def slab(name,mat,ring,z,Z):
+    xy=[Vector((x,y,0)) for x,y in ring]
+    ts=[[v if isinstance(v,int) else xy.index(v) for v in tri] for tri in tessellate_polygon([xy])]
+    n=len(ring)
+    mesh(name,[(x,y,h) for h in (z,Z) for x,y in ring],
+         [tuple(t[::-1]) for t in ts]+[tuple(k+n for k in t) for t in ts]+[(i,(i+1)%n,(i+1)%n+n,i+n) for i in range(n)],mat)
+
+for story,level in enumerate(j['levels']):
+    z=level['baseFt']
+    slab(f'L{story}:slab','walk',level['outlineFt'],z-j['slabFt'],z)
+    for i,(a,b) in enumerate(j['partitions'][story]):
+        x,X=sorted((a[0],b[0]));y,Y=sorted((a[1],b[1]))
+        box(f'L{story}-partition-{i}','inside',x-.13,X+.13,y-.13,Y+.13,z,level['wallTopFt'])
+
+for w in j['elevations']:
+    k,i=w['story'],w['wall']; L=w['lengthFt']; a,b=w['a'],w['b']
+    ux,uy=(b[0]-a[0])/L,(b[1]-a[1])/L
+    ring=j['levels'][k]['outlineFt']
+    sign=1 if sum(x*Y-y*X for (x,y),(X,Y) in zip(ring,ring[1:]+ring[:1]))>0 else -1
+    nx,ny=sign*uy,-sign*ux
+    z,Z=w['bottomFt'],w['topFt']
+    def put(name,mat,s,t,d,D,u,U):
+        if t-s<.00001 or U-u<.00001: return None
+        return mesh(name,[(a[0]+ux*l+nx*n,a[1]+uy*l+ny*n,h)
+                           for h in (u,U) for l,n in ((s,d),(t,d),(t,D),(s,D))],BOX if sign<0 else [f[::-1] for f in BOX],mat)
+    label=f'L{k}:wall:{i}'
+    band=next(((m,h,H) for f,q,m,h,H in j.get('frontMaterialBands',[]) if (f,q)==(k,i)),None)
+    def shell(n,s,t,U,V):
+        if band:
+            mat,lo,hi=band
+            put(n,'siding',s,t,-j['wallFt'],0,U,min(V,lo))
+            put(n,mat,s,t,-j['wallFt'],0,max(U,lo),min(V,hi))
+            put(n,'siding',s,t,-j['wallFt'],0,max(U,hi),V)
+        else:
+            put(n,'siding',s,t,-j['wallFt'],0,U,V)
+    s=0
+    for op in w['openings']+[None]:
+        t=op['offsetFt'] if op else L
+        shell(label+':solid',s,t,z,Z)
+        if not op: break
+        s,e=t,t+op['widthFt']; h=z+op['sillFt']; H=h+op['heightFt']
+        shell(label+':sillwall',s,e,z,h)
+        shell(label+':headwall',s,e,H,Z)
+        oid=op['id']
+        style=op['style']; window=op['kind']=='window'
+        trim='door' if style in ('entry','glazed') else 'trim'
+        for S,T,U,V in ((s-.07,s+.11,h-.07,H+.09),(e-.11,e+.07,h-.07,H+.09),
+                         (s,e,H-.11,H+.10),(s,e,h-.12,h+.10)):
+            put(oid+':casing',trim,S,T,-.16,.10,U,V)
+        if style in ('garage','garage-stack'):
+            for row in range(4):
+                g=(H-h)/4
+                put(oid+':section','trim',s+.12,e-.12,-.34,-.23,h+row*g+.018,h+(row+1)*g-.018)
+                if style=='garage-stack':
+                    put(oid+':lite:garage','inside',e-3.51,e-.44,-.232,-.175,h+row*g+.22,h+(row+1)*g-.21)
+        elif window or style in ('entry','glazed'):
+            hh=h+.16 if window else h+.46
+            if not window:
+                put(oid+':kick','door',s+.12,e-.12,-.26,-.12,h+.01,hh)
+            for col in range(op['cols']):
+                dx=(e-s-.25)/op['cols']
+                for row in range(op['rows']):
+                    dz=(H-.14-hh)/op['rows']
+                    S=s+.125+dx*col; U=hh+dz*row
+                    put(oid+':lite:'+str(col)+'-'+str(row),'glass',S+.025,S+dx-.025,-.24,-.223,U+.022,U+dz-.022)
+                    put(oid+':muntin',trim,S-.014,S+.03,-.235,-.175,U,U+dz+.01)
+                    put(oid+':muntin',trim,S,S+dx,-.235,-.175,U-.01,U+.025)
+            if style=='entry':
+                # Doors have their own slab, a narrow glazed sidelight on either side,
+                # and a central shutter-independent leaf.
+                tglass=hh+.33
+                for U,V in ((h,tglass),(hh+(H-hh)*.37,hh+(H-hh)*.45)):
+                    put(oid+':leaf rail','door',s+.19,e-.19,-.21,-.10,U,V)
+                for S,T in ((s+.43,s+.56),(e-.56,e-.43)):
+                    put(oid+':sidelines','door',S,T,-.225,-.12,h,H)
+            if window:
+                put(oid+':sill','trim',s-.16,e+.16,-.24,.22,h-.12,h+.018)
+            if style=='shutters':
+                sw=min(.88,(e-s)*.31)
+                for A,B in ((max(0,s-sw-.26),s-.16),(e+.16,min(L,e+sw+.26))):
+                    put(oid+':shutter','shutter',A,B,-.02,.145,h,H)
+                    for row in range(21):
+                        v=h+.06+row*(H-h-.15)/21
+                        put(oid+':louver','shutter',A+.04,B-.04,.145,.18,v,v+.027)
+        else:
+            put(oid+':panel','door',s+.12,e-.12,-.28,-.14,h,H-.12)
+            if style=='solid-lite':
+                put(oid+':vertical door lite','glass',s+.46,e-.41,-.142,-.085,h+.65,H-.75)
+        if style=='bay':
+            S,T=s-.82,e+.82
+            put(oid+':bay cheek','siding',S,s-.04,-.11,.62,z+.14,H+.50)
+            put(oid+':bay cheek','siding',e+.04,T,-.11,.62,z+.14,H+.50)
+            put(oid+':bay apron','siding',S,T,-.13,.62,z+.14,h-.09)
+            put(oid+':bay hood','roof',S-.1,T+.1,-.15,.76,H+.37,H+.56)
+            put(oid+':bay cornice','trim',S-.1,T+.1,.62,.79,H+.31,H+.41)
+            for st in (S+.09,T-.17):
+                put(oid+':vertical bay casing','trim',st,st+.11,.62,.665,z+.14,H+.36)
+        s=e
+
+def rail(name,mat,A,B,w,d):
+    a=Vector(A); b=Vector(B); tr=b-a
+    flat=Vector((-tr.y,tr.x,0))
+    if flat.length<1e-6: flat=Vector((1,0,0))
+    flat.normalize(); flat*=w/2
+    dep=Vector((0,0,-d))
+    corners=[a-flat,b-flat,b+flat,a+flat]
+    mesh(name,[tuple(p) for p in corners]+[tuple(p+dep) for p in corners],BOX,mat)
+
+roof_interfaces=[]
+def roof_edge(name,i,a,b,bearing,wall_height):
+    fascia=f'{name} fascia {i}'; soffit=f'{name} soffit {i}'; wall=f'{name} plumb bearing {i}'
+    aa,bb=bearing
+    rail(fascia,'trim',a,b,.11,.23)
+    slabv=[tuple(v) for v in (Vector(a)-Vector((0,0,.22)),Vector(b)-Vector((0,0,.22)),Vector(bb)-Vector((0,0,.22)),Vector(aa)-Vector((0,0,.22)))]
+    mesh(soffit,slabv+[(x,y,z-.075) for x,y,z in slabv],BOX,'trim')
+    if wall_height:
+        rail(wall,'siding',(aa[0],aa[1],aa[2]-.22),(bb[0],bb[1],bb[2]-.22),.17,wall_height)
+    else:
+        rail(wall,'trim',(aa[0],aa[1],aa[2]-.22),(bb[0],bb[1],bb[2]-.22),.17,.22)
+    roof_interfaces.append(dict(run=f'{name} {i}',roof=name,fascia=fascia,soffit=soffit,wall=wall,edge=[a,b],bearing=[aa,bb]))
+
+def surface(name,points,faces):
+    # Coherent plane patches with actual closed perimeter thickness, not two
+    # unconnected sheets. Shared ridges have no doubled side face.
+    perimeter={}
+    for face in faces:
+        a,b,c=(Vector(points[i]) for i in face[:3])
+        normal=(b-a).cross(c-a).normalized()
+        if not normal.length or any(abs((Vector(points[i])-a).dot(normal))>.001 for i in face[3:]):
+            raise ValueError(f'Nonplanar roof patch: {name}')
+        for i,k in zip(face,face[1:]+face[:1]):
+            key=tuple(sorted((i,k)))
+            if key in perimeter:
+                if perimeter[key] != (k,i):
+                    raise ValueError(f'Inconsistent roof face winding: {name}')
+                del perimeter[key]
+            else:
+                perimeter[key]=(i,k)
+    n=len(points)
+    mesh(name,points+[(x,y,z-.12) for x,y,z in points],
+         faces+[tuple(n+i for i in face[::-1]) for face in faces]
+         +[(k,i,i+n,k+n) for i,k in perimeter.values()], 'roof')
+
+for r in j['roofs']:
+    x,X=r['x']; y,Y=r['y']; h,z=r['eave'],r['ridge']; m=(x+X)/2
+    name=r['name']
+    if r['kind']=='hip':
+        l=min((X-x)*.38,(Y-y)*.39)
+        p=[(x,y,h),(X,y,h),(X,Y,h),(x,Y,h),(m,y+l,z),(m,Y-l,z)]
+        surface(name,p,[(0,1,4),(1,2,5,4),(2,3,5),(3,0,4,5)])
+        for i,(dx,dy) in enumerate(((0,.65),(-.7,0),(0,-.65),(.7,0))):
+            a,b=p[i],p[(i+1)%4]
+            roof_edge(name,i,a,b,[(v[0]+dx,v[1]+dy,v[2]) for v in (a,b)],0)
+    elif r['kind']=='offsetGable':
+        step=r['step'];m=step['x'];dep=step['y'];lh=step['eave']
+        # Upper left roof terminates behind a vertical stepped gable return.
+        # The high roof and low wing share a ridge direction without sloping the wall.
+        ps=[(x,dep,h),(m,dep,lh),(m,y,z),(X,y,h),(x,Y,h),(m,Y,z),(X,Y,h),(m,Y,lh)]
+        surface(name,ps,[(0,1,7,4),(2,3,6,5)])
+        closure=[(m,y,h-.08),(m,dep,h-.08),(m,dep,lh-.06),(m,Y,lh-.06),(m,Y,z-.12),(m,y,z-.12)]
+        mesh(name+' vertical ridge return',closure,[(0,1,2,3,4,5)],'siding')
+        runs=((0,1,0,.58),(2,3,0,.58),(4,0,.58,0),(3,6,-.58,0),
+              (7,4,0,-.58),(6,5,0,-.58))
+        for i,(s0,s1,dx,dy) in enumerate(runs):
+            a,b=ps[s0],ps[s1]
+            roof_edge(name,i,a,b,[(v[0]+dx,v[1]+dy,v[2]) for v in (a,b)],0)
+        for i,(s0,s1) in enumerate(((0,1),(2,3),(7,4),(6,5))):
+            a,b=ps[s0],ps[s1]
+            face_y=a[1]+(.58 if i<2 else -.58)
+            if abs(a[2]-h)<.001:
+                verts=[(a[0],face_y,h-.12),(b[0],face_y,h-.12),(b[0],face_y,b[2]-.12)]
+            else:
+                verts=[(a[0],face_y,h-.12),(b[0],face_y,h-.12),(a[0],face_y,a[2]-.12)]
+            mesh(name+f' plumb gable panel {i}',verts,[(0,1,2)],'siding')
+    else:
+        p=[(x,y,h),(m,y,z),(X,y,h),(x,Y,h),(m,Y,z),(X,Y,h)]
+        surface(name,p,[(0,3,4,1),(1,4,5,2)])
+        # Inset triangular face is constant in y. Soffit returns are built from the very same rake.
+        inner=[(v[0],y+.84,v[2]-.29) for v in p[:3]]
+        mesh(name+' gable wall',inner,[(0,1,2)],'siding')
+        for i in (0,1):
+            roof_edge(name,i,p[i],p[i+1],[(v[0],v[1]+.84,v[2]) for v in p[i:i+2]],0)
+        for face in (3,):
+            rear=[(v[0],Y-.62,v[2]-.29) for v in p[face:face+3]]
+            mesh(name+' rear gable wall',rear,[(2,1,0)],'siding')
+        if r.get('truss'):
+            D=y+.67; barZ=h+(z-h)*.38
+            left=x+(m-x)*.39; right=X-(X-m)*.39
+            rail(name+' gable truss tie','trim',(left,D,barZ),(right,D,barZ),.23,.17)
+            rail(name+' gable truss king post','trim',(m,D,z-.42),(m,D,barZ),.23,.17)
+            for ac,bc in ((left,m),(right,m)):
+                rail(name+' gable truss diagonal','trim',(ac,D,barZ),(bc,D,z-.52),.18,.13)
+        if r.get('vent'):
+            box(name+' attic vent','trim',m-.63,m+.63,y+.68,y+.85,z-3.32,z-1.16)
+            for i in range(11):
+                lo=z-3.17+i*.16
+                box(name+' attic louvre','siding',m-.48,m+.48,y+.599,y+.685,lo,lo+.085)
+
+p=j['porch']; x,X,y,Y,h,z=(p[k] for k in ('x0','x1','y0','y1','eave','ridge')); deck=p['deck']; A=p['stepX0']; B=p['stepX1']
+q=[(x-.34,y-.32,h),(X+.34,y-.32,h),(X+.34,Y,z),(x-.34,Y,z)]
+surface('Porch roof',q,[(0,1,2,3)])
+roof_edge('Porch roof',0,q[0],q[1],[(x,y+.18,h),(X,y+.18,h)],0)
+grade=j.get('gradeFt',-2.18)
+if p.get('kind') == 'covered-entry':
+    box('Recessed entry pad','walk',x,X,y,Y,grade,deck)
+    for col in p.get('columns',[x+.39]):
+        box('Entry square pier','trim',col-.26,col+.26,y+.23,y+.77,deck,h-.22)
+        box('Entry millwork','trim',col-.32,col+.32,y+.17,y+.83,h-.52,h-.19)
+    box('Entry path','walk',A,B,min(-11,y-11),y+.05,grade-.05,grade+.025)
+else:
+    box('Raised brick porch base','brick',x,X,y,Y,-2.18,deck-.12)
+    box('Timber porch deck','walk',x,X,y,Y,deck-.12,deck)
+    for i in range(8):
+        box('Front brick stair tread','brick',A,B,y-4.8+.60*i,y+.045,-2.21,-2.08+(deck+2.08)*i/7)
+    for C,D in ((x+.28,x+.44),(A-.15,A),(B,B+.15)):
+        Zg=deck
+        if C>0:
+            rail('Stair railing','trim',(C,y-4.65,-.01),(C,y,2.68),.10,.12)
+            for i in range(9):
+                Yg=y-4.65+4.65*i/8
+                zz=-2.11+1.93*i/8
+                box('Stair rail baluster','trim',C,D,Yg-.045,Yg+.045,zz,zz+2.36)
+    for col in (x+.46,B+.34,14.89,X-.45):
+        box('Porch square pier','trim',col-.30,col+.30,y+.25,y+.86,deck,h-.25)
+        for zz in (deck,h-.74,h-.41):
+            box('Pier millwork','trim',col-.38,col+.38,y+.18,y+.94,zz,zz+.22)
+        for dx in (-.6,.6):
+            rail('Porch bracket','trim',(col+dx,y+.53,h-.65),(col,y+.53,h-1.32),.135,.18)
+    for lo,hi in ((B+.59,14.62),(15.17,X-.65)):
+        for zz in (deck+.24,deck+2.43):
+            box('Porch rail','trim',lo,hi,y+.31,y+.42,zz,zz+.115)
+        for i in range(max(1,round((hi-lo)/.34))):
+            a=lo+.27+i*.34
+            if a+.07<hi:
+                box('Porch baluster','trim',a,a+.071,y+.34,y+.41,deck+.34,deck+2.43)
+st=j['stair']
+verts=[]; faces=[]
+for i in range(14):
+    if st.get('axis')=='x':
+        x,y=st['x']+i*st['runFt']/14,st['y']; X=x+st['runFt']/14; Y=y+st['widthFt']
+    else:
+        x,y=st['x'],st['y']+i*st['runFt']/14; X=x+st['widthFt']; Y=y+st['runFt']/14
+    Z=j['levels'][1]['baseFt']*(i+1)/14
+    n=len(verts); verts.extend([(a,b,h) for h in (Z-.29,Z) for a,b in ((x,y),(X,y),(X,Y),(x,Y))]); faces.extend(tuple(n+k for k in f) for f in BOX)
+mesh('shared-main-stair',verts,faces,'inside')
+# Trim is attached to vertical corners, not formed by pulling wall faces.
+for k,level in enumerate(j['levels']):
+    f=[w for w in j['elevations'] if w['story']==k and abs(w['a'][1]-w['b'][1])<.001 and min(w['a'][1],w['b'][1])<2]
+    if not f: continue
+    for w in f:
+        for x,y in (w['a'],w['b']):
+            box(f'L{k}-front-corner-casing','trim',x-.12,x+.12,y-.12,y+.13,level['baseFt'],level['wallTopFt']-.07)
+if p.get('kind') != 'covered-entry':
+    box('Approach walk','walk',A,B,-27,p['y0']-4.76,-2.25,-2.14)
+if lane:=j.get('driveway'):
+    box('Driveway approach','walk',lane['x0'],lane['x1'],lane['y0'],lane['y1'],grade-.09,grade+.026)
+
+# The lawn and landscaping are render context, not IFC quantities.
+scene=bpy.context.scene
+bpy.ops.export_scene.gltf(filepath=str(out/'model.glb'),export_format='GLB')
+write_scene(out/'model.ifc', j, scene, roof_interfaces, project=j['project'])
+ifc=check(out/'model.ifc',j,roof_interfaces)
+(out/'roof-interfaces.json').write_text(json.dumps(roof_interfaces,indent=2)+'\n')
+(out/'ifc-audit.json').write_text(json.dumps(ifc,indent=2)+'\n')
+if int(render):
+    box('Rendered ground','lawn',-90,100,-75,140,grade-.22,grade-.035)
+    from collections import defaultdict
+    from random import Random
+    import lighting
+    lighting.rng=Random(134)
+    lighting.fx={}
+    lighting.fields=defaultdict(lambda:([],[]))
+    plants=((-.5,-3),(-2,1),(-3,5),(6,-4),(31,-8),(31,2),(34,7)) if p.get('kind')=='covered-entry' else (
+        (-2,-10),(-3,-5),(-2,3),(8,-11),(13,-11),(17,-11),(20,-10),(24,-10),(27,-8),(30,-4),(33,5),(-3,9))
+    for x,y in plants:
+        size=lighting.rng.uniform(.22,.43)
+        lighting.leaves(x*FT,y*FT,grade*FT+size*.71,size,1100,.038)
+    for x,y in ((-17,20),(-19,34),(40,32),(45,43),(-12,55),(42,69),(56,70)):
+        xx=x*FT; yy=y*FT; zz=grade*FT
+        height=lighting.rng.uniform(3.55,5.25)
+        lighting.taper((xx,yy,zz),(xx+.21,yy+.12,zz+height),.13,.018)
+        for i in range(5):
+            dx=lighting.rng.uniform(-1.25,1.25); dy=lighting.rng.uniform(-1.10,1.20)
+            high=height+lighting.rng.uniform(-.52,.47)
+            lighting.taper((xx,yy,zz+height*.56),(xx+dx,yy+dy,zz+high),.055,.007)
+            lighting.leaves(xx+dx,yy+dy,zz+high,1.18,1450,.078)
+    lighting.finish_scene(scene,lighting.fields,rich=True)
+    bpy.ops.object.light_add(type='SUN')
+    sun=bpy.context.object;sun.data.energy=1.45;sun.data.angle=math.radians(16)
+    sun.rotation_euler=Vector((.25,.70,-.95)).to_track_quat('-Z','Y').to_euler()
+    camera=j['camera']
+    bpy.ops.object.camera_add(location=tuple(a*FT for a in camera['locationFt']))
+    cam=bpy.context.object; cam.data.lens=camera['lensMm']
+    direction=Vector(tuple(a*FT for a in camera['targetFt']))-cam.location
+    cam.rotation_euler=direction.to_track_quat('-Z','Y').to_euler()
+    scene.camera=cam
+    scene.render.engine='CYCLES'; scene.cycles.samples=int(samples); scene.cycles.use_denoising=False; scene.cycles.adaptive_threshold=.035; scene.cycles.max_bounces=5
+    scene.render.resolution_x=int(width);scene.render.resolution_y=round(int(width)*.77);scene.render.resolution_percentage=100
+    scene.render.image_settings.file_format='JPEG';scene.render.image_settings.quality=96
+    scene.view_settings.view_transform='AgX'
+    scene.render.filepath=str(out/'facade.jpg')
+    bpy.ops.render.render(write_still=True)
