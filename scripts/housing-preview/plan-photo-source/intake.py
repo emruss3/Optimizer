@@ -90,14 +90,19 @@ def calibrated_materials(model, exterior):
                 raise ValueError(f'Invalid photo patch for {role}')
             p=image.crop((round(x0*image.width),round(y0*image.height),
                           round(x1*image.width),round(y1*image.height)))
-            pixels=list(p.getdata())
+            pixels=list(p.get_flattened_data() if hasattr(p,'get_flattened_data') else p.getdata())
             if len(pixels)<40:
                 raise ValueError(f'Insufficient photo evidence for {role}')
-            sampled=[round(median(pixel[k] for pixel in pixels)) for k in range(3)]
+            usable=[px for px in pixels if all(10<v<246 for v in px)]
+            filtered=len(usable)>=max(40,len(pixels)//2)
+            sample=usable if filtered else pixels
+            sampled=[round(median(pixel[k] for pixel in sample)) for k in range(3)]
             nominal=model['materials'][role]
             # Keep the render in a bounded albedo range while retaining hue from the photo.
             model['materials'][role]=[round(n*.66+max(n-45,min(n+45,v))*.34) for n,v in zip(nominal,sampled)]
-            evidence[role]={'normalizedPatch':box,'sampledSrgb':sampled,'calibratedSrgb':model['materials'][role]}
+            evidence[role]={'normalizedPatch':box,'sampledSrgb':sampled,'calibratedSrgb':model['materials'][role],
+                            'totalPixels':len(pixels),'usedPixels':len(sample),
+                            'quality':'filtered' if filtered else 'fallback clipped patch'}
     model['photoMaterialEvidence']=evidence
 
 

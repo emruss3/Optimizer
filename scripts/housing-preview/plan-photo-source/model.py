@@ -9,6 +9,10 @@ from mathutils import Vector
 from mathutils.geometry import tessellate_polygon
 
 HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE))
+from roof_seams import patch, exposed_intervals, crossing, interp
+from elevations import make_elevations
+from facade_math import segmental_arch
 sys.path.insert(0,str(HERE.parent/'gladeview-source'))
 from bim_ifc import write_scene
 from verify_ifc import check
@@ -61,7 +65,7 @@ def material(name,rgb,rough=.6,trans=0,grain=None):
             nt.links.new(tex.outputs['Color'],shader.inputs['Base Color'])
             height=tex.outputs['Fac']
         else:
-            tex=nt.nodes.new('ShaderNodeTexWave');tex.bands_direction='Z'
+            tex=nt.nodes.new('ShaderNodeTexWave');tex.bands_direction='X' if grain=='vertical' else 'Z'
             tex.wave_profile='SAW';tex.inputs['Scale'].default_value=3.5
             nt.links.new(coord.outputs['Object'],tex.inputs['Vector'])
             height=tex.outputs['Fac']
@@ -76,10 +80,14 @@ c=j['materials']; mats={}
 for k,color,rough,tr,grain in [
     ('siding',c['siding'],.66,0,'lap'),('trim',c['trim'],.49,0,None),('roof',c['roof'],.94,0,'shingle'),
     ('brick',c['brick'],.8,0,'brick'),('shutter',c['shutter'],.57,0,None),
-    ('glass',(179,198,202),.071,.80,None),('inside',(88,78,63),.8,0,None),
+    ('glass',(197,210,212),.042,.94,None),('windowInterior',(54,61,57),.86,0,None),('inside',(88,78,63),.8,0,None),
     ('door',(39,38,34),.46,0,None),('walk',(163,151,130),.9,0,'shingle'),
     ('lawn',(81,108,50),.96,0,'turf'),('leaf',(55,81,29),.82,0,None)]:
     mats[k]=material(k,color,rough,tr,grain)
+if j.get('windowBay'):
+    mats['bay']=material('bay',j['windowBay']['cladding'],.58,grain='vertical')
+if j.get('entryPortal'):
+    mats['stone']=material('stone',j['materials'].get('stone',j['entryPortal']['stone']),.84,grain='brick')
 
 BOX=[(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)]
 def mesh(name, vertices, faces, mat):
@@ -122,14 +130,24 @@ for w in j['elevations']:
                            for h in (u,U) for l,n in ((s,d),(t,d),(t,D),(s,D))],BOX if sign<0 else [f[::-1] for f in BOX],mat)
     label=f'L{k}:wall:{i}'
     band=next(((m,h,H) for f,q,m,h,H in j.get('frontMaterialBands',[]) if (f,q)==(k,i)),None)
+    zones=[(max(0,a),min(L,b),mat) for story,wall,a,b,mat in j.get('facadeFinishZones',[])
+           if (story,wall)==(k,i)]
     def shell(n,s,t,U,V):
-        if band:
-            mat,lo,hi=band
-            put(n,'siding',s,t,-j['wallFt'],0,U,min(V,lo))
-            put(n,mat,s,t,-j['wallFt'],0,max(U,lo),min(V,hi))
-            put(n,'siding',s,t,-j['wallFt'],0,max(U,hi),V)
-        else:
-            put(n,'siding',s,t,-j['wallFt'],0,U,V)
+        if t-s<.00001:
+            return
+        cuts=sorted({s,t,*(x for lo,hi,_ in zones for x in (lo,hi) if s<x<t)})
+        for a,b in zip(cuts,cuts[1:]):
+            mid=(a+b)/2
+            finish=next((mat for lo,hi,mat in zones if lo<=mid<=hi),None)
+            if finish:
+                put(n,finish,a,b,-j['wallFt'],0,U,V)
+            elif band:
+                mat,lo,hi=band
+                put(n,'siding',a,b,-j['wallFt'],0,U,min(V,lo))
+                put(n,mat,a,b,-j['wallFt'],0,max(U,lo),min(V,hi))
+                put(n,'siding',a,b,-j['wallFt'],0,max(U,hi),V)
+            else:
+                put(n,'siding',a,b,-j['wallFt'],0,U,V)
     s=0
     for op in w['openings']+[None]:
         t=op['offsetFt'] if op else L
@@ -141,9 +159,11 @@ for w in j['elevations']:
         oid=op['id']
         style=op['style']; window=op['kind']=='window'
         trim='door' if style in ('entry','glazed') else 'trim'
+        bay=j.get('windowBay') if style=='bay' else None
+        reveal=bay['frameProjectionFt'] if bay else 0
         for S,T,U,V in ((s-.07,s+.11,h-.07,H+.09),(e-.11,e+.07,h-.07,H+.09),
                          (s,e,H-.11,H+.10),(s,e,h-.12,h+.10)):
-            put(oid+':casing',trim,S,T,-.16,.10,U,V)
+            put(oid+':casing',trim,S,T,-.16+reveal,.12+reveal,U,V)
         if style in ('garage','garage-stack'):
             for row in range(4):
                 g=(H-h)/4
@@ -152,6 +172,10 @@ for w in j['elevations']:
                     put(oid+':lite:garage','inside',e-3.51,e-.44,-.232,-.175,h+row*g+.22,h+(row+1)*g-.21)
         elif window or style in ('entry','glazed'):
             hh=h+.16 if window else h+.46
+            if window:
+                put(oid+':interior shadow','windowInterior',s+.09,e-.09,-.73,-.68,h+.07,H-.075)
+                for A,B in ((s+.075,s+.125),(e-.125,e-.075)):
+                    put(oid+':jamb return',trim,A,B,-.32,.06+reveal,h+.08,H-.11)
             if not window:
                 put(oid+':kick','door',s+.12,e-.12,-.26,-.12,h+.01,hh)
             for col in range(op['cols']):
@@ -159,9 +183,9 @@ for w in j['elevations']:
                 for row in range(op['rows']):
                     dz=(H-.14-hh)/op['rows']
                     S=s+.125+dx*col; U=hh+dz*row
-                    put(oid+':lite:'+str(col)+'-'+str(row),'glass',S+.025,S+dx-.025,-.24,-.223,U+.022,U+dz-.022)
-                    put(oid+':muntin',trim,S-.014,S+.03,-.235,-.175,U,U+dz+.01)
-                    put(oid+':muntin',trim,S,S+dx,-.235,-.175,U-.01,U+.025)
+                    put(oid+':lite:'+str(col)+'-'+str(row),'glass',S+.025,S+dx-.025,-.24+reveal,-.223+reveal,U+.022,U+dz-.022)
+                    put(oid+':muntin',trim,S-.014,S+.03,-.235+reveal,-.175+reveal,U,U+dz+.01)
+                    put(oid+':muntin',trim,S,S+dx,-.235+reveal,-.175+reveal,U-.01,U+.025)
             if style=='entry':
                 # Doors have their own slab, a narrow glazed sidelight on either side,
                 # and a central shutter-independent leaf.
@@ -171,7 +195,7 @@ for w in j['elevations']:
                 for S,T in ((s+.43,s+.56),(e-.56,e-.43)):
                     put(oid+':sidelines','door',S,T,-.225,-.12,h,H)
             if window:
-                put(oid+':sill','trim',s-.16,e+.16,-.24,.22,h-.12,h+.018)
+                put(oid+':sill','trim',s-.16,e+.16,-.24+reveal,.22+reveal,h-.12,h+.018)
             if style=='shutters':
                 sw=min(.88,(e-s)*.31)
                 for A,B in ((max(0,s-sw-.26),s-.16),(e+.16,min(L,e+sw+.26))):
@@ -183,15 +207,37 @@ for w in j['elevations']:
             put(oid+':panel','door',s+.12,e-.12,-.28,-.14,h,H-.12)
             if style=='solid-lite':
                 put(oid+':vertical door lite','glass',s+.46,e-.41,-.142,-.085,h+.65,H-.75)
-        if style=='bay':
-            S,T=s-.82,e+.82
-            put(oid+':bay cheek','siding',S,s-.04,-.11,.62,z+.14,H+.50)
-            put(oid+':bay cheek','siding',e+.04,T,-.11,.62,z+.14,H+.50)
-            put(oid+':bay apron','siding',S,T,-.13,.62,z+.14,h-.09)
-            put(oid+':bay hood','roof',S-.1,T+.1,-.15,.76,H+.37,H+.56)
-            put(oid+':bay cornice','trim',S-.1,T+.1,.62,.79,H+.31,H+.41)
-            for st in (S+.09,T-.17):
-                put(oid+':vertical bay casing','trim',st,st+.11,.62,.665,z+.14,H+.36)
+        if bay:
+            S,T=s-bay['sideFt'],e+bay['sideFt']
+            depth=bay['depthFt']
+            bot,cap=z+bay['baseAboveFloorFt'],H+bay['hoodAboveHeadFt']
+            put(oid+':bay cheek','bay',S,s+.035,-.03,depth,bot,cap)
+            put(oid+':bay cheek','bay',e-.035,T,-.03,depth,bot,cap)
+            put(oid+':bay apron','bay',s+.035,e-.035,-.03,depth,bot,h-.075)
+            put(oid+':bay head infill','bay',s+.035,e-.035,-.03,depth,H+.08,cap)
+            # Profiled hood tapers away from the wall. All returns share the face.
+            def xyz(t,n,h):
+                return (a[0]+ux*t+nx*n,a[1]+uy*t+ny*n,h)
+            spans=((S-.14,-.04,cap+.36),(T+.14,-.04,cap+.36),
+                   (T+.14,depth+.17,cap),(S-.14,depth+.17,cap))
+            pts=[xyz(t,n,h) for t,n,h in spans]
+            mesh(oid+':bay metal hood',pts+[(x,y,z-.105) for x,y,z in pts],BOX,'roof')
+            put(oid+':bay cornice','trim',S-.12,T+.12,depth,depth+.15,cap-.18,cap-.04)
+            for st in (S,S+.20,T-.32,T-.12):
+                put(oid+':vertical bay casing','trim',st,st+.12,depth,depth+.04,bot,cap-.1)
+            put(oid+':bay skirt edge','trim',S-.05,T+.05,depth,depth+.10,bot-.1,bot+.05)
+        header=j.get('windowHeaders',{}).get(op['label'])
+        if window and header:
+            S,T=s-.19,e+.19
+            put(oid+':header lintel','trim',S,T,0,.23,H+.08,H+.18)
+            for i in range(12):
+                x1,x2=(S+(T-S)*k/12 for k in (i,i+1))
+                def up(q):
+                    t=(q-S)/(T-S)
+                    return H+.19+header*(1-abs(2*t-1))
+                verts=[(q,n,h) for n in (.02,.27) for q,h in
+                       ((x1,up(x1)),(x2,up(x2)),(x2,up(x2)+.13),(x1,up(x1)+.13))]
+                mesh(oid+':peaked header',[(a[0]+ux*q+nx*n,a[1]+uy*q+ny*n,h) for q,n,h in verts],BOX,'trim')
         s=e
 
 def rail(name,mat,A,B,w,d):
@@ -204,7 +250,14 @@ def rail(name,mat,A,B,w,d):
     mesh(name,[tuple(p) for p in corners]+[tuple(p+dep) for p in corners],BOX,mat)
 
 roof_interfaces=[]
+roof_patches=[]
+roof_trim_queue=[]
+roof_stories={a['name']:a['story'] for a in j['roofs']}
+roof_stories['Porch roof']=0
 def roof_edge(name,i,a,b,bearing,wall_height):
+    roof_trim_queue.append((name,i,a,b,bearing,wall_height))
+
+def emit_roof_edge(name,i,a,b,bearing,wall_height):
     fascia=f'{name} fascia {i}'; soffit=f'{name} soffit {i}'; wall=f'{name} plumb bearing {i}'
     aa,bb=bearing
     rail(fascia,'trim',a,b,.11,.23)
@@ -221,6 +274,7 @@ def surface(name,points,faces):
     # unconnected sheets. Shared ridges have no doubled side face.
     perimeter={}
     for face in faces:
+        roof_patches.append(patch(name,roof_stories[name],[points[i] for i in face]))
         a,b,c=(Vector(points[i]) for i in face[:3])
         normal=(b-a).cross(c-a).normalized()
         if not normal.length or any(abs((Vector(points[i])-a).dot(normal))>.001 for i in face[3:]):
@@ -297,13 +351,59 @@ p=j['porch']; x,X,y,Y,h,z=(p[k] for k in ('x0','x1','y0','y1','eave','ridge')); 
 q=[(x-.34,y-.32,h),(X+.34,y-.32,h),(X+.34,Y,z),(x-.34,Y,z)]
 surface('Porch roof',q,[(0,1,2,3)])
 roof_edge('Porch roof',0,q[0],q[1],[(x,y+.18,h),(X,y+.18,h)],0)
+# Reduce hidden trim at overlaps while preserving the roof solids exported to IFC.
+seams=[]
+trim_audit=[]
+for k,a in enumerate(roof_patches):
+    for b in roof_patches[k+1:]:
+        if a['roof']==b['roof'] or a['story']!=b['story']:
+            continue
+        segment=crossing(a,b)
+        if segment:
+            seams.append({'roofs':[a['roof'],b['roof']],'crossingFt':segment})
+for name,i,a,b,bearing,wall_height in roof_trim_queue:
+    breaks=exposed_intervals(name,roof_stories[name],(a,b),roof_patches)
+    span=(Vector(b)-Vector(a)).length
+    trim_audit.append({'roof':name,'index':i,'lengthFt':span,
+                       'exposedFt':span*sum(hi-lo for lo,hi in breaks)})
+    for idx,(lo,hi) in enumerate(breaks):
+        if (hi-lo)*span<.04:
+            continue
+        ends=[interp(a,b,t) for t in (lo,hi)]
+        pad=[interp(*bearing,t) for t in (lo,hi)]
+        name_part=i if len(breaks)==1 else f'{i}-{idx}'
+        emit_roof_edge(name,name_part,*ends,pad,wall_height)
+(out/'roof-coordination.json').write_text(json.dumps({
+    'planeCrossings':seams,'runs':trim_audit,
+    'status':'Exposed trim clipped. Crossing segments are diagnostics, not resolved valleys.'
+},indent=2)+'\n')
+
 grade=j.get('gradeFt',-2.18)
 if p.get('kind') == 'covered-entry':
     box('Recessed entry pad','walk',x,X,y,Y,grade,deck)
     for col in p.get('columns',[x+.39]):
+        portal=j.get('entryPortal')
+        if portal and portal['centerFt']-portal['widthFt']/2-.8<=col<=portal['centerFt']+portal['widthFt']/2+.8:
+            continue
         box('Entry square pier','trim',col-.26,col+.26,y+.23,y+.77,deck,h-.22)
         box('Entry millwork','trim',col-.32,col+.32,y+.17,y+.83,h-.52,h-.19)
     box('Entry path','walk',A,B,min(-11,y-11),y+.05,grade-.05,grade+.025)
+    if portal:=j.get('entryPortal'):
+        center,W=portal['centerFt'],portal['widthFt']
+        pier=portal['pierFt']
+        L,R=center-W/2,center+W/2
+        front,back=y-.18,y+portal['depthFt']
+        spring,crown=portal['springFt'],portal['crownFt']
+        box('Masonry entry left pier','stone',L-pier,L,front,back,deck,spring+.10)
+        box('Masonry entry right pier','stone',R,R+pier,front,back,deck,spring+.10)
+        pts=segmental_arch(center,W,spring,crown,pieces=19)
+        for n,((x1,z1),(x2,z2)) in enumerate(zip(pts,pts[1:])):
+            span_top=crown+.62
+            patch=[(x1,front,z1),(x2,front,z2),(x2,front,span_top),(x1,front,span_top)]
+            mesh(f'Masonry portal arch {n+1}',patch+[(x,back,z) for x,_,z in patch],[f[::-1] for f in BOX],'stone')
+        for a,b in ((L-pier,L),(R,R+pier)):
+            box('Masonry entry spandrel','stone',a,b,front,back,spring+.10,crown+.62)
+
 else:
     box('Raised brick porch base','brick',x,X,y,Y,-2.18,deck-.12)
     box('Timber porch deck','walk',x,X,y,Y,deck-.12,deck)
@@ -317,6 +417,8 @@ else:
                 Yg=y-4.65+4.65*i/8
                 zz=-2.11+1.93*i/8
                 box('Stair rail baluster','trim',C,D,Yg-.045,Yg+.045,zz,zz+2.36)
+    for dz,width1 in ((.25,.13),(.43,.10),(.57,.055)):
+        box('Porch layered fascia','trim',x-.24,X+.24,y-.35,y-.35+width1,h-dz,h-dz+.095)
     for col in (x+.46,B+.34,14.89,X-.45):
         box('Porch square pier','trim',col-.30,col+.30,y+.25,y+.86,deck,h-.25)
         for zz in (deck,h-.74,h-.41):
@@ -356,6 +458,7 @@ if lane:=j.get('driveway'):
 scene=bpy.context.scene
 bpy.ops.export_scene.gltf(filepath=str(out/'model.glb'),export_format='GLB')
 write_scene(out/'model.ifc', j, scene, roof_interfaces, project=j['project'])
+make_elevations(scene,out)
 ifc=check(out/'model.ifc',j,roof_interfaces)
 (out/'roof-interfaces.json').write_text(json.dumps(roof_interfaces,indent=2)+'\n')
 (out/'ifc-audit.json').write_text(json.dumps(ifc,indent=2)+'\n')

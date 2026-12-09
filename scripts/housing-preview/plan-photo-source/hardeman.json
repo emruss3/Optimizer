@@ -803,5 +803,9 @@
       0.626,
       0.338
     ]
+  },
+  "windowHeaders": {
+    "Front double sash": 0.43,
+    "Front family sash": 0.25
   }
 }

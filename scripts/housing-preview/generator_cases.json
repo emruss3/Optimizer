@@ -130,7 +130,13 @@
       "frontOpenings": "front-opening-elevation.svg",
       "leftOpenings": "left-opening-elevation.svg",
       "rightOpenings": "right-opening-elevation.svg",
-      "rearOpenings": "rear-opening-elevation.svg"
+      "rearOpenings": "rear-opening-elevation.svg",
+      "roofCoordination": "roof-coordination.json",
+      "elevationViews": "elevation-views.json",
+      "frontModelElevation": "front-model-elevation.png",
+      "rightModelElevation": "right-model-elevation.png",
+      "rearModelElevation": "rear-model-elevation.png",
+      "leftModelElevation": "left-model-elevation.png"
     },
     "auditFields": [
       "status",
@@ -222,7 +228,13 @@
       "frontOpenings": "front-opening-elevation.svg",
       "leftOpenings": "left-opening-elevation.svg",
       "rightOpenings": "right-opening-elevation.svg",
-      "rearOpenings": "rear-opening-elevation.svg"
+      "rearOpenings": "rear-opening-elevation.svg",
+      "roofCoordination": "roof-coordination.json",
+      "elevationViews": "elevation-views.json",
+      "frontModelElevation": "front-model-elevation.png",
+      "rightModelElevation": "right-model-elevation.png",
+      "rearModelElevation": "rear-model-elevation.png",
+      "leftModelElevation": "left-model-elevation.png"
     },
     "auditFields": [
       "status",
@@ -279,7 +291,13 @@
       "frontOpenings": "front-opening-elevation.svg",
       "leftOpenings": "left-opening-elevation.svg",
       "rightOpenings": "right-opening-elevation.svg",
-      "rearOpenings": "rear-opening-elevation.svg"
+      "rearOpenings": "rear-opening-elevation.svg",
+      "roofCoordination": "roof-coordination.json",
+      "elevationViews": "elevation-views.json",
+      "frontModelElevation": "front-model-elevation.png",
+      "rightModelElevation": "right-model-elevation.png",
+      "rearModelElevation": "rear-model-elevation.png",
+      "leftModelElevation": "left-model-elevation.png"
     },
     "auditFields": [
       "status",

@@ -544,5 +544,17 @@
       0.639,
       0.42
     ]
+  },
+  "windowBay": {
+    "frameProjectionFt": 0.79,
+    "sideFt": 1.22,
+    "depthFt": 0.62,
+    "baseAboveFloorFt": 0.02,
+    "hoodAboveHeadFt": 1.8,
+    "cladding": [
+      107,
+      103,
+      98
+    ]
   }
 }

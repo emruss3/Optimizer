@@ -7,6 +7,7 @@ from xml.etree import ElementTree as ET
 
 import bpy
 from mathutils import Vector
+from mathutils.geometry import intersect_point_line
 
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/'gladeview-source'))
@@ -21,6 +22,24 @@ bpy.ops.import_scene.gltf(filepath=str(out/'model.glb'))
 meshes={ob.name:[ob.matrix_world@v.co/.3048 for v in ob.data.vertices] for ob in bpy.context.scene.objects if ob.type=='MESH'}
 sheets=[{e.get('data-opening'):e for e in ET.parse(out/f'{f["id"]}-plan.svg').iter() if e.get('data-opening')}
         for f in d['levels']]
+registered=[]
+for k,level in enumerate(d['levels']):
+    verts=meshes[f'L{k}:slab']
+    bounds=[]; deltas=[]
+    for axis in (0,1):
+        u=[float(p[axis]) for p in verts]
+        v=[float(p[axis]) for p in level['outlineFt']]
+        bounds.append([min(u),max(u)])
+        deltas.extend([abs(f(u)-f(v)) for f in (min,max)])
+    slab_top=max(float(p.z) for p in verts)
+    slab_bottom=min(float(p.z) for p in verts)
+    deltas.extend((abs(slab_top-level['baseFt']),abs(slab_top-slab_bottom-d['slabFt'])))
+    assert max(deltas)<.002, f'Level slab registration differs: {level["id"]}'
+    registered.append({'level':level['id'],
+        'outsideWidthFt':round(bounds[0][1]-bounds[0][0],3),
+        'outsideDepthFt':round(bounds[1][1]-bounds[1][0],3),
+        'maxModelToTraceDeviationFt':round(max(deltas),6),
+        'grossTraceOutlineSf':round(level['grossStudySf'],1)})
 checked=0
 panes=0
 for w in d['elevations']:
@@ -51,10 +70,22 @@ for w in d['elevations']:
             panes+=len(lights)
         checked+=1
 assert checked==sum(map(len,sheets))==ifc['hostedOpenings']
+def on_roof_edge(name,p):
+    obj=bpy.data.objects[name]
+    vv=meshes[name]
+    for edge in obj.data.edges:
+        a,b=(vv[i] for i in edge.vertices)
+        if (b-a).length<1e-7:
+            continue
+        q,t=intersect_point_line(p,a,b)
+        if -.001<=t<=1.001 and (p-q).length<.002:
+            return True
+    return False
+
 for interface in roof:
     for pt in interface['edge']:
         p=Vector(pt)
-        assert min((v-p).length for v in meshes[interface['roof']])<.002
+        assert on_roof_edge(interface['roof'],p)
         # Fascia ends straddle each eave point. Soffit starts immediately below.
         assert min((v-p).length for v in meshes[interface['fascia']])<.08
         p.z-=.22
@@ -67,7 +98,7 @@ for interface in roof:
     assert set(('roof','fascia','soffit','wall')) <= interface.keys()
 # GLB splits normals and materials at hard corners. Weld by measured
 # world positions before checking the roof shell topology.
-roof_shells=set(interface['roof'] for interface in roof)
+roof_shells=set(d['requiredRoofNames'])
 for name in sorted(roof_shells):
     ob=bpy.data.objects[name]
     points=[tuple(round(float(v),4) for v in p) for p in meshes[name]]
@@ -78,8 +109,12 @@ for name in sorted(roof_shells):
             if points[a] != points[b]:
                 incidences[tuple(sorted((points[a],points[b])))]+=1
     assert incidences and all(n==2 for n in incidences.values()), f'Open or doubled roof shell: {name}'
+joins=json.loads((out/'roof-coordination.json').read_text())
 (out/'audit.json').write_text(json.dumps({
     'status':'PASS','checkedFloorPlans':len(sheets),'checkedOpenings':checked,
     'checkedWindowPanes':panes,'checkedRoofInterfaces':len(roof),'watertightRoofShells':len(roof_shells),'ifc':ifc,
+    'verifiedPlanEnvelope':registered,
+    'identifiedRoofPlaneCrossings':len(joins['planeCrossings']),
+    'buriedTrimRemovedFt':round(sum(r['lengthFt']-r['exposedFt'] for r in joins['runs']),3),
     'assumptions':d['notes'],'visualParity':'not scored by geometry checks',
 },indent=2)+'\n')
