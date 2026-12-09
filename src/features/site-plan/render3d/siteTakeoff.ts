@@ -25,20 +25,22 @@ export type SiteTakeoff = {
 };
 
 /** The homes the utilities serve: every house and every lot pad, provisional ones included. */
-export function utilityHomes(data: MassingData, grade: Grade, label: (id: string) => string) {
+export function utilityHomes(data: MassingData, grade: Grade, label: (id: string) => string, unitsOf: (id: string) => number | null = () => null) {
   return data.polygons.filter(q => q.building && q.id && (!q.siteSurface || q.detached || /-pad-\d+$/.test(String(q.id))))
-    .map(q => ({ id: String(q.id), label: label(String(q.id)), ring: ringOf(q), floorM: grade.pads.get(String(q.id)) ?? null }))
+    .map(q => ({ id: String(q.id), label: label(String(q.id)), ring: ringOf(q), floorM: grade.pads.get(String(q.id)) ?? null, units: unitsOf(String(q.id)) }))
     .filter(h => h.ring.length >= 3);
 }
 
 /** The utilities layout of the graded plan. `frontage`: the property line along the public street (local metres), where an
  *  infill home's services reach the public mains when the map carries no street centreline. */
-export function planUtilities(data: MassingData, grade: Grade, label: (id: string) => string = id => id, frontage: P[][] = []): UtilitiesPlan | null {
+export function planUtilities(data: MassingData, grade: Grade, label: (id: string) => string = id => id, frontage: P[][] = [],
+  /** an apartment building's dwellings, by building id: its services are sized on them (null for a house or townhome) */
+  unitsOf: (id: string) => number | null = () => null): UtilitiesPlan | null {
   if (!data.terrain) return null;
   return utilitiesPlan({
     profiles: grade.profiles ?? [],
     streets: data.polygons.filter(q => !q.building && ['street', 'alley', 'road'].includes(q.kind ?? '')).map(ringOf).filter(r => r.length >= 3),
-    homes: utilityHomes(data, grade, label),
+    homes: utilityHomes(data, grade, label, unitsOf),
     zeroFt: data.terrain.zeroFt,
     ponds: data.polygons.filter(q => !q.building && (q.kind === 'pond' || q.stormwaterRole)).map(ringOf).filter(r => r.length >= 3),
     existingStreets: [...(data.roads ?? []).map(r => r.path.map(p => [p[0] ?? 0, p[1] ?? 0] as P)), ...frontage].filter(l => l.length >= 2),

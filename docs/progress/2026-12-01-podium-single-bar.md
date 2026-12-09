@@ -839,3 +839,19 @@ rate per foot).
 Tried and reverted the same day: flatter street approaches (5% for 50 ft) through junctions, to ease the sidewalk
 corners. On Osage's 10% streets it cut the steepest corner only from 13% to 12.2% while adding 1,440 CY of import and
 1,470 SF of wall; Bowfield's worst cross-slope rose from 18% to 28.5%.
+
+## 2026-12-09 · On-site lines and service sizes for apartment buildings
+
+Checked on the live site (2622 W Heiman): each of three apartment buildings ran its own house-size services to the
+public street, 285, 158 and 31 ft, all converging on one corner. Buildings that tie into the existing public street now
+share one private line per utility from a single tap at the street: each building joins by the shortest run that crosses
+no building, turning once round a building's corner where it must; manholes at the tap, the turns and the buildings.
+Owner: "Make sure that you're using the right utility sizing. an apartment building will need larger capacity/service
+than a single family home." Each building's services are sized on its dwellings (concept, engineer to confirm): building
+sewer on about 12 fixture units a dwelling against IPC 710.1 (4 in to 18 dwellings, 6 in to 60, 8 in beyond); domestic
+water 1 in a house, 1.5 / 2 / 3 / 4 in by dwellings (IPC Appendix E, AWWA M22); a 6 in fire line for a building of three
+or more dwellings (IBC 903.2.8, sprinklered); three-phase power from a pad-mounted transformer. The shared lines are sized
+for the largest building (sewer 6 in, water a 6 in fire service main, NFPA 24). The cost set has no rate for 6 in sewer,
+2 in and over water or fire lines, so those are priced at the main rates (10 in PVC, 12 in DI), with the takeoff the pro
+forma sends kept identical to the sheet. Heiman: 348 ft each of sewer, water and electric, 6 manholes, $141,432 (was
+474 ft of house services at $61,981, understated for three 43-unit buildings).
