@@ -169,3 +169,45 @@ Homes do not change; this changes the classification only. Snapshot:
 - The 6 not-accessible structures above need a layout fix (an elevator building on steep ground needs an entry court at
   its floor level), or a regrade for 660004.
 - Stairs and walks from the paving to exempt or stepped entrances are not drawn yet.
+
+## Evening: entrances placed along the wall, entry ramps and stairs, the court set for the entrances
+
+**Correction first.** The "6 not accessible" above came from cached plans (`eg5_1209`). Regenerating the same 58 parcels
+through the live app (scratch tag `live_1209`) gives 3 not accessible (660004, 674370, 679632, all walk-ups) and 5 exempt.
+The three elevator buildings (469303, 488614, 668663) already pass on today's plans.
+
+**Engine** (`fn_mf_entry_grading_core`, wrapped by `fn_mf_entry_grading`; release
+`mf_entry_door_route_court_shift_2026-12-09`, snapshot `supabase/engine_snapshots/mf_entry_door_route_court_shift_2026-12-09.sql`):
+- The door is no longer fixed at the bar's point nearest the paving. Every `sample_ft` along the bar's outside wall is a
+  candidate. The engine keeps the shortest walk that stays at or under 5% (`walk_max`, IBC 1012.1), else the shortest
+  ramp at or under 8.33%, else the gentlest route, to an arrival point within 50 ft.
+- Each structure's primary entrance (the bar with the gentlest route) carries `entry_route_geom_2274` (door to
+  paving), `entry_door_geom_2274`, `entry_route_kind` (`walk` / `ramp` / `stairs`), `entry_rise_ft` (door minus paving),
+  `entry_route_ft`, and `entry_risers` + `entry_stair_run_ft` (7 in risers, 11 in treads, a 4 ft landing every 12 ft:
+  IBC 1011.5.2, 1011.8) or `entry_ramp_runs` (30 in of rise per run: IBC 1012.4).
+- When a structure still has no accessible entrance, the court is moved 1 ft at a time up to `court_shift_max_ft`
+  (5 ft, an engineering assumption) either way, nearest first. The first shift that fixes more structures is kept
+  (`entry_grading.court_shift_ft`, `court_shift_reason`).
+- `entry_grading.court_plane_pts_2274` gives three points on the court plane, so the 3D paves the engine's court.
+
+**Measured** (58 fresh live plans, `live_1209` → `v2t_1209`, grading only, one try each):
+- Not accessible: 3 → 0 structures. 660004 is fixed by moving the door; 674370 by lowering the court 3 ft (now a 1:12
+  ramp); 679632 by lowering it 2 ft.
+- Exempt for terrain: 5 → 4 structures, all with entry stairs (Mt View building 2: 31 risers, 17.6 ft).
+- Walks 93, ramps 4, stairs 4.
+- Floors and space without homes are unchanged on every parcel, so homes and the pro forma do not move.
+- Checked as anon through PostgREST on 674370: court −3 ft, ramp, accessible, 19 homes.
+
+**Frontend.**
+- `engineEntryProps` maps the route (`entryRoute3857`, kind, rise, risers, ramp runs) and the court points
+  (`courtPlanePts2274`).
+- The site plan canvas and the sheet draw the route from `scene/entryRoute.ts`: a dashed line for a walk, chevrons up
+  the slope for a ramp, treads for stairs, with a label.
+- The 3D (`gradeSite`) paves the engine's court plane (`engineCourtPlane`) instead of refitting the ground. This
+  matters once the engine moves the court.
+- Fixed while here: the buried-wall label on the canvas was drawn with plain `fillText` in the y-up world frame, so
+  it came out upside down. It now uses `drawSheetText`, like the other plan labels.
+- Not done: the 3D does not model the stairs or ramp as steps. The ground there follows the existing entry-walk design.
+
+The test function `fn_mf_entry_grading_v2t` is still in the database, because dropping it asked for a confirmation
+that nobody answered. Nothing calls it.

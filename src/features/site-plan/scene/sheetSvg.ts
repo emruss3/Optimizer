@@ -19,6 +19,7 @@ import { computeFloorplate, DEFAULT_CORRIDOR_M } from '../../../components/site-
 import { LABEL_PRIORITY, placeLabels, type LabelCandidate, type PlacedLabel } from './labels';
 import { formatGapFt } from '../api/mfAccess';
 import { buriedWallTicks, BURIED_WALL_COLOR, BURIED_WALL_LABEL } from './buriedWall';
+import { entryRouteLabel, entryRouteMarks, ENTRY_ROUTE_COLOR } from './entryRoute';
 
 export type SheetSize = 'letter' | 'tabloid' | 'slide';
 
@@ -373,6 +374,16 @@ export function renderSitePlanSheet(scene: DrawingScene, title: SheetTitle, size
     out.push(`<g data-role="buried-wall" data-for="${esc(b.id)}"><title>${BURIED_WALL_LABEL}</title>`
       + `<path d="${lines.map(l => `M${l.map(q => P(q).join(' ')).join('L')}`).join('')}" fill="none" stroke="${BURIED_WALL_COLOR}" stroke-width="1.4"/>`
       + `<path d="${ticks.map(([u, v]) => `M${P(u).join(' ')}L${P(v).join(' ')}`).join('')}" fill="none" stroke="${BURIED_WALL_COLOR}" stroke-width="0.6"/></g>`);
+  }
+  // each structure's entrance route (engine): a walk, a ramp with chevrons up the slope, or entry stairs with treads
+  for (const b of scene.buildings) {
+    const r = b.entryRoute;
+    if (!r || r.path.length < 2) continue;
+    const marks = entryRouteMarks(r.path, r.kind, r.kind === 'stairs' ? 2 : 6, 2.5, (r.riseFt ?? 0) > 0);
+    out.push(`<g data-role="entry-route" data-kind="${r.kind}" data-for="${esc(b.id)}"><title>${esc(entryRouteLabel(r.kind, r))}</title>`
+      + `<path d="M${r.path.map(q => P(q).join(' ')).join('L')}" fill="none" stroke="${ENTRY_ROUTE_COLOR}" stroke-width="1.1"${r.kind === 'walk' ? ' stroke-dasharray="3 2"' : ''}/>`
+      + (marks.length ? `<path d="${marks.map(([u, v]) => `M${P(u).join(' ')}L${P(v).join(' ')}`).join('')}" fill="none" stroke="${ENTRY_ROUTE_COLOR}" stroke-width="0.6"/>` : '')
+      + '</g>');
   }
   for (const entry of title.pedestrian?.entries ?? []) {
     const [x,y] = P(entry.at);

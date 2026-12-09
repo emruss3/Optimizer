@@ -172,6 +172,9 @@ export function buildMassingData(
   streetLines?: Array<{ id: string; path: number[][]; privateLane?: boolean }>;
   /** The engine's finished pad elevation for each building, feet (its grading pass). */
   padElevationFt?: Record<string, number>;
+  /** The engine's parking court (fn_mf_entry_grading court_plane_pts_2274): three points on its plane, local metres with the
+   *  elevation in feet. The 3D paves this plane rather than fitting its own, so it matches the engine's floors and entries. */
+  courtPlane?: Array<[number, number, number]>;
   /** The engine's retaining walls: the line in local metres and the exposed height. */
   retainingWalls?: Array<{ id: string; path: number[][]; heightM: number }>;
   /** Stall stripes, where a bay's reported count divides into whole stalls. */
@@ -937,6 +940,13 @@ export function buildMassingData(
     const e = el.properties?.padElevationFt;
     if (el.type === 'building' && typeof e === 'number' && Number.isFinite(e)) padElevationFt[el.id] = e;
   }
+  let courtPlane: Array<[number, number, number]> | undefined;
+  for (const el of elements) {
+    const c = el.type === 'building' ? el.properties?.courtPlanePts2274 : undefined;
+    if (!Array.isArray(c) || c.length !== 3) continue;
+    const pts = (c as number[][]).map(q => { const l = m(point2274To3857([q[0]!, q[1]!])); return [l[0] ?? 0, l[1] ?? 0, q[2]!] as [number, number, number]; });
+    if (pts.every(q => q.every(Number.isFinite))) { courtPlane = pts; break; }
+  }
   const retainingWalls: Array<{ id: string; path: number[][]; heightM: number }> = [];
   for (const el of elements) {
     const p = el.properties as { kind?: unknown; wallPath2274?: unknown; wallHeightFt?: unknown } | undefined;
@@ -951,7 +961,7 @@ export function buildMassingData(
       vehicles:inPolygons(polygons.filter(p=>!p.building&&!p.hazard&&GRADED_KINDS.includes(p.kind??'')
         &&(!p.id?.startsWith('illustration:street-connection')||p.ramp?.toward))),
     }} : {}), ...(referenceGrade ? { referenceGrade } : {}),
-    ...(Object.keys(padElevationFt).length ? { padElevationFt } : {}), ...(retainingWalls.length ? { retainingWalls } : {}),
+    ...(Object.keys(padElevationFt).length ? { padElevationFt } : {}), ...(retainingWalls.length ? { retainingWalls } : {}), ...(courtPlane ? { courtPlane } : {}),
     ...(referenceCurbRuns.length ? { referenceCurbRuns } : {}),
     ...(referenceLawnRing ? { referenceLawnRing } : {}),
     aerialAzimuth: clearestAzimuth(

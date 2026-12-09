@@ -1289,3 +1289,16 @@ describe('the buried wall line travels to the canvas', () => {
     expect(engineEntryProps({ buried_wall_geom_2274: { type: 'Polygon', coordinates: [] } }).buriedWall3857).toBeUndefined();
   });
 });
+
+describe('the entrance route and the court travel to the canvas and the 3D', () => {
+  it('maps the primary entrance route and the court plane points', () => {
+    const p = engineEntryProps({ entry_primary: true, entry_route_kind: 'ramp', entry_rise_ft: -3.1, entry_ramp_runs: 2, entry_access: 'accessible',
+      entry_route_geom_2274: { type: 'LineString', coordinates: [[1694247.7, 649058.1], [1694260.8, 649106.2]] } },
+      { entry_grading: { court_plane_pts_2274: [[1, 2, 500], [3, 2, 501], [1, 4, 502]] } });
+    expect((p.entryRoute3857 as number[][]).length).toBe(2);
+    expect(p).toMatchObject({ entryRouteKind: 'ramp', entryRiseFt: -3.1, entryRampRuns: 2, entryAccess: 'accessible', courtPlanePts2274: [[1, 2, 500], [3, 2, 501], [1, 4, 502]] });
+    // a bar that is not the structure's entrance carries no route
+    expect(engineEntryProps({ entry_primary: false, entry_route_geom_2274: { type: 'LineString', coordinates: [[0, 0], [1, 1]] } }).entryRoute3857).toBeUndefined();
+    expect(engineEntryProps({}, { entry_grading: { court_plane_pts_2274: [[1, 2]] } }).courtPlanePts2274).toBeUndefined();
+  });
+});
