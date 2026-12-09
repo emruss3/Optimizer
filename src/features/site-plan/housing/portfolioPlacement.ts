@@ -478,13 +478,22 @@ export const LOCKWOOD_V4: HomeDesign = {
     sha256: '633d45945279c24b1c178db3edef6e9dc24f21ebc923811ea62f30369287cdd7',
   },
 };
-const LOCKWOOD_V5: HomeDesign = {
+export const LOCKWOOD_V5: HomeDesign = {
   ...LOCKWOOD_V4,
   modelRevision: '5',
   exteriorAsset: {
     ...LOCKWOOD_V4.exteriorAsset!,
     revisionNote: 'Revision 5 restores the near-white facade, charcoal window frames, banded upper bay, thin Juliet guard, and glazed attic accent visible in the design reference. The original schematic floor plan and side-load garage are unchanged.',
     sha256: 'c4e1c0f2560e53d7e2d88ca98184a0fff30460fedab378b55f098e187a78d17e',
+  },
+};
+const LOCKWOOD_V6: HomeDesign = {
+  ...LOCKWOOD_V5,
+  modelRevision: '6',
+  exteriorAsset: {
+    ...LOCKWOOD_V5.exteriorAsset!,
+    revisionNote: 'Revision 6 schedules the street glazing, restores two narrow main-floor windows, models a recessed glazed entry and projecting canopy, and closes the two front gable soffits. No footprint, entry step or garage court changes.',
+    sha256: '2f1c1d8776b9647f73ddbcddd14efc5f7689e0e819c81ef114d12236741e57ef',
   },
 };
 export const HARPETH_V4: HomeDesign = {
@@ -496,7 +505,7 @@ export const HARPETH_V4: HomeDesign = {
     sha256: '25a015de60dc1ce27d1e5624e3f23de033e1644d46a6e99527adab01c22f0abd',
   },
 };
-const HARPETH_V5: HomeDesign = {
+export const HARPETH_V5: HomeDesign = {
   ...HARPETH_V4,
   modelRevision: '5',
   exteriorAsset: {
@@ -621,7 +630,7 @@ const CURRENT_PORTFOLIO_RELEASES = new Map<HomeDesign, HomeDesign>([
   [CONAR_V1, CONAR_V5],
   [HARPETH_V1, HARPETH_V9],
   [PADDOCK_V1, PADDOCK_V4],
-  [LOCKWOOD_V1, LOCKWOOD_V5],
+  [LOCKWOOD_V1, LOCKWOOD_V6],
   [WARWICK_V1, WARWICK_V7],
 ]);
 export const PORTFOLIO_PLACEMENT_DESIGNS = ORIGINAL_PLACEMENT_DESIGNS.map(h => CURRENT_PORTFOLIO_RELEASES.get(h) ?? h);

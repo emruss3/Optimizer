@@ -103,14 +103,14 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
   gh02: BELMONT_THREE_STORY_PLAN,
   ...ESTATE_PORTFOLIO_FLOOR_PLANS,
   br01: {
-    revision: 5,
+    revision: 6,
     note: 'Original photo-informed layout. No exact Witherspoon drawing is available. The doors and rear window groups match the house mesh, including the bedroom, flex room and privacy glazing. The chimney wing stays single-story. The detached two-car side-load garage and its court are shown in the access diagram.',
     floors: [{
       label: 'Main level', shell: [...lock,[63.6,4.1,76.2,28.1]],
       accessory: [{label:'Detached two-car garage',box:[52,44,78,70],openings:[{...o('garage',49,65,78),axis:'y'}]}],
       courts: [[78,44,104,70]],
       porch: [[42.43,-4.55,49.7,-.9],[42.75,-5.93,48.9,-4.55],[42.09,36.1,46.71,38.35]],
-      openings: [o('entry',42.43,46.1,-.9),o('window',27.61,39.34,-.9),o('window',5.86,15.94,0),o('window',53.21,61.92,2.15),o('window',65.86,70.34,4.1),
+      openings: [o('entry',42.43,48.18,-.9),o('window',27.61,39.34,-.9),o('window',5.86,15.94,0),o('window',53.21,61.92,2.15),o('window',65.86,70.34,4.1),o('window',1.55,4,0),o('window',73.9,75.94,4.1),
         o('window',5.4,14.6,31),o('window',30,38.2,36.1),{...o('entry',42.6,46.2,36.1),rear:true},o('window',53.4,61.6,38.15)],
       openConnections: [['Great room','Family dining'],['Family dining','Kitchen']],
       rooms: [
@@ -315,6 +315,13 @@ export const PORTFOLIO_FLOOR_PLANS: Partial<Record<string, PortfolioFloorPlan>> 
 };
 
 export function portfolioPlanForRevision(slug: string, revision: string): PortfolioFloorPlan | undefined {
+  if (slug==='br01' && revision==='5') {
+    const plan=PORTFOLIO_FLOOR_PLANS.br01!;
+    return { ...plan, revision: 5, floors: plan.floors.map((floor,i)=>i===0
+      ? {...floor,openings:floor.openings.filter(o=>o.kind!=='window'||!([1.55,73.9].includes(o.x1)))
+        .map(o=>o.kind==='entry'&&o.x1===42.43&&o.y===-.9?{...o,x2:46.1}:o)}
+      : floor) };
+  }
   if (slug==='br02' && revision==='5') return { ...PORTFOLIO_FLOOR_PLANS.br02!, revision: 5 };
   if (slug==='fr02' && revision==='5') return { ...PORTFOLIO_FLOOR_PLANS.fr02!, revision: 5 };
   if (revision==='6' && slug==='gh01') return WARWICK_FLOOR_PLAN;

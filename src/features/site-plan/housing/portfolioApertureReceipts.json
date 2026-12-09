@@ -94,5 +94,13 @@
     "seen": 29,
     "partial": 0,
     "review": 0
+  },
+  "br01-v6": {
+    "sha256": "2f1c1d8776b9647f73ddbcddd14efc5f7689e0e819c81ef114d12236741e57ef",
+    "storyCount": 2,
+    "openingCount": 19,
+    "seen": 19,
+    "partial": 0,
+    "review": 0
   }
 }
