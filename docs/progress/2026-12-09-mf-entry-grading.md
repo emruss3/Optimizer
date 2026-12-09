@@ -63,11 +63,35 @@ Proforma always need to work in tangent."
 Release recorded: `mf_entry_grading_2026-12-09`; `fn_engine_drift()` empty. Snapshot:
 `supabase/engine_snapshots/mf_entry_grading_2026-12-09.sql`.
 
-## Open
+## Turned on (owner approval, 12-09)
 
-- Turning `mf_entry_grading.enabled` on is the owner's call.
-- Unreachable entries are reported, not yet a design-check failure. Making them one would change which plans
-  units-first accepts on 15 of 58 parcels, so it needs its own measurement and approval.
+`mf_entry_grading.enabled = true`. Checked as anon with no session override: Mt View building 1 at 620.5 ft (tied),
+building 2 flagged unreachable; 668808 has 1,813 sf without homes (15 homes).
+
+## Accessible entry as a layout rule: measured, not enabled
+
+The owner asked for the rule to be measured first. What was built (it only runs under guc `mf.entry_rule`, or
+`mf.entry_check` for report-only):
+- a design check `entry_accessible`;
+- the rule appended to `fn_mf_layout_rules()`;
+- units-first grades each candidate scheme before scoring it.
+
+Results, one try each on 58 parcels, against a report-only control (`ec2_1209`):
+- Homes went from 4,789 to 4,827, but only 2 parcels changed. Each swapped to a scheme with accessible entries and
+  more homes (408061: 69 → 76; 691065: 303 → 334).
+- Those swaps are worse plans. Units-first counts failed layout rules, so it traded the entry failure for other
+  failures. 408061 went from 1 failed check to 4 (pavement in front, open land, pavement share, usable green). 691065
+  went from 2 to 6 (parking attached, buildings facing streets, amenity, and others).
+- Entry failures went from 10 to 8. The other 8 are not fixed by any existing scheme.
+- Not enabled. A useful rule needs two things: comparison check by check rather than by count, and a layout that reacts
+  to terrain (an upper court, or placing buildings at the level of the paving they open onto), so there is a scheme
+  that actually fixes the entry.
+- A first control run (`ec_1209`) is void: the check failed on a name clash (`b`) and recorded nothing. That run was
+  inside the check's error handler and gated off, so live plans were not affected.
+
+Snapshot: `supabase/engine_snapshots/mf_entry_rule_measured_2026-12-09.sql`. Release recorded; drift empty.
+
+## Open
 - The interior test fit (floorplate) does not yet draw the non-unit strip along the buried wall; the counts already
   match, but the drawing does not.
 - The engine does not share one floor across bars of the same structure; the 3D does.
