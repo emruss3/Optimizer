@@ -5654,9 +5654,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       access,
       gapFt: routeBreak?.gapFt ?? null,
       parking: mfPlanOnSheet ? mfAccess : null,
-      site: { terrain: !!topo, measured: siteChecks && siteChecks.revision === checksRevision ? siteChecks : null },
+      site: { terrain: !!topo, ended: takeoffMeasured === takeoffBasis, measured: siteChecks && siteChecks.revision === checksRevision ? siteChecks : null },
     } : {}),
-  }), [thV3OnSheet, thV3Summary, sfV1Summary, sfSeedOnSheet, violations, displayElements.length, access, routeBreak, mfPlanOnSheet, mfAccess, topo, siteChecks, checksRevision]);
+  }), [thV3OnSheet, thV3Summary, sfV1Summary, sfSeedOnSheet, violations, displayElements.length, access, routeBreak, mfPlanOnSheet, mfAccess, topo, siteChecks, checksRevision, takeoffMeasured, takeoffBasis]);
   // the project tabs' readings, from the planner's own state (2026-12-01)
   // what the Checks tab and the Financial impact card count: the failing checks of the list, and what asks something
   // of the user beside them (warnings, engine notes to act on, a rejected solve)

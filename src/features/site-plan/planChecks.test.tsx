@@ -87,6 +87,13 @@ describe('the plan\'s one list of checks', () => {
     expect(heiman.checks.find(c => c.id === 'street.grade_max')).toMatchObject({ status: 'pass', result: '13.4%', standard: 'limit 10%', detail: 'over the limit for 100 ft, within the engine\'s allowance' });
   });
 
+  it('a townhome figure short of its minimum is a flag that says which way it runs, not a failed check', () => {
+    const th = planChecks({ engine: { tests: [{ id: 'eff.homes_per_acre', ok: false, op: '>=', kind: 'context', value: 5.8, threshold: '13.4' } as never, { id: 'street.dead_end_max', ok: true, op: '<=', kind: 'required', value: 0, threshold: '750' } as never], fails: [] } });
+    expect(th.failed).toEqual([]);
+    expect(th.checks.find(c => c.id === 'eff.homes_per_acre')).toMatchObject({ status: 'none', result: '5.8', standard: 'minimum 13.4', detail: 'a figure under its minimum: a flag, not a failed check' });
+    expect(th.checks.find(c => c.id === 'street.dead_end_max')).toMatchObject({ status: 'pass', result: '0 ft', standard: 'limit 750 ft' });
+  });
+
   it('a takeoff that reaches no building is a failing check, not a pass', () => {
     const none = planChecks({ access: onStreet, site: { terrain: true, measured: { cutCy: 900, fillCy: 400, served: 0, buildings: 32 } } });
     expect(none.failed.map(checkLine)).toEqual(['Utilities reach the buildings: 0 of 32 buildings served (a water and sewer service to each building)']);
@@ -97,6 +104,8 @@ describe('the plan\'s one list of checks', () => {
     const noTerrain = planChecks({ access: onStreet, site: { terrain: false, measured: null } });
     expect(noTerrain.checks.find(c => c.id === 'grading.plan')).toMatchObject({ status: 'none', result: 'not drawn: no terrain data on hand for this parcel' });
     expect(planChecks({ access: onStreet, site: { terrain: true, measured: null } }).checks.find(c => c.id === 'utilities.served')).toMatchObject({ status: 'none', result: 'being laid out' });
+    // a measuring that stopped without a result says so, and is no pass either
+    expect(planChecks({ access: onStreet, site: { terrain: true, ended: true, measured: null } }).checks.find(c => c.id === 'grading.plan')).toMatchObject({ status: 'none', result: 'could not be measured' });
     // street access is the one verdict: the two unknowns are not counted as passes
     expect(checksCount(noTerrain)).toBe('The 1 check passes');
   });

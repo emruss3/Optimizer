@@ -56,8 +56,9 @@ export interface PlanChecksInput {
   /** the surface parking bays traced to the street (api/mfAccess); null on a plan with none to trace */
   parking?: { evaluated?: boolean; bays: number; served: number; stallsServed: number | null; stallsStriped: number | null } | null;
   /** the graded surface of this plan revision: `terrain` false while the parcel has no terrain data (not loaded yet,
-   *  or unavailable), `measured` null while the grading is still being measured */
-  site?: { terrain: boolean; measured: { cutCy: number; fillCy: number;
+   *  or unavailable), `measured` null while the grading is still being measured, or, with `ended`, when the
+   *  measuring stopped without a result */
+  site?: { terrain: boolean; ended?: boolean; measured: { cutCy: number; fillCy: number;
     /** buildings a water and sewer service reaches; null when the plan has no graded surface to lay utilities on */
     served: number | null; buildings: number } | null } | null;
 }
@@ -128,7 +129,7 @@ function engineCheck(test: EngineTest, failed: boolean): PlanCheck {
   const over = status === 'pass' && value != null && limit != null && limit < 1e8 && !floor && value > limit;
   const overFt = num(t.ft_over_limit);
   const detail = over ? `over the limit${overFt != null && overFt > 0 ? ` for ${n(overFt)} ft` : ''}, within the engine's allowance`
-    : status === 'none' && verdict === false ? 'a figure over its limit: a flag, not a failed check'
+    : status === 'none' && verdict === false ? `a figure ${floor ? 'under its minimum' : 'over its limit'}: a flag, not a failed check`
     : typeof t.rule === 'string' ? t.rule : undefined;
   return { id: t.id, group: 'engine', label: meta?.label ?? nameOf(t.id), status, result, standard, ...(detail ? { detail } : {}) };
 }
@@ -166,7 +167,10 @@ function siteChecks(site: NonNullable<PlanChecksInput['site']>): PlanCheck[] {
     { ...utilities, status: 'none', result: 'not laid out: no terrain data on hand for this parcel' },
   ];
   const m = site.measured;
-  if (!m) return [{ ...grading, status: 'none', result: 'being measured' }, { ...utilities, status: 'none', result: 'being laid out' }];
+  // a measuring that stopped without a result does not read "being measured" for good
+  if (!m) return site.ended
+    ? [{ ...grading, status: 'none', result: 'could not be measured' }, { ...utilities, status: 'none', result: 'could not be laid out' }]
+    : [{ ...grading, status: 'none', result: 'being measured' }, { ...utilities, status: 'none', result: 'being laid out' }];
   return [
     m.cutCy > 0 || m.fillCy > 0
       ? { ...grading, status: 'pass', result: `drawn: ${n(Math.round(m.cutCy))} CY of cut, ${n(Math.round(m.fillCy))} CY of fill` }
