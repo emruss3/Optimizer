@@ -4,6 +4,7 @@ import fs from 'fs';
 import { buildMassingData } from '../../ui/massingData';
 import { buildSiteModel } from '../../render3d/siteScene';
 import { gradeMassingSite, latticeHeight, SLOPE_AWAY_M } from '../../render3d/terrain';
+import { openTopEdges } from '../../render3d/groundMeshEdges';
 
 // GRADE_DIR: where plans/ is. GRADE_OUT: where runs/<tag>/ is written (default: beside the plans).
 const DIR = process.env.GRADE_DIR ?? '/tmp/claude-0/s/875832778877/scratchpad/audit/grade';
@@ -71,6 +72,7 @@ it('measure ' + plan, () => {
   const classes: string[] = [], classIdx = new Map<string, number>();
   const owners: string[] = [];
   const T: number[] = [];       // 9 floats per tri
+  const ST: number[] = [], STC: number[] = [], steepCells: Array<number[] | undefined> = [];
   const TC: number[] = [], TO: number[] = [];
   const cells: Array<number[] | undefined> = new Array(W * H);
   const vdz = new Map<string, number[]>();      // class -> dz at up-facing vertices (z - G)
@@ -91,8 +93,16 @@ it('measure ' + plan, () => {
       const ax = a[i]!, ay = a[i + 1]!, az = a[i + 2]!, bx = a[i + 3]!, by = a[i + 4]!, bz = a[i + 5]!, cx = a[i + 6]!, cy = a[i + 7]!, cz = a[i + 8]!;
       const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay), ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az), nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
       const nl = Math.hypot(nx, ny, nz);
-      if (nl < 1e-10 || nz / nl < 0.5) continue;
+      if (nl < 1e-10 || nz / nl < 0.05) continue;
       const mnx = Math.min(ax, bx, cx), mxx = Math.max(ax, bx, cx), mny = Math.min(ay, by, cy), mxy = Math.max(ay, by, cy);
+      // a steep face that still looks up (a curb's battered face) covers what is under it, seen from above: kept apart,
+      // only to tell a point with nothing over it from one under such a face
+      if (nz / nl < 0.5) {
+        if (mxx < X0 || mnx > X1 || mxy < Y0 || mny > Y1) continue;
+        const si = ST.length / 9; ST.push(ax, ay, az, bx, by, bz, cx, cy, cz); STC.push(ci);
+        for (let j = Math.max(0, Math.floor(mny - Y0)); j <= Math.min(H - 1, Math.floor(mxy - Y0)); j++) for (let ii = Math.max(0, Math.floor(mnx - X0)); ii <= Math.min(W - 1, Math.floor(mxx - X0)); ii++) (steepCells[j * W + ii] ??= []).push(si);
+        continue;
+      }
       if (mxx < X0 || mnx > X1 || mxy < Y0 || mny > Y1) continue;
       const ti = TC.length; T.push(ax, ay, az, bx, by, bz, cx, cy, cz); TC.push(ci); TO.push(oi);
       const i0 = Math.max(0, Math.floor(mnx - X0)), i1 = Math.min(W - 1, Math.floor(mxx - X0)), j0 = Math.max(0, Math.floor(mny - Y0)), j1 = Math.min(H - 1, Math.floor(mxy - Y0));
@@ -156,7 +166,18 @@ it('measure ' + plan, () => {
   // ---- M1b: what you see (top surface) vs grading plan, on a 0.5 m grid inside the parcel; z-fight; wrong cover
   const seen = new Map<string, number[]>(), seenL = new Map<string, number[]>();
   const cover = new Map<string, number>(), fight = new Map<string, number>(), holes: XY[] = [];
-  let samples = 0;
+  let samples = 0, steepOnly = 0;
+  const steepBy = new Map<string, number>();
+  const underSteep = (x: number, y: number): boolean => {
+    const i = Math.floor(x - X0), j = Math.floor(y - Y0);
+    for (const si of steepCells[j * W + i] ?? []) {
+      const k = si * 9, ax = ST[k]!, ay = ST[k + 1]!, bx = ST[k + 3]!, by = ST[k + 4]!, cx = ST[k + 6]!, cy = ST[k + 7]!;
+      const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(d) < 1e-12) continue;
+      const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d, v = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d;
+      if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) { const c = classes[STC[si]!]!; steepBy.set(c, (steepBy.get(c) ?? 0) + 1); return true; }
+    }
+    return false;
+  };
   // T1b: the drawn ground (curbs and stoop slabs left out: they stand over the plan by design) against the plan itself,
   // and what trees and cars stand on (model.groundAt) against that drawn ground. T12: points with two or more kinds over them.
   const groundTop = (c: string) => !(/curb/.test(c) && !/verge/.test(c)) && !/^approach/.test(c);
@@ -168,6 +189,7 @@ it('measure ' + plan, () => {
     if (reg?.building) continue;
     samples++;
     const hs = hits(x, y).filter(h => !isDecor[h.c]).sort((a, b) => b.z - a.z);
+    if (!hs.length && underSteep(x, y)) { steepOnly++; continue; }
     if (!hs.length) { if (holes.length < 50) holes.push([+x.toFixed(1), +y.toFixed(1)]); cover.set(`${reg?.kind ?? 'open'} -> NOTHING`, (cover.get(`${reg?.kind ?? 'open'} -> NOTHING`) ?? 0) + 1); continue; }
     const h = hs[0]!, c = classes[h.c]!;
     const gt = hs.find(v => groundTop(classes[v.c]!));
@@ -188,7 +210,7 @@ it('measure ' + plan, () => {
       vsLattice_over1in_pct: +(100 * l.filter(v => Math.abs(v - medL) > .0254).length / l.length).toFixed(1) }];
   }));
   R.M1b_zfight = Object.fromEntries([...fight].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, { n, area_sf: Math.round(n * 0.25 * 10.7639) }]));
-  R.M1b_holes = { n: [...cover].filter(([k]) => k.endsWith('NOTHING')).reduce((s, [, n]) => s + n, 0), first: holes.slice(0, 10) };
+  R.M1b_holes = { n: [...cover].filter(([k]) => k.endsWith('NOTHING')).reduce((s, [, n]) => s + n, 0) + steepOnly, open: [...cover].filter(([k]) => k.endsWith('NOTHING')).reduce((s, [, n]) => s + n, 0), underSteepFace: steepOnly, underSteepBy: Object.fromEntries([...steepBy].sort((a, b) => b[1] - a[1])), first: holes.slice(0, 10) };
   const spread = (a: number[]) => { const abs = a.map(Math.abs); return { n: a.length, signedMed: +(q(a, .5) * IN).toFixed(2), med: +(q(abs, .5) * IN).toFixed(2), p90: +(q(abs, .9) * IN).toFixed(1), p99: +(q(abs, .99) * IN).toFixed(1), max: +(q(abs, 1) * IN).toFixed(1),
     over1in_pct: a.length ? +(100 * abs.filter(v => v > .0254).length / a.length).toFixed(1) : null, over6in_pct: a.length ? +(100 * abs.filter(v => v > .1524).length / a.length).toFixed(1) : null }; };
   R.T1b_drawnVsGrade_in = spread(drawn);
@@ -384,6 +406,62 @@ it('measure ' + plan, () => {
     }
     R.M6_slopeAway = { buildingPairsWithin20ft: pairs, withDifferentPads: pairsDiff, worstPadDiff_ft: +(worst * FT).toFixed(1), examples: list };
   }
+  // ---- T13: the plan's lines as drawn. Curbs at their own line, the rings pads were levelled on, retaining walls.
+  { const groundOnly = (c: string) => !groundTop(c);
+    const along = (path: number[][], each: (x: number, y: number, ox: number, oy: number) => void, step = 0.5) => {
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1]!, b = path[i]!, len = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!); if (len < 0.3) continue;
+        const ux = (b[0]! - a[0]!) / len, uy = (b[1]! - a[1]!) / len, n = Math.max(1, Math.floor(len / step));
+        for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; each(a[0]! + (b[0]! - a[0]!) * t, a[1]! + (b[1]! - a[1]!) * t, uy, -ux); }
+      }
+    };
+    // curbs: the paving is on the line's left, so the curb stands on its right
+    const curbBy = new Map<string, { overEdge: number[]; planStep: number[]; overPlanBehind: number[]; n: number; none: number }>();
+    for (const c of data.curbs) {
+      const key = /street/.test(c.kind) ? 'street' : 'court or drive';
+      const r = curbBy.get(key) ?? { overEdge: [], planStep: [], overPlanBehind: [], n: 0, none: 0 }; curbBy.set(key, r);
+      along(c.path as number[][], (x, y, ox, oy) => {
+        if (!inParcel(x, y)) return;
+        r.n++;
+        let zc: number | null = null;
+        for (const d of [0.06, 0.09, 0.12]) for (const h of hits(x + ox * d, y + oy * d)) if (isCurb(classes[h.c]!) && (zc == null || h.z > zc)) zc = h.z;
+        if (zc == null) { r.none++; return; }
+        const edge = G(x - ox * 0.02, y - oy * 0.02), behind = G(x + ox * 0.02, y + oy * 0.02);
+        r.overEdge.push(zc - edge); r.planStep.push(behind - edge); r.overPlanBehind.push(zc - behind);
+      });
+    }
+    R.T13_curbs = Object.fromEntries([...curbBy].map(([k, r]) => [k, { stations: r.n, withoutCurb: r.none, topOverPavingEdge_in: stats(r.overEdge, IN), planStep_in: stats(r.planStep, IN), topOverPlanBehind_in: stats(r.overPlanBehind, IN) }]));
+    // pad rings: the step drawn across the ring against the plan's own step there (read 3/4 in to each side)
+    const padStep: number[] = [], padOff: number[] = [], padFlatDrawn: number[] = [];
+    for (const [, ring] of grade.padRings ?? []) along([...ring, ring[0]!], (x, y, ox, oy) => {
+      if (!inParcel(x, y)) return;
+      const a = top(x - ox * 0.02, y - oy * 0.02, groundOnly), b = top(x + ox * 0.02, y + oy * 0.02, groundOnly);
+      if (!a || !b) return;
+      const plan = G(x + ox * 0.02, y + oy * 0.02) - G(x - ox * 0.02, y - oy * 0.02), drawn = b.z - a.z;
+      if (Math.abs(plan) > 0.0254) { padStep.push(plan); padOff.push(drawn - plan); } else padFlatDrawn.push(Math.abs(drawn));
+    });
+    R.T13_padRings = { steppedStations: padStep.length, planStep_in: stats(padStep, IN), drawnLessPlan_in: stats(padOff, IN), offOver1in_pct: padOff.length ? +(100 * padOff.filter(v => Math.abs(v) > 0.0254).length / padOff.length).toFixed(1) : null,
+      flatStations: padFlatDrawn.length, flatDrawnStep_in: stats(padFlatDrawn, IN) };
+    // walls: the ground drawn within 3 ft of each wall against the plan, and the step drawn across the wall against the
+    // plan's (read 20 in to each side, where the grading found the wall)
+    const nearOff: number[] = [], wallOff: number[] = [], wallPlan: number[] = [];
+    for (const w of grade.walls ?? []) {
+      if (w.path.length < 2 || w.topM - w.bottomM < 0.2) continue;
+      along(w.path as unknown as number[][], (x, y, ox, oy) => {
+        for (const d of [-0.9, -0.6, -0.3, -0.1, 0.1, 0.3, 0.6, 0.9]) { const h = top(x + ox * d, y + oy * d, groundOnly); if (h) nearOff.push(Math.abs(h.z - G(x + ox * d, y + oy * d))); }
+        // (the drawn top where the plan is read: the plan's step lies anywhere within 20 in of the wall's line)
+        const a = top(x - ox * 0.5, y - oy * 0.5, groundOnly), b = top(x + ox * 0.5, y + oy * 0.5, groundOnly);
+        if (a && b) { const plan = G(x + ox * 0.5, y + oy * 0.5) - G(x - ox * 0.5, y - oy * 0.5); wallPlan.push(plan); wallOff.push(b.z - a.z - plan); }
+      });
+    }
+    const gs = (model as any).groundStats?.triangles ?? {};
+    R.T13_walls = { walls: (grade.walls ?? []).filter(w => w.path.length >= 2 && w.topM - w.bottomM >= 0.2).length, nearGroundOff_in: stats(nearOff, IN), stepPlan_in: stats(wallPlan, IN), stepDrawnLessPlan_in: stats(wallOff, IN),
+      faceTriangles: { retaining: Object.entries(gs).filter(([k]) => k.startsWith('retaining|')).reduce((t, [, v]) => t + (v as number), 0), plinth: Object.entries(gs).filter(([k]) => k.startsWith('plinth|')).reduce((t, [, v]) => t + (v as number), 0) } };
+  }
+  // the 3D edge check (render3d/groundMeshEdges) on the mesh the scene drew: a slit the open-edge count cannot see.
+  // Regions the mesh cuts out and something else draws (a curb's top, a graded walk, a slab) are excused.
+  { const gm = (model as any).groundMesh as { mesh: any; regions: Array<{ emit?: boolean }> } | null;
+    if (gm) { const e = openTopEdges(gm.mesh, (x, y) => gm.regions[gm.mesh.finishAt(x, y)]?.emit === false); R.T12_slits = { ...e, examples: e.examples.slice(0, 4) }; } }
   const OUT = process.env.TAG ? `${OUT_DIR}/runs/${process.env.TAG}` : OUT_DIR;
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(`${OUT}/m_${plan}_${LOOK}.json`, JSON.stringify(R, null, 1));

@@ -109,13 +109,33 @@ for p in order:
         m=g.get('mesh')
         if m: out.append(f"| {short(p)} | {L}, the one mesh | {m['triangles']:,} | {'; '.join(f'{k} {round(v)}' for k,v in m['ms'].items())} | | | plan reads {m['planReads']:,}; cells {m['cells']:,}; open edges {m['openEdges']}; steps the plan does not explain {m['unexplainedSteps']} |")
 out.append('\n### T12. Ground drawn more than once (two or more kinds over the same point, at any height), and gaps\n')
-out.append('| Plan | look | drawn more than once | share of the parcel outside buildings | largest pairs | points with nothing drawn | open mesh edges |\n|---|---|---|---|---|---|---|')
+out.append('| Plan | look | drawn more than once | share of the parcel outside buildings | largest pairs | points with nothing drawn | of those, under a steep face that looks up (a curb\'s face) | open mesh edges | slits in 3D (count, ft, worst) |\n|---|---|---|---|---|---|---|---|---|')
 for p in order:
     for l,L in LOOKS:
         r=R[(p,l)]; t=r.get('T12_twice')
         if not t: continue
         m=(r.get('T11_groundStats') or {}).get('mesh')
         pairs='; '.join(f"{k.replace('|',':')} {v:,} sf" for k,v in list(t['pairs'].items())[:3])
-        out.append(f"| {short(p)} | {L} | {t['area_sf']:,} sf | {t['share_pct']}% | {pairs} | {r['M1b_holes']['n']} | {m['openEdges'] if m else '-'} |")
+        out.append(f"| {short(p)} | {L} | {t['area_sf']:,} sf | {t['share_pct']}% | {pairs} | {r['M1b_holes']['n']} | {r['M1b_holes'].get('underSteepFace','-')}{(' (' + ', '.join(f'{k} {v}' for k,v in list(r['M1b_holes'].get('underSteepBy',{}).items())[:3]) + ')') if r['M1b_holes'].get('underSteepBy') else ''} | {m['openEdges'] if m else '-'} | {(str(r['T12_slits']['open']) + ', ' + str(r['T12_slits']['openFt']) + ' ft, ' + str(r['T12_slits']['worstIn']) + ' in') if r.get('T12_slits') else '-'} |")
+# Rows added with step 6: the plan's lines as drawn
+f3=lambda a: f"{a.get('p05')} / {a.get('med')} / {a.get('p95')}" if a and a.get('n') else '-'
+out.append("\n### T13. Lines: each curb at its own line, the rings pads were levelled on, retaining walls (Illustrated look)\n")
+out.append('| Plan | curb kind | stations | without a curb | curb top over its paving edge (p05 / median / p95) | the plan\'s own step at the line | curb top over the plan behind the line |\n|---|---|---|---|---|---|---|')
+for p in order:
+    r=R[(p,'rendering')]
+    for k,c in (r.get('T13_curbs') or {}).items():
+        out.append(f"| {short(p)} | {k} | {c['stations']} | {c['withoutCurb']} | {f3(c['topOverPavingEdge_in'])} in | {f3(c['planStep_in'])} in | {f3(c['topOverPlanBehind_in'])} in |")
+out.append('\n| Plan | pad ring stations where the plan steps over 1 in | the plan\'s step there | drawn less plan (p05 / median / p95) | off by >1 in | stations where the plan does not step: drawn step p95 / max |\n|---|---|---|---|---|---|')
+for p in order:
+    t=R[(p,'rendering')].get('T13_padRings')
+    if not t: continue
+    fl=t['flatDrawnStep_in']
+    out.append(f"| {short(p)} | {t['steppedStations']} | {f3(t['planStep_in'])} in | {f3(t['drawnLessPlan_in'])} in | {t['offOver1in_pct']}% | {fl.get('p95','-')} / {fl.get('max','-')} in |")
+out.append('\n| Plan | walls drawn | ground within 3 ft of a wall, off the plan: median / p95 / worst | the plan\'s step across the wall (20 in each side) | drawn step less plan (p05 / median / p95) | wall face / pad edge triangles |\n|---|---|---|---|---|---|')
+for p in order:
+    t=R[(p,'rendering')].get('T13_walls')
+    if not t: continue
+    n=t['nearGroundOff_in']
+    out.append(f"| {short(p)} | {t['walls']} | {n.get('med','-')} / {n.get('p95','-')} / {n.get('max','-')} in | {f3(t['stepPlan_in'])} in | {f3(t['stepDrawnLessPlan_in'])} in | {t['faceTriangles']['retaining']:,} / {t['faceTriangles']['plinth']:,} |")
 open(f'{D}/tables.md','w').write('\n'.join(out)+'\n')
 print(len(out),'lines')
