@@ -158,7 +158,7 @@ export function buildMassingData(
 ): {
   polygons: MassingPolygon[];
   extent: number;
-  groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number; envelope?: true }>;
+  groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number; envelope?: true; parcelLine?: true }>;
   contextPolygons: MassingPolygon[];
   /** Street-tree positions in the same centred local frame */
   trees: Array<{ position: [number, number]; radiusM?: number }>;
@@ -330,10 +330,12 @@ export function buildMassingData(
   })();
 
   // Parcel + envelope outlines on the ground plane, in the SAME centred frame
-  const groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number; envelope?: true }> = [];
+  const groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number; envelope?: true; parcelLine?: true }> = [];
   const toLocal = (ring: number[][]) => ring.map(p => [...m(p), 0.05]);
   if (ground?.parcelRing && ground.parcelRing.length >= 4) {
-    groundPaths.push({ path: toLocal(ground.parcelRing), color: [71, 85, 105, 255], widthM: 0.9 });
+    // a thin dark line, drawn only with Plan lines on: at 3 ft wide in slate it read as a blue band beside the sidewalk
+    // (live 3D audit, 12-10; owner, 12-09: "We don't need the orange or blue in the 3d view")
+    groundPaths.push({ path: toLocal(ground.parcelRing), color: [58, 58, 58, 255], widthM: 0.3, parcelLine: true });
   }
   if (ground?.envelopeRing && ground.envelopeRing.length >= 4) {
     groundPaths.push({ path: toLocal(ground.envelopeRing), color: [37, 99, 235, 200], widthM: 0.5, envelope: true });
