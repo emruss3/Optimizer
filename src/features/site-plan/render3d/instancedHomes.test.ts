@@ -2,7 +2,7 @@
  * Catalog homes are merged by material and instanced (3D audit, 12-10; owner, 12-10: "make the 3d model faster,
  * cleaner"): 38 homes were 16,623 draws, each placement a copy of a model file of a thousand small meshes.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { instancePortfolioMesh, mergePortfolioMesh, orientPortfolioMesh, portfolioPlacementMatrix, type PlacedExterior } from './portfolioExteriorMesh';
 
@@ -84,6 +84,27 @@ describe('catalog homes as instances', () => {
         expect(Math.abs(got.max[axis] - want.max[axis])).toBeLessThan(0.01);
       }
     });
+  });
+
+  it('still draws a model whose pieces of one material will not join', () => {
+    // one attribute stored two ways in the same file: texture coordinates as floats on one piece, as shorts on the other
+    const scene = new THREE.Group(), material = new THREE.MeshStandardMaterial();
+    const floats = new THREE.BoxGeometry(1, 1, 1), shorts = new THREE.BoxGeometry(2, 1, 1);
+    shorts.setAttribute('uv', new THREE.BufferAttribute(new Uint16Array(shorts.getAttribute('uv').count * 2), 2, true));
+    scene.add(new THREE.Mesh(floats, material), new THREE.Mesh(shorts, material));
+    const refusal = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const pieces = mergePortfolioMesh(scene);
+      expect(refusal).toHaveBeenCalled();
+      // apart, but both there: a copied model drew this file, and so does the instanced one
+      expect(pieces).toHaveLength(2);
+      expect(pieces.every(piece => piece.material === material)).toBe(true);
+      expect(pieces.reduce((n, piece) => n + triangles(piece.geometry), 0)).toBe(triangles(floats) + triangles(shorts));
+      const homes = instancePortfolioMesh(pieces, placements.map((at, i) => portfolioPlacementMatrix(at, pad(i))));
+      expect(homes.children.map(m => (m as THREE.InstancedMesh).count)).toEqual([placements.length, placements.length]);
+    } finally {
+      refusal.mockRestore();
+    }
   });
 
   it('keeps a mirrored piece facing out', () => {

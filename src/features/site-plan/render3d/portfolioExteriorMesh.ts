@@ -54,7 +54,7 @@ export function mergePortfolioMesh(source: THREE.Object3D): ExteriorPiece[] {
   const groups = new Map<unknown, { like: THREE.Mesh; parts: THREE.BufferGeometry[] }>();
   source.traverse(o => {
     if (!(o instanceof THREE.Mesh) || !o.geometry?.getAttribute('position') || !seen(o)) return;
-    let g: THREE.BufferGeometry = o.geometry.clone();
+    const g: THREE.BufferGeometry = o.geometry.clone();
     g.morphAttributes = {};
     g.applyMatrix4(o.matrixWorld);
     // a mirrored node turns its faces inside out; put the winding back
@@ -71,6 +71,8 @@ export function mergePortfolioMesh(source: THREE.Object3D): ExteriorPiece[] {
     else groups.set(key, { like: o, parts: [g] });
   });
   const pieces: ExteriorPiece[] = [];
+  const pieceOf = (like: THREE.Mesh, geometry: THREE.BufferGeometry): ExteriorPiece =>
+    ({ geometry, material: like.material, castShadow: like.castShadow, receiveShadow: like.receiveShadow, noOcclusion: !!like.userData.noOcclusion });
   for (const { like, parts } of groups.values()) {
     let geometry = parts[0]!;
     if (parts.length > 1) {
@@ -87,10 +89,12 @@ export function mergePortfolioMesh(source: THREE.Object3D): ExteriorPiece[] {
         return h;
       });
       const merged = mergeGeometries(ready, false);
-      if (!merged) throw new Error('A catalog model has pieces of one material that cannot be joined.');
+      // Pieces that will not join (one attribute stored two ways in the same file) stay apart: more draws for that
+      // material, but the home is drawn. A copied model drew every file that loaded, and so must this.
+      if (!merged) { for (const g of ready) pieces.push(pieceOf(like, g)); continue; }
       geometry = merged;
     }
-    pieces.push({ geometry, material: like.material, castShadow: like.castShadow, receiveShadow: like.receiveShadow, noOcclusion: !!like.userData.noOcclusion });
+    pieces.push(pieceOf(like, geometry));
   }
   return pieces;
 }
