@@ -561,16 +561,18 @@ export function curbAndGutter(path: ReadonlyArray<readonly number[]>, heights: {
     const a = pts[i]!, b = pts[(i + 1) % n]!, length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     return [(b[1] - a[1]) / length, -(b[0] - a[0]) / length] as [number, number];
   });
-  // at a corner the section runs along the mitre, so the two edges' curbs meet in one line; a hairpin is cut square
+  // at a corner the section runs along the mitre, so the two edges' curbs meet in one line; at a hairpin, and at the
+  // line's two ends, each edge is cut square to itself (one shared direction at a hairpin twisted the edge before it
+  // across its own line: the wedge island at 451 Ponder Pl lost the curb down one side)
   const mitre = pts.map((_, i) => {
     const before = closed || i > 0 ? out[(i + edges - 1) % edges] : undefined, after = closed || i < edges ? out[i % edges] : undefined;
-    if (!before || !after) return (before ?? after)!;
+    if (!before || !after) return null;
     const k = 1 + before[0] * after[0] + before[1] * after[1];
-    return k < 0.3 ? after : [(before[0] + after[0]) / k, (before[1] + after[1]) / k] as [number, number];
+    return k < 0.3 ? null : [(before[0] + after[0]) / k, (before[1] + after[1]) / k] as [number, number];
   });
   const curb = new Faces(true);
   for (let i = 0; i < edges; i++) {
-    const a = pts[i]!, b = pts[(i + 1) % n]!, ma = mitre[i]!, mb = mitre[(i + 1) % n]!;
+    const a = pts[i]!, b = pts[(i + 1) % n]!, ma = mitre[i] ?? out[i]!, mb = mitre[(i + 1) % n] ?? out[i]!;
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const div = Math.max(1, Math.ceil(length / 1.25));
     const p = (s: number, d: number, z: number): XYZ => [
@@ -585,6 +587,41 @@ export function curbAndGutter(path: ReadonlyArray<readonly number[]>, heights: {
     }
   }
   return curb.done();
+}
+
+/**
+ * The ground a curb on `path` is laid over, read from `heightAt`: under the gutter pan the paving's own, and for the
+ * face, top and back, which stand just outside the paving, the paving's at its edge. The ground beside a paved edge is
+ * not the paving's: a bank, a wall, a building's apron, the court's plane beside a drive that ramps down to the street
+ * (the Dec 8 Meharry drive, cut into the hill: its curb stood up to 51 in over the paving along the building and 15 in
+ * under it on the downhill side; 1023 21st Ave N: 1.7 in over the entry drive at the street).
+ */
+export function curbSeat(path: ReadonlyArray<readonly number[]>, heightAt: (x: number, y: number) => number): (x: number, y: number) => number {
+  // read this far inside the paving's edge, and this far short of a corner or an end of the line, m
+  const inside = 0.03;
+  const edges = path.slice(1).flatMap((b, i) => {
+    const a = path[i]!, ax = a[0] ?? 0, ay = a[1] ?? 0, dx = (b[0] ?? 0) - ax, dy = (b[1] ?? 0) - ay, length = Math.hypot(dx, dy);
+    if (length < 1e-4) return [];
+    const bx = ax + dx, by = ay + dy;
+    // the unit normal toward the paving, which is on the line's left
+    return [{ ax, ay, dx, dy, length, nx: -dy / length, ny: dx / length, x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0: Math.min(ay, by), y1: Math.max(ay, by) }];
+  });
+  return (x, y) => {
+    let best = Infinity, at: [number, number] | null = null;
+    for (const e of edges) {
+      const gx = Math.max(e.x0 - x, 0, x - e.x1), gy = Math.max(e.y0 - y, 0, y - e.y1);
+      if (gx * gx + gy * gy >= best) continue;
+      const t = Math.max(0, Math.min(1, ((x - e.ax) * e.dx + (y - e.ay) * e.dy) / (e.length * e.length)));
+      const d = (x - e.ax - e.dx * t) ** 2 + (y - e.ay - e.dy * t) ** 2;
+      if (d >= best) continue;
+      best = d;
+      // on the paving, as far in as the edge is read: its own ground
+      if ((x - e.ax) * e.nx + (y - e.ay) * e.ny >= inside - 1e-6) { at = null; continue; }
+      const short = Math.min(0.5, inside / e.length), s = Math.max(short, Math.min(1 - short, t));
+      at = [e.ax + e.dx * s + e.nx * inside, e.ay + e.dy * s + e.ny * inside];
+    }
+    return at ? heightAt(at[0], at[1]) : heightAt(x, y);
+  };
 }
 
 

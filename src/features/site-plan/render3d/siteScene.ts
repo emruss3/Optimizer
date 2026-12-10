@@ -31,7 +31,7 @@ import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePl
 import { COURT_PAVEMENT, drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
 import { GROUND } from './groundLayers';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
-import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
+import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, curbSeat, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
 // ez-tree carries its bark and leaf pictures inside it (about 4 MB): it is fetched only when a model
@@ -966,8 +966,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   if (grade) for (const [id, z] of grade.pads) seat.set(`building:${id}`, z);
   const put = (key: string, g: THREE.BufferGeometry | null, color: readonly number[], worldZ = false, poolRing?: number[][], walkSurface = false,
     finishedAt?: (x: number, y: number) => number,
-    /** The extent of the paving this piece edges: it is laid over the ground the way that paving is. */
-    laidWith?: { x0: number; x1: number; y0: number; y1: number }) => {
+    /** A curb: the extent of the paving it edges, so it is laid over the ground the way that paving is, and the height
+     *  it stands on, read at that paving's edge instead of from the ground beside it (streetDetails curbSeat). */
+    laidWith?: { box?: { x0: number; x1: number; y0: number; y1: number } | undefined; seat: (heightAt: (x: number, y: number) => number) => (x: number, y: number) => number }) => {
     if (!g) return;
     const list = bins.get(key) ?? [];
     let painted = paint(g.index ? g.toNonIndexed() : g, linear(color));
@@ -979,7 +980,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       if (tie && /^(pavement:|walk:|walk-joints:|driveway:|curb:|stripe)/.test(owner)) {
         painted.computeBoundingBox();
         const box = painted.boundingBox;
-        const b = laidWith ?? (box && { x0: box.min.x, x1: box.max.x, y0: box.min.y, y1: box.max.y });
+        const b = laidWith?.box ?? (box && { x0: box.min.x, x1: box.max.x, y0: box.min.y, y1: box.max.y });
         contact = !!b && tie.drives.some(d => b.x1 >= Math.min(d.from[0], d.to[0])-6 && b.x0 <= Math.max(d.from[0], d.to[0])+6
           && b.y1 >= Math.min(d.from[1], d.to[1])-6 && b.y0 <= Math.max(d.from[1], d.to[1])+6);
       }
@@ -992,10 +993,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
           return z == null ? laid.heightAt(x, y) : z - .13;
         },
       } : null;
-      const placed = finishedAt ? drape(painted, { ...laid, heightAt: finishedAt }, contact ? FRONTAGE_GRID_M : 3, true)
+      // only where a piece takes the ground's exact height: the shared lattice has no step at a paved edge to read past
+      const seated = (heightAt: (x: number, y: number) => number) => laidWith ? laidWith.seat(heightAt) : heightAt;
+      const placed = finishedAt ? drape(painted, { ...laid, heightAt: seated(finishedAt) }, contact ? FRONTAGE_GRID_M : 3, true)
         : dz != null ? lift(painted, dz)
         : road ? drape(painted, road, 1.5, true)
-        : contact ? drape(painted, laid, FRONTAGE_GRID_M, true)
+        : contact ? drape(painted, laidWith ? { ...laid, heightAt: seated((x, y) => laid.heightAt(x, y)) } : laid, FRONTAGE_GRID_M, true)
         : drape(painted, laid, lattice);
       painted.dispose();
       painted = placed;
@@ -1606,7 +1609,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     owner = `curb:${c.id}`;
     const finish = courtIds.has(c.paving) ? courtAt : undefined;
     put('concrete|solid', curbAndGutter(c.path, { road: finish ? 0 : pavingTop(c.kind), back: parcelLawnZ }), [206, 198, 183, 255],
-      false, undefined, false, finish, curbedPaving.get(c.paving));
+      false, undefined, false, finish, { box: curbedPaving.get(c.paving), seat: heightAt => curbSeat(c.path, heightAt) });
   }
   if (opts.flatDisplayGround && opts.displayStreetFinish && real) {
     owner = 'display:curb';
