@@ -18,7 +18,7 @@ with context as materialized (
       st_makeenvelope(-70,-225,75,-157.7,2274),
       st_makeenvelope(-64,-158.7,3.3,-225+26900/67.3-145+67.3,2274)
     ),theta),ox,oy) building,
-    st_makeenvelope(-101,-12,34,316,2274) deck,
+    st_makeenvelope(-101,-21,34,316,2274) deck,
     st_makeenvelope(6,132,30,306,2274) ramp,
     st_makeenvelope(26,-152,151,-92,2274) green,
     st_makeenvelope(-78,291,34,339,2274) turnout,
@@ -71,8 +71,8 @@ with context as materialized (
   -- derived parking claim. A later vehicle-turn and accessibility check is required.
   select s.*, b.stall deck_bays,
     reservations.areas no_park,
-    st_union(st_makeenvelope(-80,-10,-56,316,2274),st_union(
-      st_makeenvelope(-18,-10,6,316,2274),st_union(st_makeenvelope(-80,-10,6,15,2274),
+    st_union(st_makeenvelope(-80,-19,-56,316,2274),st_union(
+      st_makeenvelope(-18,-19,6,316,2274),st_union(st_makeenvelope(-80,-19,6,6,2274),
       st_union(st_makeenvelope(-80,291,30,316,2274),turnout)))) deck_aisle
   from surface s cross join lateral (
     select st_union(st_makeenvelope(-36,81,-24,99,2274),st_union(
@@ -81,7 +81,7 @@ with context as materialized (
     select st_collect(q.stall) stall from (
       select st_makeenvelope(x.lo, y, x.hi, y+9,2274) stall
       from (values (-98,-80),(-56,-38),(-36,-18),(6,24)) x(lo,hi)
-      cross join generate_series(15,282,9) y
+      cross join generate_series(6,282,9) y
     ) q where st_area(st_intersection(q.stall,reservations.areas)) < 0.01
        and st_area(st_intersection(q.stall,s.ramp)) < 0.01
   ) b
@@ -112,8 +112,8 @@ with context as materialized (
   (-51.5,306.0,90.0,180.0,'apron_to_west_aisle',false),
   (-51.5,287.0,90.0,180.0,'northwest',false),
   (-22.5,287.0,0.0,90.0,'northeast',false),
-  (-51.5,19.0,180.0,270.0,'southwest',false),
-  (-22.5,19.0,270.0,360.0,'southeast',false)
+  (-51.5,10.0,180.0,270.0,'southwest',false),
+  (-22.5,10.0,270.0,360.0,'southeast',false)
 ), sweeps as materialized (
   -- A sampled passenger vehicle, not a certified design vehicle. Use the
   -- 18.5 x 7 ft body and an assumed 16.5 ft rear-axle radius consistently.
@@ -122,47 +122,71 @@ with context as materialized (
       x+16.5*cos(a),y+16.5*sin(a)) vehicle
   from motion m cross join generate_series(0,90) i,
   lateral (select radians(start_deg+i*(end_deg-start_deg)/90) a) phi
+), banks as materialized (
+  select grade.*,
+    (select st_union(st_rotate(st_translate(s.geom,-ox,-oy),-theta))
+      from st_dump(surface_bays) s cross join lateral (select st_rotate(st_translate(st_centroid(s.geom),-ox,-oy),-theta) c) p
+      where st_y(c) between 117 and 122 and st_x(c) between -50 and -10) surface_reserve,
+    array[st_makeenvelope(-36,51,-18,78,2274),st_makeenvelope(-36,105,-18,132,2274)] garage_reserves
+  from grade
+), pairs as materialized (
+  select b.*, st_xmin(surface_reserve) x,st_ymin(surface_reserve) y from banks b
+), study as materialized (
+  select p.*, st_collect(array[st_makeenvelope(x,y,x+8,y+18,2274),st_makeenvelope(x+16,y,x+24,y+18,2274),
+      st_makeenvelope(x+27,y,x+35,y+18,2274)]) new_surface_spaces,
+    st_collect(array[st_makeenvelope(x+8,y,x+16,y+18,2274),st_makeenvelope(x+35,y,x+40,y+18,2274)]) new_surface_access_aisles,
+    st_collect(array[
+      st_makeenvelope(-36,51,-18,59,2274),st_makeenvelope(-36,67,-18,75,2274),
+      st_makeenvelope(-36,105,-18,113,2274),st_makeenvelope(-36,118,-18,126,2274)
+    ]) new_garage_spaces,
+    st_collect(array[st_makeenvelope(-36,59,-18,67,2274),st_makeenvelope(-36,113,-18,118,2274)]) new_garage_access_aisles
+  from pairs p
+) , converted as materialized (
+select *,
+  st_collect(
+    (select st_collect(s.geom) from st_dump(surface_bays) s where st_area(st_intersection(
+      s.geom,st_translate(st_rotate(surface_reserve,theta),ox,oy)))<1),
+    st_translate(st_rotate(new_surface_spaces,theta),ox,oy)
+  ) converted_surface,
+  st_collect(
+    (select st_collect(d.geom) from st_dump(deck_bays) d where not exists(
+      select 1 from unnest(garage_reserves) r where st_area(st_intersection(d.geom,r))>1)),
+    new_garage_spaces
+  ) converted_garage,
+  st_translate(st_rotate(new_surface_access_aisles,theta),ox,oy) surface_access_aisles
+from study
+), tally as materialized (
+select *,
+  st_numgeometries(st_collectionextract(converted_surface,3)) converted_surface_n,
+  st_numgeometries(st_collectionextract(converted_garage,3)) converted_garage_n
+from converted
+), tested as materialized (
+select *, graded || jsonb_build_object('metrics',graded->'metrics'||jsonb_build_object('stalls',converted_surface_n+converted_garage_n),
+  'parking',graded->'parking'||jsonb_build_object('stalls',converted_surface_n+converted_garage_n,
+    'bays',jsonb_build_array(jsonb_build_object('stalls',converted_surface_n,
+      'geom_2274',st_asgeojson(st_collectionextract(converted_surface,3))::jsonb)))
+) scheme from tally
 )
-select surface_n,garage_n,surface_n+garage_n site_stalls, (draft_plan#>>'{metrics,gsf}')::numeric residential_gsf,
-  st_covers(parcel,deck_world) deck_within_parcel,
-  st_covers(parcel,st_union(ramp_world,entry_apron)) ramp_within_parcel,
-  round(st_area(st_intersection(entry_apron,building))::numeric,1) apron_overlap_sf,
-  round(st_distance(surface_lane,ramp_top)::numeric,1) ramp_top_gap_ft,
-  round(st_area(st_intersection(ramp_world,building))::numeric,1) ramp_building_overlap_sf,
-  round(st_distance(st_endpoint(ramp_line),deck_aisle)::numeric,1) ramp_lower_aisle_gap_ft,
-  st_covers(deck,deck_bays) all_garage_stalls_inside_slab,
-  round(st_area(st_intersection(st_unaryunion(deck_bays),deck_aisle))::numeric,1) garage_stall_aisle_overlap_sf,
-  round(st_area(st_intersection(green_world,st_union(building,st_union(outside_drives,surface_bays))))::numeric,1) courtyard_conflict_sf,
-  round(100.0*(st_area(st_union(outside_drives,surface_bays))/st_area(parcel))::numeric,2) paved_pct,
-  round(100.0*(st_area(st_difference(parcel,st_union(building,st_union(outside_drives,surface_bays))))/st_area(parcel))::numeric,2) open_pct,
-  round((100*( (plane->>'z0_ft')::float8 + (plane->>'dzdx')::float8*(st_x(ramp_top)-(plane->>'x0')::float8)
-          + (plane->>'dzdy')::float8*(st_y(ramp_top)-(plane->>'y0')::float8) - deck_z)
-          /st_length(ramp_line))::numeric,2) modeled_ramp_grade_pct,
-  round((min_terrain_z-deck_z)::numeric,1) min_existing_ground_above_deck_floor_ft,
-  round(st_area(deck_world)::numeric) garage_slab_sf,
-  (draft_plan#>>'{metrics,stalls_required}')::int ratio_basis_stall_target,
-  (select count(*) from st_dump(surface_bays) s where exists (
-    select 1 from st_dumpsegments(s.geom) e where st_length(e.geom) between 8.8 and 9.2
-      and st_coveredby(e.geom,st_buffer(surface_lane,0.15))
-  )) surface_stalls_opening_to_street_network,
-  (select count(*) from st_dump(deck_bays) s where exists (
-    select 1 from st_dumpsegments(s.geom) e where st_length(e.geom) between 8.8 and 9.2
-      and st_coveredby(e.geom,st_buffer(deck_aisle,0.15))
-  )) garage_stalls_opening_to_aisle,
-  (select jsonb_object_agg(path_name,overlap) from (
-    select path_name, round(max(st_area(st_difference(case when is_upper then
+select converted_surface_n,converted_garage_n,converted_surface_n+converted_garage_n counted_supply,
+  (scheme#>>'{metrics,stalls_required}')::int ratio_basis_stall_target,round(st_area(deck_world)::numeric) lower_slab_sf,
+  st_numgeometries(new_surface_spaces) planned_accessible_surface,
+  st_numgeometries(new_garage_spaces) planned_accessible_garage,
+  round(st_area(st_intersection(surface_access_aisles,st_unaryunion(converted_surface)))::numeric,2) access_surface_stall_overlap_sf,
+  round(st_area(st_intersection(new_garage_access_aisles,st_unaryunion(converted_garage)))::numeric,2) access_structure_stall_overlap_sf,
+  round(100*(st_area(st_union(outside_drives,st_union(st_unaryunion(converted_surface),surface_access_aisles)))/st_area(parcel))::numeric,2) exterior_paving_pct,
+  round(st_area(st_intersection(st_unaryunion(converted_garage),deck_aisle))::numeric,2) converted_deck_overlap_sf,
+  (select jsonb_object_agg(path_name,overshoot) from (
+    select path_name,round(max(st_area(st_difference(case when is_upper then
       st_translate(st_rotate(vehicle,theta),ox,oy) else vehicle end,
-      case when is_upper then outside_drives else st_union(ramp,deck_aisle) end)))::numeric,3) overlap
+      case when is_upper then outside_drives else st_union(ramp,deck_aisle) end)))::numeric,3) overshoot
     from sweeps group by path_name
-  ) samples) vehicle_area_outside_lane_sf,
+  ) v) vehicle_area_outside_lane_sf,
   (select jsonb_object_agg(path_name,overlap) from (
-    select path_name, round(max(st_area(st_intersection(case when is_upper then
+    select path_name,round(max(st_area(st_intersection(case when is_upper then
       st_translate(st_rotate(vehicle,theta),ox,oy) else vehicle end,
-      case when is_upper then st_unaryunion(surface_bays)
-        else st_union(no_park,st_unaryunion(deck_bays)) end)))::numeric,3) overlap
+      case when is_upper then st_union(st_unaryunion(converted_surface),surface_access_aisles)
+        else st_union(no_park,st_union(st_unaryunion(converted_garage),new_garage_access_aisles)) end)))::numeric,3) overlap
     from sweeps group by path_name
-  ) samples) vehicle_stall_or_core_overlap_sf,
-  fn_plan_takeoff(graded)->'stalls' reported_takeoff_stalls,
-  fn_mf_floor_fit_program(553450,graded)->'homes' schematic_home_fit,
-  fn_mf_design_checks(553450,graded)->'fails' unresolved_design_checks
-from grade;
+  ) v) vehicle_stall_core_or_access_overlap_sf,
+  fn_mf_design_checks(553450,scheme)->'fails' design_screen_failures
+from tested
