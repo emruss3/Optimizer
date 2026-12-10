@@ -1,14 +1,14 @@
 # Engine handoff: what went live on 2026-12-10
 
-All four items are on the live database, each **switched off**. With the switches off, every output checked is the
+All four items are on the live database. Two are **switched off** (LIVE-3, LIVE-4); MAX-2 (parking) and MAX-1 (gate basis) were turned on later the same day at the owner's word. With the switches off, every output checked is the
 same as before. Engine drift was empty before the first change and after the last release.
 
 | Item | Migration (UTC) | Release recorded | Switch (off) | Who turns it on |
 |---|---|---|---|---|
 | LIVE-3 for-sale prices by product and size | `sale_price_by_product_off_2026_12_10` (22:10) | `sale_price_by_product_off_2026-12-10` | `training.ai_config` `sale_price_by_product.on` | Owner (see below) |
-| MAX-2 parking caps homes only where the code requires parking | `mf_parking_binds_only_where_required` (22:11, applied by another session) | captured by `proforma_garage_levels_off_2026-12-10` (recorded after it) | `mf_parking_binds.only_where_required`, `.report` | Owner: it changes home counts |
+| MAX-2 parking caps homes only where the code requires parking | `mf_parking_binds_only_where_required` (22:11, applied by another session) | captured by `proforma_garage_levels_off_2026-12-10` (recorded after it) | `mf_parking_binds.only_where_required`, `.report`: **ON since 2026-12-10, owner: "yes, turn on the parking switch"** | Done. Through PostgREST as anon, 553602 now returns 349 homes, building area binding |
 | LIVE-4 garage cost from the drawn garage | `proforma_garage_levels_off_2026_12_10` (22:12) | `proforma_garage_levels_off_2026-12-10` | `mf_garage_cost.enabled` | After the app sends garage quantities |
-| MAX-1 gate basis for `solver-floors` | `mf_capture_basis_off_2026_12_10` | `mf_capture_basis_off_2026-12-10` | `mf_capture_basis.objective_aware` | Owner: it changes what the check measures |
+| MAX-1 gate basis for `solver-floors` | `mf_capture_basis_off_2026_12_10` | `mf_capture_basis_off_2026-12-10` | `mf_capture_basis.objective_aware`: **ON since 2026-12-10, owner: "turn on the solver-floors switch"** | Done. 553450 target 104,500 sq ft (110 homes) through PostgREST |
 
 ## Checks made
 
