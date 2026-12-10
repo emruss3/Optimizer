@@ -2103,13 +2103,29 @@ export async function enrichCandidatesWithMoney(
 }
 
 /** A1 schemes rail: list a parcel's persisted candidates, newest first. */
-export async function listMfCandidates(ogcFid: number, limit = 20): Promise<MfCandidate[]> {
+/** The options list refused a visitor who is not signed in (audit 12-10: 401 twice on the live site, and the empty
+ *  list said nothing about why). */
+export function optionsListNeedsSignIn(status: number | null | undefined, error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return status === 401 || status === 403 || error.code === '42501' || error.code === 'PGRST301'
+    || /permission denied|row-level security|jwt/i.test(error.message ?? '');
+}
+
+/** Runs `then` each time a visitor signs in, so a list that was refused is read again; returns the way to stop. */
+export function whenSignedIn(then: () => void): () => void {
+  if (!supabase) return () => undefined;
+  const { data } = supabase.auth.onAuthStateChange((event: string, session: unknown) => { if (event === 'SIGNED_IN' && session) then(); });
+  return () => data?.subscription?.unsubscribe?.();
+}
+
+export async function listMfCandidates(ogcFid: number, limit = 20, onNeedsSignIn?: (needed: boolean) => void): Promise<MfCandidate[]> {
   try {
     if (!supabase) return [];
-    const [{data,error},recovered]=await Promise.all([
+    const [{data,error,status},recovered]=await Promise.all([
       supabase.rpc('fn_list_mf_candidates',{p_ogc_fid:ogcFid,p_limit:limit}),
       readRecoveredOption(ogcFid).catch(()=>null),
     ]);
+    onNeedsSignIn?.(optionsListNeedsSignIn(status, error));
     if (error || !Array.isArray(data)) return recovered?[recovered]:[];
     const listed=(data as Record<string, unknown>[]).map(r => {
       const metrics = (r.metrics as Record<string, number | string | null>) ?? {};

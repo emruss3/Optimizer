@@ -111,7 +111,7 @@ import { LayoutChoicePanel } from './ui/LayoutChoicePanel';
 import { line2274To3857 } from './api/parcelTopo';
 import { engineLong } from './api/engineLong';
 import { maximizeCandidates, searchMaxUnits } from './api/mfMaximize';
-import { generateMfSitePlan, generateMfSitePlanV2, mfPlanFailureCause, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
+import { generateMfSitePlan, generateMfSitePlanV2, mfPlanFailureCause, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, whenSignedIn, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
 import { fetchSfSeed } from './api/sfSeed';
 import { validatePlanElements } from '../../engine/validatePlan';
 import TabulationPanel from './ui/TabulationPanel';
@@ -166,7 +166,9 @@ import AuthChip from '../../components/AuthChip';
 import { SIGN_IN_REQUIRED_MSG } from '../../lib/sitePlanStorage';
 import PlanActions, { type PlanChange, type PlanSummary } from './ui/PlanActions';
 import AccessCard from './ui/AccessCard';
-import { buildStackParking } from './render3d/buildingStack';
+import { buildStackParking, firstParkingLevelId } from './render3d/buildingStack';
+import { garageLevelCounts } from './scene/garageLevels';
+import { plannerEscape, leavingAsksFirst, SELF_CLOSING_ON_ESCAPE, type EscapeLayer } from './ui/plannerEscape';
 import type { GarageReviewModel } from './render3d/garageReview';
 import { accessFinding, frontageLinesInPlanFrame, NO_DRIVE_TO_STREET, PARKING_NOT_REACHABLE, reconcileBasisAccess } from './api/accessFinding';
 import { layoutDecisionFacts, resolveExhibitProduct } from './api/exhibitSchedule';
@@ -756,6 +758,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     markDraft(false);
   }, [markDraft]);
   const [mfCandidates, setMfCandidates] = useState<MfCandidate[]>([]);
+  // the options list was refused for want of a sign-in: the empty Schemes tab says so
+  const [optionsNeedSignIn, setOptionsNeedSignIn] = useState(false);
   const ctxSettledRef = useRef<DesignContext | null | 'pending'>('pending');
 
   // ── Undo / redo ───────────────────────────────────────────────────────────
@@ -1054,7 +1058,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (contextOgcFid == null) return;
     const fid = contextOgcFid;
     const seq = ++candidateListSeq.current;
-    listMfCandidates(fid)
+    listMfCandidates(fid, 20, needed => { if (seq === candidateListSeq.current && fid === activeSiteRef.current) setOptionsNeedSignIn(needed); })
       .then(cands => {
         if (seq !== candidateListSeq.current || fid !== activeSiteRef.current) return null;
         setMfCandidates(cands); // show immediately…
@@ -3364,6 +3368,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       setAutomaticMassing(false);
       candidateListSeq.current += 1;
       setMfCandidates([]);
+      setOptionsNeedSignIn(false);
       ctxSettledRef.current = 'pending';
       userPickedUseRef.current = false;
       moneyRunSeq.current += 1;
@@ -3805,6 +3810,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   useEffect(() => {
     refreshCandidates();
   }, [refreshCandidates]);
+  // a list refused for want of a sign-in is read again once the visitor signs in
+  useEffect(() => (optionsNeedSignIn ? whenSignedIn(refreshCandidates) : undefined), [optionsNeedSignIn, refreshCandidates]);
 
   /** View a saved scheme from its archive, or replay its stored seed + pins (no
    *  new candidate row); future variations descend from the viewed scheme.
@@ -4016,15 +4023,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const firstLayoutNow = firstLayout && firstLayout.fid === contextOgcFid && planModeRef.current === 'mf-server'
     && elements.some(e => isMfPlanElement(e)) ? firstLayout : null;
   const placeholderOnSheet = isPlaceholderLayout(firstLayoutNow);
-  const engineWorkNow = engineWork({
-    firstLayout: firstLayoutNow?.state === 'pending',
-    drawing: isGenerating || isGeneratingLots || autoMfDrawing,
-    competition: sfV1Competition?.state ?? null,
-    placing: sfAutoPlacing,
-    deep: sfV1Deep,
-    notePattern: typeof sfV1Override?.pattern === 'string' ? sfV1Override.pattern : null,
-    queued: engineQueued,
-  });
   const sfEngineLine = sfEngineFeedback && sfEngineFeedback.fid === contextOgcFid ? engineFeedbackLine(sfEngineFeedback.fb, sfV1Shown) : null;
   const engineAccess = sfV1Summary?.access ?? (sfV1Competition?.state === 'done' ? sfV1Competition.data?.access ?? null : null);
   const noStreetAccess = engineAccess ? isNoStreetAccess(engineAccess) : frontage?.landlocked === true;
@@ -4037,6 +4035,21 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const legacyLotCount = displayElements.filter(e => e.id.startsWith('gen-lot-')).length;
   // a by-right / lot-fit / house result on the sheet: complete in itself, whatever the massing context does
   const sfPlanOnSheet = displayElements.some(e => isSfPlanElement(e));
+  // The zoning context failed and the block is drawn over the sheet: that is the one state on screen (audit 12-10,
+  // 2400 W Heiman St: the working bar and a "Drawing the plan…" spinner ran under "Massing blocked" for over four
+  // minutes). The same test as the block itself; a compile that is only slow is a wait and keeps its bar.
+  const contextFailedNow = !!compileBlocked && !sfPlanOnSheet && !lanesOnSheet
+    && !(compileBlocked === 'The zoning context compile is not responding.' && plannerLoading);
+  const engineWorkNow = engineWork({
+    firstLayout: firstLayoutNow?.state === 'pending',
+    drawing: isGenerating || isGeneratingLots || autoMfDrawing,
+    competition: sfV1Competition?.state ?? null,
+    placing: sfAutoPlacing,
+    deep: sfV1Deep,
+    notePattern: typeof sfV1Override?.pattern === 'string' ? sfV1Override.pattern : null,
+    queued: engineQueued,
+    contextFailed: contextFailedNow,
+  });
   // Detached SF only — thv3 stays in isSfPlanElement for replace-on-regenerate but must not
   // suppress townhome guest parking on the exhibit (Mt View 0 of 8).
   const detachedSfOnSheet = displayElements.some(e => isDetachedSfPlanElement(e));
@@ -5143,6 +5156,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if(garageModelKey)setParkingFloor({key:garageModelKey,id});
   },[garageModelKey]);
   const openStack = useCallback(()=>{if(activeStackRevision)setStackRevision(activeStackRevision);},[activeStackRevision]);
+  // "Garage levels" opens the garage plan in Building stack on the first parking level (audit 12-10: it opened
+  // Section A–A, which is not a garage plan). Where the stack is switched off, the section is what there is.
+  const openGarageLevels = useCallback(() => {
+    if (!scene || !stackEnabled || !activeStackRevision || !scene.buildings.some(b => b.use === 'apartments')) {
+      setSheetsAsk({ initial: 'section', printSet: false });
+      setSheetsOpen(true);
+      return;
+    }
+    const first = firstParkingLevelId(buildStackParking(scene, displayElements, accessAwareMetrics ?? null, parcelRing3857, reviewFrontage));
+    if (first) setSharedFloor(first);
+    openStack();
+  }, [scene, stackEnabled, activeStackRevision, displayElements, accessAwareMetrics, parcelRing3857, reviewFrontage, setSharedFloor, openStack]);
   const toggleGarageReview = useCallback(()=>setGarageReviewKey(k=>k===garageModelKey?null:garageModelKey),[garageModelKey]);
   // What the plan's own checks do not cover, stated beside their pass (audit 11-26: Ocala read
   // "checks passed" at 65,481 GSF over a 65,100 upper bound, Holt with a drive short of the street).
@@ -5237,6 +5262,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       builtGsf: metrics?.totalBuiltSF ?? null,
       capture: captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy),
       garageLevels: garage ? Number(garage.properties?.levels) || null : null,
+      garageLevelsBelow: garage ? garageLevelCounts(garage.properties).belowGrade : null,
       residentialLevels: over ? Number(over.properties?.residentialLevels) || null : null,
       routeUnresolved: !!routeBreak,
       contextUnverified: contextState === 'unavailable',
@@ -5575,7 +5601,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // what the plan says when nothing usable is drawn: the KPI strip and the Overview read the same answer
   // a slow context compile is a wait, not a block (audit db04c14: Vantage read 'generation is blocked' and then drew)
   const compileSlow = compileBlocked === 'The zoning context compile is not responding.' && plannerLoading;
-  const kpiEmpty: PlanState = isGenerating || isGeneratingLots || autoMfDrawing
+  const kpiEmpty: PlanState = (isGenerating || isGeneratingLots || autoMfDrawing) && !contextFailedNow
               ? { state: 'generating' }
               : compileSlow
                 ? { state: 'context', reason: 'This one is taking longer than usual; the plan draws as soon as it arrives.' }
@@ -5980,6 +6006,35 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
   const shellRevision = scene?.identity.planRevision ?? null;
   const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;
+  // Escape closes the top open panel or dialog only; leaving with a draft on the sheet asks first (audit 12-10:
+  // Escape returned to the map with a draft plan on the sheet, which reopening does not restore).
+  const [leaveAsk, setLeaveAsk] = useState(false);
+  const requestLeave = useCallback(() => {
+    if (!onClose) return;
+    if (leavingAsksFirst(shellSaved)) setLeaveAsk(true); else onClose();
+  }, [onClose, shellSaved]);
+  // top one first, each under the condition it is drawn with
+  const escapeLayers: EscapeLayer[] = [
+    { open: leaveAsk, close: () => setLeaveAsk(false) },
+    { open: exportOpen, close: () => setExportOpen(false) },
+    { open: sheetsOpen && !!scene, close: () => setSheetsOpen(false) },
+    { open: mtViewStudyOpen && projectTab === 'planner', close: () => setMtViewStudyOpen(false) },
+    { open: stackOpenForPlan && !!scene, close: () => setStackRevision(null) },
+    { open: !!comparing, close: () => setComparing(null) },
+    { open: plansWorkspaceOpen && !apartmentMassing && projectTab === 'planner', close: () => setPlansWorkspaceOpen(false) },
+    { open: homesOpen && homesAvailable && projectTab === 'planner', close: closeHomes },
+  ];
+  const escapeRef = useRef({ layers: escapeLayers, leave: requestLeave });
+  escapeRef.current = { layers: escapeLayers, leave: requestLeave };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      plannerEscape({ selfClosingOpen: !!document.querySelector(SELF_CLOSING_ON_ESCAPE), ...escapeRef.current });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const shellOptions = useMemo(() => {
     const names = schemeNames(mfCandidates);
     return mfCandidates.map(c => ({ id: c.id, label: names.get(c.id) ?? 'Option' }));
@@ -6078,7 +6133,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // with the studio docked beside it (wide screens) the workspace gives up that width, so the drawing
     // reflows beside the studio instead of lying under it (handoff 11-27)
     <div className={`h-full min-h-0 flex flex-col bg-gray-100${homesOpen && homesAvailable && projectTab === 'planner' ? ' pp-studio-docked' : ''}`} data-testid="site-workspace" data-project-tab={projectTab}>
-      <ProjectHeader address={parcel.address ?? `Parcel ${parcelIdStr}`} saved={shellSaved} onBack={onClose} onClose={onClose}
+      <ProjectHeader address={parcel.address ?? `Parcel ${parcelIdStr}`} saved={shellSaved} onBack={onClose ? requestLeave : undefined} onClose={onClose ? requestLeave : undefined}
         onGenerateOm={() => setProjectTab('documents')} buildStamp={BUILD_STAMP} />
       <ProjectTabsBar tab={projectTab} onTab={setProjectTab} openChecks={openChecksCount} />
       <ProjectContextRow
@@ -6417,7 +6472,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             Street-entry draft
           </button>
         )}
-        <button type="button" data-testid="plan-compare" onClick={() => { setDockTab('schemes'); setDockOpen(true); }}
+        {/* the Schemes tab sits at the foot of the right rail, below the fold on a laptop: the button brings it into view */}
+        <button type="button" data-testid="plan-compare" onClick={() => { setDockTab('schemes'); setDockOpen(true); requestAnimationFrame(() => document.querySelector('[data-testid="dock"]')?.scrollIntoView?.({ block: 'nearest' })); }}
           title="Compare the options drawn for this parcel"
           className="rounded-lg border border-gray-300 bg-white px-4 py-1.5 text-[15px] text-gray-900 hover:bg-gray-50">
           Compare options
@@ -7233,8 +7289,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   </button>
                 ) : null}
                 {hasGarage && !classicDrawing && scene && (
-                  <button type="button" onClick={() => { setSheetsAsk({ initial: 'section', printSet: false }); setSheetsOpen(true); }} disabled={draftMode || !!compileBlocked}
-                    className="flex w-full items-center gap-3 border-t border-gray-100 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50 disabled:opacity-40" data-testid="inspector-garage-levels" title="The garage levels, drawn in Section A–A">
+                  <button type="button" onClick={openGarageLevels} disabled={draftMode || !!compileBlocked}
+                    className="flex w-full items-center gap-3 border-t border-gray-100 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50 disabled:opacity-40" data-testid="inspector-garage-levels" title="The garage plan, level by level, in Building stack">
                     <Car className="h-5 w-5" /><span className="flex-1 text-left">Garage levels</span><span aria-hidden>→</span>
                   </button>
                 )}
@@ -7306,6 +7362,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   maxGsf={maxBuildout?.max_gsf ?? null}
                   onUnderwrite={handleUnderwriteCandidate}
                   onCompare={setComparing}
+                  // the same conditions as Create another option under Edit plan
+                  onCreateOption={displayElements.some(isMfPlanElement) && !seedViewOn && !draftMode && !compileBlocked
+                    ? () => { void handleGenerate(); } : undefined}
+                  needsSignIn={optionsNeedSignIn}
+                  signIn={optionsNeedSignIn ? <AuthChip /> : undefined}
                 />
               )}
               {dockTab === 'flags' && (
@@ -7572,6 +7633,26 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       )}
       {sheetsOpen && scene && (
         <ExhibitSheets scene={scene} title={sheetsTitleWithAccess} onClose={() => setSheetsOpen(false)} renderUnderlay={renderSheetUnderlay} renderView={renderSheetView} groundGraded={sheetGraded} photoreal={paintSheetView} look={archStyle} initial={sheetsAsk.initial} printSetOnOpen={sheetsAsk.printSet} schemeName={exportSchemeName} heightControl={sectionHeightControl} readSectionGround={topo && scene.buildings.length > 0 ? readSectionGround : undefined} readStreetProfiles={topo ? readDesignedStreets : undefined} />
+      )}
+      {leaveAsk && onClose && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-planner-title" data-testid="leave-planner-ask">
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
+            <h2 id="leave-planner-title" className="text-base font-semibold text-gray-900">Leave the planner with a draft on the sheet?</h2>
+            <p className="mt-2 text-sm text-gray-700">
+              This plan has not been saved as a version. Opening the parcel again draws a plan afresh; it does not restore the exact drawing you have open. To keep it, stay, choose Edit plan, then Save version.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" autoFocus data-testid="leave-planner-stay" onClick={() => setLeaveAsk(false)}
+                className="rounded-lg border border-gray-300 bg-white px-4 py-1.5 text-sm font-medium text-gray-900 hover:bg-gray-50">
+                Stay in the planner
+              </button>
+              <button type="button" data-testid="leave-planner-leave" onClick={() => { setLeaveAsk(false); onClose(); }}
+                className="rounded-lg bg-red-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-red-700">
+                Leave without saving
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {exportOpen && (
         <ExportReport

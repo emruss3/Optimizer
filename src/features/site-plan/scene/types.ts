@@ -59,6 +59,8 @@ export interface SceneFeature {
   label: string | null;
   /** Stalls on a parking feature, as the plan reports them. */
   stalls: number | null;
+  /** Parking levels below grade, on a garage that has any: the levels Building stack lists as B1, B2. */
+  belowGradeLevels?: number;
   /** The feature's area as the plan reports it, square feet. Never measured here. */
   reportedAreaSqFt: number | null;
   provenance: { elementType: string; generator: string | null };

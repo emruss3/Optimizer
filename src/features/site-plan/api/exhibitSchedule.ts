@@ -9,6 +9,7 @@
 // said in words so it survives a grey print. Townhome guest parking is a
 // target of the engine, kept distinct from a required multifamily test.
 import type { CaptureBasis } from './maxBuildout';
+import { garageLevelsText } from '../scene/garageLevels';
 
 export interface ScheduleRow { label: string; value: string }
 
@@ -46,6 +47,8 @@ export interface ExhibitScheduleInput {
   capture?: CaptureBasis | null;
   /** parking levels of a garage on the plan, and the residential levels over it */
   garageLevels?: number | null;
+  /** parking levels below grade, counted with the ones above so the line reads the level list Building stack shows */
+  garageLevelsBelow?: number | null;
   residentialLevels?: number | null;
   /** true when no drive on the plan reaches the street */
   routeUnresolved?: boolean;
@@ -150,7 +153,7 @@ export function exhibitSchedule(i: ExhibitScheduleInput): ScheduleRow[] {
     rows.push({ label: 'Floor area', value: `${n(i.builtGsf)} of ${n(i.capture.denominatorGsf)} GSF ${i.capture.label} (${n(i.capture.pct, 1)}%)` });
   }
   if (i.garageLevels && i.garageLevels > 0) {
-    rows.push({ label: 'Program', value: `${n(i.garageLevels)} parking level${i.garageLevels === 1 ? '' : 's'}${i.residentialLevels ? ` + ${n(i.residentialLevels)} residential` : ''}` });
+    rows.push({ label: 'Program', value: `${garageLevelsText({ aboveGrade: i.garageLevels, belowGrade: Math.max(0, i.garageLevelsBelow ?? 0) })}${i.residentialLevels ? ` + ${n(i.residentialLevels)} residential` : ''}` });
   }
   if (i.routeUnresolved) {
     rows.push({

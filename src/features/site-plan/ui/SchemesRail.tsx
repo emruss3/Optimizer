@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { GitBranch, Pin, History, RefreshCw, Calculator, Columns } from 'lucide-react';
+import { GitBranch, Pin, History, RefreshCw, Calculator, Columns, CopyPlus } from 'lucide-react';
 import type { MfCandidate } from '../api/generateMfPlan';
 
 const n = (v: unknown): number | null =>
@@ -45,7 +45,13 @@ const SchemesRail: React.FC<{
   onUnderwrite?: (c: MfCandidate) => void;
   /** Open the picked schemes side by side at one scale. */
   onCompare?: (picked: MfCandidate[]) => void;
-}> = ({ candidates, activeId, onView, busy, activeContextId, onRegenerateWithCurrentContext, maxGsf = null, onUnderwrite, onCompare }) => {
+  /** Ask the planner for a different layout, from the empty list. Absent where no engine can redraw the plan. */
+  onCreateOption?: (() => void) | undefined;
+  /** The options list was refused for want of a sign-in. */
+  needsSignIn?: boolean;
+  /** A way to sign in, shown with that message. */
+  signIn?: React.ReactNode;
+}> = ({ candidates, activeId, onView, busy, activeContextId, onRegenerateWithCurrentContext, maxGsf = null, onUnderwrite, onCompare, onCreateOption, needsSignIn, signIn }) => {
   const [picked, setPicked] = useState<string[]>([]);
   const names = schemeNames(candidates);
   const pickedNow = picked.filter(id => candidates.some(c => c.id === id));
@@ -95,7 +101,36 @@ const SchemesRail: React.FC<{
     if (v.startsWith('mf_context')) return 'ctx';
     return 'v1';
   };
-  if (candidates.length === 0) return null;
+  // Nothing stored is said, not left blank (audit 12-10: "Compare options" opened an empty panel, and the only
+  // "Create another option" was inside Edit plan).
+  if (candidates.length === 0) return (
+    <div className="bg-white border border-gray-200 rounded-lg p-3 mb-4" data-testid="schemes-empty">
+      <h3 className="text-sm font-semibold text-gray-900">Schemes</h3>
+      {needsSignIn ? (
+        <div className="mt-1.5 text-xs text-gray-700" data-testid="schemes-sign-in">
+          <p>Sign in to see the options saved for this parcel. The plan on the sheet stays where it is while you do.</p>
+          {signIn && <div className="mt-2">{signIn}</div>}
+        </div>
+      ) : (
+        <p className="mt-1.5 text-xs text-gray-700">
+          Nothing to compare yet: this parcel has no other saved option.
+          {onCreateOption
+            ? ' Create another option and it is listed here beside the plan on the sheet.'
+            : ' Options are listed here once an apartment or townhome plan is on the sheet.'}
+        </p>
+      )}
+      {onCreateOption && (
+        <button
+          type="button" onClick={onCreateOption} disabled={busy} data-testid="schemes-create-option"
+          title="Ask the planner for a different layout. Locked buildings stay where they are. The result is saved as a new option."
+          className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-600 bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <CopyPlus className="w-3.5 h-3.5" />
+          {busy ? 'Drawing another option…' : 'Create another option'}
+        </button>
+      )}
+    </div>
+  );
 
   // A3 ranking: best market margin gets the badge (order stays chronological
   // so lineage still reads top-down)

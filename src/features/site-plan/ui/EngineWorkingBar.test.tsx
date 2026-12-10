@@ -16,6 +16,12 @@ describe('the page says when the engine is still working on the layout (owner, 1
     expect(engineWork(idle)).toBeNull();
   });
 
+  it('stops when the zoning context has failed: the block on the sheet is the one state shown (audit 12-10)', () => {
+    expect(engineWork({ ...idle, drawing: true, contextFailed: true })).toBeNull();
+    expect(engineWork({ ...idle, queued: 2, competition: 'loading', contextFailed: true })).toBeNull();
+    expect(engineWork({ ...idle, drawing: true, contextFailed: false })).toEqual({ kind: 'drawing' });
+  });
+
   it('says the layout may still change while layouts are compared', () => {
     expect(engineWorkText({ kind: 'comparing', note: 'grid' })).toMatch(/your note applied \(grid\).*may still change/);
   });
