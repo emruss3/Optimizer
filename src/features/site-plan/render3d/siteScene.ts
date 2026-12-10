@@ -2119,10 +2119,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         const source = await mesh.loadPortfolioMesh(placements[0]!.slug, placements[0]!.revision);
         if (disposed) { mesh.disposePortfolioMeshes([source]); return; }
         loadedPortfolio.push(source);
+        // One instanced mesh a material for all the homes of this model, not a copy of the model file a home (3D audit,
+        // 12-10: 16,623 draws for 38 homes). The merged pieces share the file's materials and textures.
+        const homes = mesh.instancePortfolioMesh(mesh.mergePortfolioMesh(source),
+          placements.map(at => mesh.portfolioPlacementMatrix(at, grade?.pads.get(at.id) ?? 0)));
+        homes.userData.portfolioMesh = true;
+        homes.userData.placements = placements.map(at => at.id);
+        loadedPortfolio.push(homes);
+        root.add(homes);
         for (const at of placements) {
-          const building = mesh.orientPortfolioMesh(at, grade?.pads.get(at.id) ?? 0, source.clone(true));
-          building.userData.portfolioMesh = true;
-          root.add(building);
           const fallback = portfolioFallback.get(at.id);
           if (fallback) fallback.visible = false;
           const support = portfolioSupport.get(at.id);

@@ -57,7 +57,10 @@ it('does not substitute houses on a 24-lot plan with seven unassigned pads and o
   try {
     await model.portfolioReady;
     expect(model.portfolioMeshFailures).toEqual(['home-16']);
-    expect(model.root.children.filter(x => x.userData.portfolioMesh)).toHaveLength(16);
+    // one group a model, holding every home of that model
+    const placedHomes = model.root.children.filter(x => x.userData.portfolioMesh);
+    expect(placedHomes).toHaveLength(1);
+    expect(placedHomes[0]!.userData.placements).toHaveLength(16);
     expect(model.root.getObjectByName('plain|flat|portfolio:home-16')?.visible).toBe(true);
     expect(model.root.getObjectByName('plain|flat|portfolio:home-0')?.visible).toBe(false);
     expect(model.root.children.some(x => x.name.startsWith('plain|solid|portfolio:'))).toBe(false);
