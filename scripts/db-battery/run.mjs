@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verdictMismatch } from './refusal.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const URL_BASE = process.env.BATTERY_SUPABASE_URL;
@@ -71,17 +72,6 @@ const ALLOWED_VERDICTS = new Set(['planner_generation_not_allowed']);
 // expectVerdict): the honest answer on that parcel is the refusal, and the
 // gate asserts the refusal's buildability verdict (+ suggested typology).
 const isVerdictFloor = f => f != null && typeof f === 'object' && typeof f.expectVerdict === 'string';
-function verdictMismatch(floor, solve) {
-  const b = solve?.buildability ?? {};
-  if (solve?.error !== 'planner_generation_not_allowed') {
-    return `expected the refusal (buildability verdict '${floor.expectVerdict}'), got ${solve?.error ? `error '${solve.error}'` : 'a plan'} — re-measure and replace the verdict floor with a capture floor`;
-  }
-  if (b.verdict !== floor.expectVerdict) return `expected buildability verdict '${floor.expectVerdict}', got '${b.verdict ?? 'none'}'`;
-  if (floor.expectSuggestedTypology && b.suggested_typology !== floor.expectSuggestedTypology) {
-    return `expected suggested_typology '${floor.expectSuggestedTypology}', got '${b.suggested_typology ?? 'none'}'`;
-  }
-  return null;
-}
 
 async function solveParcel(fid, generatorFn = 'fn_generate_mf_site_plan_v2_search') {
   const compile = await rpc('fn_compile_planner_context', {

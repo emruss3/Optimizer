@@ -270,7 +270,8 @@ it('places the same three-story Lantern plan, garage and entrance in the Union H
   expect(sheet.housing?.vehicleAnchorFt).toEqual(scene.frame.toFeet(house.properties.homeVehicle3857 as number[]));
   expect(sheet.housing?.entryAnchorFt).toEqual(scene.frame.toFeet(house.properties.homeEntry3857 as number[]));
   expect(sheet.housing?.entryAnchorFt).not.toEqual(sheet.housing?.vehicleAnchorFt);
-  const model = buildMassingData(preview.elements);
+  expect(buildMassingData(preview.elements).authoredHomes).not.toContain(house.id);
+  const model = buildMassingData(preview.elements, { reviewHomeIds: new Set([lantern.id]) });
   const doors = model.slabs.filter((s) => s.id === house.id && s.approach);
   expect(doors.filter(d => !d.approach?.privateLanding).map((d) => d.approach?.kind).sort()).toEqual(['apron', 'walk']);
   expect(doors.filter(d => d.approach?.privateLanding)).toHaveLength(1);

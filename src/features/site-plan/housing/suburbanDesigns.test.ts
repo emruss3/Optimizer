@@ -43,7 +43,9 @@ describe('suburban houses on Brittany Park and Nashboro frontage layouts', () =>
     if (!applied.ok) throw new Error(applied.reason);
     const saved = requests.reduce((els, req) => stampHomeAssignment(els, req.houseId, bs.elements, true, 'study'), applied.elements);
     const reopened = JSON.parse(JSON.stringify(saved)) as Element[];
-    const scene = buildMassingData(reopened, { parcelRing: (site.coordinates as number[][][])[0]! });
+    const scene = buildMassingData(reopened, {
+      parcelRing: (site.coordinates as number[][][])[0]!, reviewHomeIds: new Set(requests.map(r => r.designId)),
+    });
     expect(scene.polygons.some(p => p.kind === 'street')).toBe(false);
     expect(scene.roads).toHaveLength(0);
     expect(scene.polygons.some(p => p.id?.startsWith('illustration:street-connection'))).toBe(false);
