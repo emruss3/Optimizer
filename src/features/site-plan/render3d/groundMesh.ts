@@ -818,12 +818,19 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
           // anything else is clipped corner by corner, shortest cut first, never across three points in a line
           ear.length = 0;
           for (let k = 0; k < m; k++) ear.push(k);
+          const turn = (a: number, b: number, c: number): number => (OX[b]! - OX[a]!) * (OY[c]! - OY[a]!) - (OY[b]! - OY[a]!) * (OX[c]! - OX[a]!);
           while (ear.length > 3) {
             let best = -1, short = Infinity;
-            for (let k = 0; k < ear.length; k++) {
-              const a = ids[ear[(k + ear.length - 1) % ear.length]!]!, b = ids[ear[k]!]!, c = ids[ear[(k + 1) % ear.length]!]!;
-              if ((OX[b]! - OX[a]!) * (OY[c]! - OY[a]!) - (OY[b]! - OY[a]!) * (OX[c]! - OX[a]!) <= 1e-12) continue;
+            // (the cut must not run along the piece's own edge past a point lying on it: that point has its own
+            // height, and a triangle laid straight past it leaves a slit. If no corner is free of that, any will do.)
+            for (let strict = 1; strict >= 0 && best < 0; strict--) for (let k = 0; k < ear.length; k++) {
+              const n = ear.length, a = ids[ear[(k + n - 1) % n]!]!, b = ids[ear[k]!]!, c = ids[ear[(k + 1) % n]!]!;
+              if (turn(a, b, c) <= 1e-12) continue;
               const d = (OX[c]! - OX[a]!) ** 2 + (OY[c]! - OY[a]!) ** 2;
+              if (strict) {
+                const along = SNAP_M * Math.sqrt(d);
+                if (turn(ids[ear[(k + n - 2) % n]!]!, a, c) <= along || turn(a, c, ids[ear[(k + 2) % n]!]!) <= along) continue;
+              }
               if (d < short) { short = d; best = k; }
             }
             if (best < 0) break;

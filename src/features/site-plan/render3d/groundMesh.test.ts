@@ -175,6 +175,26 @@ describe('one ground mesh cut from the grading plan (owner, 12-10: "the grading 
     }
   });
 
+  it('a piece with points on several of its edges is never cut straight past one of them', () => {
+    // Nine paved outlines of different sizes thrown across rolling ground, so cells of every size meet pieces whose
+    // corners fall inside a cell. A triangle laid along a piece's edge past a point lying on that edge left a slit there
+    // (on 5 of these 30 layouts, and 31 edges at 2400 W Heiman St) that the count of open edges could not see.
+    const turned = (cx: number, cy: number, w: number, h: number, t: number): number[][] =>
+      [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => [cx + x! * Math.cos(t) - y! * Math.sin(t), cy + x! * Math.sin(t) + y! * Math.cos(t)]);
+    for (let s = 0; s < 30; s++) {
+      const a = 0.31 + s * 0.173;
+      const rolling = (x: number, y: number) => 0.4 * Math.sin((x + a * y) / 6.3) + 0.2 * Math.cos((y - 0.3 * x) / 4.1);
+      const regions = [lawn(rect(-10, -10, 80, 80))];
+      for (let k = 0; k < 9; k++) {
+        regions.push(paving(`p${k}`, turned(12 + ((s * 7.3 + k * 11.9) % 40), 12 + ((s * 3.1 + k * 17.3) % 40), 0.6 + (k % 3) * 1.7, 2.2 + ((k * 5 + s) % 4) * 1.3, a + k * 0.7), { priority: 40 + k }));
+      }
+      const mesh = buildGroundMesh(rolling, regions, [], WINDOW);
+      expect(mesh.stats.openEdges).toBe(0);
+      expect(slits(mesh), `layout ${s}`).toBe(0);
+      expect(Math.abs(topArea(mesh) / windowArea(mesh) - 1)).toBeLessThan(1e-6);
+    }
+  });
+
   it('a wall line draws the step the plan has beside it, as the wall\'s own face', () => {
     // the plan steps 3 ft a foot east of where the wall was found
     const terrace = (x: number) => (x > 20.6 ? 3 * 0.3048 : 0);
