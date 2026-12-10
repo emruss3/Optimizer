@@ -25,7 +25,7 @@ export const SUBTABS = ['Summary', 'Market Comps', 'Revenue & Lease-up', 'Develo
 export type SubTab = (typeof SUBTABS)[number];
 /** Edits by case, and the building program (the same for every case) when it was edited */
 import { LandAcquisition } from './LandAcquisition';
-import type { LandTerms } from './supportedLand';
+import { returnsLandBasis, type LandTerms } from './supportedLand';
 import { BudgetDetail } from './BudgetDetail';
 import { sitePricedSeparately } from './costLedger';
 import { exportRentalWorkbook } from './exportWorkbook';
@@ -362,13 +362,15 @@ const CellField: React.FC<{ value: number; source: number; edited: boolean; labe
   );
 };
 
+/** This row shows on every sub-tab and the land block only on Summary, so its returns name their land basis too (site audit 12-10, NUM-2) */
+const landNote = (r: ModelResult) => { const basis = returnsLandBasis(r.budget.land); return basis ? ` · ${basis}` : ''; };
 const Kpis: React.FC<{ r: ModelResult; hold: number }> = ({ r, hold }) => (
   <div className="grid grid-cols-2 divide-gray-200 rounded-xl border border-gray-200 bg-white sm:grid-cols-5 sm:divide-x" data-testid="fin5-kpis">
     {([
       ['Total development cost', mm(r.budget.total), `${usd(r.budget.total / Math.max(1, r.program.totalUnits))} / unit`],
       ['Stabilized NOI', mm(r.stabilized.noi), 'Annual · untrended'],
-      ['Yield on cost', pc(r.returns.yieldOnCost, 2), 'Stabilized NOI / total cost'],
-      ['Levered IRR', Number.isFinite(r.returns.irr) ? pc(r.returns.irr) : 'No modeled IRR', Number.isFinite(r.returns.irr) ? `${hold}-year hold after construction · before promote` : 'No rate bracketed by the modeled cash flows'],
+      ['Yield on cost', pc(r.returns.yieldOnCost, 2), `Stabilized NOI / total cost${landNote(r)}`],
+      ['Levered IRR', Number.isFinite(r.returns.irr) ? pc(r.returns.irr) : 'No modeled IRR', Number.isFinite(r.returns.irr) ? `${hold}-year hold after construction · before promote${landNote(r)}` : 'No rate bracketed by the modeled cash flows'],
       ['Peak equity', mm(r.returns.peakEquity), `${mult(r.returns.multiple)} equity multiple`],
     ] as const).map(([k, v, s]) => (
       <div key={k} className="p-4"><div className="text-[13px] text-gray-600">{k}</div><div className="text-[28px] font-semibold tabular-nums text-gray-900">{v}</div><div className="text-[12px] text-gray-500">{s}</div></div>

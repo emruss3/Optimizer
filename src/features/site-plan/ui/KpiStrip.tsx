@@ -44,7 +44,7 @@ const KpiStrip: React.FC<{
   money?: MfMoney | null;
   /** The plan's proforma, once priced (Financials tab): its yield on cost takes the place of the for-sale margin,
    *  because yield on cost decides the best-return plan (owner, 11-30) and the two models would otherwise disagree. */
-  proforma?: { yieldOnCost: number | null; model: string | null } | null;
+  proforma?: { yieldOnCost: number | null; model: string | null; landBasis?: string | null } | null;
   /** Generator flags for the active plan — the badge consumes hard clamps */
   planFlags?: string[];
   /** Achieved GSF / max-buildout GSF, 0–100+ (SF-first objective) */
@@ -266,7 +266,7 @@ const KpiStrip: React.FC<{
       )}
       {proforma && proforma.yieldOnCost != null && (
         <span title={`Stabilized yield on cost from the ${proforma.model ?? 'proforma'} (Financials tab)`} className="flex items-center" data-testid="kpi-proforma-yoc">
-          <Stat label="Yield on cost · proforma" value={`${(proforma.yieldOnCost * 100).toFixed(2)}%`} />
+          <Stat label={`Yield on cost · proforma${proforma.landBasis ? ` · ${proforma.landBasis}` : ''}`} value={`${(proforma.yieldOnCost * 100).toFixed(2)}%`} />
         </span>
       )}
       {strategy === 'rental' && !(proforma && proforma.yieldOnCost != null) && pricing && (

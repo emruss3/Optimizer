@@ -9,6 +9,7 @@ import { ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
 import { financialsReasonText, FINANCIALS_NO_SESSION, type FinancialsResult } from '../api/planFinancials';
 import { impactRows, type ImpactBaseline } from '../api/financialImpact';
 import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
+import { returnsLandBasis } from '../finance/supportedLand';
 
 export type ImpactState =
   | { status: 'none' }
@@ -53,6 +54,7 @@ export const FinancialImpact: React.FC<{
   const rows = detailed
     ? headlineRows(detailed).map(h => ({ key: h.key, label: h.label, current: h.current, delta: annual.find(a => a.key === h.key)?.delta ?? null, tone: annual.find(a => a.key === h.key)?.tone ?? null, note: undefined as string | undefined }))
     : annual;
+  const landBasis = returnsLandBasis(detailed ? detailed.land : result?.uses?.land);
   const financed = result ? (result.unit_program?.units ?? result.units ?? null) : null;
   const unitsDiffer = drawnUnits != null && financed != null && Math.round(drawnUnits) !== Math.round(financed);
   return (
@@ -96,6 +98,7 @@ export const FinancialImpact: React.FC<{
               <div className={`rounded px-1.5 py-0.5 text-[10.5px] font-semibold ${detailed ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-900'}`} data-testid="financial-impact-source">
                 {detailed ? `Detailed model · ${detailed.caseName} · the same figures as Financials` : detailedPending ? 'Preliminary estimate · the detailed model is running' : 'Preliminary estimate (annual screen)'}
               </div>
+              {landBasis && <div className="text-[10.5px] font-semibold text-gray-700" data-testid="financial-impact-land-basis">Returns {landBasis}</div>}
               <table className="w-full tabular-nums">
                 <thead className="text-[10.5px] text-gray-500"><tr><th className="text-left font-normal">Metric</th><th className="text-right font-normal">Current</th><th className="text-right font-normal">{detailed ? 'Δ vs saved (prelim.)' : 'Δ vs saved'}</th></tr></thead>
                 <tbody>
