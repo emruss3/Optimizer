@@ -1,0 +1,134 @@
+# Site audit ledger
+
+Owner, 12-10: "You need to be executing on everything in the audit/ scope improvement, checking that it actually got
+fixed and fixing it if not."
+
+One row per item of `docs/SITE_AUDIT_SCOPE_2026-12-10.md`. An item is **Done** only when it is on `main`, its original
+measurement has been taken again, and, where it shows on screen, it has been seen on the live site. Anything short of
+that says what is missing. Updated with every pull request.
+
+Status words: **Not started**; **Investigating** (read-only work under way); **Built** (on a branch, in review);
+**Merged** (on `main`, not yet checked on live); **Done** (merged, re-measured, seen on live); **Reopened** (checked and
+found still wrong).
+
+Last updated: 2026-12-10, with the pull request that adds this file.
+
+## MAX: the most homes the site can hold
+
+| ID | Item | Status | Where | Check and result |
+|---|---|---|---|---|
+| MAX-1 | `solver-floors`: parcel 553450 at 76.3% of buildable floor area against a 96% floor | Investigating | Engine | Fails the same way on every pull request today; cause not yet known |
+| MAX-2 | Parking caps homes where the code requires none (310 drawn, 349 fit) | Investigating | Engine | Not fixed |
+| MAX-3 | Floor plates fit fewer homes than the building holds (78 of 310; 96 of 454) | Not started | Both | Not fixed |
+| MAX-4 | 0 Delk Ave draws nothing: one overlap rejects the whole plan | Built | App | In review |
+| MAX-5 | 0 Martingale Dr: 1 lot of "307 max" with no reason on the header | Not started | App | Not fixed |
+| MAX-6 | Rework-to-fit skips silently when a call runs out of time | Not started | Both | Not fixed |
+
+## CAP: the site stays up
+
+| ID | Item | Status | Where | Check and result |
+|---|---|---|---|---|
+| CAP-1 | Engine gate | Merged, PR #495 | Both | Slot held: "busy" in 0.08 s through the browser's path. 146 gated requests from the live app by 13:40 UTC. Not re-tested with ten sessions |
+| CAP-2 | Stored plans | Not started | Engine | |
+| CAP-3 | Price once per plan | Built | App | In review |
+| CAP-4 | Fewer calls per parcel open | Not started | Both | |
+| CAP-5 | Load test | Not started | Both | Needs a quiet time |
+| CAP-6 | Job queue | Not started | Both | |
+| CAP-7 | Research off the production database | Owner decision | | |
+| CAP-8 | Database size | Owner | | Still the Small size |
+
+## NUM: one set of numbers
+
+| ID | Item | Status | Where | Check and result |
+|---|---|---|---|---|
+| NUM-1 | Drawn, fitted and priced home counts differ | Engine side merged (inert), app side waits on MAX-2 and MAX-3 | Both | With the drawn mix sent, the engine prices 310 homes and $8,126,868 on 1023 21st Ave N; nothing sends it yet |
+| NUM-2 | Headline returns do not say their land basis | Built | App | Reviewed; conflicts with NUM-7 in one file, next pull request |
+| NUM-3 | Third pro forma on the Results tab | Merged, PR #500 | App | Local: Results equals Financials ($105.29M, 6.07%). Not seen on live |
+| NUM-4 | Garage floor priced as site asphalt | Merged, PR #500 | App | Paving sent for 1023 21st Ave N: 75,649 sq ft before, 842 sq ft after. Not seen on live |
+| NUM-5 | No curb priced on apartment and townhome plans | Built, in this pull request | App | Curb length equals the drawn curb within 2% on the Mt View plan |
+| NUM-6 | Townhome pro forma ignores the drawn site | Not started | App | |
+| NUM-7 | Site work listed twice | Merged, PR #500 | App | Tests on fixtures: no site-work lines in the vertical split, totals unchanged. Not seen on live |
+| NUM-8 | A manual edit changes nothing downstream | Not started | App | |
+| NUM-9 | Five parking counts on one page | Not started | App | |
+| NUM-10 | Acreage, disturbed area, stormwater fee, earthwork cost without walls | Not started | App | |
+| NUM-11 | Grading computed twice from two data objects | Not started | App | |
+| NUM-12 | Tie-out tests | Not started | App | |
+
+## GRD: the 3D draws the grading plan
+
+Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
+
+| ID | Item | Status | Where | Check and result |
+|---|---|---|---|---|
+| GRD-1 stage A | Lifts removed: lawns and paving stand on the plan | Built, in this pull request | App | Paving within about 1 in of the plan at the median on all eight plans (was 6 to 13 in above it); lawn 1 to 2 in below it (was 4 to 5 in above) |
+| GRD-1 stage B | One ground mesh cut from the grading plan | Not started | App | Lawn still ranges several inches off the plan between lattice points; streets are drawn up to 13.3% where the design is 8.4% |
+| GRD-2 | Curbs and gutters on every paved edge, both looks | Built, in this pull request | App | Review look: curb on 100% of street edge (was 0%); townhome drive 62%; curb about 6 to 7 in above its paving (was 12.7 in at 2400 W Heiman) |
+| GRD-3 | Driveways over the sidewalk | Built, in this pull request | App | The walk is on top along its whole length on all plans; its slope and reversals equal the plan's (2400 W Heiman: 7.9% and 11, was 19.1% and 89) |
+| GRD-4 | Ground above the floor at the wall | Built, in this pull request | App | Houses with ground above the floor on most of the perimeter: 111 of 122 before, 4 after. More than 12 in above somewhere: 39 before, 10 after |
+| GRD-5 | Aprons and front walks climbing from the door | Built, in this pull request (partly) | App | Ends within 1 in of the paving they meet: 105 of 105. Aprons climbing: 32 of 35 to 11 of 35 at Bowfield; 32 of 32 to 3 of 32 townhomes |
+| GRD-6 | Townhome front walks end in the lawn | Not started | Both | 0 of 9 doors on the 451 Ponder south row reach a walk (live, 12-10) |
+| GRD-7 | Curb size where drawn | Built, in this pull request | App | See GRD-2 |
+| GRD-8 | Apartment entries with no walk | Not started | App | |
+| GRD-9 | Garage inside a building graded as a sloped lot | Built | App | In review |
+| GRD-10 | Driveways over 12% in the plan | Not started | App | |
+| GRD-11 | Sidewalks at ramp grade | Owner decision | App | |
+| GRD-12 | Site drive not meeting the street | Not started | App | Osage trench seen on live |
+| GRD-13 | Retaining wall pieces between houses | Not started | App | |
+| GRD-14 | Duplicate sheets | Not started | App | Wetland over greenspace still 28,102 sq ft at Union Hill |
+
+## SF: single-family home selection
+
+| ID | Item | Status | Where | Check and result |
+|---|---|---|---|---|
+| SF-1 | One home, three houses by tab | Merged, PR #498 | App | Local: one name, floor plan, facts and price on every tab at 2400 W Heiman. Not yet seen on live |
+| SF-2 | A lot's list refuses its own home | Merged, PR #498 | App | Local: 38 of 38 offered (was 18). Not yet seen on live |
+| SF-3 | Panel opens on an empty tab | Merged, PR #498 | App | Local: opens on homes that fit. Not yet seen on live |
+| SF-4 | Lots and catalogue not designed for each other | Not started | Both | Owner decision on products |
+| SF-5 | Auto mix ignores price | Investigating (pricing: LIVE-3) | Both | |
+| SF-6, 7, 9, 10, 11 | One Homes panel, table of homes, reasons, layout, states | Built (in progress) | App | In review |
+| SF-8 | Fill all lots with a mix | Not started | App | |
+
+## MF: multifamily
+
+| ID | Item | Status | Where | Check and result |
+|---|---|---|---|---|
+| MF-1 | Fit study rejects 232 of 310 homes | Not started | Both | |
+| MF-2 | Engine and floor plate count separately | Not started | Both | |
+| MF-3 | Rework-to-fit skips silently | Not started | Both | |
+| MF-4 | Garage layout and count | Not started | Both | |
+| MF-5 | A failed plan says why | Merged, PR #497 | App | Tests only. Not seen on live |
+| MF-6 | Exit travel distance | Not started | Both | |
+| MF-7 | Surface lots over-parked | Other session | Engine | |
+| MF-8 | Compare options, Escape, Garage levels | Built | App | In review |
+| MF-9, 10 | Building summary; legend and wording | Not started | App | |
+
+## SPD: 3D speed
+
+| ID | Item | Status | Where | Check and result |
+|---|---|---|---|---|
+| SPD-1 | Striping from the air | Merged, PR #496 | App | Seen on live: triangle striping gone in the top view; Review aerial on subdivisions still a pale wash |
+| SPD-2 | Model reuse | Merged, PR #496 | App | Local: back to 3D 3.4 s (was 8 to 12 s). Not timed on live |
+| SPD-3 | Page freezes while the model builds | Not started | App | |
+| SPD-4 | Instanced homes | Built | App | In review |
+| SPD-5 to 10 | Grading once, wall scan, cut ground, drape, entry walk, bundle | Not started | App | |
+
+## Live findings (scope section 6)
+
+| ID | Item | Status | Where | Check and result |
+|---|---|---|---|---|
+| LIVE-1 | Fallback plan shown, priced and exported | Built (in progress) | App | |
+| LIVE-2 | 468 Ponder: 117 of 216 stalls with no route to the street | Other session | Engine | |
+| LIVE-3 | Detached homes priced from townhome sales | Investigating | Engine | |
+| LIVE-4 | Garage has no cost line; basement not excavated | Investigating | Both | |
+| LIVE-5 | Townhome utilities, parking and built area read zero | Not started | App | |
+| LIVE-6 | A failing check is hidden | Built (in progress) | App | |
+| LIVE-7 | No land price returned | Owner decision | Engine | |
+| LIVE-8 | One house, three distances to the street | Not started | App | |
+| LIVE-9 | "Queued" bar with no outcome | Built (in progress) | App | |
+| LIVE-10 | Empty Schedule tab; same-address search | Not started | App | |
+| 3D-1 | Frontage drawn twice | Not started | App | |
+| 3D-2 | Blue band beside the sidewalk | Merged, PR #499 | App | Not yet seen on live |
+| 3D-4, 3D-5 | Townhome stoops; aprons as a sidewalk in the alley | Not started | App | |
+| 3D-6 to 3D-10 | Osage trench; grading tab against 3D; floors below ground; walk drops; view size | Not started | App | |
+| Look | Parcels open in the rendered look | Merged, PR #499 | App | Live at reduced quality: lawn flat with little texture, sidewalk a thin pale band. Materials still to do |
+| PROC-1 | Type check in CI | Built (in progress) | App | |
