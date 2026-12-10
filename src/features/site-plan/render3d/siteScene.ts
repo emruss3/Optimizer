@@ -822,7 +822,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const managedEntries = new Set(grade?.entries?.map(e=>e.id)??[]);
   const frontage = !opts.existingGround && !opts.flatDisplayGround ? grade?.frontage : undefined;
   const courtAt = !opts.existingGround && !opts.flatDisplayGround &&
-    data.polygons.some(p => !p.building && (p.kind === 'parking' || p.kind === 'parking-bay')) ? grade?.pavementHeightAt : undefined;
+    data.polygons.some(p => !p.building && !p.structured && (p.kind === 'parking' || p.kind === 'parking-bay')) ? grade?.pavementHeightAt : undefined;
   // The proposed contours describe finished elevation, not the bottom of
   // the display pavement prism. Remove the display offset from the drape
   // surface so a 0.32 m skin never raises a designed road or apron a foot.
@@ -1064,7 +1064,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const [ax0, ay0, ax1, ay1] = bounds(a), [bx0, by0, bx1, by1] = bounds(b);
     return ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0;
   };
-  const courtPolygons = courtAt ? data.polygons.filter(p => !p.building && !p.hazard && !p.stormwaterRole && !p.mappedAlley && !p.ramp && !p.id?.startsWith('illustration:street-connection') &&
+  const courtPolygons = courtAt ? data.polygons.filter(p => !p.building && !p.structured && !p.hazard && !p.stormwaterRole && !p.mappedAlley && !p.ramp && !p.id?.startsWith('illustration:street-connection') &&
     COURT_PAVEMENT.has(p.kind ?? '') && (p.polygon[0]?.length ?? 0) >= 3) : [];
   const courtPieces = courtPolygons.map(p => clipPoly(p.polygon));
   // A parking field and its circulation are one paving surface. Keep the

@@ -587,10 +587,16 @@ export interface Grade {
  *  and flow through the cut/fill"). A street left out drapes the raw survey beside graded lots and drives. */
 export const GRADED_KINDS = ['drive', 'parking-aisle', 'circulation', 'parking', 'parking-bay', 'driveway', 'street', 'alley', 'road'];
 export const COURT_PAVEMENT = new Set(['drive', 'parking-aisle', 'circulation', 'parking', 'parking-bay']);
+/** Open paving, the surface the grading lays on its plane. A garage inside a building is not: it is a level floor on its
+ *  building's pad (1023 21st Ave N: the 68,846 sq ft garage was fitted with the 4% plane of a surface lot while its
+ *  building stood level, so the plan put that paving a median 48 in above the floor along 315 ft of the building's wall
+ *  and stood 1,702 ft of retaining wall around it). The garage is graded as the structure it is. */
+export const gradedPaving = (p: { kind?: string; building?: unknown; structured?: unknown }) =>
+  !p.building && !p.structured && GRADED_KINDS.includes(p.kind ?? '');
 export const conceptCourt = (grade: Pick<Grade, 'pavementHeightAt'> | null | undefined,
-  polygons: ReadonlyArray<{ kind?: string; building?: unknown }>) => !!grade?.pavementHeightAt &&
-  polygons.some(p => !p.building && (p.kind === 'parking' || p.kind === 'parking-bay'));
-export function gradingWorkPolygons<P extends { id?: string; kind?: string; building?: unknown }>(polygons: readonly P[],
+  polygons: ReadonlyArray<{ kind?: string; building?: unknown; structured?: unknown }>) => !!grade?.pavementHeightAt &&
+  polygons.some(p => !p.building && !p.structured && (p.kind === 'parking' || p.kind === 'parking-bay'));
+export function gradingWorkPolygons<P extends { id?: string; kind?: string; building?: unknown; structured?: unknown }>(polygons: readonly P[],
   grade?: Pick<Grade, 'frontage' | 'pavementHeightAt'>) {
   if (!conceptCourt(grade, polygons)) return polygons;
   const ties = new Set(grade?.frontage?.drives.map(d => d.id));
@@ -605,10 +611,10 @@ export const holesOfPolygon = (p: { polygon: number[][][] }): Array<Array<[numbe
 /** The earth moved on the graded surface: the one takeoff the Grading view, the street profiles and the pro forma use.
  *  Streets, alleys, drives and parking are measured to the subgrade under their pavement section. */
 export function gradedEarthwork(existing: Pick<Terrain, 'heightAt'>, finished: Pick<Terrain, 'heightAt'>,
-  polygons: ReadonlyArray<{ id?: string; kind?: string; building?: unknown; polygon: number[][][] }>,
+  polygons: ReadonlyArray<{ id?: string; kind?: string; building?: unknown; structured?: unknown; polygon: number[][][] }>,
   grade?: Pick<Grade, 'frontage' | 'pavementHeightAt'>): Earthwork {
   const work = gradingWorkPolygons(polygons, grade).filter(p => (p.polygon[0]?.length ?? 0) >= 3);
-  const sections = work.filter(p => !p.building && GRADED_KINDS.includes(p.kind ?? '')).map(p => ({ ring: ringOfPolygon(p), depthM: STREET_STANDARDS.pavementSectionM, holes: holesOfPolygon(p) }));
+  const sections = work.filter(gradedPaving).map(p => ({ ring: ringOfPolygon(p), depthM: STREET_STANDARDS.pavementSectionM, holes: holesOfPolygon(p) }));
   const streets = work.filter(p => !p.building && ['street', 'alley', 'road'].includes(p.kind ?? ''));
   return earthworkTakeoff(existing, finished, work.map(ringOfPolygon), streets.map(ringOfPolygon), undefined, undefined, undefined, sections, streets.map(holesOfPolygon));
 }
@@ -840,7 +846,7 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
     .filter(b => b.ring.length >= 3);
   // the drawn apron from a drive's mouth out to the street ramps down to the street on the ground's tie-in; on the
   // site's paved plane it stood above the road as a slab (2700 Charlotte Ave, 12-03: "What's happening with the road")
-  const graded = (q: { id?: string; building?: unknown; kind?: string }) => !q.building && GRADED_KINDS.includes(q.kind ?? '') && !String(q.id ?? '').startsWith('illustration:street-connection');
+  const graded = (q: { id?: string; building?: unknown; kind?: string; structured?: unknown }) => gradedPaving(q) && !String(q.id ?? '').startsWith('illustration:street-connection');
   const ring = (q: { polygon: number[][][] }) => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]);
   const paved = data.polygons
     .filter(graded)

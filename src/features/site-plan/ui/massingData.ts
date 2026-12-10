@@ -53,6 +53,9 @@ export interface MassingPolygon {
   atGradeCourt?: true;
   /** True for a plan building: the only solids that can be selected. */
   building?: boolean;
+  /** A parking garage inside a building (the plan's own `structured` marker): a level floor on its building's pad, not
+   *  open paving on the site's sloped plane. */
+  structured?: true;
   detached?: boolean;
   siteSurface?: boolean;
   /** The plan element's type, for a view that chooses its own materials. */
@@ -297,6 +300,7 @@ export function buildMassingData(
       ...(isConstraintSource(el.properties?.constraintSource) ? { source: el.properties.constraintSource } : {}),
       ...(el.properties?.privateDrive === true || /private drive/i.test(el.name ?? '') ? { privateDrive: true } : {}),
       ...(el.type === 'greenspace' && el.properties?.atGrade === true ? { atGradeCourt: true as const } : {}),
+      ...(el.type === 'parking' && el.properties?.structured === true ? { structured: true as const } : {}),
       polygon: el.geometry.coordinates.map(ring => ring.map(m)),
       elevation: el.type === 'building' ? heightOf(el).aboveGradeFt * METERS_PER_FOOT : 0.15,
       color: TYPE_COLORS[el.type]!,
