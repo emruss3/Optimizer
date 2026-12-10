@@ -16,13 +16,29 @@ type P = [number, number];
 const ringOf = (q: { polygon: number[][][] }): P[] => (q.polygon[0] ?? []).map(v => [v[0] ?? 0, v[1] ?? 0] as P);
 const area = (r: P[]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j]![0] * r[i]![1] - r[i]![0] * r[j]![1]; return Math.abs(a) / 2; };
 const pathLength = (p: number[][]) => p.slice(1).reduce((t, q, i) => t + Math.hypot((q[0] ?? 0) - (p[i]![0] ?? 0), (q[1] ?? 0) - (p[i]![1] ?? 0)), 0);
+/** The ground the model polygons take up, m², less what stands over it: polygons that overlap count once, and a hole
+ *  (the island inside a loop street) is not part of its polygon. */
+function groundArea(polygons: Array<{ polygon: number[][][] }>, over: Array<{ polygon: number[][][] }> = []): number {
+  const shapes = (list: Array<{ polygon: number[][][] }>) => list.map(q => [ringOf(q), ...holesOfPolygon(q)]).filter(s => s[0]!.length >= 3);
+  const net = (s: P[][]) => s.reduce((t, r, i) => t + (i ? -1 : 1) * area(r), 0);
+  const drawn = shapes(polygons), cover = shapes(over);
+  if (!drawn.length) return 0;
+  try {
+    const merged = polygonClipping.union(drawn[0]!, ...drawn.slice(1));
+    return (cover.length ? polygonClipping.difference(merged, ...cover) : merged).reduce((t, s) => t + net(s), 0);
+  } catch {
+    // an outline the clipper cannot resolve: each polygon's own area, so the plan still gets a takeoff
+    return drawn.reduce((t, s) => t + net(s), 0);
+  }
+}
 
 export type SiteTakeoff = {
   pave_sf: number; curb_lf: number; sidewalk_sf: number;
   water_main_lf: number; water_service_lf: number; hydrants: number;
   sewer_main_lf: number; sewer_lateral_lf: number; manholes: number; conduit_lf: number;
   storm_pipe_lf: number; inlets: number; light_poles: number;
-  /** building footprints, SF, and the property line's length, ft: for the planting takeoff (not priced themselves) */
+  /** the ground under the buildings and parking structures, SF, and the property line's length, ft: for the planting
+   *  takeoff (not priced themselves) */
   footprint_sf?: number; perimeter_ft?: number;
   /** the Grading view's disturbed area, SF, when the earthwork is known: the grading permit fee is priced on it */
   disturbed_sf?: number;
@@ -80,10 +96,18 @@ export function planUtilities(data: MassingData, grade: Grade, label: (id: strin
  *  public street, every walk drawn, and the utilities takeoff. Null without designed streets to lay utilities along. */
 export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan | null = planUtilities(data, grade)): SiteTakeoff | null {
   if (!plan || (!(grade.profiles?.length) && !plan.sewer.laterals.length)) return null;
-  const footprintM2 = data.polygons.filter(q => q.building).reduce((t, q) => t + area(ringOf(q)), 0);
+  // What stands over the ground: the buildings, and a parking structure's plate (the paved polygon the model lists in a
+  // structure with the buildings on it). A garage's floor is the structure's own slab, and paving drawn under a building
+  // is not laid on the site. Site audit 12-10 (owner: "They should all tie out together"), 1023 21st Ave N: the 74,798
+  // sq ft podium garage plate, 61,211 sq ft of it under the apartments and the rest under the deck courtyard, was taken
+  // off as site asphalt, and the bioretention counted that ground once as roof and again as paving.
+  const inStructure = new Set((data.structures ?? []).flat());
+  const paved = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? ''));
+  const covered = data.polygons.filter(q => q.building || (inStructure.has(q.id ?? '') && paved.includes(q)));
+  const footprintM2 = groundArea(covered);
   const perimeterM = data.parcelRing && data.parcelRing.length >= 3 ? data.parcelRing.reduce((t, p, i, r) => { const q = r[(i + 1) % r.length]!; return t + Math.hypot((q[0] ?? 0) - (p[0] ?? 0), (q[1] ?? 0) - (p[1] ?? 0)); }, 0) : 0;
   // less the holes: the island inside a loop street is lawn (4701 Bowfield: 106,101 SF taken off as paving)
-  const paveM2 = data.polygons.filter(q => !q.building && GRADED_KINDS.includes(q.kind ?? '')).reduce((t, q) => t + area(ringOf(q)) - holesOfPolygon(q).reduce((h, r) => h + area(r), 0), 0);
+  const paveM2 = groundArea(paved.filter(q => !covered.includes(q)), covered);
   const curbM = (data.streetLines ?? []).filter(l => !l.privateLane).reduce((t, l) => t + 2 * pathLength(l.path), 0);
   const finished = grade.finishedWalks ?? [];
   const finishedIds = new Set(finished.map(w => w.id));

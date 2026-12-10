@@ -1,24 +1,16 @@
 import React from 'react';
 import type { FeasibilityViolation, SiteMetrics } from '../../../engine/types';
-import type { InvestmentAnalysis } from '../../../types/parcel';
+import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
 
 type ResultsPanelProps = {
   metrics: SiteMetrics | null;
-  investmentAnalysis: InvestmentAnalysis | null;
+  /** The Financials tab's detailed answer for this plan, or null when it has none. */
+  detailed: DetailedHeadline | null;
+  onOpenFinancials?: () => void;
   isGenerating: boolean;
   violations: FeasibilityViolation[];
   /** The scheme and revision these figures are for. */
   schemeLabel?: string | null;
-};
-
-/** Format a number as USD with no decimal places */
-const fmtUSD = (value: number | null | undefined): string => {
-  if (value == null) return '—';
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  }).format(value);
 };
 
 /** A figure the plan reports, or "not reported": the engine's zero is a missing value, not a measurement. */
@@ -27,13 +19,14 @@ const reported = (v: number | null | undefined, show: (v: number) => string): st
 
 const ResultsPanel: React.FC<ResultsPanelProps> = ({
   metrics,
-  investmentAnalysis,
+  detailed,
+  onOpenFinancials,
   isGenerating,
   violations,
   schemeLabel,
 }) => {
   return (
-    <div className="w-full xl:w-80 bg-white border border-gray-200 rounded-lg p-4">
+    <div className="w-full bg-white border border-gray-200 rounded-lg p-4">
       <h3 className="text-lg font-semibold text-gray-900 mb-4">Results</h3>
 
       {isGenerating && (
@@ -46,7 +39,7 @@ const ResultsPanel: React.FC<ResultsPanelProps> = ({
       )}
       <div className={isGenerating ? 'opacity-40' : ''} aria-busy={isGenerating}>
 
-      {!metrics && !investmentAnalysis && !isGenerating && (
+      {!metrics && !detailed && !isGenerating && (
         <div className="text-sm text-gray-600">Generate a plan to see results.</div>
       )}
 
@@ -106,83 +99,30 @@ const ResultsPanel: React.FC<ResultsPanelProps> = ({
         </div>
       )}
 
-      {investmentAnalysis && (
-        <div className="space-y-1">
-          <h4 className="text-sm font-semibold text-gray-900">Scheme pro forma</h4>
+      {/* One pro forma (site audit 2026-12-10, NUM-3: "A third pro forma on the Results tab ($76.7M, 6.17%) from a
+          legacy model with fixed inputs"). These are the Financials tab's own headline figures, on the same model and
+          case; a plan the detailed model has not answered shows no cost or yield here. */}
+      {detailed ? (
+        <div className="space-y-1" data-testid="results-proforma">
+          <h4 className="text-sm font-semibold text-gray-900">Pro forma</h4>
           <p className="text-xs text-gray-500 mb-2" data-testid="results-basis">
-            {schemeLabel ? `${schemeLabel}. ` : ''}A rental pro forma on this app's default rents, costs and rates.
-            The sale margin in the header is a different measure: local sale prices against cost. The two can disagree.
+            {schemeLabel ? `${schemeLabel}. ` : ''}Detailed model · {detailed.caseName} · the same figures as Financials.
           </p>
-
-          {/* Revenue */}
-          <div className="text-xs font-medium text-gray-500 uppercase tracking-wide pt-1">Revenue</div>
-          <div className="flex justify-between text-sm">
-            <span className="text-gray-600">Gross Potential Rent</span>
-            <span className="font-medium">{fmtUSD(investmentAnalysis.grossPotentialRent)}</span>
-          </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-gray-600">Effective Gross Income</span>
-            <span className="font-medium">{fmtUSD(investmentAnalysis.effectiveGrossIncome)}</span>
-          </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-gray-600">NOI</span>
-            <span className="font-medium text-green-700">{fmtUSD(investmentAnalysis.netOperatingIncome)}</span>
-          </div>
-
-          {/* Costs */}
-          <div className="text-xs font-medium text-gray-500 uppercase tracking-wide pt-2">Costs</div>
-          <div className="flex justify-between text-sm">
-            <span className="text-gray-600">Total Dev Cost</span>
-            <span className="font-medium">{fmtUSD(investmentAnalysis.totalDevelopmentCost ?? investmentAnalysis.totalInvestment)}</span>
-          </div>
-          {investmentAnalysis.costPerUnit != null && investmentAnalysis.costPerUnit > 0 && (
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Cost / Unit</span>
-              <span className="font-medium">{fmtUSD(investmentAnalysis.costPerUnit)}</span>
+          {headlineRows(detailed).map(r => (
+            // a worded answer ("No supported bid") is wider than the dock: it wraps against the right edge, under the figures
+            <div key={r.key} className="flex justify-between gap-3 text-sm" data-testid={`results-fin-${r.key}`}>
+              <span className="text-gray-600">{r.label}</span>
+              <span className="text-right font-medium tabular-nums">{r.current}</span>
             </div>
-          )}
-          {investmentAnalysis.costPerSF != null && investmentAnalysis.costPerSF > 0 && (
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Cost / SF</span>
-              <span className="font-medium">{fmtUSD(investmentAnalysis.costPerSF)}</span>
-            </div>
-          )}
-
-          {/* Returns */}
-          <div className="text-xs font-medium text-gray-500 uppercase tracking-wide pt-2">Returns</div>
-          {investmentAnalysis.yieldOnCost != null && (
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Yield on Cost</span>
-              <span className="font-medium">{(investmentAnalysis.yieldOnCost * 100).toFixed(2)}%</span>
-            </div>
-          )}
-          {investmentAnalysis.stabilizedValue != null && investmentAnalysis.stabilizedValue > 0 && (
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Stabilized Value</span>
-              <span className="font-medium">{fmtUSD(investmentAnalysis.stabilizedValue)}</span>
-            </div>
-          )}
-          {investmentAnalysis.profit != null && (
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Profit</span>
-              <span className={`font-medium ${investmentAnalysis.profit >= 0 ? 'text-green-700' : 'text-red-600'}`}>
-                {fmtUSD(investmentAnalysis.profit)}
-              </span>
-            </div>
-          )}
-          {investmentAnalysis.equityMultiple != null && investmentAnalysis.equityMultiple > 0 && (
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Equity Multiple</span>
-              <span className="font-medium">{investmentAnalysis.equityMultiple.toFixed(2)}x</span>
-            </div>
-          )}
-          {investmentAnalysis.cashOnCash != null && (
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Cash-on-Cash</span>
-              <span className="font-medium">{(investmentAnalysis.cashOnCash * 100).toFixed(2)}%</span>
-            </div>
-          )}
+          ))}
         </div>
+      ) : metrics && (
+        <p className="text-xs text-gray-500" data-testid="results-no-proforma">
+          No pro forma for this plan here yet. Cost, income and yield come from the detailed model on the Financials tab.{' '}
+          {onOpenFinancials && (
+            <button type="button" onClick={onOpenFinancials} className="font-medium text-blue-700 hover:underline" data-testid="results-open-financials">Open Financials →</button>
+          )}
+        </p>
       )}
 
       {violations.length > 0 && (
