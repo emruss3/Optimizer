@@ -715,6 +715,7 @@ import { patternLabel } from './planPattern';
 import { assessPools, poolWaterSf } from '../ui/architecture/poolPlanning';
 import { buildMassingData } from '../ui/massingData';
 import { mfAccessSummary } from './mfAccess';
+import { parkingSupplyTruth } from './parkingFacility';
 
 const WRAP_RESP: SeedFamilyResponse = {
   parcel_ogc_fid: 469303,
@@ -759,6 +760,52 @@ const WRAP_RESP: SeedFamilyResponse = {
   },
   flags: ['wrap_v1_deterministic', 'pattern_wrap_garage_courtyard', 'garage_top_level_partial_44_of_194_stalls'],
 };
+
+describe('mixed surface and structured parking', () => {
+  const mixed = {
+    ...WRAP_RESP,
+    parking: {
+      ...WRAP_RESP.parking,
+      stalls: 154,
+      stalls_required_at_placed: 154,
+      garage: { ...WRAP_RESP.parking!.garage, stalls: 59 },
+      bays: [{ geom_2274: rect2274(1727300, 670200, 96, 100), area_sqft: 9600, stalls: 95 }],
+    },
+    metrics: { ...WRAP_RESP.metrics, stalls: 154 },
+  } satisfies SeedFamilyResponse;
+
+  it('reconciles separately counted surface and engine garage stalls with the site total', () => {
+    const out = seedFamilyPlanToElements(mixed);
+    expect(out.metrics).toMatchObject({ stallsDrawn: 95, stallsStructured: 59,
+      stallsProvided: 154, stallsRequired: 154, parkingStatus: 'verified' });
+    expect(out.metrics?.stallsReachable).toBeUndefined();
+    expect(out.flags).not.toContain('parking_summary_disagrees');
+    expect(parkingSupplyTruth(out.elements, out.metrics)).toMatchObject({
+      drawnSurface: 95, structuredAuthoritative: 59, provided: 154, reachable: null,
+    });
+  });
+
+  it('does not erase an engine summary that disagrees with the two component counts', () => {
+    const out = seedFamilyPlanToElements({ ...mixed, metrics: { ...mixed.metrics, stalls: 159 } });
+    expect(out.metrics).toMatchObject({ stallsProvided: 154, stallsReported: 159, parkingStatus: 'needs_verification' });
+    expect(out.metrics?.parkingStatusReason).toContain('surface bays and garage hold 154');
+    expect(out.flags).toContain('parking_summary_disagrees');
+  });
+
+  it('does not infer a missing component from the summary or treat it as zero', () => {
+    const out = seedFamilyPlanToElements({
+      ...mixed, parking: { ...mixed.parking, bays: [mixed.parking.bays[0]!, {
+        geom_2274: rect2274(1727400, 670200, 96, 100), area_sqft: 9600,
+      }] },
+    });
+    expect(out.metrics?.stallsDrawn).toBeUndefined();
+    expect(out.metrics?.stallsProvided).toBeUndefined();
+    expect(out.metrics?.parkingStatus).toBe('needs_verification');
+    expect(parkingSupplyTruth(out.elements, out.metrics)).toMatchObject({
+      drawnSurface: null, structuredAuthoritative: 59, provided: null,
+    });
+  });
+});
 
 describe('reconcileMixToPlanUnits (OVE-7: Main St 131 vs 129)', () => {
   const flooredMain = [

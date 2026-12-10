@@ -149,6 +149,8 @@ export function buildMassingData(
     contextRoads?: Array<{ line: { coordinates: number[][] } }>;
     /** The architectural style the buildings are drawn in. It changes how they look and nothing else. */
     style?: ArchStyle;
+    /** Named design studies for offline catalog QA only. The site planner never supplies these. */
+    reviewHomeIds?: ReadonlySet<string>;
   }
 ): {
   polygons: MassingPolygon[];
@@ -260,6 +262,7 @@ export function buildMassingData(
   };
 
   const homeRenderById = new Map(drawable.filter(el => el.type === 'building').map(el => [el.id, resolveHomeRender(el.properties)]));
+  const canRenderHome = (id: string) => OFFERED_HOME_IDS.has(id) || ground?.reviewHomeIds?.has(id) === true;
   const planPolygons: MassingPolygon[] = drawable
     .filter(el => poolById.get(el.id)?.support !== 'unresolved')
     .map(el => {
@@ -277,7 +280,7 @@ export function buildMassingData(
       : undefined;
     const detached = el.type === 'building' && buildingUse(el) === 'house';
     const identity = detached ? homeRenderById.get(el.id) : null;
-    const outlineOnly = detached && (identity?.status !== 'plan-model' || !OFFERED_HOME_IDS.has(identity.design.id));
+    const outlineOnly = detached && (identity?.status !== 'plan-model' || !canRenderHome(identity.design.id));
     return {
       id: el.id,
       building: el.type === 'building',
@@ -550,7 +553,7 @@ export function buildMassingData(
       const garage = garageOf(el), deck = deckUnder(el);
       const neighbours = outlines.filter((_, j) => j !== i && !propertiesOutdoor(buildings[j]!));
       const identity = homeRenderById.get(el.id);
-      const authoredIdentity = identity?.status === 'plan-model' && (use !== 'house' || OFFERED_HOME_IDS.has(identity.design.id)) ? identity : null;
+      const authoredIdentity = identity?.status === 'plan-model' && (use !== 'house' || canRenderHome(identity.design.id)) ? identity : null;
       const asset = authoredIdentity?.design.exteriorAsset;
       const homeFootprint = (label: string): RenderSlab => ({
         id: el.id, polygon: rings, building: true, elevation: 0.05, homeFootprint: true, part: 'body', color: [196, 155, 80, 255], label,

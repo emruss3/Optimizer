@@ -67,7 +67,11 @@ describe('non-Lanes exterior rollout', () => {
     const house = saved.find(e => e.id === targetId)!;
     const identity = resolveHomeRender(house.properties);
     expect(identity).toMatchObject({status:'plan-model', modelFingerprint:authoredHomeModelFingerprint(home)});
-    const massing = buildMassingData(saved,{ parcelRing:site.coordinates[0] as number[][] });
+    const planOptions = { parcelRing:site.coordinates[0] as number[][] };
+    const activePlanner = buildMassingData(saved,planOptions);
+    expect(activePlanner.authoredHomes).not.toContain(targetId);
+    expect(activePlanner.slabs.some(s => s.id === targetId && s.homeFootprint)).toBe(true);
+    const massing = buildMassingData(saved,{ ...planOptions, reviewHomeIds:new Set([home.id]) });
     expect(massing.authoredHomes).toContain(targetId);
     if (home.parking === 'rear')
       expect(commitConcept(home.id,targetId,base.filter(e => e.id !== 'link'),site))

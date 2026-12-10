@@ -906,6 +906,7 @@ export function parkingStatusOf(
   stallsReported: number | null | undefined,
   /** from explainStallCounts: where the difference comes from */
   explained?: string | null,
+  countSource = 'the drawn bays',
 ): { parkingStatus: 'verified' | 'needs_verification'; parkingStatusReason?: string; parkingCountNote?: string } {
   if (explained && stallsDrawn != null && stallsReported != null && stallsDrawn !== stallsReported) {
     // Knowing where the difference comes from does not verify the supply. The ratio is
@@ -920,7 +921,7 @@ export function parkingStatusOf(
   if (stallsDrawn != null && stallsReported != null && stallsDrawn !== stallsReported) {
     return {
       parkingStatus: 'needs_verification',
-      parkingStatusReason: `the drawn bays hold ${stallsDrawn} stalls; the engine's summary says ${stallsReported}. Which count is accepted decides whether the plan clears its requirement, so it passes nothing until the engine reconciles them`,
+      parkingStatusReason: `${countSource} hold ${stallsDrawn} stalls; the engine's summary says ${stallsReported}. Which count is accepted decides whether the plan clears its requirement, so it passes nothing until the engine reconciles them`,
     };
   }
   return { parkingStatus: 'verified' };
@@ -1133,10 +1134,14 @@ export function seedFamilyPlanToElements(
   const bays = resp.parking?.bays?.filter(b => b?.geom_2274) ?? [];
   const totalBayArea = bays.reduce((a, b) => a + (num(b.area_sqft) ?? 0), 0);
   const stallsTotal = num(resp.parking?.stalls) ?? num(m.stalls) ?? 0;
+  // The summary can include a garage. An uncounted surface bay on a mixed
+  // plan remains uncounted rather than inheriting the garage's stalls.
+  const explicitGarageStalls = num(resp.parking?.garage?.stalls);
+  const hasGarageOutline = resp.parking?.garage?.geom_2274?.type === 'Polygon';
   // What the drawn bays hold, when every bay carries its own count. This is
   // what the sheet labels, so it is what the header and the tabulation count;
   // the engine's summary total is kept beside it as `stallsReported`.
-  const stallsDrawn = bays.length > 0 && bays.every(b => typeof b.stalls === 'number' && b.stalls >= 0)
+  const stallsDrawn = bays.length > 0 && bays.every(b => typeof b.stalls === 'number' && Number.isFinite(b.stalls) && b.stalls >= 0)
     ? bays.reduce((a, b) => a + Math.round(b.stalls as number), 0)
     : null;
   bays.forEach((b, i) => {
@@ -1149,7 +1154,8 @@ export function seedFamilyPlanToElements(
     const share = totalBayArea > 0 ? (num(b.area_sqft) ?? 0) / totalBayArea : 1 / bays.length;
     // the aisle-first seed counts each band's stalls itself; older payloads
     // are shared out by area
-    const stalls = typeof b.stalls === 'number' && b.stalls >= 0 ? Math.round(b.stalls) : Math.max(0, Math.round(stallsTotal * share));
+    const stalls = typeof b.stalls === 'number' && Number.isFinite(b.stalls) && b.stalls >= 0
+      ? Math.round(b.stalls) : hasGarageOutline ? undefined : Math.max(0, Math.round(stallsTotal * share));
     elements.push({
       id: `${prefix}-park-${i + 1}`,
       type: 'parking',
@@ -1170,7 +1176,7 @@ export function seedFamilyPlanToElements(
     try {
       const poly = seedTo3857(garage.geom_2274 as Polygon);
       const levels = Math.max(1, Math.round(num(garage.levels) ?? 1));
-      const garageStalls = Math.max(0, Math.round(num(garage.stalls) ?? 0));
+      const garageStalls = explicitGarageStalls != null && explicitGarageStalls >= 0 ? explicitGarageStalls : undefined;
       // where a car enters the garage, as the engine places it: the model and the plan mark the same points
       const entries: number[][] = [];
       for (const pt of [garage.entry_2274, garage.entry_rear_2274]) {
@@ -1183,7 +1189,7 @@ export function seedFamilyPlanToElements(
       elements.push({
         id: `${prefix}-garage`,
         type: 'parking',
-        name: `Garage · ${levels} level${levels === 1 ? '' : 's'} · ${garageStalls} stalls`,
+        name: `Garage · ${levels} level${levels === 1 ? '' : 's'} · ${garageStalls == null ? 'stall count unknown' : `${garageStalls} stalls`}`,
         geometry: poly,
         properties: {
           ...garageGeometryProperties(garage,prefix),
@@ -1192,7 +1198,7 @@ export function seedFamilyPlanToElements(
           structured: true,
           levels,
           ...(entries.length ? { garageEntries: entries } : {}),
-          label: `Garage · ${levels} lvl · ${garageStalls} stalls`,
+          label: `Garage · ${levels} lvl · ${garageStalls == null ? 'stall count unknown' : `${garageStalls} stalls`}`,
           areaSqFt: num(garage.area_sqft) ?? undefined,
           styleOverride: true,
           color: '#E2E8F0',
@@ -1594,17 +1600,26 @@ export function seedFamilyPlanToElements(
       || resp.parking?.strategy === 'podium_garage'
       || resp.parking?.strategy === 'wrap_garage'
     ));
-  const stallsStructured = structured && !schematicGarage && !operableClientGarage ? stallsReported : null;
+  const mixed = authoritativeGarage && bays.length > 0;
+  const garageSupply = authoritativeGarage && explicitGarageStalls != null && explicitGarageStalls >= 0
+    ? explicitGarageStalls
+    : null;
+  const stallsStructured = structured && !schematicGarage && !operableClientGarage
+    ? garageSupply ?? (mixed ? null : stallsReported)
+    : null;
+  const layoutCount = mixed
+    ? stallsDrawn != null && garageSupply != null ? stallsDrawn + garageSupply : null
+    : authoritativeGarage ? garageSupply : stallsDrawn;
   const stallsSchematic = schematicGarage && !authoritativeGarage ? stallsReported : null;
   // Client operable + schematic: engine claim is modeled, never provided.
   const stallsModeled = (operableClientGarage || (schematicGarage && !authoritativeGarage))
     ? stallsReported
     : null;
   // Provided supply never includes a schematic or client-modeled claim.
-  const stalls = stallsDrawn ?? (
+  const stalls = layoutCount ?? (mixed ? null :
     (schematicGarage || operableClientGarage) && !authoritativeGarage ? null : stallsReported
   );
-  const summaryDisagrees = stallsDrawn != null && stallsReported != null && stallsDrawn !== stallsReported;
+  const summaryDisagrees = layoutCount != null && stallsReported != null && layoutCount !== stallsReported;
   const stallsRequired = num(resp.parking?.stalls_required_at_placed) ?? num(resp.parking?.stalls_required) ?? num(legacy.stalls_required);
   const parkingStatus = opts.house
     ? { parkingStatus: 'not_evaluated' as const, parkingStatusReason: 'the house sketch draws no parking and the district\'s requirement for one house was not evaluated' }
@@ -1618,7 +1633,14 @@ export function seedFamilyPlanToElements(
           parkingStatus: 'needs_verification' as const,
           parkingStatusReason: 'schematic garage outline only — engine stall claim is modeled, not drawn supply; routes and stalls not verified',
         }
-      : parkingStatusOf(stallsDrawn, stallsReported, explainStallCounts(bays, stallsReported, units, num((m as { parking_ratio_provided?: unknown }).parking_ratio_provided)));
+      : mixed && layoutCount == null
+      ? {
+          parkingStatus: 'needs_verification' as const,
+          parkingStatusReason: 'the mixed parking plan lacks independent counts for the surface bays and garage',
+        }
+      : parkingStatusOf(layoutCount, stallsReported,
+        authoritativeGarage ? null : explainStallCounts(bays, stallsReported, units, num((m as { parking_ratio_provided?: unknown }).parking_ratio_provided)),
+        mixed ? 'the surface bays and garage' : authoritativeGarage ? 'the garage levels' : undefined);
   const metrics: SiteMetrics | null = gsf
     ? ({
         totalBuiltSF: gsf,
@@ -1638,7 +1660,7 @@ export function seedFamilyPlanToElements(
         // "0 / 0" in the strip under a table that said 2, 2026-11-09).
         stallsRequired: opts.house ? undefined : (stallsRequired ?? undefined),
         stallsDrawn: stallsDrawn ?? undefined,
-        stallsReported: (structured || operableClientGarage || (schematicGarage && !authoritativeGarage))
+        stallsReported: ((structured && !summaryDisagrees && !(mixed && layoutCount == null)) || operableClientGarage || (schematicGarage && !authoritativeGarage))
           ? undefined
           : (stallsReported ?? undefined),
         stallsStructured: stallsStructured ?? undefined,

@@ -74,6 +74,13 @@ it('labels any separate surface takeoff so it cannot be read as the garage count
     .toBe('238 in a garage (structured parking) · 176 reachable from the street · 0 usable surface stalls at 9 × 18 ft on an aisle');
 });
 
+it('compares the reported site total with the sum of the garage and surface inventory', () => {
+  const measured = { stallsStructured: 59, stallsDrawn: 95, stallsReported: 154 } as SiteMetrics;
+  expect(parkingCountsDisagree(parkingCounts(measured))).toBe(false);
+  expect(parkingSupplyForAdequacy(parkingCounts(measured))).toBe(154);
+  expect(parkingCountsDisagree(parkingCounts({ ...measured, stallsReported: 95 }))).toBe(true);
+});
+
 
 it('does not describe the preliminary bay-fit estimate as usable beside a modeled receipt', () => {
   const counts = parkingCounts({stallsDrawn:126,stallsFitted:128,stallsEligibleSurface:0,stallsRequired:126} as SiteMetrics);

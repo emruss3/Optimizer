@@ -5161,8 +5161,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return traced ? { ...metrics, stallsReachable: mfAccess.stallsServed as number, ...fitted, ...screened } : { ...metrics, ...fitted, ...screened };
     }
     if (structuredOrSchematic) {
-      // keep provided/modeled/schematic distinct; only attach reachable
-      return { ...metrics, stallsReachable: stallsUsable };
+      // mfAccess traces the surface bays, not the garage. A partial surface
+      // result cannot stand in for the whole site's reachability.
+      return metrics;
     }
     // surface plans: adequacy stands on the reachable supply; the count keeps its own name
     return { ...metrics, stallsProvided: stallsUsable, stallsReachable: stallsUsable, ...(stallTake ? { stallsFitted: stallTake.usable } : {}),
@@ -5251,7 +5252,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     heightConflict, planRejected: !!solveRejected, openChecks: violations.length > 0 || (planLineage?.flags ?? []).some(isActionableFlag),
     parkingRequired: metrics?.stallsRequired ?? null, parkingEligible: usableSurface,
     parkingDisagrees: metrics?.parkingStatus === 'needs_verification'
-      || (metrics?.stallsReported != null && metrics.stallsDrawn != null && metrics.stallsReported !== metrics.stallsDrawn),
+      || (metrics?.stallsReported != null && metrics.stallsDrawn != null
+        && metrics.stallsReported !== metrics.stallsDrawn + (metrics.stallsStructured ?? 0)),
     fit: apartmentFit ? { demonstrated: apartmentFit.units, scheduled: apartmentFit.planUnits } : null,
   });
   const pricingCaveat = conditionalPricing(feasibility);
@@ -5262,14 +5264,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // SF suppression so Mt View 0 of 8 reaches A-01, Compare, and the layout panel.
   const layoutDecision = useMemo(() => {
     const garage = displayElements.find(e => e.type === 'parking' && e.properties?.structured === true);
+    const mixedParking = garage && displayElements.some(e =>
+      (e.type === 'parking' || e.type === 'parking-bay') && e.properties?.structured !== true && e.properties?.apron !== true);
     const over = displayElements.find(e => e.type === 'building' && e.properties?.overGarage === true);
     const mfOnSheet = displayElements.some(e => e.id.startsWith('mfgen-'));
     const guest = thV3OnSheet && thV3Summary ? guestParkingLine(thV3Summary) : null;
     const apartmentInput = {
       units: metrics?.totalUnits ?? null,
       stallsDrawn: metrics?.stallsDrawn ?? null,
+      stallsStructured: metrics?.stallsStructured ?? null,
+      parkingInventoryIncomplete: !!mixedParking && (metrics?.stallsDrawn == null || metrics?.stallsStructured == null),
       stallsReported: metrics?.stallsReported ?? metrics?.stallsProvided ?? null,
-      stallsUsable,
+      stallsUsable: facilityOnSheet ? metrics?.stallsReachable ?? null : stallsUsable,
       stallsFitted: stallTake?.usable ?? null,
       stallsEligible: usableSurface,
       feasibilityNote: pricingCaveat ? `${pricingCaveat}. ${feasibility.reasons.join(' ')}` : null,

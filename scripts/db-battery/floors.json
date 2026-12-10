@@ -3,9 +3,14 @@
   "553450": 96.0,
   "488278": 83.0,
   "480089": {
-    "expectVerdict": "unbuildable_area",
+    "expectVerdict": "unbuildable_depth",
     "expectSuggestedTypology": "single_family",
-    "_basis": "619 N 5th St (RM20, 0.39 ac, a 320 x 57 ft strip). The 47% capture floor was measured 2026-07-21, before the buildability verdict (2026-07-23) existed; since then the gate has been red on this parcel on every run (acknowledged in the #92 and #96 merge commits). The verdict is right: the height-control-plane inset makes the multifamily design setbacks 27.5 / 12.5 ft (ordinance 20 / 5), which leaves a 32-ft-wide, 3,752-sf envelope under the 4,038-sf minimum multifamily footprint; a house fits (8,010-sf envelope, 31.5 ft wide) and is suggested. 2026-09-04."
+    "expectDepthEvidence": {
+      "maxMeasuredWidthFt": 32,
+      "minRequiredWidthFt": 67,
+      "minEnvelopeSqft": 7900
+    },
+    "_basis": "619 N 5th St (RM20, approximately 0.39 ac). Re-measured 2026-12-09: both compiled paths refuse apartments and suggest a house. The current compiled envelope is approximately 8,039 SF and 31.4 ft wide versus 67.3 ft required. The direct envelope check gives 8,120 SF and 31.6 ft. The former 3,752 SF envelope justified an area refusal; the current envelope exceeds the 4,038 SF area minimum but fails the width check. Assert the specific refusal, alternative use and the underlying dimensions. No GSF capture floor changed."
   },
   "subdivision": {
     "_rules": "Subdivision generator floors (fn_generate_subdivision_safe, default scheme). minLots ratchets UP; minPctHazard asserts the FEMA/NWI carve ran (coverage must be 'ingested'). A generator PR that changes the definition (as v1.1 did by holding hazards out) re-bases the floor in the same PR and says so.",

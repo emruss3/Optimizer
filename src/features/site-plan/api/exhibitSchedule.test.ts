@@ -36,6 +36,16 @@ describe('the figures a sheet must carry', () => {
     expect(exhibitSchedule({ units: 10, stallsReported: 12, stallsRequired: 20 })[0]?.value).toBe('12 supplied · 20 required · 1.20 per home · 8 short of required');
   });
 
+  it('prints a mixed inventory as one site total with distinct surface and garage counts', () => {
+    const base = { units: 94, stallsDrawn: 95, stallsStructured: 59, stallsRequired: 154 };
+    expect(exhibitSchedule({ ...base, stallsReported: 154 })[0]?.value)
+      .toBe('154 total · 95 surface · 59 in garage · 154 required · 1.64 per home');
+    expect(exhibitSchedule({ ...base, stallsReported: 150 })[0]?.value)
+      .toBe('154 total · 95 surface · 59 in garage · 150 reported · 154 required');
+    expect(exhibitSchedule({ ...base, stallsDrawn: null, stallsReported: 154, parkingInventoryIncomplete: true })[0]?.value)
+      .toBe('59 in garage · 154 reported · 154 required · total not verified');
+  });
+
   it('prints one count when the drawing and the summary agree, and nothing it was not given', () => {
     expect(exhibitSchedule({ stallsDrawn: 126, stallsReported: 126, stallsRequired: 126 })).toEqual([{ label: 'Parking', value: '126 drawn · 126 required' }]);
     expect(exhibitSchedule({})).toEqual([]);
