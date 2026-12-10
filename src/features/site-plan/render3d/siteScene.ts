@@ -80,6 +80,9 @@ export interface SiteModel {
   /** Refine only the planting after the detailed tree assets arrive. */
   refreshVegetation(mayApply?: () => Promise<boolean>): Promise<boolean>;
   hasDetailedVegetation(): boolean;
+  /** Frees what the graphics card holds of the model and keeps the model: it is drawn again by handing it to a stage
+   *  (modelPark.ts). Call it while the stage that drew it still exists. */
+  releaseGpu(): void;
   dispose(): void;
 }
 
@@ -2259,6 +2262,18 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       } finally {
         if (whereTrees !== filled) filled.dispose();
       }
+    },
+    releaseGpu() {
+      if (disposed) return;
+      root.traverse(o => {
+        const mesh = o as THREE.Mesh;
+        if ((mesh as unknown as THREE.InstancedMesh).isInstancedMesh) (mesh as unknown as THREE.InstancedMesh).dispose();
+        mesh.geometry?.dispose();
+        for (const m of mesh.material ? (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) : []) {
+          for (const v of Object.values(m)) if ((v as THREE.Texture | null)?.isTexture) (v as THREE.Texture).dispose();
+          m.dispose();
+        }
+      });
     },
     dispose() {
       if (disposed) return;
