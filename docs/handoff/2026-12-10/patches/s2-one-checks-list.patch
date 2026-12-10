@@ -1,7 +1,7 @@
 From b8034b6d4a3743a788dee8cce9fb3b2c32c4bffe Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 10 Dec 2026 16:00:42 +0000
-Subject: [PATCH] Checks: one list of a plan's checks, read by every tab
+Subject: [PATCH 1/2] Checks: one list of a plan's checks, read by every tab
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -1210,6 +1210,110 @@ index c3051fe..0b90caf 100644
              <table className="w-full text-xs" data-testid="utilities-checks"><thead><tr><th className={th}>Status</th><th className={th}>Check</th><th className={th}>Result</th><th className={th}>Standard</th></tr></thead><tbody>
                {plan.checks.map(c => (
                  <tr key={c.id} className="border-t border-slate-100 align-top" data-check={c.id} data-pass={c.pass ? 'true' : 'false'}>
+-- 
+2.43.0
+
+
+From 93c9bbb463d716d8259e0586faba11a9a98c6b9f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 16:54:20 +0000
+Subject: [PATCH 2/2] Checks: a flag short of its minimum says so; a grading
+ that could not be measured is not 'being measured'
+
+Review repairs on the one list of checks.
+- A townhome figure the engine keeps out of its fails (homes per acre under its minimum) read 'a figure over its
+  limit'. It now says which way it runs.
+- When the takeoff of the plan ends without a result, the grading and utilities checks read 'could not be measured'
+  and 'could not be laid out' instead of 'being measured' for good. Neither is counted as a pass.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/features/site-plan/SiteWorkspace.tsx   |  4 ++--
+ src/features/site-plan/api/planChecks.ts   | 12 ++++++++----
+ src/features/site-plan/planChecks.test.tsx |  9 +++++++++
+ 3 files changed, 19 insertions(+), 6 deletions(-)
+
+diff --git a/src/features/site-plan/SiteWorkspace.tsx b/src/features/site-plan/SiteWorkspace.tsx
+index 516a5df..2ec1070 100644
+--- a/src/features/site-plan/SiteWorkspace.tsx
++++ b/src/features/site-plan/SiteWorkspace.tsx
+@@ -5584,9 +5584,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+       access,
+       gapFt: routeBreak?.gapFt ?? null,
+       parking: mfPlanOnSheet ? mfAccess : null,
+-      site: { terrain: !!topo, measured: siteChecks && siteChecks.revision === checksRevision ? siteChecks : null },
++      site: { terrain: !!topo, ended: takeoffMeasured === takeoffBasis, measured: siteChecks && siteChecks.revision === checksRevision ? siteChecks : null },
+     } : {}),
+-  }), [thV3OnSheet, thV3Summary, sfV1Summary, sfSeedOnSheet, violations, displayElements.length, access, routeBreak, mfPlanOnSheet, mfAccess, topo, siteChecks, checksRevision]);
++  }), [thV3OnSheet, thV3Summary, sfV1Summary, sfSeedOnSheet, violations, displayElements.length, access, routeBreak, mfPlanOnSheet, mfAccess, topo, siteChecks, checksRevision, takeoffMeasured, takeoffBasis]);
+   // the project tabs' readings, from the planner's own state (2026-12-01)
+   // what the Checks tab and the Financial impact card count: the failing checks of the list, and what asks something
+   // of the user beside them (warnings, engine notes to act on, a rejected solve)
+diff --git a/src/features/site-plan/api/planChecks.ts b/src/features/site-plan/api/planChecks.ts
+index 1b8be36..20db072 100644
+--- a/src/features/site-plan/api/planChecks.ts
++++ b/src/features/site-plan/api/planChecks.ts
+@@ -56,8 +56,9 @@ export interface PlanChecksInput {
+   /** the surface parking bays traced to the street (api/mfAccess); null on a plan with none to trace */
+   parking?: { evaluated?: boolean; bays: number; served: number; stallsServed: number | null; stallsStriped: number | null } | null;
+   /** the graded surface of this plan revision: `terrain` false while the parcel has no terrain data (not loaded yet,
+-   *  or unavailable), `measured` null while the grading is still being measured */
+-  site?: { terrain: boolean; measured: { cutCy: number; fillCy: number;
++   *  or unavailable), `measured` null while the grading is still being measured, or, with `ended`, when the
++   *  measuring stopped without a result */
++  site?: { terrain: boolean; ended?: boolean; measured: { cutCy: number; fillCy: number;
+     /** buildings a water and sewer service reaches; null when the plan has no graded surface to lay utilities on */
+     served: number | null; buildings: number } | null } | null;
+ }
+@@ -128,7 +129,7 @@ function engineCheck(test: EngineTest, failed: boolean): PlanCheck {
+   const over = status === 'pass' && value != null && limit != null && limit < 1e8 && !floor && value > limit;
+   const overFt = num(t.ft_over_limit);
+   const detail = over ? `over the limit${overFt != null && overFt > 0 ? ` for ${n(overFt)} ft` : ''}, within the engine's allowance`
+-    : status === 'none' && verdict === false ? 'a figure over its limit: a flag, not a failed check'
++    : status === 'none' && verdict === false ? `a figure ${floor ? 'under its minimum' : 'over its limit'}: a flag, not a failed check`
+     : typeof t.rule === 'string' ? t.rule : undefined;
+   return { id: t.id, group: 'engine', label: meta?.label ?? nameOf(t.id), status, result, standard, ...(detail ? { detail } : {}) };
+ }
+@@ -166,7 +167,10 @@ function siteChecks(site: NonNullable<PlanChecksInput['site']>): PlanCheck[] {
+     { ...utilities, status: 'none', result: 'not laid out: no terrain data on hand for this parcel' },
+   ];
+   const m = site.measured;
+-  if (!m) return [{ ...grading, status: 'none', result: 'being measured' }, { ...utilities, status: 'none', result: 'being laid out' }];
++  // a measuring that stopped without a result does not read "being measured" for good
++  if (!m) return site.ended
++    ? [{ ...grading, status: 'none', result: 'could not be measured' }, { ...utilities, status: 'none', result: 'could not be laid out' }]
++    : [{ ...grading, status: 'none', result: 'being measured' }, { ...utilities, status: 'none', result: 'being laid out' }];
+   return [
+     m.cutCy > 0 || m.fillCy > 0
+       ? { ...grading, status: 'pass', result: `drawn: ${n(Math.round(m.cutCy))} CY of cut, ${n(Math.round(m.fillCy))} CY of fill` }
+diff --git a/src/features/site-plan/planChecks.test.tsx b/src/features/site-plan/planChecks.test.tsx
+index 7b83fef..e29f210 100644
+--- a/src/features/site-plan/planChecks.test.tsx
++++ b/src/features/site-plan/planChecks.test.tsx
+@@ -87,6 +87,13 @@ describe('the plan\'s one list of checks', () => {
+     expect(heiman.checks.find(c => c.id === 'street.grade_max')).toMatchObject({ status: 'pass', result: '13.4%', standard: 'limit 10%', detail: 'over the limit for 100 ft, within the engine\'s allowance' });
+   });
+ 
++  it('a townhome figure short of its minimum is a flag that says which way it runs, not a failed check', () => {
++    const th = planChecks({ engine: { tests: [{ id: 'eff.homes_per_acre', ok: false, op: '>=', kind: 'context', value: 5.8, threshold: '13.4' } as never, { id: 'street.dead_end_max', ok: true, op: '<=', kind: 'required', value: 0, threshold: '750' } as never], fails: [] } });
++    expect(th.failed).toEqual([]);
++    expect(th.checks.find(c => c.id === 'eff.homes_per_acre')).toMatchObject({ status: 'none', result: '5.8', standard: 'minimum 13.4', detail: 'a figure under its minimum: a flag, not a failed check' });
++    expect(th.checks.find(c => c.id === 'street.dead_end_max')).toMatchObject({ status: 'pass', result: '0 ft', standard: 'limit 750 ft' });
++  });
++
+   it('a takeoff that reaches no building is a failing check, not a pass', () => {
+     const none = planChecks({ access: onStreet, site: { terrain: true, measured: { cutCy: 900, fillCy: 400, served: 0, buildings: 32 } } });
+     expect(none.failed.map(checkLine)).toEqual(['Utilities reach the buildings: 0 of 32 buildings served (a water and sewer service to each building)']);
+@@ -97,6 +104,8 @@ describe('the plan\'s one list of checks', () => {
+     const noTerrain = planChecks({ access: onStreet, site: { terrain: false, measured: null } });
+     expect(noTerrain.checks.find(c => c.id === 'grading.plan')).toMatchObject({ status: 'none', result: 'not drawn: no terrain data on hand for this parcel' });
+     expect(planChecks({ access: onStreet, site: { terrain: true, measured: null } }).checks.find(c => c.id === 'utilities.served')).toMatchObject({ status: 'none', result: 'being laid out' });
++    // a measuring that stopped without a result says so, and is no pass either
++    expect(planChecks({ access: onStreet, site: { terrain: true, ended: true, measured: null } }).checks.find(c => c.id === 'grading.plan')).toMatchObject({ status: 'none', result: 'could not be measured' });
+     // street access is the one verdict: the two unknowns are not counted as passes
+     expect(checksCount(noTerrain)).toBe('The 1 check passes');
+   });
 -- 
 2.43.0
 

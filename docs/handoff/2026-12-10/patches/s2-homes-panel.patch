@@ -1,7 +1,7 @@
 From a1b91917ebccb32e067f288eb7a5e8a4a52b5849 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 10 Dec 2026 14:36:04 +0000
-Subject: [PATCH 1/7] Homes: one button on the planner toolbar, one panel
+Subject: [PATCH 1/9] Homes: one button on the planner toolbar, one panel
 
 Owner, 12-10: "The single family UI/UX needs to be clean and clear. All of the
 house information needs to work correctly." Home selection was hidden until
@@ -650,7 +650,7 @@ index 4ffba3d..5d7f060 100644
 From 454a0ebee5d5f3af267b9c4470cb06df87e151fb Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 10 Dec 2026 14:50:16 +0000
-Subject: [PATCH 2/7] Homes: a table of the homes that fit the lot, with Apply
+Subject: [PATCH 2/9] Homes: a table of the homes that fit the lot, with Apply
  fixed at the foot
 
 Owner, 12-10: "The single family UI/UX needs to be clean and clear. All of the
@@ -1677,7 +1677,7 @@ index 9786c2d..adc9562 100644
 From 7a7c31fbde5869367c1b25406e90f9d9e34cd38a Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 10 Dec 2026 14:59:12 +0000
-Subject: [PATCH 3/7] Homes: choosing a lot zooms the plan to it; the plan
+Subject: [PATCH 3/9] Homes: choosing a lot zooms the plan to it; the plan
  keeps the larger share
 
 Owner, 12-10: "it feels very clunky". Choosing a Target lot left the plan at
@@ -2138,7 +2138,7 @@ index 5e551a6..e45eca8 100644
 From 9868750df8d5731f17aa7c7a65428bb51649d583 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 10 Dec 2026 15:18:26 +0000
-Subject: [PATCH 4/7] Homes: a home that does not fit says why, with numbers
+Subject: [PATCH 4/9] Homes: a home that does not fit says why, with numbers
 
 Owner, 12-10: "it feels very clunky". Every refusal was one sentence, "No
 full-size placement cleared the available footprint, setbacks and mapped
@@ -2851,7 +2851,7 @@ index b1e0cb9..5ab3f65 100644
 From f2625e9994d979a0a35d19a1f4c45b9532cf553f Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 10 Dec 2026 15:28:13 +0000
-Subject: [PATCH 5/7] Homes: four plain states for a lot's home, used
+Subject: [PATCH 5/9] Homes: four plain states for a lot's home, used
  everywhere
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -3613,7 +3613,7 @@ index 5d7f060..e20179a 100644
 From ec20f48d1e6a25408d80250febf4c8f257387059 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 10 Dec 2026 15:49:04 +0000
-Subject: [PATCH 6/7] Homes: the empty-lot preview is reached from the panel;
+Subject: [PATCH 6/9] Homes: the empty-lot preview is reached from the panel;
  Empty said one way
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -3817,7 +3817,7 @@ index ec62784..3aa5783 100644
 From 51242bfedeb3a74d5cf9fc572d730c91b32bd568 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 10 Dec 2026 16:01:27 +0000
-Subject: [PATCH 7/7] Homes: the Apply bar stays on one row
+Subject: [PATCH 7/9] Homes: the Apply bar stays on one row
 
 The lock's label read "Lock this choice through re-solves", which pushed Apply
 onto a third row of the bar while a preview was on. It reads "Lock this
@@ -3845,6 +3845,185 @@ index 721b877..091aff2 100644
                  </label>
                )}
                {previewing && onCancelPreview && <button type="button" onClick={onCancelPreview}>Cancel preview</button>}
+-- 
+2.43.0
+
+
+From 5c3e84358bb6b065f72773a235aac7604478b6c8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 17:07:07 +0000
+Subject: [PATCH 8/9] Homes: a refusal is measured without re-cutting the lot
+ for every band
+
+Working out "45.2 ft wide, 42.9 ft available where the lot is 49.6 ft deep"
+cut the lot afresh at every foot of every band it tried. On 4830 Brittany
+Park (lot outlines of about 540 points, 24 ways of facing the street) one
+refusal took up to 19 s and the fit check of 13 lots by 18 homes went from
+14 s to 51 s; the starter-homes test on that plan went from 13 s to 39 s.
+
+The lines a band reads all fall on one 0.5 ft grid, so each is cut once and
+a band is joined from two stored runs. Same numbers on every case tried
+(4,800 random outlines against the earlier routine, no difference); the
+13 by 18 check is back to 17 s and the starter test to 16 s.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/features/site-plan/housing/placement.ts   | 36 +++++++++++++++----
+ .../housing/placementReasons.test.ts          | 22 ++++++++++++
+ 2 files changed, 51 insertions(+), 7 deletions(-)
+
+diff --git a/src/features/site-plan/housing/placement.ts b/src/features/site-plan/housing/placement.ts
+index 7d89397..94fb304 100644
+--- a/src/features/site-plan/housing/placement.ts
++++ b/src/features/site-plan/housing/placement.ts
+@@ -229,16 +229,38 @@ export function clearRun(region: Poly[], u: Point, v: Point, band: number): numb
+   if (!vs.length) return 0;
+   const lo = Math.min(...vs), hi = Math.max(...vs);
+   if (hi - lo < band) return 0;
+-  let best = 0;
+-  for (let k = 0; ; k++) {
+-    const t = Math.min(lo + k * 0.5, hi - band);
++  // A band is tried every 0.5 ft, and the region is read across it at each whole foot inside it. Those lines fall on one
++  // 0.5 ft grid, so each is cut once and a band's lines are joined from two stored runs. Cutting every line afresh for
++  // every band took up to 19 s for one refusal on a long lot with a curved street line (4830 Brittany Park, 540 points).
++  const STEP = 0.5, last = hi - band;
++  const inner = Math.ceil(band) - 1; // the whole feet strictly inside the band
++  const widest = (t: number, inside: Array<[number, number]> | null): number => {
+     let run = runsAt(polys, t + 0.01);
+-    for (let d = 1; d < band && run.length; d += 1) run = shared(run, runsAt(polys, t + d));
++    if (inside && run.length) run = shared(run, inside);
+     if (run.length) run = shared(run, runsAt(polys, t + band - 0.01));
+-    for (const [a, b] of run) best = Math.max(best, b - a);
+-    if (t >= hi - band) break;
++    return run.reduce((w, [a, b]) => Math.max(w, b - a), 0);
++  };
++  let best = 0;
++  let bands = 0; // the bands that start on the grid, short of the last one
++  while (lo + bands * STEP < last) bands++;
++  // a band starting at grid line k reads lines k + 2, k + 4, ...: the even and the odd lines are two separate rows
++  for (let parity = 0; parity < 2 && inner > 0; parity++) {
++    const starts = Math.ceil((bands - parity) / 2); // bands k = parity + 2q, q = 0 .. starts - 1
++    if (starts <= 0) continue;
++    const row = Array.from({ length: starts + inner }, (_, m) => runsAt(polys, lo + (parity + 2 * m) * STEP));
++    // the lines q + 1 .. q + inner, joined: in blocks of `inner`, what a block shares from its start up to each line
++    // and from each line to its end; a band is the tail of one block and the head of the next
++    const head = row.slice(), tail = row.slice();
++    for (let m = 1; m < row.length; m++) if (m % inner) head[m] = shared(head[m - 1]!, row[m]!);
++    for (let m = row.length - 2; m >= 0; m--) if ((m + 1) % inner) tail[m] = shared(row[m]!, tail[m + 1]!);
++    for (let q = 0; q < starts; q++)
++      best = Math.max(best, widest(lo + (parity + 2 * q) * STEP, inner === 1 ? row[q + 1]! : shared(tail[q + 1]!, head[q + inner]!)));
+   }
+-  return best;
++  if (inner <= 0) for (let k = 0; k < bands; k++) best = Math.max(best, widest(lo + k * STEP, null));
++  // the last band sits against the far edge, off the grid: its lines are cut for it alone
++  let inside: Array<[number, number]> | null = null;
++  for (let d = 1; d < band; d += 1) inside = inside ? shared(inside, runsAt(polys, last + d)) : runsAt(polys, last + d);
++  return Math.max(best, widest(last, inside));
+ }
+ const ft1 = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
+ /** What a home takes against what the lot leaves, to a tenth of a foot; to a hundredth where a tenth would print the two
+diff --git a/src/features/site-plan/housing/placementReasons.test.ts b/src/features/site-plan/housing/placementReasons.test.ts
+index c5c77ec..2e9363c 100644
+--- a/src/features/site-plan/housing/placementReasons.test.ts
++++ b/src/features/site-plan/housing/placementReasons.test.ts
+@@ -114,6 +114,28 @@ describe('the width a lot leaves a home of a given depth (clearRun)', () => {
+     expect(clearRun(pie, across, back, 40)).toBeCloseTo(40, 1);
+     expect(clearRun(pie, across, back, 80)).toBeCloseTo(20, 1);
+   });
++  it('reads a notch in the side of a lot: a home whose depth must span it gets the narrow width', () => {
++    // 60 x 100 ft, cut back to 30 ft across between 40 and 45 ft from the street
++    const notched = [ring([[0, 0], [60, 0], [60, 40], [30, 40], [30, 45], [60, 45], [60, 100], [0, 100]])];
++    // 50 ft deep clears the notch behind it; 60 ft deep cannot
++    expect(clearRun(notched, across, back, 50)).toBeCloseTo(60, 6);
++    expect(clearRun(notched, across, back, 60)).toBeCloseTo(30, 6);
++    expect(clearRun(notched, across, back, 1)).toBeCloseTo(60, 6);
++  });
++
++  it('a long lot with a curved street line is measured in well under a second', () => {
++    // One refusal took up to 19 s on 4830 Brittany Park (540-point lot outlines, 24 ways of facing the street): every
++    // band re-cut every line it reads. 3,000 points and 1,500 ft deep took about 4 s for this one call; it takes 0.1 s.
++    const pts: Array<[number, number]> = [[0, 0], [60, 0]];
++    for (let i = 0; i <= 3000; i++) pts.push([60 + 6 * Math.sin(i / 40), (i / 3000) * 1500]);
++    pts.push([0, 1500]);
++    const started = performance.now();
++    const width = clearRun([ring(pts)], across, back, 80);
++    expect(performance.now() - started).toBeLessThan(1000);
++    // the curve swings 6 ft either side of 60 ft: the widest 80 ft band holds between 54 and 66 ft
++    expect(width).toBeGreaterThan(54);
++    expect(width).toBeLessThan(66);
++  });
+ });
+ 
+ describe('2400 W Heiman St: every refusal on the 43 lots (owner, 12-10: "All of the house information needs to work correctly")', () => {
+-- 
+2.43.0
+
+
+From 4e31b278b6a06daab292fafb1a4c34b476838c20 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 17:42:19 +0000
+Subject: [PATCH 9/9] Homes: the narrowing-lot refusal no longer calls the
+ home's depth the lot's
+
+On a lot that narrows the refusal read "45.2 ft wide, 42.9 ft available
+where the lot is 49.6 ft deep". 49.6 ft is the depth of the home; the lot
+is 110 ft deep. It reads "45.2 ft wide, 42.9 ft available for a home
+49.6 ft deep."
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/features/site-plan/housing/HomesPanel.test.tsx      | 4 ++--
+ src/features/site-plan/housing/placement.ts             | 5 +++--
+ src/features/site-plan/housing/placementReasons.test.ts | 2 +-
+ 3 files changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/src/features/site-plan/housing/HomesPanel.test.tsx b/src/features/site-plan/housing/HomesPanel.test.tsx
+index 7b0f326..a41999f 100644
+--- a/src/features/site-plan/housing/HomesPanel.test.tsx
++++ b/src/features/site-plan/housing/HomesPanel.test.tsx
+@@ -213,8 +213,8 @@ describe('a lot nothing fits says why (owner, 12-10: "it feels very clunky")', (
+     // the old panel gave one sentence for every home: "No full-size placement cleared the available footprint, setbacks…"
+     expect(whys.some(w => /No full-size placement/.test(w ?? ''))).toBe(false);
+     expect(whys.slice(0, 3)).toEqual([
+-      '45.2 ft wide, 42.9 ft available where the lot is 49.6 ft deep.',
+-      '50.9 ft wide, 42.1 ft available where the lot is 53.1 ft deep.',
++      '45.2 ft wide, 42.9 ft available for a home 49.6 ft deep.',
++      '50.9 ft wide, 42.1 ft available for a home 53.1 ft deep.',
+       '80.7 ft deep, 70.6 ft available.',
+     ]);
+     expect(whys[whys.length - 1]).toBe('The rear garage needs a separately mapped alley.');
+diff --git a/src/features/site-plan/housing/placement.ts b/src/features/site-plan/housing/placement.ts
+index 94fb304..e4a3fe5 100644
+--- a/src/features/site-plan/housing/placement.ts
++++ b/src/features/site-plan/housing/placement.ts
+@@ -951,9 +951,10 @@ function fitHome(
+       if (bw - across > MISS_FT) parts.push({ short: bw - across, text: says(bw, across, 'wide'), check: { kind: 'width', needFt: bw, haveFt: across } });
+       if (bd - deep > MISS_FT) parts.push({ short: bd - deep, text: says(bd, deep, 'deep'), check: { kind: 'depth', needFt: bd, haveFt: deep } });
+       // each way it fits somewhere on the lot: the width the lot holds across the home's full depth is what counts (a pie
+-      // lot, a lot that narrows)
++      // lot, a lot that narrows). It read "42.9 ft available where the lot is 49.6 ft deep": 49.6 ft is the home's
++      // depth, and the lot is 110 ft deep
+       const acrossForDepth = parts.length ? 0 : clearRun(region, axis, left(axis), bd);
+-      if (!parts.length && bw - acrossForDepth > MISS_FT) parts.push({ short: bw - acrossForDepth, text: says(bw, acrossForDepth, 'wide', ` where the lot is ${ft1(bd)} ft deep`), check: { kind: 'width', needFt: bw, haveFt: acrossForDepth } });
++      if (!parts.length && bw - acrossForDepth > MISS_FT) parts.push({ short: bw - acrossForDepth, text: says(bw, acrossForDepth, 'wide', ` for a home ${ft1(bd)} ft deep`), check: { kind: 'width', needFt: bw, haveFt: acrossForDepth } });
+       // the tightest check leads: the one the home misses by most
+       parts.sort((p, q) => q.short - p.short);
+       const short = parts[0]?.short ?? 0;
+diff --git a/src/features/site-plan/housing/placementReasons.test.ts b/src/features/site-plan/housing/placementReasons.test.ts
+index 2e9363c..8c02646 100644
+--- a/src/features/site-plan/housing/placementReasons.test.ts
++++ b/src/features/site-plan/housing/placementReasons.test.ts
+@@ -182,7 +182,7 @@ describe('2400 W Heiman St: every refusal on the 43 lots (owner, 12-10: "All of
+   it('Lot 4: a home too wide where it would sit, and one whose driveway would leave the lot', () => {
+     const rows = rowsFor('Lot 4');
+     const why = (name: string) => rows.find(r => r.design.name === name)!.result!.reason;
+-    expect(why('Dogwood Craftsman')).toBe('45.2 ft wide, 42.9 ft available where the lot is 49.6 ft deep.');
++    expect(why('Dogwood Craftsman')).toBe('45.2 ft wide, 42.9 ft available for a home 49.6 ft deep.');
+     expect(why('Station Creek Family Home')).toBe('Its 19.7 ft wide driveway, 43.9 ft from the garage door to the street, would run outside the lot lines.');
+     // the list of refusals leads with the nearest miss and ends with the homes that need an alley
+     const ranked = [...rows].sort((a, b) => refusalRank(a) - refusalRank(b));
 -- 
 2.43.0
 

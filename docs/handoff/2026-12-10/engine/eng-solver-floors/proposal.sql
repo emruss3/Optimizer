@@ -39,11 +39,19 @@
 --
 -- AFTER APPLYING (main session)
 --   1. tests.sql section C, parameter OFF: target_gsf must equal fn_max_buildout.max_gsf on every parcel tried.
---   2. Call it through PostgREST with the anon key (the gate's route). Not done here: this session reads no keys.
+--   2. tests.sql C5a (the same call with the role set to anon, in SQL), then through PostgREST with the anon key
+--      (the gate's route). The PostgREST call was not done here: this session reads no keys. The project has the
+--      pgrst_ddl_watch event trigger, so the new function should be visible to PostgREST without a manual reload.
 --   3. Point scripts/db-battery/run.mjs at it and add a homes floor (see proposal.md section 6). Repo change, not in this file.
+--      Turning the parameter on moves the bar on 553450 from 129,456 sq ft (96% of 134,850) to 100,320 sq ft
+--      (96% of 104,500). That is a gate decision for the owner or the main session; the homes floor goes in first.
 --   4. Only then: update training.ai_config set value = '{"objective_aware": true}' where key = 'mf_capture_basis';
 --   5. fn_engine_record_release does not hash this function (its list is fixed); record the release anyway and
 --      keep the source in the migration file.
+
+-- REVIEWED 2026-12-10 (read-only): anchors 1 each, no function or parameter of this name on live, body re-run as a
+-- SELECT off and on with the values above, anon sees the same fn_max_buildout result. The only write is the one
+-- insert below (on conflict do nothing); no existing function, row or table is replaced, updated or deleted.
 
 do $do$
 declare

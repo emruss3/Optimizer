@@ -1,7 +1,7 @@
 From 0c967489a3f9cbde9c201f2f27f67909289897fa Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 10 Dec 2026 16:07:01 +0000
-Subject: [PATCH] CI type check that fails on new errors against a baseline
+Subject: [PATCH 1/2] CI type check that fails on new errors against a baseline
  (PROC-1)
 
 `npm run typecheck` runs tsc on the root tsconfig, which has "files": [],
@@ -1283,6 +1283,66 @@ index 0000000..c7438a8
 +    expect(() => parseBaseline('not a baseline line\n')).toThrow();
 +  });
 +});
+-- 
+2.43.0
+
+
+From 383628423beb6b564dbcf393019b6ca4c7bcf14e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 16:59:04 +0000
+Subject: [PATCH 2/2] Type check baseline regenerated from main at 2a6b8fb
+ (PROC-1)
+
+main moved after the baseline was first taken (a877aee): with the old
+baseline the gate failed on main itself with 5 "new" errors that were
+already merged. Regenerated with --update on a tree whose src is
+identical to origin/main: 2,262 errors.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ scripts/typecheck-baseline.txt | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/scripts/typecheck-baseline.txt b/scripts/typecheck-baseline.txt
+index cac6c16..4310e6f 100644
+--- a/scripts/typecheck-baseline.txt
++++ b/scripts/typecheck-baseline.txt
+@@ -625,6 +625,7 @@
+ 1	src/features/site-plan/api/westHeimanReleaseReplay.test.ts	TS2352	Conversion of type '{ basis: string; method: string; primary: { addressed: boolean; geom_2274: { crs: { type: string; properties: { name: string; }; }; type: string; coordinates: number[][]; }; length_ft: number; bearing_deg: number; street_name: string; street_class: string; midpoint_2274: number[]; run_length_ft: number; }; ... 9 mor...' to type 'ParcelFrontage' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+ 1	src/features/site-plan/code/apartmentEgressGeometry.ts	TS2339	Property 'at' does not exist on type 'readonly Pt[]'.
+ 1	src/features/site-plan/code/egressNetwork.ts	TS2339	Property 'at' does not exist on type 'readonly RoutePoint[]'.
++1	src/features/site-plan/finance/returnsLandBasis.test.tsx	TS6133	'React' is declared but its value is never read.
+ 1	src/features/site-plan/housing/apply.ts	TS2379	Argument of type '{ designId: string; houseId: string; elements: Element[]; setbacks: { front: number; side: number; rear: number; } | undefined; schemeKey: string | undefined; }' is not assignable to parameter of type '{ designId: string; houseId: string; elements: Element[]; setbacks?: { front: number; side: number; rear: number; }; schemeKey?: string; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+ 4	src/features/site-plan/housing/architecture.ts	TS2322	Type 'number | undefined' is not assignable to type 'number'.
+ 4	src/features/site-plan/housing/architecture.ts	TS2345	Argument of type 'number | undefined' is not assignable to parameter of type 'number'.
+@@ -740,7 +741,7 @@
+ 1	src/features/site-plan/ui/HbuStrip.test.tsx	TS6133	'React' is declared but its value is never read.
+ 3	src/features/site-plan/ui/HbuStrip.tsx	TS18048	'best' is possibly 'undefined'.
+ 1	src/features/site-plan/ui/KpiStrip.test.tsx	TS2352	Conversion of type '{ totalUnits: number; stallsProvided: number; stallsRequired: undefined; parkingStatus: "not_evaluated"; totalBuiltSF: number; siteCoveragePct: number; achievedFAR: number; parkingRatio: number; ... 30 more ...; capturePct?: number; }' to type 'SiteMetrics' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+-1	src/features/site-plan/ui/KpiStrip.test.tsx	TS2741	Property 'investment' is missing in type '{ metrics: SiteMetrics; openItems: string[]; }' but required in type '{ metrics: SiteMetrics | null; investment: InvestmentAnalysis | null; money?: MfMoney | null; proforma?: { yieldOnCost: number | null; model: string | null; } | null; ... 10 more ...; onOpenChecks?: () => void; }'.
++1	src/features/site-plan/ui/KpiStrip.test.tsx	TS2741	Property 'investment' is missing in type '{ metrics: SiteMetrics; openItems: string[]; }' but required in type '{ metrics: SiteMetrics | null; investment: InvestmentAnalysis | null; money?: MfMoney | null; proforma?: { yieldOnCost: number | null; model: string | null; landBasis?: string | null; } | null; ... 10 more ...; onOpenChecks?: () => void; }'.
+ 1	src/features/site-plan/ui/KpiStrip.test.tsx	TS6133	'React' is declared but its value is never read.
+ 1	src/features/site-plan/ui/LayoutChoicePanel.tsx	TS2375	Type '{ supportedLand?: string | null; parking?: string | null; floorArea?: string | null; guestSupply?: number | null; guestTarget?: number | null; guestBasis?: "engine-target" | "engine-graded" | null; key: "multifamily"; label: string; homes: number; shown: boolean; } | { ...; }' is not assignable to type 'LayoutOption' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+ 1	src/features/site-plan/ui/LayoutChoicePanel.tsx	TS2375	Type '{ supportedLand?: string | null; parking?: string | null; floorArea?: string | null; guestSupply?: number | null; guestTarget?: number | null; guestBasis?: "engine-target" | "engine-graded" | null; key: "neighborhood"; label: string; homes: number; shown: boolean; } | { ...; }' is not assignable to type 'LayoutOption' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+@@ -753,6 +754,8 @@
+ 1	src/features/site-plan/ui/ParametersPanel.tsx	TS2375	Type '{ status: "loading" | "invalid" | "ready"; isGenerating: boolean; onGenerate: () => void; onGenerateAlternatives: () => void; onGenerateLots: (() => void) | undefined; isGeneratingLots: boolean | undefined; lotFitSummary: string | ... 1 more ... | undefined; omitPrimaryActions: boolean; invalidReason: string | null; }' is not assignable to type 'GenerateControlsProps' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
+ 1	src/features/site-plan/ui/PartProgress.test.tsx	TS6133	'React' is declared but its value is never read.
+ 1	src/features/site-plan/ui/PlanBasisDisclosure.test.tsx	TS6133	'React' is declared but its value is never read.
++1	src/features/site-plan/ui/ResultsPanel.test.tsx	TS2741	Property 'land' is missing in type '{ kind: "for_sale"; caseName: string; total: number; noi: null; yoc: null; irr: number; profit: number; marginOnCost: number; peakEquity: number; netSales: number; residualLand: null; downsideLand: null; }' but required in type 'DetailedHeadline'.
++1	src/features/site-plan/ui/ResultsPanel.test.tsx	TS2741	Property 'land' is missing in type '{ kind: "rental"; caseName: string; total: number; noi: number; yoc: number; irr: number; profit: number; marginOnCost: null; peakEquity: number; netSales: null; residualLand: number; downsideLand: null; }' but required in type 'DetailedHeadline'.
+ 2	src/features/site-plan/ui/ResultsPanel.tsx	TS2339	Property 'adaStalls' does not exist on type 'SiteMetrics'.
+ 2	src/features/site-plan/ui/ResultsPanel.tsx	TS2339	Property 'evStalls' does not exist on type 'SiteMetrics'.
+ 1	src/features/site-plan/ui/RezonePanel.test.tsx	TS6133	'React' is declared but its value is never read.
+@@ -779,7 +782,7 @@
+ 1	src/features/site-plan/ui/massingData.ts	TS18048	'dx' is possibly 'undefined'.
+ 1	src/features/site-plan/ui/massingData.ts	TS18048	'dy' is possibly 'undefined'.
+ 1	src/features/site-plan/ui/massingData.ts	TS2322	Type '(number | undefined)[][]' is not assignable to type 'number[][]'.
+-1	src/features/site-plan/ui/massingData.ts	TS2345	Argument of type '(this: undefined, q: MassingPolygon) => MassingPolygon[] | { id: string | undefined; polygon: number[][][]; atGradeCourt?: true; building?: boolean; detached?: boolean; ... 11 more ...; label: string; }[]' is not assignable to parameter of type '(this: undefined, value: MassingPolygon, index: number, array: MassingPolygon[]) => MassingPolygon | readonly MassingPolygon[]'.
++1	src/features/site-plan/ui/massingData.ts	TS2345	Argument of type '(this: undefined, q: MassingPolygon) => MassingPolygon[] | { id: string | undefined; polygon: number[][][]; atGradeCourt?: true; building?: boolean; structured?: true; ... 12 more ...; label: string; }[]' is not assignable to parameter of type '(this: undefined, value: MassingPolygon, index: number, array: MassingPolygon[]) => MassingPolygon | readonly MassingPolygon[]'.
+ 1	src/features/site-plan/ui/pondApron.test.ts	TS2352	Conversion of type '{ id: string; name: string; type: "parking" | "building" | "utility" | "other" | "circulation" | "parking-bay" | "parking-aisle" | "greenspace" | "road"; properties: { [key: string]: any; ... 8 more ...; unitMix?: Array<{ type: string; count: number; avgSqft: number; }>; }; geometry: { ...; }; }' to type 'Element' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
+ 1	src/features/site-planner/components/CompliancePanel.tsx	TS6133	'Info' is declared but its value is never read.
+ 1	src/features/site-planner/components/CompliancePanel.tsx	TS6133	'React' is declared but its value is never read.
 -- 
 2.43.0
 

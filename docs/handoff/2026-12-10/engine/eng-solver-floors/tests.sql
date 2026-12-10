@@ -34,6 +34,7 @@ from (select fid, public.fn_max_buildout(fid, 'multifamily') mb from unnest(arra
 --          target_max_gsf 104500; gsf_capture_pct 98.5; stalls_required 129; yield_clamp_reason parking_land;
 --          chosen free_pack; receipts target_gsf 134850; flags include objective_units_first_frontier_units_corner_v1
 --          and plan_pattern_court_lean_free_pack_fallback_v1.   Gate arithmetic: 102911 / 134850 = 76.3%.
+--     Re-run in review 2026-12-10: the same values; also metrics.stalls 20 and optimization_status feasible.
 select j->>'error' err, jsonb_array_length(j->'buildings') buildings,
        (select jsonb_agg(jsonb_build_object('floors', b->'floors', 'footprint_sqft', b->'footprint_sqft')) from jsonb_array_elements(j->'buildings') b) bl,
        j#>'{metrics,gfa_sqft}' gfa, j#>'{metrics,units_est}' units_est, j#>'{metrics,avg_unit_gsf}' avg_unit,
@@ -194,5 +195,35 @@ from (select fid, public.fn_mf_capture_basis(fid, 'multifamily') b from unnest(a
 select fid, b->>'basis' basis, b->>'target_gsf' target_gsf, b->>'target_units' target_units, b->>'by_right_units' by_right
 from (select fid, public.fn_mf_capture_basis(fid, 'multifamily') b from unnest(array[553450, 488278, 667574, 480089]) fid) t;
 
--- C5. AFTER applying, through PostgREST as anon (the gate's route), per the engine-work rules, section 7. Not run here.
+-- C5a. AFTER applying: the same call with the role set to anon for this transaction (light; two statements in one call,
+--      the tool returns the second). This checks the grant and that the parameter can be read by the gate's role. It does
+--      not check PostgREST's routing; C5b does.
+--      Expect: cu anon; can_run true; target_gsf as C2 (parameter off) or C4 (on); no error key.
+--      Before applying, measured in review with fn_max_buildout in place of the new function: cu anon, objective units,
+--      553450 134850 / 87 / 110 / 104500; 488278 54250 / 35 / 35 / 54250; 667574 158100 / 102 / 129 / 122550; 480089 10850 / 7 / 7 / 10850
+--      (max_gsf / homes at the floor-area corner / homes at the most-homes corner / its floor area): the same as the owner channel.
+select set_config('role', 'anon', true);
+select current_user cu, has_function_privilege('anon', 'public.fn_mf_capture_basis(integer,text)', 'execute') can_run,
+       fid, b->>'error' err, b->>'basis' basis, b->>'target_gsf' target_gsf, b->>'target_units' target_units, b->>'objective_aware' aware
+from (select fid, public.fn_mf_capture_basis(fid, 'multifamily') b from unnest(array[553450, 488278, 667574, 480089]) fid) t;
+
+-- C5b. AFTER applying, through PostgREST as anon (the gate's route), per the engine-work rules, section 7. Not run here.
 --     POST <project url>/rest/v1/rpc/fn_mf_capture_basis  {"p_ogc_fid": 553450, "p_typology": "multifamily"}
+--     Expect the same object as C5a for 553450. A 404 means PostgREST has not reloaded its schema.
+
+-- C6. AFTER the parameter is turned on: the copied rule agrees with the engine (light; uses the A4 and A6 results).
+--     The function's target_gsf must equal the plan's own metrics.target_max_gsf: 553450 104500 (A4), 488278 54250 (A6).
+--     If they differ, the target rule in fn_mf_solve_core has moved and the function is out of date; turn the parameter off.
+--     Keep this check in the gate script as well (compare the two numbers on every run).
+
+-- C7. AFTER applying: a parcel with no frontier returns an error object, not a number (light).
+--     Before: fn_max_buildout(-1) returns {"error": "planner_lot_area_required", "parcel_ogc_fid": -1}.
+--     Expect: err planner_lot_area_required, target_gsf null.
+select b->>'error' err, b->>'target_gsf' target_gsf from (select public.fn_mf_capture_basis(-1, 'multifamily') b) t;
+
+-- C8. AFTER applying: only one function and one row were added (free).
+--     Expect: 1 function, security definer true, volatility s; 1 row with value {"objective_aware": false}; mf_objective still {"objective": "units"}.
+select (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'fn_mf_capture_basis') fns,
+       (select prosecdef::text || ' ' || provolatile::text from pg_proc where proname = 'fn_mf_capture_basis') definer_volatility,
+       (select value from training.ai_config where key = 'mf_capture_basis') basis_param,
+       (select value from training.ai_config where key = 'mf_objective') objective_param;
