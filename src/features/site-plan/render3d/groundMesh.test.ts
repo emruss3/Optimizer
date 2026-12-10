@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildGroundMesh, type GroundMesh, type GroundRegion } from './groundMesh';
+import { buildGroundMesh, type GroundGroup, type GroundMesh, type GroundRegion } from './groundMesh';
+import { openTopEdges } from './groundMeshEdges';
 
 const IN = 0.0254;
 const GREEN = [90, 140, 70, 255], GREY = [120, 120, 120, 255];
@@ -191,8 +192,34 @@ describe('one ground mesh cut from the grading plan (owner, 12-10: "the grading 
       const mesh = buildGroundMesh(rolling, regions, [], WINDOW);
       expect(mesh.stats.openEdges).toBe(0);
       expect(slits(mesh), `layout ${s}`).toBe(0);
+      const edges = openTopEdges(mesh);
+      expect(edges.open, `layout ${s}: ${edges.examples.join('; ')}`).toBe(0);
       expect(Math.abs(topArea(mesh) / windowArea(mesh) - 1)).toBeLessThan(1e-6);
     }
+  });
+
+  it('the edge check sees a slit between two tops that share an edge in plan, and is satisfied by a face that spans it', () => {
+    // Two squares side by side, the east one 4 in higher along the edge they share. In plan nothing is open, so the
+    // mesh's own count of open edges would be 0: only the heights show the slit.
+    const group = (face: boolean, xyz: number[], index: number[]): GroundGroup => ({ owner: 'site', slot: 'grass|flat', color: GREEN, face,
+      position: Float32Array.from(xyz), normal: new Float32Array(xyz.length), uv: new Float32Array((xyz.length / 3) * 2), index: Uint32Array.from(index) });
+    const h = 4 * IN;
+    const west = group(false, [0, 0, 0, 4, 0, 0, 4, 4, 0, 0, 4, 0], [0, 1, 2, 0, 2, 3]);
+    const east = group(false, [4, 0, h, 8, 0, h, 8, 4, h, 4, 4, h], [0, 1, 2, 0, 2, 3]);
+    const riser = group(true, [4, 0, 0, 4, 4, 0, 4, 4, h, 4, 0, h], [0, 1, 2, 0, 2, 3]);
+    const half = group(true, [4, 0, 0, 4, 4, 0, 4, 4, h / 2, 4, 0, h / 2], [0, 1, 2, 0, 2, 3]);
+    const as = (groups: GroundGroup[]): GroundMesh => ({ groups, window: [0, 8, 0, 4] } as unknown as GroundMesh);
+    const slit = openTopEdges(as([west, east]));
+    expect(slit.open).toBe(2);                       // the shared edge, once from each side
+    expect(slit.worstIn).toBeCloseTo(4, 1);
+    expect(slit.openFt).toBeCloseTo(2 * 4 / 0.3048, 0);
+    expect(openTopEdges(as([west, east, riser])).open).toBe(0);
+    // a face that covers only the lower half leaves the upper 2 in open
+    const part = openTopEdges(as([west, east, half]));
+    expect(part.open).toBeGreaterThan(0);
+    expect(part.worstIn).toBeCloseTo(2, 1);
+    // and a top with nothing beside it, away from the window's border, is a hole
+    expect(openTopEdges({ groups: [west], window: [0, 8, 0, 4] } as unknown as GroundMesh).open).toBe(1);
   });
 
   it('a wall line draws the step the plan has beside it, as the wall\'s own face', () => {

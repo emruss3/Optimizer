@@ -210,6 +210,9 @@ export function approachGeometry(
   heightAt: HeightAt,
   residential?: { lawnOffset: number },
   pavingLattice?: number,
+  /** How far the lawn beside the slab is drawn over `heightAt`, where that is not the lawn's usual lift: 0 on the single
+   *  ground mesh, whose lawn is the ground itself (a slab below the lawn is edged up to this height and no higher). */
+  lawnOver?: number,
 ): { concrete: THREE.BufferGeometry | null; joints: THREE.BufferGeometry | null; anchor: ApproachAnchor } {
   const { start, end, width, kind } = approach;
   const x = end[0] - start[0], y = end[1] - start[1], length = Math.hypot(x, y);
@@ -226,7 +229,7 @@ export function approachGeometry(
   const nx = -y / length, ny = x / length, half = width / 2;
   const top = (s: number, d: number, z: number): XYZ => [start[0] + x * s + nx * d, start[1] + y * s + ny * d, z];
   const below = (p: XYZ): XYZ => [p[0], p[1], Math.min(p[2] - 0.14, heightAt(p[0], p[1]) + 0.06)];
-  const shoulder = (p: XYZ): XYZ => [p[0], p[1], Math.max(p[2], heightAt(p[0], p[1]) + (residential?.lawnOffset ?? GROUND.lotLawn))];
+  const shoulder = (p: XYZ): XYZ => [p[0], p[1], Math.max(p[2], heightAt(p[0], p[1]) + (lawnOver ?? residential?.lawnOffset ?? GROUND.lotLawn))];
   const concrete = new Faces(true), joints = new Faces();
   // Split the contact at the same x, y and x+y lines as the draped
   // paving. The straight edges between the samples then match exactly.

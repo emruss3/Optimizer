@@ -28,8 +28,10 @@ import { Surfaces } from './textures';
 import { placePoolCoordinates } from './poolSurface';
 import { carSpot } from './cars';
 import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePlacement';
-import { COURT_PAVEMENT, drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
-import { GROUND, GROUND_DATUM_M } from './groundLayers';
+import { COURT_PAVEMENT, drape, gradeMassingSite, latticeHeight, lift, type Grade, type Terrain } from './terrain';
+import { GROUND, GROUND_DATUM_M, PAINT_OVER_GROUND_M } from './groundLayers';
+import { buildGroundMesh, type GroundMesh, type GroundRegion } from './groundMesh';
+import { groundRegions } from './groundRegions';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
 import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, curbSeat, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
@@ -72,8 +74,10 @@ export interface GroundStats {
 
 /** Whether the ground is to be drawn as one mesh cut from the grading plan. Off unless asked for: by the option, or by
  *  GROUND_MESH=1 where the model is built outside a browser (tests, the measuring harness), or by VITE_GROUND_MESH=1
- *  in a browser build. Nothing reads it yet; the 3D view keys its parked models by it so that a model built one way is
- *  never handed to a view that wants the other. */
+ *  in a browser build. The 3D view keys its parked models by it so that a model built one way is never handed to a view
+ *  that wants the other. Asked for, it is acted on where the plan is graded and the ground is the grading plan's own:
+ *  not yet under an approved civil grade, a display yard, the existing ground, or satellite or photographed
+ *  surroundings, which keep the ground they had. */
 export const groundMeshOn = (opts: SiteModelOptions): boolean => {
   if (opts.groundMesh != null) return opts.groundMesh;
   const node = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GROUND_MESH;
@@ -102,6 +106,9 @@ export interface SiteModel {
   parts: ModelPart[];
   /** What the ground took to build: triangles by kind, time laying and cutting. */
   groundStats: GroundStats;
+  /** The single ground mesh and the finishes it was cut from, where the ground was drawn that way; null otherwise.
+   *  `mesh.finishAt` gives an index into `regions`: which finish a point is drawn in. */
+  groundMesh: { mesh: GroundMesh; regions: GroundRegion[] } | null;
   surfaces: Surfaces;
   /** Settles when the pictures the trees are made of have arrived (or after a few seconds without them): a still waits for it. */
   ready: Promise<void>;
@@ -388,7 +395,7 @@ export interface SiteModelOptions {
   interactive?: boolean;
   /** Keep each part with its feature and material slot, for an export (render3d/exportJob). */
   keepParts?: boolean;
-  /** Draw the ground as one mesh cut from the grading plan (see groundMeshOn). Not acted on yet. */
+  /** Draw the ground as one mesh cut from the grading plan (see groundMeshOn). */
   groundMesh?: boolean;
   /** A picture for a sheet, where the reader must see at once which land is the scheme's: the
    *  parcel line drawn on the ground, and the existing buildings as quiet pale solids. */
@@ -589,6 +596,36 @@ function plane(points: number[][]): THREE.BufferGeometry | null {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return g;
+}
+
+/**
+ * Paint over an area of the single ground mesh: the mesh's own top triangles inside the outline, 3/8 in up. The mesh is
+ * cut on the outline (groundRegions gives it as a line), so no triangle straddles it and the paint lies on the ground
+ * it covers triangle for triangle; a sheet laid over the ground on its own lattice would dip under it between points.
+ */
+function paintOnMesh(mesh: GroundMesh, outline: number[][][]): THREE.BufferGeometry | null {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of outline[0] ?? []) { x0 = Math.min(x0, p[0] ?? 0); x1 = Math.max(x1, p[0] ?? 0); y0 = Math.min(y0, p[1] ?? 0); y1 = Math.max(y1, p[1] ?? 0); }
+  const pos: number[] = [], nrm: number[] = [], uv: number[] = [];
+  for (const g of mesh.groups) {
+    if (g.face) continue;
+    for (let t = 0; t < g.index.length; t += 3) {
+      const a = g.index[t]!, b = g.index[t + 1]!, c = g.index[t + 2]!;
+      const cx = (g.position[a * 3]! + g.position[b * 3]! + g.position[c * 3]!) / 3, cy = (g.position[a * 3 + 1]! + g.position[b * 3 + 1]! + g.position[c * 3 + 1]!) / 3;
+      if (cx < x0 || cx > x1 || cy < y0 || cy > y1 || !pointInPolygon(cx, cy, outline)) continue;
+      for (const i of [a, b, c]) {
+        pos.push(g.position[i * 3]!, g.position[i * 3 + 1]!, g.position[i * 3 + 2]! + PAINT_OVER_GROUND_M);
+        nrm.push(g.normal[i * 3]!, g.normal[i * 3 + 1]!, g.normal[i * 3 + 2]!);
+        uv.push(g.position[i * 3]!, g.position[i * 3 + 1]!);
+      }
+    }
+  }
+  if (!pos.length) return null;
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return out;
 }
 
 /** Turf is a surface draped over the terrain, not an extruded green platform. */
@@ -793,6 +830,8 @@ const SITE: Record<string, { surface: Surface; color: RGBA }> = {
 const ALLEY_PAVERS: { surface: Surface; color: RGBA } = { surface: 'pavers', color: [238, 236, 232, 255] };
 const LAWN: RGBA = [146, 154, 111, 255];
 const REFERENCE_TURF: RGBA = [123, 137, 88, 255];
+const WETLAND_TURF: RGBA = [100, 111, 71, 255];
+const STORMWATER_TURF: RGBA = [113, 124, 80, 255];
 const WALK: RGBA = [214, 210, 200, 255];
 const HAZARD_COLORS: Record<NonNullable<MassingData['polygons'][number]['hazard']>, RGBA> = {
   wetland: [140, 235, 218, 255], floodplain: [156, 199, 247, 255], floodway: [120, 175, 239, 255], slope: [236, 194, 123, 255],
@@ -865,6 +904,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   });
   const builtWalks = new Set(walks.filter(w=>w.kind==='public').map(w=>w.id));
   const managedEntries = new Set(grade?.entries?.map(e=>e.id)??[]);
+  /** A plan walk that a graded walk has taken the place of: not drawn as a ribbon. */
+  const skippedWalk = (w: MassingData['walks'][number]) => builtWalks.has(w.id??'') || (managedEntries.has(String(w.id).replace(/:\d+$/, '')) && walks.length > 0);
   const frontage = !opts.existingGround && !opts.flatDisplayGround ? grade?.frontage : undefined;
   const courtAt = !opts.existingGround && !opts.flatDisplayGround &&
     data.polygons.some(p => !p.building && !p.structured && (p.kind === 'parking' || p.kind === 'parking-bay')) ? grade?.pavementHeightAt : undefined;
@@ -885,20 +926,29 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // ground above the floor on most of the perimeter at 111 of 122 houses, driveways 6 to 11 in over the sidewalk they
   // cross; owner, 12-10: "the grading plane and the 3d model need ot match"). Every lifted part still reads the same
   // lattice, so two sheets that overlap keep their order everywhere.
-  const lifted = laid && !data.referenceGrade && !opts.flatDisplayGround && !opts.existingGround
+  //
+  // With the single ground mesh (`meshed`) none of that applies: the ground is drawn once, at the plan's own heights, and
+  // nothing ground-like is lifted. Every lift below is 0, whatever still rides on the ground (a curb, a fence, a mulch
+  // bed, paint) is laid on the mesh's own top, and what trees, cars and cameras stand on is that top.
+  const meshed = groundMeshOn(opts) && !!grade && !data.referenceGrade && !opts.flatDisplayGround && !opts.existingGround
+    && !opts.photoSurroundings && !opts.satelliteSurroundings;
+  let groundMesh: { mesh: GroundMesh; regions: GroundRegion[] } | null = null;
+  /** the mesh's top as a ground to lay parts on, once it is built */
+  let onMesh: Terrain | null = null;
+  const lifted = laid && !meshed && !data.referenceGrade && !opts.flatDisplayGround && !opts.existingGround
     ? { ...laid, heightAt: (x: number, y: number) => laid.heightAt(x, y) - GROUND_DATUM_M } : laid;
   const lowered = lifted !== laid;
-  const groundAt = (x: number, y: number) => (lifted ? latticeHeight(lifted, x, y, lattice) : 0);
+  const groundAt = (x: number, y: number) => (onMesh ? onMesh.heightAt(x, y) : lifted ? latticeHeight(lifted, x, y, lattice) : 0);
   const reliefHomes = new Set(data.slabs.flatMap(s => s.surface && isResidentialCladding(s.surface) ? [s.id] : []));
   const fitSurfaceJoins = reliefHomes.size > 0 && real;
   const fittedResidentialPaving = !!data.authoredHomes?.length && real && !data.referenceGrade;
   const referenceLawn = real && !!data.referenceGrade && !opts.flatDisplayGround;
-  const yardZ = referenceLawn ? GROUND.referenceLotLawn : LOT_LAWN_Z;
-  const parcelLawnZ = referenceLawn ? GROUND.referenceParcelLawn : GROUND.parcelLawn;
-  const housePavement = opts.flatDisplayGround ? GROUND.homeDisplayPavement : GROUND.homePavement;
+  const yardZ = meshed ? 0 : referenceLawn ? GROUND.referenceLotLawn : LOT_LAWN_Z;
+  const parcelLawnZ = meshed ? 0 : referenceLawn ? GROUND.referenceParcelLawn : GROUND.parcelLawn;
+  const housePavement = meshed ? 0 : opts.flatDisplayGround ? GROUND.homeDisplayPavement : GROUND.homePavement;
   // every paved top stands a quarter inch over the grading plan where the lifted ground is the plan lowered (above); the
   // 12.6 in slab is kept only where the ground is not (an approved grade, a display yard, the existing ground)
-  const slabTop = lowered ? GROUND.homePavement : GROUND.pavement;
+  const slabTop = meshed ? 0 : lowered ? GROUND.homePavement : GROUND.pavement;
   const referenceCurbs = real && data.referenceGrade ? (data.referenceCurbRuns ?? []).flatMap(run => {
     const [a, b] = run.back;
     const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
@@ -938,9 +988,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       // houses as well as the catalogue homes: they kept a 0.3 m slab over a 0.169 m drive, a 5 in ledge at the garage
       // and the stoop (owner, 12-09, 2400 W Heiman: "The stoops and garage aprons need to meet the driveway correctly").
       // (where the ground is lowered every drive is drawn at that height, with or without a catalogue home)
-      if (!fittedResidentialPaving && !lowered) return s;
+      // (on the single mesh a slab ends on the paving's own top; a landing that ends on lawn stands an inch proud of it)
+      if (!fittedResidentialPaving && !lowered && !meshed) return s;
       const pavement = s.approach.privateLanding
-        ? (opts.flatDisplayGround ? 0.052 : GROUND.lotLawn + 0.025)
+        ? (opts.flatDisplayGround ? 0.052 : yardZ + 0.025)
         : housePavement;
       return { ...s, approach: { ...s.approach, pavement } };
     }
@@ -1027,8 +1078,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // each ring is small and a lawn is only cut by the stretch of walk that reaches it. Where two cross sections cross each
   // other (the inside of a sharp bend) the strip between them is not a plain four-sided shape and its outline would not
   // cover what the walk's two triangles cover: there the triangles themselves are the cut.
+  /** What each of those rings is drawn as by its own code: the single ground mesh leaves it out under that name. */
+  const cutOwner = new Map<ClipPolygon, string>();
+  const owned = (polygon: ClipPolygon, by: string) => { cutOwner.set(polygon, by); return polygon; };
   const hardCuts: ClipPolygon[] = [
-    ...[...cuts, ...poolCuts].flatMap(cut => cut.ring ? [[cut.ring]] : []),
+    ...cuts.flatMap(cut => cut.ring ? [owned([cut.ring], 'approach')] : []),
+    ...poolCuts.flatMap(cut => cut.ring ? [owned([cut.ring], 'pool')] : []),
     ...walks.flatMap(w => {
       const out: ClipPolygon[] = [];
       const at = (k: number, side: 0 | 1): [number, number] => [w.sections[k]![side][0], w.sections[k]![side][1]];
@@ -1058,6 +1113,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         }
       }
       if (sense && w.sections.length - 1 > from) strip(from, w.sections.length - 1);
+      for (const polygon of out) owned(polygon, `graded-walk:${w.id}`);
       return out;
     }),
   ];
@@ -1073,7 +1129,6 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // the mark is read here and taken off, so it never travels with a part into an export
     const alreadyCut = g.userData.cutOpen === true;
     if (alreadyCut) delete g.userData.cutOpen;
-    const list = bins.get(key) ?? [];
     let painted = paint(g.index ? g.toNonIndexed() : g, linear(color));
     if (laid && !worldZ) {
       const dz = seat.get(owner);
@@ -1102,6 +1157,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const placed = finishedAt ? drape(painted, { ...laid, heightAt: seated(finishedAt) }, contact ? FRONTAGE_GRID_M : 3, true)
         : dz != null ? lift(painted, dz)
         : road ? drape(painted, road, 1.5, true)
+        // on the single mesh a part is laid on the drawn top itself, point for point, cut fine enough to follow it: paint
+        // and other thin sheets every 3.3 ft, a public street's ribbons every 10 ft, a solid (a curb, a fence: already
+        // made in short lengths) on the lattice it was cut on before, the plate past the mesh at the far ground's 26 ft
+        : onMesh ? drape(painted, laidWith ? { ...onMesh, heightAt: seated(onMesh.heightAt) } : onMesh, meshPitch(painted), true)
         : contact ? drape(painted, laidWith ? { ...lifted!, heightAt: seated((x, y) => lifted!.heightAt(x, y)) } : lifted!, FRONTAGE_GRID_M, true)
         : drape(painted, lifted!, lattice);
       groundStats.layMs += performance.now() - layStart;
@@ -1120,6 +1179,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       painted = clipped;
       if (!painted.getAttribute('position').count) { painted.dispose(); return; }
     }
+    keep(key, painted, poolRing);
+  };
+  /** A finished part, counted and kept: with its owner for an export, otherwise with the parts of its material. */
+  const keep = (key: string, painted: THREE.BufferGeometry, poolRing?: number[][]) => {
     const slot = key.split('|')[0] ?? 'plain';
     const kind = `${owner.split(':')[0]}|${slot}`;
     groundStats.triangles[kind] = (groundStats.triangles[kind] ?? 0) + (painted.index ?? painted.getAttribute('position')).count / 3;
@@ -1127,9 +1190,16 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       parts.push({ owner, slot, geometry: painted });
     } else {
       if (poolRing) placePoolCoordinates(painted, poolRing);
+      const list = bins.get(key) ?? [];
       list.push(painted);
       bins.set(key, list);
     }
+  };
+  const meshPitch = (g: THREE.BufferGeometry): number => {
+    if (owner === 'ground') return 8;
+    if (owner.startsWith('street:')) return 3;
+    g.computeBoundingBox();
+    return g.boundingBox && g.boundingBox.max.z - g.boundingBox.min.z < 0.02 ? 1 : lattice;
   };
 
   // ground: a wide plate that runs out into the haze, then the neighbourhood on it
@@ -1241,8 +1311,99 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const parcel = data.lawn[0]?.polygon;
   const onSite = (x: number, y: number) => !photo || (!!parcel && pointInPolygon(x, y, parcel));
   const groundZ = opts.flatDisplayGround ? 0 : GROUND.underlay;
-  if (!photo) {
-    const color: RGBA = real ? opts.flatDisplayGround ? LAWN : [118, 134, 94, 255] : [176, 186, 152, 255];
+  // Public streets. The record gives the neighbouring parcels, and often no street lines: a gap
+  // between two parcels is right of way. A road-coloured strip is laid across each such gap, so
+  // the streets read even where no line was sent. Open land beside a parcel is not a street: a
+  // strip is laid only where another parcel faces the edge within a street's width.
+  // When satellite ground is on, the photo already shows those streets: no asphalt strip.
+  const streetColor = opts.review || opts.clayContext ? [176, 178, 180, 255] : [120, 120, 122, 255];
+  const streetKey = opts.review || opts.clayContext ? 'plain|flat' : 'asphalt|flat';
+  const inferredStreets: ClipPolygon[] = [];
+  if (!opts.noContext && !satellite && !photo) {
+    const parcelRings = [
+      ...data.contextPolygons.filter(c => c.elevation < 1).map(c => c.polygon[0] ?? []),
+      ...(data.lawn[0]?.polygon[0] ? [data.lawn[0].polygon[0]] : []),
+    ];
+    for (const surface of streetSurface(streetGaps(parcelRings), parcelRings)) {
+      const poly = clipPoly(surface);
+      const masks = mappedFrontageMasks.filter(mask => overlapsBbox(poly, mask));
+      inferredStreets.push(...(masks.length ? polygonClipping.difference(poly, ...masks) : [poly]));
+    }
+  }
+  const plateColor: RGBA = real ? opts.flatDisplayGround ? LAWN : [118, 134, 94, 255] : [176, 186, 152, 255];
+  const neighbourLawn: RGBA = real ? [126, 144, 98, 255] : [170, 184, 142, 255];
+  const parcelLawn: RGBA = opts.review ? [214, 224, 170, 255] : LAWN;
+  const lotLawn = (i: number): RGBA => { const t = 0.985 + ((i * 37) % 7) / 180; return referenceLawn ? REFERENCE_TURF : [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]; };
+  const COURT_ASPHALT: RGBA = [121, 118, 113, 255];
+  /** The street asphalt a plan polygon is finished in, and its colour: the scene's own table. */
+  const pavingFinish = (p: MassingData['polygons'][number], m: { surface: Surface; color: RGBA }, displayStreet = false) => {
+    const finish = real && p.kind === 'street' && !p.mappedAlley && !displayStreet && m.surface === 'asphalt' ? 'fresh-asphalt' : m.surface;
+    const color: RGBA = finish === 'fresh-asphalt' ? [99,96,93,255] : real && p.kind === 'street' && !p.mappedAlley && finish === 'asphalt' ? [105,102,99,255] : m.color;
+    return { finish, color };
+  };
+  /** The plan polygons the single ground mesh draws: the paving loop below draws no solid for them. */
+  let meshPolygons: ReadonlySet<MassingData['polygons'][number]> | null = null;
+  if (meshed && grade) {
+    // One mesh for all the ground, cut from the grading plan: the far ground, the streets between parcels, the
+    // neighbours' lawns, the parcel's lawn and the yards, planted ground, walks, driveways, the court, drives and
+    // streets. Each is a finish of one surface, so no point is drawn twice and no edge is left open between two of
+    // them; the height everywhere is the plan's own (owner, 12-10: "the grading plane and the 3d model need ot match").
+    // The test below mirrors the paving loop further down, which skips what is drawn here.
+    const cut = groundRegions(data, grade, {
+      open: { owner: 'ground', slot: real || bedCuts.length || court.length ? 'grass|ground' : 'plain|ground', color: plateColor },
+      inferredStreets: inferredStreets.length ? { slot: streetKey, color: streetColor, polygons: inferredStreets } : null,
+      neighbourLawn: opts.noContext ? null : neighbourLawn,
+      parcelLawn,
+      lotLawn: data.lots.length && !opts.review ? lotLawn : null,
+      polygon: p => {
+        const m = real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''];
+        if (!m || (p.hazard && (opts.review || opts.planLines))) return null;
+        if (p.hazard === 'wetland') return { owner: `wetland:${p.id ?? p.hazard}`, slot: 'grass|flat', color: WETLAND_TURF, grass: true };
+        if (depictStormwater && p.stormwaterRole) return basins.has(p) ? null : { owner: `stormwater:${p.id ?? p.label}:0`, slot: 'grass|flat', color: STORMWATER_TURF, grass: true };
+        // a frontage apron is drawn as bands at its own heights and a street connection as a ramp: neither is ground yet
+        if (p.ramp || (courtAt && p.id?.startsWith('illustration:street-connection'))) return null;
+        const { finish, color } = pavingFinish(p, m);
+        return { owner: `${p.kind === 'driveway' ? 'driveway' : 'pavement'}:${p.id ?? p.kind ?? 'other'}`, slot: `${finish}|flat`, color, grass: m.surface === 'grass' };
+      },
+      court: { slot: real ? 'fresh-asphalt|flat' : 'plain|flat', color: COURT_ASPHALT, outlines: court, pieces: new Set(courtPolygons) },
+      walks: [...data.walks.entries()].flatMap(([index, w]) => skippedWalk(w) ? [] : [{ owner: `walk:${w.id ?? index}`, path: w.path, widthM: w.widthM, strip: w.strip }]),
+      walk: { concrete: WALK, strip: LAWN },
+      painted: opts.review || opts.planLines ? data.polygons.filter(p => !p.building && !!p.hazard && !!(real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''])).map(p => p.polygon) : [],
+      cutOut: [
+        ...[...basins].flatMap(([p, pieces]) => pieces.filter(piece => piece[0]!.length >= 4).map(polygon => ({ owner: `stormwater:${p.id ?? p.label}`, polygon }))),
+        ...hardCuts.map(polygon => ({ owner: cutOwner.get(polygon) ?? 'approach', polygon })),
+      ],
+    });
+    const mesh = buildGroundMesh((x, y) => grade.terrain.heightAt(x, y), cut.regions, cut.lines, cut.window, { fine: cut.fine,
+      open: { owner: 'ground', slot: real || bedCuts.length || court.length ? 'grass|ground' : 'plain|ground', color: plateColor } });
+    groundMesh = { mesh, regions: cut.regions };
+    onMesh = { ...grade.terrain, heightAt: mesh.heightAt };
+    meshPolygons = cut.drawn;
+    const st = mesh.stats;
+    groundStats.mesh = { triangles: st.triangles, planReads: st.planReads, cells: st.cells, openEdges: st.openEdges, unexplainedSteps: st.unexplainedSteps, steps: st.steps, ms: st.ms };
+    for (const g of mesh.groups) {
+      if (!g.index.length) continue;
+      const indexed = new THREE.BufferGeometry();
+      indexed.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
+      indexed.setAttribute('normal', new THREE.BufferAttribute(g.normal, 3));
+      indexed.setAttribute('uv', new THREE.BufferAttribute(g.uv, 2));
+      indexed.setIndex(new THREE.BufferAttribute(g.index, 1));
+      // (every other part of the model is kept unindexed, and parts of one material are merged)
+      const flat = indexed.toNonIndexed();
+      indexed.dispose();
+      owner = g.owner;
+      keep(g.slot, paint(flat, linear(g.color)));
+    }
+    // past the mesh the survey is level: one plate runs on to the horizon from the mesh's border, at that level
+    const [wx0, wx1, wy0, wy1] = mesh.window;
+    const far: number[] = [];
+    const quad = (x0: number, y0: number, x1: number, y1: number) => { if (x1 > x0 && y1 > y0) far.push(x1, y0, x1, y1, x0, y1, x1, y0, x0, y1, x0, y0); };
+    quad(-reach, -reach, wx0, reach); quad(wx1, -reach, reach, reach); quad(wx0, -reach, wx1, wy0); quad(wx0, wy1, wx1, reach);
+    owner = 'ground';
+    // (nothing reaches it that is cut out of the ground: every stoop, apron, pool and walk lies inside the mesh)
+    put(real || bedCuts.length || court.length ? 'grass|ground' : 'plain|ground', cutOpen(flatSheet(far, 0)), plateColor);
+  } else if (!photo) {
+    const color = plateColor;
     const whole = () => put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, groundZ], [reach, -reach, groundZ], [reach, reach, groundZ], [-reach, reach, groundZ]]), color);
     // The plate still runs under the parcel's and the neighbours' lawns. Those are sheets with no sides, standing up to
     // 5.5 in over the plate: with the plate cut away under them, the gap at their edge would show nothing behind it.
@@ -1293,28 +1454,11 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     } else if (hardCuts.length) openPlate(real ? 'grass|ground' : 'plain|ground', hardCuts, whole);
     else whole();
   }
-  // Public streets. The record gives the neighbouring parcels, and often no street lines: a gap
-  // between two parcels is right of way. A road-coloured strip is laid across each such gap, so
-  // the streets read even where no line was sent. Open land beside a parcel is not a street: a
-  // strip is laid only where another parcel faces the edge within a street's width.
-  // When satellite ground is on, the photo already shows those streets: no asphalt strip.
+  // the streets laid between parcels (worked out above): each a strip of its own, unless the single mesh has drawn them
   owner = 'streets';
-  if (!opts.noContext && !satellite && !photo) {
-    const streetColor = opts.review || opts.clayContext ? [176, 178, 180, 255] : [120, 120, 122, 255];
-    const streetKey = opts.review || opts.clayContext ? 'plain|flat' : 'asphalt|flat';
-    const parcelRings = [
-      ...data.contextPolygons.filter(c => c.elevation < 1).map(c => c.polygon[0] ?? []),
-      ...(data.lawn[0]?.polygon[0] ? [data.lawn[0].polygon[0]] : []),
-    ];
-    for (const surface of streetSurface(streetGaps(parcelRings), parcelRings)) {
-      const poly = clipPoly(surface);
-      const masks = mappedFrontageMasks.filter(mask => overlapsBbox(poly, mask));
-      const parts = masks.length ? polygonClipping.difference(poly, ...masks) : [poly];
-      for (const part of parts) {
-        put(streetKey, flatRegion(part, GROUND.streetGap), streetColor);
-        streetPavement.push(part);
-      }
-    }
+  for (const part of inferredStreets) {
+    if (!meshed) put(streetKey, flatRegion(part, GROUND.streetGap), streetColor);
+    streetPavement.push(part);
   }
   const neighbours: Array<{ ring: number[][]; minX: number; minY: number; maxX: number; maxY: number }> = [];
   // every tree that stands in the model, as [x, y, crown radius]: a camera keeps them out of its line of sight
@@ -1347,7 +1491,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         return;
       }
       if (c.elevation < 1) {
-        const color: RGBA = real ? [126, 144, 98, 255] : [170, 184, 142, 255];
+        if (meshed) return;
+        const color = neighbourLawn;
         const solid = (rings: number[][][]) => prism(rings.map(r => r.map(p => [p[0] ?? 0, p[1] ?? 0, 0])), GROUND.neighbourLawn);
         // the same solid as before; where a stoop, an apron or a graded walk reaches it, with that shape left out
         openSheet(clipPoly([flat]), hardCuts, patch => put('grass|flat', cutOpen(solid(patch)), color), () => put('grass|flat', solid([flat]), color));
@@ -1468,7 +1613,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       owner = `streets:gap-${k}:curb`;
       // the curb follows the road's edge, not every notch in the strip (owner, 12-04: "The curbs should be part of the
       // road and more fluid")
-      put('concrete|solid', planCurb(smoothRing([...q, q[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]), 0.6), paved, { road: GROUND.streetGap, back: GROUND.parcelLawn }), [206, 198, 183, 255]);
+      put('concrete|solid', planCurb(smoothRing([...q, q[0]!].map(p => [p[0] ?? 0, p[1] ?? 0]), 0.6), paved, { road: meshed ? 0 : GROUND.streetGap, back: meshed ? 0 : GROUND.parcelLawn }), [206, 198, 183, 255]);
     });
   }
 
@@ -1485,15 +1630,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   for (const l of data.lawn) {
     const ring = l.polygon[0];
     // in review the parcel is lighter than the land round it, so there is no doubt which one it is
-    if (ring && !opts.flatDisplayGround && !(referenceLawn && data.referenceLawnRing)) {
-      openTurf(ring, parcelLawnZ, opts.review ? [214, 224, 170, 255] : LAWN);
+    if (ring && !meshed && !opts.flatDisplayGround && !(referenceLawn && data.referenceLawnRing)) {
+      openTurf(ring, parcelLawnZ, parcelLawn);
     }
     // the parcel line, on the ground: a pale band over a dark one, so it reads on grass and on pavement
     if (ring && opts.markSite) {
       const line = [...ring, ring[0] ?? []].map(p => [p[0] ?? 0, p[1] ?? 0]);
       const w = Math.max(0.9, Math.min(3, data.extent / 140));
-      put('plain|flat', ribbon(line, w * 1.9, 0.44), [40, 44, 48, 255]);
-      put('plain|flat', ribbon(line, w, 0.47), [252, 248, 236, 255]);
+      put('plain|flat', ribbon(line, w * 1.9, meshed ? PAINT_OVER_GROUND_M : 0.44), [40, 44, 48, 255]);
+      put('plain|flat', ribbon(line, w, meshed ? PAINT_OVER_GROUND_M + 0.003 : 0.47), [252, 248, 236, 255]);
     }
   }
   // a subdivision's lots: each yard its own shade of lawn, and a board fence round the back of it.
@@ -1508,12 +1653,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const paved: Array<[number, number]> = data.polygons.filter(p => !p.building && SITE[p.kind ?? ''] && SITE[p.kind ?? '']?.surface !== 'grass').flatMap(p => (p.polygon[0] ?? []).map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]));
     const middle = (r: Array<[number, number]>): [number, number] => { const n = Math.max(1, r.length); return [r.reduce((a, q) => a + q[0], 0) / n, r.reduce((a, q) => a + q[1], 0) / n]; };
     const FENCE: RGBA = [156, 132, 104, 255];
+    const fenceZ = meshed ? 0 : GROUND.parcelLawn;
     const built = new Set<string>();
     data.lots.forEach((lot, i) => {
       owner = `lot:${i + 1}`;
       const ring = lot.map(q => [q[0] ?? 0, q[1] ?? 0] as [number, number]);
-      const t = 0.985 + ((i * 37) % 7) / 180;
-      if (!opts.flatDisplayGround) openTurf(ring, yardZ, referenceLawn ? REFERENCE_TURF : [LAWN[0] * t, LAWN[1] * t, LAWN[2] * t, 255]);
+      if (!opts.flatDisplayGround && !meshed) openTurf(ring, yardZ, lotLawn(i));
       const pad = pads.find(r => r.length >= 3 && pointInPolygon(middle(r)[0], middle(r)[1], [ring]));
       // A source-controlled reference may not replace the recorded frontage
       // with speculative lot fences. Keep the same rule in WebGL and GLB.
@@ -1548,7 +1693,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
           if (built.has(key)) continue;
           built.add(key);
           fences.push([p0, p1]);
-          put('wood|solid', prism([[[p0[0] + nx, p0[1] + ny, GROUND.parcelLawn], [p1[0] + nx, p1[1] + ny, GROUND.parcelLawn], [p1[0] - nx, p1[1] - ny, GROUND.parcelLawn], [p0[0] - nx, p0[1] - ny, GROUND.parcelLawn]]], 1.75), FENCE);
+          put('wood|solid', prism([[[p0[0] + nx, p0[1] + ny, fenceZ], [p1[0] + nx, p1[1] + ny, fenceZ], [p1[0] - nx, p1[1] - ny, fenceZ], [p0[0] - nx, p0[1] - ny, fenceZ]]], 1.75), FENCE);
         }
       }
     });
@@ -1563,8 +1708,16 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     put('concrete|flat',mesh,WALK,true);
   }
   for (const [index, w] of data.walks.entries()) {
-    if (builtWalks.has(w.id??'') || (managedEntries.has(String(w.id).replace(/:\d+$/, '')) && walks.length)) continue;
+    if (skippedWalk(w)) continue;
     owner = `walk:${w.id ?? index}`;
+    if (meshed) {
+      // the walk itself is a finish of the mesh; its joints are painted on it
+      if (!w.strip && real && w.widthM <= 4) {
+        owner = `walk:${w.id ?? index}:joints`;
+        put('plain|flat', walkScoring(w.path, w.widthM, PAINT_OVER_GROUND_M, pavedAt), [145, 136, 122, 255]);
+      }
+      continue;
+    }
     // the walk around a building is laid level with its floor, not over the ground's lattice (owner, 12-03, 2700
     // Charlotte Ave: "We need to clean up the sidwalks so that they are flat"); terrain gradeMassingSite levels the
     // ground beside it to the same pad
@@ -1581,26 +1734,29 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const pavingTop = (kind?: string) => fittedResidentialPaving && (kind === 'driveway' || kind === 'walk' || kind === 'street') ? housePavement
     : opts.flatDisplayGround ? 0.1 : slabTop;
   let gardenTurfBudget = opts.light ? 0 : 3200;
-  for (const [i, outline] of court.entries()) {
+  if (!meshed) for (const [i, outline] of court.entries()) {
     owner = `court-pavement:${i}`;
-    put(real ? 'fresh-asphalt|flat' : 'plain|flat', flatRegion(outline, 0), [121, 118, 113, 255], false, undefined, false, courtAt);
+    put(real ? 'fresh-asphalt|flat' : 'plain|flat', flatRegion(outline, 0), COURT_ASPHALT, false, undefined, false, courtAt);
   }
   const courtIds = new Set(courtPolygons.map(p => p.id));
   // an approved civil drawing (reference grade) and an export keep each piece as its own feature
-  for (const p of data.referenceGrade || opts.keepParts ? data.polygons : joinedPavement(data.polygons)) {
+  // (the single mesh draws each plan polygon as a finish of its own, so there is nothing to join)
+  for (const p of data.referenceGrade || opts.keepParts || meshed ? data.polygons : joinedPavement(data.polygons)) {
     if (p.building) continue;
     if (courtPolygons.includes(p)) continue;
     const m = real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''];
     if (!m) continue;
     if (p.hazard && (opts.review || opts.planLines)) {
       owner = `hazard:${p.id ?? p.hazard}`;
-      put('site-hatch|flat', prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), 0.41), HAZARD_COLORS[p.hazard]);
+      if (groundMesh) put('site-hatch|flat', paintOnMesh(groundMesh.mesh, p.polygon), HAZARD_COLORS[p.hazard], true);
+      else put('site-hatch|flat', prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), 0.41), HAZARD_COLORS[p.hazard]);
       continue;
     }
     if (p.hazard === 'wetland') {
       owner = `wetland:${p.id ?? p.hazard}`;
-      put('grass|flat', prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), GROUND.greenspace), [100, 111, 71, 255]);
-      put('plain|sheet', wetlandPlants(p.polygon, groundAt, owner), [122, 129, 71, 255], true);
+      if (!meshed) put('grass|flat', prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), GROUND.greenspace), WETLAND_TURF);
+      // (the plants root 4 in over the wetland's own ground, which on the single mesh is the plan's)
+      put('plain|sheet', wetlandPlants(p.polygon, groundAt, owner, meshed ? 0.25 - GROUND.greenspace : undefined), [122, 129, 71, 255], true);
       continue;
     }
     if (depictStormwater && p.stormwaterRole) {
@@ -1611,7 +1767,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
           const base = `stormwater:${p.id ?? p.label}:${i}`;
           const shape = rainGardenProfile(piece, (x, y) => {
             const atLot = data.lots.some(r => pointInPolygon(x, y, [r]));
-            return groundAt(x, y) + (atLot ? yardZ : GROUND.greenspace);
+            return groundAt(x, y) + (atLot ? yardZ : meshed ? 0 : GROUND.greenspace);
           }, !!data.referenceGrade);
           // Tessellate before seating the surface, so the bank and channel
           // are actual shaped render geometry, not colors painted on a plane.
@@ -1660,13 +1816,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
               [255, 255, 255, 255], true);
           }
         }
-      } else {
+      } else if (!meshed) {
         const outline = clipPoly(p.polygon);
         const cuts = [...stormwaterClips, ...bedCuts].filter(clip => overlapsBbox(outline, clip));
         const pieces = cuts.length ? polygonClipping.difference(outline, ...cuts) : [outline];
         for (const [i, piece] of pieces.entries()) {
           owner = `stormwater:${p.id ?? p.label}:${i}`;
-          put('grass|flat', turfPatch(piece, GROUND.greenspace), [113, 124, 80, 255]);
+          put('grass|flat', turfPatch(piece, GROUND.greenspace), STORMWATER_TURF);
         }
       }
       continue;
@@ -1675,7 +1831,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // Catalog streets have no recorded grade. Keep the display sheet separate
     // from source-backed road sections and their curb and driveway joins.
     const displayStreet = opts.flatDisplayGround && p.kind === 'street' && p.polygon.length === 1;
-    const top = m.surface === 'grass' ? GROUND.greenspace : pavingTop(p.kind);
+    // (on the single mesh the paving is a finish of the ground; what is still laid here is paint and a street
+    // connection's ramp, a skin 3/8 in over it)
+    const top = meshed ? PAINT_OVER_GROUND_M : m.surface === 'grass' ? GROUND.greenspace : pavingTop(p.kind);
     // The grade offset under a reference walk is not a solid concrete edge.
     // Preserve the top, outline and shared drape. Separate the visible skin
     // from its illustrative compacted base so close views read at human scale.
@@ -1720,6 +1878,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       }
       owner = originalOwner;
     }
+    if (meshPolygons?.has(p)) continue;
     if (crossing.length) {
       const pieces = polygonClipping.difference(clipPoly(p.polygon), ...crossing.map(d => d.clip));
       for (const piece of pieces) put(`${m.surface}|flat`, prism(piece.map(r => r.map(([x,y]) => [x,y,base])), top - base),
@@ -1737,12 +1896,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const joined = data.referenceGrade && p.kind === 'driveway' ? surface
       : real && p.kind === 'driveway' && mappedRoadSegments.length ? seatDriveApron(surface, distanceToRoad)
       : p.ramp ? rampApron(surface, p.ramp, top) : surface;
-    const finish = real && p.kind === 'street' && !p.mappedAlley && !displayStreet && m.surface === 'asphalt' ? 'fresh-asphalt' : m.surface;
+    const { finish, color: finishColor } = pavingFinish(p, m, displayStreet);
     const edged = joined && p.kind === 'street' && !p.mappedAlley && curbCuts.length ? cutGround(joined, curbCuts) : joined;
     if (edged !== joined) joined?.dispose();
-    put(`${finish}|flat`, edged,
-      finish === 'fresh-asphalt' ? [99,96,93,255] : real && p.kind === 'street' && !p.mappedAlley && finish === 'asphalt' ? [105,102,99,255] : m.color,
-      false, undefined, fitSurfaceJoins && p.kind === 'walk');
+    put(`${finish}|flat`, edged, finishColor, false, undefined, fitSurfaceJoins && p.kind === 'walk');
   }
   for (const run of referenceCurbs) {
     owner = `curb:${run.id}`;
@@ -1801,7 +1958,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }) : []);
   for (const c of data.curbs) {
     owner = `curb:${c.id}`;
-    const finish = courtIds.has(c.paving) ? courtAt : undefined;
+    // (on the single mesh every paving is drawn at the plan's height, so every curb is laid on the drawn top at its
+    // paving's edge, as a court's curb is laid on the court's plane)
+    const finish = meshed ? groundAt : courtIds.has(c.paving) ? courtAt : undefined;
     put('concrete|solid', curbAndGutter(c.path, { road: finish ? 0 : pavingTop(c.kind), back: parcelLawnZ }), [206, 198, 183, 255],
       false, undefined, false, finish, { box: curbedPaving.get(c.paving), seat: heightAt => curbSeat(c.path, heightAt) });
   }
@@ -1813,9 +1972,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }
   // the parcel line (and a missing street connection) on the ground; no blue buildable envelope in 3D (owner, 12-09), the
   // 2D plan carries it
-  if (opts.review || opts.planLines) for (const g of data.groundPaths) if (!g.envelope && (!g.parcelLine || opts.planLines)) put('plain|flat', ribbon(g.path, g.parcelLine ? g.widthM : Math.max(0.5, g.widthM * 1.1), 0.42), g.color);
+  if (opts.review || opts.planLines) for (const g of data.groundPaths) if (!g.envelope && (!g.parcelLine || opts.planLines)) put('plain|flat', ribbon(g.path, g.parcelLine ? g.widthM : Math.max(0.5, g.widthM * 1.1), meshed ? PAINT_OVER_GROUND_M : 0.42), g.color);
   owner = 'stripes';
-  for (const s of data.stripes) put('plain|flat', ribbon(s.path, 0.12, courtAt ? .008 : GROUND.stripe), [244, 244, 240, 255], false, undefined, false, courtAt);
+  for (const s of data.stripes) {
+    if (meshed) put('plain|flat', ribbon(s.path, 0.12, PAINT_OVER_GROUND_M), [244, 244, 240, 255]);
+    else put('plain|flat', ribbon(s.path, 0.12, courtAt ? .008 : GROUND.stripe), [244, 244, 240, 255], false, undefined, false, courtAt);
+  }
 
   // buildings: walls and roofs in their materials, glass apart
   const portfolioIds = new Set(data.portfolioExteriors?.map(p => p.id));
@@ -1846,7 +2008,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     owner = `approach:${s.id}:${count}`;
     const detail = approachGeometry(owner, s.id, s.approach, grade?.pads.get(s.id) ?? 0, groundAt,
       (reliefHomes.has(s.id) || joinedWalks.has(s) || joinedAprons.has(s)) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : yardZ } : undefined,
-      joinedWalks.has(s) || joinedAprons.has(s) ? lattice : undefined);
+      joinedWalks.has(s) || joinedAprons.has(s) ? lattice : undefined, meshed ? 0 : undefined);
     if (!s.approach.privateLanding) approaches.push(detail.anchor);
     put('concrete|solid', detail.concrete, s.color, true);
     put('plain|flat', detail.joints, [114, 108, 97, 255], true);
@@ -1957,7 +2119,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const onHouseDrive = fittedResidentialPaving && wheels.every(([x,y]) =>
       parking.some(p => p.kind === 'driveway' && contains(p, x, y)));
     const onCourt = courtAt && wheels.every(([x,y]) => supportedCourt(x,y));
-    const fit = seatVehicle(onCourt ? { ...spot, z: 0 } : onHouseDrive ? { ...spot, z: housePavement } : spot, onCourt ? courtAt : groundAt);
+    // (on the single mesh every car stands on the drawn top under its wheels)
+    const fit = meshed ? seatVehicle({ ...spot, z: 0 }, groundAt)
+      : seatVehicle(onCourt ? { ...spot, z: 0 } : onHouseDrive ? { ...spot, z: housePavement } : spot, onCourt ? courtAt : groundAt);
     return Math.max(Math.abs(fit.pitch), Math.abs(fit.roll)) <= 0.14 ? [fit] : [];
   }), 0, 0, opts.light ? 12 : 36) : [];
 
@@ -2450,6 +2614,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     groundAt,
     parts,
     groundStats,
+    groundMesh,
     surfaces,
     portfolioReady,
     portfolioMeshFailures,
