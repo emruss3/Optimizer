@@ -558,6 +558,8 @@ export interface SeedFamilyPad {
   area_sqft?: number | null;
   /** podium_v1: 'podium_deck_courtyard' or 'at_grade_courtyard' (podium-courts-1) */
   role?: string | null;
+  /** an amenity's courtyard: 'podium_deck_courtyard' or 'at_grade_courtyard' (the pool's role is then 'courtyard_pool') */
+  host?: string | null;
 }
 export interface SeedFamilyDrive {
   entry_2274?: SeedFamilyGeom | null;
@@ -1233,8 +1235,11 @@ export function seedFamilyPlanToElements(
       const name = a.name ?? 'Clubhouse';
       const outdoor = isOutdoorAmenityName(name);
       const pool = outdoorAmenityKind(name) === 'pool';
-      const poolLevel = a.role === 'at_grade_courtyard' || a.role === 'at_grade_pool' ? 'grade'
-        : a.role === 'podium_deck_courtyard' || a.role === 'garage_deck_pool' || resp.parking?.strategy === 'wrap_garage' ? 'garage-deck' : null;
+      // the pool stands on the courtyard the engine hosts it in (1023 21st Ave N, 12-09: a pool in the at-grade courtyard
+      // of an inset podium was lifted to the garage deck and floated a level above the lawn round it)
+      const level = a.host ?? a.role;
+      const poolLevel = level === 'at_grade_courtyard' || level === 'at_grade_pool' ? 'grade'
+        : level === 'podium_deck_courtyard' || level === 'garage_deck_pool' || resp.parking?.strategy === 'wrap_garage' ? 'garage-deck' : null;
       const el = {
         id: `${prefix}-amenity-${i + 1}`,
         type: 'building',

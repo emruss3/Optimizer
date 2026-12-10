@@ -77,7 +77,8 @@ describe('buildMassingData', () => {
       expect([...changed.geometry.getAttribute('position').array]).toEqual([...original.geometry.getAttribute('position').array]);
       expect(changed.geometry.getAttribute('uv').array).toEqual(original.geometry.getAttribute('uv').array);
       expect(standard.parts.filter(p => p.owner === 'curb:Rear access:0')).toHaveLength(0);
-      expect(review.parts.filter(p => p.owner === 'curb:Rear access:0')).toHaveLength(1);
+      // no orange access overlay in 3D, in any look (owner, 12-09: "We don't need the orange or blue in the 3d view")
+      expect(review.parts.filter(p => p.owner === 'curb:Rear access:0')).toHaveLength(0);
     } finally {
       standard.dispose(); preview.dispose(); review.dispose();
     }
