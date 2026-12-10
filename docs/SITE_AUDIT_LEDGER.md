@@ -18,7 +18,7 @@ Last updated: 2026-12-10, about 16:45 UTC (after PR #502; PR #503 open). Unmerge
 | ID | Item | Status | Where | Check and result |
 |---|---|---|---|---|
 | MAX-1 | `solver-floors`: parcel 553450 at 76.3% of buildable floor area against a 96% floor | Diagnosed, patch proposed, not applied (`docs/handoff/2026-12-10/engine/eng-solver-floors/`) | Engine | Fails the same way on every pull request today |
-| MAX-2 | Parking caps homes where the code requires none (310 drawn, 349 fit) | Investigating | Engine | Not fixed |
+| MAX-2 | Parking caps homes where the code requires none (310 drawn, 349 fit) | Live on the engine 12-10 (release 84 `mf_parking_binds_only_where_required`; switch `mf_parking_binds` on at the owner's word) | Engine | Through the browser's path 553602 returns 349 homes, building area binding, "the code requires no parking here" (was 310, parking). Switch on, stored run bp3_1209: 14 Urban Zoning Overlay parcels 1,349 to 2,029 homes, none fewer, none outside the overlay changed. Not yet: a fresh end-to-end cohort run, and a look at a redrawn plan on the live site. Off: set both values in `mf_parking_binds` to false |
 | MAX-3 | Floor plates fit fewer homes than the building holds (78 of 310; 96 of 454) | Not started | Both | Not fixed |
 | MAX-4 | 0 Delk Ave draws nothing: one overlap rejects the whole plan | Built | App | In review |
 | MAX-5 | 0 Martingale Dr: 1 lot of "307 max" with no reason on the header | Not started | App | Not fixed |
