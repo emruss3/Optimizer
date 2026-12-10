@@ -108,6 +108,13 @@ describe('biogarden landscape render', () => {
       expect(model.parts.some(p => p.owner.startsWith('stormwater:future-hold:') && p.owner.endsWith(':planting'))).toBe(false);
       expect(model.parts.some(p => p.owner.startsWith('stormwater:') && p.slot === 'water')).toBe(false);
       expect(review.parts.some(p => p.owner.endsWith(':planting'))).toBe(false);
+      // Plan lines on: the rendered pond keeps its mulch, stone and planting (owner, 12-10: "I thought we previously made the
+      // bio pond look photoreal?"); it used to be swapped for a flat plan fill
+      const lined = buildSiteModel(data, { keepParts: true, noContext: true, planLines: true });
+      try {
+        expect(lined.parts.some(p => p.owner.startsWith('stormwater:biogarden:') && p.owner.endsWith(':planting'))).toBe(true);
+        expect(lined.parts.some(p => p.owner.startsWith('stormwater:biogarden:') && p.owner.endsWith(':media'))).toBe(true);
+      } finally { lined.dispose(); }
       expect(JSON.stringify(elements)).toBe(source);
     } finally { model.dispose(); lite.dispose(); review.dispose(); }
   });

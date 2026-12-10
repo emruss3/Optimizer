@@ -1025,7 +1025,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const clipPoly = (rings: number[][][]): ClipPolygon => rings.map(r => r.map(q => [q[0]!, q[1]!]));
   // Engineering hatches and polygon areas stay intact in Review. Presentation
   // illustrates unverified basin cross sections only in the rendering, without setting a waterline.
-  const depictStormwater = real && !opts.planLines;
+  // the bioretention pond is drawn as it would be built (mulch, river-stone channel, planting) in every rendered view; Plan
+  // lines no longer swaps it for a flat plan fill (owner, 12-10: "I thought we previously made the bio pond look photoreal?")
+  const depictStormwater = real;
   const waterHolds = depictStormwater ? data.polygons.filter(p => p.stormwaterRole && !p.hazard) : [];
   const stormwaterClips = depictStormwater ? [
     ...paved.map(p => clipPoly(p.rings)),
