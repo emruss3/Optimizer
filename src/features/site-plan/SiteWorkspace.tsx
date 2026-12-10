@@ -94,6 +94,7 @@ import { fetchHeightLimitStories } from './api/heightLimit';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
 import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment, type ConceptRequest, type HomeAssignment } from './housing/carry';
 import { detachedHouses, houseEligibility, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
+import { keepPlanOnHomeOverlap } from './housing/homeOverlap';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './housing/catalogFit';
 import { isProvisionalPad, placeStarterHomesInBackground, placeStarterHomesWithReport, previewStarterHomesInBackground, type StarterReport, type StarterResult } from './housing/starterHomes';
 import { homesSchedule, homesScheduleRows } from './housing/schedule';
@@ -2251,12 +2252,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (!live()) return REJECTED;
     setSfV1Site(site);
     setBfeContour(bfeFt != null && bfeLines ? { bfeFt, lines: bfeLines.map(l => l.coordinates as number[][]) } : null);
-    const { elements: drawn, summary: answer } = sfV1ToElements(resp, {
+    const { elements: asAnswered, summary: answer } = sfV1ToElements(resp, {
       nobuildWkt: site?.nobuildWkt ?? null,
       holdWkt: site?.holdWkt ?? null,
       overrideRequested: isOverride(opt),
       padFillFt: padFill,
     });
+    // Owner, 12-10: "The goal is to max out units on the site." 0 Delk Ave drew nothing on live because two of the
+    // engine's house pads overlapped: that one home is moved inside its lot, or left off it, and the rest of the plan
+    // is drawn. Anything else the gate finds still rejects the plan below.
+    const settled = keepPlanOnHomeOverlap(asAnswered);
+    const drawn = settled?.elements ?? asAnswered;
+    if (settled) { answer.homeOverlapNote = settled.note; answer.notes = [settled.note, ...answer.notes]; }
     if (shown !== 'loop') answer.basisLine = `${answer.basisLine} · from the pattern competition`;
     // Lots on land that is not this parcel: its holes (other owners' lots inside it).
     try {
@@ -6553,6 +6560,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           }}>Return to the previous plan</button>
           <button type="button" className="underline" data-testid="home-lock-accept" onClick={() => setHomeLockConflict(null)}>Keep the new plan</button>
         </span></div>}
+      {sfV1OnSheet && sfV1Summary?.homeOverlapNote && <div role="status" data-testid="home-overlap-status" className="border-y border-amber-200 bg-amber-50 px-4 py-1 text-xs text-amber-950">{sfV1Summary.homeOverlapNote}.</div>}
       {homeCarry && !homeHistory && !activeHome && (homeCarry.kept > 0 || homeCarry.lost.length > 0) && <div role="status" data-testid="home-carry-status" className={`border-y px-4 py-1 text-xs ${homeCarry.lost.length ? 'border-amber-200 bg-amber-50 text-amber-950' : 'border-sky-200 bg-sky-50 text-sky-950'}`}>
         {homeCarry.kept > 0 && <span>Kept {homeCarry.kept} home choice{homeCarry.kept === 1 ? '' : 's'} on the new plan. </span>}
         {homeCarry.lost.map(l => <span key={l.lotLabel + l.designId} className="block">Not kept on this plan: {l.designId.replace(/^abhp:/, '')} on {l.lotLabel} — {l.reason}. It comes back on a plan where it fits.</span>)}

@@ -298,6 +298,24 @@ export function lotGeometry(lot: Element, elements: Element[], fallback: Setback
   };
 }
 
+/** The setback each edge of the lot requires, classed front, rear or side by its direction relative to the front
+ *  edge. Null when the front edge is unresolved. */
+export function lotEdgeSetbacks(lot: LotGeometry): number[] | null {
+  if (lot.frontEdge == null) return null;
+  const ring = lot.ringFt;
+  const fa = ring[lot.frontEdge]!, fb = ring[(lot.frontEdge + 1) % ring.length]!;
+  const u = mul(sub(fb, fa), 1 / len(sub(fb, fa)));
+  // counter-clockwise ring: the interior is to the left of each edge
+  const n: Pt = [-u[1], u[0]];
+  return ring.map((a, i) => {
+    const b = ring[(i + 1) % ring.length]!;
+    const e = sub(b, a);
+    const out: Pt = mul([e[1], -e[0]], 1 / len(e)); // outward normal
+    const c = dot(out, n);
+    return c < -0.7 ? lot.setbacks.front : c > 0.7 ? lot.setbacks.rear : lot.setbacks.side;
+  });
+}
+
 /** Fit one stock design inside one lot. Never invents a front, a garage or a smaller house. */
 export function fitStockDesignInLot(design: HousingDesignRecord, lot: LotGeometry, lotIndex: number): LotFitResult {
   const W = design.footprint.widthFt, D = design.footprint.depthFt;
@@ -324,13 +342,7 @@ export function fitStockDesignInLot(design: HousingDesignRecord, lot: LotGeometr
   const u = mul(sub(fb, fa), 1 / len(sub(fb, fa)));
   // counter-clockwise ring: the interior is to the left of each edge
   const n: Pt = [-u[1], u[0]];
-  const edgeSetback = ring.map((a, i) => {
-    const b = ring[(i + 1) % ring.length]!;
-    const e = sub(b, a);
-    const out: Pt = mul([e[1], -e[0]], 1 / len(e)); // outward normal
-    const c = dot(out, n);
-    return c < -0.7 ? lot.setbacks.front : c > 0.7 ? lot.setbacks.rear : lot.setbacks.side;
-  });
+  const edgeSetback = lotEdgeSetbacks(lot)!;
   const sMin = Math.min(...ring.map(p => dot(sub(p, fa), u)));
   const sMax = Math.max(...ring.map(p => dot(sub(p, fa), u)));
   const tMax = Math.max(...ring.map(p => dot(sub(p, fa), n)));

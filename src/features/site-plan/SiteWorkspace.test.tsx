@@ -656,6 +656,45 @@ describe('SiteWorkspace: the competition\'s best goes on the sheet when the defa
   });
 });
 
+describe('SiteWorkspace: a subdivision is not thrown away because one home overlaps another (0 Delk Ave, 2026-12-10)', () => {
+  // the captured five-lot Delk answer with pad `n` redrawn as pad `from`'s outline moved (dx, dy) ft in the engine's frame
+  const withPad = (n: number, from: number, dx: number, dy: number): Record<string, unknown> => {
+    const members = delk.deep.pads_wkt.slice('GEOMETRYCOLLECTION('.length, -1).split(/,(?=MULTIPOLYGON)/);
+    members[n - 1] = members[from - 1]!.replace(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g, (_, x, y) => `${Number(x) + dx} ${Number(y) + dy}`);
+    return { ...delk.deep, ogc_fid: 669046, pads_wkt: `GEOMETRYCOLLECTION(${members.join(',')})` };
+  };
+  const open = (answer: Record<string, unknown>) => {
+    permittedUsesMock.mockResolvedValue(['single_family']);
+    const sf = ctxResp('single_family', 'ctx-sf');
+    (sf as unknown as { context: Record<string, unknown> }).context = {
+      ...(sf as unknown as { context: Record<string, unknown> }).context,
+      legal: { permitted_as_of_right: true, zoning_base: 'RS5', confidence: 'high' },
+    };
+    compileMock.mockImplementation(async () => sf);
+    sfV1PlanMock.mockResolvedValue(answer);
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS5' } as never} />);
+  };
+
+  it('draws the plan with every home and says what was done, by lot, in sq ft', async () => {
+    // the home of lot 3 arrives on lot 2, over that lot's own home
+    open(withPad(3, 2, -8, 3));
+    // the first plan of a cold run takes over a second to reach the sheet
+    const note = await screen.findByTestId('home-overlap-status', undefined, { timeout: 8000 });
+    expect(note.textContent).toBe('1 home moved 46 ft on lot 3: it overlapped its neighbour by 580 sq ft.');
+    expect(screen.getByTestId('sfv1-lots').textContent).toBe('5 lots');
+    expect(screen.queryByText(/By-right subdivision rejected/)).toBeNull();
+    expect(screen.queryByText(/Plan rejected/)).toBeNull();
+  }, 15000);
+
+  it('still rejects a plan that fails for anything else, with the area in sq ft', async () => {
+    // the home of lot 2 drawn out over the shared drive
+    open(withPad(2, 2, 0, -40));
+    await waitFor(() => expect(screen.getAllByText(/Plan rejected: drive overlaps building \(407 sq ft\)/).length).toBeGreaterThan(0), { timeout: 8000 });
+    expect(screen.queryByTestId('home-overlap-status')).toBeNull();
+    expect(screen.queryByTestId('sfv1-lots')).toBeNull();
+  }, 15000);
+});
+
 describe('SiteWorkspace: the layout choice on multifamily land (the owner, 2026-11-04)', () => {
   // the competition on RM40 land: house-lot patterns and the townhome engine's candidate
   const cand = (thHomes: number) => ({

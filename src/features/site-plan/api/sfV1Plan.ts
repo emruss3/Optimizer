@@ -465,6 +465,9 @@ export interface SfV1Summary {
   tests: SfV1Test[];
   fails: string[];
   notes: string[];
+  /** what the app did so the plan could be drawn when two of the engine's homes overlapped (housing/homeOverlap):
+   *  "1 home left off lot 4: it overlapped its neighbour by 1,130 sq ft". Also the first of `notes`. */
+  homeOverlapNote?: string | null;
   earthwork: SfV1Earthwork | null;
   /** the engine's access reading (g21); absent on answers from before it */
   access?: SfV1Access | null;
