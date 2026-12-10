@@ -43,5 +43,10 @@ export const GROUND = {
   stripe: 0.35,
 } as const;
 
+/** What the lifted parts' ground is lowered by against the grading plan (siteScene.ts): the lot lawn's lift plus an inch,
+ *  so the lawn lies an inch below the plan's surface, where pads and graded walks are drawn, and paving within half an
+ *  inch of it. */
+export const GROUND_DATUM_M = GROUND.lotLawn + 0.025;
+
 /** Clearance a paved walk must keep above any lawn sheet after draping. */
 export const WALK_OVER_LAWN_M = GROUND.streetWalkNear - GROUND.lotLawn;

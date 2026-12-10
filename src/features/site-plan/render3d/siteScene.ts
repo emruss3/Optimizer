@@ -29,9 +29,9 @@ import { placePoolCoordinates } from './poolSurface';
 import { carSpot } from './cars';
 import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePlacement';
 import { COURT_PAVEMENT, drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
-import { GROUND } from './groundLayers';
+import { GROUND, GROUND_DATUM_M } from './groundLayers';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
-import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
+import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, curbSeat, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
 // ez-tree carries its bark and leaf pictures inside it (about 4 MB): it is fetched only when a model
@@ -833,7 +833,17 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // the live view lays its parts on a coarser lattice than a still does: the survey is sampled every
   // 6 m, so nothing of the ground is lost, and the view opens sooner
   const lattice = data.referenceGrade ? 3 : 6;
-  const groundAt = (x: number, y: number) => (laid ? latticeHeight(laid, x, y, lattice) : 0);
+  // The ground the lifted parts stand on (lawns, paving slabs, curbs, verges: everything that carries a height from
+  // groundLayers.ts) is the grading plan lowered by GROUND_DATUM_M, so the lot lawn lies an inch under the plan and paving a
+  // quarter inch over it. Pads, graded walks and courts are drawn at the plan's own height; with the lifts standing on the
+  // plan itself the lawn lay 5 in above every floor and graded walk and paving 6 to 12 in above them (grading audit, 12-10:
+  // ground above the floor on most of the perimeter at 111 of 122 houses, driveways 6 to 11 in over the sidewalk they
+  // cross; owner, 12-10: "the grading plane and the 3d model need ot match"). Every lifted part still reads the same
+  // lattice, so two sheets that overlap keep their order everywhere.
+  const lifted = laid && !data.referenceGrade && !opts.flatDisplayGround && !opts.existingGround
+    ? { ...laid, heightAt: (x: number, y: number) => laid.heightAt(x, y) - GROUND_DATUM_M } : laid;
+  const lowered = lifted !== laid;
+  const groundAt = (x: number, y: number) => (lifted ? latticeHeight(lifted, x, y, lattice) : 0);
   const reliefHomes = new Set(data.slabs.flatMap(s => s.surface && isResidentialCladding(s.surface) ? [s.id] : []));
   const fitSurfaceJoins = reliefHomes.size > 0 && real;
   const fittedResidentialPaving = !!data.authoredHomes?.length && real && !data.referenceGrade;
@@ -841,6 +851,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const yardZ = referenceLawn ? GROUND.referenceLotLawn : LOT_LAWN_Z;
   const parcelLawnZ = referenceLawn ? GROUND.referenceParcelLawn : GROUND.parcelLawn;
   const housePavement = opts.flatDisplayGround ? GROUND.homeDisplayPavement : GROUND.homePavement;
+  // every paved top stands a quarter inch over the grading plan where the lifted ground is the plan lowered (above); the
+  // 12.6 in slab is kept only where the ground is not (an approved grade, a display yard, the existing ground)
+  const slabTop = lowered ? GROUND.homePavement : GROUND.pavement;
   const referenceCurbs = real && data.referenceGrade ? (data.referenceCurbRuns ?? []).flatMap(run => {
     const [a, b] = run.back;
     const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
@@ -860,7 +873,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const segments = Math.ceil(length / 0.75);
     const stations = Array.from({ length: segments + 1 }, (_, i) => {
       const at = offset(i / segments, -width);
-      return { at, elevation: groundAt(...at) + GROUND.pavement, outward };
+      return { at, elevation: groundAt(...at) + slabTop, outward };
     });
     const cut = approachCut({ start: offset(0, -width / 2), end: offset(1, -width / 2), width: width + .008,
       threshold: 0, pavement: 0, kind: 'apron' });
@@ -879,7 +892,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       // Every house's garage apron and front walk ends at the height its driveway is drawn at, the generic fitted
       // houses as well as the catalogue homes: they kept a 0.3 m slab over a 0.169 m drive, a 5 in ledge at the garage
       // and the stoop (owner, 12-09, 2400 W Heiman: "The stoops and garage aprons need to meet the driveway correctly").
-      if (!fittedResidentialPaving) return s;
+      // (where the ground is lowered every drive is drawn at that height, with or without a catalogue home)
+      if (!fittedResidentialPaving && !lowered) return s;
       const pavement = s.approach.privateLanding
         ? (opts.flatDisplayGround ? 0.052 : GROUND.lotLawn + 0.025)
         : housePavement;
@@ -916,7 +930,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         const fits = Array.from({ length: 11 }, (_, i) => (i / 10 - .5) * (approach.width - .04)).every(d =>
           covered(end[0] + ux * .01 - uy * d, end[1] + uy * .01 + ux * d));
         if (!fits) continue;
-        const fitted = { ...s, approach: { ...approach, end, pavement: GROUND.pavement } };
+        const fitted = { ...s, approach: { ...approach, end, pavement: slabTop } };
         joinedWalks.add(fitted);
         return fitted;
       }
@@ -931,7 +945,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         const fits = Array.from({ length: 17 }, (_, i) => (i / 16 - .5) * (approach.width - .04)).every(d =>
           covered(end[0] + ux * .014 - uy * d, end[1] + uy * .014 + ux * d));
         if (!fits) continue;
-        const fitted = { ...s, approach: { ...approach, end, pavement: GROUND.pavement } };
+        const fitted = { ...s, approach: { ...approach, end, pavement: slabTop } };
         joinedAprons.add(fitted);
         return fitted;
       }
@@ -939,7 +953,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // Reference-grade paving is already on the finished surface. Match its
     // exact datum only when the end lands on the house's own accepted path.
     if (reliefHomes.has(s.id) && onOwnPaving.some(p => pointInPolygon(...approach.end, p.polygon)))
-      return { ...s, approach: { ...approach, pavement: GROUND.pavement } };
+      return { ...s, approach: { ...approach, pavement: slabTop } };
     return approach === s.approach ? s : { ...s, approach };
   });
   const walkCuts = walks.flatMap(w => w.triangles.map(t => {
@@ -965,7 +979,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const seat = new Map<string, number>();
   if (grade) for (const [id, z] of grade.pads) seat.set(`building:${id}`, z);
   const put = (key: string, g: THREE.BufferGeometry | null, color: readonly number[], worldZ = false, poolRing?: number[][], walkSurface = false,
-    finishedAt?: (x: number, y: number) => number) => {
+    finishedAt?: (x: number, y: number) => number,
+    /** A curb: the extent of the paving it edges, so it is laid over the ground the way that paving is, and the height
+     *  it stands on, read at that paving's edge instead of from the ground beside it (streetDetails curbSeat). */
+    laidWith?: { box?: { x0: number; x1: number; y0: number; y1: number } | undefined; seat: (heightAt: (x: number, y: number) => number) => (x: number, y: number) => number }) => {
     if (!g) return;
     const list = bins.get(key) ?? [];
     let painted = paint(g.index ? g.toNonIndexed() : g, linear(color));
@@ -976,9 +993,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       let contact = false;
       if (tie && /^(pavement:|walk:|walk-joints:|driveway:|curb:|stripe)/.test(owner)) {
         painted.computeBoundingBox();
-        const b = painted.boundingBox;
-        contact = !!b && tie.drives.some(d => b.max.x >= Math.min(d.from[0], d.to[0])-6 && b.min.x <= Math.max(d.from[0], d.to[0])+6
-          && b.max.y >= Math.min(d.from[1], d.to[1])-6 && b.min.y <= Math.max(d.from[1], d.to[1])+6);
+        const box = painted.boundingBox;
+        const b = laidWith?.box ?? (box && { x0: box.min.x, x1: box.max.x, y0: box.min.y, y1: box.max.y });
+        contact = !!b && tie.drives.some(d => b.x1 >= Math.min(d.from[0], d.to[0])-6 && b.x0 <= Math.max(d.from[0], d.to[0])+6
+          && b.y1 >= Math.min(d.from[1], d.to[1])-6 && b.y0 <= Math.max(d.from[1], d.to[1])+6);
       }
       const road = street && tie?.roadIds.has(street) ? {
         ...laid,
@@ -989,11 +1007,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
           return z == null ? laid.heightAt(x, y) : z - .13;
         },
       } : null;
-      const placed = finishedAt ? drape(painted, { ...laid, heightAt: finishedAt }, contact ? FRONTAGE_GRID_M : 3, true)
+      // only where a piece takes the ground's exact height: the shared lattice has no step at a paved edge to read past
+      const seated = (heightAt: (x: number, y: number) => number) => laidWith ? laidWith.seat(heightAt) : heightAt;
+      const placed = finishedAt ? drape(painted, { ...laid, heightAt: seated(finishedAt) }, contact ? FRONTAGE_GRID_M : 3, true)
         : dz != null ? lift(painted, dz)
         : road ? drape(painted, road, 1.5, true)
-        : contact ? drape(painted, laid, FRONTAGE_GRID_M, true)
-        : drape(painted, laid, lattice);
+        : contact ? drape(painted, laidWith ? { ...lifted!, heightAt: seated((x, y) => lifted!.heightAt(x, y)) } : lifted!, FRONTAGE_GRID_M, true)
+        : drape(painted, lifted!, lattice);
       painted.dispose();
       painted = placed;
     }
@@ -1001,7 +1021,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // (two coincident surfaces shadow each other black in Cycles: The Lanes front entry, 11-30)
     const groundSheet = owner === 'ground' || key === 'grass|flat' || key === 'soil|flat' || (key === 'mulch|flat' && owner.startsWith('stormwater:')) || key.endsWith('|fringe');
     if ((cuts.length || poolCuts.length || walkCuts.length) && (groundSheet || owner.startsWith('driveway:') || walkSurface || /^pavement:.*(path|walk)/i.test(owner))) {
-      const clipped = cutGround(painted, groundSheet ? [...cuts, ...poolCuts, ...walkCuts] : owner.startsWith('driveway:') ? apronCuts : cuts);
+      const clipped = cutGround(painted, groundSheet ? [...cuts, ...poolCuts, ...walkCuts] : owner.startsWith('driveway:') ? (lowered ? [...apronCuts, ...walkCuts] : apronCuts) : cuts);
       if (clipped !== painted) painted.dispose();
       painted = clipped;
       if (!painted.getAttribute('position').count) { painted.dispose(); return; }
@@ -1377,6 +1397,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       put('plain|flat', walkScoring(w.path, w.widthM, GROUND.walkRibbon, pavedAt), [145, 136, 122, 255]);
     }
   }
+  /** The top of a piece of paving above the ground it is laid on: its curb stands on the same height. */
+  const pavingTop = (kind?: string) => fittedResidentialPaving && (kind === 'driveway' || kind === 'walk' || kind === 'street') ? housePavement
+    : opts.flatDisplayGround ? 0.1 : slabTop;
   let gardenTurfBudget = opts.light ? 0 : 3200;
   for (const [i, outline] of court.entries()) {
     owner = `court-pavement:${i}`;
@@ -1472,9 +1495,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // Catalog streets have no recorded grade. Keep the display sheet separate
     // from source-backed road sections and their curb and driveway joins.
     const displayStreet = opts.flatDisplayGround && p.kind === 'street' && p.polygon.length === 1;
-    const houseSurface = fittedResidentialPaving && (p.kind === 'driveway' || p.kind === 'walk' || p.kind === 'street');
-    const top = m.surface === 'grass' ? GROUND.greenspace : houseSurface ? housePavement
-      : opts.flatDisplayGround ? 0.1 : GROUND.pavement;
+    const top = m.surface === 'grass' ? GROUND.greenspace : pavingTop(p.kind);
     // The grade offset under a reference walk is not a solid concrete edge.
     // Preserve the top, outline and shared drape. Separate the visible skin
     // from its illustrative compacted base so close views read at human scale.
@@ -1586,16 +1607,23 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       } catch { /* Do not add a display strip across malformed reference geometry. */ }
     }
   }
-  // in review the edges of the streets and drives are drawn in amber: the access is what is being checked
-  for (const [index, c] of data.curbs.entries()) {
-    owner = `curb:${c.id ?? index}`;
-    if (real && !c.guideOnly) {
-      const finish = courtIds.has(c.id?.replace(/:\d+$/, '')) ? courtAt : undefined;
-      put('concrete|solid', planCurb(c.path, pavedAt, finish ? { road: 0, back: GROUND.parcelLawn } : {}), [206, 198, 183, 255], false, undefined, false, finish);
-    }
-    else if (!opts.review && !c.guideOnly) put('concrete|flat', ribbon(c.path, 0.2, 0.36), [226, 223, 214, 255]);
-    // no orange access overlay in 3D (owner, 12-09, 1023 21st Ave N: "We don't need the orange or blue in the 3d view"):
-    // the curbs themselves show the access; the 2D plan carries the access outline
+  // Curb and gutter on every curb line of the plan, in the Review look as in the rendering (owner, 12-10: "The streets
+  // need to have curbs/gutters": Review, the look every parcel opens in, drew none). Each stands 6 in above the paving
+  // it edges, laid over the ground exactly as that paving is: on the court's plane beside a parking court, else at the
+  // height that street or drive is drawn at (a street beside catalogue homes is drawn lower than one that is not).
+  // no orange access overlay in 3D (owner, 12-09, 1023 21st Ave N: "We don't need the orange or blue in the 3d view"):
+  // the curbs themselves show the access; the 2D plan carries the access outline
+  const curbedPaving = new Map(data.curbs.length ? data.polygons.flatMap(p => {
+    const ring = p.building || !p.id ? [] : p.polygon[0] ?? [];
+    if (ring.length < 3) return [];
+    const xs = ring.map(q => q[0] ?? 0), ys = ring.map(q => q[1] ?? 0);
+    return [[p.id!, { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }] as const];
+  }) : []);
+  for (const c of data.curbs) {
+    owner = `curb:${c.id}`;
+    const finish = courtIds.has(c.paving) ? courtAt : undefined;
+    put('concrete|solid', curbAndGutter(c.path, { road: finish ? 0 : pavingTop(c.kind), back: parcelLawnZ }), [206, 198, 183, 255],
+      false, undefined, false, finish, { box: curbedPaving.get(c.paving), seat: heightAt => curbSeat(c.path, heightAt) });
   }
   if (opts.flatDisplayGround && opts.displayStreetFinish && real) {
     owner = 'display:curb';

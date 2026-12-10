@@ -56,7 +56,7 @@ describe('buildMassingData', () => {
     expect(lane.polygon).toEqual(rear.geometry.coordinates.map(r => r.map(data.toLocal)));
     expect(data.polygons.filter(p => p.mappedAlley)).toEqual([lane]);
     expect(data.walks).toHaveLength(0);
-    expect(data.curbs.find(c => c.id === 'Rear access:0')?.guideOnly).toBe(true);
+    expect(data.curbs).toEqual([]);
     const standard = buildSiteModel(data, { keepParts: true, noContext: true, light: true });
     const preview = buildSiteModel(data, { keepParts: true, noContext: true, light: true, alleyPavers: true });
     const review = buildSiteModel(data, { keepParts: true, noContext: true, light: true, alleyPavers: true, review: true });
