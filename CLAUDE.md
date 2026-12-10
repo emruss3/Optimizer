@@ -42,3 +42,35 @@ align with somethign, we need to fix it. Tht's what should drive the sitework co
 - When the Grading tab, the 3D, the takeoff or the financials disagree with the grading plan, fix the thing that
   disagrees. If the grading plan itself is wrong (a garage graded as a surface lot, a floor below ground with no
   wall), fix the grading plan, and the rest follows.
+
+## The current priority
+
+Owner, 2026-12-10: "The groung using the graded plan is the main priority to fix."
+
+Build the 3D ground as one mesh cut from the grading plan: every point drawn once in its finish, every edge shared by
+both sides, heights from the plan, a real 6 in curb face and real wall faces. Designs and the build plan are in
+`docs/handoff/2026-12-10/ground-mesh/`. Measure every step with `docs/audit/2026-12-10/grade-harness/` on its eight
+plans and report before and after.
+
+## Where the work is recorded
+
+- `docs/SITE_AUDIT_SCOPE_2026-12-10.md`: the ranked scope from the 12-10 audit.
+- `docs/SITE_AUDIT_LEDGER.md`: one row per scope item with its status and the check made. Update it with every pull
+  request. An item is done only when it is on `main`, re-measured, and seen on the live site where it shows.
+- `docs/handoff/2026-12-10/HANDOFF.md`: where everything stood at the end of that day, including built fixes saved as
+  patches and engine diagnoses not yet applied.
+- `docs/audit/2026-12-10/`: the ten audit reports.
+
+## How work is checked here
+
+- Pull requests merge when `build-test` and `fixture-gate` pass. Read `solver-floors` too: it tests the live engine's
+  floor-area capture, and a failure is a max-units regression, not noise.
+- `npx tsc --noEmit -p .` and `npm run typecheck` check no files. The real check is
+  `npx tsc --noEmit -p tsconfig.app.json`; `main` has about 2,250 existing errors, so compare the files you touched
+  before and after and add none.
+- `eslint` runs over `docs/` too: keep scripts there as `.txt`.
+- The engines are Postgres functions in the live Supabase project; there is no staging copy. One change at a time: check
+  drift before and after, patch with anchors, keep new behaviour behind a parameter, test through the browser's path,
+  record the release. Never read, print or store a key.
+- Text people read uses feet, inches and sq ft.
+- When several agents work at once, each works in its own git worktree, and only reviewed work is merged.
