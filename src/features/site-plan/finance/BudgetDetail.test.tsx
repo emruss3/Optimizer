@@ -58,7 +58,7 @@ describe('development budget line items (owner, 12-02: dig into soft and hard co
     expect(within(screen.getByTestId('fin5-bd-site')).getByText('$200,000')).toBeTruthy();
     const totalBefore = screen.getByTestId('fin5-bd-total').textContent;
     unmount();
-    render(<BudgetDetail {...props} sitePriced />);
+    const priced = render(<BudgetDetail {...props} sitePriced />);
     expect(screen.queryByTestId('fin5-bd-site')).toBeNull();
     expect(screen.queryByText('Earthwork')).toBeNull();
     // the same $2,000,000 over framing 0.6, plumbing 0.2 and the contractor's fee 0.1
@@ -69,7 +69,9 @@ describe('development budget line items (owner, 12-02: dig into soft and hard co
     fireEvent.click(screen.getByTestId('fin5-bd-building-toggle'));
     expect((screen.getByLabelText('Plumbing') as HTMLInputElement).value).toBe('444,444');
     // an edit made to a site work line before this change no longer holds money out of the building trades
-    const sum = allocate(2_000_000, TPL.hard.slice(1), hIds.slice(1), { [hIds[0]!]: 900_000 }).reduce((s, x) => s + x, 0);
-    expect(Math.round(sum)).toBe(2_000_000);
+    priced.rerender(<BudgetDetail {...props} sitePriced edits={{ [hIds[0]!]: 900_000 }} />);
+    expect(screen.queryByTestId('fin5-bd-site')).toBeNull();
+    expect(Math.abs(usd('fin5-bd-building') + usd('fin5-bd-gc') - 2_000_000)).toBeLessThanOrEqual(1);
+    expect((screen.getByLabelText('Plumbing') as HTMLInputElement).value).toBe('444,444');
   });
 });

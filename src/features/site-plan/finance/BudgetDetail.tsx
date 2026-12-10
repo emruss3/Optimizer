@@ -72,7 +72,7 @@ interface Group { key: string; title: string; kind: 'hard' | 'soft'; rows: Array
 export const BudgetDetail: React.FC<{
   hardTotal: number; softTotal: number; contingency: number; devFee: number; gsf: number; units: number;
   edits: Record<string, number>;
-  /** site work is priced from the plan (Separate site construction), so the hard total here is the buildings only */
+  /** the hard total is the buildings only: this plan's site work is on its own line (Separate site construction) */
   sitePriced?: boolean;
   /** a line's new amount and the group's new total */
   onEdit: (kind: 'hard' | 'soft', id: string, amount: number | null, newTotal: number) => void;
@@ -162,7 +162,7 @@ export const BudgetDetail: React.FC<{
         </tbody>
       </table>
       <p className="mt-2 text-[11.5px] text-gray-500">
-        Template: {tpl.source.project} ({tpl.source.units} units, {Math.round(tpl.source.gsf).toLocaleString('en-US')} GSF{tpl.source.contractor ? `, ${tpl.source.contractor}` : ''}), {tpl.source.document}. Hard-cost shares exclude its change orders (this model carries contingency separately).{sitePriced ? ' Its site work lines are left out: site work for this plan is priced from the plan, under Separate site construction.' : ''} Click a group to open it; edit any line and the rest of its group keeps its proportions.
+        Template: {tpl.source.project} ({tpl.source.units} units, {Math.round(tpl.source.gsf).toLocaleString('en-US')} GSF{tpl.source.contractor ? `, ${tpl.source.contractor}` : ''}), {tpl.source.document}. Hard-cost shares exclude its change orders (this model carries contingency separately).{sitePriced ? ' Its site work lines are left out: the building cost here is vertical only, and site work for this plan is on its own line, Separate site construction.' : ''} Click a group to open it; edit any line and the rest of its group keeps its proportions.
       </p>
     </div>
   );

@@ -530,9 +530,11 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     A.hard_cost_psf = p05(abs('D', hardRow));
     const bd = i.budgetDetail;
     // site work priced from the plan sits on its own line below, so it takes no share of the building cost here
-    const hardLines = bd ? verticalLines(bd.hard, sitePricedSeparately(basis.costLedger)) : [];
+    const sitePriced = sitePricedSeparately(basis.costLedger);
+    const hardLines = bd ? verticalLines(bd.hard, sitePriced) : [];
     if (bd && hardLines.length) {
-      lbl(s, row, `of which, by the template schedule of values (${bd.source}) — shares of the line above`, { i: true }); row++;
+      // say so on the sheet: the shares here are of the building trades and contractor lines, not of the whole reference schedule
+      lbl(s, row, `of which, by the template schedule of values (${bd.source})${sitePriced ? ', its site work lines left out' : ''} — shares of the line above`, { i: true }); row++;
       const sum = hardLines.reduce((t, x) => t + x.amount, 0) || 1;
       const first = row;
       let group = '';
