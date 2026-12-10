@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import ResultsPanel from './ResultsPanel';
@@ -51,5 +53,25 @@ describe('ResultsPanel', () => {
     expect(screen.getByTestId('results-no-proforma').textContent).toMatch(/Financials/);
     screen.getByTestId('results-open-financials').click();
     expect(opened).toBe(1);
+  });
+
+  it('shows the build-and-sell rows for lots and townhomes, and no rental yield', () => {
+    const sale: DetailedHeadline = {
+      kind: 'for_sale', caseName: 'Rolling build and sell', total: 22_490_000, noi: null, yoc: null, irr: 0.274, profit: 1_050_000,
+      marginOnCost: 0.047, peakEquity: 3_420_000, netSales: 23_540_000, residualLand: null, downsideLand: null,
+    };
+    render(<ResultsPanel metrics={metrics({ totalBuiltSF: 0, totalUnits: 43 })} detailed={sale} isGenerating={false} violations={[]} />);
+    for (const r of headlineRows(sale)) expect(screen.getByTestId(`results-fin-${r.key}`).textContent).toBe(r.label + r.current);
+    expect(screen.getByTestId('results-fin-sales').textContent).toContain(mm(sale.netSales!));
+    expect(screen.queryByTestId('results-fin-yoc')).toBeNull();
+    expect(screen.queryByTestId('results-fin-noi')).toBeNull();
+  });
+
+  // the panel can only repeat what it is handed: the workspace must hand it the Financials tab's answer and price
+  // nothing with the old client model (src/engine/proforma.ts, which only the optimizer's scoring still uses)
+  it('is given the detailed headline by the workspace, which no longer runs the legacy model', () => {
+    const src = readFileSync(join(process.cwd(), 'src/features/site-plan/SiteWorkspace.tsx'), 'utf8');
+    expect(src).not.toMatch(/engine\/proforma['"]|computeProForma/);
+    expect(/<ResultsPanel\b[\s\S]*?\/>/.exec(src)?.[0]).toMatch(/detailed=\{detailed\}/);
   });
 });

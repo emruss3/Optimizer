@@ -109,9 +109,10 @@ const ResultsPanel: React.FC<ResultsPanelProps> = ({
             {schemeLabel ? `${schemeLabel}. ` : ''}Detailed model · {detailed.caseName} · the same figures as Financials.
           </p>
           {headlineRows(detailed).map(r => (
-            <div key={r.key} className="flex justify-between text-sm" data-testid={`results-fin-${r.key}`}>
+            // a worded answer ("No supported bid") is wider than the dock: it wraps against the right edge, under the figures
+            <div key={r.key} className="flex justify-between gap-3 text-sm" data-testid={`results-fin-${r.key}`}>
               <span className="text-gray-600">{r.label}</span>
-              <span className="font-medium tabular-nums">{r.current}</span>
+              <span className="text-right font-medium tabular-nums">{r.current}</span>
             </div>
           ))}
         </div>
