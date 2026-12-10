@@ -306,13 +306,13 @@ Marks: **seen live** = confirmed in a screenshot from the live site; **seen loca
 - Evidence: T3. In Review, the look every parcel opens in, 0% of pavement edge has a curb on all 8 plans (0 of 16,812 ft of street, drive and parking edge). In Illustrated: own streets 99 to 100% and multifamily drives 100%, but parking lot edges 0% (4,324 ft on 5 plans), townhome drives 0% (1,460 ft at 2622 W Heiman St), no depressed curb at any driveway, no curb ramp at any crossing.
 - Root cause: curbs exist only for `drive` and non-private `street` (`massingData.ts:828-829`); the townhome drive's two curbs are flagged guide-only; Review draws no curb at all (`siteScene.ts:1589-1592`).
 - Fix: draw the curb and gutter in both looks for streets, drives, parking edges and islands; drop the curb at driveways and at walk crossings. Effort: M. App repo.
-- Mark: measured; Illustrated curbs seen local (`local/heiT_1.png`).
+- Mark: seen live for Illustrated (curbs drawn, no depressed curb at driveways: `live/hei3_2.png`); Review at eye level measured only.
 
 ### P0-3. Driveway slabs ride over the public sidewalk
 - Evidence: T4, T5. Where a driveway meets the graded sidewalk the driveway stands 11.1 in above it at Bowfield (2.1 to 16 in, 272 ft of edge) and 6 in at 2400 W Heiman (3.4 to 8.6 in, 405 ft). The sidewalk is covered by a driveway at 125 of 1,555 stations at Bowfield and 306 of 1,684 at 2400 W Heiman. Grade reversals along the walk: 49 and 16 drawn against 11 and 2 in the plan (Bowfield); 89 against 11 (2400 W Heiman). Drawn running slope along the walk reaches 39.5% against 16.4% in the plan.
 - Root cause: the driveway is a slab on the lattice plus its lift (`siteScene.ts:1468-1541`); the sidewalk is exact. The crossing logic (`siteScene.ts:1069`) only handles plan `walk` polygons, not graded walks.
 - Fix: carry the sidewalk through at walk grade; the driveway takes the walk's elevation across it and ramps to the gutter. Falls out of P0-1. Effort: M alone. App repo.
-- Mark: seen local (`local/bowZ_0.png`, `local/bowW_2.png`: raised slab, sidewalk broken, a car parked across the walk).
+- Mark: seen live at 2400 W Heiman (`live/hei3_4.png`, raised driveway edge across the walk); the worse Bowfield case seen local (`local/bowZ_0.png`, `local/bowW_2.png`: raised slab, sidewalk broken, a car parked across the walk).
 
 ### P0-4. Ground is drawn above the floor at the wall on almost every building
 - Evidence: T8. Drawn ground 1 ft outside the wall is more than 2 in above the pad on most of the perimeter at 33 of 35, 37 of 43, 2 of 3 and 30 of 32 houses and at all 9 multifamily buildings. Median 3.2 to 5.5 in. More than 12 in above somewhere at 21 of 35 houses at Bowfield (worst 33.7 in, pad 33), and 85.6 in at 1023 21st Ave N. The grading plan itself is right after PR #492: -0.6 in at 1 ft and -5.9 in at 10 ft.
@@ -330,7 +330,7 @@ Marks: **seen live** = confirmed in a screenshot from the live site; **seen loca
 - Fix: app: a court walk along each row of doors, tied to the frontage walk, and stoop walks that target the nearest walk of any kind and refuse a path through a building. Engine (townhome engine): emit the mews walk and never face a garage where no drive runs. Effort: M app, M engine. Mark: measured.
 
 ### P1-7. Where curbs are drawn they are the wrong size or do not meet the ground
-- a. 2400 W Heiman St: the curb stands 12.7 in above the asphalt (11.9 to 13.2 in) along 3,404 ft; the standard is 6 in. The curb assumes a 12 in road datum (`streetDetails.ts:503`) while streets beside catalogue homes are drawn at 6.7 in (`siteScene.ts:1472-1474`). Effort: S. Seen local (`local/heiT_1.png`).
+- a. 2400 W Heiman St: the curb stands 12.7 in above the asphalt (11.9 to 13.2 in) along 3,404 ft; the standard is 6 in. The curb assumes a 12 in road datum (`streetDetails.ts:503`) while streets beside catalogue homes are drawn at 6.7 in (`siteScene.ts:1472-1474`). Effort: S. Seen live (`live/hei3_2.png`, `live/hei3_4.png`) and local (`local/heiT_1.png`).
 - b. Subdivisions: the top of curb stands 13 in above the ground behind it (11.6 to 15 in) at all three; it should be flush.
 - c. Multifamily: the ground behind the curb is anywhere from 10 in above the curb top to 26 in below it at 468 Ponder, -14 to +28 in at 451 Ponder, -117 to +33 in at Mt View.
 - d. The gutter pan lies within 1/4 in of the court pavement over 2,917 sf (468 Ponder), 2,067 sf (451 Ponder) and 643 sf (Mt View): flicker risk (T9).
@@ -395,9 +395,18 @@ The owner asked for each class to be confirmed on the live site. The audit load 
 
 | Class | Status |
 |---|---|
-| Review look draws the street with no curb | seen live at aerial distance (`live/hei_0.png`); not yet at eye level |
-| Curb, gutter, sidewalk and driveway crossing at eye level | seen local only (`local/heiT_1.png`, `local/bowZ_0.png`); live run 1 missed the street |
-| Lawn above the floor, aprons climbing, stoops ending in lawn | measured only |
+| Curb is oversize where catalogue homes are placed (P1-7a) | **seen live** (`live/hei3_2.png`, `live/hei3_4.png`): the curb at 2400 W Heiman reads as a tall block along the street, in the Illustrated look |
+| Street, curb, sidewalk and driveways are drawn in Illustrated; curb stops at each driveway with no depressed curb or ramp (P0-2) | **seen live** (`live/hei3_2.png`) |
+| Driveway slab crosses the sidewalk with a raised edge (P0-3) | **seen live**, mild at this parcel (`live/hei3_4.png`, about 6 in measured here); the 11 in case at 4701 Bowfield is seen local only (`local/bowZ_0.png`) |
+| Review look draws the street with no curb (P0-2) | seen live at aerial distance only (`live/hei_0.png`). The eye-level Review shot (`live/hei3_5.png`) moved off the street when the look changed, so it shows a house and lawn, not the street |
+| Lawn above the floor at the wall (P0-4), aprons climbing (P0-5) | measured only; not legible in the live shots at this parcel (catalogue homes use the smaller 6.7 in lift) |
+| Townhome stoops ending in lawn (P0-6), multifamily entries (P1-9), garage as surface lot (P1-10) | measured only: no live run was left for a townhome or multifamily parcel |
 | Grading tab against the 3D | by code and measurement only (same inputs, same function) |
 
+Live runs used: three in all (the first two before the usage cut-off, one after). Run 1 missed the street; run 2 was stopped in the queue and produced nothing; run 3 (13:35 UTC, live site carrying #492, #495, #496) is the one cited above.
+
 Also noticed while driving the cameras: the "Front entry" button on both subdivisions returns "Three-quarter aerial · fallback" instead of a view of a front door, so there is no one-click way to look at a stoop on these plans.
+
+## Re-running the measurements (before and after a fix)
+
+`/tmp/claude-0/s/875832778877/scratchpad/audit/grade/run_measure.sh <tag> [plan ...]` copies `measure.test.ts` into the repo, runs it for each plan in both looks, removes the copy, and writes `grade/runs/<tag>/m_<plan>_<look>.json` and `grade/runs/<tag>/tables.md` (the T1 to T10 tables). No server is needed. All eight plans take about 4 minutes. Inputs are `grade/plans/*.json`. The scratchpad is not durable: copy the `grade/` folder (plans, `measure.test.ts`, `tables.py`, `run_measure.sh`) somewhere lasting before relying on it. Checked on main at cd85cec: the numbers for 0 Union Hill Rd are unchanged from the audit.

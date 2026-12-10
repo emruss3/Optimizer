@@ -18,7 +18,7 @@ marked "seen live", "local only" or "code only", and what could not be verified 
 | `docs/audit/2026-12-10/mf.md` | Multifamily: fit, counts, garage, screens | In |
 | `docs/audit/2026-12-10/grade.md` | Grading plan against the 3D, curbs, walks, stoops, edges | In (one live check pending) |
 | `docs/audit/2026-12-10/perf.md` | 3D speed and render cleanliness | In |
-| Live walkthroughs: single-family, townhome, multifamily, 3D defect catalogue, financials and app health | The live site only | Interrupted by a usage limit at 05:47 UTC, resumed 13:05 UTC; section 6 will be updated |
+| `live_sf.md`, `live_th.md`, `live_mf.md`, `live_3d.md`, `live_fin.md` | Live walkthroughs: single-family, townhome, multifamily, 3D defect catalogue, financials and app health | In; section 6 |
 
 The reports cite screenshots that were kept in the session's scratch folder and are not in the repository.
 
@@ -48,10 +48,11 @@ Sizes: S is under a day, M is 1 to 3 days, L is a week or more. "Where" says app
 
 | Rank | Workstream | Why it ranks here | Size | Status |
 |---|---|---|---|---|
+| 1 | MAX: the most homes the site can hold (section 6.1) | The owner's goal; a regression alarm is failing | M to L | Open |
 | 1 | CAP: the site stays up with many people on it | An outage hides every other fix | M to L | Gate shipped (PR #495); rest open |
 | 2 | NUM: one set of numbers | Wrong numbers reach the owner and investors | M to L | Open |
 | 3 | GRD: the 3D draws the grading plan; curbs, walks, stoops | The owner's most repeated complaint; visible on every plan | L | Open; slope-away band shipped (PR #492) |
-| 4 | SF: single-family home selection | Wrong results plus the "clunky" flow | M to L | Three fixes in progress |
+| 4 | SF: single-family home selection | Wrong results plus the "clunky" flow | M to L | SF-1, SF-2, SF-3 shipped (PR #498) |
 | 5 | MF: fit, counts, garage, exits | Wrong counts on the largest projects | L | One fix written |
 | 6 | SPD: 3D speed | Page freezes; slow orbit on subdivisions | M to L | Two fixes shipped (PR #496) |
 | 7 | TH: townhome plans | Walks end in lawn; pro forma ignores the drawn site | M | Open |
@@ -81,7 +82,7 @@ fails when they differ.
 
 | ID | Sev | Finding and evidence | Fix | Size | Where |
 |---|---|---|---|---|---|
-| NUM-1 | P0 | 1023 21st Ave N: 310 homes drawn, 349 priced, 78 shown to fit. Priced rent is 12% above the drawn mix. The app sends only homes, floor area and stories; the pro forma engine re-sizes the mix to the building area | Send the drawn mix and stalls; the pro forma finances the drawn mix; a larger mix is a separate scenario | M | Both |
+| NUM-1 | P0 | 1023 21st Ave N: 310 homes drawn, 349 priced, 78 shown to fit. Priced rent is 12% above the drawn mix. The app sends only homes, floor area and stories; the pro forma engine re-sizes the mix to the building area | First make the plan draw the maximum (MAX-2, MAX-3); then send the drawn mix so the pro forma prices what is drawn. The engine side is in place and inert | M | Both |
 | NUM-2 | P0 | Headline yield 6.06% and IRR 12.1% assume $0 land; the engine's panel on the same page shows 4.71% and 1.3% with $27.25M of land | One land basis on every surface; if none is supported, label every headline "at $0 land" | M | App |
 | NUM-3 | P1 | A third pro forma on the Results tab ($76.7M, 6.17%) from a legacy model with fixed inputs | Remove it or feed it from the detailed model | S | App |
 | NUM-4 | P1 | The podium garage floor is priced as site asphalt: 75,649 sq ft sent, 61,211 of it under the building; about $220K over on paving and $62K on bioretention | Union the paved polygons and subtract building footprints | S | App |
@@ -126,9 +127,9 @@ ground; designed street profiles stay at or under 9.4%.
 
 | ID | Sev | Finding and evidence | Fix | Size | Status |
 |---|---|---|---|---|---|
-| SF-1 | P0 | The same 16 homes are "Belmont Terrace" in the planner, a 3-story 5-bed 4,683 sq ft home in the floor plan, "Compact Terrace" 2-bed 1,364 sq ft in Financials, and the two-story model in 3D. A fallback home shares an id with a newer design | One resolver for name, floor plan, facts, model and price | S to M | In progress |
-| SF-2 | P0 | 20 of 38 placed homes are refused by their own lot's fit list; 21 of 43 lots show "0 of 18" | The placer and the fit list use the same fit test and lot envelope; the current home is always listed | M | In progress |
-| SF-3 | P1 | The home panel opens on "Plans that fit", which lists verified plans only, and the verified table is empty | Open on the tab that has homes; hide the empty one | S | In progress |
+| SF-1 | P0 | The same 16 homes are "Belmont Terrace" in the planner, a 3-story 5-bed 4,683 sq ft home in the floor plan, "Compact Terrace" 2-bed 1,364 sq ft in Financials, and the two-story model in 3D. A fallback home shares an id with a newer design | One resolver for name, floor plan, facts, model and price | S to M | Done, PR #498 |
+| SF-2 | P0 | 20 of 38 placed homes are refused by their own lot's fit list; 21 of 43 lots show "0 of 18" | The placer and the fit list use the same fit test and lot envelope; the current home is always listed | M | Done, PR #498 |
+| SF-3 | P1 | The home panel opens on "Plans that fit", which lists verified plans only, and the verified table is empty | Open on the tab that has homes; hide the empty one | S | Done, PR #498 |
 | SF-4 | P1 | The lots and the catalogue are not designed for each other: of 18 designs, 10 need an alley, 4 are 80 to 141 ft wide, and only 4 are front-load (35 to 51 ft); a 55 ft lot has 45 ft buildable | A product table by lot width (40, 50, 60 ft front-load; 20 to 26 ft alley); the lot module comes from the chosen product; new front-load designs | M code, L designs | Open |
 | SF-5 | P1 | The automatic mix ignores price: it takes the widest home that fits; at Bowfield the pro forma read a $5.41M loss with nothing tying it to the mix | The starter picks for margin within the fit; show revenue, cost and margin by plan | M | Open |
 | SF-6 | P1 | Home selection is hidden until "Edit plan" and split across two panels with crossed names and eight tabs | One "Homes" button, always visible on a plan with lots, one panel | M | Open |
@@ -218,18 +219,76 @@ Each stage ends with its tests in the suite and a check on the live site.
 2. UI-1 to UI-4, MF-8, MF-9.
 3. NUM-6, NUM-8, NUM-9; CAP-4, CAP-5, CAP-6.
 
-## 6. Live walkthroughs
+## 6. Added by the live walkthroughs (all five finished 12-10)
 
-To be added when the five live passes finish: single-family, townhome, multifamily, 3D defect catalogue, financials
-and app health. Timeouts and 5xx errors seen while the audit itself was loading the database are marked "possibly audit
-load" in the reports and are not counted as defects.
+Reports: `docs/audit/2026-12-10/live_sf.md`, `live_th.md`, `live_mf.md`, `live_3d.md`, `live_fin.md`. The grading
+measurements can be re-run with `docs/audit/2026-12-10/grade-harness/` (see `grade.md`, last section).
+
+### 6.1 MAX: the most homes the site can hold (ranks first, with CAP)
+
+Owner, 12-10: "The goal is to max out units on the site." (`CLAUDE.md`). Mismatched counts are fixed upward: the plan
+draws and fits the maximum, then the pro forma prices what is drawn.
+
+| ID | Sev | Finding and evidence | Fix | Size | Where |
+|---|---|---|---|---|---|
+| MAX-1 | P0 | CI `solver-floors` has failed on 27 of the last 30 commits: parcel 553450 captures 76.3% of its buildable floor area against a 96% floor (102,911 of 134,850 sq ft, 3 buildings). It tests the live engine and was being ignored | Find the engine change that dropped it; restore the capture; treat the check as a gate | M | Engine |
+| MAX-2 | P0 | 1023 21st Ave N draws 310 homes where the building area holds 349: the unit program caps homes on a market parking target (353 stalls) although the overlay requires no parking | Parking limits homes only where the code requires parking; say what limits the count and what it costs | M | Engine |
+| MAX-3 | P0 | 2700 Charlotte Ave: 454 homes drawn, 96 fit the floor plates, 515 financed. 1023 21st Ave N: 310 / 78 / 349 | MF-1 and MF-2, so the plates hold what the building area holds; then one count | L | Both |
+| MAX-4 | P0 | 0 Delk Ave draws nothing on live: the whole by-right subdivision is rejected for one building overlap of 105 m2 (`SiteWorkspace.tsx`, `validatePlan.ts`) | Drop or shift the one home that conflicts and keep the plan; report the area in sq ft | S to M | App |
+| MAX-5 | P1 | 0 Martingale Dr shows 1 lot on 70.73 acres against "307 max"; 97.7% is held out as flood hazard and the fill scenario is the last item in a long inspector | Say what limits the count on the header, with the fill scenario beside it | S | App |
+| MAX-6 | P1 | Rework-to-fit skips silently when a call runs out of time (MF-3) | Pending state and the long path | M | Both |
+
+The pro forma engine can already hold a drawn mix (`metrics.unit_mix_drawn`, release `mf_unit_mix_hold_drawn`). The app
+does not send it yet, and must not until MAX-2 and MAX-3 are in: sent today it would price 310 homes where 349 fit.
+
+### 6.2 Wrong or missing on live today
+
+| ID | Sev | Finding and evidence | Fix | Size | Where |
+|---|---|---|---|---|---|
+| LIVE-1 | P0 | 5525 Mt View Rd shows, prices and exports a fallback plan with 44 stalls and no drive to the street; the engine's answer 55 s later changed nothing on screen; Utilities reads "all pass" | Never price or export a fallback plan as the plan; replace it when the engine answers; a plan with no access fails its checks | M | App |
+| LIVE-2 | P0 | Live 468 Ponder Pl draws 117 of 216 stalls with no route to the street ("Drive stops here, 14 ft short") | Surface parking engine | M | Engine (another session's function) |
+| LIVE-3 | P0 | Detached homes are priced from townhome sales: all 42 comps at 4701 Bowfield are townhomes, and their $214 per sq ft median is applied to 3,049 sq ft homes; every home shows a loss | Comps by product and size band; a price per house plan | M | Engine and app |
+| LIVE-4 | P0 | The podium garage has no cost line, while about $499K of surface-lot work the plan does not have is priced (asphalt, inlets, light poles). 2700 Charlotte's below-grade level has 2,828 CY of cut where about 20,700 is due | Price structured parking by level; excavate the basement; no surface-lot lines under a building | M | Engine and app |
+| LIVE-5 | P0 | Townhome plans: Utilities takes off 0 homes and 0 ft with "all pass"; Results reads parking ratio 0.00 and built area 0 | Takeoff for townhomes (NUM-6); count garages | M | App |
+| LIVE-6 | P0 | A failing code check is hidden: the KPI bar says 1 of 14 checks fail (block 2,020 ft against 1,600 ft) while Code Compliance says none and Grading says all pass | One list of checks read by every tab | S to M | App |
+| LIVE-7 | P1 | The tool never returns a land price: "No supported bid" on four of four plans; the rental target is a distressed-acquisition target; existing buildings and demolition are ignored | Owner decision on targets; improvements and demolition in the basis | M | Engine |
+| LIVE-8 | P1 | One house, three distances to the street on Martingale: 626 ft, 128 ft and 1,970 ft, with $257,598 of services priced on the longest | One driveway and service length | S to M | App |
+| LIVE-9 | P1 | With the engine gate, a plan and its prices show under the "Queued" bar and nothing reports the outcome; the working bar clears at 20 s while the long path runs to 67 s | The bar follows the whole request; the outcome is stated | S | App |
+| LIVE-10 | P1 | The Schedule tab is empty on subdivisions and "Full schedule" does nothing; search cannot tell same-address parcels apart | Fill the schedule; show acreage and parcel number in results | S each | App |
+
+### 6.3 Seen in the live 3D
+
+| ID | Sev | Finding and evidence | Fix | Size |
+|---|---|---|---|---|
+| 3D-1 | P0 | The street frontage is drawn twice: a 6 ft ribbon of asphalt between the site walk and the public sidewalk with three curb lines (1023 21st Ave N); two parallel curbs 2 ft apart (468 Ponder) | One frontage: clip the surroundings' street where the plan draws its own | M |
+| 3D-2 | P0 | A blue strip runs beside the sidewalks in both looks with Plan lines off (owner, 12-09: no blue in 3D) | Remove it | S |
+| 3D-3 | P0 | Grass tears through public sidewalks and street edges on every mapped street | GRD-1 | In GRD-1 |
+| 3D-4 | P0 | Townhome doors: 0 of 9 on the 451 Ponder south row reach a walk; each has a landing and a detached block of steps 5 ft out in the lawn; mews rows have no walk along the mews | GRD-6 | M |
+| 3D-5 | P0 | The "sidewalk inside the alley": garage aprons drawn as one raised strip of sidewalk-coloured concrete (451 and 468 Ponder) | Aprons at alley grade in the alley's finish, one per garage | S to M |
+| 3D-6 | P1 | The new street at 2601 Osage enters in a trench with the public sidewalk at eye level across its mouth | GRD-12 with the frontage tie | M |
+| 3D-7 | P1 | The Grading tab reports 198 steps in walks and 61.3% cross-slope on 1023 21st Ave N; the 3D evidence panel says none | One source for both (NUM-11) | S to M |
+| 3D-8 | P1 | 14 of 58 townhome floors at 451 Ponder sit below the existing ground, cuts reach 6 ft, and the sheet reports no retaining walls | Walls where cut exceeds the tie-in; report them | M |
+| 3D-9 | P1 | Street view can be dropped inside a home (4 of 16 drops); the Front entry camera frames an empty lot; a parking pad lies across the end of the pond at 451 Ponder | Refuse drops inside buildings; pick a lot with a home; pond keep-out for pads | S each |
+| 3D-10 | P1 | The 3D view gets 386 to 460 px of a 950 px window, with banners and the evidence panel over it | UI-1 | M |
+
+Measured since the scope was written: taking each surface's height from the grading plan at its own edges, and removing
+the lawn and paving lifts, puts streets within 0.3 in of the plan (from 7 in), driveways within 0.4 in of the sidewalk
+they cross (from 6 in), and no house with ground above its floor on most of its perimeter (from 37 of 43) on 2400 W
+Heiman, at the same triangle count. Curbs must be redrawn to match before it ships (GRD-1 stage A with GRD-2).
+
+### 6.4 Process
+
+| ID | Finding | Fix |
+|---|---|---|
+| PROC-1 | Nothing in CI type-checks the app: `tsc -p .` checks no files, and `tsc -p tsconfig.app.json` reports 2,250 errors on main | A type-check job that fails on new errors against a recorded baseline |
+| PROC-2 | `solver-floors` fails on most commits and is merged past | See MAX-1 |
 
 ## 7. Decisions for the owner
 
 1. **Sidewalk grade rule (GRD-11):** walks at 5% or less, or 8.33% ramps with landings drawn?
 2. **Land in the headline returns (NUM-2):** use the engine's land basis when no bid is supported, or keep $0 and label
    every headline?
-3. **Pro forma home count (NUM-1):** finance the drawn mix, with a larger mix as a separate scenario? (Recommended.)
+3. **Pro forma home count (NUM-1):** settled by the owner on 12-10: max out units. The plan is raised to the maximum and the pro forma prices what is drawn.
 4. **Single-family product (SF-4):** which lot widths to design for (40, 50, 60 ft front-load; alley product), and
    whether to commission new front-load home designs.
 5. **Engine work in other sessions' areas:** surface parking (MF-7) and the townhome engine's mews walk (GRD-6).

@@ -5,16 +5,21 @@ Date: 2026-12-10. Read-only audit; no source file, database row or project was c
 ## How this was checked
 
 - **Local app** (`localhost:5199`, current main) against the mock store, which replays engine answers captured from the live database on 12-09. Three plans walked end to end at 1600×1000, one again at 1280×800.
-- **Live site** (`optimizer-omega-three.vercel.app`): LIVE_STATUS_PLACEHOLDER
+- **Live site** (`optimizer-omega-three.vercel.app`), signed out, view and generate only, nothing saved:
+  - 04:17 UTC, 1023 21st Ave N: the plan request failed ("transport failure") while several audit runs were loading the database. Run stopped when asked.
+  - 05:02 UTC, 1023 21st Ave N (build fc80692, plan revision fa40af98, the same plan as the local store): planner page, fit evidence, Schedule, Checks, Results and Financials dock tabs, Building stack (P1, B1, R1, R5), Financials tab. Files `L2_602_*`.
+  - 05:39 UTC, 468 Ponder Pl (plan revision e9da3b0d): the same pages. Files `L2_461_*`. The live engine now draws a different plan here than the one stored on 12-09: 117 homes in two 4-story buildings, not 101 homes in two 3-story buildings.
+  - The tie-out agent's live capture of 1023 21st at 04:45 UTC (`../tieout/live1_mf602.*`) was read as well.
+  - Not walked on live: 5525 Mt View Rd, the 3D view, Edit plan, Escape, the Compare options button.
 - **Code read**: `generateMfPlan.ts`, `SiteWorkspace.tsx` (generation path), `unitLayout.ts`, `unitStudy.ts`, `connectedGarageLayout.ts`, `parkingFacility.ts`, `garageReview.ts`, `TabulationPanel.tsx`, `ResultsPanel.tsx`, `SitePlanCanvas.tsx` (legend), `SitePlanDesigner.tsx`.
 - **Engine**: read from the stored engine answers only. No SQL was run against the live database (throttle). Engine causes below are therefore marked "engine code not read".
 - Evidence files are in `/tmp/claude-0/s/875832778877/scratchpad/audit/mf/`. Prefix `M` = local 1600 px, `N` = local 1280 px, `t602` = local tours, `L` = live.
 
-Each finding is tagged **seen live** or **code/local only**.
+Each finding is tagged **seen live** or **code/local only**. "Local" means the local app replaying the live engine's stored answer of 12-09.
 
 ## The three plans
 
-| | 1023 21st Ave N (553602, MUG) | 468 Ponder Pl (659461, RM40) | 5525 Mt View Rd (660125, RM15) |
+| | 1023 21st Ave N (553602, MUG); live and local are the same plan | 468 Ponder Pl (659461, RM40); stored plan of 12-09, local | 5525 Mt View Rd (660125, RM15); stored plan, local |
 |---|---|---|---|
 | Engine plan | podium, 1 building, 5 floors over 1 garage level + 1 below grade | 2 walk-up bars, 3 stories, surface parking | 2 walk-up bars, 3 stories, surface parking |
 | Gross floor area | 306,033 SF | 92,865 SF | 34,560 SF |
@@ -29,6 +34,21 @@ Each finding is tagged **seen live** or **code/local only**.
 | Homes the pro forma finances | **349** | 101 | 32 |
 | Engine rework-to-fit | not present on this plan | skipped: "no time left in this call for a redraw" | not present |
 
+### 468 Ponder Pl as the live site drew it on 12-10 (05:39 UTC)
+
+| | Live plan, revision e9da3b0d |
+|---|---|
+| Plan | two 4-story buildings (elevators), surface parking, 106,720 SF gross |
+| Homes shown | 117 (19 studio / 70 1BR / 28 2BR) |
+| Home outlines drawn and fitted | 111 (A: 13, 17, 17, 17; B: 11, 12, 12, 12); mix fitted 23 / 65 / 23 |
+| Gap | 6 |
+| Stalls drawn | 216 |
+| Stalls the app finds reachable from the street | **99** |
+| Required | 161 |
+| Parking wording on the page | "216 drawn, 99 reachable from the street, 57 in the preliminary bay-fit estimate, 14 meet the modeled surface screen", "14 / 161 modeled", "Parking shortfall · 99 of 161 stalls", "Ratio 0.85/u" |
+| Warnings on the drawing | "Parking is drawn without a route to the street", "Drive stops here · no drawn connection to the street · 14 ft short", five "Not reached from the street" labels |
+| Stalls per home | 1.85 drawn (34% over the requirement), 0.85 reachable |
+
 ### Floor area on a typical floor (from the app's own ledger)
 
 | | 1023 21st, floors 3–6 | 468 Ponder A, floors 2–3 |
@@ -39,7 +59,7 @@ Each finding is tagged **seen live** or **code/local only**.
 | Cores | 2,569 SF | 739 SF (4%) |
 | Unassigned | 38,330 SF (63%) | 0 |
 
-The engine's unit program assumes 85% of gross is rentable on both plans.
+The engine's unit program assumes 85% of gross is rentable on both plans. On the live 468 Ponder plan a typical floor of building A is 15,396 SF gross: 13,081 SF homes (85%), 1,315 SF corridor, 1,000 SF cores.
 
 ### Parking
 
@@ -61,11 +81,14 @@ At 330 SF per stall the two garage levels at 1023 21st would hold about 370 stal
 
 | | Inspector and Financials tab | Dock › Results ("Scheme pro forma") | Dock › Financials (engine, fin_v4) |
 |---|---|---|---|
-| 1023 21st: total cost | $105.29M (349 homes, land at $0) | $76.7M ($247K a home, 310 homes) | $131M ($376K a home, 349 homes, land $27.3M) |
+| 1023 21st: total cost | $105.29M local, $105.51M live (349 homes, land at $0) | $76.7M ($247K a home, 310 homes) | $131M ($376K a home, 349 homes, land $27.3M) |
 | 1023 21st: yield on cost | 6.07% | 6.17% | 4.72% |
 | 1023 21st: IRR | 12.2% | — | 1.4% |
-| 468 Ponder: total cost | $20.15M | $43.6M | $23.6M |
-| 468 Ponder: yield on cost | 6.28% | 3.55% | 5.21% |
+| 468 Ponder, stored plan (101 homes): total cost | $20.15M | $43.6M | $23.6M |
+| 468 Ponder, stored plan: yield on cost | 6.28% | 3.55% | 5.21% |
+| 468 Ponder, live plan (117 homes): total cost | $23.02M | $46.9M ($401K a home) | $26.4M ($226K a home) |
+| 468 Ponder, live plan: yield on cost | 6.51% | 3.80% | 5.54% |
+| 468 Ponder, live plan: IRR | 15.0% | — | 7.3% |
 | 5525 Mt View: yield on cost | 3.05% | 5.12% | 20.31% (stored answer is the older fin_v3) |
 
 This belongs to the tie-out slice; it is listed here because a multifamily user meets all three within two clicks.
@@ -81,13 +104,13 @@ This belongs to the tie-out slice; it is listed here because a multifamily user 
 - Fix: (1) Engine: square the podium ring before it is returned (snap wall directions to the block's two axes, drop edges under 1 ft). (2) App: fit homes to the real facade, trimming or extending the module's outside wall up to a set depth range, in place of the 1.5 in limit. (3) Show one fit number, in one place.
 - Effort: M (app), M (engine). Where: app `unitStudy.ts`, `unitLayout.ts`; engine podium drafter (not the parking function).
 
-**2. Engine and floor plate count homes per floor separately and disagree on every plan.** code/local only
-- What: engine 62 a floor vs 60 drawn (50 on the ground floor) at 1023 21st; 21 vs 20 and 14 vs 13 at 468 Ponder; 32 vs 28 at Mt View with no three-bedroom drawn although four are scheduled. The engine reserves 598 SF of non-home area on the podium's ground floor; the app takes 10 homes there for lobby, leasing and amenity. On walk-ups the engine reserves 0 and the app takes 4 homes.
+**2. Engine and floor plate count homes per floor separately and disagree on every plan.** seen live (totals on both live plans); per-floor engine counts read from the stored answers
+- What: engine 62 a floor vs 60 drawn (50 on the ground floor) at 1023 21st; 21 vs 20 and 14 vs 13 at 468 Ponder; 32 vs 28 at Mt View with no three-bedroom drawn although four are scheduled. Live 468 Ponder: 117 shown, 111 drawn, and the drawn mix is 23 studio / 65 one-bed / 23 two-bed against 19 / 70 / 28 scheduled. The engine reserves 598 SF of non-home area on the podium's ground floor; the app takes 10 homes there for lobby, leasing and amenity. On walk-ups the engine reserves 0 and the app takes 4 homes.
 - Cause: two implementations of the same question: SQL `fn_mf_floor_fit` and TypeScript `computeFloorplate`. They share the rulebook's numbers but not the layout method or the ground-floor programme. The app never reads `homes_per_floor`, `floor_fit` or `rework_to_fit` from the plan (no reference in `src/`).
 - Fix: one source. Either the engine returns the per-floor schedule it counted (homes by type per floor, ground-floor rooms) and the app draws that, or the app's plate count is sent back and the engine reworks to it. Add the ground-floor programme (lobby, leasing, amenity at 20 SF a home, back of house) to the engine's count. Add a fixture test that fails when the two differ by more than one home a floor.
 - Effort: L. Where: both; engine unit program and floor fit, app `unitLayout.ts`.
 
-**3. Rework-to-fit silently does nothing when the call runs out of time.** code/local only
+**3. Rework-to-fit silently does nothing when the call runs out of time.** code/local only (the skip is in the stored 12-09 answer; on live the 6-home gap is still there on the new plan, but I did not capture that answer's rework field)
 - What: 468 Ponder's plan carries `rework_to_fit: {"skipped": "no time left in this call for a redraw"}`. The page shows 101 homes with 95 fitted and no sign that a rework was due.
 - Fix: treat it like leveling (`needsLeveling`, `generateMfPlan.ts:1834`): the engine returns `rework_to_fit.pending`, the app calls the long path (`engine-long`) for the rework and shows "reworking the site to fit N homes" in the working bar.
 - Effort: M. Where: both.
@@ -98,32 +121,38 @@ This belongs to the tie-out slice; it is listed here because a multifamily user 
 - Fix: (1) App: lay out each arm of the plate along its own axis, join arms with a ring aisle, fill strips of 42 ft or more with single-loaded bays, reserve a ramp bay and the stair and elevator cores, then report the count. (2) Engine: take its garage count from a per-arm bay count at a stated SF per stall (330–350), not a flat ratio. (3) Size homes to the stalls the plan holds.
 - Effort: L (app layout), M (engine count). Where: app `connectedGarageLayout.ts`, `parkingFacility.ts`; engine garage count and unit program. The surface parking function another session is editing is not involved.
 
+**4a. The live plan for 468 Ponder draws 117 of its 216 stalls with no route to the street.** seen live (12-10, 05:39 UTC; `L2_461_02_plan.png`)
+- What: the default plan the live engine returned shows "Parking is drawn without a route to the street" and "Drive stops here · no drawn connection to the street · 14 ft short". The app counts 99 of 216 stalls as reachable, so the page reads "Parking shortfall · 99 of 161 stalls" on a plan that draws 55 more stalls than it needs. The plan stored on 12-09 for the same parcel (188 stalls) had no such warning.
+- Cause: not established. Either the engine's drive stops short of the street entry, or the app's reachability test misses a 14 ft join. Engine code not read; the other session has been changing the surface parking function (`fn_mf_apply_parking_field`) this week, so this may be its work in progress.
+- Fix: the engine must not return a plan whose drive does not reach the street (join the drive to the entry, or reject the plan); add this parcel as a fixture with a test that every counted bay is reached.
+- Effort: M. Where: engine, surface parking and drives, in the other session's area. Hand to that session with the screenshot.
+
 **5. The pro forma finances 349 homes on a plan that draws 310.** seen live
 - What: "The plan draws 310 units; the proforma finances 349". The engine's unit program says parking limits the plan to 310; its money function says building area allows 349 and prices that.
 - Fix: the money function prices the plan's own home count and mix; a larger market mix is offered as a separate scenario. Detail belongs to the tie-out slice.
 - Effort: M. Where: engine money function; app `finance/inputs.ts:103`.
 
 **6. A failed plan request always reads "The massing service did not respond (transport failure)".** seen live (possibly audit load)
-- What: on the live site the plan for 1023 21st failed with that message while other audit runs were loading the database (`L602_02_plan.png`). In code, `generateMfSitePlanV2` returns `null` for every error that is not a statement timeout (`generateMfPlan.ts:1870-1873`), and `SiteWorkspace.tsx:1207` turns `null` into "transport failure". A permission error, a 500 or a failed long-path retry all read the same, and the real message goes only to the browser console.
+- What: on the live site at 04:17 UTC the plan for 1023 21st failed with that message while other audit runs were loading the database (`L602_02_plan.png`). The same request succeeded at 05:02 UTC, so the failure itself was probably load. In code, `generateMfSitePlanV2` returns `null` for every error that is not a statement timeout (`generateMfPlan.ts:1870-1873`), and `SiteWorkspace.tsx:1207` turns `null` into "transport failure". A permission error, a 500 or a failed long-path retry all read the same, and the real message goes only to the browser console.
 - Fix: return the error kind (timeout, busy, permission, engine error) and show it, with what the retry will do.
 - Effort: S. Where: app.
 
 ### P1: misleading or costly
 
-**7. Parking is described by up to five different counts on one page.** seen live for 1023 21st; 468 Ponder local only
-- 1023 21st: "353 modeled (not drawn as supply)", KPI "— / not evaluated", Schedule "PKG REQ 389" and "Ratio 0.00/u", Results "Parking Ratio 0.00", Code Compliance "No parking counted for this plan", while Building stack draws 307 stalls. 468 Ponder: "188 drawn, 106 in the preliminary bay-fit estimate, 20 meet the modeled surface screen", KPI "20 / 157 modeled".
+**7. Parking is described by up to five different counts on one page.** seen live on both parcels
+- 1023 21st: "353 modeled (not drawn as supply)", KPI "— / not evaluated", Schedule "PKG REQ 389" and "Ratio 0.00/u", Results "Parking Ratio 0.00", Code Compliance "No parking counted for this plan", while Building stack draws 307 stalls. 468 Ponder, stored plan: "188 drawn, 106 in the preliminary bay-fit estimate, 20 meet the modeled surface screen", KPI "20 / 157 modeled". 468 Ponder, live plan: "216 drawn, 99 reachable from the street, 57 in the preliminary bay-fit estimate, 14 meet the modeled surface screen", KPI "14 / 161 modeled", "Ratio 0.85/u".
 - Causes found: the ratio divides `stallsProvided`, which is 0 for a garage (`TabulationPanel.tsx:246`, `ResultsPanel.tsx:73`); "PKG REQ" uses typology default ratios (`TabulationPanel.tsx:89-95`) although the engine says the overlay requires 0.
 - Fix: one parking line everywhere: provided, required, ratio, and one status. Garage stalls count as provided. Internal screens ("bay-fit estimate", "surface screen") move to a details view.
 - Effort: M. Where: app.
 
-**8. The plan gets under a quarter of the screen.** seen live at 1500 px; the 1280 px measurement is local
-- What: nine stacked rows sit above the drawing (tabs, parcel header, conditional pricing, census line, view toolbar, headline, grade status, pool line, plan basis). At 1280×800 the drawing is about 640×365 px, 23% of the screen, and the title block covers the top right of the building (`N602_02_plan.png`). In edit mode two more rows appear (`t602_e_edit.png`). At 468 Ponder the stall and building labels cover the plan (`M461_02_plan.png`).
+**8. The plan gets under a quarter of the screen.** seen live at 1500 and 1600 px; the 1280 px measurement is local
+- What: nine stacked rows sit above the drawing (tabs, parcel header, conditional pricing, census line, view toolbar, headline, grade status, pool line, plan basis). At 1280×800 the drawing is about 640×365 px, 23% of the screen, and the title block covers the top right of the building (`N602_02_plan.png`). In edit mode two more rows appear (`t602_e_edit.png`). At 468 Ponder the stall and building labels cover the plan (`M461_02_plan.png`); on the live plan five warning labels overlap each other and the buildings, and the headline is so long that the unit mix after it is cut off (`L2_461_02_plan.png`).
 - Fix: one header row (address, zoning, acres, homes, SF, state), one toolbar row, one status line that expands; title block and legend collapsible and off the building by default; labels that avoid each other.
 - Effort: M. Where: app.
 
-**9. Three pro formas disagree for the same plan.** seen live (1023 21st: $105.51M and 6.06%, $76.7M and 6.17%, $132M and 4.71%). See the money table. Tie-out slice owns the fix; the "Scheme pro forma" in Dock › Results runs on the app's default rents and costs and should be removed or fed from the same model. Effort: M. Where: app and engine.
+**9. Three pro formas disagree for the same plan.** seen live (1023 21st: $105.51M and 6.06%, $76.7M and 6.17%, $132M and 4.71%; 468 Ponder: $23.02M and 6.51%, $46.9M and 3.80%, $26.4M and 5.54%). See the money table. Tie-out slice owns the fix; the "Scheme pro forma" in Dock › Results runs on the app's default rents and costs and should be removed or fed from the same model. Effort: M. Where: app and engine.
 
-**10. Surface lots use about 400 SF of pavement a stall, and 468 Ponder is parked 20% over its requirement.** code/local only
+**10. Surface lots use about 400 SF of pavement a stall, and 468 Ponder is parked 20% to 34% over its requirement.** over-parking seen live (216 drawn, 161 required); pavement per stall from the stored answers
 - What: 468 Ponder: 74,879 SF of bays and drives for 188 stalls is 398 SF a stall; 31 stalls above the 157 required while building area, not parking, limits the homes. The engine's own metric on that plan says 304 and `parking_ratio_provided` says 1.54 (188 ÷ 101 is 1.86), so its metrics were not refreshed after the parking was redrawn from 157 to 188. Mt View: 408 SF a stall.
 - Fix: stop adding stalls once the requirement and the market target are met; put the freed pavement into green or homes; recompute the metrics after the parking pass.
 - Effort: M. Where: engine, in the surface parking function the other session is editing. Hand to that session.
@@ -151,7 +180,7 @@ This belongs to the tie-out slice; it is listed here because a multifamily user 
 
 ### P2: gaps a multifamily developer will notice
 
-**14. Ground-floor wording is wrong on walk-ups.** "lobby and resident spaces in place of the homes nearest the elevators" is shown for three-story buildings with no elevator (`ApartmentFitLedger.tsx:30`). S, app.
+**14. Ground-floor wording is wrong on walk-ups.** Code/local only (the stored 3-story plan; the live plan is now 4 stories with elevators). "lobby and resident spaces in place of the homes nearest the elevators" is shown for three-story buildings with no elevator (`ApartmentFitLedger.tsx:30`). S, app.
 
 **15. The legend shows fixed unit sizes.** Seen live. "Studio · 550 SF, 1 Bed · 700, 2 Bed · 1,100, 3 Bed · 1,600" is hard-coded (`SitePlanCanvas.tsx:1558-1561`); the plan's own sizes are 524, 695, 1,097 and 1,501, and the legend lists types the plan does not have. S, app.
 
@@ -182,6 +211,20 @@ Effort: M for one "Building summary" table fed from fields that already exist. W
 **24.** The Checks tab shows only "10 generator notes (derivation receipts, no action needed)". S, app.
 **25.** Too much hedging on one screen ("Conditional pricing", "Known, modeled and needs verification", "context not verified", "Concept grade", "public tie-in not verified", "needs verification"). One status chip with a list behind it. M, app.
 
+## Waits timed on the live site
+
+| Step | 1023 21st Ave N (05:02 UTC) | 468 Ponder Pl (05:39 UTC) |
+|---|---|---|
+| Click "Site Planner" to the parcel outline on screen | 0.2 s | 0.2 s |
+| Click to the plan on the sheet and the page quiet | 20.1 s | 25.7 s |
+| Of which the engine's plan call | 12.7 s | 17.1 s, then a second engine call of 4.9 s |
+| Feedback during the wait | bar "The engine is drawing the plan… N s", counting each second | the same; then "Queued: the plan engine is busy with other plans" for about 3 s while the plan was already drawn |
+| Open Building stack | 2.1 s | 0.6 s |
+| Switch floor, dock tab or page tab | under 0.3 s | under 0.3 s |
+| Options list call (`fn_list_mf_candidates`) | 401, twice | 401, twice |
+
+The working bar is present for the whole wait, which is good. Two rough spots: every open of the planner asks the engine for a new plan (12 to 17 s) even when nothing changed, and the "Queued" wording appears over a plan that is already on the sheet. Both are in the capacity work already listed (stored plans, fewer calls per open).
+
 ## Code review notes (multifamily path)
 
 - `SiteWorkspace.tsx` is 7,615 lines and `generateMfPlan.ts` 2,118; two engine answer families (`seedFamilyPlanToElements`, `mfPlanToElements`) are mapped by separate code, so each fix has to be made twice.
@@ -195,5 +238,18 @@ Effort: M for one "Building summary" table fed from fields that already exist. W
 
 - Engine function bodies (no SQL run).
 - The 3D view of garage levels and story count (left to the 3D slices).
-- Whether stored options exist on live for these parcels.
+- Whether stored options exist on live for these parcels (the list call returns 401 when signed out).
+- Why the live 468 Ponder drive stops 14 ft short of the street (engine or app check).
+- The engine's rework-to-fit status on the live 468 Ponder plan.
+- 5525 Mt View Rd on live.
 - Mt View's stored money answer is an older version (fin_v3), so its third yield figure may not match what live returns now.
+
+## Changes to this report after 05:14 UTC
+
+- "How this was checked" now lists the live runs and their times.
+- New table: 468 Ponder Pl as the live site drew it on 12-10 (117 homes, 216 stalls, 99 reachable).
+- New finding 4a (P0): the live 468 Ponder plan draws 117 of 216 stalls with no route to the street.
+- Findings 2, 7, 8, 9 and 10 gained live figures from 468 Ponder and are now tagged seen live; finding 3 and finding 14 say why they stay local; finding 6 notes the retry succeeded.
+- Money table: live rows for 468 Ponder and the live total for 1023 21st.
+- New section: waits timed on the live site.
+- "Not verified" lists three more items.
