@@ -1,0 +1,509 @@
+/**
+ * The first apartment layout is a placeholder until the engine finishes comparing it (live audit 12-10, 5525 Mt View Rd
+ * and 2700 Charlotte Ave): labelled, not priced, not exported; replaced when another layout wins; the cause and a retry
+ * when the comparison fails; the working bar up for the whole request, the queued wait included, and the outcome stated.
+ *
+ * The harness is the one in SiteWorkspace.test.tsx, with the long-running engine path and the pricing calls as spies.
+ */
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import type { PlannerContextResponse, PrecedentPriors } from './api/plannerContext';
+import type { MfCandidate, MfPlanResponse } from './api/generateMfPlan';
+import type { SavedSitePlan, SaveSitePlanInput } from '../../lib/sitePlanStorage';
+import { resetEngineGate } from './api/engineGate';
+
+// ── controllable async seams ────────────────────────────────────────────────
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>(r => { resolve = r; });
+  return { promise, resolve };
+}
+
+const moneyMock = vi.fn(async (..._a: unknown[]) => null);
+const pricingMock = vi.fn(async (..._a: unknown[]) => ({ available: false, reason: 'not in this test' }));
+type Long = { data: Record<string, unknown> | null; error: { code?: string | null; message: string } | null };
+const longMock = vi.fn<(fn: string, args: Record<string, unknown>) => Promise<Long>>();
+// the queued wait is the real one (engineGate.ts): the test holds the pause between two asks
+const queuePause = { wait: null as null | (() => Promise<void>) };
+vi.mock('./api/engineLong', async importOriginal => {
+  const { whileEngineBusy } = await import('./api/engineGate');
+  return {
+    ...(await importOriginal<typeof import('./api/engineLong')>()),
+    engineLong: (fn: string, args: Record<string, unknown>) =>
+      whileEngineBusy(() => longMock(fn, args), { sleep: () => (queuePause.wait ? queuePause.wait() : Promise.resolve()) }),
+  };
+});
+vi.mock('./api/planFinancials', async importOriginal => ({
+  ...(await importOriginal<typeof import('./api/planFinancials')>()),
+  fetchPlanFinancials: (...a: unknown[]) => pricingMock(...a),
+}));
+const compileMock = vi.fn<(fid: number, use: string) => Promise<PlannerContextResponse | null>>();
+const permittedUsesMock = vi.fn(async () => ['multi_family', 'single_family']);
+const genV2Mock = vi.fn<(fid: number, ctxId: string, opts?: Record<string, unknown>) => Promise<MfPlanResponse | null>>();
+const genLegacyMock = vi.fn(async (): Promise<MfPlanResponse | null> => null);
+const genSfMock = vi.fn(async (): Promise<null> => null);
+const listCandidatesMock = vi.fn(async (): Promise<MfCandidate[]> => []);
+const optimizeSiteMock = vi.fn(async () => ({
+  bestElements: [],
+  bestMetrics: null,
+  bestViolations: [],
+  bestBuildings: [
+    { id: 'b1', anchor: { x: 1000010, y: 4300010 }, widthM: 50, depthM: 18.3, rotationRad: 0, floors: 2 },
+  ],
+  finalScore: 0.7,
+  top3Alternatives: [],
+}));
+
+vi.mock('./api/plannerContext', async importOriginal => ({
+  ...(await importOriginal<typeof import('./api/plannerContext')>()),
+  compilePlannerContext: (fid: number, use: string) => compileMock(fid, use),
+}));
+vi.mock('./api/designContext', async importOriginal => ({
+  ...(await importOriginal<typeof import('./api/designContext')>()),
+  fetchPermittedUses: () => permittedUsesMock(),
+}));
+const readArchiveMock = vi.fn(async (_fid: number, _candidate: MfCandidate): Promise<MfPlanResponse | null> => null);
+vi.mock('./api/generateMfPlan', async importOriginal => ({
+  ...(await importOriginal<typeof import('./api/generateMfPlan')>()),
+  generateMfSitePlanV2: (fid: number, ctxId: string, opts?: Record<string, unknown>) => genV2Mock(fid, ctxId, opts),
+  generateMfSitePlan: () => genLegacyMock(),
+  readMfCandidateArchive: (fid: number, candidate: MfCandidate) => readArchiveMock(fid, candidate),
+  listMfCandidates: () => listCandidatesMock(),
+  fetchMfMoney: (...a: unknown[]) => moneyMock(...a),
+  enrichCandidatesWithMoney: async (_fid: number, cands: MfCandidate[]) => cands,
+}));
+vi.mock('./api/generateSfPlan', async importOriginal => ({
+  ...(await importOriginal<typeof import('./api/generateSfPlan')>()),
+  generateSfSitePlan: () => genSfMock(),
+}));
+const sfV1PlanMock = vi.fn(async (): Promise<Record<string, unknown> | null> => null);
+const sfV1CandMock = vi.fn(async (_fid?: number, _opt?: Record<string, unknown>): Promise<{ data: Record<string, unknown> | null; error: string | null }> => ({ data: null, error: 'not in this test' }));
+const sfV1SiteMock = vi.fn(async (_fid?: number, _flood?: string | null): Promise<Record<string, unknown> | null> => null);
+// The plan-pattern layer is a network call; with a local stand-in running it
+// answers for the real parcel 669046 (RM40), whose zoning would outrank the
+// test parcel's. No pattern here: the parcel's own zoning decides the route.
+// the geometry gate: real unless a test makes it refuse (audit 664146b: a refused answer must not be reported on the sheet)
+const gateRefuses = { on: false };
+vi.mock('../../engine/validatePlan', async importOriginal => {
+  const real = await importOriginal<typeof import('../../engine/validatePlan')>();
+  return {
+    ...real,
+    validatePlanElements: (els: Parameters<typeof real.validatePlanElements>[0]) =>
+      gateRefuses.on && els.some(e => String(e.id).startsWith('sfv1-lot-'))
+        ? { ok: false, reason: 'a lot overlaps the street (test)', overlaps: [] }
+        : real.validatePlanElements(els),
+  };
+});
+vi.mock('./api/planPattern', async importOriginal => ({
+  ...(await importOriginal<typeof import('./api/planPattern')>()),
+  fetchPlanPattern: async () => null,
+}));
+vi.mock('./api/sfV1Plan', async importOriginal => ({
+  ...(await importOriginal<typeof import('./api/sfV1Plan')>()),
+  fetchSfV1Plan: (fid: number, opt: Record<string, unknown>) => (sfV1PlanMock as unknown as (f: number, o: Record<string, unknown>) => Promise<unknown>)(fid, opt),
+  fetchSfV1Site: (fid: number, flood: string | null) => sfV1SiteMock(fid, flood),
+  fetchSfV1Candidates: (fid: number, opt: Record<string, unknown>) => sfV1CandMock(fid, opt),
+}));
+const thV3Mock = vi.fn(async (): Promise<{ data: Record<string, unknown> | null; error: string | null }> => ({ data: null, error: 'not in this test' }));
+vi.mock('./api/thV3Plan', async importOriginal => ({
+  ...(await importOriginal<typeof import('./api/thV3Plan')>()),
+  fetchThV3Plan: () => thV3Mock(),
+}));
+vi.mock('./api/plannerFeedback', () => ({
+  recordPlannerFeedback: vi.fn(async () => undefined),
+}));
+vi.mock('../../workers/workerManager', () => ({
+  workerManager: {
+    optimizeSite: (...args: unknown[]) => optimizeSiteMock(...(args as [])),
+    initSite: vi.fn(async () => ({ elements: [], metrics: null, violations: [], buildings: [] })),
+    updateBuilding: vi.fn(async () => ({ elements: [], metrics: null, violations: [], buildings: [] })),
+    setBuildings: vi.fn(async () => ({ elements: [], metrics: null, violations: [], buildings: [] })),
+  },
+}));
+
+// EPSG:3857 rectangle (magnitudes > 1000 so the workspace treats it as meters)
+const RECT_3857 = {
+  type: 'Polygon' as const,
+  coordinates: [[
+    [1000000, 4300000], [1000207, 4300000], [1000207, 4300133], [1000000, 4300133], [1000000, 4300000],
+  ]],
+};
+
+vi.mock('./api/useBuildableEnvelope', () => ({
+  useBuildableEnvelope: () => ({
+    status: 'ready',
+    envelope: RECT_3857,
+    rpcMetrics: null,
+    edgeClassifications: undefined,
+    error: null,
+  }),
+}));
+vi.mock('./state/useSitePlanState', async () => {
+  const { useState } = await import('react');
+  return {
+    useSitePlanState: () => {
+      const [config, setConfig] = useState({
+        zoning: { maxFar: 2, maxHeightFt: 60, frontSetbackFt: 20, sideSetbackFt: 5, rearSetbackFt: 20, maxCoveragePct: 60 },
+        designParameters: {
+          buildingTypology: 'bar', targetFAR: 1.5, targetCoveragePct: 50,
+          parking: { targetRatio: 1.5, stallWidthFt: 9, stallDepthFt: 18, aisleWidthFt: 24, adaPct: 2, evPct: 0 },
+        },
+      });
+      const [output, setOutput] = useState<{ elements: unknown[]; metrics: unknown }>({ elements: [], metrics: null });
+      return {
+        config,
+        updateConfig: (patch: Record<string, unknown>) => setConfig(c => ({ ...c, ...patch }) as never),
+        elements: output.elements,
+        metrics: output.metrics,
+        setPlanOutput: (elements: unknown[], metrics: unknown) => setOutput({ elements, metrics }),
+        alternatives: [],
+        solveScores: [],
+        selectedSolveIndex: 0,
+        selectedSolve: null,
+        selectSolve: () => undefined,
+        applyAlternatives: () => undefined,
+        normalizedGeometry: null,
+        isValidParcel: true,
+      };
+    },
+  };
+});
+
+// Presentational leaves that would otherwise need canvases/maps/3D
+vi.mock('../../components/EnterpriseSitePlannerShell', () => ({
+  default: () => <div data-testid="planner-shell" />,
+}));
+vi.mock('../../components/ErrorBoundary', async importOriginal => ({
+  ...await importOriginal<typeof import('../../components/ErrorBoundary')>(),
+  ErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+const stackError = vi.hoisted(() => ({ current: null as Error | null }));
+vi.mock('./render3d/BuildingStackView', () => ({
+  default: () => { if (stackError.current) throw stackError.current; return <div data-testid="test-stack-open" />; },
+}));
+vi.mock('./ui/Massing3D', () => ({ default: () => null }));
+vi.mock('./ui/KpiStrip', () => ({ default: () => null }));
+const savedPlansFixture = { plans: [] as SavedSitePlan[], save: vi.fn<(plan: SaveSitePlanInput) => Promise<SavedSitePlan | null>>(async () => null) };
+vi.mock('./ui/ParametersPanel', () => ({
+  default: (props: { onGenerate: (n: number) => void; onSavePlan: (name: string) => void; onLoadPlan: (plan: SavedSitePlan) => void }) => (
+    <>
+      <button onClick={() => props.onGenerate(0)}>Run generate</button>
+      {savedPlansFixture.plans.map(plan => <button key={plan.id} type="button" onClick={() => props.onLoadPlan(plan)}>Open {plan.name}</button>)}
+      {savedPlansFixture.plans.length > 0 && <button type="button" onClick={() => props.onSavePlan('copy')}>Save a copy</button>}
+    </>
+  ),
+}));
+vi.mock('./ui/ResultsPanel', () => ({
+  default: (props: { violations?: Array<{ code: string }> }) => (
+    <div data-testid="violations">{(props.violations ?? []).map(v => v.code).join(',')}</div>
+  ),
+}));
+vi.mock('../../hooks/useSitePlans', () => ({
+  useSitePlans: () => ({
+    plans: savedPlansFixture.plans, isLoading: false, error: null,
+    save: savedPlansFixture.save, remove: vi.fn(), setFavorite: vi.fn(),
+  }),
+}));
+
+import SiteWorkspace from './SiteWorkspace';
+
+// ── fixtures ────────────────────────────────────────────────────────────────
+
+const PARCEL = {
+  ogc_fid: 669046,
+  id: '669046',
+  geometry: RECT_3857,
+  sqft: 100000,
+  parval: 500000,
+  address: '123 Test St',
+} as never;
+
+const MF_PRIORS: PrecedentPriors = {
+  sample_size: 5,
+  confidence: 'high',
+  selection: {
+    mode: 'exact_same_zoning', requested_typology: 'multifamily', match_mode: 'exact',
+    same_zoning_required: true, lot_band: '+/-50%', sample_size: 5, confidence: 'high',
+  },
+  footprint_sqft: { p50: 7536, p75: 9100, p90: 12000 },
+  depth_ft: { p50: 99.8 },
+  length_ft: { p75: 163.7 },
+  stories: { p50: 2, p75: 2 },
+  coverage_pct: { p75: 31 },
+  building_count: { p50: 6 },
+};
+
+const SF_PRIORS: PrecedentPriors = {
+  sample_size: 67,
+  confidence: 'high',
+  selection: {
+    mode: 'exact_same_zoning', requested_typology: 'single_family', match_mode: 'exact',
+    same_zoning_required: true, lot_band: '+/-50%', sample_size: 67, confidence: 'high',
+  },
+  footprint_sqft: { p50: 1435 },
+  depth_ft: { p50: 31.1 },
+  length_ft: { p75: 62.2 },
+  stories: { p50: 1, p75: 1 },
+};
+
+function ctxResp(use: string, id: string, over: Record<string, unknown> = {}): PlannerContextResponse {
+  const typology = use === 'single_family' ? 'single_family' : 'multifamily';
+  return {
+    context_id: id,
+    context_version: 'planner_context_v2',
+    context_hash: `hash-${id}`,
+    created_at: 'now',
+    generation_allowed: true,
+    context: {
+      schema_version: 'planner_context_v2',
+      parcel_ogc_fid: 669046,
+      selected_use: use,
+      typology,
+      generation_allowed: true,
+      flags: [],
+      legal: { permitted_as_of_right: true, zoning_base: 'RM40', confidence: 'high', max_far: { value: 1, source: 'ordinance' } },
+      market: {},
+      parking_strategy: 'surface',
+      objective_profile: { profile: 'balanced', weights: {} },
+      provenance: {},
+    },
+    solver_brief: {
+      schema_version: 'planner_context_v2',
+      parcel_ogc_fid: 669046,
+      selected_use: use,
+      typology,
+      generation_allowed: true,
+      flags: [],
+      geometry: { front_edge_is_placeholder: true, access_method: 'road_proximity' },
+      hard_constraints: {
+        front_setback_ft: 20, side_setback_ft: 5, rear_setback_ft: 20,
+        max_far: 1, max_height_ft: 45, max_density_du_acre: 40,
+        max_coverage_pct: 60, min_open_space_pct: null, developable: true,
+      },
+      parking: {
+        strategy: 'surface', ratio: 1.5, basis: 'per_unit',
+        stall_width_ft: 9, stall_depth_ft: 18, aisle_width_ft: 24, permitted_angles_deg: [0, 60, 90],
+      },
+      precedent_priors: typology === 'multifamily' ? MF_PRIORS : SF_PRIORS,
+      program_prior: { average_unit_sqft: { value: 950, source: 'bridge', confidence: 'low' } },
+      program_prior_version: 'existing_engine_bridge_v0_1',
+      objective_profile: { profile: 'balanced', weights: { financial_return: 0.2, precedent_fit: 0.3 } },
+    },
+    ...over,
+  } as unknown as PlannerContextResponse;
+}
+
+const square4326 = (lon: number, lat: number, d = 0.0005) => ({
+  type: 'Polygon',
+  coordinates: [[[lon, lat], [lon + d, lat], [lon + d, lat + d], [lon, lat + d], [lon, lat]]],
+});
+
+function serverResp(contextId: string): MfPlanResponse {
+  return {
+    parcel_ogc_fid: 669046,
+    typology: 'multifamily',
+    seed: 1,
+    plan_basis: '2 garden bars · 2 floors',
+    persisted: true,
+    candidate_id: 'cand-generated',
+    context_id: contextId,
+    context_version: 'planner_context_v2',
+    context_hash: `hash-${contextId}`,
+    generator_version: 'mf_context_v2_regrid_typology_v1',
+    score_version: 'context_score_v2',
+    program_prior_version: 'existing_engine_bridge_v0_1',
+    score_total: 0.83,
+    score_components: { precedent_fit: 0.834 },
+    buildings: [{ i: 1, footprint_sqft: 9600, floors: 2, geom: square4326(-86.81, 36.14) }],
+    metrics: {
+      bars: 2, floors: 2, footprint_sqft: 19215, gfa_sqft: 38430,
+      units_est: 40, stalls: 60, stalls_required: 60,
+      far: 0.5, coverage_pct: 20, parcel_sqft: 100000, open_space_pct: 60,
+    },
+    flags: [],
+  } as MfPlanResponse;
+}
+
+beforeEach(() => {
+  // these tests drive the planner itself: open the project on the Site Planner tab, as its deep link does
+  window.history.replaceState({}, '', '/?projectTab=planner');
+  // the workspace opens on the drawing alone; these tests read the inspector and the schedule, so they open both
+  localStorage.setItem('pp.inspector', 'open');
+  localStorage.setItem('pp.dock', 'open');
+  vi.clearAllMocks();
+  stackError.current = null;
+  savedPlansFixture.plans = [];
+  savedPlansFixture.save.mockReset().mockResolvedValue(null);
+  permittedUsesMock.mockResolvedValue(['multi_family', 'single_family']);
+  genV2Mock.mockImplementation(async (_fid, ctxId) => serverResp(ctxId));
+  genLegacyMock.mockResolvedValue(null);
+  genSfMock.mockResolvedValue(null);
+  listCandidatesMock.mockResolvedValue([]);
+  sfV1PlanMock.mockResolvedValue(null);
+  sfV1CandMock.mockResolvedValue({ data: null, error: 'not in this test' });
+  sfV1SiteMock.mockResolvedValue(null);
+  thV3Mock.mockResolvedValue({ data: null, error: 'not in this test' });
+  compileMock.mockImplementation(async () => ctxResp('multi_family', 'ctx-mf'));
+  moneyMock.mockClear();
+  pricingMock.mockClear();
+  longMock.mockReset();
+  queuePause.wait = null;
+  resetEngineGate();
+});
+
+// ── proofs ──────────────────────────────────────────────────────────────────
+
+// ── proofs ──────────────────────────────────────────────────────────────────
+
+const ENGINE_KEPT: Long = { data: { ai_pick: { picked: 'engine', n_model_designs: 3 } }, error: null };
+const MODEL_WON: Long = { data: { ai_pick: { picked: 'model', model_version: 'm1', engine: { units: 40, n_fail: 2 }, winner: { units: 52, n_fail: 0 } } }, error: null };
+/** the redraw after another layout won: the server returns the saved pick */
+const pickedResp = (ctxId: string): MfPlanResponse => ({
+  ...serverResp(ctxId), candidate_id: 'cand-picked', plan_basis: '3 garden bars · 3 floors',
+  metrics: { ...serverResp(ctxId).metrics, units_est: 52, gfa_sqft: 49400 },
+  ai_pick: MODEL_WON.data!.ai_pick,
+} as MfPlanResponse);
+const settle = (ms = 80) => act(async () => { await new Promise(r => setTimeout(r, ms)); });
+const bar = () => screen.queryByTestId('engine-working');
+const exportButton = () => screen.getByTestId('export-menu') as HTMLButtonElement;
+
+describe('SiteWorkspace: the first apartment layout is a placeholder until the engine finishes comparing it (live audit 12-10)', () => {
+  it('a slow engine answer replaces the placeholder: labelled, unpriced and not exportable until then, with the bar up throughout', async () => {
+    const plan = deferred<MfPlanResponse | null>();
+    const compare = deferred<Long>();
+    genV2Mock.mockImplementationOnce(() => plan.promise);
+    genV2Mock.mockImplementation(async (_fid, ctxId) => pickedResp(ctxId));
+    longMock.mockImplementation(() => compare.promise);
+
+    render(<SiteWorkspace parcel={PARCEL} />);
+    // the plan itself is slow (the long-running path inside the plan call): the bar is up, nothing is on the sheet
+    await waitFor(() => expect(bar()?.getAttribute('data-kind')).toBe('drawing'));
+    expect(screen.queryByTestId('first-layout-notice')).toBeNull();
+    await act(async () => plan.resolve(serverResp('ctx-mf')));
+
+    // the first layout is on the sheet; its comparison is still running on the long path
+    const notice = await screen.findByTestId('first-layout-notice');
+    expect(notice.getAttribute('data-state')).toBe('pending');
+    expect(notice.textContent).toMatch(/First layout, not the final plan.*not priced and cannot be exported/);
+    expect(screen.getByTestId('planner-headline-first-layout')).toBeTruthy();
+    expect(longMock).toHaveBeenCalledWith('fn_mf_ai_design', { p_ogc_fid: 669046, p_context_id: 'ctx-mf' });
+    expect(bar()?.getAttribute('data-kind')).toBe('checking');
+    await settle(1100); // past the pricing debounce: a completed design would have been priced by now
+    expect(bar()?.getAttribute('data-kind')).toBe('checking');
+    expect(pricingMock).not.toHaveBeenCalled();
+    expect(moneyMock).not.toHaveBeenCalled();
+    expect(exportButton().disabled).toBe(true);
+    expect(exportButton().title).toMatch(/first layout/);
+
+    // the answer: the design model's layout wins and takes the sheet
+    await act(async () => compare.resolve(MODEL_WON));
+    const outcome = await screen.findByTestId('first-layout-outcome');
+    expect(outcome.getAttribute('data-state')).toBe('replaced');
+    expect(outcome.textContent).toMatch(/design model's layout: 52 homes instead of 40\. It replaced the first layout/);
+    expect(screen.queryByTestId('first-layout-notice')).toBeNull();
+    expect(screen.queryByTestId('planner-headline-first-layout')).toBeNull();
+    expect(genV2Mock).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(bar()).toBeNull());
+    await waitFor(() => expect(pricingMock).toHaveBeenCalled());
+    expect(moneyMock).toHaveBeenCalledWith(669046, 49400, 52);
+    expect(exportButton().disabled).toBe(false);
+    fireEvent.click(screen.getByTestId('first-layout-outcome-dismiss'));
+    expect(screen.queryByTestId('first-layout-outcome')).toBeNull();
+  });
+
+  it('when the first layout stays, the sheet says the plan is unchanged and only then prices it', async () => {
+    const compare = deferred<Long>();
+    longMock.mockImplementation(() => compare.promise);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await screen.findByTestId('first-layout-notice');
+    await settle(1100);
+    expect(pricingMock).not.toHaveBeenCalled();
+
+    await act(async () => compare.resolve(ENGINE_KEPT));
+    const outcome = await screen.findByTestId('first-layout-outcome');
+    expect(outcome.getAttribute('data-state')).toBe('kept');
+    expect(outcome.textContent).toMatch(/compared this layout with 3 other layouts and kept it\. The plan is unchanged/);
+    expect(bar()).toBeNull();
+    await waitFor(() => expect(pricingMock).toHaveBeenCalled());
+    expect(moneyMock).toHaveBeenCalledWith(669046, 38430, 40);
+    expect(genV2Mock).toHaveBeenCalledTimes(1);
+    expect(exportButton().disabled).toBe(false);
+  });
+
+  it('a queued comparison keeps the bar up for the whole wait, prices nothing, and reports the outcome when it ends', async () => {
+    const pause = deferred<void>();
+    queuePause.wait = () => pause.promise;
+    longMock.mockResolvedValueOnce({ data: { engine_gate: 'busy', retry_after_s: 4 }, error: null });
+    longMock.mockResolvedValue(ENGINE_KEPT);
+
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await screen.findByTestId('first-layout-notice');
+    await waitFor(() => expect(bar()?.getAttribute('data-kind')).toBe('queued'));
+    expect(bar()?.textContent).toMatch(/Queued.*first layout.*not priced/);
+    await settle(1100);
+    expect(bar()?.getAttribute('data-kind')).toBe('queued');
+    expect(screen.getByTestId('first-layout-notice').getAttribute('data-state')).toBe('pending');
+    expect(pricingMock).not.toHaveBeenCalled();
+    expect(moneyMock).not.toHaveBeenCalled();
+    expect(exportButton().disabled).toBe(true);
+
+    await act(async () => pause.resolve());
+    expect((await screen.findByTestId('first-layout-outcome')).textContent).toMatch(/The plan is unchanged/);
+    expect(bar()).toBeNull();
+    expect(longMock).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(pricingMock).toHaveBeenCalled());
+  });
+
+  it('a failed comparison says why, stays unpriced, and Retry runs it again', async () => {
+    longMock.mockResolvedValueOnce({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await waitFor(() => expect(screen.getByTestId('first-layout-notice').getAttribute('data-state')).toBe('failed'));
+    const notice = screen.getByTestId('first-layout-notice');
+    expect(notice.getAttribute('role')).toBe('alert');
+    expect(notice.textContent).toMatch(/did not finish comparing.*took longer than the engine allows/);
+    expect(bar()).toBeNull();
+    await settle(1100);
+    expect(pricingMock).not.toHaveBeenCalled();
+    expect(moneyMock).not.toHaveBeenCalled();
+    expect(exportButton().disabled).toBe(true);
+
+    const again = deferred<Long>();
+    longMock.mockImplementation(() => again.promise);
+    fireEvent.click(screen.getByTestId('first-layout-retry'));
+    await waitFor(() => expect(screen.getByTestId('first-layout-notice').getAttribute('data-state')).toBe('pending'));
+    expect(bar()?.getAttribute('data-kind')).toBe('checking');
+    expect(longMock).toHaveBeenCalledTimes(2);
+    await act(async () => again.resolve(ENGINE_KEPT));
+    expect((await screen.findByTestId('first-layout-outcome')).getAttribute('data-state')).toBe('kept');
+    await waitFor(() => expect(pricingMock).toHaveBeenCalled());
+  });
+
+  it('after a failed comparison the person can use the first layout; it is priced from then on and says it was not compared', async () => {
+    longMock.mockResolvedValue({ data: null, error: { message: 'Edge Function returned a non-2xx status code' } });
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await waitFor(() => expect(screen.getByTestId('first-layout-notice').getAttribute('data-state')).toBe('failed'));
+    expect(screen.getByTestId('first-layout-notice').textContent).toMatch(/did not respond/);
+    await settle(1100);
+    expect(pricingMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId('first-layout-accept'));
+    const outcome = await screen.findByTestId('first-layout-outcome');
+    expect(outcome.getAttribute('data-state')).toBe('accepted');
+    expect(outcome.textContent).toMatch(/You kept the first layout.*did not finish comparing/);
+    await waitFor(() => expect(pricingMock).toHaveBeenCalled());
+    expect(moneyMock).toHaveBeenCalledWith(669046, 38430, 40);
+    expect(exportButton().disabled).toBe(false);
+  });
+
+  it('the comparison chose another layout that cannot be drawn: the first layout stays a placeholder and says so', async () => {
+    longMock.mockResolvedValue(MODEL_WON);
+    // the redraw comes back without the saved pick
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await waitFor(() => expect(screen.getByTestId('first-layout-notice').getAttribute('data-state')).toBe('failed'));
+    expect(screen.getByTestId('first-layout-notice').textContent).toMatch(/chose another layout, but it could not be drawn/);
+    await settle(1100);
+    expect(pricingMock).not.toHaveBeenCalled();
+  });
+});

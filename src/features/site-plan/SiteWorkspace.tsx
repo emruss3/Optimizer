@@ -90,6 +90,7 @@ import {
 import { offerIsCurrent, ownsPlan } from './planOwnership';
 import { SfV1Panel } from './ui/SfV1Panel';
 import { EngineWorkingBar, engineWork, useEngineQueued } from './ui/EngineWorkingBar';
+import { compareOutcome, isPlaceholderLayout, FIRST_LAYOUT_LABEL, FIRST_LAYOUT_EXPORT_BLOCK, type FirstLayout } from './api/firstLayout';
 import { fetchHeightLimitStories } from './api/heightLimit';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
 import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment, type ConceptRequest, type HomeAssignment } from './housing/carry';
@@ -294,6 +295,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // is working"): 20 s of "No plan on the sheet" read as nothing happening
   const [autoMfDrawing, setAutoMfDrawing] = useState(false);
   const engineQueued = useEngineQueued();
+  // the first apartment layout while the engine has not finished comparing it, and what the comparison said when it ended
+  // (firstLayout.ts). The ref is the same record for the comparison's own answer, which arrives outside a render.
+  const [firstLayout, setFirstLayoutState] = useState<(FirstLayout & { fid: number }) | null>(null);
+  const firstLayoutRef = useRef<(FirstLayout & { fid: number }) | null>(null);
+  const setFirstLayout = useCallback((v: (FirstLayout & { fid: number }) | null) => { firstLayoutRef.current = v; setFirstLayoutState(v); }, []);
+  const firstLayoutActions = useRef<{ retry: () => void; accept: () => void } | null>(null);
   const [viewMode, setViewMode] = useState<'2d' | '3d' | 'grading' | 'utilities'>('2d');
   const [violations, setViolations] = useState<FeasibilityViolation[]>([]);
   // Workspace shell (3b): the canvas is the workspace — parameters live in a
@@ -1331,6 +1338,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (!isDraft && !opts.preview && !opts.optionReplay && !opts.feedback && !opts.parentId && opts.dropPinIndex == null) {
       lastMfLayout.current = { key: comparisonKey(resp.pins ?? []), response: resp };
     }
+    // Owner 2026-11-27: the default apartment plan is the better of the engine's plan and the design model's
+    // plans (fn_mf_ai_design; pick rule in training.ai_config 'mf_ai_default'). The engine's plan shows at once;
+    // the pick runs in the background (about 5-25 s, longer when the model has to start or the engine is busy).
+    const freshDefault = !opts.preview && !opts.fromHistory && opts.contextId === undefined && !degraded
+      && effectiveProduct !== 'townhomes' && opts.seed === 1 && !(opts.pins?.length) && !opts.parentId
+      && opts.persist !== false && !resp.ai_pick && !!effectiveContextId
+      // the plan is built from notes: the design model's pick would not carry them, so it is not run
+      && !(resp.feedback && (resp.feedback.own === 'applied' || resp.feedback.guidance === 'won'));
     setServerPlanError(null);
     markDraft(isDraft);
     planModeRef.current = 'mf-server';
@@ -1380,6 +1395,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     const base = elements.filter(el => !isMfPlanElement(el) && !isSfPlanElement(el));
     setPlanOutput([...base, ...generated], opts.preview ? serverMetrics ?? metrics : serverMetrics);
+    // a first layout is a placeholder until its comparison ends; the layout that won a comparison says so; any other plan
+    // drawn here (an option, an edit, a redraw from notes) is nobody's placeholder
+    setFirstLayout(freshDefault ? { fid: contextOgcFid, run, state: 'pending', note: null }
+      : opts.expectAiPick ? { fid: contextOgcFid, run, state: 'replaced', note: `${opts.action ?? 'A better layout'}. It replaced the first layout.` }
+      : null);
     // The multifamily side of the layout choice is the plan last drawn here;
     // a neighborhood plan's panels leave the sheet with the neighborhood.
     const mfHomes = { homes: serverMetrics?.totalUnits ?? null, product: effectiveProduct, failed: false };
@@ -1460,38 +1480,42 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       revision: planRevision([...base, ...generated], savedSchedule(serverMetrics)),
     });
     // A3: value the scheme against local sales — the margin ticks live
-    if (!opts.preview) loadMoney(isDraft ? undefined : serverMetrics?.totalBuiltSF, serverMetrics?.totalUnits);
+    // a first layout is not valued until its comparison ends (live audit 12-10: 5525 Mt View Rd priced under the "Queued" bar)
+    if (!opts.preview) loadMoney(isDraft || freshDefault ? undefined : serverMetrics?.totalBuiltSF, serverMetrics?.totalUnits);
     if (opts.persist !== false) {
       refreshCandidates();
       if (resp.candidate_id) {
         void recordPlannerFeedback(resp.context_id ?? plannerCtxRef.current?.context_id, 'candidate_generated', resp.candidate_id, { seed: opts.seed, pins: opts.pins?.length ?? 0 });
       }
     }
-    // Owner 2026-11-27: the default apartment plan is the better of the engine's plan and the design model's
-    // plans (fn_mf_ai_design; pick rule in training.ai_config 'mf_ai_default'). The engine's plan shows at once;
-    // the pick runs in the background (about 5-25 s, longer when the model has to start). If the model's layout
-    // wins, the default is drawn again: the server then returns the saved pick, as an undoable step.
-    const freshDefault = !opts.preview && !opts.fromHistory && opts.contextId === undefined && !degraded
-      && effectiveProduct !== 'townhomes' && opts.seed === 1 && !(opts.pins?.length) && !opts.parentId
-      && opts.persist !== false && !resp.ai_pick && !!effectiveContextId
-      // the plan is built from notes: the design model's pick would not carry them, so it is not run
-      && !(resp.feedback && (resp.feedback.own === 'applied' || resp.feedback.guidance === 'won'));
+    // If another layout wins the comparison, the default is drawn again: the server then returns the saved pick, as an
+    // undoable step. Whatever the answer, the sheet says what happened (live audit 12-10: the comparison ended at 55 s
+    // on 5525 Mt View Rd and at 67 s on 2700 Charlotte Ave and nothing was said).
     if (freshDefault) {
-      void engineLong<{ ai_pick?: MfAiPick }>('fn_mf_ai_design', { p_ogc_fid: contextOgcFid, p_context_id: effectiveContextId }).then(r => {
-        if (stale()) return;
-        const pick = r.data?.ai_pick;
-        const won = pick?.picked;
-        if (won !== 'model' && won !== 'podium' && won !== 'engine_alternative') return;
-        const homes = pick?.winner?.units != null && pick.engine?.units != null && pick.winner.units !== pick.engine.units
-          ? `${pick.winner.units} homes instead of ${pick.engine.units}` : 'fewer design flags, same homes';
-        const action = won === 'podium' ? `A podium layout (parking in a garage): ${homes}`
-          : won === 'model' ? `The design model's layout: ${homes}`
-          : `Another engine layout: ${homes}`;
-        void runServerMfPlan({ seed: 1, pins: [], action, expectAiPick: true });
-      });
+      const fid = contextOgcFid;
+      // the comparison speaks for the sheet only while its own first layout is still the plan on it
+      const owns = () => fid === activeSiteRef.current && firstLayoutRef.current?.fid === fid && firstLayoutRef.current.run === run;
+      const settle = (state: FirstLayout['state'], note: string | null) => { if (owns()) setFirstLayout({ fid, run, state, note }); };
+      const price = () => loadMoney(serverMetrics?.totalBuiltSF, serverMetrics?.totalUnits);
+      const compare = () => {
+        void engineLong<{ ai_pick?: MfAiPick }>('fn_mf_ai_design', { p_ogc_fid: fid, p_context_id: effectiveContextId }).then(r => {
+          if (!owns()) return;
+          const out = compareOutcome(r);
+          if (out.kind === 'failed') { settle('failed', out.cause); return; }
+          if (out.kind === 'kept') { settle('kept', out.note); price(); return; }
+          void runServerMfPlan({ seed: 1, pins: [], action: out.action, expectAiPick: true })
+            .catch(() => false)
+            .then(ok => { if (!ok) settle('failed', 'The engine chose another layout, but it could not be drawn.'); });
+        });
+      };
+      firstLayoutActions.current = {
+        retry: () => { if (owns()) { settle('pending', null); compare(); } },
+        accept: () => { if (owns()) { settle('accepted', 'You kept the first layout. The engine did not finish comparing it with its other layouts.'); price(); } },
+      };
+      compare();
     }
     return true;
-  }, [contextOgcFid, elements, metrics, setPlanOutput, refreshCandidates, loadMoney, markCompileBlocked, parcel.geometry]);
+  }, [contextOgcFid, elements, metrics, setPlanOutput, refreshCandidates, loadMoney, markCompileBlocked, parcel.geometry, setFirstLayout]);
 
   /** Drain the live-drag queue: exactly one solve in flight, latest wins.
    *  Preview solves render silently; the final (release) solve persists the
@@ -3982,7 +4006,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // layer takes an edge no neighbour shares for a street (262 Martingale Dr: 404 ft of railroad).
   // what the engine is still doing to the layout, shown above the drawing (owner, 12-04)
   const sfEngineBusy = sfV1Competition?.state === 'loading' || sfAutoPlacing != null;
+  // the first-layout record counts only while that apartment plan is the one on the sheet
+  const firstLayoutNow = firstLayout && firstLayout.fid === contextOgcFid && elements.some(e => isMfPlanElement(e)) ? firstLayout : null;
+  const placeholderOnSheet = isPlaceholderLayout(firstLayoutNow);
   const engineWorkNow = engineWork({
+    firstLayout: firstLayoutNow?.state === 'pending',
     drawing: isGenerating || isGeneratingLots || autoMfDrawing,
     competition: sfV1Competition?.state ?? null,
     placing: sfAutoPlacing,
@@ -4693,7 +4721,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Design-first (owner, 12-01): only a completed design is priced, and a result belongs to one revision. Two designs
   // with the same units and GSF but different geometry are different revisions, so they never share a result.
   const planRevisionForPricing = scene?.identity.planRevision ?? null;
-  const designDrawing = isGenerating || isGeneratingLots || plannerLoading || automaticMassing || !!optionOpening;
+  // a first layout the engine has not finished comparing is not a completed design: nothing prices it (firstLayout.ts)
+  const designDrawing = isGenerating || isGeneratingLots || plannerLoading || automaticMassing || !!optionOpening || placeholderOnSheet;
   const takeoffMissing = draftMode ? ['verified design context'] : takeoffGaps(financialsSheet as TakeoffSheet | null);
   const designState = designStateOf({ hasTakeoff: !!financialsSheet, drawing: designDrawing, revision: planRevisionForPricing, gaps: takeoffMissing });
   const designReady = designState === 'ready';
@@ -4854,7 +4883,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const showDetailedView = contextOgcFid != null && !!financialsSheet && (!!pricedFin || pricingInFlight);
   const [v5Tab, setV5Tab] = useState<SubTab>('Summary');
   useEffect(() => { setV5Tab('Summary'); }, [contextOgcFid]);
-  const impactState: ImpactState = !financialsSheet || !designReady ? { status: 'none' }
+  const impactState: ImpactState = placeholderOnSheet ? { status: 'none', why: `${FIRST_LAYOUT_LABEL} It is priced when the engine finishes comparing it.` }
+    : !financialsSheet || !designReady ? { status: 'none' }
     : financialsCurrent.status === 'loading' ? { status: 'loading' }
     : financialsCurrent.status === 'error' ? { status: 'error', error: financialsCurrent.error ?? 'unknown error' }
     : financials.status === 'done' && financials.key === financialsKey && financials.data
@@ -5803,7 +5833,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return parts.length ? parts.join(' · ') : null;
   }, [thV3OnSheet, thV3Summary, townhomeGeometryOnSheet, sfV1OnSheet, sfV1Summary, metrics, planLineage?.floors, planLineage?.generatorVersion]);
   // the ways a plan leaves the app: one list, read by the Export menu and the Documents tab alike
-  const exportBlocked: string | null = optionOpening ? 'Wait for the selected option to finish opening.' : !metrics
+  const exportBlocked: string | null = optionOpening ? 'Wait for the selected option to finish opening.' : placeholderOnSheet ? FIRST_LAYOUT_EXPORT_BLOCK : !metrics
               ? (spOrdinance
                   ? `Export waits until Specific Plan ordinance ${spOrdinance.ordinance ?? 'for this parcel'}${spOrdinance.caseNo ? ` (${spOrdinance.caseNo})` : ''} is loaded and a plan produces metrics`
                   : residentialHomes(baseElements).length
@@ -6009,6 +6039,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const address = parcel.address ?? `Parcel ${parcelIdStr}`;
     const planLine = financialPlanLine;
     const blocked = !sheet ? 'Draw a plan first.'
+      : placeholderOnSheet ? FIRST_LAYOUT_EXPORT_BLOCK
       : !designReady ? 'This plan cannot be priced yet. Open Financials to see why.'
       : selectedModel ? saleBlockReason
       : sourcesForParcel?.status === 'error' ? 'The database inputs did not load. Open Financials to retry.'
@@ -6085,6 +6116,26 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       {/* above every tab, not only the planner: while the engine works, the numbers on Overview, Financials and the rest can
           still change (owner, 12-09: "If you click on another tab, the engine bar should stay if it's still running") */}
       <EngineWorkingBar work={engineWorkNow} />
+      {/* the first layout is labelled for what it is, and the comparison's outcome is stated when it ends (firstLayout.ts) */}
+      {firstLayoutNow && (placeholderOnSheet ? (
+        <div role={firstLayoutNow.state === 'failed' ? 'alert' : 'status'} data-testid="first-layout-notice" data-state={firstLayoutNow.state}
+          className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 text-xs ${firstLayoutNow.state === 'failed' ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50 text-amber-950'}`}>
+          <span><strong>{FIRST_LAYOUT_LABEL}</strong>{' '}
+            {firstLayoutNow.state === 'failed'
+              ? `The engine did not finish comparing it with its other layouts: ${firstLayoutNow.note ?? 'no cause was reported.'} It is not priced and cannot be exported.`
+              : 'The engine is still comparing it with its other layouts. It is not priced and cannot be exported until that ends.'}</span>
+          {firstLayoutNow.state === 'failed' && <span className="flex gap-3">
+            <button type="button" className="font-semibold underline" data-testid="first-layout-retry" onClick={() => firstLayoutActions.current?.retry()}>Retry</button>
+            <button type="button" className="underline" data-testid="first-layout-accept" onClick={() => firstLayoutActions.current?.accept()}>Use this layout</button>
+          </span>}
+        </div>
+      ) : firstLayoutNow.note ? (
+        <div role="status" data-testid="first-layout-outcome" data-state={firstLayoutNow.state}
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50 px-4 py-1.5 text-xs text-emerald-950">
+          <span>{firstLayoutNow.note}</span>
+          <button type="button" className="underline" data-testid="first-layout-outcome-dismiss" onClick={() => setFirstLayout(null)}>Dismiss</button>
+        </div>
+      ) : null)}
       <div className="relative flex-1 min-h-0">
       {/* the planner stays mounted under the other tabs: its view, selection, edits and history are kept */}
       <div className="absolute inset-0 flex flex-col" data-testid="planner-tab" aria-hidden={projectTab !== 'planner' || undefined} {...(projectTab !== 'planner' ? { inert: '' } : {})}>
@@ -7094,7 +7145,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
 
         {/* the plan in one line and its figures, under the canvas (handoff mockup 02) */}
         <div className="mt-2 min-w-0 flex-shrink-0 rounded-lg border border-gray-200 bg-white px-3 py-2" data-testid="planner-summary">
-          {planHeadline && <p className="mb-1 text-[15px] text-gray-900" data-testid="planner-headline">{planHeadline}</p>}
+          {planHeadline && <p className="mb-1 text-[15px] text-gray-900" data-testid="planner-headline">{placeholderOnSheet && <strong data-testid="planner-headline-first-layout">{FIRST_LAYOUT_LABEL} </strong>}{planHeadline}</p>}
         <KpiStrip
           metrics={accessAwareMetrics}
           openItems={planOpenItems}
@@ -7261,7 +7312,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               )}
               {dockTab === 'results' && (
                 <ResultsPanel
-                  metrics={metrics}
+                  // the panel works out costs and returns from the metrics: a first layout is not priced (firstLayout.ts)
+                  metrics={placeholderOnSheet ? null : metrics}
                   detailed={detailed}
                   onOpenFinancials={() => setProjectTab('financials')}
                   isGenerating={isGenerating}

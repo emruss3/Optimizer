@@ -27,7 +27,10 @@ export const engineQueue = {
   waiting: (): number => waiting,
 };
 
-export interface BusyWaitOptions { maxMs?: number; sleep?: (ms: number) => Promise<void>; now?: () => number; random?: () => number }
+export interface BusyWaitOptions { maxMs?: number; sleep?: (ms: number) => Promise<void>; now?: () => number; random?: () => number; startedAfterMs?: number }
+/** A "busy" answer comes back at once (the gate computes nothing). An ask still open after this long has its engine
+ *  slot and is running: it no longer counts as queued. Live audit 12-10: the bar must say what the engine is doing. */
+export const ENGINE_STARTED_AFTER_MS = 1500;
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 /** Runs `call`; while the engine answers "busy", waits the time it was given (±25%, so queued pages do not ask together)
@@ -36,9 +39,13 @@ export async function whileEngineBusy<T>(call: () => PromiseLike<EngineResult<T>
   const now = opts.now ?? Date.now, sleep = opts.sleep ?? pause, random = opts.random ?? Math.random;
   const t0 = now();
   let queued = false;
+  const release = () => { if (queued) { queued = false; setWaiting(Math.max(0, waiting - 1)); } };
   try {
     for (;;) {
+      // after a wait, the next ask either comes straight back "busy" or has started: then the queue is behind it
+      const started = queued ? setTimeout(release, opts.startedAfterMs ?? ENGINE_STARTED_AFTER_MS) : null;
       const r = await call();
+      if (started != null) clearTimeout(started);
       if (r.error || !isEngineBusy(r.data)) return r;
       if (now() - t0 >= (opts.maxMs ?? ENGINE_QUEUE_MAX_MS)) return { data: null, error: { code: ENGINE_BUSY_CODE, message: ENGINE_BUSY_MESSAGE } };
       if (!queued) { queued = true; setWaiting(waiting + 1); }
@@ -46,7 +53,7 @@ export async function whileEngineBusy<T>(call: () => PromiseLike<EngineResult<T>
       await sleep(Math.round(1000 * Math.min(Math.max(Number.isFinite(s) ? s : 4, 1), 30) * (0.75 + 0.5 * random())));
     }
   } finally {
-    if (queued) setWaiting(Math.max(0, waiting - 1));
+    release();
   }
 }
 
