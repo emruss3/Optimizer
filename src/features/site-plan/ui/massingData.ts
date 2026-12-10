@@ -152,7 +152,7 @@ export function buildMassingData(
 ): {
   polygons: MassingPolygon[];
   extent: number;
-  groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number }>;
+  groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number; envelope?: true }>;
   contextPolygons: MassingPolygon[];
   /** Street-tree positions in the same centred local frame */
   trees: Array<{ position: [number, number]; radiusM?: number }>;
@@ -318,13 +318,13 @@ export function buildMassingData(
   })();
 
   // Parcel + envelope outlines on the ground plane, in the SAME centred frame
-  const groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number }> = [];
+  const groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number; envelope?: true }> = [];
   const toLocal = (ring: number[][]) => ring.map(p => [...m(p), 0.05]);
   if (ground?.parcelRing && ground.parcelRing.length >= 4) {
     groundPaths.push({ path: toLocal(ground.parcelRing), color: [71, 85, 105, 255], widthM: 0.9 });
   }
   if (ground?.envelopeRing && ground.envelopeRing.length >= 4) {
-    groundPaths.push({ path: toLocal(ground.envelopeRing), color: [37, 99, 235, 200], widthM: 0.5 });
+    groundPaths.push({ path: toLocal(ground.envelopeRing), color: [37, 99, 235, 200], widthM: 0.5, envelope: true });
   }
   // the unresolved connection sits at the same place the plan marks it
   if (ground?.accessBreak) {

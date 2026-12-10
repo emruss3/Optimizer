@@ -1489,7 +1489,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           <option value="review">Review</option><option value="rendering">Illustrated</option>
         </select>}
         <button type="button" aria-pressed={planLines} onClick={() => setPlanLines(!planLines)} data-testid="plan-lines"
-          title={planLines ? 'Hide the parcel line, buildable envelope, access and hazard areas' : 'Draw the parcel line, buildable envelope, access and hazard areas on the model'}
+          title={planLines ? 'Hide the parcel line and hazard areas' : 'Draw the parcel line and hazard areas on the model (the 2D plan carries the envelope and access)'}
           className={`mr-1 px-1.5 py-0.5 rounded border ${planLines ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>
           Plan lines
         </button>
@@ -1675,8 +1675,6 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       {planLines && !present && (
         <div className="absolute bottom-9 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-3 text-[11px] text-gray-700 bg-white/90 rounded px-2 py-1 pointer-events-none" data-testid="review-legend">
           <span className="flex items-center gap-1"><i className="inline-block w-4 border-t-2 border-slate-600" />Parcel</span>
-          {envelopeRing && <span className="flex items-center gap-1"><i className="inline-block w-4 border-t-2 border-blue-600" />Buildable envelope</span>}
-          {data.curbs.length > 0 && <span className="flex items-center gap-1" data-testid="legend-access"><i className="inline-block w-4 border-t-2 border-amber-500" />Access</span>}
           {accessBreak && <span className="flex items-center gap-1 text-red-700" data-testid="legend-access-break"><i className="inline-block w-4 border-t-2 border-dashed border-red-600" />No drawn connection to the street</span>}
           {data.polygons.some(p => p.privateDrive) && <span className="flex items-center gap-1"><i className="inline-block h-2 w-3 rounded-sm bg-slate-700" />Shared private drive</span>}
           {hazards.has('wetland') && <span className="flex items-center gap-1" data-testid="legend-wetland"><i className="inline-block h-2 w-3 bg-teal-200 border border-teal-600" />Wetland / water buffer</span>}
