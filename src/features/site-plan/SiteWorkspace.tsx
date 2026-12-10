@@ -1494,7 +1494,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (freshDefault) {
       const fid = contextOgcFid;
       // the comparison speaks for the sheet only while its own first layout is still the plan on it
-      const owns = () => fid === activeSiteRef.current && firstLayoutRef.current?.fid === fid && firstLayoutRef.current.run === run;
+      // (a saved version opened over it, a local edit or a house plan leaves the engine's own plan: planModeRef)
+      const owns = () => fid === activeSiteRef.current && firstLayoutRef.current?.fid === fid && firstLayoutRef.current.run === run
+        && planModeRef.current === 'mf-server';
       const settle = (state: FirstLayout['state'], note: string | null) => { if (owns()) setFirstLayout({ fid, run, state, note }); };
       const price = () => loadMoney(serverMetrics?.totalBuiltSF, serverMetrics?.totalUnits);
       const compare = () => {
@@ -1503,6 +1505,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           const out = compareOutcome(r);
           if (out.kind === 'failed') { settle('failed', out.cause); return; }
           if (out.kind === 'kept') { settle('kept', out.note); price(); return; }
+          // the person asked for another plan while the comparison ran: their request is not thrown away for the redraw.
+          // If it lands it takes the sheet; if it fails, the first layout is still a placeholder and Retry draws the winner.
+          if (stale()) { settle('failed', 'The engine chose another layout while another plan request was running.'); return; }
           void runServerMfPlan({ seed: 1, pins: [], action: out.action, expectAiPick: true })
             .catch(() => false)
             .then(ok => { if (!ok) settle('failed', 'The engine chose another layout, but it could not be drawn.'); });
@@ -4007,7 +4012,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // what the engine is still doing to the layout, shown above the drawing (owner, 12-04)
   const sfEngineBusy = sfV1Competition?.state === 'loading' || sfAutoPlacing != null;
   // the first-layout record counts only while that apartment plan is the one on the sheet
-  const firstLayoutNow = firstLayout && firstLayout.fid === contextOgcFid && elements.some(e => isMfPlanElement(e)) ? firstLayout : null;
+  // (planModeRef changes only together with the elements, so a render reads the current value)
+  const firstLayoutNow = firstLayout && firstLayout.fid === contextOgcFid && planModeRef.current === 'mf-server'
+    && elements.some(e => isMfPlanElement(e)) ? firstLayout : null;
   const placeholderOnSheet = isPlaceholderLayout(firstLayoutNow);
   const engineWorkNow = engineWork({
     firstLayout: firstLayoutNow?.state === 'pending',

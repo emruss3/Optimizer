@@ -28,9 +28,10 @@ export const engineQueue = {
 };
 
 export interface BusyWaitOptions { maxMs?: number; sleep?: (ms: number) => Promise<void>; now?: () => number; random?: () => number; startedAfterMs?: number }
-/** A "busy" answer comes back at once (the gate computes nothing). An ask still open after this long has its engine
- *  slot and is running: it no longer counts as queued. Live audit 12-10: the bar must say what the engine is doing. */
-export const ENGINE_STARTED_AFTER_MS = 1500;
+/** A "busy" answer comes back at once (the gate computes nothing; 1.2 s through the long-running path on the live site,
+ *  audit 12-10). An ask still open after this long has its engine slot and is running: it no longer counts as queued.
+ *  Live audit 12-10: the bar must say what the engine is doing. */
+export const ENGINE_STARTED_AFTER_MS = 3000;
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 /** Runs `call`; while the engine answers "busy", waits the time it was given (±25%, so queued pages do not ask together)

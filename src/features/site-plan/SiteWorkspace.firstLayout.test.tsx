@@ -355,8 +355,6 @@ beforeEach(() => {
 
 // ── proofs ──────────────────────────────────────────────────────────────────
 
-// ── proofs ──────────────────────────────────────────────────────────────────
-
 const ENGINE_KEPT: Long = { data: { ai_pick: { picked: 'engine', n_model_designs: 3 } }, error: null };
 const MODEL_WON: Long = { data: { ai_pick: { picked: 'model', model_version: 'm1', engine: { units: 40, n_fail: 2 }, winner: { units: 52, n_fail: 0 } } }, error: null };
 /** the redraw after another layout won: the server returns the saved pick */
@@ -505,5 +503,49 @@ describe('SiteWorkspace: the first apartment layout is a placeholder until the e
     expect(screen.getByTestId('first-layout-notice').textContent).toMatch(/chose another layout, but it could not be drawn/);
     await settle(1100);
     expect(pricingMock).not.toHaveBeenCalled();
+  });
+  it('a saved version opened while the comparison runs is not a placeholder, and the comparison does not draw over it', async () => {
+    const compare = deferred<Long>();
+    longMock.mockImplementation(() => compare.promise);
+    genV2Mock.mockImplementationOnce(async (_fid, ctxId) => serverResp(ctxId));
+    genV2Mock.mockImplementation(async (_fid, ctxId) => pickedResp(ctxId));
+    const ring = [[1000020, 4300020], [1000070, 4300020], [1000070, 4300040], [1000020, 4300040], [1000020, 4300020]];
+    savedPlansFixture.plans = [{
+      id: 'saved-1', parcel_id: '669046', name: 'Saved apartments', metrics: null, investment: null, violations: [], config: {},
+      elements: [{ id: 'mfgen-bldg-1', type: 'building', name: 'Building A', geometry: { type: 'Polygon', coordinates: [ring] }, properties: { floors: 3 } }],
+    } as unknown as SavedSitePlan];
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await screen.findByTestId('first-layout-notice');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Saved apartments' }));
+    await waitFor(() => expect(screen.queryByTestId('first-layout-notice')).toBeNull());
+    expect(bar()).toBeNull();
+    expect(screen.queryByTestId('planner-headline-first-layout')).toBeNull();
+
+    await act(async () => compare.resolve(MODEL_WON));
+    await settle(300);
+    expect(genV2Mock).toHaveBeenCalledTimes(1);   // the winner is not drawn over the saved version
+    expect(screen.queryByTestId('first-layout-notice')).toBeNull();
+    expect(screen.queryByTestId('first-layout-outcome')).toBeNull();
+  });
+
+  it('another plan asked for while the comparison runs is not thrown away when the comparison picks a winner', async () => {
+    const compare = deferred<Long>();
+    const second = deferred<MfPlanResponse | null>();
+    longMock.mockImplementation(() => compare.promise);
+    genV2Mock.mockImplementationOnce(async (_fid, ctxId) => serverResp(ctxId));
+    genV2Mock.mockImplementationOnce(() => second.promise);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await screen.findByTestId('first-layout-notice');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run generate' }));
+    await waitFor(() => expect(genV2Mock).toHaveBeenCalledTimes(2));
+    await act(async () => compare.resolve(MODEL_WON));
+    await settle(200);
+    expect(genV2Mock).toHaveBeenCalledTimes(2);   // no third request: the redraw would have cancelled the person's own
+    // their plan lands and takes the sheet: it is nobody's placeholder
+    await act(async () => second.resolve({ ...serverResp('ctx-mf'), candidate_id: 'cand-second' } as MfPlanResponse));
+    await waitFor(() => expect(screen.queryByTestId('first-layout-notice')).toBeNull());
+    expect(genV2Mock).toHaveBeenCalledTimes(2);
   });
 });
