@@ -178,6 +178,52 @@ describe('the homes table (owner, 12-10: "All of the house information needs to 
   }, 60_000);
 });
 
+describe('a lot nothing fits says why (owner, 12-10: "it feels very clunky")', () => {
+  it('lists every home under the lot with its reason and its numbers, the nearest miss first', () => {
+    const plan = heiman();
+    render(<HomeStudio elements={plan} selected={houseOn(plan, 'Lot 4').id} siteBoundary={heimanBoundary} maxStories={fixture.heightStories}
+      designs={SELECTABLE_HOME_DESIGNS} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined} onApplyConcept={() => undefined} />);
+    expect(screen.getByTestId('home-target-fits').textContent).toBe('0 of 18 homes fit');
+    expect(screen.getByTestId('home-no-study-fit').textContent).toBe('No home in the catalogue fits Lot 4. Each one says why in the table above.');
+    // open without being asked: nothing fits, so the reasons are what there is to read
+    expect(screen.getByTestId('home-refused-toggle').getAttribute('aria-expanded')).toBe('true');
+    const whys = screen.getAllByTestId('home-row-why').map(w => w.textContent);
+    expect(whys).toHaveLength(18);
+    // the old panel gave one sentence for every home: "No full-size placement cleared the available footprint, setbacks…"
+    expect(whys.some(w => /No full-size placement/.test(w ?? ''))).toBe(false);
+    expect(whys.slice(0, 3)).toEqual([
+      '45.2 ft wide, 42.9 ft available where the lot is 49.6 ft deep.',
+      '50.9 ft wide, 42.1 ft available where the lot is 53.1 ft deep.',
+      '80.7 ft deep, 70.6 ft available.',
+    ]);
+    expect(whys[whys.length - 1]).toBe('The rear garage needs a separately mapped alley.');
+    // the reason is on a line of its own under its home, and beside Apply for the home selected
+    const dogwood = screen.getByTestId('home-design-tn-middle-mj01-v1');
+    expect(dogwood.getAttribute('data-fit')).toBe('no-fit');
+    expect(dogwood.nextElementSibling!.textContent).toBe(whys[0]);
+    expect(dogwood.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('home-concept-target').textContent).toBe('Dogwood Craftsman does not fit Lot 4');
+    expect(screen.getByTestId('home-concept-reason').textContent).toBe(whys[0]);
+  }, 60_000);
+
+  it('folds the homes that do not fit under the ones that do, and opens them on request', () => {
+    const plan = heiman();
+    render(<HomeStudio elements={plan} selected={houseOn(plan, 'Lot 8').id} siteBoundary={heimanBoundary} maxStories={fixture.heightStories}
+      designs={SELECTABLE_HOME_DESIGNS} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined} />);
+    const toggle = screen.getByTestId('home-refused-toggle');
+    expect(toggle.textContent).toBe('Show the 15 homes that do not fit Lot 8, and why');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryAllByTestId('home-row-why')).toHaveLength(0);
+    fireEvent.click(toggle);
+    const whys = screen.getAllByTestId('home-row-why').map(w => w.textContent);
+    expect(whys).toHaveLength(15);
+    // the nearest miss leads: the home that fits by the numbers and found no position, then the ones too wide or too deep
+    expect(whys[0]).toBe('Fits by the numbers, 50.9 ft wide in 51.6 ft and 53.1 ft deep in 56.5 ft, but no position tried held it. Positions are tried 4 ft apart.');
+    expect(whys[1]).toBe('80.7 ft deep, 71.3 ft available.');
+    expect(screen.getByTestId('home-refused-toggle').textContent).toBe('Hide the 15 homes that do not fit Lot 8');
+  }, 60_000);
+});
+
 describe('the panel\'s lot and the plan agree (owner, 12-10: "it feels very clunky")', () => {
   it('hands the plan its lot on opening when no house is selected there, and every lot picked from its list', () => {
     const onTargetLot = vi.fn();

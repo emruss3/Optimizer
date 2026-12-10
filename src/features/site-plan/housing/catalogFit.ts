@@ -6,7 +6,7 @@
 // failure category, never a verified SP rejection. Provisional clears when rules are missing.
 import type { Element } from '../../../engine/types';
 import { findHome, type HomeDesign } from './originalDesigns';
-import { placeHome, type FitResult } from './placement';
+import { placeHome, type FitCheck, type FitResult } from './placement';
 import { designMatchesHouseTypology } from './homeDesignsGate';
 import { withoutHomeParts } from './carry';
 import {
@@ -145,6 +145,12 @@ export function catalogFitRows(
       };
     }
     const failure = classifyFitFailure(result.reason);
+    // the placer's own record of the check that turned the home back, with what it takes and what the lot leaves
+    if (result.check) {
+      failure.category = CHECK_CATEGORY[result.check.kind];
+      failure.required = result.check.needFt ?? null;
+      failure.actual = result.check.haveFt ?? null;
+    }
     const insufficientData = /could not be checked|no placed footprint|no mapped vehicle approach|boundary is needed|could not be attributed|not a single valid footprint/i.test(result.reason ?? '');
     const fitState = fitStateForResult({
       ran: true,
@@ -170,10 +176,25 @@ export function catalogFitRows(
   return rows.sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.i - b.i).map(({ i: _i, ...row }) => row);
 }
 
-/** The first clause of a fit reason, for a list badge. */
+const CHECK_CATEGORY: Record<FitCheck['kind'], NonNullable<CatalogFitRow['failure']>['category']> = {
+  width: 'envelope', depth: 'envelope', outline: 'envelope', boundary: 'envelope', overlap: 'envelope',
+  height: 'height', stories: 'height', alley: 'alley', driveway: 'frontage', parking: 'access', walk: 'access',
+};
+
+/** How near a refused home came, nearest first: a home a few inches too wide leads, one that needs an alley the plan
+ *  does not have comes last. For the order of the homes that do not fit a lot. */
+export function refusalRank(row: CatalogFitRow): number {
+  const check = row.result?.check;
+  if (!check) return row.status === 'other-typology' ? 5000 : 4000;
+  if (check.kind === 'outline') return 0;
+  if (check.kind === 'width' || check.kind === 'depth') return 1 + Math.max(0, (check.needFt ?? 0) - (check.haveFt ?? 0));
+  return check.kind === 'alley' ? 3000 : check.kind === 'height' || check.kind === 'stories' ? 2000 : 1000;
+}
+
+/** The first clause of a fit reason, for a list badge. A decimal point does not end a clause ("50.9 ft wide"). */
 export function shortReason(reason: string | undefined): string {
   if (!reason) return 'does not fit';
-  const first = reason.split(/[;:.]/)[0]!.trim();
+  const first = reason.split(/[;:]|\.(?=\s|$)/)[0]!.trim();
   return first.length > 46 ? `${first.slice(0, 44)}…` : first;
 }
 

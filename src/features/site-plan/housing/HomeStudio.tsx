@@ -10,7 +10,7 @@ import { PROVISIONAL_PAD } from './starterHomes';
 import { residentialHomes, type FitResult, type HomePlacement } from './placement';
 import { buildableStockPlans } from './catalogue';
 import { stepHomeDesignIndex } from './homeDesignsGate';
-import { catalogFitRows, compatibleLots, designsForLot, isStudyCatalogCandidate, isVerifiedCatalogCandidate, type CatalogFitRow } from './catalogFit';
+import { catalogFitRows, compatibleLots, designsForLot, isStudyCatalogCandidate, isVerifiedCatalogCandidate, refusalRank, type CatalogFitRow } from './catalogFit';
 import { homeFactCells, homeFacts, homePrice } from './homeFacts';
 import { catalogEvidenceFor, hasVerifiedPlans, isAuthoredDesignExactReady } from './catalogEvidence';
 import { authoredHomeKey, authoredHomeName, authoredHomeRevision, placedHome } from '../scene/homeRenderIdentity';
@@ -278,8 +278,10 @@ export default function HomeStudio({
   }, [diagnosticRows, mode, initialDesignId, currentKey]);
   // The homes that do not fit the lot stay in the same table, under the ones that do, each with its reason. Folded away
   // while something fits; open when nothing does, so an empty lot says why.
+  // The nearest miss leads: the home a few inches too wide before the one that needs an alley this plan does not have.
   const refused = useMemo(
-    () => mode === 'catalog' ? diagnosticRows.filter(r => !rows.includes(r) && (r.status === 'no-fit' || r.status === 'insufficient-data')) : [],
+    () => mode === 'catalog' ? diagnosticRows.filter(r => !rows.includes(r) && (r.status === 'no-fit' || r.status === 'insufficient-data'))
+      .map((r, i) => ({ r, i })).sort((a, b) => refusalRank(a.r) - refusalRank(b.r) || a.i - b.i).map(x => x.r) : [],
     [mode, diagnosticRows, rows],
   );
   const [showRefused, setShowRefused] = useState<boolean | null>(null);

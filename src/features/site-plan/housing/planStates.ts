@@ -168,7 +168,8 @@ export function fitBadge(state: FitState, failure?: FitConstraintFailure | null)
 }
 
 function shortFailureBadge(f: FitConstraintFailure): string {
-  const first = f.message.split(/[;:.]/)[0]!.trim();
+  // a decimal point does not end the clause ("50.9 ft wide")
+  const first = f.message.split(/[;:]|\.(?=\s|$)/)[0]!.trim();
   const base = first.length > 40 ? `${first.slice(0, 38)}…` : first;
   return `${f.category}: ${base}`;
 }
