@@ -151,5 +151,9 @@ describe('homes that overlap homes (0 Delk Ave, 12-10)', () => {
       { homeId: 'b', lot: 'lot 7', action: 'left off', overlapSqFt: 540 },
       { homeId: 'c', lot: 'lot 2', action: 'moved', movedFt: 6.2, overlapSqFt: 88 },
     ])).toBe('2 homes left off lots 4 and 7: they overlapped their neighbours by 1,130 and 540 sq ft · 1 home moved 6 ft on lot 2: it overlapped its neighbour by 88 sq ft');
+    // past three homes the line names the lots in order and gives the largest overlap only, so it stays one line
+    expect(homeOverlapNote([12, 4, 30, 7].map((n, i) => (
+      { homeId: `h${n}`, lot: `lot ${n}`, action: 'moved' as const, movedFt: 40 + i, overlapSqFt: 500 + 300 * i }
+    )))).toBe('4 homes moved on lots 4, 7, 12 and 30: they overlapped their neighbours by up to 1,400 sq ft');
   });
 });

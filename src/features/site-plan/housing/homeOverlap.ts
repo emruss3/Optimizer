@@ -49,6 +49,8 @@ const MAX_STEPS = 160;
 const MAX_TRIES = 1500;
 // a home the engine set exactly on a setback line reads a hair inside it after the projection
 const YARD_SLACK_FT = 0.05;
+// how many homes the sheet's line gives a distance and an area for, one by one
+const MAX_ITEMISED = 3;
 
 const sub = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
 const dot = (a: Pt, b: Pt) => a[0] * b[0] + a[1] * b[1];
@@ -181,6 +183,13 @@ export function homeOverlapNote(changes: HomeOverlapChange[]): string {
     const one = c.length === 1;
     // "lot 4", "lots 4 and 7"; a home with no lot drawn for it keeps its own name
     const numbered = c.every(x => /^lot \d+$/.test(x.lot));
+    // The line stays one line. Past MAX_ITEMISED homes a figure for each no longer reads (a 43-lot plan with 21
+    // pairs gave a line of 60 numbers): the lots are named in order, with the largest overlap only.
+    if (c.length > MAX_ITEMISED) {
+      const lots = numbered ? `lots ${list(c.map(x => Number(x.lot.slice(4))).sort((a, b) => a - b).map(String))}` : list(c.map(x => x.lot));
+      const most = Math.round(Math.max(...c.map(x => x.overlapSqFt))).toLocaleString('en-US');
+      return `${c.length} homes ${action === 'moved' ? 'moved on' : 'left off'} ${lots}: they overlapped their neighbours by up to ${most} sq ft`;
+    }
     const where = numbered ? `lot${one ? '' : 's'} ${list(c.map(x => x.lot.slice(4)))}` : list(c.map(x => x.lot));
     const did = action === 'moved'
       ? `moved ${list(c.map(x => String(Math.max(1, Math.round(x.movedFt ?? 0)))))} ft on ${where}`
