@@ -19,6 +19,7 @@ import { FT } from './shots';
 import { STORY_ASSUMPTIONS } from '../scene/heights';
 import { GROUND } from './groundLayers';
 import { designStreets, stationIndex, STREET_STANDARDS, type StreetProfile } from './streetDesign';
+import { gradePublicStreets } from './streetGrading';
 import { earthworkTakeoff, type Earthwork } from './streetProfileReport';
 
 /** How far past the sampled grid the ground eases to one level, metres. */
@@ -804,6 +805,9 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
     ...(data.parcelRing && data.parcelRing.length >= 3 ? { site: asRing(data.parcelRing) } : {}),
     keepOut: data.polygons.filter(q => !q.building && q.hazard).map(q => asRing(q.polygon[0] ?? [])).filter(r => r.length >= 3),
   };
+  // the mapped streets on a graded profile before anything else stands on the ground (streetGrading): every later step,
+  // the frontage tie, the walks and the drawing, works on it (owner, 12-09: "We need all streets and sidewalks to be graded")
+  const survey = data.roads?.length ? gradePublicStreets(data.terrain, data.roads, limits.site) : data.terrain;
   const footprints = new Map<string, Array<[number, number]>>();
   for (const slab of data.slabs) {
     if (slab.part === 'detail') continue;
@@ -842,13 +846,13 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
     const isDrive = (q: { kind?: string }) => q.kind === 'driveway' || q.kind === 'drive';
     const others = data.polygons.filter(q => graded(q) && !['street', 'alley', 'road'].includes(q.kind ?? '') && !isDrive(q)).map(ring).filter(r => r.length >= 3);
     const drives = data.polygons.filter(q => graded(q) && isDrive(q)).map(ring).filter(r => r.length >= 3);
-    return balanced(data, limits, offset => gradeDesigned(data.terrain!, buildings, streets, others, lines, STREET_STANDARDS, engine, drives, limits, offset, streetHoles, publicWalks));
+    return balanced(data, limits, offset => gradeDesigned(survey, buildings, streets, others, lines, STREET_STANDARDS, engine, drives, limits, offset, streetHoles, publicWalks));
   }
   // MF surface parking generally has no designed street centerlines. Its
   // mapped public frontage still receives a distinct concept driveway tie.
   const aprons = data.vehicleAccessBreak ? [] : (data.polygons ?? []).flatMap(p => p.id && p.ramp?.toward
     ? [{ id: p.id, mouth: p.ramp.mouth, lengthM: p.ramp.lengthM, toward: p.ramp.toward }] : []);
-  return balanced(data, limits, offset => gradeSite(data.terrain!, buildings, paved, data.structures ?? [], engine, limits, offset,
+  return balanced(data, limits, offset => gradeSite(survey, buildings, paved, data.structures ?? [], engine, limits, offset,
     aprons.length ? { roads: data.roads ?? [], aprons,
       driveRings: data.polygons.filter(p => !p.ramp && !p.building && (p.kind === 'drive' || p.kind === 'driveway' || p.kind === 'parking-aisle')).map(ring)
     } : undefined, data.entrySite));
