@@ -1,4 +1,3 @@
-import { findHome } from '../housing/originalDesigns';
 import { floorBase, roofHeight } from '../housing/drawings';
 import type { Polygon, MultiPolygon } from 'geojson';
 import type { Element } from '../../../engine/types';
@@ -11,7 +10,7 @@ import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
 import { isEntryRouteKind } from './entryRoute';
 import { poolSeating } from '../ui/architecture/pool';
 import { assessPools, poolReserved, poolWaterSf } from '../ui/architecture/poolPlanning';
-import { homeMirrorValue, resolveHomeRender, resolvePlacedPortfolioMeasurement } from './homeRenderIdentity';
+import { homeMirrorValue, placedHome, resolveHomeRender, resolvePlacedPortfolioMeasurement } from './homeRenderIdentity';
 import type {
   BuildingDisplay, DrawingScene, FeatureRole, FrameCheck, SceneBuilding, SceneFeature, SceneIdentity,
   ScenePolygons, Sourced, StyleRole,
@@ -327,7 +326,8 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
       continue;
     }
     const use = buildingUse(el);
-    const authored = findHome(p.housingDesignId);
+    // the release on the lot, by id and revision (placedHome)
+    const authored = placedHome(p)?.design;
     if (authored) base.provenance = { ...base.provenance, generator: 'Original home design' };
     const small = use === 'house' || use === 'townhome';
     const tag = use === 'house' ? `H${++houses}` : use === 'townhome' ? `T${++towns}` : letterTag(letters++);

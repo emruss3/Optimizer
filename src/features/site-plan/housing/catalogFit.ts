@@ -20,7 +20,7 @@ import {
   MATURITY_LABEL,
 } from './planStates';
 import { isAuthoredDesignExactReady } from './catalogEvidence';
-import { authoredHomeModelFingerprint } from '../scene/homeRenderIdentity';
+import { authoredHomeKey, authoredHomeModelFingerprint, placedHome } from '../scene/homeRenderIdentity';
 
 export type CatalogFitStatus = 'fits' | 'no-fit' | 'other-typology' | 'no-lot' | 'insufficient-data';
 
@@ -51,6 +51,8 @@ export interface CatalogFitOptions {
   governingRulesLoaded?: boolean;
   /** Optional code governing a known project, e.g. the controlling SP. */
   governingRuleLabel?: string;
+  /** The height limit in stories, where the district states one: the same screen the starter applies. */
+  maxStories?: number | null | undefined;
 }
 
 export const isVerifiedCatalogCandidate = (row: CatalogFitRow): boolean => {
@@ -61,6 +63,19 @@ export const isVerifiedCatalogCandidate = (row: CatalogFitRow): boolean => {
 
 export const isStudyCatalogCandidate = (row: CatalogFitRow): boolean =>
   row.status === 'fits' && Boolean(row.result?.placement);
+
+/**
+ * The designs a lot's list is built from: the catalogue's, with the home standing on the lot first, as the release that
+ * stands there (owner, 12-10: "Look at the function of the single-family home selection and UI/UX -- it feels very
+ * clunky"). 2400 W Heiman St: 20 of the 38 homes the app had placed were refused by their own lot's list, 16 of them
+ * because the list tested the catalogue's current release under the same id, a different house.
+ */
+export function designsForLot(designs: readonly HomeDesign[], house: Element | null | undefined): HomeDesign[] {
+  const own = placedHome(house?.properties)?.design;
+  if (!own || !designs.some(d => d.id === own.id)) return [...designs];
+  const key = authoredHomeKey(own);
+  return [designs.find(d => authoredHomeKey(d) === key) ?? own, ...designs.filter(d => authoredHomeKey(d) !== key)];
+}
 
 /** Every design, fitted to the lot, fits first; within a status the catalogue's own order is kept. */
 export function catalogFitRows(
@@ -108,7 +123,7 @@ export function catalogFitRows(
         i,
       };
     }
-    const result = placeHome(design, house, base, siteBoundary, maxHeightFt);
+    const result = placeHome(design, house, base, siteBoundary, maxHeightFt, opts?.maxStories);
     if (result.placement) {
       const e = result.placement.evidence;
       const lotEvidenceComplete = Boolean(e?.setbacksRecorded && e.frontageRecorded && e.heightRecorded && e.siteBoundaryChecked);

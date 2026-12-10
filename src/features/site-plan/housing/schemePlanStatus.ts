@@ -7,6 +7,7 @@ import { detachedHouses, parentLotOf } from './eligibility';
 import { residentialHomes } from './placement';
 import { placementStateFromHouse, type PlacementState } from './planStates';
 import { HOME_DESIGNS } from './originalDesigns';
+import { placedHome } from '../scene/homeRenderIdentity';
 import { housingDesignById } from './catalogue';
 
 export interface LotPlanStatus {
@@ -58,7 +59,8 @@ export function schemePlanStatus(elements: Element[]): SchemePlanCounts {
     const placement = placementStateFromHouse(p);
     const selected = isSelectedPlacement(p);
     const designId = typeof p.housingDesignId === 'string' ? p.housingDesignId : null;
-    const concept = designId ? HOME_DESIGNS.find((d) => d.id === designId) : undefined;
+    // the release on the lot, by id and revision: its name is the one the schedule, 3D and pricing use (placedHome)
+    const concept = placedHome(p);
     const stock = designId && !concept ? housingDesignById(designId) : undefined;
     const matchPlan =
       typeof p.housePlan === 'string'

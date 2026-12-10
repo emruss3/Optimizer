@@ -21,8 +21,10 @@ describe('mixed neighborhood batch', () => {
     fireEvent(panel, new Event('toggle', { bubbles: true }));
     const lotSelect = screen.getByLabelText('Lot for mixed batch');
     fireEvent.change(lotSelect, { target: { value: 'sfv1-pad-1' } });
-    expect(screen.getByText('No verified plans are available for this lot.')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Placement mode'), { target: { value: 'study' } });
+    // no plan is source-verified, so the editor opens on the homes that fit and does not offer the empty verified mode
+    expect(screen.queryByText('No verified plans are available for this lot.')).toBeNull();
+    expect((screen.getByLabelText('Placement mode') as HTMLSelectElement).value).toBe('study');
+    expect(within(screen.getByLabelText('Placement mode')).queryByText('Verified plans only')).toBeNull();
     const select = screen.getByLabelText('Compatible design');
     const available = () => within(select).getAllByRole('option').slice(1).map(e => (e as HTMLOptionElement).value);
     // the lots where a Middle Tennessee or West Heiman home fits (only those are offered, owner 12-07)

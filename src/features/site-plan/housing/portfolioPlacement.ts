@@ -559,6 +559,10 @@ export const WARWICK_V6: HomeDesign = {
     sha256: '3890fada285c22a2122bc326e6022d269ea0f4cf6188407fcb19c004a5337af0',
   },
 };
+/** What revision 7 of the Belmont model is called wherever it stands on a lot. The catalogue's Belmont Terrace is now
+ *  revision 8, a three-story, five-bedroom house; revision 7 is the two-story compact home the starter keeps for narrow
+ *  lots. They share one design id, so the name follows the revision (scene/homeRenderIdentity authoredHomeName). */
+export const COMPACT_TERRACE_NAME = 'Compact Terrace (two-story)';
 export const BELMONT_V7: HomeDesign = {
   ...BELMONT_V6,
   modelRevision: '7',

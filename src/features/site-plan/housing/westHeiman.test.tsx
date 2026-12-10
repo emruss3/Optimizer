@@ -208,13 +208,13 @@ describe('Buildable plans: the whole catalogue, fit per lot, one target (handoff
     expect(placeHome(WEST_HEIMAN_DESIGNS[0]!, house, [...base, noBuild]).placement).toBeUndefined();
   });
 
-  it('opens verified-only on one target lot and reveals geometry-clear concepts only after opt-in', () => {
+  it('opens on the homes that fit the target lot, not on the verified list that has no plan (owner, 12-10: "it feels very clunky")', () => {
     const elements = plan();
     render(<HomeStudio elements={elements} selected="test-pad-2" stockPlans={[]} onPreview={() => undefined} onClose={() => undefined} />);
-    expect(screen.getByTestId('home-tab-verified').getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByTestId('home-no-verified')).toBeTruthy();
-    expect(screen.queryByTestId('home-design-tn-west-heiman-b2-study-v1')).toBeNull();
-    fireEvent.click(screen.getByTestId('home-tab-catalog'));
+    // no plan is source-verified yet: the empty "Plans that fit" tab is not offered, and the panel opens on concept studies
+    expect(screen.queryByTestId('home-tab-verified')).toBeNull();
+    expect(screen.queryByTestId('home-no-verified')).toBeNull();
+    expect(screen.getByTestId('home-tab-catalog').getAttribute('aria-selected')).toBe('true');
     expect(screen.getAllByLabelText('Target house lot')).toHaveLength(1);
     expect((screen.getByTestId('home-target-lot') as HTMLSelectElement).value).toBe('test-pad-2');
     expect(screen.getByTestId('home-design-tn-west-heiman-b2-study-v1').getAttribute('data-fit')).toBe('fits');
@@ -291,7 +291,7 @@ describe('Buildable plans: the whole catalogue, fit per lot, one target (handoff
     const elements = plan();
     render(<HomeStudio elements={elements} selected="test-pad-1" stockPlans={[]} projectDesignIds={WEST_HEIMAN_IDS} projectName="QA fixture"
       onPreview={() => undefined} onClose={() => undefined} />);
-    expect(screen.getByTestId('home-tab-verified').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('home-tab-catalog').getAttribute('aria-selected')).toBe('true');
     fireEvent.click(screen.getByTestId('home-tab-mine'));
     expect(screen.getByTestId('home-target-fits').textContent).toBe('3 of 3 clear modeled geometry');
     expect(screen.queryByTestId('home-concept-apply')).toBeNull();

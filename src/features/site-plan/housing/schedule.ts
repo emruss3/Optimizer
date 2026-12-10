@@ -7,8 +7,7 @@
 import type { Element } from '../../../engine/types';
 import { housingDesignById } from './catalogue';
 import { detachedHouses, parentLotOf } from './eligibility';
-import { resolvePlacedPortfolioMeasurement } from '../scene/homeRenderIdentity';
-import { HOME_DESIGNS } from './originalDesigns';
+import { placedHome, resolvePlacedPortfolioMeasurement } from '../scene/homeRenderIdentity';
 import { PROVISIONAL_PAD } from './starterHomes';
 
 export interface HomeRow {
@@ -40,9 +39,11 @@ export function homesSchedule(elements: Element[]): { rows: HomeRow[]; totals: D
   const rows: HomeRow[] = detachedHouses(elements).map(h => {
     const p = h.properties ?? {};
     const id = typeof p.housingDesignId === 'string' && p.housingPlacementStatus === 'placed' ? p.housingDesignId : null;
-    const concept = id ? HOME_DESIGNS.find(d => d.id === id) : undefined;
+    // the release standing on the lot, by id and revision (placedHome): the id alone named a different house
+    const home = id ? placedHome(p) : null;
+    const concept = home?.design;
     const stock = id && !concept ? housingDesignById(id) : undefined;
-    const design = concept ? p.housingAssignmentSource === 'starter' ? `${concept.name} (starter concept)` : `${concept.name} (concept)` : stock ? stock.planNumber : PROVISIONAL_PAD;
+    const design = home ? p.housingAssignmentSource === 'starter' ? `${home.name} (starter concept)` : `${home.name} (concept)` : stock ? stock.planNumber : PROVISIONAL_PAD;
     const kind: HomeRow['kind'] = concept ? 'concept' : stock ? 'stock' : 'engine';
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
     const measured = concept?.exteriorAsset ? resolvePlacedPortfolioMeasurement(p) : null;
