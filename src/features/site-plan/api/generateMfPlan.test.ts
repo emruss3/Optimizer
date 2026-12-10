@@ -9,8 +9,7 @@ import {
   LEVELING_MAX_REQUESTS,
   generateThSitePlan,
   type MfPlanResponse,
-  explainStallCounts, parkingStatusOf,
-} from './generateMfPlan';
+  explainStallCounts, parkingStatusOf, mfPlanFailureCause, planFailureCause } from './generateMfPlan';
 
 const rpcMock = vi.fn();
 const invokeMock = vi.fn();
@@ -338,6 +337,26 @@ describe('generateMfSitePlanV2 past the 20 s limit', () => {
     rpcMock.mockResolvedValue({ data: null, error: { message: '500' } });
     expect(await generateMfSitePlanV2(659512, 'ctx-9')).toBeNull();
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('a failed plan says why (multifamily audit, 12-10: every failure read "transport failure")', () => {
+  it('names a busy engine, a plan out of time, an engine error and a refusal; a silent failure stays a transport failure', async () => {
+    expect(planFailureCause({ code: 'ENGINE_BUSY', message: 'x' })).toMatch(/busy with other plans/);
+    expect(planFailureCause({ code: '57014', message: 'canceling statement due to statement timeout' })).toMatch(/longer than the engine allows/);
+    expect(planFailureCause({ code: '22012', message: 'division by zero' })).toBe('The plan engine reported an error: division by zero.');
+    expect(planFailureCause({ code: '42501', message: 'permission denied for function x' })).toMatch(/refused the request/);
+    expect(planFailureCause({ message: '500' })).toBe('The massing service did not respond (transport failure).');
+  });
+
+  it('keeps the cause of the last failed call and clears it when a plan arrives', async () => {
+    rpcMock.mockReset(); invokeMock.mockReset();
+    rpcMock.mockResolvedValueOnce({ data: null, error: { code: 'P0001', message: 'no buildable area' } });
+    expect(await generateMfSitePlanV2(1, 'ctx-1', {})).toBeNull();
+    expect(mfPlanFailureCause()).toBe('The plan engine reported an error: no buildable area.');
+    rpcMock.mockResolvedValueOnce({ data: { parcel_ogc_fid: 1, context_id: 'ctx-1' }, error: null });
+    expect(await generateMfSitePlanV2(1, 'ctx-1', {})).not.toBeNull();
+    expect(mfPlanFailureCause()).toBeNull();
   });
 });
 
