@@ -8,11 +8,14 @@ from xml.etree import ElementTree as ET
 import bpy
 from mathutils import Vector
 from mathutils.geometry import intersect_point_line
+from mathutils.bvhtree import BVHTree
 import math
 
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 from wall_join import miter_slopes,unit,outward
+from interior import wall_point
+from fitout import axes, components, basin_rects, to_world
 sys.path.insert(0,str(HERE.parent/'gladeview-source'))
 from verify_ifc import check
 
@@ -23,8 +26,8 @@ ifc=check(out/'model.ifc',d,roof)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(out/'model.glb'))
 meshes={ob.name:[ob.matrix_world@v.co/.3048 for v in ob.data.vertices] for ob in bpy.context.scene.objects if ob.type=='MESH'}
-sheets=[{e.get('data-opening'):e for e in ET.parse(out/f'{f["id"]}-plan.svg').iter() if e.get('data-opening')}
-        for f in d['levels']]
+xml=[ET.parse(out/f'{f["id"]}-plan.svg') for f in d['levels']]
+sheets=[{e.get('data-opening'):e for e in tree.iter() if e.get('data-opening')} for tree in xml]
 registered=[]
 for k,level in enumerate(d['levels']):
     verts=meshes[f'L{k}:slab']
@@ -46,6 +49,8 @@ for k,level in enumerate(d['levels']):
 checked=0
 panes=0
 centers=[]
+source_sashes={}
+arched_entries={}
 for w in d['elevations']:
     start=Vector((*w['a'],0))
     u=(Vector((*w['b'],0))-start).normalized()
@@ -57,7 +62,8 @@ for w in d['elevations']:
         for i,k in enumerate((s,t),1):
             p=start+u*k
             assert abs(p.x-float(el.get(f'x{i}')))<.00002 and abs(p.y+float(el.get(f'y{i}')))<.00002
-        walls=[vertices for name,vertices in meshes.items() if name.startswith(f'L{w["story"]}:wall:{w["wall"]}:')]
+        walls=[vertices for name,vertices in meshes.items() if name.startswith(f'L{w["story"]}:wall:{w["wall"]}:')
+               and ':arch-shoulder:' not in name]
         assert walls
         for v in walls:
             a,b=min((p-start).dot(u) for p in v),max((p-start).dot(u) for p in v)
@@ -66,9 +72,25 @@ for w in d['elevations']:
             cross=Vector((-u.y,u.x,0))
             assert abs(max((p-start).dot(cross) for p in v)-min((p-start).dot(cross) for p in v)-d['wallFt'])<.001
         assert any(name.startswith(oid+':casing') for name in meshes)
+        if o.get('archProfile'):
+            casing=[v for n,v in meshes.items() if n.startswith(oid+':casing-arch:')]
+            assert len(casing)==len(o['archProfile'])-1 and oid+':door-head-glass' in meshes
+            assert len([v for n,v in meshes.items() if f':arch-shoulder:{oid}:' in n])==len(casing)
+            for q,H in o['archProfile']:
+                assert any(abs((p-start).dot(u)-q)<.002 and abs(p.z-(z+H))<.002 for vv in casing for p in vv)
+            arched_entries[o['label']]=len(casing)
         if o['kind']=='window':
             lights=[v for name,v in meshes.items() if name.startswith(oid+':lite:')]
-            assert len(lights)==o['cols']*o['rows'], oid
+            if 'liteLayout' in o:
+                assert len(lights)==len(o['liteLayout']), oid
+                for S,c,r,x0,x1,z0,z1 in o['liteLayout']:
+                    P=meshes[f'{oid}:lite:{S}-{c}-{r}']
+                    extent=(min((p-start).dot(u) for p in P),max((p-start).dot(u) for p in P),
+                            min(p.z for p in P),max(p.z for p in P))
+                    assert max(abs(x-y) for x,y in zip(extent,(s+x0,s+x1,z+z0,z+z1)))<.002, oid
+                source_sashes[o['label']]=[len(o['sashes']),len(lights)]
+            else:
+                assert len(lights)==o['cols']*o['rows'], oid
             for light in lights:
                 assert all(s-.001 <= (p-start).dot(u) <= t+.001 and z-.001 <= p.z <= Z+.001 for p in light), oid
             balance=abs((min((p-start).dot(u) for v in lights for p in v)
@@ -78,6 +100,109 @@ for w in d['elevations']:
             panes+=len(lights)
         checked+=1
 assert checked==sum(map(len,sheets))==ifc['hostedOpenings']
+interior_audit={}
+if detail:=d.get('interior'):
+    def tree(names):
+        vertices=[];polys=[]
+        for name in names:
+            ob=bpy.data.objects[name]
+            start=len(vertices)
+            vertices.extend(meshes[name])
+            polys.extend([start+k for k in p.vertices] for p in ob.data.polygons)
+        assert vertices and polys, names
+        return BVHTree.FromPolygons(vertices,polys)
+    def hits(bvh,origin,direction,distance):
+        return bvh.ray_cast(Vector(origin),Vector(direction),distance)[0] is not None
+    def tagged(sheet,attr):
+        return {o.get(attr) for o in sheet.iter() if o.get(attr)}
+    target=tree(['L1:slab'])
+    x,y,X,Y=detail['stairs']['upperVoidFt']
+    z=d['levels'][1]['baseFt']
+    probes=0
+    for i in range(12):
+        for k in range(22):
+            p=(x+(X-x)*(i+.5)/12,y+(Y-y)*(k+.5)/22,z+.3)
+            assert not hits(target,p,(0,0,-1),d['slabFt']+.7),'Upper slab blocks intended stair void'
+            probes+=1
+    assert hits(target,(X+.20,(y+Y)/2,z+.3),(0,0,-1),d['slabFt']+.7),'Adjacent floor missing'
+    names=[k for k in meshes if k.startswith('I-main-stair:T')]
+    treads=detail['stairs']['treads']
+    assert len(names)==len(treads)
+    for node in treads:
+        v=meshes['I-main-stair:'+node['id']]
+        assert abs(max(p.z for p in v)-node['topFt'])<.001
+        assert all(any(math.hypot(p.x-x,p.y-y)<.001 for p in v) for x,y in node['ring'])
+    interior_audit={'stairs':len(treads), 'clearUpperSlabProbes':probes,'floorPlans':[]}
+    for idx,floor in enumerate(detail['floors']):
+        sheet=xml[idx]
+        assert tagged(sheet,'data-tread')=={t['id'] for t in treads}
+        doors=floor['doors']
+        assert tagged(sheet,'data-interior-door')=={d1['id'] for d1 in doors}
+        assert tagged(sheet,'data-fixture')=={o['id'] for o in floor['fixtures']}
+        assert tagged(sheet,'data-room')==set(floor['rooms'])
+        fixture_checks=0
+        fitout_checks=Counter()
+        by_id={o['id']:o for o in floor['fixtures']}
+        base=d['levels'][idx]['baseFt']
+        for o in floor['fixtures']:
+            prefix='I-'+o['id']+':'
+            nn=[key for key in meshes if key.startswith(prefix)]
+            vv=[v for name in nn for v in meshes[name]]
+            assert vv, o['id']
+            x,y,X,Y=o['rect']
+            assert all(x-.002<=v.x<=X+.002 and y-.002<=v.y<=Y+.002 for v in vv), o['id']
+            if parts:=components(o,by_id):
+                assert {prefix+part for part,mat,sect in parts}==set(nn),o['id']
+                fitout_checks[o['type']]+=1
+            h=o['heightFt']
+            if o['type'] in ('sink','vanity'):
+                host=o.get('host')
+                solid=tree(nn+([k for k in meshes if k.startswith('I-'+host+':')] if host else []))
+                for x,X,y,Y in basin_rects(o):
+                    pos=(*to_world(o,(x+X)/2,(y+Y)/2),base+h+.10)
+                    assert not hits(solid,pos,(0,0,-1),.19),f'{o["id"]} has a blocked basin'
+                    assert hits(solid,pos,(0,0,-1),.52),f'{o["id"]} has no basin floor'
+                    fitout_checks['openBasin']+=1
+            if o['type']=='fireplace':
+                w,d1=axes(o)
+                p=to_world(o,w/2,.12*d1);q=to_world(o,w/2,.90*d1)
+                ray=Vector((q[0]-p[0],q[1]-p[1],0)).normalized()
+                solid=tree(nn)
+                assert not hits(solid,(*p,base+1.1),ray,.62*d1),f'{o["id"]} has a blocked firebox'
+                assert hits(solid,(*p,base+1.1),ray,.80*d1),f'{o["id"]} lacks a liner'
+                fitout_checks['openFirebox']+=1
+            fixture_checks+=1
+        for door in doors:
+            w=floor['walls'][door['host']]
+            family='I-'+w['id']+':'
+            bvh=tree([k for k in meshes if k.startswith(family)])
+            t=door['stationFt']+door['widthFt']/2
+            ox,oy=wall_point(w,t,-1)
+            qx,qy=wall_point(w,t,0)
+            direction=(qx-ox,qy-oy,0)
+            assert not hits(bvh,(ox,oy,w['baseFt']+3),direction,2),door['id']
+            assert hits(bvh,(ox,oy,w['baseFt']+door['heightFt']+.12),direction,2),door['id']
+            assert sum(k.startswith('I-'+door['id']+':leaf-') for k in meshes)=={
+                'single':1,'double':2,'bifold':4}[door['operation']],door['id']
+        dims={}
+        for rid,room in floor['rooms'].items():
+            if 'dimensionFaces' not in room:
+                continue
+            for ix,pair in enumerate(room['dimensionFaces']):
+                for station,offset,host in pair:
+                    if host=='envelope':
+                        matches=[w for w in d['elevations'] if w['story']==idx and
+                                 abs(w['a'][ix]-station)<.001 and abs(w['b'][ix]-station)<.001]
+                        assert matches, (rid,station)
+                        prefixes=[f'L{idx}:wall:{w["wall"]}:' for w in matches]
+                    else:
+                        prefixes=['I-'+host+':']
+                    vv=[v for name in meshes if any(name.startswith(p) for p in prefixes) for v in meshes[name]]
+                    assert any(abs(p[ix]-station-offset)<.001 for p in vv), (rid,station,offset)
+            dims[rid]=[round(nn,4) for nn in room['dimensionsFt']]
+        interior_audit['floorPlans'].append({'level':idx,'spaces':len(floor['rooms']),
+            'fixtures':fixture_checks,'verifiedFitout':dict(fitout_checks),'clearHostedDoorways':len(doors),
+            'dimensionedFromExportedWallFacesFt':dims})
 def on_roof_edge(name,p):
     obj=bpy.data.objects[name]
     vv=meshes[name]
@@ -94,8 +219,9 @@ for interface in roof:
     for pt in interface['edge']:
         p=Vector(pt)
         assert on_roof_edge(interface['roof'],p)
-        # Fascia ends straddle each eave point. Soffit starts immediately below.
-        assert min((v-p).length for v in meshes[interface['fascia']])<.08
+        # The edge passes through the fascia's actual end segment, not its corner.
+        # Measuring to a corner incorrectly rejects a sound wider cornice profile.
+        assert on_roof_edge(interface['fascia'],p), interface['fascia']
         p.z-=.22
         assert min((v-p).length for v in meshes[interface['soffit']])<.002
     aa,bb=interface['bearing']
@@ -169,4 +295,6 @@ if d.get('miterWallCorners'):
     'miteredPlanWallCorners':mitered,'maxWindowStationDeviationFt':round(max(centers,default=0),6),
     'buriedTrimRemovedFt':round(sum(r['lengthFt']-r['exposedFt'] for r in joins['runs']),3),
     'assumptions':d['notes'],'visualParity':'not scored by geometry checks',
+    'sourceSashAssemblies':source_sashes,'sourceArchedEntries':arched_entries,
+    **({'interiorChecks':interior_audit} if interior_audit else {}),
 },indent=2)+'\n')

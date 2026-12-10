@@ -1,0 +1,2613 @@
+{
+  "project": "Molene #2863 / Publisher finish",
+  "sourceFiles": {
+    "exterior": "molene-front.jpg",
+    "main": "molene-main.jpg",
+    "upper": "molene-upper.jpg",
+    "rearElevation": "molene-rear.jpg"
+  },
+  "sources": {
+    "exterior": "f8c386ba01e6110e4db24122e2baee5e387a5fccdf3afef7d00e671376012147",
+    "main": "cd18ca770c50242bc3134ebdcbffbdbc052c787173c58a0982116332540974d3",
+    "upper": "460dcf491dd351d12acb2276bf0749cbda65ecd98cacbfe2d620cb6231e614d8",
+    "rearElevation": "47611b69c5f9266e431dc7903558976026fbdbcb9c88b1a8e1b60d592da5b47e"
+  },
+  "publishedEnvelopeFt": [
+    30,
+    36
+  ],
+  "publishedLivingSf": 1687,
+  "miterWallCorners": true,
+  "clipRoofEnvelope": true,
+  "gradeFt": -0.35,
+  "masonryReturns": true,
+  "gableFinish": "stucco",
+  "slabEdgeFinish": "stucco",
+  "woodlandPresentation": true,
+  "secondaryEyeHeightRender": false,
+  "materials": {
+    "siding": [
+      120,
+      103,
+      94
+    ],
+    "trim": [
+      243,
+      239,
+      223
+    ],
+    "roof": [
+      48,
+      53,
+      58
+    ],
+    "brick": [
+      139,
+      75,
+      58
+    ],
+    "shutter": [
+      49,
+      54,
+      51
+    ],
+    "joinery": [
+      35,
+      37,
+      33
+    ],
+    "oak": [
+      128,
+      79,
+      47
+    ],
+    "stone": [
+      155,
+      112,
+      94
+    ],
+    "garagePanel": [
+      224,
+      219,
+      202
+    ],
+    "stucco": [
+      222,
+      216,
+      196
+    ],
+    "archTrim": [
+      231,
+      226,
+      210
+    ],
+    "windowFrame": [
+      240,
+      237,
+      222
+    ]
+  },
+  "notes": [
+    "Derived schematic review from public previews, not vendor construction sheets or verified as-built geometry.",
+    "Unshown roof/soffit depths, heights, and stair construction are provisional. Neither a construction issue nor a catalog release.",
+    "Both stock plan levels establish the offset garage, vestibule, front main floor living window and the three upper facade window groups.",
+    "Interior dimensions without printed source anchors are calibrated estimates and labeled approximate.",
+    "Stair elevations, risers and clearance are schematic. No code certification.",
+    "Beyond countable source sashes, exact soffit section thicknesses and less visible side windows remain estimates."
+  ],
+  "placement": {
+    "roof": [
+      -1.0,
+      -1.12,
+      32,
+      38.18
+    ],
+    "entry": [
+      15.35,
+      3
+    ],
+    "garage": {
+      "at": [
+        6.02,
+        0
+      ],
+      "width": 9.1
+    }
+  },
+  "camera": {
+    "locationFt": [
+      37,
+      -65,
+      8.6
+    ],
+    "targetFt": [
+      15,
+      7.5,
+      14.6
+    ],
+    "lensMm": 51
+  },
+  "landscapePlantsFt": [
+    [
+      -1.5,
+      -1.2
+    ],
+    [
+      -0.75,
+      0.35
+    ],
+    [
+      19.75,
+      4.04
+    ],
+    [
+      21.38,
+      3.92
+    ],
+    [
+      22.88,
+      4.06
+    ],
+    [
+      24.75,
+      4.16
+    ],
+    [
+      26.3,
+      3.96
+    ],
+    [
+      28.0,
+      4.1
+    ],
+    [
+      29.45,
+      4.35
+    ],
+    [
+      31.45,
+      7.9
+    ]
+  ],
+  "landscapeSideTrees": [
+    [
+      -11,
+      13,
+      13.3,
+      4.66
+    ],
+    [
+      -14,
+      25,
+      13.6,
+      4.65
+    ],
+    [
+      42,
+      13,
+      11.7,
+      4.5
+    ],
+    [
+      53,
+      28,
+      13.5,
+      4.5
+    ]
+  ],
+  "brickHeads": [],
+  "porch": {
+    "kind": "covered-entry",
+    "x0": 12.2,
+    "x1": 18.4,
+    "y0": 0.4,
+    "y1": 3.04,
+    "deck": -0.09,
+    "eave": 8.25,
+    "ridge": 8.76,
+    "stepX0": 13.4,
+    "stepX1": 17.3,
+    "columns": [],
+    "roofless": true
+  },
+  "entryPortal": {
+    "centerFt": 15.35,
+    "widthFt": 3.56,
+    "pierFt": 0.47,
+    "depthFt": 0.54,
+    "springFt": 6.73,
+    "crownFt": 7.31,
+    "stone": [
+      155,
+      112,
+      94
+    ],
+    "profiled": true,
+    "trimWidthFt": 0.28,
+    "faceYFt": 0.34,
+    "returnYFt": 2.98,
+    "fieldFinish": "stucco",
+    "spandrelToFt": 9.7,
+    "spandrelWidthFt": [
+      12.05,
+      19.05
+    ]
+  },
+  "stair": {
+    "x": 12.2,
+    "y": 10.9,
+    "widthFt": 3.25,
+    "runFt": 10.4
+  },
+  "driveway": {
+    "x0": 1.15,
+    "x1": 10.9,
+    "y0": -26,
+    "y1": 0.02
+  },
+  "chimneys": [
+    {
+      "centerFt": [
+        26.3,
+        18.9
+      ],
+      "sizeFt": [
+        2.9,
+        4.15
+      ],
+      "heightFt": [
+        17.3,
+        32.35
+      ],
+      "finish": "stucco"
+    }
+  ],
+  "roofs": [
+    {
+      "name": "Main transverse roof",
+      "x": [
+        -0.85,
+        30.9
+      ],
+      "y": [
+        5.18,
+        37.0
+      ],
+      "eave": 19.22,
+      "ridge": 30.37,
+      "kind": "crossGable",
+      "story": 1,
+      "insetFt": 0.81,
+      "eaveWalls": {
+        "front": [
+          4
+        ],
+        "rear": [
+          6
+        ]
+      }
+    },
+    {
+      "name": "Left front and rear gable roof",
+      "x": [
+        -0.74,
+        19.96
+      ],
+      "y": [
+        3.6,
+        36.89
+      ],
+      "eave": 19.22,
+      "ridge": 31.666666666666668,
+      "kind": "frontGable",
+      "story": 1,
+      "vent": true,
+      "fillRear": true,
+      "ovalVent": true
+    },
+    {
+      "name": "Recessed entry cross gable roof",
+      "x": [
+        11.38,
+        19.71
+      ],
+      "y": [
+        -0.38,
+        13.89
+      ],
+      "eave": 19.22,
+      "ridge": 26.37,
+      "kind": "frontGable",
+      "story": 1,
+      "frontBearingWall": 2,
+      "fillRear": false
+    },
+    {
+      "name": "Garage entry shed roof",
+      "x": [
+        -0.78,
+        12.1
+      ],
+      "y": [
+        -0.87,
+        4.59
+      ],
+      "eave": 8.5,
+      "ridge": 11.45,
+      "kind": "shed",
+      "story": 0,
+      "sideClosure": "right",
+      "wallTopFt": 8.3,
+      "insetFt": 0.57
+    }
+  ],
+  "levels": [
+    {
+      "id": "main",
+      "baseFt": 0,
+      "wallTopFt": 9.2,
+      "origin": [
+        0,
+        0
+      ],
+      "ftPerPx": 1,
+      "outline": [
+        [
+          0,
+          0
+        ],
+        [
+          12.1,
+          0
+        ],
+        [
+          12.1,
+          -3
+        ],
+        [
+          18.6,
+          -3
+        ],
+        [
+          18.6,
+          -6
+        ],
+        [
+          30,
+          -6
+        ],
+        [
+          30,
+          -36
+        ],
+        [
+          0,
+          -36
+        ]
+      ],
+      "partitions": [
+        [
+          12.1,
+          -0.5,
+          12.1,
+          -20.65
+        ],
+        [
+          0,
+          -20.65,
+          8.25,
+          -20.65
+        ],
+        [
+          10.9,
+          -20.65,
+          12.1,
+          -20.65
+        ],
+        [
+          15.85,
+          -8.25,
+          15.85,
+          -20.75
+        ],
+        [
+          12.1,
+          -8.25,
+          15.85,
+          -8.25
+        ],
+        [
+          18.5,
+          -4,
+          18.5,
+          -6.8
+        ],
+        [
+          0,
+          -26.6,
+          5.9,
+          -26.6
+        ],
+        [
+          5.9,
+          -20.65,
+          5.9,
+          -22.65
+        ],
+        [
+          5.9,
+          -24.9,
+          5.9,
+          -29.0
+        ],
+        [
+          0,
+          -29.5,
+          5.9,
+          -29.5
+        ],
+        [
+          5.9,
+          -29.5,
+          5.9,
+          -35.4
+        ],
+        [
+          19.1,
+          -24.8,
+          29.5,
+          -24.8
+        ],
+        [
+          19.1,
+          -24.8,
+          19.1,
+          -27.05
+        ]
+      ],
+      "labels": [
+        [
+          "Garage 11\u2032 \u00d7 19\u203210\u2033",
+          6.0,
+          -10.5
+        ],
+        [
+          "Vestibule",
+          15.7,
+          -5.65
+        ],
+        [
+          "Living room",
+          22.9,
+          -15.3
+        ],
+        [
+          "Dining",
+          13.05,
+          -26.85
+        ],
+        [
+          "Kitchen",
+          24.9,
+          -31.2
+        ],
+        [
+          "Laundry",
+          3.5,
+          -33.12
+        ],
+        [
+          "Powder",
+          2.5,
+          -22.4
+        ]
+      ],
+      "openings": [
+        [
+          0,
+          1.47,
+          10.57,
+          "door",
+          "Single garage",
+          0,
+          6.94,
+          1,
+          4,
+          "garage"
+        ],
+        [
+          2,
+          13.93,
+          16.77,
+          "door",
+          "Recessed entry door",
+          0,
+          7.12,
+          2,
+          5,
+          "entry"
+        ],
+        [
+          4,
+          21.67,
+          27.56,
+          "window",
+          "Living triple window",
+          2.36,
+          5.49,
+          6,
+          5,
+          "front"
+        ],
+        [
+          5,
+          -22,
+          -20,
+          "window",
+          "Living side window",
+          3.6,
+          3.7,
+          1,
+          3,
+          "front"
+        ],
+        [
+          6,
+          8.2,
+          16.65,
+          "door",
+          "Dining patio assembly",
+          0,
+          7.25,
+          3,
+          5,
+          "glazed"
+        ],
+        [
+          6,
+          23.11,
+          27.2,
+          "window",
+          "Rear kitchen pair",
+          3.05,
+          4.6,
+          2,
+          4,
+          "front"
+        ],
+        [
+          7,
+          -19.94,
+          -16.55,
+          "door",
+          "Garage service door",
+          0,
+          6.8,
+          1,
+          4,
+          "solid"
+        ],
+        [
+          7,
+          -22.86,
+          -21.15,
+          "window",
+          "Powder side light",
+          4.7,
+          2.65,
+          1,
+          2,
+          "front"
+        ],
+        [
+          7,
+          -32.98,
+          -30.95,
+          "window",
+          "Laundry side light",
+          4.1,
+          3.3,
+          1,
+          2,
+          "front"
+        ]
+      ]
+    },
+    {
+      "id": "upper",
+      "baseFt": 9.7,
+      "wallTopFt": 18.48,
+      "origin": [
+        0,
+        0
+      ],
+      "ftPerPx": 1,
+      "outline": [
+        [
+          0,
+          -4.45
+        ],
+        [
+          12.05,
+          -4.45
+        ],
+        [
+          12.05,
+          -0.35
+        ],
+        [
+          19.05,
+          -0.35
+        ],
+        [
+          19.05,
+          -6
+        ],
+        [
+          30,
+          -6
+        ],
+        [
+          30,
+          -36
+        ],
+        [
+          0,
+          -36
+        ]
+      ],
+      "partitions": [
+        [
+          0,
+          -16.15,
+          11.5,
+          -16.15
+        ],
+        [
+          11.5,
+          -16.15,
+          11.5,
+          -20.6
+        ],
+        [
+          0,
+          -18.85,
+          8.6,
+          -18.85
+        ],
+        [
+          8.6,
+          -18.85,
+          8.6,
+          -21.5
+        ],
+        [
+          0,
+          -24.4,
+          11.98,
+          -24.4
+        ],
+        [
+          11.98,
+          -24.4,
+          11.98,
+          -26.45
+        ],
+        [
+          14.2,
+          -27.9,
+          14.2,
+          -36
+        ],
+        [
+          14.2,
+          -27.9,
+          16.47,
+          -27.9
+        ],
+        [
+          16.57,
+          -28.65,
+          16.57,
+          -36
+        ],
+        [
+          16.57,
+          -28.65,
+          19.35,
+          -28.65
+        ],
+        [
+          21.4,
+          -24.4,
+          29.55,
+          -24.4
+        ],
+        [
+          19.05,
+          -5.1,
+          19.05,
+          -7.6
+        ],
+        [
+          19.05,
+          -9.9,
+          19.05,
+          -12.4
+        ],
+        [
+          12.4,
+          -9.65,
+          16.11,
+          -9.65
+        ]
+      ],
+      "labels": [
+        [
+          "Bedroom 2",
+          6.4,
+          -9.8
+        ],
+        [
+          "Bedroom 3",
+          6.25,
+          -30.5
+        ],
+        [
+          "Hall bath",
+          4.0,
+          -22.3
+        ],
+        [
+          "Landing",
+          13.24,
+          -22.1
+        ],
+        [
+          "Primary bedroom",
+          24.0,
+          -15.0
+        ],
+        [
+          "Closet",
+          15.15,
+          -4.7
+        ],
+        [
+          "Primary bath",
+          25.4,
+          -31.9
+        ]
+      ],
+      "openings": [
+        [
+          0,
+          4.28,
+          8.46,
+          "window",
+          "Garage-over bedroom pair",
+          3.24,
+          4.79,
+          2,
+          4,
+          "front"
+        ],
+        [
+          2,
+          14.23,
+          16.49,
+          "window",
+          "Center gable single",
+          3.61,
+          4.53,
+          1,
+          4,
+          "shutters"
+        ],
+        [
+          4,
+          22.27,
+          27.02,
+          "window",
+          "Primary front pair",
+          3.17,
+          4.61,
+          2,
+          4,
+          "front"
+        ],
+        [
+          5,
+          -20.7,
+          -18.7,
+          "window",
+          "Primary side sash",
+          3.45,
+          4.1,
+          1,
+          3,
+          "front"
+        ],
+        [
+          6,
+          9.05,
+          12.92,
+          "window",
+          "Bedroom rear pair",
+          3.05,
+          4.6,
+          2,
+          4,
+          "front"
+        ],
+        [
+          6,
+          23.0,
+          27.0,
+          "window",
+          "Primary bath rear pair",
+          3.05,
+          4.6,
+          2,
+          4,
+          "front"
+        ],
+        [
+          7,
+          -22.66,
+          -20.7,
+          "window",
+          "Hall bath left sash",
+          3.8,
+          3.65,
+          1,
+          3,
+          "front"
+        ]
+      ]
+    }
+  ],
+  "facadeFinishZones": [
+    [
+      0,
+      0,
+      0,
+      12.1,
+      "stucco"
+    ],
+    [
+      0,
+      1,
+      0,
+      3.0,
+      "stucco"
+    ],
+    [
+      0,
+      2,
+      0,
+      6.500000000000002,
+      "stucco"
+    ],
+    [
+      0,
+      3,
+      0,
+      3.0,
+      "stucco"
+    ],
+    [
+      0,
+      4,
+      0,
+      11.399999999999999,
+      "stucco"
+    ],
+    [
+      0,
+      5,
+      0,
+      30.0,
+      "stucco"
+    ],
+    [
+      0,
+      6,
+      0,
+      30.0,
+      "stucco"
+    ],
+    [
+      0,
+      7,
+      0,
+      36.0,
+      "stucco"
+    ],
+    [
+      1,
+      0,
+      0,
+      12.05,
+      "stucco"
+    ],
+    [
+      1,
+      1,
+      0,
+      4.1000000000000005,
+      "stucco"
+    ],
+    [
+      1,
+      2,
+      0,
+      7.0,
+      "stucco"
+    ],
+    [
+      1,
+      3,
+      0,
+      4.1000000000000005,
+      "stucco"
+    ],
+    [
+      1,
+      4,
+      0,
+      10.95,
+      "stucco"
+    ],
+    [
+      1,
+      5,
+      0,
+      31.55,
+      "stucco"
+    ],
+    [
+      1,
+      6,
+      0,
+      30.0,
+      "stucco"
+    ],
+    [
+      1,
+      7,
+      0,
+      31.55,
+      "stucco"
+    ]
+  ],
+  "garageFinish": "raised-panels",
+  "facadeRails": [
+    [
+      22.15,
+      5.9799999999999995,
+      22.15,
+      5.25,
+      12.29,
+      14.91
+    ],
+    [
+      22.15,
+      5.25,
+      27.27,
+      5.25,
+      12.29,
+      14.91
+    ],
+    [
+      27.27,
+      5.25,
+      27.27,
+      5.9799999999999995,
+      12.29,
+      14.91
+    ],
+    [
+      8.17,
+      36.25,
+      8.17,
+      40.86,
+      -0.14,
+      2.75
+    ],
+    [
+      8.17,
+      40.86,
+      9.82,
+      40.86,
+      -0.14,
+      2.75
+    ],
+    [
+      14.11,
+      40.86,
+      17.9,
+      40.86,
+      -0.14,
+      2.75
+    ],
+    [
+      17.9,
+      40.86,
+      17.9,
+      36.25,
+      -0.14,
+      2.75
+    ]
+  ],
+  "detailedFinish": true,
+  "interior": {
+    "floors": [
+      {
+        "walls": [
+          [
+            "garage-east",
+            [
+              11.72,
+              0
+            ],
+            [
+              11.72,
+              20.5533333333333
+            ],
+            0.32
+          ],
+          [
+            "garage-north",
+            [
+              0.15,
+              20.5533333333333
+            ],
+            [
+              11.72,
+              20.5533333333333
+            ],
+            0.32
+          ],
+          [
+            "vest-living",
+            [
+              12.08,
+              8.49
+            ],
+            [
+              18.6,
+              8.49
+            ],
+            0.33
+          ],
+          [
+            "stair-living",
+            [
+              15.78,
+              13.53
+            ],
+            [
+              15.78,
+              20.72
+            ],
+            0.33
+          ],
+          [
+            "stair-closet-back",
+            [
+              12.1,
+              10.28
+            ],
+            [
+              15.62,
+              10.28
+            ],
+            0.33
+          ],
+          [
+            "stair-closet-end",
+            [
+              15.62,
+              8.49
+            ],
+            [
+              15.62,
+              10.28
+            ],
+            0.33
+          ],
+          [
+            "utility-east",
+            [
+              5.72,
+              20.5533333333333
+            ],
+            [
+              5.72,
+              36
+            ],
+            0.33
+          ],
+          [
+            "powder-north",
+            [
+              0,
+              26.13
+            ],
+            [
+              5.72,
+              26.13
+            ],
+            0.33
+          ],
+          [
+            "hall-closet-north",
+            [
+              0,
+              29.82
+            ],
+            [
+              5.72,
+              29.82
+            ],
+            0.33
+          ],
+          [
+            "hall-closet-end",
+            [
+              3.22,
+              26.13
+            ],
+            [
+              3.22,
+              29.82
+            ],
+            0.33
+          ],
+          [
+            "kitchen-living",
+            [
+              18.96,
+              24.7
+            ],
+            [
+              30,
+              24.7
+            ],
+            0.33
+          ]
+        ],
+        "doors": [
+          [
+            "m-garage-entry",
+            "garage-north",
+            8.18,
+            2.85,
+            1,
+            -1,
+            [
+              "garage",
+              "dining"
+            ]
+          ],
+          [
+            "m-vest-living",
+            "vest-living",
+            4.02,
+            2.36,
+            0,
+            1,
+            [
+              "vest",
+              "living"
+            ]
+          ],
+          [
+            "m-entry-closet",
+            "vest-living",
+            0.22,
+            2.75,
+            0,
+            1,
+            [
+              "vest",
+              "m-stair-closet"
+            ]
+          ],
+          [
+            "m-powder",
+            "utility-east",
+            1.65,
+            2.57,
+            1,
+            1,
+            [
+              "dining",
+              "powder"
+            ]
+          ],
+          [
+            "m-laundry",
+            "utility-east",
+            10.14,
+            2.62,
+            0,
+            1,
+            [
+              "dining",
+              "laundry"
+            ]
+          ],
+          [
+            "m-hall-closet",
+            "hall-closet-end",
+            0.4,
+            2.4,
+            1,
+            1,
+            [
+              "dining",
+              "m-closet"
+            ]
+          ],
+          [
+            "m-living-dining",
+            "kitchen-living",
+            0.13,
+            2.79,
+            0,
+            -1,
+            [
+              "living",
+              "dining"
+            ]
+          ]
+        ],
+        "rooms": [
+          [
+            "vest",
+            "Vestibule",
+            [
+              12.27,
+              3.56,
+              18.44,
+              8.32
+            ],
+            "hall"
+          ],
+          [
+            "garage",
+            "Garage",
+            [
+              0.56,
+              0.56,
+              11.56,
+              20.3933333333333
+            ],
+            "garage"
+          ],
+          [
+            "living",
+            "Living room",
+            [
+              16.35,
+              6.57,
+              29.44,
+              24.46
+            ],
+            "living"
+          ],
+          [
+            "dining",
+            "Dining",
+            [
+              6.02,
+              21,
+              18.97,
+              31.4
+            ],
+            "living"
+          ],
+          [
+            "kitchen",
+            "Kitchen",
+            [
+              19.3,
+              25.05,
+              29.44,
+              35.44
+            ],
+            "living"
+          ],
+          [
+            "powder",
+            "Powder",
+            [
+              0.56,
+              20.727,
+              5.56,
+              25.97
+            ],
+            "wet"
+          ],
+          [
+            "laundry",
+            "Laundry",
+            [
+              0.56,
+              30.0,
+              5.56,
+              35.44
+            ],
+            "wet"
+          ],
+          [
+            "m-closet",
+            "Hall closet",
+            [
+              0.56,
+              26.29,
+              3.07,
+              29.44
+            ],
+            "service"
+          ],
+          [
+            "m-stair-closet",
+            "Entry closet",
+            [
+              12.26,
+              8.65,
+              15.38,
+              10.12
+            ],
+            "service"
+          ]
+        ],
+        "fixtures": [
+          [
+            "m-powder-wc",
+            "wc",
+            "powder",
+            [
+              0.66,
+              21.23,
+              2.03,
+              23.31
+            ]
+          ],
+          [
+            "m-powder-sink",
+            "vanity",
+            "powder",
+            [
+              0.66,
+              23.68,
+              2.3,
+              25.44
+            ]
+          ],
+          [
+            "m-washer",
+            "washer",
+            "laundry",
+            [
+              0.66,
+              33.11,
+              2.68,
+              35.35
+            ]
+          ],
+          [
+            "m-dryer",
+            "dryer",
+            "laundry",
+            [
+              2.81,
+              33.11,
+              5.01,
+              35.35
+            ]
+          ],
+          [
+            "m-kitchen-north",
+            "cabinet",
+            "kitchen",
+            [
+              22.35,
+              33.53,
+              29.36,
+              35.32
+            ]
+          ],
+          [
+            "m-kitchen-sink",
+            "sink",
+            "kitchen",
+            [
+              24.05,
+              33.83,
+              26.78,
+              35.19
+            ]
+          ],
+          [
+            "m-kitchen-east",
+            "cabinet",
+            "kitchen",
+            [
+              27.55,
+              26.77,
+              29.36,
+              29.02
+            ]
+          ],
+          [
+            "m-range",
+            "range",
+            "kitchen",
+            [
+              27.45,
+              29.02,
+              29.3,
+              31.63
+            ]
+          ],
+          [
+            "m-kitchen-east-rear",
+            "cabinet",
+            "kitchen",
+            [
+              27.55,
+              31.63,
+              29.36,
+              33.53
+            ]
+          ],
+          [
+            "m-fridge",
+            "fridge",
+            "kitchen",
+            [
+              21.72,
+              24.92,
+              24.15,
+              27.25
+            ]
+          ],
+          [
+            "m-kitchen-peninsula",
+            "island",
+            "kitchen",
+            [
+              19.7,
+              31.41,
+              22.2,
+              35.32
+            ]
+          ],
+          [
+            "m-entry-millwork",
+            "shelf",
+            "m-stair-closet",
+            [
+              12.46,
+              9.65,
+              15.31,
+              10.08
+            ]
+          ],
+          [
+            "m-table",
+            "table",
+            "dining",
+            [
+              10.52,
+              26.25,
+              14.2,
+              31.74
+            ]
+          ],
+          [
+            "m-living-sofa",
+            "sofa",
+            "living",
+            [
+              25.87,
+              8.23,
+              29.1,
+              13.81
+            ]
+          ],
+          [
+            "m-hall-hanging",
+            "shelf",
+            "m-closet",
+            [
+              0.67,
+              26.43,
+              1.45,
+              29.3
+            ]
+          ]
+        ],
+        "openLinks": [
+          [
+            "dining",
+            "kitchen"
+          ]
+        ],
+        "arrival": "vest",
+        "dimensionFaces": {
+          "garage": [
+            [
+              [
+                0,
+                0.56,
+                "envelope"
+              ],
+              [
+                11.72,
+                -0.16,
+                "garage-east"
+              ]
+            ],
+            [
+              [
+                0,
+                0.56,
+                "envelope"
+              ],
+              [
+                20.5533333333333,
+                -0.16,
+                "garage-north"
+              ]
+            ]
+          ]
+        },
+        "outdoors": [
+          [
+            "m-front-porch",
+            "Covered entry",
+            [
+              12.28,
+              0.34,
+              18.24,
+              3.0
+            ],
+            -0.1,
+            []
+          ],
+          [
+            "m-rear-deck",
+            "Rear terrace",
+            [
+              8.05,
+              36,
+              18.05,
+              41
+            ],
+            -0.14,
+            []
+          ]
+        ],
+        "fixtureDetails": {
+          "m-powder-wc": {
+            "approach": "E"
+          },
+          "m-powder-sink": {
+            "approach": "E"
+          },
+          "m-kitchen-north": {
+            "approach": "S"
+          },
+          "m-kitchen-sink": {
+            "approach": "S",
+            "host": "m-kitchen-north",
+            "basins": 2
+          },
+          "m-kitchen-east": {
+            "approach": "W"
+          },
+          "m-range": {
+            "approach": "W"
+          },
+          "m-kitchen-peninsula": {
+            "approach": "E"
+          },
+          "m-entry-millwork": {
+            "approach": "S"
+          },
+          "m-hall-hanging": {
+            "approach": "E"
+          },
+          "m-kitchen-east-rear": {
+            "approach": "W"
+          }
+        },
+        "doorOperations": {
+          "m-hall-closet": "bifold",
+          "m-entry-closet": "bifold"
+        }
+      },
+      {
+        "walls": [
+          [
+            "m-bedroom-front-wall",
+            [
+              0,
+              15.75
+            ],
+            [
+              12.2,
+              15.75
+            ],
+            0.33
+          ],
+          [
+            "m-closet-back",
+            [
+              0,
+              18.7
+            ],
+            [
+              9.32,
+              18.7
+            ],
+            0.33
+          ],
+          [
+            "m-front-closet-side",
+            [
+              9.32,
+              15.75
+            ],
+            [
+              9.32,
+              18.7
+            ],
+            0.33
+          ],
+          [
+            "m-two-stair-wall",
+            [
+              12.2,
+              4.45
+            ],
+            [
+              12.2,
+              20.6
+            ],
+            0.33
+          ],
+          [
+            "m-primary-stair-wall",
+            [
+              15.93,
+              9.02
+            ],
+            [
+              15.93,
+              21.0
+            ],
+            0.33
+          ],
+          [
+            "m-wic-back",
+            [
+              12.2,
+              9.02
+            ],
+            [
+              19.05,
+              9.02
+            ],
+            0.33
+          ],
+          [
+            "m-wic-side",
+            [
+              19.05,
+              4.45
+            ],
+            [
+              19.05,
+              9.02
+            ],
+            0.33
+          ],
+          [
+            "m-hall-bath-end",
+            [
+              8.74,
+              18.7
+            ],
+            [
+              8.74,
+              24.36
+            ],
+            0.33
+          ],
+          [
+            "m-rear-bedroom-wall",
+            [
+              0,
+              24.36
+            ],
+            [
+              13.45,
+              24.36
+            ],
+            0.33
+          ],
+          [
+            "m-rear-closet-left",
+            [
+              13.45,
+              28.4
+            ],
+            [
+              13.45,
+              36
+            ],
+            0.33
+          ],
+          [
+            "m-rear-closet-right",
+            [
+              16.0,
+              28.4
+            ],
+            [
+              16,
+              36
+            ],
+            0.33
+          ],
+          [
+            "m-rear-closet-entry",
+            [
+              13.45,
+              28.4
+            ],
+            [
+              16,
+              28.4
+            ],
+            0.33
+          ],
+          [
+            "m-bath-front",
+            [
+              20.7,
+              23.85
+            ],
+            [
+              30,
+              23.85
+            ],
+            0.33
+          ],
+          [
+            "m-primary-entry-diagonal",
+            [
+              15.93,
+              21.0
+            ],
+            [
+              20.7,
+              23.85
+            ],
+            0.33
+          ],
+          [
+            "m-bath-diagonal",
+            [
+              20.7,
+              23.85
+            ],
+            [
+              16,
+              28.4
+            ],
+            0.33
+          ]
+        ],
+        "doors": [
+          [
+            "m-bed-two-door",
+            "m-bedroom-front-wall",
+            9.45,
+            2.62,
+            1,
+            -1,
+            [
+              "up-landing",
+              "m-bed-two"
+            ]
+          ],
+          [
+            "m-bed-closet-door",
+            "m-bedroom-front-wall",
+            2.02,
+            5.0,
+            0,
+            1,
+            [
+              "m-bed-two",
+              "m-bed-closet"
+            ]
+          ],
+          [
+            "m-bed-three-door",
+            "m-rear-bedroom-wall",
+            10.01,
+            2.78,
+            0,
+            1,
+            [
+              "up-landing",
+              "m-bed-three"
+            ]
+          ],
+          [
+            "m-wic-door",
+            "m-wic-side",
+            1.28,
+            2.71,
+            1,
+            1,
+            [
+              "m-primary",
+              "m-wic"
+            ]
+          ],
+          [
+            "m-bath-door",
+            "m-hall-bath-end",
+            2.53,
+            2.63,
+            0,
+            1,
+            [
+              "up-landing",
+              "m-hall-bath"
+            ]
+          ],
+          [
+            "m-primary-door",
+            "m-primary-entry-diagonal",
+            2.22,
+            2.88,
+            1,
+            -1,
+            [
+              "up-landing",
+              "m-primary"
+            ]
+          ],
+          [
+            "m-ensuite-door",
+            "m-bath-diagonal",
+            1.72,
+            3.04,
+            0,
+            -1,
+            [
+              "up-landing",
+              "m-primary-bath"
+            ]
+          ],
+          [
+            "m-rear-closet-door",
+            "m-rear-closet-left",
+            1.05,
+            4.4,
+            1,
+            1,
+            [
+              "m-bed-three",
+              "m-rear-closet"
+            ]
+          ]
+        ],
+        "rooms": [
+          [
+            "up-landing",
+            "Landing",
+            [
+              10.2,
+              20.82,
+              20.66,
+              26.5
+            ],
+            "hall"
+          ],
+          [
+            "m-bed-two",
+            "Bedroom 2",
+            [
+              0.56,
+              5.02,
+              11.74,
+              15.5
+            ],
+            "bed"
+          ],
+          [
+            "m-bed-three",
+            "Bedroom 3",
+            [
+              0.56,
+              25.08,
+              13.22,
+              35.44
+            ],
+            "bed"
+          ],
+          [
+            "m-primary",
+            "Primary bedroom",
+            [
+              16.3,
+              5.02,
+              29.44,
+              22.93
+            ],
+            "bed"
+          ],
+          [
+            "m-wic",
+            "Walk-in closet",
+            [
+              12.61,
+              0.91,
+              18.5,
+              8.92
+            ],
+            "service"
+          ],
+          [
+            "m-bed-closet",
+            "Bedroom closet",
+            [
+              0.56,
+              16.12,
+              9.15,
+              18.5
+            ],
+            "service"
+          ],
+          [
+            "m-rear-closet",
+            "Rear closet",
+            [
+              13.64,
+              29.16,
+              15.72,
+              35.44
+            ],
+            "service"
+          ],
+          [
+            "m-hall-bath",
+            "Hall bath",
+            [
+              0.56,
+              18.89,
+              8.56,
+              24.15
+            ],
+            "wet"
+          ],
+          [
+            "m-primary-bath",
+            "Primary bath",
+            [
+              16.16,
+              24.05,
+              29.44,
+              35.44
+            ],
+            "wet"
+          ]
+        ],
+        "fixtures": [
+          [
+            "m-hall-tub",
+            "tub",
+            "m-hall-bath",
+            [
+              0.68,
+              19.06,
+              2.99,
+              24.08
+            ]
+          ],
+          [
+            "m-hall-wc",
+            "wc",
+            "m-hall-bath",
+            [
+              3.59,
+              19.01,
+              5.09,
+              21.04
+            ]
+          ],
+          [
+            "m-hall-vanity",
+            "vanity",
+            "m-hall-bath",
+            [
+              5.61,
+              19.05,
+              8.45,
+              20.74
+            ]
+          ],
+          [
+            "m-primary-tub",
+            "tub",
+            "m-primary-bath",
+            [
+              25.87,
+              30.28,
+              28.99,
+              35.14
+            ]
+          ],
+          [
+            "m-primary-shower",
+            "shower",
+            "m-primary-bath",
+            [
+              26.48,
+              24.12,
+              29.39,
+              27.29
+            ]
+          ],
+          [
+            "m-primary-wc",
+            "wc",
+            "m-primary-bath",
+            [
+              22.93,
+              24.18,
+              24.5,
+              26.01
+            ]
+          ],
+          [
+            "m-sink-one",
+            "vanity",
+            "m-primary-bath",
+            [
+              16.3,
+              29.22,
+              18.15,
+              33.46
+            ]
+          ],
+          [
+            "m-sink-two",
+            "vanity",
+            "m-primary-bath",
+            [
+              19.08,
+              33.75,
+              22.93,
+              35.34
+            ]
+          ],
+          [
+            "m-wic-shelf-a",
+            "shelf",
+            "m-wic",
+            [
+              12.75,
+              1.05,
+              13.65,
+              7.97
+            ]
+          ],
+          [
+            "m-wic-shelf-b",
+            "shelf",
+            "m-wic",
+            [
+              17.43,
+              1.05,
+              18.37,
+              5.16
+            ]
+          ],
+          [
+            "m-bedroom-fireplace",
+            "fireplace",
+            "m-primary",
+            [
+              22.11,
+              21.73,
+              26.22,
+              23.61
+            ]
+          ],
+          [
+            "m-bed2-furniture",
+            "bed",
+            "m-bed-two",
+            [
+              1.2,
+              6.2,
+              4.91,
+              12.65
+            ]
+          ],
+          [
+            "m-bed3-furniture",
+            "bed",
+            "m-bed-three",
+            [
+              1.19,
+              28.25,
+              4.9,
+              34.64
+            ]
+          ],
+          [
+            "m-primary-bed",
+            "bed",
+            "m-primary",
+            [
+              23.7,
+              8.2,
+              28.84,
+              14.9
+            ]
+          ],
+          [
+            "m-front-closet-hanging",
+            "shelf",
+            "m-bed-closet",
+            [
+              0.68,
+              17.55,
+              9.13,
+              18.5
+            ]
+          ],
+          [
+            "m-rear-closet-hanging",
+            "shelf",
+            "m-rear-closet",
+            [
+              14.77,
+              29.2,
+              15.72,
+              35.38
+            ]
+          ],
+          [
+            "m-wic-shelf-rear",
+            "shelf",
+            "m-wic",
+            [
+              13.7,
+              8.02,
+              16.38,
+              8.81
+            ]
+          ]
+        ],
+        "openLinks": [],
+        "arrival": "up-landing",
+        "dimensionFaces": {},
+        "outdoors": [],
+        "fixtureDetails": {
+          "m-hall-tub": {
+            "approach": "E"
+          },
+          "m-hall-wc": {
+            "approach": "N"
+          },
+          "m-hall-vanity": {
+            "approach": "N"
+          },
+          "m-primary-tub": {
+            "approach": "S",
+            "form": "diagonal-tub"
+          },
+          "m-primary-shower": {
+            "approach": "W"
+          },
+          "m-primary-wc": {
+            "approach": "N"
+          },
+          "m-sink-one": {
+            "approach": "E"
+          },
+          "m-sink-two": {
+            "approach": "S"
+          },
+          "m-wic-shelf-a": {
+            "approach": "E"
+          },
+          "m-wic-shelf-b": {
+            "approach": "W"
+          },
+          "m-wic-shelf-rear": {
+            "approach": "S"
+          },
+          "m-front-closet-hanging": {
+            "approach": "S"
+          },
+          "m-rear-closet-hanging": {
+            "approach": "W"
+          },
+          "m-bedroom-fireplace": {
+            "approach": "S"
+          }
+        },
+        "doorOperations": {
+          "m-bed-closet-door": "bifold",
+          "m-rear-closet-door": "bifold"
+        },
+        "spaceBoundaries": {
+          "m-primary-bath": [
+            [
+              20.76,
+              24.04
+            ],
+            [
+              29.44,
+              24.04
+            ],
+            [
+              29.44,
+              35.44
+            ],
+            [
+              16.17,
+              35.44
+            ],
+            [
+              16.17,
+              28.53
+            ]
+          ]
+        }
+      }
+    ],
+    "stairs": {
+      "flights": [
+        {
+          "kind": "winder",
+          "steps": 3,
+          "nosings": [
+            [
+              [
+                15.59,
+                13.55
+              ],
+              [
+                15.59,
+                10.33
+              ]
+            ],
+            [
+              [
+                15.59,
+                13.55
+              ],
+              [
+                13.73,
+                10.33
+              ]
+            ],
+            [
+              [
+                15.59,
+                13.55
+              ],
+              [
+                12.37,
+                11.89
+              ]
+            ],
+            [
+              [
+                15.59,
+                13.55
+              ],
+              [
+                12.37,
+                13.55
+              ]
+            ]
+          ]
+        },
+        {
+          "kind": "straight",
+          "steps": 12,
+          "start": [
+            13.98,
+            13.55
+          ],
+          "end": [
+            13.98,
+            21.04
+          ],
+          "widthFt": 3.22
+        }
+      ],
+      "upperVoidFt": [
+        12.36,
+        10.32,
+        15.6,
+        21.04
+      ],
+      "guards": [
+        [
+          [
+            12.36,
+            20.6
+          ],
+          [
+            12.36,
+            21.04
+          ]
+        ]
+      ],
+      "direction": [
+        [
+          13.98,
+          12.95
+        ],
+        [
+          13.98,
+          20.34
+        ]
+      ]
+    },
+    "roomEvidence": "Reviewed traces from both registered Drummond public plans. Unprinted dimensions shown as approximate."
+  },
+  "sourceJoinery": {
+    "Garage-over bedroom pair": {
+      "sashes": [
+        [
+          2,
+          3
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "finish": "windowFrame",
+      "surroundFinish": "archTrim",
+      "surroundRiseFt": 0.23,
+      "surroundWidthFt": 0.135
+    },
+    "Center gable single": {
+      "sashes": [
+        [
+          2,
+          3
+        ]
+      ],
+      "finish": "windowFrame",
+      "surroundFinish": "archTrim",
+      "surroundRiseFt": 0.23,
+      "surroundWidthFt": 0.135
+    },
+    "Primary front pair": {
+      "sashes": [
+        [
+          2,
+          4
+        ],
+        [
+          2,
+          4
+        ]
+      ],
+      "finish": "windowFrame",
+      "surroundFinish": "archTrim",
+      "surroundRiseFt": 0.23,
+      "surroundWidthFt": 0.135
+    },
+    "Living triple window": {
+      "sashes": [
+        [
+          2,
+          5
+        ],
+        [
+          2,
+          5
+        ],
+        [
+          2,
+          5
+        ]
+      ],
+      "finish": "windowFrame",
+      "surroundFinish": "archTrim",
+      "surroundRiseFt": 0.23,
+      "surroundWidthFt": 0.135
+    },
+    "Bedroom rear pair": {
+      "sashes": [
+        [
+          2,
+          4
+        ],
+        [
+          2,
+          4
+        ]
+      ],
+      "finish": "windowFrame",
+      "surroundFinish": "archTrim",
+      "surroundRiseFt": 0.23,
+      "surroundWidthFt": 0.135
+    },
+    "Primary bath rear pair": {
+      "sashes": [
+        [
+          2,
+          4
+        ],
+        [
+          2,
+          4
+        ]
+      ],
+      "finish": "windowFrame",
+      "surroundFinish": "archTrim",
+      "surroundRiseFt": 0.23,
+      "surroundWidthFt": 0.135
+    },
+    "Rear kitchen pair": {
+      "sashes": [
+        [
+          2,
+          4
+        ],
+        [
+          2,
+          4
+        ]
+      ],
+      "finish": "windowFrame",
+      "surroundFinish": "archTrim",
+      "surroundRiseFt": 0.23,
+      "surroundWidthFt": 0.135
+    },
+    "Hall bath left sash": {
+      "sashes": [
+        [
+          2,
+          3
+        ]
+      ],
+      "finish": "windowFrame",
+      "surroundFinish": "archTrim",
+      "surroundRiseFt": 0.23,
+      "surroundWidthFt": 0.135
+    },
+    "Primary side sash": {
+      "sashes": [
+        [
+          2,
+          3
+        ]
+      ],
+      "finish": "windowFrame",
+      "surroundFinish": "archTrim",
+      "surroundRiseFt": 0.23,
+      "surroundWidthFt": 0.135
+    },
+    "Recessed entry door": {
+      "archRiseFt": 0.34,
+      "wallFinish": "stucco"
+    }
+  },
+  "profiledEaves": {
+    "Main transverse roof": true,
+    "Left front and rear gable roof": true,
+    "Recessed entry cross gable roof": true,
+    "Garage entry shed roof": true
+  },
+  "corniceReturns": [
+    [
+      -0.18,
+      12.02,
+      4.07,
+      19.06
+    ],
+    [
+      11.54,
+      12.42,
+      -0.25,
+      19.03
+    ],
+    [
+      18.84,
+      19.73,
+      -0.25,
+      19.03
+    ],
+    [
+      19.06,
+      30.34,
+      5.61,
+      19.04
+    ]
+  ],
+  "eaveWallInfill": [
+    [
+      1,
+      0,
+      19.26
+    ],
+    [
+      1,
+      1,
+      19.0
+    ],
+    [
+      1,
+      3,
+      19.0
+    ],
+    [
+      1,
+      5,
+      19.24
+    ],
+    [
+      1,
+      7,
+      19.2
+    ]
+  ],
+  "windowBoxes": [
+    [
+      14.08,
+      16.64,
+      -0.2,
+      0.35,
+      13.02
+    ]
+  ],
+  "entryPlantingsFt": [
+    [
+      12.45,
+      -0.22,
+      3.7
+    ],
+    [
+      18.48,
+      0.22,
+      3.1
+    ],
+    [
+      28.1,
+      5.55,
+      2.2
+    ]
+  ],
+  "sunRayDirection": [
+    -0.21,
+    0.86,
+    -0.66
+  ],
+  "strictSourceFixtureContainment": true,
+  "sitePhotoTextures": true,
+  "referenceDaylightStrength": 0.54
+}
