@@ -407,7 +407,7 @@ export function SfV1Panel({
                       <span className="block text-slate-500" data-testid="sfv1-catalogue-matches">
                         {summary.housesPlaced} catalogue match{summary.housesPlaced === 1 ? '' : 'es'} (size/bedrooms) · {withPlan} selected placement{withPlan === 1 ? '' : 's'}
                         {summary.housesPlaced > withPlan
-                          ? ` — ${summary.housesPlaced - withPlan} match${summary.housesPlaced - withPlan === 1 ? '' : 'es'} still need Choose/replace in Buildable plans`
+                          ? ` — ${summary.housesPlaced - withPlan} lot${summary.housesPlaced - withPlan === 1 ? ' still needs' : 's still need'} a home chosen in Homes`
                           : ''}
                       </span>
                     )}
@@ -418,7 +418,7 @@ export function SfV1Panel({
                         className="mt-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-800 hover:border-slate-500"
                         onClick={housing.onOpen}
                       >
-                        Review matches in Buildable plans…
+                        Choose homes…
                       </button>
                     )}
                     {housing?.starters?.pending && <span className="block text-slate-500" data-testid="sfv1-starters-pending">Screening each lot for a suggested home…</span>}

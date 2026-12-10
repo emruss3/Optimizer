@@ -351,7 +351,7 @@ export function isRemainderNote(note: string): boolean {
 export function catalogueMatchNote(note: string): string {
   const m = /^(\d+) of (\d+) lots? carr(?:y|ies) a house plan from the catalogue/i.exec(note);
   if (!m) return note;
-  return `${m[1]} of ${m[2]} lots have a matching catalogue plan (the engine's match by size and bedrooms). A match is not a placed home: the lots are drawn as provisional pads until a home is placed in Buildable plans.`;
+  return `${m[1]} of ${m[2]} lots have a matching catalogue plan (the engine's match by size and bedrooms). A match is not a placed home: the lots are drawn as provisional pads until a home is chosen in Homes.`;
 }
 
 export function steepGroundNote(notes: string[]): string | null {

@@ -146,8 +146,8 @@ describe('the home panel on a lot holding the compact home', () => {
     const onApply = vi.fn();
     render(<HomeStudio elements={plan} selected={h.id} siteBoundary={boundary} maxStories={stories} stockPlans={[]}
       onPreview={() => undefined} onClose={() => undefined} onApplyConcept={onApply} />);
-    // the tab with homes, not the verified list that has none
-    expect(screen.getByTestId('home-tab-catalog').getAttribute('aria-selected')).toBe('true');
+    // the list of homes that fit, not the verified list that has none
+    expect(screen.getByTestId('home-panel-list').textContent).toBe('Homes that fit');
     expect(screen.queryByTestId('home-tab-verified')).toBeNull();
     // one name for the home on the lot
     expect(screen.getByTestId('home-current').textContent).toContain(COMPACT_TERRACE_NAME);
@@ -158,16 +158,19 @@ describe('the home panel on a lot holding the compact home', () => {
     expect(own.getAttribute('data-fit')).toBe('fits');
     expect(own.textContent).toContain(COMPACT_TERRACE_NAME);
     expect(own.parentElement!.firstElementChild).toBe(own);
-    expect(screen.getByTestId('home-target-fits').textContent).toBe('1 of 19 clear modeled geometry');
-    // the facts of that release: the pro forma's 2 bedrooms and 1,364 sf, not "Exterior-only study"
+    expect(screen.getByTestId('home-target-fits').textContent).toBe('1 of 19 homes fit');
+    // the facts of that release: the pro forma's 2 bedrooms and 1,364 sq ft, not "Exterior-only study"
     expect(screen.getByRole('heading', { level: 3, name: COMPACT_TERRACE_NAME })).toBeTruthy();
-    expect(screen.getByTestId('home-facts').textContent).toBe('2 beds · 1,364 sf conditioned');
+    expect(screen.getByTestId('home-facts').textContent).toBe('2 beds · 1,364 heated sq ft');
     // applied as the release it is
     fireEvent.click(screen.getByTestId('home-concept-apply'));
     expect(onApply).toHaveBeenCalledWith('tn-middle-gh02-v1', h.id, false, 'study', '7');
-    // "See current floor plans" opens this release's plans: two floors, not the three-story catalogue house
+    // "See current floor plans" opens this release's plans, on its own row of the lot's list: two floors, not the
+    // three-story catalogue house
     fireEvent.click(screen.getByRole('button', { name: 'See current floor plans' }));
-    expect(screen.getByTestId('home-tab-library').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByTestId('home-panel-list').textContent).toBe('Homes that fit');
+    expect(screen.getByTestId('home-design-tn-middle-gh02-v1@7').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Plans' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('heading', { level: 3, name: COMPACT_TERRACE_NAME })).toBeTruthy();
     expect(authoredHomeName(findHome('tn-middle-gh02-v1')!)).toBe('Belmont Terrace');
     cleanup();

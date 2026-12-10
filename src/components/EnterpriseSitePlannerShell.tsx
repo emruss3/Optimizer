@@ -43,6 +43,7 @@ import { StatusBar } from './site-planner/StatusBar';
 import { ElementService } from '../services/elementService';
 import { TemplateService } from '../services/templateService';
 import { computeSnapDelta } from './site-planner/snapping';
+import { LOT_FRAME_PAD, SELECTION_FRAME_PAD, boundsOfElements, frameAround } from './site-planner/frameBounds';
 
 /** Centroid of a ring, excluding the closing vertex. */
 function ringCentroid(coords: number[][]): { x: number; y: number } {
@@ -130,6 +131,9 @@ interface EnterpriseSitePlannerProps {
   initialSelectedIds?: string[];
   /** Told whenever the selection changes, so another view can take it up. */
   onSelectionChange?: (ids: string[]) => void;
+  /** Frame these elements (a house and its lot, chosen in the Homes panel or on the plan while it is open) and select
+   *  the first. Acted on once per token. */
+  focusRequest?: { ids: string[]; token: number } | null;
 }
 
 const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
@@ -164,7 +168,8 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
   sheet = null,
   scene = null,
   initialSelectedIds,
-  onSelectionChange
+  onSelectionChange,
+  focusRequest = null
 }) => {
   // NOTE: Do NOT early-return before the hooks below — React requires hooks to
   // run unconditionally on every render. The `!parcel` guard lives just before
@@ -469,6 +474,9 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
       if (!userMovedViewRef.current) fitViewRef.current();
+      // a lot framed as the Homes panel opened: the panel narrows the canvas a moment later, so the lot is framed again
+      // in what is left
+      else if (lotFrameRef.current && Date.now() - lotFrameRef.current.at < 800) frameRef.current(lotFrameRef.current.ids, LOT_FRAME_PAD, false);
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -507,28 +515,42 @@ const EnterpriseSitePlanner: React.FC<EnterpriseSitePlannerProps> = ({
     viewport.setViewport(v);
   }, [viewport]);
 
-  /** Focus selection: the selected elements framed with room around them (navigation audit 11-27). */
-  const focusSelection = useCallback(() => {
+  /** These elements framed with room around them; false when none of them is on the canvas. */
+  const frameElements = useCallback((ids: ReadonlySet<string>, padShare: number, remember = true): boolean => {
     const rect = canvasContainerRef.current?.getBoundingClientRect();
-    if (!rect || selection.selectedCount === 0) return;
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const el of elements) {
-      if (!selection.selectedElements.has(el.id)) continue;
-      const rings = el.geometry?.type === 'Polygon' ? el.geometry.coordinates : el.geometry?.type === 'MultiPolygon' ? el.geometry.coordinates.flat() : [];
-      for (const ring of rings) for (const [x, y] of ring as number[][]) {
-        if (x == null || y == null) continue;
-        minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-      }
-    }
-    if (!Number.isFinite(minX)) return;
-    pushView();
-    // a single small building is framed with the lot around it, not filling the canvas edge to edge
-    const pad = Math.max(maxX - minX, maxY - minY) * 0.6 + 6;
+    const bounds = boundsOfElements(elements, ids);
+    if (!rect || !bounds) return false;
+    if (remember) pushView();
     userMovedViewRef.current = true;
     const container = canvasContainerRef.current!;
     const scope = container.closest('[data-testid="site-workspace"]') ?? container.parentElement ?? document;
-    viewport.fitToBounds({ minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad }, rect.width, rect.height, safeInsets({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, overlaysOver(container, scope)));
-  }, [elements, selection.selectedCount, selection.selectedElements, pushView, viewport]);
+    viewport.fitToBounds(frameAround(bounds, padShare), rect.width, rect.height, safeInsets({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, overlaysOver(container, scope)));
+    return true;
+  }, [elements, pushView, viewport]);
+  const frameRef = useRef(frameElements);
+  frameRef.current = frameElements;
+
+  /** Focus selection: the selected elements framed with room around them (navigation audit 11-27). A single small
+   *  building is framed with the lot around it, not filling the canvas edge to edge. */
+  const focusSelection = useCallback(() => {
+    if (selection.selectedCount > 0) frameElements(selection.selectedElements, SELECTION_FRAME_PAD);
+  }, [selection.selectedCount, selection.selectedElements, frameElements]);
+
+  // A house lot chosen in the Homes panel, or on the plan while the panel is open, is selected and framed here (owner,
+  // 12-10: "it feels very clunky"): choosing a Target lot left the plan at the whole-site scale, 1 in = 457 ft, where the
+  // lot could not be found.
+  const lotFrameRef = useRef<{ ids: ReadonlySet<string>; at: number } | null>(null);
+  const framedTokenRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusRequest || !hasInitializedView || framedTokenRef.current === focusRequest.token) return;
+    const ids = new Set(focusRequest.ids);
+    if (!frameElements(ids, LOT_FRAME_PAD)) return; // not on the canvas yet: framed when it is
+    framedTokenRef.current = focusRequest.token;
+    lotFrameRef.current = { ids, at: Date.now() };
+    // highlighted as well as framed; a lot outline the user selected himself is left selected
+    const first = focusRequest.ids[0];
+    if (first && !focusRequest.ids.some(id => selection.selectedElements.has(id))) selection.selectElement(first);
+  }, [focusRequest, hasInitializedView, frameElements, selection]);
 
   // Handle mouse down
   const handleMouseDown = useCallback((event: React.MouseEvent<HTMLCanvasElement>) => {

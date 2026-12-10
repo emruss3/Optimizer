@@ -15,12 +15,12 @@ import { rentalBasis, selectedRentalHeadline, forSaleHeadline, type DetailedHead
 import { exportRentalWorkbook, exportForSaleWorkbook } from './finance/exportWorkbook';
 import { runForSale } from './finance/forSaleModel';
 import { activeSaleEvidence } from './finance/SaleComps';
-import { salePublicationBlock } from './finance/forSalePresentation';
+import { modeledSaleBasis, salePublicationBlock } from './finance/forSalePresentation';
 import { landBasisLabel, returnsLandBasis, returnsLandClause } from './finance/supportedLand';
 import type { SubTab } from './finance/FinancialsV5';
 import { fetchProformaSources, type SourcesState } from './finance/sources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
+import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car, Home as HomeIcon } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
 import { ErrorBoundary, SitePlannerErrorBoundary } from '../../components/ErrorBoundary';
 import type { SelectedParcel } from '../../types/parcel';
@@ -47,7 +47,6 @@ import {
   BUILDABLE_PLANS_EVENT,
   closeBuildablePlans,
   parseBuildablePlansState,
-  openBuildablePlansForParcel,
   type BuildablePlansState,
 } from './housing/buildablePlansRoute';
 import { useSitePlanState } from './state/useSitePlanState';
@@ -94,7 +93,7 @@ import { compareOutcome, isPlaceholderLayout, FIRST_LAYOUT_LABEL, FIRST_LAYOUT_E
 import { fetchHeightLimitStories } from './api/heightLimit';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
 import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment, type ConceptRequest, type HomeAssignment } from './housing/carry';
-import { detachedHouses, houseEligibility, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
+import { detachedHouses, houseEligibility, houseForSelection, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
 import { keepPlanOnHomeOverlap } from './housing/homeOverlap';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './housing/catalogFit';
 import { isProvisionalPad, placeStarterHomesInBackground, placeStarterHomesWithReport, previewStarterHomesInBackground, type StarterReport, type StarterResult } from './housing/starterHomes';
@@ -372,6 +371,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Only a deliberate "Preview in 3D" request reframes the current camera.
   const homeFocusRequest = useRef(0);
   const closeHomes = useCallback(() => { setHomesOpen(false); setHouseStudy(null); setHomeDesignerTarget(null); }, []);
+  // One way into the one Homes panel (owner, 12-10: "The single family UI/UX needs to be clean and clear"): the toolbar
+  // button, the left rail and the inspector all come here. The plans workspace gives way to it.
+  const openHomes = useCallback(() => { closeBuildablePlans(); setPlansWorkspaceOpen(false); setHomesOpen(true); }, []);
   useEffect(() => {
     const onPlans = (e: Event) => {
       const detail = (e as CustomEvent<BuildablePlansState>).detail;
@@ -4287,7 +4289,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     void placeStarterHomesInBackground(base, starterBoundary(parcel?.geometry as Polygon | MultiPolygon | undefined), homeHeightLimit, isCurrent).then(r => {
       if (!live) return;
       if (!r) {
-        setStarterReport(prev => prev?.pending === base ? { parcel: parcelAt, report: [], skipped: 'the plan changed before the home screening finished; choose homes in Buildable plans' } : prev);
+        setStarterReport(prev => prev?.pending === base ? { parcel: parcelAt, report: [], skipped: 'the plan changed before the home screening finished; choose homes in Homes' } : prev);
         return;
       }
       setStarterReport({ parcel: parcelAt, report: r.report, skipped: r.skipped });
@@ -4435,6 +4437,24 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
 
   // One selection for the plan and the 3D view, remembered for this parcel and scheme.
   const sceneSelectedIds = useMemo(() => selectionFor(scene, sceneSelection), [scene, sceneSelection]);
+  // While the Homes panel is open, the lot it is on is framed on the 2D plan: a lot chosen in the panel's list, or a
+  // house (or its lot outline) clicked on the plan. Choosing a lot left the plan at the whole-site scale, where a 55-ft
+  // lot could not be found (owner, 12-10: "it feels very clunky"). One request per lot: applying a home does not move
+  // the view.
+  const homePanelHouseId = useMemo(
+    () => (homesOpen && homesAvailable && projectTab === 'planner'
+      ? houseForSelection(sceneSelectedIds[0], residentialHomes(baseElements), baseElements)?.id ?? null : null),
+    [homesOpen, homesAvailable, projectTab, sceneSelectedIds, baseElements],
+  );
+  const homeLotFocusSeq = useRef(0);
+  const [homeLotFocus, setHomeLotFocus] = useState<{ ids: string[]; token: number } | null>(null);
+  useEffect(() => {
+    const house = homePanelHouseId ? baseElements.find(e => e.id === homePanelHouseId) : undefined;
+    if (!house) { setHomeLotFocus(null); return; }
+    const lot = parentLotOf(house, baseElements);
+    setHomeLotFocus({ ids: [house.id, ...(lot ? [lot.id] : [])], token: ++homeLotFocusSeq.current });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homePanelHouseId]);
   // ── Plan feedback (owner, 11-27): a note to Claude, its reading stored with its scope, its settings tried or kept
   const feedbackZoning = typeof parcel.zoning === 'string' ? parcel.zoning : null;
   // which engine on screen takes settings from feedback: the by-right subdivision, or the townhome engine
@@ -4900,6 +4920,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     } catch { return null; }
   }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
   const saleBlockReason = selectedModel?.kind === 'sale' ? salePublicationBlock(selectedModel.values, selectedModel.result) : null;
+  // The Homes table's price column (owner, 12-10: "All of the house information needs to work correctly"). The for-sale
+  // model sells every home at one rate per heated sq ft, so a home's price is that rate times its own heated area; none
+  // until the plan is priced.
+  const homeRateNow = useMemo(() => {
+    if (selectedModel?.kind !== 'sale' || saleBlockReason) return null;
+    const basis = modeledSaleBasis(selectedModel.values);
+    return basis.sf > 0 && basis.price > 0 ? basis.price / basis.sf : null;
+  }, [selectedModel, saleBlockReason]);
+  // a preview or a home change re-prices the plan; the rate last priced for this parcel stands in until it answers
+  const [homeRateKept, setHomeRateKept] = useState<{ parcel: string; rate: number } | null>(null);
+  useEffect(() => { if (homeRateNow != null) setHomeRateKept({ parcel: parcelIdStr, rate: homeRateNow }); }, [homeRateNow, parcelIdStr]);
+  const homePricePerHeatedSf = homeRateNow ?? (homeRateKept?.parcel === parcelIdStr ? homeRateKept.rate : null);
   const detailed = useMemo((): DetailedHeadline | null => {
     if (!selectedModel || saleBlockReason) return null;
     return selectedModel.kind === 'rental' ? selectedRentalHeadline(selectedModel.selected, selectedModel.caseName)
@@ -6513,6 +6545,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           className="rounded-lg border border-gray-300 bg-white px-4 py-1.5 text-[15px] text-gray-900 hover:bg-gray-50">
           Compare options
         </button>
+        {/* Home selection was two buttons with crossed names inside "Edit plan" (owner, 12-10: "it feels very clunky"): one
+            button, on show whenever the plan has house lots, opening the one Homes panel. */}
+        {homesAvailable && (
+          <button type="button" data-testid="home-designs" aria-expanded={homesOpen} onClick={() => (homesOpen ? closeHomes() : openHomes())}
+            title="Choose the home on each lot: the homes that fit, their size, beds, baths and price"
+            className={`inline-flex items-center gap-2 rounded-lg border px-4 py-1.5 text-[15px] ${homesOpen ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-gray-300 bg-white text-gray-900 hover:bg-gray-50'}`}>
+            <HomeIcon className="h-4 w-4" />Homes
+          </button>
+        )}
         <button type="button" data-testid="plan-edit" aria-pressed={editMode} onClick={() => setEditMode(m => !m)}
           title={editMode ? 'Put the editing tools away' : 'Edit the plan: drawing tools, Add Building, undo and redo, recalculate and save'}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[15px] font-semibold ${editMode ? 'border border-blue-600 bg-white text-blue-700' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
@@ -6542,35 +6583,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             <Redo2 className="w-4 h-4" />
           </button>
         </div>
+        {apartmentMassing && (
         <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-sm flex-shrink-0">
-          {homesAvailable && (
-            <>
-              <button
-                type="button"
-                data-testid="home-designs"
-                onClick={() => { if (homesOpen) closeHomes(); else { closeBuildablePlans(); setHomesOpen(true); } }}
-                aria-expanded={homesOpen}
-                title="Inspect homes and browse designs for the selected lot"
-                className="px-3 py-1.5 border-l border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
-              >
-                Buildable plans
-              </button>
-              <button
-                type="button"
-                data-testid="buildable-plans-workspace"
-                onClick={() => {
-                  if (plansWorkspaceOpen) closeBuildablePlans();
-                  else openBuildablePlansForParcel(parcelIdStr, 'designer');
-                }}
-                aria-expanded={plansWorkspaceOpen}
-                title="Buildable plans workspace: library, project designer, review"
-                className="px-3 py-1.5 border-l border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
-              >
-                Plans workspace
-              </button>
-            </>
-          )}
-          {apartmentMassing && (
             <button
               type="button"
               data-testid="buildings-parking-stub"
@@ -6585,8 +6599,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             >
               Buildings &amp; Parking · stub
             </button>
-          )}
         </div>
+        )}
         <span className="text-xs text-gray-600">Editing: the drawing tools are on the left of the canvas; Add Building is above it.</span>
         </div>
       )}
@@ -6594,11 +6608,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           solver's basis line below it is the audit trail, not the answer. */}
       {homesOpen && homesAvailable && projectTab === 'planner' && <ErrorBoundary fallback={error => (
         <div className="home-studio-standby p-4 bg-white border" role="alert">
-          <p>Buildable plans couldn’t open. The site and your edits are intact.</p>
+          <p>Homes couldn’t open. The site and your edits are intact.</p>
           <button type="button" className="underline mr-4" onClick={closeHomes}>Close</button>
           {isChunkLoadError(error) && <button type="button" className="underline" onClick={moveToNewRelease}>Open updated planner</button>}
         </div>
-      )}><React.Suspense fallback={<div className="home-studio-standby p-4 bg-white border" role="status">Opening buildable plans…</div>}>
+      )}><React.Suspense fallback={<div className="home-studio-standby p-4 bg-white border" role="status">Opening Homes…</div>}>
         <HomeStudio
           siteBoundary={homeStudioBoundary}
           maxHeightFt={homeHeightLimitFt}
@@ -6624,6 +6638,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           preview={activeHome}
           onCancelPreview={() => setHouseStudy(null)}
           onUnlockHome={handleUnlockHome}
+          pricePerHeatedSf={homePricePerHeatedSf}
           onTargetLot={id => {
             setHouseStudy(null);
             handleSceneSelection([id]);
@@ -6660,14 +6675,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             if (!house) {
               setHomeAssignmentError(
                 designId
-                  ? `No house lot is on this sheet yet for ${designId}. Generate or load lots, then open the lot designer again — the design stays selected in Plans workspace.`
-                  : 'No house lot is on this sheet yet. Generate or load lots before opening the lot designer.',
+                  ? `No house lot is on this sheet yet for ${designId}. Generate or load lots, then open Homes again.`
+                  : 'No house lot is on this sheet yet. Generate or load lots before opening Homes.',
               );
               return;
             }
-            closeBuildablePlans();
             setHomeDesignerTarget({ houseId: house.id, designId: designId ?? null, houseIds });
-            setHomesOpen(true);
+            openHomes();
             handleSceneSelection(houseIds.length ? houseIds : [house.id]);
           }}
         />
@@ -6938,9 +6952,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                     rows: stockRows,
                     onScreen: stockScreenScope.houses.length > 0 ? () => setRequestedStockScreen(stockScreenScope) : null,
                     screening: stockScreenPending,
-                    onOpen: homesAvailable
-                      ? () => openBuildablePlansForParcel(parcelIdStr, 'review')
-                      : null,
+                    onOpen: homesAvailable ? openHomes : null,
                     schedule: sidebarHomesSchedule,
                     starters: starterReport?.parcel === parcelIdStr ? { report: starterReport.report, skipped: starterReport.skipped, pending: !!starterReport.pending } : null,
                   }
@@ -7155,6 +7167,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 sheet={editMode || showGrading || showTopo ? sheetTitle : null}
                 scene={scene}
                 initialSelectedIds={sceneSelectedIds}
+                focusRequest={homeLotFocus}
                 onSelectionChange={scene ? ids => {
                   if (activeHome && !ids.includes(activeHome.house)) setHouseStudy(null);
                   handleSceneSelection(ids);
@@ -7316,8 +7329,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             {(homesAvailable || (apartmentMassing && !classicDrawing && !!scene?.buildings.length) || hasGarage) && (
               <nav className="rounded-lg border border-gray-200 bg-white" aria-label="Plans" data-testid="inspector-links">
                 {homesAvailable ? (
-                  <button type="button" onClick={() => { closeBuildablePlans(); setHomesOpen(true); }} className="flex w-full items-center gap-3 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50" data-testid="inspector-building-plans">
-                    <LayersIcon className="h-5 w-5" /><span className="flex-1 text-left">Building &amp; unit plans</span><span aria-hidden>→</span>
+                  <button type="button" onClick={openHomes} className="flex w-full items-center gap-3 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50" data-testid="inspector-building-plans">
+                    <LayersIcon className="h-5 w-5" /><span className="flex-1 text-left">Homes</span><span aria-hidden>→</span>
                   </button>
                 ) : apartmentMassing && !classicDrawing && !!scene?.buildings.length ? (
                   <button type="button" onClick={() => { setDockTab('tabulation'); setDockOpen(true); }} className="flex w-full items-center gap-3 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50" data-testid="inspector-building-plans" title="The buildings, their floors and unit mix, in the schedule">

@@ -520,7 +520,9 @@
 .home-current { padding: 7px 20px; border-bottom: 1px solid #dfe3dc; font-size: 13px; }
 .home-studio-standby { position: fixed; z-index: 1800; top: 0; right: 0; width: min(480px, 100vw); }
 @media (min-width: 1000px) {
-  .home-studio-scrim, .pp-studio-docked { --home-dock: min(490px, 40vw); }
+  /* Wide enough for the homes table, and the plan keeps the larger share: at 1280 px wide the panel takes 538 px and the
+     plan canvas 646 px with the drawing tools out, 710 px without (owner, 12-10: "it feels very clunky"). */
+  .home-studio-scrim, .pp-studio-docked { --home-dock: min(540px, 42vw); }
   .home-studio-scrim { display: block; inset: 0 0 0 auto; width: var(--home-dock); padding: 0; background: transparent; }
   .pp-studio-docked { padding-right: var(--home-dock); }
   .home-studio { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; }
@@ -578,3 +580,33 @@
   .portfolio-floor-dialog { padding: 14px; }
   .portfolio-diagrams { grid-template-columns: 1fr; }
 }
+
+/* The homes table (owner, 12-10: "The single family UI/UX needs to be clean and clear"): the list and the detail of the
+   selected home scroll as one column; the Apply bar stays at the foot of the panel. */
+.home-studio .home-body.home-body-rows { flex: 1 1 auto; flex-direction: column; overflow: auto; }
+.home-studio .home-body.home-body-rows main { flex: 0 0 auto; overflow: visible; }
+.home-list { padding: 8px 14px 4px; }
+.home-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.home-table th, .home-table td { padding: 6px 5px; text-align: right; vertical-align: top; white-space: nowrap; border-bottom: 1px solid #e3e7de; font-weight: 400; }
+.home-table thead th { font-size: 11px; font-weight: 600; color: #56695d; vertical-align: bottom; white-space: normal; }
+.home-table thead th:first-child, .home-table th[scope='row'] { text-align: left; white-space: normal; }
+.home-table tbody tr { cursor: pointer; }
+.home-table tbody tr:hover { background: #f3f5ee; }
+.home-table tbody tr[aria-selected='true'] { background: #e4ede2; box-shadow: inset 3px 0 0 #284e3b; }
+.home-table tbody tr.home-table-refused > * { border-bottom: 0; padding-bottom: 1px; }
+.home-table tbody tr.home-table-refused td { color: #77837a; }
+.home-table tr.home-table-first-refused > * { border-top: 2px solid #cdd5c9; }
+.home-table tbody tr.home-table-why td { padding-top: 0; text-align: left; white-space: normal; font-size: 11.5px; line-height: 1.35; color: #8a4513; }
+.home-table tbody tr[aria-selected='true'] + tr.home-table-why { background: #e4ede2; box-shadow: inset 3px 0 0 #284e3b; }
+.home-studio .home-row-name { font-size: 13px; font-weight: 600; text-align: left; line-height: 1.25; }
+.home-row-note { display: block; font-size: 11px; color: #1f5c33; }
+.home-refused-toggle { display: block; margin: 8px 0 2px; font-size: 12.5px; }
+.home-apply-bar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 16px; border-top: 1px solid #cad1c5; background: #f6f7f0; box-shadow: 0 -6px 16px #101f1b14; }
+.home-apply-what { flex: 1 1 190px; min-width: 0; font-size: 13px; }
+.home-apply-what strong { display: block; font-weight: 650; }
+.home-apply-what span { display: block; font-size: 12px; line-height: 1.35; color: #56695d; }
+.home-apply-actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.home-apply-bar .home-lock { margin: 0 auto 0 0; }
+.home-apply-bar button { border: 1px solid #bdc8b9; padding: 7px 12px; border-radius: 5px; background: #fffefa; }
+.home-apply-bar .home-primary { background: #284e3b; border-color: #284e3b; color: white; font-weight: 600; }
+.home-apply-bar .home-primary:disabled { opacity: 0.45; cursor: not-allowed; }

@@ -99,7 +99,7 @@ export function HousingDesignPicker({
           onClick={onOpen}
           className="mt-2 rounded border border-slate-300 bg-white px-2 py-1 font-medium text-slate-800 hover:border-slate-500"
         >
-          Open Buildable plans…
+          Open Homes…
         </button>
       )}
     </section>
