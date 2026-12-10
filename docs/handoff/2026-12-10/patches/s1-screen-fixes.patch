@@ -1,0 +1,951 @@
+From 7c4149edc8c76a598a019d39d8275c7c4b915704 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 14:20:38 +0000
+Subject: [PATCH 1/2] Four screen fixes: Compare options, Escape, Garage
+ levels, the working bar on a failed context
+
+Site audit 12-10, items MF-8 and UI-3.
+
+- Compare options: the Schemes tab says there is nothing to compare yet
+  and offers Create another option outside Edit plan; when the options
+  list is refused for want of a sign-in it says so, with the sign-in
+  beside it, and reads the list again after one. The button brings the
+  tab into view.
+- Escape closes the top open panel or dialog only. With nothing open it
+  asks to leave, and leaving a draft (Escape, the X, Back to map) asks
+  first.
+- Garage levels opens the garage plan in Building stack on P1. The
+  section draws the levels below grade and the Code Compliance program
+  line counts them, from the level list the stack reads.
+- The working bar and the "Drawing the plan" spinner stop when the
+  zoning context has failed and the block is on the sheet.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/components/SitePlanDesigner.tsx           |  17 +--
+ src/features/site-plan/SiteWorkspace.tsx      | 113 +++++++++++++++---
+ src/features/site-plan/api/exhibitSchedule.ts |   5 +-
+ src/features/site-plan/api/generateMfPlan.ts  |  20 +++-
+ src/features/site-plan/api/parkingFacility.ts |   7 +-
+ src/features/site-plan/om/OmDeckPreview.tsx   |   1 +
+ .../site-plan/render3d/buildingStack.ts       |   6 +
+ src/features/site-plan/scene/buildScene.ts    |   2 +
+ .../site-plan/scene/garageLevels.test.ts      |  32 +++++
+ src/features/site-plan/scene/garageLevels.ts  |  39 ++++++
+ src/features/site-plan/scene/scene.test.ts    |  14 +++
+ src/features/site-plan/scene/sheetSvg.ts      |  15 ++-
+ src/features/site-plan/scene/types.ts         |   2 +
+ .../site-plan/ui/EngineWorkingBar.test.tsx    |   6 +
+ .../site-plan/ui/EngineWorkingBar.tsx         |   5 +
+ src/features/site-plan/ui/PlanFeedback.tsx    |   2 +-
+ .../site-plan/ui/SchemesRail.test.tsx         |  32 ++++-
+ src/features/site-plan/ui/SchemesRail.tsx     |  41 ++++++-
+ .../site-plan/ui/plannerEscape.test.ts        |  36 ++++++
+ src/features/site-plan/ui/plannerEscape.ts    |  37 ++++++
+ 20 files changed, 390 insertions(+), 42 deletions(-)
+ create mode 100644 src/features/site-plan/scene/garageLevels.test.ts
+ create mode 100644 src/features/site-plan/scene/garageLevels.ts
+ create mode 100644 src/features/site-plan/ui/plannerEscape.test.ts
+ create mode 100644 src/features/site-plan/ui/plannerEscape.ts
+
+diff --git a/src/components/SitePlanDesigner.tsx b/src/components/SitePlanDesigner.tsx
+index 348a582..7146c1c 100644
+--- a/src/components/SitePlanDesigner.tsx
++++ b/src/components/SitePlanDesigner.tsx
+@@ -7,7 +7,7 @@ import type { ProjectTab } from '../features/site-plan/projectTabs';
+ 
+ interface SitePlanDesignerProps {
+   parcel: SelectedParcel;
+-  /** Called when the user leaves the planner (X button or Esc). */
++  /** Called when the user leaves the planner (the X, Back to map, or Escape with nothing open). */
+   onClose?: () => void;
+   /** the tab the action that opened the planner asked for; it wins over a tab an older address carried */
+   initialTab?: ProjectTab;
+@@ -17,24 +17,15 @@ interface SitePlanDesignerProps {
+  * Full-screen site planner. Mounting this component IS the navigation — no
+  * extra "expand" click. It portals to <body> (the drawer applies a CSS
+  * transform, which would otherwise trap a fixed overlay) and takes the whole
+- * viewport; Esc or the X returns to the map.
++ * viewport. Escape is the workspace's key (ui/plannerEscape.ts): it closes the
++ * top open panel or dialog only, and leaving with a draft on the sheet asks
++ * first (audit 12-10: Escape here dropped the whole planner, draft and all).
+  */
+ const SitePlanDesigner: React.FC<SitePlanDesignerProps> = ({ parcel, onClose, initialTab }) => {
+   useEffect(() => {
+     console.info(`[planner] build ${BUILD_STAMP}`);
+   }, []);
+ 
+-  useEffect(() => {
+-    if (!onClose) return;
+-    const onKey = (e: KeyboardEvent) => {
+-      if (e.key !== 'Escape') return;
+-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+-      onClose();
+-    };
+-    window.addEventListener('keydown', onKey);
+-    return () => window.removeEventListener('keydown', onKey);
+-  }, [onClose]);
+-
+   return createPortal(
+     <div className="fixed inset-0 z-50 bg-gray-100 flex flex-col" data-testid="siteplan-fullscreen">
+       <div className="flex-1 min-h-0">
+diff --git a/src/features/site-plan/SiteWorkspace.tsx b/src/features/site-plan/SiteWorkspace.tsx
+index cf4ac92..393093b 100644
+--- a/src/features/site-plan/SiteWorkspace.tsx
++++ b/src/features/site-plan/SiteWorkspace.tsx
+@@ -109,7 +109,7 @@ import { LayoutChoicePanel } from './ui/LayoutChoicePanel';
+ import { line2274To3857 } from './api/parcelTopo';
+ import { engineLong } from './api/engineLong';
+ import { maximizeCandidates, searchMaxUnits } from './api/mfMaximize';
+-import { generateMfSitePlan, generateMfSitePlanV2, mfPlanFailureCause, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
++import { generateMfSitePlan, generateMfSitePlanV2, mfPlanFailureCause, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, whenSignedIn, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
+ import { fetchSfSeed } from './api/sfSeed';
+ import { validatePlanElements } from '../../engine/validatePlan';
+ import TabulationPanel from './ui/TabulationPanel';
+@@ -164,7 +164,9 @@ import AuthChip from '../../components/AuthChip';
+ import { SIGN_IN_REQUIRED_MSG } from '../../lib/sitePlanStorage';
+ import PlanActions, { type PlanChange, type PlanSummary } from './ui/PlanActions';
+ import AccessCard from './ui/AccessCard';
+-import { buildStackParking } from './render3d/buildingStack';
++import { buildStackParking, firstParkingLevelId } from './render3d/buildingStack';
++import { garageLevelCounts } from './scene/garageLevels';
++import { plannerEscape, leavingAsksFirst, SELF_CLOSING_ON_ESCAPE, type EscapeLayer } from './ui/plannerEscape';
+ import type { GarageReviewModel } from './render3d/garageReview';
+ import { accessFinding, frontageLinesInPlanFrame, NO_DRIVE_TO_STREET, PARKING_NOT_REACHABLE, reconcileBasisAccess } from './api/accessFinding';
+ import { layoutDecisionFacts, resolveExhibitProduct } from './api/exhibitSchedule';
+@@ -741,6 +743,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+     markDraft(false);
+   }, [markDraft]);
+   const [mfCandidates, setMfCandidates] = useState<MfCandidate[]>([]);
++  // the options list was refused for want of a sign-in: the empty Schemes tab says so
++  const [optionsNeedSignIn, setOptionsNeedSignIn] = useState(false);
+   const ctxSettledRef = useRef<DesignContext | null | 'pending'>('pending');
+ 
+   // ── Undo / redo ───────────────────────────────────────────────────────────
+@@ -1040,7 +1044,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+     if (contextOgcFid == null) return;
+     const fid = contextOgcFid;
+     const seq = ++candidateListSeq.current;
+-    listMfCandidates(fid)
++    listMfCandidates(fid, 20, needed => { if (seq === candidateListSeq.current && fid === activeSiteRef.current) setOptionsNeedSignIn(needed); })
+       .then(cands => {
+         if (seq !== candidateListSeq.current || fid !== activeSiteRef.current) return null;
+         setMfCandidates(cands); // show immediately…
+@@ -3376,6 +3380,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+       setAutomaticMassing(false);
+       candidateListSeq.current += 1;
+       setMfCandidates([]);
++      setOptionsNeedSignIn(false);
+       ctxSettledRef.current = 'pending';
+       userPickedUseRef.current = false;
+       moneyRunSeq.current += 1;
+@@ -3816,6 +3821,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+   useEffect(() => {
+     refreshCandidates();
+   }, [refreshCandidates]);
++  // a list refused for want of a sign-in is read again once the visitor signs in
++  useEffect(() => (optionsNeedSignIn ? whenSignedIn(refreshCandidates) : undefined), [optionsNeedSignIn, refreshCandidates]);
+ 
+   /** View a saved scheme from its archive, or replay its stored seed + pins (no
+    *  new candidate row); future variations descend from the viewed scheme.
+@@ -4022,14 +4029,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+   // layer takes an edge no neighbour shares for a street (262 Martingale Dr: 404 ft of railroad).
+   // what the engine is still doing to the layout, shown above the drawing (owner, 12-04)
+   const sfEngineBusy = sfV1Competition?.state === 'loading' || sfAutoPlacing != null;
+-  const engineWorkNow = engineWork({
+-    drawing: isGenerating || isGeneratingLots || autoMfDrawing,
+-    competition: sfV1Competition?.state ?? null,
+-    placing: sfAutoPlacing,
+-    deep: sfV1Deep,
+-    notePattern: typeof sfV1Override?.pattern === 'string' ? sfV1Override.pattern : null,
+-    queued: engineQueued,
+-  });
+   const sfEngineLine = sfEngineFeedback && sfEngineFeedback.fid === contextOgcFid ? engineFeedbackLine(sfEngineFeedback.fb, sfV1Shown) : null;
+   const engineAccess = sfV1Summary?.access ?? (sfV1Competition?.state === 'done' ? sfV1Competition.data?.access ?? null : null);
+   const noStreetAccess = engineAccess ? isNoStreetAccess(engineAccess) : frontage?.landlocked === true;
+@@ -4042,6 +4041,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+   const legacyLotCount = displayElements.filter(e => e.id.startsWith('gen-lot-')).length;
+   // a by-right / lot-fit / house result on the sheet: complete in itself, whatever the massing context does
+   const sfPlanOnSheet = displayElements.some(e => isSfPlanElement(e));
++  // The zoning context failed and the block is drawn over the sheet: that is the one state on screen (audit 12-10,
++  // 2400 W Heiman St: the working bar and a "Drawing the plan…" spinner ran under "Massing blocked" for over four
++  // minutes). The same test as the block itself; a compile that is only slow is a wait and keeps its bar.
++  const contextFailedNow = !!compileBlocked && !sfPlanOnSheet && !lanesOnSheet
++    && !(compileBlocked === 'The zoning context compile is not responding.' && plannerLoading);
++  const engineWorkNow = engineWork({
++    drawing: isGenerating || isGeneratingLots || autoMfDrawing,
++    competition: sfV1Competition?.state ?? null,
++    placing: sfAutoPlacing,
++    deep: sfV1Deep,
++    notePattern: typeof sfV1Override?.pattern === 'string' ? sfV1Override.pattern : null,
++    queued: engineQueued,
++    contextFailed: contextFailedNow,
++  });
+   // Detached SF only — thv3 stays in isSfPlanElement for replace-on-regenerate but must not
+   // suppress townhome guest parking on the exhibit (Mt View 0 of 8).
+   const detachedSfOnSheet = displayElements.some(e => isDetachedSfPlanElement(e));
+@@ -5191,6 +5204,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+     if(garageModelKey)setParkingFloor({key:garageModelKey,id});
+   },[garageModelKey]);
+   const openStack = useCallback(()=>{if(activeStackRevision)setStackRevision(activeStackRevision);},[activeStackRevision]);
++  // "Garage levels" opens the garage plan in Building stack on the first parking level (audit 12-10: it opened
++  // Section A–A, which is not a garage plan). Where the stack is switched off, the section is what there is.
++  const openGarageLevels = useCallback(() => {
++    if (!scene || !stackEnabled || !activeStackRevision || !scene.buildings.some(b => b.use === 'apartments')) {
++      setSheetsAsk({ initial: 'section', printSet: false });
++      setSheetsOpen(true);
++      return;
++    }
++    const first = firstParkingLevelId(buildStackParking(scene, displayElements, accessAwareMetrics ?? null, parcelRing3857, reviewFrontage));
++    if (first) setSharedFloor(first);
++    openStack();
++  }, [scene, stackEnabled, activeStackRevision, displayElements, accessAwareMetrics, parcelRing3857, reviewFrontage, setSharedFloor, openStack]);
+   const toggleGarageReview = useCallback(()=>setGarageReviewKey(k=>k===garageModelKey?null:garageModelKey),[garageModelKey]);
+   // What the plan's own checks do not cover, stated beside their pass (audit 11-26: Ocala read
+   // "checks passed" at 65,481 GSF over a 65,100 upper bound, Holt with a drive short of the street).
+@@ -5285,6 +5310,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+       builtGsf: metrics?.totalBuiltSF ?? null,
+       capture: captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy),
+       garageLevels: garage ? Number(garage.properties?.levels) || null : null,
++      garageLevelsBelow: garage ? garageLevelCounts(garage.properties).belowGrade : null,
+       residentialLevels: over ? Number(over.properties?.residentialLevels) || null : null,
+       routeUnresolved: !!routeBreak,
+       contextUnverified: contextState === 'unavailable',
+@@ -5623,7 +5649,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+   // what the plan says when nothing usable is drawn: the KPI strip and the Overview read the same answer
+   // a slow context compile is a wait, not a block (audit db04c14: Vantage read 'generation is blocked' and then drew)
+   const compileSlow = compileBlocked === 'The zoning context compile is not responding.' && plannerLoading;
+-  const kpiEmpty: PlanState = isGenerating || isGeneratingLots || autoMfDrawing
++  const kpiEmpty: PlanState = (isGenerating || isGeneratingLots || autoMfDrawing) && !contextFailedNow
+               ? { state: 'generating' }
+               : compileSlow
+                 ? { state: 'context', reason: 'This one is taking longer than usual; the plan draws as soon as it arrives.' }
+@@ -6026,6 +6052,35 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+   // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
+   const shellRevision = scene?.identity.planRevision ?? null;
+   const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;
++  // Escape closes the top open panel or dialog only; leaving with a draft on the sheet asks first (audit 12-10:
++  // Escape returned to the map with a draft plan on the sheet, which reopening does not restore).
++  const [leaveAsk, setLeaveAsk] = useState(false);
++  const requestLeave = useCallback(() => {
++    if (!onClose) return;
++    if (leavingAsksFirst(shellSaved)) setLeaveAsk(true); else onClose();
++  }, [onClose, shellSaved]);
++  // top one first, each under the condition it is drawn with
++  const escapeLayers: EscapeLayer[] = [
++    { open: leaveAsk, close: () => setLeaveAsk(false) },
++    { open: exportOpen, close: () => setExportOpen(false) },
++    { open: sheetsOpen && !!scene, close: () => setSheetsOpen(false) },
++    { open: mtViewStudyOpen && projectTab === 'planner', close: () => setMtViewStudyOpen(false) },
++    { open: stackOpenForPlan && !!scene, close: () => setStackRevision(null) },
++    { open: !!comparing, close: () => setComparing(null) },
++    { open: plansWorkspaceOpen && !apartmentMassing && projectTab === 'planner', close: () => setPlansWorkspaceOpen(false) },
++    { open: homesOpen && homesAvailable && projectTab === 'planner', close: closeHomes },
++  ];
++  const escapeRef = useRef({ layers: escapeLayers, leave: requestLeave });
++  escapeRef.current = { layers: escapeLayers, leave: requestLeave };
++  useEffect(() => {
++    const onKey = (e: KeyboardEvent) => {
++      if (e.key !== 'Escape' || e.defaultPrevented) return;
++      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
++      plannerEscape({ selfClosingOpen: !!document.querySelector(SELF_CLOSING_ON_ESCAPE), ...escapeRef.current });
++    };
++    window.addEventListener('keydown', onKey);
++    return () => window.removeEventListener('keydown', onKey);
++  }, []);
+   const shellOptions = useMemo(() => {
+     const names = schemeNames(mfCandidates);
+     return mfCandidates.map(c => ({ id: c.id, label: names.get(c.id) ?? 'Option' }));
+@@ -6123,7 +6178,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+     // with the studio docked beside it (wide screens) the workspace gives up that width, so the drawing
+     // reflows beside the studio instead of lying under it (handoff 11-27)
+     <div className={`h-full min-h-0 flex flex-col bg-gray-100${homesOpen && homesAvailable && projectTab === 'planner' ? ' pp-studio-docked' : ''}`} data-testid="site-workspace" data-project-tab={projectTab}>
+-      <ProjectHeader address={parcel.address ?? `Parcel ${parcelIdStr}`} saved={shellSaved} onBack={onClose} onClose={onClose}
++      <ProjectHeader address={parcel.address ?? `Parcel ${parcelIdStr}`} saved={shellSaved} onBack={onClose ? requestLeave : undefined} onClose={onClose ? requestLeave : undefined}
+         onGenerateOm={() => setProjectTab('documents')} buildStamp={BUILD_STAMP} />
+       <ProjectTabsBar tab={projectTab} onTab={setProjectTab} openChecks={openChecksCount} />
+       <ProjectContextRow
+@@ -6442,7 +6497,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+             Street-entry draft
+           </button>
+         )}
+-        <button type="button" data-testid="plan-compare" onClick={() => { setDockTab('schemes'); setDockOpen(true); }}
++        {/* the Schemes tab sits at the foot of the right rail, below the fold on a laptop: the button brings it into view */}
++        <button type="button" data-testid="plan-compare" onClick={() => { setDockTab('schemes'); setDockOpen(true); requestAnimationFrame(() => document.querySelector('[data-testid="dock"]')?.scrollIntoView?.({ block: 'nearest' })); }}
+           title="Compare the options drawn for this parcel"
+           className="rounded-lg border border-gray-300 bg-white px-4 py-1.5 text-[15px] text-gray-900 hover:bg-gray-50">
+           Compare options
+@@ -7255,8 +7311,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+                   </button>
+                 ) : null}
+                 {hasGarage && !classicDrawing && scene && (
+-                  <button type="button" onClick={() => { setSheetsAsk({ initial: 'section', printSet: false }); setSheetsOpen(true); }} disabled={draftMode || !!compileBlocked}
+-                    className="flex w-full items-center gap-3 border-t border-gray-100 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50 disabled:opacity-40" data-testid="inspector-garage-levels" title="The garage levels, drawn in Section A–A">
++                  <button type="button" onClick={openGarageLevels} disabled={draftMode || !!compileBlocked}
++                    className="flex w-full items-center gap-3 border-t border-gray-100 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50 disabled:opacity-40" data-testid="inspector-garage-levels" title="The garage plan, level by level, in Building stack">
+                     <Car className="h-5 w-5" /><span className="flex-1 text-left">Garage levels</span><span aria-hidden>→</span>
+                   </button>
+                 )}
+@@ -7328,6 +7384,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+                   maxGsf={maxBuildout?.max_gsf ?? null}
+                   onUnderwrite={handleUnderwriteCandidate}
+                   onCompare={setComparing}
++                  // the same conditions as Create another option under Edit plan
++                  onCreateOption={displayElements.some(isMfPlanElement) && !seedViewOn && !draftMode && !compileBlocked
++                    ? () => { void handleGenerate(); } : undefined}
++                  needsSignIn={optionsNeedSignIn}
++                  signIn={optionsNeedSignIn ? <AuthChip /> : undefined}
+                 />
+               )}
+               {dockTab === 'flags' && (
+@@ -7593,6 +7654,26 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+       {sheetsOpen && scene && (
+         <ExhibitSheets scene={scene} title={sheetsTitleWithAccess} onClose={() => setSheetsOpen(false)} renderUnderlay={renderSheetUnderlay} renderView={renderSheetView} groundGraded={sheetGraded} photoreal={paintSheetView} look={archStyle} initial={sheetsAsk.initial} printSetOnOpen={sheetsAsk.printSet} schemeName={exportSchemeName} heightControl={sectionHeightControl} readSectionGround={topo && scene.buildings.length > 0 ? readSectionGround : undefined} readStreetProfiles={topo ? readDesignedStreets : undefined} />
+       )}
++      {leaveAsk && onClose && (
++        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-planner-title" data-testid="leave-planner-ask">
++          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
++            <h2 id="leave-planner-title" className="text-base font-semibold text-gray-900">Leave the planner with a draft on the sheet?</h2>
++            <p className="mt-2 text-sm text-gray-700">
++              This plan has not been saved as a version. Opening the parcel again draws a plan afresh; it does not restore the exact drawing you have open. To keep it, stay, choose Edit plan, then Save version.
++            </p>
++            <div className="mt-4 flex justify-end gap-2">
++              <button type="button" autoFocus data-testid="leave-planner-stay" onClick={() => setLeaveAsk(false)}
++                className="rounded-lg border border-gray-300 bg-white px-4 py-1.5 text-sm font-medium text-gray-900 hover:bg-gray-50">
++                Stay in the planner
++              </button>
++              <button type="button" data-testid="leave-planner-leave" onClick={() => { setLeaveAsk(false); onClose(); }}
++                className="rounded-lg bg-red-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-red-700">
++                Leave without saving
++              </button>
++            </div>
++          </div>
++        </div>
++      )}
+       {exportOpen && (
+         <ExportReport
+           address={parcel.address ?? parcelIdStr}
+diff --git a/src/features/site-plan/api/exhibitSchedule.ts b/src/features/site-plan/api/exhibitSchedule.ts
+index 8f0e617..8e07c05 100644
+--- a/src/features/site-plan/api/exhibitSchedule.ts
++++ b/src/features/site-plan/api/exhibitSchedule.ts
+@@ -9,6 +9,7 @@
+ // said in words so it survives a grey print. Townhome guest parking is a
+ // target of the engine, kept distinct from a required multifamily test.
+ import type { CaptureBasis } from './maxBuildout';
++import { garageLevelsText } from '../scene/garageLevels';
+ 
+ export interface ScheduleRow { label: string; value: string }
+ 
+@@ -46,6 +47,8 @@ export interface ExhibitScheduleInput {
+   capture?: CaptureBasis | null;
+   /** parking levels of a garage on the plan, and the residential levels over it */
+   garageLevels?: number | null;
++  /** parking levels below grade, counted with the ones above so the line reads the level list Building stack shows */
++  garageLevelsBelow?: number | null;
+   residentialLevels?: number | null;
+   /** true when no drive on the plan reaches the street */
+   routeUnresolved?: boolean;
+@@ -150,7 +153,7 @@ export function exhibitSchedule(i: ExhibitScheduleInput): ScheduleRow[] {
+     rows.push({ label: 'Floor area', value: `${n(i.builtGsf)} of ${n(i.capture.denominatorGsf)} GSF ${i.capture.label} (${n(i.capture.pct, 1)}%)` });
+   }
+   if (i.garageLevels && i.garageLevels > 0) {
+-    rows.push({ label: 'Program', value: `${n(i.garageLevels)} parking level${i.garageLevels === 1 ? '' : 's'}${i.residentialLevels ? ` + ${n(i.residentialLevels)} residential` : ''}` });
++    rows.push({ label: 'Program', value: `${garageLevelsText({ aboveGrade: i.garageLevels, belowGrade: Math.max(0, i.garageLevelsBelow ?? 0) })}${i.residentialLevels ? ` + ${n(i.residentialLevels)} residential` : ''}` });
+   }
+   if (i.routeUnresolved) {
+     rows.push({
+diff --git a/src/features/site-plan/api/generateMfPlan.ts b/src/features/site-plan/api/generateMfPlan.ts
+index c4246f0..cc87338 100644
+--- a/src/features/site-plan/api/generateMfPlan.ts
++++ b/src/features/site-plan/api/generateMfPlan.ts
+@@ -2103,13 +2103,29 @@ export async function enrichCandidatesWithMoney(
+ }
+ 
+ /** A1 schemes rail: list a parcel's persisted candidates, newest first. */
+-export async function listMfCandidates(ogcFid: number, limit = 20): Promise<MfCandidate[]> {
++/** The options list refused a visitor who is not signed in (audit 12-10: 401 twice on the live site, and the empty
++ *  list said nothing about why). */
++export function optionsListNeedsSignIn(status: number | null | undefined, error: { code?: string; message?: string } | null | undefined): boolean {
++  if (!error) return false;
++  return status === 401 || status === 403 || error.code === '42501' || error.code === 'PGRST301'
++    || /permission denied|row-level security|jwt/i.test(error.message ?? '');
++}
++
++/** Runs `then` each time a visitor signs in, so a list that was refused is read again; returns the way to stop. */
++export function whenSignedIn(then: () => void): () => void {
++  if (!supabase) return () => undefined;
++  const { data } = supabase.auth.onAuthStateChange((event: string, session: unknown) => { if (event === 'SIGNED_IN' && session) then(); });
++  return () => data?.subscription?.unsubscribe?.();
++}
++
++export async function listMfCandidates(ogcFid: number, limit = 20, onNeedsSignIn?: (needed: boolean) => void): Promise<MfCandidate[]> {
+   try {
+     if (!supabase) return [];
+-    const [{data,error},recovered]=await Promise.all([
++    const [{data,error,status},recovered]=await Promise.all([
+       supabase.rpc('fn_list_mf_candidates',{p_ogc_fid:ogcFid,p_limit:limit}),
+       readRecoveredOption(ogcFid).catch(()=>null),
+     ]);
++    onNeedsSignIn?.(optionsListNeedsSignIn(status, error));
+     if (error || !Array.isArray(data)) return recovered?[recovered]:[];
+     const listed=(data as Record<string, unknown>[]).map(r => {
+       const metrics = (r.metrics as Record<string, number | string | null>) ?? {};
+diff --git a/src/features/site-plan/api/parkingFacility.ts b/src/features/site-plan/api/parkingFacility.ts
+index 25cd662..1a2e1a1 100644
+--- a/src/features/site-plan/api/parkingFacility.ts
++++ b/src/features/site-plan/api/parkingFacility.ts
+@@ -15,6 +15,7 @@ import type { Polygon } from 'geojson';
+ import polygonClipping, { type Polygon as ClipPolygon } from 'polygon-clipping';
+ import { ringDistance } from './mfAccess';
+ import { createGroundFrame } from '../scene/frame';
++import { GARAGE_LEVEL_FT, garageLevelCounts } from '../scene/garageLevels';
+ import { nearestDriveFrontageContact } from './entryAnchor';
+ import { readGarageDeckZones, readGarageRamps, readGarageReservations, type GarageReservation } from './garageGeometry';
+ import { connectedGarageLayout } from './connectedGarageLayout';
+@@ -30,7 +31,7 @@ export const PARKING_FACILITY_VERSION = 'parking_facility_v1' as const;
+ const STALL_W_M = 2.7;       // 9 ft
+ const STALL_D_M = 5.5;       // 18 ft
+ const AISLE_W_M = 7.3;       // 24 ft two-way
+-const LEVEL_H_FT = 10;
++const LEVEL_H_FT = GARAGE_LEVEL_FT;
+ const RAMP_GRADE = 0.12;
+ /** Portal↔drive link tolerance (siteFrame units). */
+ const PORTAL_DRIVE_TOL_M = 12; // ~40 ft — portal must touch the drive/curb, not merely the plate
+@@ -744,8 +745,8 @@ export function parkingFacilityFromElements(
+   const primary = structured[0] ?? surface[0]!;
+   const schematic = isSchematicParking(primary) || (structured.length > 0 && structured.every(isSchematicParking));
+   const truth = parkingSupplyTruth(elements, opts.metrics);
+-  const levelsN = Math.max(1, num(primary.properties?.levels) ?? 1);
+-  const below = Math.max(0, num(primary.properties?.belowGradeLevels) ?? 0);
++  // the one level list the section and the Code Compliance schedule read too (scene/garageLevels.ts)
++  const { aboveGrade: levelsN, belowGrade: below } = garageLevelCounts(primary.properties);
+   const ring = ringOf(primary);
+   const unknown: string[] = [...truth.unknown];
+ 
+diff --git a/src/features/site-plan/om/OmDeckPreview.tsx b/src/features/site-plan/om/OmDeckPreview.tsx
+index 0e04634..7aeb9e8 100644
+--- a/src/features/site-plan/om/OmDeckPreview.tsx
++++ b/src/features/site-plan/om/OmDeckPreview.tsx
+@@ -689,6 +689,7 @@ export const OmDeckPreviewModal: React.FC<{
+     <div
+       className="om-deck-preview-modal fixed inset-0 z-50 flex flex-col"
+       data-testid="documents-om-preview-modal"
++      data-escape-self
+       style={{ ...omCssVars, background: '#1a1810' } as React.CSSProperties}
+     >
+       <style>{`
+diff --git a/src/features/site-plan/render3d/buildingStack.ts b/src/features/site-plan/render3d/buildingStack.ts
+index 913cc57..a77830a 100644
+--- a/src/features/site-plan/render3d/buildingStack.ts
++++ b/src/features/site-plan/render3d/buildingStack.ts
+@@ -25,6 +25,12 @@ export function buildStackParking(scene: DrawingScene, elements: Element[], metr
+   };
+ }
+ export type StackParking = ReturnType<typeof buildStackParking>;
++/** The level a garage review opens on: the first parking level at grade (P1), else the lowest one listed. */
++export function firstParkingLevelId(parking: Pick<StackParking, 'garages'>): string | null {
++  const levels = parking.garages.flatMap(g => g.facility.levels);
++  const atGrade = levels.filter(l => l.index > 0).sort((a, b) => a.index - b.index)[0];
++  return (atGrade ?? levels[0])?.id ?? null;
++}
+ export type StackGarage = StackParking['garages'][number];
+ 
+ function contains(ring: Pt[], [x, y]: Pt) {
+diff --git a/src/features/site-plan/scene/buildScene.ts b/src/features/site-plan/scene/buildScene.ts
+index 811ee75..23b2fcc 100644
+--- a/src/features/site-plan/scene/buildScene.ts
++++ b/src/features/site-plan/scene/buildScene.ts
+@@ -9,6 +9,7 @@ import { frameForRings, interiorPoint, polygonArea, type GroundFrame, type Pt }
+ import { buildingHeight, cleanFloors, type BuildingUse } from './heights';
+ import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from './outdoorAmenity';
+ import { isEntryRouteKind } from './entryRoute';
++import { garageLevelCounts } from './garageLevels';
+ import { poolSeating } from '../ui/architecture/pool';
+ import { assessPools, poolReserved, poolWaterSf } from '../ui/architecture/poolPlanning';
+ import { homeMirrorValue, resolveHomeRender, resolvePlacedPortfolioMeasurement } from './homeRenderIdentity';
+@@ -319,6 +320,7 @@ export function buildDrawingScene(input: SceneInput): DrawingScene | null {
+       label: failedPool ? 'Pool does not fit' : typeof p.label === 'string' && p.label.trim() ? p.label.trim() : null,
+       polygons,
+       stalls: role === 'parking' ? num(p.parkingSpaces) ?? num(p.stalls) : null,
++      ...(styleRole === 'garage' && garageLevelCounts(p).belowGrade > 0 ? { belowGradeLevels: garageLevelCounts(p).belowGrade } : {}),
+       reportedAreaSqFt: num(p.areaSqFt),
+       provenance: { elementType: el.type, generator: input.generator ?? null },
+     };
+diff --git a/src/features/site-plan/scene/garageLevels.test.ts b/src/features/site-plan/scene/garageLevels.test.ts
+new file mode 100644
+index 0000000..5d0f2e4
+--- /dev/null
++++ b/src/features/site-plan/scene/garageLevels.test.ts
+@@ -0,0 +1,32 @@
++import { describe, it, expect } from 'vitest';
++import { garageLevelCounts, garageLevelNames, garageLevelsText } from './garageLevels';
++import { exhibitSchedule } from '../api/exhibitSchedule';
++import { firstParkingLevelId, type StackParking } from '../render3d/buildingStack';
++
++describe('one garage level list for the stack, the section and Code Compliance (audit 12-10, 1023 21st Ave N)', () => {
++  it('reads the level below grade with the one on grade', () => {
++    const c = garageLevelCounts({ levels: 1, belowGradeLevels: 1 });
++    expect(c).toEqual({ aboveGrade: 1, belowGrade: 1 });
++    expect(garageLevelNames(c)).toEqual(['B1', 'P1']);
++    expect(garageLevelsText(c)).toBe('2 parking levels (1 below grade)');
++  });
++
++  it('a garage with no level below grade reads as before', () => {
++    expect(garageLevelCounts({ levels: 2 })).toEqual({ aboveGrade: 2, belowGrade: 0 });
++    expect(garageLevelCounts({})).toEqual({ aboveGrade: 1, belowGrade: 0 });
++    expect(garageLevelsText({ aboveGrade: 1, belowGrade: 0 })).toBe('1 parking level');
++  });
++
++  it('the Code Compliance program line counts the level below grade', () => {
++    const program = (below: number | null) => exhibitSchedule({ garageLevels: 1, garageLevelsBelow: below, residentialLevels: 5 } as Parameters<typeof exhibitSchedule>[0])
++      .find(r => r.label === 'Program')?.value;
++    expect(program(1)).toBe('2 parking levels (1 below grade) + 5 residential');
++    expect(program(null)).toBe('1 parking level + 5 residential');
++  });
++
++  it('"Garage levels" opens the stack on the first parking level at grade, not the one below it', () => {
++    const garages = [{ facility: { levels: [{ id: 'g-LB1', index: -1 }, { id: 'g-L1', index: 1 }, { id: 'g-L2', index: 2 }] } }] as unknown as StackParking['garages'];
++    expect(firstParkingLevelId({ garages })).toBe('g-L1');
++    expect(firstParkingLevelId({ garages: [] })).toBeNull();
++  });
++});
+diff --git a/src/features/site-plan/scene/garageLevels.ts b/src/features/site-plan/scene/garageLevels.ts
+new file mode 100644
+index 0000000..87a3ad8
+--- /dev/null
++++ b/src/features/site-plan/scene/garageLevels.ts
+@@ -0,0 +1,39 @@
++/**
++ * One level list for a garage, read the same way by Building stack, Section A–A and the Code Compliance schedule
++ * (audit 12-10, 1023 21st Ave N: the stack showed a ground level and a below-grade level, the section drew one
++ * parking level, and Code Compliance read "1 parking level + 5 residential").
++ */
++
++/** Floor to floor of a parking level, feet: the height Building stack gives each one. */
++export const GARAGE_LEVEL_FT = 10;
++
++export interface GarageLevelCounts {
++  /** parking levels at and above grade (P1 is on grade); at least 1 */
++  aboveGrade: number;
++  /** parking levels below grade (B1 is the first one down) */
++  belowGrade: number;
++}
++
++const whole = (v: unknown): number => {
++  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
++  return Number.isFinite(n) ? Math.round(n) : 0;
++};
++
++/** The levels a structured-parking element carries: `levels` at and above grade, `belowGradeLevels` under it. */
++export function garageLevelCounts(properties: Record<string, unknown> | null | undefined): GarageLevelCounts {
++  return { aboveGrade: Math.max(1, whole(properties?.levels) || 1), belowGrade: Math.max(0, whole(properties?.belowGradeLevels)) };
++}
++
++/** The levels by name, lowest first, as Building stack lists them: B2, B1, P1, P2. */
++export function garageLevelNames(c: GarageLevelCounts): string[] {
++  return [
++    ...Array.from({ length: c.belowGrade }, (_, i) => `B${c.belowGrade - i}`),
++    ...Array.from({ length: c.aboveGrade }, (_, i) => `P${i + 1}`),
++  ];
++}
++
++/** "2 parking levels (1 below grade)": every level counted once, the ones below grade said. */
++export function garageLevelsText(c: GarageLevelCounts): string {
++  const total = c.aboveGrade + c.belowGrade;
++  return `${total} parking level${total === 1 ? '' : 's'}${c.belowGrade > 0 ? ` (${c.belowGrade} below grade)` : ''}`;
++}
+diff --git a/src/features/site-plan/scene/scene.test.ts b/src/features/site-plan/scene/scene.test.ts
+index b2f0947..a128e89 100644
+--- a/src/features/site-plan/scene/scene.test.ts
++++ b/src/features/site-plan/scene/scene.test.ts
+@@ -529,6 +529,20 @@ describe('section through a wrap (469303, 535 Main St)', () => {
+     expect(doc.querySelector('[data-role="section-garage-label"]')?.textContent).toBe('Garage · 2 parking levels · 238 stalls');
+   });
+ 
++  it('draws the parking level below grade that Building stack lists (audit 12-10, 1023 21st Ave N)', () => {
++    const withBelow = elements.map(e => e.type === 'parking' && e.properties?.structured === true
++      ? { ...e, properties: { ...e.properties, belowGradeLevels: 1 } } : e);
++    const below = buildDrawingScene({ parcelId: 469303, schemeId: 'mf:wrap_v1', elements: withBelow, parcelGeometry: mainParcel, schedule: { units: 131, stalls: 238 } })!;
++    const doc = new DOMParser().parseFromString(renderSectionSheet(below, title, 'tabloid').svg, 'image/svg+xml');
++    expect(doc.querySelector('parsererror')).toBeNull();
++    expect(doc.querySelectorAll('[data-role="section-garage-below"]').length).toBe(1);
++    expect(doc.querySelector('[data-role="section-garage-below"]')?.getAttribute('data-level')).toBe('B1');
++    expect(doc.querySelector('[data-role="section-garage-label"]')?.textContent).toBe('Garage · 3 parking levels (1 below grade) · 238 stalls');
++    // and none is drawn where the plan has none
++    const plain = new DOMParser().parseFromString(renderSectionSheet(scene, title, 'tabloid').svg, 'image/svg+xml');
++    expect(plain.querySelector('[data-role="section-garage-below"]')).toBeNull();
++  });
++
+   it('marks the same cut on the site plan that the section draws', () => {
+     expect(sectionCut(scene)).not.toBeNull();
+     const doc = new DOMParser().parseFromString(renderSitePlanSheet(scene, title, 'tabloid').svg, 'image/svg+xml');
+diff --git a/src/features/site-plan/scene/sheetSvg.ts b/src/features/site-plan/scene/sheetSvg.ts
+index ceafe21..3c3bdca 100644
+--- a/src/features/site-plan/scene/sheetSvg.ts
++++ b/src/features/site-plan/scene/sheetSvg.ts
+@@ -15,6 +15,7 @@
+ import { builtFocus } from './builtFocus';
+ import type { DrawingScene, ScenePolygons } from './types';
+ import { interiorPoint, type Pt } from './frame';
++import { GARAGE_LEVEL_FT, garageLevelsText } from './garageLevels';
+ import { computeFloorplate, DEFAULT_CORRIDOR_M } from '../../../components/site-planner/unitLayout';
+ import { LABEL_PRIORITY, placeLabels, type LabelCandidate, type PlacedLabel } from './labels';
+ import { formatGapFt } from '../api/mfAccess';
+@@ -989,7 +990,11 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
+       return { t, z: profile.at([at[0] + dir[0] * t, at[1] + dir[1] * t]) };
+     }) : [];
+     const grades = samples.flatMap(({ z }) => z ? [z.existing, z.assumed ?? z.existing] : []);
+-    const bottom = Math.min(reference, ...grades, ...cuts.map(c => pad(c.b.id)));
++    // Parking levels below grade, from the same level list Building stack reads (audit 12-10, 1023 21st Ave N: the
++    // section drew one parking level on a plan with a ground level and a level below it). The sheet makes room for them.
++    const belowLevels = Math.max(0, ...scene.features.filter(f => f.styleRole === 'garage').map(f => f.belowGradeLevels ?? 0));
++    const belowFt = belowLevels * GARAGE_LEVEL_FT;
++    const bottom = Math.min(reference, ...grades, ...cuts.map(c => pad(c.b.id) - (c.b.parkingLevels > 0 ? belowFt : 0)));
+     const splitDatums = !!profile && cuts.some(c => Math.abs(pad(c.b.id) - reference) > 0.5);
+     const top = Math.max(reference + Math.max(10, limit ?? 0, control?.plane?.heightAtSetbackFt ?? 0), ...grades,
+       ...cuts.map(c => pad(c.b.id) + Math.max(c.b.height.aboveGradeFt, splitDatums ? limit ?? 0 : 0)));
+@@ -1053,6 +1058,12 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
+         out.push(`<g data-role="section-garage" data-feature-id="${esc(g.id)}"><rect x="${x(ga)}" y="${y(seat + deckFt)}" width="${r2((gz - ga) * k)}" height="${r2(deckFt * k)}" fill="#e2e2df" stroke="${INK}" stroke-width="0.8"/>`
+           + Array.from({ length: Math.max(0, deckLevels - 1) }, (_, i) => { const lv = over[0]!.height.levelsFt[i] ?? 0; return `<line x1="${x(ga)}" y1="${y(seat + lv)}" x2="${x(gz)}" y2="${y(seat + lv)}" stroke="${INK}" stroke-width="0.5"/>`; }).join('')
+           + `<line x1="${x(ga)}" y1="${y(seat + deckFt)}" x2="${x(gz)}" y2="${y(seat + deckFt)}" stroke="#146b5e" stroke-width="1.6"/></g>`);
++        for (let lv = 1; lv <= belowLevels; lv++) {
++          const levelTop = seat - (lv - 1) * GARAGE_LEVEL_FT;
++          out.push(`<g data-role="section-garage-below" data-level="B${lv}" data-feature-id="${esc(g.id)}"><rect x="${x(ga)}" y="${y(levelTop)}" width="${r2((gz - ga) * k)}" height="${r2(GARAGE_LEVEL_FT * k)}" fill="#d3d4d2" stroke="${INK}" stroke-width="0.8" stroke-dasharray="4 2"/>`
++            + (GARAGE_LEVEL_FT * k >= 9 ? `<text x="${r2(x(ga) + 5)}" y="${r2(y(levelTop - GARAGE_LEVEL_FT / 2) + 2.4)}" font-size="6.2" fill="#3f4347">${esc(`Parking B${lv} · below grade · ${GARAGE_LEVEL_FT} ft`)}</text>` : '')
++            + `</g>`);
++        }
+         // Car ramp in section: a ~12% run from grade to the deck so vertical circulation
+         // reads on A-03 (audit 2026-11-23: engine gave entries, never a ramp).
+         const runFt = Math.min(gz - ga, Math.max(40, deckFt / 0.12));
+@@ -1074,7 +1085,7 @@ export function renderSectionSheet(scene: DrawingScene, title: SheetTitle, size:
+         if (widest * k > 60) {
+           const mid = (open[0] + open[1]) / 2;
+           out.push(`<text x="${x(mid)}" y="${r2(y(seat + deckFt) - 5)}" font-size="6.4" font-weight="600" text-anchor="middle" fill="#146b5e" data-role="section-court">${esc(`Court on the garage deck · est. ${Math.round(deckFt)} ft above grade`)}</text>`
+-            + `<text x="${x(mid)}" y="${r2(y(seat + deckFt / 2) + 2.4)}" font-size="6.4" text-anchor="middle" fill="#3f4347" data-role="section-garage-label">${esc(`Garage · ${deckLevels} parking level${deckLevels === 1 ? '' : 's'}${g.stalls ? ` · ${g.stalls} stalls` : ''}`)}</text>`);
++            + `<text x="${x(mid)}" y="${r2(y(seat + deckFt / 2) + 2.4)}" font-size="6.4" text-anchor="middle" fill="#3f4347" data-role="section-garage-label">${esc(`Garage · ${garageLevelsText({ aboveGrade: deckLevels, belowGrade: belowLevels })}${g.stalls ? ` · ${g.stalls} stalls` : ''}`)}</text>`);
+         }
+       }
+     }
+diff --git a/src/features/site-plan/scene/types.ts b/src/features/site-plan/scene/types.ts
+index a7aeed2..09a71c0 100644
+--- a/src/features/site-plan/scene/types.ts
++++ b/src/features/site-plan/scene/types.ts
+@@ -59,6 +59,8 @@ export interface SceneFeature {
+   label: string | null;
+   /** Stalls on a parking feature, as the plan reports them. */
+   stalls: number | null;
++  /** Parking levels below grade, on a garage that has any: the levels Building stack lists as B1, B2. */
++  belowGradeLevels?: number;
+   /** The feature's area as the plan reports it, square feet. Never measured here. */
+   reportedAreaSqFt: number | null;
+   provenance: { elementType: string; generator: string | null };
+diff --git a/src/features/site-plan/ui/EngineWorkingBar.test.tsx b/src/features/site-plan/ui/EngineWorkingBar.test.tsx
+index b91f220..e4ebf0a 100644
+--- a/src/features/site-plan/ui/EngineWorkingBar.test.tsx
++++ b/src/features/site-plan/ui/EngineWorkingBar.test.tsx
+@@ -16,6 +16,12 @@ describe('the page says when the engine is still working on the layout (owner, 1
+     expect(engineWork(idle)).toBeNull();
+   });
+ 
++  it('stops when the zoning context has failed: the block on the sheet is the one state shown (audit 12-10)', () => {
++    expect(engineWork({ ...idle, drawing: true, contextFailed: true })).toBeNull();
++    expect(engineWork({ ...idle, queued: 2, competition: 'loading', contextFailed: true })).toBeNull();
++    expect(engineWork({ ...idle, drawing: true, contextFailed: false })).toEqual({ kind: 'drawing' });
++  });
++
+   it('says the layout may still change while layouts are compared', () => {
+     expect(engineWorkText({ kind: 'comparing', note: 'grid' })).toMatch(/your note applied \(grid\).*may still change/);
+   });
+diff --git a/src/features/site-plan/ui/EngineWorkingBar.tsx b/src/features/site-plan/ui/EngineWorkingBar.tsx
+index 5aa159f..526b252 100644
+--- a/src/features/site-plan/ui/EngineWorkingBar.tsx
++++ b/src/features/site-plan/ui/EngineWorkingBar.tsx
+@@ -23,7 +23,12 @@ export function engineWork(s: {
+   notePattern?: string | null;
+   /** this page's engine calls waiting for an engine slot (engineGate.ts) */
+   queued?: number;
++  /** the zoning context failed and the sheet says so ("Massing blocked — zoning context unavailable") */
++  contextFailed?: boolean;
+ }): EngineWork | null {
++  // A failed context is the answer on screen: the bar does not keep counting under it (audit 12-10, 2400 W Heiman St:
++  // "The engine is drawing the plan… 105 s" ran for over four minutes under the block).
++  if (s.contextFailed) return null;
+   if ((s.queued ?? 0) > 0) return { kind: 'queued' };
+   if (s.drawing) return { kind: 'drawing' };
+   if (s.placing != null) return { kind: 'placing', what: s.placing };
+diff --git a/src/features/site-plan/ui/PlanFeedback.tsx b/src/features/site-plan/ui/PlanFeedback.tsx
+index ad22855..c2da9c1 100644
+--- a/src/features/site-plan/ui/PlanFeedback.tsx
++++ b/src/features/site-plan/ui/PlanFeedback.tsx
+@@ -179,7 +179,7 @@ export function PlanFeedback(props: PlanFeedbackProps) {
+         AI editor
+       </button>
+       {open && (
+-        <div role="dialog" aria-label="AI editor" data-testid="plan-feedback-panel" className="absolute right-0 top-10 z-50 w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-3 shadow-xl text-sm text-gray-800">
++        <div role="dialog" aria-label="AI editor" data-testid="plan-feedback-panel" data-escape-self className="absolute right-0 top-10 z-50 w-[min(26rem,calc(100vw-2rem))] rounded-xl border border-gray-200 bg-white p-3 shadow-xl text-sm text-gray-800">
+           <div className="flex items-center justify-between mb-2">
+             <strong className="text-[13px]">What should change on this plan?</strong>
+             <button type="button" className="text-gray-500 hover:text-gray-800" aria-label="Close" onClick={() => setOpen(false)}>×</button>
+diff --git a/src/features/site-plan/ui/SchemesRail.test.tsx b/src/features/site-plan/ui/SchemesRail.test.tsx
+index 6ffa392..0486222 100644
+--- a/src/features/site-plan/ui/SchemesRail.test.tsx
++++ b/src/features/site-plan/ui/SchemesRail.test.tsx
+@@ -2,7 +2,7 @@ import React from 'react';
+ import { describe, it, expect, vi } from 'vitest';
+ import { render, screen, fireEvent } from '@testing-library/react';
+ import SchemesRail from './SchemesRail';
+-import type { MfCandidate } from '../api/generateMfPlan';
++import { optionsListNeedsSignIn, type MfCandidate } from '../api/generateMfPlan';
+ 
+ const cand = (over: Partial<MfCandidate>): MfCandidate => ({
+   id: 'c1',
+@@ -103,3 +103,33 @@ describe('SchemesRail (decide between saved schemes)', () => {
+     expect(onCompare).toHaveBeenCalledWith([three[0], three[2]]);
+   });
+ });
++
++describe('SchemesRail with nothing stored (audit 12-10: "Compare options" opened a blank panel)', () => {
++  it('says there is nothing to compare yet and offers Create another option outside edit mode', () => {
++    const create = vi.fn();
++    render(<SchemesRail candidates={[]} activeId={null} onView={() => undefined} onCreateOption={create} />);
++    expect(screen.getByTestId('schemes-empty').textContent).toMatch(/Nothing to compare yet/);
++    fireEvent.click(screen.getByTestId('schemes-create-option'));
++    expect(create).toHaveBeenCalledTimes(1);
++  });
++
++  it('offers no button where no engine can redraw the plan, and says what lists an option', () => {
++    render(<SchemesRail candidates={[]} activeId={null} onView={() => undefined} />);
++    expect(screen.queryByTestId('schemes-create-option')).toBeNull();
++    expect(screen.getByTestId('schemes-empty').textContent).toMatch(/once an apartment or townhome plan is on the sheet/);
++  });
++
++  it('says so when the list needs a sign-in, with the way to sign in beside it', () => {
++    render(<SchemesRail candidates={[]} activeId={null} onView={() => undefined} needsSignIn signIn={<button>Sign in</button>} onCreateOption={() => undefined} />);
++    expect(screen.getByTestId('schemes-sign-in').textContent).toMatch(/Sign in to see the options saved for this parcel/);
++    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
++    expect(screen.getByTestId('schemes-empty').textContent).not.toMatch(/Nothing to compare yet/);
++  });
++
++  it('reads a refused list as a sign-in, and a plain failure as not one', () => {
++    expect(optionsListNeedsSignIn(401, { message: 'Unauthorized' })).toBe(true);
++    expect(optionsListNeedsSignIn(400, { code: '42501', message: 'permission denied for function fn_list_mf_candidates' })).toBe(true);
++    expect(optionsListNeedsSignIn(500, { message: 'statement timeout' })).toBe(false);
++    expect(optionsListNeedsSignIn(200, null)).toBe(false);
++  });
++});
+diff --git a/src/features/site-plan/ui/SchemesRail.tsx b/src/features/site-plan/ui/SchemesRail.tsx
+index 2209a73..5fff176 100644
+--- a/src/features/site-plan/ui/SchemesRail.tsx
++++ b/src/features/site-plan/ui/SchemesRail.tsx
+@@ -1,5 +1,5 @@
+ import React, { useState } from 'react';
+-import { GitBranch, Pin, History, RefreshCw, Calculator, Columns } from 'lucide-react';
++import { GitBranch, Pin, History, RefreshCw, Calculator, Columns, CopyPlus } from 'lucide-react';
+ import type { MfCandidate } from '../api/generateMfPlan';
+ 
+ const n = (v: unknown): number | null =>
+@@ -45,7 +45,13 @@ const SchemesRail: React.FC<{
+   onUnderwrite?: (c: MfCandidate) => void;
+   /** Open the picked schemes side by side at one scale. */
+   onCompare?: (picked: MfCandidate[]) => void;
+-}> = ({ candidates, activeId, onView, busy, activeContextId, onRegenerateWithCurrentContext, maxGsf = null, onUnderwrite, onCompare }) => {
++  /** Ask the planner for a different layout, from the empty list. Absent where no engine can redraw the plan. */
++  onCreateOption?: () => void;
++  /** The options list was refused for want of a sign-in. */
++  needsSignIn?: boolean;
++  /** A way to sign in, shown with that message. */
++  signIn?: React.ReactNode;
++}> = ({ candidates, activeId, onView, busy, activeContextId, onRegenerateWithCurrentContext, maxGsf = null, onUnderwrite, onCompare, onCreateOption, needsSignIn, signIn }) => {
+   const [picked, setPicked] = useState<string[]>([]);
+   const names = schemeNames(candidates);
+   const pickedNow = picked.filter(id => candidates.some(c => c.id === id));
+@@ -95,7 +101,36 @@ const SchemesRail: React.FC<{
+     if (v.startsWith('mf_context')) return 'ctx';
+     return 'v1';
+   };
+-  if (candidates.length === 0) return null;
++  // Nothing stored is said, not left blank (audit 12-10: "Compare options" opened an empty panel, and the only
++  // "Create another option" was inside Edit plan).
++  if (candidates.length === 0) return (
++    <div className="bg-white border border-gray-200 rounded-lg p-3 mb-4" data-testid="schemes-empty">
++      <h3 className="text-sm font-semibold text-gray-900">Schemes</h3>
++      {needsSignIn ? (
++        <div className="mt-1.5 text-xs text-gray-700" data-testid="schemes-sign-in">
++          <p>Sign in to see the options saved for this parcel. The plan on the sheet stays where it is while you do.</p>
++          {signIn && <div className="mt-2">{signIn}</div>}
++        </div>
++      ) : (
++        <p className="mt-1.5 text-xs text-gray-700">
++          Nothing to compare yet: this parcel has no other saved option.
++          {onCreateOption
++            ? ' Create another option and it is listed here beside the plan on the sheet.'
++            : ' Options are listed here once an apartment or townhome plan is on the sheet.'}
++        </p>
++      )}
++      {onCreateOption && (
++        <button
++          type="button" onClick={onCreateOption} disabled={busy} data-testid="schemes-create-option"
++          title="Ask the planner for a different layout. Locked buildings stay where they are. The result is saved as a new option."
++          className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-600 bg-blue-600 text-white text-xs font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
++        >
++          <CopyPlus className="w-3.5 h-3.5" />
++          {busy ? 'Drawing another option…' : 'Create another option'}
++        </button>
++      )}
++    </div>
++  );
+ 
+   // A3 ranking: best market margin gets the badge (order stays chronological
+   // so lineage still reads top-down)
+diff --git a/src/features/site-plan/ui/plannerEscape.test.ts b/src/features/site-plan/ui/plannerEscape.test.ts
+new file mode 100644
+index 0000000..9f66cb9
+--- /dev/null
++++ b/src/features/site-plan/ui/plannerEscape.test.ts
+@@ -0,0 +1,36 @@
++import { describe, it, expect, vi } from 'vitest';
++import { plannerEscape, leavingAsksFirst } from './plannerEscape';
++
++describe('Escape in the planner (audit 12-10: it closed the whole planner with a draft on the sheet)', () => {
++  it('closes the top open panel or dialog only, and does not leave', () => {
++    const leave = vi.fn(), closeSheets = vi.fn(), closeStudio = vi.fn();
++    const did = plannerEscape({
++      selfClosingOpen: false,
++      layers: [{ open: false, close: vi.fn() }, { open: true, close: closeSheets }, { open: true, close: closeStudio }],
++      leave,
++    });
++    expect(did).toBe('closed-panel');
++    expect(closeSheets).toHaveBeenCalledTimes(1);
++    expect(closeStudio).not.toHaveBeenCalled();
++    expect(leave).not.toHaveBeenCalled();
++  });
++
++  it('leaves the key to a small panel that closes itself', () => {
++    const leave = vi.fn(), close = vi.fn();
++    expect(plannerEscape({ selfClosingOpen: true, layers: [{ open: true, close }], leave })).toBe('left-to-panel');
++    expect(close).not.toHaveBeenCalled();
++    expect(leave).not.toHaveBeenCalled();
++  });
++
++  it('asks to leave only when nothing is open', () => {
++    const leave = vi.fn();
++    expect(plannerEscape({ selfClosingOpen: false, layers: [{ open: false, close: vi.fn() }], leave })).toBe('asked-to-leave');
++    expect(leave).toHaveBeenCalledTimes(1);
++  });
++
++  it('asks before leaving a draft, and not a saved version or an empty sheet', () => {
++    expect(leavingAsksFirst(false)).toBe(true);
++    expect(leavingAsksFirst(true)).toBe(false);
++    expect(leavingAsksFirst(null)).toBe(false);
++  });
++});
+diff --git a/src/features/site-plan/ui/plannerEscape.ts b/src/features/site-plan/ui/plannerEscape.ts
+new file mode 100644
+index 0000000..bc2d12e
+--- /dev/null
++++ b/src/features/site-plan/ui/plannerEscape.ts
+@@ -0,0 +1,37 @@
++/**
++ * What Escape does in the planner, and when leaving it asks first (audit 12-10: Escape closed the whole planner and
++ * returned to the map with a draft plan on the sheet, and reopening "does not restore the exact drawing you last
++ * had open").
++ */
++
++/** A panel or dialog the workspace opens over the plan, top one first. */
++export interface EscapeLayer {
++  open: boolean;
++  close: () => void;
++}
++
++/** A small panel that closes itself on Escape (the AI editor, a menu): the workspace leaves the key to it. */
++export const SELF_CLOSING_ON_ESCAPE = '[data-escape-self], [role="menu"]';
++
++/**
++ * Escape closes the top open panel or dialog only. With nothing open it is a request to leave, which asks first
++ * when the plan on the sheet is a draft. Returns what was done, for the caller and the tests.
++ */
++export function plannerEscape(a: {
++  /** a small panel that closes itself on this same key is open */
++  selfClosingOpen: boolean;
++  /** the workspace's own panels and dialogs, top one first */
++  layers: EscapeLayer[];
++  leave: () => void;
++}): 'left-to-panel' | 'closed-panel' | 'asked-to-leave' {
++  if (a.selfClosingOpen) return 'left-to-panel';
++  const top = a.layers.find(l => l.open);
++  if (top) { top.close(); return 'closed-panel'; }
++  a.leave();
++  return 'asked-to-leave';
++}
++
++/** Leaving asks first when a plan is on the sheet and it is not a saved version: the header reads "Draft". */
++export function leavingAsksFirst(saved: boolean | null): boolean {
++  return saved === false;
++}
+-- 
+2.43.0
+
+
+From 7649a8e2ab527ace78437414084f0d4ec51f74d5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 16:20:25 +0000
+Subject: [PATCH 2/2] Test the workspace's Escape wiring: empty sheet leaves, a
+ draft asks first
+
+The first commit tested the Escape rules as pure helpers only; nothing proved the
+workspace listens for the key, or that Back to map and Escape reach the question.
+This renders the workspace and presses the key. It fails on the workspace before
+the fix (Escape there never reached onClose from the workspace).
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/features/site-plan/SiteWorkspace.test.tsx | 30 +++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/src/features/site-plan/SiteWorkspace.test.tsx b/src/features/site-plan/SiteWorkspace.test.tsx
+index c937caf..019674a 100644
+--- a/src/features/site-plan/SiteWorkspace.test.tsx
++++ b/src/features/site-plan/SiteWorkspace.test.tsx
+@@ -1159,6 +1159,36 @@ describe('SiteWorkspace save version baselines', () => {
+     expect(screen.queryByText(/^Saved as /)).toBeNull();
+   });
+ 
++  // audit 12-10: Escape returned to the map with a draft on the sheet. The key is the workspace's now: it leaves an
++  // empty sheet at once, closes an open panel before anything else, and asks before leaving a plan that is not saved.
++  it('Escape leaves an empty sheet, closes the open panel first, and asks before leaving an unsaved plan', async () => {
++    const [a] = savedOptions();
++    savedPlansFixture.plans = [a];
++    const onClose = vi.fn();
++    const { unmount } = render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} onClose={onClose} />);
++    const open = await screen.findByRole('button', { name: 'Open Version A' });
++    expect(screen.queryByTestId('project-saved-state')).toBeNull();
++    fireEvent.keyDown(window, { key: 'Escape' });
++    expect(onClose).toHaveBeenCalledTimes(1);
++    onClose.mockClear();
++
++    // this fixture's version opens with the header reading Draft, which is the state that asks
++    fireEvent.click(open);
++    await waitFor(() => expect(screen.getByTestId('project-saved-state').textContent).toBe('Draft'));
++    fireEvent.keyDown(window, { key: 'Escape' });
++    expect(await screen.findByTestId('leave-planner-ask')).toBeTruthy();
++    expect(onClose).not.toHaveBeenCalled();
++    // the question is the top panel: Escape closes it and stays
++    fireEvent.keyDown(window, { key: 'Escape' });
++    await waitFor(() => expect(screen.queryByTestId('leave-planner-ask')).toBeNull());
++    expect(onClose).not.toHaveBeenCalled();
++    // Back to map asks the same question, and leaving is one press on it
++    fireEvent.click(screen.getByTestId('project-back'));
++    fireEvent.click(await screen.findByTestId('leave-planner-leave'));
++    expect(onClose).toHaveBeenCalledTimes(1);
++    unmount();
++  });
++
+   it('prices the drawn single-family seed as one for-sale home, not an apartment scheme', async () => {
+     const { elements, metrics } = seedFamilyPlanToElements({
+       parcel_ogc_fid: 669046, typology: 'single_family', generator_version: 'sf_seed_v1',
+-- 
+2.43.0
+
