@@ -23,7 +23,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
 import { ErrorBoundary, SitePlannerErrorBoundary } from '../../components/ErrorBoundary';
-import type { InvestmentAnalysis, SelectedParcel } from '../../types/parcel';
+import type { SelectedParcel } from '../../types/parcel';
 import { createFallbackParcel, isValidParcel } from '../../types/parcel';
 import { useBuildableEnvelope } from './api/useBuildableEnvelope';
 import type { HomePlacement } from './housing/placement';
@@ -57,10 +57,9 @@ import type { EdgeClassification } from '../../engine/setbacks';
 import { normalizeToPolygon, calculatePolygonCentroid, correctedAreaM2, buffer, intersection, polygons, areaM2 } from '../../engine/geometry';
 import { feature4326To3857, feature3857To4326 } from '../../utils/reproject';
 import { feetToMeters, METERS_PER_FOOT } from '../../engine/units';
-import { typologyToBuildingType, generateDefaultUnitMix, generateUnitMixForCount, type BuildingSpec } from '../../engine/model';
+import { typologyToBuildingType, type BuildingSpec } from '../../engine/model';
 import { placeBarsAlongEdges } from '../../engine/edgePlacement';
 import { buildBuildingFootprint } from '../../engine/buildingGeometry';
-import { computeProForma } from '../../engine/proforma';
 import type { Polygon, MultiPolygon } from 'geojson';
 import ParametersPanel from './ui/ParametersPanel';
 import ResultsPanel from './ui/ResultsPanel';
@@ -775,7 +774,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     futureRef.current = [];
     setHistoryVersion(v => v + 1);
   }, []);
-  const [investmentAnalysis, setInvestmentAnalysis] = useState<InvestmentAnalysis | null>(null);
   // gradeSite retaining-wall face takeoff (length × height) for sitework construction cost
   // and the earth moved on that same graded surface: the Grading view, the 3D and the proforma read one takeoff (owner,
   // 12-08: "All of these things need to communicate. The grading plan, 2d design, 3d design, and financials.")
@@ -829,11 +827,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         elements,
         metrics,
         violations,
-        investment: investmentAnalysis,
+        // no pro forma is stored with a plan: the one answer is the detailed model on Financials (site audit 2026-12-10, NUM-3)
+        investment: null,
       });
       void recordPlannerFeedback(plannerCtxRef.current?.context_id, 'candidate_saved', activeCandidateId, { name });
     },
-    [savePlanToDb, parcelIdStr, planConfigForSave, elements, metrics, violations, investmentAnalysis, activeCandidateId]
+    [savePlanToDb, parcelIdStr, planConfigForSave, elements, metrics, violations, activeCandidateId]
   );
 
   /** Save version: keep the plan on the sheet under a name, and say whether it worked. */
@@ -868,7 +867,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     saveVersionAskedRef.current = true;
     planCommittedRef.current = true;
     setVersionSaved(null);
-    savePlanToDb({ parcel_id: parcelIdStr, name, config: planConfigForSave(), elements, metrics, violations, investment: investmentAnalysis })
+    savePlanToDb({ parcel_id: parcelIdStr, name, config: planConfigForSave(), elements, metrics, violations, investment: null })
       .then(saved => {
         if (onSavedSheet()) setVersionSaved({ name, ok: !!saved });
         if (!saved) return;
@@ -887,7 +886,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         void recordPlannerFeedback(contextAtSave, 'candidate_saved', activeCandidateId, { name, kind: 'saved_version' });
       })
       .catch(() => { if (onSavedSheet()) setVersionSaved({ name, ok: false }); });
-  }, [savePlanToDb, parcelIdStr, planConfigForSave, elements, metrics, violations, investmentAnalysis, activeCandidateId, mfCandidates]);
+  }, [savePlanToDb, parcelIdStr, planConfigForSave, elements, metrics, violations, activeCandidateId, mfCandidates]);
 
   // The Lanes (audit 99ebcc9): the SP is not loaded, so the engine draws nothing here; the planner offers the Phase 1
   // reference block from the recorded envelopes, labelled by what each part rests on (housing/theLanesRoute)
@@ -948,7 +947,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setSavedRenderPlan({ id: plan.id, parcel: plan.parcel_id, revision: planRevision(next, savedSchedule(plan.metrics)) });
     setPlanOutput(next, plan.metrics ?? null);
     setViolations(plan.violations ?? []);
-    setInvestmentAnalysis(plan.investment ?? null);
   }, [parcelIdStr, planRequests, setPlanOutput, markDraft]);
 
   const envelopeMeters = useMemo(() => {
@@ -3274,65 +3272,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       floors: defaultFloors
     }, { final: true });
   }, [envelopeMeters, elements, handleBuildingUpdate, solverReady, config, setPlanOutput, pumpMfRegen, activeCandidateId]);
-
-  const derivedInvestmentAnalysis = useMemo<InvestmentAnalysis | null>(() => {
-    if (!metrics) return null;
-    const gfa = metrics.totalBuiltSF || 0;
-    if (gfa <= 0) return null;
-
-    // Single source of truth for underwriting — the same engine the optimizer
-    // scores with. When the plan metrics carry a (depth-aware) unit count, build
-    // the mix from that exact count so the pro forma's revenue line agrees with
-    // the "Units" figure on screen; otherwise fall back to the GFA heuristic.
-    const siteAreaSqft = envelopeMeters ? correctedAreaM2(envelopeMeters) * 10.7639 : 0;
-    const unitMix = metrics.totalUnits && metrics.totalUnits > 0
-      ? generateUnitMixForCount(metrics.totalUnits)
-      : generateDefaultUnitMix(gfa);
-    const pf = computeProForma({
-      totalGFASqft: gfa,
-      siteAreaSqft,
-      unitMix,
-      surfaceStalls: metrics.stallsProvided ?? 0,
-      structuredStalls: 0,
-      landCost: parcel.parval ?? 0,
-      // Retaining-wall construction (face SF from gradeSite), part of sitework
-      ...(retainingWallTakeoffQty?.face_sf ? { retainingWallFaceSf: retainingWallTakeoffQty.face_sf } : {}),
-    });
-
-    return {
-      grossPotentialRent: pf.grossPotentialRent,
-      vacancyLoss: pf.vacancyLoss,
-      effectiveGrossIncome: pf.effectiveGrossIncome,
-      operatingExpenses: pf.operatingExpenses,
-      netOperatingIncome: pf.netOperatingIncome,
-      totalDevelopmentCost: pf.totalDevelopmentCost,
-      totalHardCosts: pf.totalHardCosts,
-      softCosts: pf.softCosts,
-      contingency: pf.contingency,
-      financingCosts: pf.financingCosts,
-      landCost: pf.landCost,
-      yieldOnCost: pf.yieldOnCost,
-      stabilizedValue: pf.stabilizedValue,
-      profit: pf.profit,
-      equityMultiple: pf.equityMultiple,
-      cashOnCash: pf.cashOnCash,
-      costPerUnit: pf.costPerUnit,
-      costPerSF: pf.costPerSF,
-      // Legacy aliases (kept for backward compat with older panels)
-      totalInvestment: pf.totalDevelopmentCost,
-      projectedRevenue: pf.grossPotentialRent,
-      capRate: 0.055,
-      // NOTE: a true IRR needs time-phased cash flows (a later phase). Until then
-      // expose 0 rather than mislabeling unlevered yield-on-cost as IRR.
-      irr: 0,
-      paybackPeriod: pf.netOperatingIncome > 0 ? pf.totalDevelopmentCost / pf.netOperatingIncome : 0,
-      riskAssessment: pf.yieldOnCost > 0.07 ? 'low' : pf.yieldOnCost > 0.05 ? 'medium' : 'high',
-    };
-  }, [metrics, envelopeMeters, parcel.parval, retainingWallTakeoffQty]);
-
-  useEffect(() => {
-    setInvestmentAnalysis(derivedInvestmentAnalysis);
-  }, [derivedInvestmentAnalysis]);
 
   // Reset auto-generation flag when parcel changes
   useEffect(() => {
@@ -6942,7 +6881,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             currentElements={elements}
             currentMetrics={metrics}
             currentViolations={violations}
-            currentInvestment={investmentAnalysis}
+            currentInvestment={null}
           />
         </div>
         )}
@@ -7183,7 +7122,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         <KpiStrip
           metrics={accessAwareMetrics}
           openItems={planOpenItems}
-          investment={investmentAnalysis}
+          investment={null}
           money={serverMoney}
           proforma={detailed?.kind === 'rental' ? { yieldOnCost: detailed.yoc, model: 'detailed monthly model' } : financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: `${financialsCurrent.data.model ?? 'proforma'} (preliminary estimate)` } : null}
           strategy={financialsSheet?.kind === 'mf' ? 'rental' : financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th' ? 'for_sale' : metrics?.totalUnits ? 'rental' : null}
@@ -7347,7 +7286,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               {dockTab === 'results' && (
                 <ResultsPanel
                   metrics={metrics}
-                  investmentAnalysis={investmentAnalysis}
+                  detailed={detailed}
+                  onOpenFinancials={() => setProjectTab('financials')}
                   isGenerating={isGenerating}
                   violations={violations}
                   schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
