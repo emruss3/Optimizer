@@ -56,4 +56,26 @@ describe('the 3D ground stands on the grading plan (grading audit, 12-10; owner:
       expect(median).toBeLessThan(0);
     } finally { model.dispose(); }
   });
+
+  it('with the single ground mesh the parcel lawn is the plan itself: nothing is lowered or lifted', () => {
+    const parcelRing = ringIn3857(capture.parcelGeometry as Polygon | MultiPolygon)!;
+    const { elements } = seedFamilyPlanToElements(capture.plan as unknown as SeedFamilyResponse, { parcelRing });
+    const data = buildMassingData(elements, { topo: capture.topo as unknown as ParcelTopo, parcelRing, contextRoads: [] });
+    data.trees = [];
+    const model = buildSiteModel(data, { keepParts: true, light: true, noContext: true, groundMesh: true });
+    try {
+      expect(model.groundMesh).toBeTruthy();
+      const plan = model.grade!.terrain;
+      const lawn = model.parts.filter(p => p.owner === 'site' && p.slot === 'grass');
+      expect(lawn.length).toBeGreaterThan(0);
+      const gaps: number[] = [];
+      for (const p of lawn) {
+        const a = p.geometry.getAttribute('position');
+        for (let i = 0; i < a.count; i += 7) gaps.push(a.getZ(i) - plan.heightAt(a.getX(i), a.getY(i)));
+      }
+      gaps.sort((x, y) => x - y);
+      expect(gaps.length).toBeGreaterThan(200);
+      expect(Math.abs(gaps[Math.floor(gaps.length / 2)]!) / IN).toBeLessThan(1 / 16);
+    } finally { model.dispose(); }
+  });
 });

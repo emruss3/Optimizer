@@ -247,6 +247,39 @@ describe('one ground mesh cut from the grading plan (owner, 12-10: "the grading 
     expect(creased.stats.faceTriangles).toBe(0);
   });
 
+  it('an edge line (the ring a pad was levelled on) draws a step there as a face and a bend there as one height', () => {
+    // a pad tied in at 3:1 on three sides of its ring (a bend, no step) and 4 in over the ground south of it (a garage
+    // over its drive); the ground south of the pad's line steps 4 in all along it
+    const ring = [[20.3, 12.6], [40.3, 12.6], [40.3, 32.6], [20.3, 32.6], [20.3, 12.6]];
+    const inPad = (x: number, y: number) => x >= 20.3 && x <= 40.3 && y >= 12.6 && y <= 32.6;
+    const padded = (x: number, y: number) => inPad(x, y) ? 1 : 1 - (y < 12.6 ? 4 * IN : 0) - Math.max(0, Math.abs(x - 30.3) - 10, Math.abs(y - 22.6) - 10) / 3;
+    const lines = [{ kind: 'edge' as const, path: ring }, { kind: 'edge' as const, path: [[-5, 12.6], [20.3, 12.6]] }, { kind: 'edge' as const, path: [[40.3, 12.6], [70, 12.6]] }];
+    const mesh = buildGroundMesh(padded, [lawn(rect(-10, -10, 80, 80))], lines, WINDOW);
+    // no top stands steeper than 60 degrees: read as one height at the ring the step was a ramp under an inch wide
+    for (const t of triangles(mesh)) if (!t.face) {
+      const ux = t.x[1]! - t.x[0]!, uy = t.y[1]! - t.y[0]!, uz = t.z[1]! - t.z[0]!, vx = t.x[2]! - t.x[0]!, vy = t.y[2]! - t.y[0]!, vz = t.z[2]! - t.z[0]!;
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      expect(Math.abs(nz) / Math.hypot(nx, ny, nz)).toBeGreaterThan(0.5);
+    }
+    const faces = triangles(mesh).filter(t => t.face);
+    expect(faces.length).toBeGreaterThan(0);
+    // every face stands on the pad's south line, and is the 4 in step and no more (the bend on the other sides is none)
+    for (const t of faces) {
+      expect(Math.max(...t.y) - Math.min(...t.y)).toBeLessThan(1e-6);
+      expect(t.y[0]).toBeCloseTo(12.6, 5);
+    }
+    expect(mesh.stats.steps).toHaveLength(1);
+    // (a side is read 3/4 in off the line: on the 3:1 slope beside the pad that is up to 1/4 in more)
+    expect(mesh.stats.steps[0]!.maxIn).toBeGreaterThan(3.95);
+    expect(mesh.stats.steps[0]!.maxIn).toBeLessThan(4.3);
+    expect(mesh.stats.steps[0]!.lengthFt).toBeCloseTo((WINDOW[1] - WINDOW[0]) / 0.3048, 0);
+    expect(mesh.stats.openEdges).toBe(0);
+    expect(openTopEdges(mesh).open).toBe(0);
+    // as a crease the same ring takes one height at each point, and the 4 in drop becomes a sliver of slope
+    const creased = buildGroundMesh(padded, [lawn(rect(-10, -10, 80, 80))], lines.map(l => ({ ...l, kind: 'crease' as const })), WINDOW);
+    expect(creased.stats.faceTriangles).toBe(0);
+  });
+
   it('a shortcut height that disagrees with the plan is counted, and the plan is what is drawn', () => {
     const pad = rect(16.5, 16.5, 32.5, 32.5);
     const plan = (x: number, y: number) => (x >= 16.5 && x <= 32.5 && y >= 16.5 && y <= 32.5 ? 2 : 2 - Math.max(0, Math.max(16.5 - x, x - 32.5, 16.5 - y, y - 32.5)) / 20);
