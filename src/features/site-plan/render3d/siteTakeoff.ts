@@ -7,6 +7,7 @@ import { finishedWalkRings } from './walkGrading';
  * (fn_site_cost behind p_plan.site_takeoff = 'plan'); storm drainage and street lights stay on its takeoff rules.
  */
 import type { MassingData } from '../ui/massingData';
+import { curbLength } from './curbLines';
 import { GRADED_KINDS, holesOfPolygon, type Grade } from './terrain';
 import { utilitiesPlan, type UtilitiesPlan } from './utilitiesPlan';
 
@@ -92,8 +93,8 @@ export function planUtilities(data: MassingData, grade: Grade, label: (id: strin
   });
 }
 
-/** The plan's site quantities, in feet: paving area (streets, alleys, drives, parking), curb along both sides of each
- *  public street, every walk drawn, and the utilities takeoff. Null without designed streets to lay utilities along. */
+/** The plan's site quantities, in feet: paving area (streets, alleys, drives, parking), curb and gutter along the plan's
+ *  curb lines, every walk drawn, and the utilities takeoff. Null without designed streets to lay utilities along. */
 export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan | null = planUtilities(data, grade)): SiteTakeoff | null {
   if (!plan || (!(grade.profiles?.length) && !plan.sewer.laterals.length)) return null;
   // What stands over the ground: the buildings, and a parking structure's plate (the paved polygon the model lists in a
@@ -108,7 +109,9 @@ export function siteTakeoff(data: MassingData, grade: Grade, plan: UtilitiesPlan
   const perimeterM = data.parcelRing && data.parcelRing.length >= 3 ? data.parcelRing.reduce((t, p, i, r) => { const q = r[(i + 1) % r.length]!; return t + Math.hypot((q[0] ?? 0) - (p[0] ?? 0), (q[1] ?? 0) - (p[1] ?? 0)); }, 0) : 0;
   // less the holes: the island inside a loop street is lawn (4701 Bowfield: 106,101 SF taken off as paving)
   const paveM2 = groundArea(paved.filter(q => !covered.includes(q)), covered);
-  const curbM = (data.streetLines ?? []).filter(l => !l.privateLane).reduce((t, l) => t + 2 * pathLength(l.path), 0);
+  // the curb the 3D draws, foot for foot (owner, 12-10: "The streets need to have curbs/gutters"): it was two per public
+  // street centre line, so an apartment plan's drives and parking courts were priced with 0 ft of curb
+  const curbM = curbLength(data.curbs);
   const finished = grade.finishedWalks ?? [];
   const finishedIds = new Set(finished.map(w => w.id));
   const managedEntries = new Set(grade.entries?.map(e => e.id) ?? []);

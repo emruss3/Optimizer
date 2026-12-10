@@ -31,7 +31,7 @@ import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePl
 import { COURT_PAVEMENT, drape, gradeMassingSite, latticeHeight, lift, type Grade } from './terrain';
 import { GROUND } from './groundLayers';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
-import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
+import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
 // ez-tree carries its bark and leaf pictures inside it (about 4 MB): it is fetched only when a model
@@ -965,7 +965,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const seat = new Map<string, number>();
   if (grade) for (const [id, z] of grade.pads) seat.set(`building:${id}`, z);
   const put = (key: string, g: THREE.BufferGeometry | null, color: readonly number[], worldZ = false, poolRing?: number[][], walkSurface = false,
-    finishedAt?: (x: number, y: number) => number) => {
+    finishedAt?: (x: number, y: number) => number,
+    /** The extent of the paving this piece edges: it is laid over the ground the way that paving is. */
+    laidWith?: { x0: number; x1: number; y0: number; y1: number }) => {
     if (!g) return;
     const list = bins.get(key) ?? [];
     let painted = paint(g.index ? g.toNonIndexed() : g, linear(color));
@@ -976,9 +978,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       let contact = false;
       if (tie && /^(pavement:|walk:|walk-joints:|driveway:|curb:|stripe)/.test(owner)) {
         painted.computeBoundingBox();
-        const b = painted.boundingBox;
-        contact = !!b && tie.drives.some(d => b.max.x >= Math.min(d.from[0], d.to[0])-6 && b.min.x <= Math.max(d.from[0], d.to[0])+6
-          && b.max.y >= Math.min(d.from[1], d.to[1])-6 && b.min.y <= Math.max(d.from[1], d.to[1])+6);
+        const box = painted.boundingBox;
+        const b = laidWith ?? (box && { x0: box.min.x, x1: box.max.x, y0: box.min.y, y1: box.max.y });
+        contact = !!b && tie.drives.some(d => b.x1 >= Math.min(d.from[0], d.to[0])-6 && b.x0 <= Math.max(d.from[0], d.to[0])+6
+          && b.y1 >= Math.min(d.from[1], d.to[1])-6 && b.y0 <= Math.max(d.from[1], d.to[1])+6);
       }
       const road = street && tie?.roadIds.has(street) ? {
         ...laid,
@@ -1377,6 +1380,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       put('plain|flat', walkScoring(w.path, w.widthM, GROUND.walkRibbon, pavedAt), [145, 136, 122, 255]);
     }
   }
+  /** The top of a piece of paving above the ground it is laid on: its curb stands on the same height. */
+  const pavingTop = (kind?: string) => fittedResidentialPaving && (kind === 'driveway' || kind === 'walk' || kind === 'street') ? housePavement
+    : opts.flatDisplayGround ? 0.1 : GROUND.pavement;
   let gardenTurfBudget = opts.light ? 0 : 3200;
   for (const [i, outline] of court.entries()) {
     owner = `court-pavement:${i}`;
@@ -1472,9 +1478,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // Catalog streets have no recorded grade. Keep the display sheet separate
     // from source-backed road sections and their curb and driveway joins.
     const displayStreet = opts.flatDisplayGround && p.kind === 'street' && p.polygon.length === 1;
-    const houseSurface = fittedResidentialPaving && (p.kind === 'driveway' || p.kind === 'walk' || p.kind === 'street');
-    const top = m.surface === 'grass' ? GROUND.greenspace : houseSurface ? housePavement
-      : opts.flatDisplayGround ? 0.1 : GROUND.pavement;
+    const top = m.surface === 'grass' ? GROUND.greenspace : pavingTop(p.kind);
     // The grade offset under a reference walk is not a solid concrete edge.
     // Preserve the top, outline and shared drape. Separate the visible skin
     // from its illustrative compacted base so close views read at human scale.
@@ -1586,16 +1590,23 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       } catch { /* Do not add a display strip across malformed reference geometry. */ }
     }
   }
-  // in review the edges of the streets and drives are drawn in amber: the access is what is being checked
-  for (const [index, c] of data.curbs.entries()) {
-    owner = `curb:${c.id ?? index}`;
-    if (real && !c.guideOnly) {
-      const finish = courtIds.has(c.id?.replace(/:\d+$/, '')) ? courtAt : undefined;
-      put('concrete|solid', planCurb(c.path, pavedAt, finish ? { road: 0, back: GROUND.parcelLawn } : {}), [206, 198, 183, 255], false, undefined, false, finish);
-    }
-    else if (!opts.review && !c.guideOnly) put('concrete|flat', ribbon(c.path, 0.2, 0.36), [226, 223, 214, 255]);
-    // no orange access overlay in 3D (owner, 12-09, 1023 21st Ave N: "We don't need the orange or blue in the 3d view"):
-    // the curbs themselves show the access; the 2D plan carries the access outline
+  // Curb and gutter on every curb line of the plan, in the Review look as in the rendering (owner, 12-10: "The streets
+  // need to have curbs/gutters": Review, the look every parcel opens in, drew none). Each stands 6 in above the paving
+  // it edges, laid over the ground exactly as that paving is: on the court's plane beside a parking court, else at the
+  // height that street or drive is drawn at (a street beside catalogue homes is drawn lower than one that is not).
+  // no orange access overlay in 3D (owner, 12-09, 1023 21st Ave N: "We don't need the orange or blue in the 3d view"):
+  // the curbs themselves show the access; the 2D plan carries the access outline
+  const curbedPaving = new Map(data.curbs.length ? data.polygons.flatMap(p => {
+    const ring = p.building || !p.id ? [] : p.polygon[0] ?? [];
+    if (ring.length < 3) return [];
+    const xs = ring.map(q => q[0] ?? 0), ys = ring.map(q => q[1] ?? 0);
+    return [[p.id!, { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }] as const];
+  }) : []);
+  for (const c of data.curbs) {
+    owner = `curb:${c.id}`;
+    const finish = courtIds.has(c.paving) ? courtAt : undefined;
+    put('concrete|solid', curbAndGutter(c.path, { road: finish ? 0 : pavingTop(c.kind), back: parcelLawnZ }), [206, 198, 183, 255],
+      false, undefined, false, finish, curbedPaving.get(c.paving));
   }
   if (opts.flatDisplayGround && opts.displayStreetFinish && real) {
     owner = 'display:curb';

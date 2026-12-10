@@ -1,0 +1,186 @@
+/**
+ * Where a plan has curb and gutter (owner, 12-10: "The streets need to have curbs/gutters"): the one set of lines the
+ * 3D draws its curbs on, in the Review look and the rendering alike, and the takeoff prices by the foot. Before, a curb
+ * followed each street's and drive's own outline in the rendering only, no parking lot or townhome drive had one, and
+ * the takeoff counted two per street centre line: 0 ft on an apartment plan.
+ */
+import polygonClipping from 'polygon-clipping';
+import { pointInPolygon } from '../scene/frame';
+import { COURT_PAVEMENT, GRADED_KINDS } from './terrain';
+
+type P = [number, number];
+
+export interface CurbLine {
+  /** The paving's id and the line's number on it. */
+  id: string;
+  /** The plan paving this curb edges, by its polygon's id and kind: the 3D stands the curb on that paving's surface. */
+  paving: string;
+  kind: string;
+  mappedAlley?: true;
+  /** Local metres. The paving is on the left of the direction of travel; a closed line repeats its first point. */
+  path: P[];
+}
+
+export interface CurbPlan {
+  polygons: ReadonlyArray<{ id?: string; kind?: string; building?: boolean; hazard?: unknown; stormwaterRole?: unknown; mappedAlley?: boolean; privateDrive?: boolean; ramp?: unknown; polygon: number[][][] }>;
+  /** Paving the plan does not edge: a street or alley taken from the map, whose curb is the record's to give, and a
+   *  garage inside a structure, which has walls. */
+  uncurbed?: ReadonlySet<string>;
+  /** Garage aprons and door walks that run from a building to the paving: the curb is dropped across each. */
+  approaches?: ReadonlyArray<{ start: readonly number[]; end: readonly number[]; width: number }>;
+  /** The block's public streets, centre lines: the plan's paving runs on into them. */
+  roads?: ReadonlyArray<{ path: number[][] }>;
+  /** The property line: paving that reaches it runs on to the street outside, and what lies past it is the street's. */
+  site?: ReadonlyArray<readonly number[]>;
+}
+
+/** The kinds of paving that take a curb: streets, drives and the parking court's pieces. A house's driveway and a walk do not. */
+const CURBED = new Set([...COURT_PAVEMENT, 'street']);
+/** How far to each side of an edge the ground is read, m: past a sliver between two pieces, short of the next feature. */
+const REACH_M = 0.3;
+/** Spacing of the readings along an edge, m: under half the narrowest opening, a 3.5 ft door walk. */
+const STEP_M = 0.4;
+/** Half the width a mapped public street is drawn at (siteScene's 7.3 m ribbon), m. */
+const ROAD_HALF_M = 3.65;
+/** A run of curb shorter than this is a scrap between two openings, m. */
+const MIN_RUN_M = 0.3;
+
+const flat = (rings: number[][][]): P[][] => rings.map(r => r.map(v => [v[0] ?? 0, v[1] ?? 0] as P));
+const signedArea = (r: P[]) => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]!; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+type Boxed<T> = T & { rings: P[][]; x0: number; x1: number; y0: number; y1: number };
+const boxed = <T>(item: T, rings: P[][]): Boxed<T> => {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of rings[0] ?? []) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  return { ...item, rings, x0, x1, y0, y1 };
+};
+const holds = (b: Boxed<unknown>, x: number, y: number) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 && pointInPolygon(x, y, b.rings);
+
+/**
+ * The plan's curb lines: the free edges of its streets, drives and parking courts (the joined outline of a court's
+ * bays, aisles and drives, islands included) and of a townhome plan's drives. A line is open where the paving runs on
+ * (another piece, a mapped street, an apron out to the street, the property line), at a driveway or garage apron, where
+ * a walk meets the paving, and against a building.
+ */
+export function planCurbLines(plan: CurbPlan): CurbLine[] {
+  const ground = plan.polygons.filter(p => !p.building && !p.hazard && !p.stormwaterRole && (p.polygon[0]?.length ?? 0) >= 3);
+  // an apron out to the street and a shared private drive are a driveway's kind of paving: flush, no curb of their own
+  const takesCurb = (p: CurbPlan['polygons'][number]) => CURBED.has(p.kind ?? '') && !p.ramp && !p.privateDrive
+    && !plan.uncurbed?.has(p.id ?? '') && !p.id?.startsWith('illustration:');
+  const curbed = ground.filter(takesCurb).map(p => boxed({ id: p.id ?? '', kind: p.kind ?? '', mappedAlley: !!p.mappedAlley }, flat(p.polygon)));
+  if (!curbed.length) return [];
+  const open = [
+    ...ground.filter(p => !takesCurb(p) && (GRADED_KINDS.includes(p.kind ?? '') || p.kind === 'walk')).map(p => boxed({}, flat(p.polygon))),
+    ...(plan.approaches ?? []).flatMap(a => {
+      const dx = a.end[0]! - a.start[0]!, dy = a.end[1]! - a.start[1]!, length = Math.hypot(dx, dy);
+      if (length < 0.05) return [];
+      // carried a step past its end, so an apron that stops at the paving's edge still reads from outside it
+      const ux = dx / length, uy = dy / length, h = a.width / 2, far = length + REACH_M * 1.5;
+      const at = (t: number, w: number): P => [a.start[0]! + ux * t - uy * w, a.start[1]! + uy * t + ux * w];
+      return [boxed({}, [[at(0, -h), at(far, -h), at(far, h), at(0, h)]])];
+    }),
+  ];
+  const buildings = plan.polygons.filter(p => p.building && (p.polygon[0]?.length ?? 0) >= 3).map(p => boxed({}, flat(p.polygon)));
+  const roads = (plan.roads ?? []).flatMap(r => r.path.slice(1).map((b, i) => {
+    const a = r.path[i]!;
+    return { ax: a[0] ?? 0, ay: a[1] ?? 0, dx: (b[0] ?? 0) - (a[0] ?? 0), dy: (b[1] ?? 0) - (a[1] ?? 0) };
+  }));
+  const onRoad = (x: number, y: number) => roads.some(s => {
+    const l2 = s.dx * s.dx + s.dy * s.dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - s.ax) * s.dx + (y - s.ay) * s.dy) / l2)) : 0;
+    return (x - s.ax - t * s.dx) ** 2 + (y - s.ay - t * s.dy) ** 2 < ROAD_HALF_M ** 2;
+  });
+  const site = plan.site && plan.site.length >= 3 ? boxed({}, flat([plan.site as number[][]])) : null;
+  const pavingAt = (x: number, y: number) => curbed.find(c => holds(c, x, y));
+
+  // one outline for paving that touches or overlaps, so two bays that share a line carry no curb between them
+  let outline: P[][][];
+  try {
+    const [first, ...rest] = curbed.map(c => c.rings);
+    outline = polygonClipping.union(first!, ...rest) as P[][][];
+  } catch {
+    outline = curbed.map(c => c.rings);
+  }
+
+  const lines: CurbLine[] = [];
+  const count = new Map<string, number>();
+  const emit = (owner: typeof curbed[number], path: P[]) => {
+    const tidy = path.filter((p, i) => !i || Math.hypot(p[0] - path[i - 1]![0], p[1] - path[i - 1]![1]) > 1e-4);
+    const length = tidy.slice(1).reduce((t, p, i) => t + Math.hypot(p[0] - tidy[i]![0], p[1] - tidy[i]![1]), 0);
+    if (tidy.length < 2 || length < MIN_RUN_M) return;
+    const n = count.get(owner.id) ?? 0;
+    count.set(owner.id, n + 1);
+    lines.push({ id: `${owner.id}:${n}`, paving: owner.id, kind: owner.kind, ...(owner.mappedAlley ? { mappedAlley: true as const } : {}), path: tidy });
+  };
+
+  for (const polygon of outline) polygon.forEach((raw, ringIndex) => {
+    let ring = raw.filter((p, i) => !i || Math.hypot(p[0] - raw[i - 1]![0], p[1] - raw[i - 1]![1]) > 1e-6);
+    if (ring.length > 1 && Math.hypot(ring[0]![0] - ring[ring.length - 1]![0], ring[0]![1] - ring[ring.length - 1]![1]) < 1e-6) ring = ring.slice(0, -1);
+    if (ring.length < 3) return;
+    // the paving on the left: an outline runs counter-clockwise, an island inside it clockwise
+    if ((signedArea(ring) > 0) !== (ringIndex === 0)) ring = [...ring].reverse();
+    const n = ring.length;
+    const start: number[] = [0];
+    for (let i = 0; i < n; i++) { const a = ring[i]!, b = ring[(i + 1) % n]!; start.push(start[i]! + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+    const total = start[n]!;
+    if (total < MIN_RUN_M) return;
+    /** The point `s` metres round the ring, the edge it is on, and which paving that edge curbs (null: open). */
+    const read = (s: number) => {
+      let i = 0;
+      while (i < n - 1 && start[i + 1]! <= s) i++;
+      const a = ring[i]!, b = ring[(i + 1) % n]!, length = start[i + 1]! - start[i]! || 1;
+      const ux = (b[0] - a[0]) / length, uy = (b[1] - a[1]) / length;
+      const x = a[0] + ux * (s - start[i]!), y = a[1] + uy * (s - start[i]!);
+      const ox = uy * REACH_M, oy = -ux * REACH_M;
+      const out = [x + ox, y + oy] as const, inside = [x - ox, y - oy] as const;
+      const wall = buildings.some(b => holds(b, ...out) || holds(b, ...inside));
+      const runsOn = wall || open.some(o => holds(o, ...out)) || !!pavingAt(...out) || onRoad(...out) || (!!site && !holds(site, ...out));
+      return { at: [x, y] as P, edge: i, owner: runsOn ? null : pavingAt(...inside) ?? pavingAt(x - ox / 6, y - oy / 6) ?? null };
+    };
+    // a reading every STEP_M along each edge, then each change found between two readings to within a few mm
+    const marks = new Set<number>();
+    for (let i = 0; i < n; i++) {
+      const length = start[i + 1]! - start[i]!, parts = Math.max(1, Math.ceil(length / STEP_M));
+      for (let k = 0; k < parts; k++) marks.add(start[i]! + (length * (k + 0.5)) / parts);
+    }
+    const stations = [...marks].sort((a, b) => a - b).map(s => ({ s, ...read(s) }));
+    if (!stations.length) return;
+    if (stations.every(q => q.owner === stations[0]!.owner)) {
+      if (stations[0]!.owner) emit(stations[0]!.owner, [...ring, ring[0]!]);
+      return;
+    }
+    const change = (a: typeof stations[number], b: typeof stations[number]) => {
+      let lo = a.s, hi = b.s < a.s ? b.s + total : b.s;
+      for (let k = 0; k < 8; k++) {
+        const mid = (lo + hi) / 2;
+        if (read(mid % total).owner === a.owner) lo = mid; else hi = mid;
+      }
+      return ((lo + hi) / 2) % total;
+    };
+    // start the walk round the ring at a change, so no run is split by where the ring happens to begin
+    const first = stations.findIndex((q, i) => q.owner !== stations[(i + stations.length - 1) % stations.length]!.owner);
+    const order = [...stations.slice(first), ...stations.slice(0, first)];
+    let from = change(stations[(first + stations.length - 1) % stations.length]!, order[0]!);
+    let run = [order[0]!];
+    const close = (to: number) => {
+      const owner = run[0]!.owner;
+      if (!owner) return;
+      // the run's own ends, with the ring's corners between them
+      const span = (to - from + total) % total;
+      const corners = ring.map((p, i) => ({ p, d: (start[i]! - from + total) % total })).filter(c => c.d > 1e-6 && c.d < span - 1e-6).sort((a, b) => a.d - b.d);
+      emit(owner, [read(from).at, ...corners.map(c => c.p), read(to).at]);
+    };
+    for (let k = 1; k <= order.length; k++) {
+      const next = order[k % order.length]!;
+      if (k < order.length && next.owner === run[0]!.owner) { run.push(next); continue; }
+      const to = change(run[run.length - 1]!, next);
+      close(to);
+      from = to;
+      run = [next];
+    }
+  });
+  return lines;
+}
+
+/** The length of a plan's curb lines, m. */
+export const curbLength = (lines: ReadonlyArray<Pick<CurbLine, 'path'>>): number =>
+  lines.reduce((t, l) => t + l.path.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - l.path[i]![0], p[1] - l.path[i]![1]), 0), 0);

@@ -4,6 +4,7 @@ import { isProvisionalPad } from '../housing/starterHomes';
 import { OFFERED_HOME_IDS } from '../housing/originalDesigns';
 import { placedArchitecture } from '../housing/architecture';
 import { GRADED_KINDS, makeTerrain } from '../render3d/terrain';
+import { planCurbLines, type CurbLine } from '../render3d/curbLines';
 import { chooseEntryFace, type EntrySite } from '../render3d/entryWalk';
 import { entryStepSlabs } from '../render3d/entrySteps';
 import { isEntryRouteKind } from '../scene/entryRoute';
@@ -172,8 +173,8 @@ export function buildMassingData(
   /** Walks, as lines to be drawn wide under what they follow: the plan's own
    *  streets (with a planted strip inside the walk) and the larger buildings. */
   walks: Array<{ id?: string; path: number[][]; widthM: number; strip: boolean }>;
-  /** Curbs: the edges of the plan's streets and drives. */
-  curbs: Array<{ id?: string; path: number[][]; guideOnly?: boolean }>;
+  /** Curb and gutter: the free edges of the plan's streets, drives and parking courts (render3d/curbLines). */
+  curbs: CurbLine[];
   /** The block's streets, centre lines in local metres. */
   roads: Array<{ id?: string; path: number[][] }>;
   /** The plan's own streets, centre lines in local metres (from the engine's street lines): what the grading profiles
@@ -805,9 +806,8 @@ export function buildMassingData(
   for (let scale = 1.5; model.windows.length + model.roofs.length + model.slabs.length > MAX_WINDOWS * 4 && scale <= 6; scale *= 1.5) model = draw(scale);
   const { slabs, windows, roofs, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, entries: apartmentEntries } = model;
   if (debug) console.info(`[time] buildings settled at ${Math.round(performance.now() - t0)} ms: ${slabs.length} solids, ${roofs.length} flats, ${windows.length} panes`);
-  // walks and curbs follow the plan's own shapes
+  // walks follow the plan's own shapes
   const walks: Array<{ id: string; path: number[][]; widthM: number; strip: boolean }> = [];
-  const curbs: Array<{ id: string; path: number[][]; guideOnly?: boolean }> = [];
   for (const el of drawable) {
     const kind = isModeledWalk(el) ? null : pavementKind(el);
     const guideOnly = el.type === 'road' || isMappedAlley(el);
@@ -827,8 +827,6 @@ export function buildMassingData(
       if ((use === 'apartments' || use === 'amenity' || use === 'other') && !propertiesOutdoor(el)) {
         walks.push({ id, path, widthM: 12 * METERS_PER_FOOT, strip: false });
       }
-      if (guideOnly) curbs.push({ id, path, guideOnly: true });
-      else if (kind === 'drive' || (kind === 'street' && el.properties?.privateDrive !== true && !/private drive/i.test(el.name ?? ''))) curbs.push({ id, path });
     }
   }
   // stalls: stripes only where they show exactly the count the plan reports
@@ -941,6 +939,10 @@ export function buildMassingData(
       apronN++;
     }
   }
+  // curb and gutter on every free paved edge: streets, drives, parking courts and their islands, a townhome plan's drives
+  // (owner, 12-10: "The streets need to have curbs/gutters"); a street or alley taken from the map keeps the record's edge
+  const curbs = planCurbLines({ polygons, uncurbed: new Set([...mappedRoads, ...structuredGarages]), roads, ...(fronts[0] ? { site: fronts[0] } : {}),
+    approaches: slabs.flatMap(s => s.approach && !s.approach.privateLanding ? [s.approach] : []) });
   for (const el of buildings) {
     const pool = poolById.get(el.id);
     if (pool?.support === 'unresolved') continue;
