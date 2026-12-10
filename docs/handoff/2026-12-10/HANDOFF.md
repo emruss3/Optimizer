@@ -14,6 +14,7 @@ units; work goes to live and is checked on live; the grading plan is the basis).
 | Capacity strategy | `docs/operations/capacity-strategy-2026-12-10.md` |
 | Ground-mesh designs (and the build plan once written) | `docs/handoff/2026-12-10/ground-mesh/` |
 | Engine diagnoses with proposed patches, NOT applied | `docs/handoff/2026-12-10/engine/` |
+| Scope handoff for Cursor: every open audit item with evidence, code location, fix and checks, in order | `docs/handoff/2026-12-10/CURSOR_SCOPE.md` |
 | Built fixes not yet merged, as patches | `docs/handoff/2026-12-10/patches/` |
 
 ## The priority
