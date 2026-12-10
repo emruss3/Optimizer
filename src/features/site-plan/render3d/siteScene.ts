@@ -603,6 +603,18 @@ function turfSheet(ring: number[][], z: number): THREE.BufferGeometry | null {
   return sheet;
 }
 
+/** Flat triangles (x, y of each corner, counter-clockwise) at height z, as one sheet. UVs are metres, as a turf patch's are. */
+function flatSheet(xy: number[], z: number): THREE.BufferGeometry | null {
+  if (xy.length < 6) return null;
+  const n = xy.length / 2, pos = new Float32Array(n * 3), normal = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { pos[i * 3] = xy[i * 2]!; pos[i * 3 + 1] = xy[i * 2 + 1]!; pos[i * 3 + 2] = z; normal[i * 3 + 2] = 1; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(xy), 2));
+  return g;
+}
+
 /** A flat region (outer ring and holes) at height z, any shape: the merged street surface. UVs are metres. */
 function flatRegion(poly: number[][][], z: number): THREE.BufferGeometry | null {
   const ring = (r: number[][]) => {
@@ -1008,6 +1020,47 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const cut = s.approach?.kind === 'apron' && approachCut(s.approach, joinedAprons.has(s) ? 0 : undefined);
     return cut ? [cut] : [];
   });
+  // The same three sets of cuts as closed rings: every stoop walk and garage apron, every pool basin, and each graded walk
+  // as the strip its cross sections bound. A lawn is cut open by them as a polygon before it is triangulated (openSheet,
+  // below) instead of triangle by triangle afterwards: at 2400 W Heiman that second way was half the build, spent copying
+  // 450,000 lawn triangles through cutGround to remove a few hundred. A walk is taken eight cross sections at a time, so
+  // each ring is small and a lawn is only cut by the stretch of walk that reaches it. Where two cross sections cross each
+  // other (the inside of a sharp bend) the strip between them is not a plain four-sided shape and its outline would not
+  // cover what the walk's two triangles cover: there the triangles themselves are the cut.
+  const hardCuts: ClipPolygon[] = [
+    ...[...cuts, ...poolCuts].flatMap(cut => cut.ring ? [[cut.ring]] : []),
+    ...walks.flatMap(w => {
+      const out: ClipPolygon[] = [];
+      const at = (k: number, side: 0 | 1): [number, number] => [w.sections[k]![side][0], w.sections[k]![side][1]];
+      const turn = (a: [number, number], b: [number, number], c: [number, number]) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      /** Which way round the strip from section k to k + 1 runs: 0 where it is not a plain convex four-sided shape. */
+      const way = (k: number) => {
+        const q = [at(k, 0), at(k, 1), at(k + 1, 1), at(k + 1, 0)];
+        const turns = q.map((p, n) => turn(p, q[(n + 1) % 4]!, q[(n + 2) % 4]!));
+        return turns.every(t => t > 1e-9) ? 1 : turns.every(t => t < -1e-9) ? -1 : 0;
+      };
+      const strip = (from: number, to: number) => {
+        const left: Array<[number, number]> = [], right: Array<[number, number]> = [];
+        for (let k = from; k <= to; k++) { left.push(at(k, 0)); right.push(at(k, 1)); }
+        out.push([[...left, ...right.reverse(), left[0]!]]);
+      };
+      let from = 0, sense = 0;
+      for (let k = 0; k + 1 < w.sections.length; k++) {
+        const s = way(k);
+        if (k > from && (s !== sense || k - from >= 8)) { if (sense) strip(from, k); from = k; }
+        sense = s;
+        if (!s) {
+          // the two triangles the walk is drawn with here (walkGrading sectionWalk), each on its own
+          for (const t of [[at(k, 0), at(k, 1), at(k + 1, 1)], [at(k, 0), at(k + 1, 1), at(k + 1, 0)]]) {
+            if (Math.abs(turn(t[0]!, t[1]!, t[2]!)) >= 1e-10) out.push([[...t, t[0]!]]);
+          }
+          from = k + 1;
+        }
+      }
+      if (sense && w.sections.length - 1 > from) strip(from, w.sections.length - 1);
+      return out;
+    }),
+  ];
   /** What a whole piece is raised by, keyed by its owner. */
   const seat = new Map<string, number>();
   if (grade) for (const [id, z] of grade.pads) seat.set(`building:${id}`, z);
@@ -1017,6 +1070,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
      *  it stands on, read at that paving's edge instead of from the ground beside it (streetDetails curbSeat). */
     laidWith?: { box?: { x0: number; x1: number; y0: number; y1: number } | undefined; seat: (heightAt: (x: number, y: number) => number) => (x: number, y: number) => number }) => {
     if (!g) return;
+    // the mark is read here and taken off, so it never travels with a part into an export
+    const alreadyCut = g.userData.cutOpen === true;
+    if (alreadyCut) delete g.userData.cutOpen;
     const list = bins.get(key) ?? [];
     let painted = paint(g.index ? g.toNonIndexed() : g, linear(color));
     if (laid && !worldZ) {
@@ -1054,8 +1110,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     // under an approach slab nothing else is drawn: the lawn, a driveway, or the plan's own walk at the same height
     // (two coincident surfaces shadow each other black in Cycles: The Lanes front entry, 11-30)
+    // (a sheet that was cut open as a polygon already has those shapes taken out of it: openSheet)
     const groundSheet = owner === 'ground' || key === 'grass|flat' || key === 'soil|flat' || (key === 'mulch|flat' && owner.startsWith('stormwater:')) || key.endsWith('|fringe');
-    if ((cuts.length || poolCuts.length || walkCuts.length) && (groundSheet || owner.startsWith('driveway:') || walkSurface || /^pavement:.*(path|walk)/i.test(owner))) {
+    if (!alreadyCut && (cuts.length || poolCuts.length || walkCuts.length) && (groundSheet || owner.startsWith('driveway:') || walkSurface || /^pavement:.*(path|walk)/i.test(owner))) {
       const cutStart = performance.now();
       const clipped = cutGround(painted, groundSheet ? [...cuts, ...poolCuts, ...walkCuts] : owner.startsWith('driveway:') ? (lowered ? [...apronCuts, ...walkCuts] : apronCuts) : cuts);
       groundStats.cutMs += performance.now() - cutStart;
@@ -1096,10 +1153,17 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     ...paved.map(p => clipPoly(p.rings)),
     ...data.polygons.filter(p => p.hazard || (p.building && !p.siteSurface)).map(p => clipPoly(p.polygon)),
   ] : [];
+  // (a polygon's box is worked out once: every lawn asks about every cutter)
+  const boxOf = new WeakMap<ClipPolygon, readonly [number, number, number, number]>();
   const overlapsBbox = (a: ClipPolygon, b: ClipPolygon) => {
     const bounds = (polygon: ClipPolygon) => {
-      const x = (polygon[0] ?? []).map(p => p[0]), y = (polygon[0] ?? []).map(p => p[1]);
-      return [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)] as const;
+      let box = boxOf.get(polygon);
+      if (!box) {
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const [x, y] of polygon[0] ?? []) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+        boxOf.set(polygon, box = [x0, y0, x1, y1]);
+      }
+      return box;
     };
     const [ax0, ay0, ax1, ay1] = bounds(a), [bx0, by0, bx1, by1] = bounds(b);
     return ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0;
@@ -1125,9 +1189,39 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const cuts = [...bedCuts, ...court].filter(cut => overlapsBbox(outline, cut));
     return cuts.length ? polygonClipping.difference(outline, ...cuts) : [outline];
   };
+  // Every piece of paving the loop below draws as a solid standing on the ground, holes kept: a lawn is not drawn under
+  // it. The list must hold nothing that is not drawn over the whole of its outline, or the ground has a hole there: a
+  // hazard overlay, a basin, the street connection a court plan skips and a ramp (a frontage apron is drawn as bands
+  // only, a garage ramp runs down under the ground) keep the lawn they had.
+  const pavedCuts: ClipPolygon[] = data.polygons.filter(p => !p.building && !!SITE[p.kind ?? ''] && SITE[p.kind ?? '']!.surface !== 'grass'
+    && !p.stormwaterRole && !p.hazard && !p.ramp && !(courtAt && p.id?.startsWith('illustration:street-connection'))
+    && (p.polygon[0]?.length ?? 0) >= 3).map(p => clipPoly(p.polygon));
+  // each yard has its own lawn (below), so the parcel's lawn is not drawn under it
+  const lotCuts: ClipPolygon[] = data.lots.length && !opts.review && !opts.flatDisplayGround
+    ? data.lots.filter(lot => lot.length >= 3).map(lot => clipPoly([lot])) : [];
+  /** A geometry that was cut open as a polygon: put() does not cut it again. */
+  const cutOpen = (g: THREE.BufferGeometry | null) => { if (g) g.userData.cutOpen = true; return g; };
+  /** Lay a ground sheet with everything drawn over it taken out of its outline first. Where the polygons cannot be
+   *  subtracted the sheet is laid `asBefore` (cut triangle by triangle in put()), and the fallback is counted. */
+  const openSheet = (outline: ClipPolygon, cutters: ClipPolygon[], lay: (patch: ClipPolygon) => void, asBefore: () => void) => {
+    let patches: ClipPolygon[];
+    try {
+      const over = cutters.filter(cut => overlapsBbox(outline, cut));
+      patches = over.length ? polygonClipping.difference(outline, ...over) : [outline];
+    } catch {
+      groundStats.fallbacks++;
+      asBefore();
+      return;
+    }
+    for (const patch of patches) lay(patch);
+  };
   const openTurf = (ring: number[][], z: number, color: RGBA) => {
-    if (!bedCuts.length && !court.length) { put('grass|flat', turfSheet(ring, z), color); return; }
-    for (const patch of openAroundPavementAndBeds(clipPoly([ring]))) put('grass|flat', turfPatch(patch, z), color);
+    openSheet(clipPoly([ring]), [...bedCuts, ...court, ...pavedCuts, ...hardCuts, ...(owner === 'site' ? lotCuts : [])],
+      patch => put('grass|flat', cutOpen(turfPatch(patch, z)), color),
+      () => {
+        if (!bedCuts.length && !court.length) { put('grass|flat', turfSheet(ring, z), color); return; }
+        for (const patch of openAroundPavementAndBeds(clipPoly([ring]))) put('grass|flat', turfPatch(patch, z), color);
+      });
   };
   const walkCrossings = real ? paved.filter(p => p.kind === 'driveway' || p.kind === 'drive').map(p => ({ ...p, clip: clipPoly(p.rings) })) : [];
   // Keep planting off pedestrian pavement too, but only vehicle pavement
@@ -1149,11 +1243,55 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const groundZ = opts.flatDisplayGround ? 0 : GROUND.underlay;
   if (!photo) {
     const color: RGBA = real ? opts.flatDisplayGround ? LAWN : [118, 134, 94, 255] : [176, 186, 152, 255];
-    if (bedCuts.length || court.length) {
-      for (const patch of openAroundPavementAndBeds([[[-reach, -reach], [reach, -reach], [reach, reach], [-reach, reach], [-reach, -reach]]])) {
-        put('grass|ground', turfPatch(patch, groundZ), color);
+    const whole = () => put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, groundZ], [reach, -reach, groundZ], [reach, reach, groundZ], [-reach, reach, groundZ]]), color);
+    // The plate still runs under the parcel's and the neighbours' lawns. Those are sheets with no sides, standing up to
+    // 5.5 in over the plate: with the plate cut away under them, the gap at their edge would show nothing behind it.
+    // What is taken out of it is what was cut from it before: basins, the court, stoops, aprons, pools and graded walks.
+    // It is cut square by square (four lattice squares a side), because one sheet a few miles across with hundreds of
+    // small holes triangulates into slivers that each cross the whole site, and every sliver is then cut along the lattice
+    // again: 550,000 triangles at 2400 W Heiman against 136,000 for the plate with no holes.
+    const openPlate = (key: string, cutters: ClipPolygon[], asBefore: () => void) => {
+      const boxes = cutters.map(cut => {
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const [x, y] of cut[0] ?? []) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+        return { cut, x0, y0, x1, y1 };
+      }).filter(b => b.x1 > b.x0 && b.y1 > b.y0);
+      const side = lattice * 4;
+      const down = (v: number) => Math.floor(v / side) * side, up = (v: number) => Math.ceil(v / side) * side;
+      const X0 = down(Math.min(...boxes.map(b => b.x0))), X1 = up(Math.max(...boxes.map(b => b.x1)));
+      const Y0 = down(Math.min(...boxes.map(b => b.y0))), Y1 = up(Math.max(...boxes.map(b => b.y1)));
+      if (!boxes.length || X0 <= -reach || X1 >= reach || Y0 <= -reach || Y1 >= reach || ((X1 - X0) / side) * ((Y1 - Y0) / side) > 60_000) { asBefore(); return; }
+      // two triangles on the lattice's own diagonal, so a whole square is laid as two triangles to a lattice square
+      const quad = (into: number[], x0: number, y0: number, x1: number, y1: number) => into.push(x1, y0, x1, y1, x0, y1, x1, y0, x0, y1, x0, y0);
+      const open: number[] = [], uncut: number[] = [];
+      quad(open, -reach, -reach, X0, reach); quad(open, X1, -reach, reach, reach); quad(open, X0, -reach, X1, Y0); quad(open, X0, Y1, X1, reach);
+      for (let x = X0; x < X1; x += side) for (let y = Y0; y < Y1; y += side) {
+        const over = boxes.filter(b => b.x0 < x + side && b.x1 > x && b.y0 < y + side && b.y1 > y).map(b => b.cut);
+        if (!over.length) { quad(open, x, y, x + side, y + side); continue; }
+        try {
+          for (const patch of polygonClipping.difference([[[x, y], [x + side, y], [x + side, y + side], [x, y + side], [x, y]]], ...over)) {
+            const sheet = turfPatch(patch, 0);
+            const at = sheet?.getAttribute('position'), index = sheet?.index;
+            if (at && index) for (let i = 0; i < index.count; i++) open.push(at.getX(index.getX(i)), at.getY(index.getX(i)));
+            sheet?.dispose();
+          }
+        } catch {
+          // this square is laid whole and cut triangle by triangle in put(), as the whole plate was
+          groundStats.fallbacks++;
+          quad(uncut, x, y, x + side, y + side);
+        }
       }
-    } else put(real ? 'grass|ground' : 'plain|ground', plane([[-reach, -reach, groundZ], [reach, -reach, groundZ], [reach, reach, groundZ], [-reach, reach, groundZ]]), color);
+      put(key, cutOpen(flatSheet(open, groundZ)), color);
+      put(key, flatSheet(uncut, groundZ), color);
+    };
+    if (bedCuts.length || court.length) {
+      openPlate('grass|ground', [...bedCuts, ...court, ...hardCuts], () => {
+        for (const patch of openAroundPavementAndBeds([[[-reach, -reach], [reach, -reach], [reach, reach], [-reach, reach], [-reach, -reach]]])) {
+          put('grass|ground', turfPatch(patch, groundZ), color);
+        }
+      });
+    } else if (hardCuts.length) openPlate(real ? 'grass|ground' : 'plain|ground', hardCuts, whole);
+    else whole();
   }
   // Public streets. The record gives the neighbouring parcels, and often no street lines: a gap
   // between two parcels is right of way. A road-coloured strip is laid across each such gap, so
@@ -1209,7 +1347,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         return;
       }
       if (c.elevation < 1) {
-        put('grass|flat', prism([flat.map(p => [p[0] ?? 0, p[1] ?? 0, 0])], GROUND.neighbourLawn), real ? [126, 144, 98, 255] : [170, 184, 142, 255]);
+        const color: RGBA = real ? [126, 144, 98, 255] : [170, 184, 142, 255];
+        const solid = (rings: number[][][]) => prism(rings.map(r => r.map(p => [p[0] ?? 0, p[1] ?? 0, 0])), GROUND.neighbourLawn);
+        // the same solid as before; where a stoop, an apron or a graded walk reaches it, with that shape left out
+        openSheet(clipPoly([flat]), hardCuts, patch => put('grass|flat', cutOpen(solid(patch)), color), () => put('grass|flat', solid([flat]), color));
         return;
       }
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, area = 0;
@@ -1345,8 +1486,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const ring = l.polygon[0];
     // in review the parcel is lighter than the land round it, so there is no doubt which one it is
     if (ring && !opts.flatDisplayGround && !(referenceLawn && data.referenceLawnRing)) {
-      if (real || court.length) openTurf(ring, parcelLawnZ, opts.review ? [214, 224, 170, 255] : LAWN);
-      else put('grass|flat', prism([ring.map(p => [p[0] ?? 0, p[1] ?? 0, 0])], GROUND.parcelLawn), opts.review ? [214, 224, 170, 255] : LAWN);
+      openTurf(ring, parcelLawnZ, opts.review ? [214, 224, 170, 255] : LAWN);
     }
     // the parcel line, on the ground: a pale band over a dark one, so it reads on grass and on pavement
     if (ring && opts.markSite) {
