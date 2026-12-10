@@ -79,7 +79,7 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 | ID | Item | Status | Where | Check and result |
 |---|---|---|---|---|
 | GRD-1 stage A | Lifts removed: lawns and paving stand on the plan | Merged, PR #501 | App | Paving within about 1 in of the plan at the median on all eight plans (was 6 to 13 in above it); lawn 1 to 2 in below it (was 4 to 5 in above) |
-| GRD-1 stage B | One ground mesh cut from the grading plan | Not started | App | Lawn still ranges several inches off the plan between lattice points; streets are drawn up to 13.3% where the design is 8.4% |
+| GRD-1 stage B | One ground mesh cut from the grading plan | Steps 1-5 merged (PRs #505, #506, this PR); off by default until step 7 | App | Switch on, Review: ground more than 1 in off the plan 76.4% to 7.7% at 2400 W Heiman, 81.2% to 8.3% at 4701 Bowfield; 0 open mesh edges on all 8 plans; ground drawn twice 95.8% to 1.6% of the parcel. Still open before it goes on: steep triangles at retaining walls, curb heights on street plans (step 6), 468 Ponder at 4.2% against a 3.9% gate, public street ribbons in Illustrated (step 8). Not visible on live while off |
 | GRD-2 | Curbs and gutters on every paved edge, both looks | Merged, PR #501 | App | Review look: curb on 100% of street edge (was 0%); townhome drive 62%; curb about 6 to 7 in above its paving (was 12.7 in at 2400 W Heiman) |
 | GRD-3 | Driveways over the sidewalk | Merged, PR #501 | App | The walk is on top along its whole length on all plans; its slope and reversals equal the plan's (2400 W Heiman: 7.9% and 11, was 19.1% and 89) |
 | GRD-4 | Ground above the floor at the wall | Merged, PR #501 | App | Houses with ground above the floor on most of the perimeter: 111 of 122 before, 4 after. More than 12 in above somewhere: 39 before, 10 after |
@@ -88,7 +88,7 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 | GRD-7 | Curb size where drawn | Merged, PR #501 | App | See GRD-2 |
 | GRD-8 | Apartment entries with no walk | Not started | App | |
 | GRD-9 | Garage inside a building graded as a sloped lot | In PR #503 | App | 1023 21st Ave N: 1,702 ft of wall to none; paving at the wall level with the floor |
-| GRD-10 | Driveways over 12% in the plan | Not started | App | |
+| GRD-10 | Driveways over 12% in the plan | Open; made visible by this PR | App | The driveway mouth now drops through the curb (step 5): street-to-drive step 6.5 in to 0.1 in median at 2400 W Heiman and 4701 Bowfield. That exposes walks graded about 31 in high on steep streets at 4701 Bowfield: worst driveway slope 21.7% to 40.9%, over 12%: 5 to 7. Owner decision needed on walk level on steep streets |
 | GRD-11 | Sidewalks at ramp grade | Owner decision | App | |
 | GRD-12 | Site drive not meeting the street | Not started | App | Osage trench seen on live |
 | GRD-13 | Retaining wall pieces between houses | Not started | App | |
