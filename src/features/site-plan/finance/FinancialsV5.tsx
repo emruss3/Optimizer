@@ -27,6 +27,7 @@ export type SubTab = (typeof SUBTABS)[number];
 import { LandAcquisition } from './LandAcquisition';
 import type { LandTerms } from './supportedLand';
 import { BudgetDetail } from './BudgetDetail';
+import { sitePricedSeparately } from './costLedger';
 import { exportRentalWorkbook } from './exportWorkbook';
 import { workbookFailure, type WorkbookFailure } from './exportFailure';
 import { WorkbookFailureNotice } from './WorkbookFailureNotice';
@@ -544,7 +545,7 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
         <ul className="list-disc space-y-1 pl-5 text-sm text-amber-950">{basis.costLedger.issues.map((issue, i) => <li key={i}>{issue}</li>)}</ul>
       </Card>}
       <Card title="Budget detail" subtitle="The building and soft-cost templates are editable allocations. A separate site takeoff is shown below." testid="fin5-budget-detail-card">
-        <BudgetDetail hardTotal={b.hard} softTotal={b.soft} contingency={b.contingency} devFee={b.devFee} gsf={r.program.gsf} units={r.program.totalUnits} edits={budgetEdits} onEdit={onBudgetEdit} />
+        <BudgetDetail hardTotal={b.hard} softTotal={b.soft} contingency={b.contingency} devFee={b.devFee} gsf={r.program.gsf} units={r.program.totalUnits} edits={budgetEdits} sitePriced={sitePricedSeparately(basis.costLedger)} onEdit={onBudgetEdit} />
       </Card>
       <Card title="Acquisition, construction and soft costs">
         <div className="mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-gray-50 px-3 py-2 text-[13.5px]" data-testid="fin5-gsf-row">

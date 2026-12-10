@@ -102,3 +102,18 @@ export function rentalCostLedger(fin: FinancialsResult) {
     : priced(hardLine?.rate) && hardLine.rate > 0 ? hardLine.rate : undefined;
   return { version: RENTAL_LEDGER_VERSION, basis, hardLine, hardRate, lines, siteLines, feeLines, sitework, cityFees, issues };
 }
+
+/**
+ * The reference project's schedule of values has its own site work lines (earthwork, paving, site utilities,
+ * stormwater, landscaping). When this plan's site work is priced from the plan, the building rate is vertical only
+ * ("vertical; sitework priced separately"), so spreading it over those lines lists site work twice: once as a share
+ * of the building cost and again under Separate site construction (site audit 12-10, NUM-7). The vertical cost is
+ * then spread over the building trades and general-contractor lines only; the totals do not move.
+ */
+export const SITE_WORK_GROUP = 'Site work';
+export const sitePricedSeparately = (ledger: { basis: string }) => ledger.basis === 'vertical + separate sitework';
+export function verticalLines<T extends { group?: string }>(hard: T[], sitePriced: boolean): T[] {
+  const trades = sitePriced ? hard.filter(l => l.group !== SITE_WORK_GROUP) : hard;
+  // a template with nothing but site work still has to carry the cost somewhere
+  return trades.length ? trades : hard;
+}

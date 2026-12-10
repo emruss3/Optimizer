@@ -7,7 +7,8 @@ import type { FinancialsResult, HousePricingBasis } from '../api/planFinancials'
 import type { CaseName, FinanceBasis } from './inputs';
 import { selectedRentalScenario } from './publishScenario';
 import { landBasisLabel, type LandTerms } from './supportedLand';
-import { fetchBudgetTemplate, allocate, lineId } from './BudgetDetail';
+import { fetchBudgetTemplate, allocate, lineId, type BudgetTemplate } from './BudgetDetail';
+import { sitePricedSeparately, verticalLines } from './costLedger';
 import type { Overrides } from './FinancialsV5';
 import type { ForSaleResult, ForSaleValues } from './forSaleModel';
 import type { ForSaleSpecLike } from './forSaleExcel';
@@ -34,6 +35,18 @@ export interface RentalWorkbookAsk {
   selected?: ReturnType<typeof selectedRentalScenario> | undefined;
 }
 
+/** The Development Budget's line items as the workbook lists them: the same split the Budget detail card shows. */
+export function workbookBudgetDetail(t: BudgetTemplate, hardTotal: number, softTotal: number, edits: Record<string, number>, sitePriced: boolean) {
+  const hard = verticalLines(t.hard, sitePriced);
+  const hIds = hard.map(l => lineId('hard', l)), sIds = t.soft.map(l => lineId('soft', l));
+  const hA = allocate(hardTotal, hard, hIds, edits), sA = allocate(softTotal, t.soft, sIds, edits);
+  return {
+    source: `${t.source.project}, ${t.source.document}`,
+    hard: hard.map((l, k) => ({ group: l.group ?? '', line: l.line, amount: hA[k]!, source: edits[hIds[k]!] != null ? 'Edited in the app' : `${t.source.project} schedule of values` })),
+    soft: t.soft.map((l, k) => ({ line: l.line, amount: sA[k]!, source: edits[sIds[k]!] != null ? 'Edited in the app' : `${l.chosen ? 'Chosen: ' : ''}${l.source ?? ''}` })),
+  };
+}
+
 /** The multifamily rental proforma: the workbook for the selected case, with every case's values on it. */
 export async function exportRentalWorkbook(a: RentalWorkbookAsk): Promise<void> {
   const { buildWorkbook, downloadWorkbook } = await import('./excelExport');
@@ -41,16 +54,9 @@ export async function exportRentalWorkbook(a: RentalWorkbookAsk): Promise<void> 
   const { basis, cases, model } = a.selected ?? selectedRentalScenario(a.planBasis, current, overrides);
   const landEdited = overrides[current]?.land !== undefined || (overrides.purchasePrice ?? overrides['Base case']?.land) !== undefined;
   // the Development Budget's line items; the workbook is written without them when the template does not load
-  const budgetDetail = await fetchBudgetTemplate().then(t => {
-    const edits = overrides.budgetLines ?? {};
-    const hIds = t.hard.map(l => lineId('hard', l)), sIds = t.soft.map(l => lineId('soft', l));
-    const hA = allocate(model.budget.hard, t.hard, hIds, edits), sA = allocate(model.budget.soft, t.soft, sIds, edits);
-    return {
-      source: `${t.source.project}, ${t.source.document}`,
-      hard: t.hard.map((l, k) => ({ group: l.group ?? '', line: l.line, amount: hA[k]!, source: edits[hIds[k]!] != null ? 'Edited in the app' : `${t.source.project} schedule of values` })),
-      soft: t.soft.map((l, k) => ({ line: l.line, amount: sA[k]!, source: edits[sIds[k]!] != null ? 'Edited in the app' : `${l.chosen ? 'Chosen: ' : ''}${l.source ?? ''}` })),
-    };
-  }).catch(() => undefined);
+  const budgetDetail = await fetchBudgetTemplate()
+    .then(t => workbookBudgetDetail(t, model.budget.hard, model.budget.soft, overrides.budgetLines ?? {}, sitePricedSeparately(basis.costLedger)))
+    .catch(() => undefined);
   const wb = await buildWorkbook({
     budgetDetail, basis, landBasis: landBasisLabel(landEdited, overrides.askingPrice), askingPrice: overrides.askingPrice,
     cases,

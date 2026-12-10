@@ -8,6 +8,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, RotateCcw } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
+import { verticalLines } from './costLedger';
 
 export interface TemplateLine { group?: string; line: string; amount: number; share: number; chosen?: boolean; source?: string }
 export interface BudgetTemplate {
@@ -71,11 +72,13 @@ interface Group { key: string; title: string; kind: 'hard' | 'soft'; rows: Array
 export const BudgetDetail: React.FC<{
   hardTotal: number; softTotal: number; contingency: number; devFee: number; gsf: number; units: number;
   edits: Record<string, number>;
+  /** site work is priced from the plan (Separate site construction), so the hard total here is the buildings only */
+  sitePriced?: boolean;
   /** a line's new amount and the group's new total */
   onEdit: (kind: 'hard' | 'soft', id: string, amount: number | null, newTotal: number) => void;
   /** for tests */
   initial?: BudgetTemplate;
-}> = ({ hardTotal, softTotal, contingency, devFee, gsf, units, edits, onEdit, initial }) => {
+}> = ({ hardTotal, softTotal, contingency, devFee, gsf, units, edits, sitePriced = false, onEdit, initial }) => {
   const [tpl, setTpl] = useState<BudgetTemplate | null>(initial ?? null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -88,17 +91,20 @@ export const BudgetDetail: React.FC<{
 
   const groups = useMemo<Group[]>(() => {
     if (!tpl) return [];
-    const hIds = tpl.hard.map(l => lineId('hard', l)), sIds = tpl.soft.map(l => lineId('soft', l));
-    const hAmt = allocate(hardTotal, tpl.hard, hIds, edits), sAmt = allocate(softTotal, tpl.soft, sIds, edits);
-    const hardRows = tpl.hard.map((line, i) => ({ id: hIds[i]!, line, amount: hAmt[i]! }));
+    // with site work priced from the plan, the template's site work lines take no share of the building cost
+    const hard = verticalLines(tpl.hard, sitePriced);
+    const hIds = hard.map(l => lineId('hard', l)), sIds = tpl.soft.map(l => lineId('soft', l));
+    const hAmt = allocate(hardTotal, hard, hIds, edits), sAmt = allocate(softTotal, tpl.soft, sIds, edits);
+    const hardRows = hard.map((line, i) => ({ id: hIds[i]!, line, amount: hAmt[i]! }));
     const by = (g: string) => hardRows.filter(r => r.line.group === g);
+    const site = by('Site work');
     return [
-      { key: 'site', title: 'Site work', kind: 'hard', rows: by('Site work') },
+      ...(site.length ? [{ key: 'site', title: 'Site work', kind: 'hard' as const, rows: site }] : []),
       { key: 'building', title: 'Building trades', kind: 'hard', rows: by('Building') },
       { key: 'gc', title: 'GC fee and markups', kind: 'hard', rows: by('GC fee and markups') },
       { key: 'soft', title: 'Soft costs', kind: 'soft', rows: tpl.soft.map((line, i) => ({ id: sIds[i]!, line, amount: sAmt[i]! })) },
     ];
-  }, [tpl, hardTotal, softTotal, edits]);
+  }, [tpl, hardTotal, softTotal, edits, sitePriced]);
 
   if (err) return <p className="text-[13px] text-gray-600" role="status" data-testid="fin5-budget-detail-error">Line-item detail unavailable: {err}. The totals above are unchanged.</p>;
   if (!tpl) return <p className="text-[13px] text-gray-500" data-testid="fin5-budget-detail-loading">Loading the line-item budget…</p>;
@@ -156,7 +162,7 @@ export const BudgetDetail: React.FC<{
         </tbody>
       </table>
       <p className="mt-2 text-[11.5px] text-gray-500">
-        Template: {tpl.source.project} ({tpl.source.units} units, {Math.round(tpl.source.gsf).toLocaleString('en-US')} GSF{tpl.source.contractor ? `, ${tpl.source.contractor}` : ''}), {tpl.source.document}. Hard-cost shares exclude its change orders (this model carries contingency separately). Click a group to open it; edit any line and the rest of its group keeps its proportions.
+        Template: {tpl.source.project} ({tpl.source.units} units, {Math.round(tpl.source.gsf).toLocaleString('en-US')} GSF{tpl.source.contractor ? `, ${tpl.source.contractor}` : ''}), {tpl.source.document}. Hard-cost shares exclude its change orders (this model carries contingency separately).{sitePriced ? ' Its site work lines are left out: site work for this plan is priced from the plan, under Separate site construction.' : ''} Click a group to open it; edit any line and the rest of its group keeps its proportions.
       </p>
     </div>
   );

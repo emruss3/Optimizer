@@ -19,6 +19,7 @@ import { createWorkbookIrr } from './workbookIrr';
 import type ExcelJS from 'exceljs';
 import type { FinancialsResult } from '../api/planFinancials';
 import { CASES, type CaseName, type FinanceBasis, type InputSpec } from './inputs';
+import { sitePricedSeparately, verticalLines } from './costLedger';
 import { runModel, residualLand, UNIT_TYPES, UNIT_LABEL, type ModelKey, type ModelValues } from './devModel';
 
 /* ------------------------------------------------------------------------------------------------------------------
@@ -528,12 +529,14 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
     s.getCell(`D${hardRow}`).font = { name: FONT, size: 10, color: { argb: BLUE } };
     A.hard_cost_psf = p05(abs('D', hardRow));
     const bd = i.budgetDetail;
-    if (bd && bd.hard.length) {
+    // site work priced from the plan sits on its own line below, so it takes no share of the building cost here
+    const hardLines = bd ? verticalLines(bd.hard, sitePricedSeparately(basis.costLedger)) : [];
+    if (bd && hardLines.length) {
       lbl(s, row, `of which, by the template schedule of values (${bd.source}) — shares of the line above`, { i: true }); row++;
-      const sum = bd.hard.reduce((t, x) => t + x.amount, 0) || 1;
+      const sum = hardLines.reduce((t, x) => t + x.amount, 0) || 1;
       const first = row;
       let group = '';
-      for (const h of bd.hard) {
+      for (const h of hardLines) {
         if (h.group && h.group !== group) { group = h.group; lbl(s, row, group, { ind: 1, i: true }); row++; }
         const rw = row;
         lineRow(h.line, { qty: fx(gsf), unit: fx(`$D$${hardRow}*G${rw}`), total: `C${rw}*D${rw}`, share: h.amount / sum, ind: 2, noteText: h.source });
