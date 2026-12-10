@@ -88,4 +88,37 @@ describe('a plan is priced once, when it is final and its takeoff is in', () => 
     await wait(PLAN_SETTLE_MS * 4);
     expect(rpc).toHaveBeenCalledTimes(4);
   });
+
+  it('prices an input edit on a plan already priced without waiting for the engine, which has started work again', async () => {
+    const view = renderHook((p: Props) => usePlanPricing(p), { initialProps: measured });
+    await wait(PLAN_SETTLE_MS * 4);
+    expect(sent('fn_plan_financials_app')).toHaveLength(1);
+    // the user asks for the comparison again: the engine works on, the plan and its figures stay on the sheet
+    view.rerender({ ...measured, planFinal: false });
+    await wait(PLAN_SETTLE_MS * 4);
+    expect(view.result.current.financialsCurrent.status).toBe('done');
+    expect(sent('fn_plan_financials_app')).toHaveLength(1);
+    view.rerender({ ...measured, planFinal: false, options: { ...options, hold_years: 7 } });
+    await wait(INPUT_EDIT_MS);
+    expect(sent('fn_plan_financials_app').map(c => c.p_opt.hold_years)).toEqual([5, 7]);
+    await wait(PLAN_SETTLE_MS * 4);
+    expect(view.result.current.financialsCurrent).toMatchObject({ status: 'done', data: { available: true } });
+  });
+
+  it('does not take a plan whose pricing a redraw cut short for an input edit: it waits for the engine like any plan', async () => {
+    // the first pricing never answers; the engine draws again, and the same plan comes back while it compares layouts
+    rpc.mockImplementation(() => ({ abortSignal: () => new Promise(() => undefined) }));
+    const view = renderHook((p: Props) => usePlanPricing(p), { initialProps: measured });
+    await wait(PLAN_SETTLE_MS);
+    expect(sent('fn_plan_financials_app')).toHaveLength(1);
+    view.rerender({ ...measured, designState: 'drawing', planFinal: false });
+    await wait(PLAN_SETTLE_MS);
+    view.rerender({ ...measured, planFinal: false });
+    await wait(PLAN_SETTLE_MS * 4);
+    expect(view.result.current.financialsCurrent.status).toBe('loading');
+    expect(sent('fn_plan_financials_app')).toHaveLength(1);
+    view.rerender(measured);
+    await wait(PLAN_SETTLE_MS);
+    expect(sent('fn_plan_financials_app')).toHaveLength(2);
+  });
 });

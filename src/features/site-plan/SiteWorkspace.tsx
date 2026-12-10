@@ -510,6 +510,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const competitionSeqRef = useRef(0);
   // The deep search (engine g41): keeps looking after the plan is on the sheet and swaps in a plan with more lots.
   const [sfV1Deep, setSfV1Deep] = useState<SfV1DeepProgress | null>(null);
+  // the ask (competitionSeqRef) whose search that progress belongs to
+  const deepSeqRef = useRef(0);
   useEffect(() => { setSfV1Deep(null); }, [contextOgcFid]);
   // Every massing call carries a run number; a response that comes back
   // after a newer call started, or after the parcel changed, is discarded
@@ -2439,6 +2441,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const userOwnsPlan = (): boolean => ownsPlan(planCommittedRef.current, engineElementsRef.current, elementsRef.current);
   const runDeepSearch = async (fid: number, opt: SfV1Options, seq: number, sheetLots0: number): Promise<void> => {
     const live = () => seq === competitionSeqRef.current;
+    // A newer ask ended this search. Unless that ask's own search has taken the progress over, it is cleared: left as it
+    // was, the bar read "still searching" for good, and the plan that replaced this one was never priced, because
+    // pricing waits for the search to end (site audit 12-10, tie-out 9; the fill scenario asked for during a search)
+    const ended = () => { if (deepSeqRef.current === seq) setSfV1Deep(null); };
     const shownAtStart = sfV1ShownRef.current;
     let sheetLots = sheetLots0;
     let searchId: string | null = null;
@@ -2447,12 +2453,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     let failures = 0;
     let skipNext = false;
     let last: SfV1DeepProgress = { done: false, triesDone: 0, triesTotal: 0, baselineLots: null, bestLots: null, onSheet: false, precedentFrom: null, stopped: false };
+    deepSeqRef.current = seq;
     setSfV1Deep(last);
     // the reply carries tries_total; the cap only stops a loop that makes no progress
     for (let call = 0; call < 200; call += 1) {
       const first = searchId == null;
       const res = await fetchSfV1DeepSearch(fid, first ? deepSearchOpt(opt) : (skipNext ? { skip_try: 'true' } : {}), searchId);
-      if (!live()) return;
+      if (!live()) { ended(); return; }
       skipNext = false;
       const d = res.data;
       if (!d || d.error) {
@@ -2471,7 +2478,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         last = { ...last, offered: { lots: d.best_lots ?? 0 } };
       } else if (d.plan && (d.best_try ?? 0) > 0 && (d.best_lots ?? 0) > sheetLots && !userChose && !seedDrawn && renderSfV1Ref.current) {
         const applied = await renderSfV1Ref.current(d.plan, opt, 'deep search', live);
-        if (!live()) return;
+        if (!live()) { ended(); return; }
         // a plan the gate refused is not on the sheet: the search carries on and the line does not claim it
         if (applied.accepted) {
           // the comparison's sentence described the plan it put on the sheet (0 Delk Ave: "draws 4 lots"

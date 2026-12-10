@@ -6,7 +6,7 @@
  * drawing, comparing layouts, placing or searching, and the homes are on their lots) and the takeoff measured on it is
  * in. Until then nothing is sent and every surface shows the pricing state, so no figure on screen belongs to an older
  * plan. A plan replaced while it waits is never sent. An edit to a pricing input on a plan already priced goes out
- * after a short pause.
+ * after a short pause, whatever the engine is doing by then.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mark } from '../../../lib/timeline';
@@ -85,9 +85,13 @@ export function usePlanPricing(i: {
   useEffect(() => {
     const pending = pricingRequest.current;
     const interrupted = financials.status === 'loading' && (pending?.key !== financialsKey || pending.controller.signal.aborted);
-    if (!wanted || !planFinal || !takeoffReady || (financials.key === financialsKey && !interrupted)) return;
+    // The plan and takeoff on the sheet were already sent and their result or request is still held: what moved is a
+    // pricing input, the user's own edit. It does not wait for the engine: a search started after the plan was priced
+    // can run for more than a minute, and the edit is to the plan on the sheet, not to the one the search may find.
+    const inputEdit = sentPlanKey.current === planKey && financials.key != null;
+    if (!wanted || (!inputEdit && (!planFinal || !takeoffReady)) || (financials.key === financialsKey && !interrupted)) return;
     // the timer is dropped when the plan, its takeoff or the engine's state moves again: a superseded plan is never sent
-    const t = setTimeout(runFinancials, sentPlanKey.current === planKey ? INPUT_EDIT_MS : PLAN_SETTLE_MS);
+    const t = setTimeout(runFinancials, inputEdit ? INPUT_EDIT_MS : PLAN_SETTLE_MS);
     return () => clearTimeout(t);
   }, [wanted, planFinal, takeoffReady, financialsKey, planKey, financials.key, financials.status, runFinancials]);
   // the land values (supported land price, downside land value, last sale), solved once for each priced result, under
