@@ -269,12 +269,12 @@ describe('generateMfSitePlanV2 (context-driven generation)', () => {
   it('sends the context id on the wire — the contract, not a vibe', async () => {
     rpcMock.mockResolvedValue({ data: { parcel_ogc_fid: 1, context_id: 'ctx-1' }, error: null });
     await generateMfSitePlanV2(669046, 'ctx-1', { seed: 3, persist: false });
-    expect(rpcMock).toHaveBeenCalledWith('fn_generate_mf_site_plan_v2_app', expect.objectContaining({
+    expect(rpcMock).toHaveBeenCalledWith('fn_engine_call', { p_fn: 'fn_generate_mf_site_plan_v2_app', p_args: expect.objectContaining({
       p_ogc_fid: 669046,
       p_context_id: 'ctx-1',
       p_seed: 3,
       p_persist: false,
-    }));
+    }) });
   });
 
   it('contract rejections come back as responses (surfaced), transport failures as null', async () => {
@@ -301,7 +301,7 @@ describe('generateMfSitePlanV2 leveling (parking at the level of the buildings)'
     const leveled = { parcel_ogc_fid: 1, buildings: [{ id: 'b' }], leveling: { pending: false, applied: true } };
     rpcMock.mockResolvedValueOnce({ data: first, error: null }).mockResolvedValueOnce({ data: leveled, error: null });
     const out = await generateMfSitePlanV2(701867, 'ctx-1', { persist: false });
-    expect(rpcMock).toHaveBeenNthCalledWith(2, 'fn_mf_level_site_app', expect.objectContaining({ p_ogc_fid: 701867, p_plan: first, p_context_id: 'ctx-1' }));
+    expect(rpcMock).toHaveBeenNthCalledWith(2, 'fn_engine_call', { p_fn: 'fn_mf_level_site_app', p_args: expect.objectContaining({ p_ogc_fid: 701867, p_plan: first, p_context_id: 'ctx-1' }) });
     expect(out).toEqual(leveled);
   });
 
@@ -329,7 +329,7 @@ describe('generateMfSitePlanV2 past the 20 s limit', () => {
     rpcMock.mockResolvedValue({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
     invokeMock.mockResolvedValue({ data: { data: { parcel_ogc_fid: 659512, metrics: { units: 156 } } }, error: null });
     const plan = await generateMfSitePlanV2(659512, 'ctx-9', { seed: 1 });
-    expect(invokeMock).toHaveBeenCalledWith('engine-long', { body: { fn: 'fn_generate_mf_site_plan_v2_app', args: expect.objectContaining({ p_ogc_fid: 659512, p_context_id: 'ctx-9', p_persist: false }) } });
+    expect(invokeMock).toHaveBeenCalledWith('engine-long', { body: { fn: 'fn_generate_mf_site_plan_v2_app', args: expect.objectContaining({ p_ogc_fid: 659512, p_context_id: 'ctx-9', p_persist: false }), queue: true } });
     expect((plan as { metrics?: { units?: number } } | null)?.metrics?.units).toBe(156);
   });
 

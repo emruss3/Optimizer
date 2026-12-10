@@ -4,9 +4,11 @@
  * ~35 s and the comparison of street layouts ~80 s more before a note's pattern can take the sheet; until then the
  * drawing on screen is not the final answer, and nothing said so.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { engineQueue } from '../api/engineGate';
 
 export type EngineWork =
+  | { kind: 'queued' }
   | { kind: 'drawing' }
   | { kind: 'comparing'; note?: string | null }
   | { kind: 'placing'; what?: string | null }
@@ -19,7 +21,10 @@ export function engineWork(s: {
   placing: string | null;
   deep: { done: boolean; stopped: boolean; triesDone: number; triesTotal: number } | null | undefined;
   notePattern?: string | null;
+  /** this page's engine calls waiting for an engine slot (engineGate.ts) */
+  queued?: number;
 }): EngineWork | null {
+  if ((s.queued ?? 0) > 0) return { kind: 'queued' };
   if (s.drawing) return { kind: 'drawing' };
   if (s.placing != null) return { kind: 'placing', what: s.placing };
   if (s.competition === 'loading') return { kind: 'comparing', note: s.notePattern ?? null };
@@ -29,6 +34,7 @@ export function engineWork(s: {
 
 export function engineWorkText(w: EngineWork): string {
   switch (w.kind) {
+    case 'queued': return 'Queued: the plan engine is busy with other plans. Yours starts as soon as one finishes.';
     case 'drawing': return 'The engine is drawing the plan…';
     case 'comparing': return w.note
       ? `The engine is comparing street layouts with your note applied (${w.note.replace(/_/g, ' ')}). The layout on screen may still change.`
@@ -36,6 +42,11 @@ export function engineWorkText(w: EngineWork): string {
     case 'placing': return `Putting the ${w.what ? `${w.what} ` : ''}layout on the sheet…`;
     case 'searching': return `The engine is still searching for a layout with more lots${w.total > 0 ? ` (try ${Math.min(w.done, w.total)} of ${w.total})` : ''}. A better one replaces this plan when found.`;
   }
+}
+
+/** How many of this page's engine calls are waiting for an engine slot. */
+export function useEngineQueued(): number {
+  return useSyncExternalStore(engineQueue.subscribe, engineQueue.waiting, engineQueue.waiting);
 }
 
 export function EngineWorkingBar({ work }: { work: EngineWork | null }) {
