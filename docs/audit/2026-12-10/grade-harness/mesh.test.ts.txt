@@ -8,6 +8,7 @@ import fs from 'fs';
 import { buildMassingData } from '../../ui/massingData';
 import { gradeMassingSite, COURT_PAVEMENT } from '../../render3d/terrain';
 import { buildGroundMesh, type GroundRegion, type GroundLine, type GroundMesh, type GroundOptions } from '../../render3d/groundMesh';
+import { openTopEdges } from '../../render3d/groundMeshEdges';
 
 const DIR = process.env.GRADE_DIR ?? '/tmp/claude-0/s/875832778877/scratchpad/audit/grade';
 const OUT_DIR = process.env.GRADE_OUT ?? DIR;
@@ -148,6 +149,19 @@ it('ground mesh ' + plan, () => {
     let bestMs = firstMs;
     for (let k = 0; k < 2; k++) bestMs = Math.min(bestMs, buildGroundMesh(G, regions, run.lines, far, run.opts).stats.ms.total!);
     const tops = drawnTops(mesh);
+    // every top edge in 3D against the tops and faces round it (render3d/groundMeshEdges): a slit the count of open
+    // edges cannot see. And every face against the plan's own step at the same place, read 3/4 in to each side.
+    const edges3d = openTopEdges(mesh);
+    const faceOff: number[] = [];
+    for (const g of mesh.groups) if (g.face) for (let t = 0; t < g.index.length; t += 3) {
+      const P = [0, 1, 2].map(c => { const i = g.index[t + c]!; return [g.position[i * 3]!, g.position[i * 3 + 1]!] as const; });
+      const A = P[0]!, B = Math.hypot(A[0] - P[1]![0], A[1] - P[1]![1]) < 1e-6 ? P[2]! : P[1]!;
+      const len = Math.hypot(A[0] - B[0], A[1] - B[1]);
+      if (len < 0.05) continue;
+      const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, nx = -(B[1] - A[1]) / len, ny = (B[0] - A[0]) / len;
+      const drawn = Math.abs(mesh.heightAt(mx + nx * 0.002, my + ny * 0.002) - mesh.heightAt(mx - nx * 0.002, my - ny * 0.002));
+      faceOff.push(Math.abs(drawn - Math.abs(G(mx + nx * 0.02, my + ny * 0.02) - G(mx - nx * 0.02, my - ny * 0.02))) * IN);
+    }
     const all: number[] = [], wall: number[] = [], stood: number[] = [];
     const byClass = new Map<string, number[]>();
     let holes = 0, n = 0, inParcelTris = 0;
@@ -183,6 +197,7 @@ it('ground mesh ' + plan, () => {
       triangles: mesh.stats.triangles, faceTriangles: mesh.stats.faceTriangles, faceBy, inParcelTriangles: inParcelTris, cells: mesh.stats.cells, cellsAtFloor: mesh.stats.cellsAtFloor, cutCells: mesh.stats.cutCells, pieces: mesh.stats.pieces,
       planReads: mesh.stats.planReads, firstMs: Math.round(firstMs), bestMs: Math.round(bestMs), ms: Object.fromEntries(Object.entries(mesh.stats.ms).map(([k, v]) => [k, Math.round(v)])),
       openEdges: mesh.stats.openEdges, sewn: mesh.stats.sewn, unexplainedSteps: mesh.stats.unexplainedSteps,
+      edges3d: { ...edges3d, examples: edges3d.examples.slice(0, 4) }, faceStepAgainstPlanIn: dist(faceOff),
       shortcuts: { checks: mesh.stats.shortcutChecks, misses: mesh.stats.shortcutMisses, worstIn: mesh.stats.shortcutWorstIn, by: mesh.stats.shortcutMissesBy },
       drawnM2: +tops.area.toFixed(3), windowM2, samples: n, holes,
       meshVsPlanIn: dist(all), byClass: Object.fromEntries([...byClass].map(([c, l]) => [c, dist(l)])),
@@ -202,6 +217,7 @@ it('ground mesh ' + plan, () => {
     lines.push(`    ${r.triangles} triangles (${r.inParcelTriangles} on the parcel, ${r.faceTriangles} in faces: ${r.faceBy.under1in} under 1 in high, ${r.faceBy.to6in} from 1 to 6 in, ${r.faceBy.over6in} over 6 in), ${r.cells} cells, ${r.planReads} plan readings, ${r.firstMs} ms first build, ${r.bestMs} ms best of three ${JSON.stringify(r.ms)}`);
     lines.push(`    against the plan on the parcel: median ${m?.med} in, p90 ${m?.p90} in, p99 ${m?.p99} in, worst ${m?.max} in, ${m?.over1in}% over 1 in, ${m?.over6in}% over 6 in (${r.samples} points, ${r.holes} holes); heightAt against the drawn top: worst ${r.heightAtVsDrawnIn.max} in`);
     lines.push(`    drawn ${r.drawnM2} of ${r.windowM2} m2; open edges ${r.openEdges} (${r.sewn} hairline gaps sewn); steps on no line ${r.unexplainedSteps}; shortcuts checked ${r.shortcuts.checks}, off by more than 1/16 in ${r.shortcuts.misses} ${JSON.stringify(r.shortcuts.by)}, worst ${r.shortcuts.worstIn} in`);
+    lines.push(`    every top edge in 3D: ${r.edges3d.edges} edges, ${r.edges3d.noTwin} with no top or face on the same two points, ${r.edges3d.open} open (${r.edges3d.openFt} ft, worst ${r.edges3d.worstIn} in); faces against the plan's own step there: median ${r.faceStepAgainstPlanIn?.med} in, p90 ${r.faceStepAgainstPlanIn?.p90} in, worst ${r.faceStepAgainstPlanIn?.max} in`);
     lines.push(`    by finish: ${Object.entries(r.byClass).map(([c, d]: [string, any]) => `${c} p90 ${d.p90} p99 ${d.p99} worst ${d.max} in, ${d.over16th}% over 1/16 in`).join('; ')}`);
     if (r.meshVsPlanNearWallIn) lines.push(`    within 5 ft of a wall (${r.nearWallShare}% of the parcel): p90 ${r.meshVsPlanNearWallIn.p90} in, worst ${r.meshVsPlanNearWallIn.max} in`);
     lines.push(`    steps drawn: ${r.steps.lengthFt} ft in ${r.steps.pairs} pairs of finishes (${r.steps.under1in} pairs under 1 in): ${r.steps.byKind.map((s: any) => `${s.between} ${s.lengthFt} ft up to ${s.maxIn} in`).join('; ')}`);
