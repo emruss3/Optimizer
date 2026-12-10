@@ -17,6 +17,20 @@ describe('the engine gate (owner, 12-10: "isn\'t ths an issue if we can\'t have 
     expect(r).toEqual({ data: { status: 'done', lots: 10 }, error: null });
   });
 
+  it('stops counting as queued once the engine has taken the request, while the run itself is still going (live audit 12-10)', async () => {
+    let finish!: (v: { data: unknown; error: null }) => void;
+    const run = new Promise<{ data: unknown; error: null }>(r => { finish = r; });
+    let asks = 0;
+    const p = whileEngineBusy(() => (++asks === 1 ? Promise.resolve({ data: BUSY, error: null }) : run), { sleep: async () => undefined, startedAfterMs: 400 });
+    await vi.waitFor(() => expect(asks).toBe(2));
+    expect(engineQueue.waiting()).toBe(1);   // the second ask is out; a "busy" answer would be back at once
+    await new Promise(r => setTimeout(r, 500));
+    expect(engineQueue.waiting()).toBe(0);   // it was not: the engine is running this plan
+    finish({ data: { status: 'done' }, error: null });
+    expect((await p).data).toEqual({ status: 'done' });
+    expect(engineQueue.waiting()).toBe(0);
+  });
+
   it('waits while the engine is busy, shows as queued meanwhile, then returns the plan', async () => {
     rpcMock
       .mockResolvedValueOnce({ data: BUSY, error: null, status: 200 })

@@ -1,8 +1,8 @@
 From b3e55253c73bdba42d9193193282030dbf3d8467 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 10 Dec 2026 15:02:05 +0000
-Subject: [PATCH] Subdivisions: one home over another no longer throws the plan
- away
+Subject: [PATCH 1/2] Subdivisions: one home over another no longer throws the
+ plan away
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -655,6 +655,70 @@ index bbb7059..81e9c07 100644
    const sMin = Math.min(...ring.map(p => dot(sub(p, fa), u)));
    const sMax = Math.max(...ring.map(p => dot(sub(p, fa), u)));
    const tMax = Math.max(...ring.map(p => dot(sub(p, fa), n)));
+-- 
+2.43.0
+
+
+From a2fdaa9b980badc84a90027276d5aa20c2c0001c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 16:51:08 +0000
+Subject: [PATCH 2/2] Subdivisions: the overlap line stays one line when many
+ homes are settled
+
+Review of the home-overlap repair. With 21 overlapping pairs on the 43-lot
+Heiman answer the line above the sheet listed 60 numbers. Past three homes
+it now names the lots in order and gives the largest overlap only:
+"4 homes moved on lots 4, 7, 12 and 30: they overlapped their neighbours by
+up to 1,400 sq ft".
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ src/features/site-plan/housing/homeOverlap.test.ts | 4 ++++
+ src/features/site-plan/housing/homeOverlap.ts      | 9 +++++++++
+ 2 files changed, 13 insertions(+)
+
+diff --git a/src/features/site-plan/housing/homeOverlap.test.ts b/src/features/site-plan/housing/homeOverlap.test.ts
+index 39adaab..bf36e80 100644
+--- a/src/features/site-plan/housing/homeOverlap.test.ts
++++ b/src/features/site-plan/housing/homeOverlap.test.ts
+@@ -151,5 +151,9 @@ describe('homes that overlap homes (0 Delk Ave, 12-10)', () => {
+       { homeId: 'b', lot: 'lot 7', action: 'left off', overlapSqFt: 540 },
+       { homeId: 'c', lot: 'lot 2', action: 'moved', movedFt: 6.2, overlapSqFt: 88 },
+     ])).toBe('2 homes left off lots 4 and 7: they overlapped their neighbours by 1,130 and 540 sq ft · 1 home moved 6 ft on lot 2: it overlapped its neighbour by 88 sq ft');
++    // past three homes the line names the lots in order and gives the largest overlap only, so it stays one line
++    expect(homeOverlapNote([12, 4, 30, 7].map((n, i) => (
++      { homeId: `h${n}`, lot: `lot ${n}`, action: 'moved' as const, movedFt: 40 + i, overlapSqFt: 500 + 300 * i }
++    )))).toBe('4 homes moved on lots 4, 7, 12 and 30: they overlapped their neighbours by up to 1,400 sq ft');
+   });
+ });
+diff --git a/src/features/site-plan/housing/homeOverlap.ts b/src/features/site-plan/housing/homeOverlap.ts
+index 8c487de..a78b23e 100644
+--- a/src/features/site-plan/housing/homeOverlap.ts
++++ b/src/features/site-plan/housing/homeOverlap.ts
+@@ -49,6 +49,8 @@ const MAX_STEPS = 160;
+ const MAX_TRIES = 1500;
+ // a home the engine set exactly on a setback line reads a hair inside it after the projection
+ const YARD_SLACK_FT = 0.05;
++// how many homes the sheet's line gives a distance and an area for, one by one
++const MAX_ITEMISED = 3;
+ 
+ const sub = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
+ const dot = (a: Pt, b: Pt) => a[0] * b[0] + a[1] * b[1];
+@@ -181,6 +183,13 @@ export function homeOverlapNote(changes: HomeOverlapChange[]): string {
+     const one = c.length === 1;
+     // "lot 4", "lots 4 and 7"; a home with no lot drawn for it keeps its own name
+     const numbered = c.every(x => /^lot \d+$/.test(x.lot));
++    // The line stays one line. Past MAX_ITEMISED homes a figure for each no longer reads (a 43-lot plan with 21
++    // pairs gave a line of 60 numbers): the lots are named in order, with the largest overlap only.
++    if (c.length > MAX_ITEMISED) {
++      const lots = numbered ? `lots ${list(c.map(x => Number(x.lot.slice(4))).sort((a, b) => a - b).map(String))}` : list(c.map(x => x.lot));
++      const most = Math.round(Math.max(...c.map(x => x.overlapSqFt))).toLocaleString('en-US');
++      return `${c.length} homes ${action === 'moved' ? 'moved on' : 'left off'} ${lots}: they overlapped their neighbours by up to ${most} sq ft`;
++    }
+     const where = numbered ? `lot${one ? '' : 's'} ${list(c.map(x => x.lot.slice(4)))}` : list(c.map(x => x.lot));
+     const did = action === 'moved'
+       ? `moved ${list(c.map(x => String(Math.max(1, Math.round(x.movedFt ?? 0)))))} ft on ${where}`
 -- 
 2.43.0
 

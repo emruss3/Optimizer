@@ -46,6 +46,18 @@ describe('validatePlanElements (zero-overlap invariant)', () => {
     expect(v.ok).toBe(false);
   });
 
+  it('reports the overlap in square feet on the ground, not the sheet\'s projected square metres (0 Delk Ave, 12-10)', () => {
+    // At Nashville a projected metre is about 0.81 m on the ground: the 105 m² the live sheet printed was 736 sq ft.
+    const x = -9664700, y = 4325100;
+    const v = validatePlanElements([
+      rect('h1', 'building', x, y, 15, 10),
+      rect('h2', 'building', x + 4.5, y, 15, 10), // 10.5 × 10 m of the sheet over the first
+    ]);
+    expect(v.overlaps[0]!.areaM2).toBe(105);
+    expect(v.overlaps[0]!.areaSqFt).toBe(736);
+    expect(v.reason).toBe('building overlaps building (736 sq ft)');
+  });
+
   it('tolerates sub-threshold slivers (float noise, shared corners)', () => {
     const v = validatePlanElements([
       rect('b1', 'building', 0, 0, 30, 15),

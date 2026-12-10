@@ -29,4 +29,15 @@ describe('the page says when the engine is still working on the layout (owner, 1
     rerender(<EngineWorkingBar work={null} />);
     expect(container.querySelector('[data-testid="engine-working"]')).toBeNull();
   });
+
+  it('stays up while the first layout is being compared, and says it is queued while that waits for an engine slot (live audit 12-10)', () => {
+    expect(engineWork({ ...idle, firstLayout: true })).toEqual({ kind: 'checking' });
+    expect(engineWork({ ...idle, firstLayout: true, queued: 1 })).toEqual({ kind: 'queued', firstLayout: true });
+    // the plan itself is waiting: the plain queued line
+    expect(engineWork({ ...idle, drawing: true, firstLayout: true, queued: 1 })).toEqual({ kind: 'queued' });
+    expect(engineWork({ ...idle, drawing: true, firstLayout: true })).toEqual({ kind: 'drawing' });
+    expect(engineWorkText({ kind: 'checking' })).toMatch(/comparing this first layout.*not priced.*may be replaced/);
+    expect(engineWorkText({ kind: 'queued', firstLayout: true })).toMatch(/Queued.*first layout.*not priced/);
+    expect(engineWorkText({ kind: 'queued' })).toMatch(/Yours starts as soon as one finishes/);
+  });
 });

@@ -6,7 +6,8 @@
 --
 -- WHAT CHANGES
 --   1. training.ai_config row mf_parking_binds = {"only_where_required": false, "report": false}. Both OFF: with the row
---      as inserted the patched function returns exactly what it returns today and does no extra work.
+--      as inserted the patched function returns exactly what it returns today; the only added work is one read of that
+--      row by its key on each call.
 --   2. New function public.fn_parking_required(ogc_fid, typology): does the parking code require parking on this parcel?
 --      Reads the same table of code entries as fn_parking_code (training.ai_config parking_code) but does not depend on
 --      its "live" switch, which is false today, so fn_parking_code returns null for every parcel.
@@ -15,8 +16,12 @@
 --      required = true  : the jurisdiction's base table sets a minimum (Table 17.20.030)
 --      required = null  : no code entry for the jurisdiction. Treated as today: parking limits homes.
 --   3. public.fn_mf_unit_mix patched at four anchors:
---      - with only_where_required on (or session setting mf.parking_binds = 'required_only') and required = false, the
---        stall basis no longer enters the least(building area, legal unit cap, parking) that sizes the homes;
+--      - with only_where_required on (or session setting mf.parking_binds = 'required_only'), required = false and the
+--        units objective (fn_mf_objective() = 'units', the live setting), the stall basis no longer enters the
+--        least(building area, legal unit cap, parking) that sizes the homes. Under the units objective the count can
+--        only stay or rise: every mix holds at least as many homes with one limit fewer, and the most homes wins.
+--        Under any other objective the function keeps today's behaviour (review 2026-12-10: a highest-income pick with
+--        the limit lifted could choose larger homes and end with fewer of them);
 --      - with report on (or session setting mf.parking_binds_report = 'on'), or whenever parking was set aside, the
 --        result carries "limits": what binds, the homes each limit alone would allow, the homes the binding limit costs,
 --        and for parking whether the code requires it and what the count would have been.
@@ -30,13 +35,23 @@
 --     today                      310 homes, binding "parking", parking_stalls_basis 389
 --     same call without stalls   349 homes, binding "building area" (the count the patched function returns when on)
 --   The 389 is not the 353 stalls drawn. It is greatest(353, 280 generator homes x 1.3875 market stalls per home) = 388.5.
---   Multifamily cohort (58 parcels, stored run bp3_1209 in training.mf_bldg_scale_run; 51 have a plan with a unit program):
---     "today" reproduced the stored home count on 51 of 51.
---     14 parcels change, all in the Urban Zoning Overlay: 1,349 -> 2,029 homes (+680). 37 do not change.
+--   Multifamily cohort (58 parcels, stored run bp3_1209 in training.mf_bldg_scale_run; 52 have a plan with a unit program; 6 stored an error):
+--     "today" reproduced the stored home count on 52 of 52.
+--     14 parcels change, all in the Urban Zoning Overlay: 1,349 -> 2,029 homes (+680). 38 do not change.
 --     2 parcels outside the overlay are parking-bound (659493, 659499) and stay as they are: the code requires parking there.
 --   Townhome cohort (training.th_v3_cohort, 50 parcels): no change; the townhome engine does not call this function.
 --   Patched function run on a local scratch database with the live source and the live inputs for 553602:
 --     switch off, report off: 310, output identical to live. Switch on: 349, limits.parking.homes_if_parking_limited 310.
+--
+-- REVIEWED 2026-12-10 against the live source of fn_mf_unit_mix with md5(pg_get_functiondef(...)) =
+--   720cd2adecddaa6b33e0a86068a0a22c: each of the four anchors occurs exactly once, mf_parking_binds does not occur, and
+--   no function named fn_parking_required exists. If the md5 differs when this is applied, another change has landed in
+--   between: the anchor check below still protects the apply, but read the new source first.
+-- THE DO BLOCK CHECKS ITSELF (added in review): it calls the function on 553602 before and after the patch and raises,
+--   undoing the whole migration, unless (a) with the parameter off the result is identical to before, (b) with the
+--   switch on for that one call the function answers, the homes are not fewer, and parking is reported as set aside.
+--   This matters because fn_mf_unit_program_feedback swallows any error from this function and returns the plan with
+--   the generator's homes and the flag unit_program_feedback_error; a runtime fault here would not show as an error.
 --
 -- TO TURN ON after the cohort is re-run (tests.sql section D):
 --   update training.ai_config set value = value || '{"only_where_required": true, "report": true}'::jsonb,
@@ -47,7 +62,7 @@
 insert into training.ai_config (key, value, source)
 select 'mf_parking_binds',
        '{"only_where_required": false, "report": false}'::jsonb,
-       'owner 2026-12-10 ("The goal is to max out units on the site"; a preference never caps homes; required parking may, a market parking target where the code requires none may not). only_where_required: fn_mf_unit_mix lets the stall basis limit homes only where fn_parking_required says the code requires parking or has no entry; where the code requires none (Urban Zoning Overlay 17.20.040.G, DTC 17.20.040.A) stalls do not cap homes. report: the unit program carries "limits" (what binds and the homes it costs). Session overrides mf.parking_binds = required_only | always and mf.parking_binds_report = on | off. Off until measured. Measured before applying (2026-12-10, stored run bp3_1209, 51 plans): 14 Urban Zoning Overlay parcels 1,349 -> 2,029 homes, none fewer; 553602 310 -> 349.'
+       'owner 2026-12-10 ("The goal is to max out units on the site"; a preference never caps homes; required parking may, a market parking target where the code requires none may not). only_where_required: fn_mf_unit_mix lets the stall basis limit homes only where fn_parking_required says the code requires parking or has no entry; where the code requires none (Urban Zoning Overlay 17.20.040.G, DTC 17.20.040.A) stalls do not cap homes. report: the unit program carries "limits" (what binds and the homes it costs). Session overrides mf.parking_binds = required_only | always and mf.parking_binds_report = on | off. Off until measured. Measured before applying (2026-12-10, stored run bp3_1209, 52 plans): 14 Urban Zoning Overlay parcels 1,349 -> 2,029 homes, none fewer; 553602 310 -> 349.'
 where not exists (select 1 from training.ai_config where key = 'mf_parking_binds');
 
 -- 2. does the parking code require parking on this parcel
@@ -102,7 +117,8 @@ declare
   -- parking limits homes only where the code requires parking (owner 2026-12-10: "The goal is to max out units on the site";
   -- training.ai_config mf_parking_binds.only_where_required, session override mf.parking_binds = required_only | always).
   -- Where the code is known to require none (fn_parking_required) the stall basis is kept for the report and does not cap homes.
-  if park is not null and coalesce(nullif(current_setting('mf.parking_binds', true), ''),
+  -- Units objective only: there the count can only stay or rise when a limit is lifted.
+  if park is not null and public.fn_mf_objective() = 'units' and coalesce(nullif(current_setting('mf.parking_binds', true), ''),
        case when coalesce((pbc->>'only_where_required')::boolean, false) then 'required_only' else 'always' end) = 'required_only' then
     preq := public.fn_parking_required(p_ogc_fid, 'multifamily');
     if (preq->>'required')::boolean is false then park_off := park; park := null; end if;
@@ -148,6 +164,9 @@ declare
   end if;$b$,
     $b$'limits', lim, 'noi_before_taxes', round(best.n * best.per_unit),$b$];
   i int; n int;
+  -- the audit parcel's stored podium plan (1023 21st Ave N, Urban Zoning Overlay): today 310 homes, parking binding
+  smoke jsonb := '{"generator_version":"podium_v1","typology":"multifamily","metrics":{"gsf":306033,"nonunit_gsf":598,"units":280,"stalls":353,"stories":6}}';
+  r0 jsonb; r1 jsonb; r2 jsonb;
 begin
   if position('mf_parking_binds' in src) > 0 then raise exception 'fn_mf_unit_mix already carries mf_parking_binds: not patched twice'; end if;
   for i in 1 .. array_length(a, 1) loop
@@ -155,11 +174,30 @@ begin
     if n <> 1 then raise exception 'fn_mf_unit_mix anchor % found % times, expected 1: %', i, n, left(a[i], 60); end if;
   end loop;
   for i in 1 .. array_length(a, 1) loop src := replace(src, a[i], b[i]); end loop;
+  r0 := public.fn_mf_unit_mix(553602, smoke, '{}'::jsonb);
   execute src;
-  -- the patched function must still answer, and with the parameter off must not carry the new key
   if position('mf_parking_binds' in pg_get_functiondef('public.fn_mf_unit_mix(integer,jsonb,jsonb)'::regprocedure)) = 0 then
     raise exception 'fn_mf_unit_mix patch did not take';
   end if;
+  -- (a) parameter off: the patched function must return exactly what it returned before the patch
+  r1 := public.fn_mf_unit_mix(553602, smoke, '{}'::jsonb);
+  if r1 is distinct from r0 then
+    raise exception 'patched fn_mf_unit_mix with the parameter off differs from before on 553602: % homes before, % after', r0->>'units', r1->>'units';
+  end if;
+  -- (b) switch on for this one call: it must answer (this is the first real run of fn_parking_required), never with fewer
+  --     homes, and where parking was the limit on this overlay parcel it must now be reported as set aside
+  perform set_config('mf.parking_binds', 'required_only', true);
+  r2 := public.fn_mf_unit_mix(553602, smoke, '{}'::jsonb);
+  perform set_config('mf.parking_binds', '', true);
+  if coalesce((r0->>'available')::boolean, false) then
+    if not coalesce((r2->>'available')::boolean, false) or (r2->>'units')::numeric < (r0->>'units')::numeric then
+      raise exception 'patched fn_mf_unit_mix with the switch on gives fewer homes on 553602: % before, % with the switch', r0->>'units', r2->>'units';
+    end if;
+    if r0->>'binding' = 'parking' and public.fn_mf_objective() = 'units' and (r2 #>> '{limits,parking,limits_homes}') is distinct from 'false' then
+      raise exception 'patched fn_mf_unit_mix with the switch on did not set parking aside on 553602 (Urban Zoning Overlay): %', r2->'limits';
+    end if;
+  end if;
+  raise notice 'fn_mf_unit_mix patched. 553602: % homes with the parameter off (as before), % with the switch on for one call', r1->>'units', r2->>'units';
 end $do$;
 
 -- After applying (the main session, in separate calls): tests.sql sections A to C, then

@@ -8,8 +8,9 @@ import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { engineQueue } from '../api/engineGate';
 
 export type EngineWork =
-  | { kind: 'queued' }
+  | { kind: 'queued'; firstLayout?: boolean }
   | { kind: 'drawing' }
+  | { kind: 'checking' }
   | { kind: 'comparing'; note?: string | null }
   | { kind: 'placing'; what?: string | null }
   | { kind: 'searching'; done: number; total: number };
@@ -23,9 +24,13 @@ export function engineWork(s: {
   notePattern?: string | null;
   /** this page's engine calls waiting for an engine slot (engineGate.ts) */
   queued?: number;
+  /** the first apartment layout is on the sheet and the engine has not finished comparing it (firstLayout.ts) */
+  firstLayout?: boolean;
 }): EngineWork | null {
-  if ((s.queued ?? 0) > 0) return { kind: 'queued' };
+  if ((s.queued ?? 0) > 0) return s.firstLayout && !s.drawing ? { kind: 'queued', firstLayout: true } : { kind: 'queued' };
   if (s.drawing) return { kind: 'drawing' };
+  // live audit 12-10, 2700 Charlotte Ave: the bar cleared at 20 s while the engine's long-running path ran to 67 s
+  if (s.firstLayout) return { kind: 'checking' };
   if (s.placing != null) return { kind: 'placing', what: s.placing };
   if (s.competition === 'loading') return { kind: 'comparing', note: s.notePattern ?? null };
   if (s.deep && !s.deep.done && !s.deep.stopped) return { kind: 'searching', done: s.deep.triesDone, total: s.deep.triesTotal };
@@ -34,8 +39,11 @@ export function engineWork(s: {
 
 export function engineWorkText(w: EngineWork): string {
   switch (w.kind) {
-    case 'queued': return 'Queued: the plan engine is busy with other plans. Yours starts as soon as one finishes.';
+    case 'queued': return w.firstLayout
+      ? 'Queued: the plan engine is busy with other plans. This first layout is compared as soon as one finishes; until then it is not priced.'
+      : 'Queued: the plan engine is busy with other plans. Yours starts as soon as one finishes.';
     case 'drawing': return 'The engine is drawing the plan…';
+    case 'checking': return 'The engine is comparing this first layout with its other layouts. It is not priced until that ends, and it may be replaced.';
     case 'comparing': return w.note
       ? `The engine is comparing street layouts with your note applied (${w.note.replace(/_/g, ' ')}). The layout on screen may still change.`
       : 'The engine is comparing street layouts. The layout on screen may still change.';

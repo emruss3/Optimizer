@@ -1,8 +1,8 @@
 From c78898abf3c8592421c2406c1b95f17114a2f5aa Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 10 Dec 2026 16:24:18 +0000
-Subject: [PATCH] A first apartment layout is a placeholder until the engine
- finishes comparing it
+Subject: [PATCH 1/2] A first apartment layout is a placeholder until the
+ engine finishes comparing it
 
 Live audit 12-10 (LIVE-1, LIVE-9). On 5525 Mt View Rd the plan on screen was the engine's
 first layout (generator seed_v2), not a client fallback. What ran for 55 s afterwards was
@@ -1025,6 +1025,151 @@ index 95dafc6..c6a2bfa 100644
            {state.status === 'idle' && (
              <div className="space-y-1.5">
                <p className="text-gray-600">This plan has not been priced.</p>
+-- 
+2.43.0
+
+
+From 6d7e56fe17a54d2c4f4b0922a36aacb6702d5f32 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 17:11:49 +0000
+Subject: [PATCH 2/2] The first-layout comparison answers only for the engine's
+ own plan still on the sheet
+
+Review of c78898a. Two cases the comparison's answer got wrong, each with a workspace test
+that fails without this:
+- A saved version opened (or a local edit, or a house plan) while the comparison ran kept
+  the "First layout" notice over a plan that is not the first layout, and a winning layout
+  was then drawn over it. The record now counts only while the engine's own plan is the
+  plan on the sheet.
+- Another plan asked for while the comparison ran was cancelled by the winner's redraw.
+  The request is left alone; if it fails, the notice offers Retry.
+The queued count ends after 3 s of an open ask, not 1.5 s: a busy answer took 1.2 s through
+the long-running path on the live site, so 1.5 s would flicker between the two bar texts.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01KFnG44CWvJSZq6ZtpakBkL
+---
+ .../SiteWorkspace.firstLayout.test.tsx        | 46 ++++++++++++++++++-
+ src/features/site-plan/SiteWorkspace.tsx      | 11 ++++-
+ src/features/site-plan/api/engineGate.ts      |  7 +--
+ 3 files changed, 57 insertions(+), 7 deletions(-)
+
+diff --git a/src/features/site-plan/SiteWorkspace.firstLayout.test.tsx b/src/features/site-plan/SiteWorkspace.firstLayout.test.tsx
+index 4bd36e8..aca7db6 100644
+--- a/src/features/site-plan/SiteWorkspace.firstLayout.test.tsx
++++ b/src/features/site-plan/SiteWorkspace.firstLayout.test.tsx
+@@ -355,8 +355,6 @@ beforeEach(() => {
+ 
+ // ── proofs ──────────────────────────────────────────────────────────────────
+ 
+-// ── proofs ──────────────────────────────────────────────────────────────────
+-
+ const ENGINE_KEPT: Long = { data: { ai_pick: { picked: 'engine', n_model_designs: 3 } }, error: null };
+ const MODEL_WON: Long = { data: { ai_pick: { picked: 'model', model_version: 'm1', engine: { units: 40, n_fail: 2 }, winner: { units: 52, n_fail: 0 } } }, error: null };
+ /** the redraw after another layout won: the server returns the saved pick */
+@@ -506,4 +504,48 @@ describe('SiteWorkspace: the first apartment layout is a placeholder until the e
+     await settle(1100);
+     expect(pricingMock).not.toHaveBeenCalled();
+   });
++  it('a saved version opened while the comparison runs is not a placeholder, and the comparison does not draw over it', async () => {
++    const compare = deferred<Long>();
++    longMock.mockImplementation(() => compare.promise);
++    genV2Mock.mockImplementationOnce(async (_fid, ctxId) => serverResp(ctxId));
++    genV2Mock.mockImplementation(async (_fid, ctxId) => pickedResp(ctxId));
++    const ring = [[1000020, 4300020], [1000070, 4300020], [1000070, 4300040], [1000020, 4300040], [1000020, 4300020]];
++    savedPlansFixture.plans = [{
++      id: 'saved-1', parcel_id: '669046', name: 'Saved apartments', metrics: null, investment: null, violations: [], config: {},
++      elements: [{ id: 'mfgen-bldg-1', type: 'building', name: 'Building A', geometry: { type: 'Polygon', coordinates: [ring] }, properties: { floors: 3 } }],
++    } as unknown as SavedSitePlan];
++    render(<SiteWorkspace parcel={PARCEL} />);
++    await screen.findByTestId('first-layout-notice');
++
++    fireEvent.click(screen.getByRole('button', { name: 'Open Saved apartments' }));
++    await waitFor(() => expect(screen.queryByTestId('first-layout-notice')).toBeNull());
++    expect(bar()).toBeNull();
++    expect(screen.queryByTestId('planner-headline-first-layout')).toBeNull();
++
++    await act(async () => compare.resolve(MODEL_WON));
++    await settle(300);
++    expect(genV2Mock).toHaveBeenCalledTimes(1);   // the winner is not drawn over the saved version
++    expect(screen.queryByTestId('first-layout-notice')).toBeNull();
++    expect(screen.queryByTestId('first-layout-outcome')).toBeNull();
++  });
++
++  it('another plan asked for while the comparison runs is not thrown away when the comparison picks a winner', async () => {
++    const compare = deferred<Long>();
++    const second = deferred<MfPlanResponse | null>();
++    longMock.mockImplementation(() => compare.promise);
++    genV2Mock.mockImplementationOnce(async (_fid, ctxId) => serverResp(ctxId));
++    genV2Mock.mockImplementationOnce(() => second.promise);
++    render(<SiteWorkspace parcel={PARCEL} />);
++    await screen.findByTestId('first-layout-notice');
++
++    fireEvent.click(screen.getByRole('button', { name: 'Run generate' }));
++    await waitFor(() => expect(genV2Mock).toHaveBeenCalledTimes(2));
++    await act(async () => compare.resolve(MODEL_WON));
++    await settle(200);
++    expect(genV2Mock).toHaveBeenCalledTimes(2);   // no third request: the redraw would have cancelled the person's own
++    // their plan lands and takes the sheet: it is nobody's placeholder
++    await act(async () => second.resolve({ ...serverResp('ctx-mf'), candidate_id: 'cand-second' } as MfPlanResponse));
++    await waitFor(() => expect(screen.queryByTestId('first-layout-notice')).toBeNull());
++    expect(genV2Mock).toHaveBeenCalledTimes(2);
++  });
+ });
+diff --git a/src/features/site-plan/SiteWorkspace.tsx b/src/features/site-plan/SiteWorkspace.tsx
+index 59fafdf..30c8d43 100644
+--- a/src/features/site-plan/SiteWorkspace.tsx
++++ b/src/features/site-plan/SiteWorkspace.tsx
+@@ -1493,7 +1493,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+     if (freshDefault) {
+       const fid = contextOgcFid;
+       // the comparison speaks for the sheet only while its own first layout is still the plan on it
+-      const owns = () => fid === activeSiteRef.current && firstLayoutRef.current?.fid === fid && firstLayoutRef.current.run === run;
++      // (a saved version opened over it, a local edit or a house plan leaves the engine's own plan: planModeRef)
++      const owns = () => fid === activeSiteRef.current && firstLayoutRef.current?.fid === fid && firstLayoutRef.current.run === run
++        && planModeRef.current === 'mf-server';
+       const settle = (state: FirstLayout['state'], note: string | null) => { if (owns()) setFirstLayout({ fid, run, state, note }); };
+       const price = () => loadMoney(serverMetrics?.totalBuiltSF, serverMetrics?.totalUnits);
+       const compare = () => {
+@@ -1502,6 +1504,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+           const out = compareOutcome(r);
+           if (out.kind === 'failed') { settle('failed', out.cause); return; }
+           if (out.kind === 'kept') { settle('kept', out.note); price(); return; }
++          // the person asked for another plan while the comparison ran: their request is not thrown away for the redraw.
++          // If it lands it takes the sheet; if it fails, the first layout is still a placeholder and Retry draws the winner.
++          if (stale()) { settle('failed', 'The engine chose another layout while another plan request was running.'); return; }
+           void runServerMfPlan({ seed: 1, pins: [], action: out.action, expectAiPick: true })
+             .catch(() => false)
+             .then(ok => { if (!ok) settle('failed', 'The engine chose another layout, but it could not be drawn.'); });
+@@ -4000,7 +4005,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
+   // what the engine is still doing to the layout, shown above the drawing (owner, 12-04)
+   const sfEngineBusy = sfV1Competition?.state === 'loading' || sfAutoPlacing != null;
+   // the first-layout record counts only while that apartment plan is the one on the sheet
+-  const firstLayoutNow = firstLayout && firstLayout.fid === contextOgcFid && elements.some(e => isMfPlanElement(e)) ? firstLayout : null;
++  // (planModeRef changes only together with the elements, so a render reads the current value)
++  const firstLayoutNow = firstLayout && firstLayout.fid === contextOgcFid && planModeRef.current === 'mf-server'
++    && elements.some(e => isMfPlanElement(e)) ? firstLayout : null;
+   const placeholderOnSheet = isPlaceholderLayout(firstLayoutNow);
+   const engineWorkNow = engineWork({
+     firstLayout: firstLayoutNow?.state === 'pending',
+diff --git a/src/features/site-plan/api/engineGate.ts b/src/features/site-plan/api/engineGate.ts
+index e5b6035..59ef6d1 100644
+--- a/src/features/site-plan/api/engineGate.ts
++++ b/src/features/site-plan/api/engineGate.ts
+@@ -28,9 +28,10 @@ export const engineQueue = {
+ };
+ 
+ export interface BusyWaitOptions { maxMs?: number; sleep?: (ms: number) => Promise<void>; now?: () => number; random?: () => number; startedAfterMs?: number }
+-/** A "busy" answer comes back at once (the gate computes nothing). An ask still open after this long has its engine
+- *  slot and is running: it no longer counts as queued. Live audit 12-10: the bar must say what the engine is doing. */
+-export const ENGINE_STARTED_AFTER_MS = 1500;
++/** A "busy" answer comes back at once (the gate computes nothing; 1.2 s through the long-running path on the live site,
++ *  audit 12-10). An ask still open after this long has its engine slot and is running: it no longer counts as queued.
++ *  Live audit 12-10: the bar must say what the engine is doing. */
++export const ENGINE_STARTED_AFTER_MS = 3000;
+ const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+ 
+ /** Runs `call`; while the engine answers "busy", waits the time it was given (±25%, so queued pages do not ask together)
 -- 
 2.43.0
 

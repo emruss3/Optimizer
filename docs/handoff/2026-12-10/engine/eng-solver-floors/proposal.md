@@ -20,8 +20,14 @@ The only engine scheme that clears 96% today is tuck-under parking with the old 
 them (B2). That is 23 fewer homes than the plan drawn today, and the scheme was rejected for release on 12-09
 (`docs/progress/2026-12-09-catalog-and-solver-release-gates.md`). I do not propose it.
 
-What I propose is to make the gate measure what the owner asked for (most homes), with the 96% floor unchanged,
+What I propose is to make the gate measure what the owner asked for (most homes), with the 96% figure unchanged,
 through one new read-only engine function that is off until checked. Section 5.
+
+**Said plainly (added in review): this is a change to the gate, not to the engine, and in sq ft it lowers the bar on this
+parcel.** 96% of 134,850 is 129,456 sq ft; 96% of 104,500 is 100,320 sq ft. No plan changes. The progress note of 12-09
+(`docs/progress/2026-12-09-om-financials-release-qa.md`) says "Do not lower the floors", so turning the parameter on is a
+decision for the owner or the main session, taken together with the homes floor in section 6 (at least 110 homes on 553450).
+The trade is 23 more homes (110 against 87) for 28,250 sq ft less floor area (102,911 against 131,161).
 
 ## 2. What the battery calls
 
@@ -82,7 +88,10 @@ run I sampled from then to 2026-12-08 17:58 UTC printed the same. From 2026-12-0
 but its function list leaves out `fn_generate_mf_site_plan_v2_search` and `fn_mf_solve_core`. The September change is in
 `supabase_migrations.schema_migrations` only, and in no file under `supabase/migrations` (B5).
 
-**Drop 1, 2026-09-13: the lean court path.** The migration put a short path at the top of the search function for parcels whose
+**Drop 1, 2026-09-13: the lean court path.** (Review note: seven migrations changed the search function for court-pattern
+parcels that afternoon, 15:39 to 16:08 UTC, and CI did not run between 09-09 23:03 and 09-16 02:56, so the CI record cannot
+separate them. The lean path is named because it is the one that today returns before the ladder: its text first appears in
+migration 20260913160757 and the 55% test in 20260913160837, checked in review.) The migration put a short path at the top of the search function for parcels whose
 plan pattern is a court scheme (553450 is `court_scheme_perpendicular_bars`): solve free pack and courtyard only, and if free pack
 reaches 55% of the target, return it and skip the rest of the ladder. Its own comment gives the reason: "CI / latency ... Full
 ladder is too heavy once court parcels always enter search." Before it, the ladder went on to the tuck-under scheme whenever the
@@ -129,8 +138,16 @@ Why this is the smallest change that works:
 - It replaces no engine function, so no plan changes on any parcel. I checked this matters: `fn_mf_engine_md5()` hashes
   `fn_mf_solve_core` and the search function, and the stored default picks (`training.mf_ai_design_cache`) are keyed on that hash,
   so any edit to either one discards them. `fn_max_buildout` output is stored inside every compiled context, so I did not add keys to it.
-- The 96% floor is not lowered. It is measured against the plan the engine is asked to draw.
+- The 96% figure is kept, but it is measured against the plan the engine is asked to draw, which on 553450 is a smaller
+  number of sq ft (100,320 in place of 129,456; see section 1). On parcels where the two corners are the same nothing moves.
 - The denominator still comes from the frontier, not from the plan's own report, so the engine cannot pass by lowering its own target.
+
+**A smaller alternative with no database change (added in review).** The anon role can already call both `fn_max_buildout`
+and `fn_mf_objective` (checked in review with the role set to anon: the same frontier and `units` come back), so `run.mjs`
+could apply the same rule itself: when the objective is `units` and `program_frontier.units_max_option.units` is greater than
+`units_at_max`, divide by `units_max_option.max_gsf`. That needs no new function and no parameter. The function is still the
+better home for the rule because the anchors tie it to the engine's own text and other callers can read it, but the main
+session should know the function is a convenience, not a necessity.
 
 Because nothing is replaced, the DO block has no replace step. It checks eight anchors (each present exactly once on live, C0)
 so that it fails if the engine's target rule has moved, refuses to run if the function already exists, and verifies in the same
@@ -163,7 +180,24 @@ Then turn the parameter on.
 - **The home count is the app's, not the search function's.** The search call returns 86 estimated homes; the 110 comes from the
   parking field and unit program in the app wrapper. Whether the floor plates hold 110 homes is MAX-3 and was not checked here.
 - **The app call took 16.7 s** over the owner channel. A 2026-12-08 CI run hit a statement timeout on the lighter
-  `fn_generate_mf_site_plan_v2` call for this parcel, so the homes check may need the long path.
+  `fn_generate_mf_site_plan_v2` call for this parcel, so the homes check may need the long path. Review: the anon role's
+  statement timeout is 20 s, and the 17 stored app-path runs for this parcel (`training.mf_objective_run`, objective
+  `units+field`) took 10.1 to 12.7 s, all at 110 homes and 102,911 sq ft. A homes floor called straight through PostgREST
+  therefore has 3 to 10 s of margin on a quiet database and will fail at times on a busy one.
+- **The search plan the gate scores is not the plan people see.** It reports 86 estimated homes and `metrics.stalls` 20
+  against 129 required (re-measured in review). The 110 homes and 158 stalls exist only on the app path. Until the homes
+  floor reads the app path, the gate with the parameter on proves floor area only.
+- **The most-homes corner is coarse.** It is 110 homes at 950 sq ft; the frontier's own arithmetic (footprint plus 420 sq ft
+  per stall within 90,385 sq ft of impervious cover) allows 110 homes at about 1,040 sq ft, roughly 114,000 sq ft. So 98.5%
+  of 104,500 is a reading against the engine's target, not against the most floor area that 110 homes could have. Calculated, not drawn.
+- **Security definer.** The function runs `fn_max_buildout` as its owner. Review checked that the anon role gets the same
+  `fn_max_buildout` result on the four test parcels, so nothing new is exposed there; C5a in `tests.sql` repeats the check on the function itself.
+- **The rule is a copy.** The anchors are checked when the block is applied, not afterwards. A later change to the target
+  rule in `fn_mf_solve_core` will not fail anything; C6 in `tests.sql` (basis equals the plan's own reported target) is the check to keep running.
+- **One difference from the core's rule:** when `units_at_max` is missing the core falls back to floor area divided by home
+  size; the function then stays on the floor-area corner. 0 of 10,723 stored frontiers lack it.
+- **A copy of these three files is in the repo** at `docs/handoff/2026-12-10/engine/eng-solver-floors/` (commit 35403ad). It
+  was identical before this review and does not have the review's corrections.
 - **Alternative, not recommended:** keep the floor-area gate as it is. Meeting it needs the floor-area objective and the
   tuck-under scheme on this parcel: 87 homes instead of 110, with 87 stalls not drawn. That is an owner decision, and it
   runs against the 12-10 rule.
@@ -175,3 +209,12 @@ Then turn the parameter on.
 - The search function's ladder thresholds still compare against the floor-area corner (its receipt says `target_gsf` 134,850 while
   the plan targets 104,500). On a parcel where the most-homes corner is under 90% of the floor-area corner, an exact plan that hits its target still reads as more than 10% short
   and triggers two further solves. Fixing that changes which schemes are tried, so it needs a cohort run; it is not in `proposal.sql`.
+
+## 10. Review, 2026-12-10
+
+Re-run read-only on live and matching the figures above: the eight anchors (1 each), no existing function or parameter of
+this name, the three source hashes in A2, `fn_max_buildout` for the four parcels, the function body off and on (C1), the gate
+call A4 (3 buildings, 102,911 sq ft, engine target 104,500, 76.3% at the gate), migration and release times (B5), and the
+stored app-path runs (110 homes). The search source was read to confirm the lean path returns free pack at 55% of 134,850
+and that the tuck-under step sits inside the skipped ladder. The 93-home and 114,000 sq ft figures were recomputed from
+the impervious limit and the parking ratios and hold. One heavy call was made (A4). Nothing was applied.

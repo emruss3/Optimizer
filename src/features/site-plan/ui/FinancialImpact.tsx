@@ -12,7 +12,7 @@ import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
 import { returnsLandBasis } from '../finance/supportedLand';
 
 export type ImpactState =
-  | { status: 'none' }
+  | { status: 'none'; /** why nothing is priced, when it is not for want of a plan */ why?: string }
   | { status: 'idle' }
   | { status: 'loading' }
   | { status: 'error'; error: string }
@@ -66,7 +66,7 @@ export const FinancialImpact: React.FC<{
       </button>
       {!collapsed && (
         <div className="space-y-2 px-3 py-2">
-          {state.status === 'none' && <p className="text-gray-500">No plan on the sheet to price yet.</p>}
+          {state.status === 'none' && <p className="text-gray-500">{state.why ?? 'No plan on the sheet to price yet.'}</p>}
           {state.status === 'idle' && (
             <div className="space-y-1.5">
               <p className="text-gray-600">This plan has not been priced.</p>

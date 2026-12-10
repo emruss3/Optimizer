@@ -13,6 +13,8 @@
  */
 import polyclip from 'polygon-clipping';
 import type { Element } from './types';
+import { mercatorCorrectionFactor } from './geometry';
+import { METERS_PER_FOOT } from './units';
 
 /** Element types that participate in the overlap invariant. Greenspace is
  *  excluded by design: courts sitting under decorative rings are benign. */
@@ -32,7 +34,10 @@ export interface PlanOverlap {
   aType: string;
   bId: string;
   bType: string;
+  /** In the sheet's own square metres (EPSG:3857), which the tolerance is measured in: not ground metres. */
   areaM2: number;
+  /** The same overlap on the ground, in square feet: the figure people read. */
+  areaSqFt: number;
 }
 
 export interface PlanValidation {
@@ -172,6 +177,7 @@ export function validatePlanElements(elements: Element[]): PlanValidation {
           bId: b.el.id,
           bType: b.el.type,
           areaM2: Math.round(areaM2 * 10) / 10,
+          areaSqFt: Math.round((areaM2 * mercatorCorrectionFactor(a!.el.geometry)) / (METERS_PER_FOOT * METERS_PER_FOOT)),
         });
       }
     }
@@ -182,7 +188,8 @@ export function validatePlanElements(elements: Element[]): PlanValidation {
     ok: overlaps.length === 0,
     overlaps,
     reason: overlaps.length
-      ? `${typeLabel(overlaps[0].aType)} overlaps ${typeLabel(overlaps[0].bType)} (${Math.round(overlaps[0].areaM2)} m²)`
+      // 0 Delk Ave, 12-10: the sheet read "(105 m²)". Those were the sheet's projected metres: 736 sq ft on the ground.
+      ? `${typeLabel(overlaps[0].aType)} overlaps ${typeLabel(overlaps[0].bType)} (${overlaps[0].areaSqFt.toLocaleString('en-US')} sq ft)`
       : null,
   };
 }
