@@ -833,6 +833,28 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
     .filter(graded)
     .map(ring)
     .filter(r => r.length >= 3);
+  // An open podium's courtyard at grade is one level terrace at its building's ground floor, and whatever stands in it (the
+  // pool deck) stands on that level (owner, 12-09, 1023 21st Ave N: "you can't have the pool just floating in the air, and
+  // the entire inside area needs to be graded"). With the engine's pad for the building, the court and its contents take
+  // that pad; otherwise the three are one structure on one level.
+  const padFt: Record<string, number> = { ...(engine.padFt ?? {}) };
+  const courtStructures: string[][] = [];
+  const centroid = (r: Array<[number, number]>): [number, number] => [r.reduce((a, q) => a + q[0], 0) / r.length, r.reduce((a, q) => a + q[1], 0) / r.length];
+  for (const q of data.polygons) {
+    if (q.kind !== 'greenspace' || !q.atGradeCourt) continue;
+    const court = ring(q);
+    if (court.length < 3) continue;
+    const at = centroid(court);
+    const host = buildings.find(b => !b.id.startsWith('court:') && within(at[0], at[1], b.ring));
+    if (!host) continue;
+    const members = buildings.filter(b => b !== host && !b.id.startsWith('court:') && within(...centroid(b.ring), court)).map(b => b.id);
+    const id = `court:${q.id ?? courtStructures.length}`;
+    buildings.push({ id, ring: court });
+    if (padFt[host.id] != null) for (const m of [id, ...members]) padFt[m] = padFt[host.id]!;
+    else courtStructures.push([host.id, id, ...members]);
+  }
+  if (Object.keys(padFt).length) engine.padFt = padFt;
+  const structures = [...(data.structures ?? []), ...courtStructures];
   // a plan that carries its street centrelines gets designed streets (render3d/streetDesign): a profile along each, the
   // crowned section swept along it, pads set from the street, and 3:1 tie-ins to the existing ground
   const lines = (data.streetLines ?? []).filter(l => l.path.length >= 2).map(l => ({ id: l.id, line: l.path.map(p => [p[0] ?? 0, p[1] ?? 0] as [number, number]), ...(l.privateLane ? { privateLane: true } : {}) }));
@@ -852,10 +874,13 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
   // mapped public frontage still receives a distinct concept driveway tie.
   const aprons = data.vehicleAccessBreak ? [] : (data.polygons ?? []).flatMap(p => p.id && p.ramp?.toward
     ? [{ id: p.id, mouth: p.ramp.mouth, lengthM: p.ramp.lengthM, toward: p.ramp.toward }] : []);
-  return balanced(data, limits, offset => gradeSite(survey, buildings, paved, data.structures ?? [], engine, limits, offset,
+  const result = balanced(data, limits, offset => gradeSite(survey, buildings, paved, structures, engine, limits, offset,
     aprons.length ? { roads: data.roads ?? [], aprons,
       driveRings: data.polygons.filter(p => !p.ramp && !p.building && (p.kind === 'drive' || p.kind === 'driveway' || p.kind === 'parking-aisle')).map(ring)
     } : undefined, data.entrySite));
+  // the courtyard terrace is graded like a pad but is not a building: it stays out of the pad schedule
+  return courtStructures.length || buildings.some(b => b.id.startsWith('court:'))
+    ? { ...result, padList: result.padList.filter(p => !p.building.startsWith('court:')) } : result;
 }
 
 /** Rough grading raises or lowers the open ground by at most this much to balance the cut and fill on the site, ft: yards
