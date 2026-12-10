@@ -28,3 +28,17 @@ Owner, 2026-12-10: "continue and push to main"; "You need to be looking at the l
 - The live database is small and shared with the owner's own use. Automated runs against live go one at a time; never
   several agents generating plans at once.
 - Say plainly what is on live, what is merged but not yet seen on live, and what is only in progress.
+
+## The grading plan is the basis
+
+Owner, 2026-12-10: "The grading plan should be the basis for the 3D model ground." ... "If the grading plan doesn't
+align with somethign, we need to fix it. Tht's what should drive the sitework cost in the financials."
+
+- One grading plan per site: street profiles, pads, walks, tie-in slopes, walls, cut and fill.
+- The 3D ground is that plan. A surface drawn off it (lifted, smoothed, stitched between points) is a defect.
+- Site-work cost comes from that plan and the quantities drawn on it: earthwork, walls, excavation for below-grade
+  levels, paving, curb, walks, utilities, disturbed area. An allowance is used only where nothing is drawn, and is
+  labelled as one.
+- When the Grading tab, the 3D, the takeoff or the financials disagree with the grading plan, fix the thing that
+  disagrees. If the grading plan itself is wrong (a garage graded as a surface lot, a floor below ground with no
+  wall), fix the grading plan, and the rest follows.

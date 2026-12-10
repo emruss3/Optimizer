@@ -24,6 +24,24 @@ Last updated: 2026-12-10, with the pull request that adds this file.
 | MAX-5 | 0 Martingale Dr: 1 lot of "307 max" with no reason on the header | Not started | App | Not fixed |
 | MAX-6 | Rework-to-fit skips silently when a call runs out of time | Not started | Both | Not fixed |
 
+## GP: the grading plan is the basis and drives site-work cost
+
+Owner, 12-10: "If the grading plan doesn't align with somethign, we need to fix it. Tht's what should drive the sitework
+cost in the financials." (`CLAUDE.md`)
+
+| ID | Item | Status | Where | Check and result |
+|---|---|---|---|---|
+| GP-1 | A garage inside a building is graded as a sloped surface lot: 1,702 ft of wall and earthwork that do not exist (same as GRD-9) | Built | App | In review |
+| GP-2 | A below-grade level adds no excavation (2700 Charlotte: 2,828 CY where about 20,700 is due) | Investigating (LIVE-4) | Both | |
+| GP-3 | Disturbed area larger than the site (4.65 acres on 2.88): sod, silt fence, grading permit | Not started | App | |
+| GP-4 | Townhome site work is a per-lot allowance (same as NUM-6) | Not started | App | |
+| GP-5 | Floors below existing ground with cuts to 6 ft and no walls reported (451 Ponder) | Not started | App | |
+| GP-6 | No earthwork cost on the Grading tab when a plan has no walls | Not started | App | |
+| GP-7 | The Grading tab and the 3D evidence panel disagree on one plan (same as 3D-7) | Not started | App | |
+| GP-8 | Grading computed twice from two data objects (same as NUM-11) | Not started | App | |
+| GP-9 | The 3D ground is not yet the grading plan between lattice points (same as GRD-1 stage B) | Not started | App | |
+| GP-10 | Curb priced from the curb drawn (same as NUM-5) | Built, in this pull request | App | Equal within 2% |
+
 ## CAP: the site stays up
 
 | ID | Item | Status | Where | Check and result |
