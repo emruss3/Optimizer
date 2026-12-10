@@ -89,7 +89,7 @@ import {
   type SfV1Options, type SfV1Summary, type SfV1Response, type SfV1Site, type SfV1CandidatesResponse, bestRequestedOf } from './api/sfV1Plan';
 import { offerIsCurrent, ownsPlan } from './planOwnership';
 import { SfV1Panel } from './ui/SfV1Panel';
-import { EngineWorkingBar, engineWork } from './ui/EngineWorkingBar';
+import { EngineWorkingBar, engineWork, useEngineQueued } from './ui/EngineWorkingBar';
 import { fetchHeightLimitStories } from './api/heightLimit';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
 import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment, type HomeAssignment } from './housing/carry';
@@ -291,6 +291,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // says the planner is working (owner, 12-09, 451 Ponder Pl: "We need the loading circle here that shows the site planner
   // is working"): 20 s of "No plan on the sheet" read as nothing happening
   const [autoMfDrawing, setAutoMfDrawing] = useState(false);
+  const engineQueued = useEngineQueued();
   const [viewMode, setViewMode] = useState<'2d' | '3d' | 'grading' | 'utilities'>('2d');
   const [violations, setViolations] = useState<FeasibilityViolation[]>([]);
   // Workspace shell (3b): the canvas is the workspace — parameters live in a
@@ -4027,6 +4028,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     placing: sfAutoPlacing,
     deep: sfV1Deep,
     notePattern: typeof sfV1Override?.pattern === 'string' ? sfV1Override.pattern : null,
+    queued: engineQueued,
   });
   const sfEngineLine = sfEngineFeedback && sfEngineFeedback.fid === contextOgcFid ? engineFeedbackLine(sfEngineFeedback.fb, sfV1Shown) : null;
   const engineAccess = sfV1Summary?.access ?? (sfV1Competition?.state === 'done' ? sfV1Competition.data?.access ?? null : null);

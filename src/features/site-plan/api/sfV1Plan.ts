@@ -35,6 +35,7 @@ import { geom2274To4326 } from '../../../utils/tnStatePlane';
 import { supabase } from '../../../lib/supabase';
 import { wktLines, wktPoint, wktPolygons, wktMemberPolygons } from './wkt';
 import { engineLong, isStatementTimeout } from './engineLong';
+import { engineRpc } from './engineGate';
 
 export type SfV1Basis = 'by_right' | 'override';
 
@@ -1222,7 +1223,7 @@ export async function fetchSfV1Plan(ogcFid: number, opt: SfV1Options = {}): Prom
   try {
     if (!supabase) return null;
     const clean = cleanOpt(opt);
-    let { data, error } = await supabase.rpc('fn_sf_v1_plan_app', { p_ogc_fid: ogcFid, p_opt: clean });
+    let { data, error } = await engineRpc<SfV1Response>('fn_sf_v1_plan_app', { p_ogc_fid: ogcFid, p_opt: clean });
     // a large site can outlast the 20 s limit of the app's role: rerun it where it has 140 s
     if (error && isStatementTimeout(error)) {
       const long = await engineLong<SfV1Response>('fn_sf_v1_plan_app', { p_ogc_fid: ogcFid, p_opt: clean });
@@ -1843,7 +1844,7 @@ export function fetchSfV1Candidates(ogcFid: number, opt: SfV1Options = {}): Prom
   const p: Promise<SfV1CandidatesResult> = (async () => {
     try {
       if (!supabase) return { data: null, error: 'the plan service is not configured' };
-      let { data, error } = await supabase.rpc('fn_sf_v1_candidates_app', { p_ogc_fid: ogcFid, p_opt: clean });
+      let { data, error } = await engineRpc<SfV1CandidatesResponse>('fn_sf_v1_candidates_app', { p_ogc_fid: ogcFid, p_opt: clean });
       if (error && isStatementTimeout(error)) {
         const long = await engineLong<SfV1CandidatesResponse>('fn_sf_v1_candidates_app', { p_ogc_fid: ogcFid, p_opt: clean });
         ({ data, error } = { data: long.data, error: long.error as typeof error });
@@ -2038,7 +2039,7 @@ export async function fetchSfV1DeepSearch(
 ): Promise<{ data: SfV1DeepResponse | null; timedOut: boolean }> {
   try {
     if (!supabase) return { data: null, timedOut: false };
-    const { data, error } = await supabase.rpc('fn_sf_v1_deep_search', {
+    const { data, error } = await engineRpc<SfV1DeepResponse>('fn_sf_v1_deep_search', {
       p_ogc_fid: ogcFid, p_opt: opt, p_search_id: searchId,
     });
     if (error) {

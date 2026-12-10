@@ -55,6 +55,13 @@ http.createServer((req, res) => {
     res.setHeader('access-control-allow-headers', '*');
     res.setHeader('access-control-allow-methods', '*');
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+    // the gated entry (fn_engine_call, 2026-12-10) answers as the engine function it names, with that function's arguments
+    if (/\/rest\/v1\/rpc\/fn_engine_call(\?|$)/.test(req.url)) {
+      try {
+        const call = JSON.parse(body || '{}');
+        if (typeof call.p_fn === 'string' && /^\w+$/.test(call.p_fn)) { req.url = `/rest/v1/rpc/${call.p_fn}`; body = JSON.stringify(call.p_args ?? {}); }
+      } catch { /* noop */ }
+    }
     // supabase-js auth endpoints: no session, cleanly.
     if (req.url.startsWith('/auth/')) {
       res.writeHead(200, { 'content-type': 'application/json' });

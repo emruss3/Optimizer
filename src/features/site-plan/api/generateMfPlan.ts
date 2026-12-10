@@ -9,6 +9,7 @@
  * the parcel outline uses, so alignment is guaranteed by construction.
  */
 import { engineLong, isStatementTimeout } from './engineLong';
+import { engineRpc } from './engineGate';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import type { LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import { generateUnitMixForCount, UNIT_TYPE_DEFS, PARKING_RATIO_DEFAULTS, type UnitMixEntry } from '../../../engine/model';
@@ -1860,7 +1861,8 @@ export async function generateMfSitePlanV2(
       p_persist: opts.persist ?? true,
       p_context_id: contextId,
     };
-    let { data, error } = await supabase.rpc('fn_generate_mf_site_plan_v2_app', args);
+    // through the engine gate: with every engine slot taken the call waits its turn (engineGate.ts)
+    let { data, error } = await engineRpc<MfPlanResponse>('fn_generate_mf_site_plan_v2_app', args);
     // a large parcel's plan can outlast the app role's 20 s statement limit (451 Ponder Pl, 12-09: 16-23 s, then "the solve
     // failed"): the same plan through the long-running engine path (140 s; it does not save, the plan is drawn unsaved)
     if (error && isStatementTimeout(error)) {
@@ -1876,7 +1878,7 @@ export async function generateMfSitePlanV2(
     // without it (fn_mf_level_site). Each request stays inside its time limit; while the engine reports leveling.pending the
     // plan goes back for the next pass, at most LEVELING_MAX_REQUESTS times
     for (let i = 0; plan && needsLeveling(plan) && i < LEVELING_MAX_REQUESTS; i++) {
-      const leveled = await supabase.rpc('fn_mf_level_site_app', {
+      const leveled = await engineRpc<MfPlanResponse>('fn_mf_level_site_app', {
         p_ogc_fid: ogcFid,
         p_plan: plan,
         p_typology: opts.typology ?? 'multifamily',
