@@ -1,6 +1,7 @@
 import type { PlacedExterior } from '../render3d/portfolioExteriorMesh';
 import polygonClipping from 'polygon-clipping';
 import { isProvisionalPad } from '../housing/starterHomes';
+import { OFFERED_HOME_IDS } from '../housing/originalDesigns';
 import { placedArchitecture } from '../housing/architecture';
 import { GRADED_KINDS, makeTerrain } from '../render3d/terrain';
 import { chooseEntryFace, type EntrySite } from '../render3d/entryWalk';
@@ -200,7 +201,7 @@ export function buildMassingData(
   parcelRing?: number[][];
   /** Spandrel rings at every floor line + parapet — the massing reads as a
    *  building with real floors, not an extruded slab. */
-  floorLines: Array<{ path: number[][] }>;
+  floorLines: Array<{ id: string; path: number[][] }>;
   /** The rendered buildings: stacked stories in their materials. */
   slabs: RenderSlab[];
   /** Window bays on their walls. Illustration: the plan carries no elevations. */
@@ -258,6 +259,7 @@ export function buildMassingData(
     return buildingHeight(buildingUse(el), (el.properties?.floors as number) ?? (el.properties?.stories as number) ?? 1, el.properties?.heightFt);
   };
 
+  const homeRenderById = new Map(drawable.filter(el => el.type === 'building').map(el => [el.id, resolveHomeRender(el.properties)]));
   const planPolygons: MassingPolygon[] = drawable
     .filter(el => poolById.get(el.id)?.support !== 'unresolved')
     .map(el => {
@@ -273,11 +275,14 @@ export function buildMassingData(
           (properties.stormwaterRole == null && /^sfv1-pond-\d+$/.test(el.id))
           ? 'basin-footprint' : 'reservation'
       : undefined;
+    const detached = el.type === 'building' && buildingUse(el) === 'house';
+    const identity = detached ? homeRenderById.get(el.id) : null;
+    const outlineOnly = detached && (identity?.status !== 'plan-model' || !OFFERED_HOME_IDS.has(identity.design.id));
     return {
       id: el.id,
       building: el.type === 'building',
-      ...(isProvisionalPad(el) || (el.type === 'building' && buildingUse(el) === 'amenity' && propertiesOutdoor(el)) ? { siteSurface: true } : {}),
-      ...(el.type === 'building' && buildingUse(el) === 'house' ? { detached: true } : {}),
+      ...(outlineOnly || isProvisionalPad(el) || (el.type === 'building' && buildingUse(el) === 'amenity' && propertiesOutdoor(el)) ? { siteSurface: true } : {}),
+      ...(detached ? { detached: true } : {}),
       kind: isModeledWalk(el) ? 'walk' : (stormwaterRole || properties.kind === 'pond') ? 'pond' : pavementKind(el) ?? el.type,
       ...(isMappedAlley(el) ? { mappedAlley: true, ...(/paver/i.test(String((el.properties as { surface?: unknown }).surface ?? '')) ? { alleyPavers: true } : {}) } : {}),
       ...(stormwaterRole ? { stormwaterRole } : {}),
@@ -384,7 +389,7 @@ export function buildMassingData(
 
   // Floor banding: a spandrel ring at the top of every story, the last at the
   // roof line. The levels are the scene's (scene/heights).
-  const floorLines: Array<{ path: number[][] }> = [];
+  const floorLines: Array<{ id: string; path: number[][] }> = [];
   for (const el of drawable) {
     if (el.type !== 'building' || poolById.has(el.id)) continue;
     const ring = el.geometry.coordinates[0];
@@ -392,7 +397,7 @@ export function buildMassingData(
     const local = ring.map(m);
     for (const zFt of heightOf(el).levelsFt.slice(0, 30)) {
       const z = zFt * METERS_PER_FOOT;
-      floorLines.push({ path: local.map(([x, y]) => [x, y, z]) });
+      floorLines.push({ id: el.id, path: local.map(p => [p[0] ?? 0, p[1] ?? 0, z]) });
     }
   }
 
@@ -544,26 +549,32 @@ export function buildMassingData(
       const use = buildingUse(el), properties = el.properties;
       const garage = garageOf(el), deck = deckUnder(el);
       const neighbours = outlines.filter((_, j) => j !== i && !propertiesOutdoor(buildings[j]!));
-      const identity = resolveHomeRender(properties);
-      const asset = identity?.status === 'plan-model' ? identity.design.exteriorAsset : undefined;
-      if (asset && identity?.status === 'plan-model') portfolioExteriors.push({
-        id: el.id, slug: asset.slug, revision: identity.revision, origin: frame.toMeters(identity.origin), axis: frame.toMeters(identity.axis),
+      const identity = homeRenderById.get(el.id);
+      const authoredIdentity = identity?.status === 'plan-model' && (use !== 'house' || OFFERED_HOME_IDS.has(identity.design.id)) ? identity : null;
+      const asset = authoredIdentity?.design.exteriorAsset;
+      const homeFootprint = (label: string): RenderSlab => ({
+        id: el.id, polygon: rings, building: true, elevation: 0.05, homeFootprint: true, part: 'body', color: [196, 155, 80, 255], label,
+      });
+      if (asset && authoredIdentity) portfolioExteriors.push({
+        id: el.id, slug: asset.slug, revision: authoredIdentity.revision, origin: frame.toMeters(authoredIdentity.origin), axis: frame.toMeters(authoredIdentity.axis),
       });
       const authored = asset
-        ? { slabs: [{ id: el.id, polygon: rings, building: true as const, elevation: asset.heightFt * METERS_PER_FOOT,
-            part: 'body' as const, color: [162, 159, 151, 255] as [number, number, number, number], label }],
+        ? { slabs: [{ ...homeFootprint(label), elevation: asset.heightFt * METERS_PER_FOOT }],
             glass: [], flats: [], shrubs: [] }
-        : identity?.status === 'plan-model'
-        ? placedArchitecture(identity.design, el.id, label, m(identity.origin), m(identity.axis), scale > 1.6, neighbours, identity.mirror) : null;
+        : authoredIdentity
+        ? placedArchitecture(authoredIdentity.design, el.id, label, m(authoredIdentity.origin), m(authoredIdentity.axis), scale > 1.6, neighbours, authoredIdentity.mirror) : null;
       if (authored) authoredHomes.push(el.id);
       const designId = typeof properties?.housingDesignId === 'string' ? properties.housingDesignId
         : typeof properties?.housePlan === 'string' ? properties.housePlan : undefined;
       if (authored && identity?.status === 'plan-model' && identity.studyReason)
         homeModelIssues.push({ id: el.id, reason: identity.studyReason, kind: 'study', ...(designId ? { designId } : {}) });
-      if (identity && !authored) homeModelIssues.push({
+      const outlineOnly = use === 'house' && !authored;
+      if ((identity || outlineOnly) && !authored) homeModelIssues.push({
         id: el.id,
         ...(isProvisionalPad(el) ? { kind: 'unassigned' as const } : {}),
-        reason: identity.status === 'schematic' ? identity.reason : 'The house placement frame is missing or invalid.',
+        reason: identity?.status === 'schematic' && !isProvisionalPad(el) ? identity.reason
+          : isProvisionalPad(el) ? 'No catalog design is assigned to this pad.'
+          : 'The design is outside the active Middle Tennessee and West Heiman catalog.',
         ...(designId ? { designId } : {}),
       });
       const a = authored ?? buildArchitecture(el.id, identity ? label + ' · schematic only' : label, rings, use, heightOf(el), pavement, scale, style, neighbours, frontage,
@@ -585,15 +596,21 @@ export function buildMassingData(
         for (const f of [...a.glass, ...a.flats]) for (const q of f.polygon) q[2] = (q[2] ?? 0) + deck.deckM;
         a.shrubs.length = 0;
       }
-      slabs.push(...a.slabs);
+      if (outlineOnly) {
+        // Keep the engine's pad and the graded paving interfaces. Do not show
+        // invented walls, windows, roof or foundation planting on this lot.
+        slabs.push(homeFootprint(`${el.name ?? el.id} · pad only`), ...a.slabs.filter(s => s.approach));
+      } else slabs.push(...a.slabs);
       // the engine's entry ramp or stairs, door to court, the same route the plan and sheet draw
       const route = use === 'apartments' && !garage && !deck ? properties?.entryRoute3857 : undefined;
       if (Array.isArray(route) && route.length >= 2 && isEntryRouteKind(properties?.entryRouteKind) && typeof properties?.entryRiseFt === 'number')
         slabs.push(...entryStepSlabs(el.id, (route as number[][]).map(q => asXY(m(q))), properties.entryRouteKind, properties.entryRiseFt * METERS_PER_FOOT,
           typeof properties.entryRisers === 'number' ? properties.entryRisers : null, typeof properties.entryRampRuns === 'number' ? properties.entryRampRuns : null));
-      windows.push(...a.glass);
-      roofs.push(...a.flats);
-      shrubs.push(...a.shrubs);
+      if (!outlineOnly) {
+        windows.push(...a.glass);
+        roofs.push(...a.flats);
+        shrubs.push(...a.shrubs);
+      }
     });
     for (const g of garages) {
       // the garage itself: a concrete structure as high as its parking levels, with the deck on top

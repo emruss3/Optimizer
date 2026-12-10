@@ -205,7 +205,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const canvas = useRef<HTMLCanvasElement>(null);
   const rig = useRef<Rig | null>(null);
   const [ready, setReady] = useState(false);
-  const [exteriorMeshes, setExteriorMeshes] = useState<'pending' | 'ready' | 'failed'>('pending');
+  const [exteriorFailures, setExteriorFailures] = useState<string[] | null>(null);
   // initialised (model and stage built) is not the same as a picture on screen: data-ready waits for the
   // first frame actually drawn (navigation audit 11-27: an empty canvas read as ready on 211 N 7th)
   const [painted, setPainted] = useState(false);
@@ -818,7 +818,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   useEffect(() => {
     const el = host.current, cv = canvas.current;
     if (!el || !cv) return;
-    setExteriorMeshes(data.portfolioExteriors?.length ? 'pending' : 'ready');
+    setExteriorFailures(data.portfolioExteriors?.length ? null : []);
     // Paint the fallback crowns first. The detailed trees arrive later without replacing the
     // renderer, camera, tile layer, or the rest of the site model.
     let model: SiteModel, stage: Stage;
@@ -1124,14 +1124,19 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     setReady(true);
     setBuilt(n => n + 1);
     const refresh = () => { if (active) request(); };
+    void model.portfolioReady.then(() => {
+      if (!active) return;
+      setExteriorFailures([...model.portfolioMeshFailures]);
+      stage.invalidateShadows();
+      request();
+    });
     void model.ready.then(() => {
       if (!active) return;
-      setExteriorMeshes(model.portfolioMeshFailures?.length ? 'failed' : 'ready');
       stage.invalidateShadows();
       request();
       // the planted model with its pictures arrived: the first full Rendering frame (Review is marked above)
       if (look !== 'review' || present) markOnce(`render|${scene.identity.revision}|${quality}`, 'rendering-frame', { revision: scene.identity.revision, quality, present });
-    }).catch(() => { if (active) setExteriorMeshes('failed'); });
+    }).catch(() => { /* separately logged in the material-refinement path */ });
     void Promise.all([stage.ready, model.ready]).then(() => {
       if (!active) return;
       mark('3d-materials-settled', { ...detail, ms: Math.round(performance.now() - started) });
@@ -1442,8 +1447,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         Building 3D view…
       </div>}
       <canvas ref={canvas} className="block w-full h-full touch-none" aria-label="Rendering of the site plan" data-appearance-revision={scene.identity.appearanceRevision} />
-      {!!data.portfolioExteriors?.length && exteriorMeshes !== 'ready' && <p role="status" className="pointer-events-none absolute bottom-24 left-2 z-10 max-w-sm rounded bg-white/95 px-2 py-1 text-xs">
-        {exteriorMeshes === 'failed' ? 'An exterior model did not load. Its fit envelope is shown instead.' : 'Loading Middle Tennessee exterior models…'}
+      {!!data.portfolioExteriors?.length && (exteriorFailures === null || exteriorFailures.length > 0) && <p role="status" data-testid="catalog-exterior-status" className="pointer-events-none absolute bottom-24 left-2 z-10 max-w-sm rounded bg-white/95 px-2 py-1 text-xs">
+        {exteriorFailures === null ? 'Loading Middle Tennessee exterior models…'
+          : `${exteriorFailures.length} catalog ${exteriorFailures.length === 1 ? 'home did' : 'homes did'} not load. Only the lot ${exteriorFailures.length === 1 ? 'pad is' : 'pads are'} shown.`}
       </p>}
       {photo.status !== 'done' && <HomeModelNotice issues={data.homeModelIssues} selectedId={selectedId} />}
       {googleActive && (

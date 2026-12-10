@@ -23,7 +23,19 @@ export function orientPortfolioMesh(placed: PlacedExterior, pad: number, mesh: T
 }
 
 export async function loadPortfolioMesh(slug: string, revision = '1') {
-  const { scene } = await new GLTFLoader().loadAsync(portfolioExteriorUrl(slug, revision));
+  const url = portfolioExteriorUrl(slug, revision);
+  const loader = new GLTFLoader();
+  const { scene } = await loader.loadAsync(url).catch(async () => {
+    // Retry the exact pinned asset once with revalidation, not a different
+    // revision or design. A stale CDN/browser response can fail to parse.
+    const response = await fetch(url, { cache: 'reload' });
+    if (!response.ok) throw new Error(`Catalog model ${slug} v${revision} returned HTTP ${response.status}.`);
+    const bytes = await response.arrayBuffer();
+    if (bytes.byteLength < 12 || new DataView(bytes).getUint32(0, true) !== 0x46546c67) {
+      throw new Error(`Catalog model ${slug} v${revision} did not return a GLB.`);
+    }
+    return loader.parseAsync(bytes, url.slice(0, url.lastIndexOf('/') + 1));
+  });
   scene.traverse(o => {
     if (!(o instanceof THREE.Mesh)) return;
     const materials = Array.isArray(o.material) ? o.material : [o.material];

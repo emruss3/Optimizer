@@ -2,7 +2,7 @@ import type { Element } from '../../../engine/types';
 import { WEST_HEIMAN_DESIGNS, WEST_HEIMAN_TYPE_DESIGNS } from './westHeimanDesigns';
 import { parentLotOf } from './eligibility';
 import { roofHeight } from './drawings';
-import { findHome } from './originalDesigns';
+import { findHome, OFFERED_HOME_IDS } from './originalDesigns';
 import { BELMONT_V7 } from './portfolioPlacement';
 import { placeHome, residentialHomes } from './placement';
 
@@ -70,7 +70,7 @@ function prepare(elements: Element[], siteBoundary: Element['geometry'] | null, 
     (height===null || roofHeight(design)<=height) && (stories===null || design.levels.length<=stories);
   const candidates = STARTERS.flatMap(id => {
     const design = findHome(id);
-    return design && fitsHeight(design) ? [design] : [];
+    return design && OFFERED_HOME_IDS.has(design.id) && fitsHeight(design) ? [design] : [];
   });
   // Keep the older small-lot geometry available only as a separately labeled
   // screened fallback, after trying every current design. Its ID stays pinned

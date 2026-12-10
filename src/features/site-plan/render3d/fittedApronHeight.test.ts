@@ -3,12 +3,15 @@
  * on the plan, every driveway follows the yard at the house paving height, but a provisional pad's generic house kept
  * its garage apron and front walk on a 0.3 m slab: a 5 in ledge where each met the drive.
  */
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
+import { Group } from 'three';
 import type { Element } from '../../../engine/types';
 import { createGroundFrame } from '../scene/frame';
 import { buildMassingData } from '../ui/massingData';
 import { buildSiteModel } from './siteScene';
 import { GROUND } from './groundLayers';
+import { authoredHomeRevision, findAuthoredHome } from '../scene/homeRenderIdentity';
+import * as exterior from './portfolioExteriorMesh';
 
 // the textures draw on a 2D canvas, which the test DOM lacks: a stand-in that accepts every call
 beforeAll(() => {
@@ -23,11 +26,53 @@ beforeAll(() => {
   HTMLCanvasElement.prototype.getContext = (() => ctx) as unknown as HTMLCanvasElement['getContext'];
 });
 
+it('does not substitute houses on a 24-lot plan with seven unassigned pads and one failed model', async () => {
+  const loaded = findAuthoredHome('tn-middle-mj01-v1')!;
+  const unavailable = findAuthoredHome('tn-middle-mj02-v1')!;
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const loader = vi.spyOn(exterior, 'loadPortfolioMesh').mockImplementation(async slug => {
+    if (slug === unavailable.exteriorAsset!.slug) throw new Error('test asset failure');
+    return new Group();
+  });
+  const homes = Array.from({ length: 24 }, (_, i) => {
+    const x = i % 8 * 64, y = Math.floor(i / 8) * 110;
+    const design = i === 16 ? unavailable : loaded;
+    const placed = i < 17 ? {
+      housingDesignId: design.id,
+      housingAssetVersion: authoredHomeRevision(design),
+      housingPlacementStatus: 'placed',
+      housingElevation: 'Original',
+      homeOrigin: frame.fromFeet([x, y]), homeAxis: frame.fromFeet([x + 1, y]),
+    } : {};
+    return rect(`home-${i}`, `Lot ${i + 1} pad`, 'building', x, y, 32, 40, { house: true, floors: 2, ...placed });
+  });
+  const data = buildMassingData(homes);
+  expect(data.portfolioExteriors).toHaveLength(17);
+  expect(data.homeModelIssues?.filter(issue => issue.kind === 'unassigned')).toHaveLength(7);
+  expect(data.slabs.filter(s => s.homeFootprint)).toHaveLength(24);
+  expect(data.slabs.filter(s => !s.homeFootprint && !s.approach)).toHaveLength(0);
+  expect(data.windows).toHaveLength(0);
+  expect(data.roofs).toHaveLength(0);
+  const model = buildSiteModel(data, { light: true });
+  try {
+    await model.portfolioReady;
+    expect(model.portfolioMeshFailures).toEqual(['home-16']);
+    expect(model.root.children.filter(x => x.userData.portfolioMesh)).toHaveLength(16);
+    expect(model.root.getObjectByName('plain|flat|portfolio:home-16')?.visible).toBe(true);
+    expect(model.root.getObjectByName('plain|flat|portfolio:home-0')?.visible).toBe(false);
+    expect(model.root.children.some(x => x.name.startsWith('plain|solid|portfolio:'))).toBe(false);
+  } finally {
+    model.dispose();
+    loader.mockRestore();
+    warning.mockRestore();
+  }
+});
+
 const frame = createGroundFrame(-9662400, 4317000);
 const rect = (id: string, name: string, type: Element['type'], x: number, y: number, w: number, d: number, properties: Element['properties'] = {}): Element => ({
   id, name, type, properties,
   geometry: { type: 'Polygon', coordinates: [[[x, y], [x + w, y], [x + w, y + d], [x, y + d], [x, y]].map(p => frame.fromFeet(p as [number, number]))] },
-} as Element);
+} as unknown as Element);
 
 it('ends a provisional house\'s garage apron and front walk at the driveway\'s own height', () => {
   const elements = [

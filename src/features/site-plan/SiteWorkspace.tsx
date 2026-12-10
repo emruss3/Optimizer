@@ -6643,10 +6643,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       {viewMode === '3d' && projectTab === 'planner' && canPreviewHomes && !activeHome && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-y border-sky-200 bg-sky-50 px-4 py-1 text-xs text-sky-950" data-testid="catalog-home-preview">
           <span role="status">
-            {!showHomePreview ? 'Unassigned lots show generic massing.' : !previewComplete && !previewedHomeCount ? 'Checking lots for compatible catalog models…' : screenedHomes?.skipped
+            {!showHomePreview ? 'Unassigned lots show pad outlines only.' : !previewComplete && !previewedHomeCount ? 'Checking lots for compatible catalog models…' : screenedHomes?.skipped
               ? screenedHomes.skipped : previewedHomeCount
                 ? `${previewedHomeCount} of ${previewScope.pads} unassigned lots show catalog models for preview only.`
-                : 'No catalog model cleared the geometry checks. Unassigned lots still show generic massing.'}
+                : 'No catalog model cleared the geometry checks. Unassigned lots still show pad outlines only.'}
             {showHomePreview && !previewComplete && previewedHomeCount > 0 && ' Checking remaining lots…'}
             {showHomePreview && previewedHomeCount > 0 && ` Existing assignments and site checks are unchanged.${!homeHeightKnown ? ' Parcel height limit not verified.' : ''}`}
           </span>

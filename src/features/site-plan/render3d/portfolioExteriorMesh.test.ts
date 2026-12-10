@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PORTFOLIO_PLACEMENT_DESIGNS } from '../housing/portfolioPlacement';
-import { orientPortfolioMesh } from './portfolioExteriorMesh';
+import { loadPortfolioMesh, orientPortfolioMesh } from './portfolioExteriorMesh';
 
 describe('authored Middle Tennessee exterior meshes', () => {
   it.each(PORTFOLIO_PLACEMENT_DESIGNS)('ships the matched, self-contained mesh for $name', ({ exteriorAsset, modelRevision }) => {
@@ -52,6 +53,32 @@ describe('authored Middle Tennessee exterior meshes', () => {
     expect(world.y).toBeCloseTo(12);
     expect(world.z).toBeCloseTo(3);
   });
+});
+
+it('retries the exact pinned exterior without silently substituting another revision', async () => {
+  const bytes = new ArrayBuffer(12);
+  new DataView(bytes).setUint32(0, 0x46546c67, true);
+  const scene = new THREE.Group();
+  const load = vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockRejectedValue(new Error('stale asset'));
+  const parse = vi.spyOn(GLTFLoader.prototype, 'parseAsync')
+    .mockImplementation(async () => ({ scene }) as Awaited<ReturnType<GLTFLoader['parseAsync']>>);
+  const fetchAsset = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(bytes));
+  try {
+    await expect(loadPortfolioMesh('mj02', '4')).resolves.toBe(scene);
+    expect(load).toHaveBeenCalledTimes(1);
+    const request = load.mock.calls[0]![0];
+    expect(request).toMatch(/placement\/mj02-v4\.glb$/);
+    expect(fetchAsset).toHaveBeenCalledTimes(1);
+    expect(fetchAsset).toHaveBeenCalledWith(request, { cache: 'reload' });
+    expect(parse).toHaveBeenCalledTimes(1);
+    fetchAsset.mockImplementation(async () => new Response('<html></html>'));
+    await expect(loadPortfolioMesh('mj02', '4')).rejects.toThrow('did not return a GLB');
+    expect(parse).toHaveBeenCalledTimes(1);
+  } finally {
+    load.mockRestore();
+    parse.mockRestore();
+    fetchAsset.mockRestore();
+  }
 });
 
 
