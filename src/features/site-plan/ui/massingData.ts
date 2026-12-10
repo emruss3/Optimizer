@@ -21,6 +21,7 @@ import { residentialStreetTie } from './residentialStreetTie';
 import { buildingUse, pavementKind } from '../scene/buildScene';
 import { resolveHomeRender } from '../scene/homeRenderIdentity';
 import { assessPools, massingDrawable, massingFrame } from './architecture/poolPlanning';
+import { courtAmenities } from './architecture/courtAmenities';
 import { isMappedAlley } from '../scene/mappedAlley';
 import { outdoorAmenityKind, OUTDOOR_DECK_HEIGHT_FT } from '../scene/outdoorAmenity';
 import { clearestAzimuth, MAX_WINDOWS, type RenderSlab, type RenderWindow } from './renderModel';
@@ -47,6 +48,8 @@ function houseAccessFor(el: Element, driveways: Array<Array<[number, number]>>):
 export interface MassingPolygon {
   /** The plan element's id: the same id the plan and the sheets use. Absent on context. */
   id?: string;
+  /** An open podium's courtyard at grade: graded level with its building's ground floor (owner, 12-09). */
+  atGradeCourt?: true;
   /** True for a plan building: the only solids that can be selected. */
   building?: boolean;
   detached?: boolean;
@@ -292,6 +295,7 @@ export function buildMassingData(
       ...(hazard === 'wetland' || hazard === 'floodplain' || hazard === 'floodway' || hazard === 'slope' ? { hazard } : {}),
       ...(isConstraintSource(el.properties?.constraintSource) ? { source: el.properties.constraintSource } : {}),
       ...(el.properties?.privateDrive === true || /private drive/i.test(el.name ?? '') ? { privateDrive: true } : {}),
+      ...(el.type === 'greenspace' && el.properties?.atGrade === true ? { atGradeCourt: true as const } : {}),
       polygon: el.geometry.coordinates.map(ring => ring.map(m)),
       elevation: el.type === 'building' ? heightOf(el).aboveGradeFt * METERS_PER_FOOT : 0.15,
       color: TYPE_COLORS[el.type]!,
@@ -1040,6 +1044,20 @@ export function buildMassingData(
   const tieRing = authoredDrive?.geometry.coordinates[0];
   const conceptDriveTie = tie?.length===2 && tie.every(q=>Array.isArray(q)&&q.length===2&&q.every(Number.isFinite)) && (tieRing?.length??0)>=4 ?
     { from:m(tie[0]!) as XY,to:m(tie[1]!) as XY,ring:tieRing!.map(q=>m(q) as XY) } : undefined;
+  // an open podium's at-grade courtyard: a dog run and grill stations on its level terrace, clear of the pool deck
+  // (owner, 12-09: "You would program that with dog park, grill areas, etc."); id court:<green> stands them on its pad
+  for (const el of drawable) {
+    if (el.type !== 'greenspace' || el.properties?.atGrade !== true) continue;
+    const court = (el.geometry.coordinates[0] ?? []).map(p => { const q = m(p); return [q[0] ?? 0, q[1] ?? 0] as [number, number]; });
+    const inCourt = (r: Array<[number, number]>) => { const c = r.reduce((a, q) => [a[0] + q[0] / r.length, a[1] + q[1] / r.length], [0, 0]); return pointInPolygon(c[0]!, c[1]!, [court]); };
+    const decks = drawable.filter(b => b.type === 'building' && propertiesOutdoor(b))
+      .map(b => (b.geometry.coordinates[0] ?? []).map(p => { const q = m(p); return [q[0] ?? 0, q[1] ?? 0] as [number, number]; }))
+      .filter(r => r.length >= 3 && inCourt(r));
+    // the podium deck's own courts (the raised band) cover part of the ground the at-grade court's outline reaches
+    const deckBands = drawable.filter(g => g.type === 'greenspace' && g.properties?.atGrade !== true)
+      .map(g => g.geometry.coordinates.map(r => r.map(p => { const q = m(p); return [q[0] ?? 0, q[1] ?? 0] as [number, number]; })));
+    slabs.push(...courtAmenities(`court:${el.id}`, court, decks, deckBands));
+  }
   return { polygons, extent, groundPaths, contextPolygons, trees, floorLines, slabs, windows, roofs, lawn, roofLines, lots, shrubs, authoredHomes, portfolioExteriors, homeModelIssues, walks, curbs, roads, streetLines, stripes, cars, vehicleAccessBreak: !!ground?.accessBreak, toLocal: m, fromLocal: (p: number[]) => frame.fromFeet([p[0]! / 0.3048, p[1]! / 0.3048]), ...(ground?.parcelRing && ground.parcelRing.length >= 3 ? { parcelRing: ground.parcelRing.map(m) } : {}), origin: { latDeg, lonDeg }, structures, terrain,
     ...(terrain && parcelLocal.length>=3 && (mappedFrontage.length>=2||apartmentEntries.length) ? { entrySite: {
       parcel:parcelLocal,frontage:mappedFrontage,entries:apartmentEntries,buildings:builtPolys,hazards:hazardPolys,
