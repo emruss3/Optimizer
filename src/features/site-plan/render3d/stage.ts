@@ -2,6 +2,7 @@
 // that casts soft shadows, light from the sky itself, ambient occlusion where
 // things meet, and a film-like tone curve.
 import * as THREE from 'three';
+import { fitDepthRange, SCENE_TOP_MARGIN_M } from './depthRange';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -69,6 +70,9 @@ export interface StageOptions {
   /** A lighter stage for a device that draws on its processor: a smaller shadow map and no ambient occlusion. */
   light?: boolean;
   residential?: boolean;
+  /** Fit the camera's near plane to its height above the scene on every frame (depthRange.ts). Off where other things
+   *  are drawn above the model (Google's 3D tiles). */
+  depthFit?: boolean;
   /** Interactive large-site viewport only. Wait for idle before uploading the sky probe. */
   waitForCameraIdle?: () => Promise<boolean>;
 }
@@ -91,6 +95,8 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
   const scene = new THREE.Scene();
   scene.add(model.root);
   const E = model.extent;
+  // the highest thing drawn, for the near plane (depthRange.ts)
+  const sceneTop = opts.depthFit ? new THREE.Box3().setFromObject(model.root).max.y + SCENE_TOP_MARGIN_M : NaN;
 
   const sky = new Sky();
   sky.scale.setScalar(20000);
@@ -305,6 +311,7 @@ export function createStage(canvas: HTMLCanvasElement | undefined, model: SiteMo
       motion?.setSize(mv.width, mv.height);
     },
     render(camera, moving = false) {
+      if (opts.depthFit) fitDepthRange(camera, sceneTop);
       if (progressive) {
         // The direct path is used before the post chain exists and on software
         // renderers. Scale its canvas only at transitions, never per frame.

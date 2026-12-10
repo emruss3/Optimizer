@@ -11,6 +11,7 @@ import { SceneInspector } from '../ui/SceneInspector';
 import { garageReviewLevels, garageLevelLabel, reviewLevelData, type GarageReviewModel } from './garageReview';
 import { makeGarageReviewOverlay } from './garageReviewOverlay';
 import { buildSiteModel, loadTreeKit, type SiteModel } from './siteScene';
+import { createKeptMemo, createModelPark } from './modelPark';
 import { createStage, type Stage } from './stage';
 import { canvasToJpeg, describeScene, requestPhotoreal } from './photoreal';
 import { useArchStyle } from '../ui/archStyle';
@@ -142,8 +143,9 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
   const reviewDetail=useMemo(()=>reviewLevel?reviewLevelData(reviewLevel):null,[reviewLevel]);
   const suppressIllustrativeGarageRamps=!!onGarageReviewToggle;
   const data = useMemo(
-    () => {
-      if (studyData) return studyData;
+    // the same inputs give the same object across mounts, so the grading and a parked model are found again (modelPark.ts)
+    // (the parcel ring is remade by the parent on every mount: it is compared by its coordinates)
+    () => studyData ?? keptModelData('render-view', [elements, parcelRing ? JSON.stringify(parcelRing) : null, envelopeRing, accessBreak, neighbors, edgeClassifications, pedestrianFrontage, scene, archStyle, topo, referenceStudy, suppressIllustrativeGarageRamps], () => {
       const massing = buildMassingData(elements, {
         ...(parcelRing ? { parcelRing } : {}),
         ...(pedestrianFrontage ? { pedestrianFrontage } : {}),
@@ -159,7 +161,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
         ...(suppressIllustrativeGarageRamps ? { suppressIllustrativeGarageRamps:true } : {}),
       });
       return referenceStudy?.decorate(massing) ?? massing;
-    },
+    }),
     [elements, parcelRing, envelopeRing, accessBreak, neighbors, edgeClassifications, pedestrianFrontage, scene, archStyle, topo, studyData, referenceStudy, suppressIllustrativeGarageRamps],
   );
 
@@ -827,6 +829,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     const reviewLook = look === 'review' && !present;
     const progressive = budgetViewport(scene.buildings.length, light, reviewLook);
     const started = performance.now();
+    const modelKey = JSON.stringify([light, reviewLook, planLines && !present, usePavers, groundBasis === 'existing', googleActive]);
     const detail = { build: BUILD_SHA, revision: scene.identity.planRevision, quality,
       buildings: scene.buildings.length, features: elements.length };
     if (webGL2Available() === false) {
@@ -837,11 +840,14 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
     mark('3d-building', detail);
     try {
       const review = look === 'review' && !present;
-      model = pendingModel = buildSiteModel(data, {
+      // a model of this plan built this way before, kept when its view went away (modelPark.ts)
+      const parked = modelPark.take(data, modelKey);
+      if (parked) mark('3d-model-reused', detail);
+      model = pendingModel = parked ?? buildSiteModel(data, {
         light, interactive: true, review, planLines: planLines && !present, alleyPavers: usePavers, existingGround: groundBasis === 'existing',
         ...(googleActive ? { photoSurroundings: true } : {}),
       });
-      stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length,
+      stage = createStage(cv, model, { width: Math.max(2, el.clientWidth), height: Math.max(2, el.clientHeight), preserve: true, light, studio: review, residential: !!data.authoredHomes?.length, depthFit: !googleActive,
         ...(progressive ? { waitForCameraIdle: () => waitForStillCamera() } : {}) });
     } catch (err) {
       pendingModel?.dispose();
@@ -1172,8 +1178,13 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       window.removeEventListener('keyup', spaceUp);
       window.removeEventListener('blur', spaceReset);
       if (google.current?.group.parent === stage.scene) google.current.group.removeFromParent();
+      // the selection tint is the view's, not the model's
+      const tint = rig.current?.highlight;
+      if (tint) { tint.removeFromParent(); (tint.material as THREE.Material).dispose(); }
+      // kept for the way back (modelPark.ts): its graphics memory is freed while the stage that drew it still exists
+      model.releaseGpu();
       stage.dispose();
-      model.dispose();
+      modelPark.park(data, modelKey, model);
       rig.current = null;
     };
   }, [data, frame, lens, quality, look, present, planLines, usePavers, googleActive, groundBasis]);
@@ -1739,6 +1750,8 @@ export default RenderView;
 /** Dispatched on window to show the plan's lines in 3D (the feasibility badge). */
 export const LOOK_REVIEW_EVENT = 'pp:look-review';
 const PLAN_LINES_KEY = 'pp.planLines';
+const modelPark = createModelPark<SiteModel>();
+const keptModelData = createKeptMemo();
 
 export function initialPlanLines(): boolean {
   try { return sessionStorage.getItem(PLAN_LINES_KEY) === '1'; } catch { return false; }
