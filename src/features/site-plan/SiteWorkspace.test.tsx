@@ -72,6 +72,8 @@ vi.mock('./api/generateSfPlan', async importOriginal => ({
 const sfV1PlanMock = vi.fn(async (): Promise<Record<string, unknown> | null> => null);
 const sfV1CandMock = vi.fn(async (_fid?: number, _opt?: Record<string, unknown>): Promise<{ data: Record<string, unknown> | null; error: string | null }> => ({ data: null, error: 'not in this test' }));
 const sfV1SiteMock = vi.fn(async (_fid?: number, _flood?: string | null): Promise<Record<string, unknown> | null> => null);
+// the search after the comparison: no service in these tests, so it stops at once unless a test answers it
+const sfV1DeepMock = vi.fn(async (): Promise<{ data: Record<string, unknown> | null; timedOut: boolean }> => ({ data: null, timedOut: false }));
 // The plan-pattern layer is a network call; with a local stand-in running it
 // answers for the real parcel 669046 (RM40), whose zoning would outrank the
 // test parcel's. No pattern here: the parcel's own zoning decides the route.
@@ -96,6 +98,7 @@ vi.mock('./api/sfV1Plan', async importOriginal => ({
   fetchSfV1Plan: (fid: number, opt: Record<string, unknown>) => (sfV1PlanMock as unknown as (f: number, o: Record<string, unknown>) => Promise<unknown>)(fid, opt),
   fetchSfV1Site: (fid: number, flood: string | null) => sfV1SiteMock(fid, flood),
   fetchSfV1Candidates: (fid: number, opt: Record<string, unknown>) => sfV1CandMock(fid, opt),
+  fetchSfV1DeepSearch: () => sfV1DeepMock(),
 }));
 const thV3Mock = vi.fn(async (): Promise<{ data: Record<string, unknown> | null; error: string | null }> => ({ data: null, error: 'not in this test' }));
 vi.mock('./api/thV3Plan', async importOriginal => ({
@@ -335,6 +338,7 @@ beforeEach(() => {
   sfV1PlanMock.mockResolvedValue(null);
   sfV1CandMock.mockResolvedValue({ data: null, error: 'not in this test' });
   sfV1SiteMock.mockResolvedValue(null);
+  sfV1DeepMock.mockReset().mockResolvedValue({ data: null, timedOut: false });
   thV3Mock.mockResolvedValue({ data: null, error: 'not in this test' });
   compileMock.mockImplementation(() => new Promise(() => undefined)); // pending unless a test says otherwise
 });
@@ -628,6 +632,27 @@ describe('SiteWorkspace: the competition\'s best goes on the sheet when the defa
     expect((sfV1PlanMock.mock.calls[1] as unknown[])[1]).toEqual({ pattern: 'drive' });
     // a pattern choice is not an override
     await waitFor(() => expect(screen.getByTestId('sfv1-basis').textContent).toBe('By right'));
+  });
+
+  it('a search ended by the fill scenario, which starts none of its own, no longer reads as searching (site audit 12-10, tie-out 9)', async () => {
+    setup({
+      status: 'done', best_requested: 'loop', best_lots: 4, best_buildable: true, verdict: 'buildable as drawn', best_code_fails: [],
+      candidates: [{ requested: 'loop', pattern: 'loop', status: 'done', lots: 4, fails: [] }],
+      best: { status: 'done', lots: 4, pattern: 'loop', basis: 'by_right', fails: [] },
+    });
+    sfV1PlanMock.mockResolvedValue({ status: 'done', lots: 4, pattern: 'loop', basis: 'by_right', fails: [], ogc_fid: 669046 });
+    const call = deferred<{ data: Record<string, unknown> | null; timedOut: boolean }>();
+    sfV1DeepMock.mockReturnValueOnce(call.promise);
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS40' } as never} />);
+    await waitFor(() => expect(screen.getByTestId('engine-working').getAttribute('data-kind')).toBe('searching'));
+    // the fill scenario redraws the plan while the search has a call out; under it the search waits to be asked
+    fireEvent.click(screen.getByTestId('sfv1-override-floodway'));
+    await waitFor(() => expect(sfV1PlanMock).toHaveBeenCalledTimes(2));
+    expect((sfV1PlanMock.mock.calls[1] as unknown[])[1]).toEqual({ flood: 'floodway' });
+    await act(async () => { call.resolve({ data: { search_id: 's1', done: false, tries_done: 1, tries_total: 6, best_lots: 4 }, timedOut: false }); });
+    // pricing waits for the engine to finish: a search that still read as running kept the new plan from ever being priced
+    await waitFor(() => expect(screen.queryByTestId('engine-working')).toBeNull());
+    expect(sfV1DeepMock).toHaveBeenCalledTimes(1);
   });
 });
 

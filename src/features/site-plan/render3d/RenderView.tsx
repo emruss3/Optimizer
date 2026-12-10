@@ -1606,7 +1606,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
           </table>}
           {gradeModel.grading && <p className="mt-2">Concept maximum cut {ft(gradeModel.grading.deepest_cut_ft)} · fill {ft(gradeModel.grading.deepest_fill_ft)} · {gradeModel.walls?.length ?? 0} modeled wall segments.</p>}
           {gradeModel.pavementHeightAt && gradeModel.grading && groundBasis === 'proposed' &&
-            data.polygons.some(p => !p.building && (p.kind === 'parking' || p.kind === 'parking-bay')) &&
+            data.polygons.some(p => !p.building && !p.structured && (p.kind === 'parking' || p.kind === 'parking-bay')) &&
             <p className="mt-2" data-testid="court-grade-evidence">Parking court: {gradeModel.grading.graded_slope_pct}% modeled drainage slope before any street transition. The paving, stall markings and vehicles use that same finished surface. Accessible stalls are not evaluated by this court measurement.</p>}
           {frontageDrive && groundBasis === 'proposed' && <p className="mt-2">Mapped frontage crossing: {Math.round(frontageDrive.maxGrade * 1000) / 10}% maximum on the modeled driveway segment.</p>}
           {groundBasis === 'proposed' && (gradeModel.finishedWalks?.length || gradeModel.entries?.length || gradeModel.frontageWalkGaps) ? <section className="mt-2 border-t pt-2" data-testid="finished-walking-surfaces">

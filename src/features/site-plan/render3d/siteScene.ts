@@ -822,7 +822,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   const managedEntries = new Set(grade?.entries?.map(e=>e.id)??[]);
   const frontage = !opts.existingGround && !opts.flatDisplayGround ? grade?.frontage : undefined;
   const courtAt = !opts.existingGround && !opts.flatDisplayGround &&
-    data.polygons.some(p => !p.building && (p.kind === 'parking' || p.kind === 'parking-bay')) ? grade?.pavementHeightAt : undefined;
+    data.polygons.some(p => !p.building && !p.structured && (p.kind === 'parking' || p.kind === 'parking-bay')) ? grade?.pavementHeightAt : undefined;
   // The proposed contours describe finished elevation, not the bottom of
   // the display pavement prism. Remove the display offset from the drape
   // surface so a 0.32 m skin never raises a designed road or apron a foot.
@@ -1064,7 +1064,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const [ax0, ay0, ax1, ay1] = bounds(a), [bx0, by0, bx1, by1] = bounds(b);
     return ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0;
   };
-  const courtPolygons = courtAt ? data.polygons.filter(p => !p.building && !p.hazard && !p.stormwaterRole && !p.mappedAlley && !p.ramp && !p.id?.startsWith('illustration:street-connection') &&
+  const courtPolygons = courtAt ? data.polygons.filter(p => !p.building && !p.structured && !p.hazard && !p.stormwaterRole && !p.mappedAlley && !p.ramp && !p.id?.startsWith('illustration:street-connection') &&
     COURT_PAVEMENT.has(p.kind ?? '') && (p.polygon[0]?.length ?? 0) >= 3) : [];
   const courtPieces = courtPolygons.map(p => clipPoly(p.polygon));
   // A parking field and its circulation are one paving surface. Keep the
@@ -2119,10 +2119,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         const source = await mesh.loadPortfolioMesh(placements[0]!.slug, placements[0]!.revision);
         if (disposed) { mesh.disposePortfolioMeshes([source]); return; }
         loadedPortfolio.push(source);
+        // One instanced mesh a material for all the homes of this model, not a copy of the model file a home (3D audit,
+        // 12-10: 16,623 draws for 38 homes). The merged pieces share the file's materials and textures.
+        const homes = mesh.instancePortfolioMesh(mesh.mergePortfolioMesh(source),
+          placements.map(at => mesh.portfolioPlacementMatrix(at, grade?.pads.get(at.id) ?? 0)));
+        homes.userData.portfolioMesh = true;
+        homes.userData.placements = placements.map(at => at.id);
+        loadedPortfolio.push(homes);
+        root.add(homes);
         for (const at of placements) {
-          const building = mesh.orientPortfolioMesh(at, grade?.pads.get(at.id) ?? 0, source.clone(true));
-          building.userData.portfolioMesh = true;
-          root.add(building);
           const fallback = portfolioFallback.get(at.id);
           if (fallback) fallback.visible = false;
           const support = portfolioSupport.get(at.id);

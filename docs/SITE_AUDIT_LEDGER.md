@@ -11,13 +11,13 @@ Status words: **Not started**; **Investigating** (read-only work under way); **B
 **Merged** (on `main`, not yet checked on live); **Done** (merged, re-measured, seen on live); **Reopened** (checked and
 found still wrong).
 
-Last updated: 2026-12-10, with the pull request that adds this file.
+Last updated: 2026-12-10, about 16:45 UTC (after PR #502; PR #503 open). Unmerged work is saved in `docs/handoff/2026-12-10/`.
 
 ## MAX: the most homes the site can hold
 
 | ID | Item | Status | Where | Check and result |
 |---|---|---|---|---|
-| MAX-1 | `solver-floors`: parcel 553450 at 76.3% of buildable floor area against a 96% floor | Investigating | Engine | Fails the same way on every pull request today; cause not yet known |
+| MAX-1 | `solver-floors`: parcel 553450 at 76.3% of buildable floor area against a 96% floor | Diagnosed, patch proposed, not applied (`docs/handoff/2026-12-10/engine/eng-solver-floors/`) | Engine | Fails the same way on every pull request today |
 | MAX-2 | Parking caps homes where the code requires none (310 drawn, 349 fit) | Investigating | Engine | Not fixed |
 | MAX-3 | Floor plates fit fewer homes than the building holds (78 of 310; 96 of 454) | Not started | Both | Not fixed |
 | MAX-4 | 0 Delk Ave draws nothing: one overlap rejects the whole plan | Built | App | In review |
@@ -31,7 +31,7 @@ cost in the financials." (`CLAUDE.md`)
 
 | ID | Item | Status | Where | Check and result |
 |---|---|---|---|---|
-| GP-1 | A garage inside a building is graded as a sloped surface lot: 1,702 ft of wall and earthwork that do not exist (same as GRD-9) | Built | App | In review |
+| GP-1 | A garage inside a building is graded as a sloped surface lot: 1,702 ft of wall and earthwork that do not exist (same as GRD-9) | In PR #503 | App | See GRD-9 |
 | GP-2 | A below-grade level adds no excavation (2700 Charlotte: 2,828 CY where about 20,700 is due) | Investigating (LIVE-4) | Both | |
 | GP-3 | Disturbed area larger than the site (4.65 acres on 2.88): sod, silt fence, grading permit | Not started | App | |
 | GP-4 | Townhome site work is a per-lot allowance (same as NUM-6) | Not started | App | |
@@ -39,8 +39,8 @@ cost in the financials." (`CLAUDE.md`)
 | GP-6 | No earthwork cost on the Grading tab when a plan has no walls | Not started | App | |
 | GP-7 | The Grading tab and the 3D evidence panel disagree on one plan (same as 3D-7) | Not started | App | |
 | GP-8 | Grading computed twice from two data objects (same as NUM-11) | Not started | App | |
-| GP-9 | The 3D ground is not yet the grading plan between lattice points (same as GRD-1 stage B) | Not started | App | |
-| GP-10 | Curb priced from the curb drawn (same as NUM-5) | Built, in this pull request | App | Equal within 2% |
+| GP-9 | The 3D ground is not yet the grading plan between lattice points (same as GRD-1 stage B) | THE PRIORITY (owner, 12-10). Designs in `docs/handoff/2026-12-10/ground-mesh/` | App | |
+| GP-10 | Curb priced from the curb drawn (same as NUM-5) | Merged, PR #501 | App | Equal within 2% |
 
 ## CAP: the site stays up
 
@@ -48,7 +48,7 @@ cost in the financials." (`CLAUDE.md`)
 |---|---|---|---|---|
 | CAP-1 | Engine gate | Merged, PR #495 | Both | Slot held: "busy" in 0.08 s through the browser's path. 146 gated requests from the live app by 13:40 UTC. Not re-tested with ten sessions |
 | CAP-2 | Stored plans | Not started | Engine | |
-| CAP-3 | Price once per plan | Built | App | In review |
+| CAP-3 | Price once per plan | In PR #503 | App | One open of 2400 W Heiman: 5 + 2 pricing calls before, 2 + 1 after |
 | CAP-4 | Fewer calls per parcel open | Not started | Both | |
 | CAP-5 | Load test | Not started | Both | Needs a quiet time |
 | CAP-6 | Job queue | Not started | Both | |
@@ -60,10 +60,10 @@ cost in the financials." (`CLAUDE.md`)
 | ID | Item | Status | Where | Check and result |
 |---|---|---|---|---|
 | NUM-1 | Drawn, fitted and priced home counts differ | Engine side merged (inert), app side waits on MAX-2 and MAX-3 | Both | With the drawn mix sent, the engine prices 310 homes and $8,126,868 on 1023 21st Ave N; nothing sends it yet |
-| NUM-2 | Headline returns do not say their land basis | Built | App | Reviewed; conflicts with NUM-7 in one file, next pull request |
+| NUM-2 | Headline returns do not say their land basis | Merged, PR #502 | App | Tests; not seen on live |
 | NUM-3 | Third pro forma on the Results tab | Merged, PR #500 | App | Local: Results equals Financials ($105.29M, 6.07%). Not seen on live |
 | NUM-4 | Garage floor priced as site asphalt | Merged, PR #500 | App | Paving sent for 1023 21st Ave N: 75,649 sq ft before, 842 sq ft after. Not seen on live |
-| NUM-5 | No curb priced on apartment and townhome plans | Built, in this pull request | App | Curb length equals the drawn curb within 2% on the Mt View plan |
+| NUM-5 | No curb priced on apartment and townhome plans | Merged, PR #501 | App | Curb length equals the drawn curb within 2% on the Mt View plan |
 | NUM-6 | Townhome pro forma ignores the drawn site | Not started | App | |
 | NUM-7 | Site work listed twice | Merged, PR #500 | App | Tests on fixtures: no site-work lines in the vertical split, totals unchanged. Not seen on live |
 | NUM-8 | A manual edit changes nothing downstream | Not started | App | |
@@ -78,16 +78,16 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 
 | ID | Item | Status | Where | Check and result |
 |---|---|---|---|---|
-| GRD-1 stage A | Lifts removed: lawns and paving stand on the plan | Built, in this pull request | App | Paving within about 1 in of the plan at the median on all eight plans (was 6 to 13 in above it); lawn 1 to 2 in below it (was 4 to 5 in above) |
+| GRD-1 stage A | Lifts removed: lawns and paving stand on the plan | Merged, PR #501 | App | Paving within about 1 in of the plan at the median on all eight plans (was 6 to 13 in above it); lawn 1 to 2 in below it (was 4 to 5 in above) |
 | GRD-1 stage B | One ground mesh cut from the grading plan | Not started | App | Lawn still ranges several inches off the plan between lattice points; streets are drawn up to 13.3% where the design is 8.4% |
-| GRD-2 | Curbs and gutters on every paved edge, both looks | Built, in this pull request | App | Review look: curb on 100% of street edge (was 0%); townhome drive 62%; curb about 6 to 7 in above its paving (was 12.7 in at 2400 W Heiman) |
-| GRD-3 | Driveways over the sidewalk | Built, in this pull request | App | The walk is on top along its whole length on all plans; its slope and reversals equal the plan's (2400 W Heiman: 7.9% and 11, was 19.1% and 89) |
-| GRD-4 | Ground above the floor at the wall | Built, in this pull request | App | Houses with ground above the floor on most of the perimeter: 111 of 122 before, 4 after. More than 12 in above somewhere: 39 before, 10 after |
-| GRD-5 | Aprons and front walks climbing from the door | Built, in this pull request (partly) | App | Ends within 1 in of the paving they meet: 105 of 105. Aprons climbing: 32 of 35 to 11 of 35 at Bowfield; 32 of 32 to 3 of 32 townhomes |
+| GRD-2 | Curbs and gutters on every paved edge, both looks | Merged, PR #501 | App | Review look: curb on 100% of street edge (was 0%); townhome drive 62%; curb about 6 to 7 in above its paving (was 12.7 in at 2400 W Heiman) |
+| GRD-3 | Driveways over the sidewalk | Merged, PR #501 | App | The walk is on top along its whole length on all plans; its slope and reversals equal the plan's (2400 W Heiman: 7.9% and 11, was 19.1% and 89) |
+| GRD-4 | Ground above the floor at the wall | Merged, PR #501 | App | Houses with ground above the floor on most of the perimeter: 111 of 122 before, 4 after. More than 12 in above somewhere: 39 before, 10 after |
+| GRD-5 | Aprons and front walks climbing from the door | Merged, PR #501 (partly) | App | Ends within 1 in of the paving they meet: 105 of 105. Aprons climbing: 32 of 35 to 11 of 35 at Bowfield; 32 of 32 to 3 of 32 townhomes |
 | GRD-6 | Townhome front walks end in the lawn | Not started | Both | 0 of 9 doors on the 451 Ponder south row reach a walk (live, 12-10) |
-| GRD-7 | Curb size where drawn | Built, in this pull request | App | See GRD-2 |
+| GRD-7 | Curb size where drawn | Merged, PR #501 | App | See GRD-2 |
 | GRD-8 | Apartment entries with no walk | Not started | App | |
-| GRD-9 | Garage inside a building graded as a sloped lot | Built | App | In review |
+| GRD-9 | Garage inside a building graded as a sloped lot | In PR #503 | App | 1023 21st Ave N: 1,702 ft of wall to none; paving at the wall level with the floor |
 | GRD-10 | Driveways over 12% in the plan | Not started | App | |
 | GRD-11 | Sidewalks at ramp grade | Owner decision | App | |
 | GRD-12 | Site drive not meeting the street | Not started | App | Osage trench seen on live |
@@ -127,7 +127,7 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 | SPD-1 | Striping from the air | Merged, PR #496 | App | Seen on live: triangle striping gone in the top view; Review aerial on subdivisions still a pale wash |
 | SPD-2 | Model reuse | Merged, PR #496 | App | Local: back to 3D 3.4 s (was 8 to 12 s). Not timed on live |
 | SPD-3 | Page freezes while the model builds | Not started | App | |
-| SPD-4 | Instanced homes | Built | App | In review |
+| SPD-4 | Instanced homes | In PR #503 | App | 16,622 meshes to 205 at 2400 W Heiman; not measured on a graphics card |
 | SPD-5 to 10 | Grading once, wall scan, cut ground, drape, entry walk, bundle | Not started | App | |
 
 ## Live findings (scope section 6)

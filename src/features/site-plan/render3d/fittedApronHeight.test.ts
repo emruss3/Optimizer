@@ -4,7 +4,7 @@
  * its garage apron and front walk on a 0.3 m slab: a 5 in ledge where each met the drive.
  */
 import { beforeAll, expect, it, vi } from 'vitest';
-import { Group } from 'three';
+import { BoxGeometry, Group, Matrix4, Mesh, MeshStandardMaterial, Vector3, type InstancedMesh } from 'three';
 import type { Element } from '../../../engine/types';
 import { createGroundFrame } from '../scene/frame';
 import { buildMassingData } from '../ui/massingData';
@@ -32,7 +32,7 @@ it('does not substitute houses on a 24-lot plan with seven unassigned pads and o
   const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const loader = vi.spyOn(exterior, 'loadPortfolioMesh').mockImplementation(async slug => {
     if (slug === unavailable.exteriorAsset!.slug) throw new Error('test asset failure');
-    return new Group();
+    return new Group().add(new Mesh(new BoxGeometry(8, 6, 10), new MeshStandardMaterial()));
   });
   const homes = Array.from({ length: 24 }, (_, i) => {
     const x = i % 8 * 64, y = Math.floor(i / 8) * 110;
@@ -57,7 +57,26 @@ it('does not substitute houses on a 24-lot plan with seven unassigned pads and o
   try {
     await model.portfolioReady;
     expect(model.portfolioMeshFailures).toEqual(['home-16']);
-    expect(model.root.children.filter(x => x.userData.portfolioMesh)).toHaveLength(16);
+    // one group a model, holding every home of that model
+    const placedHomes = model.root.children.filter(x => x.userData.portfolioMesh);
+    expect(placedHomes).toHaveLength(1);
+    expect(placedHomes[0]!.userData.placements).toHaveLength(16);
+    // the model's one piece is one mesh, with an instance standing where each of those homes is placed
+    expect(placedHomes[0]!.children).toHaveLength(1);
+    const piece = placedHomes[0]!.children[0] as InstancedMesh;
+    expect(piece.count).toBe(16);
+    const at = new Matrix4(), stands = new Vector3();
+    (placedHomes[0]!.userData.placements as string[]).forEach((id, i) => {
+      const placed = data.portfolioExteriors!.find(p => p.id === id)!;
+      piece.getMatrixAt(i, at);
+      expect(stands.setFromMatrixPosition(at).distanceTo(new Vector3(...placed.origin, model.grade?.pads.get(id) ?? 0))).toBeLessThan(0.001);
+    });
+    // a model kept for the way back gives up its graphics memory and still holds its homes (modelPark.ts)
+    const freed = vi.fn();
+    piece.geometry.addEventListener('dispose', freed);
+    model.releaseGpu();
+    expect(freed).toHaveBeenCalledTimes(1);
+    expect(model.root.children.filter(x => x.userData.portfolioMesh)).toHaveLength(1);
     expect(model.root.getObjectByName('plain|flat|portfolio:home-16')?.visible).toBe(true);
     expect(model.root.getObjectByName('plain|flat|portfolio:home-0')?.visible).toBe(false);
     expect(model.root.children.some(x => x.name.startsWith('plain|solid|portfolio:'))).toBe(false);
@@ -66,6 +85,8 @@ it('does not substitute houses on a 24-lot plan with seven unassigned pads and o
     loader.mockRestore();
     warning.mockRestore();
   }
+  // a disposed model has let its homes go
+  expect(model.root.children.some(x => x.userData.portfolioMesh)).toBe(false);
 });
 
 const frame = createGroundFrame(-9662400, 4317000);

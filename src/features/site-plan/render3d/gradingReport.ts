@@ -15,7 +15,7 @@ type Ring = Array<[number, number]>;
 export interface GradingInput {
   existing: Pick<Terrain, 'heightAt' | 'zeroFt'>;
   grade: Pick<Grade, 'terrain' | 'pads' | 'padList' | 'profiles' | 'walls' | 'balance' | 'frontage' | 'pavementHeightAt' | 'entries' | 'finishedWalks' | 'frontageWalkGaps'> & Partial<Pick<Grade, 'grading'>>;
-  polygons: ReadonlyArray<{ id?: string; kind?: string; building?: unknown; polygon: number[][][] }>;
+  polygons: ReadonlyArray<{ id?: string; kind?: string; building?: unknown; structured?: unknown; polygon: number[][][] }>;
   /** walk ribbons: street sidewalks and walks around buildings (local metres) */
   walks?: ReadonlyArray<{ id?: string; path: number[][]; widthM: number }>;
   /** the engine's finished pad elevations, feet, by building id */
@@ -100,7 +100,8 @@ export function gradingReport(input: GradingInput): GradingReport {
   const work = gradingWorkPolygons(input.polygons, input.grade).filter(p => (p.polygon[0]?.length ?? 0) >= 3);
   const rings = work.map(ringOf);
   const buildings = work.filter(p => p.building).map(p => ({ id: String(p.id ?? ''), ring: ringOf(p) }));
-  const paved = work.filter(p => !p.building && PAVED.has(p.kind ?? '')).map(p => ({ ring: ringOf(p), holes: holesOfPolygon(p) }));
+  // a garage inside a building is a structure on its pad, not paving (terrain: gradedPaving)
+  const paved = work.filter(p => !p.building && !p.structured && PAVED.has(p.kind ?? '')).map(p => ({ ring: ringOf(p), holes: holesOfPolygon(p) }));
   const pts = rings.flat();
   const reach = std.tieInReachM;
 
@@ -315,7 +316,7 @@ export function gradingReport(input: GradingInput): GradingReport {
       streetArrows.push({ at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], down: [sgn * (b[0] - a[0]) / l, sgn * (b[1] - a[1]) / l], pct: round1(Math.abs(dz / l) * 100) });
     }
   }
-  const outlines = work.map(p => { const holes = holesOfPolygon(p); return { ...(p.id ? { id: String(p.id) } : {}), kind: (p.building ? 'building' : PAVED.has(p.kind ?? '') ? 'paved' : 'other') as 'building' | 'paved' | 'other', ring: ringOf(p), ...(holes.length ? { holes } : {}) }; });
+  const outlines = work.map(p => { const holes = holesOfPolygon(p); return { ...(p.id ? { id: String(p.id) } : {}), kind: (p.building || p.structured ? 'building' : PAVED.has(p.kind ?? '') ? 'paved' : 'other') as 'building' | 'paved' | 'other', ring: ringOf(p), ...(holes.length ? { holes } : {}) }; });
   for(const walk of exactWalks)for(const tri of walk.triangles){
     const points=tri.pts.map(p=>[p[0],p[1]] as [number,number]);
     outlines.push({id:walk.id,kind:'paved',ring:[...points,points[0]!]});
