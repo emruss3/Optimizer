@@ -10,6 +10,8 @@ type Covered = (x: number, y: number) => boolean;
 export type SurfaceCut = {
   x0: number; x1: number; y0: number; y1: number;
   edges: Array<(x: number, y: number) => number>;
+  /** The same shape as a closed ring, where the cut is a rectangle: a lawn can be cut open by it before it is triangulated. */
+  ring?: Array<[number, number]>;
 };
 
 /** Remove the lawn directly under a paved strip so a walk can descend below the adjacent grade. */
@@ -20,10 +22,12 @@ export function approachCut({ start, end, width }: NonNullable<RenderSlab['appro
   const half = width / 2 - inset;
   const along = (x: number, y: number) => (x - start[0]) * ux + (y - start[1]) * uy;
   const across = (x: number, y: number) => (y - start[1]) * ux - (x - start[0]) * uy;
+  const corner = (t: number, d: number): [number, number] => [start[0] + ux * t - uy * d, start[1] + uy * t + ux * d];
   return {
     x0: Math.min(start[0], end[0]) - half, x1: Math.max(start[0], end[0]) + half,
     y0: Math.min(start[1], end[1]) - half, y1: Math.max(start[1], end[1]) + half,
     edges: [(x, y) => along(x, y), (x, y) => length - along(x, y), (x, y) => half + across(x, y), (x, y) => half - across(x, y)],
+    ring: [corner(0, -half), corner(length, -half), corner(length, half), corner(0, half), corner(0, -half)],
   };
 }
 
