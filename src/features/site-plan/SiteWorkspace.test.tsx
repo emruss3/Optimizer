@@ -1223,6 +1223,36 @@ describe('SiteWorkspace save version baselines', () => {
     expect(screen.queryByText(/^Saved as /)).toBeNull();
   });
 
+  // audit 12-10: Escape returned to the map with a draft on the sheet. The key is the workspace's now: it leaves an
+  // empty sheet at once, closes an open panel before anything else, and asks before leaving a plan that is not saved.
+  it('Escape leaves an empty sheet, closes the open panel first, and asks before leaving an unsaved plan', async () => {
+    const [a] = savedOptions();
+    savedPlansFixture.plans = [a];
+    const onClose = vi.fn();
+    const { unmount } = render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} onClose={onClose} />);
+    const open = await screen.findByRole('button', { name: 'Open Version A' });
+    expect(screen.queryByTestId('project-saved-state')).toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
+
+    // this fixture's version opens with the header reading Draft, which is the state that asks
+    fireEvent.click(open);
+    await waitFor(() => expect(screen.getByTestId('project-saved-state').textContent).toBe('Draft'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(await screen.findByTestId('leave-planner-ask')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    // the question is the top panel: Escape closes it and stays
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('leave-planner-ask')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    // Back to map asks the same question, and leaving is one press on it
+    fireEvent.click(screen.getByTestId('project-back'));
+    fireEvent.click(await screen.findByTestId('leave-planner-leave'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
   it('prices the drawn single-family seed as one for-sale home, not an apartment scheme', async () => {
     const { elements, metrics } = seedFamilyPlanToElements({
       parcel_ogc_fid: 669046, typology: 'single_family', generator_version: 'sf_seed_v1',
