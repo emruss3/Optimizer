@@ -238,10 +238,22 @@ for (const fid of Object.keys(homesFloors).filter(k => /^\d+$/.test(k)).map(Numb
   try {
     const compile = await rpc('fn_compile_planner_context', { p_ogc_fid: fid, p_use: 'multi_family', p_user_intent: null });
     if (!compile || compile.error) throw new Error(`compile failed: ${compile?.error ?? 'empty response'}`);
-    const plan = await rpc('fn_generate_mf_site_plan_v2_app', {
+    // The app plan on 553450 takes about 16 s against the browser role's 20 s statement limit
+    // (measured as the owner 2026-12-10 with the parking switch on: 16.0 s, 110 homes). Right after
+    // the capture layer's two runs on the same parcel it can cross the limit, so a statement
+    // timeout (57014) is tried once more and said so; a second timeout still fails the floor.
+    const planArgs = {
       p_ogc_fid: fid, p_typology: 'multifamily', p_seed: 1, p_pins: null,
       p_parent: null, p_persist: false, p_context_id: compile.context_id,
-    });
+    };
+    let plan;
+    try {
+      plan = await rpc('fn_generate_mf_site_plan_v2_app', planArgs);
+    } catch (e) {
+      if (!String(e).includes('57014')) throw e;
+      console.log(`RETRY ${fid} homes — app plan hit the statement timeout once; trying again`);
+      plan = await rpc('fn_generate_mf_site_plan_v2_app', planArgs);
+    }
     const units = plan?.metrics?.units;
     if (plan?.error) {
       failures.push(`${fid}: homes floor, app plan error '${plan.error}'`);
