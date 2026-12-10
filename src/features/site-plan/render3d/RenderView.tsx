@@ -1470,7 +1470,7 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
       {!studyData && showy && (
       <div className="pointer-events-auto flex flex-wrap items-center gap-2 bg-white/90 rounded-lg px-2 py-1.5 text-[11px] text-gray-700 shadow-sm max-w-full">
         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-medium" data-testid="look-illustration" title="Proposed materials, planting and light are illustrative. Neighbours are illustrated unless Google 3D is active.">{present ? 'Illustration · Present' : 'Illustration'}</span>
-        {!planLines && data.polygons.some(p => p.stormwaterRole === 'basin-footprint' && !p.hazard) && (
+        {data.polygons.some(p => p.stormwaterRole === 'basin-footprint' && !p.hazard) && (
           <span className="text-amber-900" title="Rain garden contours, rock and planting are illustrative. Use the civil plan for drainage details.">Illustrative rain gardens</span>
         )}
         {missingHouseStreet && !present && <span className="text-amber-900" title="The plan shows the driveway, but the street it connects to is not in the mapped 3D geometry.">Street connection not mapped</span>}
