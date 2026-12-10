@@ -58,7 +58,9 @@ it('uses the captured Option 20 parcel and mapped frontage on its actual terrain
   }})!;
   expect(graded.routes.map(r=>r.walkingSurfaceScreen)).toEqual(['no-route','needs-redesign']);
   expect(graded.routes[1]!.maxRunningPct).toBeGreaterThan(5);
-  expect(graded.routes[1]!.maxCrossPct).toBeGreaterThan(100/48);
+  // the graded band beside the building (5% fall away from the wall for 10 ft) takes the cross slope under 1:48; the running
+  // slope still needs a redesign
+  expect(graded.routes[1]!.maxCrossPct).toBeLessThan(100/48);
   const drives=site.obstaclesProjected.slice(2).map(r=>[r.map(pt)]);
   const crossingScreen=modelSiteDischarge({...base,obstacles:base.obstacles.slice(0,3),ground:null})!;
   const west=crossingScreen.routes[0]!;

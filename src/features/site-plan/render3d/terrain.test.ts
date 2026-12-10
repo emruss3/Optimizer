@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, ENTRY_RISE_FT, retainingWallTakeoff, ringEdgeDistance, RING_DISTANCE_EXACT_M, sidewalkRamps, SIDEWALK_RAMP_GRADE, within, type Terrain } from './terrain';
+import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, ENTRY_RISE_FT, retainingWallTakeoff, ringEdgeDistance, RING_DISTANCE_EXACT_M, sidewalkRamps, SIDEWALK_RAMP_GRADE, within, type Terrain, SLOPE_AWAY_M } from './terrain';
 import type { MassingData } from '../ui/massingData';
 import { FT } from './shots';
 import type { ParcelTopo } from '../api/parcelTopo';
@@ -290,10 +290,30 @@ describe('the walk around a building is level (2700 Charlotte Ave, 12-03: "clean
       expect(g.terrain.heightAt(x, -1)).toBeCloseTo(pad, 6);
       expect(g.terrain.heightAt(x, 21.7)).toBeCloseTo(pad, 6);
     }
-    // a building without a walk keeps the old edge: the tie-in starts at the wall
+    // past the apron the ground falls away at 5% for 10 ft (owner, 12-10: "level the sides of the buildings (slight slope
+    // away form the building)"), then the tie-in to the bumpy ground starts
+    for (let x = 0; x <= 40; x += 0.7) expect(g.terrain.heightAt(x, -1.83 - 2)).toBeCloseTo(pad - 0.05 * 2, 6);
+    // a building without a walk starts the fall at its wall
     const plain = gradeSite(bumpy, [{ id: 'b', ring: rect(0, 0, 40, 20) }], [rect(0, 40, 40, 60)]);
-    const heights = Array.from({ length: 40 }, (_, i) => plain.terrain.heightAt(i + 0.5, -1.5));
+    const plainPad = plain.pads.get('b')!;
+    for (let x = 0; x <= 40; x += 0.7) expect(plain.terrain.heightAt(x, -1.5)).toBeCloseTo(plainPad - 0.05 * 1.5, 6);
+    const heights = Array.from({ length: 40 }, (_, i) => plain.terrain.heightAt(i + 0.5, -6));
     expect(Math.max(...heights) - Math.min(...heights)).toBeGreaterThan(0.05);
+  });
+
+  it('the ground falls away from every wall, uphill side too, and ties in past 10 ft', () => {
+    const hill: Terrain = { heightAt: (_x, y) => 0.1 * y, outside: () => 0, zeroFt: 500, elevationFt: (_x, y) => 500 + (0.1 * y) / FT, source: 'test', samples: 100 } as Terrain;
+    const g = gradeSite(hill, [{ id: 'b', ring: rect(0, 0, 30, 15) }], [rect(0, -30, 30, -20)]);
+    const pad = g.pads.get('b')!;
+    for (const d of [0.5, 1.5, 3]) {
+      expect(g.terrain.heightAt(15, 15 + d)).toBeCloseTo(pad - 0.05 * d, 6); // uphill: a swale, not ground sloping in
+      expect(g.terrain.heightAt(15, -d)).toBeCloseTo(pad - 0.05 * d, 6);     // downhill
+      expect(g.terrain.heightAt(-d, 7)).toBeCloseTo(pad - 0.05 * d, 6);
+    }
+    // past the band the uphill ground climbs back at no more than 3:1
+    const edge = pad - 0.05 * SLOPE_AWAY_M;
+    expect(g.terrain.heightAt(15, 15 + SLOPE_AWAY_M + 3)).toBeLessThanOrEqual(edge + 3 / 3 + 1e-6);
+    expect(g.terrain.heightAt(15, 15 + SLOPE_AWAY_M + 3)).toBeGreaterThan(edge);
   });
 
   it('the drawn apron out to the street is not raised onto the site\'s paved plane', () => {

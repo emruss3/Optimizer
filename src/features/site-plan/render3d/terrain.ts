@@ -274,6 +274,19 @@ export const WALKOUT_MAX_FT = STORY_ASSUMPTIONS.apartments.groundFt;
 /** A building enters from paving within this distance of its wall, metres: a 12 ft entry walk. A building with a wider
  *  level apron uses the apron instead, since that apron stands at the floor and would otherwise collide with the paving. */
 export const ENTRY_WALK_M = 12 * 0.3048;
+/** Past a building's walk the finished ground falls away from the wall at SLOPE_AWAY_GRADE for SLOPE_AWAY_M before it ties
+ *  back to the existing ground at TIE_IN_RUN:1: 6 in of fall in the first 10 ft (IBC 1804.4 site grading; on the uphill
+ *  side that band is the swale that carries water around the building) (owner, 12-10: "The grading plan would completly
+ *  level the sides of the buildings (slight slope away form the building)"). */
+export const SLOPE_AWAY_M = 10 * 0.3048;
+export const SLOPE_AWAY_GRADE = 0.05;
+/** The finished ground a building pad at `z` allows `d` metres past its walk, [lowest, highest]: exactly the slope-away
+ *  fall inside SLOPE_AWAY_M, then within the tie-in slope of the band's outer edge. */
+export function padTieIn(z: number, d: number, run = TIE_IN_RUN): [number, number] {
+  if (d <= SLOPE_AWAY_M) { const g = z - SLOPE_AWAY_GRADE * Math.max(0, d); return [g, g]; }
+  const edge = z - SLOPE_AWAY_GRADE * SLOPE_AWAY_M, r = d - SLOPE_AWAY_M;
+  return [edge - r / run, edge + r / run];
+}
 /** How far a tie-in is searched before the ground is left as it is, metres
  *  (same as STREET_STANDARDS.tieInReachM / engine grading_tie_in_reach_max_ft). */
 export const TIE_IN_REACH_M = 60 * 0.3048;
@@ -1249,8 +1262,9 @@ export function gradeDesigned(
     const apron = onApron(x, y);
     if (apron != null) return level[apron]!;
     // each finished surface within reach holds the ground to its tie-in; the nearest one is remembered for a conflict
-    let lo = -Infinity, hi = Infinity, nearZ = e, nearD = Infinity;
-    const hold = (z: number, d: number) => { lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run); if (d < nearD) { nearD = d; nearZ = z; } };
+    let lo = -Infinity, hi = Infinity, nearD = Infinity, nearLo = e, nearHi = e;
+    const holdBand = (zl: number, zh: number, d: number) => { lo = Math.max(lo, zl); hi = Math.min(hi, zh); if (d < nearD) { nearD = d; nearLo = zl; nearHi = zh; } };
+    const hold = (z: number, d: number) => holdBand(z - d / run, z + d / run, d);
 
     for (const g of lots) for (let i = 0; i < g.rings.length; i++) {
       const b = g.boxes[i]!;
@@ -1271,11 +1285,11 @@ export function gradeDesigned(
       const b = bboxes[i]!;
       if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
       const d = Math.max(0, awayFrom(x, y, buildings[i]!.ring) - (buildings[i]!.apronM ?? 0));
-      if (d <= reach) hold(level[i]!, d);
+      if (d <= reach) { const [zl, zh] = padTieIn(level[i]!, d, run); holdBand(zl, zh, d); }
     }
     // where two tie-ins cannot meet, a retaining wall stands between them: the ground follows the nearer finished surface
     // on its tie-in and steps at the wall (it used to take the middle, which ran a slope through both pads)
-    if (lo > hi) return Math.min(nearZ + nearD / run, Math.max(nearZ - nearD / run, e));
+    if (lo > hi) return Math.min(nearHi, Math.max(nearLo, e));
     return walkGround(finishedWalks, x, y, Math.min(hi, Math.max(lo, e)), true);
   };
   // the cut and fill, read on a 4 m lattice over the work and its tie-in reach (the surface itself is exact at each point)
@@ -1543,14 +1557,15 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
       if (x < bb[0] - reach || x > bb[1] + reach || y < bb[2] - reach || y > bb[3] + reach) continue;
       const d = Math.max(0, awayFrom(x, y, buildings[i]!.ring) - (buildings[i]!.apronM ?? 0));
       if (d > reach) continue;
-      const z = level[i]!;
-      lo = Math.max(lo, z - d / run); hi = Math.min(hi, z + d / run);
-      padLo = Math.max(padLo, z - d / run); padHi = Math.min(padHi, z + d / run); hasPad = true;
-      if (d < nearD) { nearD = d; nearZ = z; }
+      const [zl, zh] = padTieIn(level[i]!, d, run);
+      lo = Math.max(lo, zl); hi = Math.min(hi, zh);
+      padLo = Math.max(padLo, zl); padHi = Math.min(padHi, zh); hasPad = true;
+      if (d < nearD) { nearD = d; nearZ = level[i]!; }
     }
     // two pads whose tie-ins cannot meet: the ground follows the nearer pad and steps on the line between them, where
     // the retaining wall stands (it used to ramp from the lower pad and step at the higher pad's edge)
-    const shapedGround = padLo > padHi ? Math.min(nearZ + nearD / run, Math.max(nearZ - nearD / run, e))
+    const nearBand = padTieIn(nearZ, nearD, run);
+    const shapedGround = padLo > padHi ? Math.min(nearBand[1], Math.max(nearBand[0], e))
       : lo > hi ? hasPad ? Math.min(padHi, Math.max(padLo, e)) : e
       : !(lo > -Infinity) && !(hi < Infinity) ? e : Math.min(hi, Math.max(lo, e));
     return walkGround(finishedWalks, x, y, shapedGround, true);
