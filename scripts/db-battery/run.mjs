@@ -114,9 +114,25 @@ async function solveParcel(fid, generatorFn = 'fn_generate_mf_site_plan_v2_searc
       mbErr = String(e).slice(0, 120);
     }
   }
-  const maxGsf = mb?.max_gsf;
+  // MAX-1 (2026-12-10): the denominator is the floor area the engine is trying to build,
+  // read from fn_mf_capture_basis. With training.ai_config mf_capture_basis.objective_aware
+  // false (as shipped) it returns fn_max_buildout.max_gsf, so the gate reads exactly as
+  // before. If the basis call fails, the gate falls back to max_gsf and says so.
+  let maxGsf = mb?.max_gsf;
+  let basis = 'max_gsf';
+  try {
+    const cb = await rpc('fn_mf_capture_basis', { p_ogc_fid: fid, p_typology: 'multifamily' });
+    if (typeof cb?.target_gsf === 'number' && cb.target_gsf > 0) {
+      maxGsf = cb.target_gsf;
+      basis = cb.basis ?? 'capture_basis';
+    } else {
+      basis = `max_gsf (capture basis answered ${JSON.stringify(cb?.error ?? cb?.target_gsf)})`;
+    }
+  } catch (e) {
+    basis = `max_gsf (capture basis unavailable: ${String(e).slice(0, 80)})`;
+  }
   const capture = typeof maxGsf === 'number' && maxGsf > 0 ? (gfa / maxGsf) * 100 : null;
-  return { fid, gfa, maxGsf, capture, mbErr, bars: solve.buildings.length };
+  return { fid, gfa, maxGsf, basis, capture, mbErr, bars: solve.buildings.length };
 }
 
 /** Layer 2: the seed DEFAULT (what users hit first) — shape + sanity, no
@@ -202,13 +218,43 @@ for (const fid of FIXED) {
       console.log(`FAIL ${fid} — capture not computable (fn_max_buildout: ${r.mbErr ?? 'unknown'})`);
     } else if (r.capture < floor - 0.05) {
       failures.push(`${fid}: capture ${cap}% below the floor ${floor}%`);
-      console.log(`FAIL ${fid} — capture ${cap}% < floor ${floor}% (gfa ${r.gfa} / max ${r.maxGsf}, ${r.bars} bars)`);
+      console.log(`FAIL ${fid} — capture ${cap}% < floor ${floor}% (gfa ${r.gfa} / target ${r.maxGsf} [${r.basis}], ${r.bars} bars)`);
     } else {
-      console.log(`OK   ${fid} — capture ${cap}% ≥ floor ${floor}% (gfa ${r.gfa} / max ${r.maxGsf}, ${r.bars} bars)`);
+      console.log(`OK   ${fid} — capture ${cap}% ≥ floor ${floor}% (gfa ${r.gfa} / target ${r.maxGsf} [${r.basis}], ${r.bars} bars)`);
     }
   } catch (e) {
     failures.push(`${fid}: ${String(e).slice(0, 200)}`);
     console.log(`FAIL ${fid} — ${String(e).slice(0, 200)}`);
+  }
+}
+
+// Layer 2b (2026-12-10, MAX-1): HOMES floors on the plan people see. The owner's rule
+// is the most homes the site holds by right, so the app plan
+// (fn_generate_mf_site_plan_v2_app, fresh, not persisted) must hold at least minHomes.
+// floors.json.homes: { "<fid>": { "minHomes": n } }. Ratchets UP like the capture floors.
+const homesFloors = floors.homes ?? {};
+for (const fid of Object.keys(homesFloors).filter(k => /^\d+$/.test(k)).map(Number)) {
+  const minHomes = homesFloors[String(fid)]?.minHomes;
+  try {
+    const compile = await rpc('fn_compile_planner_context', { p_ogc_fid: fid, p_use: 'multi_family', p_user_intent: null });
+    if (!compile || compile.error) throw new Error(`compile failed: ${compile?.error ?? 'empty response'}`);
+    const plan = await rpc('fn_generate_mf_site_plan_v2_app', {
+      p_ogc_fid: fid, p_typology: 'multifamily', p_seed: 1, p_pins: null,
+      p_parent: null, p_persist: false, p_context_id: compile.context_id,
+    });
+    const units = plan?.metrics?.units;
+    if (plan?.error) {
+      failures.push(`${fid}: homes floor, app plan error '${plan.error}'`);
+      console.log(`FAIL ${fid} homes — app plan error '${plan.error}'`);
+    } else if (typeof units !== 'number' || !(units >= minHomes)) {
+      failures.push(`${fid}: app plan holds ${units} homes, below the homes floor ${minHomes}`);
+      console.log(`FAIL ${fid} homes — ${units} < floor ${minHomes}`);
+    } else {
+      console.log(`OK   ${fid} homes — ${units} ≥ floor ${minHomes} (app plan, gfa ${plan?.metrics?.gfa_sqft ?? plan?.metrics?.gsf})`);
+    }
+  } catch (e) {
+    failures.push(`${fid}: homes floor ${String(e).slice(0, 160)}`);
+    console.log(`FAIL ${fid} homes — ${String(e).slice(0, 160)}`);
   }
 }
 

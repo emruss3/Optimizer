@@ -11,14 +11,14 @@ Status words: **Not started**; **Investigating** (read-only work under way); **B
 **Merged** (on `main`, not yet checked on live); **Done** (merged, re-measured, seen on live); **Reopened** (checked and
 found still wrong).
 
-Last updated: 2026-12-10, about 16:45 UTC (after PR #502; PR #503 open). Unmerged work is saved in `docs/handoff/2026-12-10/`.
+Last updated: 2026-12-10, about 22:40 UTC (engine handoff applied switched off: LIVE-3, LIVE-4, MAX-1, MAX-2). Unmerged work is saved in `docs/handoff/2026-12-10/`.
 
 ## MAX: the most homes the site can hold
 
 | ID | Item | Status | Where | Check and result |
 |---|---|---|---|---|
-| MAX-1 | `solver-floors`: parcel 553450 at 76.3% of buildable floor area against a 96% floor | Diagnosed, patch proposed, not applied (`docs/handoff/2026-12-10/engine/eng-solver-floors/`) | Engine | Fails the same way on every pull request today |
-| MAX-2 | Parking caps homes where the code requires none (310 drawn, 349 fit) | Live on the engine 12-10 (release 84 `mf_parking_binds_only_where_required`; switch `mf_parking_binds` on at the owner's word) | Engine | Through the browser's path 553602 returns 349 homes, building area binding, "the code requires no parking here" (was 310, parking). Switch on, stored run bp3_1209: 14 Urban Zoning Overlay parcels 1,349 to 2,029 homes, none fewer, none outside the overlay changed. Not yet: a fresh end-to-end cohort run, and a look at a redrawn plan on the live site. Off: set both values in `mf_parking_binds` to false |
+| MAX-1 | `solver-floors`: parcel 553450 at 76.3% of buildable floor area against a 96% floor | Built, switched off: `fn_mf_capture_basis` live 2026-12-10 (release `mf_capture_basis_off_2026-12-10`, `mf_capture_basis.objective_aware` false); the gate reads it and gains a homes floor (553450 at least 110) in this PR. Switching on is the owner's call | Engine | Off, the gate reads exactly as before (553450 still 76.3%, fails). Fresh app plan through PostgREST: 110 homes, 102,911 sq ft. On, 553450 reads 98.5% |
+| MAX-2 | Parking caps homes where the code requires none (310 drawn, 349 fit) | Live on the engine 12-10 (release 84 `mf_parking_binds_only_where_required`, applied 22:11 UTC and rechecked by the project-thread session in #509; switch `mf_parking_binds` on at the owner's word) | Engine | Through the browser's path 553602 returns 349 homes, building area binding, "the code requires no parking here" (was 310, parking). Switch on, stored run bp3_1209: 14 Urban Zoning Overlay parcels 1,349 to 2,029 homes, none fewer, none outside the overlay changed. Not yet: a fresh end-to-end cohort run, and a look at a redrawn plan on the live site. Off: set both values in `mf_parking_binds` to false |
 | MAX-3 | Floor plates fit fewer homes than the building holds (78 of 310; 96 of 454) | Not started | Both | Not fixed |
 | MAX-4 | 0 Delk Ave draws nothing: one overlap rejects the whole plan | Built | App | In review |
 | MAX-5 | 0 Martingale Dr: 1 lot of "307 max" with no reason on the header | Not started | App | Not fixed |
@@ -136,8 +136,8 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 |---|---|---|---|---|
 | LIVE-1 | Fallback plan shown, priced and exported | Built (in progress) | App | |
 | LIVE-2 | 468 Ponder: 117 of 216 stalls with no route to the street | Other session | Engine | |
-| LIVE-3 | Detached homes priced from townhome sales | Investigating | Engine | |
-| LIVE-4 | Garage has no cost line; basement not excavated | Investigating | Both | |
+| LIVE-3 | Detached homes priced from townhome sales | Built, switched off: live 2026-12-10 (release `sale_price_by_product_off_2026-12-10`, `sale_price_by_product.on` false). App side (send `home_mix`, comps by product) not built | Engine | Off: four whole-output md5s identical before and after. On for one transaction: Bowfield $214 to $170 per sq ft (99 detached sales), by plan $18,342,243; 468 Ponder townhomes $544,832 a home; fallback parcel unchanged; apartments unchanged. Anon calls 200 |
+| LIVE-4 | Garage has no cost line; basement not excavated | Engine built, switched off: live 2026-12-10 (release `proforma_garage_levels_off_2026-12-10`, `mf_garage_cost.enabled` false). App side (send garage quantities, ledger category, basement on Grading tab) not built; no garage rate loaded | Both | Off: 553602 app plan and stored plan identical ($131,537,902 / $138,186,736). On for one transaction: P1 inside the rate, B1 flagged unpriced, basement 27,703 CY $893,421 + export $1,154,500, uses $133,467,103. Anon call 200 |
 | LIVE-5 | Townhome utilities, parking and built area read zero | Not started | App | |
 | LIVE-6 | A failing check is hidden | Built (in progress) | App | |
 | LIVE-7 | No land price returned | Owner decision | Engine | |
