@@ -1,0 +1,61 @@
+{
+  "molene": {
+    "exterior": {
+      "filename": "molene-front.jpg",
+      "sha256": "f8c386ba01e6110e4db24122e2baee5e387a5fccdf3afef7d00e671376012147",
+      "publisherUrl": "https://drummondhouseplans.com/storage/_entemp_/plan-2-floors-home-plans-2863-front-base-model-845px-88cc8465.jpg"
+    },
+    "main": {
+      "filename": "molene-main.jpg",
+      "sha256": "cd18ca770c50242bc3134ebdcbffbdbc052c787173c58a0982116332540974d3",
+      "publisherUrl": "https://drummondhouseplans.com/storage/_entemp_/plan-house-2863-1st-level-960px-fcb6a806.jpg"
+    },
+    "upper": {
+      "filename": "molene-upper.jpg",
+      "sha256": "460dcf491dd351d12acb2276bf0749cbda65ecd98cacbfe2d620cb6231e614d8",
+      "publisherUrl": "https://drummondhouseplans.com/storage/_entemp_/plan-house-2863-2nd-level-960px-d96ff01a.jpg"
+    },
+    "rearElevation": {
+      "filename": "molene-rear.jpg",
+      "sha256": "47611b69c5f9266e431dc7903558976026fbdbcb9c88b1a8e1b60d592da5b47e",
+      "publisherUrl": "https://drummondhouseplans.com/storage/_entemp_/plan-2-floors-home-plans-2863-rear-elevation-960px-cv471c73a1.jpg"
+    }
+  },
+  "93162el": {
+    "exterior": {
+      "filename": "ad-alt.jpg",
+      "sha256": "c62d488f4663b7d9977de29ef1e18e2ff38fa371a43255c0431458f4a1a35d5e",
+      "publisherUrl": "https://assets.architecturaldesigns.com/plan_assets/349109833/original/93162EL_rendering_front_001_1679945489.jpg"
+    },
+    "main": {
+      "filename": "ad-main.gif",
+      "sha256": "5af287a1bf00319ebb075f3c2436e3d4658180d3d69eaabb57a020b8bec4084e",
+      "publisherUrl": "https://assets.architecturaldesigns.com/plan_assets/349109833/original/93162EL_F1_1679946707.gif"
+    },
+    "upper": {
+      "filename": "ad-upper.gif",
+      "sha256": "17a8bfe12f3f86d4b076d70eb3d17d40e499aea7e9ed132fbc00decbdc718e9d",
+      "publisherUrl": "https://assets.architecturaldesigns.com/plan_assets/349109833/original/93162EL_F2_1679946708.gif"
+    },
+    "frontElevation": {
+      "filename": "ad-Front.jpg",
+      "sha256": "a9235829f5322fd9c242b8659a7507fc657a062d257a566e4d7cec03ec24356d",
+      "publisherUrl": "https://assets.architecturaldesigns.com/plan_assets/349109833/original/93162EL_Front_1679946452.jpg"
+    },
+    "leftElevation": {
+      "filename": "ad-Left.jpg",
+      "sha256": "0697ffc9b1fad7938525a0f02e9f6d2eea84027b147989dd545f4cac593521d9",
+      "publisherUrl": "https://assets.architecturaldesigns.com/plan_assets/349109833/original/93162EL_Left_1679946452.jpg"
+    },
+    "rearElevation": {
+      "filename": "ad-Rear.jpg",
+      "sha256": "77ef24dada7c93a8378848ecbdd00764e23f000925db1e1962c86cfd8ea558c5",
+      "publisherUrl": "https://assets.architecturaldesigns.com/plan_assets/349109833/original/93162EL_Rear_1679946453.jpg"
+    },
+    "rightElevation": {
+      "filename": "ad-Right.jpg",
+      "sha256": "0bc925435a5d4c5256ee882b67a5f9edefcd8e3831ee5db17b8d411000e0b722",
+      "publisherUrl": "https://assets.architecturaldesigns.com/plan_assets/349109833/original/93162EL_Right_1679946452.jpg"
+    }
+  }
+}

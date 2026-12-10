@@ -301,7 +301,8 @@ def inventory():
     return out
 
 
-def run_reviewed_study(home, inputs, out, *, render=False, render_interiors=False, width=None, samples=None):
+def run_reviewed_study(home, inputs, out, *, render=False, render_interiors=False,
+                       render_interior_details=False, width=None, samples=None):
     """Run a source-pinned review outside the owned and placement catalog."""
     if home not in {'molene','93162el'}:
         raise ValueError('Unknown reviewed study.')
@@ -320,6 +321,8 @@ def run_reviewed_study(home, inputs, out, *, render=False, render_interiors=Fals
         cmd.append('--render')
     if render_interiors:
         cmd.append('--render-interiors')
+    if render_interior_details:
+        cmd.append('--render-interior-details')
     for name,num in (('--width',width),('--samples',samples)):
         if num is not None:
             cmd.extend([name,str(num)])
@@ -355,6 +358,7 @@ def main():
     study.add_argument('--out',type=Path,required=True)
     study.add_argument('--render',action='store_true')
     study.add_argument('--render-interiors',action='store_true')
+    study.add_argument('--render-interior-details',action='store_true')
     study.add_argument('--width',type=int)
     study.add_argument('--samples',type=int)
     replay = cmds.add_parser('replay-feature')
@@ -377,7 +381,8 @@ def main():
             result = run_original_batch(args.manifest, args.out, args.width, args.samples)
         elif args.command == 'generate-reviewed-study':
             result = run_reviewed_study(args.home,args.inputs,args.out,render=args.render,
-                                        render_interiors=args.render_interiors,width=args.width,samples=args.samples)
+                                        render_interiors=args.render_interiors,render_interior_details=args.render_interior_details,
+                                        width=args.width,samples=args.samples)
         elif args.command == 'replay-feature':
             result = replay_feature(args.home, args.out, args.render)
         elif args.command == 'render-replay':

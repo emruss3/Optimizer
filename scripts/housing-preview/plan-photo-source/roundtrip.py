@@ -15,7 +15,7 @@ HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 from wall_join import miter_slopes,unit,outward
 from interior import wall_point
-from fitout import axes, components, basin_rects, to_world
+from fitout import axes, components, basin_rects, to_world, peninsula_outline, shower_outline
 sys.path.insert(0,str(HERE.parent/'gladeview-source'))
 from verify_ifc import check
 
@@ -142,6 +142,7 @@ if detail:=d.get('interior'):
         assert tagged(sheet,'data-room')==set(floor['rooms'])
         fixture_checks=0
         fitout_checks=Counter()
+        checked_profiles={}
         by_id={o['id']:o for o in floor['fixtures']}
         base=d['levels'][idx]['baseFt']
         for o in floor['fixtures']:
@@ -155,6 +156,31 @@ if detail:=d.get('interior'):
                 assert {prefix+part for part,mat,sect in parts}==set(nn),o['id']
                 fitout_checks[o['type']]+=1
             h=o['heightFt']
+            form=o.get('form')
+            if form in ('curved-peninsula','clipped-shower'):
+                cut=form=='clipped-shower'
+                part='pan' if cut else 'curved-worktop'
+                ring=(shower_outline if cut else peninsula_outline)(o)
+                outline=[to_world(o,u,v) for u,v in ring]
+                el=next(e for e in sheet.iter() if e.get('data-fixture')==o['id'])
+                drawn=el.get('points').split()
+                assert el.get('data-traced-profile')==form and len(drawn)==len(outline)
+                for p,(x,y) in zip(drawn,outline):
+                    px,py=map(float,p.split(','))
+                    assert math.hypot(px-x,py+y)<.0002
+                    assert any(math.hypot(q.x-x,q.y-y)<.001 for q in meshes[prefix+part])
+                bvh=tree([prefix+part])
+                w,d1=axes(o)
+                start=base+(.13 if cut else h+.10)
+                for a,b,occupied in ((.08,.08,False),(.62,.62,True)):
+                    pt=to_world(o,a*w,b*d1)
+                    assert hits(bvh,(*pt,start),(0,0,-1),.21)==occupied,(o['id'],a,b)
+                if cut:
+                    glass=meshes[prefix+'diagonal-glass-door']
+                    assert len(glass)>=8
+                    span=[max(p[axis] for p in glass)-min(p[axis] for p in glass) for axis in (0,1)]
+                    assert min(span)>.5,o['id']
+                checked_profiles[o['id']]={'form':form,'matchedVertices':len(outline),'solidProbes':2}
             if o['type'] in ('sink','vanity'):
                 host=o.get('host')
                 solid=tree(nn+([k for k in meshes if k.startswith('I-'+host+':')] if host else []))
@@ -201,7 +227,8 @@ if detail:=d.get('interior'):
                     assert any(abs(p[ix]-station-offset)<.001 for p in vv), (rid,station,offset)
             dims[rid]=[round(nn,4) for nn in room['dimensionsFt']]
         interior_audit['floorPlans'].append({'level':idx,'spaces':len(floor['rooms']),
-            'fixtures':fixture_checks,'verifiedFitout':dict(fitout_checks),'clearHostedDoorways':len(doors),
+            'fixtures':fixture_checks,'verifiedFitout':dict(fitout_checks),'verifiedTracedProfiles':checked_profiles,
+            'clearHostedDoorways':len(doors),
             'dimensionedFromExportedWallFacesFt':dims})
 def on_roof_edge(name,p):
     obj=bpy.data.objects[name]

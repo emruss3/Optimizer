@@ -55,3 +55,24 @@ the source are schematic choices, not measurements of the original finish.
 Add `--render-interiors` to render one furnished cutaway per story from the
 audited GLB. This is independent of the exterior `--render` switch. The
 cutaway is a view only and does not shorten the IFC or GLB walls.
+
+Use `--render-interior-details` for room-scale review frames. Each named view
+is registered to a real BIM room, with explicit camera metadata. The SVG
+symbol and exchanged meshes share the traced nonrectangular outlines.
+Molene exercises the curved breakfast counter, its three separate seats
+and the clipped shower pan with a diagonal glass door. These are verified
+by readback of the SVG coordinates, GLB vertices and hit/miss probes. The
+refrigerator and laundry assemblies carry distinct doors and controls.
+Their styles remain schematic when not documented by the publisher.
+
+For visual regressions, rerender the prior audited GLB with the same
+current view metadata and compare like-for-like. Keep source geometry,
+render presentation and placement catalog eligibility separate.
+
+The 93162EL laundry trace preserves the side-by-side washer and dryer and
+the separate utility sink at the end of the run. The sink is a supported
+sanitary object, not a mark on the drawing or an appliance placeholder.
+When a clean checkout lacks the original inputs, the per-home URLs and
+expected file hashes are recorded in
+`scripts/housing-preview/plan-photo-source/fixtures/reviewed-source-locations.json`.
+Do not substitute resized copies for those originals.

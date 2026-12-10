@@ -3,7 +3,8 @@ from collections import deque
 from html import escape
 import math
 import re
-from fitout import axes, basin_rects, rect as local_rect, to_world, tub_rings, oval, cutouts
+from fitout import (FORMS, axes, basin_rects, rect as local_rect, to_world, tub_rings,
+                    oval, cutouts, peninsula_outline, shower_outline)
 
 FIXTURES = {
     'cabinet': ('IfcFurniture', 2.9), 'island': ('IfcFurniture', 3),
@@ -15,6 +16,7 @@ FIXTURES = {
     'fireplace': ('IfcBuildingElementProxy', 3.7),
     'bed': ('IfcFurniture', 1.8), 'sofa': ('IfcFurniture', 2.5),
     'table': ('IfcFurniture', 2.45),
+    'stool': ('IfcFurniture', 2.28),
 }
 BOX_FACES = [(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)]
 EPS=1e-6
@@ -228,8 +230,10 @@ def compile_interior(model, profile):
             opt=details.get(fid,{})
             if opt.get('approach','S') not in ('S','N','W','E') or opt.get('basins',1) not in (1,2):
                 raise ValueError(f'Invalid fixture orientation or basin count: {fid}')
-            if opt.get('form') not in (None,'diagonal-tub','pantry','hanging'):
+            if opt.get('form') is not None and FORMS.get(opt['form'])!=kind:
                 raise ValueError(f'Invalid fixture form: {fid}')
+            if opt.get('form')=='utility-stand' and opt.get('basins',1)!=1:
+                raise ValueError(f'Utility stand requires one basin: {fid}')
             if set(opt)-{'approach','basins','form','host'}:
                 raise ValueError(f'Unknown fixture detail on {fid}')
             fixtures.append(dict(id=fid,type=kind,room=rid,rect=geom,ring=r,ifcClass=cls,heightFt=height,
@@ -241,7 +245,8 @@ def compile_interior(model, profile):
             if 'host' not in o:
                 continue
             host=by_id[o['host']]
-            if o['type']!='sink' or host['type'] not in ('cabinet','island') or host['room']!=o['room']:
+            if (o['type']!='sink' or o.get('form')=='utility-stand'
+                    or host['type'] not in ('cabinet','island') or host['room']!=o['room']):
                 raise ValueError(f"Invalid sink worktop host: {o['id']}")
             o['heightFt']=host['heightFt']
             host.setdefault('insets',[]).append(o['id'])
@@ -249,6 +254,8 @@ def compile_interior(model, profile):
             if o['type'] not in ('cabinet','island','vanity'):
                 continue
             w,d=axes(o); cuts=cutouts(o,by_id)
+            if o.get('form')=='curved-peninsula' and cuts:
+                raise ValueError(f"Curved worktop with unreviewed cutout: {o['id']}")
             if any(not (.012<x<X<w-.012 and .012<y<Y<d-.012) for x,X,y,Y in cuts):
                 raise ValueError(f"Sink cutout outside finished worktop: {o['id']}")
             if any(min(X,B)-max(x,b)>EPS and min(Y,D)-max(y,c)>EPS for i,(x,X,y,Y) in enumerate(cuts)
@@ -257,7 +264,13 @@ def compile_interior(model, profile):
         outdoors=[]
         for oid,name,box,offset,columns in raw.get('outdoors',[]):
             once(oid); outdoors.append(dict(id=oid,name=name,rect=box,ring=ring_rect(box),offsetFt=offset,columns=columns))
-        floors.append(dict(walls=walls,rooms=rooms,doors=doors,fixtures=fixtures,outdoors=outdoors,
+        review_views=[]
+        for name,key,eye in raw.get('reviewViews',[]):
+            once('review-'+name)
+            if key not in rooms or len(eye)!=3 or not all(math.isfinite(i) for i in eye) or not (.35<eye[2]<=2.5):
+                raise ValueError(f'Invalid interior detail camera: {name}')
+            review_views.append(dict(name=name,room=key,eye=eye))
+        floors.append(dict(walls=walls,rooms=rooms,doors=doors,fixtures=fixtures,outdoors=outdoors,reviewViews=review_views,
                            arrival=raw['arrival'],openLinks=raw.get('openLinks',[])))
     s=spec['stairs']; void=s['upperVoidFt']; opening=ring_rect(void)
     levels=model['levels']
@@ -345,16 +358,26 @@ def draw_layer(interior, story, line):
             b(local_rect(.07*w,.93*w,.30*d,d),'#a79989')
             b(local_rect(.20*w,.80*w,.30*d,d*.83),'#544945')
         elif typ=='sink':
+            if o.get('form')=='utility-stand':
+                b(local_rect(0,w,0,d),'#fffdf7',attr)
+                attr=''
             for l,(a,A,q,Q) in enumerate(basin_rects(o)):
                 b(oval((a+A)/2,(q+Q)/2,(A-a)*.48,(Q-q)*.48),'#edf5f3',attr if l==0 else '')
                 b(oval((a+A)/2,(q+Q)/2,.052,.052,n=12),'#928775')
+        elif o.get('form')=='curved-peninsula':
+            b(peninsula_outline(o),color,attr+' data-traced-profile="curved-peninsula"')
+        elif typ=='shower' and o.get('form')=='clipped-shower':
+            b(shower_outline(o),color,attr+' data-traced-profile="clipped-shower"')
+        elif typ=='stool':
+            rr=min(w,d)*.48
+            b(oval(w*.5,d*.5,rr,rr),'#e3cba6',attr)
         else:
             b(local_rect(0,w,0,d),color,attr)
         if typ=='vanity':
             for a,A,q,Q in basin_rects(o):
                 b(oval((a+A)/2,(q+Q)/2,(A-a)*.48,(Q-q)*.48),'#edf5f3')
                 b(oval((a+A)/2,Q+.07,.045,.045,n=12),'#857767')
-        elif typ in ('cabinet','island'):
+        elif typ in ('cabinet','island') and o.get('form')!='curved-peninsula':
             n=max(1,math.ceil(w/2.20))
             for i in range(1,n):
                 edge((w*i/n,0),(w*i/n,d*.17))
@@ -372,8 +395,14 @@ def draw_layer(interior, story, line):
                 for b in (.29,.72):
                     parts.append(f'<circle cx="{x+W*a}" cy="{-y-H*b}" r="{min(W,H)*.13}" fill="none" stroke="#786e64" stroke-width=".10"/>')
         elif typ=='shower':
-            edge((0,.05),(w,.05),'stroke="#5a8c91" stroke-width=".11"')
-            edge((w*.3,.16),(w*.3,.33))
+            if o.get('form')=='clipped-shower':
+                shape=shower_outline(o)
+                edge(shape[-1],shape[0],'stroke="#5a8c91" stroke-width=".11"')
+                pos=(shape[0][0]*.81,shape[-1][1]*.19)
+                b(oval(*pos,.048,.048,n=12),'#787d77')
+            else:
+                edge((0,.05),(w,.05),'stroke="#5a8c91" stroke-width=".11"')
+                edge((w*.3,.16),(w*.3,.33))
             b(oval(w*.55,d*.52,.115,.115,n=12),'#d9e5e3')
             b(oval(w*.55,d*.52,.035,.035,n=12),'#87827b')
         elif typ=='bed':

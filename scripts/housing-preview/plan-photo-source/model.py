@@ -187,6 +187,9 @@ if detail:
         mats[key]=material(key,col,.53 if muted else .34, .95 if key=='showerGlass' else 0)
     metal=mats['metal'].node_tree.nodes.get('Principled BSDF')
     metal.inputs['Metallic'].default_value=.82
+    steel=mats['stainless'].node_tree.nodes.get('Principled BSDF')
+    steel.inputs['Metallic'].default_value=.77
+    steel.inputs['Roughness'].default_value=.33
     for key,col in {'drywall':(228,221,210),'paintedMillwork':(247,239,224),
                     'indoorOak':(202,166,125),'linenInterior':(206,201,189)}.items():
         mats[key]=material(key,col,.66)

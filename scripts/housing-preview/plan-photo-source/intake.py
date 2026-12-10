@@ -208,6 +208,7 @@ def main():
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--render', action='store_true')
     p.add_argument('--render-interiors', action='store_true')
+    p.add_argument('--render-interior-details', action='store_true')
     p.add_argument('--width', type=int, default=1360)
     p.add_argument('--samples', type=int, default=52)
     a=p.parse_args()
@@ -218,23 +219,30 @@ def main():
     a.out.mkdir(parents=True, exist_ok=False)
     (a.out/'geometry.json').write_text(json.dumps(j,indent=2)+'\n')
     draw(j,a.out)
-    scripts=[('model.py',[a.width,a.samples,int(a.render)]), ('roundtrip.py',[])]
-    if a.render_interiors:
-        if not j.get('interior'):
-            raise ValueError('Interior views require a reviewed interior trace')
-        scripts.append(('interior_views.py',[a.width,a.samples]))
-    for script, args in scripts:
-        with (a.out/f'{script}.log').open('w') as log:
+    scripts=[('model.py',[a.width,a.samples,int(a.render)],'model.py'), ('roundtrip.py',[],'roundtrip.py')]
+    for on,mode in ((a.render_interiors,'floors'),(a.render_interior_details,'detail')):
+        if on:
+            if not j.get('interior'):
+                raise ValueError('Interior views require a reviewed interior trace')
+            scripts.append(('interior_views.py',[a.width,a.samples,mode],
+                            'interior_views.py' if mode=='floors' else 'interior_detail_views'))
+    for script, args, trace in scripts:
+        with (a.out/f'{trace}.log').open('w') as log:
             subprocess.run(['blender','-b','-t','4','--python-exit-code','1','--python',str(HERE/script),'--',
                             str(a.out.resolve()),*map(str,args)],check=True,stdout=log,stderr=subprocess.STDOUT)
-    if a.render:
+    if a.render or a.render_interior_details or a.render_interiors:
         from PIL import Image
-        expected={'facade.jpg':a.width}
-        if j.get('woodlandPresentation') and j.get('secondaryEyeHeightRender',True):
+        expected={'facade.jpg':a.width} if a.render else {}
+        if a.render and j.get('woodlandPresentation') and j.get('secondaryEyeHeightRender',True):
             expected['facade-eye-height.jpg']=min(a.width,1000)
+        if a.render_interiors:
+            expected.update((f'{name}-interior.jpg',None) for name in ('main','upper'))
+        if a.render_interior_details:
+            expected.update((f'detail-{view["name"]}.jpg',None) for f in j['interior']['floors'] for view in f['reviewViews'])
         for name,width in expected.items():
             with Image.open(a.out/name) as view:
-                if view.width!=width or view.height<16 or view.getbbox() is None:
+                full=(view.width if width is not None else max(view.size))
+                if full!=(width or a.width) or min(view.size)<16 or view.getbbox() is None:
                     raise ValueError(f'Invalid rendered size/content: {name}: {view.size}')
 
 

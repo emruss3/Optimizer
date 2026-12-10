@@ -218,7 +218,7 @@ def write_scene(path, model, scene, roof_interfaces=(), project='Gladeview'):
             extra=('.'+{'sink':'SINK','vanity':'WASHHANDBASIN','wc':'TOILETPAN','tub':'BATH','shower':'SHOWER'}
                    [ifixture[name][1]['type']]+'.',)
         elif name in ifixture and kind=='IfcFurniture':
-            extra=('.'+{'shelf':'SHELF','bed':'BED','sofa':'SOFA','table':'TABLE'}
+            extra=('.'+{'shelf':'SHELF','bed':'BED','sofa':'SOFA','table':'TABLE','stool':'CHAIR'}
                    .get(ifixture[name][1]['type'],'NOTDEFINED')+'.',)
         elif kind=='IfcFurnishingElement':
             extra=()
@@ -231,6 +231,7 @@ def write_scene(path, model, scene, roof_interfaces=(), project='Gladeview'):
             props(refs[name],name,{'FitoutType':o['type'],'Approach':o['approach'],'Room':o['room'],
                  'GeometryEvidence':'Publisher plan symbol and traced footprint; heights, finish and hardware schematic',
                  **({'BasinCount':str(o.get('basins',1))} if o['type'] in ('vanity','sink') else {}),
+                 **({'TracedProfile':o['form']} if 'form' in o else {}),
                  **({'WorktopHost':'I-'+o['host']} if 'host' in o else {})})
         if name in model['panePatterns']:
             panes = sum(ob.name.startswith(name + ':lite:') for ob in obs)
