@@ -5,7 +5,7 @@ import { buildMassingData } from '../../ui/massingData';
 import { buildSiteModel } from '../../render3d/siteScene';
 import { gradeMassingSite, latticeHeight, SLOPE_AWAY_M } from '../../render3d/terrain';
 
-const DIR = '/tmp/claude-0/s/875832778877/scratchpad/audit/grade';
+const DIR = process.env.GRADE_DIR ?? '/tmp/claude-0/s/875832778877/scratchpad/audit/grade';
 const plan = process.env.PLAN ?? 'mf553602';
 const LOOK = process.env.LOOK ?? 'review';
 const IN = 39.3700787, FT = 3.2808399;
