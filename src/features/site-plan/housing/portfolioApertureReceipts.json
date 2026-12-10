@@ -23,6 +23,14 @@
     "partial": 0,
     "review": 0
   },
+  "gh01-v8": {
+    "sha256": "b6bf47c4359dfa413d8ea432977cbe260f9ffbb6be5d564553949c2257a9a742",
+    "storyCount": 2,
+    "openingCount": 34,
+    "seen": 34,
+    "partial": 0,
+    "review": 0
+  },
   "gh02-v8": {
     "sha256": "0d40658a0c19941553f66ecf7f8afdac10bfc44ebbc79ebd68dbb330f75437bc",
     "storyCount": 3,

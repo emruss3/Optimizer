@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { PortfolioElevationReview } from './PortfolioModelReview';
 import { PORTFOLIO_PLACEMENT_DESIGNS } from './portfolioPlacement';
 import manifest from './portfolioObliqueReceipts.json';
+import { generatorOutputUrl, isVerifiedWarwick } from './warwickVerifiedSource';
+import reviews from './portfolioGeneratorReviews.json';
 
 const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const receipts: Readonly<Record<string, {
@@ -18,6 +20,14 @@ describe('street three-quarter model review', () => {
   it.each(PORTFOLIO_PLACEMENT_DESIGNS)('uses the current placed mesh for $name', (home) => {
     const asset = home.exteriorAsset!;
     const stem = `${asset.slug}-v${home.modelRevision ?? '1'}`;
+    if (isVerifiedWarwick(asset.slug,home.modelRevision)) {
+      const facade=generatorOutputUrl('gh01','facade');
+      expect(digest(readFileSync('public'+facade))).toBe(reviews.gh01.artifacts.facade.sha256);
+      render(<PortfolioElevationReview home={home} />);
+      fireEvent.click(screen.getByRole('button',{name:'Street three-quarter'}));
+      expect(screen.getByRole('img',{name:/street three-quarter of the live placement mesh/})).toHaveAttribute('src',facade);
+      return;
+    }
     const receipt = receipts[stem];
     expect(receipt).toMatchObject({
       meshSha256: asset.sha256, recipe: 'street-oblique-v1', azimuthDeg: asset.slug === 'gh01' ? -32 : 32, eyeHeightM: 1.76, width: 1100, height: 606,

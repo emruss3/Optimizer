@@ -443,7 +443,7 @@ function fitHome(
     entry = anchors.find((a) => a.kind === 'entry')!,
     garages = anchors.filter((a) => a.kind === 'garage');
   const serviceFace = garages[0]?.face ?? 'front',
-    orientation = h.exteriorAsset?.court ? entry.face : h.attached ? 'back' : serviceFace;
+    orientation = h.exteriorAsset?.court ? h.exteriorAsset.court.driveFace ?? entry.face : h.attached ? 'back' : serviceFace;
   const [bx, by, bw, bd] = designBounds(h);
   // The recorded hand applies to the fit transform, not just the rendered mesh.
   const recordedType = selected.properties.recordedType;
@@ -497,7 +497,7 @@ function fitHome(
       if (recordedFront) {
         const threshold = pt(entry.point);
         const frontTarget = nearest(threshold, recordedFront[0]!, recordedFront[1]!);
-        if (dot(direction(axis, entry.face), unit(diff(frontTarget, threshold))) < 0.3) continue;
+        if (dot(direction(axis, h.exteriorAsset?.court?.driveFace ?? entry.face), unit(diff(frontTarget, threshold))) < 0.3) continue;
       }
       const poly = (shape: Poly): Poly => shape.map((r) => r.map(pt));
       const solids = [...h.volumes, ...(h.roofBulkhead ? [h.roofBulkhead] : [])].map(v => poly(rect(v.rect)));
@@ -540,11 +540,11 @@ function fitHome(
       let walkTarget: Poly[] = requiresAlley ? frontStreets : [...walks, ...(own && connected ? [own] : []), ...streets];
       if (garages.length) {
         if (h.exteriorAsset?.court) {
-          const { apron, driveStart, driveWidth } = h.exteriorAsset.court;
+          const { apron, driveStart, driveWidth, driveFace } = h.exteriorAsset.court;
           const court = poly(rect(apron));
           // The apron starts at the actual door and meets a single front drive at its outer edge.
           // Its full clear width, not a centreline, must be free of structures and exclusions.
-          if (blocked(court) || !ride(pt(driveStart), direction(axis, entry.face), driveWidth, 130)) continue;
+          if (blocked(court) || !ride(pt(driveStart), direction(axis, driveFace ?? entry.face), driveWidth, 130)) continue;
           paths.push({ poly: court, kind: 'court' });
         } else if (h.parking === 'side') {
           const v = h.volumes.find(
@@ -619,7 +619,7 @@ function fitHome(
       const deepPorch = en[1] < -0.5;
       const stoopFrontY = deepPorch ? en[1] : -4;
       const stoopW = deepPorch && -en[1] > 5 ? 8 : 5;
-      let stoop: Poly | null = h.exteriorAsset && !porch ? poly(rect([en[0] - stoopW / 2, stoopFrontY, stoopW, -stoopFrontY])) : null;
+      let stoop: Poly | null = h.exteriorAsset && !h.exteriorAsset.builtEntryLanding && !porch ? poly(rect([en[0] - stoopW / 2, stoopFrontY, stoopW, -stoopFrontY])) : null;
       // steps and a stoop may stand in the front yard; only the lot, the route obstacles and the house's own walls bar one
       if (stoop && blocked(stoop)) stoop = null;
       const threshold = pt([en[0], stoop ? stoopFrontY : porch ? porch.rect[1] : en[1]]),

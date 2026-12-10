@@ -293,6 +293,7 @@ def inventory():
         revision = case['catalog']
         out[key] = {
             'name': case['name'], 'catalogRevision': revision,
+            'catalogAsset': case.get('catalogAsset', 'placement/' + revision + '.glb'),
             'catalogIsSourceOutput': case.get('catalogIsSourceOutput', False),
             'workflow': 'source-first' if 'source' in case else 'catalog-feature-replay',
             'intake': case.get('intake'), 'baseline': case.get('baseline'),

@@ -204,7 +204,7 @@ describe('complete authored housing catalog', () => {
     const alley = area('warwick-alley', 'Rear alley', 'road', -10, 130, 122, 16, {kind:'alley'});
     const connection = area('warwick-connector', 'Paved link', 'circulation', -10, -4, 8, 138);
     const homeId = 'tn-middle-gh01-v1';
-    const current = commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40);
+    const current = commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40, '7');
     if (!current.ok) throw new Error(current.reason);
     const houseShape = current.elements.find(e => e.id === houseId)!;
     const driveway = current.elements.find(e => e.id.startsWith(houseId+'-home-') && e.name === 'Driveway' && !e.properties.homeManeuveringCourt)!;
@@ -233,7 +233,7 @@ describe('complete authored housing catalog', () => {
       expect.objectContaining({id:houseId,slug:'gh01',revision:'2'}),
     ]);
     const narrowLot = area(lotId, 'Lot 1', 'other', 0, 0, 85, 130, { homeSetbacksFt: setbacks });
-    expect(commitConcept(homeId, houseId, [narrowLot,house,road], narrowLot.geometry, 40)).toMatchObject({ok:false});
+    expect(commitConcept(homeId, houseId, [narrowLot,house,road], narrowLot.geometry, 40, '7')).toMatchObject({ok:false});
     expect(commitConcept(homeId, houseId, [lot,house,road], lot.geometry, 40, '1')).toMatchObject({ok:false,reason:expect.stringMatching(/alley/)});
     const old = commitConcept(homeId, houseId, [lot,house,road,alley,connection], lot.geometry, 40, '1');
     if (!old.ok) throw new Error(old.reason);

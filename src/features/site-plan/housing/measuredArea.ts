@@ -10,6 +10,8 @@
 import type { HomeDesign } from './originalDesigns';
 import { authoredHomeRevision } from '../scene/homeRenderIdentity';
 import measured from './measuredHomeAreas.json';
+import { portfolioMeasurement } from './portfolioMeasurement';
+import { isVerifiedWarwick, WARWICK_SOURCE } from './warwickVerifiedSource';
 
 /** Depth of an attached garage bay, ft: a two-car garage is 20 ft clear inside at least; 22 ft with its walls. */
 export const GARAGE_DEPTH_FT = 22;
@@ -22,6 +24,11 @@ const MEASURED = (measured as { models: Record<string, { sha256: string; heatedS
 export function measuredHeatedSf(h: HomeDesign): number | null {
   const ext = h.exteriorAsset;
   if (!ext) return null;
+  if (isVerifiedWarwick(ext.slug,h.modelRevision)) {
+    // Both slabs were verified in the generator GLB. The same registration
+    // supplies the garage exclusion and applies in the schedule and budget.
+    return ext.sha256 === WARWICK_SOURCE.meshSha256 ? portfolioMeasurement(h)?.conditionedSf ?? null : null;
+  }
   const m = MEASURED[`${ext.slug}-v${authoredHomeRevision(h)}`];
   return m && m.sha256 === ext.sha256 && m.heatedSf > 0 ? m.heatedSf : null;
 }

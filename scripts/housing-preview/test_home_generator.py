@@ -14,9 +14,9 @@ ASSETS = ROOT / 'public/home-designs/middle-tennessee/placement'
 
 
 class HomeGeneratorTest(unittest.TestCase):
-    def test_ten_cases_keep_their_catalog_and_generator_evidence_separate(self):
+    def test_ten_cases_keep_their_catalog_and_generator_evidence_explicit(self):
         inventory = generator.inventory()
-        expected = {'warwick': 'gh01-v7', 'gladeview': 'mj02-v4', 'harpeth': 'br02-v9',
+        expected = {'warwick': 'gh01-v8', 'gladeview': 'mj02-v4', 'harpeth': 'br02-v9',
                     'hardeman': 'fr02-v5', 'conar': 'fr01-v5', 'lockwood': 'br01-v6',
                     'belmont': 'gh02-v8', 'dogwood': 'mj01-v8',
                     'paddock': 'ga01-v4', 'station-creek': 'ga02-v4'}
@@ -26,14 +26,22 @@ class HomeGeneratorTest(unittest.TestCase):
         for key, case in inventory.items():
             with self.subTest(home=key):
                 revision = case['catalogRevision']
-                mesh = generator.digest(ASSETS / (revision + '.glb'))
-                receipt = openings[revision]
-                self.assertGreater(receipt['openingCount'], 0)
-                self.assertEqual(receipt['openingCount'], receipt['seen'])
-                self.assertEqual((receipt['partial'], receipt['review']), (0, 0))
-                self.assertEqual(mesh, receipt['sha256'])
-                self.assertEqual(mesh, views[revision]['meshSha256'])
-                self.assertFalse(case['catalogIsSourceOutput'])
+                asset = ASSETS.parent / case['catalogAsset']
+                mesh = generator.digest(asset)
+                if key == 'warwick':
+                    self.assertTrue(case['catalogIsSourceOutput'])
+                    review = json.loads((asset.parent / 'review.json').read_text())
+                    self.assertEqual(mesh, review['artifacts']['model']['sha256'])
+                    self.assertEqual(review['checkedOpenings'], 34)
+                    self.assertNotEqual(mesh, generator.digest(ASSETS / 'gh01-v7.glb'))
+                else:
+                    receipt = openings[revision]
+                    self.assertGreater(receipt['openingCount'], 0)
+                    self.assertEqual(receipt['openingCount'], receipt['seen'])
+                    self.assertEqual((receipt['partial'], receipt['review']), (0, 0))
+                    self.assertEqual(mesh, receipt['sha256'])
+                    self.assertEqual(mesh, views[revision]['meshSha256'])
+                    self.assertFalse(case['catalogIsSourceOutput'])
                 for stage in case['stages']:
                     self.assertTrue((generator.HERE / stage).is_file(), stage)
                 self.assertTrue(case['regressions'])

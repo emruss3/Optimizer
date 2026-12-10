@@ -1,5 +1,7 @@
 import apertureReceipts from './portfolioApertureReceipts.json';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
+import VerifiedWarwickPlans from './VerifiedWarwickPlans';
+import { generatorOutputUrl, isVerifiedWarwick, WARWICK_SOURCE } from './warwickVerifiedSource';
 import obliqueManifest from './portfolioObliqueReceipts.json';
 import { portfolioMeasurement } from './portfolioMeasurement';
 import { portfolioPlanForRevision } from './portfolioFloorPlans';
@@ -40,7 +42,9 @@ export function PortfolioElevationReview({home}: {home: HomeDesign}) {
   const [view,setView] = useState<ReviewView>('front');
   const asset = home.exteriorAsset;
   if (!asset) return null;
-  const oblique = obliqueFor(asset, home.modelRevision ?? '1');
+  const verified = isVerifiedWarwick(asset.slug,home.modelRevision) && asset.sha256 === WARWICK_SOURCE.meshSha256;
+  const oblique = verified ? {url:generatorOutputUrl('gh01','facade'),width:1200,height:894}
+    : obliqueFor(asset, home.modelRevision ?? '1');
   const shown: ReviewView = view === 'oblique' && !oblique ? 'front' : view;
   const picture = shown === 'oblique' ? oblique : undefined;
   return <section aria-label="Live model elevations">
@@ -56,7 +60,8 @@ export function PortfolioElevationReview({home}: {home: HomeDesign}) {
         : shown !== 'oblique' && <img src={portfolioElevationUrl(asset.slug,shown,home.modelRevision)} width={1100} height={606}
           loading="lazy" decoding="async" alt={`${authoredHomeName(home)} · ${FACES[shown].toLowerCase()} elevation of the live placement mesh`} />}
       <figcaption className="home-exterior-note">{picture
-        ? 'Eye-level view of the same building mesh the planner places. The neutral ground is for review only.'
+        ? verified ? 'Verified source render of the building the planner places. Paving, landscaping and grade in this picture are illustrative.'
+          : 'Eye-level view of the same building mesh the planner places. The neutral ground is for review only.'
         : 'Orthographic view from the same building mesh the planner places. Site-specific driveways and grading are shown only on the lot.'}</figcaption>
     </figure>
   </section>;
@@ -117,6 +122,7 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
   const slug=home.exteriorAsset?.slug;
   const source = slug ? (PORTFOLIO_PLAN_SOURCES as Record<string,PortfolioPlanSource|undefined>)[slug] : undefined;
   if (!slug || !source) return null;
+  const verified=isVerifiedWarwick(slug,home.modelRevision);
   const measured=portfolioMeasurement(home);
   const sf=(n:number)=>Math.round(n).toLocaleString('en-US');
   const currentStudy = portfolioPlanForRevision(slug,home.modelRevision ?? '1');
@@ -125,7 +131,8 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
   const alignedAudit=apertureAudit?.sha256===home.exteriorAsset?.sha256 ? apertureAudit : undefined;
   return <section aria-label="Floor-plan match review">
     <p><strong>Inspiration drawings are not the planner’s floor plan.</strong>{' '}
-      {(slug === 'gh01' && Number(home.modelRevision ?? '1') < 5
+      {(verified ? 'The listing photo and both sheets were traced to produce the verified building and plans. The 18-ft garage and side-return entry open inward to the front court.'
+        : slug === 'gh01' && Number(home.modelRevision ?? '1') < 5
         ? Number(home.modelRevision ?? '1') === 1
           ? 'Archived Warwick has the original planner alley-facing garage opening.'
           : 'This archived Warwick revision has a separate street-facing garage wing, not the source-inspired forecourt.'
@@ -138,7 +145,7 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
       <a href={source.plansUrl} target="_blank" rel="noopener noreferrer">Published builder plan · {source.model}</a>
     </p> : <p>No source-matched sheets verified for this home.</p>}
     <p>{source.note}</p>
-    {((['gh01','mj01'].includes(slug) && home.modelRevision==='7') || (slug==='gh02' && Number(home.modelRevision)>=7)) && <p>
+    {(verified || (['gh01','mj01'].includes(slug) && home.modelRevision==='7') || (slug==='gh02' && Number(home.modelRevision)>=7)) && <p>
       The placed mesh, its exterior openings and the floor-area schedule use this exact floor-plan revision.
     </p>}
     {alignedAudit && <p>
@@ -175,7 +182,8 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
       </details>)}
     </section>}
     <PortfolioAccessReview home={home} placement={placement} />
-    {currentStudy && <details>
+    {verified && <VerifiedWarwickPlans />}
+    {currentStudy && !verified && <details>
       <summary>Original {authoredHomeName(home)} layout study</summary>
       <p>{currentStudy.note}</p>
       <p>Room labels mark uses. Open living, dining and kitchen zones have no partition between them.</p>

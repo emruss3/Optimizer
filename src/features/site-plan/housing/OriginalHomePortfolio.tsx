@@ -4,6 +4,8 @@ import { findHome } from './originalDesigns';
 import { portfolioPlacementId, portfolioPlacementRevisionNote } from './portfolioPlacement';
 import { useRef, useState } from 'react';
 import PortfolioPlanDiagram from './PortfolioPlanDiagram';
+import VerifiedWarwickPlans from './VerifiedWarwickPlans';
+import { generatorOutputUrl, isVerifiedWarwick } from './warwickVerifiedSource';
 import { PORTFOLIO_FLOOR_PLANS } from './portfolioFloorPlans';
 import referenceImages from './portfolioReferenceImages.json';
 import { hasReferenceSheets, PORTFOLIO_PLAN_SOURCES, type PortfolioPlanSource } from './portfolioPlanSources';
@@ -44,18 +46,20 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
           const referenceFull = `${base}/edited-reference/full/${id}.webp`;
           const referenceThumb = `${base}/edited-reference/thumb/${id}.webp`;
           const placedRevision = findHome(designId)?.modelRevision ?? '1';
+          const verifiedWarwick = isVerifiedWarwick(id,placedRevision);
           const showsPlacedModel = PLACEMENT_STREET_REVISIONS[id] === placedRevision;
-          const render = `${base}/4k/${id}.webp${showsPlacedModel ? `?v=${placedRevision}` : ''}`;
+          const render = verifiedWarwick ? generatorOutputUrl('gh01','facade')
+            : `${base}/4k/${id}.webp${showsPlacedModel ? `?v=${placedRevision}` : ''}`;
           return (
             <article className="published-plan-card" key={id} data-testid={`original-home-${id}`}>
-              <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`Open edited reference for ${name}`}>
-                <img src={referenceThumb} alt={`Edited inspiration image for ${name}`} loading="lazy" decoding="async" width={reference.width} height={reference.height} />
+              <a href={verifiedWarwick ? render : referenceFull} target="_blank" rel="noopener noreferrer" aria-label={verifiedWarwick ? `Open verified render for ${name}` : `Open edited reference for ${name}`}>
+                <img src={verifiedWarwick ? render : referenceThumb} alt={verifiedWarwick ? `Verified placement render of ${name}` : `Edited inspiration image for ${name}`} loading="lazy" decoding="async" width={verifiedWarwick ? 1200 : reference.width} height={verifiedWarwick ? 894 : reference.height} />
               </a>
-              <div className="published-plan-source">{market} · Edited reference</div>
+              <div className="published-plan-source">{market} · {verifiedWarwick ? 'Verified placement revision' : 'Edited reference'}</div>
               <h4>{name}</h4>
               <div className="portfolio-card-actions">
                 <a href={referenceFull} target="_blank" rel="noopener noreferrer" aria-label={`View 4K-width reference for ${name}`}>4K-width reference</a>
-                <a href={render} target="_blank" rel="noopener noreferrer" aria-label={`View 3D render for ${name}`}>{showsPlacedModel ? '4K placed-model render' : 'Earlier 4K study'}</a>
+                <a href={render} target="_blank" rel="noopener noreferrer" aria-label={`View 3D render for ${name}`}>{verifiedWarwick ? 'Verified placement render' : showsPlacedModel ? '4K placed-model render' : 'Earlier 4K study'}</a>
                 <a href={reference.source} target="_blank" rel="noopener noreferrer" aria-label={`Original source for ${name}`}>Source</a>
                 {portfolioGeneratorReview(id) && <button type="button" className="home-link" aria-label={`View generator outputs for ${name}`} onClick={() => {
                   setSelected({ id, name, generator: true });
@@ -71,7 +75,7 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
                 {plan && <button type="button" className="home-link" aria-label={`Floor plans for ${name}`} onClick={() => {
                   setSelected({ id, name });
                   dialog.current?.showModal();
-                }}>Concept layout</button>}
+                }}>{verifiedWarwick ? 'Verified floor plans' : 'Concept layout'}</button>}
               </div>
               {!designId && <p className="home-exterior-note">Placement not available. The exterior’s fit and access geometry are not ready.</p>}
               {placementNote && <p className="home-exterior-note">{placementNote}</p>}
@@ -124,6 +128,7 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
           </header>
           <p>{active.note}</p>
           <p className="portfolio-plan-status">{PORTFOLIO_PLAN_SOURCES[selected.id].note}</p>
+          {isVerifiedWarwick(selected.id,String(active.revision)) ? <VerifiedWarwickPlans /> : <>
           <div className="portfolio-diagrams">
             {active.floors.map(floor => <figure key={floor.label}>
               <figcaption>{floor.label}</figcaption>
@@ -131,6 +136,7 @@ export default function OriginalHomePortfolio({ query, onChooseForLot }: { query
             </figure>)}
           </div>
           <p className="portfolio-plan-status">Room labels mark uses, not walls. Dimensions follow the study geometry, not field measurements. Interiors are original concepts, not verified architectural drawings. Not for construction or lot placement.</p>
+          </>}
         </>}
       </dialog>
     </section>
