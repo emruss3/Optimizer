@@ -32,8 +32,9 @@ import { COURT_PAVEMENT, drape, gradeMassingSite, latticeHeight, lift, type Grad
 import { GROUND, GROUND_DATUM_M, PAINT_OVER_GROUND_M } from './groundLayers';
 import { buildGroundMesh, type GroundMesh, type GroundRegion } from './groundMesh';
 import { groundRegions } from './groundRegions';
+import { CURB_BACK_M } from './curbLines';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
-import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, curbSeat, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
+import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, curbOnGround, CURB_HEIGHT_M, curbSeat, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
 // ez-tree carries its bark and leaf pictures inside it (about 4 MB): it is fetched only when a model
@@ -833,6 +834,9 @@ const REFERENCE_TURF: RGBA = [123, 137, 88, 255];
 const WETLAND_TURF: RGBA = [100, 111, 71, 255];
 const STORMWATER_TURF: RGBA = [113, 124, 80, 255];
 const WALK: RGBA = [214, 210, 200, 255];
+const CURB_CONCRETE: RGBA = [206, 198, 183, 255];
+const WALL_CONCRETE: RGBA = [148, 146, 140, 255];
+const PLINTH_CONCRETE: RGBA = [150, 148, 142, 255];
 const HAZARD_COLORS: Record<NonNullable<MassingData['polygons'][number]['hazard']>, RGBA> = {
   wetland: [140, 235, 218, 255], floodplain: [156, 199, 247, 255], floodway: [120, 175, 239, 255], slope: [236, 194, 123, 255],
 };
@@ -1373,6 +1377,14 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         ...[...basins].flatMap(([p, pieces]) => pieces.filter(piece => piece[0]!.length >= 4).map(polygon => ({ owner: `stormwater:${p.id ?? p.label}`, polygon }))),
         ...hardCuts.map(polygon => ({ owner: cutOwner.get(polygon) ?? 'approach', polygon })),
       ],
+      curbs: data.curbs.map(c => {
+        const paving = courtPolygons.some(p => p.id === c.paving) ? court : data.polygons.filter(p => p.id === c.paving && !p.building).map(p => clipPoly(p.polygon));
+        return { owner: `curb:${c.id}`, path: c.path, paving };
+      }),
+      curb: { slot: 'concrete|flat', color: CURB_CONCRETE },
+      wall: { slot: 'concrete|solid', color: WALL_CONCRETE },
+      plinth: { slot: 'concrete|solid', color: PLINTH_CONCRETE },
+      padBends: true,
     });
     const mesh = buildGroundMesh((x, y) => grade.terrain.heightAt(x, y), cut.regions, cut.lines, cut.window, { fine: cut.fine,
       open: { owner: 'ground', slot: real || bedCuts.length || court.length ? 'grass|ground' : 'plain|ground', color: plateColor } });
@@ -1958,6 +1970,20 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }) : []);
   for (const c of data.curbs) {
     owner = `curb:${c.id}`;
+    if (groundMesh) {
+      // On the single mesh the curb is built to the mesh's own heights at every station: the paving at its line, the
+      // ground behind its back. It stands 6 in over the paving where the plan does not step there (a court, a townhome
+      // drive: open question 2 for the owner, whether the plan should raise the ground behind), and where the plan does
+      // step (a designed street's curb, 6 1/2 to 6 3/4 in in the plan) its top is the plan's top: the curb is that step.
+      // A step more than 2 in past the curb's own is not a curb: the curb keeps 6 in and the ground beside stands above it.
+      const m = groundMesh.mesh;
+      put('concrete|solid', curbOnGround(c.path, (x, y, ox, oy) => {
+        const road = m.heightAt(x - ox * 0.02, y - oy * 0.02), line = m.heightAt(x + ox * 0.02, y + oy * 0.02);
+        const back = m.heightAt(x + ox * (CURB_BACK_M + 0.02), y + oy * (CURB_BACK_M + 0.02)), step = line - road;
+        return { road, top: road + (step > CURB_HEIGHT_M - 0.5 * 0.0254 && step < CURB_HEIGHT_M + 2 * 0.0254 ? step : CURB_HEIGHT_M), back };
+      }), CURB_CONCRETE, true);
+      continue;
+    }
     // (on the single mesh every paving is drawn at the plan's height, so every curb is laid on the drawn top at its
     // paving's edge, as a court's curb is laid on the court's plane)
     const finish = meshed ? groundAt : courtIds.has(c.paving) ? courtAt : undefined;
@@ -2067,7 +2093,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     }
     // Retaining walls where gradeSite could not tie paved work to a pad at 3:1:
     // a concrete face from the lower finished grade to the higher, not a lawn ramp.
-    for (let wi = 0; !opts.existingGround && wi < (grade.walls?.length ?? 0); wi++) {
+    // (on the single mesh each wall is a line of the mesh and its face is drawn there, from the ground on one side to
+    // the ground on the other at every point, owned by the wall)
+    for (let wi = 0; !opts.existingGround && !groundMesh && wi < (grade.walls?.length ?? 0); wi++) {
       const wall = grade.walls![wi]!;
       if (wall.path.length < 2 || wall.topM - wall.bottomM < 0.2) continue;
       owner = `retaining:${wi}`;

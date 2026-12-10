@@ -49,10 +49,12 @@ export interface GroundLine {
   /** crease: the plan bends here and does not step (a street's crown): every piece round a point takes the plan at the
    *  point itself. edge: the plan may bend or step here (the ring a pad was levelled on): each side takes its own
    *  reading, as on the edge of a finish, and a face spans the difference where there is one. wall: the plan steps
-   *  here, and each side's height is read 20 in off the line, which is where the grading found the wall from. */
+   *  here, and each side is the plan on its own side of the step: read as near the line as it is nearer the plan 20 in
+   *  off the line on that side (where the grading found the wall from) than the plan 20 in off it on the other. */
   kind: 'crease' | 'edge' | 'wall';
   path: number[][];
-  /** a wall's face: 'retaining:<n>' */
+  /** who owns the faces drawn on this line, and what they are made of: 'retaining:<n>' on a wall, 'plinth:<id>' on the
+   *  ring a pad was levelled on. Without it a face on the line is drawn in the lower side's finish. */
   owner?: string;
   slot?: string;
   color?: readonly number[];
@@ -148,6 +150,16 @@ const TWO_READ_MAX_M = IN_M;
 const TWO_READ_M = 2 * IN_M;
 /** a wall's sides are read this far off its line: 20 in, the half metre the grading's wall scan samples at */
 const WALL_READ_M = 0.5;
+/** a corner this near a wall's line is on it: 1/16 in (where an outline crosses the line at a slant, the crossing
+ *  falls a hair off the line's own points, and a corner read as off the wall took the far side of the step) */
+const WALL_ON_M = 0.0015;
+/** a piece thinner than about 1/16 in across (area over twice its perimeter under 1/50 in) is a sliver */
+const THIN_M = 0.0005;
+/** and nearer the line first: 3/4 in, 2 in, 4 in, 8 in */
+const WALL_NEAR_M = [0.02, 0.05, 0.1, 0.2];
+/** a face's edge this near an owned line lies on it: 1/16 in (a wall's line is found on the plan's step to 1/100 in, and
+ *  a long edge of a piece can run past the line's own points) */
+const OWNED_ON_M = 0.0015;
 /** a thread of ground this thin (half width) between paved outlines is paving: 3/8 in */
 const SLIVER_M = 0.0095;
 /** two points closer than this are one point: 0.1 mm */
@@ -205,10 +217,10 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     .sort((a, b) => b.r.priority - a.r.priority || a.orig - b.orig);
   const NR = regions.length;
   const RB = new Float64Array(NR * 4);
-  const sx0: number[] = [], sy0: number[] = [], sx1: number[] = [], sy1: number[] = [], sWall: number[] = [], sRegion: number[] = [];
-  const seg = (ax: number, ay: number, bx: number, by: number, wall: number, region: number) => {
+  const sx0: number[] = [], sy0: number[] = [], sx1: number[] = [], sy1: number[] = [], sWall: number[] = [], sRegion: number[] = [], sLine: number[] = [];
+  const seg = (ax: number, ay: number, bx: number, by: number, wall: number, region: number, line = -1) => {
     if (Math.hypot(bx - ax, by - ay) < 1e-6) return;
-    sx0.push(ax); sy0.push(ay); sx1.push(bx); sy1.push(by); sWall.push(wall); sRegion.push(region);
+    sx0.push(ax); sy0.push(ay); sx1.push(bx); sy1.push(by); sWall.push(wall); sRegion.push(region); sLine.push(line);
   };
   regions.forEach(({ r }, n) => {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -217,9 +229,32 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     for (const ring of r.rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) seg(ring[j]![0]!, ring[j]![1]!, ring[i]![0]!, ring[i]![1]!, -1, n);
   });
   // (a line's segments carry region -1 for a crease and -2 for an edge: neither is the outline of a finish)
-  lines.forEach((l, n) => { for (let i = 1; i < l.path.length; i++) seg(l.path[i - 1]![0]!, l.path[i - 1]![1]!, l.path[i]![0]!, l.path[i]![1]!, l.kind === 'wall' ? n : -1, l.kind === 'edge' ? -2 : -1); });
+  lines.forEach((l, n) => { for (let i = 1; i < l.path.length; i++) seg(l.path[i - 1]![0]!, l.path[i - 1]![1]!, l.path[i]![0]!, l.path[i]![1]!, l.kind === 'wall' ? n : -1, l.kind === 'edge' ? -2 : -1, n); });
   const NS = sx0.length;
   const SX0 = Float64Array.from(sx0), SY0 = Float64Array.from(sy0), SX1 = Float64Array.from(sx1), SY1 = Float64Array.from(sy1);
+  // the segments of lines whose faces have an owner (a wall's, a pad's), by 1 m square, so a face on one is drawn as
+  // that wall or that pad's edge wherever the cells cut it
+  const ownedAt = new Map<number, number[]>();
+  const sq = (x: number, y: number): number => (Math.floor(x) + 50000) * 100000 + Math.floor(y) + 50000;
+  for (let s = 0; s < NS; s++) {
+    if (sLine[s]! < 0 || !lines[sLine[s]!]!.owner) continue;
+    for (let gx = Math.floor(Math.min(SX0[s]!, SX1[s]!) - 1e-3); gx <= Math.floor(Math.max(SX0[s]!, SX1[s]!) + 1e-3); gx++)
+      for (let gy = Math.floor(Math.min(SY0[s]!, SY1[s]!) - 1e-3); gy <= Math.floor(Math.max(SY0[s]!, SY1[s]!) + 1e-3); gy++) {
+        const k = sq(gx, gy), list = ownedAt.get(k);
+        if (list) list.push(s); else ownedAt.set(k, [s]);
+      }
+  }
+  const ownedOn = (x: number, y: number): number => {
+    for (const s of ownedAt.get(sq(x, y)) ?? []) if (distToSeg(x, y, SX0[s]!, SY0[s]!, SX1[s]!, SY1[s]!) < OWNED_ON_M) return s;
+    return -1;
+  };
+  /** the owned line segment an edge lies on: its middle on it and both its ends on owned lines (a wall runs on as
+   *  several lines, and an edge can span the joint of two), or -1 */
+  const ownedEdge = (ax: number, ay: number, bx: number, by: number): number => {
+    if (!ownedAt.size) return -1;
+    const s = ownedOn((ax + bx) / 2, (ay + by) / 2);
+    return s >= 0 && ownedOn(ax, ay) >= 0 && ownedOn(bx, by) >= 0 ? s : -1;
+  };
   const holds = (n: number, x: number, y: number): boolean => {
     if (x < RB[n * 4]! || x > RB[n * 4 + 1]! || y < RB[n * 4 + 2]! || y > RB[n * 4 + 3]!) return false;
     const rg = regions[n]!.r.rings;
@@ -509,7 +544,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   const tCut = now();
 
   // ---- every piece and whole cell as a polygon that carries every point lying on its outline
-  const pStart: number[] = [0], pRegion: number[] = [], pLeaf: number[] = [], pIn: number[] = [], pCx: number[] = [], pCy: number[] = [];
+  const pStart: number[] = [0], pRegion: number[] = [], pLeaf: number[] = [], pIn: number[] = [], pCx: number[] = [], pCy: number[] = [], pSign: number[] = [];
   const CV: number[] = [], CO: number[] = [];      // per corner: the point, and 1 for a corner of the piece (0: a point taken in on an edge)
   const leafPoly = new Int32Array(NL + 1);
   const cellEdges = new Set<number>();   // the directed edges of the pieces of the cell in hand
@@ -538,7 +573,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       if (scratch.length > 1) scratch.sort((u, w) => ((VX[u]! - VX[w]!) * dx + (VY[u]! - VY[w]!) * dy));
       for (const w of scratch) { CV.push(w); CO.push(0); }
     }
-    pStart.push(CV.length); pRegion.push(region); pLeaf.push(l); pIn.push(Math.abs(area) / 2 / (per || 1)); pCx.push(cx / m); pCy.push(cy / m);
+    pStart.push(CV.length); pRegion.push(region); pLeaf.push(l); pIn.push(Math.abs(area) / 2 / (per || 1)); pCx.push(cx / m); pCy.push(cy / m); pSign.push(area < 0 ? -1 : 1);
   };
   for (let l = 0; l < NL; l++) {
     leafPoly[l] = pRegion.length;
@@ -559,7 +594,6 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   // inside its own piece: the height of that side of the line.
   const CH = new Float64Array(NC);
   const CK = new Uint8Array(NC);          // 0 the plan at a lattice point, 1 a shortcut, 2 read inside the piece, 3 beside a wall
-  const CW = new Int32Array(NC).fill(-1); // the wall line the corner lies on
   const CS = new Float32Array(NC);        // read twice: how much the plan changed between the two reads
   const insidePoly = (p: number, x: number, y: number): boolean => {
     const c0 = pStart[p]!, m = pStart[p + 1]! - c0;
@@ -577,8 +611,12 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     let ax = VX[a]! - VX[v]!, ay = VY[a]! - VY[v]!, bx = VX[b]! - VX[v]!, by = VY[b]! - VY[v]!;
     const la = Math.hypot(ax, ay) || 1, lb = Math.hypot(bx, by) || 1;
     ax /= la; ay /= la; bx /= lb; by /= lb;
+    // the inside is left of the way on to the next point in a counter-clockwise piece, right of it in a clockwise one.
+    // The halfway line between the two edges points in at a corner that turns in and out at one that turns back (over
+    // 180 degrees inside), and the way in along a wall decides which side of it a corner is read on.
+    const sg = pSign[p]!, wx = -by * sg, wy = bx * sg;
     let ux = ax + bx, uy = ay + by;
-    if (Math.hypot(ux, uy) < 1e-6) { ux = -(by - ay); uy = bx - ax; }   // left of the way round: the inside of a counter-clockwise piece
+    if (Math.hypot(ux, uy) < 1e-6) { ux = wx; uy = wy; } else if (ux * wx + uy * wy < 0) { ux = -ux; uy = -uy; }
     const lu = Math.hypot(ux, uy) || 1;
     dir[0] = ux / lu; dir[1] = uy / lu;
   };
@@ -611,16 +649,43 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   const shortcutMissesBy: Record<string, number> = {};
   for (let p = 0; p < NP; p++) {
     const r = pRegion[p]!, rg = r < 0 ? undefined : regions[r]!.r, walls = cellWalls[pLeaf[p]!], creases = cellCreases[pLeaf[p]!];
+    // a sliver along a wall (where the cells cut the wall's line a hair from its own points) has no inside to read the
+    // way into: its corners all take one side, the first one found, so its tops lie flat and the face beside it spans
+    // the step. Read corner by corner, they took both sides and its tops stood on end over the wall's face.
+    const thin = pIn[p]! < THIN_M;
+    let thinX = 0, thinY = 0;
     for (let c = pStart[p]!; c < pStart[p + 1]!; c++) {
       const v = CV[c]!, x = VX[v]!, y = VY[v]!;
       if (walls) {
-        let on = -1;
-        for (const s of walls) if (distToSeg(x, y, SX0[s]!, SY0[s]!, SX1[s]!, SY1[s]!) < 1e-4) { on = s; break; }
+        // beside a wall each side is the plan on that side of the step: the nearest read, square to the wall, that is
+        // nearer the plan 20 in off the line on this side (where the grading found the wall from) than 20 in off it on
+        // the other. The line runs on the plan's step to a fraction of an inch, and the step's own outline is ragged by
+        // an inch or two. Where two walls meet, the one most square to the way into the piece is read across.
+        let on = -1, best = -1;
+        inward(c);
+        for (const s of walls) if (distToSeg(x, y, SX0[s]!, SY0[s]!, SX1[s]!, SY1[s]!) < WALL_ON_M) {
+          const dx = SX1[s]! - SX0[s]!, dy = SY1[s]! - SY0[s]!, a = Math.abs(-dy * dir[0]! + dx * dir[1]!) / (Math.hypot(dx, dy) || 1);
+          if (a > best) { best = a; on = s; }
+        }
         if (on >= 0) {
-          // beside a wall each side is the plan 20 in off the line, where the grading found the wall from
-          const dx = SX1[on]! - SX0[on]!, dy = SY1[on]! - SY0[on]!, len = Math.hypot(dx, dy), nx = -dy / len, ny = dx / len;
-          const side = (pCx[p]! - SX0[on]!) * nx + (pCy[p]! - SY0[on]!) * ny >= 0 ? 1 : -1;
-          CH[c] = read(x + nx * side * WALL_READ_M, y + ny * side * WALL_READ_M); CK[c] = 3; CW[c] = on;
+          const dx = SX1[on]! - SX0[on]!, dy = SY1[on]! - SY0[on]!, len = Math.hypot(dx, dy);
+          // (the side is the side of the wall the piece's middle is on: the wall's line cuts the cell, so a piece lies on
+          // one side of it. Only a sliver whose middle is on the line takes the way into it: at a corner a hair off the
+          // line, the way in can run along the wall and cross it)
+          const into = (-dy * dir[0]! + dx * dir[1]!) / len, mid = (-dy * (pCx[p]! - x) + dx * (pCy[p]! - y)) / len;
+          let side = (Math.abs(mid) > 1e-3 ? mid : into) >= 0 ? 1 : -1;
+          if (thin) {
+            if (thinX || thinY) side = (-dy * thinX + dx * thinY) >= 0 ? 1 : -1;
+            else { thinX = -dy / len * side; thinY = dx / len * side; }
+          }
+          const nx = -dy / len * side, ny = dx / len * side;
+          const far = read(x + nx * WALL_READ_M, y + ny * WALL_READ_M), other = read(x - nx * WALL_READ_M, y - ny * WALL_READ_M);
+          let h = far;
+          for (const d of WALL_NEAR_M) {
+            const v = read(x + nx * d, y + ny * d);
+            if (Math.abs(v - far) < Math.abs(v - other)) { h = v; break; }
+          }
+          CH[c] = h; CK[c] = 3;
           continue;
         }
       }
@@ -758,13 +823,14 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     const c = flip ? loose(x1, y1, z1, g, slot, u1, z1) : loose(x2, y2, z2, g, slot, u2, z2);
     FA.push(a); FB.push(b); FC.push(c); groups[g]!.tris++; faceTris++;
   };
-  /** the face between two pieces along the edge a to b: `pa`, `pb` on the left piece, `qa`, `qb` on the right */
+  /** the face between two pieces along the edge a to b: `pa`, `pb` on the left piece, `qa`, `qb` on the right; `wall`, a
+   *  segment of the line it lies on, whose owner (a wall's, a pad's) then owns the face */
   const face = (va: number, vb: number, pa: number, pb: number, qa: number, qb: number, rp: number, rq: number, wall: number): void => {
     const ax = VX[va]!, ay = VY[va]!, bx = VX[vb]!, by = VY[vb]!, len = Math.hypot(bx - ax, by - ay);
     if (len < 1e-9) return;
     const P: Finish = rp < 0 ? open : regions[rp]!.r, Q: Finish = rq < 0 ? open : regions[rq]!.r;
     const leftHigher = pa - qa + pb - qb > 0, low = leftHigher ? Q : P;
-    const line = wall >= 0 ? lines[sWall[wall]!] : undefined;
+    const line = wall >= 0 ? lines[sLine[wall]!] : undefined;
     const spec = line?.owner ? { owner: line.owner, slot: line.slot ?? low.slot, color: line.color ?? low.color }
       : ((Q.priority > P.priority ? Q.face ?? P.face : P.face ?? Q.face) ?? low);
     const g = group(spec.owner, spec.slot, spec.color, true);
@@ -866,8 +932,9 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
         }
         if (pa === qa && pb === qb) continue;
         if (g === -1 || groupFor(rq) === -1) continue;   // whatever draws that region draws its own sides
-        const wa = CW[ca]!, wb = CW[cb]!;
-        face(a, b, pa, pb, qa, qb, r, rq, wa >= 0 && wb >= 0 && sWall[wa] === sWall[wb] ? wa : -1);
+        // (on a wall the face is the wall's; on the ring a pad was levelled on, the pad's edge)
+        const on = ownedEdge(VX[a]!, VY[a]!, VX[b]!, VY[b]!);
+        face(a, b, pa, pb, qa, qb, r, rq, on);
       }
     }
   }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import polygonClipping, { type Polygon } from 'polygon-clipping';
 import type { RenderSlab, RGBA } from '../ui/renderModel';
 import { GROUND } from './groundLayers';
+import { CURB_BACK_M, curbFrame } from './curbLines';
 
 type XYZ = [number, number, number];
 type HeightAt = (x: number, y: number) => number;
@@ -631,6 +632,77 @@ export function curbSeat(path: ReadonlyArray<readonly number[]>, heightAt: (x: n
   };
 }
 
+
+/** The heights a curb on the single ground mesh is built to at one station: the paving at its line, its top, and the
+ *  ground behind its back edge. Absolute metres. */
+export interface CurbHeights { road: number; top: number; back: number }
+
+/**
+ * The curb on the single ground mesh: the swept section, built to three heights at every station instead of laid over
+ * the ground (owner, 12-10: "the grading plane and the 3d model need ot match"). The gutter is no longer part of it:
+ * the mesh draws the gutter as a concrete finish of the paving, at the paving's own height, so nothing lies 5/8 in over
+ * the paving to flicker against it. The mesh leaves the strip under the curb's top and back out (curbStrip, 0 to 7 in
+ * behind the line) and this closes it: the face from the paving up, the rounded top, the back down to the ground behind
+ * (or up to it, where the ground stands above the top), and each end of a line that is not closed. Face and back run
+ * 2 in below what they meet, so no hairline opens where the mesh's edge and the section's differ by a fraction of an
+ * inch between stations.
+ */
+export function curbOnGround(path: ReadonlyArray<readonly number[]>, at: (x: number, y: number, ox: number, oy: number) => CurbHeights): THREE.BufferGeometry | null {
+  const f = curbFrame(path);
+  if (!f) return null;
+  const { pts, closed, out, mitre } = f, n = pts.length, edges = closed ? n : n - 1;
+  const SKIRT = 2 * INCH, STATION = 0.5;
+  const profile = (h: (d: number) => CurbHeights): Array<[number, number, number]> => {
+    const front = h(0), backAt = h(CURB_BACK_M), shoulder = backAt.top - 0.015;
+    return [[0, front.road - SKIRT, 0.78], [0, front.road, 0.78], [0.025, h(0.025).top - 0.013, 0.74], [0.045, h(0.045).top, 1.0], [0.15, h(0.15).top, 1.03],
+      [0.165, h(0.165).top - 0.013, 0.92], [CURB_BACK_M, shoulder, 0.8], [CURB_BACK_M, backAt.back > shoulder ? backAt.back : backAt.back - SKIRT, 0.8]];
+  };
+  const curb = new Faces(true);
+  const cap = (pos: (d: number, z: number) => XYZ, prof: Array<[number, number, number]>, bottom: number) => {
+    for (let k = 1; k < prof.length; k++) {
+      const [da, za] = prof[k - 1]!, [db, zb] = prof[k]!;
+      if (db - da < 1e-6) continue;
+      const q = [pos(da, bottom), pos(db, bottom), pos(db, zb), pos(da, za)] as const;
+      curb.quad(q[0], q[1], q[2], q[3], [0.8, 0.8, 0.8, 0.8]);
+      curb.quad(q[3], q[2], q[1], q[0], [0.8, 0.8, 0.8, 0.8]);
+    }
+  };
+  for (let i = 0; i < edges; i++) {
+    const a = pts[i]!, b = pts[(i + 1) % n]!, ma = mitre[i] ?? out[i]!, mb = mitre[(i + 1) % n] ?? out[i]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (length < 1e-3) continue;
+    const div = Math.max(1, Math.ceil(length / STATION));
+    const dirAt = (s: number): [number, number] => [ma[0] + (mb[0] - ma[0]) * s, ma[1] + (mb[1] - ma[1]) * s];
+    const p = (s: number, d: number, z: number): XYZ => { const m = dirAt(s); return [a[0] + (b[0] - a[0]) * s + m[0] * d, a[1] + (b[1] - a[1]) * s + m[1] * d, z]; };
+    // Near a corner the section runs along the mitre, askew to the line: each point of it takes the heights of the
+    // line where it lies square off the line, so the top is 6 in over the paving beside it and not over the paving a
+    // few inches along (0.1 in out on a 3% drive). The section at a joint itself reads the corner, which both edges share.
+    const tx = (b[0] - a[0]) / length, ty = (b[1] - a[1]) / length;
+    const station = (s: number) => {
+      const m = dirAt(s), l = Math.hypot(m[0], m[1]) || 1, along = s > 0 && s < 1 ? (m[0] * tx + m[1] * ty) / length : 0;
+      const memo = new Map<number, CurbHeights>();
+      return profile(d => {
+        const t = Math.max(0, Math.min(1, s + along * d));
+        let h = memo.get(t);
+        if (!h) { h = at(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, m[0] / l, m[1] / l); memo.set(t, h); }
+        return h;
+      });
+    };
+    let left = station(0);
+    if (!closed && i === 0) cap((d, z) => p(0, d, z), left, Math.min(left[0]![1], left[left.length - 1]![1]));
+    for (let j = 0; j < div; j++) {
+      const l = j / div, r = (j + 1) / div, right = station(r);
+      for (let k = 1; k < left.length; k++) {
+        const [da, zla, ta] = left[k - 1]!, [db, zlb, tb] = left[k]!, zra = right[k - 1]![1], zrb = right[k]![1];
+        if (Math.abs(zlb - zla) < 1e-6 && Math.abs(zrb - zra) < 1e-6 && db - da < 1e-6) continue;
+        curb.quad(p(l, db, zlb), p(r, db, zrb), p(r, da, zra), p(l, da, zla), [tb, tb, ta, ta]);
+      }
+      left = right;
+    }
+    if (!closed && i === edges - 1) cap((d, z) => p(1, d, z), left, Math.min(left[0]![1], left[left.length - 1]![1]));
+  }
+  return curb.done();
+}
 
 /** Seat the street-end vertices of an existing driveway on the road crown.
  * This is a rendering join, not a change to the plan footprint or civil grading. */

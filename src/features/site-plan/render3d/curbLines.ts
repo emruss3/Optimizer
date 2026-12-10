@@ -184,3 +184,54 @@ export function planCurbLines(plan: CurbPlan): CurbLine[] {
 /** The length of a plan's curb lines, m. */
 export const curbLength = (lines: ReadonlyArray<Pick<CurbLine, 'path'>>): number =>
   lines.reduce((t, l) => t + l.path.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - l.path[i]![0], p[1] - l.path[i]![1]), 0), 0);
+
+/** The curb's top and back: this far behind its line, m (the section's 0.175 m, 7 in). */
+export const CURB_BACK_M = 0.175;
+/** The concrete gutter in front of it: this far into the paving, m (24 in). */
+export const GUTTER_M = 0.61;
+
+/**
+ * A curb line's points and, at each, the direction its section runs in, away from the paving: along the mitre at a
+ * corner, so the two edges' sections meet in one line, square to its edge at a hairpin and at a line's two ends (the
+ * rule the swept curb has kept since the wedge island at 451 Ponder Pl). The single ground mesh is cut on these and the
+ * curb is drawn on them, so the two meet edge for edge.
+ */
+export function curbFrame(path: ReadonlyArray<readonly number[]>): { pts: P[]; closed: boolean; out: P[]; mitre: Array<P | null> } | null {
+  const pts = path.map(p => [p[0] ?? 0, p[1] ?? 0] as P).filter((p, i, all) => !i || Math.hypot(p[0] - all[i - 1]![0], p[1] - all[i - 1]![1]) > 1e-4);
+  const closed = pts.length > 3 && Math.hypot(pts[0]![0] - pts[pts.length - 1]![0], pts[0]![1] - pts[pts.length - 1]![1]) < 1e-3;
+  if (closed) pts.pop();
+  const n = pts.length, edges = closed ? n : n - 1;
+  if (edges < 1) return null;
+  const out = Array.from({ length: edges }, (_, i) => {
+    const a = pts[i]!, b = pts[(i + 1) % n]!, length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [(b[1] - a[1]) / length, -(b[0] - a[0]) / length] as P;
+  });
+  const mitre = pts.map((_, i) => {
+    const before = closed || i > 0 ? out[(i + edges - 1) % edges] : undefined, after = closed || i < edges ? out[i % edges] : undefined;
+    if (!before || !after) return null;
+    const k = 1 + before[0] * after[0] + before[1] * after[1];
+    return k < 0.3 ? null : [(before[0] + after[0]) / k, (before[1] + after[1]) / k] as P;
+  });
+  return { pts, closed, out, mitre };
+}
+
+/**
+ * The strip between two offsets from a curb line (positive: away from the paving), one outline: the curb's own ground
+ * (0 to CURB_BACK_M) or its gutter (-GUTTER_M to 0). Each edge's piece runs between its two ends' section directions,
+ * so neighbouring pieces share an edge and join without a seam.
+ */
+export function curbStrip(path: ReadonlyArray<readonly number[]>, from: number, to: number): P[][][] {
+  const f = curbFrame(path);
+  if (!f) return [];
+  const { pts, closed, out, mitre } = f, n = pts.length, edges = closed ? n : n - 1;
+  const pieces: P[][][] = [];
+  for (let i = 0; i < edges; i++) {
+    const a = pts[i]!, b = pts[(i + 1) % n]!, ma = mitre[i] ?? out[i]!, mb = mitre[(i + 1) % n] ?? out[i]!;
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-3) continue;
+    const ring: P[] = [[a[0] + ma[0] * from, a[1] + ma[1] * from], [b[0] + mb[0] * from, b[1] + mb[1] * from], [b[0] + mb[0] * to, b[1] + mb[1] * to], [a[0] + ma[0] * to, a[1] + ma[1] * to]];
+    if (signedArea(ring) < 0) ring.reverse();
+    pieces.push([[...ring, ring[0]!]]);
+  }
+  if (pieces.length < 2) return pieces;
+  try { return polygonClipping.union(pieces[0]!, ...pieces.slice(1)) as P[][][]; } catch { return pieces; }
+}

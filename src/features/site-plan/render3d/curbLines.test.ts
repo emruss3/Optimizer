@@ -297,3 +297,65 @@ describe('the curb the takeoff prices', () => {
     }
   });
 });
+
+describe('curb and gutter on the single ground mesh', () => {
+  // the same plan: a subdivision street with a driveway off it; a parking court on a drive
+  const elements = [
+    el('lot-1', 'Lot 1', 'other', 0, 0, 55, 110),
+    el('street-1', 'Street', 'circulation', -10, -30, 200, 26),
+    el('pad-1', 'House 1 · provisional pad', 'building', 12, 25, 34, 40, { house: true, floors: 2, lotId: 'lot-1' }),
+    el('drive-1', 'Driveway', 'circulation', 30, -4, 12, 29, { kind: 'driveway', lotId: 'lot-1' }),
+    el('bay-1', 'Parking', 'parking-bay', 100, 30, 90, 18, { parkingSpaces: 10 }),
+    el('aisle-1', 'Drive aisle', 'circulation', 100, 6, 90, 24),
+    el('stub-1', 'Drive', 'circulation', 130, -4, 24, 10),
+  ];
+  // a survey that falls 3% toward the street, so the plan is graded and the mesh is used
+  const slope = (_x: number, y: number) => 0.03 * y;
+  const terrain = { heightAt: slope, outside: () => 0, zeroFt: 500, elevationFt: (x: number, y: number) => 500 + slope(x, y) / FT, source: 'test', samples: 1, rangeFt: [0, 1] as [number, number] };
+  const data = { ...buildMassingData(elements, {}), trees: [], terrain };
+
+  for (const look of ['Review', 'Rendering'] as const) {
+    it(`${look}: the curb's top stands 6 in over its paving's edge at every station, and its gutter is the paving's own ground`, () => {
+      const model = buildSiteModel(data, { keepParts: true, light: true, noContext: true, groundMesh: true, ...(look === 'Review' ? { review: true } : {}) });
+      try {
+        const mesh = model.groundMesh!.mesh, plan = model.grade!.terrain;
+        expect(mesh).toBeTruthy();
+        const solids = model.parts.filter(p => p.owner.startsWith('curb:')).map(p => p.geometry);
+        const rises: number[] = [];
+        for (const line of data.curbs) for (let i = 1; i < line.path.length; i++) {
+          const a = line.path[i - 1]!, b = line.path[i]!, length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (length < 1) continue;
+          const ux = (b[0] - a[0]) / length, uy = (b[1] - a[1]) / length;
+          // every station of the curb (0.5 m apart), short of the line's corners where the top turns
+          for (let s = 0.5; s < length - 0.4; s += 0.5) {
+            const x = a[0] + ux * s, y = a[1] + uy * s;
+            // the top 3 1/2 in behind the line; the paving's edge as the mesh draws it, 3/4 in inside
+            const top = surfaceAt(solids, x + uy * 0.09, y - ux * 0.09), edge = mesh.heightAt(x - uy * 0.02, y + ux * 0.02);
+            const step = plan.heightAt(x + uy * 0.02, y - ux * 0.02) - plan.heightAt(x - uy * 0.02, y + ux * 0.02);
+            // where the plan steps at the line by about a curb's height, the curb is that step; elsewhere 6 in
+            const want = step > 5.5 * IN && step < 8 * IN ? step : 6 * IN;
+            rises.push((top - edge - want) / IN);
+          }
+        }
+        expect(rises.length).toBeGreaterThan(300);
+        expect(Math.max(...rises.map(Math.abs)), 'curb top less its height over the paving edge, in').toBeLessThan(1 / 16);
+        // the gutter: a concrete finish of the mesh on every line, at the plan's own height (it lay 5/8 in over the paving)
+        const gutters = mesh.groups.filter(g => !g.face && g.owner.startsWith('curb:'));
+        expect(new Set(gutters.map(g => g.owner))).toEqual(new Set(data.curbs.map(c => `curb:${c.id}`)));
+        for (const g of gutters) for (let k = 0; k < g.position.length; k += 3) {
+          expect(Math.abs(g.position[k + 2]! - plan.heightAt(g.position[k]!, g.position[k + 1]!)) / IN).toBeLessThan(1 / 16);
+        }
+        // and no curb face lies within 1/4 in over the ground beside it, where it would flicker
+        let close = 0;
+        for (const g of solids) {
+          const p = g.getAttribute('position');
+          for (let i = 0; i + 2 < p.count; i += 3) {
+            const zs = [0, 1, 2].map(k => p.getZ(i + k) - mesh.heightAt(p.getX(i + k), p.getY(i + k)));
+            if (zs.every(z => z > 0.002 && z < 0.25 * IN)) close++;
+          }
+        }
+        expect(close).toBe(0);
+      } finally { model.dispose(); }
+    });
+  }
+});
