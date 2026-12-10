@@ -30,6 +30,9 @@ interface Row {
   sideReach: (side: number) => number | null;
 }
 
+/** The farthest a townhome's front walk runs straight to the pavement ahead of its door, m (about 100 ft). */
+export const TOWN_WALK_MAX_M = 30;
+
 /** The door end's ground story: a door to one side with a window beside it, a stoop and a walk. Returns where the door stands. */
 function entry(r: Row, o: { leaf: Mat; frame: Mat; win: WindowSpec; sidelight?: number; transom?: boolean; d?: number }): number {
   const { k, f, W } = r;
@@ -40,10 +43,13 @@ function entry(r: Row, o: { leaf: Mat; frame: Mat; win: WindowSpec; sidelight?: 
   if (W >= 5) k.windows(f.w, (doorS + 1.0 + W - 0.55) / 2, W >= 5.6 ? 2 : 1, 0.85, SLAB + 0.8, SLAB + 2.15, o.win, d);
   k.box(f.w, doorS - 0.8, doorS + 0.8, 0, 1.0, 0, SLAB, PORCH);
   k.box(f.w, doorS - 0.8, doorS + 0.8, 1.0, 1.32, 0, SLAB * 0.5, PORCH);
-  if (toPavement != null && toPavement > 1.55 && toPavement <= 12) {
+  // the walk runs from the stoop all the way to the pavement ahead, up to about 100 ft: a short stub and a path along the
+  // row stopped in the lawn short of the street's sidewalk (owner, 12-09, 451 Ponder Pl: "the steps from the house to the
+  // sidewalk don't touch")
+  if (toPavement != null && toPavement > 1.55 && toPavement <= TOWN_WALK_MAX_M) {
     k.approach(f.w, doorS, 1.32, toPavement, 1.14, SLAB * 0.5, 'walk', WALK, 0.31);
   }
-  else if (toPavement == null || toPavement > 12) {
+  else if (toPavement == null || toPavement > TOWN_WALK_MAX_M) {
     // No pavement lies ahead of the door: the home fronts a green or a mews. A walk runs out from the
     // stoop to a path along the front of the row. Each home lays its own stretch of that path, so a
     // row's stretches join, and an end home carries it on past its open side toward the lane there.
