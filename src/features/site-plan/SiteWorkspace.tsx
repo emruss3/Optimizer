@@ -126,7 +126,7 @@ import { StreetProfilePanel, buildStreetProfiles } from './ui/StreetProfile';
 import { reconcileUnitMix } from './ui/unitMixReconcile';
 import { FinancialsPanel } from './ui/FinancialsPanel';
 import { PlanFrontierCard } from './ui/PlanFrontierCard';
-import { fetchPlanFinancials, fetchPlanLandValue, financialsPlan, financialsReasonText, type Financials, type FinancialsOptions, type PlanLandValue } from './api/planFinancials';
+import { fetchPlanFinancials, financialsPlan, financialsReasonText, type Financials, type FinancialsOptions } from './api/planFinancials';
 import { housePricingTakeoff } from './housing/pricingTakeoff';
 import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, type LanesReference } from './housing/theLanesRoute';
 import {
@@ -182,7 +182,8 @@ import { ProjectHeader, ProjectTabsBar, ProjectContextRow, ProjectFooter, Overvi
 import { BUILD_SHA, BUILD_STAMP } from '../../lib/buildInfo';
 import { FinancialsV5 } from './finance/FinancialsV5';
 import { assessPlanFeasibility, conditionalPricing } from './api/planFeasibility';
-import { currentResult, designStateOf, pricingIdentity, takeoffGaps, type TakeoffSheet } from './api/designGate';
+import { designStateOf, pricingIdentity, takeoffGaps, type TakeoffSheet } from './api/designGate';
+import { usePlanPricing } from './api/usePlanPricing';
 import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
 import { baselineGap, pricingKey, readBaseline, sameSheet, writeBaseline, type FinancialsSheet, type ImpactBaseline } from './api/financialImpact';
@@ -669,6 +670,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // spot grades at the stations, the street profiles. Display and profiling
   // only — no generator reads it yet.
   const [topo, setTopo] = useState<ParcelTopo | null>(null);
+  // the parcel whose terrain request has answered, with terrain or without: a plan with no terrain is priced without a takeoff
+  const [topoAnswered, setTopoAnswered] = useState<number | null>(null);
   const [showTopo, setShowTopo] = useState(true);
   // the grading plan over the 2D drawing, from the same graded surface as the Grading view, the 3D and the pro forma (owner, 12-08)
   const [showGrading, setShowGrading] = useState(false);
@@ -3377,6 +3380,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     fetchParcelTopo(contextOgcFid).then(t => {
       if (cancelled) return;
       setTopo(t);
+      setTopoAnswered(contextOgcFid);
       // The engine blocks a re-fetch for 90 s after a real USGS failure and
       // retries 3DEP itself; a miss here usually succeeds a minute later
       // (engine handoff, 2026-11-09). One automatic retry, then the note stands.
@@ -4570,6 +4574,12 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     });
     return () => { live = false; };
   }, [dockTab, scene, topo, readDesignedStreets]);
+  // what the takeoff below is measured on, and the one it last finished for: pricing waits for the takeoff of the plan
+  // as it stands, so a plan is not priced without it and then again with it (tie-out 9: 1023 21st Ave N, $139.4M then $131.5M)
+  // a new token whenever one of the takeoff's inputs is new
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const takeoffBasis = useMemo(() => ({}), [scene, topo, sheetModelData, frontageLocal]);
+  const [takeoffMeasured, setTakeoffMeasured] = useState<object | null>(null);
   // Same gradeSite walls the 3D mesh draws → face SF for sitework retaining-wall construction
   useEffect(() => {
     if (!scene || !topo) { setRetainingWallTakeoffQty(null); setDrivewayScreen(null); setPedestrianPlan(null); return; }
@@ -4615,13 +4625,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         const site = siteQ && disturbedSf != null ? { ...siteQ, disturbed_sf: disturbedSf, ...plantingTakeoff(siteQ, disturbedSf, siteQ.footprint_sf ?? 0, siteQ.perimeter_ft ?? 0), pools } : siteQ;
         if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 || site ? { revision: scene.identity.planRevision ?? null, face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
           ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) } : null);
+        if (live) setTakeoffMeasured(takeoffBasis);
       } catch (err) {
         console.warn('[financials] retaining-wall takeoff from gradeSite failed', err);
-        if (live) { setRetainingWallTakeoffQty(null); setDrivewayScreen(null); setPedestrianPlan(null); }
+        if (live) { setRetainingWallTakeoffQty(null); setDrivewayScreen(null); setPedestrianPlan(null); setTakeoffMeasured(takeoffBasis); }
       }
     })();
     return () => { live = false; };
-  }, [scene, topo, sheetModelData, frontageLocal]);
+    // takeoffBasis changes exactly when scene, topo, sheetModelData or frontageLocal does
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [takeoffBasis]);
   // The proforma of the plan on the sheet (platform financials, 11-30): priced by the engine on request, again when the
   // options change; the plan's own count is the drawn one, the panel shows the financed count beside it
   const fitBasisKey=scene&&!seedViewOn&&!activeHome&&!apartmentBriefLoading
@@ -4662,7 +4675,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const rows = reconcileUnitMix(elements.filter(el => el.type === 'building'), metrics?.totalUnits).rows.filter(r => r.units > 0);
     return rows.length ? Object.fromEntries(rows.map(r => [r.type, r.units])) as Record<string, number> : null;
   }, [financialsSheet, elements, metrics]);
-  const [financials, setFinancials] = useState<{ status: 'idle' | 'loading' | 'done' | 'error'; data: Financials | null; error?: string | null; key?: string }>({ status: 'idle', data: null });
   const [financialsOpt, setFinancialsOpt] = useState<FinancialsOptions>({ hold_years: 5, refinance: true, use_market_stats: true });
   // Design-first (owner, 12-01): only a completed design is priced, and a result belongs to one revision. Two designs
   // with the same units and GSF but different geometry are different revisions, so they never share a result.
@@ -4671,43 +4683,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const takeoffMissing = draftMode ? ['verified design context'] : takeoffGaps(financialsSheet as TakeoffSheet | null);
   const designState = designStateOf({ hasTakeoff: !!financialsSheet, drawing: designDrawing, revision: planRevisionForPricing, gaps: takeoffMissing });
   const designReady = designState === 'ready';
-  const financialsKey = pricingIdentity({ ogcFid: contextOgcFid, revision: planRevisionForPricing, takeoff: financialsSheet, options: financialsOpt });
-  const financialsSeq = useRef(0);
-  const pricingRequest = useRef<{ key: string; controller: AbortController } | null>(null);
-  const activePricingKey = useRef<string | null>(null);
-  activePricingKey.current = designReady ? financialsKey : null;
-  const runFinancials = useCallback(() => {
-    pricingRequest.current?.controller.abort();
-    pricingRequest.current = null;
-    const plan = financialsSheet && designReady ? financialsPlan(financialsSheet) : null;
-    // dev only: the plan the pro forma is priced on (house inventory included), to check that edits reach it
-    if (import.meta.env.DEV) (window as unknown as { __proformaPlan?: unknown }).__proformaPlan = plan;
-    // no completed design (or no units and GSF in it): nothing is priced and no request is made
-    if (contextOgcFid == null || !plan) { ++financialsSeq.current; setFinancials({ status: 'done', data: { available: false, reason: 'plan_required' }, key: financialsKey }); return; }
-    const seq = ++financialsSeq.current, key = financialsKey;
-    const controller = new AbortController();
-    pricingRequest.current = { key, controller };
-    setFinancials({ status: 'loading', data: null, key });
-    fetchPlanFinancials(contextOgcFid, plan, financialsOpt, undefined, controller.signal)
-      .then(data => {
-        if (seq !== financialsSeq.current || activePricingKey.current !== key) return;
-        mark('design-pricing-settled', { revision: planRevisionForPricing, state: data.available ? 'ready' : 'unavailable' });
-        setFinancials({ status: 'done', data, key });
-      })
-      .catch(err => {
-        if (!controller.signal.aborted && seq === financialsSeq.current && activePricingKey.current === key) setFinancials({ status: 'error', data: null, error: String(err), key });
-      })
-      .finally(() => { if (pricingRequest.current?.controller === controller) pricingRequest.current = null; });
-  }, [contextOgcFid, financialsSheet, financialsOpt, financialsKey, designReady, planRevisionForPricing]);
-  useEffect(() => () => {
-    if (pricingRequest.current?.key === financialsKey) pricingRequest.current.controller.abort();
-  }, [financialsKey, designReady]);
-  useEffect(() => {
-    if (!designReady) {
-      ++financialsSeq.current;
-      setFinancials(prev => prev.status === 'loading' ? { status: 'idle', data: null } : prev);
-    }
-  }, [designReady]);
   financialsSheetRef.current = financialsSheet as FinancialsSheet | null;
   // Priced when someone is looking at the figures: the dock's Financials tab, the Financials or Overview tab, or the
   // Financial impact card beside the plan. Again when the plan or the options change while they are shown, once the
@@ -4717,32 +4692,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Financials have it ready (owner, 12-01: "kick off the render and financials once the site planner completes")
   const planSettled = !!financialsSheet && !isGenerating && !isGeneratingLots && !plannerLoading;
   const pricingWanted = designReady && ((dockOpen && dockTab === 'financials') || projectTab === 'financials' || projectTab === 'overview' || impactShown || planSettled);
-  // the result any surface may show: priced for this exact design revision and these options, else nothing
-  const financialsCurrent = currentResult(financials, financialsKey, designState, pricingWanted);
-  useEffect(() => {
-    const pending = pricingRequest.current;
-    const interrupted = financials.status === 'loading' && (pending?.key !== financialsKey || pending.controller.signal.aborted);
-    if (!pricingWanted || (financials.key === financialsKey && !interrupted)) return;
-    // the first look prices at once; a change while shown waits for the edits to settle
-    const t = setTimeout(runFinancials, financials.status === 'idle' ? 0 : 900);
-    return () => clearTimeout(t);
-  }, [pricingWanted, financialsKey, financials.key, financials.status, runFinancials]);
-  // the land values (supported land price, downside land value, last sale), solved once the plan is priced, under the
-  // same options; a result for an older plan or options is dropped
-  const [landValue, setLandValue] = useState<{ key: string; status: 'loading' | 'done'; data: PlanLandValue | null } | null>(null);
-  useEffect(() => {
-    if (!designReady || financials.status !== 'done' || financials.key !== financialsKey || !financials.data?.available) return;
-    const plan = financialsSheet ? financialsPlan(financialsSheet) : null;
-    if (!plan || contextOgcFid == null) return;
-    const key = financialsKey;
-    const controller = new AbortController();
-    setLandValue({ key, status: 'loading', data: null });
-    fetchPlanLandValue(contextOgcFid, plan, financialsOpt, financials.data.house_pricing, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setLandValue({ key, status: 'done', data }); })
-      .catch(err => { if (!controller.signal.aborted) setLandValue({ key, status: 'done', data: { available: false, reason: String(err) } }); });
-    return () => controller.abort();
-  }, [designReady, financials.status, financials.key, financials.data, financialsKey, financialsSheet, contextOgcFid, financialsOpt]);
-  const landState = designReady && financials.status === 'done' && landValue?.key === financialsKey ? landValue : null;
+  // Priced once, when the plan is final and its takeoff is in (site audit 12-10, tie-out 9: "One parcel open prices the
+  // plan up to nine times, including a superseded plan"): 2400 W Heiman's first 10-home layout was priced while the
+  // engine was still comparing layouts, and its 43-lot plan before its homes and its takeoff were on it
+  const homesPending = starterReport?.parcel === parcelIdStr && (!!starterReport.pending
+    || (!!starterReport.skipped?.includes('height limit') && !homeHistory && heightStories?.fid !== contextOgcFid));
+  const takeoffReady = !scene || (topo ? takeoffMeasured === takeoffBasis : topoAnswered === contextOgcFid);
+  const { financials, financialsKey, financialsCurrent, runFinancials, landState } = usePlanPricing({
+    ogcFid: contextOgcFid, revision: planRevisionForPricing, sheet: financialsSheet, options: financialsOpt,
+    designState, wanted: pricingWanted, planFinal: !engineWorkNow && !homesPending, takeoffReady,
+  });
   // the result the impact card and Overview may show: only one that belongs to the plan on the sheet now
   // One financial answer (audit db04c14): the detailed model the Financials tab runs, computed here on the same
   // database inputs and the same case edits, feeds Overview and the Financial impact panel too
