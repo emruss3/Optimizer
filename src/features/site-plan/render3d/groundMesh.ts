@@ -12,7 +12,7 @@
 //      exactly the difference. That face is the curb face, the wall face or the pad edge. Nothing is lifted.
 //
 // It has no three.js and no DOM in it: it takes functions and rings and returns typed arrays, so it can run in a
-// worker. Nothing in the scene uses it yet.
+// worker. The scene (siteScene.ts) draws its ground with it when groundMeshOn is set; regions come from groundRegions.ts.
 
 /** A finish of the ground: a plan element's outline and what a piece inside it looks like. */
 export interface GroundRegion {
@@ -46,9 +46,11 @@ export interface GroundRegion {
 
 /** A line the ground is cut on that is not the edge of a finish. */
 export interface GroundLine {
-  /** crease: the plan bends here (a street's centre line). wall: the plan steps here, and each side's height is read
-   *  20 in off the line, which is where the grading found the wall from. */
-  kind: 'crease' | 'wall';
+  /** crease: the plan bends here and does not step (a street's crown): every piece round a point takes the plan at the
+   *  point itself. edge: the plan may bend or step here (the ring a pad was levelled on): each side takes its own
+   *  reading, as on the edge of a finish, and a face spans the difference where there is one. wall: the plan steps
+   *  here, and each side's height is read 20 in off the line, which is where the grading found the wall from. */
+  kind: 'crease' | 'edge' | 'wall';
   path: number[][];
   /** a wall's face: 'retaining:<n>' */
   owner?: string;
@@ -214,7 +216,8 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     RB[n * 4] = x0; RB[n * 4 + 1] = x1; RB[n * 4 + 2] = y0; RB[n * 4 + 3] = y1;
     for (const ring of r.rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) seg(ring[j]![0]!, ring[j]![1]!, ring[i]![0]!, ring[i]![1]!, -1, n);
   });
-  lines.forEach((l, n) => { for (let i = 1; i < l.path.length; i++) seg(l.path[i - 1]![0]!, l.path[i - 1]![1]!, l.path[i]![0]!, l.path[i]![1]!, l.kind === 'wall' ? n : -1, -1); });
+  // (a line's segments carry region -1 for a crease and -2 for an edge: neither is the outline of a finish)
+  lines.forEach((l, n) => { for (let i = 1; i < l.path.length; i++) seg(l.path[i - 1]![0]!, l.path[i - 1]![1]!, l.path[i]![0]!, l.path[i]![1]!, l.kind === 'wall' ? n : -1, l.kind === 'edge' ? -2 : -1); });
   const NS = sx0.length;
   const SX0 = Float64Array.from(sx0), SY0 = Float64Array.from(sy0), SX1 = Float64Array.from(sx1), SY1 = Float64Array.from(sy1);
   const holds = (n: number, x: number, y: number): boolean => {
@@ -224,11 +227,13 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     for (let h = 1; h < rg.length; h++) if (inRing(x, y, rg[h]!)) return false;
     return true;
   };
-  /** the highest paved region above `under` whose outline passes within 3/8 in of a point */
+  /** The highest paved region above `under` whose outline passes within 3/8 in of a point. Never one something else
+   *  draws: that code draws its own outline and no more, so a thread handed to it would be left open (1023 21st Ave N,
+   *  beside its frontage walk). */
   const pavedBeside = (x: number, y: number, under: number): number => {
     for (let n = 0; n < (under < 0 ? NR : under); n++) {
       const r = regions[n]!.r;
-      if (!r.paved || x < RB[n * 4]! - SLIVER_M || x > RB[n * 4 + 1]! + SLIVER_M || y < RB[n * 4 + 2]! - SLIVER_M || y > RB[n * 4 + 3]! + SLIVER_M) continue;
+      if (!r.paved || r.emit === false || x < RB[n * 4]! - SLIVER_M || x > RB[n * 4 + 1]! + SLIVER_M || y < RB[n * 4 + 2]! - SLIVER_M || y > RB[n * 4 + 3]! + SLIVER_M) continue;
       for (const ring of r.rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
         if (distToSeg(x, y, ring[j]![0]!, ring[j]![1]!, ring[i]![0]!, ring[i]![1]!) <= SLIVER_M) return n;
       }
@@ -415,7 +420,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     for (const s of mine) {
       seen[s] = 0;
       if (sWall[s]! >= 0) (cellWalls[l] ??= []).push(s);
-      else if (sRegion[s]! < 0) cellCreases[l] = mine;
+      else if (sRegion[s] === -1) cellCreases[l] = mine;
       const ax = SX0[s]!, ay = SY0[s]!, bx = SX1[s]!, by = SY1[s]!, dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
       const nx = -dy / len, ny = dx / len;
       const next: number[][] = [];
@@ -622,7 +627,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       if (creases) {
         // on a crease the plan bends and does not step: every piece round the point takes the plan at the point itself
         let on = false, other = false;
-        for (const s of creases) if (distToSeg(x, y, SX0[s]!, SY0[s]!, SX1[s]!, SY1[s]!) < SNAP_M) { if (sRegion[s]! < 0) on = true; else other = true; }
+        for (const s of creases) if (distToSeg(x, y, SX0[s]!, SY0[s]!, SX1[s]!, SY1[s]!) < SNAP_M) { if (sRegion[s] === -1) on = true; else other = true; }
         if (on && !other) {
           let h = atPoint.get(v);
           if (h === undefined) { h = read(x, y); atPoint.set(v, h); }

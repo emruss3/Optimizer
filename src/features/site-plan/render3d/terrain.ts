@@ -1244,6 +1244,25 @@ export function gradeDesigned(
     }
     return { ring: r, box, z: (x: number, y: number) => zA + (zB - zA) * Math.max(0, Math.min(1, ((x - cx) * ux + (y - cy) * uy - sStart) / len)) };
   });
+  // Inside a driveway, between the pavement edge and the walk's near edge (the back of the planting strip), the level
+  // the apron ramps along: the gutter at the pavement edge to the walk's own top at its edge. With no walk between the
+  // point and the back of the verge the apron runs the verge's width, to where the driveway's ramp starts. Null outside a
+  // driveway, and behind a walk.
+  const driveApron = (x: number, y: number, gutter: number, dOut: number): number | null => {
+    if (dOut < 0 || !ramps.some(d => x >= d.box[0] && x <= d.box[1] && y >= d.box[2] && y <= d.box[3] && within(x, y, d.ring))) return null;
+    let back = std.verge.widthM, top = gutter + std.curbM + std.verge.slope * std.verge.widthM;
+    for (const w of finishedWalks) {
+      const q = w.near(x, y);
+      if (!q) continue;
+      const gap = q.distanceM - w.widthM / 2;
+      if (gap <= 0) continue;
+      // behind a walk the driveway is already past the curb: the verge and the walk's tie-in hold there, as before
+      if (street(q.at[0], q.at[1]).dOut <= dOut) return null;
+      // a walk ahead of the point (farther from the street) inside the verge: the apron ends at its near edge
+      if (dOut + gap <= back) { back = dOut + gap; top = q.z; }
+    }
+    return gutter + (top - gutter) * Math.min(1, dOut / Math.max(back, 1e-6));
+  };
   const designed = (x: number, y: number): number => {
     const e = ground(x, y);
     const st = street(x, y);
@@ -1257,11 +1276,18 @@ export function gradeDesigned(
       const b = bboxes[i]!;
       if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, buildings[i]!.ring)) return level[i]!;
     }
-    // the curb, the sidewalk and the planting strip hold their grade through every driveway that crosses them; a
-    // public sidewalk ramps through a corner where the street's level jumps from one leg to the other
+    // the sidewalk holds its grade through every driveway that crosses it; a public sidewalk ramps through a corner
+    // where the street's level jumps from one leg to the other
     const through = finishedWalks.length ? walkGround(finishedWalks, x, y, NaN, false) : NaN;
     if (Number.isFinite(through)) return through;
-    if (ns && st.dOut <= std.verge.widthM) return walkGround(finishedWalks, x, y, verge(ns, st.dOut)!, true);
+    if (ns && st.dOut <= std.verge.widthM) {
+      // the curb is dropped at a driveway: from the gutter the apron ramps across the planting strip up to the walk. The
+      // plan carried the 6 in curb and the strip through every driveway, a 6 1/2 in step at each driveway mouth that the
+      // 3D hid by lifting the drive (owner, 12-10: "If the grading plan doesn't align with somethign, we need to fix it")
+      const apron = driveApron(x, y, ns.z, st.dOut);
+      if (apron != null) return apron;
+      return walkGround(finishedWalks, x, y, verge(ns, st.dOut)!, true);
+    }
     for (const d of ramps) {
       const b = d.box;
       if (d.z && x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3] && within(x, y, d.ring)) return d.z(x, y);

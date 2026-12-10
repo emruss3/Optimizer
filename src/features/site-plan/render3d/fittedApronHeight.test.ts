@@ -115,3 +115,31 @@ it('ends a provisional house\'s garage apron and front walk at the driveway\'s o
     }
   } finally { model.dispose(); }
 });
+
+it('on the single ground mesh ends the garage apron and front walk on the drawn top of the driveway they meet', () => {
+  const elements = [
+    rect('sfv1-lot-1', 'Lot 1', 'other', 0, 0, 55, 110),
+    rect('sfv1-street-1', 'Street', 'circulation', -10, -30, 75, 26),
+    rect('sfv1-pad-1', 'House 1 · provisional pad', 'building', 12, 25, 34, 40, { house: true, floors: 2, lotId: 'sfv1-lot-1' }),
+    rect('sfv1-drive-1', 'Driveway', 'circulation', 30, -4, 12, 29, { kind: 'driveway', lotId: 'sfv1-lot-1' }),
+  ];
+  const base = buildMassingData(elements, {});
+  // a survey that falls 3% toward the street, so the plan is graded and the mesh is used
+  const slope = (_x: number, y: number) => 0.03 * y;
+  const terrain = { heightAt: slope, outside: () => 0, zeroFt: 500, elevationFt: (x: number, y: number) => 500 + slope(x, y) / 0.3048, source: 'test', samples: 1, rangeFt: [0, 1] as [number, number] };
+  const data = { ...base, authoredHomes: ['sfv1-pad-9'], trees: [], terrain };
+  const model = buildSiteModel(data, { keepParts: true, light: true, groundMesh: true });
+  try {
+    expect(model.groundMesh).toBeTruthy();
+    const mine = model.ground.approaches.filter(a => a.building === 'sfv1-pad-1');
+    expect(mine.map(a => a.kind).sort()).toEqual(['apron', 'walk']);
+    for (const a of mine) {
+      const [x, y, z] = a.connection as [number, number, number];
+      const [tx, ty] = a.threshold;
+      const l = Math.hypot(x - tx, y - ty), bx = x + (x - tx) / l * 0.05, by = y + (y - ty) / l * 0.05;
+      // no quarter-inch house paving over a lowered ground: the drive is the plan, and the slab ends on it
+      if (model.groundMesh!.regions[model.groundMesh!.mesh.finishAt(bx, by)]?.paved) expect(Math.abs(z - model.groundAt(bx, by))).toBeLessThan(0.0254 / 16);
+      else expect(Math.abs(z - model.groundAt(x, y))).toBeLessThan(0.0254 / 16);
+    }
+  } finally { model.dispose(); }
+});

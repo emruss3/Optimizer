@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildGroundMesh, type GroundMesh, type GroundRegion } from './groundMesh';
+import { buildGroundMesh, type GroundGroup, type GroundMesh, type GroundRegion } from './groundMesh';
+import { openTopEdges } from './groundMeshEdges';
 
 const IN = 0.0254;
 const GREEN = [90, 140, 70, 255], GREY = [120, 120, 120, 255];
@@ -160,6 +161,17 @@ describe('one ground mesh cut from the grading plan (owner, 12-10: "the grading 
     expect(Math.abs(topArea(mesh) / windowArea(mesh) - 1)).toBeLessThan(1e-6);
   });
 
+  it('a thread of ground beside a region something else draws is drawn, not handed to that region and left open', () => {
+    // a graded walk (cut out: its own triangles are drawn) 1/2 in from a driveway: the thread between them is not the
+    // walk's to draw, and must not be left empty (1023 21st Ave N: a gap 1/8 in wide beside its frontage walk)
+    const gap = 0.5 * IN;
+    const walk = { ...paving('walk', rect(10.2, 10.2, 20, 30.4)), owner: 'graded-walk:1', priority: 80, emit: false };
+    const mesh = buildGroundMesh(() => 0, [lawn(rect(-10, -10, 80, 80)), walk, paving('drive', rect(20 + gap, 10.2, 30.4, 30.4))], [], WINDOW);
+    expect(mesh.finishAt(20 + gap / 2, 20)).not.toBe(1);
+    expect(Math.abs(topArea(mesh) - (windowArea(mesh) - 9.8 * 20.2))).toBeLessThan(1e-4);
+    expect(mesh.stats.openEdges).toBe(0);
+  });
+
   it('outlines a hair apart, or bent a hair, leave no slit and no hole', () => {
     // one lot line drawn twice 0.03 mm apart, the second with a point a hair off the line half way along, as plan
     // elements arrive; and a third outline whose corner lands on a lattice point
@@ -191,8 +203,34 @@ describe('one ground mesh cut from the grading plan (owner, 12-10: "the grading 
       const mesh = buildGroundMesh(rolling, regions, [], WINDOW);
       expect(mesh.stats.openEdges).toBe(0);
       expect(slits(mesh), `layout ${s}`).toBe(0);
+      const edges = openTopEdges(mesh);
+      expect(edges.open, `layout ${s}: ${edges.examples.join('; ')}`).toBe(0);
       expect(Math.abs(topArea(mesh) / windowArea(mesh) - 1)).toBeLessThan(1e-6);
     }
+  });
+
+  it('the edge check sees a slit between two tops that share an edge in plan, and is satisfied by a face that spans it', () => {
+    // Two squares side by side, the east one 4 in higher along the edge they share. In plan nothing is open, so the
+    // mesh's own count of open edges would be 0: only the heights show the slit.
+    const group = (face: boolean, xyz: number[], index: number[]): GroundGroup => ({ owner: 'site', slot: 'grass|flat', color: GREEN, face,
+      position: Float32Array.from(xyz), normal: new Float32Array(xyz.length), uv: new Float32Array((xyz.length / 3) * 2), index: Uint32Array.from(index) });
+    const h = 4 * IN;
+    const west = group(false, [0, 0, 0, 4, 0, 0, 4, 4, 0, 0, 4, 0], [0, 1, 2, 0, 2, 3]);
+    const east = group(false, [4, 0, h, 8, 0, h, 8, 4, h, 4, 4, h], [0, 1, 2, 0, 2, 3]);
+    const riser = group(true, [4, 0, 0, 4, 4, 0, 4, 4, h, 4, 0, h], [0, 1, 2, 0, 2, 3]);
+    const half = group(true, [4, 0, 0, 4, 4, 0, 4, 4, h / 2, 4, 0, h / 2], [0, 1, 2, 0, 2, 3]);
+    const as = (groups: GroundGroup[]): GroundMesh => ({ groups, window: [0, 8, 0, 4] } as unknown as GroundMesh);
+    const slit = openTopEdges(as([west, east]));
+    expect(slit.open).toBe(2);                       // the shared edge, once from each side
+    expect(slit.worstIn).toBeCloseTo(4, 1);
+    expect(slit.openFt).toBeCloseTo(2 * 4 / 0.3048, 0);
+    expect(openTopEdges(as([west, east, riser])).open).toBe(0);
+    // a face that covers only the lower half leaves the upper 2 in open
+    const part = openTopEdges(as([west, east, half]));
+    expect(part.open).toBeGreaterThan(0);
+    expect(part.worstIn).toBeCloseTo(2, 1);
+    // and a top with nothing beside it, away from the window's border, is a hole
+    expect(openTopEdges({ groups: [west], window: [0, 8, 0, 4] } as unknown as GroundMesh).open).toBe(1);
   });
 
   it('a wall line draws the step the plan has beside it, as the wall\'s own face', () => {
@@ -217,6 +255,39 @@ describe('one ground mesh cut from the grading plan (owner, 12-10: "the grading 
     const worst = (m: GroundMesh) => { let w = 0; for (let k = 0; k < 400; k++) { const x = 28 + ((k * 0.0137) % 5), y = 1 + ((k * 3.77) % 62); w = Math.max(w, Math.abs(m.heightAt(x, y) - ridge(x))); } return w; };
     expect(worst(loose)).toBeGreaterThan(1 * IN);
     expect(worst(creased)).toBeLessThan(IN / 16);
+    expect(creased.stats.faceTriangles).toBe(0);
+  });
+
+  it('an edge line (the ring a pad was levelled on) draws a step there as a face and a bend there as one height', () => {
+    // a pad tied in at 3:1 on three sides of its ring (a bend, no step) and 4 in over the ground south of it (a garage
+    // over its drive); the ground south of the pad's line steps 4 in all along it
+    const ring = [[20.3, 12.6], [40.3, 12.6], [40.3, 32.6], [20.3, 32.6], [20.3, 12.6]];
+    const inPad = (x: number, y: number) => x >= 20.3 && x <= 40.3 && y >= 12.6 && y <= 32.6;
+    const padded = (x: number, y: number) => inPad(x, y) ? 1 : 1 - (y < 12.6 ? 4 * IN : 0) - Math.max(0, Math.abs(x - 30.3) - 10, Math.abs(y - 22.6) - 10) / 3;
+    const lines = [{ kind: 'edge' as const, path: ring }, { kind: 'edge' as const, path: [[-5, 12.6], [20.3, 12.6]] }, { kind: 'edge' as const, path: [[40.3, 12.6], [70, 12.6]] }];
+    const mesh = buildGroundMesh(padded, [lawn(rect(-10, -10, 80, 80))], lines, WINDOW);
+    // no top stands steeper than 60 degrees: read as one height at the ring the step was a ramp under an inch wide
+    for (const t of triangles(mesh)) if (!t.face) {
+      const ux = t.x[1]! - t.x[0]!, uy = t.y[1]! - t.y[0]!, uz = t.z[1]! - t.z[0]!, vx = t.x[2]! - t.x[0]!, vy = t.y[2]! - t.y[0]!, vz = t.z[2]! - t.z[0]!;
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      expect(Math.abs(nz) / Math.hypot(nx, ny, nz)).toBeGreaterThan(0.5);
+    }
+    const faces = triangles(mesh).filter(t => t.face);
+    expect(faces.length).toBeGreaterThan(0);
+    // every face stands on the pad's south line, and is the 4 in step and no more (the bend on the other sides is none)
+    for (const t of faces) {
+      expect(Math.max(...t.y) - Math.min(...t.y)).toBeLessThan(1e-6);
+      expect(t.y[0]).toBeCloseTo(12.6, 5);
+    }
+    expect(mesh.stats.steps).toHaveLength(1);
+    // (a side is read 3/4 in off the line: on the 3:1 slope beside the pad that is up to 1/4 in more)
+    expect(mesh.stats.steps[0]!.maxIn).toBeGreaterThan(3.95);
+    expect(mesh.stats.steps[0]!.maxIn).toBeLessThan(4.3);
+    expect(mesh.stats.steps[0]!.lengthFt).toBeCloseTo((WINDOW[1] - WINDOW[0]) / 0.3048, 0);
+    expect(mesh.stats.openEdges).toBe(0);
+    expect(openTopEdges(mesh).open).toBe(0);
+    // as a crease the same ring takes one height at each point, and the 4 in drop becomes a sliver of slope
+    const creased = buildGroundMesh(padded, [lawn(rect(-10, -10, 80, 80))], lines.map(l => ({ ...l, kind: 'crease' as const })), WINDOW);
     expect(creased.stats.faceTriangles).toBe(0);
   });
 

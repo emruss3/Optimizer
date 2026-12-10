@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { makeTerrain, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, ENTRY_RISE_FT, retainingWallTakeoff, ringEdgeDistance, RING_DISTANCE_EXACT_M, sidewalkRamps, SIDEWALK_RAMP_GRADE, within, type Terrain, SLOPE_AWAY_M } from './terrain';
+import { makeTerrain, gradeDesigned, drape, latticeHeight, EASE_M, gradeMassingSite, gradeSite, gradedEarthwork, GRADE_MAX, TIE_IN_RUN, ENTRY_RISE_FT, retainingWallTakeoff, ringEdgeDistance, RING_DISTANCE_EXACT_M, sidewalkRamps, SIDEWALK_RAMP_GRADE, within, type Terrain, SLOPE_AWAY_M } from './terrain';
 import type { MassingData } from '../ui/massingData';
 import { FT } from './shots';
 import type { ParcelTopo } from '../api/parcelTopo';
@@ -417,5 +417,41 @@ describe('no steps on a public sidewalk (owner, 12-09: "You can\'t have steps on
     const bend = (x: number) => (x < 20 ? 0.08 * x : 1.6 + 0.01 * (x - 20));
     const fix = sidewalkRamps(walk, x => bend(x));
     for (let x = 0; x <= 40; x += 0.5) expect(fix(x, 0)).toBe(0);
+  });
+});
+
+describe('a driveway mouth is a dropped curb and an apron, not a 6 in step (owner, 12-10: "If the grading plan doesn\'t align with somethign, we need to fix it")', () => {
+  const IN = 0.0254;
+  const gentle = { heightAt: (x: number, y: number) => 0.02 * x + 0.01 * y, outside: () => 0, zeroFt: 500, elevationFt: (x: number, y: number) => 500 + (0.02 * x + 0.01 * y) / FT, source: 'test', samples: 100 } as unknown as Terrain;
+  // a 30 ft street along y = 0 (its pavement edge at y = -4.572), a 6 ft planting strip, then a 5 ft walk; a house set
+  // back on the south side and its 13 ft driveway from the pavement edge to the house
+  const edge = -4.572, walkY = edge - 6 * FT - 2.5 * FT;
+  const street = [[[0, edge], [200, edge], [200, -edge], [0, -edge]] as Array<[number, number]>];
+  const house = { id: 'h1', ring: [[90, -24], [104, -24], [104, -14], [90, -14]] as Array<[number, number]> };
+  const drive = [[95, edge], [99, edge], [99, -14], [95, -14]] as Array<[number, number]>;
+  const walks = [{ id: 'w', path: [[0, walkY], [200, walkY]] as Array<[number, number]>, half: 2.5 * FT }];
+  const lines = [{ id: 's', line: [[0, 0], [200, 0]] as Array<[number, number]> }];
+  const g = gradeDesigned(gentle, [house], street, [], lines, undefined, undefined, [drive], undefined, 0, [], walks);
+  const g0 = gradeDesigned(gentle, [house], street, [], lines, undefined, undefined, [], undefined, 0, [], walks);
+  const h = (x: number, y: number) => g.terrain.heightAt(x, y), h0 = (x: number, y: number) => g0.terrain.heightAt(x, y);
+
+  it('steps under 1 in from the street onto the driveway across its mouth', () => {
+    for (const x of [95.5, 97, 98.5]) expect(Math.abs(h(x, edge - 0.01) - h(x, edge + 0.01))).toBeLessThan(1 * IN);
+  });
+  it('ramps across the planting strip to the walk, which holds its grade', () => {
+    const walkEdge = walkY + 2.5 * FT;
+    expect(Math.abs(h(97, walkEdge - 0.02) - h(97, walkEdge + 0.02))).toBeLessThan(0.25 * IN);
+    // the walk keeps the level it has with no driveway, and so does the verge behind it, where the driveway is already
+    // past the curb
+    for (const y of [walkY, walkY - 2.5 * FT - 0.3, walkY - 2.5 * FT - 1]) expect(Math.abs(h(97, y) - h0(97, y))).toBeLessThan(IN / 16);
+    // a steady rise across the strip, no steeper than the curb height over the strip
+    let prev = h(97, edge - 0.01);
+    for (let y = edge - 0.2; y > walkEdge; y -= 0.2) { const z = h(97, y); expect(z).toBeGreaterThanOrEqual(prev - 1e-6); prev = z; }
+  });
+  it('beside the driveway the curb still stands 6 in or more', () => {
+    for (const x of [80, 92, 102]) {
+      expect(h(x, edge - 0.01) - h(x, edge + 0.01)).toBeGreaterThan(5.5 * IN);
+      for (const y of [edge - 0.01, edge - 1, walkY]) expect(Math.abs(h(x, y) - h0(x, y))).toBeLessThan(IN / 16);
+    }
   });
 });
