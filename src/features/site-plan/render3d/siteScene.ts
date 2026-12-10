@@ -1589,8 +1589,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       put('concrete|solid', planCurb(c.path, pavedAt, finish ? { road: 0, back: GROUND.parcelLawn } : {}), [206, 198, 183, 255], false, undefined, false, finish);
     }
     else if (!opts.review && !c.guideOnly) put('concrete|flat', ribbon(c.path, 0.2, 0.36), [226, 223, 214, 255]);
-    // the access is a labelled overlay of the review view only, never part of the rendering
-    if (opts.review || opts.planLines) put('plain|flat', ribbon(c.path, 0.45, 0.43), [234, 138, 30, 255]);
+    // no orange access overlay in 3D (owner, 12-09, 1023 21st Ave N: "We don't need the orange or blue in the 3d view"):
+    // the curbs themselves show the access; the 2D plan carries the access outline
   }
   if (opts.flatDisplayGround && opts.displayStreetFinish && real) {
     owner = 'display:curb';
@@ -1598,8 +1598,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     owner = 'display:walk-joints';
     for (const ring of opts.displayStreetFinish.joints) put('plain|flat', turfSheet(ring, 0.1015), [123, 119, 110, 255]);
   }
-  // and the parcel line and the buildable envelope are drawn on the ground
-  if (opts.review || opts.planLines) for (const g of data.groundPaths) put('plain|flat', ribbon(g.path, Math.max(0.5, g.widthM * 1.1), 0.42), g.color);
+  // the parcel line (and a missing street connection) on the ground; no blue buildable envelope in 3D (owner, 12-09), the
+  // 2D plan carries it
+  if (opts.review || opts.planLines) for (const g of data.groundPaths) if (!g.envelope) put('plain|flat', ribbon(g.path, Math.max(0.5, g.widthM * 1.1), 0.42), g.color);
   owner = 'stripes';
   for (const s of data.stripes) put('plain|flat', ribbon(s.path, 0.12, courtAt ? .008 : GROUND.stripe), [244, 244, 240, 255], false, undefined, false, courtAt);
 

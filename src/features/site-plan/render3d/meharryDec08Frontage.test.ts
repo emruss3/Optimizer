@@ -25,7 +25,8 @@ it('runs the shared frontage and parking rules on the 35 home Meharry capture wi
   const apron=grade.frontage?.drives[0];
   expect(apron,'a mapped public apron on the newer drawing').toBeDefined();
   expect(apron?.maxGrade).toBeLessThan(.12);
-  expect(report.pavingDatumShiftFt).toBeCloseTo(-5.7,1);
+  // -5.7 ft on the survey-draped street; -5.5 ft once the mapped streets stand on a graded profile (streetGrading, 12-09)
+  expect(report.pavingDatumShiftFt).toBeCloseTo(-5.5,1);
   expect(report.pads).toBeDefined();
   expect(report.earthwork.cutCy).toBeGreaterThan(report.earthwork.fillCy);
   expect(report.drives[0]?.basis).toBe('mapped-frontage');

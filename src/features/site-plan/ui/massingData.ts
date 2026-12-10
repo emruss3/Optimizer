@@ -153,7 +153,7 @@ export function buildMassingData(
 ): {
   polygons: MassingPolygon[];
   extent: number;
-  groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number }>;
+  groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number; envelope?: true }>;
   contextPolygons: MassingPolygon[];
   /** Street-tree positions in the same centred local frame */
   trees: Array<{ position: [number, number]; radiusM?: number }>;
@@ -260,7 +260,7 @@ export function buildMassingData(
   };
 
   const homeRenderById = new Map(drawable.filter(el => el.type === 'building').map(el => [el.id, resolveHomeRender(el.properties)]));
-  const polygons: MassingPolygon[] = drawable
+  const planPolygons: MassingPolygon[] = drawable
     .filter(el => poolById.get(el.id)?.support !== 'unresolved')
     .map(el => {
     const hazard = el.properties?.hazardKind;
@@ -299,15 +299,37 @@ export function buildMassingData(
         : el.name ?? el.id,
     };
   });
+  // Paving wins over a green it overlaps. The parking-field redraw can lay bays and aisles over ground the drafter left as
+  // common green without trimming the green (468 Ponder Pl, 12-09: 21,856 of 31,866 SF of green on pavement), and the
+  // model drew grass over the asphalt (owner: "you have asphalt ontop of grass areas"). The green keeps what the paving leaves.
+  const polygons: MassingPolygon[] = (() => {
+    const paving = planPolygons.filter(q => !q.building && q.kind != null && ['drive', 'parking', 'parking-bay', 'parking-aisle', 'circulation'].includes(q.kind));
+    if (!paving.length) return planPolygons;
+    const flat = (rings: number[][][]) => rings.map(r => r.map(v => [v[0] ?? 0, v[1] ?? 0] as [number, number]));
+    const bbox = (rings: number[][][]) => { const r = rings[0] ?? []; const xs = r.map(v => v[0] ?? 0), ys = r.map(v => v[1] ?? 0); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+    const boxes = paving.map(q => ({ q, b: bbox(q.polygon) }));
+    return planPolygons.flatMap(q => {
+      if (q.kind !== 'greenspace' || q.stormwaterRole) return [q];
+      const b = bbox(q.polygon);
+      const over = boxes.filter(o => o.b[0]! < b[2]! && o.b[2]! > b[0]! && o.b[1]! < b[3]! && o.b[3]! > b[1]!).map(o => flat(o.q.polygon));
+      if (!over.length) return [q];
+      let left: polygonClipping.MultiPolygon;
+      try { left = polygonClipping.difference(flat(q.polygon) as polygonClipping.Polygon, ...(over as polygonClipping.Polygon[])); } catch { return [q]; }
+      const before = polygonArea(q.polygon), after = left.reduce((t, piece) => t + polygonArea(piece), 0);
+      if (before - after < 0.5) return [q];
+      // pieces under about 15 SF are slivers along the paving edge
+      return left.filter(piece => polygonArea(piece) >= 1.4).map((piece, i) => ({ ...q, id: i ? `${q.id}:${i}` : q.id, polygon: piece as number[][][] }));
+    });
+  })();
 
   // Parcel + envelope outlines on the ground plane, in the SAME centred frame
-  const groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number }> = [];
+  const groundPaths: Array<{ path: number[][]; color: [number, number, number, number]; widthM: number; envelope?: true }> = [];
   const toLocal = (ring: number[][]) => ring.map(p => [...m(p), 0.05]);
   if (ground?.parcelRing && ground.parcelRing.length >= 4) {
     groundPaths.push({ path: toLocal(ground.parcelRing), color: [71, 85, 105, 255], widthM: 0.9 });
   }
   if (ground?.envelopeRing && ground.envelopeRing.length >= 4) {
-    groundPaths.push({ path: toLocal(ground.envelopeRing), color: [37, 99, 235, 200], widthM: 0.5 });
+    groundPaths.push({ path: toLocal(ground.envelopeRing), color: [37, 99, 235, 200], widthM: 0.5, envelope: true });
   }
   // the unresolved connection sits at the same place the plan marks it
   if (ground?.accessBreak) {
