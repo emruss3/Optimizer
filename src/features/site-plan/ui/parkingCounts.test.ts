@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { SiteMetrics } from '../../../engine/types';
-import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingReviewParts, parkingStallsUntraced, parkingSupplyForAdequacy } from './parkingCounts';
+import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingReviewParts, parkingSiteDataCount, parkingStallsUntraced, parkingSupplyForAdequacy } from './parkingCounts';
 import { builtSummary } from './BuiltHeadline';
 import type { Element } from '../../../engine/types';
 
@@ -79,6 +79,13 @@ it('compares the reported site total with the sum of the garage and surface inve
   expect(parkingCountsDisagree(parkingCounts(measured))).toBe(false);
   expect(parkingSupplyForAdequacy(parkingCounts(measured))).toBe(154);
   expect(parkingCountsDisagree(parkingCounts({ ...measured, stallsReported: 95 }))).toBe(true);
+});
+
+it('uses the mixed site total in the data table, never the surface count alone', () => {
+  const mixed = { stallsDrawn: 63, stallsStructured: 97, stallsProvided: 160, parkingStatus: 'verified' } as const;
+  expect(parkingSiteDataCount(mixed)).toBe(160);
+  expect(parkingSiteDataCount({ ...mixed, parkingStatus: 'needs_verification' })).toBe(null);
+  expect(parkingSiteDataCount({ stallsDrawn: 49, stallsProvided: 49 })).toBe(49);
 });
 
 

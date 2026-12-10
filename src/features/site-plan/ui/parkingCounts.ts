@@ -38,6 +38,15 @@ export interface ParkingCounts {
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
 
+/** One number for the site's data table. Keep a disputed mixed total out of the single-value row. */
+export function parkingSiteDataCount(m: Pick<SiteMetrics, 'stallsDrawn' | 'stallsStructured' | 'stallsProvided' | 'parkingStatus'> | null | undefined): number | null {
+  const drawn = num(m?.stallsDrawn);
+  if (num(m?.stallsStructured) != null) {
+    return m?.parkingStatus === 'needs_verification' ? null : num(m?.stallsProvided);
+  }
+  return drawn ?? num(m?.stallsProvided);
+}
+
 export function parkingCounts(m: SiteMetrics | null | undefined): ParkingCounts {
   const drawn = num(m?.stallsDrawn);
   const reported = num(m?.stallsReported);

@@ -64,7 +64,7 @@ import type { Polygon, MultiPolygon } from 'geojson';
 import ParametersPanel from './ui/ParametersPanel';
 import ResultsPanel from './ui/ResultsPanel';
 import KpiStrip from './ui/KpiStrip';
-import { parkingCounts, parkingStallsUntraced } from './ui/parkingCounts';
+import { parkingCounts, parkingSiteDataCount, parkingStallsUntraced } from './ui/parkingCounts';
 import ContextPanel from './ui/ContextPanel';
 import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
@@ -4536,7 +4536,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // the site data table: the scheme's own figures, as the header states them
     const acres = mappedAcres ?? (typeof parcel.deeded_acres === 'number' ? parcel.deeded_acres : null);
     const units = metrics?.totalUnits ?? null;
-    const stalls = metrics?.stallsDrawn ?? metrics?.stallsProvided ?? null;
+    const stalls = parkingSiteDataCount(metrics);
     const n = (v: number, d = 0) => v.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d });
     const data: Array<{ label: string; value: string }> = [];
     if (parcel.zoning) data.push({ label: 'Zoning', value: String(parcel.zoning) });
