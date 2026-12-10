@@ -11,7 +11,7 @@ Status words: **Not started**; **Investigating** (read-only work under way); **B
 **Merged** (on `main`, not yet checked on live); **Done** (merged, re-measured, seen on live); **Reopened** (checked and
 found still wrong).
 
-Last updated: 2026-12-10, about 22:40 UTC (engine handoff applied switched off: LIVE-3, LIVE-4, MAX-1, MAX-2). Unmerged work is saved in `docs/handoff/2026-12-10/`.
+Last updated: 2026-12-10, about 23:45 UTC (screen fixes MF-8 and UI-3 ported to main, in review; before that the engine handoff applied switched off: LIVE-3, LIVE-4, MAX-1, MAX-2). Unmerged work is saved in `docs/handoff/2026-12-10/`.
 
 ## MAX: the most homes the site can hold
 
@@ -117,7 +117,7 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 | MF-5 | A failed plan says why | Merged, PR #497 | App | Tests only. Not seen on live |
 | MF-6 | Exit travel distance | Not started | Both | |
 | MF-7 | Surface lots over-parked | Other session | Engine | |
-| MF-8 | Compare options, Escape, Garage levels | Built | App | In review |
+| MF-8 (and UI-3) | Compare options, Escape, Garage levels; UI-3: the working bar stops when the zoning context fails | Built, ported to main 2026-12-10, in review | App | `s1-screen-fixes.patch` (2 commits) applied with `git am -3` on branch `port-patches` from 8d4fcc1. Two conflicts, resolved by intent: `EngineWorkingBar.tsx` keeps main's first-layout reading (LIVE-9 "checking") and adds the failed-context stop ahead of it; in `SiteWorkspace.tsx` the one `engineWork` call moves below the sheet readings it needs and carries both `firstLayout` and `contextFailed`. `SchemesRail` `onCreateOption` now takes `undefined` explicitly (it added a type error on today's main). `npx vitest run src/features/site-plan`: 313 files, 2,336 tests pass, including the plannerEscape, garageLevels, SchemesRail, EngineWorkingBar, scene and SiteWorkspace Escape tests. Type check 2,262 errors before and after, none added in the touched files; lint 0 errors. Not seen on live |
 | MF-9, 10 | Building summary; legend and wording | Not started | App | |
 
 ## SPD: 3D speed
