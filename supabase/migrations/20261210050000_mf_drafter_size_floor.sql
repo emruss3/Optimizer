@@ -1,0 +1,11 @@
+-- Applied live 2026-12-10 (release mf_drafter_size_floor_2026-12-10). Patch to public.fn_generate_mf_frontage_plan,
+-- inside the size_to_program block, after the market home size hg is read:
+--
+--   if coalesce(nullif(current_setting('mf.size_floor', true), ''),
+--               case when (public.fn_mf_unit_program_cfg()->>'size_floor_share') is not null then 'on' else 'off' end) = 'on' then
+--     umin := least(umax, greatest(umin, hg * coalesce((public.fn_mf_unit_program_cfg()->>'size_floor_share')::numeric,
+--                                                      nullif(current_setting('mf.size_floor_share', true), '')::numeric, 0.9)));
+--   end if;
+--
+-- and training.ai_config mf_unit_program.size_floor_share = 0.9 (source in the row).
+select 1;
