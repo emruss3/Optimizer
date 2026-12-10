@@ -59,8 +59,12 @@ Each file is `git format-patch` output; apply with `git am` on a branch from `ma
 `engine/eng-solver-floors/` (parcel 553450 at 76.3% against a 96% floor: diagnosis, proposed patch, tests) and
 `engine/eng-parking-cap/` (parking should cap homes only where the code requires it; patch only so far). Apply one at a
 time with the engine procedure: drift check before and after, patch in a DO block with anchors, behind a parameter,
-test through the browser's path, record the release. Investigations of sale comps (detached homes priced from townhome
-sales) and structured-parking cost were still running.
+test through the browser's path, record the release. Two more are finished, each with `proposal.md`, `proposal.sql`
+and `tests.sql`: `engine/eng-sale-comps/` (for-sale homes priced from sales of the same product and size, not detached
+homes from townhome sales; reviewed) and `engine/eng-garage-cost/` (structured parking shown and priced by the garage
+drawn, including the level below grade, without counting the garage already inside the podium rate twice).
+
+The ground mesh (build plan steps 1 to 6) is all in the browser (`render3d`); it needs nothing from the engine.
 
 ## Known and unresolved
 
