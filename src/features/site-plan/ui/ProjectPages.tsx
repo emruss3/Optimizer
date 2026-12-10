@@ -17,6 +17,7 @@ import { WorkbookFailureNotice } from '../finance/WorkbookFailureNotice';
 import { impactRows } from '../api/financialImpact';
 import type { ImpactState } from './FinancialImpact';
 import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
+import { returnsLandBasis } from '../finance/supportedLand';
 import { financialsReasonText, FINANCIALS_NO_SESSION, landText, pct, readFlag, usd, type Financials, type FinancialsOptions, type FinancialsResult, type PlanLandValue } from '../api/planFinancials';
 import {
   OM_AUDIENCES,
@@ -272,6 +273,7 @@ const FinancialsSummary: React.FC<{ impact: ImpactState; land: LandState; assump
     return (
       <>
         <span className="mb-1 inline-block rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1 text-[13px] font-semibold text-emerald-800" data-testid="overview-fin-source">Detailed model · {detailed.caseName} · the same figures as Financials</span>
+        <span className="mb-1 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[13px] font-semibold text-gray-900" data-testid="overview-fin-land-basis">Returns {returnsLandBasis(detailed.land)}</span>
         <span className="mb-3 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[13px] text-gray-800" data-testid="overview-assumptions">{assumptions}</span>
         <ul className="divide-y divide-gray-100">
           {headlineRows(detailed).map(r => (
@@ -301,6 +303,7 @@ const FinancialsSummary: React.FC<{ impact: ImpactState; land: LandState; assump
   return (
     <>
       <span className="mb-1 inline-block rounded-md border border-amber-200 bg-amber-50 px-3 py-1 text-[13px] font-semibold text-amber-900" data-testid="overview-fin-source">{detailedPending ? 'Preliminary estimate · the detailed model is running' : 'Preliminary estimate (annual screen)'}</span>
+      {returnsLandBasis(impact.result.uses?.land) && <span className="mb-1 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[13px] font-semibold text-gray-900" data-testid="overview-fin-land-basis">Returns {returnsLandBasis(impact.result.uses?.land)}</span>}
       <span className="mb-3 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[14px] text-gray-800" data-testid="overview-assumptions">{assumptions}</span>
       <ul className="divide-y divide-gray-100">
         {rows.map(r => (
@@ -733,6 +736,7 @@ export const FinancialsPage: React.FC<{
         <>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)]">
             <Card title="Scenario comparison" testid="financials-scenario-table">
+              {returnsLandBasis(f.uses?.land) && <p className="mb-2 text-[14px] font-semibold text-gray-900" data-testid="financials-page-land-basis">Returns {returnsLandBasis(f.uses?.land)}</p>}
               <T head={['Metric', base ? `${cap(base.case)} case` : 'Base case', ...others.map(s => `${cap(s.case)} case`)]}
                 rows={[
                   ['Total development cost', money(f.uses?.total_uses), ...others.map(() => '—')],

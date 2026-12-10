@@ -8,6 +8,7 @@ import React from 'react';
 import { FINANCIALS_NO_SESSION, financialsReasonText, pct, readFlag, usd, type Financials, type FinancialsOptions, type FinancialsResult } from '../api/planFinancials';
 import { SignInForm } from '../../../components/SignInForm';
 import { ProgressRing } from './ProgressRing';
+import { returnsLandBasis } from '../finance/supportedLand';
 
 const Row: React.FC<{ label: string; value: string; strong?: boolean; testid?: string }> = ({ label, value, strong, testid }) => (
   <div className={`flex justify-between gap-3 py-0.5 ${strong ? 'font-semibold text-gray-900 border-t border-gray-200 mt-0.5 pt-1' : 'text-gray-700'}`} data-testid={testid}>
@@ -82,6 +83,7 @@ export const FinancialsPanel: React.FC<{
   const mixTypes = [...new Set([...Object.keys(drawnMix ?? {}), ...Object.keys(financedMix ?? {})])].sort((a, b) => MIX_ORDER.indexOf(a) - MIX_ORDER.indexOf(b));
   const mixDiffer = !!drawnMix && !!financedMix && mixTypes.some(t => (drawnMix[t] ?? 0) !== (financedMix[t] ?? 0));
   const mixWords = (m: Record<string, number>) => mixTypes.filter(t => (m[t] ?? 0) > 0).map(t => `${m[t]} ${t}`).join(' · ');
+  const landBasis = returnsLandBasis(f.uses?.land);
   const flags = (f.flags ?? []).map(readFlag);
   const kinds: Array<[ReturnType<typeof readFlag>['kind'], string]> = [['gap', 'Not modelled or missing'], ['proxy', 'Chosen values'], ['caveat', 'Caveats'], ['market', 'Market figures'], ['basis', 'Basis']];
   return (
@@ -94,6 +96,7 @@ export const FinancialsPanel: React.FC<{
         {f.revenue?.stabilized_noi != null && <span>Stabilized NOI <b>{usd(f.revenue.stabilized_noi, true)}</b></span>}
         <span>Profit <b className={(f.returns?.profit ?? 0) < 0 ? 'text-red-700' : ''}>{usd(f.returns?.profit, true)}</b> ({pct(f.returns?.margin_on_cost)})</span>
         <span>{f.revenue?.hold_years ?? options.hold_years ?? 5}-year IRR <b className={(f.returns?.irr_annual ?? 0) < 0 ? 'text-red-700' : ''}>{pct(f.returns?.irr_annual)}</b></span>
+        {landBasis && <span className="font-semibold text-gray-900" data-testid="financials-land-basis">Returns {landBasis}</span>}
         <span className="text-gray-500">{f.version}</span>
       </div>
       {financed != null && (

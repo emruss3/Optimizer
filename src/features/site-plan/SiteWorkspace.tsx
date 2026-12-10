@@ -16,7 +16,7 @@ import { exportRentalWorkbook, exportForSaleWorkbook } from './finance/exportWor
 import { runForSale } from './finance/forSaleModel';
 import { activeSaleEvidence } from './finance/SaleComps';
 import { salePublicationBlock } from './finance/forSalePresentation';
-import { landBasisLabel } from './finance/supportedLand';
+import { landBasisLabel, returnsLandBasis } from './finance/supportedLand';
 import type { SubTab } from './finance/FinancialsV5';
 import { fetchProformaSources, type SourcesState } from './finance/sources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -5728,6 +5728,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const sellerAsk = selectedModel?.kind === 'rental' ? v5Overrides.askingPrice : fsOverrides.askingPrice;
   const landSource = landIsLocked ? 'locked land price' : sellerAsk != null ? 'seller asking price'
     : detailed?.residualLand == null ? 'no supported land bid' : 'design-supported land estimate';
+  // the published pages carry the same land label as the on-screen returns (site audit 12-10, NUM-2)
+  const landReturnsNote = detailed ? ` Returns ${returnsLandBasis(detailed.land)}.` : '';
   const costLedgerReview = selectedModel?.kind === 'rental' ? selectedModel.selected.basis.costLedger.issues
     : selectedModel?.kind === 'sale' ? [
         ...(!Number.isFinite(pricedFin?.uses?.sitework) && !Number.isFinite(fsOverrides.sitework) ? ['No sitework budget was supplied.'] : []),
@@ -5735,8 +5737,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         ...(!(selectedModel.values.price_per_home > 0) ? ['No sale price assumption was supplied.'] : []),
       ] : [];
   const internalBudgetNote = costLedgerReview.length ? ' Budget basis requires review. Internal underwriting only.' : '';
-  const pricingBasis = saleBlockReason ? 'Unpriced design package. No projections are included.' : selectedModel?.kind === 'rental' ? `Detailed monthly proforma with senior construction financing and ${landSource}.${internalBudgetNote}`
-    : selectedModel?.kind === 'sale' ? `Rolling build-and-sell, with a revolving loan repaid at closings and ${landSource}.${internalBudgetNote}`
+  const pricingBasis = saleBlockReason ? 'Unpriced design package. No projections are included.' : selectedModel?.kind === 'rental' ? `Detailed monthly proforma with senior construction financing and ${landSource}.${landReturnsNote}${internalBudgetNote}`
+    : selectedModel?.kind === 'sale' ? `Rolling build-and-sell, with a revolving loan repaid at closings and ${landSource}.${landReturnsNote}${internalBudgetNote}`
     : 'Unpriced design package. No reference-case projections are included.';
   const publishingKey = JSON.stringify([parcelIdStr, scene?.identity.planRevision, projectTab, pricingReceipt, financialsKey, archStyle, omImpressions.use]);
   const activePublishingKey = useRef(publishingKey);
@@ -5769,7 +5771,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         values: sale.values, result: sale.result, supportedLand: sale.limit,
         askingPrice: fsOverrides.askingPrice ?? null,
         landBasis: fsOverrides.land == null && fsOverrides.askingPrice == null && sale.limit == null
-          ? 'No supported bid; modeled at zero land cost' : landBasisLabel(fsOverrides.land != null, fsOverrides.askingPrice),
+          ? `No supported bid; returns ${returnsLandBasis(sale.values.land)}` : landBasisLabel(fsOverrides.land != null, fsOverrides.askingPrice),
         ...(saleEvidence ? { saleEvidence } : {}),
         resaleSource: sale.values.phases?.length ? 'User-entered prices by phase or home type. These are modeled assumptions.'
           : saleEvidence ? `${saleEvidence.sales.length} selected recorded closings set the base price.`
@@ -7124,7 +7126,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           openItems={planOpenItems}
           investment={null}
           money={serverMoney}
-          proforma={detailed?.kind === 'rental' ? { yieldOnCost: detailed.yoc, model: 'detailed monthly model' } : financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: `${financialsCurrent.data.model ?? 'proforma'} (preliminary estimate)` } : null}
+          proforma={detailed?.kind === 'rental' ? { yieldOnCost: detailed.yoc, model: 'detailed monthly model', landBasis: returnsLandBasis(detailed.land) } : financialsCurrent.status === 'done' && financialsCurrent.data?.available ? { yieldOnCost: financialsCurrent.data.yield_and_coverage?.stabilized_yield_on_cost ?? null, model: `${financialsCurrent.data.model ?? 'proforma'} (preliminary estimate)`, landBasis: returnsLandBasis(financialsCurrent.data.uses?.land) } : null}
           strategy={financialsSheet?.kind === 'mf' ? 'rental' : financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th' ? 'for_sale' : metrics?.totalUnits ? 'rental' : null}
           pricing={designReady && (pricingInFlight || detailedPending)}
           pricingStatus={designReady ? pricingCaveat ?? (selectedModel ? 'Detailed' : null) : null}

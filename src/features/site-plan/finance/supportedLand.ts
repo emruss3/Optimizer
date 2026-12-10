@@ -29,3 +29,15 @@ export function solveLand(surplus: (land: number) => number): number | null {
 export type LandTerms = { purchasePrice?: number | undefined; askingPrice?: number | undefined };
 export const landBasisLabel = (manual: boolean, ask?: number) =>
   manual ? 'Locked purchase price' : ask != null ? 'Seller asking price' : 'Design-supported estimate';
+
+/**
+ * Which land basis a set of returns uses, in the same few words on every surface that shows them (site audit
+ * 12-10, NUM-2: the headline yield and IRR assumed $0 land while the engine's panel on the same page carried
+ * $27.25M, and only the Financials tab said so). Null when the model did not report a land figure.
+ */
+export function returnsLandBasis(land: number | null | undefined): string | null {
+  if (land == null || !Number.isFinite(land)) return null;
+  const whole = Math.round(land);
+  if (whole <= 0) return 'at $0 land';
+  return `with ${whole >= 1e6 ? `$${(whole / 1e6).toFixed(2)}M` : `$${whole.toLocaleString('en-US')}`} land`;
+}
