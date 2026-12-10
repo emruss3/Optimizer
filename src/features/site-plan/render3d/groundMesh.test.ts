@@ -161,6 +161,17 @@ describe('one ground mesh cut from the grading plan (owner, 12-10: "the grading 
     expect(Math.abs(topArea(mesh) / windowArea(mesh) - 1)).toBeLessThan(1e-6);
   });
 
+  it('a thread of ground beside a region something else draws is drawn, not handed to that region and left open', () => {
+    // a graded walk (cut out: its own triangles are drawn) 1/2 in from a driveway: the thread between them is not the
+    // walk's to draw, and must not be left empty (1023 21st Ave N: a gap 1/8 in wide beside its frontage walk)
+    const gap = 0.5 * IN;
+    const walk = { ...paving('walk', rect(10.2, 10.2, 20, 30.4)), owner: 'graded-walk:1', priority: 80, emit: false };
+    const mesh = buildGroundMesh(() => 0, [lawn(rect(-10, -10, 80, 80)), walk, paving('drive', rect(20 + gap, 10.2, 30.4, 30.4))], [], WINDOW);
+    expect(mesh.finishAt(20 + gap / 2, 20)).not.toBe(1);
+    expect(Math.abs(topArea(mesh) - (windowArea(mesh) - 9.8 * 20.2))).toBeLessThan(1e-4);
+    expect(mesh.stats.openEdges).toBe(0);
+  });
+
   it('outlines a hair apart, or bent a hair, leave no slit and no hole', () => {
     // one lot line drawn twice 0.03 mm apart, the second with a point a hair off the line half way along, as plan
     // elements arrive; and a third outline whose corner lands on a lattice point

@@ -227,11 +227,13 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     for (let h = 1; h < rg.length; h++) if (inRing(x, y, rg[h]!)) return false;
     return true;
   };
-  /** the highest paved region above `under` whose outline passes within 3/8 in of a point */
+  /** The highest paved region above `under` whose outline passes within 3/8 in of a point. Never one something else
+   *  draws: that code draws its own outline and no more, so a thread handed to it would be left open (1023 21st Ave N,
+   *  beside its frontage walk). */
   const pavedBeside = (x: number, y: number, under: number): number => {
     for (let n = 0; n < (under < 0 ? NR : under); n++) {
       const r = regions[n]!.r;
-      if (!r.paved || x < RB[n * 4]! - SLIVER_M || x > RB[n * 4 + 1]! + SLIVER_M || y < RB[n * 4 + 2]! - SLIVER_M || y > RB[n * 4 + 3]! + SLIVER_M) continue;
+      if (!r.paved || r.emit === false || x < RB[n * 4]! - SLIVER_M || x > RB[n * 4 + 1]! + SLIVER_M || y < RB[n * 4 + 2]! - SLIVER_M || y > RB[n * 4 + 3]! + SLIVER_M) continue;
       for (const ring of r.rings) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
         if (distToSeg(x, y, ring[j]![0]!, ring[j]![1]!, ring[i]![0]!, ring[i]![1]!) <= SLIVER_M) return n;
       }
