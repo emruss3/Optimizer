@@ -411,7 +411,7 @@
   },
   "675423": {
     "mode": "server-plan",
-    "_basis": "0 Delk Ave (RS5), the live audit of 2026-11-22, captured 2026-11-23. Default 3 lots (frontage, no new street); the comparison's best is the shared private drive at 4; the deep search (15 layouts, replayed call by call from seq:fn_sf_v1_deep_search:675423) finds 5 on a 300 ft private lane, 16 ft of pavement in a 24 ft easement, 0 ft of new public street. 16 checks listed: 15 graded and passing, yield.vs_arithmetic a measurement with no verdict. The comparison's sentence is gone once the search takes the sheet.",
+    "_basis": "0 Delk Ave (RS5), the live audit of 2026-11-22, captured 2026-11-23. Default 3 lots (frontage, no new street); the comparison's best is the shared private drive at 4; the deep search (15 layouts, replayed call by call from seq:fn_sf_v1_deep_search:675423) finds 5 on a 300 ft private lane, 16 ft of pavement in a 24 ft easement, 0 ft of new public street. 16 checks listed: 15 graded and passing, yield.vs_arithmetic a measurement with no verdict. The comparison's sentence is gone once the search takes the sheet. 2026-12-10: the verdict counts the plan's one list of checks (api/planChecks), the engine's 15 and the app's own three (street access, the grading plan, the utilities reaching the homes): 18.",
     "requireSfV1": {
       "status": "done",
       "basis": "by_right",
@@ -420,7 +420,7 @@
       "pattern": "shared private drive",
       "minTests": 16,
       "says": {
-        "_domVerdict": "All 15 checks pass",
+        "_domVerdict": "All 18 checks pass",
         "_domDriveLength": "300 ft",
         "_domStreetLength": "0 ft",
         "_domDeepSearch": "Found 5 lots, up from 4",

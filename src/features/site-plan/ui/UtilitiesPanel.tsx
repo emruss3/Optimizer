@@ -7,7 +7,8 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { GradingReport } from '../render3d/gradingReport';
 import { utilityCosts, SEWER_DEPTH_FT, HOUSE_DRAIN_FT, type SiteRates, type UtilitiesPlan } from '../render3d/utilitiesPlan';
-import { northAndScale, propertyLine, type GradingSheet } from './GradingPanel';
+import { PlanFailingChecks, northAndScale, propertyLine, type GradingSheet } from './GradingPanel';
+import { sectionVerdict, type PlanChecks } from '../api/planChecks';
 
 export type UtilitiesState = { status: 'idle' | 'loading' } | { status: 'error'; reason: string }
   | { status: 'done'; report: GradingReport; plan: UtilitiesPlan; rates: SiteRates | null; sitework?: { perLot: number; lots: number } | null;
@@ -107,14 +108,18 @@ const Section = ({ title, children, testid }: { title: string; children: ReactNo
 const th = 'py-1.5 pr-3 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500';
 const td = 'py-1.5 pr-3 tabular-nums';
 
-export function UtilitiesPanel({ state, wide = false, sheet }: { state: UtilitiesState; wide?: boolean; sheet?: GradingSheet }) {
+export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }: { state: UtilitiesState; wide?: boolean; sheet?: GradingSheet;
+  /** the plan's one list of checks (api/planChecks): what the header over these checks may say */
+  planChecks?: PlanChecks | null }) {
   if (state.status === 'error') return <p className="p-3 text-sm text-amber-800" data-testid="utilities-error">The utilities could not be laid out: {state.reason}</p>;
   if (state.status !== 'done') return <p className="p-3 text-sm text-slate-600" data-testid="utilities-loading">Laying out the utilities…</p>;
   const { report: r, plan, rates, sitework, priced, allInHardCost } = state;
   const q = plan.quantities;
   const costs = utilityCosts(q, rates);
   const gravity = plan.sewer.laterals.filter(l => l.gravity !== false).length;
-  const failed = plan.checks.filter(c => !c.pass);
+  // "all pass" is said of the utilities checks alone, and never on a plan no street reaches (5525 Mt View Rd read
+  // "Checks · all pass" with 44 stalls and no drive to the street: site audit, 12-10)
+  const verdict = sectionVerdict(plan.checks, 'utilities', planChecks);
   const tiles: Array<[string, string, string | undefined]> = [
     ['Sewer main', `${num(q.sewerMainLf)} LF`, `${q.manholes} manholes`],
     ['Water main', `${num(q.waterMainLf)} LF`, `${q.hydrants} hydrants`],
@@ -164,7 +169,8 @@ export function UtilitiesPanel({ state, wide = false, sheet }: { state: Utilitie
           <div className="p-3"><UtilitiesMap report={r} plan={plan} width={wide ? 860 : 520} /></div>
         </section>
         <div className="space-y-4">
-          <Section title={`Checks · ${failed.length ? `${failed.length} to review` : 'all pass'}`}>
+          <Section title={`Checks · ${verdict.text}`} testid="utilities-checks-section">
+            <PlanFailingChecks checks={verdict.plan} testid="utilities-plan-fails" />
             <table className="w-full text-xs" data-testid="utilities-checks"><thead><tr><th className={th}>Status</th><th className={th}>Check</th><th className={th}>Result</th><th className={th}>Standard</th></tr></thead><tbody>
               {plan.checks.map(c => (
                 <tr key={c.id} className="border-t border-slate-100 align-top" data-check={c.id} data-pass={c.pass ? 'true' : 'false'}>

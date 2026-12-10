@@ -7,10 +7,22 @@ import { extent } from '../render3d/extent';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GradingReport } from '../render3d/gradingReport';
 import { contourSegments, gradingOverlay } from '../render3d/gradingOverlay';
+import { checkLine, sectionVerdict, type PlanChecks } from '../api/planChecks';
 
 export { contourSegments };
 
 export type GradingState = { status: 'idle' | 'loading' } | { status: 'error'; reason: string } | { status: 'done'; report: GradingReport };
+
+/** The plan's failing checks, under a view's own checks header: a header that reads "all pass" of its own checks does
+ *  not hide a failure of the plan (site audit, 12-10: "Design checks · all pass" beside "1 of 14 checks fail"). */
+export function PlanFailingChecks({ checks, testid }: { checks: ReturnType<typeof sectionVerdict>['plan']; testid: string }) {
+  if (!checks.length) return null;
+  return (
+    <p className="mb-2 rounded border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-800" data-testid={testid}>
+      <span className="font-semibold">Failing on this plan: </span>{checks.map(checkLine).join('; ')}.
+    </p>
+  );
+}
 
 const FT = 0.3048;
 // cut in reds, fill in blues, by depth in feet
@@ -238,14 +250,18 @@ export interface GradingSheet {
   pricingBasis?: string | null;
 }
 
-export function GradingPanel({ state, wide = false, sheet }: { state: GradingState; wide?: boolean; sheet?: GradingSheet }) {
+export function GradingPanel({ state, wide = false, sheet, planChecks = null }: { state: GradingState; wide?: boolean; sheet?: GradingSheet;
+  /** the plan's one list of checks (api/planChecks): what the header over these design checks may say */
+  planChecks?: PlanChecks | null }) {
   const [drive, setDrive] = useState<string | null>(null);
   const [mode, setMode] = useState<'plan' | 'cutfill'>('plan');
   if (state.status === 'error') return <p className="p-3 text-sm text-amber-800" data-testid="grading-error">The grading could not be measured: {state.reason}</p>;
   if (state.status !== 'done') return <p className="p-3 text-sm text-slate-600" data-testid="grading-loading">Measuring the grading…</p>;
   const r = state.report;
   const ew = r.earthwork;
-  const failed = r.checks.filter(c => !c.pass && !c.notEvaluated);
+  // "all pass" is said of the grading checks alone, and not on a plan no street reaches (the header read "Design
+  // checks · all pass" beside "1 of 14 checks fail" on 2400 W Heiman St: site audit, 12-10)
+  const verdict = sectionVerdict(r.checks, 'grading', planChecks);
   const tallest = r.wallGroups.reduce((m, w) => Math.max(m, w.height_ft), 0);
   const net = ew.netCy === 0 ? 'Balanced' : ew.netCy > 0 ? `${num(ew.netCy)} CY import` : `${num(-ew.netCy)} CY export`;
   // one row per lot: its pad and its driveway
@@ -333,7 +349,8 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
                 : <>The cut and fill balance on the site.</>}</p>
             <p className="mt-1 text-[11px] text-slate-500">Net is fill less cut: positive is soil brought in. Site cut and fill use a {ew.cellFt}-ft grid. The modeled frontage tie is not a surveyed right-of-way or permission to grade outside the parcel.</p>
           </Section>
-          <Section title={`Design checks · ${failed.length ? `${failed.length} to review` : 'all pass'}`}>
+          <Section title={`Design checks · ${verdict.text}`} testid="grading-checks-section">
+            <PlanFailingChecks checks={verdict.plan} testid="grading-plan-fails" />
             <table className="w-full text-xs" data-testid="grading-checks"><thead><tr><th className={th}>Status</th><th className={th}>Check</th><th className={th}>Result</th><th className={th}>Standard</th></tr></thead><tbody>
               {r.checks.map(c => (
                 <tr key={c.id} className="border-t border-slate-100 align-top" data-check={c.id} data-pass={c.notEvaluated ? undefined : c.pass ? 'true' : 'false'}>
