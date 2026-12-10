@@ -88,5 +88,34 @@ for p in order:
 out.append('\n### T10. Build time in the test runner (no browser), ms\n')
 out.append('| Plan | grading | 3D model (Review) | 3D model (Illustrated, all trees) | parts Review / Illustrated |\n|---|---|---|---|---|')
 for p in order: out.append(f"| {NAMES[p].split(' (')[0]} | {R[(p,'review')]['ms']['grade']} | {R[(p,'review')]['ms']['model']} | {R[(p,'rendering')]['ms']['model']} | {R[(p,'review')]['parts']} / {R[(p,'rendering')]['parts']} |")
+# Rows added with step 1 of the one-ground-mesh rebuild. They go after T10 so that T1 to T10 stay comparable, line for line, with runs made before.
+LOOKS=(('review','Review'),('rendering','Illustrated'))
+short=lambda p: NAMES[p].split(' (')[0]
+out.append('\n### T1b. The ground as drawn against the grading plan (curbs and stoop slabs left out), and what trees and cars stand on against the ground as drawn\n')
+out.append('| Plan | look | points | drawn less plan: median (signed) | distance from the plan: median / p90 / p99 / max | off by >1 in | >6 in | stood-on less drawn: median (signed) | distance: median / p90 / p99 / max | off by >1 in |\n|---|---|---|---|---|---|---|---|---|---|')
+for p in order:
+    for l,L in LOOKS:
+        r=R[(p,l)]; d=r.get('T1b_drawnVsGrade_in'); g=r.get('T1b_groundAtVsDrawn_in')
+        if not d or not d.get('n'): continue
+        out.append(f"| {short(p)} | {L} | {d['n']} | {d['signedMed']} in | {d['med']} / {d['p90']} / {d['p99']} / {d['max']} in | {d['over1in_pct']}% | {d['over6in_pct']}% | {g['signedMed']} in | {g['med']} / {g['p90']} / {g['p99']} / {g['max']} in | {g['over1in_pct']}% |")
+out.append('\n### T11. Triangles and time, as the model counts them while it builds (every part it lays: ground, paving, curbs, buildings; trees are not in it)\n')
+out.append('| Plan | look | triangles | laying ms | cutting ms | cuts that fell back | largest kinds (owner:material triangles) |\n|---|---|---|---|---|---|---|')
+for p in order:
+    for l,L in LOOKS:
+        g=R[(p,l)].get('T11_groundStats')
+        if not g: continue
+        kinds='; '.join(f"{k.replace('|',':')} {int(v):,}" for k,v in list(g['triangles'].items())[:12])
+        out.append(f"| {short(p)} | {L} | {int(g['total']):,} | {g['layMs']:,} | {g['cutMs']:,} | {g['fallbacks']} | {kinds} |")
+        m=g.get('mesh')
+        if m: out.append(f"| {short(p)} | {L}, the one mesh | {m['triangles']:,} | {'; '.join(f'{k} {round(v)}' for k,v in m['ms'].items())} | | | plan reads {m['planReads']:,}; cells {m['cells']:,}; open edges {m['openEdges']}; steps the plan does not explain {m['unexplainedSteps']} |")
+out.append('\n### T12. Ground drawn more than once (two or more kinds over the same point, at any height), and gaps\n')
+out.append('| Plan | look | drawn more than once | share of the parcel outside buildings | largest pairs | points with nothing drawn | open mesh edges |\n|---|---|---|---|---|---|---|')
+for p in order:
+    for l,L in LOOKS:
+        r=R[(p,l)]; t=r.get('T12_twice')
+        if not t: continue
+        m=(r.get('T11_groundStats') or {}).get('mesh')
+        pairs='; '.join(f"{k.replace('|',':')} {v:,} sf" for k,v in list(t['pairs'].items())[:3])
+        out.append(f"| {short(p)} | {L} | {t['area_sf']:,} sf | {t['share_pct']}% | {pairs} | {r['M1b_holes']['n']} | {m['openEdges'] if m else '-'} |")
 open(f'{D}/tables.md','w').write('\n'.join(out)+'\n')
 print(len(out),'lines')

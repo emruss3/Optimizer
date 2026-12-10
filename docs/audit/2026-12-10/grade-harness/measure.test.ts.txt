@@ -5,7 +5,9 @@ import { buildMassingData } from '../../ui/massingData';
 import { buildSiteModel } from '../../render3d/siteScene';
 import { gradeMassingSite, latticeHeight, SLOPE_AWAY_M } from '../../render3d/terrain';
 
+// GRADE_DIR: where plans/ is. GRADE_OUT: where runs/<tag>/ is written (default: beside the plans).
 const DIR = process.env.GRADE_DIR ?? '/tmp/claude-0/s/875832778877/scratchpad/audit/grade';
+const OUT_DIR = process.env.GRADE_OUT ?? DIR;
 const plan = process.env.PLAN ?? 'mf553602';
 const LOOK = process.env.LOOK ?? 'review';
 const IN = 39.3700787, FT = 3.2808399;
@@ -155,6 +157,11 @@ it('measure ' + plan, () => {
   const seen = new Map<string, number[]>(), seenL = new Map<string, number[]>();
   const cover = new Map<string, number>(), fight = new Map<string, number>(), holes: XY[] = [];
   let samples = 0;
+  // T1b: the drawn ground (curbs and stoop slabs left out: they stand over the plan by design) against the plan itself,
+  // and what trees and cars stand on (model.groundAt) against that drawn ground. T12: points with two or more kinds over them.
+  const groundTop = (c: string) => !(/curb/.test(c) && !/verge/.test(c)) && !/^approach/.test(c);
+  const drawn: number[] = [], stood: number[] = [];
+  const twice = new Map<string, number>(); let twiceN = 0;
   for (let y = Y0 + 15; y <= Y1 - 15; y += 0.5) for (let x = X0 + 15; x <= X1 - 15; x += 0.5) {
     if (!inParcel(x, y)) continue;
     const reg = regionAt(x, y);
@@ -163,6 +170,10 @@ it('measure ' + plan, () => {
     const hs = hits(x, y).filter(h => !isDecor[h.c]).sort((a, b) => b.z - a.z);
     if (!hs.length) { if (holes.length < 50) holes.push([+x.toFixed(1), +y.toFixed(1)]); cover.set(`${reg?.kind ?? 'open'} -> NOTHING`, (cover.get(`${reg?.kind ?? 'open'} -> NOTHING`) ?? 0) + 1); continue; }
     const h = hs[0]!, c = classes[h.c]!;
+    const gt = hs.find(v => groundTop(classes[v.c]!));
+    if (gt) { drawn.push(gt.z - G(x, y)); stood.push(model.groundAt(x, y) - gt.z); }
+    const kinds = [...new Set(hs.map(v => v.c))];
+    if (kinds.length > 1) { twiceN++; const k2 = `${classes[kinds[0]!]} over ${classes[kinds[1]!]}`; twice.set(k2, (twice.get(k2) ?? 0) + 1); }
     const key = `${reg?.kind ?? 'open'} -> ${c}`;
     cover.set(key, (cover.get(key) ?? 0) + 1);
     (seen.get(key) ?? (seen.set(key, []), seen.get(key)!)).push(h.z - G(x, y));
@@ -178,6 +189,16 @@ it('measure ' + plan, () => {
   }));
   R.M1b_zfight = Object.fromEntries([...fight].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, { n, area_sf: Math.round(n * 0.25 * 10.7639) }]));
   R.M1b_holes = { n: [...cover].filter(([k]) => k.endsWith('NOTHING')).reduce((s, [, n]) => s + n, 0), first: holes.slice(0, 10) };
+  const spread = (a: number[]) => { const abs = a.map(Math.abs); return { n: a.length, signedMed: +(q(a, .5) * IN).toFixed(2), med: +(q(abs, .5) * IN).toFixed(2), p90: +(q(abs, .9) * IN).toFixed(1), p99: +(q(abs, .99) * IN).toFixed(1), max: +(q(abs, 1) * IN).toFixed(1),
+    over1in_pct: a.length ? +(100 * abs.filter(v => v > .0254).length / a.length).toFixed(1) : null, over6in_pct: a.length ? +(100 * abs.filter(v => v > .1524).length / a.length).toFixed(1) : null }; };
+  R.T1b_drawnVsGrade_in = spread(drawn);
+  R.T1b_groundAtVsDrawn_in = spread(stood);
+  R.T12_twice = { n: twiceN, area_sf: Math.round(twiceN * 0.25 * 10.7639), share_pct: +(100 * twiceN / Math.max(1, samples)).toFixed(1),
+    pairs: Object.fromEntries([...twice].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => [k, Math.round(n * 0.25 * 10.7639)])) };
+  // T11: what building the ground cost, as the model counted it (absent on a checkout from before the count existed)
+  { const gs = (model as any).groundStats;
+    R.T11_groundStats = gs ? { ...gs, layMs: Math.round(gs.layMs), cutMs: Math.round(gs.cutMs), total: Object.values(gs.triangles as Record<string, number>).reduce((a, b) => a + b, 0),
+      triangles: Object.fromEntries(Object.entries(gs.triangles as Record<string, number>).sort((a, b) => b[1] - a[1])) } : null; }
   // the grading plan against the lattice the view lays things on
   { const e: number[] = []; for (let y = Y0 + 15; y <= Y1 - 15; y += 0.5) for (let x = X0 + 15; x <= X1 - 15; x += 0.5) if (inParcel(x, y)) e.push(Math.abs(L(x, y) - G(x, y)));
     R.latticeVsGrade_in = { n: e.length, med: +(q(e, .5) * IN).toFixed(2), p90: +(q(e, .9) * IN).toFixed(1), p99: +(q(e, .99) * IN).toFixed(1), max: +(q(e, 1) * IN).toFixed(1), over1in_pct: +(100 * e.filter(v => v > .0254).length / e.length).toFixed(1), over6in_pct: +(100 * e.filter(v => v > .1524).length / e.length).toFixed(1) }; }
@@ -363,7 +384,7 @@ it('measure ' + plan, () => {
     }
     R.M6_slopeAway = { buildingPairsWithin20ft: pairs, withDifferentPads: pairsDiff, worstPadDiff_ft: +(worst * FT).toFixed(1), examples: list };
   }
-  const OUT = process.env.TAG ? `${DIR}/runs/${process.env.TAG}` : DIR;
+  const OUT = process.env.TAG ? `${OUT_DIR}/runs/${process.env.TAG}` : OUT_DIR;
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(`${OUT}/m_${plan}_${LOOK}.json`, JSON.stringify(R, null, 1));
   console.log(plan, LOOK, 'parts', model.parts.length, 'tris', TC.length, 'ms', JSON.stringify(R.ms), 'measure ms', Date.now() - t2);

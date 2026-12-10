@@ -53,6 +53,34 @@ export interface ModelPart { owner: string; slot: string; geometry: THREE.Buffer
 export interface ModelPlant { id: string; form: TreeForm; matrix: THREE.Matrix4 }
 export const plantId = (x: number, y: number, kind = 'tree') => `${kind}-${Math.round(x * 100)}-${Math.round(y * 100)}`;
 
+/** What building the ground cost, counted where every part passes (`put` in buildSiteModel): the numbers each step of
+ *  the one-ground-mesh rebuild is judged by (owner, 12-10: "the grading plane and the 3d model need ot match").
+ *  Counting changes nothing that is drawn. */
+export interface GroundStats {
+  /** Time spent laying parts on the ground (drape and lift), ms. */
+  layMs: number;
+  /** Time spent cutting the ground open under stoops, aprons, pools and walks (cutGround), ms. */
+  cutMs: number;
+  /** Triangles kept, by the first word of the owner and the material slot: `site|grass`, `pavement|asphalt`. */
+  triangles: Record<string, number>;
+  /** Polygon cuts that fell back to cutting triangle by triangle. None are made yet. */
+  fallbacks: number;
+  /** The single ground mesh's own account, once it is in the scene. Absent until then. */
+  mesh?: { triangles: number; planReads: number; cells: number; openEdges: number; unexplainedSteps: number;
+    steps: Array<{ between: [string, string]; lengthFt: number; maxIn: number }>; ms: Record<string, number> };
+}
+
+/** Whether the ground is to be drawn as one mesh cut from the grading plan. Off unless asked for: by the option, or by
+ *  GROUND_MESH=1 where the model is built outside a browser (tests, the measuring harness), or by VITE_GROUND_MESH=1
+ *  in a browser build. Nothing reads it yet; the 3D view keys its parked models by it so that a model built one way is
+ *  never handed to a view that wants the other. */
+export const groundMeshOn = (opts: SiteModelOptions): boolean => {
+  if (opts.groundMesh != null) return opts.groundMesh;
+  const node = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.GROUND_MESH;
+  const web = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GROUND_MESH;
+  return node === '1' || web === '1';
+};
+
 export interface SiteModel {
   root: THREE.Group;
   /** One unseen solid a building, for picking: `userData.id` is the plan element's id. */
@@ -72,6 +100,8 @@ export interface SiteModel {
   grade: Grade | null;
   /** With `keepParts`: every part before merging, with the feature it belongs to and its material slot. Empty otherwise. */
   parts: ModelPart[];
+  /** What the ground took to build: triangles by kind, time laying and cutting. */
+  groundStats: GroundStats;
   surfaces: Surfaces;
   /** Settles when the pictures the trees are made of have arrived (or after a few seconds without them): a still waits for it. */
   ready: Promise<void>;
@@ -358,6 +388,8 @@ export interface SiteModelOptions {
   interactive?: boolean;
   /** Keep each part with its feature and material slot, for an export (render3d/exportJob). */
   keepParts?: boolean;
+  /** Draw the ground as one mesh cut from the grading plan (see groundMeshOn). Not acted on yet. */
+  groundMesh?: boolean;
   /** A picture for a sheet, where the reader must see at once which land is the scheme's: the
    *  parcel line drawn on the ground, and the existing buildings as quiet pale solids. */
   markSite?: boolean;
@@ -807,6 +839,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // the material slot it takes, before the parts of a slot are merged for drawing.
   let owner = 'ground';
   const parts: ModelPart[] = [];
+  const groundStats: GroundStats = { layMs: 0, cutMs: 0, triangles: {}, fallbacks: 0 };
   const plants: ModelPlant[] = [];
   // The ground. Where the parcel has a survey the model stands on it: graded where the work is
   // (render3d/terrain), each building level on its pad. A building, a neighbour's building and a
@@ -1009,11 +1042,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       } : null;
       // only where a piece takes the ground's exact height: the shared lattice has no step at a paved edge to read past
       const seated = (heightAt: (x: number, y: number) => number) => laidWith ? laidWith.seat(heightAt) : heightAt;
+      const layStart = performance.now();
       const placed = finishedAt ? drape(painted, { ...laid, heightAt: seated(finishedAt) }, contact ? FRONTAGE_GRID_M : 3, true)
         : dz != null ? lift(painted, dz)
         : road ? drape(painted, road, 1.5, true)
         : contact ? drape(painted, laidWith ? { ...lifted!, heightAt: seated((x, y) => lifted!.heightAt(x, y)) } : lifted!, FRONTAGE_GRID_M, true)
         : drape(painted, lifted!, lattice);
+      groundStats.layMs += performance.now() - layStart;
       painted.dispose();
       painted = placed;
     }
@@ -1021,13 +1056,18 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // (two coincident surfaces shadow each other black in Cycles: The Lanes front entry, 11-30)
     const groundSheet = owner === 'ground' || key === 'grass|flat' || key === 'soil|flat' || (key === 'mulch|flat' && owner.startsWith('stormwater:')) || key.endsWith('|fringe');
     if ((cuts.length || poolCuts.length || walkCuts.length) && (groundSheet || owner.startsWith('driveway:') || walkSurface || /^pavement:.*(path|walk)/i.test(owner))) {
+      const cutStart = performance.now();
       const clipped = cutGround(painted, groundSheet ? [...cuts, ...poolCuts, ...walkCuts] : owner.startsWith('driveway:') ? (lowered ? [...apronCuts, ...walkCuts] : apronCuts) : cuts);
+      groundStats.cutMs += performance.now() - cutStart;
       if (clipped !== painted) painted.dispose();
       painted = clipped;
       if (!painted.getAttribute('position').count) { painted.dispose(); return; }
     }
+    const slot = key.split('|')[0] ?? 'plain';
+    const kind = `${owner.split(':')[0]}|${slot}`;
+    groundStats.triangles[kind] = (groundStats.triangles[kind] ?? 0) + (painted.index ?? painted.getAttribute('position')).count / 3;
     if (opts.keepParts) {
-      parts.push({ owner, slot: key.split('|')[0] ?? 'plain', geometry: painted });
+      parts.push({ owner, slot, geometry: painted });
     } else {
       if (poolRing) placePoolCoordinates(painted, poolRing);
       list.push(painted);
@@ -2269,6 +2309,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     grade,
     groundAt,
     parts,
+    groundStats,
     surfaces,
     portfolioReady,
     portfolioMeshFailures,
