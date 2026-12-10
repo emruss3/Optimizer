@@ -16,7 +16,7 @@ import { exportRentalWorkbook, exportForSaleWorkbook } from './finance/exportWor
 import { runForSale } from './finance/forSaleModel';
 import { activeSaleEvidence } from './finance/SaleComps';
 import { salePublicationBlock } from './finance/forSalePresentation';
-import { landBasisLabel, returnsLandBasis } from './finance/supportedLand';
+import { landBasisLabel, returnsLandBasis, returnsLandClause } from './finance/supportedLand';
 import type { SubTab } from './finance/FinancialsV5';
 import { fetchProformaSources, type SourcesState } from './finance/sources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -5729,7 +5729,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const landSource = landIsLocked ? 'locked land price' : sellerAsk != null ? 'seller asking price'
     : detailed?.residualLand == null ? 'no supported land bid' : 'design-supported land estimate';
   // the published pages carry the same land label as the on-screen returns (site audit 12-10, NUM-2)
-  const landReturnsNote = detailed ? ` Returns ${returnsLandBasis(detailed.land)}.` : '';
+  const landReturnsNote = detailed && returnsLandBasis(detailed.land) ? ` Returns ${returnsLandBasis(detailed.land)}.` : '';
   const costLedgerReview = selectedModel?.kind === 'rental' ? selectedModel.selected.basis.costLedger.issues
     : selectedModel?.kind === 'sale' ? [
         ...(!Number.isFinite(pricedFin?.uses?.sitework) && !Number.isFinite(fsOverrides.sitework) ? ['No sitework budget was supplied.'] : []),
@@ -5771,7 +5771,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         values: sale.values, result: sale.result, supportedLand: sale.limit,
         askingPrice: fsOverrides.askingPrice ?? null,
         landBasis: fsOverrides.land == null && fsOverrides.askingPrice == null && sale.limit == null
-          ? `No supported bid; returns ${returnsLandBasis(sale.values.land)}` : landBasisLabel(fsOverrides.land != null, fsOverrides.askingPrice),
+          ? `No supported bid${returnsLandClause(sale.values.land)}` : landBasisLabel(fsOverrides.land != null, fsOverrides.askingPrice),
         ...(saleEvidence ? { saleEvidence } : {}),
         resaleSource: sale.values.phases?.length ? 'User-entered prices by phase or home type. These are modeled assumptions.'
           : saleEvidence ? `${saleEvidence.sales.length} selected recorded closings set the base price.`

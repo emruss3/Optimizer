@@ -37,7 +37,7 @@ export function LandAcquisition(p: {
         }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
       </label> : <strong>{dollars(p.price)} · </strong>}
       {p.limit === null && !p.locked && p.ask == null ? 'No supported purchase basis' : landBasisLabel(p.locked, p.ask)}
-      {!p.missing && <p data-testid="land-returns-basis">Returns shown {returnsLandBasis(p.price)}.</p>}
+      {!p.missing && returnsLandBasis(p.price) && <p data-testid="land-returns-basis">Returns shown {returnsLandBasis(p.price)}.</p>}
       {p.ask != null && p.limit !== null && <p>{dollars(Math.abs(p.limit - p.ask))} {p.ask > p.limit ? 'above' : 'below'} the supported price at the seller’s ask.</p>}
     </div>
     {p.locked ? <button className="text-blue-700 underline" onClick={p.onReset}>Reset purchase price</button>

@@ -41,3 +41,5 @@ export function returnsLandBasis(land: number | null | undefined): string | null
   if (whole <= 0) return 'at $0 land';
   return `with ${whole >= 1e6 ? `$${(whole / 1e6).toFixed(2)}M` : `$${whole.toLocaleString('en-US')}`} land`;
 }
+/** The same words as the tail of a line, "; returns at $0 land", and nothing when the land figure is unknown, so a workbook or deck line never prints "null" */
+export const returnsLandClause = (land: number | null | undefined): string => { const basis = returnsLandBasis(land); return basis ? `; returns ${basis}` : ''; };

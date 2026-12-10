@@ -6,7 +6,7 @@
 import type { FinancialsResult, HousePricingBasis } from '../api/planFinancials';
 import type { CaseName, FinanceBasis } from './inputs';
 import { selectedRentalScenario } from './publishScenario';
-import { landBasisLabel, returnsLandBasis, type LandTerms } from './supportedLand';
+import { landBasisLabel, returnsLandClause, type LandTerms } from './supportedLand';
 import { fetchBudgetTemplate, allocate, lineId, type BudgetTemplate } from './BudgetDetail';
 import { sitePricedSeparately, verticalLines } from './costLedger';
 import type { Overrides } from './FinancialsV5';
@@ -58,7 +58,7 @@ export async function exportRentalWorkbook(a: RentalWorkbookAsk): Promise<void> 
     .then(t => workbookBudgetDetail(t, model.budget.hard, model.budget.soft, overrides.budgetLines ?? {}, sitePricedSeparately(basis.costLedger)))
     .catch(() => undefined);
   const wb = await buildWorkbook({
-    budgetDetail, basis, landBasis: `${landEdited || overrides.askingPrice != null || cases[current].land > 0 ? landBasisLabel(landEdited, overrides.askingPrice) : 'No supported bid'}; returns ${returnsLandBasis(cases[current].land)}`, askingPrice: overrides.askingPrice,
+    budgetDetail, basis, landBasis: `${landEdited || overrides.askingPrice != null || cases[current].land > 0 ? landBasisLabel(landEdited, overrides.askingPrice) : 'No supported bid'}${returnsLandClause(cases[current].land)}`, askingPrice: overrides.askingPrice,
     cases,
     current, address: a.address, zoning: a.zoning, planLine: a.planLine, fin: a.fin,
   });
@@ -89,7 +89,7 @@ export async function exportForSaleWorkbook(a: ForSaleWorkbookAsk): Promise<void
         ref: s.key === 'price_per_home' && evidence ? '14 Pricing Evidence' : `Original basis: ${s.source}` } : s),
     appliedSaleEvidence: evidence,
     housePricing: a.housePricing, closedSales: a.edits.closedSales ?? [], landBasis: `${a.edits.land == null && a.edits.askingPrice == null && a.result.totals.land === 0
-      ? 'No supported bid' : landBasisLabel(a.edits.land !== undefined, a.edits.askingPrice)}; returns ${returnsLandBasis(a.result.totals.land)}`, askingPrice: a.edits.askingPrice,
+      ? 'No supported bid' : landBasisLabel(a.edits.land !== undefined, a.edits.askingPrice)}${returnsLandClause(a.result.totals.land)}`, askingPrice: a.edits.askingPrice,
     values: a.values, result: a.result, address: a.address, zoning: a.zoning ?? null, planLine: a.planLine,
   });
   await downloadWorkbook(wb, `${fileStem(a.address)} For-Sale Proforma${revisionSuffix(a.planLine)}.xlsx`);

@@ -5,7 +5,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, within, cleanup } from '@testing-library/react';
 import type ExcelJS from 'exceljs';
 vi.mock('../../../lib/supabase', () => ({ supabase: null }));
 const downloads: ExcelJS.Workbook[] = [];
@@ -13,7 +13,8 @@ vi.mock('./excelExport', async actual => ({
   ...(await actual<typeof import('./excelExport')>()),
   downloadWorkbook: async (wb: ExcelJS.Workbook) => { downloads.push(wb); },
 }));
-import { returnsLandBasis } from './supportedLand';
+import { returnsLandBasis, returnsLandClause } from './supportedLand';
+import { FinancialsV5 } from './FinancialsV5';
 import { rentalBasis, rentalHeadline, forSaleHeadline, type DetailedHeadline } from './detailedResult';
 import { LandAcquisition } from './LandAcquisition';
 import { exportRentalWorkbook, exportForSaleWorkbook } from './exportWorkbook';
@@ -48,6 +49,13 @@ describe('the land basis of a set of returns', () => {
     expect(returnsLandBasis(null)).toBeNull();
     expect(returnsLandBasis(undefined)).toBeNull();
     expect(returnsLandBasis(NaN)).toBeNull();
+  });
+
+  it('a workbook or deck line carries the same words, and never the word "null" for an unknown land figure', () => {
+    expect(returnsLandClause(0)).toBe(`; returns ${ZERO}`);
+    expect(returnsLandClause(27_250_000)).toBe(`; returns ${PAID}`);
+    expect(returnsLandClause(undefined)).toBe('');
+    expect(returnsLandClause(NaN)).toBe('');
   });
 
   it('the detailed headline carries the land its returns ran on: zero when no bid is supported', () => {
@@ -99,6 +107,19 @@ describe('every surface that shows returns names their land basis', () => {
     for (const [land, label] of [[0, ZERO], [27_250_000, PAID]] as const) {
       render(<LandAcquisition limit={land || null} target="1.20× value / cost target" price={land} locked={false} homes={272} onAsk={noop} onLock={noop} onReset={noop} />);
       expect(screen.getByTestId('land-returns-basis').textContent).toBe(`Returns shown ${label}.`);
+      cleanup();
+    }
+  });
+
+  it('the Financials tab\'s headline row, on a sub-tab that does not show the land block', () => {
+    // a target no plan reaches leaves no supported bid, so the case runs on $0 land and still has an IRR to label
+    for (const [overrides, label] of [[{ 'Base case': { target_value_to_cost: 9 } }, ZERO], [{ purchasePrice: 27_250_000 }, PAID]] as const) {
+      render(<FinancialsV5 fin={VANTAGE_FIN} ogcFid={659493} address="x" drawnUnits={272} gsf={300000} stories={4} stalls={400}
+        sources={{ status: 'done', data: VANTAGE_SOURCES }} current="Base case" onCurrent={noop} overrides={overrides} onOverrides={noop} tab="Development Budget" onTab={noop} />);
+      expect(screen.queryByTestId('land-returns-basis')).toBeNull();
+      const note = (kpi: string) => within(screen.getByTestId('fin5-kpis')).getByText(kpi).parentElement!.lastElementChild!.textContent;
+      expect(note('Yield on cost')).toBe(`Stabilized NOI / total cost · ${label}`);
+      expect(note('Levered IRR')).toContain(`before promote · ${label}`);
       cleanup();
     }
   });

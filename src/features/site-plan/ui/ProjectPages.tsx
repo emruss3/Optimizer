@@ -273,7 +273,7 @@ const FinancialsSummary: React.FC<{ impact: ImpactState; land: LandState; assump
     return (
       <>
         <span className="mb-1 inline-block rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1 text-[13px] font-semibold text-emerald-800" data-testid="overview-fin-source">Detailed model · {detailed.caseName} · the same figures as Financials</span>
-        <span className="mb-1 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[13px] font-semibold text-gray-900" data-testid="overview-fin-land-basis">Returns {returnsLandBasis(detailed.land)}</span>
+        {returnsLandBasis(detailed.land) && <span className="mb-1 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[13px] font-semibold text-gray-900" data-testid="overview-fin-land-basis">Returns {returnsLandBasis(detailed.land)}</span>}
         <span className="mb-3 ml-2 inline-block rounded-md border border-gray-300 px-3 py-1 text-[13px] text-gray-800" data-testid="overview-assumptions">{assumptions}</span>
         <ul className="divide-y divide-gray-100">
           {headlineRows(detailed).map(r => (
