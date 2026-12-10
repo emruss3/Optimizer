@@ -85,7 +85,9 @@ export function parkingCountsDisagree(c: ParkingCounts): boolean {
   // the sheet must not collapse it into "0 / required" (535 Main P0).
   if (c.schematicClaim != null && c.structured == null && c.drawn == null) return true;
   if (c.modeled != null && c.structured == null && c.drawn == null && c.reported == null) return true;
-  const supply = [c.drawn, c.reported, c.reachable, c.structured, c.modeled, c.schematicClaim]
+  // Surface and garage stalls are separate parts of the site count.
+  const inventory = c.structured != null ? c.structured + (c.drawn ?? 0) : c.drawn;
+  const supply = [inventory, c.reported, c.reachable, c.modeled, c.schematicClaim]
     .filter((v): v is number => v != null);
   return new Set(supply).size > 1;
 }
@@ -150,6 +152,6 @@ export function parkingStallsUntraced(elements: Element[], m: SiteMetrics | null
   );
   if (!bays.length) return null;
   const c = parkingCounts(m);
-  const supply = c.structured ?? c.drawn ?? c.reported;
+  const supply = c.structured != null ? c.structured + (c.drawn ?? 0) : c.drawn ?? c.reported;
   return supply != null && supply > 0 ? supply : null;
 }

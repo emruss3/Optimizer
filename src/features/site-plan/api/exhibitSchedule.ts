@@ -16,6 +16,10 @@ export interface ExhibitScheduleInput {
   units?: number | null;
   /** stalls the plan draws, bay by bay */
   stallsDrawn?: number | null;
+  /** separately counted stalls in an engine garage */
+  stallsStructured?: number | null;
+  /** a mixed plan whose surface or garage component has no independent count */
+  parkingInventoryIncomplete?: boolean;
   /** stalls the engine's summary reports */
   stallsReported?: number | null;
   /**
@@ -56,6 +60,32 @@ function parkingRow(i: ExhibitScheduleInput): ScheduleRow | null {
   const drawn = i.stallsDrawn ?? null, reported = i.stallsReported ?? null, required = i.stallsRequired ?? null;
   const reachable = i.stallsUsable ?? null;
   const eligible = i.stallsEligible ?? null;
+  const structured = i.stallsStructured ?? null;
+  if (i.parkingInventoryIncomplete) {
+    const parts = [
+      drawn == null ? null : `${n(drawn)} surface`,
+      structured == null ? null : `${n(structured)} in garage`,
+      reported == null ? null : `${n(reported)} reported`,
+      required == null || required <= 0 ? null : `${n(required)} required`,
+      'total not verified',
+    ].filter(Boolean);
+    return { label: 'Parking', value: parts.join(' · ') };
+  }
+  if (structured != null && drawn != null) {
+    const total = structured + drawn;
+    const disagreement = reported != null && reported !== total;
+    const parts = [
+      `${n(total)} total`, `${n(drawn)} surface`, `${n(structured)} in garage`,
+    ];
+    if (disagreement) parts.push(`${n(reported!)} reported`);
+    if (reachable != null) parts.push(`${n(reachable)} reachable`);
+    if (required != null && required > 0) {
+      parts.push(`${n(required)} required`);
+      if (total < required) parts.push(`${n(required - total)} short of required`);
+    }
+    if (i.units && !disagreement && reachable == null) parts.push(`${n(total / i.units, 2)} per home`);
+    return { label: 'Parking', value: parts.join(' · ') };
+  }
   const hasDrawn = i.stallsDrawn != null;
   const hasReported = i.stallsReported != null;
   const hasRequired = required != null && required > 0;

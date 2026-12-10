@@ -349,8 +349,8 @@ export function parkingSupplyTruth(
     const n = stallCountOf(e);
     return n != null ? s + n : s;
   }, 0);
-  const drawnSurfaceCount = surface.some(e => stallCountOf(e) != null)
-    ? drawnSurface
+  const drawnSurfaceCount = surface.length
+    ? (surface.every(e => stallCountOf(e) != null) ? drawnSurface : null)
     : (num(metrics?.stallsDrawn) ?? null);
 
   const auth = elements.filter(isAuthoritativeStructured);
@@ -358,7 +358,7 @@ export function parkingSupplyTruth(
   const clientOperable = elements.filter(isClientOperableGarage);
 
   const structuredAuthoritative = auth.length
-    ? auth.reduce((s, e) => s + (stallCountOf(e) ?? 0), 0)
+    ? (auth.every(e => stallCountOf(e) != null) ? auth.reduce((s, e) => s + (stallCountOf(e) ?? 0), 0) : null)
     : (auth.length === 0 && metrics?.stallsStructured != null && !schematic.length && !clientOperable.length
       ? num(metrics.stallsStructured)
       : null);
@@ -402,7 +402,10 @@ export function parkingSupplyTruth(
   const reachable = num(metrics?.stallsReachable);
 
   const providedParts = [drawnSurfaceCount, structuredAuthoritative].filter((v): v is number => v != null);
-  const provided = providedParts.length ? providedParts.reduce((a, b) => a + b, 0) : null;
+  const mixedUncounted = surface.length > 0 && auth.length > 0
+    && (drawnSurfaceCount == null || structuredAuthoritative == null);
+  if (mixedUncounted) unknown.push('surface and garage inventories do not both have independent counts');
+  const provided = !mixedUncounted && providedParts.length ? providedParts.reduce((a, b) => a + b, 0) : null;
 
   return {
     modeled,
@@ -1179,6 +1182,9 @@ export function metricsFromParkingFacility(
     };
   }
   if (facility.provenance !== 'engine_garage') return metrics;
+  // The facility graph here traces the garage only. Surface reachability
+  // must be checked separately before either count is labeled as a site total.
+  if (metrics.stallsDrawn != null && metrics.stallsDrawn > 0) return metrics;
   if (facility.counts.reachable == null) return metrics;
   return { ...metrics, stallsReachable: facility.counts.reachable };
 }
