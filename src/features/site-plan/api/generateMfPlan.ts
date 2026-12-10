@@ -9,7 +9,7 @@
  * the parcel outline uses, so alignment is guaranteed by construction.
  */
 import { engineLong, isStatementTimeout } from './engineLong';
-import { engineRpc } from './engineGate';
+import { engineRpc, ENGINE_BUSY_CODE, ENGINE_BUSY_MESSAGE } from './engineGate';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import type { LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import { generateUnitMixForCount, UNIT_TYPE_DEFS, PARKING_RATIO_DEFAULTS, type UnitMixEntry } from '../../../engine/model';
@@ -1843,11 +1843,26 @@ export function needsLeveling(plan: unknown): boolean {
  * the response's `error` (planner_generation_not_allowed,
  * planner_context_parcel_mismatch, …); transport failures return null.
  */
+// why the last generateMfSitePlanV2 gave no plan, for the error card (multifamily audit, 12-10: every failure read "The
+// massing service did not respond (transport failure)", whether the engine was busy, out of time or had raised an error)
+let lastPlanFailure: string | null = null;
+/** Why the last generateMfSitePlanV2 call returned null, in words for the person at the sheet; null when it answered. */
+export const mfPlanFailureCause = (): string | null => lastPlanFailure;
+export function planFailureCause(error: { code?: string | null; message?: string } | null | undefined): string {
+  const code = String(error?.code ?? ''), message = String(error?.message ?? '').trim();
+  if (code === ENGINE_BUSY_CODE) return ENGINE_BUSY_MESSAGE;
+  if (isStatementTimeout(error)) return 'The plan took longer than the engine allows (over 2 minutes). Try again; a large parcel can need a second try.';
+  if (/^(42501|PGRST301)$/.test(code) || /permission denied|JWT/i.test(message)) return 'The plan engine refused the request (sign-in or permission). Reload the page and try again.';
+  if (/^(22|23|2F|38|39|42|P0|XX)/.test(code)) return `The plan engine reported an error: ${message.slice(0, 200) || code}.`;
+  return 'The massing service did not respond (transport failure).';
+}
+
 export async function generateMfSitePlanV2(
   ogcFid: number,
   contextId: string,
   opts: MfGenerateOptions = {}
 ): Promise<MfPlanResponse | null> {
+  lastPlanFailure = null;
   try {
     if (!supabase) return null;
     // the app's call (release feedback-steer-mf-1): the engine's plan, with the parcel's stored notes and the lessons
@@ -1871,6 +1886,7 @@ export async function generateMfSitePlanV2(
     }
     if (error) {
       console.warn('[generateMfPlan] v2 RPC failed:', error.message ?? error);
+      lastPlanFailure = planFailureCause(error);
       return null;
     }
     let plan = (data as MfPlanResponse) ?? null;
