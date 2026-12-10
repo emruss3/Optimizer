@@ -15,6 +15,7 @@ import { SfV1CompetitionBlock, type SfV1CompetitionState } from './SfV1Competiti
 import { HousingDesignPicker } from './HousingDesignPicker';
 import type { HouseLotEligibility } from '../housing/eligibility';
 import type { HomeRow, DesignTotal, HomesTotals } from '../housing/schedule';
+import { homeStateSummary } from '../housing/planStates';
 
 function testLabel(id: string): string {
   return id.replace(/\./g, ' · ').replace(/_/g, ' ');
@@ -395,23 +396,21 @@ export function SfV1Panel({
               // or a concept is placed on it; the engine's own footprint is a provisional pad, not a plan.
               const rows = housing?.schedule?.rows;
               if (!rows?.length) return null;
-              const withPlan = rows.filter(r => r.kind !== 'engine').length;
+              // the four words every screen uses for a lot's home (owner, 12-10: "The single family UI/UX needs to be clean and
+              // clear"); it read "38 of 43 lots carry a home plan · 5 provisional pads (engine footprint, no home plan)"
+              const empty = rows.filter(r => r.state === 'empty').length;
               const unplaced = housing?.starters?.report.filter(r => !r.placed && r.reason) ?? [];
               return (
                 <>
-                  <dt className="text-slate-500">House plans</dt>
+                  <dt className="text-slate-500">Homes</dt>
                   <dd data-testid="sfv1-houses">
-                    {withPlan} of {rows.length} lot{rows.length === 1 ? '' : 's'} carr{withPlan === 1 ? 'ies' : 'y'} a home plan
-                    {withPlan < rows.length ? ` · ${rows.length - withPlan} provisional pad${rows.length - withPlan === 1 ? '' : 's'} (engine footprint, no home plan)` : ''}
-                    {summary.housesPlaced != null && summary.housesPlaced > 0 && (
+                    {homeStateSummary(rows.map(r => r.state))}
+                    {empty > 0 && (
                       <span className="block text-slate-500" data-testid="sfv1-catalogue-matches">
-                        {summary.housesPlaced} catalogue match{summary.housesPlaced === 1 ? '' : 'es'} (size/bedrooms) · {withPlan} selected placement{withPlan === 1 ? '' : 's'}
-                        {summary.housesPlaced > withPlan
-                          ? ` — ${summary.housesPlaced - withPlan} lot${summary.housesPlaced - withPlan === 1 ? ' still needs' : 's still need'} a home chosen in Homes`
-                          : ''}
+                        {empty} lot{empty === 1 ? ' has' : 's have'} no home yet: choose one in Homes
                       </span>
                     )}
-                    {summary.housesPlaced != null && summary.housesPlaced > withPlan && housing?.onOpen && (
+                    {empty > 0 && housing?.onOpen && (
                       <button
                         type="button"
                         data-testid="sfv1-propose-matches"

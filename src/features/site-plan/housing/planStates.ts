@@ -45,15 +45,45 @@ export const FIT_LABEL: Record<FitState, string> = {
   checked: 'Fit checked',
 };
 
-export const PLACEMENT_LABEL: Record<PlacementState, string> = {
-  pad: 'Provisional pad · no home plan selected',
-  suggested: 'Suggested placement',
-  preview: 'Preview placement',
-  recorded: 'As-recorded / illustrative placement',
-  applied: 'Applied',
-  'applied-locked': 'Applied · locked',
-  'needs-recheck': 'Needs recheck',
-};
+/**
+ * The state of a lot's home, in four plain words used on every screen (owner, 12-10: "The single family UI/UX needs to
+ * be clean and clear"). Six different words described one home: "Suggested placement", "starter concept", "Applied",
+ * "concept study", "Geometry study", "verification incomplete".
+ *
+ *  - Empty: no home on the lot.
+ *  - Suggested: the app put a home here; a new plan suggests afresh.
+ *  - Chosen: a home picked for this lot (by hand, or on the recorded plan); kept on a new plan where it still fits.
+ *  - Locked: chosen and held; a new plan that cannot keep it says so.
+ */
+export type HomeState = 'empty' | 'suggested' | 'chosen' | 'locked';
+export const HOME_STATES: readonly HomeState[] = ['empty', 'suggested', 'chosen', 'locked'];
+export const HOME_STATE_LABEL: Record<HomeState, string> = { empty: 'Empty', suggested: 'Suggested', chosen: 'Chosen', locked: 'Locked' };
+
+export function homeStateOf(properties: Record<string, unknown> | null | undefined): HomeState {
+  const placement = placementStateFromHouse(properties);
+  if (placement === 'pad') return 'empty';
+  if (properties?.housingAssignmentLocked === true) return 'locked';
+  return properties?.housingAssignmentSource === 'starter' ? 'suggested' : 'chosen';
+}
+
+/** What else is true of the home, said after its state: it is the recorded plan's, or it waits on a recheck. */
+export function homeStateNote(properties: Record<string, unknown> | null | undefined): string | null {
+  const placement = placementStateFromHouse(properties);
+  return placement === 'needs-recheck' ? 'needs a recheck' : placement === 'recorded' ? 'on the recorded plan' : null;
+}
+
+/** "Chosen", "Chosen · on the recorded plan": the state as every screen prints it. */
+export function homeStateText(properties: Record<string, unknown> | null | undefined): string {
+  const note = homeStateNote(properties);
+  return HOME_STATE_LABEL[homeStateOf(properties)] + (note ? ` · ${note}` : '');
+}
+
+/** "43 lots: 33 suggested, 4 chosen, 1 locked, 5 empty": the plan's homes by state, the states with none left out. */
+export function homeStateSummary(states: readonly HomeState[]): string {
+  const count = (s: HomeState) => states.filter(x => x === s).length;
+  const parts = (['suggested', 'chosen', 'locked', 'empty'] as const).filter(s => count(s) > 0).map(s => `${count(s)} ${s}`);
+  return `${states.length} lot${states.length === 1 ? '' : 's'}${parts.length ? `: ${parts.join(', ')}` : ''}`;
+}
 
 /** Machine-readable fit failure with required vs actual when known. */
 export interface FitConstraintFailure {

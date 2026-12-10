@@ -136,8 +136,9 @@ export function catalogFitRows(
         design,
         status: 'fits',
         result,
-        badge: fitState === 'provisional' ? `Geometry study · ${!governingRulesLoaded && opts?.governingRuleLabel ? opts.governingRuleLabel + ' not loaded' : 'verification incomplete'}`
-          : isAuthoredDesignExactReady(design.id) ? fitBadge(fitState) : 'Fit checked · exact plan not available',
+        // (it read "Geometry study · verification incomplete": two more words for a home that fits)
+        badge: fitState === 'provisional' ? `Fits${!governingRulesLoaded && opts?.governingRuleLabel ? ` · ${opts.governingRuleLabel} not loaded` : ''}`
+          : isAuthoredDesignExactReady(design.id) ? fitBadge(fitState) : 'Fits',
         fitState,
         failure: null,
         maturity,

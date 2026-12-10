@@ -2821,7 +2821,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const kind = HOME_DESIGNS.some(d => d.id === designId) ? 'concept' : 'stock';
     commitHomeStep(elements, [{ houseId, designId, kind, lock: false,
       ...(intent === 'verified' || intent === 'study' ? { intent } : {}) }],
-      `Unlocked ${parentLotOf(house, elements)?.name ?? house.name}. Its design is unchanged.`);
+      `Unlocked ${parentLotOf(house, elements)?.name ?? house.name}: its home is chosen, no longer locked.`);
     return true;
   }, [homeLockConflict, isGeneratingLots, elements, refuseHomeEdit, commitHomeStep]);
 
@@ -2838,7 +2838,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (res.refused.length || !res.design) return refuseHomeEdit(res.refused.map(r => r.reason).join('; ') || 'No lot took this plan.');
     const lots = res.applied.map(a => a.lotLabel);
     commitHomeStep(res.elements, res.applied.map(a => ({ houseId: a.houseId, designId, kind: 'stock', lock })),
-      `${res.design.name} applied to ${lots.length === 1 ? lots[0] : `${lots.length} lots`}${lock ? ' and locked through re-solves' : ''}. Other lots are unchanged.`);
+      `${res.design.name} chosen for ${lots.length === 1 ? lots[0] : `${lots.length} lots`}${lock ? ' and locked' : ''}. Other lots are unchanged.`);
     return true;
   }, [homeLockConflict, isGeneratingLots, elements, homeSetbacks, refuseHomeEdit, commitHomeStep, allowStockPlacement]);
 
@@ -2857,7 +2857,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const lot = elements.find(e => e.id === targetIds[0]);
     const label = new Set(res.names).size > 1 ? `${new Set(res.names).size} designs` : res.names[0];
     commitHomeStep(res.elements, requests.map(r => ({ houseId: r.houseId, designId: r.designId, kind: 'concept', lock, intent })),
-      `${label} ${intent === 'study' ? '(concept study) ' : ''}applied to ${targetIds.length === 1 ? (lot && parentLotOf(lot, elements)?.name || lot?.name || 'the lot') : `${targetIds.length} lots`}${lock ? ' and locked through re-solves' : ''}. Other lots are unchanged.`);
+      `${label} chosen for ${targetIds.length === 1 ? (lot && parentLotOf(lot, elements)?.name || lot?.name || 'the lot') : `${targetIds.length} lots`}${lock ? ' and locked' : ''}. Other lots are unchanged.`);
     return true;
   }, [homeLockConflict, isGeneratingLots, elements, refuseHomeEdit, commitHomeStep, validateHomePlacement]);
   const handleConceptApplyMany = (designId: string, houseIds: string[], lock?: boolean, intent?: 'verified' | 'study', revision?: string) =>
@@ -4399,7 +4399,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setHouseStudy(null);
     const kept = res.skipped.length ? ` ${res.skipped.length} lot${res.skipped.length === 1 ? '' : 's'} kept ${res.skipped.length === 1 ? 'its pad' : 'their pads'}: ${res.skipped.map(x => x.reason).join('; ')}` : '';
     commitHomeStep(res.elements, res.applied.map(r => ({ ...r, kind: 'concept' as const, lock: false, intent: 'study' as const })),
-      `${res.applied.length} previewed home${res.applied.length === 1 ? '' : 's'} applied to the plan (concept studies).${kept}`);
+      `${res.applied.length} previewed home${res.applied.length === 1 ? '' : 's'} chosen for the plan.${kept}`);
     setHomePreviewChoice({ parcel: parcelIdStr, enabled: false });
   };
   const openHomePreview = () => {
@@ -6639,6 +6639,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           onCancelPreview={() => setHouseStudy(null)}
           onUnlockHome={handleUnlockHome}
           pricePerHeatedSf={homePricePerHeatedSf}
+          onPreviewEmptyLots={canPreviewHomes ? openHomePreview : undefined}
           onTargetLot={id => {
             setHouseStudy(null);
             handleSceneSelection([id]);
@@ -6734,10 +6735,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       {viewMode === '3d' && projectTab === 'planner' && canPreviewHomes && !activeHome && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-y border-sky-200 bg-sky-50 px-4 py-1 text-xs text-sky-950" data-testid="catalog-home-preview">
           <span role="status">
-            {!showHomePreview ? 'Unassigned lots show pad outlines only.' : !previewComplete && !previewedHomeCount ? 'Checking lots for compatible catalog models…' : screenedHomes?.skipped
+            {!showHomePreview ? 'Empty lots show their building pad only.' : !previewComplete && !previewedHomeCount ? 'Checking lots for compatible catalog models…' : screenedHomes?.skipped
               ? screenedHomes.skipped : previewedHomeCount
-                ? `${previewedHomeCount} of ${previewScope.pads} unassigned lots show catalog models for preview only.`
-                : 'No catalog model cleared the geometry checks. Unassigned lots still show pad outlines only.'}
+                ? `${previewedHomeCount} of ${previewScope.pads} empty lots show a home that fits, for preview only.`
+                : 'No home in the catalogue fits the empty lots. They still show their building pad only.'}
             {showHomePreview && !previewComplete && previewedHomeCount > 0 && ' Checking remaining lots…'}
             {showHomePreview && previewedHomeCount > 0 && ` Existing assignments and site checks are unchanged.${!homeHeightKnown ? ' Parcel height limit not verified.' : ''}`}
           </span>
@@ -6752,8 +6753,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             )}
             <button type="button" className="font-medium underline"
               onClick={() => showHomePreview ? setHomePreviewChoice({ parcel: parcelIdStr, enabled: false }) : openHomePreview()}>
-              {showHomePreview ? 'Show base plan' : 'Preview compatible homes'}
+              {showHomePreview ? 'Show base plan' : 'Preview a home on each empty lot'}
             </button>
+            {/* the lot-by-lot route is the one Homes panel: this banner was a third way in, on show in 3D only */}
+            {!showHomePreview && !homesOpen && <button type="button" className="font-medium underline" data-testid="catalog-home-preview-homes" onClick={openHomes}>Choose in Homes</button>}
           </span>
         </div>
       )}

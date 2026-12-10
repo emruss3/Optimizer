@@ -78,6 +78,27 @@ describe('one Homes panel (owner, 12-10: "The single family UI/UX needs to be cl
   });
 });
 
+describe('the other ways in lead to the one panel, and the panel to the empty-lot preview', () => {
+  it('offers the preview of a home on every empty lot from inside the panel, counted in plain words', () => {
+    const onPreviewEmptyLots = vi.fn();
+    render(<HomeStudio elements={alleyLots()} selected="test-pad-2" designs={WEST_HEIMAN_DESIGNS} stockPlans={[]}
+      onPreview={() => undefined} onClose={() => undefined} onPreviewEmptyLots={onPreviewEmptyLots} />);
+    const link = screen.getByTestId('home-preview-empty');
+    expect(link.textContent).toBe('3 empty lots: preview a home on each in 3D');
+    fireEvent.click(link);
+    expect(onPreviewEmptyLots).toHaveBeenCalledTimes(1);
+    // browsing the library, it is put away with the rest of the lot's controls
+    fireEvent.click(screen.getByTestId('home-browse-all'));
+    expect(screen.queryByTestId('home-preview-empty')).toBeNull();
+  });
+
+  it('says nothing of it when no lot is empty or the plan cannot preview', () => {
+    render(<HomeStudio elements={alleyLots()} selected="test-pad-2" designs={WEST_HEIMAN_DESIGNS} stockPlans={[]}
+      onPreview={() => undefined} onClose={() => undefined} />);
+    expect(screen.queryByTestId('home-preview-empty')).toBeNull();
+  });
+});
+
 describe('the homes table (owner, 12-10: "All of the house information needs to work correctly")', () => {
   const panel = (plan: Element[], lot: string, extra: Partial<Parameters<typeof HomeStudio>[0]> = {}) =>
     render(<HomeStudio elements={plan} selected={houseOn(plan, lot).id} siteBoundary={heimanBoundary} maxStories={fixture.heightStories}
@@ -117,7 +138,7 @@ describe('the homes table (owner, 12-10: "All of the house information needs to 
       ['Station Creek Family Home', 'Belmont Terrace', 'Dogwood Craftsman']);
     expect(rows[0]!.getAttribute('data-on-lot')).toBe('true');
     expect(rows[0]!.getAttribute('aria-selected')).toBe('true');
-    expect(within(rows[0]!).getByTestId('home-row-on-lot').textContent).toBe('On this lot');
+    expect(within(rows[0]!).getByTestId('home-row-on-lot').textContent).toBe('On this lot · Chosen');
     expect(rows[1]!.getAttribute('data-on-lot')).toBeNull();
   }, 60_000);
 
@@ -244,4 +265,55 @@ describe('the panel\'s lot and the plan agree (owner, 12-10: "it feels very clun
     expect((screen.getByTestId('home-target-lot') as HTMLSelectElement).value).toBe('test-pad-2');
     expect(onTargetLot).not.toHaveBeenCalled();
   });
+});
+
+describe('four plain states in the panel (owner, 12-10: "The single family UI/UX needs to be clean and clear")', () => {
+  const OLD_WORDS = /Suggested placement|starter concept|Applied|concept stud|Geometry study|verification incomplete|Provisional pad/i;
+  const station = SELECTABLE_HOME_DESIGNS.find(d => d.name === 'Station Creek Family Home')!;
+  const withHome = (properties: Record<string, unknown>) => {
+    const base = heiman();
+    const house = houseOn(base, 'Lot 8');
+    return placeHome(station, house, base, heimanBoundary, null, fixture.heightStories).placement!.elements
+      .map(e => e.id === house.id ? { ...e, properties: { ...e.properties, ...properties } } : e);
+  };
+  const open = (plan: Element[], lot = 'Lot 8') =>
+    render(<HomeStudio elements={plan} selected={houseOn(plan, lot).id} siteBoundary={heimanBoundary} maxStories={fixture.heightStories}
+      designs={SELECTABLE_HOME_DESIGNS} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined} onApplyConcept={() => undefined} onUnlockHome={() => undefined} />);
+  const lotOption = (lot: string) => [...(screen.getByTestId('home-target-lot') as HTMLSelectElement).options].find(o => o.textContent!.startsWith(`${lot} ·`))!.textContent;
+
+  it('Empty: a lot with no home says so by its number', () => {
+    open(heiman());
+    expect(screen.getByTestId('home-current').textContent).toBe('Lot 8 Empty · no home on this lot yet');
+    expect(screen.getByTestId('home-current').getAttribute('data-state')).toBe('empty');
+    expect(lotOption('Lot 8')).toBe('Lot 8 · Empty');
+    expect(document.body.textContent).not.toMatch(OLD_WORDS);
+  }, 60_000);
+
+  it('Suggested: the app\'s own pick, on the lot line, in the lot list and on its row', () => {
+    open(withHome({ housingAssignmentSource: 'starter' }));
+    expect(screen.getByTestId('home-state').textContent).toBe('Suggested');
+    expect(screen.getByTestId('home-current').textContent).toContain('Lot 8 Station Creek Family Home · Suggested');
+    expect(lotOption('Lot 8')).toBe('Lot 8 · Suggested');
+    expect(lotOption('Lot 7')).toBe('Lot 7 · Empty');
+    expect(screen.getByTestId('home-row-on-lot').textContent).toBe('On this lot · Suggested');
+    expect(screen.getByTestId('home-concept-reason').textContent).toBe('This home is on the lot now (suggested). Apply it to make it your choice.');
+    expect(document.body.textContent).not.toMatch(OLD_WORDS);
+  }, 60_000);
+
+  it('Chosen: a home applied by hand', () => {
+    open(withHome({}));
+    expect(screen.getByTestId('home-state').textContent).toBe('Chosen');
+    expect(lotOption('Lot 8')).toBe('Lot 8 · Chosen');
+    expect(screen.getByTestId('home-row-on-lot').textContent).toBe('On this lot · Chosen');
+    expect(document.body.textContent).not.toMatch(OLD_WORDS);
+  }, 60_000);
+
+  it('Locked: chosen and held, with the way to unlock it', () => {
+    open(withHome({ housingAssignmentLocked: true }));
+    expect(screen.getByTestId('home-state').textContent).toBe('Locked');
+    expect(lotOption('Lot 8')).toBe('Lot 8 · Locked');
+    expect(screen.getByRole('button', { name: 'Unlock this home' })).toBeTruthy();
+    expect((screen.getByTestId('home-concept-apply') as HTMLButtonElement).disabled).toBe(true);
+    expect(document.body.textContent).not.toMatch(OLD_WORDS);
+  }, 60_000);
 });

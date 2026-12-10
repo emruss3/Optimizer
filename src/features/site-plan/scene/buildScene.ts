@@ -12,6 +12,7 @@ import { garageLevelCounts } from './garageLevels';
 import { poolSeating } from '../ui/architecture/pool';
 import { assessPools, poolReserved, poolWaterSf } from '../ui/architecture/poolPlanning';
 import { homeMirrorValue, placedHome, resolveHomeRender, resolvePlacedPortfolioMeasurement } from './homeRenderIdentity';
+import { homeStateText } from '../housing/planStates';
 import type {
   BuildingDisplay, DrawingScene, FeatureRole, FrameCheck, SceneBuilding, SceneFeature, SceneIdentity,
   ScenePolygons, Sourced, StyleRole,
@@ -64,6 +65,7 @@ function housingFromProps(p: Record<string, unknown>, frame: GroundFrame): NonNu
     rotationDeg: typeof p.housingRotationDeg === 'number' ? p.housingRotationDeg : 0,
     parking: typeof p.housingParking === 'string' ? p.housingParking : 'unknown',
     status,
+    state: homeStateText(p),
     fitReason: typeof p.housingFitReason === 'string' ? p.housingFitReason : (recovered ? null : 'legacy catalogue plan — design unrecovered; schematic massing'),
     entryAnchorFt: entry ? frame.toFeet(entry) : anchor(p.housingEntryAnchorFt),
     vehicleAnchorFt: vehicle ? frame.toFeet(vehicle) : anchor(p.housingVehicleAnchorFt),

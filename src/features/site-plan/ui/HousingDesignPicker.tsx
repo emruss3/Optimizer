@@ -84,9 +84,9 @@ export function HousingDesignPicker({
           </table>
           {schedule.all && (
             <p data-testid="homes-totals" className="mt-1 text-[11px] text-slate-600">
-              {schedule.all.homes} homes · {schedule.all.footprintSf.toLocaleString()} sf of footprint
-              {schedule.all.heatedSf > 0 ? ` · ${schedule.all.heatedSf.toLocaleString()} heated sf stated` : ''}
-              {schedule.all.heatedUnknown > 0 ? ` (${schedule.all.heatedUnknown} engine home${schedule.all.heatedUnknown === 1 ? '' : 's'} without a stated heated area)` : ''}
+              {schedule.all.homes} lots · {Math.round(schedule.all.footprintSf).toLocaleString()} sq ft of footprint
+              {schedule.all.heatedSf > 0 ? ` · ${Math.round(schedule.all.heatedSf).toLocaleString()} heated sq ft` : ''}
+              {schedule.all.heatedUnknown > 0 ? ` (${schedule.all.heatedUnknown} lot${schedule.all.heatedUnknown === 1 ? '' : 's'} with no home yet, so no heated area)` : ''}
               . Read off the plan on the sheet, so it follows every change.
             </p>
           )}

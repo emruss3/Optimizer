@@ -150,6 +150,8 @@ export interface SceneBuilding extends SceneFeature {
     rotationDeg: number;
     parking: string;
     status: 'placed' | 'unplaced' | 'schematic';
+    /** The lot's home as every screen states it: "Suggested", "Chosen", "Locked" (housing/planStates). */
+    state?: string;
     fitReason: string | null;
     entryAnchorFt: [number, number] | null;
     vehicleAnchorFt: [number, number] | null;

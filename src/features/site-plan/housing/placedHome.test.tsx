@@ -65,7 +65,7 @@ describe('one home on a lot is one house on every screen (owner, 12-10: "They sh
       expect(h.name, lot).toBe(`${home.name} · concept`);
       // the homes schedule (left rail, sheet)
       const row = schedule.rows.find(r => r.houseId === h.id)!;
-      expect(row.design, lot).toBe(`${home.name} (starter concept)`);
+      expect(row.design, lot).toBe(`${home.name} · Suggested`);
       expect(row.beds, lot).toBe(measured.beds);
       expect(row.heatedSf, lot).toBe(measured.conditionedSf);
       // the Plans workspace lot table
@@ -83,7 +83,7 @@ describe('one home on a lot is one house on every screen (owner, 12-10: "They sh
       expect(group.heatedSf, lot).toBe(measured.conditionedSf);
     }
     // the 16 compact homes: one name, 2 bedrooms, 1,364 sf, on every screen
-    expect(schedule.totals.find(t => t.design === `${COMPACT_TERRACE_NAME} (starter concept)`)?.homes).toBe(16);
+    expect(schedule.totals.find(t => t.design === `${COMPACT_TERRACE_NAME} · Suggested`)?.homes).toBe(16);
     expect(schedule.totals.some(t => /Belmont Terrace/.test(t.design))).toBe(false);
     const compact = takeoff.byDesign.find(g => g.design === COMPACT_TERRACE_NAME)!;
     expect([compact.homes, compact.beds, Math.round(compact.heatedSf)]).toEqual([16, 2, 1364]);

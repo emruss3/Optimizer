@@ -27,7 +27,8 @@ const tierOf = (id: string) => STARTER_TIERS.findIndex(t => t.includes(id));
 // about 50 ms a lot on a laptop: up to 24 lots are screened at solve time; larger plans in the background
 const MAX_PILOT_LOTS = 24;
 
-export const PROVISIONAL_PAD = 'Provisional building pad';
+/** A lot with no home on it, in the homes schedule: the engine's pad is drawn, no home is chosen. */
+export const PROVISIONAL_PAD = 'Empty · building pad only';
 
 export function isProvisionalPad(element: Element): boolean {
   const p = element.properties;

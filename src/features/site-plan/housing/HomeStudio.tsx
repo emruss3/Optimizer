@@ -6,7 +6,6 @@ import { designBounds, roofHeight } from './drawings';
 import { exteriorRendering, hasPhotorealElevation, interiorRenderings, modelExterior, photorealElevationSrc } from './elevationAssets';
 import { HomePlan, Elevation } from './PlanIllustrations';
 import { StockDrawings } from './StockDrawings';
-import { PROVISIONAL_PAD } from './starterHomes';
 import { residentialHomes, type FitResult, type HomePlacement } from './placement';
 import { buildableStockPlans } from './catalogue';
 import { stepHomeDesignIndex } from './homeDesignsGate';
@@ -16,7 +15,7 @@ import { catalogEvidenceFor, hasVerifiedPlans, isAuthoredDesignExactReady } from
 import { authoredHomeKey, authoredHomeName, authoredHomeRevision, placedHome } from '../scene/homeRenderIdentity';
 import { DEFAULT_HOME_SETBACKS, detachedHouses, houseEligibility, houseForSelection, parentLotOf, type HouseLotEligibility } from './eligibility';
 import type { HousingDesignRecord } from './types';
-import { PLACEMENT_LABEL, placementStateFromHouse } from './planStates';
+import { HOME_STATE_LABEL, homeStateOf, homeStateText, placementStateFromHouse } from './planStates';
 import { MY_PLANS_UNAVAILABLE_INCOMPLETE } from './projectPlans';
 import './homeStudio.css';
 
@@ -64,6 +63,9 @@ interface Props {
   onUnlockHome?: (houseId: string) => void;
   /** The pro forma's sale price per heated sq ft, once the plan is priced: a home's price is this times its heated area. */
   pricePerHeatedSf?: number | null;
+  /** Show, in 3D, a home that fits on every empty lot at once (a preview with its own Apply). It was reachable only from
+   *  a banner in the 3D view and from the second panel. */
+  onPreviewEmptyLots?: (() => void) | undefined;
 }
 
 /** Feet for a label: at most two decimals (34.1666… → 34.17, 40 → 40). */
@@ -146,6 +148,7 @@ export default function HomeStudio({
   governingRulesLoaded = false,
   projectMissing = null,
   pricePerHeatedSf = null,
+  onPreviewEmptyLots,
 }: Props) {
   // Explicit empty list means “no SF stock for this session” (MF/CS) — do not
   // fall back to the full catalogue and offer Apply on apartment land.
@@ -245,6 +248,8 @@ export default function HomeStudio({
   /** Whether a design is the release the catalogue offers under its id (not an earlier release standing on a lot). */
   const isCatalogueRelease = (d: HomeDesign) => designs.some(x => authoredHomeKey(x) === authoredHomeKey(d));
   const currentPlacement = placementStateFromHouse(selectedHouse?.properties);
+  const currentState = homeStateOf(selectedHouse?.properties);
+  const emptyLots = useMemo(() => houses.filter(h => homeStateOf(h.properties) === 'empty').length, [houses]);
   const targetLabel = (selectedHouse && parentLotOf(selectedHouse, elements)?.name) ?? selectedHouse?.name;
 
   useEffect(() => {
@@ -530,7 +535,7 @@ export default function HomeStudio({
                   const r = stockRows.find((x) => x.houseId === h.id);
                   return (
                     <option key={h.id} value={h.id}>
-                      {r?.lotLabel ?? parentLotOf(h, elements)?.name ?? h.name}
+                      {r?.lotLabel ?? parentLotOf(h, elements)?.name ?? h.name} · {HOME_STATE_LABEL[homeStateOf(h.properties)]}
                     </option>
                   );
                 })}
@@ -538,6 +543,11 @@ export default function HomeStudio({
             </label>
             {mode === 'stock' && selectedHouse && (
               <span className="home-target-count">{stockRow?.eligible.length ?? 0} stock outlines clear an initial screen</span>
+            )}
+            {!browsing && onPreviewEmptyLots && emptyLots > 0 && (
+              <button type="button" className="home-link" data-testid="home-preview-empty" onClick={onPreviewEmptyLots}>
+                {emptyLots} empty lot{emptyLots === 1 ? '' : 's'}: preview a home on {emptyLots === 1 ? 'it' : 'each'} in 3D
+              </button>
             )}
             {mode !== 'stock' && selectedHouse && (
               <span className="home-target-count" data-testid="home-target-fits">
@@ -548,12 +558,12 @@ export default function HomeStudio({
           </div>
         )}
         {selectedHouse && (
-          <div className="home-current" aria-label="Current home" data-testid="home-current" data-placement={currentPlacement}>
-            <strong>Current home</strong>{' '}
-            {typeof selectedHouse.properties.housingDesignId === 'string'
+          <div className="home-current" aria-label="Current home" data-testid="home-current" data-placement={currentPlacement} data-state={currentState}>
+            <strong>{targetLabel}</strong>{' '}
+            {currentState !== 'empty'
               ? <>
                   {currentHome?.name ?? selectedHouse.properties.housePlan ?? selectedHouse.name}
-                  {' · '}{PLACEMENT_LABEL[currentPlacement]}
+                  {' · '}<span data-testid="home-state">{homeStateText(selectedHouse.properties)}</span>
                   {selectedHouse.properties.housingStandIn === true && (
                     <> · <span data-testid="home-stand-in">stand-in for recorded type {String(selectedHouse.properties.recordedType ?? '?')} (no catalogue sheet)</span></>
                   )}
@@ -561,7 +571,7 @@ export default function HomeStudio({
                     <> · recorded type {String(selectedHouse.properties.recordedType)}</>
                   )}
                 </>
-              : <>{PROVISIONAL_PAD} · {PLACEMENT_LABEL.pad}</>}
+              : <><span data-testid="home-state">{HOME_STATE_LABEL.empty}</span> · no home on this lot yet</>}
             {typeof selectedHouse.properties.housingFitReason === 'string' && currentPlacement === 'recorded' && (
               <p className="home-exterior-note" data-testid="home-recorded-why">
                 {selectedHouse.properties.housingFitReason}
@@ -724,7 +734,7 @@ export default function HomeStudio({
                             >
                               <th scope="row">
                                 <button type="button" className="home-row-name" aria-current={i === index ? 'true' : undefined}>{authoredHomeName(r.design)}</button>
-                                {isCurrent(r.design) && <span className="home-row-note" data-testid="home-row-on-lot">On this lot</span>}
+                                {isCurrent(r.design) && <span className="home-row-note" data-testid="home-row-on-lot">On this lot · {HOME_STATE_LABEL[currentState]}</span>}
                               </th>
                               <td>{cells.size}</td>
                               <td>{cells.stories}</td>
@@ -1042,15 +1052,15 @@ export default function HomeStudio({
                   : !home ? 'Nothing in the catalogue fits this lot.'
                   : !current?.placement ? current?.reason ?? 'This home does not fit the lot.'
                   : previewing ? 'Shown on the plan as a preview. Nothing changes until you apply it.'
-                  : isCurrent(home) ? 'This home is on the lot now.'
+                  : isCurrent(home) ? `This home is on the lot now (${HOME_STATE_LABEL[currentState].toLowerCase()}).${currentState === 'suggested' ? ' Apply it to make it your choice.' : ''}`
                   : current.placement.basis}
               </span>
             </div>
             <div className="home-apply-actions">
               {canPlace && !targetLocked && selectedHouse && (onApplyConcept || onApplyConceptMany) && (
-                <label className="home-lock" data-testid="home-concept-lock">
+                <label className="home-lock" data-testid="home-concept-lock" title="Hold this home on the lot through new plans. A plan that cannot keep it says so.">
                   <input type="checkbox" checked={lockHome} onChange={e => setLockHome(e.target.checked)} />
-                  {' '}Lock this choice through re-solves
+                  {' '}Lock this choice
                 </label>
               )}
               {previewing && onCancelPreview && <button type="button" onClick={onCancelPreview}>Cancel preview</button>}
