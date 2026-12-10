@@ -3,6 +3,7 @@ import PortfolioPlanDiagram from './PortfolioPlanDiagram';
 import obliqueManifest from './portfolioObliqueReceipts.json';
 import { portfolioMeasurement } from './portfolioMeasurement';
 import { portfolioPlanForRevision } from './portfolioFloorPlans';
+import { authoredHomeName } from '../scene/homeRenderIdentity';
 import { useState } from 'react';
 import { createGroundFrame } from '../scene/frame';
 import type { HomeDesign, Point } from './originalDesigns';
@@ -51,9 +52,9 @@ export function PortfolioElevationReview({home}: {home: HomeDesign}) {
     </div>
     <figure>
       {picture ? <img src={picture.url} width={picture.width} height={picture.height} loading="lazy" decoding="async"
-        alt={`${home.name} · street three-quarter of the live placement mesh`} />
+        alt={`${authoredHomeName(home)} · street three-quarter of the live placement mesh`} />
         : shown !== 'oblique' && <img src={portfolioElevationUrl(asset.slug,shown,home.modelRevision)} width={1100} height={606}
-          loading="lazy" decoding="async" alt={`${home.name} · ${FACES[shown].toLowerCase()} elevation of the live placement mesh`} />}
+          loading="lazy" decoding="async" alt={`${authoredHomeName(home)} · ${FACES[shown].toLowerCase()} elevation of the live placement mesh`} />}
       <figcaption className="home-exterior-note">{picture
         ? 'Eye-level view of the same building mesh the planner places. The neutral ground is for review only.'
         : 'Orthographic view from the same building mesh the planner places. Site-specific driveways and grading are shown only on the lot.'}</figcaption>
@@ -91,7 +92,7 @@ export function PortfolioAccessReview({home, placement}: {home:HomeDesign;placem
   const left=Math.min(...pts.map(p=>p[0])), top=Math.min(...pts.map(p=>p[1]));
   const right=Math.max(...pts.map(p=>p[0])), bottom=Math.max(...pts.map(p=>p[1]));
   return <section aria-label="Live model footprint and access">
-    <svg className="home-plan" role="img" aria-label={`${home.name} model footprint, garage thresholds and entry`}
+    <svg className="home-plan" role="img" aria-label={`${authoredHomeName(home)} model footprint, garage thresholds and entry`}
       viewBox={`${left-5} ${top-7} ${right-left+10} ${bottom-top+13}`}>
       <rect x={left-5} y={top-7} width={right-left+10} height={bottom-top+13} fill="#f9f7f0" />
       <text x={(left+right)/2} y={top-3} textAnchor="middle" fontSize={2} fill="#435b52">STREET FRONT</text>
@@ -175,13 +176,13 @@ export function PortfolioSourceReview({home,placement}: {home:HomeDesign;placeme
     </section>}
     <PortfolioAccessReview home={home} placement={placement} />
     {currentStudy && <details>
-      <summary>Original {home.name} layout study</summary>
+      <summary>Original {authoredHomeName(home)} layout study</summary>
       <p>{currentStudy.note}</p>
       <p>Room labels mark uses. Open living, dining and kitchen zones have no partition between them.</p>
       <div className="portfolio-diagrams">
         {currentStudy.floors.map(floor => <figure key={floor.label}>
           <figcaption>{floor.label} · original schematic</figcaption>
-          <PortfolioPlanDiagram floor={floor} name={home.name} />
+          <PortfolioPlanDiagram floor={floor} name={authoredHomeName(home)} />
         </figure>)}
       </div>
     </details>}

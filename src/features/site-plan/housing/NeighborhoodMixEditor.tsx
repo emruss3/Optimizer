@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Element } from '../../../engine/types';
-import { isAuthoredDesignExactReady } from './catalogEvidence';
+import { hasVerifiedPlans, isAuthoredDesignExactReady } from './catalogEvidence';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './catalogFit';
 import { SELECTABLE_HOME_DESIGNS, findHome } from './originalDesigns';
 import { program } from './drawings';
@@ -15,14 +15,19 @@ interface Props {
   selectedHouseIds: string[];
   siteBoundary?: Element['geometry'] | null | undefined;
   maxHeightFt?: number | null | undefined;
+  /** The height limit in stories, where the district states one: the same screen the starter applies. */
+  maxStories?: number | null | undefined;
   governingRulesLoaded?: boolean | undefined;
   onCommit: MixedHomeCommit;
 }
 
 /** Stage individually screened homes against one drawing and submit one no-partial-write transaction. */
-export default function NeighborhoodMixEditor({ rows, elements, selectedHouseIds, siteBoundary, maxHeightFt, governingRulesLoaded = false, onCommit }: Props) {
+export default function NeighborhoodMixEditor({ rows, elements, selectedHouseIds, siteBoundary, maxHeightFt, maxStories, governingRulesLoaded = false, onCommit }: Props) {
   const [open, setOpen] = useState(false);
-  const [intent, setIntent] = useState<'verified' | 'study'>('verified');
+  // no plan is source-verified yet, so "Verified plans only" found nothing on any lot and the editor opened on a dead end
+  // (owner, 12-10: "it feels very clunky"): it opens on the homes that fit, and offers the verified mode once one exists
+  const verifiedExist = hasVerifiedPlans();
+  const [intent, setIntent] = useState<'verified' | 'study'>(verifiedExist ? 'verified' : 'study');
   const [houseId, setHouseId] = useState('');
   const [designId, setDesignId] = useState('');
   const [queue, setQueue] = useState<MixedHomeRequest[]>([]);
@@ -35,9 +40,9 @@ export default function NeighborhoodMixEditor({ rows, elements, selectedHouseIds
   const candidates = useMemo(() => {
     if (!open || !target) return [];
     const designs = intent === 'verified' ? SELECTABLE_HOME_DESIGNS.filter(h => isAuthoredDesignExactReady(h.id)) : SELECTABLE_HOME_DESIGNS;
-    return catalogFitRows(designs, target, elements, siteBoundary, maxHeightFt, { governingRulesLoaded })
+    return catalogFitRows(designs, target, elements, siteBoundary, maxHeightFt, { governingRulesLoaded, maxStories })
       .filter(intent === 'verified' ? isVerifiedCatalogCandidate : isStudyCatalogCandidate).map(r => r.design);
-  }, [open, target, intent, elements, siteBoundary, maxHeightFt, governingRulesLoaded]);
+  }, [open, target, intent, elements, siteBoundary, maxHeightFt, maxStories, governingRulesLoaded]);
   const validChoice = candidates.some(d => d.id === designId);
   const clear = () => { setQueue([]); setBasis(null); setStatus(''); };
   const totalArea = queue.reduce((sum, request) => {
@@ -51,7 +56,7 @@ export default function NeighborhoodMixEditor({ rows, elements, selectedHouseIds
       <p>Choose a compatible design for each lot, then apply the whole list as one undoable change. Locked lots stay unchanged.</p>
       <label>Placement mode <select value={intent} onChange={e => {
         clear(); setDesignId(''); setIntent(e.target.value === 'study' ? 'study' : 'verified');
-      }}><option value="verified">Verified plans only</option><option value="study">Concept studies · not verified</option></select></label>
+      }}>{verifiedExist && <option value="verified">Verified plans only</option>}<option value="study">Concept studies · not verified</option></select></label>
       <label>Lot for mixed batch <select value={target?.id ?? ''} onChange={e => { setHouseId(e.target.value); setDesignId(''); }}>
         <option value="">Choose a lot</option>
         {lots.map(r => <option key={r.houseId} value={r.houseId}>{r.lotLabel}</option>)}

@@ -52,6 +52,8 @@ interface Props {
   onClose?: () => void;
   siteBoundary?: Element['geometry'] | null;
   maxHeightFt?: number | null | undefined;
+  /** The height limit in stories, where the district states one: the same screen the starter applies. */
+  maxStories?: number | null | undefined;
   governingRulesLoaded?: boolean;
   onPreviewHomes?: (() => void) | undefined;
   onCommitMixedHomes?: MixedHomeCommit;
@@ -82,6 +84,7 @@ export default function BuildablePlansWorkspace({
   onClose,
   siteBoundary,
   maxHeightFt,
+  maxStories,
   governingRulesLoaded,
   onCommitMixedHomes,
   onPreviewHomes,
@@ -473,7 +476,7 @@ export default function BuildablePlansWorkspace({
                       </div>
                       <p role="status">{visibleLots.length} of {counts.rows.length} lots shown · {selectedLots.length} selected{selectedLots.length !== editableLots.length ? ` · ${selectedLots.length - editableLots.length} locked and excluded from edits` : ''}</p>
                       {onCommitMixedHomes && <NeighborhoodMixEditor key={parcelId ?? 'none'} rows={counts.rows} elements={elements}
-                        selectedHouseIds={pickedHouses} siteBoundary={siteBoundary} maxHeightFt={maxHeightFt}
+                        selectedHouseIds={pickedHouses} siteBoundary={siteBoundary} maxHeightFt={maxHeightFt} maxStories={maxStories}
                         governingRulesLoaded={governingRulesLoaded} onCommit={onCommitMixedHomes} />}
                       <table data-testid="plans-lot-list" style={{ width: '100%', fontSize: 14, textAlign: 'left' }}>
                         <thead><tr><th scope="col">Select</th><th scope="col">Lot</th><th scope="col">Placement</th><th scope="col">Design or match</th></tr></thead>

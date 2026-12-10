@@ -29,6 +29,7 @@ import { useBuildableEnvelope } from './api/useBuildableEnvelope';
 import type { HomePlacement } from './housing/placement';
 import { residentialHomes } from './housing/placement';
 import { HOME_DESIGNS, isRetiredHomeDesign } from './housing/originalDesigns';
+import { findAuthoredHome } from './scene/homeRenderIdentity';
 import { projectPlansFor } from './housing/projectPlans';
 import { collectOmApartmentFloorView } from './om/apartmentFloorView';
 import { collectOmHomeMedia, placedOmHomeRefs } from './om/omMedia';
@@ -92,7 +93,7 @@ import { SfV1Panel } from './ui/SfV1Panel';
 import { EngineWorkingBar, engineWork, useEngineQueued } from './ui/EngineWorkingBar';
 import { fetchHeightLimitStories } from './api/heightLimit';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
-import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment, type HomeAssignment } from './housing/carry';
+import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment, type ConceptRequest, type HomeAssignment } from './housing/carry';
 import { detachedHouses, houseEligibility, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './housing/catalogFit';
 import { isProvisionalPad, placeStarterHomesInBackground, placeStarterHomesWithReport, previewStarterHomesInBackground, type StarterReport, type StarterResult } from './housing/starterHomes';
@@ -545,11 +546,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const thParamsRef = useRef<Record<string, number | boolean>>({});
   // the home-change history as the top bar and Ctrl+Z see it
   const validateHomePlacement = useCallback((designId: string, houseId: string, staged: Element[], boundary: Element['geometry'] | null | undefined,
-    height: number | null | undefined, intent: 'verified' | 'study') => {
-    const design = HOME_DESIGNS.find(d => d.id === designId);
+    height: number | null | undefined, intent: 'verified' | 'study', revision?: string) => {
+    // the release asked for: the catalogue's, or an earlier one named by its revision (the home standing on a lot)
+    const design = findAuthoredHome(designId, revision);
     const house = staged.find(e => e.id === houseId);
     if (!design || !house) return 'A selected house or design is no longer available.';
-    const row = catalogFitRows([design], house, staged, boundary, height, { governingRulesLoaded: homeFitContextRef.current.governingRulesLoaded })[0];
+    // the same screen as the starter and the lot's fit list: the height limit in feet and in stories
+    const row = catalogFitRows([design], house, staged, boundary, height, { governingRulesLoaded: homeFitContextRef.current.governingRulesLoaded, maxStories: heightStoriesRef.current })[0];
     const pass = row && (intent === 'study' ? isStudyCatalogCandidate(row) : isVerifiedCatalogCandidate(row));
     return pass ? null : `${parentLotOf(house, staged)?.name ?? house.name}: ${row?.result?.reason ?? row?.badge ?? 'fit could not be verified'}.`;
   }, []);
@@ -2785,7 +2788,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return true;
   }, [homeLockConflict, isGeneratingLots, elements, homeSetbacks, refuseHomeEdit, commitHomeStep, allowStockPlacement]);
 
-  const handleConceptAssignments = useCallback((requests: Array<{ designId: string; houseId: string }>, lock = false, intent: 'verified' | 'study' = 'verified') => {
+  const handleConceptAssignments = useCallback((requests: ConceptRequest[], lock = false, intent: 'verified' | 'study' = 'verified') => {
     if (homeLockConflict || isGeneratingLots || elementsRef.current !== elements) return refuseHomeEdit('Let the current plan finish, then check these lots again.');
     if (requests.some(r => isRetiredHomeDesign(r.designId))) return refuseHomeEdit('That concept is retired. Choose another design.');
     const targetIds = requests.map(r => r.houseId);
@@ -2793,18 +2796,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return refuseHomeEdit('Unlock the selected home before replacing it.');
     const boundary = homeStudioBoundaryRef.current;
     const height = plannerCtxRef.current?.solver_brief.hard_constraints.max_height_ft;
-    const res = commitConceptBatch(requests, elements, boundary, height, ({ houseId, designId }, staged) =>
-      validateHomePlacement(designId, houseId, staged, boundary, height, intent));
+    const res = commitConceptBatch(requests, elements, boundary, height, ({ houseId, designId, revision }, staged) =>
+      validateHomePlacement(designId, houseId, staged, boundary, height, intent, revision));
     if (!res.ok) return refuseHomeEdit(res.reason);
     setHouseStudy(null);
     const lot = elements.find(e => e.id === targetIds[0]);
     const label = new Set(res.names).size > 1 ? `${new Set(res.names).size} designs` : res.names[0];
-    commitHomeStep(res.elements, requests.map(r => ({ ...r, kind: 'concept', lock, intent })),
+    commitHomeStep(res.elements, requests.map(r => ({ houseId: r.houseId, designId: r.designId, kind: 'concept', lock, intent })),
       `${label} ${intent === 'study' ? '(concept study) ' : ''}applied to ${targetIds.length === 1 ? (lot && parentLotOf(lot, elements)?.name || lot?.name || 'the lot') : `${targetIds.length} lots`}${lock ? ' and locked through re-solves' : ''}. Other lots are unchanged.`);
     return true;
   }, [homeLockConflict, isGeneratingLots, elements, refuseHomeEdit, commitHomeStep, validateHomePlacement]);
-  const handleConceptApplyMany = (designId: string, houseIds: string[], lock?: boolean, intent?: 'verified' | 'study') =>
-    handleConceptAssignments([...new Set(houseIds)].map(houseId => ({ designId, houseId })), lock, intent);
+  const handleConceptApplyMany = (designId: string, houseIds: string[], lock?: boolean, intent?: 'verified' | 'study', revision?: string) =>
+    handleConceptAssignments([...new Set(houseIds)].map(houseId => ({ designId, houseId, ...(revision ? { revision } : {}) })), lock, intent);
 
   /** "View this plan" on a row of the pattern competition: `best` and
    *  `structured` arrive whole with the competition; the default is the plan
@@ -6536,6 +6539,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         <HomeStudio
           siteBoundary={homeStudioBoundary}
           maxHeightFt={homeHeightLimitFt}
+          maxStories={homeHeightStories}
           elements={baseElements}
           selected={sceneSelectedIds[0] ?? homeDesignerTarget?.houseId ?? null}
           initialDesignId={homeDesignerTarget?.designId ?? null}
@@ -6549,8 +6553,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           stockPlans={sfStockDesigns}
           stockSetbacks={homeSetbacks}
           {...(stockRows ? { stockEligibilityRows: stockRows } : {})}
-          onApplyConcept={(designId, houseId, lock, intent) => { const ok = handleConceptApplyMany(designId, [houseId], lock, intent); if (ok) handleSceneSelection([houseId]); return ok; }}
-          onApplyConceptMany={(designId, houseIds, lock, intent) => { const ok = handleConceptApplyMany(designId, houseIds, lock, intent); if (ok) handleSceneSelection(houseIds); return ok; }}
+          onApplyConcept={(designId, houseId, lock, intent, revision) => { const ok = handleConceptApplyMany(designId, [houseId], lock, intent, revision); if (ok) handleSceneSelection([houseId]); return ok; }}
+          onApplyConceptMany={(designId, houseIds, lock, intent, revision) => { const ok = handleConceptApplyMany(designId, houseIds, lock, intent, revision); if (ok) handleSceneSelection(houseIds); return ok; }}
           onApplyStockMany={sfStockDesigns.length > 0 ? (designId, houseIds, lock) => { const ok = handleHousingDesignMany(designId, houseIds, lock); if (ok) handleSceneSelection(houseIds); return ok; } : undefined}
           onApplyStock={sfStockDesigns.length > 0 ? (designId, houseId, lock) => { const ok = handleHousingDesignMany(designId, [houseId], lock); if (ok) handleSceneSelection([houseId]); return ok; } : undefined}
           onClose={closeHomes}
@@ -6576,6 +6580,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           open={plansWorkspaceOpen}
           siteBoundary={homeStudioBoundary}
           maxHeightFt={homeHeightLimitFt}
+          maxStories={homeHeightStories}
           governingRulesLoaded={governingRulesLoaded}
           onPreviewHomes={canPreviewHomes ? openHomePreview : undefined}
           onCommitMixedHomes={(requests, lock, intent) => {

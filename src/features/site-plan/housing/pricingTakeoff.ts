@@ -1,5 +1,5 @@
 import type { Element } from '../../../engine/types';
-import { findAuthoredHome, resolvePlacedPortfolioMeasurement } from '../scene/homeRenderIdentity';
+import { findAuthoredHome, placedHome, resolvePlacedPortfolioMeasurement } from '../scene/homeRenderIdentity';
 import { residentialHomes } from './placement';
 import { findHome } from './originalDesigns';
 import { measuredHeatedSf } from './measuredArea';
@@ -53,7 +53,8 @@ export function housePricingTakeoff(elements: Element[], units: number): HousePr
     const lotId = typeof p.lotId === 'string' ? p.lotId : home.id;
     if (seen.has(lotId)) return null; // ambiguous assignments are not priced as a reconciled takeoff
     seen.add(lotId);
-    const design = typeof p.housePlan === 'string' && p.housePlan ? p.housePlan : home.name ?? designId;
+    // named as the plan, the schedule and the 3D name it: by the release on the lot (placedHome)
+    const design = placedHome(p)?.name ?? (typeof p.housePlan === 'string' && p.housePlan ? p.housePlan : home.name ?? designId);
     const beds = measured?.beds ?? positive(p.housingBeds ?? p.houseBeds);
     const key = JSON.stringify([designId, version, beds, heatedSf]);
     const group = groups.get(key) ?? { designId, version, design, beds, heatedSf, homes: 0, ...(measured ? { basis: 'revision-linked-schematic' as const } : {}) };

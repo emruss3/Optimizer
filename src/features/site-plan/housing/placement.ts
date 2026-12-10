@@ -7,7 +7,7 @@ import { type HomeDesign, type Point, type Rect, type Face } from './originalDes
 import { corners, designBounds, doorAnchors, floorArea, floorBase, normal, program, roofHeight } from './drawings';
 import { isMappedHomeExclusion, lotGeometry } from './lotFit';
 import { portfolioMeasurement } from './portfolioMeasurement';
-import { authoredHomeRevision } from '../scene/homeRenderIdentity';
+import { authoredHomeName, authoredHomeRevision } from '../scene/homeRenderIdentity';
 
 type Ring = Point[];
 type Poly = Ring[];
@@ -198,6 +198,17 @@ const setbackValues = (s: unknown): Record<'front' | 'rear' | 'side', number> | 
     ? { front: x.front!, rear: x.rear!, side: x.side! }
     : null;
 };
+/**
+ * The pad the engine drew for a lot, kept on the house once a home stands on it. Every fit on the lot starts from this
+ * pad, whatever stands there now (owner, 12-10: "Look at the function of the single-family home selection and UI/UX -- it
+ * feels very clunky"). 2400 W Heiman St: the starter placed Dogwood Craftsman on lots 20, 22 and 24 and Station Creek on
+ * lot 33 from the engine's pads; the lot's own fit list then searched from the placed home's footprint, a different
+ * centre and a different set of trial positions, and refused the home that was standing on the lot.
+ */
+export function enginePadOf(house: Element): Element['geometry'] | null {
+  const rings = house.properties.homeEnginePad3857;
+  return Array.isArray(rings) && rings.length > 0 && Array.isArray(rings[0]) ? { type: 'Polygon', coordinates: rings as number[][][] } : null;
+}
 export const residentialHomes = (elements: Element[]) =>
   elements.filter(
     (e) =>
@@ -209,9 +220,14 @@ export function placeHome(
   elements: Element[],
   siteBoundary?: Element['geometry'] | null,
   maxHeightFt?: number | null,
+  /** the limit in stories, where the district states one (Metro Nashville R6: 3 stories): the starter and the lot's
+   *  fit list screen by it alike */
+  maxStories?: number | null,
 ): FitResult {
   if (maxHeightFt != null && maxHeightFt > 0 && roofHeight(h) > maxHeightFt)
     return { reason: `The roof height exceeds the recorded ${Number(maxHeightFt.toFixed(2))} ft limit.` };
+  if (maxStories != null && maxStories > 0 && h.levels.length > maxStories)
+    return { reason: `The home has ${h.levels.length} stories; the recorded limit is ${maxStories}.` };
   try {
     // a garage home first gets its own driveway straight to the street (or, with no mapped street, to the frontage),
     // in place of the engine's driveway for the lot; when that finds no fit (a deep flag or access-strip lot), the
@@ -243,10 +259,12 @@ function fitHome(
   // Most detached schemes have no alley. Avoid projecting the whole plan for each rear-load candidate.
   if (requiresAlley && !elements.some(isMappedAlley))
     return { reason: 'The rear garage needs a separately mapped alley.' };
-  const first = selected.geometry.coordinates[0]?.[0];
+  // the engine's pad for the lot when a home already stands on it (enginePadOf), else the footprint drawn
+  const padGeometry = enginePadOf(selected) ?? selected.geometry;
+  const first = padGeometry.coordinates[0]?.[0];
   if (!first || !Number.isFinite(first[0]) || !Number.isFinite(first[1])) return { reason: 'The house has no placed footprint.' };
   const frame = createGroundFrame(first[0]!, first[1]!);
-  const pads = groundRegions(selected.geometry, frame);
+  const pads = groundRegions(padGeometry, frame);
   const pad = pads[0];
   if (!pad || pads.length !== 1) return { reason: 'The accepted house pad is not a single valid footprint.' };
   const centre = mean(pad[0]!);
@@ -631,7 +649,7 @@ function fitHome(
       });
       const detachedGarage = h.exteriorAsset?.detachedGarage || h.id === 'tn-garden-infill-v1';
       const info = program(h), measured = portfolioMeasurement(h),
-        houseName = h.name + ' · concept';
+        homeName = authoredHomeName(h), houseName = homeName + ' · concept';
       const accessory = union.slice(1);
       const placed: Element = {
         ...selected,
@@ -641,6 +659,9 @@ function fitHome(
           ...selected.properties,
           housingDesignId: h.id,
           housingAssetVersion: authoredHomeRevision(h),
+          // the engine's pad, kept so a later fit on this lot starts where this one did; a house that already
+          // carries a home without one (an older drawing, a recorded home) has no engine pad to keep
+          homeEnginePad3857: selected.properties.homeEnginePad3857 ?? (selected.properties.housingDesignId == null ? selected.geometry.coordinates : undefined),
           housingAssignmentSource: 'manual',
           housingPreviousEnginePlan: undefined,
           housingPlacementStatus: 'placed',
@@ -677,7 +698,7 @@ function fitHome(
           stories: h.levels.length,
           storiesAssumed: false,
           heightFt: roofHeight(h),
-          housePlan: h.name,
+          housePlan: homeName,
           floorplanId: undefined,
           houseSource: h.rearLoadPrecedent?.source ?? 'Parcel Proforma original design',
           houseGarage: garages.length > 0 && !detachedGarage,
@@ -687,7 +708,7 @@ function fitHome(
           areaSqFt: area([union[0]!]),
           homeGrossSf: h.exteriorAsset ? measured?.enclosedHouseSf : h.levels.reduce((sum, level, i) => sum + floorArea(h, i)
             - level.rooms.filter(r => r.name === 'Covered balcony').reduce((out, r) => out + r.rect[2] * r.rect[3], 0), 0),
-          label: h.name,
+          label: homeName,
         },
       };
       const extra = (
@@ -767,7 +788,7 @@ function fitHome(
                     ...el.properties,
                     houseBeds: h.exteriorAsset ? measured?.beds : info.beds,
                     houseBaths: h.exteriorAsset ? undefined : info.baths,
-                    houseLabel: h.exteriorAsset ? h.name + ' · exterior study' : h.name + ' · ' + info.beds + ' bed',
+                    houseLabel: h.exteriorAsset ? homeName + ' · exterior study' : homeName + ' · ' + info.beds + ' bed',
                     houseFootprintSf: h.exteriorAsset ? area([union[0]!]) : floorArea(h, 0),
                   },
                 },
@@ -777,7 +798,7 @@ function fitHome(
       return {
         placement: {
           elements: result,
-          name: h.name,
+          name: homeName,
           house: selected.id,
           basis:
             lot && setbacks
