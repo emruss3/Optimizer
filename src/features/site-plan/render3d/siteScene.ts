@@ -1605,7 +1605,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   }
   // the parcel line (and a missing street connection) on the ground; no blue buildable envelope in 3D (owner, 12-09), the
   // 2D plan carries it
-  if (opts.review || opts.planLines) for (const g of data.groundPaths) if (!g.envelope) put('plain|flat', ribbon(g.path, Math.max(0.5, g.widthM * 1.1), 0.42), g.color);
+  if (opts.review || opts.planLines) for (const g of data.groundPaths) if (!g.envelope && (!g.parcelLine || opts.planLines)) put('plain|flat', ribbon(g.path, g.parcelLine ? g.widthM : Math.max(0.5, g.widthM * 1.1), 0.42), g.color);
   owner = 'stripes';
   for (const s of data.stripes) put('plain|flat', ribbon(s.path, 0.12, courtAt ? .008 : GROUND.stripe), [244, 244, 240, 255], false, undefined, false, courtAt);
 

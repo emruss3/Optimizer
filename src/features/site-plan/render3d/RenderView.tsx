@@ -125,9 +125,12 @@ function placePool<T extends { building: string; threshold: number[] }>(anchors:
 }
 
 export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, envelopeRing, neighbors, edgeClassifications, pedestrianFrontage, scene, selectedId, onSelect, topo, grossSf, savedPlanId, garageReview, parkingFloorId, onParkingFloorChange, onGarageReviewToggle, onOpenBuildingStack, onLocateCamera, accessBreak, parkingReview, focusHomeId, focusHomeToken, homeCompare, previewOnly, studyData, referenceStudy, onFail }) => {
-  // One model, two display treatments. Open parcel scenes in Review.
+  // One model, two display treatments. A parcel opens in the rendered look: real grass, concrete, asphalt and planting
+  // (owner, 12-10, on the plain Review look a parcel used to open in: "The grass and sidewalk look awful. They should be
+  // photoreal"). Review stays one click away, and is still the opening look on a device that draws on its processor,
+  // where the rendered look takes several times longer to build.
   const [look, setLook] = useState<'review' | 'rendering'>(() =>
-    !studyData && (previewOnly || referenceStudy || homeCompare) ? 'rendering' : 'review');
+    studyData ? 'review' : previewOnly || referenceStudy || homeCompare || renderQuality() !== 'light' ? 'rendering' : 'review');
   const [planLines, setPlanLinesState] = useState<boolean>(initialPlanLines);
   const setPlanLines = useCallback((on: boolean) => { if (!studyData) rememberPlanLines(on); setPlanLinesState(on); }, [studyData]);
   // the feasibility badge asks for Review: the finding is read there, with its object marked (handoff 11-27)
