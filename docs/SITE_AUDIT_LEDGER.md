@@ -149,4 +149,4 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 | 3D-4, 3D-5 | Townhome stoops; aprons as a sidewalk in the alley | Not started | App | |
 | 3D-6 to 3D-10 | Osage trench; grading tab against 3D; floors below ground; walk drops; view size | Not started | App | |
 | Look | Parcels open in the rendered look | Merged, PR #499 | App | Live at reduced quality: lawn flat with little texture, sidewalk a thin pale band. Materials still to do |
-| PROC-1 | Type check in CI | Built (in progress) | App | |
+| PROC-1 | Type check in CI | Built, ported to main 2026-12-10, in review | App | `npm run typecheck:gate` replaces the no-op `npm run typecheck` step in `build-test` (after `npm ci`; `fixture-gate` untouched). Baseline regenerated from main at 8d4fcc1: 2,262 errors, 950 distinct. On that tree the gate passes (exit 0, about 30 s); with one deliberate error added (`TS2322` in `massingData.ts`) it fails naming that error (exit 1); removed again. The 2a6b8fb baseline failed on today's main with 2 reworded messages, which is why it was regenerated. 9 gate tests pass; lint 0 errors |

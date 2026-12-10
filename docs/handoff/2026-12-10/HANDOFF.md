@@ -52,7 +52,7 @@ Each file is `git format-patch` output; apply with `git am` on a branch from `ma
 | `s2-homes-panel.patch` | SF-6, 7, 9, 10, 11: one Homes panel, table of homes, reasons, states | Built (7 commits); review not finished |
 | `s2-keep-plan-on-overlap.patch` | MAX-4: a subdivision is kept when one home overlaps | Built; review not finished |
 | `s2-one-checks-list.patch` | LIVE-6: one list of checks for every tab | Built; review not finished |
-| `s2-typecheck-gate.patch` | PROC-1: type check in CI against a baseline | Built; review not finished |
+| `s2-typecheck-gate.patch` | PROC-1: type check in CI against a baseline | Ported to main 2026-12-10 (branch `port-patches`, baseline regenerated from 8d4fcc1), in review |
 | `s2-fallback-plan.patch` | LIVE-1, LIVE-9: a fallback plan is not priced or exported; the working bar follows the whole request | Built; review not finished |
 
 ## Engine diagnoses, not applied
