@@ -11,7 +11,7 @@ Status words: **Not started**; **Investigating** (read-only work under way); **B
 **Merged** (on `main`, not yet checked on live); **Done** (merged, re-measured, seen on live); **Reopened** (checked and
 found still wrong).
 
-Last updated: 2026-12-10, about 23:45 UTC (screen fixes MF-8 and UI-3 ported to main, in review; before that the engine handoff applied switched off: LIVE-3, LIVE-4, MAX-1, MAX-2). Unmerged work is saved in `docs/handoff/2026-12-10/`.
+Last updated: 2026-12-10, about 23:55 UTC (one checks list LIVE-6 ported to main, in review; screen fixes MF-8 and UI-3 ported to main, in review; before that the engine handoff applied switched off: LIVE-3, LIVE-4, MAX-1, MAX-2). Unmerged work is saved in `docs/handoff/2026-12-10/`.
 
 ## MAX: the most homes the site can hold
 
@@ -139,7 +139,7 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 | LIVE-3 | Detached homes priced from townhome sales | Built, switched off: live 2026-12-10 (release `sale_price_by_product_off_2026-12-10`, `sale_price_by_product.on` false). App side (send `home_mix`, comps by product) not built | Engine | Off: four whole-output md5s identical before and after. On for one transaction: Bowfield $214 to $170 per sq ft (99 detached sales), by plan $18,342,243; 468 Ponder townhomes $544,832 a home; fallback parcel unchanged; apartments unchanged. Anon calls 200 |
 | LIVE-4 | Garage has no cost line; basement not excavated | Engine built, switched off: live 2026-12-10 (release `proforma_garage_levels_off_2026-12-10`, `mf_garage_cost.enabled` false). App side (send garage quantities, ledger category, basement on Grading tab) not built; no garage rate loaded | Both | Off: 553602 app plan and stored plan identical ($131,537,902 / $138,186,736). On for one transaction: P1 inside the rate, B1 flagged unpriced, basement 27,703 CY $893,421 + export $1,154,500, uses $133,467,103. Anon call 200 |
 | LIVE-5 | Townhome utilities, parking and built area read zero | Not started | App | |
-| LIVE-6 | A failing check is hidden | Built (in progress) | App | |
+| LIVE-6 | A failing check is hidden | Built, ported to main 2026-12-10, in review | App | `s2-one-checks-list.patch` (2 commits) applied with `git am -3` on branch `port-patches`. One list of a plan's checks (`api/planChecks.ts`: the engine's tests and the app's street access, reachable parking, grading plan drawn, utilities reach a building) read by the KPI bar, Checks tab, Code Compliance, Grading and Utilities; a flag short of its minimum says which way it runs; a takeoff that ends without a result reads 'could not be measured', not counted as a pass. One conflict, in `SiteWorkspace.tsx`: the takeoff's failure path keeps main's `setTakeoffMeasured(takeoffBasis)` and adds `setSiteChecks(null)`; the second commit's `ended` reading uses main's `takeoffMeasured`/`takeoffBasis` as built. `npx vitest run src/features/site-plan`: 314 files, 2,360 tests pass, including planChecks, projectShell and meharryDec08Frontage. Type check 2,262 errors before and after, none added in the touched files; lint 0 errors. Not seen on live |
 | LIVE-7 | No land price returned | Owner decision | Engine | |
 | LIVE-8 | One house, three distances to the street | Not started | App | |
 | LIVE-9 | "Queued" bar with no outcome | Built (in progress) | App | |
