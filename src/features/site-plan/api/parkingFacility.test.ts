@@ -446,3 +446,43 @@ describe('535 Main–shaped fixtures (wrap + podium operable)', () => {
     expect(metrics?.stallsReachable).toBeUndefined();
   });
 });
+
+describe('connected layout entry level and stacked ramps', () => {
+  it('cuts the entry lane on the street-entry deck when every authored level is below grade', () => {
+    const slab = rect(10, 10, 90, 70);
+    const zone = (index: number, elevationFt: number, streetEntry: boolean, candidateStalls: number) => ({
+      index,
+      label: `B${-index}`,
+      elevationFt,
+      slab,
+      streetEntry,
+      candidateStalls,
+    });
+    const garage = el('mfgen-garage', 'parking', slab, {
+      structured: true,
+      operable: true,
+      stalls: 40,
+      garageEntries: [[95, 40]],
+      garageDeckZones: [zone(-2, -20, false, 20), zone(-1, -10, true, 20)],
+    });
+    const facility = parkingFacilityFromElements([garage], { layout: 'connected' })!;
+    const upper = facility.levels.find(l => l.index === -1)!;
+    const lower = facility.levels.find(l => l.index === -2)!;
+    expect(facility.aisles.some(a => a.kind === 'entry' && a.levelId === upper.id)).toBe(true);
+    expect(facility.aisles.some(a => a.kind === 'entry' && a.levelId === lower.id)).toBe(false);
+  });
+
+  it('emits one ramp between each adjacent level on a shared bay', () => {
+    const garage = el('mfgen-garage', 'parking', rect(10, 10, 90, 70), {
+      structured: true,
+      stalls: 60,
+      levels: 2,
+      belowGradeLevels: 1,
+      garageEntries: [[95, 40]],
+    });
+    const facility = parkingFacilityFromElements([garage], { layout: 'connected' })!;
+    const ids = [...facility.levels].sort((a, b) => (a.elevationFt ?? 0) - (b.elevationFt ?? 0)).map(l => l.id);
+    expect(facility.ramps.map(r => [r.fromLevelId, r.toLevelId])).toEqual([[ids[0], ids[1]], [ids[1], ids[2]]]);
+    expect(facility.ramps.every(r => r.lowerLandingFt && r.upperLandingFt)).toBe(true);
+  });
+});
