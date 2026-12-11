@@ -2,6 +2,7 @@ import GradingPanel, { type GradingState } from './ui/GradingPanel';
 import UtilitiesPanel, { type UtilitiesState } from './ui/UtilitiesPanel';
 import { apartmentFloorplateBrief, type ApartmentFloorplateBrief } from './api/apartmentFloorplateBrief';
 import { APARTMENT_FIT_METHOD, apartmentFitTakeoff } from './render3d/apartmentFitTakeoff';
+import { createPlanGradeReader } from './render3d/planGrade';
 import { floorScheduleCheck, homeCountReading } from './render3d/floorSchedule';
 import { ApartmentFitLedger } from './ui/ApartmentFitLedger';
 import { unitCap, rezoneUnitCap } from './ui/overviewLimits';
@@ -4701,6 +4702,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return cached;
     };
   }, [scene, displayElements, neighbors, archStyle, topo, parcel, envelopeMeters, edgeClassifications, pedestrianFrontage]);
+  // SPD-5 / NUM-11 / GP-8 step 1: one grade per plan revision for every workspace reader (takeoff, Grading,
+  // designed streets, section). Passing this grade into the 3D waits on ground-mesh step 7.
+  const readPlanGrade = useMemo(
+    () => createPlanGradeReader({
+      readData: () => sheetModelData(),
+      revision: () => scene?.identity.planRevision ?? null,
+    }),
+    [sheetModelData, scene?.identity.planRevision],
+  );
   // The Profile tab's designed streets (audit 99ebcc9, item 3): the same grading the 3D view and the section stand on
   // (terrain gradeMassingSite on this model), listed station by station with its checks, for this plan revision.
   const [designedStreets, setDesignedStreets] = useState<{ revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[]; earthwork?: import('./render3d/streetProfileReport').Earthwork | null } | null>(null);
@@ -4708,8 +4718,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   type DesignedStreets = { revision: string | null; reports: import('./render3d/streetProfileReport').DesignedStreetReport[]; earthwork?: import('./render3d/streetProfileReport').Earthwork | null };
   const readDesignedStreets = useCallback(async (): Promise<DesignedStreets | null> => {
     if (!scene || !topo) return null;
-    const [{ gradeMassingSite }, { designedStreetReports }, { gradedEarthwork }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/streetProfileReport'), import('./render3d/gradingReport'), sheetModelData()]);
-    const grade = gradeMassingSite(data);
+    const [{ designedStreetReports }, { gradedEarthwork }, { data, grade }] = await Promise.all([
+      import('./render3d/streetProfileReport'),
+      import('./render3d/gradingReport'),
+      readPlanGrade(),
+    ]);
     const lanes = new Set((data.streetLines ?? []).filter(l => l.privateLane).map(l => l.id));
     const names = (id: string) => String(displayElements.find(e => e.id === id)?.name ?? 'Street');
     // the earthwork of the same grading, from the one takeoff the Grading view and the pro forma use (pavement sections included)
@@ -4719,7 +4732,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       reports: grade?.profiles?.length && data.terrain ? designedStreetReports(grade.profiles, data.terrain.zeroFt, names, lanes) : [],
       earthwork,
     };
-  }, [scene, topo, sheetModelData, displayElements]);
+  }, [scene, topo, readPlanGrade, displayElements]);
   useEffect(() => {
     if (dockTab !== 'profile' || !scene || !topo) return;
     let live = true;
@@ -4741,13 +4754,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     let live = true;
     (async () => {
       try {
-        const [{ gradeMassingSite }, { planTakeoff }, { finishedWalkRings }, data] = await Promise.all([
-          import('./render3d/terrain'),
+        const [{ planTakeoff }, { finishedWalkRings }, { data, grade }] = await Promise.all([
           import('./render3d/planTakeoff'),
           import('./render3d/walkGrading'),
-          sheetModelData(),
+          readPlanGrade(),
         ]);
-        const grade = gradeMassingSite(data);
         if (live) {
           const revision = scene.identity.planRevision ?? null;
           const toPlan = data.fromLocal;
@@ -4780,7 +4791,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return () => { live = false; };
     // takeoffBasis changes exactly when scene, topo, sheetModelData or frontageLocal does
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [takeoffBasis]);
+  }, [takeoffBasis, readPlanGrade]);
   // The proforma of the plan on the sheet (platform financials, 11-30): priced by the engine on request, again when the
   // options change; the plan's own count is the drawn one, the panel shows the financed count beside it
   const fitBasisKey=scene&&!seedViewOn&&!activeHome&&!apartmentBriefLoading
@@ -4888,8 +4899,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (viewMode === 'utilities') setUtilitiesState({ status: 'loading' });
     (async () => {
       try {
-        const [{ gradeMassingSite }, { gradingReport }, { gradingOverlay }, data] = await Promise.all([import('./render3d/terrain'), import('./render3d/gradingReport'), import('./render3d/gradingOverlay'), sheetModelData()]);
-        const grade = gradeMassingSite(data);
+        const [{ gradingReport }, { gradingOverlay }, { data, grade }] = await Promise.all([
+          import('./render3d/gradingReport'),
+          import('./render3d/gradingOverlay'),
+          readPlanGrade(),
+        ]);
         if (!grade || !data.terrain) { if (live) setGradingState({ status: 'error', reason: 'the plan has no graded surface' }); return; }
         const report = gradingReport({
           existing: data.terrain, grade, polygons: data.polygons, walks: data.walks,
@@ -4922,7 +4936,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       }
     })();
     return () => { live = false; };
-  }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities, allInHardCost, frontageLocal]);
+  }, [gradingWanted, viewMode, scene, topo, readPlanGrade, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities, allInHardCost, frontageLocal]);
   const sourcesWanted = proformaSourcesWanted({ projectTab, dockOpen, dockTab });
   useEffect(() => {
     if (!sourcesWanted || contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
@@ -5022,10 +5036,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     : { status: 'error', error: baselineFin.data ? financialsReasonText(baselineFin.data.reason) : 'no result' };
   const readSectionGround = useCallback(async (): Promise<import('./scene/sheetSvg').SectionGround | null> => {
     if (!scene) return null;
-    const [{ gradeMassingSite }, data] = await Promise.all([import('./render3d/terrain'), sheetModelData()]);
+    const { data, grade } = await readPlanGrade();
     const existing = data.terrain;
     if (!existing) return null;
-    const grade = gradeMassingSite(data);
     return {
       at: point => {
         const [x = 0, y = 0] = data.toLocal(scene.frame.fromFeet(point));
@@ -5039,7 +5052,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       source: existing.source,
       grading: grade?.grading ?? null,
     };
-  }, [scene, sheetModelData]);
+  }, [scene, readPlanGrade]);
   const renderSheetUnderlay = useCallback(async (layout: import('./scene/sheetSvg').SheetLayout, widthPx: number): Promise<string> => {
     if (!scene) throw new Error('no scene');
     const [{ renderPlanImage }, data] = await Promise.all([import('./render3d/still'), sheetModelData()]);
