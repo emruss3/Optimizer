@@ -91,6 +91,14 @@ describe('SchemesRail (decide between saved schemes)', () => {
     expect(onUnderwrite).toHaveBeenCalledWith(three[2]);
   });
 
+  it('says margin is priced for the newest schemes only, once the list is longer than that', () => {
+    const many = Array.from({ length: 5 }, (_, i) => cand({ id: `s${i}`, contextId: 'ctx', createdAt: `2026-07-14T1${i}:00:00Z` }));
+    const { rerender } = render(<SchemesRail candidates={many} activeId={null} onView={() => undefined} />);
+    expect(screen.getByTestId('schemes-margin-limit').textContent).toMatch(/priced for the 4 newest schemes/);
+    rerender(<SchemesRail candidates={three} activeId={null} onView={() => undefined} />);
+    expect(screen.queryByTestId('schemes-margin-limit')).toBeNull();
+  });
+
   it('compares only once two schemes are ticked', () => {
     const onCompare = vi.fn();
     render(<SchemesRail candidates={three} activeId={null} onView={() => undefined} onCompare={onCompare} />);

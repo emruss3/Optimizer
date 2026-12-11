@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { GitBranch, Pin, History, RefreshCw, Calculator, Columns, CopyPlus } from 'lucide-react';
-import type { MfCandidate } from '../api/generateMfPlan';
+import { SCHEMES_MONEY_LIMIT, type MfCandidate } from '../api/generateMfPlan';
 
 const n = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
@@ -157,6 +157,11 @@ const SchemesRail: React.FC<{
           <span className="text-[10px] text-gray-400">{candidates.length} saved</span>
         </span>
       </div>
+      {candidates.length > SCHEMES_MONEY_LIMIT && (
+        <p className="mb-2 text-[11px] text-gray-600" data-testid="schemes-margin-limit">
+          Market margin is priced for the {SCHEMES_MONEY_LIMIT} newest schemes. The older ones are listed without it.
+        </p>
+      )}
       <div className="space-y-1 max-h-64 overflow-y-auto">
         {current.map(c => {
           const units = n(c.metrics.units_est);
