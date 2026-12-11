@@ -45,6 +45,15 @@ import { apartmentMaxima, parkingByCode, schemesRailMaxGsf } from '../ui/overvie
 import MaxBuildoutHeadline from '../ui/MaxBuildoutHeadline';
 import ExportReport from '../ui/ExportReport';
 import { hbuChipText, hbuFigures } from '../ui/HbuStrip';
+import { apartmentFitTakeoff } from '../render3d/apartmentFitTakeoff';
+import { ApartmentFitLedger } from '../ui/ApartmentFitLedger';
+import { FinancialsPanel } from '../ui/FinancialsPanel';
+import { FinancialsPage } from '../ui/ProjectPages';
+import { FinancialImpact } from '../ui/FinancialImpact';
+import { noiBasisNote } from '../api/financialImpact';
+import { reconcileUnitMix } from '../ui/unitMixReconcile';
+import { plainSource } from '../ui/plainWords';
+import financials32daa61 from './__fixtures__/p487850/financials_32daa61.json';
 
 // the exhibit's other sections are not under test here: its maximum is
 vi.mock('../ui/TabulationPanel', () => ({ default: () => null }));
@@ -212,11 +221,11 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     expect(maxima.facts.units.max).toBe('274');
     // the panel and the exhibit: the header's maximum, the surface ladder only as a comparison, no "73u", no 1,550 SF homes
     for (const text of [panelText, exhibitText]) {
-      expect(text).toContain('240,240 GSF floor-area ceiling · 274 homes max (at 875 GSF per home in this plan) · 6 st · binding: FAR');
+      expect(text).toContain('240,240 GSF floor-area ceiling · 274 homes max (at 875 GSF per home in this plan) · 6 stories · binding: FAR');
       expect(text).toContain('Surface-parking bound 113,150 GSF: not a limit here, the code requires no parking here.');
       expect(text).not.toMatch(/\b73u\b|\b73 homes|theoretical upper bound|1,550 SF/);
     }
-    expect(panelText).toContain('Best feasible plan found: 111,127 GSF46% capture');
+    expect(panelText).toContain('Best feasible plan found: 111,127 GSF · 46% capture · gap 129,113 GSF · optimization incomplete');
     expect(panel.querySelector('[data-testid="structured-ceiling-chip"]')).toBeNull();
     expect(chip).toBe('240k GSF · 274 homes');
   });
@@ -235,18 +244,22 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     expect(reading.homes).toBe(HOMES);
     expect(reading.drawn).toBeLessThanOrEqual(HOMES);
     // each building's drawn against scheduled is named, so the gaps add up to the shortfall
-    const named = [...reading.sentence.matchAll(/([A-Z]) draws (\d+) of (\d+):/g)].reduce((t, m) => t + Number(m[3]) - Number(m[2]), 0);
+    const named = [...reading.sentence.matchAll(/([A-Z]) draws (\d+)(?: of|,(?: \d+ more than)?) the (\d+) the plan puts in it/g)].reduce((t, m) => t + Number(m[3]) - Number(m[2]), 0);
     expect(reading.short === 0 || named === reading.short).toBe(true);
     // and each building's floors add up to what it draws
-    for (const m of reading.sentence.matchAll(/([A-Z]) draws (\d+) of \d+: ([^.]*)\./g)) {
+    for (const m of reading.sentence.matchAll(/([A-Z]) draws (\d+)[^:]*: ([^.]*)\./g)) {
       const floors = [...m[3]!.matchAll(/floors? (\d+)(?: to (\d+))? draws? (\d+)/g)].reduce((t, f) => t + Number(f[3]) * ((f[2] ? Number(f[2]) : Number(f[1])) - Number(f[1]) + 1), 0);
       expect(floors).toBe(Number(m[2]));
     }
     // the rooms are what A's ground floor holds, not a cause stated beside a gap they do not match
     expect(reading.sentence).not.toContain('rooms take');
     expect(reading.sentence.endsWith(`The count stays at ${HOMES}.`)).toBe(true);
-    expect(reading.sentence).toBe('127 homes. The plates draw 121. A draws 55 of 64: floor 1 draws 5 of 11 (its ground floor holds 4 Resident amenity '
-      + 'and 1 Leasing office), floors 2 to 6 draw 10 of 11 each. B draws 66 of 63: floors 1 to 6 draw 11 each. The count stays at 127.');
+    // B's plates draw more than the plan puts in it: said as more, never as "66 of 63" (live build 32daa61)
+    expect(reading.sentence).toBe('127 homes. The plates draw 121. A draws 55 of the 64 the plan puts in it (11 a floor, rounded up): floor 1 draws 5 of 11 '
+      + '(its ground floor holds 4 Resident amenity and 1 Leasing office), floors 2 to 6 draw 10 of 11 each. B draws 66, 3 more than the 63 the plan '
+      + 'puts in it: floors 1 to 6 draw 11 each. The count stays at 127.');
+    expect(reading.sentence).not.toMatch(/draws (\d+) of (\d+):/);
+    for (const m of reading.sentence.matchAll(/draws (\d+) of (?:the )?(\d+)/g)) expect(Number(m[1])).toBeLessThanOrEqual(Number(m[2]));
   });
 
   it('prints the plan basis without raw JSON or unformatted figures', () => {
@@ -274,5 +287,78 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     const yoc = c.financials.yield_and_coverage?.stabilized_yield_on_cost ?? NaN;
     const kpi = `${(yoc * 100).toFixed(2)}%`;
     expect(impactRows(c.financials, null).find(r => r.key === 'yoc')?.current).toBe(kpi);
+  });
+  // live build 32daa61, round 1 of the display fixes: each check below fails with its fix reverted
+  it('prints stories and construction type in words, with separators, and no engine id in the plan basis panel', () => {
+    const typed = render(<MaxBuildoutHeadline buildout={maxBuildout} achievedGsf={metrics.totalBuiltSF} currentStories={6} statement={statement}
+      constructionType={{ type: 'podium_5_over_1', description: '5 wood over 1 concrete (IBC 510) — urban standard' }} />).container;
+    const text = typed.textContent ?? '';
+    expect(text).toContain('274 homes max (at 875 GSF per home in this plan) · 6 stories, 5 over 1 podium · binding: FAR');
+    expect(text).toContain('Best feasible plan found: 111,127 GSF · 46% capture · gap 129,113 GSF');
+    expect(text).not.toMatch(/stpodium|podium_|GSF\d+%|capturegap/);
+    // no snake_case anywhere in the panel's text
+    expect(text).not.toMatch(/[A-Za-z0-9]_[A-Za-z0-9]/);
+    expect(typed.querySelector('[data-testid="construction-type-chip"]')?.getAttribute('data-type')).toBe('podium_5_over_1');
+    // the rezoning source and the fit method read as words
+    expect(plainSource('jurisdiction_zoning_standards · Metro code 17.12.020')).toBe('Metro zoning standards table · Metro code 17.12.020');
+    expect(plainSource('ground-plus-repeated-typical-v1')).not.toMatch(/[_-]v1|plus-repeated/);
+  });
+
+  it('states each floor\'s homes the same way in the sentence and in the floor-by-floor evidence', () => {
+    const takeoff = apartmentFitTakeoff(scene, HOMES)!;
+    const ledger = render(<ApartmentFitLedger fit={takeoff} countSaid schedule={fit} />).container;
+    const lines = [...ledger.querySelectorAll('[data-testid="apartment-fit-floor-ledger"] li')].map(li => li.textContent ?? '');
+    const line = (b: string, story: number) => lines.find(t => t.startsWith(`${b} · Floor ${story} ·`)) ?? '';
+    // A's floors 2 to 6: the sentence's "10 of 11" is the evidence's "draws 10 of 11"
+    expect(reading.sentence).toContain('floors 2 to 6 draw 10 of 11 each');
+    for (const story of [2, 3, 4, 5, 6]) expect(line('A', story)).toContain('draws 10 of 11 · all 10 pass the room fit');
+    expect(line('A', 1)).toContain('draws 5 of 11');
+    expect(line('B', 1)).toContain('draws 11 · all 11 pass the room fit');
+    // each floor's figures are the schedule's: drawn and its figure a floor, from the one check the sentence reads
+    for (const f of fit.floors) expect(line(f.building, f.story)).toContain(f.drawn === f.engine ? `draws ${f.drawn} ·` : `draws ${f.drawn} of ${f.engine}`);
+    // B's ground floor holds no rooms, so it is not said to give homes to them
+    expect(line('B', 1)).not.toContain('in place of the homes');
+    expect(line('A', 1)).toContain('in place of the homes');
+    expect(lines.join(' ')).not.toMatch(/room fits of \d+ outlines/);
+  });
+
+  // the Financials' unit program names its columns: the plan's homes by type (127) and what the plates draw (121)
+  const fin32 = (financials32daa61 as unknown as { financials: FinancialsResult }).financials;
+  const planMix = Object.fromEntries(reconcileUnitMix(mapped.elements.filter(el => el.type === 'building'), HOMES).rows.map(r => [r.type, r.units])) as Record<string, number>;
+  const platesMix = Object.fromEntries(fit.types.map(t => [t.type, t.drawn])) as Record<string, number>;
+  it('names the unit program\'s plan and plate columns, each with its total', () => {
+    expect(total(planMix)).toBe(HOMES);
+    expect(total(platesMix)).toBe(reading.drawn);
+    const panel = render(<FinancialsPanel state={{ status: 'done', data: fin32 }} drawnUnits={HOMES} drawnMix={planMix} platesMix={platesMix}
+      options={{ hold_years: 5 }} onOptions={() => undefined} onRun={() => undefined} plateNote={reading.sentence} />).container;
+    const program = panel.querySelector('[data-testid="financials-program"]')!;
+    const heads = [...program.querySelectorAll('thead th')].map(th => th.textContent);
+    expect(heads).toContain('In the plan');
+    expect(heads).toContain('Plates draw');
+    expect(heads).not.toContain('Drawn');
+    const foot = [...program.querySelectorAll('tfoot td')].map(td => td.textContent);
+    expect(foot.slice(0, 4)).toEqual(['Total', String(HOMES), String(HOMES), String(reading.drawn)]);
+    expect(program.querySelector('[data-testid="financials-program-columns"]')?.textContent).toBe(
+      'In the plan: the plan\'s 127 homes by type, the count priced here. Plates draw: the 121 homes the floor plates draw by type, 6 fewer; the count stays at 127.');
+    // the plates column is the sentence's 121, not the plan's 127 under another name
+    expect(reading.sentence).toContain(`The plates draw ${reading.drawn}.`);
+    const page = render(<FinancialsPage state={{ status: 'done', data: fin32 }} options={{ hold_years: 5 }} onOptions={() => undefined} onRun={() => undefined}
+      drawnUnits={HOMES} drawnMix={planMix} platesMix={platesMix} planLine={null} openCheck={null} panel={null} frontier={null} onViewCheck={() => undefined} />);
+    expect(page.container.textContent).not.toMatch(/\bDrawn\b/);
+  });
+
+  it('says what the preliminary NOI stands on, so it reads against the pro forma\'s', () => {
+    expect(fin32.revenue?.stabilized_noi).toBe(2179646);
+    expect(fin32.uses?.land).toBe(17398000);
+    const note = noiBasisNote(fin32);
+    expect(note).toBe('Stabilized NOI $2,179,646 is after $419,965 a year of real estate taxes, assessed on $37.31M, a share of the $53.35M cost with the '
+      + '$17.40M land. Taxes follow the cost: the pro forma run on another land cost pays another tax bill and states another NOI.');
+    const box = render(<FinancialImpact state={{ status: 'done', result: fin32 }} baseline={{ status: 'none', why: 'No saved version.' }} baselineMeta={null}
+      drawnUnits={HOMES} revision={null} openChecks={0} collapsed={false} onToggle={() => undefined} onPrice={() => undefined}
+      onOpenProforma={() => undefined} onViewChecks={() => undefined} />).container;
+    expect(box.querySelector('[data-testid="financial-impact-source"]')?.textContent).toBe('Preliminary estimate (annual screen)');
+    expect(box.querySelector('[data-testid="financial-impact-noi-basis"]')?.textContent).toBe(note);
+    // the NOI it explains is the NOI the box prints
+    expect(box.querySelector('[data-testid="financial-impact-noi"]')?.textContent).toContain('$2.2M');
   });
 });

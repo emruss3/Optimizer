@@ -5,6 +5,7 @@
  */
 import React from 'react';
 import { rezoneSummary, type RezoneOptions } from '../api/rezoneOptions';
+import { plainSource } from './plainWords';
 
 export const RezonePanel: React.FC<{
   options: RezoneOptions | null;
@@ -38,7 +39,7 @@ export const RezonePanel: React.FC<{
           </div>
         )}
       </dl>
-      <p className="mt-2 text-[11px] text-gray-500">{options.source}. The plan on the sheet is drawn under the current district.</p>
+      <p className="mt-2 text-[11px] text-gray-500">{plainSource(options.source)}. The plan on the sheet is drawn under the current district.</p>
     </section>
   );
 };

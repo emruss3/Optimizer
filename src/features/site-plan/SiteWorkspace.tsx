@@ -5,6 +5,7 @@ import { APARTMENT_FIT_METHOD, apartmentFitTakeoff } from './render3d/apartmentF
 import { createPlanGradeReader } from './render3d/planGrade';
 import { floorScheduleCheck, homeCountReading } from './render3d/floorSchedule';
 import { ApartmentFitLedger } from './ui/ApartmentFitLedger';
+import { feetAndInches, plainSource } from './ui/plainWords';
 import { unitCap, rezoneUnitCap, apartmentMaxima, floorAreaCapDetail, parkingByCode, schemesRailMaxGsf } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
 import { fetchRezoneOptions, rezoneSummary, type RezoneOptions } from './api/rezoneOptions';
@@ -4812,19 +4813,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const apartmentFit=useMemo(()=>fitBasisKey&&scene&&metrics?.totalUnits
     ? apartmentFitTakeoff(scene,metrics.totalUnits) : null,[fitBasisKey,scene,metrics?.totalUnits]);
   // One home count (MAX-3): the plan's count, never the plates' lower count. A shortfall is named, with the rooms that take the homes.
-  const homeCount=useMemo(()=>{
-    if(!fitBasisKey||!scene||!metrics?.totalUnits)return null;
-    const check=floorScheduleCheck(scene);
-    return check?homeCountReading(check,metrics.totalUnits):null;
-  },[fitBasisKey,scene,metrics?.totalUnits]);
+  // the floor schedule the sentence reads is the one the evidence list and the Financials' plates column read
+  const floorSchedule=useMemo(()=>fitBasisKey&&scene&&metrics?.totalUnits?floorScheduleCheck(scene):null,[fitBasisKey,scene,metrics?.totalUnits]);
+  const homeCount=useMemo(()=>floorSchedule&&metrics?.totalUnits?homeCountReading(floorSchedule,metrics.totalUnits):null,[floorSchedule,metrics?.totalUnits]);
   const plateNote=homeCount&&!homeCount.agrees?homeCount.sentence:null;
+  // what the plates draw by type, beside the plan's mix in the Financials' unit program (one source with the sentence)
+  const financialsPlatesMix=useMemo(()=>floorSchedule&&homeCount&&!homeCount.agrees
+    ?Object.fromEntries(floorSchedule.types.map(t=>[t.type,t.drawn])) as Record<string,number>:null,[floorSchedule,homeCount]);
   const fitPriceControl=apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing" data-fit-build={BUILD_SHA} data-fit-revision={scene?.identity.planRevision ?? undefined} data-fit-method={APARTMENT_FIT_METHOD}>
     <p className="font-semibold text-slate-800">Apartment test fit</p>
     <p className="text-xs text-slate-600" data-testid="home-count">{homeCount?.sentence??`${apartmentFit.planUnits.toLocaleString()} homes`}</p>
-    <ApartmentFitLedger fit={apartmentFit} countSaid={!!homeCount} />
-    <p className="text-[11px] text-slate-500">Fit basis · {APARTMENT_FIT_METHOD} · plan {scene?.identity.planRevision ?? 'draft'} · build {BUILD_SHA}</p>
+    <ApartmentFitLedger fit={apartmentFit} countSaid={!!homeCount} schedule={floorSchedule} />
+    <p className="text-[11px] text-slate-500">Fit basis · {plainSource(APARTMENT_FIT_METHOD)} · plan {scene?.identity.planRevision ?? 'draft'} · build {BUILD_SHA}</p>
     <p className="text-xs text-slate-600">{apartmentBrief
-      ? `Planner Context · ${apartmentBrief.corridorFt} ft hallway`
+      ? `Planner Context · ${feetAndInches(apartmentBrief.corridorFt)} hallway`
       : 'Concept circulation defaults · no matching compiled dimensions'}</p>
     <p className="mt-1 text-xs text-slate-600">Room-fit studies do not replace the site program in underwriting. A separate fit-backed option requires measured circulation, access and parking evidence.</p>
   </section>;
@@ -7546,7 +7548,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
                 />
               )}
-              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
+              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
             </div>
           </div>
@@ -7687,10 +7689,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               onRun={runFinancials}
               drawnUnits={financialsSheet?.units ?? null}
               drawnMix={financialsDrawnMix}
+              platesMix={financialsPlatesMix}
               planLine={financialPlanLine}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
-              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} />}
+              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} />}
               frontier={<PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} />}
             />
           )}

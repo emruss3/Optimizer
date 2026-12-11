@@ -7,7 +7,7 @@ import React from 'react';
 import { ProgressRing } from './ProgressRing';
 import { ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
 import { financialsReasonText, FINANCIALS_NO_SESSION, type FinancialsResult } from '../api/planFinancials';
-import { impactRows, type ImpactBaseline } from '../api/financialImpact';
+import { impactRows, noiBasisNote, type ImpactBaseline } from '../api/financialImpact';
 import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
 import { returnsLandBasis } from '../finance/supportedLand';
 import type { PlanChecks } from '../api/planChecks';
@@ -117,6 +117,7 @@ export const FinancialImpact: React.FC<{
                   ))}
                 </tbody>
               </table>
+              {!detailed && noiBasisNote(result) && <p className="text-[10.5px] text-gray-600" data-testid="financial-impact-noi-basis">{noiBasisNote(result)}</p>}
               <p className="text-[10.5px] text-gray-500" data-testid="financial-impact-baseline-note">
                 {baseline.status === 'none' ? baseline.why
                   : baseline.status === 'same'
