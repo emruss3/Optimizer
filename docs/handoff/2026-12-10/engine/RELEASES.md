@@ -88,3 +88,18 @@ to the handoff's B1). On, through PostgREST as anon: every status 200, the exist
 Ave N 12 / 1, 2400 W Heiman 16 / 9, 4701 Bowfield (682644) 16 / 0, 2700 Charlotte Ave (cold) 20 / 8; 92 to 215 ms a
 call, up to 7 KB more. Error paths unchanged. Anon may call `fn_planner_street_lines` (null while off);
 `transport_line_2274` still answers 401. Drift 0 after. The app does not read `mapped_streets` yet (ground mesh step 8).
+
+## 2026-12-11: CAP-4 step 6, one call for a parcel open's light lookups (off)
+
+Owner chose this item on 12-11. New functions only: `fn_parcel_open_bundle(p_ogc_fid, p_parts, p_radius_ft 500,
+p_rules_product 'single_family', p_typology 'multifamily')` (security invoker, md5 `f64aa0bf8a94b12aa67580ffd5d41049`)
+and the switch reader `fn_parcel_open_bundle_on()` (security definer, returns a boolean only, md5
+`19f406f0ed6accd0fc9491c524465fae`). Switch: `training.ai_config` `parcel_open_bundle.on` false; session override
+`parcel.open_bundle`. Release `parcel_open_bundle_off_2026-12-11`; drift 0 before and after. SQL:
+`docs/handoff/2026-12-11/engine/eng-open-bundle/proposal.sql`.
+
+It returns `parts` (frontage, buildability, permitted_uses, unit_caps, rules, neighbors, topo), each run exactly as the
+app calls it today, plus `errors` and `ms`. Off, through PostgREST as anon: 200, `null`. On for one transaction as the
+anon role (owner channel): 553450, 550510 and 553602, all seven parts equal (as JSON) to the separate calls, no errors,
+107 to 290 ms for all seven. The on-path through PostgREST is not tested yet because it needs the switch on; nothing
+calls the bundle until the app half (CURSOR_SCOPE Batch 38 item 61) lands.

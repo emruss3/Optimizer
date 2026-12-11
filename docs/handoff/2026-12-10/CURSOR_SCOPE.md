@@ -401,7 +401,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | MF-10 | Legend, plan basis and wording | P2 | S each | not started — verified (ledger) | 33 |
 | CAP-2 | Stored plans | P0 | M engine; S to M app | not started; waiting on engine first — verified (ledger) | 38 (engine first) |
 | CAP-3 | Price once per plan | P1 | S | live-seen (#503, 2026-12-10); reopened (Bowfield abort) — verified (ledger) | 1 |
-| CAP-4 | Fewer engine calls per parcel open | P1 | M | live-seen (#524 step 1, 2026-12-11); merged (#535 steps 2–5); waiting on engine (step 6) — verified (ledger) | 3, 4, 38 |
+| CAP-4 | Fewer engine calls per parcel open | P1 | M | live-seen (#524 step 1, 2026-12-11); merged (#535 steps 2–5); step 6 engine function on live, switched off (`parcel_open_bundle_off_2026-12-11`, #553), app half not started — verified (anon tests in `engine/RELEASES.md`); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) | 3, 4, 38 |
 | CAP-5 | Load test and a load view | P1 | S to M | waiting on owner (decision 7: quiet window / copy) — verified (ledger) | 37 |
 | CAP-6 | One job queue for long work | P1 | L | not started; waiting on engine first — verified (ledger) | 38 (engine first) |
 | CAP-7 | Research off the production database | P1 | M | waiting on owner (decision 6: research off production) — verified (ledger) | Engine |
