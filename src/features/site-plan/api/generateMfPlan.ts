@@ -2137,7 +2137,9 @@ export async function listMfCandidates(ogcFid: number, limit = 20, onNeedsSignIn
     // parcel open). The pinned recovered option is still read, as it was.
     if (!(await hasSession())) {
       onNeedsSignIn?.(true);
-      return [];
+      // The list RPC is the 401. The one pinned archive row is still read; a refusal there is an empty list.
+      const recovered = await readRecoveredOption(ogcFid).catch(() => null);
+      return recovered ? [recovered] : [];
     }
     const [{data,error,status},recovered]=await Promise.all([
       supabase.rpc('fn_list_mf_candidates',{p_ogc_fid:ogcFid,p_limit:limit}),

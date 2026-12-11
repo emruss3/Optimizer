@@ -146,9 +146,12 @@ answered a signed-out visitor 401 on the live site, on every parcel open. The
 fixtures are a member's answers, so the gate runs the battery with
 `SIGNED_IN=1`: it stores a mock session in the browser before the app loads
 (the mock answers `/auth/v1/user` for its token). Without it the battery
-opens the app as a visitor: the same plans draw, the plan-pattern panel is
-absent, and every `requirePlanPattern` expectation fails. `SIGNED_IN=1` is
-for the fixture store only; a live backend would refuse the mock token.
+opens the app as a visitor: the plan-pattern panel is absent, so the full
+gate sets `SIGNED_IN=1`. A second step runs 553450 and 550510 with
+`GUARD_MEMBER_CALLS=1` and no session: those two must draw (capture floor,
+lot floor) and must send no `site_plans`, `fn_list_mf_candidates` or
+`fn_plan_pattern`. `SIGNED_IN=1` is for the fixture store only; a live
+backend would refuse the mock token.
 
 ## Run locally
 

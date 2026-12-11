@@ -381,13 +381,16 @@ function judge(exp, ev) {
   }
   // Plan-organization layer: every gated parcel must resolve the expected
   // pattern, and the alignment verdict must be honest where asserted.
-  if (exp.requirePlanPattern && ev.planPattern !== exp.requirePlanPattern) {
+  // GUARD_MEMBER_CALLS is the signed-out pass: the pattern is not asked for, so those two
+  // expectations are the signed-in battery's. The plan itself is still judged.
+  const skipPattern = process.env.GUARD_MEMBER_CALLS === '1';
+  if (!skipPattern && exp.requirePlanPattern && ev.planPattern !== exp.requirePlanPattern) {
     errs.push(`expected plan pattern '${exp.requirePlanPattern}', got '${ev.planPattern ?? 'none'}'`);
   }
-  if (typeof exp.requirePatternAligned === 'boolean' && ev.planPatternAligned !== exp.requirePatternAligned) {
+  if (!skipPattern && typeof exp.requirePatternAligned === 'boolean' && ev.planPatternAligned !== exp.requirePatternAligned) {
     errs.push(`expected generator alignment ${exp.requirePatternAligned}, got ${ev.planPatternAligned}`);
   }
-  if (exp.requirePlanPattern && !ev._domPlanPattern) errs.push('plan-pattern panel not rendered');
+  if (!skipPattern && exp.requirePlanPattern && !ev._domPlanPattern) errs.push('plan-pattern panel not rendered');
   if (exp.mode === 'server-plan' && ev.serverPlanError) {
     errs.push(`server-plan error card raised unexpectedly: ${ev.serverPlanError}`);
   }
@@ -773,6 +776,11 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
       }
     }
     const verdictErrs = p.advisory || RECOVERY ? [] : judge(expectations[String(p.ogc_fid)], evidence);
+    // Signed-out pass: the three reads that answered 401 on every parcel open must not be sent.
+    if (process.env.GUARD_MEMBER_CALLS === '1') {
+      const member = calls.filter(c => /site_plans|fn_list_mf_candidates|fn_plan_pattern/.test(c.fn ?? ''));
+      if (member.length) verdictErrs.push(`signed-out member calls (${member.length}): ${member.map(c => c.fn).join(', ')}`);
+    }
     if (RECOVERY && (!evidence || evidence._domPlannerError)) verdictErrs.push('The underlying 2D plan did not settle');
     if (renderFinding && !p.advisory && !NO_WEBGL) verdictErrs.push(renderFinding);
     if (NO_WEBGL && state3d !== 'no-webgl') verdictErrs.push(`No-WebGL run had unexpected 3D status ${state3d}`);
