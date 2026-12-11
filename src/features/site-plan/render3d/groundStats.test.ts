@@ -5,7 +5,7 @@ import { buildMassingData } from '../ui/massingData';
 import { ringIn3857 } from '../ui/parcelRing';
 import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/generateMfPlan';
 import type { ParcelTopo } from '../api/parcelTopo';
-import { buildSiteModel, groundMeshOn, groundMeshSwitch, type SiteModel } from './siteScene';
+import { buildSiteModel, groundMeshOn, groundMeshSwitch, hatchOnLawn, type SiteModel } from './siteScene';
 import { gradeMassingSite, type Grade } from './terrain';
 
 // the textures draw on a 2D canvas, which the test DOM lacks: a stand-in that accepts every call
@@ -125,7 +125,7 @@ describe('one mesh for both looks', () => {
     } finally { review.dispose(); rendering.dispose(); fresh.dispose(); }
   });
 
-  it('a hazard is the same region in both looks: under its hatch in Review it is the parcel\'s lawn, and the rendering takes the mesh as Review cut it', () => {
+  it('a hazard is the same region in both looks: in Review it is drawn in its hatch on the parcel\'s lawn, one sheet, and the rendering takes the mesh as Review cut it', () => {
     const data = plan();
     // a held-out floodplain on the parcel, 33 ft square, as a plan draws one
     const [cx, cy] = data.lawn[0]!.polygon[0]!.reduce((a, p) => [a[0]! + p[0]! / data.lawn[0]!.polygon[0]!.length, a[1]! + p[1]! / data.lawn[0]!.polygon[0]!.length], [0, 0]);
@@ -136,8 +136,11 @@ describe('one mesh for both looks', () => {
     try {
       const flood = (m: SiteModel) => m.groundMesh!.regions.find(r => r.owner === 'pavement:test-flood');
       expect(flood(review)).toBeTruthy();
-      expect(flood(review)!.color).toEqual(review.groundMesh!.regions.find(r => r.owner === 'site')!.color);
-      expect(review.parts.some(p => p.owner === 'hazard:test-flood')).toBe(true);
+      // (the hatch is the region's own finish, opaque, in the colour the see-through hatch over the lawn was)
+      expect(flood(review)!.slot).toBe('site-hatch-ground|flat');
+      expect(flood(review)!.color).toEqual(hatchOnLawn([156, 199, 247, 255], review.groundMesh!.regions.find(r => r.owner === 'site')!.color as [number, number, number, number]));
+      // and nothing is laid over it: a copy of the mesh 3/8 in up was 20,642 triangles at 2400 W Heiman St
+      expect(review.parts.some(p => p.owner === 'hazard:test-flood')).toBe(false);
       expect(rendering.groundStats.mesh!.ms.reused).toBe(1);
       expect(flood(rendering)!.color).not.toEqual(flood(review)!.color);
     } finally { review.dispose(); rendering.dispose(); }
@@ -173,42 +176,39 @@ describe('one mesh for both looks', () => {
     } finally { review.dispose(); rendering.dispose(); }
   });
 
-  it('a basin is cut out of the ground in both looks: the rendering lays its rain garden there, Review the plan\'s fill on the mesh\'s heights', () => {
+  it('a basin is a region of the mesh in both looks: drawn in the plan\'s fill in Review, left out in the rendering for its rain garden', () => {
     const data = plan();
     const [cx, cy] = openLawn(6);
     data.polygons.push({ id: 'test-basin', kind: 'pond', stormwaterRole: 'basin-footprint', polygon: [square(cx, cy, 4)] } as typeof data.polygons[number]);
     const review = buildSiteModel(data, { keepParts: true, light: true, noContext: true, review: true });
     const rendering = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
     try {
-      for (const m of [review, rendering]) {
-        const cut = m.groundMesh!.regions.find(r => r.owner === 'stormwater:test-basin');
-        expect(cut?.emit).toBe(false);
-        expect(m.groundMesh!.regions[m.groundMesh!.mesh.finishAt(cx - 2, cy)]).toBe(cut);
-        expect(m.groundMesh!.mesh.groups.some(g => g.owner === 'stormwater:test-basin')).toBe(false);
-      }
+      const basin = (m: SiteModel, owner: string) => m.groundMesh!.regions.find(r => r.owner === owner);
+      const inReview = basin(review, 'pavement:test-basin'), inRendering = basin(rendering, 'stormwater:test-basin');
+      expect(inReview?.emit).not.toBe(false);
+      expect(inRendering?.emit).not.toBe(false);
+      expect(inRendering!.rings).toEqual(inReview!.rings);
+      expect(review.groundMesh!.regions[review.groundMesh!.mesh.finishAt(cx - 2, cy)]).toBe(inReview);
       expect(rendering.groundStats.mesh!.ms.reused).toBe(1);
-      // Review's fill meets the mesh's own heights at its edge and the plan's inside
+      // Review draws it as the mesh's own triangles, at the plan's heights: laid over a cut in the mesh at 3.3 ft it
+      // stood 30 in off the ground round it at 4701 Bowfield Dr's pond, where trees and cars read the mesh
+      expect(review.groundMesh!.mesh.groups.some(g => g.owner === 'pavement:test-basin' && g.index.length > 0)).toBe(true);
       const fill = review.parts.filter(p => p.owner === 'pavement:test-basin');
       expect(fill.length).toBeGreaterThan(0);
       const plan = review.grade!.terrain, mesh = review.groundMesh!.mesh;
-      const ring = review.groundMesh!.regions.find(r => r.owner === 'stormwater:test-basin')!.rings[0]!;
-      const onEdge = (x: number, y: number) => ring.some((p, i) => {
-        const q = ring[(i + 1) % ring.length]!, dx = q[0]! - p[0]!, dy = q[1]! - p[1]!, l2 = dx * dx + dy * dy || 1;
-        const t = Math.max(0, Math.min(1, ((x - p[0]!) * dx + (y - p[1]!) * dy) / l2));
-        return Math.hypot(x - p[0]! - t * dx, y - p[1]! - t * dy) < 1e-3;
-      });
       let worst = 0, n = 0;
       for (const f of fill) {
         const a = f.geometry.getAttribute('position');
         for (let i = 0; i < a.count; i++) {
           const x = a.getX(i), y = a.getY(i);
-          worst = Math.max(worst, Math.abs(a.getZ(i) - (onEdge(x, y) ? mesh.heightAt(x, y) : plan.heightAt(x, y))));
+          worst = Math.max(worst, Math.abs(a.getZ(i) - mesh.heightAt(x, y)), Math.abs(a.getZ(i) - plan.heightAt(x, y)) - 0.0127);
           n++;
         }
       }
       expect(n).toBeGreaterThan(3);
-      expect(worst).toBeLessThan(0.005);
-      expect(rendering.parts.some(p => p.owner === 'pavement:test-basin')).toBe(false);
+      expect(worst).toBeLessThan(0.002);
+      // the rendering leaves the mesh's part out and lays the rain garden there
+      expect(rendering.parts.some(p => p.owner === 'stormwater:test-basin' || p.owner === 'pavement:test-basin')).toBe(false);
     } finally { review.dispose(); rendering.dispose(); }
   });
 

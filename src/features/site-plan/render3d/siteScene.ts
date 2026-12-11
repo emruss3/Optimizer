@@ -614,36 +614,6 @@ function plane(points: number[][]): THREE.BufferGeometry | null {
   return g;
 }
 
-/**
- * Paint over an area of the single ground mesh: the mesh's own top triangles inside the outline, 3/8 in up. The mesh is
- * cut on the outline (groundRegions gives it as a line), so no triangle straddles it and the paint lies on the ground
- * it covers triangle for triangle; a sheet laid over the ground on its own lattice would dip under it between points.
- */
-function paintOnMesh(mesh: GroundMesh, outline: number[][][]): THREE.BufferGeometry | null {
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const p of outline[0] ?? []) { x0 = Math.min(x0, p[0] ?? 0); x1 = Math.max(x1, p[0] ?? 0); y0 = Math.min(y0, p[1] ?? 0); y1 = Math.max(y1, p[1] ?? 0); }
-  const pos: number[] = [], nrm: number[] = [], uv: number[] = [];
-  for (const g of mesh.groups) {
-    if (g.face) continue;
-    for (let t = 0; t < g.index.length; t += 3) {
-      const a = g.index[t]!, b = g.index[t + 1]!, c = g.index[t + 2]!;
-      const cx = (g.position[a * 3]! + g.position[b * 3]! + g.position[c * 3]!) / 3, cy = (g.position[a * 3 + 1]! + g.position[b * 3 + 1]! + g.position[c * 3 + 1]!) / 3;
-      if (cx < x0 || cx > x1 || cy < y0 || cy > y1 || !pointInPolygon(cx, cy, outline)) continue;
-      for (const i of [a, b, c]) {
-        pos.push(g.position[i * 3]!, g.position[i * 3 + 1]!, g.position[i * 3 + 2]! + PAINT_OVER_GROUND_M);
-        nrm.push(g.normal[i * 3]!, g.normal[i * 3 + 1]!, g.normal[i * 3 + 2]!);
-        uv.push(g.position[i * 3]!, g.position[i * 3 + 1]!);
-      }
-    }
-  }
-  if (!pos.length) return null;
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  return out;
-}
-
 /** Turf is a surface draped over the terrain, not an extruded green platform. */
 function turfSheet(ring: number[][], z: number): THREE.BufferGeometry | null {
   if (ring.length < 3) return null;
@@ -855,6 +825,12 @@ const PLINTH_CONCRETE: RGBA = [150, 148, 142, 255];
 const HAZARD_COLORS: Record<NonNullable<MassingData['polygons'][number]['hazard']>, RGBA> = {
   wetland: [140, 235, 218, 255], floodplain: [156, 199, 247, 255], floodway: [120, 175, 239, 255], slope: [236, 194, 123, 255],
 };
+
+/** The colour of a hazard's opaque hatch on the single mesh: the see-through hatch (69%, textures 'site-hatch') over the
+ *  lawn it lay on, as one colour under the hatch's own picture. Exported for its test. */
+export function hatchOnLawn(hazard: RGBA, lawn: RGBA): RGBA {
+  return [0, 1, 2].map(i => Math.round(0.69 * hazard[i]! + 0.31 * Math.min(255, lawn[i]! / 0.9))).concat(255) as RGBA;
+}
 
 /** Low crowns of sedges and rushes mark the recorded wetland edge in presentation views. */
 function wetlandPlants(polygon: number[][][], heightAt: (x: number, y: number) => number, id: string, base = 0.25): THREE.BufferGeometry | null {
@@ -1406,12 +1382,13 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       polygon: p => {
         const m = real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''];
         if (!m) return null;
-        // A hazard is the same region in every look, so one mesh serves them all: where its hatch is painted over it
-        // (Review, Plan lines) it is drawn in the parcel's lawn under the hatch, as it was when the hatch lay on the lawn.
+        // A hazard is the same region in every look, so one mesh serves them all. Where it is hatched (Review, Plan lines)
+        // the region is drawn in the hatch on the parcel's lawn (an opaque hatch the colour the see-through hatch over the
+        // lawn was: a copy of the mesh laid 3/8 in over it was 20,642 triangles at 2400 W Heiman St).
         if (p.hazard && (opts.review || opts.planLines)) {
           const as = p.hazard === 'wetland' ? { owner: `wetland:${p.id ?? p.hazard}`, grass: true }
             : { owner: `${p.kind === 'driveway' ? 'driveway' : 'pavement'}:${p.id ?? p.kind ?? 'other'}`, grass: m.surface === 'grass' };
-          return { ...as, slot: 'grass|flat', color: parcelLawn };
+          return { ...as, slot: 'site-hatch-ground|flat', color: hatchOnLawn(HAZARD_COLORS[p.hazard], parcelLawn) };
         }
         if (p.hazard === 'wetland') return { owner: `wetland:${p.id ?? p.hazard}`, slot: 'grass|flat', color: WETLAND_TURF, grass: true };
         if (meshBasins.has(p)) return null;
@@ -1442,7 +1419,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       }),
       apron: { slot: real ? 'fresh-asphalt|flat' : 'plain|flat', color: [121, 118, 113, 255] },
       cutOut: [
-        ...[...meshBasins].flatMap(([p, pieces]) => pieces.filter(piece => piece[0]!.length >= 4).map(polygon => ({ owner: `stormwater:${p.id ?? p.label}`, polygon }))),
+        // (a basin is a region of the mesh at the plan's own heights in every look: Review draws it in the plan's fill, the
+        // rendering leaves its part out and lays the rain garden in its place. Laid over the cut in Review at 3.3 ft, the
+        // fill was drawn up to 30 in off the ground round it at 4701 Bowfield Dr's pond, with 13,000 triangles at 2400 W
+        // Heiman St)
+        ...[...meshBasins].flatMap(([p, pieces]) => {
+          const fill = depictStormwater ? { owner: `stormwater:${p.id ?? p.label}`, slot: 'plain|flat', color: STORMWATER_TURF, hidden: true }
+            : (() => { const m = SITE[p.kind ?? ''], f = m && pavingFinish(p, m); return f ? { owner: `pavement:${p.id ?? p.kind ?? 'other'}`, slot: `${f.finish}|flat`, color: f.color } : undefined; })();
+          return pieces.filter(piece => piece[0]!.length >= 4).map(polygon => ({ owner: `stormwater:${p.id ?? p.label}`, polygon, fill }));
+        }),
         ...hardCuts.map(polygon => ({ owner: cutOwner.get(polygon) ?? 'approach', polygon })),
       ],
       curbs: [...data.curbs.map(c => {
@@ -1472,7 +1457,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       ms.key = regionsStart - groundStart;
       cut = groundRegions(data, grade, plan);
       ms.regions = performance.now() - regionsStart;
-      mesh = buildGroundMesh((x, y) => grade.terrain.heightAt(x, y), cut.regions, cut.lines, cut.window, { fine: cut.fine, open });
+      // (off the property a cell is 52 ft where the plan lies within 6 in of it, and 26 ft at least elsewhere: the far
+      // ground, at 26 ft, was 22,000 of 177,000 triangles at 2400 W Heiman St)
+      mesh = buildGroundMesh((x, y) => grade.terrain.heightAt(x, y), cut.regions, cut.lines, cut.window, { fine: cut.fine, open, rootCells: 16, minOutCells: 8 });
       Object.assign(ms, mesh.stats.ms);
       built.delete(key);
       built.set(key, { cut, mesh, open });
@@ -1484,8 +1471,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     meshPolygons = cut.drawn;
     const st = mesh.stats;
     const drawStart = performance.now();
+    const hidden = new Set(plan.cutOut.flatMap(c => c.fill?.hidden ? [c.fill.owner] : []));
     for (const g of mesh.groups) {
-      if (!g.index.length) continue;
+      if (!g.index.length || hidden.has(g.owner)) continue;
       const indexed = new THREE.BufferGeometry();
       indexed.setAttribute('position', new THREE.BufferAttribute(g.position, 3));
       indexed.setAttribute('normal', new THREE.BufferAttribute(g.normal, 3));
@@ -1719,9 +1707,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       put('concrete|solid', curbOnGround(c.path, (x, y, ox, oy) => {
         const road = m.heightAt(x - ox * 0.02, y - oy * 0.02);
         return { road, top: road + CURB_HEIGHT_M, back: m.heightAt(x + ox * (CURB_BACK_M + 0.003), y + oy * (CURB_BACK_M + 0.003)) };
-      // (every 4 ft: these run for miles round the neighbouring blocks, and at the plan curbs' 20 in they were 92,000
-      // triangles at 2400 W Heiman St)
-      }, joins[data.curbs.length + k], 1.25), CURB_CONCRETE, true);
+      // (read every 20 in as the plan's own curbs are, and built only at the stations the section needs: these run for
+      // miles round the neighbouring blocks, 92,000 triangles at 2400 W Heiman St when built at every station)
+      }, joins[data.curbs.length + k]), CURB_CONCRETE, true);
     });
   } else if (real && streetPavement.length) {
     // (on the single mesh the plan's own curbs, gutter and back, count as paving here: a street's curb that ran on over a
@@ -1876,8 +1864,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     if (!m) continue;
     if (p.hazard && (opts.review || opts.planLines)) {
       owner = `hazard:${p.id ?? p.hazard}`;
-      if (groundMesh) put('site-hatch|flat', paintOnMesh(groundMesh.mesh, p.polygon), HAZARD_COLORS[p.hazard], true);
-      else put('site-hatch|flat', prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), 0.41), HAZARD_COLORS[p.hazard]);
+      // (on the single mesh the hatch is the region's own finish)
+      if (groundMesh) continue;
+      put('site-hatch|flat', prism(p.polygon.map(r => r.map(q => [q[0] ?? 0, q[1] ?? 0, 0])), 0.41), HAZARD_COLORS[p.hazard]);
       continue;
     }
     if (p.hazard === 'wetland') {
@@ -1956,17 +1945,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       continue;
     }
     owner = `${p.kind === 'driveway' ? 'driveway' : 'pavement'}:${p.id ?? p.kind ?? 'other'}`;
-    // (Review on the single mesh: a basin is cut out of the ground as in the rendering, and its fill laid in the cut at
-    // the mesh's own heights, so it meets the ground round it at every point)
-    const reviewBasin = onMesh && !depictStormwater ? meshBasins.get(p) : undefined;
-    if (reviewBasin) {
-      const { finish, color } = pavingFinish(p, m);
-      for (const piece of reviewBasin) if (piece[0]!.length >= 4) {
-        const flat = turfPatch(piece, 0);
-        if (flat) { put(`${finish}|flat`, drape(flat, onMesh!, 1), color, true); flat.dispose(); }
-      }
-      continue;
-    }
+    // (Review on the single mesh: a basin is a region of the mesh, in the plan's fill)
+    if (onMesh && !depictStormwater && meshBasins.has(p)) continue;
     // Catalog streets have no recorded grade. Keep the display sheet separate
     // from source-backed road sections and their curb and driveway joins.
     const displayStreet = opts.flatDisplayGround && p.kind === 'street' && p.polygon.length === 1;

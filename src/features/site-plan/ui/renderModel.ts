@@ -27,6 +27,7 @@ export type Surface =
   | 'soil'       // exposed mineral topsoil at landscaped edges
   | 'mulch'      // shredded-bark mulch in a planting bed
   | 'site-hatch'
+  | 'site-hatch-ground' // the same hatch, opaque: a hazard drawn as a finish of the single ground mesh
   | 'railing'    // a balustrade of thin bars: see-through between them
   | 'glassrail'  // a glass balustrade
   | 'interior-light' // a small practical fixture behind glazing
