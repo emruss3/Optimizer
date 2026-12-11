@@ -109,14 +109,16 @@ describe('the homes table (owner, 12-10: "All of the house information needs to 
     const table = screen.getByTestId('home-table');
     expect([...table.querySelectorAll('thead th')].map(h => h.textContent)).toEqual(
       ['Home', 'W × D, ft', 'Stories', 'Beds', 'Baths', 'Heated sq ft', 'Garage', 'Price']);
-    // three homes fit Lot 8; one design showed at a time before, with none of these facts
+    // four homes fit Lot 8 (Gladeview Colonial since the fine placement pass, SF-12); one design showed at a time before,
+    // with none of these facts
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map(cellsOf)).toEqual([
       ['Belmont Terrace', '37.6 × 58.6', '3', '5', '—', '4,683', '2-car front', '$1,339,000'],
       ['Dogwood Craftsman', '45.2 × 49.6', '2', '4', '—', '2,884', '2-car front', '$825,000'],
+      ['Gladeview Colonial', '50.9 × 53.1', '2', '4', '—', '3,309', '2-car front', '$947,000'],
       ['Station Creek Family Home', '35.1 × 54.0', '2', '4', '—', '2,291', '2-car front', '$655,000'],
     ]);
-    expect(screen.getByTestId('home-target-fits').textContent).toBe('3 of 18 homes fit');
+    expect(screen.getByTestId('home-target-fits').textContent).toBe('4 of 18 homes fit');
     // no Prev / Next: the list is all on show
     expect(screen.queryByRole('button', { name: 'Next design' })).toBeNull();
   }, 60_000);
@@ -124,7 +126,7 @@ describe('the homes table (owner, 12-10: "All of the house information needs to 
   it('prints a dash for the price until the pro forma has priced the plan', () => {
     panel(heiman(), 'Lot 8');
     const rows = within(screen.getByTestId('home-table')).getAllByRole('row').slice(1);
-    expect(rows.map(r => r.lastElementChild!.textContent)).toEqual(['—', '—', '—']);
+    expect(rows.map(r => r.lastElementChild!.textContent)).toEqual(['—', '—', '—', '—']);
   }, 60_000);
 
   it('puts the lot\'s own home first, marked as on the lot', () => {
@@ -135,7 +137,7 @@ describe('the homes table (owner, 12-10: "All of the house information needs to 
     panel(plan, 'Lot 8');
     const rows = within(screen.getByTestId('home-table')).getAllByRole('row').slice(1);
     expect(rows.map(r => r.firstElementChild!.querySelector('button')!.textContent)).toEqual(
-      ['Station Creek Family Home', 'Belmont Terrace', 'Dogwood Craftsman']);
+      ['Station Creek Family Home', 'Belmont Terrace', 'Dogwood Craftsman', 'Gladeview Colonial']);
     expect(rows[0]!.getAttribute('data-on-lot')).toBe('true');
     expect(rows[0]!.getAttribute('aria-selected')).toBe('true');
     expect(within(rows[0]!).getByTestId('home-row-on-lot').textContent).toBe('On this lot · Chosen');
@@ -232,16 +234,17 @@ describe('a lot nothing fits says why (owner, 12-10: "it feels very clunky")', (
     render(<HomeStudio elements={plan} selected={houseOn(plan, 'Lot 8').id} siteBoundary={heimanBoundary} maxStories={fixture.heightStories}
       designs={SELECTABLE_HOME_DESIGNS} stockPlans={[]} onPreview={() => undefined} onClose={() => undefined} />);
     const toggle = screen.getByTestId('home-refused-toggle');
-    expect(toggle.textContent).toBe('Show the 15 homes that do not fit Lot 8, and why');
+    // Gladeview Colonial fits Lot 8 with 8 in to spare across: the fine pass finds it where the 4 ft grid did not
+    expect(toggle.textContent).toBe('Show the 14 homes that do not fit Lot 8, and why');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryAllByTestId('home-row-why')).toHaveLength(0);
     fireEvent.click(toggle);
     const whys = screen.getAllByTestId('home-row-why').map(w => w.textContent);
-    expect(whys).toHaveLength(15);
-    // the nearest miss leads: the home that fits by the numbers and found no position, then the ones too wide or too deep
-    expect(whys[0]).toBe('Fits by the numbers, 50.9 ft wide in 51.6 ft and 53.1 ft deep in 56.5 ft, but no position tried held it. Positions are tried 4 ft apart.');
-    expect(whys[1]).toBe('80.7 ft deep, 71.3 ft available.');
-    expect(screen.getByTestId('home-refused-toggle').textContent).toBe('Hide the 15 homes that do not fit Lot 8');
+    expect(whys).toHaveLength(14);
+    // the nearest miss leads: the ones too wide or too deep, by how much
+    expect(whys[0]).toBe('80.7 ft deep, 71.3 ft available.');
+    expect(whys.some(w => /Fits by the numbers/.test(w ?? ''))).toBe(false);
+    expect(screen.getByTestId('home-refused-toggle').textContent).toBe('Hide the 14 homes that do not fit Lot 8');
   }, 60_000);
 });
 

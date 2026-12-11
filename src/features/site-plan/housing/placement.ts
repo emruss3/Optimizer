@@ -263,6 +263,65 @@ export function clearRun(region: Poly[], u: Point, v: Point, band: number): numb
   return Math.max(best, widest(last, inside));
 }
 const ft1 = (n: number) => (Math.round(n * 10) / 10).toFixed(1);
+/** How close the fine search brings a home to a setback line, a neighbour's edge or the street: 1/32 ft. */
+const HUG_FT = 1 / 32;
+/** The most positions the fine pass checks in full for one way of facing the street and one hand. */
+const FINE_TRIES = 160;
+/**
+ * Where a home's outline box, `x0..x1` across and `y0..y1` deep in its own axes, sits wholly inside a region, as origins
+ * (U, V) in the region's (u, v) frame (u along the home's width, v front to back). The coarse search steps 4 ft about the
+ * engine's pad, so a home with less than 4 ft to spare could be refused where it fits (2400 W Heiman St, Lot 1: Station
+ * Creek and Gladeview, "Fits by the numbers ... but no position tried held it"). This reads the region exactly: for each
+ * depth V (every 2 ft, both ends, and each edge where the room opens or closes, found to 1/32 ft), the runs the region
+ * holds across the whole band the home spans, and from each run the positions against either side line and the one
+ * nearest the pad's centre. Every candidate is still checked by the placer like any other position.
+ */
+export function outlineOrigins(
+  region: Poly[], u: Point, v: Point, [x0, x1, y0, y1]: [number, number, number, number], centreU: number,
+): Point[] {
+  const polys = region.map(poly => poly.map(r => r.map((p): Point => [dot(p, u), dot(p, v)])));
+  const vs = polys.flatMap(poly => poly.flatMap(r => r.map(p => p[1])));
+  if (!vs.length) return [];
+  const w = x1 - x0, lo = Math.min(...vs) - y0, hi = Math.max(...vs) - y1;
+  if (hi < lo) return [];
+  const E = 1e-4;
+  // the runs across the band at depth V: exact for straight edges, read at both ends and either side of every vertex in it
+  const runsFor = (V: number): Array<[number, number]> => {
+    const a = V + y0, b = V + y1;
+    const lines = [a + E, b - E, ...vs.filter(t => t > a + E && t < b - E).flatMap(t => [t - E, t + E])];
+    let run: Array<[number, number]> | null = null;
+    for (const t of lines) {
+      const r = runsAt(polys, t);
+      run = run ? shared(run, r) : r;
+      if (!run.length) return [];
+    }
+    return (run ?? []).filter(([p, q]) => q - p >= w + 2 * HUG_FT);
+  };
+  const fits = (V: number) => runsFor(V).length > 0;
+  const Vs = new Set<number>([lo + HUG_FT, hi - HUG_FT]);
+  const steps = Math.min(400, Math.ceil((hi - lo) / 2));
+  let prevV: number | null = null, prevFit = false;
+  for (let k = 0; k <= steps; k++) {
+    const V = steps ? lo + ((hi - lo) * k) / steps : lo;
+    const ok = fits(V);
+    if (ok) Vs.add(V);
+    // where the room opens or closes between two samples: halve the step down to 1/32 ft
+    if (prevV != null && ok !== prevFit) {
+      let [p, q] = ok ? [prevV, V] : [V, prevV]; // p: no room, q: room
+      while (Math.abs(q - p) > HUG_FT) { const m = (p + q) / 2; if (fits(m)) q = m; else p = m; }
+      Vs.add(q);
+    }
+    prevV = V; prevFit = ok;
+  }
+  const out: Point[] = [];
+  for (const V of Vs)
+    for (const [p, q] of runsFor(V)) {
+      const from = p - x0 + HUG_FT, to = q - x1 - HUG_FT;
+      for (const U of [from, to, Math.max(from, Math.min(to, centreU))])
+        if (!out.some(o => Math.abs(o[0] - U) < 0.01 && Math.abs(o[1] - V) < 0.01)) out.push([U, V]);
+    }
+  return out;
+}
 /** What a home takes against what the lot leaves, to a tenth of a foot; to a hundredth where a tenth would print the two
  *  alike ("45.17 ft wide, 45.13 ft available"). */
 const against = (need: number, have: number): [string, string] =>
@@ -559,6 +618,19 @@ function fitHome(
   const turned = (stage: Turn, note?: () => string) => {
     if (stage > reached) { reached = stage; reachedNote = note?.() ?? ''; }
   };
+  // The fine pass runs only once the 4 ft grid has found no position for the home on any axis or hand: the region the
+  // outline must stay inside (the lot less its setbacks, or without a setback record the engine's pad) and the box the
+  // outline takes in the home's own axes.
+  const fineRegion = (): Poly[] => h.attached || !lot || !setbacks ? [pad]
+    : edgeBands.length ? polygonClipping.difference(snap(lot.poly), ...edgeBands.map(snap)) : [lot.poly];
+  const fineBox = ((): [number, number, number, number] => {
+    const [x, y, w, d] = h.attached || !lot || !setbacks
+      ? h.exteriorAsset?.screen ?? bounds([...h.volumes, ...(h.roofBulkhead ? [h.roofBulkhead] : [])].map(v => v.rect))
+      : [bx, by, bw, bd];
+    return [x, x + w, y, y + d];
+  })();
+  let fineRegionCache: Poly[] | null = null;
+  for (const fine of [false, true]) {
   for (const reflected of hands) {
   const handX = (x: number) => reflected ? 2 * bx + bw - x : x;
   const direction = (axis: Point, face: Face) =>
@@ -569,7 +641,11 @@ function fitHome(
     if (dot(direction(axis, orientation), toward) < 0.3) continue;
     const centreOrigin = add(centre, add(scale(axis, -bx - bw / 2), scale(depth, -by - bd / 2)));
     const origins: Point[] = [];
-    if (own && connected && garages.length && !h.attached && !requiresAlley) {
+    if (fine) {
+      fineRegionCache ??= fineRegion();
+      for (const [U, V] of outlineOrigins(fineRegionCache, axis, depth, fineBox, dot(centreOrigin, axis)))
+        origins.push(add(scale(axis, U), scale(depth, V)));
+    } else if (own && connected && garages.length && !h.attached && !requiresAlley) {
       const g = garages[0]!,
         out = direction(axis, g.face),
         ring = own[0]!.slice(0, -1);
@@ -579,15 +655,17 @@ function fitHome(
       const local = add(scale(axis, handX(g.point[0])), scale(depth, g.point[1]));
       for (const gap of [0.25, 2, 5, 9, 13, 18, 24]) origins.push(diff(diff(meet, local), scale(out, gap)));
     }
-    for (const offsetY of direct ? depthPositions : positions)
-      for (const offsetX of positions)
-        origins.push(add(centreOrigin, add(scale(axis, offsetX), scale(depth, offsetY))));
-    // in the direct pass the house is tried nearest the street first, so it sits at the front setback, not behind it
-    if (direct) {
+    if (!fine)
+      for (const offsetY of direct ? depthPositions : positions)
+        for (const offsetX of positions)
+          origins.push(add(centreOrigin, add(scale(axis, offsetX), scale(depth, offsetY))));
+    // in the direct pass the house is tried nearest the street first, so it sits at the front setback, not behind it;
+    // the fine pass otherwise tries the positions nearest the engine's pad first
+    if (direct || fine) {
       const mid = (o: Point) => add(o, add(scale(axis, handX(bx + bw / 2)), scale(depth, by + bd / 2)));
-      const keyed = origins.map(o => ({ o, d: closest(mid(o), frontStreets).distance }));
+      const keyed = origins.map(o => ({ o, d: direct ? closest(mid(o), frontStreets).distance : dist(o, centreOrigin) }));
       keyed.sort((p, q) => p.d - q.d);
-      origins.splice(0, origins.length, ...keyed.map(k => k.o));
+      origins.splice(0, origins.length, ...keyed.slice(0, fine ? FINE_TRIES : keyed.length).map(k => k.o));
     }
     for (const origin of origins) {
       const pt = (p: Point) => add(origin, add(scale(axis, handX(p[0])), scale(depth, p[1])));
@@ -926,6 +1004,7 @@ function fitHome(
     }
   }
   }
+  }
   // Why, from the check that turned back the position that got furthest, with its numbers.
   const refusal = (): FitResult => {
     if (unreported) return { reason: 'It does not fit the lot.' };
@@ -959,10 +1038,11 @@ function fitHome(
       parts.sort((p, q) => q.short - p.short);
       const short = parts[0]?.short ?? 0;
       // By the numbers it fits, and no position tried held it: the search steps 4 ft at a time about the engine's pad,
-      // so a margin under that can go unfound. Said as it is, with the margin.
+      // then along the setback lines to 1/32 ft, which reads the lot by the home's outline box; an outline that needs
+      // its notches to clear the lot can still go unfound. Said as it is, with the margin.
       const deepForWidth = parts.length ? 0 : clearRun(region, left(axis), axis, bw);
       const reason = parts.length ? `${parts.map(x => x.text).join('; ')}${where}.`
-        : `Fits by the numbers${where}, ${ft1(bw)} ft wide in ${ft1(acrossForDepth)} ft and ${ft1(bd)} ft deep in ${ft1(deepForWidth)} ft, but no position tried held it. Positions are tried 4 ft apart.`;
+        : `Fits by the numbers${where}, ${ft1(bw)} ft wide in ${ft1(acrossForDepth)} ft and ${ft1(bd)} ft deep in ${ft1(deepForWidth)} ft, but no position tried held it. Positions are tried 4 ft apart, then along the setback lines to within 1/2 in.`;
       const check: FitCheck = parts[0]?.check ?? { kind: 'outline' };
       // the way of facing the street in which it comes closest
       if (!best || short < best.short) best = { short, reason: reason.charAt(0).toUpperCase() + reason.slice(1), check };

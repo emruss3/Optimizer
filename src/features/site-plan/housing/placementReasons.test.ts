@@ -7,7 +7,7 @@ import { createGroundFrame } from '../scene/frame';
 import { SELECTABLE_HOME_DESIGNS } from './originalDesigns';
 import { catalogFitRows, refusalRank, shortReason } from './catalogFit';
 import { clearRun, placeHome, residentialHomes } from './placement';
-import { roofHeight } from './drawings';
+import { designBounds, roofHeight } from './drawings';
 import { parentLotOf } from './eligibility';
 
 // One front-load lot on a street, in ground feet: `wide` x `deep`, 20 ft front and rear setbacks, 5 ft at each side.
@@ -82,6 +82,33 @@ describe('a home that does not fit says why, with numbers (owner, 12-10: "it fee
     const ridge = roofHeight(home('Station Creek Family Home'));
     expect(tall.reason).toBe(`The roof height is ${ridge.toFixed(1)} ft; the recorded limit is 20 ft.`);
     expect(tall.check).toMatchObject({ kind: 'height', needFt: ridge, haveFt: 20 });
+  });
+
+  it('finds a position that lies between the 4 ft steps, against the setback lines', () => {
+    // Station Creek's outline is 35.1 x 54.0 ft. The lot leaves it 1 ft to spare each way, and the engine's pad sits 2 ft
+    // off the middle both ways, so every 4 ft step about the pad puts the home 2 ft or more off: only a position within
+    // 6 in of the middle of the setback lines holds it.
+    const [, , bw, bd] = designBounds(home('Station Creek Family Home'));
+    const wide = bw + 1 + 10, deep = bd + 1 + 40;
+    const plan: Element[] = [
+      element('lot-1', 'Lot 1', 'other', polygon(0, 0, wide, deep), { homeSetbacksFt: { front: 20, side: 5, rear: 20 } }),
+      element('pad-1', 'House 1', 'building', polygon(wide / 2 - 13, deep / 2 - 18, wide / 2 + 17, deep / 2 + 22), { house: true, lotId: 'lot-1' }),
+      element('street', 'Street', 'road', polygon(-40, -30, wide + 40, 0)),
+    ];
+    const placed = placeHome(home('Station Creek Family Home'), plan.find(e => e.id === 'pad-1')!, plan);
+    expect(placed.reason).toBeUndefined();
+    const house = placed.placement!.elements.find(e => e.id === 'pad-1')!;
+    // its walls and porches inside the setbacks, and its own driveway out to the street
+    const parts = placed.placement!.elements.filter(e => e.id === 'pad-1' || /^pad-1-home-(porch|wing)/.test(e.id));
+    for (const p of parts.flatMap(e => (e.geometry.coordinates[0] as number[][]).map(q => frame.toFeet(q)))) {
+      expect(p[0]).toBeGreaterThanOrEqual(5 - 0.01);
+      expect(p[0]).toBeLessThanOrEqual(wide - 5 + 0.01);
+      expect(p[1]).toBeGreaterThanOrEqual(20 - 0.01);
+      expect(p[1]).toBeLessThanOrEqual(deep - 20 + 0.01);
+    }
+    expect(house.properties.housingPlacementStatus).toBe('placed');
+    const drive = placed.placement!.elements.find(e => e.name === 'Driveway' && e.id.startsWith('pad-1-home-'))!;
+    expect(Math.min(...(drive.geometry.coordinates[0] as number[][]).map(q => frame.toFeet(q)[1]))).toBeLessThan(0.05);
   });
 
   it('never the old sentence', () => {
@@ -168,10 +195,13 @@ describe('2400 W Heiman St: every refusal on the 43 lots (owner, 12-10: "All of 
         }
       }
     }
-    // 43 lots x 18 homes, less the 52 that fit: 722 refusals, every one with its own check
-    expect(refusals).toBe(722);
-    // main's Warwick revision 8 turns the home by its court's drive face, so its 31 refusals here are on depth, not width
-    expect(Object.fromEntries(kinds)).toEqual({ alley: 430, width: 134, depth: 126, outline: 15, driveway: 17 });
+    // 43 lots x 18 homes, less the 64 that fit: 710 refusals, every one with its own check. The 4 ft grid alone fitted
+    // 52; the fine pass along the setback lines places 12 more (Station Creek and Gladeview on Lot 1, and 10 others)
+    expect(refusals).toBe(710);
+    // main's Warwick revision 8 turns the home by its court's drive face, so its 31 refusals here are on depth, not width.
+    // No home is left that fits by the numbers with no position found ("outline": 15 before the fine pass); 3 of those
+    // fit the setbacks and are refused because a straight driveway to the street would leave the lot.
+    expect(Object.fromEntries(kinds)).toEqual({ alley: 430, width: 134, depth: 126, driveway: 20 });
   }, 240_000);
 
   it('Lot 12: the homes are too deep for the 48.2 ft its setbacks leave', () => {
@@ -191,10 +221,16 @@ describe('2400 W Heiman St: every refusal on the 43 lots (owner, 12-10: "All of 
     expect(ranked[ranked.length - 1]!.result!.check).toEqual({ kind: 'alley' });
   }, 60_000);
 
-  it('says so when a home fits by the numbers and the placer found no position for it', () => {
-    const tight = rowsFor('Lot 8').find(r => r.design.name === 'Gladeview Colonial')!;
-    expect(tight.result!.reason).toBe('Fits by the numbers, 50.9 ft wide in 51.6 ft and 53.1 ft deep in 56.5 ft, but no position tried held it. Positions are tried 4 ft apart.');
-    expect(tight.result!.check).toEqual({ kind: 'outline' });
+  it('Lot 1: Station Creek and Gladeview fit between the 4 ft positions, and are placed (seen on live 12-11)', () => {
+    // they read "Fits by the numbers ... but no position tried held it. Positions are tried 4 ft apart."
+    const rows = rowsFor('Lot 1');
+    for (const name of ['Station Creek Family Home', 'Gladeview Colonial']) {
+      const row = rows.find(r => r.design.name === name)!;
+      expect(row.status, name).toBe('fits');
+      expect(row.result!.placement!.elements.some(e => e.name === 'Driveway' && e.id.includes('-home-')), name).toBe(true);
+    }
+    // Lot 8: Gladeview has 8 in to spare across the lot
+    expect(rowsFor('Lot 8').find(r => r.design.name === 'Gladeview Colonial')!.status).toBe('fits');
   }, 60_000);
 
   it('a badge keeps a whole number: a decimal point does not end the clause', () => {
