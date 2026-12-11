@@ -39,7 +39,16 @@ export interface EngineGradingSummary {
 
 export interface GradingCheck { id: string; label: string; value: string; limit: string; pass: boolean; notEvaluated?: boolean; detail?: string | undefined }
 export interface DriveProfile { id: string; label: string; lengthFt: number; riseFt: number; maxGradePct: number; basis?: 'mapped-frontage' | 'parcel-line' | 'axis-study'; worstFromFt?: number; worstToFt?: number; stations: Array<{ ft: number; existingFt: number; finishedFt: number }>; from?: [number, number]; to?: [number, number] }
-export interface WalkReading { id: string; maxRunningPct: number; maxCrossPct: number; steps: number; worstCrossAt?: [number, number]; stepsAt?: Array<[number, number]> }
+export interface WalkReading {
+  id: string;
+  maxRunningPct: number;
+  maxCrossPct: number;
+  steps: number;
+  /** true when the walk is too short or too narrow to measure (not a clean 0% / 0 steps) */
+  notMeasured?: boolean;
+  worstCrossAt?: [number, number];
+  stepsAt?: Array<[number, number]>;
+}
 export interface PadReading { id: string; label: string; engineFt: number | null; modelFt: number; existingLowFt: number; existingHighFt: number; cutFt: number; fillFt: number }
 /** A floor cut into the ground with nothing drawn to hold the bank: the finished ground stands `bankFt` above the floor
  *  `runFt` from the wall, more than the tie-in slope takes up in that run, and no retaining wall is listed there. */
@@ -207,7 +216,13 @@ export function walkReadingFromFinished(walk: {
     return pick;
   };
   return measureWalkReading(walk.id, path, walk.widthM, heightAt)
-    ?? { id: walk.id, maxRunningPct: 0, maxCrossPct: 0, steps: 0 };
+    ?? { id: walk.id, maxRunningPct: 0, maxCrossPct: 0, steps: 0, notMeasured: true };
+}
+
+/** Plain words for a walk reading on the Grade evidence panel (and any other screen). */
+export function walkReadingLine(reading: WalkReading): string {
+  if (reading.notMeasured) return 'not measured';
+  return `${reading.maxRunningPct.toFixed(1)}% running · ${reading.maxCrossPct.toFixed(1)}% cross · ${reading.steps === 0 ? 'no modeled steps' : `${reading.steps} modeled steps`}`;
 }
 
 export function gradingReport(input: GradingInput): GradingReport {
@@ -467,9 +482,10 @@ export function gradingReport(input: GradingInput): GradingReport {
 
   const worstDrive = drives.reduce((m, d) => Math.max(m, d.maxGradePct), 0);
   const worstStreet = streetsOut.reduce((m, s) => Math.max(m, s.maxGradePct), 0);
-  const worstCross = walks.reduce((m, w) => Math.max(m, w.maxCrossPct), 0);
-  const worstRun = walks.reduce((m, w) => Math.max(m, w.maxRunningPct), 0);
-  const walkSteps = walks.reduce((t, w) => t + w.steps, 0);
+  const measuredWalks = walks.filter(w => !w.notMeasured);
+  const worstCross = measuredWalks.reduce((m, w) => Math.max(m, w.maxCrossPct), 0);
+  const worstRun = measuredWalks.reduce((m, w) => Math.max(m, w.maxRunningPct), 0);
+  const walkSteps = measuredWalks.reduce((t, w) => t + w.steps, 0);
   const tall = wallGroups.filter(w => w.engineering);
   const padMismatch = pads.filter(p => p.engineFt != null && Math.abs(p.engineFt - p.modelFt) > 0.15);
   let site: GradingReport['site'];
@@ -508,9 +524,9 @@ export function gradingReport(input: GradingInput): GradingReport {
     }]:[]),
     ...(input.grade.frontageWalkGaps ? [{id:'walk.frontage-gaps',label:'Mapped frontage sidewalk',value:'Gap remains',
       limit:'Continuous along the street',pass:false,detail:'Missing or incompatible vehicle/sidewalk tie. The model does not bridge it.'}]:[]),
-    { id: 'walk.cross', label: 'Sidewalk cross-slope', notEvaluated: !walks.length, value: walks.length ? `${worstCross}% steepest` : 'No walk profile measured', limit: '2% max', pass: worstCross <= 2.05 },
-    { id: 'walk.running', label: 'Sidewalk running grade', notEvaluated: !walks.length, value: walks.length ? `${worstRun}% steepest` : 'No walk profile measured', limit: `${Math.round(std.maxGrade * 100)}% (the street's)`, pass: worstRun <= std.maxGrade * 100 + 0.05 },
-    { id: 'walk.steps', label: 'Steps in walks and sidewalks', notEvaluated: !walks.length, value: walks.length ? `${walkSteps} found` : 'No walk profile measured', limit: 'none', pass: walkSteps === 0 },
+    { id: 'walk.cross', label: 'Sidewalk cross-slope', notEvaluated: !measuredWalks.length, value: measuredWalks.length ? `${worstCross}% steepest` : 'No walk profile measured', limit: '2% max', pass: worstCross <= 2.05 },
+    { id: 'walk.running', label: 'Sidewalk running grade', notEvaluated: !measuredWalks.length, value: measuredWalks.length ? `${worstRun}% steepest` : 'No walk profile measured', limit: `${Math.round(std.maxGrade * 100)}% (the street's)`, pass: worstRun <= std.maxGrade * 100 + 0.05 },
+    { id: 'walk.steps', label: 'Steps in walks and sidewalks', notEvaluated: !measuredWalks.length, value: measuredWalks.length ? `${walkSteps} found` : 'No walk profile measured', limit: 'none', pass: walkSteps === 0 },
     { id: 'tie.slope', label: `Tie-in slopes (${std.tieInRun}:1)`, value: open ? `${Math.round((steep / open) * 1000) / 10}% of graded ground steeper` : 'no tie-ins', limit: 'none steeper, walls excepted', pass: open === 0 || steep / open < 0.02 },
     { id: 'pad.bank', label: 'Floors below the ground beside them', notEvaluated: !buildings.length,
       value: !buildings.length ? 'No building pad measured' : padBanks.length ? `${padBanks.length} of ${buildings.length} with no wall, to ${padBanks[0]!.bankFt} ft` : 'none past the tie-in slope',

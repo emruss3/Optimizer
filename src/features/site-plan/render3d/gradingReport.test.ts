@@ -1,7 +1,7 @@
 /** The Grading tab's measurements (owner, 12-07: a cut/fill module "so that we know what's happening and that it's
  *  actually working correctly"). */
 import { describe, expect, it } from 'vitest';
-import { disturbedForPricing, gradingReport, measureWalkReading, walkReadingFromFinished } from './gradingReport';
+import { disturbedForPricing, gradingReport, measureWalkReading, walkReadingFromFinished, walkReadingLine } from './gradingReport';
 import { DRIVE_LIMIT_PCT, driveOverLimit } from './driveLimit';
 import { STREET_STANDARDS } from './streetDesign';
 import type { Terrain } from './terrain';
@@ -208,6 +208,16 @@ describe('the grading report', () => {
     // the shared helper and the report agree on a ribbon walk too
     const ribbon = measureWalkReading('w', [[0, 50], [20, 50]], 1.5, (x, y) => stepped.heightAt(x, y))!;
     expect(ribbon.steps).toBeGreaterThan(0);
+  });
+
+  it('says not measured for a finished walk too short or too narrow to sample', () => {
+    const stub = {
+      id: 'stub', widthM: 0.4, stations: [{ at: [0, 0] as [number, number], z: 0 }],
+      heightAt: () => 0 as number | null,
+    };
+    const reading = walkReadingFromFinished(stub);
+    expect(reading.notMeasured).toBe(true);
+    expect(walkReadingLine(reading)).toBe('not measured');
   });
 
   it('marks alley grade not evaluated when the plan has an alley and no street profile', () => {

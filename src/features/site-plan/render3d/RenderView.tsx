@@ -12,7 +12,7 @@ import { garageReviewLevels, garageLevelLabel, reviewLevelData, type GarageRevie
 import { makeGarageReviewOverlay } from './garageReviewOverlay';
 import { buildSiteModel, groundMeshSwitch, loadTreeKit, type SiteModel } from './siteScene';
 import { gradeMassingSite } from './terrain';
-import { walkReadingFromFinished } from './gradingReport';
+import { walkReadingFromFinished, walkReadingLine } from './gradingReport';
 import { stageSiteBuild, type BuildPhase } from './stageSiteBuild';
 import { createKeptMemo, createModelPark } from './modelPark';
 import { createStage, type Stage } from './stage';
@@ -1673,12 +1673,12 @@ export const RenderView: React.FC<RenderViewProps> = ({ elements, parcelRing, en
               const walk = e.walk ?? e.landing;
               const reading = walk ? walkReadingFromFinished(walk) : null;
               return <p key={e.id}>{buildingLabel(e.id)} · {e.state==='connected' && reading
-                ? `Protected route to mapped frontage · ${reading.maxRunningPct.toFixed(1)}% running · ${reading.maxCrossPct.toFixed(1)}% cross · ${reading.steps === 0 ? 'no modeled steps' : `${reading.steps} modeled steps`}`
+                ? `Protected route to mapped frontage · ${walkReadingLine(reading)}`
                 : e.reason}{walk&&<> <button type="button" className="underline" data-testid="camera-graded-entry" onClick={()=>frameWalk(walk)}>View {e.walk?'walk':'landing'}</button></>}</p>;
             })}
             {gradeModel.finishedWalks?.filter(w=>w.kind!=='entry').map(w=>{
               const reading = walkReadingFromFinished(w);
-              return <p key={w.id} data-walk-id={w.id} data-walk-steps={reading.steps}>{w.kind==='public'?'Street sidewalk':'Mapped frontage sidewalk'} · {reading.maxRunningPct.toFixed(1)}% running · {reading.maxCrossPct.toFixed(1)}% cross · {reading.steps === 0 ? 'no modeled steps' : `${reading.steps} modeled steps`} <button type="button" className="underline" data-testid="camera-graded-sidewalk" onClick={()=>frameWalk(w)}>View sidewalk</button></p>;
+              return <p key={w.id} data-walk-id={w.id} data-walk-steps={reading.notMeasured ? 'not-measured' : reading.steps}>{w.kind==='public'?'Street sidewalk':'Mapped frontage sidewalk'} · {walkReadingLine(reading)} <button type="button" className="underline" data-testid="camera-graded-sidewalk" onClick={()=>frameWalk(w)}>View sidewalk</button></p>;
             })}
             {!!gradeModel.frontageWalkGaps&&<p className="font-medium text-amber-900">Frontage gap remains at an unsupported tie.</p>}
           </section>:null}
