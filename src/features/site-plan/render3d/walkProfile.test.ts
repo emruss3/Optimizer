@@ -63,4 +63,26 @@ it('finishes the protected-walk search on a large steep site within its time bud
   expect(performance.now() - t0).toBeLessThan(4000);
   expect(plan.entries).toHaveLength(12);
   expect(plan.entries.every(e => e.state === 'blocked')).toBe(true);
+  // timeout / budget exhaustion now names a Partial result (GRD-8), never only "Not evaluated"
+  expect(plan.entries.every(e => !/Not evaluated/.test(e.reason))).toBe(true);
 }, 20000);
+
+it('with a 1 ms budget returns a route or a named Partial result, not only Not evaluated (GRD-8)', () => {
+  const site: EntrySite = {
+    parcel: [[0,0],[40,0],[40,30],[0,30],[0,0]],
+    frontage: [[1,0],[39,0]],
+    entries: [{ id: 'door', door: { at: [20, 22], normal: [0, -1], z: 0 } }],
+    buildings: [{ polygon: [[[15,20],[25,20],[25,28],[15,28],[15,20]]] }],
+    hazards: [], vehicles: [],
+  };
+  const flat = () => 0, noCrossing = () => null;
+  const entry = designEntryWalking(site, new Map([['door', 0]]), flat, flat, noCrossing, 1).entries[0]!;
+  expect(entry.reason).not.toMatch(/Not evaluated/);
+  if (entry.state === 'connected') {
+    expect(entry.walk).toBeDefined();
+    expect(entry.reason).toMatch(/Partial|Protected concept walk/);
+  } else {
+    expect(entry.reason).toMatch(/Partial/);
+    expect(entry.landing).toBeDefined();
+  }
+});

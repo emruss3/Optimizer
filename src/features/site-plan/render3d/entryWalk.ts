@@ -18,7 +18,6 @@ export interface EntrySite {
 }
 const half=PROTECTED_WALK_M/2, landingM=PROTECTED_WALK_M+.06;
 const axis=(p:XY,n:XY,t:number,b=0):XY=>[p[0]+n[0]*t-n[1]*b,p[1]+n[1]*t+n[0]*b];
-const contains=(p:XY,polys:readonly Paving[])=>polys.some(o=>pointInPolygon(...p,o.polygon));
 const area=(p: Polygon) => p.reduce((s,r,i)=>s+(i?-1:1)*Math.abs(r.reduce((a,q,j)=>{
   const b=r[(j+1)%r.length]!;
   return a+q[0]*b[1]-q[1]*b[0];
@@ -27,6 +26,14 @@ const ring=(pts:XY[])=>[...pts,pts[0]!];
 const landArea=(door:ModeledEntry):Polygon=>[ring([axis(door.at,door.normal,.02,-half),axis(door.at,door.normal,landingM,-half),
   axis(door.at,door.normal,landingM,half),axis(door.at,door.normal,.02,half)])];
 const overlaps=(a:Polygon,b:Polygon)=>polygonClipping.intersection(a,b).some(p=>area(p)>.004);
+
+type Box = { minX:number; maxX:number; minY:number; maxY:number };
+const boxOf=(poly:Polygon):Box=>{
+  let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+  for(const r of poly) for(const q of r){ minX=Math.min(minX,q[0]); maxX=Math.max(maxX,q[0]); minY=Math.min(minY,q[1]); maxY=Math.max(maxY,q[1]); }
+  return {minX,maxX,minY,maxY};
+};
+const inBox=(p:XY,b:Box,pad=0)=>p[0]>=b.minX-pad&&p[0]<=b.maxX+pad&&p[1]>=b.minY-pad&&p[1]<=b.maxY+pad;
 
 /** Verify the *whole* concrete footprint, including the outside of bends;
  * a clear centerline is not a protected walk. */
@@ -122,6 +129,8 @@ function frontageWalks(site:EntrySite, baseline:(x:number,y:number)=>number,
   return {walks,gaps:unsupported};
 }
 
+const contains=(p:XY,polys:readonly Paving[])=>polys.some(o=>pointInPolygon(...p,o.polygon));
+
 class Queue {
   a:{i:number;cost:number}[]=[];
   push(i:number,cost:number){let n=this.a.length;this.a.push({i,cost});while(n){const p=(n-1)>>1;if(this.a[p]!.cost<=cost)break;this.a[n]=this.a[p]!;n=p;}this.a[n]={i,cost};}
@@ -130,7 +139,7 @@ class Queue {
 const offsets=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]] as const;
 /** The whole entry-walk search on one site, ms. 451 Ponder Pl (12-09): on a steep site every corridor failed the slope check,
  *  so each door searched the full 18,000-point grid and the page froze for minutes once the plan arrived. Doors not reached
- *  within the budget are reported as not evaluated, never as a hang. */
+ *  within the budget are reported with a usable fallback when one exists, never as a hang. */
 export const ENTRY_WALK_BUDGET_MS = 2500;
 
 function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(x:number,y:number)=>number, receiving: FinishedWalk) {
@@ -170,14 +179,34 @@ function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(
  * and mapped frontage without borrowing the drive or inventing a crossing. */
 export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number>,ground:(x:number,y:number)=>number,
   publicGround:(x:number,y:number)=>number,crossing:(x:number,y:number)=>number|null,budgetMs=ENTRY_WALK_BUDGET_MS):EntryWalkingPlan{
-  const deadline=(typeof performance!=='undefined'?performance.now():Date.now())+budgetMs;
+  // Count setup against the budget (SPD-9): frontage walks, the grid and free tests used to run before the clock started.
+  const started=typeof performance!=='undefined'?performance.now():Date.now();
+  const deadline=started+budgetMs;
   const now=()=>typeof performance!=='undefined'?performance.now():Date.now();
+  let timedOut=false;
+  const over=()=>{ if(now()>deadline){timedOut=true;return true;} return false; };
+
   const {walks:front, gaps:frontageGaps}=frontageWalks(site,publicGround,crossing);
   const walks=[...front], entries:EntryCheck[]=[];
   const {parcel,buildings,hazards,vehicles}=site;
   if(parcel.length<3||!site.entries.length)return {walks,entries,frontageGaps};
+  if(over()) {
+    for(const {id,door} of site.entries) {
+      const startZ=pads.get(id);
+      if(startZ==null){entries.push({id,state:'blocked',reason:'No model threshold elevation.'});continue;}
+      const z=startZ+door.z, start=axis(door.at,door.normal,landingM);
+      const landing=sectionWalk(`landing-${id}`,'entry',[{at:door.at,z},{at:start,z}],PROTECTED_WALK_M);
+      entries.push({id,state:'blocked',reason:'Partial: the protected-walk search ran out of time before a corridor was tried.',...(landing?{landing}:{})});
+      if(landing)walks.push(landing);
+    }
+    return {walks,entries,frontageGaps};
+  }
+
   const barriers=[...buildings,...hazards,...vehicles], limit=[parcel];
-  const pointFree=(p:XY)=>pointInPolygon(...p,limit)&&!contains(p,barriers);
+  const barrierBoxes=barriers.map(o=>boxOf(o.polygon));
+  const containsFast=(p:XY,list:readonly Paving[],boxes:readonly Box[])=>
+    list.some((o,i)=>inBox(p,boxes[i]!,0.05)&&pointInPolygon(...p,o.polygon));
+  const pointFree=(p:XY)=>pointInPolygon(...p,limit)&&!containsFast(p,barriers,barrierBoxes);
   const clearance=half+.12;
   const wideFree=(p:XY)=>pointFree(p)&&Array.from({length:8},(_,i)=>i*Math.PI/4).every(a=>
     pointFree([p[0]+clearance*Math.cos(a),p[1]+clearance*Math.sin(a)]));
@@ -186,7 +215,16 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
   const minX=Math.min(...parcel.map(p=>p[0])),minY=Math.min(...parcel.map(p=>p[1]));
   const step=1.9, nx=Math.ceil((Math.max(...parcel.map(p=>p[0]))-minX)/step)+1, ny=Math.ceil((Math.max(...parcel.map(p=>p[1]))-minY)/step)+1;
   const graph: XY[] = front.length&&nx*ny<18000?Array.from({length:nx*ny},(_,i)=>[minX+(i%nx)*step,minY+Math.floor(i/nx)*step]):[];
-  const free=graph.map(wideFree);
+  // Lazy free (SPD-9): test a grid point only when the search reaches it.
+  const freeMemo=new Uint8Array(graph.length); // 0 unknown, 1 free, 2 blocked
+  const freeAt=(i:number)=>{
+    const known=freeMemo[i]!;
+    if(known)return known===1;
+    if(over())return false;
+    const ok=wideFree(graph[i]!);
+    freeMemo[i]=ok?1:2;
+    return ok;
+  };
   // one answer per pair of grid points, shared by every door (each check samples 9 points every 0.54 m)
   const spanMemo=new Map<number,boolean>();
   const gridSpan=(i:number,j:number)=>{
@@ -195,29 +233,59 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     if(v===undefined){v=spanClear(graph[i]!,graph[j]!);spanMemo.set(k,v);}
     return v;
   };
-  let timedOut=false;
   const terminal=front.flatMap(w=>w.stations.filter((_,i)=>i%3===1&&i>1&&i<w.stations.length-2).filter(p=>wideFree(p.at)).map(p=>({...p,receiving:w})));
+
+  /** Best unfinished approach toward frontage: used when the budget ends (GRD-8). */
+  const tryFallback=(id:string, door:ModeledEntry, z:number, start:XY):FinishedWalk|null=>{
+    if(!terminal.length)return null;
+    const ordered=[...terminal].sort((a,b)=>distance(start,a.at)-distance(start,b.at));
+    for(const t of ordered.slice(0,8)){
+      if(over())break;
+      if(!spanClear(start,t.at))continue;
+      const w=designRoute(`protected-${id}-timeout`,[door.at,start,t.at],z,t.z,ground,t.receiving);
+      if(w&&clearMesh(w,limit,barriers))return w;
+    }
+    // Perimeter fallback: walk out along the door normal then sideways to the nearest frontage station.
+    const nearest=ordered[0];
+    if(!nearest)return null;
+    const out=axis(door.at,door.normal,Math.min(6,landingM+4));
+    for(const mid of [out, towards(start,nearest.at,.5)]){
+      if(over())break;
+      if(!spanClear(start,mid)||!spanClear(mid,nearest.at))continue;
+      const w=designRoute(`protected-${id}-perimeter`,[door.at,start,mid,nearest.at],z,nearest.z,ground,nearest.receiving);
+      if(w&&clearMesh(w,limit,barriers))return w;
+    }
+    return null;
+  };
+
   for(const {id,door} of site.entries) {
     const startZ=pads.get(id);
-    const reject=(reason:string,landing?:FinishedWalk)=>entries.push({id,state:'blocked',reason,...(landing?{landing}:{})});
+    const reject=(reason:string,landing?:FinishedWalk,walk?:FinishedWalk)=>entries.push({id,state:'blocked',reason,...(landing?{landing}:{}),...(walk?{walk}:{})});
     if(startZ==null){reject('No model threshold elevation.');continue;}
     const z=startZ+door.z, start=axis(door.at,door.normal,landingM);
     const landing=sectionWalk(`landing-${id}`,'entry',[{at:door.at,z},{at:start,z}],PROTECTED_WALK_M);
     if(!landing||!clearMesh(landing,limit,barriers)){reject('The door landing intersects vehicle pavement, a building or the site limit.');continue;}
-    const fail=(reason:string)=>{reject(reason,landing);walks.push(landing);};
+    const fail=(reason:string,walk?:FinishedWalk)=>{reject(reason,landing,walk);walks.push(landing); if(walk)walks.push(walk);};
     if(!terminal.length||!graph.length){fail('No clear tie to a modeled walk along mapped public frontage.');continue;}
-    if(timedOut||now()>deadline){timedOut=true;fail('Not evaluated: the protected-walk search ran out of time on this site.');continue;}
+    if(timedOut||over()){
+      timedOut=true;
+      const partial=tryFallback(id,door,z,start);
+      if(partial){walks.push(partial);entries.push({id,state:'connected',reason:'Partial: protected walk kept from the best corridor found before the search budget ended.',walk:partial});}
+      else fail('Partial: the protected-walk search ran out of time on this site; no usable corridor was finished.');
+      continue;
+    }
     const scores=new Float64Array(graph.length).fill(Infinity), from=new Int32Array(graph.length).fill(-1), q=new Queue();
-    for(let i=0;i<graph.length;i++)if(free[i]&&distance(start,graph[i]!)<step*2.1&&spanClear(start,graph[i]!)){
+    for(let i=0;i<graph.length;i++)if(freeAt(i)&&distance(start,graph[i]!)<step*2.1&&spanClear(start,graph[i]!)){
       scores[i]=distance(start,graph[i]!);q.push(i,scores[i]!);
     }
     let found:FinishedWalk|null=null;
+    let bestPartial:FinishedWalk|null=null;
     let reachedFrontage = false;
     let triedGradeProfile = false;
     let shortestRunGapM = Infinity;
     let pops=0;
     for(let v=q.pop();v&&!found;v=q.pop()){
-      if((++pops&255)===0&&now()>deadline){timedOut=true;break;}
+      if((++pops&255)===0&&over()){timedOut=true;break;}
       const {i,cost}=v;
       if(cost!==scores[i])continue;
       const here=graph[i]!;
@@ -247,6 +315,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
           (b[0]-path[j-1]![0])*(path[j+1]![1]-b[1])-(b[1]-path[j-1]![1])*(path[j+1]![0]-b[0]))>.015)]){
           const w=designRoute(`protected-${id}`,[door.at,...p],z,t.z,ground,t.receiving);
           if(w&&clearMesh(w,limit,barriers)){found=w;break;}
+          if(w&&(!bestPartial||w.maxAdjustmentM<bestPartial.maxAdjustmentM))bestPartial=w;
         }
         if(found)break;
       }
@@ -255,8 +324,9 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
       for(const [dx,dy] of offsets){
         const x=ix+dx,y=iy+dy;
         if(x<0||x>=nx||y<0||y>=ny)continue;
-        const j=x+y*nx,p=graph[j]!;
-        if(!free[j]||!gridSpan(i,j))continue;
+        const j=x+y*nx;
+        if(!freeAt(j)||!gridSpan(i,j))continue;
+        const p=graph[j]!;
         const run=distance(here,p), rise=Math.max(0,Math.abs(ground(...here)-ground(...p))-run*SITE_WALK_GRADE);
         const score=cost+run+rise*7;
         if(score>=scores[j]!)continue;
@@ -265,7 +335,9 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     }
     if(found){walks.push(found);entries.push({id,state:'connected',reason:'Protected concept walk from the modeled door to the mapped frontage walk.',walk:found});}
     else if (timedOut) {
-      fail('Not evaluated: the protected-walk search ran out of time on this site.');
+      const partial=bestPartial&&clearMesh(bestPartial,limit,barriers)?bestPartial:tryFallback(id,door,z,start);
+      if(partial){walks.push(partial);entries.push({id,state:'connected',reason:'Partial: protected walk kept from the best corridor found before the search budget ended.',walk:partial});}
+      else fail('Partial: the protected-walk search ran out of time on this site; no usable corridor was finished.');
     } else if (!reachedFrontage) {
       fail('No protected corridor from this landing reached the modeled frontage. Rework the drive, footprint or entrance location.');
     } else if (!triedGradeProfile && Number.isFinite(shortestRunGapM)) {
