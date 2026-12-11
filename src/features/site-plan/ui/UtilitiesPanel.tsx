@@ -173,8 +173,8 @@ export function UtilitiesPanel({ state, wide = false, sheet, planChecks = null }
             <PlanFailingChecks checks={verdict.plan} testid="utilities-plan-fails" />
             <table className="w-full text-xs" data-testid="utilities-checks"><thead><tr><th className={th}>Status</th><th className={th}>Check</th><th className={th}>Result</th><th className={th}>Standard</th></tr></thead><tbody>
               {plan.checks.map(c => (
-                <tr key={c.id} className="border-t border-slate-100 align-top" data-check={c.id} data-pass={c.pass ? 'true' : 'false'}>
-                  <td className="py-1.5 pr-3"><span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${c.pass ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>{c.pass ? 'Pass' : 'Review'}</span></td>
+                <tr key={c.id} className="border-t border-slate-100 align-top" data-check={c.id} data-pass={c.notEvaluated ? undefined : c.pass ? 'true' : 'false'}>
+                  <td className="py-1.5 pr-3"><span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${c.notEvaluated ? 'bg-slate-100 text-slate-700' : c.pass ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>{c.notEvaluated ? 'Not evaluated' : c.pass ? 'Pass' : 'Review'}</span></td>
                   <td className="py-1.5 pr-3">{c.label}</td>
                   <td className="py-1.5 pr-3 tabular-nums">{c.value}{c.detail ? <div className="text-[11px] text-slate-500">{c.detail}</div> : null}</td>
                   <td className="py-1.5 text-slate-500">{c.limit}</td>

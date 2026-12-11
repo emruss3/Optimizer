@@ -14,9 +14,15 @@ const metrics = (over: Partial<SiteMetrics> = {}): SiteMetrics => ({
 
 describe('ResultsPanel', () => {
   it('shows a figure the plan did not report as not reported, never as zero', () => {
-    render(<ResultsPanel metrics={metrics()} detailed={null} isGenerating={false} violations={[]} />);
+    render(<ResultsPanel metrics={metrics({ totalBuiltSF: 0 })} detailed={null} isGenerating={false} violations={[]} />);
     expect(screen.getByTestId('results-far').textContent).toBe('not reported');
     expect(screen.getByTestId('results-coverage').textContent).toBe('not reported');
+    expect(screen.getByTestId('results-built-sf').textContent).toBe('not reported');
+  });
+
+  it('shows Built SF when the plan reports it (LIVE-5 townhome footprint × stories)', () => {
+    render(<ResultsPanel metrics={metrics({ totalBuiltSF: 76800, totalUnits: 32 })} detailed={null} isGenerating={false} violations={[]} />);
+    expect(screen.getByTestId('results-built-sf').textContent).toBe('76,800');
   });
 
   it('shows a reported figure as it is', () => {

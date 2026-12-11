@@ -80,7 +80,7 @@ const ResultsPanel: React.FC<ResultsPanelProps> = ({
           )}
           <div className="flex justify-between">
             <span className="text-gray-600">Built SF</span>
-            <span className="font-medium">{metrics.totalBuiltSF.toLocaleString()}</span>
+            <span className="font-medium" data-testid="results-built-sf">{reported(metrics.totalBuiltSF, v => v.toLocaleString())}</span>
           </div>
           {metrics.totalUnits != null && metrics.totalUnits > 0 && (
             <div className="flex justify-between">

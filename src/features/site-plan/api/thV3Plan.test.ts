@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const rpcMock = vi.fn();
 vi.mock('../../../lib/supabase', () => ({ supabase: { rpc: (...a: unknown[]) => rpcMock(...a) } }));
 
-import { thV3ToElements, thV3Status, guestParkingLine, fetchThV3Plan, clearThV3Cache, forgetThV3Plan, canvasPolygons, type ThV3Response } from './thV3Plan';
+import { thV3ToElements, thV3Status, guestParkingLine, thBuiltSf, fetchThV3Plan, clearThV3Cache, forgetThV3Plan, canvasPolygons, type ThV3Response } from './thV3Plan';
 import { validatePlanElements } from '../../../engine/validatePlan';
 
 // EPSG:4326 boxes near Nashville: 20 x 40-ft homes ~ 0.0000678 deg of lon x 0.00011 deg of lat
@@ -179,5 +179,17 @@ describe('guest parking: a target is not a requirement (Mt View, audit 2026-11-2
 
   it('says nothing when the engine reports no guest supply', () => {
     expect(guestParkingLine({ guestStalls: null, guestTarget: 8, tests })).toBeNull();
+  });
+});
+
+describe('thBuiltSf (LIVE-5)', () => {
+  it('is homes × footprint × three stories assumed for the massing', () => {
+    expect(thBuiltSf({ homes: 32, unitWFt: 20, unitDFt: 40 })).toBe(76800);
+    expect(thBuiltSf({ homes: 58, unitWFt: 20, unitDFt: 40 })).toBe(139200);
+  });
+
+  it('is 0 when the plan has no homes or no footprint', () => {
+    expect(thBuiltSf({ homes: 0, unitWFt: 20, unitDFt: 40 })).toBe(0);
+    expect(thBuiltSf({ homes: 32, unitWFt: null, unitDFt: 40 })).toBe(0);
   });
 });

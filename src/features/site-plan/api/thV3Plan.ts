@@ -393,6 +393,16 @@ export function guestParkingLine(s: Pick<ThV3Summary, 'guestStalls' | 'guestTarg
   return { text, short: gap > 0, graded };
 }
 
+/**
+ * Built floor area for Results and the KPI strip (LIVE-5): homes × footprint × the three
+ * stories the massing and the basis line assume. The engine plans footprints only; this is
+ * the same size the plan basis names until a house design supplies heated SF for pricing.
+ */
+export function thBuiltSf(s: Pick<ThV3Summary, 'homes' | 'unitWFt' | 'unitDFt'>, stories = 3): number {
+  if (!(s.homes > 0) || s.unitWFt == null || s.unitDFt == null || !(stories > 0)) return 0;
+  return Math.round(s.homes * s.unitWFt * s.unitDFt * stories);
+}
+
 /** One line for the basis row. */
 export function thV3SummaryLine(s: ThV3Summary): string {
   if (s.status === 'searching') return 'Townhome engine (th_v3): the search has not finished — try again';
