@@ -8,11 +8,17 @@ and `docs/SITE_AUDIT_LEDGER.md`. Do not start blocked work; list what each waits
 Keep the queue honest: nothing here may cap homes by preference, merge past a red `solver-floors`, or apply engine SQL
 without the owner. When a blocker lifts, fix the lower of disagreeing counts upward.
 
-## Snapshot (verified 2026-12-11)
+## Snapshot (verified 2026-12-11; ownership update afternoon CT)
 
-- Ground mesh steps **1–7 on `main`**; step **8+** still open → see `01-ground-mesh-step8-streets.md`.
+- Ground mesh steps **1–7 on `main`**; step **8** is owned by the **owner's other session** (not Cursor). See
+  `01-ground-mesh-step8-streets.md` — Cursor must not pick it up; `cursor/ground-mesh-step8-streets-9dd7` is not the
+  plan of record.
 - CAP-4 steps **1–5** app work landed; step **6** engine → `07-cap4-step6-engine-bundle.md`.
 - Ports from 12-10 patches: on `main` (worker rules). Scope "waits on a port" notes are stale for those four.
+- Live engine **A** / **B** in [#551](https://github.com/emruss3/Optimizer/pull/551): wait on owner's yes; **one
+  session only** to apply.
+- Parking: [#507](https://github.com/emruss3/Optimizer/pull/507) (snapshot) **merged**; parking-count / reach fixes
+  still in flight (e.g. [#548](https://github.com/emruss3/Optimizer/pull/548)) — **confirm together on live**.
 
 ---
 
@@ -20,6 +26,8 @@ without the owner. When a blocker lifts, fix the lower of disagreeing counts upw
 
 | Item | Needs | App status |
 |---|---|---|
+| Engine handoff A (#551) | Garage budget without a negative line (`fn_plan_proforma`) | Written, **unapplied**, off by default — **owner yes**; one apply session |
+| Engine handoff B (#551) | Mapped census street / rail lines (`fn_planner_neighbors`) | Written, **unapplied**, off by default — **owner yes**; one apply session |
 | CAP-4 step 6 | Bundled light-lookup RPC + flag | Not started — **do not apply** without OK |
 | CAP-2 stored plans | Store + refresh | Not started |
 | CAP-6 job queue | Jobs table + workers | Not started |
@@ -35,9 +43,10 @@ without the owner. When a blocker lifts, fix the lower of disagreeing counts upw
 | GRD-6 / GRD-8 engine halves | Mews walks; move entrance | App can proceed partially |
 | NEW-2 engine access | Street access for 550510 | App notice moved; reading still wrong |
 | NUM-10(c) stormwater fee | Engine accepts `impervious_sf` | App sends quantity; engine still flags missing |
-| PARK-1 follow-ups | 669448 / timeouts | Engine #546 landed; not seen on live |
+| PARK-1 follow-ups | 669448 / timeouts; live confirm with #507 + count fixes | Engine #546 landed; not seen on live |
 
 Cursor: write app halves only when the brief says so; never apply SQL from Cursor without the engine procedure.
+Do **not** apply #551 A/B without Eric's yes.
 
 ---
 
@@ -46,12 +55,13 @@ Cursor: write app halves only when the brief says so; never apply SQL from Curso
 | After step | Items (CURSOR_SCOPE Batch 39+) |
 |---|---|
 | Step 7 (done on main) | SPD-5 step 2; GRD-5 re-measure; 3D-5 height; GP-8 step 2 |
-| Step 8 (not started) | GRD-12 / 3D-6 site drive↔street; 3D-1 one frontage; SPD-7/8 deletion path |
+| Step 8 (**owner session**) | Street ribbons; street subdivisions; street-hill clip; Mt View court; 1011 21st; 3D toolbar; garage display; then GRD-12 / 3D-6; 3D-1; SPD-7/8 deletion path |
 | Step 9 | GRD-14 duplicate sheets gate |
 | Step 10 (optional) | SPD-3 stage B worker; tighter lawn |
 | `terrain.ts` free | GRD-10 plan part; GRD-11 grade; GRD-13 walls between houses; GP-5 plan part; SPD-6 wall scan |
 
-Do not edit mesh-owned files from a non-mesh batch. Capture Osage into the harness when step 8 needs it.
+**Cursor must not edit mesh step 8 files** while the owner session owns them. Capture Osage into the harness when
+that session needs it.
 
 ---
 
@@ -110,10 +120,12 @@ sentence, MF-5 live look, etc. Prefer ledger + brief over inventing scope.
 
 ## Open decisions for Eric (short list)
 
-1. Decisions **3 / 8 / 12** above (products; sale-comps switch; exit travel limit).
-2. Cleanup blocked remotes (migrations; commercial plate).
-3. CAP-4 step 6 / CAP-8 / CAP-5 window.
-4. Priority between Batch 21–25 vs mesh step 8 vs NUM-1 PR open.
+1. Yes/no to apply engine **A** and **B** ([#551](https://github.com/emruss3/Optimizer/pull/551)) — one session only.
+2. Decisions **3 / 8 / 12** above (products; sale-comps switch; exit travel limit).
+3. Cleanup blocked remotes (migrations; commercial plate).
+4. CAP-4 step 6 / CAP-8 / CAP-5 window.
+5. Priority among Batch 21–25, NUM-1 PR, and waiting on the owner step 8 session (Cursor must not take 01).
+6. Close or supersede Cursor PR #552 once the owner step 8 branch is the record.
 
 ## Verified vs inferred
 
