@@ -9,6 +9,7 @@
  */
 import type { FinancialsResult } from '../api/planFinancials';
 import type { ProformaSources, RentComp } from '../finance/sources';
+import { foldBudgetCredits } from '../finance/budgetCredits';
 import type { OmDeckInput, OmSlide } from './deckModel';
 import type { OmApartmentFloorView } from './apartmentFloorView';
 import {
@@ -164,7 +165,7 @@ function gatherFacts(input: OmDeckInput, f: FinancialsResult | null): Facts {
     }
     return n > 0 ? sum / n : null;
   };
-  const hardLine = f?.budget?.find(b => /gsf/i.test(b.qty_unit ?? ''));
+  const hardLine = foldBudgetCredits(f?.budget).lines.find(b => /gsf/i.test(b.qty_unit ?? ''));
   const gsf = input.program?.gsf ?? hardLine?.qty ?? null;
   const acres = input.acres;
   const base = f?.scenarios?.find(s => f.active_case ? s.case === f.active_case : /base/i.test(s.case));
@@ -1250,8 +1251,9 @@ function budgetSlide(k: Facts): OmSlide | null {
   const { f } = k;
   if (!f) return null;
   const total = f.uses?.total_uses ?? null;
-  // the engine lists land among its lines; it leads the table from the uses, so it is not listed twice
-  const lines = (f.budget ?? []).filter(b => !(f.uses?.land != null && /^land$/i.test(b.line.trim()))).map(budgetRow);
+  // the engine lists land among its lines; it leads the table from the uses, so it is not listed twice. A credit (the
+  // garage DELUX's rate carries) is folded into the line it credits, so the table lists no negative cost.
+  const lines = foldBudgetCredits(f.budget).lines.filter(b => !(f.uses?.land != null && /^land$/i.test(b.line.trim()))).map(budgetRow);
   const head = lines.slice(0, 8);
   const tail = lines.slice(8);
   const rows: BudgetRow[] = [];
@@ -1579,11 +1581,13 @@ function riskRows(k: Facts, diligence: string[]): { rows: Array<[string, string,
         : 'Rents follow the priced unit program',
       'Comp set is on the rent comparables page; commission a market study before closing',
     ]);
-    const hard = f.budget?.find(b => /gsf/i.test(b.qty_unit ?? ''));
+    const shown = foldBudgetCredits(f.budget).lines;
+    const hard = shown.find(b => /gsf/i.test(b.qty_unit ?? ''));
+    const garage = hard?.credits?.length ? sumKnown(...shown.filter(b => /^Structured parking, level /.test(b.line)).map(b => b.amount)) : null;
     rows.push([
       'Construction cost',
       hard?.rate != null && hard.qty != null
-        ? `Hard cost of ${usd(hard.rate)} a square foot across ${num(hard.qty)} gross square feet`
+        ? `Hard cost of ${usd(hard.rate)} a square foot across ${num(hard.qty)} gross square feet${garage ? `, plus ${usdM(garage)} of structured parking priced level by level` : ''}`
         : `Building and contingency of ${usdM(f.uses?.building)}`,
       'Model allowance, not a bid: confirm with a contractor price before commitment',
     ]);

@@ -94,6 +94,7 @@ async function open3dStreet(label) {
     await street.click();
     await page.waitForTimeout(700);
   } else {
+    await page.getByTestId('render-views').click().catch(() => null);
     const cam = page.getByTestId('camera-street');
     if (await cam.isVisible().catch(() => false)) await cam.click();
   }

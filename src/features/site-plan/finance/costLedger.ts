@@ -1,9 +1,10 @@
 import type { EngineBudgetLine, FinancialsResult } from '../api/planFinancials';
+import { foldBudgetCredits, type ShownBudgetLine } from './budgetCredits';
 
 type Category = 'vertical' | 'all-in' | 'garage' | 'sitework' | 'permit' | 'soft' | 'financing' | 'developer' | 'land' | 'unclassified';
 export const RENTAL_LEDGER_VERSION = 'rental-cost-ledger-v3';
 
-export interface CostLine extends EngineBudgetLine {
+export interface CostLine extends ShownBudgetLine {
   category: Category;
   amount: number;
   code: string;
@@ -26,7 +27,9 @@ const isSiteLandscaping = (row: EngineBudgetLine) =>
 const isWall = (row: EngineBudgetLine) => /(?:^|:)retaining_wall_sf$/.test(row.input ?? '') || /^retaining wall\b/i.test(row.line);
 /**
  * The pro forma's structured-parking lines (fn_plan_proforma, release proforma_garage_delux_2026-12-11): one line per
- * garage level, and the garage the podium rate already carries taken out as a negative line. They are building cost.
+ * garage level. They are building cost. The engine also returns the garage the podium rate already carries, taken out
+ * as a negative line; `foldBudgetCredits` nets that into the building line, so it is a garage line here only when no
+ * building line could take it.
  */
 const GARAGE_INPUTS = new Set(['garage_above_psf', 'garage_below_psf', 'garage_in_building_rate']);
 const isGarage = (row: EngineBudgetLine) => GARAGE_INPUTS.has(row.input ?? '') || /^(Structured parking, level |Garage inside the building rate)/.test(row.line);
@@ -55,10 +58,13 @@ const sum = (rows: CostLine[]) => rows.reduce((n, row) => n + row.amount, 0);
 const priced = (v: number | undefined): v is number => v != null && Number.isFinite(v) && v >= 0;
 
 export function rentalCostLedger(fin: FinancialsResult) {
-  const lines: CostLine[] = (fin.budget ?? []).flatMap(row => {
+  // no budget shows a negative cost: a credit is folded into the line it credits (the garage DELUX's rate carries,
+  // into the building line); a negative line that credits nothing is kept as given and listed for review below
+  const fold = foldBudgetCredits(fin.budget);
+  const unmatched = new Set(fold.unmatched);
+  const lines: CostLine[] = fold.lines.flatMap(row => {
     const bucket = category(row);
-    // the garage taken out of the podium rate is the one line that is negative by design
-    const ok = bucket === 'garage' ? typeof row.amount === 'number' && Number.isFinite(row.amount) : priced(row.amount);
+    const ok = unmatched.has(row) ? typeof row.amount === 'number' && Number.isFinite(row.amount) : priced(row.amount);
     if (!ok || row.amount === 0) return [];
     return [{ ...row, category: bucket, amount: row.amount as number,
       code: row.cost_code ?? row.input ?? row.line,
@@ -104,11 +110,13 @@ export function rentalCostLedger(fin: FinancialsResult) {
   if (verticals.length && rawSite.length && priced(siteControl) && Math.abs(sitework - siteControl) > Math.max(1, siteLines.length * 0.5 + 0.5)) {
     issues.push('Itemized construction does not reconcile to the engine site subtotal. Review scope and repeated charges.');
   }
-  if ((fin.budget ?? []).some(row => typeof row.amount === 'number' && (!Number.isFinite(row.amount) || (row.amount < 0 && category(row) !== 'garage')))) {
-    issues.push('The cost feed supplied an unsupported negative or nonnumeric budget amount.');
+  issues.push(...fold.issues);
+  if ((fin.budget ?? []).some(row => typeof row.amount === 'number' && !Number.isFinite(row.amount))) {
+    issues.push('The cost feed supplied a nonnumeric budget amount.');
   }
   // the garage levels are building cost: the model's building line (GSF x rate) carries them, so it equals the engine's
-  // building uses; each garage line is listed as detail under it
+  // building uses; each garage line is listed as detail under it. `buildingRate` is the building line's own rate (the
+  // garage taken out once it is folded in), `grossBuildingRate` the engine's podium rate before that
   const garageLines = lines.filter(row => row.category === 'garage');
   const garage = sum(garageLines);
   const buildingRate = hardLine?.qty && hardLine.qty > 0 ? hardLine.amount / hardLine.qty
@@ -116,7 +124,8 @@ export function rentalCostLedger(fin: FinancialsResult) {
   const hardRate = buildingRate != null && garageLines.length && hardLine?.qty && hardLine.qty > 0
     ? (hardLine.amount + garage) / hardLine.qty : buildingRate;
   if (garageLines.length && !(hardLine?.qty && hardLine.qty > 0)) issues.push('Structured parking lines were priced but no building area carries them; verify the garage cost.');
-  return { version: RENTAL_LEDGER_VERSION, basis, hardLine, hardRate, buildingRate, lines, siteLines, feeLines, garageLines, garage, sitework, cityFees, issues };
+  const grossBuildingRate = hardLine?.gross?.rate ?? hardLine?.rate;
+  return { version: RENTAL_LEDGER_VERSION, basis, hardLine, hardRate, buildingRate, grossBuildingRate, fold, lines, siteLines, feeLines, garageLines, garage, sitework, cityFees, issues };
 }
 
 /**

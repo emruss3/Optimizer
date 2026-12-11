@@ -70,9 +70,14 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
   const { fin, src } = i;
   const costLedger = rentalCostLedger(fin);
   const { hardLine, hardRate, feeLines, sitework, cityFees, garageLines, garage } = costLedger;
-  // the garage levels ride on the building line (costLedger): its source says so, level by level
+  // the garage levels ride on the building line (costLedger): its source says so, level by level. The building line is
+  // the engine's with the garage DELUX's rate carries taken out (foldBudgetCredits), so nothing listed is negative.
+  const dollars = (n: number) => `${n < 0 ? '-' : ''}$${Math.round(Math.abs(n)).toLocaleString('en-US')}`;
   const garageText = garageLines.length
-    ? ` · includes structured parking, net $${Math.round(garage).toLocaleString('en-US')}: ${garageLines.map(l => `${l.line} $${Math.round(l.amount).toLocaleString('en-US')}`).join('; ')}`
+    ? ` · plus structured parking priced by level, ${dollars(garage)}: ${garageLines.map(l => `${l.line} ${dollars(l.amount)}`).join('; ')}`
+    : '';
+  const buildingText = hardLine
+    ? `${hardLine.line}${hardLine.qty && hardLine.qty > 0 ? `, ${dollars(hardLine.amount)} (${Math.round(hardLine.qty).toLocaleString('en-US')} GSF at $${(hardLine.amount / hardLine.qty).toFixed(2)})` : ''}${hardLine.note ? `. ${hardLine.note}` : ''}`
     : '';
   const flags = [...(fin.flags ?? []), ...costLedger.issues.map(issue => `caveat: budget · ${issue}`)];
   const A = (product: string, key: string): AssumptionRow | undefined => src.assumptions.find(a => a.product === product && a.key === key);
@@ -119,7 +124,7 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
     : { kind: 'Market data', ref: `cost.market_rent · metro.${t}`, text: metro(t)?.source ?? 'Metro average rent', asOf: metro(t)?.as_of ?? null, proxy: true };
   const rentValue = (t: UnitType) => byType.get(t)?.rent_month ?? metro(t)?.rent_month ?? 0;
 
-  const hardProduct = ['mf_podium', 'mf_garden'].find(p => Math.abs((A(p, 'hard_cost_psf')?.value ?? -1) - (hardLine?.rate ?? -2)) < 0.01) ?? 'mf_garden';
+  const hardProduct = ['mf_podium', 'mf_garden'].find(p => Math.abs((A(p, 'hard_cost_psf')?.value ?? -1) - (costLedger.grossBuildingRate ?? -2)) < 0.01) ?? 'mf_garden';
   const pctProduct = (key: string) => ['mf_podium', 'mf_garden'].find(p => { const r = (fin.budget ?? []).find(b => (key === 'soft_pct' ? /^Soft/i : /^Developer fee/i).test(b.line))?.rate; return r != null && Math.abs((A(p, key)?.value ?? -1) - r) < 0.001; }) ?? hardProduct;
   const tax = src.tax.find(t => t.district === (src.parcel?.taxdist ?? '')) ?? src.tax[0];
   const taxSource: Source = tax
@@ -159,7 +164,7 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
     spec('city_fees', 'Permits, capacity and taps', 'Budget', 'usd', cityFees, { kind: 'Database', ref: 'cost.fee_schedule · fn_dev_fees', text: `${feeLines.length} Metro fee lines priced on the plan (detail on the Development Budget tab)`, caveat: flags.filter(f => /^fees_/.test(f)).join('; ') || null }),
     spec('hard_cost_psf', costLedger.basis === 'vertical + separate sitework' ? 'Vertical construction' : 'Building allowance', 'Budget', 'psf', hardRate ?? val(hardProduct, 'hard_cost_psf', 175),
       costLedger.basis === 'vertical + separate sitework' && hardLine
-        ? { kind: 'Engine', ref: hardLine.input ?? 'fn_plan_financials_app · budget', text: `${hardLine.line}${garageText}`, proxy: hardLine.proxy ?? false }
+        ? { kind: 'Engine', ref: hardLine.input ?? 'fn_plan_financials_app · budget', text: `${buildingText}${garageText}`, proxy: hardLine.proxy ?? false }
         : garageText ? { ...fromA(hardProduct, 'hard_cost_psf'), text: `${fromA(hardProduct, 'hard_cost_psf').text}${garageText}` } : fromA(hardProduct, 'hard_cost_psf')),
     spec('sitework', 'Separate site construction', 'Budget', 'usd', sitework, {
       kind: 'Engine', ref: 'fn_plan_financials_app · construction ledger', text: costLedger.basis,

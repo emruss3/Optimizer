@@ -737,6 +737,7 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
         orbitSample = await page.evaluate(i => (window.__ppTimeline ?? []).slice(i)
           .findLast(m => m.name === '3d-orbit-sample') ?? null,start);
       }
+      await page.getByTestId('render-views').click().catch(() => null);
       const street = page.getByTestId('camera-street');
       if (await street.isVisible()) {
         await street.click();

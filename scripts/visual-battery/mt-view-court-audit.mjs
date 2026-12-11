@@ -35,6 +35,7 @@ try {
   await page.getByRole('button', { name:'3D Massing', exact:true }).click({timeout});
   const viewport = page.locator('[data-testid="massing-3d"][data-ready="true"]');
   await viewport.waitFor({timeout:120000});
+  await t('render-views').click({timeout});
   await t('camera-iso').click({timeout});
   const canvas = viewport.locator('canvas');
   await canvas.hover({position:{x:535,y:260}});
@@ -47,9 +48,11 @@ try {
   await page.mouse.wheel(0,-740);
   await page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   await viewport.screenshot({path:join(out,'mt-view-court-close.png'),timeout});
-  if (!await t('camera-turn-right').isVisible()) await page.getByText('Orbit tools', {exact:true}).click({timeout});
+  // the orbit steps are at the foot of the Views menu, which stays open for them
+  if (!await t('camera-turn-right').isVisible()) await t('render-views').click({timeout});
   await t('camera-turn-right').click({timeout});
   await t('camera-turn-right').click({timeout});
+  await page.keyboard.press('Escape');
   await page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   await viewport.screenshot({path:join(out,'mt-view-court-side.png'),timeout});
   if (!baseline) {
