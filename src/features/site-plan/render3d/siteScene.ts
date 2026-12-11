@@ -1387,6 +1387,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         }
         if (p.hazard === 'wetland') return { owner: `wetland:${p.id ?? p.hazard}`, slot: 'grass|flat', color: WETLAND_TURF, grass: true };
         if (depictStormwater && p.stormwaterRole) return basins.has(p) ? null : { owner: `stormwater:${p.id ?? p.label}:0`, slot: 'grass|flat', color: STORMWATER_TURF, grass: true };
+        // (in Review, where water is not depicted, a pond or swale is the same region as in the rendering, in the plan's
+        // own colour, so both looks cut one mesh: drawn as paving it outranked the walks and drives over it in Review only)
+        if (p.stormwaterRole && p.stormwaterRole !== 'basin-footprint') {
+          const { finish, color } = pavingFinish(p, m);
+          return { owner: `stormwater:${p.id ?? p.label}:0`, slot: `${finish}|flat`, color, grass: true };
+        }
         // a frontage apron is drawn as bands at its own heights and a street connection as a ramp: neither is ground yet
         if (p.ramp || (courtAt && p.id?.startsWith('illustration:street-connection'))) return null;
         const { finish, color } = pavingFinish(p, m);

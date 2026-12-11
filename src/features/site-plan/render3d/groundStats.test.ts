@@ -140,4 +140,21 @@ describe('one mesh for both looks', () => {
       expect(flood(rendering)!.color).not.toEqual(flood(review)!.color);
     } finally { review.dispose(); rendering.dispose(); }
   });
+
+  it('a stormwater reservation is the same region in both looks: in the plan\'s own colour in Review, as turf in the rendering', () => {
+    const data = plan();
+    const ring = data.lawn[0]!.polygon[0]!;
+    const [cx, cy] = ring.reduce((a, p) => [a[0]! + p[0]! / ring.length, a[1]! + p[1]! / ring.length], [0, 0]);
+    const sq = [[cx! - 4, cy! + 8], [cx! + 4, cy! + 8], [cx! + 4, cy! + 16], [cx! - 4, cy! + 16], [cx! - 4, cy! + 8]];
+    data.polygons.push({ id: 'test-pond', kind: 'pond', stormwaterRole: 'reservation', polygon: [sq] } as typeof data.polygons[number]);
+    const review = buildSiteModel(data, { keepParts: true, light: true, noContext: true, review: true });
+    const rendering = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+    try {
+      const pond = (m: SiteModel) => m.groundMesh!.regions.find(r => r.owner === 'stormwater:test-pond:0');
+      expect(pond(review)).toBeTruthy();
+      expect(pond(review)!.priority).toBe(pond(rendering)!.priority);
+      expect(pond(review)!.color).not.toEqual(pond(rendering)!.color);
+      expect(rendering.groundStats.mesh!.ms.reused).toBe(1);
+    } finally { review.dispose(); rendering.dispose(); }
+  });
 });
