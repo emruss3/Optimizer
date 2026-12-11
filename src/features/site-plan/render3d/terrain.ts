@@ -1205,20 +1205,46 @@ export function gradeDesigned(
   const edgeDist = (x: number, y: number, r: Array<[number, number]>) => ringEdgeDistance(x, y, r);
   /** inside the pavement: the crowned section; d to its edge from inside (negative) or outside (positive) */
   const holeBoxes = streetHoles.map(hs => hs.map(h => [Math.min(...h.map(q => q[0])), Math.max(...h.map(q => q[0])), Math.min(...h.map(q => q[1])), Math.max(...h.map(q => q[1]))] as const));
+  const streetReach = std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * std.tieInReachM;
+  /** one street's part of street(x, y): its edge distance (holes included); edgeIn says whether the point is on its pavement */
+  let edgeIn = false;
+  const streetEdge = (i: number, x: number, y: number, mayBeIn: boolean): number => {
+    const r = streets[i]!, holes = streetHoles[i] ?? [], hb = holeBoxes[i] ?? [];
+    let edge = edgeDist(x, y, r), inHole = false;
+    // a hole whose box is farther than the nearest edge found holds no nearer edge, and a point outside it is not in it
+    for (let k = 0; k < holes.length; k++) {
+      const bb = hb[k]!, away = Math.hypot(Math.max(bb[0] - x, 0, x - bb[1]), Math.max(bb[2] - y, 0, y - bb[3]));
+      if (away < edge) edge = Math.min(edge, edgeDist(x, y, holes[k]!));
+      if (mayBeIn && !inHole && away === 0 && within(x, y, holes[k]!)) inHole = true;
+    }
+    edgeIn = mayBeIn && !inHole && within(x, y, r);
+    return edgeIn ? -edge : edge;
+  };
+  const farI: number[] = [], farD: number[] = [];
   const street = (x: number, y: number): { inside: boolean; dOut: number } => {
     let dOut = Infinity, inside = false;
+    // the streets whose box holds the point first; then the others nearest box first, each only while its box is nearer
+    // than the nearest edge found (its edges are no nearer than its box; within RING_DISTANCE_EXACT_M every distance is
+    // exact, and beyond it at least that), so dOut is the minimum over every street in reach, as it was
+    farI.length = 0; farD.length = 0;
     for (let i = 0; i < streets.length; i++) {
-      const b = sbox[i]!, reach = std.verge.widthM + STREET_TIE_IN_REACH_FACTOR * std.tieInReachM;
-      if (x < b[0] - reach || x > b[1] + reach || y < b[2] - reach || y > b[3] + reach) continue;
-      const r = streets[i]!, holes = streetHoles[i] ?? [], hb = holeBoxes[i] ?? [];
-      let edge = edgeDist(x, y, r), inHole = false;
-      // a hole whose box is farther than the nearest edge found holds no nearer edge, and a point outside it is not in it
-      for (let k = 0; k < holes.length; k++) {
-        const bb = hb[k]!, away = Math.hypot(Math.max(bb[0] - x, 0, x - bb[1]), Math.max(bb[2] - y, 0, y - bb[3]));
-        if (away < edge) edge = Math.min(edge, edgeDist(x, y, holes[k]!));
-        if (!inHole && away === 0 && within(x, y, holes[k]!)) inHole = true;
+      const b = sbox[i]!;
+      if (x < b[0] - streetReach || x > b[1] + streetReach || y < b[2] - streetReach || y > b[3] + streetReach) continue;
+      if (x >= b[0] && x <= b[1] && y >= b[2] && y <= b[3]) {
+        const e = streetEdge(i, x, y, true);
+        if (edgeIn) inside = true;
+        dOut = Math.min(dOut, e);
+      } else {
+        const bd = Math.hypot(Math.max(b[0] - x, 0, x - b[1]), Math.max(b[2] - y, 0, y - b[3]));
+        let k = farI.length;
+        farI.push(i); farD.push(bd);
+        while (k > 0 && farD[k - 1]! > bd) { farI[k] = farI[k - 1]!; farD[k] = farD[k - 1]!; k--; }
+        farI[k] = i; farD[k] = bd;
       }
-      if (!inHole && within(x, y, r)) { inside = true; dOut = Math.min(dOut, -edge); } else dOut = Math.min(dOut, edge);
+    }
+    for (let k = 0; k < farI.length; k++) {
+      if (farD[k]! >= dOut && dOut <= RING_DISTANCE_EXACT_M) break;
+      dOut = Math.min(dOut, streetEdge(farI[k]!, x, y, false));
     }
     return { inside, dOut };
   };

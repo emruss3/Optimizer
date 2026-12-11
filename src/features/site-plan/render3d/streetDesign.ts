@@ -302,17 +302,29 @@ export function stationIndex(profiles: StreetProfile[], cell = 16): (x: number, 
   for (let c = 0; c < ni * nj; c++) count[c + 1]! += count[c]!;
   const start = count.slice(), list = new Int32Array(count[ni * nj]!);
   for (let s = 0; s < n; s++) { const [i0, i1, j0, j1] = span(s); for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) list[start[i * nj + j]!++] = s; }
+  // (each segment is measured once a query, however many cells it lies in)
+  const seen = new Int32Array(n);
+  let query = 0;
   return (x: number, y: number) => {
     const ci = Math.floor(x / cell) - gi0, cj = Math.floor(y / cell) - gj0;
+    if (++query === 0x7fffffff) { seen.fill(0); query = 1; }
     let best = Infinity, best2 = Infinity, z = 0;
     for (let r = 0; r <= 6; r++) {
       for (let i = ci - r; i <= ci + r; i++) {
         if (i < 0 || i >= ni) continue;
+        // (how far the point is from this column of cells, and below from each cell: a cell farther than the nearest
+        // segment found holds no part of a nearer one)
+        const ox = Math.max((i + gi0) * cell - x, 0, x - (i + gi0 + 1) * cell);
         for (let j = cj - r; j <= cj + r; j++) {
           if (r > 0 && i > ci - r && i < ci + r && j > cj - r && j < cj + r) continue;
           if (j < 0 || j >= nj) continue;
+          const oy = Math.max((j + gj0) * cell - y, 0, y - (j + gj0 + 1) * cell);
+          if (ox * ox + oy * oy > best2 * (1 + 1e-9)) continue;
           for (let q = count[i * nj + j]!, q1 = count[i * nj + j + 1]!; q < q1; q++) {
-            const o = list[q]! * 6, ax = S[o]!, ay = S[o + 1]!, dx = S[o + 2]! - ax, dy = S[o + 3]! - ay, l2 = dx * dx + dy * dy || 1;
+            const sg = list[q]!;
+            if (seen[sg] === query) continue;
+            seen[sg] = query;
+            const o = sg * 6, ax = S[o]!, ay = S[o + 1]!, dx = S[o + 2]! - ax, dy = S[o + 3]! - ay, l2 = dx * dx + dy * dy || 1;
             const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
             const ex = x - (ax + dx * t), ey = y - (ay + dy * t), e2 = ex * ex + ey * ey;
             // (plainly farther than the nearest found: its distance, measured, could not be less)
@@ -323,8 +335,10 @@ export function stationIndex(profiles: StreetProfile[], cell = 16): (x: number, 
           }
         }
       }
-      // every cell within r of the query is searched: a segment nearer than r * cell has been seen
-      if (best <= r * cell) return { z, d: best };
+      // every cell within r of the query is searched: a segment nearer than r * cell has been seen (and nearer than the
+      // edge of the searched square, which is at least that far: any other segment lies wholly outside it)
+      const edge = Math.min(x - (ci - r + gi0) * cell, (ci + r + 1 + gi0) * cell - x, y - (cj - r + gj0) * cell, (cj + r + 1 + gj0) * cell - y);
+      if (best <= r * cell || best < edge) return { z, d: best };
     }
     return all(x, y);
   };
