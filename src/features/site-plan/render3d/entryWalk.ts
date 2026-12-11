@@ -141,6 +141,9 @@ const offsets=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]] as const;
  *  so each door searched the full 18,000-point grid and the page froze for minutes once the plan arrived. Doors not reached
  *  within the budget are reported with a usable fallback when one exists, never as a hang. */
 export const ENTRY_WALK_BUDGET_MS = 2500;
+/** Extra time after the search budget for the timeout fallback (GRD-8). The search `over()` clock stays expired;
+ *  fallback tries use this grace so a corridor or perimeter walk can still finish. */
+export const ENTRY_WALK_FALLBACK_GRACE_MS = 250;
 
 function designRoute(id:string, path: XY[], entryZ:number, endZ:number, ground:(x:number,y:number)=>number, receiving: FinishedWalk) {
   const stations=sampleWalk(path,.65);
@@ -182,25 +185,17 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
   // Count setup against the budget (SPD-9): frontage walks, the grid and free tests used to run before the clock started.
   const started=typeof performance!=='undefined'?performance.now():Date.now();
   const deadline=started+budgetMs;
+  const fallbackDeadline=deadline+ENTRY_WALK_FALLBACK_GRACE_MS;
   const now=()=>typeof performance!=='undefined'?performance.now():Date.now();
   let timedOut=false;
   const over=()=>{ if(now()>deadline){timedOut=true;return true;} return false; };
+  /** Fallback runs after the search clock; do not reuse `over()` or every try exits immediately. */
+  const fallbackOver=()=>now()>fallbackDeadline;
 
   const {walks:front, gaps:frontageGaps}=frontageWalks(site,publicGround,crossing);
   const walks=[...front], entries:EntryCheck[]=[];
   const {parcel,buildings,hazards,vehicles}=site;
   if(parcel.length<3||!site.entries.length)return {walks,entries,frontageGaps};
-  if(over()) {
-    for(const {id,door} of site.entries) {
-      const startZ=pads.get(id);
-      if(startZ==null){entries.push({id,state:'blocked',reason:'No model threshold elevation.'});continue;}
-      const z=startZ+door.z, start=axis(door.at,door.normal,landingM);
-      const landing=sectionWalk(`landing-${id}`,'entry',[{at:door.at,z},{at:start,z}],PROTECTED_WALK_M);
-      entries.push({id,state:'blocked',reason:'Partial: the protected-walk search ran out of time before a corridor was tried.',...(landing?{landing}:{})});
-      if(landing)walks.push(landing);
-    }
-    return {walks,entries,frontageGaps};
-  }
 
   const barriers=[...buildings,...hazards,...vehicles], limit=[parcel];
   const barrierBoxes=barriers.map(o=>boxOf(o.polygon));
@@ -235,12 +230,12 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
   };
   const terminal=front.flatMap(w=>w.stations.filter((_,i)=>i%3===1&&i>1&&i<w.stations.length-2).filter(p=>wideFree(p.at)).map(p=>({...p,receiving:w})));
 
-  /** Best unfinished approach toward frontage: used when the budget ends (GRD-8). */
+  /** Timeout corridor / perimeter walk (GRD-8). Uses the fallback grace clock, not the expired search `over()`. */
   const tryFallback=(id:string, door:ModeledEntry, z:number, start:XY):FinishedWalk|null=>{
     if(!terminal.length)return null;
     const ordered=[...terminal].sort((a,b)=>distance(start,a.at)-distance(start,b.at));
     for(const t of ordered.slice(0,8)){
-      if(over())break;
+      if(fallbackOver())break;
       if(!spanClear(start,t.at))continue;
       const w=designRoute(`protected-${id}-timeout`,[door.at,start,t.at],z,t.z,ground,t.receiving);
       if(w&&clearMesh(w,limit,barriers))return w;
@@ -250,13 +245,41 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     if(!nearest)return null;
     const out=axis(door.at,door.normal,Math.min(6,landingM+4));
     for(const mid of [out, towards(start,nearest.at,.5)]){
-      if(over())break;
+      if(fallbackOver())break;
       if(!spanClear(start,mid)||!spanClear(mid,nearest.at))continue;
       const w=designRoute(`protected-${id}-perimeter`,[door.at,start,mid,nearest.at],z,nearest.z,ground,nearest.receiving);
       if(w&&clearMesh(w,limit,barriers))return w;
     }
     return null;
   };
+
+  const acceptPartial=(id:string, door:ModeledEntry, z:number, start:XY, landing:FinishedWalk|null)=>{
+    const partial=tryFallback(id,door,z,start);
+    if(partial){
+      walks.push(partial);
+      entries.push({id,state:'connected',reason:'Partial: protected walk from the timeout corridor or perimeter fallback after the search budget ended.',walk:partial,...(landing?{landing}:{})});
+      return;
+    }
+    const reason='Partial: the protected-walk search ran out of time on this site; no usable corridor was finished.';
+    if(landing){entries.push({id,state:'blocked',reason,landing});walks.push(landing);}
+    else entries.push({id,state:'blocked',reason});
+  };
+
+  if(over()) {
+    timedOut=true;
+    for(const {id,door} of site.entries) {
+      const startZ=pads.get(id);
+      if(startZ==null){entries.push({id,state:'blocked',reason:'No model threshold elevation.'});continue;}
+      const z=startZ+door.z, start=axis(door.at,door.normal,landingM);
+      const landing=sectionWalk(`landing-${id}`,'entry',[{at:door.at,z},{at:start,z}],PROTECTED_WALK_M);
+      if(!landing||!clearMesh(landing,limit,barriers)){
+        entries.push({id,state:'blocked',reason:'The door landing intersects vehicle pavement, a building or the site limit.',...(landing?{landing}:{})});
+        continue;
+      }
+      acceptPartial(id,door,z,start,landing);
+    }
+    return {walks,entries,frontageGaps};
+  }
 
   for(const {id,door} of site.entries) {
     const startZ=pads.get(id);
@@ -269,9 +292,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     if(!terminal.length||!graph.length){fail('No clear tie to a modeled walk along mapped public frontage.');continue;}
     if(timedOut||over()){
       timedOut=true;
-      const partial=tryFallback(id,door,z,start);
-      if(partial){walks.push(partial);entries.push({id,state:'connected',reason:'Partial: protected walk kept from the best corridor found before the search budget ended.',walk:partial});}
-      else fail('Partial: the protected-walk search ran out of time on this site; no usable corridor was finished.');
+      acceptPartial(id,door,z,start,landing);
       continue;
     }
     const scores=new Float64Array(graph.length).fill(Infinity), from=new Int32Array(graph.length).fill(-1), q=new Queue();
@@ -279,7 +300,6 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
       scores[i]=distance(start,graph[i]!);q.push(i,scores[i]!);
     }
     let found:FinishedWalk|null=null;
-    let bestPartial:FinishedWalk|null=null;
     let reachedFrontage = false;
     let triedGradeProfile = false;
     let shortestRunGapM = Infinity;
@@ -315,7 +335,6 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
           (b[0]-path[j-1]![0])*(path[j+1]![1]-b[1])-(b[1]-path[j-1]![1])*(path[j+1]![0]-b[0]))>.015)]){
           const w=designRoute(`protected-${id}`,[door.at,...p],z,t.z,ground,t.receiving);
           if(w&&clearMesh(w,limit,barriers)){found=w;break;}
-          if(w&&(!bestPartial||w.maxAdjustmentM<bestPartial.maxAdjustmentM))bestPartial=w;
         }
         if(found)break;
       }
@@ -335,9 +354,7 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     }
     if(found){walks.push(found);entries.push({id,state:'connected',reason:'Protected concept walk from the modeled door to the mapped frontage walk.',walk:found});}
     else if (timedOut) {
-      const partial=bestPartial&&clearMesh(bestPartial,limit,barriers)?bestPartial:tryFallback(id,door,z,start);
-      if(partial){walks.push(partial);entries.push({id,state:'connected',reason:'Partial: protected walk kept from the best corridor found before the search budget ended.',walk:partial});}
-      else fail('Partial: the protected-walk search ran out of time on this site; no usable corridor was finished.');
+      acceptPartial(id,door,z,start,landing);
     } else if (!reachedFrontage) {
       fail('No protected corridor from this landing reached the modeled frontage. Rework the drive, footprint or entrance location.');
     } else if (!triedGradeProfile && Number.isFinite(shortestRunGapM)) {
