@@ -6,6 +6,7 @@ import { rentalCostLedger, type CostLine } from './costLedger';
  * overrides the value for that case only and can be reset to the source.
  */
 import type { FinancialsResult } from '../api/planFinancials';
+import { mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
 import type { ProformaSources, AssumptionRow, RentComp } from './sources';
 import type { LandTerms } from './supportedLand';
 import { residualLand, UNIT_TYPES, type ModelKey, type ModelValues, type Program, type UnitType } from './devModel';
@@ -98,10 +99,14 @@ export function buildBasis(i: { fin: FinancialsResult; src: ProformaSources; dra
     stories: i.stories ?? null, stalls: i.stalls ?? null, siteAcres: i.siteAcres ?? null,
   };
   const financed = fin.unit_program?.units ?? null;
+  // what limits the financed count and what it costs, when the engine says (owner, 12-10)
+  const limits = parseMfCountLimits(fin.unit_program?.limits);
   const programNote = useFittedMix ? `${financed} units from the selected typical-floor test fit. Rents remain based on market evidence.`
     : financed != null && i.drawnUnits != null && financed !== i.drawnUnits
-    ? `The plan draws ${i.drawnUnits} units; the proforma finances ${financed}, the mix the building area holds (${fin.unit_program?.binding ?? 'engine'}).`
-    : `${financed ?? i.drawnUnits ?? 0} units from the plan, mix sized by the engine from the local rent comps.`;
+    ? (limits
+      ? `The plan draws ${i.drawnUnits} units; the proforma finances ${financed}. ${mfCountLimitNote(limits)}`
+      : `The plan draws ${i.drawnUnits} units; the proforma finances ${financed}, the mix the building area holds (${fin.unit_program?.binding ?? 'engine'}).`)
+    : `${financed ?? i.drawnUnits ?? 0} units from the plan, mix sized by the engine from the local rent comps.${limits ? ` ${mfCountLimitNote(limits)}` : ''}`;
 
   const compFlag = flags.find(f => f.startsWith('rents_from_rent_comps:'));
   const rentSource = (t: UnitType): Source => byType.get(t)?.rent_month

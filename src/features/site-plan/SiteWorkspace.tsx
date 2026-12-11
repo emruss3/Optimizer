@@ -79,13 +79,14 @@ import {
 import { SubdivisionPanel, schemeParams, type SubdivisionScheme } from './ui/SubdivisionPanel';
 import {
   fetchSfV1Plan, fetchSfAiDesign, fetchSfV1Site, fetchPadFill, fetchBfeContour, earthworkHasFlood,
-  sfV1ToElements, sfV1Route, isOverride, withoutPattern,
+  sfV1ToElements, sfV1Route, isOverride, withoutPattern, withoutFlood, sfV1HeldLand, sfV1FillScenarioOn,
   fetchSfV1DeepSearch, deepSearchOpt, deepWinnerPrecedent,
   fetchSfV1Candidates, summarizeCandidates, competitionErrorText, patternPhrase,
   parcelHoles3857, lotsOnParcelHoles, chooseAutoBest, candidateOpt, RM_COMPETITION_TH_BUDGET_MS,
   accessBanner, isNoStreetAccess, checkCounts,
   type HoleOverlap, type SfV1AutoBest, type SfV1DeepProgress,
   type SfV1Options, type SfV1Summary, type SfV1Response, type SfV1Site, type SfV1CandidatesResponse, bestRequestedOf } from './api/sfV1Plan';
+import { heldLandLimit, mfCountLimitLine } from './api/countLimits';
 import { offerIsCurrent, ownsPlan } from './planOwnership';
 import { SfV1Panel } from './ui/SfV1Panel';
 import { EngineWorkingBar, engineWork, useEngineQueued } from './ui/EngineWorkingBar';
@@ -1462,6 +1463,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         ?? (resp.buildings?.length
           ? resp.buildings.reduce((s, b) => s + (mNum((b as { footprint_sqft?: unknown }).footprint_sqft) ?? 0), 0) || null
           : null),
+      countLimits: mapped.limits,
     });
     setPlanStale(false);
     const parkingNote = flags.includes('parking_below_ratio') ? ' · ⚠ parking below target ratio' : '';
@@ -6013,6 +6015,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         max: cap.max != null ? n(cap.max) : null,
         pct: cap.max ? (units / cap.max) * 100 : null,
         detail: cap.detail,
+        // what limits the count and what it costs (owner, 12-10): lots, the land held out; apartments, the engine's own limits
+        limit: lots && sfV1Summary
+          ? heldLandLimit({ lots: units, max: cap.max, parcelAcres: acres, basis: sfV1Summary.basis, fillScenario: sfV1FillScenarioOn(sfV1Summary),
+              held: sfV1HeldLand(sfV1Summary, sfV1Site?.heldAcres), canOverride: !isRmLayout })
+          : kind === 'apartments' && planLineage?.countLimits
+            ? { text: mfCountLimitLine(planLineage.countLimits, units), binding: planLineage.countLimits.binding }
+            : null,
       });
     }
     if (metrics?.achievedFAR) {
@@ -6055,7 +6064,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions]);
+  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions, sfV1Site, isRmLayout, planLineage?.countLimits]);
   // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
   const shellRevision = scene?.identity.planRevision ?? null;
   const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;
@@ -6198,6 +6207,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       <ProjectContextRow
         rezone={rezoneChosen ? { district: rezoneChosen.district, maxHomes: rezoneChosen.max_homes, summary: rezoneSummary(rezoneChosen), status: !rezoneDrawDistrict ? 'lotsOnly' : plannerCtx?.rezone?.district === rezoneDrawDistrict ? 'drawn' : 'pending' } : null}
         facts={overviewFacts.filter(f => f.label !== 'FAR' && f.label !== 'Parking stalls')}
+        // the fill scenario from the header is the by-right panel's own override, through the same handler
+        onLimitAction={action => { void handleSfV1Override(action === 'fill-scenario' ? { ...sfV1Override, flood: 'floodway' } : withoutFlood(sfV1Override)); }}
+        limitBusy={isGeneratingLots || isGenerating}
         address={parcel.address ?? `Parcel ${parcelIdStr}`}
         zoning={(parcel.zoning as string | undefined) ?? null}
         acres={mappedAcres ?? parcel.deeded_acres ?? null}
@@ -6914,6 +6926,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               summary={sfV1Summary}
               imperviousNow={sfImperviousNow}
               override={sfV1Override}
+              countLimit={overviewFacts.find(f => f.label === 'Lots')?.limit ?? null}
               // on multifamily land the lot fit routes to the townhome engine: no override re-runs here
               onOverride={isRmLayout ? undefined : handleSfV1Override}
               busy={isGeneratingLots || isGenerating}

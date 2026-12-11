@@ -9,6 +9,7 @@ import { rankApartmentRecovery, type ApartmentRecoveryCandidate, type UnitMix } 
 import { supabase } from '../../../lib/supabase';
 import { withRpcDeadline, withRpcRetry } from '../../../lib/rpcRetry';
 import type { HousePricingTakeoff } from '../housing/pricingTakeoff';
+import type { MfCountLimitsRaw } from './countLimits';
 
 export interface HousePricingBasis extends HousePricingTakeoff {
   homeSf: number;
@@ -126,6 +127,8 @@ export interface FinancialsResult {
     units?: number; units_engine?: number; unit_mix?: Record<string, number>; avg_net_sf?: number; binding?: string;
     by_type?: Array<{ unit_type: string; units?: number; share?: number; net_sf?: number; rent_month?: number; share_cap?: number; share_floor?: number }>;
     n_comps?: number;
+    /** what limits the financed count and what it costs (fn_mf_unit_mix `limits`; api/countLimits) */
+    limits?: MfCountLimitsRaw | null;
   };
   operations?: {
     revenue?: Array<{ line: string; amount?: number; units?: number; rent_month?: number }>;
