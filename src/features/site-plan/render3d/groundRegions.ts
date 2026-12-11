@@ -161,7 +161,10 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   // own side already, and a second line an inch or two beside it cut slivers that read the wrong side of the step)
   // (built only when the plan has walls: it indexes every outline of the ground, the far ground's too)
   let outline: ReturnType<typeof nearPaths> | null = null;
-  const outlines = () => (outline ??= nearPaths(regions.flatMap(r => r.rings), WALL_ON_EDGE_M));
+  // (and the rings pads were levelled on, cut before: a wall at a pad's edge traced on that ring as well left a sliver
+  // 1/1000 in wide between the two lines, at 2400 W Heiman St)
+  // (indexed only in the 1 m squares a traced step's points lie in: the outline is asked about those points alone)
+  const outlines = () => (outline ??= nearPaths([...regions.flatMap(r => r.rings), ...lines.map(l => l.path)], WALL_ON_EDGE_M, squaresOf(tracedSteps(grade).traced.map(t => t.path))));
   const onOutline = Object.assign((x: number, y: number): boolean => outlines()(x, y), { nearest: (x: number, y: number) => outlines().nearest(x, y) });
   lines.push(...wallLines(grade, plan.wall, onOutline));
   // Round each pad the plan holds the walk level, then falls at 5% for 10 ft, then ties in: it bends at both, on the
@@ -191,7 +194,11 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
         // could not reach: 31 in at 2400 W Heiman St, a defect of the plan listed in stats.steps), the ring is not the
         // plan's line: cut on it, the drop was drawn up to a foot from where the plan has it, as tops on end (the steep
         // tops at 2400 W Heiman St doubled). There no line is drawn and the drop is as the plan reads.
-        const N = P.length / 4, st = new Int8Array(N).fill(-1);
+        // (the plan's own: kept with the grade, as its traced steps are)
+        const N = P.length / 4, memo = bendsByGrade.get(grade.terrain as object) ?? new Map<string, Int8Array>(), mk = `${id}|${d}|${N}`;
+        if (!bendsByGrade.has(grade.terrain as object)) bendsByGrade.set(grade.terrain as object, memo);
+        const st = memo.get(mk) ?? new Int8Array(N).fill(-1);
+        memo.set(mk, st);
         const stepped = (q: number): boolean => {
           if (st[q]! < 0) {
             const x = P[q * 4]!, y = P[q * 4 + 1]!, ox = P[q * 4 + 2]! * BEND_SEARCH_M, oy = P[q * 4 + 3]! * BEND_SEARCH_M;
@@ -209,7 +216,8 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
           if (stepped(q) === stepped(e)) for (let k = q + 1; k < e; k++) st[k] = st[q]!;
         }
         let run: number[][] = [];
-        const flush = () => { if (run.length > 1) lines.push({ kind: 'edge', path: run }); run = []; };
+        // (the points on a straight run of the ring are left out: they cut nothing, and each was a point to place)
+        const flush = () => { if (run.length > 1) lines.push({ kind: 'edge', path: simplify(run, 1e-4) }); run = []; };
         for (let q = 0; q < N; q++) {
           const p = [P[q * 4]!, P[q * 4 + 1]!];
           if (stepped(q) || nearWall(p[0]!, p[1]!)) flush(); else run.push(p);
@@ -252,16 +260,42 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   const margin = 10;
   let px0 = Infinity, px1 = -Infinity, py0 = Infinity, py1 = -Infinity;
   for (const p of parcel) { px0 = Math.min(px0, p[0]!); px1 = Math.max(px1, p[0]!); py0 = Math.min(py0, p[1]!); py1 = Math.max(py1, p[1]!); }
+  const PN = parcel.length, PX = new Float64Array(PN), PY = new Float64Array(PN);
+  parcel.forEach((p, i) => { PX[i] = p[0]!; PY[i] = p[1]!; });
+  /** the square of the distance to the parcel's edge, or the first under `stop` found */
+  const edgeDist2 = (x: number, y: number, stop = 0): number => {
+    let best = Infinity;
+    for (let i = 0, j = PN - 1; i < PN; j = i++) {
+      const ax = PX[j]!, ay = PY[j]!, dx = PX[i]! - ax, dy = PY[i]! - ay, l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)), ex = x - ax - dx * t, ey = y - ay - dy * t, d2 = ex * ex + ey * ey;
+      if (d2 < best) { best = d2; if (best < stop) return best; }
+    }
+    return best;
+  };
+  const edgeDist = (x: number, y: number): number => Math.sqrt(edgeDist2(x, y));
+  const exactFine = (x: number, y: number): boolean => {
+    if (inRing(x, y, parcel)) return true;
+    return edgeDist2(x, y, margin * margin) < margin * margin;
+  };
+  // (the mesh asks for every cell's corners and middle: each 1 m square that lies wholly on the property or wholly off
+  // it is told once, and only a square the line 33 ft round the parcel crosses is worked out point by point)
+  const SQ = 1, gx0 = Math.floor(px0 - margin - 1), gy0 = Math.floor(py0 - margin - 1);
+  const GW = Math.ceil(px1 + margin + 1) - gx0 + 1, GH = Math.ceil(py1 + margin + 1) - gy0 + 1;
+  const sqFine = parcel.length >= 3 && GW > 0 && GH > 0 && GW * GH < 4_000_000 ? new Int8Array(GW * GH).fill(-1) : null;
+  const HALF_DIAG = Math.SQRT1_2 * SQ + 1e-6;
   const fine = (x: number, y: number): boolean => {
     if (parcel.length < 3) return true;
     if (x < px0 - margin || x > px1 + margin || y < py0 - margin || y > py1 + margin) return false;
-    if (inRing(x, y, parcel)) return true;
-    for (let i = 0, j = parcel.length - 1; i < parcel.length; j = i++) {
-      const ax = parcel[j]![0]!, ay = parcel[j]![1]!, dx = parcel[i]![0]! - ax, dy = parcel[i]![1]! - ay, l2 = dx * dx + dy * dy || 1;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
-      if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < margin) return true;
+    if (!sqFine) return exactFine(x, y);
+    const i = Math.floor((x - gx0) / SQ), j = Math.floor((y - gy0) / SQ), k = j * GW + i;
+    let f = sqFine[k]!;
+    if (f < 0) {
+      const cx = gx0 + (i + 0.5) * SQ, cy = gy0 + (j + 0.5) * SQ, d = edgeDist(cx, cy);
+      // 1: every point of the square is on the property; 0: none is; 2: the square is worked out point by point
+      f = d < margin - HALF_DIAG || (d > HALF_DIAG && inRing(cx, cy, parcel)) ? 1 : d > margin + HALF_DIAG && !inRing(cx, cy, parcel) ? 0 : 2;
+      sqFine[k] = f;
     }
-    return false;
+    return f === 2 ? exactFine(x, y) : f === 1;
   };
   return { regions, lines, window: w, fine, drawn };
 }
@@ -269,251 +303,314 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
 /** how far to each side of a pad's bend the plan's step is looked for: 1 ft; and the least step that is one: 2 in */
 const BEND_SEARCH_M = 0.3;
 const BEND_STEP_M = 0.05;
-/** that search halves the 2 ft seven times, to 3/16 in, where a 3:1 slope makes 1/16 in: enough to tell a 2 in step */
-const BEND_HALVINGS = 7;
+/** that search halves the 2 ft four times, to 1 1/2 in, where a 3:1 slope makes 1/2 in: enough to tell a 2 in step
+ *  (halved seven times it read 3 more points of the plan at each, 7,000 reads at 4701 Bowfield Dr) */
+const BEND_HALVINGS = 4;
 /** and is made at every fourth point round the ring (3 ft 4 in), and between two of those only where they differ */
 const BEND_COARSE = 4;
-/** how far to each side of a wall's line the plan's own step is looked for: half a metre (20 in), where the grading's
+/** how far to each side of a wall piece the plan's own step is looked for: half a metre (20 in), where the grading's
  *  wall scan read the two grades it found the wall between */
 const WALL_SEARCH_M = 0.5;
-/** a stretch of wall line this near one drawn before is that line: 2 in */
+/** a step this near a line traced before is that line: 2 in */
 const WALL_SAME_M = 0.05;
-/** a wall's step this near the edge of a finish is that edge's: 2 in */
+/** a wall's step this near the edge of a finish lies on that edge, which carries it: 1/2 in (the plan's step is drawn in
+ *  1 cm squares, so beside an outline it falls either side of it by up to 3/8 in) */
 const WALL_ON_EDGE_M = 0.0127;
+/** the step is traced this far at a time: 10 in */
+const TRACE_STEP_M = 0.25;
+/** looked for square to the way it runs, this far each side of the point ahead: 6 in (a turn of up to 30 degrees) */
+const TRACE_BAND_M = 0.15;
+/** and round a circle of 10 in about the last point found, at this many places, where the step turns more than that */
+const TRACE_RING = 24;
+/** while the plan steps at least this much: 4 in */
+const TRACE_MIN_M = 0.1;
+/** while within this distance of a wall piece the scene draws: 2 ft 6 in; past that, for 25 ft more at most */
+const TRACE_NEAR_M = 0.75;
+const TRACE_PAST_M = 7.6;
+/** the plan's step is found to this: 2 mm */
+const STEP_WITHIN_M = 0.002;
+/** a traced line keeps no point within this distance of the straight line past it: 3/16 in */
+const SIMPLIFY_M = 0.0048;
+/** a line that ends on an outline runs on past it this far: 1 in */
+const PAST_OUTLINE_M = 0.0254;
+/** a stretch is on the step where the plan steps within this distance of it, square to it: 2 in */
+const ALONG_BAND_M = 0.05;
+/** at most this many steps in one direction (a guard: 500 ft) */
+const TRACE_MAX = 600;
+/** the line between two points found on the step is put on the step to 1/16 in: the step is looked for again square to
+ *  the middle of each stretch, and where it lies further off than that a point is put in, down to stretches of 1/2 in */
+const TRACE_TOL_M = 0.0095;
+const TRACE_MIN_CHORD_M = 0.05;
+const TRACE_DEPTH = 10;
 
 /**
  * The lines the mesh is cut on for the plan's retaining walls, each on the plan's own step. A wall piece from the
  * grading lies on the edge between two 1 m squares whose middles differ by more than a 3:1 slope allows, so the plan's
- * step (the edge of a lot's grade, a drive's ramp, a tie-in's reach) is anywhere from the line to 20 in off it: 10 in
- * off it at the median at 4701 Bowfield Dr and 2400 W Heiman St. Cut on the piece's own line, the ground between the
- * line and the step was drawn at the far side's grade, up to 13 ft off the plan. So the step is found on the plan
- * itself, across each end of the piece and every 10 in along it, and the line runs there; the face between the two sides is the
- * wall's (`retaining:<n>`). Ends of pieces that met at a corner are joined, so the step is a line without gaps. A piece
- * across which the plan does not step at all (a slope, not a step: the grading's scan reads the plan only at the middles
- * of the squares) is no line: the 3D draws the plan's ground, and such pieces are listed in `unstepped`. A wall the scene does not draw (under 8 in) is no
- * line either.
+ * step (the edge of a lot's grade, a drive's ramp, a tie-in's reach) is anywhere from the piece to 20 in off it. So the
+ * step is found on the plan across each piece, and from there traced along the plan itself both ways, every 10 in, with a
+ * point put in wherever the step leaves the straight line between two points found by more than 1/16 in: the line is
+ * the plan's step, not a line near it. (Before, points found across the pieces were joined and snapped to points
+ * found within 1 1/4 in, and the line ran up to 1/2 in off the step: ground between the two was drawn on the far side's
+ * grade, up to 57 in off the plan at 4701 Bowfield Dr.)
+ *
+ * A step is traced once: a piece whose step lies within 2 in of a line traced already adds nothing, and a trace that
+ * comes within 2 in of another line joins it there and stops. A trace runs on while the plan steps 4 in or more, and
+ * while it is within 2 ft 6 in of a wall piece the scene draws (8 in or more), and 25 ft past that at most. Where the
+ * step lies on the outline of a finish (within 1/16 in), the outline carries it, and no line is drawn there: the line
+ * stops on the outline. A piece across which the plan does not step at all (a slope, not a step: the grading's scan
+ * reads the plan only at the middles of the squares) gives no line and is listed in `unstepped`.
  */
 export function wallLines(grade: Pick<Grade, 'walls' | 'terrain'>, look: { slot: string; color: readonly number[] },
   onEdge?: ((x: number, y: number) => boolean) & { nearest?: (x: number, y: number) => number[] | null }): GroundLine[] & { unstepped: string[]; traced: number } {
-  const stepOn = (ax: number, ay: number, bx: number, by: number) => planStep(grade.terrain, ax, ay, bx, by);
-  const out: GroundLine[] = [], outOwn: number[] = [], unstepped: string[] = [];
-  // A step that runs aslant crosses the grading's square grid as a staircase of pieces, and the pieces across it and
-  // along it find the same step from two sides, an inch or less apart: two lines a sliver apart, whose sliver read the
-  // wrong side of the step. A point found within 1 1/4 in of one found before is that point, and a stretch of line
-  // drawn once is not drawn again.
-  const SNAP = 0.03, kept = new Map<string, number[][]>();
-  const snap = (p: number[]): number[] => {
-    const i = Math.floor(p[0]! / SNAP), j = Math.floor(p[1]! / SNAP);
-    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) for (const q of kept.get(`${i + di},${j + dj}`) ?? []) {
-      if (Math.hypot(q[0]! - p[0]!, q[1]! - p[1]!) < SNAP) return q;
+  const out: GroundLine[] = [];
+  const { traced, unstepped, traces } = tracedSteps(grade);
+  for (const { owner, path } of traced) {
+    // the stretches the outline of a finish does not carry are the lines; each ends on the outline where it meets it.
+    // (a stretch off the outline shorter than 2 in between two points on it is the outline's: the plan's step is drawn
+    // in 1 cm squares, and beside an outline it falls either side of it by up to 3/8 in)
+    const on = path.map(q => !!onEdge?.(q[0]!, q[1]!));
+    for (let k = 0; k < path.length;) {
+      if (on[k]) { k++; continue; }
+      let e = k, len = 0;
+      while (e + 1 < path.length && !on[e + 1]) { len += Math.hypot(path[e + 1]![0]! - path[e]![0]!, path[e + 1]![1]! - path[e]![1]!); e++; }
+      const bounded = k > 0 && e + 1 < path.length;
+      if (bounded && len < WALL_SAME_M) for (let q = k; q <= e; q++) on[q] = true;
+      k = e + 1;
     }
-    const k = `${i},${j}`, list = kept.get(k) ?? [];
-    if (!list.length) kept.set(k, list);
-    list.push(p);
-    return p;
-  };
-  // The same step found by two pieces runs as two lines with different points, a fraction of an inch apart where the
-  // step is ragged: the sliver between them was read on the wrong side and drawn as tops 3 ft steep with slits beside
-  // them (54 in at 4701 Bowfield Dr). So the stretch of a new line that lies within 2 in of a line drawn before is that
-  // line and is not drawn again, and where the new line leaves it, it starts from the old line's nearest point.
-  const drawnLines: Array<[number[], number[], number]> = [], drawnLinesAt = new Map<string, number[]>();
-  /** the line drawn before (not by path `own`) within 2 in of a point, or -1 */
-  const lineNear = (x: number, y: number, own: number): number => {
-    for (const k of drawnLinesAt.get(`${Math.floor(x)},${Math.floor(y)}`) ?? []) {
-      const [q, p, by] = drawnLines[k]!;
-      if (by === own) continue;
-      const ax = q[0]!, ay = q[1]!, dx = p[0]! - ax, dy = p[1]! - ay, l2 = dx * dx + dy * dy || 1;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
-      if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < WALL_SAME_M) return k;
-    }
-    return -1;
-  };
-  const keep = (q: number[], p: number[], by: number) => {
-    const k = drawnLines.length;
-    drawnLines.push([q, p, by]);
-    const m = WALL_SAME_M;
-    for (let gx = Math.floor(Math.min(q[0]!, p[0]!) - m); gx <= Math.floor(Math.max(q[0]!, p[0]!) + m); gx++)
-      for (let gy = Math.floor(Math.min(q[1]!, p[1]!) - m); gy <= Math.floor(Math.max(q[1]!, p[1]!) + m); gy++) {
-        const key = `${gx},${gy}`, list = drawnLinesAt.get(key);
-        if (list) list.push(k); else drawnLinesAt.set(key, [k]);
-      }
-  };
-  /** where a new line leaves (or meets) an old one at `x, y`: that line's nearer end within 4 1/2 in (the new line is
-   *  clear of the old one 2 in past its end), else the point */
-  const meet = (x: number, y: number, k: number): number[] => {
-    if (k < 0) return [x, y];
-    const [q, p] = drawnLines[k]!, dq = Math.hypot(q[0]! - x, q[1]! - y), dp = Math.hypot(p[0]! - x, p[1]! - y);
-    return Math.min(dq, dp) < 2 * WALL_SAME_M + 0.01 ? (dq < dp ? q : p) : [x, y];
-  };
-  let paths = 0;
-  const push = (path: number[][], owner: string) => {
-    const own = paths++;
     let run: number[][] = [];
-    const flush = () => { if (run.length > 1) { out.push({ kind: 'wall', path: run, owner, ...look }); outOwn.push(own); } run = []; };
-    const add: Array<[number[], number[]]> = [];
-    for (let k = 1; k < path.length; k++) {
-      const q = path[k - 1]!, p = path[k]!;
-      if (q === p) continue;
-      const len = Math.hypot(p[0]! - q[0]!, p[1]! - q[1]!), n = Math.max(1, Math.ceil(len / 0.02));
-      // (a short join between the ends of two pieces' lines lies near both all along: it is drawn whole, once)
-      if (len < 2 * WALL_SAME_M + 0.01) {
-        const twice = (drawnLinesAt.get(`${Math.floor(q[0]!)},${Math.floor(q[1]!)}`) ?? []).some(k => { const [a, b] = drawnLines[k]!; return (a === q && b === p) || (a === p && b === q); });
-        if (!twice) { if (!run.length || run[run.length - 1] !== q) { flush(); run = [q]; } run.push(p); add.push([q, p]); }
-        continue;
-      }
-      const at = (t: number) => [q[0]! + (p[0]! - q[0]!) * t, q[1]! + (p[1]! - q[1]!) * t];
-      // the stretches of q to p clear of lines drawn before and of the outlines of finishes (where the outline carries
-      // the step: a join between two pieces' ends ran as a chord along an open space's edge 2 in off it, at 4701
-      // Bowfield Dr, and the sliver between read the wrong side), 3/4 in a step
-      let from = -1, fromK = -1, lastK = -1;
-      for (let i = 0; i <= n; i++) {
-        const t = i / n, [x, y] = at(t);
-        let near = lineNear(x!, y!, own);
-        if (near < 0 && onEdge?.(x!, y!)) near = -2;
-        const clear = near === -1;
-        if (clear && from < 0) { from = t; fromK = lastK; }
-        if ((!clear || i === n) && from >= 0) {
-          const to = !clear ? (i - 1) / n : 1;
-          const a = from === 0 ? q : meet(at(from)[0]!, at(from)[1]!, fromK), b = to === 1 && clear ? p : meet(at(to)[0]!, at(to)[1]!, near);
-          if (Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!) > 0.02) {
-            if (!run.length || run[run.length - 1] !== a) { flush(); run = [a]; }
-            run.push(b); add.push([a, b]);
-          }
-          from = -1;
-        }
-        lastK = near;
+    const flush = () => {
+      const r = run.filter((q, n) => !n || Math.hypot(q[0]! - run[n - 1]![0]!, q[1]! - run[n - 1]![1]!) > 1e-4);
+      if (r.length > 1) out.push({ kind: 'wall', path: r, owner, ...look });
+      run = [];
+    };
+    // (where a line ends on an outline it runs on 1 in past it: two outlines a fraction of an inch apart, the parcel's
+    // and a lot's, leave a thread of ground between them that the plan's step crosses, and a line stopped on the
+    // nearer one left the thread to slope from one side of the step to the other, at 4701 Bowfield Dr. Past the
+    // outline the plan does not step across the line, and its two sides are one height.)
+    const past = (e: number[], from: number[]): number[] => {
+      const dx = e[0]! - from[0]!, dy = e[1]! - from[1]!, l = Math.hypot(dx, dy);
+      return l > 1e-6 ? [e[0]! + dx / l * PAST_OUTLINE_M, e[1]! + dy / l * PAST_OUTLINE_M] : e;
+    };
+    // (and the stretches the outline carries are face lines: they cut nothing, and the face the outline draws there is
+    // the wall's. Drawn in the lower side's finish, the step along the parcel's line at 4701 Bowfield Dr stood as a lawn
+    // 7 ft high where the wall's face turned onto it.)
+    let carried: number[][] = [];
+    const flushCarried = () => {
+      const r = carried.filter((q, n) => !n || Math.hypot(q[0]! - carried[n - 1]![0]!, q[1]! - carried[n - 1]![1]!) > 1e-4);
+      if (r.length > 1) out.push({ kind: 'face', path: r, owner, ...look });
+      carried = [];
+    };
+    for (let k = 0; k < path.length; k++) {
+      const q = path[k]!;
+      if (!on[k]) {
+        flushCarried();
+        if (!run.length && k > 0) { const e = onEdge?.nearest?.(path[k - 1]![0]!, path[k - 1]![1]!) ?? path[k - 1]!; run.push(past(e, q), e); }
+        run.push(q);
+      } else {
+        const e = onEdge?.nearest?.(q[0]!, q[1]!) ?? q;
+        if (onEdge) carried.push(e);
+        if (run.length) { run.push(e, past(e, run[run.length - 1]!)); flush(); }
       }
     }
     flush();
-    for (const [a, b] of add) keep(a, b, own);
+    flushCarried();
+  }
+  return Object.assign(out, { unstepped, traced: traces });
+}
+
+/** Where the plan steps at a pad's bend, by grade, pad, distance and point (groundRegions). */
+const bendsByGrade = new WeakMap<object, Map<string, Int8Array>>();
+
+/** The plan's steps along its walls, traced (wallLines), by grade: they are the grading plan's own, so a model built
+ *  again on the same grade (the other look, a redraw) takes them as they were traced. */
+const tracedByGrade = new WeakMap<object, { walls: unknown; result: ReturnType<typeof traceSteps> }>();
+function tracedSteps(grade: Pick<Grade, 'walls' | 'terrain'>): ReturnType<typeof traceSteps> {
+  const key = grade.terrain as object, hit = tracedByGrade.get(key);
+  if (hit && hit.walls === grade.walls) return hit.result;
+  const result = traceSteps(grade);
+  tracedByGrade.set(key, { walls: grade.walls, result });
+  return result;
+}
+
+function traceSteps(grade: Pick<Grade, 'walls' | 'terrain'>): { traced: Array<{ owner: string; path: number[][] }>; unstepped: string[]; traces: number } {
+  const terrain = grade.terrain;
+  // (to 2 mm: the plan keeps its readings in 1 cm squares, and halving finer than that only reads new squares)
+  const stepOn = (ax: number, ay: number, bx: number, by: number) => planStep(terrain, ax, ay, bx, by, Math.max(3, Math.ceil(Math.log2(Math.hypot(bx - ax, by - ay) / STEP_WITHIN_M))));
+  const traced: Array<{ owner: string; path: number[][] }> = [], unstepped: string[] = [];
+  const walls = (grade.walls ?? []).map((w, i) => ({ w, i })).filter(({ w }) => w.path.length >= 2 && w.topM - w.bottomM >= 0.2);
+  // the wall pieces the scene draws, by 1 m square, to tell how far a point is from the nearest
+  const pieces: number[] = [], pieceAt = new Map<string, number[]>();
+  for (const { w } of walls) for (let s = 1; s < w.path.length; s++) {
+    const a = w.path[s - 1]!, b = w.path[s]!, k = pieces.length;
+    pieces.push(a[0], a[1], b[0], b[1]);
+    const r = TRACE_NEAR_M;
+    for (let gx = Math.floor(Math.min(a[0], b[0]) - r); gx <= Math.floor(Math.max(a[0], b[0]) + r); gx++)
+      for (let gy = Math.floor(Math.min(a[1], b[1]) - r); gy <= Math.floor(Math.max(a[1], b[1]) + r); gy++) {
+        const key = `${gx},${gy}`, list = pieceAt.get(key);
+        if (list) list.push(k); else pieceAt.set(key, [k]);
+      }
+  }
+  const nearPiece = (x: number, y: number): boolean => {
+    for (const k of pieceAt.get(`${Math.floor(x)},${Math.floor(y)}`) ?? []) if (segDist(x, y, pieces[k]!, pieces[k + 1]!, pieces[k + 2]!, pieces[k + 3]!) < TRACE_NEAR_M) return true;
+    return false;
   };
-  const ends = new Map<string, Array<{ p: number[]; owner: string }>>();
-  (grade.walls ?? []).forEach((w, i) => {
-    if (w.path.length < 2 || w.topM - w.bottomM < 0.2) return;
+  // every stretch traced so far (drawn or carried by an outline), by 1 m square: trace, order within it, its two ends
+  const segs: number[] = [], segTrace: number[] = [], segOrder: number[] = [], segAt = new Map<string, number[]>();
+  const addSeg = (a: number[], b: number[], trace: number, order: number) => {
+    const k = segTrace.length;
+    segs.push(a[0]!, a[1]!, b[0]!, b[1]!); segTrace.push(trace); segOrder.push(order);
+    const m = WALL_SAME_M;
+    for (let gx = Math.floor(Math.min(a[0]!, b[0]!) - m); gx <= Math.floor(Math.max(a[0]!, b[0]!) + m); gx++)
+      for (let gy = Math.floor(Math.min(a[1]!, b[1]!) - m); gy <= Math.floor(Math.max(a[1]!, b[1]!) + m); gy++) {
+        const key = `${gx},${gy}`, list = segAt.get(key);
+        if (list) list.push(k); else segAt.set(key, [k]);
+      }
+  };
+  /** the stretch traced before within 2 in of a point (not the last few of the trace in hand), or -1 */
+  const nearSeg = (x: number, y: number, trace: number, order: number): number => {
+    let best = -1, bd = WALL_SAME_M;
+    for (const k of segAt.get(`${Math.floor(x)},${Math.floor(y)}`) ?? []) {
+      if (segTrace[k] === trace && Math.abs(segOrder[k]! - order) < 4) continue;
+      const d = segDist(x, y, segs[k * 4]!, segs[k * 4 + 1]!, segs[k * 4 + 2]!, segs[k * 4 + 3]!);
+      if (d < bd) { bd = d; best = k; }
+    }
+    return best;
+  };
+  /** the point of stretch k nearest a point: one of its ends where that is within 1/4 in */
+  const onSeg = (k: number, x: number, y: number): number[] => {
+    const ax = segs[k * 4]!, ay = segs[k * 4 + 1]!, bx = segs[k * 4 + 2]!, by = segs[k * 4 + 3]!, dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)), l = Math.sqrt(l2);
+    return t * l < 0.006 ? [ax, ay] : (1 - t) * l < 0.006 ? [bx, by] : [ax + dx * t, ay + dy * t];
+  };
+  /** The next point on the step from p, going on along d: square to d 10 in ahead, or, where the step turns more than
+   *  that allows, where it crosses a circle of 10 in about p, the crossing furthest along d. */
+  /** whether the plan steps all along from p to q: square to the stretch, 2 in each way (a fifth of its length, if less),
+   *  at a quarter, half and three quarters of the way. (A step found 10 in ahead can be another step: across a channel 1 ft wide between two walls
+   *  at 4701 Bowfield Dr, the trace ran from one wall's step to the other's, on no step, and the tops between stood on
+   *  end.) */
+  const along = (p: number[], q: number[], middle = false): boolean => {
+    const dx = q[0]! - p[0]!, dy = q[1]! - p[1]!, len = Math.hypot(dx, dy) || 1, band = Math.min(ALONG_BAND_M, Math.max(0.006, 0.2 * len)), ux = -dy / len * band, uy = dx / len * band;
+    for (const t of middle ? [0.5] : [0.25, 0.5, 0.75]) {
+      const x = p[0]! + dx * t, y = p[1]! + dy * t;
+      if (stepOn(x - ux, y - uy, x + ux, y + uy).jump < TRACE_MIN_M / 2) return false;
+    }
+    return true;
+  };
+  const ahead = (p: number[], dx: number, dy: number): number[] | null => {
+    const x = p[0]! + dx * TRACE_STEP_M, y = p[1]! + dy * TRACE_STEP_M, nx = -dy * TRACE_BAND_M, ny = dx * TRACE_BAND_M;
+    const f = stepOn(x - nx, y - ny, x + nx, y + ny);
+    if (f.jump >= TRACE_MIN_M && along(p, [f.x, f.y], true)) return [f.x, f.y];
+    // (round a sharp turn the stretch from p to the crossing 10 in off cuts the corner, off the step: the circle is drawn
+    // again at 5 in and 2 1/2 in, where the stretch runs to the corner along the step)
+    for (const rad of [TRACE_STEP_M, TRACE_STEP_M / 2, TRACE_STEP_M / 4]) {
+      const found: Array<[number, number[]]> = [];
+      const ring: number[] = [];
+      for (let k = 0; k < TRACE_RING; k++) { const t = 2 * Math.PI * k / TRACE_RING; ring.push(terrain.heightAt(p[0]! + Math.cos(t) * rad, p[1]! + Math.sin(t) * rad)); }
+      for (let k = 0; k < TRACE_RING; k++) {
+        if (Math.abs(ring[k]! - ring[(k + 1) % TRACE_RING]!) < TRACE_MIN_M / 2) continue;
+        const t0 = 2 * Math.PI * k / TRACE_RING, t1 = 2 * Math.PI * (k + 1) / TRACE_RING;
+        const g = stepOn(p[0]! + Math.cos(t0) * rad, p[1]! + Math.sin(t0) * rad, p[0]! + Math.cos(t1) * rad, p[1]! + Math.sin(t1) * rad);
+        if (g.jump < TRACE_MIN_M) continue;
+        const dot = ((g.x - p[0]!) * dx + (g.y - p[1]!) * dy) / rad;
+        if (dot > -0.5) found.push([dot, [g.x, g.y]]);
+      }
+      found.sort((a, b) => b[0] - a[0]);
+      for (const [, q] of found) if (along(p, q)) return q;
+    }
+    return null;
+  };
+  /** the points between p and q that put the line on the step to 1/16 in, in order, into `into` */
+  const bow = (p: number[], q: number[], into: number[][], depth: number): void => {
+    const dx = q[0]! - p[0]!, dy = q[1]! - p[1]!, len = Math.hypot(dx, dy);
+    if (depth >= TRACE_DEPTH || len < TRACE_MIN_CHORD_M) return;
+    const band = Math.min(TRACE_BAND_M, Math.max(0.6 * len, 0.01)), mx = (p[0]! + q[0]!) / 2, my = (p[1]! + q[1]!) / 2, ux = -dy / len * band, uy = dx / len * band;
+    const f = stepOn(mx - ux, my - uy, mx + ux, my + uy);
+    if (f.jump < TRACE_MIN_M / 2 || Math.abs((f.x - mx) * dy - (f.y - my) * dx) / len <= TRACE_TOL_M) return;
+    const m = [f.x, f.y];
+    // (a step found there that is not the step from p and on to q is another one beside it: 4 in off at 4701 Bowfield Dr,
+    // where a second step runs along the parcel line, and the line zigzagged between the two)
+    // (looked for at the middle of each half only: the halves are checked again as they are halved in turn, and read at
+    // their quarters too, the check cost two thirds of the trace's reads)
+    if (!along(p, m, true) || !along(m, q, true)) return;
+    bow(p, m, into, depth + 1); into.push(m); bow(m, q, into, depth + 1);
+  };
+  let traces = 0;
+  /** The step traced from p one way: the points after p, in order. It stops where the step fades under 4 in, runs too far
+   *  from the walls, or meets a line traced before (at that line's point). */
+  const trace = (p0: number[], d0: number[], id: number, sign: number): number[][] => {
+    const pts: number[][] = [];
+    let p = p0, dx = d0[0]!, dy = d0[1]!, past = 0, order = 0;
+    const add = (q: number[]): boolean => {
+      const k = nearSeg(q[0]!, q[1]!, id, order);
+      const r = k >= 0 ? onSeg(k, q[0]!, q[1]!) : q;
+      addSeg(p, r, id, order); order += sign; pts.push(r);
+      past = nearPiece(r[0]!, r[1]!) ? 0 : past + Math.hypot(r[0]! - p[0]!, r[1]! - p[1]!);
+      p = r;
+      return k < 0 && past <= TRACE_PAST_M;
+    };
+    for (let n = 0; n < TRACE_MAX; n++) {
+      const q = ahead(p, dx, dy);
+      if (!q) break;
+      const onward = (q[0]! - p[0]!) * dx + (q[1]! - p[1]!) * dy, len = Math.hypot(q[0]! - p[0]!, q[1]! - p[1]!);
+      if (len < TRACE_STEP_M / 6 || len > 2 * TRACE_STEP_M || onward < -0.5 * len) break;
+      const between: number[][] = [], from = p;
+      bow(p, q, between, 0);
+      let go = true;
+      for (const m of [...between, q]) if (!(go = add(m))) break;
+      if (!go) break;
+      dx = q[0]! - from[0]!; dy = q[1]! - from[1]!;
+      const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    }
+    return pts;
+  };
+  for (const { w, i } of walls) {
     const owner = `retaining:${i}`, min = 0.5 * (w.topM - w.bottomM);
+    let stepped = false;
     for (let s = 1; s < w.path.length; s++) {
       const a = w.path[s - 1]!, b = w.path[s]!, len = Math.hypot(b[0] - a[0], b[1] - a[1]);
       if (len < 1e-3) continue;
-      const nx = -(b[1] - a[1]) / len * WALL_SEARCH_M, ny = (b[0] - a[0]) / len * WALL_SEARCH_M;
-      let stepped = false;
-      /** the step across the piece at `t`: its point, 'edge' where it lies on the outline of a finish, null where none */
-      const across = (t: number): number[] | 'edge' | null => {
+      const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len, nx = -uy * WALL_SEARCH_M, ny = ux * WALL_SEARCH_M;
+      for (const t of [0.5, 0.1, 0.9]) {
         const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, f = stepOn(x - nx, y - ny, x + nx, y + ny);
-        if (f.jump < min) return null;
+        if (f.jump < min) continue;
         stepped = true;
-        return onEdge?.(f.x, f.y) ? 'edge' : snap([f.x, f.y]);
-      };
-      // each end, or a little inside it where the step turns away at the end; and every 10 in between, where it bends
-      const found = [across(0) ?? across(0.1), across(0.25), across(0.5), across(0.75), across(1) ?? across(0.9)];
-      if (!found.some(f => Array.isArray(f))) { if (!stepped) unstepped.push(owner); continue; }
-      // Where the step lies on an outline the outline carries it, and the line breaks there: joined across it, the line
-      // ran as a chord across the outline's own turns, and the ground between them was drawn on the wrong side of the
-      // step (60 in off the plan at 4701 Bowfield Dr, where a wall runs along the open space's edge). The ends of the
-      // runs are run on to the outline below. A step found at one place only crosses the piece (it turns there): that
-      // point is joined to the pieces on each side, which carry the step on.
-      // Between two points found on the step the line runs straight, and the step can bow away from that chord by
-      // inches (4 in, 5 in off a wall at 4701 Bowfield Dr: the ground between was drawn at the far side's grade). So the
-      // step is looked for again square to the middle of each chord, 6 in each way, and where it lies more than 1/2 in
-      // off the chord that point is put in, down to chords of 2 1/2 in.
-      const bow = (p: number[], q: number[], into: number[][], depth: number): void => {
-        const dx = q[0]! - p[0]!, dy = q[1]! - p[1]!, len = Math.hypot(dx, dy);
-        if (depth < BOW_DEPTH && len > 2 * BOW_MIN_M) {
-          const mx = (p[0]! + q[0]!) / 2, my = (p[1]! + q[1]!) / 2, ux = -dy / len * BOW_SEARCH_M, uy = dx / len * BOW_SEARCH_M;
-          const f = stepOn(mx - ux, my - uy, mx + ux, my + uy);
-          if (f.jump >= min && Math.abs((f.x - mx) * dy - (f.y - my) * dx) / len > BOW_OFF_M && !onEdge?.(f.x, f.y)) {
-            const m = snap([f.x, f.y]);
-            bow(p, m, into, depth + 1); into.push(m); bow(m, q, into, depth + 1);
-          }
-        }
-      };
-      let run: number[][] = [];
-      for (const f of [...found, 'edge' as const]) {
-        if (Array.isArray(f)) { if (run.length) bow(run[run.length - 1]!, f, run, 0); run.push(f); }
-        else if (f === 'edge') { if (run.length > 1) push(run, owner); run = []; }
-      }
-      const first = found[0], last = found[found.length - 1];
-      const pts = found.filter((f): f is number[] => Array.isArray(f));
-      for (const [p, q, edge] of [[a, pts[0]!, first === 'edge'], [b, pts[pts.length - 1]!, last === 'edge']] as const) {
-        if (edge) continue;
-        const k = `${Math.round(p[0] * 1000)},${Math.round(p[1] * 1000)}`;
-        const list = ends.get(k) ?? [];
-        if (!list.length) ends.set(k, list);
-        list.push({ p: q, owner });
+        // (each of the three places looked at can find a step no trace has reached yet: a second step that branches off
+        // the first near the piece, at 4701 Bowfield Dr where a step runs off a wall's at 45 degrees)
+        if (nearSeg(f.x, f.y, -1, 0) >= 0) continue;
+        const id = traces++, seed = [f.x, f.y];
+        const fwd = trace(seed, [ux, uy], id, 1), back = trace(seed, [-ux, -uy], id, -1);
+        // (points within 3/16 in of the straight line between their neighbours are left out: the plan's step is drawn in
+        // 1 cm squares, and a line through every point found on it bends by a few degrees every few inches. The mesh cuts a
+        // piece on the whole line of each stretch, so a stretch run on past a slight bend lay a hair from the next one,
+        // and the sliver between stood on end: 1/2 in to 6 in slits at 4701 Bowfield Dr and 2400 W Heiman St.)
+        traced.push({ owner, path: simplify([...back.reverse(), seed, ...fwd], SIMPLIFY_M) });
       }
     }
-  });
-  // pieces that met at one point and found the step in different places (a corner) are joined there
-  for (const list of ends.values()) for (let k = 1; k < list.length; k++) {
-    const p = list[k - 1]!.p, q = list[k]!.p;
-    if (p !== q) push([p, q], list[k - 1]!.owner);
+    if (!stepped) unstepped.push(owner);
   }
-  // A line's end where the plan still steps is run on along the step, every 10 in, until the step falls under 4 in, meets
-  // another wall's line, or meets the outline of a finish (where that outline carries the step on: the line ends on the
-  // outline, at a point the outline has). The grading's pieces lie on a 1 m grid, and where the step runs aslant two
-  // pieces can miss each other by a square, with no piece across the corner (4701 Bowfield Dr at 56 ft, -22 ft): there
-  // the step was drawn by no line, as tops on end with nothing under them. A line also stopped 2 in short of an outline
-  // the step runs on along, leaving the plan's step between them drawn as a ramp.
-  const key = (p: number[]): string => `${Math.round(p[0]! * 200)},${Math.round(p[1]! * 200)}`;
-  const endCount = new Map<string, number>();
-  for (const l of out) for (const p of [l.path[0]!, l.path[l.path.length - 1]!]) endCount.set(key(p), (endCount.get(key(p)) ?? 0) + 1);
-  let traced = 0;
-  const lines = [...out];
-  for (const [li, l] of lines.entries()) for (const atStart of [true, false]) {
-    const path = l.path, end = atStart ? path[0]! : path[path.length - 1]!, prev = atStart ? path[1]! : path[path.length - 2]!;
-    // (an end on another line, or 2 in from one, already meets it)
-    if ((endCount.get(key(end)) ?? 0) > 1 || lineNear(end[0]!, end[1]!, outOwn[li]!) >= 0) continue;
-    const ext: number[][] = [];
-    let at = end, dx = end[0]! - prev[0]!, dy = end[1]! - prev[1]!;
-    let len = Math.hypot(dx, dy) || 1;
-    dx /= len; dy /= len;
-    const own = paths++;
-    for (let k = 0; k < TRACE_MAX; k++) {
-      const x = at[0]! + dx * TRACE_STEP_M, y = at[1]! + dy * TRACE_STEP_M, nx = -dy * WALL_SEARCH_M, ny = dx * WALL_SEARCH_M;
-      const f = stepOn(x - nx, y - ny, x + nx, y + ny);
-      if (f.jump < TRACE_MIN_M) break;
-      let q = [f.x, f.y];
-      const ahead = (q[0]! - at[0]!) * dx + (q[1]! - at[1]!) * dy;
-      if (ahead < TRACE_STEP_M / 3 || Math.hypot(q[0]! - at[0]!, q[1]! - at[1]!) > 2 * TRACE_STEP_M) break;
-      // (another wall's line here: the line runs to its nearest point and stops)
-      const other = lineNear(q[0]!, q[1]!, own);
-      if (other >= 0) {
-        const [a, b] = drawnLines[other]!, ex = b[0]! - a[0]!, ey = b[1]! - a[1]!, l2 = ex * ex + ey * ey || 1;
-        const t = Math.max(0, Math.min(1, ((q[0]! - a[0]!) * ex + (q[1]! - a[1]!) * ey) / l2));
-        q = t * Math.sqrt(l2) < 0.06 ? a : (1 - t) * Math.sqrt(l2) < 0.06 ? b : [a[0]! + ex * t, a[1]! + ey * t];
-        ext.push(q);
-        break;
-      }
-      if (onEdge?.(q[0]!, q[1]!)) {
-        const o = onEdge.nearest?.(q[0]!, q[1]!);
-        if (o) ext.push(o);
-        break;
-      }
-      ext.push(q);
-      len = Math.hypot(q[0]! - at[0]!, q[1]! - at[1]!) || 1;
-      dx = (q[0]! - at[0]!) / len; dy = (q[1]! - at[1]!) / len;
-      at = q;
-    }
-    if (!ext.length) continue;
-    traced++;
-    const run = [end, ...ext];
-    for (let k = 1; k < run.length; k++) keep(run[k - 1]!, run[k]!, own);
-    out.push({ ...l, path: atStart ? run.reverse() : run });
-  }
-  return Object.assign(out, { unstepped, traced });
+  return { traced, unstepped, traces };
 }
 
-/** a chord of a wall's line is checked against the step at its middle: 6 in each way, while the chord is over 2 1/2 in
- *  long, three times over, and a step found more than 1/2 in off the chord is put in */
-const BOW_SEARCH_M = 0.15;
-const BOW_MIN_M = 0.03;
-const BOW_DEPTH = 3;
-const BOW_OFF_M = 0.0127;
-/** a wall's line is run on along the plan's step this far at a time: 10 in */
-const TRACE_STEP_M = 0.25;
-/** and at most this many times (25 ft) */
-const TRACE_MAX = 30;
-/** while the plan steps at least this much: 4 in */
-const TRACE_MIN_M = 0.1;
+/** A path with the points left out that lie within `tol` of the straight line kept past them (Douglas and Peucker). */
+function simplify(path: number[][], tol: number): number[][] {
+  if (path.length < 3) return path;
+  const keep = new Uint8Array(path.length);
+  keep[0] = 1; keep[path.length - 1] = 1;
+  const stack: Array<[number, number]> = [[0, path.length - 1]];
+  while (stack.length) {
+    const [i, j] = stack.pop()!;
+    let worst = -1, at = -1;
+    for (let k = i + 1; k < j; k++) { const d = segDist(path[k]![0]!, path[k]![1]!, path[i]![0]!, path[i]![1]!, path[j]![0]!, path[j]![1]!); if (d > worst) { worst = d; at = k; } }
+    if (worst > tol) { keep[at] = 1; stack.push([i, at], [at, j]); }
+  }
+  return path.filter((_, k) => keep[k]);
+}
+
+const segDist = (x: number, y: number, ax: number, ay: number, bx: number, by: number): number => {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+  return Math.hypot(x - ax - dx * t, y - ay - dy * t);
+};
 
 /** The plan's step on the segment a to b, to 1/100 in: halved twelve times toward the larger difference. The two ends
  *  are taken in one order, so two searches of the same segment find the same point. `halvings` fewer for a coarser answer. */
@@ -544,7 +641,8 @@ export function offsetRing(ring: ReadonlyArray<readonly number[]>, d: number): n
   const out: number[][] = [];
   for (let i = 0; i < n; i++) {
     const p = pts[i]!, a = normal((i + n - 1) % n), b = normal(i);
-    let t0 = Math.atan2(a[1], a[0]), t1 = Math.atan2(b[1], b[0]);
+    const t0 = Math.atan2(a[1], a[0]);
+    let t1 = Math.atan2(b[1], b[0]);
     // outward round a convex corner: the turn from one edge's normal to the next is the ring's own way round
     if (sgn > 0) { while (t1 < t0) t1 += 2 * Math.PI; } else { while (t1 > t0) t1 -= 2 * Math.PI; }
     const k = Math.max(1, Math.ceil(Math.abs(t1 - t0) / (Math.PI / 12)));
@@ -554,35 +652,41 @@ export function offsetRing(ring: ReadonlyArray<readonly number[]>, d: number): n
 }
 
 /** Whether a point lies within `d` metres of any of the paths; `nearest` gives the nearest point of them within `d`. */
-function nearPaths(paths: ReadonlyArray<ReadonlyArray<readonly number[]>>, d: number): ((x: number, y: number) => boolean) & { nearest: (x: number, y: number) => number[] | null } {
-  const segs: number[] = [], at = new Map<string, number[]>();
+function nearPaths(paths: ReadonlyArray<ReadonlyArray<readonly number[]>>, d: number, only?: Set<number>): ((x: number, y: number) => boolean) & { nearest: (x: number, y: number) => number[] | null } {
+  // (1 m squares keyed by a whole number under 2^30: a string key cost more than the tests it saves)
+  const sqKey = (gx: number, gy: number): number => (gx + 16384) * 32768 + gy + 16384;
+  const segs: number[] = [], at = new Map<number, number[]>();
+  const seen = new Set<number>();
   for (const path of paths) for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!, b = path[i]!, k = segs.length;
-    segs.push(a[0]!, a[1]!, b[0]!, b[1]!);
-    // the 1 m squares within reach of the segment, found along it (a long slanting outline's box holds thousands)
-    const n = Math.max(1, Math.ceil(Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!) / 0.5)), r = d + 0.25, seen = new Set<string>();
+    // the 1 m squares within reach of the segment, found along it (a long slanting outline's box holds thousands);
+    // only those in `only`, where given
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!) / 0.5)), r = d + 0.25;
+    seen.clear();
+    let added = false;
     for (let j = 0; j <= n; j++) {
       const x = a[0]! + (b[0]! - a[0]!) * j / n, y = a[1]! + (b[1]! - a[1]!) * j / n;
       for (let gx = Math.floor(x - r); gx <= Math.floor(x + r); gx++) for (let gy = Math.floor(y - r); gy <= Math.floor(y + r); gy++) {
-        const key = `${gx},${gy}`;
-        if (seen.has(key)) continue;
+        const key = sqKey(gx, gy);
+        if (seen.has(key) || (only && !only.has(key))) continue;
         seen.add(key);
+        if (!added) { segs.push(a[0]!, a[1]!, b[0]!, b[1]!); added = true; }
         const list = at.get(key);
         if (list) list.push(k); else at.set(key, [k]);
       }
     }
   }
   const near = (x: number, y: number): boolean => {
-    for (const k of at.get(`${Math.floor(x)},${Math.floor(y)}`) ?? []) {
+    for (const k of at.get(sqKey(Math.floor(x), Math.floor(y))) ?? []) {
       const ax = segs[k]!, ay = segs[k + 1]!, dx = segs[k + 2]! - ax, dy = segs[k + 3]! - ay, l2 = dx * dx + dy * dy || 1;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
-      if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < d) return true;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)), ex = x - ax - dx * t, ey = y - ay - dy * t;
+      if (ex * ex + ey * ey < d * d) return true;
     }
     return false;
   };
   const nearest = (x: number, y: number): number[] | null => {
     let best: number[] | null = null, bd = d;
-    for (const k of at.get(`${Math.floor(x)},${Math.floor(y)}`) ?? []) {
+    for (const k of at.get(sqKey(Math.floor(x), Math.floor(y))) ?? []) {
       const ax = segs[k]!, ay = segs[k + 1]!, dx = segs[k + 2]! - ax, dy = segs[k + 3]! - ay, l2 = dx * dx + dy * dy || 1;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)), e = Math.hypot(x - ax - dx * t, y - ay - dy * t);
       // (a corner of the outline within 1/4 in is that corner, so the line meets the outline at a point it has)
@@ -591,4 +695,11 @@ function nearPaths(paths: ReadonlyArray<ReadonlyArray<readonly number[]>>, d: nu
     return best;
   };
   return Object.assign(near, { nearest });
+}
+
+/** The 1 m squares (nearPaths' keys) the points of the paths lie in. */
+function squaresOf(paths: ReadonlyArray<ReadonlyArray<readonly number[]>>): Set<number> {
+  const out = new Set<number>();
+  for (const path of paths) for (const p of path) out.add((Math.floor(p[0]!) + 16384) * 32768 + Math.floor(p[1]!) + 16384);
+  return out;
 }

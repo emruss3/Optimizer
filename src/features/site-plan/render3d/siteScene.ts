@@ -34,7 +34,7 @@ import { buildGroundMesh, type GroundLine, type GroundMesh, type GroundRegion } 
 import { groundRegions } from './groundRegions';
 import { CURB_BACK_M, curbJoins } from './curbLines';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
-import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, curbOnGround, CURB_HEIGHT_M, curbSeat, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
+import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, curbOnGround, curbSeat, curbTopOnMesh, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
 
 // ez-tree carries its bark and leaf pictures inside it (about 4 MB): it is fetched only when a model
@@ -73,6 +73,9 @@ export interface GroundStats {
     steps: Array<{ between: [string, string]; lengthFt: number; maxIn: number }>; ms: Record<string, number> };
 }
 
+/** On the single ground mesh a planting bed is laid this far under its rim's own 5 mm, so the rim stands 3/8 in over the
+ *  lawn (PAINT_OVER_GROUND_M), clear of the 1/4 in at which two surfaces flicker. */
+const BED_RIM_OVER_MESH_M = PAINT_OVER_GROUND_M - 0.005;
 /** Whether the ground is to be drawn as one mesh cut from the grading plan. Off unless asked for: by the option, or by
  *  GROUND_MESH=1 where the model is built outside a browser (tests, the measuring harness), or by VITE_GROUND_MESH=1
  *  in a browser build. The 3D view keys its parked models by it so that a model built one way is never handed to a view
@@ -1988,8 +1991,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         // (the ground behind is read at the mesh's own edge there, 1/8 in past the curb's back: read 3/4 in past it,
         // on ground rising toward a driveway's mouth the back stopped short of the ground's edge and the sky showed
         // through between them, 4701 Bowfield Dr)
-        const back = m.heightAt(x + ox * (CURB_BACK_M + 0.003), y + oy * (CURB_BACK_M + 0.003)), step = line - road;
-        return { road, top: road + (designed && step > CURB_HEIGHT_M - 0.5 * 0.0254 && step < CURB_HEIGHT_M + 2 * 0.0254 ? step : CURB_HEIGHT_M), back };
+        const back = m.heightAt(x + ox * (CURB_BACK_M + 0.003), y + oy * (CURB_BACK_M + 0.003));
+        return { road, top: curbTopOnMesh(road, line, designed), back };
       }, joins[ci]), CURB_CONCRETE, true);
       continue;
     }
@@ -2060,7 +2063,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     owner = `approach:${s.id}:${count}`;
     const detail = approachGeometry(owner, s.id, meshed ? meetsOnMesh(s.approach) : s.approach, grade?.pads.get(s.id) ?? 0, groundAt,
       (reliefHomes.has(s.id) || joinedWalks.has(s) || joinedAprons.has(s)) && real ? { lawnOffset: opts.flatDisplayGround ? 0 : yardZ } : undefined,
-      joinedWalks.has(s) || joinedAprons.has(s) ? lattice : undefined, meshed ? 0 : undefined);
+      joinedWalks.has(s) || joinedAprons.has(s) ? lattice : undefined, meshed ? 0 : undefined, meshed);
     if (!s.approach.privateLanding) approaches.push(detail.anchor);
     put('concrete|solid', detail.concrete, s.color, true);
     put('plain|flat', detail.joints, [114, 108, 97, 255], true);
@@ -2130,7 +2133,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     owner = plantId(x, y, 'entry-bed');
     const z = opts.flatDisplayGround ? groundZ : yardZ;
     // The recipe clears a circle of 2r + 14cm, including the bed's irregular outline.
-    put('mulch|flat', mulchMound(x, y, radius * 1.76, variant, z, bearing), [226, 214, 201, 255]);
+    put('mulch|flat', mulchMound(x, y, radius * 1.76, variant, meshed && !opts.flatDisplayGround ? BED_RIM_OVER_MESH_M : z, bearing), [226, 214, 201, 255]);
     if (kind === 'perennial') {
       owner = plantId(x,y,'evergreen-grasses');
       for (const [i, color] of [[0,[103,111,61,255]], [1,[158,145,93,255]]] as const)
@@ -2156,7 +2159,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   });
   foundation.islands.forEach(([x, y, r], k) => {
     owner = `front-island:${k}`;
-    put('mulch|flat', mulchMound(x, y, r, 7919 * (k + 1), opts.flatDisplayGround ? groundZ : yardZ), [226, 214, 201, 255]);
+    // (on the single mesh a bed's rim stands 3/8 in over the lawn, as paint does: at the mound's own 1/5 in it lay within
+    // 1/4 in of the lawn all round its edge and flickered against it, 22 sq ft at 2400 W Heiman St)
+    put('mulch|flat', mulchMound(x, y, r, 7919 * (k + 1), opts.flatDisplayGround ? groundZ : meshed ? BED_RIM_OVER_MESH_M : yardZ), [226, 214, 201, 255]);
   });
   const plantedShrubs = [...data.shrubs, ...garden.filter(p => p.kind === 'shrub').map(p => p.spot), ...foundation.shrubs].filter(([x,y,r]) => onSite(x,y)&&!onGradedWalk(x,y,r*1.3));
   const foreground: ForegroundObstacle[] = opts.review ? [] : plantedShrubs.map(([x, y, r]) => [x, y, r * 1.7]);

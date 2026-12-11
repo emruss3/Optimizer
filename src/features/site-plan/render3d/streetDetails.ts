@@ -214,6 +214,9 @@ export function approachGeometry(
   /** How far the lawn beside the slab is drawn over `heightAt`, where that is not the lawn's usual lift: 0 on the single
    *  ground mesh, whose lawn is the ground itself (a slab below the lawn is edged up to this height and no higher). */
   lawnOver?: number,
+  /** The joints are gaps in the slab's top, filled level with it, not strips laid 1/16 in over it (on the single ground
+   *  mesh): two tops 1/16 in apart flicker in the browser, 46 sq ft of them at 2622 W Heiman St's aprons. */
+  flushJoints?: boolean,
 ): { concrete: THREE.BufferGeometry | null; joints: THREE.BufferGeometry | null; anchor: ApproachAnchor } {
   const { start, end, width, kind } = approach;
   const x = end[0] - start[0], y = end[1] - start[1], length = Math.hypot(x, y);
@@ -268,7 +271,12 @@ export function approachGeometry(
       if (shoulder(right)[2] > right[2] || rightShoulder[2] > farRight[2]) concrete.quad(right, farRight, rightShoulder, shoulder(right));
     };
     if (transition > a + 1e-7) {
-      concrete.quad(al, ar, br, bl, tones);
+      // (with flush joints the top stops short of each joint by its half width, and the joint fills the gap)
+      const jointGap = 0.007 / length, atA = flushJoints && !stepped && i > 0, atB = flushJoints && !stepped && i < steps - 1 && transition === b;
+      if (atA || atB) {
+        const s0 = atA ? a + jointGap : a, s1 = atB ? transition - jointGap : transition, z0 = first + rise * s0, z1 = first + rise * s1;
+        if (s1 > s0) concrete.quad(top(s0, half, z0), top(s0, -half, z0), top(s1, -half, z1), top(s1, half, z1), tones);
+      } else concrete.quad(al, ar, br, bl, tones);
       sides(al, ar, bl, br);
     }
     if (i === 0) concrete.quad(ar, al, below(al), below(ar));
@@ -291,9 +299,9 @@ export function approachGeometry(
       if (rise > 0) concrete.quad(br, bl, tl, tr, [.87,.87,.95,.95]);
       else concrete.quad(bl, br, tr, tl, [.95,.95,.87,.87]);
     } else if (i > 0 && !stepped) {
-      const gap = 0.007 / length;
-      joints.quad(top(a - gap, half, z - rise * gap + 0.002), top(a - gap, -half, z - rise * gap + 0.002),
-        top(a + gap, -half, z + rise * gap + 0.002), top(a + gap, half, z + rise * gap + 0.002));
+      const gap = 0.007 / length, lift = flushJoints ? 0 : 0.002;
+      joints.quad(top(a - gap, half, z - rise * gap + lift), top(a - gap, -half, z - rise * gap + lift),
+        top(a + gap, -half, z + rise * gap + lift), top(a + gap, half, z + rise * gap + lift));
     }
   }
   return { concrete: concrete.done(), joints: joints.done(), anchor };
@@ -502,6 +510,18 @@ export function civilCurbSection(
 
 /** A curb stands this far above the paving it edges, m: 6 in. */
 export const CURB_HEIGHT_M = 6 * INCH;
+/**
+ * The top of a curb laid on the single ground mesh: `road` is the mesh's paving at the curb's line and `line` the ground
+ * just behind the line. A court's or a drive's curb stands 6 in over the paving whatever the ground behind it does: there
+ * the plan has no curb step, and the ground behind is whatever the tie-in made it (where it happened to stand 5 1/2 in to
+ * 8 in over the paving the curb took that height, 5.5 to 6.4 in at 468 Ponder Pl). A designed street's curb (`street`)
+ * is the plan's own step where that step is a curb's, 5 1/2 in to 8 in (6 1/2 to 6 3/4 in in the plan): the curb is that
+ * step. Anything else is no curb's step, and the curb keeps 6 in.
+ */
+export function curbTopOnMesh(road: number, line: number, street: boolean): number {
+  const step = line - road;
+  return road + (street && step > CURB_HEIGHT_M - 0.5 * INCH && step < CURB_HEIGHT_M + 2 * INCH ? step : CURB_HEIGHT_M);
+}
 /**
  * The curb-and-gutter section, as offsets from the paving's edge (negative: into the paving) and heights, with a shade
  * for each face: a 24-in concrete gutter pan, a battered face, a rounded top 6 in above the paving and the back edge
