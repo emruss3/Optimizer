@@ -6,13 +6,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { checkLine, checksCount, planChecks, sectionVerdict, type PlanChecks } from './api/planChecks';
-import { accessFinding, NO_DRIVE_TO_STREET } from './api/accessFinding';
+import { accessFlag, checkLine, checksCount, planChecks, sectionVerdict, type PlanChecks } from './api/planChecks';
+import { accessFinding, ACCESS_READING_CONFLICT, NO_DRIVE_TO_STREET } from './api/accessFinding';
 import { complianceFindings } from './api/complianceSummary';
 import KpiStrip from './ui/KpiStrip';
 import FlagsPanel from './ui/FlagsPanel';
 import GradingPanel from './ui/GradingPanel';
 import UtilitiesPanel from './ui/UtilitiesPanel';
+import AccessFailBanner from './ui/AccessFailBanner';
+import FinancialImpact from './ui/FinancialImpact';
 import { CompliancePage } from './ui/ProjectPages';
 import type { GradingReport } from './render3d/gradingReport';
 import type { UtilitiesPlan } from './render3d/utilitiesPlan';
@@ -234,5 +236,93 @@ describe('a plan with no street access never reads "all pass"', () => {
     expect(screen.getByTestId('grading-checks-section').querySelector('h4')?.textContent).toBe('Design checks · all 2 grading checks pass');
     expect(screen.queryByTestId('grading-plan-fails')).toBeNull();
     expect(complianceFindings({ ...complianceBase, checks: clean }).find(f => f.key === 'checks')).toMatchObject({ status: 'met', finding: 'All 8 checks pass' });
+  });
+});
+
+// LIVE-1, last part (site audit 12-10): 5525 Mt View Rd kept a layout with 44 stalls and no drive to the street, and
+// priced it at $9.50M. The plan is still priced; the checks fail on every tab and Financials says so over its figures.
+describe('a kept plan with no drive to the street is flagged on Financials', () => {
+  const noop = () => {};
+  const impact = { state: { status: 'idle' as const }, baseline: { status: 'none' as const, why: 'no saved version' }, baselineMeta: null, drawnUnits: 32, revision: 'r1', openChecks: 2,
+    collapsed: false, onToggle: noop, onPrice: noop, onOpenProforma: noop, onViewChecks: noop };
+
+  it('the flag names the failing check with its numbers, in feet, and says the figures price the plan as drawn', () => {
+    expect(accessFlag(mtView)).toMatchObject({
+      line: 'Street access: the drive stops 14 ft short of the street (a drawn drive to the street). The costs and returns price the plan as drawn; they hold only once the plan has a way to the street.',
+      short: 'Fails its access check (the drive stops 14 ft short of the street)',
+    });
+    expect(accessFlag(heiman)?.short).toBe('Fails its access check (none on record)');
+  });
+
+  it('stalls no car can reach are flagged the same way, by the parking check', () => {
+    const stranded = planChecks({
+      access: accessFinding({ frontage: null, engineAccess: { type: 'public_street', message: null }, flags: [], drives: { curb: true, bays: 4, served: 0, drives: 2, stallsServed: 0, stallsStriped: 44, evaluated: true } }),
+      parking: { evaluated: true, bays: 4, served: 0, stallsServed: 0, stallsStriped: 44 },
+    });
+    expect(accessFlag(stranded)?.line).toMatch(/^Parking a car can reach: 0 of 44 stalls reached from the street \(every stall on a drive to the street\)\./);
+  });
+
+  it('a plan with access, or with access only unverified or some bays stranded, is not flagged', () => {
+    expect(accessFlag(blockOnly)).toBeNull();
+    expect(accessFlag(null)).toBeNull();
+    const unverified = planChecks({ access: accessFinding({ frontage: null, engineAccess: null, flags: ['frontage_geometry_is_placeholder_until_road_edge_upgrade'], drives: null }) });
+    expect(accessFlag(unverified)).toBeNull();
+    const someReached = planChecks({ access: onStreet, parking: { evaluated: true, bays: 4, served: 3, stallsServed: 33, stallsStriped: 44 } });
+    expect(someReached.failed.map(c => c.id)).toEqual(['parking.reachable']);
+    expect(accessFlag(someReached)).toBeNull();
+  });
+
+  it('the banner over every pro forma: shown for the plan with no drive, absent for a plan a street reaches', () => {
+    let opened = 0;
+    const { rerender } = render(<AccessFailBanner checks={mtView} onView={() => { opened += 1; }} />);
+    const banner = screen.getByTestId('access-fail-banner');
+    expect(banner.getAttribute('role')).toBe('alert');
+    expect(banner.getAttribute('data-check')).toBe('access.street');
+    expect(banner.textContent).toContain('This plan fails its access check. Street access: the drive stops 14 ft short of the street');
+    screen.getByTestId('access-fail-view').click();
+    expect(opened).toBe(1);
+    rerender(<AccessFailBanner checks={blockOnly} />);
+    expect(screen.queryByTestId('access-fail-banner')).toBeNull();
+  });
+
+  it('the Financial impact card beside the plan carries the same flag', () => {
+    const { rerender } = render(<FinancialImpact {...impact} checks={mtView} />);
+    expect(screen.getByTestId('financial-impact').textContent).toContain('This plan fails its access check. Street access: the drive stops 14 ft short of the street');
+    rerender(<FinancialImpact {...impact} checks={blockOnly} />);
+    expect(screen.queryByTestId('access-fail-banner')).toBeNull();
+  });
+});
+
+// Live finding 12-10 (NEW-2): the engine reads no street access on a parcel where the parcel map shows street frontage
+// and a street the plan draws meets it. Two readings that disagree are a reading to check, not a failed check.
+describe('an access reading in conflict is not a failed check', () => {
+  const frontage = { parcel_ogc_fid: 1, landlocked: false, n_segments: 1, total_frontage_ft: 400,
+    primary: { length_ft: 400, bearing_deg: 90, midpoint_2274: [1731153, 669193] as [number, number], geom_2274: { type: 'LineString', coordinates: [[1731058.6, 669370.7], [1731247.6, 669016.7]] } } };
+  const none = { type: 'none', message: 'no boundary on a mapped street' };
+  const conflict = planChecks({ engine: heimanEngine, access: accessFinding({ frontage, engineAccess: none, flags: [], drives: null, streetOnFrontage: true }), site: graded });
+
+  it('street access is listed with no verdict, says what disagrees, and leaves the block failure as the only failing check', () => {
+    const row = conflict.checks.find(c => c.id === 'access.street')!;
+    expect(row).toMatchObject({ status: 'none', result: 'readings disagree: the engine reads none; the parcel map shows 400 ft of street frontage and the plan\'s street meets it' });
+    expect(conflict.failed.map(c => c.id)).toEqual(['block.length']);
+    expect(conflict.noAccess).toBeNull();
+    expect(checksCount(conflict)).toBe('1 of 8 checks fail');
+    expect(accessFlag(conflict)).toBeNull();
+  });
+
+  it('the same parcel and engine reading with no plan street on the frontage still fails street access', () => {
+    const still = planChecks({ engine: heimanEngine, access: accessFinding({ frontage, engineAccess: none, flags: [], drives: null, streetOnFrontage: false }), site: graded });
+    expect(still.failed.map(c => c.id)).toEqual(['access.street', 'block.length']);
+    expect(still.checks.find(c => c.id === 'access.street')!.result).toBe('none on record');
+  });
+
+  it('the Grading header may say its own checks pass, and the conflict is not listed as a failure under it', () => {
+    render(<GradingPanel state={{ status: 'done', report: gradingReport }} planChecks={conflict} />);
+    expect(screen.getByTestId('grading-checks-section').querySelector('h4')?.textContent).toBe('Design checks · all 2 grading checks pass');
+    expect(screen.getByTestId('grading-plan-fails').textContent).not.toContain('Street access');
+  });
+
+  it('the headline constant is the one the list reads', () => {
+    expect(accessFinding({ frontage, engineAccess: none, flags: [], drives: null, streetOnFrontage: true })?.headline).toBe(ACCESS_READING_CONFLICT);
   });
 });
