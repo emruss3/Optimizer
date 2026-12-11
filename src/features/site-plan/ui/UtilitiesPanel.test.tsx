@@ -40,4 +40,14 @@ describe('the Utilities view', () => {
     render(<UtilitiesPanel state={{ status: 'error', reason: 'terrain data is unavailable for this parcel' }} />);
     expect(screen.getByTestId('utilities-error').textContent).toMatch(/terrain data is unavailable/);
   });
+
+  // LIVE-5: a check with nothing measured is "Not evaluated", never Pass
+  it('labels a not-evaluated utilities check, and the section header does not say all pass on zeros', () => {
+    const empty = utilitiesPlan({ profiles: [street], streets: [[[0, -5], [100, -5], [100, 5], [0, 5]]], zeroFt: 500, homes: [] });
+    render(<UtilitiesPanel state={{ status: 'done', report, plan: empty, rates: null }} />);
+    const gravity = screen.getByTestId('utilities-checks').querySelector('[data-check="sewer.gravity"]')!;
+    expect(gravity.getAttribute('data-pass')).toBeNull();
+    expect(gravity.textContent).toMatch(/Not evaluated/i);
+    expect(screen.getByTestId('utilities-checks-section').textContent).not.toMatch(/all \d+ utilities checks pass/i);
+  });
 });

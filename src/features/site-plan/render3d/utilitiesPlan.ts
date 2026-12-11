@@ -104,7 +104,7 @@ export interface UtilitiesPlan {
     buildingSewerLf?: number;
     /** of the water main LF: domestic services of 2 in and over and the fire lines (priced as main) */
     largeWaterServiceLf?: number; fireLineLf?: number };
-  checks: Array<{ id: string; label: string; value: string; limit: string; pass: boolean; detail?: string }>;
+  checks: Array<{ id: string; label: string; value: string; limit: string; pass: boolean; notEvaluated?: boolean; detail?: string }>;
   /** the streets whose profile dips inside the site: a gravity main through a dip runs uphill unless deepened or pumped */
   sags: Array<{ street: string; at: P; depthFt: number }>;
   /** the existing public streets the homes tie into, where the public mains run (not taken off: they are there) */
@@ -516,15 +516,28 @@ export function utilitiesPlan(input: UtilitiesInput): UtilitiesPlan {
     const c = h.ring.reduce<P>((t, p) => [t[0] + p[0] / h.ring.length, t[1] + p[1] / h.ring.length], [0, 0]);
     return Math.max(m, hydrants.reduce((d, q) => Math.min(d, len(q, c)), Infinity));
   }, 0);
+  // LIVE-5: a check with nothing to measure is "not evaluated", never a pass (0 of 0 / no streets).
+  const gravityUnevaluated = laterals.length === 0;
+  const hydrantUnevaluated = servedNew.length === 0;
+  const stormUnevaluated = !trunks.length;
   const checks: UtilitiesPlan['checks'] = [
-    { id: 'sewer.gravity', label: 'Homes that drain to the sewer by gravity', value: `${laterals.length - pumped.length} of ${laterals.length}`, limit: `drain ${HOUSE_DRAIN_FT} ft below the floor at 1/4 in per ft to a main ${SEWER_DEPTH_FT} ft deep or deeper, falling ${SEWER_MIN_SLOPE * 100}% to its outlet`, pass: pumped.length === 0,
+    { id: 'sewer.gravity', label: 'Homes that drain to the sewer by gravity',
+      value: gravityUnevaluated ? 'No laterals measured' : `${laterals.length - pumped.length} of ${laterals.length}`,
+      limit: `drain ${HOUSE_DRAIN_FT} ft below the floor at 1/4 in per ft to a main ${SEWER_DEPTH_FT} ft deep or deeper, falling ${SEWER_MIN_SLOPE * 100}% to its outlet`,
+      pass: !gravityUnevaluated && pumped.length === 0, ...(gravityUnevaluated ? { notEvaluated: true } : {}),
       ...(pumped.length ? { detail: `${pumped.map(s => s.label).join(', ')}: a grinder pump, a deeper main or a higher floor` } : {}) },
     { id: 'sewer.sags', label: 'Street dips the sewer crosses', value: sags.length ? `${sags.length} (deepest ${Math.max(...sags.map(s => s.depthFt))} ft): main deepened, ${deepestMainFt} ft at most` : 'none',
       limit: `the main falls ${SEWER_MIN_SLOPE * 100}% or more, no deeper than ${SEWER_MAX_DEPTH_FT} ft`, pass: deepestMainFt <= SEWER_MAX_DEPTH_FT,
       ...(sags.length ? { detail: deepestMainFt <= SEWER_MAX_DEPTH_FT ? `the main runs deeper through the dip, down to ${deepestMainFt} ft under the street` : `the main would run ${deepestMainFt} ft deep: a pump station or another route` } : {}) },
-    { id: 'storm.outfall', label: 'Storm outfall', value: outfall ? `to the pond, ${Math.round(lineLength(outfall) / FT)} ft` : trunks.length ? 'no pond on the plan' : 'no streets', limit: 'a detention pond or a public storm sewer', pass: !!outfall || !trunks.length,
+    { id: 'storm.outfall', label: 'Storm outfall',
+      value: outfall ? `to the pond, ${Math.round(lineLength(outfall) / FT)} ft` : trunks.length ? 'no pond on the plan' : 'no streets',
+      limit: 'a detention pond or a public storm sewer',
+      pass: !stormUnevaluated && (!!outfall || !trunks.length), ...(stormUnevaluated ? { notEvaluated: true } : {}),
       ...(!outfall && trunks.length ? { detail: 'the street drainage needs somewhere to go: a detention pond or a connection to the public system' } : {}) },
-    { id: 'water.hydrants', label: 'Farthest home from a hydrant', value: servedNew.length && Number.isFinite(farthest) ? `${Math.round(farthest / FT)} ft` : input.homes.length ? 'on the public street (hydrants not on record)' : 'no homes', limit: `${rules.hydrantSpacingFt} ft`, pass: !servedNew.length || farthest / FT <= rules.hydrantSpacingFt },
+    { id: 'water.hydrants', label: 'Farthest home from a hydrant',
+      value: servedNew.length && Number.isFinite(farthest) ? `${Math.round(farthest / FT)} ft` : input.homes.length ? 'on the public street (hydrants not on record)' : 'no homes',
+      limit: `${rules.hydrantSpacingFt} ft`,
+      pass: !hydrantUnevaluated && farthest / FT <= rules.hydrantSpacingFt, ...(hydrantUnevaluated ? { notEvaluated: true } : {}) },
     ...(onExisting.size ? [{ id: 'sewer.existing', label: 'Homes on the existing public mains', value: `${onExisting.size} of ${input.homes.length}`, limit: 'confirm the main depth and capacity with Metro Water Services', pass: true }] : []),
     ...(parkingBasins ? [{ id: 'storm.parking', label: 'Parking lot drainage', value: `${parkingBasins} catch basins${parkingOutlet ? `, ${ft(parkingRuns.reduce((t, l) => t + lineLength(l), 0))} ft of pipe to ${parkingOutlet}` : ', no outlet on the plan'}`,
       limit: `about one basin per ${(rules.parkingSfPerInlet ?? DEFAULT_RULES.parkingSfPerInlet!).toLocaleString()} SF of parking`, pass: !!parkingOutlet,

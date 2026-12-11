@@ -109,7 +109,7 @@ import {
   applyStockDesignToHouses,
   designsForParcel,
 } from './housing';
-import { fetchThV3Plan, forgetThV3Plan, guestParkingLine, thV3ToElements, type ThV3Summary } from './api/thV3Plan';
+import { fetchThV3Plan, forgetThV3Plan, guestParkingLine, thBuiltSf, thV3ToElements, type ThV3Summary } from './api/thV3Plan';
 import { chooseLayout, isFloodSkip, type LayoutKind } from './api/layoutChoice';
 import { LayoutChoicePanel } from './ui/LayoutChoicePanel';
 import { line2274To3857 } from './api/parcelTopo';
@@ -980,7 +980,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setIsGeneratingLots(false);
     planModeRef.current = snapshot?.sf || snapshot?.th || residentialHomes(next).length ? 'sf' : null;
     setSavedRenderPlan({ id: plan.id, parcel: plan.parcel_id, revision: planRevision(next, savedSchedule(plan.metrics)) });
-    setPlanOutput(next, plan.metrics ?? null);
+    // LIVE-5: a saved townhome plan that still carries totalBuiltSF 0 gets the footprint × stories figure.
+    const loaded = plan.metrics ?? null;
+    const th = snapshot?.th ?? null;
+    const metricsOut = loaded && th && !(loaded.totalBuiltSF > 0) && thBuiltSf(th) > 0
+      ? { ...loaded, totalBuiltSF: thBuiltSf(th) }
+      : loaded;
+    setPlanOutput(next, metricsOut);
     setViolations(plan.violations ?? []);
   }, [parcelIdStr, planRequests, setPlanOutput, markDraft]);
 
@@ -2969,9 +2975,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     }
     const base = elementsRef.current.filter(el => !isSfPlanElement(el) && !isMfPlanElement(el));
     // KPI strip: homes and land, the engine's counts verbatim; its failed
-    // required tests are the warnings. No GSF: the engine plans footprints.
+    // required tests are the warnings. Built SF is homes × footprint × the three
+    // stories the massing assumes (LIVE-5); the engine plans footprints only.
     const thMetrics = {
-      totalBuiltSF: 0, siteCoveragePct: 0, achievedFAR: 0, parkingRatio: 0,
+      totalBuiltSF: thBuiltSf(summary), siteCoveragePct: 0, achievedFAR: 0, parkingRatio: 0,
       openSpacePct: summary.usableOpenPct ?? 0,
       totalUnits: summary.homes,
       unitMixSummary: `${summary.homes} townhomes${summary.unitWFt != null && summary.unitDFt != null ? ` · ${summary.unitWFt}×${summary.unitDFt} ft` : ''}`,

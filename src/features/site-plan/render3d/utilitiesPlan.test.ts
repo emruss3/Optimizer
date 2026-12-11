@@ -92,7 +92,7 @@ describe('the utilities plan', () => {
     expect(p.sewer.laterals[0]!.gravity).toBeNull();
     expect(p.water.services[0]!.lengthFt).toBeCloseTo(10 / FT, 0);
     expect(p.quantities.sewerMainLf).toBe(0);
-    expect(p.checks.find(c => c.id === 'water.hydrants')!.pass).toBe(true);
+    expect(p.checks.find(c => c.id === 'water.hydrants')).toMatchObject({ notEvaluated: true, pass: false });
     expect(p.checks.find(c => c.id === 'sewer.existing')!.value).toBe('1 of 1');
     // the public street it ties into is on the sheet: with no new street there was nothing else to draw (2622 W Heiman)
     expect(p.existingMains).toEqual([[[-20, -50], [-20, 50]]]);
@@ -229,7 +229,7 @@ describe('mains along an alley, on a plan with no designed street (site audit 12
     expect(bare.storm.trunks).toHaveLength(0);
     expect(bare.quantities.inlets).toBe(0);
     expect(bare.quantities.lights).toBe(0);
-    expect(bare.checks.find(c => c.id === 'storm.outfall')!.pass).toBe(true);
+    expect(bare.checks.find(c => c.id === 'storm.outfall')).toMatchObject({ notEvaluated: true, pass: false, value: 'no streets' });
     // the alley's own basins and poles come from the paved-court rule, once
     expect(plan.quantities.inlets).toBeGreaterThan(0);
     expect(plan.quantities.lights).toBeGreaterThan(0);
@@ -254,5 +254,23 @@ describe('mains along an alley, on a plan with no designed street (site audit 12
     const base = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [house('above', 40, 15, 4.5)] });
     const withRuns = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [house('above', 40, 15, 4.5)], corridors: [run('alley:run0', 0, 120), tie] });
     expect(withRuns).toEqual(base);
+  });
+
+  // site audit 12-10, LIVE-5: "0 of 0" / no homes must not read as a pass
+  it('marks gravity and hydrant checks not evaluated when there are no homes to measure', () => {
+    const empty = utilitiesPlan({ profiles: [street], streets: [pavement], zeroFt: 500, homes: [] });
+    expect(empty.checks.find(c => c.id === 'sewer.gravity')).toMatchObject({
+      notEvaluated: true, pass: false, value: 'No laterals measured',
+    });
+    expect(empty.checks.find(c => c.id === 'water.hydrants')).toMatchObject({
+      notEvaluated: true, pass: false, value: 'no homes',
+    });
+  });
+
+  it('marks storm outfall not evaluated when the plan has no street drainage', () => {
+    const none = utilitiesPlan({ profiles: [], streets: [], zeroFt: 500, homes: [] });
+    expect(none.checks.find(c => c.id === 'storm.outfall')).toMatchObject({
+      notEvaluated: true, pass: false, value: 'no streets',
+    });
   });
 });
