@@ -1,6 +1,6 @@
 -- GRD-6 engine half (townhome mews walks), applied to live Supabase 2026-12-11 by the Claude parking thread.
--- Owner approval: "Yes" (engine halves to this side, 2026-12-11 22:51 UTC). Behind ai_config th_walks.live = false.
--- Switching it on waits for the owner.
+-- Owner approval: "Yes" (engine halves to this side, 2026-12-11 22:51 UTC). Built behind ai_config th_walks.live = false;
+-- the owner chose "Switch it on now" and it was switched ON at 23:05 UTC.
 --
 -- What it does: when th_walks.live is true (or the session sets th_walks.live = on), the townhome app answer
 -- (fn_generate_th_site_plan_v3_app and fn_generate_th_site_plan_v3_app_opt) gains

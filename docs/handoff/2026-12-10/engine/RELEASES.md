@@ -174,3 +174,10 @@ anon: 2622 W Heiman 44 of 44 doors reach a hard surface, 4 of 4 mews walks tied,
 Tests: `select * from training.fn_test_th_walks()` 21 of 21 pass on 451 Ponder, 468 Ponder and 2622 W Heiman.
 Note: release `max_buildout_garage_option_off_2026-12-11` (22:59 UTC, another session) captured an earlier draft of
 `fn_th_v3_walks`; this release supersedes it.
+
+### 2026-12-11 23:05 UTC: th_walks.live switched ON (owner decision)
+
+Owner chose "Switch it on now" on the decision card. `training.ai_config th_walks.live` = true; no function changed
+(drift 0, release `th_walks_off_2026-12-11` still current). Checked as anon with a 20 s limit and no session override:
+451 Ponder app answer carries walks, 58 of 58 doors reach a hard surface, 0 garages facing no drive, 58 homes.
+To switch off: `update training.ai_config set value = jsonb_set(value, '{live}', 'false') where key = 'th_walks';`
