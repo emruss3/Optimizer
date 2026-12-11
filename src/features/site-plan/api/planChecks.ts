@@ -10,7 +10,7 @@
  * every row is read from state the planner already holds. The Grading and Utilities views keep their own design
  * checks; what their headers may say of them is decided here (sectionVerdict).
  */
-import { NO_DRIVE_TO_STREET, NO_STREET_ACCESS, PARKING_NOT_REACHABLE } from './accessFinding';
+import { ACCESS_READING_CONFLICT, NO_DRIVE_TO_STREET, NO_STREET_ACCESS, PARKING_NOT_REACHABLE } from './accessFinding';
 
 export type CheckStatus = 'fail' | 'pass' | 'none';
 export type CheckGroup = 'engine' | 'access' | 'grading' | 'utilities';
@@ -144,6 +144,12 @@ function accessCheck(access: NonNullable<PlanChecksInput['access']>, gapFt: numb
   // a drive meets the street edge and bays are stranded behind it: the failure is the parking check's, and the access
   // is not called a pass on the strength of a stub
   if (access.headline === PARKING_NOT_REACHABLE) return { ...base, status: 'none', result: 'a drive meets the street; parking bays are not joined to it', standard: '', detail: access.why };
+  // the engine reads none where the parcel map shows frontage the plan's street meets: two readings that disagree are
+  // a reading to check, not a failed check (live finding 12-10, NEW-2)
+  if (access.headline === ACCESS_READING_CONFLICT) {
+    const shown = access.frontageLabel ? `${access.frontageLabel.replace(/^Street frontage · /, '')} of street frontage` : 'street frontage';
+    return { ...base, status: 'none', result: `readings disagree: the engine reads none; the parcel map shows ${shown} and the plan's street meets it`, standard: '', detail: access.why };
+  }
   if (access.state === 'verified') return { ...base, status: 'pass', result: access.frontageLabel ? access.frontageLabel.replace(/^Street frontage · /, '').concat(' of street frontage') : 'a street on the boundary', standard: '', detail: access.why };
   // a private lane, or a street edge that is an estimate: to verify, neither a pass nor a failure
   const open = access.headline.replace(/^Street access /, '');
@@ -230,6 +236,23 @@ export function failingLine(list: PlanChecks, show = 2): string {
 export function checksCount(list: PlanChecks): string {
   if (list.failed.length) return list.graded === 1 ? 'The 1 check fails' : `${list.failed.length} of ${list.graded} checks fail`;
   return list.graded === 1 ? 'The 1 check passes' : list.graded ? `All ${list.graded} checks pass` : 'No check has a verdict yet';
+}
+
+/**
+ * What the money surfaces say of a plan that fails its access check (site audit 12-10, LIVE-1: 5525 Mt View Rd priced a
+ * layout with 44 stalls and no drive to the street at $9.50M, and nothing on Financials said so). The plan is still
+ * priced and no home is dropped: the figures are flagged, by the failing check's own name and numbers, until the plan
+ * has a way to the street. Null when the plan has access, or its access is only unverified.
+ * `line` is the banner's sentence; `short` goes on the pro forma's plan line and into the workbook.
+ */
+export function accessFlag(list: PlanChecks | null | undefined): { check: PlanCheck; line: string; short: string } | null {
+  const check = list?.noAccess ?? null;
+  if (!check) return null;
+  return {
+    check,
+    line: `${checkLine(check)}. The costs and returns price the plan as drawn; they hold only once the plan has a way to the street.`,
+    short: `Fails its access check (${check.result})`,
+  };
 }
 
 /**

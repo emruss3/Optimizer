@@ -89,6 +89,12 @@ vi.mock('../../engine/validatePlan', async importOriginal => {
         : real.validatePlanElements(els),
   };
 });
+// the parcel map's frontage reading is a network call: none unless a test gives one
+const frontageMock = vi.fn<(fid: number) => Promise<Record<string, unknown> | null>>(async () => null);
+vi.mock('./api/parcelFrontage', async importOriginal => ({
+  ...(await importOriginal<typeof import('./api/parcelFrontage')>()),
+  fetchParcelFrontage: (fid: number) => frontageMock(fid),
+}));
 vi.mock('./api/planPattern', async importOriginal => ({
   ...(await importOriginal<typeof import('./api/planPattern')>()),
   fetchPlanPattern: async () => null,
@@ -344,6 +350,7 @@ beforeEach(() => {
   sfV1CandMock.mockResolvedValue({ data: null, error: 'not in this test' });
   sfV1SiteMock.mockResolvedValue(null);
   sfV1DeepMock.mockReset().mockResolvedValue({ data: null, timedOut: false });
+  frontageMock.mockReset().mockResolvedValue(null);
   thV3Mock.mockResolvedValue({ data: null, error: 'not in this test' });
   compileMock.mockImplementation(() => new Promise(() => undefined)); // pending unless a test says otherwise
 });
@@ -637,6 +644,80 @@ describe('SiteWorkspace: the competition\'s best goes on the sheet when the defa
     expect((sfV1PlanMock.mock.calls[1] as unknown[])[1]).toEqual({ pattern: 'drive' });
     // a pattern choice is not an override
     await waitFor(() => expect(screen.getByTestId('sfv1-basis').textContent).toBe('By right'));
+  });
+
+  it('the street access notice is a strip above the view, not a card over the drawing (live finding 12-10, 2400 W Heiman St)', async () => {
+    setup({
+      status: 'done', best_requested: 'loop', best_lots: 4, best_buildable: true, verdict: 'buildable as drawn', best_code_fails: [],
+      candidates: [{ requested: 'loop', pattern: 'loop', status: 'done', lots: 4, fails: [] }],
+      best: { status: 'done', lots: 4, pattern: 'loop', basis: 'by_right', fails: [] },
+    });
+    sfV1PlanMock.mockResolvedValue({
+      status: 'done', lots: 4, pattern: 'loop', basis: 'by_right', fails: [], ogc_fid: 669046,
+      access: { type: 'none', message: 'no boundary on a mapped street, no unparcelled right-of-way beside it and no mapped lane reaching it', street_ft: 0 },
+    });
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS40' } as never} />);
+    const strip = await screen.findByTestId('landlocked-banner');
+    expect(strip.getAttribute('data-access-type')).toBe('none');
+    const card = screen.getByTestId('access-card');
+    expect(card.getAttribute('role')).toBe('status');
+    expect(card.textContent).toContain('No street access on record');
+    // in the notice stack: a child of the planner column, in the flow, ahead of the drawing
+    const planner = screen.getByTestId('planner-tab');
+    expect(strip.parentElement).toBe(planner);
+    for (let n: HTMLElement | null = card; n && n !== planner; n = n.parentElement) {
+      expect(n.className).not.toMatch(/\b(absolute|fixed)\b/);
+    }
+    const drawing = screen.getByTestId('planner-shell');
+    expect(strip.compareDocumentPosition(drawing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(strip.contains(drawing)).toBe(false);
+    expect(card.className).not.toMatch(/max-w-md|shadow/);
+    // the reason and what clears it open in place
+    fireEvent.click(screen.getByTestId('access-card-toggle'));
+    expect(screen.getByTestId('access-card-detail').textContent).toContain('no boundary on a mapped street');
+  });
+
+  it('engine "none" beside mapped frontage that the plan\'s street meets: the strip says the readings disagree, and no check fails for it (live finding 12-10)', async () => {
+    setup({
+      status: 'done', best_requested: 'loop', best_lots: 4, best_buildable: true, verdict: 'buildable as drawn', best_code_fails: [],
+      candidates: [{ requested: 'loop', pattern: 'loop', status: 'done', lots: 4, fails: [] }],
+      best: { status: 'done', lots: 4, pattern: 'loop', basis: 'by_right', fails: [] },
+    });
+    // the parcel map: 400 ft of street frontage along y = 670000 (state plane feet)
+    frontageMock.mockResolvedValue({
+      parcel_ogc_fid: 669046, landlocked: false, n_segments: 1, total_frontage_ft: 400,
+      primary: { length_ft: 400, bearing_deg: 90, midpoint_2274: [1727100, 670000], geom_2274: { type: 'LineString', coordinates: [[1726900, 670000], [1727300, 670000]] } },
+    });
+    const none = { type: 'none', message: 'no boundary on a mapped street', street_ft: 0 };
+    const lots = 'MULTIPOLYGON(((1727060 670020,1727200 670020,1727200 670120,1727060 670120,1727060 670020)))';
+    // first a plan whose street stops 200 ft inside the parcel: the engine's reading stands
+    sfV1PlanMock.mockResolvedValue({
+      status: 'done', lots: 1, pattern: 'loop', basis: 'by_right', fails: [], tests: {}, ogc_fid: 669046, access: none, lots_wkt: lots,
+      row_wkt: 'POLYGON((1727000 670200,1727050 670200,1727050 670500,1727000 670500,1727000 670200))',
+    });
+    const first = render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS40' } as never} />);
+    await waitFor(() => expect(screen.getByTestId('sfv1-lots').textContent).toBe('1 lot'));
+    await waitFor(() => expect(screen.getByTestId('access-card').textContent).toContain('No street access on record'));
+    expect(screen.getByTestId('access-card').getAttribute('data-access-state')).toBe('needs_verification');
+    first.unmount();
+
+    // the same parcel and reading, with the plan's right-of-way carried to that frontage
+    sfV1PlanMock.mockResolvedValue({
+      status: 'done', lots: 1, pattern: 'loop', basis: 'by_right', fails: [], tests: {}, ogc_fid: 669046, access: none, lots_wkt: lots,
+      row_wkt: 'POLYGON((1727000 670000,1727050 670000,1727050 670500,1727000 670500,1727000 670000))',
+    });
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS40' } as never} />);
+    await waitFor(() => expect(screen.getByTestId('access-card').getAttribute('data-access-state')).toBe('conflict'));
+    const card = screen.getByTestId('access-card');
+    expect(card.textContent).toContain('The engine reads no street access, but the parcel map shows 400 ft of street frontage and the plan draws a street to it. The access reading needs checking.');
+    expect(card.textContent).not.toContain('No street access on record');
+    expect(screen.getByTestId('landlocked-banner').getAttribute('data-access-type')).toBe('none');
+    // the frontage in question can still be shown on the drawing
+    expect(screen.getByTestId('access-show-frontage')).toBeTruthy();
+    // a reading to check is not a failed check
+    fireEvent.click(screen.getByTestId('dock-tab-flags'));
+    expect(screen.getAllByTestId('plan-check').filter(n => n.getAttribute('data-status') === 'fail').map(n => n.getAttribute('data-check'))).not.toContain('access.street');
+    expect(screen.getByTestId('plan-checks-none').textContent).toContain('readings disagree: the engine reads none; the parcel map shows 400 ft of street frontage and the plan\'s street meets it');
   });
 
   it('a search ended by the fill scenario, which starts none of its own, no longer reads as searching (site audit 12-10, tie-out 9)', async () => {

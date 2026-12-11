@@ -151,7 +151,7 @@ import { fetchMassingProgram, type MassingProgram } from './api/massingProgram';
 import { recordPlannerFeedback } from './api/plannerFeedback';
 import ContextLineage, { resolveContextApplication, contextStateLabel, type PlanLineage } from './ui/ContextLineage';
 import { PlanBasisDisclosure, type BasisTone } from './ui/PlanBasisDisclosure';
-import { accessBreak, collectDrives, formatGapFt, mfAccessSummary, ringOf } from './api/mfAccess';
+import { accessBreak, collectDrives, formatGapFt, mfAccessSummary, planStreetMeets, ringOf } from './api/mfAccess';
 import { stallTakeoff, surfaceBayChecks } from './api/stallTakeoff';
 import { surfaceParkingEvidence } from './api/surfaceParkingEvidence';
 import SchemesRail, { schemeNames } from './ui/SchemesRail';
@@ -165,11 +165,12 @@ import AuthChip from '../../components/AuthChip';
 import { SIGN_IN_REQUIRED_MSG } from '../../lib/sitePlanStorage';
 import PlanActions, { type PlanChange, type PlanSummary } from './ui/PlanActions';
 import AccessCard from './ui/AccessCard';
+import AccessFailBanner from './ui/AccessFailBanner';
 import { buildStackParking, firstParkingLevelId } from './render3d/buildingStack';
 import { garageLevelCounts } from './scene/garageLevels';
 import { plannerEscape, leavingAsksFirst, SELF_CLOSING_ON_ESCAPE, type EscapeLayer } from './ui/plannerEscape';
 import type { GarageReviewModel } from './render3d/garageReview';
-import { accessFinding, frontageLinesInPlanFrame, NO_DRIVE_TO_STREET, PARKING_NOT_REACHABLE, reconcileBasisAccess } from './api/accessFinding';
+import { accessFinding, frontageLinesInPlanFrame, ACCESS_READING_CONFLICT, NO_DRIVE_TO_STREET, PARKING_NOT_REACHABLE, reconcileBasisAccess } from './api/accessFinding';
 import { layoutDecisionFacts, resolveExhibitProduct } from './api/exhibitSchedule';
 import { createRequestGeneration } from './api/requestGeneration';
 import { loadSchemeDrawing } from './api/schemeDrawing';
@@ -191,7 +192,7 @@ import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
 import { baselineGap, pricingKey, readBaseline, sameSheet, writeBaseline, type FinancialsSheet, type ImpactBaseline } from './api/financialImpact';
 import { complianceFindings } from './api/complianceSummary';
-import { planChecks } from './api/planChecks';
+import { accessFlag, planChecks } from './api/planChecks';
 import { renderSitePlanSheet, sheetLayout } from './scene/sheetSvg';
 import type { ExportChoice } from './ui/ExportMenu';
 import { currentEntry, isChunkLoadError, loadChunk } from '../../lib/staleBuild';
@@ -4032,7 +4033,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const sfEngineLine = sfEngineFeedback && sfEngineFeedback.fid === contextOgcFid ? engineFeedbackLine(sfEngineFeedback.fb, sfV1Shown) : null;
   const engineAccess = sfV1Summary?.access ?? (sfV1Competition?.state === 'done' ? sfV1Competition.data?.access ?? null : null);
   const noStreetAccess = engineAccess ? isNoStreetAccess(engineAccess) : frontage?.landlocked === true;
-  const accessNote = accessBanner(engineAccess, frontage?.landlocked === true);
   // The layout choice on multifamily land: what the sheet shows, and which side the default is.
   const townhomeGeometryOnSheet = displayElements.some(e => e.id.startsWith('thv3-home-'));
   const thV3OnSheet = !!thV3Summary && townhomeGeometryOnSheet;
@@ -5112,9 +5112,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       engineAccess,
       flags: accessFlags,
       drives: displayElements.some(e => e.id.startsWith('mfgen-')) ? mfAccess : null,
+      // the engine reads no street: does a street the plan draws meet the frontage the parcel map shows?
+      streetOnFrontage: engineAccess?.type === 'none' && planStreetMeets(displayElements, frontageLinesInPlanFrame(frontage)[0]),
     }),
     [frontage, engineAccess, accessFlags, displayElements, mfAccess],
   );
+  // the engine's "none" beside mapped frontage the plan's street meets: two readings that disagree (NEW-2). The sheet
+  // says so, the curb cut stays drawn, and the lots are not called landlocked on it.
+  const accessConflict = access?.headline === ACCESS_READING_CONFLICT;
+  const accessNote = accessBanner(engineAccess, frontage?.landlocked === true, accessConflict && frontage ? { frontageFt: frontage.total_frontage_ft } : null);
   const [showFrontage, setShowFrontage] = useState(false);
   // Where the route breaks (no curb, or stranded bays): the same two points mark
   // it on the plan and in the 3D review; gapFt is ground feet via scene.frame.
@@ -5936,7 +5942,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               : draftMode || compileBlocked
                 ? 'Exports are only produced from context-verified plans'
                 : null;
-  const financialPlanLine = [costLedgerReview.length ? 'Internal underwriting · budget basis needs review' : null, pricingCaveat, pricingReceipt && `Pricing ${pricingReceipt}`, planRevisionForPricing ? `revision ${planRevisionForPricing}` : null,
+  const financialPlanLine = [costLedgerReview.length ? 'Internal underwriting · budget basis needs review' : null, accessFlag(planCheckList)?.short ?? null, pricingCaveat, pricingReceipt && `Pricing ${pricingReceipt}`, planRevisionForPricing ? `revision ${planRevisionForPricing}` : null,
     rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null;
   const exportChoices: ExportChoice[] = [
             ...(!classicDrawing
@@ -6729,6 +6735,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         {homeCarry.kept > 0 && <span>Kept {homeCarry.kept} home choice{homeCarry.kept === 1 ? '' : 's'} on the new plan. </span>}
         {homeCarry.lost.map(l => <span key={l.lotLabel + l.designId} className="block">Not kept on this plan: {l.designId.replace(/^abhp:/, '')} on {l.lotLabel} — {l.reason}. It comes back on a plan where it fits.</span>)}
       </div>}
+      {/* the street access finding is a strip above the view, with the other notices: it stood over the middle of the 2D
+          plan, the 3D view and the Grading earthwork table, and hid a row of it (live audit 12-10, 2400 W Heiman St) */}
+      {access && !draftMode && (accessNote || access.state !== 'verified') && (
+        <div data-testid="landlocked-banner" data-access-type={engineAccess?.type ?? 'frontage-layer'} title={accessNote?.detail ?? undefined}>
+          <AccessCard finding={accessNote ? { ...access, headline: accessNote.text } : access} highlighted={showFrontage} onHighlight={setShowFrontage} />
+        </div>
+      )}
       {activeHome && <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-y border-emerald-200 bg-emerald-50 px-4 py-1 text-xs text-emerald-950">
         <span><strong>{activeHome.name} · site preview, not applied.</strong> The yield, site checks and underwriting figures describe the base scheme. Rooms are schematic zones (kitchen, baths, HVAC), not full interior design.</span>
         <button type="button" className="underline" onClick={() => setHouseStudy(null)}>Return to base scheme</button></div>}
@@ -6948,7 +6961,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 });
               }}
               holeOverlap={sfV1HoleOverlap}
-              frontageLandlocked={noStreetAccess}
+              frontageLandlocked={noStreetAccess && !accessConflict}
               housing={sidebarHomesSchedule && sidebarHomesSchedule.rows.length > 0
                 ? {
                     parcelId: parcelIdStr,
@@ -7065,11 +7078,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               />
             </div>
           )}
-          {access && !draftMode && (accessNote || access.state === 'needs_verification') && (
-            <div className={`absolute ${viewMode === '3d' ? 'top-28' : 'top-14'} left-1/2 -translate-x-1/2 z-20`} data-testid="landlocked-banner" data-access-type={engineAccess?.type ?? 'frontage-layer'} title={accessNote?.detail ?? undefined}>
-              <AccessCard finding={accessNote ? { ...access, headline: accessNote.text } : access} highlighted={showFrontage} onHighlight={setShowFrontage} />
-            </div>
-          )}
           {draftMode && (
             <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 bg-amber-50 border border-amber-300 text-amber-800 text-xs font-medium rounded-md px-3 py-1.5 shadow-sm">
               <span>Using standard defaults — design context unavailable. Plan is a draft and won't be saved.</span>
@@ -7159,7 +7167,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               <EnterpriseSitePlanner
                 editing={editMode}
                 draftMode={draftMode}
-                suppressCurbCut={noStreetAccess}
+                suppressCurbCut={noStreetAccess && !accessConflict}
                 neighbors={neighbors}
                 topo={showTopo ? topoCanvas : null}
                 grading={showGrading ? gradingLayer : null}
@@ -7310,6 +7318,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 drawnUnits={financialsSheet.units ?? null}
                 revision={scene?.identity.planRevision ?? null}
                 openChecks={openChecksCount}
+                checks={designReady ? planCheckList : null}
                 collapsed={false}
                 onToggle={() => setImpactCollapsed(true)}
                 onPrice={runFinancials}
@@ -7441,7 +7450,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
                 />
               )}
-              {dockTab === 'financials' && (<div><FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
+              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
             </div>
           </div>
@@ -7517,6 +7526,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               render4kConfigured={RENDER_SERVICE_CONFIGURED}
             />
           )}
+          {/* a plan that fails its access check is still priced; every pro forma says so above its figures (LIVE-1) */}
+          {projectTab === 'financials' && designReady && <AccessFailBanner checks={planCheckList} onView={() => setProjectTab('compliance')} />}
           {projectTab === 'financials' && fitPriceControl}
           {projectTab === 'financials' && showDetailedView && restoreLegacy && (
             <button type="button" className="self-start text-sm text-blue-700 underline" onClick={restoreLegacy}>Load earlier parcel assumptions into this design</button>

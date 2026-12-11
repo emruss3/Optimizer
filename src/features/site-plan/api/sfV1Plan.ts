@@ -36,6 +36,7 @@ import { supabase } from '../../../lib/supabase';
 import { wktLines, wktPoint, wktPolygons, wktMemberPolygons } from './wkt';
 import { engineLong, isStatementTimeout } from './engineLong';
 import { engineRpc } from './engineGate';
+import { accessConflictLine } from './accessFinding';
 
 export type SfV1Basis = 'by_right' | 'override';
 
@@ -1437,9 +1438,12 @@ export function isNoStreetAccess(access: SfV1Access | null | undefined): boolean
  * The line over the sheet when no street reaches the parcel. The engine's access reading decides once an
  * answer carries it (g21); the older frontage layer is only the fallback, because it reads any boundary no
  * neighbour shares as a street: 262 Martingale Dr "fronts" 404 ft of railroad there.
+ * `conflict`: the engine reads none, the parcel map shows this much street frontage and a street the plan draws meets
+ * it (accessFinding ACCESS_READING_CONFLICT). The line then says the two readings disagree, not that there is no access.
  */
-export function accessBanner(access: SfV1Access | null | undefined, frontageLandlocked: boolean): { text: string; detail: string | null } | null {
+export function accessBanner(access: SfV1Access | null | undefined, frontageLandlocked: boolean, conflict?: { frontageFt: number } | null): { text: string; detail: string | null } | null {
   if (access) {
+    if (access.type === 'none' && conflict) return { text: accessConflictLine(conflict.frontageFt), detail: access.message };
     if (access.type === 'none') return { text: 'No street access on record — no street, right-of-way or mapped lane on the boundary.', detail: access.message };
     if (access.type === 'private_lane') return { text: 'No public street frontage — reached by a private lane; an access easement to confirm.', detail: access.message };
     return null;

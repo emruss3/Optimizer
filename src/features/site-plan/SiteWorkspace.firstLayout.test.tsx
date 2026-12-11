@@ -184,7 +184,11 @@ vi.mock('./render3d/BuildingStackView', () => ({
   default: () => { if (stackError.current) throw stackError.current; return <div data-testid="test-stack-open" />; },
 }));
 vi.mock('./ui/Massing3D', () => ({ default: () => null }));
-vi.mock('./ui/KpiStrip', () => ({ default: () => null }));
+// the KPI bar itself needs no canvas, but its figures are not under test here: it shows only the failing checks it was handed
+vi.mock('./ui/KpiStrip', () => ({
+  default: (props: { checks?: { failed: Array<{ id: string }> } | null }) =>
+    props.checks ? <div data-testid="test-kpi-failing">{props.checks.failed.map(c => c.id).join(',')}</div> : null,
+}));
 const savedPlansFixture = { plans: [] as SavedSitePlan[], save: vi.fn<(plan: SaveSitePlanInput) => Promise<SavedSitePlan | null>>(async () => null) };
 vi.mock('./ui/ParametersPanel', () => ({
   default: (props: { onGenerate: (n: number) => void; onSavePlan: (name: string) => void; onLoadPlan: (plan: SavedSitePlan) => void }) => (
@@ -428,6 +432,79 @@ describe('SiteWorkspace: the first apartment layout is a placeholder until the e
     expect(moneyMock).toHaveBeenCalledWith(669046, 38430, 40);
     expect(genV2Mock).toHaveBeenCalledTimes(1);
     expect(exportButton().disabled).toBe(false);
+  });
+
+  // LIVE-1, last part: 5525 Mt View Rd kept a layout with 44 stalls and no drive to the street, and priced it at $9.50M
+  it('a kept layout with no drive to the street is priced, fails its access check on every tab, and is flagged on Financials', async () => {
+    // a parcel whose street edge is known, a 44-stall bay and a drive that ends inside the parcel, 130 ft from the nearest line
+    compileMock.mockImplementation(async () => {
+      const ctx = ctxResp('multi_family', 'ctx-mf');
+      (ctx.solver_brief.geometry as { front_edge_is_placeholder: boolean }).front_edge_is_placeholder = false;
+      return ctx;
+    });
+    const lonLat = (x: number, y: number) => [(x / 6378137) * 180 / Math.PI, (2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2) * 180 / Math.PI];
+    const rect4326 = (x1: number, y1: number, x2: number, y2: number) => ({
+      type: 'Polygon', coordinates: [[lonLat(x1, y1), lonLat(x2, y1), lonLat(x2, y2), lonLat(x1, y2), lonLat(x1, y1)]],
+    });
+    const noDrive = (ctxId: string): MfPlanResponse => ({
+      ...serverResp(ctxId),
+      buildings: [{ i: 1, footprint_sqft: 9600, floors: 2, geom: rect4326(1000020, 4300090, 1000070, 4300110) }],
+      parking: [{ stalls: 44, geom: rect4326(1000090, 4300050, 1000150, 4300068) }],
+      drives: [{ geom: rect4326(1000090, 4300040, 1000150, 4300048) }],
+    } as MfPlanResponse);
+    genV2Mock.mockImplementation(async (_fid, ctxId) => noDrive(ctxId));
+    longMock.mockResolvedValue(ENGINE_KEPT);
+
+    render(<SiteWorkspace parcel={PARCEL} />);
+    expect((await screen.findByTestId('first-layout-outcome')).getAttribute('data-state')).toBe('kept');
+    // the plan is kept and priced as drawn: nothing is blocked and no home is dropped
+    await waitFor(() => expect(pricingMock).toHaveBeenCalled());
+    expect(moneyMock).toHaveBeenCalledWith(669046, 38430, 40);
+    expect(exportButton().disabled).toBe(false);
+
+    // the KPI bar is handed the failing checks
+    await waitFor(() => expect(screen.getByTestId('test-kpi-failing').textContent).toBe('access.street,parking.reachable'));
+    // the Checks tab of the planner lists them
+    fireEvent.click(screen.getByTestId('dock-tab-flags'));
+    const failing = () => screen.getAllByTestId('plan-check').filter(n => n.getAttribute('data-status') === 'fail').map(n => n.getAttribute('data-check'));
+    expect(failing()).toEqual(['access.street', 'parking.reachable']);
+    expect(screen.getByTestId('plan-checks-count').textContent).toMatch(/^2 of \d+ checks fail$/);
+    expect(screen.getAllByTestId('plan-check')[0]!.textContent).toMatch(/Street access.*the drive stops \d+ ft short of the street/);
+    // the Financial impact card beside the plan is flagged
+    const card = screen.getByTestId('financial-impact');
+    expect(card.querySelector('[data-testid="access-fail-banner"]')?.textContent).toMatch(/This plan fails its access check\. Street access: the drive stops \d+ ft short of the street \(a drawn drive to the street\)\. The costs and returns price the plan as drawn/);
+    // the planner's own Financials panel
+    fireEvent.click(screen.getByTestId('dock-tab-financials'));
+    expect(screen.getByTestId('dock').querySelector('[data-testid="access-fail-banner"]')).not.toBeNull();
+
+    // the Financials tab of the project: the flag stands over the pro forma
+    fireEvent.click(screen.getByTestId('project-tab-financials'));
+    // (the planner stays mounted behind the tab, so its two compact flags are still in the document)
+    const flag = await waitFor(() => {
+      const full = screen.getAllByTestId('access-fail-banner').filter(n => n.getAttribute('data-size') === 'full');
+      expect(full).toHaveLength(1);
+      return full[0]!;
+    });
+    expect(flag.getAttribute('role')).toBe('alert');
+    expect(flag.getAttribute('data-check')).toBe('access.street');
+    expect(flag.textContent).toMatch(/This plan fails its access check\. Street access: the drive stops \d+ ft short of the street/);
+    // and its button opens Code Compliance, which lists the same two failures
+    fireEvent.click(flag.querySelector<HTMLButtonElement>('[data-testid="access-fail-view"]')!);
+    await waitFor(() => expect(screen.getByTestId('project-tab-compliance').getAttribute('aria-selected')).toBe('true'));
+    const page = document.getElementById('project-page-compliance')!;
+    expect([...page.querySelectorAll('[data-testid="plan-check"][data-status="fail"]')].map(n => n.getAttribute('data-check'))).toEqual(['access.street', 'parking.reachable']);
+    expect(screen.getAllByTestId('access-fail-banner').filter(n => n.getAttribute('data-size') === 'full')).toHaveLength(0);
+  });
+
+  it('a kept layout that fails no access check carries no flag on Financials', async () => {
+    longMock.mockResolvedValue(ENGINE_KEPT);
+    render(<SiteWorkspace parcel={PARCEL} />);
+    expect((await screen.findByTestId('first-layout-outcome')).getAttribute('data-state')).toBe('kept');
+    await waitFor(() => expect(pricingMock).toHaveBeenCalled());
+    expect(screen.queryByTestId('access-fail-banner')).toBeNull();
+    fireEvent.click(screen.getByTestId('project-tab-financials'));
+    await settle(50);
+    expect(screen.queryByTestId('access-fail-banner')).toBeNull();
   });
 
   it('a queued comparison keeps the bar up for the whole wait, prices nothing, and reports the outcome when it ends', async () => {
