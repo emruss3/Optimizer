@@ -1,8 +1,9 @@
 /**
  * Site audit 12-10, MF-2: the engine and the floor plate count homes per floor separately. These are the plans the audit
  * read (docs/audit/2026-12-10/mf.md, finding 2): engine 62 a floor against 60 drawn, 50 on the ground floor, at 1023 21st
- * Ave N; 21 against 20 and 14 against 13 at 468 Ponder Pl; 32 homes against 28 at 5525 Mt View Rd with no three-bedroom
- * drawn though four are scheduled.
+ * Ave N. On current main the plate from MF-1 draws 62 on a typical floor and 51 on the ground floor (2 homes along the
+ * buried wall). 21 against 20 and 14 against 13 at 468 Ponder Pl; 32 homes against 28 at 5525 Mt View Rd with no
+ * three-bedroom drawn though four are scheduled.
  *
  * Two kinds of test here. The floors hold what each story draws today, so the gap cannot widen unseen; raise a floor when
  * a plate draws more. The "not yet" tests are MF-2's done condition (no floor more than one home apart). They fail today
@@ -37,13 +38,13 @@ interface Case { name: string; scene: DrawingScene; engine: EngineFloorCount[]; 
 const cases: Case[] = [
   {
     // podium, five floors of homes over one garage level: story 2 is the ground residential floor. 310 homes over five
-    // floors is 62 a floor; the typical plate draws 60, and the ground floor gives 10 more to its rooms (1 along buried
-    // wall, 1 lobby and leasing office, 8 resident amenity)
+    // floors is 62 a floor. MF-1's plate draws all 62 on a typical floor. The ground floor gives 11 to its rooms
+    // (2 along the buried wall, 1 lobby and leasing office, 8 resident amenity) and draws 51.
     name: '1023 21st Ave N (553602), plan fa40af98',
     scene: sceneOfPlan('553602', podium),
     engine: engineFloorCounts(podium.plan),
-    scheduled: 310, drawn: 290,
-    floors: [['A', 2, 62, 50], ['A', 3, 62, 60], ['A', 4, 62, 60], ['A', 5, 62, 60], ['A', 6, 62, 60]],
+    scheduled: 310, drawn: 299,
+    floors: [['A', 2, 62, 51], ['A', 3, 62, 62], ['A', 4, 62, 62], ['A', 5, 62, 62], ['A', 6, 62, 62]],
   },
   {
     // two walk-up bars, three stories, 61 + 40 homes. Bar A holds the leasing office (1 home) and the amenity (3 homes)
@@ -129,7 +130,7 @@ describe.each(cases)('homes per floor, engine against floor plate: $name', c => 
 
 describe('what the comparison reports', () => {
   it('names the ground-floor rooms that take homes, and how many', () => {
-    expect(check(cases[0]!).buildings[0]!.groundRooms).toEqual({ 'Storage / mechanical (below grade)': 1, 'Lobby / leasing office': 1, 'Resident amenity': 8 });
+    expect(check(cases[0]!).buildings[0]!.groundRooms).toEqual({ 'Storage / mechanical (below grade)': 2, 'Lobby / leasing office': 1, 'Resident amenity': 8 });
     expect(check(cases[1]!).buildings.map(b => b.groundRooms)).toEqual([{ 'Leasing office': 1, 'Resident amenity': 3 }, {}]);
     expect(check(cases[2]!).buildings.map(b => b.groundRooms)).toEqual([{ 'Leasing office': 1, 'Resident amenity': 1 }, {}]);
   });
