@@ -54,7 +54,7 @@ export interface GroundPlan {
 
 /** The order finishes are drawn in. It never sets a height. */
 export const GROUND_PRIORITY = {
-  inferredStreet: 2, neighbour: 5, parcel: 10, lot: 20, planted: 25, walk: 40, walkRibbon: 42, walkStrip: 43, driveway: 50,
+  inferredStreet: 2, neighbour: 5, parcel: 10, lot: 20, planted: 25, stormwater: 26, walk: 40, walkRibbon: 42, walkStrip: 43, driveway: 50,
   paving: 60, street: 70, gutter: 72, curb: 75, cutOut: 80,
 } as const;
 
@@ -130,7 +130,8 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
     drawn.add(p);
     // (another look's finish stands for this region only while it is the same kind of ground: lawn or paving)
     const again: Finisher = q => { const g = q.polygon(p); return g && g.grass === f.grass ? only(g) : null; };
-    if (f.grass) lawn(again, GROUND_PRIORITY.planted, xy(p.polygon));
+    // (a pond or swale is drawn over the planted ground it lies in, the held-out greenspace round it most often)
+    if (f.grass) lawn(again, p.stormwaterRole ? GROUND_PRIORITY.stormwater : GROUND_PRIORITY.planted, xy(p.polygon));
     else hard(again, pavingPriority(p.kind), xy(p.polygon));
   }
   for (const w of plan.walks) {

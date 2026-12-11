@@ -143,10 +143,22 @@ describe('one mesh for both looks', () => {
 
   it('a stormwater reservation is the same region in both looks: in the plan\'s own colour in Review, as turf in the rendering', () => {
     const data = plan();
-    const ring = data.lawn[0]!.polygon[0]!;
-    const [cx, cy] = ring.reduce((a, p) => [a[0]! + p[0]! / ring.length, a[1]! + p[1]! / ring.length], [0, 0]);
-    const sq = [[cx! - 4, cy! + 8], [cx! + 4, cy! + 8], [cx! + 4, cy! + 16], [cx! - 4, cy! + 16], [cx! - 4, cy! + 8]];
+    // an open stretch of the parcel's own lawn, 40 ft square, as a first model of the plan draws it
+    const first = buildSiteModel(plan(), { keepParts: true, light: true, noContext: true, review: true });
+    const lawnAt = (x: number, y: number) => first.groundMesh!.regions[first.groundMesh!.mesh.finishAt(x, y)]?.owner === 'site';
+    const [wx0, wx1, wy0, wy1] = first.groundMesh!.mesh.window;
+    let spot: [number, number] | null = null;
+    for (let x = wx0; !spot && x < wx1; x += 2) for (let y = wy0; !spot && y < wy1; y += 2) {
+      if ([-6, 0, 6].every(dx => [-6, 0, 6].every(dy => lawnAt(x + dx, y + dy)))) spot = [x, y];
+    }
+    first.dispose();
+    expect(spot).toBeTruthy();
+    const [cx, cy] = spot!;
+    const sq = [[cx - 2.5, cy - 2.5], [cx + 2.5, cy - 2.5], [cx + 2.5, cy + 2.5], [cx - 2.5, cy + 2.5], [cx - 2.5, cy - 2.5]];
     data.polygons.push({ id: 'test-pond', kind: 'pond', stormwaterRole: 'reservation', polygon: [sq] } as typeof data.polygons[number]);
+    // and a greenspace round it, listed before it, as the held-out area round the pond is at 2622 W Heiman St
+    const round = [[cx - 5, cy - 5], [cx + 5, cy - 5], [cx + 5, cy + 5], [cx - 5, cy + 5], [cx - 5, cy - 5]];
+    data.polygons.unshift({ id: 'test-green', kind: 'greenspace', polygon: [round] } as typeof data.polygons[number]);
     const review = buildSiteModel(data, { keepParts: true, light: true, noContext: true, review: true });
     const rendering = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
     try {
@@ -155,6 +167,8 @@ describe('one mesh for both looks', () => {
       expect(pond(review)!.priority).toBe(pond(rendering)!.priority);
       expect(pond(review)!.color).not.toEqual(pond(rendering)!.color);
       expect(rendering.groundStats.mesh!.ms.reused).toBe(1);
+      // the pond is drawn over the greenspace round it, in both looks
+      for (const m of [review, rendering]) expect(m.groundMesh!.regions[m.groundMesh!.mesh.finishAt(cx, cy)]!.owner).toBe('stormwater:test-pond:0');
     } finally { review.dispose(); rendering.dispose(); }
   });
 });
