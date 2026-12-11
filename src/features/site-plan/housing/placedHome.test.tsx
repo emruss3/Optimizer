@@ -36,11 +36,12 @@ beforeAll(() => {
 }, 240_000);
 
 describe('one home on a lot is one house on every screen (owner, 12-10: "They should all tie out together")', () => {
-  it('the starter places 38 homes on the 43 lots, 16 of them the compact two-story home', () => {
+  it('the starter places 38 homes on the 43 lots, 15 of them the compact two-story home', () => {
     const homes = houses.flatMap(h => { const home = placedHome(h.properties); return home ? [home] : []; });
     expect(homes).toHaveLength(38);
     const compact = homes.filter(h => h.name === COMPACT_TERRACE_NAME);
-    expect(compact).toHaveLength(16);
+    // 16 before the fine placement pass (SF-12): Lot 15 now takes Dogwood Craftsman, which fits between the 4 ft steps
+    expect(compact).toHaveLength(15);
     // the premise: the lot's design id alone names a different house than the one standing on it
     const catalogue = findHome(compact[0]!.design.id)!;
     expect(catalogue).not.toBe(compact[0]!.design);
@@ -82,11 +83,11 @@ describe('one home on a lot is one house on every screen (owner, 12-10: "They sh
       expect(group.beds, lot).toBe(measured.beds);
       expect(group.heatedSf, lot).toBe(measured.conditionedSf);
     }
-    // the 16 compact homes: one name, 2 bedrooms, 1,364 sf, on every screen
-    expect(schedule.totals.find(t => t.design === `${COMPACT_TERRACE_NAME} · Suggested`)?.homes).toBe(16);
+    // the 15 compact homes: one name, 2 bedrooms, 1,364 sf, on every screen
+    expect(schedule.totals.find(t => t.design === `${COMPACT_TERRACE_NAME} · Suggested`)?.homes).toBe(15);
     expect(schedule.totals.some(t => /Belmont Terrace/.test(t.design))).toBe(false);
     const compact = takeoff.byDesign.find(g => g.design === COMPACT_TERRACE_NAME)!;
-    expect([compact.homes, compact.beds, Math.round(compact.heatedSf)]).toEqual([16, 2, 1364]);
+    expect([compact.homes, compact.beds, Math.round(compact.heatedSf)]).toEqual([15, 2, 1364]);
   });
 });
 
@@ -125,9 +126,11 @@ describe('a lot\'s fit list and the placer give the same answer (owner, 12-10: "
     const moved = again.placement!.elements.find(e => e.id === h.id)!;
     expect(moved.properties.homeOrigin).toEqual(h.properties.homeOrigin);
     expect(enginePadOf(moved)?.coordinates).toEqual(pad.geometry.coordinates);
-    // without the kept pad the search starts from the placed footprint and finds nothing: the defect
+    // without the kept pad the search starts from the placed footprint: the 4 ft grid found nothing there (the defect).
+    // The fine pass along the setback lines (SF-12) now finds a position from there too, but not the one it stood on
     const bare = { ...h, properties: { ...h.properties, homeEnginePad3857: undefined } };
-    expect(placeHome(home.design, bare, withoutHomeParts(plan, h.id), boundary, null, stories).placement).toBeUndefined();
+    const fromFootprint = placeHome(home.design, bare, withoutHomeParts(plan, h.id), boundary, null, stories).placement;
+    expect(fromFootprint?.elements.find(e => e.id === h.id)?.properties.homeOrigin).not.toEqual(h.properties.homeOrigin);
   }, 120_000);
 
   it('the story limit screens the list as it screens the starter', () => {
