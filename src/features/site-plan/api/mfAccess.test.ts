@@ -35,6 +35,17 @@ describe('mfAccessSummary — does the parking have a road?', () => {
     expect(s.stallsStriped).toBe(18);
   });
 
+  it('serves a parking row that sits in a hole of the drive (an island between two aisles)', () => {
+    // one drive from the parcel line wrapping a row: outline 0..60 x 20..60, hole 10..50 x 32..48
+    const ring = rect(0, 20, 60, 60);
+    const hole = rect(10, 32, 50, 48);
+    const drive = { ...el('drive', 'circulation', ring), geometry: { type: 'Polygon', coordinates: [ring, hole] } } as Element;
+    const island = el('bay-island', 'parking', rect(11, 33, 49, 47), { stalls: 28 });
+    const s = mfAccessSummary([drive, island], parcel);
+    expect(s.served).toBe(1);
+    expect(s.stallsServed).toBe(28);
+  });
+
   it('a drive that stops inside the site never reaches the curb', () => {
     const stub = el('drive', 'circulation', rect(40, 20, 48, 50));
     const bay = el('bay', 'parking', rect(60, 20, 80, 40));
