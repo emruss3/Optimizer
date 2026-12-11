@@ -110,6 +110,8 @@ import { LayoutChoicePanel } from './ui/LayoutChoicePanel';
 import { line2274To3857 } from './api/parcelTopo';
 import { engineLong } from './api/engineLong';
 import { maximizeCandidates, searchMaxUnits } from './api/mfMaximize';
+import { reworkToFitWarning } from './api/reworkToFit';
+import ReworkToFitNotice from './ui/ReworkToFitNotice';
 import { generateMfSitePlan, generateMfSitePlanV2, mfPlanFailureCause, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, whenSignedIn, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
 import { fetchSfSeed } from './api/sfSeed';
 import { validatePlanElements } from '../../engine/validatePlan';
@@ -1428,6 +1430,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       message: describeContextFlag(f),
       severity: 'error' as const,
     })));
+    // a rework-to-fit the engine did not run is said above the sheet and listed with the plan's warnings (MF-3, MAX-6:
+    // 468 Ponder Pl showed 101 homes with 95 fitted and no sign a rework was due). The home count is left as planned.
+    const reworkWarning = reworkToFitWarning(resp, serverMetrics?.totalUnits);
+    if (reworkWarning) setViolations(v => [...v, { code: reworkWarning.code, message: reworkWarning.message, severity: 'warning' }]);
     // Plan lineage — what THIS plan reports about its own basis. The
     // "Context applied" strip compares these against the active snapshot.
     const mNum = (v: unknown): number | null =>
@@ -6724,6 +6730,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           }}>Return to the previous plan</button>
           <button type="button" className="underline" data-testid="home-lock-accept" onClick={() => setHomeLockConflict(null)}>Keep the new plan</button>
         </span></div>}
+      <ReworkToFitNotice violations={violations} />
       {sfV1OnSheet && sfV1Summary?.homeOverlapNote && <div role="status" data-testid="home-overlap-status" className="border-y border-amber-200 bg-amber-50 px-4 py-1 text-xs text-amber-950">{sfV1Summary.homeOverlapNote}.</div>}
       {homeCarry && !homeHistory && !activeHome && (homeCarry.kept > 0 || homeCarry.lost.length > 0) && <div role="status" data-testid="home-carry-status" className={`border-y px-4 py-1 text-xs ${homeCarry.lost.length ? 'border-amber-200 bg-amber-50 text-amber-950' : 'border-sky-200 bg-sky-50 text-sky-950'}`}>
         {homeCarry.kept > 0 && <span>Kept {homeCarry.kept} home choice{homeCarry.kept === 1 ? '' : 's'} on the new plan. </span>}

@@ -22,7 +22,7 @@ Last updated: 2026-12-11, about 00:30 UTC (Homes panel SF-6, 7, 9, 10, 11 ported
 | MAX-3 | Floor plates fit fewer homes than the building holds (78 of 310; 96 of 454) | Not started | Both | Not fixed |
 | MAX-4 | 0 Delk Ave draws nothing: one overlap rejects the whole plan | Built | App | In review |
 | MAX-5 | 0 Martingale Dr: 1 lot of "307 max" with no reason on the header | Not started | App | Not fixed |
-| MAX-6 | Rework-to-fit skips silently when a call runs out of time | Not started | Both | Not fixed |
+| MAX-6 | Rework-to-fit skips silently when a call runs out of time | Built, app part, in review (same item as MF-3). The rework call waits on the engine | Both | App: a plan that carries `rework_to_fit.skipped` now says so above the sheet and as a warning on the Checks tab, in the engine's words: "Rework to fit did not run. The engine reported "no time left in this call for a redraw", so the buildings were not redrawn to hold all 101 homes and their floors may hold fewer. The count stays at 101 homes." The home count is not lowered to the fitted count. The working bar has its line for the call, "Reworking the site to fit N homes…". Before: no file in `src/` read `rework_to_fit`. Checked by unit tests and a workspace test only; not seen on live (it needs a plan whose answer carries `skipped`; 468 Ponder Pl's stored 12-09 plan did). Still to do, engine (owner or engine session): return `rework_to_fit: {pending: true, target_homes: N}` in place of `skipped`, with a rework function on the `engine-long` allow-list. Then app: call it when `needsRework(plan)` is true and pass the call to the working bar; until then a `pending` answer reads "Rework to fit has not run" on the sheet |
 
 ## GP: the grading plan is the basis and drives site-work cost
 
@@ -112,7 +112,7 @@ Measured with `docs/audit/2026-12-10/grade-harness/` on the audit's eight plans.
 |---|---|---|---|---|
 | MF-1 | Fit study rejects 232 of 310 homes | Not started | Both | |
 | MF-2 | Engine and floor plate count separately | Not started | Both | |
-| MF-3 | Rework-to-fit skips silently | Not started | Both | |
+| MF-3 | Rework-to-fit skips silently | Built, app part, in review. The rework call waits on the engine | Both | Same item as MAX-6: see that row. A skipped rework is a warning above the sheet and on the Checks tab, and the home count is not lowered. Tests only; not seen on live |
 | MF-4 | Garage layout and count | Not started | Both | |
 | MF-5 | A failed plan says why | Merged, PR #497 | App | Tests only. Not seen on live |
 | MF-6 | Exit travel distance | Not started | Both | |

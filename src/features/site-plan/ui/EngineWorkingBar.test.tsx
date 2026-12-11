@@ -46,4 +46,21 @@ describe('the page says when the engine is still working on the layout (owner, 1
     expect(engineWorkText({ kind: 'queued', firstLayout: true })).toMatch(/Queued.*first layout.*not priced/);
     expect(engineWorkText({ kind: 'queued' })).toMatch(/Yours starts as soon as one finishes/);
   });
+
+  it('says the site is being reworked to fit its homes while the rework-to-fit runs (MF-3, MAX-6)', () => {
+    // the rework runs inside the plan request: it is named in place of "drawing the plan"
+    expect(engineWork({ ...idle, drawing: true, rework: { homes: 101 } })).toEqual({ kind: 'reworking', homes: 101 });
+    expect(engineWork({ ...idle, rework: { homes: 101 } })).toEqual({ kind: 'reworking', homes: 101 });
+    expect(engineWork({ ...idle, drawing: true, rework: null })).toEqual({ kind: 'drawing' });
+    // waiting for an engine slot, or under a failed context, the bar says that instead
+    expect(engineWork({ ...idle, drawing: true, rework: { homes: 101 }, queued: 1 })).toEqual({ kind: 'queued' });
+    expect(engineWork({ ...idle, drawing: true, rework: { homes: 101 }, contextFailed: true })).toBeNull();
+    expect(engineWorkText({ kind: 'reworking', homes: 101 })).toBe('Reworking the site to fit 101 homes…');
+    expect(engineWorkText({ kind: 'reworking', homes: 1 })).toBe('Reworking the site to fit 1 home…');
+    expect(engineWorkText({ kind: 'reworking', homes: null })).toBe('Reworking the site to fit the planned homes…');
+    render(<EngineWorkingBar work={{ kind: 'reworking', homes: 101 }} />);
+    const bar = screen.getByTestId('engine-working');
+    expect(bar.getAttribute('data-kind')).toBe('reworking');
+    expect(bar.textContent).toMatch(/^Reworking the site to fit 101 homes…/);
+  });
 });

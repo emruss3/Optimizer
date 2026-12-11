@@ -10,6 +10,7 @@
  */
 import { engineLong, isStatementTimeout } from './engineLong';
 import { engineRpc, ENGINE_BUSY_CODE, ENGINE_BUSY_MESSAGE } from './engineGate';
+import type { MfReworkToFit } from './reworkToFit';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import type { LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import { generateUnitMixForCount, UNIT_TYPE_DEFS, PARKING_RATIO_DEFAULTS, type UnitMixEntry } from '../../../engine/model';
@@ -232,6 +233,8 @@ export interface MfPlanResponse {
   amenity?: MfAmenity[];
   metrics?: Record<string, number | string | null>;
   flags?: unknown;
+  /** The engine's redraw of the buildings until their floors hold the planned homes, or why it did not run (api/reworkToFit) */
+  rework_to_fit?: MfReworkToFit | null;
   /** Degenerate-generation message (e.g. envelope too shallow) */
   generation?: string;
   error?: string;
