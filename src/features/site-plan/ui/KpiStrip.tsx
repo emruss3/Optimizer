@@ -3,7 +3,8 @@ import { AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 import type { SiteMetrics } from '../../../engine/types';
 import type { InvestmentAnalysis } from '../../../types/parcel';
 import type { MfMoney } from '../api/generateMfPlan';
-import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingSupplyParts } from './parkingCounts';
+import { parkingCounts, parkingCountsDisagree, parkingCountsLine, parkingDrawnTotal, parkingSupplyParts } from './parkingCounts';
+import { checkLine, checksCount, type PlanChecks } from '../api/planChecks';
 
 /** Financial UI parked by directive — computation dormant, not deleted. */
 const SHOW_YIELD_CHIP = false;
@@ -37,6 +38,67 @@ const HARD_CLAMP_FLAGS: Record<string, string> = {
   // …while EXCEEDED caps become red violations via the workspace mapping.
 };
 
+
+/**
+ * The KPI strip's Stalls figure and its hover line, from the plan's one parking record (ui/parkingCounts; NUM-9):
+ * drawn (surface and garage levels together) over required, with a 0 the code requires shown as 0, never as
+ * "not evaluated". Exported for the tie-out tests.
+ */
+export function stallsStat(metrics: SiteMetrics) {
+  const counts = parkingCounts(metrics);
+  // Unknown provided is not zero: schematic/modeled claims must not read as 0/N.
+  const stallsProvided = metrics.stallsProvided
+    ?? (counts.structured != null ? counts.structured + (counts.drawn ?? 0) : null)
+    ?? counts.drawn
+    ?? 0;
+  const stallsRequired = metrics.stallsRequired ?? 0;
+  const hasAuthoritativeSupply = metrics.stallsProvided != null
+    || counts.structured != null
+    || counts.drawn != null;
+  const parkingShort = hasAuthoritativeSupply && stallsRequired > 0 && stallsProvided < stallsRequired;
+  const parkingUnverified = metrics.parkingStatus === 'needs_verification';
+  const parkingNotEvaluated = metrics.parkingStatus === 'not_evaluated';
+  const title = parkingUnverified
+    ? `Parking needs verification: ${metrics.parkingStatusReason ?? 'the drawn bays and the engine\'s summary disagree'}.`
+    : parkingNotEvaluated
+      ? `Parking requirement not evaluated: ${metrics.parkingStatusReason ?? 'no requirement was computed for this sketch'}.`
+      : parkingCountsLine(counts) ?? undefined;
+  const value = counts.eligibleSurface !== undefined && counts.structured == null
+    ? `${counts.eligibleSurface ?? '—'} / ${counts.required ?? 'not evaluated'} modeled`
+    : parkingCountsDisagree(counts)
+      ? parkingDrawnTotal(counts) == null ? `— / ${counts.required ?? 'not evaluated'}` : `${parkingDrawnTotal(counts)} drawn · ${counts.required ?? '—'} req.`
+      : parkingNotEvaluated
+        ? `${hasAuthoritativeSupply ? stallsProvided : '—'} / not evaluated`
+        // Modeled/schematic-only (or unknown) supply must not coerce to "0 / N"
+        // when parking is evaluated (535 Main P0 follow-up).
+        : hasAuthoritativeSupply
+          ? `${stallsProvided} / ${stallsRequired}`
+          : (parkingSupplyParts(counts).length > 0
+              ? (parkingCountsLine(counts) ?? `— / ${stallsRequired}`)
+              : `— / ${stallsRequired}`);
+  return { counts, stallsProvided, stallsRequired, hasAuthoritativeSupply, parkingShort, parkingUnverified, parkingNotEvaluated, value, title };
+}
+
+/**
+ * The KPI strip's "Parking" adequacy figure (seed_v2: the generator's own shares of the placed and max-target need),
+ * with the stalls named the same as the Stalls figure: drawn, against the count the code requires, and the max-target
+ * need named as a target, not a requirement (NUM-9). Null when the generator gives no share. Exported for the tie-out.
+ */
+export function adequacyStat(metrics: SiteMetrics) {
+  const pctPlaced = metrics.parkingPctOfPlacedNeed;
+  if (typeof pctPlaced !== 'number') return null;
+  const pctMax = metrics.parkingPctOfMaxNeed;
+  const { stallsProvided, counts } = stallsStat(metrics);
+  const required = counts.required;
+  const target = metrics.parkingStallsTargetAtMax;
+  const title = `Adequacy vs ambition: ${stallsProvided.toLocaleString()} stalls drawn cover ${pctPlaced}% of the placed program's need (${
+    required != null ? `${required.toLocaleString()} required by code` : 'requirement not evaluated'})${
+    typeof pctMax === 'number' ? ` and ${pctMax}% of the max-target need (${typeof target === 'number' ? `${target.toLocaleString()} stalls, a target, not required` : 'not stated'})` : ''
+  }${metrics.parkingStrategy ? ` · strategy: ${metrics.parkingStrategy.replace(/_/g, ' ')}` : ''}`;
+  const value = `${Math.round(pctPlaced)}% placed${typeof pctMax === 'number' ? ` · ${Math.round(pctMax)}% max` : ''}`;
+  return { title, value, alert: pctPlaced < 100 };
+}
+
 const KpiStrip: React.FC<{
   metrics: SiteMetrics | null;
   investment: InvestmentAnalysis | null;
@@ -56,6 +118,9 @@ const KpiStrip: React.FC<{
     lots: number; densityDuAc: number | null; fails: string[]; status: string;
     /** what the count is ('Lots' by default; 'Townhomes' for the townhome engine's plan) */
     label?: string; densityLabel?: string;
+    /** the density on the land the layout is planned on, when land is held out of the site: `densityDuAc` is then
+     *  the gross figure and both are shown, each named (2400 W Heiman St: 3.91 read as gross; site audit 12-10) */
+    netDensityDuAc?: number | null;
     /** the ids of the checks the verdict covers, so "all pass" names its scope (4727 Post Rd, 2026-11-09) */
     tests?: string[];
     /** how many of `tests` are measurements with no pass or fail verdict: listed, not counted as passing */
@@ -82,7 +147,8 @@ const KpiStrip: React.FC<{
   /** the rental design is being priced: its yield on cost is on the way */
   pricing?: boolean;
   pricingStatus?: string | null;
-  demonstratedFit?: { units: number; total: number } | null;
+  /** The plan's home count, the same number as Units. `gap` names a plate shortfall and is not a second count. */
+  demonstratedFit?: { homes: number; gap: string | null } | null;
   /**
    * What the plan's basis has not established, in a few words ("context not
    * verified"), or null when it stands. A plan whose own checks pass still
@@ -96,7 +162,23 @@ const KpiStrip: React.FC<{
   openItems?: string[];
   /** Opens the checks behind the status: the status is a door, not a verdict to take on trust. */
   onOpenChecks?: () => void;
-}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks, strategy = null, pricing = false, pricingStatus, demonstratedFit }) => {
+  /**
+   * The plan's one list of checks (api/planChecks): the engine's tests and the app's own (street access, parking a
+   * car can reach, grading, utilities). With it the badge counts and names the failing checks of that list, the same
+   * ones Code Compliance and the Checks tab show, and a plan with no street access cannot read as passing (site audit,
+   * 12-10: "1 of 14 checks fail" here beside "No failing check reported" on Code Compliance).
+   */
+  checks?: PlanChecks | null;
+}> = ({ metrics, investment, money, proforma = null, planFlags = [], utilizationPct = null, subdivision = null, empty, unverified = null, openItems = [], onOpenChecks, strategy = null, pricing = false, pricingStatus, demonstratedFit, checks = null }) => {
+  // the failing checks by name ("2 of 16 checks fail: Street access, Block length"); their numbers are in the title
+  const failing = checks && checks.failed.length > 0 ? checks.failed : null;
+  const failText = failing ? `${checksCount(checks!)}: ${failing.slice(0, 2).map(c => c.label).join(', ')}${failing.length > 2 ? ` +${failing.length - 2}` : ''}` : null;
+  const failTitle = failing ? `Fails: ${failing.map(checkLine).join('; ')}` : undefined;
+  const door = onOpenChecks ? {
+    role: 'button', tabIndex: 0,
+    onClick: onOpenChecks,
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenChecks(); } },
+  } : {};
   if (!metrics) {
     const state = empty?.state ?? 'generating';
     const text = state === 'context'
@@ -116,19 +198,21 @@ const KpiStrip: React.FC<{
   }
 
   if (subdivision) {
-    const n = subdivision.fails.length;
-    const checks = subdivision.tests ?? [];
+    const testIds = subdivision.tests ?? [];
+    // the list's count when the list is given: the engine's fails and the app's own failing checks
+    const n = checks ? checks.failed.length : subdivision.fails.length;
     // a measurement with no verdict is not a passing check (0 Delk Ave: 16 listed, 15 graded)
-    const graded = Math.max(0, checks.length - Math.max(0, subdivision.measuredOnly ?? 0));
+    const graded = checks ? checks.graded : Math.max(0, testIds.length - Math.max(0, subdivision.measuredOnly ?? 0));
     const offParcel = subdivision.offParcelLots ?? 0;
     const unplanned = subdivision.unplannedAcres != null && subdivision.unplannedAcres >= 1 ? Math.round(subdivision.unplannedAcres * 10) / 10 : null;
     const chip =
-      subdivision.legacy ? { tone: 'bg-amber-50 text-amber-700', text: 'Legacy generator · provisional', ok: false }
+      // a legacy plan ran no code tests; the app's own checks still stand against it (no street access)
+      subdivision.legacy ? { tone: 'bg-amber-50 text-amber-700', text: `Legacy generator · provisional${failText ? ` · ${failText}` : ''}`, ok: false }
       : subdivision.status === 'error' ? { tone: 'bg-red-50 text-red-700', text: 'Generator error · no plan', ok: false }
       : subdivision.status === 'skipped' ? { tone: 'bg-amber-50 text-amber-700', text: 'Skipped by the generator', ok: false }
       : subdivision.lots === 0 ? { tone: 'bg-slate-100 text-slate-700', text: 'No new lots by right', ok: false }
       : offParcel > 0 ? { tone: 'bg-red-50 text-red-700', text: `Cannot be built as drawn · ${offParcel} lot${offParcel === 1 ? '' : 's'} off the parcel`, ok: false }
-      : n > 0 ? { tone: 'bg-red-50 text-red-700', text: graded > 0 ? `${n} of ${graded} check${graded === 1 ? '' : 's'} fail` : `${n} test${n === 1 ? '' : 's'} fail`, ok: false }
+      : n > 0 ? { tone: 'bg-red-50 text-red-700', text: failText ?? (graded > 0 ? `${n} of ${graded} check${graded === 1 ? '' : 's'} fail` : `${n} test${n === 1 ? '' : 's'} fail`), ok: false }
       // "All tests pass" named no scope (4727 Post Rd): the count and the list travel with it
       // every check passes and most of the land is not planned: say both (0 Brittany Park Dr, 13 lots on 29 ac)
       : unplanned != null ? { tone: 'bg-amber-50 text-amber-700', text: `${graded > 0 ? `All ${graded} checks pass` : 'All tests pass'} · ${unplanned} ac not planned`, ok: false }
@@ -136,24 +220,28 @@ const KpiStrip: React.FC<{
     // the amber "passes, and part of the land is not planned" chip carries a warning, not a cross
     const passesUnplanned = unplanned != null && !chip.ok && chip.text.endsWith('not planned');
     const title = offParcel > 0
-      ? `${offParcel} of ${subdivision.lots} lots lie partly on land inside the outline that is not this parcel (other owners' lots). The generator planned on the outer boundary.${n > 0 ? ` Also fails: ${subdivision.fails.join(', ')}.` : ''}`
+      ? `${offParcel} of ${subdivision.lots} lots lie partly on land inside the outline that is not this parcel (other owners' lots). The generator planned on the outer boundary.${n > 0 ? ` Also fails: ${failing ? failing.map(checkLine).join('; ') : subdivision.fails.join(', ')}.` : ''}`
       : n > 0
-      ? `Fails: ${subdivision.fails.join(', ')}`
+      ? failTitle ?? `Fails: ${subdivision.fails.join(', ')}`
       : subdivision.legacy
         ? 'Drawn by the legacy generator while the by-right generator was unreachable: no code tests ran on this plan.'
-        : checks.length > 0
-          ? `Checks covered: ${checks.join(', ')}. Not evaluated: survey and legal access, utility capacity, stormwater detention sizing, geotechnical, street and driveway permits.`
+        : checks && checks.graded > 0
+          ? `Checks covered: ${checks.checks.filter(c => c.status === 'pass').map(c => c.label).join(', ')}. Not evaluated: survey and legal access, utility capacity, stormwater detention sizing, geotechnical, street and driveway permits.`
+        : testIds.length > 0
+          ? `Checks covered: ${testIds.join(', ')}. Not evaluated: survey and legal access, utility capacity, stormwater detention sizing, geotechnical, street and driveway permits.`
           : undefined;
     return (
       <div data-testid="kpi-subdivision" className="flex flex-wrap items-center gap-x-5 gap-y-1">
         <Stat label={subdivision.label ?? 'Lots'} value={`${subdivision.lots}`} />
         {subdivision.densityDuAc != null && subdivision.lots > 0 && <Stat label={subdivision.densityLabel ?? 'du / ac'} value={`${subdivision.densityDuAc}`} />}
+        {subdivision.netDensityDuAc != null && subdivision.lots > 0 && <Stat label="du / ac net" value={`${subdivision.netDensityDuAc}`} />}
         {(metrics.openSpacePct ?? 0) > 0 && <Stat label="Open" value={`${metrics.openSpacePct.toFixed(0)}%`} />}
         {pricingStatus && <Stat label="Price basis" value={pricingStatus.replace(/ pricing$/i, '')} />}
         <div
           data-testid="kpi-subdivision-verdict"
           title={title}
-          className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full ${chip.tone}`}
+          {...door}
+          className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full ${chip.tone}${onOpenChecks ? ' cursor-pointer focus-ring' : ''}`}
         >
           {chip.ok ? <CheckCircle className="w-3.5 h-3.5" /> : passesUnplanned ? <AlertTriangle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
           {chip.text}
@@ -162,19 +250,7 @@ const KpiStrip: React.FC<{
     );
   }
 
-  const counts = parkingCounts(metrics);
-  // Unknown provided is not zero: schematic/modeled claims must not read as 0/N.
-  const stallsProvided = metrics.stallsProvided
-    ?? (counts.structured != null ? counts.structured + (counts.drawn ?? 0) : null)
-    ?? counts.drawn
-    ?? 0;
-  const stallsRequired = metrics.stallsRequired ?? 0;
-  const hasAuthoritativeSupply = metrics.stallsProvided != null
-    || counts.structured != null
-    || counts.drawn != null;
-  const parkingShort = hasAuthoritativeSupply && stallsRequired > 0 && stallsProvided < stallsRequired;
-  const parkingUnverified = metrics.parkingStatus === 'needs_verification';
-  const parkingNotEvaluated = metrics.parkingStatus === 'not_evaluated';
+  const { counts, stallsProvided, stallsRequired, parkingShort, parkingUnverified, parkingNotEvaluated, value: stallsValue, title: stallsTitle } = stallsStat(metrics);
   // Metrics arrive from more than one engine (client solver, server
   // generator) — tolerate missing fields instead of crashing the planner.
   const violations = metrics.violations ?? [];
@@ -192,14 +268,17 @@ const KpiStrip: React.FC<{
   // Dual parking ratios (seed_v2): adequacy (placed need — the honest
   // number) beside ambition (max-target need), from the generator's own
   // structured fields, never re-derived.
-  const pctPlaced = metrics.parkingPctOfPlacedNeed;
-  const pctMax = metrics.parkingPctOfMaxNeed;
+  const adequacy = adequacyStat(metrics);
 
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 min-w-0 max-w-full">
       <Stat label="Units" value={`${metrics.totalUnits ?? 0}`} />
       {metrics.totalBuiltSF > 0 && <Stat label="Gross SF" value={Math.round(metrics.totalBuiltSF).toLocaleString()} />}
-      {demonstratedFit && <span title="Concept room geometry with repeated typical floors. Not an approved schedule."><Stat label="Concept fit" value={`${demonstratedFit.units} / ${demonstratedFit.total}`} /></span>}
+      {demonstratedFit && (
+        <span data-testid="concept-fit" data-homes={demonstratedFit.homes} title={demonstratedFit.gap ?? 'Concept room geometry with repeated typical floors. Not an approved schedule.'}>
+          <Stat label="Concept fit" value={`${demonstratedFit.homes}`} />
+        </span>
+      )}
       {pricingStatus && <Stat label="Price basis" value={pricingStatus.replace(/ pricing$/i, '')} />}
       {/* FAR/Coverage/Open at exactly 0 mean "not reported by this engine"
           (the seed payload carries none and the client never re-measures) —
@@ -211,49 +290,18 @@ const KpiStrip: React.FC<{
         <Stat label="Coverage" value={`${metrics.siteCoveragePct.toFixed(0)}%`} />
       )}
       <span
-        title={
-          parkingUnverified
-            ? `Parking needs verification: ${metrics.parkingStatusReason ?? 'the drawn bays and the engine\'s summary disagree'}.`
-            : parkingNotEvaluated
-              ? `Parking requirement not evaluated: ${metrics.parkingStatusReason ?? 'no requirement was computed for this sketch'}.`
-              : parkingCountsLine(counts) ?? undefined
-        }
+        title={stallsTitle}
         className="flex items-center"
       >
         <Stat
           label="Stalls"
-          value={
-            counts.eligibleSurface !== undefined && counts.structured == null
-              ? `${counts.eligibleSurface ?? '—'} / ${counts.required ?? 'not evaluated'} modeled`
-              : parkingCountsDisagree(counts)
-            ? counts.drawn == null ? `— / ${counts.required ?? 'not evaluated'}` : `${counts.drawn} drawn · ${counts.required ?? '—'} req.`
-              : parkingNotEvaluated
-                ? `${hasAuthoritativeSupply ? stallsProvided : '—'} / not evaluated`
-                // Modeled/schematic-only (or unknown) supply must not coerce to "0 / N"
-                // when parking is evaluated (535 Main P0 follow-up).
-                : hasAuthoritativeSupply
-                  ? `${stallsProvided} / ${stallsRequired}`
-                  : (parkingSupplyParts(counts).length > 0
-                      ? (parkingCountsLine(counts) ?? `— / ${stallsRequired}`)
-                      : `— / ${stallsRequired}`)
-          }
+          value={stallsValue}
           alert={parkingShort || parkingUnverified}
         />
       </span>
-      {typeof pctPlaced === 'number' && (
-        <span
-          title={`Adequacy vs ambition: ${stallsProvided} stalls cover ${pctPlaced}% of the PLACED program's need (${metrics.stallsRequired ?? '?'} stalls)${
-            typeof pctMax === 'number'
-              ? ` and ${pctMax}% of the max-target need (${metrics.parkingStallsTargetAtMax ?? '?'} stalls)`
-              : ''
-          }${metrics.parkingStrategy ? ` · strategy: ${metrics.parkingStrategy.replace(/_/g, ' ')}` : ''}`}
-          className="flex items-center"
-        >
-          <Stat
-            label="Parking"
-            value={`${Math.round(pctPlaced)}% placed${typeof pctMax === 'number' ? ` · ${Math.round(pctMax)}% max` : ''}`}
-            alert={pctPlaced < 100}
-          />
+      {adequacy && (
+        <span title={adequacy.title} className="flex items-center">
+          <Stat label="Parking" value={adequacy.value} alert={adequacy.alert} />
         </span>
       )}
       {(metrics.openSpacePct ?? 0) > 0 && (
@@ -293,14 +341,21 @@ const KpiStrip: React.FC<{
           chip says so instead of letting the green chip imply optimality. */}
       <div
         data-testid="kpi-status"
-        {...(onOpenChecks ? {
-          role: 'button', tabIndex: 0, title: 'Open the checks behind this status',
-          onClick: onOpenChecks,
-          onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenChecks(); } },
-          className: 'cursor-pointer rounded-full focus-ring min-w-0',
-        } : {})}
+        {...(onOpenChecks ? { ...door, title: 'Open the checks behind this status', className: 'cursor-pointer rounded-full focus-ring min-w-0' } : {})}
       >
-      {parkingUnverified && !metrics.conditional ? (
+      {failText ? (
+        // A failing check leads the badge, whatever else is open: "Plan checks pass · open: the drive does not reach
+        // the street" read as a pass on a plan no car can enter (site audit, 12-10: 5525 Mt View Rd).
+        <div
+          data-testid="kpi-verdict"
+          data-failing={failing!.length}
+          title={failTitle}
+          className="flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full bg-red-50 text-red-700 whitespace-nowrap min-w-0 max-w-[26rem]"
+        >
+          <XCircle className="w-3.5 h-3.5" />
+          <span className="truncate">{failText}</span>
+        </div>
+      ) : parkingUnverified && !metrics.conditional ? (
         // Two parking counts the evidence cannot choose between: neither a pass
         // nor a shortfall (0 Whites Creek Pike: 292 drawn, 85 reported, 92
         // required read "Code compliant" in production, 2026-11-09).

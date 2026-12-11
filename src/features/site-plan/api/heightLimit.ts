@@ -5,16 +5,19 @@
  * Only an adopted rule counts. Null when none is recorded or the service is unreachable.
  */
 import { supabase } from '../../../lib/supabase';
+import { shareCall } from '../../../lib/shareCall';
 
-export async function fetchHeightLimitStories(ogcFid: number, product = 'single_family'): Promise<number | null> {
-  try {
-    if (!supabase) return null;
-    const { data, error } = await supabase.rpc('fn_rules_for_parcel', { p_ogc_fid: ogcFid, p_product: product });
-    if (error || !Array.isArray(data)) return null;
-    return storiesLimitOf(data);
-  } catch {
-    return null;
-  }
+export function fetchHeightLimitStories(ogcFid: number, product = 'single_family'): Promise<number | null> {
+  if (!supabase) return Promise.resolve(null);
+  return shareCall(`fn_rules_for_parcel:${ogcFid}:${product}`, async () => {
+    try {
+      const { data, error } = await supabase!.rpc('fn_rules_for_parcel', { p_ogc_fid: ogcFid, p_product: product });
+      if (error || !Array.isArray(data)) return null;
+      return storiesLimitOf(data);
+    } catch {
+      return null;
+    }
+  });
 }
 
 /** The adopted height_max_stories value among the parcel's rules. */

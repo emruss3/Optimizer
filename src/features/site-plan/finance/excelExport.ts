@@ -391,7 +391,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   fxRow('hurdle_m', 'Tier 2 hurdle, monthly equivalent', () => `(1+${IN('tier2_hurdle_irr')})^(1/12)-1`, '0.0000%', { unit: '%', ind: 2 });
   // G. PROPERTY DATA
   sec7('G.  PROPERTY DATA  (the plan on the sheet)');
-  L7.push({ t: 'row', key: 'acres', label: 'Acreage', v: () => basis.program.siteAcres ?? parcel?.gisacre ?? null, fmt: '0.00', k: 'in', unit: 'acres', note: basis.program.siteAcres ? 'The plan\'s site' : parcel?.gisacre ? 'Parcel record (GIS acres)' : 'Not in the app' });
+  L7.push({ t: 'row', key: 'acres', label: 'Acreage', v: () => basis.program.siteAcres ?? parcel?.gisacre ?? null, fmt: '0.00', k: 'in', unit: 'acres', note: basis.program.siteAcres ? 'The site: the parcel as mapped' : parcel?.gisacre ? 'Parcel record (GIS acres)' : 'Not in the app' });
   naRow('Buildings', 'Not in the app');
   L7.push({ t: 'row', key: 'stories', label: 'Stories', v: () => basis.program.stories ?? null, fmt: N0, k: 'in', unit: 'stories', note: basis.program.stories ? 'The plan' : 'Not in the app' });
   naRow('Year built', 'New construction');
@@ -402,7 +402,7 @@ export async function buildWorkbook(i: WorkbookInput): Promise<ExcelJS.Workbook>
   naRow('  less demolished — rentable SF', 'Not applicable');
   fxRow('rsf', 'RENTABLE SF — underwritten', () => IN('rsf_plan'), ACC, { b: true, unit: 'SF' });
   L7.push({ t: 'row', key: 'gsf', label: 'Gross building area (GSF)', v: () => basis.program.gsf, fmt: ACC, k: 'in', unit: 'GSF', note: 'The plan on the sheet' });
-  L7.push({ t: 'row', key: 'stalls', label: 'Parking stalls', v: () => basis.program.stalls ?? null, fmt: ACC, k: 'in', unit: 'stalls', note: basis.program.stalls ? 'The plan' : 'Not in the app' });
+  L7.push({ t: 'row', key: 'stalls', label: 'Parking stalls', v: () => basis.program.stalls ?? null, fmt: ACC, k: 'in', unit: 'stalls', note: basis.program.stalls ? 'The plan, as drawn. A count: a garage is priced only by its Structured parking lines in the budget' : 'Not in the app' });
   fxRow('gpr_mo', 'GROSS POTENTIAL RENT — underwritten, per month', () => `SUMPRODUCT(${p08(`$C$${R8.first}:$C$${R8.total - 1}`)},${p08(`$F$${R8.first}:$F$${R8.total - 1}`)})`, ACC, { b: true, unit: '$ / month', note: 'Units × market rent by type (08)' });
   fxRow('avg_rent', 'Average market rent per unit, per month', () => `IF(${IN('units')}>0,${IN('gpr_mo')}/${IN('units')},0)`, ACC, { unit: '$ / month' });
   naRow('Occupied units at closing', NEW);

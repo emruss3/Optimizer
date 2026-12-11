@@ -4,6 +4,7 @@
  * (Metro code 17.12.020), through fn_rezone_options_app. A scenario, never by right.
  */
 import { supabase } from '../../../lib/supabase';
+import { shareCall } from '../../../lib/shareCall';
 
 export interface RezoneOption {
   district: string;
@@ -23,11 +24,15 @@ export interface RezoneOption {
 }
 export interface RezoneOptions { district: string | null; acres: number | null; lot_sqft?: number | null; source: string; options: RezoneOption[] }
 
-export async function fetchRezoneOptions(ogcFid: number): Promise<RezoneOptions | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase.rpc('fn_rezone_options_app', { p_ogc_fid: ogcFid });
-  if (error || !data) return null;
-  return data as RezoneOptions;
+export function fetchRezoneOptions(ogcFid: number): Promise<RezoneOptions | null> {
+  if (!supabase) return Promise.resolve(null);
+  // The district menu sits on the planner, so this loads with that panel.
+  // A second open of the same parcel shares the call already in flight.
+  return shareCall(`fn_rezone_options_app:${ogcFid}`, async () => {
+    const { data, error } = await supabase!.rpc('fn_rezone_options_app', { p_ogc_fid: ogcFid });
+    if (error || !data) return null;
+    return data as RezoneOptions;
+  });
 }
 
 /** What a district allows, in one line: the most homes and the housing type that reaches it */

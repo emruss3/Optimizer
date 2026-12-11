@@ -4,6 +4,7 @@
  * and ancillary-income library, metro rents and the rent comps around the parcel. Open to every visitor.
  */
 import { supabase } from '../../../lib/supabase';
+import { shareCall } from '../../../lib/shareCall';
 
 export interface AssumptionRow {
   product: string; key: string; value: number | null; unit?: string | null; proxy?: boolean | null;
@@ -42,19 +43,32 @@ export interface ProformaSources {
 
 export type SourcesState = { status: 'idle' | 'loading' } | { status: 'done'; data: ProformaSources } | { status: 'error'; error: string };
 
+/**
+ * The detailed pro forma's database inputs. The planner's header keeps the one
+ * pricing call (CAP-3). These rows load when a screen that shows that model is
+ * open: Financials, Overview, Documents, or the Financials dock. The impact
+ * card on the plan stays on the header pricing until then (CAP-4 step 4).
+ */
+export function proformaSourcesWanted(where: { projectTab: string; dockOpen: boolean; dockTab: string }): boolean {
+  return where.projectTab === 'financials' || where.projectTab === 'overview' || where.projectTab === 'documents'
+    || (where.dockOpen && where.dockTab === 'financials');
+}
+
 export async function fetchProformaSources(ogcFid: number): Promise<ProformaSources> {
   if (!supabase) throw new Error('the database is not configured');
-  const { data, error } = await supabase.rpc('fn_proforma_sources_app', { p_ogc_fid: ogcFid });
-  if (error) throw new Error(String(error.message ?? error));
-  const d = (data ?? {}) as Partial<ProformaSources>;
-  return {
-    ...d,
-    assumptions: (d.assumptions ?? []).map(a => ({ ...a, value: a.value == null ? null : Number(a.value) })),
-    market: (d.market ?? []).map(m => ({ ...m, value: Number(m.value) })),
-    market_rent: (d.market_rent ?? []).map(r => ({ ...r, rent_month: Number(r.rent_month), net_sf: r.net_sf == null ? null : Number(r.net_sf) })),
-    tax: (d.tax ?? []).map(t => ({ ...t, rate_per_100: Number(t.rate_per_100), ratio_commercial: Number(t.ratio_commercial), ratio_residential: Number(t.ratio_residential) })),
-    staffing: (d.staffing ?? []).map(s => ({ ...s, fte_per_100_units: Number(s.fte_per_100_units), min_fte: Number(s.min_fte), hourly: Number(s.hourly), burden: Number(s.burden) })),
-    income: d.income ?? [],
-    comps: (d.comps ?? []).map(c => ({ ...c, dist_mi: c.dist_mi == null ? null : Number(c.dist_mi), occupancy: c.occupancy == null ? null : Number(c.occupancy) })),
-  };
+  return shareCall(`fn_proforma_sources_app:${ogcFid}`, async () => {
+    const { data, error } = await supabase!.rpc('fn_proforma_sources_app', { p_ogc_fid: ogcFid });
+    if (error) throw new Error(String(error.message ?? error));
+    const d = (data ?? {}) as Partial<ProformaSources>;
+    return {
+      ...d,
+      assumptions: (d.assumptions ?? []).map(a => ({ ...a, value: a.value == null ? null : Number(a.value) })),
+      market: (d.market ?? []).map(m => ({ ...m, value: Number(m.value) })),
+      market_rent: (d.market_rent ?? []).map(r => ({ ...r, rent_month: Number(r.rent_month), net_sf: r.net_sf == null ? null : Number(r.net_sf) })),
+      tax: (d.tax ?? []).map(t => ({ ...t, rate_per_100: Number(t.rate_per_100), ratio_commercial: Number(t.ratio_commercial), ratio_residential: Number(t.ratio_residential) })),
+      staffing: (d.staffing ?? []).map(s => ({ ...s, fte_per_100_units: Number(s.fte_per_100_units), min_fte: Number(s.min_fte), hourly: Number(s.hourly), burden: Number(s.burden) })),
+      income: d.income ?? [],
+      comps: (d.comps ?? []).map(c => ({ ...c, dist_mi: c.dist_mi == null ? null : Number(c.dist_mi), occupancy: c.occupancy == null ? null : Number(c.occupancy) })),
+    };
+  });
 }

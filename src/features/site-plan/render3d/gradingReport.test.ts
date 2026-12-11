@@ -1,7 +1,9 @@
 /** The Grading tab's measurements (owner, 12-07: a cut/fill module "so that we know what's happening and that it's
  *  actually working correctly"). */
 import { describe, expect, it } from 'vitest';
-import { gradingReport } from './gradingReport';
+import { disturbedForPricing, gradingReport } from './gradingReport';
+import { DRIVE_LIMIT_PCT, driveOverLimit } from './driveLimit';
+import { STREET_STANDARDS } from './streetDesign';
 import type { Terrain } from './terrain';
 
 const FT = 0.3048;
@@ -75,5 +77,98 @@ describe('the grading report', () => {
     expect(r.walks[0]!.maxCrossPct).toBeGreaterThan(5);
     expect(r.checks.find(c => c.id === 'walk.steps')!.pass).toBe(false);
     expect(r.checks.find(c => c.id === 'drive.grade')!.pass).toBe(false);
+  });
+
+  // site audit 12-10, GP-6: a plan with no retaining wall has no wall line in the budget, and the Earthwork cost tile
+  // then read "n/a" because the rates needed both
+  it('prices the earthwork with no wall rate, and leaves the wall cost unpriced', () => {
+    const r = gradingReport({
+      existing, grade: { terrain: plane(finishedH), pads: new Map([['h1', 2]]), padList: [], profiles: [], walls: [] },
+      polygons: [house, drive], rates: { excavationCy: 30 },
+    });
+    expect(r.costs.earthwork).toBe(Math.max(r.earthwork.cutCy, r.earthwork.fillCy) * 30);
+    expect(r.costs.earthwork).toBeGreaterThan(0);
+    expect(r.costs.walls).toBeNull();
+    // with no rates at all, neither is priced
+    const bare = gradingReport({ existing, grade: { terrain: plane(finishedH), pads: new Map([['h1', 2]]), padList: [], profiles: [], walls: [] }, polygons: [house, drive] });
+    expect(bare.costs).toEqual({ earthwork: null, walls: null });
+  });
+
+  // site audit 12-10, GP-3: 1023 21st Ave N read 4.65 ac disturbed on a 2.88 ac site
+  it('splits the disturbed ground into the property and what is past the line, and never reports more than the site on it', () => {
+    const base = {
+      existing, grade: { terrain: plane(finishedH), pads: new Map([['h1', 2]]), padList: [], profiles: [], walls: [] },
+      polygons: [house, drive],
+    };
+    const whole = gradingReport(base);
+    const tight = gradingReport({ ...base, site: [[-30, -30], [40, -30], [40, 24], [-30, 24], [-30, -30]] });
+    // the property line changes where the work is counted, not the work
+    expect(tight.earthwork.cutCy).toBe(whole.earthwork.cutCy);
+    expect(tight.earthwork.fillCy).toBe(whole.earthwork.fillCy);
+    expect(tight.earthwork.disturbedAcres).toBe(whole.earthwork.disturbedAcres);
+    const d = tight.earthwork.disturbedSf!;
+    expect(d.property).toBeGreaterThan(0);
+    expect(d.offProperty).toBeGreaterThan(0);
+    expect((d.property + d.rightOfWay + d.offProperty) / 43560).toBeCloseTo(whole.earthwork.disturbedAcres, 2);
+    expect(tight.site!.onsiteAcres).toBeLessThanOrEqual(tight.site!.acres);
+    expect(tight.site!.offsiteAcres).toBeCloseTo(d.offProperty / 43560, 2);
+    // priced on the property and the street right-of-way; sodded on the property only
+    expect(disturbedForPricing(tight.earthwork)).toEqual({ permitSf: d.property + d.rightOfWay, plantedSf: d.property });
+    // with no property line the whole disturbed area stands, as before
+    expect(disturbedForPricing(whole.earthwork)).toEqual({ permitSf: Math.round(whole.earthwork.disturbedAcres * 43560), plantedSf: Math.round(whole.earthwork.disturbedAcres * 43560) });
+  });
+
+  // site audit 12-10, GP-5 (report half): 451 Ponder Pl, floors cut up to 6 ft into the hill and "RETAINING WALLS 0"
+  it('fails a floor cut 4 ft into a slope with no wall listed, and names it; a wall there or a 3:1 bank passes', () => {
+    // ground rising 10% to the north; the floor is 4 ft below the ground at its uphill wall (y = 32), and the cut
+    // bank stands straight up 0.5 m behind that wall
+    const cutFt = 4, floor = 3.2 - cutFt * FT;
+    const cliff = (x: number, y: number) => (x >= -0.5 && x <= 10.5 && y >= 19.5 && y <= 32.5) ? floor : y * 0.1;
+    const grade = (h: (x: number, y: number) => number, walls: Array<{ path: Array<[number, number]>; bottomM: number; topM: number; height_ft: number; length_ft: number; face_sf: number }> = []) =>
+      ({ terrain: plane(h), pads: new Map([['h1', floor]]), padList: [{ building: 'h1', pad_elevation_ft: 500 + floor / FT, lowest_ground_ft: 500 + 2 / FT, highest_ground_ft: 500 + 3.2 / FT, deepest_cut_ft: cutFt, deepest_fill_ft: 0 }], profiles: [], walls });
+    const r = gradingReport({ existing, grade: grade(cliff), polygons: [house] });
+    const check = r.checks.find(c => c.id === 'pad.bank')!;
+    expect(check.pass).toBe(false);
+    expect(r.padBanks).toHaveLength(1);
+    expect(r.padBanks[0]!.id).toBe('h1');
+    expect(r.padBanks[0]!.bankFt).toBeGreaterThan(3.5);
+    expect(r.padBanks[0]!.bankFt).toBeLessThan(5);
+    expect(check.value).toMatch(/^1 of 1 with no wall, to \d/);
+    expect(check.detail).toContain(`${r.pads[0]!.label} ${r.padBanks[0]!.bankFt} ft`);
+    // the same bank held by a listed retaining wall is not a failure
+    const wall = { path: [[-0.5, 19.5], [-0.5, 32.5], [10.5, 32.5], [10.5, 19.5]] as Array<[number, number]>, bottomM: floor, topM: 3.25, height_ft: 4.2, length_ft: 121, face_sf: 508 };
+    const walled = gradingReport({ existing, grade: grade(cliff, [wall]), polygons: [house] });
+    expect(walled.padBanks).toHaveLength(0);
+    expect(walled.checks.find(c => c.id === 'pad.bank')!.pass).toBe(true);
+    // nor is the same cut laid back at the tie-in slope
+    const run = STREET_STANDARDS.tieInRun;
+    const sloped = (x: number, y: number) => {
+      if (x >= 0 && x <= 10 && y >= 20 && y <= 32) return floor;
+      const d = Math.hypot(Math.max(0 - x, 0, x - 10), Math.max(20 - y, 0, y - 32));
+      return Math.min(y * 0.1, floor + d / run);
+    };
+    const laidBack = gradingReport({ existing, grade: grade(sloped), polygons: [house] });
+    expect(laidBack.padBanks).toHaveLength(0);
+    expect(laidBack.checks.find(c => c.id === 'pad.bank')!.pass).toBe(true);
+    // a floor set on the hillside with the ground above it left alone is not a bank
+    const onGrade = gradingReport({ existing, grade: { ...grade((x, y) => (x >= 0 && x <= 10 && y >= 20 && y <= 32) ? 2 : y * 0.1), pads: new Map([['h1', 2]]) }, polygons: [house] });
+    expect(onGrade.padBanks).toHaveLength(0);
+    // no building on the plan: not evaluated, not passed
+    expect(gradingReport({ existing, grade: { terrain: plane((_x, y) => y * 0.1), pads: new Map(), padList: [], profiles: [], walls: [] }, polygons: [drive] }).checks.find(c => c.id === 'pad.bank')!.notEvaluated).toBe(true);
+  });
+
+  // site audit 12-10, GRD-10: the screen said 12%, the Grading tab passed 12.5%
+  it('holds driveways to the one limit in the street standards', () => {
+    expect(DRIVE_LIMIT_PCT).toBe(STREET_STANDARDS.driveMaxGrade * 100);
+    expect(DRIVE_LIMIT_PCT).toBe(12);
+    expect(driveOverLimit(12)).toBe(false);
+    expect(driveOverLimit(12.1)).toBe(true);
+    // a drive rising 12.4% passed under the old half-point allowance; it is over the limit
+    const ramp = (pct: number) => plane((x, y) => (x >= 3 && x <= 7 && y >= 0 && y < 20) ? y * pct / 100 : 0);
+    const at = (pct: number) => gradingReport({ existing: plane(() => 0), grade: { terrain: ramp(pct), pads: new Map(), padList: [], profiles: [], walls: [] }, polygons: [house, drive] })
+      .checks.find(c => c.id === 'drive.grade')!;
+    expect(at(12.4).pass).toBe(false);
+    expect(at(12.4).limit).toBe('12% max');
+    expect(at(11.5).pass).toBe(true);
   });
 });

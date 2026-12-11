@@ -36,6 +36,8 @@ import { supabase } from '../../../lib/supabase';
 import { wktLines, wktPoint, wktPolygons, wktMemberPolygons } from './wkt';
 import { engineLong, isStatementTimeout } from './engineLong';
 import { engineRpc } from './engineGate';
+import { accessConflictLine } from './accessFinding';
+import type { HeldLand } from './countLimits';
 
 export type SfV1Basis = 'by_right' | 'override';
 
@@ -323,6 +325,13 @@ export function withoutPattern(opt: SfV1Options): SfV1Options {
   return rest;
 }
 
+/** The same options without the fill scenario: the way back to the flood hold the code sets. */
+export function withoutFlood(opt: SfV1Options): SfV1Options {
+  const { flood: _flood, ...rest } = opt;
+  void _flood;
+  return rest;
+}
+
 function cleanOpt(opt: SfV1Options | null | undefined): Record<string, unknown> {
   const clean: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(opt ?? {})) if (v !== undefined && v !== null) clean[k] = v;
@@ -351,7 +360,7 @@ export function isRemainderNote(note: string): boolean {
 export function catalogueMatchNote(note: string): string {
   const m = /^(\d+) of (\d+) lots? carr(?:y|ies) a house plan from the catalogue/i.exec(note);
   if (!m) return note;
-  return `${m[1]} of ${m[2]} lots have a matching catalogue plan (the engine's match by size and bedrooms). A match is not a placed home: the lots are drawn as provisional pads until a home is placed in Buildable plans.`;
+  return `${m[1]} of ${m[2]} lots have a matching catalogue plan (the engine's match by size and bedrooms). A match is not a placed home: the lots are drawn as provisional pads until a home is chosen in Homes.`;
 }
 
 export function steepGroundNote(notes: string[]): string | null {
@@ -490,6 +499,35 @@ export interface SfV1Summary {
   ms: number | null;
   generatorVersion: string | null;
   basisLine: string;
+}
+
+/**
+ * The land the generator holds out of the layout, by cause, in the answer's own acres: the flood hold (the flood
+ * hazard area, or only the regulatory floodway under the fill scenario), the hillside hold (over 25% slope) and the
+ * wetland and water-buffer pieces. The hillside hold is counted once: on a drawn plan it is also among the natural
+ * pieces. A plan that carries no flood figure of its own takes the site's (fn_sf_v1_site_app).
+ */
+export function sfV1HeldLand(
+  s: Pick<SfV1Summary, 'floodHold' | 'heldAcres' | 'hillsideAcres' | 'openPieces'>,
+  siteHeldAcres?: number | null,
+): HeldLand[] {
+  const out: HeldLand[] = [];
+  const flood = s.heldAcres ?? siteHeldAcres ?? 0;
+  if (flood > 0) out.push({ kind: s.floodHold === 'floodway' ? 'floodway' : 'flood', acres: flood });
+  // the engine's own name for a natural piece decides its source: land beside a wetland is not the wetland
+  const natural = (source: ConstraintSource[]) => s.openPieces
+    .filter(p => /^natural/i.test(p.kind) && (p.acres ?? 0) > 0 && source.includes(constraintSourceOf(p.kind)))
+    .reduce((a, p) => a + (p.acres ?? 0), 0);
+  const hillside = s.hillsideAcres != null && s.hillsideAcres > 0 ? s.hillsideAcres : natural(['slope']);
+  if (hillside > 0) out.push({ kind: 'hillside', acres: hillside });
+  const wetland = natural(['wetland', 'wetland_buffer']);
+  if (wetland > 0) out.push({ kind: 'wetland', acres: wetland });
+  return out;
+}
+
+/** The fill scenario is the plan on the sheet: an override whose answer holds out only the regulatory floodway. */
+export function sfV1FillScenarioOn(s: Pick<SfV1Summary, 'basis' | 'floodHold'>): boolean {
+  return s.basis === 'override' && s.floodHold === 'floodway';
 }
 
 type Poly3857 = { type: 'Polygon'; coordinates: number[][][] };
@@ -1179,7 +1217,10 @@ export function sfV1SummaryLine(s: SfV1Summary): string {
   const basis = s.basis === 'override' ? 'as an OVERRIDE' : 'by right';
   if (s.lots === 0) return `0 lots ${basis}${s.reason ? ` — ${s.reason}` : ''} · generator: ${s.generatorVersion ?? 'sf_v1'}`;
   const module = s.lotWFt != null && s.lotDFt != null ? ` @ ${s.lotWFt} × ${s.lotDFt} ft` : '';
-  const dens = s.densityDuAc != null ? ` · ${s.densityDuAc} du/ac gross` : '';
+  // the engine divides the lots by the acres it plans on. With land held out those are not the gross site, and the
+  // figure says so (2400 W Heiman St: "3.91 du/ac gross" on 10.99 of 13.18 acres; site audit 12-10, NUM-10a)
+  const net = s.heldAcres != null && s.heldAcres > 0 && s.siteAcres != null && s.siteAcres > 0;
+  const dens = s.densityDuAc != null ? ` · ${s.densityDuAc} du/ac ${net ? `on ${s.siteAcres} ac net of held land` : 'gross'}` : '';
   const land = s.rowPct != null && s.lotPct != null ? ` · ${s.rowPct}% ${isDrivePattern(s.pattern) ? 'easement' : 'ROW'} / ${s.lotPct}% lots${s.openPct != null ? ` / ${s.openPct}% open` : ''}` : '';
   const flood = s.floodHold ? ` · flood hold: ${s.floodHold}` : '';
   const { passed } = checkCounts(s.tests);
@@ -1437,9 +1478,12 @@ export function isNoStreetAccess(access: SfV1Access | null | undefined): boolean
  * The line over the sheet when no street reaches the parcel. The engine's access reading decides once an
  * answer carries it (g21); the older frontage layer is only the fallback, because it reads any boundary no
  * neighbour shares as a street: 262 Martingale Dr "fronts" 404 ft of railroad there.
+ * `conflict`: the engine reads none, the parcel map shows this much street frontage and a street the plan draws meets
+ * it (accessFinding ACCESS_READING_CONFLICT). The line then says the two readings disagree, not that there is no access.
  */
-export function accessBanner(access: SfV1Access | null | undefined, frontageLandlocked: boolean): { text: string; detail: string | null } | null {
+export function accessBanner(access: SfV1Access | null | undefined, frontageLandlocked: boolean, conflict?: { frontageFt: number } | null): { text: string; detail: string | null } | null {
   if (access) {
+    if (access.type === 'none' && conflict) return { text: accessConflictLine(conflict.frontageFt), detail: access.message };
     if (access.type === 'none') return { text: 'No street access on record — no street, right-of-way or mapped lane on the boundary.', detail: access.message };
     if (access.type === 'private_lane') return { text: 'No public street frontage — reached by a private lane; an access easement to confirm.', detail: access.message };
     return null;

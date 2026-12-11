@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { accessFinding } from './accessFinding';
+import { accessConflictLine, accessFinding, ACCESS_READING_CONFLICT, NO_STREET_ACCESS } from './accessFinding';
 import type { ParcelFrontage } from './parcelFrontage';
 
 const frontage = (over: Partial<ParcelFrontage> = {}): ParcelFrontage => ({
@@ -50,6 +50,35 @@ describe('accessFinding', () => {
     const f = accessFinding({ frontage: frontage(), engineAccess: { type: 'none', message: 'the only open edge is a railroad' }, flags: [], drives: null });
     expect(f?.headline).toBe('No street access on record');
     expect(f?.why).toBe('the only open edge is a railroad');
+  });
+
+  // live finding 12-10 (NEW-2): the engine's "none" beside mapped frontage that a street on the plan meets
+  it('engine none, 400 ft of mapped frontage and a plan street on that line: a conflict of readings, not "No street access on record"', () => {
+    const f = accessFinding({ frontage: frontage({ total_frontage_ft: 400 }), engineAccess: { type: 'none', message: 'no boundary on a mapped street.' }, flags: [], drives: null, streetOnFrontage: true });
+    expect(f?.state).toBe('conflict');
+    expect(f?.headline).toBe(ACCESS_READING_CONFLICT);
+    expect(f?.headline).not.toBe(NO_STREET_ACCESS);
+    expect(f?.why).toBe('The engine\'s reading: no boundary on a mapped street. The parcel map shows 400 ft of street frontage, and a street the plan draws meets the parcel line on it. The frontage is from the parcel map, not a survey, so neither reading is settled.');
+    // the frontage stays on show, and a survey settles it
+    expect(f?.frontageLabel).toBe('Street frontage · 400 ft');
+    expect(f?.frontageLine).toHaveLength(2);
+    expect(f?.clears[0]).toMatch(/survey or recorded plat/);
+    expect(accessConflictLine(400)).toBe('The engine reads no street access, but the parcel map shows 400 ft of street frontage and the plan draws a street to it. The access reading needs checking.');
+  });
+
+  it('mapped frontage alone is no conflict: the engine is still believed where no plan street meets that edge (262 Martingale Dr, 2400 W Heiman St)', () => {
+    const none = { type: 'none', message: 'the only open edge is a railroad' };
+    for (const streetOnFrontage of [false, undefined]) {
+      const f = accessFinding({ frontage: frontage(), engineAccess: none, flags: [], drives: null, ...(streetOnFrontage === false ? { streetOnFrontage } : {}) });
+      expect(f?.state).toBe('needs_verification');
+      expect(f?.headline).toBe(NO_STREET_ACCESS);
+    }
+    // nor where the parcel map itself shows no frontage, whatever the plan draws
+    const landlocked = accessFinding({ frontage: frontage({ landlocked: true, total_frontage_ft: 0, primary: null }), engineAccess: none, flags: [], drives: null, streetOnFrontage: true });
+    expect(landlocked?.headline).toBe(NO_STREET_ACCESS);
+    // and a reading other than none is not touched
+    const onStreet = accessFinding({ frontage: frontage(), engineAccess: { type: 'public_street', message: null }, flags: [], drives: null, streetOnFrontage: true });
+    expect(onStreet?.state).toBe('verified');
   });
 
   it('says when the drawn drive stops short of the street', () => {

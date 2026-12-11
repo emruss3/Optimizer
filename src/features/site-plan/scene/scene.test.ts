@@ -529,6 +529,20 @@ describe('section through a wrap (469303, 535 Main St)', () => {
     expect(doc.querySelector('[data-role="section-garage-label"]')?.textContent).toBe('Garage · 2 parking levels · 238 stalls');
   });
 
+  it('draws the parking level below grade that Building stack lists (audit 12-10, 1023 21st Ave N)', () => {
+    const withBelow = elements.map(e => e.type === 'parking' && e.properties?.structured === true
+      ? { ...e, properties: { ...e.properties, belowGradeLevels: 1 } } : e);
+    const below = buildDrawingScene({ parcelId: 469303, schemeId: 'mf:wrap_v1', elements: withBelow, parcelGeometry: mainParcel, schedule: { units: 131, stalls: 238 } })!;
+    const doc = new DOMParser().parseFromString(renderSectionSheet(below, title, 'tabloid').svg, 'image/svg+xml');
+    expect(doc.querySelector('parsererror')).toBeNull();
+    expect(doc.querySelectorAll('[data-role="section-garage-below"]').length).toBe(1);
+    expect(doc.querySelector('[data-role="section-garage-below"]')?.getAttribute('data-level')).toBe('B1');
+    expect(doc.querySelector('[data-role="section-garage-label"]')?.textContent).toBe('Garage · 3 parking levels (1 below grade) · 238 stalls');
+    // and none is drawn where the plan has none
+    const plain = new DOMParser().parseFromString(renderSectionSheet(scene, title, 'tabloid').svg, 'image/svg+xml');
+    expect(plain.querySelector('[data-role="section-garage-below"]')).toBeNull();
+  });
+
   it('marks the same cut on the site plan that the section draws', () => {
     expect(sectionCut(scene)).not.toBeNull();
     const doc = new DOMParser().parseFromString(renderSitePlanSheet(scene, title, 'tabloid').svg, 'image/svg+xml');

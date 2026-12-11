@@ -17,7 +17,7 @@ it('shows a model availability warning and the reason for the selected house', (
   expect(screen.queryByRole('status')).toBeNull();
 });
 
-it('labels an unassigned lot as a pad, not as a generic home or a missing asset', () => {
+it('labels a lot with no home as Empty with its pad, not as a generic home or a missing asset', () => {
   render(<HomeModelNotice issues={[{ id: 'a', kind: 'unassigned', reason: 'No catalog design is assigned to this pad.' }]} />);
-  expect(screen.getByRole('status').textContent).toBe('1 lot is unassigned and shows a pad outline only.');
+  expect(screen.getByRole('status').textContent).toBe('1 lot is empty and shows its building pad only.');
 });

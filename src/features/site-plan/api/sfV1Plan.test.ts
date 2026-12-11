@@ -627,6 +627,15 @@ describe('engine g21 and g22: the access reading, rows not drawn for time, rows 
     // where the two disagree the engine's reading wins: an unparcelled right-of-way is frontage
     expect(accessBanner(parseAccess({ type: 'unmapped_row' }), true)).toBeNull();
     expect(accessBanner(parseAccess({ type: 'public_street' }), true)).toBeNull();
+    // the engine reads none where the parcel map shows frontage a street on the plan meets: the line says the two readings
+    // disagree, not that there is no access (live finding 12-10, NEW-2)
+    expect(accessBanner(none, false, { frontageFt: 400.4 })).toEqual({
+      text: 'The engine reads no street access, but the parcel map shows 400 ft of street frontage and the plan draws a street to it. The access reading needs checking.',
+      detail: 'no boundary on a mapped street',
+    });
+    // only a reading of none can be in conflict this way
+    expect(accessBanner(parseAccess({ type: 'private_lane' }), false, { frontageFt: 400 })?.text).toMatch(/^No public street frontage/);
+    expect(accessBanner(parseAccess({ type: 'public_street' }), false, { frontageFt: 400 })).toBeNull();
     // before an answer is in, the frontage layer stands in
     expect(accessBanner(null, true)).toEqual({ text: 'No street frontage — access via easement assumed.', detail: null });
     expect(accessBanner(null, false)).toBeNull();

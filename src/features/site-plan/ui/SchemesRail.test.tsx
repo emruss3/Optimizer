@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import SchemesRail from './SchemesRail';
-import type { MfCandidate } from '../api/generateMfPlan';
+import { optionsListNeedsSignIn, type MfCandidate } from '../api/generateMfPlan';
 
 const cand = (over: Partial<MfCandidate>): MfCandidate => ({
   id: 'c1',
@@ -91,6 +91,14 @@ describe('SchemesRail (decide between saved schemes)', () => {
     expect(onUnderwrite).toHaveBeenCalledWith(three[2]);
   });
 
+  it('says margin is priced for the newest schemes only, once the list is longer than that', () => {
+    const many = Array.from({ length: 5 }, (_, i) => cand({ id: `s${i}`, contextId: 'ctx', createdAt: `2026-07-14T1${i}:00:00Z` }));
+    const { rerender } = render(<SchemesRail candidates={many} activeId={null} onView={() => undefined} />);
+    expect(screen.getByTestId('schemes-margin-limit').textContent).toMatch(/priced for the 4 newest schemes/);
+    rerender(<SchemesRail candidates={three} activeId={null} onView={() => undefined} />);
+    expect(screen.queryByTestId('schemes-margin-limit')).toBeNull();
+  });
+
   it('compares only once two schemes are ticked', () => {
     const onCompare = vi.fn();
     render(<SchemesRail candidates={three} activeId={null} onView={() => undefined} onCompare={onCompare} />);
@@ -101,5 +109,35 @@ describe('SchemesRail (decide between saved schemes)', () => {
     fireEvent.click(screen.getByTestId('scheme-pick-c'));
     fireEvent.click(go);
     expect(onCompare).toHaveBeenCalledWith([three[0], three[2]]);
+  });
+});
+
+describe('SchemesRail with nothing stored (audit 12-10: "Compare options" opened a blank panel)', () => {
+  it('says there is nothing to compare yet and offers Create another option outside edit mode', () => {
+    const create = vi.fn();
+    render(<SchemesRail candidates={[]} activeId={null} onView={() => undefined} onCreateOption={create} />);
+    expect(screen.getByTestId('schemes-empty').textContent).toMatch(/Nothing to compare yet/);
+    fireEvent.click(screen.getByTestId('schemes-create-option'));
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers no button where no engine can redraw the plan, and says what lists an option', () => {
+    render(<SchemesRail candidates={[]} activeId={null} onView={() => undefined} />);
+    expect(screen.queryByTestId('schemes-create-option')).toBeNull();
+    expect(screen.getByTestId('schemes-empty').textContent).toMatch(/once an apartment or townhome plan is on the sheet/);
+  });
+
+  it('says so when the list needs a sign-in, with the way to sign in beside it', () => {
+    render(<SchemesRail candidates={[]} activeId={null} onView={() => undefined} needsSignIn signIn={<button>Sign in</button>} onCreateOption={() => undefined} />);
+    expect(screen.getByTestId('schemes-sign-in').textContent).toMatch(/Sign in to see the options saved for this parcel/);
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+    expect(screen.getByTestId('schemes-empty').textContent).not.toMatch(/Nothing to compare yet/);
+  });
+
+  it('reads a refused list as a sign-in, and a plain failure as not one', () => {
+    expect(optionsListNeedsSignIn(401, { message: 'Unauthorized' })).toBe(true);
+    expect(optionsListNeedsSignIn(400, { code: '42501', message: 'permission denied for function fn_list_mf_candidates' })).toBe(true);
+    expect(optionsListNeedsSignIn(500, { message: 'statement timeout' })).toBe(false);
+    expect(optionsListNeedsSignIn(200, null)).toBe(false);
   });
 });

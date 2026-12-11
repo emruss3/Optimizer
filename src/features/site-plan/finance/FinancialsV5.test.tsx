@@ -134,4 +134,13 @@ describe('every input is editable, the building program included (owner, 12-02)'
     expect(uses()).not.toBe(was);
     expect(uses()).toContain('250,000 GSF');
   });
+
+  it('NUM-9: says which garage levels the plan draws that the pro forma does not price, and nothing for a plan with no garage', () => {
+    const { unmount } = renderTab();
+    expect(screen.queryByTestId('fin5-garage-unpriced')).toBeNull();
+    unmount();
+    render(<FinancialsV5 fin={VANTAGE_FIN} ogcFid={659493} address="45 VANTAGE WAY" zoning="MUG" drawnUnits={272} gsf={300000} stories={4} stalls={353}
+      garageLevels={[{ label: 'P1', drawn: 157, sqFt: 74797 }, { label: 'B1', drawn: 196, sqFt: 74797 }]} initialSources={{ status: 'done', data: VANTAGE_SOURCES }} />);
+    expect(screen.getByTestId('fin5-garage-unpriced').textContent).toContain('B1 (196 stalls, 74,797 sq ft) and the excavation below grade are not priced');
+  });
 });

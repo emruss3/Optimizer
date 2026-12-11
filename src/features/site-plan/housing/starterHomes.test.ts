@@ -37,7 +37,7 @@ describe('starter homes on the captured Delk five-lot layout', () => {
       .toEqual(base.filter(e => e.id.startsWith('sfv1-lot-')).map(e => e.geometry));
     expect(placed.find(e => e.type === 'road')).toBe(base.find(e => e.type === 'road'));
     expect(assignmentsFromElements(placed)).toEqual([]);
-    expect(homesSchedule(placed).rows.some(row => row.design.includes('starter concept'))).toBe(true);
+    expect(homesSchedule(placed).rows.some(row => row.design.endsWith('· Suggested') && row.state === 'suggested')).toBe(true);
   });
   it('ignores an engine pick outside the offered homes, tries an offered one first, and rotates designs (owner, 12-02, 12-07)', () => {
     const base = plan();

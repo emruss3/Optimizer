@@ -8,7 +8,8 @@ import type { ParcelFrontage } from './parcelFrontage';
 import type { MfAccessSummary } from './mfAccess';
 
 export interface AccessFinding {
-  state: 'verified' | 'needs_verification';
+  /** 'conflict': two readings of one boundary disagree (ACCESS_READING_CONFLICT). A reading to check, not a failed check. */
+  state: 'verified' | 'needs_verification' | 'conflict';
   headline: string;
   /** What the app knows, and where from. */
   why: string;
@@ -19,9 +20,20 @@ export interface AccessFinding {
   frontageLabel: string | null;
 }
 
+/** No street, right-of-way or mapped lane on the parcel boundary: the plan's checks list fails street access on it. */
+export const NO_STREET_ACCESS = 'No street access on record';
 export const NO_DRIVE_TO_STREET = 'The drive does not reach the street';
 /** Drawn parking exists, but some bays have no traversable trip to the curb. */
 export const PARKING_NOT_REACHABLE = 'Parking is drawn without a route to the street';
+/**
+ * The engine reads no street access, while the parcel map shows street frontage and a street the plan draws meets the
+ * parcel line on that frontage (live finding 12-10, NEW-2). The engine's reading is still the one trusted over the
+ * frontage layer, which takes any edge no neighbour shares for a street (262 Martingale Dr: 404 ft of railroad); so
+ * frontage alone is no conflict. It takes the plan's own street on that edge as well.
+ */
+export const ACCESS_READING_CONFLICT = 'Street access reading needs checking';
+export const accessConflictLine = (frontageFt: number): string =>
+  `The engine reads no street access, but the parcel map shows ${Math.round(frontageFt).toLocaleString()} ft of street frontage and the plan draws a street to it. The access reading needs checking.`;
 const SURVEY = 'A boundary survey or recorded plat that shows the parcel line on a public right-of-way.';
 const EASEMENT = 'A recorded access easement across the neighbouring parcel, with its width.';
 const CURB = 'A driveway permit or approved curb cut for the street the plan enters from.';
@@ -52,6 +64,8 @@ export function accessFinding(input: {
   flags: string[];
   /** Drives on the plan and whether one reaches the parcel line; null when the plan has no drives to check. */
   drives: MfAccessSummary | null;
+  /** A street the plan draws meets the parcel line on the frontage the parcel map reports (mfAccess planStreetMeets). */
+  streetOnFrontage?: boolean;
 }): AccessFinding | null {
   const { frontage, engineAccess, flags, drives } = input;
   const line = frontageInPlanFrame(frontage);
@@ -59,11 +73,20 @@ export function accessFinding(input: {
   const label = ft != null ? `Street frontage · ${ft} ft` : null;
   const base = { frontageLine: line, frontageLabel: label };
 
+  if (engineAccess?.type === 'none' && ft != null && line && input.streetOnFrontage === true) {
+    return {
+      ...base,
+      state: 'conflict',
+      headline: ACCESS_READING_CONFLICT,
+      why: `${engineAccess.message ? `The engine's reading: ${engineAccess.message.replace(/\.$/, '')}. ` : ''}The parcel map shows ${ft.toLocaleString()} ft of street frontage, and a street the plan draws meets the parcel line on it. The frontage is from the parcel map, not a survey, so neither reading is settled.`,
+      clears: [SURVEY, 'The engine\'s access reading for this parcel, read again against the street the plan meets.'],
+    };
+  }
   if (engineAccess?.type === 'none' || (!engineAccess && frontage?.landlocked === true)) {
     return {
       ...base, frontageLine: null, frontageLabel: null,
       state: 'needs_verification',
-      headline: 'No street access on record',
+      headline: NO_STREET_ACCESS,
       why: engineAccess?.message ?? 'The parcel map shows no boundary on a street, right-of-way or mapped lane. The plan assumes access by easement.',
       clears: [EASEMENT, SURVEY],
     };

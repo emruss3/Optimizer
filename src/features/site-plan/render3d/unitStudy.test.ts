@@ -5,7 +5,7 @@ import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/genera
 import { buildDrawingScene } from '../scene/buildScene';
 import { polygonArea } from '../scene/frame';
 import type { Pt } from '../scene/frame';
-import { AMENITY_MAX_SF, AMENITY_MIN_SF, AMENITY_ROOM, AMENITY_SF_PER_HOME, LEASING_ROOM, LOBBY_MECHANICAL_ROOM, LOBBY_ROOM, fitStudyUnit, leasingBuildingId, makeGroundFloorStudy, makeUnitStudy, scheduledHomes } from './unitStudy';
+import { AMENITY_MAX_SF, AMENITY_MIN_SF, AMENITY_ROOM, AMENITY_SF_PER_HOME, LEASING_ROOM, LOBBY_MECHANICAL_ROOM, LOBBY_ROOM, FACADE_REACH_FT, fitStudyUnit, leasingBuildingId, makeGroundFloorStudy, makeUnitStudy, scheduledHomes } from './unitStudy';
 
 const rect=(x:number,y:number,w:number,d:number):Pt[]=>[[x,y],[x+w,y],[x+w,y+d],[x,y+d],[x,y]];
 const sample=(type:string,w:number,d:number)=>fitStudyUnit(type,rect(0,0,w,d),[[[-12,-2.79],[w+15,-2.79]]],[[rect(-12,-9,w+27,d+9)]]);
@@ -59,7 +59,8 @@ describe('unit concept templates',()=>{
     expect(fitStudyUnit('1br',module,[[[-12,2.79],[45,2.79]]],[[rect(-12,-9,60,37)]]).reason).toMatch(/No corridor-facing entry/);
     expect(fitStudyUnit('1br',module,[],[[rect(-12,-9,60,37)]]).reason).toMatch(/No corridor-facing entry/);
     expect(fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,55)]]).reason).toMatch(/clear exterior/);
-    expect(fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,36)]]).reason).toMatch(/outside its floor plate/);
+    // the facade stands 24 ft from the corridor edge: nearer than the least depth a one-bedroom is drawn at (25 ft)
+    expect(fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,33)]]).reason).toMatch(/outside its floor plate/);
     expect(fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,37),rect(8,10,5,5)]]).reason).toMatch(/outside its floor plate/);
   });
 
@@ -74,14 +75,44 @@ describe('unit concept templates',()=>{
     expect(actual?.[1]).toBeCloseTo(p(local)[1],6);
   });
 
-  it('insets a thin exterior sliver without moving the corridor entry, and still rejects substantive conflicts',()=>{
+  it('insets a thin exterior sliver without moving the corridor entry',()=>{
     const module=rect(0,0,24,28), corridor:Array<[Pt,Pt]>=[[[-12,-2.79],[45,-2.79]]];
-    const full=fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,37)]]).fit!;
+    const full=fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,37)]]);
     const sliver=fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,36.94)]]).fit!;
-    expect(sliver.entry).toEqual(full.entry);
+    expect(full.fit!.facadeInsetFt).toBe(0);
+    // a module already on the facade is the home: no fitted ring replaces it
+    expect(full.ring).toBeUndefined();
+    expect(sliver.entry).toEqual(full.fit!.entry);
     expect(sliver.facadeInsetFt).toBeCloseTo(0.0625,6);
     expect(sliver.depth).toBeLessThanOrEqual(27.94);
-    expect(fitStudyUnit('1br',module,corridor,[[rect(-12,-9,60,36.85)]]).fit).toBeNull();
+  });
+
+  // Site audit 12-10, MF-1: the outside wall could move 1.5 in, so a facade a degree off the module failed the home.
+  it('fits the outside wall to the real facade, in as far as the template allows and out a few feet at most',()=>{
+    const module=rect(0,0,24,28), corridor:Array<[Pt,Pt]>=[[[-12,-2.79],[45,-2.79]]];
+    const plate=(facadeY:number):Pt[][][]=>[[rect(-12,-9,60,facadeY+9)]];
+    // the facade 1 ft 6 in inside the module: the home is trimmed to it, entry and corridor edge where they were
+    const trimmed=fitStudyUnit('1br',module,corridor,plate(26.5));
+    expect(trimmed.reason).toBeNull();
+    expect(trimmed.fit!.depth).toBeCloseTo(26.5,6);
+    expect(trimmed.fit!.facadeInsetFt).toBeCloseTo(1.5,6);
+    expect(trimmed.fit!.entry).toEqual(fitStudyUnit('1br',module,corridor,plate(28)).fit!.entry);
+    expect(trimmed.ring).toEqual([[0,0],[24,0],[24,26.5],[0,26.5],[0,0]]);
+    for (const room of trimmed.fit!.roomRects) expect(room.box[1]+room.box[3]).toBeLessThanOrEqual(26.5+1e-6);
+    // the facade 2 ft beyond it: the home runs out to the wall, so no strip is left along it
+    const extended=fitStudyUnit('1br',module,corridor,plate(30));
+    expect(extended.fit!.depth).toBeCloseTo(30,6);
+    expect(extended.fit!.facadeInsetFt).toBe(0);
+    expect(extended.ring).toEqual([[0,0],[24,0],[24,30],[0,30],[0,0]]);
+    // a facade that leans across the module: the wall goes to its nearest point, so nothing pokes through
+    const leaning:Pt[][][]=[[[[-12,-9],[48,-9],[48,27.2],[-12,28.4],[-12,-9]]]];
+    const lean=fitStudyUnit('1br',module,corridor,leaning);
+    expect(lean.reason).toBeNull();
+    expect(lean.fit!.depth).toBeLessThanOrEqual(27.68+1e-6);
+    expect(lean.fit!.depth).toBeGreaterThan(27.6);
+    // nearer than the template's least depth, or farther out than a wall can reach: no home
+    expect(fitStudyUnit('1br',module,corridor,plate(24.9)).fit).toBeNull();
+    expect(fitStudyUnit('1br',module,corridor,plate(28+FACADE_REACH_FT+2)).reason).toMatch(/clear exterior/);
   });
 
   // 2026-12-08: no unused room. Meharry 12 -> 13 and 535 Main 54 -> 56 homes, from leftover corners and strips.

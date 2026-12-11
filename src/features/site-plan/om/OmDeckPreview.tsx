@@ -689,6 +689,7 @@ export const OmDeckPreviewModal: React.FC<{
     <div
       className="om-deck-preview-modal fixed inset-0 z-50 flex flex-col"
       data-testid="documents-om-preview-modal"
+      data-escape-self
       style={{ ...omCssVars, background: '#1a1810' } as React.CSSProperties}
     >
       <style>{`

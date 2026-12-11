@@ -7,14 +7,17 @@
  */
 import { useState } from 'react';
 import type { HoleOverlap, SfV1AutoBest, SfV1DeepProgress, SfV1Options, SfV1Summary, SfV1Test } from '../api/sfV1Plan';
-import { FILL_BANDS, checkCounts, deepSearchLine, autoBestSentence, edgeClassSentence, isOverride, isRemainderNote, parseEdgeClasses, passesOverLimit, privateDriveSentence, remainderSentence, steepGroundNote } from '../api/sfV1Plan';
+import { densityText, siteAcres } from '../api/siteAcres';
+import { FILL_BANDS, withoutFlood, checkCounts, deepSearchLine, autoBestSentence, edgeClassSentence, isOverride, isRemainderNote, parseEdgeClasses, passesOverLimit, privateDriveSentence, remainderSentence, steepGroundNote } from '../api/sfV1Plan';
 
 /** What the by-right generator does not evaluate, named beside its passing checks (the scope's P0.2). */
 export const CIVIL_DILIGENCE = 'survey and legal access, utility service and capacity, stormwater detention sizing, geotechnical, street and driveway permits';
 import { SfV1CompetitionBlock, type SfV1CompetitionState } from './SfV1Competition';
 import { HousingDesignPicker } from './HousingDesignPicker';
+import { BY_RIGHT_LABEL, FILL_SCENARIO_LABEL, FILL_SCENARIO_TITLE, type CountLimitLine } from '../api/countLimits';
 import type { HouseLotEligibility } from '../housing/eligibility';
 import type { HomeRow, DesignTotal, HomesTotals } from '../housing/schedule';
+import { homeStateSummary } from '../housing/planStates';
 
 function testLabel(id: string): string {
   return id.replace(/\./g, ' · ').replace(/_/g, ' ');
@@ -131,7 +134,11 @@ export function SfV1Panel({
   autoBest, holeOverlap, frontageLandlocked, deepSearch, onShowOffered,
   housing,
   imperviousNow = null,
+  countLimit = null,
 }: {
+  /** why the plan draws far fewer lots than the district's maximum (the land held out), the same line the project
+   *  header shows under the lot count; its action runs through `onOverride` */
+  countLimit?: CountLimitLine | null;
   /** the deep search that keeps looking after the quick plan is drawn (fn_sf_v1_deep_search) */
   deepSearch?: SfV1DeepProgress | null;
   /** Put the search's held plan on the sheet (offered after the user made the plan their own). */
@@ -258,6 +265,27 @@ export function SfV1Panel({
           )}
         </div>
       </div>
+
+      {countLimit && !errored && (
+        // the reason leads the panel, with the fill scenario beside it: the control used to be the last item of a long
+        // Inspector (0 Martingale Dr: 1 lot against "307 max", audit 12-10, 13a)
+        <p data-testid="sfv1-count-limit" data-binding={countLimit.binding} className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 leading-snug text-amber-900">
+          <span>{countLimit.text}</span>
+          {countLimit.action && onOverride && (
+            <button
+              type="button"
+              data-testid="sfv1-count-limit-action"
+              data-action={countLimit.action}
+              disabled={busy}
+              title={countLimit.action === 'fill-scenario' ? FILL_SCENARIO_TITLE : 'Draw the by-right plan again'}
+              onClick={() => onOverride(countLimit.action === 'fill-scenario' ? { ...override, flood: 'floodway' } : withoutFlood(override))}
+              className="rounded-md border border-amber-500 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-60"
+            >
+              {countLimit.action === 'fill-scenario' ? FILL_SCENARIO_LABEL : BY_RIGHT_LABEL}
+            </button>
+          )}
+        </p>
+      )}
 
       {summary.status === 'error' ? (
         // the generator raised instead of answering: an engine defect, not a
@@ -395,30 +423,28 @@ export function SfV1Panel({
               // or a concept is placed on it; the engine's own footprint is a provisional pad, not a plan.
               const rows = housing?.schedule?.rows;
               if (!rows?.length) return null;
-              const withPlan = rows.filter(r => r.kind !== 'engine').length;
+              // the four words every screen uses for a lot's home (owner, 12-10: "The single family UI/UX needs to be clean and
+              // clear"); it read "38 of 43 lots carry a home plan · 5 provisional pads (engine footprint, no home plan)"
+              const empty = rows.filter(r => r.state === 'empty').length;
               const unplaced = housing?.starters?.report.filter(r => !r.placed && r.reason) ?? [];
               return (
                 <>
-                  <dt className="text-slate-500">House plans</dt>
+                  <dt className="text-slate-500">Homes</dt>
                   <dd data-testid="sfv1-houses">
-                    {withPlan} of {rows.length} lot{rows.length === 1 ? '' : 's'} carr{withPlan === 1 ? 'ies' : 'y'} a home plan
-                    {withPlan < rows.length ? ` · ${rows.length - withPlan} provisional pad${rows.length - withPlan === 1 ? '' : 's'} (engine footprint, no home plan)` : ''}
-                    {summary.housesPlaced != null && summary.housesPlaced > 0 && (
+                    {homeStateSummary(rows.map(r => r.state))}
+                    {empty > 0 && (
                       <span className="block text-slate-500" data-testid="sfv1-catalogue-matches">
-                        {summary.housesPlaced} catalogue match{summary.housesPlaced === 1 ? '' : 'es'} (size/bedrooms) · {withPlan} selected placement{withPlan === 1 ? '' : 's'}
-                        {summary.housesPlaced > withPlan
-                          ? ` — ${summary.housesPlaced - withPlan} match${summary.housesPlaced - withPlan === 1 ? '' : 'es'} still need Choose/replace in Buildable plans`
-                          : ''}
+                        {empty} lot{empty === 1 ? ' has' : 's have'} no home yet: choose one in Homes
                       </span>
                     )}
-                    {summary.housesPlaced != null && summary.housesPlaced > withPlan && housing?.onOpen && (
+                    {empty > 0 && housing?.onOpen && (
                       <button
                         type="button"
                         data-testid="sfv1-propose-matches"
                         className="mt-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-800 hover:border-slate-500"
                         onClick={housing.onOpen}
                       >
-                        Review matches in Buildable plans…
+                        Choose homes…
                       </button>
                     )}
                     {housing?.starters?.pending && <span className="block text-slate-500" data-testid="sfv1-starters-pending">Screening each lot for a suggested home…</span>}
@@ -477,7 +503,7 @@ export function SfV1Panel({
             {summary.densityDuAc != null && (
               <>
                 <dt className="text-slate-500">Density</dt>
-                <dd data-testid="sfv1-density">{summary.densityDuAc} du/ac gross</dd>
+                <dd data-testid="sfv1-density">{densityText(summary.lots, siteAcres({ mapped: site?.parcelAcres, planning: summary.siteAcres ?? site?.siteAcres, held: summary.heldAcres ?? site?.heldAcres }), summary.densityDuAc) ?? `${summary.densityDuAc} du/ac gross`}</dd>
               </>
             )}
             {(summary.pondSf != null || summary.lowPointFt != null) && (
@@ -715,7 +741,7 @@ export function SfV1Panel({
               data-testid="sfv1-override-floodway"
               aria-pressed={false}
               disabled={busy}
-              title="Fill scenario: hold out only the regulatory floodway and fill the rest of the floodplain to the pad target"
+              title={FILL_SCENARIO_TITLE}
               onClick={() => onOverride?.({ ...override, flood: 'floodway' })}
               className="rounded-md border border-amber-500 bg-white px-2 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-60"
             >
@@ -777,7 +803,7 @@ export function SfV1Panel({
             data-testid="sfv1-override-floodway"
             aria-pressed={fillScenario}
             disabled={busy}
-            title="Fill scenario: hold out only the regulatory floodway and fill the rest of the floodplain to the pad target"
+            title={FILL_SCENARIO_TITLE}
             onClick={() => {
               const next: SfV1Options = { ...override };
               if (fillScenario) delete next.flood; else next.flood = 'floodway';
