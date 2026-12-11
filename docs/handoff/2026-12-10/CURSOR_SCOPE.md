@@ -391,9 +391,9 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | MAX-3 | Floor plates fit fewer homes than the building holds | P0 | L | live-seen (#537, 2026-12-11); plates still short — waiting on engine (MF-2/MAX-6) — verified (ledger) | 8 |
 | MAX-4 | 0 Delk Ave draws nothing: one overlap rejects the plan | P0 | S | live-seen (#504, 2026-12-10) — verified (ledger Done) | 1 |
 | MAX-5 | 0 Martingale Dr: 1 lot of "307 max" with no reason | P1 | S | merged (#518); Martingale live look not recorded — verified (git; ledger Built branch gone) | 2 |
-| MAX-6 (MF-3) | Rework-to-fit skips silently | P0 | M | merged (#515); not live-seen; rework call waiting on engine — verified (ledger) | 10 |
-| MF-1 | Fit study rejects 232 of 310 homes | P0 | M app + M engine | live-seen (#523/#531, 2026-12-10); Not Done (building stack floors) — verified (ledger) | 6 |
-| MF-2 | Engine and floor plate count homes per floor separately | P0 | L | merged (#516 app); waiting on engine (per-floor schedule) — verified (ledger) | 7 |
+| MAX-6 (MF-3) | Rework-to-fit skips silently | P0 | M | merged (#515); not live-seen; rework call waiting on engine — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 10 |
+| MF-1 | Fit study rejects 232 of 310 homes | P0 | M app + M engine | live-seen (#523/#531, 2026-12-10); Not Done (building stack floors) — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 6 |
+| MF-2 | Engine and floor plate count homes per floor separately | P0 | L | merged (#516 app); waiting on engine (per-floor schedule) — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 7 |
 | MF-4 | Garage counted at 303 sq ft a stall, drawn at 392; no ramp | P0 | L app + M engine | live-seen (#526/#530, 2026-12-11 app); waiting on engine (per-arm count) — verified (ledger) | 11 |
 | MF-6 | Exit travel distance not checked | P1 | M | not started; waiting on owner (decision 12: exit travel limit) before/with work — verified (ledger + decisions) | 32 |
 | MF-7 | Surface lots over-parked | P1 | M | waiting on engine (other session; owner decision 4) — verified (ledger) | Engine |
@@ -416,7 +416,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | NUM-6 (GP-4, TH-2) | Townhome pro forma ignores the drawn site | P1 | M | live-seen (#522, 2026-12-10) — verified (ledger Done) | 12 |
 | NUM-8 | A manual edit changes nothing downstream | P1 | M to L | not started — verified (ledger) | 36 |
 | NUM-9 | Five parking counts on one page | P2 | M | live-seen (#542, 2026-12-11); garage pricing closed by #547 — verified (ledger + git) | 20 |
-| NUM-10 | Acreage, disturbed area, stormwater fee, earthwork without walls | P2 | S each | live-seen (#525 a/b/d, 2026-12-11); (c) merged app, waiting on engine (stormwater fee) — verified (ledger) | 14 |
+| NUM-10 | Acreage, disturbed area, stormwater fee, earthwork without walls | P2 | S each | live-seen (#525 a/b/d, 2026-12-11); (c) merged app, waiting on engine (stormwater fee) — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 14 |
 | NUM-12 | Tie-out tests | P1 | M | merged (#520); Batch 14 extends — verified (ledger) | 5 |
 | LIVE-1 | Fallback plan shown, priced and exported | P0 | S | live-seen (#504/#521, 2026-12-10); reopened (Mt View first-layout sentence) — verified (ledger) | 1, 17 |
 | LIVE-2 | 468 Ponder: 117 of 216 stalls with no route | P0 | M | waiting on engine (other session; owner decision 4) — verified (ledger) | Engine |
