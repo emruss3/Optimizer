@@ -22,13 +22,15 @@ const afterSwitch = {
 };
 
 describe('apartments: the engine says what limits the count (MAX-2)', () => {
-  it('1023 21st Ave N: the line reads 349 homes and building area, and what not limiting on parking keeps', () => {
+  // a multifamily plan is parked (owner, 2026-12-11): the line no longer says parking does not limit the homes, nor that
+  // the code's zero keeps homes a market target would not (it read "Parking does not limit homes here ... 39 more homes")
+  it('1023 21st Ave N: the line reads 349 homes and building area, and says nothing frees homes from parking', () => {
     const mapped = seedFamilyPlanToElements(afterSwitch as unknown as SeedFamilyResponse);
     expect(mapped.limits?.homes).toBe(349);
     expect(mapped.limits?.binding).toBe('building area');
     expect(mapped.metrics?.totalUnits).toBe(349);
     expect(mfCountLimitLine(mapped.limits!, mapped.metrics?.totalUnits)).toBe(
-      '349 homes, limited by building area. Parking does not limit homes here: the code requires none (Urban Zoning Overlay). 39 more homes than a market parking target would allow.');
+      '349 homes, limited by building area.');
   });
 
   it('a plan from before the switch carries no limits, and no line is made up for it', () => {
@@ -49,7 +51,7 @@ describe('apartments: the engine says what limits the count (MAX-2)', () => {
     const cap: MfCountLimitsRaw = { homes: 300, binding: 'legal unit cap', homes_on_building_area_alone: 349, homes_legal_unit_cap: 300, homes_without_legal_unit_cap: 349, binding_limit_costs_homes: 49,
       parking: { limits_homes: false, code_requires_parking: false, code: { overlay: 'Urban Zoning Overlay', district: 'MUG' } } };
     const l = parseMfCountLimits(cap)!;
-    expect(mfCountLimitLine(l)).toBe('300 homes, limited by the legal unit cap. The legal unit cap costs 49 homes. Parking does not limit homes here: the code requires none (Urban Zoning Overlay).');
+    expect(mfCountLimitLine(l)).toBe('300 homes, limited by the legal unit cap. The legal unit cap costs 49 homes.');
     expect(mfBindingClause(l)).toBe('the legal unit cap, which costs 49 homes');
   });
 
@@ -60,7 +62,8 @@ describe('apartments: the engine says what limits the count (MAX-2)', () => {
     // the switch off: a market target capping homes where the code requires none is named as that
     const market = parseMfCountLimits({ homes: 310, binding: 'parking', homes_without_parking_limit: 349, binding_limit_costs_homes: 39,
       parking: { limits_homes: true, code_requires_parking: false, basis: 'market parking target; the code requires no parking here' } })!;
-    expect(mfCountLimitLine(market)).toBe('310 homes, limited by a market parking target. A market parking target costs 39 homes, where the code requires no parking.');
+    // where the code requires none, parking at the market ratio still limits a multifamily plan: never called a preference
+    expect(mfCountLimitLine(market)).toBe('310 homes, limited by parking at the market ratio. Parking every home at the market ratio costs 39 homes; a garage would allow more (see Compare options).');
     const unknown = parseMfCountLimits({ homes: 46, binding: 'parking', binding_limit_costs_homes: 1, parking: { limits_homes: true, code_requires_parking: null } })!;
     expect(mfCountLimitLine(unknown)).toBe('46 homes, limited by parking. Parking costs 1 home (a market ratio by home type; no parking code entry for this parcel).');
   });
@@ -80,7 +83,7 @@ describe('apartments: the engine says what limits the count (MAX-2)', () => {
     const noted = buildBasis({ fin: VANTAGE_FIN, src: VANTAGE_SOURCES, drawnUnits: 293, plateNote: '293 homes. The plates draw 280. The count stays at 293.' });
     expect(noted.program.units).toEqual(plain.program.units);
     expect(noted.programNote).toBe(`${plain.programNote} 293 homes. The plates draw 280. The count stays at 293.`);
-    expect(mfCountLimitNote(parseMfCountLimits(recorded.limits)!)).toMatch(/^Limited by building area\. Parking does not limit homes here/);
+    expect(mfCountLimitNote(parseMfCountLimits(recorded.limits)!)).toBe('Limited by building area.');
   });
 });
 

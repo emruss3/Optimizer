@@ -28,17 +28,19 @@ export function readablePlanBasis(raw: string | null | undefined): string | null
 
 /**
  * The plan basis where the code requires no parking (an Urban Zoning Overlay parcel): the engine's stall figures
- * ("110/108 stalls", its count against a requirement the code does not make) and its parking-land clamp ("clamp parking
- * land") go, so the line does not say parking limits a plan the header says parking does not limit. The page states the
- * plan's parking once, from its one parking record (NUM-9), and the limit line says what the parking land cost (1011
- * 21st Ave N, 12-11). Elsewhere the text is returned as it is.
+ * ("110/108 stalls", its count against a requirement the code does not make) go, since the page states the plan's
+ * parking once, from its one parking record (NUM-9). Its parking-land clamp ("clamp parking land") is said in words:
+ * a multifamily plan is parked (owner, 2026-12-11), so the land its surface lot takes is what limits the homes, as the
+ * header's limit line says (1011 21st Ave N). Elsewhere the text is returned as it is.
  */
+export const PARKING_LAND_CLAMP_WORDS = 'the engine trimmed the building area to leave land for its surface lot, which limits the homes here';
+
 export function planBasisForParking(text: string | null | undefined, noParkingRequired: boolean): string | null {
   if (text == null) return null;
   if (!noParkingRequired) return text;
   let s = text;
   s = s.replace(/,\s*\d[\d,]*\s*\/\s*\d[\d,]*\s+stalls\b/gi, '');
-  s = s.replace(/(^|;)\s*clamp parking[ _]land\s*(?=;|\.|$)/gi, '$1');
+  s = s.replace(/(^|;)(\s*)clamp parking[ _]land\s*(?=;|\.|$)/gi, (_w, lead: string, sp: string) => `${lead}${sp || ' '}${PARKING_LAND_CLAMP_WORDS}`);
   s = s.replace(/;\s*;/g, ';').replace(/;\s*\./g, '.').replace(/\s{2,}/g, ' ').trim();
   return s || null;
 }

@@ -397,7 +397,8 @@ describe('SiteWorkspace: the header says what limits the home count (owner, 2026
     render(<SiteWorkspace parcel={PARCEL} />);
     const line = await screen.findByTestId('project-count-limit', undefined, { timeout: 8000 });
     expect(line.getAttribute('data-binding')).toBe('building area');
-    expect(line.textContent).toBe('40 homes, limited by building area. Parking does not limit homes here: the code requires none (Urban Zoning Overlay). 6 more homes than a market parking target would allow.');
+    // a multifamily plan is parked (owner, 2026-12-11): the line no longer says parking does not limit the homes
+    expect(line.textContent).toBe('40 homes, limited by building area.');
     expect(screen.getByTestId('project-fact-units').textContent).toContain('Units40');
     // an apartment plan offers no lot override
     expect(screen.queryByTestId('project-count-limit-action')).toBeNull();

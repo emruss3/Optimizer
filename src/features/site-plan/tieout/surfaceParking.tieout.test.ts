@@ -28,9 +28,15 @@ describe('tie-out: apartments with surface parking, 1011 21st Ave N (487850)', (
     'engine plan answer': plan.answer.units as number,
     'header (what limits the count)': firstNumber(plan.views.headerLimit),
   }), { atLeast: 127 });
-  it('parking does not limit homes: the code requires none, and the market target is information', () => {
+  // the owner's parking ruling (2026-12-11, "For multifamily, the reality is that you need parking"): the engine set
+  // parking aside in sizing the unit program, but no view says parking does not limit the homes; the page's own line
+  // (apartments487850.tieout) says the surface lot does
+  it('no view says parking does not limit the homes while the surface lot holds them', () => {
     expect(plan.limits?.parking?.limitsHomes).toBe(false);
-    expect(plan.views.headerLimit).toMatch(/limited by building area\. Parking does not limit homes here: the code requires none \(Urban Zoning Overlay\)\./);
+    expect(plan.views.headerLimit).toBe('127 homes, limited by building area.');
+    const texts = [plan.views.headerLimit, plan.views.header?.headline, plan.views.kpi.value, plan.views.kpi.title, plan.views.checks?.finding, plan.views.exhibit?.value,
+      plan.views.basis, plan.views.fact?.detail, ...plan.views.feasibility];
+    for (const t of texts) expect(t ?? '').not.toMatch(/does not limit|not a limit here|not a code limit|search setting|does not require here|market parking target would allow/i);
   });
 
   // 95 is what the plan draws (seven bays: 12, 5, 25, 10, 28, 10, 5). A floor, so no view can agree on fewer.
@@ -59,7 +65,7 @@ describe('tie-out: apartments with surface parking, 1011 21st Ave N (487850)', (
 
   tie('parking required by code', () => ({
     'plan summary': requiredByCode(plan.metrics),
-    'KPI strip': afterSlash(plan.views.kpi.value) ?? firstNumber(/(\d+) req\./.exec(plan.views.kpi.value)?.[1]),
+    'KPI strip': firstNumber(/(\d+) required by code/.exec(plan.views.kpi.value)?.[1]),
     'Results tab': afterSlash(plan.views.results.stalls),
     'Schedule (Pkg req total)': plan.views.schedule.pkgReqTotal,
     'Schedule (Stalls line)': afterSlash(plan.views.schedule.stalls),
@@ -119,9 +125,9 @@ describe('tie-out: apartments with surface parking, 1011 21st Ave N (487850)', (
   it('the plan basis reads in words: no raw object, no code token, sq ft with separators, the parking clamp explained', () => {
     expect(plan.views.basis).not.toMatch(/[{}]|_|\b\d{4,}\b/);
     expect(plan.views.basis).toMatch(/^Achieved 111,127 gross sq ft \(100\.0%\)/);
-    // the engine's parking clamp beside "parking does not limit homes": said to be a search setting, not a code limit
-    expect(plan.views.basis).toContain('the engine trimmed the building area to leave land for its parking (a 108-stall market target), '
-      + 'a search setting, not a code limit: the code requires no parking here, and the 127 homes are set by the building area it kept');
+    // the engine's parking clamp, said as the limit it is: a multifamily plan is parked (owner, 2026-12-11)
+    expect(plan.views.basis).toContain('the engine trimmed the building area to leave land for its parking (a 108-stall market target); '
+      + 'the surface lot limits the 127 homes here');
   });
 
   it('no feasibility reason calls parking short where the code requires none', () => {

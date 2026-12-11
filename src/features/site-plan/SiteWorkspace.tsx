@@ -69,7 +69,7 @@ import type { Polygon, MultiPolygon } from 'geojson';
 import ParametersPanel from './ui/ParametersPanel';
 import ResultsPanel from './ui/ResultsPanel';
 import KpiStrip from './ui/KpiStrip';
-import { parkingCounts, parkingFact, parkingStallsUntraced } from './ui/parkingCounts';
+import { parkingCounts, parkingDrawnTotal, parkingFact, parkingStallsUntraced } from './ui/parkingCounts';
 import ContextPanel from './ui/ContextPanel';
 import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
@@ -5197,7 +5197,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   });
   // where the code requires no parking (the Urban Zoning Overlay), the surface lot's land limits nothing: the plan is
   // measured against the ceiling with no parking land, for floor area and homes alike (1011 21st Ave N, 12-11)
-  const { noParkingRequired: noParkingByCode, codePlace: noParkingPlace } = parkingByCode(planLineage?.countLimits);
+  const { noParkingRequired: noParkingByCode } = parkingByCode(planLineage?.countLimits);
   // the plan on the sheet beside the precedent figures in the context panel (1011 21st Ave N, 12-11)
   const precedentPlanFacts = useMemo(() => {
     const homes = (scene?.buildings ?? []).filter(b => b.use === 'apartments' || b.use === 'townhome' || b.use === 'house');
@@ -6150,6 +6150,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       densityDuAc: plannerCtx?.solver_brief.hard_constraints?.max_density_du_acre, acres: mappedAcres ?? parcel.deeded_acres ?? null,
       zoning: layoutZoningBase ?? (parcel.zoning as string | undefined) ?? 'this district',
       targetMaxGsf: metrics?.targetMaxGsf, sizedBy: metrics?.sizedBy,
+      // the stalls drawn and the market target the plan parks toward, as the KPI strip states them (a multifamily plan is parked)
+      stallsDrawn: parkingDrawnTotal(parkingCounts(metrics)), marketTarget: metrics?.parkingMarketTarget,
     });
   }, [metrics, rezoneDrawDistrict, rezoneChosen, plannerCtx, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, maxBuildout, planLineage?.countLimits,
     zoningCaps, contextOgcFid, mappedAcres, parcel.deeded_acres, parcel.zoning, layoutZoningBase]);
@@ -6216,7 +6218,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         label: 'Building SF', value: n(metrics.totalBuiltSF),
         max: cap ? n(cap.denominatorGsf) : farCap ? n(farCap.max) : null,
         pct: cap?.pct ?? (farCap ? (metrics.totalBuiltSF / farCap.max) * 100 : null),
-        detail: cap ? floorAreaCapDetail(cap, noParkingPlace) : farCap ? farCap.detail : 'no floor-area ceiling for this parcel yet',
+        detail: cap ? floorAreaCapDetail(cap) : farCap ? farCap.detail : 'no floor-area ceiling for this parcel yet',
       });
     }
     // drawn against required by code, from the plan's one parking record (NUM-9)
@@ -6224,7 +6226,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (parking) out.push(parking);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions, sfV1Site, isRmLayout, planLineage?.countLimits, noParkingByCode, noParkingPlace, apartmentMax]);
+  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions, sfV1Site, isRmLayout, planLineage?.countLimits, noParkingByCode, apartmentMax]);
   // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
   const shellRevision = scene?.identity.planRevision ?? null;
   const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;
@@ -7623,7 +7625,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
                 />
               )}
-              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
+              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} limitLine={apartmentMax?.facts.units.limit?.text ?? null} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
             </div>
           </div>
@@ -7768,7 +7770,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               planLine={financialPlanLine}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
-              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} />}
+              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} platesMix={financialsPlatesMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} drawnMixGap={drawnMixGap} limitLine={apartmentMax?.facts.units.limit?.text ?? null} />}
               frontier={<PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} />}
             />
           )}

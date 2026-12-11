@@ -198,8 +198,8 @@ const CLAMP_WORDS: Record<string, string> = {
 /**
  * The engine's plan-basis line in words a reader knows (1011 21st Ave N: "plan feedback: {} Achieved 111127 GSF
  * (100.0%) ... clamp parking_land"): an empty feedback object dropped, floor area with thousands separators in sq ft,
- * and the yield clamp named. Where the code requires no parking, a parking clamp is said to be the engine's search
- * setting, not a code limit, so it does not stand unexplained beside "parking does not limit homes".
+ * and the yield clamp named. Where the code requires no parking, a parking clamp is said to limit the homes: a
+ * multifamily plan is parked (owner, 2026-12-11), and its surface lot takes the land a larger building would need.
  */
 export function planBasisInWords(basis: string, m: Pick<SiteMetrics, 'stallsRequired' | 'parkingRequiredBasis' | 'parkingStatus' | 'parkingMarketTarget' | 'totalUnits'> | null | undefined): string {
   const noneRequired = !!m && requiredByCode(m) === 0;
@@ -210,7 +210,8 @@ export function planBasisInWords(basis: string, m: Pick<SiteMetrics, 'stallsRequ
       const words = CLAMP_WORDS[key] ?? `the engine's search was held by ${key.replace(/_/g, ' ')}`;
       if (key === 'parking_land' && noneRequired) {
         const target = m?.parkingMarketTarget != null ? ` (a ${n(m.parkingMarketTarget)}-stall market target)` : '';
-        return `${words}${target}, a search setting, not a code limit: the code requires no parking here, and the ${m?.totalUnits != null ? `${n(m.totalUnits)} ` : ''}homes are set by the building area it kept`;
+        // a multifamily plan is parked (owner, 2026-12-11): the surface lot's land is what limits the homes
+        return `${words}${target}; the surface lot limits the ${m?.totalUnits != null ? `${n(m.totalUnits)} ` : ''}homes here`;
       }
       return words;
     });

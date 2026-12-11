@@ -34,6 +34,9 @@ export interface ParkingCounts {
   required: number | null;
   /** the code basis of the requirement, when the plan names it ("Urban Zoning Overlay: no minimum"): 0 is then a requirement */
   requiredBasis?: string | null;
+  /** where the code requires none, the market target the plan parks toward: a multifamily plan is parked (owner,
+   *  2026-12-11), so this is the parking the plan provides for, though never called required */
+  marketTarget?: number | null;
   /** stalls laid out on each garage level the app draws (api/parkingRecord) */
   garageLevels?: GarageLevelStalls[] | null;
   /** false when the requirement was not evaluated for this sketch */
@@ -68,6 +71,7 @@ export function parkingCounts(m: SiteMetrics | null | undefined): ParkingCounts 
     structured,
     required: requiredByCode(m),
     requiredBasis: requiredByCode(m) != null ? (m?.parkingRequiredBasis ?? null) : null,
+    ...(requiredByCode(m) === 0 && typeof m?.parkingMarketTarget === 'number' && m.parkingMarketTarget > 0 ? { marketTarget: Math.round(m.parkingMarketTarget) } : {}),
     garageLevels: m?.garageLevelStalls?.length ? m.garageLevelStalls : null,
     requiredEvaluated: m?.parkingStatus !== 'not_evaluated',
     modeled,

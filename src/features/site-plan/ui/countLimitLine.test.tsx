@@ -64,12 +64,13 @@ describe('the project header says why the count is what it is', () => {
     expect(screen.queryByTestId('project-count-limit-action')).toBeNull();
   });
 
-  it('1023 21st Ave N: 349 homes, limited by building area, and what not limiting on parking keeps (MAX-2)', () => {
+  // a multifamily plan is parked (owner, 2026-12-11): no line says parking does not limit the homes
+  it('1023 21st Ave N: 349 homes, limited by building area, and nothing said to free homes from parking (MAX-2)', () => {
     const limits = parseMfCountLimits(recorded.limits)!;
     render(header([{ label: 'Units', value: '349', max: null, pct: null, detail: 'no density cap in MUG', limit: { text: mfCountLimitLine(limits, 349), binding: limits.binding } }]));
     const line = screen.getByTestId('project-count-limit');
     expect(line.getAttribute('data-binding')).toBe('building area');
-    expect(line.textContent).toBe('349 homes, limited by building area. Parking does not limit homes here: the code requires none (Urban Zoning Overlay). 39 more homes than a market parking target would allow.');
+    expect(line.textContent).toBe('349 homes, limited by building area.');
     expect(screen.queryByTestId('project-count-limit-action')).toBeNull();
   });
 });
@@ -100,7 +101,11 @@ describe('Financials names the limit beside the financed count', () => {
     const { rerender } = render(<FinancialsPanel state={{ status: 'done', data: fin({ units: 349, binding: 'building area', limits: recorded.limits }) }} drawnUnits={349} options={{}} onOptions={() => {}} onRun={() => {}} />);
     const limit = screen.getByTestId('financials-count-limit');
     expect(limit.getAttribute('data-binding')).toBe('building area');
-    expect(limit.textContent).toContain('Limited by building area. Parking does not limit homes here: the code requires none (Urban Zoning Overlay).');
+    expect(limit.textContent).toBe(' · Limited by building area.');
+    // the page's own limit line, where it has one, is what the Financials say
+    rerender(<FinancialsPanel state={{ status: 'done', data: fin({ units: 349, binding: 'building area', limits: recorded.limits }) }} drawnUnits={349} options={{}} onOptions={() => {}} onRun={() => {}}
+      limitLine="127 homes, limited by surface parking: the plan parks its homes on a surface lot." />);
+    expect(screen.getByTestId('financials-count-limit').textContent).toBe(' · 127 homes, limited by surface parking: the plan parks its homes on a surface lot.');
     rerender(<FinancialsPanel state={{ status: 'done', data: fin({ units: 300, binding: 'legal unit cap', limits: { homes: 300, binding: 'legal unit cap', binding_limit_costs_homes: 49 } }) }} drawnUnits={349} options={{}} onOptions={() => {}} onRun={() => {}} />);
     expect(screen.getByTestId('financials-units').textContent).toContain('bound by the legal unit cap, which costs 49 homes');
     // an answer from before the engine reported limits reads as it did
