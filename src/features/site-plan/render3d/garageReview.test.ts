@@ -30,10 +30,11 @@ describe('shared garage review geometry',()=>{
     const f=compute();
     const curb=f.accessPoints.find(a=>a.kind==='curb')!;
     expect(curb.atFt?.x).toBe(X-23);
-    expect(f.ramps).toHaveLength(0);
-    expect(f.counts.reachable).toBeNull();
+    expect(f.ramps.length).toBeGreaterThan(0);
+    expect(f.ramps[0]!.lowerLandingFt).not.toBeNull();
+    expect(f.ramps[0]!.upperLandingFt).not.toBeNull();
     const b=f.levels.find(l=>l.index===-1)!;
-    expect(reviewLevelData({level:b,facility:f,garageId:'garage'}).status).toMatch(/No modeled ramp/);
+    expect(reviewLevelData({level:b,facility:f,garageId:'garage'}).status).not.toMatch(/No modeled ramp/);
   });
   it('reserves authored ramp and core geometry and draws the same level in 3D',()=>{
     const f=compute({

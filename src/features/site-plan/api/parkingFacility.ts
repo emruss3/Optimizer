@@ -18,7 +18,7 @@ import { createGroundFrame } from '../scene/frame';
 import { GARAGE_LEVEL_FT, garageLevelCounts } from '../scene/garageLevels';
 import { nearestDriveFrontageContact } from './entryAnchor';
 import { readGarageDeckZones, readGarageRamps, readGarageReservations, type GarageReservation } from './garageGeometry';
-import { connectedGarageLayout } from './connectedGarageLayout';
+import { connectedGarageLayout, type ConnectedGarageLayout, type GarageLayoutOptions, type GarageLayoutRamp } from './connectedGarageLayout';
 
 export const PARKING_FACILITY_VERSION = 'parking_facility_v1' as const;
 
@@ -38,6 +38,8 @@ const PORTAL_DRIVE_TOL_M = 12; // ~40 ft — portal must touch the drive/curb, n
 /** Extra slack past half plate-across for portal↔aisle (siteFrame units). */
 const PORTAL_AISLE_SLACK_M = 8;
 const CURB_TOL_M = 3;
+
+const garageLevelLabel = (index: number) => (index < 0 ? `B${-index}` : `P${index}`);
 
 export type ParkingStallClass = 'standard' | 'ada' | 'ev' | 'compact' | 'visitor' | 'unknown';
 export type ParkingProvenance =
@@ -107,6 +109,11 @@ export interface ParkingAisle {
   levelId: string;
   centerlineFt: ParkingPoint[];
   widthFt: number | null;
+  /**
+   * What the aisle is in a connected layout: a parking bay, a link that joins two arms of the plate, the entry
+   * lane from a portal, or a ramp landing.
+   */
+  kind?: 'bay' | 'link' | 'entry' | 'landing';
 }
 
 export interface ParkingRamp {
@@ -824,14 +831,32 @@ export function parkingFacilityFromElements(
     l.index<0?num(primary.properties?.belowGradeStallsPerLevel):null);
   const useAllocation=opts.layout==='connected'&&allocation.every(n=>n!=null&&n>=0)
     && allocation.reduce<number>((sum,n)=>sum+(n??0),0)===claim;
-  const sameSlabLayouts=new Map<number,ReturnType<typeof connectedGarageLayout>>();
   const authoredReservations=opts.layout==='connected'?readGarageReservations(primary.properties?.garageReservations,levels):[];
+  const generatedReservations: GarageReservation[]=[];
+  let generatedRamp: GarageLayoutRamp | null = null;
+  const rampLowerAisle = new Map<string, string>();
+  const rampUpperAisle = new Map<string, string>();
   const authoredRamps=opts.layout==='connected'?readGarageRamps(primary.properties?.garageRamps,levels,authoredReservations):[];
   const haveAuthoredGeometry=!!authoredZones||authoredReservations.length>0||authoredRamps.length>0;
   if(opts.layout==='connected'&&Array.isArray(primary.properties?.garageRamps)&&authoredRamps.length<primary.properties.garageRamps.length){
     unknown.push('One or more ramp corridors are invalid or do not fit within the modeled slab');
   }
 
+  const garageEntries = Array.isArray(primary.properties?.garageEntries)
+    ? (primary.properties!.garageEntries as number[][])
+    : [];
+  const byElev = [...levels].sort((a, b) => (a.elevationFt ?? 0) - (b.elevationFt ?? 0));
+  let adjacentRise = 0;
+  for (let i = 1; i < byElev.length; i++) {
+    const step = Math.abs((byElev[i]!.elevationFt ?? 0) - (byElev[i - 1]!.elevationFt ?? 0));
+    if (step > 0 && (adjacentRise === 0 || step < adjacentRise)) adjacentRise = step;
+  }
+  if (!(adjacentRise > 0)) adjacentRise = LEVEL_H_FT;
+  // Street deck is the authored entry, else P1, else the level closest to grade.
+  const streetDeck = levels.find(l => l.streetEntry)
+    ?? (!authoredZones && !invalidDeckZones
+      ? (levels.find(l => l.index === 1) ?? [...byElev].reverse()[0])
+      : undefined);
 
   if (ring && structured.length && primary.geometry?.type === 'Polygon') {
     for (let li = 0; li < levels.length; li++) {
@@ -841,15 +866,19 @@ export function parkingFacilityFromElements(
       if(authoredZones&&!useAllocation&&claim>0&&li===0)unknown.push('Deck zone stall counts do not reconcile with the garage total; no zone stall layout generated');
       if(opts.layout==='connected'){
         if(useAllocation)level.candidateStalls=target;
-        // The preview uses the same inferred slab on each level. Fit once per
-        // target and re-key the identical geometry rather than re-running clip.
-        let candidate=haveAuthoredGeometry?undefined:sameSlabLayouts.get(target);
-        if(!candidate){
-          const exclusions=[...authoredReservations.filter(r=>r.floorIndex===level.index).map(r=>r.polygon),
-            ...authoredRamps.filter(r=>r.ramp.fromLevelId===level.id||r.ramp.toLevelId===level.id).flatMap(r=>r.footprints)];
-          candidate=level.slab?connectedGarageLayout(level.slab,target,'module',0,exclusions):{stalls:[],aisles:[],edges:[]};
-          if(!haveAuthoredGeometry)sameSlabLayouts.set(target,candidate);
-        }
+        const exclusions=[...authoredReservations.filter(r=>r.floorIndex===level.index).map(r=>r.polygon),
+          ...authoredRamps.filter(r=>r.ramp.fromLevelId===level.id||r.ramp.toLevelId===level.id).flatMap(r=>r.footprints)];
+        const elevAt=byElev.findIndex(l=>l.id===level.id);
+        const multiLevel=!haveAuthoredGeometry&&byElev.length>=2&&byElev[0]!.id!==byElev[byElev.length-1]!.id;
+        const layoutOpts: GarageLayoutOptions={
+          ramp:multiLevel?{riseFt:adjacentRise,lower:elevAt>0,upper:elevAt>=0&&elevAt<byElev.length-1}:null,
+        };
+        if(garageEntries.length)layoutOpts.entries=garageEntries;
+        if(streetDeck&&level.id===streetDeck.id)layoutOpts.streetLevel=true;
+        if(haveAuthoredGeometry)layoutOpts.cores=false;
+        const candidate: ConnectedGarageLayout=level.slab
+          ?connectedGarageLayout(level.slab,target,'module',0,exclusions,layoutOpts)
+          :{stalls:[],aisles:[],edges:[]};
         const key=(id:string)=>level.id+id.slice('module'.length);
         for(const s of candidate.stalls){
           const id=key(s.id);
@@ -861,6 +890,16 @@ export function parkingFacilityFromElements(
           aisles.push({...a,id,levelId:level.id,centerlineFt:a.centerlineFt.map(p=>({...p,zFt:z}))});nodes.push(id);
         }
         edges.push(...candidate.edges.map(([a,b]):[string,string]=>[key(a),key(b)]));
+        for(const r of candidate.reserved??[]){
+          if(r.kind==='core')generatedReservations.push({kind:'core',floorIndex:level.index,polygon:r.polygon});
+        }
+        if(candidate.ramp&&multiLevel){
+          generatedRamp??=candidate.ramp;
+          const lowerAisleId=candidate.ramp.lowerAisleId?key(candidate.ramp.lowerAisleId):null;
+          const upperAisleId=candidate.ramp.upperAisleId?key(candidate.ramp.upperAisleId):null;
+          if(lowerAisleId)rampLowerAisle.set(level.id,lowerAisleId);
+          if(upperAisleId)rampUpperAisle.set(level.id,upperAisleId);
+        }
         continue;
       }
       const layout = layoutStallModules(primary.geometry as Polygon,target,level.id,`${primary.id}-L${level.index}`,z,opts.siteFrame??'canvas_meters');
@@ -895,12 +934,9 @@ export function parkingFacilityFromElements(
   const entryLevel = levels.find(level => level.streetEntry)??(!authoredZones&&!invalidDeckZones?levels.find(level => level.index === 1):undefined);
   if(authoredZones&&!entryLevel)unknown.push('Street entry deck zone is not documented');
   // Portals from engine garageEntries (never invented when missing).
-  const entries = Array.isArray(primary.properties?.garageEntries)
-    ? (primary.properties!.garageEntries as number[][])
-    : [];
   const portals: ParkingAccessPoint[] = [];
-  for (let i = 0; i < entries.length; i++) {
-    const pt = entries[i]!;
+  for (let i = 0; i < garageEntries.length; i++) {
+    const pt = garageEntries[i]!;
     if (!Number.isFinite(pt?.[0]) || !Number.isFinite(pt?.[1]) || ((authoredZones||invalidDeckZones)&&!entryLevel)) continue;
     const portal: ParkingAccessPoint = {
       id: `${primary.id}-portal-${i + 1}`,
@@ -1004,7 +1040,31 @@ export function parkingFacilityFromElements(
       if(a&&b)edges.push([a.id,ramp.id],[ramp.id,b.id]);
       else unknown.push(`${ramp.id} has a landing without an aisle connection`);
     }
-    if(levels.length>=2&&!ramps.length)unknown.push('Ramp and landings are not modeled; inter-level access not evaluated');
+    if(generatedRamp){
+      for(let i=0;i<byElev.length-1;i++){
+        const from=byElev[i]!,to=byElev[i+1]!;
+        const z0=from.elevationFt??0,z1=to.elevationFt??0;
+        const centerlineFt=generatedRamp.centerline.map(([x,y],k)=>{
+          const t=generatedRamp!.centerline.length>1?k/(generatedRamp!.centerline.length-1):0;
+          return {x:x!,y:y!,zFt:z0+t*(z1-z0)};
+        });
+        const parkingRamp: ParkingRamp={
+          id:`${primary.id}-ramp-${i+1}`,
+          fromLevelId:from.id,
+          toLevelId:to.id,
+          lowerLandingFt:centerlineFt[0]??null,
+          upperLandingFt:centerlineFt[centerlineFt.length-1]??null,
+          gradePct:generatedRamp.gradePct,
+          widthFt:generatedRamp.widthFt,
+          centerlineFt,
+        };
+        ramps.push(parkingRamp);nodes.push(parkingRamp.id);
+        const lowerAisleId=rampLowerAisle.get(from.id),upperAisleId=rampUpperAisle.get(to.id);
+        if(lowerAisleId&&upperAisleId){
+          edges.push([lowerAisleId,parkingRamp.id],[parkingRamp.id,upperAisleId]);
+        }else unknown.push(`${parkingRamp.id} has a landing without an aisle connection`);
+      }
+    }else if(levels.length>=2&&!ramps.length)unknown.push('Ramp and landings are not modeled; inter-level access not evaluated');
   } else if (levels.length >= 2 && rampSeed?.atFt && ring) {
     const b = bboxOf(ring);
     const portal = rampSeed.atFt;
@@ -1060,6 +1120,13 @@ export function parkingFacilityFromElements(
 
   const placed = stalls.length;
   const candidate = Math.max(claim, placed);
+  if(opts.layout==='connected'&&claim>0&&placed<claim){
+    const detail=useAllocation?levels.map(l=>{
+      const n=l.stallIds.length,rep=l.candidateStalls;
+      return rep!=null&&n<rep?`${garageLevelLabel(l.index)} ${n}/${rep}`:null;
+    }).filter(Boolean).join(', '):'';
+    unknown.push(`${claim-placed} garage stall${claim-placed===1?'':'s'} short of the reported ${claim}${detail?` (${detail})`:''}`);
+  }
   // Assumed / unevaluated curb → reachable null (never a counted 0 from a made-up edge).
   // Real ring + drive miss → 0. Real ring + connected → graph count.
   const reachableFinal = (opts.layout==='connected'&&levels.some(l=>l.id!==entryLevel?.id&&(!l.stallIds.length||!stalls.some(s=>s.levelId===l.id&&s.reachable===true)))) || curbAssumed || (curb === null && unknown.some(u => /curb not evaluated|no parcel ring/i.test(u)))
@@ -1087,8 +1154,8 @@ export function parkingFacilityFromElements(
     ramps,
     columns: authoredReservations.filter(r=>r.kind==='column').map(r=>r.polygon),
     walls: authoredReservations.filter(r=>r.kind==='wall').map(r=>r.polygon),
-    cores: authoredReservations.filter(r=>r.kind==='core').map(r=>r.polygon),
-    reservations: authoredReservations,
+    cores: [...authoredReservations,...generatedReservations].filter(r=>r.kind==='core').map(r=>r.polygon),
+    reservations: [...authoredReservations,...generatedReservations],
     deckCourtyard: (deck?.geometry as Polygon | undefined) ?? null,
     drivingGraph: {
       nodes: nodeSet,
