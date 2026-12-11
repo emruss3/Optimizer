@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  ALLOWANCE_DESIGN, fetchPlanFinancials, fetchPlanLandValue, financialsPlan, homeMix, PRICING_TIMEOUT_MS, salePricesByPlan, salePriceSearch,
+  ALLOWANCE_DESIGN, drawnMixToPrice, fetchPlanFinancials, fetchPlanLandValue, financialsPlan, homeMix, pricingSheetWithDrawnMix, PRICING_TIMEOUT_MS, salePricesByPlan, salePriceSearch,
   type FinancialsResult, type HomeMixRow, type PricingFetcher,
 } from './planFinancials';
 
@@ -275,5 +275,58 @@ describe('the home mix sent for sale prices by product and size (site audit LIVE
     expect(salePriceSearch(fin)).toEqual({ product: 'sfd', n: 99, minN: 10, search: '4 mi, 12 months, new detached homes only (less dense area)', bandPct: 0.25, sizeElasticity: 0.75, sfMin: 1440, sfMax: 3417, priceMax: 749000 });
     // a row without a price is not a price by plan
     expect(salePricesByPlan({ available: true, revenue: { price_by_plan: [{ design: 'x', homes: 34 }] } } as unknown as FinancialsResult)).toBeNull();
+  });
+});
+
+describe('price the homes the plan draws (NUM-1)', () => {
+  const drawn349 = { studio: 70, '1br': 210, '2br': 66, '3br': 3 };
+  const drawn310 = { studio: 65, '1br': 180, '2br': 62, '3br': 3 };
+  const base = { kind: 'mf' as const, gsf: 306033, stories: 6 };
+
+  it('sends the drawn mix when the plan draws at least the maximum', () => {
+    const plan = financialsPlan({ ...base, units: 349, drawnMix: drawn349, maximumHomes: 349, limitedBy: 'building area' });
+    expect(plan?.metrics).toMatchObject({ units: 349, unit_mix_drawn: drawn349 });
+    expect(plan).not.toHaveProperty('drawnMixGap');
+    // a plan that draws more than the reported maximum is priced as drawn
+    const higher = financialsPlan({ ...base, units: 360, drawnMix: { studio: 360 }, maximumHomes: 349 });
+    expect(higher?.metrics).toMatchObject({ units: 360, unit_mix_drawn: { studio: 360 } });
+  });
+
+  it('leaves the mix out when the plan draws fewer than the maximum, and says what that costs', () => {
+    const plan = financialsPlan({ ...base, units: 310, drawnMix: drawn310, maximumHomes: 349, limitedBy: 'building area' });
+    expect(plan?.metrics).toMatchObject({ units: 310 });
+    expect(plan?.metrics).not.toHaveProperty('unit_mix_drawn');
+    expect(plan?.drawnMixGap).toBe('349 homes fit, limited by building area. The plan draws 310. That is 39 fewer. The count stays at 349; the smaller mix is not priced.');
+    // the floor-plate fit is not a count this prices: 305 of 349 is withheld the same way
+    const fit = financialsPlan({ ...base, units: 305, drawnMix: { studio: 305 }, maximumHomes: 349, limitedBy: 'building area' });
+    expect(fit?.metrics).not.toHaveProperty('unit_mix_drawn');
+    expect(String(fit?.drawnMixGap)).toContain('44 fewer');
+  });
+
+  it('does not send a mix when the maximum is unknown, or when the mix does not account for every home', () => {
+    const unknown = financialsPlan({ ...base, units: 310, drawnMix: drawn310 });
+    expect(unknown?.metrics).not.toHaveProperty('unit_mix_drawn');
+    expect(unknown).not.toHaveProperty('drawnMixGap');
+    const short = drawnMixToPrice({ drawnUnits: 349, drawnMix: { studio: 305 }, maximumHomes: 349 });
+    expect(short.mix).toBeNull();
+    expect(short.gap).toContain('305 of 349');
+    expect(short.gap).toContain('count stays at 349');
+  });
+
+  it('keeps the sheet unchanged when the mix will not be sent, so the request is not priced again', () => {
+    const sheet = { kind: 'mf' as const, units: 310, gsf: 280000 };
+    expect(pricingSheetWithDrawnMix(sheet, drawn310, 349, 'building area')).toBe(sheet);
+    expect(pricingSheetWithDrawnMix(sheet, drawn310, null, null)).toBe(sheet);
+    const sent = pricingSheetWithDrawnMix({ ...sheet, units: 349 }, drawn349, 349, 'building area');
+    expect(sent).toMatchObject({ drawnMix: drawn349, maximumHomes: 349, limitedBy: 'building area' });
+  });
+
+  it('does not send the screen note to the pricing engine', async () => {
+    const fetcher = vi.fn<PricingFetcher>(async () => ({ available: true, units: 349 }));
+    const plan = financialsPlan({ ...base, units: 310, drawnMix: drawn310, maximumHomes: 349, limitedBy: 'building area' })!;
+    await fetchPlanFinancials(553602, plan, {}, fetcher);
+    const sent = fetcher.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(sent).not.toHaveProperty('drawnMixGap');
+    expect(sent.metrics).not.toHaveProperty('unit_mix_drawn');
   });
 });

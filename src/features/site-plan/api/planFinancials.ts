@@ -154,10 +154,75 @@ export interface FinancialsOptions {
   home_sf?: number;
 }
 
+/**
+ * Whether the drawn mix may be priced (NUM-1). Sent only when the mix accounts for every drawn home and that count
+ * is at least the maximum the engine reports for the plan. A smaller mix is not priced: the count stays at the
+ * maximum, and the reason says how many homes the gap costs. The floor-plate fit is not an input.
+ */
+export function drawnMixToPrice(i: {
+  drawnUnits: number | null | undefined;
+  drawnMix: Record<string, number> | null | undefined;
+  /** Homes the engine says this plan holds. Null when that figure is not on the plan. */
+  maximumHomes: number | null | undefined;
+  /** What sets the maximum, in the engine's words ("building area"). */
+  limitedBy?: string | null;
+}): { mix: Record<string, number> | null; gap: string | null } {
+  const drawn = i.drawnUnits != null && Number.isFinite(i.drawnUnits) ? Math.round(i.drawnUnits) : 0;
+  const mix: Record<string, number> = {};
+  let mixHomes = 0;
+  for (const [type, n] of Object.entries(i.drawnMix ?? {})) {
+    if (!Number.isFinite(n) || n <= 0) continue;
+    const homes = Math.round(n);
+    mix[type] = homes;
+    mixHomes += homes;
+  }
+  const max = i.maximumHomes != null && Number.isFinite(i.maximumHomes) ? Math.round(i.maximumHomes) : null;
+  const n = (v: number) => v.toLocaleString('en-US');
+  if (max != null && drawn > 0 && mixHomes > 0 && mixHomes !== drawn) {
+    const kept = Math.max(drawn, max);
+    return { mix: null, gap: `The building mix accounts for ${n(mixHomes)} of ${n(drawn)} homes. That mix is not priced, and the count stays at ${n(kept)}.` };
+  }
+  if (max != null && drawn > 0 && mixHomes === drawn && drawn < max) {
+    const why = i.limitedBy ? `, limited by ${i.limitedBy}` : '';
+    return { mix: null, gap: `${n(max)} homes fit${why}. The plan draws ${n(drawn)}. That is ${n(max - drawn)} fewer. The count stays at ${n(max)}; the smaller mix is not priced.` };
+  }
+  if (drawn <= 0 || mixHomes !== drawn || max == null || drawn < max) return { mix: null, gap: null };
+  return { mix, gap: null };
+}
+
+/**
+ * The sheet the pro forma is priced on. The drawn mix is added only when it will be sent, so a plan that draws
+ * under the maximum keeps the request it has today.
+ */
+export function pricingSheetWithDrawnMix<S extends { kind: 'mf' | 'sf' | 'th'; units?: number | null }>(
+  sheet: S | null,
+  drawnMix: Record<string, number> | null,
+  maximumHomes: number | null,
+  limitedBy: string | null,
+): S | (S & { drawnMix: Record<string, number>; maximumHomes: number; limitedBy?: string }) | null {
+  if (!sheet || sheet.kind !== 'mf' || maximumHomes == null) return sheet;
+  const decision = drawnMixToPrice({ drawnUnits: sheet.units, drawnMix, maximumHomes, ...(limitedBy ? { limitedBy } : {}) });
+  if (!decision.mix) return sheet;
+  return { ...sheet, drawnMix: decision.mix, maximumHomes, ...(limitedBy ? { limitedBy } : {}) };
+}
+
+/** The plan the engine is sent. A screen-only note on the request (`drawnMixGap`) is not a pricing input. */
+function enginePlan(plan: Record<string, unknown>): Record<string, unknown> {
+  const sent = { ...plan };
+  delete sent.drawnMixGap;
+  return sent;
+}
+
 /** The plan as the engine reads it (fn_plan_takeoff): the product, homes or units, area, stories, stalls. */
 export function financialsPlan(sheet: {
   kind: 'mf' | 'sf' | 'th';
   units?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null;
+  /** Apartments: the mix the buildings carry. Sent as `metrics.unit_mix_drawn` only when the plan draws the maximum. */
+  drawnMix?: Record<string, number> | null;
+  /** Apartments: the most homes the engine says this plan holds. */
+  maximumHomes?: number | null;
+  /** What sets maximumHomes, in the engine's words. */
+  limitedBy?: string | null;
   /** the levels of a garage the app lays out under a podium, P1 … then B1 …, with the stalls and floor area each draws
    *  (api/parkingRecord). Sent as the garage quantities the pro forma's garage lines read (LIVE-4), not as `stalls`. */
   garageLevels?: ReadonlyArray<{ label: string; drawn: number; sqFt?: number | null }> | null;
@@ -223,7 +288,9 @@ export function financialsPlan(sheet: {
     } else put('stalls', sheet.stalls);
     // the dwellings the landscaping and fencing allowances are priced on, with the plan's own sitework
     if (site) put('site_units', sheet.units);
-    return { metrics, ...pricing, ...(sheet.generatorVersion ? { generator_version: sheet.generatorVersion } : {}), ...(sheet.planPattern ? { plan_pattern: sheet.planPattern } : {}) };
+    const drawn = drawnMixToPrice({ drawnUnits: sheet.units, drawnMix: sheet.drawnMix, maximumHomes: sheet.maximumHomes ?? null, ...(sheet.limitedBy ? { limitedBy: sheet.limitedBy } : {}) });
+    if (drawn.mix) (metrics as Record<string, unknown>).unit_mix_drawn = drawn.mix;
+    return { metrics, ...pricing, ...(sheet.generatorVersion ? { generator_version: sheet.generatorVersion } : {}), ...(sheet.planPattern ? { plan_pattern: sheet.planPattern } : {}), ...(drawn.gap ? { drawnMixGap: drawn.gap } : {}) };
   }
   if (!sheet.units) return null;
   const housing = {
@@ -272,7 +339,7 @@ export type PricingFetcher = (fid: number, plan: Record<string, unknown>, opts: 
 export async function fetchPlanFinancials(
   ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}, fetcher?: PricingFetcher, signal?: AbortSignal,
 ): Promise<Financials> {
-  return withRpcDeadline(requestSignal => priceInventory(ogcFid, plan, opt, async (fid, takeoff, options) => {
+  return withRpcDeadline(requestSignal => priceInventory(ogcFid, enginePlan(plan), opt, async (fid, takeoff, options) => {
     requestSignal.throwIfAborted();
     return fetcher ? fetcher(fid, takeoff, options) : pricingRpc<Financials>('fn_plan_financials_app', fid, takeoff, options, requestSignal);
   }), PRICING_TIMEOUT_MS, 'The pricing service did not respond in 24 seconds. Retry pricing for this plan.', signal);
@@ -356,7 +423,7 @@ export type PlanLandValue =
 
 /** The land values for the plan, priced under the same options as its proforma. Open to every visitor. */
 export async function fetchPlanLandValue(ogcFid: number, plan: Record<string, unknown>, opt: FinancialsOptions = {}, basis?: HousePricingBasis, signal?: AbortSignal): Promise<PlanLandValue> {
-  const { house_inventory, ...rpcPlan } = plan;
+  const { house_inventory, ...rpcPlan } = enginePlan(plan);
   if (house_inventory && !basis) return { available: false, reason: 'Price the design before calculating residual land value.' };
   // the same mix the pro forma was priced on, so the land solve reads the same sale prices
   const mix = basis ? homeMix(basis, basis.allowanceHomeSf) : null;

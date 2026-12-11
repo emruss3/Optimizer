@@ -39,7 +39,9 @@ export const FinancialsPanel: React.FC<{
   onRun: () => void;
   /** The plan's home count and why the plates draw fewer. The financed count is not lowered to the plates. */
   plateNote?: string | null;
-}> = ({ state, drawnUnits, drawnMix = null, options, onOptions, onRun, plateNote = null }) => {
+  /** Why a smaller drawn mix is not priced. The financed count is not lowered to it. */
+  drawnMixGap?: string | null;
+}> = ({ state, drawnUnits, drawnMix = null, options, onOptions, onRun, plateNote = null, drawnMixGap = null }) => {
   const controls = (
     <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-700" data-testid="financials-options">
       <label className="flex items-center gap-1">Hold
@@ -59,6 +61,7 @@ export const FinancialsPanel: React.FC<{
       <div className="p-3 space-y-2" data-testid="financials" data-state={state.status}>
         {state.status === 'loading' && <ProgressRing label="Pricing the plan" typicalMs={4000} size={64} testid="financials-progress" className="py-4" />}
         {controls}
+        {drawnMixGap && <p className="text-[11px] text-amber-800" data-testid="financials-drawn-mix-gap">{drawnMixGap}</p>}
         <div className="text-[11px] text-gray-500">{state.status === 'loading' ? 'The engine is pricing the plan on the sheet…' : state.status === 'error' ? `The proforma could not be fetched: ${state.error}` : 'The proforma prices the plan on the sheet from the data around the parcel: costs, rents and sales, financing and returns.'}</div>
       </div>
     );
@@ -76,6 +79,7 @@ export const FinancialsPanel: React.FC<{
         ) : (
           <div className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">No proforma for this plan: {financialsReasonText(state.data.reason)}</div>
         )}
+        {drawnMixGap && <p className="text-[11px] text-amber-800" data-testid="financials-drawn-mix-gap">{drawnMixGap}</p>}
       </div>
     );
   }
@@ -116,6 +120,7 @@ export const FinancialsPanel: React.FC<{
         </div>
       )}
       {plateNote && <p className="text-[11px] text-amber-800" data-testid="financials-home-count">{plateNote}</p>}
+      {drawnMixGap && <p className="text-[11px] text-amber-800" data-testid="financials-drawn-mix-gap">{drawnMixGap}</p>}
       <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
         <Card title="Uses" testid="financials-uses">
           {USES.filter(([k]) => f.uses?.[k] != null).map(([k, label]) => <Row key={k} label={label} value={usd(f.uses?.[k])} />)}
