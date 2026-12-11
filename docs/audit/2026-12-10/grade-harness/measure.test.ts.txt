@@ -180,7 +180,17 @@ it('measure ' + plan, () => {
   };
   // T1b: the drawn ground (curbs and stoop slabs left out: they stand over the plan by design) against the plan itself,
   // and what trees and cars stand on (model.groundAt) against that drawn ground. T12: points with two or more kinds over them.
-  const groundTop = (c: string) => !(/curb/.test(c) && !/verge/.test(c)) && !/^approach/.test(c);
+  // (a yard's fence, `lot|wood`, is no ground: where it crosses a retaining wall its panel slopes across the step, and it
+  // was read as ground 117 in off the plan at 4701 Bowfield Dr)
+  const groundTop = (c: string) => !(/curb/.test(c) && !/verge/.test(c)) && !/^approach/.test(c) && !/\|wood$/.test(c);
+  // On the single mesh a curb's gutter is ground the curb owns (a finish of the paving at the paving's height): a curb
+  // top that is the mesh's own top where the mesh's finish is a curb's emitted region is that gutter, and counts.
+  const gmT1 = (model as any).groundMesh as { mesh: { heightAt(x: number, y: number): number; finishAt(x: number, y: number): number }; regions: Array<{ owner: string; emit?: boolean }> } | null;
+  const gutterAt = (x: number, y: number, z: number): boolean => {
+    if (!gmT1) return false;
+    const r = gmT1.regions[gmT1.mesh.finishAt(x, y)];
+    return !!r && r.owner.startsWith('curb:') && r.emit !== false && Math.abs(z - gmT1.mesh.heightAt(x, y)) < 0.002;
+  };
   const drawn: number[] = [], stood: number[] = [];
   const twice = new Map<string, number>(); let twiceN = 0;
   for (let y = Y0 + 15; y <= Y1 - 15; y += 0.5) for (let x = X0 + 15; x <= X1 - 15; x += 0.5) {
@@ -192,7 +202,7 @@ it('measure ' + plan, () => {
     if (!hs.length && underSteep(x, y)) { steepOnly++; continue; }
     if (!hs.length) { if (holes.length < 50) holes.push([+x.toFixed(1), +y.toFixed(1)]); cover.set(`${reg?.kind ?? 'open'} -> NOTHING`, (cover.get(`${reg?.kind ?? 'open'} -> NOTHING`) ?? 0) + 1); continue; }
     const h = hs[0]!, c = classes[h.c]!;
-    const gt = hs.find(v => groundTop(classes[v.c]!));
+    const gt = hs.find(v => groundTop(classes[v.c]!) || (/^curb\|/.test(classes[v.c]!) && gutterAt(x, y, v.z)));
     if (gt) { drawn.push(gt.z - G(x, y)); stood.push(model.groundAt(x, y) - gt.z); }
     const kinds = [...new Set(hs.map(v => v.c))];
     if (kinds.length > 1) { twiceN++; const k2 = `${classes[kinds[0]!]} over ${classes[kinds[1]!]}`; twice.set(k2, (twice.get(k2) ?? 0) + 1); }
@@ -444,18 +454,19 @@ it('measure ' + plan, () => {
       flatStations: padFlatDrawn.length, flatDrawnStep_in: stats(padFlatDrawn, IN) };
     // walls: the ground drawn within 3 ft of each wall against the plan, and the step drawn across the wall against the
     // plan's (read 20 in to each side, where the grading found the wall)
-    const nearOff: number[] = [], wallOff: number[] = [], wallPlan: number[] = [];
+    const nearOff: number[] = [], wallOff: number[] = [], wallPlan: number[] = [], nearWorst: number[][] = [];
     for (const w of grade.walls ?? []) {
       if (w.path.length < 2 || w.topM - w.bottomM < 0.2) continue;
       along(w.path as unknown as number[][], (x, y, ox, oy) => {
-        for (const d of [-0.9, -0.6, -0.3, -0.1, 0.1, 0.3, 0.6, 0.9]) { const h = top(x + ox * d, y + oy * d, groundOnly); if (h) nearOff.push(Math.abs(h.z - G(x + ox * d, y + oy * d))); }
+        for (const d of [-0.9, -0.6, -0.3, -0.1, 0.1, 0.3, 0.6, 0.9]) { const h = top(x + ox * d, y + oy * d, groundOnly); if (h) { const off = Math.abs(h.z - G(x + ox * d, y + oy * d)); nearOff.push(off); if (off > 0.1524) nearWorst.push([+(x + ox * d).toFixed(2), +(y + oy * d).toFixed(2), +(off * IN).toFixed(1)]); } }
         // (the drawn top where the plan is read: the plan's step lies anywhere within 20 in of the wall's line)
         const a = top(x - ox * 0.5, y - oy * 0.5, groundOnly), b = top(x + ox * 0.5, y + oy * 0.5, groundOnly);
         if (a && b) { const plan = G(x + ox * 0.5, y + oy * 0.5) - G(x - ox * 0.5, y - oy * 0.5); wallPlan.push(plan); wallOff.push(b.z - a.z - plan); }
       });
     }
     const gs = (model as any).groundStats?.triangles ?? {};
-    R.T13_walls = { walls: (grade.walls ?? []).filter(w => w.path.length >= 2 && w.topM - w.bottomM >= 0.2).length, nearGroundOff_in: stats(nearOff, IN), stepPlan_in: stats(wallPlan, IN), stepDrawnLessPlan_in: stats(wallOff, IN),
+    R.T13_walls = { walls: (grade.walls ?? []).filter(w => w.path.length >= 2 && w.topM - w.bottomM >= 0.2).length, nearGroundOff_in: stats(nearOff, IN),
+      nearOver6in: nearWorst.length, nearWorst: nearWorst.sort((a, b) => b[2]! - a[2]!).slice(0, 40), stepPlan_in: stats(wallPlan, IN), stepDrawnLessPlan_in: stats(wallOff, IN),
       faceTriangles: { retaining: Object.entries(gs).filter(([k]) => k.startsWith('retaining|')).reduce((t, [, v]) => t + (v as number), 0), plinth: Object.entries(gs).filter(([k]) => k.startsWith('plinth|')).reduce((t, [, v]) => t + (v as number), 0) } };
   }
   // the 3D edge check (render3d/groundMeshEdges) on the mesh the scene drew: a slit the open-edge count cannot see.
