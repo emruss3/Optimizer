@@ -386,14 +386,14 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 
 | ID | Title | Priority | Effort | Status | Batch |
 |---|---|---|---|---|---|
-| MAX-1 | `solver-floors` gate on parcel 553450 | P0 | S | waiting on owner (decision 10: required check; raise 488278 floor); homes floor reopened on timeouts — verified (ledger + #517/#509) | 1 |
-| MAX-2 | Parking caps homes where the code requires none | P0 | M (app S to M) | live-seen (#518 app + engine via #509/#512; 2026-12-10 engine, 2026-12-11 app line on 553602) — verified (git + ledger live look; ledger Built branch stale) | 2 (engine parts: Engine) |
+| MAX-1 | `solver-floors` gate on parcel 553450 | P0 | S | waiting on owner (decision 10: required check; raise 488278 floor; and whether the homes floor reads the engine-long fallback so a 20 s timeout does not fail it); homes floor reopened on timeouts — verified (ledger + #517/#509); claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) | 1 |
+| MAX-2 | Parking caps homes where the code requires none | P0 | M (app S to M) | live-seen (#518 app + engine via #509/#512; 2026-12-10 engine, 2026-12-11 app line on 553602) — verified (git + ledger live look; ledger Built branch stale); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) | 2 (engine parts: Engine) |
 | MAX-3 | Floor plates fit fewer homes than the building holds | P0 | L | live-seen (#537, 2026-12-11); plates still short — waiting on engine (MF-2/MAX-6) — verified (ledger) | 8 |
 | MAX-4 | 0 Delk Ave draws nothing: one overlap rejects the plan | P0 | S | live-seen (#504, 2026-12-10) — verified (ledger Done) | 1 |
 | MAX-5 | 0 Martingale Dr: 1 lot of "307 max" with no reason | P1 | S | merged (#518); Martingale live look not recorded — verified (git; ledger Built branch gone) | 2 |
-| MAX-6 (MF-3) | Rework-to-fit skips silently | P0 | M | merged (#515); not live-seen; rework call waiting on engine — verified (ledger) | 10 |
-| MF-1 | Fit study rejects 232 of 310 homes | P0 | M app + M engine | live-seen (#523/#531, 2026-12-10); Not Done (building stack floors) — verified (ledger) | 6 |
-| MF-2 | Engine and floor plate count homes per floor separately | P0 | L | merged (#516 app); waiting on engine (per-floor schedule) — verified (ledger) | 7 |
+| MAX-6 (MF-3) | Rework-to-fit skips silently | P0 | M | merged (#515); not live-seen; engine `pending` + `fn_mf_rework_to_fit_app` on live, switched off (`mf_rework_pending_off_2026-12-11`, engine-long v11, #553); app half (call it on the long path) not started — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 10 |
+| MF-1 | Fit study rejects 232 of 310 homes | P0 | M app + M engine | live-seen (#523/#531, 2026-12-10); Not Done (building stack floors); engine squaring on live, switched off (`mf_square_ring_off_2026-12-11`, #553), not a clear win yet — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 6 |
+| MF-2 | Engine and floor plate count homes per floor separately | P0 | L | merged (#516 app); engine `floor_schedule` on live, switched off (`mf_floor_schedule_off_2026-12-11`, #553); app half (read and draw it) not started — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 7 |
 | MF-4 | Garage counted at 303 sq ft a stall, drawn at 392; no ramp | P0 | L app + M engine | live-seen (#526/#530, 2026-12-11 app); waiting on engine (per-arm count) — verified (ledger) | 11 |
 | MF-6 | Exit travel distance not checked | P1 | M | not started; waiting on owner (decision 12: exit travel limit) before/with work — verified (ledger + decisions) | 32 |
 | MF-7 | Surface lots over-parked | P1 | M | waiting on engine (other session; owner decision 4) — verified (ledger) | Engine |
@@ -401,7 +401,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | MF-10 | Legend, plan basis and wording | P2 | S each | not started — verified (ledger) | 33 |
 | CAP-2 | Stored plans | P0 | M engine; S to M app | not started; waiting on engine first — verified (ledger) | 38 (engine first) |
 | CAP-3 | Price once per plan | P1 | S | live-seen (#503, 2026-12-10); reopened (Bowfield abort) — verified (ledger) | 1 |
-| CAP-4 | Fewer engine calls per parcel open | P1 | M | live-seen (#524 step 1, 2026-12-11); merged (#535 steps 2–5); waiting on engine (step 6) — verified (ledger) | 3, 4, 38 |
+| CAP-4 | Fewer engine calls per parcel open | P1 | M | live-seen (#524 step 1, 2026-12-11); merged (#535 steps 2–5); step 6 engine function on live, switched off (`parcel_open_bundle_off_2026-12-11`, #553), app half not started — verified (anon tests in `engine/RELEASES.md`); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) | 3, 4, 38 |
 | CAP-5 | Load test and a load view | P1 | S to M | waiting on owner (decision 7: quiet window / copy) — verified (ledger) | 37 |
 | CAP-6 | One job queue for long work | P1 | L | not started; waiting on engine first — verified (ledger) | 38 (engine first) |
 | CAP-7 | Research off the production database | P1 | M | waiting on owner (decision 6: research off production) — verified (ledger) | Engine |
@@ -416,12 +416,12 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | NUM-6 (GP-4, TH-2) | Townhome pro forma ignores the drawn site | P1 | M | live-seen (#522, 2026-12-10) — verified (ledger Done) | 12 |
 | NUM-8 | A manual edit changes nothing downstream | P1 | M to L | not started — verified (ledger) | 36 |
 | NUM-9 | Five parking counts on one page | P2 | M | live-seen (#542, 2026-12-11); garage pricing closed by #547 — verified (ledger + git) | 20 |
-| NUM-10 | Acreage, disturbed area, stormwater fee, earthwork without walls | P2 | S each | live-seen (#525 a/b/d, 2026-12-11); (c) merged app, waiting on engine (stormwater fee) — verified (ledger) | 14 |
+| NUM-10 | Acreage, disturbed area, stormwater fee, earthwork without walls | P2 | S each | live-seen (#525 a/b/d, 2026-12-11); (c) merged app; engine on live, switched off (`proforma_impervious_fee_off_2026-12-11`, #553) — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 14 |
 | NUM-12 | Tie-out tests | P1 | M | merged (#520); Batch 14 extends — verified (ledger) | 5 |
 | LIVE-1 | Fallback plan shown, priced and exported | P0 | S | live-seen (#504/#521, 2026-12-10); reopened (Mt View first-layout sentence) — verified (ledger) | 1, 17 |
 | LIVE-2 | 468 Ponder: 117 of 216 stalls with no route | P0 | M | waiting on engine (other session; owner decision 4) — verified (ledger) | Engine |
-| LIVE-3 | Detached homes priced from townhome sales (app side) | P0 | M | merged (#519 app); waiting on owner (decision 8: turn on `sale_price_by_product`) — verified (git; ledger Built branch stale) | 19 |
-| LIVE-4 (GP-2) | Garage has no cost line; basement not excavated | P0 | M | merged (#547 garage cost); GP-2 basement on Grading tab not started — verified (git #547; ledger GP-2 Investigating) | 18 |
+| LIVE-3 | Detached homes priced from townhome sales (app side) | P0 | M | merged (#519 app); waiting on owner (decision 8: turn on `sale_price_by_product`) — verified (git; ledger Built branch stale); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) | 19 |
+| LIVE-4 (GP-2) | Garage has no cost line; basement not excavated | P0 | M | merged (#547 garage cost); engine live 2026-12-11 with DELUX rates, and the negative garage line folded into the building rate (release `proforma_garage_fold_on_2026-12-11`, #553); GP-2 basement on Grading tab not started — verified (git #547; anon tests in `engine/RELEASES.md`); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`) | 18 |
 | LIVE-5 | Townhome utilities, parking and built area read zero | P0 | M | live-seen utilities with NUM-6 (#522, 2026-12-10); Batch 16 rest not started — verified (ledger) | 16 |
 | LIVE-7 | No land price returned | P1 | M | waiting on owner (decision 13: land price) — verified (ledger) | Engine |
 | LIVE-8 | One house, three distances to the street | P1 | S to M | not started — verified (ledger) | 21 |

@@ -62,3 +62,101 @@ level with no credit. Then on, through PostgREST as anon (`fn_plan_financials_ap
 app plan uses $130,891,186 -> $140,770,989; 553602 stored plan $139,430,890 -> $138,798,849; 558613 stored plan (cold)
 $197,390,731 -> $189,703,929. Homes financed unchanged: 349, 349, 515. Release recorded (84); drift 0 after; grants
 unchanged (anon: `fn_plan_financials_app` only).
+
+## 2026-12-11: changes A and B from the 12-11 engine handoff (`docs/handoff/2026-12-11/engine/`)
+
+Applied by one session, at the owner's word ("continue with both"). Before each: drift empty, no engine run active, and
+the latest migrations were the garage-rate pair above, so nothing else had changed the engine. `fn_engine_drift` does
+not cover these three functions, so their md5s are recorded here and their sources are in `exports-2026-12-11/`.
+
+| Release | Function | md5 before | md5 after |
+|---|---|---|---|
+| `proforma_garage_fold_off_2026-12-11`, then `proforma_garage_fold_on_2026-12-11` | `fn_plan_proforma` | `7dbf7bbd8127311b33351b137a74a39a` | `4d1c1af54732982468d26ce8aa8ab663` |
+| `planner_street_lines_off_2026-12-11`, then `planner_street_lines_on_2026-12-11` | `fn_planner_neighbors` | `ce15d406a5b51bf12488a758d9ec6416` | `61c97eadaadbc40ce41da6a7a114ee3b` |
+| (same) | `fn_planner_street_lines` (new) | none | `7bda679dbfdbc9a81efce80f552e0330` |
+
+**A. Garage budget without a negative line** (`mf_garage_cost.fold_credit` now true). Off, the 1023 21st Ave N app
+request was byte-identical to before. On, through PostgREST as anon: 1023 21st Ave N 349 homes, total uses
+$140,299,393 (unchanged), budget $133,444,877, hard $85,543,864, 38 lines (was 39), none negative; line 1 "Building
+hard cost, garage priced by level below" 306,033 sq ft x $196.82 = $60,232,356. Cold path 2700 Charlotte Ave (558613):
+515 homes, $189,703,929 (unchanged), 17 lines, none negative, $232.17 per sq ft. Drift 0 after.
+
+**B. Mapped street lines for the planner** (`planner_street_lines.on` now true; `merge_into_roads` false, so `roads`
+is unchanged). Off, all ten test parcels returned byte-identical output (owner channel and anon, md5 per parcel equal
+to the handoff's B1). On, through PostgREST as anon: every status 200, the existing keys byte-identical, no
+`street_lines_error`; TIGER streets / rails: 1011 21st Ave N (487850) 14 / 1 (the Nashville & Eastern RR), 1023 21st
+Ave N 12 / 1, 2400 W Heiman 16 / 9, 4701 Bowfield (682644) 16 / 0, 2700 Charlotte Ave (cold) 20 / 8; 92 to 215 ms a
+call, up to 7 KB more. Error paths unchanged. Anon may call `fn_planner_street_lines` (null while off);
+`transport_line_2274` still answers 401. Drift 0 after. The app does not read `mapped_streets` yet (ground mesh step 8).
+
+## 2026-12-11: CAP-4 step 6, one call for a parcel open's light lookups (off)
+
+Owner chose this item on 12-11. New functions only: `fn_parcel_open_bundle(p_ogc_fid, p_parts, p_radius_ft 500,
+p_rules_product 'single_family', p_typology 'multifamily')` (security invoker, md5 `f64aa0bf8a94b12aa67580ffd5d41049`)
+and the switch reader `fn_parcel_open_bundle_on()` (security definer, returns a boolean only, md5
+`19f406f0ed6accd0fc9491c524465fae`). Switch: `training.ai_config` `parcel_open_bundle.on` false; session override
+`parcel.open_bundle`. Release `parcel_open_bundle_off_2026-12-11`; drift 0 before and after. SQL:
+`docs/handoff/2026-12-11/engine/eng-open-bundle/proposal.sql`.
+
+It returns `parts` (frontage, buildability, permitted_uses, unit_caps, rules, neighbors, topo), each run exactly as the
+app calls it today, plus `errors` and `ms`. Off, through PostgREST as anon: 200, `null`. On for one transaction as the
+anon role (owner channel): 553450, 550510 and 553602, all seven parts equal (as JSON) to the separate calls, no errors,
+107 to 290 ms for all seven. The on-path through PostgREST is not tested yet because it needs the switch on; nothing
+calls the bundle until the app half (CURSOR_SCOPE Batch 38 item 61) lands.
+
+## 2026-12-11: MF-2 engine half, the per-floor schedule of homes (off)
+
+Owner yes (12-11) to the queue MF-2, MAX-6/MF-3, MF-1, NUM-10(c). New `fn_mf_floor_schedule(plan)` (md5
+`797b8e40ef701ad460e538dc84a97f2b`) and the switch-guarded `fn_mf_attach_floor_schedule(plan)` (security definer, md5
+`c3e8af3629c2bd863a85d4b2cf36806d`). `fn_generate_mf_site_plan_v2_app` returns its plan through the attacher on both
+return paths (md5 `00928a6792ee28d42e2c5506f41c16d7` to `32d079220da35074dc0ccb31313ff825`). Switch
+`mf_floor_schedule.on` false; session override `mf.floor_schedule`. Release `mf_floor_schedule_off_2026-12-11`; drift
+0. SQL: `docs/handoff/2026-12-11/engine/eng-floor-schedule/proposal.sql`.
+
+The app plan is not byte-stable run to run (two identical runs on 659461 differed in md5 at the same size and homes),
+so "off is unchanged" was checked on the attacher: off, through PostgREST as anon, it returns its input unchanged
+(200). On for one transaction, 468 Ponder Pl: 117 homes placed, capacity 111, 6 short, ground floor 1 lobby and 3
+amenity homes (2,340 sq ft); 20.8 s, the same as the plan without it.
+
+## 2026-12-11: MAX-6 / MF-3 engine half, rework-to-fit asked for instead of skipped (off)
+
+`fn_mf_frontage_plan_fitted` md5 `c5c856aefba2c8e009970b2e12cb5d6f` to `c5d47dfaf1018b9f2cfd96de1826d613`: with
+`mf_rework_pending.on` (or `mf.rework_pending` for a session) it returns `rework_to_fit.pending` with `target_homes`
+where it used to say `skipped`, when the floors hold fewer homes than planned; with `mf.rework_force` on (set only by
+the new function) its time check is 100 s and its redraw budget 40 s. New `fn_mf_rework_to_fit_app` (security definer,
+never saves, md5 `549e47ff31b1aca790b4307ab7ed46b5`). Edge function `engine-long` v11 allows it (source
+`supabase/functions/engine-long/index.ts`). Release `mf_rework_pending_off_2026-12-11`; drift 0. SQL:
+`docs/handoff/2026-12-11/engine/eng-rework-pending/proposal.sql`.
+
+On for one transaction, 468 Ponder Pl: pending, target 117, floors hold 113. The long-path redraw ran: the site is at its
+buildable limit at these stories, the floors hold 113 of 117, and the plan keeps 117 homes. Through engine-long as anon:
+the new entry 200 and "the rework switch is off" while off; without `p_rework` 400; the apartment entry still 200
+(117 homes, 20.1 s).
+
+## 2026-12-11: MF-1 engine half, squaring the podium ring (off)
+
+New `fn_mf_square_ring_pass` (md5 `ad430b154de70fdec3cdfb7c33ac13f0`) and `fn_mf_square_ring` (two passes, md5
+`18c64ea4240a158c1fec0fdf41ba5084`); `fn_generate_podium_site_plan` md5 `b6c452f06f275fcbb186dfbd83243125` to
+`02e72a5dd05feaa619fb562f644e0cb1`, behind `mf_square_ring.on` false (session override `mf.square_ring`). Release
+`mf_square_ring_off_2026-12-11`; drift 0. SQL: `docs/handoff/2026-12-11/engine/eng-square-ring/proposal.sql` (the
+final form; it went on in two migrations, `mf_square_ring_off_2026_12_11` then `mf_square_ring_outward_off_2026_12_11`).
+
+The first form snapped walls inward and cost homes on 1023 21st Ave N (280 to 273), so within the hour, with the switch
+still off and nothing calling it, it was changed to snap outward, clip to the podium, and keep the squared ring only when
+no floor is lost and the courtyard stays at least `court_min` across. Measured on the drafter alone, off against on:
+1023 21st Ave N rejected by that guard (unchanged); 2700 Charlotte Ave squared, 409 to 411 homes, but the engine's floor
+fit 462 to 430. Not switched on: the measure that matters is the app's module fit on a squared ring.
+
+## 2026-12-11: NUM-10(c), the stormwater capacity fee from the plan's impervious area (off)
+
+`fn_plan_proforma` md5 `4d1c1af54732982468d26ce8aa8ab663` to `be496e0f7da22433d0f73a4de243623d`: with
+`proforma_impervious_fee.on` (session override `proforma.impervious_fee`) it passes `metrics.impervious_sf` to
+`fn_dev_fees`, which prices `mws_sw_capacity` at $0.71 per sq ft (unverified in `cost.fee_schedule`). Release
+`proforma_impervious_fee_off_2026-12-11`; drift 0. SQL: `docs/handoff/2026-12-11/engine/eng-stormwater-fee/proposal.sql`.
+Off: a test plan for 1023 21st Ave N gives md5 `b7c6971cae351e1594796f4ff99eeb45` before and after; through PostgREST as
+anon `fn_plan_financials_app` 200 and the fee still flagged. On for one transaction: the flag is gone and the cost
+before land rises $70,123 (98,765 sq ft x $0.71).
+
+### 2026-12-11 PR 553 review follow-up: PUBLIC execute revoked (MF-1 functions)
+
+Migration `mf_square_ring_revoke_public_2026_12_11`: `revoke execute ... from public` on `fn_mf_square_ring_pass`, `fn_mf_square_ring` and `fn_generate_podium_site_plan`. anon, authenticated and service_role keep their explicit grants (checked in `pg_proc.proacl` after), so no caller changes and no function body changed (md5s as recorded above). `fn_generate_podium_site_plan` search_path ("public, extensions", no pg_temp) is left for the next time that function is patched, as the review asked.

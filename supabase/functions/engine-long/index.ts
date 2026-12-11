@@ -21,6 +21,9 @@
 // {"engine_gate":"busy","retry_after_s":n} at once and nothing is computed; the app waits and asks again. The slot is an
 // advisory lock held for the run's transaction. A caller that does not send queue:true (a copy of the app from before
 // v10, which would read the busy answer as a plan) waits here for the slot instead, up to 90 s.
+// v11 (2026-12-11, MAX-6 / MF-3): fn_mf_rework_to_fit_app, the apartment plan drawn again with the time to rework its
+// buildings until their floors hold the planned homes, when the plan came back with rework_to_fit.pending (switch
+// training.ai_config mf_rework_pending; off, it answers that the switch is off and computes nothing). Never saves.
 // Deployed copy: Supabase edge function `engine-long` (this file is its source; deploy it from here).
 import postgres from "https://deno.land/x/postgresjs@v3.4.5/mod.js";
 
@@ -82,6 +85,11 @@ const FNS: Record<string, { signedIn?: boolean; run: (a: Record<string, unknown>
       && (a.p_parent == null || isUuid(a.p_parent)) && (a.p_context_id == null || isUuid(a.p_context_id))
     ? sql`select public.fn_generate_mf_site_plan_v2_app(${a.p_ogc_fid as number}, ${String(a.p_typology ?? "multifamily")}, ${(a.p_seed as number) ?? 1}::int,
         ${a.p_pins == null ? null : JSON.stringify(a.p_pins)}::text::jsonb, ${(a.p_parent as string) ?? null}::uuid, false, ${(a.p_context_id as string) ?? null}::uuid) r` : null },
+  fn_mf_rework_to_fit_app: { run: (a, sql) => isInt(a.p_ogc_fid) && isObj(a.p_rework) && MF_TYPOLOGIES.has(String(a.p_typology ?? "multifamily"))
+      && (a.p_seed == null || isInt(a.p_seed)) && (a.p_pins == null || (Array.isArray(a.p_pins) && a.p_pins.length <= 200 && a.p_pins.every(isObj)))
+      && (a.p_parent == null || isUuid(a.p_parent)) && (a.p_context_id == null || isUuid(a.p_context_id))
+    ? sql`select public.fn_mf_rework_to_fit_app(${a.p_ogc_fid as number}, ${JSON.stringify(a.p_rework)}::text::jsonb, ${String(a.p_typology ?? "multifamily")}, ${(a.p_seed as number) ?? 1}::int,
+        ${a.p_pins == null ? null : JSON.stringify(a.p_pins)}::text::jsonb, ${(a.p_parent as string) ?? null}::uuid, ${(a.p_context_id as string) ?? null}::uuid) r` : null },
   fn_plan_optimize: { run: (a, sql) => {
     const o = optimizeOpt(a.p_opt);
     return isInt(a.p_ogc_fid) && o ? sql`select public.fn_plan_optimize(${a.p_ogc_fid as number}, ${JSON.stringify(o)}::text::jsonb) r` : null;
