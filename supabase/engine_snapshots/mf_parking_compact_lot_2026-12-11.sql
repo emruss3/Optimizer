@@ -53,6 +53,7 @@ AS $function$
                   and st_intersects(st_transform(x.geom, 2274), st_pointonsurface(st_setsrid(pa.geom_2274, 2274)))
                   where pa.ogc_fid = p_ogc_fid)
 $function$;
+REVOKE EXECUTE ON FUNCTION public.fn_parcel_parking_free(integer) FROM public, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.fn_mf_plan_parking_score(p_plan jsonb)
  RETURNS numeric
@@ -66,6 +67,7 @@ AS $function$
   select round(public.fn_mf_plan_paved_sf_per_stall(p_plan)
                * sqrt(greatest(coalesce(st_area(st_convexhull(st_collect(g))) / nullif(sum(st_area(g)), 0), 1), 1))::numeric) from g
 $function$;
+REVOKE EXECUTE ON FUNCTION public.fn_mf_plan_parking_score(jsonb) FROM public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Follow-up 2026-12-11 (PR 546 review: rerun the parking battery)
