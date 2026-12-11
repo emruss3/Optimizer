@@ -9,6 +9,7 @@ import { FINANCIALS_NO_SESSION, financialsReasonText, pct, readFlag, usd, type F
 import { SignInForm } from '../../../components/SignInForm';
 import { ProgressRing } from './ProgressRing';
 import { returnsLandBasis } from '../finance/supportedLand';
+import { foldBudgetCredits } from '../finance/budgetCredits';
 import { mfBindingClause, mfCountLimitNote, parseMfCountLimits } from '../api/countLimits';
 
 const Row: React.FC<{ label: string; value: string; strong?: boolean; testid?: string }> = ({ label, value, strong, testid }) => (
@@ -89,7 +90,10 @@ export const FinancialsPanel: React.FC<{
   const mixDiffer = !!drawnMix && !!financedMix && mixTypes.some(t => (drawnMix[t] ?? 0) !== (financedMix[t] ?? 0));
   const mixWords = (m: Record<string, number>) => mixTypes.filter(t => (m[t] ?? 0) > 0).map(t => `${m[t]} ${t}`).join(' · ');
   const landBasis = returnsLandBasis(f.uses?.land);
-  const flags = (f.flags ?? []).map(readFlag);
+  // a credit (the garage DELUX's rate carries) is folded into the line it credits, so no budget line shows a negative
+  // cost; a negative line that credits nothing is shown as given and listed below as a caveat
+  const shownBudget = foldBudgetCredits(f.budget);
+  const flags = [...(f.flags ?? []), ...shownBudget.issues.map(issue => `caveat: budget · ${issue}`)].map(readFlag);
   const kinds: Array<[ReturnType<typeof readFlag>['kind'], string]> = [['gap', 'Not modelled or missing'], ['proxy', 'Chosen values'], ['caveat', 'Caveats'], ['market', 'Market figures'], ['basis', 'Basis']];
   return (
     <div className="p-3 space-y-2" data-testid="financials" data-state="done">
@@ -196,8 +200,8 @@ export const FinancialsPanel: React.FC<{
         <Card title="Budget" testid="financials-budget">
           <table className="w-full text-right tabular-nums">
             <thead className="text-gray-500"><tr><th className="text-left font-normal">Line</th><th className="font-normal">Quantity</th><th className="font-normal">Rate</th><th className="font-normal">Amount</th></tr></thead>
-            <tbody>{f.budget.map(b => (
-              <tr key={b.line} className="border-t border-gray-100"><td className="text-left">{b.line}</td><td>{b.qty != null ? `${Math.round(b.qty).toLocaleString()} ${b.qty_unit ?? ''}` : '—'}</td><td>{b.rate != null ? (b.rate > 0 && b.rate < 1 ? pct(b.rate, 2) : usd(b.rate)) : '—'}</td><td>{usd(b.amount)}</td></tr>
+            <tbody>{shownBudget.lines.map(b => (
+              <tr key={b.line} className="border-t border-gray-100"><td className="text-left">{b.line}{b.note && <div className="text-[11px] font-normal text-gray-500">{b.note}</div>}</td><td>{b.qty != null ? `${Math.round(b.qty).toLocaleString()} ${b.qty_unit ?? ''}` : '—'}</td><td>{b.rate != null ? (b.rate > 0 && b.rate < 1 ? pct(b.rate, 2) : usd(b.rate)) : '—'}</td><td>{usd(b.amount)}</td></tr>
             ))}</tbody>
           </table>
         </Card>

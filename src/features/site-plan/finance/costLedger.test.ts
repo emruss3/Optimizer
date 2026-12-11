@@ -112,17 +112,26 @@ it('includes the Meharry capital landscape allowance in separate sitework but ho
   expect(allIn.issues.join(' ')).toMatch(/overlapping scope/);
 });
 
-it('files the structured-parking lines as building cost, keeps the negative garage credit, and adds their net to the building rate', () => {
+it('files the structured-parking levels as building cost, folds the garage credit into the building line, and adds the levels to the building rate', () => {
   const ledger = rentalCostLedger(PRICED_553602);
-  expect(ledger.garageLines.map(l => [l.input, l.amount])).toEqual([
-    ['garage_above_psf', 7_152_837], ['garage_below_psf', 7_965_881], ['garage_in_building_rate', -13_805_149]]);
-  expect(ledger.garage).toBe(1_313_569);
-  expect(ledger.buildingRate).toBeCloseTo(74_037_505 / 306_033, 9);
+  expect(ledger.garageLines.map(l => [l.input, l.amount])).toEqual([['garage_above_psf', 7_152_837], ['garage_below_psf', 7_965_881]]);
+  expect(ledger.garage).toBe(15_118_718);
+  // one building line at the rate with DELUX's garage taken out, and nothing negative anywhere in the ledger
+  expect(ledger.hardLine!.line).toBe('Building hard cost, garage priced by level below (vertical; sitework priced separately)');
+  expect(ledger.hardLine!.amount).toBe(74_037_505 - 13_805_149);
+  expect(ledger.buildingRate).toBeCloseTo((74_037_505 - 13_805_149) / 306_033, 9);
+  expect(ledger.grossBuildingRate).toBe(241.93);
+  expect(ledger.hardLine!.note).toMatch(/DELUX's garage \(\$45\.11 \/ GSF\) is taken out of the podium rate \(\$241\.93 \/ GSF\)/);
+  expect(ledger.lines.filter(l => l.amount < 0)).toEqual([]);
+  // the building plus the garage levels is the engine's building, garage and take-out lines to the cent
+  expect(ledger.hardLine!.amount + ledger.garage).toBe(74_037_505 + 7_152_837 + 7_965_881 - 13_805_149);
   expect(ledger.hardRate! * 306_033).toBeCloseTo(75_351_074, 3);
   expect(ledger.issues).toEqual([]);
   // the basement dig is site work, and the site lines still reconcile to the engine's site uses
   expect(ledger.siteLines.some(l => l.line.startsWith('Earthwork excavation (basement'))).toBe(true);
   expect(ledger.sitework).toBe(PRICED_553602.uses!.sitework);
-  // a negative amount on any other line is still held for review
-  expect(rentalCostLedger({ available: true, budget: [split, { line: 'Sidewalk', amount: -5 }] }).issues.join(' ')).toMatch(/negative/);
+  // a negative amount that credits no line is shown as given and held for review
+  const odd = rentalCostLedger({ available: true, budget: [split, { line: 'Sidewalk', amount: -5 }] });
+  expect(odd.issues.join(' ')).toMatch(/negative budget line credits no line.*Sidewalk \(-\$5\)/);
+  expect(odd.lines.some(l => l.line === 'Sidewalk' && l.amount === -5)).toBe(true);
 });

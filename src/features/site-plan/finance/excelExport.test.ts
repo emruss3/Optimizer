@@ -242,9 +242,12 @@ describe('the Excel export, in the reference pro forma format', () => {
 describe('the Excel export, with the garage priced level by level (1023 21st Ave N, recorded 2026-12-11)', () => {
   it('carries the garage in the building line and lists each garage line under it', async () => {
     const gb = buildBasis({ fin: PRICED_553602, src: VANTAGE_SOURCES, drawnUnits: 310, gsf: 306033, stories: 6, stalls: 353 });
-    // the model's building (GSF x rate) is the engine's building uses: vertical line plus the net of the garage lines
+    // the model's building (GSF x rate) is the engine's building uses: vertical line plus the garage lines
     expect(Math.round(gb.program.gsf * gb.inputs.hard_cost_psf.value)).toBe(PRICED_553602.uses!.building);
-    expect(gb.inputs.hard_cost_psf.source.text).toContain('includes structured parking, net $1,313,569');
+    expect(gb.inputs.hard_cost_psf.source.text).toContain('Building hard cost, garage priced by level below (vertical; sitework priced separately), $60,232,356 (306,033 GSF at $196.82)');
+    expect(gb.inputs.hard_cost_psf.source.text).toContain("DELUX's garage ($45.11 / GSF) is taken out of the podium rate ($241.93 / GSF) and priced level by level instead");
+    expect(gb.inputs.hard_cost_psf.source.text).toContain('plus structured parking priced by level, $15,118,718');
+    expect(gb.inputs.hard_cost_psf.source.text).not.toMatch(/-\$|taken out \(each/);
     expect(gb.costLedger.issues.join(' ')).not.toMatch(/negative|Confirm accounting category/);
     const gcases = Object.fromEntries(CASES.map(c => [c, caseValues(gb, c)])) as Record<(typeof CASES)[number], ModelValues>;
     const wb = await buildWorkbook({ basis: gb, cases: gcases, current: 'Base case', address: '1023 21st Ave N', zoning: 'MUN', planLine: 'Podium', fin: PRICED_553602 });
@@ -254,8 +257,11 @@ describe('the Excel export, with the garage priced level by level (1023 21st Ave
     const total = (label: string) => { const v = s.getCell(`E${at(label)}`).value as { formula?: string } | number; return typeof v === 'number' ? v : Number(v.formula); };
     expect(total('Structured parking, level P1')).toBe(7_152_837);
     expect(total('Structured parking, level B1')).toBe(7_965_881);
-    expect(total('Garage inside the building rate, taken out')).toBe(-13_805_149);
-    expect(total('Structured parking, net (memo)')).toBe(1_313_569);
+    // the engine's garage credit is folded into the building line: no negative row, and the memo rows add to the building
+    expect(at('Garage inside the building rate')).toBe(-1);
+    expect(total('Building hard cost, garage priced by level below')).toBe(60_232_356);
+    expect(total('Structured parking, all levels (memo)')).toBe(15_118_718);
+    expect(total('Building hard cost, garage priced by level below') + total('Structured parking, all levels (memo)')).toBe(PRICED_553602.uses!.building);
     // the basement dig is site work: listed once, under Separate site construction
     expect(at('Earthwork excavation (basement')).toBeGreaterThan(at('Separate site construction'));
     expect(at('Structured parking, level P1')).toBeLessThan(at('Separate site construction'));
