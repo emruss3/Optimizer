@@ -1,0 +1,17 @@
+# Live engine handoff, 2026-12-11
+
+Two changes for the live engine (Supabase project `okxrvetbzpoazrybhcqj`). Neither is applied. Both were written read-only against the live source on 2026-12-11 and independently reviewed (verdict: ready). Both are off by default behind a parameter, and with the parameter off the output is unchanged.
+
+Apply them one at a time, by the procedure in the `optimizer-engine-work` skill: drift check, md5 check of the function, the DO block (it checks its own anchors and md5 and rolls back on any failed check), the anon PostgREST tests in `tests.sql` including the cold path, then record the release. `fn_engine_drift` does not cover `fn_plan_proforma`, `fn_planner_neighbors` or `fn_planner_street_lines`: record their md5s in `docs/handoff/2026-12-10/engine/RELEASES.md` by hand and export the sources.
+
+| | A. Garage budget without a negative line | B. Mapped street lines for the planner |
+|---|---|---|
+| Folder | [`eng-garage-net/`](eng-garage-net/proposal.md) | [`eng-street-lines/`](eng-street-lines/proposal.md) |
+| Why (owner, 12-11) | "Why would we ever have negative costs?" on the line "Garage inside the building rate, taken out ... −$13,805,149" | "a street that's not part of the parcel w/ a huge hill in the middle"; "something I have seen a bunch of" |
+| Function | `public.fn_plan_proforma`, md5 now `7dbf7bbd8127311b33351b137a74a39a` | `public.fn_planner_neighbors`, md5 now `ce15d406a5b51bf12488a758d9ec6416`; new `public.fn_planner_street_lines` |
+| Change | The garage take-out is folded into the building line (rate $241.93 − $45.11 = $196.82 / GSF on 1023 21st Ave N); garage levels stay positive lines; no budget line is negative; every total equal to the cent | New response keys `mapped_streets` (Census TIGER street centre lines, de-duplicated against OpenStreetMap), `rails`, counts and basis; `roads` unchanged unless `merge_into_roads` is set |
+| Parameter | `training.ai_config` `mf_garage_cost.fold_credit` (false); `set_config('mf.garage_fold','on',true)` for one transaction | `training.ai_config` key `planner_street_lines` (off) |
+| Expected after | 1023 21st Ave N app request: total uses $140,299,393, budget $133,444,877, hard cost $85,543,864, homes 349 (unchanged); 39 → 38 lines, none negative | 1011 21st Ave N: 14 TIGER streets kept, 1 rail (Nashville & Eastern RR, 49 ft off the parcel); 4701 Bowfield: 16 streets, no rail |
+| App side | Branch `garage-net` folds the line for display already; it becomes a no-op when the engine folds. Re-record `pricedAnswer553602.ts` after the flip | Feed the app's roads from `mapped_streets`; pave outside the parcel only within 31 ft of a mapped centre line, never within 50 ft of rail; grade harness gate T14 (diagnosis: `docs/audit/2026-12-11/street-hill.md`) |
+
+Other negative budget lines found while reading the source (not in these changes): `metrics.earthwork_cut_cy` below zero on the townhome and subdivision per-lot path, and `home_sf` below zero on "Vertical construction", both unclamped browser inputs. Vacancy and credit loss are negative by design.
