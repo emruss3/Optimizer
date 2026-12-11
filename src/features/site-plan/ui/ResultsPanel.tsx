@@ -1,6 +1,7 @@
 import React from 'react';
 import type { FeasibilityViolation, SiteMetrics } from '../../../engine/types';
 import { headlineRows, type DetailedHeadline } from '../finance/detailedResult';
+import { stallsOverRequired } from './parkingCounts';
 
 type ResultsPanelProps = {
   metrics: SiteMetrics | null;
@@ -53,11 +54,11 @@ const ResultsPanel: React.FC<ResultsPanelProps> = ({
             <span className="text-gray-600">Coverage</span>
             <span className="font-medium" data-testid="results-coverage">{reported(metrics.siteCoveragePct, v => `${v.toFixed(1)}%`)}</span>
           </div>
-          {metrics.stallsProvided !== undefined && metrics.stallsRequired !== undefined && (
+          {stallsOverRequired(metrics) != null && (
             <div className="flex justify-between">
-              <span className="text-gray-600">Stalls</span>
-              <span className="font-medium">
-                {metrics.stallsProvided} / {metrics.stallsRequired}
+              <span className="text-gray-600" title="Stalls drawn / stalls required by code">Stalls</span>
+              <span className="font-medium" data-testid="results-stalls">
+                {stallsOverRequired(metrics)}
               </span>
             </div>
           )}

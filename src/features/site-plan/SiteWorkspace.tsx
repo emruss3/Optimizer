@@ -64,7 +64,7 @@ import type { Polygon, MultiPolygon } from 'geojson';
 import ParametersPanel from './ui/ParametersPanel';
 import ResultsPanel from './ui/ResultsPanel';
 import KpiStrip from './ui/KpiStrip';
-import { parkingCounts, parkingDrawnTotal, parkingStallsUntraced } from './ui/parkingCounts';
+import { parkingCounts, parkingFact, parkingStallsUntraced } from './ui/parkingCounts';
 import ContextPanel from './ui/ContextPanel';
 import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
@@ -178,7 +178,7 @@ import { gradingRates as gradingRatesOf } from './api/gradingRates';
 import { grossAcres, grossAcresText, grossAndNetDensity, siteAcres } from './api/siteAcres';
 import { DRIVE_LIMIT_PCT, driveOverLimit } from './render3d/driveLimit';
 import { accessFinding, frontageLinesInPlanFrame, ACCESS_READING_CONFLICT, NO_DRIVE_TO_STREET, PARKING_NOT_REACHABLE, reconcileBasisAccess } from './api/accessFinding';
-import { layoutDecisionFacts, resolveExhibitProduct } from './api/exhibitSchedule';
+import { apartmentParkingInput, layoutDecisionFacts, resolveExhibitProduct } from './api/exhibitSchedule';
 import { createRequestGeneration } from './api/requestGeneration';
 import { loadSchemeDrawing } from './api/schemeDrawing';
 import { optionReplayMismatch } from './api/optionReplay';
@@ -5339,16 +5339,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const mfOnSheet = displayElements.some(e => e.id.startsWith('mfgen-'));
     const guest = thV3OnSheet && thV3Summary ? guestParkingLine(thV3Summary) : null;
     const apartmentInput = {
-      units: metrics?.totalUnits ?? null,
-      stallsDrawn: metrics?.stallsDrawn ?? null,
-      stallsStructured: metrics?.stallsStructured ?? null,
+      // drawn, required by code with its basis, garage levels: the plan's one parking record (NUM-9)
+      ...apartmentParkingInput(metrics),
       parkingInventoryIncomplete: !!mixedParking && (metrics?.stallsDrawn == null || metrics?.stallsStructured == null),
-      stallsReported: metrics?.stallsReported ?? metrics?.stallsProvided ?? null,
       stallsUsable: facilityOnSheet ? metrics?.stallsReachable ?? null : stallsUsable,
       stallsFitted: stallTake?.usable ?? null,
       stallsEligible: usableSurface,
       feasibilityNote: pricingCaveat ? `${pricingCaveat}. ${feasibility.reasons.join(' ')}` : null,
-      stallsRequired: metrics?.stallsRequired ?? null,
       builtGsf: metrics?.totalBuiltSF ?? null,
       capture: captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy),
       garageLevels: garage ? Number(garage.properties?.levels) || null : null,
@@ -6108,18 +6105,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         detail: cap ? (cap.label === 'structured-parking ceiling' ? 'the ceiling when it parks in a structure' : 'the upper bound with surface parking') : farCap ? farCap.detail : 'no floor-area ceiling for this parcel yet',
       });
     }
-    const pk = parkingCounts(accessAwareMetrics);
-    // drawn: surface bays and garage levels together (NUM-9)
-    const stalls = parkingDrawnTotal(pk) ?? pk.reported;
-    if (stalls != null) {
-      out.push({
-        label: 'Parking stalls', value: n(stalls),
-        max: pk.required != null ? n(pk.required) : null, maxLabel: 'required',
-        pct: pk.required ? (stalls / pk.required) * 100 : null,
-        detail: [pk.structured != null ? (pk.drawn ? `${n(pk.structured)} in a garage` : 'in a garage') : null, units ? `${(stalls / units).toFixed(2)} per home` : null,
-          pk.required === 0 && pk.requiredBasis ? `none required: ${pk.requiredBasis}` : null].filter(Boolean).join(' · ') || null,
-      });
-    }
+    // drawn against required by code, from the plan's one parking record (NUM-9)
+    const parking = parkingFact(accessAwareMetrics, units);
+    if (parking) out.push(parking);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions, sfV1Site, isRmLayout, planLineage?.countLimits]);

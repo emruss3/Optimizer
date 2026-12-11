@@ -100,6 +100,9 @@ export function complianceFindings(input: {
         : highGrade ? `Driveway ${grade!.maxPct}% vs ${grade!.limitPct}% concept limit`
         : surface === null ? 'Modeled surface fit and access not evaluated'
         : untraced ? `${counted ?? '—'} stalls drawn${required ? `, ${required}` : ''}; routes to them not checked`
+        // a garage the app lays out: the stalls it draws first, then how many a car reaches, then the requirement (NUM-9)
+        : p.required != null && supply != null && p.garageLevels && counted != null
+          ? `${counted.toLocaleString()} stalls drawn, ${supply === counted ? 'all' : supply.toLocaleString()} reachable from the street, ${required}`
         : p.required != null && supply != null ? `${supply} reachable of ${p.required} required`
         : p.required != null ? `${counted ?? '—'} drawn against ${required}`
         : `${counted} counted; requirement not evaluated`,

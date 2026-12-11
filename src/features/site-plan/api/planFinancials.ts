@@ -10,6 +10,7 @@ import { supabase } from '../../../lib/supabase';
 import { withRpcDeadline } from '../../../lib/rpcRetry';
 import type { HousePricingTakeoff } from '../housing/pricingTakeoff';
 import type { MfCountLimitsRaw } from './countLimits';
+import { GARAGE_LEVEL_FT } from '../scene/garageLevels';
 
 export interface HousePricingBasis extends HousePricingTakeoff {
   homeSf: number;
@@ -157,8 +158,9 @@ export interface FinancialsOptions {
 export function financialsPlan(sheet: {
   kind: 'mf' | 'sf' | 'th';
   units?: number | null; gsf?: number | null; stories?: number | null; stalls?: number | null;
-  /** the stalls are laid out on a garage the app draws under a podium (api/parkingRecord) */
-  stallsInAppGarage?: boolean;
+  /** the levels of a garage the app lays out under a podium, P1 … then B1 …, with the stalls and floor area each draws
+   *  (api/parkingRecord). Sent as the garage quantities the pro forma's garage lines read (LIVE-4), not as `stalls`. */
+  garageLevels?: ReadonlyArray<{ label: string; drawn: number; sqFt?: number | null }> | null;
   generatorVersion?: string | null; planPattern?: string | null;
   siteAcres?: number | null; homeSf?: number | null; streetFt?: number | null; unitWidthFt?: number | null;
   houseInventory?: HousePricingTakeoff | null;
@@ -200,13 +202,25 @@ export function financialsPlan(sheet: {
   if (sheet.kind === 'mf') {
     if (!sheet.units || !sheet.gsf) return null;
     put('units', sheet.units); put('gsf', sheet.gsf); put('stories', sheet.stories);
-    // the stalls the plan draws. For a garage the app lays out they go by name, `stalls_drawn`, not as `stalls`: the engine's mix step
-    // (fn_mf_unit_mix) caps the homes it finances at the larger of stalls and homes x the default ratio, divided by the
-    // mix's market parking ratio; on 1023 21st Ave N, where the Urban Zoning Overlay requires no parking, that can price
-    // fewer homes than the plan holds. A market ratio never caps homes (CLAUDE.md). The garage is not priced as a line
-    // until LIVE-4 is switched on (NUM-9).
-    if (sheet.stallsInAppGarage) put('stalls_drawn', sheet.stalls);
-    else put('stalls', sheet.stalls);
+    // the stalls the plan draws. A garage the app lays out goes as its levels, by the names the pro forma's garage lines
+    // read (fn_plan_proforma, release proforma_garage_levels: a line per level, SF of garage x $ / SF; the levels the
+    // podium contract rate already built shown inside it; a below-grade level's excavation and export when the site is
+    // priced from the plan). Those lines are live behind training.ai_config mf_garage_cost, which is off and has no garage
+    // rate loaded, so until LIVE-4 switches it on the garage below the first level has no cost (NUM-9 says so).
+    // Not as `stalls`: the engine's mix step (fn_mf_unit_mix) caps the homes it finances at the larger of stalls and homes
+    // x the default ratio, over the mix's market parking ratio; on 1023 21st Ave N, where the Urban Zoning Overlay
+    // requires no parking, that would price fewer homes than the plan holds. A market ratio never caps homes (CLAUDE.md).
+    const garage = sheet.garageLevels?.length ? sheet.garageLevels : null;
+    if (garage) {
+      const above = garage.filter(l => !l.label.startsWith('B')), below = garage.filter(l => l.label.startsWith('B'));
+      type Level = NonNullable<typeof sheet.garageLevels>[number];
+      const sum = (ls: ReadonlyArray<Level>, f: (l: Level) => number | null | undefined) =>
+        ls.every(l => f(l) != null && Number.isFinite(f(l)!)) ? ls.reduce((t, l) => t + f(l)!, 0) : null;
+      put('garage_levels_above', above.length); put('garage_levels_below', below.length);
+      put('garage_stalls_above', sum(above, l => l.drawn)); put('garage_stalls_below', sum(below, l => l.drawn));
+      put('garage_sf_above', sum(above, l => l.sqFt)); put('garage_sf_below', sum(below, l => l.sqFt));
+      if (below.length) put('garage_level_height_ft', GARAGE_LEVEL_FT);
+    } else put('stalls', sheet.stalls);
     // the dwellings the landscaping and fencing allowances are priced on, with the plan's own sitework
     if (site) put('site_units', sheet.units);
     return { metrics, ...pricing, ...(sheet.generatorVersion ? { generator_version: sheet.generatorVersion } : {}), ...(sheet.planPattern ? { plan_pattern: sheet.planPattern } : {}) };

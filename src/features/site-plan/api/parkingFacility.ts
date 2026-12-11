@@ -104,6 +104,7 @@ export interface ParkingAccessPoint {
 
 /** How the parcel ring passed into the facility builder was obtained. */
 export type ParcelRingSource = 'real' | 'synthesized' | 'none';
+const CLIENT_PLATE_MODELED = 'client garage plate is modeled, not authoritative supply';
 
 export interface ParkingAisle {
   id: string;
@@ -387,8 +388,10 @@ export function parkingSupplyTruth(
   } else if (schematic.length) {
     unknown.push('schematic garage outline is not counted as supply');
   }
-  if (clientOperable.length) {
-    unknown.push('client garage plate is modeled, not authoritative supply');
+  // a plate the app lays out stall by stall, level by level, is drawn supply (NUM-9: api/parkingRecord); only a plate
+  // whose stalls are not laid out is the engine's model
+  if (clientOperable.length && !metrics?.garageLevelStalls?.length) {
+    unknown.push(CLIENT_PLATE_MODELED);
   }
 
   const modeled = num(metrics?.stallsModeled)
@@ -870,7 +873,7 @@ export function parkingFacilityFromElements(
         ...authoredRamps.filter(r=>r.ramp.fromLevelId===level.id||r.ramp.toLevelId===level.id).flatMap(r=>r.footprints)];
       const elevAt=byElev.findIndex(l=>l.id===level.id);
       const layoutOpts: GarageLayoutOptions={
-        ramp:multiLevel?{riseFt:adjacentRise,lower:elevAt>0,upper:elevAt>=0&&elevAt<byElev.length-1}:null,
+        ramp:multiLevel?{riseFt:adjacentRise,lower:elevAt>=0&&elevAt<byElev.length-1,upper:elevAt>0}:null,
       };
       if(garageEntries.length)layoutOpts.entries=garageEntries;
       if(streetDeck&&level.id===streetDeck.id)layoutOpts.streetLevel=true;
@@ -1147,6 +1150,11 @@ export function parkingFacilityFromElements(
       return rep!=null&&n<rep?`${garageLevelLabel(l.index)} ${n}/${rep}`:null;
     }).filter(Boolean).join(', '):'';
     unknown.push(`${claim-placed} garage stall${claim-placed===1?'':'s'} short of the reported ${claim}${detail?` (${detail})`:''}`);
+  }
+  // a client plate laid out stall by stall on every level is drawn supply, not the engine's model (NUM-9)
+  if(opts.layout==='connected'&&isClientOperableGarage(primary)&&levels.length&&levels.every(l=>l.stallIds.length>0)){
+    const at=unknown.indexOf(CLIENT_PLATE_MODELED);
+    if(at>=0)unknown.splice(at,1);
   }
   // Assumed / unevaluated curb → reachable null (never a counted 0 from a made-up edge).
   // Real ring + drive miss → 0. Real ring + connected → graph count.

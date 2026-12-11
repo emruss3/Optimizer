@@ -1723,8 +1723,16 @@ export function seedFamilyPlanToElements(
     : (synthesizedRing ? 'synthesized' as const : 'none' as const);
   const planRevision = opts.planRevision
     ?? `${resp.generator_version ?? 'mf'}:${resp.parcel_ogc_fid ?? ''}:${resp.seed ?? ''}`;
+  // the garage plate the app builds under a podium is laid out stall by stall on each level (the Building stack's garage
+  // plans), with its routes traced from the curb: those stalls are the plan's parking, counted as drawn, with the
+  // engine's count kept as modeled (NUM-9). An engine-drawn garage keeps the engine's own count. Laid out before the
+  // facility record, so the record and the metrics say the same thing about the plate.
+  const garageLevels = metrics && operableClientGarage && !authoritativeGarage && !opts.house
+    ? garageLevelStalls(elements, { parcelRing, parcelRingSource, frontageLines: frontageLines.length ? frontageLines : null })
+    : null;
+  const recordMetrics = metrics && garageLevels?.length ? withGarageLayout(metrics, garageLevels) : metrics;
   const parkingFacility = parkingFacilityFromElements(elements, {
-    metrics,
+    metrics: recordMetrics,
     parcelRing,
     parcelRingSource,
     planRevision,
@@ -1732,12 +1740,10 @@ export function seedFamilyPlanToElements(
     frontageLines: frontageLines.length ? frontageLines : null,
   });
   const outElements = attachParkingFacilityToElements(elements, parkingFacility);
-  // the garage plate the app builds under a podium is laid out stall by stall on each level (the Building stack's garage
-  // plans): those stalls are the plan's parking, counted and priced as drawn, with the engine's count kept as modeled
-  // (NUM-9). An engine-drawn garage keeps the engine's own count.
-  const facilityMetrics = metricsFromParkingFacility(metrics, parkingFacility);
-  const outMetrics = facilityMetrics && operableClientGarage && !authoritativeGarage && !opts.house
-    ? withGarageLayout(facilityMetrics, garageLevelStalls(outElements))
+  const facilityMetrics = metricsFromParkingFacility(recordMetrics, parkingFacility);
+  // the facility record clears a client plate's reachable count; the garage layout traced its own routes
+  const outMetrics = facilityMetrics && recordMetrics?.stallsReachable != null && garageLevels?.length
+    ? { ...facilityMetrics, stallsReachable: recordMetrics.stallsReachable }
     : facilityMetrics;
   if (parkingFacility?.schematic) {
     flags.push('parking_facility_schematic');

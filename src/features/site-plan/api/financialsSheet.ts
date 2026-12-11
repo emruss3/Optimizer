@@ -42,6 +42,6 @@ export function financialsSheetOf({ elements, metrics, sfV1Summary, thV3Summary,
     return { kind: 'sf' as const, units: 1, siteAcres: mappedAcres, houseInventory: housePricingTakeoff(elements, 1), ...walls };
   }
   if (townhomeGeometryOnSheet || productOf(lineage?.generatorVersion) === 'townhome') return null;
-  if (metrics?.totalUnits && metrics.totalBuiltSF) return { kind: 'mf' as const, units: metrics.totalUnits, gsf: metrics.totalBuiltSF, stories: lineage?.floors ?? null, stalls: metrics.stallsProvided ?? null, ...(metrics.garageLevelStalls?.length ? { stallsInAppGarage: true } : {}), generatorVersion: lineage?.generatorVersion ?? null, ...walls };
+  if (metrics?.totalUnits && metrics.totalBuiltSF) return { kind: 'mf' as const, units: metrics.totalUnits, gsf: metrics.totalBuiltSF, stories: lineage?.floors ?? null, stalls: metrics.stallsProvided ?? null, ...(metrics.garageLevelStalls?.length ? { garageLevels: metrics.garageLevelStalls.map(l => ({ label: l.label, drawn: l.drawn, sqFt: l.sqFt ?? null })) } : {}), generatorVersion: lineage?.generatorVersion ?? null, ...walls };
   return null;
 }

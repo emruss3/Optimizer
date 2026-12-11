@@ -160,7 +160,7 @@ export interface SiteMetrics {
   /** The market parking target the engine aims at where the code asks for fewer: never a requirement, never a cap on homes. */
   parkingMarketTarget?: number;
   /** Stalls laid out on each level of a garage the app draws (site-plan api/parkingRecord), P1 … then B1 …. */
-  garageLevelStalls?: Array<{ label: string; drawn: number; planned: number | null }>;
+  garageLevelStalls?: Array<{ label: string; drawn: number; planned: number | null; sqFt?: number | null; reachable?: number | null }>;
   /**
    * Whether the parking figures can be stood on (the cohort retest, 2026-11-09):
    * `verified` when the drawn bays and the engine's summary agree (or only one

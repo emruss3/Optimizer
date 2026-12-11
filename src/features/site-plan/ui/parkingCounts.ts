@@ -179,3 +179,33 @@ export function parkingStallsUntraced(elements: Element[], m: SiteMetrics | null
   const supply = c.structured != null ? c.structured + (c.drawn ?? 0) : c.drawn ?? c.reported;
   return supply != null && supply > 0 ? supply : null;
 }
+
+/**
+ * The "Parking stalls" fact in the workspace dock and Concept fit: stalls drawn against the stalls required by code,
+ * with what they are (garage, per home, the basis of a 0). Null when the plan counts no stalls.
+ */
+export function parkingFact(m: SiteMetrics | null | undefined, units: number | null | undefined) {
+  const pk = parkingCounts(m);
+  const n = (v: number) => Math.round(v).toLocaleString();
+  // drawn: surface bays and garage levels together (NUM-9)
+  const stalls = parkingDrawnTotal(pk) ?? pk.reported;
+  if (stalls == null) return null;
+  return {
+    label: 'Parking stalls' as const, value: n(stalls),
+    max: pk.required != null ? n(pk.required) : null, maxLabel: 'required' as const,
+    pct: pk.required ? (stalls / pk.required) * 100 : null,
+    detail: [
+      pk.structured != null ? (pk.garageLevels ? `${pk.drawn ? `${n(pk.structured)} ` : ''}in the garage (${garageLevelsLine(pk.garageLevels)})` : pk.drawn ? `${n(pk.structured)} in a garage` : 'in a garage') : null,
+      units ? `${(stalls / units).toFixed(2)} per home` : null,
+      pk.required === 0 && pk.requiredBasis ? `none required: ${pk.requiredBasis}` : null,
+    ].filter(Boolean).join(' · ') || null,
+  };
+}
+
+/** The Results tab's "Stalls" line: drawn over required by code; null when neither is known. */
+export function stallsOverRequired(m: SiteMetrics | null | undefined): string | null {
+  const c = parkingCounts(m);
+  const drawn = parkingDrawnTotal(c) ?? (typeof m?.stallsProvided === 'number' ? m.stallsProvided : null);
+  if (drawn == null && c.required == null) return null;
+  return `${drawn ?? '—'} / ${c.required ?? '—'}`;
+}
