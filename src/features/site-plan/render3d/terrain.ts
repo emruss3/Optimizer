@@ -905,12 +905,15 @@ function gradeMassingSiteOnce(data: MassingData): Grade | null {
   const aprons = data.vehicleAccessBreak ? [] : (data.polygons ?? []).flatMap(p => p.id && p.ramp?.toward
     ? [{ id: p.id, mouth: p.ramp.mouth, lengthM: p.ramp.lengthM, toward: p.ramp.toward }] : []);
   const driveRings = data.polygons.filter(p => !p.ramp && !p.building && (p.kind === 'drive' || p.kind === 'driveway' || p.kind === 'parking-aisle')).map(ring);
-  // every apron the plan draws to the street; one a mapped street does not take is graded at the parcel line
+  // every apron the plan draws to the street; one a mapped street does not take is graded at the parcel line, its
+  // stalls no steeper than the court
+  const stallRings = data.polygons.filter(p => !p.building && p.kind === 'parking').map(ring);
+  const limitAt = (x: number, y: number) => stallRings.some(r => within(x, y, r)) ? GRADE_MAX : STREET_STANDARDS.driveMaxGrade;
   const lineAprons: ParcelLineApron[] = data.vehicleAccessBreak ? [] : (data.polygons ?? []).flatMap(p => p.id && p.ramp
     ? [{ id: p.id, mouth: p.ramp.mouth, lengthM: p.ramp.lengthM, ring: ring(p) }] : []);
   const result = balanced(data, limits, offset => gradeSite(survey, buildings, paved, structures, engine, limits, offset,
     aprons.length ? { roads: data.roads ?? [], aprons, driveRings } : undefined, data.entrySite,
-    lineAprons.length ? { aprons: lineAprons } : undefined));
+    lineAprons.length ? { aprons: lineAprons, limitAt } : undefined));
   // the courtyard terrace is graded like a pad but is not a building: it stays out of the pad schedule
   return courtStructures.length || buildings.some(b => b.id.startsWith('court:'))
     ? { ...result, padList: result.padList.filter(p => !p.building.startsWith('court:')) } : result;
@@ -1436,7 +1439,7 @@ export function awayFrom(x: number, y: number, ring: Array<[number, number]>): n
  * grade break instead of inventing a lawn ramp.
  */
 export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: Array<[number, number]>; apronM?: number }>, paved: Array<Array<[number, number]>>, structures: string[][] = [], engine?: EngineGrading, limits?: GradingLimits, balanceM: number | ((x: number, y: number) => number) = 0, publicFrontage?: { roads: Parameters<typeof tiePublicFrontage>[1]; aprons: Parameters<typeof tiePublicFrontage>[2]; driveRings?: Array<Array<[number, number]>> }, entrySite?: EntrySite,
-  parcelLine?: { aprons: ParcelLineApron[] }): Grade {
+  parcelLine?: { aprons: ParcelLineApron[]; limitAt?: (x: number, y: number) => number }): Grade {
   const el = (v: number) => Math.round((survey.zeroFt + v / FT) * 10) / 10;
   const tenth = (v: number) => Math.round((v / FT) * 10) / 10;
   const under = buildings.map(b => {
@@ -1492,13 +1495,16 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     plane = tied.plane;
   }
   // a drive that leaves across the parcel line with no mapped street to tie to climbs from the street to the court behind
-  // the sidewalk strip, or where it is too short to climb within the drive limit the step on the line is a wall
-  // (parcelLineTie): before this the court stood on its plane to the line, 4 ft 3 in over the street at 468 Ponder Pl
-  // with nothing drawn (a concept drive tie, when the plan carries one, designs that approach itself)
+  // the sidewalk strip, the drive and aisles within the drive limit and the stalls within the court's own (parcelLineTie):
+  // before this the court stood on its plane to the line, 4 ft 3 in over the street at 468 Ponder Pl with nothing drawn.
+  // A step at the mouth no more than a curb's face is left as it is, and a drive that cannot climb within the limit
+  // inside the tie-in reach is reported, not walled across (a concept drive tie, when the plan carries one, designs that
+  // approach itself)
   const conceptControl = hasPlane && !frontage && !engine?.courtPlane && !!engine?.conceptDriveTie;
   const loose = hasPlane && !conceptControl ? (parcelLine?.aprons ?? []).filter(a => !frontage?.drives.some(d => d.id === a.id)) : [];
   const lineTie = loose.length ? tieAtParcelLine((x, y) => survey.heightAt(x, y), loose, plane, STREET_STANDARDS.driveMaxGrade,
-    (x, y) => !limits?.site || within(x, y, limits.site), entrySite?.frontage ?? []) : null;
+    (x, y) => !limits?.site || within(x, y, limits.site), entrySite?.frontage ?? [],
+    parcelLine?.limitAt ? { limitAt: parcelLine.limitAt } : {}) : null;
   const untied = plane;
   if (lineTie) plane = lineTie.plane;
 
@@ -1772,7 +1778,7 @@ export function gradeSite(survey: Terrain, buildings: Array<{ id: string; ring: 
     },
     elevationFt: (x, y) => survey.zeroFt + shaped(x, y) / FT,
   };
-  const allWalls = [...walls, ...(lineTie?.walls ?? []), ...wallsOnGround(shaped, engine?.walls)];
+  const allWalls = [...walls, ...wallsOnGround(shaped, engine?.walls)];
   return {
     terrain, pads, padRings: new Map(buildings.map(bd => [bd.id, bd.ring])), padAprons: new Map(buildings.map(bd => [bd.id, bd.apronM ?? 0])), padList,
     ...(hasPlane ? { pavementHeightAt } : {}),

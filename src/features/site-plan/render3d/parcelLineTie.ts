@@ -6,13 +6,21 @@
  *
  * The grading plan now ties the drive to the street. The drive leaves the street, and crosses the sidewalk strip along
  * the frontage, on the ground as it is (the apron and the sidewalk both stand on it). Behind the strip the paving climbs
- * (or falls) to the court no steeper than the drive grade limit in any direction: the court is held within that grade
- * of the back of the strip, and where it already is, it is untouched. That takes the drive and whatever paving lies
- * within reach of the mouth (468 Ponder Pl: the drive forks 21 ft in, around a planted island, with the court 4 ft 5
- * in over the sidewalk), and the ground beside follows it through the plan's own tie-ins. Where the court does not
- * come within the limit inside the plan's tie-in reach (60 ft), the court is left as it is and the step on the parcel
- * line is a retaining wall across the drive, priced like any other wall, and the drive is reported as not reaching the
- * street within the limit (5525 Mt View Rd: the court 13 ft 7 in over the street at the line).
+ * (or falls) to the court no steeper than the grade each surface allows: the drive and its aisles the drive limit (12%),
+ * parking stalls the court's own limit (4%, a stall tilted with a 12% aisle is not a parking space). The court is held
+ * within those grades of the back of the strip, measured along the paving (a stall is reached at its own grade, so the
+ * aisle beside a row of stalls climbs no faster than the stalls can follow it), and where it already is, it is untouched.
+ * That takes the drive and whatever paving lies within reach of the mouth (468 Ponder Pl: the drive forks 21 ft in,
+ * around a planted island, beside a double row of stalls, with the court 4 ft 5 in over the sidewalk), and the ground
+ * beside follows it through the plan's own tie-ins.
+ *
+ * Two cases are left as the plan draws them, each with its receipt:
+ * - a step at the mouth no more than a curb's face (6 in) is a curb-height lip the plan draws at every paved edge, not a
+ *   court standing over its street (451 Ponder Pl: 5.7 to 6.2 in, the court below the walk);
+ * - where the drive cannot climb to the court within the limit inside the plan's tie-in reach (60 ft), the court is not
+ *   regraded and nothing is drawn across the drive: a wall there would close the site's only way in. The receipt says
+ *   the drive does not reach the street within the limit, and the Grading tab lists it so (5525 Mt View Rd: the court
+ *   13 ft over the street at the line; that needs the court plane itself to change).
  *
  * A mapped street takes its aprons through frontageGrade (tiePublicFrontage); this takes the rest.
  */
@@ -31,7 +39,7 @@ export interface ParcelLineApron {
 
 export interface ParcelLineTie {
   id: string;
-  /** false: the drive cannot climb to the court within the limit; a retaining wall stands across it on the parcel line */
+  /** false: the drive cannot climb to the court within the limit inside the reach; the court is left as it is */
   ramped: boolean;
   /** the two ends of the drive's tie, plan metres: the middle of its mouth on the parcel line (the street side of the
    *  line is the street's own ground, which the plan does not grade) and where the court is met */
@@ -49,17 +57,18 @@ export interface ParcelLineTie {
   path: Point[];
   /** how far in from the parcel line the drive holds the ground as it is (the sidewalk strip), metres */
   holdM: number;
+  /** the court's step over the ground at the mouth before the tie, median across the mouth, metres (signed: positive
+   *  where the court stands above the street) */
+  stepM: number;
 }
 
-/** A retaining wall the tie draws (terrain GradeWall's shape). */
-export interface ParcelLineWall {
-  path: Point[];
-  bottomM: number;
-  topM: number;
-  height_ft: number;
-  length_ft: number;
-  face_sf: number;
-  source: 'step';
+export interface ParcelLineOptions {
+  /** the steepest grade the paving may take at a point, a fraction (parking stalls: the court's limit); default the
+   *  drive limit everywhere */
+  limitAt?: (x: number, y: number) => number;
+  /** a step at the mouth no more than this, metres (median across the mouth), is left as the plan draws it; default a
+   *  curb's face, 6 in */
+  leaveStepM?: number;
 }
 
 /** The grade comes in and goes out over this run at the ends of the climb, metres (a vertical curve). */
@@ -68,26 +77,88 @@ export const PARCEL_TIE_CURVE_M = 2;
  *  5 ft wide (entryWalk frontageWalks, walkGrading PROTECTED_WALK_M), so its back edge is 1.91 m in. The drive crosses
  *  it on the ground as it is, and begins to climb behind it. */
 export const PARCEL_TIE_WALK_BAND_M = 1.15 + (5 * 0.3048) / 2;
-/** The farthest the court is regraded from the back of the strip, metres (60 ft, the plan's tie-in reach). */
+/** The farthest in from the back of the strip the drive's own climb may run, metres (60 ft, the plan's tie-in reach). */
 export const PARCEL_TIE_REACH_M = 18.3;
-/** The least step that is a wall, metres (terrain's paved-edge walls: 0.25 m), the change in height that starts a new
- *  piece of one (0.15 m), and how far apart the wall is read, metres (2 m, as the paved-edge walls are). */
-const MIN_WALL_M = 0.25, WALL_SPLIT_M = 0.15, WALL_STEP_M = 2;
-const FT = 0.3048;
+/** A curb's face, metres: a step at the mouth no more than this is the plan's curb-height lip, left as it is. */
+export const PARCEL_TIE_CURB_M = 6 * 0.0254;
+/** How far round the mouth the paving may be regraded (stalls at their own grade spread the climb), metres, and the
+ *  spacing the grade field is worked on, metres. */
+const FIELD_REACH_M = 50, FIELD_STEP_M = 0.5;
+/** A path over the grid's 16 directions is up to 2.75% longer than the straight line (1 / cos 13.3 deg), and reading
+ *  between grid points on triangles adds up to as much again where two climbs meet: the field is worked a little under
+ *  each limit so that no straight line on the paving is steeper than it. */
+const GRID_SLACK = 0.95;
 
-const tenth = (m: number) => Math.round((m / FT) * 10) / 10;
 const dot = (ax: number, ay: number, bx: number, by: number) => ax * bx + ay * by;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 /** min(a, b) rounded where the two are within `k` of each other (a vertical curve where the climb meets the court),
- *  never above either and exactly the smaller elsewhere */
+ *  never above either and exactly the smaller elsewhere; its slope is always between the two slopes */
 const softMin = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - (h * h * k) / 4; };
+
+/**
+ * The highest and lowest the paving may stand at each point of a grid, given heights held at some of its cells and the
+ * grade allowed per cell: the cheapest climb from any held cell, along any path over the grid (16 directions), where a
+ * step between two cells may rise their mean grade times its length. Dijkstra over the grid, once for the top (held
+ * height plus the climb) and once for the bottom.
+ */
+function gradeEnvelope(nx: number, ny: number, step: number, grade: Float64Array, held: Float64Array): { top: Float64Array; bottom: Float64Array } {
+  const moves: Array<[number, number, number]> = [];
+  for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1], [2, 1], [1, 2], [2, -1], [1, -2]] as const)
+    for (const sg of [1, -1]) moves.push([dx * sg, dy * sg, Math.hypot(dx, dy) * step]);
+  const run = (sign: number) => {
+    const dist = new Float64Array(nx * ny).fill(Infinity);
+    // a binary heap of cell indices keyed by dist
+    const heap = new Int32Array(nx * ny * 4); let size = 0;
+    const push = (i: number) => {
+      let k = size++; heap[k] = i;
+      while (k > 0) { const p = (k - 1) >> 1; if (dist[heap[p]!]! <= dist[i]!) break; heap[k] = heap[p]!; k = p; }
+      heap[k] = i;
+    };
+    const pop = () => {
+      const top = heap[0]!, last = heap[--size]!;
+      let k = 0;
+      for (;;) {
+        const l = 2 * k + 1; if (l >= size) break;
+        const r = l + 1, c = r < size && dist[heap[r]!]! < dist[heap[l]!]! ? r : l;
+        if (dist[heap[c]!]! >= dist[last]!) break;
+        heap[k] = heap[c]!; k = c;
+      }
+      heap[k] = last;
+      return top;
+    };
+    for (let i = 0; i < nx * ny; i++) if (Number.isFinite(held[i]!)) { dist[i] = sign * held[i]!; push(i); }
+    const done = new Uint8Array(nx * ny);
+    while (size > 0) {
+      const i = pop();
+      if (done[i]) continue;
+      done[i] = 1;
+      const ix = i % nx, iy = (i - ix) / nx, d = dist[i]!, g = grade[i]!;
+      for (const [dx, dy, len] of moves) {
+        const jx = ix + dx, jy = iy + dy;
+        if (jx < 0 || jy < 0 || jx >= nx || jy >= ny) continue;
+        const j = jy * nx + jx;
+        if (done[j]) continue;
+        const nd = d + len * GRID_SLACK * (g + grade[j]!) / 2;
+        if (nd < dist[j]! && size < heap.length) { dist[j] = nd; push(j); }
+      }
+    }
+    return dist;
+  };
+  const top = run(1), low = run(-1), bottom = new Float64Array(nx * ny);
+  for (let i = 0; i < nx * ny; i++) bottom[i] = -low[i]!;
+  return { top, bottom };
+}
+
+interface Field { key: string; limitAt: (x: number, y: number) => number; nx: number; ny: number; s0: number; top: Float64Array; bottom: Float64Array }
+/** The grade field depends on the ground, the mouth and the grades, not on the court's height (the plan is balanced by
+ *  moving the court up and down, and ties the drive at every try): kept per apron. */
+const fields = new WeakMap<ParcelLineApron, Field>();
 
 /**
  * Tie the parcel-line aprons. `ground` is the ground as it is (the street, the apron and the sidewalk stand on it);
  * `plane` is the court; `onSite` says where the property is; `frontage` is the frontage line the sidewalk strip runs
- * along, when the plan has one. Returns the court held within the drive grade limit of each tied drive (unchanged
- * elsewhere), the walls where a drive cannot be tied within the reach, and a receipt per drive. An apron with no width
- * or length is left out.
+ * along, when the plan has one. Returns the court held within the grade limits of each tied drive (unchanged elsewhere)
+ * and a receipt per drive. An apron with no width or length is left out.
  */
 export function tieAtParcelLine(
   ground: (x: number, y: number) => number,
@@ -96,11 +167,13 @@ export function tieAtParcelLine(
   maxGrade: number,
   onSite: (x: number, y: number) => boolean,
   frontage: ReadonlyArray<Point> = [],
+  options: ParcelLineOptions = {},
 ): {
   plane: (x: number, y: number) => number;
-  walls: ParcelLineWall[];
   ties: ParcelLineTie[];
 } | null {
+  const limitAt = options.limitAt ?? (() => maxGrade);
+  const leaveStepM = options.leaveStepM ?? PARCEL_TIE_CURB_M;
   const fromFrontage = (x: number, y: number) => {
     let best = Infinity;
     for (let i = 1; i < frontage.length; i++) {
@@ -110,7 +183,6 @@ export function tieAtParcelLine(
     }
     return best;
   };
-  const walls: ParcelLineWall[] = [];
   const curveK = maxGrade * PARCEL_TIE_CURVE_M;
   const tied = aprons.flatMap(a => {
     const [p, q] = a.mouth;
@@ -123,23 +195,36 @@ export function tieAtParcelLine(
     if (dot(cx - p[0], cy - p[1], nx, ny) < 0) { nx = -nx; ny = -ny; }
     // `s` along the mouth, `d` toward the street (negative on the site)
     const point = (s: number, d: number): Point => [p[0] + ux * s + nx * d, p[1] + uy * s + ny * d];
+    const local = (x: number, y: number) => ({ s: dot(x - p[0], y - p[1], ux, uy), depth: -dot(x - p[0], y - p[1], nx, ny) });
     const across = [0.15, 0.5, 0.85].map(t => t * W);
     // the sidewalk strip: the drive holds the ground as it is until all of its width is behind the strip (no strip where
     // the mouth is not on the frontage)
     let hold = 0;
     if (frontage.length >= 2 && across.some(s => fromFrontage(...point(s, 0)) < PARCEL_TIE_WALK_BAND_M))
       while (hold < 2 * PARCEL_TIE_WALK_BAND_M && across.some(s => fromFrontage(...point(s, -hold)) < PARCEL_TIE_WALK_BAND_M)) hold = Math.min(2 * PARCEL_TIE_WALK_BAND_M, hold + 0.05);
-    const lowAt = (s: number) => ground(...point(clamp(s, 0, W), -hold));
-    // across the strip the drive runs straight from the ground at the parcel line (the apron's) to the ground at the back
-    // of the strip: the ground as it is at both ends, without a dip it might have between them
+    // across the strip the drive runs straight from the ground at the parcel line (the apron's) toward the ground at the
+    // back of the strip, without a dip the ground might have between them, and no steeper than the drive limit: where the
+    // ground falls or climbs faster across the strip (468 Ponder Pl: 10 in over its 6 ft 5 in), the drive's back edge
+    // stands that much off the ground and the climb behind takes it up
+    const lineAt = (s: number) => ground(...point(clamp(s, 0, W), 0));
+    const lowAt = (s: number) => {
+      const atLine = lineAt(s), room = maxGrade * GRID_SLACK * hold;
+      return atLine + clamp(ground(...point(clamp(s, 0, W), -hold)) - atLine, -room, room);
+    };
     const stripAt = (s: number, depth: number) => {
-      const atLine = ground(...point(clamp(s, 0, W), 0));
+      const atLine = lineAt(s);
       return hold > 0 ? atLine + (lowAt(s) - atLine) * clamp(depth / hold, 0, 1) : atLine;
     };
     const mid = W / 2;
-    // how far in behind the strip the court is met, the vertical curve included, read straight in at nine places across
-    // the mouth: within the reach the drive is tied; past it, it is not
     const samples = Array.from({ length: 9 }, (_, i) => (i / 8) * W);
+    // the court's step over the ground at the mouth, read just either side of the line
+    const steps = samples.map(s => plane(...point(s, -0.25)) - ground(...point(s, 0.25))).sort((x, y) => x - y);
+    const stepM = steps[4]!;
+    const rise = (r: number) => plane(...point(mid, -hold - r)) - ground(...point(mid, 0));
+    const base = { a, W, hold, mid, point, local, lowAt, stripAt, stepM };
+    if (Math.abs(stepM) <= leaveStepM) return [];
+    // how far in behind the strip the drive's own climb meets the court, the vertical curve included, read straight in
+    // at nine places across the mouth: within the reach the drive is tied; past it, it is not
     let reach = 0;
     for (const s of samples) {
       const low = lowAt(s);
@@ -147,69 +232,77 @@ export function tieAtParcelLine(
       while (r <= PARCEL_TIE_REACH_M && Math.abs(plane(...point(s, -hold - r)) - low) > maxGrade * r - curveK + 1e-6) r += 0.1;
       reach = Math.max(reach, r);
     }
-    const rise = (r: number) => plane(...point(mid, -hold - r)) - ground(...point(mid, 0));
     if (reach > PARCEL_TIE_REACH_M) {
-      // too far below or above the street to meet it within the limit and the reach: the court stays as it is and the
-      // step on the parcel line is a wall across the drive, read every 2 m along the mouth (the court just inside, the
-      // ground just outside) and split where its height changes, as the plan's paved-edge walls are
-      const n = Math.max(1, Math.ceil(W / WALL_STEP_M)), eps = 0.25;
-      let chain: Point[] | null = null, bottom = 0, top = 0;
-      const flush = () => {
-        if (chain && top - bottom >= MIN_WALL_M) {
-          let len = 0;
-          for (let i = 1; i < chain.length; i++) len += Math.hypot(chain[i]![0] - chain[i - 1]![0], chain[i]![1] - chain[i - 1]![1]);
-          const height_ft = tenth(top - bottom), length_ft = tenth(len);
-          if (height_ft > 0 && length_ft > 0) walls.push({ path: chain, bottomM: bottom, topM: top, height_ft, length_ft, face_sf: Math.round(height_ft * length_ft * 10) / 10, source: 'step' });
-        }
-        chain = null;
-      };
-      for (let k = 0; k < n; k++) {
-        const s0 = (k / n) * W, s1 = ((k + 1) / n) * W, sm = (s0 + s1) / 2;
-        const zIn = plane(...point(sm, -eps)), zOut = ground(...point(sm, eps));
-        const lo = Math.min(zIn, zOut), hi = Math.max(zIn, zOut);
-        if (hi - lo < MIN_WALL_M) { flush(); continue; }
-        if (chain && Math.abs(lo - bottom) < WALL_SPLIT_M && Math.abs(hi - top) < WALL_SPLIT_M) {
-          chain.push(point(s1, 0)); bottom = (bottom + lo) / 2; top = (top + hi) / 2;
-        } else { flush(); chain = [point(s0, 0), point(s1, 0)]; bottom = lo; top = hi; }
-      }
-      flush();
       // the grade a straight climb from the back of the strip to the court at the reach would need
       const need = Math.abs(plane(...point(mid, -hold - PARCEL_TIE_REACH_M)) - lowAt(mid)) / PARCEL_TIE_REACH_M;
-      return [{ ramped: false, a, W, hold, reach: 0, mid, point, lowAt, stripAt, maxGrade: need, rise: rise(0), end: point(mid, 0) }];
+      return [{ ...base, ramped: false, live: false, reach: 0, maxGrade: need, rise: rise(0), end: point(mid, 0) }];
     }
-    return [{ ramped: true, a, W, hold, reach, mid, point, lowAt, stripAt, maxGrade, rise: rise(reach), end: point(mid, -hold - reach) }];
+    // the grade field round the mouth, on a grid in (s, depth): the drive across the strip is held at its own heights,
+    // and every other cell may stand within the grade its surface allows of them, measured along the paving
+    const R = FIELD_REACH_M, h = FIELD_STEP_M, s0 = -R;
+    const fx = Math.ceil((W + 2 * R) / h) + 1, fy = Math.ceil((hold + R) / h) + 1;
+    const key = `${W.toFixed(3)}:${hold.toFixed(3)}:${maxGrade}:${lowAt(mid).toFixed(4)}`;
+    let field = fields.get(a);
+    if (!field || field.key !== key || field.limitAt !== limitAt) {
+      const grade = new Float64Array(fx * fy), held = new Float64Array(fx * fy).fill(NaN);
+      for (let iy = 0; iy < fy; iy++) for (let ix = 0; ix < fx; ix++) {
+        const s = s0 + ix * h, depth = iy * h, i = iy * fx + ix;
+        grade[i] = limitAt(...point(s, -depth));
+        // the drive across the strip, held one grid step past each of its edges so that the grid meets it where it ends
+        if (depth < hold + h && s > -h && s < W + h) held[i] = stripAt(s, depth);
+      }
+      // a cell takes the least grade within one grid step of it, so a stall's edge is read between points that all hold the
+      // stall's grade (the aisle's first half metre beside a stall climbs with the stall)
+      const least = new Float64Array(fx * fy);
+      for (let iy = 0; iy < fy; iy++) for (let ix = 0; ix < fx; ix++) {
+        let g = Infinity;
+        for (let jy = Math.max(0, iy - 1); jy <= Math.min(fy - 1, iy + 1); jy++) for (let jx = Math.max(0, ix - 1); jx <= Math.min(fx - 1, ix + 1); jx++) g = Math.min(g, grade[jy * fx + jx]!);
+        least[iy * fx + ix] = g;
+      }
+      field = { key, limitAt, nx: fx, ny: fy, s0, ...gradeEnvelope(fx, fy, h, least, held) };
+      fields.set(a, field);
+    }
+    // the field must let the court be by its edge, or the court would jump back to its plane there: if it does not, the
+    // drive is not tied within reach
+    const f = field;
+    let relaxed = true;
+    for (let iy = 0; iy < fy && relaxed; iy++) for (let ix = 0; ix < fx; ix++) {
+      if (iy !== fy - 1 && ix !== 0 && ix !== fx - 1) continue;
+      const pt = point(s0 + ix * h, -iy * h);
+      if (!onSite(...pt)) continue;
+      const z = plane(...pt), i = iy * fx + ix;
+      if (z > f.top[i]! - curveK || z < f.bottom[i]! + curveK) { relaxed = false; break; }
+    }
+    if (!relaxed) {
+      const need = Math.abs(plane(...point(mid, -hold - PARCEL_TIE_REACH_M)) - lowAt(mid)) / PARCEL_TIE_REACH_M;
+      return [{ ...base, ramped: false, live: false, reach: 0, maxGrade: need, rise: rise(0), end: point(mid, 0) }];
+    }
+    return [{ ...base, ramped: true, live: true, reach, field: f, maxGrade, rise: rise(reach), end: point(mid, -hold - reach) }];
   });
   if (!tied.length) return null;
-  const live = tied.filter(t => t.ramped).map(t => {
-    // the box the regrading can reach, for a quick test
-    const corners = [t.point(0, 0), t.point(t.W, 0), t.point(0, -t.hold - t.reach), t.point(t.W, -t.hold - t.reach)];
-    const pad = t.reach + 2 * PARCEL_TIE_CURVE_M;
-    const box = [Math.min(...corners.map(c => c[0])) - pad, Math.max(...corners.map(c => c[0])) + pad, Math.min(...corners.map(c => c[1])) - pad, Math.max(...corners.map(c => c[1])) + pad] as const;
-    const [p] = t.a.mouth, ux = (t.a.mouth[1][0] - p[0]) / t.W, uy = (t.a.mouth[1][1] - p[1]) / t.W;
-    const o = t.point(0, -1), nx = p[0] - o[0], ny = p[1] - o[1];
-    return { ...t, box, local: (x: number, y: number) => ({ s: dot(x - p[0], y - p[1], ux, uy), d: dot(x - p[0], y - p[1], nx, ny) }) };
-  });
+  const live = tied.flatMap(t => t.live && 'field' in t && t.field ? [{ ...t, field: t.field as Field }] : []);
+  const read = (arr: Float64Array, f: Field, s: number, depth: number) => {
+    const gx = clamp((s - f.s0) / FIELD_STEP_M, 0, f.nx - 1 - 1e-9), gy = clamp(depth / FIELD_STEP_M, 0, f.ny - 1 - 1e-9);
+    const ix = Math.floor(gx), iy = Math.floor(gy), tx = gx - ix, ty = gy - iy, i = iy * f.nx + ix;
+    // on the cell's two triangles, split along the diagonal that changes more (the way the climb runs), so a read between
+    // grid points is not steeper than the grid points themselves allow beyond the slack
+    const z00 = arr[i]!, z10 = arr[i + 1]!, z01 = arr[i + f.nx]!, z11 = arr[i + f.nx + 1]!;
+    if (Math.abs(z11 - z00) >= Math.abs(z10 - z01)) return tx >= ty ? z00 + (z10 - z00) * tx + (z11 - z10) * ty : z00 + (z01 - z00) * ty + (z11 - z01) * tx;
+    return tx + ty <= 1 ? z00 + (z10 - z00) * tx + (z01 - z00) * ty : z11 + (z01 - z11) * (1 - tx) + (z10 - z11) * (1 - ty);
+  };
   // the plan reads the court many times at one point (once for each paved area whose tie-in reaches it): kept per cm
   const memo = new Map<number, number>();
   const tiedAt = (x: number, y: number) => {
-    const base = plane(x, y);
-    if (!onSite(x, y)) return base;
-    let z = base;
+    let z = plane(x, y);
+    if (!onSite(x, y)) return z;
     for (const t of live) {
-      const b = t.box;
-      if (x < b[0] || x > b[1] || y < b[2] || y > b[3]) continue;
-      const { s, d } = t.local(x, y);
-      const depth = -d, sc = clamp(s, 0, t.W);
-      // across the sidewalk strip the drive runs from the ground at the line to the ground at the back of the strip, and
-      // paving beside it is held within the limit of the drive's edge; behind the strip, within the limit of its back
-      const inStrip = depth < t.hold;
-      const low = inStrip ? t.stripAt(sc, Math.max(0, depth)) : t.lowAt(sc);
-      const dist = inStrip ? Math.abs(s - sc) : Math.hypot(s - sc, depth - t.hold);
-      if (dist > t.reach + 2 * PARCEL_TIE_CURVE_M) continue;
-      // held within the drive limit of the back of the strip, the climb rounded into the court over the curve
-      const dz = z - low, room = maxGrade * dist;
-      if (Math.abs(dz) <= room - curveK) continue;
-      z = low + Math.sign(dz) * Math.max(0, softMin(Math.abs(dz), room, curveK));
+      const { s, depth } = t.local(x, y);
+      if (depth < 0 || depth > t.hold + FIELD_REACH_M || s < -FIELD_REACH_M || s > t.W + FIELD_REACH_M) continue;
+      // the drive across the strip, at its own heights
+      if (depth <= t.hold && s >= 0 && s <= t.W) { z = t.stripAt(s, depth); continue; }
+      const top = read(t.field.top, t.field, s, depth), bottom = read(t.field.bottom, t.field, s, depth);
+      // held within the field, the climb rounded into the court over the curve
+      z = Math.min(top, -softMin(-softMin(z, top, curveK), -bottom, curveK));
     }
     return z;
   };
@@ -222,12 +315,12 @@ export function tieAtParcelLine(
     return z;
   } : plane;
   const ties: ParcelLineTie[] = tied.map(t => {
-    const from = t.point(t.mid, 0), path: Point[] = [from, ...(t.ramped ? [t.point(t.mid, -t.hold), t.end] : [t.point(t.mid, -1)])];
+    const from = t.point(t.mid, 0), path: Point[] = [from, ...(t.live ? [t.point(t.mid, -t.hold), t.end] : [t.point(t.mid, -1)])];
     return {
       id: t.a.id, ramped: t.ramped, from, to: t.end, lengthM: Math.round((t.a.lengthM + t.hold + t.reach) * 100) / 100,
       onSiteM: Math.round((t.hold + t.reach) * 100) / 100, holdM: Math.round(t.hold * 100) / 100, riseM: Math.round(t.rise * 100) / 100,
-      maxGrade: Math.round(t.maxGrade * 1000) / 1000, path,
+      maxGrade: Math.round(t.maxGrade * 1000) / 1000, path, stepM: Math.round(t.stepM * 1000) / 1000,
     };
   });
-  return { plane: tiedPlane, walls, ties };
+  return { plane: tiedPlane, ties };
 }

@@ -207,7 +207,10 @@ export function gradingReport(input: GradingInput): GradingReport {
       for (const l of legs) { if (m <= l.len || l === legs[legs.length - 1]) { const u = l.len ? Math.min(1, m / l.len) : 0; return [l.a[0] + (l.b[0] - l.a[0]) * u, l.a[1] + (l.b[1] - l.a[1]) * u]; } m -= l.len; }
       return t.path[t.path.length - 1]!;
     };
-    const stations = Array.from({ length: n + 1 }, (_, i) => { const [x, y] = at(i * stepM); return { ft: round1(i * stepM / FT), existingFt: round1(toFt(ez(x, y))), finishedFt: toFt(fz(x, y)) }; });
+    // read on the paving (the tie's centre line runs straight in and can cross a planted island the drive goes round; the
+    // island's ground is not the drive)
+    const paveZ = input.grade.pavementHeightAt ?? fz;
+    const stations = Array.from({ length: n + 1 }, (_, i) => { const [x, y] = at(i * stepM); return { ft: round1(i * stepM / FT), existingFt: round1(toFt(ez(x, y))), finishedFt: toFt(paveZ(x, y)) }; });
     // a station pair across a wall the plan draws is the wall, not the drive's grade (the tie's centre line runs straight
     // in and can cross a planted island the drive goes round), and across the sidewalk strip the drive is at the
     // sidewalk's own grade: the climb is read from the back of the strip
@@ -224,7 +227,7 @@ export function gradingReport(input: GradingInput): GradingReport {
       const a = stations[i - 1]!, b = stations[i]!, g = Math.abs(b.finishedFt - a.finishedFt) / (stepM / FT);
       if (g > worst) { worst = g; from = a.ft; to = b.ft; }
     }
-    drives.push({ id: t.id, label: t.ramped ? 'Drive across the parcel line to the street (concept)' : 'Drive across the parcel line: too short to reach the street within the drive limit; a retaining wall stands across it on the line (concept)', from: t.from, to: t.to, lengthFt: round1(total / FT),
+    drives.push({ id: t.id, label: t.ramped ? 'Drive across the parcel line to the street (concept)' : `Drive across the parcel line: does not reach the street within the drive limit (the court stands ${round1(Math.abs(t.stepM) / FT)} ft ${t.stepM >= 0 ? 'over' : 'under'} the street at the line; the court itself must be set lower or higher, a wall across the only way in is not drawn) (concept)`, from: t.from, to: t.to, lengthFt: round1(total / FT),
       riseFt: round1(stations[n]!.finishedFt - stations[0]!.finishedFt), maxGradePct: round1((t.ramped ? Math.max(worst, t.maxGrade) : t.maxGrade) * 100), worstFromFt: from, worstToFt: to,
       stations: stations.map(s => ({ ...s, finishedFt: round1(s.finishedFt) })), basis: 'parcel-line' });
   }
