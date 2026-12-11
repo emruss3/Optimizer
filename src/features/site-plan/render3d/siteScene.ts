@@ -31,7 +31,7 @@ import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePl
 import { builtFromGrade, COURT_PAVEMENT, drape, gradeMassingSite, latticeHeight, lift, type Grade, type Terrain } from './terrain';
 import { GROUND, GROUND_DATUM_M, PAINT_OVER_GROUND_M } from './groundLayers';
 import { buildGroundMesh, type GroundLine, type GroundMesh, type GroundRegion } from './groundMesh';
-import { groundRegions, groundShapeKey, refinish, relook, type GroundFinish, type GroundPlan, type GroundRegions } from './groundRegions';
+import { groundRegions, groundShapeKey, mappedRoadOutline, refinish, relook, type GroundFinish, type GroundPlan, type GroundRegions } from './groundRegions';
 import { CURB_BACK_M, curbJoins, curbStrip, GUTTER_M } from './curbLines';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
 import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, curbOnGround, curbSeat, curbTopOnMesh, CURB_HEIGHT_M, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
@@ -1151,11 +1151,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const layStart = performance.now();
       const placed = finishedAt ? drape(painted, { ...laid, heightAt: seated(finishedAt) }, contact ? FRONTAGE_GRID_M : 3, true)
         : dz != null ? lift(painted, dz)
-        : road ? drape(painted, road, 1.5, true)
         // on the single mesh a part is laid on the drawn top itself, point for point, cut fine enough to follow it: paint
-        // and other thin sheets every 3.3 ft, a public street's ribbons every 10 ft, a solid (a curb, a fence: already
-        // made in short lengths) on the lattice it was cut on before, the plate past the mesh at the far ground's 26 ft
+        // and other thin sheets every 3.3 ft, a solid (a curb, a fence: already made in short lengths) on the lattice it
+        // was cut on before, the plate past the mesh at the far ground's 26 ft. A public street is the mesh's own ground
+        // there, so nothing is laid on the frontage's road profile (ground mesh step 8).
         : onMesh ? drape(painted, laidWith ? { ...onMesh, heightAt: seated(onMesh.heightAt) } : onMesh, meshPitch(painted), true)
+        : road ? drape(painted, road, 1.5, true)
         : contact ? drape(painted, laidWith ? { ...lifted!, heightAt: seated((x, y) => lifted!.heightAt(x, y)) } : lifted!, FRONTAGE_GRID_M, true)
         : drape(painted, lifted!, lattice);
       groundStats.layMs += performance.now() - layStart;
@@ -1350,6 +1351,15 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // in the lawn, 70 in off the plan)
   const gapCurbs = meshed && inferredStreets.length ? inferredStreetCurbs(data, inferredStreets, frontage?.inferredRoadMasks ?? [],
     [...data.lawn.map(l => l.polygon), ...(opts.noContext ? [] : data.contextPolygons.filter(c => c.elevation < 1).map(c => c.polygon))]) : [];
+  // The mapped public streets are the plan's ground too (ground mesh step 8): carriageway, walks and verges are regions of
+  // the mesh at the plan's heights, and each carriageway's curb is a line of it, open where a drive, another street or
+  // the plan's paving meets it, as a street's between parcels is. Laid as ribbons over the old ground on the frontage's
+  // own road profile, road-5 at 1023 21st Ave N ran at 19.9% where the plan has 10.6%, 6.5 in over the plan.
+  const meshRoads = meshed ? data.roads.flatMap((r, i) => r.path.length >= 2 ? [{ owner: `street:${r.id ?? i}`, path: r.path }] : []) : [];
+  const roadCarriageways = meshRoads.flatMap(r => mappedRoadOutline(r.path, 'asphalt').map(polygon => ({ owner: r.owner, polygon })));
+  const roadCurbs = roadCarriageways.length ? inferredStreetCurbs(data, roadCarriageways.map(c => c.polygon), frontage?.inferredRoadMasks ?? [],
+    [...data.lawn.map(l => l.polygon), ...data.lots.map(l => [l])], inferredStreets, k => `${roadCarriageways[k]!.owner}:${k}`) : [];
+  const streetCurbs = [...gapCurbs, ...roadCurbs];
   const plateColor: RGBA = real ? opts.flatDisplayGround ? LAWN : [118, 134, 94, 255] : [176, 186, 152, 255];
   const neighbourLawn: RGBA = real ? [126, 144, 98, 255] : [170, 184, 142, 255];
   const parcelLawn: RGBA = opts.review ? [214, 224, 170, 255] : LAWN;
@@ -1433,7 +1443,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       curbs: [...data.curbs.map(c => {
         const paving = courtPolygons.some(p => p.id === c.paving) ? court : data.polygons.filter(p => p.id === c.paving && !p.building).map(p => clipPoly(p.polygon));
         return { owner: `curb:${c.id}`, path: c.path, paving };
-      }), ...gapCurbs],
+      }), ...streetCurbs],
+      roads: meshRoads,
+      road: { asphalt: { slot: 'asphalt|flat', color: [112, 110, 109, 255] }, walk: { slot: 'concrete|flat', color: WALK }, verge: { slot: 'grass|flat', color: [130, 148, 100, 255] } },
       curb: { slot: 'concrete|flat', color: CURB_CONCRETE },
       wall: { slot: 'concrete|solid', color: WALL_CONCRETE },
       plinth: { slot: 'concrete|solid', color: PLINTH_CONCRETE },
@@ -1663,6 +1675,19 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   for (const [index, r] of data.roads.entries()) {
     const roadId = r.id ?? String(index);
     owner = `street:${roadId}`;
+    // (on the single mesh a mapped street is regions and lines of the mesh: only the grass blades at its verge are laid)
+    if (meshRoads.length) {
+      if (real && vergeBudget > 0) {
+        const crossing = (x: number, y: number) => pavedAt(x, y) || mappedRoadSegments.some(seg => seg.road !== index && !(x < seg.minX || x > seg.maxX || y < seg.minY || y > seg.maxY) && segmentDistance2(seg, x, y) < 3.65 ** 2);
+        const blades = vergeFringe(r.path, crossing, vergeBudget);
+        if (blades) {
+          vergeBudget -= blades.getAttribute('position').count / 3;
+          owner = `street:${roadId}:verge-fringe`;
+          put('grass|fringe', blades, [121, 140, 89, 255]);
+        }
+      }
+      continue;
+    }
     put(real ? 'grass|flat' : 'concrete|flat', ribbon(r.path, 13.4, GROUND.roadVergeInner), real ? LAWN : WALK);
     put('grass|flat', ribbon(r.path, 10.6, GROUND.roadVergeOuter), [130, 148, 100, 255]);
     put('asphalt|flat', ribbon(r.path, 7.3, real ? 0.125 : 0.13), [112, 110, 109, 255]);
@@ -1699,10 +1724,10 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // curbs on the streets laid between parcels too (owner, 12-02: "The curbs should be on every road"): the same curb as
   // a mapped street, along every edge where the strip meets ground; open where it meets another street, a mapped road
   // or the plan's own pavement, so junctions and drives stay open
-  if (groundMesh && gapCurbs.length) {
+  if (groundMesh && streetCurbs.length) {
     // (the joins worked out over every curb line the mesh was cut on, so each line's ends are mitred as its strips were)
-    const all = [...data.curbs.map(c => c.path), ...gapCurbs.map(c => c.path)], joins = curbJoins(all), m = groundMesh.mesh;
-    gapCurbs.forEach((c, k) => {
+    const all = [...data.curbs.map(c => c.path), ...streetCurbs.map(c => c.path)], joins = curbJoins(all), m = groundMesh.mesh;
+    streetCurbs.forEach((c, k) => {
       owner = c.owner;
       put('concrete|solid', curbOnGround(c.path, (x, y, ox, oy) => {
         const road = m.heightAt(x - ox * 0.02, y - oy * 0.02);
@@ -2891,7 +2916,9 @@ export function joinedPavement<T extends { building?: boolean; hazard?: unknown;
  * look. Exported for its test.
  */
 export function inferredStreetCurbs(data: Pick<MassingData, 'polygons' | 'roads' | 'curbs'>, streets: ReadonlyArray<ClipPolygon>,
-  frontageMasks: ReadonlyArray<ReadonlyArray<readonly number[]>>, over: ReadonlyArray<number[][][]> = []): Array<{ owner: string; path: number[][]; paving: ClipPolygon[] }> {
+  frontageMasks: ReadonlyArray<ReadonlyArray<readonly number[]>>, over: ReadonlyArray<number[][][]> = [],
+  /** other streets, whose ground outside a curb is paved as these streets' own is */
+  alsoPaved: ReadonlyArray<ClipPolygon> = [], name: (k: number) => string = k => `streets:gap-${k}`): Array<{ owner: string; path: number[][]; paving: ClipPolygon[] }> {
   type Box = { rings: number[][][]; x0: number; x1: number; y0: number; y1: number };
   const box = (rings: number[][][]): Box => {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -2904,6 +2931,7 @@ export function inferredStreetCurbs(data: Pick<MassingData, 'polygons' | 'roads'
     ...data.polygons.filter(p => !p.building && !p.stormwaterRole && p.kind && SITE[p.kind] && SITE[p.kind]!.surface !== 'grass' && p.kind !== 'walk' && (p.polygon[0]?.length ?? 0) >= 3).map(p => box(xy(p.polygon))),
     ...frontageMasks.map(r => box(xy([r]))),
     ...streets.map(q => box(xy(q))),
+    ...alsoPaved.map(q => box(xy(q))),
     ...(() => { const joins = curbJoins(data.curbs.map(c => c.path)); return data.curbs.flatMap((c, i) => curbStrip(c.path, -GUTTER_M, CURB_BACK_M, joins[i]).map(b => box(b))); })(),
   ];
   const roads = data.roads.flatMap(({ path }) => path.slice(1).map((b, i) => [path[i]![0] ?? 0, path[i]![1] ?? 0, b[0] ?? 0, b[1] ?? 0] as const));
@@ -2946,11 +2974,11 @@ export function inferredStreetCurbs(data: Pick<MassingData, 'polygons' | 'roads'
       const a = r[i - 1]!, b = r[i + 1]!;
       return Math.abs((b[0]! - a[0]!) * (p[1]! - a[1]!) - (b[1]! - a[1]!) * (p[0]! - a[0]!)) / (Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!) || 1) > 1e-4;
     });
-    if (keep.every(Boolean)) { out.push({ owner: `streets:gap-${k}:curb`, path: [...straight([...pts, pts[0]!])], paving: [polygon] }); return; }
+    if (keep.every(Boolean)) { out.push({ owner: `${name(k)}:curb`, path: [...straight([...pts, pts[0]!])], paving: [polygon] }); return; }
     // runs of kept pieces, starting after an open one so a run that wraps past the ring's first point is one run
     const start = keep.findIndex(v => !v);
     let run: number[][] = [], n = 0;
-    const flush = () => { run = straight(run); if (run.length >= 2 && run.slice(1).reduce((l, p, i) => l + Math.hypot(p[0]! - run[i]![0]!, p[1]! - run[i]![1]!), 0) >= 0.3) out.push({ owner: `streets:gap-${k}-${n++}:curb`, path: run, paving: [polygon] }); run = []; };
+    const flush = () => { run = straight(run); if (run.length >= 2 && run.slice(1).reduce((l, p, i) => l + Math.hypot(p[0]! - run[i]![0]!, p[1]! - run[i]![1]!), 0) >= 0.3) out.push({ owner: `${name(k)}-${n++}:curb`, path: run, paving: [polygon] }); run = []; };
     for (let j = 1; j <= N; j++) {
       const i = (start + j) % N;
       if (keep[i]) { if (!run.length) run.push(pts[i]!); run.push(pts[(i + 1) % N]!); } else flush();

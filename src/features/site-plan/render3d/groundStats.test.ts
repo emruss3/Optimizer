@@ -229,6 +229,38 @@ describe('one mesh for both looks', () => {
     } finally { model.dispose(); }
   });
 
+  it('a mapped street is regions and lines of the mesh at the plan\'s heights: carriageway, walks, verge and curbs (ground mesh step 8)', () => {
+    const data = plan();
+    const ring = data.lawn[0]!.polygon[0]!;
+    const xs = ring.map(p => p[0]!), ys = ring.map(p => p[1]!);
+    // a street along the parcel's south side, 40 ft off it
+    const y = Math.min(...ys) - 12, path = [[Math.min(...xs) - 30, y], [Math.max(...xs) + 30, y]];
+    data.roads.push({ id: 'test-road', path } as typeof data.roads[number]);
+    const model = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+    try {
+      const gm = model.groundMesh!, plan = model.grade!.terrain, x = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const at = (dy: number) => gm.regions[gm.mesh.finishAt(x, y + dy)]?.owner;
+      expect(at(0)).toBe('street:test-road');
+      expect(at(-5.9)).toBe('street:test-road:walk');
+      expect(at(-4.5)).toBe('street:test-road:verge');
+      // the crown is a line of the mesh, and the street is the plan's to 1/2 in along it: laid as ribbons on the
+      // frontage's road profile, 1023 21st Ave N's road-5 ran at 19.9% where the plan has 10.6%
+      for (let k = -20; k <= 20; k++) expect(Math.abs(gm.mesh.heightAt(x + k, y) - plan.heightAt(x + k, y))).toBeLessThan(0.0127);
+      expect(gm.lines.some(l => l.kind === 'crease' && l.path.length === 2 && l.path.every(p => p[1] === y))).toBe(true);
+      // nothing of the street is laid over the mesh: every part it owns is one of the mesh's, but its curbs and blades
+      for (const owner of ['street:test-road', 'street:test-road:walk', 'street:test-road:verge']) {
+        expect(model.parts.filter(p => p.owner === owner).length).toBe(gm.mesh.groups.filter(g => g.owner === owner && g.index.length).length);
+      }
+      expect(model.parts.some(p => /^street:test-road:(asphalt|curb|walk|joint|verge-soil)$/.test(p.owner) && !gm.mesh.groups.some(g => g.owner === p.owner))).toBe(false);
+      // its curbs are cut into the mesh and built on it, as a street's between parcels are
+      expect(gm.regions.some(r => /^street:test-road:\d+(-\d+)?:curb$/.test(r.owner))).toBe(true);
+      // (each curb owns its gutter, a part of the mesh, and its section, built on the mesh)
+      const curbOwners = [...new Set(model.parts.map(p => p.owner).filter(o => /^street:test-road:\d+(-\d+)?:curb$/.test(o)))];
+      expect(curbOwners.length).toBeGreaterThan(0);
+      for (const o of curbOwners) expect(model.parts.filter(p => p.owner === o).length).toBeGreaterThan(gm.mesh.groups.filter(g => g.owner === o && g.index.length).length);
+    } finally { model.dispose(); }
+  });
+
   it('a stormwater reservation is the same region in both looks: in the plan\'s own colour in Review, as turf in the rendering', () => {
     const data = plan();
     // an open stretch of the parcel's own lawn, 40 ft square, as a first model of the plan draws it

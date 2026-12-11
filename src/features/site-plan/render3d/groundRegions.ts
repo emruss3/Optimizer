@@ -51,6 +51,11 @@ export interface GroundPlan {
   /** what a retaining wall's face and a pad's edge are drawn in */
   wall: { slot: string; color: readonly number[] };
   plinth: { slot: string; color: readonly number[] };
+  /** The mapped public streets, as the plan's ground: a 24 ft carriageway (`road.asphalt`), a walk 17 to 22 ft off the
+   *  middle each side (`road.walk`) and the verge to 22 ft (`road.verge`), each at the plan's heights. Their curbs are
+   *  lines the scene gives in `curbs`. */
+  roads?: Array<{ owner: string; path: number[][] }>;
+  road?: { asphalt: { slot: string; color: readonly number[] }; walk: { slot: string; color: readonly number[] }; verge: { slot: string; color: readonly number[] } };
   /** a frontage apron's bands (frontageGrade apronBands, each within its drive's outline), drawn in `apron` */
   aprons?: Array<{ owner: string; rings: number[][][] }>;
   apron?: { slot: string; color: readonly number[] };
@@ -60,7 +65,7 @@ export interface GroundPlan {
 
 /** The order finishes are drawn in. It never sets a height. */
 export const GROUND_PRIORITY = {
-  inferredStreet: 2, neighbour: 5, parcel: 10, lot: 20, planted: 25, stormwater: 26, walk: 40, walkRibbon: 42, walkStrip: 43, driveway: 50,
+  inferredStreet: 2, neighbour: 5, roadVerge: 6, roadWalk: 7, road: 8, parcel: 10, lot: 20, planted: 25, stormwater: 26, walk: 40, walkRibbon: 42, walkStrip: 43, driveway: 50,
   paving: 60, street: 70, gutter: 72, curb: 75, cutOut: 80,
 } as const;
 
@@ -76,6 +81,18 @@ const inRing = (x: number, y: number, r: number[][]): boolean => {
   }
   return c;
 };
+
+/** The widths of a mapped street's parts, m, as the scene drew them on the old ground (streetDetails): the carriageway
+ *  24 ft, the walk from 17 ft 3 in to 21 ft 8 in off the middle, the verge out to 22 ft. */
+export const MAPPED_ROAD_M = { asphalt: 7.3, walkNear: 5.25, walkFar: 6.6, verge: 13.4 } as const;
+
+/** The outline of a mapped street's carriageway, walks (both sides) or whole verge, along its middle line. */
+export function mappedRoadOutline(path: number[][], part: 'asphalt' | 'walk' | 'verge'): ClipPolygon[] {
+  if (part === 'asphalt') return ribbonOutline(path, MAPPED_ROAD_M.asphalt);
+  if (part === 'verge') return ribbonOutline(path, MAPPED_ROAD_M.verge);
+  const outer = ribbonOutline(path, 2 * MAPPED_ROAD_M.walkFar), inner = ribbonOutline(path, 2 * MAPPED_ROAD_M.walkNear);
+  try { return inner.length ? outer.flatMap(o => polygonClipping.difference(o, ...inner)) : outer; } catch { return []; }
+}
 
 /** A walk ribbon's outline: the scene draws it as a strip to each stretch of its line and a disc at each joint. */
 function ribbonOutline(path: number[][], width: number): ClipPolygon[] {
@@ -126,6 +143,13 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   if (plan.inferredStreets) for (const p of plan.inferredStreets.polygons) hard(q => q.inferredStreets && { owner: 'streets', slot: q.inferredStreets.slot, color: q.inferredStreets.color }, GROUND_PRIORITY.inferredStreet, xy(p));
   if (plan.neighbourLawn) for (const c of data.contextPolygons) {
     if (c.elevation < 1 && (c.polygon[0]?.length ?? 0) >= 3) lawn(q => q.neighbourLawn && { owner: 'context-parcels', slot: 'grass|flat', color: q.neighbourLawn }, GROUND_PRIORITY.neighbour, xy([c.polygon[0]!]));
+  }
+  // (a mapped street is over the neighbours' lawns, which often run to its middle, and under the parcel and all it holds)
+  const roadRings: number[][][] = [];
+  for (const r of plan.roads ?? []) {
+    for (const o of mappedRoadOutline(r.path, 'verge')) lawn(q => q.road ? { owner: `${r.owner}:verge`, ...q.road.verge } : null, GROUND_PRIORITY.roadVerge, xy(o));
+    for (const o of mappedRoadOutline(r.path, 'walk')) { hard(q => q.road ? { owner: `${r.owner}:walk`, ...q.road.walk } : null, GROUND_PRIORITY.roadWalk, xy(o)); roadRings.push(xy(o)[0]!); }
+    for (const o of mappedRoadOutline(r.path, 'asphalt')) { hard(q => q.road ? { owner: r.owner, ...q.road.asphalt } : null, GROUND_PRIORITY.road, xy(o)); roadRings.push(xy(o)[0]!); }
   }
   for (const l of data.lawn) if ((l.polygon[0]?.length ?? 0) >= 3) lawn(q => ({ owner: 'site', slot: 'grass|flat', color: q.parcelLawn }), GROUND_PRIORITY.parcel, xy([l.polygon[0]!]));
   if (plan.lotLawn) data.lots.forEach((lot, i) => { if (lot.length >= 3) lawn(q => q.lotLawn && { owner: `lot:${i + 1}`, slot: 'grass|flat', color: q.lotLawn(i) }, GROUND_PRIORITY.lot, xy([lot])); });
@@ -259,6 +283,8 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   // crown is a ridge of the mesh and not shaved off by cells that straddle it (0.4 in low along 2400 W Heiman St's
   // street without it, and its running grade out by up to 2.3%).
   for (const l of data.streetLines ?? []) if (l.path.length >= 2) lines.push({ kind: 'crease', path: l.path.map(p => [p[0] ?? 0, p[1] ?? 0]) });
+  // (a mapped street's crown too: cut across, the cells drew it 1/4 in under the plan all along 1023 21st Ave N's streets)
+  for (const r of plan.roads ?? []) lines.push({ kind: 'crease', path: r.path.map(p => [p[0] ?? 0, p[1] ?? 0]) });
 
   // ---- the window: everything the plan draws, grown side by side until the survey has eased to one level all along
   // that side (it does so 200 ft past its own grid). There the mesh's border is level and meets the plate that runs on
@@ -322,7 +348,16 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
   const sqFine = parcel.length >= 3 && GW > 0 && GH > 0 && GW * GH < 4_000_000 ? new Int8Array(GW * GH).fill(-1) : null;
   const HALF_DIAG = Math.SQRT1_2 * SQ + 1e-6;
   const pavedNear = (x: number, y: number): boolean => pavedBoxes.some(b => x >= b.x0 - SQ && x <= b.x1 + SQ && y >= b.y0 - SQ && y <= b.y1 + SQ);
-  const fine = (x: number, y: number): boolean => {
+  // (a mapped street's carriageway and walks are held to 1/2 in wherever the mesh draws them: its running grade is read
+  // along its whole length, and at 6 in road-5 at 1023 21st Ave N ran at 17.9% where the plan has 10.6%)
+  const roadBoxes = roadRings.filter(r => r.length >= 3).map(ring => {
+    let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+    for (const v of ring) { a = Math.min(a, v[0]!); b = Math.max(b, v[0]!); c = Math.min(c, v[1]!); d = Math.max(d, v[1]!); }
+    return { ring, x0: a, x1: b, y0: c, y1: d };
+  });
+  const onRoad = (x: number, y: number): boolean => roadBoxes.some(b => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 && inRing(x, y, b.ring));
+  const fine = (x: number, y: number): boolean => propertyFine(x, y) || (roadBoxes.length > 0 && onRoad(x, y));
+  const propertyFine = (x: number, y: number): boolean => {
     if (parcel.length < 3) return true;
     if (x < px0 - margin || x > px1 + margin || y < py0 - margin || y > py1 + margin) return false;
     if (!sqFine) return exactFine(x, y);
@@ -413,6 +448,8 @@ export function groundShapeKey(data: MassingData, plan: GroundPlan): string {
     num(f ? (f.grass ? 1 : 2) : 0);
     if (f) str(f.owner);
   }
+  num(plan.roads?.length ?? 0);
+  for (const r of plan.roads ?? []) { str(r.owner); rings([r.path]); }
   num(plan.aprons?.length ?? 0);
   for (const a of plan.aprons ?? []) { str(a.owner); rings(a.rings); }
   num(plan.court.outlines.length);
