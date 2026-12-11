@@ -6,6 +6,8 @@
  */
 import { frontOf, inRing, on, wallsOf, type V2, type Wall } from './kit';
 
+/** Id prefix shared with SiteWorkspace when the sheet picks court walks out of massing walks. */
+export const COURT_WALK_ID_PREFIX = 'court-walk-';
 /** Width of a townhome court walk, metres (about 4 ft). */
 export const TOWN_COURT_WALK_M = 1.22;
 /** How far out from the door wall the court walk's centreline stands, metres. */
@@ -52,7 +54,7 @@ export function buildTownCourtWalks(
     if (!needs) return;
     const path = courtPath(doors.map(d => d.at), hard, others, doors[0]!.door.t);
     if (path.length < 2) return;
-    const id = `court-walk-row-${ri}`;
+    const id = `${COURT_WALK_ID_PREFIX}row-${ri}`;
     walks.push({ id, path: path.map(p => [p[0], p[1]]), widthM: TOWN_COURT_WALK_M, strip: false });
     targets.push(...densifyPath(path, 0.6));
   });

@@ -4763,9 +4763,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           const revision = scene.identity.planRevision ?? null;
           const toPlan = data.fromLocal;
           const states = new Map(grade?.entries?.map(e => [e.id, e]));
-          const { walkPathRings } = await import('./ui/architecture/townCourtWalk');
+          const { walkPathRings, COURT_WALK_ID_PREFIX } = await import('./ui/architecture/townCourtWalk');
           const courtWalks = toPlan ? (data.walks ?? [])
-            .filter(w => String(w.id ?? '').startsWith('court-walk-') && w.path.length >= 2)
+            .filter(w => String(w.id ?? '').startsWith(COURT_WALK_ID_PREFIX) && w.path.length >= 2)
             .map(w => ({
               id: String(w.id),
               kind: 'public' as const,
