@@ -68,9 +68,10 @@ export function homePrice(
   priceByHeatedSf?: ReadonlyMap<number, number> | Record<number, number> | null,
 ): number | null {
   if (!facts.heatedSf) return null;
-  const keyed = priceByHeatedSf instanceof Map
-    ? priceByHeatedSf.get(facts.heatedSf)
-    : priceByHeatedSf?.[facts.heatedSf];
+  // Map gets .get; plain Record is cast so TS does not keep ReadonlyMap in the indexable branch
+  const keyed = !priceByHeatedSf ? undefined
+    : priceByHeatedSf instanceof Map ? priceByHeatedSf.get(facts.heatedSf)
+    : (priceByHeatedSf as Record<number, number>)[facts.heatedSf];
   if (typeof keyed === 'number' && Number.isFinite(keyed) && keyed > 0) {
     return Math.round(keyed / 1000) * 1000;
   }

@@ -1341,8 +1341,10 @@ Financials tab's Development Budget and the downloaded workbook's `05 Capex & Ba
 
 ### LIVE-3: Detached homes priced from townhome sales (app side)
 
-- Priority P0; scope 6.2. Ledger: "Built, switched off: live 2026-12-10 (release `sale_price_by_product_off_2026-12-10`,
-  `sale_price_by_product.on` false). App side (send `home_mix`, comps by product) not built." Effort M (app).
+- Priority P0; scope 6.2. **Status (2026-12-11):** engine **ON** (release `sale_price_by_product_on_2026-12-11`, 86;
+  `dense_then_widen` still false). App `home_mix` on main (#519). Bowfield verified $214 → $170.09/sf. Effort M (app).
+  Prior ledger (off): "Built, switched off: live 2026-12-10 (release `sale_price_by_product_off_2026-12-10`,
+  `sale_price_by_product.on` false). App side (send `home_mix`, comps by product) not built."
 - What is wrong: at 4701 Bowfield Dr (fid 682644) all 42 comps are townhomes (716 to 2,124 sq ft); their $214 per sq ft
   median is applied to a blended 3,049 sq ft home; every home shows a loss; a 1,364 sq ft and a 4,683 sq ft home both
   price at $214 per sq ft (`live_fin.md` F2, screenshots `fs-home-mix-sales.png`, `fs-summary.png`). The engine fix is
@@ -1927,7 +1929,9 @@ When seen, change these ledger rows to Done.
 
 ### SF-5: The automatic mix ignores price
 
-- **Priority and rank:** P1. SF rank 4; Stage 3, step 3. **Status:** "Investigating (pricing: LIVE-3)". The engine side is built and switched off. **Effort:** M.
+- **Priority and rank:** P1. SF rank 4; Stage 3, step 3. **Status:** Partial (2026-12-11). Engine switch **on**; Homes
+  panel prefers `price_by_plan`; starter accepts optional margins (tests); auto-mix not yet passing margins at solve.
+  **Effort:** M.
 - **What is wrong:**
   - `docs/audit/2026-12-10/sf.md`, Bowfield live run (4701 Bowfield Dr, fid 682644). With the homes the app suggested, Financial impact reads cost $26.26M, net sales $20.86M, profit ($5.41M), (20.6%) on cost. The starter took the widest home that fits (9 Gladeview at 3,309 sq ft, 8 Belmont, 8 Dogwood) and never looked at price.
   - `docs/audit/2026-12-10/live_sf.md` #23: one sale price for every home ($680,243 at 2400 W Heiman, for a 1,364 sq ft two-bedroom and a 2,884 sq ft four-bedroom).
@@ -1936,16 +1940,17 @@ When seen, change these ledger rows to Done.
   - `src/features/site-plan/api/planFinancials.ts`, inside `priceInventory()`: lines 194 to 198 send one blended `home_sf` to the engine.
   - `src/features/site-plan/housing/pricingTakeoff.ts` already groups homes by design (`byDesign`: design id, version, name, beds, heated sq ft, homes), about lines 40 to 70.
   - `src/features/site-plan/housing/starterHomes.ts:99-104`: the order of choice, with no price term.
-  - Engine release `sale_price_by_product_off_2026-12-10`, switch `training.ai_config` `sale_price_by_product.on`, currently **off** (`docs/handoff/2026-12-10/engine/RELEASES.md`).
+  - Engine release `sale_price_by_product_on_2026-12-11`; switch `sale_price_by_product.on` **true**; `dense_then_widen`
+    still **false** (`docs/handoff/2026-12-10/engine/RELEASES.md`).
 - **The fix (app):**
-  1. Send `home_mix` from `byDesign`, plus one row for homes on the allowance, so homes add up to the plan (proposal.md "App work this needs", item 1). Values must be JSON numbers; text falls back with `home_mix_not_used`.
-  2. Home Mix & Sales: one row per plan from `revenue.price_by_plan` (design, homes, heated sq ft, price, price per sq ft, sales used, basis). Show the `too_few_new_home_sales_of_this_product` warning (items 3 and 4).
-  3. Starter: among the homes that fit a lot, rank by margin per home (price by plan minus cost by sq ft) instead of widest first. Show revenue, cost and margin by plan in the Homes panel.
+  1. Send `home_mix` from `byDesign`, plus one row for homes on the allowance, so homes add up to the plan (proposal.md "App work this needs", item 1). Values must be JSON numbers; text falls back with `home_mix_not_used`. **Done (#519).**
+  2. Home Mix & Sales: one row per plan from `revenue.price_by_plan` (design, homes, heated sq ft, price, price per sq ft, sales used, basis). Show the `too_few_new_home_sales_of_this_product` warning (items 3 and 4). **Homes panel prefers `price_by_plan` in this PR.**
+  3. Starter: among the homes that fit a lot, rank by margin per home (price by plan minus cost by sq ft) instead of widest first. Show revenue, cost and margin by plan in the Homes panel. **Optional margins API + tests in this PR; not wired at auto-solve yet.**
   4. Guard the new code behind the engine's answer. If `revenue.price_by_plan` is absent (switch off), keep today's behaviour.
   - Do not: let margin ranking leave a lot empty or swap to fewer homes. Margin only chooses among homes that fit. Do not send `home_mix` for apartments (MAX rule: the pro forma must not price fewer homes than drawn).
-  - **Engine: owner or engine session only.** Turning `sale_price_by_product.on` true is the owner's call (`RELEASES.md`), as is `dense_then_widen`.
-- **Done means:** Unit tests: `planFinancials` sends `home_mix` whose homes sum to the plan's homes, and `starterHomes` picks the higher-margin fitting home when two fit. On live after the owner turns the switch on, 4701 Bowfield: Home Mix shows a different price per plan (not one price for every home), and the suggested mix's profit is no worse than the widest-first mix. Quote both figures in the ledger.
-- **Depends on / blocks / owner:** The owner's engine switch (LIVE-3). The Homes panel table comes from the homes-panel port. Blocks the margin strip in SF-8.
+  - **Engine:** switch is on; `dense_then_widen` remains the owner's call (`RELEASES.md`).
+- **Done means:** Unit tests: `planFinancials` sends `home_mix` whose homes sum to the plan's homes, and `starterHomes` picks the higher-margin fitting home when two fit. On live after the owner turns the switch on, 4701 Bowfield: Home Mix shows a different price per plan (not one price for every home), and the suggested mix's profit is no worse than the widest-first mix. Quote both figures in the ledger. **Remaining:** wire margins into the auto-mix solve path; live UI confirm after deploy.
+- **Depends on / blocks / owner:** LIVE-3 on. Blocks the margin strip in SF-8 until margins reach the solve path.
 
 ### SF-4: The lots and the catalogue are not designed for each other
 

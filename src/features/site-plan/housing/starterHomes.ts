@@ -87,7 +87,8 @@ export type StarterMargins = ReadonlyMap<string, number> | Record<string, number
 
 const marginOf = (id: string, margins: StarterMargins | null | undefined): number | null => {
   if (!margins) return null;
-  const v = margins instanceof Map ? margins.get(id) : margins[id];
+  // Map gets .get; plain Record is cast so TS does not keep ReadonlyMap in the indexable branch
+  const v = margins instanceof Map ? margins.get(id) : (margins as Record<string, number>)[id];
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 };
 
