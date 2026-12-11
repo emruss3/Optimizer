@@ -4,6 +4,7 @@ import fs from 'fs';
 import { buildMassingData } from '../../ui/massingData';
 import { buildSiteModel } from '../../render3d/siteScene';
 import { gradeMassingSite, latticeHeight, SLOPE_AWAY_M } from '../../render3d/terrain';
+import { openTopEdges } from '../../render3d/groundMeshEdges';
 
 // GRADE_DIR: where plans/ is. GRADE_OUT: where runs/<tag>/ is written (default: beside the plans).
 const DIR = process.env.GRADE_DIR ?? '/tmp/claude-0/s/875832778877/scratchpad/audit/grade';
@@ -71,6 +72,7 @@ it('measure ' + plan, () => {
   const classes: string[] = [], classIdx = new Map<string, number>();
   const owners: string[] = [];
   const T: number[] = [];       // 9 floats per tri
+  const ST: number[] = [], STC: number[] = [], steepCells: Array<number[] | undefined> = [];
   const TC: number[] = [], TO: number[] = [];
   const cells: Array<number[] | undefined> = new Array(W * H);
   const vdz = new Map<string, number[]>();      // class -> dz at up-facing vertices (z - G)
@@ -91,8 +93,16 @@ it('measure ' + plan, () => {
       const ax = a[i]!, ay = a[i + 1]!, az = a[i + 2]!, bx = a[i + 3]!, by = a[i + 4]!, bz = a[i + 5]!, cx = a[i + 6]!, cy = a[i + 7]!, cz = a[i + 8]!;
       const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay), ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az), nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
       const nl = Math.hypot(nx, ny, nz);
-      if (nl < 1e-10 || nz / nl < 0.5) continue;
+      if (nl < 1e-10 || nz / nl < 0.05) continue;
       const mnx = Math.min(ax, bx, cx), mxx = Math.max(ax, bx, cx), mny = Math.min(ay, by, cy), mxy = Math.max(ay, by, cy);
+      // a steep face that still looks up (a curb's battered face) covers what is under it, seen from above: kept apart,
+      // only to tell a point with nothing over it from one under such a face
+      if (nz / nl < 0.5) {
+        if (mxx < X0 || mnx > X1 || mxy < Y0 || mny > Y1) continue;
+        const si = ST.length / 9; ST.push(ax, ay, az, bx, by, bz, cx, cy, cz); STC.push(ci);
+        for (let j = Math.max(0, Math.floor(mny - Y0)); j <= Math.min(H - 1, Math.floor(mxy - Y0)); j++) for (let ii = Math.max(0, Math.floor(mnx - X0)); ii <= Math.min(W - 1, Math.floor(mxx - X0)); ii++) (steepCells[j * W + ii] ??= []).push(si);
+        continue;
+      }
       if (mxx < X0 || mnx > X1 || mxy < Y0 || mny > Y1) continue;
       const ti = TC.length; T.push(ax, ay, az, bx, by, bz, cx, cy, cz); TC.push(ci); TO.push(oi);
       const i0 = Math.max(0, Math.floor(mnx - X0)), i1 = Math.min(W - 1, Math.floor(mxx - X0)), j0 = Math.max(0, Math.floor(mny - Y0)), j1 = Math.min(H - 1, Math.floor(mxy - Y0));
@@ -156,10 +166,32 @@ it('measure ' + plan, () => {
   // ---- M1b: what you see (top surface) vs grading plan, on a 0.5 m grid inside the parcel; z-fight; wrong cover
   const seen = new Map<string, number[]>(), seenL = new Map<string, number[]>();
   const cover = new Map<string, number>(), fight = new Map<string, number>(), holes: XY[] = [];
-  let samples = 0;
+  const fightAt = new Map<string, Array<[number, number, string, string]>>();   // (where, and the two parts' owners: the first few)
+  let samples = 0, steepOnly = 0;
+  const steepBy = new Map<string, number>();
+  const underSteep = (x: number, y: number): boolean => {
+    const i = Math.floor(x - X0), j = Math.floor(y - Y0);
+    for (const si of steepCells[j * W + i] ?? []) {
+      const k = si * 9, ax = ST[k]!, ay = ST[k + 1]!, bx = ST[k + 3]!, by = ST[k + 4]!, cx = ST[k + 6]!, cy = ST[k + 7]!;
+      const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(d) < 1e-12) continue;
+      const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d, v = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d;
+      if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) { const c = classes[STC[si]!]!; steepBy.set(c, (steepBy.get(c) ?? 0) + 1); return true; }
+    }
+    return false;
+  };
   // T1b: the drawn ground (curbs and stoop slabs left out: they stand over the plan by design) against the plan itself,
   // and what trees and cars stand on (model.groundAt) against that drawn ground. T12: points with two or more kinds over them.
-  const groundTop = (c: string) => !(/curb/.test(c) && !/verge/.test(c)) && !/^approach/.test(c);
+  // (a yard's fence, `lot|wood`, is no ground: where it crosses a retaining wall its panel slopes across the step, and it
+  // was read as ground 117 in off the plan at 4701 Bowfield Dr)
+  const groundTop = (c: string) => !(/curb/.test(c) && !/verge/.test(c)) && !/^approach/.test(c) && !/\|wood$/.test(c);
+  // On the single mesh a curb's gutter is ground the curb owns (a finish of the paving at the paving's height): a curb
+  // top that is the mesh's own top where the mesh's finish is a curb's emitted region is that gutter, and counts.
+  const gmT1 = (model as any).groundMesh as { mesh: { heightAt(x: number, y: number): number; finishAt(x: number, y: number): number }; regions: Array<{ owner: string; emit?: boolean }> } | null;
+  const gutterAt = (x: number, y: number, z: number): boolean => {
+    if (!gmT1) return false;
+    const r = gmT1.regions[gmT1.mesh.finishAt(x, y)];
+    return !!r && r.owner.startsWith('curb:') && r.emit !== false && Math.abs(z - gmT1.mesh.heightAt(x, y)) < 0.002;
+  };
   const drawn: number[] = [], stood: number[] = [];
   const twice = new Map<string, number>(); let twiceN = 0;
   for (let y = Y0 + 15; y <= Y1 - 15; y += 0.5) for (let x = X0 + 15; x <= X1 - 15; x += 0.5) {
@@ -168,9 +200,10 @@ it('measure ' + plan, () => {
     if (reg?.building) continue;
     samples++;
     const hs = hits(x, y).filter(h => !isDecor[h.c]).sort((a, b) => b.z - a.z);
+    if (!hs.length && underSteep(x, y)) { steepOnly++; continue; }
     if (!hs.length) { if (holes.length < 50) holes.push([+x.toFixed(1), +y.toFixed(1)]); cover.set(`${reg?.kind ?? 'open'} -> NOTHING`, (cover.get(`${reg?.kind ?? 'open'} -> NOTHING`) ?? 0) + 1); continue; }
     const h = hs[0]!, c = classes[h.c]!;
-    const gt = hs.find(v => groundTop(classes[v.c]!));
+    const gt = hs.find(v => groundTop(classes[v.c]!) || (/^curb\|/.test(classes[v.c]!) && gutterAt(x, y, v.z)));
     if (gt) { drawn.push(gt.z - G(x, y)); stood.push(model.groundAt(x, y) - gt.z); }
     const kinds = [...new Set(hs.map(v => v.c))];
     if (kinds.length > 1) { twiceN++; const k2 = `${classes[kinds[0]!]} over ${classes[kinds[1]!]}`; twice.set(k2, (twice.get(k2) ?? 0) + 1); }
@@ -178,7 +211,7 @@ it('measure ' + plan, () => {
     cover.set(key, (cover.get(key) ?? 0) + 1);
     (seen.get(key) ?? (seen.set(key, []), seen.get(key)!)).push(h.z - G(x, y));
     (seenL.get(key) ?? (seenL.set(key, []), seenL.get(key)!)).push(h.z - L(x, y));
-    if (hs[1] && hs[1].c !== h.c && h.z - hs[1].z < 0.006) { const k2 = `${c} ~ ${classes[hs[1].c]}`; fight.set(k2, (fight.get(k2) ?? 0) + 1); }
+    if (hs[1] && hs[1].c !== h.c && h.z - hs[1].z < 0.006) { const k2 = `${c} ~ ${classes[hs[1].c]}`; fight.set(k2, (fight.get(k2) ?? 0) + 1); const ex = fightAt.get(k2) ?? (fightAt.set(k2, []), fightAt.get(k2)!); if (ex.length < 6) ex.push([x, y, owners[h.o]!, owners[hs[1].o]!]); }
   }
   R.M1b_samples = samples;
   R.M1b_seenVsGrade = Object.fromEntries([...seen].filter(([, a]) => a.length >= 20).sort((a, b) => b[1].length - a[1].length).map(([k, a]) => {
@@ -187,8 +220,8 @@ it('measure ' + plan, () => {
       off_over1in_pct: +(100 * a.filter(v => Math.abs(v - med) > .0254).length / a.length).toFixed(1), off_over3in_pct: +(100 * a.filter(v => Math.abs(v - med) > .0762).length / a.length).toFixed(1),
       vsLattice_over1in_pct: +(100 * l.filter(v => Math.abs(v - medL) > .0254).length / l.length).toFixed(1) }];
   }));
-  R.M1b_zfight = Object.fromEntries([...fight].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, { n, area_sf: Math.round(n * 0.25 * 10.7639) }]));
-  R.M1b_holes = { n: [...cover].filter(([k]) => k.endsWith('NOTHING')).reduce((s, [, n]) => s + n, 0), first: holes.slice(0, 10) };
+  R.M1b_zfight = Object.fromEntries([...fight].sort((a, b) => b[1] - a[1]).map(([k, n]) => [k, { n, area_sf: Math.round(n * 0.25 * 10.7639), at: fightAt.get(k) ?? [] }]));
+  R.M1b_holes = { n: [...cover].filter(([k]) => k.endsWith('NOTHING')).reduce((s, [, n]) => s + n, 0) + steepOnly, open: [...cover].filter(([k]) => k.endsWith('NOTHING')).reduce((s, [, n]) => s + n, 0), underSteepFace: steepOnly, underSteepBy: Object.fromEntries([...steepBy].sort((a, b) => b[1] - a[1])), first: holes.slice(0, 10) };
   const spread = (a: number[]) => { const abs = a.map(Math.abs); return { n: a.length, signedMed: +(q(a, .5) * IN).toFixed(2), med: +(q(abs, .5) * IN).toFixed(2), p90: +(q(abs, .9) * IN).toFixed(1), p99: +(q(abs, .99) * IN).toFixed(1), max: +(q(abs, 1) * IN).toFixed(1),
     over1in_pct: a.length ? +(100 * abs.filter(v => v > .0254).length / a.length).toFixed(1) : null, over6in_pct: a.length ? +(100 * abs.filter(v => v > .1524).length / a.length).toFixed(1) : null }; };
   R.T1b_drawnVsGrade_in = spread(drawn);
@@ -206,7 +239,7 @@ it('measure ' + plan, () => {
   // ---- M2 / M4: edges of every plan polygon
   const edgeSteps = new Map<string, number[]>();
   const edgePlan = new Map<string, number[]>();
-  const curbCover = new Map<string, { free: number; curbed: number; reveal: number[]; back: number[] }>();
+  const curbCover = new Map<string, { free: number; curbed: number; reveal: number[]; atLine: number[]; back: number[] }>();
   const worstEdges: Array<{ pair: string; step_in: number; at: XY; id: string }> = [];
   const isCurb = (c: string) => /curb/.test(c) && !/verge/.test(c);
   for (const r of regions) {
@@ -238,7 +271,7 @@ it('measure ' + plan, () => {
           if (!r.building && kindRank(r.kind) <= 3 && !/walk/.test(r.kind)) {
             const free = !other || (!other.building && kindRank(other.kind) > 3);
             if (!free) continue;
-            const cc = curbCover.get(r.kind) ?? { free: 0, curbed: 0, reveal: [], back: [] }; curbCover.set(r.kind, cc);
+            const cc = curbCover.get(r.kind) ?? { free: 0, curbed: 0, reveal: [], atLine: [], back: [] }; curbCover.set(r.kind, cc);
             cc.free++;
             let zc: number | null = null;
             for (const d of [-0.3, -0.15, 0, 0.15, 0.3, 0.45]) for (const h of hits(x + ox * d, y + oy * d)) if (isCurb(classes[h.c]!) && (zc == null || h.z > zc)) zc = h.z;
@@ -246,6 +279,11 @@ it('measure ' + plan, () => {
               cc.curbed++;
               const pv = top(x - ox * 0.7, y - oy * 0.7, c => isCurb(c)), bk = top(x + ox * 0.9, y + oy * 0.9, c => isCurb(c));
               if (pv) cc.reveal.push(zc - pv.z); if (bk) cc.back.push(zc - bk.z);
+              // (and against the paving at the curb's own line, 3/4 in inside the edge: the paving 27.5 in in is not the
+              // paving the curb stands on where the paving slopes. On the single mesh the gutter is the paving's own top there.)
+              const lx = x - ox * 0.02, ly = y - oy * 0.02;
+              const at = hits(lx, ly).filter(h => !isDecor[h.c] && (!isCurb(classes[h.c]!) || gutterAt(lx, ly, h.z))).sort((a, b) => b.z - a.z)[0];
+              if (at) cc.atLine.push(zc - at.z);
             }
           }
         }
@@ -254,7 +292,7 @@ it('measure ' + plan, () => {
   }
   R.M2_edgeSteps_in = Object.fromEntries([...edgeSteps].sort((a, b) => b[1].length - a[1].length).map(([k, a]) => { const d = edgePlan.get(k) ?? []; return [k, { len_ft: Math.round(a.length * 0.5 * FT), drawnStep_in: [+(q(a, .05) * IN).toFixed(1), +(q(a, .5) * IN).toFixed(1), +(q(a, .95) * IN).toFixed(1)], drawnMinusPlan_in: d.length ? [+(q(d, .05) * IN).toFixed(1), +(q(d, .5) * IN).toFixed(1), +(q(d, .95) * IN).toFixed(1)] : null, drawnAbsOver1in_pct: +(100 * a.filter(v => Math.abs(v) > .0254).length / a.length).toFixed(0), offPlanOver1in_pct: d.length ? +(100 * d.filter(v => Math.abs(v - q(d, .5)) > .0254).length / d.length).toFixed(0) : null }]; }));
   R.M2_worstEdges = worstEdges.sort((a, b) => Math.abs(b.step_in) - Math.abs(a.step_in)).slice(0, 25);
-  R.M4_curbs = Object.fromEntries([...curbCover].map(([k, c]) => [k, { free_edge_ft: Math.round(c.free * 0.5 * FT), curbed_pct: +(100 * c.curbed / Math.max(1, c.free)).toFixed(0), reveal_in: stats(c.reveal, IN), aboveBack_in: stats(c.back, IN) }]));
+  R.M4_curbs = Object.fromEntries([...curbCover].map(([k, c]) => [k, { free_edge_ft: Math.round(c.free * 0.5 * FT), curbed_pct: +(100 * c.curbed / Math.max(1, c.free)).toFixed(0), reveal_in: stats(c.reveal, IN), revealAtLine_in: stats(c.atLine, IN), aboveBack_in: stats(c.back, IN) }]));
   // curbs in the model at all, and the grading plan's own curb step at street edges (G just inside vs just outside)
   R.M4_curbParts = Object.fromEntries([...ownersCount].filter(([c]) => /curb|gutter/.test(c)));
   R.M4_dataCurbs = { n: data.curbs.length, guideOnly: data.curbs.filter(c => c.guideOnly).length, len_ft: Math.round(data.curbs.reduce((s, c) => s + c.path.slice(1).reduce((t, p, i) => t + Math.hypot(p[0]! - c.path[i]![0]!, p[1]! - c.path[i]![1]!), 0), 0) * FT) };
@@ -384,6 +422,108 @@ it('measure ' + plan, () => {
     }
     R.M6_slopeAway = { buildingPairsWithin20ft: pairs, withDifferentPads: pairsDiff, worstPadDiff_ft: +(worst * FT).toFixed(1), examples: list };
   }
+  // ---- T13: the plan's lines as drawn. Curbs at their own line, the rings pads were levelled on, retaining walls.
+  { const groundOnly = (c: string) => !groundTop(c);
+    const along = (path: number[][], each: (x: number, y: number, ox: number, oy: number) => void, step = 0.5) => {
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1]!, b = path[i]!, len = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!); if (len < 0.3) continue;
+        const ux = (b[0]! - a[0]!) / len, uy = (b[1]! - a[1]!) / len, n = Math.max(1, Math.floor(len / step));
+        for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; each(a[0]! + (b[0]! - a[0]!) * t, a[1]! + (b[1]! - a[1]!) * t, uy, -ux); }
+      }
+    };
+    // curbs: the paving is on the line's left, so the curb stands on its right
+    const curbBy = new Map<string, { overEdge: number[]; planStep: number[]; overPlanBehind: number[]; n: number; none: number }>();
+    for (const c of data.curbs) {
+      const key = /street/.test(c.kind) ? 'street' : 'court or drive';
+      const r = curbBy.get(key) ?? { overEdge: [], planStep: [], overPlanBehind: [], n: 0, none: 0 }; curbBy.set(key, r);
+      along(c.path as number[][], (x, y, ox, oy) => {
+        if (!inParcel(x, y)) return;
+        r.n++;
+        let zc: number | null = null;
+        for (const d of [0.06, 0.09, 0.12]) for (const h of hits(x + ox * d, y + oy * d)) if (isCurb(classes[h.c]!) && (zc == null || h.z > zc)) zc = h.z;
+        if (zc == null) { r.none++; return; }
+        const edge = G(x - ox * 0.02, y - oy * 0.02), behind = G(x + ox * 0.02, y + oy * 0.02);
+        r.overEdge.push(zc - edge); r.planStep.push(behind - edge); r.overPlanBehind.push(zc - behind);
+      });
+    }
+    R.T13_curbs = Object.fromEntries([...curbBy].map(([k, r]) => [k, { stations: r.n, withoutCurb: r.none, topOverPavingEdge_in: stats(r.overEdge, IN), planStep_in: stats(r.planStep, IN), topOverPlanBehind_in: stats(r.overPlanBehind, IN) }]));
+    // pad rings: the step drawn across the ring against the plan's own step there (read 3/4 in to each side)
+    const padStep: number[] = [], padOff: number[] = [], padFlatDrawn: number[] = [];
+    for (const [, ring] of grade.padRings ?? []) along([...ring, ring[0]!], (x, y, ox, oy) => {
+      if (!inParcel(x, y)) return;
+      const a = top(x - ox * 0.02, y - oy * 0.02, groundOnly), b = top(x + ox * 0.02, y + oy * 0.02, groundOnly);
+      if (!a || !b) return;
+      const plan = G(x + ox * 0.02, y + oy * 0.02) - G(x - ox * 0.02, y - oy * 0.02), drawn = b.z - a.z;
+      if (Math.abs(plan) > 0.0254) { padStep.push(plan); padOff.push(drawn - plan); } else padFlatDrawn.push(Math.abs(drawn));
+    });
+    R.T13_padRings = { steppedStations: padStep.length, planStep_in: stats(padStep, IN), drawnLessPlan_in: stats(padOff, IN), offOver1in_pct: padOff.length ? +(100 * padOff.filter(v => Math.abs(v) > 0.0254).length / padOff.length).toFixed(1) : null,
+      flatStations: padFlatDrawn.length, flatDrawnStep_in: stats(padFlatDrawn, IN) };
+    // walls: the ground drawn within 3 ft of each wall against the plan, and the step drawn across the wall against the
+    // plan's (read 20 in to each side, where the grading found the wall)
+    const nearOff: number[] = [], wallOff: number[] = [], wallPlan: number[] = [], nearWorst: number[][] = [];
+    for (const w of grade.walls ?? []) {
+      if (w.path.length < 2 || w.topM - w.bottomM < 0.2) continue;
+      along(w.path as unknown as number[][], (x, y, ox, oy) => {
+        for (const d of [-0.9, -0.6, -0.3, -0.1, 0.1, 0.3, 0.6, 0.9]) { const h = top(x + ox * d, y + oy * d, groundOnly); if (h) { const off = Math.abs(h.z - G(x + ox * d, y + oy * d)); nearOff.push(off); if (off > 0.1524) nearWorst.push([+(x + ox * d).toFixed(2), +(y + oy * d).toFixed(2), +(off * IN).toFixed(1), x + ox * d, y + oy * d]); } }
+        // (the drawn top where the plan is read: the plan's step lies anywhere within 20 in of the wall's line)
+        const a = top(x - ox * 0.5, y - oy * 0.5, groundOnly), b = top(x + ox * 0.5, y + oy * 0.5, groundOnly);
+        if (a && b) { const plan = G(x + ox * 0.5, y + oy * 0.5) - G(x - ox * 0.5, y - oy * 0.5); wallPlan.push(plan); wallOff.push(b.z - a.z - plan); }
+      });
+    }
+    const gs = (model as any).groundStats?.triangles ?? {};
+    // The points over 6 in, each put in one of four kinds, in this order (step 6b, round 2: only places the mesh lists in
+    // stats.steps are excused, and each by an exact rule):
+    // - listed: in the square of ground (the cell) of a place the mesh lists in stats.steps as a defect of the plan (a step
+    //   on no line, a step a hair off its line): the plan steps inside that cell where no line of the mesh is;
+    // - squares: the point's own 1 cm square of the plan is crossed by a wall line the mesh lists as 'step drawn in 1 cm
+    //   squares' (stats.steps, `along`). The grading plan keeps its readings in 1 cm squares (terrain.ts, the memo in
+    //   gradeSite and gradeDesigned: the key is the point rounded to the centimetre), so it holds one height over the whole
+    //   square, and a wall line that divides the square leaves part of it drawn on the other side of the step from that
+    //   height. The test is exact: the square is the plan's own (centred on the whole centimetre), the line is the mesh's
+    //   own line, and it must pass through the square (no band round it, since step 6b round 3);
+    // - drawn by other code (not excused, and not the mesh's): the top there is a region the mesh cuts out and something
+    //   else draws (a basin, a slab);
+    // - the rest.
+    const planSteps = (((model as any).groundStats?.mesh?.steps ?? []) as Array<{ between: string[]; at?: number[][]; along?: number[][][]; bandM?: number }>).filter(s => s.between[0] === 'plan');
+    const defects = planSteps.flatMap(s => s.at ?? []);
+    const bands = planSteps.flatMap(s => (s.along ?? []).map(path => ({ path, band: s.bandM ?? 0 })));
+    // (a mesh from before step 6b lists only where: the 1 m lattice square, its points on the half metre, holding that is taken)
+    const cellOfAt = (a: number[]) => a.length >= 6 ? [a[3]!, a[4]!, a[5]!] : [Math.floor(a[0]! - 0.5) + 1, Math.floor(a[1]! - 0.5) + 1, 1];
+    const listedAt = (q: number[]) => defects.some(a => { const [cx, cy, side] = cellOfAt(a); return Math.abs(q[0]! - cx!) <= side! / 2 + 1e-6 && Math.abs(q[1]! - cy!) <= side! / 2 + 1e-6; });
+    const rasterAt = (q: number[]) => { const z = G(q[0]!, q[1]!); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) if (Math.abs(G(q[0]! + dx! * 0.01, q[1]! + dy! * 0.01) - z) > 0.1524) return true; return false; };
+    const segD = (x: number, y: number, a: number[], b: number[]) => { const dx = b[0]! - a[0]!, dy = b[1]! - a[1]!, l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - a[0]!) * dx + (y - a[1]!) * dy) / l2)); return Math.hypot(x - a[0]! - dx * t, y - a[1]! - dy * t); };
+    const bandOf = (q: number[]) => { let best = Infinity; for (const b of bands) for (let k = 1; k < b.path.length; k++) best = Math.min(best, segD(q[0]!, q[1]!, b.path[k - 1]!, b.path[k]!) - b.band); return best; };
+    // (the plan's square holding a point: centred on the whole centimetre, as terrain.ts keys its memo)
+    const segCrossesBox = (a: number[], b: number[], x0: number, y0: number, x1: number, y1: number): boolean => {
+      const dx = b[0]! - a[0]!, dy = b[1]! - a[1]!;
+      let t0 = 0, t1 = 1;
+      for (const [p, qq] of [[-dx, a[0]! - x0], [dx, x1 - a[0]!], [-dy, a[1]! - y0], [dy, y1 - a[1]!]] as const) {
+        if (p === 0) { if (qq < 0) return false; continue; }
+        const r = qq / p;
+        if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+      }
+      return true;
+    };
+    const squareOf = (q: number[]) => { const cx = Math.round(q[0]! * 100), cy = Math.round(q[1]! * 100); return [(cx - 0.5) / 100, (cy - 0.5) / 100, (cx + 0.5) / 100, (cy + 0.5) / 100] as const; };
+    const squaresAt = (q: number[]) => { const [x0, y0, x1, y1] = squareOf(q); for (const b of bands) for (let k = 1; k < b.path.length; k++) if (segCrossesBox(b.path[k - 1]!, b.path[k]!, x0, y0, x1, y1)) return true; return false; };
+    const gmW = (model as any).groundMesh as { mesh: { finishAt(x: number, y: number): number }; regions: Array<{ emit?: boolean }> } | null;
+    const cutAt = (q: number[]) => !!gmW && gmW.regions[gmW.mesh.finishAt(q[0]!, q[1]!)]?.emit === false;
+    // (each test on the point itself, not its coordinates rounded for the table)
+    const exact = (q: number[]) => (q.length >= 5 ? [q[3]!, q[4]!] : q);
+    const kindOf = (q: number[]) => listedAt(exact(q)) ? 'listed' : squaresAt(exact(q)) ? 'squares' : cutAt(exact(q)) ? 'cut' : 'rest';
+    const kinds = nearWorst.map(q => [q, kindOf(q)] as const);
+    const nearListed = kinds.filter(k => k[1] === 'listed').length, nearSquares = kinds.filter(k => k[1] === 'squares').length, nearCut = kinds.filter(k => k[1] === 'cut').length;
+    // the rest, each with how far it lies outside the nearest listed band (inches) and whether the plan's squares flip there
+    const nearUnlisted = kinds.filter(k => k[1] === 'rest').map(k => [...k[0].slice(0, 3), +(bandOf(exact(k[0])) * IN).toFixed(2), rasterAt(exact(k[0])) ? 1 : 0]).sort((a, b) => b[2]! - a[2]!).slice(0, 40);
+    const nearSquaresPts = kinds.filter(k => k[1] === 'squares').map(k => k[0].slice(0, 3)).sort((a, b) => b[2]! - a[2]!).slice(0, 40);
+    R.T13_walls = { nearListed, nearSquares, nearCut, nearRest: kinds.filter(k => k[1] === 'rest').length, nearUnlisted, nearSquaresPts, planDefectsListed: defects.length, walls: (grade.walls ?? []).filter(w => w.path.length >= 2 && w.topM - w.bottomM >= 0.2).length, nearGroundOff_in: stats(nearOff, IN),
+      nearOver6in: nearWorst.length, nearWorst: nearWorst.sort((a, b) => b[2]! - a[2]!).slice(0, 40), nearAll: nearWorst.slice(0, 400), stepPlan_in: stats(wallPlan, IN), stepDrawnLessPlan_in: stats(wallOff, IN),
+      faceTriangles: { retaining: Object.entries(gs).filter(([k]) => k.startsWith('retaining|')).reduce((t, [, v]) => t + (v as number), 0), plinth: Object.entries(gs).filter(([k]) => k.startsWith('plinth|')).reduce((t, [, v]) => t + (v as number), 0) } };
+  }
+  // the 3D edge check (render3d/groundMeshEdges) on the mesh the scene drew: a slit the open-edge count cannot see.
+  // Regions the mesh cuts out and something else draws (a curb's top, a graded walk, a slab) are excused.
+  { const gm = (model as any).groundMesh as { mesh: any; regions: Array<{ emit?: boolean }> } | null;
+    if (gm) { const e = openTopEdges(gm.mesh, (x, y) => gm.regions[gm.mesh.finishAt(x, y)]?.emit === false); R.T12_slits = { ...e, examples: e.examples.slice(0, 4) }; } }
   const OUT = process.env.TAG ? `${OUT_DIR}/runs/${process.env.TAG}` : OUT_DIR;
   fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(`${OUT}/m_${plan}_${LOOK}.json`, JSON.stringify(R, null, 1));

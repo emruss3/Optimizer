@@ -14,6 +14,7 @@ units; work goes to live and is checked on live; the grading plan is the basis).
 | Capacity strategy | `docs/operations/capacity-strategy-2026-12-10.md` |
 | Ground-mesh designs (and the build plan once written) | `docs/handoff/2026-12-10/ground-mesh/` |
 | Engine diagnoses with proposed patches, NOT applied | `docs/handoff/2026-12-10/engine/` |
+| Scope handoff for Cursor: every open audit item with evidence, code location, fix and checks, in order | `docs/handoff/2026-12-10/CURSOR_SCOPE.md` |
 | Built fixes not yet merged, as patches | `docs/handoff/2026-12-10/patches/` |
 
 ## The priority
@@ -47,20 +48,24 @@ Each file is `git format-patch` output; apply with `git am` on a branch from `ma
 
 | Patch | Scope | State |
 |---|---|---|
-| `s1-screen-fixes.patch` | MF-8, UI-3: Compare options empty state, Escape, Garage levels link, working bar on a failed context | Built and reviewed; conflicts with `main`, needs a manual merge |
-| `s2-homes-panel.patch` | SF-6, 7, 9, 10, 11: one Homes panel, table of homes, reasons, states | Built (7 commits); review not finished |
+| `s1-screen-fixes.patch` | MF-8, UI-3: Compare options empty state, Escape, Garage levels link, working bar on a failed context | Ported to main 2026-12-10 (branch `port-patches`, conflicts in `EngineWorkingBar.tsx` and `SiteWorkspace.tsx` resolved by intent), in review |
+| `s2-homes-panel.patch` | SF-6, 7, 9, 10, 11: one Homes panel, table of homes, reasons, states | Ported to main 2026-12-11 (branch `port-patches`, 9 commits squashed to 4; import conflicts in `SiteWorkspace.tsx` and the motor-court check in `placement.ts` resolved by intent, keeping main's `placedHome()` and Warwick revision 8), in review |
 | `s2-keep-plan-on-overlap.patch` | MAX-4: a subdivision is kept when one home overlaps | Built; review not finished |
-| `s2-one-checks-list.patch` | LIVE-6: one list of checks for every tab | Built; review not finished |
-| `s2-typecheck-gate.patch` | PROC-1: type check in CI against a baseline | Built; review not finished |
+| `s2-one-checks-list.patch` | LIVE-6: one list of checks for every tab | Ported to main 2026-12-10 (branch `port-patches`, conflict in `SiteWorkspace.tsx` takeoff failure path resolved by intent), in review |
+| `s2-typecheck-gate.patch` | PROC-1: type check in CI against a baseline | Ported to main 2026-12-10 (branch `port-patches`, baseline regenerated from 8d4fcc1), in review |
 | `s2-fallback-plan.patch` | LIVE-1, LIVE-9: a fallback plan is not priced or exported; the working bar follows the whole request | Built; review not finished |
 
 ## Engine diagnoses, not applied
 
 `engine/eng-solver-floors/` (parcel 553450 at 76.3% against a 96% floor: diagnosis, proposed patch, tests) and
-`engine/eng-parking-cap/` (parking should cap homes only where the code requires it; patch only so far). Apply one at a
+`engine/eng-parking-cap/` (parking should cap homes only where the code requires it; APPLIED AND ON 12-10, release 84, see ledger MAX-2). Apply one at a
 time with the engine procedure: drift check before and after, patch in a DO block with anchors, behind a parameter,
-test through the browser's path, record the release. Investigations of sale comps (detached homes priced from townhome
-sales) and structured-parking cost were still running.
+test through the browser's path, record the release. Two more are finished, each with `proposal.md`, `proposal.sql`
+and `tests.sql`: `engine/eng-sale-comps/` (for-sale homes priced from sales of the same product and size, not detached
+homes from townhome sales; reviewed) and `engine/eng-garage-cost/` (structured parking shown and priced by the garage
+drawn, including the level below grade, without counting the garage already inside the podium rate twice).
+
+The ground mesh (build plan steps 1 to 6) is all in the browser (`render3d`); it needs nothing from the engine.
 
 ## Known and unresolved
 

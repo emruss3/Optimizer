@@ -1,24 +1,21 @@
 import { PortfolioAccessReview, PortfolioElevationReview, PortfolioSourceReview, portfolioElevationUrl } from './PortfolioModelReview';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { Element } from '../../../engine/types';
 import { HOME_DESIGNS, isRetiredHomeDesign, type Face, type HomeDesign } from './originalDesigns';
-import { designBounds, program, roofHeight } from './drawings';
+import { designBounds, roofHeight } from './drawings';
 import { exteriorRendering, hasPhotorealElevation, interiorRenderings, modelExterior, photorealElevationSrc } from './elevationAssets';
 import { HomePlan, Elevation } from './PlanIllustrations';
 import { StockDrawings } from './StockDrawings';
-import { PROVISIONAL_PAD } from './starterHomes';
 import { residentialHomes, type FitResult, type HomePlacement } from './placement';
 import { buildableStockPlans } from './catalogue';
 import { stepHomeDesignIndex } from './homeDesignsGate';
-import { catalogFitRows, compatibleLots, designsForLot, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './catalogFit';
+import { catalogFitRows, compatibleLots, designsForLot, isStudyCatalogCandidate, isVerifiedCatalogCandidate, refusalRank, type CatalogFitRow } from './catalogFit';
+import { homeFactCells, homeFacts, homePrice } from './homeFacts';
 import { catalogEvidenceFor, hasVerifiedPlans, isAuthoredDesignExactReady } from './catalogEvidence';
 import { authoredHomeKey, authoredHomeName, authoredHomeRevision, placedHome } from '../scene/homeRenderIdentity';
-import { portfolioMeasurement } from './portfolioMeasurement';
-import { measuredHeatedSf } from './measuredArea';
 import { DEFAULT_HOME_SETBACKS, detachedHouses, houseEligibility, houseForSelection, parentLotOf, type HouseLotEligibility } from './eligibility';
 import type { HousingDesignRecord } from './types';
-import { PLACEMENT_LABEL, placementStateFromHouse } from './planStates';
-import { openBuildablePlans } from './buildablePlansRoute';
+import { HOME_STATE_LABEL, homeStateOf, homeStateText, placementStateFromHouse } from './planStates';
 import { MY_PLANS_UNAVAILABLE_INCOMPLETE } from './projectPlans';
 import './homeStudio.css';
 
@@ -64,25 +61,29 @@ interface Props {
   onCancelPreview?: () => void;
   onTargetLot?: (houseId: string) => void;
   onUnlockHome?: (houseId: string) => void;
+  /** The pro forma's sale price per heated sq ft, once the plan is priced: a home's price is this times its heated area. */
+  pricePerHeatedSf?: number | null;
+  /** Show, in 3D, a home that fits on every empty lot at once (a preview with its own Apply). It was reachable only from
+   *  a banner in the 3D view and from the second panel. */
+  onPreviewEmptyLots?: (() => void) | undefined;
 }
 
 /** Feet for a label: at most two decimals (34.1666… → 34.17, 40 → 40). */
 const ft2 = (v: number): string => (Number.isFinite(v) ? Number(v.toFixed(2)).toString() : String(v));
 
 const TITLES: Record<StudioMode, string> = {
-  verified: 'Plans that fit', catalog: 'Concept studies', mine: 'My plans', library: 'Plan library', stock: 'Stock references',
+  verified: 'Plans that fit', catalog: 'Homes that fit', mine: 'My plans', library: 'Plan library', stock: 'Stock references',
 };
+/** The lists behind "Browse all plans": every design whether or not it fits the lot, the project's own, the publisher listings. */
+const isBrowseMode = (mode: StudioMode) => mode === 'mine' || mode === 'library' || mode === 'stock';
 
-/** Beds, baths and conditioned area of a portfolio home, from the floor plan and model of its own release (the pro forma
- *  prices the same figures); null when that release has neither measured (owner, 12-10: the header read "Exterior-only
- *  study" for every portfolio home). */
-function portfolioFacts(home: HomeDesign): string | null {
-  const measured = portfolioMeasurement(home);
-  const beds = measured?.beds ?? home.sourceProgram?.beds ?? null;
-  const baths = home.sourceProgram?.baths ?? null;
-  const sf = measured?.conditionedSf ?? measuredHeatedSf(home);
-  if (!sf) return null;
-  return [beds ? `${beds} beds` : null, baths ? `${baths} baths` : null, `${Math.round(sf).toLocaleString()} sf conditioned`].filter(Boolean).join(' · ');
+/** Beds, baths and heated area of a home, as its row in the table states them; null when the design states none of the
+ *  three (owner, 12-10: the header read "Exterior-only study" for every portfolio home). */
+function factsLine(home: HomeDesign): string | null {
+  const f = homeFacts(home);
+  const parts = [f.beds ? `${f.beds} beds` : null, f.baths ? `${f.baths} baths` : null,
+    f.heatedSf ? `${Math.round(f.heatedSf).toLocaleString()} heated sq ft` : null].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
 }
 
 function bathsLabel(baths: number | null): string {
@@ -146,6 +147,8 @@ export default function HomeStudio({
   projectName = null,
   governingRulesLoaded = false,
   projectMissing = null,
+  pricePerHeatedSf = null,
+  onPreviewEmptyLots,
 }: Props) {
   // Explicit empty list means “no SF stock for this session” (MF/CS) — do not
   // fall back to the full catalogue and offer Apply on apartment land.
@@ -163,6 +166,10 @@ export default function HomeStudio({
     ? suppliedDesigns.some(d => d.id === initialDesignId && d.exteriorAsset) ? 'catalog'
       : projectDesignIds.includes(initialDesignId) ? 'mine' : 'library'
     : verifiedExist ? 'verified' : 'catalog');
+  // One panel, one list (owner, 12-10: "The single family UI/UX needs to be clean and clear"): it opens on the homes that
+  // fit the lot. The library, the project's plans and the stock listings sat beside that list as four more tabs; they are
+  // behind one "Browse all plans" link.
+  const browsing = isBrowseMode(mode);
   const [stockIndex, setStockIndex] = useState(0);
   // A choice is a house, not a design id: the id and its model revision together (authoredHomeKey). The home standing on
   // a lot can be an earlier release than the catalogue's under the same id, and both can be in one list.
@@ -207,6 +214,13 @@ export default function HomeStudio({
     }
   }, [houses, houseId, selectionHouseId]);
 
+  // The panel opens on a lot. With no house selected on the plan, the plan takes the panel's lot, so the two agree and
+  // the plan frames it (owner, 12-10: "it feels very clunky": the Target lot could not be found on the plan).
+  useEffect(() => {
+    if (!selectionHouseId && houseId) onTargetLot?.(houseId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // the studio follows the house selected on the plan (2D or 3D) while it is open
   useEffect(() => {
     if (selectionHouseId && (!initialHouseId || selectionAtOpen.current !== selectionHouseId)) setHouseId(selectionHouseId);
@@ -221,11 +235,11 @@ export default function HomeStudio({
     setAlsoLots([]);
     setLockHome(false);
     setCompatible(null);
+    setShowRefused(null);
   }, [houseId, houses]);
 
   const selectedHouse = houses.find((e) => e.id === houseId);
   const targetLocked = selectedHouse?.properties.housingAssignmentLocked === true;
-  const currentDesignId = selectedHouse?.properties.housingDesignId;
   // the release standing on the lot, by id and revision (placedHome), not the catalogue's current release of that id
   const currentHome = useMemo(() => placedHome(selectedHouse?.properties), [selectedHouse]);
   const currentAuthored = currentHome && designs.some(d => d.id === currentHome.design.id) ? currentHome.design : undefined;
@@ -234,6 +248,8 @@ export default function HomeStudio({
   /** Whether a design is the release the catalogue offers under its id (not an earlier release standing on a lot). */
   const isCatalogueRelease = (d: HomeDesign) => designs.some(x => authoredHomeKey(x) === authoredHomeKey(d));
   const currentPlacement = placementStateFromHouse(selectedHouse?.properties);
+  const currentState = homeStateOf(selectedHouse?.properties);
+  const emptyLots = useMemo(() => houses.filter(h => homeStateOf(h.properties) === 'empty').length, [houses]);
   const targetLabel = (selectedHouse && parentLotOf(selectedHouse, elements)?.name) ?? selectedHouse?.name;
 
   useEffect(() => {
@@ -265,9 +281,20 @@ export default function HomeStudio({
     return own ? [own, ...shown.filter(r => r !== own)] : shown;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [diagnosticRows, mode, initialDesignId, currentKey]);
-  const catalogue = useMemo(() => rows.map((r) => r.design), [rows]);
+  // The homes that do not fit the lot stay in the same table, under the ones that do, each with its reason. Folded away
+  // while something fits; open when nothing does, so an empty lot says why.
+  // The nearest miss leads: the home a few inches too wide before the one that needs an alley this plan does not have.
+  const refused = useMemo(
+    () => mode === 'catalog' ? diagnosticRows.filter(r => !rows.includes(r) && (r.status === 'no-fit' || r.status === 'insufficient-data'))
+      .map((r, i) => ({ r, i })).sort((a, b) => refusalRank(a.r) - refusalRank(b.r) || a.i - b.i).map(x => x.r) : [],
+    [mode, diagnosticRows, rows],
+  );
+  const [showRefused, setShowRefused] = useState<boolean | null>(null);
+  const refusedOpen = refused.length > 0 && (showRefused ?? rows.length === 0);
+  const listed = useMemo(() => (refusedOpen ? [...rows, ...refused] : rows), [rows, refused, refusedOpen]);
+  const catalogue = useMemo(() => listed.map((r) => r.design), [listed]);
   const fitsHere = diagnosticRows.filter(isStudyCatalogCandidate).length;
-  const emptyEligible = catalogue.length === 0;
+  const emptyEligible = rows.length === 0;
 
   // A stock reference only needs the currently selected lot. The optional
   // neighborhood results were requested separately and may be reused.
@@ -293,11 +320,18 @@ export default function HomeStudio({
 
   // Track by identity: a fit or lot change may re-sort the list.
   const index = Math.max(0, catalogue.findIndex(d => authoredHomeKey(d) === (choiceId ?? currentKey)));
-  const stepConcept = (delta: number) => {
-    if (!catalogue.length) return;
-    setChoiceId(authoredHomeKey(catalogue[stepHomeDesignIndex(index, catalogue.length, delta)]!));
+  const intent: ApplyIntent | null = mode === 'verified' ? 'verified' : mode === 'catalog' ? 'study' : null;
+  /** Selecting a row shows that home on the lot (a preview, not a change); the lot's own home is already drawn there. */
+  const choose = (r: CatalogFitRow) => {
+    setChoiceId(authoredHomeKey(r.design));
     setLevel(0);
-    onCancelPreview?.();
+    setCompatible(null);
+    if (intent && r.result?.placement && !isCurrent(r.design)) onPreview(r.result.placement);
+    else onCancelPreview?.();
+  };
+  const stepConcept = (delta: number) => {
+    if (!listed.length) return;
+    choose(listed[stepHomeDesignIndex(index, listed.length, delta)]!);
   };
 
   const stepStock = (delta: number) => {
@@ -309,6 +343,8 @@ export default function HomeStudio({
     if (mode === 'stock') stepStock(delta);
     else stepConcept(delta);
   };
+  const stepRef = useRef(step);
+  stepRef.current = step;
 
   const browseLength = mode === 'stock' ? stock.length : catalogue.length;
 
@@ -326,9 +362,8 @@ export default function HomeStudio({
   useEffect(() => {
     if (elevationMode === 'photo' && home && !hasPhotorealElevation(home.id)) setElevationMode('diagram');
   }, [elevationMode, home]);
-  const row = rows[Math.min(index, Math.max(rows.length - 1, 0))];
+  const row = listed[Math.min(index, Math.max(listed.length - 1, 0))];
   const current: FitResult | null = row?.result ?? null;
-  const intent: ApplyIntent | null = mode === 'verified' ? 'verified' : mode === 'catalog' ? 'study' : null;
   const canPlace = intent != null && Boolean(current?.placement);
   const hasGroupScope = !!initialHouseIds?.length;
   const homeKey = home ? authoredHomeKey(home) : null;
@@ -365,8 +400,8 @@ export default function HomeStudio({
     setAlsoLots(lots.filter(l => l.id !== houseId && initialHouseIds?.includes(l.id)).map(l => l.id));
     setCheckingLots(false);
   };
-  const info = home ? program(home) : null;
   const [, , width, depth] = home ? designBounds(home) : [0, 0, 0, 0];
+  const previewing = !!preview && preview.house === selectedHouse?.id;
 
 
   useEffect(() => {
@@ -386,12 +421,12 @@ export default function HomeStudio({
       if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
         event.preventDefault();
-        step(-1);
+        stepRef.current(-1);
         return;
       }
       if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
         event.preventDefault();
-        step(1);
+        stepRef.current(1);
         return;
       }
       if (event.key !== 'Tab' || !root.current) return;
@@ -426,17 +461,23 @@ export default function HomeStudio({
       <section
         role="dialog"
         aria-modal={typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1000px)').matches ? 'false' : 'true'}
-        aria-label={TITLES[mode]}
+        aria-label="Homes"
         className="home-studio"
         ref={root}
       >
         <header>
           <div>
-            <small>Parcel Proforma · Buildable plans{mode === 'mine' && projectName ? ` · ${projectName}` : ''}</small>
-            <h2>{TITLES[mode]}</h2>
+            <small data-testid="home-panel-list">{browsing ? `All plans · ${TITLES[mode]}${mode === 'mine' && projectName ? ` · ${projectName}` : ''}` : TITLES[mode]}</small>
+            <h2>Homes</h2>
           </div>
           <div className="home-header-actions">
-            <div
+            {!browsing && (
+              <button type="button" className="home-link" data-testid="home-browse-all"
+                onClick={() => { setMode('library'); setChoiceId(null); onCancelPreview?.(); }}>
+                Browse all plans
+              </button>
+            )}
+            {mode === 'stock' && <div
               className="home-browse"
               role="group"
               aria-label={`Browse ${TITLES[mode].toLowerCase()}`}
@@ -447,31 +488,32 @@ export default function HomeStudio({
               <button type="button" onClick={() => step(1)} disabled={browseLength < 2} aria-label="Next design">
                 Next →
               </button>
-            </div>
+            </div>}
             <button type="button" className="home-close" onClick={onClose} aria-label="Close home designs">
               Close ×
             </button>
           </div>
         </header>
-        <div className="home-mode-tabs" role="tablist" aria-label="Home design source">
-          {verifiedExist && <button type="button" role="tab" aria-selected={mode === 'verified'} data-testid="home-tab-verified" onClick={() => { setMode('verified'); setChoiceId(null); onCancelPreview?.(); }}>
+        {(browsing || verifiedExist) && <div className="home-mode-tabs" role="tablist" aria-label={browsing ? 'All plans' : 'Homes that fit'}>
+          {verifiedExist && !browsing && <button type="button" role="tab" aria-selected={mode === 'verified'} data-testid="home-tab-verified" onClick={() => { setMode('verified'); setChoiceId(null); onCancelPreview?.(); }}>
             Plans that fit
           </button>}
           <button type="button" role="tab" aria-selected={mode === 'catalog'} data-testid="home-tab-catalog" onClick={() => { setMode('catalog'); setChoiceId(null); onCancelPreview?.(); }}>
-            Concept studies
+            {browsing ? '← Homes that fit' : 'Homes that fit'}
           </button>
-          <button type="button" role="tab" aria-selected={mode === 'mine'} data-testid="home-tab-mine" onClick={() => { setMode('mine'); setChoiceId(null); onCancelPreview?.(); }}>
-            My plans{projectDesignIds.length ? ` · ${projectDesignIds.length}` : ''}
-          </button>
-          <button type="button" role="tab" aria-selected={mode === 'library'} data-testid="home-tab-library" onClick={() => { setMode('library'); setChoiceId(null); onCancelPreview?.(); }}>
-            Plan library
-          </button>
-          <button type="button" role="tab" aria-selected={mode === 'stock'} data-testid="home-tab-stock" onClick={() => { setMode('stock'); onCancelPreview?.(); }}>
-            Stock references
-          </button>
-        </div>
-        {mode === 'catalog' && <p className="home-fit-hint" data-testid="home-study-notice">Concept planning only. These models clear the drawn geometry used in this study. They do not count as verified house placements.</p>}
-        {(mode === 'mine' || mode === 'library' || mode === 'stock') && <p className="home-fit-hint">Browse only. Drawings, preliminary fit diagnostics and publisher references are not placement options.</p>}
+          {browsing && <>
+            <button type="button" role="tab" aria-selected={mode === 'library'} data-testid="home-tab-library" onClick={() => { setMode('library'); setChoiceId(null); onCancelPreview?.(); }}>
+              Plan library
+            </button>
+            <button type="button" role="tab" aria-selected={mode === 'mine'} data-testid="home-tab-mine" onClick={() => { setMode('mine'); setChoiceId(null); onCancelPreview?.(); }}>
+              My plans{projectDesignIds.length ? ` · ${projectDesignIds.length}` : ''}
+            </button>
+            <button type="button" role="tab" aria-selected={mode === 'stock'} data-testid="home-tab-stock" onClick={() => { setMode('stock'); onCancelPreview?.(); }}>
+              Stock references
+            </button>
+          </>}
+        </div>}
+        {browsing && <p className="home-fit-hint">Browse only. To put a home on a lot, go back to the homes that fit it.</p>}
         {/* one target lot for every tab, shared with the plan's selection (handoff 11-27) */}
         {houses.length > 0 && (
           <div className="home-target-lot">
@@ -493,7 +535,7 @@ export default function HomeStudio({
                   const r = stockRows.find((x) => x.houseId === h.id);
                   return (
                     <option key={h.id} value={h.id}>
-                      {r?.lotLabel ?? parentLotOf(h, elements)?.name ?? h.name}
+                      {r?.lotLabel ?? parentLotOf(h, elements)?.name ?? h.name} · {HOME_STATE_LABEL[homeStateOf(h.properties)]}
                     </option>
                   );
                 })}
@@ -502,21 +544,26 @@ export default function HomeStudio({
             {mode === 'stock' && selectedHouse && (
               <span className="home-target-count">{stockRow?.eligible.length ?? 0} stock outlines clear an initial screen</span>
             )}
+            {!browsing && onPreviewEmptyLots && emptyLots > 0 && (
+              <button type="button" className="home-link" data-testid="home-preview-empty" onClick={onPreviewEmptyLots}>
+                {emptyLots} empty lot{emptyLots === 1 ? '' : 's'}: preview a home on {emptyLots === 1 ? 'it' : 'each'} in 3D
+              </button>
+            )}
             {mode !== 'stock' && selectedHouse && (
               <span className="home-target-count" data-testid="home-target-fits">
                 {mode === 'verified' ? `${rows.length} verified placements for this lot`
-                  : `${fitsHere} of ${diagnosticRows.length} clear modeled geometry`}
+                  : `${fitsHere} of ${diagnosticRows.length} homes fit`}
               </span>
             )}
           </div>
         )}
         {selectedHouse && (
-          <div className="home-current" aria-label="Current home" data-testid="home-current" data-placement={currentPlacement}>
-            <strong>Current home</strong>{' '}
-            {typeof selectedHouse.properties.housingDesignId === 'string'
+          <div className="home-current" aria-label="Current home" data-testid="home-current" data-placement={currentPlacement} data-state={currentState}>
+            <strong>{targetLabel}</strong>{' '}
+            {currentState !== 'empty'
               ? <>
                   {currentHome?.name ?? selectedHouse.properties.housePlan ?? selectedHouse.name}
-                  {' · '}{PLACEMENT_LABEL[currentPlacement]}
+                  {' · '}<span data-testid="home-state">{homeStateText(selectedHouse.properties)}</span>
                   {selectedHouse.properties.housingStandIn === true && (
                     <> · <span data-testid="home-stand-in">stand-in for recorded type {String(selectedHouse.properties.recordedType ?? '?')} (no catalogue sheet)</span></>
                   )}
@@ -524,7 +571,7 @@ export default function HomeStudio({
                     <> · recorded type {String(selectedHouse.properties.recordedType)}</>
                   )}
                 </>
-              : <>{PROVISIONAL_PAD} · {PLACEMENT_LABEL.pad}</>}
+              : <><span data-testid="home-state">{HOME_STATE_LABEL.empty}</span> · no home on this lot yet</>}
             {typeof selectedHouse.properties.housingFitReason === 'string' && currentPlacement === 'recorded' && (
               <p className="home-exterior-note" data-testid="home-recorded-why">
                 {selectedHouse.properties.housingFitReason}
@@ -539,28 +586,16 @@ export default function HomeStudio({
             {currentAuthored && (
               <button type="button" className="home-link" onClick={() => {
                 onCancelPreview?.();
-                // the floor plans of the release standing on the lot: an earlier release is only in the library list
-                setMode(projectDesignIds.includes(currentAuthored.id) && isCatalogueRelease(currentAuthored) ? 'mine' : 'library');
+                // the floor plans of the release standing on the lot: its own row, first in the lot's list
+                if (mode !== 'catalog' && mode !== 'library') setMode('catalog');
                 setChoiceId(authoredHomeKey(currentAuthored));
                 setView('Plans');
                 setLevel(0);
               }}>See current floor plans</button>
             )}
-            <button
-              type="button"
-              className="home-link"
-              data-testid="home-open-workspace"
-              onClick={() => openBuildablePlans({
-                mode: 'designer',
-                lotKey: typeof selectedHouse.properties.lotId === 'string' ? selectedHouse.properties.lotId : selectedHouse.id,
-                designId: typeof currentDesignId === 'string' ? currentDesignId : null,
-              })}
-            >
-              Open workspace…
-            </button>
           </div>
         )}
-        <div className="home-body">
+        <div className={mode === 'stock' ? 'home-body' : 'home-body home-body-rows'}>
           {mode === 'stock' ? (
             <>
               <nav aria-label="Stock listing references">
@@ -658,36 +693,78 @@ export default function HomeStudio({
             </>
           ) : (
             <>
-              <nav aria-label={mode === 'mine' ? 'Project plans' : TITLES[mode]}>
-                {emptyEligible ? (
+              <div className="home-list" data-testid="home-list">
+                {listed.length === 0 ? (
                   <p className="home-empty-eligible" data-testid="home-mine-empty">
-                    {mode === 'mine' ? 'No project plans linked to this parcel.' : mode === 'verified' ? 'No verified placements for this lot.' : mode === 'catalog' ? 'No concept placement cleared the drawn geometry.' : 'No authored designs in the library.'}
+                    {mode === 'mine' ? 'No project plans linked to this parcel.' : mode === 'verified' ? 'No verified placements for this lot.' : mode === 'catalog' ? 'No home in the catalogue can be checked against this lot.' : 'No authored designs in the library.'}
                   </p>
                 ) : (
-                  rows.map((r, i) => (
-                    <button
-                      type="button"
-                      key={authoredHomeKey(r.design)}
-                      data-testid={`home-design-${isCatalogueRelease(r.design) ? r.design.id : authoredHomeKey(r.design)}`}
-                      data-fit={r.status}
-                      data-on-lot={isCurrent(r.design) ? 'true' : undefined}
-                      aria-current={i === index ? 'true' : undefined}
-                      onClick={() => {
-                        setChoiceId(authoredHomeKey(r.design));
-                        onCancelPreview?.();
-                        setLevel(0);
-                        setCompatible(null);
-                      }}
-                    >
-                      <strong>{authoredHomeName(r.design)}</strong>
-                      <span>{isCurrent(r.design) ? 'On this lot' : r.design.setting}</span>
-                      <span className={`home-fit-badge home-fit-${r.status}`}>{r.badge}</span>
-                    </button>
-                  ))
+                  // One design showed at a time, on a small card with Prev / Next and none of the facts (owner, 12-10: "it
+                  // feels very clunky"). A table: every home that fits the lot, the lot's own first, with what a developer
+                  // reads to choose one.
+                  <table className="home-table" data-testid="home-table" aria-label={mode === 'mine' ? 'Project plans' : TITLES[mode]}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Home</th>
+                        <th scope="col" title="Width across the lot by depth front to back, porches included">W × D, ft</th>
+                        <th scope="col">Stories</th>
+                        <th scope="col">Beds</th>
+                        <th scope="col">Baths</th>
+                        <th scope="col">Heated sq ft</th>
+                        <th scope="col">Garage</th>
+                        <th scope="col" title="The pro forma's sale price per heated sq ft times this home's heated area">Price</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {listed.map((r, i) => {
+                        const key = authoredHomeKey(r.design);
+                        const facts = homeFacts(r.design);
+                        const cells = homeFactCells(facts, homePrice(facts, pricePerHeatedSf));
+                        const fits = isStudyCatalogCandidate(r);
+                        const firstRefused = refusedOpen && i === rows.length;
+                        return (
+                          <Fragment key={key}>
+                            <tr
+                              data-testid={`home-design-${isCatalogueRelease(r.design) ? r.design.id : key}`}
+                              data-fit={r.status}
+                              data-on-lot={isCurrent(r.design) ? 'true' : undefined}
+                              aria-selected={i === index}
+                              className={[firstRefused ? 'home-table-first-refused' : '', fits ? '' : 'home-table-refused'].join(' ').trim() || undefined}
+                              onClick={() => choose(r)}
+                            >
+                              <th scope="row">
+                                <button type="button" className="home-row-name" aria-current={i === index ? 'true' : undefined}>{authoredHomeName(r.design)}</button>
+                                {isCurrent(r.design) && <span className="home-row-note" data-testid="home-row-on-lot">On this lot · {HOME_STATE_LABEL[currentState]}</span>}
+                              </th>
+                              <td>{cells.size}</td>
+                              <td>{cells.stories}</td>
+                              <td>{cells.beds}</td>
+                              <td>{cells.baths}</td>
+                              <td>{cells.heated}</td>
+                              <td>{cells.garage}</td>
+                              <td>{cells.price}</td>
+                            </tr>
+                            {/* why it does not fit, on a line of its own under the home, the full width of the table */}
+                            {!fits && (
+                              <tr className="home-table-why" data-for={key} onClick={() => choose(r)}>
+                                <td colSpan={8} data-testid="home-row-why">{r.result?.reason ?? r.badge}</td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 )}
-              </nav>
+                {refused.length > 0 && (
+                  <button type="button" className="home-link home-refused-toggle" data-testid="home-refused-toggle" aria-expanded={refusedOpen}
+                    onClick={() => { setShowRefused(!refusedOpen); if (refusedOpen && !rows.includes(row!)) setChoiceId(null); }}>
+                    {refusedOpen ? 'Hide' : 'Show'} the {refused.length} home{refused.length === 1 ? '' : 's'} that {refused.length === 1 ? 'does' : 'do'} not fit {targetLabel ?? 'this lot'}{refusedOpen ? '' : ', and why'}
+                  </button>
+                )}
+              </div>
               <main>
-                {emptyEligible ? (
+                {emptyEligible && (
                   <div role="status" className="home-mine-none">
                     <p data-testid={mode === 'mine' && projectMissing === MY_PLANS_UNAVAILABLE_INCOMPLETE ? 'home-my-plans-unavailable' : undefined}>
                       {mode === 'mine'
@@ -709,17 +786,12 @@ export default function HomeStudio({
                             Governing standards for this parcel are not loaded. Verified placement stays empty until those rules are available — a geometric clear is not a verified fit. Concept studies remain available for geometry-only checks; recorded references stay inspectable without becoming new verified assignments.
                           </p>
                         )}
-                        <button type="button" className="home-primary" onClick={() => setMode('catalog')}>Open concept studies</button>{' '}
+                        <button type="button" className="home-primary" onClick={() => setMode('catalog')}>Open the homes that fit</button>{' '}
                         <button type="button" onClick={() => setMode('library')}>Review plan library</button>
                       </>
                     )}
                     {mode === 'catalog' && (
-                      <>
-                        <p data-testid="home-no-study-fit">No safe study placement found for {targetLabel ?? 'this selection'}. Change the target lot or review the individual results in the plan library.</p>
-                        <p className="home-fit-hint" data-testid="home-study-vs-verified">
-                          Concept studies and verified placements are separate lists. A recorded reference on this lot does not count as a new verified assignment.
-                        </p>
-                      </>
+                      <p data-testid="home-no-study-fit">No home in the catalogue fits {targetLabel ?? 'this lot'}.{refused.length > 0 ? ' Each one says why in the table above.' : ''}</p>
                     )}
                     {mode === 'mine' && (
                       <p>
@@ -728,18 +800,15 @@ export default function HomeStudio({
                       </p>
                     )}
                   </div>
-                ) : home && info ? (
+                )}
+                {home ? (
                   <>
                     <div className="home-title">
                       <div>
                         <small data-testid="home-design-source" title={catalogEvidenceFor(home.id).detail}>{home.setting} · {catalogEvidenceFor(home.id).label}</small>
                         <h3>{authoredHomeName(home)}</h3>
                       </div>
-                      {home.exteriorAsset ? <span data-testid="home-facts">{portfolioFacts(home) ?? 'Exterior-only study'}</span> : <span>
-                        {info.beds} beds · {info.baths} baths
-                        <br />
-                        {Math.round(info.heated).toLocaleString()} sf conditioned*
-                      </span>}
+                      <span data-testid="home-facts">{factsLine(home) ?? 'Beds, baths and area not stated'}{home.exteriorAsset ? '' : '*'}</span>
                     </div>
                     <div className="home-tabs">
                       {(home.exteriorAsset ? views.slice(0, 3) : views).map((v) => (
@@ -907,51 +976,27 @@ export default function HomeStudio({
                       </span>
                       <span>{roofHeight(home).toFixed(1)} ft to ridge or parapet</span>
                     </div>
+                    {(!intent || (canPlace && !targetLocked && onApplyConceptMany && row && row.status !== 'no-lot')) && (
                     <section className="home-placement">
-                      <h4>{intent === 'study' ? 'Apply concept study' : intent === 'verified' ? 'Place verified plan' : 'Lot fit diagnostics'}</h4>
+                      <h4>{intent ? 'Use this home on other lots' : 'Lot fit'}</h4>
                       {houses.length ? (
                         <>
-                          <div>
-                            <span className="home-target-name" data-testid="home-concept-target">{selectedHouse ? `On ${targetLabel}` : 'Choose a target lot above'}</span>
-                            {canPlace && intent && onApplyConcept && selectedHouse && (
-                              <button type="button" className="home-primary" data-testid="home-concept-apply" disabled={targetLocked}
-                                onClick={() => homeRevision ? onApplyConcept(home.id, selectedHouse.id, lockHome, intent, homeRevision) : onApplyConcept(home.id, selectedHouse.id, lockHome, intent)}>
-                                Apply {intent === 'study' ? 'concept study ' : 'plan '}to {targetLabel ?? 'this lot'}
-                              </button>
-                            )}
-                            {preview?.house === selectedHouse?.id && onCancelPreview && (
-                              <button type="button" onClick={onCancelPreview}>Cancel preview</button>
-                            )}
-                            {canPlace && current?.placement && (
-                              <>
-                                <button type="button" className={onApplyConcept ? undefined : 'home-primary'}
-                                  aria-pressed={preview?.house === current.placement.house && preview.name === current.placement.name}
-                                  onClick={() => onPreview(current.placement!)}>Preview on site</button>
-                                <button type="button" data-testid="home-concept-preview-3d"
-                                  onClick={() => onPreview(current.placement!, '3d')}>Preview in 3D</button>
-                              </>
-                            )}
-                          </div>
-                          <p aria-live="polite" data-testid="home-concept-reason" data-fit={row?.status ?? ''}>
-                            {current?.placement?.basis ?? current?.reason ?? 'Choose a target lot to see the fit checks.'}
-                          </p>
-                          {canPlace && !targetLocked && intent && selectedHouse && (onApplyConcept || onApplyConceptMany) && (
-                            <label className="home-lock" data-testid="home-concept-lock">
-                              <input type="checkbox" checked={lockHome} onChange={e => setLockHome(e.target.checked)} />
-                              Lock this choice through re-solves
-                            </label>
+                          {!intent && (
+                            <p aria-live="polite" data-testid="home-concept-reason" data-fit={row?.status ?? ''}>
+                              {selectedHouse ? `On ${targetLabel}: ` : ''}{current?.placement?.basis ?? current?.reason ?? 'Choose a target lot to see the fit checks.'}
+                            </p>
                           )}
                           {row && row.status !== 'no-lot' && ((canPlace && !targetLocked && onApplyConceptMany) || (!intent && row.status !== 'fits')) && (
                             <div className="home-compatible">
                               <button type="button" data-testid="home-find-compatible" disabled={checkingLots}
                                 onClick={() => void scanCompatible(home)}>
-                                {checkingLots ? 'Checking neighborhood lots…' : intent ? 'Check compatibility on other lots' : 'Find lots where modeled geometry clears'}
+                                {checkingLots ? 'Checking the other lots…' : 'Find the other lots it fits'}
                               </button>
                               {compatible?.designId === homeKey && (
                                 <div data-testid="home-compatible-lots">
                                   {canPlace && intent && onApplyConceptMany && selectedHouse && chosenCompatible.length > 0 ? (
                                     <fieldset className="home-also" data-testid="home-concept-bulk">
-                                      <legend>{hasGroupScope ? 'Compatible lots in your selection' : 'Additional compatible lots'}</legend>
+                                      <legend>{hasGroupScope ? 'Lots in your selection it fits' : 'Other lots it fits'}</legend>
                                       <button type="button" onClick={() => setAlsoLots(chosenCompatible.map(l => l.id))}>Select all compatible</button>
                                       <button type="button" onClick={() => setAlsoLots([])}>Clear selection</button>
                                       {chosenCompatible.map(l => (
@@ -964,23 +1009,24 @@ export default function HomeStudio({
                                       {selectedCompatible.length > 0 && (
                                         <button type="button" data-testid="home-concept-apply-many"
                                           onClick={() => homeRevision ? onApplyConceptMany(home.id, [selectedHouse.id, ...selectedCompatible], lockHome, intent, homeRevision) : onApplyConceptMany(home.id, [selectedHouse.id, ...selectedCompatible], lockHome, intent)}>
-                                          Apply {intent === 'study' ? 'concept study' : 'plan'} to {selectedCompatible.length + 1} lots
+                                          Apply to {selectedCompatible.length + 1} lots
                                         </button>
                                       )}
                                     </fieldset>
                                   ) : !intent && compatible.lots.length ? compatible.lots.map(l => (
                                     <button key={l.id} type="button" className="home-link" onClick={() => { setHouseId(l.id); onTargetLot?.(l.id); setCompatible(null); }}>{l.name}</button>
-                                  )) : <span>No other unlocked compatible lot was found{hasGroupScope ? ' in your selection' : ''}.</span>}
+                                  )) : <span>It fits no other unlocked lot{hasGroupScope ? ' in your selection' : ''}.</span>}
                                 </div>
                               )}
                             </div>
                           )}
-                          {!intent && <p className="home-fit-hint">{verifiedExist ? 'Use Plans that fit for released placements or choose Concept studies to make a separate schematic design change.' : 'Choose Concept studies to put a home on this lot.'}</p>}
+                          {!intent && <p className="home-fit-hint">To put a home on this lot, go back to the homes that fit it.</p>}
                         </>
                       ) : (
                         <p>This scheme has no detached or attached house footprint to check.</p>
                       )}
                     </section>
+                    )}
                     <footer>
                       * Areas and dimensions come from schematic room zones and include wall allowances.
                       Model renders and diagrams follow the authored design. Inspiration and existing interior images are
@@ -992,6 +1038,46 @@ export default function HomeStudio({
             </>
           )}
         </div>
+        {/* Apply sat at the end of the panel's own scroll, 1,150 px down at 1280 px wide (owner, 12-10: "it feels very
+            clunky"). It stays at the foot of the panel, on show whatever is scrolled. */}
+        {intent && houses.length > 0 && (
+          <div className="home-apply-bar" data-testid="home-apply-bar">
+            <div className="home-apply-what">
+              <strong data-testid="home-concept-target">
+                {!selectedHouse ? 'Choose a lot above' : !home ? `No home to put on ${targetLabel}`
+                  : current?.placement ? `${authoredHomeName(home)} on ${targetLabel}` : `${authoredHomeName(home)} does not fit ${targetLabel}`}
+              </strong>
+              <span aria-live="polite" data-testid="home-concept-reason" data-fit={row?.status ?? ''}>
+                {!selectedHouse ? 'Choose a lot to see the homes that fit it.'
+                  : !home ? 'Nothing in the catalogue fits this lot.'
+                  : !current?.placement ? current?.reason ?? 'This home does not fit the lot.'
+                  : previewing ? 'Shown on the plan as a preview. Nothing changes until you apply it.'
+                  : isCurrent(home) ? `This home is on the lot now (${HOME_STATE_LABEL[currentState].toLowerCase()}).${currentState === 'suggested' ? ' Apply it to make it your choice.' : ''}`
+                  : current.placement.basis}
+              </span>
+            </div>
+            <div className="home-apply-actions">
+              {canPlace && !targetLocked && selectedHouse && (onApplyConcept || onApplyConceptMany) && (
+                <label className="home-lock" data-testid="home-concept-lock" title="Hold this home on the lot through new plans. A plan that cannot keep it says so.">
+                  <input type="checkbox" checked={lockHome} onChange={e => setLockHome(e.target.checked)} />
+                  {' '}Lock this choice
+                </label>
+              )}
+              {previewing && onCancelPreview && <button type="button" onClick={onCancelPreview}>Cancel preview</button>}
+              {canPlace && current?.placement && (
+                <button type="button" data-testid="home-concept-preview-3d" onClick={() => onPreview(current.placement!, '3d')}>Preview in 3D</button>
+              )}
+              {onApplyConcept && (
+                <button type="button" className="home-primary" data-testid="home-concept-apply"
+                  disabled={!canPlace || targetLocked || !selectedHouse || !home}
+                  title={targetLocked ? 'This home is locked. Unlock it before replacing it.' : !canPlace ? 'Select a home that fits this lot' : undefined}
+                  onClick={() => { if (!home || !selectedHouse) return; if (homeRevision) onApplyConcept(home.id, selectedHouse.id, lockHome, intent, homeRevision); else onApplyConcept(home.id, selectedHouse.id, lockHome, intent); }}>
+                  Apply to {targetLabel ?? 'this lot'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

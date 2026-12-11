@@ -35,6 +35,8 @@ Owner, 2026-12-10: "The grading plan should be the basis for the 3D model ground
 align with somethign, we need to fix it. Tht's what should drive the sitework cost in the financials."
 
 - One grading plan per site: street profiles, pads, walks, tie-in slopes, walls, cut and fill.
+- Every project type uses it: multifamily, townhome, court, single-family and street subdivisions (owner, 2026-12-11:
+  "The grading plan should be the ground for all project types - multi, single family, neighborhoods, etc").
 - The 3D ground is that plan. A surface drawn off it (lifted, smoothed, stitched between points) is a defect.
 - Site-work cost comes from that plan and the quantities drawn on it: earthwork, walls, excavation for below-grade
   levels, paving, curb, walks, utilities, disturbed area. An allowance is used only where nothing is drawn, and is

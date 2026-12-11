@@ -42,6 +42,7 @@ export const SceneInspector: React.FC<{ building: SceneBuilding; onClose?: (() =
       </div>
       <dl className="px-3 py-1.5">
         <Row field="id" label="ID" value={b.id} />
+        {b.housing?.state && <Row field="home-state" label="Home" value={b.housing.state} />}
         <Row field="floors" label="Stories" value={d.floors} source={b.floors.authority === 'estimated' ? 'assumed' : undefined} />
         <Row field="footprint" label="Footprint" value={d.footprint} source={b.footprintSqFt ? AUTHORITY_WORD[b.footprintSqFt.authority] : undefined} />
         <Row field="gross" label="Gross area" value={d.gross} source={b.grossSqFt ? AUTHORITY_WORD[b.grossSqFt.authority] : undefined} />

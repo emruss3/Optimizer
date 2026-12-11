@@ -1,6 +1,7 @@
 import React from 'react';
 import type { FeasibilityViolation } from '../../../engine/types';
 import { describeContextFlag } from '../api/plannerContext';
+import { checksCount, type PlanCheck, type PlanChecks } from '../api/planChecks';
 
 const SEVERITY_STYLE: Record<string, string> = {
   error: 'bg-red-50 border-red-200 text-red-800',
@@ -52,7 +53,21 @@ const REGIME_LABELS: Record<string, string> = {
   basis: 'Comparison basis',
 };
 
+/** One check of the plan's list: its name, what was found and what it is held to. */
+const CheckRow: React.FC<{ c: PlanCheck }> = ({ c }) => (
+  <div data-testid="plan-check" data-check={c.id} data-status={c.status}
+    className={c.status === 'fail' ? 'border border-red-200 bg-red-50 rounded px-2.5 py-1.5 text-xs text-red-800' : 'text-xs text-slate-700'}>
+    <span className="font-semibold">{c.label}</span>
+    {c.result ? <span> · {c.result}</span> : null}
+    {c.standard ? <span className={c.status === 'fail' ? 'text-red-700' : 'text-slate-500'}> · {c.standard}</span> : null}
+    {c.detail ? <div className={c.status === 'fail' ? 'mt-0.5 text-red-700' : 'text-slate-500'}>{c.detail}</div> : null}
+  </div>
+);
+
 const FlagsPanel: React.FC<{
+  /** The plan's one list of checks (api/planChecks): its count leads the tab and its failing checks follow, by name
+   *  with their numbers; the passing ones and the ones with no verdict wait behind a count. */
+  checks?: PlanChecks | null;
   violations: FeasibilityViolation[];
   /** Clamp/derivation flags reported by the generator for THIS plan */
   lineageFlags: string[];
@@ -61,11 +76,17 @@ const FlagsPanel: React.FC<{
   proof?: Record<string, unknown> | null;
   /** Dispatcher's regime-comparison receipts (both complete solves). */
   regimeComparison?: Record<string, unknown> | null;
-}> = ({ violations, lineageFlags, rejected, proof, regimeComparison }) => {
+}> = ({ checks = null, violations, lineageFlags, rejected, proof, regimeComparison }) => {
   const attention = lineageFlags.filter(isActionableFlag);
   const notes = lineageFlags.filter(f => !isActionableFlag(f));
+  const listed = checks?.checks ?? [];
+  // a failing violation keeps its own red row just below the count, with its code: it is not listed a second time
+  const violationCodes = new Set(violations.map(v => v.code));
+  const failing = (checks?.failed ?? []).filter(c => !(c.group === 'engine' && violationCodes.has(c.id)));
+  const passing = listed.filter(c => c.status === 'pass');
+  const unsettled = listed.filter(c => c.status === 'none');
   const empty =
-    violations.length === 0 && lineageFlags.length === 0 && !rejected && !proof && !regimeComparison;
+    listed.length === 0 && violations.length === 0 && lineageFlags.length === 0 && !rejected && !proof && !regimeComparison;
   if (empty) {
     return (
       <div className="p-4 text-sm text-gray-500">
@@ -75,6 +96,11 @@ const FlagsPanel: React.FC<{
   }
   return (
     <div className="p-3 space-y-2">
+      {checks && listed.length > 0 && (
+        // the failing check was missing from this tab while the KPI bar counted it (site audit, 12-10: 2400 W Heiman
+        // St listed "1 generator note" under "1 of 14 checks fail"): the list the KPI bar counts is listed here
+        <div data-testid="plan-checks-count" className={`text-xs font-semibold ${checks.failed.length ? 'text-red-700' : 'text-slate-700'}`}>{checksCount(checks)}</div>
+      )}
       {violations.map((v, i) => (
         <div
           key={`v-${i}`}
@@ -84,6 +110,23 @@ const FlagsPanel: React.FC<{
           {v.message}
         </div>
       ))}
+      {checks && listed.length > 0 && (
+        <div data-testid="plan-checks" className="space-y-1.5">
+          {failing.map(c => <CheckRow key={c.id} c={c} />)}
+          {passing.length > 0 && (
+            <details data-testid="plan-checks-pass" className="border border-slate-200 rounded px-2.5 py-1.5 text-xs text-slate-700">
+              <summary className="cursor-pointer select-none font-medium text-slate-600">{passing.length} pass</summary>
+              <div className="mt-1.5 space-y-1">{passing.map(c => <CheckRow key={c.id} c={c} />)}</div>
+            </details>
+          )}
+          {unsettled.length > 0 && (
+            <details data-testid="plan-checks-none" className="border border-slate-200 rounded px-2.5 py-1.5 text-xs text-slate-700">
+              <summary className="cursor-pointer select-none font-medium text-slate-600">{unsettled.length} with no verdict (a measurement, an assumption or not run yet)</summary>
+              <div className="mt-1.5 space-y-1">{unsettled.map(c => <CheckRow key={c.id} c={c} />)}</div>
+            </details>
+          )}
+        </div>
+      )}
       {attention.map(flag => (
         <div key={`f-${flag}`} data-testid="flag-attention" className="border border-amber-200 bg-amber-50 rounded px-2.5 py-1.5 text-xs text-amber-900">
           <span className="font-mono font-semibold uppercase tracking-wide mr-2 text-amber-700">{flag}</span>

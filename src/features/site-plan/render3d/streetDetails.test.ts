@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import type { RenderSlab } from '../ui/renderModel';
-import { approachGeometry, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring } from './streetDetails';
+import { approachGeometry, curbTopOnMesh, cutGround, planCurb, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring } from './streetDetails';
 
 describe('street geometry', () => {
   it('meets the building threshold and the pavement on a slope', () => {
@@ -15,6 +15,34 @@ describe('street geometry', () => {
     const tint = concrete!.getAttribute('groundTint');
     expect(tint.count).toBe(concrete!.getAttribute('position').count);
     expect(Math.min(...tint.array)).toBeLessThan(0.8);
+  });
+
+  it('lays a long apron\'s joints level in gaps of its top on the single mesh, so no top lies over another (no flicker)', () => {
+    const apron = { start: [0, 0] as [number, number], end: [6, 0] as [number, number], width: 3, threshold: 0.1, pavement: 0, kind: 'apron' as const };
+    // the area of every top facing up, by the plan's square foot, and how many of them lie over another within 1/4 in
+    const tops = (g: BufferGeometry | null) => {
+      const out: number[][] = [];
+      if (!g) return out;
+      const p = g.getAttribute('position'), idx = g.getIndex();
+      const n = idx ? idx.count : p.count, at = (k: number) => (idx ? idx.getX(k) : k);
+      for (let t = 0; t < n; t += 3) {
+        const a = at(t), b = at(t + 1), c = at(t + 2);
+        const ux = p.getX(b) - p.getX(a), uy = p.getY(b) - p.getY(a), vx = p.getX(c) - p.getX(a), vy = p.getY(c) - p.getY(a), area = (ux * vy - uy * vx) / 2;
+        if (Math.abs(area) > 1e-9 && Math.abs(p.getZ(a) - p.getZ(b)) < 0.1 && Math.abs(p.getZ(a) - p.getZ(c)) < 0.1) out.push([Math.abs(area), (p.getX(a) + p.getX(b) + p.getX(c)) / 3, (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3]);
+      }
+      return out;
+    };
+    const overlap = (flush: boolean) => {
+      const m = approachGeometry('apron', 'A', apron, 0, () => 0, undefined, undefined, 0, flush);
+      const slab = tops(m.concrete), joint = tops(m.joints);
+      const area = [...slab, ...joint].reduce((s, t) => s + t[0]!, 0);
+      return { joints: joint.length, extra: area - 6 * 3 };
+    };
+    // laid 1/16 in over the top, the joints doubled the slab under them; level in its gaps, the tops add up to the slab
+    expect(overlap(false).extra).toBeGreaterThan(0.05);
+    const flush = overlap(true);
+    expect(flush.joints).toBeGreaterThan(0);
+    expect(Math.abs(flush.extra)).toBeLessThan(1e-6);
   });
 
   it('backs a short house stoop with one real riser and leaves a flush grass edge', () => {
@@ -170,4 +198,17 @@ it('cuts turf over a recessed basin but leaves an elevated pool alone', () => {
   }
   expect(area).toBeCloseTo(375, 4);
   expect(poolBasinCut({ ...pool, polygon: pool.polygon.map(r => r.map(([x, y]) => [x!, y!, 4])) })).toBeNull();
+});
+
+describe('a curb on the single ground mesh', () => {
+  const IN = 0.0254;
+  it('stands 6 in over a court or a drive whatever the ground behind it, and is a street\'s own curb step where the plan has one', () => {
+    // a court's curb: the tie-in behind it stands 7 in or 4 in over the paving, and the curb is 6 in all the same
+    for (const behind of [7, 4, 6.5, 0]) expect((curbTopOnMesh(1, 1 + behind * IN, false) - 1) / IN).toBeCloseTo(6, 6);
+    // a designed street's curb is the plan's step where that is a curb's (6 1/2 in, 7 3/4 in)
+    expect((curbTopOnMesh(1, 1 + 6.5 * IN, true) - 1) / IN).toBeCloseTo(6.5, 6);
+    expect((curbTopOnMesh(1, 1 + 7.75 * IN, true) - 1) / IN).toBeCloseTo(7.75, 6);
+    // and 6 in where the plan's step is no curb's (a 10 in drop behind it, 4 in, none)
+    for (const behind of [10, 4, 0]) expect((curbTopOnMesh(1, 1 + behind * IN, true) - 1) / IN).toBeCloseTo(6, 6);
+  });
 });

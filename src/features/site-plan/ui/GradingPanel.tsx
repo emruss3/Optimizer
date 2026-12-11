@@ -7,10 +7,23 @@ import { extent } from '../render3d/extent';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GradingReport } from '../render3d/gradingReport';
 import { contourSegments, gradingOverlay } from '../render3d/gradingOverlay';
+import { checkLine, sectionVerdict, type PlanChecks } from '../api/planChecks';
+import { DRIVE_LIMIT_PCT, driveOverLimit } from '../render3d/driveLimit';
 
 export { contourSegments };
 
 export type GradingState = { status: 'idle' | 'loading' } | { status: 'error'; reason: string } | { status: 'done'; report: GradingReport };
+
+/** The plan's failing checks, under a view's own checks header: a header that reads "all pass" of its own checks does
+ *  not hide a failure of the plan (site audit, 12-10: "Design checks · all pass" beside "1 of 14 checks fail"). */
+export function PlanFailingChecks({ checks, testid }: { checks: ReturnType<typeof sectionVerdict>['plan']; testid: string }) {
+  if (!checks.length) return null;
+  return (
+    <p className="mb-2 rounded border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-800" data-testid={testid}>
+      <span className="font-semibold">Failing on this plan: </span>{checks.map(checkLine).join('; ')}.
+    </p>
+  );
+}
 
 const FT = 0.3048;
 // cut in reds, fill in blues, by depth in feet
@@ -236,16 +249,23 @@ export interface GradingSheet {
   /** the plan revision the 2D plan, the 3D model and the pro forma all read */
   revision?: string | null;
   pricingBasis?: string | null;
+  /** the site's acreage as the header states it, with its name ("13.18 ac mapped"); the report's own parcel-ring
+   *  area is used when it is not given */
+  acres?: string | null;
 }
 
-export function GradingPanel({ state, wide = false, sheet }: { state: GradingState; wide?: boolean; sheet?: GradingSheet }) {
+export function GradingPanel({ state, wide = false, sheet, planChecks = null }: { state: GradingState; wide?: boolean; sheet?: GradingSheet;
+  /** the plan's one list of checks (api/planChecks): what the header over these design checks may say */
+  planChecks?: PlanChecks | null }) {
   const [drive, setDrive] = useState<string | null>(null);
   const [mode, setMode] = useState<'plan' | 'cutfill'>('plan');
   if (state.status === 'error') return <p className="p-3 text-sm text-amber-800" data-testid="grading-error">The grading could not be measured: {state.reason}</p>;
   if (state.status !== 'done') return <p className="p-3 text-sm text-slate-600" data-testid="grading-loading">Measuring the grading…</p>;
   const r = state.report;
   const ew = r.earthwork;
-  const failed = r.checks.filter(c => !c.pass && !c.notEvaluated);
+  // "all pass" is said of the grading checks alone, and not on a plan no street reaches (the header read "Design
+  // checks · all pass" beside "1 of 14 checks fail" on 2400 W Heiman St: site audit, 12-10)
+  const verdict = sectionVerdict(r.checks, 'grading', planChecks);
   const tallest = r.wallGroups.reduce((m, w) => Math.max(m, w.height_ft), 0);
   const net = ew.netCy === 0 ? 'Balanced' : ew.netCy > 0 ? `${num(ew.netCy)} CY import` : `${num(-ew.netCy)} CY export`;
   // one row per lot: its pad and its driveway
@@ -255,12 +275,15 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
     .sort((a, b) => (a.lot ?? 1e9) - (b.lot ?? 1e9));
   const unmatchedDrives = r.drives.filter(d => { const n = lotOf(d.id); return n == null || !r.pads.some(p => lotOf(p.id) === n); });
   const shownDrive = r.drives.find(d => d.id === drive) ?? r.drives.slice().sort((a, b) => b.maxGradePct - a.maxGradePct)[0];
-  const driveLimit = 12.5;
+  const siteAcresText = sheet?.acres ?? (r.site ? `${r.site.acres} ac` : '');
   const tiles: Array<[string, string, string | undefined]> = [
     ['Cut', `${num(ew.cutCy)} CY`, undefined],
     ['Fill', `${num(ew.fillCy)} CY`, undefined],
     ['Net', net, undefined],
-    ['Disturbed', `${ew.disturbedAcres} ac`, r.site ? `of ${r.site.acres} ac site` : undefined],
+    // on the property, never more than the site; what is graded past the line is said beside it, not added to it
+    ['Disturbed', `${r.site ? r.site.onsiteAcres : ew.disturbedAcres} ac`, r.site ? [`on the property, of ${siteAcresText}`,
+      r.site.rightOfWayAcres > 0 ? `${r.site.rightOfWayAcres} ac in the street right-of-way` : null,
+      r.site.offsiteAcres > 0 ? `${r.site.offsiteAcres} ac off the property` : null].filter(Boolean).join(' · ') : undefined],
     ['Retaining walls', String(r.wallGroups.length), r.wallGroups.length ? `tallest ${tallest} ft` : undefined],
     ['Earthwork cost', money(r.costs.earthwork), r.costs.earthwork == null ? 'no quantity-based price applied' : ew.fillCy > ew.cutCy ? 'cut + imported fill' : ew.cutCy > ew.fillCy ? 'cut + export loads' : 'cut, balanced'],
   ];
@@ -270,7 +293,7 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Grading and earthwork</div>
           <h2 className="text-lg font-semibold text-slate-900">{sheet?.address ?? 'Current plan'}</h2>
-          <div className="text-xs text-slate-500">{[sheet?.zoning, r.site ? `${r.site.acres} ac` : null, sheet?.revision ? `Revision ${sheet.revision}` : null].filter(Boolean).join(' · ')}</div>
+          <div className="text-xs text-slate-500">{[sheet?.zoning, r.site || sheet?.acres ? siteAcresText : null, sheet?.revision ? `Revision ${sheet.revision}` : null].filter(Boolean).join(' · ')}</div>
         </div>
         <div className="text-right">
           <span className="inline-block rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800">Concept · not for construction</span>
@@ -333,7 +356,8 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
                 : <>The cut and fill balance on the site.</>}</p>
             <p className="mt-1 text-[11px] text-slate-500">Net is fill less cut: positive is soil brought in. Site cut and fill use a {ew.cellFt}-ft grid. The modeled frontage tie is not a surveyed right-of-way or permission to grade outside the parcel.</p>
           </Section>
-          <Section title={`Design checks · ${failed.length ? `${failed.length} to review` : 'all pass'}`}>
+          <Section title={`Design checks · ${verdict.text}`} testid="grading-checks-section">
+            <PlanFailingChecks checks={verdict.plan} testid="grading-plan-fails" />
             <table className="w-full text-xs" data-testid="grading-checks"><thead><tr><th className={th}>Status</th><th className={th}>Check</th><th className={th}>Result</th><th className={th}>Standard</th></tr></thead><tbody>
               {r.checks.map(c => (
                 <tr key={c.id} className="border-t border-slate-100 align-top" data-check={c.id} data-pass={c.notEvaluated ? undefined : c.pass ? 'true' : 'false'}>
@@ -367,13 +391,13 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
                     <td className={td}>{lot ?? '—'}</td><td className="py-1.5 pr-3">{p.label}</td><td className={td}>{p.modelFt} ft</td>
                     <td className={td}>{p.existingLowFt}–{p.existingHighFt} ft</td><td className={td}>{p.cutFt} ft</td><td className={td}>{p.fillFt} ft</td>
                     <td className={td}>{d ? `${d.lengthFt} ft · ${d.riseFt > 0 ? '+' : ''}${d.riseFt} ft` : '—'}</td>
-                    <td className={`${td} ${d && d.maxGradePct > driveLimit ? 'font-semibold text-red-700' : ''}`}>{d ? `${d.maxGradePct}%` : '—'}</td>
+                    <td className={`${td} ${d && driveOverLimit(d.maxGradePct) ? 'font-semibold text-red-700' : ''}`}>{d ? `${d.maxGradePct}%` : '—'}</td>
                   </tr>
                 ))}
                 {unmatchedDrives.map(d => (
                   <tr key={d.id} className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${shownDrive?.id === d.id ? 'bg-blue-50' : ''}`} onClick={() => setDrive(d.id)}>
                     <td className={td}>—</td><td className="py-1.5 pr-3">{d.label}</td><td className={td} colSpan={4}>—</td>
-                    <td className={td}>{d.lengthFt} ft · {d.riseFt > 0 ? '+' : ''}{d.riseFt} ft</td><td className={`${td} ${d.maxGradePct > driveLimit ? 'font-semibold text-red-700' : ''}`}>{d.maxGradePct}%</td>
+                    <td className={td}>{d.lengthFt} ft · {d.riseFt > 0 ? '+' : ''}{d.riseFt} ft</td><td className={`${td} ${driveOverLimit(d.maxGradePct) ? 'font-semibold text-red-700' : ''}`}>{d.maxGradePct}%</td>
                   </tr>
                 ))}
               </tbody></table>
@@ -382,7 +406,7 @@ export function GradingPanel({ state, wide = false, sheet }: { state: GradingSta
               <div>
                 <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Driveway profile{lotOf(shownDrive.id) != null ? ` · lot ${lotOf(shownDrive.id)}` : ''}</div>
                 <DriveProfileChart stations={shownDrive.stations} />
-                <div className="mt-1 text-[11px] text-slate-500">Existing ground dashed, finished solid · steepest {shownDrive.maxGradePct}% (12% concept benchmark).
+                <div className="mt-1 text-[11px] text-slate-500">Existing ground dashed, finished solid · steepest {shownDrive.maxGradePct}% ({DRIVE_LIMIT_PCT}% limit).
                   {shownDrive.basis === 'mapped-frontage' && shownDrive.worstFromFt != null ? ` Steepest sampled centerline interval ${shownDrive.worstFromFt}–${shownDrive.worstToFt} ft from the street. Not a verified vehicle or pedestrian route.` : ' Interior axis only. The complete turn-by-turn approach is not traced.'}</div>
               </div>
             )}

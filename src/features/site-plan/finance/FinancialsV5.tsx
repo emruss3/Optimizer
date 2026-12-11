@@ -8,6 +8,7 @@ import { conditionalPricing, type PlanFeasibility } from '../api/planFeasibility
 import React, { useEffect, useMemo, useState } from 'react';
 import { RotateCcw, Download, Save } from 'lucide-react';
 import type { FinancialsResult } from '../api/planFinancials';
+import { garagePricing } from '../api/parkingRecord';
 import { fetchProformaSources, type SourcesState } from './sources';
 import { buildBasis, caseValues, compRecommendations, editedBasis, programEditCount, CASES, type CaseName, type FinanceBasis, type InputSpec, type InputUnit, type ProgramEdits } from './inputs';
 import { runModel, byYear, residualLand, sensitivity, UNIT_TYPES, UNIT_LABEL, FIXED_OPEX_KEYS, type UnitType, type ModelKey, type ModelResult, type ModelValues, type MonthRow, type WaterfallRow } from './devModel';
@@ -60,6 +61,10 @@ export const FinancialsV5: React.FC<{
   gsf?: number | null;
   stories?: number | null;
   stalls?: number | null;
+  /** The plan's home count and why the plates draw fewer. Appended to the Excel units note; the unit count is not lowered. */
+  plateNote?: string | null;
+  /** the garage levels the plan draws (stalls and floor area each): the tab says which the pro forma does not price (NUM-9) */
+  garageLevels?: ReadonlyArray<{ label: string; drawn: number; sqFt?: number | null }> | null;
   planLine?: string | null;
   feasibility?: PlanFeasibility;
   planKey?: string | null;
@@ -78,7 +83,7 @@ export const FinancialsV5: React.FC<{
   /** the selected view, kept by the workspace so it survives pricing */
   tab?: SubTab;
   onTab?: (t: SubTab) => void;
-}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, fittedMix, gsf, stories, stalls, planLine, feasibility, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
+}> = ({ fin, ogcFid, address, zoning, acres, drawnUnits, fittedMix, gsf, stories, stalls, plateNote = null, garageLevels = null, planLine, feasibility, planKey, onReprice, onNewRelease, initialSources, ...ctl }) => {
   const [srcInner, setSrc] = useState<SourcesState>(initialSources ?? { status: 'idle' });
   const src = ctl.sources ?? srcInner;
   const [tabInner, setTabInner] = useState<SubTab>('Summary');
@@ -99,7 +104,8 @@ export const FinancialsV5: React.FC<{
     return () => { live = false; };
   }, [ogcFid, initialSources, ctl.sources ? 1 : 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null, fittedMix }) : null), [src, fin, drawnUnits, fittedMix, gsf, stories, stalls, acres]);
+  const garageNote = garagePricing(garageLevels, fin?.budget)?.note ?? null;
+  const planBasis = useMemo<FinanceBasis | null>(() => (src.status === 'done' && fin ? buildBasis({ fin, src: src.data, drawnUnits: drawnUnits ?? null, gsf: gsf ?? null, stories: stories ?? null, stalls: stalls ?? null, siteAcres: acres ?? null, fittedMix, plateNote }) : null), [src, fin, drawnUnits, fittedMix, gsf, stories, stalls, acres, plateNote]);
   // every figure below reads the program as edited here; the plan's program stays the source a reset returns to
   const basis = useMemo(() => ctl.selected?.basis ?? (planBasis ? editedBasis(planBasis, overrides.program) : null), [planBasis, overrides.program, ctl.selected]);
   const values = useMemo(() => ctl.selected?.cases[current] ?? (basis ? caseValues(basis, current, overrides) : null), [basis, current, overrides, ctl.selected]);
@@ -210,6 +216,8 @@ export const FinancialsV5: React.FC<{
         <span className="ml-auto text-gray-600">{overrideCount ? `${overrideCount} input${overrideCount === 1 ? '' : 's'} edited in ${current}` : 'All inputs from their sources'}</span>
         {onReprice && <button type="button" onClick={onReprice} className="text-blue-700 hover:underline">Re-read the plan</button>}
       </div>
+
+      {garageNote && <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-[13.5px] text-amber-900" role="note" data-testid="fin5-garage-unpriced">{garageNote}</p>}
 
       <div role="tablist" aria-label="Financials views" className="flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-gray-200">
         {SUBTABS.map(t => (

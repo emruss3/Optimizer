@@ -12,7 +12,7 @@ sys.path.insert(0,str(PROFILE))
 from intake import compile_trace
 from interior import slab_mesh, walls_pieces
 from facade_math import sash_layout, rake_height
-from fitout import axes, basin_rects, components, cutouts, to_local, to_world
+from fitout import axes, basin_rects, components, cutouts, peninsula_outline, shower_outline, to_local, to_world
 
 
 def read(key):
@@ -24,6 +24,45 @@ def compile_profile(p):
 
 
 class ReviewedInteriorTests(unittest.TestCase):
+    def test_source_shapes_are_not_rectangular_fixture_symbols(self):
+        profile=read('molene')
+        main,upper=compile_profile(profile)['interior']['floors']
+        kitchen={x['id']:x for x in main['fixtures']}
+        bath={x['id']:x for x in upper['fixtures']}
+        peninsula=kitchen['m-kitchen-peninsula']; shower=bath['m-primary-shower']
+        self.assertEqual(len([x for x in kitchen.values() if x['type']=='stool']),3)
+        self.assertGreater(len(peninsula_outline(peninsula)),8)
+        pan=shower_outline(shower)
+        self.assertEqual(len(pan),5)
+        self.assertNotEqual(pan[0][0],pan[-1][0])
+        self.assertNotEqual(pan[0][1],pan[-1][1])
+        self.assertIn('diagonal-glass-door',{key for key,_,_ in components(shower,bath)})
+        self.assertIn('curved-worktop',{key for key,_,_ in components(peninsula,kitchen)})
+        self.assertEqual(main['reviewViews'][0]['room'],'kitchen')
+        self.assertEqual(upper['reviewViews'][0]['room'],'m-primary-bath')
+        profile['interior']['floors'][0]['fixtureDetails']['m-kitchen-sink']['host']='m-kitchen-peninsula'
+        with self.assertRaisesRegex(ValueError,'Curved worktop with unreviewed cutout'):
+            compile_profile(profile)
+
+    def test_detail_view_must_reference_real_room(self):
+        p=read('93162el')
+        p['interior']['floors'][0]['reviewViews'][0][1]='fictitious'
+        with self.assertRaisesRegex(ValueError,'Invalid interior detail camera'):
+            compile_profile(p)
+
+    def test_laundry_sink_is_a_separate_supported_source_fixture(self):
+        model=compile_profile(read('93162el'))
+        main=model['interior']['floors'][0]
+        by_id={f['id']:f for f in main['fixtures']}
+        fixture=by_id['ad-mud-utility-sink']
+        self.assertEqual(fixture['room'],'ad-mud')
+        self.assertEqual(fixture['ifcClass'],'IfcSanitaryTerminal')
+        self.assertNotIn('host',fixture)
+        self.assertLess(by_id['ad-washer']['rect'][2],by_id['ad-dryer']['rect'][0])
+        self.assertLess(by_id['ad-dryer']['rect'][2],fixture['rect'][0])
+        names={n for n,_,_ in components(fixture,by_id)}
+        self.assertTrue({'utility-leg-0','utility-leg-3','basin-0','drain-0'}<=names)
+
     def test_source_joinery_preserves_individual_sash_layout_and_arch(self):
         molene=compile_profile(read('molene'))
         ad=compile_profile(read('93162el'))

@@ -14,6 +14,8 @@
  * Unknown is not zero: a count nobody checked is left out, never printed as 0.
  */
 import type { Element, SiteMetrics } from '../../../engine/types';
+import { garageLevelsLine, type GarageLevelStalls } from '../api/parkingRecord';
+import { requiredByCode } from '../api/parkingRequired';
 
 export interface ParkingCounts {
   drawn: number | null;
@@ -25,6 +27,10 @@ export interface ParkingCounts {
   /** stalls inside a parking structure (podium or wrap garage), not drawn as bays */
   structured: number | null;
   required: number | null;
+  /** the code basis of the requirement, when the plan names it ("Urban Zoning Overlay: no minimum"): 0 is then a requirement */
+  requiredBasis?: string | null;
+  /** stalls laid out on each garage level the app draws (api/parkingRecord) */
+  garageLevels?: GarageLevelStalls[] | null;
   /** false when the requirement was not evaluated for this sketch */
   requiredEvaluated: boolean;
   /**
@@ -53,7 +59,9 @@ export function parkingCounts(m: SiteMetrics | null | undefined): ParkingCounts 
     fitted: num(m?.stallsFitted),
     ...(m?.stallsEligibleSurface !== undefined ? { eligibleSurface: m.stallsEligibleSurface } : {}),
     structured,
-    required: num(m?.stallsRequired) && (m?.stallsRequired as number) > 0 ? num(m?.stallsRequired) : null,
+    required: requiredByCode(m),
+    requiredBasis: requiredByCode(m) != null ? (m?.parkingRequiredBasis ?? null) : null,
+    garageLevels: m?.garageLevelStalls?.length ? m.garageLevelStalls : null,
     requiredEvaluated: m?.parkingStatus !== 'not_evaluated',
     modeled,
     schematicClaim,
@@ -95,12 +103,17 @@ export function parkingCountsDisagree(c: ParkingCounts): boolean {
 /** The supply figures, each with its name: "150 drawn · 64 in the engine summary · 0 reachable from the street". */
 export function parkingSupplyParts(c: ParkingCounts): string[] {
   const parts: string[] = [];
-  if (c.structured != null) parts.push(`${c.structured.toLocaleString()} in a garage (structured parking)`);
+  if (c.structured != null && c.garageLevels) parts.push(`${c.structured.toLocaleString()} drawn in the garage (${garageLevelsLine(c.garageLevels)})`);
+  else if (c.structured != null) parts.push(`${c.structured.toLocaleString()} in a garage (structured parking)`);
   if (c.drawn != null) parts.push(`${c.drawn.toLocaleString()} drawn`);
   if (c.reported != null && c.reported !== c.drawn && c.reported !== c.structured) {
     parts.push(`${c.reported.toLocaleString()} in the engine summary`);
   }
-  if (c.modeled != null && c.modeled !== c.structured && c.modeled !== c.reported && c.modeled !== c.drawn) {
+  const inventory = c.structured != null ? c.structured + (c.drawn ?? 0) : c.drawn;
+  if (c.modeled != null && c.garageLevels && inventory != null && c.modeled !== inventory) {
+    const d = c.modeled - inventory;
+    parts.push(`the engine modeled ${c.modeled.toLocaleString()}, ${Math.abs(d).toLocaleString()} ${d > 0 ? 'more' : 'fewer'} than drawn`);
+  } else if (c.modeled != null && !c.garageLevels && c.modeled !== c.structured && c.modeled !== c.reported && c.modeled !== c.drawn) {
     parts.push(`${c.modeled.toLocaleString()} modeled (not drawn as supply)`);
   }
   if (c.schematicClaim != null) {
@@ -117,10 +130,21 @@ export function parkingSupplyParts(c: ParkingCounts): string[] {
   return parts;
 }
 
+/** "0 required by code (Urban Zoning Overlay: no minimum (Metro 2022))", "92 required"; null when unknown. */
+export function requiredText(c: Pick<ParkingCounts, 'required' | 'requiredBasis'>): string | null {
+  if (c.required == null) return null;
+  return `${c.required.toLocaleString()} required${c.requiredBasis ? ` by code (${c.requiredBasis})` : ''}`;
+}
+
+/** The stalls the plan draws: surface bays plus garage levels (or the engine's summary when nothing is drawn). */
+export function parkingDrawnTotal(c: ParkingCounts): number | null {
+  return (c.structured != null ? c.structured + (c.drawn ?? 0) : c.drawn) ?? (c.schematicClaim == null && c.modeled == null ? c.reported : null);
+}
+
 /** Supply and requirement in one line. */
 export function parkingCountsLine(c: ParkingCounts): string | null {
   const parts = parkingSupplyParts(c);
-  if (c.required != null) parts.push(`${c.required.toLocaleString()} required`);
+  if (c.required != null) parts.push(requiredText(c)!);
   else if (!c.requiredEvaluated) parts.push('requirement not evaluated');
   return parts.length ? parts.join(' · ') : null;
 }
@@ -154,4 +178,34 @@ export function parkingStallsUntraced(elements: Element[], m: SiteMetrics | null
   const c = parkingCounts(m);
   const supply = c.structured != null ? c.structured + (c.drawn ?? 0) : c.drawn ?? c.reported;
   return supply != null && supply > 0 ? supply : null;
+}
+
+/**
+ * The "Parking stalls" fact in the workspace dock and Concept fit: stalls drawn against the stalls required by code,
+ * with what they are (garage, per home, the basis of a 0). Null when the plan counts no stalls.
+ */
+export function parkingFact(m: SiteMetrics | null | undefined, units: number | null | undefined) {
+  const pk = parkingCounts(m);
+  const n = (v: number) => Math.round(v).toLocaleString();
+  // drawn: surface bays and garage levels together (NUM-9)
+  const stalls = parkingDrawnTotal(pk) ?? pk.reported;
+  if (stalls == null) return null;
+  return {
+    label: 'Parking stalls' as const, value: n(stalls),
+    max: pk.required != null ? n(pk.required) : null, maxLabel: 'required' as const,
+    pct: pk.required ? (stalls / pk.required) * 100 : null,
+    detail: [
+      pk.structured != null ? (pk.garageLevels ? `${pk.drawn ? `${n(pk.structured)} ` : ''}in the garage (${garageLevelsLine(pk.garageLevels)})` : pk.drawn ? `${n(pk.structured)} in a garage` : 'in a garage') : null,
+      units ? `${(stalls / units).toFixed(2)} per home` : null,
+      pk.required === 0 && pk.requiredBasis ? `none required: ${pk.requiredBasis}` : null,
+    ].filter(Boolean).join(' · ') || null,
+  };
+}
+
+/** The Results tab's "Stalls" line: drawn over required by code; null when neither is known. */
+export function stallsOverRequired(m: SiteMetrics | null | undefined): string | null {
+  const c = parkingCounts(m);
+  const drawn = parkingDrawnTotal(c) ?? (typeof m?.stallsProvided === 'number' ? m.stallsProvided : null);
+  if (drawn == null && c.required == null) return null;
+  return `${drawn ?? '—'} / ${c.required ?? '—'}`;
 }

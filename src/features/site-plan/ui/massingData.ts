@@ -58,6 +58,10 @@ export interface MassingPolygon {
   structured?: true;
   detached?: boolean;
   siteSurface?: boolean;
+  /** One townhome: a home with its own services, whether or not a design is chosen for it. */
+  townhome?: true;
+  /** A street or alley taken from the map (a `road` element): it is there already, not part of the plan's site work. */
+  mappedRoad?: true;
   /** The plan element's type, for a view that chooses its own materials. */
   kind?: string;
   /** An allocated stormwater surface, not a surveyed basin section or waterline. */
@@ -293,6 +297,8 @@ export function buildMassingData(
       building: el.type === 'building',
       ...(outlineOnly || isProvisionalPad(el) || (el.type === 'building' && buildingUse(el) === 'amenity' && propertiesOutdoor(el)) ? { siteSurface: true } : {}),
       ...(detached ? { detached: true } : {}),
+      ...(el.type === 'building' && buildingUse(el) === 'townhome' ? { townhome: true as const } : {}),
+      ...(el.type === 'road' ? { mappedRoad: true as const } : {}),
       kind: isModeledWalk(el) ? 'walk' : (stormwaterRole || properties.kind === 'pond') ? 'pond' : pavementKind(el) ?? el.type,
       ...(isMappedAlley(el) ? { mappedAlley: true, ...(/paver/i.test(String((el.properties as { surface?: unknown }).surface ?? '')) ? { alleyPavers: true } : {}) } : {}),
       ...(stormwaterRole ? { stormwaterRole } : {}),

@@ -11,9 +11,10 @@ const stockWithoutElevations: HomeDesign = {
   setting: 'Buildable stock',
 };
 
-/** Elevations can be reviewed in the unfiltered library. */
+/** Elevations can be reviewed in the unfiltered library, behind "Browse all plans". */
 function openConceptElevations() {
-  fireEvent.click(screen.getByRole('tab', { name: /Plan library/ }));
+  fireEvent.click(screen.getByTestId('home-browse-all'));
+  expect(screen.getByRole('tab', { name: /Plan library/ }).getAttribute('aria-selected')).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: 'Elevations' }));
 }
 
@@ -94,7 +95,7 @@ describe('HomeStudio Elevations — photoreal vs diagram', () => {
 it('defaults to the placement model, offers both faces, and reports missing interiors', () => {
   const cottage = HOME_DESIGNS.find(h => h.id === 'tn-west-heiman-a-presentation-v1')!;
   render(<HomeStudio elements={[]} designs={[cottage]} stockPlans={[]} onClose={() => undefined} onPreview={() => undefined} />);
-  fireEvent.click(screen.getByTestId('home-tab-library'));
+  fireEvent.click(screen.getByTestId('home-browse-all'));
   const src = () => screen.getByTestId('home-exterior-model').querySelector('img')?.getAttribute('src');
   expect(src()).toContain('model-v1/tn-west-heiman-a-presentation-v1-front.webp');
   fireEvent.click(screen.getByRole('button', { name: 'Rear' }));

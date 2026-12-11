@@ -10,6 +10,7 @@
  */
 import { engineLong, isStatementTimeout } from './engineLong';
 import { engineRpc, ENGINE_BUSY_CODE, ENGINE_BUSY_MESSAGE } from './engineGate';
+import type { MfReworkToFit } from './reworkToFit';
 import type { Element, SiteMetrics } from '../../../engine/types';
 import type { LineString, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import { generateUnitMixForCount, UNIT_TYPE_DEFS, PARKING_RATIO_DEFAULTS, type UnitMixEntry } from '../../../engine/model';
@@ -18,10 +19,12 @@ import { clipPolysToObstacles, unionPolys } from '../../../engine/validatePlan';
 import { geom2274To4326 } from '../../../utils/tnStatePlane';
 import { feature4326To3857 } from '../../../utils/reproject';
 import { supabase } from '../../../lib/supabase';
+import { hasSession } from '../../../lib/authSession';
 import { toCanvasPolygon } from './generateSfPlan';
 import polygonClipping from 'polygon-clipping';
 import { isOutdoorAmenityName, outdoorAmenityKind } from '../scene/outdoorAmenity';
 import { expandLargePoolDeck } from './largePoolDeck';
+import { garageLevelStalls, withGarageLayout } from './parkingRecord';
 import {
   attachParkingFacilityToElements,
   metricsFromParkingFacility,
@@ -29,6 +32,7 @@ import {
   type ParkingFacility,
 } from './parkingFacility';
 import { isEntryRouteKind } from '../scene/entryRoute';
+import { mfCountLimitsOf, type MfCountLimits, type MfCountLimitsRaw } from './countLimits';
 import {
   anchorSiteEntry,
   curbSpurPolygon,
@@ -204,6 +208,8 @@ export interface MfPlanResponse {
   unit_program_feedback?: {
     units?: number | null; units_generator?: number | null; binding?: string | null;
     unit_mix?: Record<string, number> | null; by_type?: Record<string, { net_sf?: number | null; rent_month?: number | null }> | null;
+    /** what limits the count and what it costs; the engine puts it in `metrics.unit_program.limits` (api/countLimits) */
+    limits?: MfCountLimitsRaw | null;
   } | null;
   parcel_ogc_fid?: number;
   typology?: string;
@@ -232,6 +238,8 @@ export interface MfPlanResponse {
   amenity?: MfAmenity[];
   metrics?: Record<string, number | string | null>;
   flags?: unknown;
+  /** The engine's redraw of the buildings until their floors hold the planned homes, or why it did not run (api/reworkToFit) */
+  rework_to_fit?: MfReworkToFit | null;
   /** Degenerate-generation message (e.g. envelope too shallow) */
   generation?: string;
   error?: string;
@@ -276,6 +284,8 @@ export function mfPlanToElements(resp: MfPlanResponse): {
   metrics: SiteMetrics | null;
   basis: string | null;
   flags: string[];
+  /** what limits the home count and what it costs, as the engine's unit program reports it */
+  limits: MfCountLimits | null;
 } {
   const now = new Date().toISOString();
   const elements: Element[] = [];
@@ -464,6 +474,7 @@ export function mfPlanToElements(resp: MfPlanResponse): {
         ...(summaryDisagrees ? ['parking_summary_disagrees'] : []),
       ]),
     ],
+    limits: mfCountLimitsOf(resp),
   };
 }
 
@@ -524,6 +535,10 @@ export interface SeedFamilyParking extends SeedGarageDetails {
   pct_of_max_need?: number | null;
   stalls_required_at_placed?: number | null;
   stalls_target_at_max?: number | null;
+  /** The code basis of stalls_required, e.g. "Urban Zoning Overlay: no minimum (Metro 2022)". */
+  legal_basis?: string | null;
+  /** The market ratio's stalls where the code asks for fewer (never a requirement). */
+  market_target?: number | null;
   /** 2026-10-07 wrap: the garage under the deck — its footprint, levels and
    *  stalls; the surface `bays` are the visitor strip only. */
   garage?: SeedFamilyGarage | null;
@@ -1014,7 +1029,7 @@ export function seedFamilyPlanToElements(
     /** Mapped street-frontage polylines in the plan frame (EPSG:3857). */
     frontageLines?: number[][][] | null;
   } = {}
-): { elements: Element[]; metrics: SiteMetrics | null; basis: string | null; flags: string[]; parkingFacility: ParkingFacility | null } {
+): { elements: Element[]; metrics: SiteMetrics | null; basis: string | null; flags: string[]; parkingFacility: ParkingFacility | null; limits: MfCountLimits | null } {
   const prefix = opts.idPrefix ?? 'mfgen';
   const now = new Date().toISOString();
   const meta = { createdAt: now, updatedAt: now, source: 'ai-generated' as const };
@@ -1660,6 +1675,12 @@ export function seedFamilyPlanToElements(
         // requirement for one house: unknown, not zero (1289 Currey Rd read
         // "0 / 0" in the strip under a table that said 2, 2026-11-09).
         stallsRequired: opts.house ? undefined : (stallsRequired ?? undefined),
+        // a requirement of 0 is a requirement when the code says why (the Urban Zoning Overlay requires none, NUM-9)
+        ...(!opts.house && stallsRequired != null && typeof resp.parking?.legal_basis === 'string' && resp.parking.legal_basis.trim()
+          // the code's part only: "Urban Zoning Overlay: no minimum (Metro 2022); stalls toward market ratio 1.388" names
+          // the market ratio after the semicolon, which is a target, not the basis of a requirement
+          ? { parkingRequiredBasis: resp.parking.legal_basis.split(';')[0]!.trim() } : {}),
+        ...(num(resp.parking?.market_target) != null ? { parkingMarketTarget: num(resp.parking?.market_target)! } : {}),
         stallsDrawn: stallsDrawn ?? undefined,
         stallsReported: ((structured && !summaryDisagrees && !(mixed && layoutCount == null)) || operableClientGarage || (schematicGarage && !authoritativeGarage))
           ? undefined
@@ -1702,8 +1723,19 @@ export function seedFamilyPlanToElements(
     : (synthesizedRing ? 'synthesized' as const : 'none' as const);
   const planRevision = opts.planRevision
     ?? `${resp.generator_version ?? 'mf'}:${resp.parcel_ogc_fid ?? ''}:${resp.seed ?? ''}`;
+  // the garage plate the app builds under a podium is laid out stall by stall on each level (the Building stack's garage
+  // plans), with its routes traced from the curb: those stalls are the plan's parking, counted as drawn, with the
+  // engine's count kept as modeled (NUM-9). An engine-drawn garage keeps the engine's own count. Laid out before the
+  // facility record, so the record and the metrics say the same thing about the plate.
+  const garageLevels = metrics && operableClientGarage && !authoritativeGarage && !opts.house
+    ? garageLevelStalls(elements, { parcelRing, parcelRingSource, frontageLines: frontageLines.length ? frontageLines : null })
+    : null;
+  const recordMetrics = metrics && garageLevels?.length ? withGarageLayout(metrics, garageLevels) : metrics;
+  // the record attached to the garage is the same connected layout the garage levels were counted from, so the plan
+  // carries one stall count (NUM-9: the default layout's record said 68 placed beside the levels' 353)
   const parkingFacility = parkingFacilityFromElements(elements, {
-    metrics,
+    ...(garageLevels?.length ? { layout: 'connected' as const } : {}),
+    metrics: recordMetrics,
     parcelRing,
     parcelRingSource,
     planRevision,
@@ -1711,7 +1743,11 @@ export function seedFamilyPlanToElements(
     frontageLines: frontageLines.length ? frontageLines : null,
   });
   const outElements = attachParkingFacilityToElements(elements, parkingFacility);
-  const outMetrics = metricsFromParkingFacility(metrics, parkingFacility);
+  const facilityMetrics = metricsFromParkingFacility(recordMetrics, parkingFacility);
+  // the facility record clears a client plate's reachable count; the garage layout traced its own routes
+  const outMetrics = facilityMetrics && recordMetrics?.stallsReachable != null && garageLevels?.length
+    ? { ...facilityMetrics, stallsReachable: recordMetrics.stallsReachable }
+    : facilityMetrics;
   if (parkingFacility?.schematic) {
     flags.push('parking_facility_schematic');
   } else if (parkingFacility && parkingFacility.counts.placed != null && parkingFacility.counts.placed > 0) {
@@ -1729,6 +1765,7 @@ export function seedFamilyPlanToElements(
     basis: resp.plan_basis ?? null,
     flags,
     parkingFacility,
+    limits: mfCountLimitsOf(resp),
   };
 }
 
@@ -2086,13 +2123,21 @@ export async function readMfCandidateArchive(ogcFid: number, candidate: MfCandid
     &&plan.generator_version===candidate.generatorVersion ? plan : null;
 }
 
-/** Enrich candidates with their local-sales margin so the rail can rank. */
+/**
+ * How many schemes the rail prices, however long the saved list is (CAP-4 step 2).
+ * The list arrives newest first and the rail shows those first, so this is the
+ * rows on screen. The rest stay unpriced until a shorter list would include them.
+ */
+export const SCHEMES_MONEY_LIMIT = 4;
+
+/** Enrich the schemes on screen with their local-sales margin so the rail can rank those. */
 export async function enrichCandidatesWithMoney(
   ogcFid: number,
   candidates: MfCandidate[]
 ): Promise<MfCandidate[]> {
-  return Promise.all(
-    candidates.map(async c => {
+  if (!(await hasSession())) return candidates;
+  const shown = await Promise.all(
+    candidates.slice(0, SCHEMES_MONEY_LIMIT).map(async c => {
       const gfa = Number(c.metrics.gfa_sqft);
       const units = Number(c.metrics.units_est);
       if (!Number.isFinite(gfa) || gfa <= 0) return c;
@@ -2100,16 +2145,41 @@ export async function enrichCandidatesWithMoney(
       return { ...c, marginOnCost: m?.available ? m.margin_on_cost ?? null : null };
     })
   );
+  return [...shown, ...candidates.slice(SCHEMES_MONEY_LIMIT)];
 }
 
 /** A1 schemes rail: list a parcel's persisted candidates, newest first. */
-export async function listMfCandidates(ogcFid: number, limit = 20): Promise<MfCandidate[]> {
+/** The options list refused a visitor who is not signed in (audit 12-10: 401 twice on the live site, and the empty
+ *  list said nothing about why). */
+export function optionsListNeedsSignIn(status: number | null | undefined, error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return status === 401 || status === 403 || error.code === '42501' || error.code === 'PGRST301'
+    || /permission denied|row-level security|jwt/i.test(error.message ?? '');
+}
+
+/** Runs `then` each time a visitor signs in, so a list that was refused is read again; returns the way to stop. */
+export function whenSignedIn(then: () => void): () => void {
+  if (!supabase) return () => undefined;
+  const { data } = supabase.auth.onAuthStateChange((event: string, session: unknown) => { if (event === 'SIGNED_IN' && session) then(); });
+  return () => data?.subscription?.unsubscribe?.();
+}
+
+export async function listMfCandidates(ogcFid: number, limit = 20, onNeedsSignIn?: (needed: boolean) => void): Promise<MfCandidate[]> {
   try {
     if (!supabase) return [];
-    const [{data,error},recovered]=await Promise.all([
+    // Saved options are a member's: with nobody signed in the list is not asked for (it answered 401, twice per
+    // parcel open). The pinned recovered option is still read, as it was.
+    if (!(await hasSession())) {
+      onNeedsSignIn?.(true);
+      // The list RPC is the 401. The one pinned archive row is still read; a refusal there is an empty list.
+      const recovered = await readRecoveredOption(ogcFid).catch(() => null);
+      return recovered ? [recovered] : [];
+    }
+    const [{data,error,status},recovered]=await Promise.all([
       supabase.rpc('fn_list_mf_candidates',{p_ogc_fid:ogcFid,p_limit:limit}),
       readRecoveredOption(ogcFid).catch(()=>null),
     ]);
+    onNeedsSignIn?.(optionsListNeedsSignIn(status, error));
     if (error || !Array.isArray(data)) return recovered?[recovered]:[];
     const listed=(data as Record<string, unknown>[]).map(r => {
       const metrics = (r.metrics as Record<string, number | string | null>) ?? {};

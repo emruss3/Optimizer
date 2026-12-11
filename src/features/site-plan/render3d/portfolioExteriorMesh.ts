@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { portfolioExteriorUrl } from '../housing/portfolioPlacement';
+import { isVerifiedWarwick, WARWICK_SOURCE } from '../housing/warwickVerifiedSource';
 
 export interface PlacedExterior {
   id: string;
@@ -116,6 +117,22 @@ export function instancePortfolioMesh(pieces: ExteriorPiece[], placements: THREE
   return group;
 }
 
+/** Keep the verified GLB intact. The planner owns site pavement and the grade. */
+export function registerPortfolioSourceFrame(slug: string, revision: string, scene: THREE.Group) {
+  if (!isVerifiedWarwick(slug, revision)) return scene;
+  for (const name of WARWICK_SOURCE.omittedSiteNodes) {
+    const node = scene.getObjectByName(name);
+    if (!node) throw new Error(`Verified Warwick model is missing the site reference node ${name}.`);
+    node.removeFromParent();
+  }
+  const frame = new THREE.Group();
+  const [front, left] = WARWICK_SOURCE.datumFt;
+  frame.rotation.y = -Math.PI / 2;
+  frame.position.set(-left * .3048, 0, -front * .3048);
+  frame.add(scene);
+  return frame;
+}
+
 export async function loadPortfolioMesh(slug: string, revision = '1') {
   const url = portfolioExteriorUrl(slug, revision);
   const loader = new GLTFLoader();
@@ -138,7 +155,7 @@ export async function loadPortfolioMesh(slug: string, revision = '1') {
     o.receiveShadow = true;
     if (clear) o.userData.noOcclusion = true;
   });
-  return scene;
+  return registerPortfolioSourceFrame(slug, revision, scene);
 }
 
 export function disposePortfolioMeshes(models: THREE.Object3D[]) {

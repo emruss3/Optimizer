@@ -89,6 +89,12 @@ vi.mock('../../engine/validatePlan', async importOriginal => {
         : real.validatePlanElements(els),
   };
 });
+// the parcel map's frontage reading is a network call: none unless a test gives one
+const frontageMock = vi.fn<(fid: number) => Promise<Record<string, unknown> | null>>(async () => null);
+vi.mock('./api/parcelFrontage', async importOriginal => ({
+  ...(await importOriginal<typeof import('./api/parcelFrontage')>()),
+  fetchParcelFrontage: (fid: number) => frontageMock(fid),
+}));
 vi.mock('./api/planPattern', async importOriginal => ({
   ...(await importOriginal<typeof import('./api/planPattern')>()),
   fetchPlanPattern: async () => null,
@@ -166,8 +172,13 @@ vi.mock('./state/useSitePlanState', async () => {
 });
 
 // Presentational leaves that would otherwise need canvases/maps/3D
+// the plan canvas is a stand-in: it records what the workspace asks it to frame, and lets a test select on it
+const shellProps = vi.hoisted(() => ({ current: null as null | { focusRequest?: { ids: string[]; token: number } | null; onSelectionChange?: (ids: string[]) => void } }));
 vi.mock('../../components/EnterpriseSitePlannerShell', () => ({
-  default: () => <div data-testid="planner-shell" />,
+  default: (props: NonNullable<typeof shellProps.current>) => {
+    shellProps.current = props;
+    return <div data-testid="planner-shell" data-focus-ids={props.focusRequest?.ids.join(',') ?? ''} data-focus-token={props.focusRequest?.token ?? ''} />;
+  },
 }));
 vi.mock('../../components/ErrorBoundary', async importOriginal => ({
   ...await importOriginal<typeof import('../../components/ErrorBoundary')>(),
@@ -339,6 +350,7 @@ beforeEach(() => {
   sfV1CandMock.mockResolvedValue({ data: null, error: 'not in this test' });
   sfV1SiteMock.mockResolvedValue(null);
   sfV1DeepMock.mockReset().mockResolvedValue({ data: null, timedOut: false });
+  frontageMock.mockReset().mockResolvedValue(null);
   thV3Mock.mockResolvedValue({ data: null, error: 'not in this test' });
   compileMock.mockImplementation(() => new Promise(() => undefined)); // pending unless a test says otherwise
 });
@@ -370,6 +382,36 @@ describe('SiteWorkspace: the project tabs (proforma workspace reorganization, 20
     // the generator ran once for the parcel: no tab mounts a second engine
     expect(genV2Mock).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('SiteWorkspace: the header says what limits the home count (owner, 2026-12-10; MAX-2)', () => {
+  it('reads the engine\'s limits off the plan and words them under the count, on the planner and on Financials', async () => {
+    compileMock.mockImplementation(async (_fid, use) => ctxResp(use === 'multi_family' ? 'multi_family' : 'single_family', 'ctx-mf'));
+    genV2Mock.mockImplementation(async (_fid, ctxId) => {
+      const resp = serverResp(ctxId);
+      // the unit program as the engine returns it since the parking switch (metrics.unit_program.limits)
+      (resp.metrics as Record<string, unknown>).unit_program = { units: 40, binding: 'building area', limits: { homes: 40, binding: 'building area', homes_on_building_area_alone: 40,
+        parking: { limits_homes: false, code_requires_parking: false, code: { overlay: 'Urban Zoning Overlay', district: 'MUG' }, homes_if_parking_limited: 34, homes_kept_by_not_limiting: 6 } } };
+      return resp;
+    });
+    render(<SiteWorkspace parcel={PARCEL} />);
+    const line = await screen.findByTestId('project-count-limit', undefined, { timeout: 8000 });
+    expect(line.getAttribute('data-binding')).toBe('building area');
+    expect(line.textContent).toBe('40 homes, limited by building area. Parking does not limit homes here: the code requires none (Urban Zoning Overlay). 6 more homes than a market parking target would allow.');
+    expect(screen.getByTestId('project-fact-units').textContent).toContain('Units40');
+    // an apartment plan offers no lot override
+    expect(screen.queryByTestId('project-count-limit-action')).toBeNull();
+    // the same line stays under the count on the Financials tab
+    fireEvent.click(screen.getByTestId('project-tab-financials'));
+    expect(screen.getByTestId('project-count-limit').textContent).toContain('40 homes, limited by building area.');
+  }, 15000);
+
+  it('a plan whose engine answer carries no limits shows no line', async () => {
+    compileMock.mockImplementation(async (_fid, use) => ctxResp(use === 'multi_family' ? 'multi_family' : 'single_family', 'ctx-mf'));
+    render(<SiteWorkspace parcel={PARCEL} />);
+    await screen.findByTestId('project-fact-units', undefined, { timeout: 8000 });
+    expect(screen.queryByTestId('project-count-limit')).toBeNull();
+  }, 15000);
 });
 
 describe('SiteWorkspace: selected-use transition owns exactly one context', () => {
@@ -634,6 +676,80 @@ describe('SiteWorkspace: the competition\'s best goes on the sheet when the defa
     await waitFor(() => expect(screen.getByTestId('sfv1-basis').textContent).toBe('By right'));
   });
 
+  it('the street access notice is a strip above the view, not a card over the drawing (live finding 12-10, 2400 W Heiman St)', async () => {
+    setup({
+      status: 'done', best_requested: 'loop', best_lots: 4, best_buildable: true, verdict: 'buildable as drawn', best_code_fails: [],
+      candidates: [{ requested: 'loop', pattern: 'loop', status: 'done', lots: 4, fails: [] }],
+      best: { status: 'done', lots: 4, pattern: 'loop', basis: 'by_right', fails: [] },
+    });
+    sfV1PlanMock.mockResolvedValue({
+      status: 'done', lots: 4, pattern: 'loop', basis: 'by_right', fails: [], ogc_fid: 669046,
+      access: { type: 'none', message: 'no boundary on a mapped street, no unparcelled right-of-way beside it and no mapped lane reaching it', street_ft: 0 },
+    });
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS40' } as never} />);
+    const strip = await screen.findByTestId('landlocked-banner');
+    expect(strip.getAttribute('data-access-type')).toBe('none');
+    const card = screen.getByTestId('access-card');
+    expect(card.getAttribute('role')).toBe('status');
+    expect(card.textContent).toContain('No street access on record');
+    // in the notice stack: a child of the planner column, in the flow, ahead of the drawing
+    const planner = screen.getByTestId('planner-tab');
+    expect(strip.parentElement).toBe(planner);
+    for (let n: HTMLElement | null = card; n && n !== planner; n = n.parentElement) {
+      expect(n.className).not.toMatch(/\b(absolute|fixed)\b/);
+    }
+    const drawing = screen.getByTestId('planner-shell');
+    expect(strip.compareDocumentPosition(drawing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(strip.contains(drawing)).toBe(false);
+    expect(card.className).not.toMatch(/max-w-md|shadow/);
+    // the reason and what clears it open in place
+    fireEvent.click(screen.getByTestId('access-card-toggle'));
+    expect(screen.getByTestId('access-card-detail').textContent).toContain('no boundary on a mapped street');
+  });
+
+  it('engine "none" beside mapped frontage that the plan\'s street meets: the strip says the readings disagree, and no check fails for it (live finding 12-10)', async () => {
+    setup({
+      status: 'done', best_requested: 'loop', best_lots: 4, best_buildable: true, verdict: 'buildable as drawn', best_code_fails: [],
+      candidates: [{ requested: 'loop', pattern: 'loop', status: 'done', lots: 4, fails: [] }],
+      best: { status: 'done', lots: 4, pattern: 'loop', basis: 'by_right', fails: [] },
+    });
+    // the parcel map: 400 ft of street frontage along y = 670000 (state plane feet)
+    frontageMock.mockResolvedValue({
+      parcel_ogc_fid: 669046, landlocked: false, n_segments: 1, total_frontage_ft: 400,
+      primary: { length_ft: 400, bearing_deg: 90, midpoint_2274: [1727100, 670000], geom_2274: { type: 'LineString', coordinates: [[1726900, 670000], [1727300, 670000]] } },
+    });
+    const none = { type: 'none', message: 'no boundary on a mapped street', street_ft: 0 };
+    const lots = 'MULTIPOLYGON(((1727060 670020,1727200 670020,1727200 670120,1727060 670120,1727060 670020)))';
+    // first a plan whose street stops 200 ft inside the parcel: the engine's reading stands
+    sfV1PlanMock.mockResolvedValue({
+      status: 'done', lots: 1, pattern: 'loop', basis: 'by_right', fails: [], tests: {}, ogc_fid: 669046, access: none, lots_wkt: lots,
+      row_wkt: 'POLYGON((1727000 670200,1727050 670200,1727050 670500,1727000 670500,1727000 670200))',
+    });
+    const first = render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS40' } as never} />);
+    await waitFor(() => expect(screen.getByTestId('sfv1-lots').textContent).toBe('1 lot'));
+    await waitFor(() => expect(screen.getByTestId('access-card').textContent).toContain('No street access on record'));
+    expect(screen.getByTestId('access-card').getAttribute('data-access-state')).toBe('needs_verification');
+    first.unmount();
+
+    // the same parcel and reading, with the plan's right-of-way carried to that frontage
+    sfV1PlanMock.mockResolvedValue({
+      status: 'done', lots: 1, pattern: 'loop', basis: 'by_right', fails: [], tests: {}, ogc_fid: 669046, access: none, lots_wkt: lots,
+      row_wkt: 'POLYGON((1727000 670000,1727050 670000,1727050 670500,1727000 670500,1727000 670000))',
+    });
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS40' } as never} />);
+    await waitFor(() => expect(screen.getByTestId('access-card').getAttribute('data-access-state')).toBe('conflict'));
+    const card = screen.getByTestId('access-card');
+    expect(card.textContent).toContain('The engine reads no street access, but the parcel map shows 400 ft of street frontage and the plan draws a street to it. The access reading needs checking.');
+    expect(card.textContent).not.toContain('No street access on record');
+    expect(screen.getByTestId('landlocked-banner').getAttribute('data-access-type')).toBe('none');
+    // the frontage in question can still be shown on the drawing
+    expect(screen.getByTestId('access-show-frontage')).toBeTruthy();
+    // a reading to check is not a failed check
+    fireEvent.click(screen.getByTestId('dock-tab-flags'));
+    expect(screen.getAllByTestId('plan-check').filter(n => n.getAttribute('data-status') === 'fail').map(n => n.getAttribute('data-check'))).not.toContain('access.street');
+    expect(screen.getByTestId('plan-checks-none').textContent).toContain('readings disagree: the engine reads none; the parcel map shows 400 ft of street frontage and the plan\'s street meets it');
+  });
+
   it('a search ended by the fill scenario, which starts none of its own, no longer reads as searching (site audit 12-10, tie-out 9)', async () => {
     setup({
       status: 'done', best_requested: 'loop', best_lots: 4, best_buildable: true, verdict: 'buildable as drawn', best_code_fails: [],
@@ -684,6 +800,23 @@ describe('SiteWorkspace: a subdivision is not thrown away because one home overl
     expect(screen.getByTestId('sfv1-lots').textContent).toBe('5 lots');
     expect(screen.queryByText(/By-right subdivision rejected/)).toBeNull();
     expect(screen.queryByText(/Plan rejected/)).toBeNull();
+  }, 15000);
+
+  it('a plan far under the district maximum says what holds the land out, with the fill scenario on the header (0 Martingale Dr, MAX-5)', async () => {
+    // the same five lots with most of the parcel in the flood hazard area, held out before the layout
+    open({ ...delk.deep, ogc_fid: 669046, held_acres: 3.5 });
+    const line = await screen.findByTestId('project-count-limit', undefined, { timeout: 8000 });
+    // the count and its maximum stay as they were
+    expect(screen.getByTestId('project-fact-lots').textContent).toBe('Lots5/ 38 max');
+    const sentence = '5 lots by right: 3.5 of 4.5 acres are in the flood hazard area. That land accounts for about 30 of the 38 max.';
+    expect(line.textContent).toContain(sentence);
+    // the panel leads with the same line
+    expect(screen.getByTestId('sfv1-count-limit').textContent).toContain(sentence);
+    // the header's button is the panel's own override, through the same handler
+    const before = sfV1PlanMock.mock.calls.length;
+    fireEvent.click(screen.getByTestId('project-count-limit-action'));
+    await waitFor(() => expect(sfV1PlanMock.mock.calls.length).toBe(before + 1));
+    expect((sfV1PlanMock.mock.calls[before] as unknown[])[1]).toEqual({ flood: 'floodway' });
   }, 15000);
 
   it('still rejects a plan that fails for anything else, with the area in sq ft', async () => {
@@ -1223,6 +1356,36 @@ describe('SiteWorkspace save version baselines', () => {
     expect(screen.queryByText(/^Saved as /)).toBeNull();
   });
 
+  // audit 12-10: Escape returned to the map with a draft on the sheet. The key is the workspace's now: it leaves an
+  // empty sheet at once, closes an open panel before anything else, and asks before leaving a plan that is not saved.
+  it('Escape leaves an empty sheet, closes the open panel first, and asks before leaving an unsaved plan', async () => {
+    const [a] = savedOptions();
+    savedPlansFixture.plans = [a];
+    const onClose = vi.fn();
+    const { unmount } = render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} onClose={onClose} />);
+    const open = await screen.findByRole('button', { name: 'Open Version A' });
+    expect(screen.queryByTestId('project-saved-state')).toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    onClose.mockClear();
+
+    // this fixture's version opens with the header reading Draft, which is the state that asks
+    fireEvent.click(open);
+    await waitFor(() => expect(screen.getByTestId('project-saved-state').textContent).toBe('Draft'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(await screen.findByTestId('leave-planner-ask')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    // the question is the top panel: Escape closes it and stays
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('leave-planner-ask')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    // Back to map asks the same question, and leaving is one press on it
+    fireEvent.click(screen.getByTestId('project-back'));
+    fireEvent.click(await screen.findByTestId('leave-planner-leave'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
   it('prices the drawn single-family seed as one for-sale home, not an apartment scheme', async () => {
     const { elements, metrics } = seedFamilyPlanToElements({
       parcel_ogc_fid: 669046, typology: 'single_family', generator_version: 'sf_seed_v1',
@@ -1285,8 +1448,9 @@ describe('SiteWorkspace intentional house unlock', () => {
     } as SavedSitePlan];
     render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open Locked house plan' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Building & unit plans' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Unlock this home' }));
+    fireEvent.click(await screen.findByTestId('inspector-building-plans'));
+    // the panel is a lazy chunk: its first load, and the fit of every home to the lot, can pass the default second
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock this home' }, { timeout: 8000 }));
     expect(screen.queryByRole('button', { name: 'Unlock this home' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Close home designs/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
@@ -1299,5 +1463,82 @@ describe('SiteWorkspace intentional house unlock', () => {
     fireEvent.click(screen.getByTestId('plan-undo'));
     fireEvent.click(screen.getByRole('button', { name: 'Save a copy' }));
     expect(savedPlansFixture.save.mock.lastCall?.[0].elements.find(e => e.id === house.id)?.properties.housingAssignmentLocked).toBe(true);
+  });
+});
+
+describe('SiteWorkspace: one Homes button, one panel (owner, 12-10: "The single family UI/UX needs to be clean and clear")', () => {
+  const housePlan = () => {
+    const { elements, summary } = sfV1ToElements(delk.deep as unknown as SfV1Response);
+    savedPlansFixture.plans = [{
+      id: 'houses', parcel_id: '669046', name: 'House plan', elements, metrics: null, investment: null, violations: [],
+      config: { homePlanner: { version: 1, assignments: [], shown: 'deep search', sf: summary,
+        th: null, imperviousBaseSf: 1200, sfOptions: {}, thOptions: {}, basis: 'Saved house scheme', lineage: null } },
+    } as unknown as SavedSitePlan];
+  };
+
+  it('shows Homes on the toolbar whenever the plan has house lots, without Edit plan, and every entry opens the same panel', async () => {
+    housePlan();
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
+    // no house lots on the sheet yet: no Homes button
+    expect(screen.queryByTestId('home-designs')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open House plan' }));
+    // the plan is being looked at, not edited: Homes is on the toolbar all the same (it was inside "Edit plan")
+    expect(screen.getByTestId('plan-edit').getAttribute('aria-pressed')).toBe('false');
+    const homes = await screen.findByTestId('home-designs');
+    expect(homes.textContent).toBe('Homes');
+    expect(homes.closest('[data-testid="planner-toolbar"]')).toBeTruthy();
+    expect(homes.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(homes);
+    expect(await screen.findByRole('dialog', { name: 'Homes' }, { timeout: 8000 })).toBeTruthy();
+    expect(homes.getAttribute('aria-expanded')).toBe('true');
+    // pressed again it closes
+    fireEvent.click(homes);
+    expect(screen.queryByRole('dialog', { name: 'Homes' })).toBeNull();
+    // the inspector's link opens the same panel
+    fireEvent.click(screen.getByTestId('inspector-building-plans'));
+    expect(await screen.findByRole('dialog', { name: 'Homes' }, { timeout: 8000 })).toBeTruthy();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    // editing adds no second home button and no second panel
+    fireEvent.click(screen.getByTestId('plan-edit'));
+    expect(screen.getAllByTestId('home-designs')).toHaveLength(1);
+    expect(screen.queryByTestId('buildable-plans-workspace')).toBeNull();
+    expect(screen.queryByText('Plans workspace')).toBeNull();
+    expect(screen.queryByText('Buildable plans')).toBeNull();
+  });
+
+  it('frames a lot on the plan when it is chosen in the panel or on the plan, once per lot', async () => {
+    housePlan();
+    render(<SiteWorkspace parcel={{ ...(PARCEL as object), zoning: 'RS15' } as never} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open House plan' }));
+    const shell = () => screen.getByTestId('planner-shell');
+    const asked = () => ({ ids: shell().getAttribute('data-focus-ids'), token: Number(shell().getAttribute('data-focus-token')) });
+    // the panel is closed: the plan is asked to frame nothing
+    expect(asked().ids).toBe('');
+    fireEvent.click(await screen.findByTestId('home-designs'));
+    const lots = await screen.findByTestId('home-target-lot', {}, { timeout: 8000 }) as HTMLSelectElement;
+    // it opens on the first lot, and the plan frames that house with its lot (the lot could not be found at site scale)
+    await waitFor(() => expect(asked().ids).toBe('sfv1-pad-1,sfv1-lot-1'));
+    const first = asked().token;
+    expect(lots.value).toBe('sfv1-pad-1');
+    // a lot chosen in the panel's list
+    fireEvent.change(lots, { target: { value: lots.options[2]!.value } });
+    await waitFor(() => expect(asked().ids).toBe('sfv1-pad-3,sfv1-lot-3'));
+    expect(asked().token).toBeGreaterThan(first);
+    const second = asked().token;
+    // a house clicked on the plan: the panel follows it and the plan frames it
+    act(() => shellProps.current!.onSelectionChange!(['sfv1-pad-2']));
+    await waitFor(() => expect(asked().ids).toBe('sfv1-pad-2,sfv1-lot-2'));
+    expect(asked().token).toBeGreaterThan(second);
+    expect((screen.getByTestId('home-target-lot') as HTMLSelectElement).value).toBe('sfv1-pad-2');
+    // a lot outline clicked on the plan frames the house on it
+    act(() => shellProps.current!.onSelectionChange!(['sfv1-lot-1']));
+    await waitFor(() => expect(asked().ids).toBe('sfv1-pad-1,sfv1-lot-1'));
+    // the same lot again asks for nothing new
+    const third = asked().token;
+    act(() => shellProps.current!.onSelectionChange!(['sfv1-pad-1']));
+    expect(asked().token).toBe(third);
+    // closed, the plan is asked to frame nothing
+    fireEvent.click(screen.getByTestId('home-designs'));
+    await waitFor(() => expect(asked().ids).toBe(''));
   });
 });

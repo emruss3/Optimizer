@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { authoredHomeRevision, findAuthoredHome, resolveHomeRender } from '../scene/homeRenderIdentity';
-import { PORTFOLIO_PLACEMENT_DESIGNS } from './portfolioPlacement';
+import { portfolioExteriorUrl, PORTFOLIO_PLACEMENT_DESIGNS } from './portfolioPlacement';
 
-const path = 'public/home-designs/middle-tennessee/placement';
 const digest = (file: Buffer) => createHash('sha256').update(file).digest('hex');
 
 describe('Middle Tennessee model publication continuity', () => {
@@ -20,7 +19,7 @@ describe('Middle Tennessee model publication continuity', () => {
       const pinned = findAuthoredHome(home.id, revision);
       expect(pinned?.exteriorAsset?.slug, `${asset.slug} v${version}`).toBe(asset.slug);
       expect(authoredHomeRevision(pinned!)).toBe(revision);
-      const file = readFileSync(`${path}/${asset.slug}-v${revision}.glb`);
+      const file = readFileSync(`public${portfolioExteriorUrl(asset.slug,revision)}`);
       expect(digest(file), `${asset.slug} v${version}`).toBe(pinned!.exteriorAsset!.sha256);
       const placement = resolveHomeRender({
         housingDesignId: home.id, housingAssetVersion: revision,
@@ -52,16 +51,19 @@ describe('Middle Tennessee model publication continuity', () => {
       expect(findAuthoredHome(home.id,'7')?.exteriorAsset?.garage).toEqual(depth.exteriorAsset?.garage);
       return;
     }
-    expect(asset.entry).toEqual(depth.exteriorAsset?.entry);
     if (asset.slug === 'gh01') {
       // Warwick V5 intentionally replaces the front-loading wing with the reference-facing court.
       // The full geometric, positive-fit, and archived-drive assertions live in catalogCompletion.
       expect(home.parking).toBe('side');
-      expect(asset.garage).toEqual([{ at: [54.6, .4], width: 18, face: 'left' }]);
-      expect(asset.court).toBeDefined();
+      expect(asset.garage).toEqual([{ at: [expect.closeTo(26.725,2),expect.closeTo(13.534,2)], width: 18, face:'left' }]);
+      expect(asset.entryFace).toBe('left');
+      expect(asset.court?.driveFace).toBe('front');
+      expect(findAuthoredHome(home.id,'7')?.exteriorAsset?.garage).toEqual([{ at: [54.6,.4],width:18,face:'left' }]);
+      expect(findAuthoredHome(home.id,'7')?.exteriorAsset?.entry).toEqual(depth.exteriorAsset?.entry);
       expect(findAuthoredHome(home.id, '4')?.exteriorAsset?.garage).toEqual(depth.exteriorAsset?.garage);
       return;
     }
+    expect(asset.entry).toEqual(depth.exteriorAsset?.entry);
     expect(home.volumes).toEqual(depth.volumes);
     expect(home.parking).toBe(depth.parking);
     expect(asset.garage).toEqual(depth.exteriorAsset?.garage);

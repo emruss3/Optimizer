@@ -2,6 +2,7 @@ import GradingPanel, { type GradingState } from './ui/GradingPanel';
 import UtilitiesPanel, { type UtilitiesState } from './ui/UtilitiesPanel';
 import { apartmentFloorplateBrief, type ApartmentFloorplateBrief } from './api/apartmentFloorplateBrief';
 import { APARTMENT_FIT_METHOD, apartmentFitTakeoff } from './render3d/apartmentFitTakeoff';
+import { floorScheduleCheck, homeCountReading } from './render3d/floorSchedule';
 import { ApartmentFitLedger } from './ui/ApartmentFitLedger';
 import { unitCap, rezoneUnitCap } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
@@ -15,12 +16,12 @@ import { rentalBasis, selectedRentalHeadline, forSaleHeadline, type DetailedHead
 import { exportRentalWorkbook, exportForSaleWorkbook } from './finance/exportWorkbook';
 import { runForSale } from './finance/forSaleModel';
 import { activeSaleEvidence } from './finance/SaleComps';
-import { salePublicationBlock } from './finance/forSalePresentation';
+import { modeledSaleBasis, salePublicationBlock } from './finance/forSalePresentation';
 import { landBasisLabel, returnsLandBasis, returnsLandClause } from './finance/supportedLand';
 import type { SubTab } from './finance/FinancialsV5';
-import { fetchProformaSources, type SourcesState } from './finance/sources';
+import { fetchProformaSources, proformaSourcesWanted, type SourcesState } from './finance/sources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car } from 'lucide-react';
+import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car, Home as HomeIcon } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
 import { ErrorBoundary, SitePlannerErrorBoundary } from '../../components/ErrorBoundary';
 import type { SelectedParcel } from '../../types/parcel';
@@ -47,7 +48,6 @@ import {
   BUILDABLE_PLANS_EVENT,
   closeBuildablePlans,
   parseBuildablePlansState,
-  openBuildablePlansForParcel,
   type BuildablePlansState,
 } from './housing/buildablePlansRoute';
 import { useSitePlanState } from './state/useSitePlanState';
@@ -64,12 +64,13 @@ import type { Polygon, MultiPolygon } from 'geojson';
 import ParametersPanel from './ui/ParametersPanel';
 import ResultsPanel from './ui/ResultsPanel';
 import KpiStrip from './ui/KpiStrip';
-import { parkingCounts, parkingStallsUntraced } from './ui/parkingCounts';
+import { parkingCounts, parkingFact, parkingStallsUntraced } from './ui/parkingCounts';
 import ContextPanel from './ui/ContextPanel';
 import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
 import { CommercialCapacityCard } from './ui/CommercialCapacityCard';
 import { fetchPlanPattern, type PlanPattern } from './api/planPattern';
+import { onSessionChange } from '../../lib/authSession';
 import { mfPlanDrawn } from './api/mfPlanDrawn';
 import { PlanPatternPanel } from './ui/PlanPatternPanel';
 import { generateSfSitePlan, sfPlanToElements, isSfPlanElement, isDetachedSfPlanElement } from './api/generateSfPlan';
@@ -80,13 +81,14 @@ import {
 import { SubdivisionPanel, schemeParams, type SubdivisionScheme } from './ui/SubdivisionPanel';
 import {
   fetchSfV1Plan, fetchSfAiDesign, fetchSfV1Site, fetchPadFill, fetchBfeContour, earthworkHasFlood,
-  sfV1ToElements, sfV1Route, isOverride, withoutPattern,
+  sfV1ToElements, sfV1Route, isOverride, withoutPattern, withoutFlood, sfV1HeldLand, sfV1FillScenarioOn,
   fetchSfV1DeepSearch, deepSearchOpt, deepWinnerPrecedent,
   fetchSfV1Candidates, summarizeCandidates, competitionErrorText, patternPhrase,
   parcelHoles3857, lotsOnParcelHoles, chooseAutoBest, candidateOpt, RM_COMPETITION_TH_BUDGET_MS,
   accessBanner, isNoStreetAccess, checkCounts,
   type HoleOverlap, type SfV1AutoBest, type SfV1DeepProgress,
   type SfV1Options, type SfV1Summary, type SfV1Response, type SfV1Site, type SfV1CandidatesResponse, bestRequestedOf } from './api/sfV1Plan';
+import { heldLandLimit, mfCountLimitLine } from './api/countLimits';
 import { offerIsCurrent, ownsPlan } from './planOwnership';
 import { SfV1Panel } from './ui/SfV1Panel';
 import { EngineWorkingBar, engineWork, useEngineQueued } from './ui/EngineWorkingBar';
@@ -94,7 +96,7 @@ import { compareOutcome, isPlaceholderLayout, FIRST_LAYOUT_LABEL, FIRST_LAYOUT_E
 import { fetchHeightLimitStories } from './api/heightLimit';
 import type { SfV1CompetitionState } from './ui/SfV1Competition';
 import { assignmentFor, assignmentsFromElements, carryAssignments, commitConceptBatch, commitConceptsWhereTheyFit, restoreHomeAssignments, stampHomeAssignment, type ConceptRequest, type HomeAssignment } from './housing/carry';
-import { detachedHouses, houseEligibility, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
+import { detachedHouses, houseEligibility, houseForSelection, parentLotOf, type HouseLotEligibility } from './housing/eligibility';
 import { keepPlanOnHomeOverlap } from './housing/homeOverlap';
 import { catalogFitRows, isStudyCatalogCandidate, isVerifiedCatalogCandidate } from './housing/catalogFit';
 import { isProvisionalPad, placeStarterHomesInBackground, placeStarterHomesWithReport, previewStarterHomesInBackground, type StarterReport, type StarterResult } from './housing/starterHomes';
@@ -111,7 +113,9 @@ import { LayoutChoicePanel } from './ui/LayoutChoicePanel';
 import { line2274To3857 } from './api/parcelTopo';
 import { engineLong } from './api/engineLong';
 import { maximizeCandidates, searchMaxUnits } from './api/mfMaximize';
-import { generateMfSitePlan, generateMfSitePlanV2, mfPlanFailureCause, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
+import { reworkToFitWarning } from './api/reworkToFit';
+import ReworkToFitNotice from './ui/ReworkToFitNotice';
+import { generateMfSitePlan, generateMfSitePlanV2, mfPlanFailureCause, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, whenSignedIn, fetchMfMoney, enrichCandidatesWithMoney, SCHEMES_MONEY_LIMIT, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
 import { fetchSfSeed } from './api/sfSeed';
 import { validatePlanElements } from '../../engine/validatePlan';
 import TabulationPanel from './ui/TabulationPanel';
@@ -129,7 +133,6 @@ import { reconcileUnitMix } from './ui/unitMixReconcile';
 import { FinancialsPanel } from './ui/FinancialsPanel';
 import { PlanFrontierCard } from './ui/PlanFrontierCard';
 import { fetchPlanFinancials, financialsPlan, financialsReasonText, type Financials, type FinancialsOptions } from './api/planFinancials';
-import { housePricingTakeoff } from './housing/pricingTakeoff';
 import { isLanesParcel, lanesReferenceBlock, LANES_GOVERNING, type LanesReference } from './housing/theLanesRoute';
 import {
   compilePlannerContext,
@@ -152,7 +155,7 @@ import { fetchMassingProgram, type MassingProgram } from './api/massingProgram';
 import { recordPlannerFeedback } from './api/plannerFeedback';
 import ContextLineage, { resolveContextApplication, contextStateLabel, type PlanLineage } from './ui/ContextLineage';
 import { PlanBasisDisclosure, type BasisTone } from './ui/PlanBasisDisclosure';
-import { accessBreak, collectDrives, formatGapFt, mfAccessSummary, ringOf } from './api/mfAccess';
+import { accessBreak, collectDrives, formatGapFt, mfAccessSummary, planStreetMeets, ringOf } from './api/mfAccess';
 import { stallTakeoff, surfaceBayChecks } from './api/stallTakeoff';
 import { surfaceParkingEvidence } from './api/surfaceParkingEvidence';
 import SchemesRail, { schemeNames } from './ui/SchemesRail';
@@ -166,10 +169,16 @@ import AuthChip from '../../components/AuthChip';
 import { SIGN_IN_REQUIRED_MSG } from '../../lib/sitePlanStorage';
 import PlanActions, { type PlanChange, type PlanSummary } from './ui/PlanActions';
 import AccessCard from './ui/AccessCard';
-import { buildStackParking } from './render3d/buildingStack';
+import AccessFailBanner from './ui/AccessFailBanner';
+import { buildStackParking, firstParkingLevelId } from './render3d/buildingStack';
+import { garageLevelCounts } from './scene/garageLevels';
+import { plannerEscape, leavingAsksFirst, SELF_CLOSING_ON_ESCAPE, type EscapeLayer } from './ui/plannerEscape';
 import type { GarageReviewModel } from './render3d/garageReview';
-import { accessFinding, frontageLinesInPlanFrame, NO_DRIVE_TO_STREET, PARKING_NOT_REACHABLE, reconcileBasisAccess } from './api/accessFinding';
-import { layoutDecisionFacts, resolveExhibitProduct } from './api/exhibitSchedule';
+import { gradingRates as gradingRatesOf } from './api/gradingRates';
+import { grossAcres, grossAcresText, grossAndNetDensity, siteAcres } from './api/siteAcres';
+import { DRIVE_LIMIT_PCT, driveOverLimit } from './render3d/driveLimit';
+import { accessFinding, frontageLinesInPlanFrame, ACCESS_READING_CONFLICT, NO_DRIVE_TO_STREET, PARKING_NOT_REACHABLE, reconcileBasisAccess } from './api/accessFinding';
+import { apartmentParkingInput, layoutDecisionFacts, resolveExhibitProduct } from './api/exhibitSchedule';
 import { createRequestGeneration } from './api/requestGeneration';
 import { loadSchemeDrawing } from './api/schemeDrawing';
 import { optionReplayMismatch } from './api/optionReplay';
@@ -189,7 +198,9 @@ import { usePlanPricing } from './api/usePlanPricing';
 import { ProgressRing } from './ui/ProgressRing';
 import FinancialImpact, { type BaselineState, type ImpactState } from './ui/FinancialImpact';
 import { baselineGap, pricingKey, readBaseline, sameSheet, writeBaseline, type FinancialsSheet, type ImpactBaseline } from './api/financialImpact';
+import { financialsSheetOf } from './api/financialsSheet';
 import { complianceFindings } from './api/complianceSummary';
+import { accessFlag, planChecks } from './api/planChecks';
 import { renderSitePlanSheet, sheetLayout } from './scene/sheetSvg';
 import type { ExportChoice } from './ui/ExportMenu';
 import { currentEntry, isChunkLoadError, loadChunk } from '../../lib/staleBuild';
@@ -369,6 +380,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // Only a deliberate "Preview in 3D" request reframes the current camera.
   const homeFocusRequest = useRef(0);
   const closeHomes = useCallback(() => { setHomesOpen(false); setHouseStudy(null); setHomeDesignerTarget(null); }, []);
+  // One way into the one Homes panel (owner, 12-10: "The single family UI/UX needs to be clean and clear"): the toolbar
+  // button, the left rail and the inspector all come here. The plans workspace gives way to it.
+  const openHomes = useCallback(() => { closeBuildablePlans(); setPlansWorkspaceOpen(false); setHomesOpen(true); }, []);
   useEffect(() => {
     const onPlans = (e: Event) => {
       const detail = (e as CustomEvent<BuildablePlansState>).detail;
@@ -756,6 +770,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     markDraft(false);
   }, [markDraft]);
   const [mfCandidates, setMfCandidates] = useState<MfCandidate[]>([]);
+  // the options list was refused for want of a sign-in: the empty Schemes tab says so
+  const [optionsNeedSignIn, setOptionsNeedSignIn] = useState(false);
   const ctxSettledRef = useRef<DesignContext | null | 'pending'>('pending');
 
   // ── Undo / redo ───────────────────────────────────────────────────────────
@@ -791,6 +807,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // and the earth moved on that same graded surface: the Grading view, the 3D and the proforma read one takeoff (owner,
   // 12-08: "All of these things need to communicate. The grading plan, 2d design, 3d design, and financials.")
   const [retainingWallTakeoffQty, setRetainingWallTakeoffQty] = useState<{ revision: string | null; face_sf: number; length_ft: number; earthwork_cy?: number; cut_cy?: number; fill_cy?: number; site?: import('./render3d/siteTakeoff').SiteTakeoff | null } | null>(null);
+  // what the grading of this plan revision knows for the plan's checks list (api/planChecks): the earth it moves and how
+  // many buildings the utilities reach, on the same graded surface the Grading and Utilities views draw
+  const [siteChecks, setSiteChecks] = useState<{ revision: string | null; cutCy: number; fillCy: number; served: number | null; buildings: number } | null>(null);
   const [solverReady, setSolverReady] = useState(false);
   const hasAutoGeneratedRef = useRef(false);
   const lastParcelIdRef = useRef<string | number | null>(null);
@@ -801,6 +820,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     plans: savedPlans,
     isLoading: savedPlansLoading,
     error: savedPlansError,
+    needsSignIn: savedPlansNeedSignIn,
     save: savePlanToDb,
     remove: deletePlanFromDb,
     setFavorite: togglePlanFavorite,
@@ -1054,13 +1074,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (contextOgcFid == null) return;
     const fid = contextOgcFid;
     const seq = ++candidateListSeq.current;
-    listMfCandidates(fid)
+    listMfCandidates(fid, 20, needed => { if (seq === candidateListSeq.current && fid === activeSiteRef.current) setOptionsNeedSignIn(needed); })
       .then(cands => {
-        if (seq !== candidateListSeq.current || fid !== activeSiteRef.current) return null;
-        setMfCandidates(cands); // show immediately…
-        return enrichCandidatesWithMoney(fid, cands); // …then rank by market margin
+        if (seq !== candidateListSeq.current || fid !== activeSiteRef.current) return;
+        // The list is shown at once. Market margin is priced only for the rows on
+        // the Schemes tab, and only a fixed number of them (enrichCandidatesWithMoney).
+        setMfCandidates(cands);
       })
-      .then(cands => { if (cands && seq === candidateListSeq.current && fid === activeSiteRef.current) setMfCandidates(cands); })
       .catch(() => undefined);
   }, [contextOgcFid]);
 
@@ -1418,6 +1438,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       message: describeContextFlag(f),
       severity: 'error' as const,
     })));
+    // a rework-to-fit the engine did not run is said above the sheet and listed with the plan's warnings (MF-3, MAX-6:
+    // 468 Ponder Pl showed 101 homes with 95 fitted and no sign a rework was due). The home count is left as planned.
+    const reworkWarning = reworkToFitWarning(resp, serverMetrics?.totalUnits);
+    if (reworkWarning) setViolations(v => [...v, { code: reworkWarning.code, message: reworkWarning.message, severity: 'warning' }]);
     // Plan lineage — what THIS plan reports about its own basis. The
     // "Context applied" strip compares these against the active snapshot.
     const mNum = (v: unknown): number | null =>
@@ -1442,6 +1466,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         ?? (resp.buildings?.length
           ? resp.buildings.reduce((s, b) => s + (mNum((b as { footprint_sqft?: unknown }).footprint_sqft) ?? 0), 0) || null
           : null),
+      countLimits: mapped.limits,
     });
     setPlanStale(false);
     const parkingNote = flags.includes('parking_below_ratio') ? ' · ⚠ parking below target ratio' : '';
@@ -2619,22 +2644,35 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         setSfV1Summary(null);
         setBfeContour(null);
       }
-      if (pattern?.pattern?.startsWith('subdivision')) {
+      // The pattern names a subdivision when someone is signed in. With nobody signed in the pattern is not
+      // asked for (it answered 401), and the by-right route is already the parcel's own zoning. On that route,
+      // when the by-right generator cannot be reached, still try the subdivision generator. If it is not this
+      // parcel's plan, the legacy generator below draws. A pattern that names a subdivision keeps its refusal.
+      const patternNamesSubdivision = !!pattern?.pattern?.startsWith('subdivision');
+      if (patternNamesSubdivision || (!pattern && sfV1Route(zoningBase) === 'sf_v1')) {
         const sub = await generateSubdivision(contextOgcFid, subdivisionParamsRef.current);
         if (!sub) {
-          setLotFitSummary('Subdivision generator unavailable — backend RPC not reachable.');
-          return;
-        }
-        if (sub.error) {
-          setSubdivisionSummary(null);
-          setLotFitSummary(`Subdivision generator refused: ${sub.error.replace(/_/g, ' ')}.`);
-          return;
-        }
+          if (!patternNamesSubdivision) { /* legacy generator below */ }
+          else {
+            setLotFitSummary('Subdivision generator unavailable — backend RPC not reachable.');
+            return;
+          }
+        } else if (sub.error) {
+          if (!patternNamesSubdivision) { /* legacy generator below */ }
+          else {
+            setSubdivisionSummary(null);
+            setLotFitSummary(`Subdivision generator refused: ${sub.error.replace(/_/g, ' ')}.`);
+            return;
+          }
+        } else {
         const { elements: drawn, summary: subSummary } = subdivisionToElements(sub);
         if (drawn.length === 0) {
-          setLotFitSummary('Subdivision generator returned no drawable streets or lots for this parcel.');
-          return;
-        }
+          if (!patternNamesSubdivision) { /* legacy generator below */ }
+          else {
+            setLotFitSummary('Subdivision generator returned no drawable streets or lots for this parcel.');
+            return;
+          }
+        } else {
         if (!gateNonGesturePlan(drawn, 'Subdivision plan')) return;
         const base = elements.filter(el => !isSfPlanElement(el) && !isMfPlanElement(el));
         // KPI strip: a subdivision's numbers are lots and land, not GSF and
@@ -2673,6 +2711,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         setPlanBasis(subSummary.basis || subdivisionSummaryLine(subSummary));
         setLotFitSummary(subdivisionSummaryLine(subSummary));
         return;
+        }
+        }
       }
       setSubdivisionSummary(null);
       const resp = await generateSfSitePlan(contextOgcFid);
@@ -2811,7 +2851,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const kind = HOME_DESIGNS.some(d => d.id === designId) ? 'concept' : 'stock';
     commitHomeStep(elements, [{ houseId, designId, kind, lock: false,
       ...(intent === 'verified' || intent === 'study' ? { intent } : {}) }],
-      `Unlocked ${parentLotOf(house, elements)?.name ?? house.name}. Its design is unchanged.`);
+      `Unlocked ${parentLotOf(house, elements)?.name ?? house.name}: its home is chosen, no longer locked.`);
     return true;
   }, [homeLockConflict, isGeneratingLots, elements, refuseHomeEdit, commitHomeStep]);
 
@@ -2828,7 +2868,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (res.refused.length || !res.design) return refuseHomeEdit(res.refused.map(r => r.reason).join('; ') || 'No lot took this plan.');
     const lots = res.applied.map(a => a.lotLabel);
     commitHomeStep(res.elements, res.applied.map(a => ({ houseId: a.houseId, designId, kind: 'stock', lock })),
-      `${res.design.name} applied to ${lots.length === 1 ? lots[0] : `${lots.length} lots`}${lock ? ' and locked through re-solves' : ''}. Other lots are unchanged.`);
+      `${res.design.name} chosen for ${lots.length === 1 ? lots[0] : `${lots.length} lots`}${lock ? ' and locked' : ''}. Other lots are unchanged.`);
     return true;
   }, [homeLockConflict, isGeneratingLots, elements, homeSetbacks, refuseHomeEdit, commitHomeStep, allowStockPlacement]);
 
@@ -2847,7 +2887,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const lot = elements.find(e => e.id === targetIds[0]);
     const label = new Set(res.names).size > 1 ? `${new Set(res.names).size} designs` : res.names[0];
     commitHomeStep(res.elements, requests.map(r => ({ houseId: r.houseId, designId: r.designId, kind: 'concept', lock, intent })),
-      `${label} ${intent === 'study' ? '(concept study) ' : ''}applied to ${targetIds.length === 1 ? (lot && parentLotOf(lot, elements)?.name || lot?.name || 'the lot') : `${targetIds.length} lots`}${lock ? ' and locked through re-solves' : ''}. Other lots are unchanged.`);
+      `${label} chosen for ${targetIds.length === 1 ? (lot && parentLotOf(lot, elements)?.name || lot?.name || 'the lot') : `${targetIds.length} lots`}${lock ? ' and locked' : ''}. Other lots are unchanged.`);
     return true;
   }, [homeLockConflict, isGeneratingLots, elements, refuseHomeEdit, commitHomeStep, validateHomePlacement]);
   const handleConceptApplyMany = (designId: string, houseIds: string[], lock?: boolean, intent?: 'verified' | 'study', revision?: string) =>
@@ -3364,6 +3404,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       setAutomaticMassing(false);
       candidateListSeq.current += 1;
       setMfCandidates([]);
+      setOptionsNeedSignIn(false);
       ctxSettledRef.current = 'pending';
       userPickedUseRef.current = false;
       moneyRunSeq.current += 1;
@@ -3477,6 +3518,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setThV3Summary(null);
     setThV3Error(null);
     return () => { cancelled = true; };
+  }, [contextOgcFid]);
+
+  // The plan pattern is not asked for with nobody signed in (the live function answers a visitor 401), so a visitor
+  // who signs in on an open parcel gets it then.
+  useEffect(() => {
+    if (contextOgcFid == null) return undefined;
+    let cancelled = false;
+    const stop = onSessionChange(signedIn => {
+      if (signedIn) fetchPlanPattern(contextOgcFid).then(pp => { if (!cancelled && pp) setPlanPattern(pp); });
+    });
+    return () => { cancelled = true; stop(); };
   }, [contextOgcFid]);
 
   useEffect(() => {
@@ -3801,10 +3853,31 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contextOgcFid, contextUse, useResolved, compileNonce, rezoneDrawDistrict]);
 
-  // A1: load the parcel's scheme history on entry
+  // A1: load the parcel's scheme history on entry. Margin is not priced here.
   useEffect(() => {
     refreshCandidates();
   }, [refreshCandidates]);
+  // Price the schemes on screen when that tab is open, a fixed number of calls
+  // however many schemes are saved (CAP-4 step 2). A scheme still missing its
+  // margin is the only reason to ask again.
+  useEffect(() => {
+    if (!(dockOpen && dockTab === 'schemes') || contextOgcFid == null || mfCandidates.length === 0) return;
+    const needsMoney = mfCandidates.slice(0, SCHEMES_MONEY_LIMIT).some(c => {
+      const gfa = Number(c.metrics.gfa_sqft);
+      return Number.isFinite(gfa) && gfa > 0 && c.marginOnCost === undefined;
+    });
+    if (!needsMoney) return;
+    const fid = contextOgcFid;
+    const seq = candidateListSeq.current;
+    const snapshot = mfCandidates;
+    let live = true;
+    enrichCandidatesWithMoney(fid, snapshot)
+      .then(cands => { if (live && seq === candidateListSeq.current && fid === activeSiteRef.current) setMfCandidates(cands); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [dockOpen, dockTab, contextOgcFid, mfCandidates]);
+  // a list refused for want of a sign-in is read again once the visitor signs in
+  useEffect(() => (optionsNeedSignIn ? whenSignedIn(refreshCandidates) : undefined), [optionsNeedSignIn, refreshCandidates]);
 
   /** View a saved scheme from its archive, or replay its stored seed + pins (no
    *  new candidate row); future variations descend from the viewed scheme.
@@ -4016,19 +4089,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const firstLayoutNow = firstLayout && firstLayout.fid === contextOgcFid && planModeRef.current === 'mf-server'
     && elements.some(e => isMfPlanElement(e)) ? firstLayout : null;
   const placeholderOnSheet = isPlaceholderLayout(firstLayoutNow);
-  const engineWorkNow = engineWork({
-    firstLayout: firstLayoutNow?.state === 'pending',
-    drawing: isGenerating || isGeneratingLots || autoMfDrawing,
-    competition: sfV1Competition?.state ?? null,
-    placing: sfAutoPlacing,
-    deep: sfV1Deep,
-    notePattern: typeof sfV1Override?.pattern === 'string' ? sfV1Override.pattern : null,
-    queued: engineQueued,
-  });
   const sfEngineLine = sfEngineFeedback && sfEngineFeedback.fid === contextOgcFid ? engineFeedbackLine(sfEngineFeedback.fb, sfV1Shown) : null;
   const engineAccess = sfV1Summary?.access ?? (sfV1Competition?.state === 'done' ? sfV1Competition.data?.access ?? null : null);
   const noStreetAccess = engineAccess ? isNoStreetAccess(engineAccess) : frontage?.landlocked === true;
-  const accessNote = accessBanner(engineAccess, frontage?.landlocked === true);
   // The layout choice on multifamily land: what the sheet shows, and which side the default is.
   const townhomeGeometryOnSheet = displayElements.some(e => e.id.startsWith('thv3-home-'));
   const thV3OnSheet = !!thV3Summary && townhomeGeometryOnSheet;
@@ -4037,6 +4100,21 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const legacyLotCount = displayElements.filter(e => e.id.startsWith('gen-lot-')).length;
   // a by-right / lot-fit / house result on the sheet: complete in itself, whatever the massing context does
   const sfPlanOnSheet = displayElements.some(e => isSfPlanElement(e));
+  // The zoning context failed and the block is drawn over the sheet: that is the one state on screen (audit 12-10,
+  // 2400 W Heiman St: the working bar and a "Drawing the plan…" spinner ran under "Massing blocked" for over four
+  // minutes). The same test as the block itself; a compile that is only slow is a wait and keeps its bar.
+  const contextFailedNow = !!compileBlocked && !sfPlanOnSheet && !lanesOnSheet
+    && !(compileBlocked === 'The zoning context compile is not responding.' && plannerLoading);
+  const engineWorkNow = engineWork({
+    firstLayout: firstLayoutNow?.state === 'pending',
+    drawing: isGenerating || isGeneratingLots || autoMfDrawing,
+    competition: sfV1Competition?.state ?? null,
+    placing: sfAutoPlacing,
+    deep: sfV1Deep,
+    notePattern: typeof sfV1Override?.pattern === 'string' ? sfV1Override.pattern : null,
+    queued: engineQueued,
+    contextFailed: contextFailedNow,
+  });
   // Detached SF only — thv3 stays in isSfPlanElement for replace-on-regenerate but must not
   // suppress townhome guest parking on the exhibit (Mt View 0 of 8).
   const detachedSfOnSheet = displayElements.some(e => isDetachedSfPlanElement(e));
@@ -4085,6 +4163,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       return null;
     }
   }, [parcel?.geometry]);
+  // one record of the site's acreage, each figure named: deeded, mapped, and the acres the layout is planned on when
+  // land is held out of it (site audit 12-10, NUM-10a: 13.18, 13.15 and 10.99 ac on one parcel, none of them named)
+  const siteAcreage = useMemo(() => siteAcres({ deeded: parcel.deeded_acres, mapped: mappedAcres,
+    planning: sfV1Summary?.siteAcres, held: sfV1Summary?.heldAcres }), [parcel.deeded_acres, mappedAcres, sfV1Summary]);
+  const siteAcresLabel = grossAcresText(siteAcreage);
+  // a subdivision on a site with land held out: the lots over the whole site, and over the acres planned
+  const sfV1Density = sfV1Summary ? grossAndNetDensity(sfV1Summary.lots, siteAcreage, sfV1Summary.densityDuAc) : null;
   const sheetTitle = useMemo(
     () =>
       buildSheetTitleBlock({
@@ -4270,7 +4355,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     void placeStarterHomesInBackground(base, starterBoundary(parcel?.geometry as Polygon | MultiPolygon | undefined), homeHeightLimit, isCurrent).then(r => {
       if (!live) return;
       if (!r) {
-        setStarterReport(prev => prev?.pending === base ? { parcel: parcelAt, report: [], skipped: 'the plan changed before the home screening finished; choose homes in Buildable plans' } : prev);
+        setStarterReport(prev => prev?.pending === base ? { parcel: parcelAt, report: [], skipped: 'the plan changed before the home screening finished; choose homes in Homes' } : prev);
         return;
       }
       setStarterReport({ parcel: parcelAt, report: r.report, skipped: r.skipped });
@@ -4380,7 +4465,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setHouseStudy(null);
     const kept = res.skipped.length ? ` ${res.skipped.length} lot${res.skipped.length === 1 ? '' : 's'} kept ${res.skipped.length === 1 ? 'its pad' : 'their pads'}: ${res.skipped.map(x => x.reason).join('; ')}` : '';
     commitHomeStep(res.elements, res.applied.map(r => ({ ...r, kind: 'concept' as const, lock: false, intent: 'study' as const })),
-      `${res.applied.length} previewed home${res.applied.length === 1 ? '' : 's'} applied to the plan (concept studies).${kept}`);
+      `${res.applied.length} previewed home${res.applied.length === 1 ? '' : 's'} chosen for the plan.${kept}`);
     setHomePreviewChoice({ parcel: parcelIdStr, enabled: false });
   };
   const openHomePreview = () => {
@@ -4418,6 +4503,24 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
 
   // One selection for the plan and the 3D view, remembered for this parcel and scheme.
   const sceneSelectedIds = useMemo(() => selectionFor(scene, sceneSelection), [scene, sceneSelection]);
+  // While the Homes panel is open, the lot it is on is framed on the 2D plan: a lot chosen in the panel's list, or a
+  // house (or its lot outline) clicked on the plan. Choosing a lot left the plan at the whole-site scale, where a 55-ft
+  // lot could not be found (owner, 12-10: "it feels very clunky"). One request per lot: applying a home does not move
+  // the view.
+  const homePanelHouseId = useMemo(
+    () => (homesOpen && homesAvailable && projectTab === 'planner'
+      ? houseForSelection(sceneSelectedIds[0], residentialHomes(baseElements), baseElements)?.id ?? null : null),
+    [homesOpen, homesAvailable, projectTab, sceneSelectedIds, baseElements],
+  );
+  const homeLotFocusSeq = useRef(0);
+  const [homeLotFocus, setHomeLotFocus] = useState<{ ids: string[]; token: number } | null>(null);
+  useEffect(() => {
+    const house = homePanelHouseId ? baseElements.find(e => e.id === homePanelHouseId) : undefined;
+    if (!house) { setHomeLotFocus(null); return; }
+    const lot = parentLotOf(house, baseElements);
+    setHomeLotFocus({ ids: [house.id, ...(lot ? [lot.id] : [])], token: ++homeLotFocusSeq.current });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homePanelHouseId]);
   // ── Plan feedback (owner, 11-27): a note to Claude, its reading stored with its scope, its settings tried or kept
   const feedbackZoning = typeof parcel.zoning === 'string' ? parcel.zoning : null;
   // which engine on screen takes settings from feedback: the by-right subdivision, or the townhome engine
@@ -4543,7 +4646,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // a subdivision's count is the engine's lot count; the massing metrics carry none
     if (!units && sfV1OnSheet && sfV1Summary) {
       data.push({ label: 'Lots', value: n(sfV1Summary.lots) });
-      if (sfV1Summary.densityDuAc != null) data.push({ label: 'Density', value: `${n(sfV1Summary.densityDuAc, 1)} per acre` });
+      // on a site with land held out, the gross figure is on the site area printed above it, and the engine's is named
+      const both = grossAndNetDensity(sfV1Summary.lots, siteAcreage, sfV1Summary.densityDuAc);
+      if (both) data.push({ label: 'Density', value: `${n(both.gross, 1)} per acre gross · ${n(both.net, 1)} on ${n(siteAcreage.planning!, 2)} ac net of held land` });
+      else if (sfV1Summary.densityDuAc != null) data.push({ label: 'Density', value: `${n(sfV1Summary.densityDuAc, 1)} per acre` });
     } else if (!units && thV3OnSheet && thV3Summary) {
       data.push({ label: 'Homes', value: n(thV3Summary.homes) });
       if (thV3Summary.homesPerAcre != null) data.push({ label: 'Density', value: `${n(thV3Summary.homesPerAcre, 1)} per acre` });
@@ -4554,7 +4660,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // Townhome guest parking lives in decision rows — do not invent a total-stalls SITE DATA line.
     if (stalls && !thV3OnSheet) data.push({ label: 'Parking', value: `${n(stalls)} stalls${units ? ` · ${n(stalls / units, 2)} per home` : ''}` });
     return { project: sheetTitle.project, subtitle: sheetTitle.subtitle, date: sheetTitle.date, notes: sheetTitle.notes, data: seedViewOn ? [] : data };
-  }, [sheetTitle, mappedAcres, parcel.deeded_acres, parcel.zoning, metrics, detachedSfOnSheet, seedViewOn, sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary]);
+  }, [sheetTitle, mappedAcres, parcel.deeded_acres, parcel.zoning, metrics, detachedSfOnSheet, seedViewOn, sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, siteAcreage]);
   // The sheet's picture: the ground it shows, rendered from above from the
   // same model the 3D view draws. Loaded when a sheet first asks for it.
   const archStyle = useArchStyle();
@@ -4631,14 +4737,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   const [takeoffMeasured, setTakeoffMeasured] = useState<object | null>(null);
   // Same gradeSite walls the 3D mesh draws → face SF for sitework retaining-wall construction
   useEffect(() => {
-    if (!scene || !topo) { setRetainingWallTakeoffQty(null); setDrivewayScreen(null); setPedestrianPlan(null); return; }
+    if (!scene || !topo) { setRetainingWallTakeoffQty(null); setDrivewayScreen(null); setPedestrianPlan(null); setSiteChecks(null); return; }
     let live = true;
     (async () => {
       try {
-        const [{ gradeMassingSite, retainingWallTakeoff }, { gradedEarthwork }, { siteTakeoff, planUtilities, plantingTakeoff }, { finishedWalkRings }, data] = await Promise.all([
+        const [{ gradeMassingSite }, { planTakeoff }, { finishedWalkRings }, data] = await Promise.all([
           import('./render3d/terrain'),
-          import('./render3d/gradingReport'),
-          import('./render3d/siteTakeoff'),
+          import('./render3d/planTakeoff'),
           import('./render3d/walkGrading'),
           sheetModelData(),
         ]);
@@ -4656,28 +4761,20 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           } : null);
           const drives = grade?.frontage?.drives ?? [];
           setDrivewayScreen(drives.length ? { revision: scene.identity.planRevision ?? null,
-            maxPct: Math.round(Math.max(...drives.map(d => d.maxGrade)) * 1000) / 10, limitPct: 12 } : null);
+            maxPct: Math.round(Math.max(...drives.map(d => d.maxGrade)) * 1000) / 10, limitPct: DRIVE_LIMIT_PCT } : null);
         }
-        const takeoff = retainingWallTakeoff(grade?.walls);
-        const earth = grade && data.terrain ? gradedEarthwork(data.terrain, grade.terrain, data.polygons, grade) : null;
-        const moved = earth ? Math.max(earth.cutCy, earth.fillCy) : 0;
+        // one reading of the plan's quantities for the pro forma and the tie-out tests (render3d/planTakeoff)
+        const { walls: takeoff, earth, moved, utilities, quantities } = planTakeoff(data, grade, scene.buildings, frontageLocal(data));
         // dev only: the quantity the pro forma is sent, to check it against the Grading view's
         if (import.meta.env.DEV) (window as unknown as { __proformaEarthwork?: unknown }).__proformaEarthwork = { revision: scene.identity.planRevision ?? null, earthworkCy: moved, wallFaceSf: takeoff.face_sf, earth };
-        // cut and fill go separately: the pro forma prices the cut as excavation and the net import as borrow (owner, 12-08)
-        // the plan's own site quantities: the pro forma itemizes sitework from them (owner, 12-08: "Itemize from the plan")
-        const siteQ = grade ? siteTakeoff(data, grade, planUtilities(data, grade, undefined, frontageLocal(data), (id: string) => scene?.buildings.find(b => b.id === id && b.use === 'apartments')?.units?.value ?? null)) : null;
-        // the disturbed area of the same earthwork takeoff: the grading permit fee is priced on it
-        const disturbedSf = earth ? Math.round(earth.disturbedAcres * 43560) : null;
-        // sod on the planted part of the disturbed ground, silt fence round the property (sitework priced separately)
-        // the plan's pools (an apartment plan's pool allowance)
-        const pools = new Set((scene?.buildings ?? []).flatMap(b => (b.pool?.status === 'included' ? [b.pool.id] : []))).size;
-        const site = siteQ && disturbedSf != null ? { ...siteQ, disturbed_sf: disturbedSf, ...plantingTakeoff(siteQ, disturbedSf, siteQ.footprint_sf ?? 0, siteQ.perimeter_ft ?? 0), pools } : siteQ;
-        if (live) setRetainingWallTakeoffQty(takeoff.face_sf > 0 || moved > 0 || site ? { revision: scene.identity.planRevision ?? null, face_sf: takeoff.face_sf, length_ft: takeoff.length_ft,
-          ...(moved > 0 && earth ? { earthwork_cy: moved, cut_cy: earth.cutCy, fill_cy: earth.fillCy } : {}), ...(site ? { site } : {}) } : null);
+        // the plan's checks list reads the same grading: is anything graded, and does a service reach a building
+        if (live) setSiteChecks({ revision: scene.identity.planRevision ?? null, cutCy: earth?.cutCy ?? 0, fillCy: earth?.fillCy ?? 0,
+          served: utilities ? utilities.sewer.laterals.length : null, buildings: data.polygons.filter(q => q.building).length });
+        if (live) setRetainingWallTakeoffQty(quantities ? { revision: scene.identity.planRevision ?? null, ...quantities } : null);
         if (live) setTakeoffMeasured(takeoffBasis);
       } catch (err) {
         console.warn('[financials] retaining-wall takeoff from gradeSite failed', err);
-        if (live) { setRetainingWallTakeoffQty(null); setDrivewayScreen(null); setPedestrianPlan(null); setTakeoffMeasured(takeoffBasis); }
+        if (live) { setRetainingWallTakeoffQty(null); setDrivewayScreen(null); setPedestrianPlan(null); setSiteChecks(null); setTakeoffMeasured(takeoffBasis); }
       }
     })();
     return () => { live = false; };
@@ -4690,34 +4787,30 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     ? `${scene.identity.key}|${scene.identity.planRevision}|${apartmentBriefKey}` : null;
   const apartmentFit=useMemo(()=>fitBasisKey&&scene&&metrics?.totalUnits
     ? apartmentFitTakeoff(scene,metrics.totalUnits) : null,[fitBasisKey,scene,metrics?.totalUnits]);
+  // One home count (MAX-3): the plan's count, never the plates' lower count. A shortfall is named, with the rooms that take the homes.
+  const homeCount=useMemo(()=>{
+    if(!fitBasisKey||!scene||!metrics?.totalUnits)return null;
+    const check=floorScheduleCheck(scene);
+    return check?homeCountReading(check,metrics.totalUnits):null;
+  },[fitBasisKey,scene,metrics?.totalUnits]);
+  const plateNote=homeCount&&!homeCount.agrees?homeCount.sentence:null;
   const fitPriceControl=apartmentFit&&!draftMode&&!optionOpening&&<section className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" data-testid="apartment-fit-pricing" data-fit-build={BUILD_SHA} data-fit-revision={scene?.identity.planRevision ?? undefined} data-fit-method={APARTMENT_FIT_METHOD}>
     <p className="font-semibold text-slate-800">Apartment test fit</p>
-    <p className="text-xs text-slate-600">{apartmentFit.planUnits.toLocaleString()} proposed · {apartmentFit.units.toLocaleString()} shown to fit in the concept study. Repeated typical floors are not a verified floor-by-floor schedule.</p>
-    <ApartmentFitLedger fit={apartmentFit} />
+    <p className="text-xs text-slate-600" data-testid="home-count">{homeCount?.sentence??`${apartmentFit.planUnits.toLocaleString()} homes`}</p>
+    <ApartmentFitLedger fit={apartmentFit} countSaid={!!homeCount} />
     <p className="text-[11px] text-slate-500">Fit basis · {APARTMENT_FIT_METHOD} · plan {scene?.identity.planRevision ?? 'draft'} · build {BUILD_SHA}</p>
     <p className="text-xs text-slate-600">{apartmentBrief
       ? `Planner Context · ${apartmentBrief.corridorFt} ft hallway`
       : 'Concept circulation defaults · no matching compiled dimensions'}</p>
     <p className="mt-1 text-xs text-slate-600">Room-fit studies do not replace the site program in underwriting. A separate fit-backed option requires measured circulation, access and parking evidence.</p>
   </section>;
-  const financialsSheet = useMemo(() => {
-    const walls = retainingWallTakeoffQty && retainingWallTakeoffQty.revision === scene?.identity.planRevision
-      ? { ...(retainingWallTakeoffQty.face_sf > 0 ? { retainingWallSf: retainingWallTakeoffQty.face_sf, retainingWallLf: retainingWallTakeoffQty.length_ft } : {}),
-          ...(retainingWallTakeoffQty.earthwork_cy ? { earthworkCy: retainingWallTakeoffQty.earthwork_cy } : {}),
-          ...(retainingWallTakeoffQty.cut_cy != null && retainingWallTakeoffQty.fill_cy != null ? { earthworkCutCy: retainingWallTakeoffQty.cut_cy, earthworkFillCy: retainingWallTakeoffQty.fill_cy } : {}),
-          ...(retainingWallTakeoffQty.site ? { siteTakeoff: retainingWallTakeoffQty.site } : {}) }
-      : {};
-    if (sfV1OnSheet && sfV1Summary) return { kind: 'sf' as const, units: sfV1Summary.lots, siteAcres: sfV1Summary.siteAcres, streetFt: sfV1Summary.streetFt, houseInventory: housePricingTakeoff(elements, sfV1Summary.lots), ...(sfV1Summary.earthworkCy ? { earthworkCy: sfV1Summary.earthworkCy } : {}), ...walls };
-    if (thV3OnSheet && thV3Summary) return { kind: 'th' as const, units: thV3Summary.homes, siteAcres: thV3Summary.siteAcres, streetFt: thV3Summary.streetFt, unitWidthFt: thV3Summary.unitWFt, houseInventory: housePricingTakeoff(elements, thV3Summary.homes), ...walls };
-    // A lot of record can carry one drawn house without a subdivision lot.
-    // Its seed reports gross floor area, not conditioned SF for for-sale pricing.
-    if (elements.some(e => e.id.startsWith('sfseed-bldg-') && e.type === 'building' && e.properties.singleFamilyHouse === true)) {
-      return { kind: 'sf' as const, units: 1, siteAcres: mappedAcres, houseInventory: housePricingTakeoff(elements, 1), ...walls };
-    }
-    if (townhomeGeometryOnSheet || productOf(planLineage?.generatorVersion) === 'townhome') return null;
-    if (metrics?.totalUnits && metrics.totalBuiltSF) return { kind: 'mf' as const, units: metrics.totalUnits, gsf: metrics.totalBuiltSF, stories: planLineage?.floors ?? null, stalls: metrics.stallsProvided ?? null, generatorVersion: planLineage?.generatorVersion ?? null, ...walls };
-    return null;
-  }, [sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, townhomeGeometryOnSheet, metrics, planLineage, retainingWallTakeoffQty, elements, mappedAcres, scene?.identity.planRevision]);
+  // the plan as the pro forma reads it; the takeoff counts only when it was measured on this revision (api/financialsSheet)
+  const financialsSheet = useMemo(() => financialsSheetOf({
+    elements, metrics, mappedAcres, townhomeGeometryOnSheet, lineage: planLineage,
+    sfV1Summary: sfV1OnSheet ? sfV1Summary : null,
+    thV3Summary: thV3OnSheet ? thV3Summary : null,
+    takeoff: retainingWallTakeoffQty && retainingWallTakeoffQty.revision === scene?.identity.planRevision ? retainingWallTakeoffQty : null,
+  }), [sfV1OnSheet, sfV1Summary, thV3OnSheet, thV3Summary, townhomeGeometryOnSheet, metrics, planLineage, retainingWallTakeoffQty, elements, mappedAcres, scene?.identity.planRevision]);
   // the mix the buildings carry, as the headline reads it, beside the mix the proforma finances
   const financialsDrawnMix = useMemo(() => {
     if (financialsSheet?.kind !== 'mf') return null;
@@ -4763,16 +4856,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // The Grading tab: the cut/fill measured on the 3D's own finished surface, with the engine's figures beside it, priced at the
   // pro forma's earthwork and wall rates when it has run (owner, 12-07: "build it")
   const [gradingState, setGradingState] = useState<GradingState>({ status: 'idle' });
-  const gradingRates = useMemo(() => {
-    const line = (re: RegExp) => pricedFin?.budget?.find(l => re.test(l.line))?.rate;
-    const excavationCy = line(/earthwork/i), wallFaceSf = line(/retaining wall/i), borrowCy = line(/borrow/i);
-    // the haul-off line carries its own truck size: "Export surplus (haul off, 7,000 CY)", 700 loads
-    const haul = pricedFin?.budget?.find(l => /export surplus/i.test(l.line));
-    const haulCy = haul ? Number(/([\d,]+) CY/.exec(haul.line)?.[1]?.replace(/,/g, '')) : NaN;
-    const haulCyPerLoad = haul?.qty && Number.isFinite(haulCy) ? haulCy / haul.qty : undefined;
-    return excavationCy != null && wallFaceSf != null ? { excavationCy, wallFaceSf, ...(borrowCy != null ? { borrowCy } : {}),
-      ...(haul?.rate != null && haulCyPerLoad ? { haulLoad: haul.rate, haulCyPerLoad } : {}) } : undefined;
-  }, [pricedFin]);
+  const gradingRates = useMemo(() => gradingRatesOf(pricedFin?.budget), [pricedFin]);
   const gradingWanted = viewMode === 'grading' || viewMode === 'utilities' || (showGrading && viewMode === '2d');
   // the Utilities view: water, sewer and electric laid out on the same graded surface (owner, 12-08)
   const [utilitiesState, setUtilitiesState] = useState<UtilitiesState>({ status: 'idle' });
@@ -4839,13 +4923,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     })();
     return () => { live = false; };
   }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities, allInHardCost, frontageLocal]);
+  const sourcesWanted = proformaSourcesWanted({ projectTab, dockOpen, dockTab });
   useEffect(() => {
-    if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
+    if (!sourcesWanted || contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
     const fid = contextOgcFid;
     setFinSources({ fid, state: { status: 'loading' } });
     fetchProformaSources(fid).then(data => setFinSources(p => (p?.fid === fid ? { fid, state: { status: 'done', data } } : p)))
       .catch(e => setFinSources(p => (p?.fid === fid ? { fid, state: { status: 'error', error: e instanceof Error ? e.message : String(e) } } : p)));
-  }, [contextOgcFid, pricedFin, finSources?.fid]);
+  }, [sourcesWanted, contextOgcFid, pricedFin, finSources?.fid]);
   const sourcesForParcel = finSources?.fid === contextOgcFid ? finSources.state : undefined;
   /** Market line for OM decks — municipality / county / comps, never invented. */
   const omMarketLabel = useMemo(() => {
@@ -4866,7 +4951,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     };
     try {
       if (financialsSheet.kind === 'mf') {
-        const planBasis = rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null);
+        const planBasis = rentalBasis(pricedFin, sourcesForParcel.data, financialsSheet, mappedAcres ?? null, plateNote);
         const selected = selectedRentalScenario(planBasis, v5Current, v5Overrides);
         const receipt = createPublicationReceipt({ ...identity, modelVersion: `${selected.basis.costLedger.version}/${BUILD_SHA}`, scenario: v5Current },
           [selected.basis.program, selected.cases, selected.basis.costLedger, v5Overrides]);
@@ -4877,14 +4962,26 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       const receipt = createPublicationReceipt({ ...identity, modelVersion: `for-sale/${BUILD_SHA}`, scenario: 'Rolling build and sell' }, [values, fsOverrides]);
       return { kind: 'sale' as const, specs, values, limit, result: runForSale(values), receipt };
     } catch { return null; }
-  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
+  }, [pricedFin, financialsSheet, sourcesForParcel, mappedAcres, plateNote, v5Current, v5Overrides, fsOverrides, planRevisionForPricing, parcelIdStr, savedRenderPlan, publishedOptionId]);
   const saleBlockReason = selectedModel?.kind === 'sale' ? salePublicationBlock(selectedModel.values, selectedModel.result) : null;
+  // The Homes table's price column (owner, 12-10: "All of the house information needs to work correctly"). The for-sale
+  // model sells every home at one rate per heated sq ft, so a home's price is that rate times its own heated area; none
+  // until the plan is priced.
+  const homeRateNow = useMemo(() => {
+    if (selectedModel?.kind !== 'sale' || saleBlockReason) return null;
+    const basis = modeledSaleBasis(selectedModel.values);
+    return basis.sf > 0 && basis.price > 0 ? basis.price / basis.sf : null;
+  }, [selectedModel, saleBlockReason]);
+  // a preview or a home change re-prices the plan; the rate last priced for this parcel stands in until it answers
+  const [homeRateKept, setHomeRateKept] = useState<{ parcel: string; rate: number } | null>(null);
+  useEffect(() => { if (homeRateNow != null) setHomeRateKept({ parcel: parcelIdStr, rate: homeRateNow }); }, [homeRateNow, parcelIdStr]);
+  const homePricePerHeatedSf = homeRateNow ?? (homeRateKept?.parcel === parcelIdStr ? homeRateKept.rate : null);
   const detailed = useMemo((): DetailedHeadline | null => {
     if (!selectedModel || saleBlockReason) return null;
     return selectedModel.kind === 'rental' ? selectedRentalHeadline(selectedModel.selected, selectedModel.caseName)
       : forSaleHeadline(selectedModel.values, selectedModel.limit, selectedModel.result);
   }, [selectedModel, saleBlockReason]);
-  const detailedPending = !saleBlockReason && !!pricedFin && !detailed && sourcesForParcel?.status !== 'error';
+  const detailedPending = sourcesWanted && !saleBlockReason && !!pricedFin && !detailed && sourcesForParcel?.status !== 'error';
   // the Financials view for a priced product shows from the moment pricing starts, so its tabs never swap (audit db04c14)
   const pricingInFlight = designReady && (financialsCurrent.status === 'loading' || financialsCurrent.status === 'idle');
   const showDetailedView = contextOgcFid != null && !!financialsSheet && (!!pricedFin || pricingInFlight);
@@ -5059,9 +5156,15 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       engineAccess,
       flags: accessFlags,
       drives: displayElements.some(e => e.id.startsWith('mfgen-')) ? mfAccess : null,
+      // the engine reads no street: does a street the plan draws meet the frontage the parcel map shows?
+      streetOnFrontage: engineAccess?.type === 'none' && planStreetMeets(displayElements, frontageLinesInPlanFrame(frontage)[0]),
     }),
     [frontage, engineAccess, accessFlags, displayElements, mfAccess],
   );
+  // the engine's "none" beside mapped frontage the plan's street meets: two readings that disagree (NEW-2). The sheet
+  // says so, the curb cut stays drawn, and the lots are not called landlocked on it.
+  const accessConflict = access?.headline === ACCESS_READING_CONFLICT;
+  const accessNote = accessBanner(engineAccess, frontage?.landlocked === true, accessConflict && frontage ? { frontageFt: frontage.total_frontage_ft } : null);
   const [showFrontage, setShowFrontage] = useState(false);
   // Where the route breaks (no curb, or stranded bays): the same two points mark
   // it on the plan and in the 3D review; gapFt is ground feet via scene.frame.
@@ -5143,6 +5246,18 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if(garageModelKey)setParkingFloor({key:garageModelKey,id});
   },[garageModelKey]);
   const openStack = useCallback(()=>{if(activeStackRevision)setStackRevision(activeStackRevision);},[activeStackRevision]);
+  // "Garage levels" opens the garage plan in Building stack on the first parking level (audit 12-10: it opened
+  // Section A–A, which is not a garage plan). Where the stack is switched off, the section is what there is.
+  const openGarageLevels = useCallback(() => {
+    if (!scene || !stackEnabled || !activeStackRevision || !scene.buildings.some(b => b.use === 'apartments')) {
+      setSheetsAsk({ initial: 'section', printSet: false });
+      setSheetsOpen(true);
+      return;
+    }
+    const first = firstParkingLevelId(buildStackParking(scene, displayElements, accessAwareMetrics ?? null, parcelRing3857, reviewFrontage));
+    if (first) setSharedFloor(first);
+    openStack();
+  }, [scene, stackEnabled, activeStackRevision, displayElements, accessAwareMetrics, parcelRing3857, reviewFrontage, setSharedFloor, openStack]);
   const toggleGarageReview = useCallback(()=>setGarageReviewKey(k=>k===garageModelKey?null:garageModelKey),[garageModelKey]);
   // What the plan's own checks do not cover, stated beside their pass (audit 11-26: Ocala read
   // "checks passed" at 65,481 GSF over a 65,100 upper bound, Holt with a drive short of the street).
@@ -5194,7 +5309,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     ? [entryCount ? `${connectedEntries} of ${entryCount} modeled door-to-frontage walks` : null,
       frontageGaps ? 'Frontage gap remains' : null, 'Concept grade · public tie-in not verified'].filter(Boolean).join(' · ')
     : null;
-  const drivewayNeedsReview = currentDrivewayScreen != null && currentDrivewayScreen.maxPct > currentDrivewayScreen.limitPct;
+  const drivewayNeedsReview = currentDrivewayScreen != null && driveOverLimit(currentDrivewayScreen.maxPct);
   const feasibility = assessPlanFeasibility({
     revision: planRevisionForPricing, drawing: designDrawing,
     multifamily: financialsSheet?.kind === 'mf',
@@ -5224,19 +5339,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const mfOnSheet = displayElements.some(e => e.id.startsWith('mfgen-'));
     const guest = thV3OnSheet && thV3Summary ? guestParkingLine(thV3Summary) : null;
     const apartmentInput = {
-      units: metrics?.totalUnits ?? null,
-      stallsDrawn: metrics?.stallsDrawn ?? null,
-      stallsStructured: metrics?.stallsStructured ?? null,
+      // drawn, required by code with its basis, garage levels: the plan's one parking record (NUM-9)
+      ...apartmentParkingInput(metrics),
       parkingInventoryIncomplete: !!mixedParking && (metrics?.stallsDrawn == null || metrics?.stallsStructured == null),
-      stallsReported: metrics?.stallsReported ?? metrics?.stallsProvided ?? null,
       stallsUsable: facilityOnSheet ? metrics?.stallsReachable ?? null : stallsUsable,
       stallsFitted: stallTake?.usable ?? null,
       stallsEligible: usableSurface,
       feasibilityNote: pricingCaveat ? `${pricingCaveat}. ${feasibility.reasons.join(' ')}` : null,
-      stallsRequired: metrics?.stallsRequired ?? null,
       builtGsf: metrics?.totalBuiltSF ?? null,
       capture: captureBasis(metrics?.totalBuiltSF, maxBuildout, metrics?.parkingStrategy),
       garageLevels: garage ? Number(garage.properties?.levels) || null : null,
+      garageLevelsBelow: garage ? garageLevelCounts(garage.properties).belowGrade : null,
       residentialLevels: over ? Number(over.properties?.residentialLevels) || null : null,
       routeUnresolved: !!routeBreak,
       contextUnverified: contextState === 'unavailable',
@@ -5575,7 +5688,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   // what the plan says when nothing usable is drawn: the KPI strip and the Overview read the same answer
   // a slow context compile is a wait, not a block (audit db04c14: Vantage read 'generation is blocked' and then drew)
   const compileSlow = compileBlocked === 'The zoning context compile is not responding.' && plannerLoading;
-  const kpiEmpty: PlanState = isGenerating || isGeneratingLots || autoMfDrawing
+  const kpiEmpty: PlanState = (isGenerating || isGeneratingLots || autoMfDrawing) && !contextFailedNow
               ? { state: 'generating' }
               : compileSlow
                 ? { state: 'context', reason: 'This one is taking longer than usual; the plan draws as soon as it arrives.' }
@@ -5605,10 +5718,31 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
   useEffect(() => { const t = window.setTimeout(() => setFirstPassDone(true), 120000); return () => window.clearTimeout(t); }, []);
   const projectThinking = displayElements.length === 0 && (kpiEmpty.state === 'none' || kpiEmpty.state === 'generating') && (working || !firstPassDone);
   const thinkingLabel = plannerLoading ? `Compiling context${parcel.address ? ` for ${parcel.address}` : ''}` : isGenerating || isGeneratingLots || autoMfDrawing ? 'Drawing the plan' : 'Reading the parcel';
+  // The plan's one list of checks (api/planChecks), read by the KPI bar, Code Compliance, the Checks tab and the Grading
+  // and Utilities headers, so no surface can report none where another counts one (site audit, 12-10: 2400 W Heiman St).
+  // The engine's tests are the ones of the plan the KPI bar counts; the grading and the utilities are this revision's.
+  const checksRevision = scene?.identity.planRevision ?? null;
+  const mfPlanOnSheet = displayElements.some(e => e.id.startsWith('mfgen-'));
+  const sfSeedOnSheet = displayElements.some(e => e.id.startsWith('sfseed-'));
+  const planCheckList = useMemo(() => planChecks({
+    engine: thV3OnSheet && thV3Summary ? { tests: thV3Summary.tests, fails: thV3Summary.requiredFails }
+      : sfV1Summary && !sfSeedOnSheet ? { tests: sfV1Summary.tests, fails: sfV1Summary.fails }
+      : null,
+    violations,
+    ...(displayElements.length > 0 ? {
+      access,
+      gapFt: routeBreak?.gapFt ?? null,
+      parking: mfPlanOnSheet ? mfAccess : null,
+      site: { terrain: !!topo, ended: takeoffMeasured === takeoffBasis, measured: siteChecks && siteChecks.revision === checksRevision ? siteChecks : null },
+    } : {}),
+  }), [thV3OnSheet, thV3Summary, sfV1Summary, sfSeedOnSheet, violations, displayElements.length, access, routeBreak, mfPlanOnSheet, mfAccess, topo, siteChecks, checksRevision, takeoffMeasured, takeoffBasis]);
   // the project tabs' readings, from the planner's own state (2026-12-01)
-  const openChecksCount = violations.length + (planLineage?.flags ?? []).filter(isActionableFlag).length + (solveRejected ? 1 : 0);
+  // what the Checks tab and the Financial impact card count: the failing checks of the list, and what asks something
+  // of the user beside them (warnings, engine notes to act on, a rejected solve)
+  const openChecksCount = planCheckList.failed.length + violations.filter(v => v.severity !== 'error').length + (planLineage?.flags ?? []).filter(isActionableFlag).length + (solveRejected ? 1 : 0);
   const complianceList = useMemo(() => complianceFindings({
     contextState,
+    checks: planCheckList,
     violations,
     actionableFlags: (planLineage?.flags ?? []).filter(isActionableFlag).length,
     rejected: solveRejected ? 1 : 0,
@@ -5621,7 +5755,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     ...(currentPedestrian ? { pedestrian: { total: entryCount, connected: connectedEntries, frontageGaps } } : {}),
     planDrawn: displayElements.length > 0,
     hasUpperBound: !!metrics?.totalBuiltSF && (maxBuildout?.max_gsf ?? 0) > 0,
-  }), [contextState, violations, planLineage?.flags, solveRejected, planOpenItems, metrics, accessAwareMetrics, routeBreak, topo, displayElements.length, maxBuildout?.max_gsf, currentDrivewayScreen, currentPedestrian, entryCount, connectedEntries, frontageGaps]);
+  }), [contextState, planCheckList, violations, planLineage?.flags, solveRejected, planOpenItems, metrics, accessAwareMetrics, routeBreak, topo, displayElements.length, maxBuildout?.max_gsf, currentDrivewayScreen, currentPedestrian, entryCount, connectedEntries, frontageGaps]);
   // the plan alone, as the site plan sheet draws it but without its title block, while a page that shows it is open
   const shellPlanSvg = useMemo(() => {
     if ((projectTab !== 'overview' && projectTab !== 'compliance' && projectTab !== 'documents') || !scene || classicDrawing) return null;
@@ -5764,7 +5898,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       .slice(0, 12);
     if (pedestrianNote) diligence.unshift(pedestrianNote);
     if (costLedgerReview.length) diligence.unshift(...costLedgerReview.map(issue => `Budget basis — ${issue}`));
-    if (apartmentFit?.programGap) diligence.unshift(`Typical-floor room fit shows ${apartmentFit.units} units vs ${apartmentFit.planUnits} in the site program. Confirm the actual per-floor schedule.`);
+    if (plateNote) diligence.unshift(plateNote);
     const productKind = financialsSheet?.kind ?? (hasApartmentBuildings ? 'mf'
       : townhomeGeometryOnSheet ? 'th' : sfV1OnSheet ? 'sf' : null);
     const forSale = productKind === 'sf' || productKind === 'th';
@@ -5849,7 +5983,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               : draftMode || compileBlocked
                 ? 'Exports are only produced from context-verified plans'
                 : null;
-  const financialPlanLine = [costLedgerReview.length ? 'Internal underwriting · budget basis needs review' : null, pricingCaveat, pricingReceipt && `Pricing ${pricingReceipt}`, planRevisionForPricing ? `revision ${planRevisionForPricing}` : null,
+  const financialPlanLine = [costLedgerReview.length ? 'Internal underwriting · budget basis needs review' : null, accessFlag(planCheckList)?.short ?? null, pricingCaveat, pricingReceipt && `Pricing ${pricingReceipt}`, planRevisionForPricing ? `revision ${planRevisionForPricing}` : null,
     rezoneLine, planHeadline, exportSchemeName].filter(Boolean).join(' · ') || null;
   const exportChoices: ExportChoice[] = [
             ...(!classicDrawing
@@ -5934,6 +6068,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         max: cap.max != null ? n(cap.max) : null,
         pct: cap.max ? (units / cap.max) * 100 : null,
         detail: cap.detail,
+        // what limits the count and what it costs (owner, 12-10): lots, the land held out; apartments, the engine's own limits
+        limit: lots && sfV1Summary
+          ? heldLandLimit({ lots: units, max: cap.max, parcelAcres: acres, basis: sfV1Summary.basis, fillScenario: sfV1FillScenarioOn(sfV1Summary),
+              held: sfV1HeldLand(sfV1Summary, sfV1Site?.heldAcres), canOverride: !isRmLayout })
+          : kind === 'apartments' && planLineage?.countLimits
+            ? { text: mfCountLimitLine(planLineage.countLimits, units), binding: planLineage.countLimits.binding }
+            : null,
       });
     }
     if (metrics?.achievedFAR) {
@@ -5964,22 +6105,44 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         detail: cap ? (cap.label === 'structured-parking ceiling' ? 'the ceiling when it parks in a structure' : 'the upper bound with surface parking') : farCap ? farCap.detail : 'no floor-area ceiling for this parcel yet',
       });
     }
-    const pk = parkingCounts(accessAwareMetrics);
-    const stalls = pk.structured ?? pk.drawn ?? pk.reported;
-    if (stalls != null) {
-      out.push({
-        label: 'Parking stalls', value: n(stalls),
-        max: pk.required != null ? n(pk.required) : null, maxLabel: 'required',
-        pct: pk.required ? (stalls / pk.required) * 100 : null,
-        detail: [pk.structured != null ? 'in a garage' : null, units ? `${(stalls / units).toFixed(2)} per home` : null].filter(Boolean).join(' · ') || null,
-      });
-    }
+    // drawn against required by code, from the plan's one parking record (NUM-9)
+    const parking = parkingFact(accessAwareMetrics, units);
+    if (parking) out.push(parking);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions]);
+  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions, sfV1Site, isRmLayout, planLineage?.countLimits]);
   // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
   const shellRevision = scene?.identity.planRevision ?? null;
   const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;
+  // Escape closes the top open panel or dialog only; leaving with a draft on the sheet asks first (audit 12-10:
+  // Escape returned to the map with a draft plan on the sheet, which reopening does not restore).
+  const [leaveAsk, setLeaveAsk] = useState(false);
+  const requestLeave = useCallback(() => {
+    if (!onClose) return;
+    if (leavingAsksFirst(shellSaved)) setLeaveAsk(true); else onClose();
+  }, [onClose, shellSaved]);
+  // top one first, each under the condition it is drawn with
+  const escapeLayers: EscapeLayer[] = [
+    { open: leaveAsk, close: () => setLeaveAsk(false) },
+    { open: exportOpen, close: () => setExportOpen(false) },
+    { open: sheetsOpen && !!scene, close: () => setSheetsOpen(false) },
+    { open: mtViewStudyOpen && projectTab === 'planner', close: () => setMtViewStudyOpen(false) },
+    { open: stackOpenForPlan && !!scene, close: () => setStackRevision(null) },
+    { open: !!comparing, close: () => setComparing(null) },
+    { open: plansWorkspaceOpen && !apartmentMassing && projectTab === 'planner', close: () => setPlansWorkspaceOpen(false) },
+    { open: homesOpen && homesAvailable && projectTab === 'planner', close: closeHomes },
+  ];
+  const escapeRef = useRef({ layers: escapeLayers, leave: requestLeave });
+  escapeRef.current = { layers: escapeLayers, leave: requestLeave };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      plannerEscape({ selfClosingOpen: !!document.querySelector(SELF_CLOSING_ON_ESCAPE), ...escapeRef.current });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const shellOptions = useMemo(() => {
     const names = schemeNames(mfCandidates);
     return mfCandidates.map(c => ({ id: c.id, label: names.get(c.id) ?? 'Option' }));
@@ -5995,8 +6158,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (pk) {
       out.parking = {
         rows: [
-          { label: 'Required', value: pk.required != null ? n(pk.required) : pk.requiredEvaluated ? '—' : 'Not evaluated' },
-          ...(pk.structured != null ? [{ label: 'Drawn in garage', value: n(pk.structured) }] : []),
+          { label: 'Required', value: pk.required != null ? `${n(pk.required)}${pk.requiredBasis ? ` by code (${pk.requiredBasis})` : ''}` : pk.requiredEvaluated ? '—' : 'Not evaluated' },
+          ...(pk.structured != null ? [{ label: 'Drawn in garage', value: pk.garageLevels ? `${n(pk.structured)} (${pk.garageLevels.map(l => `${l.label} ${n(l.drawn)}`).join(', ')})` : n(pk.structured) }] : []),
+          ...(pk.modeled != null ? [{ label: 'Modeled by the engine', value: n(pk.modeled) }] : []),
           ...(pk.drawn != null ? [{ label: 'Drawn as stalls', value: n(pk.drawn) }] : []),
           ...(pk.reachable != null ? [{ label: 'Reachable from street', value: n(pk.reachable) }] : []),
           ...(pk.fitted != null ? [{ label: pk.eligibleSurface !== undefined ? 'Preliminary bay fit' : 'Meet stall & aisle check', value: n(pk.fitted) }] : []),
@@ -6006,25 +6170,31 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         action: { label: 'Inspect parking on the plan', onClick: goChecksOnPlan },
       };
     }
-    const errors = violations.filter(v => v.severity === 'error').length;
+    // the same list the KPI bar counts: each failing check by name with its numbers, then the tally of the rest
+    const failRow = (c: (typeof planCheckList.failed)[number]) => ({ label: `Fails: ${c.label}`, value: [c.result, c.standard].filter(Boolean).join(' · ') });
     out.checks = {
       rows: [
-        { label: 'Failing checks', value: String(errors) },
-        { label: 'Warnings', value: String(violations.length - errors) },
+        ...planCheckList.failed.map(failRow),
+        { label: 'Failing checks', value: String(planCheckList.failed.length) },
+        { label: 'Passing checks', value: String(planCheckList.graded - planCheckList.failed.length) },
+        { label: 'Warnings', value: String(violations.filter(v => v.severity !== 'error').length) },
         { label: 'Engine notes to act on', value: String((planLineage?.flags ?? []).filter(isActionableFlag).length) },
         ...(solveRejected ? [{ label: 'Solve rejected', value: 'Yes' }] : []),
       ],
       action: { label: 'Open checks on the plan', onClick: goChecksOnPlan },
     };
     out.capacity = { rows: layoutDecision.rows.filter(r => /floor|program|capacity|units|homes/i.test(r.label)) };
+    // the grading as the Grading view draws it (this row read "Not drawn" over a plan the Grading view had graded)
+    const gradingPlan = planCheckList.checks.find(c => c.id === 'grading.plan');
     out.terrain = {
-      rows: [{ label: 'Existing contours', value: topo ? 'Loaded' : 'Not loaded' }, { label: 'Grading plan', value: 'Not drawn' }],
+      rows: [{ label: 'Existing contours', value: topo ? 'Loaded' : 'Not loaded' },
+        { label: 'Grading plan', value: gradingPlan ? gradingPlan.result.charAt(0).toUpperCase() + gradingPlan.result.slice(1) : 'No plan on the sheet' }],
       action: { label: 'Street and grade profiles', onClick: goProfileOnPlan },
     };
     out.context = { rows: [{ label: 'Zoning', value: layoutZoningBase ?? (parcel.zoning as string | undefined) ?? '—' }, { label: 'Ordinance context', value: contextStateLabel(contextState) }] };
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [metrics, accessAwareMetrics, violations, planLineage?.flags, solveRejected, layoutDecision.rows, topo, layoutZoningBase, parcel.zoning, contextState]);
+  }, [metrics, accessAwareMetrics, violations, planCheckList, planLineage?.flags, solveRejected, layoutDecision.rows, topo, layoutZoningBase, parcel.zoning, contextState]);
   const packageParts: PackagePart[] = [
     { key: 'summary', label: 'Executive summary', status: scene ? 'included' : 'pending', detail: scene ? 'Generated inside the audience OM deck (investment overview).' : 'Draw a plan first.' },
     { key: 'market', label: 'Site & market', status: impactState.status === 'done' ? 'included' : 'pending', detail: financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th'
@@ -6078,15 +6248,19 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // with the studio docked beside it (wide screens) the workspace gives up that width, so the drawing
     // reflows beside the studio instead of lying under it (handoff 11-27)
     <div className={`h-full min-h-0 flex flex-col bg-gray-100${homesOpen && homesAvailable && projectTab === 'planner' ? ' pp-studio-docked' : ''}`} data-testid="site-workspace" data-project-tab={projectTab}>
-      <ProjectHeader address={parcel.address ?? `Parcel ${parcelIdStr}`} saved={shellSaved} onBack={onClose} onClose={onClose}
+      <ProjectHeader address={parcel.address ?? `Parcel ${parcelIdStr}`} saved={shellSaved} onBack={onClose ? requestLeave : undefined} onClose={onClose ? requestLeave : undefined}
         onGenerateOm={() => setProjectTab('documents')} buildStamp={BUILD_STAMP} />
       <ProjectTabsBar tab={projectTab} onTab={setProjectTab} openChecks={openChecksCount} />
       <ProjectContextRow
         rezone={rezoneChosen ? { district: rezoneChosen.district, maxHomes: rezoneChosen.max_homes, summary: rezoneSummary(rezoneChosen), status: !rezoneDrawDistrict ? 'lotsOnly' : plannerCtx?.rezone?.district === rezoneDrawDistrict ? 'drawn' : 'pending' } : null}
         facts={overviewFacts.filter(f => f.label !== 'FAR' && f.label !== 'Parking stalls')}
+        // the fill scenario from the header is the by-right panel's own override, through the same handler
+        onLimitAction={action => { void handleSfV1Override(action === 'fill-scenario' ? { ...sfV1Override, flood: 'floodway' } : withoutFlood(sfV1Override)); }}
+        limitBusy={isGeneratingLots || isGenerating}
         address={parcel.address ?? `Parcel ${parcelIdStr}`}
         zoning={(parcel.zoning as string | undefined) ?? null}
         acres={mappedAcres ?? parcel.deeded_acres ?? null}
+        acresBasis={grossAcres(siteAcreage)?.basis ?? null}
         optionLabel={exportSchemeName}
         options={shellOptions}
         activeOptionId={publishedOptionId}
@@ -6417,11 +6591,21 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             Street-entry draft
           </button>
         )}
-        <button type="button" data-testid="plan-compare" onClick={() => { setDockTab('schemes'); setDockOpen(true); }}
+        {/* the Schemes tab sits at the foot of the right rail, below the fold on a laptop: the button brings it into view */}
+        <button type="button" data-testid="plan-compare" onClick={() => { setDockTab('schemes'); setDockOpen(true); requestAnimationFrame(() => document.querySelector('[data-testid="dock"]')?.scrollIntoView?.({ block: 'nearest' })); }}
           title="Compare the options drawn for this parcel"
           className="rounded-lg border border-gray-300 bg-white px-4 py-1.5 text-[15px] text-gray-900 hover:bg-gray-50">
           Compare options
         </button>
+        {/* Home selection was two buttons with crossed names inside "Edit plan" (owner, 12-10: "it feels very clunky"): one
+            button, on show whenever the plan has house lots, opening the one Homes panel. */}
+        {homesAvailable && (
+          <button type="button" data-testid="home-designs" aria-expanded={homesOpen} onClick={() => (homesOpen ? closeHomes() : openHomes())}
+            title="Choose the home on each lot: the homes that fit, their size, beds, baths and price"
+            className={`inline-flex items-center gap-2 rounded-lg border px-4 py-1.5 text-[15px] ${homesOpen ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-gray-300 bg-white text-gray-900 hover:bg-gray-50'}`}>
+            <HomeIcon className="h-4 w-4" />Homes
+          </button>
+        )}
         <button type="button" data-testid="plan-edit" aria-pressed={editMode} onClick={() => setEditMode(m => !m)}
           title={editMode ? 'Put the editing tools away' : 'Edit the plan: drawing tools, Add Building, undo and redo, recalculate and save'}
           className={`inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-[15px] font-semibold ${editMode ? 'border border-blue-600 bg-white text-blue-700' : 'bg-blue-600 text-white hover:bg-blue-700'}`}>
@@ -6451,35 +6635,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             <Redo2 className="w-4 h-4" />
           </button>
         </div>
+        {apartmentMassing && (
         <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-sm flex-shrink-0">
-          {homesAvailable && (
-            <>
-              <button
-                type="button"
-                data-testid="home-designs"
-                onClick={() => { if (homesOpen) closeHomes(); else { closeBuildablePlans(); setHomesOpen(true); } }}
-                aria-expanded={homesOpen}
-                title="Inspect homes and browse designs for the selected lot"
-                className="px-3 py-1.5 border-l border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
-              >
-                Buildable plans
-              </button>
-              <button
-                type="button"
-                data-testid="buildable-plans-workspace"
-                onClick={() => {
-                  if (plansWorkspaceOpen) closeBuildablePlans();
-                  else openBuildablePlansForParcel(parcelIdStr, 'designer');
-                }}
-                aria-expanded={plansWorkspaceOpen}
-                title="Buildable plans workspace: library, project designer, review"
-                className="px-3 py-1.5 border-l border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
-              >
-                Plans workspace
-              </button>
-            </>
-          )}
-          {apartmentMassing && (
             <button
               type="button"
               data-testid="buildings-parking-stub"
@@ -6494,8 +6651,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             >
               Buildings &amp; Parking · stub
             </button>
-          )}
         </div>
+        )}
         <span className="text-xs text-gray-600">Editing: the drawing tools are on the left of the canvas; Add Building is above it.</span>
         </div>
       )}
@@ -6503,11 +6660,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           solver's basis line below it is the audit trail, not the answer. */}
       {homesOpen && homesAvailable && projectTab === 'planner' && <ErrorBoundary fallback={error => (
         <div className="home-studio-standby p-4 bg-white border" role="alert">
-          <p>Buildable plans couldn’t open. The site and your edits are intact.</p>
+          <p>Homes couldn’t open. The site and your edits are intact.</p>
           <button type="button" className="underline mr-4" onClick={closeHomes}>Close</button>
           {isChunkLoadError(error) && <button type="button" className="underline" onClick={moveToNewRelease}>Open updated planner</button>}
         </div>
-      )}><React.Suspense fallback={<div className="home-studio-standby p-4 bg-white border" role="status">Opening buildable plans…</div>}>
+      )}><React.Suspense fallback={<div className="home-studio-standby p-4 bg-white border" role="status">Opening Homes…</div>}>
         <HomeStudio
           siteBoundary={homeStudioBoundary}
           maxHeightFt={homeHeightLimitFt}
@@ -6533,6 +6690,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           preview={activeHome}
           onCancelPreview={() => setHouseStudy(null)}
           onUnlockHome={handleUnlockHome}
+          pricePerHeatedSf={homePricePerHeatedSf}
+          onPreviewEmptyLots={canPreviewHomes ? openHomePreview : undefined}
           onTargetLot={id => {
             setHouseStudy(null);
             handleSceneSelection([id]);
@@ -6569,14 +6728,13 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             if (!house) {
               setHomeAssignmentError(
                 designId
-                  ? `No house lot is on this sheet yet for ${designId}. Generate or load lots, then open the lot designer again — the design stays selected in Plans workspace.`
-                  : 'No house lot is on this sheet yet. Generate or load lots before opening the lot designer.',
+                  ? `No house lot is on this sheet yet for ${designId}. Generate or load lots, then open Homes again.`
+                  : 'No house lot is on this sheet yet. Generate or load lots before opening Homes.',
               );
               return;
             }
-            closeBuildablePlans();
             setHomeDesignerTarget({ houseId: house.id, designId: designId ?? null, houseIds });
-            setHomesOpen(true);
+            openHomes();
             handleSceneSelection(houseIds.length ? houseIds : [house.id]);
           }}
         />
@@ -6618,21 +6776,29 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           }}>Return to the previous plan</button>
           <button type="button" className="underline" data-testid="home-lock-accept" onClick={() => setHomeLockConflict(null)}>Keep the new plan</button>
         </span></div>}
+      <ReworkToFitNotice violations={violations} />
       {sfV1OnSheet && sfV1Summary?.homeOverlapNote && <div role="status" data-testid="home-overlap-status" className="border-y border-amber-200 bg-amber-50 px-4 py-1 text-xs text-amber-950">{sfV1Summary.homeOverlapNote}.</div>}
       {homeCarry && !homeHistory && !activeHome && (homeCarry.kept > 0 || homeCarry.lost.length > 0) && <div role="status" data-testid="home-carry-status" className={`border-y px-4 py-1 text-xs ${homeCarry.lost.length ? 'border-amber-200 bg-amber-50 text-amber-950' : 'border-sky-200 bg-sky-50 text-sky-950'}`}>
         {homeCarry.kept > 0 && <span>Kept {homeCarry.kept} home choice{homeCarry.kept === 1 ? '' : 's'} on the new plan. </span>}
         {homeCarry.lost.map(l => <span key={l.lotLabel + l.designId} className="block">Not kept on this plan: {l.designId.replace(/^abhp:/, '')} on {l.lotLabel} — {l.reason}. It comes back on a plan where it fits.</span>)}
       </div>}
+      {/* the street access finding is a strip above the view, with the other notices: it stood over the middle of the 2D
+          plan, the 3D view and the Grading earthwork table, and hid a row of it (live audit 12-10, 2400 W Heiman St) */}
+      {access && !draftMode && (accessNote || access.state !== 'verified') && (
+        <div data-testid="landlocked-banner" data-access-type={engineAccess?.type ?? 'frontage-layer'} title={accessNote?.detail ?? undefined}>
+          <AccessCard finding={accessNote ? { ...access, headline: accessNote.text } : access} highlighted={showFrontage} onHighlight={setShowFrontage} />
+        </div>
+      )}
       {activeHome && <div role="status" className="flex flex-wrap items-center justify-between gap-2 border-y border-emerald-200 bg-emerald-50 px-4 py-1 text-xs text-emerald-950">
         <span><strong>{activeHome.name} · site preview, not applied.</strong> The yield, site checks and underwriting figures describe the base scheme. Rooms are schematic zones (kitchen, baths, HVAC), not full interior design.</span>
         <button type="button" className="underline" onClick={() => setHouseStudy(null)}>Return to base scheme</button></div>}
       {viewMode === '3d' && projectTab === 'planner' && canPreviewHomes && !activeHome && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-y border-sky-200 bg-sky-50 px-4 py-1 text-xs text-sky-950" data-testid="catalog-home-preview">
           <span role="status">
-            {!showHomePreview ? 'Unassigned lots show pad outlines only.' : !previewComplete && !previewedHomeCount ? 'Checking lots for compatible catalog models…' : screenedHomes?.skipped
+            {!showHomePreview ? 'Empty lots show their building pad only.' : !previewComplete && !previewedHomeCount ? 'Checking lots for compatible catalog models…' : screenedHomes?.skipped
               ? screenedHomes.skipped : previewedHomeCount
-                ? `${previewedHomeCount} of ${previewScope.pads} unassigned lots show catalog models for preview only.`
-                : 'No catalog model cleared the geometry checks. Unassigned lots still show pad outlines only.'}
+                ? `${previewedHomeCount} of ${previewScope.pads} empty lots show a home that fits, for preview only.`
+                : 'No home in the catalogue fits the empty lots. They still show their building pad only.'}
             {showHomePreview && !previewComplete && previewedHomeCount > 0 && ' Checking remaining lots…'}
             {showHomePreview && previewedHomeCount > 0 && ` Existing assignments and site checks are unchanged.${!homeHeightKnown ? ' Parcel height limit not verified.' : ''}`}
           </span>
@@ -6647,8 +6813,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             )}
             <button type="button" className="font-medium underline"
               onClick={() => showHomePreview ? setHomePreviewChoice({ parcel: parcelIdStr, enabled: false }) : openHomePreview()}>
-              {showHomePreview ? 'Show base plan' : 'Preview compatible homes'}
+              {showHomePreview ? 'Show base plan' : 'Preview a home on each empty lot'}
             </button>
+            {/* the lot-by-lot route is the one Homes panel: this banner was a third way in, on show in 3D only */}
+            {!showHomePreview && !homesOpen && <button type="button" className="font-medium underline" data-testid="catalog-home-preview-homes" onClick={openHomes}>Choose in Homes</button>}
           </span>
         </div>
       )}
@@ -6805,6 +6973,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               summary={sfV1Summary}
               imperviousNow={sfImperviousNow}
               override={sfV1Override}
+              countLimit={overviewFacts.find(f => f.label === 'Lots')?.limit ?? null}
               // on multifamily land the lot fit routes to the townhome engine: no override re-runs here
               onOverride={isRmLayout ? undefined : handleSfV1Override}
               busy={isGeneratingLots || isGenerating}
@@ -6840,16 +7009,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 });
               }}
               holeOverlap={sfV1HoleOverlap}
-              frontageLandlocked={noStreetAccess}
+              frontageLandlocked={noStreetAccess && !accessConflict}
               housing={sidebarHomesSchedule && sidebarHomesSchedule.rows.length > 0
                 ? {
                     parcelId: parcelIdStr,
                     rows: stockRows,
                     onScreen: stockScreenScope.houses.length > 0 ? () => setRequestedStockScreen(stockScreenScope) : null,
                     screening: stockScreenPending,
-                    onOpen: homesAvailable
-                      ? () => openBuildablePlansForParcel(parcelIdStr, 'review')
-                      : null,
+                    onOpen: homesAvailable ? openHomes : null,
                     schedule: sidebarHomesSchedule,
                     starters: starterReport?.parcel === parcelIdStr ? { report: starterReport.report, skipped: starterReport.skipped, pending: !!starterReport.pending } : null,
                   }
@@ -6908,6 +7075,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             savedPlans={savedPlans}
             savedPlansLoading={savedPlansLoading}
             savedPlansError={savedPlansError}
+            savedPlansNeedSignIn={savedPlansNeedSignIn}
+            signIn={savedPlansNeedSignIn ? <AuthChip /> : undefined}
             onSavePlan={handleSavePlan}
             onLoadPlan={handleLoadPlan}
             onDeletePlan={deletePlanFromDb}
@@ -6959,11 +7128,6 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               />
             </div>
           )}
-          {access && !draftMode && (accessNote || access.state === 'needs_verification') && (
-            <div className={`absolute ${viewMode === '3d' ? 'top-28' : 'top-14'} left-1/2 -translate-x-1/2 z-20`} data-testid="landlocked-banner" data-access-type={engineAccess?.type ?? 'frontage-layer'} title={accessNote?.detail ?? undefined}>
-              <AccessCard finding={accessNote ? { ...access, headline: accessNote.text } : access} highlighted={showFrontage} onHighlight={setShowFrontage} />
-            </div>
-          )}
           {draftMode && (
             <div className="absolute top-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 bg-amber-50 border border-amber-300 text-amber-800 text-xs font-medium rounded-md px-3 py-1.5 shadow-sm">
               <span>Using standard defaults — design context unavailable. Plan is a draft and won't be saved.</span>
@@ -6991,9 +7155,9 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             </div>
           )}
           {viewMode === 'utilities' ? (
-            <div className="h-full overflow-auto bg-white pt-10" data-testid="utilities-view"><UtilitiesPanel state={utilitiesState} wide sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null }} /></div>
+            <div className="h-full overflow-auto bg-white pt-10" data-testid="utilities-view"><UtilitiesPanel state={utilitiesState} wide planChecks={planCheckList} sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null, acres: siteAcresLabel }} /></div>
           ) : viewMode === 'grading' ? (
-            <div className="h-full overflow-auto bg-white pt-10" data-testid="grading-view"><GradingPanel state={gradingState} wide sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null,
+            <div className="h-full overflow-auto bg-white pt-10" data-testid="grading-view"><GradingPanel state={gradingState} wide planChecks={planCheckList} sheet={{ address: parcel.address ?? null, zoning: parcel.zoning ?? null, revision: scene?.identity.planRevision ?? null, acres: siteAcresLabel,
               pricingBasis: selectedModel?.kind === 'rental'
                 ? `Cost basis · ${selectedModel.selected.basis.costLedger.basis}. Compare quantities and separate construction rates in Financials.`
                 : 'Confirm the priced earthwork quantities and rates in Financials before relying on costs.' }} /></div>
@@ -7053,7 +7217,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               <EnterpriseSitePlanner
                 editing={editMode}
                 draftMode={draftMode}
-                suppressCurbCut={noStreetAccess}
+                suppressCurbCut={noStreetAccess && !accessConflict}
                 neighbors={neighbors}
                 topo={showTopo ? topoCanvas : null}
                 grading={showGrading ? gradingLayer : null}
@@ -7064,6 +7228,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 sheet={editMode || showGrading || showTopo ? sheetTitle : null}
                 scene={scene}
                 initialSelectedIds={sceneSelectedIds}
+                focusRequest={homeLotFocus}
                 onSelectionChange={scene ? ids => {
                   if (activeHome && !ids.includes(activeHome.house)) setHouseStudy(null);
                   handleSceneSelection(ids);
@@ -7153,8 +7318,10 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         {/* the plan in one line and its figures, under the canvas (handoff mockup 02) */}
         <div className="mt-2 min-w-0 flex-shrink-0 rounded-lg border border-gray-200 bg-white px-3 py-2" data-testid="planner-summary">
           {planHeadline && <p className="mb-1 text-[15px] text-gray-900" data-testid="planner-headline">{placeholderOnSheet && <strong data-testid="planner-headline-first-layout">{FIRST_LAYOUT_LABEL} </strong>}{planHeadline}</p>}
+          {plateNote && <p className="mb-1 text-xs text-amber-800" data-testid="home-count-gap">{plateNote}</p>}
         <KpiStrip
           metrics={accessAwareMetrics}
+          checks={displayElements.length > 0 ? planCheckList : null}
           openItems={planOpenItems}
           investment={null}
           money={serverMoney}
@@ -7162,7 +7329,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           strategy={financialsSheet?.kind === 'mf' ? 'rental' : financialsSheet?.kind === 'sf' || financialsSheet?.kind === 'th' ? 'for_sale' : metrics?.totalUnits ? 'rental' : null}
           pricing={designReady && (pricingInFlight || detailedPending)}
           pricingStatus={designReady ? pricingCaveat ?? (selectedModel ? 'Detailed' : null) : null}
-          demonstratedFit={apartmentFit && !seedViewOn && !optionOpening ? { units: apartmentFit.units, total: apartmentFit.planUnits } : null}
+          demonstratedFit={homeCount && !seedViewOn && !optionOpening ? { homes: homeCount.homes, gap: plateNote } : null}
           planFlags={planLineage?.flags ?? []}
           onOpenChecks={() => { setDockTab('flags'); setDockOpen(true); if (viewMode === '3d') window.dispatchEvent(new Event('pp:look-review')); }}
           unverified={contextState === 'unavailable' || contextState === 'stale' ? contextStateLabel(contextState) : contextState === 'compiling' ? 'context still compiling' : null}
@@ -7171,7 +7338,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             thV3OnSheet && thV3Summary
               ? { lots: thV3Summary.homes, densityDuAc: thV3Summary.homesPerAcre, fails: thV3Summary.requiredFails, status: 'done', label: 'Townhomes', densityLabel: 'homes / ac' }
               : sfV1Summary && !displayElements.some(e => e.id.startsWith('sfseed-'))
-              ? { lots: sfV1Summary.lots, densityDuAc: sfV1Summary.densityDuAc, fails: sfV1Summary.fails, status: sfV1Summary.status, tests: sfV1Summary.tests.map(t => t.id), measuredOnly: checkCounts(sfV1Summary.tests).measured, offParcelLots: sfV1HoleOverlap?.lotsOnHoles ?? null, unplannedAcres: sfV1Summary.remainder?.acres ?? null }
+              ? { lots: sfV1Summary.lots, ...(sfV1Density ? { densityDuAc: sfV1Density.gross, densityLabel: 'du / ac gross', netDensityDuAc: sfV1Density.net } : { densityDuAc: sfV1Summary.densityDuAc }), fails: sfV1Summary.fails, status: sfV1Summary.status, tests: sfV1Summary.tests.map(t => t.id), measuredOnly: checkCounts(sfV1Summary.tests).measured, offParcelLots: sfV1HoleOverlap?.lotsOnHoles ?? null, unplannedAcres: sfV1Summary.remainder?.acres ?? null }
               : legacyLots != null
               // the legacy lot generator's answer: a lot count, provisional (no code tests ran on it)
               ? { lots: legacyLots, densityDuAc: mappedAcres && mappedAcres > 0 ? Math.round((legacyLots / mappedAcres) * 100) / 100 : null, fails: [], status: 'done', legacy: true }
@@ -7202,6 +7369,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                 drawnUnits={financialsSheet.units ?? null}
                 revision={scene?.identity.planRevision ?? null}
                 openChecks={openChecksCount}
+                checks={designReady ? planCheckList : null}
                 collapsed={false}
                 onToggle={() => setImpactCollapsed(true)}
                 onPrice={runFinancials}
@@ -7224,8 +7392,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             {(homesAvailable || (apartmentMassing && !classicDrawing && !!scene?.buildings.length) || hasGarage) && (
               <nav className="rounded-lg border border-gray-200 bg-white" aria-label="Plans" data-testid="inspector-links">
                 {homesAvailable ? (
-                  <button type="button" onClick={() => { closeBuildablePlans(); setHomesOpen(true); }} className="flex w-full items-center gap-3 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50" data-testid="inspector-building-plans">
-                    <LayersIcon className="h-5 w-5" /><span className="flex-1 text-left">Building &amp; unit plans</span><span aria-hidden>→</span>
+                  <button type="button" onClick={openHomes} className="flex w-full items-center gap-3 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50" data-testid="inspector-building-plans">
+                    <LayersIcon className="h-5 w-5" /><span className="flex-1 text-left">Homes</span><span aria-hidden>→</span>
                   </button>
                 ) : apartmentMassing && !classicDrawing && !!scene?.buildings.length ? (
                   <button type="button" onClick={() => { setDockTab('tabulation'); setDockOpen(true); }} className="flex w-full items-center gap-3 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50" data-testid="inspector-building-plans" title="The buildings, their floors and unit mix, in the schedule">
@@ -7233,8 +7401,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   </button>
                 ) : null}
                 {hasGarage && !classicDrawing && scene && (
-                  <button type="button" onClick={() => { setSheetsAsk({ initial: 'section', printSet: false }); setSheetsOpen(true); }} disabled={draftMode || !!compileBlocked}
-                    className="flex w-full items-center gap-3 border-t border-gray-100 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50 disabled:opacity-40" data-testid="inspector-garage-levels" title="The garage levels, drawn in Section A–A">
+                  <button type="button" onClick={openGarageLevels} disabled={draftMode || !!compileBlocked}
+                    className="flex w-full items-center gap-3 border-t border-gray-100 px-4 py-2.5 text-[15px] text-blue-700 hover:bg-gray-50 disabled:opacity-40" data-testid="inspector-garage-levels" title="The garage plan, level by level, in Building stack">
                     <Car className="h-5 w-5" /><span className="flex-1 text-left">Garage levels</span><span aria-hidden>→</span>
                   </button>
                 )}
@@ -7251,9 +7419,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   key: 'flags',
                   label: 'Checks',
                   // only what asks something of the user is counted: engine notes sit in the panel, uncounted
-                  badge:
-                    (violations.length + (planLineage?.flags ?? []).filter(isActionableFlag).length + (solveRejected ? 1 : 0)) || null,
-                  alert: violations.some(v => v.severity === 'error'),
+                  badge: openChecksCount || null,
+                  alert: planCheckList.failed.length > 0,
                 },
                 { key: 'results', label: 'Results', badge: null, alert: false },
                 { key: 'profile', label: 'Profile', badge: streetProfiles.length || null, alert: false },
@@ -7306,10 +7473,16 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   maxGsf={maxBuildout?.max_gsf ?? null}
                   onUnderwrite={handleUnderwriteCandidate}
                   onCompare={setComparing}
+                  // the same conditions as Create another option under Edit plan
+                  onCreateOption={displayElements.some(isMfPlanElement) && !seedViewOn && !draftMode && !compileBlocked
+                    ? () => { void handleGenerate(); } : undefined}
+                  needsSignIn={optionsNeedSignIn}
+                  signIn={optionsNeedSignIn ? <AuthChip /> : undefined}
                 />
               )}
               {dockTab === 'flags' && (
                 <FlagsPanel
+                  checks={planCheckList}
                   violations={violations}
                   lineageFlags={planLineage?.flags ?? []}
                   rejected={solveRejected}
@@ -7328,7 +7501,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
                   schemeLabel={`${exportSchemeName}${scene ? ` · revision ${scene.identity.planRevision}` : ''}`}
                 />
               )}
-              {dockTab === 'financials' && (<div><FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
+              {dockTab === 'financials' && (<div>{designReady && <div className="px-3 pt-2"><AccessFailBanner compact checks={planCheckList} onView={() => setProjectTab('compliance')} /></div>}<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} /><div className="px-3 pb-3"><PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} /></div></div>)}
               {dockTab === 'profile' && <StreetProfilePanel profiles={streetProfiles} topo={topo} designed={designedStreets} />}
             </div>
           </div>
@@ -7381,6 +7554,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               uses={permittedUses}
               checks={(
                 <FlagsPanel
+                  checks={planCheckList}
                   violations={violations}
                   lineageFlags={planLineage?.flags ?? []}
                   rejected={solveRejected}
@@ -7403,6 +7577,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               render4kConfigured={RENDER_SERVICE_CONFIGURED}
             />
           )}
+          {/* a plan that fails its access check is still priced; every pro forma says so above its figures (LIVE-1) */}
+          {projectTab === 'financials' && designReady && <AccessFailBanner checks={planCheckList} onView={() => setProjectTab('compliance')} />}
           {projectTab === 'financials' && fitPriceControl}
           {projectTab === 'financials' && showDetailedView && restoreLegacy && (
             <button type="button" className="self-start text-sm text-blue-700 underline" onClick={restoreLegacy}>Load earlier parcel assumptions into this design</button>
@@ -7428,6 +7604,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               gsf={financialsSheet.gsf ?? null}
               stories={financialsSheet.stories ?? null}
               stalls={financialsSheet.stalls ?? null}
+              garageLevels={'garageLevels' in financialsSheet ? financialsSheet.garageLevels ?? null : null}
+              plateNote={plateNote}
               planLine={financialPlanLine}
               planKey={scenarioPlanKey}
               onReprice={runFinancials}
@@ -7467,7 +7645,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               planLine={financialPlanLine}
               openCheck={openCheckLabel}
               onViewCheck={() => setProjectTab('compliance')}
-              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} />}
+              panel={<FinancialsPanel state={financialsCurrent} drawnUnits={financialsSheet?.units ?? null} drawnMix={financialsDrawnMix} options={financialsOpt} onOptions={o => setFinancialsOpt(o)} onRun={runFinancials} plateNote={plateNote} />}
               frontier={<PlanFrontierCard ogcFid={contextOgcFid ?? null} holdYears={financialsOpt.hold_years} />}
             />
           )}
@@ -7573,6 +7751,26 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       {sheetsOpen && scene && (
         <ExhibitSheets scene={scene} title={sheetsTitleWithAccess} onClose={() => setSheetsOpen(false)} renderUnderlay={renderSheetUnderlay} renderView={renderSheetView} groundGraded={sheetGraded} photoreal={paintSheetView} look={archStyle} initial={sheetsAsk.initial} printSetOnOpen={sheetsAsk.printSet} schemeName={exportSchemeName} heightControl={sectionHeightControl} readSectionGround={topo && scene.buildings.length > 0 ? readSectionGround : undefined} readStreetProfiles={topo ? readDesignedStreets : undefined} />
       )}
+      {leaveAsk && onClose && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" role="alertdialog" aria-modal="true" aria-labelledby="leave-planner-title" data-testid="leave-planner-ask">
+          <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
+            <h2 id="leave-planner-title" className="text-base font-semibold text-gray-900">Leave the planner with a draft on the sheet?</h2>
+            <p className="mt-2 text-sm text-gray-700">
+              This plan has not been saved as a version. Opening the parcel again draws a plan afresh; it does not restore the exact drawing you have open. To keep it, stay, choose Edit plan, then Save version.
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" autoFocus data-testid="leave-planner-stay" onClick={() => setLeaveAsk(false)}
+                className="rounded-lg border border-gray-300 bg-white px-4 py-1.5 text-sm font-medium text-gray-900 hover:bg-gray-50">
+                Stay in the planner
+              </button>
+              <button type="button" data-testid="leave-planner-leave" onClick={() => { setLeaveAsk(false); onClose(); }}
+                className="rounded-lg bg-red-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-red-700">
+                Leave without saving
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {exportOpen && (
         <ExportReport
           address={parcel.address ?? parcelIdStr}
@@ -7586,7 +7784,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           plannerCtx={plannerCtx}
           violations={violations}
           lineageFlags={planLineage?.flags ?? []}
-          acres={parcel.deeded_acres ?? null}
+          acres={mappedAcres ?? parcel.deeded_acres ?? null}
+          acresBasis={grossAcres(siteAcreage)?.basis ?? null}
           onClose={() => setExportOpen(false)}
         />
       )}

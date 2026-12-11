@@ -511,5 +511,14 @@
       "back": "35b7e1573cdff53e5fd36a2ae5df4189f5ee7cbbeaedc1d59e8f19f290c0bcb9",
       "left": "83f4f9d21774a31361d430d2aa3798f77d32737a1a0a13c8eaa7f3d262c07fa7"
     }
+  },
+  "gh01-v8": {
+    "meshSha256": "b6bf47c4359dfa413d8ea432977cbe260f9ffbb6be5d564553949c2257a9a742",
+    "elevations": {
+      "front": "4ca45709a20e066e5ff2797177e721ea21b6097239bfbb370b184f49734083e7",
+      "right": "ee552e480e875789f63ef50c1602ccb4e1b10591a1365ac40922fe8cf410adc7",
+      "back": "039b8b8611ef8d373c1b668be9ee3791afe6bfac950c6295d3ffcf9300c06e31",
+      "left": "7b24fe802031b3dbc62c81e29317fdf598e5d4844afaef2338f2e6212e8355ef"
+    }
   }
 }

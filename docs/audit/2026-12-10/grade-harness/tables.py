@@ -22,14 +22,15 @@ def pick(r,pred):
 for p in order:
     r=R[(p,'rendering')]
     out.append(f"| {NAMES[p]} | {pick(r,lambda k:k.startswith('open -> ') and ('lot|grass' in k or 'site|grass' in k))} | {pick(r,lambda k:k.startswith('street -> pavement'))} | {pick(r,lambda k:(k.startswith('drive -> ') or k.startswith('parking -> ')) and ('court-pavement' in k or 'pavement|asphalt' in k))} | {pick(r,lambda k:k.startswith('driveway -> driveway'))} | {pick(r,lambda k:'graded-walk' in k)} | {pick(r,lambda k:k.startswith('open -> walk/'))} | {pick(r,lambda k:k.endswith('-> curb|concrete') and (k.startswith('open') or k.startswith('street')))} |")
-out.append('\n### T3. Curbs: share of free pavement edge that has a curb, and the curb as built\n')
-out.append('| Plan | look | paved kind | free edge | with curb | curb above pavement (p05 / median / p95) | curb top above ground behind (p05 / median / p95) |\n|---|---|---|---|---|---|---|')
+out.append('\n### T3. Curbs: share of free pavement edge that has a curb, and the curb as built. The curb\'s height is read against the paving at the curb\'s own line (3/4 in inside the edge; since step 6b) and, as before, against the paving 27.5 in inside the edge\n')
+out.append('| Plan | look | paved kind | free edge | with curb | curb above pavement at its line (p05 / median / p95) | curb above pavement 27.5 in in (p05 / median / p95) | curb top above ground behind (p05 / median / p95) |\n|---|---|---|---|---|---|---|---|')
 for p in order:
     for l in ('review','rendering'):
         for k,c in R[(p,l)]['M4_curbs'].items():
             rv=c['reveal_in']; bk=c['aboveBack_in']
             f=lambda s: f"{s['p05']} / {s['med']} / {s['p95']} in" if s.get('n',0)>=10 else '-'
-            out.append(f"| {NAMES[p].split(' (')[0]} | {'Review' if l=='review' else 'Illustrated'} | {k} | {c['free_edge_ft']} ft | {c['curbed_pct']}% | {f(rv)} | {f(bk)} |")
+            al=c.get('revealAtLine_in') or {}
+            out.append(f"| {NAMES[p].split(' (')[0]} | {'Review' if l=='review' else 'Illustrated'} | {k} | {c['free_edge_ft']} ft | {c['curbed_pct']}% | {f(al)} | {f(rv)} | {f(bk)} |")
 out.append('\n### T4. Edges: the height step drawn between two neighbours (Illustrated look), p05 / median / p95, and the same step less the grading plan\'s own step\n')
 out.append('| Plan | edge (inside kind [what is drawn] / outside kind [what is drawn]) | length | drawn step | drawn less plan |\n|---|---|---|---|---|')
 want=['driveway[driveway|concrete] | open[graded-walk|concrete]','driveway[driveway|concrete] | open[lot|grass]','building[BUILDING-PAD] | open[lot|grass]','building[BUILDING-PAD] | open[site|grass]','building[BUILDING-PAD] | driveway[driveway|concrete]','street[pavement|fresh-asphalt] | open[curb|concrete]','drive[pavement|asphalt] | open[site|grass]','parking[court-pavement|fresh-asphalt] | open[site|grass]','drive[curb|concrete] | open[site|grass]','building[BUILDING-PAD] | open[walk/0|concrete]','building[BUILDING-PAD] | parking[court-pavement|fresh-asphalt]','drive[court-pavement|fresh-asphalt] | drive[streets|asphalt]','street[pavement|fresh-asphalt] | driveway[driveway|concrete]','drive[pavement|asphalt] | open[approach|concrete]']
@@ -109,13 +110,39 @@ for p in order:
         m=g.get('mesh')
         if m: out.append(f"| {short(p)} | {L}, the one mesh | {m['triangles']:,} | {'; '.join(f'{k} {round(v)}' for k,v in m['ms'].items())} | | | plan reads {m['planReads']:,}; cells {m['cells']:,}; open edges {m['openEdges']}; steps the plan does not explain {m['unexplainedSteps']} |")
 out.append('\n### T12. Ground drawn more than once (two or more kinds over the same point, at any height), and gaps\n')
-out.append('| Plan | look | drawn more than once | share of the parcel outside buildings | largest pairs | points with nothing drawn | open mesh edges |\n|---|---|---|---|---|---|---|')
+out.append('| Plan | look | drawn more than once | share of the parcel outside buildings | largest pairs | points with nothing drawn | of those, under a steep face that looks up (a curb\'s face) | open mesh edges | slits in 3D (count, ft, worst) |\n|---|---|---|---|---|---|---|---|---|')
 for p in order:
     for l,L in LOOKS:
         r=R[(p,l)]; t=r.get('T12_twice')
         if not t: continue
         m=(r.get('T11_groundStats') or {}).get('mesh')
         pairs='; '.join(f"{k.replace('|',':')} {v:,} sf" for k,v in list(t['pairs'].items())[:3])
-        out.append(f"| {short(p)} | {L} | {t['area_sf']:,} sf | {t['share_pct']}% | {pairs} | {r['M1b_holes']['n']} | {m['openEdges'] if m else '-'} |")
+        out.append(f"| {short(p)} | {L} | {t['area_sf']:,} sf | {t['share_pct']}% | {pairs} | {r['M1b_holes']['n']} | {r['M1b_holes'].get('underSteepFace','-')}{(' (' + ', '.join(f'{k} {v}' for k,v in list(r['M1b_holes'].get('underSteepBy',{}).items())[:3]) + ')') if r['M1b_holes'].get('underSteepBy') else ''} | {m['openEdges'] if m else '-'} | {(str(r['T12_slits']['open']) + ', ' + str(r['T12_slits']['openFt']) + ' ft, ' + str(r['T12_slits']['worstIn']) + ' in') if r.get('T12_slits') else '-'} |")
+# Rows added with step 6: the plan's lines as drawn
+f3=lambda a: f"{a.get('p05')} / {a.get('med')} / {a.get('p95')}" if a and a.get('n') else '-'
+out.append("\n### T13. Lines: each curb at its own line, the rings pads were levelled on, retaining walls (Illustrated look)\n")
+out.append('| Plan | curb kind | stations | without a curb | curb top over its paving edge (p05 / median / p95) | the plan\'s own step at the line | curb top over the plan behind the line |\n|---|---|---|---|---|---|---|')
+for p in order:
+    r=R[(p,'rendering')]
+    for k,c in (r.get('T13_curbs') or {}).items():
+        out.append(f"| {short(p)} | {k} | {c['stations']} | {c['withoutCurb']} | {f3(c['topOverPavingEdge_in'])} in | {f3(c['planStep_in'])} in | {f3(c['topOverPlanBehind_in'])} in |")
+out.append('\n| Plan | pad ring stations where the plan steps over 1 in | the plan\'s step there | drawn less plan (p05 / median / p95) | off by >1 in | stations where the plan does not step: drawn step p95 / max |\n|---|---|---|---|---|---|')
+for p in order:
+    t=R[(p,'rendering')].get('T13_padRings')
+    if not t: continue
+    fl=t['flatDrawnStep_in']
+    out.append(f"| {short(p)} | {t['steppedStations']} | {f3(t['planStep_in'])} in | {f3(t['drawnLessPlan_in'])} in | {t['offOver1in_pct']}% | {fl.get('p95','-')} / {fl.get('max','-')} in |")
+out.append('\n| Plan | walls drawn | ground within 3 ft of a wall, off the plan: median / p95 / worst | the plan\'s step across the wall (20 in each side) | drawn step less plan (p05 / median / p95) | wall face / pad edge triangles |\n|---|---|---|---|---|---|')
+for p in order:
+    t=R[(p,'rendering')].get('T13_walls')
+    if not t: continue
+    n=t['nearGroundOff_in']
+    out.append(f"| {short(p)} | {t['walls']} | {n.get('med','-')} / {n.get('p95','-')} / {n.get('max','-')} in | {f3(t['stepPlan_in'])} in | {f3(t['stepDrawnLessPlan_in'])} in | {t['faceTriangles']['retaining']:,} / {t['faceTriangles']['plinth']:,} |")
+out.append('\n| Plan | look | ground within 3 ft of a wall over 6 in off the plan | in the cell of a defect of the plan the mesh lists in stats.steps | in a 1 cm square of the plan (its own memo square) that a wall line the mesh lists in stats.steps passes through | drawn by other code (a basin; not excused) | the rest | the rest (x, y in m: inches off), worst first |\n|---|---|---|---|---|---|---|---|')
+for p in order:
+  for l in ('review','rendering'):
+    t=R[(p,l)].get('T13_walls')
+    if not t or 'nearListed' not in t: continue
+    out.append(f"| {short(p)} | {'Review' if l=='review' else 'Illustrated'} | {t['nearOver6in']} | {t['nearListed']} | {t.get('nearSquares', t.get('nearRaster','-'))} | {t.get('nearCut','-')} | {t.get('nearRest', len(t['nearUnlisted']))} | {'; '.join(f'{q[0]}, {q[1]}: {q[2]}' for q in t['nearUnlisted'][:12])} |")
 open(f'{D}/tables.md','w').write('\n'.join(out)+'\n')
 print(len(out),'lines')

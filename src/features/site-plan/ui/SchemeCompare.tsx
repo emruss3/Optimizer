@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X, Calculator, Eye } from 'lucide-react';
 import type { Element } from '../../../engine/types';
 import type { MfCandidate } from '../api/generateMfPlan';
+import { schemeStalls } from '../api/parkingRecord';
 
 const num = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
@@ -11,7 +12,8 @@ type Drawing = Element[] | null | 'loading';
 interface Row {
   key: string;
   label: string;
-  value: (c: MfCandidate) => number | null;
+  /** the figure, from the scheme's saved metrics or, where the row says so, its replayed drawing */
+  value: (c: MfCandidate, drawing: Element[] | null) => number | null;
   show: (v: number) => string;
   /** How a difference from the first scheme reads. */
   diff: (d: number) => string;
@@ -21,7 +23,9 @@ const signed = (d: number, text: string) => `${d > 0 ? '+' : d < 0 ? '−' : ''}
 
 const ROWS: Row[] = [
   { key: 'units', label: 'Units', value: c => num(c.metrics.units_est), show: v => v.toLocaleString(), diff: d => signed(d, Math.abs(d).toLocaleString()) },
-  { key: 'stalls', label: 'Parking stalls', value: c => num(c.metrics.stalls), show: v => v.toLocaleString(), diff: d => signed(d, Math.abs(d).toLocaleString()) },
+  // the stalls the scheme's drawing lays out (garage levels and surface bays), as the workspace counts them on the sheet
+  // (NUM-9); the engine's saved figure only until the drawing is replayed
+  { key: 'stalls', label: 'Parking stalls', value: (c, drawing) => schemeStalls(num(c.metrics.stalls), drawing).stalls, show: v => v.toLocaleString(), diff: d => signed(d, Math.abs(d).toLocaleString()) },
   { key: 'gsf', label: 'Building area', value: c => num(c.metrics.gfa_sqft), show: v => `${Math.round(v).toLocaleString()} GSF`, diff: d => signed(d, Math.round(Math.abs(d)).toLocaleString()) },
   { key: 'far', label: 'FAR', value: c => num(c.metrics.far), show: v => v.toFixed(2), diff: d => signed(d, Math.abs(d).toFixed(2)) },
   { key: 'margin', label: 'Margin on cost', value: c => (typeof c.marginOnCost === 'number' ? c.marginOnCost * 100 : null), show: v => `${v.toFixed(1)}%`, diff: d => signed(d, `${Math.abs(d).toFixed(1)} pts`) },
@@ -105,7 +109,8 @@ const SchemeCompare: React.FC<{
   }, [parcelRing]);
 
   const base = schemes[0]?.candidate;
-  const rows = ROWS.filter(r => schemes.some(s => r.value(s.candidate) != null));
+  const drawingOf = (c: MfCandidate) => { const d = drawings[c.id]; return Array.isArray(d) ? d : null; };
+  const rows = ROWS.filter(r => schemes.some(s => r.value(s.candidate, drawingOf(s.candidate)) != null));
   const cols = schemes.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
 
   return (
@@ -114,7 +119,7 @@ const SchemeCompare: React.FC<{
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
           <div>
             <h2 className="text-sm font-semibold text-gray-900">Compare schemes</h2>
-            <p className="text-xs text-gray-500">Same parcel, same scale. Differences are against {schemes[0]?.name}. Figures are the ones saved with each scheme; each drawing is replayed from its saved settings.</p>
+            <p className="text-xs text-gray-500">Same parcel, same scale. Differences are against {schemes[0]?.name}. Figures are the ones saved with each scheme, and parking stalls are counted on each drawing once it is replayed from its saved settings.</p>
           </div>
           <button onClick={onClose} aria-label="Close comparison" className="p-1 rounded hover:bg-gray-100"><X className="w-4 h-4" /></button>
         </div>
@@ -131,8 +136,8 @@ const SchemeCompare: React.FC<{
               <table className="w-full mt-2 text-xs">
                 <tbody>
                   {rows.map(r => {
-                    const v = r.value(c);
-                    const b = base ? r.value(base) : null;
+                    const v = r.value(c, drawingOf(c));
+                    const b = base ? r.value(base, drawingOf(base)) : null;
                     const d = i > 0 && v != null && b != null ? v - b : null;
                     return (
                       <tr key={r.key} className="border-b border-gray-100 last:border-0">

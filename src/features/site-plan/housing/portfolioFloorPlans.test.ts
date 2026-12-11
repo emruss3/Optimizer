@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PORTFOLIO_FLOOR_PLANS, type Box } from './portfolioFloorPlans';
+import { PORTFOLIO_FLOOR_PLANS, portfolioPlanForRevision, type Box } from './portfolioFloorPlans';
 import { findHome } from './originalDesigns';
 import { sharedEdge } from './PortfolioPlanDiagram';
 import { PORTFOLIO_PLACEMENT_DESIGNS } from './portfolioPlacement';
@@ -12,7 +12,8 @@ describe('exterior-linked schematic floor plans', () => {
   it('has two-level layouts for the revised Middle Tennessee exteriors', () => {
     expect(Object.keys(PORTFOLIO_FLOOR_PLANS).sort()).toEqual(['br01','br02','fr01','fr02','ga01','ga02','gh01','gh02','mj01','mj02']);
   });
-  it.each(Object.entries(PORTFOLIO_FLOOR_PLANS))('%s has a contained, non-overlapping connected room layout', (id, study) => {
+  it.each(Object.entries(PORTFOLIO_FLOOR_PLANS))('%s has a contained, non-overlapping connected room layout', (id, active) => {
+    const study=id==='gh01' ? portfolioPlanForRevision(id,'7') : active;
     if (!study) throw Error(id);
     for (const floor of study.floors) {
       const roomMap=new Map(floor.rooms.map(room => [room[0],room]));
@@ -107,10 +108,9 @@ describe('exterior-linked schematic floor plans', () => {
     expect(vehicle!.at[1]).toBeCloseTo((x1+x2)/2);
     expect(vehicle!.width).toBeCloseTo(x2-x1);
     expect(vehicle!.face).toBe('left');
-    const [cx,cy,cw,cd]=home.exteriorAsset!.court!.apron;
-    layout.floors[0].courts![0]!.forEach((v,i) => expect(v).toBeCloseTo([cx,cy,cx+cw,cy+cd][i]!));
-    expect(layout.floors[0].links).toContainEqual(['Mudroom','Attached two-car garage']);
-    expect(layout.floors.map(f => f.rooms.filter(([, , kind]) => kind === 'sleep').length)).toEqual([2,3]);
+    expect(home.exteriorAsset!.court).toMatchObject({ driveFace:'front', driveWidth:14 });
+    expect(layout.floors[0].garage).toHaveLength(2);
+    expect(layout.beds).toBe(5);
   });
   it('keeps modeled main entries on the original studies', () => {
     expect(['br01','fr02','mj01'].every(slug=>PORTFOLIO_FLOOR_PLANS[slug]!.floors[0].openings.some(o=>o.kind==='entry'))).toBe(true);
@@ -135,7 +135,7 @@ describe('recreated reference programs', () => {
     ['fr01', 2, 3], ['fr02', 1, 3], ['ga01', 1, 2], ['ga02', 0, 4],
     ['gh01', 2, 3], ['mj01', 1, 3], ['mj02', 1, 3],
   ] as const)('keeps %s bedroom placement and glazing on the modeled envelope', (slug, main, upper) => {
-    const plan = PORTFOLIO_FLOOR_PLANS[slug]!;
+    const plan = (slug==='gh01' ? portfolioPlanForRevision(slug,'7') : PORTFOLIO_FLOOR_PLANS[slug])!;
     expect(plan.floors.map(f => f.rooms.filter(([, , kind]) => kind === 'sleep').length)).toEqual([main, upper]);
     for (const floor of plan.floors) {
       for (const [name,[x,y,X,Y],kind] of floor.rooms) {

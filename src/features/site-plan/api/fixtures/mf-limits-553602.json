@@ -1,0 +1,21 @@
+{
+  "description": "1023 21st Ave N (fid 553602, MUG, Urban Zoning Overlay): the unit program's `limits` object with the parking switch on (release mf_parking_binds_only_where_required, on since 2026-12-10). The object is the one recorded in docs/handoff/2026-12-10/engine/eng-parking-cap/proposal.md section 3 (the patched live function run with the live inputs for this parcel); its place in the plan response, metrics.unit_program.limits, is the path eng-parking-cap/tests.sql G2 reads. `code.source` is cut short in that record and is left out here. This is NOT a fresh capture of the browser's response: the app worker has no database access. The first live look at this parcel confirms the path.",
+  "parcelId": 553602,
+  "address": "1023 21ST AVE N",
+  "limits": {
+    "homes": 349,
+    "binding": "building area",
+    "homes_on_building_area_alone": 349,
+    "homes_without_parking_limit": 349,
+    "parking": {
+      "limits_homes": false,
+      "code_requires_parking": false,
+      "basis": "the code requires no parking here; stalls do not limit homes",
+      "code": { "overlay": "Urban Zoning Overlay", "district": "MUG" },
+      "stalls_drawn": 353,
+      "stalls_basis": 389,
+      "homes_if_parking_limited": 310,
+      "homes_kept_by_not_limiting": 39
+    }
+  }
+}

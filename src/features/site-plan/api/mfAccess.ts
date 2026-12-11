@@ -190,6 +190,28 @@ export function collectDrives(elements: Element[]): number[][][] {
   return elements.filter(e => e.type === 'circulation').map(ringOf).filter((r): r is number[][] => r != null);
 }
 
+/**
+ * Whether a street the plan draws meets the given edge (the street frontage the parcel map reports): its paving or its
+ * right-of-way band within tolM of the line. A driveway, a walk, a shared private drive, an alley and an apartment
+ * drive are not a street. Used where the engine reads no street access and the plan is checked against the frontage
+ * (api/accessFinding ACCESS_READING_CONFLICT).
+ */
+export function planStreetMeets(elements: Element[], edge: number[][] | null | undefined, tolM = 3): boolean {
+  if (!edge || edge.length < 2) return false;
+  return elements.some(e => {
+    const p = e.properties as { kind?: unknown; privateDrive?: unknown } | undefined;
+    const street = (e.type === 'circulation' && p?.kind === 'through' && p.privateDrive !== true) || (e.type === 'other' && p?.kind === 'row');
+    if (!street) return false;
+    const ring = ringOf(e);
+    if (!ring) return false;
+    // a band carried past the line crosses it with no corner near it
+    for (let i = 1; i < ring.length; i++) {
+      for (let j = 1; j < edge.length; j++) if (segmentsCross(ring[i - 1]!, ring[i]!, edge[j - 1]!, edge[j]!)) return true;
+    }
+    return driveTouchesEdge(ring, edge, tolM);
+  });
+}
+
 function collectBays(elements: Element[]): Bay[] {
   return elements
     // Schematic / synthesized plates (including operable client podium) are

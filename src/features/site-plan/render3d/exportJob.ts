@@ -16,6 +16,7 @@ import { mergeSafe } from './mergeSafe';
 import polygonClipping from 'polygon-clipping';
 import type { MassingData } from '../ui/massingData';
 import type { DrawingScene } from '../scene/types';
+import { drawingStalls } from '../scene/buildScene';
 import { sunPosition, SUN_DATES } from '../ui/sunPosition';
 import { buildSiteModel, loadTreeKit, plantId, type SiteModelOptions } from './siteScene';
 import { aerialShot, approachShot, prominentSubject, streetShot, DEFAULT_RENDER_SUN, FT, type Shot } from './shots';
@@ -344,7 +345,7 @@ export async function buildRenderJob(
       buildings: scene.buildings.length,
       stories: scene.buildings.map(x => x.height.levelsFt.length),
       units: scene.schedule.units ?? scene.schedule.buildingUnits,
-      stalls: scene.schedule.stalls ?? scene.schedule.featureStalls,
+      stalls: drawingStalls(scene.schedule),
       gross_sf: opts.grossSf && opts.grossSf > 0 ? opts.grossSf : null,
     };
     const homeModels = scene.buildings.flatMap<NonNullable<RenderJob['home_models']>[number]>(building => {
