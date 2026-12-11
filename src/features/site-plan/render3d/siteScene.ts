@@ -30,9 +30,9 @@ import { carSpot } from './cars';
 import { foregroundVehicles, seatVehicle, vehicleWheelPoints } from './vehiclePlacement';
 import { COURT_PAVEMENT, drape, gradeMassingSite, latticeHeight, lift, type Grade, type Terrain } from './terrain';
 import { GROUND, GROUND_DATUM_M, PAINT_OVER_GROUND_M } from './groundLayers';
-import { buildGroundMesh, type GroundMesh, type GroundRegion } from './groundMesh';
+import { buildGroundMesh, type GroundLine, type GroundMesh, type GroundRegion } from './groundMesh';
 import { groundRegions } from './groundRegions';
-import { CURB_BACK_M } from './curbLines';
+import { CURB_BACK_M, curbJoins } from './curbLines';
 import { satellitePlate, type SatelliteGround } from './satelliteGround';
 import { approachCut, approachGeometry, civilCurbScoring, civilCurbSection, curbAndGutter, curbOnGround, CURB_HEIGHT_M, curbSeat, extendApproachOnPaving, cutGround, planCurb, polygonWalkJoints, poolBasinCut, seatDriveApron, streetDetails, vergeFringe, vergeSoil, walkScoring, type ApproachAnchor } from './streetDetails';
 import type { Tree as EzTree } from '@dgreenheck/ez-tree';
@@ -69,7 +69,7 @@ export interface GroundStats {
   /** Polygon cuts that fell back to cutting triangle by triangle. None are made yet. */
   fallbacks: number;
   /** The single ground mesh's own account, once it is in the scene. Absent until then. */
-  mesh?: { triangles: number; planReads: number; cells: number; openEdges: number; unexplainedSteps: number;
+  mesh?: { triangles: number; planReads: number; cells: number; openEdges: number; unexplainedSteps: number; unexplainedAt: Array<[number, number, number]>;
     steps: Array<{ between: [string, string]; lengthFt: number; maxIn: number }>; ms: Record<string, number> };
 }
 
@@ -109,7 +109,7 @@ export interface SiteModel {
   groundStats: GroundStats;
   /** The single ground mesh and the finishes it was cut from, where the ground was drawn that way; null otherwise.
    *  `mesh.finishAt` gives an index into `regions`: which finish a point is drawn in. */
-  groundMesh: { mesh: GroundMesh; regions: GroundRegion[] } | null;
+  groundMesh: { mesh: GroundMesh; regions: GroundRegion[]; lines: GroundLine[]; window: [number, number, number, number]; fine: (x: number, y: number) => boolean } | null;
   surfaces: Surfaces;
   /** Settles when the pictures the trees are made of have arrived (or after a few seconds without them): a still waits for it. */
   ready: Promise<void>;
@@ -936,7 +936,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
   // bed, paint) is laid on the mesh's own top, and what trees, cars and cameras stand on is that top.
   const meshed = groundMeshOn(opts) && !!grade && !data.referenceGrade && !opts.flatDisplayGround && !opts.existingGround
     && !opts.photoSurroundings && !opts.satelliteSurroundings;
-  let groundMesh: { mesh: GroundMesh; regions: GroundRegion[] } | null = null;
+  let groundMesh: SiteModel['groundMesh'] = null;
   /** the mesh's top as a ground to lay parts on, once it is built */
   let onMesh: Terrain | null = null;
   const lifted = laid && !meshed && !data.referenceGrade && !opts.flatDisplayGround && !opts.existingGround
@@ -1353,6 +1353,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     // streets. Each is a finish of one surface, so no point is drawn twice and no edge is left open between two of
     // them; the height everywhere is the plan's own (owner, 12-10: "the grading plane and the 3d model need ot match").
     // The test below mirrors the paving loop further down, which skips what is drawn here.
+    const regionsStart = performance.now();
     const cut = groundRegions(data, grade, {
       open: { owner: 'ground', slot: real || bedCuts.length || court.length ? 'grass|ground' : 'plain|ground', color: plateColor },
       inferredStreets: inferredStreets.length ? { slot: streetKey, color: streetColor, polygons: inferredStreets } : null,
@@ -1386,13 +1387,14 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       plinth: { slot: 'concrete|solid', color: PLINTH_CONCRETE },
       padBends: true,
     });
+    const regionsMs = performance.now() - regionsStart;
     const mesh = buildGroundMesh((x, y) => grade.terrain.heightAt(x, y), cut.regions, cut.lines, cut.window, { fine: cut.fine,
       open: { owner: 'ground', slot: real || bedCuts.length || court.length ? 'grass|ground' : 'plain|ground', color: plateColor } });
-    groundMesh = { mesh, regions: cut.regions };
+    groundMesh = { mesh, regions: cut.regions, lines: cut.lines, window: cut.window, fine: cut.fine };
     onMesh = { ...grade.terrain, heightAt: mesh.heightAt };
     meshPolygons = cut.drawn;
     const st = mesh.stats;
-    groundStats.mesh = { triangles: st.triangles, planReads: st.planReads, cells: st.cells, openEdges: st.openEdges, unexplainedSteps: st.unexplainedSteps, steps: st.steps, ms: st.ms };
+    groundStats.mesh = { triangles: st.triangles, planReads: st.planReads, cells: st.cells, openEdges: st.openEdges, unexplainedSteps: st.unexplainedSteps, unexplainedAt: st.unexplainedAt, steps: st.steps, ms: { regions: regionsMs, ...st.ms } };
     for (const g of mesh.groups) {
       if (!g.index.length) continue;
       const indexed = new THREE.BufferGeometry();
@@ -1968,7 +1970,8 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const xs = ring.map(q => q[0] ?? 0), ys = ring.map(q => q[1] ?? 0);
     return [[p.id!, { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }] as const];
   }) : []);
-  for (const c of data.curbs) {
+  const joins = groundMesh ? curbJoins(data.curbs.map(c => c.path)) : [];
+  for (const [ci, c] of data.curbs.entries()) {
     owner = `curb:${c.id}`;
     if (groundMesh) {
       // On the single mesh the curb is built to the mesh's own heights at every station: the paving at its line, the
@@ -1979,9 +1982,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const m = groundMesh.mesh;
       put('concrete|solid', curbOnGround(c.path, (x, y, ox, oy) => {
         const road = m.heightAt(x - ox * 0.02, y - oy * 0.02), line = m.heightAt(x + ox * 0.02, y + oy * 0.02);
-        const back = m.heightAt(x + ox * (CURB_BACK_M + 0.02), y + oy * (CURB_BACK_M + 0.02)), step = line - road;
+        // (the ground behind is read at the mesh's own edge there, 1/8 in past the curb's back: read 3/4 in past it,
+        // on ground rising toward a driveway's mouth the back stopped short of the ground's edge and the sky showed
+        // through between them, 4701 Bowfield Dr)
+        const back = m.heightAt(x + ox * (CURB_BACK_M + 0.003), y + oy * (CURB_BACK_M + 0.003)), step = line - road;
         return { road, top: road + (step > CURB_HEIGHT_M - 0.5 * 0.0254 && step < CURB_HEIGHT_M + 2 * 0.0254 ? step : CURB_HEIGHT_M), back };
-      }), CURB_CONCRETE, true);
+      }, joins[ci]), CURB_CONCRETE, true);
       continue;
     }
     // (on the single mesh every paving is drawn at the plan's height, so every curb is laid on the drawn top at its
@@ -2072,7 +2078,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       const key = JSON.stringify([sl.id, ring]);
       if (contacts.has(key)) continue;
       contacts.add(key);
-      const positions = gradeContactTriangles(ring, pad, (x, y) => groundAt(x, y) + yardZ);
+      // (on the single mesh the footprint's ring is a line of the mesh: the ground is the mesh's top just outside it)
+      const positions = groundMesh ? gradeContactTriangles(ring, pad, groundMesh.mesh.heightAt, 0.025)
+        : gradeContactTriangles(ring, pad, (x, y) => groundAt(x, y) + yardZ);
       if (!positions.length) continue;
       owner = `plinth:${sl.id}`;
       const face = new THREE.BufferGeometry();

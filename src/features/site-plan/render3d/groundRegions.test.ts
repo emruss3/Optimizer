@@ -268,3 +268,30 @@ describe('the bends round a pad', () => {
     }
   });
 });
+
+describe('a wall whose pieces miss each other by a square is one line along the step', () => {
+  // As at 4701 Bowfield Dr at 56 ft, -22 ft: the step runs aslant, the grading put one piece on the grid line below it and
+  // the next on the grid line above it, and none across the corner between them. The line is run on along the step from
+  // each piece's end, so the step between them is drawn by the line and not as tops on end with nothing under them.
+  const edge = (x: number) => -21.5 + 0.28 * (x - 56);
+  const heightAt = (x: number, y: number) => (y > edge(x) ? 2.3 : 1.65);
+  const piece = (a: [number, number], b: [number, number]) => ({ path: [a, b], bottomM: 1.65, topM: 2.3, height_ft: 2.1, length_ft: 3.3, face_sf: 7 });
+  const grade = { walls: [piece([55, -22], [56, -22]), piece([56, -21], [57, -21])], terrain: { heightAt } } as unknown as Pick<import('./terrain').Grade, 'walls' | 'terrain'>;
+  const IN = 0.0254;
+
+  it('runs the line on between the two pieces, on the step', () => {
+    const lines = wallLines(grade, { slot: 'concrete|solid', color: [148, 146, 140, 255] });
+    expect(lines.traced).toBeGreaterThan(0);
+    for (const l of lines) for (const p of l.path) expect(Math.abs(p[1]! - edge(p[0]!))).toBeLessThan(0.002);
+    const lawn: GroundRegion = { owner: 'site', slot: 'grass|flat', color: [96, 132, 72, 255], priority: 10, rings: [[[50, -27], [62, -27], [62, -16], [50, -16], [50, -27]]], heightClass: 0 };
+    const mesh = buildGroundMesh(heightAt, [lawn], lines, [50, 62, -27, -16]);
+    // between the pieces' ends (55.6 ft to 56.6 ft along) the ground beside the step is the plan's, not a ramp
+    let worst = 0;
+    for (let x = 55.6; x < 56.6; x += 0.05) for (const d of [-0.3, -0.1, -0.03, 0.03, 0.1, 0.3]) {
+      const y = edge(x) + d;
+      worst = Math.max(worst, Math.abs(mesh.heightAt(x, y) - heightAt(x, y)));
+    }
+    expect(worst / IN, 'ground beside the step between the pieces, off the plan, in').toBeLessThan(1 / 16);
+    expect(openTopEdges(mesh).open).toBe(0);
+  });
+});

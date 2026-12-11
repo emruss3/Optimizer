@@ -185,6 +185,8 @@ export function planCurbLines(plan: CurbPlan): CurbLine[] {
 export const curbLength = (lines: ReadonlyArray<Pick<CurbLine, 'path'>>): number =>
   lines.reduce((t, l) => t + l.path.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - l.path[i]![0], p[1] - l.path[i]![1]), 0), 0);
 
+/** an edge of a curb line shorter than this is a stub of the line before it: 1.5 mm (1/16 in) */
+const STUB_M = 0.0015;
 /** The curb's top and back: this far behind its line, m (the section's 0.175 m, 7 in). */
 export const CURB_BACK_M = 0.175;
 /** The concrete gutter in front of it: this far into the paving, m (24 in). */
@@ -194,10 +196,21 @@ export const GUTTER_M = 0.61;
  * A curb line's points and, at each, the direction its section runs in, away from the paving: along the mitre at a
  * corner, so the two edges' sections meet in one line, square to its edge at a hairpin and at a line's two ends (the
  * rule the swept curb has kept since the wedge island at 451 Ponder Pl). The single ground mesh is cut on these and the
- * curb is drawn on them, so the two meet edge for edge.
+ * curb is drawn on them, so the two meet edge for edge. Where another curb runs on from an end (`join`, from
+ * curbJoins), that end is a corner like any other: its section runs along the mitre with the other curb's edge, so the
+ * two curbs' strips and sections meet in one line there too.
  */
-export function curbFrame(path: ReadonlyArray<readonly number[]>): { pts: P[]; closed: boolean; out: P[]; mitre: Array<P | null> } | null {
-  const pts = path.map(p => [p[0] ?? 0, p[1] ?? 0] as P).filter((p, i, all) => !i || Math.hypot(p[0] - all[i - 1]![0], p[1] - all[i - 1]![1]) > 1e-4);
+export function curbFrame(path: ReadonlyArray<readonly number[]>, join?: CurbJoin): { pts: P[]; closed: boolean; out: P[]; mitre: Array<P | null> } | null {
+  // (a stub under 1/16 in long is no edge: its own direction, square to nothing on the plan, set the mitre at the point
+  // before it. 468 Ponder Pl's bay curbs end in a 1/32 in stub at the court corner, past the paving's own corner, and
+  // its drives start with one before it: the paving's corner is kept, the stub's far end dropped.)
+  const pts: P[] = [];
+  const raw = join?.from || join?.to ? path.map((q, i) => (i === 0 && join.from) ? join.from : (i === path.length - 1 && join.to) ? join.to : q) : path;
+  for (const q of raw) {
+    const p: P = [q[0] ?? 0, q[1] ?? 0], last = pts[pts.length - 1];
+    if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > STUB_M) pts.push(p);
+    else if (pts.length === 1) pts[0] = p;
+  }
   const closed = pts.length > 3 && Math.hypot(pts[0]![0] - pts[pts.length - 1]![0], pts[0]![1] - pts[pts.length - 1]![1]) < 1e-3;
   if (closed) pts.pop();
   const n = pts.length, edges = closed ? n : n - 1;
@@ -207,7 +220,7 @@ export function curbFrame(path: ReadonlyArray<readonly number[]>): { pts: P[]; c
     return [(b[1] - a[1]) / length, -(b[0] - a[0]) / length] as P;
   });
   const mitre = pts.map((_, i) => {
-    const before = closed || i > 0 ? out[(i + edges - 1) % edges] : undefined, after = closed || i < edges ? out[i % edges] : undefined;
+    const before = closed || i > 0 ? out[(i + edges - 1) % edges] : join?.before ?? undefined, after = closed || i < edges ? out[i % edges] : join?.after ?? undefined;
     if (!before || !after) return null;
     const k = 1 + before[0] * after[0] + before[1] * after[1];
     return k < 0.3 ? null : [(before[0] + after[0]) / k, (before[1] + after[1]) / k] as P;
@@ -220,8 +233,8 @@ export function curbFrame(path: ReadonlyArray<readonly number[]>): { pts: P[]; c
  * (0 to CURB_BACK_M) or its gutter (-GUTTER_M to 0). Each edge's piece runs between its two ends' section directions,
  * so neighbouring pieces share an edge and join without a seam.
  */
-export function curbStrip(path: ReadonlyArray<readonly number[]>, from: number, to: number): P[][][] {
-  const f = curbFrame(path);
+export function curbStrip(path: ReadonlyArray<readonly number[]>, from: number, to: number, join?: CurbJoin): P[][][] {
+  const f = curbFrame(path, join);
   if (!f) return [];
   const { pts, closed, out, mitre } = f, n = pts.length, edges = closed ? n : n - 1;
   const pieces: P[][][] = [];
@@ -234,4 +247,43 @@ export function curbStrip(path: ReadonlyArray<readonly number[]>, from: number, 
   }
   if (pieces.length < 2) return pieces;
   try { return polygonClipping.union(pieces[0]!, ...pieces.slice(1)) as P[][][]; } catch { return pieces; }
+}
+
+/** Where another curb line runs on from an end of this one (one ends where the next begins, the paving on the same
+ *  side of both): the direction away from the paving of that line's edge at the joint, and the joint itself, one point
+ *  for both lines. Null where no line runs on. */
+export interface CurbJoin { before: P | null; after: P | null; from?: P; to?: P }
+
+/**
+ * Where curb lines run on from one another. The plan breaks one curb into several lines where its paving changes (a
+ * parking bay's curb runs on into the drive's at a court corner): 47 such joints at 468 Ponder Pl. Each line's ends were
+ * square to its own last edge, so at a corner the two lines' gutters and curb strips overlapped on one side and left a
+ * wedge on the other, and the sliver between them read the ground behind the curb (15 in below the paving there) and
+ * stood as a slit. With the join, each end takes the mitre with the next line's edge, as a corner inside one line does.
+ * The two lines' ends are made one point (the plan gives them up to 1/16 in apart, round a stub).
+ */
+export function curbJoins(paths: ReadonlyArray<ReadonlyArray<readonly number[]>>): CurbJoin[] {
+  const frames = paths.map(p => curbFrame(p));
+  const out: CurbJoin[] = paths.map(() => ({ before: null, after: null }));
+  frames.forEach((f, i) => {
+    if (!f || f.closed) return;
+    const end = f.pts[f.pts.length - 1]!;
+    let j = -1, best = 2 * STUB_M;
+    frames.forEach((g, k) => {
+      if (!g || g.closed || k === i || out[k]!.before) return;
+      const d = Math.hypot(g.pts[0]![0] - end[0], g.pts[0]![1] - end[1]);
+      if (d < best) { best = d; j = k; }
+    });
+    if (j < 0) return;
+    out[i]!.to = end; out[j]!.from = end;
+  });
+  // each line's edges again with its ends made one point with the next line's, so both lines take the same mitre
+  const joined = paths.map((p, i) => curbFrame(p, out[i]));
+  out.forEach((o, i) => {
+    if (!o.to) return;
+    const j = out.findIndex(q => q.from === o.to), f = joined[i], g = joined[j];
+    if (!f || !g) return;
+    o.after = g.out[0]!; out[j]!.before = f.out[f.out.length - 1]!;
+  });
+  return out;
 }

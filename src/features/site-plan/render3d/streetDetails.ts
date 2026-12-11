@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import polygonClipping, { type Polygon } from 'polygon-clipping';
 import type { RenderSlab, RGBA } from '../ui/renderModel';
 import { GROUND } from './groundLayers';
-import { CURB_BACK_M, curbFrame } from './curbLines';
+import { CURB_BACK_M, curbFrame, type CurbJoin } from './curbLines';
 
 type XYZ = [number, number, number];
 type HeightAt = (x: number, y: number) => number;
@@ -647,15 +647,17 @@ export interface CurbHeights { road: number; top: number; back: number }
  * 2 in below what they meet, so no hairline opens where the mesh's edge and the section's differ by a fraction of an
  * inch between stations.
  */
-export function curbOnGround(path: ReadonlyArray<readonly number[]>, at: (x: number, y: number, ox: number, oy: number) => CurbHeights): THREE.BufferGeometry | null {
-  const f = curbFrame(path);
+export function curbOnGround(path: ReadonlyArray<readonly number[]>, at: (x: number, y: number, ox: number, oy: number) => CurbHeights, join?: CurbJoin): THREE.BufferGeometry | null {
+  const f = curbFrame(path, join);
   if (!f) return null;
   const { pts, closed, out, mitre } = f, n = pts.length, edges = closed ? n : n - 1;
-  const SKIRT = 2 * INCH, STATION = 0.5;
+  // (where the ground behind stands above the curb's shoulder the back runs up to it and 1/8 in past, so the ground's
+  // edge, straight between its own points, never stands clear of the back, straight between the curb's stations)
+  const SKIRT = 2 * INCH, LAP = INCH / 8, STATION = 0.5, END_IN_M = 0.03;
   const profile = (h: (d: number) => CurbHeights): Array<[number, number, number]> => {
     const front = h(0), backAt = h(CURB_BACK_M), shoulder = backAt.top - 0.015;
     return [[0, front.road - SKIRT, 0.78], [0, front.road, 0.78], [0.025, h(0.025).top - 0.013, 0.74], [0.045, h(0.045).top, 1.0], [0.15, h(0.15).top, 1.03],
-      [0.165, h(0.165).top - 0.013, 0.92], [CURB_BACK_M, shoulder, 0.8], [CURB_BACK_M, backAt.back > shoulder ? backAt.back : backAt.back - SKIRT, 0.8]];
+      [0.165, h(0.165).top - 0.013, 0.92], [CURB_BACK_M, shoulder, 0.8], [CURB_BACK_M, backAt.back > shoulder ? backAt.back + LAP : backAt.back - SKIRT, 0.8]];
   };
   const curb = new Faces(true);
   const cap = (pos: (d: number, z: number) => XYZ, prof: Array<[number, number, number]>, bottom: number) => {
@@ -681,15 +683,20 @@ export function curbOnGround(path: ReadonlyArray<readonly number[]>, at: (x: num
     const station = (s: number) => {
       const m = dirAt(s), l = Math.hypot(m[0], m[1]) || 1, along = s > 0 && s < 1 ? (m[0] * tx + m[1] * ty) / length : 0;
       const memo = new Map<number, CurbHeights>();
+      // (at a line's free end, a driveway's mouth most often, the ground behind is read 1 1/4 in back from the end:
+      // read at the end itself it was the mouth's apron below, the back ran down to it, and between that station and
+      // the next the lawn's corner stood clear above the curb, a wedge of sky, 4701 Bowfield Dr)
+      const free = (s === 0 && !closed && i === 0 && !mitre[0]) || (s === 1 && !closed && i === edges - 1 && !mitre[n - 1]);
       return profile(d => {
-        const t = Math.max(0, Math.min(1, s + along * d));
+        const t = free && d >= CURB_BACK_M ? (s === 0 ? Math.min(0.5, END_IN_M / length) : Math.max(0.5, 1 - END_IN_M / length)) : Math.max(0, Math.min(1, s + along * d));
         let h = memo.get(t);
         if (!h) { h = at(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, m[0] / l, m[1] / l); memo.set(t, h); }
         return h;
       });
     };
     let left = station(0);
-    if (!closed && i === 0) cap((d, z) => p(0, d, z), left, Math.min(left[0]![1], left[left.length - 1]![1]));
+    // (an end another curb runs on from is no end: the two sections meet on the mitre)
+    if (!closed && i === 0 && !mitre[0]) cap((d, z) => p(0, d, z), left, Math.min(left[0]![1], left[left.length - 1]![1]));
     for (let j = 0; j < div; j++) {
       const l = j / div, r = (j + 1) / div, right = station(r);
       for (let k = 1; k < left.length; k++) {
@@ -699,7 +706,7 @@ export function curbOnGround(path: ReadonlyArray<readonly number[]>, at: (x: num
       }
       left = right;
     }
-    if (!closed && i === edges - 1) cap((d, z) => p(1, d, z), left, Math.min(left[0]![1], left[left.length - 1]![1]));
+    if (!closed && i === edges - 1 && !mitre[n - 1]) cap((d, z) => p(1, d, z), left, Math.min(left[0]![1], left[left.length - 1]![1]));
   }
   return curb.done();
 }

@@ -16,7 +16,10 @@ import { mfPlanToElements, seedFamilyPlanToElements, type MfPlanResponse, type S
 import { createGroundFrame } from '../scene/frame';
 import { buildMassingData } from '../ui/massingData';
 import { ringIn3857 } from '../ui/parcelRing';
-import { curbLength, planCurbLines } from './curbLines';
+import { CURB_BACK_M, curbJoins, curbLength, curbStrip, GUTTER_M, planCurbLines } from './curbLines';
+import { buildGroundMesh, type GroundRegion } from './groundMesh';
+import { openTopEdges } from './groundMeshEdges';
+import polygonClipping from 'polygon-clipping';
 import { buildSiteModel, type SiteModel } from './siteScene';
 import { planUtilities, siteTakeoff } from './siteTakeoff';
 import { curbAndGutter, curbSeat } from './streetDetails';
@@ -358,4 +361,53 @@ describe('curb and gutter on the single ground mesh', () => {
       } finally { model.dispose(); }
     });
   }
+});
+
+describe('two curbs that meet at a court corner', () => {
+  // As the plan gives them at 468 Ponder Pl: a bay's curb runs to the court's corner and on by a 1/32 in stub, and the
+  // drive's curb starts at the stub's end and turns the corner. The paving is on the left of each. Behind the curb the
+  // ground stands 15 in below the paving.
+  const A = [[0, 0], [10, 0], [10.0003, 0.0007]];
+  const B = [[10.0003, 0.0007], [10, 10]];
+  const area = (polys: number[][][][]) => polys.reduce((t, poly) => t + poly.reduce((u, ring, k) => {
+    let a = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j]![0]! * ring[i]![1]! - ring[i]![0]! * ring[j]![1]!;
+    return u + (k ? -1 : 1) * Math.abs(a) / 2;
+  }, 0), 0);
+
+  it('mitres the two lines\' strips on one line, with no overlap and no wedge between them', () => {
+    const [ja, jb] = curbJoins([A, B]);
+    expect(ja!.after).toBeTruthy();
+    expect(jb!.before).toBeTruthy();
+    for (const [from, to] of [[-GUTTER_M, 0], [0, CURB_BACK_M]] as const) {
+      const sa = curbStrip(A, from, to, ja), sb = curbStrip(B, from, to, jb);
+      const both = polygonClipping.union(sa as never, sb as never) as unknown as number[][][][];
+      // no overlap: the two areas add up; no wedge: they are one outline without a hole
+      expect(Math.abs(area(both) - area(sa) - area(sb))).toBeLessThan(1e-6);
+      expect(both.length).toBe(1);
+      expect(both[0]!.length).toBe(1);
+      // and the full strip round the corner: as long as the strip of one line bent at that corner
+      const one = curbStrip([[0, 0], [10, 0], [10, 10]], from, to);
+      expect(Math.abs(area(both) - area(one))).toBeLessThan(1e-4);
+    }
+  });
+
+  it('cuts the ground mesh with no slit at the corner', () => {
+    const plan = (x: number, y: number) => (x > 0 && x < 10 && y > 0 ? 0 : -15 * IN);
+    const joins = curbJoins([A, B]);
+    const regions: GroundRegion[] = [
+      { owner: 'site', slot: 'grass|flat', color: [0, 0, 0, 255], priority: 10, rings: [[[-5, -5], [15, -5], [15, 15], [-5, 15]]], heightClass: 0 },
+      { owner: 'court-pavement:0', slot: 'asphalt|flat', color: [0, 0, 0, 255], priority: 60, rings: [[[0, 0], [10, 0], [10, 10], [0, 10]]], heightClass: 1, paved: true },
+    ];
+    [A, B].forEach((path, i) => {
+      for (const g of curbStrip(path, -GUTTER_M, 0, joins[i])) regions.push({ owner: `curb:${i}`, slot: 'concrete|flat', color: [0, 0, 0, 255], priority: 72, rings: g, heightClass: 2 + i, paved: true });
+      for (const b of curbStrip(path, 0, CURB_BACK_M, joins[i])) regions.push({ owner: `curb:${i}`, slot: 'concrete|flat', color: [0, 0, 0, 255], priority: 75, rings: b, heightClass: 4 + i, paved: true, emit: false });
+    });
+    const mesh = buildGroundMesh(plan, regions, [], [-5, 15, -5, 15]);
+    expect(mesh.stats.openEdges).toBe(0);
+    const e = openTopEdges(mesh, (x, y) => regions[mesh.finishAt(x, y)]?.emit === false);
+    expect(e.open, e.examples.join('; ')).toBe(0);
+    // the gutter at the corner is the paving's height, not the ground's behind the curb
+    expect(Math.abs(mesh.heightAt(9.7, 0.3))).toBeLessThan(0.001);
+  });
 });
