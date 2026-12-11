@@ -79,7 +79,8 @@ http.createServer((req, res) => {
         res.end(JSON.stringify({ access_token: 'mock-user', refresh_token: 'mock-user', token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, user: MOCK_USER }));
         return;
       }
-      if (process.env.MOCK_SESSION && req.method === 'GET' && req.url.startsWith('/auth/v1/user') && /Bearer mock-/.test(String(req.headers.authorization ?? ''))) {
+      // a mock token names the mock user whatever the mode: the battery's SIGNED_IN=1 stores one without MOCK_SESSION
+      if (req.method === 'GET' && req.url.startsWith('/auth/v1/user') && /Bearer mock-/.test(String(req.headers.authorization ?? ''))) {
         res.end(JSON.stringify(MOCK_USER));
         return;
       }

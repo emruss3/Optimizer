@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { hasSession } from './authSession';
 import type { Element, PlannerConfig, SiteMetrics, FeasibilityViolation } from '../engine/types';
 import type { InvestmentAnalysis } from '../types/parcel';
 import type { HomeAssignment } from '../features/site-plan/housing/carry';
@@ -53,11 +54,12 @@ export type SaveSitePlanInput = {
 
 /**
  * The site_plans table is live with strictly per-user RLS (migration
- * 20260720000001): reads are owner-scoped (anonymous sessions see an empty
- * list — a 200, not a 404) and writes require an authenticated user; the DB
- * stamps created_by from the JWT. The missing-table latch below stays as a
- * defensive gate for environments that haven't applied the migration —
- * detect once, stop re-querying (no 404 spam), fail with a real message.
+ * 20260720000001): reads are owner-scoped and writes require an authenticated
+ * user; the DB stamps created_by from the JWT. With no session at all the
+ * live table answers 401 (audit 12-10), so nothing here is sent without one.
+ * The missing-table latch below stays as a defensive gate for environments
+ * that haven't applied the migration — detect once, stop re-querying (no 404
+ * spam), fail with a real message.
  */
 let tableKnownMissing = false;
 
@@ -76,11 +78,28 @@ function isRlsDeniedError(e: unknown): boolean {
   return err?.code === '42501' || /row-level security/i.test(err?.message ?? '');
 }
 
+/** The table refused the read for want of an account: no session, or one that has run out. */
+function isSignInRefusal(e: unknown, status?: number | null): boolean {
+  const err = e as { code?: string; message?: string } | null;
+  return status === 401 || status === 403 || isRlsDeniedError(e) || err?.code === 'PGRST301'
+    || /permission denied|jwt/i.test(err?.message ?? '');
+}
+
 const NOT_PROVISIONED_MSG =
   'Saved plans are not available in this environment (site_plans table missing).';
 /** The one reason a save is refused for want of an account: callers compare against it, not against its wording. */
 export const SIGN_IN_REQUIRED_MSG =
   'Saving plans requires signing in — saved plans are private to your account.';
+/** The one reason a list is refused for want of an account; callers show a sign-in line for it, not an error. */
+export const SIGN_IN_TO_VIEW_MSG =
+  'Sign in to see saved plans. They are private to your account.';
+/** A saved plan cannot be opened or changed with nobody signed in; nothing is sent. */
+const SIGN_IN_TO_CHANGE_MSG =
+  'Sign in to open or change a saved plan. Saved plans are private to your account.';
+
+async function requireSession(): Promise<void> {
+  if (!(await hasSession())) throw new Error(SIGN_IN_TO_CHANGE_MSG);
+}
 
 /**
  * Save a site plan to the database.
@@ -128,6 +147,7 @@ export async function saveSitePlan(input: SaveSitePlanInput): Promise<SavedSiteP
  */
 export async function loadSitePlan(id: string): Promise<SavedSitePlan> {
   if (!supabase) throw new Error('Supabase client not initialised');
+  await requireSession();
 
   const { data, error } = await supabase
     .from('site_plans')
@@ -141,9 +161,11 @@ export async function loadSitePlan(id: string): Promise<SavedSitePlan> {
 
 /**
  * List all saved plans for a parcel, newest first. RLS scopes the result to
- * the signed-in owner; an anonymous session legitimately gets [] (a 200 —
- * "no saved plans", not an error). Missing table → empty list too: the UI
- * shows "no saved plans" instead of a red console and a broken panel.
+ * the signed-in owner. With nobody signed in there is nothing to list and the
+ * live table answers 401, so no request is made and the list is empty; a
+ * refusal that still comes back (a session that ran out) is thrown as
+ * SIGN_IN_TO_VIEW_MSG. Missing table → empty list too: the UI shows "no saved
+ * plans" instead of a red console and a broken panel.
  */
 /** Concurrent list calls share ONE probe so at most one 404 ever fires —
  *  parcel-change + mount races were each paying their own failing request. */
@@ -152,6 +174,7 @@ let probeInFlight: Promise<void> | null = null;
 export async function listSitePlans(parcelId: string): Promise<SavedSitePlan[]> {
   if (!supabase) throw new Error('Supabase client not initialised');
   if (tableKnownMissing) return [];
+  if (!(await hasSession())) return [];
   if (probeInFlight) {
     await probeInFlight.catch(() => undefined);
     if (tableKnownMissing) return [];
@@ -162,7 +185,7 @@ export async function listSitePlans(parcelId: string): Promise<SavedSitePlan[]> 
     probeInFlight = new Promise<void>(res => { release = res; });
   }
   try {
-    const { data, error } = await supabase
+    const { data, error, status } = await supabase
       .from('site_plans')
       .select('*')
       .eq('parcel_id', parcelId)
@@ -174,6 +197,7 @@ export async function listSitePlans(parcelId: string): Promise<SavedSitePlan[]> 
         console.info('[sitePlanStorage] saved-plans table not provisioned yet; hiding saved plans.');
         return [];
       }
+      if (isSignInRefusal(error, status)) throw new Error(SIGN_IN_TO_VIEW_MSG);
       throw error;
     }
     return (data ?? []) as SavedSitePlan[];
@@ -188,6 +212,7 @@ export async function listSitePlans(parcelId: string): Promise<SavedSitePlan[]> 
  */
 export async function deleteSitePlan(id: string): Promise<void> {
   if (!supabase) throw new Error('Supabase client not initialised');
+  await requireSession();
 
   const { error } = await supabase
     .from('site_plans')
@@ -202,6 +227,7 @@ export async function deleteSitePlan(id: string): Promise<void> {
  */
 export async function toggleFavorite(id: string, isFavorite: boolean): Promise<void> {
   if (!supabase) throw new Error('Supabase client not initialised');
+  await requireSession();
 
   const { error } = await supabase
     .from('site_plans')
@@ -216,6 +242,7 @@ export async function toggleFavorite(id: string, isFavorite: boolean): Promise<v
  */
 export async function renameSitePlan(id: string, name: string): Promise<void> {
   if (!supabase) throw new Error('Supabase client not initialised');
+  await requireSession();
 
   const { error } = await supabase
     .from('site_plans')

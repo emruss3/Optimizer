@@ -29,6 +29,10 @@ type ParametersPanelProps = {
   savedPlans: SavedSitePlan[];
   savedPlansLoading: boolean;
   savedPlansError: string | null;
+  /** Nobody is signed in: saved plans are private to an account, so the list was not asked for. */
+  savedPlansNeedSignIn?: boolean;
+  /** The sign-in control shown with that line. */
+  signIn?: React.ReactNode;
   /** kept for callers; saving is Save version, under Edit plan */
   onSavePlan?: (name: string) => void;
   onLoadPlan: (plan: SavedSitePlan) => void;
@@ -105,6 +109,8 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
   savedPlans,
   savedPlansLoading,
   savedPlansError,
+  savedPlansNeedSignIn = false,
+  signIn,
   onLoadPlan,
   onDeletePlan,
   onToggleFavorite,
@@ -268,11 +274,19 @@ const ParametersPanel: React.FC<ParametersPanelProps> = ({
             onClick={() => setShowSavedPlans(prev => !prev)}
             className="w-full flex items-center justify-between px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 text-sm"
           >
-            <span>Saved Plans ({savedPlansLoading ? '…' : savedPlans.length})</span>
+            <span>{savedPlansNeedSignIn ? 'Saved Plans' : `Saved Plans (${savedPlansLoading ? '…' : savedPlans.length})`}</span>
             <ChevronDown className={`w-4 h-4 transition-transform ${showSavedPlans ? 'rotate-180' : ''}`} />
           </button>
 
-          {showSavedPlans && (
+          {/* Signed out is not an error and not "no saved plans": the list was never asked for (audit 12-10: a red
+              401 beside "No saved plans yet"). It sits outside the scrolling list so the sign-in form is not clipped. */}
+          {showSavedPlans && savedPlansNeedSignIn && (
+            <div className="border border-gray-200 rounded-lg px-3 py-3 text-xs text-gray-500" data-testid="saved-plans-sign-in">
+              <p>Sign in to see saved plans. They are private to your account; the plan on the sheet stays where it is while you do.</p>
+              {signIn && <div className="mt-2">{signIn}</div>}
+            </div>
+          )}
+          {showSavedPlans && !savedPlansNeedSignIn && (
             <div className="max-h-48 overflow-y-auto border border-gray-200 rounded-lg divide-y divide-gray-100">
               {savedPlansError && (
                 <div className="px-3 py-2 text-xs text-red-600 bg-red-50">{savedPlansError}</div>

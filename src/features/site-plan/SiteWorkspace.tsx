@@ -69,6 +69,7 @@ import { CensusBanner } from './ui/CensusBanner';
 import { routesToLotFit, fetchPermittedUses, normalizePermittedUses, permittedUsesStatus, pickDefaultUse, isNonResidentialOnly, defaultUseFromZoningBase, NON_RESIDENTIAL_USES, type DesignContext, type PermittedUsesStatus } from './api/designContext';
 import { CommercialCapacityCard } from './ui/CommercialCapacityCard';
 import { fetchPlanPattern, type PlanPattern } from './api/planPattern';
+import { onSessionChange } from '../../lib/authSession';
 import { mfPlanDrawn } from './api/mfPlanDrawn';
 import { PlanPatternPanel } from './ui/PlanPatternPanel';
 import { generateSfSitePlan, sfPlanToElements, isSfPlanElement, isDetachedSfPlanElement } from './api/generateSfPlan';
@@ -818,6 +819,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     plans: savedPlans,
     isLoading: savedPlansLoading,
     error: savedPlansError,
+    needsSignIn: savedPlansNeedSignIn,
     save: savePlanToDb,
     remove: deletePlanFromDb,
     setFavorite: togglePlanFavorite,
@@ -2641,22 +2643,35 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         setSfV1Summary(null);
         setBfeContour(null);
       }
-      if (pattern?.pattern?.startsWith('subdivision')) {
+      // The pattern names a subdivision when someone is signed in. With nobody signed in the pattern is not
+      // asked for (it answered 401), and the by-right route is already the parcel's own zoning. On that route,
+      // when the by-right generator cannot be reached, still try the subdivision generator. If it is not this
+      // parcel's plan, the legacy generator below draws. A pattern that names a subdivision keeps its refusal.
+      const patternNamesSubdivision = !!pattern?.pattern?.startsWith('subdivision');
+      if (patternNamesSubdivision || (!pattern && sfV1Route(zoningBase) === 'sf_v1')) {
         const sub = await generateSubdivision(contextOgcFid, subdivisionParamsRef.current);
         if (!sub) {
-          setLotFitSummary('Subdivision generator unavailable — backend RPC not reachable.');
-          return;
-        }
-        if (sub.error) {
-          setSubdivisionSummary(null);
-          setLotFitSummary(`Subdivision generator refused: ${sub.error.replace(/_/g, ' ')}.`);
-          return;
-        }
+          if (!patternNamesSubdivision) { /* legacy generator below */ }
+          else {
+            setLotFitSummary('Subdivision generator unavailable — backend RPC not reachable.');
+            return;
+          }
+        } else if (sub.error) {
+          if (!patternNamesSubdivision) { /* legacy generator below */ }
+          else {
+            setSubdivisionSummary(null);
+            setLotFitSummary(`Subdivision generator refused: ${sub.error.replace(/_/g, ' ')}.`);
+            return;
+          }
+        } else {
         const { elements: drawn, summary: subSummary } = subdivisionToElements(sub);
         if (drawn.length === 0) {
-          setLotFitSummary('Subdivision generator returned no drawable streets or lots for this parcel.');
-          return;
-        }
+          if (!patternNamesSubdivision) { /* legacy generator below */ }
+          else {
+            setLotFitSummary('Subdivision generator returned no drawable streets or lots for this parcel.');
+            return;
+          }
+        } else {
         if (!gateNonGesturePlan(drawn, 'Subdivision plan')) return;
         const base = elements.filter(el => !isSfPlanElement(el) && !isMfPlanElement(el));
         // KPI strip: a subdivision's numbers are lots and land, not GSF and
@@ -2695,6 +2710,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         setPlanBasis(subSummary.basis || subdivisionSummaryLine(subSummary));
         setLotFitSummary(subdivisionSummaryLine(subSummary));
         return;
+        }
+        }
       }
       setSubdivisionSummary(null);
       const resp = await generateSfSitePlan(contextOgcFid);
@@ -3500,6 +3517,17 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     setThV3Summary(null);
     setThV3Error(null);
     return () => { cancelled = true; };
+  }, [contextOgcFid]);
+
+  // The plan pattern is not asked for with nobody signed in (the live function answers a visitor 401), so a visitor
+  // who signs in on an open parcel gets it then.
+  useEffect(() => {
+    if (contextOgcFid == null) return undefined;
+    let cancelled = false;
+    const stop = onSessionChange(signedIn => {
+      if (signedIn) fetchPlanPattern(contextOgcFid).then(pp => { if (!cancelled && pp) setPlanPattern(pp); });
+    });
+    return () => { cancelled = true; stop(); };
   }, [contextOgcFid]);
 
   useEffect(() => {
@@ -7028,6 +7056,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
             savedPlans={savedPlans}
             savedPlansLoading={savedPlansLoading}
             savedPlansError={savedPlansError}
+            savedPlansNeedSignIn={savedPlansNeedSignIn}
+            signIn={savedPlansNeedSignIn ? <AuthChip /> : undefined}
             onSavePlan={handleSavePlan}
             onLoadPlan={handleLoadPlan}
             onDeletePlan={deletePlanFromDb}

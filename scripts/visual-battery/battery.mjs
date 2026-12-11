@@ -9,6 +9,9 @@
 //   ONE_PARCEL=1    first parcel only (debug)
 //   ALL_CONSOLE=1   capture all console output, not just errors
 //   LIVE_RANDOM=1   append one random cohort parcel (advisory: never asserted)
+//   SIGNED_IN=1     fixture mode only: open the app as a signed-in member (a stored mock session). The app makes
+//                   no member-only read without a session (saved plans, the options list, fn_plan_pattern), so the
+//                   gate sets this to keep the plan-pattern expectations under test. Never against a live backend.
 //   BATTERY_URL    app origin, default http://localhost:5199
 //   ORBIT_SAMPLE=1 take street/overview captures and a fixed orbit sample
 //   NO_WEBGL=1       assert 2D recovery and tab navigation instead of a hardware render
@@ -34,6 +37,8 @@ const ORBIT_SAMPLE = process.env.ORBIT_SAMPLE === '1';
 const SOFTWARE_WEBGL = process.env.SOFTWARE_WEBGL === '1';
 const NO_WEBGL = process.env.NO_WEBGL === '1';
 const CONTEXT_LOSS = process.env.CONTEXT_LOSS === '1';
+const SIGNED_IN = process.env.SIGNED_IN === '1';
+if (SIGNED_IN && process.env.LIVE_RANDOM === '1') throw new Error('SIGNED_IN is a mock session for the fixture store; a live backend would refuse its token');
 if (NO_WEBGL && CONTEXT_LOSS) throw new Error('Run NO_WEBGL and CONTEXT_LOSS in separate browser sessions');
 const RECOVERY = NO_WEBGL || CONTEXT_LOSS;
 const APP = new URL('/?projectTab=planner', process.env.BATTERY_URL || 'http://localhost:5199').href;
@@ -119,6 +124,16 @@ const viewport = NO_WEBGL ? { width: 1366, height: 900 } : { width: 1600, height
 const ctx = await browser.newContext({ viewport });
 // the workspace opens on the drawing alone; the battery reads the inspector and the schedule, so it opens both
 await ctx.addInitScript(() => { try { localStorage.setItem('pp.inspector', 'open'); localStorage.setItem('pp.dock', 'open'); } catch {} });
+// the fixtures are a member's answers: the stored session (the client's own storage key) is what the app reads to decide
+// whether it may ask for them
+if (SIGNED_IN) await ctx.addInitScript(() => {
+  try {
+    localStorage.setItem('kissy-auth', JSON.stringify({
+      access_token: 'mock-user', refresh_token: 'mock-user', token_type: 'bearer', expires_in: 86400, expires_at: Math.floor(Date.now() / 1000) + 86400,
+      user: { id: '00000000-0000-0000-0000-0000000000aa', aud: 'authenticated', role: 'authenticated', email: 'owner@mock.test', is_anonymous: false, app_metadata: { provider: 'email' }, user_metadata: {}, created_at: '2026-12-01T00:00:00Z' },
+    }));
+  } catch {}
+});
 
 /** Judge one parcel's evidence against its expectation. Returns [] when clean. */
 function judge(exp, ev) {
@@ -366,13 +381,16 @@ function judge(exp, ev) {
   }
   // Plan-organization layer: every gated parcel must resolve the expected
   // pattern, and the alignment verdict must be honest where asserted.
-  if (exp.requirePlanPattern && ev.planPattern !== exp.requirePlanPattern) {
+  // GUARD_MEMBER_CALLS is the signed-out pass: the pattern is not asked for, so those two
+  // expectations are the signed-in battery's. The plan itself is still judged.
+  const skipPattern = process.env.GUARD_MEMBER_CALLS === '1';
+  if (!skipPattern && exp.requirePlanPattern && ev.planPattern !== exp.requirePlanPattern) {
     errs.push(`expected plan pattern '${exp.requirePlanPattern}', got '${ev.planPattern ?? 'none'}'`);
   }
-  if (typeof exp.requirePatternAligned === 'boolean' && ev.planPatternAligned !== exp.requirePatternAligned) {
+  if (!skipPattern && typeof exp.requirePatternAligned === 'boolean' && ev.planPatternAligned !== exp.requirePatternAligned) {
     errs.push(`expected generator alignment ${exp.requirePatternAligned}, got ${ev.planPatternAligned}`);
   }
-  if (exp.requirePlanPattern && !ev._domPlanPattern) errs.push('plan-pattern panel not rendered');
+  if (!skipPattern && exp.requirePlanPattern && !ev._domPlanPattern) errs.push('plan-pattern panel not rendered');
   if (exp.mode === 'server-plan' && ev.serverPlanError) {
     errs.push(`server-plan error card raised unexpectedly: ${ev.serverPlanError}`);
   }
@@ -758,6 +776,11 @@ for (const p of (ONLY ? PARCELS.filter(q => ONLY.includes(String(q.ogc_fid))) : 
       }
     }
     const verdictErrs = p.advisory || RECOVERY ? [] : judge(expectations[String(p.ogc_fid)], evidence);
+    // Signed-out pass: the three reads that answered 401 on every parcel open must not be sent.
+    if (process.env.GUARD_MEMBER_CALLS === '1') {
+      const member = calls.filter(c => /site_plans|fn_list_mf_candidates|fn_plan_pattern/.test(c.fn ?? ''));
+      if (member.length) verdictErrs.push(`signed-out member calls (${member.length}): ${member.map(c => c.fn).join(', ')}`);
+    }
     if (RECOVERY && (!evidence || evidence._domPlannerError)) verdictErrs.push('The underlying 2D plan did not settle');
     if (renderFinding && !p.advisory && !NO_WEBGL) verdictErrs.push(renderFinding);
     if (NO_WEBGL && state3d !== 'no-webgl') verdictErrs.push(`No-WebGL run had unexpected 3D status ${state3d}`);
