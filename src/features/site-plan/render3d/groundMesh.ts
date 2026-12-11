@@ -158,11 +158,26 @@ const WALL_READ_M = 0.5;
 const WALL_ON_M = 0.0015;
 /** a piece thinner than about 1/16 in across (area over twice its perimeter under 1/50 in) is a sliver */
 const THIN_M = 0.0005;
+/** a wall's step is looked for this far to each side of its line first: 3/4 in, 2 in; and is one where the plan
+ *  differs by this much across it: 3 in */
+const WALL_LOCAL_M = [0.02, 0.05];
+const WALL_LOCAL_STEP_M = 0.075;
+/** two reads of one side of a wall this close are one height: 1/2 in */
+const WALL_WELD_M = 0.0127;
+/** a corner this near a wall's line is read as the wall's side: 2 in */
+const WALL_BESIDE_M = 0.05;
+/** the side of a wall a piece is on is read this far inside it from the corner: 1/8 in */
+const SIDE_PROBE_M = 0.003;
 /** and nearer the line first: 3/4 in, 2 in, 4 in, 8 in */
 const WALL_NEAR_M = [0.02, 0.05, 0.1, 0.2];
 /** a face's edge this near an owned line lies on it: 1/16 in (a wall's line is found on the plan's step to 1/100 in, and
  *  a long edge of a piece can run past the line's own points) */
 const OWNED_ON_M = 0.0015;
+/** a piece of a cut cell this wide or more (area over twice its perimeter: 1/2 in, a strip about 2 in across) is
+ *  clipped, not fanned */
+const CLIP_MIN_M = 0.0127;
+/** a piece of a least cell this wide or more (area over twice its perimeter: 2 in) is checked against the plan at its middle */
+const BULGE_MIN_M = 0.05;
 /** a thread of ground this thin (half width) between paved outlines is paving: 3/8 in */
 const SLIVER_M = 0.0095;
 /** two points closer than this are one point: 0.1 mm */
@@ -257,6 +272,14 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     if (!ownedAt.size) return -1;
     const s = ownedOn((ax + bx) / 2, (ay + by) / 2);
     return s >= 0 && ownedOn(ax, ay) >= 0 && ownedOn(bx, by) >= 0 ? s : -1;
+  };
+  /** Whether a point lies past the end of the line a segment is the first or last stretch of. (Off a wall's end the
+   *  side of its last stretch says nothing: the plan's step can turn there and run on along a lot's edge, and a corner
+   *  1 3/4 in past the end of a wall at 4701 Bowfield Dr was read on the far side of the step and stood on end.) */
+  const pastEnd = (s: number, x: number, y: number): boolean => {
+    const path = lines[sLine[s]!]!.path, dx = SX1[s]! - SX0[s]!, dy = SY1[s]! - SY0[s]!, t = ((x - SX0[s]!) * dx + (y - SY0[s]!) * dy) / (dx * dx + dy * dy || 1);
+    const a = path[0]!, b = path[path.length - 1]!;
+    return (t <= 0 && Math.abs(SX0[s]! - a[0]!) < 1e-9 && Math.abs(SY0[s]! - a[1]!) < 1e-9) || (t >= 1 && Math.abs(SX1[s]! - b[0]!) < 1e-9 && Math.abs(SY1[s]! - b[1]!) < 1e-9);
   };
   const holds = (n: number, x: number, y: number): boolean => {
     if (x < RB[n * 4]! || x > RB[n * 4 + 1]! || y < RB[n * 4 + 2]! || y > RB[n * 4 + 3]!) return false;
@@ -374,6 +397,15 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
         split = fine ? err > tol : n > minOut && err > tolOut;
         if (split && n === 2 && err > UNEXPLAINED_M) { unexplained++; if (unexplainedAt.length < 60) unexplainedAt.push([Math.round((x + w / 2) * 10) / 10, Math.round((y + w / 2) * 10) / 10, Math.round(err / IN_M * 10) / 10]); }
       }
+    }
+    // A cell a line crosses was not split for the plan's bends: at the break size it was cut on its lines and its pieces
+    // took the plan at their corners only, so a 6.6 ft cell on a tie-in slope beside a wall was drawn up to 15 in off the
+    // plan inside it (4701 Bowfield Dr). It is split as any other cell where the plan bends inside it by more than 1/2 in.
+    if (cut && !split && n >= 2 && fine) {
+      const a = node(i, j), b = node(i + n, j), c = node(i, j + n), d = node(i + n, j + n), m = node(i + h, j + h);
+      const err = Math.max(Math.min(Math.abs(m - (a + d) / 2), Math.abs(m - (b + c) / 2)),
+        Math.abs(node(i + h, j) - (a + b) / 2), Math.abs(node(i, j + h) - (a + c) / 2), Math.abs(node(i + n, j + h) - (b + d) / 2), Math.abs(node(i + h, j + n) - (c + d) / 2));
+      split = err > tol;
     }
     if (split) { refine(i, j, h); refine(i + h, j, h); refine(i, j + h, h); refine(i + h, j + h, h); return; }
     leaves.push(i, j, n); leafCut.push(cut ? 1 : 0);
@@ -597,7 +629,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   // ---- heights. A lattice point no line passes through is the plan there. Any other corner is the plan read just
   // inside its own piece: the height of that side of the line.
   const CH = new Float64Array(NC);
-  const CK = new Uint8Array(NC);          // 0 the plan at a lattice point, 1 a shortcut, 2 read inside the piece, 3 beside a wall
+  const CK = new Uint8Array(NC);          // 0 the plan at a lattice point, 1 a shortcut, 2 read inside the piece, 3 beside a wall, 4 a sliver's, from the pieces beside it (not read again)
   const CS = new Float32Array(NC);        // read twice: how much the plan changed between the two reads
   const insidePoly = (p: number, x: number, y: number): boolean => {
     const c0 = pStart[p]!, m = pStart[p + 1]! - c0;
@@ -664,54 +696,80 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     for (let c = pStart[p]!; c < pStart[p + 1]!; c++) {
       const v = CV[c]!, x = VX[v]!, y = VY[v]!;
       if (walls) {
-        // beside a wall each side is the plan on that side of the step: the nearest read, square to the wall, that is
+        // Beside a wall each side is the plan on that side of the step: the nearest read, square to the wall, that is
         // nearer the plan 20 in off the line on this side (where the grading found the wall from) than 20 in off it on
-        // the other. The line runs on the plan's step to a fraction of an inch, and the step's own outline is ragged by
-        // an inch or two. Where two walls meet, the one most square to the way into the piece is read across.
-        let on = -1, best = -1;
-        inward(c);
-        // (a piece with an edge along a stretch of the wall from this corner lies on one side of that stretch: it is
-        // read across that one. A wall bends a little at each of its points, and a piece cut by the run of one stretch
-        // past the bend lies on the far side of that run and on the near side of the wall: read across the run, half a
-        // thin wedge took the far side's height and stood on end, 13 in slits at 4701 Bowfield Dr.)
-        const m = pStart[p + 1]! - pStart[p]!, k = c - pStart[p]!;
-        const pv = CV[pStart[p]! + (k + m - 1) % m]!, nv = CV[pStart[p]! + (k + 1) % m]!;
-        for (const s of walls) if (distToSeg(x, y, SX0[s]!, SY0[s]!, SX1[s]!, SY1[s]!) < WALL_ON_M) {
-          const dx = SX1[s]! - SX0[s]!, dy = SY1[s]! - SY0[s]!;
-          // (an edge of the piece that runs on along the stretch's own line to a point on the wall, past the stretch's
-          // end where the wall's next stretch carries on nearly straight, is along it too; an edge on the run of a
-          // stretch past its end to a point off the wall is a cut, not the wall)
-          const ln = Math.hypot(dx, dy) || 1;
-          const alongTo = (v: number): boolean => Math.abs((VX[v]! - SX0[s]!) * dy - (VY[v]! - SY0[s]!) * dx) / ln < WALL_ON_M
-            && walls.some(w => distToSeg(VX[v]!, VY[v]!, SX0[w]!, SY0[w]!, SX1[w]!, SY1[w]!) < WALL_ON_M);
-          const along = alongTo(pv) || alongTo(nv);
-          const a = (along ? 2 : 0) + Math.abs(-dy * dir[0]! + dx * dir[1]!) / (Math.hypot(dx, dy) || 1);
-          if (a > best) { best = a; on = s; }
+        // the other. The line runs on the plan's step to a fraction of an inch, but the step's own outline is ragged by
+        // an inch or so, so a corner up to 2 in off the line is read the same way: read just inside its piece, as any
+        // other corner, it could fall across the step and take the far side (a corner 1/2 in off wall 553 at 4701
+        // Bowfield Dr read the low side, and the tops round it stood on end).
+        let on = -1, dOn = WALL_BESIDE_M;
+        for (const s of walls) { const d = distToSeg(x, y, SX0[s]!, SY0[s]!, SX1[s]!, SY1[s]!); if (d < dOn && (d < WALL_ON_M || !pastEnd(s, x, y))) { dOn = d; on = s; } }
+        // (a corner off the line is read so only where its piece reaches the line beside it: where the step leaves the
+        // wall's line for the outline of a finish, a piece beyond that outline has corners within 2 in of the line that
+        // the step does not pass, and read as the wall's far side they stood on end, 1 3/4 in slits at 4701 Bowfield Dr)
+        if (on >= 0 && dOn >= WALL_ON_M) {
+          const dx = SX1[on]! - SX0[on]!, dy = SY1[on]! - SY0[on]!, t = Math.max(0, Math.min(1, ((x - SX0[on]!) * dx + (y - SY0[on]!) * dy) / (dx * dx + dy * dy || 1)));
+          if (!insidePoly(p, (x + SX0[on]! + dx * t) / 2, (y + SY0[on]! + dy * t) / 2)) on = -1;
         }
         if (on >= 0) {
-          const dx = SX1[on]! - SX0[on]!, dy = SY1[on]! - SY0[on]!, len = Math.hypot(dx, dy);
-          // (the side is the side of the wall the piece's middle is on: the wall's line cuts the cell, so a piece lies on
-          // one side of it. Only a sliver whose middle is on the line takes the way into it: at a corner a hair off the
-          // line, the way in can run along the wall and cross it)
-          // (the piece's corner furthest off the wall's line says the side better than its middle: a thin wedge along
-          // the wall has its middle a fraction of an inch off the line, on either side of a line that bends a little)
-          let mid = (-dy * (pCx[p]! - x) + dx * (pCy[p]! - y)) / len;
-          for (let o = pStart[p]!; o < pStart[p + 1]!; o++) {
-            const e = (-dy * (VX[CV[o]!]! - x) + dx * (VY[CV[o]!]! - y)) / len;
-            if (Math.abs(e) > Math.abs(mid)) mid = e;
-          }
-          const into = (-dy * dir[0]! + dx * dir[1]!) / len;
-          let side = (Math.abs(mid) > 1e-3 ? mid : into) >= 0 ? 1 : -1;
+          // The side is that of a point inside the piece a little way (1/8 in) from this corner, against the stretch of
+          // wall nearest that point. A piece lies on one side of the wall where it meets it, so every corner of it on
+          // the wall takes the same side. (Taken from the piece's middle or its corner furthest off the stretch the corner
+          // is on, a piece past a bend of the wall was on one side of one stretch and the other side of the next, and
+          // two corners of one piece read opposite sides: tops crossing over each other, 6 1/2 in slits at Bowfield.)
+          const ccx = pCx[p]! - x, ccy = pCy[p]! - y, cl = Math.hypot(ccx, ccy), f = cl > SIDE_PROBE_M ? SIDE_PROBE_M / cl : 1;
+          const tx = x + ccx * f, ty = y + ccy * f;
+          let ts = on, td = Infinity;
+          for (const s of walls) { const d = distToSeg(tx, ty, SX0[s]!, SY0[s]!, SX1[s]!, SY1[s]!); if (d < td) { td = d; ts = s; } }
+          // (at a joint of two stretches, the corner on both, it is read square to the stretch the piece lies beside:
+          // read square to the other, the side of a corner where a wall turns 100 degrees was the wrong one, 11 1/2 in
+          // slits at 4701 Bowfield Dr)
+          if (ts !== on && distToSeg(x, y, SX0[ts]!, SY0[ts]!, SX1[ts]!, SY1[ts]!) <= dOn + 1e-7) on = ts;
+          const tdx = SX1[ts]! - SX0[ts]!, tdy = SY1[ts]! - SY0[ts]!;
+          const dx = SX1[on]! - SX0[on]!, dy = SY1[on]! - SY0[on]!, len = Math.hypot(dx, dy) || 1;
+          // (that side, as a side of the stretch the corner is on)
+          const probe = -tdy * (tx - SX0[ts]!) + tdx * (ty - SY0[ts]!);
+          let side = (probe >= 0 ? 1 : -1) * ((-tdy * -dy + tdx * dx) >= 0 ? 1 : -1);
+          // a sliver along a wall (where the cells cut the wall's line a hair from its own points) has no inside to
+          // speak of: its corners all take one side, the first one found, so its tops lie flat and the face beside it
+          // spans the step
           if (thin) {
             if (thinX || thinY) side = (-dy * thinX + dx * thinY) >= 0 ? 1 : -1;
             else { thinX = -dy / len * side; thinY = dx / len * side; }
           }
-          const nx = -dy / len * side, ny = dx / len * side;
+          let nx = -dy / len * side, ny = dx / len * side;
           const far = read(x + nx * WALL_READ_M, y + ny * WALL_READ_M), other = read(x - nx * WALL_READ_M, y - ny * WALL_READ_M);
-          let h = far;
-          for (const d of WALL_NEAR_M) {
-            const v = read(x + nx * d, y + ny * d);
-            if (Math.abs(v - far) < Math.abs(v - other)) { h = v; break; }
+          // (at a sharp bend of the wall (over 45 degrees), the corner on both stretches, the way square to one stretch
+          // can run out across the other: there it is read near the line along the way into the piece)
+          if (Math.min(Math.hypot(x - SX0[on]!, y - SY0[on]!), Math.hypot(x - SX1[on]!, y - SY1[on]!)) < WALL_ON_M) {
+            const sideOf = (s: number, px: number, py: number) => (SX1[s]! - SX0[s]!) * (py - SY0[s]!) - (SY1[s]! - SY0[s]!) * (px - SX0[s]!) >= 0;
+            for (const s of walls) {
+              if (s === on || distToSeg(x, y, SX0[s]!, SY0[s]!, SX1[s]!, SY1[s]!) >= WALL_ON_M) continue;
+              const ux = SX1[s]! - SX0[s]!, uy = SY1[s]! - SY0[s]!, ul = Math.hypot(ux, uy) || 1;
+              if (Math.abs(ux * dy - uy * dx) / (ul * len) > 0.7 && sideOf(s, tx, ty) !== sideOf(s, x + nx * WALL_LOCAL_M[0]!, y + ny * WALL_LOCAL_M[0]!) && cl > 1e-9) { nx = ccx / cl; ny = ccy / cl; }
+              break;
+            }
+          }
+          let h = far, found = false;
+          // First the step where it is: the plan read 3/4 in and then 2 in to each side of the line, square to it. Where
+          // the two reads differ by 3 in or more the step lies between them, and this side's read is the side. (The reads
+          // 20 in off are for a step that lies further off the line than that. Where two or three walls meet they can
+          // fall across another wall's step: at a corner of walls at 4701 Bowfield Dr, the read 20 in off on the high
+          // side was below the low side, and a corner of the high side was drawn low.)
+          const off = (x - SX0[on]!) * nx + (y - SY0[on]!) * ny, fx = x - nx * off, fy = y - ny * off;
+          let own = NaN;
+          if (dOn >= WALL_ON_M) { const nd = VN[v]!; own = nd >= 0 && !onEdge[nd] ? node(nd % NXP, Math.floor(nd / NXP)) : oneRead(c); }
+          for (const d of WALL_LOCAL_M) {
+            const r = off > d && own === own ? own : read(fx + nx * Math.max(d, off), fy + ny * Math.max(d, off)), o = read(fx - nx * d, fy - ny * d);
+            if (Math.abs(r - o) >= WALL_LOCAL_STEP_M) { h = r; found = true; break; }
+          }
+          // (a corner off the line keeps its own reading where that is this side's)
+          if (!found && dOn >= WALL_ON_M) {
+            if (Math.abs(own - far) < Math.abs(own - other)) { h = own; found = true; }
+          }
+          if (!found) for (const d of WALL_NEAR_M) {
+            const r = read(x + nx * d, y + ny * d);
+            if (Math.abs(r - far) < Math.abs(r - other)) { h = r; break; }
           }
           CH[c] = h; CK[c] = 3;
           continue;
@@ -760,23 +818,35 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   // face beside it spans the plan's step.
   for (let p = 0; p < NP; p++) {
     if (pIn[p]! >= THIN_M || pRegion[p]! < 0 || cellWalls[pLeaf[p]!]) continue;
-    const c0 = pStart[p]!, c1 = pStart[p + 1]!, own = new Float64Array(c1 - c0).fill(NaN);
+    const c0 = pStart[p]!, c1 = pStart[p + 1]!, own = new Float64Array(c1 - c0).fill(NaN), any = new Float64Array(c1 - c0).fill(NaN);
+    let anyOwn = false;
     for (let c = c0; c < c1; c++) {
       if (CK[c] !== 2) continue;
       const v = CV[c]!;
+      let at = NaN;
       for (let k = vStart[v]!; k < vStart[v + 1]!; k++) {
         const o = vCorner[k]!, q = cPoly[o]!;
-        if (q !== p && pRegion[q] === pRegion[p] && pIn[q]! >= THIN_M) { own[c - c0] = CH[o]!; break; }
+        if (q === p || pIn[q]! < THIN_M) continue;
+        if (pRegion[q] === pRegion[p]) { own[c - c0] = CH[o]!; anyOwn = true; break; }
+        // (else the piece beside it with width whose height there is nearest the plan at the point)
+        if (at !== at) at = read(VX[v]!, VY[v]!);
+        if (any[c - c0] !== any[c - c0] || Math.abs(CH[o]! - at) < Math.abs(any[c - c0]! - at)) any[c - c0] = CH[o]!;
       }
     }
     for (let c = c0; c < c1; c++) {
       if (CK[c] !== 2) continue;
-      if (own[c - c0] === own[c - c0]) { CH[c] = own[c - c0]!; continue; }
+      if (own[c - c0] === own[c - c0]) { CH[c] = own[c - c0]!; CK[c] = 4; continue; }
+      // A corner of a sliver with no piece of its own finish there (a thread of the parcel's lawn between its edge and a
+      // yard's line laid 1/64 in inside it) takes the height of the pieces beside it there. Read inside itself, it was
+      // read half way to its middle, which can lie a yard along it; given its own finish's height at its nearest corner
+      // that has one, it took a height from a yard away. Either way it stood off both sides (2 1/2 in slits at 2400 W
+      // Heiman St).
+      if (any[c - c0] === any[c - c0] || !anyOwn) { if (any[c - c0] === any[c - c0]) { CH[c] = any[c - c0]!; CK[c] = 4; } continue; }
       let best = Infinity;
       for (let o = c0; o < c1; o++) {
         if (own[o - c0] !== own[o - c0]) continue;
         const d = Math.hypot(VX[CV[o]!]! - VX[CV[c]!]!, VY[CV[o]!]! - VY[CV[c]!]!);
-        if (d < best) { best = d; CH[c] = own[o - c0]!; }
+        if (d < best) { best = d; CH[c] = own[o - c0]!; CK[c] = 4; }
       }
     }
   }
@@ -803,7 +873,10 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       let e = k + 1, best = order[k]!;
       // (where the plan bends within the 4 in of the two reads, carrying them to the line is out by up to what the
       // slope makes between them: a difference no larger than that is the slope, not a step)
-      while (e < order.length && CH[order[e]!]! - CH[order[e - 1]!]! <= weld + Math.max(CS[order[e]!]!, CS[order[e - 1]!]!)) { if (prio(order[e]!) > prio(best)) best = order[e]!; e++; }
+      // (two reads of one side of a wall, square to the two stretches that meet at a bend, differ by what the slope
+      // makes between them: within 1/2 in they are one side, the wall's steps being 4 in and more. 1/4 in apart, the
+      // two pieces beside such a corner were left a hair apart with a face of 1/4 in between them.)
+      while (e < order.length && CH[order[e]!]! - CH[order[e - 1]!]! <= Math.max(weld + Math.max(CS[order[e]!]!, CS[order[e - 1]!]!), CK[order[e]!] === 3 && CK[order[e - 1]!] === 3 ? WALL_WELD_M : 0)) { if (prio(order[e]!) > prio(best)) best = order[e]!; e++; }
       const h = CH[best]!;
       for (let q = k; q < e; q++) CH[order[q]!] = h;
       k = e;
@@ -859,9 +932,13 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   const TA: number[] = [], TB: number[] = [], TC: number[] = [], TR: number[] = [];   // tops, cell by cell
   const FA: number[] = [], FB: number[] = [], FC: number[] = [];                       // faces
   const topTri = (a: number, b: number, c: number, r: number): void => {
-    const ux = OX[b]! - OX[a]!, uy = OY[b]! - OY[a]!, uz = OZ[b]! - OZ[a]!, wx = OX[c]! - OX[a]!, wy = OY[c]! - OY[a]!, wz = OZ[c]! - OZ[a]!;
+    let ux = OX[b]! - OX[a]!, uy = OY[b]! - OY[a]!, uz = OZ[b]! - OZ[a]!, wx = OX[c]! - OX[a]!, wy = OY[c]! - OY[a]!, wz = OZ[c]! - OZ[a]!;
+    if (Math.abs(ux * wy - uy * wx) <= 1e-14) return;      // no area in plan: nothing to draw
+    // A triangle turned over in plan (a piece whose outline turns back by a hair, where two cut points a fraction of an
+    // inch apart fall either side of the line between them) is drawn the right way up. Left out, its edges had no
+    // partner and the ground beside them showed through (10 in slits beside a wall at 4701 Bowfield Dr).
+    if (ux * wy - uy * wx < 0) { [b, c] = [c, b]; [ux, uy, uz, wx, wy, wz] = [wx, wy, wz, ux, uy, uz]; }
     const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
-    if (nz <= 1e-14) return;                 // no area in plan: nothing to draw
     TA.push(a); TB.push(b); TC.push(c); TR.push(r);
     for (const o of [a, b, c]) { const s = ON[o]!; NSX[s]! += nx; NSY[s]! += ny; NSZ[s]! += nz; }
     const g = OG[a]!;
@@ -911,7 +988,32 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   const edges = new Map<number, number>();    // a directed edge waiting for the piece on its other side: the corner it starts at
   const twice = new Map<number, number[]>();
   const leafTri = new Int32Array(NL + 1);
-  const ids: number[] = [], ear: number[] = [], straight: number[] = [];
+  const ids: number[] = [], ear: number[] = [], straight: number[] = [], loop: number[] = [];
+  const turn = (a: number, b: number, c: number): number => (OX[b]! - OX[a]!) * (OY[c]! - OY[a]!) - (OY[b]! - OY[a]!) * (OX[c]! - OX[a]!);
+  /** The outline in `ear` (places in `ids`) clipped corner by corner, shortest cut first, never across three points in
+   *  a line where it can be helped. What is left when no corner will clip (three or more points in a line, a hair out
+   *  of true) is fanned: left undrawn, its edges had no partner and the ground beside them showed through. */
+  const clip = (r: number): void => {
+    while (ear.length > 3) {
+      let best = -1, short = Infinity;
+      // (the cut must not run along the piece's own edge past a point lying on it: that point has its own
+      // height, and a triangle laid straight past it leaves a slit. If no corner is free of that, any will do.)
+      for (let strict = 1; strict >= 0 && best < 0; strict--) for (let k = 0; k < ear.length; k++) {
+        const n = ear.length, a = ids[ear[(k + n - 1) % n]!]!, b = ids[ear[k]!]!, c = ids[ear[(k + 1) % n]!]!;
+        if (turn(a, b, c) <= 1e-12) continue;
+        const d = (OX[c]! - OX[a]!) ** 2 + (OY[c]! - OY[a]!) ** 2;
+        if (strict) {
+          const along = SNAP_M * Math.sqrt(d);
+          if (turn(ids[ear[(k + n - 2) % n]!]!, a, c) <= along || turn(a, c, ids[ear[(k + 2) % n]!]!) <= along) continue;
+        }
+        if (d < short) { short = d; best = k; }
+      }
+      if (best < 0) break;
+      topTri(ids[ear[(best + ear.length - 1) % ear.length]!]!, ids[ear[best]!]!, ids[ear[(best + 1) % ear.length]!]!, r);
+      ear.splice(best, 1);
+    }
+    for (let e = 1; e + 1 < ear.length; e++) topTri(ids[ear[0]!]!, ids[ear[e]!]!, ids[ear[e + 1]!]!, r);
+  };
   for (let l = 0; l < NL; l++) {
     leafTri[l] = TA.length;
     const li = leaves[l * 3]!, lj = leaves[l * 3 + 1]!, ln = leaves[l * 3 + 2]!;
@@ -933,7 +1035,39 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
         if (flat) taken = true;
       }
       const whole = !leafCut[l];
-      if (!taken) {
+      // A piece whose outline passes one point twice (two cut lines a hair apart that meet again: an outline that runs
+      // out along one and back along the other) is clipped as the loops it is made of, each on its own; a loop of two
+      // points has no area and nothing to draw. Clipped whole, its cuts crossed the loops and left edges with no
+      // partner (3 3/4 in slits at a driveway's edge, 2400 W Heiman St).
+      let pinched = false;
+      let bulge = NaN;
+      for (let k = 1; k < m && !pinched; k++) for (let o = 0; o < k; o++) if (CV[c0 + k] === CV[c0 + o]) { pinched = true; break; }
+      if (!pinched && ln === 1 && !rg?.flat && !rg?.exact && pIn[p]! >= BULGE_MIN_M && !cellWalls[l] && (!opts.fine || opts.fine(pCx[p]!, pCy[p]!))) {
+        let sum = 0, n = 0;
+        for (let k = 0; k < m; k++) if (CO[c0 + k]) { sum += CH[c0 + k]!; n++; }
+        const z = read(pCx[p]!, pCy[p]!);
+        if (n && Math.abs(z - sum / n) > tol) bulge = z;
+      }
+      if (pinched) {
+        loop.length = 0;
+        for (let k = 0; k <= m; k++) {
+          const v = CV[c0 + (k % m)]!, at = loop.findIndex(o => CV[c0 + o] === v);
+          if (at < 0) { loop.push(k); continue; }
+          ear.length = 0;
+          for (const o of loop.splice(at + 1)) ear.push(o);
+          ear.unshift(loop[at]!);
+          if (ear.length >= 3) clip(r);
+        }
+      } else if (bulge === bulge) {
+        // A piece of a cell at the least size (3.3 ft) whose middle the plan holds more than 1/2 in off the plane of its
+        // corners (a tie-in slope that bends inside one lattice square, beside a wall the plan steps along: up to 13 in
+        // off at 4701 Bowfield Dr) is fanned from its middle at the plan's height there. Every edge of its outline is
+        // still an edge of one of its triangles, so it meets the pieces round it as before.
+        const sl = NSX.length;
+        NSX.push(0); NSY.push(0); NSZ.push(0);
+        const mid = loose(pCx[p]!, pCy[p]!, bulge, g, sl, pCx[p]!, pCy[p]!);
+        for (let k = 0; k < m; k++) topTri(mid, ids[k]!, ids[(k + 1) % m]!, r);
+      } else if (!taken) {
         let q = 0;
         // a whole cell takes the diagonal that fits the plan at its middle
         if (whole && ln >= 2 && !rg?.flat && !rg?.exact) {
@@ -942,9 +1076,11 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
         }
         for (let e = 1; e + 1 < m; e++) topTri(ids[q]!, ids[(q + e) % m]!, ids[(q + e + 1) % m]!, r);
       } else {
-        // a corner whose two edges took in no point fans the piece without a flat triangle
+        // A corner whose two edges took in no point fans a whole cell without a flat triangle. A piece of a cut cell 1 in
+        // wide or more is clipped instead, shortest cut first: fanned from one corner, a strip 4 in wide along a line took
+        // triangles from its far corner to two points on the line, needles that stood steeper than the plan either side.
         let q = -1;
-        for (let k = 0; k < m && q < 0; k++) if (CO[c0 + k] && CO[c0 + (k + 1) % m] && CO[c0 + (k + m - 1) % m] && !straight[k] && !straight[(k + 1) % m] && !straight[(k + m - 1) % m]) q = k;
+        if (whole || pIn[p]! < CLIP_MIN_M) for (let k = 0; k < m && q < 0; k++) if (CO[c0 + k] && CO[c0 + (k + 1) % m] && CO[c0 + (k + m - 1) % m] && !straight[k] && !straight[(k + 1) % m] && !straight[(k + m - 1) % m]) q = k;
         if (q >= 0) for (let e = 1; e + 1 < m; e++) topTri(ids[q]!, ids[(q + e) % m]!, ids[(q + e + 1) % m]!, r);
         else if (whole && ln >= 2 && !rg?.flat && !rg?.exact) {
           // a whole cell with points on every side is fanned from its middle, where the plan has been read
@@ -953,29 +1089,10 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
           const mid = loose(cx, cy, node(li + ln / 2, lj + ln / 2), g, s, cx, cy);
           for (let k = 0; k < m; k++) topTri(mid, ids[k]!, ids[(k + 1) % m]!, r);
         } else {
-          // anything else is clipped corner by corner, shortest cut first, never across three points in a line
+          // anything else is clipped corner by corner
           ear.length = 0;
           for (let k = 0; k < m; k++) ear.push(k);
-          const turn = (a: number, b: number, c: number): number => (OX[b]! - OX[a]!) * (OY[c]! - OY[a]!) - (OY[b]! - OY[a]!) * (OX[c]! - OX[a]!);
-          while (ear.length > 3) {
-            let best = -1, short = Infinity;
-            // (the cut must not run along the piece's own edge past a point lying on it: that point has its own
-            // height, and a triangle laid straight past it leaves a slit. If no corner is free of that, any will do.)
-            for (let strict = 1; strict >= 0 && best < 0; strict--) for (let k = 0; k < ear.length; k++) {
-              const n = ear.length, a = ids[ear[(k + n - 1) % n]!]!, b = ids[ear[k]!]!, c = ids[ear[(k + 1) % n]!]!;
-              if (turn(a, b, c) <= 1e-12) continue;
-              const d = (OX[c]! - OX[a]!) ** 2 + (OY[c]! - OY[a]!) ** 2;
-              if (strict) {
-                const along = SNAP_M * Math.sqrt(d);
-                if (turn(ids[ear[(k + n - 2) % n]!]!, a, c) <= along || turn(a, c, ids[ear[(k + 2) % n]!]!) <= along) continue;
-              }
-              if (d < short) { short = d; best = k; }
-            }
-            if (best < 0) break;
-            topTri(ids[ear[(best + ear.length - 1) % ear.length]!]!, ids[ear[best]!]!, ids[ear[(best + 1) % ear.length]!]!, r);
-            ear.splice(best, 1);
-          }
-          if (ear.length === 3) topTri(ids[ear[0]!]!, ids[ear[1]!]!, ids[ear[2]!]!, r);
+          clip(r);
         }
       }
       // each edge meets the piece on its other side: at the same two heights, or with a face between

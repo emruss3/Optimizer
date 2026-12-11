@@ -176,28 +176,43 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
       for (const d of apron > 0.05 ? [apron, apron + SLOPE_AWAY_M] : [SLOPE_AWAY_M]) {
         const r = offsetRing(ring, d);
         if (r.length < 3) continue;
-        let run: number[][] = [];
-        const flush = () => { if (run.length > 1) lines.push({ kind: 'edge', path: run }); run = []; };
+        // the points every 10 in round the ring, each with the way out across it
+        const P: number[] = [];
         const closed = [...r, r[0]!];
         for (let i = 0; i < closed.length; i++) {
           const a = closed[i]!, b = closed[i + 1];
           const len = b ? Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!) : 0, n = b ? Math.max(1, Math.ceil(len / 0.25)) : 1;
           for (let k = 0; k < n; k++) {
-            const p = b ? [a[0]! + (b[0]! - a[0]!) * k / n, a[1]! + (b[1]! - a[1]!) * k / n] : a;
-            // Where the plan steps by more than 2 in within a foot of the bend (the slope away ends in a drop to ground it
-            // could not reach: 31 in at 2400 W Heiman St, a defect of the plan listed in stats.steps), the ring is not
-            // the plan's line: cut on it, the drop was drawn up to a foot from where the plan has it, as tops on end
-            // (the steep tops at 2400 W Heiman St doubled). There no line is drawn and the drop is as the plan reads.
-            let stepped = false;
-            if (b && len > 1e-6) {
-              const ox = (b[1]! - a[1]!) / len * BEND_SEARCH_M, oy = -(b[0]! - a[0]!) / len * BEND_SEARCH_M;
-              // (two reads first: the plan's fall across 2 ft at the bend is under 2 in nearly everywhere, and the
-              // search for the step costs thirteen)
-              stepped = Math.abs(grade.terrain.heightAt(p[0]! + ox, p[1]! + oy) - grade.terrain.heightAt(p[0]! - ox, p[1]! - oy)) > BEND_STEP_M
-                && planStep(grade.terrain, p[0]! - ox, p[1]! - oy, p[0]! + ox, p[1]! + oy).jump > BEND_STEP_M;
-            }
-            if (stepped || nearWall(p[0]!, p[1]!)) flush(); else run.push(p);
+            const x = b ? a[0]! + (b[0]! - a[0]!) * k / n : a[0]!, y = b ? a[1]! + (b[1]! - a[1]!) * k / n : a[1]!;
+            P.push(x, y, b && len > 1e-6 ? (b[1]! - a[1]!) / len : NaN, b && len > 1e-6 ? -(b[0]! - a[0]!) / len : NaN);
           }
+        }
+        // Where the plan steps by more than 2 in within a foot of the bend (the slope away ends in a drop to ground it
+        // could not reach: 31 in at 2400 W Heiman St, a defect of the plan listed in stats.steps), the ring is not the
+        // plan's line: cut on it, the drop was drawn up to a foot from where the plan has it, as tops on end (the steep
+        // tops at 2400 W Heiman St doubled). There no line is drawn and the drop is as the plan reads.
+        const N = P.length / 4, st = new Int8Array(N).fill(-1);
+        const stepped = (q: number): boolean => {
+          if (st[q]! < 0) {
+            const x = P[q * 4]!, y = P[q * 4 + 1]!, ox = P[q * 4 + 2]! * BEND_SEARCH_M, oy = P[q * 4 + 3]! * BEND_SEARCH_M;
+            // (two reads first: the plan's fall across 2 ft at the bend is under 2 in nearly everywhere, and the search
+            // for the step costs more)
+            st[q] = ox === ox && Math.abs(grade.terrain.heightAt(x + ox, y + oy) - grade.terrain.heightAt(x - ox, y - oy)) > BEND_STEP_M
+              && planStep(grade.terrain, x - ox, y - oy, x + ox, y + oy, BEND_HALVINGS).jump > BEND_STEP_M ? 1 : 0;
+          }
+          return st[q] === 1;
+        };
+        // (looked for every 3 ft 4 in, and between only where two of those differ: a drop runs for yards, and the
+        // search at every point cost 0.35 s at 4701 Bowfield Dr)
+        for (let q = 0; q < N; q += BEND_COARSE) {
+          const e = Math.min(q + BEND_COARSE, N - 1);
+          if (stepped(q) === stepped(e)) for (let k = q + 1; k < e; k++) st[k] = st[q]!;
+        }
+        let run: number[][] = [];
+        const flush = () => { if (run.length > 1) lines.push({ kind: 'edge', path: run }); run = []; };
+        for (let q = 0; q < N; q++) {
+          const p = [P[q * 4]!, P[q * 4 + 1]!];
+          if (stepped(q) || nearWall(p[0]!, p[1]!)) flush(); else run.push(p);
         }
         flush();
       }
@@ -254,6 +269,10 @@ export function groundRegions(data: MassingData, grade: Grade, plan: GroundPlan)
 /** how far to each side of a pad's bend the plan's step is looked for: 1 ft; and the least step that is one: 2 in */
 const BEND_SEARCH_M = 0.3;
 const BEND_STEP_M = 0.05;
+/** that search halves the 2 ft seven times, to 3/16 in, where a 3:1 slope makes 1/16 in: enough to tell a 2 in step */
+const BEND_HALVINGS = 7;
+/** and is made at every fourth point round the ring (3 ft 4 in), and between two of those only where they differ */
+const BEND_COARSE = 4;
 /** how far to each side of a wall's line the plan's own step is looked for: half a metre (20 in), where the grading's
  *  wall scan read the two grades it found the wall between */
 const WALL_SEARCH_M = 0.5;
@@ -392,9 +411,24 @@ export function wallLines(grade: Pick<Grade, 'walls' | 'terrain'>, look: { slot:
       // step (60 in off the plan at 4701 Bowfield Dr, where a wall runs along the open space's edge). The ends of the
       // runs are run on to the outline below. A step found at one place only crosses the piece (it turns there): that
       // point is joined to the pieces on each side, which carry the step on.
+      // Between two points found on the step the line runs straight, and the step can bow away from that chord by
+      // inches (4 in, 5 in off a wall at 4701 Bowfield Dr: the ground between was drawn at the far side's grade). So the
+      // step is looked for again square to the middle of each chord, 6 in each way, and where it lies more than 1/2 in
+      // off the chord that point is put in, down to chords of 2 1/2 in.
+      const bow = (p: number[], q: number[], into: number[][], depth: number): void => {
+        const dx = q[0]! - p[0]!, dy = q[1]! - p[1]!, len = Math.hypot(dx, dy);
+        if (depth < BOW_DEPTH && len > 2 * BOW_MIN_M) {
+          const mx = (p[0]! + q[0]!) / 2, my = (p[1]! + q[1]!) / 2, ux = -dy / len * BOW_SEARCH_M, uy = dx / len * BOW_SEARCH_M;
+          const f = stepOn(mx - ux, my - uy, mx + ux, my + uy);
+          if (f.jump >= min && Math.abs((f.x - mx) * dy - (f.y - my) * dx) / len > BOW_OFF_M && !onEdge?.(f.x, f.y)) {
+            const m = snap([f.x, f.y]);
+            bow(p, m, into, depth + 1); into.push(m); bow(m, q, into, depth + 1);
+          }
+        }
+      };
       let run: number[][] = [];
       for (const f of [...found, 'edge' as const]) {
-        if (Array.isArray(f)) run.push(f);
+        if (Array.isArray(f)) { if (run.length) bow(run[run.length - 1]!, f, run, 0); run.push(f); }
         else if (f === 'edge') { if (run.length > 1) push(run, owner); run = []; }
       }
       const first = found[0], last = found[found.length - 1];
@@ -468,6 +502,12 @@ export function wallLines(grade: Pick<Grade, 'walls' | 'terrain'>, look: { slot:
   return Object.assign(out, { unstepped, traced });
 }
 
+/** a chord of a wall's line is checked against the step at its middle: 6 in each way, while the chord is over 2 1/2 in
+ *  long, three times over, and a step found more than 1/2 in off the chord is put in */
+const BOW_SEARCH_M = 0.15;
+const BOW_MIN_M = 0.03;
+const BOW_DEPTH = 3;
+const BOW_OFF_M = 0.0127;
 /** a wall's line is run on along the plan's step this far at a time: 10 in */
 const TRACE_STEP_M = 0.25;
 /** and at most this many times (25 ft) */
@@ -476,11 +516,11 @@ const TRACE_MAX = 30;
 const TRACE_MIN_M = 0.1;
 
 /** The plan's step on the segment a to b, to 1/100 in: halved twelve times toward the larger difference. The two ends
- *  are taken in one order, so two searches of the same segment find the same point. */
-function planStep(terrain: Pick<Grade['terrain'], 'heightAt'>, ax: number, ay: number, bx: number, by: number): { x: number; y: number; jump: number } {
+ *  are taken in one order, so two searches of the same segment find the same point. `halvings` fewer for a coarser answer. */
+function planStep(terrain: Pick<Grade['terrain'], 'heightAt'>, ax: number, ay: number, bx: number, by: number, halvings = 12): { x: number; y: number; jump: number } {
   if (ax > bx || (ax === bx && ay > by)) [ax, ay, bx, by] = [bx, by, ax, ay];
   let lo = 0, hi = 1, zl = terrain.heightAt(ax, ay), zh = terrain.heightAt(bx, by);
-  for (let k = 0; k < 12; k++) {
+  for (let k = 0; k < halvings; k++) {
     const m = (lo + hi) / 2, zm = terrain.heightAt(ax + (bx - ax) * m, ay + (by - ay) * m);
     if (Math.abs(zm - zl) > Math.abs(zh - zm)) { hi = m; zh = zm; } else { lo = m; zl = zm; }
   }

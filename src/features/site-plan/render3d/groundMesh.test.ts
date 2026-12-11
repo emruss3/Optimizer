@@ -340,3 +340,40 @@ describe('one ground mesh cut from the grading plan (owner, 12-10: "the grading 
     expect(buildGroundMesh(() => 0, [lawn(rect(-10, -10, 80, 80))], [], WINDOW).stats.unexplainedSteps).toBe(0);
   });
 });
+
+describe('the single ground mesh on a bending plan and beside walls that turn (step 6, review round 2)', () => {
+  const inPoly = (x: number, y: number, r: number[][]): boolean => {
+    let c = false;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i]![1]! > y) !== (r[j]![1]! > y) && x < ((r[j]![0]! - r[i]![0]!) * (y - r[i]![1]!)) / (r[j]![1]! - r[i]![1]!) + r[i]![0]!) c = !c;
+    return c;
+  };
+  it('a cell a line crosses still follows the plan where it bends inside it', () => {
+    // a gently rolling plan (3 1/4 in off inside the cells the line cut, before), and a line across it on which the plan does not step (a lot line, a pad's bend)
+    const rolling = (x: number, y: number) => 1 + 0.3 * Math.sin(x * 0.6) * Math.cos(y * 0.6);
+    const mesh = buildGroundMesh(rolling, [lawn(rect(-10, -10, 80, 80))], [{ kind: 'edge', path: [[-5, 20.3], [70, 20.3]] }], WINDOW);
+    let worst = 0;
+    for (let k = 0; k < 600; k++) { const x = 2 + ((k * 7.31) % 60), y = 19.6 + ((k * 0.0911) % 1.4); worst = Math.max(worst, Math.abs(mesh.heightAt(x, y) - rolling(x, y))); }
+    expect(worst).toBeLessThan(IN);
+    expect(openTopEdges(mesh).open).toBe(0);
+  });
+  it('a wall that turns sharply this way and that is read on each piece\'s own side at every bend: no slit and no top on end', () => {
+    // a terrace 3 ft over the ground round it, its edge a wall that zigzags (turns of 80 to 130 degrees)
+    const edge = [[4.3, 10.2], [20.17, 10.9], [24.6, 30.4], [38.1, 18.33], [52.7, 33.2], [44.35, 50.6], [30.2, 41.1], [12.4, 52.3], [4.3, 10.2]];
+    const terrace = (x: number, y: number) => (inPoly(x, y, edge) ? 1 + 0.914 : 1) + x * 0.01;
+    const mesh = buildGroundMesh(terrace, [lawn(rect(-10, -10, 80, 80))], [{ kind: 'wall', path: edge, owner: 'retaining:0', slot: 'concrete|solid', color: GREY }], WINDOW);
+    expect(openTopEdges(mesh).open).toBe(0);
+    for (const t of triangles(mesh)) if (!t.face) {
+      const ux = t.x[1]! - t.x[0]!, uy = t.y[1]! - t.y[0]!, uz = t.z[1]! - t.z[0]!, vx = t.x[2]! - t.x[0]!, vy = t.y[2]! - t.y[0]!, vz = t.z[2]! - t.z[0]!;
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      expect(Math.abs(nz) / Math.hypot(nx, ny, nz)).toBeGreaterThan(0.5);
+    }
+    // and the ground 1 in either side of the wall is the plan's
+    let worst = 0;
+    for (let s = 0; s + 1 < edge.length; s++) for (let k = 1; k < 20; k++) {
+      const a = edge[s]!, b = edge[s + 1]!, len = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!), nx = -(b[1]! - a[1]!) / len, ny = (b[0]! - a[0]!) / len;
+      const x = a[0]! + (b[0]! - a[0]!) * k / 20, y = a[1]! + (b[1]! - a[1]!) * k / 20;
+      for (const d of [-IN, IN]) worst = Math.max(worst, Math.abs(mesh.heightAt(x + nx * d, y + ny * d) - terrace(x + nx * d, y + ny * d)));
+    }
+    expect(worst).toBeLessThan(IN / 4);
+  });
+});
