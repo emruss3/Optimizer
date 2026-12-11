@@ -4,7 +4,7 @@ const authMock = vi.hoisted(() => ({ getSession: vi.fn(), onAuthStateChange: vi.
 const rpcMock = vi.hoisted(() => vi.fn());
 vi.mock('../../../lib/supabase', () => ({ supabase: { auth: authMock, rpc: rpcMock, from: vi.fn() } }));
 
-import { listMfCandidates, enrichCandidatesWithMoney } from './generateMfPlan';
+import { listMfCandidates, enrichCandidatesWithMoney, SCHEMES_MONEY_LIMIT, __resetMfMoneyAvailability, type MfCandidate } from './generateMfPlan';
 import { __resetAuthSession } from '../../../lib/authSession';
 
 const ROW = { id: 'a', created_at: 't1', seed: 1, pins: [], parent_candidate_id: null, metrics: { units_est: 75 } };
@@ -40,9 +40,24 @@ describe('listMfCandidates and the session (audit 12-10: fn_list_mf_candidates a
 describe('enrichCandidatesWithMoney and the session', () => {
   it('makes no money call with nobody signed in', async () => {
     authMock.getSession.mockResolvedValue({ data: { session: null } });
-    const cands = [{ id: 'a', metrics: { gfa_sqft: 10000, units_est: 50 } } as unknown as import('./generateMfPlan').MfCandidate];
+    const cands = [{ id: 'a', metrics: { gfa_sqft: 10000, units_est: 50 } } as unknown as MfCandidate];
     const out = await enrichCandidatesWithMoney(553602, cands);
     expect(out).toBe(cands);
     expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it('prices a fixed number of schemes however long the saved list is', async () => {
+    __resetMfMoneyAvailability();
+    authMock.getSession.mockResolvedValue({ data: { session: { user: { id: 'u1' } } } });
+    rpcMock.mockResolvedValue({ data: { available: true, margin_on_cost: 0.12 }, error: null });
+    const cands = Array.from({ length: 20 }, (_, i) => ({
+      id: `c${i}`, createdAt: '', seed: 1, pins: [], parentId: null, metrics: { gfa_sqft: 10000 + i * 100, units_est: 10 }, contextId: null, contextHash: null,
+    })) as MfCandidate[];
+    const out = await enrichCandidatesWithMoney(553602, cands);
+    const moneyCalls = rpcMock.mock.calls.filter(c => c[0] === 'fn_mf_money');
+    expect(moneyCalls).toHaveLength(SCHEMES_MONEY_LIMIT);
+    expect(out.slice(0, SCHEMES_MONEY_LIMIT).every(c => c.marginOnCost === 0.12)).toBe(true);
+    expect(out.slice(SCHEMES_MONEY_LIMIT).every(c => c.marginOnCost === undefined)).toBe(true);
+    expect(out.slice(SCHEMES_MONEY_LIMIT)).toEqual(cands.slice(SCHEMES_MONEY_LIMIT));
   });
 });

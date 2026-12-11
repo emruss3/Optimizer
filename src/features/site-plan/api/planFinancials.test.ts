@@ -18,23 +18,18 @@ describe('reader recovery on unchanged parcel and design inputs', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('retries a statement timeout with exactly the same takeoff and pricing options', async () => {
-    const data = { available: true, units: 1, program: 'sfd' };
-    abortSignal.mockResolvedValueOnce(unavailable).mockResolvedValueOnce({ data, error: null });
-    const confirmed = expect(fetchPlanFinancials(100, plan, opt)).resolves.toEqual(data);
-    await vi.advanceTimersByTimeAsync(500);
-    await confirmed;
-    expect(rpc.mock.calls).toEqual(Array(2).fill(['fn_plan_financials_app', { p_ogc_fid: 100, p_plan: plan, p_opt: opt }]));
+  it('does not retry a statement timeout (CAP-4 step 5: a heavy pricing call is not doubled)', async () => {
+    abortSignal.mockResolvedValueOnce(unavailable);
+    await expect(fetchPlanFinancials(100, plan, opt)).resolves.toMatchObject({ available: false, reason: expect.stringMatching(/timed out/) });
+    expect(rpc.mock.calls).toEqual([['fn_plan_financials_app', { p_ogc_fid: 100, p_plan: plan, p_opt: opt }]]);
   });
 
-  it('fails closed if pricing still times out and does not retry invalid land inputs', async () => {
-    abortSignal.mockResolvedValue(unavailable);
-    const result = expect(fetchPlanFinancials(100, plan)).resolves.toMatchObject({ available: false, reason: expect.stringMatching(/timed out/) });
-    await vi.advanceTimersByTimeAsync(500);
-    await result;
+  it('fails closed if pricing times out and does not retry invalid land inputs', async () => {
+    abortSignal.mockResolvedValueOnce(unavailable);
+    await expect(fetchPlanFinancials(100, plan)).resolves.toMatchObject({ available: false, reason: expect.stringMatching(/timed out/) });
     abortSignal.mockResolvedValue({ data: null, error: { code: '22023', message: 'invalid plan' } });
     await expect(fetchPlanLandValue(100, plan)).resolves.toEqual({ available: false, reason: 'invalid plan' });
-    expect(rpc.mock.calls.map(([name]) => name)).toEqual(['fn_plan_financials_app', 'fn_plan_financials_app', 'fn_plan_land_value_app']);
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(['fn_plan_financials_app', 'fn_plan_land_value_app']);
   });
 
   it('bounds a stalled read and passes cancellation to the HTTP request', async () => {
@@ -46,15 +41,12 @@ describe('reader recovery on unchanged parcel and design inputs', () => {
     expect(rpc).toHaveBeenCalledTimes(1);
   });
 
-  it('does not start a retry for a superseded revision', async () => {
-    abortSignal.mockResolvedValue(unavailable);
+  it('does not start a second pricing call when the revision is superseded', async () => {
+    abortSignal.mockReturnValue(new Promise(() => {}));
     const controller = new AbortController();
     const result = expect(fetchPlanFinancials(100, plan, opt, undefined, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
-    await vi.advanceTimersByTimeAsync(100);
     controller.abort();
     await result;
-    await vi.advanceTimersByTimeAsync(500);
-    expect(abortSignal.mock.calls[0]?.[0].aborted).toBe(true);
     expect(rpc).toHaveBeenCalledTimes(1);
   });
 });

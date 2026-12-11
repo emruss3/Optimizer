@@ -2097,14 +2097,21 @@ export async function readMfCandidateArchive(ogcFid: number, candidate: MfCandid
     &&plan.generator_version===candidate.generatorVersion ? plan : null;
 }
 
-/** Enrich candidates with their local-sales margin so the rail can rank. */
+/**
+ * How many schemes the rail prices, however long the saved list is (CAP-4 step 2).
+ * The list arrives newest first and the rail shows those first, so this is the
+ * rows on screen. The rest stay unpriced until a shorter list would include them.
+ */
+export const SCHEMES_MONEY_LIMIT = 4;
+
+/** Enrich the schemes on screen with their local-sales margin so the rail can rank those. */
 export async function enrichCandidatesWithMoney(
   ogcFid: number,
   candidates: MfCandidate[]
 ): Promise<MfCandidate[]> {
   if (!(await hasSession())) return candidates;
-  return Promise.all(
-    candidates.map(async c => {
+  const shown = await Promise.all(
+    candidates.slice(0, SCHEMES_MONEY_LIMIT).map(async c => {
       const gfa = Number(c.metrics.gfa_sqft);
       const units = Number(c.metrics.units_est);
       if (!Number.isFinite(gfa) || gfa <= 0) return c;
@@ -2112,6 +2119,7 @@ export async function enrichCandidatesWithMoney(
       return { ...c, marginOnCost: m?.available ? m.margin_on_cost ?? null : null };
     })
   );
+  return [...shown, ...candidates.slice(SCHEMES_MONEY_LIMIT)];
 }
 
 /** A1 schemes rail: list a parcel's persisted candidates, newest first. */
