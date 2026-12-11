@@ -160,3 +160,17 @@ before land rises $70,123 (98,765 sq ft x $0.71).
 ### 2026-12-11 PR 553 review follow-up: PUBLIC execute revoked (MF-1 functions)
 
 Migration `mf_square_ring_revoke_public_2026_12_11`: `revoke execute ... from public` on `fn_mf_square_ring_pass`, `fn_mf_square_ring` and `fn_generate_podium_site_plan`. anon, authenticated and service_role keep their explicit grants (checked in `pg_proc.proacl` after), so no caller changes and no function body changed (md5s as recorded above). `fn_generate_podium_site_plan` search_path ("public, extensions", no pg_temp) is left for the next time that function is patched, as the review asked.
+
+## 2026-12-11: GRD-6 engine half, townhome mews walks to every door (off)
+
+New `fn_th_v3_walks` (md5 `c245ef77cbc2b7b30a30fc3ca6b7d252`) and its switch `fn_th_v3_walks_apply` (md5
+`6cec91e98ac7081de3857af9bb9462b6`), both with EXECUTE revoked from public, anon and authenticated.
+`fn_generate_th_site_plan_v3_app` md5 `36a7f49f280caaee0bc48db50143a990` to `28bfcb55c3377d802bd59d6741d16075` and
+`fn_generate_th_site_plan_v3_app_opt` `f29ce0cb70d1cdd7d7637d59c8b17fdf` to `57087e1343bf7987a942b4e8e0fb05dd`
+(anchored patch, md5 checked first), behind `th_walks.live` false (session override `th_walks.live`). Release
+`th_walks_off_2026-12-11`; drift 0. SQL and measurements: `supabase/engine_snapshots/th_walks_2026-12-11.sql`.
+Off, as anon with a 20 s limit: 468 Ponder app answer has no `walks`, 40 homes (unchanged). On for one transaction, as
+anon: 2622 W Heiman 44 of 44 doors reach a hard surface, 4 of 4 mews walks tied, 0 garages facing no drive.
+Tests: `select * from training.fn_test_th_walks()` 21 of 21 pass on 451 Ponder, 468 Ponder and 2622 W Heiman.
+Note: release `max_buildout_garage_option_off_2026-12-11` (22:59 UTC, another session) captured an earlier draft of
+`fn_th_v3_walks`; this release supersedes it.
