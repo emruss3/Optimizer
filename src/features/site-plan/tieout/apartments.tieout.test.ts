@@ -5,10 +5,12 @@
  * Adding a row: a numbers fix that makes a quantity agree adds a `tie` for it here, or turns its `knownGap` (or its
  * `it.todo`) into one, and records it in docs/SITE_AUDIT_LEDGER.md. A count of homes is never tied by lowering it.
  */
-import { beforeAll, describe, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { replayApartments553602 } from './replay';
 import { floorScheduleCheck, homeCountReading } from '../render3d/floorSchedule';
 import { knownGap, tie } from './rows';
+import { parkingDrawnTotal } from '../ui/parkingCounts';
+import { requiredByCode } from '../api/parkingRequired';
 
 const UTILITIES = [
   ['water main, ft', 'waterMainLf', 'water_main_lf'], ['water services, ft', 'waterServiceLf', 'water_service_lf'], ['hydrants', 'hydrants', 'hydrants'],
@@ -52,7 +54,61 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
     'workbook input': plan.workbook.stories,
   }));
 
-  tie('stalls priced', () => ({ 'pricing sheet': plan.sheet.stalls, 'pricing request': plan.figures.sent.stalls ?? null, 'workbook input': plan.workbook.stalls }));
+  // NUM-9: one parking record. Every place the apartment page states a parking count says the same drawn count, the
+  // garage's stalls laid out level by level (P1 157, B1 196 on this plan), which is also the engine's modeled 353: the
+  // layout moves the 6 stalls B1 cannot hold to P1, which has room (fix the lower number upward).
+  const firstNumber = (text: string | null | undefined) => { const m = /([\d,]+)/.exec(text ?? ''); return m ? Number(m[1]!.replace(/,/g, '')) : null; };
+  tie('parking stalls drawn', () => ({
+    'plan summary (stalls provided)': plan.metrics.stallsProvided ?? null,
+    'plan summary (surface + garage levels)': parkingDrawnTotal(plan.parking),
+    'plan summary (garage level by level)': (plan.metrics.garageLevelStalls ?? []).reduce((t, l) => t + l.drawn, 0),
+    'engine plan answer (modeled)': plan.answer.stalls ?? null,
+    header: plan.parkingViews.header?.stalls ?? null,
+    'KPI strip': firstNumber(plan.parkingViews.kpi.value),
+    'Results tab (ratio x homes)': Math.round(plan.metrics.parkingRatio * (plan.metrics.totalUnits ?? 0)),
+    'Checks (Code Compliance)': firstNumber(plan.parkingViews.checks?.finding),
+    'garage plans (stalls laid out)': plan.parkingViews.garage.garages.reduce((t, g) => t + g.facility.stalls.length, 0),
+    'garage plans (scheme evidence, garage drawn)': plan.parkingViews.garage.garages.reduce((t, g) => t + (g.facility.counts.placed ?? 0), 0),
+    'pricing sheet': plan.sheet.stalls,
+    'pricing request (stalls_drawn)': plan.figures.sent.stalls_drawn ?? null,
+    'workbook input': plan.workbook.stalls,
+  }), { atLeast: 353 });
+
+  tie('parking stalls by garage level', () => ({
+    'plan summary': plan.metrics.garageLevelStalls?.map(l => [l.label, l.drawn]) ?? null,
+    'garage plans': plan.parkingViews.garage.garages.flatMap(g => [...g.facility.levels].sort((a, b) => b.index - a.index)
+      .map(l => [l.index < 0 ? `B${-l.index}` : `P${l.index}`, g.facility.stalls.filter(st => st.levelId === l.id).length])),
+  }));
+
+  // the Urban Zoning Overlay requires no parking here: 0, with its basis, is the requirement in every view
+  tie('parking required by code', () => ({
+    'plan summary': requiredByCode(plan.metrics),
+    'parking record': plan.parking.required,
+    'KPI strip': firstNumber(plan.parkingViews.kpi.value.split(' / ')[1]),
+    'garage plans (scheme evidence)': plan.parkingViews.garage.supply.codeRequired,
+    'Checks (Code Compliance)': firstNumber(/, ([\d,]+) required/.exec(plan.parkingViews.checks?.finding ?? '')?.[1]),
+  }));
+
+  it('NUM-9: the code basis is named, nothing says "not evaluated", and the market target is not a requirement', () => {
+    const basis = 'Urban Zoning Overlay: no minimum (Metro 2022)';
+    expect(plan.metrics.parkingRequiredBasis).toBe(basis);
+    expect(plan.parkingViews.kpi.title).toContain(`0 required by code (${basis})`);
+    expect(plan.parkingViews.checks?.finding).toContain(`0 required by code (${basis})`);
+    const said = [plan.parkingViews.kpi.value, plan.parkingViews.kpi.title, plan.parkingViews.checks?.finding, plan.parkingViews.header?.headline,
+      plan.metrics.parkingStatusReason ?? ''].join(' | ');
+    expect(said).not.toMatch(/not evaluated/i);
+    expect(said).not.toMatch(/389/);
+    expect(plan.metrics.parkingMarketTarget).toBe(389);
+    expect(plan.parkingViews.kpi.parkingShort).toBe(false);
+    // the garage plans' scheme evidence: no surface stalls drawn is 0, not "Not evaluated"
+    expect(plan.parkingViews.garage.supply.drawnSurface).toBe(0);
+  });
+
+  it('NUM-9: the pricing request names the drawn stalls but does not send them where the engine would cap homes by a market ratio', () => {
+    expect(plan.figures.sent.stalls_drawn).toBe(353);
+    expect(plan.figures.sent.stalls).toBeUndefined();
+    expect(plan.figures.sent.units).toBe(plan.metrics.totalUnits);
+  });
 
   tie('paving, sq ft', () => plan.figures.surface('pave_sf'));
   tie('curb, ft', () => plan.figures.surface('curb_lf'));
@@ -110,18 +166,6 @@ describe('tie-out: apartments, 1023 21st Ave N (553602)', () => {
     today: { 'plan summary': 310, 'floor plans (homes placed on the plates)': 299 },
     closesUpward: true,
   }, () => ({ 'plan summary': plan.metrics.totalUnits, 'floor plans (homes placed on the plates)': plan.fit?.units ?? null }));
-
-  knownGap('parking stalls', {
-    owner: 'NUM-9 (after LIVE-4)',
-    closesWhen: 'one parking record per revision: the garage stalls count as provided, and the pricing request and the workbook carry that count',
-    today: { 'plan summary (modeled, not drawn as supply)': 353, 'engine plan answer': 353, 'pricing request': null, 'workbook input': null },
-    closesUpward: true,
-  }, () => ({
-    'plan summary (modeled, not drawn as supply)': plan.parking.modeled,
-    'engine plan answer': plan.answer.stalls,
-    'pricing request': plan.figures.sent.stalls ?? null,
-    'workbook input': plan.workbook.stalls,
-  }));
 
   it('GP-3 / NUM-10(b): disturbed area priced is on the property, not past it', () => {
     const siteAc = plan.figures.acres.parcelOnGradingTab!;

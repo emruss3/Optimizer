@@ -46,7 +46,11 @@ import podium from '../render3d/__fixtures__/21st-ave-n-553602-podium.json';
 import { buildDrawingScene } from '../scene/buildScene';
 import { buildMassingData } from '../ui/massingData';
 import { ringIn3857 } from '../ui/parcelRing';
-import { parkingCounts } from '../ui/parkingCounts';
+import { parkingCounts, parkingStallsUntraced } from '../ui/parkingCounts';
+import { builtSummary } from '../ui/BuiltHeadline';
+import { stallsStat } from '../ui/KpiStrip';
+import { buildStackParking } from '../render3d/buildingStack';
+import { complianceFindings } from '../api/complianceSummary';
 import { reconcileUnitMix } from '../ui/unitMixReconcile';
 import { PRICED_553602 } from './__fixtures__/pricedAnswer553602';
 import topo667574 from './__fixtures__/topo-667574.json';
@@ -182,6 +186,21 @@ export function replayApartments553602() {
     answer, basisLine: mapped.basis ?? '', metrics, site, sheet, request, workbook,
     figures: siteFigures(site, sheet, request),
     parking: parkingCounts(metrics),
+    /** every place the apartment page states a parking count (NUM-9), each read by the workspace's own code */
+    parkingViews: {
+      /** the plan header (BuiltHeadline) */
+      header: builtSummary(metrics, mapped.elements),
+      /** the KPI strip's Stalls figure and hover line */
+      kpi: stallsStat(metrics),
+      /** the Building stack's garage plans and its scheme evidence */
+      garage: buildStackParking(site.scene, mapped.elements, metrics, null, null),
+      /** Code Compliance's parking row, with the open items the workspace passes it */
+      checks: complianceFindings({
+        contextState: 'applied', checks: { checks: [], failed: [], graded: 0, noAccess: null }, violations: [], actionableFlags: 0, rejected: 0,
+        openItems: (() => { const n = parkingStallsUntraced(mapped.elements, metrics); return n != null ? [`routes to the ${n.toLocaleString()} stalls not checked`] : []; })(),
+        parking: parkingCounts(metrics), routeUnresolved: false, hasTopo: true, planDrawn: true,
+      }).find(f => f.key === 'parking') ?? null,
+    },
     /** the unit schedule the header and the Financials panel show beside the financed mix (financialsDrawnMix) */
     drawnMix: Object.fromEntries(schedule.rows.filter(r => r.units > 0).map(r => [r.type, r.units])) as Record<string, number>,
     drawing: {
