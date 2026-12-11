@@ -869,7 +869,7 @@ export const FinancialsPage: React.FC<{
           </div>
           {!!f.budget?.length && (
             <Card title="Construction & sitework budget" testid="financials-page-budget">
-              <T head={['Line', 'Quantity', 'Rate', 'Amount']} rows={f.budget.map(b => [b.line, b.qty != null ? `${Math.round(b.qty).toLocaleString()} ${b.qty_unit ?? ''}` : '—', b.rate != null ? (b.rate < 1 ? pct(b.rate, 2) : usd(b.rate)) : '—', usd(b.amount)])} />
+              <T head={['Line', 'Quantity', 'Rate', 'Amount']} rows={f.budget.map(b => [b.line, b.qty != null ? `${Math.round(b.qty).toLocaleString()} ${b.qty_unit ?? ''}` : '—', b.rate != null ? (b.rate > 0 && b.rate < 1 ? pct(b.rate, 2) : usd(b.rate)) : '—', usd(b.amount)])} />
             </Card>
           )}
         </>

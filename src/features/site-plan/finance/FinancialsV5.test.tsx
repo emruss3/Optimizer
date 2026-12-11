@@ -155,6 +155,9 @@ describe('every input is editable, the building program included (owner, 12-02)'
     expect(card).toContain('Structured parking, level P1, above grade (157 stalls)');
     expect(card).toContain('74,797 sq ft of garage');
     expect(card).toContain('Structured parking, net');
+    // the take-out rate is a negative dollar rate, never a percent or "$-45.11" (seen on live 12-11)
+    expect(card).toContain('−$45.11');
+    expect(card).not.toMatch(/\$-|%/);
     expect(screen.queryByTestId('fin5-budget-evidence')?.textContent ?? '').not.toMatch(/negative|Confirm accounting category/);
   });
 });

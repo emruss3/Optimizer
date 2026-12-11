@@ -567,10 +567,10 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
           land: usd(b.land), closing_pct: usd(b.closing), acq_fee_pct: usd(b.acqFee), hard_cost_psf: usd(b.hard), sitework: usd(b.sitework), hard_contingency_pct: usd(b.contingency), soft_pct: usd(b.soft), dev_fee_pct: usd(b.devFee), city_fees: usd(b.cityFees),
         })}
       </Card>
-      {!!basis.costLedger.garageLines.length && <Card title="Structured parking" subtitle="Each garage level priced by its floor area, and the garage the podium rate already carries taken out. Included in the building line above." testid="fin5-garage">
+      {!!basis.costLedger.garageLines.length && <Card title="Structured parking" subtitle="Each garage level priced by its floor area, and the garage the podium rate already carries taken out. Included in the building line above. The basement dig is under Separate site construction." testid="fin5-garage">
         <Table cols={['Cost item', 'Quantity', 'Rate', 'Amount']} sumRows={[basis.costLedger.garageLines.length]} rows={[...basis.costLedger.garageLines.map(line => [
           line.line, line.qty != null ? `${n0(line.qty)} ${line.qty_unit === 'SF garage' ? 'sq ft of garage' : line.qty_unit === 'GSF' ? 'GSF' : line.qty_unit ?? ''}` : '—',
-          line.rate != null ? `$${n0(line.rate, 2)}` : '—', usd(line.amount),
+          line.rate != null ? (line.rate < 0 ? `−$${n0(-line.rate, 2)}` : `$${n0(line.rate, 2)}`) : '—', usd(line.amount),
         ]), ['Structured parking, net', '', '', usd(basis.costLedger.garage)]]} />
       </Card>}
       <Card title="Separate site construction" subtitle="Detail behind the selected site budget. Costs are drawn during construction, not charged as fees." testid="fin5-sitework">
@@ -580,7 +580,7 @@ const BudgetView: React.FC<{ basis: FinanceBasis; r: ModelResult; values: ModelV
         {!basis.costLedger.siteLines.length && <p className="text-sm text-gray-600">No separate itemized site figures on this basis.</p>}
       </Card>
       <Card title="Permits, capacity and taps" subtitle="Metro Nashville fee schedule (cost.fee_schedule), priced on the plan by the engine. Edit the total above to change it for this case." testid="fin5-fees">
-        <Table cols={['Fee', 'Quantity', 'Rate', 'Amount']} sumRows={[basis.feeLines.length]} rows={[...basis.feeLines.map(f => [f.line, f.qty != null ? `${n0(f.qty, f.qty < 10 ? 0 : 0)} ${f.qty_unit ?? ''}` : '', f.rate != null ? (f.rate < 1 ? pc(f.rate) : usd(f.rate)) : '', usd(f.amount)]),
+        <Table cols={['Fee', 'Quantity', 'Rate', 'Amount']} sumRows={[basis.feeLines.length]} rows={[...basis.feeLines.map(f => [f.line, f.qty != null ? `${n0(f.qty, f.qty < 10 ? 0 : 0)} ${f.qty_unit ?? ''}` : '', f.rate != null ? (f.rate > 0 && f.rate < 1 ? pc(f.rate) : usd(f.rate)) : '', usd(f.amount)]),
           ['Total', '', '', usd(basis.feeLines.reduce((a, f) => a + f.amount, 0))]]} />
         {basis.inputs.city_fees.source.caveat && <p className="mt-2 text-[12px] text-amber-800">{basis.inputs.city_fees.source.caveat}</p>}
       </Card>

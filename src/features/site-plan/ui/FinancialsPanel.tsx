@@ -197,7 +197,7 @@ export const FinancialsPanel: React.FC<{
           <table className="w-full text-right tabular-nums">
             <thead className="text-gray-500"><tr><th className="text-left font-normal">Line</th><th className="font-normal">Quantity</th><th className="font-normal">Rate</th><th className="font-normal">Amount</th></tr></thead>
             <tbody>{f.budget.map(b => (
-              <tr key={b.line} className="border-t border-gray-100"><td className="text-left">{b.line}</td><td>{b.qty != null ? `${Math.round(b.qty).toLocaleString()} ${b.qty_unit ?? ''}` : '—'}</td><td>{b.rate != null ? (b.rate < 1 ? pct(b.rate, 2) : usd(b.rate)) : '—'}</td><td>{usd(b.amount)}</td></tr>
+              <tr key={b.line} className="border-t border-gray-100"><td className="text-left">{b.line}</td><td>{b.qty != null ? `${Math.round(b.qty).toLocaleString()} ${b.qty_unit ?? ''}` : '—'}</td><td>{b.rate != null ? (b.rate > 0 && b.rate < 1 ? pct(b.rate, 2) : usd(b.rate)) : '—'}</td><td>{usd(b.amount)}</td></tr>
             ))}</tbody>
           </table>
         </Card>
