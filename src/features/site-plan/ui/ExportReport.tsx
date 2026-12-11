@@ -5,6 +5,7 @@ import { plannerContextSummary } from '../api/plannerContext';
 import type { MaxBuildout } from '../api/maxBuildout';
 import TabulationPanel from './TabulationPanel';
 import MaxBuildoutHeadline from './MaxBuildoutHeadline';
+import type { MaxStatement } from './overviewLimits';
 import FlagsPanel from './FlagsPanel';
 
 /**
@@ -29,6 +30,8 @@ const ExportReport: React.FC<{
   acres?: number | null;
   /** which acreage that is: mapped (the parcel polygon) or deeded (the assessor's record) */
   acresBasis?: 'mapped' | 'deeded' | null;
+  /** the maximum the planner's header states (overviewLimits apartmentMaxima): the report states the same one */
+  maxStatement?: MaxStatement | null;
   onClose: () => void;
 }> = ({
   address,
@@ -44,6 +47,7 @@ const ExportReport: React.FC<{
   lineageFlags,
   acres,
   acresBasis,
+  maxStatement,
   onClose,
 }) => {
   return (
@@ -97,6 +101,7 @@ const ExportReport: React.FC<{
           currentStories={currentStories}
           optimizationStatus={metrics?.optimizationStatus ?? null}
           optimizationProof={metrics?.optimizationProof ?? null}
+          statement={maxStatement ?? null}
         />
 
         <TabulationPanel

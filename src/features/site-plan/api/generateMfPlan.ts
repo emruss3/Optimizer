@@ -743,6 +743,9 @@ export interface SeedFamilyResponse {
     coverage_pct?: number | null;
     density_du_ac?: number | null;
     capture_vs_surface_frontier_pct?: number | null;
+    /** the generator's floor-area target and what clamped it (e.g. parking_land) */
+    target_max_gsf?: number | null;
+    yield_clamp_reason?: string | null;
   } | null;
   buildability?: Record<string, unknown> | null;
   plan_basis?: string;
@@ -1733,6 +1736,8 @@ export function seedFamilyPlanToElements(
         parkingStrategy: resp.parking?.strategy ?? undefined,
         parkingLimited: m.parking_limited === true,
         capturePct: num(m.capture_pct) ?? undefined,
+        ...(num(m.target_max_gsf) != null ? { targetMaxGsf: num(m.target_max_gsf)! } : {}),
+        ...(typeof m.yield_clamp_reason === 'string' && m.yield_clamp_reason.trim() ? { sizedBy: m.yield_clamp_reason.trim() } : {}),
       } as SiteMetrics)
     : null;
 

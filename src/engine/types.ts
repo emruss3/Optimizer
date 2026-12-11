@@ -234,6 +234,10 @@ export interface SiteMetrics {
   parkingLimited?: boolean;
   /** The generator's own capture claim (% of max buildout), verbatim. */
   capturePct?: number;
+  /** The generator's floor-area target (metrics.target_max_gsf) and what clamped it (metrics.yield_clamp_reason,
+   *  e.g. parking_land): named where the plan stops below the code's floor area (1011 21st Ave N, 12-11). */
+  targetMaxGsf?: number;
+  sizedBy?: string;
 }
 
 export interface FeasibilityViolation {

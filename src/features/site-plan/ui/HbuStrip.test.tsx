@@ -36,7 +36,7 @@ describe('HbuStrip — highest & best is analyzed, not asserted', () => {
 
     // Multifamily carries the envelope and ranks first with the star
     await waitFor(() => expect(screen.getByText('Multi Family')).toBeTruthy());
-    expect(screen.getByText(/56k GSF · 36u/)).toBeTruthy();
+    expect(screen.getByText(/56k GSF · 36 homes/)).toBeTruthy();
     expect(screen.getByLabelText('Highest and best')).toBeTruthy();
     // The active use is NOT the best — the strip says so
     expect(screen.getByText(/active use is not the highest envelope/)).toBeTruthy();

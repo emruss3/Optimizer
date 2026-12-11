@@ -339,7 +339,7 @@ export function isMaxBuildout(value: unknown): value is MaxBuildout {
 /** "impervious_coverage" → "impervious coverage" for display. */
 export function bindingLabel(constraint: string | undefined | null): string {
   if (!constraint) return 'unknown';
-  return constraint.replace(/_/g, ' ');
+  return constraint.replace(/_/g, ' ').replace(/\bfar\b/gi, 'FAR');
 }
 
 const cache = new Map<string, Promise<MaxBuildout | null>>();

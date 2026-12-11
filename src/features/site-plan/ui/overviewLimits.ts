@@ -14,8 +14,9 @@
  * The engine's own entitlement maximum wins when it has one. Nothing is invented: with no source the detail says why.
  */
 import type { ZoningUnitCaps } from '../api/zoningCaps';
-import type { MfCountLimits } from '../api/countLimits';
+import { mfCountLimitLine, type CountLimitLine, type MfCountLimits } from '../api/countLimits';
 import { captureBasis, maxBuildoutMostHomes, parksInStructure, type CaptureBasis, type MaxBuildout } from '../api/maxBuildout';
+import type { OverviewFact } from './ProjectPages';
 
 export type HousingKind = 'lots' | 'townhomes' | 'apartments';
 export interface UnitCapInput {
@@ -126,16 +127,131 @@ export interface ApartmentCeilingsInput {
  * measured against a ceiling with no parking land; otherwise the district's density, else the most homes the
  * surface-parking buildout fits. The header, the plan basis and the exhibit read the same capture.
  */
-export function apartmentCeilings(i: ApartmentCeilingsInput): { units: UnitCap; floorArea: { capture: CaptureBasis | null; detail: string | null } } {
+export function apartmentCeilings(i: ApartmentCeilingsInput): { units: UnitCap; unitsFromCeiling: boolean; floorArea: { capture: CaptureBasis | null; detail: string | null } } {
   const { noParkingRequired, codePlace } = parkingByCode(i.countLimits);
   const capture = i.planGsf ? captureBasis(i.planGsf, i.maxBuildout, i.parkingStrategy, noParkingRequired) : null;
   const ceiling = i.maxBuildout?.structured_parking_ceiling?.gsf;
+  const structured = capture && capture.label !== 'upper bound' && ceiling && i.planGsf && i.units > 0
+    ? { ceilingGsf: ceiling, planGsf: i.planGsf, planUnits: i.units, noParkingRequired: !parksInStructure(i.parkingStrategy) && noParkingRequired, codePlace }
+    : null;
   const units = unitCap({
     kind: 'apartments', entitlementMaxUnits: i.entitlementMaxUnits, densityDuAc: i.densityDuAc, acres: i.acres, caps: i.caps ?? null,
-    unitsAtMax: maxBuildoutMostHomes(i.maxBuildout), zoning: i.zoning,
-    structured: capture && capture.label !== 'upper bound' && ceiling && i.planGsf
-      ? { ceilingGsf: ceiling, planGsf: i.planGsf, planUnits: i.units, noParkingRequired: !parksInStructure(i.parkingStrategy) && noParkingRequired, codePlace }
-      : null,
+    unitsAtMax: maxBuildoutMostHomes(i.maxBuildout), zoning: i.zoning, structured,
   });
-  return { units, floorArea: { capture, detail: capture ? floorAreaCapDetail(capture, codePlace) : null } };
+  const fromCeiling = !!structured && units.max === Math.floor(structured.ceilingGsf / (structured.planGsf / structured.planUnits));
+  return { units, unitsFromCeiling: fromCeiling, floorArea: { capture, detail: capture ? floorAreaCapDetail(capture, codePlace) : null } };
+}
+
+/**
+ * What holds the plan below the homes maximum, and how many homes that costs (owner, 12-10: "When something does limit
+ * the count, say what it is and how many homes it costs"). Only where the maximum is the floor-area ceiling over the
+ * plan's floor area per home: the plan then stops where its buildings stop, which is the generator's layout, not a code
+ * limit. 1011 21st Ave N (12-11): 127 homes on 111,127 GSF against 240,240 GSF and 274 homes; the generator's target
+ * (81,000 GSF) was clamped by the land a surface lot takes, where the code requires no parking.
+ */
+export function floorAreaShortfall(i: {
+  units: number; planGsf: number | null | undefined; unitsMax: number | null; capture: CaptureBasis | null;
+  targetMaxGsf?: number | null | undefined; sizedBy?: string | null | undefined;
+}): { text: string; homes: number } | null {
+  const c = i.capture;
+  if (!c || c.label === 'upper bound' || i.unitsMax == null || !i.planGsf || !(i.units > 0) || i.unitsMax <= i.units) return null;
+  const homes = i.unitsMax - i.units;
+  const target = i.targetMaxGsf != null && i.targetMaxGsf > 0 ? `${n(i.targetMaxGsf)} GSF` : null;
+  const byParkingLand = /parking/i.test(i.sizedBy ?? '');
+  const why = c.label === 'floor-area ceiling' && byParkingLand
+    ? `the generator held land for a surface lot the code does not require here${target ? ` (its target, ${target}, was clamped by parking land)` : ''}`
+    : `the generator's layout stops there${target ? ` (its target: ${target})` : ''}`;
+  return {
+    homes,
+    text: `That is this plan's building area, not a code limit: it draws ${n(i.planGsf)} of the ${n(c.denominatorGsf)} GSF the ${c.label} allows, because ${why}. `
+      + `That costs ${n(homes)} ${homes === 1 ? 'home' : 'homes'} against the ${n(i.unitsMax)} max.`,
+  };
+}
+
+/** The floor-area maximum a page states for a plan, with the homes maximum on the same basis (MaxBuildoutHeadline, HbuStrip). */
+export interface MaxStatement {
+  /** the floor area the plan is measured against */
+  gsf: number;
+  /** what that is: 'floor-area ceiling', 'structured-parking ceiling', 'theoretical upper bound' */
+  label: string;
+  stories: number | null;
+  binding: string | null;
+  /** the homes maximum the header states, and its basis in a few words */
+  homes: number | null;
+  homesBasis: string | null;
+  /** the surface-parking figures are the basis (no ceiling with no parking land applies) */
+  surfaceIsBasis: boolean;
+  /** the bound the plan is not measured against, named as a comparison and why it limits nothing */
+  comparison: string | null;
+}
+
+/** The statement for a buildout with no plan's ceilings: the surface-parking bound and the most homes it fits. */
+export function surfaceMaxStatement(mb: Pick<MaxBuildout, 'max_gsf' | 'at_stories' | 'binding_constraint' | 'units_at_max' | 'program_frontier'>): MaxStatement {
+  const homes = maxBuildoutMostHomes(mb);
+  return {
+    gsf: mb.max_gsf, label: 'theoretical upper bound', stories: mb.at_stories ?? null, binding: mb.binding_constraint ?? null,
+    homes, homesBasis: homes != null ? 'the most homes it fits with surface parking' : null, surfaceIsBasis: true, comparison: null,
+  };
+}
+
+export interface ApartmentMaximaInput extends ApartmentCeilingsInput {
+  maxBuildout: Pick<MaxBuildout, 'max_gsf' | 'units_at_max' | 'program_frontier' | 'structured_parking_ceiling' | 'at_stories' | 'binding_constraint'> | null | undefined;
+  /** the generator's floor-area target and what clamped it (fn_engine_call metrics target_max_gsf, yield_clamp_reason) */
+  targetMaxGsf?: number | null | undefined;
+  sizedBy?: string | null | undefined;
+}
+
+export interface ApartmentMaxima {
+  /** the header's Units and Building SF figures */
+  facts: { units: OverviewFact; floorArea: OverviewFact | null };
+  /** the plan-basis line's floor-area parts read the same capture */
+  capture: CaptureBasis | null;
+  shortfall: { text: string; homes: number } | null;
+  /** what the max-buildout panel and the highest-and-best strip state */
+  statement: MaxStatement | null;
+}
+
+/**
+ * Every maximum an apartment plan's page states, from one call (1011 21st Ave N, 12-11: the header said 274 homes and
+ * 240,240 GSF while the max-buildout panel under the plan basis said "113,150 GSF theoretical upper bound · 73u @
+ * 1,550 SF" and the highest-and-best strip "73u"). The header's facts, the panel, the exhibit and the strip all read
+ * this, so a second maximum cannot appear beside the first.
+ */
+export function apartmentMaxima(i: ApartmentMaximaInput): ApartmentMaxima {
+  const ceilings = apartmentCeilings(i);
+  const capture = ceilings.floorArea.capture;
+  const { codePlace } = parkingByCode(i.countLimits);
+  const shortfall = ceilings.unitsFromCeiling
+    ? floorAreaShortfall({ units: i.units, planGsf: i.planGsf, unitsMax: ceilings.units.max, capture, targetMaxGsf: i.targetMaxGsf, sizedBy: i.sizedBy })
+    : null;
+  const limit: CountLimitLine | null = i.countLimits
+    ? { text: mfCountLimitLine(i.countLimits, i.units, shortfall?.text), binding: i.countLimits.binding }
+    : shortfall ? { text: `${n(i.units)} homes. ${shortfall.text}`, binding: 'building area' } : null;
+  const units: OverviewFact = {
+    label: 'Units', value: n(i.units),
+    max: ceilings.units.max != null ? n(ceilings.units.max) : null,
+    pct: ceilings.units.max ? (i.units / ceilings.units.max) * 100 : null,
+    detail: ceilings.units.detail,
+    limit,
+  };
+  const floorArea: OverviewFact | null = i.planGsf ? {
+    label: 'Building SF', value: n(i.planGsf),
+    max: capture ? n(capture.denominatorGsf) : null,
+    pct: capture?.pct ?? null,
+    detail: capture ? floorAreaCapDetail(capture, codePlace) : 'no floor-area ceiling for this parcel yet',
+  } : null;
+  const mb = i.maxBuildout;
+  const ceiling = mb?.structured_parking_ceiling;
+  const homesBasis = ceilings.unitsFromCeiling && i.planGsf && i.units > 0
+    ? `at ${n(i.planGsf / i.units)} GSF per home in this plan`
+    : ceilings.units.detail;
+  const statement: MaxStatement | null = !mb || !(mb.max_gsf > 0) ? null
+    : capture && capture.label !== 'upper bound' && ceiling
+      ? {
+          gsf: capture.denominatorGsf, label: capture.label, stories: ceiling.stories ?? null, binding: ceiling.binding ?? null,
+          homes: ceilings.units.max, homesBasis, surfaceIsBasis: false,
+          comparison: `Surface-parking bound ${n(mb.max_gsf)} GSF: not a limit here, ${capture.comparison?.why ?? 'this plan parks in a structure'}.`,
+        }
+      : { ...surfaceMaxStatement(mb), homes: ceilings.units.max, homesBasis: ceilings.units.max != null ? homesBasis : null };
+  return { facts: { units, floorArea }, capture, shortfall, statement };
 }

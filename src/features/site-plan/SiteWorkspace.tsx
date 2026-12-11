@@ -5,7 +5,7 @@ import { APARTMENT_FIT_METHOD, apartmentFitTakeoff } from './render3d/apartmentF
 import { createPlanGradeReader } from './render3d/planGrade';
 import { floorScheduleCheck, homeCountReading } from './render3d/floorSchedule';
 import { ApartmentFitLedger } from './ui/ApartmentFitLedger';
-import { unitCap, rezoneUnitCap, apartmentCeilings, floorAreaCapDetail, parkingByCode } from './ui/overviewLimits';
+import { unitCap, rezoneUnitCap, apartmentMaxima, floorAreaCapDetail, parkingByCode } from './ui/overviewLimits';
 import { fetchZoningUnitCaps, type ZoningUnitCaps } from './api/zoningCaps';
 import { fetchRezoneOptions, rezoneSummary, type RezoneOptions } from './api/rezoneOptions';
 import RezonePanel from './ui/RezonePanel';
@@ -6039,6 +6039,23 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     fetchZoningUnitCaps(contextOgcFid).then(caps => { if (live) setZoningCaps({ fid: contextOgcFid, caps }); }).catch(() => undefined);
     return () => { live = false; };
   }, [contextOgcFid]);
+  // every maximum an apartment plan's page states, from one call: the header's Units and Building SF, the max-buildout
+  // panel, the exhibit and the highest-and-best strip (1011 21st Ave N, 12-11: the panel and the strip said 73 homes
+  // and 113,150 GSF beside a header of 274 and 240,240). Not under a rezoning, which reads the target district's caps.
+  const apartmentMax = useMemo(() => {
+    const units = metrics?.totalUnits ?? null;
+    const rz = rezoneDrawDistrict && plannerCtx?.rezone?.district === rezoneDrawDistrict ? rezoneChosen : null;
+    if (rz || (thV3OnSheet && thV3Summary) || (sfV1OnSheet && sfV1Summary) || units == null || !(units > 0)) return null;
+    const ent = maxBuildout?.entitlement_capacity ?? (plannerCtx?.context.entitlement_capacity as { max_units?: number | null } | undefined) ?? null;
+    return apartmentMaxima({
+      units, planGsf: metrics?.totalBuiltSF, parkingStrategy: metrics?.parkingStrategy, maxBuildout, countLimits: planLineage?.countLimits,
+      caps: zoningCaps?.fid === contextOgcFid ? zoningCaps.caps : null, entitlementMaxUnits: ent?.max_units,
+      densityDuAc: plannerCtx?.solver_brief.hard_constraints?.max_density_du_acre, acres: mappedAcres ?? parcel.deeded_acres ?? null,
+      zoning: layoutZoningBase ?? (parcel.zoning as string | undefined) ?? 'this district',
+      targetMaxGsf: metrics?.targetMaxGsf, sizedBy: metrics?.sizedBy,
+    });
+  }, [metrics, rezoneDrawDistrict, rezoneChosen, plannerCtx, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, maxBuildout, planLineage?.countLimits,
+    zoningCaps, contextOgcFid, mappedAcres, parcel.deeded_acres, parcel.zoning, layoutZoningBase]);
   const overviewFacts = useMemo((): OverviewFact[] => {
     if (!displayElements.length) return [];
     const n = (v: number) => Math.round(v).toLocaleString();
@@ -6054,14 +6071,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
       : maxBuildout?.entitlement_capacity ?? (plannerCtx?.context.entitlement_capacity as { max_units?: number | null; far_uncapped_for_mf?: boolean } | undefined) ?? null;
     const zoning = layoutZoningBase ?? (parcel.zoning as string | undefined) ?? 'this district';
     const units = thV3OnSheet && thV3Summary ? thV3Summary.homes : sfV1OnSheet && sfV1Summary ? sfV1Summary.lots : metrics?.totalUnits ?? null;
-    if (units != null && units > 0) {
+    if (apartmentMax && units != null && units > 0) out.push(apartmentMax.facts.units);
+    else if (units != null && units > 0) {
       const lots = !(thV3OnSheet && thV3Summary) && sfV1OnSheet && !!sfV1Summary;
       const kind = thV3OnSheet && thV3Summary ? 'townhomes' as const : lots ? 'lots' as const : 'apartments' as const;
       const cap = rz && kind === 'apartments' ? rezoneUnitCap(rz, rzLotSf, metrics?.totalBuiltSF ?? null, units)
-        // apartments: one basis for the homes' maximum and the floor area's (overviewLimits apartmentCeilings)
-        : kind === 'apartments' ? apartmentCeilings({ units, planGsf: metrics?.totalBuiltSF, parkingStrategy: metrics?.parkingStrategy, maxBuildout,
-            countLimits: planLineage?.countLimits, caps: zoningCaps?.fid === contextOgcFid ? zoningCaps.caps : null, entitlementMaxUnits: ent?.max_units,
-            densityDuAc: hc?.max_density_du_acre, acres, zoning }).units
         : unitCap({ kind, entitlementMaxUnits: ent?.max_units, densityDuAc: hc?.max_density_du_acre, acres, caps: zoningCaps?.fid === contextOgcFid ? zoningCaps.caps : null,
             minLotSf: lots ? sfV1Summary?.minLotSf : null, unitsAtMax: maxBuildoutMostHomes(maxBuildout), zoning });
       out.push({
@@ -6089,7 +6103,8 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
         detail: maxFar != null && !uncapped ? 'the district\'s maximum' : uncapped ? `no FAR cap for apartments in ${zoning}` : `no FAR cap in ${zoning}`,
       });
     }
-    if (metrics?.totalBuiltSF) {
+    if (apartmentMax?.facts.floorArea) out.push(apartmentMax.facts.floorArea);
+    else if (metrics?.totalBuiltSF) {
       const cap = rz ? null : captureBasis(metrics.totalBuiltSF, maxBuildout, metrics.parkingStrategy, noParkingByCode);
       // no buildout ceiling (lot subdivisions, townhomes): the district's FAR over the land it applies to (17.12.020)
       const caps = zoningCaps?.fid === contextOgcFid ? zoningCaps.caps : null;
@@ -6112,7 +6127,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     if (parking) out.push(parking);
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions, sfV1Site, isRmLayout, planLineage?.countLimits, noParkingByCode, noParkingPlace]);
+  }, [displayElements.length, mappedAcres, parcel.deeded_acres, parcel.zoning, plannerCtx, maxBuildout, layoutZoningBase, thV3OnSheet, thV3Summary, sfV1OnSheet, sfV1Summary, metrics, financialsSheet, accessAwareMetrics, zoningCaps, contextOgcFid, rezoneDrawDistrict, rezoneChosen, rezoneOptions, sfV1Site, isRmLayout, planLineage?.countLimits, noParkingByCode, noParkingPlace, apartmentMax]);
   // the shell's readings: the option on the sheet, whether its revision is saved, the package and the evidence
   const shellRevision = scene?.identity.planRevision ?? null;
   const shellSaved: boolean | null = scene ? savedRenderPlan?.revision === scene.identity.planRevision : null;
@@ -6873,6 +6888,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               uses={permittedUses}
               activeUse={contextUse}
               onSelectUse={handleUseChange}
+              statement={apartmentMax?.statement ?? null}
             />
           )}
           {rezoneLine && !draftMode && (
@@ -6889,6 +6905,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
               optimizationStatus={metrics?.optimizationStatus ?? null}
               optimizationProof={metrics?.optimizationProof ?? null}
               constructionType={massingProg?.construction_type ?? null}
+              statement={apartmentMax?.statement ?? null}
             />
           )}
         </PlanBasisDisclosure>
@@ -7789,6 +7806,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
           lineageFlags={planLineage?.flags ?? []}
           acres={mappedAcres ?? parcel.deeded_acres ?? null}
           acresBasis={grossAcres(siteAcreage)?.basis ?? null}
+          maxStatement={apartmentMax?.statement ?? null}
           onClose={() => setExportOpen(false)}
         />
       )}

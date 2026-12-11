@@ -1,0 +1,193 @@
+/**
+ * Tie-out, apartments: 1011 21st Ave N (fid 487850, MUG, 1.84 ac), the draft the owner looked at on live build 1d79fa5
+ * ("Check this. Nothing is lining up.", 2026-12-11). The fixture is the live page's own responses (plan, max buildout,
+ * district caps, pricing), recorded on that build: docs/audit/2026-12-11/p487850 has the capture index.
+ *
+ * What it holds: every view that states this plan's homes states the plan's 127; the header states one maximum for the
+ * homes and one for the floor area, on one basis; neither maximum sits below the plan (it read "Units 127 / 73 max" and
+ * "SF 111,127 / 113,150 max", both the surface-parking buildout, where the code requires no parking and FAR 3 allows
+ * 240,239 GSF); the plates' shortfall is named in full; the plan basis carries no raw JSON; the yield reads one figure.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { render } from '@testing-library/react';
+import type { Polygon, MultiPolygon } from 'geojson';
+import capture from './__fixtures__/p487850/capture.json';
+import { tie } from './rows';
+import { seedFamilyPlanToElements, type SeedFamilyResponse } from '../api/generateMfPlan';
+import { frontageLinesInPlanFrame } from '../api/accessFinding';
+import type { ParcelFrontage } from '../api/parcelFrontage';
+import { mfCountLimitLine } from '../api/countLimits';
+import { captureBasisParts, normalizeMaxBuildout } from '../api/maxBuildout';
+import type { ZoningUnitCaps } from '../api/zoningCaps';
+import { impactRows } from '../api/financialImpact';
+import type { FinancialsResult } from '../api/planFinancials';
+import { readablePlanBasis } from '../api/planBasisText';
+import { buildDrawingScene } from '../scene/buildScene';
+import { floorScheduleCheck, homeCountReading } from '../render3d/floorSchedule';
+import { ringIn3857 } from '../ui/parcelRing';
+import { apartmentMaxima } from '../ui/overviewLimits';
+import MaxBuildoutHeadline from '../ui/MaxBuildoutHeadline';
+import ExportReport from '../ui/ExportReport';
+import { hbuChipText, hbuFigures } from '../ui/HbuStrip';
+
+// the exhibit's other sections are not under test here: its maximum is
+vi.mock('../ui/TabulationPanel', () => ({ default: () => null }));
+vi.mock('../ui/FlagsPanel', () => ({ default: () => null }));
+
+const c = capture as unknown as {
+  parcel: { ogc_fid: number; zoning: string; deeded_acres: number; geometry: unknown };
+  engine: SeedFamilyResponse & { units?: number; plan_basis?: string; metrics: Record<string, unknown> };
+  max_buildout: unknown;
+  zoning_caps: ZoningUnitCaps;
+  financials: FinancialsResult & { units?: number };
+  frontage: unknown;
+};
+
+const HOMES = 127;
+const PLAN_GSF = 111127;
+const parcelRing = ringIn3857(c.parcel.geometry as Polygon | MultiPolygon)!;
+const mapped = seedFamilyPlanToElements(c.engine, { parcelRing, frontageLines: frontageLinesInPlanFrame(c.frontage as ParcelFrontage) });
+const metrics = mapped.metrics!;
+const limits = mapped.limits;
+const maxBuildout = normalizeMaxBuildout(c.max_buildout);
+const scene = buildDrawingScene({
+  parcelId: c.parcel.ogc_fid, schemeId: 'tieout', elements: mapped.elements, parcelGeometry: c.parcel.geometry as Polygon, envelope: null, context: null,
+  schedule: { units: metrics.totalUnits ?? null, stalls: metrics.stallsDrawn ?? metrics.stallsProvided ?? null, status: metrics.parkingStatus ?? null },
+  generator: (c.engine as { generator_version?: string }).generator_version ?? null,
+})!;
+const fit = floorScheduleCheck(scene)!;
+const reading = homeCountReading(fit, metrics.totalUnits ?? 0);
+// what SiteWorkspace's apartmentMax passes: the mapped plan's metrics and limits (planLineage.countLimits is mapped.limits),
+// the buildout, the district caps, the buildout's entitlement maximum, the context's density (none in MUG)
+const maxima = apartmentMaxima({
+  units: metrics.totalUnits ?? 0, planGsf: metrics.totalBuiltSF, parkingStrategy: metrics.parkingStrategy, maxBuildout, countLimits: limits,
+  caps: c.zoning_caps, entitlementMaxUnits: maxBuildout?.entitlement_capacity?.max_units ?? null, densityDuAc: null, acres: c.parcel.deeded_acres, zoning: c.parcel.zoning,
+  targetMaxGsf: metrics.targetMaxGsf, sizedBy: metrics.sizedBy,
+});
+const statement = maxima.statement!;
+const num = (s: string | null | undefined) => (s == null ? null : Number(s.replace(/,/g, '')));
+// the views as rendered: the max-buildout panel under the plan basis and the exhibit, rendered fresh for each row
+// (the page renders them under the same condition as the plan-basis line, which printed on the owner's page)
+const views = () => {
+  const panel = render(<MaxBuildoutHeadline buildout={maxBuildout} achievedGsf={metrics.totalBuiltSF} currentStories={6} statement={statement} />).container;
+  const exhibit = render(<ExportReport address="1011 21st Ave N" zoning="MUG" planPng={null} planBasis={mapped.basis} metrics={metrics} elements={mapped.elements}
+    buildout={maxBuildout} currentStories={6} plannerCtx={null} violations={[]} lineageFlags={[]} maxStatement={statement} onClose={() => undefined} />).container;
+  const headline = exhibit.querySelector('[data-testid="max-buildout-headline"]');
+  return { panel, panelText: panel.textContent ?? '', exhibit, exhibitText: headline?.textContent ?? '' };
+};
+const hbuRow = { use: 'multi_family', typology: 'multifamily', allowed: true, maxGsf: maxBuildout!.max_gsf, mostHomes: 108, entitledUnits: null };
+const chip = hbuChipText(hbuFigures(hbuRow, statement))!;
+const homesIn = (text: string) => num(/([\d,]+) homes max/.exec(text)?.[1]);
+const gsfIn = (text: string) => num(/^([\d,]+) GSF/.exec(text)?.[1]);
+const total = (mix: Record<string, number>) => Object.values(mix).reduce((a, b) => a + b, 0);
+const unitProgram = c.engine.metrics.unit_program as { units: number; unit_mix: Record<string, number> };
+
+describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build 1d79fa5', () => {
+  it('replays the recorded plan: 127 homes, 111,127 GSF, two buildings', () => {
+    expect(metrics.totalUnits).toBe(HOMES);
+    expect(metrics.totalBuiltSF).toBe(PLAN_GSF);
+    expect(scene.buildings.filter(b => b.use === 'apartments')).toHaveLength(2);
+  });
+
+  tie('homes', () => ({
+    'header (plan summary)': metrics.totalUnits,
+    'engine plan answer': c.engine.metrics.units,
+    'engine unit program': unitProgram.units,
+    'what limits the count (engine)': limits?.homes,
+    'header (Units)': num(maxima.facts.units.value),
+    'what limits the count (header line)': num(/^([\d,]+) homes/.exec(maxima.facts.units.limit?.text ?? '')?.[1]),
+    'unit schedule (mix)': total(unitProgram.unit_mix),
+    'drawing (homes on the buildings)': scene.buildings.reduce((t, b) => t + (b.units?.value ?? 0), 0),
+    'Concept fit / apartment test fit / Financials note': reading.homes,
+    'pricing answer': c.financials.units,
+  }), { atLeast: HOMES });
+
+  // one maximum for the homes and one for the floor area, on one basis, wherever the page states one: the floor-area
+  // ceiling with no parking land, since the code requires no parking here. The homes' maximum is that ceiling over this
+  // plan's floor area per home. Before: the header 274 / 240,240, the panel and the exhibit 73 / 113,150, the strip 73.
+  tie('the floor-area maximum, GSF', () => { const { panel, exhibit } = views(); return {
+    'header (Building SF max)': num(maxima.facts.floorArea?.max),
+    'plan basis line': num(/^([\d,]+) GSF/.exec(captureBasisParts(maxima.capture!)[0] ?? '')?.[1]),
+    'max-buildout panel': gsfIn(panel.querySelector('[data-testid="max-buildout-gsf"]')?.textContent ?? ''),
+    'exhibit (print report)': gsfIn(exhibit.querySelector('[data-testid="max-buildout-gsf"]')?.textContent ?? ''),
+    'highest-and-best strip (k GSF)': Number(/^(\d+)k GSF/.exec(chip)?.[1]) * 1000 === Math.round(maxima.capture!.denominatorGsf / 1000) * 1000 ? maxima.capture!.denominatorGsf : NaN,
+    'max buildout ceiling with no parking land': maxBuildout?.structured_parking_ceiling?.gsf,
+  }; });
+  tie('the homes maximum', () => { const { panelText, exhibitText } = views(); return {
+    'header (Units max)': num(maxima.facts.units.max),
+    'max-buildout panel': homesIn(panelText),
+    'exhibit (print report)': homesIn(exhibitText),
+    'highest-and-best strip': num(/· ([\d,]+) homes/.exec(chip)?.[1]),
+    'what limits the count (the max it names)': num(/against the ([\d,]+) max/.exec(maxima.facts.units.limit?.text ?? '')?.[1]),
+    'floor-area maximum ÷ GSF per home in this plan': Math.floor(maxima.capture!.denominatorGsf / (PLAN_GSF / HOMES)),
+  }; });
+
+  it('states no maximum below the plan, says what the maximum is, and prints no second one', () => {
+    const { panel, panelText, exhibitText } = views();
+    expect(num(maxima.facts.units.max)!).toBeGreaterThanOrEqual(HOMES);
+    expect(maxima.capture!.denominatorGsf).toBeGreaterThanOrEqual(PLAN_GSF);
+    expect(maxima.capture!.label).toBe('floor-area ceiling');
+    expect(maxima.facts.units.detail).toContain('the code requires no parking here (Urban Zoning Overlay)');
+    expect(maxima.facts.floorArea?.detail).toContain('the code requires no parking here (Urban Zoning Overlay)');
+    // the surface-parking bound rides along as a named comparison, not as the maximum
+    expect(captureBasisParts(maxima.capture!)).toEqual([
+      '240,240 GSF floor-area ceiling', '46% capture', 'surface-parking bound 113,150 GSF (98%: the code requires no parking here)',
+    ]);
+    // the code's own floor-area limit is FAR 3 × 80,080 sf: the ceiling is that, within a square foot of rounding
+    expect(Math.abs(maxima.capture!.denominatorGsf - (maxBuildout?.entitlement_capacity?.max_gfa_sqft ?? 0))).toBeLessThanOrEqual(1);
+    expect(maxima.facts.units.max).toBe('274');
+    // the panel and the exhibit: the header's maximum, the surface ladder only as a comparison, no "73u", no 1,550 SF homes
+    for (const text of [panelText, exhibitText]) {
+      expect(text).toContain('240,240 GSF floor-area ceiling · 274 homes max (at 875 GSF per home in this plan) · 6 st · binding: FAR');
+      expect(text).toContain('Surface-parking bound 113,150 GSF: not a limit here, the code requires no parking here.');
+      expect(text).not.toMatch(/\b73u\b|\b73 homes|theoretical upper bound|1,550 SF/);
+    }
+    expect(panelText).toContain('Best feasible plan found: 111,127 GSF46% capture');
+    expect(panel.querySelector('[data-testid="structured-ceiling-chip"]')).toBeNull();
+    expect(chip).toBe('240k GSF · 274 homes');
+  });
+
+  it('says what limits the count, and what the plan\'s building area costs against the code\'s maximum', () => {
+    expect(maxima.shortfall?.homes).toBe(274 - HOMES);
+    expect(maxima.facts.units.limit?.text).toBe('127 homes, limited by building area. That is this plan\'s building area, not a code limit: it draws 111,127 '
+      + 'of the 240,240 GSF the floor-area ceiling allows, because the generator held land for a surface lot the code does not require here (its '
+      + 'target, 81,000 GSF, was clamped by parking land). That costs 147 homes against the 274 max. Parking does not limit homes here: the code '
+      + 'requires none (Urban Zoning Overlay). 48 more homes than a market parking target would allow.');
+    expect(mfCountLimitLine(limits!, HOMES)).toBe('127 homes, limited by building area. Parking does not limit homes here: the code requires none (Urban Zoning Overlay). 48 more homes than a market parking target would allow.');
+  });
+
+  it('names the whole of the plates\' shortfall and keeps the count (MAX-3)', () => {
+    expect(fit.scheduled).toBe(HOMES);
+    expect(reading.homes).toBe(HOMES);
+    expect(reading.drawn).toBeLessThanOrEqual(HOMES);
+    // each building's drawn against scheduled is named, so the gaps add up to the shortfall
+    const named = [...reading.sentence.matchAll(/([A-Z]) draws (\d+) of (\d+):/g)].reduce((t, m) => t + Number(m[3]) - Number(m[2]), 0);
+    expect(reading.short === 0 || named === reading.short).toBe(true);
+    // and each building's floors add up to what it draws
+    for (const m of reading.sentence.matchAll(/([A-Z]) draws (\d+) of \d+: ([^.]*)\./g)) {
+      const floors = [...m[3]!.matchAll(/floors? (\d+)(?: to (\d+))? draws? (\d+)/g)].reduce((t, f) => t + Number(f[3]) * ((f[2] ? Number(f[2]) : Number(f[1])) - Number(f[1]) + 1), 0);
+      expect(floors).toBe(Number(m[2]));
+    }
+    // the rooms are what A's ground floor holds, not a cause stated beside a gap they do not match
+    expect(reading.sentence).not.toContain('rooms take');
+    expect(reading.sentence.endsWith(`The count stays at ${HOMES}.`)).toBe(true);
+    expect(reading.sentence).toBe('127 homes. The plates draw 121. A draws 55 of 64: floor 1 draws 5 of 11 (its ground floor holds 4 Resident amenity '
+      + 'and 1 Leasing office), floors 2 to 6 draw 10 of 11 each. B draws 66 of 63: floors 1 to 6 draw 11 each. The count stays at 127.');
+  });
+
+  it('prints the plan basis without raw JSON or unformatted figures', () => {
+    expect(c.engine.plan_basis).toContain('plan feedback: {}');
+    const shown = readablePlanBasis(c.engine.plan_basis)!;
+    expect(shown).not.toMatch(/[{}[\]]/);
+    expect(shown).not.toMatch(/\b\d{5,}\b/);
+    expect(shown).not.toMatch(/_/);
+    expect(shown).toBe('Achieved 111,127 GSF (100.0%) with 2 building(s), 6 stories, 110/108 stalls; clamp parking land; access connected.');
+    expect(mapped.basis).toBe(shown);
+  });
+
+  it('reads one yield on cost: the card prints what the KPI strip prints', () => {
+    const yoc = c.financials.yield_and_coverage?.stabilized_yield_on_cost ?? NaN;
+    const kpi = `${(yoc * 100).toFixed(2)}%`;
+    expect(impactRows(c.financials, null).find(r => r.key === 'yoc')?.current).toBe(kpi);
+  });
+});

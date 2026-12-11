@@ -156,10 +156,12 @@ function limitSentences(l: MfCountLimits): string[] {
  * "349 homes, limited by building area. Parking does not limit homes here: the code requires none (Urban Zoning
  * Overlay). 39 more homes than a market parking target would allow."
  * `shownHomes` is the count the page shows; when it differs from the engine's, the line says whose count it words.
+ * `afterBinding` follows the first sentence: where building area binds below the code's floor area, what that costs.
  */
-export function mfCountLimitLine(l: MfCountLimits, shownHomes?: number | null): string {
+export function mfCountLimitLine(l: MfCountLimits, shownHomes?: number | null, afterBinding?: string | null): string {
   const differs = shownHomes != null && Math.round(shownHomes) !== Math.round(l.homes);
-  return [`${differs ? 'The engine counts ' : ''}${homesWord(l.homes)}, limited by ${bindingWords(l)}.`, ...limitSentences(l)].join(' ');
+  // `afterBinding`: what the binding limit is, when it is not a code limit (overviewLimits floorAreaShortfall)
+  return [`${differs ? 'The engine counts ' : ''}${homesWord(l.homes)}, limited by ${bindingWords(l)}.`, ...(afterBinding ? [afterBinding] : []), ...limitSentences(l)].join(' ');
 }
 
 /** The same without the count, for a sentence that has just given it: "Limited by building area. Parking does not limit homes here…". */
