@@ -7,7 +7,7 @@
  */
 import { rankApartmentRecovery, type ApartmentRecoveryCandidate, type UnitMix } from '../code/apartmentRecovery';
 import { supabase } from '../../../lib/supabase';
-import { withRpcDeadline, withRpcRetry } from '../../../lib/rpcRetry';
+import { withRpcDeadline } from '../../../lib/rpcRetry';
 import type { HousePricingTakeoff } from '../housing/pricingTakeoff';
 import type { MfCountLimitsRaw } from './countLimits';
 
@@ -227,10 +227,13 @@ async function pricingRpc<T extends Financials | PlanLandValue>(
   if (!supabase) return { available: false, reason: 'the plan service is not configured' };
   const client = supabase;
   // open to every visitor, signed in or not (owner, 2026-12-01: "Don't have them behind a sign in right now")
-  const { data, error } = await withRpcRetry(async () => {
-    const response = await client.rpc(name, { p_ogc_fid: ogcFid, p_plan: plan, p_opt: opt }).abortSignal(signal);
-    return { data: response.data, error: response.error && { ...response.error, status: response.status } };
-  }, { signal, waitMs: 500 });
+  // A timeout is not tried again here (CAP-4 step 5). A second pricing call is the heaviest
+  // thing on the database, and it used to go out exactly when the database was already full.
+  // The screen says to retry pricing; that is the second try.
+  signal.throwIfAborted();
+  const response = await client.rpc(name, { p_ogc_fid: ogcFid, p_plan: plan, p_opt: opt }).abortSignal(signal);
+  const data = response.data;
+  const error = response.error && { ...response.error, status: response.status };
   if (error) return {
     available: false,
     reason: /statement timeout/i.test(error.message ?? '') || error.code === '57014'

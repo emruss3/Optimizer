@@ -11,6 +11,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../../lib/supabase';
+import { shareCall } from '../../../lib/shareCall';
 import { CompsMap } from './CompsMap';
 
 export interface SaleComp {
@@ -60,12 +61,15 @@ export function activeSaleEvidence(e: AppliedSaleEvidence | undefined, price: nu
 }
 
 /** The sizes go as JSON numbers: the engine does not read a size written as text. */
-export async function fetchSaleComps(ogcFid: number, by?: { product: SaleProduct; sizes: number[] }): Promise<SaleCompSet> {
-  if (!supabase) throw new Error('No database connection');
-  const { data, error } = await supabase.rpc('fn_new_home_comps', by ? { p_ogc_fid: ogcFid, p_opt: { product: by.product, sizes: by.sizes } } : { p_ogc_fid: ogcFid });
-  if (error) throw new Error(error.message);
-  if (!data || (data as { error?: string }).error) throw new Error((data as { error?: string } | null)?.error ?? 'No comps returned');
-  return data as SaleCompSet;
+export function fetchSaleComps(ogcFid: number, by?: { product: SaleProduct; sizes: number[] }): Promise<SaleCompSet> {
+  if (!supabase) return Promise.reject(new Error('No database connection'));
+  const args = by ? { p_ogc_fid: ogcFid, p_opt: { product: by.product, sizes: by.sizes } } : { p_ogc_fid: ogcFid };
+  return shareCall(`fn_new_home_comps:${JSON.stringify(args)}`, async () => {
+    const { data, error } = await supabase!.rpc('fn_new_home_comps', args);
+    if (error) throw new Error(error.message);
+    if (!data || (data as { error?: string }).error) throw new Error((data as { error?: string } | null)?.error ?? 'No comps returned');
+    return data as SaleCompSet;
+  });
 }
 
 /** Median of a list (the middle value, or the mean of the two middle values) */

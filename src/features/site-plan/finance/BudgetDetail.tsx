@@ -8,6 +8,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, RotateCcw } from 'lucide-react';
 import { supabase } from '../../../lib/supabase';
+import { shareCall } from '../../../lib/shareCall';
 import { verticalLines } from './costLedger';
 
 export interface TemplateLine { group?: string; line: string; amount: number; share: number; chosen?: boolean; source?: string }
@@ -16,12 +17,14 @@ export interface BudgetTemplate {
   hard_total: number; soft_total: number; hard: TemplateLine[]; soft: TemplateLine[];
 }
 
-export async function fetchBudgetTemplate(): Promise<BudgetTemplate> {
-  if (!supabase) throw new Error('No database connection');
-  const { data, error } = await supabase.rpc('fn_mf_budget_template');
-  if (error) throw new Error(error.message);
-  if (!data?.hard?.length) throw new Error('No budget template returned');
-  return data as BudgetTemplate;
+export function fetchBudgetTemplate(): Promise<BudgetTemplate> {
+  if (!supabase) return Promise.reject(new Error('No database connection'));
+  return shareCall('fn_mf_budget_template', async () => {
+    const { data, error } = await supabase!.rpc('fn_mf_budget_template');
+    if (error) throw new Error(error.message);
+    if (!data?.hard?.length) throw new Error('No budget template returned');
+    return data as BudgetTemplate;
+  });
 }
 
 export const lineId = (kind: 'hard' | 'soft', l: TemplateLine) => `${kind}:${l.group ? `${l.group}:` : ''}${l.line}`;

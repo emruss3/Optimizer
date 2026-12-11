@@ -18,7 +18,7 @@ import { activeSaleEvidence } from './finance/SaleComps';
 import { modeledSaleBasis, salePublicationBlock } from './finance/forSalePresentation';
 import { landBasisLabel, returnsLandBasis, returnsLandClause } from './finance/supportedLand';
 import type { SubTab } from './finance/FinancialsV5';
-import { fetchProformaSources, type SourcesState } from './finance/sources';
+import { fetchProformaSources, proformaSourcesWanted, type SourcesState } from './finance/sources';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Undo2, Redo2, PanelLeftClose, PanelLeftOpen, Pencil, Layers as LayersIcon, Car, Home as HomeIcon } from 'lucide-react';
 import EnterpriseSitePlanner from '../../components/EnterpriseSitePlannerShell';
@@ -114,7 +114,7 @@ import { engineLong } from './api/engineLong';
 import { maximizeCandidates, searchMaxUnits } from './api/mfMaximize';
 import { reworkToFitWarning } from './api/reworkToFit';
 import ReworkToFitNotice from './ui/ReworkToFitNotice';
-import { generateMfSitePlan, generateMfSitePlanV2, mfPlanFailureCause, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, whenSignedIn, fetchMfMoney, enrichCandidatesWithMoney, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
+import { generateMfSitePlan, generateMfSitePlanV2, mfPlanFailureCause, readMfCandidateArchive, realizeMfFeedback, generateThSitePlan, mfPlanToElements, seedFamilyPlanToElements, parcelRingInCanvasMeters, isSeedFamilyResponse, isMfPlanElement, isContextContractError, listMfCandidates, whenSignedIn, fetchMfMoney, enrichCandidatesWithMoney, SCHEMES_MONEY_LIMIT, type MfCandidate, type MfPin, type MfMoney, type MfAiPick } from './api/generateMfPlan';
 import { fetchSfSeed } from './api/sfSeed';
 import { validatePlanElements } from '../../engine/validatePlan';
 import TabulationPanel from './ui/TabulationPanel';
@@ -1075,11 +1075,11 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     const seq = ++candidateListSeq.current;
     listMfCandidates(fid, 20, needed => { if (seq === candidateListSeq.current && fid === activeSiteRef.current) setOptionsNeedSignIn(needed); })
       .then(cands => {
-        if (seq !== candidateListSeq.current || fid !== activeSiteRef.current) return null;
-        setMfCandidates(cands); // show immediately…
-        return enrichCandidatesWithMoney(fid, cands); // …then rank by market margin
+        if (seq !== candidateListSeq.current || fid !== activeSiteRef.current) return;
+        // The list is shown at once. Market margin is priced only for the rows on
+        // the Schemes tab, and only a fixed number of them (enrichCandidatesWithMoney).
+        setMfCandidates(cands);
       })
-      .then(cands => { if (cands && seq === candidateListSeq.current && fid === activeSiteRef.current) setMfCandidates(cands); })
       .catch(() => undefined);
   }, [contextOgcFid]);
 
@@ -3852,10 +3852,29 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contextOgcFid, contextUse, useResolved, compileNonce, rezoneDrawDistrict]);
 
-  // A1: load the parcel's scheme history on entry
+  // A1: load the parcel's scheme history on entry. Margin is not priced here.
   useEffect(() => {
     refreshCandidates();
   }, [refreshCandidates]);
+  // Price the schemes on screen when that tab is open, a fixed number of calls
+  // however many schemes are saved (CAP-4 step 2). A scheme still missing its
+  // margin is the only reason to ask again.
+  useEffect(() => {
+    if (!(dockOpen && dockTab === 'schemes') || contextOgcFid == null || mfCandidates.length === 0) return;
+    const needsMoney = mfCandidates.slice(0, SCHEMES_MONEY_LIMIT).some(c => {
+      const gfa = Number(c.metrics.gfa_sqft);
+      return Number.isFinite(gfa) && gfa > 0 && c.marginOnCost === undefined;
+    });
+    if (!needsMoney) return;
+    const fid = contextOgcFid;
+    const seq = candidateListSeq.current;
+    const snapshot = mfCandidates;
+    let live = true;
+    enrichCandidatesWithMoney(fid, snapshot)
+      .then(cands => { if (live && seq === candidateListSeq.current && fid === activeSiteRef.current) setMfCandidates(cands); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [dockOpen, dockTab, contextOgcFid, mfCandidates]);
   // a list refused for want of a sign-in is read again once the visitor signs in
   useEffect(() => (optionsNeedSignIn ? whenSignedIn(refreshCandidates) : undefined), [optionsNeedSignIn, refreshCandidates]);
 
@@ -4896,13 +4915,14 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     })();
     return () => { live = false; };
   }, [gradingWanted, viewMode, scene, topo, sheetModelData, sfV1OnSheet, sfV1Summary, displayElements, gradingRates, siteworkAllowance, pricedUtilities, allInHardCost, frontageLocal]);
+  const sourcesWanted = proformaSourcesWanted({ projectTab, dockOpen, dockTab });
   useEffect(() => {
-    if (contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
+    if (!sourcesWanted || contextOgcFid == null || !pricedFin || finSources?.fid === contextOgcFid) return;
     const fid = contextOgcFid;
     setFinSources({ fid, state: { status: 'loading' } });
     fetchProformaSources(fid).then(data => setFinSources(p => (p?.fid === fid ? { fid, state: { status: 'done', data } } : p)))
       .catch(e => setFinSources(p => (p?.fid === fid ? { fid, state: { status: 'error', error: e instanceof Error ? e.message : String(e) } } : p)));
-  }, [contextOgcFid, pricedFin, finSources?.fid]);
+  }, [sourcesWanted, contextOgcFid, pricedFin, finSources?.fid]);
   const sourcesForParcel = finSources?.fid === contextOgcFid ? finSources.state : undefined;
   /** Market line for OM decks — municipality / county / comps, never invented. */
   const omMarketLabel = useMemo(() => {
@@ -4953,7 +4973,7 @@ const SiteWorkspace: React.FC<SiteWorkspaceProps> = ({ parcel, onClose, initialT
     return selectedModel.kind === 'rental' ? selectedRentalHeadline(selectedModel.selected, selectedModel.caseName)
       : forSaleHeadline(selectedModel.values, selectedModel.limit, selectedModel.result);
   }, [selectedModel, saleBlockReason]);
-  const detailedPending = !saleBlockReason && !!pricedFin && !detailed && sourcesForParcel?.status !== 'error';
+  const detailedPending = sourcesWanted && !saleBlockReason && !!pricedFin && !detailed && sourcesForParcel?.status !== 'error';
   // the Financials view for a priced product shows from the moment pricing starts, so its tabs never swap (audit db04c14)
   const pricingInFlight = designReady && (financialsCurrent.status === 'loading' || financialsCurrent.status === 'idle');
   const showDetailedView = contextOgcFid != null && !!financialsSheet && (!!pricedFin || pricingInFlight);
