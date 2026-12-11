@@ -88,9 +88,10 @@ export function sameStreet(addressStreet: string, street: string): boolean {
 async function parcelById(id: number, signal?: AbortSignal): Promise<ParcelHit | null> {
   if (!supabase || !Number.isFinite(id)) return null;
   const client = supabase;
-  const { data, error } = await withRpcDeadline(requestSignal =>
-    client.from('parcels').select('ogc_fid, parcelnumb, address, zoning').eq('ogc_fid', id).limit(1).abortSignal(requestSignal),
-  SEARCH_TIMEOUT_MS, `no ID answer after ${SEARCH_TIMEOUT_MS / 1000} seconds`, signal);
+  const { data, error } = await withRpcDeadline(async requestSignal => {
+    const response = await client.from('parcels').select('ogc_fid, parcelnumb, address, zoning').eq('ogc_fid', id).limit(1).abortSignal(requestSignal);
+    return { data: response.data as ParcelSearchRow[] | null, error: response.error };
+  }, SEARCH_TIMEOUT_MS, `no ID answer after ${SEARCH_TIMEOUT_MS / 1000} seconds`, signal);
   if (error) throw new Error(error.message ?? 'The parcel ID lookup failed');
   if (!data?.length) return null;
   const p = data[0] as ParcelSearchRow;
