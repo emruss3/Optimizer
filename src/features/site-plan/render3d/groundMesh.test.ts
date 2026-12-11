@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildGroundMesh, type GroundGroup, type GroundMesh, type GroundRegion } from './groundMesh';
+import { buildGroundMesh, PLAN_NO_LINE, PLAN_OFF_LINE, type GroundGroup, type GroundMesh, type GroundRegion } from './groundMesh';
 import { openTopEdges } from './groundMeshEdges';
 
 const IN = 0.0254;
@@ -375,5 +375,49 @@ describe('the single ground mesh on a bending plan and beside walls that turn (s
       for (const d of [-IN, IN]) worst = Math.max(worst, Math.abs(mesh.heightAt(x + nx * d, y + ny * d) - terrace(x + nx * d, y + ny * d)));
     }
     expect(worst).toBeLessThan(IN / 4);
+  });
+});
+
+describe('the single ground mesh where the plan steps off its lines (step 6, review round 3)', () => {
+  const steep = (mesh: GroundMesh): number => {
+    let n = 0;
+    for (const t of triangles(mesh)) if (!t.face) {
+      const ux = t.x[1]! - t.x[0]!, uy = t.y[1]! - t.y[0]!, uz = t.z[1]! - t.z[0]!, vx = t.x[2]! - t.x[0]!, vy = t.y[2]! - t.y[0]!, vz = t.z[2]! - t.z[0]!;
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (Math.abs(nz) / Math.hypot(nx, ny, nz) < 0.5) n++;
+    }
+    return n;
+  };
+  it('a court whose step down to the street lies 1 in inside its outline is drawn level to the outline, with the step as a face, and listed', () => {
+    // a court 4 ft 3 in over the street beside it (468 Ponder Pl); the plan's step lies 1 in inside the court's outline,
+    // so a corner on the outline read 3/4 in inside fell on the street's side and the court's top ran down to it
+    const step = (x: number) => (x < 30.275 ? 1.3 : 0) + 0.005 * x;
+    const regions = [lawn(rect(-10, -10, 80, 80)), { ...paving('street', rect(30.3, -10, 80, 80)), owner: 'streets', priority: 70 }, { ...paving('court', rect(-10, -10, 30.3, 80)), owner: 'court-pavement:0' }];
+    const mesh = buildGroundMesh(step, regions, [], WINDOW);
+    expect(steep(mesh)).toBe(0);
+    expect(openTopEdges(mesh).open).toBe(0);
+    for (let y = 2; y < 60; y += 3.7) expect(Math.abs(mesh.heightAt(30.2, y) - step(30.2))).toBeLessThan(IN / 4);
+    const listed = mesh.stats.steps.find(s => s.between[1] === PLAN_OFF_LINE);
+    expect(listed?.places).toBeGreaterThan(0);
+    expect(listed!.at!.every(([x]) => Math.abs(x - 30.3) < 0.05)).toBe(true);
+  });
+  it('a step of the plan inside a piece, on no line, is listed with where it is', () => {
+    // the plan steps 1 ft along a line no outline or wall follows
+    const terrace = (x: number, y: number) => (x + 0.3 * y > 30.55 ? 0.3048 : 0);
+    const mesh = buildGroundMesh(terrace, [lawn(rect(-10, -10, 80, 80))], [], WINDOW);
+    const listed = mesh.stats.steps.find(s => s.between[0] === 'plan' && s.between[1] === PLAN_NO_LINE);
+    expect(listed?.places).toBeGreaterThan(0);
+    for (const [x, y] of listed!.at!) expect(Math.abs(x + 0.3 * y - 30.55) / Math.hypot(1, 0.3)).toBeLessThan(1.5);
+    expect(buildGroundMesh(() => 0, [lawn(rect(-10, -10, 80, 80))], [], WINDOW).stats.steps).toEqual([]);
+  });
+  it('the edge of a paving beside a region something else draws keeps the paving\'s own height, not that region\'s', () => {
+    // a gutter beside a curb's top (cut out: the curb draws it): the ground behind the line stands 1/8 in over the
+    // paving, within the 3/16 in that makes two sides one height. The gutter's edge took the curb top's height.
+    const plan = (x: number, y: number) => 1 + 0.01 * y + (x > 30.3 ? IN / 8 : 0);
+    const regions = [lawn(rect(-10, -10, 80, 80)), { ...paving('gutter', rect(-10, -10, 30.3, 80)), owner: 'curb:1', priority: 72 }, { ...paving('top', rect(30.3, -10, 30.48, 80)), owner: 'curb:1', priority: 75, emit: false }];
+    const mesh = buildGroundMesh(plan, regions, [], WINDOW);
+    let worst = 0;
+    for (let y = 2; y < 60; y += 0.77) worst = Math.max(worst, Math.abs(mesh.heightAt(30.28, y) - plan(30.28, y)));
+    expect(worst).toBeLessThan(IN / 32);
   });
 });

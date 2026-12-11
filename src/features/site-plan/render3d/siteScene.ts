@@ -1979,14 +1979,17 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       // drive: open question 2 for the owner, whether the plan should raise the ground behind), and where the plan does
       // step (a designed street's curb, 6 1/2 to 6 3/4 in in the plan) its top is the plan's top: the curb is that step.
       // A step more than 2 in past the curb's own is not a curb: the curb keeps 6 in and the ground beside stands above it.
-      const m = groundMesh.mesh;
+      // (only a street's: the plan designs that curb's step. Beside a court or a drive the ground behind the line is
+      // whatever the tie-in made it, and where it happened to stand 5 1/2 to 8 in over the paving the curb took that
+      // height: 5.5 to 6.4 in over the paving at 468 Ponder Pl, where the plan asks 6 in)
+      const m = groundMesh.mesh, designed = /street/.test(c.kind);
       put('concrete|solid', curbOnGround(c.path, (x, y, ox, oy) => {
         const road = m.heightAt(x - ox * 0.02, y - oy * 0.02), line = m.heightAt(x + ox * 0.02, y + oy * 0.02);
         // (the ground behind is read at the mesh's own edge there, 1/8 in past the curb's back: read 3/4 in past it,
         // on ground rising toward a driveway's mouth the back stopped short of the ground's edge and the sky showed
         // through between them, 4701 Bowfield Dr)
         const back = m.heightAt(x + ox * (CURB_BACK_M + 0.003), y + oy * (CURB_BACK_M + 0.003)), step = line - road;
-        return { road, top: road + (step > CURB_HEIGHT_M - 0.5 * 0.0254 && step < CURB_HEIGHT_M + 2 * 0.0254 ? step : CURB_HEIGHT_M), back };
+        return { road, top: road + (designed && step > CURB_HEIGHT_M - 0.5 * 0.0254 && step < CURB_HEIGHT_M + 2 * 0.0254 ? step : CURB_HEIGHT_M), back };
       }, joins[ci]), CURB_CONCRETE, true);
       continue;
     }

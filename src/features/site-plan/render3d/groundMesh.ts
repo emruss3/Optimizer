@@ -97,7 +97,17 @@ export interface GroundGroup {
 
 /** A step that is drawn: the two finishes it lies between, how long it is and how high. "A step in the picture is a
  *  step in the plan", so this list goes in the grading report. */
-export interface GroundStep { between: [string, string]; lengthFt: number; maxIn: number }
+export interface GroundStep {
+  between: [string, string]; lengthFt: number; maxIn: number;
+  /** A defect of the grading plan the mesh shows (between 'plan' and what it is: `PLAN_NO_LINE`, `PLAN_OFF_LINE`): how
+   *  many places, and the first 400 of them (x, y in metres, how far off in inches). Its length is a lattice square a place. */
+  places?: number;
+  at?: Array<[number, number, number]>;
+}
+/** stats.steps: the plan steps 6 in or more inside a 3.3 ft piece of ground, on no line it was cut on (no wall there) */
+export const PLAN_NO_LINE = 'step on no line';
+/** stats.steps: the plan's step lies a hair off the outline it runs along, so a corner read just inside fell across it */
+export const PLAN_OFF_LINE = 'step off its line';
 
 export interface GroundStats {
   /** triangles drawn (tops and faces of emitted regions) */
@@ -166,6 +176,14 @@ const WALL_LOCAL_STEP_M = 0.075;
 const WALL_WELD_M = 0.0127;
 /** a corner this near a wall's line is read as the wall's side: 2 in */
 const WALL_BESIDE_M = 0.05;
+/** a piece's middle off its corners is looked at toward each corner where the plan is this far off straight halfway: 2 in */
+const STEP_LOOK_M = 0.05;
+/** and a step there is found to within 1/4 in */
+const STEP_WITHIN_M = 0.006;
+/** a piece beside a wall whose middle is this far from its line or more is checked against the plan there: 4 in */
+const WALL_MIDDLE_M = 0.1;
+/** a cell is beside a wall whose line passes this near it: 2 1/2 in */
+const WALL_CELL_M = 0.065;
 /** the side of a wall a piece is on is read this far inside it from the corner: 1/8 in */
 const SIDE_PROBE_M = 0.003;
 /** and nearer the line first: 3/4 in, 2 in, 4 in, 8 in */
@@ -184,6 +202,9 @@ const SLIVER_M = 0.0095;
 const SNAP_M = 1e-4;
 /** a step of the plan on no line: 6 in */
 const UNEXPLAINED_M = 0.15;
+/** a corner further off the plan at its piece's middle than a 1:1 slope allows, and this much more, read across the
+ *  plan's step: 3 in */
+const ON_END_M = 0.075;
 
 const inRing = (x: number, y: number, r: number[][]): boolean => {
   let c = false;
@@ -197,6 +218,18 @@ const distToSeg = (x: number, y: number, ax: number, ay: number, bx: number, by:
   const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
   const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
   return Math.hypot(x - ax - dx * t, y - ay - dy * t);
+};
+
+/** whether the segment a to b passes through the box (slab test) */
+const segNearBox = (ax: number, ay: number, bx: number, by: number, x0: number, y0: number, x1: number, y1: number): boolean => {
+  const dx = bx - ax, dy = by - ay;
+  let ta = 0, tb = 1;
+  for (let e = 0; e < 4; e++) {
+    const p = e === 0 ? -dx : e === 1 ? dx : e === 2 ? -dy : dy;
+    const q = e === 0 ? ax - x0 : e === 1 ? x1 - ax : e === 2 ? ay - y0 : y1 - ay;
+    if (p === 0) { if (q < 0) return false; } else { const r = q / p; if (p < 0) { if (r > tb) return false; if (r > ta) ta = r; } else { if (r < ta) return false; if (r < tb) tb = r; } }
+  }
+  return true;
 };
 
 export function buildGroundMesh(plan: (x: number, y: number) => number, regionsIn: GroundRegion[], lines: GroundLine[],
@@ -480,6 +513,8 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   const cellWalls: Array<number[] | undefined> = new Array(NL);
   const cellCreases: Array<number[] | undefined> = new Array(NL);   // every line of a cell that has a crease in it
   let pieces = 0, cutCells = 0;
+  let noLine = 0, noLineWorst = 0;
+  const noLineAt: Array<[number, number, number]> = [];
   const seen = new Uint8Array(NS);
   const cutCell = (l: number, i: number, j: number, n: number): Piece[] => {
     const x0 = ox + i * pitch, y0 = oy + j * pitch, x1 = ox + (i + n) * pitch, y1 = oy + (j + n) * pitch;
@@ -490,7 +525,10 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     }
     for (const s of mine) {
       seen[s] = 0;
-      if (sWall[s]! >= 0) (cellWalls[l] ??= []).push(s);
+      // (a wall is the cell's only where it passes within 2 1/2 in of it: the bins are 6.6 ft, and a cell beside a
+      // wall's bin was read as beside the wall, its pieces not checked against the plan at their middles, up to 10 in off
+      // on a tie-in slope at 4701 Bowfield Dr)
+      if (sWall[s]! >= 0 && segNearBox(SX0[s]!, SY0[s]!, SX1[s]!, SY1[s]!, x0 - WALL_CELL_M, y0 - WALL_CELL_M, x1 + WALL_CELL_M, y1 + WALL_CELL_M)) (cellWalls[l] ??= []).push(s);
       else if (sRegion[s] === -1) cellCreases[l] = mine;
       const ax = SX0[s]!, ay = SY0[s]!, bx = SX1[s]!, by = SY1[s]!, dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
       const nx = -dy / len, ny = dx / len;
@@ -805,6 +843,39 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   // ---- one height per side. The corners round a point within 3/16 in of each other are one height (the highest
   // priority's: paving and pads are what was designed, the lawn ties to them); further apart they stay apart and a face
   // is drawn between them.
+  // A piece's top never stands on end: the plan steps only on lines, and a piece lies between them. A corner read just
+  // inside its piece can still fall across the plan's step where the step runs a hair inside the outline (468 Ponder
+  // Pl, where the court meets the street 4 ft 3 in below it: a corner 1/32 in inside the court read the street, and the
+  // court's and the gutter's tops rose 4 ft 3 in across 5/8 in). A corner further off the plan at the piece's middle than
+  // a 1:1 slope and 3 in allow is read again on the way to the middle, where it is on the piece's own side of the step.
+  // It is counted: the plan's step lies off its line there.
+  let offLine = 0, offLineWorst = 0;
+  const offLineAt: Array<[number, number, number]> = [];
+  for (let p = 0; p < NP; p++) {
+    if (pIn[p]! < THIN_M || !leafCut[pLeaf[p]!] || cellWalls[pLeaf[p]!]) continue;
+    const r = pRegion[p]!, rg = r < 0 ? undefined : regions[r]!.r;
+    if (rg?.flat) continue;
+    // (only a piece whose corners disagree by more than that is looked at: it costs a read)
+    let steep = false;
+    for (let c = pStart[p]!; c < pStart[p + 1]! && !steep; c++) for (let o = c + 1; o < pStart[p + 1]!; o++) {
+      if (Math.abs(CH[c]! - CH[o]!) > ON_END_M + Math.hypot(VX[CV[c]!]! - VX[CV[o]!]!, VY[CV[c]!]! - VY[CV[o]!]!)) { steep = true; break; }
+    }
+    if (!steep) continue;
+    let zc = NaN;
+    for (let c = pStart[p]!; c < pStart[p + 1]!; c++) {
+      if (CK[c] !== 2) continue;
+      const v = CV[c]!, dx = pCx[p]! - VX[v]!, dy = pCy[p]! - VY[v]!, d = Math.hypot(dx, dy);
+      if (zc !== zc) zc = read(pCx[p]!, pCy[p]!);
+      const allow = (f: number) => ON_END_M + (1 - f) * d;
+      if (Math.abs(CH[c]! - zc) <= allow(0)) continue;
+      let h = zc;
+      for (const f of [0.25, 0.5]) { const z = read(VX[v]! + dx * f, VY[v]! + dy * f); if (Math.abs(z - zc) <= allow(f)) { h = z; break; } }
+      offLine++;
+      offLineWorst = Math.max(offLineWorst, Math.abs(CH[c]! - h));
+      if (offLineAt.length < 400) offLineAt.push([Math.round(VX[v]! * 100) / 100, Math.round(VY[v]! * 100) / 100, Math.round(Math.abs(CH[c]! - h) / IN_M * 10) / 10]);
+      CH[c] = h;
+    }
+  }
   const NV = VX.length;
   const vStart = new Int32Array(NV + 1);
   for (let c = 0; c < NC; c++) vStart[CV[c]! + 1]!++;
@@ -850,7 +921,10 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       }
     }
   }
-  const prio = (c: number): number => { const r = pRegion[cPoly[c]!]!; return r < 0 ? -Infinity : regions[r]!.r.priority; };
+  // (a finish something else draws, a curb's top most often, never gives its height to the finish drawn beside it: the
+  // gutter's edge took the height of the ground behind the curb wherever that was within 3/16 in of the paving, and the
+  // curb, 6 in over the gutter's edge, stood 5.8 to 6.2 in over the paving at 468 Ponder Pl)
+  const prio = (c: number): number => { const r = pRegion[cPoly[c]!]!; return r < 0 ? -Infinity : regions[r]!.r.emit === false ? -1e9 : regions[r]!.r.priority; };
   const order: number[] = [];
   for (let v = 0; v < NV; v++) {
     const c0 = vStart[v]!, c1 = vStart[v + 1]!;
@@ -988,6 +1062,19 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   const edges = new Map<number, number>();    // a directed edge waiting for the piece on its other side: the corner it starts at
   const twice = new Map<number, number[]>();
   const leafTri = new Int32Array(NL + 1);
+  /** the plan's largest jump on a to b: halved toward the larger difference until the two reads are within 1/4 in. How
+   *  far it lies from b is left in `stepAt`. */
+  let stepAt = 0;
+  const stepIn = (ax: number, ay: number, za: number, bx: number, by: number): number => {
+    let lo = 0, hi = 1, zl = za, zh = read(bx, by);
+    const len = Math.hypot(bx - ax, by - ay);
+    while ((hi - lo) * len > STEP_WITHIN_M) {
+      const t = (lo + hi) / 2, zm = read(ax + (bx - ax) * t, ay + (by - ay) * t);
+      if (Math.abs(zm - zl) > Math.abs(zh - zm)) { hi = t; zh = zm; } else { lo = t; zl = zm; }
+    }
+    stepAt = (1 - lo) * len;
+    return Math.abs(zh - zl);
+  };
   const ids: number[] = [], ear: number[] = [], straight: number[] = [], loop: number[] = [];
   const turn = (a: number, b: number, c: number): number => (OX[b]! - OX[a]!) * (OY[c]! - OY[a]!) - (OY[b]! - OY[a]!) * (OX[c]! - OX[a]!);
   /** The outline in `ear` (places in `ids`) clipped corner by corner, shortest cut first, never across three points in
@@ -1042,11 +1129,35 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       let pinched = false;
       let bulge = NaN;
       for (let k = 1; k < m && !pinched; k++) for (let o = 0; o < k; o++) if (CV[c0 + k] === CV[c0 + o]) { pinched = true; break; }
-      if (!pinched && ln === 1 && !rg?.flat && !rg?.exact && pIn[p]! >= BULGE_MIN_M && !cellWalls[l] && (!opts.fine || opts.fine(pCx[p]!, pCy[p]!))) {
+      if (!pinched && ln === 1 && !rg?.flat && !rg?.exact && pIn[p]! >= BULGE_MIN_M && (!opts.fine || opts.fine(pCx[p]!, pCy[p]!))) {
         let sum = 0, n = 0;
         for (let k = 0; k < m; k++) if (CO[c0 + k]) { sum += CH[c0 + k]!; n++; }
-        const z = read(pCx[p]!, pCy[p]!);
-        if (n && Math.abs(z - sum / n) > tol) bulge = z;
+        const z = read(pCx[p]!, pCy[p]!), off = n ? Math.abs(z - sum / n) : 0;
+        // (beside a wall, a piece whose middle is within 4 in of the wall's line is drawn from its corners, which read
+        // the wall's sides: the plan's step runs ragged by up to an inch either side of the line, and the middle of a
+        // narrow piece can fall across it. It is only checked.)
+        // (nor where its middle is 6 in or more off its corners: the plan steps inside it, on no line, and the middle can
+        // lie on either side of that step)
+        let clear = !cellWalls[l] || off <= UNEXPLAINED_M;
+        if (clear) for (const s of cellWalls[l] ?? []) if (distToSeg(pCx[p]!, pCy[p]!, SX0[s]!, SY0[s]!, SX1[s]!, SY1[s]!) < WALL_MIDDLE_M) { clear = false; break; }
+        if (off > tol && clear) bulge = z;
+        // The plan steps 6 in or more inside a 3.3 ft piece, on no line the mesh was given (a step with no wall, or one
+        // that leaves its wall's line): a defect of the plan, listed in stats.steps with where it is.
+        // (and halfway from the middle to each corner, where the middle is off: a step that passes between the middle
+        // and a corner, 12 in at the parcel's edge at 4701 Bowfield Dr, leaves the middle near the corners' plane)
+        // A middle that is off by 1 in or more but less than that is looked at on the way to each corner: where the plan is more than
+        // 2 in off straight halfway there, the plan's step between them is found, and a step of 6 in or more within 1/4 in
+        // is one (a step of 12 in at the parcel's edge at 4701 Bowfield Dr left the middle near the corners' plane).
+        let worst = off;
+        if (off > 2 * tol && off <= UNEXPLAINED_M) for (let k = 0; k < m && worst <= UNEXPLAINED_M; k++) {
+          if (!CO[c0 + k]) continue;
+          const v = CV[c0 + k]!;
+          if (Math.abs(read((pCx[p]! + VX[v]!) / 2, (pCy[p]! + VY[v]!) / 2) - (z + CH[c0 + k]!) / 2) <= STEP_LOOK_M) continue;
+          const jump = stepIn(pCx[p]!, pCy[p]!, z, VX[v]!, VY[v]!);
+          // (a wall's step found within 2 in of a corner the wall's side was read for is the wall's, a hair off its line)
+          if (CK[c0 + k] !== 3 || stepAt > WALL_BESIDE_M) worst = Math.max(worst, jump);
+        }
+        if (worst > UNEXPLAINED_M) { const off = worst; noLine++; noLineWorst = Math.max(noLineWorst, off); if (noLineAt.length < 400) noLineAt.push([Math.round(pCx[p]! * 100) / 100, Math.round(pCy[p]! * 100) / 100, Math.round(off / IN_M * 10) / 10]); }
       }
       if (pinched) {
         loop.length = 0;
@@ -1228,6 +1339,9 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     return found.tri >= 0;
   };
 
+  /** a defect of the plan the mesh found, as a step of stats.steps: how many places, the worst, and where */
+  const planDefect = (between: [string, string], n: number, worst: number, at: Array<[number, number, number]>): GroundStep[] =>
+    n ? [{ between, lengthFt: Math.round(n * pitch / FT_M * 10) / 10, maxIn: Math.round(worst / IN_M * 100) / 100, places: n, at }] : [];
   return {
     groups: out,
     heightAt: (x, y) => (locate(x, y) ? found.z : plan(x, y)),
@@ -1253,7 +1367,8 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     window: [ox, X1, oy, Y1],
     stats: {
       triangles, faceTriangles: faceTris, planReads, cells: NL, cellsAtFloor, cutCells, pieces, openEdges, sewn,
-      steps: [...stepsBy.values()].map(s => ({ between: s.between, lengthFt: Math.round(s.lengthFt * 10) / 10, maxIn: Math.round(s.maxIn * 100) / 100 })).sort((a, b) => b.maxIn - a.maxIn),
+      steps: [...[...stepsBy.values()].map(s => ({ between: s.between, lengthFt: Math.round(s.lengthFt * 10) / 10, maxIn: Math.round(s.maxIn * 100) / 100 })).sort((a, b) => b.maxIn - a.maxIn),
+        ...planDefect(['plan', PLAN_NO_LINE], noLine, noLineWorst, noLineAt), ...planDefect(['plan', PLAN_OFF_LINE], offLine, offLineWorst, offLineAt)],
       unexplainedSteps: unexplained, unexplainedAt,
       shortcutChecks, shortcutMisses, shortcutWorstIn: Math.round((shortcutWorst / IN_M) * 1000) / 1000, shortcutMissesBy,
       ms: { paint: tPaint - t0, refine: tRefine - tPaint, cut: tCut - tRefine, heights: tHeights - tCut, emit: tEmit - tHeights, total: tEmit - t0 },
