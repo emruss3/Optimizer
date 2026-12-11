@@ -103,3 +103,17 @@ app calls it today, plus `errors` and `ms`. Off, through PostgREST as anon: 200,
 anon role (owner channel): 553450, 550510 and 553602, all seven parts equal (as JSON) to the separate calls, no errors,
 107 to 290 ms for all seven. The on-path through PostgREST is not tested yet because it needs the switch on; nothing
 calls the bundle until the app half (CURSOR_SCOPE Batch 38 item 61) lands.
+
+## 2026-12-11: MF-2 engine half, the per-floor schedule of homes (off)
+
+Owner yes (12-11) to the queue MF-2, MAX-6/MF-3, MF-1, NUM-10(c). New `fn_mf_floor_schedule(plan)` (md5
+`797b8e40ef701ad460e538dc84a97f2b`) and the switch-guarded `fn_mf_attach_floor_schedule(plan)` (security definer, md5
+`c3e8af3629c2bd863a85d4b2cf36806d`). `fn_generate_mf_site_plan_v2_app` returns its plan through the attacher on both
+return paths (md5 `00928a6792ee28d42e2c5506f41c16d7` to `32d079220da35074dc0ccb31313ff825`). Switch
+`mf_floor_schedule.on` false; session override `mf.floor_schedule`. Release `mf_floor_schedule_off_2026-12-11`; drift
+0. SQL: `docs/handoff/2026-12-11/engine/eng-floor-schedule/proposal.sql`.
+
+The app plan is not byte-stable run to run (two identical runs on 659461 differed in md5 at the same size and homes),
+so "off is unchanged" was checked on the attacher: off, through PostgREST as anon, it returns its input unchanged
+(200). On for one transaction, 468 Ponder Pl: 117 homes placed, capacity 111, 6 short, ground floor 1 lobby and 3
+amenity homes (2,340 sq ft); 20.8 s, the same as the plan without it.
