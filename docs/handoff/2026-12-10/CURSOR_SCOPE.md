@@ -416,7 +416,7 @@ Snapshot date: 2026-12-11 (~12:00 PM CT), `main` at `4561c6dd`.
 | NUM-6 (GP-4, TH-2) | Townhome pro forma ignores the drawn site | P1 | M | live-seen (#522, 2026-12-10) — verified (ledger Done) | 12 |
 | NUM-8 | A manual edit changes nothing downstream | P1 | M to L | not started — verified (ledger) | 36 |
 | NUM-9 | Five parking counts on one page | P2 | M | live-seen (#542, 2026-12-11); garage pricing closed by #547 — verified (ledger + git) | 20 |
-| NUM-10 | Acreage, disturbed area, stormwater fee, earthwork without walls | P2 | S each | live-seen (#525 a/b/d, 2026-12-11); (c) merged app, waiting on engine (stormwater fee) — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 14 |
+| NUM-10 | Acreage, disturbed area, stormwater fee, earthwork without walls | P2 | S each | live-seen (#525 a/b/d, 2026-12-11); (c) merged app; engine on live, switched off (`proforma_impervious_fee_off_2026-12-11`, #553) — verified (ledger); engine half claimed: Claude engine thread (branch `claude/project-thread-4q3tn3`), owner yes 2026-12-11, queue order MF-2, MAX-6/MF-3, MF-1, NUM-10(c) | 14 |
 | NUM-12 | Tie-out tests | P1 | M | merged (#520); Batch 14 extends — verified (ledger) | 5 |
 | LIVE-1 | Fallback plan shown, priced and exported | P0 | S | live-seen (#504/#521, 2026-12-10); reopened (Mt View first-layout sentence) — verified (ledger) | 1, 17 |
 | LIVE-2 | 468 Ponder: 117 of 216 stalls with no route | P0 | M | waiting on engine (other session; owner decision 4) — verified (ledger) | Engine |

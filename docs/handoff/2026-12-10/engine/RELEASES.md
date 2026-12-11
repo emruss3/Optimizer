@@ -146,3 +146,13 @@ still off and nothing calling it, it was changed to snap outward, clip to the po
 no floor is lost and the courtyard stays at least `court_min` across. Measured on the drafter alone, off against on:
 1023 21st Ave N rejected by that guard (unchanged); 2700 Charlotte Ave squared, 409 to 411 homes, but the engine's floor
 fit 462 to 430. Not switched on: the measure that matters is the app's module fit on a squared ring.
+
+## 2026-12-11: NUM-10(c), the stormwater capacity fee from the plan's impervious area (off)
+
+`fn_plan_proforma` md5 `4d1c1af54732982468d26ce8aa8ab663` to `be496e0f7da22433d0f73a4de243623d`: with
+`proforma_impervious_fee.on` (session override `proforma.impervious_fee`) it passes `metrics.impervious_sf` to
+`fn_dev_fees`, which prices `mws_sw_capacity` at $0.71 per sq ft (unverified in `cost.fee_schedule`). Release
+`proforma_impervious_fee_off_2026-12-11`; drift 0. SQL: `docs/handoff/2026-12-11/engine/eng-stormwater-fee/proposal.sql`.
+Off: a test plan for 1023 21st Ave N gives md5 `b7c6971cae351e1594796f4ff99eeb45` before and after; through PostgREST as
+anon `fn_plan_financials_app` 200 and the fee still flagged. On for one transaction: the flag is gone and the cost
+before land rises $70,123 (98,765 sq ft x $0.71).
