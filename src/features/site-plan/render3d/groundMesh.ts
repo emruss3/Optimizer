@@ -788,12 +788,13 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     return out;
   };
   const corner = new Int32Array(NL * 4);
-  const latticeCorners = (): void => {
-    for (let l = 0; l < NL; l++) {
+  const latticeLeaf = (l: number): void => {
+    {
       const i = leaves.a[l * 3]!, j = leaves.a[l * 3 + 1]!, n = leaves.a[l * 3 + 2]!;
       corner[l * 4] = latticePoint(i, j); corner[l * 4 + 1] = latticePoint(i + n, j); corner[l * 4 + 2] = latticePoint(i + n, j + n); corner[l * 4 + 3] = latticePoint(i, j + n);
     }
   };
+  const latticeCorners = (): void => { for (let l = 0; l < NL; l++) latticeLeaf(l); };
   latticeCorners();
   ((): void => { for (let l = 0; l < NL; l++) if (leafCut.a[l]) { cellPieces[l] = cutCell(l, leaves.a[l * 3]!, leaves.a[l * 3 + 1]!, leaves.a[l * 3 + 2]!); cutCells++; } })();
   const tCut = now();
@@ -966,8 +967,8 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   };
   let shortcutChecks = 0, shortcutMisses = 0, shortcutWorst = 0;
   const shortcutMissesBy: Record<string, number> = {};
-  const cornerHeights = (): void => {
-    for (let p = 0; p < NP; p++) {
+  const cornerPiece = (p: number): void => {
+    {
       const r = pRegion.a[p]!, rg = r < 0 ? undefined : regions[r]!.r, walls = cellWalls[pLeaf.a[p]!], creases = cellCreases[pLeaf.a[p]!];
       // a sliver along a wall (where the cells cut the wall's line a hair from its own points) has no inside to read the
       // way into: its corners all take one side, the first one found, so its tops lie flat and the face beside it spans
@@ -1102,6 +1103,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       }
     }
   };
+  const cornerHeights = (): void => { for (let p = 0; p < NP; p++) cornerPiece(p); };
   cornerHeights();
   // ---- one height per side. The corners round a point within 3/16 in of each other are one height (the highest
   // priority's: paving and pads are what was designed, the lawn ties to them); further apart they stay apart and a face
@@ -1112,18 +1114,18 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   // court's and the gutter's tops rose 4 ft 3 in across 5/8 in). A corner further off the plan at the piece's middle than
   // a 1:1 slope and 3 in allow is read again on the way to the middle, where it is on the piece's own side of the step.
   // It is counted: the plan's step lies off its line there.
-  const steepPieces = (): void => {
-    for (let p = 0; p < NP; p++) {
-      if (pIn.a[p]! < THIN_M || !leafCut.a[pLeaf.a[p]!] || cellWalls[pLeaf.a[p]!]) continue;
+  const steepPiece = (p: number): void => {
+    {
+      if (pIn.a[p]! < THIN_M || !leafCut.a[pLeaf.a[p]!] || cellWalls[pLeaf.a[p]!]) return;
       const r = pRegion.a[p]!, rg = r < 0 ? undefined : regions[r]!.r;
-      if (rg?.flat) continue;
+      if (rg?.flat) return;
       // (only a piece whose corners disagree by more than that is looked at: it costs a read)
       let steep = false, lo = Infinity, hi = -Infinity;
       for (let c = pStart.a[p]!; c < pStart.a[p + 1]!; c++) { if (CH[c]! < lo) lo = CH[c]!; if (CH[c]! > hi) hi = CH[c]!; }
       if (hi - lo > ON_END_M) for (let c = pStart.a[p]!; c < pStart.a[p + 1]! && !steep; c++) for (let o = c + 1; o < pStart.a[p + 1]!; o++) {
         if (Math.abs(CH[c]! - CH[o]!) > ON_END_M + hyp(VX.a[CV.a[c]!]! - VX.a[CV.a[o]!]!, VY.a[CV.a[c]!]! - VY.a[CV.a[o]!]!)) { steep = true; break; }
       }
-      if (!steep) continue;
+      if (!steep) return;
       let zc = NaN;
       for (let c = pStart.a[p]!; c < pStart.a[p + 1]!; c++) {
         if (CK[c] !== 2) continue;
@@ -1140,6 +1142,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       }
     }
   };
+  const steepPieces = (): void => { for (let p = 0; p < NP; p++) steepPiece(p); };
   steepPieces();
   const NV = NV0;
   // A sliver of one finish (two outlines a hair apart, 451 Ponder Pl's court against the street laid beside it) has no
@@ -1147,9 +1150,9 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   // 1/32 in. Each corner read inside it takes, instead, the height of a piece of its own finish with some width that
   // shares the point, or else that of its own nearest corner that has one: the sliver lies flat with its finish, and the
   // face beside it spans the plan's step.
-  const sliverHeights = (): void => {
-    for (let p = 0; p < NP; p++) {
-      if (pIn.a[p]! >= THIN_M || pRegion.a[p]! < 0 || cellWalls[pLeaf.a[p]!]) continue;
+  const sliverPiece = (p: number): void => {
+    {
+      if (pIn.a[p]! >= THIN_M || pRegion.a[p]! < 0 || cellWalls[pLeaf.a[p]!]) return;
       const c0 = pStart.a[p]!, c1 = pStart.a[p + 1]!, own = new Float64Array(c1 - c0).fill(NaN), any = new Float64Array(c1 - c0).fill(NaN);
       let anyOwn = false;
       for (let c = c0; c < c1; c++) {
@@ -1183,6 +1186,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       }
     }
   };
+  const sliverHeights = (): void => { for (let p = 0; p < NP; p++) sliverPiece(p); };
   sliverHeights();
   // Beside a wall a piece's top never stands on end either. A corner on or by the wall's line takes one side of the step
   // or the other, read square to the line; where the line bends sharply, or the plan's step lies a fraction of an inch
@@ -1190,18 +1194,18 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
   // side (8 in slits at a bend of a wall's line, 25 in tops on end, at 4701 Bowfield Dr). So a piece whose corners
   // disagree by more than a 1:1 slope and 3 in allow is read at its middle, and each of its corners
   // takes, of the heights the pieces round its point have there (one on each side of the step), the one nearest that.
-  const wallPieces = (): void => {
-    for (let p = 0; p < NP; p++) {
+  const wallPiece = (p: number): void => {
+    {
       // (only a piece under about 4 in across: a wider one is read as the wall's sides where the plan steps up to 20 in off
       // the line, the face at the line, and that is kept)
-      if (!cellWalls[pLeaf.a[p]!] || pIn.a[p]! < THIN_M || pIn.a[p]! >= WALL_PIECE_MAX_M) continue;
+      if (!cellWalls[pLeaf.a[p]!] || pIn.a[p]! < THIN_M || pIn.a[p]! >= WALL_PIECE_MAX_M) return;
       const c0 = pStart.a[p]!, c1 = pStart.a[p + 1]!;
       let steep = false, lo = Infinity, hi = -Infinity;
       for (let c = c0; c < c1; c++) { if (CH[c]! < lo) lo = CH[c]!; if (CH[c]! > hi) hi = CH[c]!; }
       if (hi - lo > ON_END_M) for (let c = c0; c < c1 && !steep; c++) for (let o = c + 1; o < c1; o++) {
         if (Math.abs(CH[c]! - CH[o]!) > ON_END_M + hyp(VX.a[CV.a[c]!]! - VX.a[CV.a[o]!]!, VY.a[CV.a[c]!]! - VY.a[CV.a[o]!]!)) { steep = true; break; }
       }
-      if (!steep) continue;
+      if (!steep) return;
       // (a piece under 1/2 in across is too narrow for its middle to lie clear of the plan's ragged step: the height most
       // of its corners have is taken instead)
       let zc: number;
@@ -1215,6 +1219,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       }
     }
   };
+  const wallPieces = (): void => { for (let p = 0; p < NP; p++) wallPiece(p); };
   wallPieces();
   // A sliver along a wall (a piece under about 1/16 in across, cut between the wall's line and a lattice line, an outline
   // or the run of a line past its bend, a hair from it) has no inside to read: it lies flat with the piece beside its
@@ -1288,13 +1293,13 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       order[j + 1] = c;
     }
   };
-  const weldPoints = (): void => {
-    for (let v = 0; v < NV; v++) {
+  const weldPoint = (v: number): void => {
+    {
       const c0 = vStart[v]!, c1 = vStart[v + 1]!;
-      if (c1 - c0 < 2) continue;
+      if (c1 - c0 < 2) return;
       let lo = Infinity, hi = -Infinity;
       for (let k = c0; k < c1; k++) { const h = CH[vCorner[k]!]!; if (h < lo) lo = h; if (h > hi) hi = h; }
-      if (hi === lo) continue;
+      if (hi === lo) return;
       byHeight(c0, c1);
       // where the plan steps here, each side is checked for a step lying a hair off the line (offLineCheck)
       if (hi - lo > ON_END_M) { for (let k = c0; k < c1; k++) if (OWN[order[k]!]) offLineCheck(order[k]!); byHeight(c0, c1); }
@@ -1326,6 +1331,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       }
     }
   };
+  const weldPoints = (): void => { for (let v = 0; v < NV; v++) weldPoint(v); };
   weldPoints();
   const tHeights = now();
 
@@ -1506,8 +1512,8 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
     }
     for (let e = 1; e + 1 < ear.length; e++) topTri(ids[ear[0]!]!, ids[ear[e]!]!, ids[ear[e + 1]!]!, r);
   };
-  const emitPieces = (): void => {
-    for (let l = 0; l < NL; l++) {
+  const emitLeaf = (l: number): void => {
+    {
       leafTri[l] = TA.n;
       const li = leaves.a[l * 3]!, lj = leaves.a[l * 3 + 1]!, ln = leaves.a[l * 3 + 2]!;
       for (let p = leafPoly[l]!; p < leafPoly[l + 1]!; p++) {
@@ -1642,6 +1648,7 @@ export function buildGroundMesh(plan: (x: number, y: number) => number, regionsI
       }
     }
   };
+  const emitPieces = (): void => { for (let l = 0; l < NL; l++) emitLeaf(l); };
   emitPieces();
   leafTri[NL] = TA.n;
   // an edge left without a partner is the window's own border, or a slit

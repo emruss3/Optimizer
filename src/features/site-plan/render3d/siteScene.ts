@@ -1927,8 +1927,18 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
         for (const [i, piece] of basin.entries()) {
           if (piece[0]!.length < 4) continue;
           const base = `stormwater:${p.id ?? p.label}:${i}`;
+          // (the lots that reach the basin, by their boxes: read at every point of the basin's surface, all 120 lots of
+          // 4701 Bowfield Dr were tested at each, 1/3 s a build)
+          const px = piece[0]!.map(q => q[0]!), py = piece[0]!.map(q => q[1]!);
+          const bx0 = Math.min(...px), bx1 = Math.max(...px), by0 = Math.min(...py), by1 = Math.max(...py);
+          // (5 m round the basin: its banks and the stones' edges are read a little past its outline)
+          const nearLots = data.lots.filter(r => {
+            let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+            for (const q of r) { x0 = Math.min(x0, q[0]!); x1 = Math.max(x1, q[0]!); y0 = Math.min(y0, q[1]!); y1 = Math.max(y1, q[1]!); }
+            return x0 <= bx1 + 5 && x1 >= bx0 - 5 && y0 <= by1 + 5 && y1 >= by0 - 5;
+          });
           const shape = rainGardenProfile(piece, (x, y) => {
-            const atLot = data.lots.some(r => pointInPolygon(x, y, [r]));
+            const atLot = nearLots.some(r => pointInPolygon(x, y, [r]));
             return groundAt(x, y) + (atLot ? yardZ : meshed ? 0 : GROUND.greenspace);
           }, !!data.referenceGrade);
           // Tessellate before seating the surface, so the bank and channel
