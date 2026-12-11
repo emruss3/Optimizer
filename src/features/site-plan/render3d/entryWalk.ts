@@ -303,13 +303,15 @@ export function designEntryWalking(site:EntrySite,pads:ReadonlyMap<string,number
     let reachedFrontage = false;
     let triedGradeProfile = false;
     let shortestRunGapM = Infinity;
-    let pops=0;
     for(let v=q.pop();v&&!found;v=q.pop()){
-      if((++pops&255)===0&&over()){timedOut=true;break;}
+      // the deadline is checked on every pop: near the frontage one pop can take 20 to 300 ms (the shortcut loop), so
+      // checking every 256th let 451 Ponder Pl run about 35 s past its 2.5 s budget (PR #560 moved its deadline past a check)
+      if(over()){timedOut=true;break;}
       const {i,cost}=v;
       if(cost!==scores[i])continue;
       const here=graph[i]!;
       for(const t of terminal){
+        if(over())break;
         if(distance(here,t.at)>step*1.7||!spanClear(here,t.at))continue;
         reachedFrontage = true;
         const path:XY[]=[];
