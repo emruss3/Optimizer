@@ -696,7 +696,7 @@ export const FinancialsPage: React.FC<{
   const money = (v: number | null | undefined) => usd(v, true);
   const cap = (s: string) => `${s[0]?.toUpperCase() ?? ''}${s.slice(1)}`;
   const financed = f ? (f.unit_program?.units ?? f.units ?? null) : null;
-  const columns = drawnMix ? programColumns(drawnMix, platesMix) : null;
+  const columns = drawnMix ? programColumns(drawnMix, platesMix, financed) : null;
   // no budget line shows a negative cost: credits fold into the line they credit; one that credits nothing is a caveat
   const shownBudget = foldBudgetCredits(f?.budget);
   const flags = [...(f?.flags ?? []), ...shownBudget.issues.map(issue => `caveat: budget · ${issue}`)].map(readFlag);

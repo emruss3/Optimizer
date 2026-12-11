@@ -11,7 +11,7 @@
  * Excel workbook are each read through their own code, and the plan-basis summary through the function the page calls.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render, within } from '@testing-library/react';
 
 // the schemes' pricing call: a signed-in member, and the homes it is sent (fn_mf_money p_units)
 const authMock = vi.hoisted(() => ({ getSession: vi.fn(async () => ({ data: { session: { user: { id: 'u1' } } } })), onAuthStateChange: vi.fn() }));
@@ -51,8 +51,10 @@ import { FinancialsPanel } from '../ui/FinancialsPanel';
 import { FinancialsPage } from '../ui/ProjectPages';
 import { FinancialImpact } from '../ui/FinancialImpact';
 import { noiBasisNote } from '../api/financialImpact';
-import { reconcileUnitMix } from '../ui/unitMixReconcile';
+import { programColumns, reconcileUnitMix } from '../ui/unitMixReconcile';
 import { plainSource } from '../ui/plainWords';
+import { seedToElements } from '../../../engine/seedToElements';
+import type { SeedPlan } from '../api/seedPlan';
 import financials32daa61 from './__fixtures__/p487850/financials_32daa61.json';
 
 // the exhibit's other sections are not under test here: its maximum is
@@ -300,8 +302,20 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     expect(text).not.toMatch(/[A-Za-z0-9]_[A-Za-z0-9]/);
     expect(typed.querySelector('[data-testid="construction-type-chip"]')?.getAttribute('data-type')).toBe('podium_5_over_1');
     // the rezoning source and the fit method read as words
-    expect(plainSource('jurisdiction_zoning_standards · Metro code 17.12.020')).toBe('Metro zoning standards table · Metro code 17.12.020');
+    // the table id names no jurisdiction, so its words name none: the code section beside it does
+    expect(plainSource('jurisdiction_zoning_standards · Metro code 17.12.020')).toBe('zoning standards table · Metro code 17.12.020');
     expect(plainSource('ground-plus-repeated-typical-v1')).not.toMatch(/[_-]v1|plus-repeated/);
+  });
+
+  it('prints the quick-massing basis line\'s stories and type in words, as the plan basis does', () => {
+    const seed: SeedPlan = {
+      parcel_ogc_fid: 487850, composition: 'single_L_frontage_plus_wing', stories: 6, construction_type: { type: 'podium_5_over_1' },
+      structures: [{ structure_id: 1, is_single_polygon: true, footprint_sqft: 20000, envelope_retention_pct: 96,
+        geom_2274: { type: 'Polygon', coordinates: [[[1727050, 669885], [1727117, 669895], [1727137, 669695], [1727050, 669885]]] } }],
+    };
+    const { basis } = seedToElements(seed);
+    expect(basis).toContain('single L frontage plus wing · 6 stories, 5 over 1 podium');
+    expect(basis).not.toMatch(/\d st |podium_|[A-Za-z0-9]_[A-Za-z0-9]/);
   });
 
   it('states each floor\'s homes the same way in the sentence and in the floor-by-floor evidence', () => {
@@ -320,6 +334,25 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     expect(line('B', 1)).not.toContain('in place of the homes');
     expect(line('A', 1)).toContain('in place of the homes');
     expect(lines.join(' ')).not.toMatch(/room fits of \d+ outlines/);
+  });
+
+  it('keeps the floor lines in the sentence\'s words where a floor is shared or the fit reads other outlines', () => {
+    const takeoff = apartmentFitTakeoff(scene, HOMES)!;
+    const a2 = fit.floors.find(f => f.building === 'A' && f.story === 2)!;
+    // a schedule that counts A and B's second floors together (a joined building), and A's third floor one short of the fit
+    const joined = { ...fit, floors: fit.floors.filter(f => f.story !== 2 || f.building !== 'B').map(f =>
+      f.building === 'A' && f.story === 2 ? { ...f, building: 'A + B', drawn: 21, engine: 22 }
+        : f.building === 'A' && f.story === 3 ? { ...f, drawn: a2.drawn - 1 } : f) };
+    const ledger = render(<ApartmentFitLedger fit={takeoff} countSaid schedule={joined} />).container;
+    const lines = [...ledger.querySelectorAll('[data-testid="apartment-fit-floor-ledger"] li')].map(li => li.textContent ?? '');
+    const line = (b: string, story: number) => lines.find(t => t.startsWith(`${b} · Floor ${story} ·`)) ?? '';
+    expect(line('A', 2)).toContain('A + B draw 21 of 22 together · the room fit reads 10 homes on A\'s part, 10 pass');
+    expect(line('A', 3)).toContain(`draws ${a2.drawn - 1} of ${a2.engine} · the room fit reads 10 homes on this floor, 10 pass`);
+    // and with no schedule at all, each line still says what the floor draws
+    const bare = render(<ApartmentFitLedger fit={takeoff} countSaid />).container;
+    const bareText = [...bare.querySelectorAll('[data-testid="apartment-fit-floor-ledger"] li')].map(li => li.textContent ?? '');
+    expect(bareText.find(t => t.startsWith('A · Floor 2 ·'))).toContain('draws 10 · all 10 pass the room fit');
+    expect([...lines, ...bareText].join(' ')).not.toMatch(/room fits of \d+ outlines/);
   });
 
   // the Financials' unit program names its columns: the plan's homes by type (127) and what the plates draw (121)
@@ -344,7 +377,25 @@ describe('tie-out: apartments, 1011 21st Ave N (487850), the draft on live build
     expect(reading.sentence).toContain(`The plates draw ${reading.drawn}.`);
     const page = render(<FinancialsPage state={{ status: 'done', data: fin32 }} options={{ hold_years: 5 }} onOptions={() => undefined} onRun={() => undefined}
       drawnUnits={HOMES} drawnMix={planMix} platesMix={platesMix} planLine={null} openCheck={null} panel={null} frontier={null} onViewCheck={() => undefined} />);
-    expect(page.container.textContent).not.toMatch(/\bDrawn\b/);
+    // the unit program sits on the Assumptions tab: open it, then read the columns there
+    fireEvent.click(page.getByTestId('financials-tab-assumptions'));
+    const comps = page.getByTestId('financials-page-comps');
+    const pageHeads = [...comps.querySelectorAll('th')].map(th => th.textContent);
+    expect(pageHeads).toContain('In the plan');
+    expect(pageHeads).toContain('Plates draw');
+    expect(pageHeads).not.toContain('Drawn');
+    const totalRow = [...comps.querySelectorAll('tr')].find(tr => tr.querySelector('td')?.textContent === 'Total');
+    expect([...totalRow!.querySelectorAll('td')].slice(0, 4).map(td => td.textContent)).toEqual(['Total', String(HOMES), String(HOMES), String(reading.drawn)]);
+    expect(within(comps).getByTestId('financials-page-program-columns').textContent).toBe(
+      'In the plan: the plan\'s 127 homes by type, the count priced here. Plates draw: the 121 homes the floor plates draw by type, 6 fewer; the count stays at 127.');
+    expect(comps.textContent).not.toMatch(/\bDrawn\b/);
+  });
+
+  it('calls the plan\'s homes the priced count only where the pro forma prices that count', () => {
+    expect(programColumns(planMix, platesMix, HOMES).note).toContain('127 homes by type, the count priced here.');
+    const other = programColumns(planMix, platesMix, 120).note!;
+    expect(other).not.toContain('priced here');
+    expect(other).toContain('the plan\'s 127 homes by type (the pro forma prices 120).');
   });
 
   it('says what the preliminary NOI stands on, so it reads against the pro forma\'s', () => {

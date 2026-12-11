@@ -24,7 +24,8 @@ export function storiesWords(stories: number | null | undefined, type?: string |
 }
 
 const SOURCE_WORDS: Record<string, string> = {
-  jurisdiction_zoning_standards: 'Metro zoning standards table',
+  // the table's id names no jurisdiction, so neither do its words: the source line names the code section
+  jurisdiction_zoning_standards: 'zoning standards table',
   'ground-plus-repeated-typical-v1': 'the ground floor plus one typical floor repeated above',
 };
 

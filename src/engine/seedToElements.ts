@@ -12,6 +12,7 @@ import { generateUnitMixForCount } from './model';
 import { geom2274To4326 } from '../utils/tnStatePlane';
 import { feature4326To3857 } from '../utils/reproject';
 import type { SeedPlan } from '../features/site-plan/api/seedPlan';
+import { storiesWords } from '../features/site-plan/ui/plainWords';
 
 const AVG_UNIT_SF = 950;
 
@@ -265,7 +266,8 @@ export function seedToElements(seed: SeedPlan): { elements: Element[]; basis: st
   // "Seed" meant nothing on the toolbar (Eric, 2026-11-09): this is the
   // engine's quick first-pass massing, the plan the full solve starts from.
   const basis = `Quick massing (the engine's first pass, not the solved plan): ${seed.composition?.replace(/_/g, ' ') ?? 'placed composition'} · ` +
-    `${stories} st ${seed.construction_type?.type ?? ''}`.trim() + stallsLine;
+    // stories and type in words: the engine id ("6 st podium_5_over_1") read as "6 stories, 5 over 1 podium"
+    (storiesWords(stories, seed.construction_type?.type) ?? '') + stallsLine;
 
   return { elements, basis, inFamily };
 }

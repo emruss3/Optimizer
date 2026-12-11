@@ -95,7 +95,7 @@ export const FinancialsPanel: React.FC<{
   const limits = parseMfCountLimits(f.unit_program?.limits);
   const mixTypes = [...new Set([...Object.keys(drawnMix ?? {}), ...Object.keys(financedMix ?? {})])].sort((a, b) => MIX_ORDER.indexOf(a) - MIX_ORDER.indexOf(b));
   const mixDiffer = !!drawnMix && !!financedMix && mixTypes.some(t => (drawnMix[t] ?? 0) !== (financedMix[t] ?? 0));
-  const columns = drawnMix ? programColumns(drawnMix, platesMix) : null;
+  const columns = drawnMix ? programColumns(drawnMix, platesMix, financed) : null;
   const mixWords = (m: Record<string, number>) => mixTypes.filter(t => (m[t] ?? 0) > 0).map(t => `${m[t]} ${t}`).join(' · ');
   const landBasis = returnsLandBasis(f.uses?.land);
   // a credit (the garage DELUX's rate carries) is folded into the line it credits, so no budget line shows a negative

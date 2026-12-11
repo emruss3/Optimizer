@@ -62,7 +62,11 @@ export interface ProgramColumns {
 
 const mixTotal = (m: Record<string, number>) => Object.values(m).reduce((t, v) => t + (Number.isFinite(v) ? v : 0), 0);
 
-export function programColumns(planMix: Record<string, number>, platesMix: Record<string, number> | null | undefined): ProgramColumns {
+/**
+ * `financed` is the count the pro forma prices (its unit program). The note calls the plan's homes "the count priced
+ * here" only where that count is the plan's; where the pro forma prices another count it says so instead.
+ */
+export function programColumns(planMix: Record<string, number>, platesMix: Record<string, number> | null | undefined, financed?: number | null): ProgramColumns {
   const planTotal = mixTotal(planMix);
   const types = [...new Set([...Object.keys(planMix), ...Object.keys(platesMix ?? {})])];
   const differ = !!platesMix && types.some(t => (planMix[t] ?? 0) !== (platesMix[t] ?? 0));
@@ -70,7 +74,9 @@ export function programColumns(planMix: Record<string, number>, platesMix: Recor
   const platesTotal = mixTotal(platesMix!);
   const gap = planTotal - platesTotal;
   const n = (v: number) => v.toLocaleString('en-US');
-  const note = `In the plan: the plan's ${n(planTotal)} homes by type, the count priced here. Plates draw: the ${n(platesTotal)} homes the floor plates draw by type`
+  const priced = financed == null || !Number.isFinite(financed) ? ''
+    : Math.round(financed) === planTotal ? ', the count priced here' : ` (the pro forma prices ${n(Math.round(financed))})`;
+  const note = `In the plan: the plan's ${n(planTotal)} homes by type${priced}. Plates draw: the ${n(platesTotal)} homes the floor plates draw by type`
     + `${gap > 0 ? `, ${n(gap)} fewer; the count stays at ${n(planTotal)}` : gap < 0 ? `, ${n(-gap)} more than the plan` : ', the same count in another mix'}.`;
   return { planMix, platesMix: platesMix!, planTotal, platesTotal, note };
 }
