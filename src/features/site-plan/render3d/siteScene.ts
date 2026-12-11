@@ -1759,15 +1759,12 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       // miles round the neighbouring blocks, 92,000 triangles at 2400 W Heiman St when built at every station)
       }, joins[data.curbs.length + k]), CURB_CONCRETE, true);
     });
-  } else if (real && streetPavement.length) {
-    // (on the single mesh the plan's own curbs, gutter and back, count as paving here: a street's curb that ran on over a
-    // court's curb at a drive's mouth stood in it, the two tops 6 in up flickering against each other at 451 Ponder Pl)
-    const planCurbs = (groundMesh?.regions ?? []).filter(r => r.owner.startsWith('curb:')).map(r => {
-      const ring = r.rings[0] ?? [];
-      return { rings: r.rings, x0: Math.min(...ring.map(p => p[0]!)), x1: Math.max(...ring.map(p => p[0]!)), y0: Math.min(...ring.map(p => p[1]!)), y1: Math.max(...ring.map(p => p[1]!)) };
-    });
-    const onPlanCurb = (x: number, y: number) => planCurbs.some(c => x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1 && pointInPolygon(x, y, c.rings));
-    const paved = (x: number, y: number) => inMappedFrontage(x, y) || inInferredStreet(x, y) || pavedAt(x, y) || (mappedRoadSegments.length > 0 && distanceToRoad(x, y) < 3.65) || onPlanCurb(x, y);
+  } else if (!groundMesh && real && streetPavement.length) {
+    // (off the single mesh only: on it the curb is inferredStreetCurbs's, open wherever it left an edge open. Run on the
+    // mesh where it found no stretch to keep, this one stood round every edge it had left open, on a court's own curbs
+    // at a drive's mouth and in a lawn drawn over the street; its guard against the plan's curbs read the mesh's regions
+    // and so did nothing off the mesh, and is gone with it)
+    const paved = (x: number, y: number) => inMappedFrontage(x, y) || inInferredStreet(x, y) || pavedAt(x, y) || (mappedRoadSegments.length > 0 && distanceToRoad(x, y) < 3.65);
     streetPavement.forEach(([q], k) => {
       if (!q) return;
       if (q.length < 3) return;
