@@ -13,6 +13,8 @@ export interface ParcelHit {
 }
 
 export const SEARCH_TIMEOUT_MS = 12_000;
+/** Acres lookup is secondary: never stall the result list for a full search deadline. */
+export const ACRES_TIMEOUT_MS = 3_000;
 
 interface ParcelSearchRow {
   ogc_fid: number;
@@ -47,19 +49,25 @@ export async function searchParcels(query: string, limit = 10, signal?: AbortSig
     signal?.throwIfAborted();
     const hit = id.status === 'fulfilled' ? id.value : null;
     if (other.status === 'rejected') {
-      if (hit) return withAcres([hit].slice(0, limit), signal);
+      if (hit) return withAcres([hit].slice(0, limit), signal, { sortSameAddress: true, preserveFirst: true });
       throw other.reason;
     }
-    if (hit) return withAcres([hit, ...other.value.filter(row => row.ogcFid !== hit.ogcFid)].slice(0, limit), signal);
+    if (hit) {
+      return withAcres(
+        [hit, ...other.value.filter(row => row.ogcFid !== hit.ogcFid)].slice(0, limit),
+        signal,
+        { sortSameAddress: true, preserveFirst: true },
+      );
+    }
     if (!other.value.length && id.status === 'rejected') throw id.reason;
-    return withAcres(other.value, signal);
+    return withAcres(other.value, signal, { sortSameAddress: true });
   }
   let rows = await searchTerm(term, limit, signal);
   if (!rows.length) {
     const alt = assessorStyle(term);
     if (alt !== term.toUpperCase()) rows = await searchTerm(alt, limit, signal);
   }
-  return withAcres(rows, signal);
+  return withAcres(rows, signal, { sortSameAddress: true });
 }
 
 /**
@@ -78,6 +86,7 @@ export async function nearestOnStreet(query: string, limit = 4, signal?: AbortSi
     // whole street words only: "W HEIMAN" is not "W HEIMANN ST" or "W HEIMANSVILLE RD" (audit 22f25e7, P2)
     return a && sameStreet(a[2]!, street) ? [{ hit: r, n: Number(a[1]) }] : [];
   });
+  // Attach acres only — nearest house number order must stay (LIVE-10 review).
   return withAcres(
     onStreet.sort((x, y) => Math.abs(x.n - wanted) - Math.abs(y.n - wanted) || x.n - y.n).slice(0, limit).map(x => x.hit),
     signal,
@@ -140,11 +149,18 @@ async function searchTerm(term: string, limit: number, signal?: AbortSignal): Pr
 }
 
 /**
- * LIVE-10: attach deeded acres (read-only select on `parcels`) and put the largest first so a same-address
- * search like "0 Martingale Dr" leads with the 70.73-acre parcel. Signed-out visitors keep the RPC order
- * with no acres (no new grant). A refused select leaves acres unset rather than failing the search.
+ * LIVE-10: attach deeded acres (read-only select on `parcels`). Signed-out visitors keep the RPC order
+ * with no acres (no new grant). A refused or late select leaves acres unset rather than failing the search.
+ *
+ * When `sortSameAddress` is set (address search only), reorder *within* each same-address group largest
+ * first — "0 Martingale Dr" leads with 70.73 ac — without moving a pinned ID/APN hit or scrambling
+ * nearest-number order. `nearestOnStreet` calls this without that flag.
  */
-export async function withAcres(hits: ParcelHit[], signal?: AbortSignal): Promise<ParcelHit[]> {
+export async function withAcres(
+  hits: ParcelHit[],
+  signal?: AbortSignal,
+  opts?: { sortSameAddress?: boolean; preserveFirst?: boolean },
+): Promise<ParcelHit[]> {
   if (!hits.length || !supabase) return hits;
   if (!(await hasSession())) return hits;
   const ids = hits.map(h => h.ogcFid);
@@ -153,18 +169,52 @@ export async function withAcres(hits: ParcelHit[], signal?: AbortSignal): Promis
     const { data, error } = await withRpcDeadline(async requestSignal => {
       const response = await client.from('parcels').select('ogc_fid, deeded_acres').in('ogc_fid', ids).abortSignal(requestSignal);
       return { data: response.data as Array<{ ogc_fid: number; deeded_acres: number | null }> | null, error: response.error };
-    }, SEARCH_TIMEOUT_MS, `no acres answer after ${SEARCH_TIMEOUT_MS / 1000} seconds`, signal);
+    }, ACRES_TIMEOUT_MS, `no acres answer after ${ACRES_TIMEOUT_MS / 1000} seconds`, signal);
     if (error || !data?.length) return hits;
     const acres = new Map(data.map(r => [r.ogc_fid, typeof r.deeded_acres === 'number' && Number.isFinite(r.deeded_acres) ? r.deeded_acres : null]));
     const enriched = hits.map(h => ({ ...h, acres: acres.has(h.ogcFid) ? acres.get(h.ogcFid)! : h.acres ?? null }));
-    // largest first when any row has acres; stable among ties / missing
-    if (enriched.some(h => h.acres != null && h.acres > 0)) {
-      return [...enriched].sort((a, b) => (b.acres ?? -1) - (a.acres ?? -1) || a.ogcFid - b.ogcFid);
+    if (!opts?.sortSameAddress) return enriched;
+    if (opts.preserveFirst && enriched.length > 1) {
+      return [enriched[0]!, ...sortSameAddressByAcres(enriched.slice(1))];
     }
-    return enriched;
+    return sortSameAddressByAcres(enriched);
   } catch {
     return hits;
   }
+}
+
+/** Normalize for same-address grouping: case and spacing only. */
+function addressKey(address: string): string {
+  return address.toUpperCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Keep first-seen address order; within each shared address, largest acres first.
+ * Different addresses are not reordered against each other by size.
+ */
+export function sortSameAddressByAcres(hits: ParcelHit[]): ParcelHit[] {
+  if (hits.length < 2) return hits;
+  const order: string[] = [];
+  const groups = new Map<string, ParcelHit[]>();
+  for (const h of hits) {
+    const key = addressKey(h.address);
+    let group = groups.get(key);
+    if (!group) {
+      order.push(key);
+      group = [];
+      groups.set(key, group);
+    }
+    group.push(h);
+  }
+  const out: ParcelHit[] = [];
+  for (const key of order) {
+    const group = groups.get(key)!;
+    if (group.length > 1 && group.some(h => h.acres != null && h.acres > 0)) {
+      group.sort((a, b) => (b.acres ?? -1) - (a.acres ?? -1) || a.ogcFid - b.ogcFid);
+    }
+    out.push(...group);
+  }
+  return out;
 }
 
 /** Acres as people read them: "70.73 ac", or null when unknown. */
