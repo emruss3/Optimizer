@@ -325,16 +325,18 @@ describe('curb and gutter on the single ground mesh', () => {
   const terrain = { heightAt: slope, outside: () => 0, zeroFt: 500, elevationFt: (x: number, y: number) => 500 + slope(x, y) / FT, source: 'test', samples: 1, rangeFt: [0, 1] as [number, number] };
   const data = { ...buildMassingData(elements, {}), trees: [], terrain };
 
-  it('is how this court plan is drawn with no switch set; with the street\'s centre line in the plan (designed streets) it keeps the ground it had', () => {
+  it('is how this court plan is drawn with no switch set, and with the street\'s centre line in the plan (designed streets) too; groundMesh: false keeps the ground it had', () => {
     const court = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
     const street = { ...data, streetLines: [{ id: 'street-1:cl0', path: [[-10, -17], [190, -17]] }] };
     const designed = buildSiteModel(street, { keepParts: true, light: true, noContext: true });
+    const off = buildSiteModel(street, { keepParts: true, light: true, noContext: true, groundMesh: false });
     try {
       expect(court.grade!.gradedBy).toBe('site');
       expect(court.groundMesh).toBeTruthy();
       expect(designed.grade!.gradedBy).toBe('designed');
-      expect(designed.groundMesh).toBeNull();
-    } finally { court.dispose(); designed.dispose(); }
+      expect(designed.groundMesh).toBeTruthy();
+      expect(off.groundMesh).toBeNull();
+    } finally { court.dispose(); designed.dispose(); off.dispose(); }
   });
 
   for (const look of ['Review', 'Rendering'] as const) {

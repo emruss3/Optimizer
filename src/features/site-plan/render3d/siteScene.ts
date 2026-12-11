@@ -90,14 +90,14 @@ export const groundMeshSwitch = (opts: SiteModelOptions): GroundMeshSwitch => {
   const web = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GROUND_MESH;
   return word(node) ?? (page ? word(new URLSearchParams(page).get('groundMesh')) : null) ?? word(web) ?? 'by-plan';
 };
-/** Whether the ground of a plan is drawn as one mesh cut from its grading plan. By default it is for a plan graded on its
- *  pads and paved planes (court, townhome and apartment plans: terrain gradeSite); a plan with designed streets
- *  (gradeDesigned) keeps the ground it had until its street edges are drawn from the plan too (ground mesh step 8).
- *  Either way it is acted on only where the ground is the grading plan's own: not under an approved civil grade, a
+/** Whether the ground of a plan is drawn as one mesh cut from its grading plan. By default it is for every graded plan:
+ *  one graded on its pads and paved planes (court, townhome and apartment plans: terrain gradeSite) and one with designed
+ *  streets (a subdivision: gradeDesigned) alike (owner, 12-11: "The grading plan should be the ground for all project
+ *  types"). Either way it is acted on only where the ground is the grading plan's own: not under an approved civil grade, a
  *  display yard, the existing ground, or satellite or photographed surroundings, which keep the ground they had. */
 export const groundMeshOn = (opts: SiteModelOptions, grade?: Grade | null): boolean => {
   const at = groundMeshSwitch(opts);
-  return at === 'on' || (at === 'by-plan' && grade?.gradedBy === 'site');
+  return at === 'on' || (at === 'by-plan' && (grade?.gradedBy === 'site' || grade?.gradedBy === 'designed'));
 };
 
 export interface SiteModel {
@@ -1268,6 +1268,16 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
     const clips = stormwaterClips.filter(clip => overlapsBbox(shape, clip));
     return [p, clips.length ? polygonClipping.difference(shape, ...clips) : [shape]] as const;
   }));
+  // On the single mesh a basin's footprint is cut out of the ground in every look, so Review and the rendering cut one
+  // mesh: the rendering lays the rain garden in it, Review the plan's own fill (below, in the paving loop). Cut only in
+  // the rendering, Review drew it as paving and the second look built a mesh of its own (4701 Bowfield Dr).
+  const meshBasins = depictStormwater || !meshed ? basins : new Map(data.polygons.filter(p => p.stormwaterRole === 'basin-footprint' && !p.hazard).map(p => {
+    const shape = clipPoly(p.polygon);
+    // (the rendering's clips: what `paved` holds there)
+    const clips = [...data.polygons.filter(q => !q.building && !q.stormwaterRole && q.kind && SITE[q.kind] && q.kind !== 'greenspace' && (q.polygon[0]?.length ?? 0) >= 3).map(q => clipPoly(q.polygon)), ...data.polygons.filter(q => q.hazard || (q.building && !q.siteSurface)).map(q => clipPoly(q.polygon))]
+      .filter(clip => overlapsBbox(shape, clip));
+    return [p, clips.length ? polygonClipping.difference(shape, ...clips) : [shape]] as const;
+  }));
   const bedCuts = [...basins.values()].flat();
   const openAroundBeds = (outline: ClipPolygon) => {
     const cuts = bedCuts.filter(cut => overlapsBbox(outline, cut));
@@ -1374,7 +1384,9 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       inferredStreets: inferredStreets.length ? { slot: streetKey, color: streetColor, polygons: inferredStreets } : null,
       neighbourLawn: opts.noContext ? null : neighbourLawn,
       parcelLawn,
-      lotLawn: data.lots.length && !opts.review ? lotLawn : null,
+      // (each yard is a region in every look, so Review and the rendering cut one mesh: in Review a yard is in the
+      // parcel's lawn, as it was when Review drew no yards; cut only in the rendering, the second look built its own mesh)
+      lotLawn: data.lots.length ? opts.review ? () => parcelLawn : lotLawn : null,
       polygon: p => {
         const m = real && opts.alleyPavers && p.mappedAlley ? ALLEY_PAVERS : SITE[p.kind ?? ''];
         if (!m) return null;
@@ -1386,6 +1398,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
           return { ...as, slot: 'grass|flat', color: parcelLawn };
         }
         if (p.hazard === 'wetland') return { owner: `wetland:${p.id ?? p.hazard}`, slot: 'grass|flat', color: WETLAND_TURF, grass: true };
+        if (meshBasins.has(p)) return null;
         if (depictStormwater && p.stormwaterRole) return basins.has(p) ? null : { owner: `stormwater:${p.id ?? p.label}:0`, slot: 'grass|flat', color: STORMWATER_TURF, grass: true };
         // (in Review, where water is not depicted, a pond or swale is the same region as in the rendering, in the plan's
         // own colour, so both looks cut one mesh: drawn as paving it outranked the walks and drives over it in Review only)
@@ -1402,7 +1415,7 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       walks: [...data.walks.entries()].flatMap(([index, w]) => skippedWalk(w) ? [] : [{ owner: `walk:${w.id ?? index}`, path: w.path, widthM: w.widthM, strip: w.strip }]),
       walk: { concrete: WALK, strip: LAWN },
       cutOut: [
-        ...[...basins].flatMap(([p, pieces]) => pieces.filter(piece => piece[0]!.length >= 4).map(polygon => ({ owner: `stormwater:${p.id ?? p.label}`, polygon }))),
+        ...[...meshBasins].flatMap(([p, pieces]) => pieces.filter(piece => piece[0]!.length >= 4).map(polygon => ({ owner: `stormwater:${p.id ?? p.label}`, polygon }))),
         ...hardCuts.map(polygon => ({ owner: cutOwner.get(polygon) ?? 'approach', polygon })),
       ],
       curbs: data.curbs.map(c => {
@@ -1904,6 +1917,17 @@ export function buildSiteModel(data: MassingData, opts: SiteModelOptions = {}): 
       continue;
     }
     owner = `${p.kind === 'driveway' ? 'driveway' : 'pavement'}:${p.id ?? p.kind ?? 'other'}`;
+    // (Review on the single mesh: a basin is cut out of the ground as in the rendering, and its fill laid in the cut at
+    // the mesh's own heights, so it meets the ground round it at every point)
+    const reviewBasin = onMesh && !depictStormwater ? meshBasins.get(p) : undefined;
+    if (reviewBasin) {
+      const { finish, color } = pavingFinish(p, m);
+      for (const piece of reviewBasin) if (piece[0]!.length >= 4) {
+        const flat = turfPatch(piece, 0);
+        if (flat) { put(`${finish}|flat`, drape(flat, onMesh!, 1), color, true); flat.dispose(); }
+      }
+      continue;
+    }
     // Catalog streets have no recorded grade. Keep the display sheet separate
     // from source-backed road sections and their curb and driveway joins.
     const displayStreet = opts.flatDisplayGround && p.kind === 'street' && p.polygon.length === 1;

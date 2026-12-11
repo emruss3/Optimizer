@@ -56,13 +56,14 @@ describe('the ground is measured where it is built, before it is rebuilt as one 
     } finally { model.dispose(); }
   });
 
-  it('the single ground mesh is on by default for a plan graded on its pads, off for one with designed streets, and can be forced either way', () => {
+  it('the single ground mesh is on by default for every graded plan, off for a plan with no grade, and can be forced either way', () => {
     vi.stubEnv('GROUND_MESH', '');
     vi.stubEnv('VITE_GROUND_MESH', '');
     const site = { gradedBy: 'site' } as Grade, designed = { gradedBy: 'designed' } as Grade;
     expect(groundMeshSwitch({})).toBe('by-plan');
     expect(groundMeshOn({}, site)).toBe(true);
-    expect(groundMeshOn({}, designed)).toBe(false);
+    expect(groundMeshOn({}, designed)).toBe(true);
+    expect(groundMeshOn({}, {} as Grade)).toBe(false);
     expect(groundMeshOn({}, null)).toBe(false);
     expect(groundMeshOn({})).toBe(false);
     expect(groundMeshOn({ groundMesh: true }, designed)).toBe(true);
@@ -71,6 +72,7 @@ describe('the ground is measured where it is built, before it is rebuilt as one 
     vi.stubEnv('GROUND_MESH', '0');
     expect(groundMeshSwitch({})).toBe('off');
     expect(groundMeshOn({}, site)).toBe(false);
+    expect(groundMeshOn({}, designed)).toBe(false);
     vi.stubEnv('GROUND_MESH', '1');
     expect(groundMeshOn({}, designed)).toBe(true);
     // the option wins over the environment, so one test can build both ways
@@ -138,6 +140,75 @@ describe('one mesh for both looks', () => {
       expect(review.parts.some(p => p.owner === 'hazard:test-flood')).toBe(true);
       expect(rendering.groundStats.mesh!.ms.reused).toBe(1);
       expect(flood(rendering)!.color).not.toEqual(flood(review)!.color);
+    } finally { review.dispose(); rendering.dispose(); }
+  });
+
+  /** an open stretch of the parcel's own lawn, `half` m each way of its middle, as a first model of the plan draws it */
+  const openLawn = (half: number): [number, number] => {
+    const first = buildSiteModel(plan(), { keepParts: true, light: true, noContext: true, review: true });
+    const lawnAt = (x: number, y: number) => first.groundMesh!.regions[first.groundMesh!.mesh.finishAt(x, y)]?.owner === 'site';
+    const [wx0, wx1, wy0, wy1] = first.groundMesh!.mesh.window;
+    let spot: [number, number] | null = null;
+    for (let x = wx0; !spot && x < wx1; x += 2) for (let y = wy0; !spot && y < wy1; y += 2) {
+      if ([-half, 0, half].every(dx => [-half, 0, half].every(dy => lawnAt(x + dx, y + dy)))) spot = [x, y];
+    }
+    first.dispose();
+    expect(spot).toBeTruthy();
+    return spot!;
+  };
+  const square = (cx: number, cy: number, h: number) => [[cx - h, cy - h], [cx + h, cy - h], [cx + h, cy + h], [cx - h, cy + h], [cx - h, cy - h]];
+
+  it('a yard is the same region in both looks: in the parcel\'s lawn in Review, its own shade in the rendering', () => {
+    const data = plan();
+    const [cx, cy] = openLawn(6);
+    data.lots = [square(cx, cy, 5)];
+    const review = buildSiteModel(data, { keepParts: true, light: true, noContext: true, review: true });
+    const rendering = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+    try {
+      const yard = (m: SiteModel) => m.groundMesh!.regions.find(r => r.owner === 'lot:1');
+      expect(yard(review)!.color).toEqual(review.groundMesh!.regions.find(r => r.owner === 'site')!.color);
+      expect(yard(rendering)!.color).not.toEqual(yard(review)!.color);
+      expect(rendering.groundStats.mesh!.ms.reused).toBe(1);
+      expect(rendering.groundStats.mesh!.ms.ground).toBeLessThan(100);
+    } finally { review.dispose(); rendering.dispose(); }
+  });
+
+  it('a basin is cut out of the ground in both looks: the rendering lays its rain garden there, Review the plan\'s fill on the mesh\'s heights', () => {
+    const data = plan();
+    const [cx, cy] = openLawn(6);
+    data.polygons.push({ id: 'test-basin', kind: 'pond', stormwaterRole: 'basin-footprint', polygon: [square(cx, cy, 4)] } as typeof data.polygons[number]);
+    const review = buildSiteModel(data, { keepParts: true, light: true, noContext: true, review: true });
+    const rendering = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+    try {
+      for (const m of [review, rendering]) {
+        const cut = m.groundMesh!.regions.find(r => r.owner === 'stormwater:test-basin');
+        expect(cut?.emit).toBe(false);
+        expect(m.groundMesh!.regions[m.groundMesh!.mesh.finishAt(cx - 2, cy)]).toBe(cut);
+        expect(m.groundMesh!.mesh.groups.some(g => g.owner === 'stormwater:test-basin')).toBe(false);
+      }
+      expect(rendering.groundStats.mesh!.ms.reused).toBe(1);
+      // Review's fill meets the mesh's own heights at its edge and the plan's inside
+      const fill = review.parts.filter(p => p.owner === 'pavement:test-basin');
+      expect(fill.length).toBeGreaterThan(0);
+      const plan = review.grade!.terrain, mesh = review.groundMesh!.mesh;
+      const ring = review.groundMesh!.regions.find(r => r.owner === 'stormwater:test-basin')!.rings[0]!;
+      const onEdge = (x: number, y: number) => ring.some((p, i) => {
+        const q = ring[(i + 1) % ring.length]!, dx = q[0]! - p[0]!, dy = q[1]! - p[1]!, l2 = dx * dx + dy * dy || 1;
+        const t = Math.max(0, Math.min(1, ((x - p[0]!) * dx + (y - p[1]!) * dy) / l2));
+        return Math.hypot(x - p[0]! - t * dx, y - p[1]! - t * dy) < 1e-3;
+      });
+      let worst = 0, n = 0;
+      for (const f of fill) {
+        const a = f.geometry.getAttribute('position');
+        for (let i = 0; i < a.count; i++) {
+          const x = a.getX(i), y = a.getY(i);
+          worst = Math.max(worst, Math.abs(a.getZ(i) - (onEdge(x, y) ? mesh.heightAt(x, y) : plan.heightAt(x, y))));
+          n++;
+        }
+      }
+      expect(n).toBeGreaterThan(3);
+      expect(worst).toBeLessThan(0.005);
+      expect(rendering.parts.some(p => p.owner === 'pavement:test-basin')).toBe(false);
     } finally { review.dispose(); rendering.dispose(); }
   });
 
