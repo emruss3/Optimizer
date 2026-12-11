@@ -15,7 +15,7 @@ const FT = 0.3048;
 type Ring = Array<[number, number]>;
 export interface GradingInput {
   existing: Pick<Terrain, 'heightAt' | 'zeroFt'>;
-  grade: Pick<Grade, 'terrain' | 'pads' | 'padList' | 'profiles' | 'walls' | 'balance' | 'frontage' | 'pavementHeightAt' | 'entries' | 'finishedWalks' | 'frontageWalkGaps'> & Partial<Pick<Grade, 'grading'>>;
+  grade: Pick<Grade, 'terrain' | 'pads' | 'padList' | 'profiles' | 'walls' | 'balance' | 'frontage' | 'pavementHeightAt' | 'entries' | 'finishedWalks' | 'frontageWalkGaps'> & Partial<Pick<Grade, 'grading' | 'parcelLineTies'>>;
   polygons: ReadonlyArray<{ id?: string; kind?: string; building?: unknown; structured?: unknown; polygon: number[][][] }>;
   /** walk ribbons: street sidewalks and walks around buildings (local metres) */
   walks?: ReadonlyArray<{ id?: string; path: number[][]; widthM: number }>;
@@ -37,7 +37,7 @@ export interface EngineGradingSummary {
 }
 
 export interface GradingCheck { id: string; label: string; value: string; limit: string; pass: boolean; notEvaluated?: boolean; detail?: string | undefined }
-export interface DriveProfile { id: string; label: string; lengthFt: number; riseFt: number; maxGradePct: number; basis?: 'mapped-frontage' | 'axis-study'; worstFromFt?: number; worstToFt?: number; stations: Array<{ ft: number; existingFt: number; finishedFt: number }>; from?: [number, number]; to?: [number, number] }
+export interface DriveProfile { id: string; label: string; lengthFt: number; riseFt: number; maxGradePct: number; basis?: 'mapped-frontage' | 'parcel-line' | 'axis-study'; worstFromFt?: number; worstToFt?: number; stations: Array<{ ft: number; existingFt: number; finishedFt: number }>; from?: [number, number]; to?: [number, number] }
 export interface WalkReading { id: string; maxRunningPct: number; maxCrossPct: number; steps: number; worstCrossAt?: [number, number]; stepsAt?: Array<[number, number]> }
 export interface PadReading { id: string; label: string; engineFt: number | null; modelFt: number; existingLowFt: number; existingHighFt: number; cutFt: number; fillFt: number }
 /** A floor cut into the ground with nothing drawn to hold the bank: the finished ground stands `bankFt` above the floor
@@ -196,6 +196,41 @@ export function gradingReport(input: GradingInput): GradingReport {
       lengthFt: round1(d.lengthM / FT), riseFt: round1(stations[n]!.finishedFt - stations[0]!.finishedFt),
       maxGradePct: round1(d.maxGrade * 100), worstFromFt: from, worstToFt: to, stations, basis: 'mapped-frontage' };
   });
+  // a drive tied across the parcel line to a street with no centre line on record (parcelLineTie): its centre line from
+  // the parcel line to where it meets the court, read on the finished ground
+  for (const t of input.grade.parcelLineTies ?? []) {
+    const legs = t.path.slice(1).map((b, i) => ({ a: t.path[i]!, b, len: Math.hypot(b[0] - t.path[i]![0], b[1] - t.path[i]![1]) }));
+    const total = legs.reduce((s, l) => s + l.len, 0);
+    if (!(total > 0.5)) continue;
+    const n = Math.max(2, Math.ceil(total / .25)), stepM = total / n;
+    const at = (m: number): [number, number] => {
+      for (const l of legs) { if (m <= l.len || l === legs[legs.length - 1]) { const u = l.len ? Math.min(1, m / l.len) : 0; return [l.a[0] + (l.b[0] - l.a[0]) * u, l.a[1] + (l.b[1] - l.a[1]) * u]; } m -= l.len; }
+      return t.path[t.path.length - 1]!;
+    };
+    // read on the paving (the tie's centre line runs straight in and can cross a planted island the drive goes round; the
+    // island's ground is not the drive)
+    const paveZ = input.grade.pavementHeightAt ?? fz;
+    const stations = Array.from({ length: n + 1 }, (_, i) => { const [x, y] = at(i * stepM); return { ft: round1(i * stepM / FT), existingFt: round1(toFt(ez(x, y))), finishedFt: toFt(paveZ(x, y)) }; });
+    // a station pair across a wall the plan draws is the wall, not the drive's grade (the tie's centre line runs straight
+    // in and can cross a planted island the drive goes round), and across the sidewalk strip the drive is at the
+    // sidewalk's own grade: the climb is read from the back of the strip
+    const tieWalls = (input.grade.walls ?? []).flatMap(w => w.path.slice(1).map((q, i) => [w.path[i]!, q] as const));
+    const segDist = (x: number, y: number, p: readonly [number, number], q: readonly [number, number]) => {
+      const dx = q[0] - p[0], dy = q[1] - p[1], u = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(x - p[0] - dx * u, y - p[1] - dy * u);
+    };
+    let worst = 0, from = 0, to = 0;
+    for (let i = 1; i < stations.length; i++) {
+      const m = at((i - 0.5) * stepM);
+      if ((i - 1) * stepM < (t.holdM ?? 0) - 1e-6) continue;
+      if (tieWalls.some(([p, q]) => segDist(m[0], m[1], p, q) < 0.3)) continue;
+      const a = stations[i - 1]!, b = stations[i]!, g = Math.abs(b.finishedFt - a.finishedFt) / (stepM / FT);
+      if (g > worst) { worst = g; from = a.ft; to = b.ft; }
+    }
+    drives.push({ id: t.id, label: t.ramped ? 'Drive across the parcel line to the street (concept)' : `Drive across the parcel line: does not reach the street within the drive limit (the court stands ${round1(Math.abs(t.stepM) / FT)} ft ${t.stepM >= 0 ? 'over' : 'under'} the street at the line; the court itself must be set lower or higher, a wall across the only way in is not drawn) (concept)`, from: t.from, to: t.to, lengthFt: round1(total / FT),
+      riseFt: round1(stations[n]!.finishedFt - stations[0]!.finishedFt), maxGradePct: round1((t.ramped ? Math.max(worst, t.maxGrade) : t.maxGrade) * 100), worstFromFt: from, worstToFt: to,
+      stations: stations.map(s => ({ ...s, finishedFt: round1(s.finishedFt) })), basis: 'parcel-line' });
+  }
   work.filter(p => !p.building && (p.kind === 'driveway' || p.kind === 'drive') && !String(p.id ?? '').startsWith('illustration:')).forEach(p => {
     const r = ringOf(p);
     const cx = r.reduce((t, q) => t + q[0], 0) / r.length, cy = r.reduce((t, q) => t + q[1], 0) / r.length;

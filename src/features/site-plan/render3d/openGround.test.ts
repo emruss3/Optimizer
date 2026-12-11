@@ -30,7 +30,7 @@ const plan = (): MassingData => {
   data.trees = [];
   return data;
 };
-const build = (data: MassingData) => buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+const build = (data: MassingData, groundMesh?: boolean) => buildSiteModel(data, { keepParts: true, light: true, noContext: true, ...(groundMesh != null ? { groundMesh } : {}) });
 
 type Triangle = [number, number, number, number, number, number];
 /** Every lawn triangle of the parcel and its yards that faces up, as x, y of its three corners. */
@@ -130,7 +130,8 @@ describe('a lawn is cut open round what is drawn over it before it is triangulat
       if (first && first[0] === parcel[0]![0] && first[1] === parcel[0]![1] && cutters.length > 3) throw new Error('Unable to complete output ring');
       return difference(outline, ...cutters);
     });
-    const model = build(data);
+    // (the ground it had before the single mesh, which this plan now draws by default: the lawn sheets are cut there)
+    const model = build(data, false);
     try {
       expect(model.groundStats.fallbacks).toBe(1);
       expect(lawnTriangles(model).length).toBeGreaterThan(100);

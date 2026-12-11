@@ -33,12 +33,12 @@ describe('the 3D ground stands on the grading plan (grading audit, 12-10; owner:
     expect(paving).toBeLessThan(0.5);
   });
 
-  it('on a graded apartment plan the parcel lawn is drawn below the plan, where it used to stand 5 in above it', () => {
+  it('on a graded apartment plan, on the ground it had before the single mesh, the parcel lawn is drawn below the plan, where it used to stand 5 in above it', () => {
     const parcelRing = ringIn3857(capture.parcelGeometry as Polygon | MultiPolygon);
     const { elements } = seedFamilyPlanToElements(capture.plan as unknown as SeedFamilyResponse, { parcelRing });
     const data = buildMassingData(elements, { topo: capture.topo as ParcelTopo, parcelRing, contextRoads: [] });
     data.trees = [];
-    const model = buildSiteModel(data, { keepParts: true, light: true, noContext: true });
+    const model = buildSiteModel(data, { keepParts: true, light: true, noContext: true, groundMesh: false });
     try {
       const plan = model.grade!.terrain;
       const lawn = model.parts.filter(p => p.owner === 'site' && p.slot === 'grass');
